@@ -18,7 +18,33 @@ pub const BOTTOM_ROW_SLOTS: usize = 5;
 pub enum SidebarMode {
     #[default]
     Full,
+    /// The 64 px icon column.
+    Rail,
     Compact,
+}
+
+/// The sidebar's width range in px, and the width a fresh window starts with.
+pub const SIDEBAR_MIN: u16 = 240;
+pub const SIDEBAR_MAX: u16 = 420;
+pub const SIDEBAR_DEFAULT: u16 = 276;
+
+/// Mode, last full width and the mode compact returns to, as a window keeps them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SidebarLayout {
+    pub mode: SidebarMode,
+    pub width: u16,
+    /// The mode before `Compact`; never `Compact` itself.
+    pub back: SidebarMode,
+}
+
+impl Default for SidebarLayout {
+    fn default() -> Self {
+        Self {
+            mode: SidebarMode::Full,
+            width: SIDEBAR_DEFAULT,
+            back: SidebarMode::Full,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -30,9 +56,52 @@ pub struct Window {
     pub active_tab: Option<TabId>,
     #[serde(default)]
     pub sidebar: SidebarMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_width: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_back: Option<SidebarMode>,
     /// Keys this build does not know, written back untouched.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Window {
+    /// The saved layout; the width is clamped to its range and `back` is
+    /// never `Compact`.
+    pub fn layout(&self) -> SidebarLayout {
+        let rail = self.sidebar_back == Some(SidebarMode::Rail);
+        let back = if rail || self.sidebar == SidebarMode::Rail {
+            SidebarMode::Rail
+        } else {
+            SidebarMode::Full
+        };
+        // The rail is written as `full` plus `sidebar_back: rail`, so an
+        // older build, which has no `rail` mode, still reads the entry.
+        let mode = match self.sidebar {
+            SidebarMode::Full if rail => SidebarMode::Rail,
+            mode => mode,
+        };
+        SidebarLayout {
+            mode,
+            width: self
+                .sidebar_width
+                .unwrap_or(SIDEBAR_DEFAULT)
+                .clamp(SIDEBAR_MIN, SIDEBAR_MAX),
+            back,
+        }
+    }
+
+    /// Keeps `layout` in the entry; the default width and `back` stay unsaid.
+    pub fn set_layout(&mut self, layout: SidebarLayout) {
+        self.sidebar = match layout.mode {
+            SidebarMode::Rail => SidebarMode::Full,
+            mode => mode,
+        };
+        self.sidebar_width = (layout.width != SIDEBAR_DEFAULT).then_some(layout.width);
+        let rail = layout.mode == SidebarMode::Rail
+            || (layout.mode == SidebarMode::Compact && layout.back == SidebarMode::Rail);
+        self.sidebar_back = rail.then_some(SidebarMode::Rail);
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -208,6 +277,76 @@ mod tests {
         assert_eq!((visible.len(), overflow), (3, 0));
     }
 
+    fn window(sidebar: SidebarMode) -> Window {
+        Window {
+            profile: ProfileId("personal".into()),
+            active_space: None,
+            active_tab: None,
+            sidebar,
+            sidebar_width: None,
+            sidebar_back: None,
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    #[test]
+    fn layout_round_trips_through_the_entry() {
+        for layout in [
+            SidebarLayout {
+                mode: SidebarMode::Rail,
+                width: 330,
+                back: SidebarMode::Rail,
+            },
+            SidebarLayout {
+                mode: SidebarMode::Compact,
+                width: 400,
+                back: SidebarMode::Rail,
+            },
+            SidebarLayout {
+                mode: SidebarMode::Compact,
+                width: 276,
+                back: SidebarMode::Full,
+            },
+        ] {
+            let mut w = window(SidebarMode::Full);
+            w.set_layout(layout);
+            let text = serde_json::to_string(&w).unwrap_or_default();
+            // An older build has no `rail` mode: it must never read one there.
+            assert!(!text.contains("\"sidebar\":\"rail\""), "{text}");
+            let back: Result<Window, _> = serde_json::from_str(&text);
+            assert_eq!(
+                back.map(|w| w.layout()).ok(),
+                Some(SidebarLayout {
+                    back: if layout.mode == SidebarMode::Rail {
+                        SidebarMode::Rail
+                    } else {
+                        layout.back
+                    },
+                    ..layout
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn width_outside_the_range_clamps_on_read() {
+        let mut w = window(SidebarMode::Full);
+        w.sidebar_width = Some(100);
+        assert_eq!(w.layout().width, SIDEBAR_MIN);
+        w.sidebar_width = Some(900);
+        assert_eq!(w.layout().width, SIDEBAR_MAX);
+    }
+
+    #[test]
+    fn an_old_entry_reads_as_full_276() -> Result<(), serde_json::Error> {
+        let w: Window = serde_json::from_str(r#"{"profile":"personal","sidebar":"compact"}"#)?;
+        assert_eq!(w.layout().width, 276);
+        assert_eq!(w.layout().back, SidebarMode::Full);
+        let w: Window = serde_json::from_str(r#"{"profile":"personal"}"#)?;
+        assert_eq!(w.layout(), SidebarLayout::default());
+        Ok(())
+    }
+
     #[test]
     fn restore_wakes_only_active_tab() {
         let mut s = session_with(vec![
@@ -221,6 +360,8 @@ mod tests {
             active_space: Some(SpaceId(1)),
             active_tab: Some(TabId(2)),
             sidebar: SidebarMode::Full,
+            sidebar_width: None,
+            sidebar_back: None,
             extra: serde_json::Map::new(),
         });
         s.restore();
@@ -252,6 +393,8 @@ mod tests {
             active_space: None,
             active_tab: Some(TabId(2)),
             sidebar: SidebarMode::Full,
+            sidebar_width: None,
+            sidebar_back: None,
             extra: serde_json::Map::new(),
         });
         s.restore();

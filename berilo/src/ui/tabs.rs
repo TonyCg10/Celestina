@@ -9,8 +9,8 @@ use celestina_paint::{Role, Weight};
 use celestina_ui::{view, ButtonMask, PointerSpec, View};
 
 use super::{
-    centred, glyph, k_close, k_tab, line, Effect, Held, MenuAction, Ui, ICON_SIZE, SIDEBAR_INNER,
-    TAB_RADIUS, TAB_ROW,
+    centred, glyph, k_close, k_tab, line, Effect, Held, MenuAction, Ui, ICON_SIZE, TAB_RADIUS,
+    TAB_ROW,
 };
 use crate::copy;
 
@@ -63,7 +63,7 @@ pub fn tab_row(ui: &Ui, profile: &Profile, id: TabId, cx: &ViewCx<'_>) -> Option
     if let Some(role) = plate {
         row = row.fill(role);
     }
-    let room = SIDEBAR_INNER - 20.0 - 2.0 * 8.0 - ICON_SIZE - CLOSE_SIZE;
+    let room = ui.inner_width() - 20.0 - 2.0 * 8.0 - ICON_SIZE - CLOSE_SIZE;
     let ink = if selected { Role::TextHi } else { Role::TextLo };
     let mut title = view::row(Key::named("tab-title")).grow();
     title = title.child(line(

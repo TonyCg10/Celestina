@@ -11,7 +11,7 @@ use std::{
 };
 
 use berilo_core::{
-    load_session, save_session, Profile, ProfileId, Session, SidebarMode, Space, SpaceId, Tab,
+    load_session, save_session, Profile, ProfileId, Session, SidebarLayout, Space, SpaceId, Tab,
     TabId, Window,
 };
 
@@ -43,7 +43,7 @@ pub fn session_path(data: &Path) -> PathBuf {
 pub struct Start {
     pub profile: Profile,
     pub active_tab: Option<TabId>,
-    pub mode: SidebarMode,
+    pub layout: SidebarLayout,
     /// No session file existed: the import screen is offered.
     pub first_start: bool,
 }
@@ -123,7 +123,7 @@ pub fn from_session(session: Option<Session>, id: &str, urls: Vec<String>) -> St
         .next();
     Start {
         active_tab: opened.or(wanted).or(in_space).or(any),
-        mode: window.map_or(SidebarMode::Full, |w| w.sidebar),
+        layout: window.map_or_else(SidebarLayout::default, |w| w.layout()),
         profile,
         first_start: false,
     }
@@ -134,15 +134,19 @@ pub fn window_of(
     profile: &Profile,
     space: SpaceId,
     tab: Option<TabId>,
-    mode: SidebarMode,
+    layout: SidebarLayout,
 ) -> Window {
-    Window {
+    let mut window = Window {
         profile: profile.id.clone(),
         active_space: Some(space),
         active_tab: tab,
-        sidebar: mode,
+        sidebar: layout.mode,
+        sidebar_width: None,
+        sidebar_back: None,
         extra: serde_json::Map::new(),
-    }
+    };
+    window.set_layout(layout);
+    window
 }
 
 /// Puts `profile` and `window` into the file, keeping every other profile
@@ -197,6 +201,7 @@ fn update_with(data: &Path, change: impl FnOnce(&mut Session)) -> std::io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use berilo_core::SidebarMode;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     fn temp_dir() -> PathBuf {
@@ -224,7 +229,12 @@ mod tests {
     fn the_model_round_trips_through_the_file() {
         let data = temp_dir();
         let profile = model();
-        let window = window_of(&profile, SpaceId(1), Some(TabId(3)), SidebarMode::Compact);
+        let layout = SidebarLayout {
+            mode: SidebarMode::Compact,
+            width: 400,
+            back: SidebarMode::Rail,
+        };
+        let window = window_of(&profile, SpaceId(1), Some(TabId(3)), layout);
         assert!(save_merged(&data, &profile, &window, ticket()).is_ok());
         let mode = std::fs::metadata(session_path(&data))
             .map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
@@ -232,7 +242,7 @@ mod tests {
         let start = start(&data, "personal", Vec::new());
         assert!(!start.first_start);
         assert_eq!(start.active_tab, Some(TabId(3)));
-        assert_eq!(start.mode, SidebarMode::Compact);
+        assert_eq!(start.layout, layout);
         let urls: Vec<&str> = start.profile.spaces[0]
             .tabs
             .iter()
@@ -276,7 +286,7 @@ mod tests {
         let old = ticket();
         let new = ticket();
         let mut profile = model();
-        let window = window_of(&profile, SpaceId(1), None, SidebarMode::Full);
+        let window = window_of(&profile, SpaceId(1), None, SidebarLayout::default());
         profile.name = "new".into();
         assert!(save_merged(&data, &profile, &window, new).is_ok());
         profile.name = "old".into();
@@ -294,7 +304,7 @@ mod tests {
         let other = Profile::new(ProfileId("trabajo".into()), "trabajo");
         update(&data, |s| s.profiles.push(other.clone())).ok();
         let profile = model();
-        let window = window_of(&profile, SpaceId(1), None, SidebarMode::Full);
+        let window = window_of(&profile, SpaceId(1), None, SidebarLayout::default());
         save_merged(&data, &profile, &window, ticket()).ok();
         let session = load(&data);
         assert_eq!(session.map(|s| s.profiles.len()), Some(2));

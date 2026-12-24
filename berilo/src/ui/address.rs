@@ -3,7 +3,7 @@
 use berilo_core::{
     confusables::KnownSites,
     url_display::{self, Display, Kind},
-    Bookmarks, History, HistoryEntry, Profile,
+    Bookmarks, History, HistoryEntry, Profile, SidebarMode,
 };
 use celestina_app::{
     controls::{icon_button, Label},
@@ -15,14 +15,20 @@ use celestina_ui::{view, ListKey, View};
 use super::{
     centred, glyph,
     suggestions::{self, Pick, Suggestion},
-    text_style, Effect, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS, SIDEBAR_INNER,
+    text_style, Effect, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS,
 };
 use crate::copy;
 
 /// The text field the bar edits in.
 pub const FIELD: FieldId = FieldId(0xBE02);
-/// Characters of the address the resting bar fits beside its icons; token candidate.
-const FIT_CHARS: usize = 30;
+/// The bar's inner measures: the plate's side padding, the lead glyph, a
+/// trailing button, and the gap between the bar's children (D13).
+const BAR_PAD: f32 = 12.0;
+const LEAD: f32 = 18.0;
+const BUTTON: f32 = 28.0;
+const BAR_GAP: f32 = 8.0;
+/// A character's width as a share of the type size, as `line` estimates it.
+const CHAR_WIDTH: f32 = 0.56;
 const CHIP_HEIGHT: f32 = 20.0;
 /// Visits kept in memory for suggestions until the next start reads the file.
 const MAX_VISITED: usize = 500;
@@ -316,32 +322,94 @@ fn chip(key: &'static str, text: &str, danger: bool, cx: &ViewCx<'_>) -> View {
         ))
 }
 
-/// The resting content: lead glyph, the site in bold, chips.
-fn resting(shown: &Display, excepted: bool, cx: &ViewCx<'_>) -> Vec<View> {
-    let size = cx.theme.type_scale.body;
-    let danger = shown.looks_like.is_some() || excepted;
-    let lead = match &shown.kind {
+/// A chip squeezed to its mark: a round badge that still names itself.
+fn chip_mark(key: &'static str, text: &str, danger: bool, cx: &ViewCx<'_>) -> View {
+    let (fill, ink) = if danger {
+        (Role::DangerFill, Role::DangerFillInk)
+    } else {
+        (Role::ControlHover, Role::TextHi)
+    };
+    let mut mark = centred(view::row(Key::named(key)))
+        .size(CHIP_HEIGHT, CHIP_HEIGHT)
+        .radius(CHIP_HEIGHT / 2.0)
+        .fill(fill)
+        .hover_only()
+        .label(text.to_owned())
+        .child(glyph(
+            Key::named("address-chip-mark"),
+            "circle-alert",
+            12.0,
+            ink,
+        ));
+    mark.style.justify_content = taffy::JustifyContent::CENTER;
+    let _ = cx;
+    mark
+}
+
+/// The glyph that leads the resting bar for a page of `kind`.
+fn lead_of(kind: &Kind, excepted: bool) -> &'static str {
+    match kind {
         _ if excepted => "circle-alert",
         Kind::Web { secure: true } => "lock",
         Kind::Web { secure: false } => "circle-alert",
         _ => "globe",
-    };
-    let mut chips = Vec::new();
-    let mut room = FIT_CHARS;
+    }
+}
+
+/// The resting content: lead glyph, the site in bold, chips.
+fn resting(
+    shown: &Display,
+    excepted: bool,
+    room_px: f32,
+    line_px: f32,
+    cx: &ViewCx<'_>,
+) -> (Vec<View>, Option<View>) {
+    let size = cx.theme.type_scale.body;
+    let danger = shown.looks_like.is_some() || excepted;
+    let lead = lead_of(&shown.kind, excepted);
+    let caption = cx.theme.type_scale.caption;
+    let chip_px = |text: &str| text.chars().count() as f32 * caption * CHAR_WIDTH + 16.0 + BAR_GAP;
+    let mut wanted: Vec<(&'static str, String, bool)> = Vec::new();
     if shown.not_secure() || excepted {
-        chips.push(chip(
+        wanted.push((
             "address-chip-insecure",
-            copy::NOT_SECURE,
+            copy::NOT_SECURE.to_owned(),
             excepted,
-            cx,
         ));
-        room = room.saturating_sub(copy::NOT_SECURE.chars().count() / 2);
     }
     if let Some(site) = &shown.looks_like {
-        let text = copy::looks_like(site);
-        room = room.saturating_sub(text.chars().count() / 2);
-        chips.push(chip("address-chip-looks-like", &text, true, cx));
+        wanted.push(("address-chip-looks-like", copy::looks_like(site), true));
     }
+    // The registrable domain is never cut (rule 1) and the subdomains give
+    // way from the left. Room goes first to the domain: the chips' words
+    // give way to their marks, and when the domain still does not fit beside
+    // the buttons it takes a second line of the bar.
+    let port_chars = shown.port.map_or(0, |p| p.to_string().len() + 1);
+    let site_px = (shown.site.chars().count() + port_chars + 1) as f32 * size * CHAR_WIDTH;
+    let words_px: f32 = wanted.iter().map(|(_, t, _)| chip_px(t)).sum();
+    let marks_px = wanted.len() as f32 * (CHIP_HEIGHT + BAR_GAP);
+    let two_lines =
+        room_px - marks_px < site_px && !matches!(shown.kind, Kind::Blank | Kind::Srcdoc);
+    let compact = !wanted.is_empty()
+        && if two_lines {
+            room_px < words_px
+        } else {
+            room_px - words_px < site_px
+        };
+    let text_px = if two_lines { line_px } else { room_px };
+    let mut room_px = room_px;
+    let mut chips = Vec::new();
+    for (key, text, danger) in &wanted {
+        if compact {
+            room_px -= CHIP_HEIGHT + BAR_GAP;
+            chips.push(chip_mark(key, text, *danger, cx));
+        } else {
+            room_px -= chip_px(text);
+            chips.push(chip(key, text, *danger, cx));
+        }
+    }
+    let text_px = if two_lines { text_px } else { room_px };
+    let room = (text_px.max(0.0) / (size * CHAR_WIDTH)) as usize;
     let mut out = vec![glyph(
         Key::named("address-lead"),
         lead,
@@ -362,22 +430,79 @@ fn resting(shown: &Display, excepted: bool, cx: &ViewCx<'_>) -> Vec<View> {
     let text = |key: &'static str, s: &str, weight| {
         view::text(Key::named(key), s, text_style(size, weight, Role::TextHi))
     };
-    let mut label = centred(view::row(Key::named("address-text")));
+    // The site is never elided (rule 1); what still does not fit is cut at
+    // the field's edge, never drawn over the buttons.
+    let mut label = centred(view::row(Key::named("address-text"))).clip();
+    label.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     if !prefix.is_empty() {
         label = label.child(text("address-prefix", &prefix, Weight::Regular));
     }
-    label = label.child(text("address-site", site, Weight::Semibold));
+    let mut site_text = text("address-site", site, Weight::Semibold);
+    site_text.style.flex_shrink = 0.0;
+    label = label.child(site_text);
     if !port.is_empty() {
-        label = label.child(text("address-port", &port, Weight::Regular));
+        let mut port_text = text("address-port", &port, Weight::Regular);
+        port_text.style.flex_shrink = 0.0;
+        label = label.child(port_text);
+    }
+    if two_lines {
+        out.extend(chips);
+        return (out, Some(label.width(line_px)));
     }
     out.push(label);
     out.extend(chips);
-    out
+    (out, None)
 }
 
 /// The bar: at rest the site of the active tab (never the path), in
 /// edit the field.
 pub fn bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
+    bar_in(ui, profile, cx, ui.inner_width(), false)
+}
+
+/// The width the text of the resting bar may take in a bar `inner` px wide:
+/// what is left after the padding, the lead glyph, the `buttons` that
+/// follow and the gaps between all of them (D13).
+fn text_room(inner: f32, buttons: usize) -> f32 {
+    let n = buttons as f32;
+    (inner - 2.0 * BAR_PAD - LEAD - n * BUTTON - (n + 2.0) * BAR_GAP).max(0.0)
+}
+
+/// The glyph that leads the resting bar: the page's lock, its warning, or
+/// the search glass when there is no page.
+pub(super) fn lead_glyph(ui: &Ui, profile: &Profile) -> &'static str {
+    let shown = ui
+        .active_url(profile)
+        .and_then(|u| url::Url::parse(u).ok())
+        .map(|u| url_display::display(&u, &ui.address.known))
+        .filter(|d| !matches!(d.kind, Kind::Blank | Kind::Srcdoc));
+    shown.map_or("search", |d| lead_of(&d.kind, ui.safety.cert_exception))
+}
+
+/// The site of the active page, for a name; `None` without a page.
+pub(super) fn site_name(ui: &Ui, profile: &Profile) -> Option<String> {
+    let shown = ui
+        .active_url(profile)
+        .and_then(|u| url::Url::parse(u).ok())
+        .map(|u| url_display::display(&u, &ui.address.known))
+        .filter(|d| !matches!(d.kind, Kind::Blank | Kind::Srcdoc))?;
+    Some(match shown.kind {
+        Kind::Web { .. } => format!(
+            "{}{}",
+            shown.site,
+            shown.port.map(|p| format!(":{p}")).unwrap_or_default()
+        ),
+        Kind::Other(name) => name,
+        Kind::File => "file".to_owned(),
+        _ => return None,
+    })
+}
+
+/// [`bar`] in a column `inner` px wide; `floating` keeps the trailing
+/// buttons while the field is edited.
+pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating: bool) -> View {
+    let buttons = 2 + usize::from(ui.safety.share_active);
+    let room = text_room(inner, buttons);
     let mut plate = centred(view::row(k_address()))
         .height(ADDRESS_HEIGHT)
         .radius(ADDRESS_RADIUS)
@@ -393,7 +518,7 @@ pub fn bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         )
         .grow();
         field.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-        return plate
+        let editing = plate
             .stroke(Role::FocusRing)
             .child(glyph(
                 Key::named("address-lead"),
@@ -402,8 +527,16 @@ pub fn bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
                 Role::TextLo,
             ))
             .child(field);
+        // The card beside the rail is the only bar there is: it keeps its key
+        // and shield (D11).
+        return if floating {
+            editing.children(trailing(ui, cx))
+        } else {
+            editing
+        };
     }
     plate = plate.interactive().focusable();
+    let mut second_line = None;
     if let Some(sub) = ui.settings.page {
         plate = plate
             .child(glyph(
@@ -415,7 +548,7 @@ pub fn bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             .child(super::line(
                 Key::named("address-text"),
                 &copy::settings_title(sub.title()),
-                SIDEBAR_INNER - 120.0,
+                room,
                 cx.theme.type_scale.body,
                 Weight::Semibold,
                 Role::TextHi,
@@ -428,9 +561,17 @@ pub fn bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             .filter(|d| !matches!(d.kind, Kind::Blank | Kind::Srcdoc));
         match shown {
             Some(shown) => {
-                for part in resting(&shown, ui.safety.cert_exception, cx) {
+                let (parts, second) = resting(
+                    &shown,
+                    ui.safety.cert_exception,
+                    room,
+                    inner - 2.0 * BAR_PAD,
+                    cx,
+                );
+                for part in parts {
                     plate = plate.child(part);
                 }
+                second_line = second;
             }
             None => {
                 plate = plate
@@ -443,7 +584,7 @@ pub fn bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
                     .child(super::line(
                         Key::named("address-text"),
                         copy::SEARCH_PLACEHOLDER,
-                        SIDEBAR_INNER - 24.0,
+                        room,
                         cx.theme.type_scale.body,
                         Weight::Regular,
                         Role::TextFaint,
@@ -451,29 +592,56 @@ pub fn bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             }
         }
     }
-    plate
+    plate = plate
         .child(view::row(Key::named("address-fill")).grow())
-        .children(ui.safety.share_active.then(|| {
-            icon_button(
-                k_share_stop(),
-                "monitor",
-                Label::new(copy::SHARE_STOP),
-                true,
-                cx,
-            )
-            .size(28.0, 28.0)
-        }))
-        .child(super::vault::key_button(ui.safety.vault_lit, cx))
-        .child(
-            icon_button(k_shield(), "shield", Label::new(copy::BLOCKER), true, cx).size(28.0, 28.0),
-        )
+        .children(trailing(ui, cx));
+    if let Some(label) = second_line {
+        // The bar grows to two lines: the buttons stay on the first.
+        plate.style.size.height = taffy::Dimension::auto();
+        plate.style.min_size.height = taffy::LengthPercentageAuto::length(ADDRESS_HEIGHT);
+        plate.style.flex_wrap = taffy::FlexWrap::Wrap;
+        plate = plate.padding_xy(BAR_PAD, 6.0).child(label);
+    }
+    plate
+}
+
+/// The buttons at the bar's end: stop sharing while a page shares, the
+/// vault key and the shield.
+fn trailing(ui: &Ui, cx: &ViewCx<'_>) -> Vec<View> {
+    let mut out = Vec::new();
+    if ui.safety.share_active {
+        out.push(share_stop_button(cx));
+    }
+    out.push(super::vault::key_button(ui.safety.vault_lit, cx));
+    out.push(shield_button(cx));
+    out
+}
+
+/// The button that ends a screen share.
+pub(super) fn share_stop_button(cx: &ViewCx<'_>) -> View {
+    icon_button(
+        k_share_stop(),
+        "monitor",
+        Label::new(copy::SHARE_STOP),
+        true,
+        cx,
+    )
+    .size(28.0, 28.0)
+}
+
+/// The blocker's shield.
+pub(super) fn shield_button(cx: &ViewCx<'_>) -> View {
+    icon_button(k_shield(), "shield", Label::new(copy::BLOCKER), true, cx).size(28.0, 28.0)
 }
 
 /// Where the suggestions card hangs: under the bar, at the column's edge.
-pub fn card_origin() -> (f32, f32) {
+pub fn card_origin(ui: &Ui) -> (f32, f32) {
+    if ui.mode() == SidebarMode::Rail {
+        return super::rail::card_origin();
+    }
     let top =
         super::sidebar::SECTION_GAP + super::TOP_ROW + super::sidebar::SECTION_GAP + ADDRESS_HEIGHT;
-    (super::sidebar::SIDE_PAD, top + 4.0)
+    (super::SIDE_PAD, top + 4.0)
 }
 
 #[cfg(test)]

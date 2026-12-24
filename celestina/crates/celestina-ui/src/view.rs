@@ -23,9 +23,20 @@ use crate::{
 /// control's name, its reason when switched off, its shortcut). The toolkit
 /// holds no product words: the product passes them in.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LabelText(Cow<'static, str>);
+pub struct LabelText(Cow<'static, str>, bool);
 
 impl LabelText {
+    /// The label sits to the right of the node, not under it.
+    pub fn beside(mut self) -> LabelText {
+        self.1 = true;
+        self
+    }
+
+    /// Whether the label sits to the right of the node.
+    pub fn is_beside(&self) -> bool {
+        self.1
+    }
+
     /// The text.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -34,13 +45,13 @@ impl LabelText {
 
 impl From<&'static str> for LabelText {
     fn from(text: &'static str) -> LabelText {
-        LabelText(Cow::Borrowed(text))
+        LabelText(Cow::Borrowed(text), false)
     }
 }
 
 impl From<String> for LabelText {
     fn from(text: String) -> LabelText {
-        LabelText(Cow::Owned(text))
+        LabelText(Cow::Owned(text), false)
     }
 }
 

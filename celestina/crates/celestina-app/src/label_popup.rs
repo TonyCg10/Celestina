@@ -291,7 +291,21 @@ pub(crate) struct Labels {
 /// above at the output's edge and slides it along. The gap is in the anchor,
 /// grown by it above and below, not in the offset: a flip keeps the offset
 /// (smithay), so an offset gap would put the flipped label over the control.
-pub(crate) fn placement(anchor: Rect) -> Placement {
+/// `beside` puts it to the right instead, centred vertically, with the same
+/// gap grown to the left and right.
+pub(crate) fn placement(anchor: Rect, beside: bool) -> Placement {
+    if beside {
+        return Placement {
+            anchor: Rect {
+                x: anchor.x - LABEL_GAP,
+                w: anchor.w + 2.0 * LABEL_GAP,
+                ..anchor
+            },
+            anchor_edge: AnchorEdge::Right,
+            gravity: Gravity::Right,
+            offset: (0, 0),
+        };
+    }
     Placement {
         anchor: Rect {
             y: anchor.y - LABEL_GAP,
@@ -341,15 +355,15 @@ impl Labels {
         now: Instant,
         cx: &LabelLookCx<'_>,
         fx: &mut dyn Effects,
-        control: impl Fn(Key) -> Option<(String, Rect)>,
+        control: impl Fn(Key) -> Option<(String, Rect, bool)>,
         measure: impl FnMut(&str, &TextStyle, Option<f32>) -> (f32, f32),
     ) {
         let ripe = self.clock.poll(now);
         if let Some(key) = ripe {
             match control(key) {
-                Some((text, rect)) => {
+                Some((text, rect, beside)) => {
                     let look = LabelLook::fit(&text, cx.theme, measure);
-                    self.show(look, rect, now, cx, fx);
+                    self.show(look, placement(rect, beside), now, cx, fx);
                     return;
                 }
                 None => self.clock.hide(now),
@@ -384,18 +398,17 @@ impl Labels {
         }
     }
 
-    /// Shows `look` under `rect`: in the open popup, moved there, or in a
+    /// Shows `look` at `placement`: in the open popup, moved there, or in a
     /// new one opened without a grab.
     fn show(
         &mut self,
         look: LabelLook,
-        rect: Rect,
+        placement: Placement,
         now: Instant,
         cx: &LabelLookCx<'_>,
         fx: &mut dyn Effects,
     ) {
         let size = look.size;
-        let placement = placement(rect);
         if let Some(open) = &mut self.open {
             if let Ok(mut core) = open.core.try_borrow_mut() {
                 core.show(look, now);

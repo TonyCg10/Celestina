@@ -1,6 +1,6 @@
 //! The sidebar column: profile chip and navigation, address slot, pins, the space's tabs and the bottom row.
 
-use berilo_core::Profile;
+use berilo_core::{Profile, SidebarMode};
 use celestina_app::{
     controls::{icon_button, Label},
     Key, ViewCx,
@@ -10,13 +10,11 @@ use celestina_ui::{view, View};
 
 use super::{
     address, centred, dot, glyph, k_back, k_forward, k_new_tab, k_profile, k_reload, k_sidebar,
-    line, pins::pin_grid, spaces, tabs::tab_row, text_style, Ui, ADDRESS_HEIGHT, SIDEBAR_INNER,
-    SIDEBAR_WIDTH, TAB_GAP, TAB_RADIUS, TAB_ROW, TOP_ROW,
+    line, pins::pin_grid, spaces, tabs::tab_row, text_style, Ui, ADDRESS_HEIGHT, RAIL_WIDTH,
+    SIDE_PAD, TAB_GAP, TAB_RADIUS, TAB_ROW, TOP_ROW,
 };
 use crate::copy;
 
-/// Padding that turns the 276 px column into its 264 px interior.
-pub const SIDE_PAD: f32 = (SIDEBAR_WIDTH - SIDEBAR_INNER) / 2.0;
 pub const SECTION_GAP: f32 = 8.0;
 
 fn top_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
@@ -132,7 +130,7 @@ fn empty_space(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     .child(line(
         Key::named("empty-hint"),
         &copy::empty_space_hint(name),
-        SIDEBAR_INNER - 40.0,
+        ui.inner_width() - 40.0,
         cx.theme.type_scale.caption,
         Weight::Regular,
         Role::TextLo,
@@ -140,7 +138,7 @@ fn empty_space(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
 }
 
 /// Where the popovers hang: under the profile row, or under the space header.
-pub fn popover_origin(profile: &Profile, list: bool) -> (f32, f32) {
+pub fn popover_origin(ui: &Ui, profile: &Profile, list: bool, height: f32) -> (f32, f32) {
     let rows = profile.pinned.len().div_ceil(super::PIN_COLUMNS);
     let pins = if rows == 0 {
         0.0
@@ -148,6 +146,21 @@ pub fn popover_origin(profile: &Profile, list: bool) -> (f32, f32) {
         rows as f32 * (super::PIN_HEIGHT + 4.0) - 4.0 + SECTION_GAP
     };
     let header = SECTION_GAP + TOP_ROW + SECTION_GAP + ADDRESS_HEIGHT + SECTION_GAP + pins;
+    if ui.mode() == SidebarMode::Rail {
+        let x = RAIL_WIDTH + 8.0;
+        return if list {
+            // Beside the chip: the card's bottom sits over the column's
+            // two bottom tiles.
+            let card =
+                (profile.spaces.len() + 1) as f32 * super::POPOVER_ROW + 2.0 * super::POPOVER_PAD;
+            (
+                x,
+                (height - SECTION_GAP - 2.0 * super::BOTTOM_ROW - card).max(SECTION_GAP),
+            )
+        } else {
+            (x, SECTION_GAP)
+        };
+    }
     if list {
         (SIDE_PAD + 8.0, header + super::SPACE_HEADER)
     } else {
@@ -158,7 +171,7 @@ pub fn popover_origin(profile: &Profile, list: bool) -> (f32, f32) {
 /// The column, as wide as the sidebar. It is the compact overlay's content too.
 pub fn sidebar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let mut col = view::col(k_sidebar())
-        .width(SIDEBAR_WIDTH)
+        .width(ui.width())
         .padding_xy(SIDE_PAD, SECTION_GAP)
         .gap(SECTION_GAP)
         .child(top_row(ui, profile, cx))

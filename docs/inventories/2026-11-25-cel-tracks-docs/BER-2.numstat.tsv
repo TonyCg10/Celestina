@@ -1,0 +1,69 @@
+# BER-2 exact change inventory
+
+Base revision	e81aaad931a0084a515944abf95c5c596c745982
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/src/main.rs
+Pathspec	berilo/src/session_io.rs
+Pathspec	berilo/src/ui/address.rs
+Pathspec	berilo/src/ui/compact.rs
+Pathspec	berilo/src/ui/mod.rs
+Pathspec	berilo/src/ui/panels.rs
+Pathspec	berilo/src/ui/profile_menu.rs
+Pathspec	berilo/src/ui/rail.rs
+Pathspec	berilo/src/ui/resize.rs
+Pathspec	berilo/src/ui/sheets.rs
+Pathspec	berilo/src/ui/sidebar.rs
+Pathspec	berilo/src/ui/spaces.rs
+Pathspec	berilo/src/ui/tabs.rs
+Pathspec	berilo/src/ui/tests.rs
+Pathspec	berilo/src/ui/vault.rs
+Pathspec	berilo/src/ui/window.rs
+Pathspec	berilo/src/window.rs
+Pathspec	celestina-rs/crates/berilo-core/src/lib.rs
+Pathspec	celestina-rs/crates/berilo-core/src/session.rs
+Pathspec	celestina/crates/celestina-app-kit/src/label.rs
+Pathspec	celestina/crates/celestina-app-kit/src/label/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/button.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/label_popup.rs
+Pathspec	celestina/crates/celestina-app/src/label_popup/tests.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	docs/evidence/2026-12-24-ber-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-12-14-icon-labels-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+47	0	5bbea33e0df841f463fcda4af026b7fa6641d1a358ecc5c9609d9067540c16a5	berilo/VALIDATION.md
+1	1	856b422ec2e5142db01484af3ca1011d66279ea13c4cdb2f9a200cb2aab28e42	berilo/src/main.rs
+21	11	153eee5d8244d1960a39927a76374b0d5135b37131d867d59ad679a1bf1f2c2d	berilo/src/session_io.rs
+212	44	914ecffd24149fd4600da1139c0b73b63308838f914c4cb01f191eb65ff00aff	berilo/src/ui/address.rs
+5	5	6f6fcb66e409a27900e2fe981da0e816dc736074ca2fd9ace1d3b73d36e230a5	berilo/src/ui/compact.rs
+79	9	76e9e051ac7c927a91909a85c1fb369910347b1c7030b7addcb0f2c438d49ac7	berilo/src/ui/mod.rs
+16	18	23c780ec42bfbccbb9d18d627451122dcddee3968fc6af879aa303ba4cfd85dd	berilo/src/ui/panels.rs
+4	5	8d9cbbae9befb702a93f5b7c8bcffb268ece15d9d87f94e0f477758b96455095	berilo/src/ui/profile_menu.rs
+285	0	4a68a8b93ab7d7848d87d7ee9dc65768d5c4c1e7dd01510356e9e4f33b9ecd89	berilo/src/ui/rail.rs
+206	0	7a28a2976c4b26f22c55840beff449ba294a02678e0bfed4ae0d47b6d9b0afee	berilo/src/ui/resize.rs
+18	13	c3dfd720897d6a02441e8774b4dac38bf01c52d54a11bdb4f3f91fc059f50929	berilo/src/ui/sheets.rs
+21	8	2a025dda29037005235c1e5b84698ada341d4022f9a39912a2192bdabafbd155	berilo/src/ui/sidebar.rs
+2	2	7f4bbebdc9b12f022365ba52a44c36e27de07a3c07f4c9a607735cfdc1fb75ac	berilo/src/ui/spaces.rs
+3	3	0461b9e5466474f1d34e71a3c1f3429e883defa499810c243edfbab6596e536b	berilo/src/ui/tabs.rs
+400	7	9e8e7f353ede2cf3fe297e0bb91632f778f335aa2491e86ae6645a00393603a1	berilo/src/ui/tests.rs
+3	5	0680ad3d243a15fcbdabbab64b17f85351d304402a3f79bf48edaabd73c98d8a	berilo/src/ui/vault.rs
+57	7	ced5189f5afe2101acf50d0bc2b0787b8d364cc31a1d5ea96990c4f9ec135013	berilo/src/ui/window.rs
+9	5	994ff92921149a866985ea7c1bfcb488c858b532c6c444b83d8637482e30ef9e	berilo/src/window.rs
+3	1	6521cc72fc610d7d7f40ab3ae22567694d4eb481063ff89832ca19476a621208	celestina-rs/crates/berilo-core/src/lib.rs
+143	0	ef3e48dfd8434cc8baaf32eccabeb5ddc6d5df297170090a354e3e4fc5ba24a3	celestina-rs/crates/berilo-core/src/session.rs
+21	1	68d2e2f4920402fe8990513361be3628571bf1ecce87f9dc065254960f22f957	celestina/crates/celestina-app-kit/src/label.rs
+8	0	b240696bceb0092ac8a12a88cbbff8cb7c9330680a8c32831f0d8f3d3e731afa	celestina/crates/celestina-app-kit/src/label/tests.rs
+1	1	27cb96559e9a04e0ca43b7b726f49a1523075da6623095247fee0eb0a7945e10	celestina/crates/celestina-app/src/controls/button.rs
+6	2	14b4489e06d7d94547869a230bf90ac6244301fcec88e34972ea371da1c740d5	celestina/crates/celestina-app/src/host.rs
+20	7	cc6065db7662c31705465835fdd205a54bbc3a073ab3aa448072aa528a3555d8	celestina/crates/celestina-app/src/label_popup.rs
+26	1	06b24665d379a792176d3b7fde3fc55e463475bf619df44d805e2ed00e3f0491	celestina/crates/celestina-app/src/label_popup/tests.rs
+14	3	43b23db605e1d0d94844e110a7d63f1cde4dbcea4fea4c8f239e38e44951fa71	celestina/crates/celestina-ui/src/view.rs
+114	0	815bdfc84a7235d0013ad43ee5be8dd33792bf8d77d7e3cf9e6ff29cb94260ee	docs/evidence/2026-12-24-ber-2.md
+69	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-2.numstat.tsv
+1	0	002f5583f3d17efbbf91133f47abf01467dc6d3567b489c76060234495d582a3	docs/plans/active/2026-11-25-cel-tracks-docs.md
+3	0	bce2103c5a34c90bf66df528e682413c6b3abdfd3c567266cc59f11c6bf4e8a0	docs/superpowers/specs/2026-12-14-icon-labels-design.md

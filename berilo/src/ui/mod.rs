@@ -6,6 +6,8 @@ pub mod import;
 pub mod panels;
 pub mod pins;
 pub mod profile_menu;
+pub mod rail;
+pub mod resize;
 pub mod safety;
 pub mod settings;
 pub mod sheets;
@@ -25,7 +27,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use berilo_core::{Profile, Session, SidebarMode, SpaceId, TabId};
+use berilo_core::{
+    Profile, Session, SidebarLayout, SidebarMode, SpaceId, TabId, SIDEBAR_DEFAULT, SIDEBAR_MAX,
+    SIDEBAR_MIN,
+};
 use celestina_app::{Key, MenuItem};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::{view, PointerButton, PointerEvent, PointerPhase, UiEvent, View};
@@ -35,8 +40,16 @@ use profile_menu::{ProfileEntry, ProfileState};
 use space_dialog::SpaceDialog;
 
 // Token candidates: the preview's measures, none named by the tokens yet.
-pub const SIDEBAR_WIDTH: f32 = 276.0;
-pub const SIDEBAR_INNER: f32 = 264.0;
+/// The full sidebar's width range and default, in px (D1).
+pub const MIN_WIDTH: f32 = SIDEBAR_MIN as f32;
+pub const MAX_WIDTH: f32 = SIDEBAR_MAX as f32;
+pub const DEFAULT_WIDTH: f32 = SIDEBAR_DEFAULT as f32;
+/// The icon column's width, its tiles' width and the drag band's width.
+pub const RAIL_WIDTH: f32 = 64.0;
+pub const RAIL_TILE: f32 = 44.0;
+pub const HANDLE_WIDTH: f32 = 8.0;
+/// Padding between the sidebar's edge and its content.
+pub const SIDE_PAD: f32 = 6.0;
 pub const TOP_ROW: f32 = 48.0;
 pub const ADDRESS_HEIGHT: f32 = 40.0;
 pub const ADDRESS_RADIUS: f32 = 12.0;
@@ -306,6 +319,12 @@ pub struct Slept {
 pub struct Ui {
     pub(crate) space: SpaceId,
     pub(crate) mode: SidebarMode,
+    /// The full sidebar's width: the live one while it is dragged, else the
+    /// last one (the compact overlay and a return from the rail use it).
+    pub(crate) width: f32,
+    /// The mode `Compact` returns to; never `Compact`.
+    pub(crate) back: SidebarMode,
+    pub(crate) resize: Option<resize::Drag>,
     pub(crate) compact_open: bool,
     pub(crate) popover: Option<Popover>,
     pub(crate) dialog: Option<SpaceDialog>,
@@ -332,6 +351,9 @@ impl Ui {
         Self {
             space: profile.spaces.first().map_or(SpaceId(0), |s| s.id),
             mode: SidebarMode::Full,
+            width: DEFAULT_WIDTH,
+            back: SidebarMode::Full,
+            resize: None,
             compact_open: false,
             popover: None,
             dialog: None,
@@ -359,6 +381,40 @@ impl Ui {
 
     pub fn mode(&self) -> SidebarMode {
         self.mode
+    }
+
+    /// The full sidebar's width (the overlay's too).
+    pub fn width(&self) -> f32 {
+        self.width
+    }
+
+    /// The width the content of the full sidebar has.
+    pub fn inner_width(&self) -> f32 {
+        self.width - 2.0 * SIDE_PAD
+    }
+
+    /// The width the window keeps for the sidebar: none in compact mode.
+    pub fn sidebar_width(&self) -> f32 {
+        match self.mode {
+            SidebarMode::Full => self.width,
+            SidebarMode::Rail => RAIL_WIDTH,
+            SidebarMode::Compact => 0.0,
+        }
+    }
+
+    /// Mode, width and the mode compact returns to, for the session file.
+    pub fn layout(&self) -> SidebarLayout {
+        SidebarLayout {
+            mode: self.mode,
+            width: self.width.round() as u16,
+            back: self.back,
+        }
+    }
+
+    pub fn set_layout(&mut self, layout: SidebarLayout) {
+        self.width = f32::from(layout.width).clamp(MIN_WIDTH, MAX_WIDTH);
+        self.back = layout.back;
+        self.set_mode(layout.mode);
     }
 
     pub fn popover(&self) -> Option<Popover> {
@@ -455,17 +511,28 @@ impl Ui {
         ids
     }
 
+    /// Switches to `mode`; a mode other than `Compact` is the one compact
+    /// returns to.
     pub fn set_mode(&mut self, mode: SidebarMode) {
         self.mode = mode;
+        if mode != SidebarMode::Compact {
+            self.back = mode;
+        }
         self.compact_open = false;
         self.popover = None;
+        self.resize = None;
     }
 
+    /// Ctrl+Alt+S (D5): to compact from the full sidebar or the rail, and
+    /// from compact back to the mode it left.
     pub fn toggle_compact(&mut self) {
-        self.set_mode(match self.mode {
-            SidebarMode::Full => SidebarMode::Compact,
-            SidebarMode::Compact => SidebarMode::Full,
-        });
+        if self.mode == SidebarMode::Compact {
+            self.set_mode(self.back);
+        } else {
+            let back = self.mode;
+            self.set_mode(SidebarMode::Compact);
+            self.back = back;
+        }
     }
 
     /// The pointer moved over the page at `x` px from its left edge: at the
@@ -478,7 +545,7 @@ impl Ui {
         let was = self.compact_open;
         if x < EDGE_REVEAL {
             self.compact_open = true;
-        } else if x > SIDEBAR_WIDTH + 8.0 && self.popover.is_none() {
+        } else if x > self.width + 8.0 && self.popover.is_none() && self.resize.is_none() {
             self.compact_open = false;
         }
         was != self.compact_open
@@ -953,7 +1020,10 @@ impl Ui {
                 Vec::new()
             }
             UiEvent::Click(key) | UiEvent::Activate(key) => self.click(*key, profile),
-            UiEvent::Pointer(key, p) => self.pointer(*key, p, profile),
+            UiEvent::Pointer(key, p) => match resize::grip_of(*key) {
+                Some(grip) => self.resize_pointer(grip, *key, p),
+                None => self.pointer(*key, p, profile),
+            },
             UiEvent::Scroll(_, dx, dy) => self.scroll(*dx, *dy, profile),
             UiEvent::MiddleClick(key) => {
                 let tab = profile

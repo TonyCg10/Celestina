@@ -8,7 +8,7 @@ mod tests;
 
 use std::borrow::Cow;
 
-use celestina_ui::{Key, View, ViewKind};
+use celestina_ui::{Key, LabelText, View, ViewKind};
 
 /// What separates the parts of a label's line.
 pub const SEPARATOR: &str = " · ";
@@ -19,6 +19,7 @@ pub struct Label {
     name: Cow<'static, str>,
     key: Option<&'static str>,
     off_because: Option<&'static str>,
+    beside: bool,
 }
 
 impl Label {
@@ -28,6 +29,7 @@ impl Label {
             name: Cow::Borrowed(name),
             key: None,
             off_because: None,
+            beside: false,
         }
     }
 
@@ -37,6 +39,7 @@ impl Label {
             name: Cow::Owned(name),
             key: None,
             off_because: None,
+            beside: false,
         }
     }
 
@@ -50,6 +53,23 @@ impl Label {
     pub fn off_because(mut self, why: &'static str) -> Label {
         self.off_because = Some(why);
         self
+    }
+
+    /// The popup sits to the right of the control, centred on it vertically,
+    /// for a control in a column (spec icon-labels §5.3).
+    pub fn beside(mut self) -> Label {
+        self.beside = true;
+        self
+    }
+
+    /// [`Label::text`] as a view's label, with the side the popup takes.
+    pub fn label_text(&self, enabled: bool) -> LabelText {
+        let text = LabelText::from(self.text(enabled));
+        if self.beside {
+            text.beside()
+        } else {
+            text
+        }
     }
 
     /// The line the popup shows: name, then the reason while `enabled` is

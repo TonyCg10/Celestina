@@ -232,7 +232,7 @@ pub fn icon_button(
         .size(size, size)
         .ring_outside(border::FOCUS)
         .opacity(if enabled { 1.0 } else { opacity::DISABLED })
-        .label(label.text(enabled))
+        .label(label.label_text(enabled))
         .child(view::icon(Key::named("icon"), icon, icon::SM).tint(Role::TextHi));
     if enabled {
         node.interactive().focusable()

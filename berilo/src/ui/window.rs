@@ -1,17 +1,19 @@
 //! The whole window: sidebar (or the compact overlay), the page plate with the profile's line, popovers, the undo notice and the dialog.
 
 use berilo_core::{Profile, SidebarMode};
+use std::time::Duration;
+
 use celestina_app::{
     controls::{button, ButtonKind},
-    Key, ViewCx,
+    Glide, Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, DrawPart, DrawShape, View};
 
 use super::{
-    address, centred, compact, k_notice, k_undo, line, profile_ink, profile_menu,
+    address, centred, compact, k_notice, k_undo, line, profile_ink, profile_menu, rail, resize,
     sidebar::{popover_origin, sidebar},
-    space_dialog, spaces, suggestions, Popover, Ui, POPOVER_RADIUS, PROFILE_LINE,
+    space_dialog, spaces, suggestions, Popover, Ui, COMPACT_IN, POPOVER_RADIUS, PROFILE_LINE,
 };
 use crate::copy;
 
@@ -43,6 +45,36 @@ pub fn page_plate(profile: &Profile, page: View) -> View {
         .child(page)
 }
 
+/// The column the window keeps on the left: the full sidebar or the rail.
+/// Its width glides when the mode changes (250 ms, at once under reduced
+/// motion) and follows the pointer, undelayed, while the handle is dragged.
+fn slot(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
+    let time = if ui.resize.is_some() {
+        Duration::ZERO
+    } else {
+        COMPACT_IN
+    };
+    let width = cx.glide(
+        Key::named("sidebar-slot"),
+        0,
+        ui.sidebar_width(),
+        Glide::standard(time),
+    );
+    let mut content = if ui.mode == SidebarMode::Rail {
+        rail::column(ui, profile, cx)
+    } else {
+        sidebar(ui, profile, cx)
+    };
+    content.style.flex_shrink = 0.0;
+    if ui.rail_pending() {
+        content = content.opacity(resize::PENDING_OPACITY);
+    }
+    view::row(Key::named("sidebar-slot"))
+        .width(width)
+        .clip()
+        .child(content)
+}
+
 /// The window's view; `page` is the engine's area.
 pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     let compact = ui.mode == SidebarMode::Compact;
@@ -53,7 +85,7 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     };
     let mut root = view::row(Key::named("window")).grow();
     if !compact {
-        root = root.child(sidebar(ui, profile, cx));
+        root = root.child(slot(ui, profile, cx));
     }
     let page = super::settings::page(ui, cx).unwrap_or(page);
     root = root.child(
@@ -65,7 +97,21 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     if compact {
         if let Some(overlay) = compact::overlay(ui, profile, cx) {
             root = root.child(overlay);
+            if ui.compact_open {
+                let x = compact::OVERLAY_INSET + compact::offset(ui, cx) + ui.width();
+                root = root.child(resize::handle(ui, resize::Grip::Overlay, x, cx));
+            }
         }
+    } else {
+        root = root.child(resize::handle(
+            ui,
+            resize::Grip::of_mode(ui.mode),
+            resize::handle_x(ui),
+            cx,
+        ));
+    }
+    if ui.mode == SidebarMode::Rail && ui.address.editing {
+        root = root.child(rail::floating_address(ui, profile, cx));
     }
     match ui.popover {
         Some(Popover::Spaces) => {
@@ -73,11 +119,15 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
                 ui,
                 profile,
                 cx,
-                popover_origin(profile, true),
+                popover_origin(ui, profile, true, cx.size.1),
             ));
         }
         Some(Popover::Profiles) => {
-            root = root.child(profile_menu::picker(ui, cx, popover_origin(profile, false)));
+            root = root.child(profile_menu::picker(
+                ui,
+                cx,
+                popover_origin(ui, profile, false, cx.size.1),
+            ));
         }
         None => {}
     }
@@ -85,7 +135,7 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
         root = root.child(suggestions::card(
             ui.address().items(),
             ui.address().selected(),
-            address::card_origin(),
+            address::card_origin(ui),
             cx,
         ));
     }

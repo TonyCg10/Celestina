@@ -517,7 +517,7 @@ fn the_label_keeps_its_gap_below_and_flipped_above() {
         w: 32.0,
         h: 32.0,
     };
-    let p = placement(control);
+    let p = placement(control, false);
     let g = positioner_geometry(p.anchor, (80.0, LABEL_HEIGHT));
     let tall = PixelRect {
         x: 0,
@@ -530,6 +530,31 @@ fn the_label_keeps_its_gap_below_and_flipped_above() {
     let short = PixelRect { h: 740, ..tall };
     let above = resolve(&p, g, short);
     assert_eq!(above.y + above.h, 700 - LABEL_GAP as i32);
+}
+
+#[test]
+fn a_beside_label_sits_right_of_the_control_and_centred() {
+    use celestina_wayland::popup::{positioner_geometry, resolve};
+    use celestina_wayland::PixelRect;
+    let control = Rect {
+        x: 10.0,
+        y: 100.0,
+        w: 44.0,
+        h: 36.0,
+    };
+    let p = placement(control, true);
+    assert_eq!(p.anchor_edge, AnchorEdge::Right);
+    assert_eq!(p.gravity, Gravity::Right);
+    let g = positioner_geometry(p.anchor, (80.0, LABEL_HEIGHT));
+    let out = PixelRect {
+        x: 0,
+        y: 0,
+        w: 1000,
+        h: 1000,
+    };
+    let at = resolve(&p, g, out);
+    assert_eq!(at.x, 54 + LABEL_GAP as i32);
+    assert_eq!(at.y + at.h / 2, 118);
 }
 
 #[test]

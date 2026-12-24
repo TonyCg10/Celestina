@@ -90,7 +90,7 @@ fn main() -> ExitCode {
         start.profile,
         data.clone(),
     );
-    browser.keep_session(start.mode, start.first_start);
+    browser.keep_session(start.layout, start.first_start);
     browser.use_settings(berilo::settings_io::load(&data));
     browser.refresh_lists(lists, blocker);
     if let Some(first) = start.active_tab {

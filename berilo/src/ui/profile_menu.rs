@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use berilo_core::{Profile, ProfileId, SidebarMode, SpaceId, TabId};
+use berilo_core::{Profile, ProfileId, SidebarLayout, SpaceId, TabId};
 use celestina_app::{
     controls::{icon_button, Label},
     Key, ViewCx,
@@ -42,7 +42,7 @@ impl ProfileEntry {
 pub struct ProfileState {
     pub space: Option<SpaceId>,
     pub tab: Option<TabId>,
-    pub mode: SidebarMode,
+    pub layout: SidebarLayout,
     pub remembered: HashMap<SpaceId, TabId>,
 }
 
@@ -63,7 +63,7 @@ impl Ui {
             ProfileState {
                 space: Some(self.space),
                 tab: self.active,
-                mode: self.mode,
+                layout: self.layout(),
                 remembered: std::mem::take(&mut self.remembered),
             },
         );
@@ -78,8 +78,7 @@ impl Ui {
     pub fn adopt_profile(&mut self, profile: &Profile) -> Vec<Effect> {
         self.current = profile.id.clone();
         let state = self.saved.remove(&profile.id).unwrap_or_default();
-        self.mode = state.mode;
-        self.compact_open = false;
+        self.set_layout(state.layout);
         self.remembered = state.remembered;
         self.space = state
             .space

@@ -14,8 +14,7 @@ use celestina_ui::{view, View};
 use super::{
     centred, glyph,
     safety::{k_password, k_sheet, SheetButton, FIELD_PROMPT, FIELD_USER},
-    sidebar::SIDE_PAD,
-    text_style, window, Ui, POPOVER_PAD, POPOVER_RADIUS, SIDEBAR_WIDTH,
+    text_style, window, Ui, POPOVER_PAD, POPOVER_RADIUS, SIDE_PAD,
 };
 use crate::{
     copy,
@@ -27,6 +26,16 @@ use crate::{
 pub const ANCHOR_WIDTH: f32 = 440.0;
 /// Where it hangs: under the address bar (preview: left 20, top 108).
 pub const ANCHOR_AT: (f32, f32) = (SIDE_PAD + 8.0, 108.0);
+
+/// Where the panels and sheets under the address bar hang: beside the rail
+/// when it is the sidebar.
+pub fn anchor(ui: &Ui) -> (f32, f32) {
+    if ui.mode() == SidebarMode::Rail {
+        super::rail::anchor()
+    } else {
+        ANCHOR_AT
+    }
+}
 /// Width of the sheet from the page's top edge; token candidate.
 pub const TOP_WIDTH: f32 = 460.0;
 /// Width of the interstitial's text column; token candidate.
@@ -49,11 +58,7 @@ pub fn page_rect(ui: &Ui, size: (f32, f32)) -> PageRect {
     } else {
         window::PAGE_INSET
     };
-    let x = if compact {
-        inset
-    } else {
-        SIDEBAR_WIDTH + inset
-    };
+    let x = ui.sidebar_width() + inset;
     PageRect {
         x,
         y: inset,
@@ -133,14 +138,14 @@ fn kind_row(kind: Kind, cx: &ViewCx<'_>) -> Option<View> {
 }
 
 /// The panel under the address bar for a permission or an external app.
-fn anchored(sheet: &Sheet, kind: &PromptKind, cx: &ViewCx<'_>) -> View {
+fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -> View {
     let size = cx.theme.type_scale;
     let inner = ANCHOR_WIDTH - 2.0 * (POPOVER_PAD + 8.0);
     let mut card = card(k_sheet())
         .padding(POPOVER_PAD + 8.0)
         .gap(10.0)
         .width(ANCHOR_WIDTH)
-        .absolute(ANCHOR_AT.0, ANCHOR_AT.1);
+        .absolute(at.0, at.1);
     match kind {
         PromptKind::Permission { kinds } => {
             let only_notifications = kinds.as_slice() == [Kind::Notifications];
@@ -287,12 +292,12 @@ fn anchored(sheet: &Sheet, kind: &PromptKind, cx: &ViewCx<'_>) -> View {
 }
 
 /// The quiet indicator for a blocked popup.
-fn popup(sheet: &Sheet, cx: &ViewCx<'_>) -> View {
+fn popup(sheet: &Sheet, at: (f32, f32), cx: &ViewCx<'_>) -> View {
     card_row(k_sheet())
         .padding_xy(POPOVER_PAD + 8.0, POPOVER_PAD)
         .gap(10.0)
         .width(POPUP_WIDTH)
-        .absolute(ANCHOR_AT.0, ANCHOR_AT.1)
+        .absolute(at.0, at.1)
         .child(glyph(
             Key::named("sheet-icon"),
             "app-window",
@@ -690,8 +695,8 @@ pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
             kind @ (PromptKind::Permission { .. }
             | PromptKind::ExternalProtocol { .. }
             | PromptKind::Screen),
-        ) => anchored(sheet, kind, cx),
-        SheetKind::Prompt(PromptKind::PopupBlocked { .. }) => popup(sheet, cx),
+        ) => anchored(sheet, kind, anchor(ui), cx),
+        SheetKind::Prompt(PromptKind::PopupBlocked { .. }) => popup(sheet, anchor(ui), cx),
         SheetKind::Prompt(
             kind @ (PromptKind::Certificate { .. } | PromptKind::Phishing { .. }),
         ) => interstitial(ui, sheet, kind, page, cx),

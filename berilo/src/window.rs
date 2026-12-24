@@ -12,7 +12,7 @@ use std::{
 };
 
 use berilo_core::{
-    download::Class, import::Imported, Bookmarks, History, HistoryEntry, Profile, SidebarMode,
+    download::Class, import::Imported, Bookmarks, History, HistoryEntry, Profile, SidebarLayout,
     TabId, TabState,
 };
 use berilo_engine::{CdpCall, EngineEvent, InputEvent, ViewId, ViewSize};
@@ -52,7 +52,6 @@ const PRINT_WAIT: Duration = Duration::from_secs(60);
 pub const OPEN_SIZE: (u32, u32) = (1248, 768);
 pub const MIN_SIZE: (u32, u32) = (640, 420);
 pub use ui::window::{PAGE_INSET, PAGE_RADIUS};
-pub use ui::SIDEBAR_WIDTH;
 
 pub fn page_key() -> Key {
     Key::named("page")
@@ -338,10 +337,10 @@ impl<E: Host> Browser<E> {
     }
 
     /// Keeps the session file from now on and restores the sidebar's mode.
-    pub fn keep_session(&mut self, mode: SidebarMode, first_start: bool) {
+    pub fn keep_session(&mut self, layout: SidebarLayout, first_start: bool) {
         self.keep_session = true;
         self.first_start = first_start;
-        self.ui.set_mode(mode);
+        self.ui.set_layout(layout);
     }
 
     pub fn profile(&self) -> &Profile {
@@ -1209,7 +1208,12 @@ impl<E: Host> Browser<E> {
     }
 
     fn window_entry(&self) -> berilo_core::Window {
-        session_io::window_of(&self.profile, self.ui.space(), self.active, self.ui.mode())
+        session_io::window_of(
+            &self.profile,
+            self.ui.space(),
+            self.active,
+            self.ui.layout(),
+        )
     }
 
     /// `xdg-open` with `target` as its one argument, off the interface thread.

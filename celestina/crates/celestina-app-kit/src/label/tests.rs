@@ -17,6 +17,14 @@ fn the_reason_shows_only_while_disabled() {
     assert_eq!(label.text(false), "Kill · Pick a process");
 }
 
+#[test]
+fn beside_travels_with_the_label_text() {
+    assert!(!Label::new("Kill").label_text(true).is_beside());
+    let beside = Label::new("Kill").key("Del").beside().label_text(true);
+    assert!(beside.is_beside());
+    assert_eq!(beside.as_str(), "Kill · Del");
+}
+
 fn style() -> celestina_paint::TextStyle {
     celestina_paint::TextStyle {
         size: 12.0,

@@ -15,8 +15,8 @@ use super::{
     safety::{
         k_dl_action, k_dl_clear, k_dl_folder, k_panel, k_shield_blocking, k_shield_dark, Panel,
     },
-    sheets::ANCHOR_AT,
-    sidebar::{SECTION_GAP, SIDE_PAD},
+    sheets::anchor,
+    sidebar::SECTION_GAP,
     text_style, Ui, BOTTOM_ROW, POPOVER_PAD, POPOVER_RADIUS, POPOVER_ROW,
 };
 use crate::{
@@ -100,10 +100,10 @@ fn switch_row(
 
 /// The shield panel: the site and its two switches. The blocked count is
 /// not shown: the engine does not report one.
-pub fn shield(info: Option<&ShieldInfo>, cx: &ViewCx<'_>) -> View {
+pub fn shield(info: Option<&ShieldInfo>, at: (f32, f32), cx: &ViewCx<'_>) -> View {
     let head = info.map_or(copy::SHIELD_NO_SITE, |i| i.site.as_str());
     panel(SHIELD_WIDTH)
-        .absolute(ANCHOR_AT.0, ANCHOR_AT.1)
+        .absolute(at.0, at.1)
         .child(
             centred(view::row(Key::named("panel-head")))
                 .height(POPOVER_ROW)
@@ -240,12 +240,12 @@ fn download_row(row: &Row, cx: &ViewCx<'_>) -> View {
 }
 
 /// The downloads panel, newest first, hanging above the bottom row.
-pub fn downloads(rows: &[Row], cx: &ViewCx<'_>) -> View {
+pub fn downloads(rows: &[Row], x: f32, cx: &ViewCx<'_>) -> View {
     let shown: Vec<&Row> = rows.iter().rev().take(DL_MAX_ROWS).collect();
     let body = shown.len().max(1) as f32 * DL_ROW;
     let height = 2.0 * POPOVER_PAD + DL_HEADER + body;
     let y = (cx.size.1 - BOTTOM_ROW - 2.0 * SECTION_GAP - height).max(8.0);
-    let mut card = panel(DOWNLOADS_WIDTH).absolute(SIDE_PAD + 8.0, y).child(
+    let mut card = panel(DOWNLOADS_WIDTH).absolute(x, y).child(
         centred(view::row(Key::named("dl-head")))
             .height(DL_HEADER)
             .padding_xy(10.0, 0.0)
@@ -328,15 +328,13 @@ fn arc(fraction: f32) -> ShapePath {
 
 /// The downloads button: an icon button, with a progress ring while
 /// something downloads.
-pub fn downloads_button(ui: &Ui, cx: &ViewCx<'_>) -> View {
+pub fn downloads_button(ui: &Ui, beside: bool, cx: &ViewCx<'_>) -> View {
+    let mut label = Label::new(copy::DOWNLOADS);
+    if beside {
+        label = label.beside();
+    }
     let Some(progress) = ui.download_ring() else {
-        return icon_button(
-            k_downloads(),
-            "arrow-down",
-            Label::new(copy::DOWNLOADS),
-            true,
-            cx,
-        );
+        return icon_button(k_downloads(), "arrow-down", label, true, cx);
     };
     let mut parts = vec![DrawPart {
         shape: DrawShape::Line {
@@ -358,7 +356,7 @@ pub fn downloads_button(ui: &Ui, cx: &ViewCx<'_>) -> View {
         .size(RING_SIZE, RING_SIZE)
         .interactive()
         .focusable()
-        .label(copy::DOWNLOADS)
+        .label(label.label_text(true))
         .child(glyph(
             Key::named("downloads-icon"),
             "arrow-down",
@@ -373,8 +371,8 @@ pub fn downloads_button(ui: &Ui, cx: &ViewCx<'_>) -> View {
 /// The open panel's view.
 pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     Some(match ui.panel()? {
-        Panel::Shield => shield(ui.safety.shield.as_ref(), cx),
-        Panel::Downloads => downloads(&ui.safety.rows, cx),
-        Panel::Vault => super::vault::panel(ui.safety.vault.as_ref()?, cx),
+        Panel::Shield => shield(ui.safety.shield.as_ref(), anchor(ui), cx),
+        Panel::Downloads => downloads(&ui.safety.rows, anchor(ui).0, cx),
+        Panel::Vault => super::vault::panel(ui.safety.vault.as_ref()?, anchor(ui), cx),
     })
 }

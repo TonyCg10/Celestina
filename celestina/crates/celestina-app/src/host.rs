@@ -1261,8 +1261,12 @@ impl<A: App> Host<A> {
         let control = |key: Key| {
             let shown = layer.view.as_ref().is_some_and(|view| shows(view, key));
             let node = layer.tree.node_by_key(key).filter(|_| shown)?;
-            let text = layer.tree.label_of(key)?.as_str().to_owned();
-            Some((text, layer.tree.rect(node)))
+            let label = layer.tree.label_of(key)?;
+            Some((
+                label.as_str().to_owned(),
+                layer.tree.rect(node),
+                label.is_beside(),
+            ))
         };
         let cx = LabelLookCx {
             theme: &self.theme,

@@ -9,9 +9,7 @@ use celestina_app::{
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
-use super::{
-    centred, glyph, sheets::ANCHOR_AT, text_style, POPOVER_PAD, POPOVER_RADIUS, POPOVER_ROW,
-};
+use super::{centred, glyph, text_style, POPOVER_PAD, POPOVER_RADIUS, POPOVER_ROW};
 use crate::copy;
 
 pub const VAULT_WIDTH: f32 = 400.0;
@@ -167,7 +165,7 @@ fn row(i: usize, name: &str, user: &str, fillable: bool, cx: &ViewCx<'_>) -> Vie
 }
 
 /// The panel's view.
-pub fn panel(shown: &PanelShown, cx: &ViewCx<'_>) -> View {
+pub fn panel(shown: &PanelShown, at: (f32, f32), cx: &ViewCx<'_>) -> View {
     let mut head = centred(view::row(Key::named("vault-head")))
         .height(POPOVER_ROW)
         .padding_xy(10.0, 0.0)
@@ -199,7 +197,7 @@ pub fn panel(shown: &PanelShown, cx: &ViewCx<'_>) -> View {
         .gap(6.0)
         .width(VAULT_WIDTH)
         .fades_in()
-        .absolute(ANCHOR_AT.0, ANCHOR_AT.1)
+        .absolute(at.0, at.1)
         .child(head);
     match &shown.body {
         Body::Off(reason) => col = col.child(small("vault-off", reason, Role::TextFaint, cx)),

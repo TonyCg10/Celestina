@@ -119,6 +119,9 @@ The window host (`host.rs`) watches the hovered and the focused key and owns the
   whole.
 - At most one label per window. The label never receives the pointer (empty input region).
 
+A control in a vertical column (a rail) marks its label `beside`: the popup sits to the right of the control, centred on
+it vertically, with the same gap and delay.
+
 ### 5.4 Look and placement
 
 - Height 26, padding 0 10, radius `radius.sm` (8). Material of level 3: `glassTint` over the compositor's blur inside the

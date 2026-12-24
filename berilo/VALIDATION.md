@@ -88,6 +88,53 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-1](../docs/evidence/2026-12-20-ber-1.md)
 
+### VAL-BER-2-1 — Dragging the sidebar
+
+- **Status:** pending
+- **Related implementation:** BER-2
+- **Requires:** VAL-BER-1-1
+- **Procedure:** drag the sidebar's edge wider and narrower; keep going
+  below its minimum and let go; drag the rail's edge out and in; double
+  click the edge; press Ctrl+Alt+S from the full sidebar and from the rail;
+  in compact mode drag the overlay's edge out.
+- **Pass condition:** the width follows the pointer between 240 and 420 px
+  and the cursor is a resize arrow; past 60 px below 240 the sidebar dims and
+  letting go leaves the icon column; out more than 40 px reopens the full
+  sidebar at its last width; in more than 24 px hides it; the double click
+  gives 276 px; Ctrl+Alt+S returns to the mode it left; the pill shows on
+  hover and brighter while dragging; mode changes animate in 250 ms; the
+  width, the mode and the last mode survive a restart.
+- **Result:** not run
+- **Evidence:** [BER-2](../docs/evidence/2026-12-24-ber-2.md)
+
+### VAL-BER-2-2 — The icon column
+
+- **Status:** pending
+- **Related implementation:** BER-2
+- **Requires:** VAL-BER-2-1
+- **Procedure:** in the icon column hover each tile and wait; hover a tab;
+  middle click a tab; press Ctrl+L and then Esc; open the shield; click the
+  space chip; open the profile menu.
+- **Pass condition:** each tile's name appears to its right, centred; a hovered
+  tab shows its ×, a playing, slept or crashed one its mark; the address card
+  floats 520 px wide beside the column with its suggestions, key and shield;
+  the panels and menus open beside the column, not over it.
+- **Result:** not run
+- **Evidence:** [BER-2](../docs/evidence/2026-12-24-ber-2.md)
+
+### VAL-BER-2-3 — The address row at every width
+
+- **Status:** pending
+- **Related implementation:** BER-2
+- **Requires:** VAL-BER-1-1
+- **Procedure:** at 240, 276 and 420 px open a page with a long host, an
+  empty tab and the settings page.
+- **Pass condition:** the key and the shield stay inside the field; the
+  placeholder and the title are cut with an ellipsis; a long subdomain is cut from the left with an ellipsis, the registrable
+  domain is never cut, and a domain too wide for the row takes a second line.
+- **Result:** not run
+- **Evidence:** [BER-2](../docs/evidence/2026-12-24-ber-2.md)
+
 ## Closed results
 
 None yet.

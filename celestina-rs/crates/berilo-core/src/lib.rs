@@ -21,7 +21,9 @@ pub mod url_display;
 pub use bookmarks::Bookmarks;
 pub use history::{Entry as HistoryEntry, History, HistoryError};
 pub use profile::{Profile, ProfileId, Settings};
-pub use session::{Session, SidebarMode, Undo, Window};
+pub use session::{
+    Session, SidebarLayout, SidebarMode, Undo, Window, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN,
+};
 pub use space::{Space, SpaceId};
 pub use store::{load_session, save_session, StoreError};
 pub use tab::{Tab, TabId, TabState};

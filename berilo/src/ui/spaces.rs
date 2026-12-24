@@ -16,7 +16,7 @@ use super::{
 };
 use crate::copy;
 
-fn space_icon(icon: &str) -> &'static str {
+pub(super) fn space_icon(icon: &str) -> &'static str {
     known_icon(icon)
 }
 
@@ -122,7 +122,7 @@ pub fn bottom_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         )
     };
     row.child(view::row(Key::named("bottom-fill")).grow())
-        .child(super::panels::downloads_button(ui, cx))
+        .child(super::panels::downloads_button(ui, false, cx))
         .child(icon_button(
             k_settings(),
             "settings",

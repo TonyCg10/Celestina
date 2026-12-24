@@ -107,7 +107,7 @@ fn compact_reveals_on_edge() {
         !ui.page_pointer(100.0),
         "inside the sidebar's reach it stays"
     );
-    assert!(ui.page_pointer(SIDEBAR_WIDTH + 40.0));
+    assert!(ui.page_pointer(DEFAULT_WIDTH + 40.0));
     assert!(!ui.compact_open());
     // The full sidebar has no edge to reveal.
     ui.set_mode(SidebarMode::Full);
@@ -178,7 +178,7 @@ fn sidebar_measures_follow_the_spec() {
     let mut ui = Ui::new(&p);
     ui.note_active(&p, Some(TabId(11)));
     let tree = laid_out(window_of(&ui, &p), SIZE);
-    assert_eq!(rect_of(&tree, k_sidebar()).w, SIDEBAR_WIDTH);
+    assert_eq!(rect_of(&tree, k_sidebar()).w, DEFAULT_WIDTH);
     assert_eq!(rect_of(&tree, Key::named("top-row")).h, TOP_ROW);
     assert_eq!(rect_of(&tree, Key::named("address")).h, ADDRESS_HEIGHT);
     assert_eq!(rect_of(&tree, k_tab(TabId(11))).h, TAB_ROW);
@@ -187,7 +187,7 @@ fn sidebar_measures_follow_the_spec() {
     assert_eq!(rect_of(&tree, Key::named("bottom-row")).h, BOTTOM_ROW);
     assert_eq!(rect_of(&tree, k_chip(SpaceId(1))).w, SPACE_CHIP);
     let page = rect_of(&tree, Key::named("page-plate"));
-    assert_eq!(page.x, SIDEBAR_WIDTH);
+    assert_eq!(page.x, DEFAULT_WIDTH);
     assert_eq!(rect_of(&tree, Key::named("profile-line")).w, PROFILE_LINE);
 }
 
@@ -414,7 +414,8 @@ fn an_empty_space_says_so() {
     let ui = Ui::new(&p);
     let t = texts_of(&window_of(&ui, &p));
     assert!(t.contains(&copy::EMPTY_SPACE.to_owned()));
-    assert!(t.contains(&copy::SEARCH_PLACEHOLDER.to_owned()));
+    // Cut short beside the key and the shield, as the approved preview shows.
+    assert!(t.iter().any(|s| s.starts_with("Busca")));
 }
 
 mod safety_tests {
@@ -741,9 +742,12 @@ mod safety_tests {
         let plain = texts_of(&window_of(&ui, &p));
         assert!(!plain.iter().any(|t| t == copy::NOT_SECURE));
         assert!(ui.set_cert_exception(true));
-        assert!(texts_of(&window_of(&ui, &p))
-            .iter()
-            .any(|t| t == copy::NOT_SECURE));
+        // The chip keeps its name, as words or, when the site needs the room,
+        // as its mark.
+        assert!(has_key(
+            &window_of(&ui, &p),
+            Key::named("address-chip-insecure")
+        ));
     }
 }
 
@@ -1361,5 +1365,394 @@ mod settings_page {
             ui.click(Key::indexed("settings-import-again", 1), &mut p),
             vec![Effect::ImportRun(vec![Browser::Floorp])]
         );
+    }
+}
+
+/// The sidebar's width, the rail, the handle and the address row (BER-2).
+mod sidebar_width {
+    use berilo_core::SidebarLayout;
+    use celestina_app::Rect;
+    use celestina_ui::UiEvent;
+
+    use super::*;
+    use crate::ui::{
+        rail,
+        resize::{Grip, PIN_OUT, RAIL_IN, RAIL_OUT, TO_RAIL},
+    };
+
+    fn node(v: &View, key: Key) -> Option<&View> {
+        if v.key == key {
+            return Some(v);
+        }
+        v.children.iter().find_map(|c| node(c, key))
+    }
+
+    fn inside(inner: Rect, outer: Rect) -> bool {
+        inner.x >= outer.x - 0.5
+            && inner.y >= outer.y - 0.5
+            && inner.x + inner.w <= outer.x + outer.w + 0.5
+            && inner.y + inner.h <= outer.y + outer.h + 0.5
+    }
+
+    fn at_width(p: &Profile, width: u16) -> Ui {
+        let mut ui = Ui::new(p);
+        ui.set_layout(SidebarLayout {
+            width,
+            ..SidebarLayout::default()
+        });
+        ui
+    }
+
+    fn page_tab(url: &str) -> (Profile, TabId) {
+        let mut p = profile(1);
+        p.spaces[0].tabs[0].url = url.to_owned();
+        let id = p.spaces[0].tabs[0].id;
+        (p, id)
+    }
+
+    /// The bar's buttons lie inside its plate and the text stops before them.
+    fn assert_bar_fits(ui: &Ui, p: &Profile, what: &str) {
+        let tree = laid_out(window_of(ui, p), SIZE);
+        let plate = rect_of(&tree, address::k_address());
+        let mut first = f32::MAX;
+        let mut band = (f32::MAX, f32::MIN);
+        for key in [
+            address::k_shield(),
+            vault::k_vault_key(),
+            address::k_share_stop(),
+        ] {
+            if tree.node_by_key(key).is_none() {
+                continue;
+            }
+            let r = rect_of(&tree, key);
+            assert!(inside(r, plate), "{what}: {key:?} {r:?} leaves {plate:?}");
+            first = first.min(r.x);
+            band = (band.0.min(r.y), band.1.max(r.y + r.h));
+        }
+        for key in [Key::named("address-text")] {
+            if tree.node_by_key(key).is_some() {
+                let r = rect_of(&tree, key);
+                // On a second line the text has the whole width.
+                let beside = r.y < band.1 && r.y + r.h > band.0;
+                assert!(
+                    !beside || r.x + r.w <= first + 0.5,
+                    "{what}: text {r:?} runs past {first}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_address_buttons_stay_inside_the_field_at_every_width() {
+        let long =
+            "https://an-extraordinarily-long-subdomain.of-a-rather-long-hostname.example.org/x";
+        for width in [240u16, 276, 420] {
+            let (p, id) = page_tab(long);
+            let mut ui = at_width(&p, width);
+            ui.note_active(&p, Some(id));
+            assert_bar_fits(&ui, &p, &format!("long host at {width}"));
+            ui.safety.share_active = true;
+            assert_bar_fits(&ui, &p, &format!("long host with sharing at {width}"));
+            let (plain, id) = page_tab("http://example.org/");
+            let mut ui = at_width(&plain, width);
+            ui.note_active(&plain, Some(id));
+            ui.set_cert_exception(true);
+            ui.safety.share_active = true;
+            assert_bar_fits(&ui, &plain, &format!("insecure and excepted at {width}"));
+            let (blank, _) = page_tab("about:blank");
+            let mut ui = at_width(&blank, width);
+            ui.note_active(&blank, None);
+            assert_bar_fits(&ui, &blank, &format!("placeholder at {width}"));
+            ui.click(k_settings(), &mut blank.clone());
+            assert_bar_fits(&ui, &blank, &format!("settings title at {width}"));
+        }
+    }
+
+    fn press(clicks: u8) -> PointerEvent {
+        PointerEvent {
+            clicks,
+            ..pointer(PointerPhase::Press, (4.0, 10.0), Some(PointerButton::Left))
+        }
+    }
+
+    /// Press on `grip`'s handle, drag `dx` px, and (when `release`) let go.
+    fn drag(ui: &mut Ui, p: &mut Profile, grip: Grip, dx: f32, release: bool) {
+        let key = grip.key();
+        let moves = [
+            (PointerPhase::Press, 4.0),
+            (PointerPhase::Drag, 4.0 + dx),
+            (PointerPhase::Release, 4.0 + dx),
+        ];
+        for (phase, x) in moves.into_iter().take(if release { 3 } else { 2 }) {
+            let ev = if phase == PointerPhase::Press {
+                press(1)
+            } else {
+                pointer(phase, (x, 10.0), Some(PointerButton::Left))
+            };
+            ui.event(&UiEvent::Pointer(key, ev), p);
+        }
+    }
+
+    #[test]
+    fn dragging_the_handle_sets_the_width_inside_its_range() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        drag(&mut ui, &mut p, Grip::Full, 50.0, true);
+        assert_eq!((ui.width(), ui.mode()), (326.0, SidebarMode::Full));
+        drag(&mut ui, &mut p, Grip::Full, 900.0, true);
+        assert_eq!(ui.width(), 420.0);
+        drag(&mut ui, &mut p, Grip::Full, -20.0, true);
+        assert_eq!(ui.width(), 400.0);
+        // While dragging, the width follows at once and is clamped.
+        drag(&mut ui, &mut p, Grip::Full, 900.0, false);
+        assert_eq!(ui.width(), 420.0);
+        ui.event(
+            &UiEvent::Pointer(
+                Grip::Full.key(),
+                pointer(PointerPhase::Cancel, (0.0, 0.0), None),
+            ),
+            &mut p,
+        );
+        assert_eq!(ui.width(), 400.0);
+        drag(&mut ui, &mut p, Grip::Full, -60.0, true);
+        assert_eq!(ui.width(), 340.0);
+    }
+
+    #[test]
+    fn the_full_sidebar_turns_into_the_rail_past_60_px_below_240() {
+        let mut p = profile(1);
+        // 276 - 96 = 180: exactly 60 below 240 is not past it.
+        let mut ui = Ui::new(&p);
+        drag(&mut ui, &mut p, Grip::Full, -(36.0 + TO_RAIL), false);
+        assert!(!ui.rail_pending());
+        assert_eq!(ui.width(), 240.0);
+        ui.event(
+            &UiEvent::Pointer(
+                Grip::Full.key(),
+                pointer(PointerPhase::Cancel, (0.0, 0.0), None),
+            ),
+            &mut p,
+        );
+        drag(&mut ui, &mut p, Grip::Full, -(36.0 + TO_RAIL) - 0.5, false);
+        assert!(ui.rail_pending());
+        assert_eq!(ui.width(), 240.0, "the width stays at 240 while past it");
+        ui.event(
+            &UiEvent::Pointer(
+                Grip::Full.key(),
+                pointer(PointerPhase::Release, (0.0, 0.0), Some(PointerButton::Left)),
+            ),
+            &mut p,
+        );
+        assert_eq!((ui.mode(), ui.width()), (SidebarMode::Rail, 276.0));
+        // Just short of it releases back to the full sidebar.
+        let mut ui = Ui::new(&p);
+        drag(&mut ui, &mut p, Grip::Full, -(36.0 + TO_RAIL), true);
+        assert_eq!(ui.mode(), SidebarMode::Full);
+        // A cancelled drag puts the width back.
+        let mut ui = Ui::new(&p);
+        drag(&mut ui, &mut p, Grip::Full, 60.0, false);
+        ui.event(
+            &UiEvent::Pointer(
+                Grip::Full.key(),
+                pointer(PointerPhase::Cancel, (0.0, 0.0), None),
+            ),
+            &mut p,
+        );
+        assert_eq!(ui.width(), 276.0);
+    }
+
+    #[test]
+    fn the_rail_opens_out_or_hides_past_its_thresholds() {
+        let mut p = profile(1);
+        let mut ui = at_width(&p, 330);
+        ui.set_mode(SidebarMode::Rail);
+        drag(&mut ui, &mut p, Grip::Rail, RAIL_OUT, true);
+        assert_eq!(ui.mode(), SidebarMode::Rail);
+        drag(&mut ui, &mut p, Grip::Rail, RAIL_OUT + 1.0, true);
+        assert_eq!((ui.mode(), ui.width()), (SidebarMode::Full, 330.0));
+        ui.set_mode(SidebarMode::Rail);
+        drag(&mut ui, &mut p, Grip::Rail, -RAIL_IN, true);
+        assert_eq!(ui.mode(), SidebarMode::Rail);
+        drag(&mut ui, &mut p, Grip::Rail, -RAIL_IN - 1.0, true);
+        assert_eq!(ui.mode(), SidebarMode::Compact);
+        // Ctrl+Alt+S brings back the rail it left.
+        ui.toggle_compact();
+        assert_eq!(ui.mode(), SidebarMode::Rail);
+    }
+
+    #[test]
+    fn the_overlays_handle_pins_the_full_sidebar_past_40_px() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_mode(SidebarMode::Compact);
+        drag(&mut ui, &mut p, Grip::Overlay, PIN_OUT, true);
+        assert_eq!(ui.mode(), SidebarMode::Compact);
+        drag(&mut ui, &mut p, Grip::Overlay, PIN_OUT + 1.0, true);
+        assert_eq!(ui.mode(), SidebarMode::Full);
+    }
+
+    #[test]
+    fn a_double_click_on_the_handle_resets_the_width() {
+        let mut p = profile(1);
+        let mut ui = at_width(&p, 400);
+        ui.event(&UiEvent::Pointer(Grip::Full.key(), press(2)), &mut p);
+        assert_eq!(ui.width(), 276.0);
+        assert_eq!(ui.layout().width, 276);
+    }
+
+    #[test]
+    fn ctrl_alt_s_goes_to_compact_from_the_rail_and_back() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_mode(SidebarMode::Rail);
+        ui.toggle_compact();
+        assert_eq!(ui.mode(), SidebarMode::Compact);
+        ui.toggle_compact();
+        assert_eq!(ui.mode(), SidebarMode::Rail);
+        ui.set_mode(SidebarMode::Full);
+        ui.toggle_compact();
+        ui.toggle_compact();
+        assert_eq!(ui.mode(), SidebarMode::Full);
+    }
+
+    #[test]
+    fn a_profile_keeps_its_width_and_modes() {
+        let a = profile(1);
+        let mut b = Profile::new(ProfileId("trabajo".into()), "Trabajo");
+        b.spaces.push(Space::new(SpaceId(1), "work"));
+        let mut ui = at_width(&a, 380);
+        ui.set_mode(SidebarMode::Rail);
+        ui.toggle_compact();
+        ui.switch_profile(&a, b.id.clone());
+        ui.adopt_profile(&b);
+        assert_eq!((ui.mode(), ui.width()), (SidebarMode::Full, 276.0));
+        ui.switch_profile(&b, a.id.clone());
+        ui.adopt_profile(&a);
+        assert_eq!((ui.mode(), ui.width()), (SidebarMode::Compact, 380.0));
+        ui.toggle_compact();
+        assert_eq!(ui.mode(), SidebarMode::Rail);
+    }
+
+    fn railed() -> (Ui, Profile) {
+        let mut p = profile(2);
+        p.pinned.push(Tab::new(TabId(1), "https://pin.example/"));
+        let mut ui = Ui::new(&p);
+        ui.note_active(&p, Some(TabId(11)));
+        ui.set_mode(SidebarMode::Rail);
+        (ui, p)
+    }
+
+    #[test]
+    fn the_rail_is_64_px_with_44_px_tiles_and_the_page_after_it() {
+        let (ui, p) = railed();
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        assert_eq!(rect_of(&tree, k_sidebar()).w, 64.0);
+        assert_eq!(rect_of(&tree, Key::named("page-plate")).x, 64.0);
+        assert_eq!(rect_of(&tree, Key::named("page-frame")).x, 64.0 + 8.0);
+        for key in [
+            k_profile(),
+            address::k_address(),
+            k_pin(TabId(1)),
+            k_tab(TabId(11)),
+            k_new_tab(),
+            k_header(),
+        ] {
+            assert_eq!(rect_of(&tree, key).w, 44.0, "{key:?}");
+        }
+        assert_eq!(
+            sheets::page_rect(&ui, SIZE).x,
+            72.0,
+            "sheets measure from the rail's edge"
+        );
+    }
+
+    #[test]
+    fn a_rail_tab_asks_for_a_beside_label_and_shows_its_cross_on_hover() {
+        let (mut ui, p) = railed();
+        let tab = k_tab(TabId(12));
+        let rest = window_of(&ui, &p);
+        assert!(!has_key(&rest, k_close(TabId(12))));
+        assert!(node(&rest, tab).is_some_and(|v| v.label.as_ref().is_some_and(|l| l.is_beside())));
+        ui.pointer(
+            tab,
+            &pointer(PointerPhase::Enter, (5.0, 5.0), None),
+            &mut p.clone(),
+        );
+        assert!(has_key(&window_of(&ui, &p), k_close(TabId(12))));
+        // Middle click closes it.
+        let effects = ui.pointer(
+            tab,
+            &pointer(PointerPhase::Press, (5.0, 5.0), Some(PointerButton::Middle)),
+            &mut p.clone(),
+        );
+        assert!(matches!(
+            effects.first(),
+            Some(Effect::Close { tab: TabId(12), .. })
+        ));
+    }
+
+    #[test]
+    fn the_registrable_domain_is_never_cut_and_subdomains_give_way_from_the_left() {
+        let hosts = [
+            "http://docs.a-very-long-subdomain-chain.of-many-labels.github.com/",
+            "http://github.com/",
+            "http://a.long-registrable-name.example/",
+        ];
+        for url in hosts {
+            for width in [240u16, 276, 420] {
+                let (p, id) = page_tab(url);
+                let mut ui = at_width(&p, width);
+                ui.note_active(&p, Some(id));
+                ui.set_cert_exception(true);
+                let what = format!("{url} at {width}");
+                assert_bar_fits(&ui, &p, &what);
+                let tree = laid_out(window_of(&ui, &p), SIZE);
+                let plate = rect_of(&tree, address::k_address());
+                let site = rect_of(&tree, Key::named("address-site"));
+                assert!(
+                    inside(site, plate),
+                    "{what}: site {site:?} leaves {plate:?}"
+                );
+                let shown = texts_of(&window_of(&ui, &p));
+                let domain = url.trim_start_matches("http://").trim_end_matches('/');
+                let domain: Vec<&str> = domain.rsplitn(3, '.').collect();
+                let registrable = format!("{}.{}", domain[1], domain[0]);
+                assert!(shown.contains(&registrable), "{what}: {shown:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_rail_keeps_the_share_stop_and_the_shield_reachable() {
+        let (mut ui, mut p) = railed();
+        ui.safety.share_active = true;
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        for key in [address::k_share_stop(), address::k_shield()] {
+            assert!(rect_of(&tree, key).w > 0.0, "{key:?}");
+        }
+        // The floating card carries the key and the shield as the bar does.
+        ui.click(address::k_address(), &mut p);
+        let view = window_of(&ui, &p);
+        let card = node(&view, Key::named("rail-address"));
+        assert!(card.is_some_and(|c| {
+            has_key(c, vault::k_vault_key()) && has_key(c, address::k_shield())
+        }));
+    }
+
+    #[test]
+    fn the_address_floats_beside_the_rail_and_escape_closes_it() {
+        let (mut ui, mut p) = railed();
+        assert!(!has_key(&window_of(&ui, &p), Key::named("rail-address")));
+        ui.click(address::k_address(), &mut p);
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let card = rect_of(&tree, Key::named("rail-address"));
+        assert_eq!(
+            (card.x, card.w),
+            (rail::float_origin().0, rail::FLOAT_WIDTH)
+        );
+        assert_eq!(card.x, 72.0);
+        assert!(tree.node_by_key(address::k_address_field()).is_some());
+        assert!(ui.escape());
+        assert!(!has_key(&window_of(&ui, &p), Key::named("rail-address")));
     }
 }
