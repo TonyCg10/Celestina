@@ -57,6 +57,7 @@ impl Actor {
             Action::Command(argv) => self.runner.command(argv.args()),
             Action::PointerSpeedCycle => return Some(Local::PointerSpeedCycle),
             Action::WheelModeToggle => return Some(Local::WheelModeToggle),
+            Action::DoublePress(_) => return self.run(&action.single()),
         };
         if let Err(e) = result {
             log("action", &e);

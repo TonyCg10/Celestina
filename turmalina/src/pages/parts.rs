@@ -25,11 +25,12 @@ impl Gesture {
     ];
 }
 
-/// A control's own action, or one of its gestures.
+/// A control's own action, one of its gestures, or its second quick press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     Whole,
     Gesture(Gesture),
+    Double,
 }
 
 /// A thing a row of the device pages edits or presses.
@@ -91,6 +92,7 @@ impl Part {
                 let slot = match slot {
                     Slot::Whole => 0,
                     Slot::Gesture(gesture) => 1 + gesture as u64,
+                    Slot::Double => 6,
                 };
                 (u64::from(control.0) << 8) | slot
             }
@@ -157,6 +159,7 @@ pub fn parts(device: &Device) -> Vec<Part> {
                         Gesture::ALL
                             .map(|gesture| Part::Binding(control.id, Slot::Gesture(gesture))),
                     );
+                    parts.push(Part::Binding(control.id, Slot::Double));
                 }
             }
             Capability::PointerSpeed { .. } => parts.push(Part::Speed),

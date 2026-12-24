@@ -251,6 +251,13 @@ impl Default for Gestures {
     }
 }
 
+/// A control's action on a press, and another on a second press soon after.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoublePress {
+    pub single: PlainAction,
+    pub double: PlainAction,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum Action {
@@ -266,6 +273,68 @@ pub enum Action {
     PointerSpeedCycle,
     WheelModeToggle,
     Nothing,
+    DoublePress(DoublePress),
+}
+
+impl Action {
+    /// What one press runs.
+    pub fn single(&self) -> Action {
+        match self {
+            Action::DoublePress(d) => d.single.clone().into(),
+            other => other.clone(),
+        }
+    }
+
+    /// What a second press soon after runs, when there is something.
+    pub fn double(&self) -> Option<&PlainAction> {
+        match self {
+            Action::DoublePress(d) => Some(&d.double),
+            _ => None,
+        }
+    }
+
+    /// This action with `double` on a second press; `Nothing` or `Default`
+    /// takes it off. `None` for an action that cannot carry one: the
+    /// device's own (not diverted) and gestures (the press is taken).
+    pub fn with_double(&self, double: PlainAction) -> Option<Action> {
+        let single = PlainAction::from_action(&self.single())?;
+        if single == PlainAction::Default {
+            return None;
+        }
+        Some(match double {
+            PlainAction::Nothing | PlainAction::Default => single.into(),
+            double => Action::DoublePress(DoublePress { single, double }),
+        })
+    }
+
+    /// `first` as the press action, keeping this action's second press
+    /// when `first` can carry it.
+    pub fn with_single(&self, first: Action) -> Action {
+        match self.double() {
+            Some(double) => first.with_double(double.clone()).unwrap_or(first),
+            None => first,
+        }
+    }
+}
+
+impl PlainAction {
+    /// `action` as one that runs on a single press; `None` for gestures
+    /// and a double press.
+    pub fn from_action(action: &Action) -> Option<PlainAction> {
+        Some(match action {
+            Action::Default => PlainAction::Default,
+            Action::MouseButton(b) => PlainAction::MouseButton(*b),
+            Action::Niri(n) => PlainAction::Niri(*n),
+            Action::Keys(c) => PlainAction::Keys(c.clone()),
+            Action::Media(m) => PlainAction::Media(*m),
+            Action::OpenApp(d) => PlainAction::OpenApp(d.clone()),
+            Action::Command(a) => PlainAction::Command(a.clone()),
+            Action::PointerSpeedCycle => PlainAction::PointerSpeedCycle,
+            Action::WheelModeToggle => PlainAction::WheelModeToggle,
+            Action::Nothing => PlainAction::Nothing,
+            Action::Gestures(_) | Action::DoublePress(_) => return None,
+        })
+    }
 }
 
 impl From<PlainAction> for Action {
@@ -301,6 +370,37 @@ mod tests {
             serde_json::from_str::<Action>(&flat).unwrap(),
             Action::Gestures(Gestures::default())
         );
+    }
+
+    #[test]
+    fn a_double_press_rides_on_a_plain_action() {
+        let overview = PlainAction::Niri(NiriAction::ToggleOverview);
+        let super_key = Action::Keys(Chord::new(vec![KeyName::SuperLeft]).unwrap());
+        let both = super_key.with_double(overview.clone()).unwrap();
+        assert_eq!(both.single(), super_key);
+        assert_eq!(both.double(), Some(&overview));
+        assert_eq!(super_key.single(), super_key);
+        assert_eq!(super_key.double(), None);
+        // "Nothing" takes it off; Default and Gestures cannot carry one.
+        assert_eq!(
+            both.with_double(PlainAction::Nothing),
+            Some(super_key.clone())
+        );
+        assert_eq!(Action::Default.with_double(overview.clone()), None);
+        assert_eq!(
+            Action::Gestures(Gestures::default()).with_double(overview.clone()),
+            None
+        );
+        // A new first action keeps the second, unless it cannot carry one.
+        let middle = Action::MouseButton(MouseButton::Middle);
+        assert_eq!(
+            both.with_single(middle.clone()),
+            middle.with_double(overview.clone()).unwrap()
+        );
+        assert_eq!(both.with_single(Action::Default), Action::Default);
+        let json = serde_json::to_string(&both).unwrap();
+        assert!(json.contains("double_press"));
+        assert_eq!(serde_json::from_str::<Action>(&json).unwrap(), both);
     }
 
     #[test]

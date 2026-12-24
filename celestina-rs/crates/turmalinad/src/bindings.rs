@@ -1,10 +1,11 @@
 //! Control events of one HID++ node turned into actions: a recogniser per
 //! held gesture control, keys and buttons held while their control is held,
-//! other plain bindings fired on press, and the thumb wheel as horizontal
-//! scroll or as a repeated action.
+//! other plain bindings fired on press, a second quick press as its own
+//! action, and the thumb wheel as horizontal scroll or as a repeated action.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use turmalina_core::{Action, Capability, Device, DeviceId, Direction, Gestures, Recogniser};
 use turmalina_hidpp::controls::ControlEvent;
@@ -21,6 +22,8 @@ const THUMB_STEP: i32 = 15;
 const THUMB_HI_RES: i32 = NOTCH / THUMB_STEP;
 /// Recognisers assume this resolution until the device reports its own.
 const DPI_FALLBACK: u16 = 1000;
+/// From releasing a first press to the second press of a double press.
+pub(crate) const DOUBLE_PRESS_WINDOW: Duration = Duration::from_millis(300);
 
 pub(crate) struct Bindings {
     actor: Arc<Actor>,
@@ -28,6 +31,11 @@ pub(crate) struct Bindings {
     gestures: BTreeMap<(DeviceId, u16), (Recogniser, Gestures)>,
     /// Codes pressed for a held control, released when it is let go.
     down: BTreeMap<(DeviceId, u16), Vec<u16>>,
+    /// Controls with a double press whose current press is a first one.
+    first: BTreeSet<(DeviceId, u16)>,
+    /// When such a first press was released: a press before the window
+    /// ends is the second.
+    released: BTreeMap<(DeviceId, u16), Instant>,
     thumb: BTreeMap<DeviceId, i32>,
 }
 
@@ -38,6 +46,8 @@ impl Bindings {
             held: BTreeMap::new(),
             gestures: BTreeMap::new(),
             down: BTreeMap::new(),
+            first: BTreeSet::new(),
+            released: BTreeMap::new(),
             thumb: BTreeMap::new(),
         }
     }
@@ -68,8 +78,14 @@ fn dpi(device: &Device) -> u16 {
         .unwrap_or(DPI_FALLBACK)
 }
 
-impl Sink for Bindings {
-    fn control(&mut self, device: &Device, event: ControlEvent) -> Option<Local> {
+impl Bindings {
+    /// [`Sink::control`] at the instant `at`.
+    pub(crate) fn control_at(
+        &mut self,
+        device: &Device,
+        event: ControlEvent,
+        at: Instant,
+    ) -> Option<Local> {
         let id = &device.id;
         let mut local = None;
         let mut fire = |actor: &Actor, action: Action| {
@@ -92,16 +108,34 @@ impl Sink for Bindings {
                             self.gestures.insert((id.clone(), *cid), (r, g));
                         }
                         Action::Default => {}
-                        other => match Actor::held_codes(&other) {
-                            Some(codes) => {
-                                self.actor.press(&codes);
-                                self.down.insert((id.clone(), *cid), codes);
+                        other => {
+                            let key = (id.clone(), *cid);
+                            if let Some(double) = other.double() {
+                                let second = self
+                                    .released
+                                    .remove(&key)
+                                    .is_some_and(|t| at.duration_since(t) <= DOUBLE_PRESS_WINDOW);
+                                if second {
+                                    fire(&self.actor, double.clone().into());
+                                    continue;
+                                }
+                                self.first.insert(key.clone());
                             }
-                            None => fire(&self.actor, other),
-                        },
+                            let single = other.single();
+                            match Actor::held_codes(&single) {
+                                Some(codes) => {
+                                    self.actor.press(&codes);
+                                    self.down.insert(key, codes);
+                                }
+                                None => fire(&self.actor, single),
+                            }
+                        }
                     }
                 }
                 for cid in before.difference(&now) {
+                    if self.first.remove(&(id.clone(), *cid)) {
+                        self.released.insert((id.clone(), *cid), at);
+                    }
                     if let Some(codes) = self.down.remove(&(id.clone(), *cid)) {
                         self.actor.release(&codes);
                     }
@@ -130,6 +164,12 @@ impl Sink for Bindings {
             }
         }
         local
+    }
+}
+
+impl Sink for Bindings {
+    fn control(&mut self, device: &Device, event: ControlEvent) -> Option<Local> {
+        self.control_at(device, event, Instant::now())
     }
 
     fn thumb(&mut self, device: &Device, rotation: i16) -> Option<Local> {
@@ -171,6 +211,8 @@ impl Sink for Bindings {
             }
         }
         self.gestures.retain(|(owner, _), _| owner != device);
+        self.first.retain(|(owner, _)| owner != device);
+        self.released.retain(|(owner, _), _| owner != device);
         self.held.remove(device);
         self.thumb.remove(device);
     }
@@ -181,6 +223,7 @@ mod tests {
     use super::*;
     use crate::act::tests::recording;
     use crate::lock::LockOk;
+    use std::time::Duration;
     use turmalina_core::{
         Chord, Connection, Control, ControlId, KeyName, Kind, MouseButton, NiriAction, PlainAction,
     };
@@ -247,6 +290,48 @@ mod tests {
         assert_eq!(keys.0.lock_ok().last(), Some(&(sup, 0)));
         b.control(&d, ControlEvent::Pressed(Vec::new()));
         assert_eq!(keys.0.lock_ok().len(), 4, "released once");
+    }
+
+    #[test]
+    fn a_quick_second_press_runs_the_double_action() {
+        const THUMB: u16 = 0x00c3;
+        let (actor, keys, niri) = recording();
+        let mut b = Bindings::new(Arc::new(actor));
+        let mut d = mouse();
+        let chord = Chord::new(vec![KeyName::SuperLeft]).unwrap_or_else(|e| panic!("{e}"));
+        let binding = Action::Keys(chord)
+            .with_double(PlainAction::Niri(NiriAction::ToggleOverview))
+            .unwrap_or_else(|| panic!("a chord carries a double press"));
+        if let Some(Capability::Controls { controls }) = d.capabilities.get_mut(1) {
+            controls[0] = Control {
+                id: ControlId(THUMB),
+                name: None,
+                gestures: true,
+                binding,
+            };
+        }
+        let sup = KeyName::SuperLeft.code();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        b.control_at(&d, ControlEvent::Pressed(vec![THUMB]), at(0));
+        b.control_at(&d, ControlEvent::Pressed(Vec::new()), at(80));
+        assert_eq!(
+            *keys.0.lock_ok(),
+            vec![(sup, 1), (sup, 0)],
+            "the first press is Super"
+        );
+        b.control_at(&d, ControlEvent::Pressed(vec![THUMB]), at(200));
+        b.control_at(&d, ControlEvent::Pressed(Vec::new()), at(260));
+        assert_eq!(*niri.0.lock_ok(), vec![NiriAction::ToggleOverview]);
+        assert_eq!(keys.0.lock_ok().len(), 2, "the second press holds nothing");
+        // A third press right after is a first press again; a late one too.
+        b.control_at(&d, ControlEvent::Pressed(vec![THUMB]), at(300));
+        b.control_at(&d, ControlEvent::Pressed(Vec::new()), at(340));
+        assert_eq!(keys.0.lock_ok().len(), 4);
+        b.control_at(&d, ControlEvent::Pressed(vec![THUMB]), at(1000));
+        b.control_at(&d, ControlEvent::Pressed(Vec::new()), at(1040));
+        assert_eq!(keys.0.lock_ok().len(), 6);
+        assert_eq!(niri.0.lock_ok().len(), 1);
     }
 
     #[test]

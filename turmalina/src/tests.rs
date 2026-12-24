@@ -320,11 +320,79 @@ mod mouse {
         Ok(())
     }
 
+    fn bind(device: &mut Device, control: ControlId, action: Action) {
+        for capability in &mut device.capabilities {
+            if let Capability::Controls { controls } = capability {
+                for candidate in controls.iter_mut().filter(|c| c.id == control) {
+                    candidate.binding = action.clone();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_of_its_own_takes_a_double_press() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::app::{Edit, Turmalina};
+        use turmalina_core::PlainAction;
+        let thumb = ControlId(0xc3);
+        let held = Action::Keys(Chord::new(vec![KeyName::SuperLeft])?);
+        let overview = Action::Niri(NiriAction::ToggleOverview);
+        let mut device = mouse();
+        bind(&mut device, thumb, held.clone());
+        let shown = Shown::default();
+        let view = surface_view(WINDOW, |cx| page::build_with(&device, &shown, cx));
+        let inset = LengthPercentage::length(look::NESTED_INSET);
+        let row = find(&view, row_key(Part::Binding(thumb, Slot::Double)));
+        assert_eq!(row.ok_or("the double row")?.style.padding.left, inset);
+        // A button the device keeps has none.
+        let middle = find(&view, row_key(Part::Binding(ControlId(0x52), Slot::Double)));
+        assert!(middle.is_none());
+        let both = held.with_double(PlainAction::Niri(NiriAction::ToggleOverview));
+        let both = both.ok_or("a chord carries a double press")?;
+        let write = |device: &Device, slot, action| match Turmalina::plan(
+            device,
+            &shown,
+            Part::Binding(thumb, slot),
+            Edit::Action(action),
+        ) {
+            Some(Write::Binding { action, .. }) => Some(action),
+            _ => None,
+        };
+        assert_eq!(
+            write(&device, Slot::Double, overview.clone()),
+            Some(both.clone())
+        );
+        bind(&mut device, thumb, both.clone());
+        // A new first action keeps the second; "Nada" takes the second off.
+        let button = Action::MouseButton(turmalina_core::MouseButton::Middle);
+        let kept = button.with_double(PlainAction::Niri(NiriAction::ToggleOverview));
+        assert_eq!(write(&device, Slot::Whole, button), kept);
+        assert_eq!(write(&device, Slot::Double, Action::Nothing), Some(held));
+        // A second press's menu offers no "device's own" entry: it would
+        // mean "Nada" under another name.
+        let target = Target {
+            natural: None,
+            gestures: true,
+        };
+        let menu = action_menu::build(&overview, target, true);
+        let checked: Vec<&str> = flat(&menu.items)
+            .iter()
+            .filter(|item| item.kind == (MenuItemKind::Choice { current: true }))
+            .map(|item| item.label.as_str())
+            .collect();
+        assert_eq!(checked, [copy::OVERVIEW]);
+        assert!(menu
+            .picks
+            .iter()
+            .all(|pick| *pick != Some(Pick::Set(Action::Default))));
+        Ok(())
+    }
+
     #[test]
     fn a_held_modifier_is_one_click_away() -> Result<(), Box<dyn std::error::Error>> {
         use turmalina_core::{action::Chord, KeyName};
         let target = Target {
-            natural: copy::natural_action(0x00c3),
+            natural: Some(copy::natural_action(0x00c3)),
             gestures: true,
         };
         let sub_of = |menu: &action_menu::Menu| {
@@ -376,7 +444,7 @@ mod mouse {
     #[test]
     fn menu_checks_the_current_action() -> Result<(), Box<dyn std::error::Error>> {
         let target = Target {
-            natural: copy::natural_action(0x52),
+            natural: Some(copy::natural_action(0x52)),
             gestures: false,
         };
         let current = Action::Niri(NiriAction::FocusWorkspaceUp);

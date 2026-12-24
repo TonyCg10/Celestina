@@ -167,6 +167,27 @@ pub fn plate(device: &Device, shown: &Shown, key: Key, cx: &ViewCx<'_>) -> View 
             &action_menu::name(&action, copy::natural_action(control.id.0)),
             cx,
         ));
+        if action.with_double(PlainAction::Nothing).is_some() {
+            let current = action
+                .double()
+                .cloned()
+                .map_or(Action::Nothing, Action::from);
+            let base = base_binding(device, control.id);
+            let row = Row {
+                part: Part::Binding(control.id, Slot::Double),
+                icon: None,
+                title: copy::DOUBLE_PRESS,
+                detail: "",
+                own: own && action.double() != base.double(),
+                inset: Some(crate::look::NESTED_INSET),
+                title_size: scale.body,
+            };
+            children.push(rows::dropdown(
+                &row,
+                &action_menu::name(&current, copy::natural_action(control.id.0)),
+                cx,
+            ));
+        }
         if let Action::Gestures(gestures) = &action {
             for which in Gesture::ALL {
                 let own = gesture_own(device, shown, control.id, which);

@@ -22,7 +22,7 @@ use taffy::{AlignItems, Dimension, LengthPercentage, LengthPercentageAuto};
 use turmalina_client::contract::{PairingState, ProfileField};
 use turmalina_core::{
     profile::{Field, Profile},
-    Action, AppId, Capability, ControlId, Device, DeviceId, SetValue,
+    Action, AppId, Capability, ControlId, Device, DeviceId, PlainAction, SetValue,
 };
 
 use crate::{
@@ -842,7 +842,7 @@ impl Turmalina {
                 let base = buttons::base_binding(device, control);
                 let now = buttons::binding(device, shown, control);
                 let action = match (slot, edit) {
-                    (Slot::Whole, Edit::Action(action)) => action,
+                    (Slot::Whole, Edit::Action(action)) => now.with_single(action),
                     (Slot::Whole, Edit::Reset) if in_app => base.clone(),
                     (Slot::Gesture(which), Edit::Action(action)) => {
                         let plain = action_menu::plain(&action)?;
@@ -862,6 +862,13 @@ impl Turmalina {
                         };
                         let plain = buttons::gesture(&base_gestures, which);
                         Action::Gestures(buttons::with_gesture(shown_gestures, which, plain))
+                    }
+                    (Slot::Double, Edit::Action(action)) => {
+                        now.with_double(action_menu::plain(&action)?)?
+                    }
+                    (Slot::Double, Edit::Reset) if in_app => {
+                        let base_double = base.double().cloned();
+                        now.with_double(base_double.unwrap_or(PlainAction::Nothing))?
                     }
                     _ => return None,
                 };
@@ -1131,12 +1138,15 @@ impl Turmalina {
                     (Slot::Gesture(which), Action::Gestures(set)) => {
                         Action::from(buttons::gesture(set, which))
                     }
-                    _ => now,
+                    (Slot::Double, now) => {
+                        now.double().cloned().map_or(Action::Nothing, Action::from)
+                    }
+                    _ => now.single(),
                 };
                 (
                     current,
                     action_menu::Target {
-                        natural: copy::natural_action(control.0),
+                        natural: (slot != Slot::Double).then(|| copy::natural_action(control.0)),
                         gestures,
                     },
                 )
@@ -1148,13 +1158,13 @@ impl Turmalina {
                 (
                     thumb.action,
                     action_menu::Target {
-                        natural: copy::THUMB_SCROLL_HORIZONTAL,
+                        natural: Some(copy::THUMB_SCROLL_HORIZONTAL),
                         gestures: false,
                     },
                 )
             }
         };
-        let nested = matches!(part, Part::Binding(_, Slot::Gesture(_)));
+        let nested = matches!(part, Part::Binding(_, Slot::Gesture(_) | Slot::Double));
         let menu = action_menu::build(&current, target, nested);
         self.pending_menu = Some((part.key(Node::Main), menu.items));
         self.menu = Some(OpenMenu::Action {

@@ -30,8 +30,9 @@ pub struct Menu {
 /// What the menu is for.
 #[derive(Clone, Copy, Debug)]
 pub struct Target {
-    /// What the control does when the device keeps its own meaning.
-    pub natural: &'static str,
+    /// What the control does when the device keeps its own meaning; `None`
+    /// where that means nothing, as on a second press.
+    pub natural: Option<&'static str>,
     /// The control carries gestures: "Gestos" is a choice.
     pub gestures: bool,
 }
@@ -103,7 +104,9 @@ pub fn build(current: &Action, target: Target, nested: bool) -> Menu {
         items: Vec::new(),
         picks: Vec::new(),
     };
-    b.choice(None, target.natural, Action::Default);
+    if let Some(natural) = target.natural {
+        b.choice(None, natural, Action::Default);
+    }
     if target.gestures && !nested {
         let current_gestures = matches!(current, Action::Gestures(_));
         b.items.push(MenuItem {
@@ -262,22 +265,12 @@ pub fn name(action: &Action, natural: &str) -> String {
         Action::PointerSpeedCycle => copy::POINTER_SPEED_CYCLE.to_owned(),
         Action::WheelModeToggle => copy::WHEEL_MODE.to_owned(),
         Action::Nothing => copy::NOTHING.to_owned(),
+        Action::DoublePress(_) => name(&action.single(), natural),
     }
 }
 
-/// `action` as one gesture's, when it can be: `Gestures` cannot nest.
+/// `action` as one gesture's or a second press's, when it can be:
+/// `Gestures` and a double press cannot nest.
 pub fn plain(action: &Action) -> Option<PlainAction> {
-    Some(match action {
-        Action::Default => PlainAction::Default,
-        Action::MouseButton(button) => PlainAction::MouseButton(*button),
-        Action::Gestures(_) => return None,
-        Action::Niri(niri) => PlainAction::Niri(*niri),
-        Action::Keys(chord) => PlainAction::Keys(chord.clone()),
-        Action::Media(media) => PlainAction::Media(*media),
-        Action::OpenApp(id) => PlainAction::OpenApp(id.clone()),
-        Action::Command(argv) => PlainAction::Command(argv.clone()),
-        Action::PointerSpeedCycle => PlainAction::PointerSpeedCycle,
-        Action::WheelModeToggle => PlainAction::WheelModeToggle,
-        Action::Nothing => PlainAction::Nothing,
-    })
+    PlainAction::from_action(action)
 }

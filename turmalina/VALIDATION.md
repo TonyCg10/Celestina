@@ -131,3 +131,19 @@ Rows are run after the author lands `TUR-1`.
   gestures work and Super+drag works from the forward button
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-TUR-10 — Two quick presses
+
+- **Status:** pending
+- **Related implementation:** `TUR-2`, plan
+  `docs/superpowers/plans/2026-12-24-turmalina-double-press-plan.md`
+- **Requires:** the landed `turmalina` and `turmalinad` deployed; the thumb
+  button bound to Super through "Mantener una tecla"
+- **Procedure:** in the window, set "two quick presses" under the thumb
+  button to the overview; press the thumb button twice quickly, then once
+  and turn the thumb wheel, then twice slowly
+- **Pass condition:** two quick presses open the overview once; one press
+  with the wheel still moves between windows; two slow presses do not open
+  the overview
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

@@ -14,8 +14,8 @@ pub mod profile;
 pub mod settings;
 
 pub use action::{
-    Action, Argv, ArgvError, Chord, ChordError, DesktopId, DesktopIdError, Gestures, MediaKey,
-    MouseButton, NiriAction, PlainAction,
+    Action, Argv, ArgvError, Chord, ChordError, DesktopId, DesktopIdError, DoublePress, Gestures,
+    MediaKey, MouseButton, NiriAction, PlainAction,
 };
 pub use bounded::NAME_MAX;
 pub use capability::{

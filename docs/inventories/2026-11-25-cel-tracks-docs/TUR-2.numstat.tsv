@@ -1,0 +1,37 @@
+# TUR-2 exact change inventory
+
+Base revision	3d9daa80b1ecbc49936c7ee6426a7ee854604683
+Pathspec	celestina-rs/crates/turmalina-core/src/action.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/lib.rs
+Pathspec	celestina-rs/crates/turmalinad/src/act/mod.rs
+Pathspec	celestina-rs/crates/turmalinad/src/bindings.rs
+Pathspec	docs/evidence/2026-12-24-tur-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TUR-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-24-turmalina-double-press-plan.md
+Pathspec	turmalina/VALIDATION.md
+Pathspec	turmalina/src/action_menu.rs
+Pathspec	turmalina/src/app.rs
+Pathspec	turmalina/src/copy.rs
+Pathspec	turmalina/src/pages/buttons.rs
+Pathspec	turmalina/src/pages/parts.rs
+Pathspec	turmalina/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+100	0	c3bbaf20bc744d5ebfb7bed9c5cc9618ce32e213c5ce67dd2e9d8c02f3d0e4fe	celestina-rs/crates/turmalina-core/src/action.rs
+2	2	2886bf602d4554d5fb253d043237a3560022c7e76f729ceed2f0c88fa8c02742	celestina-rs/crates/turmalina-core/src/lib.rs
+1	0	049cbf85101f508a06a41dcbbe27d4f6c71e91a430d04bd1f42684c61f17187f	celestina-rs/crates/turmalinad/src/act/mod.rs
+95	10	e94ceeaa70c36e5a8beffc0033daa41b648dc8576c38946992494411873b10f9	celestina-rs/crates/turmalinad/src/bindings.rs
+58	0	67a45b83bb8f23c08ae47d9bd11e78f5460b7f97cecf4411b2cae9d39f4d55af	docs/evidence/2026-12-24-tur-2.md
+37	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TUR-2.numstat.tsv
+3	2	aff9fd297b6ca8f72ba5a40a77140b70ce0ea7f52433b578d30aa5866a2080b8	docs/plans/active/2026-11-25-cel-tracks-docs.md
+46	0	24a5267889dc0ba81a2cbdd0d83f6491ac24a1875ea53137efa754aa22de68c7	docs/superpowers/plans/2026-12-24-turmalina-double-press-plan.md
+16	0	cd6f58b57b433a0ed1594094a62cc9f829cdc73bc703636954e8dc90b3b5e600	turmalina/VALIDATION.md
+10	17	53db85a9196d1ae223211f2e6ba939e43667af8ff71dd5478d6d0f34f2bc658e	turmalina/src/action_menu.rs
+16	6	6d47e4ab46af3d36a78ce08101620b19e25a34d01211593572a8b1f32c52e19c	turmalina/src/app.rs
+2	0	1a8dfd1a132f50ce9e499331f6cc59e6900e96ba6adca664b2ac38b315843005	turmalina/src/copy.rs
+21	0	5b83e5b344b82077492a20cf8b272dac9f398e36d354345f6612f4de8a1c4c21	turmalina/src/pages/buttons.rs
+4	1	9d7ceec29deae3cd992d03406544c6aa7d40baa646df12911a42fbf2a924c2c9	turmalina/src/pages/parts.rs
+70	2	63b8807cf1498a2d5ad856ad258e2e8cfdd7a14566685ff33e1136fb28642bad	turmalina/src/tests.rs
