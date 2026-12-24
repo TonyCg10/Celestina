@@ -1,0 +1,21 @@
+# BER-1-G exact change inventory
+
+Base revision	bd5e49f3fb1b97a9dc4d5c9a4c64469898136080
+Pathspec	berilo/build.rs
+Pathspec	berilo/scripts/build-production.sh
+Pathspec	berilo/tests/links_cef.rs
+Pathspec	docs/evidence/2026-12-24-ber-1-g.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-1-G.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+5	0	f192363b63cfa486af4e5ec2f5159a457867971af4b6c8869ce2eec14a9433c6	berilo/build.rs
+5	0	adb753d496ab6ff53ed84095fc607e6dad701233ca17c4e40ba66ddc2064b984	berilo/scripts/build-production.sh
+17	0	9e1dadb2105a5d7c296e471c4271329553f0505d5c758cd74e955e78c5ecae5e	berilo/tests/links_cef.rs
+58	0	68f9f24aacb207e3814f6b4c3778bf4ba236b6ed8449873b69b7e71b9412ea19	docs/evidence/2026-12-24-ber-1-g.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-1-G.numstat.tsv
+1	0	2eb419abe40e63025240ec91bc849db04a7f5d67e45c4392db38b92f5ac74156	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	7ced44e7e96ae7ed07ee37c11a9106ad302c29bf2536acb0008c2abfbc8be4d6	docs/projects.toml

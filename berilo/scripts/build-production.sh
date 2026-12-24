@@ -20,5 +20,10 @@ fi
 shared_target=$suite_root/celestina/target
 "$project_root/scripts/cef-sistema.sh"
 (cd "$project_root" && CARGO_TARGET_DIR="$shared_target" cargo build --release --locked -p berilo --bin berilo -p berilo-pinentry --bin berilo-pinentry)
+# The rpath is the only way the binary finds libcef.so (berilo/build.rs).
+if ! ldd "$shared_target/release/berilo" | grep -q "libcef.so => /usr/lib/cef/libcef.so"; then
+    echo "build-production: berilo does not resolve libcef.so from /usr/lib/cef" >&2
+    exit 1
+fi
 
 echo ">> Berilo release build steps completed (not installed)"
