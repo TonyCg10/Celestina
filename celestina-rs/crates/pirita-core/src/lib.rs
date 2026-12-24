@@ -8,6 +8,7 @@ pub mod import;
 pub mod launch;
 pub mod program;
 pub mod runner;
+pub mod sandbox;
 pub mod settings;
 pub mod store;
 pub mod version;
@@ -16,6 +17,7 @@ pub use bottle::{Bottle, Dependency, DependencySource};
 pub use ids::{BottleSlug, InvalidSlug, ProgramId};
 pub use program::{Home, InvalidHome, Program, Secondary};
 pub use runner::RunnerId;
+pub use sandbox::{check_folder, merge_folders, migrated_folders, Folder, FolderRefusal};
 pub use settings::{
     resolve, BaseSettings, Effective, Field, Gamescope, ProgramSettings, Setting, Sync, Version,
 };

@@ -539,3 +539,119 @@ pub fn rail_label(title: &str, count: Option<usize>) -> String {
         Some(n) => format!("{title}, {n} programas"),
     }
 }
+
+// Isolation block, warning plate and folders dialog.
+pub const ISOLATION: &str = "AISLAMIENTO";
+pub const ROW_ISOLATE_PROGRAM: &str = "Aislar el programa";
+pub const ROW_ISOLATE_BOTTLE: &str = "Aislar los programas";
+pub const ROW_NETWORK: &str = "Red";
+pub const ROW_FOLDERS_PROGRAM: &str = "Carpetas que ve";
+pub const ROW_FOLDERS_BOTTLE: &str = "Carpetas que ven";
+pub const CHANGE: &str = "Cambiar";
+pub const ISOLATE_ON_DETAIL: &str = "solo ve su prefijo, el runner y estas carpetas";
+pub const ISOLATE_ON_BOTTLE_DETAIL: &str = "Solo ven su prefijo, el runner y estas carpetas";
+pub const ISOLATE_OFF_DETAIL: &str = "Apagado: ve y puede cambiar toda tu carpeta personal";
+pub const ISOLATE_OFF_BOTTLE_DETAIL: &str =
+    "Apagado: ven y pueden cambiar toda tu carpeta personal";
+pub const NETWORK_BOTTLE_DETAIL: &str = "Los launchers la necesitan";
+pub const NO_FOLDERS: &str = "solo el prefijo y el runner";
+pub const NO_FOLDERS_BOTTLE: &str = "Solo el prefijo y el runner";
+pub const ISOLATE_AGAIN: &str = "Volver a aislarlo";
+pub const ISOLATE_WARNING_BODY: &str = "Puede leer y cambiar todo lo que tú puedes: tu carpeta personal, tus claves, tus otros programas. Apágalo solo para un programa del que te fíes y que no funcione aislado.";
+pub const FROM_BOTTLES_NOTE: &str = "traídas de los permisos de Bottles";
+pub const FOLDERS_READ_WRITE: &str = "Lectura y escritura";
+pub const FOLDERS_READ_ONLY: &str = "Solo lectura";
+pub const FOLDERS_ADD: &str = "Añadir carpeta";
+pub const FOLDERS_ONLY_PROGRAM: &str = "SOLO DE ESTE PROGRAMA";
+pub const FOLDERS_FOOTER: &str =
+    "El prefijo y el runner siempre están. De tu carpeta personal solo ve lo que añadas aquí.";
+pub const FOLDERS_FOOTER_BOTTLE: &str =
+    "El prefijo y el runner siempre están. De tu carpeta personal solo ven lo que añadas aquí.";
+
+/// `"Quitar JUEGOS"`: the remove button's name, which tells its rows apart.
+pub fn folders_remove(path: &std::path::Path) -> String {
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    format!("Quitar {name}")
+}
+
+/// `"Propio · la botella la tiene encendida"`.
+pub fn own_network_but_bottle(on: bool) -> &'static str {
+    if on {
+        "Propio · la botella la tiene encendida"
+    } else {
+        "Propio · la botella la tiene apagada"
+    }
+}
+
+/// `"No se pudo aislar Endless Legend 2"`: the plate of a program whose
+/// sandbox did not start.
+pub fn sandbox_failed_title(name: &str) -> String {
+    format!("No se pudo aislar {name}")
+}
+
+/// Why the sandbox did not start, under [`sandbox_failed_title`].
+pub fn sandbox_failure(failure: crate::run::state::Failure) -> &'static str {
+    use crate::run::state::Failure as F;
+    match failure {
+        F::NoBwrap => "Falta bubblewrap (bwrap), que es el que lo aísla. Instálalo y vuelve a intentarlo. No se ha abierto.",
+        F::Start => "El aislamiento no se pudo preparar, así que no se ha abierto.",
+        F::Bus => "gamemode no pudo conectarse desde el aislamiento. No se ha abierto: apaga gamemode o reinténtalo.",
+    }
+}
+
+/// The badge of a tile whose program's sandbox did not start.
+pub const NOT_STARTED: &str = "No arrancó";
+
+/// `"Endless Legend 2 se lanza sin aislamiento"`.
+pub fn isolation_off_title(name: &str) -> String {
+    format!("{name} se lanza sin aislamiento")
+}
+
+/// `"Carpetas que ve Endless Legend 2"`.
+pub fn folders_title_program(name: &str) -> String {
+    format!("Carpetas que ve {name}")
+}
+
+/// `"Carpetas que ven Juegos"`.
+pub fn folders_title_bottle(name: &str) -> String {
+    format!("Carpetas que ven {name}")
+}
+
+/// `"DE LA BOTELLA Juegos"`.
+pub fn folders_from_bottle(name: &str) -> String {
+    format!("DE LA BOTELLA {name}")
+}
+
+/// `"4 carpetas"`.
+pub fn folders_count(count: usize) -> String {
+    format!("{count} carpetas")
+}
+
+/// One sentence for why a folder cannot be shared.
+pub fn folder_refusal(reason: &pirita_core::FolderRefusal) -> String {
+    use pirita_core::FolderRefusal as R;
+    match reason {
+        R::NotAbsolute => "La ruta de la carpeta tiene que ser absoluta.".to_owned(),
+        R::Root => "No se puede compartir todo el sistema de archivos.".to_owned(),
+        R::Home => "No se puede compartir tu carpeta personal entera.".to_owned(),
+        R::ParentOfHome => {
+            "No se puede compartir una carpeta que contiene tu carpeta personal.".to_owned()
+        }
+        R::Secret(dir) => {
+            format!("No se puede compartir {dir}: guarda tus claves o tu configuración.")
+        }
+        R::PiritaData => "No se pueden compartir los datos de Pirita.".to_owned(),
+        R::System(dir) => format!("No se puede compartir {dir}: es una carpeta del sistema."),
+        R::Hidden => "No se pueden compartir las carpetas ocultas de tu carpeta personal: guardan tus claves y tu configuración.".to_owned(),
+        R::NotFolder => "Solo se pueden compartir carpetas.".to_owned(),
+        R::Missing => "Esa carpeta no existe.".to_owned(),
+    }
+}
+
+/// The refused path, then its reason.
+pub fn folder_refused(path: &std::path::Path, reason: &pirita_core::FolderRefusal) -> String {
+    format!("{}: {}", path.display(), folder_refusal(reason))
+}

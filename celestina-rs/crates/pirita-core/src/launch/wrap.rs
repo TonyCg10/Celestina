@@ -166,13 +166,14 @@ pub(crate) fn gamescope_args(
 }
 
 /// The wrappers in order: `gamescope … --`, `gamemoderun`, `mangohud`
-/// (only without gamescope, which takes `--mangoapp` instead). A wrapper
+/// (only without gamescope, which takes `--mangoapp` instead), and how many
+/// of their words are gamescope's, which runs outside the sandbox. A wrapper
 /// asked for and missing from the host is skipped with a warning.
 pub(crate) fn wrappers(
     e: &Effective,
     tools: &HostTools,
     warnings: &mut Vec<Warning>,
-) -> Vec<OsString> {
+) -> (Vec<OsString>, usize) {
     let mut argv = Vec::new();
     let gamescope = e.gamescope.on.then_some(()).and_then(|()| {
         let found = tools.gamescope.as_deref();
@@ -184,6 +185,7 @@ pub(crate) fn wrappers(
     if let Some(path) = gamescope {
         argv.extend(gamescope_args(path, e, warnings));
     }
+    let outside = argv.len();
     if e.gamemode {
         match &tools.gamemoderun {
             Some(path) => argv.push(path.into()),
@@ -196,5 +198,5 @@ pub(crate) fn wrappers(
             None => warnings.push(Warning::MissingTool("mangohud")),
         }
     }
-    argv
+    (argv, outside)
 }

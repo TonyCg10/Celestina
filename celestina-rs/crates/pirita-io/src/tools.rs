@@ -18,6 +18,10 @@ pub struct Tools {
     pub gamemoderun: Option<PathBuf>,
     pub mangohud: Option<PathBuf>,
     pub bash: Option<PathBuf>,
+    /// Every isolated Wine process starts inside it.
+    pub bwrap: Option<PathBuf>,
+    /// Lets gamemode reach its D-Bus name from inside a sandbox.
+    pub dbus_proxy: Option<PathBuf>,
 }
 
 impl Tools {
@@ -31,7 +35,7 @@ impl Tools {
     }
 
     /// The tools a download or a dependency needs that are not installed.
-    /// `wine` and the wrappers are optional and never listed.
+    /// `wine`, the wrappers and the D-Bus proxy are optional and never listed.
     pub fn missing(&self) -> Vec<&'static str> {
         [
             ("cabextract", &self.cabextract),
@@ -40,6 +44,7 @@ impl Tools {
             ("curl", &self.curl),
             ("tar", &self.tar),
             ("bash", &self.bash),
+            ("bwrap", &self.bwrap),
         ]
         .into_iter()
         .filter(|(_, found)| found.is_none())
@@ -62,6 +67,8 @@ pub fn check(path: &OsStr) -> Tools {
         gamemoderun: find("gamemoderun"),
         mangohud: find("mangohud"),
         bash: find("bash"),
+        bwrap: find("bwrap"),
+        dbus_proxy: find("xdg-dbus-proxy"),
     }
 }
 

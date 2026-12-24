@@ -1,0 +1,25 @@
+[package]
+name = "pirita-io"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Pirita's host IO: bounded children, copies, downloads, Wine, winetricks and the bwrap sandbox"
+license.workspace = true
+
+[dependencies]
+# Pirita's domain: launch plans, the sandbox's arguments, the catalogue.
+pirita-core = { path = "../pirita-core" }
+# XDG folders and the cancellation token the copies and downloads share.
+celestina-core.workspace = true
+# Typed errors with their sources.
+thiserror = "2"
+# `ioctl_ficlone` and `statvfs` for prefix copies; process-group signals for
+# children that outlive their deadline; the uid a sandbox maps.
+rustix = { version = "1", features = ["fs", "process"] }
+# `verify_tree`: the containment check after the host `tar` extracts a runner.
+siderita-archive = { path = "../siderita-archive" }
+# SHA-512 and SHA-256 of downloaded runners, at the suite's locked version.
+sha2 = "=0.11.0"
+
+[lints]
+workspace = true

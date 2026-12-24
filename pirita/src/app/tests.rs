@@ -35,7 +35,9 @@ use super::{
         Entry, Library, Live, PlayTotals, MANIFEST, PREFIX,
     },
 };
-use crate::{copy, io::paths::Dirs, io::winetricks::Verb};
+use crate::copy;
+use pirita_io::paths::Dirs;
+use pirita_io::winetricks::Verb;
 
 struct Scratch(PathBuf);
 
@@ -43,8 +45,10 @@ impl Scratch {
     fn new(label: &str) -> Result<Self, Box<dyn std::error::Error>> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("pirita-app-{label}-{}-{n}", std::process::id()));
+        // Not under /tmp: the folder rules refuse system folders.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/test-scratch")
+            .join(format!("pirita-app-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir)?;
         Ok(Self(dir))
@@ -884,6 +888,10 @@ fn import_skips_existing_slug() -> Result<(), Box<dyn std::error::Error>> {
         &again[0],
         true,
         super::import::Mode::Real,
+        super::import::Override {
+            text: None,
+            home: Some(Path::new("/home/nobody")),
+        },
         &mut |_| {},
         &cancel,
     )
@@ -946,6 +954,10 @@ fn import_non_btrfs_asks_before_copy() -> Result<(), Box<dyn std::error::Error>>
         cand,
         true,
         super::import::Mode::Reflink,
+        super::import::Override {
+            text: None,
+            home: Some(Path::new("/home/nobody")),
+        },
         &mut |_| {},
         &cancel,
     ) {
@@ -966,6 +978,10 @@ fn import_non_btrfs_asks_before_copy() -> Result<(), Box<dyn std::error::Error>>
             cand,
             true,
             super::import::Mode::Real,
+            super::import::Override {
+                text: None,
+                home: Some(Path::new("/home/nobody")),
+            },
             &mut |_| {},
             &cancel,
         )
@@ -1656,4 +1672,606 @@ fn every_text_field_has_its_own_id() {
     for (at, id) in ids.iter().enumerate() {
         assert!(!ids[at + 1..].contains(id), "{id:?}");
     }
+}
+
+// ---- PIR-2.4: import and first-load migration ----
+
+fn import_with_override(
+    label: &str,
+    override_text: impl FnOnce(&Path) -> Option<String>,
+) -> Result<(BottleFile, Option<String>), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new(label)?;
+    let (home, _) = fake_home(&scratch)?;
+    let override_bytes = override_text(&scratch.0).map(String::into_bytes);
+    let dirs = pirita_dirs(&scratch);
+    if let Some(bytes) = override_bytes {
+        let dir = home.join(".local/share/flatpak/overrides");
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join("com.usebottles.bottles"), bytes)?;
+    }
+    let text = pirita_io::bottles_override::read(&home);
+    let root = super::first_start::find_bottles(&home).ok_or("no bottles root")?;
+    let mut cand = super::import::scan(&root, &dirs.bottles)
+        .candidates
+        .remove(0);
+    let mut game = program(
+        "game",
+        "Game",
+        Home::Bottle(cand.imported.bottle.slug.clone()),
+    );
+    game.exe = PathBuf::from("/games/foo/game.exe");
+    cand.imported.programs = vec![game];
+    super::import::import_one(
+        &dirs,
+        &cand,
+        false,
+        super::import::Mode::Real,
+        super::import::Override {
+            text: text.as_deref(),
+            home: Some(&home),
+        },
+        &mut |_| {},
+        &CancellationToken::new(),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    let file = store::load(&dirs.bottles.join(cand.slug()).join(MANIFEST))?;
+    Ok((file, text))
+}
+
+#[test]
+fn import_takes_folders_from_the_override() -> Result<(), Box<dyn std::error::Error>> {
+    let (file, _) = import_with_override("pir24-override", |root| {
+        let (games, roms) = (root.join("shared/games"), root.join("shared/roms"));
+        fs::create_dir_all(&games).ok()?;
+        fs::create_dir_all(&roms).ok()?;
+        Some(format!(
+            "[Context]\nfilesystems={};{}:ro;xdg-download\n",
+            games.display(),
+            roms.display()
+        ))
+    })?;
+    let folders = &file.bottle.base.folders;
+    assert_eq!(folders.len(), 2, "{folders:?}");
+    assert!(folders[0].path.ends_with("shared/games"));
+    assert!(folders[0].writable);
+    assert!(folders[1].path.ends_with("shared/roms"));
+    assert!(!folders[1].writable);
+    assert!(file.bottle.folders_from_bottles);
+    assert!(file.bottle.base.isolate);
+    Ok(())
+}
+
+#[test]
+fn import_drops_override_folders_the_window_refuses() -> Result<(), Box<dyn std::error::Error>> {
+    let (file, _) = import_with_override("pir24-refused", |root| {
+        let ssh = root.join("home/.ssh");
+        fs::create_dir_all(&ssh).ok()?;
+        Some(format!(
+            "filesystems=/usr/share:ro;{};{}\n",
+            ssh.display(),
+            root.join("unplugged").display()
+        ))
+    })?;
+    let folders = &file.bottle.base.folders;
+    assert_eq!(folders.len(), 1, "{folders:?}");
+    assert!(folders[0].path.ends_with("unplugged"));
+    Ok(())
+}
+
+#[test]
+fn import_falls_back_to_exe_folders_when_the_override_is_all_refused(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (file, _) = import_with_override("pir24-allrefused", |_| {
+        Some("filesystems=/usr/share\n".into())
+    })?;
+    let folders = &file.bottle.base.folders;
+    assert_eq!(folders.len(), 1, "{folders:?}");
+    assert_eq!(folders[0].path, PathBuf::from("/games/foo"));
+    assert!(!file.bottle.folders_from_bottles);
+    Ok(())
+}
+
+#[test]
+fn import_without_override_uses_exe_folders() -> Result<(), Box<dyn std::error::Error>> {
+    let (file, text) = import_with_override("pir24-noover", |_| None)?;
+    assert!(text.is_none());
+    let folders = &file.bottle.base.folders;
+    assert_eq!(folders.len(), 1, "{folders:?}");
+    assert_eq!(folders[0].path, PathBuf::from("/games/foo"));
+    assert!(folders[0].writable);
+    assert!(!file.bottle.folders_from_bottles);
+    assert!(file.bottle.base.isolate);
+    Ok(())
+}
+
+#[test]
+fn override_over_cap_ignored() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("pir24-cap")?;
+    let dir = scratch.0.join("home/.local/share/flatpak/overrides");
+    fs::create_dir_all(&dir)?;
+    let file = dir.join("com.usebottles.bottles");
+    let mut big = b"filesystems=/mnt/games\n".to_vec();
+    big.resize(64 * 1024 + 1, b'#');
+    fs::write(&file, &big)?;
+    assert_eq!(
+        pirita_io::bottles_override::read(&scratch.0.join("home")),
+        None
+    );
+    big.truncate(64 * 1024);
+    fs::write(&file, &big)?;
+    assert!(pirita_io::bottles_override::read(&scratch.0.join("home")).is_some());
+    fs::write(&file, [0xff, 0xfe, b'x'])?;
+    assert_eq!(
+        pirita_io::bottles_override::read(&scratch.0.join("home")),
+        None
+    );
+    fs::remove_file(&file)?;
+    assert_eq!(
+        pirita_io::bottles_override::read(&scratch.0.join("home")),
+        None
+    );
+    Ok(())
+}
+
+#[test]
+fn old_manifest_migrates_once() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("pir24-old")?;
+    let dirs = pirita_dirs(&scratch);
+    let home = scratch.0.join("home");
+    let overrides = home.join(".local/share/flatpak/overrides");
+    fs::create_dir_all(&overrides)?;
+    let games = scratch.0.join("shared/games");
+    fs::create_dir_all(&games)?;
+    fs::write(
+        overrides.join("com.usebottles.bottles"),
+        format!("filesystems={};xdg-download\n", games.display()),
+    )?;
+    let slug = BottleSlug::from_name("Old");
+    let dir = dirs.bottles.join("old");
+    fs::create_dir_all(&dir)?;
+    let mut file = BottleFile::new(Bottle::new("Old"));
+    file.programs = vec![program("p", "P", Home::Bottle(slug))];
+    store::save(&dir.join(MANIFEST), &file)?;
+    // An old manifest: no isolation keys at all.
+    let text = fs::read_to_string(dir.join(MANIFEST))?;
+    let old: String = text
+        .lines()
+        .filter(|l| {
+            let t = l.trim_start();
+            !(t.starts_with("isolate") || t.starts_with("network") || t.starts_with("folders"))
+        })
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert!(!old.contains("isolate"), "{old}");
+    fs::write(dir.join(MANIFEST), &old)?;
+    assert!(store::load(&dir.join(MANIFEST))?.isolation_unset);
+
+    let (first, problems) = Library::load_with_home(&dirs, Some(&home));
+    assert!(problems.is_empty(), "{problems:?}");
+    let base = &first.entries[0].file.bottle.base;
+    assert!(base.isolate && base.network);
+    assert_eq!(base.folders.len(), 1);
+    assert_eq!(base.folders[0].path, games);
+    assert!(first.entries[0].file.bottle.folders_from_bottles);
+    let saved = fs::read(dir.join(MANIFEST))?;
+    let stamp = fs::metadata(dir.join(MANIFEST))?.modified()?;
+    assert!(!store::load(&dir.join(MANIFEST))?.isolation_unset);
+
+    // A different override now must not matter: the file is migrated.
+    fs::remove_file(overrides.join("com.usebottles.bottles"))?;
+    let (second, _) = Library::load_with_home(&dirs, Some(&home));
+    assert_eq!(fs::read(dir.join(MANIFEST))?, saved);
+    assert_eq!(fs::metadata(dir.join(MANIFEST))?.modified()?, stamp);
+    assert_eq!(second.entries[0].file.bottle.base.folders, base.folders);
+    Ok(())
+}
+
+// Isolation block, warning plate and folders dialog.
+
+fn folder(path: &str, writable: bool) -> pirita_core::Folder {
+    pirita_core::Folder {
+        path: PathBuf::from(path),
+        writable,
+    }
+}
+
+fn program_page_texts(file: &BottleFile, program_id: &ProgramId) -> (View, Vec<String>) {
+    program_page_with(file, program_id, &Activity::default())
+}
+
+fn program_page_with(
+    file: &BottleFile,
+    program_id: &ProgramId,
+    activity: &Activity,
+) -> (View, Vec<String>) {
+    let library = Library {
+        entries: vec![entry(Path::new("/b/juegos"), file.clone())],
+    };
+    // A missing program gives an empty page, which every assertion then fails.
+    let Some(found) = library.program(program_id) else {
+        return (
+            celestina_ui::view::col(celestina_ui::Key::named("missing")),
+            Vec::new(),
+        );
+    };
+    let page = surface_view((1000.0, 1600.0), |cx| {
+        program::page(
+            cx,
+            &PageData {
+                program: found,
+                activity,
+                now: 0,
+                advanced_open: false,
+                warning: None,
+                others: 0,
+                covers: &Covers::default(),
+            },
+        )
+    });
+    let found_texts = all_texts(&page);
+    (page, found_texts)
+}
+
+#[test]
+fn isolation_rows_show_inheritance() {
+    let mut p = program(
+        "el2",
+        "Endless Legend 2",
+        Home::Bottle(BottleSlug::from_name("juegos")),
+    );
+    let mut file = bottle_file("Juegos", vec![p.clone()]);
+    file.bottle.base.folders = vec![folder("/mnt/juegos", true)];
+    let base = file.bottle.base.clone();
+
+    let rows = program::rows(Section::Isolation, &base, &p, true);
+    let ids: Vec<RowId> = rows.iter().map(|r| r.id).collect();
+    assert_eq!(ids, [RowId::Isolate, RowId::Network, RowId::Folders]);
+    assert!(rows.iter().all(|r| !r.own));
+    assert!(
+        rows[0].detail.starts_with(copy::LIKE_BOTTLE),
+        "{}",
+        rows[0].detail
+    );
+    assert_eq!(rows[1].detail, copy::LIKE_BOTTLE);
+    assert_eq!(rows[2].detail, "Como la botella · /mnt/juegos");
+
+    // Own network off and own folders: both say "Propio" and reset.
+    p.settings.network = Setting::Own(false);
+    p.settings.folders = vec![folder("/mnt/extra", false)];
+    file.programs = vec![p.clone()];
+    let rows = program::rows(Section::Isolation, &base, &p, true);
+    assert!(rows[1].own && rows[2].own && !rows[0].own);
+    assert_eq!(rows[1].detail, "Propio · la botella la tiene encendida");
+    assert_eq!(rows[2].detail, "Propio · /mnt/juegos · /mnt/extra");
+    assert_eq!(RowId::Folders.reset_edit(), Some(Edit::Folders(Vec::new())));
+    assert_eq!(
+        RowId::Network.reset_edit(),
+        Some(Edit::Reset(Field::Network))
+    );
+    assert_eq!(
+        program::toggle_edit(RowId::Isolate, true),
+        Some(Edit::Toggle(Field::Isolate, false))
+    );
+
+    let (page, found) = program_page_texts(&file, &p.id);
+    for words in [
+        "AISLAMIENTO",
+        "Aislar el programa",
+        "Red",
+        "Carpetas que ve",
+        "Cambiar",
+    ] {
+        assert!(found.contains(&words.to_owned()), "{words}: {found:?}");
+    }
+    assert_eq!(
+        label_in(&page, RowId::Network.reset_key()).as_deref(),
+        Some("Volver a como la botella")
+    );
+    assert_eq!(label_in(&page, RowId::Isolate.reset_key()), None);
+
+    // A loose program has no bottle to say "como" about.
+    let rows = program::rows(Section::Isolation, &base, &p, false);
+    assert_eq!(rows[1].detail, "");
+}
+
+#[test]
+fn isolation_off_shows_warning() {
+    let p = program(
+        "el2",
+        "Endless Legend 2",
+        Home::Bottle(BottleSlug::from_name("juegos")),
+    );
+    let mut file = bottle_file("Juegos", vec![p.clone()]);
+    let (_, on) = program_page_texts(&file, &p.id);
+    assert!(
+        !on.iter().any(|t| t.contains("se lanza sin aislamiento")),
+        "{on:?}"
+    );
+    assert!(!on.contains(&copy::ISOLATE_AGAIN.to_owned()));
+
+    file.programs[0].settings.isolate = Setting::Own(false);
+    let (_, off) = program_page_texts(&file, &p.id);
+    for words in [
+        "Endless Legend 2 se lanza sin aislamiento",
+        copy::ISOLATE_OFF_DETAIL,
+        copy::ISOLATE_WARNING_BODY,
+        "Volver a aislarlo",
+    ] {
+        assert!(off.contains(&words.to_owned()), "{words}: {off:?}");
+    }
+
+    // Off in the bottle: the plate shows too, though the program has nothing own.
+    file.programs[0].settings.isolate = Setting::Inherit;
+    file.bottle.base.isolate = false;
+    let (_, inherited_off) = program_page_texts(&file, &p.id);
+    assert!(inherited_off.contains(&copy::ISOLATE_AGAIN.to_owned()));
+}
+
+#[test]
+fn back_to_isolated_clears_own() {
+    let p = program("el2", "El2", Home::Bottle(BottleSlug::from_name("juegos")));
+    let mut file = bottle_file("Juegos", vec![p.clone()]);
+    file.programs[0].settings.isolate = Setting::Own(false);
+    assert!(apply_edit(&mut file, &p.id, Edit::BackToIsolated));
+    assert_eq!(file.programs[0].settings.isolate, Setting::Inherit);
+
+    // The bottle itself is off: the program must say yes on its own.
+    file.bottle.base.isolate = false;
+    assert!(apply_edit(&mut file, &p.id, Edit::BackToIsolated));
+    assert_eq!(file.programs[0].settings.isolate, Setting::Own(true));
+
+    // Toggling writes an own value; reset gives it back.
+    assert!(apply_edit(
+        &mut file,
+        &p.id,
+        Edit::Toggle(Field::Network, false)
+    ));
+    assert_eq!(file.programs[0].settings.network, Setting::Own(false));
+    assert!(apply_edit(&mut file, &p.id, Edit::Reset(Field::Network)));
+    assert_eq!(file.programs[0].settings.network, Setting::Inherit);
+    assert!(apply_edit(
+        &mut file,
+        &p.id,
+        Edit::Folders(vec![folder("/mnt/a", true)])
+    ));
+    assert_eq!(
+        file.programs[0].settings.folders,
+        vec![folder("/mnt/a", true)]
+    );
+}
+
+#[test]
+fn folders_dialog_lists_bottle_then_own() {
+    use super::folders::{self, Dialog, Target};
+    let dialog = Dialog::new(
+        Target::Program(id("el2")),
+        "Endless Legend 2",
+        "Juegos",
+        vec![folder("/mnt/uno", true), folder("/mnt/dos", false)],
+        vec![folder("/home/x/Partidas", false)],
+    );
+    let view = surface_view((1000.0, 1000.0), |cx| folders::modal(cx, &dialog));
+    let found = all_texts(&view);
+    let at = |words: &str| {
+        let place = found.iter().position(|t| t == words);
+        assert!(place.is_some(), "{words}: {found:?}");
+        place.unwrap_or(usize::MAX)
+    };
+    assert!(at("Carpetas que ve Endless Legend 2") < at("DE LA BOTELLA JUEGOS"));
+    assert!(at("DE LA BOTELLA JUEGOS") < at("/mnt/uno"));
+    assert!(at("/mnt/uno") < at("/mnt/dos"));
+    assert!(at("/mnt/dos") < at("SOLO DE ESTE PROGRAMA"));
+    assert!(at("SOLO DE ESTE PROGRAMA") < at("/home/x/Partidas"));
+    assert!(at("/home/x/Partidas") < at(copy::FOLDERS_ADD));
+    assert!(at(copy::FOLDERS_ADD) < at(copy::FOLDERS_FOOTER));
+    assert!(at(copy::FOLDERS_FOOTER) < at("Cancelar"));
+    assert!(at("Cancelar") < at("Guardar"));
+    assert!(found.contains(&"Solo lectura".to_owned()));
+    // Only the program's own folder can go or change mode.
+    assert_eq!(
+        label_in(&view, folders::remove_key(0)),
+        Some(copy::folders_remove(Path::new("/home/x/Partidas")))
+    );
+    assert_eq!(label_in(&view, folders::remove_key(1)), None);
+    assert!(!dialog.changed());
+
+    let mut edited = dialog.clone();
+    edited.set_mode(0, true);
+    assert!(edited.changed());
+    assert_eq!(
+        folders::mode_label(edited.own[0].writable),
+        "Lectura y escritura"
+    );
+    edited.remove(0);
+    assert!(edited.own.is_empty());
+
+    // A bottle's dialog edits the bottle's folders under the bottle's name.
+    let bottle = Dialog::new(
+        Target::Bottle(PathBuf::from("/b/juegos")),
+        "Juegos",
+        "Juegos",
+        Vec::new(),
+        vec![folder("/mnt/uno", true)],
+    );
+    let view = surface_view((1000.0, 1000.0), |cx| folders::modal(cx, &bottle));
+    let found = all_texts(&view);
+    assert!(
+        found.contains(&"Carpetas que ven Juegos".to_owned()),
+        "{found:?}"
+    );
+    assert!(found.contains(&"DE LA BOTELLA JUEGOS".to_owned()));
+    assert!(!found.contains(&"SOLO DE ESTE PROGRAMA".to_owned()));
+
+    // A loose program's dialog edits its own bottle, with nothing inherited.
+    let loose = Dialog::new(
+        Target::Loose(PathBuf::from("/l/juego")),
+        "Juego",
+        "Juego",
+        Vec::new(),
+        vec![folder("/mnt/uno", true)],
+    );
+    let view = surface_view((1000.0, 1000.0), |cx| folders::modal(cx, &loose));
+    let found = all_texts(&view);
+    assert!(
+        found.contains(&copy::folders_title_program("Juego")),
+        "{found:?}"
+    );
+    assert!(found.contains(&copy::FOLDERS_FOOTER.to_owned()));
+    assert!(!found.iter().any(|t| t.starts_with("DE LA BOTELLA")));
+    assert!(!found.contains(&copy::FOLDERS_ONLY_PROGRAM.to_owned()));
+}
+
+#[test]
+fn refused_folder_is_named() -> Result<(), Box<dyn std::error::Error>> {
+    use super::folders::{self, Dialog, Target};
+    use pirita_core::check_folder;
+    let scratch = Scratch::new("refused")?;
+    let home = scratch.0.join("home");
+    let data = scratch.0.join("data");
+    let bottles = data.join("bottles");
+    let games = scratch.0.join("games");
+    for dir in [&home, &bottles, &games, &home.join(".ssh")] {
+        fs::create_dir_all(dir)?;
+    }
+    let mut dialog = Dialog::new(Target::Program(id("a")), "A", "B", Vec::new(), Vec::new());
+
+    dialog.add(&home, check_folder(&home, &home, &data));
+    assert_eq!(
+        dialog.refused.as_ref().map(|r| r.1.clone()),
+        Some(pirita_core::FolderRefusal::Home)
+    );
+    let view = surface_view((1000.0, 1000.0), |cx| folders::modal(cx, &dialog));
+    let found = all_texts(&view);
+    assert!(
+        found
+            .iter()
+            .any(|t| t.ends_with("No se puede compartir tu carpeta personal entera.")),
+        "{found:?}"
+    );
+
+    dialog.add(&bottles, check_folder(&bottles, &home, &data));
+    assert_eq!(
+        dialog.refused.as_ref().map(|r| r.1.clone()),
+        Some(pirita_core::FolderRefusal::PiritaData)
+    );
+    dialog.add(
+        &home.join(".ssh"),
+        check_folder(&home.join(".ssh"), &home, &data),
+    );
+    assert_eq!(
+        dialog.refused.as_ref().map(|r| r.1.clone()),
+        Some(pirita_core::FolderRefusal::Secret(".ssh"))
+    );
+    dialog.add(
+        &scratch.0.join("nada"),
+        check_folder(&scratch.0.join("nada"), &home, &data),
+    );
+    assert_eq!(
+        dialog.refused.as_ref().map(|r| r.1.clone()),
+        Some(pirita_core::FolderRefusal::Missing)
+    );
+    assert!(dialog.own.is_empty());
+
+    // A good folder is added read-write, once, and clears the refusal.
+    dialog.add(&games, check_folder(&games, &home, &data));
+    dialog.add(&games, check_folder(&games, &home, &data));
+    assert!(dialog.refused.is_none());
+    assert_eq!(dialog.own.len(), 1);
+    assert!(dialog.own[0].writable);
+    assert!(dialog.changed());
+    Ok(())
+}
+
+#[test]
+fn bottle_folders_say_from_bottles() {
+    let mut file = bottle_file("Juegos", Vec::new());
+    file.bottle.base.folders = vec![folder("/mnt/uno", true), folder("/mnt/dos", false)];
+    let plain = bottle::folders_detail(&file.bottle);
+    assert_eq!(plain, "/mnt/uno · /mnt/dos");
+
+    file.bottle.folders_from_bottles = true;
+    let from = bottle::folders_detail(&file.bottle);
+    assert_eq!(
+        from,
+        format!("/mnt/uno · /mnt/dos · {}", copy::FROM_BOTTLES_NOTE)
+    );
+
+    let juegos = entry(Path::new("/b/juegos"), file);
+    let page = surface_view((1000.0, 1400.0), |cx| {
+        bottle::page(
+            cx,
+            &BottleData {
+                entry: &juegos,
+                programs: &[],
+                install: None,
+                tools_ready: true,
+                installing: false,
+                covers: &Covers::default(),
+            },
+        )
+    });
+    let found = all_texts(&page);
+    for words in [
+        "AISLAMIENTO",
+        "Aislar los programas",
+        "Red",
+        "Carpetas que ven",
+        from.as_str(),
+    ] {
+        assert!(found.contains(&words.to_owned()), "{words}: {found:?}");
+    }
+}
+
+#[test]
+fn a_failed_sandbox_shows_its_plate_and_badge_until_the_program_runs() {
+    use crate::run::state::Failure;
+    let p = program(
+        "el2",
+        "Endless Legend 2",
+        Home::Bottle(BottleSlug::from_name("juegos")),
+    );
+    let file = bottle_file("Juegos", vec![p.clone()]);
+    for failure in [Failure::NoBwrap, Failure::Start, Failure::Bus] {
+        let activity = Activity::default().with_failures(BTreeMap::from([(p.id.clone(), failure)]));
+        let (_, texts) = program_page_with(&file, &p.id, &activity);
+        let title = copy::sandbox_failed_title("Endless Legend 2");
+        let at = |words: &str| texts.iter().position(|t| t == words);
+        assert!(at(&title).is_some(), "{texts:?}");
+        assert!(at(copy::sandbox_failure(failure)).is_some(), "{texts:?}");
+        assert!(at(copy::RETRY).is_some(), "{texts:?}");
+        // The plate sits above the settings and offers no unisolated run.
+        let launch = texts
+            .iter()
+            .position(|t| t.eq_ignore_ascii_case(copy::LAUNCH));
+        assert!(launch.is_some() && at(&title) < launch, "{texts:?}");
+        assert!(at(copy::ISOLATE_AGAIN).is_none());
+        let card = card_state(&activity, &p.id, 0);
+        assert_eq!(card.badge, Some(Badge::Failed));
+    }
+    // Without a failure there is no plate.
+    let (_, texts) = program_page_texts(&file, &p.id);
+    assert!(!texts.contains(&copy::sandbox_failed_title("Endless Legend 2")));
+}
+
+#[test]
+fn failures_outlive_a_reread_until_the_program_runs() {
+    use crate::run::state::Failure;
+    let (a, b) = (id("a"), id("b"));
+    let shown = Activity::default().with_failures(BTreeMap::from([(a.clone(), Failure::Start)]));
+    // The file was read once: the next read has nothing, the window keeps it.
+    let mut next = Activity::default();
+    next.carry_failures(&shown);
+    assert_eq!(next.failure_of(&a), Some(Failure::Start));
+    // A new failure joins; a program now running loses its own.
+    let mut later = Activity::new(
+        BTreeMap::new(),
+        BTreeMap::from([(a.clone(), Live::Running)]),
+    )
+    .with_failures(BTreeMap::from([(b.clone(), Failure::Bus)]));
+    later.carry_failures(&next);
+    assert_eq!(later.failure_of(&a), None);
+    assert_eq!(later.failure_of(&b), Some(Failure::Bus));
+    assert_eq!(card_state(&later, &a, 0).badge, Some(Badge::Running));
+    later.clear_failure(&b);
+    assert_eq!(later.failure_of(&b), None);
 }

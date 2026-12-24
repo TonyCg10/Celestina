@@ -113,7 +113,8 @@ author runs Wine, a game or Pirita against the session.
 
 - **Status:** pending
 - **Related implementation:** `PIR-1`
-- **Requires:** `VAL-PIR-1` to `VAL-PIR-7` and `VAL-PIR-9` passed
+- **Requires:** `VAL-PIR-1` to `VAL-PIR-7`, `VAL-PIR-9` and `VAL-PIR-10` to
+  `VAL-PIR-16` passed
 - **Procedure:** uninstall Bottles, ProtonPlus and `~/.local/bin/winetricks`;
   run `VAL-PIR-1`'s games again
 - **Pass condition:** every game still starts and records play time
@@ -143,3 +144,96 @@ author runs Wine, a game or Pirita against the session.
 - **Result:** not run by hand
 - **Evidence:** what drew a placeholder where a picture was expected, and
   any edit the launch ignored
+
+## VAL-PIR-10 — Every bottle plays isolated
+
+- **Status:** pending
+- **Related implementation:** `PIR-2` (chunks 2, 3, 4), plan
+  `docs/superpowers/plans/2026-12-24-pirita-isolation-plan.md`
+- **Requires:** `VAL-PIR-1`; a gamepad; sound on
+- **Procedure:** open each bottle's page and check the «AISLAMIENTO» block
+  (the folders came from Bottles' permissions); play one game of each bottle
+  with sound and the gamepad
+- **Pass condition:** each game starts, draws, plays sound and reads the
+  gamepad; `pgrep -a bwrap` shows one sandbox per game; the folders sub-line
+  says they came from Bottles' permissions
+- **Result:** not run by hand
+- **Evidence:** the game of each bottle and anything that failed only isolated
+
+## VAL-PIR-11 — The home is not visible
+
+- **Status:** pending
+- **Related implementation:** `PIR-2` (chunks 1, 2)
+- **Requires:** `VAL-PIR-10`
+- **Procedure:** from inside a game or its launcher, open a file dialog and
+  browse `Z:\home\toni`, then `Z:\home\toni\.ssh`
+- **Pass condition:** the home shows only the folders Pirita binds (its data
+  path down to the prefix and runner); `.ssh`, the documents and the
+  keyrings are not there
+- **Result:** not run by hand
+- **Evidence:** what the dialog listed
+
+## VAL-PIR-12 — «Red» off
+
+- **Status:** pending
+- **Related implementation:** `PIR-2` (chunks 2, 5)
+- **Requires:** `VAL-PIR-10`; a launcher that goes online
+- **Procedure:** turn `"Red"` off for that program; start it; turn it on again
+- **Pass condition:** off, the launcher reports no connection; on, it connects
+- **Result:** not run by hand
+- **Evidence:** the launcher and its messages
+
+## VAL-PIR-13 — Pause, Guide and close while isolated
+
+- **Status:** pending
+- **Related implementation:** `PIR-2` (chunk 3)
+- **Requires:** `VAL-PIR-10`, `VAL-PIR-3`, `VAL-PIR-4`
+- **Procedure:** run `VAL-PIR-3` and `VAL-PIR-4` with an isolated game; with
+  gamemode on, check `gamemoded -s` while the game runs
+- **Pass condition:** as `VAL-PIR-3` and `VAL-PIR-4`; gamemode reports the
+  game as active; no `wineserver` or `xdg-dbus-proxy` is left after the close
+- **Result:** not run by hand
+- **Evidence:** `pgrep -a 'wine|bwrap|xdg-dbus-proxy'` after the close
+
+## VAL-PIR-14 — A dependency installs isolated
+
+- **Status:** pending
+- **Related implementation:** `PIR-2` (chunk 3)
+- **Requires:** `VAL-PIR-6`
+- **Procedure:** run `VAL-PIR-6` again with another verb
+- **Pass condition:** the verb installs; its download lands in
+  `~/.local/share/pirita/cache/winetricks`, not in `~/.cache/winetricks`
+- **Result:** not run by hand
+- **Evidence:** the verb and the cache folder's contents
+
+## VAL-PIR-15 — Two programs of one bottle at once
+
+- **Status:** pending
+- **Related implementation:** `PIR-2` (chunk 3)
+- **Requires:** `VAL-PIR-10`
+- **Procedure:** start a game; while it runs, start another program of the
+  same bottle; play both a minute; close the second, then the first
+- **Pass condition:** both run, `pgrep -c wineserver` shows one server for the
+  prefix, and neither freezes. Each sandbox has its own PID namespace around
+  the one shared `wineserver`, so a hang here means Wine needs both sandboxes
+  in one namespace: record it as a new corrective unit
+- **Result:** not run by hand
+- **Evidence:** the two programs, the server count and any hang
+
+## VAL-PIR-16 — A sandbox that cannot start says so
+
+- **Status:** pending
+- **Related implementation:** `PIR-2` (the failure plate, approved preview
+  `/home/toni/CODIGO/previews/2026-12-24-pirita-fallo-aislamiento/index.html`,
+  section 11, 2026-12-24)
+- **Requires:** `VAL-PIR-10`
+- **Procedure:** with a `PATH` that hides `bwrap` (for example a copy of
+  Pirita's desktop entry with `env PATH=/usr/local/bin:/opt/none`), start an
+  isolated game from the window, then from its launcher entry
+  (`pirita --run`); restore the `PATH` and press the plate's retry button
+- **Pass condition:** nothing starts unisolated; the program's page shows the
+  amber plate with the reason and its retry button, and its tile shows the
+  failure badge (`copy::NOT_STARTED`); after the retry the game starts and
+  both go away
+- **Result:** not run by hand
+- **Evidence:** the plate, the tile and the retried start

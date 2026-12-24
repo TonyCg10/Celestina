@@ -27,16 +27,14 @@ use super::{
     state::{Library, RunnerInfo, MANIFEST, PREFIX},
     ui, Message, Pirita,
 };
-use crate::{
-    copy,
-    io::{
-        copy::{real_tree, reflink_tree, CopyError},
-        download::{self, DownloadError},
-        extract::{self, ExtractError},
-        paths::Dirs,
-        tools,
-        winetricks::{self, WinetricksError},
-    },
+use crate::copy;
+use pirita_io::{
+    copy::{real_tree, reflink_tree, CopyError},
+    download::{self, DownloadError},
+    extract::{self, ExtractError},
+    paths::Dirs,
+    tools,
+    winetricks::{self, WinetricksError},
 };
 
 /// The marker that says who put a runner or component in its folder.
@@ -284,7 +282,7 @@ pub enum Failure {
 fn classify(error: &DownloadError) -> Failure {
     match error {
         DownloadError::Checksum { .. } => Failure::Checksum,
-        DownloadError::Child(crate::io::child::ChildError::Cancelled) => Failure::Cancelled,
+        DownloadError::Child(pirita_io::child::ChildError::Cancelled) => Failure::Cancelled,
         other => Failure::Other(other.to_string()),
     }
 }

@@ -56,6 +56,9 @@ pub struct SystemHost<'a> {
     pub wineserver: &'a std::path::Path,
     /// The prefix's environment (`prefix_env`), for `wineserver -k`.
     pub env: &'a [(String, String)],
+    /// `wineserver -k` runs in a sandbox with the game's binds, so it
+    /// reaches the server through the same shared folder.
+    pub sandbox: &'a pirita_io::sandbox::Sandbox,
 }
 
 impl SystemHost<'_> {
@@ -102,16 +105,22 @@ impl Host for SystemHost<'_> {
     }
 
     fn kill_wineserver(&mut self) {
-        let mut command = std::process::Command::new(self.wineserver);
-        command
-            .arg("-k")
-            .env_clear()
-            .envs(self.env.iter().map(|(name, value)| (name, value)));
-        let limits = crate::io::child::Limits {
+        let inner = [self.wineserver.as_os_str().to_owned(), "-k".into()];
+        let command = match self
+            .sandbox
+            .command(&[], &inner, self.env, std::path::Path::new("/"))
+        {
+            Ok(command) => command,
+            Err(error) => {
+                eprintln!("pirita: wineserver -k: {error}");
+                return;
+            }
+        };
+        let limits = pirita_io::child::Limits {
             timeout: Duration::from_secs(10),
             max_output: 4096,
         };
-        if let Err(error) = crate::io::child::run(command, limits, None, &mut || true) {
+        if let Err(error) = pirita_io::child::run(command, limits, None, &mut || true) {
             eprintln!("pirita: wineserver -k: {error}");
         }
     }

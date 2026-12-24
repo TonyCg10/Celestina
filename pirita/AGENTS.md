@@ -21,7 +21,11 @@ Pirita's constraints; it cannot relax the root or grant authority.
   It replaces Bottles, ProtonPlus and a loose winetricks.
 - `celestina-rs/crates/pirita-core` is the only owner of the pure domain. It
   has no window.
-- `src/` owns IO, processes, Wayland, evdev and the views, on `celestina-app`.
+- `celestina-rs/crates/pirita-io` owns the host IO: bounded children, copies,
+  downloads, extraction, Wine, winetricks and the `bwrap` sandbox. It depends
+  on `pirita-core`, never on `pirita` or a toolkit crate.
+- `src/` owns D-Bus, Wayland, evdev, the watcher's processes and the views,
+  on `celestina-app`.
 - No blocking IO on the UI thread. Processes are started without a shell and
   with an explicit argv.
 - The Qt shell (`celestina-qt/`, `celestina-shell-core`) was removed from the

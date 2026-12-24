@@ -10,11 +10,11 @@ use std::time::Duration;
 
 use pirita_core::ids::ProgramId;
 
-use crate::io::child::{self, Limits};
-use crate::io::paths::Dirs;
 use crate::run::close::{self, SystemHost};
 use crate::run::melibea::Client;
 use crate::run::{find_program, liveness::MAX_PIDS};
+use pirita_io::child::{self, Limits};
+use pirita_io::paths::Dirs;
 
 /// Bytes read of one `cmdline`.
 const MAX_CMDLINE: u64 = 4096;
@@ -35,6 +35,7 @@ pub struct CloseCtx {
     /// folder), which is what programs sharing a prefix have in common.
     pub home_dir: std::path::PathBuf,
     pub program: ProgramId,
+    pub sandbox: pirita_io::sandbox::Sandbox,
 }
 
 /// "Cerrar el juego", to run on a thread of its own: it waits for the grace
@@ -51,6 +52,7 @@ pub fn close_game(
         token,
         wineserver: &ctx.wineserver,
         env: &ctx.env,
+        sandbox: &ctx.sandbox,
     };
     close::close(&mut host, state, others, close::GRACE);
 }

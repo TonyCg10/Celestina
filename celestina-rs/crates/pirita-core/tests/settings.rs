@@ -75,3 +75,62 @@ fn sharpness_is_clamped() {
     };
     assert_eq!(resolve(&base(), &own).fsr_sharpness, 20);
 }
+
+fn folder(path: &str, writable: bool) -> Folder {
+    Folder {
+        path: path.into(),
+        writable,
+    }
+}
+
+#[test]
+fn isolation_defaults_on() {
+    let d = BaseSettings::default();
+    assert!(d.isolate && d.network && d.folders.is_empty());
+    let parsed: BaseSettings = toml::from_str("wayland = true").expect("parse");
+    assert!(parsed.isolate && parsed.network);
+}
+
+#[test]
+fn program_folders_add_to_bottle() {
+    let mut b = base();
+    b.folders = vec![folder("/a", true)];
+    let own = ProgramSettings {
+        folders: vec![folder("/b", false)],
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve(&b, &own).folders,
+        vec![folder("/a", true), folder("/b", false)]
+    );
+}
+
+#[test]
+fn program_mode_wins_for_same_path() {
+    let mut b = base();
+    b.folders = vec![folder("/a", true), folder("/c", true)];
+    let own = ProgramSettings {
+        folders: vec![folder("/a", false)],
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve(&b, &own).folders,
+        vec![folder("/a", false), folder("/c", true)]
+    );
+}
+
+#[test]
+fn isolate_inherits_and_own_wins() {
+    let mut b = base();
+    b.network = false;
+    let inherit = resolve(&b, &ProgramSettings::default());
+    assert!(inherit.isolate && !inherit.network);
+    let own = ProgramSettings {
+        isolate: Setting::Own(false),
+        network: Setting::Own(true),
+        ..Default::default()
+    };
+    let eff = resolve(&b, &own);
+    assert!(!eff.isolate && eff.network);
+    assert!(own.is_own(Field::Isolate) && own.is_own(Field::Network));
+}

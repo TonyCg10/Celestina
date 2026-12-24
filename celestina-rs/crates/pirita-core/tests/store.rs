@@ -208,3 +208,28 @@ fn concurrent_saves_of_one_file_never_mix() -> Result<(), Box<dyn std::error::Er
     assert_eq!(load(&path)?, file);
     Ok(())
 }
+
+#[test]
+fn missing_isolate_key_marks_unset() {
+    let dir = Dir::new();
+    let path = dir.file("old.toml");
+    std::fs::write(&path, "schema = 1\n[bottle]\nslug = \"b\"\nname = \"B\"\n").expect("write");
+    let file = load(&path).expect("load");
+    assert!(file.isolation_unset);
+    assert!(file.bottle.base.isolate);
+    let with_base = dir.file("base.toml");
+    std::fs::write(
+        &with_base,
+        "schema = 1\n[bottle]\nslug = \"b\"\nname = \"B\"\n[bottle.base]\nwayland = true\n",
+    )
+    .expect("write");
+    assert!(load(&with_base).expect("load").isolation_unset);
+}
+
+#[test]
+fn saved_file_is_not_unset() {
+    let dir = Dir::new();
+    let path = dir.file("new.toml");
+    save(&path, &BottleFile::new(Bottle::new("B"))).expect("save");
+    assert!(!load(&path).expect("load").isolation_unset);
+}

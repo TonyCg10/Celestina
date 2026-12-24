@@ -13,9 +13,9 @@ use super::actions::{others_using_prefix, run_id_of, CloseCtx};
 use super::{
     Card, Command, Confirm, Effect, Facts, Input, Model, Msg, Phase, Press, Publisher, Side,
 };
-use crate::io::paths::Dirs;
 use crate::pad::{Dir, PadEvent};
 use crate::run::pause::{PauseState, Tracker};
+use pirita_io::paths::Dirs;
 
 fn shown(window_id: Option<u64>) -> Model {
     let mut model = Model::new(Facts {
@@ -295,6 +295,7 @@ fn others_share_a_bottle_only() -> Result<(), Box<dyn std::error::Error>> {
         dirs,
         home_dir: mine,
         program: ProgramId("a".into()),
+        sandbox: pirita_io::sandbox::Sandbox::off(),
     };
     process(&proc_root, 100, b"pirita\0--run\0a\0")?;
     process(&proc_root, 101, b"pirita\0--run\0c\0")?;

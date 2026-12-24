@@ -147,6 +147,7 @@ fn badge(index: usize, badge: Badge, cx: &ViewCx<'_>) -> View {
     let (glyph, words, tint) = match badge {
         Badge::Paused => ("media-pause", copy::PAUSED, Role::TextHi),
         Badge::Running => ("circle", copy::PLAYING, Role::Success),
+        Badge::Failed => ("circle-alert", copy::NOT_STARTED, Role::Warning),
     };
     ui::middle(
         view::row(Key::indexed("pirita-tile-badge", index as u64))

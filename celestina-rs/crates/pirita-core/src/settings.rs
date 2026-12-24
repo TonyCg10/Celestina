@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::runner::RunnerId;
+use crate::sandbox::{merge_folders, Folder};
 
 /// A component version such as `dxvk-3.1.1`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -133,7 +134,7 @@ mod setting_opt_seq {
 }
 
 /// A bottle's settings: every program without its own value runs with these.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BaseSettings {
     pub runner: RunnerId,
@@ -157,10 +158,45 @@ pub struct BaseSettings {
     pub gamescope: Gamescope,
     #[serde(with = "opt_seq")]
     pub virtual_desktop: Option<(u16, u16)>,
+    /// Run inside the bwrap sandbox.
+    pub isolate: bool,
+    /// Reach the network from the sandbox.
+    pub network: bool,
+    /// Folders the sandbox shares, besides the prefix.
+    pub folders: Vec<Folder>,
     pub env: BTreeMap<String, String>,
     pub dll_overrides: BTreeMap<String, String>,
     /// Imported keys Pirita does not understand: kept, shown read-only, no effect.
     pub unmapped: BTreeMap<String, String>,
+}
+
+impl Default for BaseSettings {
+    fn default() -> Self {
+        Self {
+            runner: RunnerId::default(),
+            wayland: false,
+            dxvk: None,
+            vkd3d: None,
+            nvapi: false,
+            latencyflex: false,
+            fsr: false,
+            fsr_sharpness: 0,
+            frame_rate_limit: 0,
+            discrete_gpu: false,
+            sync: Sync::default(),
+            gamemode: false,
+            mangohud: false,
+            mangohud_on_start: false,
+            gamescope: Gamescope::default(),
+            virtual_desktop: None,
+            isolate: true,
+            network: true,
+            folders: Vec::new(),
+            env: BTreeMap::new(),
+            dll_overrides: BTreeMap::new(),
+            unmapped: BTreeMap::new(),
+        }
+    }
 }
 
 /// What a program actually runs with.
@@ -178,6 +214,9 @@ macro_rules! program_settings {
                 #[serde(skip_serializing_if = "Setting::is_inherit" $(, with = $with)?)]
                 pub $field: Setting<$ty>,
             )*
+            /// Folders added to the bottle's; the same path takes this mode.
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            pub folders: Vec<Folder>,
             #[serde(skip_serializing_if = "BTreeMap::is_empty")]
             pub env: BTreeMap<String, String>,
             #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -225,6 +264,8 @@ program_settings! {
     mangohud_on_start: bool => MangohudOnStart;
     gamescope: Gamescope => Gamescope;
     virtual_desktop: Option<(u16, u16)> => VirtualDesktop, with = "setting_opt_seq";
+    isolate: bool => Isolate;
+    network: bool => Network;
 }
 
 /// Program values over bottle values; maps merge by key with the program winning.
@@ -251,6 +292,9 @@ pub fn resolve(base: &BaseSettings, own: &ProgramSettings) -> Effective {
         mangohud_on_start: *own.mangohud_on_start.pick(&base.mangohud_on_start),
         gamescope: own.gamescope.pick(&base.gamescope).clone(),
         virtual_desktop: *own.virtual_desktop.pick(&base.virtual_desktop),
+        isolate: *own.isolate.pick(&base.isolate),
+        network: *own.network.pick(&base.network),
+        folders: merge_folders(&base.folders, &own.folders),
         env: merge(&base.env, &own.env),
         dll_overrides: merge(&base.dll_overrides, &own.dll_overrides),
         unmapped: merge(&base.unmapped, &own.unmapped),

@@ -16,6 +16,7 @@ members = [
     "crates/selenita-engine",
     "crates/cuprita-core",
     "crates/pirita-core",
+    "crates/pirita-io",
     "crates/dotfiles-core",
     "crates/fluorita-core",
     "crates/fluorita-engine",

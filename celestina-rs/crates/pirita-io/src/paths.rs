@@ -48,6 +48,13 @@ impl Dirs {
         }
     }
 
+    /// Pirita's data folder, the one that holds every other here.
+    pub fn data(&self) -> PathBuf {
+        self.bottles
+            .parent()
+            .map_or_else(|| self.bottles.clone(), Path::to_path_buf)
+    }
+
     /// Keeps the user's catalogue under `config_home`.
     pub fn with_config_home(mut self, config_home: &Path) -> Self {
         self.catalogue = config_home.join("pirita").join("catalogue.toml");

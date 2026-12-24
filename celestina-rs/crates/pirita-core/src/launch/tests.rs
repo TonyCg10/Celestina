@@ -274,6 +274,8 @@ fn gamescope_base() -> BaseSettings {
 #[test]
 fn gamescope_args_order() {
     let plan = plan(&gamescope_base(), &program(), &ctx());
+    assert_eq!(plan.outside, 17);
+    assert_eq!(plan_off().outside, 0);
     assert_eq!(
         argv(&plan),
         [

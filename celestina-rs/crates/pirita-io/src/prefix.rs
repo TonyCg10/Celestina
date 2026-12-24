@@ -4,7 +4,6 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,6 +12,7 @@ use pirita_core::launch::{
 };
 
 use super::child::{self, ChildError, Limits};
+use super::sandbox::{Sandbox, SandboxError};
 
 /// Each `wineboot`, and the wait for the files the first one writes late.
 pub const STEP_TIMEOUT: Duration = Duration::from_secs(120);
@@ -23,6 +23,8 @@ pub enum PrefixError {
     Exists { path: PathBuf },
     #[error(transparent)]
     Child(#[from] ChildError),
+    #[error(transparent)]
+    Sandbox(#[from] SandboxError),
     #[error("wineboot failed: {0}")]
     Failed(String),
     #[error("the new prefix never wrote {path}")]
@@ -38,8 +40,10 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> PrefixError + '_ {
     }
 }
 
-/// Creates the prefix `dir` with `runner`. A failure removes `dir`.
+/// Creates the prefix `dir` with `runner`, each Wine step in `sandbox`. A
+/// failure removes `dir`.
 pub fn create(
+    sandbox: &Sandbox,
     runner: &RunnerLayout,
     host_env: &[(String, String)],
     dir: &Path,
@@ -50,7 +54,7 @@ pub fn create(
         });
     }
     fs::create_dir_all(dir).map_err(io_error(dir))?;
-    let result = run_steps(runner, host_env, dir);
+    let result = run_steps(sandbox, runner, host_env, dir);
     if result.is_err() {
         let _ = fs::remove_dir_all(dir);
     }
@@ -58,6 +62,7 @@ pub fn create(
 }
 
 fn run_steps(
+    sandbox: &Sandbox,
     runner: &RunnerLayout,
     host_env: &[(String, String)],
     dir: &Path,
@@ -66,15 +71,11 @@ fn run_steps(
     for step in new_prefix_steps(runner, dir) {
         match step {
             Step::Run { argv, env } => {
-                let Some((program, args)) = argv.split_first() else {
+                if argv.is_empty() {
                     continue;
-                };
-                let mut command = Command::new(program);
-                command
-                    .args(args)
-                    .current_dir(dir)
-                    .env_clear()
-                    .envs(base.iter().chain(&env).map(|(name, value)| (name, value)));
+                }
+                let env: Vec<(String, String)> = base.iter().chain(&env).cloned().collect();
+                let command = sandbox.command(&[], &argv, &env, dir)?;
                 let limits = Limits {
                     timeout: STEP_TIMEOUT,
                     max_output: 64 * 1024,

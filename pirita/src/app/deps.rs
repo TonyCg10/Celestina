@@ -15,7 +15,8 @@ use celestina_ui::{view, FieldId, Key, View};
 use pirita_core::Bottle;
 
 use super::ui;
-use crate::{copy, io::winetricks::Verb};
+use crate::copy;
+use pirita_io::winetricks::Verb;
 
 /// The verbs with a Spanish title, in the order the modal lists them first.
 pub const FEATURED: [&str; 8] = [

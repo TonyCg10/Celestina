@@ -25,12 +25,11 @@ use pirita_core::{
 };
 
 use super::{first_start::Probe, nav::Page, ui, Message, Pirita};
-use crate::{
-    copy,
-    io::{
-        copy::{free_space, real_tree, reflink_tree, tree_size, CopyError},
-        paths::Dirs,
-    },
+use crate::copy;
+use pirita_io::{
+    bottles_override,
+    copy::{free_space, real_tree, reflink_tree, tree_size, CopyError},
+    paths::Dirs,
 };
 
 /// Top-level entries of a bottle that are not copied into the prefix.
@@ -248,6 +247,13 @@ fn cover_name(id: &ProgramId, from: &Path, icon: bool) -> Option<String> {
     id.is_file_name().then(|| format!("{}{mark}.{ext}", id.0))
 }
 
+/// Bottles' override text and the home its folders are checked against.
+#[derive(Clone, Copy)]
+pub struct Override<'a> {
+    pub text: Option<&'a str>,
+    pub home: Option<&'a Path>,
+}
+
 /// Imports one bottle: the prefix, then (with `components`) its runner and
 /// DXVK/VKD3D folders, then covers, then the manifest; the bottle appears
 /// only when all is done. A failure removes everything it made.
@@ -261,6 +267,7 @@ pub fn import_one(
     cand: &Candidate,
     components: bool,
     mode: Mode,
+    bottles: Override<'_>,
     progress: &mut dyn FnMut(u64),
     cancel: &CancellationToken,
 ) -> Result<(), Failure> {
@@ -307,6 +314,7 @@ pub fn import_one(
         }
         let mut file = BottleFile::new(cand.imported.bottle.clone());
         file.programs = cand.imported.programs.clone();
+        bottles_override::apply(&mut file, bottles.text, bottles.home, &dirs.data());
         fs::create_dir_all(&dirs.art).map_err(other)?;
         let arts = cand.covers.iter().map(|art| (art, false));
         for ((id, from), icon) in arts.chain(cand.icons.iter().map(|art| (art, true))) {
@@ -353,6 +361,7 @@ pub enum Msg {
 /// that needs the person's word. Blocking: a worker runs it.
 pub fn run(
     dirs: &Dirs,
+    home: Option<&Path>,
     chosen: &[Candidate],
     components: bool,
     mode: Mode,
@@ -360,6 +369,7 @@ pub fn run(
     post: &dyn Fn(Msg) -> bool,
 ) {
     let mut done = 0;
+    let bottles_override = home.and_then(bottles_override::read);
     for cand in chosen {
         let mut seen = 0u64;
         let result = import_one(
@@ -367,6 +377,10 @@ pub fn run(
             cand,
             components,
             mode,
+            Override {
+                text: bottles_override.as_deref(),
+                home,
+            },
             &mut |bytes| {
                 if bytes > seen + (4 << 20) {
                     seen = bytes;
@@ -701,10 +715,17 @@ impl Pirita {
         self.import.ask = None;
         self.import.progress = 0;
         let components = self.import.components;
+        let home = self.home.clone();
         self.spawn("pirita-import", move |post| {
-            run(&dirs, &chosen, components, mode, &cancel, &|m| {
-                post(Message::Import(m))
-            });
+            run(
+                &dirs,
+                home.as_deref(),
+                &chosen,
+                components,
+                mode,
+                &cancel,
+                &|m| post(Message::Import(m)),
+            );
         });
     }
 

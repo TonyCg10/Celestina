@@ -2,6 +2,7 @@
 //! activity, runners, the edits a program page makes and the move of a
 //! program into its own prefix. Pure but for the loads and `make_loose`.
 
+use crate::run::state::Failure;
 use std::{
     collections::BTreeMap,
     fs,
@@ -12,16 +13,15 @@ use celestina_core::CancellationToken;
 use pirita_core::{
     catalogue::{Family, Runner, RunnerSource},
     launch::{RunnerLayout, RUNNER_LIB_DIRS},
-    resolve, store, BaseSettings, Bottle, BottleFile, BottleSlug, Effective, Field, Home, Program,
-    ProgramId, ProgramSettings, RunnerId, Setting, StoreError, Sync, Version,
+    resolve, store, BaseSettings, Bottle, BottleFile, BottleSlug, Effective, Field, Folder, Home,
+    Program, ProgramId, ProgramSettings, RunnerId, Setting, StoreError, Sync, Version,
 };
 
-use crate::{
-    copy,
-    io::{
-        copy::{self as copies, CopyError},
-        paths::Dirs,
-    },
+use crate::copy;
+use pirita_io::{
+    bottles_override,
+    copy::{self as copies, CopyError},
+    paths::Dirs,
 };
 
 /// Folders read from each of the two roots; the rest are ignored.
@@ -83,6 +83,14 @@ impl Library {
     /// Reads every `pirita.toml` under the bottles and loose roots. A folder
     /// that cannot be read is named in the second value and left out.
     pub fn load(dirs: &Dirs) -> (Library, Vec<String>) {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        Self::load_with_home(dirs, home.as_deref())
+    }
+
+    /// As [`Library::load`]; a manifest without isolation keys gets them, with
+    /// folders from Bottles' override under `home`, and is saved once.
+    pub fn load_with_home(dirs: &Dirs, home: Option<&Path>) -> (Library, Vec<String>) {
+        let mut override_text: Option<Option<String>> = None;
         let mut entries = Vec::new();
         let mut problems = Vec::new();
         for root in [&dirs.bottles, &dirs.loose] {
@@ -98,7 +106,22 @@ impl Library {
             folders.truncate(MAX_ENTRIES);
             for dir in folders {
                 match store::load(&dir.join(MANIFEST)) {
-                    Ok(file) => entries.push(Entry { dir, file }),
+                    Ok(mut file) => {
+                        // Without a home the folders cannot be checked: the
+                        // watcher migrates the file when it runs.
+                        if let (true, Some(home)) = (file.isolation_unset, home) {
+                            let text =
+                                override_text.get_or_insert_with(|| bottles_override::read(home));
+                            bottles_override::migrate(
+                                &dir.join(MANIFEST),
+                                &mut file,
+                                text.as_deref(),
+                                home,
+                                &dirs.data(),
+                            );
+                        }
+                        entries.push(Entry { dir, file });
+                    }
                     Err(error) => problems.push(error.to_string()),
                 }
             }
@@ -237,6 +260,8 @@ pub enum Live {
 pub struct Activity {
     totals: BTreeMap<ProgramId, PlayTotals>,
     live: BTreeMap<ProgramId, Live>,
+    /// Programs whose sandbox did not start; kept until a retry or a start.
+    failures: BTreeMap<ProgramId, Failure>,
 }
 
 impl Activity {
@@ -244,7 +269,38 @@ impl Activity {
         totals: BTreeMap<ProgramId, PlayTotals>,
         live: BTreeMap<ProgramId, Live>,
     ) -> Activity {
-        Activity { totals, live }
+        Activity {
+            totals,
+            live,
+            failures: BTreeMap::new(),
+        }
+    }
+
+    pub fn with_failures(mut self, failures: BTreeMap<ProgramId, Failure>) -> Activity {
+        self.failures = failures;
+        self
+    }
+
+    /// Keeps the failures `old` showed: a failure file is read only once. A
+    /// program that runs again has none.
+    pub fn carry_failures(&mut self, old: &Activity) {
+        for (id, failure) in &old.failures {
+            self.failures.entry(id.clone()).or_insert(*failure);
+        }
+        let live = &self.live;
+        self.failures.retain(|id, _| !live.contains_key(id));
+    }
+
+    pub fn failure_of(&self, id: &ProgramId) -> Option<Failure> {
+        self.failures.get(id).copied()
+    }
+
+    pub fn set_failure(&mut self, id: &ProgramId, failure: Failure) {
+        self.failures.insert(id.clone(), failure);
+    }
+
+    pub fn clear_failure(&mut self, id: &ProgramId) {
+        self.failures.remove(id);
     }
 
     pub fn totals_of(&self, id: &ProgramId) -> PlayTotals {
@@ -281,6 +337,8 @@ impl ActivitySource for NoActivity {
 pub enum Badge {
     Paused,
     Running,
+    /// Its sandbox did not start.
+    Failed,
 }
 
 /// What a tile or row says of a program besides its name.
@@ -303,10 +361,12 @@ pub fn when(now: u64, last: Option<u64>) -> Option<String> {
 pub fn card_state(activity: &Activity, id: &ProgramId, now: u64) -> Card {
     let totals = activity.totals_of(id);
     let live = activity.live_of(id);
-    let badge = live.map(|live| match live {
-        Live::Running => Badge::Running,
-        Live::Paused => Badge::Paused,
-    });
+    let badge = live
+        .map(|live| match live {
+            Live::Running => Badge::Running,
+            Live::Paused => Badge::Paused,
+        })
+        .or_else(|| activity.failure_of(id).map(|_| Badge::Failed));
     let subtitle = if totals.total_secs == 0 && live.is_none() {
         copy::NEVER_PLAYED.to_owned()
     } else {
@@ -342,6 +402,10 @@ pub enum Edit {
     /// The program's own variables are dropped; the bottle's stay.
     ClearEnv,
     ClearDllOverrides,
+    /// Isolation on again: inherits when the bottle isolates, else the program's own `true`.
+    BackToIsolated,
+    /// The program's own folders, replacing the ones it had (empty drops them).
+    Folders(Vec<Folder>),
 }
 
 /// Applies `edit` to program `id` of `file`; whether the program was there.
@@ -378,6 +442,14 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
         }
         Edit::ClearEnv => own.env.clear(),
         Edit::ClearDllOverrides => own.dll_overrides.clear(),
+        Edit::BackToIsolated => {
+            own.isolate = if base.isolate {
+                Setting::Inherit
+            } else {
+                Setting::Own(true)
+            };
+        }
+        Edit::Folders(folders) => own.folders = folders,
     }
     true
 }
@@ -387,6 +459,10 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
 pub enum BottleEdit {
     Runner(RunnerId),
     Wayland(bool),
+    Isolate(bool),
+    Network(bool),
+    /// The bottle's folders; they no longer come only from Bottles.
+    Folders(Vec<Folder>),
     /// A winetricks verb the bottle now has.
     Installed(String),
 }
@@ -396,6 +472,14 @@ pub fn apply_bottle_edit(file: &mut BottleFile, edit: BottleEdit) {
     match edit {
         BottleEdit::Runner(runner) => file.bottle.base.runner = runner,
         BottleEdit::Wayland(on) => file.bottle.base.wayland = on,
+        BottleEdit::Isolate(on) => file.bottle.base.isolate = on,
+        BottleEdit::Network(on) => file.bottle.base.network = on,
+        BottleEdit::Folders(folders) => {
+            if file.bottle.base.folders != folders {
+                file.bottle.folders_from_bottles = false;
+            }
+            file.bottle.base.folders = folders;
+        }
         BottleEdit::Installed(verb) => {
             let known = file.bottle.dependencies.iter().any(|d| d.name == verb);
             if !known {
@@ -418,6 +502,8 @@ fn set_bool(own: &mut ProgramSettings, field: Field, value: bool) {
         Field::Gamemode => &mut own.gamemode,
         Field::Mangohud => &mut own.mangohud,
         Field::MangohudOnStart => &mut own.mangohud_on_start,
+        Field::Isolate => &mut own.isolate,
+        Field::Network => &mut own.network,
         _ => return,
     };
     *slot = Setting::Own(value);
@@ -598,6 +684,11 @@ impl ActivitySource for RunActivity {
                 (id, live)
             })
             .collect();
-        Activity::new(totals, live)
+        let failures = self
+            .runtime_dir
+            .as_deref()
+            .map(crate::run::state::take_failures)
+            .unwrap_or_default();
+        Activity::new(totals, live).with_failures(failures)
     }
 }

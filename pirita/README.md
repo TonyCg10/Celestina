@@ -13,6 +13,7 @@ Written in Rust on the suite's toolkit. See the
 | Area | Responsibility |
 |---|---|
 | `../celestina-rs/crates/pirita-core` | The pure domain; no window |
+| `../celestina-rs/crates/pirita-io` | Host IO: children, copies, downloads, Wine, winetricks, the `bwrap` sandbox |
 | `src/` | IO, processes, Wayland, evdev and the views on `celestina-app` |
 | `../celestina-style` | Canonical visual tokens and assets, linked |
 | `org.celestina.Pirita.desktop` | Desktop discovery and the «Modo consola» action |
@@ -33,6 +34,16 @@ Written in Rust on the suite's toolkit. See the
   prefix as Bottles does, starts the program, follows it by a token in its
   environment, and records play time without the time it spent paused.
   `--secundario N` starts the program's Nth launcher instead.
+- **Isolation.** Every Wine process Pirita starts (the game and its
+  launchers, installers, prefix creation, registry import, winetricks,
+  `wineserver -k`) runs inside `bwrap`. A program sees the system read-only,
+  its runner, its prefix, its executable's folder and the folders chosen in
+  `"Carpetas que ve"`; the rest of the home is an empty folder. `"Red"` off
+  removes the network; with gamemode on, only GameMode's D-Bus name is
+  reachable, through `xdg-dbus-proxy`. `"Aislar el programa"` can be turned
+  off for one program, which then runs as you. An isolated program never
+  starts without `bwrap`. See the
+  [isolation design](../docs/superpowers/specs/2026-12-24-pirita-isolation-design.md).
 - **Pause.** Melibea suspends the focused game (`Mod+B` then `S`, or the
   gamepad's Guide button); the control centre appears over it with
   `"Seguir"`, `"Cerrar el juego"` and `"Ir a Pirita"`.

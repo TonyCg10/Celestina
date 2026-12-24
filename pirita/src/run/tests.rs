@@ -463,3 +463,171 @@ fn a_missing_secondary_is_an_error() {
         Err(super::RunError::NoSecondary { index: 1, .. })
     ));
 }
+
+#[test]
+fn close_kills_wineserver_inside_the_sandbox() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    use pirita_io::paths::Dirs;
+    use pirita_io::sandbox::{sandbox, Host as SandboxHost, Place, Run};
+
+    let scratch = Scratch::new("close-sandbox")?;
+    let home = scratch.0.join("home/u");
+    let prefix = home.join(".local/share/pirita/botellas/juegos/prefix");
+    let runner = home.join(".local/share/pirita/runners/wine-10");
+    let runtime = scratch.0.join("run");
+    for dir in [&prefix, &runner, &runtime] {
+        fs::create_dir_all(dir)?;
+    }
+    let record = scratch.0.join("bwrap.args");
+    let bwrap = scratch.0.join("bwrap");
+    fs::write(
+        &bwrap,
+        format!(
+            "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > '{}'\n",
+            record.display()
+        ),
+    )?;
+    fs::set_permissions(&bwrap, fs::Permissions::from_mode(0o755))?;
+    let dirs = Dirs::under(&home.join(".local/share"), &home.join(".local/state"));
+    let host = SandboxHost {
+        home: home.clone(),
+        uid: 1000,
+        runtime_dir: runtime,
+        data: dirs.data(),
+        config_home: None,
+        env: Vec::new(),
+        bwrap: Some(bwrap),
+        dbus_proxy: None,
+    };
+    let place = Place {
+        runner: &runner,
+        prefix: &prefix,
+        exe: None,
+        cwd: &prefix,
+    };
+    let sandbox = sandbox(
+        &host,
+        &dirs,
+        &pirita_core::BaseSettings::default(),
+        place,
+        Run::Tool,
+    )?;
+    let wineserver = PathBuf::from("/r/bin/wineserver");
+    let env = vec![("WINEPREFIX".to_owned(), prefix.display().to_string())];
+    let mut system = close::SystemHost {
+        client: None,
+        token: TOKEN,
+        wineserver: &wineserver,
+        env: &env,
+        sandbox: &sandbox,
+    };
+    system.kill_wineserver();
+    let args: Vec<String> = fs::read_to_string(&record)?
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let dash = args.iter().position(|a| a == "--").ok_or("no --")?;
+    assert_eq!(args[dash + 1..], ["/r/bin/wineserver", "-k"]);
+    assert!(args.iter().any(|a| a == "--die-with-parent"));
+    let prefix = prefix.canonicalize()?.display().to_string();
+    assert!(args.windows(3).any(|x| x == ["--bind", &prefix, &prefix]));
+    Ok(())
+}
+
+#[test]
+fn a_failed_start_is_left_for_the_window_once() -> Result<(), Box<dyn std::error::Error>> {
+    use super::state::{read_all, take_failures, write_failure, Failure, LiveState, Marker};
+    let root = Scratch::new("failed")?;
+    let runtime = root.0.join("runtime");
+    let proc_root = root.0.join("proc");
+    let (a, b, c) = (
+        ProgramId("a".into()),
+        ProgramId("b".into()),
+        ProgramId("c".into()),
+    );
+    write_failure(&runtime, &a, Failure::NoBwrap);
+    write_failure(&runtime, &b, Failure::Start);
+    write_failure(&runtime, &c, Failure::Bus);
+    // A failure is no live watcher: the program may start again.
+    assert!(read_all(&runtime, &proc_root).is_empty());
+    assert!(!super::is_live(&runtime, &proc_root, &a));
+    let found = take_failures(&runtime);
+    assert_eq!(found.get(&a), Some(&Failure::NoBwrap));
+    assert_eq!(found.get(&b), Some(&Failure::Start));
+    assert_eq!(found.get(&c), Some(&Failure::Bus));
+    // Shown once: the files are gone.
+    assert!(take_failures(&runtime).is_empty());
+    // A stale failure is replaced by the next start's live state.
+    write_failure(&runtime, &a, Failure::Start);
+    let mut marker = Marker::new(Some(&runtime), &a);
+    marker.set(LiveState::Running);
+    assert!(take_failures(&runtime).is_empty());
+    assert!(super::state::live_dir(&runtime).join("a").exists());
+    // An id that cannot be a file name is never written.
+    write_failure(&runtime, &ProgramId("../x".into()), Failure::Start);
+    assert!(!root.0.join("runtime/pirita/x").exists());
+    Ok(())
+}
+
+#[test]
+fn run_errors_name_their_failure() {
+    use super::state::Failure;
+    use super::RunError;
+    use pirita_io::sandbox::SandboxError;
+    assert_eq!(
+        RunError::Sandbox(SandboxError::MissingBwrap).failure(),
+        Some(Failure::NoBwrap)
+    );
+    assert_eq!(
+        RunError::Sandbox(SandboxError::Start("bwrap: x".into())).failure(),
+        Some(Failure::Start)
+    );
+    assert_eq!(
+        RunError::Bus(SandboxError::Start("no socket".into())).failure(),
+        Some(Failure::Bus)
+    );
+    assert_eq!(RunError::NoRunner("w".into()).failure(), None);
+}
+
+#[test]
+fn a_failure_never_replaces_a_live_watcher() -> Result<(), Box<dyn std::error::Error>> {
+    use super::state::{read_all, take_failures, write_failure_in, Failure, LiveState, Marker};
+    let root = Scratch::new("failed-live")?;
+    let runtime = root.0.join("runtime");
+    let proc_root = root.0.join("proc");
+    let me = std::process::id();
+    fs::create_dir_all(proc_root.join(me.to_string()))?;
+    fs::write(
+        proc_root.join(me.to_string()).join("cmdline"),
+        b"/usr/bin/pirita\0--run\0game-1\0",
+    )?;
+    let id = ProgramId("game-1".into());
+    let mut marker = Marker::new(Some(&runtime), &id);
+    marker.set(LiveState::Running);
+    // A second start of the same game fails: the first keeps its state.
+    write_failure_in(&runtime, &proc_root, &id, Failure::Start);
+    assert_eq!(
+        read_all(&runtime, &proc_root).get(&id),
+        Some(&LiveState::Running)
+    );
+    // Reading failures leaves a live state where it was.
+    assert!(take_failures(&runtime).is_empty());
+    assert_eq!(
+        read_all(&runtime, &proc_root).get(&id),
+        Some(&LiveState::Running)
+    );
+    drop(marker);
+    write_failure_in(&runtime, &proc_root, &id, Failure::Bus);
+    assert_eq!(take_failures(&runtime).get(&id), Some(&Failure::Bus));
+    // Nothing is left behind by the claim.
+    assert_eq!(fs::read_dir(super::state::live_dir(&runtime))?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn an_unisolated_spawn_failure_is_no_sandbox_failure() {
+    use super::RunError;
+    use pirita_io::sandbox::SandboxError;
+    assert_eq!(RunError::Spawn(SandboxError::Empty).failure(), None);
+}

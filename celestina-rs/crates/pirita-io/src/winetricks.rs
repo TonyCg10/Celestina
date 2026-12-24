@@ -14,6 +14,7 @@ use pirita_core::catalogue::Release;
 use super::child::{self, ChildError, Limits};
 use super::download::{self, DownloadError};
 use super::extract::{self, ExtractError};
+use super::sandbox::{Sandbox, SandboxError};
 
 pub const LIST_TIMEOUT: Duration = Duration::from_secs(60);
 pub const VERB_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -43,6 +44,8 @@ pub enum WinetricksError {
     Failed(String),
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: io::Error },
+    #[error(transparent)]
+    Sandbox(#[from] SandboxError),
 }
 
 fn io_error(path: &Path) -> impl FnOnce(io::Error) -> WinetricksError + '_ {
@@ -168,10 +171,15 @@ pub fn parse_verbs(text: &str) -> Vec<Verb> {
     verbs
 }
 
-/// Runs `verb` unattended; `env` is the prefix's (`prefix_env`).
+/// Runs `verb` unattended in `sandbox`, which also sees the script and
+/// `cache` (winetricks' download cache, in place of `~/.cache/winetricks`)
+/// and has the network for its downloads; `env` is the prefix's
+/// (`prefix_env`).
 pub fn run(
+    sandbox: Sandbox,
     bash: &Path,
     script: &Path,
+    cache: &Path,
     verb: &str,
     env: &[(String, String)],
     cancel: &CancellationToken,
@@ -179,13 +187,25 @@ pub fn run(
     if !plain(verb) {
         return Err(WinetricksError::BadName(verb.to_owned()));
     }
-    let mut command = Command::new(bash);
-    command
-        .arg(script)
-        .arg("-q")
-        .arg(verb)
-        .env_clear()
-        .envs(env.iter().map(|(name, value)| (name, value)));
+    fs::create_dir_all(cache).map_err(io_error(cache))?;
+    let sandbox = sandbox
+        .with_read_only(script)
+        .with_writable(cache)
+        .with_network();
+    let mut env = env.to_vec();
+    env.retain(|(name, _)| name != "W_CACHE");
+    env.push(("W_CACHE".to_owned(), cache.to_string_lossy().into_owned()));
+    let inner = [
+        bash.as_os_str().to_owned(),
+        script.as_os_str().to_owned(),
+        "-q".into(),
+        verb.into(),
+    ];
+    let cwd = env
+        .iter()
+        .find(|(name, _)| name == "WINEPREFIX")
+        .map_or_else(|| Path::new("/").to_owned(), |(_, prefix)| prefix.into());
+    let command = sandbox.command(&[], &inner, &env, &cwd)?;
     let limits = Limits {
         timeout: VERB_TIMEOUT,
         max_output: 256 * 1024,

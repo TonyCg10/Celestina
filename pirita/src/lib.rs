@@ -7,6 +7,5 @@ pub mod app;
 pub mod args;
 pub mod console;
 pub mod copy;
-pub mod io;
 pub mod pad;
 pub mod run;

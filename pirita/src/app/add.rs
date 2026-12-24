@@ -23,10 +23,8 @@ use super::{
     state::{runner_layout, unique_dir, Entry, Library, RunnerInfo, StateError, MANIFEST, PREFIX},
     ui,
 };
-use crate::{
-    copy,
-    io::{paths::Dirs, prefix},
-};
+use crate::copy;
+use pirita_io::{paths::Dirs, prefix, sandbox};
 
 /// The most bytes read from a `.lnk`.
 pub const MAX_LNK_BYTES: u64 = 64 * 1024;
@@ -66,8 +64,10 @@ fn ansi_at(info: &[u8], at: usize) -> Option<String> {
 fn wide_at(info: &[u8], at: usize) -> Option<String> {
     let rest = info.get(at..)?;
     let units: Vec<u16> = rest
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .take_while(|unit| *unit != 0)
         .collect();
     (units.len() * 2 < rest.len()).then(|| String::from_utf16_lossy(&units))
@@ -348,22 +348,41 @@ pub fn create_loose(
         path: dir.clone(),
         source,
     })?;
-    let made = prefix::create(&runner_layout(runner), host_env, &dir.join(PREFIX))
-        .map_err(|error| StateError::Prefix(error.to_string()))
-        .and_then(|()| {
-            let mut bottle = pirita_core::Bottle::new(&program.name);
-            bottle.base.runner = runner.id.clone();
-            let mut file = BottleFile::new(bottle);
-            file.loose = true;
-            let mut moved = program.clone();
-            moved.home = Home::Loose;
-            file.programs = vec![moved];
-            pirita_core::save(&dir.join(MANIFEST), &file)?;
-            Ok(Entry {
-                dir: dir.clone(),
-                file,
-            })
-        });
+    let layout = runner_layout(runner);
+    let prefix_dir = dir.join(PREFIX);
+    let effective = pirita_core::resolve(&pirita_core::BaseSettings::default(), &program.settings);
+    let place = sandbox::Place {
+        runner: &layout.dist,
+        prefix: &prefix_dir,
+        exe: None,
+        cwd: &prefix_dir,
+    };
+    let made = sandbox::from_env(
+        dirs,
+        host_env.to_vec(),
+        &effective,
+        place,
+        sandbox::Run::Tool,
+    )
+    .map_err(|error| StateError::Prefix(error.to_string()))
+    .and_then(|sandbox| {
+        prefix::create(&sandbox, &layout, host_env, &prefix_dir)
+            .map_err(|error| StateError::Prefix(error.to_string()))
+    })
+    .and_then(|()| {
+        let mut bottle = pirita_core::Bottle::new(&program.name);
+        bottle.base.runner = runner.id.clone();
+        let mut file = BottleFile::new(bottle);
+        file.loose = true;
+        let mut moved = program.clone();
+        moved.home = Home::Loose;
+        file.programs = vec![moved];
+        pirita_core::save(&dir.join(MANIFEST), &file)?;
+        Ok(Entry {
+            dir: dir.clone(),
+            file,
+        })
+    });
     if made.is_err() {
         let _ = fs::remove_dir_all(&dir);
     }

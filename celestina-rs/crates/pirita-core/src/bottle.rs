@@ -37,6 +37,9 @@ pub struct Bottle {
     /// Registry values already written, so a launch writes only what changed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub applied_registry: BTreeMap<String, String>,
+    /// Folders came from Bottles' permissions (shown as a sub-line).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folders_from_bottles: bool,
 }
 
 impl Bottle {
@@ -50,6 +53,7 @@ impl Bottle {
             dependencies: Vec::new(),
             last_wine: None,
             applied_registry: BTreeMap::new(),
+            folders_from_bottles: false,
         }
     }
 }

@@ -523,8 +523,8 @@ roadmap = "pirita/ROADMAP.md"
 validation = "pirita/VALIDATION.md"
 active_plans = "pirita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md", "docs/superpowers/specs/2026-12-20-pirita-design.md"]
-source_roots = ["pirita/src", "celestina-rs/crates/pirita-core"]
-commit_roots = ["pirita/", "celestina-rs/crates/pirita-core/"]
+source_roots = ["pirita/src", "celestina-rs/crates/pirita-core", "celestina-rs/crates/pirita-io"]
+commit_roots = ["pirita/", "celestina-rs/crates/pirita-core/", "celestina-rs/crates/pirita-io/"]
 include_workspace_manifests = true
 production_role = "desktop-application"
 deployable = true
@@ -538,10 +538,11 @@ artifact_manifest = "pirita/target/production-artifact.toml"
 test_target = "celestina/target/tests"
 artifact_paths = ["celestina/target/release/pirita"]
 cargo_manifests = ["pirita/Cargo.toml"]
-production_inputs = ["pirita/Cargo.toml", "pirita/Cargo.lock", "pirita/rust-toolchain.toml", "pirita/src", "pirita/org.celestina.Pirita.desktop", "celestina-style/icons/apps/org.celestina.Pirita.svg", "celestina-style/icons/haze-noise.png", "celestina-style/tokens.toml", "celestina/Cargo.toml", "celestina/crates/celestina-app", "celestina/crates/celestina-app-overlay", "celestina/crates/celestina-app-kit", "celestina/crates/celestina-image", "celestina/crates/celestina-paint", "celestina/crates/celestina-ui", "celestina/crates/celestina-wayland", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-tokens", "celestina-rs/crates/pirita-core", "celestina-rs/crates/melibea-client", "celestina-rs/crates/siderita-archive", "celestina-rs/crates/siderita-ops"]
-verification_inputs = ["celestina-rs/crates/pirita-core/tests", "celestina-rs/rust-toolchain.toml"]
+production_inputs = ["pirita/Cargo.toml", "pirita/Cargo.lock", "pirita/rust-toolchain.toml", "pirita/src", "pirita/org.celestina.Pirita.desktop", "celestina-style/icons/apps/org.celestina.Pirita.svg", "celestina-style/icons/haze-noise.png", "celestina-style/tokens.toml", "celestina/Cargo.toml", "celestina/crates/celestina-app", "celestina/crates/celestina-app-overlay", "celestina/crates/celestina-app-kit", "celestina/crates/celestina-image", "celestina/crates/celestina-paint", "celestina/crates/celestina-ui", "celestina/crates/celestina-wayland", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-tokens", "celestina-rs/crates/pirita-core", "celestina-rs/crates/pirita-io", "celestina-rs/crates/melibea-client", "celestina-rs/crates/siderita-archive", "celestina-rs/crates/siderita-ops"]
+verification_inputs = ["celestina-rs/crates/pirita-core/tests", "celestina-rs/crates/pirita-io/tests", "celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
   { prefix = "pirita-core", roots = ["celestina-rs/crates/pirita-core/"], include_workspace_manifests = true },
+  { prefix = "pirita-io", roots = ["celestina-rs/crates/pirita-io/"], include_workspace_manifests = true },
 ]
 
 

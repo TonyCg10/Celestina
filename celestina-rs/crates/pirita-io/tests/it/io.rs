@@ -12,11 +12,11 @@ use celestina_core::CancellationToken;
 use pirita_core::catalogue::ChecksumKind;
 use pirita_core::launch::{DllInstall, LaunchPlan};
 
-use super::child::ChildError;
-use super::copy::{self, CopyError};
-use super::download::{self, DownloadError};
-use super::extract::{self, ExtractError};
-use super::{prefix, tools, wine, winetricks};
+use pirita_io::child::ChildError;
+use pirita_io::copy::{self, CopyError};
+use pirita_io::download::{self, DownloadError};
+use pirita_io::extract::{self, ExtractError};
+use pirita_io::{prefix, tools, wine, winetricks};
 
 struct Scratch(PathBuf);
 
@@ -344,7 +344,7 @@ fn tools_check_reports_missing() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(found.tar, None);
     assert_eq!(
         found.missing(),
-        ["cabextract", "unzip", "7z", "tar", "bash"]
+        ["cabextract", "unzip", "7z", "tar", "bash", "bwrap"]
     );
     assert_eq!(found.launch().gamescope, None);
     Ok(())
@@ -361,6 +361,7 @@ fn apply_installs_keeps_the_first_backup() -> Result<(), Box<dyn std::error::Err
     fs::write(system32.join("d3d11.dll"), b"wine")?;
     let plan = LaunchPlan {
         argv: Vec::new(),
+        outside: 0,
         env: Vec::new(),
         cwd: PathBuf::new(),
         dll_installs: vec![
@@ -396,12 +397,12 @@ fn output_survives_a_grandchild_holding_the_pipe() -> Result<(), Box<dyn std::er
     // A wineserver left behind keeps stderr open after its parent exits.
     let mut command = std::process::Command::new("sh");
     command.args(["-c", "echo failed-here >&2; sleep 3 & exit 1"]);
-    let limits = super::child::Limits {
+    let limits = pirita_io::child::Limits {
         timeout: std::time::Duration::from_secs(5),
         max_output: 4096,
     };
     let started = std::time::Instant::now();
-    let output = super::child::run(command, limits, None, &mut || true)?;
+    let output = pirita_io::child::run(command, limits, None, &mut || true)?;
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("failed-here"));
     Ok(())

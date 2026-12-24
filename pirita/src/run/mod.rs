@@ -17,7 +17,7 @@ mod tests;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::process::{Child, ExitCode};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -33,12 +33,13 @@ use pirita_core::settings::resolve;
 use pirita_core::store::{self, BottleFile};
 use pirita_core::Program;
 
-use crate::io::paths::Dirs;
-use crate::io::{prefix, tools, wine};
 use crate::pad::{self, PadEvent};
 use liveness::Liveness;
 use melibea::{Client, Subscription};
 use pause::{PauseState, Tracker};
+use pirita_io::paths::Dirs;
+use pirita_io::sandbox::{self, BusProxy, Place, Run, Sandbox, SandboxError};
+use pirita_io::{bottles_override, prefix, tools, wine};
 use session::{Ledger, Session};
 
 /// The pause between two liveness scans.
@@ -64,11 +65,26 @@ pub enum RunError {
     NoRunner(String),
     #[error("{0}")]
     Prepare(String),
-    #[error("cannot start {program}: {source}")]
-    Spawn {
-        program: PathBuf,
-        source: std::io::Error,
-    },
+    #[error(transparent)]
+    Sandbox(#[from] SandboxError),
+    #[error("gamemode's D-Bus proxy did not start: {0}")]
+    Bus(SandboxError),
+    /// A program that runs unisolated could not be spawned: no sandbox failed.
+    #[error(transparent)]
+    Spawn(SandboxError),
+}
+
+impl RunError {
+    /// The failure the window shows, when the sandbox kept the program from
+    /// starting.
+    fn failure(&self) -> Option<state::Failure> {
+        match self {
+            Self::Sandbox(SandboxError::MissingBwrap) => Some(state::Failure::NoBwrap),
+            Self::Sandbox(_) => Some(state::Failure::Start),
+            Self::Bus(_) => Some(state::Failure::Bus),
+            _ => None,
+        }
+    }
 }
 
 pub fn main(id: ProgramId, secondary: Option<usize>) -> ExitCode {
@@ -76,6 +92,11 @@ pub fn main(id: ProgramId, secondary: Option<usize>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("pirita: {error}");
+            if let (Some(failure), Ok(runtime)) =
+                (error.failure(), celestina_core::xdg::runtime_dir())
+            {
+                state::write_failure(&runtime, &id, failure);
+            }
             ExitCode::FAILURE
         }
     }
@@ -146,8 +167,18 @@ fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
         .map(PathBuf::from)
         .ok_or(RunError::NoHome)?;
     let path_var = std::env::var_os("PATH").unwrap_or_default();
-    let (toml_path, file) =
+    let (toml_path, mut file) =
         find_program(&dirs, id).ok_or_else(|| RunError::NoProgram(id.0.clone()))?;
+    // A bottle from before isolation, run before the window ever loaded it.
+    if file.isolation_unset {
+        bottles_override::migrate(
+            &toml_path,
+            &mut file,
+            bottles_override::read(&home).as_deref(),
+            &home,
+            &dirs.data(),
+        );
+    }
     if let Ok(runtime) = celestina_core::xdg::runtime_dir() {
         if is_live(&runtime, Path::new(PROC), id) {
             return Err(RunError::AlreadyRunning(id.0.clone()));
@@ -166,13 +197,14 @@ fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
         None => program,
     };
     let base = file.bottle.base.clone();
-    let wanted = resolve(&base, &program.settings).runner;
+    let effective = resolve(&base, &program.settings);
+    let wanted = effective.runner.clone();
     let runner = detect(&dirs.roots(&home, &path_var))
         .into_iter()
         .find(|runner| runner.id == wanted)
         .ok_or_else(|| RunError::NoRunner(wanted.0.clone()))?;
     let runner = layout(&runner);
-    let host_env: Vec<(String, String)> = crate::io::host_env();
+    let host_env: Vec<(String, String)> = pirita_io::host_env();
     let ctx = LaunchCtx {
         prefix: prefix_dir.clone(),
         bottle_dir: home_dir,
@@ -193,11 +225,44 @@ fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
     for warning in &launch.warnings {
         eprintln!("pirita: {warning:?}");
     }
+    let host = sandbox::Host::from_env(&dirs, host_env.clone());
+    let isolated = |place: Place<'_>, run: Run| -> Result<Sandbox, SandboxError> {
+        if !effective.isolate {
+            return Ok(Sandbox::off());
+        }
+        let host = host.as_ref().map_err(|_| SandboxError::NoHost)?;
+        sandbox::sandbox(host, &dirs, &effective, place, run)
+    };
+    if !effective.isolate {
+        eprintln!("pirita: {} runs without isolation", id.0);
+    }
+    let tool_place = Place {
+        runner: &ctx.runner.dist,
+        prefix: &prefix_dir,
+        exe: None,
+        cwd: &prefix_dir,
+    };
+    let tool_sandbox = isolated(tool_place, Run::Tool)?;
+    let game_sandbox = isolated(
+        Place {
+            runner: &ctx.runner.dist,
+            prefix: &prefix_dir,
+            exe: Some(&program.exe),
+            cwd: &launch.cwd,
+        },
+        Run::Game,
+    )?;
     prefix::apply_installs(&launch).map_err(|error| RunError::Prepare(error.to_string()))?;
     let mut applied = None;
     if needs_import(&file.bottle.applied_registry, &launch.registry) {
         let env = prefix_env(&host_env, &ctx.runner, &prefix_dir).into_vec();
-        match wine::reg_import(&ctx.runner.wine, &env, &prefix_dir, &launch.registry) {
+        match wine::reg_import(
+            &tool_sandbox,
+            &ctx.runner.wine,
+            &env,
+            &prefix_dir,
+            &launch.registry,
+        ) {
             Ok(()) => applied = Some(record(&launch.registry)),
             Err(error) => eprintln!("pirita: registry not applied: {error}"),
         }
@@ -223,7 +288,26 @@ fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
             Err(error) => eprintln!("pirita: {error}"),
         }
     }
-    let child = spawn(&launch.argv, &launch.env, &launch.cwd)?;
+    // Only gamemode reaches the session bus, through a filtering proxy that
+    // lives as long as this watcher follows the game.
+    let proxy = match (
+        &host,
+        sandbox::needs_bus(&effective, &ctx.tools, &game_sandbox),
+    ) {
+        (Ok(host), true) => Some(bus_proxy(host, &host_env, &ctx.token)?),
+        _ => None,
+    };
+    let game_sandbox = match &proxy {
+        Some(proxy) => game_sandbox.with_bus(proxy.socket()),
+        None => game_sandbox,
+    };
+    let child = sandbox::start(&game_sandbox, &launch).map_err(|error| {
+        if game_sandbox.is_on() {
+            RunError::Sandbox(error)
+        } else {
+            RunError::Spawn(error)
+        }
+    })?;
     let started = session::unix_now();
     let base = session::totals(&dirs.sessions, centre::day_start(started))
         .ok()
@@ -239,6 +323,7 @@ fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
                 dirs: dirs.clone(),
                 home_dir: ctx.bottle_dir.clone(),
                 program: id.clone(),
+                sandbox: tool_sandbox,
             },
             facts: centre::Facts {
                 name: program.name.clone(),
@@ -250,6 +335,7 @@ fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
             started,
         },
     );
+    drop(proxy);
     let session = Session {
         program: id.clone(),
         start: started,
@@ -266,27 +352,19 @@ fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
     Ok(())
 }
 
-fn spawn(
-    argv: &[std::ffi::OsString],
-    env: &[(String, String)],
-    cwd: &Path,
-) -> Result<Child, RunError> {
-    let Some((program, args)) = argv.split_first() else {
-        return Err(RunError::Prepare("empty command".to_owned()));
-    };
-    Command::new(program)
-        .args(args)
-        .env_clear()
-        .envs(env.iter().map(|(name, value)| (name, value)))
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|source| RunError::Spawn {
-            program: PathBuf::from(program),
-            source,
-        })
+/// The D-Bus proxy for gamemode. A failure keeps the game from starting
+/// and is shown in the window.
+fn bus_proxy(
+    host: &sandbox::Host,
+    host_env: &[(String, String)],
+    token: &str,
+) -> Result<BusProxy, RunError> {
+    let address = host_env
+        .iter()
+        .find(|(name, _)| name == "DBUS_SESSION_BUS_ADDRESS")
+        .map(|(_, value)| value.as_str())
+        .ok_or_else(|| RunError::Bus(SandboxError::Start("no session bus".to_owned())))?;
+    BusProxy::start(host, address, token).map_err(RunError::Bus)
 }
 
 /// Follows the launch until only `wineserver` is left; returns the time it

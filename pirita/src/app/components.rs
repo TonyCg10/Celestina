@@ -15,7 +15,8 @@ use super::runners::{
     available_rows, delete_component_key, install_dir, kind_dir, sources_plate, Available, Catalog,
     Installed, SOURCE_FILE,
 };
-use crate::{copy, io::paths::Dirs};
+use crate::copy;
+use pirita_io::paths::Dirs;
 
 const KINDS: [Kind; 4] = [Kind::Dxvk, Kind::Vkd3d, Kind::Nvapi, Kind::LatencyFlex];
 

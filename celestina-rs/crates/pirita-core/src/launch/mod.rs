@@ -124,6 +124,9 @@ pub enum Warning {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchPlan {
     pub argv: Vec<OsString>,
+    /// The leading words of `argv` that run outside the sandbox: gamescope
+    /// and its options up to `--`; the rest is wrapped in `bwrap`.
+    pub outside: usize,
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
     pub dll_installs: Vec<DllInstall>,
@@ -171,7 +174,7 @@ pub fn plan(base: &BaseSettings, program: &Program, ctx: &LaunchCtx) -> LaunchPl
 
     let args = wrap::words_or_warn(&program.args, "arguments", &mut warnings);
     let desktop = e.virtual_desktop.map(|size| (program.id.0.as_str(), size));
-    let mut argv = wrap::wrappers(&e, &ctx.tools, &mut warnings);
+    let (mut argv, outside) = wrap::wrappers(&e, &ctx.tools, &mut warnings);
     argv.extend(wrap::wine_command(
         &ctx.runner.wine,
         &program.exe,
@@ -182,6 +185,7 @@ pub fn plan(base: &BaseSettings, program: &Program, ctx: &LaunchCtx) -> LaunchPl
 
     LaunchPlan {
         argv,
+        outside,
         env: env.into_vec(),
         cwd: program.working_dir(),
         dll_installs,

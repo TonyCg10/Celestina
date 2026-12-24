@@ -23,10 +23,11 @@ use super::{
 };
 use crate::copy;
 
-/// The three plates of the page; the third is folded until asked.
+/// The plates of the page; the last is folded until asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Launch,
+    Isolation,
     Performance,
     Advanced,
 }
@@ -52,10 +53,13 @@ pub enum RowId {
     VirtualDesktop,
     Env,
     Dll,
+    Isolate,
+    Network,
+    Folders,
 }
 
 impl RowId {
-    pub const ALL: [RowId; 18] = [
+    pub const ALL: [RowId; 21] = [
         RowId::Runner,
         RowId::Wayland,
         RowId::Exe,
@@ -74,6 +78,9 @@ impl RowId {
         RowId::VirtualDesktop,
         RowId::Env,
         RowId::Dll,
+        RowId::Isolate,
+        RowId::Network,
+        RowId::Folders,
     ];
 
     fn index(self) -> u64 {
@@ -82,6 +89,16 @@ impl RowId {
 
     pub fn key(self) -> Key {
         Key::indexed("pirita-row", self.index())
+    }
+
+    /// The glyph before the title; only the isolation block has them.
+    pub fn glyph(self) -> Option<&'static str> {
+        match self {
+            RowId::Isolate => Some("shield"),
+            RowId::Network => Some("globe"),
+            RowId::Folders => Some("folder"),
+            _ => None,
+        }
     }
 
     /// The focusable menu control of a `Menu` row.
@@ -128,6 +145,9 @@ impl RowId {
             RowId::Latencyflex => Field::Latencyflex,
             RowId::Sync => Field::Sync,
             RowId::VirtualDesktop => Field::VirtualDesktop,
+            RowId::Isolate => Field::Isolate,
+            RowId::Network => Field::Network,
+            RowId::Folders => return Some(Edit::Folders(Vec::new())),
             RowId::Env => return Some(Edit::ClearEnv),
             RowId::Dll => return Some(Edit::ClearDllOverrides),
             RowId::Exe | RowId::Args => return None,
@@ -146,6 +166,8 @@ pub enum Control {
     Shown(String),
     /// An icon button (`Cambiar ejecutable`).
     Action(&'static str, &'static str),
+    /// A text button (`Cambiar`).
+    Button(&'static str),
     None,
 }
 
@@ -312,6 +334,19 @@ pub fn frame_limit_label(limit: u16) -> String {
     }
 }
 
+/// The folders a row names: their paths up to three, else their count.
+pub fn folders_summary(folders: &[pirita_core::Folder]) -> String {
+    match folders.len() {
+        0 => copy::NO_FOLDERS.to_owned(),
+        1..=3 => folders
+            .iter()
+            .map(|f| f.path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(" · "),
+        n => copy::folders_count(n),
+    }
+}
+
 /// The rows of `section` for `program` in a home whose base settings are
 /// `base`; `inherits` is false for a loose program, which has no bottle to
 /// say "como" about.
@@ -370,6 +405,45 @@ pub fn rows(
                 control: Control::Action("pencil", copy::EDIT_ARGS),
             },
         ],
+        Section::Isolation => {
+            let detail = if now.isolate {
+                if owned(Field::Isolate) {
+                    on_off(true, base.isolate, inherits)
+                } else {
+                    plain(false, inherits, copy::ISOLATE_ON_DETAIL)
+                }
+            } else {
+                copy::ISOLATE_OFF_DETAIL.to_owned()
+            };
+            let network_detail = match (inherits, owned(Field::Network)) {
+                (true, true) => copy::own_network_but_bottle(base.network).to_owned(),
+                _ => plain(false, inherits, ""),
+            };
+            let own_folders = inherits && !own.folders.is_empty();
+            vec![
+                SettingRow {
+                    id: RowId::Isolate,
+                    title: copy::ROW_ISOLATE_PROGRAM,
+                    detail,
+                    own: owned(Field::Isolate),
+                    control: Control::Switch(now.isolate),
+                },
+                SettingRow {
+                    id: RowId::Network,
+                    title: copy::ROW_NETWORK,
+                    detail: network_detail,
+                    own: owned(Field::Network),
+                    control: Control::Switch(now.network),
+                },
+                SettingRow {
+                    id: RowId::Folders,
+                    title: copy::ROW_FOLDERS_PROGRAM,
+                    detail: plain(own_folders, inherits, &folders_summary(&now.folders)),
+                    own: own_folders,
+                    control: Control::Button(copy::CHANGE),
+                },
+            ]
+        }
         Section::Performance => vec![
             switch(
                 RowId::Gamescope,
@@ -519,6 +593,8 @@ pub fn toggle_edit(id: RowId, current: bool) -> Option<Edit> {
         RowId::Fsr => Edit::Toggle(Field::Fsr, value),
         RowId::Latencyflex => Edit::Toggle(Field::Latencyflex, value),
         RowId::VirtualDesktop => Edit::VirtualDesktop(value),
+        RowId::Isolate => Edit::Toggle(Field::Isolate, value),
+        RowId::Network => Edit::Toggle(Field::Network, value),
         _ => return None,
     })
 }
@@ -578,6 +654,16 @@ pub fn folder_key() -> Key {
 
 pub fn more_key() -> Key {
     Key::named("pirita-program-more")
+}
+
+/// "Reintentar" on the plate of a program whose sandbox did not start.
+pub fn retry_key() -> Key {
+    Key::named("pirita-sandbox-retry")
+}
+
+/// The warning plate's "Volver a aislarlo".
+pub fn isolate_back_key() -> Key {
+    Key::named("pirita-isolate-back")
 }
 
 pub fn args_cancel_key() -> Key {
@@ -657,15 +743,23 @@ fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
     let key = row_data.id.key();
     let interactive = matches!(
         row_data.control,
-        Control::Switch(_) | Control::Menu(_) | Control::Action(..)
+        Control::Switch(_) | Control::Menu(_) | Control::Action(..) | Control::Button(_)
     );
-    let mut children = vec![ui::title_over_detail(
+    let warn = row_data.id == RowId::Isolate && row_data.control == Control::Switch(false);
+    let mut children = Vec::new();
+    if let Some(glyph) = row_data.id.glyph() {
+        let tint = if warn { Role::Warning } else { Role::TextLo };
+        children
+            .push(view::icon(Key::indexed("pirita-row-glyph", index), glyph, icon::MD).tint(tint));
+    }
+    children.push(ui::title_over_detail_in(
         "pirita-row",
         index,
         row_data.title,
         &row_data.detail,
+        if warn { Role::Warning } else { Role::TextLo },
         cx,
-    )];
+    ));
     if row_data.own {
         children.push(ui::pill(
             Key::indexed("pirita-row-pill", index),
@@ -700,6 +794,13 @@ fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
             cx.theme.type_scale.body,
             Weight::Regular,
             Role::TextLo,
+        )),
+        Control::Button(label) => children.push(button(
+            row_data.id.action_key(),
+            label,
+            ButtonKind::Normal,
+            true,
+            cx,
         )),
         Control::Action(glyph, label) => children.push(icon_button(
             Key::indexed("pirita-row-action", index),
@@ -873,6 +974,95 @@ fn warning_plate(cx: &ViewCx<'_>, warning: &Downgrade, data: &PageData<'_>) -> V
         .child(actions)
 }
 
+/// The plate over the page while the program's sandbox did not start. It
+/// offers only a retry, never an unisolated run.
+fn failure_plate(cx: &ViewCx<'_>, name: &str, failure: crate::run::state::Failure) -> View {
+    let scale = &cx.theme.type_scale;
+    let text = view::col(Key::named("pirita-sandbox-failed-text"))
+        .gap(spacing::XS)
+        .child(ui::text(
+            Key::named("pirita-sandbox-failed-title"),
+            &copy::sandbox_failed_title(name),
+            scale.body,
+            Weight::Semibold,
+            Role::TextHi,
+        ))
+        .child(ui::text(
+            Key::named("pirita-sandbox-failed-body"),
+            copy::sandbox_failure(failure),
+            scale.row_secondary,
+            Weight::Regular,
+            Role::TextLo,
+        ));
+    ui::middle(
+        view::row(Key::named("pirita-sandbox-failed"))
+            .fill(Role::DangerFill)
+            .radius(radius::LG)
+            .padding(spacing::MD)
+            .gap(spacing::MD)
+            .child(
+                view::icon(
+                    Key::named("pirita-sandbox-failed-icon"),
+                    "circle-alert",
+                    icon::MD,
+                )
+                .tint(Role::Warning),
+            )
+            .child(text.grow())
+            .child(button(
+                retry_key(),
+                copy::RETRY,
+                ButtonKind::Normal,
+                true,
+                cx,
+            )),
+    )
+}
+
+/// The fixed plate under the isolation block while the program runs unisolated.
+fn isolation_plate(cx: &ViewCx<'_>, name: &str) -> View {
+    let scale = &cx.theme.type_scale;
+    let text = view::col(Key::named("pirita-isolation-warn-text"))
+        .gap(spacing::XS)
+        .child(ui::text(
+            Key::named("pirita-isolation-warn-title"),
+            &copy::isolation_off_title(name),
+            scale.body,
+            Weight::Semibold,
+            Role::TextHi,
+        ))
+        .child(ui::text(
+            Key::named("pirita-isolation-warn-body"),
+            copy::ISOLATE_WARNING_BODY,
+            scale.row_secondary,
+            Weight::Regular,
+            Role::TextLo,
+        ));
+    ui::middle(
+        view::row(Key::named("pirita-isolation-warn"))
+            .fill(Role::DangerFill)
+            .radius(radius::LG)
+            .padding(spacing::MD)
+            .gap(spacing::MD)
+            .child(
+                view::icon(
+                    Key::named("pirita-isolation-warn-icon"),
+                    "circle-alert",
+                    icon::MD,
+                )
+                .tint(Role::Warning),
+            )
+            .child(text.grow())
+            .child(button(
+                isolate_back_key(),
+                copy::ISOLATE_AGAIN,
+                ButtonKind::Normal,
+                true,
+                cx,
+            )),
+    )
+}
+
 /// The whole page of one program.
 pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     let program = data.program.program;
@@ -887,7 +1077,11 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     let mut column = view::col(Key::named("pirita-program-column"))
         .width(COLUMN_WIDTH)
         .gap(spacing::MD)
-        .child(header(cx, data))
+        .child(header(cx, data));
+    if let Some(failure) = data.activity.failure_of(&program.id) {
+        column = column.child(failure_plate(cx, &program.name, failure));
+    }
+    column = column
         .child(plate(
             "pirita-launch",
             copy::LAUNCH,
@@ -895,11 +1089,20 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
             cx,
         ))
         .child(plate(
-            "pirita-performance",
-            copy::PERFORMANCE,
-            draw(Section::Performance),
+            "pirita-isolation",
+            copy::ISOLATION,
+            draw(Section::Isolation),
             cx,
         ));
+    if !resolve(base, &program.settings).isolate {
+        column = column.child(isolation_plate(cx, &program.name));
+    }
+    column = column.child(plate(
+        "pirita-performance",
+        copy::PERFORMANCE,
+        draw(Section::Performance),
+        cx,
+    ));
     let chevron = if data.advanced_open {
         "chevron-up"
     } else {
@@ -959,6 +1162,8 @@ fn field_title(field: Field, own: &pirita_core::ProgramSettings) -> String {
         Field::Mangohud | Field::MangohudOnStart => copy::ROW_MANGOHUD.to_owned(),
         Field::Gamescope => copy::ROW_GAMESCOPE.to_owned(),
         Field::VirtualDesktop => copy::ROW_VIRTUAL_DESKTOP.to_owned(),
+        Field::Isolate => copy::ROW_ISOLATE_PROGRAM.to_owned(),
+        Field::Network => copy::ROW_NETWORK.to_owned(),
     }
 }
 
@@ -974,6 +1179,9 @@ pub fn bottle_summary(program: &Program) -> String {
                 parts.push(title);
             }
         }
+    }
+    if !own.folders.is_empty() {
+        parts.push(copy::ROW_FOLDERS_PROGRAM.to_owned());
     }
     if !own.env.is_empty() {
         parts.push(copy::ROW_ENV.to_owned());

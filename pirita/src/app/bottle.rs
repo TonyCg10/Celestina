@@ -5,19 +5,19 @@ use std::path::PathBuf;
 
 use celestina_app::{
     controls::{
-        button_with_icon, card, check_capsule_mark, icon_button, row, section_label, select,
-        ButtonKind, Label,
+        button, button_with_icon, card, check_capsule_mark, icon_button, row, section_label,
+        select, ButtonKind, Label,
     },
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
+use celestina_tokens::generated::{icon, spacing};
 use celestina_ui::{view, Key, View};
 
 use super::{
     covers::Covers,
     deps::verb_of_bottles_name,
-    program::{bottle_summary, COLUMN_WIDTH},
+    program::{self, bottle_summary, COLUMN_WIDTH},
     state::{Entry, ProgramRef},
     ui,
 };
@@ -71,6 +71,19 @@ pub fn runner_key() -> Key {
 
 pub fn wayland_key() -> Key {
     Key::named("pirita-bottle-wayland")
+}
+
+pub fn isolate_key() -> Key {
+    Key::named("pirita-bottle-isolate")
+}
+
+pub fn network_key() -> Key {
+    Key::named("pirita-bottle-network")
+}
+
+/// The "Cambiar" button of the folders row.
+pub fn folders_key() -> Key {
+    Key::named("pirita-bottle-folders")
 }
 
 pub fn deps_button_key() -> Key {
@@ -150,6 +163,101 @@ fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: 
         true,
         cx,
     )
+}
+
+/// A row of the isolation block: glyph, title over detail, then `end`.
+fn isolation_row(
+    cx: &ViewCx<'_>,
+    key: Key,
+    index: u64,
+    (glyph, warn): (&'static str, bool),
+    (title, detail): (&str, &str),
+    end: View,
+    pressable: bool,
+) -> View {
+    let role = if warn { Role::Warning } else { Role::TextLo };
+    row(
+        key,
+        vec![
+            view::icon(
+                Key::indexed("pirita-bottle-iso-glyph", index),
+                glyph,
+                icon::MD,
+            )
+            .tint(role),
+            ui::title_over_detail_in("pirita-bottle-iso", index, title, detail, role, cx),
+            end,
+        ],
+        pressable,
+        cx,
+    )
+}
+
+/// The "AISLAMIENTO" rows of a bottle: isolate, network and folders.
+pub fn isolation_rows(cx: &ViewCx<'_>, entry: &Entry) -> Vec<View> {
+    let bottle = &entry.file.bottle;
+    let base = &bottle.base;
+    let isolate_detail = if base.isolate {
+        copy::ISOLATE_ON_BOTTLE_DETAIL
+    } else {
+        copy::ISOLATE_OFF_BOTTLE_DETAIL
+    };
+    vec![
+        isolation_row(
+            cx,
+            isolate_key(),
+            0,
+            ("shield", !base.isolate),
+            (copy::ROW_ISOLATE_BOTTLE, isolate_detail),
+            check_capsule_mark(
+                isolate_key(),
+                Key::named("pirita-bottle-isolate-check"),
+                base.isolate,
+                true,
+                cx,
+            ),
+            true,
+        ),
+        isolation_row(
+            cx,
+            network_key(),
+            1,
+            ("globe", false),
+            (copy::ROW_NETWORK, copy::NETWORK_BOTTLE_DETAIL),
+            check_capsule_mark(
+                network_key(),
+                Key::named("pirita-bottle-network-check"),
+                base.network,
+                true,
+                cx,
+            ),
+            true,
+        ),
+        isolation_row(
+            cx,
+            Key::named("pirita-bottle-folders-row"),
+            2,
+            ("folder", false),
+            (copy::ROW_FOLDERS_BOTTLE, &folders_detail(bottle)),
+            button(folders_key(), copy::CHANGE, ButtonKind::Normal, true, cx),
+            // Only its "Cambiar" button acts: the row itself is no second control.
+            false,
+        ),
+    ]
+}
+
+/// The folders row's second line: the paths, then where they came from.
+pub fn folders_detail(bottle: &pirita_core::Bottle) -> String {
+    let summary = if bottle.base.folders.is_empty() {
+        copy::NO_FOLDERS_BOTTLE.to_owned()
+    } else {
+        program::folders_summary(&bottle.base.folders)
+    };
+    if bottle.folders_from_bottles {
+        format!("{summary} · {}", copy::FROM_BOTTLES_NOTE)
+    } else {
+        summary
+    }
 }
 
 fn progress_bar(index: u64, fraction: f32) -> View {
@@ -323,6 +431,20 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
                     cx,
                 ))
                 .child(card(Key::named("pirita-bottle-launch-card"), launch, cx)),
+        )
+        .child(
+            view::col(Key::named("pirita-bottle-isolation-plate"))
+                .gap(spacing::XS)
+                .child(section_label(
+                    Key::named("pirita-bottle-isolation-label"),
+                    copy::ISOLATION,
+                    cx,
+                ))
+                .child(card(
+                    Key::named("pirita-bottle-isolation-card"),
+                    isolation_rows(cx, data.entry),
+                    cx,
+                )),
         )
         .child(
             view::col(Key::named("pirita-bottle-deps-plate"))

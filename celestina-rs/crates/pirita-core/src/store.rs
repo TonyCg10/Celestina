@@ -27,6 +27,9 @@ pub struct BottleFile {
     /// Keys this build does not know, written back untouched.
     #[serde(flatten)]
     pub rest: toml::value::Table,
+    /// The loaded file had no `bottle.base.isolate`: a bottle from before isolation.
+    #[serde(skip)]
+    pub isolation_unset: bool,
 }
 
 impl BottleFile {
@@ -37,6 +40,7 @@ impl BottleFile {
             bottle,
             programs: Vec::new(),
             rest: toml::value::Table::new(),
+            isolation_unset: false,
         }
     }
 }
@@ -96,7 +100,14 @@ pub fn load(path: &Path) -> Result<BottleFile, StoreError> {
     if found != Some(i64::from(SCHEMA)) {
         return Err(StoreError::UnsupportedSchema { found });
     }
-    value.try_into().map_err(decode)
+    let isolation_unset = value
+        .get("bottle")
+        .and_then(|b| b.get("base"))
+        .and_then(|b| b.get("isolate"))
+        .is_none();
+    let mut file: BottleFile = value.try_into().map_err(decode)?;
+    file.isolation_unset = isolation_unset;
+    Ok(file)
 }
 
 /// Writes to a temp file beside `path`, syncs it, then renames over `path`.

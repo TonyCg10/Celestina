@@ -10,6 +10,7 @@ mod console_mode;
 pub mod covers;
 pub mod deps;
 pub mod first_start;
+pub mod folders;
 pub mod import;
 pub mod library;
 pub mod nav;
@@ -18,6 +19,12 @@ pub mod program;
 pub mod runners;
 pub mod state;
 pub mod ui;
+
+/// How often, and how many times, the window rereads the activity after
+/// starting a watcher: long enough for `bwrap`'s start watch and the D-Bus
+/// proxy's wait.
+const START_READ_EVERY: Duration = Duration::from_millis(500);
+const START_READS: usize = 12;
 
 #[cfg(test)]
 mod tests;
@@ -59,10 +66,8 @@ use self::{
         Entry, Library, NoActivity, RunnerInfo,
     },
 };
-use crate::{
-    copy,
-    io::{paths::Dirs, tools, wine, winetricks},
-};
+use crate::copy;
+use pirita_io::{paths::Dirs, sandbox, tools, wine, winetricks};
 
 pub const SHORTCUT_ADD: u16 = 1;
 pub const SHORTCUT_SEARCH: u16 = 2;
@@ -74,6 +79,8 @@ const KEY_LEFT: u32 = 0xff51;
 /// The chooser tags: a program to add, a new executable for a program.
 pub const TAG_ADD: u32 = 1;
 pub const TAG_EXE: u32 = 2;
+/// A file whose folder the folders dialog adds.
+pub const TAG_FOLDER: u32 = 3;
 
 /// The window's size and its smallest. Token candidates.
 const OPEN_SIZE: (u32, u32) = (1200, 740);
@@ -128,7 +135,15 @@ pub enum Message {
         runner: RunnerId,
         wine: Result<WineVersion, String>,
     },
-    Played(Result<(), String>),
+    Played(ProgramId, Result<(), String>),
+    /// An isolated program was not started: `bwrap` is missing.
+    NoSandbox(ProgramId),
+    /// The folder a person chose, and whether it may be shared.
+    FolderChecked(
+        folders::Target,
+        PathBuf,
+        Result<PathBuf, pirita_core::FolderRefusal>,
+    ),
     LooseMade(Result<(), String>),
     DepStep {
         dir: PathBuf,
@@ -187,6 +202,8 @@ enum Pick {
     Frame(u16),
     Sync(pirita_core::Sync),
     Component(RowId, ComponentChoice),
+    /// The mode of the N-th own folder of the folders dialog: writable or not.
+    FolderMode(usize, bool),
     More(More),
 }
 
@@ -223,6 +240,8 @@ pub struct Pirita {
     deps: Option<DepsModal>,
     /// The program whose arguments the dialog edits.
     args: Option<ProgramId>,
+    /// The folders dialog's working copy.
+    folders: Option<folders::Dialog>,
     install: Option<InstallProgress>,
     install_cancel: Option<CancellationToken>,
     add: Option<AddStage>,
@@ -320,6 +339,7 @@ impl Pirita {
             warning: None,
             deps: None,
             args: None,
+            folders: None,
             install: None,
             install_cancel: None,
             add: None,
@@ -471,6 +491,22 @@ impl Pirita {
         });
     }
 
+    /// Rereads the activity until the watcher of `id` shows it running or
+    /// failed: a sandbox can fail seconds after the watcher was started.
+    fn follow_start(&self, id: ProgramId) {
+        let source = Arc::clone(&self.source);
+        self.spawn("pirita-start-watch", move |post| {
+            for _ in 0..START_READS {
+                thread::sleep(START_READ_EVERY);
+                let activity = source.read();
+                let settled = activity.live_of(&id).is_some() || activity.failure_of(&id).is_some();
+                if !post(Message::Activity(activity)) || settled {
+                    break;
+                }
+            }
+        });
+    }
+
     fn save(&mut self, dir: &Path) {
         let Some(entry) = self.library.entries.iter().find(|e| e.dir == dir) else {
             return;
@@ -513,16 +549,28 @@ impl Pirita {
         }
     }
 
-    fn play(&self, id: &ProgramId) {
+    fn play(&mut self, id: &ProgramId) {
         self.play_secondary(id, None);
     }
 
     /// Starts the program, or its `secondary`-th launcher, in a watcher of its own.
-    fn play_secondary(&self, id: &ProgramId, secondary: Option<usize>) {
+    /// An isolated program never starts without `bwrap`: the watcher refuses
+    /// too, but only its log would say so.
+    fn play_secondary(&mut self, id: &ProgramId, secondary: Option<usize>) {
+        // A retry: the plate goes, and comes back if the watcher fails again.
+        self.activity.clear_failure(id);
         let path = self.path.clone();
+        let isolated = self.library.program(id).is_some_and(|found| {
+            pirita_core::resolve(&found.entry.file.bottle.base, &found.program.settings).isolate
+        });
         let id = id.clone();
         self.spawn("pirita-play", move |post| {
-            post(Message::Played(spawn_run(&path, &id, secondary)));
+            if isolated && tools::which(&path, "bwrap").is_none() {
+                post(Message::NoSandbox(id));
+                return;
+            }
+            let played = spawn_run(&path, &id, secondary);
+            post(Message::Played(id, played));
         });
     }
 
@@ -615,13 +663,15 @@ impl Pirita {
             return;
         }
         let shared = !found.entry.is_loose();
-        let all: Vec<program::SettingRow> =
-            [Section::Launch, Section::Performance, Section::Advanced]
-                .into_iter()
-                .flat_map(|s| {
-                    program::rows(s, &found.entry.file.bottle.base, found.program, shared)
-                })
-                .collect();
+        let all: Vec<program::SettingRow> = [
+            Section::Launch,
+            Section::Isolation,
+            Section::Performance,
+            Section::Advanced,
+        ]
+        .into_iter()
+        .flat_map(|s| program::rows(s, &found.entry.file.bottle.base, found.program, shared))
+        .collect();
         let Some(row) = all.into_iter().find(|r| r.id == id) else {
             return;
         };
@@ -670,6 +720,9 @@ impl Pirita {
                 self.exe_for = Some(program_id);
                 cx.choose_open_filtered(false, add_filter(), TAG_EXE);
             }
+            Control::Button(_) if id == RowId::Folders => {
+                self.open_folders_of_program(&program_id);
+            }
             Control::Action(..) if id == RowId::Args => {
                 let current = found.program.args.clone();
                 self.args = Some(program_id);
@@ -697,6 +750,7 @@ impl Pirita {
                     self.edit_program(&id, edit);
                 }
             }
+            (Pick::FolderMode(index, writable), _, _) => self.folder_mode_picked(index, writable),
             (Pick::More(more), program, bottle) => self.more_applied(more, program, bottle, cx),
             (Pick::Runner(runner), None, Some(dir)) => {
                 self.bottle_edit(&dir, state::BottleEdit::Runner(runner));
@@ -789,7 +843,7 @@ impl Pirita {
             return;
         };
         self.deps = Some(DepsModal::new(dir));
-        let env: Vec<(String, String)> = crate::io::host_env();
+        let env: Vec<(String, String)> = pirita_io::host_env();
         self.spawn("pirita-verbs", move |post| {
             let result = winetricks::verbs(&bash, &script, &env).map_err(|e| e.to_string());
             post(Message::Verbs(result));
@@ -819,8 +873,14 @@ impl Pirita {
         ) else {
             return;
         };
-        let host: Vec<(String, String)> = crate::io::host_env();
-        let env = prefix_env(&host, &runner_layout(&runner), &entry.prefix()).into_vec();
+        let Some(dirs) = self.dirs.clone() else {
+            return;
+        };
+        let host: Vec<(String, String)> = pirita_io::host_env();
+        let layout = runner_layout(&runner);
+        let prefix = entry.prefix();
+        let env = prefix_env(&host, &layout, &prefix).into_vec();
+        let base = entry.file.bottle.base.clone();
         let cancel = CancellationToken::new();
         self.install_cancel = Some(cancel.clone());
         self.install = Some(InstallProgress {
@@ -830,12 +890,31 @@ impl Pirita {
         });
         let dir = dir.to_owned();
         let started = self.spawn("pirita-deps", move |post| {
+            let place = sandbox::Place {
+                runner: &layout.dist,
+                prefix: &prefix,
+                exe: None,
+                cwd: &prefix,
+            };
+            let cache = dirs.data().join("cache/winetricks");
+            let sandbox = sandbox::from_env(&dirs, host, &base, place, sandbox::Run::Tool);
             for verb in queue {
                 if cancel.is_cancelled() {
                     break;
                 }
-                let result = winetricks::run(&bash, &script, &verb, &env, &cancel)
-                    .map_err(|e| e.to_string());
+                let result = match &sandbox {
+                    Ok(sandbox) => winetricks::run(
+                        sandbox.clone(),
+                        &bash,
+                        &script,
+                        &cache,
+                        &verb,
+                        &env,
+                        &cancel,
+                    )
+                    .map_err(|e| e.to_string()),
+                    Err(error) => Err(error.to_string()),
+                };
                 let failed = result.is_err();
                 post(Message::DepStep {
                     dir: dir.clone(),
@@ -871,7 +950,7 @@ impl Pirita {
             return;
         }
         self.add = Some(AddStage::Working);
-        let host: Vec<(String, String)> = crate::io::host_env();
+        let host: Vec<(String, String)> = pirita_io::host_env();
         self.spawn("pirita-add", move |post| {
             let id = add::new_program_id();
             let result = (|| -> Result<Added, String> {
@@ -975,7 +1054,7 @@ impl Pirita {
         {
         } else if key == back_key() {
             self.back();
-        } else if key == program::play_key() {
+        } else if key == program::play_key() || key == program::retry_key() {
             if let Some(id) = self.current_program() {
                 self.play(&id);
             }
@@ -1008,6 +1087,10 @@ impl Pirita {
             }
         } else if key == program::advanced_key() {
             self.advanced_open = !self.advanced_open;
+        } else if key == program::isolate_back_key() {
+            if let Some(id) = self.current_program() {
+                self.edit_program(&id, Edit::BackToIsolated);
+            }
         } else if key == program::warn_cancel_key() {
             self.warning = None;
         } else if key == program::warn_loose_key() {
@@ -1095,6 +1178,18 @@ impl Pirita {
                 &entry.dir,
                 state::BottleEdit::Wayland(!entry.file.bottle.base.wayland),
             );
+        } else if key == bottle::isolate_key() {
+            self.bottle_edit(
+                &entry.dir,
+                state::BottleEdit::Isolate(!entry.file.bottle.base.isolate),
+            );
+        } else if key == bottle::network_key() {
+            self.bottle_edit(
+                &entry.dir,
+                state::BottleEdit::Network(!entry.file.bottle.base.network),
+            );
+        } else if key == bottle::folders_key() {
+            self.open_folders_of_bottle(&entry.dir);
         } else if key == bottle::more_key() {
             let entries = program::more_of_bottle()
                 .into_iter()
@@ -1148,6 +1243,9 @@ impl Pirita {
         }
         if self.deps.is_some() {
             return self.deps_pressed(key, cx);
+        }
+        if self.folders.is_some() {
+            return self.folders_pressed(key, cx);
         }
         if let Some(id) = self.args.clone() {
             if key == program::args_cancel_key() {
@@ -1318,7 +1416,8 @@ impl Pirita {
             }
             Message::Import(msg) => self.import_message(msg, cx),
             Message::Catalogue(msg) => self.catalogue_message(msg, cx),
-            Message::Activity(activity) => {
+            Message::Activity(mut activity) => {
+                activity.carry_failures(&self.activity);
                 self.activity = activity;
                 self.installer_progress();
             }
@@ -1356,8 +1455,15 @@ impl Pirita {
                     (None, _) => {}
                 }
             }
-            Message::Played(Ok(())) => self.read_activity(),
-            Message::Played(Err(_)) => Self::notice(cx, copy::NOTICE_PLAY_FAILED, true),
+            Message::Played(id, Ok(())) => self.follow_start(id),
+            Message::Played(_, Err(_)) => Self::notice(cx, copy::NOTICE_PLAY_FAILED, true),
+            Message::NoSandbox(id) => {
+                self.activity
+                    .set_failure(&id, crate::run::state::Failure::NoBwrap);
+            }
+            Message::FolderChecked(target, asked, checked) => {
+                self.folder_checked(&target, &asked, checked);
+            }
             Message::LooseMade(Ok(())) => {
                 Self::notice(cx, copy::NOTICE_LOOSE_DONE, false);
                 self.reload();
@@ -1809,6 +1915,7 @@ impl App for Pirita {
                     self.edit_program(&id, Edit::Exe(path));
                 }
             }
+            TAG_FOLDER => self.folder_chosen(path),
             _ => {}
         }
         cx.redraw();
@@ -1860,6 +1967,9 @@ impl App for Pirita {
         if let Some(state) = &self.catalog.origin {
             return Some(origin::modal(cx, state));
         }
+        if let Some(dialog) = &self.folders {
+            return Some(folders::modal(cx, dialog));
+        }
         if self.args.is_some() {
             return Some(program::args_modal(cx));
         }
@@ -1876,7 +1986,8 @@ impl App for Pirita {
             cx.redraw();
             return;
         }
-        if self.deps.take().is_none() && self.args.take().is_none() {
+        if self.deps.take().is_none() && self.args.take().is_none() && self.folders.take().is_none()
+        {
             self.add = None;
         }
         cx.redraw();

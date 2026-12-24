@@ -50,6 +50,8 @@ celestina-app = { path = "../celestina/crates/celestina-app", default-features =
 celestina-app-overlay = { path = "../celestina/crates/celestina-app-overlay" }
 # Pirita's domain: programs, prefixes, runners and launch plans.
 pirita-core = { path = "../celestina-rs/crates/pirita-core" }
+# Pirita's host IO: children, copies, downloads, Wine, winetricks, the sandbox.
+pirita-io = { path = "../celestina-rs/crates/pirita-io" }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
 # The painter's theme and semantic roles the views are described with.
@@ -63,9 +65,8 @@ celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
 # Reads gamepads without grabbing them: navigation and the Guide button.
 evdev = "=0.13.2"
-# `inotify` for gamepad hot-plug and `poll` to wait on devices with a timeout;
-# `ioctl_ficlone` and `statvfs` for prefix copies; process-group signals for
-# children that outlive their deadline.
+# `inotify` for gamepad hot-plug, `poll` to wait on devices with a timeout,
+# `flock` for the Guide lock and signals to the game's processes.
 rustix = { version = "1", features = ["fs", "event", "process"] }
 # XDG folders, atomic replace and the cancellation token the copies share;
 # `activation` is the suite's single-instance name (`celestina-app` already
@@ -74,10 +75,6 @@ celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["
 # Melibea's protocol and its socket guard: the watcher subscribes to the
 # suspended list and asks to suspend or resume the game.
 melibea-client = { path = "../celestina-rs/crates/melibea-client" }
-# `verify_tree`: the containment check after the host `tar` extracts a runner.
-siderita-archive = { path = "../celestina-rs/crates/siderita-archive" }
-# SHA-512 and SHA-256 of downloaded runners, at the suite's locked version.
-sha2 = "=0.11.0"
 
 [dev-dependencies]
 # The tests' shared measure and lookups (`controls::testing`); on for tests

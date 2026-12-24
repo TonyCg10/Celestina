@@ -7,7 +7,7 @@ use std::{
 };
 
 use super::state::Library;
-use crate::io::tools;
+use pirita_io::tools;
 
 /// Bottles' data folder under the home: Flatpak first, then native.
 pub const BOTTLES_ROOTS: [&str; 2] = [

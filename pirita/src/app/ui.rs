@@ -31,6 +31,18 @@ pub fn title_over_detail(
     detail: &str,
     cx: &ViewCx<'_>,
 ) -> View {
+    title_over_detail_in(prefix, index, title, detail, Role::TextLo, cx)
+}
+
+/// [`title_over_detail`] with the secondary line in `detail_role` (a warning is amber).
+pub fn title_over_detail_in(
+    prefix: &str,
+    index: u64,
+    title: &str,
+    detail: &str,
+    detail_role: Role,
+    cx: &ViewCx<'_>,
+) -> View {
     let scale = &cx.theme.type_scale;
     let mut column = view::col(Key::indexed(&format!("{prefix}-col"), index))
         .grow()
@@ -47,7 +59,7 @@ pub fn title_over_detail(
             detail,
             scale.row_secondary,
             Weight::Regular,
-            Role::TextLo,
+            detail_role,
         ));
     }
     column.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);

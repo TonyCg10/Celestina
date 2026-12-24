@@ -41,8 +41,8 @@ fi
 if [ -z "$dependent" ]; then
     (cd "$suite_root/celestina-rs" && cargo fmt --all --check)
     (cd "$suite_root/celestina-rs" && \
-        cargo clippy --locked -p pirita-core --all-targets -- -D warnings)
-    (cd "$suite_root/celestina-rs" && cargo test --locked -p pirita-core)
+        cargo clippy --locked -p pirita-core -p pirita-io --all-targets -- -D warnings)
+    (cd "$suite_root/celestina-rs" && cargo test --locked -p pirita-core -p pirita-io)
 fi
 
 echo ">> Pirita verification steps completed; awaiting the runner seal"

@@ -13,6 +13,7 @@ use pirita_core::launch::{reg_file, RegEdit};
 use pirita_core::version::WineVersion;
 
 use super::child::{self, ChildError, Limits};
+use super::sandbox::{Sandbox, SandboxError};
 
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 pub const REGEDIT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -27,6 +28,8 @@ pub enum WineError {
     Unparsed(String),
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: io::Error },
+    #[error(transparent)]
+    Sandbox(#[from] SandboxError),
 }
 
 type Cache = Mutex<HashMap<(PathBuf, SystemTime), WineVersion>>;
@@ -41,7 +44,8 @@ pub fn version(wine: &Path) -> Result<WineVersion, WineError> {
     version_within(wine, VERSION_TIMEOUT)
 }
 
-pub(crate) fn version_within(wine: &Path, timeout: Duration) -> Result<WineVersion, WineError> {
+/// [`version`] with the caller's deadline.
+pub fn version_within(wine: &Path, timeout: Duration) -> Result<WineVersion, WineError> {
     let modified = fs::metadata(wine)
         .and_then(|data| data.modified())
         .map_err(|source| WineError::Io {
@@ -82,6 +86,7 @@ pub(crate) fn version_within(wine: &Path, timeout: Duration) -> Result<WineVersi
 /// `prefix_env`), through a `.reg` file written in the prefix and removed
 /// afterwards.
 pub fn reg_import(
+    sandbox: &Sandbox,
     wine: &Path,
     env: &[(String, String)],
     prefix: &Path,
@@ -92,12 +97,19 @@ pub fn reg_import(
         path: file.clone(),
         source,
     })?;
-    let mut command = Command::new(wine);
-    command
-        .args(["regedit", "/S"])
-        .arg(&file)
-        .env_clear()
-        .envs(env.iter().map(|(name, value)| (name, value)));
+    let inner = [
+        wine.as_os_str().to_owned(),
+        "regedit".into(),
+        "/S".into(),
+        file.as_os_str().to_owned(),
+    ];
+    let command = match sandbox.command(&[], &inner, env, prefix) {
+        Ok(command) => command,
+        Err(error) => {
+            let _ = fs::remove_file(&file);
+            return Err(WineError::Sandbox(error));
+        }
+    };
     let limits = Limits {
         timeout: REGEDIT_TIMEOUT,
         max_output: 64 * 1024,

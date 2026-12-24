@@ -1542,9 +1542,8 @@ dependencies = [
  "evdev",
  "melibea-client",
  "pirita-core",
+ "pirita-io",
  "rustix",
- "sha2",
- "siderita-archive",
  "taffy",
  "thiserror 2.0.21",
 ]
@@ -1558,6 +1557,18 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "yaml-rust2",
+]
+
+[[package]]
+name = "pirita-io"
+version = "0.1.0"
+dependencies = [
+ "celestina-core",
+ "pirita-core",
+ "rustix",
+ "sha2",
+ "siderita-archive",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
