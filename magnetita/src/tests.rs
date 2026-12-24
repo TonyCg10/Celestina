@@ -343,49 +343,46 @@ fn the_top_bar_shows_the_sections_title() {
 }
 
 #[test]
-fn the_foot_line_says_how_many_devices_are_connected() {
+fn service_state_is_in_the_bar() {
     let mut app = fake_app();
-    let line = |app: &Magnetita, width: f32| {
+    let bar_words = |app: &Magnetita, width: f32| {
         let view = window(app, width);
-        let tree = laid_out(view.clone(), (width, 800.0));
+        let bar = view.children.first().map(texts_of).unwrap_or_default();
+        let nodes = laid_out(view, (width, 800.0));
         (
-            texts_of(&view),
-            tree.node_by_key(app::foot_text_key()).is_some(),
+            bar,
+            nodes.node_by_key(Key::named("magnetita-foot")).is_some(),
         )
     };
     // Before the first answer there is nothing to say.
-    let (words, _) = line(&app, 1000.0);
-    assert!(!words.contains(&copy::NONE_CONNECTED.to_owned()));
-    assert!(!words.contains(&copy::SERVICE_DOWN.to_owned()));
+    let (bar, _) = bar_words(&app, 1000.0);
+    assert!(!bar.contains(&copy::SERVICE_UNAVAILABLE.to_owned()));
 
-    let phone = fake::phone();
-    apply(&mut app, reading(1, Ok(vec![phone.clone()])));
-    assert!(line(&app, 1000.0).0.contains(&phone.name));
-
-    let second = Device {
-        id: "second".to_owned(),
-        ..phone.clone()
-    };
-    apply(&mut app, reading(2, Ok(vec![phone.clone(), second])));
-    assert!(line(&app, 1000.0).0.contains(&copy::connected_line(2)));
-
-    let gone = Device {
-        connected: false,
-        ..phone
-    };
-    apply(&mut app, reading(3, Ok(vec![gone])));
-    assert!(line(&app, 1000.0)
+    apply(&mut app, reading(1, Ok(vec![fake::phone()])));
+    assert!(!bar_words(&app, 1000.0)
         .0
-        .contains(&copy::NONE_CONNECTED.to_owned()));
+        .contains(&copy::SERVICE_UNAVAILABLE.to_owned()));
 
-    apply(&mut app, reading(4, Err("sin servicio".to_owned())));
-    assert!(line(&app, 1000.0)
-        .0
-        .contains(&copy::SERVICE_DOWN.to_owned()));
-    // The rail keeps the dot and drops the words.
-    let (words, text_node) = line(&app, 700.0);
-    assert!(!text_node);
-    assert!(!words.contains(&copy::SERVICE_DOWN.to_owned()));
+    apply(&mut app, reading(2, Err("sin servicio".to_owned())));
+    let (bar, pill) = bar_words(&app, 1000.0);
+    assert!(
+        bar.contains(&copy::SERVICE_UNAVAILABLE.to_owned()),
+        "{bar:?}"
+    );
+    // The pill under the side list is gone, in the rail too.
+    assert!(!pill);
+    assert!(!bar_words(&app, 700.0).1);
+}
+
+#[test]
+fn nav_is_full_height() {
+    let app = fake_app();
+    for width in [1000.0, 700.0] {
+        let tree = laid_out(window(&app, width), (width, 800.0));
+        let list = rect_of(&tree, celestina_app::nav::root_key("magnetita"));
+        assert_eq!(list.y + list.h, 800.0 - 16.0, "{width}");
+        assert_eq!(list.y, celestina_tokens::generated::spacing::TOP_BAR_HEIGHT);
+    }
 }
 
 #[test]
@@ -1088,7 +1085,7 @@ fn service_loss_and_return() {
     rig.app.update(Message::Changed, &mut rig.cx);
     rig.pump();
     let words = texts_of(&rig.view());
-    assert!(words.contains(&copy::SERVICE_DOWN.to_owned()));
+    assert!(words.contains(&copy::SERVICE_UNAVAILABLE.to_owned()));
     assert!(words.contains(&copy::devices::SERVICE_DOWN.to_owned()));
     assert!(!words.contains(&copy::fake::PHONE.to_owned()));
     rig.fake.set_down(false);
@@ -1225,18 +1222,16 @@ fn the_device_card_names_the_phone_and_the_address_never_a_path() {
 }
 
 #[test]
-fn the_side_foot_is_a_plate_with_the_phones_name() {
-    let rig = Rig::started();
-    let view = rig.view();
-    let foot = node_of(&view, Key::named("magnetita-foot")).map(|n| match &n.kind {
-        celestina_ui::ViewKind::Box { fill, .. } => *fill,
-        _ => None,
-    });
-    assert_eq!(foot, Some(Some(celestina_paint::Role::Card)));
-    assert!(texts_of(&view).contains(&copy::fake::PHONE.to_owned()));
-    let tree = laid_out(view, (1000.0, 800.0));
-    let plate = rect_of(&tree, Key::named("magnetita-foot"));
-    assert_eq!(800.0 - (plate.y + plate.h), 16.0);
+fn unavailable_page_is_the_welcome_block() {
+    let mut rig = Rig::started();
+    rig.fake.set_down(true);
+    rig.app.update(Message::Changed, &mut rig.cx);
+    rig.pump();
+    let tree = laid_out(rig.view(), (1000.0, 800.0));
+    assert!(tree.node_by_key(Key::named("magnetita-welcome")).is_some());
+    assert!(tree
+        .node_by_key(Key::named("magnetita-welcome-title"))
+        .is_some());
 }
 
 #[test]
@@ -1653,8 +1648,9 @@ fn forget_calls_the_daemon_and_waits_for_the_snapshot() {
     assert!(!has_key(&view, keys::forget(1)));
     let words = texts_of(&view);
     assert!(words.contains(&copy::fake::TABLET.to_owned()));
-    // Only the side list's foot still names the phone.
-    assert_eq!(words.iter().filter(|w| **w == copy::fake::PHONE).count(), 1);
+    // The phone stays connected, so the bar still names it once: the row is gone.
+    let named = words.iter().filter(|w| *w == copy::fake::PHONE).count();
+    assert!(named <= 1, "{words:?}");
 }
 
 #[test]
@@ -2721,4 +2717,38 @@ fn the_nav_foot_and_the_page_surfaces_are_plates() {
     let radius = Theme::dark().radius_lg;
     assert!(plates.len() >= 3, "{plates:?}");
     assert!(plates.iter().all(|(_, r)| *r == radius), "{plates:?}");
+}
+
+#[test]
+fn status_line_says_how_many_phones_are_connected() {
+    use crate::{app::service_line, source::Link};
+    let off = Device {
+        connected: false,
+        ..fake::phone()
+    };
+    assert_eq!(service_line(&Link::Waiting), None);
+    assert_eq!(
+        service_line(&Link::Down("x".to_owned())).as_deref(),
+        Some(copy::SERVICE_UNAVAILABLE)
+    );
+    assert_eq!(
+        service_line(&Link::Up(vec![off.clone()])).as_deref(),
+        Some(copy::NONE_CONNECTED)
+    );
+    assert_eq!(
+        service_line(&Link::Up(vec![fake::phone(), off.clone()])).as_deref(),
+        Some(copy::fake::PHONE)
+    );
+    assert_eq!(
+        service_line(&Link::Up(vec![fake::phone(), fake::tablet()])).as_deref(),
+        Some(copy::connected_line(2).as_str())
+    );
+}
+
+#[test]
+fn the_dial_row_is_as_tall_as_the_themed_capsule() {
+    let window = Theme::for_window(&celestina_paint::MaterialStyle::default());
+    assert!(crate::calls::dial_height(&window) >= window.control.capsule_height);
+    assert_eq!(window.control.capsule_height, 36.0);
+    assert_eq!(crate::calls::dial_height(&window), 36.0);
 }

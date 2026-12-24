@@ -48,7 +48,7 @@ pub use field::{secret_text_field, secret_text_field_of, select, text_field};
 pub use field::{secret_text_field_of_enabled, text_field_of};
 pub use label::{icon_labels, IconLabels, Label};
 pub(crate) use layout::cut_to_fit;
-pub use layout::{card, row, section_label};
+pub use layout::{card, first_section, row, section, section_label, RowState};
 pub use pointer_area::{pointer_area, ButtonMask, CursorShape, PointerSpec};
 pub use segmented::{segment_key, segmented, segmented_icons};
 pub use slider::{slider, slider_mute_key, SliderGlyph, SliderSpec};

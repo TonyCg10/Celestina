@@ -18,15 +18,21 @@ pub const fn section_title(section: Section) -> &'static str {
     }
 }
 
-/// The side list's foot line while no phone is connected.
-pub const NONE_CONNECTED: &str = "Ningún móvil conectado";
-/// The side list's foot line while the daemon does not answer.
-pub const SERVICE_DOWN: &str = "Servicio no disponible";
+/// The bar's status line, and the unavailable page's title, while the daemon
+/// does not answer.
+pub const SERVICE_UNAVAILABLE: &str = "Servicio no disponible";
 
-/// The side list's foot line for `count` connected devices (`count` > 1; one
-/// shows its name).
+/// The bar's status line while the service answers and no phone is connected.
+pub const NONE_CONNECTED: &str = "Ningún móvil conectado";
+
+/// The bar's status line for `count` connected phones (`count` > 1; one shows
+/// its name, or this line when it has none).
 pub fn connected_line(count: usize) -> String {
-    format!("{count} dispositivos")
+    if count == 1 {
+        "1 móvil conectado".to_owned()
+    } else {
+        format!("{count} móviles conectados")
+    }
 }
 
 /// What the scripted phone of `MAGNETITA_FAKE=1` shows.

@@ -10,7 +10,7 @@
 
 use std::time::{Duration, Instant};
 
-use celestina_paint::{Color, MotionMs, Rect, Role, TextRun, Theme};
+use celestina_paint::{Color, MotionMs, Rect, Role, TextRun, TextWeights, Theme};
 use taffy::{Display, TaffyTree};
 
 use crate::{
@@ -242,8 +242,8 @@ pub struct Tree {
     pub(crate) overshoot: f32,
     /// The theme's slider anatomy, shared by layout, hit-test and paint.
     pub(crate) slider_metrics: SliderMetrics,
-    /// The text weight the shaped text was laid out in.
-    text_weight: u16,
+    /// The text weights the shaped text was laid out in.
+    text_weights: TextWeights,
     fault: Option<TreeError>,
     /// Boxes painted, clipped and reported at a rect of their own instead
     /// of their layout rect ([`Tree::set_extent`]).
@@ -326,7 +326,7 @@ impl Tree {
             row_press_scale: theme.row_press_scale,
             overshoot: theme.overshoot,
             slider_metrics: SliderMetrics::of(theme),
-            text_weight: theme.material.text_weight,
+            text_weights: theme.weights,
             fault: None,
             extents: Vec::new(),
             hit_rects: Vec::new(),
@@ -471,8 +471,8 @@ impl Tree {
         self.press_scale = theme.press_scale;
         self.row_press_scale = theme.row_press_scale;
         self.overshoot = theme.overshoot;
-        if theme.material.text_weight != self.text_weight {
-            self.text_weight = theme.material.text_weight;
+        if theme.weights != self.text_weights {
+            self.text_weights = theme.weights;
             self.remeasure_text();
         }
         let metrics = SliderMetrics::of(theme);

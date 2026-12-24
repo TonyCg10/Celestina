@@ -250,3 +250,13 @@ author runs Wine, a game or Pirita against the session.
   pane's width; none is blank under its title
 - **Result:** not run by hand
 - **Evidence:** a page that stays blank, with the window size
+
+## VAL-PIR-FIT-1 — Pirita fits the new window sizes
+
+- **Status:** pending
+- **Related implementation:** `FIT-1`
+- **Requires:** none
+- **Procedure:** open Pirita; the Library, an environment, the import page, a program with the sandbox off and on, with and without tools
+- **Pass condition:** no visible text says the word for a Bottles prefix; the copy says environment; a cover without art shows only the glyph and the name below is cut with an ellipsis; the shared-folders row is at full ink and its change button acts; the install button ends the dependency row and, when off, the row says why; the side list has the groups the environments group and the tools group and the footer the add-program button; the bar title sits where other apps' titles do; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
+- **Result:** not run by hand
+- **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size

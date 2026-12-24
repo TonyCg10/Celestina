@@ -2,6 +2,7 @@
 //! level, the row of the current page marked; a click or Enter goes there.
 
 use calcita_render::OutlineItem;
+use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{card, row},
     list::{list, ListOutcome, ListState, Rows},
@@ -208,8 +209,17 @@ pub fn card_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
                 }),
             )
             .grow();
-            let mut line = row(row_key(i), vec![indent, title], item.page.is_some(), cx)
-                .height(spacing::ROW_HEIGHT);
+            let mut line = row(
+                row_key(i),
+                vec![indent, title],
+                if item.page.is_some() {
+                    RowState::Control
+                } else {
+                    RowState::Disabled
+                },
+                cx,
+            )
+            .height(spacing::ROW_HEIGHT);
             if current == Some(i) {
                 line = line.fill(Role::SurfaceSelected);
             }

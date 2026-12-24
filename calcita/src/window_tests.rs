@@ -489,3 +489,31 @@ fn a_dismissed_chooser_does_nothing() {
         .is_empty());
     assert!(app.requests().is_empty());
 }
+
+#[test]
+fn open_button_is_not_stretched() {
+    use celestina_app::controls::testing::{laid_out, rect_of};
+    let size = (900.0, 640.0);
+    let app = Calcita::new(Vec::new());
+    let tree = laid_out(
+        surface_view(size, |cx| celestina_app::App::view(&app, cx)),
+        size,
+    );
+    let block = rect_of(&tree, Key::named("calcita-welcome"));
+    let open = rect_of(&tree, empty::page_open_key());
+    assert!(open.w < block.w, "{open:?} {block:?}");
+    assert!(find(&window(&app), Key::named("calcita-welcome-title")).is_some());
+}
+
+#[test]
+fn bar_title_is_the_document() {
+    let view = bar_view(&state(), 900.0);
+    assert!(words(&view).contains(&"informe.pdf".to_owned()));
+    assert!(!words(&view).contains(&copy::APP_NAME.to_owned()));
+    // No document: the brand alone, no title node.
+    let bare = window(&Calcita::new(Vec::new()));
+    assert!(words(&bare).contains(&copy::APP_NAME.to_owned()));
+    let mut all = Vec::new();
+    keys(&bare, &mut all);
+    assert!(!all.contains(&Key::named("calcita-heading")));
+}

@@ -44,7 +44,7 @@ pub fn top_bar(
             style,
         ));
     }
-    let heading = heading(theme, prefix, title, trailing, spacing::LG);
+    let heading = title_at(theme, prefix, title, trailing, spacing::LG);
     let mut bar = view::row(Key::named(&format!("{prefix}-topbar")))
         .height(spacing::TOP_BAR_HEIGHT)
         .child(name)
@@ -57,7 +57,7 @@ pub fn top_bar(
 /// and, when there is one, `trailing`, inset from the window margin as the
 /// preview's title is.
 pub fn title_bar(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>) -> View {
-    let heading = heading(
+    let heading = title_at(
         theme,
         prefix,
         title,
@@ -71,8 +71,16 @@ pub fn title_bar(theme: &Theme, prefix: &str, title: &str, trailing: Option<View
     bar
 }
 
+/// The heading alone, `spacing::LG` after the side list: `title` at the
+/// window ladder's title size and then `trailing`. For an application whose
+/// bar also carries tools (tabs, a search field, actions) and so builds its
+/// own row; [`top_bar`] and [`title_bar`] build theirs with it.
+pub fn title(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>) -> View {
+    title_at(theme, prefix, title, trailing, spacing::LG)
+}
+
 /// `title` and what follows it, `left` in from the bar's start.
-fn heading(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>, left: f32) -> View {
+fn title_at(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>, left: f32) -> View {
     let title_style = TextStyle {
         size: theme.type_scale.title,
         weight: Weight::Semibold,
@@ -164,6 +172,34 @@ mod tests {
             .children
             .iter()
             .all(|c| c.key != Key::named("other-heading")));
+    }
+
+    #[test]
+    fn bar_title_is_left_after_the_list() {
+        use celestina_ui::Tree;
+        use std::time::Instant;
+        let theme = Theme::dark();
+        let mut tree = Tree::new(false, &theme);
+        tree.apply(
+            view::col(Key::named("root")).child(bar(1000.0, None)),
+            Instant::now(),
+        );
+        tree.layout_measured((1000.0, 100.0), |s, _, _| {
+            (8.0 * s.chars().count() as f32, 17.0)
+        });
+        let id = tree
+            .node_by_key(Key::named("demo-heading-title-Titulo"))
+            .expect("the title is in the bar");
+        assert_eq!(tree.rect(id).x, nav::width(NavMode::List) + spacing::LG);
+        assert_eq!(nav::width(NavMode::List), 232.0);
+        match &title(&theme, "demo", "Titulo", None).children[0].kind {
+            ViewKind::Text { text, style, .. } => {
+                assert_eq!(text, "Titulo");
+                assert_eq!(style.size, theme.type_scale.title);
+                assert_eq!(style.weight, Weight::Semibold);
+            }
+            other => panic!("the title is text, not {other:?}"),
+        }
     }
 
     #[test]

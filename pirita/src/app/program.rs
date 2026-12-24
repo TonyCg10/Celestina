@@ -1,6 +1,7 @@
-//! A program's page: its rows (each says "Como la botella" or carries
+//! A program's page: its rows (each says "Como el entorno" or carries
 //! "Propio"), the runner choice with its downgrade warning, and the view.
 
+use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
         button, button_with_icon, check_capsule_mark, icon_button, row, section_label, select,
@@ -811,17 +812,12 @@ fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
         )),
         Control::None => {}
     }
-    if interactive {
-        row(key, children, true, cx)
+    let state = if interactive {
+        RowState::Control
     } else {
-        ui::middle(
-            view::row(key)
-                .padding_xy(spacing::SM, 0.0)
-                .gap(spacing::MD)
-                .children(children),
-        )
-        .height(spacing::ROW_HEIGHT.max(0.0))
-    }
+        RowState::Static
+    };
+    row(key, children, state, cx)
 }
 
 fn plate(key: &str, label: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
@@ -911,12 +907,9 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
         .padding_xy(spacing::SM, spacing::SM)
         .child(ui::cover(
             Key::named("pirita-program-cover"),
-            &program.name,
             COVER_SIZE,
             ui::COVER_CORNER,
-            false,
             data.covers.of(program, COVER_SIZE, cx.scale),
-            cx,
         ))
         .child(info)
 }
@@ -1124,7 +1117,7 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
             ),
             view::icon(Key::named("pirita-advanced-chevron"), chevron, icon::SM).tint(Role::TextLo),
         ],
-        true,
+        RowState::Control,
         cx,
     );
     let mut advanced_rows = vec![fold];

@@ -198,9 +198,9 @@ impl Backdrop {
     }
 }
 
-/// The dark theme of `style`.
+/// The dark theme of an application window over `style`.
 fn themed(style: &MaterialStyle) -> Theme {
-    Theme::with_material(style)
+    Theme::for_window(style)
 }
 
 /// The plates of `tree` as the compositor takes them.

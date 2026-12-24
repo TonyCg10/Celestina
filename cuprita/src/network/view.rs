@@ -2,6 +2,7 @@
 //! Wi-Fi and airplane switches, the networks with signal bars and join,
 //! leave and forget, and a switch per VPN.
 
+use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
         button, check_capsule, icon_button, icon_toggle, row, spinner, ButtonKind, Label,
@@ -158,7 +159,7 @@ fn network_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
             ),
             acts,
         ],
-        true,
+        RowState::Control,
         cx,
     )
 }
@@ -357,7 +358,5 @@ pub fn page(state: &State, cx: &ViewCx<'_>) -> View {
         sections.extend(vpn_section(state, cx));
         sections
     };
-    view::col(Key::named("cuprita-network"))
-        .gap(spacing::CARD_GAP)
-        .children(sections)
+    crate::cards::page(sections, cx)
 }

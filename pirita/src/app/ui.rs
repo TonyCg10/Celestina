@@ -1,5 +1,5 @@
 //! Small view pieces the pages share: texts, the "Propio" pill, centring and
-//! the cover placeholder.
+//! the cover placeholder and text cut to a width.
 
 use celestina_app::ViewCx;
 use celestina_paint::{Role, TextStyle, Weight};
@@ -101,17 +101,9 @@ pub fn middle(mut node: View) -> View {
 }
 
 /// A cover of `width` × `height` with corners of `corner`: `picture` when the
-/// loader has one, else the placeholder, its fill chosen from the name so a
-/// shelf is not one grey.
-pub fn cover(
-    key: Key,
-    name: &str,
-    size: (f32, f32),
-    corner: f32,
-    show_name: bool,
-    picture: Option<Art>,
-    cx: &ViewCx<'_>,
-) -> View {
+/// loader has one, else the placeholder plate with only the glyph (the name
+/// is under the tile, not on the plate).
+pub fn cover(key: Key, size: (f32, f32), corner: f32, picture: Option<Art>) -> View {
     let (width, height) = size;
     let mut node = view::col(key)
         .size(width, height)
@@ -141,18 +133,6 @@ pub fn cover(
             view::icon(Key::named("cover-icon"), "gamepad-2", COVER_ICON).tint(Role::TextFaint),
         ),
     };
-    if show_name {
-        node = node.child(
-            text(
-                Key::named("cover-name"),
-                name,
-                cx.theme.type_scale.body,
-                Weight::Semibold,
-                Role::TextLo,
-            )
-            .padding_xy(spacing::SM, spacing::SM),
-        );
-    }
     node
 }
 
@@ -172,4 +152,13 @@ pub fn page_scroll_key() -> Key {
 pub fn page_width(cx: &ViewCx<'_>) -> f32 {
     let side = celestina_app::nav::width(celestina_app::nav::mode(cx.size.0));
     cx.size.0 - side - spacing::LG
+}
+
+/// The room a page of cards has: right of the line the bar title starts on,
+/// less the window margin ([`celestina_app::page::content_start`]).
+pub fn content_width(cx: &ViewCx<'_>) -> f32 {
+    (cx.size.0
+        - celestina_app::page::content_start(cx.size.0)
+        - celestina_tokens::generated::size::WINDOW_MARGIN)
+        .max(0.0)
 }

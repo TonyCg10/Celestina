@@ -2,6 +2,7 @@
 //! or for real after the person agrees), their runner and DXVK/VKD3D folders
 //! and covers, and the page that asks.
 
+use celestina_app::controls::RowState;
 use std::{
     fs,
     io::Read,
@@ -9,12 +10,12 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button, card, check_capsule_mark, row, section_label, ButtonKind},
+    controls::{button, card, check_capsule_mark, first_section, row, section, ButtonKind},
     AppCx, ViewCx,
 };
 use celestina_core::CancellationToken;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::{control, icon, spacing};
 use celestina_ui::{view, Key, View};
 use pirita_core::{
     import::{
@@ -483,7 +484,12 @@ fn note(prefix: &str, index: u64, title: &str, detail: &str, cx: &ViewCx<'_>) ->
 }
 
 /// The page: the bottles found, what comes with them, the notes and the buttons.
-pub fn page(cx: &ViewCx<'_>, state: &ImportState, probe: Option<&Probe>) -> View {
+pub fn page(
+    cx: &ViewCx<'_>,
+    state: &ImportState,
+    probe: Option<&Probe>,
+    content_width: f32,
+) -> View {
     let scale = &cx.theme.type_scale;
     let mut rows: Vec<View> = state
         .candidates
@@ -512,7 +518,11 @@ pub fn page(cx: &ViewCx<'_>, state: &ImportState, probe: Option<&Probe>) -> View
                         cx,
                     ),
                 ],
-                !cand.exists,
+                if cand.exists {
+                    RowState::Disabled
+                } else {
+                    RowState::Control
+                },
                 cx,
             )
         })
@@ -550,13 +560,6 @@ pub fn page(cx: &ViewCx<'_>, state: &ImportState, probe: Option<&Probe>) -> View
         .flatten()
         .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .collect();
-    let mut found = view::col(Key::named("pirita-import-found"))
-        .gap(spacing::XS)
-        .child(section_label(
-            Key::named("pirita-import-found-label"),
-            copy::FOUND_BOTTLES,
-            cx,
-        ));
     let mut found_rows = rows;
     if !names.is_empty() {
         found_rows.push(row(
@@ -577,42 +580,50 @@ pub fn page(cx: &ViewCx<'_>, state: &ImportState, probe: Option<&Probe>) -> View
                     cx,
                 ),
             ],
-            true,
+            RowState::Control,
             cx,
         ));
     }
-    found = found.child(card(Key::named("pirita-import-found-card"), found_rows, cx));
+    let found_count = found_rows.len();
+    let found = first_section(
+        Key::named("pirita-import-found"),
+        &copy::found_in_bottles(state.candidates.len()),
+        card(Key::named("pirita-import-found-card"), found_rows, cx),
+        cx,
+    );
     let tools_line = match probe {
         Some(p) if !p.missing.is_empty() => copy::tools_line(&p.missing),
         Some(_) => copy::ALL_PRESENT.to_owned(),
         None => String::new(),
     };
-    let notes = card(
-        Key::named("pirita-import-notes"),
-        vec![
-            note(
-                "pirita-import-btrfs",
-                0,
-                copy::BTRFS_NOTE,
-                copy::BOTTLES_UNTOUCHED,
-                cx,
-            ),
-            note(
-                "pirita-import-tools",
-                1,
-                copy::SYSTEM_TOOLS,
-                &tools_line,
-                cx,
-            ),
-        ],
+    let notes = section(
+        Key::named("pirita-import-notes-section"),
+        copy::NOTES,
+        card(
+            Key::named("pirita-import-notes"),
+            vec![
+                note(
+                    "pirita-import-btrfs",
+                    0,
+                    copy::BTRFS_NOTE,
+                    copy::BOTTLES_UNTOUCHED,
+                    cx,
+                ),
+                note(
+                    "pirita-import-tools",
+                    1,
+                    copy::SYSTEM_TOOLS,
+                    &tools_line,
+                    cx,
+                ),
+            ],
+            cx,
+        ),
         cx,
     );
     let count = state.selection().len();
-    let mut column = view::col(Key::named("pirita-import-column"))
-        .width(super::program::COLUMN_WIDTH)
-        .gap(spacing::MD)
-        .child(found)
-        .child(notes);
+    let mut column = view::col(Key::named("pirita-import-actions")).gap(spacing::MD);
+    column.style.margin.top = taffy::LengthPercentageAuto::length(control::SECTION_GAP);
     if let Some(ask) = &state.ask {
         column = column.child(card(
             Key::named("pirita-import-ask"),
@@ -682,7 +693,11 @@ pub fn page(cx: &ViewCx<'_>, state: &ImportState, probe: Option<&Probe>) -> View
                 )),
         );
     }
-    column
+    celestina_app::page::cards(
+        "pirita-import",
+        content_width,
+        vec![(found, found_count), (notes, 2), (column, 1)],
+    )
 }
 
 impl Pirita {

@@ -25,6 +25,7 @@ pub mod mode;
 pub mod motion;
 pub mod nav;
 pub mod notice;
+pub mod page;
 #[cfg(feature = "pictures")]
 pub mod pictures;
 #[cfg(feature = "portal")]

@@ -9,7 +9,8 @@
 #![forbid(unsafe_code)]
 
 use celestina_tokens::{
-    control, material, motion, opacity, radius, spacing, type_scale, Rgba, Scheme,
+    control, material, motion, opacity, radius, spacing, type_scale, type_scale::window, Rgba,
+    Scheme,
 };
 
 use crate::color::Color;
@@ -299,6 +300,35 @@ impl TypeScale {
             display: s(self.display),
         }
     }
+}
+
+/// The weights text is set in: the body, the titles and the tracked section
+/// labels. The shell sets all three at its one text weight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextWeights {
+    /// `Weight::Regular`.
+    pub body: u16,
+    /// `Weight::Semibold`.
+    pub title: u16,
+    /// `Weight::Label`.
+    pub label: u16,
+    /// The tracking of `Weight::Label`, in em.
+    pub label_tracking_em: f32,
+}
+
+/// The anatomy a button takes from the theme, so a window and the shell
+/// differ by values and not by code.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlMetrics {
+    /// A capsule button's height.
+    pub capsule_height: f32,
+    /// A button's horizontal padding.
+    pub button_padding: f32,
+    /// A button label's size, at the current text scale.
+    pub button_text: f32,
+    /// Whether a cancel button has the ordinary plate at rest; the shell's
+    /// shows none until the pointer comes.
+    pub cancel_plate: bool,
 }
 
 /// The duration ladder in milliseconds (DESIGN.md §5.5).
@@ -605,6 +635,10 @@ pub struct Theme {
     pub spacing: Spacing,
     /// The type ladder at the current text scale.
     pub type_scale: TypeScale,
+    /// The text weights and the label tracking.
+    pub weights: TextWeights,
+    /// What a button takes from the theme.
+    pub control: ControlMetrics,
     pub motion: MotionMs,
     /// The press recoil scale.
     pub press_scale: f32,
@@ -626,6 +660,8 @@ pub struct Theme {
     pub shadow: Shadows,
     /// The type ladder at text scale 1, so `scaled` never compounds.
     type_base: TypeScale,
+    /// The button label's size at text scale 1.
+    button_text_base: f32,
 }
 
 /// A token colour as the painter's colour: the same bytes and alpha.
@@ -777,6 +813,18 @@ impl Theme {
                 xxxl: spacing::XXXL,
             },
             type_scale: type_base,
+            weights: TextWeights {
+                body: m.text_weight,
+                title: m.text_weight,
+                label: m.text_weight,
+                label_tracking_em: 0.0,
+            },
+            control: ControlMetrics {
+                capsule_height: control::CAPSULE_BUTTON_HEIGHT,
+                button_padding: control::BUTTON_PADDING_HORIZONTAL,
+                button_text: type_base.row_secondary,
+                cancel_plate: false,
+            },
             motion: MotionMs {
                 fast: motion::FAST_MS,
                 normal: motion::NORMAL_MS,
@@ -797,6 +845,7 @@ impl Theme {
                 floating: m.shadow,
             },
             type_base,
+            button_text_base: type_base.row_secondary,
         };
         theme.apply(scheme, m);
         theme
@@ -855,6 +904,43 @@ impl Theme {
     /// The dark scheme with `m` laid over it.
     pub fn with_material(m: &MaterialStyle) -> Theme {
         Theme::from_scheme(&celestina_tokens::DARK, m)
+    }
+
+    /// The dark scheme for an application window: the window ladder, the
+    /// three text weights with the label tracking, and the window's button
+    /// anatomy. A text weight the user set in `m` moves the three weights by
+    /// its distance from the default.
+    pub fn for_window(m: &MaterialStyle) -> Theme {
+        let mut theme = Theme::with_material(m);
+        let base = TypeScale {
+            mini: window::MINI,
+            caption: window::CAPTION,
+            row_secondary: window::ROW_SECONDARY,
+            body: window::BODY,
+            row_title: window::ROW_TITLE,
+            title: window::TITLE,
+            header_collapsed: window::HEADER_COLLAPSED,
+            header_expanded: window::HEADER_EXPANDED,
+            display: window::DISPLAY,
+        };
+        let shift = i32::from(m.text_weight) - i32::from(type_scale::WEIGHT_BODY);
+        let moved = |w: u16| u16::try_from((i32::from(w) + shift).clamp(100, 900)).unwrap_or(w);
+        theme.type_base = base;
+        theme.type_scale = base;
+        theme.weights = TextWeights {
+            body: moved(window::WEIGHT_BODY),
+            title: moved(window::WEIGHT_TITLE),
+            label: moved(window::WEIGHT_LABEL),
+            label_tracking_em: window::LABEL_TRACKING_EM,
+        };
+        theme.button_text_base = base.body;
+        theme.control = ControlMetrics {
+            capsule_height: control::WINDOW_CAPSULE_BUTTON_HEIGHT,
+            button_padding: control::WINDOW_BUTTON_PADDING_HORIZONTAL,
+            button_text: base.body,
+            cancel_plate: true,
+        };
+        theme
     }
 
     /// The colour of `role`.
@@ -942,8 +1028,14 @@ impl Theme {
         } else {
             1.0
         };
+        let type_scale = self.type_base.scaled(factor);
+        let button_text = (f64::from(self.button_text_base) * factor).round() as f32;
         Theme {
-            type_scale: self.type_base.scaled(factor),
+            type_scale,
+            control: ControlMetrics {
+                button_text,
+                ..self.control
+            },
             ..self.clone()
         }
     }
@@ -1153,9 +1245,14 @@ mod tests {
             assert_eq!(scaled, (base_size * 1.3).round(), "{base_size}");
         }
         assert_eq!(l.body, 17.0, "13 × 1.3 = 16.9 rounds to 17");
+        assert_eq!(large.control.button_text, l.row_secondary);
         let mut rest = large.clone();
         rest.type_scale = base.type_scale;
-        assert_eq!(rest, base, "nothing but the type ladder changed");
+        rest.control.button_text = base.control.button_text;
+        assert_eq!(
+            rest, base,
+            "nothing but the type ladder and the label that follows it changed"
+        );
     }
 
     #[test]
@@ -1508,5 +1605,83 @@ mod tests {
             ..MaterialStyle::default()
         });
         assert_eq!(t.piece_pressed.3, 1.0);
+    }
+
+    fn ladder(t: &TypeScale) -> [f32; 9] {
+        [
+            t.mini,
+            t.caption,
+            t.row_secondary,
+            t.body,
+            t.row_title,
+            t.title,
+            t.header_collapsed,
+            t.header_expanded,
+            t.display,
+        ]
+    }
+
+    #[test]
+    fn shell_theme_is_unchanged() {
+        let t = Theme::with_material(&MaterialStyle::default());
+        assert_eq!(
+            ladder(&t.type_scale),
+            [10.0, 11.0, 12.0, 13.0, 15.0, 17.0, 20.0, 30.0, 34.0]
+        );
+        assert_eq!(
+            t.weights,
+            TextWeights {
+                body: 500,
+                title: 500,
+                label: 500,
+                label_tracking_em: 0.0
+            }
+        );
+        assert_eq!(
+            t.control,
+            ControlMetrics {
+                capsule_height: 32.0,
+                button_padding: 14.0,
+                button_text: 12.0,
+                cancel_plate: false
+            }
+        );
+    }
+
+    #[test]
+    fn window_theme_has_the_window_ladder() {
+        let t = Theme::for_window(&MaterialStyle::default());
+        assert_eq!(
+            ladder(&t.type_scale),
+            [11.0, 12.0, 13.0, 14.0, 16.0, 20.0, 22.0, 30.0, 34.0]
+        );
+        assert_eq!(
+            t.weights,
+            TextWeights {
+                body: 500,
+                title: 600,
+                label: 650,
+                label_tracking_em: 0.05
+            }
+        );
+        assert_eq!(
+            t.control,
+            ControlMetrics {
+                capsule_height: 36.0,
+                button_padding: 18.0,
+                button_text: 14.0,
+                cancel_plate: true
+            }
+        );
+    }
+
+    #[test]
+    fn window_ladder_follows_text_scale() {
+        let t = Theme::for_window(&MaterialStyle::default()).scaled(1.3);
+        assert_eq!((t.type_scale.body, t.type_scale.title), (18.0, 26.0));
+        assert_eq!(t.control.button_text, 18.0);
+        let again = t.scaled(1.0);
+        assert_eq!(again.type_scale.body, 14.0, "scaled never compounds");
+        assert_eq!(again.control.button_text, 14.0);
     }
 }

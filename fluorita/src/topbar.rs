@@ -5,6 +5,7 @@
 use celestina_app::{
     controls::{icon_button, Label},
     nav::{self, NavMode},
+    topbar::{status_line, top_bar},
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
@@ -12,14 +13,12 @@ use celestina_tokens::generated::{icon, size, spacing};
 use celestina_ui::{view, FieldId, Key, View};
 use taffy::{AlignItems, LengthPercentage};
 
-use crate::{copy, library::Library};
+use crate::{copy, library::Library, sidebar::PREFIX};
 
 /// The search pill: 220 by 32. Token candidates.
 const PILL_WIDTH: f32 = 220.0;
 const PILL_HEIGHT: f32 = 32.0;
-/// The brand's inset from the window margin, as the base bar's.
-const BRAND_INSET: f32 = 12.0;
-/// The gap between the title and the sentence, as the base bar's.
+/// The gap between a summary and its warning, as the base bar's title gap.
 const TITLE_GAP: f32 = 10.0;
 
 /// The search field's id in the window's tree.
@@ -65,70 +64,45 @@ fn pill(cx: &ViewCx<'_>) -> View {
 pub fn view(library: &Library, opened: bool, cx: &ViewCx<'_>) -> View {
     let mode = nav::mode(cx.size.0);
     let theme = cx.theme;
-    let mut name = view::row(Key::named("fluorita-brand")).width(nav::width(mode));
-    name.style.align_items = AlignItems::CENTER;
-    if mode == NavMode::List {
-        name.style.padding.left = LengthPercentage::length(size::WINDOW_MARGIN + BRAND_INSET);
-        let style = TextStyle {
-            size: theme.type_scale.body,
-            weight: Weight::Semibold,
-            tabular: false,
-            role: Role::TextLo,
-        };
-        name = name.child(view::text(
-            Key::named("fluorita-brand-name"),
-            copy::APP_NAME,
-            style,
-        ));
-    }
-    let title = TextStyle {
-        size: theme.type_scale.title,
-        weight: Weight::Semibold,
-        tabular: false,
-        role: Role::TextHi,
-    };
-    let line = TextStyle {
-        size: theme.type_scale.row_secondary,
-        weight: Weight::Regular,
-        tabular: false,
-        role: Role::TextLo,
-    };
-    let mut heading = view::row(Key::named("fluorita-heading"))
-        .gap(TITLE_GAP)
-        .child(view::text(
-            Key::named("fluorita-heading-title"),
-            library.selected_name().unwrap_or(copy::ALL),
-            title,
-        ));
-    heading.style.align_items = AlignItems::CENTER;
     let field = field_shown(cx.size.0, opened);
-    if !(mode == NavMode::Rail && field) {
+    let trailing = if mode == NavMode::Rail && field {
+        None
+    } else {
         let summary = library.summary();
         let (head, warning) = match summary.strip_suffix(copy::TRUNCATED) {
             Some(head) => (head.trim_end(), Some(copy::TRUNCATED)),
             None => (summary, None),
         };
-        heading = heading.child(view::text(Key::named("fluorita-summary"), head, line));
+        let mut line = view::row(Key::named("fluorita-summary"))
+            .gap(TITLE_GAP)
+            .child(status_line(theme, PREFIX, head));
         if let Some(warning) = warning {
             let style = TextStyle {
+                size: theme.type_scale.row_secondary,
+                weight: Weight::Regular,
+                tabular: false,
                 role: Role::Warning,
-                ..line
             };
-            heading = heading.child(view::text(
+            line = line.child(view::text(
                 Key::named("fluorita-summary-warning"),
                 warning,
                 style,
             ));
         }
-    }
+        line.style.align_items = AlignItems::CENTER;
+        Some(line)
+    };
+    let mut bar = top_bar(
+        theme,
+        PREFIX,
+        copy::APP_NAME,
+        library.selected_name().unwrap_or(copy::ALL),
+        trailing,
+        cx.size.0,
+    );
     let mut spacer = view::row(Key::named("fluorita-bar-space")).grow();
     spacer.style.align_items = AlignItems::CENTER;
-    let mut bar = view::row(Key::named("fluorita-topbar"))
-        .height(spacing::TOP_BAR_HEIGHT)
-        .child(name)
-        .child(heading)
-        .child(spacer);
-    bar = bar.child(if field {
+    bar = bar.child(spacer).child(if field {
         pill(cx)
     } else {
         icon_button(
@@ -139,7 +113,6 @@ pub fn view(library: &Library, opened: bool, cx: &ViewCx<'_>) -> View {
             cx,
         )
     });
-    bar.style.align_items = AlignItems::CENTER;
     bar.style.padding.right = LengthPercentage::length(size::WINDOW_MARGIN);
     bar
 }

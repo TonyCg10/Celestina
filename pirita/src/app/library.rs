@@ -189,12 +189,9 @@ fn tile(
     let play = cx.lit(tile_play_key(index));
     let mut cover = ui::cover(
         Key::indexed("pirita-tile-cover", index as u64),
-        &program.program.name,
         COVER,
         ui::COVER_CORNER,
-        true,
         covers.of(program.program, COVER, cx.scale),
-        cx,
     );
     if let Some(state) = card.badge {
         cover = cover.child(badge(index, state, cx));
@@ -233,7 +230,7 @@ fn tile(
         .child(cover)
         .child(ui::text(
             Key::indexed("pirita-tile-name", index as u64),
-            &program.program.name,
+            &celestina_app::nav::ellipsize(&program.program.name, COVER.0, scale.body),
             scale.body,
             Weight::Regular,
             Role::TextHi,

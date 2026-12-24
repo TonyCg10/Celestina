@@ -22,15 +22,15 @@ fn label(text: &str) -> View {
     )
 }
 
-fn row_stage(enabled: bool) -> Stage {
-    Stage::new(move |cx| row(key(), vec![label("Wi-Fi")], enabled, cx))
+fn row_stage(state: RowState) -> Stage {
+    Stage::new(move |cx| row(key(), vec![label("Wi-Fi")], state, cx))
 }
 
 #[test]
 fn section_label_is_the_faint_upper_case_mini_text() {
     let stage = || Stage::new(|cx| section_label(Key::named("label"), "Network", cx));
-    // The mini size at text scale 1 and at 1.3.
-    for (mut bench, size) in [(Bench::new(stage()), 10.0), (Bench::larger(stage()), 13.0)] {
+    // The window's mini size at text scale 1 and at 1.3.
+    for (mut bench, size) in [(Bench::new(stage()), 11.0), (Bench::larger(stage()), 14.0)] {
         bench.frame();
         let text = &bench.view().children[0];
         match &text.kind {
@@ -38,14 +38,14 @@ fn section_label_is_the_faint_upper_case_mini_text() {
                 assert_eq!(text, "NETWORK");
                 assert_eq!(
                     (style.role, style.weight, style.size),
-                    (Role::TextFaint, Weight::Semibold, size)
+                    (Role::TextFaint, Weight::Label, size)
                 );
             }
             other => panic!("not text: {other:?}"),
         }
         // The text itself starts at the inset: a text's own padding would
         // not move it.
-        assert_eq!(bench.rect(text.key).x, spacing::LG);
+        assert_eq!(bench.rect(text.key).x, 16.0);
     }
 }
 
@@ -131,7 +131,10 @@ fn card_is_a_level_one_surface_with_its_hairline() {
 
 #[test]
 fn row_has_the_token_height() {
-    for mut bench in [Bench::new(row_stage(true)), Bench::larger(row_stage(true))] {
+    for mut bench in [
+        Bench::new(row_stage(RowState::Control)),
+        Bench::larger(row_stage(RowState::Control)),
+    ] {
         bench.frame();
         let rect = bench.rect(key());
         assert_eq!(rect.h, spacing::ROW_HEIGHT);
@@ -144,14 +147,14 @@ fn row_has_the_token_height() {
 #[test]
 fn a_row_is_taller_when_its_content_is() {
     let bench = Bench::new(Stage::new(|cx| {
-        row(key(), vec![label("a").height(80.0)], true, cx)
+        row(key(), vec![label("a").height(80.0)], RowState::Control, cx)
     }));
     assert_eq!(bench.rect(key()).h, 80.0);
 }
 
 #[test]
 fn row_reports_hover_and_press() {
-    let mut bench = Bench::new(row_stage(true));
+    let mut bench = Bench::new(row_stage(RowState::Control));
     let id = bench.tree().node_by_key(key()).expect("the row");
     assert_eq!(bench.tree().box_roles(id), (None, None));
     bench.hover(key());
@@ -165,7 +168,7 @@ fn row_reports_hover_and_press() {
 
 #[test]
 fn row_is_reachable_and_activated_from_the_keyboard() {
-    let mut bench = Bench::new(row_stage(true));
+    let mut bench = Bench::new(row_stage(RowState::Control));
     bench.tab();
     assert_eq!(bench.focused(), Some(key()));
     bench.key(XKB_KEY_RETURN);
@@ -178,7 +181,7 @@ fn row_is_reachable_and_activated_from_the_keyboard() {
 
 #[test]
 fn row_disabled_takes_no_input_and_no_focus() {
-    let mut bench = Bench::new(row_stage(false));
+    let mut bench = Bench::new(row_stage(RowState::Disabled));
     let view = bench.view_of(key()).expect("the row");
     assert!(!view.interactive && !view.focusable);
     assert_eq!(view.opacity, opacity::DISABLED_CONTENT);
@@ -194,9 +197,91 @@ fn row_disabled_takes_no_input_and_no_focus() {
 
 #[test]
 fn row_does_not_animate_under_reduced_motion() {
-    let mut bench = Bench::reduced(row_stage(true));
+    let mut bench = Bench::reduced(row_stage(RowState::Control));
     bench.hover(key());
     bench.press(key());
     bench.leave();
     assert!(!bench.is_animating());
+}
+
+#[test]
+fn section_label_sits_at_the_row_text() {
+    let mut bench = Bench::new(Stage::new(|cx| {
+        section_label(Key::named("label"), "Net", cx)
+    }));
+    bench.frame();
+    let label = bench.view();
+    assert_eq!(
+        label.style.padding.left,
+        taffy::LengthPercentage::length(16.0)
+    );
+    assert_eq!(
+        label.style.padding.bottom,
+        taffy::LengthPercentage::length(8.0)
+    );
+    let ViewKind::Text { style, .. } = &label.children[0].kind else {
+        panic!("not text");
+    };
+    assert_eq!(style.weight, Weight::Label);
+}
+
+#[test]
+fn section_spaces_24_from_the_previous() {
+    let mut bench = Bench::new(Stage::new(|cx| {
+        view::col(Key::named("root"))
+            .child(first_section(
+                Key::named("a"),
+                "A",
+                card(Key::named("card-a"), vec![label("a")], cx),
+                cx,
+            ))
+            .child(section(
+                Key::named("b"),
+                "B",
+                card(Key::named("card-b"), vec![label("b")], cx),
+                cx,
+            ))
+    }));
+    bench.frame();
+    let (a, b) = (bench.rect(Key::named("a")), bench.rect(Key::named("b")));
+    assert_eq!(
+        a.y,
+        bench.rect(Key::named("root")).y,
+        "the first has no gap"
+    );
+    assert_eq!(b.y - (a.y + a.h), 24.0);
+}
+
+#[test]
+fn static_row_is_full_ink_and_not_focusable() {
+    let mut bench = Bench::new(row_stage(RowState::Static));
+    let view = bench.view_of(key()).expect("the row");
+    assert!(!view.interactive && !view.focusable);
+    assert_eq!(view.opacity, 1.0);
+    bench.tab();
+    assert_eq!(bench.focused(), None);
+}
+
+#[test]
+fn disabled_row_is_dimmed() {
+    let bench = Bench::new(row_stage(RowState::Disabled));
+    assert_eq!(
+        bench.view_of(key()).expect("the row").opacity,
+        opacity::DISABLED_CONTENT
+    );
+}
+
+#[test]
+fn row_grows_with_larger_text() {
+    let mut bench = Bench::larger(Stage::new(|cx| {
+        row(
+            key(),
+            vec![view::col(Key::named("two"))
+                .children([label("one").height(26.0), label("two").height(26.0)])],
+            RowState::Control,
+            cx,
+        )
+    }));
+    bench.frame();
+    assert!(bench.rect(key()).h >= 52.0);
 }

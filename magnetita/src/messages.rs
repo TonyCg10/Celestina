@@ -1,5 +1,6 @@
 //! Mensajes: the phone's conversations and one thread with its composer.
 
+use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
         button, icon_button, row, section_label, segment_key, segmented, text_field, ButtonKind,
@@ -17,7 +18,7 @@ use magnetita_client::{
 use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
 
 use crate::{
-    app::{column_width, Message as AppMessage, Workers},
+    app::{Message as AppMessage, Workers},
     contacts::{avatar, Arrival, Contacts, ContactsRead, Face, AVATAR},
     copy,
     inbox::{self, Clock, Entry, Row, Tab},
@@ -337,7 +338,8 @@ impl MessagesPage {
         };
         // A view has no text measure: what each line may take is worked out
         // from the column and cut with an ellipsis.
-        let words_room = column_width(cx.size.0) - 2.0 * spacing::SM - AVATAR - spacing::MD;
+        let words_room =
+            crate::app::list_width(cx.size.0) - 2.0 * spacing::SM - AVATAR - spacing::MD;
         let tag_room = if row_info.tag.is_empty() {
             0.0
         } else {
@@ -419,7 +421,7 @@ impl MessagesPage {
         let mut node = row(
             keys::row(index),
             vec![self.avatar_of(at, row_info, cx), words],
-            true,
+            RowState::Control,
             cx,
         )
         .label(copy_row_label(conversation, row_info));
@@ -446,7 +448,7 @@ impl MessagesPage {
     }
 
     fn thread_view(&self, open: &Open, cx: &ViewCx<'_>) -> View {
-        let bubble_width = column_width(cx.size.0) * BUBBLE_SHARE - 2.0 * spacing::MD;
+        let bubble_width = crate::app::list_width(cx.size.0) * BUBBLE_SHARE - 2.0 * spacing::MD;
         let mut thread = view::col(Key::named("magnetita-thread")).gap(spacing::XS);
         thread.style.size.width = Dimension::percent(1.0);
         let mut previous: Option<&Message> = None;
@@ -608,16 +610,8 @@ fn bubble(
     line.child(body)
 }
 
-impl Page for MessagesPage {
-    fn pin_end(&mut self) -> bool {
-        std::mem::take(&mut self.pinned)
-    }
-
-    fn pin_start(&mut self) -> bool {
-        std::mem::take(&mut self.top)
-    }
-
-    fn view(&self, cx: &ViewCx<'_>) -> View {
+impl MessagesPage {
+    fn list_view(&self, cx: &ViewCx<'_>) -> View {
         if let Some(open) = &self.open {
             return self.thread_view(open, cx);
         }
@@ -667,6 +661,20 @@ impl Page for MessagesPage {
             (Some(_), None) => {}
         }
         list
+    }
+}
+
+impl Page for MessagesPage {
+    fn pin_end(&mut self) -> bool {
+        std::mem::take(&mut self.pinned)
+    }
+
+    fn pin_start(&mut self) -> bool {
+        std::mem::take(&mut self.top)
+    }
+
+    fn view(&self, cx: &ViewCx<'_>) -> View {
+        crate::app::single(self.list_view(cx), cx.size.0)
     }
 
     fn header(&self, cx: &ViewCx<'_>) -> Option<(View, f32)> {

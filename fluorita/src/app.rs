@@ -1518,7 +1518,11 @@ impl Fluorita {
         main.style.padding.left = LengthPercentage::length(spacing::SM);
         let body = view::row(Key::named("fluorita-body"))
             .height(layout.body_height)
-            .child(sidebar::view(&self.library, cx, layout.body_height))
+            .child(
+                view::col(Key::named("fluorita-side"))
+                    .size(layout.side_width, layout.body_height)
+                    .child(sidebar::view(&self.library, cx).grow()),
+            )
             .child(main);
         let mut root = view::col(Key::named("fluorita-root"))
             .size(cx.size.0, cx.size.1)

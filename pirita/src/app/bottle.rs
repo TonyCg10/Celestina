@@ -1,12 +1,13 @@
 //! A bottle's page: its programs with what each changes, its runner and
 //! Wayland rows, its dependencies and the progress of an install.
 
+use celestina_app::controls::RowState;
 use std::path::PathBuf;
 
 use celestina_app::{
     controls::{
-        button, button_with_icon, card, check_capsule_mark, icon_button, row, section_label,
-        select, ButtonKind, Label,
+        button, card, check_capsule_mark, first_section, icon_button, row, section, select,
+        ButtonKind, Label,
     },
     ViewCx,
 };
@@ -17,7 +18,7 @@ use celestina_ui::{view, Key, View};
 use super::{
     covers::Covers,
     deps::verb_of_bottles_name,
-    program::{self, bottle_summary, COLUMN_WIDTH},
+    program::{self, bottle_summary},
     state::{Entry, ProgramRef},
     ui,
 };
@@ -138,12 +139,9 @@ fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: 
         vec![
             ui::cover(
                 Key::indexed("pirita-bottle-thumb", index as u64),
-                &program.program.name,
                 THUMB,
                 ui::COVER_CORNER,
-                false,
                 covers.of(program.program, THUMB, cx.scale),
-                cx,
             ),
             ui::title_over_detail(
                 "pirita-bottle-prog",
@@ -160,7 +158,7 @@ fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: 
                 cx,
             ),
         ],
-        true,
+        RowState::Control,
         cx,
     )
 }
@@ -188,7 +186,11 @@ fn isolation_row(
             ui::title_over_detail_in("pirita-bottle-iso", index, title, detail, role, cx),
             end,
         ],
-        pressable,
+        if pressable {
+            RowState::Control
+        } else {
+            RowState::Static
+        },
         cx,
     )
 }
@@ -282,6 +284,8 @@ pub struct BottleData<'a> {
     /// A dependency install runs in some bottle.
     pub installing: bool,
     pub covers: &'a Covers,
+    /// The room right of the page's left edge, for [`celestina_app::page::cards`].
+    pub content_width: f32,
 }
 
 /// The page of one bottle.
@@ -317,7 +321,7 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
                 ui::title_over_detail("pirita-bottle-runner", 0, copy::ROW_RUNNER, "", cx),
                 select(runner_select_key(), &base.runner.0, true, cx),
             ],
-            true,
+            RowState::Control,
             cx,
         ),
         row(
@@ -332,7 +336,7 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
                     cx,
                 ),
             ],
-            true,
+            RowState::Control,
             cx,
         ),
     ];
@@ -364,21 +368,58 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
                 )),
         ));
     }
-    if titles.is_empty() {
-        deps.push(
-            ui::middle(
-                view::row(Key::named("pirita-bottle-nodeps"))
-                    .height(spacing::ROW_HEIGHT)
-                    .padding_xy(spacing::SM, 0.0),
-            )
-            .child(ui::text(
-                Key::named("pirita-bottle-nodeps-text"),
-                copy::NO_DEPS,
-                cx.theme.type_scale.row_secondary,
-                Weight::Regular,
-                Role::TextLo,
-            )),
-        );
+    deps.push(deps_row(cx, data, &titles));
+    let programs_rows = programs.len();
+    let sections = vec![
+        (
+            first_section(
+                Key::named("pirita-bottle-programs"),
+                copy::PROGRAMS,
+                card(Key::named("pirita-bottle-programs-card"), programs, cx),
+                cx,
+            ),
+            programs_rows,
+        ),
+        (
+            section(
+                Key::named("pirita-bottle-launch"),
+                copy::LAUNCH,
+                card(Key::named("pirita-bottle-launch-card"), launch, cx),
+                cx,
+            ),
+            2,
+        ),
+        (
+            section(
+                Key::named("pirita-bottle-isolation"),
+                copy::ISOLATION,
+                card(
+                    Key::named("pirita-bottle-isolation-card"),
+                    isolation_rows(cx, data.entry),
+                    cx,
+                ),
+                cx,
+            ),
+            3,
+        ),
+        (
+            section(
+                Key::named("pirita-bottle-deps"),
+                copy::DEPENDENCIES,
+                card(Key::named("pirita-bottle-deps-card"), deps, cx),
+                cx,
+            ),
+            1 + usize::from(data.install.is_some()),
+        ),
+    ];
+    celestina_app::page::cards("pirita", data.content_width, sections)
+}
+
+/// The summary of the dependencies, with the install button at its end. The
+/// second line says why the button is off when it is.
+fn deps_row(cx: &ViewCx<'_>, data: &BottleData<'_>, titles: &[String]) -> View {
+    let (title, detail) = if titles.is_empty() {
+        (copy::NO_DEPS.to_owned(), String::new())
     } else {
         let shown = titles
             .iter()
@@ -391,81 +432,35 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
         } else {
             shown
         };
-        deps.push(ui::middle(
-            view::row(Key::named("pirita-bottle-installed"))
-                .padding_xy(spacing::SM, 0.0)
-                .gap(spacing::MD)
-                .height(spacing::ROW_HEIGHT)
-                .child(ui::title_over_detail(
-                    "pirita-bottle-installed",
-                    0,
-                    &shown,
-                    &copy::installed_count(titles.len()),
-                    cx,
-                )),
-        ));
+        (shown, copy::installed_count(titles.len()))
+    };
+    let why = deps_reason(data.tools_ready, data.installing);
+    let detail = why.map_or(detail, str::to_owned);
+    row(
+        Key::named("pirita-bottle-installed"),
+        vec![
+            ui::title_over_detail("pirita-bottle-installed", 0, &title, &detail, cx),
+            button(
+                deps_button_key(),
+                copy::INSTALL,
+                ButtonKind::Normal,
+                why.is_none(),
+                cx,
+            ),
+        ],
+        RowState::Static,
+        cx,
+    )
+}
+
+/// Why dependencies cannot be installed now: what `tools_ready` and
+/// `installing` stand for in the window, as words.
+pub fn deps_reason(tools_ready: bool, installing: bool) -> Option<&'static str> {
+    if !tools_ready {
+        Some(copy::DEPS_NEED_TOOLS)
+    } else if installing {
+        Some(copy::DEPS_BUSY)
+    } else {
+        None
     }
-    view::col(Key::named("pirita-bottle-column"))
-        .width(COLUMN_WIDTH)
-        .gap(spacing::MD)
-        .child(
-            view::col(Key::named("pirita-bottle-programs-plate"))
-                .gap(spacing::XS)
-                .child(section_label(
-                    Key::named("pirita-bottle-programs-label"),
-                    copy::PROGRAMS,
-                    cx,
-                ))
-                .child(card(
-                    Key::named("pirita-bottle-programs-card"),
-                    programs,
-                    cx,
-                )),
-        )
-        .child(
-            view::col(Key::named("pirita-bottle-launch-plate"))
-                .gap(spacing::XS)
-                .child(section_label(
-                    Key::named("pirita-bottle-launch-label"),
-                    &copy::LAUNCH.to_uppercase(),
-                    cx,
-                ))
-                .child(card(Key::named("pirita-bottle-launch-card"), launch, cx)),
-        )
-        .child(
-            view::col(Key::named("pirita-bottle-isolation-plate"))
-                .gap(spacing::XS)
-                .child(section_label(
-                    Key::named("pirita-bottle-isolation-label"),
-                    copy::ISOLATION,
-                    cx,
-                ))
-                .child(card(
-                    Key::named("pirita-bottle-isolation-card"),
-                    isolation_rows(cx, data.entry),
-                    cx,
-                )),
-        )
-        .child(
-            view::col(Key::named("pirita-bottle-deps-plate"))
-                .gap(spacing::XS)
-                .child(
-                    ui::middle(view::row(Key::named("pirita-bottle-deps-head")))
-                        .child(section_label(
-                            Key::named("pirita-bottle-deps-label"),
-                            copy::DEPENDENCIES,
-                            cx,
-                        ))
-                        .child(view::row(Key::named("pirita-bottle-deps-gap")).grow())
-                        .child(button_with_icon(
-                            deps_button_key(),
-                            "package",
-                            copy::INSTALL_DEPS,
-                            ButtonKind::Normal,
-                            data.tools_ready && !data.installing,
-                            cx,
-                        )),
-                )
-                .child(card(Key::named("pirita-bottle-deps-card"), deps, cx)),
-        )
 }

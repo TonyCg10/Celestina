@@ -5,23 +5,21 @@ use celestina_app::nav::Section as _;
 use std::{io, sync::Arc, time::Duration};
 
 use celestina_app::{
-    nav, scroll_area, topbar,
+    nav, page, scroll_area, topbar,
     worker::{spawn_holding, Delivery, Posts},
     App, AppCx, ImageCx, Key, RawInput, ScrollState, Sender, Shortcut, TickCx, UiEvent, VideoCx,
     View, ViewCx, WindowId, WindowOptions, DROP_URI_LIST,
 };
-use celestina_paint::{IconThemes, Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{control, radius, size, spacing};
+use celestina_paint::{IconThemes, Theme};
+use celestina_tokens::generated::{control, size, spacing};
 use celestina_ui::view;
 use magnetita_client::lifecycle::{Owned, Reload};
-use taffy::{AlignItems, Dimension, LengthPercentage};
 
 use crate::{
     adb_pair::{self, AdbHandle},
     calls::CallsPage,
     copy,
     devices::DevicesPage,
-    look::ellipsize,
     messages::MessagesPage,
     mirror::{Mirror, MirrorMessage},
     section::{Cx, Page, PageMessage, Section},
@@ -505,8 +503,8 @@ impl Magnetita {
 
     /// The whole window for `size`, with `page` as the content of the
     /// selected section, `header` fixed above it and `trailing` after the
-    /// title in the top bar. The
-    /// page scrolls in a column of at most [`control::CONTENT_COLUMN_MAX`].
+    /// title in the top bar. The page builds its own cards
+    /// ([`celestina_app::page::cards`]); the header keeps their left line.
     pub fn frame(
         &self,
         theme: &Theme,
@@ -518,54 +516,33 @@ impl Magnetita {
         let mode = nav::mode(size.0);
         let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
         let main_width = (size.0 - nav::width(mode)).max(0.0);
-        // The page column, centred with the window's margins.
-        let column = |wrap: &'static str, inner: &'static str, content: View, bottom: f32| {
-            let mut column = view::col(Key::named(inner))
-                .gap(spacing::CARD_GAP)
-                .child(content);
-            column.style.size.width = Dimension::length(column_width(size.0));
-            let mut wrap = view::col(Key::named(wrap))
-                .width(main_width)
-                .padding_sides(0.0, size::WINDOW_MARGIN, bottom)
-                .child(column);
-            wrap.style.padding.left = LengthPercentage::length(spacing::SM);
-            wrap.style.align_items = AlignItems::CENTER;
-            wrap
-        };
         let mut main = view::col(main_key()).size(main_width, body_height);
         let mut scrolled = body_height;
         if let Some((header, height)) = header {
             let height = height + spacing::CARD_GAP;
             scrolled = (scrolled - height).max(0.0);
             main = main.child(
-                column(
-                    "magnetita-head-wrap",
-                    "magnetita-head",
-                    header,
-                    spacing::CARD_GAP,
-                )
-                .height(height),
+                view::col(Key::named("magnetita-head"))
+                    .width(main_width)
+                    .height(height)
+                    .child(single(header, size.0)),
             );
         }
-        let wrap = column(
-            "magnetita-column-wrap",
-            "magnetita-column",
-            nav::section_page(PREFIX, self.section.index(), page),
-            size::WINDOW_MARGIN,
-        );
+        // The scroll area lays its content out against the root's width, not
+        // its parent's: the width is stated.
+        let wrap = view::col(Key::named("magnetita-column"))
+            .width(main_width)
+            .padding_sides(0.0, 0.0, size::WINDOW_MARGIN)
+            .child(nav::section_page(PREFIX, self.section.index(), page));
         let main = main.child(scroll_area(scroll_key(), &self.scroll, scrolled, wrap));
-        let side = view::col(Key::named("magnetita-side"))
-            .size(nav::width(mode), body_height)
-            .child(nav::side_list_with_badges(
-                theme,
-                PREFIX,
-                &Section::ALL,
-                self.section,
-                size.0,
-                |section| self.pages[section.index()].badge(),
-            ))
-            .child(view::col(Key::named("magnetita-side-space")).grow())
-            .child(foot_line(theme, &self.link, mode));
+        let side = nav::side_list_with_badges(
+            theme,
+            PREFIX,
+            &Section::ALL,
+            self.section,
+            size.0,
+            |section| self.pages[section.index()].badge(),
+        );
         let body = view::row(Key::named("magnetita-body"))
             .height(body_height)
             .child(side)
@@ -577,18 +554,86 @@ impl Magnetita {
                 PREFIX,
                 copy::APP_NAME,
                 self.section.title(),
-                trailing,
+                self.bar_trailing(theme, trailing, size.0),
                 size.0,
             ))
             .child(body)
     }
+
+    /// What follows the title: the service's state when the daemon is not
+    /// there, then the page's own control.
+    fn bar_trailing(&self, theme: &Theme, page: Option<View>, window_width: f32) -> Option<View> {
+        let status = service_line(&self.link).map(|line| {
+            // The bar shares its width with the title and the page's control.
+            let mode = nav::mode(window_width);
+            let share = if mode == nav::NavMode::Rail {
+                STATUS_SHARE_RAIL
+            } else {
+                STATUS_SHARE
+            };
+            let room = (window_width - nav::width(mode)) * share;
+            let line = nav::ellipsize(&line, room, theme.type_scale.row_secondary);
+            topbar::status_line(theme, PREFIX, &line)
+        });
+        match (status, page) {
+            (Some(status), Some(page)) => Some(
+                view::row(Key::named("magnetita-bar-trailing"))
+                    .gap(spacing::MD)
+                    .child(status)
+                    .child(page),
+            ),
+            (status, page) => status.or(page),
+        }
+    }
 }
 
-/// How wide the page column is in a window `window_width` wide.
-pub fn column_width(window_width: f32) -> f32 {
-    let room =
-        window_width - nav::width(nav::mode(window_width)) - spacing::SM - size::WINDOW_MARGIN;
-    room.clamp(0.0, control::CONTENT_COLUMN_MAX)
+/// The share of the room right of the nav the bar's status line may take, in
+/// the list mode and in the rail (a narrow window also holds the page's control).
+const STATUS_SHARE: f32 = 0.3;
+const STATUS_SHARE_RAIL: f32 = 0.2;
+
+/// What the bar says of the service and the phones: nothing before the first
+/// answer, that the service is not there, or who is connected.
+pub fn service_line(link: &Link) -> Option<String> {
+    match link {
+        Link::Waiting => None,
+        Link::Down(_) => Some(copy::SERVICE_UNAVAILABLE.to_owned()),
+        Link::Up(devices) => Some(match link.connected() {
+            0 => copy::NONE_CONNECTED.to_owned(),
+            1 => devices
+                .iter()
+                .find(|device| device.connected)
+                .map_or_else(|| copy::connected_line(1), |device| device.name.clone()),
+            count => copy::connected_line(count),
+        }),
+    }
+}
+
+/// The room a page has right of its left edge in a window `window_width`
+/// wide, less the window margin on the right.
+pub fn content_width(window_width: f32) -> f32 {
+    (window_width - page::content_start(window_width) - size::WINDOW_MARGIN).max(0.0)
+}
+
+/// How wide a card is on a page of several, in a window `window_width` wide:
+/// the column's width, one or two.
+pub fn card_width(window_width: f32) -> f32 {
+    let room = content_width(window_width);
+    if room >= control::CONTENT_COLUMNS_FROM {
+        ((room - control::CONTENT_COLUMN_GAP) / 2.0).min(control::CONTENT_COLUMN_MAX)
+    } else {
+        room.min(control::CONTENT_COLUMN_MAX)
+    }
+}
+
+/// How wide a page that is always one column is (a list, a thread).
+pub fn list_width(window_width: f32) -> f32 {
+    content_width(window_width).min(control::CONTENT_COLUMN_MAX)
+}
+
+/// `content` as the only card of its page: one column at every width.
+pub fn single(content: View, window_width: f32) -> View {
+    page::cards("magnetita", content_width(window_width), vec![(content, 1)])
 }
 
 /// Ticks a thread's end is followed for after it grew.
@@ -612,77 +657,6 @@ fn page_of(section: Section, workers: &Workers) -> Box<dyn Page> {
 /// The key of the area a page fills.
 pub fn main_key() -> Key {
     Key::named("magnetita-main")
-}
-
-/// The key of the foot line's text.
-pub fn foot_text_key() -> Key {
-    Key::named("magnetita-foot-text")
-}
-
-/// The plate under the side list: a dot and the phone's name (the count
-/// when several are connected), or that none is or that the service is not
-/// there. The rail shows the dot alone.
-fn foot_line(theme: &Theme, link: &Link, mode: nav::NavMode) -> View {
-    let (role, text) = match link {
-        Link::Waiting => (Role::TextLo, None),
-        Link::Down(_) => (Role::Danger, Some(copy::SERVICE_DOWN.to_owned())),
-        Link::Up(devices) => match link.connected() {
-            0 => (Role::TextLo, Some(copy::NONE_CONNECTED.to_owned())),
-            1 => (
-                Role::Success,
-                devices
-                    .iter()
-                    .find(|device| device.connected)
-                    .map(|device| device.name.clone()),
-            ),
-            count => (Role::Success, Some(copy::connected_line(count))),
-        },
-    };
-    let dot = view::col(Key::named("magnetita-foot-dot"))
-        .size(
-            control::STATUS_INDICATOR_SIZE,
-            control::STATUS_INDICATOR_SIZE,
-        )
-        .radius(radius::PILL)
-        .fill(role);
-    let mut plate = view::row(Key::named("magnetita-foot"))
-        .gap(spacing::SM)
-        .padding_xy(spacing::SM, spacing::MD)
-        .radius(theme.radius_lg)
-        .fill(Role::Card)
-        .glass_plate()
-        .child(dot);
-    plate.style.align_items = AlignItems::CENTER;
-    let plate = match (mode, text) {
-        (nav::NavMode::List, Some(text)) => {
-            let size = theme.type_scale.row_secondary;
-            let room =
-                nav::width(mode) - 4.0 * spacing::SM - control::STATUS_INDICATOR_SIZE - spacing::SM;
-            plate.child(view::text(
-                foot_text_key(),
-                &ellipsize(&text, room, size),
-                TextStyle {
-                    size,
-                    weight: Weight::Regular,
-                    tabular: false,
-                    role: Role::TextLo,
-                },
-            ))
-        }
-        (nav::NavMode::Rail, Some(text)) => plate.label(text),
-        (_, None) => plate,
-    };
-    // The inset under the plate is the window's margin.
-    let mut foot = view::col(Key::named("magnetita-foot-inset")).padding_sides(
-        0.0,
-        spacing::SM,
-        size::WINDOW_MARGIN,
-    );
-    // Under the list's plate: off the left edge by the same margin, flush with its right edge.
-    foot.style.padding.left = LengthPercentage::length(size::WINDOW_MARGIN);
-    foot.style.padding.right = LengthPercentage::length(0.0);
-    foot.style.size.width = Dimension::length(nav::width(mode));
-    foot.child(plate)
 }
 
 impl App for Magnetita {

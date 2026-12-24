@@ -1,5 +1,6 @@
 //! The "Carpetas que ve" dialog: a program's or a bottle's folders, with the refusal of a folder the sandbox must not share.
 
+use celestina_app::controls::RowState;
 use std::path::{Path, PathBuf};
 
 use celestina_app::{
@@ -282,7 +283,11 @@ pub fn modal(cx: &ViewCx<'_>, dialog: &Dialog) -> View {
                 Role::TextHi,
             ),
         ],
-        dialog.own.len() < MAX_OWN,
+        if dialog.own.len() < MAX_OWN {
+            RowState::Control
+        } else {
+            RowState::Disabled
+        },
         cx,
     ));
     if let Some((path, reason)) = &dialog.refused {

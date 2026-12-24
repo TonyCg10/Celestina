@@ -1,40 +1,46 @@
 //! The side list: connected devices, then the ones without a connection,
-//! each with its glyph, name and battery, and the add-device row at the
-//! foot. Its own view: `nav::side_list` rows have no trailing value.
+//! on the shared `nav` list; each row has its glyph, name and battery, and
+//! the add-device button is the card's footer.
 
-use celestina_app::{controls::section_label, ViewCx};
-use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{border, icon, size, spacing};
-use celestina_ui::{view, Key, Plate, View};
-use taffy::{LengthPercentageAuto, Position};
+use celestina_app::{
+    controls::{button_with_icon, icon_button, ButtonKind, Label},
+    nav::{self, Detail, NavEntry, NavMode},
+    ViewCx,
+};
+use celestina_ui::{Key, View};
 use turmalina_core::{Device, DeviceId};
 
 use crate::{
     copy,
-    look::{self, LOW_BATTERY, SIDE_WIDTH},
+    look::{self, LOW_BATTERY},
 };
 
 /// The prefix of this window's keys.
-const PREFIX: &str = "turmalina";
-
-/// The key of `id`'s row.
-pub fn row_key(id: &DeviceId) -> Key {
-    Key::named(&format!("{PREFIX}-side-{id}"))
-}
-
-/// The key of `id`'s battery value.
-pub fn battery_key(id: &DeviceId) -> Key {
-    Key::named(&format!("{PREFIX}-side-battery-{id}"))
-}
+pub const PREFIX: &str = "turmalina";
 
 /// The key of the foot row.
 pub fn add_key() -> Key {
     Key::named("turmalina-side-add")
 }
 
+/// The key of `id`'s row, if the list shows it.
+pub fn row_key(devices: &[Device], id: &DeviceId) -> Option<Key> {
+    let at = order(devices).iter().position(|device| &device.id == id)?;
+    Some(nav::item_key_at(PREFIX, at))
+}
+
+/// The key of `id`'s battery value, if the list shows it.
+pub fn battery_key(devices: &[Device], id: &DeviceId) -> Option<Key> {
+    let at = order(devices).iter().position(|device| &device.id == id)?;
+    Some(nav::detail_key_at(PREFIX, at))
+}
+
 /// The device whose row is keyed `key`.
 pub fn device_of(devices: &[Device], key: Key) -> Option<&Device> {
-    devices.iter().find(|device| row_key(&device.id) == key)
+    order(devices)
+        .into_iter()
+        .enumerate()
+        .find_map(|(at, device)| (nav::item_key_at(PREFIX, at) == key).then_some(device))
 }
 
 /// The devices as the list shows them: connected first, then the rest, each
@@ -55,141 +61,65 @@ pub const fn is_low(percent: u8) -> bool {
     percent <= LOW_BATTERY
 }
 
-/// The list's plate for a body `height` tall, with `selected` lit.
+/// The list for `devices`, `selected` lit, in a window `window_width` wide.
 pub fn view(
     devices: &[Device],
     selected: Option<&DeviceId>,
-    adding: bool,
-    height: f32,
+    window_width: f32,
     cx: &ViewCx<'_>,
 ) -> View {
     let ordered = order(devices);
-    let mut plate = view::col(Key::named("turmalina-side-plate"))
-        .width(SIDE_WIDTH - size::WINDOW_MARGIN)
-        .fill(Role::Card)
-        .stroke(Role::HairlineCard)
-        .glass_plate()
-        .radius(cx.theme.radius_lg)
-        .gap(2.0)
-        .padding_sides(spacing::XS, spacing::SM, spacing::XS)
-        .grow();
-    plate.style.margin.left = LengthPercentageAuto::length(size::WINDOW_MARGIN);
-    plate.style.margin.bottom = LengthPercentageAuto::length(size::WINDOW_MARGIN);
-    let mut label_index = 0;
+    // Entries borrow their battery words, so those live for the build.
+    let details: Vec<Option<String>> = ordered
+        .iter()
+        .map(|device| battery_percent(device).map(copy::percent))
+        .collect();
+    let mut entries = Vec::with_capacity(ordered.len() + 2);
     let mut previous: Option<bool> = None;
-    for device in &ordered {
+    for (device, detail) in ordered.iter().zip(&details) {
         if previous != Some(device.connected) {
-            let words = if device.connected {
+            entries.push(NavEntry::Group(if device.connected {
                 copy::CONNECTED
             } else {
                 copy::OFFLINE
-            };
-            plate = plate.child(label(label_index, words, previous.is_some(), cx));
-            label_index += 1;
+            }));
             previous = Some(device.connected);
         }
-        plate = plate.child(device_row(device, selected == Some(&device.id), cx));
+        entries.push(NavEntry::Status {
+            icon: look::glyph(device),
+            title: &device.name,
+            detail: detail.as_deref().map(|text| Detail {
+                text,
+                warning: battery_percent(device).is_some_and(is_low),
+            }),
+            muted: !device.connected,
+        });
     }
-    plate = plate.child(view::col(Key::named("turmalina-side-space")).grow());
-    plate = plate.child(foot_row(adding, cx));
-    view::col(Key::named("turmalina-side"))
-        .size(SIDE_WIDTH, height)
-        .child(plate)
+    let at = selected
+        .and_then(|id| ordered.iter().position(|device| &device.id == id))
+        .unwrap_or(usize::MAX);
+    nav::side_list_entries(
+        cx.theme,
+        PREFIX,
+        &entries,
+        at,
+        window_width,
+        Some(footer(window_width, cx)),
+    )
 }
 
-fn label(index: u64, words: &str, gap_above: bool, cx: &ViewCx<'_>) -> View {
-    let mut label = section_label(Key::indexed("turmalina-side-label", index), words, cx);
-    if gap_above {
-        label.style.margin.top = LengthPercentageAuto::length(spacing::SM);
-    }
-    label
-}
-
-/// What a row's name may take: the plate less its insets, the row's padding,
-/// the glyph, the gaps and the battery value.
-fn name_room() -> f32 {
-    SIDE_WIDTH
-        - size::WINDOW_MARGIN
-        - 2.0 * spacing::SM
-        - 2.0 * spacing::MD
-        - icon::MD
-        - 2.0 * spacing::MD
-        - BATTERY_ROOM
-}
-
-/// What the battery text at the row's end takes ("100 %" at 12 px).
-const BATTERY_ROOM: f32 = 36.0;
-
-/// The size `look::ellipsize` estimates a name's glyphs at: Geist's names at
-/// the row's 15 px average about 8 px a character, which is 0.6 of this.
-const NAME_ESTIMATE: f32 = 13.5;
-
-fn row_frame(key: Key, glyph: &'static str, selected: bool, cx: &ViewCx<'_>) -> View {
-    let tint = if selected {
-        Role::AccentLink
+/// The add-device button: a capsule in the list, an icon button on the rail.
+fn footer(window_width: f32, cx: &ViewCx<'_>) -> View {
+    if nav::mode(window_width) == NavMode::Rail {
+        icon_button(add_key(), "plus", Label::new(copy::ADD_DEVICE), true, cx)
     } else {
-        Role::TextLo
-    };
-    let mut row = view::row(key)
-        .height(spacing::ROW_HEIGHT)
-        .radius(cx.theme.radius_md)
-        .padding_xy(spacing::MD, 0.0)
-        .gap(spacing::MD)
-        .plate(Plate::Piece)
-        .ring_outside(border::FOCUS)
-        .interactive()
-        .focusable()
-        .child(view::icon(Key::indexed(&format!("{key:?}"), 0), glyph, icon::MD).tint(tint));
-    if selected {
-        row = row.fill(Role::SurfaceSelected);
+        button_with_icon(
+            add_key(),
+            "plus",
+            copy::ADD_DEVICE,
+            ButtonKind::Normal,
+            true,
+            cx,
+        )
     }
-    row.style.position = Position::Relative;
-    look::middle(row)
-}
-
-fn device_row(device: &Device, selected: bool, cx: &ViewCx<'_>) -> View {
-    let key = row_key(&device.id);
-    let body = cx.theme.type_scale.row_title;
-    let weight = if selected {
-        Weight::Semibold
-    } else {
-        Weight::Regular
-    };
-    let mut row = row_frame(key, look::glyph(device), selected, cx).child(look::text(
-        Key::indexed(&format!("{key:?}"), 1),
-        &look::ellipsize(&device.name, name_room(), NAME_ESTIMATE),
-        body,
-        weight,
-        Role::TextHi,
-    ));
-    if let Some(percent) = battery_percent(device) {
-        let role = if is_low(percent) {
-            Role::Warning
-        } else {
-            Role::TextLo
-        };
-        row = row.child(look::at_end(look::text(
-            battery_key(&device.id),
-            &copy::percent(percent),
-            cx.theme.type_scale.row_secondary,
-            Weight::Regular,
-            role,
-        )));
-    }
-    if device.connected {
-        row
-    } else {
-        look::dimmed(row)
-    }
-}
-
-fn foot_row(selected: bool, cx: &ViewCx<'_>) -> View {
-    let body = cx.theme.type_scale.row_title;
-    row_frame(add_key(), "plus", selected, cx).child(look::text(
-        Key::named("turmalina-side-add-text"),
-        copy::ADD_DEVICE,
-        body,
-        Weight::Regular,
-        Role::TextHi,
-    ))
 }

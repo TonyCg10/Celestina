@@ -337,6 +337,36 @@ large = 1.15
 # The larger step.
 larger = 1.3
 
+# The ladder of an application window in logical px at text scale 1: one step
+# up from the shell's, so a window reads at a desk distance.
+[type.window]
+# The smallest label.
+mini = 11
+# Captions.
+caption = 12
+# A list row's subtitle.
+rowSecondary = 13
+# Dialog and body text.
+body = 14
+# A list row's title and dialog headings.
+rowTitle = 16
+# A page or dialog title.
+title = 20
+# The collapsed big header.
+headerCollapsed = 22
+# The expanded big header.
+headerExpanded = 30
+# Display text.
+display = 34
+# The window body weight (medium).
+weightBody = 500
+# The window title weight (semibold).
+weightTitle = 600
+# The window section-label weight, set with tracking.
+weightLabel = 650
+# The tracking of a section label, in em (0.6 px at 12).
+labelTrackingEm = 0.05
+
 # The spacing ladder in logical px (4-based).
 [spacing]
 # The extra-small step.
@@ -655,14 +685,46 @@ menuRowRadius = 14
 dialogWidth = 360
 # The Gaussian sigma of the blur under a modal dialog's scrim.
 modalBlurSigma = 6
-# The sidebar's width; Cuprita consumes it.
-sidebarWidth = 208
+# The sidebar's width; the apps' navigation consumes it.
+sidebarWidth = 232
 # The sidebar's width as an icon rail; Cuprita consumes it.
 sidebarRailWidth = 56
 # The window width under which the sidebar becomes a rail; Cuprita consumes it.
 sidebarCollapseBelow = 720
-# The content column's widest measure; Cuprita consumes it.
-contentColumnMax = 720
+# The content column's widest measure; Cuprita and Magnetita consume it.
+contentColumnMax = 760
+# The content width from which a page lays its cards in two columns.
+contentColumnsFrom = 1180
+# The gap between two content columns.
+contentColumnGap = 24
+# A capsule button's height in an application window.
+windowCapsuleButtonHeight = 36
+# A button's horizontal padding in an application window.
+windowButtonPaddingHorizontal = 18
+# A section label's inset from the card edge.
+sectionLabelInset = 16
+# The gap under a section label.
+sectionLabelGapBelow = 8
+# The gap between two sections.
+sectionGap = 24
+# The space above a navigation group label.
+navGroupLabelAbove = 16
+# The space under a navigation group label.
+navGroupLabelBelow = 4
+# A welcome page's width.
+welcomeWidth = 560
+# A welcome page's width on a wide window.
+welcomeWidthWide = 640
+# The window width from which a welcome page takes its wide width.
+welcomeWideFrom = 1600
+# A welcome page's top offset as a share of the window height.
+welcomeTopRatio = 0.22
+# A graph's height as a share of the window height.
+graphHeightRatio = 0.28
+# A graph's least height.
+graphHeightMin = 200
+# A graph's greatest height.
+graphHeightMax = 360
 
 [tint]
 # The tone's HSL lightness: fixed for every wallpaper (spec 5.1).

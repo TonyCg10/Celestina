@@ -56,6 +56,8 @@
 //! dialog over that window alone.
 #![forbid(unsafe_code)]
 
+mod window;
+
 use std::{cell::OnceCell, collections::VecDeque, process::ExitCode, rc::Rc, time::Duration};
 
 use celestina_app::{
@@ -63,7 +65,7 @@ use celestina_app::{
         button, card, check_capsule, icon_button, icon_switch, icon_toggle, pointer_area, row,
         secret_text_field, section_label, segment_key, segmented, segmented_icons, select, slider,
         slider_mute_key, spinner, text_editor, text_field, thumbnail, thumbnail_height, treemap,
-        usage_list, ButtonKind, ButtonMask, CursorShape, ImageHandle, Label, PointerSpec,
+        usage_list, ButtonKind, ButtonMask, CursorShape, ImageHandle, Label, PointerSpec, RowState,
         SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone, UsageRow,
     },
     list::{list, ListOutcome, ListState, Rows},
@@ -98,7 +100,7 @@ const OPEN_SIZE: (u32, u32) = (880, 640);
 
 /// The sections: the name `--page` and `--focus` take and the label shown,
 /// one per control of the identity direction's section 5.5.
-const SECTIONS: [(&str, &str); 23] = [
+const SECTIONS: [(&str, &str); 28] = [
     ("button", "Capsule button"),
     ("icon-button", "Icon button"),
     ("icon-toggle", "Icon toggle"),
@@ -109,6 +111,11 @@ const SECTIONS: [(&str, &str); 23] = [
     ("select", "Select"),
     ("segmented", "Segmented control"),
     ("section-label", "Section label"),
+    ("window-ladder", "Window ladder"),
+    ("capsule-states", "Window capsule states"),
+    ("section", "Section"),
+    ("nav-entries", "Side list entries"),
+    ("page-kinds", "Page kinds"),
     ("card", "Card"),
     ("row", "Row"),
     ("spinner", "Spinner"),
@@ -1054,10 +1061,30 @@ impl Gallery {
                 vec![card(
                     control_key(name, 9),
                     vec![
-                        row(control_key(name, 0), vec![text(0, "Live row")], true, cx),
-                        row(control_key(name, 1), vec![text(1, "Hover")], true, cx),
-                        row(control_key(name, 2), vec![text(2, "Pressed")], true, cx),
-                        row(control_key(name, 3), vec![text(3, "Disabled")], false, cx),
+                        row(
+                            control_key(name, 0),
+                            vec![text(0, "Live row")],
+                            RowState::Control,
+                            cx,
+                        ),
+                        row(
+                            control_key(name, 1),
+                            vec![text(1, "Hover")],
+                            RowState::Control,
+                            cx,
+                        ),
+                        row(
+                            control_key(name, 2),
+                            vec![text(2, "Pressed")],
+                            RowState::Control,
+                            cx,
+                        ),
+                        row(
+                            control_key(name, 3),
+                            vec![text(3, "Disabled")],
+                            RowState::Disabled,
+                            cx,
+                        ),
                     ],
                     cx,
                 )]
@@ -1127,7 +1154,7 @@ impl Gallery {
                     ),
                 ],
             )],
-            _ => Vec::new(),
+            other => window::section_views(other, cx).unwrap_or_default(),
         }
     }
 

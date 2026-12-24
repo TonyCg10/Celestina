@@ -1117,6 +1117,49 @@ pub mod type_scale {
         /// The larger step.
         pub const LARGER: f32 = 1.3;
     }
+
+    /// The ladder of an application window in logical px at text scale 1: one step
+    /// up from the shell's, so a window reads at a desk distance.
+    pub mod window {
+        /// The smallest label.
+        pub const MINI: f32 = 11.0;
+
+        /// Captions.
+        pub const CAPTION: f32 = 12.0;
+
+        /// A list row's subtitle.
+        pub const ROW_SECONDARY: f32 = 13.0;
+
+        /// Dialog and body text.
+        pub const BODY: f32 = 14.0;
+
+        /// A list row's title and dialog headings.
+        pub const ROW_TITLE: f32 = 16.0;
+
+        /// A page or dialog title.
+        pub const TITLE: f32 = 20.0;
+
+        /// The collapsed big header.
+        pub const HEADER_COLLAPSED: f32 = 22.0;
+
+        /// The expanded big header.
+        pub const HEADER_EXPANDED: f32 = 30.0;
+
+        /// Display text.
+        pub const DISPLAY: f32 = 34.0;
+
+        /// The window body weight (medium).
+        pub const WEIGHT_BODY: u16 = 500;
+
+        /// The window title weight (semibold).
+        pub const WEIGHT_TITLE: u16 = 600;
+
+        /// The window section-label weight, set with tracking.
+        pub const WEIGHT_LABEL: u16 = 650;
+
+        /// The tracking of a section label, in em (0.6 px at 12).
+        pub const LABEL_TRACKING_EM: f32 = 0.05;
+    }
 }
 
 /// The spacing ladder in logical px (4-based).
@@ -1623,8 +1666,8 @@ pub mod control {
     /// The Gaussian sigma of the blur under a modal dialog's scrim.
     pub const MODAL_BLUR_SIGMA: f32 = 6.0;
 
-    /// The sidebar's width; Cuprita consumes it.
-    pub const SIDEBAR_WIDTH: f32 = 208.0;
+    /// The sidebar's width; the apps' navigation consumes it.
+    pub const SIDEBAR_WIDTH: f32 = 232.0;
 
     /// The sidebar's width as an icon rail; Cuprita consumes it.
     pub const SIDEBAR_RAIL_WIDTH: f32 = 56.0;
@@ -1632,8 +1675,56 @@ pub mod control {
     /// The window width under which the sidebar becomes a rail; Cuprita consumes it.
     pub const SIDEBAR_COLLAPSE_BELOW: f32 = 720.0;
 
-    /// The content column's widest measure; Cuprita consumes it.
-    pub const CONTENT_COLUMN_MAX: f32 = 720.0;
+    /// The content column's widest measure; Cuprita and Magnetita consume it.
+    pub const CONTENT_COLUMN_MAX: f32 = 760.0;
+
+    /// The content width from which a page lays its cards in two columns.
+    pub const CONTENT_COLUMNS_FROM: f32 = 1180.0;
+
+    /// The gap between two content columns.
+    pub const CONTENT_COLUMN_GAP: f32 = 24.0;
+
+    /// A capsule button's height in an application window.
+    pub const WINDOW_CAPSULE_BUTTON_HEIGHT: f32 = 36.0;
+
+    /// A button's horizontal padding in an application window.
+    pub const WINDOW_BUTTON_PADDING_HORIZONTAL: f32 = 18.0;
+
+    /// A section label's inset from the card edge.
+    pub const SECTION_LABEL_INSET: f32 = 16.0;
+
+    /// The gap under a section label.
+    pub const SECTION_LABEL_GAP_BELOW: f32 = 8.0;
+
+    /// The gap between two sections.
+    pub const SECTION_GAP: f32 = 24.0;
+
+    /// The space above a navigation group label.
+    pub const NAV_GROUP_LABEL_ABOVE: f32 = 16.0;
+
+    /// The space under a navigation group label.
+    pub const NAV_GROUP_LABEL_BELOW: f32 = 4.0;
+
+    /// A welcome page's width.
+    pub const WELCOME_WIDTH: f32 = 560.0;
+
+    /// A welcome page's width on a wide window.
+    pub const WELCOME_WIDTH_WIDE: f32 = 640.0;
+
+    /// The window width from which a welcome page takes its wide width.
+    pub const WELCOME_WIDE_FROM: f32 = 1600.0;
+
+    /// A welcome page's top offset as a share of the window height.
+    pub const WELCOME_TOP_RATIO: f32 = 0.22;
+
+    /// A graph's height as a share of the window height.
+    pub const GRAPH_HEIGHT_RATIO: f32 = 0.28;
+
+    /// A graph's least height.
+    pub const GRAPH_HEIGHT_MIN: f32 = 200.0;
+
+    /// A graph's greatest height.
+    pub const GRAPH_HEIGHT_MAX: f32 = 360.0;
 }
 
 pub mod tint {

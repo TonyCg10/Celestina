@@ -40,7 +40,7 @@ pub mod worker;
 
 // The host-free parts live in `celestina-app-kit` (split for the crate size
 // cap); apps keep reaching them through this crate.
-pub use celestina_app_kit::{args, file_icon, label_clock, mode, nav, qr, topbar};
+pub use celestina_app_kit::{args, file_icon, label_clock, mode, nav, page, qr, topbar};
 use celestina_app_kit::{drag, glyph, motion, portal, secret};
 
 pub use app::{

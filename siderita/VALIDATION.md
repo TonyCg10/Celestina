@@ -684,3 +684,13 @@ and is not a Siderita defect.
 
 `VAL-SID-BASE`, `VAL-SID-GRAFITA` and `VAL-SID-FLUORITA` are preserved in the
 [migration evidence](../docs/evidence/2026-08-03-migrated-author-observations.md).
+
+## VAL-SID-FIT-1 — Siderita fits the new window sizes
+
+- **Status:** pending
+- **Related implementation:** `FIT-1`
+- **Requires:** none
+- **Procedure:** open Siderita on Home, a folder, search and the trash; the file picker from another app
+- **Pass condition:** the bar carries brand, the title the home title or the location and the item count; no centred upper-case heading; the path field's crumbs start at the left; the side panel is 232 px wide with the shared group label and keeps rename with F2, scroll, several current rows, the phone dot and the hidden-devices counter; the picker still opens; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
+- **Result:** not run by hand
+- **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size

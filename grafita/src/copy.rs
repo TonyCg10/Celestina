@@ -52,6 +52,7 @@ pub fn tally(index: Option<usize>, total: usize) -> String {
 }
 
 /// The new-tab page.
+pub const NO_DOCUMENT: &str = "Sin documento";
 pub const LEAD: &str = "Grafita abre un documento de texto.";
 pub const OPEN_FILE: &str = "Abrir archivo…";
 pub const NEW_DOCUMENT: &str = "Documento nuevo";

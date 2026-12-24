@@ -9,7 +9,6 @@ use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 use turmalina_core::{Connection, Device, Kind, Rgb};
 
 /// Token candidates: no token names these sizes.
-pub const SIDE_WIDTH: f32 = 240.0;
 pub const TILE: f32 = 72.0;
 pub const TILE_RADIUS: f32 = 18.0;
 pub const TILE_GLYPH: f32 = 40.0;
@@ -88,15 +87,7 @@ pub fn kind_glyph(kind: Kind) -> &'static str {
     }
 }
 
-/// `text` cut with an ellipsis to one line of `room` px at type `size`. A
-/// view has no text measure: each glyph is taken as `0.6 * size` wide, wider
-/// than the suite's font sets any of them.
-pub fn ellipsize(text: &str, room: f32, size: f32) -> String {
-    let glyph = (size * 0.6).max(7.0);
-    celestina_ui::fit_end(text, room.max(glyph), |cut| {
-        cut.chars().count() as f32 * glyph
-    })
-}
+pub use celestina_app::nav::ellipsize;
 
 /// A row of a plate that only shows: a title (with its detail under it) and
 /// what stands at its end. Not focusable; `controls::row` is for what acts.

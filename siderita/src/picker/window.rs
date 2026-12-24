@@ -1207,7 +1207,6 @@ impl Picker {
         let geo = self.geometry(cx.size);
         let layout = Layout::new(LayoutInput {
             size: cx.size,
-            retired: 1.0,
             tabs: false,
             context: false,
             details: false,
@@ -1284,7 +1283,6 @@ impl Picker {
                 path_hint: &hint,
                 search: &self.search,
                 search_active: matches!(self.shown, Shown::Search(_)),
-                retired: false,
             },
             path_rect,
             search_rect,

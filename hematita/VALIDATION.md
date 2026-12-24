@@ -459,3 +459,13 @@ one is no longer installed: to repeat a row, run `hematita` where it says
   cut or overlaps at 640×420 or at 1.5
 - **Result:** passed by the author in his real session on 2026-12-13: he reported `VAL-HR-1` to `VAL-HR-7` passed and asked for unit S (his words are quoted in the evidence); steps he could not run are not separately recorded
 - **Evidence:** author's report in chat, 2026-12-13, recorded in the [HEM-RUST-S evidence](../docs/evidence/2026-12-13-hem-rust-s.md)
+
+## VAL-HEM-FIT-1 — Hematita fits the new window sizes
+
+- **Status:** pending
+- **Related implementation:** `FIT-1`
+- **Requires:** none
+- **Procedure:** open Performance on a maximized window and on a small one
+- **Pass condition:** the graph is between 200 and 360 px high at any width; Use, Frequency and Cores are rows of one card in two columns; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
+- **Result:** not run by hand
+- **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size

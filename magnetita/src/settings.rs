@@ -1,11 +1,11 @@
 //! Ajustes: paired devices, the commands the phone may run, the plugins.
 
+use celestina_app::controls::RowState;
 use std::collections::HashMap;
 
 use celestina_app::{
     controls::{
-        button, card, check_capsule_mark, icon_button, row, section_label, text_field, ButtonKind,
-        Label,
+        button, card, check_capsule_mark, icon_button, row, section, text_field, ButtonKind, Label,
     },
     UiEvent, View, ViewCx,
 };
@@ -20,7 +20,7 @@ use magnetita_client::{
 use taffy::{AlignItems, Dimension, LengthPercentageAuto};
 
 use crate::{
-    app::{column_width, Message as AppMessage, Workers},
+    app::{Message as AppMessage, Workers},
     copy,
     look::{ellipsize, style},
     section::{Cx, Page, PageMessage},
@@ -179,7 +179,7 @@ impl SettingsPage {
             format!("{}{}", copy::settings::FINGERPRINT, paired.fingerprint)
         };
         // The button and the dot keep their room; the words are cut to the rest.
-        let room = column_width(cx.size.0)
+        let room = crate::app::card_width(cx.size.0)
             - 2.0 * spacing::LG
             - 2.0 * spacing::MD
             - control::STATUS_INDICATOR_SIZE
@@ -317,7 +317,7 @@ impl SettingsPage {
             true,
             cx,
         );
-        let mut line = row(key, vec![words, mark], true, cx).label(label.to_owned());
+        let mut line = row(key, vec![words, mark], RowState::Control, cx).label(label.to_owned());
         line.style.min_size.height = LengthPercentageAuto::length(PLUGIN_ROW);
         line.style.flex_grow = 1.0;
         line.style.flex_basis = Dimension::percent(0.5);
@@ -340,14 +340,16 @@ fn note(key: &str, text: &str, cx: &ViewCx<'_>) -> View {
 
 impl Page for SettingsPage {
     fn view(&self, cx: &ViewCx<'_>) -> View {
-        let mut page = view::col(Key::named("magnetita-settings")).gap(spacing::MD);
-        page.style.size.width = Dimension::percent(1.0);
         let Some(snapshot) = &self.snapshot else {
-            return if self.down {
-                page.child(note("magnetita-settings-down", copy::settings::DOWN, cx))
-            } else {
-                page
-            };
+            let page = view::col(Key::named("magnetita-settings"));
+            return crate::app::single(
+                if self.down {
+                    page.child(note("magnetita-settings-down", copy::settings::DOWN, cx))
+                } else {
+                    page
+                },
+                cx.size.0,
+            );
         };
         let mut paired = Vec::new();
         if snapshot.paired.is_empty() {
@@ -410,34 +412,30 @@ impl Page for SettingsPage {
                 true,
                 cx,
             ));
-        page.child(section_label(
-            Key::named("magnetita-section-wireless"),
-            copy::settings::WIRELESS,
-            cx,
-        ))
-        .child(card(
-            Key::named("magnetita-card-wireless"),
-            vec![wireless],
-            cx,
-        ))
-        .child(section_label(
-            Key::named("magnetita-section-paired"),
-            copy::settings::PAIRED,
-            cx,
-        ))
-        .child(card(Key::named("magnetita-card-paired"), paired, cx))
-        .child(section_label(
-            Key::named("magnetita-section-commands"),
-            copy::settings::COMMANDS,
-            cx,
-        ))
-        .child(card(Key::named("magnetita-card-commands"), commands, cx))
-        .child(section_label(
-            Key::named("magnetita-section-plugins"),
-            copy::settings::PLUGINS,
-            cx,
-        ))
-        .child(card(Key::named("magnetita-card-plugins"), plugins, cx))
+        let counts = [1, paired.len(), commands.len(), plugins.len()];
+        let sections = [
+            ("wireless", copy::settings::WIRELESS, vec![wireless]),
+            ("paired", copy::settings::PAIRED, paired),
+            ("commands", copy::settings::COMMANDS, commands),
+            ("plugins", copy::settings::PLUGINS, plugins),
+        ]
+        .into_iter()
+        .zip(counts)
+        .map(|((name, label, rows), count)| {
+            let key = format!("magnetita-section-{name}");
+            let card_key = format!("magnetita-card-{name}");
+            (
+                section(
+                    Key::named(&key),
+                    label,
+                    card(Key::named(&card_key), rows, cx),
+                    cx,
+                ),
+                count,
+            )
+        })
+        .collect();
+        celestina_app::page::cards("magnetita", crate::app::content_width(cx.size.0), sections)
     }
 
     fn event(&mut self, ev: &UiEvent, cx: &mut dyn Cx) -> bool {

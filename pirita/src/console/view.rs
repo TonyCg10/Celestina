@@ -146,15 +146,7 @@ fn cover_view(
     cx: &ViewCx<'_>,
 ) -> View {
     let picture = covers.of(program.program, (w, h), cx.scale);
-    ui::cover(
-        key,
-        &program.program.name,
-        (w, h),
-        radius,
-        false,
-        picture,
-        cx,
-    )
+    ui::cover(key, (w, h), radius, picture)
 }
 
 /// A tile's cover-sized background: the cover scaled to cover and blurred,

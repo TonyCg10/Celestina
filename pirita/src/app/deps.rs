@@ -2,6 +2,7 @@
 //! of them the bottle already has (also under the names Bottles recorded),
 //! and the modal that picks what to install.
 
+use celestina_app::controls::RowState;
 use std::{collections::BTreeSet, path::PathBuf};
 
 use celestina_app::{
@@ -10,7 +11,7 @@ use celestina_app::{
     scroll_area, ScrollState, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
+use celestina_tokens::generated::{icon, spacing};
 use celestina_ui::{view, FieldId, Key, View};
 use pirita_core::Bottle;
 
@@ -211,7 +212,23 @@ pub fn modal(
         .enumerate()
         .map(|(index, entry)| {
             let on = state.selected.contains(&entry.verb) || entry.installed;
-            let mut node = row(
+            let mark = if entry.installed {
+                view::icon(
+                    Key::indexed("pirita-deps-installed", index as u64),
+                    "check",
+                    icon::MD,
+                )
+                .tint(Role::TextLo)
+            } else {
+                check_capsule_mark(
+                    verb_key(index),
+                    Key::indexed("pirita-deps-check", index as u64),
+                    on,
+                    true,
+                    cx,
+                )
+            };
+            row(
                 verb_key(index),
                 vec![
                     ui::title_over_detail(
@@ -221,21 +238,15 @@ pub fn modal(
                         &entry.detail,
                         cx,
                     ),
-                    check_capsule_mark(
-                        verb_key(index),
-                        Key::indexed("pirita-deps-check", index as u64),
-                        on,
-                        !entry.installed,
-                        cx,
-                    ),
+                    mark,
                 ],
-                !entry.installed,
+                if entry.installed {
+                    RowState::Static
+                } else {
+                    RowState::Control
+                },
                 cx,
-            );
-            if entry.installed {
-                node = node.opacity(0.6);
-            }
-            node
+            )
         })
         .collect();
     let list = scroll_area(

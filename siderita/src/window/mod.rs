@@ -1,5 +1,5 @@
 //! Siderita's main window in today's layout: side panel, info panel, a
-//! heading that retires, path and search pills, the content card with its
+//! bar with the brand and the location's title, path and search pills, the content card with its
 //! list or details, the bottom capsule and the tab strip (spec "Window",
 //! `siderita-qt-main-window.md` §1–§10).
 //!
@@ -11,7 +11,6 @@
 pub mod bar;
 pub mod capsule;
 pub mod card;
-pub mod heading;
 pub mod info;
 pub mod layout;
 pub mod menu_target;
@@ -28,6 +27,7 @@ mod tests;
 
 use std::{cell::Cell, collections::BTreeSet, path::PathBuf, time::Instant};
 
+use celestina_app::topbar::{status_line, title_bar, top_bar};
 use celestina_app::{
     list::{ListOutcome, Rows},
     Glide, Key, MenuItem, ScrollState, TickCx, UiEvent, View, ViewCx,
@@ -51,7 +51,6 @@ use self::{
     bar::SearchPill,
     capsule::{MenuPick, Scale, SizeScales},
     card::SearchStatus,
-    heading::HeadingTravel,
     layout::{Layout, LayoutInput},
     side::{Section, SideData},
     tabs::Tab,
@@ -156,7 +155,6 @@ pub struct Window {
     pub cut: BTreeSet<PathBuf>,
     pub tabs: Vec<Tab>,
     pub active_tab: usize,
-    pub heading: HeadingTravel,
     pub search: SearchPill,
     pub search_status: SearchStatus,
     pub editing_path: bool,
@@ -193,7 +191,7 @@ pub struct Window {
     pub holds_listing: bool,
     /// Seconds east of UTC, for the dates shown.
     pub utc_offset: i64,
-    /// The home folder, whose heading reads `Inicio`.
+    /// The home folder, whose title reads `Inicio`.
     pub home: Option<PathBuf>,
     /// The running write operations, as the app's job register has them.
     pub jobs: Vec<info::JobRow>,
@@ -377,7 +375,6 @@ impl Window {
     fn layout_input(&self, size: (f32, f32)) -> LayoutInput {
         LayoutInput {
             size,
-            retired: self.heading.progress(),
             tabs: tabs::visible(self.tabs.len()),
             context: self.context().is_some(),
             details: self.mode == ViewMode::Details && !self.searching(),
@@ -417,7 +414,7 @@ impl Window {
         self.search.edit(text, now);
     }
 
-    /// The heading's text: the location's name.
+    /// The bar's title: the location's name.
     pub fn title(&self) -> String {
         match &self.location {
             Location::Home => crate::copy::HEADING_HOME.to_owned(),
@@ -431,7 +428,7 @@ impl Window {
         }
     }
 
-    /// Goes to `location`: the heading comes back and the selection clears.
+    /// Goes to `location`; the selection clears.
     pub fn navigate(&mut self, location: Location) {
         if matches!(self.location, Location::Home | Location::Folder(_)) {
             self.before = self.location.clone();
@@ -441,7 +438,6 @@ impl Window {
             Location::Trash | Location::Recent | Location::Search { .. }
         );
         self.location = location;
-        self.heading.reset();
         self.selected.clear();
         self.list = celestina_app::list::ListState::new();
         self.grid = GridState::new();
@@ -454,13 +450,33 @@ impl Window {
         }
     }
 
+    /// The fixed bar: the brand over the side panel (when it shows), then
+    /// the location's title and its item count.
+    fn top_bar(&self, cx: &ViewCx<'_>, layout: &Layout, count: usize) -> View {
+        let status = status_line(cx.theme, "siderita", &crate::copy::items_count(count));
+        let title = self.title();
+        let bar = if layout.side.is_some() {
+            top_bar(
+                cx.theme,
+                "siderita",
+                crate::copy::APP_NAME,
+                &title,
+                Some(status),
+                cx.size.0,
+            )
+        } else {
+            title_bar(cx.theme, "siderita", &title, Some(status))
+        };
+        bar.size(cx.size.0, layout::TOP_BAR_HEIGHT)
+            .absolute(0.0, 0.0)
+    }
+
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         self.size.set(cx.size);
         let layout = self.frame_layout(cx);
         let frame = Frame::new(cx, &layout);
         let listed = self.listed();
         let info = self.info();
-        let progress = self.heading.progress();
         let mut root = frame
             .relative(view::col(root_key()))
             .size(cx.size.0, cx.size.1);
@@ -492,12 +508,7 @@ impl Window {
         } else {
             backdrop
         });
-        root = root.child(heading::heading(
-            &frame,
-            &self.title(),
-            layout.heading,
-            progress,
-        ));
+        root = root.child(self.top_bar(cx, &layout, listed.len()));
         if listed.is_empty() {
             root = root
                 .child(self.list_swap(&frame, views::empty(&frame, layout.list, self.searching())));
@@ -566,7 +577,6 @@ impl Window {
                 path_hint: &path_hint,
                 search: &self.search,
                 search_active: self.searching(),
-                retired: self.heading.retired(),
             },
             layout.path_pill,
             layout.search_pill,
@@ -621,39 +631,9 @@ impl Window {
         if self.search.pending() {
             cx.redraw();
         }
-        let cap = self.retire_cap();
-        if self.heading.follow(self.scroll().offset(), cap) {
-            cx.redraw();
-        }
         if self.search_hold.step(self.search.expanded, cx.now()) {
             cx.redraw();
         }
-    }
-
-    /// The most the heading can retire: retiring grows the list's viewport
-    /// by the heading's room and shortens what is left to scroll, so a short
-    /// list stops at the share where offset and room agree.
-    fn retire_cap(&self) -> f32 {
-        let at = |retired: f32| {
-            Layout::new(LayoutInput {
-                retired,
-                ..self.layout_input(self.size.get())
-            })
-            .list
-            .h
-        };
-        let (shown, gone) = (at(0.0), at(1.0));
-        let (width, count) = (self.layout(self.size.get()).list.w, self.listed().len());
-        let content = if self.grid_shown() {
-            let layout = views::grid_layout(width);
-            let rows = count.div_ceil(layout.columns(width).max(1));
-            rows as f32 * layout.cell_size(width).1
-        } else {
-            let tops = views::item_tops(&views::list_items(&self.listed()));
-            tops.last().copied().unwrap_or(0.0)
-        } + layout::FOOTER;
-        let room = (content - shown).max(0.0);
-        room / (heading::RETIRE_SPAN + (gone - shown).max(0.0))
     }
 
     /// Answers one event of the tree. Anything this chunk does not own

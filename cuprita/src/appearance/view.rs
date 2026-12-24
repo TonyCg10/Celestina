@@ -8,8 +8,8 @@
 
 use celestina_app::{
     controls::{
-        button, card, check_capsule, section_label, segmented, spinner, text_field, thumbnail,
-        thumbnail_height, ButtonKind, ImageHandle, ThumbState,
+        button, card, check_capsule, section as controls_section, segmented, spinner, text_field,
+        thumbnail, thumbnail_height, ButtonKind, ImageHandle, ThumbState,
     },
     Glide, Key, Rect, View, ViewCx,
 };
@@ -122,18 +122,12 @@ fn divider(of: Key) -> View {
 
 /// A label over a card.
 fn section(index: u64, title: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
-    view::col(Key::indexed("cuprita-appearance-section", index))
-        .gap(spacing::SM)
-        .child(section_label(
-            Key::indexed("cuprita-appearance-label", index),
-            title,
-            cx,
-        ))
-        .child(card(
-            Key::indexed("cuprita-appearance-card", index),
-            rows,
-            cx,
-        ))
+    controls_section(
+        Key::indexed("cuprita-appearance-section", index),
+        title,
+        card(Key::indexed("cuprita-appearance-card", index), rows, cx),
+        cx,
+    )
 }
 
 /// A line inside a card: a spinner and its words, or just words.
@@ -649,7 +643,5 @@ pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
         sections.extend(text_section(page, cx));
         sections
     };
-    view::col(Key::named("cuprita-appearance"))
-        .gap(spacing::CARD_GAP)
-        .children(sections)
+    crate::cards::page(sections, cx)
 }

@@ -147,3 +147,13 @@ The Qt build's rows (`VAL-CAL-OPEN` to `VAL-CAL-FORM`) went with it on the switc
 - **Result:** not run by hand
 - **Evidence:** what rendered wrongly, the file's kind and the memory the
   process reached
+
+## VAL-CAL-FIT-1 — Calcita fits the new window sizes
+
+- **Status:** pending
+- **Related implementation:** `FIT-1`
+- **Requires:** none
+- **Procedure:** open Calcita with no document and then a document
+- **Pass condition:** the welcome block's the open button is not stretched; the bar shows the document's name as its title and none when no document is open; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
+- **Result:** not run by hand
+- **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size

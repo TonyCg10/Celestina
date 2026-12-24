@@ -2,6 +2,7 @@
 //! prefix, the new `.lnk` files an installer leaves in the Start Menu (their
 //! targets read from the LinkInfo, bounded) and the modal of each stage.
 
+use celestina_app::controls::RowState;
 use std::{
     collections::BTreeSet,
     fs::{self, File},
@@ -463,7 +464,7 @@ pub fn choose_modal(cx: &ViewCx<'_>, choice: &Choice, library: &Library) -> View
                     .tint(Role::AccentLink),
                 );
             }
-            row(pick_key(index), children, true, cx)
+            row(pick_key(index), children, RowState::Control, cx)
         })
         .collect();
     let body = view::col(Key::named("pirita-add-body"))
@@ -571,7 +572,7 @@ pub fn propose_modal(cx: &ViewCx<'_>, candidates: &[Candidate]) -> View {
                     &c.windows,
                     cx,
                 )],
-                true,
+                RowState::Control,
                 cx,
             )
         })

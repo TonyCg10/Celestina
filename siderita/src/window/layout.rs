@@ -1,21 +1,24 @@
 //! Where every piece of the window sits (`siderita-qt-main-window.md` §1): a
 //! pure function of the window size and a few facts, so tests need no tree.
 
-use celestina_app::Rect;
+use celestina_app::{
+    nav::{plate_width, NavMode},
+    Rect,
+};
 use celestina_tokens::generated::{size, spacing};
 
 /// Gap every first-level box keeps from the window edge.
 pub const MARGIN: f32 = size::WINDOW_MARGIN;
-/// Side panel width (token candidate; the style's 208 is not Siderita's).
-pub const SIDE_WIDTH: f32 = 220.0;
+/// Side panel width: the suite's list plate (`control::SIDEBAR_WIDTH` less the margin).
+pub const SIDE_WIDTH: f32 = plate_width(NavMode::List);
+/// The fixed bar over the window: the brand over the side panel, then the title.
+pub const TOP_BAR_HEIGHT: f32 = spacing::TOP_BAR_HEIGHT;
 /// The side panel shows from this window width (token candidate).
 pub const SIDE_MIN_WINDOW: f32 = 820.0;
 /// Gap between the side panel and the info panel.
 pub const PANEL_GAP: f32 = spacing::MD;
 /// Inset of the floating pieces inside the document region.
 pub const INSET: f32 = spacing::MD;
-/// Heading at rest (token candidate).
-pub const HEADING_HEIGHT: f32 = 60.0;
 /// Path and search pills (token candidate).
 pub const PILL_HEIGHT: f32 = size::CONTROL_HEIGHT_LG;
 /// Tab strip, shown from two tabs (token candidate).
@@ -43,8 +46,6 @@ pub const PATH_MIN: f32 = 180.0;
 #[derive(Clone, Copy, Debug)]
 pub struct LayoutInput {
     pub size: (f32, f32),
-    /// How far the heading has retired, 0 (shown) to 1 (gone).
-    pub retired: f32,
     pub tabs: bool,
     pub context: bool,
     pub details: bool,
@@ -61,7 +62,6 @@ pub struct Layout {
     pub side: Option<Rect>,
     pub info: Option<Rect>,
     pub doc: Rect,
-    pub heading: Rect,
     pub bar: Rect,
     pub path_pill: Rect,
     pub search_pill: Rect,
@@ -88,16 +88,15 @@ pub fn search_width(bar_width: f32, expanded: bool) -> f32 {
 impl Layout {
     pub fn new(input: LayoutInput) -> Layout {
         let (w, h) = input.size;
-        let r = input.retired.clamp(0.0, 1.0);
         let side_visible = w >= SIDE_MIN_WINDOW;
         let (side, info) = if side_visible {
             let top = h - MARGIN - input.info_height;
             (
                 Some(Rect {
                     x: MARGIN,
-                    y: MARGIN,
+                    y: TOP_BAR_HEIGHT,
                     w: SIDE_WIDTH,
-                    h: (top - PANEL_GAP - MARGIN).max(0.0),
+                    h: (top - PANEL_GAP - TOP_BAR_HEIGHT).max(0.0),
                 }),
                 Some(Rect {
                     x: MARGIN,
@@ -116,22 +115,14 @@ impl Layout {
         };
         let doc = Rect {
             x: doc_x,
-            y: MARGIN,
+            y: TOP_BAR_HEIGHT,
             w: (w - doc_x - MARGIN).max(0.0),
-            h: (h - 2.0 * MARGIN).max(0.0),
+            h: (h - TOP_BAR_HEIGHT - MARGIN).max(0.0),
         };
         let inner_w = (doc.w - 2.0 * INSET).max(0.0);
-        let heading_h = (HEADING_HEIGHT * (1.0 - r)).round();
-        let heading = Rect {
-            x: doc.x + INSET,
-            y: doc.y + INSET * (1.0 - r),
-            w: inner_w,
-            h: heading_h,
-        };
-        let bar_y = heading.y - doc.y + heading_h + 16.0 * (1.0 - r) + INSET * r;
         let bar = Rect {
             x: doc.x + INSET,
-            y: doc.y + bar_y,
+            y: doc.y + INSET,
             w: inner_w,
             h: PILL_HEIGHT,
         };
@@ -204,7 +195,6 @@ impl Layout {
             side,
             info,
             doc,
-            heading,
             bar,
             path_pill,
             search_pill,

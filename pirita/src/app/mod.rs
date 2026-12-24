@@ -41,6 +41,7 @@ use std::{
 
 use celestina_app::{
     controls::{button_with_icon, icon_button, segment_key, ButtonKind, Label},
+    topbar,
     worker::Posts,
     App, AppCx, FileFilter, MenuItem, MenuItemKind, Notice, NoticeKind, ScrollState, Shortcut,
     TickCx, UiEvent, View, ViewCx, WindowOptions,
@@ -52,7 +53,7 @@ use celestina_ui::{view, Key};
 use pirita_core::{
     catalogue, launch::prefix_env, store, BottleFile, Home, ProgramId, RunnerId, WineVersion,
 };
-use taffy::AlignItems;
+use taffy::{AlignItems, LengthPercentage};
 
 use self::{
     add::{Candidate, Choice, Dest},
@@ -1040,7 +1041,10 @@ impl Pirita {
                 return;
             }
         }
-        if key == library::add_key() || key == library::empty_add_key() || key == bottle::add_key()
+        if key == library::add_key()
+            || key == library::empty_add_key()
+            || key == bottle::add_key()
+            || key == nav::add_key()
         {
             cx.choose_open_filtered(false, add_filter(), TAG_ADD);
         } else if key == library::console_key() {
@@ -1553,20 +1557,16 @@ impl Pirita {
     }
 
     fn bar(&self, cx: &ViewCx<'_>) -> View {
-        let scale = &cx.theme.type_scale;
-        let title = |words: &str| {
-            ui::text(
-                Key::named("pirita-bar-title"),
-                words,
-                scale.title,
-                Weight::Semibold,
-                Role::TextHi,
-            )
-        };
+        let title = |words: &str| topbar::title(cx.theme, "pirita", words, None);
         let mut bar = view::row(Key::named("pirita-bar"))
             .height(spacing::TOP_BAR_HEIGHT)
             .padding_xy(spacing::MD, 0.0)
             .gap(spacing::SM);
+        // The shared title brings its own inset after the list; only the
+        // back button of a program page needs the bar's.
+        if !matches!(self.page, Page::Program(_)) {
+            bar.style.padding.left = LengthPercentage::length(0.0);
+        }
         let spacer = || view::row(Key::named("pirita-bar-spacer")).grow();
         match &self.page {
             Page::Library | Page::Loose => {
@@ -1641,6 +1641,20 @@ impl Pirita {
 
     fn content(&self, cx: &ViewCx<'_>) -> View {
         let viewport = self.viewport(cx);
+        let content_width = ui::content_width(cx);
+        // A page of cards starts at the bar title's line and keeps to the left.
+        let cards_pane = |inner: View| {
+            let width = cx.size.0 - nav_width(cx.size.0);
+            let mut column = view::col(Key::named("pirita-pane-column")).width(width);
+            column.style.align_items = AlignItems::START;
+            celestina_app::scroll_area(
+                ui::page_scroll_key(),
+                &self.scroll,
+                viewport,
+                column.child(inner),
+            )
+            .width(width)
+        };
         let pane = |inner: View| {
             let width = ui::page_width(cx);
             let mut column = view::col(Key::named("pirita-pane-column")).width(width);
@@ -1683,7 +1697,7 @@ impl Pirita {
             Page::Bottle(slug) => match self.library.bottle(slug) {
                 Some(entry) => {
                     let programs = self.library.programs_of(slug);
-                    pane(bottle::page(
+                    cards_pane(bottle::page(
                         cx,
                         &BottleData {
                             entry,
@@ -1692,6 +1706,7 @@ impl Pirita {
                             tools_ready: self.tools_ready(),
                             installing: self.install.is_some(),
                             covers: &self.covers,
+                            content_width,
                         },
                     ))
                 }
@@ -1742,7 +1757,12 @@ impl Pirita {
                 )),
                 None => nav::empty_page(cx, copy::NO_MATCHES),
             },
-            Page::Import => pane(import::page(cx, &self.import, self.probe.as_ref())),
+            Page::Import => cards_pane(import::page(
+                cx,
+                &self.import,
+                self.probe.as_ref(),
+                content_width,
+            )),
         }
     }
 }
@@ -1819,7 +1839,7 @@ impl App for Pirita {
         let side = view::col(Key::named("pirita-side-column"))
             .width(nav_width(cx.size.0))
             .child(brand)
-            .child(nav::side_list(cx, &items, &lit, cx.size.0));
+            .child(nav::side_list(cx, &items, &lit, cx.size.0, self.data_ready()).grow());
         let mut pane = view::col(Key::named("pirita-pane"))
             .grow()
             .padding_sides(0.0, spacing::MD, size::WINDOW_MARGIN)

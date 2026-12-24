@@ -2,6 +2,7 @@
 //! releases, downloading and verifying them, updating a runner with a copy of
 //! the prefixes first, and deleting an unused one.
 
+use celestina_app::controls::RowState;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -582,7 +583,7 @@ pub fn plate_line(
 ) -> View {
     let mut children = vec![ui::title_over_detail(prefix, index, title, detail, cx)];
     children.extend(trailing);
-    row(key, children, false, cx)
+    row(key, children, RowState::Static, cx)
 }
 
 /// [`plate_line`] with the detail in the danger colour, the title's layout
@@ -614,7 +615,7 @@ fn error_line(
         ));
     let mut children = vec![text];
     children.extend(trailing);
-    row(key, children, false, cx)
+    row(key, children, RowState::Static, cx)
 }
 
 /// What the runners page needs.

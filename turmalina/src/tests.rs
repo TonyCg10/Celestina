@@ -112,7 +112,10 @@ fn low_battery_is_warning() {
     let devices = vec![mouse.clone(), keyboard.clone()];
     let app = app_with(devices);
     let view = surface_view(WINDOW, |cx| app.window(cx));
-    let role_of = |id: &DeviceId| match find(&view, side::battery_key(id)).map(|v| &v.kind) {
+    let role_of = |id: &DeviceId| match side::battery_key(app.devices(), id)
+        .and_then(|key| find(&view, key))
+        .map(|v| &v.kind)
+    {
         Some(ViewKind::Text { style, .. }) => Some(style.role),
         _ => None,
     };
@@ -188,7 +191,7 @@ fn empty_state_has_two_buttons() {
     assert!(find(&view, empty::add_key()).is_some());
     assert!(find(&view, page::cuprita_key()).is_some());
     let shown = texts_of(&view);
-    for words in [copy::EMPTY_TITLE, copy::EMPTY_DETAIL, copy::EMPTY_BAR] {
+    for words in [copy::EMPTY_TITLE, copy::EMPTY_DETAIL, copy::SECTION] {
         assert!(shown.iter().any(|text| text == words), "missing {words}");
     }
     let tree = laid_out(view, WINDOW);
@@ -226,15 +229,20 @@ fn offline_page_is_dimmed() {
 }
 
 #[test]
-fn a_click_on_a_row_selects_its_device() {
+fn a_click_on_a_row_selects_its_device() -> Result<(), String> {
     let mut app = app_with(fake::devices());
     let keyboard = named("MX Keys S");
-    assert!(app.on_event(&UiEvent::Click(side::row_key(&keyboard.id))));
+    assert!(app.on_event(&UiEvent::Click(
+        side::row_key(app.devices(), &keyboard.id).ok_or("listed")?
+    )));
     assert_eq!(app.selected(), Some(&keyboard.id));
-    assert!(!app.on_event(&UiEvent::Click(side::row_key(&keyboard.id))));
+    assert!(!app.on_event(&UiEvent::Click(
+        side::row_key(app.devices(), &keyboard.id).ok_or("listed")?
+    )));
     // A device that leaves hands the selection to the first one listed.
     assert!(app.apply_one(&keyboard.id, None));
     assert_eq!(app.selected(), Some(&fake::devices()[0].id));
+    Ok(())
 }
 
 mod mouse {
@@ -1024,4 +1032,101 @@ fn a_dragged_slider_sends_one_write_at_a_time() -> Result<(), &'static str> {
     let again = lanes.start(lane, speed(1200), undo());
     assert_eq!(again.map(|(w, _)| w), Some(speed(1200)));
     Ok(())
+}
+
+#[test]
+fn title_is_the_section() {
+    let bar_words = |app: &Turmalina| {
+        let view = surface_view(WINDOW, |cx| app.window(cx));
+        view.children.first().map(texts_of).unwrap_or_default()
+    };
+    // No device: the section's name, not the application's again.
+    let bar = bar_words(&app_with(Vec::new()));
+    assert!(bar.contains(&copy::SECTION.to_owned()), "{bar:?}");
+    // The brand is the one place the app's name stands.
+    assert_eq!(
+        bar.iter().filter(|text| *text == copy::APP_NAME).count(),
+        1,
+        "{bar:?}"
+    );
+    // The daemon away: same.
+    let mut down = app_with(Vec::new());
+    down.apply(Reading {
+        seq: 2,
+        devices: Err("sin servicio".to_owned()),
+    });
+    let bar = bar_words(&down);
+    assert!(bar.contains(&copy::SECTION.to_owned()), "{bar:?}");
+    assert_eq!(bar.iter().filter(|text| *text == copy::APP_NAME).count(), 1);
+}
+
+#[test]
+fn side_list_is_the_shared_nav() -> Result<(), String> {
+    use celestina_app::nav;
+    let devices = fake::devices();
+    let app = app_with(devices.clone());
+    let view = surface_view(WINDOW, |cx| app.window(cx));
+    let tree = laid_out(view.clone(), WINDOW);
+    let ordered = side::order(&devices);
+    // One kit item per device, keyed by place; the groups are not items.
+    for (at, device) in ordered.iter().enumerate() {
+        assert_eq!(
+            side::row_key(&devices, &device.id),
+            Some(nav::item_key_at(side::PREFIX, at))
+        );
+        let row = find(&view, nav::item_key_at(side::PREFIX, at)).ok_or("row")?;
+        // A device without a connection is dimmed; a connected one is not.
+        assert_eq!(row.opacity < 1.0, !device.connected, "{}", device.name);
+        assert_eq!(
+            side::device_of(&devices, nav::item_key_at(side::PREFIX, at)).map(|d| &d.id),
+            Some(&device.id)
+        );
+    }
+    assert!(find(&view, nav::item_key_at(side::PREFIX, ordered.len())).is_none());
+    // The selected device sits under the kit's marker.
+    assert!(find(&view, nav::marker_key(side::PREFIX)).is_some());
+    // Narrow: the rail, 56 wide, with the device rows still there.
+    let narrow = (600.0, 740.0);
+    let rail = surface_view(narrow, |cx| app.window(cx));
+    let rail_tree = laid_out(rail.clone(), narrow);
+    assert_eq!(
+        rect_of(&rail_tree, nav::root_key(side::PREFIX)).w,
+        nav::plate_width(nav::NavMode::Rail)
+    );
+    assert!(find(&rail, nav::item_key_at(side::PREFIX, 0)).is_some());
+    assert!(rect_of(&tree, side::add_key()).w > rect_of(&rail_tree, side::add_key()).w);
+    Ok(())
+}
+
+#[test]
+fn add_device_is_the_nav_footer() {
+    let app = app_with(fake::devices());
+    let view = surface_view(WINDOW, |cx| app.window(cx));
+    let tree = laid_out(view, WINDOW);
+    let add = rect_of(&tree, side::add_key());
+    let plate = rect_of(&tree, celestina_app::nav::root_key(side::PREFIX));
+    // A capsule button at the foot of the card, inside it.
+    assert!(add.x >= plate.x && add.x + add.w <= plate.x + plate.w);
+    assert!(add.y + add.h <= plate.y + plate.h);
+    assert!(
+        plate.y + plate.h - (add.y + add.h) < 2.0 * celestina_tokens::generated::spacing::SM + 1.0
+    );
+    assert_eq!(
+        plate.w,
+        celestina_app::nav::plate_width(celestina_app::nav::NavMode::List)
+    );
+}
+
+#[test]
+fn unavailable_uses_welcome() {
+    let mut app = app_with(Vec::new());
+    app.apply(Reading {
+        seq: 2,
+        devices: Err("sin servicio".to_owned()),
+    });
+    let view = surface_view(WINDOW, |cx| app.window(cx));
+    let shown = texts_of(&view);
+    assert!(shown.contains(&copy::SERVICE_DOWN.to_owned()));
+    let tree = laid_out(view, WINDOW);
+    assert!(tree.node_by_key(Key::named("turmalina-welcome")).is_some());
 }

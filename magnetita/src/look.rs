@@ -59,12 +59,4 @@ pub fn inked(mut node: View, role: Role) -> View {
     node
 }
 
-/// `text` cut with an ellipsis to fit one line of `room` px at type `size`.
-/// A view has no text measure: each glyph is taken as `0.6 * size` wide (at
-/// least 7 px), wider than the suite's font sets any of them.
-pub fn ellipsize(text: &str, room: f32, size: f32) -> String {
-    let glyph = (size * 0.6).max(7.0);
-    celestina_ui::fit_end(text, room.max(glyph), |cut| {
-        cut.chars().count() as f32 * glyph
-    })
-}
+pub use celestina_app::nav::ellipsize;

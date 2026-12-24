@@ -381,7 +381,7 @@ impl Painter {
             .create_atlas(PAGE)
             .map_err(gpu("create the glyph atlas"))?;
         let mut fonts = fonts;
-        fonts.set_weight(theme.material.text_weight);
+        fonts.set_weights(theme.weights);
         Ok(Painter {
             backend,
             theme,
@@ -499,7 +499,7 @@ impl Painter {
     /// Swaps the theme. The text weight changes with it: lay text out again
     /// afterwards, as for a new text scale.
     pub fn set_theme(&mut self, theme: Theme) {
-        self.text.set_weight(theme.material.text_weight);
+        self.text.set_weights(theme.weights);
         self.theme = theme;
     }
 

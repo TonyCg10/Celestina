@@ -376,8 +376,8 @@ fn music_rows_group_by_artist_with_numbers() {
     );
     let app = app_with(library);
     let texts = texts_of(&view_of(&app, (960.0, 640.0)));
-    let ana = position(&texts, "Ana");
-    let beto = position(&texts, "Beto");
+    let ana = position(&texts, "ANA");
+    let beto = position(&texts, "BETO");
     assert!(ana < beto && ana.is_some(), "{texts:?}");
     // Each row carries its title, album and number; Ana's second track
     // carries a 2, and the list shows the duration as m:ss.
@@ -747,4 +747,51 @@ fn the_content_swaps_when_its_kind_changes_and_stays_when_it_does_not() {
         content_key(true, false, None),
         content_key(false, true, None)
     );
+}
+
+#[test]
+fn nav_is_the_shared_list_with_counts() {
+    let app = app_with(both());
+    let view = view_of(&app, (960.0, 640.0));
+    // Items are the shared list's keys: "Todo", then one per folder.
+    assert!(has_key(&view, sidebar::all_key()));
+    assert!(has_key(&view, sidebar::folder_key(0)));
+    assert!(has_key(&view, sidebar::folder_key(1)));
+    assert!(has_key(
+        &view,
+        celestina_app::nav::root_key(sidebar::PREFIX)
+    ));
+    // The plate is the shared one: 232 less the window margin.
+    assert_eq!(sidebar::width_of(960.0), 232.0);
+}
+
+#[test]
+fn add_folder_is_the_nav_footer() -> Result<(), String> {
+    let app = app_with(both());
+    let view = view_of(&app, (960.0, 640.0));
+    let root = find(&view, celestina_app::nav::root_key(sidebar::PREFIX)).ok_or("no side list")?;
+    assert!(
+        has_key(root, sidebar::add_key()),
+        "the footer is inside the card"
+    );
+    let rail = view_of(&app, (420.0, 320.0));
+    let root = find(&rail, celestina_app::nav::root_key(sidebar::PREFIX)).ok_or("no rail")?;
+    assert!(has_key(root, sidebar::add_key()));
+    Ok(())
+}
+
+#[test]
+fn album_heading_is_a_section() {
+    let app = app_with(loaded(&[("/mnt/music", MUSIC)]));
+    let view = view_of(&app, (960.0, 640.0));
+    let texts = texts_of(&view);
+    assert!(position(&texts, "ANA").is_some(), "{texts:?}");
+    assert!(position(&texts, "Ana").is_none(), "{texts:?}");
+}
+
+fn find(view: &View, key: Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|child| find(child, key))
 }

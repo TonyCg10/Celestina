@@ -607,7 +607,7 @@ fn tab_walks_the_streams_and_their_rows_stay_inside_the_page() {
     let bench = Bench::new(false).load();
     let (tree, _) = laid_out(&bench.page);
     let streams = bench.page.state().streams();
-    let area = rect_of(&tree, Key::named("cuprita-audio"));
+    let area = rect_of(&tree, Key::named("cuprita-cards"));
     for stream in streams {
         let row = rect_of(
             &tree,

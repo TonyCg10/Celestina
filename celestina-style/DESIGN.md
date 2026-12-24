@@ -403,6 +403,29 @@ role is `Math.round(base * textScale)`. Only the nine type roles scale. Layout
 tokens, `rowHeight`, spacing and radii stay fixed; a row grows only where its
 height already follows its text's implicit height.
 
+### Two ladders
+
+The roles above are the shell's ladder. It is the default `Theme`, and the
+shell, the lock screen, the greeter, polkit and the keyring prompts keep it.
+An application window uses a larger ladder, sized for desk distance. It lives
+in `[type.window]`, and only `Theme::for_window` carries it:
+
+| Role | Shell | Window |
+|---|---|---|
+| `mini` | 10 | 11 |
+| `caption` | 11 | 12 |
+| `rowSecondary` | 12–13 | 13 |
+| `body` | 13–14 | 14 |
+| `rowTitle` | 15 | 16 |
+| `title` | 17 | 20 |
+| `headerCollapsed` | 20 | 22 |
+| `headerExpanded` | 30 | 30 |
+| `display` | 34 | 34 |
+
+The window also names its weights: body 500, title 600 and section label 650,
+set with 0.05 em tracking. The text scale multiplies either ladder the same
+way. The theme test `shell_theme_is_unchanged` pins the shell's values.
+
 ### 5.5 Motion
 
 `easeOneUi` is the default curve. The duration ladder is `motionFast 100`,
@@ -462,6 +485,7 @@ changes that contract.
 | `CelestinaSwitch` | Desktop-tuned 44×26 pill, shared inset/thumb/track tokens, white thumb and accent track when on |
 | `ListSection` | Grouped-card list anatomy; row data/actions remain with the host |
 | `CelestinaTopBar` | The fixed application bar: `topBarHeight` canvas strip spanning sidebar and content; `leadingData` (navigation), left-aligned eliding `title`/`subtitle` at `fontTitle`/`fontRowSecondary`, `trailingData` of `CelestinaIconButton`s at `iconMd`; `ToolBar` role, no focus of its own; a `CelestinaButton` in `trailingData` fails the style guard |
+| App bar title | In a Rust app window the bar is `topBarHeight` (48) high. The title sits on its left after the side list, or at `windowMargin` plus the brand inset when there is none, at window `title` in the title weight, never upper-cased. An optional `status_line` follows it. The brand name sits above the list at `body`. `topbar::title` builds the heading alone for bars that also carry tools. An app with a list titles the bar with the section's name; an app with documents, with the document's name, or with none when no document is open |
 | `CelestinaSegmentedControl` | Peer destinations in one `radiusButton` plate on `card`, `compSegmentHeight` tall; the current segment wears `surfaceSelected` at `radiusButton − spaceXs`, concentric; icon plus label or `iconOnly`; one Tab stop, Left/Right/Home/End emit `activated(index)`, the host owns `currentIndex`; `PageTabList` of `PageTab`s with `selected` (and `checked`) state, named by their labels |
 | `CelestinaInputShield` | Floating surface owns pointer hover/buttons/drag over its own box; wheel deliberately remains available to content unless the host overrides it; a hover-enabled host control opts out of the hover block or reads the shield's own `hovered`; a drag pressed on one of the surface's own text fields keeps the claim and carries that field's selection, a field of the covered content never selects through it |
 | `CelestinaModalLayer` | Scrim, input shielding, focus containment/restoration and modal accessibility floor |
@@ -487,6 +511,9 @@ checkpoint.
 | `CollapsingHeader` | Page-owned 34→21 hierarchy; compact windows start collapsed and scroll owns the transition |
 | `CelestinaDialog` | Centred, `dialogWidth` (360) wide, `radiusLg`, modal scrim, contained/restored focus and explicit primary/cancel semantics. In the app base the window under it is blurred at `modalBlurSigma` (6) beneath the scrim |
 | `Toast` | Brief non-modal status that stays `motion.noticeDuration` (4 s), readable without focus theft and announced when semantically important |
+| Window capsule | In an app window a capsule button is `windowCapsuleButtonHeight` (36) high with `windowButtonPaddingHorizontal` (18) of padding and its label at window `body`. The shell and every system prompt keep the 32 px capsule. States are the shell's: hover, pressed with recoil, disabled, and the filled main and destructive kinds |
+| Section label | Window `mini` in the label weight and tracking, upper-cased, in the faintest ink. It starts `sectionLabelInset` (16) from the card edge and leaves `sectionLabelGapBelow` (8) under it. Sections are `sectionGap` (24) apart. `controls::section` pairs the label with its card |
+| Navigation group label | The same style as the section label, for a group of side-list items. `navGroupLabelAbove` (16) above and `navGroupLabelBelow` (4) below, at the item icon's x; the rail hides it |
 | `Label` | The name of an icon-only control, shown in a floating popup. Only a control that is just an icon has one. The name is an infinitive (`"Reiniciar"`); a power switch says what pressing it will do (`"Apagar Wi-Fi"`). The control's key and, while it is off, the reason follow after " · " in the muted floating text (`"Matar el proceso · elige uno en la lista"`). It shows after the pointer rests 500 ms on the control (`LABEL_DELAY`), at once if another label closed less than 300 ms ago (`LABEL_GRACE`), and at once when keyboard focus lands on the control. It goes at once, without motion, on pointer exit, a press, a key, a scroll, loss of window focus, or a menu or modal opening. One label per window, and it never takes the pointer. Glass level 3 as the menu, 26 high, padding 0 10, `radius.sm`; the name in `type.rowSecondary`, key and reason in `type.caption` muted. One line, at most 320 px (`LABEL_MAX_WIDTH`) with an end ellipsis. It sits 6 px below the control (`LABEL_GAP`), centred, flips above near the output edge and slides sideways to stay on it. It fades in over `motion.fast` with a 2 px settle; under reduced motion it appears whole. These named constants are token candidates. The shell draws no labels: its callers pass a name only as the accessible name |
 
 The app base's controls take their anatomy from `[control]`.
@@ -500,7 +527,33 @@ The app base's controls take their anatomy from `[control]`.
 | Capsule slider | `sliderHeight`, `sliderHeightHover`, `sliderFillMin` | 28 high, 34 under the pointer, fill never under 30 |
 | Field | `fieldHeight`, `fieldRadius`, `fieldFocusLine` | 34 high, radius 10, focus line 2 |
 | Menu row | `menuRowRadius` | 14, `radius.lg` minus `menuPadding` |
-| Cuprita's sidebar and column | `sidebarWidth`, `sidebarRailWidth`, `sidebarCollapseBelow`, `contentColumnMax` | 208, rail 56 in windows under 720, column at most 720 |
+| Suite sidebar and column | `sidebarWidth`, `sidebarRailWidth`, `sidebarCollapseBelow`, `contentColumnMax`, `contentColumnsFrom`, `contentColumnGap` | 232, rail 56 in windows under 720, column at most 760, two columns from 1180 of content, 24 apart |
+
+The side list is a plate at full window height for every app, 232 wide
+(rail 56). It holds items, optional group labels, status rows and a footer
+inside the card. An item is an icon, a title cut with an end ellipsis and an
+optional badge; a status row adds short text at its end (warning ink when it
+warns) and may be dimmed while staying selectable. The footer holds one
+capsule button, which becomes its icon button on the rail. Ctrl+1 to Ctrl+9
+and the keyboard order count items only. Items are `rowHeight` (40) high.
+
+Siderita keeps its own list on the same metrics: width 232, the plate, the
+group label of `nav::group_label`. Its rows stay 34 high, not 40, and it
+keeps what the shared list does not do: renaming a row in place with F2,
+wheel scroll that follows focus, several current rows at once, the phone's
+status dot, the count of hidden devices, an icon tone per section, and the
+file chooser, which uses the same panel without the rail.
+
+Page kinds. A page of settings is `page::cards`: sections in cards, one column
+of at most `contentColumnMax`, or two columns from `contentColumnsFrom` of
+content with the section row counts balanced (ties keep more on the left),
+starting at the bar title's x. An empty window is `page::welcome`: a title, a
+lead, the actions in one row at their own width with the main one first, and
+optional content below, in a block `welcomeWidth` (560) wide, `welcomeWidthWide`
+(640) from `welcomeWideFrom` (1600) of window width, centred, its top at
+`welcomeTopRatio` (0.22) of the body's height. A graph is `page::graph_height`:
+`graphHeightRatio` (0.28) of its width, kept between `graphHeightMin` (200)
+and `graphHeightMax` (360).
 
 A segment's option is `segmentHeight` minus twice `spacing.xs`, 24; it has no
 token of its own. In the app base a destructive button is filled with `danger`

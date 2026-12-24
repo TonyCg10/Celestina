@@ -556,3 +556,21 @@ fn a_new_tab_appears_at_once() {
         "the old tab's x leaves at once, so nothing fades"
     );
 }
+
+#[test]
+fn welcome_has_title_lead_and_two_actions() {
+    let app = Grafita::new(Vec::new());
+    let view = window(&app, WIDE);
+    let shown = words(&view);
+    for expected in ["Sin documento", "Grafita abre un documento de texto."] {
+        assert!(
+            shown.iter().any(|t| t == expected),
+            "{expected:?} in {shown:?}"
+        );
+    }
+    let open = find(&view, start::open_key());
+    let new = find(&view, start::new_key());
+    assert!(open.is_some() && new.is_some());
+    assert!(find(&view, named("grafita-start-welcome-title")).is_some());
+    assert!(find(&view, named("grafita-start-welcome-actions")).is_some());
+}

@@ -79,7 +79,11 @@ fn roles(kind: ButtonKind) -> (Option<Role>, Role, Role) {
             Role::ControlPressed,
         ),
         ButtonKind::Main => (Some(Role::Accent), Role::AccentHover, Role::AccentPressed),
-        ButtonKind::Cancel => (None, Role::SurfaceHover, Role::ControlPressed),
+        ButtonKind::Cancel => (
+            Some(Role::ControlFill),
+            Role::ControlHover,
+            Role::ControlPressed,
+        ),
         ButtonKind::Destructive => (Some(Role::Danger), Role::DangerHover, Role::DangerPressed),
     }
 }
@@ -93,9 +97,9 @@ fn button_has_the_token_size() {
         ] {
             bench.frame();
             let rect = bench.rect(key());
-            assert_eq!(rect.h, control::CAPSULE_BUTTON_HEIGHT, "{kind:?}");
+            assert_eq!(rect.h, control::WINDOW_CAPSULE_BUTTON_HEIGHT, "{kind:?}");
             assert!(
-                rect.w > 2.0 * control::BUTTON_PADDING_HORIZONTAL,
+                rect.w > 2.0 * control::WINDOW_BUTTON_PADDING_HORIZONTAL,
                 "{kind:?}"
             );
         }
@@ -137,16 +141,14 @@ fn a_button_hairline_is_the_ordinary_one_and_goes_when_pressed() {
     bench.press(key());
     bench.advance(150);
     assert_eq!(edge(&bench), None);
-    for kind in [
-        ButtonKind::Main,
-        ButtonKind::Cancel,
-        ButtonKind::Destructive,
-    ] {
+    for kind in [ButtonKind::Main, ButtonKind::Destructive] {
         let mut bench = Bench::new(stage(kind, true));
         assert_eq!(edge(&bench), None, "{kind:?}");
         bench.hover(key());
         assert_eq!(edge(&bench), None, "{kind:?}");
     }
+    let cancel = Bench::new(stage(ButtonKind::Cancel, true));
+    assert_eq!(edge(&cancel), Some(Role::HairlineControl));
 }
 
 #[test]
@@ -268,7 +270,7 @@ fn a_long_button_label_is_cut_with_an_ellipsis() {
     assert!(text.ends_with(ELLIPSIS), "{text}");
     assert!(text.chars().count() < 200);
     // Cut to what the window can show, a glyph taking at most its size.
-    let room = crate::controls::testing::SIZE.0 - 2.0 * control::BUTTON_PADDING_HORIZONTAL;
+    let room = crate::controls::testing::SIZE.0 - 2.0 * control::WINDOW_BUTTON_PADDING_HORIZONTAL;
     assert!(text.chars().count() as f32 * style.size <= room, "{text}");
     // A short one is whole.
     let bench = Bench::new(stage(ButtonKind::Normal, true));
@@ -417,7 +419,7 @@ fn a_button_label_sits_inside_the_capsule_padding() {
     let mut bench = Bench::new(stage(ButtonKind::Normal, true));
     bench.frame();
     let (capsule, label) = (bench.rect(key()), bench.rect(Key::named("label")));
-    let pad = control::BUTTON_PADDING_HORIZONTAL;
+    let pad = control::WINDOW_BUTTON_PADDING_HORIZONTAL;
     assert_eq!(label.x - capsule.x, pad);
     assert_eq!(capsule.x + capsule.w - (label.x + label.w), pad);
 }
@@ -453,8 +455,55 @@ fn a_capsule_with_an_icon_puts_it_before_the_label_in_its_ink() {
         assert_eq!((*tint, *size), (Some(style.role), CAPSULE_ICON), "{kind:?}");
         assert_eq!(
             bench.rect(key()).h,
-            control::CAPSULE_BUTTON_HEIGHT,
+            control::WINDOW_CAPSULE_BUTTON_HEIGHT,
             "{kind:?}"
         );
     }
+}
+
+#[test]
+fn window_capsule_is_36_with_18_padding() {
+    let mut bench = Bench::new(stage(ButtonKind::Normal, true));
+    bench.frame();
+    let (capsule, label) = (bench.rect(key()), bench.rect(Key::named("label")));
+    assert_eq!(capsule.h, 36.0);
+    assert_eq!(label.x - capsule.x, 18.0);
+    let view = bench.view_of(Key::named("label")).expect("the label");
+    assert!(matches!(&view.kind, ViewKind::Text { style, .. } if style.size == 14.0));
+}
+
+#[test]
+fn shell_button_is_32_high() {
+    use crate::surface::{ControlSurface, SurfaceLook};
+    use celestina_ui::Tree;
+    let theme = celestina_paint::Theme::dark();
+    let tree = Tree::new(false, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: (400.0, 200.0),
+        text_scale: 1.0,
+        reduced_motion: false,
+    };
+    let view = ControlSurface::new().build(&look, &tree, std::time::Instant::now(), |cx| {
+        button(key(), "Save", ButtonKind::Normal, true, cx)
+    });
+    let ViewKind::Draw { .. } = &view.kind else {
+        panic!("a button is a draw node");
+    };
+    assert_eq!(
+        view.style.size.height,
+        taffy::Dimension::length(32.0),
+        "the shell's capsule height"
+    );
+    let label = &view.children[0];
+    assert!(matches!(&label.kind, ViewKind::Text { style, .. } if style.size == 12.0));
+}
+
+#[test]
+fn cancel_has_a_plate_at_rest() {
+    let cancel = Bench::new(stage(ButtonKind::Cancel, true));
+    let normal = Bench::new(stage(ButtonKind::Normal, true));
+    let rest = plate(&cancel, Role::ControlFill);
+    assert!(rest > 0.0);
+    assert_eq!(rest, plate(&normal, Role::ControlFill));
 }

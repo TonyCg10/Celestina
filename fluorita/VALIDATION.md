@@ -523,3 +523,13 @@ An exhaustive codec/hardware matrix, full AT-SPI/reduced-motion review and an
 hours-long idle playback soak are not pending version-1 milestones. If the
 author requests one, add a bounded `VAL-FLU-*` row here; a failure then opens a
 separate corrective implementation unit.
+
+## VAL-FLU-FIT-1 — Fluorita fits the new window sizes
+
+- **Status:** pending
+- **Related implementation:** `FIT-1`
+- **Requires:** none
+- **Procedure:** open a library with several folders; narrow under 720 px
+- **Pass condition:** the side list is the shared card with counts and the footer the add-folder button; artist headers are section labels; the bar title and status line sit as in other apps; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
+- **Result:** not run by hand
+- **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size

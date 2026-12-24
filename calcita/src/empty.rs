@@ -1,6 +1,7 @@
-//! The main window's content: its top bar, and the empty page with the open
-//! verb and the recent documents.
+//! The main window's content: its top bar (the brand alone), and the suite's
+//! welcome page with the open verb and the recent documents below.
 
+use celestina_app::controls::RowState;
 use std::path::Path;
 
 use calcita_core::recent::Recent;
@@ -9,27 +10,26 @@ use celestina_app::{
         button_with_icon, card, icon_button, row, section_label, ButtonKind, ButtonMask, Label,
         PointerSpec,
     },
+    page::welcome,
     scroll_area, ScrollState, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{spacing, type_scale};
+use celestina_tokens::generated::{control, spacing, type_scale};
 use celestina_ui::{fit_end, fit_middle, view, Key, View};
-use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
+use taffy::{AlignItems, LengthPercentageAuto};
 
 use crate::{
     copy,
     recents::{recent_key, recent_menu_key},
 };
 
-/// The prompt card's width and the recents card's, at most. Token candidates.
-const CARD_WIDTH: f32 = 420.0;
 /// The glyph of a recent row. Token candidate.
 const ROW_ICON: f32 = 16.0;
 /// A view has no text measure: a glyph is estimated this wide, in ems.
 const GLYPH_EM: f32 = 0.6;
 /// The name keeps at most this share of a row's text room.
 const NAME_SHARE: f32 = 0.6;
-/// What the page takes around the list (bar, padding, prompt card, label,
+/// What the page takes around the list (bar, title, lead, verb, label,
 /// gaps), estimated: a low window shows fewer rows.
 const AROUND_LIST: f32 = 300.0;
 const NAME_GLYPH: f32 = GLYPH_EM * type_scale::BODY;
@@ -146,7 +146,9 @@ fn recent_row(cx: &ViewCx<'_>, at: usize, path: &Path, room: f32) -> View {
         folder,
     ];
     // The cut is an estimate; the clip keeps a wider face inside.
-    let mut recent = row(recent_key(at), children, true, cx).clip().grow();
+    let mut recent = row(recent_key(at), children, RowState::Control, cx)
+        .clip()
+        .grow();
     recent.style.align_items = AlignItems::CENTER;
     // The right button opens the row's menu (as Menu and Shift+F10 do).
     let spec = PointerSpec {
@@ -156,51 +158,28 @@ fn recent_row(cx: &ViewCx<'_>, at: usize, path: &Path, room: f32) -> View {
     view::pointer_area(recent_menu_key(at), spec).child(recent)
 }
 
-/// The page: the prompt card and, when there are any, the recents card.
+/// The recents card is as wide as the welcome block, and never wider than the page.
+fn card_width(window_width: f32) -> f32 {
+    let block = if window_width >= control::WELCOME_WIDE_FROM {
+        control::WELCOME_WIDTH_WIDE
+    } else {
+        control::WELCOME_WIDTH
+    };
+    block.min((window_width - 2.0 * spacing::LG).max(0.0))
+}
+
+/// The page: the welcome block and, when there are any, the recents below it.
 pub fn page(cx: &ViewCx<'_>, recents: &[Recent], scroll: &ScrollState) -> View {
-    let width = CARD_WIDTH.min((cx.size.0 - 2.0 * spacing::LG).max(0.0));
-    let prompt = card(
-        Key::named("calcita-prompt"),
-        vec![
-            text(
-                "calcita-empty-title",
-                copy::EMPTY_TITLE,
-                type_scale::TITLE,
-                Weight::Semibold,
-                Role::TextHi,
-            ),
-            text(
-                "calcita-empty-lead",
-                copy::EMPTY_LEAD,
-                type_scale::BODY,
-                Weight::Regular,
-                Role::TextLo,
-            ),
-            button_with_icon(
-                page_open_key(),
-                "folder-open",
-                copy::OPEN,
-                ButtonKind::Main,
-                true,
-                cx,
-            ),
-        ],
+    let width = card_width(cx.size.0);
+    let open = button_with_icon(
+        page_open_key(),
+        "folder-open",
+        copy::OPEN,
+        ButtonKind::Main,
+        true,
         cx,
-    )
-    .gap(spacing::SM)
-    .padding(spacing::LG);
-    let mut page = view::col(page_key())
-        .grow()
-        .padding(spacing::LG)
-        .gap(spacing::MD)
-        .child(
-            view::col(Key::named("calcita-prompt-box"))
-                .width(width)
-                .child(prompt),
-        );
-    page.style.align_items = AlignItems::CENTER;
-    page.style.justify_content = JustifyContent::CENTER;
-    if !recents.is_empty() {
+    );
+    let below = (!recents.is_empty()).then(|| {
         let room = (width - ROW_AROUND).max(0.0);
         let rows: Vec<View> = recents
             .iter()
@@ -208,7 +187,7 @@ pub fn page(cx: &ViewCx<'_>, recents: &[Recent], scroll: &ScrollState) -> View {
             .map(|(at, recent)| recent_row(cx, at, &recent.path, room))
             .collect();
         let shown = (rows.len() as f32 * spacing::ROW_HEIGHT)
-            .min(cx.size.1 - AROUND_LIST)
+            .min(cx.size.1 * (1.0 - control::WELCOME_TOP_RATIO) - AROUND_LIST)
             .max(spacing::ROW_HEIGHT);
         let list = scroll_area(
             list_key(),
@@ -216,17 +195,24 @@ pub fn page(cx: &ViewCx<'_>, recents: &[Recent], scroll: &ScrollState) -> View {
             shown,
             view::col(Key::named("calcita-recents-rows")).children(rows),
         );
-        page = page.child(
-            view::col(Key::named("calcita-recents"))
-                .width(width)
-                .gap(spacing::XS)
-                .child(section_label(
-                    Key::named("calcita-recents-label"),
-                    copy::RECENTS,
-                    cx,
-                ))
-                .child(card(Key::named("calcita-recents-card"), vec![list], cx)),
-        );
-    }
-    page
+        view::col(Key::named("calcita-recents"))
+            .width(width)
+            .gap(spacing::XS)
+            .child(section_label(
+                Key::named("calcita-recents-label"),
+                copy::RECENTS,
+                cx,
+            ))
+            .child(card(Key::named("calcita-recents-card"), vec![list], cx))
+    });
+    // The page is the drop target: the welcome page is placed inside it.
+    view::col(page_key()).grow().child(welcome(
+        cx.theme,
+        "calcita",
+        cx.size,
+        copy::EMPTY_TITLE,
+        copy::EMPTY_LEAD,
+        vec![open],
+        below,
+    ))
 }

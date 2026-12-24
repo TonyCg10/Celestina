@@ -3,10 +3,11 @@
 //! icon, name, state, battery, and the buttons that pair, connect or
 //! disconnect and open its menu).
 
+use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
-        button, card, icon_button, icon_toggle, row, section_label, spinner, ButtonKind, Label,
-        ToggleGlyph,
+        button, card, icon_button, icon_toggle, row, section as controls_section, spinner,
+        ButtonKind, Label, ToggleGlyph,
     },
     Key, View, ViewCx,
 };
@@ -84,14 +85,12 @@ fn section(index: u64, title: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
     } else {
         Key::indexed("cuprita-bt-card", index)
     };
-    view::col(Key::indexed("cuprita-bt-section", index))
-        .gap(spacing::SM)
-        .child(section_label(
-            Key::indexed("cuprita-bt-label", index),
-            title,
-            cx,
-        ))
-        .child(card(card_key, rows, cx))
+    controls_section(
+        Key::indexed("cuprita-bt-section", index),
+        title,
+        card(card_key, rows, cx),
+        cx,
+    )
 }
 
 /// A line inside a card: a spinner and its words, or just words.
@@ -200,7 +199,7 @@ fn device_row(state: &State, device: &BluetoothDevice, cx: &ViewCx<'_>) -> View 
             cx,
         ));
     }
-    row(row_key(address), children, true, cx)
+    row(row_key(address), children, RowState::Control, cx)
 }
 
 /// The card with the adapter's switch and the search.
@@ -329,7 +328,5 @@ pub fn page(state: &State, cx: &ViewCx<'_>) -> View {
     } else {
         vec![adapter_section(state, cx), devices_section(state, cx)]
     };
-    view::col(Key::named("cuprita-bt"))
-        .gap(spacing::CARD_GAP)
-        .children(sections)
+    crate::cards::page(sections, cx)
 }

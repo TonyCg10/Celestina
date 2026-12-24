@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, opacity, spacing};
+use celestina_tokens::generated::{border, control, opacity, spacing};
 use celestina_ui::{fit_end, view, Key, Plate, View};
 use taffy::{AlignItems, LengthPercentage, LengthPercentageAuto};
 
@@ -12,22 +12,35 @@ use crate::ViewCx;
 
 /// A small upper-case label over a group, in the faintest text, keyed
 /// `key` by the app: two labels with the same text and distinct keys do
-/// not collide.
-///
-/// The reference spaces the letters (`SECTION_LETTER_SPACING`); the text
-/// style has no letter spacing, so they are set tight.
+/// not collide. It starts where a row's text does and leaves a gap below.
 pub fn section_label(key: Key, text: &str, cx: &ViewCx<'_>) -> View {
     let style = TextStyle {
         size: cx.theme.type_scale.mini,
-        weight: Weight::Semibold,
+        weight: Weight::Label,
         tabular: false,
         role: Role::TextFaint,
     };
     // The inset is a box's: a text paints from its node's edge.
     let mut label =
         view::row(key).child(view::text(part(key, "text"), &text.to_uppercase(), style));
-    label.style.padding.left = LengthPercentage::length(spacing::LG);
+    label.style.padding.left = LengthPercentage::length(control::SECTION_LABEL_INSET);
+    label.style.padding.bottom = LengthPercentage::length(control::SECTION_LABEL_GAP_BELOW);
     label
+}
+
+/// A label above its `card`, `SECTION_GAP` below whatever precedes it in
+/// the column. The page's first section uses [`first_section`].
+pub fn section(key: Key, text: &str, card: View, cx: &ViewCx<'_>) -> View {
+    let mut section = first_section(key, text, card, cx);
+    section.style.margin.top = LengthPercentageAuto::length(control::SECTION_GAP);
+    section
+}
+
+/// A [`section`] with nothing above it.
+pub fn first_section(key: Key, text: &str, card: View, cx: &ViewCx<'_>) -> View {
+    view::col(key)
+        .child(section_label(part(key, "label"), text, cx))
+        .child(card)
 }
 
 /// A plate of the window, with its hairline: the compositor blurs behind it
@@ -44,9 +57,21 @@ pub fn card(key: Key, children: Vec<View>, cx: &ViewCx<'_>) -> View {
         .children(children)
 }
 
-/// A focusable, hoverable row with the style's highlight. It is at least a
+/// What a row is to the person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowState {
+    /// A control: focusable, hoverable, activates.
+    Control,
+    /// Not a control, but its content may be live (a button inside it):
+    /// full ink, no hover, not focusable.
+    Static,
+    /// A control that is off: dimmed, takes no input.
+    Disabled,
+}
+
+/// A row with the style's highlight when it is a control. It is at least a
 /// list row tall, and taller when its children are.
-pub fn row(key: Key, children: Vec<View>, enabled: bool, cx: &ViewCx<'_>) -> View {
+pub fn row(key: Key, children: Vec<View>, state: RowState, cx: &ViewCx<'_>) -> View {
     let mut row = view::row(key)
         .radius(cx.theme.radius_md)
         .padding_xy(spacing::SM, 0.0)
@@ -56,10 +81,10 @@ pub fn row(key: Key, children: Vec<View>, enabled: bool, cx: &ViewCx<'_>) -> Vie
         .children(children);
     row.style.align_items = AlignItems::CENTER;
     row.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    if enabled {
-        row.interactive().focusable()
-    } else {
-        row.opacity(opacity::DISABLED_CONTENT)
+    match state {
+        RowState::Control => row.interactive().focusable(),
+        RowState::Static => row,
+        RowState::Disabled => row.opacity(opacity::DISABLED_CONTENT),
     }
 }
 

@@ -2,14 +2,14 @@
 //! favorites and bookmarks (`siderita-qt-main-window.md` §10). The data
 //! comes from the services in later chunks; here it is a plain value.
 
-use celestina_tokens::generated::{icon, size, spacing};
+use celestina_tokens::generated::{control, icon, size, spacing};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
 };
 
-use celestina_app::{scroll_area, FieldId, Key, Rect, ScrollState, View};
-use celestina_paint::{Role, TextStyle, Weight};
+use celestina_app::{nav::group_label, scroll_area, FieldId, Key, Rect, ScrollState, View};
+use celestina_paint::{Role, TextStyle, Weight, LINE_HEIGHT};
 use celestina_ui::{view, Plate};
 
 use super::{Frame, Location};
@@ -19,8 +19,6 @@ pub use siderita_model::sidedata::{Phone, Section, SideData, SideRow, Volume};
 /// Row height at scale 1 and the pitch between rows.
 pub const ROW_HEIGHT: f32 = size::CONTROL_HEIGHT_SM;
 const ROW_PITCH: f32 = 36.0;
-/// Section header height (`controlHeightXs`).
-pub const HEADER_HEIGHT: f32 = size::CONTROL_HEIGHT_XS;
 const SECTION_GAP: f32 = spacing::MD;
 const ICON: f32 = icon::SM;
 /// Status dot of a phone.
@@ -111,12 +109,16 @@ pub fn target_of(data: &SideData, key: Key) -> Option<Location> {
         })
 }
 
-fn header(frame: &Frame<'_, '_>, section: Section, collapsed: bool, data: &SideData) -> View {
+pub(super) fn header(
+    frame: &Frame<'_, '_>,
+    section: Section,
+    collapsed: bool,
+    data: &SideData,
+) -> View {
     let scale = &frame.cx.theme.type_scale;
     let key = section_key(section);
     let mut row = frame
         .middle(view::row(key))
-        .height(HEADER_HEIGHT)
         .radius(8.0)
         .padding_xy(12.0, 0.0)
         .gap(8.0);
@@ -127,16 +129,24 @@ fn header(frame: &Frame<'_, '_>, section: Section, collapsed: bool, data: &SideD
                 .rotate(if collapsed { -90.0 } else { 0.0 }),
         );
     }
-    row = row.child(view::text(
-        Key::named("siderita-side-title"),
+    // The suite's group label; the row's own padding is its inset.
+    let mut label = group_label(
+        frame.cx.theme,
+        &format!("siderita-nav-group-{}", section as u64),
         &section.title().to_uppercase(),
-        TextStyle {
-            size: scale.mini,
-            weight: Weight::Semibold,
-            tabular: false,
-            role: Role::TextFaint,
-        },
-    ));
+    );
+    // The label's own insets would put the text off the chevron's line: the
+    // spacing around the label is the row's margin, on one centred line.
+    label.style.padding = taffy::Rect {
+        left: taffy::LengthPercentage::length(0.0),
+        right: taffy::LengthPercentage::length(0.0),
+        top: taffy::LengthPercentage::length(0.0),
+        bottom: taffy::LengthPercentage::length(0.0),
+    };
+    label.style.size.height = taffy::Dimension::length((scale.mini * LINE_HEIGHT).ceil());
+    row.style.margin.top = taffy::LengthPercentageAuto::length(control::NAV_GROUP_LABEL_ABOVE);
+    row.style.margin.bottom = taffy::LengthPercentageAuto::length(control::NAV_GROUP_LABEL_BELOW);
+    row = row.child(label);
     if section == Section::Devices && data.hidden_devices > 0 {
         row = row
             .child(view::col(Key::named("siderita-side-title-gap")).grow())

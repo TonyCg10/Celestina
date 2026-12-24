@@ -485,3 +485,13 @@ Setup as written for the run:
   back only its card's defaults, and «Restablecer todo» all of them.
 - **Result:** not run
 - **Evidence:** [LIQ-1](../docs/evidence/2026-12-20-liq-1.md)
+
+## VAL-CUP-FIT-1 — Cuprita fits the new window sizes
+
+- **Status:** pending
+- **Related implementation:** `FIT-1`
+- **Requires:** none
+- **Procedure:** open Settings; resize the window from 900 to 2560 px wide; open every page and the Material page
+- **Pass condition:** pages start at the title's line; below 1180 px of content one column of at most 760, from it two columns; the group reset buttons sit at the end of their cards; capsule buttons are 36 high; section labels sit at the row text; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
+- **Result:** not run by hand
+- **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size

@@ -18,7 +18,7 @@ use cosmic_text::{
 use crate::atlas::size_px;
 #[cfg(test)]
 use crate::atlas::GlyphKey;
-use crate::theme::Role;
+use crate::theme::{Role, TextWeights};
 
 /// The face the style ships (`celestina-style/fonts`).
 const FONT_FILE: &str = "Geist-Variable.ttf";
@@ -31,22 +31,26 @@ const MONO_FILE: &str = "GeistMono-Variable.ttf";
 /// whole lines sizes its clip with it.
 pub const LINE_HEIGHT: f32 = 1.25;
 
-/// The faces of the style: the text weight of the theme for every proportional
-/// role (titles too, hierarchy is by size), and the monospaced face at 400
-/// for code, line numbers and paths.
+/// The faces of the style: the theme's body, title and label weights for the
+/// proportional roles, and the monospaced face at 400 for code, line numbers
+/// and paths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Weight {
     Regular,
     Semibold,
+    /// A tracked section label, set at the theme's label weight.
+    Label,
     Mono,
 }
 
 impl Weight {
-    /// The weight this face is set in when the text weight is `text`.
-    fn wght(self, text: u16) -> cosmic_text::Weight {
+    /// The weight this face is set in under `weights`.
+    fn wght(self, weights: &TextWeights) -> cosmic_text::Weight {
         match self {
             Weight::Mono => cosmic_text::Weight::NORMAL,
-            Weight::Regular | Weight::Semibold => cosmic_text::Weight(text),
+            Weight::Regular => cosmic_text::Weight(weights.body),
+            Weight::Semibold => cosmic_text::Weight(weights.title),
+            Weight::Label => cosmic_text::Weight(weights.label),
         }
     }
 }
@@ -205,8 +209,8 @@ pub struct TextSystem {
     swash: SwashCache,
     /// Geist's family name as the face declares it.
     pub(crate) family: String,
-    /// The weight of proportional text (the theme's).
-    weight: u16,
+    /// The weights of proportional text (the theme's).
+    weights: TextWeights,
 }
 
 impl std::fmt::Debug for TextSystem {
@@ -218,19 +222,28 @@ impl std::fmt::Debug for TextSystem {
 }
 
 /// The cosmic-text attributes of a style over `family`.
-pub(crate) fn attrs_for<'a>(style: &TextStyle, family: &'a str, weight: u16) -> Attrs<'a> {
+pub(crate) fn attrs_for<'a>(
+    style: &TextStyle,
+    family: &'a str,
+    weights: &TextWeights,
+) -> Attrs<'a> {
     let mut features = FontFeatures::new();
     if style.tabular {
         features.enable(FeatureTag::new(b"tnum"));
     }
     let family = match style.weight {
         Weight::Mono => Family::Monospace,
-        Weight::Regular | Weight::Semibold => Family::Name(family),
+        Weight::Regular | Weight::Semibold | Weight::Label => Family::Name(family),
     };
-    Attrs::new()
+    let attrs = Attrs::new()
         .family(family)
-        .weight(style.weight.wght(weight))
-        .font_features(features)
+        .weight(style.weight.wght(weights))
+        .font_features(features);
+    if style.weight == Weight::Label {
+        attrs.letter_spacing(weights.label_tracking_em)
+    } else {
+        attrs
+    }
 }
 
 /// Where Geist is looked for: `CELESTINA_FONTS`, the checkout's
@@ -279,14 +292,25 @@ impl TextSystem {
             fonts,
             swash: SwashCache::new(),
             family,
-            weight: celestina_tokens::type_scale::WEIGHT_BODY,
+            weights: TextWeights {
+                body: celestina_tokens::type_scale::WEIGHT_BODY,
+                title: celestina_tokens::type_scale::WEIGHT_BODY,
+                label: celestina_tokens::type_scale::WEIGHT_BODY,
+                label_tracking_em: 0.0,
+            },
         })
     }
 
-    /// Sets the weight proportional text is laid out in from now on; text
-    /// laid out before keeps the old one until it is laid out again.
-    pub fn set_weight(&mut self, weight: u16) {
-        self.weight = weight.clamp(100, 900);
+    /// Sets the weights proportional text is laid out in from now on; text
+    /// laid out before keeps the old ones until it is laid out again.
+    pub fn set_weights(&mut self, weights: TextWeights) {
+        let clamp = |w: u16| w.clamp(100, 900);
+        self.weights = TextWeights {
+            body: clamp(weights.body),
+            title: clamp(weights.title),
+            label: clamp(weights.label),
+            label_tracking_em: weights.label_tracking_em,
+        };
     }
 
     /// The font system, for the editor's lines (`crate::lines`).
@@ -320,7 +344,7 @@ impl TextSystem {
             Wrap::None
         });
         buffer.set_size(width_px, None);
-        let attrs = attrs_for(style, &self.family, self.weight);
+        let attrs = attrs_for(style, &self.family, &self.weights);
         buffer.set_text(text, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
 
@@ -410,7 +434,13 @@ mod tests {
 
     #[test]
     fn tabular_style_sets_tnum_and_every_proportional_face_takes_the_text_weight() {
-        let attrs = attrs_for(&style(Weight::Semibold, true), "Geist", 500);
+        let flat = TextWeights {
+            body: 500,
+            title: 500,
+            label: 500,
+            label_tracking_em: 0.0,
+        };
+        let attrs = attrs_for(&style(Weight::Semibold, true), "Geist", &flat);
         assert_eq!(attrs.weight, cosmic_text::Weight(500));
         assert_eq!(attrs.family, Family::Name("Geist"));
         let tnum = FeatureTag::new(b"tnum");
@@ -420,15 +450,36 @@ mod tests {
             .iter()
             .any(|f| f.tag == tnum && f.value == 1));
 
-        let attrs = attrs_for(&style(Weight::Regular, false), "Geist", 500);
+        let attrs = attrs_for(&style(Weight::Regular, false), "Geist", &flat);
         assert_eq!(attrs.weight, cosmic_text::Weight(500));
-        let mono = attrs_for(&style(Weight::Mono, false), "Geist", 500);
+        let mono = attrs_for(&style(Weight::Mono, false), "Geist", &flat);
         assert_eq!(
             mono.weight,
             cosmic_text::Weight(400),
             "code keeps its weight"
         );
         assert!(attrs.font_features.features.iter().all(|f| f.tag != tnum));
+    }
+
+    #[test]
+    fn label_weight_sets_tracking() {
+        let window = TextWeights {
+            body: 500,
+            title: 600,
+            label: 650,
+            label_tracking_em: 0.05,
+        };
+        let label = attrs_for(&style(Weight::Label, false), "Geist", &window);
+        assert_eq!(label.weight, cosmic_text::Weight(650));
+        assert_eq!(
+            label.letter_spacing_opt,
+            Some(cosmic_text::LetterSpacing(0.05))
+        );
+        let title = attrs_for(&style(Weight::Semibold, false), "Geist", &window);
+        assert_eq!(title.weight, cosmic_text::Weight(600));
+        assert_eq!(title.letter_spacing_opt, None);
+        let body = attrs_for(&style(Weight::Regular, false), "Geist", &window);
+        assert_eq!(body.weight, cosmic_text::Weight(500));
     }
 
     #[test]

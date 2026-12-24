@@ -607,3 +607,13 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 
 `VAL-MAG-1.0` is preserved in the
 [migration evidence](../docs/evidence/2026-08-03-migrated-author-observations.md).
+
+## VAL-MAG-FIT-1 — Magnetita fits the new window sizes
+
+- **Status:** pending
+- **Related implementation:** `FIT-1`
+- **Requires:** none
+- **Procedure:** open Magnetita with the service stopped, then running; resize from 900 to 2560 px; open Devices and Settings
+- **Pass condition:** the side list is a full-height card; the bar's status line says the service-unavailable text when it is down and no pill sits at the bottom left; the unavailable page is the centred welcome block; Devices and Settings use one or two columns; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
+- **Result:** not run by hand
+- **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size

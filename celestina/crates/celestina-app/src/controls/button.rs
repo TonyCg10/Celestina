@@ -19,7 +19,8 @@ pub enum ButtonKind {
     /// The one action of a surface that is the point of it: the only solid
     /// accent fill.
     Main,
-    /// A way out: no plate until the pointer comes.
+    /// A way out. In an app window it has the ordinary plate, so it reads
+    /// as a button; in the shell it has none until the pointer comes.
     Cancel,
     /// An action that destroys something: a danger fill.
     Destructive,
@@ -40,7 +41,7 @@ struct Look {
     opacity: f32,
 }
 
-fn look(kind: ButtonKind, enabled: bool) -> Look {
+fn look(kind: ButtonKind, enabled: bool, cancel_plate: bool) -> Look {
     if !enabled {
         return match kind {
             ButtonKind::Main => Look {
@@ -78,6 +79,14 @@ fn look(kind: ButtonKind, enabled: bool) -> Look {
             edge: None,
             opacity: 1.0,
         },
+        ButtonKind::Cancel if cancel_plate => Look {
+            rest: Some(Role::ControlFill),
+            hover: Role::ControlHover,
+            pressed: Role::ControlPressed,
+            ink: Role::TextHi,
+            edge: Some((Role::HairlineControl, Role::HairlineControlHover)),
+            opacity: 1.0,
+        },
         ButtonKind::Cancel => Look {
             rest: None,
             hover: Role::SurfaceHover,
@@ -104,7 +113,7 @@ fn centred(mut node: View) -> View {
     node
 }
 
-/// A 32 px capsule.
+/// A capsule as tall as the theme's `control.capsule_height`.
 ///
 /// A label too long for the window is cut with an ellipsis: a view has no
 /// text measure, so the cut keeps what fits if each glyph were as wide as
@@ -136,9 +145,9 @@ fn capsule(
     enabled: bool,
     cx: &ViewCx<'_>,
 ) -> View {
-    let look = look(kind, enabled);
+    let look = look(kind, enabled, cx.theme.control.cancel_plate);
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
-    let height = control::CAPSULE_BUTTON_HEIGHT;
+    let height = cx.theme.control.capsule_height;
     let round = height / 2.0;
     let (hover, press) = state_amounts(cx, key, 0, lit);
     // A button with no plate at rest shows its hover plate as the pointer
@@ -172,8 +181,8 @@ fn capsule(
             ink: celestina_ui::Ink::mixed(rest, hovered, hover).alpha(1.0 - press),
         });
     }
-    let size = cx.theme.type_scale.row_secondary;
-    let pad = control::BUTTON_PADDING_HORIZONTAL;
+    let size = cx.theme.control.button_text;
+    let pad = cx.theme.control.button_padding;
     let glyph_room = glyph.map_or(0.0, |_| CAPSULE_ICON + spacing::SM);
     let shown = super::cut_to_fit(label, cx.size.0 - 2.0 * pad - glyph_room, size);
     let text = view::text(

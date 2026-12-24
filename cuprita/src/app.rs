@@ -7,11 +7,11 @@ use celestina_app::{
     TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::Theme;
-use celestina_tokens::generated::spacing;
+use celestina_tokens::generated::{size, spacing};
 use celestina_ui::view;
 
 use crate::{
-    appearance, audio, bluetooth, column, copy,
+    appearance, audio, bluetooth, copy,
     fake::Mode,
     material, network,
     section::{Fields, Reaction, Section, SectionMessage, SectionView},
@@ -207,10 +207,12 @@ impl Cuprita {
                 scroll_key(),
                 &self.scroll,
                 body_height,
-                column::view(
-                    vec![nav::section_page(PREFIX, self.section.index(), page)],
-                    main_width,
-                ),
+                // The scroll area lays its content out against the root's width,
+                // not its parent's: the width is stated.
+                view::col(Key::named("cuprita-column"))
+                    .width(main_width)
+                    .padding_sides(0.0, 0.0, size::WINDOW_MARGIN)
+                    .child(nav::section_page(PREFIX, self.section.index(), page)),
             ));
         let body = view::row(Key::named("cuprita-body"))
             .height(body_height)

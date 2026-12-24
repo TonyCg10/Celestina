@@ -3,16 +3,16 @@
 
 use celestina_app::{
     controls::{
-        button_with_icon, card, check_capsule, icon_button, section_label, segmented, slider,
-        ButtonKind, Label, SliderSpec,
+        button_with_icon, card, check_capsule, icon_button, section as section_of, segmented,
+        slider, ButtonKind, Label, SliderSpec,
     },
     Key, View, ViewCx,
 };
 use celestina_paint::{Color, Role};
 use celestina_settings::material::{range, Material};
-use celestina_tokens::generated::{border, spacing};
+use celestina_tokens::generated::{border, control, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
-use taffy::{AlignItems, Dimension, JustifyContent};
+use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
 
 use super::{
     blur_key, danger_key, knee_key, link_key, nearest_blur_step, reset_all_key, reset_key,
@@ -312,7 +312,7 @@ fn rows(
     }
 }
 
-/// A card with its title and reset button over it, and its note under.
+/// A card with its title over it, its note and a row that resets it at its foot.
 fn group_card(
     group: Group,
     material: &Material,
@@ -320,32 +320,35 @@ fn group_card(
     linked: bool,
     cx: &ViewCx<'_>,
 ) -> View {
-    let mut head = view::row(key_of("cuprita-material-head", group, 0));
-    head.style.align_items = AlignItems::CENTER;
-    head = head
-        .child(
-            section_label(
-                key_of("cuprita-material-label", group, 0),
-                copy::group_title(group),
-                cx,
-            )
-            .grow(),
-        )
-        .child(icon_button(
-            reset_key(group),
-            "rotate-ccw",
-            Label::new(copy::labels::RESET),
-            true,
-            cx,
-        ));
     let mut body = rows(group, material, target, linked, cx);
     if let Some(text) = copy::group_note(group) {
         body.push(note(group, text, cx));
     }
-    view::col(key_of("cuprita-material-group", group, 0))
-        .gap(spacing::SM)
-        .child(head)
-        .child(card(key_of("cuprita-material-card", group, 0), body, cx))
+    body.push(plain_row(
+        key_of("cuprita-material-reset-row", group, 0),
+        true,
+        vec![
+            grown_title(
+                key_of("cuprita-material-reset-title", group, 0),
+                copy::labels::RESET,
+                cx,
+            ),
+            icon_button(
+                reset_key(group),
+                "rotate-ccw",
+                Label::new(copy::labels::RESET),
+                true,
+                cx,
+            ),
+        ],
+        cx,
+    ));
+    section_of(
+        key_of("cuprita-material-group", group, 0),
+        copy::group_title(group),
+        card(key_of("cuprita-material-card", group, 0), body, cx),
+        cx,
+    )
 }
 
 /// The first card: whose liquid the glass, refraction and contrast cards edit.
@@ -372,19 +375,22 @@ fn liquid_card(target: Target, cx: &ViewCx<'_>) -> View {
         )
         .padding_xy(spacing::SM, spacing::XS),
     ];
-    view::col(Key::named("cuprita-material-group-target"))
-        .gap(spacing::SM)
-        .child(section_label(
-            Key::named("cuprita-material-label-target"),
-            copy::LIQUID_TITLE,
-            cx,
-        ))
-        .child(card(Key::named("cuprita-material-card-target"), body, cx))
+    section_of(
+        Key::named("cuprita-material-group-target"),
+        copy::LIQUID_TITLE,
+        card(Key::named("cuprita-material-card-target"), body, cx),
+        cx,
+    )
 }
 
 fn foot(cx: &ViewCx<'_>) -> View {
     let mut node = view::row(Key::named("cuprita-material-foot"));
     node.style.justify_content = JustifyContent::FLEX_END;
+    // Under the first column, on the page's left line.
+    node.style.size.width =
+        Dimension::length(crate::cards::content_width(cx.size.0).min(control::CONTENT_COLUMN_MAX));
+    node.style.margin.left = LengthPercentageAuto::length(spacing::LG);
+    node.style.margin.top = LengthPercentageAuto::length(control::SECTION_GAP);
     node.child(button_with_icon(
         reset_all_key(),
         "rotate-ccw",
@@ -397,33 +403,40 @@ fn foot(cx: &ViewCx<'_>) -> View {
 
 /// The whole page for `page`.
 pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
-    let root = view::col(Key::named("cuprita-material")).gap(spacing::CARD_GAP);
     if let Some(failure) = page.state.error() {
         let (title, detail) = copy::material_page_failure(failure);
-        return root.child(failure_card(
-            title,
-            detail,
-            copy::section_title(crate::section::Section::Material),
-            (retry_key(), copy::RETRY),
-            cx,
-        ));
-    }
-    let Some(material) = page.state.material() else {
-        return root.child(section(
-            0,
-            copy::section_title(crate::section::Section::Material),
-            vec![line(
-                Key::named("cuprita-material-loading"),
-                true,
-                copy::READING_MATERIAL,
+        return crate::cards::page(
+            vec![failure_card(
+                title,
+                detail,
+                copy::section_title(crate::section::Section::Material),
+                (retry_key(), copy::RETRY),
                 cx,
             )],
             cx,
-        ));
-    };
-    let mut root = root.child(liquid_card(page.target, cx));
-    for group in Group::ALL {
-        root = root.child(group_card(group, &material, page.target, page.linked, cx));
+        );
     }
-    root.child(foot(cx))
+    let Some(material) = page.state.material() else {
+        return crate::cards::page(
+            vec![section(
+                0,
+                copy::section_title(crate::section::Section::Material),
+                vec![line(
+                    Key::named("cuprita-material-loading"),
+                    true,
+                    copy::READING_MATERIAL,
+                    cx,
+                )],
+                cx,
+            )],
+            cx,
+        );
+    };
+    let mut sections = vec![liquid_card(page.target, cx)];
+    for group in Group::ALL {
+        sections.push(group_card(group, &material, page.target, page.linked, cx));
+    }
+    view::col(Key::named("cuprita-material"))
+        .child(crate::cards::page(sections, cx))
+        .child(foot(cx))
 }

@@ -823,8 +823,8 @@ fn an_appearance_change_updates_the_view_context_and_redraws() {
     host.appearance(Reading::Read(look_of(larger, Material::default())), &mut fx);
     assert_eq!(fx.redraws, 1);
     lay_out(&mut host);
-    // 13 × 1.3 = 16.9 rounds to 17, as the shell's theme scales.
-    assert_eq!(log.borrow().viewed, Some((1.3, true, 17.0)));
+    // The window ladder's body, 14 × 1.3 = 18.2, rounds to 18.
+    assert_eq!(log.borrow().viewed, Some((1.3, true, 18.0)));
     assert!(host.layer.tree.reduced_motion());
 }
 
@@ -840,7 +840,7 @@ fn an_unreadable_appearance_file_keeps_the_last_values() {
     host.appearance(Reading::Unreadable, &mut fx);
     assert_eq!(fx.redraws, 1, "nothing to redraw for an unreadable file");
     lay_out(&mut host);
-    assert_eq!(log.borrow().viewed, Some((1.15, false, 15.0)));
+    assert_eq!(log.borrow().viewed, Some((1.15, false, 16.0)));
     // The defaults a malformed read answers are not taken for the file's
     // values: bytes that are not text are an unreadable file.
     let defaults = look_of(Appearance::default(), Material::default());

@@ -1,6 +1,7 @@
 //! The pairing modal (board 8C): adding to the Bolt receiver and the states of
 //! the receiver's search, from searching to done.
 
+use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{button, row, spinner, ButtonKind},
     modal::{sized, DialogSize},
@@ -132,7 +133,7 @@ fn candidate(index: usize, found: &Candidate, cx: &ViewCx<'_>) -> View {
                 Role::TextHi,
             ),
         ],
-        true,
+        RowState::Control,
         cx,
     )
 }

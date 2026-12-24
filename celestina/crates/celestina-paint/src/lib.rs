@@ -34,7 +34,8 @@ pub use shape::{slices_of_path, Seg, ShapePath, KAPPA};
 pub use soft_edge::Cuts;
 pub use text::{default_font_dirs, TextError, TextRun, TextStyle, TextSystem, Weight, LINE_HEIGHT};
 pub use theme::{
-    InkStyle, MaterialStyle, MotionMs, RimStyle, Role, Shadows, Spacing, Theme, TypeScale,
+    ControlMetrics, InkStyle, MaterialStyle, MotionMs, RimStyle, Role, Shadows, Spacing,
+    TextWeights, Theme, TypeScale,
 };
 pub use tilt::{strip_px, tilt_strips, Strip, Tilt};
 

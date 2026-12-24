@@ -14,9 +14,7 @@ use celestina_paint::Theme;
 use celestina_ui::Tree;
 
 use super::{
-    bar, capsule, card,
-    heading::{HeadingTravel, RETIRE_SPAN},
-    info,
+    bar, capsule, card, info,
     layout::{search_width, Layout, LayoutInput},
     side, tabs,
     views::{self, Entry, EntryKind, SortField},
@@ -42,10 +40,9 @@ fn has(tree: &Tree, key: Key) -> bool {
     tree.node_by_key(key).is_some()
 }
 
-fn input(size: (f32, f32), retired: f32) -> LayoutInput {
+fn input(size: (f32, f32)) -> LayoutInput {
     LayoutInput {
         size,
-        retired,
         tabs: false,
         context: false,
         details: false,
@@ -74,12 +71,12 @@ fn side_panel_hides_under_820() {
     let wide = window.layout((820.0, 720.0));
     assert_eq!(
         wide.side.map(|r| (r.x, r.y, r.w)),
-        Some((16.0, 16.0, 220.0))
+        Some((16.0, 48.0, 216.0))
     );
     // 16 from the bottom edge, 12 under the side panel.
     assert_eq!(wide.info.map(|r| r.y + r.h), Some(720.0 - 16.0));
     assert_eq!(wide.side.map(|r| r.y + r.h + 12.0), wide.info.map(|r| r.y));
-    assert_eq!(wide.doc.x, 252.0);
+    assert_eq!(wide.doc.x, 248.0);
     // The views follow: the panel is in the tree at 1120 and not at 800.
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
     assert!(has(&tree, side::panel_key()) && has(&tree, info::key()));
@@ -88,79 +85,82 @@ fn side_panel_hides_under_820() {
     // The panel's rect in the tree is the layout's.
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
     let rect = rect_of(&tree, side::panel_key());
-    assert_eq!((rect.x, rect.y, rect.w), (16.0, 16.0, 220.0));
+    assert_eq!((rect.x, rect.y, rect.w), (16.0, 48.0, 216.0));
 }
 
 #[test]
-fn the_heading_follows_the_lists_offset_one_to_one() {
-    let mut travel = HeadingTravel::default();
-    assert_eq!(travel.progress(), 0.0);
-    assert!(travel.follow(RETIRE_SPAN / 2.0, 1.0));
-    assert_eq!(travel.progress(), 0.5);
-    assert!(!travel.retired());
-    assert!(!travel.follow(RETIRE_SPAN / 2.0, 1.0));
-    travel.follow(RETIRE_SPAN * 3.0, 1.0);
-    assert_eq!(travel.progress(), 1.0);
-    assert!(travel.retired());
-    // Back near the top: the title returns with no delay.
-    travel.follow(RETIRE_SPAN / 4.0, 1.0);
-    assert_eq!(travel.progress(), 0.25);
-    // A short list holds retiring back so the heading cannot flicker.
-    travel.follow(RETIRE_SPAN, 0.4);
-    assert_eq!(travel.progress(), 0.4);
-    travel.reset();
-    assert_eq!(travel.progress(), 0.0);
-    // The window drops it on a new folder.
-    let mut window = Window::new();
-    window.heading.follow(RETIRE_SPAN, 1.0);
-    assert!(window.heading.retired());
-    window.navigate(Location::Folder(PathBuf::from("/tmp")));
-    assert_eq!(window.heading.progress(), 0.0);
+fn the_pills_sit_under_the_fixed_bar() {
+    let layout = Layout::new(input((1120.0, 720.0)));
+    assert_eq!(layout.doc.y, 48.0);
+    assert_eq!(layout.bar.y - layout.doc.y, 12.0);
+    assert_eq!(layout.card.y, layout.doc.y);
+    assert_eq!(layout.card.y + layout.card.h, layout.doc.y + layout.doc.h);
+    assert_eq!((layout.bar.h, layout.search_pill.h), (42.0, 42.0));
+    // The side panel starts under the bar too, and the pills do not move
+    // when the list scrolls.
+    assert_eq!(layout.side.map(|r| r.y), Some(48.0));
+    let window = Window::new();
+    let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
+    assert_eq!(rect_of(&tree, bar::path_pill_key()).y, 48.0 + 12.0);
 }
 
 #[test]
-fn a_short_list_caps_the_heading_and_a_long_one_does_not() {
-    let mut window = Window::new();
-    window.size.set((1120.0, 720.0));
-    window.entries = files(3);
-    assert!(window.retire_cap() <= 0.0);
-    window.entries = files(400);
-    assert!(window.retire_cap() >= 1.0);
+fn title_is_in_the_bar() {
+    let window = Window::new();
+    let size = (1120.0, 720.0);
+    let view = build(size, &window);
+    let mut words = Vec::new();
+    texts(&view, &mut words);
+    // The brand, the title and the count; no upper-case heading node.
+    assert!(words.contains(&copy::APP_NAME.to_owned()), "{words:?}");
+    assert!(words.contains(&"Inicio".to_owned()), "{words:?}");
+    assert!(words.contains(&copy::items_count(0)), "{words:?}");
+    assert!(!words.contains(&"INICIO".to_owned()), "{words:?}");
+    let tree = laid_out(view, size);
+    assert!(!has(&tree, Key::named("siderita-heading-text-Inicio")));
+    assert!(has(&tree, Key::named("siderita-heading-title-Inicio")));
+    assert!(has(&tree, Key::named("siderita-heading-status")));
+    let bar = rect_of(&tree, Key::named("siderita-topbar"));
+    assert_eq!((bar.y, bar.h), (0.0, 48.0));
+    // Without the side panel the bar carries the title alone.
+    let narrow = (800.0, 720.0);
+    let mut words = Vec::new();
+    texts(&build(narrow, &window), &mut words);
+    assert!(words.contains(&"Inicio".to_owned()));
+    assert!(!words.contains(&copy::APP_NAME.to_owned()));
 }
 
 #[test]
-fn pills_follow_the_heading() {
-    let at = |r| Layout::new(input((1120.0, 720.0), r));
-    let shown = at(0.0);
-    assert_eq!(shown.heading.h, 60.0);
-    assert_eq!(shown.bar.y - shown.doc.y, 88.0);
-    assert_eq!(shown.card.y - shown.doc.y, 76.0);
-    assert_eq!((shown.bar.h, shown.search_pill.h), (42.0, 42.0));
-    let retired = at(1.0);
-    assert_eq!(retired.heading.h, 0.0);
-    assert_eq!(retired.bar.y - retired.doc.y, 12.0);
-    assert_eq!(retired.card.y, retired.doc.y);
-    let half = at(0.5);
-    assert_eq!(half.heading.h, 30.0);
-    assert_eq!(half.bar.y - half.doc.y, 6.0 + 30.0 + 8.0 + 6.0);
-    // The card always ends at the document region's bottom.
-    for layout in [shown, half, retired] {
-        assert_eq!(layout.card.y + layout.card.h, layout.doc.y + layout.doc.h);
-        assert_eq!(layout.card.y, layout.bar.y - 12.0);
-    }
-    // The built views agree.
+fn sidebar_uses_shared_metrics() {
+    use celestina_tokens::generated::control;
     let mut window = Window::new();
-    let before = rect_of(
-        &laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0)),
-        bar::path_pill_key(),
+    window.side = side::SideData::catalogue(std::path::Path::new("/home/x"));
+    let wide = window.layout((1120.0, 720.0));
+    let side = wide.side.map(|r| (r.x, r.w));
+    assert_eq!(side.map(|(x, w)| x + w), Some(control::SIDEBAR_WIDTH));
+    let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
+    assert_eq!(
+        rect_of(&tree, side::panel_key()).x + rect_of(&tree, side::panel_key()).w,
+        control::SIDEBAR_WIDTH
     );
-    window.heading.follow(RETIRE_SPAN, 1.0);
-    let after = rect_of(
-        &laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0)),
-        bar::path_pill_key(),
-    );
-    assert_eq!(before.y, 16.0 + 88.0);
-    assert_eq!(after.y, 16.0 + 12.0);
+    // A section's label is the shared group label.
+    assert!(has(
+        &tree,
+        Key::named(&format!(
+            "siderita-nav-group-{}",
+            side::Section::Places as u64
+        ))
+    ));
+}
+
+#[test]
+fn crumbs_start_left() {
+    let mut window = Window::new();
+    window.location = Location::Folder(PathBuf::from("/home/u/docs"));
+    let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
+    let pill = rect_of(&tree, bar::path_pill_key());
+    let first = rect_of(&tree, bar::crumb_key(0));
+    assert!(first.x - pill.x <= 16.0, "{first:?} {pill:?}");
 }
 
 #[test]
@@ -171,10 +171,10 @@ fn search_pill_expands_to_its_rule() {
     assert_eq!(search_width(1000.0, true), 360.0);
     assert_eq!(search_width(300.0, true), 112.0);
     assert_eq!(search_width(200.0, true), 42.0);
-    let mut open = input((1120.0, 720.0), 0.0);
+    let mut open = input((1120.0, 720.0));
     open.search_expanded = true;
     let layout = Layout::new(open);
-    assert_eq!(layout.search_pill.w, 348.0);
+    assert_eq!(layout.search_pill.w, 349.0);
     assert_eq!(
         layout.search_pill.x + layout.search_pill.w,
         layout.bar.x + layout.bar.w
@@ -192,7 +192,7 @@ fn search_pill_expands_to_its_rule() {
     window.handle(&UiEvent::Click(bar::search_button_key()));
     assert!(window.search.expanded);
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
-    assert_eq!(rect_of(&tree, bar::search_pill_key()).w, 348.0);
+    assert_eq!(rect_of(&tree, bar::search_pill_key()).w, 349.0);
     assert!(has(&tree, Key::named("siderita-search-field")));
     assert!(has(&tree, bar::search_clear_key()));
     // Escape clears nothing here, so the second one folds it.
@@ -331,7 +331,7 @@ fn tabs_show_from_two() {
     assert_eq!(layout.card.y, before);
     assert_eq!(
         layout.list.y,
-        Layout::new(input((1120.0, 720.0), 0.0)).list.y + 8.0 + 36.0
+        Layout::new(input((1120.0, 720.0))).list.y + 8.0 + 36.0
     );
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
     assert!(has(&tree, tabs::strip_key()) && has(&tree, tabs::tab_key(1)));
@@ -926,43 +926,6 @@ fn the_search_pill_clips_and_keeps_its_box_while_its_contents_leave() {
     assert!(hold.open_width(false));
     assert!(!hold.step(false, t0 + Duration::from_millis(80)));
     assert!(!hold.open_width(false));
-    // The crumb that becomes the title swaps by key.
-    let bar_input = |retired| {
-        let crumbs = vec!["a".to_owned()];
-        let mut keys = Vec::new();
-        let theme = Theme::dark();
-        let tree = Tree::new(true, &theme);
-        let look = SurfaceLook {
-            theme: &theme,
-            size: (1120.0, 720.0),
-            text_scale: 1.0,
-            reduced_motion: true,
-        };
-        let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx: &ViewCx<'_>| {
-            let layout = Window::new().layout((1120.0, 720.0));
-            let frame = super::Frame::new(cx, &layout);
-            let search = bar::SearchPill::default();
-            let [path, _] = bar::pills(
-                &frame,
-                &bar::BarInput {
-                    crumbs: &crumbs,
-                    editing: false,
-                    path_hint: "",
-                    search: &search,
-                    search_active: false,
-                    retired,
-                },
-                layout.path_pill,
-                layout.search_pill,
-            );
-            path
-        });
-        keys.push(find(&view, Key::indexed("siderita-crumb-title", 0)).is_some());
-        keys.push(find(&view, Key::indexed("siderita-crumb-text", 0)).is_some());
-        keys
-    };
-    assert_eq!(bar_input(false), vec![false, true]);
-    assert_eq!(bar_input(true), vec![true, false]);
 }
 
 #[test]
@@ -1049,4 +1012,44 @@ fn the_side_panel_the_info_card_and_the_list_card_are_plates() {
             "{key:?} is a plate of the window radius"
         );
     }
+}
+
+#[test]
+fn group_header_chevron_and_label_share_a_line() -> Result<(), String> {
+    let window = Window::new();
+    let layout = window.layout((1120.0, 720.0));
+    let theme = Theme::dark();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: (1120.0, 720.0),
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx: &ViewCx<'_>| {
+        let frame = super::Frame::new(cx, &layout);
+        let header = side::header(
+            &frame,
+            side::Section::Places,
+            false,
+            &side::SideData::default(),
+        );
+        celestina_ui::view::col(Key::named("root"))
+            .width(216.0)
+            .child(header)
+    });
+    let tree = laid_out(view, (1120.0, 720.0));
+    let chevron = tree
+        .node_by_key(Key::named("siderita-side-chevron"))
+        .ok_or("no chevron")?;
+    let text = tree
+        .node_by_key(Key::named("siderita-nav-group-0-text"))
+        .ok_or("no label text")?;
+    let centre = |r: celestina_app::Rect| r.y + r.h / 2.0;
+    let (chevron, text) = (centre(tree.rect(chevron)), centre(tree.rect(text)));
+    assert!(
+        (chevron - text).abs() <= 0.5,
+        "chevron {chevron} text {text}"
+    );
+    Ok(())
 }

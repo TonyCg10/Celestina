@@ -10,7 +10,7 @@ pub mod graph;
 use std::{cell::Cell, collections::HashMap, sync::Arc, time::Duration};
 
 use celestina_app::{
-    controls::{icon_button, Label},
+    controls::{icon_button, row, Label, RowState},
     list::{list, ListOutcome, ListState, Rows},
     AppCx, Glide, TickCx, UiEvent, View, ViewCx,
 };
@@ -803,9 +803,7 @@ impl Performance {
 
         let notice = Self::reason_of(row);
         let facts = Self::facts_of(row);
-        let columns = fact_columns(&facts, theme.type_scale.caption, theme.type_scale.row_title);
-        let facts_h = facts.len().div_ceil(2) as f32 * line(theme.type_scale.row_title)
-            + facts.len().div_ceil(2).saturating_sub(1) as f32 * spacing::SM;
+        let facts_h = facts.len().div_ceil(2) as f32 * spacing::ROW_HEIGHT;
         let mut taken = control::ICON_BUTTON_SIZE + spacing::LG + facts_h;
         if !facts.is_empty() {
             taken += spacing::LG;
@@ -813,7 +811,9 @@ impl Performance {
         if !notice.is_empty() {
             taken += line(theme.type_scale.body) + spacing::LG;
         }
-        let graph_h = (inner_h - taken).max(MIN_GRAPH_HEIGHT);
+        let graph_h = celestina_app::page::graph_height(inner_w)
+            .min(inner_h - taken)
+            .max(MIN_GRAPH_HEIGHT);
 
         let body = if self.show_cores && has_cores {
             let histories = self.core_histories();
@@ -851,63 +851,45 @@ impl Performance {
             ));
         }
         if !facts.is_empty() {
-            content = content.child(self.facts_view(
-                &facts,
-                columns,
-                theme.type_scale.caption,
-                theme.type_scale.row_title,
-            ));
+            content = content.child(Self::facts_view(&facts, cx));
         }
         card.child(content)
     }
 
-    fn facts_view(
-        &self,
-        facts: &[(String, String)],
-        columns: [f32; 4],
-        label: f32,
-        value: f32,
-    ) -> View {
+    /// The facts as rows of a card in two columns, the first half down the
+    /// left and the rest down the right.
+    fn facts_view(facts: &[(String, String)], cx: &ViewCx<'_>) -> View {
+        let scale = &cx.theme.type_scale;
         let label_style = TextStyle {
-            size: label,
+            size: scale.row_title,
             weight: Weight::Regular,
             tabular: false,
-            role: Role::TextFaint,
+            role: Role::TextLo,
         };
         let value_style = TextStyle {
-            size: value,
+            size: scale.row_title,
             weight: Weight::Regular,
             tabular: true,
             role: Role::TextHi,
         };
-        let mut block = view::col(Key::named("hematita-facts")).gap(spacing::SM);
-        for (row_index, pair) in facts.chunks(2).enumerate() {
-            let mut line =
-                view::row(Key::indexed("hematita-facts-row", row_index as u64)).gap(spacing::XXL);
-            line.style.align_items = AlignItems::CENTER;
-            for (offset, (name, text)) in pair.iter().enumerate() {
-                let id = (row_index * 2 + offset) as u64;
-                line = line
-                    .child(
-                        view::row(Key::indexed("hematita-fact-label-cell", id))
-                            .width(columns[offset * 2])
-                            .child(view::text(
-                                Key::indexed("hematita-fact-label", id),
-                                name,
-                                label_style,
-                            )),
-                    )
-                    .child(
-                        view::row(Key::indexed("hematita-fact-value-cell", id))
-                            .width(columns[offset * 2 + 1])
-                            .child(view::text(
-                                Key::indexed("hematita-fact-value", id),
-                                text,
-                                value_style,
-                            )),
-                    );
+        let half = facts.len().div_ceil(2);
+        let mut block = view::row(Key::named("hematita-facts")).gap(spacing::LG);
+        for (side, chunk) in facts.chunks(half.max(1)).enumerate() {
+            let mut column = view::col(Key::indexed("hematita-facts-column", side as u64)).grow();
+            for (offset, (name, text)) in chunk.iter().enumerate() {
+                let id = (side * half + offset) as u64;
+                column = column.child(row(
+                    Key::indexed("hematita-fact-row", id),
+                    vec![
+                        view::text(Key::indexed("hematita-fact-label", id), name, label_style)
+                            .grow(),
+                        view::text(Key::indexed("hematita-fact-value", id), text, value_style),
+                    ],
+                    RowState::Static,
+                    cx,
+                ));
             }
-            block = block.child(line);
+            block = block.child(column);
         }
         block
     }
@@ -1013,18 +995,6 @@ fn cut(text: &str, room: f32, size: f32) -> String {
 /// The estimated height of one line of text of `size`.
 fn line(size: f32) -> f32 {
     (size * LINE_EM).ceil()
-}
-
-/// The widths of the four columns of the facts grid (label, value, label,
-/// value), each the widest text of its column.
-fn fact_columns(facts: &[(String, String)], label: f32, value: f32) -> [f32; 4] {
-    let mut widths = [0.0_f32; 4];
-    for (index, (name, text)) in facts.iter().enumerate() {
-        let side = (index % 2) * 2;
-        widths[side] = widths[side].max(name.chars().count() as f32 * label * GLYPH_EM);
-        widths[side + 1] = widths[side + 1].max(text.chars().count() as f32 * value * GLYPH_EM);
-    }
-    widths
 }
 
 /// `value` with `digits` decimals and the Spanish comma.

@@ -6,7 +6,7 @@ pub mod packages;
 pub mod vault_page;
 
 use celestina_app::{
-    controls::{card, row, section_label},
+    controls::{card, row, section_label, RowState},
     Key, MenuIcon, MenuItem, MenuItemKind, ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -131,7 +131,7 @@ fn pick_row(key: Key, lead: View, title: &str, selected: bool, cx: &ViewCx<'_>) 
         text_style(cx.theme.type_scale.body, Weight::Regular, Role::TextHi),
     )
     .grow();
-    let row = row(key, vec![lead, text], true, cx);
+    let row = row(key, vec![lead, text], RowState::Control, cx);
     if selected {
         row.fill(Role::AccentSoft)
     } else {

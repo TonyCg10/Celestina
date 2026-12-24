@@ -1,15 +1,21 @@
-//! The side list: Biblioteca, one entry per bottle with its count, Sueltos,
-//! Runners and Componentes; and the page each entry opens.
+//! The side list: the library, the environments with their counts, the loose
+//! programs, runners and components, built on the shared list of `celestina-app`; and
+//! the page each entry opens.
 
-use celestina_app::{controls::section_label, nav::NavMode, ViewCx};
+use celestina_app::{
+    controls::{button_with_icon, icon_button, ButtonKind, Label},
+    nav::{item_index_of, item_key_at, side_list_entries, NavEntry, NavMode},
+    ViewCx,
+};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{border, icon, radius, size, spacing};
-use celestina_ui::{view, Key, Plate, View};
+use celestina_ui::{view, Key, View};
 use pirita_core::{BottleSlug, ProgramId};
-use taffy::JustifyContent;
 
 use super::{state::Library, ui};
 use crate::copy;
+
+/// The prefix of the list's keys.
+pub const PREFIX: &str = "pirita";
 
 /// What the window's page shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,11 +39,11 @@ pub enum SideItem {
         title: String,
         count: Option<usize>,
     },
-    /// The `BOTELLAS` label over the bottles.
-    Heading(&'static str),
+    /// The label over the items after it.
+    Group(&'static str),
 }
 
-/// The list for `library`: the items in order, headings included.
+/// The list for `library`: the items in order, group labels included.
 pub fn side_items(library: &Library) -> Vec<SideItem> {
     let page = |page, icon, title: &str, count| SideItem::Page {
         page,
@@ -47,7 +53,7 @@ pub fn side_items(library: &Library) -> Vec<SideItem> {
     };
     let mut items = vec![
         page(Page::Library, "view-grid", copy::LIBRARY, None),
-        SideItem::Heading(copy::BOTTLES),
+        SideItem::Group(copy::BOTTLES),
     ];
     for bottle in library.bottles() {
         items.push(page(
@@ -63,9 +69,27 @@ pub fn side_items(library: &Library) -> Vec<SideItem> {
         copy::LOOSE,
         Some(library.loose_programs().len()),
     ));
+    items.push(SideItem::Group(copy::TOOLS));
     items.push(page(Page::Runners, "cpu", copy::RUNNERS, None));
     items.push(page(Page::Components, "toolbox", copy::COMPONENTS, None));
     items
+}
+
+/// `items` as the shared list's entries; a count is the item's badge.
+pub fn entries(items: &[SideItem]) -> Vec<NavEntry<'_>> {
+    items
+        .iter()
+        .map(|item| match item {
+            SideItem::Page {
+                icon, title, count, ..
+            } => NavEntry::Item {
+                icon,
+                title,
+                badge: count.map_or(0, |c| u32::try_from(c).unwrap_or(u32::MAX)),
+            },
+            SideItem::Group(label) => NavEntry::Group(label),
+        })
+        .collect()
 }
 
 /// The list item that is lit while `page` shows: a program lights its bottle or Sueltos.
@@ -80,30 +104,27 @@ pub fn lit_page(page: &Page, library: &Library) -> Page {
     }
 }
 
+/// The key of the item at `index` among the items (groups skipped).
 pub fn item_key(index: usize) -> Key {
-    Key::indexed("pirita-side-item", index as u64)
+    item_key_at(PREFIX, index)
 }
 
 /// The page whose item is keyed `key`.
 pub fn page_of(items: &[SideItem], key: Key) -> Option<Page> {
-    items
-        .iter()
-        .enumerate()
-        .find_map(|(index, item)| match item {
-            SideItem::Page { page, .. } if item_key(index) == key => Some(page.clone()),
-            _ => None,
-        })
+    let at = item_index_of(PREFIX, &entries(items), key)?;
+    pages(items).nth(at).cloned()
+}
+
+fn pages(items: &[SideItem]) -> impl Iterator<Item = &Page> {
+    items.iter().filter_map(|item| match item {
+        SideItem::Page { page, .. } => Some(page),
+        SideItem::Group(_) => None,
+    })
 }
 
 /// The next page in the list after (or before) `current`, for Ctrl+Tab style walking.
 pub fn step(items: &[SideItem], current: &Page, forward: bool) -> Option<Page> {
-    let pages: Vec<&Page> = items
-        .iter()
-        .filter_map(|item| match item {
-            SideItem::Page { page, .. } => Some(page),
-            SideItem::Heading(_) => None,
-        })
-        .collect();
+    let pages: Vec<&Page> = pages(items).collect();
     let at = pages.iter().position(|p| *p == current)?;
     let next = if forward {
         (at + 1) % pages.len()
@@ -113,82 +134,49 @@ pub fn step(items: &[SideItem], current: &Page, forward: bool) -> Option<Page> {
     pages.get(next).map(|p| (*p).clone())
 }
 
-/// The list for a window `window_width` wide: titles and counts as a column
-/// `control::SIDEBAR_WIDTH` wide, or under `control::SIDEBAR_COLLAPSE_BELOW` an
-/// icon rail whose items carry their title as accessible name.
-pub fn side_list(cx: &ViewCx<'_>, items: &[SideItem], lit: &Page, window_width: f32) -> View {
-    let mode = celestina_app::nav::mode(window_width);
-    let rail = mode == NavMode::Rail;
-    let mut list = view::col(Key::named("pirita-side"))
-        .width(celestina_app::nav::width(mode))
-        .gap(2.0)
-        .padding_sides(spacing::XS, spacing::SM, size::WINDOW_MARGIN);
-    for (index, item) in items.iter().enumerate() {
-        match item {
-            SideItem::Heading(words) => {
-                if !rail {
-                    list = list.child(section_label(Key::named("pirita-side-heading"), words, cx));
-                }
-            }
-            SideItem::Page {
-                page,
-                icon: glyph,
-                title,
-                count,
-            } => {
-                let current = page == lit;
-                let ink = if current { Role::TextHi } else { Role::TextLo };
-                let mut node = view::row(item_key(index))
-                    .height(spacing::ROW_HEIGHT)
-                    .radius(radius::MD)
-                    .plate(Plate::Piece)
-                    .ring_outside(border::FOCUS)
-                    .interactive()
-                    .focusable()
-                    .child(
-                        view::icon(
-                            Key::indexed("pirita-side-icon", index as u64),
-                            glyph,
-                            icon::MD,
-                        )
-                        .tint(if current { Role::AccentLink } else { ink }),
-                    );
-                if rail {
-                    node.style.justify_content = JustifyContent::CENTER;
-                    node = node.label(copy::rail_label(title, *count));
-                } else {
-                    node = node.padding_xy(spacing::MD, 0.0).gap(spacing::MD).child(
-                        ui::text(
-                            Key::indexed("pirita-side-title", index as u64),
-                            title,
-                            cx.theme.type_scale.body,
-                            if current {
-                                Weight::Semibold
-                            } else {
-                                Weight::Regular
-                            },
-                            ink,
-                        )
-                        .grow(),
-                    );
-                    if let Some(count) = count {
-                        node = node.child(ui::text(
-                            Key::indexed("pirita-side-count", index as u64),
-                            &count.to_string(),
-                            cx.theme.type_scale.caption,
-                            Weight::Regular,
-                            Role::TextFaint,
-                        ));
-                    }
-                }
-                if current {
-                    node = node.fill(Role::SurfaceSelected);
-                }
-                list = list.child(ui::middle(node));
-            }
-        }
-    }
-    list
+/// The key of the list's footer button.
+pub fn add_key() -> Key {
+    Key::named("pirita-nav-add")
+}
+
+/// The list for a window `window_width` wide with `lit` selected: the shared
+/// list, and the add-program button at its foot (an icon button on the rail).
+pub fn side_list(
+    cx: &ViewCx<'_>,
+    items: &[SideItem],
+    lit: &Page,
+    window_width: f32,
+    can_add: bool,
+) -> View {
+    let at = pages(items)
+        .position(|page| page == lit)
+        .unwrap_or(usize::MAX);
+    let footer = if celestina_app::nav::mode(window_width) == NavMode::Rail {
+        icon_button(
+            add_key(),
+            "plus",
+            Label::new(copy::ADD_PROGRAM),
+            can_add,
+            cx,
+        )
+    } else {
+        button_with_icon(
+            add_key(),
+            "plus",
+            copy::ADD_PROGRAM,
+            ButtonKind::Normal,
+            can_add,
+            cx,
+        )
+    };
+    side_list_entries(
+        cx.theme,
+        PREFIX,
+        &entries(items),
+        at,
+        window_width,
+        Some(footer),
+    )
 }
 
 /// A page with nothing in it yet: Runners and Componentes until their chunk lands.

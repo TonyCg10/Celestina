@@ -147,3 +147,13 @@ Rows are run after the author lands `TUR-1`.
   the overview
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-TUR-FIT-1 — Turmalina fits the new window sizes
+
+- **Status:** pending
+- **Related implementation:** `FIT-1`
+- **Requires:** none
+- **Procedure:** open Turmalina with a device, with none and with the service stopped; narrow the window under 720 px
+- **Pass condition:** the side list is the shared card with groups; the add-device button is its footer (an icon button in the rail); a low battery shows its warning ink and a disconnected device is dimmed; the bar title is the device or the devices section name; the empty and unavailable pages are the welcome block; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
+- **Result:** not run by hand
+- **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size

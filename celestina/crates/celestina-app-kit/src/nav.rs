@@ -5,10 +5,10 @@
 //! them in the order of the list, with a key prefix of its own so two
 //! applications' trees never share a key.
 
-use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{border, control, icon, size, spacing};
+use celestina_paint::{Role, TextStyle, Theme, Weight, LINE_HEIGHT};
+use celestina_tokens::generated::{border, control, icon, opacity, size, spacing};
 use celestina_ui::{view, Key, Plate, View};
-use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
+use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto, Position};
 
 /// The gap between two items: the preview's 2 px. Token candidate: none
 /// names it.
@@ -67,7 +67,7 @@ pub trait Section: Copy + Eq + 'static {
 /// How the list is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NavMode {
-    /// Icon and title, 208 px wide.
+    /// Icon and title, 232 px wide.
     List,
     /// Icons only, 56 px wide.
     Rail,
@@ -155,19 +155,145 @@ pub fn side_list_with_badges<S: Section>(
     window_width: f32,
     badge: impl Fn(S) -> u32,
 ) -> View {
+    let entries: Vec<NavEntry<'_>> = sections
+        .iter()
+        .map(|section| NavEntry::Item {
+            icon: section.icon(),
+            title: section.title(),
+            badge: badge(*section),
+        })
+        .collect();
+    let at = sections
+        .iter()
+        .position(|section| *section == current)
+        .unwrap_or(usize::MAX);
+    side_list_entries(theme, prefix, &entries, at, window_width, None)
+}
+
+/// One line of the list an application builds at run time: an item or the
+/// label of the group that follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NavEntry<'a> {
+    /// A page of the window.
+    Item {
+        /// The semantic icon (`celestina-style/icons`).
+        icon: &'static str,
+        /// The title beside the icon; the rail names the item with it.
+        title: &'a str,
+        /// A count shown on the item; zero shows nothing.
+        badge: u32,
+    },
+    /// An item with a status text at its end and an optional muted look: a
+    /// device row with its battery, dimmed while it has no connection. The
+    /// rail shows the icon only, muted the same way.
+    Status {
+        /// The semantic icon (`celestina-style/icons`).
+        icon: &'static str,
+        /// The title beside the icon; the rail names the item with it.
+        title: &'a str,
+        /// The text at the end of the row, if any.
+        detail: Option<Detail<'a>>,
+        /// Whether the item is shown as unavailable; it stays selectable.
+        muted: bool,
+    },
+    /// A label over the items after it; the rail does not show it.
+    Group(&'a str),
+}
+
+/// The status text at the end of a [`NavEntry::Status`] row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Detail<'a> {
+    /// The words, short: the row reserves [`DETAIL_ROOM`] for them.
+    pub text: &'a str,
+    /// Whether it warns (the warning ink) instead of the quiet one.
+    pub warning: bool,
+}
+
+/// What a row's status text takes ("100 %" at the small size). Token candidate.
+pub const DETAIL_ROOM: f32 = 36.0;
+
+/// How many items `entries` holds: the count Ctrl+1 to Ctrl+9 and the
+/// keyboard order run over.
+pub fn item_count(entries: &[NavEntry<'_>]) -> usize {
+    entries
+        .iter()
+        .filter(|entry| !matches!(entry, NavEntry::Group(_)))
+        .count()
+}
+
+/// The place among the items of the entry `key` names; groups are not items.
+pub fn item_index_of(prefix: &str, entries: &[NavEntry<'_>], key: Key) -> Option<usize> {
+    (0..item_count(entries)).find(|index| item_key_at(prefix, *index) == key)
+}
+
+/// The item Ctrl+`n` selects, where `id` is `n`: the `id`-th item, groups
+/// skipped; `None` past the last one.
+pub fn item_of_shortcut(entries: &[NavEntry<'_>], id: u16) -> Option<usize> {
+    let index = usize::from(id).checked_sub(1)?;
+    (index < item_count(entries)).then_some(index)
+}
+
+/// The list of `entries` for a window `window_width` wide. `current` counts
+/// items only (groups skipped); one past the last, or `usize::MAX`, selects
+/// none. `footer` sits at the foot of the card, inside it.
+pub fn side_list_entries(
+    theme: &Theme,
+    prefix: &str,
+    entries: &[NavEntry<'_>],
+    current: usize,
+    window_width: f32,
+    footer: Option<View>,
+) -> View {
     let mode = mode(window_width);
-    let at = sections.iter().position(|section| *section == current);
-    let items = sections.iter().enumerate().map(|(index, section)| {
-        item(
-            theme,
-            prefix,
-            mode,
-            index,
-            *section,
-            *section == current,
-            badge(*section),
-        )
-    });
+    // The marker's place follows the height of everything above the item.
+    let mut y = spacing::XS;
+    let mut marker_y = None;
+    let mut ordinal = 0;
+    let mut lines = Vec::with_capacity(entries.len());
+    for (at, entry) in entries.iter().enumerate() {
+        match *entry {
+            NavEntry::Group(label) => {
+                if mode == NavMode::List {
+                    lines.push(group_label(
+                        theme,
+                        &format!("{prefix}-nav-group-{at}"),
+                        label,
+                    ));
+                    y += group_height(theme) + ITEM_GAP;
+                }
+            }
+            NavEntry::Item { .. } | NavEntry::Status { .. } => {
+                let line = match *entry {
+                    NavEntry::Item { icon, title, badge } => Line {
+                        icon,
+                        title,
+                        badge,
+                        detail: None,
+                        muted: false,
+                    },
+                    NavEntry::Status {
+                        icon,
+                        title,
+                        detail,
+                        muted,
+                    } => Line {
+                        icon,
+                        title,
+                        badge: 0,
+                        detail,
+                        muted,
+                    },
+                    NavEntry::Group(_) => continue,
+                };
+                if ordinal == current {
+                    marker_y = Some(y);
+                }
+                lines.push(item(theme, prefix, mode, ordinal, line, ordinal == current));
+                y += spacing::ROW_HEIGHT + ITEM_GAP;
+                ordinal += 1;
+            }
+        }
+    }
     // A plate of the window: the host blurs behind it and paints its edge;
     // without the blur it is the card's fill and hairline.
     let mut list = view::col(root_key(prefix))
@@ -182,10 +308,58 @@ pub fn side_list_with_badges<S: Section>(
     // The plate sits off the window's left and bottom edges, as Siderita's side panel does.
     list.style.margin.left = LengthPercentageAuto::length(size::WINDOW_MARGIN);
     list.style.margin.bottom = LengthPercentageAuto::length(size::WINDOW_MARGIN);
-    if let Some(index) = at {
-        list = list.child(marker(theme, prefix, mode, index));
+    if let Some(y) = marker_y {
+        list = list.child(marker(theme, prefix, mode, y));
     }
-    list.children(items)
+    list = list.children(lines);
+    if let Some(mut footer) = footer {
+        // A footer wider than the card (a long label at a larger text scale)
+        // is cut at the card's inside edge, never drawn past it.
+        footer.style.max_size.width = LengthPercentageAuto::length(footer_room());
+        footer = footer.clip();
+        let mut foot = view::col(Key::named(&format!("{prefix}-nav-footer")))
+            .padding_sides(spacing::SM, 0.0, spacing::SM)
+            .child(footer);
+        foot.style.margin.top = LengthPercentageAuto::auto();
+        if mode == NavMode::Rail {
+            foot.style.align_items = AlignItems::CENTER;
+        }
+        list = list.child(foot);
+    }
+    list
+}
+
+/// The width a footer has inside the list's card: the plate less the card's
+/// side padding. Apps cut a footer label to it with [`ellipsize`].
+pub const fn footer_room() -> f32 {
+    plate_width(NavMode::List) - 2.0 * spacing::SM
+}
+
+/// The height of a group's label with the space around it.
+fn group_height(theme: &Theme) -> f32 {
+    control::NAV_GROUP_LABEL_ABOVE
+        + (theme.type_scale.mini * LINE_HEIGHT).ceil()
+        + control::NAV_GROUP_LABEL_BELOW
+}
+
+/// The label of a group of items: the window ladder's smallest size in the
+/// label weight, from the icons' x, `NAV_GROUP_LABEL_ABOVE` below the item
+/// before it and `NAV_GROUP_LABEL_BELOW` above the next. Keyed `key` (its
+/// text `key`-text), so two labels with the same words do not collide.
+pub fn group_label(theme: &Theme, key: &str, text: &str) -> View {
+    let style = TextStyle {
+        size: theme.type_scale.mini,
+        weight: Weight::Label,
+        tabular: false,
+        role: Role::TextFaint,
+    };
+    let mut label = view::row(Key::named(key))
+        .height(group_height(theme))
+        .child(view::text(Key::named(&format!("{key}-text")), text, style));
+    label.style.padding.left = LengthPercentage::length(spacing::MD);
+    label.style.padding.top = LengthPercentage::length(control::NAV_GROUP_LABEL_ABOVE);
+    label.style.padding.bottom = LengthPercentage::length(control::NAV_GROUP_LABEL_BELOW);
+    label
 }
 
 /// The key of the selection marker of the list keyed by `prefix`.
@@ -193,17 +367,21 @@ pub fn marker_key(prefix: &str) -> Key {
     Key::named(&format!("{prefix}-nav-marker"))
 }
 
-/// The selected plate under the item at `index`: one node for the whole
+/// The selected plate at `y` under an item: one node for the whole
 /// list, so a new choice slides it to its row instead of lighting the row
 /// where it lands.
-fn marker(theme: &Theme, prefix: &str, mode: NavMode, index: usize) -> View {
-    let y = spacing::XS + index as f32 * (spacing::ROW_HEIGHT + ITEM_GAP);
+fn marker(theme: &Theme, prefix: &str, mode: NavMode, y: f32) -> View {
     view::col(marker_key(prefix))
         .absolute(spacing::SM, y)
         .size(plate_width(mode) - 2.0 * spacing::SM, spacing::ROW_HEIGHT)
         .radius(theme.radius_md)
         .fill(Role::SurfaceSelected)
         .slides()
+}
+
+/// The key of the status text of the item at `index`.
+pub fn detail_key_at(prefix: &str, index: usize) -> Key {
+    Key::indexed(&format!("{prefix}-nav-detail"), index as u64)
 }
 
 /// The key of the badge on the item at `index`.
@@ -258,19 +436,73 @@ fn badge_view(theme: &Theme, prefix: &str, index: usize, count: u32, mode: NavMo
     }
 }
 
-fn item<S: Section>(
+/// What an item shows.
+struct Line<'a> {
+    icon: &'static str,
+    title: &'a str,
+    badge: u32,
+    detail: Option<Detail<'a>>,
+    muted: bool,
+}
+
+/// `text` cut with an ellipsis to one line of `room` px at type `size`. A
+/// view has no text measure: each glyph counts as `0.6 * size` (at least 7
+/// px), wider than the suite's font sets any of them. The one estimate the
+/// apps share.
+pub fn ellipsize(text: &str, room: f32, size: f32) -> String {
+    let glyph = (size * 0.6).max(7.0);
+    celestina_ui::fit_end(text, room.max(glyph), |cut| {
+        cut.chars().count() as f32 * glyph
+    })
+}
+
+/// The room a title has in the list: the plate less the item's insets, the
+/// icon, its gap and the badge, which keeps its place. A view has no text
+/// measure, so a glyph counts as `0.6 * size`, wider than the suite's font
+/// sets any of them.
+fn title_room(theme: &Theme, badge: u32, detail: bool) -> (f32, f32) {
+    let glyph = (theme.type_scale.body * 0.6).max(7.0);
+    let badge_room = if detail {
+        spacing::MD + DETAIL_ROOM
+    } else if badge == 0 {
+        0.0
+    } else {
+        let digits = if badge > BADGE_MAX {
+            3
+        } else {
+            badge.to_string().len()
+        };
+        spacing::MD
+            + (digits as f32 * theme.type_scale.mini * 0.6 + 2.0 * spacing::SM).max(BADGE_SIZE)
+    };
+    let room = plate_width(NavMode::List)
+        - 2.0 * spacing::SM
+        - 2.0 * spacing::MD
+        - icon::MD
+        - spacing::MD
+        - badge_room;
+    (room.max(glyph), glyph)
+}
+
+fn item(
     theme: &Theme,
     prefix: &str,
     mode: NavMode,
     index: usize,
-    section: S,
+    line: Line<'_>,
     current: bool,
-    badge: u32,
 ) -> View {
+    let Line {
+        icon,
+        title,
+        badge,
+        detail,
+        muted,
+    } = line;
     let ink = if current { Role::TextHi } else { Role::TextLo };
     let glyph = view::icon(
         Key::indexed(&format!("{prefix}-nav-icon"), index as u64),
-        section.icon(),
+        icon,
         icon::MD,
     )
     .tint(if current { Role::AccentLink } else { ink });
@@ -297,13 +529,35 @@ fn item<S: Section>(
                 tabular: false,
                 role: ink,
             };
+            let (room, glyph_width) = title_room(theme, badge, detail.is_some());
+            let shown =
+                celestina_ui::fit_end(title, room, |cut| cut.chars().count() as f32 * glyph_width);
             item = item.child(view::text(
                 Key::indexed(&format!("{prefix}-nav-title"), index as u64),
-                section.title(),
+                &shown,
                 style,
             ));
             if badge > 0 {
                 item = item.child(badge_view(theme, prefix, index, badge, mode));
+            }
+            if let Some(detail) = detail {
+                let role = if detail.warning {
+                    Role::Warning
+                } else {
+                    Role::TextLo
+                };
+                let style = TextStyle {
+                    size: theme.type_scale.row_secondary,
+                    weight: Weight::Regular,
+                    tabular: false,
+                    role,
+                };
+                let mut text = view::text(detail_key_at(prefix, index), detail.text, style);
+                text.style.margin.left = LengthPercentageAuto::auto();
+                item = item.child(text);
+            }
+            if muted {
+                item = item.opacity(opacity::DISABLED);
             }
             item
         }
@@ -313,7 +567,20 @@ fn item<S: Section>(
             if badge > 0 {
                 item = item.child(badge_view(theme, prefix, index, badge, mode));
             }
-            item.label(section.title())
+            if muted {
+                item = item.opacity(opacity::DISABLED);
+            }
+            // The popup is the only name the rail has: it carries what the
+            // list shows beside the title.
+            let mut name = title.to_owned();
+            if badge > 0 {
+                name.push_str(&format!(", {badge}"));
+            }
+            if let Some(detail) = detail {
+                name.push_str(", ");
+                name.push_str(detail.text);
+            }
+            item.label(name)
         }
     }
 }
@@ -501,5 +768,235 @@ mod tests {
         assert_ne!(root_key("demo"), root_key("other"));
         let keys: Vec<Key> = PAGES.iter().map(|p| item_key("demo", &PAGES, *p)).collect();
         assert!(keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2]);
+    }
+
+    fn entries() -> Vec<NavEntry<'static>> {
+        vec![
+            NavEntry::Group("ENTORNOS"),
+            NavEntry::Item {
+                icon: "wifi",
+                title: "Uno",
+                badge: 0,
+            },
+            NavEntry::Item {
+                icon: "wifi",
+                title: "Dos",
+                badge: 0,
+            },
+            NavEntry::Group("HERRAMIENTAS"),
+            NavEntry::Item {
+                icon: "wifi",
+                title: "Tres",
+                badge: 0,
+            },
+        ]
+    }
+
+    fn focusable_keys(view: &View, out: &mut Vec<Key>) {
+        if view.focusable {
+            out.push(view.key);
+        }
+        for child in &view.children {
+            focusable_keys(child, out);
+        }
+    }
+
+    fn laid_out(view: View, size: (f32, f32)) -> celestina_ui::Tree {
+        let mut tree = celestina_ui::Tree::new(false, &Theme::dark());
+        tree.apply(view, std::time::Instant::now());
+        tree.layout_measured(size, |s, _, _| (8.0 * s.chars().count() as f32, 17.0));
+        tree
+    }
+
+    fn rect_of(tree: &celestina_ui::Tree, key: Key) -> celestina_wayland::Rect {
+        let id = tree.node_by_key(key).expect("node in the tree");
+        tree.rect(id)
+    }
+
+    #[test]
+    fn rail_label_carries_badge_and_detail() -> Result<(), String> {
+        let entries = [
+            NavEntry::Item {
+                icon: "wifi",
+                title: "Juegos",
+                badge: 3,
+            },
+            NavEntry::Status {
+                icon: "bluetooth",
+                title: "Red",
+                detail: Some(Detail {
+                    text: "Activa",
+                    warning: false,
+                }),
+                muted: false,
+            },
+        ];
+        let rail = side_list_entries(&Theme::dark(), "demo", &entries, 0, 622.0, None);
+        let first = label_in(&rail, item_key_at("demo", 0)).ok_or("no label")?;
+        let second = label_in(&rail, item_key_at("demo", 1)).ok_or("no label")?;
+        assert_eq!(first, "Juegos, 3");
+        assert_eq!(second, "Red, Activa");
+        Ok(())
+    }
+
+    #[test]
+    fn footer_button_stays_inside_the_card_at_larger_text() {
+        let theme = Theme::dark().scaled(1.3);
+        let wide = view::row(Key::named("wide-footer")).size(400.0, 36.0);
+        let list = side_list_entries(&theme, "demo", &entries(), 0, 1000.0, Some(wide));
+        let tree = laid_out(
+            view::col(Key::named("root"))
+                .size(1000.0, 800.0)
+                .child(list),
+            (1000.0, 800.0),
+        );
+        let card = rect_of(&tree, root_key("demo"));
+        let footer = rect_of(&tree, Key::named("wide-footer"));
+        assert!(footer.x + footer.w <= card.x + card.w - spacing::SM + 0.5);
+        assert!(footer.w <= footer_room() + 0.5);
+    }
+
+    #[test]
+    fn groups_are_skipped_by_keys_and_shortcuts() {
+        let entries = entries();
+        let view = side_list_entries(&Theme::dark(), "demo", &entries, 2, 1000.0, None);
+        let mut keys = Vec::new();
+        focusable_keys(&view, &mut keys);
+        assert_eq!(
+            keys,
+            [
+                item_key_at("demo", 0),
+                item_key_at("demo", 1),
+                item_key_at("demo", 2)
+            ]
+        );
+        assert_eq!(
+            item_index_of("demo", &entries, item_key_at("demo", 2)),
+            Some(2)
+        );
+        assert_eq!(
+            item_index_of("demo", &entries, item_key_at("demo", 3)),
+            None
+        );
+        assert_eq!(
+            item_index_of("demo", &entries, Key::indexed("demo-nav-group", 0)),
+            None
+        );
+        assert_eq!(item_of_shortcut(&entries, 3), Some(2));
+        assert_eq!(item_of_shortcut(&entries, 4), None);
+        assert_eq!(item_of_shortcut(&entries, 0), None);
+        // The marker sits under the third item, below both group labels.
+        let marker = &view.children[0];
+        let y = marker.style.inset.top.into_raw().value();
+        let group = group_height(&Theme::dark());
+        assert_eq!(
+            y,
+            spacing::XS + 2.0 * group + 4.0 * ITEM_GAP + 2.0 * spacing::ROW_HEIGHT
+        );
+    }
+
+    #[test]
+    fn rail_hides_groups_and_keeps_shortcuts() {
+        let entries = entries();
+        let rail = side_list_entries(&Theme::dark(), "demo", &entries, 0, 622.0, None);
+        assert!(!has(&rail, Key::named("demo-nav-group-0")));
+        assert!(!has(&rail, Key::named("demo-nav-group-3")));
+        for index in 0..3 {
+            assert!(has(&rail, item_key_at("demo", index)));
+        }
+        assert_eq!(item_of_shortcut(&entries, 3), Some(2));
+        let wide = side_list_entries(&Theme::dark(), "demo", &entries, 0, 1000.0, None);
+        assert!(has(&wide, Key::named("demo-nav-group-0")));
+        let mut words = Vec::new();
+        texts(&wide, &mut words);
+        assert_eq!(words, ["ENTORNOS", "Uno", "Dos", "HERRAMIENTAS", "Tres"]);
+    }
+
+    #[test]
+    fn long_item_title_elides_and_keeps_badge() {
+        let entries = [NavEntry::Item {
+            icon: "wifi",
+            title: "Juegos Secundario de prueba",
+            badge: 7,
+        }];
+        let view = side_list_entries(&Theme::dark(), "demo", &entries, 0, 1000.0, None);
+        let mut words = Vec::new();
+        texts(&view, &mut words);
+        assert_eq!(words.len(), 2);
+        assert!(words[0].ends_with('\u{2026}'), "{words:?}");
+        assert!(words[0].len() < "Juegos Secundario de prueba".len());
+        assert_eq!(words[1], "7");
+        assert!(has(&view, badge_key_at("demo", 0)));
+    }
+
+    #[test]
+    fn footer_sits_inside_the_card_at_its_foot() {
+        let footer = view::col(Key::named("demo-footer-button")).size(100.0, 36.0);
+        let entries = entries();
+        let list = side_list_entries(&Theme::dark(), "demo", &entries, 0, 1000.0, Some(footer));
+        let root = view::row(Key::named("root"))
+            .size(1000.0, 600.0)
+            .child(list);
+        let tree = laid_out(root, (1000.0, 600.0));
+        let plate = rect_of(&tree, root_key("demo"));
+        let button = rect_of(&tree, Key::named("demo-footer-button"));
+        assert!(button.x >= plate.x && button.x + button.w <= plate.x + plate.w);
+        assert_eq!(
+            button.y + button.h,
+            plate.y + plate.h - spacing::XS - spacing::SM
+        );
+    }
+
+    #[test]
+    fn nav_card_is_full_height() {
+        let entries = entries();
+        let list = side_list_entries(&Theme::dark(), "demo", &entries, 0, 1000.0, None);
+        let body = 600.0 - spacing::TOP_BAR_HEIGHT;
+        let root = view::row(Key::named("root")).size(1000.0, body).child(list);
+        let tree = laid_out(root, (1000.0, body));
+        let plate = rect_of(&tree, root_key("demo"));
+        assert_eq!(plate.h, body - size::WINDOW_MARGIN);
+        assert_eq!(plate.w, plate_width(NavMode::List));
+    }
+
+    fn find(view: &View, key: Key) -> Option<&View> {
+        if view.key == key {
+            return Some(view);
+        }
+        view.children.iter().find_map(|child| find(child, key))
+    }
+
+    #[test]
+    fn a_status_item_shows_its_detail_and_a_muted_one_dims() {
+        let entries = [
+            NavEntry::Status {
+                icon: "wifi",
+                title: "Uno",
+                detail: Some(Detail {
+                    text: "18 %",
+                    warning: true,
+                }),
+                muted: false,
+            },
+            NavEntry::Status {
+                icon: "wifi",
+                title: "Dos",
+                detail: None,
+                muted: true,
+            },
+        ];
+        assert_eq!(item_count(&entries), 2);
+        for width in [1000.0, 600.0] {
+            let view = side_list_entries(&Theme::dark(), "demo", &entries, 0, width, None);
+            let detail = find(&view, detail_key_at("demo", 0));
+            assert_eq!(detail.is_some(), mode(width) == NavMode::List);
+            if let Some(ViewKind::Text { style, text, .. }) = detail.map(|d| &d.kind) {
+                assert_eq!((style.role, text.as_str()), (Role::Warning, "18 %"));
+            }
+            assert!(find(&view, detail_key_at("demo", 1)).is_none());
+            let first = find(&view, item_key_at("demo", 0)).map(|v| v.opacity);
+            let second = find(&view, item_key_at("demo", 1)).map(|v| v.opacity);
+            assert_ne!(first, second, "only the muted item dims");
+        }
     }
 }

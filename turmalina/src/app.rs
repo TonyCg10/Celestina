@@ -10,7 +10,7 @@ use std::{
 
 use celestina_app::{
     controls::{segment_key, segmented, select},
-    scroll_area,
+    scroll_area, topbar,
     worker::{spawn_holding, Delivery, Posts},
     App, AppCx, MenuIcon, MenuItem, MenuItemKind, Notice, NoticeKind, ScrollState, Sender, TickCx,
     UiEvent, View, ViewCx, WindowOptions,
@@ -18,7 +18,7 @@ use celestina_app::{
 use celestina_paint::{IconThemes, Role, Weight};
 use celestina_tokens::generated::{size, spacing};
 use celestina_ui::{view, Key};
-use taffy::{AlignItems, Dimension, LengthPercentage, LengthPercentageAuto};
+use taffy::{AlignItems, Dimension, LengthPercentage};
 use turmalina_client::contract::{PairingState, ProfileField};
 use turmalina_core::{
     profile::{Field, Profile},
@@ -1431,14 +1431,13 @@ impl Turmalina {
     pub fn window(&self, cx: &ViewCx<'_>) -> View {
         let size = cx.size;
         let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
-        let main_width = (size.0 - look::SIDE_WIDTH).max(0.0);
+        let side_width = celestina_app::nav::width(celestina_app::nav::mode(size.0));
+        let main_width = (size.0 - side_width).max(0.0);
         let (title, content) = match (&self.link, self.current()) {
-            (Link::Down(_), _) => (copy::APP_NAME, Some(empty::down(cx))),
-            (Link::Up(devices), _) if devices.is_empty() => {
-                (copy::EMPTY_BAR, Some(empty::view(cx)))
-            }
+            (Link::Down(_), _) => (copy::SECTION, Some(empty::down(cx))),
+            (Link::Up(devices), _) if devices.is_empty() => (copy::SECTION, Some(empty::view(cx))),
             (_, Some(device)) => (device.name.as_str(), None),
-            _ => (copy::APP_NAME, None),
+            _ => (copy::SECTION, None),
         };
         let main = match (content, self.current()) {
             (Some(pane), _) => view::col(Key::named("turmalina-main"))
@@ -1457,14 +1456,14 @@ impl Turmalina {
         } else {
             self.selected.as_ref()
         };
-        let side = side::view(self.devices(), selected, self.adding, body_height, cx);
+        let side = side::view(self.devices(), selected, size.0, cx);
         let body = view::row(Key::named("turmalina-body"))
             .height(body_height)
             .child(side)
             .child(main);
         view::col(Key::named("turmalina-root"))
             .size(size.0, size.1)
-            .child(top_bar(cx, title, self.bar_extras()))
+            .child(top_bar(cx, title, side_width, self.bar_extras()))
             .child(body)
     }
 
@@ -1508,11 +1507,12 @@ pub fn scroll_key() -> Key {
 /// The bar: the name over the side list, then the device's name, then (for
 /// a mouse) its tabs and profile selector. Its own: `topbar::top_bar`
 /// measures the toolkit's 208 px list, this one is 240.
-fn top_bar(cx: &ViewCx<'_>, title: &str, extras: Option<(Tab, String)>) -> View {
+fn top_bar(cx: &ViewCx<'_>, title: &str, side_width: f32, extras: Option<(Tab, String)>) -> View {
     let theme = cx.theme;
-    let brand = look::middle(
-        view::row(Key::named("turmalina-brand"))
-            .width(look::SIDE_WIDTH)
+    let mut brand = view::row(Key::named("turmalina-brand")).width(side_width);
+    // The rail has no room for the name, as `topbar::top_bar` does.
+    if side_width == celestina_app::nav::width(celestina_app::nav::NavMode::List) {
+        brand = brand
             .padding_xy(size::WINDOW_MARGIN + spacing::MD, 0.0)
             .child(look::text(
                 Key::named("turmalina-brand-name"),
@@ -1520,17 +1520,10 @@ fn top_bar(cx: &ViewCx<'_>, title: &str, extras: Option<(Tab, String)>) -> View 
                 theme.type_scale.body,
                 Weight::Semibold,
                 Role::TextLo,
-            )),
-    );
-    let mut heading = view::row(Key::named("turmalina-heading")).child(look::text(
-        // Keyed by its words: a new title fades in as the old one fades out.
-        Key::named(&format!("turmalina-heading-title-{title}")),
-        title,
-        theme.type_scale.title,
-        Weight::Semibold,
-        Role::TextHi,
-    ));
-    heading.style.margin.left = LengthPercentageAuto::length(spacing::SM);
+            ));
+    }
+    let brand = look::middle(brand);
+    let heading = topbar::title(theme, "turmalina", title, None);
     let mut bar = view::row(Key::named("turmalina-topbar"))
         .height(spacing::TOP_BAR_HEIGHT)
         .child(brand)

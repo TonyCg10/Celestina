@@ -279,7 +279,7 @@ fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
         .find(|r| r.id == RowId::Runner)
         .ok_or("runner row missing")?;
     assert!(runner.own);
-    assert_eq!(runner.detail, "La botella usa proton-cachyos");
+    assert_eq!(runner.detail, "El entorno usa proton-cachyos");
     assert_eq!(
         runner.control,
         program::Control::Menu("ge-proton".to_owned())
@@ -289,14 +289,14 @@ fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
         .find(|r| r.id == RowId::Wayland)
         .ok_or("wayland row missing")?;
     assert!(!wayland.own);
-    assert_eq!(wayland.detail, "Como la botella");
+    assert_eq!(wayland.detail, "Como el entorno");
     let perf = program::rows(Section::Performance, base, &own, true);
     let hud = perf
         .iter()
         .find(|r| r.id == RowId::Mangohud)
         .ok_or("mangohud row missing")?;
     assert!(hud.own);
-    assert_eq!(hud.detail, "Propio · la botella lo tiene encendido");
+    assert_eq!(hud.detail, "Propio · el entorno lo tiene encendido");
     assert_eq!(hud.control, program::Control::Switch(false));
     let advanced = program::rows(Section::Advanced, base, &own, true);
     let env = advanced
@@ -304,12 +304,12 @@ fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
         .find(|r| r.id == RowId::Env)
         .ok_or("env row missing")?;
     assert!(env.own);
-    assert_eq!(env.detail, "0 de la botella · 1 propia: DXVK_HUD=fps");
+    assert_eq!(env.detail, "0 del entorno · 1 propia: DXVK_HUD=fps");
     // A loose program has no bottle to say "como" about.
     let loose = program::rows(Section::Launch, base, &own, false);
     assert!(loose
         .iter()
-        .all(|r| !r.own && r.detail != "Como la botella"));
+        .all(|r| !r.own && r.detail != "Como el entorno"));
 
     // The page carries the pill, the reset button's name and both buttons.
     let library = Library {
@@ -333,7 +333,7 @@ fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
     let found_texts = all_texts(&page);
     for words in [
         "Propio",
-        "Como la botella",
+        "Como el entorno",
         "Jugar",
         "Abrir carpeta",
         "Endless Legend 2",
@@ -345,7 +345,7 @@ fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
     }
     assert_eq!(
         label_in(&page, RowId::Runner.reset_key()).as_deref(),
-        Some("Volver a como la botella")
+        Some("Volver a como el entorno")
     );
     assert_eq!(label_in(&page, RowId::Wayland.reset_key()), None);
     assert_eq!(
@@ -642,7 +642,7 @@ fn the_side_list_and_the_pages_say_their_words() {
     let titles: Vec<String> = items
         .iter()
         .map(|i| match i {
-            SideItem::Heading(h) => (*h).to_owned(),
+            SideItem::Group(h) => (*h).to_owned(),
             SideItem::Page { title, count, .. } => format!(
                 "{title}{}",
                 count.map_or(String::new(), |c| format!(" {c}"))
@@ -653,9 +653,10 @@ fn the_side_list_and_the_pages_say_their_words() {
         titles,
         [
             "Biblioteca",
-            "BOTELLAS",
+            "ENTORNOS",
             "Juegos 2",
             "Sueltos 1",
+            "HERRAMIENTAS",
             "Runners",
             "Componentes"
         ]
@@ -668,16 +669,19 @@ fn the_side_list_and_the_pages_say_their_words() {
         nav::lit_page(&Page::Program(id("p1")), &library),
         Page::Bottle(_)
     ));
-    let key = nav::item_key(2);
+    let key = nav::item_key(1);
     assert!(matches!(nav::page_of(&items, key), Some(Page::Bottle(_))));
-    assert_eq!(nav::page_of(&items, nav::item_key(1)), None);
+    assert_eq!(
+        nav::page_of(&items, celestina_ui::Key::named("pirita-nav-group-1")),
+        None
+    );
     assert_eq!(
         nav::step(&items, &Page::Components, true),
         Some(Page::Library)
     );
 
     let side = surface_view((1200.0, 740.0), |cx| {
-        nav::side_list(cx, &items, &Page::Library, 1200.0)
+        nav::side_list(cx, &items, &Page::Library, 1200.0, true)
     });
     let found = all_texts(&side);
     assert!(
@@ -702,6 +706,7 @@ fn the_side_list_and_the_pages_say_their_words() {
                 tools_ready: true,
                 installing: false,
                 covers: &Covers::default(),
+                content_width: 900.0,
             },
         )
     });
@@ -835,8 +840,8 @@ fn the_texts_of_time_read_as_the_preview() {
     assert_eq!(copy::days_ago(14), "hace 2 sem.");
     assert_eq!(copy::days_ago(40), "hace 1 mes");
     assert_eq!(copy::days_ago(65), "hace 2 meses");
-    let line = copy::program_line("Botella Juegos", Some((8 * 3600 + 20 * 60, "ayer")));
-    assert!(line.starts_with("Botella Juegos · 8 h 20 min "), "{line}");
+    let line = copy::program_line("Entorno Juegos", Some((8 * 3600 + 20 * 60, "ayer")));
+    assert!(line.starts_with("Entorno Juegos · 8 h 20 min "), "{line}");
     assert!(line.ends_with(" ayer"), "{line}");
 }
 
@@ -1507,29 +1512,26 @@ fn width_under_720_shows_the_rail() {
     );
 
     let wide = surface_view((1000.0, 700.0), |cx| {
-        nav::side_list(cx, &items, &Page::Library, 720.0)
+        nav::side_list(cx, &items, &Page::Library, 720.0, true)
     });
     let found = all_texts(&wide);
-    assert!(found.contains(&"Juegos".to_owned()) && found.contains(&"BOTELLAS".to_owned()));
+    assert!(found.contains(&"Juegos".to_owned()) && found.contains(&"ENTORNOS".to_owned()));
 
     let narrow = surface_view((700.0, 700.0), |cx| {
-        nav::side_list(cx, &items, &Page::Library, 719.0)
+        nav::side_list(cx, &items, &Page::Library, 719.0, true)
     });
     assert!(all_texts(&narrow).is_empty(), "{:?}", all_texts(&narrow));
-    // The rail has no count to show, so a bottle's name carries it.
+    // The rail names each item with its title and count; groups are not items.
     for (index, name) in [
-        (0, copy::LIBRARY.to_owned()),
-        (2, copy::rail_label("Juegos", Some(1))),
-        (
-            3,
-            copy::rail_label(copy::LOOSE, Some(library.loose_programs().len())),
-        ),
-        (4, copy::RUNNERS.to_owned()),
-        (5, copy::COMPONENTS.to_owned()),
+        (0, copy::LIBRARY),
+        (1, "Juegos, 1"),
+        (2, &format!("{}, 1", copy::LOOSE)),
+        (3, copy::RUNNERS),
+        (4, copy::COMPONENTS),
     ] {
         assert_eq!(
             label_in(&narrow, nav::item_key(index)).as_deref(),
-            Some(name.as_str())
+            Some(name)
         );
     }
 }
@@ -1629,15 +1631,12 @@ fn a_ready_cover_draws_its_picture_and_any_other_state_the_placeholder() {
     };
     let ready = Some(Art::Cover(handle));
     let draw = |picture| {
-        surface_view((400.0, 400.0), |cx| {
+        surface_view((400.0, 400.0), |_| {
             super::ui::cover(
                 celestina_ui::Key::named("c"),
-                "Game",
                 (149.0, 224.0),
                 super::ui::COVER_CORNER,
-                true,
                 picture,
-                cx,
             )
         })
     };
@@ -1933,7 +1932,7 @@ fn isolation_rows_show_inheritance() {
         rows[0].detail
     );
     assert_eq!(rows[1].detail, copy::LIKE_BOTTLE);
-    assert_eq!(rows[2].detail, "Como la botella · /mnt/juegos");
+    assert_eq!(rows[2].detail, "Como el entorno · /mnt/juegos");
 
     // Own network off and own folders: both say "Propio" and reset.
     p.settings.network = Setting::Own(false);
@@ -1941,7 +1940,7 @@ fn isolation_rows_show_inheritance() {
     file.programs = vec![p.clone()];
     let rows = program::rows(Section::Isolation, &base, &p, true);
     assert!(rows[1].own && rows[2].own && !rows[0].own);
-    assert_eq!(rows[1].detail, "Propio · la botella la tiene encendida");
+    assert_eq!(rows[1].detail, "Propio · el entorno la tiene encendida");
     assert_eq!(rows[2].detail, "Propio · /mnt/juegos · /mnt/extra");
     assert_eq!(RowId::Folders.reset_edit(), Some(Edit::Folders(Vec::new())));
     assert_eq!(
@@ -1965,7 +1964,7 @@ fn isolation_rows_show_inheritance() {
     }
     assert_eq!(
         label_in(&page, RowId::Network.reset_key()).as_deref(),
-        Some("Volver a como la botella")
+        Some("Volver a como el entorno")
     );
     assert_eq!(label_in(&page, RowId::Isolate.reset_key()), None);
 
@@ -2057,8 +2056,8 @@ fn folders_dialog_lists_bottle_then_own() {
         assert!(place.is_some(), "{words}: {found:?}");
         place.unwrap_or(usize::MAX)
     };
-    assert!(at("Carpetas que ve Endless Legend 2") < at("DE LA BOTELLA JUEGOS"));
-    assert!(at("DE LA BOTELLA JUEGOS") < at("/mnt/uno"));
+    assert!(at("Carpetas que ve Endless Legend 2") < at("DEL ENTORNO JUEGOS"));
+    assert!(at("DEL ENTORNO JUEGOS") < at("/mnt/uno"));
     assert!(at("/mnt/uno") < at("/mnt/dos"));
     assert!(at("/mnt/dos") < at("SOLO DE ESTE PROGRAMA"));
     assert!(at("SOLO DE ESTE PROGRAMA") < at("/home/x/Partidas"));
@@ -2099,7 +2098,7 @@ fn folders_dialog_lists_bottle_then_own() {
         found.contains(&"Carpetas que ven Juegos".to_owned()),
         "{found:?}"
     );
-    assert!(found.contains(&"DE LA BOTELLA JUEGOS".to_owned()));
+    assert!(found.contains(&"DEL ENTORNO JUEGOS".to_owned()));
     assert!(!found.contains(&"SOLO DE ESTE PROGRAMA".to_owned()));
 
     // A loose program's dialog edits its own bottle, with nothing inherited.
@@ -2117,7 +2116,7 @@ fn folders_dialog_lists_bottle_then_own() {
         "{found:?}"
     );
     assert!(found.contains(&copy::FOLDERS_FOOTER.to_owned()));
-    assert!(!found.iter().any(|t| t.starts_with("DE LA BOTELLA")));
+    assert!(!found.iter().any(|t| t.starts_with("DEL ENTORNO")));
     assert!(!found.contains(&copy::FOLDERS_ONLY_PROGRAM.to_owned()));
 }
 
@@ -2207,6 +2206,7 @@ fn bottle_folders_say_from_bottles() {
                 tools_ready: true,
                 installing: false,
                 covers: &Covers::default(),
+                content_width: 900.0,
             },
         )
     });
@@ -2304,4 +2304,180 @@ fn a_scrolled_page_is_as_wide_as_the_pane() {
         area >= column,
         "the scroll area is {area} px wide and clips its {column} px page"
     );
+}
+
+fn node(view: &View, key: celestina_ui::Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|child| node(child, key))
+}
+
+fn one_tile_grid(name: &str) -> View {
+    let library = Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file("Juegos", vec![program("p1", name, Home::Loose)]),
+        )],
+    };
+    let programs = library.programs();
+    surface_view((900.0, 700.0), |cx| {
+        library::grid(
+            cx,
+            &GridData {
+                shown: &programs,
+                activity: &Activity::default(),
+                now: 0,
+                scroll: &Default::default(),
+                viewport_height: 600.0,
+                covers: &Covers::default(),
+                nothing: false,
+            },
+        )
+    })
+}
+
+#[test]
+fn cover_without_art_shows_only_the_glyph() -> Result<(), String> {
+    let grid = one_tile_grid("Uno");
+    let cover = node(&grid, celestina_ui::Key::indexed("pirita-tile-cover", 0));
+    let cover = cover.ok_or("no cover in the grid")?;
+    assert!(all_texts(cover).is_empty(), "{:?}", all_texts(cover));
+    assert!(has_node(cover, celestina_ui::Key::named("cover-icon")));
+    Ok(())
+}
+
+#[test]
+fn tile_name_elides() -> Result<(), String> {
+    let long = "A game name far too long to fit under its tile";
+    let grid = one_tile_grid(long);
+    let name = node(&grid, celestina_ui::Key::indexed("pirita-tile-name", 0))
+        .ok_or("no tile name in the grid")?;
+    let shown = all_texts(name);
+    assert_eq!(shown.len(), 1);
+    assert!(shown[0].ends_with('\u{2026}'), "{shown:?}");
+    assert!(shown[0].chars().count() < long.chars().count());
+    let short = one_tile_grid("Uno");
+    let found = all_texts(&short);
+    assert!(found.contains(&"Uno".to_owned()), "{found:?}");
+    Ok(())
+}
+
+fn bottle_page_view(tools_ready: bool, installing: bool) -> View {
+    let mut file = bottle_file("Juegos", Vec::new());
+    file.bottle.dependencies = vec![dep("d3dx9")];
+    let juegos = entry(Path::new("/b/juegos"), file);
+    surface_view((1200.0, 1400.0), |cx| {
+        bottle::page(
+            cx,
+            &BottleData {
+                entry: &juegos,
+                programs: &[],
+                install: None,
+                tools_ready,
+                installing,
+                covers: &Covers::default(),
+                content_width: 900.0,
+            },
+        )
+    })
+}
+
+#[test]
+fn folders_row_is_live() -> Result<(), String> {
+    let page = bottle_page_view(true, false);
+    let row = node(&page, celestina_ui::Key::named("pirita-bottle-folders-row"))
+        .ok_or("no folders row")?;
+    assert_eq!(row.opacity, 1.0);
+    assert!(!row.interactive && !row.focusable);
+    let change = node(row, bottle::folders_key()).ok_or("no change button")?;
+    assert!(change.interactive);
+    assert!(all_texts(row).contains(&copy::CHANGE.to_owned()));
+    Ok(())
+}
+
+#[test]
+fn deps_action_is_in_the_card() -> Result<(), String> {
+    let page = bottle_page_view(true, false);
+    assert!(!has_node(
+        &page,
+        celestina_ui::Key::named("pirita-bottle-deps-head")
+    ));
+    let card = node(&page, celestina_ui::Key::named("pirita-bottle-deps-card"))
+        .ok_or("no dependencies card")?;
+    let button = node(card, bottle::deps_button_key()).ok_or("no install button in the card")?;
+    assert!(button.interactive);
+    let summary =
+        node(card, celestina_ui::Key::named("pirita-bottle-installed")).ok_or("no summary row")?;
+    assert_eq!(
+        all_texts(summary).last().map(String::as_str),
+        Some(copy::INSTALL)
+    );
+    Ok(())
+}
+
+#[test]
+fn deps_off_says_why() -> Result<(), String> {
+    let page = bottle_page_view(false, false);
+    let summary =
+        node(&page, celestina_ui::Key::named("pirita-bottle-installed")).ok_or("no summary row")?;
+    let words = all_texts(summary);
+    assert!(
+        words.contains(&copy::DEPS_NEED_TOOLS.to_owned()),
+        "{words:?}"
+    );
+    let button = node(summary, bottle::deps_button_key()).ok_or("no install button")?;
+    assert!(!button.interactive);
+    let busy = bottle_page_view(true, true);
+    let words = all_texts(&busy);
+    assert!(words.contains(&copy::DEPS_BUSY.to_owned()), "{words:?}");
+    Ok(())
+}
+
+#[test]
+fn nav_uses_the_shared_list() {
+    let library = Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]),
+        )],
+    };
+    let items = nav::side_items(&library);
+    let side = surface_view((1200.0, 740.0), |cx| {
+        nav::side_list(cx, &items, &Page::Library, 1200.0, true)
+    });
+    assert!(has_node(&side, celestina_app::nav::root_key("pirita")));
+    let found = all_texts(&side);
+    for words in ["ENTORNOS", "HERRAMIENTAS", "Juegos"] {
+        assert!(found.contains(&words.to_owned()), "{words}: {found:?}");
+    }
+    assert_eq!(found.last().map(String::as_str), Some(copy::ADD_PROGRAM));
+}
+
+#[test]
+fn import_button_counts_environments() {
+    assert_eq!(copy::import_n(3), "Importar 3 entornos");
+    assert_eq!(copy::import_n(1), "Importar 1 entorno");
+    let found = copy::found_in_bottles(3);
+    assert!(
+        found.contains("3 ENTORNOS") && found.ends_with("BOTTLES"),
+        "{found}"
+    );
+}
+
+#[test]
+fn bar_title_uses_the_shared_title() -> Result<(), String> {
+    use celestina_app::App;
+    let window = super::Pirita::new(
+        None,
+        std::sync::Arc::new(super::state::NoActivity),
+        std::ffi::OsString::new(),
+    );
+    let view = surface_view((1200.0, 800.0), |cx| window.view(cx));
+    let bar = node(&view, celestina_ui::Key::named("pirita-bar")).ok_or("bar")?;
+    // The shared heading holds the section's name, keyed by its words.
+    let heading = node(bar, celestina_ui::Key::named("pirita-heading")).ok_or("shared heading")?;
+    assert_eq!(all_texts(heading), vec![copy::LIBRARY.to_owned()]);
+    assert!(!has_node(bar, celestina_ui::Key::named("pirita-bar-title")));
+    Ok(())
 }

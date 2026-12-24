@@ -7,6 +7,7 @@ use calcita_core::{
 };
 use celestina_app::{
     controls::{icon_button, segmented, text_field, text_field_of, Label},
+    topbar::title,
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
@@ -163,21 +164,14 @@ fn tint(mut button: View, role: Role) -> View {
     button
 }
 
-fn name_view(state: &BarState, window_width: f32) -> View {
-    let room = (window_width - AROUND_NAME).max(0.0);
-    let glyph = GLYPH_EM * type_scale::BODY;
+/// The document's name as the bar's title, cut to the room the controls leave.
+fn name_view(state: &BarState, cx: &ViewCx<'_>) -> View {
+    let room = (cx.size.0 - AROUND_NAME).max(0.0);
+    let glyph = GLYPH_EM * cx.theme.type_scale.title;
     let name = fit_middle(&state.name, room, |s| s.chars().count() as f32 * glyph);
-    view::text(
-        key(Control::Name),
-        &name,
-        TextStyle {
-            size: type_scale::BODY,
-            weight: Weight::Semibold,
-            tabular: false,
-            role: Role::TextHi,
-        },
-    )
-    .grow()
+    view::row(key(Control::Name))
+        .grow()
+        .child(title(cx.theme, "calcita", &name, None))
 }
 
 fn zoom_capsule(state: &BarState, cx: &ViewCx<'_>) -> View {
@@ -246,14 +240,17 @@ pub fn bar(state: &BarState, cx: &ViewCx<'_>) -> View {
     }
     .key(copy::KEY_READING)
     .off_because(copy::READING_OFF);
+    // The title carries the bar's left inset; the controls end at its right.
     let mut row = view::row(Key::named("calcita-bar"))
         .height(spacing::TOP_BAR_HEIGHT)
-        .padding_xy(spacing::LG, 0.0)
         .gap(spacing::SM);
+    row.style.padding.right = taffy::LengthPercentage::length(spacing::LG);
     row = if wide {
-        row.child(name_view(state, cx.size.0))
+        row.child(name_view(state, cx))
     } else {
-        row.child(view::col(Key::named("calcita-bar-spacer")).grow())
+        let mut spacer = view::col(Key::named("calcita-bar-spacer")).grow();
+        spacer.style.padding.left = taffy::LengthPercentage::length(spacing::LG);
+        row.child(spacer)
     };
     row = row.child(page).child(zoom_capsule(state, cx));
     if wide {

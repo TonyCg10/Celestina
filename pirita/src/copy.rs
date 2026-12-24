@@ -6,7 +6,8 @@
 pub const APP_NAME: &str = "Pirita";
 
 pub const LIBRARY: &str = "Biblioteca";
-pub const BOTTLES: &str = "BOTELLAS";
+pub const BOTTLES: &str = "ENTORNOS";
+pub const TOOLS: &str = "HERRAMIENTAS";
 pub const LOOSE: &str = "Sueltos";
 pub const RUNNERS: &str = "Runners";
 pub const COMPONENTS: &str = "Componentes";
@@ -19,7 +20,7 @@ pub const FILTER_RECENT: &str = "Recientes";
 pub const FILTER_MOST_PLAYED: &str = "Más jugados";
 pub const NO_MATCHES: &str = "Nada coincide con la búsqueda";
 pub const EMPTY_TITLE: &str = "Aún no hay juegos";
-pub const EMPTY_LEAD: &str = "Importa tus botellas de Bottles o añade un programa de Windows.";
+pub const EMPTY_LEAD: &str = "Importa tus entornos de Bottles o añade un programa de Windows.";
 pub const IMPORT_BOTTLES: &str = "Importar de Bottles";
 
 pub const PAUSED: &str = "En pausa";
@@ -34,9 +35,9 @@ pub const OPEN_PAGE: &str = "Abrir ficha";
 pub const LAUNCH: &str = "Lanzamiento";
 pub const PERFORMANCE: &str = "Rendimiento";
 pub const ADVANCED: &str = "Avanzado";
-pub const LIKE_BOTTLE: &str = "Como la botella";
+pub const LIKE_BOTTLE: &str = "Como el entorno";
 pub const OWN: &str = "Propio";
-pub const RESET_TO_BOTTLE: &str = "Volver a como la botella";
+pub const RESET_TO_BOTTLE: &str = "Volver a como el entorno";
 pub const LIKE_LOOSE: &str = "Valor del programa";
 pub const NONE: &str = "Ninguno";
 pub const CHANGE_EXE: &str = "Cambiar ejecutable";
@@ -71,6 +72,10 @@ pub const DOWNGRADE_MAKE_LOOSE: &str = "Hacerlo suelto";
 pub const PROGRAMS: &str = "PROGRAMAS";
 pub const DEPENDENCIES: &str = "DEPENDENCIAS";
 pub const INSTALL_DEPS: &str = "Instalar dependencias";
+pub const INSTALL: &str = "Instalar";
+/// Why "Instalar" is off: the real conditions are winetricks, bash and a runner.
+pub const DEPS_NEED_TOOLS: &str = "Falta winetricks, bash o un runner instalado";
+pub const DEPS_BUSY: &str = "Ya hay una instalación en marcha";
 pub const INHERITS_ALL: &str = "Hereda todo";
 pub const NO_DEPS: &str = "Sin dependencias instaladas";
 pub const ALREADY_INSTALLED: &str = "Ya instalada";
@@ -133,14 +138,23 @@ pub const COMPONENTS_INSTALLED_EMPTY: &str = "No hay componentes instalados";
 pub const TOOLS_MISSING: &str = "Faltan herramientas";
 pub const TOOLS_MISSING_LEAD: &str = "Sin ellas no se puede descargar ni extraer:";
 pub const WELCOME: &str = "Bienvenido a Pirita";
-pub const FOUND_BOTTLES: &str = "ENCONTRÉ BOTTLES";
+pub const NOTES: &str = "NOTAS";
+
+/// `"ENCONTRÉ 3 ENTORNOS EN BOTTLES"`.
+pub fn found_in_bottles(count: usize) -> String {
+    match count {
+        0 => "ENTORNOS EN BOTTLES".to_owned(),
+        1 => "ENCONTRÉ 1 ENTORNO EN BOTTLES".to_owned(),
+        n => format!("ENCONTRÉ {n} ENTORNOS EN BOTTLES"),
+    }
+}
 pub const RUNNERS_AND_COMPONENTS: &str = "Runners y componentes";
 pub const BTRFS_NOTE: &str = "Se copian con btrfs: al instante y sin ocupar espacio";
 pub const BOTTLES_UNTOUCHED: &str = "Bottles no se toca. Lo desinstalas tú cuando quieras.";
 pub const SYSTEM_TOOLS: &str = "Herramientas del sistema";
 pub const ALL_PRESENT: &str = "todas presentes";
-pub const ALREADY_IMPORTED: &str = "Ya importada";
-pub const IMPORT_NONE: &str = "No hay botellas de Bottles que importar";
+pub const ALREADY_IMPORTED: &str = "Ya importado";
+pub const IMPORT_NONE: &str = "No hay entornos de Bottles que importar";
 pub const NO_REFLINK: &str = "Esta carpeta no admite copia instantánea";
 pub const REAL_COPY: &str = "Copiar";
 pub const IMPORTING: &str = "Importando";
@@ -199,12 +213,12 @@ pub fn bottle_line(programs: usize, runner: &str, bytes: u64) -> String {
     format!("{users} · {runner} · {}", size_text(bytes))
 }
 
-/// `"Importar 3 botellas"`.
+/// `"Importar 3 entornos"`.
 pub fn import_n(count: usize) -> String {
     if count == 1 {
-        "Importar 1 botella".to_owned()
+        "Importar 1 entorno".to_owned()
     } else {
-        format!("Importar {count} botellas")
+        format!("Importar {count} entornos")
     }
 }
 
@@ -242,7 +256,7 @@ pub fn back_to(place: &str) -> String {
     format!("Volver a {place}")
 }
 
-/// `"Botella Juegos · 8 h 20 min jugadas · última vez ayer"`.
+/// `"Entorno Juegos · 8 h 20 min jugadas · última vez ayer"`.
 pub fn program_line(home: &str, played: Option<(u64, &str)>) -> String {
     match played {
         Some((secs, when)) => format!(
@@ -253,33 +267,33 @@ pub fn program_line(home: &str, played: Option<(u64, &str)>) -> String {
     }
 }
 
-/// `"Botella Juegos"`.
+/// `"Entorno Juegos"`.
 pub fn home_bottle(name: &str) -> String {
-    format!("Botella {name}")
+    format!("Entorno {name}")
 }
 
 pub const HOME_LOOSE: &str = "Suelto";
 
-/// `"La botella usa Proton-CachyOS 11.0"`.
+/// `"El entorno usa Proton-CachyOS 11.0"`.
 pub fn bottle_uses(runner: &str) -> String {
-    format!("La botella usa {runner}")
+    format!("El entorno usa {runner}")
 }
 
-/// `"Propio · la botella lo tiene encendido"`.
+/// `"Propio · el entorno lo tiene encendido"`.
 pub fn own_but_bottle(on: bool) -> &'static str {
     if on {
-        "Propio · la botella lo tiene encendido"
+        "Propio · el entorno lo tiene encendido"
     } else {
-        "Propio · la botella lo tiene apagado"
+        "Propio · el entorno lo tiene apagado"
     }
 }
 
-/// `"3 de la botella · 1 propia: DXVK_HUD=fps"`.
+/// `"3 del entorno · 1 propia: DXVK_HUD=fps"`.
 pub fn env_detail(from_bottle: usize, own: &[String]) -> String {
     match own.len() {
-        0 => format!("{from_bottle} de la botella"),
-        1 => format!("{from_bottle} de la botella · 1 propia: {}", own[0]),
-        n => format!("{from_bottle} de la botella · {n} propias"),
+        0 => format!("{from_bottle} del entorno"),
+        1 => format!("{from_bottle} del entorno · 1 propia: {}", own[0]),
+        n => format!("{from_bottle} del entorno · {n} propias"),
     }
 }
 
@@ -456,14 +470,14 @@ pub fn centre_today_total(total_secs: u64) -> String {
 // Console
 
 pub const CONSOLE_TAB_GAMES: &str = "Juegos";
-pub const CONSOLE_TAB_BOTTLES: &str = "Botellas";
+pub const CONSOLE_TAB_BOTTLES: &str = "Entornos";
 pub const CONSOLE_MANAGE: &str = "Gestionar";
 pub const CONSOLE_OPTIONS: &str = "Opciones";
 pub const CONSOLE_GO_TO_GAME: &str = "Ir al juego";
 pub const CONSOLE_CARD_PLAYED: &str = "TIEMPO JUGADO";
 pub const CONSOLE_CARD_PLAYED_NOTE: &str = "sin contar las pausas";
 pub const CONSOLE_CARD_LAST: &str = "ÚLTIMA VEZ";
-pub const CONSOLE_CARD_BOTTLE: &str = "BOTELLA";
+pub const CONSOLE_CARD_BOTTLE: &str = "ENTORNO";
 pub const CONSOLE_KEY_MENU: &str = "Menú";
 pub const CONSOLE_EXIT: &str = "Salir del modo consola";
 pub const CONSOLE_PAD_NOTE: &str = "Con mando: los mismos botones del mando";
@@ -531,15 +545,6 @@ pub fn source_line(forge: &str, repo: &str, checksum: Option<&str>) -> String {
     format!("{forge}/{repo} · {}", checksum.unwrap_or(NO_CHECKSUM))
 }
 
-/// A side-list entry's accessible name in the icon rail, which shows no count.
-pub fn rail_label(title: &str, count: Option<usize>) -> String {
-    match count {
-        None => title.to_owned(),
-        Some(1) => format!("{title}, 1 programa"),
-        Some(n) => format!("{title}, {n} programas"),
-    }
-}
-
 // Isolation block, warning plate and folders dialog.
 pub const ISOLATION: &str = "AISLAMIENTO";
 pub const ROW_ISOLATE_PROGRAM: &str = "Aislar el programa";
@@ -577,12 +582,12 @@ pub fn folders_remove(path: &std::path::Path) -> String {
     format!("Quitar {name}")
 }
 
-/// `"Propio · la botella la tiene encendida"`.
+/// `"Propio · el entorno la tiene encendida"`.
 pub fn own_network_but_bottle(on: bool) -> &'static str {
     if on {
-        "Propio · la botella la tiene encendida"
+        "Propio · el entorno la tiene encendida"
     } else {
-        "Propio · la botella la tiene apagada"
+        "Propio · el entorno la tiene apagada"
     }
 }
 
@@ -620,9 +625,9 @@ pub fn folders_title_bottle(name: &str) -> String {
     format!("Carpetas que ven {name}")
 }
 
-/// `"DE LA BOTELLA Juegos"`.
+/// `"DEL ENTORNO Juegos"`.
 pub fn folders_from_bottle(name: &str) -> String {
-    format!("DE LA BOTELLA {name}")
+    format!("DEL ENTORNO {name}")
 }
 
 /// `"4 carpetas"`.
@@ -654,4 +659,29 @@ pub fn folder_refusal(reason: &pirita_core::FolderRefusal) -> String {
 /// The refused path, then its reason.
 pub fn folder_refused(path: &std::path::Path, reason: &pirita_core::FolderRefusal) -> String {
     format!("{}: {}", path.display(), folder_refusal(reason))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn no_bottle_in_copy() {
+        // Spelled in two halves so this file does not contain the word.
+        let word = ["bote", "lla"].concat();
+        let source = include_str!("copy.rs").to_lowercase();
+        let found: Vec<&str> = source.lines().filter(|l| l.contains(&word)).collect();
+        assert!(found.is_empty(), "{found:?}");
+        // The pieces that format a count or a name say it too.
+        for text in [
+            super::import_n(1),
+            super::import_n(3),
+            super::found_in_bottles(2),
+            super::home_bottle("Juegos"),
+            super::bottle_uses("proton"),
+            super::own_but_bottle(true).to_owned(),
+            super::env_detail(2, &[]),
+            super::folders_from_bottle("Juegos"),
+        ] {
+            assert!(!text.to_lowercase().contains(&word), "{text}");
+        }
+    }
 }

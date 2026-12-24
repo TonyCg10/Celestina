@@ -368,3 +368,38 @@ fn the_resource_list_and_the_detail_are_plates() {
         "{plates:?}"
     );
 }
+
+#[test]
+fn graph_is_bounded() {
+    let (page, _, _) = fed(3);
+    // Wide enough for the ratio to pass the ceiling: 360 high.
+    let tree = laid_out(&page, (4000.0, 1600.0));
+    let id = tree.node_by_key(graph_key());
+    assert_eq!(id.map(|id| tree.rect(id).h), Some(360.0));
+    // A narrower detail gets the ratio of its width, never under the floor.
+    let tree = laid_out(&page, (1400.0, 1000.0));
+    let h = tree.node_by_key(graph_key()).map(|id| tree.rect(id).h);
+    assert!(h.is_some_and(|h| (200.0..=360.0).contains(&h)), "{h:?}");
+}
+
+#[test]
+fn details_are_rows_in_two_columns() {
+    let (page, _, _) = fed(3);
+    let tree = laid_out(&page, WINDOW);
+    let rect = |id: u64| {
+        tree.node_by_key(celestina_ui::Key::indexed("hematita-fact-row", id))
+            .map(|n| tree.rect(n))
+    };
+    // The CPU's three facts: two down the left, one on the right.
+    let first = rect(0);
+    let second = rect(1);
+    let third = rect(2);
+    assert!(first.is_some() && second.is_some() && third.is_some());
+    let (Some(first), Some(second), Some(third)) = (first, second, third) else {
+        return;
+    };
+    assert_eq!(first.x, second.x);
+    assert!(second.y > first.y);
+    assert!(third.x > first.x);
+    assert_eq!(third.y, first.y);
+}

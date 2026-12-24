@@ -1,6 +1,7 @@
 //! The rows of the mouse pages: a title over its detail, the "Propio" mark
 //! and its way back, and what stands at the end (drop-down, slider, check).
 
+use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
         check_capsule_mark, icon_button, row as focus_row, select, slider, Label, SliderSpec,
@@ -155,7 +156,7 @@ pub fn toggle(row: &Row<'_>, on: bool, cx: &ViewCx<'_>) -> View {
         true,
         cx,
     ));
-    let mut node = focus_row(key, all, true, cx);
+    let mut node = focus_row(key, all, RowState::Control, cx);
     if let Some(inset) = row.inset {
         node.style.padding.left = LengthPercentage::length(inset);
     }

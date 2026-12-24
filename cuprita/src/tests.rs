@@ -3,7 +3,7 @@
 
 use celestina_app::nav::Section as _;
 use celestina_paint::Theme;
-use celestina_tokens::generated::{control, spacing};
+use celestina_tokens::generated::control;
 use celestina_ui::{UiEvent, View};
 
 use crate::{
@@ -125,29 +125,73 @@ fn width_under_720_shows_the_rail_not_the_list() {
     assert!(texts_of(&nav::view(&Theme::dark(), 622.0, Section::Audio)).is_empty());
 }
 
-#[test]
-fn the_column_is_at_most_720_wide_and_centred() {
+/// A page of `count` equal sections as `cards::page` lays it out in a window
+/// of `width`, inside the frame the window gives it.
+fn cards_in(width: f32, count: usize) -> celestina_ui::Tree {
+    use celestina_app::{ControlSurface, SurfaceLook};
+    let theme = Theme::dark();
+    let surface = ControlSurface::new();
+    let probe = celestina_ui::Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: (width, 900.0),
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
     let app = Cuprita::new();
-    let tree = laid_out(window(&app, 1400.0), (1400.0, 640.0));
-    let column = rect_of(&tree, crate::column::key());
-    assert_eq!(column.w, control::CONTENT_COLUMN_MAX);
-    let main = rect_of(&tree, crate::column::wrap_key());
-    // Centred in the room the content area has.
-    let left = column.x - main.x;
-    let right = (main.x + main.w) - (column.x + column.w);
-    // The area keeps the window margin on its right and the smaller one on
-    // its left; the column sits in the middle of what is left.
-    let expected = spacing::SM - celestina_tokens::generated::size::WINDOW_MARGIN;
-    assert!(
-        left > 0.0 && (left - right - expected).abs() < 0.5,
-        "{left} {right}"
-    );
+    let view = surface.build(&look, &probe, std::time::Instant::now(), |cx| {
+        let sections = (0..count as u64)
+            .map(|index| {
+                crate::cards::section(
+                    index,
+                    "Titulo",
+                    vec![celestina_ui::view::col(celestina_ui::Key::indexed(
+                        "cuprita-test-row",
+                        index,
+                    ))
+                    .height(40.0)],
+                    cx,
+                )
+            })
+            .collect();
+        app.frame(
+            &theme,
+            (width, 900.0),
+            crate::cards::page(sections, cx),
+            None,
+        )
+    });
+    laid_out(view, (width, 900.0))
+}
 
-    // A window narrower than the column gives it all it has, less the margins.
-    let tree = laid_out(window(&app, 622.0), (622.0, 640.0));
-    let column = rect_of(&tree, crate::column::key());
-    assert!(column.w < control::CONTENT_COLUMN_MAX);
-    assert!(column.w > 0.0);
+#[test]
+fn page_starts_at_the_title_line() {
+    for width in [880.0, 1400.0, 2560.0] {
+        let tree = cards_in(width, 3);
+        let column = rect_of(&tree, celestina_ui::Key::indexed("cuprita-cards-column", 0));
+        assert_eq!(
+            column.x,
+            celestina_app::page::content_start(width),
+            "{width}"
+        );
+    }
+}
+
+#[test]
+fn cards_are_one_column_below_the_split_and_two_above() {
+    let one = cards_in(1000.0, 4);
+    assert!(one
+        .node_by_key(celestina_ui::Key::indexed("cuprita-cards-column", 1))
+        .is_none());
+    let column = rect_of(&one, celestina_ui::Key::indexed("cuprita-cards-column", 0));
+    assert!(column.w <= control::CONTENT_COLUMN_MAX);
+
+    let two = cards_in(2560.0, 4);
+    let left = rect_of(&two, celestina_ui::Key::indexed("cuprita-cards-column", 0));
+    let right = rect_of(&two, celestina_ui::Key::indexed("cuprita-cards-column", 1));
+    assert_eq!(left.w, control::CONTENT_COLUMN_MAX);
+    assert_eq!(right.w, control::CONTENT_COLUMN_MAX);
+    assert_eq!(right.x - (left.x + left.w), control::CONTENT_COLUMN_GAP);
 }
 
 #[test]
@@ -235,10 +279,10 @@ fn the_content_area_never_outgrows_the_window() {
     let app = Cuprita::new();
     for width in [560.0, 622.0, 880.0, 1400.0] {
         let tree = laid_out(window(&app, width), (width, 640.0));
-        let wrap = rect_of(&tree, crate::column::wrap_key());
+        let main = rect_of(&tree, celestina_ui::Key::named("cuprita-main"));
         let list = nav::width(nav::mode(width));
-        assert_eq!(wrap.x, list, "{width}");
-        assert_eq!(wrap.w, width - list, "{width}");
+        assert_eq!(main.x, list, "{width}");
+        assert_eq!(main.w, width - list, "{width}");
     }
 }
 

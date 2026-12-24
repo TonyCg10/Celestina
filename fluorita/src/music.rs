@@ -8,7 +8,7 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{thumbnail, ThumbState},
+    controls::{section_label, thumbnail, ThumbState},
     list::{list, Rows},
     ViewCx,
 };
@@ -25,7 +25,7 @@ use crate::{
 
 /// A track row's cover: 36 px. Token candidate.
 const COVER: f32 = 36.0;
-/// An artist's section label row. Token candidate.
+/// An artist's section label row: the label with its inset and gap below, at the row's foot.
 const HEADER_HEIGHT: f32 = 32.0;
 /// The title's and the album's type sizes of a row. Token candidates.
 const ALBUM_SIZE: f32 = 12.0;
@@ -197,12 +197,6 @@ pub fn view(library: &Library, pictures: &Pictures, size: (f32, f32), cx: &ViewC
     let rows = library.music();
     let entries = items(rows);
     let tops = Rows::tops(heights(&entries));
-    let label = TextStyle {
-        size: cx.theme.type_scale.mini,
-        weight: Weight::Semibold,
-        tabular: false,
-        role: Role::TextFaint,
-    };
     let body = list(
         list_key(),
         &library.list,
@@ -210,15 +204,14 @@ pub fn view(library: &Library, pictures: &Pictures, size: (f32, f32), cx: &ViewC
         size.1,
         |index| match &entries[index] {
             Item::Header(artist) => {
-                let mut header = view::row(Key::indexed("fluorita-music-header", index as u64))
+                let mut header = view::col(Key::indexed("fluorita-music-header", index as u64))
                     .height(HEADER_HEIGHT)
-                    .padding_xy(spacing::MD, 0.0)
-                    .child(view::text(
+                    .child(section_label(
                         Key::indexed("fluorita-music-artist", index as u64),
                         artist,
-                        label,
+                        cx,
                     ));
-                header.style.align_items = AlignItems::CENTER;
+                header.style.justify_content = JustifyContent::FLEX_END;
                 header
             }
             Item::Track(track) => {

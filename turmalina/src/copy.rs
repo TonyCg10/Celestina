@@ -71,13 +71,15 @@ pub const FACT_CONNECTION: &str = "Conexión";
 pub const FACT_IDENTIFIER: &str = "Identificador";
 
 /// The window with no device at all (board 8D).
-pub const EMPTY_BAR: &str = "Dispositivos";
+pub const SECTION: &str = "Dispositivos";
 pub const EMPTY_TITLE: &str = "No hay dispositivos";
 pub const EMPTY_DETAIL: &str =
     "Conecta un periférico por USB o Bluetooth, o añade uno al receptor Bolt.";
 
 /// The window while the daemon does not answer.
 pub const SERVICE_DOWN: &str = "Servicio no disponible";
+/// What the unavailable page says under its title.
+pub const SERVICE_DOWN_DETAIL: &str = "Turmalina no puede hablar con su servicio.";
 
 /// The notice when Cuprita could not be opened.
 pub const CUPRITA_FAILED: &str = "No se pudo abrir Cuprita";

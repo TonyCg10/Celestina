@@ -1,6 +1,7 @@
 //! The views of Dispositivos: the banner, the cards, the media and activity
 //! cards and the pairing dialog (boards `Main`, `A-estados` of the preview).
 
+use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
         button, check_capsule_mark, equalizer, icon_button, ringing_bell, row, segmented,
@@ -97,35 +98,42 @@ fn surface(key: Key, cx: &ViewCx<'_>) -> View {
 }
 
 pub(super) fn page(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
-    let mut column = full(view::col(Key::named("magnetita-devices")).gap(spacing::CARD_GAP));
+    if matches!(page.link, Link::Down(_)) {
+        return service_down(cx);
+    }
+    // Each card with a weight in rows, so the two columns come out level.
+    let mut cards: Vec<(View, usize)> = Vec::new();
     if let Some(banner) = banner(page, cx) {
-        column = column.child(banner);
+        cards.push((banner, 1));
     }
     match &page.link {
-        Link::Waiting => {}
-        Link::Down(_) => column = column.child(service_down(cx)),
-        Link::Up(devices) if devices.is_empty() => column = column.child(no_phone(cx)),
+        Link::Waiting | Link::Down(_) => {}
+        Link::Up(devices) if devices.is_empty() => cards.push((no_phone(cx), 1)),
         Link::Up(devices) => {
             for (index, device) in devices.iter().enumerate() {
-                column = column.child(card(page, index, device, cx));
+                cards.push((card(page, index, device, cx), 2));
             }
         }
     }
     if let Some(notice) = page.notice() {
-        column = column.child(view::text(
-            keys::notice(),
-            notice,
-            style(
-                cx.theme.type_scale.row_secondary,
-                Weight::Regular,
-                Role::TextLo,
+        cards.push((
+            view::text(
+                keys::notice(),
+                notice,
+                style(
+                    cx.theme.type_scale.row_secondary,
+                    Weight::Regular,
+                    Role::TextLo,
+                ),
             ),
+            1,
         ));
     }
     if matches!(page.link, Link::Up(_)) {
-        column = column.child(media_card(page, cx));
+        cards.push((media_card(page, cx), 2));
     }
-    column.child(activity_card(page, cx))
+    cards.push((activity_card(page, cx), 3));
+    celestina_app::page::cards("magnetita", crate::app::content_width(cx.size.0), cards)
 }
 
 /// The trailing button of the top bar.
@@ -234,25 +242,18 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
     })
 }
 
+/// The page while the daemon does not answer: the state as the welcome of
+/// an empty window, with nothing to do from it.
 fn service_down(cx: &ViewCx<'_>) -> View {
-    centred(
-        surface(Key::named("magnetita-service-down"), cx)
-            .gap(spacing::SM)
-            .padding(spacing::LG),
-    )
-    .child(
-        view::icon(
-            Key::named("magnetita-service-down-icon"),
-            "circle-alert",
-            icon::MD,
-        )
-        .tint(Role::Danger),
-    )
-    .child(view::text(
-        Key::named("magnetita-service-down-text"),
+    celestina_app::page::welcome(
+        cx.theme,
+        "magnetita",
+        cx.size,
+        copy::SERVICE_UNAVAILABLE,
         copy::devices::SERVICE_DOWN,
-        style(cx.theme.type_scale.body, Weight::Regular, Role::TextHi),
-    ))
+        Vec::new(),
+        None,
+    )
 }
 
 fn no_phone(cx: &ViewCx<'_>) -> View {
@@ -321,7 +322,7 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
             at,
             &ellipsize(
                 &device.name,
-                crate::app::column_width(cx.size.0)
+                crate::app::card_width(cx.size.0)
                     - 2.0 * spacing::LG
                     - TILE
                     - RING
@@ -680,7 +681,7 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     let device = page.media_device();
     let scale = &cx.theme.type_scale;
     let has_media = device.is_some_and(|d| !d.media_player.is_empty());
-    let width = crate::app::column_width(cx.size.0);
+    let width = crate::app::card_width(cx.size.0);
     let inner = (width - 2.0 * MEDIA_SIDE).max(0.0);
     let mut card = full(view::col(Key::named("magnetita-media")))
         .height(MEDIA_HEIGHT)
@@ -996,7 +997,7 @@ fn activity_row(at: u64, entry: &LogEntry, clock: Clock, cx: &ViewCx<'_>) -> Vie
             at,
             &ellipsize(
                 &format!("{} — {}", entry.device, entry.message),
-                crate::app::column_width(cx.size.0) - 2.0 * spacing::LG - 64.0,
+                crate::app::card_width(cx.size.0) - 2.0 * spacing::LG - 64.0,
                 scale.body,
             ),
             style(
@@ -1114,7 +1115,7 @@ pub(super) fn options_panel(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
                 cx,
             ),
         ],
-        true,
+        RowState::Control,
         cx,
     )
     .label(copy::devices::SCREEN_OFF.to_owned());

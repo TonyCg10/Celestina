@@ -2,12 +2,13 @@
 //! input, applications, profile), a row with the select, a row with the
 //! slider and its percentage, and one row per application.
 
+use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{row, select, slider, slider_mute_key, SliderGlyph, SliderSpec},
     Key, View, ViewCx,
 };
 use celestina_paint::Role;
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::view;
 use cuprita_core::{
     error::AudioError,
@@ -179,7 +180,7 @@ fn stream_row(stream: &AudioStream, separated: bool, cx: &ViewCx<'_>) -> View {
                 cx,
             ),
         ],
-        true,
+        RowState::Control,
         cx,
     );
     if separated {
@@ -288,7 +289,5 @@ pub fn page(state: &State, cx: &ViewCx<'_>) -> View {
         sections.extend(profile_section(state, cx));
         sections
     };
-    view::col(Key::named("cuprita-audio"))
-        .gap(spacing::CARD_GAP)
-        .children(sections)
+    crate::cards::page(sections, cx)
 }

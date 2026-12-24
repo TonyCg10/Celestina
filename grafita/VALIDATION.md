@@ -277,3 +277,13 @@ IME, AT-SPI and reduced-motion were explicitly set aside in the version-1
 record. They are not pending milestones. If the author requests one, add a
 bounded `VAL-GRA-*` case here; a failure then opens a separate corrective
 implementation unit.
+
+## VAL-GRA-FIT-1 — Grafita fits the new window sizes
+
+- **Status:** pending
+- **Related implementation:** `FIT-1`
+- **Requires:** none
+- **Procedure:** open Grafita with no document
+- **Pass condition:** the welcome block shows the title the no-document title, the lead, the main button the open-file button, the new-document button and RECIENTES under them, 560 px wide (640 from 1600 px); type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
+- **Result:** not run by hand
+- **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size

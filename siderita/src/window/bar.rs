@@ -191,8 +191,6 @@ pub struct BarInput<'a> {
     pub path_hint: &'a str,
     pub search: &'a SearchPill,
     pub search_active: bool,
-    /// The heading is retired: the last crumb is the title.
-    pub retired: bool,
 }
 
 /// A button that keeps its size when its pill is narrower than its contents.
@@ -233,12 +231,9 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
     } else {
         let first = first_visible(input.crumbs, path.w - 2.0 * PILL_PAD);
         // The whole pill is the click that edits; the crumbs are the exception.
-        path_pill = path_pill
-            .interactive()
-            .child(view::col(Key::named("siderita-path-fill")).grow());
+        path_pill = path_pill.interactive();
         for (i, crumb) in input.crumbs.iter().enumerate().skip(first) {
             let last = i + 1 == input.crumbs.len();
-            let title = last && input.retired;
             if i > first {
                 path_pill = path_pill.child(
                     view::icon(
@@ -249,18 +244,6 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                     .tint(Role::TextLo),
                 );
             }
-            // The title state is part of the key: the crumb that becomes the
-            // title swaps by fading rather than changing case at once.
-            let text_key = if title {
-                Key::indexed("siderita-crumb-title", i as u64)
-            } else {
-                Key::indexed("siderita-crumb-text", i as u64)
-            };
-            let text = if title {
-                crumb.to_uppercase()
-            } else {
-                crumb.clone()
-            };
             path_pill = path_pill.child(
                 frame
                     .middle(view::row(crumb_key(i)))
@@ -270,21 +253,19 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                     .interactive()
                     .padding_xy(CRUMB_PAD, 0.0)
                     .child(view::text(
-                        text_key,
-                        &text,
+                        Key::indexed("siderita-crumb-text", i as u64),
+                        crumb,
                         TextStyle {
                             size: small,
-                            weight: if title {
-                                Weight::Semibold
-                            } else {
-                                Weight::Regular
-                            },
+                            weight: Weight::Regular,
                             tabular: false,
                             role: if last { Role::TextHi } else { Role::TextLo },
                         },
                     )),
             );
         }
+        // After the crumbs, so they start at the left; the empty rest edits.
+        path_pill = path_pill.child(view::col(Key::named("siderita-path-fill")).grow());
     }
 
     // Clipped, its contents anchored at the lupa on the right: the pill

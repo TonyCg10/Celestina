@@ -17,7 +17,7 @@ use magnetita_client::{
 use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
 
 use crate::{
-    app::{column_width, Message as AppMessage, Workers},
+    app::{Message as AppMessage, Workers},
     contacts::{avatar, Arrival, Contacts, ContactsRead, Face, AVATAR},
     copy,
     inbox::{self, Bucket, Clock},
@@ -28,8 +28,11 @@ use crate::{
 
 /// The dial field.
 pub const NUMBER: FieldId = FieldId(0x7301);
-/// The dial row: as tall as its field or its button, whichever is taller.
-const DIAL_HEIGHT: f32 = control::FIELD_HEIGHT.max(control::CAPSULE_BUTTON_HEIGHT);
+/// The dial row: as tall as its field or its button, whichever is taller; the
+/// button's height follows the window ladder, so it is read from the theme.
+pub fn dial_height(theme: &celestina_paint::Theme) -> f32 {
+    control::FIELD_HEIGHT.max(theme.control.capsule_height)
+}
 /// A history row's least height (board `Llamadas`). Token candidate.
 const ROW_HEIGHT: f32 = 60.0;
 /// The room a row's time takes. Token candidate.
@@ -336,7 +339,7 @@ impl CallsPage {
             Bucket::Today | Bucket::Yesterday => inbox::clock_time(entry.start, self.clock),
             _ => inbox::time_label(entry.start, self.clock),
         };
-        let words_room = column_width(cx.size.0)
+        let words_room = crate::app::list_width(cx.size.0)
             - 2.0 * spacing::SM
             - AVATAR
             - icon::SM
@@ -411,7 +414,7 @@ impl CallsPage {
     fn card_view(&self, dialing: &Dialing, cx: &ViewCx<'_>) -> View {
         let scale = &cx.theme.type_scale;
         let one_row = cx.size.0 >= ONE_ROW_MIN;
-        let room = column_width(cx.size.0) - 2.0 * spacing::MD - 24.0 - 2.0 * spacing::MD;
+        let room = crate::app::list_width(cx.size.0) - 2.0 * spacing::MD - 24.0 - 2.0 * spacing::MD;
         let hang_up = with_icons(
             inked(
                 button(
@@ -474,7 +477,7 @@ impl CallsPage {
     fn dial_row(&self, cx: &ViewCx<'_>) -> View {
         let mut row = view::row(Key::named("magnetita-call-dial"))
             .gap(spacing::SM)
-            .height(DIAL_HEIGHT);
+            .height(dial_height(cx.theme));
         row.style.align_items = AlignItems::CENTER;
         row.style.size.width = Dimension::percent(1.0);
         let ready = !self.busy() && self.device.is_some() && self.target().is_some();
@@ -524,8 +527,8 @@ fn note(text: &str, cx: &ViewCx<'_>) -> View {
     note
 }
 
-impl Page for CallsPage {
-    fn view(&self, cx: &ViewCx<'_>) -> View {
+impl CallsPage {
+    fn list_view(&self, cx: &ViewCx<'_>) -> View {
         let mut page = view::col(Key::named("magnetita-calls")).gap(spacing::SM);
         page.style.size.width = Dimension::percent(1.0);
         if self.device.is_none() {
@@ -589,11 +592,17 @@ impl Page for CallsPage {
         }
         page.child(list)
     }
+}
+
+impl Page for CallsPage {
+    fn view(&self, cx: &ViewCx<'_>) -> View {
+        crate::app::single(self.list_view(cx), cx.size.0)
+    }
 
     fn header(&self, cx: &ViewCx<'_>) -> Option<(View, f32)> {
         self.device
             .is_some()
-            .then(|| (self.dial_row(cx), DIAL_HEIGHT))
+            .then(|| (self.dial_row(cx), dial_height(cx.theme)))
     }
 
     fn images(&mut self, cx: &mut ImageCx<'_>) {

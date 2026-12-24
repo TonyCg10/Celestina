@@ -4,11 +4,11 @@
 //! rows and the error state of a service that cannot be reached.
 
 use celestina_app::{
-    controls::{button, card, section_label, spinner, ButtonKind},
+    controls::{button, card, section as controls_section, spinner, ButtonKind},
     Key, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, icon, spacing};
+use celestina_tokens::generated::{border, icon, size, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
@@ -79,14 +79,35 @@ pub fn hash_of(key: Key) -> u64 {
 
 /// A label over a card: the preview's `.sect`.
 pub fn section(index: u64, title: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
-    view::col(Key::indexed("cuprita-section", index))
-        .gap(spacing::SM)
-        .child(section_label(
-            Key::indexed("cuprita-section-label", index),
-            title,
-            cx,
-        ))
-        .child(card(Key::indexed("cuprita-section-card", index), rows, cx))
+    controls_section(
+        Key::indexed("cuprita-section", index),
+        title,
+        card(Key::indexed("cuprita-section-card", index), rows, cx),
+        cx,
+    )
+}
+
+/// `sections` (each a [`section`]'s view, or one of the section copies of the
+/// pages) as the page's cards: one column or two by the window's width.
+pub fn page(sections: Vec<View>, cx: &ViewCx<'_>) -> View {
+    let width = content_width(cx.size.0);
+    let counted = sections
+        .into_iter()
+        .map(|section| {
+            let rows = section
+                .children
+                .get(1)
+                .map_or(1, |card| card.children.len());
+            (section, rows)
+        })
+        .collect();
+    celestina_app::page::cards("cuprita", width, counted)
+}
+
+/// The room a page has right of its left edge in a window `window_width`
+/// wide, less the window margin on the right.
+pub fn content_width(window_width: f32) -> f32 {
+    (window_width - celestina_app::page::content_start(window_width) - size::WINDOW_MARGIN).max(0.0)
 }
 
 /// A line inside a card: a spinner and its words, or just words.
