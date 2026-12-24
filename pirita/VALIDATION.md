@@ -237,3 +237,16 @@ author runs Wine, a game or Pirita against the session.
   both go away
 - **Result:** not run by hand
 - **Evidence:** the plate, the tile and the retried start
+
+## VAL-PIR-17 — Every page shows its content
+
+- **Status:** pending
+- **Related implementation:** `PIR-3`
+- **Requires:** none
+- **Procedure:** open Pirita; press `"Importar de Bottles"`; then open
+  `"Runners"`, `"Componentes"`, a bottle and a program; with programs in the
+  library, open `"Biblioteca"`
+- **Pass condition:** each page shows its rows, buttons and tiles across the
+  pane's width; none is blank under its title
+- **Result:** not run by hand
+- **Evidence:** a page that stays blank, with the window size

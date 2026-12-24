@@ -331,6 +331,7 @@ pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
         data.viewport_height,
         wrap,
     )
+    .width(ui::page_width(cx))
 }
 
 /// The library's bar: the filter, the search field and the two icon buttons.

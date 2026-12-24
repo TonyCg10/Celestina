@@ -166,3 +166,10 @@ pub const COVER_ICON: f32 = 48.0;
 pub fn page_scroll_key() -> Key {
     Key::named("pirita-page-scroll")
 }
+
+/// The width of a page beside the side list. A scroll area needs it set:
+/// its children are all absolute, so the centring pane would make it 0 px.
+pub fn page_width(cx: &ViewCx<'_>) -> f32 {
+    let side = celestina_app::nav::width(celestina_app::nav::mode(cx.size.0));
+    cx.size.0 - side - spacing::LG
+}

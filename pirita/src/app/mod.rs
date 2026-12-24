@@ -1642,8 +1642,8 @@ impl Pirita {
     fn content(&self, cx: &ViewCx<'_>) -> View {
         let viewport = self.viewport(cx);
         let pane = |inner: View| {
-            let mut column = view::col(Key::named("pirita-pane-column"))
-                .width(cx.size.0 - nav_width(cx.size.0) - spacing::LG);
+            let width = ui::page_width(cx);
+            let mut column = view::col(Key::named("pirita-pane-column")).width(width);
             column.style.align_items = AlignItems::CENTER;
             celestina_app::scroll_area(
                 ui::page_scroll_key(),
@@ -1651,6 +1651,7 @@ impl Pirita {
                 viewport,
                 column.child(inner),
             )
+            .width(width)
         };
         match &self.page {
             Page::Library | Page::Loose => {

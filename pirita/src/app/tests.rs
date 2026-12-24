@@ -2275,3 +2275,33 @@ fn failures_outlive_a_reread_until_the_program_runs() {
     later.clear_failure(&b);
     assert_eq!(later.failure_of(&b), None);
 }
+
+#[test]
+fn a_scrolled_page_is_as_wide_as_the_pane() {
+    use celestina_app::App;
+    // The pane centres its child, and the scroll area's own children are
+    // all absolute: without a width of its own it came out 0 px wide and
+    // the import, runners, components, bottle and program pages were blank.
+    let mut window = super::Pirita::new(
+        None,
+        std::sync::Arc::new(super::state::NoActivity),
+        std::ffi::OsString::new(),
+    );
+    window.page = Page::Import;
+    let size = (1200.0, 800.0);
+    let view = surface_view(size, |cx| window.view(cx));
+    let mut tree = Tree::new(true, &Theme::dark());
+    tree.apply(view, Instant::now());
+    tree.layout_measured(size, |s, _, _| (7.0 * s.chars().count() as f32, 16.0));
+    let width = |name| {
+        tree.node_by_key(celestina_ui::Key::named(name))
+            .map(|id| tree.rect(id).w)
+    };
+    let column = width("pirita-pane-column").unwrap_or(0.0);
+    let area = width("pirita-page-scroll").unwrap_or(0.0);
+    assert!(column > 600.0, "the page column is {column} px wide");
+    assert!(
+        area >= column,
+        "the scroll area is {area} px wide and clips its {column} px page"
+    );
+}
