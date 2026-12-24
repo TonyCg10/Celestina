@@ -33,8 +33,9 @@ const SCREENCAST: &str = "org.freedesktop.portal.ScreenCast";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";
 
-/// `SelectSources`' `types`: a monitor.
+/// `SelectSources`' `types`: a monitor, a window.
 const SOURCE_MONITOR: u32 = 1;
+const SOURCE_WINDOW: u32 = 2;
 /// `SelectSources`' `cursor_mode`: the pointer drawn into the picture.
 const CURSOR_EMBEDDED: u32 = 2;
 
@@ -143,6 +144,20 @@ impl Drop for Session {
 ///
 /// [`PortalError`] for the bus, a cancel, a refusal or a timeout.
 pub fn open_monitor() -> Result<(Session, Stream), PortalError> {
+    open(SOURCE_MONITOR)
+}
+
+/// As [`open_monitor`], with windows offered beside the monitors (Berilo's
+/// screen share).
+///
+/// # Errors
+///
+/// [`PortalError`] for the bus, a cancel, a refusal or a timeout.
+pub fn open_monitor_or_window() -> Result<(Session, Stream), PortalError> {
+    open(SOURCE_MONITOR | SOURCE_WINDOW)
+}
+
+fn open(types: u32) -> Result<(Session, Stream), PortalError> {
     let connection = zbus::blocking::connection::Builder::session()?
         .method_timeout(CALL_TIMEOUT)
         .build()?;
@@ -175,7 +190,7 @@ pub fn open_monitor() -> Result<(Session, Stream), PortalError> {
     };
 
     let mut options = HashMap::new();
-    options.insert("types", Value::U32(SOURCE_MONITOR));
+    options.insert("types", Value::U32(types));
     options.insert("multiple", Value::Bool(false));
     options.insert("cursor_mode", Value::U32(CURSOR_EMBEDDED));
     call(

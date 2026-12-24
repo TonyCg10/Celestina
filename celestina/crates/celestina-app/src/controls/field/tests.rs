@@ -705,6 +705,7 @@ fn no_typed_secret_reaches_the_view_or_any_debug_output() {
             &mut secret,
             InputEvent::Key {
                 keysym: u32::from(c),
+                code: 0,
                 utf8: Some(c.to_string()),
                 modifiers: Modifiers::default(),
                 pressed: true,

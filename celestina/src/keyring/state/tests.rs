@@ -314,6 +314,7 @@ impl Fx {
         let card = self.card();
         let ev = InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers {
                 shift,
@@ -335,6 +336,7 @@ impl Fx {
         for c in text.chars() {
             let ev = InputEvent::Key {
                 keysym: u32::from(c),
+                code: 0,
                 utf8: Some(c.to_string()),
                 modifiers: Modifiers::default(),
                 pressed: true,
@@ -1100,6 +1102,7 @@ fn card_view(fx: &Fx) -> celestina_ui::View {
 fn ctrl_key(serial: u32, c: char) -> InputEvent {
     InputEvent::Key {
         keysym: u32::from(c),
+        code: 0,
         utf8: Some(char::from(c as u8 & 0x1f).to_string()),
         modifiers: Modifiers {
             ctrl: true,

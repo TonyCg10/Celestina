@@ -277,6 +277,7 @@ fn raw_input_reaches_the_app_unmapped() {
         },
         InputEvent::Key {
             keysym: 0xffbe,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,
@@ -284,6 +285,7 @@ fn raw_input_reaches_the_app_unmapped() {
         },
         InputEvent::KeyRepeat {
             keysym: 0xffbe,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             serial: 4,
@@ -513,6 +515,7 @@ fn feed(host: &mut Host<Desk>, surface: SurfaceId, fx: &mut Runtime, ev: InputEv
 fn key(keysym: u32) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         pressed: true,

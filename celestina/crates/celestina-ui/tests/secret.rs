@@ -19,6 +19,7 @@ const XKB_KEY_DELETE: u32 = 0xffff;
 fn press(keysym: u32, utf8: Option<&str>, modifiers: Modifiers) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: utf8.map(str::to_owned),
         modifiers,
         pressed: true,
@@ -140,6 +141,7 @@ fn field_takes_characters_backspace_enter_and_escape_only() {
     );
     let release = InputEvent::Key {
         keysym: 'z' as u32,
+        code: 0,
         utf8: Some("z".to_owned()),
         modifiers: plain(),
         pressed: false,
@@ -179,6 +181,7 @@ fn field_takes_no_repeat_of_a_held_key() {
     assert_eq!(field.handle(&mut secret, typed_key('a')), SecretKey::Edited);
     let repeat = |keysym: u32, utf8: Option<&str>| InputEvent::KeyRepeat {
         keysym,
+        code: 0,
         utf8: utf8.map(str::to_owned),
         modifiers: plain(),
         serial: 7,

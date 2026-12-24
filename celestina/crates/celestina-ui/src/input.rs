@@ -1048,6 +1048,7 @@ mod tests {
     fn key_with(keysym: u32, shift: bool, pressed: bool) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers {
                 shift,
@@ -1117,6 +1118,7 @@ mod tests {
     fn key_mods(keysym: u32, modifiers: Modifiers) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers,
             pressed: true,
@@ -1166,6 +1168,7 @@ mod tests {
         );
         let repeat = InputEvent::KeyRepeat {
             keysym: XKB_KEY_DOWN,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             serial: 3,
@@ -1743,6 +1746,7 @@ mod tests {
         assert!(!tree.rings(rows[1], row_key(1)), "AltGr: still no ring");
         let held = InputEvent::KeyRepeat {
             keysym: XKB_KEY_DOWN,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             serial: 3,

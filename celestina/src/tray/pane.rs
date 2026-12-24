@@ -327,17 +327,20 @@ pub(crate) fn arrows_as_tab(ev: &InputEvent) -> Option<InputEvent> {
             modifiers,
             pressed,
             serial,
+            ..
         } => (*keysym, utf8, modifiers, *serial, *pressed),
         InputEvent::KeyRepeat {
             keysym: keysym @ (XKB_KEY_UP | XKB_KEY_DOWN),
             utf8,
             modifiers,
             serial,
+            ..
         } => (*keysym, utf8, modifiers, *serial, true),
         _ => return None,
     };
     Some(InputEvent::Key {
         keysym: XKB_KEY_TAB,
+        code: 0,
         utf8: utf8.clone(),
         modifiers: Modifiers {
             shift: keysym == XKB_KEY_UP,
@@ -1314,6 +1317,7 @@ mod tests {
     fn key(keysym: u32) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,
@@ -1660,6 +1664,7 @@ mod tests {
         // A held key repeats: the repeat moves the focus as the press does.
         let repeat = InputEvent::KeyRepeat {
             keysym: XKB_KEY_DOWN,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             serial: 1,
@@ -1678,6 +1683,7 @@ mod tests {
         };
         let up = InputEvent::Key {
             keysym: XKB_KEY_UP,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,
@@ -1687,6 +1693,7 @@ mod tests {
             arrows_as_tab(&up),
             Some(InputEvent::Key {
                 keysym: TAB,
+                code: 0,
                 utf8: None,
                 modifiers: shift,
                 pressed: true,
@@ -1697,6 +1704,7 @@ mod tests {
             arrows_as_tab(&key(XKB_KEY_DOWN)),
             Some(InputEvent::Key {
                 keysym: TAB,
+                code: 0,
                 utf8: None,
                 modifiers: Modifiers::default(),
                 pressed: true,

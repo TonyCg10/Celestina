@@ -241,6 +241,7 @@ mod tests {
                 output: OutputId(1),
                 event: InputEvent::Key {
                     keysym,
+                    code: 0,
                     utf8,
                     modifiers: Modifiers::default(),
                     pressed: true,
@@ -414,6 +415,7 @@ mod tests {
             // as Debug, at TRACE.
             let event = InputEvent::Key {
                 keysym: 0x3a9,
+                code: 0,
                 utf8: Some(typed.to_owned()),
                 modifiers: Modifiers::default(),
                 pressed: true,

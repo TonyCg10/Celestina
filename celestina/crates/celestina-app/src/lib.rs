@@ -44,15 +44,17 @@ pub use celestina_app_kit::{args, file_icon, label_clock, mode, nav, qr, topbar}
 use celestina_app_kit::{drag, glyph, motion, portal, secret};
 
 pub use app::{
-    run, run_on_layer, App, AppCx, ImageCx, LayerId, LayerOutput, LayerSpec, PointerPhase,
-    RawInput, SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId, WindowInput,
-    WindowOptions, DROP_URI_LIST,
+    run, run_on_layer, App, AppCx, AreaInput, ImageCx, LayerId, LayerOutput, LayerSpec,
+    PointerPhase, RawInput, SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId,
+    WindowInput, WindowOptions, DROP_URI_LIST,
 };
 pub use celestina_app_kit::portal::FileFilter;
 pub use celestina_app_kit::video::{Graveyard, VideoCx, Waker};
 pub use celestina_paint::{Rect, Theme};
 pub use celestina_ui::{FieldId, Key, Secret, SecretFieldState, UiEvent, View};
-pub use celestina_wayland::{Anchoring, DragActions, DragIcon, DropAction, Margin, RuntimeGone};
+pub use celestina_wayland::{
+    Anchoring, CursorShape, DragActions, DragIcon, DropAction, Margin, Modifiers, RuntimeGone,
+};
 pub use error::AppError;
 pub use fields::Fields;
 pub use look::material_style;

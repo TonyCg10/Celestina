@@ -245,7 +245,7 @@ class SessionChecksFixture(unittest.TestCase):
     def test_session_checks_refuses_a_project_without_fast_checks(self) -> None:
         result = self.run_checks(None, expect=2)
 
-        self.assertIn("session-checks: demo has no fast checks; known: calcita, celestina, cuprita, fluorita, grafita, hematita, magnetita, pirita, selenita, siderita", result.stderr)
+        self.assertIn("session-checks: demo has no fast checks; known: berilo, calcita, celestina, cuprita, fluorita, grafita, hematita, magnetita, pirita, selenita, siderita", result.stderr)
 
     def runs(self) -> list[dict]:
         path = self.root / "target" / "session-checks-runs.jsonl"
@@ -358,6 +358,12 @@ class SessionChecksFixture(unittest.TestCase):
                 ("cargo", "test", "--workspace", "--locked"),
             ),
         )
+
+    def test_berilo_checks_its_workspace_and_its_security_harness(self) -> None:
+        tool = load_tool()
+        checks = tool.FAST_CHECKS["berilo"]
+        self.assertEqual(checks[1:3], tool.FAST_CHECKS["siderita"][1:3])
+        self.assertEqual(checks[-1], ("scripts/security-harness.sh",))
 
     def test_the_shell_runs_the_commands_its_agents_file_names(self) -> None:
         tool = load_tool()

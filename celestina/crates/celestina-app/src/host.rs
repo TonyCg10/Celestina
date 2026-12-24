@@ -211,87 +211,6 @@ fn glass_rects(plates: Vec<(Rect, f32)>) -> Vec<GlassRect> {
         .collect()
 }
 
-/// The window's effects through the control of its surface.
-impl Effects for SurfaceCtl<'_> {
-    fn redraw(&mut self) {
-        self.request_redraw();
-    }
-    fn quit(&mut self) {
-        self.stop();
-    }
-    fn set_title(&mut self, title: &str) {
-        SurfaceCtl::set_title(self, title);
-    }
-    fn set_fullscreen(&mut self, on: bool) {
-        SurfaceCtl::set_fullscreen(self, on);
-    }
-    fn activate(&mut self) {
-        self.request_activation();
-    }
-    fn copy(&mut self, text: String) -> bool {
-        self.set_clipboard_text(text)
-    }
-    fn copy_typed(&mut self, offers: Vec<(String, Vec<u8>)>) -> bool {
-        self.set_clipboard_typed(offers)
-    }
-    fn paste(&mut self) {
-        self.request_paste();
-    }
-    fn paste_typed(&mut self, prefer: &[&str]) {
-        self.request_paste_typed(prefer);
-    }
-    fn clipboard_types(&mut self) -> Vec<String> {
-        SurfaceCtl::clipboard_types(self).to_vec()
-    }
-    fn set_text_input(&mut self, enabled: bool) {
-        self.set_text_input_enabled(enabled);
-    }
-    fn set_text_input_rect(&mut self, rect: Rect) {
-        SurfaceCtl::set_text_input_rect(self, rect);
-    }
-    fn set_cursor(&mut self, shape: CursorShape) {
-        SurfaceCtl::set_cursor(self, shape);
-    }
-    fn open_popup(
-        &mut self,
-        placement: Placement,
-        size: (f32, f32),
-        shell: Box<dyn PopupShell>,
-    ) -> Option<PopupId> {
-        Some(SurfaceCtl::open_popup(self, placement, size, shell))
-    }
-    fn close_popup(&mut self, id: PopupId) {
-        SurfaceCtl::close_popup(self, id);
-    }
-    fn open_passive_popup(
-        &mut self,
-        placement: Placement,
-        size: (f32, f32),
-        shell: Box<dyn PopupShell>,
-    ) -> Option<PopupId> {
-        Some(SurfaceCtl::open_passive_popup(self, placement, size, shell))
-    }
-    fn move_popup(&mut self, id: PopupId, placement: Placement, size: (f32, f32)) {
-        SurfaceCtl::move_popup(self, id, placement, size);
-    }
-    fn redraw_popup(&mut self, id: PopupId) {
-        SurfaceCtl::redraw_popup(self, id);
-    }
-    fn start_drag(
-        &mut self,
-        serial: u32,
-        mime: &str,
-        payload: Vec<u8>,
-        icon: Option<celestina_wayland::DragIcon>,
-        actions: DragActions,
-    ) {
-        self.start_drag_with(serial, mime, payload, icon, actions);
-    }
-    fn export_handle(&mut self) -> Option<String> {
-        SurfaceCtl::export_handle(self)
-    }
-}
-
 /// The window's effects from a worker's message, where the runtime's
 /// control is at hand and the window is reached through it. A redraw
 /// reaches the app's layers too.
@@ -765,6 +684,7 @@ pub(crate) struct Host<A: App> {
     /// The input being handled is a key: a menu it opens starts with an item
     /// focused.
     keyboard: bool,
+    area: area::AreaState,
     /// The logical size and scale of the last layout.
     geometry: Option<((f32, f32), f32)>,
     /// The scale of the frame being prepared, for `ViewCx::scale`.
@@ -846,6 +766,7 @@ impl<A: App> Host<A> {
             labels: Labels::default(),
             scroll_input: ScrollInput::default(),
             keyboard: false,
+            area: area::AreaState::default(),
             geometry: None,
             scale: 1.0,
             rescaled: false,
@@ -1135,6 +1056,7 @@ impl<A: App> Host<A> {
                 self.asks.focus = None;
             }
         }
+        self.sync_area_focus(fx);
         let tree = &mut self.layer.tree;
         self.asks
             .seeds
@@ -1637,14 +1559,25 @@ impl<A: App> Host<A> {
     pub(crate) fn handle_input(&mut self, ev: InputEvent, fx: &mut dyn Effects, now: Instant) {
         self.input_event(ev, fx, now);
         self.sync_text_input(fx);
+        self.sync_area_focus(fx);
     }
 
     fn input_event(&mut self, ev: InputEvent, fx: &mut dyn Effects, now: Instant) {
+        // A raw area sees the wheel as the compositor sent it, before the
+        // scroll steps.
+        if self.area_pointer(&ev, now, fx) {
+            return;
+        }
         if self.scroll_input.record(&ev, now) {
             fx.redraw();
         }
         let ev = crate::scroll::in_steps(ev, now, &mut self.scroll_input);
         self.keyboard = matches!(ev, InputEvent::Key { .. } | InputEvent::KeyRepeat { .. });
+        match ev {
+            InputEvent::FocusLost => self.area_window_focus(false, fx),
+            InputEvent::FocusEnter { .. } => self.area_window_focus(true, fx),
+            _ => {}
+        }
         match ev {
             InputEvent::CloseRequested => {
                 // The menu goes with no choice, whatever it had chosen; its
@@ -1928,6 +1861,9 @@ impl<A: App> Host<A> {
     /// A keyboard event: the shortcut table, then a focused password field,
     /// then the clipboard keys of a focused text field, then the tree.
     fn key(&mut self, ev: InputEvent, fx: &mut dyn Effects) {
+        if self.area_key(&ev, fx) {
+            return;
+        }
         let before = self.layer.tree.highlight();
         // Whichever path takes the key, the focus it moves or uses is seen.
         self.layer.interaction.note_key(&mut self.layer.tree, &ev);
@@ -1940,15 +1876,7 @@ impl<A: App> Host<A> {
         }
         let secret = self.focused_secret();
         // An open dialog takes every key: no shortcut fires under it.
-        let shortcut = self
-            .shortcut_of(&ev)
-            .filter(|id| self.modal.is_none() || self.app.shortcut_in_modal(*id))
-            .filter(|id| {
-                let tree = &self.layer.tree;
-                let focused = tree.highlight().focused.map(|f| tree.key_of(f));
-                self.app
-                    .claims_shortcut(*id, self.asks.window, focused, tree.text_focused())
-            });
+        let shortcut = self.fired_shortcut(&ev);
         if let Some(id) = shortcut {
             if secret.is_some() {
                 discard(ev);
@@ -2042,6 +1970,9 @@ impl<A: App> Host<A> {
     /// The pointer's shape: a pointer area's own, a text cursor over a text
     /// or password field, the default elsewhere.
     fn cursor(&mut self) -> CursorShape {
+        if let Some(shape) = self.area_shape() {
+            return shape;
+        }
         if let Some(shape) = self.layer.interaction.cursor(&self.layer.tree) {
             return shape;
         }
@@ -2135,6 +2066,7 @@ impl<A: App> Host<A> {
     /// when the tree shows it, else it waits for the next view; a menu
     /// opens.
     fn settle(&mut self, fx: &mut dyn Effects) {
+        self.apply_area_cursor(fx);
         if self.asks.drag.take().is_some() {
             tracing::debug!("drag: asked for outside a pointer handler; not started");
         }
@@ -2236,6 +2168,19 @@ impl<A: App> Host<A> {
         }
         self.settle(fx);
         fx.redraw();
+    }
+
+    /// The shortcut `ev` fires now, if one does: it is in `shortcuts`, an open
+    /// dialog lets it, and the app claims it for the focused node.
+    fn fired_shortcut(&self, ev: &InputEvent) -> Option<u16> {
+        self.shortcut_of(ev)
+            .filter(|id| self.modal.is_none() || self.app.shortcut_in_modal(*id))
+            .filter(|id| {
+                let tree = &self.layer.tree;
+                let focused = tree.highlight().focused.map(|f| tree.key_of(f));
+                self.app
+                    .claims_shortcut(*id, self.asks.window, focused, tree.text_focused())
+            })
     }
 
     /// The id of the shortcut a key press fires, if one does.
@@ -2811,6 +2756,7 @@ fn is_modifier(keysym: u32) -> bool {
     (0xffe1..=0xffee).contains(&keysym) || keysym == 0xfe03
 }
 
+mod area;
 mod chooser;
 mod windows;
 
@@ -2824,6 +2770,8 @@ fn nav_button(button: u32) -> Option<bool> {
     }
 }
 
+#[cfg(test)]
+mod area_tests;
 #[cfg(test)]
 mod tests;
 

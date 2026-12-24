@@ -2220,6 +2220,7 @@ mod workspaces_tests {
     fn escape() -> InputEvent {
         InputEvent::Key {
             keysym: ESCAPE,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,

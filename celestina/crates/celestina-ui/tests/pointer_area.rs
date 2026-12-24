@@ -118,6 +118,7 @@ fn wheel(x: f32, y: f32, vertical: f32, notches: f32) -> InputEvent {
 fn key(keysym: u32, pressed: bool) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         pressed,
@@ -421,6 +422,7 @@ fn a_held_letter_reports_once() {
     assert_eq!(phases(area(), &first), vec![PointerPhase::Letter('m')]);
     let repeat = InputEvent::KeyRepeat {
         keysym: XKB_KEY_M,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         serial: 3,

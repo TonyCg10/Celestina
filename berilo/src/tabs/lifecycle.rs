@@ -1,0 +1,272 @@
+//! Tab to view bookkeeping: sleep, wake, crash, visibility and engine events.
+
+use std::collections::{HashMap, HashSet};
+
+use berilo_core::tab::clamp_title;
+use berilo_core::{Profile, Tab, TabId, TabState};
+use berilo_engine::{DataSession, Engine, EngineEvent, ViewId, ViewSize};
+
+use super::{Glance, Split, TabsError};
+
+/// Owns the engine and the map from tab to view for one profile. Time comes
+/// in as seconds since the Unix epoch so the caller (and tests) own the clock.
+pub struct Lifecycle<E: Engine> {
+    pub(super) engine: E,
+    pub(super) session: DataSession,
+    pub(super) size: ViewSize,
+    pub(super) views: HashMap<TabId, ViewId>,
+    pub(super) by_view: HashMap<ViewId, TabId>,
+    pub(super) dirty: HashSet<TabId>,
+    pub(super) shown: Vec<TabId>,
+    pub(super) glance: Option<Glance>,
+    pub(super) split: Option<Split>,
+}
+
+pub(super) fn all_tabs(profile: &Profile) -> impl Iterator<Item = &Tab> {
+    profile
+        .pinned
+        .iter()
+        .chain(profile.spaces.iter().flat_map(|space| space.tabs.iter()))
+}
+
+pub(super) fn find(profile: &Profile, id: TabId) -> Option<&Tab> {
+    all_tabs(profile).find(|tab| tab.id == id)
+}
+
+pub(super) fn find_mut(profile: &mut Profile, id: TabId) -> Option<&mut Tab> {
+    profile
+        .pinned
+        .iter_mut()
+        .chain(
+            profile
+                .spaces
+                .iter_mut()
+                .flat_map(|space| space.tabs.iter_mut()),
+        )
+        .find(|tab| tab.id == id)
+}
+
+fn all_tabs_mut(profile: &mut Profile) -> impl Iterator<Item = &mut Tab> {
+    profile.pinned.iter_mut().chain(
+        profile
+            .spaces
+            .iter_mut()
+            .flat_map(|space| space.tabs.iter_mut()),
+    )
+}
+
+impl<E: Engine> Lifecycle<E> {
+    pub fn new(engine: E, session: DataSession, size: ViewSize) -> Self {
+        Self {
+            engine,
+            session,
+            size,
+            views: HashMap::new(),
+            by_view: HashMap::new(),
+            dirty: HashSet::new(),
+            shown: Vec::new(),
+            glance: None,
+            split: None,
+        }
+    }
+
+    pub fn engine(&mut self) -> &mut E {
+        &mut self.engine
+    }
+
+    pub fn engine_ref(&self) -> &E {
+        &self.engine
+    }
+
+    pub fn view_of(&self, tab: TabId) -> Option<ViewId> {
+        self.views.get(&tab).copied()
+    }
+
+    /// Tabs on screen now, in the order they were shown.
+    pub fn shown(&self) -> &[TabId] {
+        &self.shown
+    }
+
+    /// Views a window should draw: the shown tabs' and the glance's.
+    pub fn visible_views(&self) -> Vec<ViewId> {
+        self.shown
+            .iter()
+            .filter_map(|tab| self.views.get(tab).copied())
+            .chain(self.glance.as_ref().map(|glance| glance.view))
+            .collect()
+    }
+
+    /// The page area changed size: every live view is drawn at `size` now,
+    /// and views made later start at it.
+    pub fn resize(&mut self, size: ViewSize) {
+        if self.size == size {
+            return;
+        }
+        self.size = size;
+        for view in self
+            .views
+            .values()
+            .copied()
+            .chain(self.glance.as_ref().map(|g| g.view))
+        {
+            self.engine.resize(view, size);
+        }
+    }
+
+    /// The tab a view shows.
+    pub fn tab_of(&self, view: ViewId) -> Option<TabId> {
+        self.by_view.get(&view).copied()
+    }
+
+    /// The page reported unsent form input (or none any more); a dirty tab
+    /// never sleeps.
+    pub fn set_dirty(&mut self, tab: TabId, dirty: bool) {
+        if dirty {
+            self.dirty.insert(tab);
+        } else {
+            self.dirty.remove(&tab);
+        }
+    }
+
+    /// Puts `tabs` on screen: wakes or reloads each as needed, and hides every
+    /// other view so the engine stops drawing it.
+    pub fn show(
+        &mut self,
+        profile: &mut Profile,
+        tabs: &[TabId],
+        now: u64,
+    ) -> Result<(), TabsError> {
+        for &id in tabs {
+            find(profile, id).ok_or(TabsError::NoTab(id))?;
+        }
+        for &id in tabs {
+            self.wake(profile, id, now)?;
+        }
+        self.shown = tabs.to_vec();
+        for (tab, view) in &self.views {
+            self.engine.set_hidden(*view, !self.shown.contains(tab));
+        }
+        Ok(())
+    }
+
+    /// Makes `id` live: a sleeping tab gets a new view loading its URL, a
+    /// crashed one reloads. Counts as activity.
+    pub fn wake(&mut self, profile: &mut Profile, id: TabId, now: u64) -> Result<(), TabsError> {
+        let tab = find_mut(profile, id).ok_or(TabsError::NoTab(id))?;
+        match self.views.get(&id).copied() {
+            Some(view) if tab.state == TabState::Crashed => self.engine.reload(view),
+            Some(_) => {}
+            None => {
+                let view = self
+                    .engine
+                    .create_view(&self.session, &tab.url, self.size)?;
+                self.views.insert(id, view);
+                self.by_view.insert(view, id);
+            }
+        }
+        tab.state = TabState::Live;
+        tab.last_active = now;
+        Ok(())
+    }
+
+    /// Closes the tab's view and keeps the tab. Returns false when the tab
+    /// may not sleep: it is on screen, plays sound, has a dirty form or has
+    /// no view.
+    pub fn sleep(&mut self, profile: &mut Profile, id: TabId) -> Result<bool, TabsError> {
+        let tab = find_mut(profile, id).ok_or(TabsError::NoTab(id))?;
+        let blocked = self.shown.contains(&id) || tab.audio || self.dirty.contains(&id);
+        let Some(view) = self.views.get(&id).copied().filter(|_| !blocked) else {
+            return Ok(false);
+        };
+        self.views.remove(&id);
+        self.by_view.remove(&view);
+        self.engine.close(view);
+        tab.state = TabState::Sleeping;
+        Ok(true)
+    }
+
+    /// Closes the tab for good: its view goes and the model drops it.
+    pub fn close(&mut self, profile: &mut Profile, id: TabId) -> Result<(), TabsError> {
+        find(profile, id).ok_or(TabsError::NoTab(id))?;
+        if let Some(view) = self.views.remove(&id) {
+            self.by_view.remove(&view);
+            self.engine.close(view);
+        }
+        self.shown.retain(|t| *t != id);
+        self.dirty.remove(&id);
+        profile.remove_tab(id);
+        Ok(())
+    }
+
+    /// Sleeps every tab idle for the profile's `sleep_minutes` (0 turns the
+    /// timer off) that may sleep. Returns the tabs that slept.
+    pub fn tick(&mut self, profile: &mut Profile, now: u64) -> Vec<TabId> {
+        let limit = u64::from(profile.settings.sleep_minutes) * 60;
+        if limit == 0 {
+            return Vec::new();
+        }
+        let idle: Vec<TabId> = all_tabs(profile)
+            .filter(|tab| tab.state == TabState::Live)
+            .filter(|tab| now.saturating_sub(tab.last_active) >= limit)
+            .filter(|tab| {
+                self.split
+                    .is_none_or(|s| tab.id != s.left && tab.id != s.right)
+            })
+            .map(|tab| tab.id)
+            .collect();
+        idle.into_iter()
+            .filter(|&id| matches!(self.sleep(profile, id), Ok(true)))
+            .collect()
+    }
+
+    /// Applies what the engine reported since the last call to the model and
+    /// returns it for the window (frames, requests …).
+    pub fn pump(&mut self, profile: &mut Profile) -> Vec<EngineEvent> {
+        let events = self.engine.drain();
+        for event in &events {
+            self.apply(profile, event);
+        }
+        events
+    }
+
+    pub fn apply(&mut self, profile: &mut Profile, event: &EngineEvent) {
+        let view = match event {
+            EngineEvent::Title { view, .. }
+            | EngineEvent::Url { view, .. }
+            | EngineEvent::Audio { view, .. }
+            | EngineEvent::Crashed { view }
+            | EngineEvent::Closed { view } => *view,
+            _ => return,
+        };
+        if let Some(glance) = self.glance.as_mut().filter(|glance| glance.view == view) {
+            match event {
+                EngineEvent::Title { title, .. } => glance.title.clone_from(title),
+                EngineEvent::Url { url, .. } => glance.url.clone_from(url),
+                EngineEvent::Closed { .. } => self.glance = None,
+                _ => {}
+            }
+            return;
+        }
+        let Some(&id) = self.by_view.get(&view) else {
+            return;
+        };
+        if let EngineEvent::Closed { .. } = event {
+            self.by_view.remove(&view);
+            self.views.remove(&id);
+        }
+        let Some(tab) = all_tabs_mut(profile).find(|tab| tab.id == id) else {
+            return;
+        };
+        match event {
+            EngineEvent::Title { title, .. } => {
+                tab.title.clone_from(title);
+                clamp_title(&mut tab.title);
+            }
+            EngineEvent::Url { url, .. } => tab.url.clone_from(url),
+            EngineEvent::Audio { playing, .. } => tab.audio = *playing,
+            EngineEvent::Crashed { .. } => tab.state = TabState::Crashed,
+            EngineEvent::Closed { .. } => tab.state = TabState::Sleeping,
+            _ => {}
+        }
+    }
+}

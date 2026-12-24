@@ -1,0 +1,1365 @@
+//! The interface's tests: views laid out through the toolkit's control surface, and the state moves driven directly.
+
+use std::time::Instant;
+
+use berilo_core::{Profile, ProfileId, SidebarMode, Space, SpaceId, Tab, TabId};
+use celestina_app::{
+    controls::testing::{laid_out, rect_of, texts},
+    ControlSurface, Key, SurfaceLook, ViewCx,
+};
+use celestina_paint::Theme;
+use celestina_ui::{PointerButton, PointerEvent, PointerPhase, Tree, View};
+
+use super::*;
+use crate::copy;
+
+const SIZE: (f32, f32) = (1248.0, 768.0);
+
+fn profile(spaces: u64) -> Profile {
+    let mut p = Profile::new(ProfileId("personal".into()), "Personal");
+    p.colour = "#8ee0b4".into();
+    for s in 1..=spaces {
+        let mut space = Space::new(SpaceId(s), format!("space {s}"));
+        space.icon = ICONS_FOR_TESTS[(s as usize - 1) % ICONS_FOR_TESTS.len()].into();
+        for t in 0..3u64 {
+            space
+                .tabs
+                .push(Tab::new(TabId(s * 10 + t), "https://a.example/page"));
+        }
+        p.spaces.push(space);
+    }
+    p
+}
+
+const ICONS_FOR_TESTS: [&str; 4] = ["music", "star", "folder", "film"];
+
+fn build(build: impl FnOnce(&ViewCx<'_>) -> View) -> View {
+    let theme = Theme::dark();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: SIZE,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, Instant::now(), build)
+}
+
+fn window_of(ui: &Ui, profile: &Profile) -> View {
+    build(|cx| window::frame(ui, profile, view::col(Key::named("page")).grow(), cx))
+}
+
+fn texts_of(v: &View) -> Vec<String> {
+    let mut out = Vec::new();
+    texts(v, &mut out);
+    out
+}
+
+fn has_key(v: &View, key: Key) -> bool {
+    v.key == key || v.children.iter().any(|c| has_key(c, key))
+}
+
+fn pointer(phase: PointerPhase, pos: (f32, f32), button: Option<PointerButton>) -> PointerEvent {
+    PointerEvent {
+        phase,
+        pos,
+        button,
+        mods: celestina_ui::KeyMods::default(),
+        clicks: 1,
+    }
+}
+
+#[test]
+fn overflow_chip_counts_hidden_spaces() {
+    let p = profile(11);
+    let ui = Ui::new(&p);
+    let (visible, hidden) = ui.bottom_row(&p);
+    assert_eq!((visible.len(), hidden), (5, 6));
+    let view = window_of(&ui, &p);
+    assert!(texts_of(&view).contains(&"+6".to_owned()));
+    // The active space beyond the first five stays visible, so one fewer hides.
+    let mut ui = Ui::new(&p);
+    ui.switch_space(SpaceId(9), &p);
+    assert_eq!(ui.bottom_row(&p).1, 5);
+    assert!(texts_of(&window_of(&ui, &p)).contains(&"+5".to_owned()));
+    // With few spaces there is no chip.
+    let few = profile(3);
+    assert!(!texts_of(&window_of(&Ui::new(&few), &few))
+        .iter()
+        .any(|t| t.starts_with('+')));
+}
+
+#[test]
+fn compact_reveals_on_edge() {
+    let p = profile(2);
+    let mut ui = Ui::new(&p);
+    ui.set_mode(SidebarMode::Compact);
+    let overlay = Key::named("compact-overlay");
+    assert!(!has_key(&window_of(&ui, &p), overlay));
+    assert!(!has_key(&window_of(&ui, &p), k_sidebar()));
+    assert!(
+        !ui.page_pointer(100.0),
+        "away from the edge nothing changes"
+    );
+    assert!(ui.page_pointer(2.0));
+    assert!(has_key(&window_of(&ui, &p), overlay));
+    assert!(
+        !ui.page_pointer(100.0),
+        "inside the sidebar's reach it stays"
+    );
+    assert!(ui.page_pointer(SIDEBAR_WIDTH + 40.0));
+    assert!(!ui.compact_open());
+    // The full sidebar has no edge to reveal.
+    ui.set_mode(SidebarMode::Full);
+    assert!(!ui.page_pointer(2.0));
+}
+
+#[test]
+fn profile_switch_keeps_other_state() {
+    let a = profile(3);
+    let mut b = Profile::new(ProfileId("trabajo".into()), "Trabajo");
+    b.spaces.push(Space::new(SpaceId(1), "work"));
+    b.spaces[0]
+        .tabs
+        .push(Tab::new(TabId(1), "https://b.example/"));
+    let mut ui = Ui::new(&a);
+    ui.note_active(&a, Some(TabId(21)));
+    assert_eq!(ui.space(), SpaceId(2));
+    ui.toggle_compact();
+    let effects = ui.switch_profile(&a, b.id.clone());
+    assert_eq!(effects, vec![Effect::SwitchProfile(b.id.clone())]);
+    // B starts fresh: its first space and tab, the full sidebar.
+    assert_eq!(ui.adopt_profile(&b), vec![Effect::Show(Some(TabId(1)))]);
+    assert_eq!((ui.space(), ui.mode()), (SpaceId(1), SidebarMode::Full));
+    ui.note_active(&b, Some(TabId(1)));
+    // Back to A: its space, tab and compact mode are as it left them.
+    ui.switch_profile(&b, a.id.clone());
+    assert_eq!(ui.adopt_profile(&a), vec![Effect::Show(Some(TabId(21)))]);
+    assert_eq!((ui.space(), ui.mode()), (SpaceId(2), SidebarMode::Compact));
+    // And B's was kept apart.
+    assert_eq!(ui.saved.get(&b.id).map(|s| s.tab), Some(Some(TabId(1))));
+}
+
+#[test]
+fn space_dialog_requires_name() {
+    let mut p = profile(2);
+    let mut ui = Ui::new(&p);
+    assert_eq!(ui.click(k_add_space(), &mut p), vec![Effect::OpenDialog]);
+    assert!(ui.dialog().is_some());
+    assert_eq!(ui.click(k_dialog_ok(), &mut p), vec![Effect::SubmitDialog]);
+    assert!(ui.submit_dialog("   ", &mut p).is_empty());
+    assert_eq!(p.spaces.len(), 2);
+    assert!(ui.dialog().is_some_and(|d| d.missing_name));
+    let shown = build(|cx| window::modal(&ui, cx).unwrap_or_else(|| view::col(Key::named("none"))));
+    assert!(texts_of(&shown).contains(&copy::NAME_REQUIRED.to_owned()));
+    let effects = ui.submit_dialog("  Viajes ", &mut p);
+    assert_eq!(p.spaces.len(), 3);
+    assert_eq!(p.spaces[2].name, "Viajes");
+    assert!(ui.dialog().is_none());
+    assert_eq!(ui.space(), SpaceId(3));
+    assert_eq!(effects, vec![Effect::Show(None)]);
+    // Editing renames and never creates.
+    assert_eq!(
+        ui.click(k_row_edit(SpaceId(1)), &mut p),
+        vec![Effect::OpenDialog]
+    );
+    assert_eq!(
+        ui.dialog().map(|d| d.initial.clone()),
+        Some("space 1".to_owned())
+    );
+    ui.submit_dialog("Casa", &mut p);
+    assert_eq!((p.spaces.len(), p.spaces[0].name.as_str()), (3, "Casa"));
+}
+
+#[test]
+fn sidebar_measures_follow_the_spec() {
+    let mut p = profile(3);
+    p.pinned.push(Tab::new(TabId(1), "https://pin.example/"));
+    let mut ui = Ui::new(&p);
+    ui.note_active(&p, Some(TabId(11)));
+    let tree = laid_out(window_of(&ui, &p), SIZE);
+    assert_eq!(rect_of(&tree, k_sidebar()).w, SIDEBAR_WIDTH);
+    assert_eq!(rect_of(&tree, Key::named("top-row")).h, TOP_ROW);
+    assert_eq!(rect_of(&tree, Key::named("address")).h, ADDRESS_HEIGHT);
+    assert_eq!(rect_of(&tree, k_tab(TabId(11))).h, TAB_ROW);
+    assert_eq!(rect_of(&tree, k_pin(TabId(1))).h, PIN_HEIGHT);
+    assert_eq!(rect_of(&tree, k_header()).h, SPACE_HEADER);
+    assert_eq!(rect_of(&tree, Key::named("bottom-row")).h, BOTTOM_ROW);
+    assert_eq!(rect_of(&tree, k_chip(SpaceId(1))).w, SPACE_CHIP);
+    let page = rect_of(&tree, Key::named("page-plate"));
+    assert_eq!(page.x, SIDEBAR_WIDTH);
+    assert_eq!(rect_of(&tree, Key::named("profile-line")).w, PROFILE_LINE);
+}
+
+#[test]
+fn dragging_a_tab_reorders_it() {
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    let key = k_tab(TabId(10));
+    ui.pointer(
+        key,
+        &pointer(PointerPhase::Press, (4.0, 4.0), Some(PointerButton::Left)),
+        &mut p,
+    );
+    ui.pointer(
+        key,
+        &pointer(
+            PointerPhase::Drag,
+            (4.0, 4.0 + 2.0 * (TAB_ROW + TAB_GAP)),
+            Some(PointerButton::Left),
+        ),
+        &mut p,
+    );
+    assert_eq!(ui.shown_tabs(&p), vec![TabId(11), TabId(12), TabId(10)]);
+    ui.pointer(
+        key,
+        &pointer(
+            PointerPhase::Release,
+            (4.0, 80.0),
+            Some(PointerButton::Left),
+        ),
+        &mut p,
+    );
+    let order: Vec<u64> = p.spaces[0].tabs.iter().map(|t| t.id.0).collect();
+    assert_eq!(order, vec![11, 12, 10]);
+}
+
+#[test]
+fn a_click_without_movement_shows_the_tab() {
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    let key = k_tab(TabId(11));
+    ui.pointer(
+        key,
+        &pointer(PointerPhase::Press, (4.0, 4.0), Some(PointerButton::Left)),
+        &mut p,
+    );
+    ui.pointer(
+        key,
+        &pointer(PointerPhase::Drag, (5.0, 5.0), Some(PointerButton::Left)),
+        &mut p,
+    );
+    let effects = ui.pointer(
+        key,
+        &pointer(PointerPhase::Release, (5.0, 5.0), Some(PointerButton::Left)),
+        &mut p,
+    );
+    assert_eq!(effects, vec![Effect::Show(Some(TabId(11)))]);
+}
+
+#[test]
+fn dragging_a_chip_reorders_spaces() {
+    let mut p = profile(3);
+    let mut ui = Ui::new(&p);
+    let key = k_chip(SpaceId(1));
+    ui.pointer(
+        key,
+        &pointer(PointerPhase::Press, (4.0, 4.0), Some(PointerButton::Left)),
+        &mut p,
+    );
+    ui.pointer(
+        key,
+        &pointer(
+            PointerPhase::Drag,
+            (4.0 + SPACE_CHIP + CHIP_GAP, 4.0),
+            Some(PointerButton::Left),
+        ),
+        &mut p,
+    );
+    ui.pointer(
+        key,
+        &pointer(
+            PointerPhase::Release,
+            (40.0, 4.0),
+            Some(PointerButton::Left),
+        ),
+        &mut p,
+    );
+    let order: Vec<u64> = p.spaces.iter().map(|s| s.id.0).collect();
+    assert_eq!(order, vec![2, 1, 3]);
+}
+
+#[test]
+fn tab_menu_lists_its_actions_depth_first() {
+    let mut p = profile(3);
+    let mut ui = Ui::new(&p);
+    let key = k_tab(TabId(10));
+    let effects = ui.pointer(
+        key,
+        &pointer(PointerPhase::Press, (4.0, 4.0), Some(PointerButton::Right)),
+        &mut p,
+    );
+    let menu = effects.into_iter().next();
+    assert!(matches!(menu, Some(Effect::Menu(..))));
+    let (anchor, items) = match menu {
+        Some(Effect::Menu(anchor, items)) => (anchor, items),
+        _ => return,
+    };
+    assert_eq!(anchor, key);
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            copy::MENU_CLOSE,
+            copy::MENU_SLEEP,
+            copy::MENU_DUPLICATE,
+            copy::MENU_MOVE_TO_SPACE,
+            copy::MENU_PIN
+        ]
+    );
+    // Two other spaces: indices 4 and 5 are the submenu's, 6 pins.
+    assert_eq!(ui.menu.as_ref().map(Vec::len), Some(7));
+    assert_eq!(ui.menu_picked(5, &mut p), Vec::new());
+    assert_eq!(p.space_of(TabId(10)), Some(SpaceId(3)));
+}
+
+#[test]
+fn closing_the_active_tab_names_its_neighbour() {
+    let p = profile(1);
+    let mut ui = Ui::new(&p);
+    ui.note_active(&p, Some(TabId(11)));
+    assert_eq!(
+        ui.close_tab(&p, TabId(11)),
+        vec![Effect::Close {
+            tab: TabId(11),
+            next: Some(TabId(12))
+        }]
+    );
+    ui.note_active(&p, Some(TabId(12)));
+    assert_eq!(
+        ui.close_tab(&p, TabId(12)),
+        vec![Effect::Close {
+            tab: TabId(12),
+            next: Some(TabId(11))
+        }]
+    );
+}
+
+#[test]
+fn shortcuts_round_trip_and_switch_spaces() {
+    let mut p = profile(3);
+    let mut ui = Ui::new(&p);
+    for s in Shortcut::all() {
+        assert!(Shortcut::from_id(s.id).is_some(), "id {}", s.id);
+    }
+    assert_eq!(Shortcut::all().len(), 13 + 18);
+    assert_eq!(
+        ui.shortcut(Shortcut::Space(2), &mut p),
+        vec![Effect::Show(Some(TabId(20)))]
+    );
+    assert_eq!(ui.space(), SpaceId(2));
+    ui.shortcut(Shortcut::SpaceNext, &mut p);
+    ui.shortcut(Shortcut::SpaceNext, &mut p);
+    assert_eq!(ui.space(), SpaceId(1), "next wraps");
+    assert_eq!(
+        ui.shortcut(Shortcut::Tab(9), &mut p),
+        vec![Effect::Show(Some(TabId(12)))]
+    );
+    ui.note_active(&p, Some(TabId(12)));
+    assert_eq!(
+        ui.shortcut(Shortcut::NextTab, &mut p),
+        vec![Effect::Show(Some(TabId(10)))]
+    );
+    let new = ui.shortcut(Shortcut::NewTab, &mut p);
+    assert_eq!(new, vec![Effect::Show(Some(TabId(33)))]);
+    assert_eq!(p.space_of(TabId(33)), Some(SpaceId(1)));
+}
+
+#[test]
+fn a_swipe_steps_the_space_and_sleep_can_be_undone() {
+    let p = profile(3);
+    let mut ui = Ui::new(&p);
+    assert!(ui.scroll(30.0, 2.0, &p).is_empty());
+    assert!(!ui.scroll(40.0, 2.0, &p).is_empty());
+    assert_eq!(ui.space(), SpaceId(2));
+    assert!(
+        ui.scroll(5.0, 80.0, &p).is_empty(),
+        "a vertical scroll is not a swipe"
+    );
+    let now = Instant::now();
+    ui.set_slept(vec![TabId(10), TabId(11)], now);
+    assert!(texts_of(&window_of(&ui, &p)).contains(&copy::slept_notice(2)));
+    assert!(!ui.tick(now));
+    assert!(ui.tick(now + UNDO_WINDOW));
+    ui.set_slept(vec![TabId(10)], now);
+    let mut p = p;
+    assert_eq!(
+        ui.click(k_undo(), &mut p),
+        vec![Effect::Wake(vec![TabId(10)])]
+    );
+}
+
+#[test]
+fn the_space_list_and_the_picker_open_over_the_window() {
+    let mut p = profile(2);
+    let mut ui = Ui::new(&p);
+    ui.click(k_header(), &mut p);
+    assert_eq!(ui.popover(), Some(Popover::Spaces));
+    let view = window_of(&ui, &p);
+    assert!(has_key(&view, k_popover()));
+    let t = texts_of(&view);
+    assert!(t.contains(&copy::space_summary(3, 0)));
+    assert!(t.contains(&copy::NEW_SPACE.to_owned()));
+    ui.click(k_profile(), &mut p);
+    assert_eq!(ui.popover(), Some(Popover::Profiles));
+    assert!(texts_of(&window_of(&ui, &p)).contains(&copy::THIS_WINDOW.to_owned()));
+    assert!(ui.escape());
+    assert_eq!(ui.popover(), None);
+}
+
+#[test]
+fn an_empty_space_says_so() {
+    let mut p = profile(1);
+    p.spaces[0].tabs.clear();
+    let ui = Ui::new(&p);
+    let t = texts_of(&window_of(&ui, &p));
+    assert!(t.contains(&copy::EMPTY_SPACE.to_owned()));
+    assert!(t.contains(&copy::SEARCH_PLACEHOLDER.to_owned()));
+}
+
+mod safety_tests {
+    use std::path::PathBuf;
+
+    use berilo_core::permissions::Kind;
+    use berilo_engine::{CertError, DialogKind, DownloadId, DownloadState, ViewId};
+
+    use super::*;
+    use crate::{
+        downloads::Row,
+        guard::{Sheet, SheetId, SheetKind, ShieldInfo},
+        prompts::{PromptId, PromptKind},
+        ui::safety::{
+            k_dl_action, k_panel, k_shield_blocking, k_shield_dark, Panel, SheetButton, SheetChoice,
+        },
+    };
+
+    fn sheet(kind: PromptKind, armed: bool) -> Sheet {
+        Sheet {
+            id: SheetId::Prompt(PromptId(1)),
+            site: "example.org".into(),
+            kind: SheetKind::Prompt(kind),
+            armed,
+        }
+    }
+
+    fn alert() -> PromptKind {
+        PromptKind::Dialog {
+            kind: DialogKind::Alert,
+            message: "hola".into(),
+            default: String::new(),
+        }
+    }
+
+    #[test]
+    fn sheet_accept_is_not_default() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        let mut p = p;
+        ui.set_sheet(Some(sheet(alert(), true)));
+        // Enter and Space activate the focused button: that never accepts.
+        for button in [
+            SheetButton::Allow,
+            SheetButton::AllowAlways,
+            SheetButton::Submit,
+        ] {
+            assert!(
+                ui.event(&UiEvent::Activate(button.key()), &mut p)
+                    .is_empty(),
+                "{button:?}"
+            );
+        }
+        // A click does.
+        let id = SheetId::Prompt(PromptId(1));
+        assert_eq!(
+            ui.event(&UiEvent::Click(SheetButton::Allow.key()), &mut p),
+            vec![Effect::Sheet(id, SheetChoice::Allow)]
+        );
+        // Refusing works from the keyboard, and so does Escape.
+        assert_eq!(
+            ui.event(&UiEvent::Activate(SheetButton::Deny.key()), &mut p),
+            vec![Effect::Sheet(id, SheetChoice::Deny)]
+        );
+        assert_eq!(
+            ui.event(&UiEvent::Escape, &mut p),
+            vec![Effect::Sheet(id, SheetChoice::Deny)]
+        );
+    }
+
+    #[test]
+    fn background_dialog_marks_tab() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        let tab = p.spaces[0].tabs[1].id;
+        assert!(!has_key(
+            &window_of(&ui, &p),
+            Key::indexed("tab-waiting", tab.0)
+        ));
+        assert!(ui.set_waiting([tab].into()));
+        assert!(has_key(
+            &window_of(&ui, &p),
+            Key::indexed("tab-waiting", tab.0)
+        ));
+        assert!(!ui.set_waiting([tab].into()));
+    }
+
+    #[test]
+    fn every_sheet_shows_the_site_and_its_buttons() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        let kinds = [
+            (
+                PromptKind::Permission {
+                    kinds: vec![Kind::Camera, Kind::Microphone],
+                },
+                vec![copy::PERM_ONCE, copy::PERM_ALWAYS, copy::PERM_BLOCK],
+            ),
+            (
+                PromptKind::ExternalProtocol {
+                    scheme: "steam".into(),
+                    url: "steam://x".into(),
+                },
+                vec![copy::EXT_OPEN, copy::EXT_DENY],
+            ),
+            (alert(), vec![copy::DIALOG_OK, "hola"]),
+            (
+                PromptKind::Dialog {
+                    kind: DialogKind::Prompt,
+                    message: "Nombre".into(),
+                    default: "x".into(),
+                },
+                vec![copy::DIALOG_OK, copy::DIALOG_CANCEL],
+            ),
+            (
+                PromptKind::BeforeUnload { reload: false },
+                vec![copy::LEAVE_STAY, copy::LEAVE_GO],
+            ),
+            (
+                PromptKind::Auth {
+                    host: "example.org".into(),
+                    realm: "zona".into(),
+                    proxy: false,
+                },
+                vec![copy::AUTH_ENTER, copy::AUTH_PASSWORD],
+            ),
+            (
+                PromptKind::Certificate {
+                    url: "https://x.test/".into(),
+                    error: CertError::Date,
+                    may_continue: true,
+                },
+                vec![copy::CERT_TITLE, copy::CERT_BACK],
+            ),
+            (
+                PromptKind::Phishing {
+                    url: "https://x.test/".into(),
+                },
+                vec![copy::PHISHING_TITLE, copy::CERT_BACK],
+            ),
+            (
+                PromptKind::PopupBlocked {
+                    url: "https://x.test/".into(),
+                },
+                vec![copy::POPUP_BLOCKED, copy::POPUP_OPEN_ONCE],
+            ),
+            (
+                PromptKind::Screen,
+                vec![copy::SHARE_CHOOSE, copy::SHARE_DENY],
+            ),
+        ];
+        for (kind, wanted) in kinds {
+            ui.set_sheet(Some(sheet(kind.clone(), true)));
+            let seen = texts_of(&window_of(&ui, &p));
+            for text in wanted {
+                assert!(
+                    seen.iter().any(|t| t.contains(text)),
+                    "{kind:?}: {text} in {seen:?}"
+                );
+            }
+            assert!(
+                has_key(&window_of(&ui, &p), crate::ui::safety::k_sheet()),
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn details_hide_continue_until_asked() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        let mut p = p;
+        let cert = PromptKind::Certificate {
+            url: "https://x.test/".into(),
+            error: CertError::Name,
+            may_continue: true,
+        };
+        ui.set_sheet(Some(sheet(cert, true)));
+        assert!(!texts_of(&window_of(&ui, &p))
+            .iter()
+            .any(|t| t == copy::CONTINUE_ANYWAY));
+        ui.event(&UiEvent::Click(SheetButton::Details.key()), &mut p);
+        assert!(texts_of(&window_of(&ui, &p))
+            .iter()
+            .any(|t| t == copy::CONTINUE_ANYWAY));
+        // A final error has no way through at all.
+        let fin = PromptKind::Certificate {
+            url: "https://x.test/".into(),
+            error: CertError::Final(-1),
+            may_continue: false,
+        };
+        ui.set_sheet(Some(sheet(fin, true)));
+        ui.event(&UiEvent::Click(SheetButton::Details.key()), &mut p);
+        assert!(!texts_of(&window_of(&ui, &p))
+            .iter()
+            .any(|t| t == copy::CONTINUE_ANYWAY));
+    }
+
+    #[test]
+    fn an_unarmed_sheet_still_lays_out_its_buttons() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_sheet(Some(sheet(alert(), false)));
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let rect = rect_of(&tree, SheetButton::Allow.key());
+        assert!(rect.w > 0.0);
+        let sheet = ui.sheet().cloned();
+        assert!(sheet.is_some_and(|s| !s.armed));
+    }
+
+    #[test]
+    fn shield_panel_switches_ask_the_window() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        let mut p = p;
+        ui.set_shield(Some(ShieldInfo {
+            site: "example.org".into(),
+            blocking_off: false,
+            dark_off: false,
+        }));
+        ui.event(&UiEvent::Click(crate::ui::address::k_shield()), &mut p);
+        assert_eq!(ui.panel(), Some(Panel::Shield));
+        let view = window_of(&ui, &p);
+        assert!(has_key(&view, k_panel()));
+        assert!(texts_of(&view).iter().any(|t| t == copy::SHIELD_BLOCKING));
+        assert_eq!(
+            ui.event(&UiEvent::Click(k_shield_blocking()), &mut p),
+            vec![Effect::BlockingOff(true)]
+        );
+        assert_eq!(
+            ui.event(&UiEvent::Click(k_shield_dark()), &mut p),
+            vec![Effect::DarkOff(true)]
+        );
+        // The same button closes it, and so does Escape.
+        ui.event(&UiEvent::Click(crate::ui::address::k_shield()), &mut p);
+        assert_eq!(ui.panel(), None);
+        ui.event(&UiEvent::Click(crate::ui::address::k_shield()), &mut p);
+        ui.event(&UiEvent::Escape, &mut p);
+        assert_eq!(ui.panel(), None);
+    }
+
+    fn row(
+        id: u32,
+        state: DownloadState,
+        class: Option<berilo_core::download::Class>,
+        received: u64,
+    ) -> Row {
+        Row {
+            id: DownloadId(id),
+            view: ViewId(1),
+            name: format!("f{id}.bin"),
+            path: PathBuf::from(format!("/tmp/f{id}.bin")),
+            mime: String::new(),
+            received,
+            total: Some(100),
+            state,
+            class,
+        }
+    }
+
+    #[test]
+    fn downloads_panel_lists_rows_with_their_actions_and_the_button_rings() {
+        use berilo_core::download::Class;
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        let mut p = p;
+        let done = DownloadState::Done(PathBuf::from("/tmp/f2.bin"));
+        let rows = vec![
+            row(1, DownloadState::Running, None, 40),
+            row(2, done.clone(), Some(Class::Executable), 100),
+            row(3, done, Some(Class::Document), 100),
+        ];
+        ui.set_downloads(rows, Some(0.4));
+        assert!(has_key(&window_of(&ui, &p), Key::named("downloads-icon")));
+        ui.event(&UiEvent::Click(crate::ui::k_downloads()), &mut p);
+        let view = window_of(&ui, &p);
+        let seen = texts_of(&view);
+        assert!(seen.iter().any(|t| t == copy::DL_EXECUTABLE), "{seen:?}");
+        // An executable offers its folder only; a document opens too.
+        assert!(!has_key(
+            &view,
+            k_dl_action(DownloadId(2), crate::downloads::Action::Open)
+        ));
+        assert!(has_key(
+            &view,
+            k_dl_action(DownloadId(2), crate::downloads::Action::ShowInFolder)
+        ));
+        assert!(has_key(
+            &view,
+            k_dl_action(DownloadId(3), crate::downloads::Action::Open)
+        ));
+        assert_eq!(
+            ui.event(
+                &UiEvent::Click(k_dl_action(DownloadId(1), crate::downloads::Action::Cancel)),
+                &mut p
+            ),
+            vec![Effect::DownloadAction(
+                DownloadId(1),
+                crate::downloads::Action::Cancel
+            )]
+        );
+        // Nothing downloads: the plain button.
+        ui.set_downloads(Vec::new(), None);
+        assert!(!has_key(&window_of(&ui, &p), Key::named("downloads-icon")));
+    }
+
+    #[test]
+    fn a_page_blocking_sheet_is_told_apart() {
+        assert!(sheet(alert(), true).blocks_page());
+        assert!(!sheet(
+            PromptKind::Permission {
+                kinds: vec![Kind::Camera]
+            },
+            true
+        )
+        .blocks_page());
+    }
+
+    #[test]
+    fn a_certificate_exception_turns_the_bar_red() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.note_active(&p, Some(p.spaces[0].tabs[0].id));
+        let plain = texts_of(&window_of(&ui, &p));
+        assert!(!plain.iter().any(|t| t == copy::NOT_SECURE));
+        assert!(ui.set_cert_exception(true));
+        assert!(texts_of(&window_of(&ui, &p))
+            .iter()
+            .any(|t| t == copy::NOT_SECURE));
+    }
+}
+
+fn found(
+    browser: berilo_core::import::Browser,
+    pinned: usize,
+    spaces: usize,
+    bookmarks: usize,
+) -> import::Found {
+    import::Found {
+        browser,
+        pinned,
+        spaces,
+        bookmarks,
+    }
+}
+
+fn import_view(ui: &Ui) -> Option<View> {
+    ui.import_card()?;
+    Some(build(|cx| {
+        window::modal(ui, cx).unwrap_or_else(|| view::col(Key::named("none")))
+    }))
+}
+
+#[test]
+fn import_card_lists_what_was_found() -> Result<(), Box<dyn std::error::Error>> {
+    use berilo_core::import::Browser;
+    let p = profile(1);
+    let mut ui = Ui::new(&p);
+    ui.show_import(vec![
+        found(Browser::Zen, 3, 2, 40),
+        found(Browser::Floorp, 0, 1, 5),
+    ]);
+    let Some(shown) = import_view(&ui) else {
+        return Err("no card".into());
+    };
+    let texts = texts_of(&shown);
+    for want in [
+        copy::IMPORT_TITLE,
+        copy::IMPORT_LINE,
+        copy::IMPORT_ROW_ZEN,
+        copy::IMPORT_ROW_FLOORP,
+        copy::IMPORT_NOTE,
+        "3 fijadas \u{b7} 2 espacios \u{b7} 40 marcadores",
+        "0 fijadas \u{b7} 1 espacios \u{b7} 5 marcadores",
+    ] {
+        assert!(texts.contains(&want.to_owned()), "{want}");
+    }
+    assert!(has_key(&shown, import::k_import_skip()) && has_key(&shown, import::k_import_go()));
+    // One browser: one row.
+    let mut ui = Ui::new(&p);
+    ui.show_import(vec![found(Browser::Floorp, 1, 1, 1)]);
+    let texts = texts_of(&import_view(&ui).unwrap_or_else(|| view::col(Key::named("none"))));
+    assert!(texts.contains(&copy::IMPORT_ROW_FLOORP.to_owned()));
+    assert!(!texts.contains(&copy::IMPORT_ROW_ZEN.to_owned()));
+    // None found: no card.
+    let mut ui = Ui::new(&p);
+    ui.show_import(Vec::new());
+    assert!(ui.import_card().is_none());
+    assert!(
+        build(|cx| if window::modal(&ui, cx).is_none() {
+            view::col(Key::named("x"))
+        } else {
+            view::col(Key::named("y"))
+        })
+        .key == Key::named("x")
+    );
+    Ok(())
+}
+
+#[test]
+fn import_card_skip_closes_and_go_asks_for_the_browsers() {
+    use berilo_core::import::Browser;
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    ui.show_import(vec![found(Browser::Zen, 1, 1, 1)]);
+    assert!(ui.click(import::k_import_skip(), &mut p).is_empty());
+    assert!(ui.import_card().is_none());
+    assert_eq!(p, profile(1), "nothing was imported");
+    ui.show_import(vec![
+        found(Browser::Zen, 1, 1, 1),
+        found(Browser::Floorp, 1, 1, 1),
+    ]);
+    assert_eq!(
+        ui.click(import::k_import_go(), &mut p),
+        vec![Effect::ImportRun(vec![Browser::Zen, Browser::Floorp])]
+    );
+    assert!(ui.import_card().is_none());
+    ui.show_import(vec![found(Browser::Zen, 1, 1, 1)]);
+    assert!(ui.escape());
+    assert!(ui.import_card().is_none());
+    assert_eq!(ui.request_import(), vec![Effect::ImportScan]);
+}
+
+#[test]
+fn imported_spaces_and_pins_get_fresh_ids() {
+    let mut p = profile(2);
+    let mut pin = Tab::new(TabId(1), "https://pinned.example/");
+    pin.split_partner = Some(TabId(2));
+    let mut space = Space::new(SpaceId(1), "Zen space");
+    space.tabs.push(Tab::new(TabId(2), "https://z.example/"));
+    space.tabs.push(Tab::new(TabId(3), "https://y.example/"));
+    let imported = berilo_core::import::Imported {
+        profile: ProfileId("personal".into()),
+        spaces: vec![space],
+        pinned: vec![pin],
+        bookmarks: Default::default(),
+        next_id: 4,
+    };
+    let added = import::merge(&mut p, imported);
+    assert_eq!(added, 3);
+    assert_eq!(p.spaces.len(), 3);
+    assert_eq!(p.spaces[2].id, SpaceId(3));
+    assert_eq!(p.spaces[2].name, "Zen space");
+    let ids: Vec<u64> = p
+        .pinned
+        .iter()
+        .chain(p.spaces.iter().flat_map(|s| &s.tabs))
+        .map(|t| t.id.0)
+        .collect();
+    let mut unique = ids.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(ids.len(), unique.len(), "ids are unique: {ids:?}");
+    assert_eq!(
+        p.pinned[0].id,
+        TabId(23),
+        "numbered after the highest id of the profile"
+    );
+    assert_eq!(p.pinned[0].split_partner, None);
+    assert_eq!(p.pinned[0].state, berilo_core::TabState::Sleeping);
+    assert_eq!(p.spaces[0].tabs.len(), 3, "the profile's own tabs stay");
+}
+
+#[test]
+fn print_has_its_own_shortcut() {
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    assert_eq!(ui.shortcut(Shortcut::Print, &mut p), vec![Effect::Print]);
+    assert!(Shortcut::all()
+        .iter()
+        .any(|s| s.id == Shortcut::Print.id() && s.ctrl && s.keysym == u32::from(b'p')));
+    let mut ids: Vec<u16> = Shortcut::all().iter().map(|s| s.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    // Vault has two key combinations on one id.
+    assert_eq!(ids.len(), Shortcut::all().len() - 1);
+}
+
+mod settings_page {
+    use super::*;
+    use crate::settings_io::{DownloadsTo, SleepAfter};
+    use settings::{
+        AddedLine, InstallShown, PackageRow, PackagesShown, PermLine, SubPage, UpdateShown,
+        VaultOff, VaultSettingsShown,
+    };
+
+    fn opened() -> (Ui, Profile) {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        assert_eq!(ui.click(k_settings(), &mut p), vec![Effect::Settings]);
+        (ui, p)
+    }
+
+    fn shown_texts(ui: &Ui, p: &Profile) -> Vec<String> {
+        texts_of(&window_of(ui, p))
+    }
+
+    fn goes_to(ui: &mut Ui, p: &mut Profile, sub: SubPage) {
+        let at = SubPage::ALL.iter().position(|s| *s == sub).unwrap_or(0);
+        assert!(ui.click(settings::k_tab(at), p).is_empty());
+        assert_eq!(ui.settings_page(), Some(sub));
+    }
+
+    fn has_all(texts: &[String], wanted: &[&str]) {
+        for want in wanted {
+            assert!(
+                texts.iter().any(|t| t == want),
+                "missing {want:?} in {texts:?}"
+            );
+        }
+    }
+
+    fn click(ui: &mut Ui, p: &mut Profile, name: &str) -> Vec<Effect> {
+        ui.click(Key::named(name), p)
+    }
+
+    #[test]
+    fn the_gear_opens_general_and_closes_it() {
+        let (mut ui, mut p) = opened();
+        assert_eq!(ui.settings_page(), Some(SubPage::General));
+        has_all(
+            &shown_texts(&ui, &p),
+            &[
+                copy::SETTINGS_GENERAL,
+                copy::SETTINGS_VAULT,
+                copy::SETTINGS_PACKAGES,
+                copy::SETTINGS_IMPORT,
+                "Ajustes \u{b7} General",
+            ],
+        );
+        assert!(ui.click(k_settings(), &mut p).is_empty());
+        assert_eq!(ui.settings_page(), None);
+        assert!(!shown_texts(&ui, &p).contains(&"Ajustes \u{b7} General".to_owned()));
+    }
+
+    #[test]
+    fn escape_and_choosing_a_tab_close_it() {
+        let (mut ui, _) = opened();
+        assert!(ui.escape());
+        assert_eq!(ui.settings_page(), None);
+        let (mut ui, mut p) = opened();
+        let effects = ui.shortcut(Shortcut::Tab(1), &mut p);
+        assert!(effects.iter().any(|e| matches!(e, Effect::Show(_))));
+        assert_eq!(ui.settings_page(), None);
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, SubPage::Import);
+        assert_eq!(
+            ui.settings_page(),
+            Some(SubPage::Import),
+            "its own list keeps it open"
+        );
+    }
+
+    #[test]
+    fn general_shows_the_approved_texts_and_the_engine_notice_only_when_old() {
+        let (mut ui, p) = opened();
+        let texts = shown_texts(&ui, &p);
+        has_all(
+            &texts,
+            &[
+                "BUSCADOR",
+                copy::SET_SEARCH,
+                "DuckDuckGo",
+                "PESTA\u{d1}AS",
+                copy::SET_SLEEP_AFTER,
+                "15 min",
+                "1 h",
+                "4 h",
+                "nunca",
+                "DESCARGAS",
+                copy::SET_DOWNLOADS_FOLDER,
+                copy::SET_DOWNLOADS_ASK,
+                "NAVEGADOR",
+                copy::SET_DEFAULT_BROWSER,
+                copy::SET_MAKE_DEFAULT,
+            ],
+        );
+        assert!(!texts.iter().any(|t| t.starts_with("Motor sin actualizar")));
+        ui.set_engine_weeks(Some(7));
+        ui.set_default_browser(Some(true));
+        let texts = shown_texts(&ui, &p);
+        has_all(
+            &texts,
+            &[
+                "Motor sin actualizar desde hace 7 semanas",
+                copy::SET_IS_DEFAULT,
+            ],
+        );
+        assert!(!texts.contains(&copy::SET_MAKE_DEFAULT.to_owned()));
+    }
+
+    #[test]
+    fn general_choices_become_effects_and_steer_the_address_bar() {
+        let (mut ui, mut p) = opened();
+        let sleep = celestina_app::controls::segment_key(&Key::named("settings-sleep"), 3);
+        let effects = ui.click(sleep, &mut p);
+        let want = crate::settings_io::Settings {
+            sleep: SleepAfter::Never,
+            ..Default::default()
+        };
+        assert_eq!(effects, vec![Effect::SettingsChanged(want)]);
+        let effects = click(&mut ui, &mut p, "settings-downloads-ask");
+        assert!(
+            matches!(&effects[..], [Effect::SettingsChanged(s)] if s.downloads == DownloadsTo::Ask)
+        );
+        let menu = click(&mut ui, &mut p, "settings-engine");
+        assert!(
+            matches!(&menu[..], [Effect::Menu(_, items)] if items.len() == berilo_core::omnibox::ENGINES.len())
+        );
+        let effects = ui.menu_picked(1, &mut p);
+        assert!(matches!(&effects[..], [Effect::SettingsChanged(s)] if s.engine == "g"));
+        assert_eq!(ui.address().engine.keyword, "g");
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-default-browser"),
+            vec![Effect::DefaultBrowser]
+        );
+    }
+
+    #[test]
+    fn the_address_bar_names_the_page() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, SubPage::Packages);
+        assert!(shown_texts(&ui, &p).contains(&"Ajustes \u{b7} Paquetes".to_owned()));
+    }
+
+    #[test]
+    fn the_vault_page_shows_each_state() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, SubPage::Vault);
+        has_all(
+            &shown_texts(&ui, &p),
+            &[
+                "BITWARDEN",
+                copy::SET_VAULT_EMAIL,
+                copy::SET_VAULT_NOTE,
+                copy::SET_VAULT_CONNECT,
+            ],
+        );
+        ui.set_vault_settings(Some(VaultSettingsShown::Connected {
+            email: "ana@ejemplo.es".into(),
+            lock_minutes: 15,
+        }));
+        has_all(
+            &shown_texts(&ui, &p),
+            &[
+                "Conectada como ana@ejemplo.es",
+                copy::SET_VAULT_LOCK_AFTER,
+                "15 min",
+                copy::SET_VAULT_LOCK_NOW,
+                "DESCONECTAR",
+                copy::SET_VAULT_DISCONNECT_LINE,
+                copy::SET_VAULT_DISCONNECT,
+            ],
+        );
+        for (kind, line) in [
+            (VaultOff::Missing, copy::SET_VAULT_OFF_MISSING),
+            (VaultOff::Version, copy::SET_VAULT_OFF_VERSION),
+            (VaultOff::Config, copy::SET_VAULT_OFF_CONFIG),
+        ] {
+            ui.set_vault_settings(Some(VaultSettingsShown::Off(kind)));
+            let texts = shown_texts(&ui, &p);
+            has_all(&texts, &[line]);
+            assert_eq!(
+                texts.contains(&copy::SET_VAULT_RESET.to_owned()),
+                kind == VaultOff::Config
+            );
+        }
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-vault-reset"),
+            vec![Effect::VaultReset]
+        );
+    }
+
+    #[test]
+    fn disconnect_needs_two_clicks() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, SubPage::Vault);
+        ui.set_vault_settings(Some(VaultSettingsShown::Connected {
+            email: "ana@ejemplo.es".into(),
+            lock_minutes: 15,
+        }));
+        assert!(click(&mut ui, &mut p, "settings-vault-disconnect").is_empty());
+        assert!(shown_texts(&ui, &p).contains(&copy::SET_VAULT_DISCONNECT_CONFIRM.to_owned()));
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-vault-disconnect"),
+            vec![Effect::VaultDisconnect]
+        );
+        assert!(!shown_texts(&ui, &p).contains(&copy::SET_VAULT_DISCONNECT_CONFIRM.to_owned()));
+        // Leaving the page or the connection drops the pending confirm.
+        assert!(click(&mut ui, &mut p, "settings-vault-disconnect").is_empty());
+        goes_to(&mut ui, &mut p, SubPage::General);
+        goes_to(&mut ui, &mut p, SubPage::Vault);
+        assert!(
+            click(&mut ui, &mut p, "settings-vault-disconnect").is_empty(),
+            "the first click asks again"
+        );
+    }
+
+    #[test]
+    fn vault_clicks_become_effects() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, SubPage::Vault);
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-vault-connect"),
+            vec![Effect::ReadVaultEmail]
+        );
+        assert!(ui.vault_connect("sin arroba").is_empty());
+        assert!(shown_texts(&ui, &p).contains(&copy::SET_VAULT_EMAIL_INVALID.to_owned()));
+        assert_eq!(
+            ui.vault_connect(" ana@ejemplo.es "),
+            vec![Effect::VaultConnect("ana@ejemplo.es".into())]
+        );
+        ui.set_vault_settings(Some(VaultSettingsShown::Connected {
+            email: "ana@ejemplo.es".into(),
+            lock_minutes: 15,
+        }));
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-vault-lock-now"),
+            vec![Effect::VaultLockNow]
+        );
+        assert!(matches!(
+            &click(&mut ui, &mut p, "settings-vault-lock-after")[..],
+            [Effect::Menu(..)]
+        ));
+        assert_eq!(ui.menu_picked(4, &mut p), vec![Effect::VaultLockAfter(60)]);
+    }
+
+    #[test]
+    fn the_email_draft_fills_the_field_once() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_vault_settings(Some(VaultSettingsShown::NotSetUp {
+            email_draft: "ana@ejemplo.es".into(),
+        }));
+        ui.click(k_settings(), &mut p);
+        assert_eq!(ui.take_email_fill(), None);
+        goes_to(&mut ui, &mut p, SubPage::Vault);
+        assert_eq!(ui.take_email_fill().as_deref(), Some("ana@ejemplo.es"));
+        assert_eq!(ui.take_email_fill(), None);
+    }
+
+    fn packages() -> PackagesShown {
+        let row = |id: &str, name: &str, detail: &str| PackageRow {
+            id: id.into(),
+            name: name.into(),
+            detail: detail.into(),
+        };
+        PackagesShown {
+            house: vec![row(
+                "casa-1",
+                "Ampliador de im\u{e1}genes",
+                "Todos los sitios \u{b7} Personal y Trabajo",
+            )],
+            user: vec![row(
+                "lectura",
+                "Lectura limpia 1.3",
+                "maria.dev \u{b7} 3 sitios \u{b7} solo en Personal",
+            )],
+            install: None,
+            update: None,
+        }
+    }
+
+    fn install(from_house: bool, styles_only: bool) -> InstallShown {
+        InstallShown {
+            name: "Lectura limpia".into(),
+            version: "1.3".into(),
+            source: "De un archivo: ~/Descargas/lectura-limpia-1.3.zip \u{b7} autor: maria.dev"
+                .into(),
+            from_house,
+            styles_only,
+            sites: vec![
+                "elpais.com".into(),
+                "eldiario.es".into(),
+                "*.medium.com".into(),
+            ],
+            can: vec![
+                PermLine {
+                    icon: "eye",
+                    title: "Leer y cambiar esas p\u{e1}ginas".into(),
+                    detail: "Todo lo que ves en ellas".into(),
+                    risky: false,
+                },
+                PermLine {
+                    icon: "globe",
+                    title: "Pedir datos a otro servidor".into(),
+                    detail: "api.lectura-limpia.net".into(),
+                    risky: true,
+                },
+            ],
+            cannot: "Ver la b\u{f3}veda, tus otras pesta\u{f1}as, otros perfiles.".into(),
+            profile: "Personal".into(),
+        }
+    }
+
+    fn install_texts(ui: &Ui) -> Vec<String> {
+        build(|cx| window::modal(ui, cx).unwrap_or_else(|| view::col(Key::named("none"))))
+            .children
+            .iter()
+            .fold(Vec::new(), |mut out, c| {
+                texts(c, &mut out);
+                out
+            })
+    }
+
+    #[test]
+    fn the_packages_page_lists_and_asks() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, SubPage::Packages);
+        ui.set_packages(packages());
+        has_all(
+            &shown_texts(&ui, &p),
+            &[
+                copy::PKG_INSTALL_FILE,
+                copy::PKG_LOAD_FOLDER,
+                "DE LA CASA",
+                "Ampliador de im\u{e1}genes",
+                "INSTALADOS POR TI",
+                "Lectura limpia 1.3",
+                "maria.dev \u{b7} 3 sitios \u{b7} solo en Personal",
+            ],
+        );
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-pkg-file"),
+            vec![Effect::PackageInstallFile]
+        );
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-pkg-folder"),
+            vec![Effect::PackageInstallFolder]
+        );
+        assert_eq!(
+            ui.click(Key::indexed("settings-pkg-remove", 0), &mut p),
+            vec![Effect::PackageRemove("lectura".into())]
+        );
+        assert!(ui
+            .click(Key::indexed("settings-pkg-remove", 1), &mut p)
+            .is_empty());
+    }
+
+    #[test]
+    fn the_install_sheet_shows_what_the_package_asks() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, SubPage::Packages);
+        let mut shown = packages();
+        shown.install = Some(install(false, false));
+        ui.set_packages(shown.clone());
+        let texts = install_texts(&ui);
+        has_all(
+            &texts,
+            &[
+                "Instalar \u{ab}Lectura limpia\u{bb} 1.3",
+                copy::PKG_NOT_HOUSE,
+                "SITIOS",
+                "Se ejecuta en 3 sitios",
+                "elpais.com, eldiario.es, *.medium.com",
+                "PUEDE",
+                "Pedir datos a otro servidor",
+                "NO PUEDE",
+                copy::PKG_CANCEL,
+                "Instalar en Personal",
+            ],
+        );
+        assert!(!texts.contains(&copy::PKG_STYLES_ONLY.to_owned()));
+        shown.install = Some(install(true, true));
+        ui.set_packages(shown);
+        let texts = install_texts(&ui);
+        assert!(texts.contains(&copy::PKG_STYLES_ONLY.to_owned()));
+        assert!(!texts.contains(&copy::PKG_NOT_HOUSE.to_owned()));
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-pkg-confirm"),
+            vec![Effect::PackageConfirm]
+        );
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-pkg-cancel"),
+            vec![Effect::PackageCancel]
+        );
+        assert_eq!(
+            ui.event(&UiEvent::Escape, &mut p),
+            vec![Effect::PackageCancel]
+        );
+    }
+
+    #[test]
+    fn the_update_notice_offers_both_ways() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, SubPage::Packages);
+        let mut shown = packages();
+        shown.update = Some(UpdateShown {
+            name: "Lectura limpia".into(),
+            old: "1.3".into(),
+            new: "1.4".into(),
+            added: vec![
+                AddedLine {
+                    text: "+ Sitio nuevo: *.substack.com".into(),
+                    risky: false,
+                },
+                AddedLine {
+                    text: "+ Pedir datos a otro servidor: cdn.lectura-limpia.net".into(),
+                    risky: true,
+                },
+            ],
+        });
+        ui.set_packages(shown);
+        has_all(
+            &shown_texts(&ui, &p),
+            &[
+                "Lectura limpia: la 1.4 pide permisos nuevos",
+                "Sigue activa la 1.3 hasta que decidas",
+                "+ Sitio nuevo: *.substack.com",
+                "Quedarme con la 1.3",
+                "Actualizar a la 1.4",
+            ],
+        );
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-pkg-keep"),
+            vec![Effect::PackageKeepOld]
+        );
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-pkg-update"),
+            vec![Effect::PackageUpdate]
+        );
+    }
+
+    #[test]
+    fn import_rows_import_again() {
+        use berilo_core::import::Browser;
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, SubPage::Import);
+        has_all(
+            &shown_texts(&ui, &p),
+            &[
+                "DESDE OTROS NAVEGADORES",
+                copy::IMPORT_ROW_ZEN,
+                copy::IMPORT_ROW_FLOORP,
+                copy::SET_IMPORT_AGAIN,
+                copy::SET_IMPORT_NOTE,
+            ],
+        );
+        assert_eq!(
+            ui.click(Key::indexed("settings-import-again", 0), &mut p),
+            vec![Effect::ImportRun(vec![Browser::Zen])]
+        );
+        assert_eq!(
+            ui.click(Key::indexed("settings-import-again", 1), &mut p),
+            vec![Effect::ImportRun(vec![Browser::Floorp])]
+        );
+    }
+}

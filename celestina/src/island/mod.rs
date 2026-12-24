@@ -4308,6 +4308,7 @@ mod tests {
         island.set_reduced_motion(true);
         let escape = InputEvent::Key {
             keysym: 0xff1b,
+            code: 0,
             utf8: None,
             modifiers: celestina_wayland::Modifiers::default(),
             pressed: true,
@@ -5773,6 +5774,7 @@ mod tests {
     fn key_event(keysym: u32) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: celestina_wayland::Modifiers::default(),
             pressed: true,
@@ -5783,6 +5785,7 @@ mod tests {
     fn key_release(keysym: u32) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: celestina_wayland::Modifiers::default(),
             pressed: false,
@@ -6364,6 +6367,7 @@ mod tests {
     fn escape() -> InputEvent {
         InputEvent::Key {
             keysym: ESC,
+            code: 0,
             utf8: None,
             modifiers: celestina_wayland::Modifiers::default(),
             pressed: true,
@@ -7565,6 +7569,7 @@ mod tests {
         // The held key's repeats keep stepping it.
         let repeat = InputEvent::KeyRepeat {
             keysym: RIGHT,
+            code: 0,
             utf8: None,
             modifiers: celestina_wayland::Modifiers::default(),
             serial: 0,

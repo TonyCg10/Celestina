@@ -1,0 +1,23 @@
+# Nested package of `celestina-app`, split off for the crate size cap: the
+# app contract (`App`, `ViewCx`, `AppCx`, window options), which has no
+# dependency on the host. `celestina-app` re-exports it.
+[package]
+name = "celestina-app-contract"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "The contract between an app and its window host, split from celestina-app"
+
+[lints]
+workspace = true
+
+[dependencies]
+celestina-app-kit = { path = "../../celestina-app-kit", features = ["portal"] }
+celestina-paint = { path = "../../celestina-paint" }
+celestina-ui = { path = "../../celestina-ui" }
+celestina-wayland = { path = "../../celestina-wayland" }
+celestina-settings = { path = "../../../../celestina-rs/crates/celestina-settings" }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+tracing = "0.1"

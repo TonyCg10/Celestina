@@ -307,6 +307,7 @@ impl Launcher {
             &mut tree,
             &InputEvent::Key {
                 keysym: XKB_KEY_TAB,
+                code: 0,
                 utf8: None,
                 modifiers: Modifiers::default(),
                 pressed: true,
@@ -1530,6 +1531,7 @@ mod tests {
     fn key(keysym: u32, text: Option<&str>, ctrl: bool) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: text.map(str::to_owned),
             modifiers: Modifiers {
                 ctrl,
@@ -1824,6 +1826,7 @@ mod tests {
     fn shift_tab() -> InputEvent {
         InputEvent::Key {
             keysym: XKB_KEY_ISO_LEFT_TAB,
+            code: 0,
             utf8: None,
             modifiers: Modifiers {
                 shift: true,
@@ -1952,6 +1955,7 @@ mod tests {
     fn repeat(keysym: u32, text: Option<&str>) -> InputEvent {
         InputEvent::KeyRepeat {
             keysym,
+            code: 0,
             utf8: text.map(str::to_owned),
             modifiers: Modifiers::default(),
             serial: 1,
@@ -2203,6 +2207,7 @@ mod tests {
     fn backspace(pressed: bool, shift: bool, ctrl: bool) -> InputEvent {
         InputEvent::Key {
             keysym: XKB_KEY_BACKSPACE,
+            code: 0,
             utf8: None,
             modifiers: Modifiers {
                 shift,
@@ -2304,6 +2309,7 @@ mod tests {
         assert_eq!(text(&l), "one two ");
         let ctrl_repeat = InputEvent::KeyRepeat {
             keysym: XKB_KEY_BACKSPACE,
+            code: 0,
             utf8: None,
             modifiers: Modifiers {
                 ctrl: true,
@@ -2328,6 +2334,7 @@ mod tests {
         assert_eq!(text(&l), "stea");
         let shift_repeat = InputEvent::KeyRepeat {
             keysym: XKB_KEY_BACKSPACE,
+            code: 0,
             utf8: None,
             modifiers: Modifiers {
                 shift: true,
@@ -2939,6 +2946,7 @@ mod tests {
     fn chord(keysym: u32, ctrl: bool, alt: bool, shift: bool) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers {
                 ctrl,
@@ -3035,6 +3043,7 @@ mod tests {
         // A repeat is swallowed.
         let rep = InputEvent::KeyRepeat {
             keysym: XKB_KEY_TAB,
+            code: 0,
             utf8: None,
             modifiers: Modifiers {
                 ctrl: true,
@@ -3138,6 +3147,7 @@ mod tests {
         assert_eq!(l.state.selected, 7, "a line of six down");
         let rep = InputEvent::KeyRepeat {
             keysym: XKB_KEY_RIGHT,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             serial: 1,
@@ -3364,6 +3374,7 @@ mod tests {
         typed_over(&mut l, "/n a", &cx);
         let repeat = InputEvent::KeyRepeat {
             keysym: XKB_KEY_BACKSPACE,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             serial: 1,

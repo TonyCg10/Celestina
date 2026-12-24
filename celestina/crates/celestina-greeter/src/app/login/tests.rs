@@ -78,6 +78,7 @@ impl Rig {
     fn key_with(&mut self, keysym: u32, utf8: Option<&str>, modifiers: Modifiers) -> Vec<Effect> {
         let ev = InputEvent::Key {
             keysym,
+            code: 0,
             utf8: utf8.map(str::to_owned),
             modifiers,
             pressed: true,
@@ -528,6 +529,7 @@ fn a_release_a_repeat_and_a_modifier_type_nothing() {
     let mut rig = Rig::plain();
     let release = InputEvent::Key {
         keysym: u32::from('a'),
+        code: 0,
         utf8: Some("a".to_owned()),
         modifiers: Modifiers::default(),
         pressed: false,
@@ -536,6 +538,7 @@ fn a_release_a_repeat_and_a_modifier_type_nothing() {
     assert!(rig.login.key(release, rig.now).is_empty());
     let repeat = InputEvent::KeyRepeat {
         keysym: u32::from('a'),
+        code: 0,
         utf8: Some("a".to_owned()),
         modifiers: Modifiers::default(),
         serial: 7,
@@ -565,6 +568,7 @@ fn caps_lock_follows_the_modifiers_of_the_key_events() {
     // A release reports the state too.
     let release = InputEvent::Key {
         keysym: XKB_KEY_CAPS_LOCK,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         pressed: false,

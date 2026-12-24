@@ -1,0 +1,6 @@
+id = "ampliador"
+name = "Ampliador de im\u00e1genes"
+version = "1.0"
+author = "Berilo"
+sites = ["<all_urls>"]
+scripts = ["ampliador.js"]

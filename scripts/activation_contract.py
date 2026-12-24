@@ -52,6 +52,14 @@ ALLOWED_LITERALS = {
         "client of the Magnetita daemon's interface",
     ("celestina-rs/crates/magnetita-client/src/devices.rs", "org.celestina.Mirror1"):
         "the mirror interface Magnetita serves to its daemon, not a name",
+    ("berilo/src/lib.rs", "org.celestina.Berilo"):
+        "Berilo's window app id and icon; Berilo keeps to one window through "
+        "its own Unix socket (threat model T4), not the shared activation",
+    ("berilo/src/lib.rs", "org.celestina.Berilo.desktop"):
+        "Berilo's desktop entry, which `xdg-settings` makes the default browser",
+    ("berilo/pinentry/src/dialog.rs", "org.celestina.Berilo.Pinentry"):
+        "the vault pinentry's window app id; a separate program started by rbw, "
+        "with no bus name",
     ("magnetita/src/app.rs", "org.celestina.Magnetita"):
         "Magnetita's window app id; Magnetita has not adopted the shared "
         "activation (not part of CONV-1-A)",

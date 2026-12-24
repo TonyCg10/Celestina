@@ -136,6 +136,11 @@ pub enum ViewKind {
     /// children take their own hits. It measures nothing: the view sizes the
     /// node.
     PointerArea(PointerSpec),
+    /// A node that paints nothing and takes the pointer, wheel and keys
+    /// raw: the host hands them to the app (`Tree::raw_area_at`,
+    /// `Tree::focused_raw_area`) instead of mapping them to controls. Its
+    /// children (a picture) lay out as a row's.
+    RawArea,
 }
 
 /// One shape of a [`ViewKind::Draw`] and the ink it is painted in.
@@ -834,6 +839,14 @@ pub fn pointer_area(key: Key, spec: PointerSpec) -> View {
     let focusable = spec.focusable;
     let mut v = View::new(key, ViewKind::PointerArea(spec)).interactive();
     v.focusable = focusable;
+    v
+}
+
+/// A raw input area ([`ViewKind::RawArea`]): interactive and focusable, so a
+/// press gives it the keyboard. Size it with `.size(w, h)` or `.grow()`.
+pub fn raw_area(key: Key) -> View {
+    let mut v = View::new(key, ViewKind::RawArea).interactive();
+    v.focusable = true;
     v
 }
 

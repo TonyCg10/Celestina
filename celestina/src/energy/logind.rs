@@ -54,6 +54,10 @@ pub const LOGIND_NAME: &str = "org.freedesktop.login1";
 pub const LOGIND_PATH: &str = "/org/freedesktop/login1";
 /// The manager interface.
 pub const MANAGER_INTERFACE: &str = "org.freedesktop.login1.Manager";
+/// The calling process's own session, as logind resolves it.
+pub const SESSION_AUTO_PATH: &str = "/org/freedesktop/login1/session/auto";
+/// The interface of a logind session object.
+pub const SESSION_INTERFACE: &str = "org.freedesktop.login1.Session";
 
 /// What the caffeine inhibitor blocks: idling, and only idling. Not `sleep`:
 /// that would also refuse a suspend the person asks for by hand (ADR 0025).
@@ -266,6 +270,8 @@ enum Request {
     Caffeine(bool),
     Power(PowerAction),
     Suspend(LockedProof),
+    /// The session lock's hint for other apps (threat model D4).
+    Hint(bool),
 }
 
 /// The way into the worker: queues a request, never waits for it.
@@ -308,6 +314,16 @@ impl LogindHandle {
     /// proof is dropped with the request.
     pub fn suspend(&self, proof: LockedProof) -> Result<(), RequestError> {
         self.send(Request::Suspend(proof))
+    }
+
+    /// Asks for this session's `LockedHint` to be set (`true`) or cleared.
+    /// Nothing is published for it: the lock never waits on the answer.
+    ///
+    /// # Errors
+    ///
+    /// [`RequestError`] when the queue is full or the worker has stopped.
+    pub fn locked_hint(&self, locked: bool) -> Result<(), RequestError> {
+        self.send(Request::Hint(locked))
     }
 
     fn send(&self, request: Request) -> Result<(), RequestError> {
@@ -358,6 +374,10 @@ fn run(
             }
             Ok(Request::Suspend(proof)) => {
                 LogindEvent::Power(PowerAction::Suspend, logind.suspend(&proof, shutdown))
+            }
+            Ok(Request::Hint(locked)) => {
+                logind.locked_hint(locked);
+                continue;
             }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
@@ -504,6 +524,36 @@ impl Logind {
                 Outcome::Done
             }
             Err(err) => failure(&err),
+        }
+    }
+
+    /// `SetLockedHint` on the caller's own session (`session/auto`); logind
+    /// lets a session's owner set it without asking anyone. A failure is
+    /// only logged.
+    fn locked_hint(&mut self, locked: bool) {
+        const METHOD: &str = "SetLockedHint";
+        let reply = self.connection().and_then(|connection| {
+            connection
+                .call_method(
+                    Some(LOGIND_NAME),
+                    SESSION_AUTO_PATH,
+                    Some(SESSION_INTERFACE),
+                    METHOD,
+                    &(locked,),
+                )
+                .map_err(|source| LogindError::Call {
+                    method: METHOD,
+                    source: Box::new(source),
+                })
+        });
+        match reply {
+            Ok(_) => tracing::info!(locked, "logind: locked hint set"),
+            Err(err) => {
+                if err.connection_broken() {
+                    self.connection = None;
+                }
+                tracing::warn!(error = %crate::error_chain(&err), locked, "logind: the locked hint was not set");
+            }
         }
     }
 
@@ -687,6 +737,21 @@ mod tests {
         }
     }
 
+    /// The caller's session object (`session/auto`).
+    struct FakeSession {
+        calls: Calls,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.login1.Session")]
+    impl FakeSession {
+        fn set_locked_hint(&self, locked: bool) {
+            self.calls
+                .lock()
+                .expect("calls lock")
+                .push(format!("SetLockedHint {locked}"));
+        }
+    }
+
     /// How the fake answers.
     struct Fake {
         can: &'static str,
@@ -737,6 +802,13 @@ mod tests {
                     .name(LOGIND_NAME)
                     .expect("the name is valid")
                     .serve_at(LOGIND_PATH, manager)
+                    .expect("the path is valid")
+                    .serve_at(
+                        SESSION_AUTO_PATH,
+                        FakeSession {
+                            calls: Arc::clone(&calls),
+                        },
+                    )
                     .expect("the path is valid")
                     .build()
                     .expect("the fake logind starts")
@@ -851,6 +923,39 @@ mod tests {
         assert_eq!(fixture.next(), LogindEvent::Caffeine(Caffeine::Released));
         assert!(closed.recv_timeout(WAIT).is_ok(), "the release closes it");
         assert_eq!(fixture.calls().len(), 1, "releasing calls nothing");
+    }
+
+    #[test]
+    fn locked_hint_is_set_on_the_own_session_and_publishes_nothing() {
+        let Some(fixture) = Fixture::start("hint", YES, false) else {
+            return;
+        };
+        fixture.handle().locked_hint(true).expect("queued");
+        fixture.handle().locked_hint(false).expect("queued");
+        // A later request is answered: the hints went first, unpublished.
+        fixture.handle().caffeine(true).expect("queued");
+        assert_eq!(fixture.next(), LogindEvent::Caffeine(Caffeine::Held));
+        assert_eq!(
+            fixture.calls(),
+            [
+                "SetLockedHint true".to_owned(),
+                "SetLockedHint false".to_owned(),
+                inhibit_call()
+            ]
+        );
+    }
+
+    #[test]
+    fn locked_hint_without_logind_blocks_nothing() {
+        let Some(fixture) = Fixture::start("hint-absent", None, false) else {
+            return;
+        };
+        fixture.handle().locked_hint(true).expect("queued");
+        fixture.handle().caffeine(true).expect("queued");
+        assert!(matches!(
+            fixture.next(),
+            LogindEvent::Caffeine(Caffeine::Unavailable(_))
+        ));
     }
 
     #[test]

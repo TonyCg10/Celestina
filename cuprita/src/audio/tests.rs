@@ -240,6 +240,7 @@ fn shown_texts(page: &Page) -> Vec<String> {
 fn key_event(keysym: u32, shift: bool) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: None,
         modifiers: Modifiers {
             shift,

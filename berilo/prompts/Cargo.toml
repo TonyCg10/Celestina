@@ -1,0 +1,19 @@
+# Berilo's permission and dialog decisions as their own package: pure state, kept apart so the browser crate stays under the crate size cap.
+[package]
+name = "berilo-prompts"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "What Berilo answers to the engine's held requests"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+berilo-engine = { path = "../engine" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.5"
+url = "2.5.9"

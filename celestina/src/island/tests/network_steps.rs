@@ -113,6 +113,7 @@ pub(super) fn click(island: &mut Island, key: Key, t: Instant) -> Vec<IslandActi
 fn typed(c: char) -> InputEvent {
     InputEvent::Key {
         keysym: u32::from(c),
+        code: 0,
         utf8: Some(c.to_string()),
         modifiers: celestina_wayland::Modifiers::default(),
         pressed: true,
@@ -129,6 +130,7 @@ pub(super) fn type_text(island: &mut Island, text: &str, t: Instant) {
 fn shift_tab() -> InputEvent {
     InputEvent::Key {
         keysym: ISO_LEFT_TAB,
+        code: 0,
         utf8: None,
         modifiers: celestina_wayland::Modifiers {
             shift: true,
@@ -1064,6 +1066,7 @@ fn focus_loss_wipes_the_secret_and_the_dots_vanish() {
 fn ctrl(c: char) -> InputEvent {
     InputEvent::Key {
         keysym: u32::from(c),
+        code: 0,
         utf8: Some(char::from(c as u8 & 0x1f).to_string()),
         modifiers: celestina_wayland::Modifiers {
             ctrl: true,

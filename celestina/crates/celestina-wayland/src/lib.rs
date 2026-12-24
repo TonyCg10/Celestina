@@ -25,6 +25,8 @@ pub mod blur;
 #[cfg(feature = "gl")]
 mod data_device;
 #[cfg(feature = "gl")]
+pub mod dmabuf;
+#[cfg(feature = "gl")]
 mod dnd;
 #[cfg(feature = "gl")]
 mod drop_target;

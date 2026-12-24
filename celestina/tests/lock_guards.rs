@@ -180,7 +180,17 @@ fn t_g1_no_subscription_to_logind_lock_or_unlock_signals() {
     rust_files(&manifest().join("src/energy"), &mut files);
     assert!(files.len() > 5);
     for path in files {
-        let text = production(&path);
+        let mut text = production(&path);
+        // D4 (Berilo's threat model): the lock *sets* the hint through one
+        // method call in logind.rs; reading or watching it stays banned.
+        if name(&path) == "logind.rs" {
+            assert_eq!(
+                text.matches("\"SetLockedHint\"").count(),
+                1,
+                "one SetLockedHint call"
+            );
+            text = text.replace("\"SetLockedHint\"", "");
+        }
         for banned in ["\"Lock\"", "\"Unlock\"", "LockedHint", "loginctl"] {
             assert!(
                 !text.contains(banned),

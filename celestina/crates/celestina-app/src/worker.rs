@@ -1,10 +1,4 @@
 //! Workers: the host-free part is in `celestina-app-kit`; this crate's
-//! `Sender` posts through it.
+//! `Sender` posts through it (impl in `celestina-app-contract`).
 
 pub use celestina_app_kit::worker::*;
-
-impl<M: Send + 'static> Poster<M> for crate::Sender<M> {
-    fn post(&self, message: M) -> bool {
-        self.send(message).is_ok()
-    }
-}

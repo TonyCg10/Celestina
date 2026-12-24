@@ -340,6 +340,7 @@ fn a_menu_open_as_the_modal_opens_closes_without_a_pick() {
     for keysym in [XKB_KEY_DOWN, XKB_KEY_RETURN] {
         let key = InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,

@@ -330,6 +330,7 @@ fn lay_out(host: &mut Host<Probe>) -> bool {
 fn key(keysym: u32, utf8: Option<&str>, modifiers: Modifiers) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: utf8.map(str::to_owned),
         modifiers,
         pressed: true,

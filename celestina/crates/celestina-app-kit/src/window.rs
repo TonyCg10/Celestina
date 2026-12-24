@@ -68,3 +68,37 @@ pub enum RawInput {
         pressed: bool,
     },
 }
+
+/// Input on a raw page area of the main window (`App::area_input`), as the
+/// compositor sent it; coordinates are logical px from the area's top left.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AreaInput {
+    /// Over the area, or (captured) wherever the pointer is while a button
+    /// pressed on it stays down; `Leave` when it left with none held.
+    Pointer { x: f32, y: f32, phase: PointerPhase },
+    /// A press or release of the Linux button code `button`. A release
+    /// outside the area still reaches it, with coordinates outside its size.
+    Button {
+        button: u32,
+        pressed: bool,
+        x: f32,
+        y: f32,
+    },
+    /// A wheel or touchpad scroll, in logical px.
+    Wheel { dx: f32, dy: f32, x: f32, y: f32 },
+    /// A key of the focused area, repeats included. `keysym` is the xkb
+    /// keysym, `code` the evdev keycode, `text` what the key types.
+    Key {
+        keysym: u32,
+        code: u32,
+        text: Option<String>,
+        mods: celestina_wayland::Modifiers,
+        pressed: bool,
+        repeat: bool,
+    },
+    /// Text the input method committed.
+    Text(String),
+    /// The area gained (`true`) or lost the keyboard focus, including when
+    /// the window's own keyboard focus left or came back.
+    Focus(bool),
+}

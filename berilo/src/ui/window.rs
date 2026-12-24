@@ -1,0 +1,150 @@
+//! The whole window: sidebar (or the compact overlay), the page plate with the profile's line, popovers, the undo notice and the dialog.
+
+use berilo_core::{Profile, SidebarMode};
+use celestina_app::{
+    controls::{button, ButtonKind},
+    Key, ViewCx,
+};
+use celestina_paint::{Role, Weight};
+use celestina_ui::{view, DrawPart, DrawShape, View};
+
+use super::{
+    address, centred, compact, k_notice, k_undo, line, profile_ink, profile_menu,
+    sidebar::{popover_origin, sidebar},
+    space_dialog, spaces, suggestions, Popover, Ui, POPOVER_RADIUS, PROFILE_LINE,
+};
+use crate::copy;
+
+/// Gap around the page plate (preview); token candidate.
+pub const PAGE_INSET: f32 = 8.0;
+/// The gap in compact mode, where the sidebar does not share the row.
+pub const PAGE_INSET_COMPACT: f32 = 12.0;
+/// Page plate corner radius (preview); token candidate.
+pub const PAGE_RADIUS: f32 = 20.0;
+
+/// `page` inside its plate: rounded, with the profile's colour as a line on
+/// the inner left edge.
+pub fn page_plate(profile: &Profile, page: View) -> View {
+    let line = view::draw(
+        Key::named("profile-line"),
+        vec![DrawPart {
+            shape: DrawShape::Plate {
+                radius: PROFILE_LINE / 2.0,
+            },
+            ink: profile_ink(&profile.colour),
+        }],
+    )
+    .width(PROFILE_LINE);
+    view::row(Key::named("page-frame"))
+        .grow()
+        .radius(PAGE_RADIUS)
+        .clip()
+        .child(line)
+        .child(page)
+}
+
+/// The window's view; `page` is the engine's area.
+pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
+    let compact = ui.mode == SidebarMode::Compact;
+    let inset = if compact {
+        PAGE_INSET_COMPACT
+    } else {
+        PAGE_INSET
+    };
+    let mut root = view::row(Key::named("window")).grow();
+    if !compact {
+        root = root.child(sidebar(ui, profile, cx));
+    }
+    let page = super::settings::page(ui, cx).unwrap_or(page);
+    root = root.child(
+        view::col(Key::named("page-plate"))
+            .grow()
+            .padding(inset)
+            .child(page_plate(profile, page)),
+    );
+    if compact {
+        if let Some(overlay) = compact::overlay(ui, profile, cx) {
+            root = root.child(overlay);
+        }
+    }
+    match ui.popover {
+        Some(Popover::Spaces) => {
+            root = root.child(spaces::list_popover(
+                ui,
+                profile,
+                cx,
+                popover_origin(profile, true),
+            ));
+        }
+        Some(Popover::Profiles) => {
+            root = root.child(profile_menu::picker(ui, cx, popover_origin(profile, false)));
+        }
+        None => {}
+    }
+    if ui.suggestions_open() {
+        root = root.child(suggestions::card(
+            ui.address().items(),
+            ui.address().selected(),
+            address::card_origin(),
+            cx,
+        ));
+    }
+    if let Some(panel) = super::panels::overlay(ui, cx) {
+        root = root.child(panel);
+    }
+    if let Some(sheet) = super::sheets::overlay(ui, cx) {
+        root = root.child(sheet);
+    }
+    if let Some(slept) = &ui.slept {
+        root = root.child(undo_notice(slept.tabs.len(), cx, cx.size.1));
+    }
+    if ui.safety.dim {
+        // Over everything, sidebar included: a page cannot draw here.
+        root = root.child(
+            view::row(Key::named("vault-dim"))
+                .fill(Role::Scrim)
+                .absolute(0.0, 0.0)
+                .width(cx.size.0)
+                .height(cx.size.1),
+        );
+    }
+    root
+}
+
+/// The "tabs slept" notice with its undo button, at the lower left for 5 s.
+fn undo_notice(count: usize, cx: &ViewCx<'_>, height: f32) -> View {
+    centred(view::row(k_notice()))
+        .fill(Role::Card)
+        .glass_plate()
+        .radius(POPOVER_RADIUS)
+        .padding_xy(14.0, 8.0)
+        .gap(10.0)
+        .absolute(20.0, (height - 64.0).max(0.0))
+        .fades_in()
+        .child(super::glyph(
+            Key::named("notice-icon"),
+            "moon",
+            18.0,
+            Role::TextHi,
+        ))
+        .child(line(
+            Key::named("notice-text"),
+            &copy::slept_notice(count),
+            220.0,
+            cx.theme.type_scale.row_secondary,
+            Weight::Regular,
+            Role::TextHi,
+        ))
+        .child(button(k_undo(), copy::UNDO, ButtonKind::Normal, true, cx))
+}
+
+/// The dialog to show over the window, if one is open.
+pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
+    if let Some(card) = &ui.import {
+        return Some(super::import::view(card, cx));
+    }
+    if let Some(sheet) = super::settings::modal(ui, cx) {
+        return Some(sheet);
+    }
+    ui.dialog.as_ref().map(|d| space_dialog::view(d, cx))
+}

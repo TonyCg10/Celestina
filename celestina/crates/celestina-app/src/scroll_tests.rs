@@ -103,6 +103,7 @@ fn frame(host: &mut Host<Probe>) -> bool {
 fn tab(host: &mut Host<Probe>) {
     let ev = InputEvent::Key {
         keysym: XKB_KEY_TAB,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         pressed: true,

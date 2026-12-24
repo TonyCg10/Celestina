@@ -117,6 +117,7 @@ fn unfold_row(island: &mut Island, id: u64, t: Instant) -> Instant {
 fn shift_f10() -> InputEvent {
     InputEvent::Key {
         keysym: XKB_KEY_F10,
+        code: 0,
         utf8: None,
         modifiers: celestina_wayland::Modifiers {
             shift: true,

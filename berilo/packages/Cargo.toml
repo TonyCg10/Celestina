@@ -1,0 +1,21 @@
+# Berilo's script packages as their own package: house packages built in, kept apart so the browser crate stays under the crate size cap.
+[package]
+name = "berilo-packages"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's script packages at run time"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.5"
+url = "2.5.9"
+
+[dev-dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }

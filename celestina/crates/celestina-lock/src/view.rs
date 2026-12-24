@@ -2173,6 +2173,7 @@ mod tests {
                     output: OutputId(1),
                     event: InputEvent::Key {
                         keysym,
+                        code: 0,
                         utf8: text.map(str::to_owned),
                         modifiers: Modifiers::default(),
                         pressed: true,

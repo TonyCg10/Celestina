@@ -113,6 +113,7 @@ mod tests {
     fn key(c: char) -> InputEvent {
         InputEvent::Key {
             keysym: u32::from(c),
+            code: 0,
             utf8: Some(c.to_string()),
             modifiers: Modifiers::default(),
             pressed: true,

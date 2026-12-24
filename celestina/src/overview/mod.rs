@@ -527,6 +527,7 @@ mod tests {
     fn key(keysym: u32) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,
@@ -616,6 +617,7 @@ mod tests {
         ] {
             let ev = InputEvent::KeyRepeat {
                 keysym,
+                code: 0,
                 utf8: None,
                 modifiers: Modifiers::default(),
                 serial: 1,

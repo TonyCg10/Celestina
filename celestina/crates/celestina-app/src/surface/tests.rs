@@ -61,6 +61,7 @@ fn column(rows: impl IntoIterator<Item = View>) -> View {
 fn key_event(keysym: u32, modifiers: Modifiers) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: None,
         modifiers,
         pressed: true,

@@ -1,0 +1,32 @@
+//! Berilo: the suite's browser, CEF off-screen under a native interface on
+//! `celestina-app`. Product copy is in [`copy`].
+#![forbid(unsafe_code)]
+
+/// Berilo's freedesktop ID: Wayland `app_id`, icon and notification icon.
+pub const APP_ID: &str = "org.celestina.Berilo";
+/// The desktop entry made the default browser.
+pub const DESKTOP_ENTRY: &str = "org.celestina.Berilo.desktop";
+
+pub mod args;
+pub use berilo_blocker as blocker;
+pub use berilo_bridge as bridge;
+pub mod clipboard;
+pub mod copy;
+pub use berilo_downloads as downloads;
+pub mod guard;
+pub mod host;
+pub mod instance;
+pub mod modules;
+pub mod notify;
+pub use berilo_packages as packages;
+pub mod page_input;
+pub mod print;
+pub use berilo_prompts as prompts;
+pub use berilo_share as screenshare;
+pub mod session_io;
+pub mod settings_io;
+pub mod shield;
+pub mod tabs;
+pub mod ui;
+pub mod vault;
+pub mod window;

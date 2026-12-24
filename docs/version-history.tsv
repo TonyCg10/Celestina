@@ -392,3 +392,4 @@ celestina	1.83.0	milestone	CEL-I-066	Replace the shell's text and icon buttons w
 celestina	1.84.0	milestone	CEL-I-067	Move the glyphs of the bar's volume, Wi-Fi, Bluetooth and bell pieces when their state changes
 celestina	1.85.0	milestone	CEL-I-068	Replace the shell's password and name fields with the suite's 34 px field box: the connection step, the polkit answer field and the keyring password fields draw one bullet per character, a 2 px focus line and the error under the box, and take nothing while a prompt checks; the secret, its wipe, the keys and PAM do not change (unit SC5 of [the shell controls plan](../../../../docs/superpowers/plans/2026-12-11-shell-controls-plan.md), variant V2 of the approved preview, [ADR 0016](../../../../docs/decisions/0016-the-shell-uses-the-suite-controls.md))
 pirita	0.1.0	baseline	PIR-1	Adopt the Pirita Cargo version as the verified baseline
+berilo	0.1.0	baseline	BER-1	Adopt the Berilo Cargo version as the verified baseline

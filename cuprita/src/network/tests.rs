@@ -284,6 +284,7 @@ impl Bench {
             for c in text.chars() {
                 input.type_key(InputEvent::Key {
                     keysym: u32::from(c),
+                    code: 0,
                     utf8: Some(c.to_string()),
                     modifiers: Modifiers::default(),
                     pressed: true,

@@ -294,6 +294,7 @@ mod tests {
     fn key_of(keysym: u32) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,
@@ -304,6 +305,7 @@ mod tests {
     fn repeat_of(keysym: u32) -> InputEvent {
         InputEvent::KeyRepeat {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             serial: 3,

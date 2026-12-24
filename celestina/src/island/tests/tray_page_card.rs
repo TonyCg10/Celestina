@@ -57,6 +57,7 @@ fn with_submenu() -> MenuTree {
 fn key(keysym: u32) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: None,
         modifiers: celestina_wayland::Modifiers::default(),
         pressed: true,

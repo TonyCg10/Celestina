@@ -19,19 +19,11 @@ use celestina_settings::{
 };
 
 use crate::app::HostMessage;
+pub(crate) use crate::app::Reading;
 
 /// The bound `celestina-settings` reads the appearance file with: a larger
 /// file is one it refuses.
 const READ_LIMIT: u64 = 64 * 1024;
-
-/// What the follower made of the file.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Reading {
-    /// The file's values, or the defaults for a file that does not exist.
-    Read(Look),
-    /// The file exists and cannot be read as text: keep the last values.
-    Unreadable,
-}
 
 /// What `value`, delivered by `celestina_settings::follow`, is worth given
 /// what reading the file answered: the defaults of a file that cannot be

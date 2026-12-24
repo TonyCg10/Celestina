@@ -1354,6 +1354,7 @@ mod tests {
         }
         let down = InputEvent::Key {
             keysym: 0xff54,
+            code: 0,
             utf8: None,
             modifiers: celestina_wayland::Modifiers::default(),
             pressed: true,

@@ -279,9 +279,11 @@ pub(crate) fn menu_events(
             utf8,
             modifiers,
             serial,
+            ..
         } => {
             let tab = InputEvent::Key {
                 keysym: XKB_KEY_TAB,
+                code: 0,
                 utf8: utf8.clone(),
                 modifiers: celestina_wayland::Modifiers {
                     shift: *keysym == XKB_KEY_UP,
@@ -348,6 +350,7 @@ impl MenuCore {
             &mut self.tree,
             &InputEvent::Key {
                 keysym: XKB_KEY_TAB,
+                code: 0,
                 utf8: None,
                 modifiers: celestina_wayland::Modifiers::default(),
                 pressed: true,
@@ -520,6 +523,7 @@ mod tests {
     fn key(keysym: u32) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,
@@ -639,6 +643,7 @@ mod tests {
     fn a_repeated_arrow_keeps_moving_the_focus_and_other_repeats_do_nothing() {
         let repeat = |keysym| InputEvent::KeyRepeat {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             serial: 1,

@@ -282,6 +282,7 @@ impl<A: App> Bench<A> {
     pub(crate) fn menu_key(&mut self, keysym: u32) {
         self.menu_input(InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,
@@ -464,6 +465,7 @@ impl<A: App> Bench<A> {
     pub(crate) fn key_with(&mut self, keysym: u32, utf8: Option<&str>, modifiers: Modifiers) {
         self.input(InputEvent::Key {
             keysym,
+            code: 0,
             utf8: utf8.map(str::to_owned),
             modifiers,
             pressed: true,

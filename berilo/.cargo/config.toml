@@ -1,0 +1,4 @@
+# cef-dll-sys reads CEF_PATH: the folder holds only archive.json, the include
+# symlink and empty locales, because libcef.so comes from /usr/lib/cef.
+[env]
+CEF_PATH = { value = "engine/cef-sistema", relative = true }

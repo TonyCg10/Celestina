@@ -121,9 +121,13 @@ Set in `OnBeforeCommandLineProcessing` for the browser process. Every name below
 | `no-pings` | No hyperlink auditing |
 | `no-proxy-server` | Proxy variables of the environment are ignored |
 | `disable-features=OptimizationHints,MediaRouter,DialMediaRouteProvider,Translate,SegmentationPlatform,HistoryEmbeddings,Prerender2,PushMessaging` | Services that fetch or load without the person asking |
+| `disable-features=…,NetworkTimeServiceQuerying,PreconnectToSearch,LoadingPredictorPrefetch,LoadingPredictorUseOptimizationGuide,AimEnabled,AimServerEligibilityEnabled,AimServerRequestOnStartupEnabled,TranslateRankerQuery,TranslateRankerEnforcement` (same switch) | Found by `idle_makes_no_network_request` on CEF 158: `clients2.google.com/time`, `www.google.com/async/folae` (AI Mode eligibility) and the translate ranker model on `www.gstatic.com`, all from an idle `about:blank` |
 
 Preferences set on each profile's request context. Every name exists as a string in the same library; a
-name this CEF refuses is a start failure (`prefs_all_accepted`).
+name this CEF refuses is a start failure (`prefs_all_accepted`). Measured on CEF 158: a few live in the
+global (local state) manager, not the profile's, and are set there; `enable_a_ping` is fixed and passes
+only because it already reads false; `background_mode.enabled` is not registered at all (CEF has no
+background mode) and is the one name allowed to be absent.
 
 | Value | Preferences |
 |---|---|
@@ -142,7 +146,8 @@ child's command line: `no-sandbox`, `disable-gpu-sandbox`, `disable-seccomp-filt
 `remote-debugging-pipe`, `remote-allow-origins`, `enable-automation`, `load-extension`,
 `disable-popup-blocking`, `enable-logging`, `log-file`, `js-flags`, `host-resolver-rules`,
 `proxy-server`, `user-data-dir`, `test-type`, `disable-ipc-flooding-protection`,
-`explicitly-allowed-ports`, `auto-open-devtools-for-tabs`. The test harness may pass
+`explicitly-allowed-ports`, `auto-open-devtools-for-tabs`. Chromium itself gives its helpers
+`--user-data-dir` set to CEF's root; that exact word is not counted. The test harness may pass
 `host-resolver-rules`, `ignore-certificate-errors-spki-list` and the two `use-fake-` switches from the
 test binary only; the builder of production switches has no path that adds them.
 
@@ -609,7 +614,8 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
   navigated, gets no page script, no package, no vault key, no bridge message is accepted from it, and a
   link clicked in it opens in an ordinary tab. It closes with the inspected tab.
 - `no_remote_debugging` checks, before and after opening DevTools: no listening socket in any process of
-  the tree, no `remote-debugging` in any command line, no `DevToolsActivePort`. The idle network test of
+  the tree except Chromium's process singleton (`SingletonSocket`, always opened beside the root; what
+  arrives on it is dropped by `on_already_running_app_relaunch`, `singleton_relaunch_opens_nothing`), no `remote-debugging` in any command line, no `DevToolsActivePort`. The idle network test of
   4.2 runs with DevTools open.
 
 ### 8.2 Files Berilo reads

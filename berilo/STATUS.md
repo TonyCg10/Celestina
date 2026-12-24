@@ -1,0 +1,21 @@
+# Berilo status
+
+- **Updated:** 2026-12-24
+- **Implementation:** `BER-1` (plan chunks 1–22) on branch `unit/suite/BER-1`;
+  evidence [2026-12-20-ber-1.md](../docs/evidence/2026-12-20-ber-1.md).
+- **Author validation:** none yet; nobody has run Berilo. Rows `VAL-BER-1-*` in
+  [VALIDATION.md](VALIDATION.md).
+- **Known gaps:** the evidence's Limits: file upload and HTTP auth, DevTools,
+  `mlock`, vault search and save, package storage and link install, split view
+  control, fullscreen notice.
+
+## Current checkout truth
+
+- Packages `berilo` (library and binary), `berilo-engine` (system CEF,
+  off-screen), `berilo-pinentry` and the pure crate `berilo-core`.
+- Command line: `[URL...]`, `--perfil ID` (`[a-z0-9-]`, up to 32),
+  `--ventana-nueva`, `--exit-after`, `--metrics`.
+- The vault needs the suite's `rbw` under `/usr/lib/berilo/` and
+  `berilo-pinentry` under `/usr/bin/`.
+- `python3 scripts/session-checks.py berilo` runs the CEF and vault security
+  harnesses (`berilo/scripts/security-harness.sh`).

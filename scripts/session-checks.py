@@ -71,6 +71,19 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
         ("cargo", "test", "--workspace", "--locked"),
     ),
+    # The browser, its engine and its pinentry are one workspace. `fmt` names
+    # them: `--all` would also rewrite the path crates with the wrong config.
+    # The security harness (CEF and the vault against a local Vaultwarden)
+    # is part of the battery (plan chunk 20).
+    "berilo": (
+        ("cargo", "fmt", "-p", "berilo", "-p", "berilo-engine", "-p", "berilo-pinentry",
+         "-p", "berilo-blocker", "-p", "berilo-bridge", "-p", "berilo-downloads",
+         "-p", "berilo-packages", "-p", "berilo-prompts", "-p", "berilo-share",
+         "--", "--check"),
+        ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
+        ("cargo", "test", "--workspace", "--locked"),
+        ("scripts/security-harness.sh",),
+    ),
     # The window, the `model` and the `parts` packages, so `--workspace`.
     "siderita": (
         ("cargo", "fmt", "--all", "--", "--check"),

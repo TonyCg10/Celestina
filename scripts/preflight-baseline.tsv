@@ -3,6 +3,7 @@
 root-agents	16384
 calcita	40960
 pirita	40960
+berilo	40960
 celestina	40960
 celestina-rs	40960
 celestina-style	40960

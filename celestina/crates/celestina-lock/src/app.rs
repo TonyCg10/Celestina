@@ -193,6 +193,7 @@ impl<P: Presenter + 'static> LockShell for LockApp<P> {
                 for (keysym, text) in [(0x78, Some("x")), (0xff0d, None)] {
                     let event = InputEvent::Key {
                         keysym,
+                        code: 0,
                         utf8: text.map(str::to_owned),
                         modifiers: celestina_wayland::Modifiers::default(),
                         pressed: true,

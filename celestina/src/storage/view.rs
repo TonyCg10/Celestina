@@ -1186,6 +1186,7 @@ mod tests {
         );
         let escape = InputEvent::Key {
             keysym: ESCAPE,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,

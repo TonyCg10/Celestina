@@ -489,6 +489,7 @@ fn delete_in_the_search_field_edits_text() {
     assert!(interaction.focus_key(&mut tree, field_key));
     let press = |keysym: u32, utf8: Option<&str>, shift: bool| InputEvent::Key {
         keysym,
+        code: 0,
         utf8: utf8.map(str::to_owned),
         modifiers: Modifiers {
             shift,

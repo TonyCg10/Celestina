@@ -474,6 +474,7 @@ impl Fx {
         let card = self.card();
         let ev = InputEvent::Key {
             keysym,
+            code: 0,
             utf8: text.map(str::to_owned),
             modifiers: Modifiers::default(),
             pressed: true,
@@ -1689,6 +1690,7 @@ fn a_repeated_key_reaches_nothing() {
     ] {
         let ev = InputEvent::KeyRepeat {
             keysym,
+            code: 0,
             utf8: text.map(str::to_owned),
             modifiers: Modifiers::default(),
             serial: 12,
@@ -2026,6 +2028,7 @@ fn settled_line_share(fx: &mut Fx, ms: u64) -> f32 {
 fn ctrl_key(serial: u32, c: char) -> InputEvent {
     InputEvent::Key {
         keysym: u32::from(c),
+        code: 0,
         utf8: Some(char::from(c as u8 & 0x1f).to_string()),
         modifiers: Modifiers {
             ctrl: true,

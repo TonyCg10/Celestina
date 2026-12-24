@@ -1,0 +1,65 @@
+diff --git a/src/error.rs b/src/error.rs
+index b7789a9..1f378a7 100644
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -86,6 +86,9 @@ pub enum Error {
+     #[error("invalid mac")]
+     InvalidMac,
+ 
++    #[error("kdf parameters below the minimum")]
++    WeakKdf,
++
+     #[error("invalid two factor provider type: {ty}")]
+     InvalidTwoFactorProvider { ty: String },
+ 
+diff --git a/src/identity.rs b/src/identity.rs
+index 96b2eec..a7bb6ff 100644
+--- a/src/identity.rs
++++ b/src/identity.rs
+@@ -2,6 +2,10 @@ use crate::prelude::*;
+ 
+ use sha1::Digest as _;
+ 
++const PBKDF2_MIN: u32 = 600_000;
++const ARGON2_MIN_ITERATIONS: u32 = 2;
++const ARGON2_MIN_MEMORY_MIB: u32 = 16;
++
+ pub struct Identity {
+     pub email: String,
+     pub keys: crate::locked::Keys,
+@@ -21,6 +25,19 @@ impl Identity {
+ 
+         let iterations = std::num::NonZeroU32::new(iterations)
+             .ok_or(Error::Pbkdf2ZeroIterations)?;
++        // Suite patch: refuse KDF parameters below Bitwarden's own
++        // minimums, so a hostile server cannot ask for a cheap hash.
++        let weak = match kdf {
++            crate::api::KdfType::Pbkdf2 => iterations.get() < PBKDF2_MIN,
++            crate::api::KdfType::Argon2id => {
++                iterations.get() < ARGON2_MIN_ITERATIONS
++                    || memory.is_none_or(|m| m < ARGON2_MIN_MEMORY_MIB)
++                    || parallelism.is_none_or(|p| p < 1)
++            }
++        };
++        if weak {
++            return Err(Error::WeakKdf);
++        }
+ 
+         let mut keys = crate::locked::Vec::new();
+         keys.extend(std::iter::repeat_n(0, 64));
+@@ -47,12 +64,12 @@ impl Identity {
+                     argon2::Algorithm::Argon2id,
+                     argon2::Version::V0x13,
+                     argon2::Params::new(
+-                        memory.unwrap() * 1024,
++                        memory.ok_or(Error::WeakKdf)?.saturating_mul(1024),
+                         iterations.get(),
+-                        parallelism.unwrap(),
++                        parallelism.ok_or(Error::WeakKdf)?,
+                         Some(32),
+                     )
+-                    .unwrap(),
++                    .map_err(|_| Error::Argon2)?,
+                 );
+                 argon2::Argon2::hash_password_into(
+                     &argon2_config,

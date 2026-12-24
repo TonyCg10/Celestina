@@ -1,0 +1,303 @@
+//! The saved session file of the data directory: what a start restores and what a save writes (`sesion.json`, 0600).
+
+use std::{
+    collections::BTreeMap,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, MutexGuard,
+    },
+};
+
+use berilo_core::{
+    load_session, save_session, Profile, ProfileId, Session, SidebarMode, Space, SpaceId, Tab,
+    TabId, Window,
+};
+
+pub const SESSION_FILE: &str = "sesion.json";
+
+/// Load-modify-save of the file by two workers (a save and an import) must not
+/// interleave; the value is the newest save ticket written per data directory.
+static FILE_LOCK: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+static TICKETS: AtomicU64 = AtomicU64::new(1);
+
+/// A number for a snapshot just taken: a save with an older one never
+/// overwrites a newer save, whatever order the workers run in.
+pub fn ticket() -> u64 {
+    TICKETS.fetch_add(1, Ordering::Relaxed)
+}
+
+fn locked() -> MutexGuard<'static, BTreeMap<PathBuf, u64>> {
+    FILE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub fn session_path(data: &Path) -> PathBuf {
+    data.join(SESSION_FILE)
+}
+
+/// How the window starts.
+#[derive(Debug)]
+pub struct Start {
+    pub profile: Profile,
+    pub active_tab: Option<TabId>,
+    pub mode: SidebarMode,
+    /// No session file existed: the import screen is offered.
+    pub first_start: bool,
+}
+
+/// Reads and restores the session file; a missing or unreadable file gives
+/// `None`.
+pub fn load(data: &Path) -> Option<Session> {
+    let mut session = load_session(&session_path(data)).ok()?;
+    session.restore();
+    Some(session)
+}
+
+/// What the window starts with: the saved profile `id` (a new empty one when
+/// the file has none) plus `urls`, Berilo's own command line, as new tabs
+/// (web, `about:blank` or `file:`; anything else is dropped); with no tab at
+/// all, one blank.
+pub fn start(data: &Path, id: &str, urls: Vec<String>) -> Start {
+    let urls = urls
+        .iter()
+        .filter_map(|u| crate::ui::address::outside_url(u, true))
+        .collect();
+    let first_start = !session_path(data).exists();
+    let mut start = from_session(load(data), id, urls);
+    start.first_start = first_start;
+    start
+}
+
+pub fn from_session(session: Option<Session>, id: &str, urls: Vec<String>) -> Start {
+    let session = session.unwrap_or_default();
+    let window = session.windows.iter().find(|w| w.profile.0 == id).cloned();
+    let mut profile = session
+        .profiles
+        .into_iter()
+        .find(|p| p.id.0 == id)
+        .unwrap_or_else(|| Profile::new(ProfileId(id.to_owned()), id));
+    if profile.spaces.is_empty() {
+        profile
+            .spaces
+            .push(Space::new(SpaceId(profile.next_space_id().0), ""));
+    }
+    let wanted = window
+        .as_ref()
+        .and_then(|w| w.active_tab)
+        .filter(|t| profile.tab(*t).is_some());
+    let mut opened = None;
+    for url in urls {
+        let tab = profile.next_tab_id();
+        let at = window
+            .as_ref()
+            .and_then(|w| w.active_space)
+            .and_then(|s| profile.spaces.iter().position(|x| x.id == s))
+            .unwrap_or(0);
+        if let Some(space) = profile.spaces.get_mut(at) {
+            space.tabs.push(Tab::new(tab, url));
+            opened.get_or_insert(tab);
+        }
+    }
+    if profile.pinned.is_empty() && profile.spaces.iter().all(|s| s.tabs.is_empty()) {
+        let tab = profile.next_tab_id();
+        if let Some(space) = profile.spaces.first_mut() {
+            space.tabs.push(Tab::new(tab, "about:blank"));
+            opened = Some(tab);
+        }
+    }
+    let in_space = window
+        .as_ref()
+        .and_then(|w| w.active_space)
+        .and_then(|s| profile.space(s))
+        .and_then(|s| s.tabs.first())
+        .map(|t| t.id);
+    let any = profile
+        .spaces
+        .iter()
+        .flat_map(|s| &s.tabs)
+        .chain(&profile.pinned)
+        .map(|t| t.id)
+        .next();
+    Start {
+        active_tab: opened.or(wanted).or(in_space).or(any),
+        mode: window.map_or(SidebarMode::Full, |w| w.sidebar),
+        profile,
+        first_start: false,
+    }
+}
+
+/// The window's entry for the file.
+pub fn window_of(
+    profile: &Profile,
+    space: SpaceId,
+    tab: Option<TabId>,
+    mode: SidebarMode,
+) -> Window {
+    Window {
+        profile: profile.id.clone(),
+        active_space: Some(space),
+        active_tab: tab,
+        sidebar: mode,
+        extra: serde_json::Map::new(),
+    }
+}
+
+/// Puts `profile` and `window` into the file, keeping every other profile
+/// and window; skipped when a newer `ticket` was already written. Blocking:
+/// workers only.
+pub fn save_merged(
+    data: &Path,
+    profile: &Profile,
+    window: &Window,
+    ticket: u64,
+) -> std::io::Result<()> {
+    let mut newest = locked();
+    let last = newest.entry(data.to_path_buf()).or_insert(0);
+    if ticket < *last {
+        return Ok(());
+    }
+    *last = ticket;
+    update_with(data, |session| {
+        match session.profiles.iter_mut().find(|p| p.id == profile.id) {
+            Some(slot) => *slot = profile.clone(),
+            None => session.profiles.push(profile.clone()),
+        }
+        match session
+            .windows
+            .iter_mut()
+            .find(|w| w.profile == window.profile)
+        {
+            Some(slot) => *slot = window.clone(),
+            None => session.windows.push(window.clone()),
+        }
+    })
+}
+
+/// Reads the file (a missing or damaged one counts as empty), applies `change`
+/// and writes it back. Blocking: workers only.
+pub fn update(data: &Path, change: impl FnOnce(&mut Session)) -> std::io::Result<()> {
+    let _guard = locked();
+    update_with(data, change)
+}
+
+fn update_with(data: &Path, change: impl FnOnce(&mut Session)) -> std::io::Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(data)?;
+    let path = session_path(data);
+    let mut session = load_session(&path).unwrap_or_default();
+    change(&mut session);
+    save_session(&path, &session).map_err(std::io::Error::other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    fn temp_dir() -> PathBuf {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "berilo-session-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn model() -> Profile {
+        let mut profile = Profile::new(ProfileId("personal".into()), "personal");
+        let mut space = Space::new(SpaceId(1), "uno");
+        space.tabs.push(Tab::new(TabId(1), "https://a.example/"));
+        space.tabs.push(Tab::new(TabId(2), "file:///etc/passwd"));
+        space.tabs.push(Tab::new(TabId(3), "https://b.example/"));
+        profile.spaces.push(space);
+        profile
+    }
+
+    #[test]
+    fn the_model_round_trips_through_the_file() {
+        let data = temp_dir();
+        let profile = model();
+        let window = window_of(&profile, SpaceId(1), Some(TabId(3)), SidebarMode::Compact);
+        assert!(save_merged(&data, &profile, &window, ticket()).is_ok());
+        let mode = std::fs::metadata(session_path(&data))
+            .map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
+        assert_eq!(mode.ok(), Some(0o600));
+        let start = start(&data, "personal", Vec::new());
+        assert!(!start.first_start);
+        assert_eq!(start.active_tab, Some(TabId(3)));
+        assert_eq!(start.mode, SidebarMode::Compact);
+        let urls: Vec<&str> = start.profile.spaces[0]
+            .tabs
+            .iter()
+            .map(|t| t.url.as_str())
+            .collect();
+        assert_eq!(
+            urls,
+            ["https://a.example/", "https://b.example/"],
+            "a non-web tab does not survive"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn urls_open_after_the_saved_tabs_and_show_first() {
+        let start = from_session(None, "personal", vec!["https://x.example/".into()]);
+        assert!(!start.first_start);
+        assert_eq!(start.profile.spaces[0].tabs.len(), 1);
+        assert_eq!(start.active_tab, Some(TabId(1)));
+    }
+
+    #[test]
+    fn a_corrupt_file_starts_empty() {
+        let data = temp_dir();
+        std::fs::create_dir_all(&data).ok();
+        std::fs::write(session_path(&data), b"{ not json").ok();
+        let start = start(&data, "personal", Vec::new());
+        assert!(
+            !start.first_start,
+            "the file exists, so this is not a first start"
+        );
+        assert_eq!(start.profile.spaces.len(), 1);
+        assert_eq!(start.profile.spaces[0].tabs.len(), 1);
+        assert_eq!(start.profile.spaces[0].tabs[0].url, "about:blank");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn an_older_snapshot_never_overwrites_a_newer_one() {
+        let data = temp_dir();
+        let old = ticket();
+        let new = ticket();
+        let mut profile = model();
+        let window = window_of(&profile, SpaceId(1), None, SidebarMode::Full);
+        profile.name = "new".into();
+        assert!(save_merged(&data, &profile, &window, new).is_ok());
+        profile.name = "old".into();
+        assert!(save_merged(&data, &profile, &window, old).is_ok());
+        assert_eq!(
+            load(&data).and_then(|s| s.profiles.first().map(|p| p.name.clone())),
+            Some("new".to_owned())
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn saving_keeps_the_other_profiles() {
+        let data = temp_dir();
+        let other = Profile::new(ProfileId("trabajo".into()), "trabajo");
+        update(&data, |s| s.profiles.push(other.clone())).ok();
+        let profile = model();
+        let window = window_of(&profile, SpaceId(1), None, SidebarMode::Full);
+        save_merged(&data, &profile, &window, ticket()).ok();
+        let session = load(&data);
+        assert_eq!(session.map(|s| s.profiles.len()), Some(2));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+}

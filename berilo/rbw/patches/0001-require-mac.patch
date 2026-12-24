@@ -1,0 +1,27 @@
+diff --git a/src/cipherstring.rs b/src/cipherstring.rs
+index e42b676..348eb95 100644
+--- a/src/cipherstring.rs
++++ b/src/cipherstring.rs
+@@ -43,7 +43,9 @@ impl CipherString {
+         match ty {
+             2 => {
+                 let parts: Vec<&str> = contents.split('|').collect();
+-                if parts.len() < 2 || parts.len() > 3 {
++                // Suite patch: a type 2 string without its MAC is not
++                // authenticated, and AES-CBC is malleable.
++                if parts.len() != 3 {
+                     return Err(Error::InvalidCipherString {
+                         reason: format!(
+                             "type 2 cipherstring with {} parts",
+@@ -218,7 +220,10 @@ fn decrypt_common_symmetric(
+     ciphertext: &[u8],
+     mac: Option<&[u8]>,
+ ) -> Result<cbc::Decryptor<aes::Aes256>> {
+-    if let Some(mac) = mac {
++    let Some(mac) = mac else {
++        return Err(Error::InvalidMac);
++    };
++    {
+         let mut key =
+             hmac::Hmac::<sha2::Sha256>::new_from_slice(keys.mac_key())
+                 .map_err(|source| Error::CreateHmac { source })?;

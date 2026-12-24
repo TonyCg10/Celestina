@@ -80,6 +80,7 @@ fn laid_out(root: View) -> Tree {
 fn key_event(keysym: u32, utf8: Option<&str>, modifiers: Modifiers) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: utf8.map(str::to_owned),
         modifiers,
         pressed: true,
@@ -229,6 +230,7 @@ fn a_focused_field_consumes_its_editing_keys() {
     // A key release and a Ctrl/Alt chord with text are not edits.
     let release = InputEvent::Key {
         keysym: 0x61,
+        code: 0,
         utf8: Some("a".into()),
         modifiers: Modifiers::default(),
         pressed: false,
@@ -401,6 +403,7 @@ fn an_empty_field_measures_one_line_of_its_style() {
 fn repeat(keysym: u32, utf8: Option<&str>) -> InputEvent {
     InputEvent::KeyRepeat {
         keysym,
+        code: 0,
         utf8: utf8.map(str::to_owned),
         modifiers: Modifiers::default(),
         serial: 1,

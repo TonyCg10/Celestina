@@ -50,6 +50,7 @@ fn page(width: f32, wrap: bool) -> View {
 fn key_event(keysym: u32, utf8: Option<&str>, modifiers: Modifiers) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: utf8.map(str::to_owned),
         modifiers,
         pressed: true,
@@ -303,6 +304,7 @@ fn set_text_keeps_the_controls_of_the_text() {
 fn stale(keysym: u32, pressed: bool, ctrl_before: bool) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: None,
         modifiers: Modifiers {
             ctrl: ctrl_before,

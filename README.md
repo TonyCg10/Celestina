@@ -26,6 +26,7 @@ direction is [docs/VISION.md](docs/VISION.md); current work is
 | [cuprita](cuprita/) | Control centre: network, Bluetooth, audio and appearance | Rust |
 | [calcita](calcita/) | PDF viewer | Rust |
 | [pirita](pirita/) | Windows games and programs outside Steam | Rust |
+| [berilo](berilo/) | Web browser on CEF with a native interface | Rust |
 | [selenita](selenita/) | Screen capture and recording | Rust |
 
 Each project owns a concise README, current STATUS, implementation-only ROADMAP,

@@ -19,6 +19,9 @@ pictures = ["celestina-app-kit/pictures"]
 test-support = ["celestina-app-kit/test-support"]
 
 [dependencies]
+# The app contract, a nested package split off for the crate size cap;
+# re-exported from here.
+celestina-app-contract = { path = "contract" }
 # The host-free parts of the toolkit (top bar, side list, mode and argument
 # helpers, glyphs, motion, the password field's node, the drag watch), split
 # out to keep this crate under the size cap; re-exported from here.

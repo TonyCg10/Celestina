@@ -326,6 +326,7 @@ mod tests {
     fn press(core: &mut CaptureCore, keysym: u32) -> Outcome {
         let ev = InputEvent::Key {
             keysym,
+            code: 0,
             utf8: None,
             modifiers: Modifiers::default(),
             pressed: true,

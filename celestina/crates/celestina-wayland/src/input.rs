@@ -113,6 +113,9 @@ pub enum InputEvent {
     },
     Key {
         keysym: u32,
+        /// The evdev keycode (`wl_keyboard.key` value; sctk's `raw_code` is
+        /// already without the +8 xkb offset). Never shown by `Debug`.
+        code: u32,
         utf8: Option<String>,
         modifiers: Modifiers,
         pressed: bool,
@@ -124,6 +127,8 @@ pub enum InputEvent {
     /// it, so a key that acts on its press acts once.
     KeyRepeat {
         keysym: u32,
+        /// The evdev keycode, as on [`InputEvent::Key`].
+        code: u32,
         utf8: Option<String>,
         modifiers: Modifiers,
         serial: u32,
@@ -284,6 +289,7 @@ impl fmt::Debug for InputEvent {
                 .finish(),
             InputEvent::Key {
                 keysym,
+                code: _,
                 utf8,
                 modifiers,
                 pressed,
@@ -291,6 +297,7 @@ impl fmt::Debug for InputEvent {
             } => debug_key(f, "Key", *keysym, utf8, modifiers, Some(pressed), serial),
             InputEvent::KeyRepeat {
                 keysym,
+                code: _,
                 utf8,
                 modifiers,
                 serial,
@@ -363,6 +370,7 @@ pub(crate) fn key_input(
 ) -> InputEvent {
     InputEvent::Key {
         keysym: event.keysym.raw(),
+        code: event.raw_code,
         utf8: event.utf8,
         modifiers,
         pressed,
@@ -399,6 +407,7 @@ fn debug_key(
 pub(crate) fn key_repeat_input(event: KeyEvent, modifiers: Modifiers, serial: u32) -> InputEvent {
     InputEvent::KeyRepeat {
         keysym: event.keysym.raw(),
+        code: event.raw_code,
         utf8: event.utf8,
         modifiers,
         serial,
@@ -675,6 +684,7 @@ mod tests {
     fn key(keysym: u32, utf8: Option<&str>) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: utf8.map(str::to_owned),
             modifiers: Modifiers::default(),
             pressed: true,
@@ -685,6 +695,7 @@ mod tests {
     fn key_repeat(keysym: u32, utf8: Option<&str>) -> InputEvent {
         InputEvent::KeyRepeat {
             keysym,
+            code: 0,
             utf8: utf8.map(str::to_owned),
             modifiers: Modifiers::default(),
             serial: 4242,
@@ -908,6 +919,7 @@ mod lock_profile_tests {
     fn key(keysym: u32, utf8: Option<&str>) -> InputEvent {
         InputEvent::Key {
             keysym,
+            code: 0,
             utf8: utf8.map(str::to_owned),
             modifiers: Modifiers::default(),
             pressed: true,

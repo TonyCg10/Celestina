@@ -1,0 +1,112 @@
+# Berilo, the suite's browser: CEF drawn off-screen into a native interface on
+# `celestina-app`. This package is its own workspace root with its own lockfile.
+[workspace]
+members = [
+    ".",
+    "engine",
+    "pinentry",
+    "blocker",
+    "bridge",
+    "downloads",
+    "packages",
+    "prompts",
+    "share",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[package]
+name = "berilo"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo, the suite's browser on CEF off-screen with a native interface, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules its tests exercise; the binary only reads its
+# arguments and runs.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "berilo"
+path = "src/main.rs"
+
+[dependencies]
+# The shared command line words (`celestina_app::args`): `--exit-after`,
+# `--metrics`.
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# The view builders and keys the window is described with.
+celestina-ui = { path = "../celestina/crates/celestina-ui" }
+# The icon themes the window paints with.
+celestina-paint = { path = "../celestina/crates/celestina-paint" }
+# The shared GL context frames are imported on (`GlHandle`).
+celestina-wayland = { path = "../celestina/crates/celestina-wayland" }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` builds against.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# Pidfds for the vault's last-resort lock (7.4) and the peer check of the
+# single-instance socket (7.3); the version the engine already locks.
+rustix = { version = "1", features = ["fs", "process", "net"] }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
+# The engine seam (`Engine`, `ViewId`, `EngineEvent`) the tab lifecycle drives.
+berilo-engine = { path = "engine" }
+# Leaf domains kept in their own packages (crate size cap); `src/lib.rs` re-exports
+# each at its old module path.
+berilo-blocker = { path = "blocker" }
+berilo-bridge = { path = "bridge" }
+berilo-downloads = { path = "downloads" }
+berilo-packages = { path = "packages" }
+berilo-prompts = { path = "prompts" }
+berilo-share = { path = "share" }
+# Parses the addresses the bar shows (`url_display` takes a `Url`); the
+# version `berilo-core` locks.
+# Typed `rbw` output and `boveda/vistos.toml` (threat model 7.1, 7.5); the
+# versions berilo-core already locks.
+serde = { version = "1", features = ["derive"] }
+toml = "0.5"
+# Vault secrets are zeroized on drop (threat model 7.7; plan-approved).
+zeroize = "1"
+# Page notifications to org.freedesktop.Notifications; already in the tree
+# through celestina-app, same version and features.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# Bridge config and answers to the page are JSON (plan-approved).
+serde_json = "1"
+url = "2.5.9"
+# The tab, space and profile model the lifecycle updates.
+berilo-core = { path = "../celestina-rs/crates/berilo-core" }
+
+[dev-dependencies]
+# The control surface a view test builds its views through.
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }
+# `DataSession::fake` for the lifecycle tests' fake engine.
+berilo-engine = { path = "engine", features = ["fake-session"] }
+
+[features]
+# The vault harness target (`tests/vault_harness.rs`); adds no code.
+vault-harness = []
+
+# Needs a local Vaultwarden and the suite's rbw build: run on demand
+# (berilo/AGENTS.md, "Security harness").
+[[test]]
+name = "vault_harness"
+harness = false
+required-features = ["vault-harness"]

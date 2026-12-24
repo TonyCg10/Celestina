@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Berilo
+GenericName=Navegador web
+Comment=Navegar por la web
+Exec=berilo %U
+Icon=org.celestina.Berilo
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
+Keywords=navegador;web;internet;berilo;celestina;
+StartupNotify=true
+StartupWMClass=org.celestina.Berilo

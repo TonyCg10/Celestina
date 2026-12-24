@@ -817,6 +817,7 @@ mod tests {
         fn key_event(keysym: u32, text: Option<&str>) -> InputEvent {
             InputEvent::Key {
                 keysym,
+                code: 0,
                 utf8: text.map(str::to_owned),
                 modifiers: Modifiers::default(),
                 pressed: true,
@@ -1281,6 +1282,7 @@ mod tests {
         // A release is not a key press: it neither types nor submits.
         let release = InputEvent::Key {
             keysym: KEY_RETURN,
+            code: 0,
             utf8: Some("\r".to_owned()),
             modifiers: Modifiers::default(),
             pressed: false,
@@ -1559,6 +1561,7 @@ mod tests {
         assert!(!rig.scene().keyboard);
         let caps = InputEvent::Key {
             keysym: 0xffe5,
+            code: 0,
             utf8: None,
             modifiers: Modifiers {
                 caps_lock: true,

@@ -133,6 +133,7 @@ fn an_interactive_drawing_is_clicked_and_activated_but_never_lifted() {
     assert!(released.contains(&UiEvent::Click(key())), "{released:?}");
     let press = |keysym| InputEvent::Key {
         keysym,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         pressed: true,

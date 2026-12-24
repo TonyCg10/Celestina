@@ -1,0 +1,261 @@
+//! Data fetches outside any page (threat model 5.7: filter lists): one GET
+//! with no cookies, no cache and no credentials, a byte cap and a deadline,
+//! answered as `EngineEvent::Fetched`. Runs on CEF's UI thread.
+
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+
+use cef::*;
+
+use super::state;
+use crate::seam::{EngineEvent, FetchError, FetchId};
+
+/// A fetch in flight: its bytes so far and how to stop it.
+pub struct Fetch {
+    url: String,
+    hops: u8,
+    bytes: Vec<u8>,
+    max: usize,
+    deadline: Instant,
+    too_large: bool,
+    request: Option<Urlrequest>,
+}
+
+#[derive(Default)]
+pub struct Fetches {
+    next: u32,
+    live: HashMap<u32, Fetch>,
+}
+
+/// Redirects a fetch follows, each hop checked by [`allowed`].
+const MAX_HOPS: u8 = 5;
+
+/// Whether a fetch may go to (or be redirected to) `url`: https only; the
+/// harness also serves plain http on the loopback address.
+fn allowed(url: &str) -> bool {
+    let Ok(url) = url::Url::parse(url) else {
+        return false;
+    };
+    match url.scheme() {
+        "https" => true,
+        #[cfg(any(test, feature = "harness"))]
+        "http" => matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")),
+        _ => false,
+    }
+}
+
+/// Starts a GET of `url`; the answer comes as `EngineEvent::Fetched`.
+pub fn start(url: &str, max: usize, timeout: Duration) -> FetchId {
+    let id = state::with(|s| {
+        s.fetches.next = s.fetches.next.wrapping_add(1);
+        s.fetches.next
+    })
+    .unwrap_or(0);
+    let fetch_id = FetchId(id);
+    if !allowed(url) {
+        finish(id, Err(FetchError::NotHttps));
+        return fetch_id;
+    }
+    state::with(|s| {
+        s.fetches.live.insert(
+            id,
+            Fetch {
+                url: url.to_owned(),
+                hops: 0,
+                bytes: Vec::new(),
+                max,
+                deadline: Instant::now() + timeout,
+                too_large: false,
+                request: None,
+            },
+        )
+    });
+    send(id, url);
+    fetch_id
+}
+
+/// Sends one hop of fetch `id`. Redirects stop the request: the next hop is
+/// checked and sent here again ([`follow`]).
+fn send(id: u32, url: &str) {
+    let Some(request) = request_create() else {
+        finish(id, Err(FetchError::Failed));
+        return;
+    };
+    request.set_url(Some(&url.into()));
+    request.set_method(Some(&"GET".into()));
+    request.set_flags(
+        (sys::cef_urlrequest_flags_t::UR_FLAG_DISABLE_CACHE.0
+            | sys::cef_urlrequest_flags_t::UR_FLAG_STOP_ON_REDIRECT.0) as _,
+    );
+    let mut client = Fetcher::new(id);
+    let mut request = request;
+    match urlrequest_create(Some(&mut request), Some(&mut client), None) {
+        Some(live) => {
+            state::with(|s| {
+                if let Some(fetch) = s.fetches.live.get_mut(&id) {
+                    fetch.request = Some(live);
+                }
+            });
+        }
+        None => finish(id, Err(FetchError::Failed)),
+    }
+}
+
+/// Stops fetches past their deadline.
+pub fn expire(now: Instant) {
+    let overdue: Vec<u32> = state::with(|s| {
+        s.fetches
+            .live
+            .iter()
+            .filter(|(_, f)| f.deadline <= now)
+            .map(|(id, _)| *id)
+            .collect()
+    })
+    .unwrap_or_default();
+    for id in overdue {
+        let request =
+            state::with(|s| s.fetches.live.get_mut(&id).and_then(|f| f.request.take())).flatten();
+        finish(id, Err(FetchError::TimedOut));
+        if let Some(request) = request {
+            request.cancel();
+        }
+    }
+}
+
+/// Reports the fetch; `on_request_complete` then finds nothing to report.
+fn finish(id: u32, result: Result<Vec<u8>, FetchError>) {
+    state::with(|s| {
+        s.fetches.live.remove(&id);
+        s.events.push(EngineEvent::Fetched {
+            id: FetchId(id),
+            result,
+        });
+    });
+}
+
+wrap_urlrequest_client! {
+    pub struct Fetcher {
+        id: u32,
+    }
+
+    impl UrlrequestClient {
+        fn on_download_data(&self, request: Option<&mut Urlrequest>, data: *const u8, data_length: usize) {
+            if data.is_null() || data_length == 0 {
+                return;
+            }
+            // SAFETY: CEF passes `data_length` readable bytes at `data`, valid
+            // for the duration of this call; they are copied before it ends.
+            let chunk = unsafe { std::slice::from_raw_parts(data, data_length) };
+            let over = state::with(|s| {
+                let fetch = s.fetches.live.get_mut(&self.id)?;
+                if fetch.bytes.len().saturating_add(chunk.len()) > fetch.max {
+                    fetch.too_large = true;
+                    return Some(true);
+                }
+                fetch.bytes.extend_from_slice(chunk);
+                Some(false)
+            })
+            .flatten()
+            .unwrap_or(false);
+            if over {
+                if let Some(request) = request {
+                    request.cancel();
+                }
+            }
+        }
+
+        fn on_request_complete(&self, request: Option<&mut Urlrequest>) {
+            let Some(fetch) = state::with(|s| s.fetches.live.remove(&self.id)).flatten() else {
+                return;
+            };
+            let fetch = match follow(fetch, request.as_deref()) {
+                Ok(next) => {
+                    let url = next.url.clone();
+                    state::with(|s| s.fetches.live.insert(self.id, next));
+                    send(self.id, &url);
+                    return;
+                }
+                Err(fetch) => fetch,
+            };
+            let result = outcome(fetch, request.as_deref());
+            state::with(|s| s.events.push(EngineEvent::Fetched { id: FetchId(self.id), result }));
+        }
+
+        fn auth_credentials(
+            &self,
+            _is_proxy: ::std::os::raw::c_int,
+            _host: Option<&CefString>,
+            _port: ::std::os::raw::c_int,
+            _realm: Option<&CefString>,
+            _scheme: Option<&CefString>,
+            _callback: Option<&mut AuthCallback>,
+        ) -> ::std::os::raw::c_int {
+            0
+        }
+    }
+}
+
+/// The next hop when the answer is a redirect to an allowed address within
+/// `MAX_HOPS`; otherwise the fetch back, for [`outcome`].
+fn follow(fetch: Fetch, request: Option<&Urlrequest>) -> Result<Fetch, Fetch> {
+    let Some(response) = request.and_then(|r| r.response()) else {
+        return Err(fetch);
+    };
+    if !(300..400).contains(&response.status()) {
+        return Err(fetch);
+    }
+    let location = CefString::from(&response.header_by_name(Some(&"Location".into()))).to_string();
+    let next = url::Url::parse(&fetch.url)
+        .and_then(|base| base.join(&location))
+        .map(String::from);
+    match next {
+        Ok(next) if fetch.hops < MAX_HOPS && allowed(&next) && !fetch.too_large => Ok(Fetch {
+            url: next,
+            hops: fetch.hops + 1,
+            bytes: Vec::new(),
+            request: None,
+            ..fetch
+        }),
+        _ => Err(fetch),
+    }
+}
+
+fn outcome(fetch: Fetch, request: Option<&Urlrequest>) -> Result<Vec<u8>, FetchError> {
+    if fetch.too_large {
+        return Err(FetchError::TooLarge);
+    }
+    let Some(request) = request else {
+        return Err(FetchError::Failed);
+    };
+    let Some(response) = request.response() else {
+        return Err(FetchError::Failed);
+    };
+    // A redirect not followed: to a refused address, or one hop too many.
+    if (300..400).contains(&response.status()) {
+        return Err(FetchError::NotHttps);
+    }
+    if request.request_status() != UrlrequestStatus::SUCCESS {
+        return Err(FetchError::Failed);
+    }
+    match response.status() {
+        200 => Ok(fetch.bytes),
+        status => Err(FetchError::Status(u16::try_from(status).unwrap_or(0))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allowed;
+
+    #[test]
+    fn fetches_are_https_or_loopback() {
+        assert!(allowed("https://easylist.to/easylist/easylist.txt"));
+        // Only under `cfg(test)` or the harness feature.
+        assert!(allowed("http://127.0.0.1:8080/list.txt"));
+        assert!(!allowed("http://easylist.to/easylist/easylist.txt"));
+        assert!(!allowed("file:///etc/passwd"));
+        assert!(!allowed("ftp://example.org/list"));
+    }
+}

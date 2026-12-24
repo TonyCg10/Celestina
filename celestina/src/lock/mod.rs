@@ -113,6 +113,10 @@ pub trait Effects {
     fn veil_timer(&self, at: Instant);
     /// Ask the compositor to lift the veil asked for a suspend given up.
     fn veil_in(&self);
+    /// Tell logind whether this session is locked (`SetLockedHint`), so an
+    /// app such as Berilo can lock its vault with it. Queued, never waited
+    /// for: a failure never delays or blocks the lock.
+    fn locked_hint(&self, locked: bool);
 }
 
 struct Inner {
@@ -126,6 +130,9 @@ struct Inner {
     ticking: bool,
     /// The end of the veil wait the timer was last armed for.
     veil_armed: Option<Instant>,
+    /// The `LockedHint` last asked of this run's workers; `None` until the
+    /// first, so a hint a crashed shell left set is cleared.
+    hint: Option<bool>,
 }
 
 /// The lock's side of the shell, on the loop.
@@ -190,6 +197,7 @@ impl LockHandle {
                 workers: false,
                 ticking: false,
                 veil_armed: None,
+                hint: None,
             }),
             next_run: Cell::new(1),
         }
@@ -209,11 +217,7 @@ impl LockHandle {
     /// followed).
     #[must_use]
     pub fn covers(&self) -> Option<bool> {
-        match self.inner.borrow().policy.state() {
-            State::Spawning { .. } | State::Requested { .. } | State::Locked => Some(true),
-            State::Idle | State::Ending { .. } => Some(false),
-            State::Unavailable(_) => None,
-        }
+        covers(self.inner.borrow().policy.state())
     }
 
     /// Brings the workers to what `settings` ask for: the duty on has them,
@@ -230,6 +234,7 @@ impl LockHandle {
                 self.next_run.set(run + 1);
                 inner.run = run;
                 inner.workers = true;
+                inner.hint = None;
                 inner.effects.start(run);
             }
         }
@@ -317,6 +322,21 @@ impl LockHandle {
                 inner.effects.veil_timer(at);
             }
         }
+        // The hint follows `covers`: set from the spawn (the earliest the
+        // session counts as locking), cleared at the unlock.
+        let covered = covers(inner.policy.state());
+        if inner.workers && covered.is_some() && covered != inner.hint {
+            inner.hint = covered;
+            inner.effects.locked_hint(covered == Some(true));
+        }
+    }
+}
+
+fn covers(state: State) -> Option<bool> {
+    match state {
+        State::Spawning { .. } | State::Requested { .. } | State::Locked => Some(true),
+        State::Idle | State::Ending { .. } => Some(false),
+        State::Unavailable(_) => None,
     }
 }
 
@@ -456,6 +476,8 @@ pub struct Wiring {
 /// The workers of one run.
 struct Running {
     supervisor: Supervisor,
+    /// The run's logind worker, for `SetLockedHint`.
+    logind: LogindHandle,
     sleep: Sleep,
     ticker: Ticker,
     suspender: Worker,
@@ -465,6 +487,7 @@ impl Running {
     fn stop(self) {
         let Running {
             supervisor,
+            logind: _,
             sleep,
             ticker,
             suspender,
@@ -544,7 +567,7 @@ impl Live {
         let supervisor = supervisor::spawn(
             config,
             self.publisher(run),
-            Box::new(LogindSuspender(suspend_handle)),
+            Box::new(LogindSuspender(suspend_handle.clone())),
             self.wiring.generation.clone(),
         )
         .map_err(|err| format!("the lock worker did not start: {err}"))?;
@@ -554,6 +577,7 @@ impl Live {
             .map_err(|err| format!("the timer did not start: {err}"))?;
         Ok(Running {
             supervisor,
+            logind: suspend_handle,
             sleep,
             ticker,
             suspender,
@@ -634,6 +658,17 @@ impl Effects for Live {
     fn ticking(&self, on: bool) {
         if let Some(running) = self.running.borrow().as_ref() {
             running.ticker.set(on);
+        }
+    }
+
+    fn locked_hint(&self, locked: bool) {
+        let queued = self
+            .running
+            .borrow()
+            .as_ref()
+            .map(|running| running.logind.locked_hint(locked));
+        if let Some(Err(err)) = queued {
+            tracing::warn!(%err, locked, "lock: the locked hint was not queued");
         }
     }
 
@@ -725,8 +760,22 @@ mod tests {
             self.0.lock().expect("calls").push(line.into());
         }
 
+        /// Every call but the locked hints, which [`Calls::hints`] reads.
         fn all(&self) -> Vec<String> {
-            self.0.lock().expect("calls").clone()
+            let calls = self.0.lock().expect("calls").clone();
+            calls
+                .into_iter()
+                .filter(|line| !line.starts_with("hint "))
+                .collect()
+        }
+
+        fn hints(&self) -> Vec<bool> {
+            let calls = self.0.lock().expect("calls").clone();
+            calls
+                .iter()
+                .filter_map(|line| line.strip_prefix("hint "))
+                .map(|value| value == "true")
+                .collect()
         }
 
         fn starting(&self, prefix: &str) -> Vec<String> {
@@ -802,6 +851,9 @@ mod tests {
         }
         fn join(&self) {
             self.calls.say("join");
+        }
+        fn locked_hint(&self, locked: bool) {
+            self.calls.say(format!("hint {locked}"));
         }
         fn veil_out(&self) -> bool {
             self.calls.say("veil out");
@@ -936,6 +988,32 @@ mod tests {
         handle.verb(&Verb::Lock);
         worker(handle, 1, Event::Line(StatusLine::Requested));
         worker(handle, 1, Event::Line(StatusLine::Locked));
+    }
+
+    #[test]
+    fn locked_hint_follows_the_lock_once_per_change() {
+        let (handle, calls) = handle();
+        available(&handle);
+        assert_eq!(
+            calls.hints(),
+            [false],
+            "a stale hint is cleared at the start"
+        );
+        handle.verb(&Verb::Lock);
+        assert_eq!(calls.hints(), [false, true], "set from the spawn");
+        worker(&handle, 1, Event::Line(StatusLine::Requested));
+        worker(&handle, 1, Event::Line(StatusLine::Locked));
+        assert_eq!(calls.hints(), [false, true]);
+        worker(&handle, 1, Event::Line(StatusLine::Unlocked));
+        assert_eq!(calls.hints(), [false, true, false], "cleared at the unlock");
+    }
+
+    #[test]
+    fn locked_hint_never_reaches_stopped_workers() {
+        let (handle, calls) = handle();
+        handle.apply(&settings(Duty::Off));
+        handle.verb(&Verb::Lock);
+        assert!(calls.hints().is_empty());
     }
 
     #[test]

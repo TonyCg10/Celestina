@@ -1,0 +1,35 @@
+[package]
+name = "berilo-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Berilo's domain: profiles, spaces, tabs and the pure security checks, without a window"
+license.workspace = true
+
+[dependencies]
+# Session and profile files are JSON with typed structures (threat model 8.2); same pin as the workspace.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+# mozLz4 block decoding for the Zen and Floorp import (plan-approved); safe-* features keep it free of unsafe code.
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "safe-encode"] }
+# URL parsing for the address bar (threat model 5.2; plan-approved, >= 2.5.9).
+url = "2.5.9"
+# Punycode to Unicode per label; already in the tree as `url`'s own IDNA crate.
+idna = "1.1"
+# Registrable domain from the public suffix list (plan-approved: one PSL crate).
+psl = "2"
+# `permisos.toml` (threat model 5.3); the version pirita-core already locks.
+toml = "0.5"
+# Pinned hashes of package files (threat model 6.2; plan-approved).
+sha2 = "0.10"
+# Vault and pinentry secrets are zeroized on drop (threat model 7.7;
+# plan-approved).
+zeroize = "1"
+# Package archives (threat model 6.2): the zip version grafita-core and
+# siderita-archive already lock, deflate only.
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# Typed store errors that keep their source, as in pirita-core.
+thiserror = "2"
+
+[lints]
+workspace = true

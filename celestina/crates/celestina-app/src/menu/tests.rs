@@ -150,6 +150,7 @@ fn arrow_keys_skip_disabled_items_and_stop_at_the_ends() {
     assert_eq!(bench.menu_focused(), Some(item_key(0)));
     bench.menu_input(InputEvent::KeyRepeat {
         keysym: XKB_KEY_UP,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         serial: 1,
@@ -190,6 +191,7 @@ fn enter_picks_and_closes() {
     open_by_keyboard(&mut bench);
     bench.menu_input(InputEvent::KeyRepeat {
         keysym: XKB_KEY_RETURN,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         serial: 1,
@@ -349,6 +351,7 @@ fn a_window_close_with_a_menu_open_delivers_no_pick() {
         core.borrow_mut().input(
             &InputEvent::Key {
                 keysym: XKB_KEY_RETURN,
+                code: 0,
                 utf8: None,
                 modifiers: Modifiers::default(),
                 pressed: true,
@@ -518,6 +521,7 @@ fn submenu_pick_reports_the_child() {
 fn key_down(keysym: u32) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         pressed: true,

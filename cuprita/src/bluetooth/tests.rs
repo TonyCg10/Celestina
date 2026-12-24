@@ -324,6 +324,7 @@ fn first_focusable(view: &View) -> Option<Key> {
 fn key_event(keysym: u32) -> InputEvent {
     InputEvent::Key {
         keysym,
+        code: 0,
         utf8: None,
         modifiers: Modifiers::default(),
         pressed: true,

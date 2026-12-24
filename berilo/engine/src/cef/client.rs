@@ -1,0 +1,831 @@
+//! CEF's per-browser handlers: frames into pictures, the committed URL, title,
+//! loading, cursor, popups, crashes and closes into [`EngineEvent`]s. Every
+//! request a page makes that is not yet decided here is denied (chunk 9 and
+//! 10 add the prompts).
+
+use std::os::{fd::BorrowedFd, raw::c_int};
+
+use cef::*;
+use celestina_wayland::{
+    dmabuf::{fourcc, Crop, DmabufFrame, DmabufPlane},
+    egl::DmabufPicture,
+};
+
+use super::requests::{self, Held};
+use super::state::{self, Pictures};
+use crate::seam::{CertError, Cursor, EngineEvent, Request};
+
+/// A dialog's message, origin and default text are cut to this many
+/// characters before Berilo sees them.
+const MAX_DIALOG_CHARS: usize = 4096;
+
+/// The longest side a CPU frame may have, px (4.4's limit for GPU frames).
+const MAX_CPU_SIDE: c_int = 16384;
+
+pub(super) fn id(browser: Option<&mut Browser>) -> i32 {
+    browser.map_or(0, |b| b.identifier())
+}
+
+fn cursor_of(kind: CursorType) -> Cursor {
+    match kind {
+        CursorType::HAND => Cursor::Pointer,
+        CursorType::IBEAM | CursorType::VERTICALTEXT => Cursor::Text,
+        CursorType::WAIT => Cursor::Wait,
+        CursorType::PROGRESS => Cursor::Progress,
+        CursorType::CROSS | CursorType::CELL => Cursor::Crosshair,
+        CursorType::MOVE => Cursor::Move,
+        CursorType::MIDDLEPANNING => Cursor::Grab,
+        CursorType::NOTALLOWED | CursorType::NODROP => Cursor::NotAllowed,
+        CursorType::HELP => Cursor::Help,
+        CursorType::EASTRESIZE | CursorType::WESTRESIZE | CursorType::EASTWESTRESIZE => {
+            Cursor::ResizeEw
+        }
+        CursorType::NORTHRESIZE | CursorType::SOUTHRESIZE | CursorType::NORTHSOUTHRESIZE => {
+            Cursor::ResizeNs
+        }
+        CursorType::NORTHEASTRESIZE
+        | CursorType::SOUTHWESTRESIZE
+        | CursorType::NORTHEASTSOUTHWESTRESIZE => Cursor::ResizeNesw,
+        CursorType::NORTHWESTRESIZE
+        | CursorType::SOUTHEASTRESIZE
+        | CursorType::NORTHWESTSOUTHEASTRESIZE => Cursor::ResizeNwse,
+        CursorType::COLUMNRESIZE => Cursor::ResizeCol,
+        CursorType::ROWRESIZE => Cursor::ResizeRow,
+        CursorType::ZOOMIN => Cursor::ZoomIn,
+        CursorType::ZOOMOUT => Cursor::ZoomOut,
+        CursorType::NONE => Cursor::None,
+        _ => Cursor::Default,
+    }
+}
+
+/// Imports one GPU frame into `pictures`; false when it was dropped.
+fn import(
+    gl: &celestina_wayland::egl::GlHandle,
+    pictures: &mut Pictures,
+    info: &AcceleratedPaintInfo,
+) -> bool {
+    let count = usize::try_from(info.plane_count).unwrap_or(0);
+    let Some(raw) = info.planes.get(..count) else {
+        return false;
+    };
+    let planes: Vec<DmabufPlane<'_>> = raw
+        .iter()
+        .filter(|plane| plane.fd >= 0)
+        .map(|plane| DmabufPlane {
+            // SAFETY: CEF keeps every plane's fd open until the paint
+            // callback returns, and the frame is dropped before that.
+            fd: unsafe { BorrowedFd::borrow_raw(plane.fd) },
+            offset: u32::try_from(plane.offset).unwrap_or(u32::MAX),
+            stride: plane.stride,
+        })
+        .collect();
+    let format = if info.format == ColorType::BGRA_8888 {
+        fourcc::ARGB8888
+    } else if info.format == ColorType::RGBA_8888 {
+        fourcc::ABGR8888
+    } else {
+        return false;
+    };
+    let side = |px: c_int| u32::try_from(px).unwrap_or(0);
+    let extra = &info.extra;
+    let frame = DmabufFrame {
+        width: side(extra.coded_size.width),
+        height: side(extra.coded_size.height),
+        fourcc: format,
+        modifier: info.modifier,
+        planes,
+        visible: Crop {
+            x: side(extra.visible_rect.x),
+            y: side(extra.visible_rect.y),
+            width: side(extra.visible_rect.width),
+            height: side(extra.visible_rect.height),
+        },
+    };
+    if pictures.gpu.is_none() {
+        match DmabufPicture::new(gl) {
+            Ok(picture) => pictures.gpu = Some(picture),
+            Err(_) => return false,
+        }
+    }
+    let Some(gpu) = pictures.gpu.as_mut() else {
+        return false;
+    };
+    match gpu.update(&frame) {
+        Ok(fresh) => {
+            if fresh {
+                pictures.generation += 1;
+            }
+            pictures.frames += 1;
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Copies a BGRA CPU frame into `pictures` as RGBA.
+fn copy_cpu(pictures: &mut Pictures, bgra: &[u8], size: (u32, u32)) {
+    let (mut rgba, _) = pictures.cpu.take().unwrap_or_default();
+    rgba.clear();
+    rgba.reserve(bgra.len());
+    for px in bgra.chunks_exact(4) {
+        rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+    }
+    pictures.cpu = Some((rgba, size));
+    pictures.frames += 1;
+}
+
+wrap_render_handler! {
+    pub struct Render;
+
+    impl RenderHandler {
+        fn view_rect(&self, browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            let Some(rect) = rect else { return };
+            let browser = id(browser);
+            let size = state::with(|s| s.views.get(&browser).map(|v| v.size)).flatten();
+            let (w, h) = size.map_or((1, 1), |s| (s.width, s.height));
+            rect.x = 0;
+            rect.y = 0;
+            rect.width = c_int::try_from(w.max(1)).unwrap_or(1);
+            rect.height = c_int::try_from(h.max(1)).unwrap_or(1);
+        }
+
+        fn screen_info(&self, browser: Option<&mut Browser>, info: Option<&mut ScreenInfo>) -> c_int {
+            let Some(info) = info else { return 0 };
+            let browser = id(browser);
+            let Some(size) = state::with(|s| s.views.get(&browser).map(|v| v.size)).flatten() else {
+                return 0;
+            };
+            let side = |px: u32| c_int::try_from(px.max(1)).unwrap_or(1);
+            info.device_scale_factor = size.scale;
+            info.depth = 24;
+            info.depth_per_component = 8;
+            info.rect = Rect { x: 0, y: 0, width: side(size.width), height: side(size.height) };
+            info.available_rect = info.rect.clone();
+            1
+        }
+
+        fn on_popup_show(&self, browser: Option<&mut Browser>, show: c_int) {
+            let browser = id(browser);
+            if show == 0 {
+                state::with(|s| {
+                    if let Some(v) = s.views.get_mut(&browser) {
+                        v.popup_rect = None;
+                        v.popup = Pictures::default();
+                    }
+                });
+                state::emit(browser, |view| EngineEvent::Popup { view, rect: None });
+            }
+        }
+
+        fn on_popup_size(&self, browser: Option<&mut Browser>, rect: Option<&Rect>) {
+            let Some(rect) = rect else { return };
+            let browser = id(browser);
+            let (Ok(w), Ok(h)) = (u32::try_from(rect.width), u32::try_from(rect.height)) else {
+                return;
+            };
+            let popup = (rect.x, rect.y, w, h);
+            state::with(|s| {
+                if let Some(v) = s.views.get_mut(&browser) {
+                    v.popup_rect = Some(popup);
+                }
+            });
+            state::emit(browser, |view| EngineEvent::Popup { view, rect: Some(popup) });
+        }
+
+        fn on_accelerated_paint(
+            &self,
+            browser: Option<&mut Browser>,
+            type_: PaintElementType,
+            _dirty_rects: Option<&[Rect]>,
+            info: Option<&AcceleratedPaintInfo>,
+        ) {
+            let Some(info) = info else { return };
+            let browser = id(browser);
+            let popup = type_ == PaintElementType::POPUP;
+            let done = state::with(|s| {
+                let gl = s.gl.clone()?;
+                let view = s.views.get_mut(&browser)?;
+                let pictures = if popup { &mut view.popup } else { &mut view.page };
+                Some((view.id, import(&gl, pictures, info)))
+            })
+            .flatten();
+            match done {
+                Some((view, true)) => {
+                    state::with(|s| s.events.push(EngineEvent::Frame { view, popup }));
+                }
+                Some((_, false)) => {
+                    state::with(|s| s.failures += 1);
+                }
+                None => {}
+            }
+        }
+
+        fn on_paint(
+            &self,
+            browser: Option<&mut Browser>,
+            type_: PaintElementType,
+            _dirty_rects: Option<&[Rect]>,
+            buffer: *const u8,
+            width: c_int,
+            height: c_int,
+        ) {
+            if buffer.is_null() || !(1..=MAX_CPU_SIDE).contains(&width) || !(1..=MAX_CPU_SIDE).contains(&height) {
+                return;
+            }
+            let (Ok(w), Ok(h)) = (u32::try_from(width), u32::try_from(height)) else { return };
+            let len = (w as usize) * (h as usize) * 4;
+            // SAFETY: CEF passes `width`×`height` BGRA pixels at `buffer`,
+            // valid for the duration of this callback; the slice is copied
+            // before it returns.
+            let bgra = unsafe { std::slice::from_raw_parts(buffer, len) };
+            let browser = id(browser);
+            let popup = type_ == PaintElementType::POPUP;
+            let view = state::with(|s| {
+                let view = s.views.get_mut(&browser)?;
+                let pictures = if popup { &mut view.popup } else { &mut view.page };
+                copy_cpu(pictures, bgra, (w, h));
+                Some(view.id)
+            })
+            .flatten();
+            if let Some(view) = view {
+                state::with(|s| s.events.push(EngineEvent::Frame { view, popup }));
+            }
+        }
+    }
+}
+
+wrap_display_handler! {
+    pub struct Display;
+
+    impl DisplayHandler {
+        fn on_address_change(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
+            if !frame.is_some_and(|f| f.is_main() != 0) {
+                return;
+            }
+            let browser = id(browser);
+            let url = url.map(CefString::to_string).unwrap_or_default();
+            state::with(|s| {
+                if let Some(v) = s.views.get_mut(&browser) {
+                    v.url.clone_from(&url);
+                }
+            });
+            state::emit(browser, |view| EngineEvent::Url { view, url });
+        }
+
+        fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
+            let title: String = title.map(CefString::to_string).unwrap_or_default().chars().take(1024).collect();
+            state::emit(id(browser), |view| EngineEvent::Title { view, title });
+        }
+
+        fn on_cursor_change(
+            &self,
+            browser: Option<&mut Browser>,
+            _cursor: ::std::os::raw::c_ulong,
+            type_: CursorType,
+            _custom_cursor_info: Option<&CursorInfo>,
+        ) -> c_int {
+            let cursor = cursor_of(type_);
+            state::emit(id(browser), |view| EngineEvent::Cursor { view, cursor });
+            1
+        }
+
+        fn on_console_message(
+            &self,
+            _browser: Option<&mut Browser>,
+            _level: LogSeverity,
+            _message: Option<&CefString>,
+            _source: Option<&CefString>,
+            _line: c_int,
+        ) -> c_int {
+            // A page's console never reaches a log (threat model 8.3).
+            1
+        }
+    }
+}
+
+wrap_load_handler! {
+    pub struct Load;
+
+    impl LoadHandler {
+        fn on_loading_state_change(
+            &self,
+            browser: Option<&mut Browser>,
+            is_loading: c_int,
+            can_go_back: c_int,
+            can_go_forward: c_int,
+        ) {
+            state::emit(id(browser), |view| EngineEvent::Loading {
+                view,
+                loading: is_loading != 0,
+                can_back: can_go_back != 0,
+                can_forward: can_go_forward != 0,
+            });
+        }
+
+        // After a frame committed a new document, before its contents load.
+        fn on_load_start(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _transition_type: TransitionType,
+        ) {
+            let (Some(browser), Some(frame)) = (browser, frame) else { return };
+            let browser_id = browser.identifier();
+            let frame_id = CefString::from(&frame.identifier()).to_string();
+            state::with(|s| s.flood.document(browser_id, &frame_id));
+            if frame.is_main() == 0 {
+                return;
+            }
+            let committed = CefString::from(&frame.url()).to_string();
+            let error = committed_cert_error(browser, &committed);
+            state::with(|s| {
+                if error {
+                    s.cert_errors.insert(browser_id);
+                } else {
+                    s.cert_errors.remove(&browser_id);
+                }
+            });
+            state::emit(browser_id, |view| EngineEvent::CertState { view, error });
+        }
+    }
+}
+
+/// Whether the top frame's committed entry came over a connection whose
+/// certificate has an error: the person passed it in this tab, or in any tab
+/// of the profile, since Chromium keeps the pass per profile and host.
+/// The visible entry can be a pending navigation that is not this document
+/// (the person typed another address); then the answer is "error", to fail
+/// closed.
+fn committed_cert_error(browser: &Browser, committed: &str) -> bool {
+    let Some(entry) = browser
+        .host()
+        .and_then(|host| host.visible_navigation_entry())
+    else {
+        return true;
+    };
+    if CefString::from(&entry.url()).to_string() != committed {
+        return true;
+    }
+    entry
+        .sslstatus()
+        .is_some_and(|ssl| is_cert_status_error(ssl.cert_status()) != 0)
+}
+
+wrap_frame_handler! {
+    pub struct Frames;
+
+    impl FrameHandler {
+        fn on_frame_destroyed(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>) {
+            let Some(frame) = frame else { return };
+            let frame_id = CefString::from(&frame.identifier()).to_string();
+            let browser_id = id(browser);
+            state::with(|s| s.flood.document(browser_id, &frame_id));
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    pub struct LifeSpan {
+        devtools: i32,
+    }
+
+    impl LifeSpanHandler {
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            if self.devtools == 0 {
+                return;
+            }
+            let Some(browser) = browser else { return };
+            let browser_id = browser.identifier();
+            let placeholder = self.devtools;
+            let browser = browser.clone();
+            state::with(|s| {
+                if let Some(view) = s.views.remove(&placeholder) {
+                    let id = view.id;
+                    s.views.insert(browser_id, view);
+                    super::filters::register(browser_id, id);
+                    s.adopt.push((id, browser));
+                }
+            });
+        }
+
+        fn on_before_popup(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: c_int,
+            target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            user_gesture: c_int,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut c_int>,
+        ) -> c_int {
+            // Berilo opens every new window itself, as a tab of the same
+            // profile, after its own checks: the engine's popup is cancelled.
+            let url = target_url.map(CefString::to_string).unwrap_or_default();
+            let gesture = user_gesture != 0;
+            requests::hold(id(browser), Request::NewWindow { url, gesture }, Held::Nothing);
+            1
+        }
+
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            let browser = id(browser);
+            requests::deny_all(browser);
+            super::filters::forget(browser);
+            state::with(|s| s.flood.forget(browser));
+            state::with(|s| s.phishing_passed.remove(&browser));
+            state::with(|s| s.cert_errors.remove(&browser));
+            let view = state::with(|s| {
+                let mut gone = s.views.remove(&browser)?;
+                if let Some(mut p) = gone.page.gpu.take() {
+                    p.destroy();
+                }
+                if let Some(mut p) = gone.popup.gpu.take() {
+                    p.destroy();
+                }
+                Some(gone.id)
+            })
+            .flatten();
+            if let Some(view) = view {
+                state::with(|s| s.events.push(EngineEvent::Closed { view }));
+            }
+        }
+    }
+}
+
+wrap_request_handler! {
+    pub struct Requests;
+
+    impl RequestHandler {
+        fn on_before_browse(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut cef::Request>,
+            _user_gesture: c_int,
+            _is_redirect: c_int,
+        ) -> c_int {
+            // Redirects come here too: every hop of a top-level load is checked.
+            let (Some(browser), Some(frame), Some(request)) = (browser, frame, request) else {
+                return 0;
+            };
+            let url = CefString::from(&request.url()).to_string();
+            let browser_id = browser.identifier();
+            if frame.is_main() == 0 {
+                // A frame's listed navigation is cancelled without a sheet
+                // (5.5); only the top frame's may be passed.
+                if !super::filters::is_phishing(browser_id, &url) {
+                    return 0;
+                }
+                let host = super::filters::host_of(&url);
+                tracing::info!(%host, "a frame navigation to a listed host cancelled");
+                state::emit(browser_id, |view| EngineEvent::FrameBlocked { view, host });
+                return 1;
+            }
+            if state::with(|s| s.views.get(&browser_id).is_some_and(|v| v.devtools)).unwrap_or(false) {
+                // DevTools is never navigated; a link it opens becomes an
+                // ordinary tab through Berilo.
+                if url.starts_with("devtools://") {
+                    return 0;
+                }
+                requests::hold(browser_id, Request::NewWindow { url, gesture: true }, Held::Nothing);
+                return 1;
+            }
+            if !super::filters::is_phishing(browser_id, &url) {
+                return 0;
+            }
+            requests::hold(browser_id, Request::Phishing { url: url.clone() }, Held::Phishing(browser.clone(), url));
+            1
+        }
+
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            _status: TerminationStatus,
+            _error_code: c_int,
+            _error_string: Option<&CefString>,
+        ) {
+            state::emit(id(browser), |view| EngineEvent::Crashed { view });
+        }
+
+        fn on_certificate_error(
+            &self,
+            browser: Option<&mut Browser>,
+            cert_error: Errorcode,
+            request_url: Option<&CefString>,
+            ssl_info: Option<&mut Sslinfo>,
+            callback: Option<&mut Callback>,
+        ) -> c_int {
+            let error = requests::cert_error(cert_error.get_raw());
+            let url = request_url.map(CefString::to_string).unwrap_or_default();
+            let fingerprint = ssl_info.and_then(|info| requests::fingerprint(info));
+            let request = Request::Certificate { url, error, fingerprint };
+            // A final error is cancelled now and only reported.
+            let held = match (error, callback) {
+                (CertError::Final(_), _) | (_, None) => {
+                    requests::hold(id(browser), request, Held::Nothing);
+                    return 0;
+                }
+                (_, Some(callback)) => Held::Certificate(callback.clone()),
+            };
+            requests::hold(id(browser), request, held);
+            1
+        }
+
+        fn auth_credentials(
+            &self,
+            browser: Option<&mut Browser>,
+            origin_url: Option<&CefString>,
+            is_proxy: c_int,
+            host: Option<&CefString>,
+            _port: c_int,
+            realm: Option<&CefString>,
+            _scheme: Option<&CefString>,
+            callback: Option<&mut AuthCallback>,
+        ) -> c_int {
+            let Some(callback) = callback else { return 0 };
+            let text = |s: Option<&CefString>| s.map(CefString::to_string).unwrap_or_default();
+            let request = Request::Auth {
+                origin: text(origin_url),
+                host: text(host),
+                realm: text(realm),
+                proxy: is_proxy != 0,
+            };
+            // Called on CEF's IO thread; the shared state is the UI thread's.
+            let browser = id(browser);
+            let callback = state::SendAuth(callback.clone());
+            state::on_ui(move || requests::hold(browser, request, Held::Auth(callback.0)));
+            1
+        }
+
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _request: Option<&mut cef::Request>,
+            _is_navigation: c_int,
+            _is_download: c_int,
+            _request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut c_int>,
+        ) -> Option<ResourceRequestHandler> {
+            Some(Resources::new())
+        }
+    }
+}
+
+wrap_resource_request_handler! {
+    pub struct Resources;
+
+    impl ResourceRequestHandler {
+        // The binding's default answer is `RV_CANCEL`: every request would
+        // be cancelled. Runs on CEF's IO thread.
+        fn on_before_resource_load(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut cef::Request>,
+            _callback: Option<&mut Callback>,
+        ) -> ReturnValue {
+            let Some(request) = request else { return ReturnValue::CONTINUE };
+            if super::filters::blocks(id(browser), frame, request) {
+                ReturnValue::CANCEL
+            } else {
+                ReturnValue::CONTINUE
+            }
+        }
+
+        fn on_protocol_execution(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut cef::Request>,
+            allow_os_execution: Option<&mut c_int>,
+        ) {
+            // CEF never hands a URL to the system: Berilo asks, then runs
+            // `xdg-open` itself with the URL as one argument.
+            if let Some(allow) = allow_os_execution {
+                *allow = 0;
+            }
+            // Only the top frame may ask (5.6); a frame without a known
+            // place counts as not the top one.
+            if !frame.is_some_and(|f| f.is_main() != 0) {
+                tracing::info!("an external protocol from a frame refused");
+                return;
+            }
+            let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+            let Some(scheme) = url::Url::parse(&url).ok().map(|u| u.scheme().to_owned()) else {
+                return;
+            };
+            // Called on CEF's IO thread; the shared state is the UI thread's.
+            let browser = id(browser);
+            state::on_ui(move || {
+                requests::hold(browser, Request::ExternalProtocol { url, scheme }, Held::Nothing)
+            });
+        }
+    }
+}
+
+wrap_jsdialog_handler! {
+    pub struct Dialogs;
+
+    impl JsdialogHandler {
+        fn on_jsdialog(
+            &self,
+            browser: Option<&mut Browser>,
+            origin_url: Option<&CefString>,
+            dialog_type: JsdialogType,
+            message_text: Option<&CefString>,
+            default_prompt_text: Option<&CefString>,
+            callback: Option<&mut JsdialogCallback>,
+            suppress_message: Option<&mut c_int>,
+        ) -> c_int {
+            let Some(callback) = callback else {
+                if let Some(suppress) = suppress_message {
+                    *suppress = 1;
+                }
+                return 0;
+            };
+            let text = |s: Option<&CefString>| {
+                s.map(CefString::to_string).unwrap_or_default().chars().take(MAX_DIALOG_CHARS).collect()
+            };
+            let request = Request::Dialog {
+                origin: text(origin_url),
+                kind: requests::dialog_kind(dialog_type),
+                message: text(message_text),
+                default: text(default_prompt_text),
+            };
+            requests::hold(id(browser), request, Held::Dialog(callback.clone()));
+            1
+        }
+
+        fn on_before_unload_dialog(
+            &self,
+            browser: Option<&mut Browser>,
+            _message_text: Option<&CefString>,
+            is_reload: c_int,
+            callback: Option<&mut JsdialogCallback>,
+        ) -> c_int {
+            // Held until Berilo's sheet answers: without an answer a page's
+            // beforeunload blocks every later navigation (the spike's Figma).
+            let Some(callback) = callback else { return 0 };
+            let request = Request::BeforeUnload { reload: is_reload != 0 };
+            requests::hold(id(browser), request, Held::Dialog(callback.clone()));
+            1
+        }
+    }
+}
+
+wrap_permission_handler! {
+    pub struct Permissions;
+
+    impl PermissionHandler {
+        fn on_request_media_access_permission(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut MediaAccessCallback>,
+        ) -> c_int {
+            let Some(callback) = callback else { return 1 };
+            let Some((kinds, bits)) = requests::media_kinds(requested_permissions) else {
+                tracing::info!(requested_permissions, "a media request denied without asking");
+                callback.cancel();
+                return 1;
+            };
+            let origin = requesting_origin.map(CefString::to_string).unwrap_or_default();
+            let request = Request::Permission { origin, kinds };
+            requests::hold(id(browser), request, Held::Media(callback.clone(), bits));
+            1
+        }
+
+        fn on_show_permission_prompt(
+            &self,
+            browser: Option<&mut Browser>,
+            _prompt_id: u64,
+            requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut PermissionPromptCallback>,
+        ) -> c_int {
+            let Some(callback) = callback else { return 1 };
+            let Some(kinds) = requests::prompt_kinds(requested_permissions) else {
+                tracing::info!(requested_permissions, "a permission denied without asking");
+                callback.cont(PermissionRequestResult::DENY);
+                return 1;
+            };
+            let origin = requesting_origin.map(CefString::to_string).unwrap_or_default();
+            let request = Request::Permission { origin, kinds };
+            requests::hold(id(browser), request, Held::Prompt(callback.clone()));
+            1
+        }
+    }
+}
+
+wrap_dev_tools_message_observer! {
+    pub struct DevToolsResults;
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_method_result(
+            &self,
+            browser: Option<&mut Browser>,
+            message_id: c_int,
+            success: c_int,
+            result: Option<&[u8]>,
+        ) {
+            let call = u32::try_from(message_id).unwrap_or(0);
+            let result = if success != 0 {
+                Ok(result.unwrap_or_default().to_vec())
+            } else {
+                Err(crate::seam::CdpError::Failed(
+                    String::from_utf8_lossy(result.unwrap_or_default()).chars().take(200).collect(),
+                ))
+            };
+            state::emit(id(browser), |view| EngineEvent::Cdp { view, call, result });
+        }
+    }
+}
+
+wrap_client! {
+    pub struct ViewClient {
+        render: RenderHandler,
+        display: DisplayHandler,
+        load: LoadHandler,
+        life_span: LifeSpanHandler,
+        requests: RequestHandler,
+        dialogs: JsdialogHandler,
+        permissions: PermissionHandler,
+        downloads: DownloadHandler,
+        choosers: DialogHandler,
+        frames: FrameHandler,
+    }
+
+    impl Client {
+        fn render_handler(&self) -> Option<cef::RenderHandler> {
+            Some(self.render.clone())
+        }
+        fn display_handler(&self) -> Option<cef::DisplayHandler> {
+            Some(self.display.clone())
+        }
+        fn load_handler(&self) -> Option<cef::LoadHandler> {
+            Some(self.load.clone())
+        }
+        fn life_span_handler(&self) -> Option<cef::LifeSpanHandler> {
+            Some(self.life_span.clone())
+        }
+        fn request_handler(&self) -> Option<cef::RequestHandler> {
+            Some(self.requests.clone())
+        }
+        fn jsdialog_handler(&self) -> Option<cef::JsdialogHandler> {
+            Some(self.dialogs.clone())
+        }
+        fn permission_handler(&self) -> Option<cef::PermissionHandler> {
+            Some(self.permissions.clone())
+        }
+        fn download_handler(&self) -> Option<cef::DownloadHandler> {
+            Some(self.downloads.clone())
+        }
+        fn dialog_handler(&self) -> Option<cef::DialogHandler> {
+            Some(self.choosers.clone())
+        }
+        fn frame_handler(&self) -> Option<cef::FrameHandler> {
+            Some(self.frames.clone())
+        }
+        fn on_process_message_received(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _source_process: ProcessId,
+            message: Option<&mut ProcessMessage>,
+        ) -> c_int {
+            match (browser.as_deref(), frame.as_deref(), message.as_deref()) {
+                (Some(browser), Some(frame), Some(message)) => {
+                    c_int::from(
+                        super::share::acked(browser, message) || super::bridge_cef::received(browser, frame, message),
+                    )
+                }
+                _ => 0,
+            }
+        }
+    }
+}
+
+/// A client for one new view; `devtools` is the placeholder key of a
+/// DevTools view CEF creates later, 0 for an ordinary view.
+pub fn new_client(devtools: i32) -> Client {
+    ViewClient::new(
+        Render::new(),
+        Display::new(),
+        Load::new(),
+        LifeSpan::new(devtools),
+        Requests::new(),
+        Dialogs::new(),
+        Permissions::new(),
+        super::downloads::DownloadsHandler::new(),
+        super::downloads::Choosers::new(),
+        Frames::new(),
+    )
+}

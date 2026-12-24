@@ -653,6 +653,30 @@ impl Tree {
         matches!(slot.kind, ViewKind::Slider(_)).then_some(slot.key)
     }
 
+    /// The key of the raw area ([`crate::view::raw_area`]) that is the
+    /// topmost interactive node at (`x`, `y`), if one is.
+    pub fn raw_area_at(&self, x: f32, y: f32, now: Instant) -> Option<Key> {
+        let id = crate::input::press_hit(self, x, y, now)?;
+        let slot = self.slot(id)?;
+        matches!(slot.kind, ViewKind::RawArea).then_some(slot.key)
+    }
+
+    /// The key of the focused node when it is a raw area.
+    pub fn focused_raw_area(&self) -> Option<Key> {
+        let slot = self.slot(self.highlight.focused?)?;
+        matches!(slot.kind, ViewKind::RawArea).then_some(slot.key)
+    }
+
+    /// The top left corner of the shown raw area keyed `key`, logical px.
+    pub fn raw_area_origin(&self, key: Key) -> Option<(f32, f32)> {
+        let id = self.node_by_key(key)?;
+        let slot = self.slot(id)?;
+        if !matches!(slot.kind, ViewKind::RawArea) || slot.leaving || slot.hidden() {
+            return None;
+        }
+        Some((slot.rect.x, slot.rect.y))
+    }
+
     /// The keys of every node under (`x`, `y`), interactive or not, the
     /// topmost first: where a drop lands, for a target that is a card
     /// rather than a control.
