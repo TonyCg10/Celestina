@@ -321,6 +321,59 @@ mod mouse {
     }
 
     #[test]
+    fn a_held_modifier_is_one_click_away() -> Result<(), Box<dyn std::error::Error>> {
+        use turmalina_core::{action::Chord, KeyName};
+        let target = Target {
+            natural: copy::natural_action(0x00c3),
+            gestures: true,
+        };
+        let sub_of = |menu: &action_menu::Menu| {
+            menu.items
+                .iter()
+                .find(|item| item.label == copy::SUB_HOLD)
+                .cloned()
+        };
+        let menu = action_menu::build(&Action::Default, target, false);
+        let sub = sub_of(&menu).ok_or("the hold submenu")?;
+        let labels: Vec<&str> = sub.submenu.iter().map(|i| i.label.as_str()).collect();
+        let names: Vec<String> = [
+            KeyName::SuperLeft,
+            KeyName::CtrlLeft,
+            KeyName::AltLeft,
+            KeyName::ShiftLeft,
+        ]
+        .into_iter()
+        .map(copy::key_name)
+        .collect();
+        assert_eq!(labels, names);
+        let super_name = copy::key_name(KeyName::SuperLeft);
+        let super_held = Action::Keys(Chord::new(vec![KeyName::SuperLeft])?);
+        let items = flat(&menu.items);
+        let at = items
+            .iter()
+            .position(|item| item.label == super_name)
+            .ok_or("the item")?;
+        assert_eq!(menu.picks[at], Some(Pick::Set(super_held.clone())));
+        // Held, it is checked there and not under "Tecla o atajo".
+        let menu = action_menu::build(&super_held, target, false);
+        let checked: Vec<String> = flat(&menu.items)
+            .iter()
+            .filter(|item| item.kind == (MenuItemKind::Choice { current: true }))
+            .map(|item| item.label.clone())
+            .collect();
+        assert_eq!(checked, [super_name]);
+        let chord = flat(&menu.items)
+            .into_iter()
+            .find(|item| item.label == copy::KEY_OR_SHORTCUT)
+            .ok_or("the chord item")?;
+        assert_ne!(chord.kind, MenuItemKind::Choice { current: true });
+        // A gesture's own menu has nothing to hold.
+        let nested = action_menu::build(&Action::Default, target, true);
+        assert!(sub_of(&nested).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn menu_checks_the_current_action() -> Result<(), Box<dyn std::error::Error>> {
         let target = Target {
             natural: copy::natural_action(0x52),

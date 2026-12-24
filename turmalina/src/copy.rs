@@ -156,6 +156,7 @@ pub const SUB_WINDOW: &str = "Ventana";
 pub const SUB_MEDIA: &str = "Multimedia";
 pub const POINTER_SPEED_CYCLE: &str = "Velocidad del puntero";
 pub const WHEEL_MODE: &str = "Cambiar modo de rueda";
+pub const SUB_HOLD: &str = "Mantener una tecla";
 pub const KEY_OR_SHORTCUT: &str = "Tecla o atajo…";
 pub const RUN_COMMAND: &str = "Ejecutar orden…";
 pub const NOTHING: &str = "Nada";

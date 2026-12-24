@@ -3,8 +3,8 @@
 
 use celestina_app::{MenuIcon, MenuItem, MenuItemKind};
 use turmalina_core::{
-    action::{MediaKey, MouseButton, NiriAction, PlainAction},
-    Action,
+    action::{Chord, MediaKey, MouseButton, NiriAction, PlainAction},
+    Action, KeyName,
 };
 
 use crate::copy;
@@ -184,7 +184,24 @@ pub fn build(current: &Action, target: Target, nested: bool) -> Menu {
     );
     b.choice(None, copy::WHEEL_MODE, Action::WheelModeToggle);
     b.separator();
-    let is_keys = matches!(current, Action::Keys(_));
+    // The chord dialog cannot capture a modifier alone, Super least of all.
+    let held: Vec<(String, Action)> = HELD
+        .iter()
+        .filter_map(|key| {
+            // One key is always a valid chord.
+            let chord = Chord::new(vec![*key]).ok()?;
+            Some((copy::key_name(*key), Action::Keys(chord)))
+        })
+        .collect();
+    let entries: Vec<(&str, Action)> = held
+        .iter()
+        .map(|(name, action)| (name.as_str(), action.clone()))
+        .collect();
+    // A gesture fires its action as one click: there is nothing to hold.
+    if !nested {
+        b.group("key", copy::SUB_HOLD, &entries);
+    }
+    let is_keys = matches!(current, Action::Keys(_)) && !entries.iter().any(|(_, a)| a == current);
     let is_command = matches!(current, Action::Command(_));
     b.action("keyboard", copy::KEY_OR_SHORTCUT, Pick::Chord, is_keys);
     b.action("zap", copy::RUN_COMMAND, Pick::Command, is_command);
@@ -195,6 +212,14 @@ pub fn build(current: &Action, target: Target, nested: bool) -> Menu {
         picks: b.picks,
     }
 }
+
+/// The modifiers "Mantener una tecla" offers, each held while the control is.
+const HELD: [KeyName; 4] = [
+    KeyName::SuperLeft,
+    KeyName::CtrlLeft,
+    KeyName::AltLeft,
+    KeyName::ShiftLeft,
+];
 
 /// The name an action shows under in a row's drop-down.
 pub fn name(action: &Action, natural: &str) -> String {

@@ -1,0 +1,19 @@
+# TUR-1-G exact change inventory
+
+Base revision	1487a616f6bc72a9b6e5e5e43f0059619cdfc30c
+Pathspec	docs/evidence/2026-12-24-tur-1-g.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TUR-1-G.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	turmalina/src/action_menu.rs
+Pathspec	turmalina/src/copy.rs
+Pathspec	turmalina/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+53	0	724bd03f5e67992ff149f5c88c1c5d7b81cd6cc1efaa266f8f59c6a800d7e266	docs/evidence/2026-12-24-tur-1-g.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TUR-1-G.numstat.tsv
+1	0	1e910bc6bde35d611378b73f942abfc0b7be61f6337e3b09879ac70343c4a62b	docs/plans/active/2026-11-25-cel-tracks-docs.md
+28	3	a6fbfad6f67ac8d63c816b96f239cebb5dedfbe82eb4e7920228138c3771179f	turmalina/src/action_menu.rs
+1	0	a2edebbcf04f2389f6d36fa69f7e4e6bb9e906fa98bd4d2a55efd98c4543597a	turmalina/src/copy.rs
+53	0	70c93823d1686aeb371ff4d8e0721cc2a3dd7ab1fd4d35a0331dffce3b823221	turmalina/src/tests.rs
