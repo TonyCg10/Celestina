@@ -1118,6 +1118,28 @@ fn add_device_is_the_nav_footer() {
 }
 
 #[test]
+fn nav_footer_elides() {
+    let theme = Theme::dark().scaled(1.3);
+    let tree = celestina_ui::Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: WINDOW,
+        text_scale: 1.3,
+        reduced_motion: true,
+    };
+    let app = app_with(fake::devices());
+    let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| app.window(cx));
+    let add = find(&view, side::add_key()).unwrap_or(&view);
+    let shown = texts_of(add);
+    assert!(
+        shown.iter().any(|t| t.ends_with(celestina_ui::ELLIPSIS)),
+        "{shown:?}"
+    );
+    let name = add.label.as_ref().map(|l| l.as_str().to_owned());
+    assert_eq!(name.as_deref(), Some(copy::ADD_DEVICE));
+}
+
+#[test]
 fn unavailable_uses_welcome() {
     let mut app = app_with(Vec::new());
     app.apply(Reading {

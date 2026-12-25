@@ -20,12 +20,13 @@ use celestina_ui::{view, ListKey};
 use taffy::{AlignItems, JustifyContent};
 
 use crate::copy;
-use crate::pad::{self, Dir, PadEvent};
-use crate::run::guide;
-use crate::run::melibea::Client;
-use crate::run::pause::PauseState;
-use crate::run::session::Totals;
+use crate::pad::glyph::{self, Action};
 pub use actions::{day_start, CloseCtx};
+use pirita_io::pad::{self, Dir, InputDevice, LastInput, PadEvent, PadKind};
+use pirita_io::watch::guide;
+use pirita_io::watch::melibea::Client;
+use pirita_io::watch::pause::PauseState;
+use pirita_io::watch::session::Totals;
 
 /// The layer-shell namespace the compositor's rules match.
 pub const NAMESPACE: &str = "pirita-centre";
@@ -48,6 +49,8 @@ const BUTTON_SIZE: f32 = 26.0;
 const BUTTON_HEIGHT: f32 = 64.0;
 const CARD_ICON: f32 = 48.0;
 const HINT_SIZE: f32 = 20.0;
+/// A pad glyph's side in the strip's hint row.
+const GLYPH_SIZE: f32 = 36.0;
 /// The scale the strip rises from while it enters (the exit's, mirrored).
 const ENTER_FROM: f32 = motion::EXIT_SHRINK;
 /// How long after the strip starts leaving the surface is unmapped: the
@@ -182,7 +185,7 @@ pub enum Msg {
     },
     /// The session is over.
     Ended,
-    Pad(PadEvent),
+    Pad(PadKind, PadEvent),
 }
 
 /// What a state change asks of the surface.
@@ -228,6 +231,8 @@ pub struct Model {
     /// The entrance has started travelling (the second frame after showing).
     entered: bool,
     frames: u8,
+    /// The device whose glyphs the hint row shows.
+    input: LastInput,
 }
 
 impl Model {
@@ -241,6 +246,7 @@ impl Model {
             closing: false,
             entered: false,
             frames: 0,
+            input: LastInput::default(),
         }
     }
 
@@ -270,14 +276,26 @@ impl Model {
                 self.phase = Phase::Hidden;
                 Effect::Quit
             }
-            Msg::Pad(event) => match event {
-                PadEvent::Nav(Dir::Left) => self.handle(Input::Move(Side::Left)),
-                PadEvent::Nav(Dir::Right) => self.handle(Input::Move(Side::Right)),
-                PadEvent::Accept => self.handle(Input::Accept),
-                PadEvent::Back => self.handle(Input::Back),
-                _ => Effect::None,
-            },
+            Msg::Pad(kind, event) => {
+                self.input.note(InputDevice::Pad(kind));
+                self.pad_event(event)
+            }
         }
+    }
+
+    fn pad_event(&mut self, event: PadEvent) -> Effect {
+        match event {
+            PadEvent::Nav(Dir::Left) => self.handle(Input::Move(Side::Left)),
+            PadEvent::Nav(Dir::Right) => self.handle(Input::Move(Side::Right)),
+            PadEvent::Accept => self.handle(Input::Accept),
+            PadEvent::Back => self.handle(Input::Back),
+            _ => Effect::None,
+        }
+    }
+
+    /// A key or pointer event: the hint row goes back to key chips.
+    pub fn keys_used(&mut self) -> bool {
+        self.input.note(InputDevice::Keys)
     }
 
     fn paused(&mut self, window_id: Option<u64>) -> Effect {
@@ -490,6 +508,13 @@ impl App for Centre {
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
+        if matches!(
+            ev,
+            UiEvent::Key(..) | UiEvent::Escape | UiEvent::Activate(_) | UiEvent::Click(_)
+        ) && self.model.keys_used()
+        {
+            cx.redraw();
+        }
         let input = match ev {
             UiEvent::Activate(key) | UiEvent::Click(key) => match Press::of(key) {
                 Some(press) => Input::Press(press),
@@ -504,7 +529,7 @@ impl App for Centre {
     }
 
     fn message(&mut self, msg: Msg, cx: &mut AppCx<'_>) {
-        if let Msg::Pad(_) = msg {
+        if let Msg::Pad(..) = msg {
             self.model.sync_focus(cx.focused());
         }
         let effect = self.model.message(msg);
@@ -588,7 +613,7 @@ fn strip_view(model: &Model, cx: &ViewCx<'_>) -> View {
     let mut root = root
         .fill(Role::Scrim)
         .padding_sides(0.0, EDGE, EDGE)
-        .child(hints(cx))
+        .child(hints(model, cx))
         .child(strip);
     root.style.justify_content = JustifyContent::FLEX_END;
     root
@@ -754,7 +779,7 @@ fn key_name(card: Card) -> &'static str {
 }
 
 /// The key hints along the top edge, as the preview has them.
-fn hints(cx: &ViewCx<'_>) -> View {
+fn hints(model: &Model, cx: &ViewCx<'_>) -> View {
     let cap = |id: &str, label: &str| {
         let mut cap = view::row(Key::named(id))
             .radius(radius::SM)
@@ -783,26 +808,58 @@ fn hints(cx: &ViewCx<'_>) -> View {
         ))
     };
     let spacer = view::row(Key::named("pirita-centre-hints-gap")).grow();
+    let pad = glyph::pad_of(model.input.device());
+    let hint_of = |id: &str, action: Action, keys: Vec<View>, words: &str| match pad {
+        Some(kind) => {
+            let mut row = view::row(Key::named(id))
+                .gap(spacing::SM)
+                .child(glyph::glyph_view(
+                    Key::named(&format!("{id}-glyph")),
+                    glyph::glyph(kind, action),
+                    GLYPH_SIZE,
+                    Role::TextHi,
+                    0,
+                ));
+            row.style.align_items = AlignItems::CENTER;
+            row.child(text(
+                &format!("{id}-words"),
+                words,
+                HINT_SIZE,
+                Weight::Regular,
+                Role::TextLo,
+                cx,
+            ))
+        }
+        None => hint(id, keys, words),
+    };
     let mut row = view::row(Key::named("pirita-centre-hints"))
         .width((cx.size.0 - 2.0 * EDGE).max(0.0))
         .gap(spacing::XXXL)
         .absolute(EDGE, EDGE)
+        .opacity_now(glyph::bar_opacity(
+            cx,
+            Key::named("pirita-centre-hints-fade"),
+            &model.input,
+        ))
         .children([
-            hint(
+            hint_of(
                 "pirita-centre-hint-move",
+                Action::Move,
                 vec![
                     cap("pirita-centre-key-left", copy::CENTRE_KEY_LEFT),
                     cap("pirita-centre-key-right", copy::CENTRE_KEY_RIGHT),
                 ],
                 copy::CENTRE_HINT_MOVE,
             ),
-            hint(
+            hint_of(
                 "pirita-centre-hint-pick",
+                Action::Accept,
                 vec![cap("pirita-centre-key-enter", copy::CENTRE_KEY_ENTER)],
                 copy::CENTRE_HINT_PICK,
             ),
-            hint(
+            hint_of(
                 "pirita-centre-hint-resume",
+                Action::Back,
                 vec![cap("pirita-centre-key-escape", copy::CENTRE_KEY_ESCAPE)],
                 copy::CENTRE_HINT_RESUME,
             ),
@@ -916,7 +973,7 @@ impl Bridge {
         let was_shown = self.publisher.is_shown();
         let messages = self.publisher.update(state, now);
         if !was_shown && self.publisher.is_shown() {
-            let played = super::session::unix_now()
+            let played = pirita_io::watch::session::unix_now()
                 .saturating_sub(self.started)
                 .saturating_sub(paused.as_secs());
             (self.post)(Msg::Totals {
@@ -1069,5 +1126,7 @@ fn take(slot: &Mutex<Option<Worker>>) -> Option<Worker> {
 
 /// Gamepad navigation for the strip; Guide stays with the Guide thread.
 fn start_pad(sender: Sender<Msg>) -> pad::PadHandle {
-    pad::spawn(move |event| event == PadEvent::Guide || sender.send(Msg::Pad(event)).is_ok())
+    pad::spawn(move |kind, event| {
+        event == PadEvent::Guide || sender.send(Msg::Pad(kind, event)).is_ok()
+    })
 }

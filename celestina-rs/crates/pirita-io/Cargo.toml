@@ -14,12 +14,23 @@ celestina-core.workspace = true
 # Typed errors with their sources.
 thiserror = "2"
 # `ioctl_ficlone` and `statvfs` for prefix copies; process-group signals for
-# children that outlive their deadline; the uid a sandbox maps.
-rustix = { version = "1", features = ["fs", "process"] }
+# children that outlive their deadline; the uid a sandbox maps; `inotify` and
+# `poll` for the gamepad reader's hot-plug and wait.
+rustix = { version = "1", features = ["fs", "process", "event"] }
+# Reads gamepads without grabbing them: the reader behind navigation and the
+# Guide button; the version `turmalinad` already locks.
+evdev = "=0.13.2"
 # `verify_tree`: the containment check after the host `tar` extracts a runner.
 siderita-archive = { path = "../siderita-archive" }
+# The watcher's Melibea client: the suspended list and the resume/suspend asks.
+melibea-client = { path = "../melibea-client" }
 # SHA-512 and SHA-256 of downloaded runners, at the suite's locked version.
 sha2 = "=0.11.0"
+
+# SteamGridDB's JSON answers.
+serde_json.workspace = true
+# The answers' derive.
+serde = { workspace = true, features = ["derive"] }
 
 [lints]
 workspace = true

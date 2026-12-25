@@ -115,11 +115,10 @@ fn centred(mut node: View) -> View {
 
 /// A capsule as tall as the theme's `control.capsule_height`.
 ///
-/// A label too long for the window is cut with an ellipsis: a view has no
-/// text measure, so the cut keeps what fits if each glyph were as wide as
-/// the type is tall, which is more than any glyph is.
+/// A label too long for the window is cut by [`nav::ellipsize`](crate::nav::ellipsize),
+/// which estimates each glyph, as a view has no text measure.
 pub fn button(key: Key, label: &str, kind: ButtonKind, enabled: bool, cx: &ViewCx<'_>) -> View {
-    capsule(key, None, label, kind, enabled, cx)
+    capsule(key, None, label, kind, enabled, None, cx)
 }
 
 /// The glyph before a capsule's label. Token candidate: none names it.
@@ -134,7 +133,21 @@ pub fn button_with_icon(
     enabled: bool,
     cx: &ViewCx<'_>,
 ) -> View {
-    capsule(key, Some(icon), label, kind, enabled, cx)
+    capsule(key, Some(icon), label, kind, enabled, None, cx)
+}
+
+/// A capsule no wider than `max_width`: a label that does not fit ends in an
+/// ellipsis, and the accessible name stays whole.
+pub fn button_within(
+    key: Key,
+    icon: Option<&'static str>,
+    label: &str,
+    kind: ButtonKind,
+    enabled: bool,
+    max_width: f32,
+    cx: &ViewCx<'_>,
+) -> View {
+    capsule(key, icon, label, kind, enabled, Some(max_width), cx)
 }
 
 fn capsule(
@@ -143,6 +156,7 @@ fn capsule(
     label: &str,
     kind: ButtonKind,
     enabled: bool,
+    max_width: Option<f32>,
     cx: &ViewCx<'_>,
 ) -> View {
     let look = look(kind, enabled, cx.theme.control.cancel_plate);
@@ -184,7 +198,11 @@ fn capsule(
     let size = cx.theme.control.button_text;
     let pad = cx.theme.control.button_padding;
     let glyph_room = glyph.map_or(0.0, |_| CAPSULE_ICON + spacing::SM);
-    let shown = super::cut_to_fit(label, cx.size.0 - 2.0 * pad - glyph_room, size);
+    let shown = crate::nav::ellipsize(
+        label,
+        max_width.unwrap_or(cx.size.0) - 2.0 * pad - glyph_room,
+        size,
+    );
     let text = view::text(
         Key::named("label"),
         &shown,
@@ -207,7 +225,10 @@ fn capsule(
             .gap(spacing::SM)
             .child(view::icon(Key::named("icon"), glyph, CAPSULE_ICON).tint(look.ink));
     }
-    let node = node.child(text);
+    let mut node = node.child(text);
+    if max_width.is_some() {
+        node = node.label(label.to_owned());
+    }
     if enabled {
         node.interactive().focusable()
     } else {

@@ -18,6 +18,8 @@ pub struct Dirs {
     pub sessions: PathBuf,
     /// The person's own release sources (`~/.config/pirita/catalogue.toml`).
     pub catalogue: PathBuf,
+    /// The person's SteamGridDB key (`~/.config/pirita/steamgriddb.toml`).
+    pub steamgriddb: PathBuf,
 }
 
 impl Dirs {
@@ -45,6 +47,7 @@ impl Dirs {
             sessions: state_home.join("pirita").join("sessions.tsv"),
             // Tests keep it beside the data; `from_env` moves it to the config folder.
             catalogue: data.join("catalogue.toml"),
+            steamgriddb: data.join("steamgriddb.toml"),
         }
     }
 
@@ -58,6 +61,7 @@ impl Dirs {
     /// Keeps the user's catalogue under `config_home`.
     pub fn with_config_home(mut self, config_home: &Path) -> Self {
         self.catalogue = config_home.join("pirita").join("catalogue.toml");
+        self.steamgriddb = config_home.join("pirita").join("steamgriddb.toml");
         self
     }
 

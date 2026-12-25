@@ -11,7 +11,7 @@ use std::path::Path;
 use pirita_core::ProgramId;
 
 pub use nav::{Clock, Console, Tab};
-pub use view::{root_key, view};
+pub use view::{metrics, root_key, view, ConsoleMetrics};
 
 use crate::app::state::{Activity, Library, Live, ProgramRef};
 

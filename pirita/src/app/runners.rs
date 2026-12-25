@@ -999,7 +999,7 @@ impl Pirita {
         let (from, to) = (offer.from, RunnerId(offer.to));
         self.spawn("pirita-switch", move |post| {
             let cancel = CancellationToken::new();
-            let stamp = utc_stamp(crate::run::session::unix_now());
+            let stamp = utc_stamp(pirita_io::watch::session::unix_now());
             let result = update_runner(&dirs, &folders, &from, &to, &stamp, &cancel);
             let _ = post(Message::Catalogue(Msg::Switched(result)));
         });

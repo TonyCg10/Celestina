@@ -120,6 +120,19 @@ pub fn filter_key() -> Key {
     Key::named("pirita-filter")
 }
 
+pub fn filter_menu_key() -> Key {
+    Key::named("pirita-filter-menu")
+}
+
+/// The filters the narrow bar's menu offers, in order, with their labels.
+pub fn filter_options() -> Vec<(Filter, &'static str)> {
+    vec![
+        (Filter::All, copy::FILTER_ALL),
+        (Filter::Recent, copy::FILTER_RECENT),
+        (Filter::MostPlayed, copy::FILTER_MOST_PLAYED),
+    ]
+}
+
 pub fn search_key() -> Key {
     Key::named("pirita-search")
 }
@@ -387,6 +400,15 @@ pub fn bar_controls(cx: &ViewCx<'_>, filter: Filter, with_filter: bool) -> Vec<V
                 cx,
             )),
     );
+    if !with_filter {
+        controls.push(icon_button(
+            filter_menu_key(),
+            "view-sort-descending",
+            Label::new(copy::FILTER),
+            true,
+            cx,
+        ));
+    }
     controls.push(icon_button(
         add_key(),
         "plus",

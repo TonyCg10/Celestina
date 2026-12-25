@@ -36,7 +36,7 @@
 
 | Delivery | Chunks | Landings |
 |---|---|---|
-| PIR-4 · Pirita console, glyphs, covers, footer | PIR-4.1 console layout and section 5; PIR-4.2 pad vendor, glyphs and hints; PIR-4.3 SteamGridDB IO and `cover_origin`; PIR-4.4 the cover worker and `"Cambiar portada"`; PIR-4.5 `footer_button` in three apps | 1 |
+| PIR-4 · Pirita console, glyphs, covers, footer | PIR-4.1 console layout and section 5; PIR-4.2 pad vendor, glyphs and hints; PIR-4.3 SteamGridDB IO and `cover_origin`; PIR-4.4 the cover worker and `"Cambiar portada"`; PIR-4.5 `footer_button` in three apps; PIR-4.6 the library filter menu button below 800 px | 1 |
 
 ## Model table (heuristic estimate)
 
@@ -47,6 +47,7 @@
 | PIR-4.3 | Sonnet 5.5 | high | hostile input, a secret kept out of argv, bounded IO |
 | PIR-4.4 | Sonnet 5.5 | high | a background worker with state, persistence, a dialog with six states |
 | PIR-4.5 | Sonnet 5.5 | medium | one control, three call sites |
+| PIR-4.6 | Sonnet 5.5 | medium | a defect fix with one test and an existing menu mechanism |
 | PIR-4.R | Opus 5.5 | high | `/code-review` (different model), with the key handling read first |
 
 The session runs in Sonnet 5.5 at medium and delegates every chunk. The evidence records model, reasoning, review rounds (cap 2) and defects.
@@ -118,6 +119,16 @@ The session runs in Sonnet 5.5 at medium and delegates every chunk. The evidence
 - [ ] **Step 2:** Implement spec D4, fix `capsule`'s doc comment, and move every app that cuts a button label with `ellipsize` itself onto `button_within`.
 - [ ] **Step 3:** `cargo check -p celestina-app -p pirita -p turmalina -p fluorita`, then the filtered tests. Commit `suite-maintenance: End footer labels that do not fit with an ellipsis`.
 
+## Chunk PIR-4.6: the library filter below 800 px (added 2026-12-24)
+
+**Why:** FIT-2 (`19337efa`) dropped the segmented filter from the bar when the area is under `FILTER_MIN_AREA` (800 px), and nothing replaced it: at 720 px wide the library could not be filtered. The author chose, among three variants, a filter button beside the search field that opens a menu (2026-12-24).
+
+**Files:** `pirita/src/app/{library.rs,mod.rs,tests.rs}`, `pirita/src/copy.rs`.
+
+- [ ] **Step 1:** failing test `filter_stays_reachable_below_800` (no button at 1400 px; at 900 px the button named `copy::FILTER` exists and its menu offers the three filters; choosing one sets the filter).
+- [ ] **Step 2:** the button and the menu through `open_menu` / `Pick::Filter`, with the active filter marked.
+- [ ] **Step 3:** `cargo test -p pirita filter_stays` and `every_page_fits`. Commit.
+
 ## Closing (session)
 
 - [ ] Ledger row. Evidence (model, reasoning, rounds, defects with `Class` lines, battery runs, "sin smoke ni nido: nada de esto se ha visto en pantalla"). `VALIDATION.md` rows:
@@ -127,6 +138,7 @@ The session runs in Sonnet 5.5 at medium and delegates every chunk. The evidence
   - the covers filling in with the author's key in `~/.config/pirita/steamgriddb.toml`;
   - `"Cambiar portada"` search, own file and remove;
   - no-key and offline behaviour;
-  - footer labels at `"Muy grande"` in Pirita, Turmalina and Fluorita.
+  - footer labels at `"Muy grande"` in Pirita, Turmalina and Fluorita;
+  - the library filter menu button below 800 px.
 - [ ] Battery once; `/simplify`; `PIR-4.R` with `/code-review` on Opus 5.5 high, reading the key handling first; at most 2 rounds.
 - [ ] Land, or give the author the `land-unit.py` command.

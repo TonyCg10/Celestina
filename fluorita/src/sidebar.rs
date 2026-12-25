@@ -3,7 +3,7 @@
 //! footer; the 56 px rail under 720 px.
 
 use celestina_app::{
-    controls::{button_with_icon, icon_button, ButtonKind, Label},
+    controls::{button_within, icon_button, ButtonKind, Label},
     nav::{self, side_list_entries, NavEntry, NavMode},
     ViewCx,
 };
@@ -91,9 +91,9 @@ pub fn view(library: &Library, cx: &ViewCx<'_>) -> View {
     let mode = nav::mode(cx.size.0);
     let choosing = library.choosing_folder();
     let add = match mode {
-        NavMode::List => button_with_icon(
+        NavMode::List => button_within(
             add_key(),
-            "folder-plus",
+            Some("folder-plus"),
             if choosing {
                 copy::CHOOSING_FOLDER
             } else {
@@ -101,6 +101,7 @@ pub fn view(library: &Library, cx: &ViewCx<'_>) -> View {
             },
             ButtonKind::Normal,
             !choosing,
+            nav::footer_room(),
             cx,
         )
         .label(copy::ADD_FOLDER_TIP.to_owned()),

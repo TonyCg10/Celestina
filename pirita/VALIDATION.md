@@ -270,3 +270,83 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** Runners, Components and the program page start at the bar title's line and are not centred; the add-origin button is the end of the last row of its card; no page is wider than the window; the library covers grow with the window to fill each row; at radius 48 the settings icon is inside the corner arc
 - **Result:** not run by hand
 - **Evidence:** a screenshot of what is off, with the window size
+
+## VAL-PIR-18 — Console mode fits any window
+
+- **Status:** pending
+- **Related implementation:** `PIR-4`
+- **Requires:** none
+- **Procedure:** Open console mode (`pirita --consola`) maximized, at half the screen width and at 1280×800.
+- **Pass condition:** at every size no piece overlaps another; the cards drop at the small sizes and the played time joins the environment line; the focused art shows only when it fits; text stays readable (title and hints not below their floors); `"Gestionar"` shows its icon.
+- **Result:** not run by hand
+- **Evidence:** what looked wrong, with the window size
+
+## VAL-PIR-19 — DualSense glyphs
+
+- **Status:** pending
+- **Related implementation:** `PIR-4`
+- **Requires:** none
+- **Procedure:** With the author's DualSense connected, open console mode and the control centre over a paused game.
+- **Pass condition:** the hint bar shows PlayStation glyphs (✕ to play, Options, ○ to leave); with a generic pad, if there is one, it shows by-position glyphs (south, menu, east).
+- **Result:** not run by hand
+- **Evidence:** what looked wrong, with the window size
+
+## VAL-PIR-20 — The bar follows the last device
+
+- **Status:** pending
+- **Related implementation:** `PIR-4`
+- **Requires:** none
+- **Procedure:** In console mode press a key, then a pad button, then a key again.
+- **Pass condition:** the hint bar changes each time with a short fade (none under reduced motion), never flickers while one device keeps being used.
+- **Result:** not run by hand
+- **Evidence:** what looked wrong, with the window size
+
+## VAL-PIR-21 — Covers fill in by themselves
+
+- **Status:** pending
+- **Related implementation:** `PIR-4`
+- **Requires:** none
+- **Procedure:** Put `api_key = "…"` (the author's own key) in `~/.config/pirita/steamgriddb.toml`, start Pirita with programs that have no cover.
+- **Pass condition:** covers appear one at a time without moving the names, the most voted grid of each game; a program that already has a cover or was chosen by hand keeps it; the key never shows in `ps`, the journal or any dialog.
+- **Result:** not run by hand
+- **Evidence:** what looked wrong, with the window size
+
+## VAL-PIR-22 — Cambiar portada
+
+- **Status:** pending
+- **Related implementation:** `PIR-4`
+- **Requires:** none
+- **Procedure:** On a program page open the more-actions menu and choose the change-cover entry, search another name, pick a thumbnail and confirm it; then choose a file from disk; then remove the cover.
+- **Pass condition:** each action changes the cover as named; a chosen or removed cover is not replaced by the automatic search after a restart.
+- **Result:** not run by hand
+- **Evidence:** what looked wrong, with the window size
+
+## VAL-PIR-23 — No key and no network
+
+- **Status:** pending
+- **Related implementation:** `PIR-4`
+- **Requires:** none
+- **Procedure:** Rename `steamgriddb.toml` away and open the dialog; restore it with a wrong key; then cut the network and press `"Reintentar"`.
+- **Pass condition:** the dialog shows its own message for each state (no key, key rejected, offline) and `"Elegir archivo…"` still works; with a wrong key no search repeats until the file changes.
+- **Result:** not run by hand
+- **Evidence:** what looked wrong, with the window size
+
+## VAL-PIR-24 — Footer labels at the largest text size
+
+- **Status:** pending
+- **Related implementation:** `PIR-4`
+- **Requires:** none
+- **Procedure:** Set the text size to `"Muy grande"` and open Pirita, Turmalina and Fluorita.
+- **Pass condition:** the add button at the foot of each side list ends in `…` when its label does not fit, and nothing is clipped without it.
+- **Result:** not run by hand
+- **Evidence:** what looked wrong, with the window size
+
+## VAL-PIR-25 — The library filter below 800 px
+
+- **Status:** pending
+- **Related implementation:** `PIR-4`
+- **Requires:** none
+- **Procedure:** Narrow Pirita until the library area is under 800 px (about 1000 px of window) and open the library.
+- **Pass condition:** a filter button sits beside the search field; it opens a menu with the three filters of the wide control, the active one marked; choosing one filters the grid; wider than that the segmented control is back.
+- **Result:** not run by hand
+- **Evidence:** what looked wrong, with the window size

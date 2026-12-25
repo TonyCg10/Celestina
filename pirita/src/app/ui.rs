@@ -121,6 +121,14 @@ pub fn cover(key: Key, size: (f32, f32), corner: f32, picture: Option<Art>) -> V
                     .absolute(0.0, 0.0),
             )
         }
+        Some(Art::Fresh(handle)) => {
+            return node.child(
+                view::picture(Key::named("cover-picture"), handle.id, handle.size, corner)
+                    .size(width, height)
+                    .fades_in()
+                    .absolute(0.0, 0.0),
+            )
+        }
         Some(Art::Icon(handle)) => {
             let side = icon_side(size);
             node.child(

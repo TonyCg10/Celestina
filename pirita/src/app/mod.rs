@@ -7,6 +7,8 @@ pub mod add;
 pub mod bottle;
 pub mod components;
 mod console_mode;
+pub mod cover_dialog;
+pub mod cover_host;
 pub mod covers;
 pub mod deps;
 pub mod first_start;
@@ -164,9 +166,11 @@ pub enum Message {
     /// A second `pirita --consola` handed over, or this one starts so.
     EnterConsole,
     Clock(crate::console::Clock),
-    Pad(crate::pad::PadEvent),
+    Pad(pirita_io::pad::PadKind, pirita_io::pad::PadEvent),
     /// The picture loader decoded a cover: draw a frame that uploads it.
     CoverReady,
+    /// The cover worker found, failed or has choices to show.
+    Cover(pirita_io::covers::CoverResult),
 }
 
 /// A program the add flow made.
@@ -206,6 +210,8 @@ enum Pick {
     /// The mode of the N-th own folder of the folders dialog: writable or not.
     FolderMode(usize, bool),
     More(More),
+    /// A filter of the library's narrow bar.
+    Filter(Filter),
 }
 
 struct OpenMenu {
@@ -250,7 +256,9 @@ pub struct Pirita {
     exe_for: Option<ProgramId>,
     console: Option<crate::console::Console>,
     /// The gamepad reader, held while the console shows.
-    pad: Option<crate::pad::PadHandle>,
+    pad: Option<pirita_io::pad::PadHandle>,
+    /// The device the console's hint bar draws glyphs for.
+    last_input: pirita_io::pad::LastInput,
     /// The main window holds the keyboard focus; the console ignores the pad otherwise.
     focused: bool,
     clock: crate::console::Clock,
@@ -261,6 +269,11 @@ pub struct Pirita {
     import: import::ImportState,
     catalog: runners::Catalog,
     covers: covers::Covers,
+    /// The cover worker's inbox, once it started.
+    cover_jobs: Option<mpsc::Sender<pirita_io::covers::CoverJob>>,
+    /// Programs the worker was asked about in this run.
+    cover_asked: std::collections::HashSet<ProgramId>,
+    cover_dialog: Option<cover_dialog::Dialog>,
 }
 
 impl std::fmt::Debug for Pirita {
@@ -272,7 +285,7 @@ impl std::fmt::Debug for Pirita {
     }
 }
 
-use crate::run::session::unix_now as now;
+use pirita_io::watch::session::unix_now as now;
 
 /// The command that starts `pirita --run <id>` in a session of its own.
 pub fn play_argv(
@@ -348,6 +361,7 @@ impl Pirita {
             exe_for: None,
             console: None,
             pad: None,
+            last_input: pirita_io::pad::LastInput::default(),
             focused: true,
             clock: crate::console::Clock::default(),
             start_console: false,
@@ -360,6 +374,9 @@ impl Pirita {
                 ..runners::Catalog::default()
             },
             covers: covers::Covers::default(),
+            cover_jobs: None,
+            cover_asked: std::collections::HashSet::new(),
+            cover_dialog: None,
         }
     }
 
@@ -620,9 +637,14 @@ impl Pirita {
     ) {
         let items = entries
             .iter()
-            .map(|(label, _)| MenuItem {
+            .map(|(label, pick)| MenuItem {
                 label: label.clone(),
-                kind: MenuItemKind::Action,
+                kind: match pick {
+                    Pick::Filter(f) => MenuItemKind::Choice {
+                        current: *f == self.filter,
+                    },
+                    _ => MenuItemKind::Action,
+                },
                 enabled: true,
                 ..MenuItem::default()
             })
@@ -752,6 +774,7 @@ impl Pirita {
                 }
             }
             (Pick::FolderMode(index, writable), _, _) => self.folder_mode_picked(index, writable),
+            (Pick::Filter(filter), _, _) => self.set_filter(filter),
             (Pick::More(more), program, bottle) => self.more_applied(more, program, bottle, cx),
             (Pick::Runner(runner), None, Some(dir)) => {
                 self.bottle_edit(&dir, state::BottleEdit::Runner(runner));
@@ -777,6 +800,11 @@ impl Pirita {
             return;
         };
         match more {
+            More::ChangeCover => {
+                if let Some(id) = &program {
+                    self.cover_open(id, cx);
+                }
+            }
             More::OpenPrefix => self.open_path(&dir.join(state::PREFIX), cx),
             More::MakeLoose => {
                 let runner = found
@@ -1035,11 +1063,19 @@ impl Pirita {
         }
         for (index, filter) in Filter::ALL.iter().enumerate() {
             if segment_key(&library::filter_key(), index) == key {
-                self.filter = *filter;
-                self.scroll = ScrollState::new();
+                self.set_filter(*filter);
                 cx.redraw();
                 return;
             }
+        }
+        if key == library::filter_menu_key() {
+            let entries = library::filter_options()
+                .into_iter()
+                .map(|(filter, label)| (label.to_owned(), Pick::Filter(filter)))
+                .collect();
+            self.open_menu(library::filter_menu_key(), None, None, entries, cx);
+            cx.redraw();
+            return;
         }
         if key == library::add_key()
             || key == library::empty_add_key()
@@ -1061,6 +1097,10 @@ impl Pirita {
         } else if key == program::play_key() || key == program::retry_key() {
             if let Some(id) = self.current_program() {
                 self.play(&id);
+            }
+        } else if key == program::cover_key() {
+            if let Some(id) = self.current_program() {
+                self.cover_open(&id, cx);
             }
         } else if key == program::folder_key() {
             self.open_folder(cx);
@@ -1241,6 +1281,9 @@ impl Pirita {
 
     /// Clicks inside a modal; whether `key` was one of its keys.
     fn modal_pressed(&mut self, key: Key, cx: &mut AppCx<'_>) -> bool {
+        if self.cover_dialog.is_some() {
+            return self.cover_pressed(key, cx);
+        }
         if self.catalog.origin.is_some() {
             self.origin_pressed(key, cx);
             return true;
@@ -1396,7 +1439,7 @@ impl Pirita {
             Message::Activate => cx.activate(),
             Message::EnterConsole => self.enter_console(cx),
             Message::Clock(clock) => self.console_clock(clock),
-            Message::Pad(event) => self.console_pad(event, cx),
+            Message::Pad(kind, event) => self.console_pad(kind, event, cx),
             Message::Loaded(library, problems) => {
                 self.library = library;
                 self.loaded = true;
@@ -1409,7 +1452,9 @@ impl Pirita {
                     }
                 }
                 self.check_first_start();
+                self.covers_enqueue();
             }
+            Message::Cover(result) => self.cover_result(result, cx),
             Message::Runners(runners) => {
                 self.runners = runners;
                 self.catalog.offers = runners::offers(&self.catalog, &self.runners, &self.library);
@@ -1550,6 +1595,11 @@ impl Pirita {
         } else {
             self.scan_installer(dir, program, before);
         }
+    }
+
+    fn set_filter(&mut self, filter: Filter) {
+        self.filter = filter;
+        self.scroll = ScrollState::new();
     }
 
     fn viewport(&self, cx: &ViewCx<'_>) -> f32 {
@@ -1818,6 +1868,7 @@ impl App for Pirita {
                 &self.library,
                 &self.activity,
                 &self.covers,
+                &self.last_input,
                 now(),
             );
         }
@@ -1934,6 +1985,7 @@ impl App for Pirita {
                 }
             }
             TAG_FOLDER => self.folder_chosen(path),
+            cover_dialog::TAG_COVER => self.cover_file_chosen(path),
             _ => {}
         }
         cx.redraw();
@@ -1966,6 +2018,9 @@ impl App for Pirita {
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
         if self.in_console() {
             return None;
+        }
+        if let Some(dialog) = &self.cover_dialog {
+            return Some(cover_dialog::modal(cx, dialog, &self.covers));
         }
         if let Some(modal) = &self.deps {
             let entry = self.library.entries.iter().find(|e| e.dir == modal.dir)?;
@@ -2000,6 +2055,11 @@ impl App for Pirita {
     }
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
+        if self.cover_dialog.is_some() {
+            self.cover_close();
+            cx.redraw();
+            return;
+        }
         if self.catalog.origin.take().is_some() {
             cx.redraw();
             return;

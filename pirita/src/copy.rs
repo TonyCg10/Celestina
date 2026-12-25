@@ -15,6 +15,7 @@ pub const COMPONENTS: &str = "Componentes";
 pub const SEARCH: &str = "Buscar";
 pub const ADD_PROGRAM: &str = "Añadir programa";
 pub const CONSOLE_MODE: &str = "Modo consola";
+pub const FILTER: &str = "Filtrar";
 pub const FILTER_ALL: &str = "Todos";
 pub const FILTER_RECENT: &str = "Recientes";
 pub const FILTER_MOST_PLAYED: &str = "Más jugados";
@@ -480,7 +481,6 @@ pub const CONSOLE_CARD_LAST: &str = "ÚLTIMA VEZ";
 pub const CONSOLE_CARD_BOTTLE: &str = "ENTORNO";
 pub const CONSOLE_KEY_MENU: &str = "Menú";
 pub const CONSOLE_EXIT: &str = "Salir del modo consola";
-pub const CONSOLE_PAD_NOTE: &str = "Con mando: los mismos botones del mando";
 
 /// `"En pausa · Juegos · Proton-CachyOS"`: the game's state when it lives, its bottle and its runner.
 pub fn console_meta(state: Option<&str>, bottle: &str, runner: &str) -> String {
@@ -659,6 +659,45 @@ pub fn folder_refusal(reason: &pirita_core::FolderRefusal) -> String {
 /// The refused path, then its reason.
 pub fn folder_refused(path: &std::path::Path, reason: &pirita_core::FolderRefusal) -> String {
     format!("{}: {}", path.display(), folder_refusal(reason))
+}
+
+/// The program menu's entry, and what pressing the cover opens.
+pub const CHANGE_COVER: &str = "Cambiar portada";
+pub const COVER_SEARCHING: &str = "Buscando en SteamGridDB…";
+pub const COVER_NO_KEY_TITLE: &str = "Sin clave de SteamGridDB";
+pub const COVER_NO_KEY_BODY: &str =
+    "Pon api_key = \"…\" en ~/.config/pirita/steamgriddb.toml para buscar portadas.";
+pub const COVER_OFFLINE_TITLE: &str = "Sin conexión";
+pub const COVER_OFFLINE_BODY: &str = "Las portadas que ya tienes siguen aquí.";
+pub const COVER_NOT_FOUND_BODY: &str = "Prueba con otro nombre.";
+pub const COVER_REJECTED: &str = "SteamGridDB no acepta la clave de steamgriddb.toml";
+pub const COVER_CHOOSE_FILE: &str = "Elegir archivo…";
+pub const COVER_REMOVE: &str = "Quitar portada";
+pub const COVER_USE: &str = "Usar esta";
+pub const COVER_IMAGE_FILTER: &str = "Imágenes";
+pub const COVER_SEARCH_PLACEHOLDER: &str = "Nombre del programa";
+pub const COVER_FILE_REFUSED: &str = "No se puede usar esa imagen como portada";
+
+/// `"Portada de "Endless Legend 2""`.
+pub fn cover_title(name: &str) -> String {
+    format!("Portada de \"{name}\"")
+}
+
+/// `"No hay portadas para "term""`.
+pub fn cover_none_title(term: &str) -> String {
+    format!("No hay portadas para \"{term}\"")
+}
+
+/// `"12 portadas de SteamGridDB, de más a menos votada"`.
+pub fn cover_count(count: usize) -> String {
+    format!("{count} portadas de SteamGridDB, de más a menos votada")
+}
+
+/// `"Portada 3 de 12"`, with `", seleccionada"` for the one picked: the
+/// toolkit has no state beyond a node's name, so the name carries it.
+pub fn cover_thumb_label(number: usize, total: usize, selected: bool) -> String {
+    let tail = if selected { ", seleccionada" } else { "" };
+    format!("Portada {number} de {total}{tail}")
 }
 
 #[cfg(test)]

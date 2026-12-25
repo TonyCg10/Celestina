@@ -11,7 +11,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, radius, spacing};
+use celestina_tokens::generated::{border, control, icon, radius, spacing};
 use celestina_ui::{view, FieldId, Key, View};
 use pirita_core::{
     downgrade, resolve, BaseSettings, Field, Program, RunnerId, Setting, Sync, Version, WineVersion,
@@ -274,6 +274,8 @@ pub fn component_entries(shared: bool, installed: &[String]) -> Vec<(String, Com
 /// An action of the more-actions menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum More {
+    /// Opens the cover dialog.
+    ChangeCover,
     OpenPrefix,
     MakeLoose,
     InstallDeps,
@@ -284,6 +286,7 @@ pub enum More {
 impl More {
     pub fn label(self) -> &'static str {
         match self {
+            More::ChangeCover => copy::CHANGE_COVER,
             More::OpenPrefix => copy::OPEN_PREFIX,
             More::MakeLoose => copy::MAKE_LOOSE,
             More::InstallDeps => copy::INSTALL_DEPS,
@@ -296,6 +299,7 @@ impl More {
 /// executable first; only a program in a bottle can be made loose.
 pub fn more_of_program(shared: bool, secondaries: usize) -> Vec<More> {
     let mut out: Vec<More> = (0..secondaries).map(More::OpenSecondary).collect();
+    out.push(More::ChangeCover);
     out.push(More::OpenPrefix);
     if shared {
         out.push(More::MakeLoose);
@@ -659,6 +663,11 @@ pub fn more_key() -> Key {
     Key::named("pirita-program-more")
 }
 
+/// The page's cover, which opens the cover dialog.
+pub fn cover_key() -> Key {
+    Key::named("pirita-program-cover-open")
+}
+
 /// "Reintentar" on the plate of a program whose sandbox did not start.
 pub fn retry_key() -> Key {
     Key::named("pirita-sandbox-retry")
@@ -905,12 +914,20 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     view::row(Key::named("pirita-program-header"))
         .gap(spacing::LG)
         .padding_xy(spacing::SM, spacing::SM)
-        .child(ui::cover(
-            Key::named("pirita-program-cover"),
-            COVER_SIZE,
-            ui::COVER_CORNER,
-            data.covers.of(program, COVER_SIZE, cx.scale),
-        ))
+        .child(
+            view::col(cover_key())
+                .radius(ui::COVER_CORNER)
+                .ring_outside(border::FOCUS)
+                .label(copy::CHANGE_COVER)
+                .interactive()
+                .focusable()
+                .child(ui::cover(
+                    Key::named("pirita-program-cover"),
+                    COVER_SIZE,
+                    ui::COVER_CORNER,
+                    data.covers.of(program, COVER_SIZE, cx.scale),
+                )),
+        )
         .child(info)
 }
 

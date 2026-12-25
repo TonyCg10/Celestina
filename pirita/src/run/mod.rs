@@ -3,12 +3,6 @@
 //! answers Guide.
 
 pub mod centre;
-pub mod close;
-pub mod guide;
-pub mod liveness;
-pub mod melibea;
-pub mod pause;
-pub mod session;
 pub mod state;
 
 #[cfg(test)]
@@ -33,14 +27,18 @@ use pirita_core::settings::resolve;
 use pirita_core::store::{self, BottleFile};
 use pirita_core::Program;
 
-use crate::pad::{self, PadEvent};
-use liveness::Liveness;
-use melibea::{Client, Subscription};
-use pause::{PauseState, Tracker};
+use pirita_io::pad::{self, PadEvent};
 use pirita_io::paths::Dirs;
 use pirita_io::sandbox::{self, BusProxy, Place, Run, Sandbox, SandboxError};
+use pirita_io::watch::{
+    guide,
+    liveness::{self, Liveness},
+    melibea::{self, Client, Subscription},
+    pause::{PauseState, Tracker},
+    session::{self, Ledger, Session},
+    CGROUP, PROC,
+};
 use pirita_io::{bottles_override, prefix, tools, wine};
-use session::{Ledger, Session};
 
 /// The pause between two liveness scans.
 pub const SCAN_EVERY: Duration = Duration::from_secs(2);
@@ -48,8 +46,6 @@ pub const SCAN_EVERY: Duration = Duration::from_secs(2);
 const QUICK_SCAN: Duration = Duration::from_millis(250);
 /// Bytes of a runner's `wineserver` searched for `ntsync` support.
 const MAX_WINESERVER: u64 = 32 << 20;
-const PROC: &str = "/proc";
-const CGROUP: &str = "/sys/fs/cgroup";
 
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
@@ -474,7 +470,8 @@ fn guide_events() -> Receiver<()> {
             let Ok(_lock) = guide::Lock::acquire(&runtime) else {
                 return;
             };
-            let _pad = pad::spawn(move |event| event != PadEvent::Guide || send.send(()).is_ok());
+            let _pad =
+                pad::spawn(move |_, event| event != PadEvent::Guide || send.send(()).is_ok());
             // The lock and the gamepad are held until the watcher's process ends.
             loop {
                 thread::park();

@@ -66,11 +66,6 @@ celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
-# Reads gamepads without grabbing them: navigation and the Guide button.
-evdev = "=0.13.2"
-# `inotify` for gamepad hot-plug, `poll` to wait on devices with a timeout,
-# `flock` for the Guide lock and signals to the game's processes.
-rustix = { version = "1", features = ["fs", "event", "process"] }
 # XDG folders, atomic replace and the cancellation token the copies share;
 # `activation` is the suite's single-instance name (`celestina-app` already
 # builds it, so nothing new joins the graph).

@@ -4,14 +4,15 @@
 use std::{collections::BTreeMap, path::PathBuf, time::Instant};
 
 use celestina_app::{ControlSurface, SurfaceLook, ViewCx};
+use celestina_paint::IconKey;
 use celestina_paint::Theme;
-use celestina_ui::{Tree, View};
+use celestina_ui::{Tree, View, ViewKind};
 use pirita_core::{Bottle, BottleFile, Home, Program, ProgramId};
 
 use super::{
     nav::{Clock, Console, Tab, Zone},
     primary_action, secondary_action, shelf,
-    view::{background_key, row_window, view as console_view},
+    view::{background_key, metrics, row_window, view as console_view},
     ConsoleAction,
 };
 use crate::{
@@ -20,8 +21,8 @@ use crate::{
         state::{Activity, Entry, Library, Live, PlayTotals},
     },
     copy,
-    pad::{Dir, PadEvent},
 };
+use pirita_io::pad::{Dir, InputDevice, LastInput, PadEvent, PadKind};
 
 fn id(text: &str) -> ProgramId {
     ProgramId(text.to_owned())
@@ -35,6 +36,7 @@ fn program(name: &str, home: Home) -> Program {
         cwd: None,
         args: String::new(),
         cover: None,
+        cover_origin: None,
         icon: None,
         secondary: Vec::new(),
         home,
@@ -68,11 +70,50 @@ fn activity(live: &[(&str, Live)], totals: &[(&str, PlayTotals)]) -> Activity {
 }
 
 fn build(reduced: bool, console: &Console, library: &Library, activity: &Activity) -> View {
+    build_at((2560.0, 1440.0), reduced, console, library, activity)
+}
+
+fn build_input(input: &LastInput) -> View {
+    build_with(
+        (2560.0, 1440.0),
+        true,
+        &Console::new(Clock::default()),
+        &library(&["a"]),
+        &Activity::default(),
+        input,
+    )
+}
+
+fn build_at(
+    size: (f32, f32),
+    reduced: bool,
+    console: &Console,
+    library: &Library,
+    activity: &Activity,
+) -> View {
+    build_with(
+        size,
+        reduced,
+        console,
+        library,
+        activity,
+        &LastInput::default(),
+    )
+}
+
+fn build_with(
+    size: (f32, f32),
+    reduced: bool,
+    console: &Console,
+    library: &Library,
+    activity: &Activity,
+    input: &LastInput,
+) -> View {
     let theme = Theme::dark();
     let tree = Tree::new(reduced, &theme);
     let look = SurfaceLook {
         theme: &theme,
-        size: (2560.0, 1440.0),
+        size,
         text_scale: 1.0,
         reduced_motion: reduced,
     };
@@ -83,6 +124,7 @@ fn build(reduced: bool, console: &Console, library: &Library, activity: &Activit
             library,
             activity,
             &Covers::default(),
+            input,
             1_000_000,
         )
     };
@@ -305,4 +347,314 @@ fn reordering_the_shelf_keeps_the_focused_program() {
     let reordered = recent(&after);
     assert_ne!(ids, reordered);
     assert_eq!(reordered[console.focused(&reordered)], focused);
+}
+
+const SIZES: [(f32, f32); 3] = [(1280.0, 800.0), (1899.0, 1068.0), (2560.0, 1440.0)];
+
+fn laid_out_at(size: (f32, f32)) -> (Tree, View) {
+    let library = library(&["a", "b", "c"]);
+    let view = build_at(
+        size,
+        true,
+        &Console::new(Clock::default()),
+        &library,
+        &Activity::default(),
+    );
+    let mut tree = Tree::new(true, &Theme::dark());
+    tree.apply(view.clone(), Instant::now());
+    tree.layout_measured(size, celestina_app::controls::testing::measure);
+    (tree, view)
+}
+
+#[test]
+fn metrics_at_2560_are_today() {
+    let m = metrics((2560.0, 1440.0));
+    assert_eq!((m.k, m.margin, m.top, m.cards), (1.0, 96.0, 48.0, true));
+    assert_eq!(m.art, Some((480.0, 720.0)));
+}
+
+#[test]
+fn metrics_floor_at_0_72() {
+    let m = metrics((1280.0, 800.0));
+    assert_eq!((m.k, m.margin), (0.72, 48.0));
+    assert!(m.top >= 24.0 && m.top <= 48.0);
+}
+
+#[test]
+fn console_pieces_never_overlap() {
+    use celestina_app::controls::testing::rect_of;
+    use celestina_ui::Key;
+    let named = Key::named;
+    for size in SIZES {
+        let (tree, view) = laid_out_at(size);
+        let mut pieces = vec![
+            ("top", named("console-top")),
+            ("row", named("console-row")),
+            ("body", named("console-body")),
+            ("hints", named("console-hints")),
+        ];
+        let m = metrics(size);
+        if m.cards {
+            pieces.push(("cards", named("console-cards")));
+        }
+        if m.art.is_some() {
+            pieces.push(("art", named("console-art")));
+        }
+        let rects: Vec<_> = pieces
+            .iter()
+            .map(|(n, k)| (*n, rect_of(&tree, *k)))
+            .collect();
+        for (n, r) in &rects {
+            assert!(
+                r.x >= -0.5
+                    && r.y >= -0.5
+                    && r.x + r.w <= size.0 + 0.5
+                    && r.y + r.h <= size.1 + 0.5,
+                "{n} inside {size:?}: {r:?}"
+            );
+        }
+        for (i, (na, a)) in rects.iter().enumerate() {
+            for (nb, b) in &rects[i + 1..] {
+                let apart = a.x + a.w <= b.x + 0.5
+                    || b.x + b.w <= a.x + 0.5
+                    || a.y + a.h <= b.y + 0.5
+                    || b.y + b.h <= a.y + 0.5;
+                assert!(apart, "{na} {a:?} overlaps {nb} {b:?} at {size:?}");
+            }
+        }
+        assert_eq!(has_key(&view, named("console-cards")), m.cards, "{size:?}");
+        assert_eq!(
+            has_key(&view, named("console-art")),
+            m.art.is_some(),
+            "{size:?}"
+        );
+        // Inside the body the title, the meta line and the actions stack.
+        let body = rect_of(&tree, named("console-body"));
+        let inner: Vec<_> = ["console-title", "console-meta", "console-actions"]
+            .iter()
+            .map(|k| rect_of(&tree, named(k)))
+            .collect();
+        for (i, a) in inner.iter().enumerate() {
+            assert!(
+                a.y >= body.y - 0.5 && a.y + a.h <= body.y + body.h + 0.5,
+                "{a:?} in {body:?}"
+            );
+            for b in &inner[i + 1..] {
+                assert!(a.y + a.h <= b.y + 0.5, "{a:?} above {b:?} at {size:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn cards_drop_and_meta_takes_played_time() {
+    let library = library(&["a"]);
+    let act = Activity::default();
+    let console = Console::new(Clock::default());
+    let small = build_at((1280.0, 800.0), true, &console, &library, &act);
+    assert!(!has_key(&small, celestina_ui::Key::named("console-cards")));
+    let mut out = Vec::new();
+    celestina_app::controls::testing::texts(&small, &mut out);
+    assert!(
+        out.iter().any(|t| t.contains(copy::NEVER_PLAYED)),
+        "{out:?}"
+    );
+    let big = build_at((2560.0, 1440.0), true, &console, &library, &act);
+    assert!(has_key(&big, celestina_ui::Key::named("console-cards")));
+}
+
+fn rust_files(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// The literal icon names after `view::icon(` and `button_with_icon(`, past the key argument.
+fn icon_names(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for call in ["view::icon(", "button_with_icon("] {
+        for (at, _) in text.match_indices(call) {
+            let rest = &text[at + call.len()..];
+            let args = &rest[..rest.len().min(240)];
+            // Drop the `Key::name(..)` argument so its literal is not read as an icon.
+            let args = match args.find("Key::") {
+                Some(k) => match args[k..].find(')') {
+                    Some(close) => &args[k + close + 1..],
+                    None => continue,
+                },
+                None => args,
+            };
+            let mut parts = args.split('"');
+            parts.next();
+            if let (Some(name), Some(_)) = (parts.next(), parts.next()) {
+                let lead = args.split('"').next().unwrap_or("");
+                if lead.chars().all(|c| c == ',' || c.is_whitespace()) {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+    }
+    names
+}
+
+#[test]
+fn every_icon_pirita_asks_for_exists() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let icons = root.join("../celestina-style/icons");
+    let mut files = Vec::new();
+    rust_files(&root.join("src"), &mut files);
+    let mut seen = 0;
+    let mut missing = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        for name in icon_names(&text) {
+            seen += 1;
+            if !icons.join(format!("{name}.svg")).is_file() {
+                missing.push(format!("{}: {name}", file.display()));
+            }
+        }
+    }
+    assert!(seen > 10, "the scan found {seen} icon names");
+    assert_eq!(missing, Vec::<String>::new());
+}
+
+fn node(view: &View, key: celestina_ui::Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|c| node(c, key))
+}
+
+/// The icon names and the texts under `view`, in drawing order.
+fn parts(view: &View, icons: &mut Vec<String>, texts: &mut Vec<String>) {
+    match &view.kind {
+        ViewKind::Icon {
+            key: IconKey::Semantic(name),
+            ..
+        } => icons.push((*name).to_owned()),
+        ViewKind::Text { text, .. } => texts.push(text.clone()),
+        _ => {}
+    }
+    for child in &view.children {
+        parts(child, icons, texts);
+    }
+}
+
+fn hint_row(input: &LastInput) -> (Vec<String>, Vec<String>) {
+    let view = build_input(input);
+    let bar = node(&view, celestina_ui::Key::named("console-hints")).unwrap_or(&view);
+    let (mut icons, mut texts) = (Vec::new(), Vec::new());
+    parts(bar, &mut icons, &mut texts);
+    icons.retain(|name| !name.ends_with("-mark"));
+    (icons, texts)
+}
+
+fn on(device: InputDevice) -> LastInput {
+    let mut input = LastInput::default();
+    input.note(device);
+    input
+}
+
+#[test]
+fn hints_show_sony_glyphs() {
+    let (icons, texts) = hint_row(&on(InputDevice::Pad(PadKind::Sony)));
+    assert_eq!(
+        icons,
+        ["pad-dpad-lr", "pad-cross", "pad-options", "pad-circle"]
+    );
+    assert_eq!(
+        texts,
+        [
+            copy::CENTRE_HINT_MOVE,
+            copy::PLAY,
+            copy::CONSOLE_OPTIONS,
+            copy::CONSOLE_EXIT
+        ]
+    );
+}
+
+#[test]
+fn hints_show_generic_glyphs() {
+    let view = build_input(&on(InputDevice::Pad(PadKind::Generic)));
+    let bar = node(&view, celestina_ui::Key::named("console-hints")).unwrap_or(&view);
+    let (mut icons, mut texts) = (Vec::new(), Vec::new());
+    parts(bar, &mut icons, &mut texts);
+    assert_eq!(
+        icons,
+        [
+            "pad-dpad-lr",
+            "pad-dpad-lr-mark",
+            "pad-south",
+            "pad-south-mark",
+            "pad-menu",
+            "pad-east",
+            "pad-east-mark"
+        ]
+    );
+    assert_eq!(texts.len(), 4);
+}
+
+#[test]
+fn hints_show_keys() {
+    let (icons, texts) = hint_row(&LastInput::default());
+    assert!(icons.is_empty(), "no glyph for the keyboard: {icons:?}");
+    assert_eq!(
+        texts,
+        [
+            copy::CENTRE_KEY_LEFT,
+            copy::CENTRE_KEY_RIGHT,
+            copy::CENTRE_HINT_MOVE,
+            copy::CENTRE_KEY_ENTER,
+            copy::PLAY,
+            copy::CONSOLE_KEY_MENU,
+            copy::CONSOLE_OPTIONS,
+            copy::CENTRE_KEY_ESCAPE,
+            copy::CONSOLE_EXIT
+        ]
+    );
+}
+
+#[test]
+fn hints_follow_the_last_pad() {
+    use crate::pad::glyph::fade_in;
+    let mut input = LastInput::default();
+    let mut changes = 0;
+    for device in [
+        InputDevice::Pad(PadKind::Sony),
+        InputDevice::Pad(PadKind::Sony),
+        InputDevice::Pad(PadKind::Generic),
+        InputDevice::Keys,
+    ] {
+        if input.note(device) {
+            changes += 1;
+        }
+        assert_eq!(input.changes(), changes);
+        // Each change starts a fade from 0: the glide moves from `changes - 1` to `changes`.
+        assert_eq!(fade_in(changes as f32 - 1.0, input.changes()), 0.0);
+        assert_eq!(fade_in(changes as f32 - 0.5, input.changes()), 0.5);
+        assert_eq!(fade_in(changes as f32, input.changes()), 1.0);
+    }
+    assert_eq!(changes, 3, "three changes, three fades");
+    assert_eq!(hint_row(&input).0, Vec::<String>::new());
+}
+
+#[test]
+fn pad_icons_exist() {
+    let dirs = celestina_paint::default_icon_dirs();
+    for glyph in crate::pad::glyph::ALL {
+        for name in [Some(glyph.plain), glyph.mark].into_iter().flatten() {
+            assert!(
+                dirs.iter().any(|d| d.join(format!("{name}.svg")).is_file()),
+                "{name}.svg resolves"
+            );
+        }
+    }
 }

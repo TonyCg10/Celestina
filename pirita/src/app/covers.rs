@@ -8,6 +8,7 @@ use std::{
     hash::{Hash, Hasher},
     path::Path,
     sync::Mutex,
+    time::{Duration, Instant},
 };
 
 use celestina_app::{
@@ -25,6 +26,8 @@ use super::Message;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Art {
     Cover(ImageHandle),
+    /// A cover that just arrived: it fades in.
+    Fresh(ImageHandle),
     Icon(ImageHandle),
 }
 
@@ -32,6 +35,10 @@ pub enum Art {
 pub fn icon_side(logical: (f32, f32)) -> f32 {
     super::ui::COVER_ICON.min(logical.0.min(logical.1) * 0.75)
 }
+
+/// How long after it arrives a cover counts as new: the fade (200 ms) and
+/// the decode that may come first.
+const ARRIVAL: Duration = Duration::from_secs(2);
 
 /// Covers decoded at once.
 const DECODERS: usize = 2;
@@ -51,6 +58,10 @@ struct Inner {
     slots: HashMap<u64, Slot>,
     release: Vec<ImageHandle>,
     epoch: u64,
+    /// Bumped when a program's file is replaced under the same path.
+    versions: HashMap<String, u32>,
+    /// Programs whose cover arrived lately, and when.
+    arrived: HashMap<String, Instant>,
 }
 
 /// The decoded covers. Views ask through `&self` (asking is what requests a
@@ -71,9 +82,10 @@ impl Default for Covers {
     }
 }
 
-fn key_of(id: &ProgramId, path: &Path, px: (u32, u32)) -> u64 {
+fn key_of(id: &ProgramId, version: u32, path: &Path, px: (u32, u32)) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     id.0.hash(&mut hasher);
+    version.hash(&mut hasher);
     // A new file under the same id is a new picture.
     path.hash(&mut hasher);
     px.hash(&mut hasher);
@@ -94,6 +106,8 @@ impl Covers {
                 slots: HashMap::new(),
                 release: Vec::new(),
                 epoch: 0,
+                versions: HashMap::new(),
+                arrived: HashMap::new(),
             }),
         }
     }
@@ -120,8 +134,9 @@ impl Covers {
         scale: f32,
     ) -> Option<ImageHandle> {
         let px = pixels(logical, scale);
-        let key = key_of(id, path, px);
         let mut inner = self.inner.borrow_mut();
+        let version = inner.versions.get(&id.0).copied().unwrap_or(0);
+        let key = key_of(id, version, path, px);
         let epoch = inner.epoch;
         if let Some(slot) = inner.slots.get_mut(&key) {
             slot.seen = epoch;
@@ -141,10 +156,32 @@ impl Covers {
         None
     }
 
+    /// `id`'s file changed (a new cover under the same path): the old picture
+    /// is dropped and the new one fades in when it decodes.
+    pub fn replaced(&self, id: &ProgramId) {
+        let mut inner = self.inner.borrow_mut();
+        *inner.versions.entry(id.0.clone()).or_insert(0) += 1;
+        inner.arrived.insert(id.0.clone(), Instant::now());
+    }
+
+    /// Whether `id`'s cover arrived within the fade's window.
+    fn arriving(&self, id: &ProgramId) -> bool {
+        self.inner
+            .borrow()
+            .arrived
+            .get(&id.0)
+            .is_some_and(|at| at.elapsed() < ARRIVAL)
+    }
+
     /// [`Covers::show`] for `program`'s cover or, without one, its icon.
     pub fn of(&self, program: &Program, logical: (f32, f32), scale: f32) -> Option<Art> {
         if let Some(path) = program.cover.as_deref() {
-            return self.show(&program.id, path, logical, scale).map(Art::Cover);
+            let picture = self.show(&program.id, path, logical, scale)?;
+            return Some(if self.arriving(&program.id) {
+                Art::Fresh(picture)
+            } else {
+                Art::Cover(picture)
+            });
         }
         let path = program.icon.as_deref()?;
         let side = icon_side(logical);

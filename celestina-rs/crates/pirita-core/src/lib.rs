@@ -15,7 +15,7 @@ pub mod version;
 
 pub use bottle::{Bottle, Dependency, DependencySource};
 pub use ids::{BottleSlug, InvalidSlug, ProgramId};
-pub use program::{Home, InvalidHome, Program, Secondary};
+pub use program::{CoverOrigin, Home, InvalidHome, Program, Secondary};
 pub use runner::RunnerId;
 pub use sandbox::{check_folder, merge_folders, migrated_folders, Folder, FolderRefusal};
 pub use settings::{

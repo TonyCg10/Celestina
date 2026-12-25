@@ -52,6 +52,20 @@ impl From<Home> for String {
     }
 }
 
+/// Who set a program's cover. Tagged by field because toml 0.5 cannot
+/// encode a newtype variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CoverOrigin {
+    Imported,
+    #[serde(rename = "steamgriddb")]
+    SteamGridDb {
+        grid: u64,
+    },
+    /// The person picked or removed it: the automatic search leaves it alone.
+    Chosen,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Program {
     pub id: ProgramId,
@@ -63,6 +77,9 @@ pub struct Program {
     pub args: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<PathBuf>,
+    /// Where `cover` came from; `None` with a cover counts as `Imported`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_origin: Option<CoverOrigin>,
     /// The executable's icon from the import, drawn when there is no cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<PathBuf>,

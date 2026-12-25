@@ -810,6 +810,29 @@ fn add_folder_is_the_nav_footer() -> Result<(), String> {
 }
 
 #[test]
+fn nav_footer_elides() -> Result<(), String> {
+    let app = app_with(both());
+    let theme = Theme::dark().scaled(1.3);
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: (960.0, 640.0),
+        text_scale: 1.3,
+        reduced_motion: true,
+    };
+    let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx: &ViewCx<'_>| {
+        App::view(&app, cx)
+    });
+    let add = find(&view, sidebar::add_key()).ok_or("no add button")?;
+    let shown = texts_of(add);
+    assert!(
+        shown.iter().any(|t| t.ends_with(celestina_ui::ELLIPSIS)),
+        "{shown:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn album_heading_is_a_section() {
     let app = app_with(loaded(&[("/mnt/music", MUSIC)]));
     let view = view_of(&app, (960.0, 640.0));

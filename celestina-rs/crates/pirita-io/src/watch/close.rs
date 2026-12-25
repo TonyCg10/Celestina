@@ -58,7 +58,7 @@ pub struct SystemHost<'a> {
     pub env: &'a [(String, String)],
     /// `wineserver -k` runs in a sandbox with the game's binds, so it
     /// reaches the server through the same shared folder.
-    pub sandbox: &'a pirita_io::sandbox::Sandbox,
+    pub sandbox: &'a crate::sandbox::Sandbox,
 }
 
 impl SystemHost<'_> {
@@ -116,11 +116,11 @@ impl Host for SystemHost<'_> {
                 return;
             }
         };
-        let limits = pirita_io::child::Limits {
+        let limits = crate::child::Limits {
             timeout: Duration::from_secs(10),
             max_output: 4096,
         };
-        if let Err(error) = pirita_io::child::run(command, limits, None, &mut || true) {
+        if let Err(error) = crate::child::run(command, limits, None, &mut || true) {
             eprintln!("pirita: wineserver -k: {error}");
         }
     }

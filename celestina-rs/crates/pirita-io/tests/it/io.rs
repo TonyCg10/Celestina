@@ -407,3 +407,27 @@ fn output_survives_a_grandchild_holding_the_pipe() -> Result<(), Box<dyn std::er
     assert!(String::from_utf8_lossy(&output.stderr).contains("failed-here"));
     Ok(())
 }
+
+#[test]
+fn fetch_starts_with_q_so_curlrc_is_not_read() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::tmp("fetch-q")?;
+    let record = scratch.0.join("first");
+    let curl = script(
+        &scratch.0,
+        "curl",
+        &format!(
+            "printf '%s' \"$1\" > '{}'\nwhile [ $# -gt 0 ]; do [ \"$1\" = --output ] && out=\"$2\"; shift; done\nprintf x > \"$out\"",
+            record.display()
+        ),
+    )?;
+    download::fetch(
+        &curl,
+        "https://example.invalid/r",
+        &scratch.0.join("r"),
+        100,
+        &mut |_| {},
+        &CancellationToken::new(),
+    )?;
+    assert_eq!(fs::read_to_string(record)?, "-q");
+    Ok(())
+}

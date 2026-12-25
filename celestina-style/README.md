@@ -22,7 +22,7 @@ crates and deploy scripts read it; there is no Qt, QML or C++ here (retired on
 | `tokens.toml` | Every colour and number of the style as data; carries the package `version` |
 | `scripts/gen-tokens.py` | Writes the Rust `celestina-tokens` crate's `generated.rs`; `--check` fails both verifies on drift |
 | `scripts/check-contrast-contract.py` | Contrast floors of the composited tokens over hostile backdrops |
-| `fonts/`, `icons/` | Geist fonts and the vendored Lucide and Phosphor icons, embedded with `include_bytes!` by `celestina-paint`, `celestina-lock` and read by the greeter and deploy scripts |
+| `fonts/`, `icons/` | Geist fonts and the vendored Lucide and Phosphor icons and Kenney's Input Prompts pad glyphs (`pad-*`, CC0, `LICENSE-kenney.txt`), embedded with `include_bytes!` by `celestina-paint`, `celestina-lock` and read by the greeter and deploy scripts |
 | `scripts/sync-lucide-icons.sh` | Re-vendors the pinned Lucide glyphs |
 
 ## Build and use

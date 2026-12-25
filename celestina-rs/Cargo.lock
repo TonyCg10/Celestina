@@ -2433,8 +2433,12 @@ name = "pirita-io"
 version = "0.1.0"
 dependencies = [
  "celestina-core",
+ "evdev",
+ "melibea-client",
  "pirita-core",
  "rustix",
+ "serde",
+ "serde_json",
  "sha2 0.11.0",
  "siderita-archive",
  "thiserror 2.0.20",

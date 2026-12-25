@@ -8,10 +8,8 @@ use super::{
     view::{manage_key, primary_key, secondary_key, tab_key, tile_key},
     ConsoleAction,
 };
-use crate::{
-    app::state::{Activity, Library},
-    pad::{Dir, PadEvent},
-};
+use crate::app::state::{Activity, Library};
+use pirita_io::pad::{Dir, PadEvent};
 
 pub(crate) const KEY_RETURN: u32 = 0xff0d;
 const KEY_KP_ENTER: u32 = 0xff8d;

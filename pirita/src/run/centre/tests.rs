@@ -13,9 +13,12 @@ use super::actions::{others_using_prefix, run_id_of, CloseCtx};
 use super::{
     Card, Command, Confirm, Effect, Facts, Input, Model, Msg, Phase, Press, Publisher, Side,
 };
-use crate::pad::{Dir, PadEvent};
-use crate::run::pause::{PauseState, Tracker};
+use celestina_app::{ControlSurface, SurfaceLook};
+use celestina_paint::{IconKey, Theme};
+use celestina_ui::{Key, Tree, View, ViewKind};
+use pirita_io::pad::{Dir, PadEvent, PadKind};
 use pirita_io::paths::Dirs;
+use pirita_io::watch::pause::{PauseState, Tracker};
 
 fn shown(window_id: Option<u64>) -> Model {
     let mut model = Model::new(Facts {
@@ -66,12 +69,12 @@ fn escape_resumes() {
     );
     // The gamepad's B is the same key.
     assert_eq!(
-        model.message(Msg::Pad(PadEvent::Back)),
+        model.message(Msg::Pad(PadKind::Generic, PadEvent::Back)),
         Effect::Run(Command::Resume { window_id: None })
     );
     // Accept on the focused "Seguir" too.
     assert_eq!(
-        model.message(Msg::Pad(PadEvent::Accept)),
+        model.message(Msg::Pad(PadKind::Generic, PadEvent::Accept)),
         Effect::Run(Command::Resume { window_id: None })
     );
 }
@@ -97,11 +100,11 @@ fn close_asks_first() {
     // Choosing the danger button closes the game, once.
     model.handle(Input::Press(Press::Card(Card::Close)));
     assert_eq!(
-        model.message(Msg::Pad(PadEvent::Nav(Dir::Right))),
+        model.message(Msg::Pad(PadKind::Generic, PadEvent::Nav(Dir::Right))),
         Effect::Focus(Confirm::Close.key())
     );
     assert_eq!(
-        model.message(Msg::Pad(PadEvent::Accept)),
+        model.message(Msg::Pad(PadKind::Generic, PadEvent::Accept)),
         Effect::Run(Command::Close { window_id: Some(7) })
     );
     assert_eq!(
@@ -186,7 +189,10 @@ fn session_end_quits() {
 fn hidden_centre_ignores_input() {
     let mut model = Model::new(Facts::default());
     assert_eq!(model.handle(Input::Back), Effect::None);
-    assert_eq!(model.message(Msg::Pad(PadEvent::Accept)), Effect::None);
+    assert_eq!(
+        model.message(Msg::Pad(PadKind::Generic, PadEvent::Accept)),
+        Effect::None
+    );
 }
 
 #[test]
@@ -259,6 +265,7 @@ fn manifest(
         cwd: None,
         args: String::new(),
         cover: None,
+        cover_origin: None,
         icon: None,
         secondary: Vec::new(),
         home: pirita_core::Home::Bottle(file.bottle.slug.clone()),
@@ -307,4 +314,99 @@ fn others_share_a_bottle_only() -> Result<(), Box<dyn std::error::Error>> {
     // An unreadable /proc keeps the shared server alive.
     assert!(others_using_prefix(&scratch.0.join("missing"), &ctx, 100));
     Ok(())
+}
+
+fn strip_at(model: &Model, theme: &Theme, size: (f32, f32)) -> View {
+    let tree = Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, std::time::Instant::now(), |cx| {
+        super::strip_view(model, cx)
+    })
+}
+
+fn bar_parts(view: &View, icons: &mut Vec<String>, texts: &mut Vec<String>) {
+    match &view.kind {
+        ViewKind::Icon {
+            key: IconKey::Semantic(name),
+            ..
+        } => icons.push((*name).to_owned()),
+        ViewKind::Text { text, .. } => texts.push(text.clone()),
+        _ => {}
+    }
+    for child in &view.children {
+        bar_parts(child, icons, texts);
+    }
+}
+
+/// The hint bar, or the whole view when it is missing, which every assertion then fails.
+fn hint_bar(view: &View) -> &View {
+    fn find(view: &View) -> Option<&View> {
+        if view.key == Key::named("pirita-centre-hints") {
+            return Some(view);
+        }
+        view.children.iter().find_map(find)
+    }
+    find(view).unwrap_or(view)
+}
+
+#[test]
+fn centre_hints_use_the_glyphs() {
+    let theme = Theme::dark();
+    let mut model = shown(Some(7));
+    let (mut icons, mut texts) = (Vec::new(), Vec::new());
+    bar_parts(
+        hint_bar(&strip_at(&model, &theme, (1920.0, 1080.0))),
+        &mut icons,
+        &mut texts,
+    );
+    assert!(icons.is_empty(), "keys first: {icons:?}");
+    model.message(Msg::Pad(PadKind::Sony, PadEvent::Nav(Dir::Right)));
+    let (mut icons, mut texts) = (Vec::new(), Vec::new());
+    bar_parts(
+        hint_bar(&strip_at(&model, &theme, (1920.0, 1080.0))),
+        &mut icons,
+        &mut texts,
+    );
+    icons.retain(|name| !name.ends_with("-mark"));
+    assert_eq!(icons, ["pad-dpad-lr", "pad-cross", "pad-circle"]);
+    assert_eq!(
+        &texts[..3],
+        [
+            crate::copy::CENTRE_HINT_MOVE,
+            crate::copy::CENTRE_HINT_PICK,
+            crate::copy::CENTRE_HINT_RESUME
+        ]
+    );
+    assert!(model.keys_used());
+    let (mut icons, mut texts) = (Vec::new(), Vec::new());
+    bar_parts(
+        hint_bar(&strip_at(&model, &theme, (1920.0, 1080.0))),
+        &mut icons,
+        &mut texts,
+    );
+    assert!(icons.is_empty(), "keys again: {icons:?}");
+}
+
+/// The centre covers an output, never a small window: the fit check runs from 1280×720 up, square corners.
+#[test]
+fn centre_fits() {
+    use celestina_app::controls::testing::fit::{check_fit, FIT_SIZES};
+    let keys = shown(Some(7));
+    let mut pad = shown(Some(7));
+    pad.message(Msg::Pad(PadKind::Sony, PadEvent::Nav(Dir::Right)));
+    for (name, model) in [("keys", &keys), ("pad", &pad)] {
+        for size in FIT_SIZES.into_iter().filter(|s| s.0 >= 1280.0) {
+            let build = |theme: &Theme, size| strip_at(model, theme, size);
+            assert_eq!(
+                check_fit(&build, size, 0.0),
+                vec![],
+                "centre {name} {size:?}"
+            );
+        }
+    }
 }

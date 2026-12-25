@@ -10,11 +10,12 @@ use std::time::Duration;
 
 use pirita_core::ids::ProgramId;
 
-use crate::run::close::{self, SystemHost};
-use crate::run::melibea::Client;
-use crate::run::{find_program, liveness::MAX_PIDS};
+use crate::run::find_program;
 use pirita_io::child::{self, Limits};
 use pirita_io::paths::Dirs;
+use pirita_io::watch::close::{self, SystemHost};
+use pirita_io::watch::liveness::MAX_PIDS;
+use pirita_io::watch::melibea::Client;
 
 /// Bytes read of one `cmdline`.
 const MAX_CMDLINE: u64 = 4096;
@@ -44,9 +45,9 @@ pub fn close_game(
     ctx: &CloseCtx,
     token: &str,
     client: Option<&Client>,
-    state: crate::run::pause::PauseState,
+    state: pirita_io::watch::pause::PauseState,
 ) {
-    let others = others_using_prefix(Path::new(crate::run::PROC), ctx, std::process::id());
+    let others = others_using_prefix(Path::new(pirita_io::watch::PROC), ctx, std::process::id());
     let mut host = SystemHost {
         client,
         token,

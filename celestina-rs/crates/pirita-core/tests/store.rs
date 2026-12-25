@@ -57,6 +57,7 @@ fn sample() -> BottleFile {
         cwd: None,
         args: "-windowed".into(),
         cover: None,
+        cover_origin: None,
         icon: None,
         secondary: vec![Secondary {
             name: "Cfg".into(),
@@ -73,6 +74,7 @@ fn sample() -> BottleFile {
         cwd: Some("/l".into()),
         args: String::new(),
         cover: Some("/l/c.png".into()),
+        cover_origin: Some(CoverOrigin::SteamGridDb { grid: 7 }),
         icon: None,
         secondary: vec![],
         home: Home::Loose,
@@ -232,4 +234,32 @@ fn saved_file_is_not_unset() {
     let path = dir.file("new.toml");
     save(&path, &BottleFile::new(Bottle::new("B"))).expect("save");
     assert!(!load(&path).expect("load").isolation_unset);
+}
+
+#[test]
+fn old_catalogue_loads_without_cover_origin() {
+    let d = Dir::new();
+    let mut f = sample();
+    f.programs.truncate(1);
+    save(&d.file("o.toml"), &f).expect("save");
+    let text = std::fs::read_to_string(d.file("o.toml")).expect("read");
+    assert!(!text.contains("cover_origin"));
+    let back = load(&d.file("o.toml")).expect("load");
+    assert_eq!(back.programs[0].cover_origin, None);
+    assert_eq!(back, f);
+}
+
+#[test]
+fn cover_origin_round_trips() {
+    for origin in [
+        CoverOrigin::Imported,
+        CoverOrigin::SteamGridDb { grid: 7 },
+        CoverOrigin::Chosen,
+    ] {
+        let d = Dir::new();
+        let mut f = sample();
+        f.programs[0].cover_origin = Some(origin);
+        save(&d.file("c.toml"), &f).expect("save");
+        assert_eq!(load(&d.file("c.toml")).expect("load"), f);
+    }
 }

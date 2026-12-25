@@ -1556,11 +1556,9 @@ dependencies = [
  "celestina-paint",
  "celestina-tokens",
  "celestina-ui",
- "evdev",
  "melibea-client",
  "pirita-core",
  "pirita-io",
- "rustix",
  "taffy",
  "thiserror 2.0.21",
 ]
@@ -1581,8 +1579,12 @@ name = "pirita-io"
 version = "0.1.0"
 dependencies = [
  "celestina-core",
+ "evdev",
+ "melibea-client",
  "pirita-core",
  "rustix",
+ "serde",
+ "serde_json",
  "sha2",
  "siderita-archive",
  "thiserror 2.0.21",

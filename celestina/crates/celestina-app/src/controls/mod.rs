@@ -37,7 +37,7 @@ mod toggle;
 mod treemap;
 mod usage_list;
 
-pub use button::{button, button_with_icon, icon_button, ButtonKind, CAPSULE_ICON};
+pub use button::{button, button_with_icon, button_within, icon_button, ButtonKind, CAPSULE_ICON};
 pub use celestina_app_kit::animated::{
     equalizer, pulsing_dot, ringing_bell, ringing_phone, EQUALIZER_SIZE,
 };
@@ -47,7 +47,6 @@ pub use editor::{
 pub use field::{secret_text_field, secret_text_field_of, select, text_field};
 pub use field::{secret_text_field_of_enabled, text_field_of};
 pub use label::{icon_labels, IconLabels, Label};
-pub(crate) use layout::cut_to_fit;
 pub use layout::{card, first_section, row, section, section_label, RowState};
 pub use pointer_area::{pointer_area, ButtonMask, CursorShape, PointerSpec};
 pub use segmented::{segment_key, segmented, segmented_icons};

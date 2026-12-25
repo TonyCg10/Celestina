@@ -269,9 +269,10 @@ fn a_long_button_label_is_cut_with_an_ellipsis() {
     };
     assert!(text.ends_with(ELLIPSIS), "{text}");
     assert!(text.chars().count() < 200);
-    // Cut to what the window can show, a glyph taking at most its size.
+    // Cut to what the window can show, a glyph counting as 0.6 of its size.
     let room = crate::controls::testing::SIZE.0 - 2.0 * control::WINDOW_BUTTON_PADDING_HORIZONTAL;
-    assert!(text.chars().count() as f32 * style.size <= room, "{text}");
+    let glyph = (style.size * 0.6).max(7.0);
+    assert!(text.chars().count() as f32 * glyph <= room, "{text}");
     // A short one is whole.
     let bench = Bench::new(stage(ButtonKind::Normal, true));
     let label = bench.view_of(Key::named("label")).expect("the label");
@@ -506,4 +507,39 @@ fn cancel_has_a_plate_at_rest() {
     let rest = plate(&cancel, Role::ControlFill);
     assert!(rest > 0.0);
     assert_eq!(rest, plate(&normal, Role::ControlFill));
+}
+
+/// The text shown in the capsule keyed `key()` and its accessible name.
+fn shown_and_named(bench: &Bench<Stage>) -> (String, Option<String>) {
+    let label = bench.view_of(Key::named("label")).expect("the label");
+    let ViewKind::Text { text, .. } = &label.kind else {
+        panic!("the label is text");
+    };
+    let name = bench.view_of(key()).expect("the capsule").label.as_ref();
+    (text.clone(), name.map(|l| l.as_str().to_owned()))
+}
+
+#[test]
+fn footer_label_elides_at_larger_text() {
+    let whole = "Add a music folder to the library…";
+    let room = celestina_app_kit::nav::footer_room();
+    let mut bench = Bench::larger(Stage::new(move |cx| {
+        button_within(
+            key(),
+            Some("folder-plus"),
+            whole,
+            ButtonKind::Normal,
+            true,
+            room,
+            cx,
+        )
+    }));
+    bench.frame();
+    let (text, name) = shown_and_named(&bench);
+    assert!(
+        text.ends_with(ELLIPSIS) && text.chars().count() < whole.chars().count(),
+        "{text}"
+    );
+    assert_eq!(name.as_deref(), Some(whole));
+    assert!(bench.rect(key()).w <= room + 0.5);
 }

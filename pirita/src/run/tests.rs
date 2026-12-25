@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 use melibea_client::{Request, SuspendedWindow};
 use pirita_core::ids::ProgramId;
 
-use super::close::{self, Host};
-use super::guide::{self, Lock};
-use super::liveness::{scan, Liveness};
-use super::pause::{PauseState, Tracker};
-use super::session::{totals, Ledger, Session, MAX_LINE};
+use pirita_io::watch::close::{self, Host};
+use pirita_io::watch::guide::{self, Lock};
+use pirita_io::watch::liveness::{scan, Liveness};
+use pirita_io::watch::pause::{PauseState, Tracker};
+use pirita_io::watch::session::{totals, Ledger, Session, MAX_LINE};
 
 struct Scratch(PathBuf);
 
@@ -434,6 +434,7 @@ fn program_with_launchers() -> pirita_core::Program {
         cwd: Some(PathBuf::from("/games/g/bin")),
         args: "-windowed".into(),
         cover: None,
+        cover_origin: None,
         icon: None,
         secondary: vec![Secondary {
             name: "Config".into(),

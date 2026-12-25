@@ -422,6 +422,7 @@ fn read_program(
         cwd: folder.map(PathBuf::from),
         args,
         cover: None,
+        cover_origin: None,
         icon: None,
         secondary: Vec::new(),
         home: Home::Bottle(bottle.slug.clone()),

@@ -3,8 +3,8 @@
 //! the page each entry opens.
 
 use celestina_app::{
-    controls::{button_with_icon, icon_button, ButtonKind, Label},
-    nav::{item_index_of, item_key_at, side_list_entries, NavEntry, NavMode},
+    controls::{button_within, icon_button, ButtonKind, Label},
+    nav::{footer_room, item_index_of, item_key_at, side_list_entries, NavEntry, NavMode},
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -160,12 +160,13 @@ pub fn side_list(
             cx,
         )
     } else {
-        button_with_icon(
+        button_within(
             add_key(),
-            "plus",
+            Some("plus"),
             copy::ADD_PROGRAM,
             ButtonKind::Normal,
             can_add,
+            footer_room(),
             cx,
         )
     };
@@ -192,4 +193,56 @@ pub fn empty_page(cx: &ViewCx<'_>, words: &str) -> View {
                 Role::TextLo,
             )),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use celestina_app::{ControlSurface, SurfaceLook};
+    use celestina_paint::Theme;
+    use celestina_ui::{Tree, ViewKind, ELLIPSIS};
+
+    use super::*;
+
+    fn find(view: &View, key: Key) -> Option<&View> {
+        if view.key == key {
+            return Some(view);
+        }
+        view.children.iter().find_map(|child| find(child, key))
+    }
+
+    fn texts_in(view: &View, out: &mut Vec<String>) {
+        if let ViewKind::Text { text, .. } = &view.kind {
+            out.push(text.clone());
+        }
+        view.children.iter().for_each(|child| texts_in(child, out));
+    }
+
+    #[test]
+    fn nav_footer_is_capped_and_named() {
+        let theme = Theme::dark().scaled(1.3);
+        let tree = Tree::new(true, &theme);
+        let look = SurfaceLook {
+            theme: &theme,
+            size: (1200.0, 740.0),
+            text_scale: 1.3,
+            reduced_motion: true,
+        };
+        let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+            side_list(cx, &[], &Page::Library, 1200.0, true)
+        });
+        let add = find(&view, add_key()).unwrap_or(&view);
+        let mut shown = Vec::new();
+        texts_in(add, &mut shown);
+        // The Spanish "add program" label still fits the card at 1.3 by the shared estimate,
+        // so the cut itself is covered by the kit's `footer_label_elides_at_larger_text`.
+        let text = shown.first().map_or("", String::as_str);
+        assert!(
+            text == copy::ADD_PROGRAM || text.ends_with(ELLIPSIS),
+            "{text}"
+        );
+        let name = add.label.as_ref().map(|l| l.as_str().to_owned());
+        assert_eq!(name.as_deref(), Some(copy::ADD_PROGRAM));
+    }
 }

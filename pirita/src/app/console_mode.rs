@@ -14,12 +14,12 @@ use crate::{
         nav::{KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_UP},
         Clock, Console, ConsoleAction,
     },
-    pad,
     run::{
         centre::day_start,
         state::{self as live, Ask},
     },
 };
+use pirita_io::pad;
 
 /// How often the clock and the running games are read again while the
 /// console shows.
@@ -57,7 +57,9 @@ impl Pirita {
         if self.console.is_none() {
             self.console = Some(Console::new(self.clock));
             if let Some(delivery) = self.posts.delivery() {
-                self.pad = Some(pad::spawn(move |event| delivery(Message::Pad(event))));
+                self.pad = Some(pad::spawn(move |kind, event| {
+                    delivery(Message::Pad(kind, event))
+                }));
             }
             self.read_activity();
         }
@@ -99,6 +101,13 @@ impl Pirita {
         let Some(console) = self.console.as_mut() else {
             return false;
         };
+        let keys = matches!(
+            ev,
+            UiEvent::Key(..) | UiEvent::Escape | UiEvent::Click(_) | UiEvent::Activate(_)
+        );
+        if keys && self.last_input.note(pad::InputDevice::Keys) {
+            cx.redraw();
+        }
         let action = match (keysym_of(ev), ev) {
             (Some(keysym), _) => console.on_key(keysym, library, activity),
             (None, UiEvent::Click(key) | UiEvent::Activate(key)) => {
@@ -110,11 +119,19 @@ impl Pirita {
         true
     }
 
-    pub(super) fn console_pad(&mut self, event: pad::PadEvent, cx: &mut AppCx<'_>) {
+    pub(super) fn console_pad(
+        &mut self,
+        kind: pad::PadKind,
+        event: pad::PadEvent,
+        cx: &mut AppCx<'_>,
+    ) {
         // A press aimed at a running game must not launch another one; with no
         // game left the pad works even if the compositor kept focus elsewhere.
         if !self.focused && self.activity.any_live() {
             return;
+        }
+        if self.last_input.note(pad::InputDevice::Pad(kind)) {
+            cx.redraw();
         }
         let (library, activity) = (&self.library, &self.activity);
         if let Some(console) = self.console.as_mut() {

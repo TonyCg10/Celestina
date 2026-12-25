@@ -204,10 +204,12 @@ impl Marker {
     }
 
     /// The game's state as last published.
-    pub fn pause_state(&self) -> super::pause::PauseState {
+    pub fn pause_state(&self) -> pirita_io::watch::pause::PauseState {
         match self.last {
-            Some(LiveState::Paused { window_id }) => super::pause::PauseState::Paused { window_id },
-            _ => super::pause::PauseState::Running,
+            Some(LiveState::Paused { window_id }) => {
+                pirita_io::watch::pause::PauseState::Paused { window_id }
+            }
+            _ => pirita_io::watch::pause::PauseState::Running,
         }
     }
 

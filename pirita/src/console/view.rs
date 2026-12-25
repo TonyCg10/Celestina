@@ -6,6 +6,7 @@ use std::{ops::Range, time::Duration};
 use celestina_app::{Glide, ViewCx};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, Key, ShadeAxis, View};
+use pirita_io::pad::LastInput;
 use taffy::{AlignItems, JustifyContent};
 
 use super::{
@@ -20,6 +21,7 @@ use crate::{
         ui,
     },
     copy,
+    pad::glyph::{self, Action},
 };
 
 /// A tile's side in the row. Token candidate.
@@ -35,14 +37,30 @@ const OUTLINE: f32 = 4.0;
 const OUTLINE_OFFSET: f32 = 6.0;
 /// The focused game's title size. Token candidate.
 const TITLE: f32 = 88.0;
-/// Left margin of the whole scene and top of the row, title block and art. Token candidate.
-const MARGIN: f32 = 96.0;
-const TOP_BAR_TOP: f32 = 48.0;
-const ROW_TOP: f32 = 176.0;
-const BODY_TOP: f32 = 600.0;
-const ART_TOP: f32 = 500.0;
-const ART_RIGHT: f32 = 200.0;
+/// The 2560×1440 design values of the pieces' sizes; `ConsoleMetrics::k` scales them.
 const ART_SIZE: (f32, f32) = (480.0, 720.0);
+/// The top bar's height, the row's offset below the top bar, and the row's block:
+/// the focused tile plus the name under it.
+const TOP_BAR_HEIGHT: f32 = TAB_HEIGHT + 16.0;
+const ROW_OFFSET: f32 = 120.0;
+const ROW_BLOCK: f32 = TILE_FOCUSED + 22.0 + 36.0;
+/// Space below the row, between the title block and the cards, and from the cards to the hints.
+const BODY_GAP: f32 = 48.0;
+const SPARE: f32 = 32.0;
+const CARDS_ABOVE_HINTS: f32 = 58.0;
+/// The hint bar holds the pad glyph, which is taller than the key chip.
+const HINTS_HEIGHT: f32 = 52.0;
+const GLYPH: f32 = 52.0;
+const KEY_CHIP: f32 = 44.0;
+/// The title block: title line, gaps, meta line and the buttons.
+const BODY_HEIGHT: f32 = TITLE * 1.25 + 18.0 + TEXT_META * 1.4 + 18.0 + BUTTON_HEIGHT;
+const BODY_WIDTH: f32 = 1200.0;
+/// The art shows only with this much text column and this much height.
+const COLUMN_MIN: f32 = 900.0;
+const ART_MIN_HEIGHT: f32 = 300.0;
+/// The type floors, in px.
+const TITLE_FLOOR: f32 = 63.0;
+const HINT_FLOOR: f32 = 17.0;
 const ART_RADIUS: f32 = 28.0;
 /// Background blur sigma. Token candidate.
 const BG_BLUR: f32 = 60.0;
@@ -52,7 +70,6 @@ const BG_BLEED: f32 = 80.0;
 const BG_DECODE: f32 = 0.25;
 const CARD: (f32, f32) = (420.0, 200.0);
 const CARD_RADIUS: f32 = 32.0;
-const CARDS_BOTTOM: f32 = 150.0;
 const HINTS_BOTTOM: f32 = 48.0;
 const BUTTON_HEIGHT: f32 = 84.0;
 const TAB_HEIGHT: f32 = 56.0;
@@ -76,6 +93,69 @@ const TILE_MOTION: Duration = Duration::from_millis(250);
 const BACKGROUND_MOTION: Duration = Duration::from_millis(350);
 /// A fading layer below this opacity is no longer drawn.
 const GONE: f32 = 0.003;
+
+/// What the console's layout derives from the window size: the scale applied to every
+/// design size, the margin, the top bar's offset, and whether the cards and the art show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConsoleMetrics {
+    pub k: f32,
+    pub margin: f32,
+    pub top: f32,
+    pub cards: bool,
+    pub art: Option<(f32, f32)>,
+}
+
+/// Where the pieces that depend on the window's height sit.
+struct Frame {
+    row_top: f32,
+    body_top: f32,
+    cards_top: f32,
+    hints_top: f32,
+    /// Width of the text column: the window inside the margins, less the art.
+    column: f32,
+}
+
+fn layout(size: (f32, f32)) -> (ConsoleMetrics, Frame) {
+    let (w, h) = size;
+    let k = (h / 1440.0).min(w / 2560.0 * 1.25).clamp(0.72, 1.0);
+    let margin = (w * 0.0375).clamp(40.0, 96.0).round();
+    let top = (h * 0.033).clamp(24.0, 48.0).round();
+    let row_top = top + ROW_OFFSET * k;
+    let body_top = row_top + (ROW_BLOCK + BODY_GAP) * k;
+    let hints_top = h - (HINTS_BOTTOM + HINTS_HEIGHT) * k;
+    let art_height = (hints_top - body_top - SPARE * k).min(ART_SIZE.1 * k);
+    let art_width = art_height * ART_SIZE.0 / ART_SIZE.1;
+    let with_art = w - 2.0 * margin - art_width - SPARE * k;
+    let art = (art_height >= ART_MIN_HEIGHT && with_art >= COLUMN_MIN * k)
+        .then_some((art_width, art_height));
+    let column = if art.is_some() {
+        with_art
+    } else {
+        w - 2.0 * margin
+    };
+    let cards_top = hints_top - (CARDS_ABOVE_HINTS + CARD.1) * k;
+    let cards_width = (3.0 * CARD.0 + 2.0 * 24.0) * k;
+    let cards = cards_top >= body_top + (BODY_HEIGHT + SPARE) * k && cards_width <= column;
+    let metrics = ConsoleMetrics {
+        k,
+        margin,
+        top,
+        cards,
+        art,
+    };
+    let frame = Frame {
+        row_top,
+        body_top,
+        cards_top,
+        hints_top,
+        column,
+    };
+    (metrics, frame)
+}
+
+pub fn metrics(size: (f32, f32)) -> ConsoleMetrics {
+    layout(size).0
+}
 
 pub fn tile_key(index: usize) -> Key {
     Key::indexed("console-tile", index as u64)
@@ -125,13 +205,13 @@ fn indexed_text(key: &str, index: u64, words: &str, size: f32, role: Role) -> Vi
 }
 
 /// A ring `OUTLINE` wide whose inner edge is `OUTLINE_OFFSET` outside a `w` × `h` node.
-fn outline(key: Key, w: f32, h: f32, radius: f32, role: Role) -> View {
-    let grow = OUTLINE_OFFSET + OUTLINE;
+fn outline(key: Key, w: f32, h: f32, radius: f32, role: Role, k: f32) -> View {
+    let grow = (OUTLINE_OFFSET + OUTLINE) * k;
     view::col(key)
         .size(w + 2.0 * grow, h + 2.0 * grow)
         .radius(radius + grow)
         .stroke(role)
-        .stroke_width(OUTLINE)
+        .stroke_width(OUTLINE * k)
         .absolute(-grow, -grow)
 }
 
@@ -243,18 +323,18 @@ fn home_of(program: &ProgramRef<'_>) -> Home {
     }
 }
 
-fn button(key: Key, glyph: &'static str, words: &str, primary: bool, ringed: bool) -> View {
+fn button(key: Key, glyph: &'static str, words: &str, primary: bool, ringed: bool, k: f32) -> View {
     let (fill, ink) = if primary {
         (Role::TextHi, Role::Canvas)
     } else {
         (Role::ControlFill, Role::TextHi)
     };
     let mut node = view::row(key)
-        .height(BUTTON_HEIGHT)
-        .radius(BUTTON_HEIGHT / 2.0)
+        .height(BUTTON_HEIGHT * k)
+        .radius(BUTTON_HEIGHT * k / 2.0)
         .fill(fill)
-        .padding_xy(48.0, 0.0)
-        .gap(16.0)
+        .padding_xy(48.0 * k, 0.0)
+        .gap(16.0 * k)
         .interactive()
         .label(words.to_owned());
     node.style.align_items = AlignItems::CENTER;
@@ -263,24 +343,25 @@ fn button(key: Key, glyph: &'static str, words: &str, primary: bool, ringed: boo
             view::icon(
                 Key::indexed("console-button-icon", key_tag(primary)),
                 glyph,
-                TEXT_BUTTON,
+                TEXT_BUTTON * k,
             )
             .tint(ink),
         )
         .child(ui::text(
             Key::indexed("console-button-text", key_tag(primary)),
             words,
-            TEXT_BUTTON,
+            TEXT_BUTTON * k,
             Weight::Regular,
             ink,
         ));
     if ringed {
         node = node.child(outline(
             Key::indexed("console-button-ring", key_tag(primary)),
-            node_width_hint(words),
-            BUTTON_HEIGHT,
-            BUTTON_HEIGHT / 2.0,
+            node_width_hint(words) * k,
+            BUTTON_HEIGHT * k,
+            BUTTON_HEIGHT * k / 2.0,
             Role::FocusRing,
+            k,
         ));
     }
     node
@@ -296,23 +377,24 @@ fn node_width_hint(words: &str) -> f32 {
     96.0 + TEXT_BUTTON + 16.0 + words.chars().count() as f32 * TEXT_BUTTON * 0.55
 }
 
-fn top_bar(cx: &ViewCx<'_>, console: &Console) -> View {
+fn top_bar(cx: &ViewCx<'_>, console: &Console, m: &ConsoleMetrics) -> View {
+    let k = m.k;
     let focus = match console.zone() {
         Zone::Top(item) => Some(item),
         Zone::Shelf => None,
     };
     let mut bar = view::row(Key::named("console-top"))
-        .size(cx.size.0 - 2.0 * MARGIN, TAB_HEIGHT + 16.0)
-        .gap(16.0)
-        .absolute(MARGIN, TOP_BAR_TOP);
+        .size(cx.size.0 - 2.0 * m.margin, TOP_BAR_HEIGHT * k)
+        .gap(16.0 * k)
+        .absolute(m.margin, m.top);
     bar.style.align_items = AlignItems::CENTER;
     for tab in Tab::ALL {
         let words = tab_words(tab);
         let selected = tab == console.tab();
         let mut node = view::row(tab_key(tab))
-            .height(TAB_HEIGHT)
-            .radius(TAB_HEIGHT / 2.0)
-            .padding_xy(28.0, 0.0)
+            .height(TAB_HEIGHT * k)
+            .radius(TAB_HEIGHT * k / 2.0)
+            .padding_xy(28.0 * k, 0.0)
             .interactive()
             .label(words);
         if selected {
@@ -322,57 +404,63 @@ fn top_bar(cx: &ViewCx<'_>, console: &Console) -> View {
         node = node.child(ui::text(
             Key::indexed("console-tab-text", tab as u64),
             words,
-            TEXT_TAB,
+            TEXT_TAB * k,
             Weight::Regular,
             if selected { Role::TextHi } else { Role::TextLo },
         ));
         if focus == Some(TopItem::Tab(tab)) {
             node = node.child(outline(
                 Key::indexed("console-tab-ring", tab as u64),
-                tab_width_hint(words),
-                TAB_HEIGHT,
-                TAB_HEIGHT / 2.0,
+                tab_width_hint(words) * k,
+                TAB_HEIGHT * k,
+                TAB_HEIGHT * k / 2.0,
                 Role::FocusRing,
+                k,
             ));
         }
         bar = bar.child(node);
     }
     let clock = console.clock();
-    let mut right = view::row(Key::named("console-top-right")).gap(20.0).grow();
+    let mut right = view::row(Key::named("console-top-right"))
+        .gap(20.0 * k)
+        .grow();
     right.style.justify_content = JustifyContent::FLEX_END;
     right.style.align_items = AlignItems::CENTER;
     right = right.child(text(
         "console-clock",
         &format!("{:02}:{:02}", clock.hour, clock.minute),
-        TEXT_TAB,
+        TEXT_TAB * k,
         Weight::Regular,
         Role::TextHi,
     ));
     let mut manage = view::row(manage_key())
-        .height(MANAGE_HEIGHT)
-        .radius(MANAGE_HEIGHT / 2.0)
+        .height(MANAGE_HEIGHT * k)
+        .radius(MANAGE_HEIGHT * k / 2.0)
         .fill(Role::ControlFill)
-        .padding_xy(28.0, 0.0)
-        .gap(12.0)
+        .padding_xy(28.0 * k, 0.0)
+        .gap(12.0 * k)
         .interactive()
         .label(copy::CONSOLE_MANAGE);
     manage.style.align_items = AlignItems::CENTER;
     manage = manage
-        .child(view::icon(Key::named("console-manage-icon"), "grids", 30.0).tint(Role::TextHi))
+        .child(
+            view::icon(Key::named("console-manage-icon"), "view-grid", 30.0 * k).tint(Role::TextHi),
+        )
         .child(text(
             "console-manage-text",
             copy::CONSOLE_MANAGE,
-            TEXT_MANAGE,
+            TEXT_MANAGE * k,
             Weight::Regular,
             Role::TextHi,
         ));
     if focus == Some(TopItem::Manage) {
         manage = manage.child(outline(
             Key::named("console-manage-ring"),
-            tab_width_hint(copy::CONSOLE_MANAGE) + 20.0,
-            MANAGE_HEIGHT,
-            MANAGE_HEIGHT / 2.0,
+            (tab_width_hint(copy::CONSOLE_MANAGE) + 20.0) * k,
+            MANAGE_HEIGHT * k,
+            MANAGE_HEIGHT * k / 2.0,
             Role::FocusRing,
+            k,
         ));
     }
     bar.child(right.child(manage))
@@ -382,24 +470,24 @@ fn tab_width_hint(words: &str) -> f32 {
     56.0 + words.chars().count() as f32 * TEXT_TAB * 0.52
 }
 
-fn badge(index: usize, live: Live) -> View {
+fn badge(index: usize, live: Live, k: f32) -> View {
     let (glyph, words) = match live {
         Live::Paused => ("media-pause", copy::PAUSED),
         Live::Running => ("circle", copy::PLAYING),
     };
     ui::middle(
         view::row(Key::indexed("console-badge", index as u64))
-            .height(44.0)
-            .radius(22.0)
+            .height(44.0 * k)
+            .radius(22.0 * k)
             .fill(Role::GlassTint)
-            .padding_xy(16.0, 0.0)
-            .gap(8.0)
-            .absolute(12.0, 12.0)
+            .padding_xy(16.0 * k, 0.0)
+            .gap(8.0 * k)
+            .absolute(12.0 * k, 12.0 * k)
             .child(
                 view::icon(
                     Key::indexed("console-badge-icon", index as u64),
                     glyph,
-                    22.0,
+                    22.0 * k,
                 )
                 .tint(Role::TextHi),
             )
@@ -407,7 +495,7 @@ fn badge(index: usize, live: Live) -> View {
                 "console-badge-text",
                 index as u64,
                 words,
-                20.0,
+                20.0 * k,
                 Role::TextHi,
             )),
     )
@@ -420,29 +508,30 @@ fn tile(
     program: &ProgramRef<'_>,
     activity: &Activity,
     covers: &Covers,
+    k: f32,
 ) -> View {
     let key = tile_key(index);
     let side = cx.glide(
         key,
         0,
-        if focused { TILE_FOCUSED } else { TILE },
+        k * if focused { TILE_FOCUSED } else { TILE },
         Glide::standard(TILE_MOTION),
     );
     let mut node = view::col(key)
         .size(side, side)
-        .radius(TILE_RADIUS)
+        .radius(TILE_RADIUS * k)
         .interactive()
         .label(program.program.name.clone())
         .child(cover_view(
             Key::indexed("console-tile-cover", index as u64),
             program,
             (side, side),
-            TILE_RADIUS,
+            TILE_RADIUS * k,
             covers,
             cx,
         ));
     if let Some(live) = activity.live_of(&program.program.id) {
-        node = node.child(badge(index, live));
+        node = node.child(badge(index, live, k));
     }
     if focused {
         node = node
@@ -450,18 +539,19 @@ fn tile(
                 Key::named("console-tile-outline"),
                 side,
                 side,
-                TILE_RADIUS,
+                TILE_RADIUS * k,
                 Role::TextHi,
+                k,
             ))
             .child(
                 indexed_text(
                     "console-tile-name",
                     index as u64,
                     &program.program.name,
-                    TEXT_META,
+                    TEXT_META * k,
                     Role::TextHi,
                 )
-                .absolute(0.0, side + 22.0),
+                .absolute(0.0, side + 22.0 * k),
             );
     }
     node
@@ -477,67 +567,71 @@ fn row(
     shown: &[ProgramRef<'_>],
     activity: &Activity,
     covers: &Covers,
+    m: &ConsoleMetrics,
+    row_top: f32,
 ) -> View {
     let at = console.focused(&shown_ids(shown));
     let tiles: Vec<View> = row_window(at, shown.len())
-        .map(|i| tile(cx, i, i == at, &shown[i], activity, covers))
+        .map(|i| tile(cx, i, i == at, &shown[i], activity, covers, m.k))
         .collect();
     let mut node = view::row(Key::named("console-row"))
-        .gap(TILE_GAP)
-        .absolute(MARGIN, ROW_TOP)
+        .gap(TILE_GAP * m.k)
+        .height(ROW_BLOCK * m.k)
+        .absolute(m.margin, row_top)
         .children(tiles);
     node.style.align_items = AlignItems::FLEX_START;
     node
 }
 
-fn card(index: u64, label: &str, value: &str, sub: &str) -> View {
+fn card(index: u64, label: &str, value: &str, sub: &str, k: f32) -> View {
     view::col(Key::indexed("console-card", index))
-        .size(CARD.0, CARD.1)
-        .radius(CARD_RADIUS)
+        .size(CARD.0 * k, CARD.1 * k)
+        .radius(CARD_RADIUS * k)
         .fill(Role::GlassTint)
-        .padding_xy(32.0, 28.0)
-        .gap(8.0)
+        .padding_xy(32.0 * k, 28.0 * k)
+        .gap(8.0 * k)
         .child(indexed_text(
             "console-card-label",
             index,
             label,
-            TEXT_CARD_LABEL,
+            TEXT_CARD_LABEL * k,
             Role::TextLo,
         ))
         .child(indexed_text(
             "console-card-value",
             index,
             value,
-            TEXT_CARD_VALUE,
+            TEXT_CARD_VALUE * k,
             Role::TextHi,
         ))
         .child(indexed_text(
             "console-card-sub",
             index,
             sub,
-            TEXT_CARD_SUB,
+            TEXT_CARD_SUB * k,
             Role::TextLo,
         ))
 }
 
-fn key_hint(index: u64, keys: &[&str], words: &str) -> View {
-    let mut node = view::row(Key::indexed("console-hint", index)).gap(10.0);
+fn key_hint(index: u64, keys: &[&str], words: &str, k: f32) -> View {
+    let hint_text = (TEXT_HINT * k).max(HINT_FLOOR);
+    let mut node = view::row(Key::indexed("console-hint", index)).gap(10.0 * k);
     node.style.align_items = AlignItems::CENTER;
     for (n, name) in keys.iter().enumerate() {
         let mut chip = view::row(Key::indexed("console-hint-key", index * 4 + n as u64))
-            .height(44.0)
-            .radius(12.0)
+            .height(KEY_CHIP * k)
+            .radius(12.0 * k)
             .stroke(Role::TextLo)
-            .stroke_width(2.0)
-            .padding_xy(12.0, 0.0);
-        chip.style.min_size.width = taffy::LengthPercentageAuto::length(44.0);
+            .stroke_width(2.0 * k)
+            .padding_xy(12.0 * k, 0.0);
+        chip.style.min_size.width = taffy::LengthPercentageAuto::length(KEY_CHIP * k);
         chip.style.align_items = AlignItems::CENTER;
         chip.style.justify_content = JustifyContent::CENTER;
         node = node.child(chip.child(indexed_text(
             "console-hint-key-text",
             index * 4 + n as u64,
             name,
-            TEXT_KEY,
+            (TEXT_KEY * k).max(HINT_FLOOR),
             Role::TextHi,
         )));
     }
@@ -545,36 +639,96 @@ fn key_hint(index: u64, keys: &[&str], words: &str) -> View {
         "console-hint-text",
         index,
         words,
-        TEXT_HINT,
+        hint_text,
         Role::TextLo,
     ))
 }
 
-fn hints(size: (f32, f32), primary_words: &str) -> View {
-    let mut bar = view::row(Key::named("console-hints"))
-        .size(size.0 - 2.0 * MARGIN, 44.0)
-        .gap(40.0)
-        .absolute(MARGIN, size.1 - HINTS_BOTTOM - 44.0)
-        .child(key_hint(
-            0,
-            &[copy::CENTRE_KEY_LEFT, copy::CENTRE_KEY_RIGHT],
-            copy::CENTRE_HINT_MOVE,
-        ))
-        .child(key_hint(1, &[copy::CENTRE_KEY_ENTER], primary_words))
-        .child(key_hint(
-            2,
-            &[copy::CONSOLE_KEY_MENU],
-            copy::CONSOLE_OPTIONS,
-        ))
-        .child(key_hint(3, &[copy::CENTRE_KEY_ESCAPE], copy::CONSOLE_EXIT));
-    bar.style.align_items = AlignItems::CENTER;
-    bar.child(text(
-        "console-hints-pad",
-        copy::CONSOLE_PAD_NOTE,
-        TEXT_HINT,
-        Weight::Regular,
+fn glyph_hint(index: u64, glyph: glyph::Glyph, words: &str, k: f32) -> View {
+    let mut node = view::row(Key::indexed("console-hint", index)).gap(10.0 * k);
+    node.style.align_items = AlignItems::CENTER;
+    node.child(glyph::glyph_view(
+        Key::indexed("console-hint-glyph", index),
+        glyph,
+        GLYPH * k,
+        Role::TextHi,
+        index,
+    ))
+    .child(indexed_text(
+        "console-hint-text",
+        index,
+        words,
+        (TEXT_HINT * k).max(HINT_FLOOR),
         Role::TextLo,
     ))
+}
+
+fn hints(
+    cx: &ViewCx<'_>,
+    input: &LastInput,
+    primary_words: &str,
+    m: &ConsoleMetrics,
+    top: f32,
+) -> View {
+    let k = m.k;
+    let width = cx.size.0 - 2.0 * m.margin;
+    let mut bar = view::row(Key::named("console-hints"))
+        .size(width, HINTS_HEIGHT * k)
+        .gap(40.0 * k)
+        .absolute(m.margin, top)
+        .opacity_now(glyph::bar_opacity(
+            cx,
+            Key::named("console-hints-fade"),
+            input,
+        ));
+    bar.style.align_items = AlignItems::CENTER;
+    match glyph::pad_of(input.device()) {
+        Some(kind) => bar
+            .child(glyph_hint(
+                0,
+                glyph::glyph(kind, Action::Move),
+                copy::CENTRE_HINT_MOVE,
+                k,
+            ))
+            .child(glyph_hint(
+                1,
+                glyph::glyph(kind, Action::Accept),
+                primary_words,
+                k,
+            ))
+            .child(glyph_hint(
+                2,
+                glyph::glyph(kind, Action::Menu),
+                copy::CONSOLE_OPTIONS,
+                k,
+            ))
+            .child(glyph_hint(
+                3,
+                glyph::glyph(kind, Action::Back),
+                copy::CONSOLE_EXIT,
+                k,
+            )),
+        None => bar
+            .child(key_hint(
+                0,
+                &[copy::CENTRE_KEY_LEFT, copy::CENTRE_KEY_RIGHT],
+                copy::CENTRE_HINT_MOVE,
+                k,
+            ))
+            .child(key_hint(1, &[copy::CENTRE_KEY_ENTER], primary_words, k))
+            .child(key_hint(
+                2,
+                &[copy::CONSOLE_KEY_MENU],
+                copy::CONSOLE_OPTIONS,
+                k,
+            ))
+            .child(key_hint(
+                3,
+                &[copy::CENTRE_KEY_ESCAPE],
+                copy::CONSOLE_EXIT,
+                k,
+            )),
+    }
 }
 
 fn primary_words(action: &ConsoleAction) -> &'static str {
@@ -592,7 +746,7 @@ fn primary_glyph(action: &ConsoleAction) -> &'static str {
     }
 }
 
-fn empty(cx: &ViewCx<'_>) -> View {
+fn empty(cx: &ViewCx<'_>, k: f32) -> View {
     ui::centred(
         view::col(Key::named("console-empty"))
             .size(cx.size.0, cx.size.1)
@@ -600,7 +754,7 @@ fn empty(cx: &ViewCx<'_>) -> View {
             .child(text(
                 "console-empty-title",
                 copy::EMPTY_TITLE,
-                TITLE * 0.6,
+                (TITLE * 0.6 * k).max(TITLE_FLOOR * 0.6),
                 Weight::Semibold,
                 Role::TextHi,
             )),
@@ -619,9 +773,12 @@ pub fn view(
     library: &Library,
     activity: &Activity,
     covers: &Covers,
+    input: &LastInput,
     now: u64,
 ) -> View {
     let size = cx.size;
+    let (m, frame) = layout(size);
+    let k = m.k;
     let shown = shelf(library, activity, console.tab());
     // The root holds the keyboard focus: the arrows reach the window as list
     // keys, and assistive technology hears the focused program's name.
@@ -642,7 +799,7 @@ pub fn view(
         .focusable()
         .label(label);
     if shown.is_empty() {
-        return root.child(empty(cx)).child(top_bar(cx, console));
+        return root.child(empty(cx, k)).child(top_bar(cx, console, &m));
     }
     let at = console.focused(&ids);
     let focused = &shown[at];
@@ -678,20 +835,28 @@ pub fn view(
         }
     }
     root = root.children(shades(size));
-    root = root.child(
-        cover_view(
-            Key::named("console-art"),
-            focused,
-            ART_SIZE,
-            ART_RADIUS,
-            covers,
-            cx,
-        )
-        .absolute(size.0 - ART_RIGHT - ART_SIZE.0, ART_TOP),
-    );
-    root = root
-        .child(top_bar(cx, console))
-        .child(row(cx, console, &shown, activity, covers));
+    if let Some((w, h)) = m.art {
+        root = root.child(
+            cover_view(
+                Key::named("console-art"),
+                focused,
+                (w, h),
+                ART_RADIUS * k,
+                covers,
+                cx,
+            )
+            .absolute(size.0 - m.margin - w, frame.body_top),
+        );
+    }
+    root = root.child(top_bar(cx, console, &m)).child(row(
+        cx,
+        console,
+        &shown,
+        activity,
+        covers,
+        &m,
+        frame.row_top,
+    ));
 
     let home = home_of(focused);
     let live = activity.live_of(id);
@@ -707,7 +872,7 @@ pub fn view(
         copy::CONSOLE_OPTIONS
     };
     let in_shelf = console.zone() == Zone::Shelf;
-    let mut actions = view::row(Key::named("console-actions")).gap(20.0);
+    let mut actions = view::row(Key::named("console-actions")).gap(20.0 * k);
     actions.style.align_items = AlignItems::CENTER;
     actions = actions
         .child(button(
@@ -716,6 +881,7 @@ pub fn view(
             primary_label,
             true,
             in_shelf,
+            k,
         ))
         .child(button(
             secondary_key(),
@@ -723,53 +889,62 @@ pub fn view(
             secondary_label,
             false,
             false,
+            k,
         ));
-    let body = view::col(Key::named("console-body"))
-        .width(1200.0)
-        .gap(18.0)
-        .absolute(MARGIN, BODY_TOP)
-        .child(text(
-            "console-title",
-            &focused.program.name,
-            TITLE,
-            Weight::Regular,
-            Role::TextHi,
-        ))
-        .child(text(
-            "console-meta",
-            &copy::console_meta(state_words, &home.bottle, &home.runner),
-            TEXT_META,
-            Weight::Regular,
-            Role::TextLo,
-        ))
-        .child(actions);
     let totals = activity.totals_of(id);
     let played = if totals.total_secs == 0 {
         copy::NEVER_PLAYED.to_owned()
     } else {
         copy::duration_short(totals.total_secs)
     };
-    let last = match live {
-        Some(_) => copy::days_ago(0),
-        None => when(now, totals.last_unix).unwrap_or_else(|| copy::NEVER_PLAYED.to_owned()),
-    };
-    let cards = view::row(Key::named("console-cards"))
-        .gap(24.0)
-        .absolute(MARGIN, size.1 - CARDS_BOTTOM - CARD.1)
-        .child(card(
-            0,
-            copy::CONSOLE_CARD_PLAYED,
-            &played,
-            copy::CONSOLE_CARD_PLAYED_NOTE,
+    let mut meta = copy::console_meta(state_words, &home.bottle, &home.runner);
+    if !m.cards {
+        meta = format!("{meta} · {played}");
+    }
+    let body = view::col(Key::named("console-body"))
+        .size(BODY_WIDTH.min(frame.column / k) * k, BODY_HEIGHT * k)
+        .gap(18.0 * k)
+        .absolute(m.margin, frame.body_top)
+        .child(text(
+            "console-title",
+            &focused.program.name,
+            (TITLE * k).max(TITLE_FLOOR),
+            Weight::Regular,
+            Role::TextHi,
         ))
-        .child(card(1, copy::CONSOLE_CARD_LAST, &last, ""))
-        .child(card(
-            2,
-            copy::CONSOLE_CARD_BOTTLE,
-            &home.bottle,
-            &home.runner,
-        ));
-    root.child(body)
-        .child(cards)
-        .child(hints(size, primary_label))
+        .child(text(
+            "console-meta",
+            &meta,
+            TEXT_META * k,
+            Weight::Regular,
+            Role::TextLo,
+        ))
+        .child(actions);
+    root = root.child(body);
+    if m.cards {
+        let last = match live {
+            Some(_) => copy::days_ago(0),
+            None => when(now, totals.last_unix).unwrap_or_else(|| copy::NEVER_PLAYED.to_owned()),
+        };
+        let cards = view::row(Key::named("console-cards"))
+            .gap(24.0 * k)
+            .absolute(m.margin, frame.cards_top)
+            .child(card(
+                0,
+                copy::CONSOLE_CARD_PLAYED,
+                &played,
+                copy::CONSOLE_CARD_PLAYED_NOTE,
+                k,
+            ))
+            .child(card(1, copy::CONSOLE_CARD_LAST, &last, "", k))
+            .child(card(
+                2,
+                copy::CONSOLE_CARD_BOTTLE,
+                &home.bottle,
+                &home.runner,
+                k,
+            ));
+        root = root.child(cards);
+    }
+    root.child(hints(cx, input, primary_label, &m, frame.hints_top))
 }

@@ -406,6 +406,8 @@ pub enum Edit {
     BackToIsolated,
     /// The program's own folders, replacing the ones it had (empty drops them).
     Folders(Vec<Folder>),
+    /// The cover picture (or none) and who set it.
+    Cover(Option<PathBuf>, pirita_core::CoverOrigin),
 }
 
 /// Applies `edit` to program `id` of `file`; whether the program was there.
@@ -450,6 +452,10 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
             };
         }
         Edit::Folders(folders) => own.folders = folders,
+        Edit::Cover(path, origin) => {
+            program.cover = path;
+            program.cover_origin = Some(origin);
+        }
     }
     true
 }
@@ -656,9 +662,9 @@ pub struct RunActivity {
 
 impl ActivitySource for RunActivity {
     fn read(&self) -> Activity {
-        let now = crate::run::session::unix_now();
+        let now = pirita_io::watch::session::unix_now();
         let day = crate::run::centre::day_start(now);
-        let totals = crate::run::session::totals(&self.sessions, day)
+        let totals = pirita_io::watch::session::totals(&self.sessions, day)
             .unwrap_or_default()
             .into_iter()
             .map(|(id, sums)| {

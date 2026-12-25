@@ -4,7 +4,7 @@
 
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::{border, control, opacity, spacing};
-use celestina_ui::{fit_end, view, Key, Plate, View};
+use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, LengthPercentage, LengthPercentageAuto};
 
 use super::field::part;
@@ -86,13 +86,6 @@ pub fn row(key: Key, children: Vec<View>, state: RowState, cx: &ViewCx<'_>) -> V
         RowState::Static => row,
         RowState::Disabled => row.opacity(opacity::DISABLED_CONTENT),
     }
-}
-
-/// `text` cut with an ellipsis to fit `room` logical px at type size `size`.
-/// A view has no text measure: the cut assumes each glyph as wide as the
-/// type is tall, which is more than any glyph is.
-pub(crate) fn cut_to_fit(text: &str, room: f32, size: f32) -> String {
-    fit_end(text, room, |shown| shown.chars().count() as f32 * size)
 }
 
 #[cfg(test)]

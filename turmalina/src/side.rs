@@ -3,7 +3,7 @@
 //! the add-device button is the card's footer.
 
 use celestina_app::{
-    controls::{button_with_icon, icon_button, ButtonKind, Label},
+    controls::{button_within, icon_button, ButtonKind, Label},
     nav::{self, Detail, NavEntry, NavMode},
     ViewCx,
 };
@@ -113,12 +113,13 @@ fn footer(window_width: f32, cx: &ViewCx<'_>) -> View {
     if nav::mode(window_width) == NavMode::Rail {
         icon_button(add_key(), "plus", Label::new(copy::ADD_DEVICE), true, cx)
     } else {
-        button_with_icon(
+        button_within(
             add_key(),
-            "plus",
+            Some("plus"),
             copy::ADD_DEVICE,
             ButtonKind::Normal,
             true,
+            celestina_app::nav::footer_room(),
             cx,
         )
     }

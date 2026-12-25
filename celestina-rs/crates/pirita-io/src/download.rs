@@ -45,11 +45,36 @@ pub fn fetch(
     progress: &mut dyn FnMut(u64),
     cancel: &CancellationToken,
 ) -> Result<PathBuf, DownloadError> {
+    fetch_with(curl, url, dest, max_bytes, true, progress, cancel)
+}
+
+/// Like [`fetch`], but a redirect is an error: the address is the host the
+/// caller checked.
+pub fn fetch_direct(
+    curl: &Path,
+    url: &str,
+    dest: &Path,
+    max_bytes: u64,
+    progress: &mut dyn FnMut(u64),
+    cancel: &CancellationToken,
+) -> Result<PathBuf, DownloadError> {
+    fetch_with(curl, url, dest, max_bytes, false, progress, cancel)
+}
+
+fn fetch_with(
+    curl: &Path,
+    url: &str,
+    dest: &Path,
+    max_bytes: u64,
+    redirects: bool,
+    progress: &mut dyn FnMut(u64),
+    cancel: &CancellationToken,
+) -> Result<PathBuf, DownloadError> {
     if !url.starts_with("https://") {
         return Err(DownloadError::NotHttps(url.to_owned()));
     }
     let part = part_of(dest);
-    let result = fetch_into(curl, url, &part, max_bytes, progress, cancel)
+    let result = fetch_into(curl, url, &part, max_bytes, redirects, progress, cancel)
         .and_then(|()| fs::rename(&part, dest).map_err(|source| io_error(dest, source)));
     if result.is_err() {
         let _ = fs::remove_file(&part);
@@ -62,13 +87,20 @@ fn fetch_into(
     url: &str,
     part: &Path,
     max_bytes: u64,
+    redirects: bool,
     progress: &mut dyn FnMut(u64),
     cancel: &CancellationToken,
 ) -> Result<(), DownloadError> {
     let mut command = Command::new(curl);
+    // `-q` first: curl reads `~/.curlrc` otherwise.
     command
+        .arg("-q")
         .args(["--fail", "--location", "--silent", "--show-error"])
-        .args(["--proto", "=https", "--proto-redir", "=https"])
+        .args(["--proto", "=https", "--proto-redir", "=https"]);
+    if !redirects {
+        command.args(["--max-redirs", "0"]);
+    }
+    command
         .arg("--max-filesize")
         .arg(max_bytes.to_string())
         .arg("--output")

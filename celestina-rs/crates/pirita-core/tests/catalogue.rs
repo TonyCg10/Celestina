@@ -61,6 +61,7 @@ fn program(id: &str, runner: Setting<RunnerId>) -> Program {
         cwd: None,
         args: String::new(),
         cover: None,
+        cover_origin: None,
         icon: None,
         secondary: Vec::new(),
         home: Home::Loose,

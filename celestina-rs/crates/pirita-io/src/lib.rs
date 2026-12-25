@@ -1,16 +1,21 @@
 //! Pirita's host IO: bounded children, copies, downloads, extraction, Wine,
 //! winetricks and the bwrap sandbox. Every function here blocks; call it
-//! from a worker. No window, D-Bus or gamepad here: those stay in `pirita`.
+//! from a worker. No window or D-Bus here: those stay in `pirita`. The gamepad
+//! reader (`pad`) and the watcher's host side (`watch`) are here; glyphs and views are not.
 
 pub mod bottles_override;
 pub mod child;
 pub mod copy;
+pub mod covers;
 pub mod download;
 pub mod extract;
+pub mod pad;
 pub mod paths;
 pub mod prefix;
 pub mod sandbox;
+pub mod steamgriddb;
 pub mod tools;
+pub mod watch;
 pub mod wine;
 pub mod winetricks;
 

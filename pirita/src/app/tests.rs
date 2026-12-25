@@ -88,6 +88,7 @@ fn program(id: &str, name: &str, home: Home) -> Program {
         cwd: None,
         args: String::new(),
         cover: None,
+        cover_origin: None,
         icon: None,
         secondary: Vec::new(),
         home,
@@ -1431,17 +1432,18 @@ fn more_menus_list_their_actions() {
     let labels = |list: Vec<More>| list.into_iter().map(More::label).collect::<Vec<_>>();
     assert_eq!(
         labels(program::more_of_program(true, 0)),
-        [copy::OPEN_PREFIX, copy::MAKE_LOOSE]
+        [copy::CHANGE_COVER, copy::OPEN_PREFIX, copy::MAKE_LOOSE]
     );
     assert_eq!(
         labels(program::more_of_program(false, 0)),
-        [copy::OPEN_PREFIX]
+        [copy::CHANGE_COVER, copy::OPEN_PREFIX]
     );
     assert_eq!(
         program::more_of_program(false, 2),
         [
             More::OpenSecondary(0),
             More::OpenSecondary(1),
+            More::ChangeCover,
             More::OpenPrefix
         ]
     );
@@ -1666,6 +1668,7 @@ fn every_text_field_has_its_own_id() {
         super::library::SEARCH_FIELD,
         super::deps::QUERY_FIELD,
         program::ARGS_FIELD,
+        super::cover_dialog::COVER_FIELD,
         super::origin::NAME_FIELD,
         super::origin::REPO_FIELD,
         super::origin::ASSET_FIELD,
@@ -2608,6 +2611,30 @@ fn fit_dialog_view(window: &super::Pirita, theme: &Theme, size: (f32, f32)) -> V
 }
 
 #[test]
+fn filter_stays_reachable_below_800() {
+    use celestina_app::App;
+    let window = fit_window(Page::Library, fit_library());
+    let bar_has = |width: f32| {
+        let view = surface_view((width, 700.0), |cx| window.view(cx));
+        label_in(&view, library::filter_menu_key())
+    };
+    // Area = width - side list: wide keeps the segmented filter, narrow gets the button.
+    assert_eq!(bar_has(1400.0), None);
+    assert_eq!(bar_has(900.0).as_deref(), Some(copy::FILTER));
+    assert_eq!(
+        library::filter_options(),
+        [
+            (Filter::All, copy::FILTER_ALL),
+            (Filter::Recent, copy::FILTER_RECENT),
+            (Filter::MostPlayed, copy::FILTER_MOST_PLAYED),
+        ]
+    );
+    let mut window = window;
+    window.set_filter(Filter::Recent);
+    assert_eq!(window.filter, Filter::Recent);
+}
+
+#[test]
 fn every_page_fits() {
     use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
     let slug = BottleSlug::from_name("Juegos");
@@ -2670,6 +2697,34 @@ fn every_page_fits() {
 }
 
 #[test]
+fn every_page_fits_console() {
+    use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
+    let mut window = fit_page_window(Page::Library);
+    window.library = fit_library();
+    window.console = Some(crate::console::Console::new(Default::default()));
+    for size in FIT_SIZES {
+        for radius in FIT_RADII {
+            let build = |theme: &Theme, size| {
+                use celestina_app::App;
+                let tree = Tree::new(true, theme);
+                let look = SurfaceLook {
+                    theme,
+                    size,
+                    text_scale: 1.0,
+                    reduced_motion: true,
+                };
+                ControlSurface::new().build(&look, &tree, Instant::now(), |cx| window.view(cx))
+            };
+            assert_eq!(
+                check_fit(&build, size, radius),
+                vec![],
+                "console {size:?} r{radius}"
+            );
+        }
+    }
+}
+
+#[test]
 fn every_page_fits_dialogs() {
     use super::folders::{Dialog, Target};
     use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
@@ -2714,16 +2769,18 @@ fn every_page_fits_dialogs() {
             exe: PathBuf::from("/p/Uno/Uno.exe"),
         }],
     });
-    let all = [
-        ("deps", &deps),
-        ("origin-runners", &origin_runners),
-        ("origin-components", &origin_components),
-        ("folders", &folders),
-        ("args", &args),
-        ("choose", &choose),
-        ("installing", &installing),
-        ("propose", &propose),
+    let cover_states = cover_dialog_states();
+    let mut all: Vec<(String, &super::Pirita)> = vec![
+        ("deps".to_owned(), &deps),
+        ("origin-runners".to_owned(), &origin_runners),
+        ("origin-components".to_owned(), &origin_components),
+        ("folders".to_owned(), &folders),
+        ("args".to_owned(), &args),
+        ("choose".to_owned(), &choose),
+        ("installing".to_owned(), &installing),
+        ("propose".to_owned(), &propose),
     ];
+    all.extend(cover_states.iter().map(|(n, w)| (format!("cover-{n}"), w)));
     for (name, window) in all {
         for size in FIT_SIZES {
             for radius in FIT_RADII {
@@ -2840,5 +2897,440 @@ fn grid_fills_the_row() {
     assert!(
         (0.0..columns).contains(&(shortfall + 0.5)),
         "the row ends at {end}"
+    );
+}
+
+// ---- PIR-4.4: the cover dialog and the arrival of a cover ----
+
+fn cover_grids(count: u64) -> Vec<pirita_io::steamgriddb::Grid> {
+    (1..=count)
+        .map(|n| pirita_io::steamgriddb::Grid {
+            id: n,
+            url: format!("https://cdn2.steamgriddb.com/grid/{n}.png"),
+            thumb: format!("https://cdn2.steamgriddb.com/thumb/{n}.png"),
+            score: 10 - n as i64,
+        })
+        .collect()
+}
+
+/// A window with the cover dialog of "p1" open in each of its states.
+fn cover_dialog_states() -> Vec<(&'static str, super::Pirita)> {
+    use super::cover_dialog::{Dialog, Stage};
+    let stages = [
+        ("searching", Stage::Searching),
+        ("choices", Stage::Choices(cover_grids(9))),
+        ("none", Stage::Choices(Vec::new())),
+        ("no-key", Stage::NoKey),
+        ("offline", Stage::Offline),
+        ("not-found", Stage::NotFound),
+        ("rejected", Stage::Rejected),
+    ];
+    stages
+        .into_iter()
+        .map(|(name, stage)| {
+            let mut window = fit_page_window(Page::Program(id("p1")));
+            let mut dialog = Dialog::new(id("p1"), "Uno");
+            dialog.stage = stage;
+            window.cover_dialog = Some(dialog);
+            (name, window)
+        })
+        .collect()
+}
+
+fn cover_dialog_view(window: &super::Pirita) -> View {
+    fit_dialog_view(window, &Theme::dark(), (1280.0, 800.0))
+}
+
+fn node_of(view: &View, key: celestina_ui::Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|child| node_of(child, key))
+}
+
+#[test]
+fn cover_dialog_is_xwide_with_the_name_prefilled() {
+    use celestina_app::App;
+    use celestina_app_kit::dialog::DialogSize;
+    let (_, window) = cover_dialog_states().remove(0);
+    let theme = Theme::dark();
+    let content = {
+        let tree = Tree::new(true, &theme);
+        let look = SurfaceLook {
+            theme: &theme,
+            size: (1280.0, 800.0),
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+            window
+                .modal(cx)
+                .unwrap_or_else(|| celestina_ui::view::col(celestina_ui::Key::named("none")))
+        })
+    };
+    assert_eq!(DialogSize::unwrap(content.clone()).0, DialogSize::XWide);
+    let found = all_texts(&content);
+    assert!(found.contains(&copy::cover_title("Uno")), "{found:?}");
+    assert_eq!(
+        window.cover_dialog.as_ref().map(|d| d.term.as_str()),
+        Some("Uno")
+    );
+}
+
+#[test]
+fn cover_dialog_states_show_their_copy() {
+    use super::cover_dialog::{file_key, remove_key};
+    let expected: [(&str, Vec<String>); 7] = [
+        ("searching", vec![copy::COVER_SEARCHING.to_owned()]),
+        ("choices", vec![copy::cover_count(9)]),
+        (
+            "none",
+            vec![
+                copy::cover_none_title("Uno"),
+                copy::COVER_NOT_FOUND_BODY.to_owned(),
+            ],
+        ),
+        (
+            "no-key",
+            vec![
+                copy::COVER_NO_KEY_TITLE.to_owned(),
+                copy::COVER_NO_KEY_BODY.to_owned(),
+            ],
+        ),
+        (
+            "offline",
+            vec![
+                copy::COVER_OFFLINE_TITLE.to_owned(),
+                copy::COVER_OFFLINE_BODY.to_owned(),
+                copy::RETRY.to_owned(),
+            ],
+        ),
+        (
+            "not-found",
+            vec![
+                copy::cover_none_title("Uno"),
+                copy::COVER_NOT_FOUND_BODY.to_owned(),
+            ],
+        ),
+        ("rejected", vec![copy::COVER_REJECTED.to_owned()]),
+    ];
+    for (name, window) in cover_dialog_states() {
+        let view = cover_dialog_view(&window);
+        let found = all_texts(&view);
+        let wanted = expected.iter().find(|(n, _)| *n == name);
+        assert!(wanted.is_some(), "{name} has no expected copy");
+        for text in wanted.iter().flat_map(|(_, texts)| texts) {
+            assert!(found.contains(text), "{name}: {text:?} not in {found:?}");
+        }
+        assert!(
+            found.contains(&copy::COVER_CHOOSE_FILE.to_owned()),
+            "{name}"
+        );
+        for key in [file_key(), remove_key()] {
+            let enabled = node_of(&view, key).is_some_and(|node| node.interactive);
+            assert!(enabled, "{name}: {key:?} is missing or disabled");
+        }
+    }
+}
+
+#[test]
+fn cover_dialog_use_this_is_disabled_until_a_choice() {
+    use super::cover_dialog::use_key;
+    let (_, mut window) = cover_dialog_states().remove(1);
+    let enabled = |window: &super::Pirita| {
+        node_of(&cover_dialog_view(window), use_key()).is_some_and(|n| n.interactive)
+    };
+    assert!(!enabled(&window));
+    if let Some(dialog) = window.cover_dialog.as_mut() {
+        dialog.chosen = Some(2);
+    }
+    assert!(enabled(&window));
+    assert_eq!(
+        window
+            .cover_dialog
+            .as_ref()
+            .and_then(|d| d.chosen_grid())
+            .map(|g| g.id),
+        Some(3)
+    );
+}
+
+#[test]
+fn cover_remove_marks_chosen_so_the_search_leaves_it_empty() {
+    use pirita_core::CoverOrigin;
+    let mut file = bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]);
+    if let Some(p) = file.programs.first_mut() {
+        p.cover = Some(PathBuf::from("/art/p1.png"));
+        p.cover_origin = Some(CoverOrigin::SteamGridDb { grid: 4 });
+    }
+    assert!(apply_edit(
+        &mut file,
+        &id("p1"),
+        Edit::Cover(None, CoverOrigin::Chosen)
+    ));
+    assert_eq!(file.programs[0].cover, None);
+    assert_eq!(file.programs[0].cover_origin, Some(CoverOrigin::Chosen));
+    assert!(pirita_io::covers::wanted(&file.programs).is_empty());
+}
+
+#[test]
+fn cover_arrives_without_moving_the_name() {
+    use super::covers::Art;
+    use celestina_app::pictures::{Decoded, Loader};
+    let mut with_cover = program("p1", "Uno", Home::Loose);
+    with_cover.cover = Some(PathBuf::from("/art/p1.png"));
+    let library = Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file("Juegos", vec![with_cover]),
+        )],
+    };
+    let programs = library.programs();
+    let covers = Covers::with_loader(Loader::with_decode(1, |_, size| {
+        Some(Decoded {
+            rgba: vec![255; (size.0 * size.1 * 4) as usize],
+            size,
+        })
+    }));
+    let grid = || {
+        surface_view((900.0, 700.0), |cx| {
+            library::grid(
+                cx,
+                &GridData {
+                    shown: &programs,
+                    activity: &Activity::default(),
+                    now: 0,
+                    scroll: &Default::default(),
+                    viewport_height: 600.0,
+                    covers: &covers,
+                    nothing: false,
+                },
+            )
+        })
+    };
+    let handle = |size| {
+        Some(celestina_app::controls::ImageHandle {
+            id: celestina_paint::PixmapId(3),
+            size,
+        })
+    };
+    let name_key = celestina_ui::Key::indexed("pirita-tile-name", 0);
+    let picture_key = celestina_ui::Key::named("cover-picture");
+    // The placeholder first, then the decoded picture, which fades in once.
+    let placeholder = grid();
+    assert!(node_of(&placeholder, picture_key).is_none());
+    let until = Instant::now() + std::time::Duration::from_secs(5);
+    // A view that keeps asking keeps its slot alive while the decode runs.
+    let settle = || {
+        while Instant::now() < until {
+            let _ = grid();
+            covers.images_with(|_, size| handle(size), |_| {});
+            if !covers.decoding() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    settle();
+    covers.replaced(&id("p1"));
+    let _ = grid();
+    settle();
+    let arrived = grid();
+    let picture = node_of(&arrived, picture_key);
+    assert!(
+        picture.is_some_and(|p| p.fades_in && !p.at_once),
+        "fades in over the plate"
+    );
+    assert_eq!(
+        laid_out_of(placeholder, name_key),
+        laid_out_of(arrived, name_key)
+    );
+    // Drawn once the fade is over, the same picture enters at once.
+    let steady = surface_view((400.0, 400.0), |_| {
+        super::ui::cover(
+            celestina_ui::Key::named("c"),
+            (149.0, 224.0),
+            super::ui::COVER_CORNER,
+            handle((149, 224)).map(Art::Cover),
+        )
+    });
+    assert!(node_of(&steady, picture_key).is_some_and(|n| n.at_once));
+}
+
+fn laid_out_of(view: View, key: celestina_ui::Key) -> celestina_paint::Rect {
+    let tree = celestina_app::controls::testing::laid_out(view, (900.0, 700.0));
+    rect_of(&tree, key)
+}
+
+// ---- PIR-4 review fixes: what a cover result may do ----
+
+fn cover_window_with_jobs() -> (
+    super::Pirita,
+    std::sync::mpsc::Receiver<pirita_io::covers::CoverJob>,
+) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let mut window = fit_page_window(Page::Program(id("p1")));
+    window.cover_jobs = Some(sender);
+    (window, receiver)
+}
+
+fn open_dialog(window: &mut super::Pirita) {
+    window.cover_dialog = Some(super::cover_dialog::Dialog::new(id("p1"), "Uno"));
+    window.cover_search_start("Uno".to_owned());
+}
+
+fn p1_cover(window: &super::Pirita) -> (Option<PathBuf>, Option<pirita_core::CoverOrigin>) {
+    window.library.program(&id("p1")).map_or((None, None), |p| {
+        (p.program.cover.clone(), p.program.cover_origin)
+    })
+}
+
+fn found(auto: bool) -> pirita_io::covers::CoverResult {
+    pirita_io::covers::CoverResult::Found {
+        program: id("p1"),
+        path: PathBuf::from("/art/p1.png"),
+        grid: 3,
+        auto,
+    }
+}
+
+#[test]
+fn removing_a_cover_tells_the_worker_to_forget_the_program() {
+    use pirita_io::covers::CoverJob;
+    let (mut window, jobs) = cover_window_with_jobs();
+    open_dialog(&mut window);
+    window.cover_remove(&id("p1"));
+    let sent: Vec<CoverJob> = jobs.try_iter().collect();
+    assert!(
+        sent.contains(&CoverJob::Forget { program: id("p1") }),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn an_automatic_cover_never_replaces_an_emptied_one() {
+    let (mut window, _jobs) = cover_window_with_jobs();
+    window.cover_remove(&id("p1"));
+    assert!(!window.cover_arrived(found(true)));
+    assert_eq!(
+        p1_cover(&window),
+        (None, Some(pirita_core::CoverOrigin::Chosen))
+    );
+}
+
+#[test]
+fn an_automatic_cover_never_replaces_an_existing_one() {
+    let (mut window, _jobs) = cover_window_with_jobs();
+    window.cover_arrived(found(false));
+    let mut other = found(true);
+    if let pirita_io::covers::CoverResult::Found { path, .. } = &mut other {
+        *path = PathBuf::from("/art/auto.png");
+    }
+    window.cover_arrived(other);
+    assert_eq!(p1_cover(&window).0, Some(PathBuf::from("/art/p1.png")));
+}
+
+#[test]
+fn an_automatic_result_neither_closes_the_dialog_nor_shows_an_error() {
+    use pirita_io::covers::CoverResult;
+    use pirita_io::steamgriddb::SgdbError;
+    let (mut window, _jobs) = cover_window_with_jobs();
+    open_dialog(&mut window);
+    let refused = window.cover_arrived(CoverResult::Failed {
+        program: id("p1"),
+        error: SgdbError::TooLarge,
+        auto: true,
+    });
+    assert!(!refused, "no error notice for an automatic failure");
+    assert!(window.cover_dialog.is_some());
+    assert_eq!(
+        window.cover_dialog.as_ref().map(|d| d.stage.clone()),
+        Some(super::cover_dialog::Stage::Searching)
+    );
+    window.cover_arrived(found(true));
+    assert!(window.cover_dialog.is_some(), "the dialog stays open");
+}
+
+#[test]
+fn a_late_answer_of_an_older_search_is_dropped() -> Result<(), String> {
+    use super::cover_dialog::Stage;
+    use pirita_io::covers::CoverResult;
+    let (mut window, _jobs) = cover_window_with_jobs();
+    open_dialog(&mut window);
+    let first = window.cover_dialog.as_ref().map_or(0, |d| d.seq);
+    window.cover_arrived(CoverResult::Choices {
+        program: id("p1"),
+        grids: cover_grids(5),
+        seq: first,
+    });
+    if let Some(dialog) = window.cover_dialog.as_mut() {
+        dialog.chosen = Some(2);
+    }
+    window.cover_search_start("Dos".to_owned());
+    let second = window.cover_dialog.as_ref().map_or(0, |d| d.seq);
+    assert_ne!(first, second);
+    // The first search's last answers arrive after the second began.
+    window.cover_arrived(CoverResult::Choices {
+        program: id("p1"),
+        grids: cover_grids(5),
+        seq: first,
+    });
+    window.cover_arrived(CoverResult::Thumb {
+        program: id("p1"),
+        grid: 1,
+        path: PathBuf::from("/t/1.png"),
+        seq: first,
+    });
+    let dialog = window.cover_dialog.as_ref().ok_or("no dialog")?;
+    assert_eq!(dialog.stage, Stage::Searching);
+    assert!(dialog.thumbs.is_empty());
+    // The second's answer lands, and nothing is picked in it.
+    window.cover_arrived(CoverResult::Choices {
+        program: id("p1"),
+        grids: cover_grids(7),
+        seq: second,
+    });
+    let dialog = window.cover_dialog.as_ref().ok_or("no dialog")?;
+    assert_eq!(dialog.stage, Stage::Choices(cover_grids(7)));
+    assert_eq!(dialog.chosen, None);
+    Ok(())
+}
+
+#[test]
+fn a_choices_answer_clears_the_pick() {
+    use pirita_io::covers::CoverResult;
+    let (mut window, _jobs) = cover_window_with_jobs();
+    open_dialog(&mut window);
+    let seq = window.cover_dialog.as_ref().map_or(0, |d| d.seq);
+    if let Some(dialog) = window.cover_dialog.as_mut() {
+        dialog.chosen = Some(2);
+    }
+    window.cover_arrived(CoverResult::Choices {
+        program: id("p1"),
+        grids: cover_grids(5),
+        seq,
+    });
+    assert_eq!(window.cover_dialog.as_ref().and_then(|d| d.chosen), None);
+}
+
+#[test]
+fn each_thumbnail_has_a_name_and_says_when_it_is_picked() {
+    use super::cover_dialog::thumb_key;
+    let (_, mut window) = cover_dialog_states().remove(1);
+    let label = |window: &super::Pirita, index: usize| {
+        node_of(&cover_dialog_view(window), thumb_key(index))
+            .and_then(|n| n.label.as_ref().map(|l| l.as_str().to_owned()))
+    };
+    assert_eq!(
+        label(&window, 2),
+        Some(copy::cover_thumb_label(3, 9, false))
+    );
+    if let Some(dialog) = window.cover_dialog.as_mut() {
+        dialog.chosen = Some(2);
+    }
+    assert_eq!(label(&window, 2), Some(copy::cover_thumb_label(3, 9, true)));
+    assert_eq!(
+        label(&window, 1),
+        Some(copy::cover_thumb_label(2, 9, false))
     );
 }
