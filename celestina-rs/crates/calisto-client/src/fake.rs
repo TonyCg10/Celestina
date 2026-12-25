@@ -1,5 +1,6 @@
 //! An in-memory Calisto for previews and tests: fixtures or the approved preview data, with
-//! `act`/`undo` applied to the Flatpak, portal and drift items and a journal that can be undone.
+//! `act`/`undo` applied to the Flatpak, portal, drift and connection items and a journal that can
+//! be undone.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -7,13 +8,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use crate::client::{AreaStore, AreaView, CallError, Link, Source};
+use crate::client::{check_actions, AreaStore, AreaView, CallError, Link, Source};
 use crate::preview;
 use crate::proto::{
     decode_message, Action, ActionKind, ActionResult, AppKind, AppRef, Area, AreaState, Bus,
-    BusEntry, BusPolicy, ContextEntry, DriftItem, Effect, EntryMode, EntryState, EnvEntry,
-    FlatpakItem, Item, JournalItem, JournalState, JournalSummary, Message, Origin, PermSource,
-    Permission, PermissionItem, Reason, ResultStatus, SetBy, Warning, MAX_ACTIONS,
+    BusEntry, BusPolicy, ConnectionItem, ContextEntry, DestinationItem, DriftItem, Effect,
+    EntryMode, EntryState, EnvEntry, FlatpakItem, Item, JournalItem, JournalState, JournalSummary,
+    Message, Origin, OverviewItem, PermSource, Permission, PermissionItem, Reason, ResultStatus,
+    SetBy, Warning,
 };
 
 const MAX_TEXT: usize = 256;
@@ -43,7 +45,7 @@ pub(crate) fn store_from(area: Area, text: &str) -> AreaStore {
         Some((revision, items)) => {
             store.snapshot(area, revision, items);
         }
-        None => store.lose(AreaState::Unavailable, None),
+        None => store.lose(AreaState::Unavailable, None, None),
     }
     store
 }
@@ -65,6 +67,7 @@ struct FakeState {
     base_journal: Vec<JournalItem>,
     records: Vec<Record>,
     next_id: u32,
+    focus: Option<String>,
 }
 
 /// A [`Source`] with no socket. Areas not given data read as `unavailable`.
@@ -73,7 +76,7 @@ pub struct FakeSource {
 }
 
 impl FakeSource {
-    /// The v1 and v2 fixtures of Calisto's E1 commit: first snapshot of every area.
+    /// The v1, v2 and v3 fixtures: first snapshot of every area (`overview` is the v1 one).
     #[must_use]
     pub fn from_fixtures() -> FakeSource {
         let files = [
@@ -102,6 +105,14 @@ impl FakeSource {
             (Area::Drift, include_str!("../fixtures/v1/drift.jsonl")),
             (Area::Flatpak, include_str!("../fixtures/v2/flatpak.jsonl")),
             (Area::Journal, include_str!("../fixtures/v2/journal.jsonl")),
+            (
+                Area::Connections,
+                include_str!("../fixtures/v3/connections.jsonl"),
+            ),
+            (
+                Area::Destinations,
+                include_str!("../fixtures/v3/destinations.jsonl"),
+            ),
         ];
         let areas = files
             .into_iter()
@@ -148,6 +159,7 @@ impl FakeSource {
                 base_journal,
                 records: Vec::new(),
                 next_id,
+                focus: None,
             }),
         }
     }
@@ -179,6 +191,8 @@ impl Source for FakeSource {
                 ActionKind::PortalSet,
                 ActionKind::PortalDelete,
                 ActionKind::DriftAck,
+                ActionKind::ConnectionNotify,
+                ActionKind::DestinationAck,
             ]
         } else {
             Vec::new()
@@ -186,20 +200,29 @@ impl Source for FakeSource {
     }
 
     fn area(&self, area: Area) -> AreaView {
-        self.lock()
+        let state = self.lock();
+        let mut view = state
             .areas
             .get(&area)
             .map(AreaStore::view)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if area == Area::Destinations {
+            match &state.focus {
+                Some(app) => view
+                    .items
+                    .retain(|item| matches!(item, Item::Destination(d) if d.app == *app)),
+                None => view = AreaView::default(),
+            }
+        }
+        view
+    }
+
+    fn focus_destinations(&self, app: Option<&str>) {
+        self.lock().focus = app.map(str::to_owned);
     }
 
     fn act(&self, actions: &[Action], dry_run: bool) -> Result<ActionResult, CallError> {
-        if actions.is_empty() {
-            return Err(CallError::Invalid("no actions"));
-        }
-        if actions.len() > MAX_ACTIONS {
-            return Err(CallError::Invalid("more than 64 actions"));
-        }
+        check_actions(actions)?;
         let mut state = self.lock();
         if state.link != Link::Ready {
             return Ok(refusal(Reason::Disabled, dry_run));
@@ -371,12 +394,15 @@ impl FakeState {
     }
 }
 
-/// The three areas an action can change, typed.
+/// The areas an action can change, typed.
 #[derive(Clone)]
 struct Work {
     flatpak: BTreeMap<String, FlatpakItem>,
     perms: BTreeMap<String, PermissionItem>,
     drift: BTreeMap<String, DriftItem>,
+    connections: BTreeMap<String, ConnectionItem>,
+    destinations: BTreeMap<String, DestinationItem>,
+    overview: BTreeMap<String, OverviewItem>,
 }
 
 impl Work {
@@ -385,6 +411,9 @@ impl Work {
             flatpak: BTreeMap::new(),
             perms: BTreeMap::new(),
             drift: BTreeMap::new(),
+            connections: BTreeMap::new(),
+            destinations: BTreeMap::new(),
+            overview: BTreeMap::new(),
         };
         for store in state.areas.values() {
             for item in store.items.values() {
@@ -397,6 +426,15 @@ impl Work {
                     }
                     Item::Drift(i) => {
                         work.drift.insert(i.key.clone(), i.clone());
+                    }
+                    Item::Connection(i) => {
+                        work.connections.insert(i.key.clone(), i.clone());
+                    }
+                    Item::Destination(i) => {
+                        work.destinations.insert(i.key.clone(), i.clone());
+                    }
+                    Item::Overview(i) => {
+                        work.overview.insert(i.key.clone(), i.clone());
                     }
                     _ => {}
                 }
@@ -421,6 +459,27 @@ impl Work {
             state,
             Area::Drift,
             self.drift.into_values().map(Item::Drift).collect(),
+        );
+        replace(
+            state,
+            Area::Connections,
+            self.connections
+                .into_values()
+                .map(Item::Connection)
+                .collect(),
+        );
+        replace(
+            state,
+            Area::Destinations,
+            self.destinations
+                .into_values()
+                .map(Item::Destination)
+                .collect(),
+        );
+        replace(
+            state,
+            Area::Overview,
+            self.overview.into_values().map(Item::Overview).collect(),
         );
     }
 
@@ -449,6 +508,30 @@ impl Work {
             &self.drift,
             &other.drift,
             Item::Drift,
+            &mut before,
+            &mut after,
+        );
+        diff_map(
+            Area::Connections,
+            &self.connections,
+            &other.connections,
+            Item::Connection,
+            &mut before,
+            &mut after,
+        );
+        diff_map(
+            Area::Destinations,
+            &self.destinations,
+            &other.destinations,
+            Item::Destination,
+            &mut before,
+            &mut after,
+        );
+        diff_map(
+            Area::Overview,
+            &self.overview,
+            &other.overview,
+            Item::Overview,
             &mut before,
             &mut after,
         );
@@ -572,6 +655,47 @@ impl Work {
                 if self.drift.remove(key).is_none() {
                     return Err(());
                 }
+            }
+            Action::ConnectionNotify { app, on } => {
+                check_text(app)?;
+                let item = self.connections.get_mut(app).ok_or(())?;
+                item.notify = on.unwrap_or(item.notify_default);
+            }
+            Action::DestinationAck { app, keys } => {
+                check_text(app)?;
+                self.acknowledge(app, keys.as_deref())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Clears `new` on the application's destinations (the listed keys, or all) and lowers the
+    /// counters that count them.
+    fn acknowledge(&mut self, app: &str, keys: Option<&[String]>) -> Result<(), ()> {
+        if !self.connections.contains_key(app) {
+            return Err(());
+        }
+        if let Some(keys) = keys {
+            for key in keys {
+                if self.destinations.get(key).is_none_or(|d| d.app != app) {
+                    return Err(());
+                }
+            }
+        }
+        let mut cleared: u32 = 0;
+        for item in self.destinations.values_mut() {
+            let wanted = item.app == app && keys.is_none_or(|keys| keys.contains(&item.key));
+            if wanted && item.new {
+                item.new = false;
+                cleared = cleared.saturating_add(1);
+            }
+        }
+        if let Some(connection) = self.connections.get_mut(app) {
+            connection.new = connection.new.saturating_sub(cleared);
+        }
+        for overview in self.overview.values_mut() {
+            if let Some(counts) = overview.connections.as_mut() {
+                counts.new = counts.new.saturating_sub(cleared);
             }
         }
         Ok(())
@@ -706,6 +830,9 @@ fn summary_of(actions: &[Action]) -> Vec<JournalSummary> {
                 | Action::FlatpakReset { app }
                 | Action::PortalSet { app, .. }
                 | Action::PortalDelete { app, .. } => Some(app.clone()),
+                Action::ConnectionNotify { app, .. } | Action::DestinationAck { app, .. } => {
+                    Some(app.clone())
+                }
                 Action::DriftAck { .. } => None,
             },
         })

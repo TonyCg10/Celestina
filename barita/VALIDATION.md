@@ -68,3 +68,36 @@ Rows are run after the author lands `BAR-1`.
 - **Pass condition:** the side list becomes a rail under 720 px, Permisos shows one page per application, and nothing is cut or overlaps
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-7 — Connections against the preview
+
+- **Status:** pending
+- **Related implementation:** `BAR-2`, plan
+  `docs/superpowers/plans/2026-12-24-barita-connections-plan.md`
+- **Requires:** the landed `barita` deployed, Calisto 0.4 installed and `calistod` running
+- **Procedure:** open Conexiones; choose a browser, a service and a program without a desktop entry; search a destination; turn one application's notices off and on; shrink the window under 720 px
+- **Pass condition:** the page matches the approved preview of 2026-12-24 (`CODIGO/docs/planes/2026-12-24-calisto-f4-preview-artefactos/`): three groups, the learning line, the destinations with their reach and counts, the switch, and one page per application with a back button under 720 px
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-8 — The notice's Ver
+
+- **Status:** pending
+- **Related implementation:** `BAR-2`, plan
+  `docs/superpowers/plans/2026-12-24-barita-connections-plan.md`
+- **Requires:** the landed `barita` deployed, Calisto 0.4 installed and `calistod` running
+- **Procedure:** after the learning period, let an application reach a destination it never used, and press the notice's `Ver`
+- **Pass condition:** Barita opens, or comes forward, on that application; `Lo conozco` and `Los conozco todos` clear the new marks, and Deshacer brings them back
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-9 — Every port has an owner
+
+- **Status:** pending
+- **Related implementation:** `BAR-2`, plan
+  `docs/superpowers/plans/2026-12-24-barita-connections-plan.md`
+- **Requires:** the landed `barita` deployed, Calisto 0.4 installed and `calistod` running
+- **Procedure:** open Puertos with `calistod` running, then stop `calistod` and look again
+- **Pass condition:** with `calistod` no row says `Sin identificar`; without it the page is as before and nothing breaks
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

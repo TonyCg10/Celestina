@@ -33,7 +33,7 @@ fn the_fixtures_fill_every_area() {
         assert_eq!(view.state, AreaState::Ready, "{area:?}");
         assert!(!view.items.is_empty(), "{area:?}");
     }
-    assert_eq!(source.actions().len(), 7);
+    assert_eq!(source.actions().len(), 9);
 }
 
 #[test]
@@ -408,4 +408,186 @@ fn an_env_value_may_hold_semicolons_up_to_1024_bytes() {
         source.act(&[backslash], false).expect("entry").reason,
         Some(Reason::InvalidTarget)
     );
+}
+
+fn connection(source: &FakeSource, key: &str) -> ConnectionItem {
+    source
+        .area(Area::Connections)
+        .items
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Connection(item) if item.key == key => Some(item),
+            _ => None,
+        })
+        .expect("connection")
+}
+
+fn overview_new(source: &FakeSource) -> u32 {
+    match source.area(Area::Overview).items.first() {
+        Some(Item::Overview(o)) => o.connections.as_ref().map_or(u32::MAX, |c| c.new),
+        _ => u32::MAX,
+    }
+}
+
+const FLOORP: &str = "flatpak:one.ablaze.floorp";
+
+#[test]
+fn the_preview_has_the_connections_of_the_approved_artifact() {
+    let source = FakeSource::preview();
+    let apps = source.area(Area::Connections).items;
+    assert_eq!(apps.len(), 8);
+    let floorp = connection(&source, FLOORP);
+    assert_eq!(
+        (
+            floorp.destinations,
+            floorp.new,
+            floorp.loopback,
+            floorp.learning_until
+        ),
+        (53, 3, 4, None)
+    );
+    assert_eq!(
+        connection(&source, "user:magnetitad.service")
+            .programs
+            .len(),
+        2
+    );
+    assert_eq!(connection(&source, "exe:unresolved").app.id, "unresolved");
+    assert_eq!(overview_new(&source), 3);
+    // Destinations follow the focus.
+    assert!(source.area(Area::Destinations).items.is_empty());
+    source.focus_destinations(Some(FLOORP));
+    let destinations = source.area(Area::Destinations).items;
+    assert_eq!(destinations.len(), 53);
+    assert!(destinations.iter().all(|i| matches!(i, Item::Destination(d)
+        if d.app == FLOORP && d.name.as_deref().is_none_or(|n| n.ends_with("example.com") || n.ends_with("example.net")))));
+    source.focus_destinations(None);
+    assert!(source.area(Area::Destinations).items.is_empty());
+}
+
+#[test]
+fn ack_clears_new_and_undo_restores_it() {
+    let source = FakeSource::preview();
+    source.focus_destinations(Some(FLOORP));
+    let new_keys = |source: &FakeSource| -> Vec<String> {
+        source
+            .area(Area::Destinations)
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Destination(d) if d.new => Some(d.key.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let keys = new_keys(&source);
+    assert_eq!(keys.len(), 3);
+    let one = Action::DestinationAck {
+        app: FLOORP.to_owned(),
+        keys: Some(vec![keys[0].clone()]),
+    };
+    let first = source.act(&[one], false).expect("result");
+    assert_eq!(first.status, ResultStatus::Applied);
+    assert_eq!(new_keys(&source).len(), 2);
+    assert_eq!(
+        (connection(&source, FLOORP).new, overview_new(&source)),
+        (2, 2)
+    );
+    let all = Action::DestinationAck {
+        app: FLOORP.to_owned(),
+        keys: None,
+    };
+    let second = source
+        .act(std::slice::from_ref(&all), false)
+        .expect("result");
+    assert!(new_keys(&source).is_empty());
+    assert_eq!(
+        (connection(&source, FLOORP).new, overview_new(&source)),
+        (0, 0)
+    );
+    assert_eq!(
+        source.act(&[all], false).expect("result").status,
+        ResultStatus::Already
+    );
+    let undo = second.undo_id.expect("undo id");
+    assert_eq!(
+        source.undo(&undo).expect("result").status,
+        ResultStatus::Applied
+    );
+    assert_eq!(new_keys(&source).len(), 2);
+    assert_eq!(
+        (connection(&source, FLOORP).new, overview_new(&source)),
+        (2, 2)
+    );
+    let undo = first.undo_id.expect("undo id");
+    source.undo(&undo).expect("result");
+    assert_eq!(new_keys(&source).len(), 3);
+    let journal = source.area(Area::Journal).items;
+    assert!(journal.iter().any(|i| matches!(i, Item::Journal(j)
+        if j.summary.first().is_some_and(|s| s.kind == ActionKind::DestinationAck
+            && s.app.as_deref() == Some(FLOORP)))));
+}
+
+#[test]
+fn ack_of_an_unknown_key_or_application_is_refused() {
+    let source = FakeSource::preview();
+    let bad_key = Action::DestinationAck {
+        app: FLOORP.to_owned(),
+        keys: Some(vec!["nope".to_owned()]),
+    };
+    let bad_app = Action::DestinationAck {
+        app: "flatpak:nope".to_owned(),
+        keys: None,
+    };
+    for action in [bad_key, bad_app] {
+        assert_eq!(
+            source.act(&[action], false).expect("result").status,
+            ResultStatus::Refused
+        );
+    }
+    let too_many = Action::DestinationAck {
+        app: FLOORP.to_owned(),
+        keys: Some(vec!["k".to_owned(); 65]),
+    };
+    assert!(matches!(
+        source.act(&[too_many], false),
+        Err(CallError::Invalid(_))
+    ));
+}
+
+#[test]
+fn notify_sets_the_switch_and_null_returns_to_the_default() {
+    let source = FakeSource::preview();
+    assert!(connection(&source, FLOORP).notify);
+    let set = |on| Action::ConnectionNotify {
+        app: FLOORP.to_owned(),
+        on,
+    };
+    assert_eq!(
+        source
+            .act(&[set(Some(true))], false)
+            .expect("result")
+            .status,
+        ResultStatus::Already
+    );
+    let cleared = source.act(&[set(None)], false).expect("result");
+    assert!(
+        !connection(&source, FLOORP).notify,
+        "null falls back to notify_default"
+    );
+    let id = cleared.undo_id.expect("undo id");
+    source.undo(&id).expect("result");
+    assert!(connection(&source, FLOORP).notify);
+    let off = source.act(&[set(Some(false))], false).expect("result");
+    assert!(!connection(&source, FLOORP).notify);
+    source.undo(&off.undo_id.expect("undo id")).expect("result");
+    assert!(connection(&source, FLOORP).notify);
+}
+
+#[test]
+fn the_v3_fixtures_fill_connections_and_destinations() {
+    let source = FakeSource::from_fixtures();
+    assert!(!source.area(Area::Connections).items.is_empty());
+    source.focus_destinations(Some(FLOORP));
+    assert!(!source.area(Area::Destinations).items.is_empty());
 }

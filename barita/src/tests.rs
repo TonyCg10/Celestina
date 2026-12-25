@@ -17,7 +17,7 @@ use celestina_ui::{Tree, UiEvent, View};
 
 use crate::{
     app::{shortcuts, window_options, Barita, Section},
-    args::Args,
+    args::{Args, ArgsError, MAX_KEY},
     clock::Zone,
     copy,
     drift::{Call, Drift, Feedback},
@@ -80,7 +80,7 @@ fn assert_has(found: &[String], text: &str) {
 }
 
 #[test]
-fn the_side_list_names_the_eight_sections_in_the_previews_order() {
+fn the_side_list_names_the_nine_sections_in_the_previews_order() {
     let titles: Vec<&str> = Section::ALL.iter().map(|s| NavSection::title(*s)).collect();
     assert_eq!(
         titles,
@@ -90,6 +90,7 @@ fn the_side_list_names_the_eight_sections_in_the_previews_order() {
             copy::section::SENSORS,
             copy::section::PERMISSIONS,
             copy::section::REVIEWS,
+            copy::section::CONNECTIONS,
             copy::section::LISTENERS,
             copy::section::SERVICES,
             copy::section::DRIFT,
@@ -104,6 +105,7 @@ fn the_side_list_names_the_eight_sections_in_the_previews_order() {
             "camera",
             "key",
             "package",
+            "wifi",
             "globe",
             "power",
             "clock-arrow-up"
@@ -137,8 +139,8 @@ fn the_window_opens_at_1000_by_680_and_never_under_640_by_420() {
     assert_eq!(options.size, (1000, 680));
     assert_eq!(options.min_size, Some((640, 420)));
     assert_eq!(options.app_id, crate::activation::NAME.0);
-    assert_eq!(options.shortcuts.len(), 8);
-    assert_eq!(shortcuts().len(), 8);
+    assert_eq!(options.shortcuts.len(), 9);
+    assert_eq!(shortcuts().len(), 9);
 }
 
 #[test]
@@ -150,13 +152,41 @@ fn a_click_on_a_nav_item_and_ctrl_n_select_a_section() {
     assert!(!app.handle(&UiEvent::Click(key)));
     assert!(app.shortcut_selects(3));
     assert_eq!(app.section(), Section::Sensors);
-    assert!(!app.shortcut_selects(9));
+    assert!(app.shortcut_selects(6));
+    assert_eq!(app.section(), Section::Connections);
+    assert!(!app.shortcut_selects(10));
 }
 
 #[test]
 fn the_command_line_takes_the_common_words_only() {
     assert!(Args::parse(["--exit-after", "2", "--metrics"]).is_ok());
     assert!(Args::parse(["somewhere"]).is_err());
+}
+
+#[test]
+fn the_command_line_takes_one_bounded_app_key() {
+    let parsed = Args::parse(["--app", "user:a@b.service", "--metrics"]);
+    assert_eq!(
+        parsed.map(|args| args.app),
+        Ok(Some("user:a@b.service".to_owned()))
+    );
+    assert_eq!(Args::parse(["--exit-after", "1"]).map(|a| a.app), Ok(None));
+    let long = "x".repeat(MAX_KEY + 1);
+    for bad in [
+        vec!["--app"],
+        vec!["--app", ""],
+        vec!["--app", "a\nb"],
+        vec!["--app", "a\u{7f}"],
+        vec!["--app", long.as_str()],
+        vec!["--app", "a", "--app", "b"],
+    ] {
+        assert!(
+            matches!(Args::parse(bad.clone()), Err(ArgsError::BadApp(_))),
+            "{bad:?}"
+        );
+    }
+    let longest = "y".repeat(MAX_KEY);
+    assert!(Args::parse(["--app", longest.as_str()]).is_ok());
 }
 
 #[test]
@@ -404,7 +434,11 @@ impl Source for Frozen {
 #[test]
 fn an_area_that_is_starting_unavailable_or_off_shows_its_board() {
     for size in [WIDE, MINIMUM] {
-        for section in Section::ALL {
+        // Conexiones tells its areas apart by reason: its boards are tested in its own module.
+        for section in Section::ALL
+            .into_iter()
+            .filter(|section| *section != Section::Connections)
+        {
             let starting = window_texts(
                 &on(
                     section,
@@ -545,4 +579,165 @@ fn a_second_click_waits_for_the_ack_in_flight() {
         "no second act while the first waits"
     );
     drift.acted(job.run());
+}
+
+/// The preview with its overview's connections figures, its connections area and its listeners
+/// replaced.
+struct Patched {
+    inner: FakeSource,
+    figures: Option<calisto_client::proto::OverviewConnections>,
+    connections: Option<AreaView>,
+    full: bool,
+}
+
+impl Source for Patched {
+    fn link(&self) -> Link {
+        self.inner.link()
+    }
+
+    fn actions(&self) -> Vec<ActionKind> {
+        self.inner.actions()
+    }
+
+    fn area(&self, area: Area) -> AreaView {
+        let mut view = self.inner.area(area);
+        match area {
+            Area::Overview => {
+                for item in &mut view.items {
+                    if let calisto_client::proto::Item::Overview(overview) = item {
+                        overview.connections.clone_from(&self.figures);
+                    }
+                }
+            }
+            Area::Connections => {
+                if let Some(patched) = &self.connections {
+                    return patched.clone();
+                }
+            }
+            Area::Listeners if self.full => {
+                for item in &mut view.items {
+                    if let calisto_client::proto::Item::Listener(listener) = item {
+                        listener.attribution = calisto_client::proto::Attribution::Full;
+                    }
+                }
+                if let Some(calisto_client::proto::Item::Listener(first)) = view.items.first_mut() {
+                    first.app = None;
+                }
+            }
+            _ => {}
+        }
+        view
+    }
+
+    fn act(&self, actions: &[Action], dry_run: bool) -> Result<ActionResult, CallError> {
+        self.inner.act(actions, dry_run)
+    }
+
+    fn undo(&self, id: &str) -> Result<ActionResult, CallError> {
+        self.inner.undo(id)
+    }
+}
+
+fn figures(new: u32, learning: bool) -> Option<calisto_client::proto::OverviewConnections> {
+    Some(calisto_client::proto::OverviewConnections {
+        apps: 7,
+        destinations: 91,
+        new,
+        learning,
+    })
+}
+
+fn summary_texts(source: Patched) -> Vec<String> {
+    window_texts(&Barita::new(env_of(source)), WIDE)
+}
+
+#[test]
+fn resumen_conexiones_row_says_what_is_new_or_that_calisto_learns() {
+    let patched = |new, learning| Patched {
+        inner: FakeSource::preview(),
+        figures: figures(new, learning),
+        connections: None,
+        full: false,
+    };
+    let found = summary_texts(patched(0, true));
+    assert_has(&found, "Conexiones");
+    assert_has(
+        &found,
+        "7 aplicaciones hablaron con 91 destinos hoy · aprendiendo lo habitual",
+    );
+    let found = summary_texts(patched(0, false));
+    assert_has(
+        &found,
+        "7 aplicaciones hablaron con 91 destinos hoy · ninguno nuevo",
+    );
+    // The preview's only application with new destinations is Floorp.
+    let found = summary_texts(patched(3, false));
+    assert_has(&found, "3 destinos nuevos de Floorp");
+}
+
+#[test]
+fn resumen_conexiones_row_is_loading_without_figures_and_absent_for_calisto_0_3() {
+    let loading = summary_texts(Patched {
+        inner: FakeSource::preview(),
+        figures: None,
+        connections: None,
+        full: false,
+    });
+    let named = |texts: &[String]| texts.iter().filter(|t| *t == "Conexiones").count();
+    let older = summary_texts(Patched {
+        inner: FakeSource::preview(),
+        figures: None,
+        connections: Some(AreaView {
+            state: AreaState::Unavailable,
+            revision: 1,
+            items: Vec::new(),
+            reason: Some(calisto_client::NEEDS_NEWER.to_owned()),
+        }),
+        full: false,
+    });
+    // The side list names the section either way; the row is one more.
+    assert_eq!(named(&loading), named(&older) + 1, "{older:#?}");
+    assert_has(&loading, copy::summary::NOT_READ);
+    assert_has(&older, "Vulnerabilidades");
+}
+
+#[test]
+fn puertos_with_full_attribution_calls_ownerless_ports_del_sistema() {
+    let full = Patched {
+        inner: FakeSource::preview(),
+        figures: None,
+        connections: None,
+        full: true,
+    };
+    let found = window_texts(&on(Section::Listeners, env_of(full)), WIDE);
+    assert_has(&found, "Del sistema");
+    assert_has(&found, copy::listeners::HINT_FULL);
+    assert!(!has(&found, "Sin identificar"), "{found:#?}");
+    let own = window_texts(&on(Section::Listeners, preview()), WIDE);
+    assert_has(&own, copy::listeners::HINT);
+    assert!(!has(&own, "Del sistema"));
+}
+
+#[test]
+fn open_app_selects_conexiones_on_that_application_and_keeps_a_key_not_there_yet() {
+    let env = preview();
+    let area = env.source.area(Area::Connections);
+    let floorp = source::connections(&area)
+        .into_iter()
+        .find(|item| item.app.name == "Floorp")
+        .map(|item| item.key.clone())
+        .unwrap_or_default();
+    assert!(!floorp.is_empty());
+    let mut app = Barita::new(env.clone());
+    app.open_app(floorp);
+    assert_eq!(app.section(), Section::Connections);
+    // Only an application with new destinations offers the button to know them all.
+    assert_has(&window_texts(&app, WIDE), copy::connections::KNOW_ALL);
+    let mut later = Barita::new(env);
+    later.open_app("exe:/not/there/yet".to_owned());
+    assert_eq!(later.section(), Section::Connections);
+    assert!(!has(
+        &window_texts(&later, WIDE),
+        copy::connections::KNOW_ALL
+    ));
 }

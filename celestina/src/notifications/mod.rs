@@ -136,7 +136,7 @@ impl NotificationsState {
                 Applied::Changed
             }
             // The loop's app answers it; the state holds nothing of it.
-            NotificationsEvent::Shell(_) => Applied::Unchanged,
+            NotificationsEvent::Shell(_) | NotificationsEvent::ViewApp(_) => Applied::Unchanged,
             NotificationsEvent::Snapshot(snapshot) => {
                 let answered = std::mem::take(&mut self.seen_unanswered);
                 if snapshot == self.snapshot {

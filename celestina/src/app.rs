@@ -5743,6 +5743,16 @@ impl Shell for App {
             Message::Notifications(NotificationsEvent::Shell(event)) => {
                 self.shell_notice(event, ctl);
             }
+            Message::Notifications(NotificationsEvent::ViewApp(key)) => {
+                // `barita` hands the key to a running window, or opens one.
+                if let Err(err) = launcher::spawn::spawn_program_args(
+                    celestina_core::activation::BARITA.0,
+                    "barita",
+                    &["--app", &key],
+                ) {
+                    tracing::warn!(%err, "notifications: Barita did not start");
+                }
+            }
             Message::Notifications(event) => {
                 let applied = self.notifications.apply(event);
                 // `set_owners` keeps the tray's holder.

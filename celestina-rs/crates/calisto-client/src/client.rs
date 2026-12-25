@@ -1,5 +1,6 @@
-//! The live client: subscription threads with reconnection, per-area stores, and blocking
-//! `act`/`undo` calls (one connection per request, v2 first, v1 fallback = read-only).
+//! The live client: subscription threads with reconnection, per-area stores, a focused
+//! `destinations` thread, and blocking `act`/`undo` calls (one connection per request, protocol
+//! 3 first, then 2, then 1 = read-only).
 
 use std::collections::BTreeMap;
 use std::io;
@@ -13,6 +14,16 @@ use crate::proto::{
     Action, ActionKind, ActionResult, Area, AreaState, Change, ErrorCode, Hello, Item, Message,
     Mode, ProtocolError, Request, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
 };
+
+/// What an area reads as when the service speaks a protocol older than the area (a development
+/// token: the page maps it to its own words).
+pub const NEEDS_NEWER: &str = "needs Calisto 0.4";
+
+/// The newest protocol version this client speaks.
+const MAX_VERSION: u32 = 3;
+const MAX_DESTINATION_KEYS: usize = 64;
+const MAX_APP_KEY: usize = 1024;
+const MAX_REASON: usize = 256;
 use crate::socket::{CalistoConfig, ConnectError, Read, Wire, WireError};
 
 /// How the service is reachable and what it lets this client do.
@@ -37,6 +48,8 @@ pub struct AreaView {
     pub state: AreaState,
     pub revision: u64,
     pub items: Vec<Item>,
+    /// Why the area is not ready, when the service or the client said so (cleared by a snapshot).
+    pub reason: Option<String>,
 }
 
 impl Default for AreaView {
@@ -45,6 +58,7 @@ impl Default for AreaView {
             state: AreaState::Unavailable,
             revision: 0,
             items: Vec::new(),
+            reason: None,
         }
     }
 }
@@ -84,6 +98,64 @@ pub trait Source: Send + Sync {
     /// # Errors
     /// [`CallError`] when the service gave no result.
     fn undo(&self, id: &str) -> Result<ActionResult, CallError>;
+    /// Makes `destinations` follow one application (a `connections` key); `None` stops it. A new
+    /// key replaces the old one. The default does nothing, for sources without such a feed.
+    fn focus_destinations(&self, _app: Option<&str>) {}
+}
+
+/// The bounds `act` puts on a batch, shared with the fake.
+pub(crate) fn check_actions(actions: &[Action]) -> Result<(), CallError> {
+    if actions.is_empty() {
+        return Err(CallError::Invalid("no actions"));
+    }
+    if actions.len() > MAX_ACTIONS {
+        return Err(CallError::Invalid("more than 64 actions"));
+    }
+    for action in actions {
+        if let Action::DestinationAck {
+            keys: Some(keys), ..
+        } = action
+        {
+            if keys.is_empty() || keys.len() > MAX_DESTINATION_KEYS {
+                return Err(CallError::Invalid("destination_ack takes one to 64 keys"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The highest protocol version under `below` that the service lists.
+fn highest_common(supported: &[u32], below: u32) -> Option<u32> {
+    supported
+        .iter()
+        .copied()
+        .filter(|v| (1..below).contains(v))
+        .max()
+}
+
+/// The first protocol version that carries `request`.
+fn needs_version(request: &Request) -> u32 {
+    match request {
+        Request::Act { actions, .. }
+            if actions.iter().any(|a| {
+                matches!(
+                    a,
+                    Action::ConnectionNotify { .. } | Action::DestinationAck { .. }
+                )
+            }) =>
+        {
+            3
+        }
+        Request::Act { .. } | Request::Undo { .. } => 2,
+        _ => 1,
+    }
+}
+
+fn bounded(reason: String) -> String {
+    match reason.char_indices().nth(MAX_REASON) {
+        Some((end, _)) => reason[..end].to_owned(),
+        None => reason,
+    }
 }
 
 /// Reconnection delay after `attempt` failures: 250 ms doubling, capped at 10 s.
@@ -106,6 +178,7 @@ pub(crate) struct AreaStore {
     pub(crate) state: Option<AreaState>,
     pub(crate) revision: u64,
     pub(crate) items: BTreeMap<String, Item>,
+    pub(crate) reason: Option<String>,
 }
 
 impl AreaStore {
@@ -114,6 +187,7 @@ impl AreaStore {
             state: self.state.clone().unwrap_or(AreaState::Unavailable),
             revision: self.revision,
             items: self.items.values().cloned().collect(),
+            reason: self.reason.clone(),
         }
     }
 
@@ -121,6 +195,7 @@ impl AreaStore {
     pub(crate) fn snapshot(&mut self, area: Area, revision: u64, items: Vec<Value>) -> usize {
         self.items.clear();
         self.revision = revision;
+        self.reason = None;
         self.state = Some(AreaState::Ready);
         self.upsert_all(area, items)
     }
@@ -144,9 +219,10 @@ impl AreaStore {
         dropped
     }
 
-    pub(crate) fn lose(&mut self, state: AreaState, revision: Option<u64>) {
+    pub(crate) fn lose(&mut self, state: AreaState, revision: Option<u64>, reason: Option<String>) {
         self.items.clear();
         self.state = Some(state);
+        self.reason = reason.map(bounded);
         if let Some(revision) = revision {
             self.revision = revision;
         }
@@ -171,6 +247,11 @@ struct State {
     reason: Option<String>,
     actions: Vec<ActionKind>,
     areas: BTreeMap<Area, AreaStore>,
+    /// The protocol version the subscriptions negotiated; 0 before the first hello.
+    version: u32,
+    /// The application `destinations` follows, and the generation of that choice.
+    focus: Option<String>,
+    focus_gen: u64,
 }
 
 struct Shared {
@@ -209,7 +290,7 @@ impl Shared {
                 .areas
                 .entry(*area)
                 .or_default()
-                .lose(AreaState::Unavailable, None);
+                .lose(AreaState::Unavailable, None, None);
         }
     }
 }
@@ -241,11 +322,16 @@ impl Client {
                 reason: None,
                 actions: Vec::new(),
                 areas: BTreeMap::new(),
+                version: 0,
+                focus: None,
+                focus_gen: 0,
             }),
             wake: Mutex::new(Box::new(wake)),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let mut distinct = areas.to_vec();
+        // `destinations` comes only through the focus.
+        distinct.retain(|area| *area != Area::Destinations);
         distinct.sort();
         distinct.dedup();
         let chunks: Vec<Vec<Area>> = if distinct.is_empty() {
@@ -262,6 +348,7 @@ impl Client {
                 shared: Arc::clone(&shared),
                 stop: Arc::clone(&stop),
                 areas: chunk,
+                focus: None,
             };
             // A thread that cannot start leaves the link at `Absent`, which pages already handle.
             let _ = std::thread::Builder::new()
@@ -293,12 +380,52 @@ impl Client {
 
     #[must_use]
     pub fn area(&self, area: Area) -> AreaView {
-        self.shared
-            .state()
+        let state = self.shared.state();
+        let mut view = state
             .areas
             .get(&area)
             .map(AreaStore::view)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if area == Area::Destinations {
+            match &state.focus {
+                Some(app) => view
+                    .items
+                    .retain(|item| matches!(item, Item::Destination(d) if d.app == *app)),
+                None => view = AreaView::default(),
+            }
+        }
+        view
+    }
+
+    /// Follows one application's destinations with an extra subscription thread. A new key
+    /// replaces the old thread (its late messages are dropped); `None` stops it.
+    pub fn focus_destinations(&self, app: Option<&str>) {
+        let app = app.filter(|app| !app.is_empty() && app.len() <= MAX_APP_KEY);
+        let generation = {
+            let mut state = self.shared.state();
+            if state.focus.as_deref() == app {
+                return;
+            }
+            state.focus_gen += 1;
+            state.focus = app.map(str::to_owned);
+            state.areas.remove(&Area::Destinations);
+            state.focus_gen
+        };
+        self.shared.wake();
+        let Some(app) = app else { return };
+        let worker = Worker {
+            config: self.config.clone(),
+            shared: Arc::clone(&self.shared),
+            stop: Arc::clone(&self.stop),
+            areas: vec![Area::Destinations],
+            focus: Some(Focus {
+                generation,
+                app: app.to_owned(),
+            }),
+        };
+        let _ = std::thread::Builder::new()
+            .name("calisto-focus".to_owned())
+            .spawn(move || worker.run());
     }
 
     /// One blocking `act` call on its own connection. Never resent.
@@ -306,12 +433,7 @@ impl Client {
     /// # Errors
     /// [`CallError`] when no result came back.
     pub fn act(&self, actions: &[Action], dry_run: bool) -> Result<ActionResult, CallError> {
-        if actions.is_empty() {
-            return Err(CallError::Invalid("no actions"));
-        }
-        if actions.len() > MAX_ACTIONS {
-            return Err(CallError::Invalid("more than 64 actions"));
-        }
+        check_actions(actions)?;
         self.call(&Request::Act {
             dry_run,
             actions: actions.to_vec(),
@@ -326,13 +448,57 @@ impl Client {
         self.call(&Request::Undo { id: id.to_owned() })
     }
 
+    /// Tries the version the subscriptions negotiated (3 before the first hello), then lower ones
+    /// the service lists. A rejected version means the service did nothing, so going lower is
+    /// not a resend; an action is never sent twice at the same version.
     fn call(&self, request: &Request) -> Result<ActionResult, CallError> {
+        let needs = needs_version(request);
+        let mut version = match self.shared.state().version {
+            0 => MAX_VERSION,
+            known => known,
+        };
+        loop {
+            if version < needs {
+                return Err(self.too_old(version));
+            }
+            let supported = match self.call_at(version, request)? {
+                Reply::Result(result) => return Ok(result),
+                Reply::Incompatible(supported) => supported,
+            };
+            match highest_common(&supported, version) {
+                Some(lower) => version = lower,
+                None => {
+                    self.shared.set_link(
+                        Link::Incompatible,
+                        Some(format!("service versions {supported:?}")),
+                        Vec::new(),
+                    );
+                    return Err(CallError::Incompatible);
+                }
+            }
+        }
+    }
+
+    fn too_old(&self, version: u32) -> CallError {
+        if version <= 1 {
+            self.shared.set_link(
+                Link::ReadOnly,
+                Some("the service speaks protocol 1 only".to_owned()),
+                Vec::new(),
+            );
+            CallError::ReadOnly
+        } else {
+            CallError::Incompatible
+        }
+    }
+
+    fn call_at(&self, version: u32, request: &Request) -> Result<Reply, CallError> {
         let mut wire = Wire::open(&self.config, CALL_TIMEOUT).map_err(|err| {
             let (link, reason) = link_of(&err);
             self.shared.set_link(link, Some(reason), Vec::new());
             CallError::Unreachable(link)
         })?;
-        wire.send(2, request).map_err(|err| match err {
+        wire.send(version, request).map_err(|err| match err {
             WireError::RequestTooLarge => CallError::Invalid("request over 64 KiB"),
             WireError::Io(err) => CallError::Write(err),
             WireError::TooLong | WireError::Malformed(_) => {
@@ -340,8 +506,13 @@ impl Client {
             }
         })?;
         match wire.read() {
-            Ok(Read::Message(_, Message::Result(result))) => Ok(result),
-            Ok(Read::Message(_, Message::Error(err))) => Err(self.service_error(err)),
+            Ok(Read::Message(_, Message::Result(result))) => Ok(Reply::Result(result)),
+            Ok(Read::Message(_, Message::Error(err)))
+                if err.code == ErrorCode::IncompatibleVersion =>
+            {
+                Ok(Reply::Incompatible(err.supported_versions))
+            }
+            Ok(Read::Message(_, Message::Error(err))) => Err(CallError::Service(err)),
             Ok(Read::Message(..)) | Err(WireError::Malformed(_) | WireError::TooLong) => {
                 Err(CallError::Unexpected)
             }
@@ -351,27 +522,11 @@ impl Client {
             }
         }
     }
+}
 
-    fn service_error(&self, err: ProtocolError) -> CallError {
-        if err.code != ErrorCode::IncompatibleVersion {
-            return CallError::Service(err);
-        }
-        if err.supported_versions.contains(&1) && !err.supported_versions.contains(&2) {
-            self.shared.set_link(
-                Link::ReadOnly,
-                Some("the service speaks protocol 1 only".to_owned()),
-                Vec::new(),
-            );
-            CallError::ReadOnly
-        } else {
-            self.shared.set_link(
-                Link::Incompatible,
-                Some(format!("service versions {:?}", err.supported_versions)),
-                Vec::new(),
-            );
-            CallError::Incompatible
-        }
-    }
+enum Reply {
+    Result(ActionResult),
+    Incompatible(Vec<u32>),
 }
 
 impl Source for Client {
@@ -389,6 +544,9 @@ impl Source for Client {
     }
     fn undo(&self, id: &str) -> Result<ActionResult, CallError> {
         Client::undo(self, id)
+    }
+    fn focus_destinations(&self, app: Option<&str>) {
+        Client::focus_destinations(self, app);
     }
 }
 
@@ -414,16 +572,35 @@ enum HelloReply {
     Incompatible(Vec<u32>),
 }
 
+/// The choice a focus thread serves; it ends when the shared generation moves on.
+struct Focus {
+    generation: u64,
+    app: String,
+}
+
 struct Worker {
     config: CalistoConfig,
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
     areas: Vec<Area>,
+    focus: Option<Focus>,
 }
 
 impl Worker {
     fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
+        self.stop.load(Ordering::Relaxed) || self.stale()
+    }
+
+    /// A focus thread whose application was replaced; it must not touch the shared state.
+    fn stale(&self) -> bool {
+        self.stale_in(&self.shared.state())
+    }
+
+    /// [`Self::stale`] for a caller that already holds the state.
+    fn stale_in(&self, state: &State) -> bool {
+        self.focus
+            .as_ref()
+            .is_some_and(|focus| state.focus_gen != focus.generation)
     }
 
     fn run(self) {
@@ -456,13 +633,18 @@ impl Worker {
                 return Err(());
             }
         };
+        if self.stale() {
+            return Ok(());
+        }
         let link = link_for(version, &hello.mode);
         let actions = if link == Link::Ready {
             hello.actions.clone()
         } else {
             Vec::new()
         };
+        self.shared.state().version = version;
         self.shared.set_link(link, None, actions);
+        self.mark_needs_newer(version);
         self.apply_hello_states(&hello);
         if link == Link::Disabled {
             return Err(());
@@ -487,6 +669,7 @@ impl Worker {
             version,
             &Request::Subscribe {
                 areas: wanted.clone(),
+                app: self.focus.as_ref().map(|focus| focus.app.clone()),
             },
         )
         .map_err(|err| self.fail(&Fail::Dropped(err.to_string())))?;
@@ -537,16 +720,17 @@ impl Worker {
         }
     }
 
+    /// The newest version both sides speak: 3, then what the service lists below it.
     fn negotiate(&self) -> Result<(u32, Hello), Fail> {
-        match self.hello_at(2)? {
-            HelloReply::Hello(hello) => Ok((2, hello)),
-            HelloReply::Incompatible(versions) if versions.contains(&1) => {
-                match self.hello_at(1)? {
-                    HelloReply::Hello(hello) => Ok((1, hello)),
-                    HelloReply::Incompatible(versions) => Err(Fail::Incompatible(versions)),
-                }
+        let mut version = MAX_VERSION;
+        loop {
+            match self.hello_at(version)? {
+                HelloReply::Hello(hello) => return Ok((version, hello)),
+                HelloReply::Incompatible(supported) => match highest_common(&supported, version) {
+                    Some(lower) => version = lower,
+                    None => return Err(Fail::Incompatible(supported)),
+                },
             }
-            HelloReply::Incompatible(versions) => Err(Fail::Incompatible(versions)),
         }
     }
 
@@ -573,13 +757,37 @@ impl Worker {
         }
     }
 
+    /// Areas newer than the negotiated version read as unavailable with [`NEEDS_NEWER`].
+    fn mark_needs_newer(&self, version: u32) {
+        if self.stale() {
+            return;
+        }
+        let mut changed = false;
+        {
+            let mut state = self.shared.state();
+            for area in self.areas.iter().filter(|a| a.min_version() > version) {
+                let store = state.areas.entry(*area).or_default();
+                if store.reason.as_deref() != Some(NEEDS_NEWER) {
+                    store.lose(AreaState::Unavailable, None, Some(NEEDS_NEWER.to_owned()));
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.shared.wake();
+        }
+    }
+
     fn apply_hello_states(&self, hello: &Hello) {
         let mut state = self.shared.state();
+        if self.stale_in(&state) {
+            return;
+        }
         for area in &self.areas {
             if let Some(status) = hello.status(*area) {
                 let store = state.areas.entry(*area).or_default();
                 if status.state != AreaState::Ready {
-                    store.lose(status.state.clone(), None);
+                    store.lose(status.state.clone(), None, status.reason.clone());
                 } else if store.state.is_none() {
                     store.state = Some(AreaState::Starting);
                 }
@@ -592,6 +800,9 @@ impl Worker {
         let mut touched = true;
         {
             let mut state = self.shared.state();
+            if self.stale_in(&state) {
+                return false;
+            }
             match message {
                 Message::Snapshot {
                     area,
@@ -618,12 +829,16 @@ impl Worker {
                         .changes(area, revision, changes);
                     note_dropped(area, dropped);
                 }
-                Message::Unavailable { area, revision, .. } if wanted.contains(&area) => {
-                    state
-                        .areas
-                        .entry(area)
-                        .or_default()
-                        .lose(AreaState::Unavailable, Some(revision));
+                Message::Unavailable {
+                    area,
+                    revision,
+                    reason,
+                } if wanted.contains(&area) => {
+                    state.areas.entry(area).or_default().lose(
+                        AreaState::Unavailable,
+                        Some(revision),
+                        Some(reason),
+                    );
                 }
                 _ => touched = false,
             }
@@ -635,6 +850,9 @@ impl Worker {
     }
 
     fn fail(&self, fail: &Fail) {
+        if self.stale() {
+            return;
+        }
         let (link, reason) = match fail {
             Fail::Connect(err) => link_of(err),
             Fail::Dropped(reason) => (Link::Stopped, reason.clone()),

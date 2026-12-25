@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::proto::*;
-use crate::{backoff, CalistoConfig, CallError, Client, Link};
+use crate::{backoff, CalistoConfig, CallError, Client, Link, NEEDS_NEWER};
 
 const FIXTURES: &[(&str, &str)] = &[
     ("v1/drift", include_str!("../fixtures/v1/drift.jsonl")),
@@ -39,7 +39,44 @@ const FIXTURES: &[(&str, &str)] = &[
     ("v2/hello", include_str!("../fixtures/v2/hello.jsonl")),
     ("v2/journal", include_str!("../fixtures/v2/journal.jsonl")),
     ("v2/result", include_str!("../fixtures/v2/result.jsonl")),
+    ("v3/act", include_str!("../fixtures/v3/act.jsonl")),
+    (
+        "v3/connections",
+        include_str!("../fixtures/v3/connections.jsonl"),
+    ),
+    (
+        "v3/destinations",
+        include_str!("../fixtures/v3/destinations.jsonl"),
+    ),
+    ("v3/errors", include_str!("../fixtures/v3/errors.jsonl")),
+    ("v3/hello", include_str!("../fixtures/v3/hello.jsonl")),
+    (
+        "v3/listeners",
+        include_str!("../fixtures/v3/listeners.jsonl"),
+    ),
+    ("v3/overview", include_str!("../fixtures/v3/overview.jsonl")),
 ];
+
+/// `connections: null` and an absent `connections` mean the same to the client, which writes
+/// neither back as null.
+fn without_null_connections(mut value: Value) -> Value {
+    fn strip(value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                if map.get("connections").is_some_and(Value::is_null) {
+                    map.remove("connections");
+                }
+                map.values_mut().for_each(strip);
+            }
+            Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut value);
+    value
+}
+
+const LINES: usize = 49 + 36;
 
 #[test]
 fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
@@ -62,20 +99,29 @@ fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
             assert_ne!(message, Message::Unknown, "{name}: {line}");
             let again = encode_message(version, &message).expect("encode message");
             assert_eq!(
-                serde_json::from_slice::<Value>(&again).ok(),
-                Some(original),
+                serde_json::from_slice::<Value>(&again)
+                    .ok()
+                    .map(without_null_connections),
+                Some(without_null_connections(original)),
                 "{name}: {line}"
             );
             if let Message::Snapshot { area, items, .. } = message {
                 for item in items {
                     let decoded =
                         Item::decode(area, item.clone()).unwrap_or_else(|e| panic!("{name}: {e}"));
-                    assert_eq!(decoded.to_value(), item, "{name}: item round trip");
+                    assert_eq!(
+                        without_null_connections(decoded.to_value()),
+                        without_null_connections(item),
+                        "{name}: item round trip"
+                    );
                 }
             }
         }
     }
-    assert_eq!(lines, 49, "the E1 fixtures hold 49 lines");
+    assert_eq!(
+        lines, LINES,
+        "the v1, v2 and v3 fixtures hold {LINES} lines"
+    );
 }
 
 #[test]
@@ -321,7 +367,7 @@ fn a_manage_service_streams_a_snapshot_and_then_changes() {
     assert_eq!(client.actions(), [ActionKind::DriftAck]);
     assert!(wakes.load(Ordering::Relaxed) > 0);
     assert_eq!(
-        server.count(|r| matches!(r, Request::Subscribe { areas } if areas.len() == 2)),
+        server.count(|r| matches!(r, Request::Subscribe { areas, .. } if areas.len() == 2)),
         1
     );
 }
@@ -330,7 +376,7 @@ fn a_manage_service_streams_a_snapshot_and_then_changes() {
 fn a_service_that_rejects_v2_is_spoken_to_in_v1_and_is_read_only() {
     let dir = Dir::new("v1");
     let server = Server::start(&dir.socket(), |version, request, stream, stop| {
-        if version == 2 {
+        if version >= 2 {
             let error = ProtocolError {
                 code: ErrorCode::IncompatibleVersion,
                 message: "unsupported".to_owned(),
@@ -341,7 +387,7 @@ fn a_service_that_rejects_v2_is_spoken_to_in_v1_and_is_read_only() {
         }
         match request {
             Request::Hello => send(stream, 1, &hello(Mode::Observe, &[1], &[])),
-            Request::Subscribe { areas } => {
+            Request::Subscribe { areas, .. } => {
                 assert!(
                     !areas.contains(&Area::Flatpak),
                     "a v1 peer never asks for a v2 area"
@@ -378,8 +424,12 @@ fn a_service_that_rejects_v2_is_spoken_to_in_v1_and_is_read_only() {
     ));
     assert_eq!(
         server.count(|r| matches!(r, Request::Act { .. })),
-        1,
-        "sent once, at v2"
+        0,
+        "a v1 link is known read-only, so the action is not even sent"
+    );
+    assert_eq!(
+        client.area(Area::Flatpak).reason.as_deref(),
+        Some(NEEDS_NEWER)
     );
 }
 
@@ -527,4 +577,283 @@ fn a_dropped_connection_fails_the_pending_call_once() {
         1,
         "the action is never sent again"
     );
+}
+
+fn destination_item(app: &str, name: &str) -> Value {
+    json!({"key": format!("{app}|{name}:443/tcp"), "app": app, "name": name, "addresses": ["192.0.2.1"],
+        "port": 443, "proto": "tcp", "reach": "internet", "count": 1,
+        "first_seen": "2026-12-24T10:00:00Z", "last_seen": "2026-12-24T10:00:00Z", "new": false})
+}
+
+#[test]
+fn a_v2_only_service_keeps_its_link_and_connections_need_a_newer_calisto() {
+    let dir = Dir::new("v2only");
+    let server = Server::start(&dir.socket(), |version, request, stream, stop| {
+        if version == 3 {
+            let error = ProtocolError {
+                code: ErrorCode::IncompatibleVersion,
+                message: "unsupported".to_owned(),
+                supported_versions: vec![1, 2],
+            };
+            send(stream, 2, &Message::Error(error));
+            return;
+        }
+        match request {
+            Request::Hello => send(
+                stream,
+                version,
+                &hello(Mode::Manage, &[1, 2], &[ActionKind::DriftAck]),
+            ),
+            Request::Subscribe { areas, .. } => {
+                assert!(
+                    !areas.contains(&Area::Connections),
+                    "a v2 peer never asks for a v3 area"
+                );
+                send(
+                    stream,
+                    version,
+                    &Message::Snapshot {
+                        area: Area::Drift,
+                        revision: 1,
+                        truncated: false,
+                        items: vec![drift_item("a")],
+                    },
+                );
+                hold(stop);
+            }
+            _ => {}
+        }
+    });
+    let (client, _) = spawn(
+        CalistoConfig::at(dir.socket()),
+        &[Area::Drift, Area::Connections],
+    );
+    wait_until("data and the reason", || {
+        client.area(Area::Drift).items.len() == 1 && client.area(Area::Connections).reason.is_some()
+    });
+    assert_eq!(client.link(), Link::Ready);
+    assert_eq!(client.actions(), [ActionKind::DriftAck]);
+    let view = client.area(Area::Connections);
+    assert_eq!(view.state, AreaState::Unavailable);
+    assert_eq!(view.reason.as_deref(), Some(NEEDS_NEWER));
+    let notify = Action::ConnectionNotify {
+        app: "flatpak:a".to_owned(),
+        on: Some(true),
+    };
+    assert!(matches!(
+        client.act(&[notify], false),
+        Err(CallError::Incompatible)
+    ));
+    assert_eq!(
+        server.count(|r| matches!(r, Request::Act { .. })),
+        0,
+        "a v3 action is never sent to a v2 service"
+    );
+}
+
+#[test]
+fn a_v3_service_is_spoken_to_in_v3_and_reasons_come_from_hello_and_clear_on_a_snapshot() {
+    let dir = Dir::new("v3");
+    let server = Server::start(&dir.socket(), |version, request, stream, stop| {
+        assert_eq!(version, 3);
+        match request {
+            Request::Hello => {
+                let mut message = hello(Mode::Manage, &[1, 2, 3], &[ActionKind::ConnectionNotify]);
+                if let Message::Hello(hello) = &mut message {
+                    hello.areas.insert(
+                        "connections".to_owned(),
+                        AreaStatus {
+                            state: AreaState::Unavailable,
+                            reason: Some("calistod is not running".to_owned()),
+                            detail: None,
+                        },
+                    );
+                }
+                send(stream, version, &message);
+            }
+            Request::Subscribe { .. } => hold(stop),
+            Request::Act { actions, .. } => {
+                assert!(matches!(
+                    actions.as_slice(),
+                    [Action::ConnectionNotify { on: None, .. }]
+                ));
+                let result = ActionResult {
+                    status: ResultStatus::Applied,
+                    dry_run: false,
+                    undo_id: Some("j-000050".to_owned()),
+                    reason: None,
+                    warnings: Vec::new(),
+                    effects: Vec::new(),
+                };
+                send(stream, version, &Message::Result(result));
+            }
+            _ => {}
+        }
+    });
+    let (client, _) = spawn(CalistoConfig::at(dir.socket()), &[Area::Connections]);
+    wait_until("the hello reason", || {
+        client.area(Area::Connections).reason.is_some()
+    });
+    let view = client.area(Area::Connections);
+    assert_eq!(view.state, AreaState::Unavailable);
+    assert_eq!(view.reason.as_deref(), Some("calistod is not running"));
+    let notify = Action::ConnectionNotify {
+        app: "flatpak:a".to_owned(),
+        on: None,
+    };
+    let result = client.act(&[notify], false).expect("result");
+    assert_eq!(result.undo_id.as_deref(), Some("j-000050"));
+    assert_eq!(server.count(|r| matches!(r, Request::Act { .. })), 1);
+}
+
+#[test]
+fn an_unavailable_message_keeps_its_reason_and_a_snapshot_clears_it() {
+    let mut store = crate::client::AreaStore::default();
+    store.lose(
+        AreaState::Unavailable,
+        Some(3),
+        Some("calistod refused this session".to_owned()),
+    );
+    assert_eq!(
+        store.view().reason.as_deref(),
+        Some("calistod refused this session")
+    );
+    store.snapshot(Area::Connections, 4, Vec::new());
+    let view = store.view();
+    assert_eq!((view.state, view.reason), (AreaState::Ready, None));
+}
+
+#[test]
+fn notify_and_ack_write_null_where_the_protocol_wants_it() {
+    let notify = Request::Act {
+        dry_run: false,
+        actions: vec![
+            Action::ConnectionNotify {
+                app: "a".to_owned(),
+                on: None,
+            },
+            Action::DestinationAck {
+                app: "a".to_owned(),
+                keys: None,
+            },
+        ],
+    };
+    let line = String::from_utf8(encode_request(3, &notify).expect("encode")).expect("utf8");
+    assert!(
+        line.contains(r#""kind":"connection_notify","app":"a","on":null"#),
+        "{line}"
+    );
+    assert!(
+        line.contains(r#""kind":"destination_ack","app":"a","keys":null"#),
+        "{line}"
+    );
+    let get = Request::Get {
+        area: Area::Overview,
+        app: None,
+    };
+    let line = String::from_utf8(encode_request(3, &get).expect("encode")).expect("utf8");
+    assert!(!line.contains("app"), "{line}");
+}
+
+#[test]
+fn an_ack_of_none_or_too_many_keys_is_invalid_before_anything_is_sent() {
+    let (client, _) = spawn(CalistoConfig::default(), &[]);
+    let ack = |keys: Vec<String>| Action::DestinationAck {
+        app: "a".to_owned(),
+        keys: Some(keys),
+    };
+    let keys = |n: usize| (0..n).map(|i| format!("a|h{i}:443/tcp")).collect();
+    assert!(matches!(
+        client.act(&[ack(Vec::new())], false),
+        Err(CallError::Invalid(_))
+    ));
+    assert!(matches!(
+        client.act(&[ack(keys(65))], false),
+        Err(CallError::Invalid(_))
+    ));
+    // 64 passes the bound and only then finds no socket.
+    assert!(matches!(
+        client.act(&[ack(keys(64))], false),
+        Err(CallError::Unreachable(_))
+    ));
+}
+
+#[test]
+fn a_new_focus_replaces_the_old_one_and_drops_its_late_messages() {
+    let dir = Dir::new("focus");
+    let switched = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&switched);
+    let server = Server::start(
+        &dir.socket(),
+        move |version, request, stream, stop| match request {
+            Request::Hello => send(stream, version, &hello(Mode::Manage, &[1, 2, 3], &[])),
+            Request::Subscribe { areas, app } => {
+                assert_eq!(areas.as_slice(), [Area::Destinations]);
+                let app = app.clone().expect("a focus subscription names its app");
+                send(
+                    stream,
+                    version,
+                    &Message::Snapshot {
+                        area: Area::Destinations,
+                        revision: 1,
+                        truncated: false,
+                        items: vec![destination_item(&app, "first.example.com")],
+                    },
+                );
+                if app == "a" {
+                    // Sent after the switch: a message of the replaced subscription.
+                    while !flag.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    send(
+                        stream,
+                        version,
+                        &Message::Changes {
+                            area: Area::Destinations,
+                            revision: 2,
+                            changes: vec![Change::Upsert {
+                                key: "b|late.example.com:443/tcp".to_owned(),
+                                item: destination_item("b", "late.example.com"),
+                            }],
+                        },
+                    );
+                }
+                hold(stop);
+            }
+            _ => {}
+        },
+    );
+    let (client, _) = spawn(CalistoConfig::at(dir.socket()), &[]);
+    assert_eq!(client.area(Area::Destinations).items.len(), 0);
+    client.focus_destinations(Some("a"));
+    wait_until("a's items", || {
+        client.area(Area::Destinations).items.len() == 1
+    });
+    client.focus_destinations(Some("b"));
+    assert!(
+        client.area(Area::Destinations).items.is_empty(),
+        "the old app's items go at once"
+    );
+    switched.store(true, Ordering::Relaxed);
+    wait_until("b's items", || {
+        client.area(Area::Destinations).items.len() == 1
+    });
+    std::thread::sleep(Duration::from_millis(700));
+    let keys: Vec<String> = client
+        .area(Area::Destinations)
+        .items
+        .iter()
+        .map(|i| i.key().to_owned())
+        .collect();
+    assert_eq!(
+        keys,
+        ["b|first.example.com:443/tcp"],
+        "the late item never lands"
+    );
+    assert_eq!(
+        server.count(|r| matches!(r, Request::Subscribe { app: Some(a), .. } if a == "a")),
+        1
+    );
+    client.focus_destinations(None);
+    assert_eq!(client.area(Area::Destinations), crate::AreaView::default());
 }

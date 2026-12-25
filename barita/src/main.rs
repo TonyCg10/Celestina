@@ -17,14 +17,14 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(problem) => {
             eprintln!(
-                "barita: {problem}\nusage: barita [--exit-after SECONDS] [--metrics] [--log-sections]"
+                "barita: {problem}\nusage: barita [--app KEY] [--exit-after SECONDS] [--metrics] [--log-sections]"
             );
             return ExitCode::from(2);
         }
     };
     // Claim the name before any window exists: a second launch raises the first and exits 0 here.
     let raise: Handoff<Message> = Handoff::new();
-    let owner = activation::claim(&raise);
+    let owner = activation::claim(&raise, args.app.as_deref());
 
     let mode = Mode::from_env(VARIABLE);
     if mode == Mode::Fake {
@@ -37,7 +37,10 @@ fn main() -> ExitCode {
         workers: workers.clone(),
         zone: Zone::local(),
     };
-    let app = Barita::new(env).logging_sections(args.common.log_sections);
+    let mut app = Barita::new(env).logging_sections(args.common.log_sections);
+    if let Some(key) = args.app {
+        app.open_app(key);
+    }
     let options = window_options(args.common.exit_after, args.common.metrics);
     let outcome = run(app, options, |sender| {
         raise.connect_sender(sender.clone());

@@ -1,9 +1,17 @@
 # Barita
 
-The Celestina window of Calisto, the author's security centre. Eight pages
+The Celestina window of Calisto, the author's security centre. Nine pages
 show what Calisto knows: a summary, vulnerabilities, camera and microphone
-use, application permissions, AUR approvals, listening ports, what starts
-at boot, and what changed since the last look.
+use, application permissions, AUR approvals, which application connects
+where, listening ports, what starts at boot, and what changed since the last
+look.
+
+Connections lists each application and the destinations it reached, by name
+when the resolver knew one. A destination an application had not used before
+is marked new until the author acknowledges it, and each application has its
+own switch for Calisto's grouped notice. The page needs Calisto 0.4 with
+`calistod` running; an older Calisto fills the other pages and says so on
+this one.
 
 Permissions is also an editor. Barita changes the Flatpak overrides of an
 application, the global one, the leftovers of uninstalled applications and
@@ -17,11 +25,14 @@ says so.
 
 Written in Rust on the suite's toolkit. See the
 [design](../docs/superpowers/specs/2026-12-24-barita-design.md) and the
-[plan](../docs/superpowers/plans/2026-12-24-barita-plan.md).
+[plan](../docs/superpowers/plans/2026-12-24-barita-plan.md); Connections has
+its own [plan](../docs/superpowers/plans/2026-12-24-barita-connections-plan.md).
 
 ## Running
 
 - `barita` connects to `$CALISTO_SOCKET`, or to `$XDG_RUNTIME_DIR/calisto.sock`.
+- `barita --app KEY` opens Connections on the application with that key (the
+  notice's `Ver` button runs it).
 - `BARITA_FAKE=1 barita` shows every page from sample data and changes
   nothing outside the process.
 

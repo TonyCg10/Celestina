@@ -43,6 +43,8 @@ pub enum Tone {
     Warn,
     /// In use now (blue).
     Live,
+    /// Dimmed: a row about nobody in particular (a port of the system).
+    Muted,
 }
 
 impl Tone {
@@ -51,6 +53,7 @@ impl Tone {
             Tone::Plain => Role::TextLo,
             Tone::Warn => Role::Warning,
             Tone::Live => Role::AccentLink,
+            Tone::Muted => Role::TextFaint,
         }
     }
 }
@@ -127,7 +130,11 @@ pub fn line(prefix: &'static str, spec: Line, width: f32, theme: &Theme) -> View
         theme.type_scale.row_title,
         Weight::Regular,
         false,
-        Role::TextHi,
+        if spec.tone == Tone::Muted {
+            Role::TextFaint
+        } else {
+            Role::TextHi
+        },
     );
     let second = style(
         theme.type_scale.row_secondary,

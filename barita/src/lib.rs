@@ -11,6 +11,7 @@ pub mod activation;
 pub mod app;
 pub mod args;
 pub mod clock;
+pub mod connections;
 pub mod copy;
 pub mod drift;
 pub mod listeners;

@@ -1,6 +1,6 @@
 //! Resumen: one row per area, each leading to its page (the preview's list).
 
-use calisto_client::{Area, Exposure};
+use calisto_client::{Area, Exposure, NEEDS_NEWER};
 use celestina_app::{UiEvent, View, ViewCx};
 use celestina_paint::Role;
 use celestina_tokens::generated::icon;
@@ -9,6 +9,7 @@ use celestina_ui::{view, Key};
 use crate::{
     app::Section,
     clock::{self, parse_iso},
+    connections::Connections,
     copy,
     source::{self, Env},
     widgets::{
@@ -20,11 +21,12 @@ use crate::{
 const PREFIX: &str = "barita-summary";
 
 /// The rows of the page, in the side list's order after Resumen.
-const ROWS: [Section; 7] = [
+const ROWS: [Section; 8] = [
     Section::Vulnerabilities,
     Section::Sensors,
     Section::Permissions,
     Section::Reviews,
+    Section::Connections,
     Section::Listeners,
     Section::Services,
     Section::Drift,
@@ -146,6 +148,7 @@ impl Summary {
             title: copy::section::REVIEWS,
             sub: copy::summary::packages(reviews.len() as u32, pending),
         };
+        let connections_row = connections_row(env, overview);
         let listeners_view = area(Area::Listeners);
         let listeners = source::listeners(&listeners_view);
         let (any, lan, loopback) = overview.map_or((0, 0, 0), |o| {
@@ -212,15 +215,10 @@ impl Summary {
                 }),
             ),
         };
-        vec![
-            vulnerabilities,
-            sensors_row,
-            permissions,
-            reviews_row,
-            listeners_row,
-            services_row,
-            drift_row,
-        ]
+        let mut rows = vec![vulnerabilities, sensors_row, permissions, reviews_row];
+        rows.extend(connections_row);
+        rows.extend([listeners_row, services_row, drift_row]);
+        rows
     }
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
@@ -228,6 +226,7 @@ impl Summary {
         let column = column_width(width);
         let theme = cx.theme;
         let rows = Self::rows(env);
+        let count = rows.len();
         let inner = column - 2.0 * celestina_tokens::generated::spacing::CARD_INSET;
         let lines: Vec<View> = rows
             .into_iter()
@@ -265,7 +264,7 @@ impl Summary {
             column,
             theme,
         );
-        let content_height = card_height(ROWS.len(), TALL_ROW)
+        let content_height = card_height(count, TALL_ROW)
             + BLOCK_GAP
             + crate::widgets::note_height(copy::summary::HINT, column, theme);
         let content = view::col(Key::named("barita-summary-content"))
@@ -276,6 +275,41 @@ impl Summary {
         self.scroll
             .view(Self::page_key(), content, content_height, height)
     }
+}
+
+/// The Conexiones row. A Calisto 0.3 (protocol 2) has no such area, so it has no row; a newer one whose
+/// overview has no figures yet shows the row's loading form.
+fn connections_row(env: &Env, overview: Option<&calisto_client::OverviewItem>) -> Option<Row> {
+    if env.source.area(Area::Connections).reason.as_deref() == Some(NEEDS_NEWER) {
+        return None;
+    }
+    let sub = match overview.and_then(|o| o.connections.as_ref()) {
+        Some(c) if c.new > 0 => {
+            copy::summary::new_destinations(c.new, Connections::sole_new_app(env).as_deref())
+        }
+        Some(c) => join(
+            copy::summary::talked(c.apps, c.destinations),
+            Some(
+                if c.learning {
+                    copy::summary::LEARNING
+                } else {
+                    copy::summary::NONE_NEW
+                }
+                .to_owned(),
+            ),
+        ),
+        None => copy::summary::NOT_READ.to_owned(),
+    };
+    let new = overview
+        .and_then(|o| o.connections.as_ref())
+        .is_some_and(|c| c.new > 0);
+    Some(Row {
+        section: Section::Connections,
+        icon: "wifi",
+        tone: if new { Tone::Warn } else { Tone::Plain },
+        title: copy::section::CONNECTIONS,
+        sub,
+    })
 }
 
 fn unread(section: Section, icon: &'static str, title: &'static str) -> Row {

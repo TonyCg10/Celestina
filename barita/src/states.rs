@@ -99,7 +99,7 @@ pub fn board(env: &Env, section: Section, cx: &ViewCx<'_>) -> Option<View> {
     }
 }
 
-fn code_line(prefix: &'static str, text: &str, cx: &ViewCx<'_>) -> View {
+pub(crate) fn code_line(prefix: &'static str, text: &str, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let mut row = view::row(Key::named(prefix))
         .radius(theme.radius_md)
@@ -120,7 +120,7 @@ fn code_line(prefix: &'static str, text: &str, cx: &ViewCx<'_>) -> View {
 /// The widths of the five grey bars of a loading page, as a share of the row.
 const SKELETON: [f32; 5] = [0.62, 0.48, 0.70, 0.40, 0.56];
 
-fn loading(area: (f32, f32), cx: &ViewCx<'_>) -> View {
+pub(crate) fn loading(area: (f32, f32), cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let width = crate::widgets::column_width(area.0);
     let inner = width - 2.0 * spacing::CARD_INSET;

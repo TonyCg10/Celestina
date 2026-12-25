@@ -1,5 +1,6 @@
 //! The approved Barita preview's data as areas: real snapshots of Calisto 0.2 on the author's
-//! machine (paths anonymized), plus a `flatpak` area derived from the override files.
+//! machine (paths anonymized), a `flatpak` area derived from the override files, and synthetic
+//! `connections` and `destinations` (documentation names and addresses only).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,7 +8,7 @@ use crate::client::AreaStore;
 use crate::fake::{is_broad_entry, refresh, store_from};
 use crate::proto::{
     AppKind, AppRef, Area, AreaState, Bus, BusEntry, BusPolicy, ContextEntry, EntryMode, EnvEntry,
-    FlatpakItem, Item, Origin, PermSource, Permission,
+    FlatpakItem, Item, Origin, OverviewConnections, PermSource, Permission,
 };
 
 /// Override files by application id (`global` is the all-applications override).
@@ -119,11 +120,20 @@ pub(crate) fn build() -> BTreeMap<Area, AreaStore> {
         (Area::Listeners, include_str!("../preview/listeners.jsonl")),
         (Area::Services, include_str!("../preview/services.jsonl")),
         (Area::Drift, include_str!("../preview/drift.jsonl")),
+        (
+            Area::Connections,
+            include_str!("../preview/connections.jsonl"),
+        ),
+        (
+            Area::Destinations,
+            include_str!("../preview/destinations.jsonl"),
+        ),
     ];
     let mut areas: BTreeMap<Area, AreaStore> = files
         .into_iter()
         .map(|(area, text)| (area, store_from(area, text)))
         .collect();
+    summarize_connections(&mut areas);
     let flatpak = flatpak_items(areas.get(&Area::Permissions));
     let items = flatpak
         .into_iter()
@@ -133,9 +143,43 @@ pub(crate) fn build() -> BTreeMap<Area, AreaStore> {
         state: Some(AreaState::Ready),
         revision: 1,
         items,
+        reason: None,
     };
     areas.insert(Area::Flatpak, store);
     areas
+}
+
+/// Fills `overview.connections` from the connection items, as the service does.
+fn summarize_connections(areas: &mut BTreeMap<Area, AreaStore>) {
+    let mut counts = OverviewConnections {
+        apps: 0,
+        destinations: 0,
+        new: 0,
+        learning: false,
+    };
+    for item in areas
+        .get(&Area::Connections)
+        .map(|store| store.items.values())
+        .into_iter()
+        .flatten()
+    {
+        if let Item::Connection(c) = item {
+            counts.apps += 1;
+            counts.destinations += c.destinations;
+            counts.new += c.new;
+            counts.learning |= c.learning_until.is_some();
+        }
+    }
+    let overview = areas
+        .get_mut(&Area::Overview)
+        .map(|store| store.items.values_mut())
+        .into_iter()
+        .flatten();
+    for item in overview {
+        if let Item::Overview(o) = item {
+            o.connections = Some(counts.clone());
+        }
+    }
 }
 
 /// One word of a `[Context]` list: entry, mode, and whether it grants (`false` = `!entry`).

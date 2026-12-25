@@ -1,4 +1,4 @@
-//! Calisto wire types (protocol v1 and v2): requests, messages, area items, actions and results.
+//! Calisto wire types (protocol v1, v2 and v3): requests, messages, area items, actions and results.
 //! Own serde types; open enums keep unknown words as `Other` so a newer Calisto never breaks a page.
 
 use std::collections::BTreeMap;
@@ -58,7 +58,7 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
-/// The areas of both versions. Closed: the client only asks for areas it knows.
+/// The areas of all versions. Closed: the client only asks for areas it knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Area {
@@ -72,10 +72,14 @@ pub enum Area {
     Drift,
     Flatpak,
     Journal,
+    Connections,
+    Destinations,
 }
 
 impl Area {
-    pub const ALL: [Area; 10] = [
+    /// The areas a subscription thread asks for. `Destinations` is not here: it is served per
+    /// application through the focus (`Source::focus_destinations`).
+    pub const ALL: [Area; 11] = [
         Area::Overview,
         Area::Vulnerabilities,
         Area::Sensors,
@@ -86,6 +90,7 @@ impl Area {
         Area::Drift,
         Area::Flatpak,
         Area::Journal,
+        Area::Connections,
     ];
 
     #[must_use]
@@ -101,12 +106,17 @@ impl Area {
             Area::Drift => "drift",
             Area::Flatpak => "flatpak",
             Area::Journal => "journal",
+            Area::Connections => "connections",
+            Area::Destinations => "destinations",
         }
     }
 
     #[must_use]
     pub fn from_name(name: &str) -> Option<Area> {
-        Area::ALL.into_iter().find(|area| area.name() == name)
+        Area::ALL
+            .into_iter()
+            .chain([Area::Destinations])
+            .find(|area| area.name() == name)
     }
 
     /// The first protocol version that serves the area.
@@ -114,6 +124,7 @@ impl Area {
     pub fn min_version(self) -> u32 {
         match self {
             Area::Flatpak | Area::Journal => 2,
+            Area::Connections | Area::Destinations => 3,
             _ => 1,
         }
     }
@@ -141,6 +152,7 @@ open_enum!(Severity { Critical => "critical", High => "high", Medium => "medium"
 open_enum!(VulnSource { ArchTracker => "arch_tracker", Aur => "aur", Flatpak => "flatpak" });
 open_enum!(Scope { System => "system", User => "user" });
 open_enum!(Proto { Tcp => "tcp", Udp => "udp" });
+open_enum!(Reach { Internet => "internet", Lan => "lan", Multicast => "multicast" });
 open_enum!(Exposure { Loopback => "loopback", Lan => "lan", Any => "any" });
 open_enum!(Attribution { Full => "full", OwnOnly => "own_only" });
 open_enum!(SensorKind { Camera => "camera", Microphone => "microphone", Screen => "screen" });
@@ -182,6 +194,8 @@ open_enum!(ActionKind {
     PortalSet => "portal_set",
     PortalDelete => "portal_delete",
     DriftAck => "drift_ack",
+    ConnectionNotify => "connection_notify",
+    DestinationAck => "destination_ack",
 });
 open_enum!(ResultStatus {
     Applied => "applied",
@@ -227,6 +241,17 @@ pub struct OverviewItem {
     pub services: OverviewServices,
     #[serde(default)]
     pub reviews: OverviewReviews,
+    /// v3 only. `null` and absent both read as `None` (and a `None` is written as absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<OverviewConnections>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewConnections {
+    pub apps: u32,
+    pub destinations: u32,
+    pub new: u32,
+    pub learning: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,6 +451,51 @@ pub struct JournalItem {
     pub undoable: bool,
 }
 
+/// An executable seen in an application's cgroup; `exact` says the path is its own and not a guess.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Program {
+    pub exe: String,
+    pub package: Option<String>,
+    pub exact: bool,
+}
+
+/// One application with destinations in memory; key = `<kind>:<id>`, `user:` or `system:` before a unit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionItem {
+    pub key: String,
+    pub app: AppRef,
+    pub destinations: u32,
+    pub new: u32,
+    pub loopback: u32,
+    pub last_seen: String,
+    /// The effective notice switch; `notify_default` is what it would be without the person's choice.
+    pub notify: bool,
+    pub notify_default: bool,
+    pub learning_until: Option<String>,
+    pub programs: Vec<Program>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub programs_more: u32,
+}
+
+/// One destination of one application; key = `<app key>|<name or address>:<port>/<proto>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DestinationItem {
+    pub key: String,
+    /// The key of the `connections` item.
+    pub app: String,
+    pub name: Option<String>,
+    pub addresses: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub addresses_more: u32,
+    pub port: u16,
+    pub proto: Proto,
+    pub reach: Reach,
+    pub count: u64,
+    pub first_seen: String,
+    pub last_seen: String,
+    pub new: bool,
+}
+
 /// One item of any area.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
@@ -439,6 +509,8 @@ pub enum Item {
     Drift(DriftItem),
     Flatpak(FlatpakItem),
     Journal(JournalItem),
+    Connection(ConnectionItem),
+    Destination(DestinationItem),
 }
 
 impl Item {
@@ -458,6 +530,8 @@ impl Item {
             Area::Drift => Item::Drift(serde_json::from_value(value)?),
             Area::Flatpak => Item::Flatpak(serde_json::from_value(value)?),
             Area::Journal => Item::Journal(serde_json::from_value(value)?),
+            Area::Connections => Item::Connection(serde_json::from_value(value)?),
+            Area::Destinations => Item::Destination(serde_json::from_value(value)?),
         })
     }
 
@@ -474,6 +548,8 @@ impl Item {
             Item::Drift(i) => &i.key,
             Item::Flatpak(i) => &i.key,
             Item::Journal(i) => &i.key,
+            Item::Connection(i) => &i.key,
+            Item::Destination(i) => &i.key,
         }
     }
 
@@ -490,6 +566,8 @@ impl Item {
             Item::Drift(_) => Area::Drift,
             Item::Flatpak(_) => Area::Flatpak,
             Item::Journal(_) => Area::Journal,
+            Item::Connection(_) => Area::Connections,
+            Item::Destination(_) => Area::Destinations,
         }
     }
 
@@ -507,6 +585,8 @@ impl Item {
             Item::Drift(i) => serde_json::to_value(i),
             Item::Flatpak(i) => serde_json::to_value(i),
             Item::Journal(i) => serde_json::to_value(i),
+            Item::Connection(i) => serde_json::to_value(i),
+            Item::Destination(i) => serde_json::to_value(i),
         };
         value.unwrap_or(Value::Null)
     }
@@ -551,6 +631,16 @@ pub enum Action {
     DriftAck {
         key: String,
     },
+    /// `on: None` clears the person's choice; it is written as `null`, never left out.
+    ConnectionNotify {
+        app: String,
+        on: Option<bool>,
+    },
+    /// `keys: None` acknowledges every new destination of `app`; otherwise 1 to 64 keys.
+    DestinationAck {
+        app: String,
+        keys: Option<Vec<String>>,
+    },
 }
 
 impl Action {
@@ -564,6 +654,8 @@ impl Action {
             Action::PortalSet { .. } => ActionKind::PortalSet,
             Action::PortalDelete { .. } => ActionKind::PortalDelete,
             Action::DriftAck { .. } => ActionKind::DriftAck,
+            Action::ConnectionNotify { .. } => ActionKind::ConnectionNotify,
+            Action::DestinationAck { .. } => ActionKind::DestinationAck,
         }
     }
 }
@@ -612,8 +704,9 @@ pub struct AreaStatus {
     pub state: AreaState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// A word at v1 and v2; `calistod` sends an object (dropped events, loaded programs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
+    pub detail: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -682,10 +775,24 @@ pub enum Message {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
     Hello,
-    Get { area: Area },
-    Subscribe { areas: Vec<Area> },
-    Act { dry_run: bool, actions: Vec<Action> },
-    Undo { id: String },
+    /// `app` is valid with `Destinations` only (protocol 3) and is left out when `None`.
+    Get {
+        area: Area,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app: Option<String>,
+    },
+    Subscribe {
+        areas: Vec<Area>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app: Option<String>,
+    },
+    Act {
+        dry_run: bool,
+        actions: Vec<Action>,
+    },
+    Undo {
+        id: String,
+    },
 }
 
 #[derive(Serialize)]

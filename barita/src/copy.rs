@@ -48,6 +48,7 @@ pub mod section {
     pub const SENSORS: &str = "Cámara y micro";
     pub const PERMISSIONS: &str = "Permisos";
     pub const REVIEWS: &str = "AUR";
+    pub const CONNECTIONS: &str = "Conexiones";
     pub const LISTENERS: &str = "Puertos";
     pub const SERVICES: &str = "Inicio";
     pub const DRIFT: &str = "Cambios";
@@ -105,6 +106,26 @@ pub mod summary {
             format!("{local} locales")
         } else {
             format!("{ports} · {local} locales")
+        }
+    }
+
+    pub fn talked(apps: u32, destinations: u32) -> String {
+        format!(
+            "{} {} con {} hoy",
+            plural(apps, "aplicación", "aplicaciones"),
+            if apps == 1 { "habló" } else { "hablaron" },
+            plural(destinations, "destino", "destinos")
+        )
+    }
+
+    pub const LEARNING: &str = "aprendiendo lo habitual";
+    pub const NONE_NEW: &str = "ninguno nuevo";
+
+    pub fn new_destinations(count: u32, app: Option<&str>) -> String {
+        let text = plural(count, "destino nuevo", "destinos nuevos");
+        match app {
+            Some(app) => format!("{text} de {app}"),
+            None => text,
         }
     }
 
@@ -353,6 +374,9 @@ pub mod listeners {
 
     pub const UNIDENTIFIED: &str = "Sin identificar";
     pub const HINT: &str = "Solo se identifican tus procesos. Los de otros usuarios y los del sistema llegarán con calistod (fase F4).";
+    pub const HINT_FULL: &str =
+        "Con calistod todos los puertos tienen dueño, también los del sistema.";
+    pub const SYSTEM: &str = "Del sistema";
     pub const EMPTY: &str = "Ningún puerto está a la escucha.";
 
     pub fn heading(exposure: &Exposure) -> &'static str {
@@ -520,6 +544,206 @@ pub mod states {
     }
 
     pub const NO_REASON: &str = "Calisto no ha podido leerla ahora.";
+}
+
+pub mod connections {
+    use super::plural;
+    use calisto_client::{AppKind, Proto};
+
+    pub const GROUP_APPS: &str = "Aplicaciones";
+    pub const GROUP_SERVICES: &str = "Servicios";
+    pub const GROUP_NONE: &str = "Sin aplicación reconocida";
+    pub const UNRESOLVED_NAME: &str = "Programas sin nombre exacto";
+    pub const UNRESOLVED_LINE: &str = "Calisto no pudo leer su ejecutable con certeza";
+    pub const BACK: &str = "Volver a la lista";
+    pub const NEW: &str = "Nuevos";
+    pub const KNOW_ALL: &str = "Los conozco todos";
+    pub const KNOW_ONE: &str = "Lo conozco";
+    pub const TODAY: &str = "Destinos de hoy";
+    pub const SEARCH: &str = "Buscar un destino";
+    pub const LOADING_DESTINATIONS: &str = "Leyendo los destinos…";
+    pub const DESTINATIONS_UNAVAILABLE: &str = "Ahora no se pueden leer.";
+    pub const NO_MATCH: &str = "Ningún destino coincide.";
+    pub const NOTICES: &str = "Avisos";
+    pub const NOTIFY_TITLE: &str = "Avisar de destinos nuevos";
+    pub const NOTIFY_SUB: &str =
+        "Un solo aviso agrupado cuando hable con sitios que no había usado";
+    pub const HOW: &str = "Cómo la reconoce Calisto";
+    pub const NO_PACKAGE: &str = "no es de ningún paquete";
+    pub const IN_FLATPAK: &str = "dentro de su Flatpak";
+    pub const LOOPBACK_SUB: &str = "Se cuentan y no se listan";
+    pub const NOT_AN_APP: &str = "No es de ninguna aplicación conocida";
+    pub const HINT: &str =
+        "Calisto ve a dónde se conecta, no qué envía. Con F4 solo mira: no bloquea nada.";
+    pub const CHIP_NEW: &str = "nuevo";
+    pub const CHIP_NO_NAME: &str = "sin nombre";
+    pub const CHIP_LAN: &str = "red local";
+    pub const CHIP_MULTICAST: &str = "difusión local";
+    pub const LEARNING: &str = "aprendiendo";
+    pub const READ_ONLY_LINE: &str =
+        "Calisto está en modo solo lectura: se pueden mirar las conexiones, no cambiar los avisos.";
+
+    pub const ABSENT_TITLE: &str = "Falta el servicio de sistema de Calisto";
+    pub const ABSENT_TEXT: &str = "Las conexiones las ve calistod, que corre aparte con permisos del sistema. Las demás áreas de Barita no lo necesitan. Para arrancarlo:";
+    pub const SERVICE_COMMAND: &str = "sudo systemctl enable --now calistod";
+    pub const OFF_TITLE: &str = "La vista de red está desactivada";
+    pub const OFF_TEXT: &str = "El interruptor de emergencia está puesto: calistod no mira nada. Para volver a activarla, borra este archivo y reinicia el servicio:";
+    pub const OFF_FILE: &str = "/etc/calisto/disabled";
+    pub const DENIED_TITLE: &str = "Esta sesión no puede ver las conexiones";
+    pub const DENIED_TEXT: &str = "Calisto solo las enseña a quien está sentado delante del equipo: una sesión local y activa. Por SSH o con la sesión bloqueada no responde.";
+    pub const OLD_TITLE: &str = "Este Calisto no ve las conexiones";
+    pub const OLD_TEXT: &str = "El Calisto instalado todavía no sabe leer las conexiones de red. Actualízalo para verlas; el resto de Barita sigue igual.";
+    pub const EMPTY_TITLE: &str = "Todavía no hay conexiones";
+    pub const EMPTY_TEXT: &str = "calistod acaba de arrancar. Las conexiones aparecen aquí en cuanto una aplicación abre la primera.";
+    pub const UNREADABLE: &str = "No se pueden leer las conexiones";
+    pub const STILL_WORKS: &str =
+        "La red funciona igual: Calisto solo mira. Las demás áreas siguen funcionando.";
+
+    pub fn status(apps: u32, destinations: u32, new: u32, learning: bool) -> String {
+        let mut line = format!(
+            "{} · {} hoy",
+            plural(apps, "aplicación", "aplicaciones"),
+            plural(destinations, "destino", "destinos")
+        );
+        if new > 0 {
+            line.push_str(" · ");
+            line.push_str(&plural(new, "nuevo", "nuevos"));
+        } else if learning {
+            line.push_str(" · ");
+            line.push_str(LEARNING);
+        }
+        line
+    }
+
+    pub fn destinations(count: u32, muted: bool) -> String {
+        let text = plural(count, "destino", "destinos");
+        if muted {
+            format!("{text} · sin avisos")
+        } else {
+            text
+        }
+    }
+
+    pub fn new_chip(count: u32) -> String {
+        plural(count, "nuevo", "nuevos")
+    }
+
+    pub fn learn_bar(date: &str) -> String {
+        format!("Calisto está aprendiendo lo habitual de cada aplicación. Los avisos de destinos nuevos empiezan el {date}.")
+    }
+
+    pub fn rule(kind: &AppKind, key: &str) -> &'static str {
+        match kind {
+            AppKind::Flatpak => "Flatpak",
+            AppKind::Desktop | AppKind::Profile => "Aplicación",
+            AppKind::Unit if key.starts_with("user:") => "Servicio de usuario",
+            AppKind::Unit => "Servicio del sistema",
+            AppKind::Exe => "Por su ejecutable",
+            _ => "Sin reconocer",
+        }
+    }
+
+    pub fn icon(kind: &AppKind) -> &'static str {
+        match kind {
+            AppKind::Unit => "toolbox",
+            AppKind::Exe | AppKind::Unknown | AppKind::Other(_) => "terminal",
+            _ => "app-window",
+        }
+    }
+
+    pub fn reach_icon(reach: &calisto_client::Reach) -> &'static str {
+        match reach {
+            calisto_client::Reach::Internet => "globe",
+            calisto_client::Reach::Lan => "monitor",
+            _ => "share-2",
+        }
+    }
+
+    pub fn head(rule: &str, id: &str) -> String {
+        format!("{rule} · {id}")
+    }
+
+    /// The service a port stands for, or the protocol and the port.
+    pub fn service(proto: &Proto, port: u16) -> String {
+        match (proto, port) {
+            (Proto::Tcp, 443) => "HTTPS".to_owned(),
+            (Proto::Udp, 443) => "HTTPS (QUIC)".to_owned(),
+            (Proto::Tcp, 80) => "HTTP sin cifrar".to_owned(),
+            (_, 53) => "DNS".to_owned(),
+            (Proto::Udp, 5353) => "mDNS".to_owned(),
+            (Proto::Tcp, 22) => "SSH".to_owned(),
+            (proto, port) => format!("{} {port}", proto.as_str().to_uppercase()),
+        }
+    }
+
+    pub fn destination_sub(
+        service: &str,
+        name: bool,
+        addresses: &[String],
+        total: u32,
+        port: u16,
+    ) -> String {
+        let tail = if !name {
+            format!("puerto {port}")
+        } else if let (1, Some(address)) = (total, addresses.first()) {
+            address.clone()
+        } else {
+            format!("{total} direcciones")
+        };
+        format!("{service} · {tail}")
+    }
+
+    pub fn times(count: u64, ago: &str) -> String {
+        let word = if count == 1 { "vez" } else { "veces" };
+        format!("{count} {word} · {ago}")
+    }
+
+    pub fn seen_between(first: &str, last: &str) -> String {
+        format!("primera vez {first} · última {last}")
+    }
+
+    pub fn know_named(name: &str) -> String {
+        format!("{KNOW_ONE}: {name}")
+    }
+
+    pub fn marked(count: u32) -> String {
+        if count == 1 {
+            "1 destino marcado como conocido".to_owned()
+        } else {
+            format!("{count} destinos marcados como conocidos")
+        }
+    }
+
+    pub fn notify_changed(name: &str, on: bool) -> String {
+        if on {
+            format!("Avisos de destinos nuevos activados para {name}")
+        } else {
+            format!("Avisos de destinos nuevos desactivados para {name}")
+        }
+    }
+
+    pub fn of_package(package: &str) -> String {
+        format!("del paquete {package}")
+    }
+
+    pub fn more(count: u32) -> String {
+        format!("y {count} más")
+    }
+
+    pub fn loopback(count: u32) -> String {
+        format!(
+            "{} dentro de este equipo",
+            plural(count, "conexión", "conexiones")
+        )
+    }
+
+    pub fn calisto_says(reason: &str) -> String {
+        super::states::calisto_says(reason)
+    }
+
+    pub fn unit_group(unit: &str) -> String {
+        format!("Su grupo ({unit}) no es de ninguna aplicación conocida")
+    }
 }
 
 pub mod permissions {

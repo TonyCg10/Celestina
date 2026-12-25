@@ -34,6 +34,7 @@ use crate::{
 };
 
 pub use dialogs::Dialog;
+pub use list::tile;
 use list::Target;
 
 /// `UiEvent::NoticeAction` id of «Deshacer» on this page's notices.

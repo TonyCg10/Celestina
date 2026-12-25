@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use calisto_client::{Area, Exposure, ListenerItem};
+use calisto_client::{Area, Attribution, Exposure, ListenerItem};
 use celestina_app::{TickCx, UiEvent, View, ViewCx};
 use celestina_tokens::generated::{icon, spacing};
 use celestina_ui::{view, Key};
@@ -28,6 +28,8 @@ pub struct Group {
     pub protos: BTreeSet<String>,
     pub addresses: BTreeSet<String>,
     pub pid: Option<u32>,
+    /// Calisto saw every process, so a listener without an application belongs to the system.
+    pub full: bool,
 }
 
 /// The groups of every exposure: a network port is one row per port and application; this machine's
@@ -61,6 +63,7 @@ pub fn groups(items: &[&ListenerItem]) -> Vec<(Exposure, Vec<Group>)> {
                     protos: BTreeSet::new(),
                     addresses: BTreeSet::new(),
                     pid: item.pid,
+                    full: item.attribution == Attribution::Full,
                 });
                 group.ports.insert(item.port);
                 group.protos.insert(item.proto.as_str().to_uppercase());
@@ -198,11 +201,17 @@ impl Listeners {
                 cx,
             ));
         }
-        total += note_height(copy::listeners::HINT, column, theme);
+        let note = if !items.is_empty() && items.iter().all(|i| i.attribution == Attribution::Full)
+        {
+            copy::listeners::HINT_FULL
+        } else {
+            copy::listeners::HINT
+        };
+        total += note_height(note, column, theme);
         content = content.child(hint(
             Key::named("barita-listeners-hint"),
             "info",
-            copy::listeners::HINT,
+            note,
             column,
             theme,
         ));
@@ -262,11 +271,19 @@ impl Listeners {
                 id: group.id,
                 icon: "globe",
                 badge: Some(badge),
-                tone: Tone::Plain,
-                title: group
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| copy::listeners::UNIDENTIFIED.to_owned()),
+                tone: if group.name.is_none() && group.full {
+                    Tone::Muted
+                } else {
+                    Tone::Plain
+                },
+                title: group.name.clone().unwrap_or_else(|| {
+                    if group.full {
+                        copy::listeners::SYSTEM
+                    } else {
+                        copy::listeners::UNIDENTIFIED
+                    }
+                    .to_owned()
+                }),
                 sub: Some(sub),
                 trailing,
                 trail,

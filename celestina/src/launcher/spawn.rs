@@ -173,6 +173,51 @@ pub fn spawn(entry: &DesktopEntry) -> Result<(), SpawnError> {
     start(&argv, &entry.name, &entry.id)
 }
 
+/// The command line that starts `program` with `args` as the application `desktop_id`: inside the
+/// scope `n` when `scoped`, plain `setsid -f` otherwise. Every word is one argument, no shell reads any.
+#[must_use]
+pub fn program_argv(
+    desktop_id: &str,
+    program: &str,
+    args: &[&str],
+    n: u32,
+    scoped: bool,
+) -> Vec<String> {
+    let words: Vec<String> = std::iter::once(program)
+        .chain(args.iter().copied())
+        .map(ToOwned::to_owned)
+        .collect();
+    if scoped {
+        scoped_argv(&scope_unit(desktop_id, n), &words)
+    } else {
+        SETSID
+            .iter()
+            .map(|word| (*word).to_owned())
+            .chain(words)
+            .collect()
+    }
+}
+
+/// Starts `program` with `args` in its own scope as the application `desktop_id`, as [`spawn`]
+/// starts an entry (Calisto reads the application from the scope's name).
+///
+/// # Errors
+///
+/// [`SpawnError::Start`] when `setsid` cannot start.
+pub fn spawn_program_args(
+    desktop_id: &str,
+    program: &str,
+    args: &[&str],
+) -> Result<(), SpawnError> {
+    let scoped = scoper_available();
+    let n = if scoped { next_scope_number() } else { 0 };
+    let argv: Vec<OsString> = program_argv(desktop_id, program, args, n, scoped)
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    start(&argv, program, desktop_id)
+}
+
 /// Starts the program at `path` with no arguments, detached by `setsid -f`
 /// as [`spawn`] starts an entry; `name` is how errors and the journal call
 /// it.
@@ -331,6 +376,32 @@ mod tests {
         assert_eq!(
             spawn_argv(&entry("printf 100%%")),
             ["setsid", "-f", "printf", "100%"]
+        );
+    }
+
+    #[test]
+    fn a_program_with_arguments_is_scoped_and_every_word_stays_one_argument() {
+        let key = "exe:/usr/bin/x; $(rm -rf ~) %u";
+        let scoped = program_argv(
+            celestina_core::activation::BARITA.0,
+            "barita",
+            &["--app", key],
+            7,
+            true,
+        );
+        assert_eq!(&scoped[..3], ["setsid", "-f", "systemd-run"]);
+        assert!(scoped.contains(&"--unit=app-org.celestina.Barita-7.scope".to_owned()));
+        let tail = scoped.len() - 3;
+        assert_eq!(scoped[tail..], ["barita", "--app", key]);
+        assert_eq!(
+            program_argv(
+                celestina_core::activation::BARITA.0,
+                "barita",
+                &["--app", key],
+                0,
+                false
+            ),
+            ["setsid", "-f", "barita", "--app", key]
         );
     }
 

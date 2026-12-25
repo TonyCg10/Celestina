@@ -1,4 +1,4 @@
-//! The application: one window, the side list of eight sections, the top bar and the page of the
+//! The application: one window, the side list of nine sections, the top bar and the page of the
 //! selected section, read from Calisto's areas.
 
 use std::time::Duration;
@@ -16,7 +16,9 @@ use celestina_ui::view;
 use taffy::LengthPercentage;
 
 use crate::{
-    activation, copy,
+    activation,
+    connections::{self, Connections},
+    copy,
     drift::{self, Call, Drift, Feedback},
     listeners::Listeners,
     permissions::{self, Permissions},
@@ -40,19 +42,21 @@ pub enum Section {
     Sensors,
     Permissions,
     Reviews,
+    Connections,
     Listeners,
     Services,
     Drift,
 }
 
 impl Section {
-    /// Every section in the order of the side list and of Ctrl+1 to Ctrl+8.
-    pub const ALL: [Section; 8] = [
+    /// Every section in the order of the side list and of Ctrl+1 to Ctrl+9.
+    pub const ALL: [Section; 9] = [
         Section::Summary,
         Section::Vulnerabilities,
         Section::Sensors,
         Section::Permissions,
         Section::Reviews,
+        Section::Connections,
         Section::Listeners,
         Section::Services,
         Section::Drift,
@@ -66,9 +70,10 @@ impl Section {
             Section::Sensors => 2,
             Section::Permissions => 3,
             Section::Reviews => 4,
-            Section::Listeners => 5,
-            Section::Services => 6,
-            Section::Drift => 7,
+            Section::Connections => 5,
+            Section::Listeners => 6,
+            Section::Services => 7,
+            Section::Drift => 8,
         }
     }
 
@@ -80,6 +85,7 @@ impl Section {
             Section::Sensors => copy::section::SENSORS,
             Section::Permissions => copy::section::PERMISSIONS,
             Section::Reviews => copy::section::REVIEWS,
+            Section::Connections => copy::section::CONNECTIONS,
             Section::Listeners => copy::section::LISTENERS,
             Section::Services => copy::section::SERVICES,
             Section::Drift => copy::section::DRIFT,
@@ -94,6 +100,7 @@ impl Section {
             Section::Sensors => "sensors",
             Section::Permissions => "permissions",
             Section::Reviews => "reviews",
+            Section::Connections => "connections",
             Section::Listeners => "listeners",
             Section::Services => "services",
             Section::Drift => "drift",
@@ -108,6 +115,7 @@ impl Section {
             Section::Sensors => Area::Sensors,
             Section::Permissions => Area::Permissions,
             Section::Reviews => Area::Reviews,
+            Section::Connections => Area::Connections,
             Section::Listeners => Area::Listeners,
             Section::Services => Area::Services,
             Section::Drift => Area::Drift,
@@ -142,6 +150,7 @@ impl NavSection for Section {
             Section::Sensors => "camera",
             Section::Permissions => "key",
             Section::Reviews => "package",
+            Section::Connections => "wifi",
             Section::Listeners => "globe",
             Section::Services => "power",
             Section::Drift => "clock-arrow-up",
@@ -159,6 +168,8 @@ pub fn nav_section(key: Key) -> Option<Section> {
 pub enum Message {
     /// A second launch asked this window to come forward.
     Activate,
+    /// A second launch (`--app KEY`) or the notice's «Ver» asks for Conexiones on one application.
+    OpenApp(String),
     /// Calisto's link or an area changed.
     Changed,
     /// A worker's answer to an `act` or an `undo`.
@@ -193,7 +204,7 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
 /// The xkb keysym of the digit `0`: the digits' keysyms are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
 
-/// Ctrl+1 to Ctrl+8, one per section; Ctrl only.
+/// Ctrl+1 to Ctrl+9, one per section; Ctrl only.
 pub fn shortcuts() -> Vec<Shortcut> {
     Section::ALL
         .into_iter()
@@ -217,6 +228,7 @@ pub struct Barita {
     sensors: Sensors,
     permissions: Permissions,
     reviews: Reviews,
+    connections: Connections,
     listeners: Listeners,
     services: Services,
     drift: Drift,
@@ -234,6 +246,7 @@ impl Barita {
             sensors: Sensors::new(),
             permissions: Permissions::new(),
             reviews: Reviews::new(),
+            connections: Connections::new(),
             listeners: Listeners::new(),
             services: Services::new(),
             drift: Drift::new(),
@@ -266,11 +279,21 @@ impl Barita {
         if section == self.section {
             return false;
         }
+        if self.section == Section::Connections {
+            self.connections.leave(&self.env);
+        }
         self.section = section;
         if self.log_sections {
             eprintln!("barita: section {}", section.slug());
         }
         true
+    }
+
+    /// Opens Conexiones on application `key`: its detail under 720, and the selection waits for the
+    /// item when Calisto has not sent it yet.
+    pub fn open_app(&mut self, key: String) {
+        self.select(Section::Connections);
+        self.connections.open_app(key);
     }
 
     /// Ctrl+`n`: true when it selected another section.
@@ -308,6 +331,7 @@ impl Barita {
             }
             Section::Sensors => Sensors::in_use(&self.env),
             Section::Reviews => Reviews::pending(&self.env),
+            Section::Connections => Connections::new_count(&self.env),
             Section::Drift => Drift::count(&self.env),
             _ => 0,
         }
@@ -329,6 +353,7 @@ impl Barita {
             Section::Sensors => Sensors::status(env),
             Section::Permissions => Permissions::status(env),
             Section::Reviews => Reviews::status(env),
+            Section::Connections => Connections::status(env),
             Section::Listeners => Listeners::status(env),
             Section::Services => Services::status(env),
             Section::Drift => Drift::status(env),
@@ -379,6 +404,7 @@ impl Barita {
             Section::Sensors => self.sensors.view(env, cx),
             Section::Permissions => self.permissions.view(env, cx),
             Section::Reviews => self.reviews.view(env, cx),
+            Section::Connections => self.connections.view(env, cx),
             Section::Listeners => self.listeners.view(env, cx),
             Section::Services => self.services.view(env, cx),
             Section::Drift => self.drift.view(env, cx),
@@ -412,6 +438,20 @@ impl Barita {
                 return true;
             }
         }
+        if let UiEvent::Click(key) | UiEvent::Activate(key) = ev {
+            if *key == connections::states::copy_key() {
+                cx.copy(copy::connections::SERVICE_COMMAND.to_owned());
+                cx.show_notice(Notice {
+                    icon: "check",
+                    text: copy::states::COPIED.to_owned(),
+                    kind: NoticeKind::Info,
+                });
+                return true;
+            }
+        }
+        if matches!(ev, UiEvent::NoticeAction(id) if *id == connections::UNDO) {
+            return self.connections.event(ev, &env, cx);
+        }
         if let UiEvent::NoticeAction(id) = ev {
             if *id == drift::UNDO {
                 if let Some(call) = self.drift.undo_call() {
@@ -429,6 +469,7 @@ impl Barita {
             Section::Sensors => self.sensors.event(ev),
             Section::Permissions => self.permissions.event(ev, &env, cx),
             Section::Reviews => self.reviews.event(ev, &env),
+            Section::Connections => self.connections.event(ev, &env, cx),
             Section::Listeners => self.listeners.event(ev, &env),
             Section::Services => self.services.event(ev, &env, cx),
             Section::Drift => {
@@ -482,7 +523,11 @@ impl App for Barita {
     type Message = Message;
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
-        let board = states::board(&self.env, self.section, cx);
+        let board = if self.section == Section::Connections {
+            connections::states::board(&self.env, cx)
+        } else {
+            states::board(&self.env, self.section, cx)
+        };
         let status = if board.is_some() { None } else { self.status() };
         let page = board.unwrap_or_else(|| self.page(cx));
         self.frame(cx.theme, cx.size, page, status.as_deref())
@@ -497,6 +542,10 @@ impl App for Barita {
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         match msg {
             Message::Activate => cx.activate(),
+            Message::OpenApp(key) => {
+                self.open_app(key);
+                cx.activate();
+            }
             Message::Changed => {}
             Message::Acted(acted) => match acted.section {
                 Section::Drift => {
@@ -504,6 +553,7 @@ impl App for Barita {
                     tell(cx, feedback);
                 }
                 Section::Permissions => self.permissions.acted(acted, cx),
+                Section::Connections => self.connections.acted(acted, cx),
                 _ => {}
             },
             Message::Hematita(Err(error)) => {
@@ -525,6 +575,7 @@ impl App for Barita {
             Section::Sensors => self.sensors.tick(cx),
             Section::Permissions => self.permissions.tick(cx),
             Section::Reviews => self.reviews.tick(cx),
+            Section::Connections => self.connections.tick(cx),
             Section::Listeners => self.listeners.tick(cx),
             Section::Services => self.services.tick(cx),
             Section::Drift => self.drift.tick(cx),

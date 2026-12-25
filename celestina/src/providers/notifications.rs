@@ -76,6 +76,13 @@ const MAX_COMM_CHARS: usize = 16;
 /// How many bytes of `/proc/<pid>/comm` are read.
 const MAX_COMM_BYTES: u64 = 64;
 
+/// The hint `calisto-session` puts on a notice about one application: its key in Calisto.
+const APP_HINT: &str = "x-calisto-app";
+/// The action of such a notice that opens Barita on that application.
+const VIEW_ACTION: &str = "view";
+/// The longest application key kept, in bytes: what `barita --app` accepts.
+const MAX_APP_KEY_BYTES: usize = 512;
+
 /// What the loop is told about notifications.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotificationsEvent {
@@ -88,6 +95,9 @@ pub enum NotificationsEvent {
     /// What became of a notice the shell posted itself: told to the loop,
     /// never to the bus.
     Shell(ShellNoticeEvent),
+    /// The person pressed «Ver» on a notice of Calisto about this application:
+    /// the loop starts Barita on it.
+    ViewApp(String),
 }
 
 /// What happened to a notice of the shell's own, for its producer to answer.
@@ -245,6 +255,8 @@ enum Signal {
     },
     /// Owed to the loop, not to the bus: a notice of the shell's own.
     Shell(ShellNoticeEvent),
+    /// Owed to the loop: Barita opens on this application of Calisto.
+    ViewApp(String),
 }
 
 /// The machine, its clock and whether a snapshot is owed. Every method takes
@@ -260,6 +272,8 @@ struct Core {
     /// Shell notices a post pushed out into the history, owed their end;
     /// a bus `Notify` cannot publish, so the next command or tick does.
     evicted: Vec<ShellOrigin>,
+    /// The `x-calisto-app` hint of each live bus notice that carried a valid one.
+    apps: HashMap<u32, String>,
 }
 
 impl Core {
@@ -271,7 +285,21 @@ impl Core {
             dirty: true,
             epoch_unix_ms: unix_now_ms(),
             evicted: Vec::new(),
+            apps: HashMap::new(),
         }
+    }
+
+    /// Posts a bus notice with the application its hint named, if any. The map keeps only live
+    /// notices, so a hostile producer cannot grow it past the stack.
+    fn post_from_bus(&mut self, incoming: &Incoming, app: Option<String>, real_ms: u64) -> u32 {
+        let id = self.post(incoming, real_ms);
+        match app {
+            Some(app) => self.apps.insert(id, app),
+            None => self.apps.remove(&id),
+        };
+        let live: Vec<u32> = self.machine.live().iter().map(|entry| entry.id).collect();
+        self.apps.retain(|id, _| live.contains(id));
+        id
     }
 
     /// Posts one notice. A post may push a live shell notice, or the shell's
@@ -388,8 +416,14 @@ impl Core {
                     // The producer answers; the bus knows nothing of it.
                     return vec![Signal::Shell(ShellNoticeEvent::Invoked { origin, key })];
                 }
+                let app = if key == VIEW_ACTION {
+                    self.apps.remove(&id)
+                } else {
+                    None
+                };
                 let mut signals = vec![Signal::Action { id, key }];
                 signals.extend(self.close(id, CloseReason::Dismissed).map(Signal::Closed));
+                signals.extend(app.map(Signal::ViewApp));
                 signals
             }
             NotificationsCommand::DismissAll => {
@@ -525,6 +559,18 @@ fn image_of(hints: &HashMap<String, OwnedValue>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+/// Reads the `x-calisto-app` hint: a text of at most [`MAX_APP_KEY_BYTES`] bytes with no control
+/// character, else nothing. The key only ever reaches `barita --app` as one argument.
+fn calisto_app_of(hints: &HashMap<String, OwnedValue>) -> Option<String> {
+    hints
+        .get(APP_HINT)
+        .and_then(|value| <&str>::try_from(value).ok())
+        .filter(|key| {
+            !key.is_empty() && key.len() <= MAX_APP_KEY_BYTES && !key.chars().any(char::is_control)
+        })
+        .map(ToOwned::to_owned)
+}
+
 /// Describes the holder of the name: its unique name, and its process name
 /// when one was read.
 fn owner_description(unique: &str, comm: Option<&str>) -> String {
@@ -598,6 +644,7 @@ impl Server {
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
     ) -> u32 {
+        let app = calisto_app_of(&hints);
         let incoming = Incoming {
             app_name,
             replaces_id,
@@ -610,7 +657,7 @@ impl Server {
             expire_timeout,
             ..Incoming::default()
         };
-        lock(&self.core).post(&incoming, real_ms(self.started))
+        lock(&self.core).post_from_bus(&incoming, app, real_ms(self.started))
     }
 
     /// The specification's `CloseNotification`. A producer withdrawing its
@@ -714,6 +761,12 @@ fn deliver(
         let sent = match signal {
             Signal::Shell(event) => {
                 if !publish(NotificationsEvent::Shell(event)) {
+                    return false;
+                }
+                continue;
+            }
+            Signal::ViewApp(app) => {
+                if !publish(NotificationsEvent::ViewApp(app)) {
                     return false;
                 }
                 continue;
@@ -938,6 +991,69 @@ mod tests {
             machine.close(id, CloseReason::Dismissed);
         }
         assert_eq!(snapshot(&machine).history.len(), PAGE_HISTORY);
+    }
+
+    #[test]
+    fn the_calisto_app_hint_is_text_without_controls_and_bounded() {
+        let read = |value: Value<'static>| calisto_app_of(&hint(APP_HINT, value));
+        assert_eq!(
+            read(Value::from("exe:/usr/bin/x")),
+            Some("exe:/usr/bin/x".to_owned())
+        );
+        let longest = "k".repeat(MAX_APP_KEY_BYTES);
+        assert_eq!(read(Value::from(longest.clone())), Some(longest));
+        assert_eq!(read(Value::from("k".repeat(MAX_APP_KEY_BYTES + 1))), None);
+        assert_eq!(read(Value::from("")), None);
+        assert_eq!(read(Value::from("a\nb")), None);
+        assert_eq!(read(Value::from("a\u{1b}[31m")), None);
+        assert_eq!(read(Value::from(7u32)), None);
+        assert_eq!(calisto_app_of(&HashMap::new()), None);
+    }
+
+    #[test]
+    fn view_asks_for_one_launch_with_the_key_and_other_actions_for_none() {
+        let notice = Incoming {
+            actions: vec![
+                VIEW_ACTION.to_owned(),
+                "View".to_owned(),
+                "other".to_owned(),
+                "Other".to_owned(),
+            ],
+            ..incoming("new destination", Urgency::Normal, 0)
+        };
+        let mut core = Core::new();
+        let id = core.post_from_bus(&notice, Some("user:a@b.service".to_owned()), 0);
+        let other = core.command(NotificationsCommand::Invoke(id, "other".to_owned()), 1);
+        assert!(!other.iter().any(|s| matches!(s, Signal::ViewApp(_))));
+
+        let id = core.post_from_bus(&notice, Some("user:a@b.service".to_owned()), 2);
+        let view = core.command(NotificationsCommand::Invoke(id, VIEW_ACTION.to_owned()), 3);
+        assert_eq!(
+            view,
+            vec![
+                Signal::Action {
+                    id,
+                    key: VIEW_ACTION.to_owned()
+                },
+                closed(id, CloseReason::Dismissed),
+                Signal::ViewApp("user:a@b.service".to_owned()),
+            ]
+        );
+
+        // A notice without the hint, or whose hint was refused, launches nothing.
+        let id = core.post_from_bus(&notice, None, 4);
+        let none = core.command(NotificationsCommand::Invoke(id, VIEW_ACTION.to_owned()), 5);
+        assert!(!none.iter().any(|s| matches!(s, Signal::ViewApp(_))));
+    }
+
+    #[test]
+    fn the_kept_keys_never_outnumber_the_live_notices() {
+        let mut core = Core::new();
+        for n in 0..200 {
+            let notice = incoming(&format!("n{n}"), Urgency::Normal, 0);
+            core.post_from_bus(&notice, Some(format!("exe:/{n}")), n);
+        }
+        assert!(core.apps.len() <= core.machine.live().len());
     }
 
     #[test]
