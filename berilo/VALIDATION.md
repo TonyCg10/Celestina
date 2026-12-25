@@ -441,6 +441,17 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-8](../docs/evidence/2026-12-25-ber-8.md)
 
+### VAL-BER-9-1 — Import from Floorp 12
+
+- **Status:** pending
+- **Related implementation:** BER-9
+- **Requires:** Floorp 12 installed (Flatpak) with workspaces
+- **Procedure:** in the settings, Import, bring in Floorp.
+- **Pass condition:** the Personal profile gains one space per Floorp workspace,
+  named and ordered as in Floorp, each with its tabs; Floorp is untouched.
+- **Result:** not run
+- **Evidence:** [BER-9](../docs/evidence/2026-12-25-ber-9.md)
+
 ## Closed results
 
 None yet.

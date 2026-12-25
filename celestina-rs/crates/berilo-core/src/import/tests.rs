@@ -167,6 +167,42 @@ fn floorp_spaces_flatten_containers() {
     assert_eq!(imported.pinned.len(), 1);
 }
 
+/// BER-9: Floorp 12 keeps its workspaces in `prefs.js` and writes a bindings
+/// file of another shape, which failed the whole import.
+#[test]
+fn floorp_12_reads_workspaces_from_prefs() {
+    let dir = Dir::new("floorp12");
+    let profile = dir.profile();
+    let store = r#"{"defaultID":"w-a","data":[["w-b",{"name":"Beta","userContextId":0}],["w-a",{"name":"Alpha","userContextId":0}]],"order":["w-a","w-b"]}"#;
+    let literal = serde_json::to_string(store).expect("literal");
+    fs::write(
+        profile.join("prefs.js"),
+        format!(
+            "user_pref(\"browser.startup.page\", 3);\nuser_pref(\"floorp.workspaces.v4.store\", {literal});\n"
+        ),
+    )
+    .expect("prefs");
+    fs::write(
+        profile.join("floorp-workspace-container-bindings.json"),
+        r#"{"version":1,"accountUid":null,"deviceId":"d","instances":{},"bindings":{}}"#,
+    )
+    .expect("bindings");
+    let tabs = [
+        tab("https://a.example/", "A", r#","floorpWorkspaceId":"w-a""#),
+        tab("https://b.example/", "B", r#","floorpWorkspaceId":"w-b""#),
+    ]
+    .join(",");
+    put(
+        &profile.join("sessionstore-backups/recovery.jsonlz4"),
+        &format!(r#"{{"windows":[{{"tabs":[{tabs}]}}]}}"#),
+    );
+    let imported = import(Browser::Floorp, &dir.0, 1).expect("import");
+    let names: Vec<&str> = imported.spaces.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Alpha", "Beta"]);
+    assert_eq!(imported.spaces[0].tabs[0].url, "https://a.example/");
+    assert_eq!(imported.spaces[1].tabs[0].url, "https://b.example/");
+}
+
 #[test]
 fn import_drops_non_http() {
     let dir = Dir::new("drops");

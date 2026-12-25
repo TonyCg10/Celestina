@@ -1,0 +1,19 @@
+# BER-9 exact change inventory
+
+Base revision	3be44a77ddb16f525e86f8b33675fb5f91792a6d
+Pathspec	berilo/VALIDATION.md
+Pathspec	celestina-rs/crates/berilo-core/src/import/floorp.rs
+Pathspec	celestina-rs/crates/berilo-core/src/import/tests.rs
+Pathspec	docs/evidence/2026-12-25-ber-9.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-9.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	0	2e33a03c74c7ec545121d17418a6c49db0e4d6d598243e6eb4b6d3848a077a7d	berilo/VALIDATION.md
+65	5	e2cb684c3c78fc8558e55682aae20881fc7d1c624d0536dba4378927f54e2b6e	celestina-rs/crates/berilo-core/src/import/floorp.rs
+36	0	02dfa928a779b847f94dbdbc02c9a0fcc4fe19fe19fbf2afc2a11f73b019881f	celestina-rs/crates/berilo-core/src/import/tests.rs
+74	0	46bf601d30fc53a728455662e8e32dc598ddf31300ace8450a701ee26c087650	docs/evidence/2026-12-25-ber-9.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-9.numstat.tsv
+1	0	4b84e3074925dc5cf7c5e9a1b59ea20b2e8037785248e83abc1f63d46e2b1163	docs/plans/active/2026-11-25-cel-tracks-docs.md
