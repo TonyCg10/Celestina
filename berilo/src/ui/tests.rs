@@ -140,6 +140,58 @@ fn profile_switch_keeps_other_state() {
     assert_eq!(ui.saved.get(&b.id).map(|s| s.tab), Some(Some(TabId(1))));
 }
 
+/// BER-7: a profile switched to in place showed the visits and the page icons
+/// of the profile left, as if both were one browser.
+#[test]
+fn profile_switch_leaves_visits_and_icons_behind() {
+    use berilo_core::{Bookmarks, History, HistoryEntry};
+    let a = profile(3);
+    let mut b = Profile::new(ProfileId("trabajo".into()), "Trabajo");
+    b.spaces.push(Space::new(SpaceId(1), "work"));
+    b.spaces[0]
+        .tabs
+        .push(Tab::new(TabId(1), "https://b.example/"));
+    let mut ui = Ui::new(&a);
+    ui.set_library(History::default(), Bookmarks::default());
+    ui.note_visit(HistoryEntry::new(100, "https://only-a.example/x", "a"));
+    ui.favicons
+        .arrived(TabId(1), vec![0; 16 * 16 * 4], (16, 16));
+    let mut next = 0;
+    let mut upload = |_: &[u8], size| {
+        next += 1;
+        Some(celestina_app::controls::ImageHandle {
+            id: celestina_paint::PixmapId(next),
+            size,
+        })
+    };
+    let _ = ui.favicons.upload(|_| true, &mut upload);
+    assert!(ui.favicons.of(TabId(1)).is_some());
+    let hosts = |ui: &Ui, p: &Profile| ui.sites(p).into_iter().map(|s| s.host).collect::<Vec<_>>();
+    assert_eq!(hosts(&ui, &a), vec!["only-a.example".to_owned()]);
+    ui.switch_profile(&a, b.id.clone());
+    ui.adopt_profile(&b);
+    ui.set_library(History::default(), Bookmarks::default());
+    assert!(hosts(&ui, &b).is_empty(), "B's home lists A's visits");
+    assert!(
+        ui.favicons.of(TabId(1)).is_none(),
+        "B's tab 1 shows A's icon"
+    );
+    // A switch that fails keeps the profile on screen with its icons.
+    ui.favicons
+        .arrived(TabId(1), vec![0; 16 * 16 * 4], (16, 16));
+    let _ = ui.favicons.upload(|_| true, &mut upload);
+    ui.switch_profile(&b, ProfileId("roto".into()));
+    ui.adopt_profile(&b);
+    assert!(
+        ui.favicons.of(TabId(1)).is_some(),
+        "a failed switch dropped the icons"
+    );
+    // A's visits come back with A.
+    ui.switch_profile(&b, a.id.clone());
+    ui.adopt_profile(&a);
+    assert_eq!(hosts(&ui, &a), vec!["only-a.example".to_owned()]);
+}
+
 #[test]
 fn space_dialog_requires_name() {
     let mut p = profile(2);
@@ -1970,6 +2022,14 @@ fn a_tab_shows_its_page_icon_once_it_arrived() -> Result<(), String> {
     let mut ui = Ui::new(&p);
     let _ = ui.click(k_new_tab(), &mut p);
     let tab = p.spaces[0].tabs.last().map(|t| t.id).ok_or("no tab")?;
+    fn url_of(p: &mut Profile, tab: TabId) -> Option<&mut String> {
+        p.spaces
+            .iter_mut()
+            .flat_map(|s| s.tabs.iter_mut())
+            .find(|t| t.id == tab)
+            .map(|t| &mut t.url)
+    }
+    *url_of(&mut p, tab).ok_or("no tab")? = "https://a.example/".to_owned();
     let icon_of = |ui: &Ui, p: &Profile| -> Result<bool, String> {
         let view = window_of(ui, p);
         let row = find(&view, k_tab(tab)).ok_or("no row")?;
@@ -2000,6 +2060,13 @@ fn a_tab_shows_its_page_icon_once_it_arrived() -> Result<(), String> {
     assert_eq!(released.iter().map(|i| i.id.0).collect::<Vec<_>>(), vec![2]);
     ui.favicons.arrived(tab, vec![0; 16 * 16 * 4], (16, 16));
     assert!(ui.favicons.upload(live, &mut upload).is_empty());
+    // Home shows its own glyph, not the icon of the page before it.
+    let before = std::mem::replace(
+        url_of(&mut p, tab).ok_or("no tab")?,
+        "about:blank".to_owned(),
+    );
+    assert!(!icon_of(&ui, &p)?, "the home glyph on the home page");
+    *url_of(&mut p, tab).ok_or("no tab")? = before;
     // A closed tab's icon is released too.
     let released = ui.favicons.upload(|_| false, &mut upload);
     assert_eq!(released.iter().map(|i| i.id.0).collect::<Vec<_>>(), vec![3]);
@@ -2438,6 +2505,29 @@ mod profile_dialog_tests {
     }
 
     #[test]
+    fn a_click_in_the_name_field_keeps_the_dialog_open() {
+        let (mut p, mut ui) = setup();
+        ui.click(k_profile(), &mut p);
+        ui.click(k_profile_edit(1), &mut p);
+        let click = UiEvent::Click(k_dialog_name());
+        assert!(ui.event(&click, &mut p).is_empty());
+        assert!(ui.profile_dialog().is_some());
+        // Enter in the field still submits.
+        assert_eq!(
+            ui.event(&UiEvent::Activate(k_dialog_name()), &mut p),
+            vec![Effect::SubmitDialog]
+        );
+        ui.escape();
+        ui.click(k_add_space(), &mut p);
+        assert!(ui.event(&click, &mut p).is_empty());
+        assert!(ui.dialog().is_some());
+        assert_eq!(
+            ui.event(&UiEvent::Activate(k_dialog_name()), &mut p),
+            vec![Effect::SubmitDialog]
+        );
+    }
+
+    #[test]
     fn the_confirm_starts_on_cancel_and_enter_cancels() {
         let (mut p, mut ui) = setup();
         ui.click(k_profile(), &mut p);
@@ -2503,5 +2593,131 @@ mod profile_dialog_tests {
                 colour: "#f7b27f".into()
             }]
         );
+    }
+}
+
+/// BER-7: the notices sit at the lower right, close on a press and hold
+/// their time while the pointer is over them; the home page's sites can be
+/// turned off.
+mod notices_and_home_sites {
+    use super::*;
+    use crate::ui::{home, k_notice, k_notice_close};
+    use berilo_core::{Bookmarks, History, HistoryEntry};
+
+    fn home_profile() -> (Profile, Ui) {
+        let mut p = profile(1);
+        p.spaces[0].tabs[0].url = "about:blank".to_owned();
+        let mut ui = Ui::new(&p);
+        ui.note_active(&p, Some(p.spaces[0].tabs[0].id));
+        ui.set_library(History::default(), Bookmarks::default());
+        ui.note_visit(HistoryEntry::new(1, "https://a.example/x", "a"));
+        (p, ui)
+    }
+
+    #[test]
+    fn a_press_on_a_notice_or_its_close_button_sends_it_away() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        for key in [k_notice(), k_notice_close()] {
+            ui.set_slept(vec![TabId(10)], Instant::now());
+            assert!(has_key(&window_of(&ui, &p), key));
+            assert!(ui.click(key, &mut p).is_empty());
+            assert!(ui.slept().is_none() && !has_key(&window_of(&ui, &p), key));
+            ui.profile_notice("hecho".into());
+            ui.click(key, &mut p);
+            assert!(ui.notice().is_none());
+        }
+        let (mut p, mut ui) = home_profile();
+        for key in [home::k_notice(), home::k_notice_close()] {
+            ui.click(home::k_hide(0), &mut p);
+            assert!(has_key(&window_of(&ui, &p), home::k_notice_close()));
+            ui.click(key, &mut p);
+            assert!(!has_key(&window_of(&ui, &p), home::k_notice()));
+            // Closing is not undoing: the site stays hidden.
+            assert_eq!(p.settings.home_hidden, ["a.example"]);
+            p.settings.home_hidden.clear();
+        }
+    }
+
+    #[test]
+    fn a_notice_sits_at_the_window_s_lower_right() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_slept(vec![TabId(10)], Instant::now());
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let r = rect_of(&tree, k_notice());
+        assert!(
+            (r.x + r.w - (SIZE.0 - window::NOTICE_MARGIN)).abs() < 0.5,
+            "{r:?}"
+        );
+        assert!(
+            (r.y + r.h - (SIZE.1 - window::NOTICE_MARGIN)).abs() < 0.5,
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn the_pointer_over_a_notice_holds_its_time() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        let start = Instant::now();
+        ui.set_slept(vec![TabId(10)], start);
+        ui.event(&UiEvent::HoverChanged(k_notice(), true), &mut p);
+        assert!(
+            !ui.tick(start + 3 * UNDO_WINDOW),
+            "ran out under the pointer"
+        );
+        assert!(ui.slept().is_some());
+        ui.event(&UiEvent::HoverChanged(k_notice(), false), &mut p);
+        let left = Instant::now();
+        // Its time starts again in full once the pointer leaves.
+        assert!(!ui.tick(left + UNDO_WINDOW / 2));
+        assert!(ui.tick(left + UNDO_WINDOW));
+    }
+
+    #[test]
+    fn a_notice_gone_under_the_pointer_does_not_hold_the_next_one() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        let start = Instant::now();
+        ui.set_slept(vec![TabId(10)], start);
+        ui.event(&UiEvent::HoverChanged(k_notice(), true), &mut p);
+        // Gone without a hover change, as when the window switches profile.
+        ui.set_slept(Vec::new(), start);
+        ui.tick(start);
+        ui.profile_notice("hecho".into());
+        assert!(
+            ui.tick(Instant::now() + UNDO_WINDOW),
+            "the hold outlived its notice"
+        );
+    }
+
+    #[test]
+    fn turning_the_sites_off_leaves_home_with_its_search_field_alone() -> Result<(), String> {
+        let (mut p, mut ui) = home_profile();
+        assert!(has_key(&window_of(&ui, &p), home::k_site(0)));
+        p.settings.home_hidden.push("b.example".into());
+        ui.toggle_settings();
+        let restore_live = |ui: &Ui, p: &Profile| -> Result<bool, String> {
+            Ok(find(&window_of(ui, p), home::k_restore())
+                .ok_or("no button")?
+                .interactive)
+        };
+        assert!(restore_live(&ui, &p)?);
+        ui.click(home::k_sites_switch(), &mut p);
+        assert!(p.settings.hide_home_sites);
+        assert!(
+            !restore_live(&ui, &p)?,
+            "restore stays live with the sites off"
+        );
+        ui.toggle_settings();
+        let view = window_of(&ui, &p);
+        assert!(has_key(&view, home::k_search()));
+        assert!(!has_key(&view, home::k_site(0)));
+        assert!(!texts_of(&view).contains(&copy::HOME_EMPTY_TITLE.to_owned()));
+        assert!(ui.sites(&p).is_empty());
+        ui.click(home::k_sites_switch(), &mut p);
+        assert!(!p.settings.hide_home_sites);
+        Ok(())
     }
 }

@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use berilo_core::{home::Site, Profile};
 use celestina_app::{
-    controls::{button, icon_button, ButtonKind, Label},
+    controls::{button, check_capsule, icon_button, ButtonKind, Label},
     Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -12,7 +12,7 @@ use celestina_ui::{view, ListKey, UiEvent, View};
 
 use super::{
     address,
-    window::{page_inset, undo_notice, NOTICE_FROM_BOTTOM},
+    window::{notice_card, page_inset, NOTICE_LIFT},
     Effect, Ui, PROFILE_LINE, UNDO_WINDOW,
 };
 use super::{centred, glyph, line, text_style};
@@ -48,8 +48,6 @@ const SKELETON_BAR: (f32, f32) = (64.0, 10.0);
 const SKELETON_OPACITY: f32 = 0.67;
 const EMPTY_WIDTH: f32 = 360.0;
 const EMPTY_ICON: f32 = 32.0;
-/// A notice's height and the gap above the one under it.
-const NOTICE_LIFT: f32 = 52.0;
 /// Sites shown (two rows of four).
 pub const MAX_SITES: usize = 8;
 
@@ -64,6 +62,15 @@ pub fn k_hide(i: usize) -> Key {
 }
 pub fn k_undo() -> Key {
     Key::named("home-undo")
+}
+pub fn k_notice() -> Key {
+    Key::named("home-notice")
+}
+pub fn k_notice_close() -> Key {
+    Key::named("home-notice-close")
+}
+pub fn k_sites_switch() -> Key {
+    Key::named("settings-home-sites")
 }
 pub fn k_restore() -> Key {
     Key::named("settings-home-restore")
@@ -93,6 +100,14 @@ struct Removed {
     at: Instant,
 }
 
+impl State {
+    /// The removal notice and the focus hand-off belong to the profile left.
+    pub(crate) fn forget_removed(&mut self) {
+        self.removed = None;
+        self.arriving = None;
+    }
+}
+
 impl Ui {
     /// Whether home covers the page area: the front tab is blank and the settings are closed.
     pub fn is_home(&self, profile: &Profile) -> bool {
@@ -111,6 +126,9 @@ impl Ui {
 
     /// The tiles of `profile`'s home.
     pub(crate) fn sites(&self, profile: &Profile) -> Vec<Site> {
+        if profile.settings.hide_home_sites {
+            return Vec::new();
+        }
         let pinned: Vec<&str> = profile.pinned.iter().map(|t| t.url.as_str()).collect();
         let template = self.address.engine.template.replace("{}", "");
         let engine_host = url::Url::parse(&template)
@@ -163,6 +181,16 @@ impl Ui {
         }
         if key == k_undo() {
             return Some(self.unhide(profile));
+        }
+        if key == k_notice() || key == k_notice_close() {
+            self.home.removed = None;
+            self.notice_held = false;
+            return Some(Vec::new());
+        }
+        if key == k_sites_switch() {
+            let off = &mut profile.settings.hide_home_sites;
+            *off = !*off;
+            return Some(Vec::new());
         }
         if key == k_restore() {
             profile.settings.home_hidden.clear();
@@ -249,7 +277,18 @@ impl Ui {
         });
     }
 
+    pub(super) fn home_notice_shown(&self) -> bool {
+        self.home.removed.is_some()
+    }
+
+    pub(super) fn home_notice_restart(&mut self, now: Instant) {
+        if let Some(removed) = &mut self.home.removed {
+            removed.at = now;
+        }
+    }
+
     fn unhide(&mut self, profile: &mut Profile) -> Vec<Effect> {
+        self.notice_held = false;
         if let Some(removed) = self.home.removed.take() {
             profile.settings.home_hidden.retain(|h| *h != removed.host);
         }
@@ -461,6 +500,9 @@ pub fn page(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
         .gap(SECTION_GAP)
         .child(view::row(Key::named("home-top")).height(TOP - SECTION_GAP))
         .child(search(ui, width, cx));
+    if profile.settings.hide_home_sites {
+        return Some(col);
+    }
     if !ui.home.loaded {
         col = col.child(grid((0..MAX_SITES).map(skeleton).collect()));
         return Some(col);
@@ -485,28 +527,40 @@ pub fn page(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
     )
 }
 
-/// The "removed from home" notice with its undo, at the lower left for 5 s.
+/// The "removed from home" notice with its undo, at the lower right for 5 s.
 pub fn notice(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     ui.home.removed.as_ref()?;
     // Over the sleep notice's place when both show.
     let lift = if ui.slept.is_some() { NOTICE_LIFT } else { 0.0 };
-    Some(undo_notice(
-        Key::named("home-notice"),
+    Some(notice_card(
+        k_notice(),
+        k_notice_close(),
         "go-home",
         copy::HOME_REMOVED,
-        k_undo(),
-        cx.size.1 - NOTICE_FROM_BOTTOM - lift,
+        Some(k_undo()),
+        lift,
         cx,
     ))
 }
 
+/// The check that shows or hides the most visited sites.
+pub fn sites_switch(profile: &Profile, cx: &ViewCx<'_>) -> View {
+    check_capsule(
+        k_sites_switch(),
+        !profile.settings.hide_home_sites,
+        true,
+        cx,
+    )
+}
+
 /// The settings row that brings back every hidden site.
-pub fn restore_button(hidden: usize, cx: &ViewCx<'_>) -> View {
+pub fn restore_button(profile: &Profile, cx: &ViewCx<'_>) -> View {
+    let s = &profile.settings;
     button(
         k_restore(),
         copy::HOME_RESTORE,
         ButtonKind::Normal,
-        hidden > 0,
+        !s.hide_home_sites && !s.home_hidden.is_empty(),
         cx,
     )
 }

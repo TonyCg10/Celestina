@@ -1,0 +1,39 @@
+# BER-7 exact change inventory
+
+Base revision	1bdc741c5cbf3d322e67f9eba28d7dd1a7331593
+Pathspec	berilo/STATUS.md
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/src/copy.rs
+Pathspec	berilo/src/ui/address.rs
+Pathspec	berilo/src/ui/favicons.rs
+Pathspec	berilo/src/ui/home.rs
+Pathspec	berilo/src/ui/mod.rs
+Pathspec	berilo/src/ui/profile_menu.rs
+Pathspec	berilo/src/ui/settings/general.rs
+Pathspec	berilo/src/ui/tests.rs
+Pathspec	berilo/src/ui/window.rs
+Pathspec	berilo/src/window/profiles.rs
+Pathspec	celestina-rs/crates/berilo-core/src/profile.rs
+Pathspec	docs/evidence/2026-12-25-ber-7.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-7.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	1	44969288b7dd2eb2eddf301d1b803c7dac57883a75a230e97c27304ffc26364e	berilo/STATUS.md
+67	0	9c3e7b4d6a908590505ad897acb518eb8b67ed0ae804760e0e3b9b3643ee882e	berilo/VALIDATION.md
+5	1	07a0a3c4a63181b28e5907b30a97e92c8a045e998c7bc81df0c0b5b7fec642a6	berilo/src/copy.rs
+9	0	45b95afa711a319bf7dfb19a39439b10c06eeb13a0486c11d948b8312816999e	berilo/src/ui/address.rs
+12	6	fd0f1471a4c356c76395ddf738979e9a1d1c4dd6e8fafd0f59c29858abbd7cc8	berilo/src/ui/favicons.rs
+65	11	92bb3777a9b9d60d662d058bb405d7e95bdd3ff626e8719b0805b61e793fa2c2	berilo/src/ui/home.rs
+61	4	0a36d49b5ba526ccdbeaecada4ca22f012e40fa6d6c0d1eac3ab34c27c6824f3	berilo/src/ui/mod.rs
+13	1	0298d465c80b2d8d26b4aaba9473db0438f2761b8300dfe8459e5d8d35f59d5a	berilo/src/ui/profile_menu.rs
+15	8	4c8ffb245297f18fb429557d2f8e5aaca35d990637dc53f82f7f93770d8a47c9	berilo/src/ui/settings/general.rs
+216	0	b43663601065951b31c7c3dd70d59bb53a9266c4a342432619acf5a701960b3e	berilo/src/ui/tests.rs
+51	44	e13e75d7507edb4245da80b116c34819aa696603327ad125cfb52fc57bfc77b6	berilo/src/ui/window.rs
+4	0	5ec47873bbd2075931eea67eded06fb474a93092aed1fe7fcb9f4c490de8d350	berilo/src/window/profiles.rs
+18	0	412b7397828c5c1eb796c037a1052a098eea8719c9bf022805f4f57eed508638	celestina-rs/crates/berilo-core/src/profile.rs
+81	0	668a9d578bbbd7162d928f39bac64f28143f604247692184a00ae5d645189984	docs/evidence/2026-12-25-ber-7.md
+39	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-7.numstat.tsv
+1	0	018388267090226126fec125e39fabf37d2b481059645e1b0310189fae3a9a09	docs/plans/active/2026-11-25-cel-tracks-docs.md

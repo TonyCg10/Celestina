@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use berilo_core::{Profile, ProfileId, SidebarLayout, SpaceId, TabId};
+use berilo_core::{HistoryEntry, Profile, ProfileId, SidebarLayout, SpaceId, TabId};
 use celestina_app::{
     controls::{icon_button, Label},
     Key, ViewCx,
@@ -45,6 +45,8 @@ pub struct ProfileState {
     pub tab: Option<TabId>,
     pub layout: SidebarLayout,
     pub remembered: HashMap<SpaceId, TabId>,
+    /// The pages visited this run, which home and the address rank.
+    pub visited: Vec<HistoryEntry>,
 }
 
 impl Ui {
@@ -59,6 +61,7 @@ impl Ui {
     /// Leaves `from` for `to`: `from`'s space, tab, compact mode and
     /// per-space tabs are kept for when it comes back.
     pub fn switch_profile(&mut self, from: &Profile, to: ProfileId) -> Vec<Effect> {
+        let visited = self.take_visits();
         self.saved.insert(
             from.id.clone(),
             ProfileState {
@@ -66,8 +69,12 @@ impl Ui {
                 tab: self.active,
                 layout: self.layout(),
                 remembered: std::mem::take(&mut self.remembered),
+                visited,
             },
         );
+        self.leaving = Some(from.id.clone());
+        self.home.forget_removed();
+        self.slept = None;
         self.popover = None;
         self.dialog = None;
         self.profile_dialog = None;
@@ -78,10 +85,15 @@ impl Ui {
 
     /// `profile` is on screen: it takes up the state it left, or starts fresh.
     pub fn adopt_profile(&mut self, profile: &Profile) -> Vec<Effect> {
+        // The icons of the profile left go: its tabs' ids repeat in this one.
+        if self.leaving.take().is_some_and(|left| left != profile.id) {
+            self.favicons.clear();
+        }
         self.current = profile.id.clone();
         let state = self.saved.remove(&profile.id).unwrap_or_default();
         self.set_layout(state.layout);
         self.remembered = state.remembered;
+        self.restore_visits(state.visited);
         self.space = state
             .space
             .filter(|s| profile.space(*s).is_some())

@@ -119,6 +119,10 @@ impl<E: Host> Browser<E> {
             self.load_profile_files();
         }
         self.apply_settings(self.settings.clone(), false);
+        // The downloads panel shows the new profile's guard; a package
+        // staged for the profile left is not installed into this one.
+        self.sync_downloads();
+        self.pkg_pending = None;
         self.refresh_profiles();
         self.ui.adopt_profile(&self.profile)
     }

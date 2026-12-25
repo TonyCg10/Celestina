@@ -339,6 +339,73 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-5](../docs/evidence/2026-12-24-ber-5.md)
 
+### VAL-BER-7-1 — Profiles kept apart in one window
+
+- **Status:** pending
+- **Related implementation:** BER-7
+- **Requires:** two profiles
+- **Procedure:** in profile A visit two sites; switch the same window to
+  profile B from the picker; look at Inicio, type in the address bar, open
+  the downloads panel; switch back to A.
+- **Pass condition:** B's Inicio and suggestions show none of A's sites, its
+  tabs show no icon of A's, its downloads panel lists only B's; back in A,
+  its sites are there again.
+- **Result:** not run
+- **Evidence:** [BER-7](../docs/evidence/2026-12-25-ber-7.md)
+
+### VAL-BER-7-2 — Notice at the lower right
+
+- **Status:** pending
+- **Related implementation:** BER-7
+- **Requires:** VAL-BER-6-1
+- **Procedure:** remove a site from Inicio with its ×; then remove another and
+  press the notice's ×; then another, keep the pointer on the notice for
+  10 s and move it away.
+- **Pass condition:** the notice shows at the lower right on the window's
+  glass, not over the sidebar; a press on it or on its × closes it and the site
+  stays removed; under the pointer it stays, and it goes 5 s after the pointer
+  leaves; `"Deshacer"` brings the site back.
+- **Result:** not run
+- **Evidence:** [BER-7](../docs/evidence/2026-12-25-ber-7.md)
+
+### VAL-BER-7-3 — Berilo's panels on the suite's glass
+
+- **Status:** pending
+- **Related implementation:** BER-7
+- **Requires:** a white page in the front tab
+- **Procedure:** open the profile picker, the spaces list, the address
+  suggestions and the downloads panel over a white page.
+- **Pass condition:** each shows the dark tinted glass of Siderita's in-window
+  cards, the page blurred behind and its text readable, not a whitish frost.
+- **Result:** not run
+- **Evidence:** [BER-7](../docs/evidence/2026-12-25-ber-7.md)
+
+### VAL-BER-7-4 — Turning off the home sites
+
+- **Status:** pending
+- **Related implementation:** BER-7
+- **Requires:** VAL-BER-6-1
+- **Procedure:** in the settings, General, the home group: clear the
+  check that shows the most visited sites; open a new tab; switch profile; set
+  it again.
+- **Pass condition:** with the check clear, Inicio shows the search field alone
+  and `"Restablecer"` is dimmed; the other profile keeps its own choice; with it
+  set the sites come back.
+- **Result:** not run
+- **Evidence:** [BER-7](../docs/evidence/2026-12-25-ber-7.md)
+
+### VAL-BER-7-5 — Dialog name field and home icon
+
+- **Status:** pending
+- **Related implementation:** BER-7
+- **Requires:** none
+- **Procedure:** open `"Nuevo perfil"` and click inside the name field; on a tab
+  with a site's icon press the home button.
+- **Pass condition:** the dialog stays open with the caret in the field; the tab
+  shows the house, not the site's icon.
+- **Result:** not run
+- **Evidence:** [BER-7](../docs/evidence/2026-12-25-ber-7.md)
+
 ## Closed results
 
 None yet.

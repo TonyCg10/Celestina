@@ -155,6 +155,9 @@ pub fn k_undo() -> Key {
 pub fn k_notice() -> Key {
     Key::named("undo-notice")
 }
+pub fn k_notice_close() -> Key {
+    Key::named("notice-close")
+}
 pub fn k_sidebar() -> Key {
     Key::named("sidebar")
 }
@@ -360,6 +363,10 @@ pub struct Ui {
     pub(crate) import: Option<import::ImportCard>,
     pub(crate) settings: settings::State,
     pub(crate) slept: Option<Slept>,
+    /// The profile `switch_profile` left, until the next `adopt_profile`.
+    pub(crate) leaving: Option<berilo_core::ProfileId>,
+    /// The pointer is over a notice: none of them runs out meanwhile.
+    pub(crate) notice_held: bool,
     pub(crate) press: Option<Press>,
     pub(crate) press_origin: Option<(f32, f32)>,
     pub(crate) hover: Option<Key>,
@@ -394,6 +401,8 @@ impl Ui {
             import: None,
             settings: settings::State::default(),
             slept: None,
+            notice_held: false,
+            leaving: None,
             press: None,
             press_origin: None,
             hover: None,
@@ -512,6 +521,12 @@ impl Ui {
 
     /// Drops the undo notice once its time is up; true when the view changed.
     pub fn tick(&mut self, now: Instant) -> bool {
+        // A notice that went under the pointer sends no hover change.
+        let shown = self.notice.is_some() || self.slept.is_some() || self.home_notice_shown();
+        self.notice_held &= shown;
+        if self.notice_held {
+            return false;
+        }
         if self
             .notice
             .as_ref()
@@ -529,6 +544,22 @@ impl Ui {
             return true;
         }
         self.home_tick(now)
+    }
+
+    /// The pointer came over a notice (or left it): their time stops, and
+    /// starts again in full once it leaves.
+    pub(crate) fn hold_notices(&mut self, over: bool, now: Instant) {
+        self.notice_held = over;
+        if over {
+            return;
+        }
+        if let Some((_, at)) = &mut self.notice {
+            *at = now;
+        }
+        if let Some(slept) = &mut self.slept {
+            slept.at = now;
+        }
+        self.home_notice_restart(now);
     }
 
     pub fn set_slept(&mut self, tabs: Vec<TabId>, now: Instant) {
@@ -728,6 +759,7 @@ impl Ui {
     }
 
     pub fn undo_sleep(&mut self) -> Vec<Effect> {
+        self.notice_held = false;
         match self.slept.take() {
             Some(s) => vec![Effect::Wake(s.tabs)],
             None => Vec::new(),
@@ -838,6 +870,12 @@ impl Ui {
         }
         if key == k_undo() {
             return self.undo_sleep();
+        }
+        if key == k_notice() || key == k_notice_close() {
+            self.notice = None;
+            self.slept = None;
+            self.notice_held = false;
+            return Vec::new();
         }
         if key == k_settings() {
             return self.toggle_settings();
@@ -1117,6 +1155,12 @@ impl Ui {
             {
                 Vec::new()
             }
+            UiEvent::HoverChanged(key, over) if is_notice_key(*key) => {
+                self.hold_notices(*over, Instant::now());
+                Vec::new()
+            }
+            // A press in a dialog's name field only places the caret; Enter submits.
+            UiEvent::Click(key) if *key == k_dialog_name() => Vec::new(),
             UiEvent::Click(key) | UiEvent::Activate(key) => self.click(*key, profile),
             UiEvent::Pointer(key, p) => match resize::grip_of(*key) {
                 Some(grip) => self.resize_pointer(grip, *key, p),
@@ -1266,11 +1310,24 @@ pub fn centred(mut node: View) -> View {
     node
 }
 
-/// A card over the window's own content: the card fill, the floating edge
-/// and the window blurred behind it (not a compositor plate, which sees
-/// only what lies behind the window).
+/// The keys of a notice and of what it holds, whose hover holds its time.
+fn is_notice_key(key: Key) -> bool {
+    [
+        k_notice(),
+        k_notice_close(),
+        k_undo(),
+        home::k_notice(),
+        home::k_notice_close(),
+        home::k_undo(),
+    ]
+    .contains(&key)
+}
+
+/// A card over the window's own content on the suite's in-window glass:
+/// the glass tint and the floating edge over the window blurred behind it
+/// (not a compositor plate, which sees only what lies behind the window).
 pub fn floating_card(node: View) -> View {
-    node.fill(Role::Card)
+    node.fill(Role::GlassTint)
         .stroke(Role::HairlineFloating)
         .frosted()
 }

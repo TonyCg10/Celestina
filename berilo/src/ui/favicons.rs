@@ -30,6 +30,13 @@ impl Favicons {
         self.dropped.extend(self.shown.remove(&tab));
     }
 
+    /// Every icon goes: the window shows another profile.
+    pub fn clear(&mut self) {
+        self.arrived.clear();
+        self.dropped
+            .extend(self.shown.drain().map(|(_, image)| image));
+    }
+
     pub fn of(&self, tab: TabId) -> Option<ImageHandle> {
         self.shown.get(&tab).copied()
     }
@@ -70,13 +77,12 @@ pub const TILE_FAVICON: f32 = 20.0;
 /// (a quarter of the side), or while it has none the home glyph for a
 /// `blank` tab and the globe for any other.
 pub fn tab_icon(ui: &Ui, key: Key, tab: TabId, blank: bool, side: f32) -> View {
+    // Home keeps no page icon: the one of the page before it may linger.
+    if blank {
+        return glyph(key, "go-home", ICON_SIZE, Role::TextLo);
+    }
     match ui.favicons.of(tab) {
         Some(icon) => view::picture(key, icon.id, icon.size, side / 4.0).size(side, side),
-        None => glyph(
-            key,
-            if blank { "go-home" } else { "globe" },
-            ICON_SIZE,
-            Role::TextLo,
-        ),
+        None => glyph(key, "globe", ICON_SIZE, Role::TextLo),
     }
 }

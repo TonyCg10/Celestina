@@ -127,6 +127,15 @@ impl Ui {
         self.rerank_home();
     }
 
+    pub(super) fn take_visits(&mut self) -> Vec<HistoryEntry> {
+        std::mem::take(&mut self.address.visited)
+    }
+
+    pub(super) fn restore_visits(&mut self, visited: Vec<HistoryEntry>) {
+        self.address.visited = visited;
+        self.rerank_home();
+    }
+
     pub fn library(&self) -> (&History, &Bookmarks) {
         (&self.address.history, &self.address.bookmarks)
     }

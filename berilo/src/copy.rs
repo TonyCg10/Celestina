@@ -29,6 +29,7 @@ pub const NEW_SPACE: &str = "Nuevo espacio";
 /// The name of the space a profile starts with, and of any saved without one.
 pub const DEFAULT_SPACE: &str = "Predeterminado";
 pub const UNDO: &str = "Deshacer";
+pub const NOTICE_CLOSE: &str = "Cerrar aviso";
 pub const EMPTY_SPACE: &str = "Espacio vacío";
 
 pub const SPACE_SLEEP: &str = "Dormir";
@@ -530,5 +531,8 @@ pub const HOME_REMOVE: &str = "Quitar de Inicio";
 pub const HOME_REMOVED: &str = "Quitado de Inicio";
 pub const HOME_EMPTY_TITLE: &str = "Todavía no hay sitios aquí";
 pub const HOME_EMPTY_HINT: &str = "Los que más visites con este perfil aparecerán en Inicio. Las pestañas fijadas no salen, porque ya las tienes en la barra.";
-pub const HOME_HIDDEN_ROW: &str = "Sitios quitados de Inicio";
 pub const HOME_RESTORE: &str = "Restablecer";
+pub const SET_HOME_GROUP: &str = "Inicio";
+pub const SET_HOME_SITES: &str = "Mostrar los sitios más visitados";
+pub const SET_HOME_SITES_NOTE: &str =
+    "Solo en este perfil. «Restablecer» devuelve los que quitaste.";

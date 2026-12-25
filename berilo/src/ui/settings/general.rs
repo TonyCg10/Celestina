@@ -1,4 +1,4 @@
-//! Ajustes > General: search engine, tab sleep, downloads, default browser and the engine-age notice.
+//! Ajustes > General: search engine, tab sleep, the home page's sites, downloads, default browser and the engine-age notice.
 
 use berilo_core::omnibox::ENGINES;
 use celestina_app::{
@@ -82,16 +82,17 @@ pub fn view(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> View {
         vec![segmented(k_sleep(), &labels, chosen, cx)],
         cx,
     );
+    // One row, so General still fits the smallest window without a scroll.
     let home = info_row(
         "settings-home-row",
         Some("go-home"),
-        copy::HOME_HIDDEN_ROW,
-        None,
+        copy::SET_HOME_SITES,
+        Some(copy::SET_HOME_SITES_NOTE),
         Role::TextHi,
-        vec![crate::ui::home::restore_button(
-            profile.settings.home_hidden.len(),
-            cx,
-        )],
+        vec![
+            crate::ui::home::restore_button(profile, cx),
+            crate::ui::home::sites_switch(profile, cx),
+        ],
         cx,
     );
     let downloads = vec![
@@ -152,7 +153,13 @@ pub fn view(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> View {
         .child(group(
             "settings-group-tabs",
             copy::SET_TABS_GROUP,
-            vec![sleep, home],
+            vec![sleep],
+            cx,
+        ))
+        .child(group(
+            "settings-group-home",
+            copy::SET_HOME_GROUP,
+            vec![home],
             cx,
         ))
         .child(group(

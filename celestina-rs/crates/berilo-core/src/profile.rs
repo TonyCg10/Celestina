@@ -33,6 +33,9 @@ pub struct Settings {
     /// Hosts the user removed from the start page.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_hidden: Vec<String>,
+    /// The start page shows the search field alone, no sites.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_home_sites: bool,
     /// Keys this build does not know, written back untouched.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -50,6 +53,7 @@ impl Default for Settings {
             download_folder: None,
             packages_enabled: false,
             home_hidden: Vec::new(),
+            hide_home_sites: false,
             extra: serde_json::Map::new(),
         }
     }
@@ -366,5 +370,19 @@ mod tests {
     fn empty_home_hidden_is_not_written() {
         let text = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert!(!text.contains("home_hidden"));
+        assert!(!text.contains("hide_home_sites"));
+    }
+
+    #[test]
+    fn hidden_home_sites_round_trip_and_old_files_show_them() {
+        let old: Settings = serde_json::from_str("{}").unwrap_or_default();
+        assert!(!old.hide_home_sites);
+        let s = Settings {
+            hide_home_sites: true,
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&s).unwrap_or_default();
+        let back: Settings = serde_json::from_str(&text).unwrap_or_default();
+        assert!(back.hide_home_sites);
     }
 }
