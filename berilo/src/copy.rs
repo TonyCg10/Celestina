@@ -26,6 +26,8 @@ pub const SLEEP_SPACE: &str = "Dormir el espacio";
 pub const DOWNLOADS: &str = "Descargas";
 pub const SETTINGS: &str = "Ajustes";
 pub const NEW_SPACE: &str = "Nuevo espacio";
+/// The name of the space a profile starts with, and of any saved without one.
+pub const DEFAULT_SPACE: &str = "Predeterminado";
 pub const UNDO: &str = "Deshacer";
 pub const EMPTY_SPACE: &str = "Espacio vacío";
 

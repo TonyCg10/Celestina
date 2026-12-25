@@ -165,13 +165,8 @@ wrap_download_handler! {
 
 /// The page's accept list: MIME types and extensions, as hints.
 fn accepts(list: Option<&mut CefStringList>) -> Vec<String> {
-    let Some(list) = list else { return Vec::new() };
-    // A borrowed view of CEF's list: iterating it copies the strings and
-    // dropping it frees nothing.
-    let raw: *mut sys::_cef_string_list_t = list.into();
-    CefStringList::from(raw)
+    super::strings(list, 64)
         .into_iter()
-        .take(64)
         .map(|s| s.chars().take(64).collect())
         .collect()
 }

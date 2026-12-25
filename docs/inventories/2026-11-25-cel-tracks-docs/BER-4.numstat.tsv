@@ -1,0 +1,43 @@
+# BER-4 exact change inventory
+
+Base revision	ad5e6d359443fdb61d0149eba09870cfed2dc4a6
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/engine/src/cef/client.rs
+Pathspec	berilo/engine/src/cef/downloads.rs
+Pathspec	berilo/engine/src/cef/mod.rs
+Pathspec	berilo/engine/src/cef/page_script.rs
+Pathspec	berilo/engine/src/cef/requests.rs
+Pathspec	berilo/engine/tests/cef_harness.rs
+Pathspec	berilo/src/copy.rs
+Pathspec	berilo/src/page_input.rs
+Pathspec	berilo/src/session_io.rs
+Pathspec	berilo/src/window.rs
+Pathspec	celestina/crates/celestina-app-kit/src/window.rs
+Pathspec	celestina/crates/celestina-app/src/host/area.rs
+Pathspec	celestina/crates/celestina-app/src/host/area_tests.rs
+Pathspec	docs/evidence/2026-12-24-ber-4.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/traps.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+37	0	e7ee8a64cf73a72df476888c2d1bf4b9806f6dd90f7aacd5fbb60729ea8b1551	berilo/VALIDATION.md
+29	6	97e88a41211da8fc1f4912cd3953058acee5219de9c00fd126c20b398a8f9d77	berilo/engine/src/cef/client.rs
+1	6	3e7783ceaf019fad1d8215fc20d29543f5af31cd90d504fec95ea322924a65ee	berilo/engine/src/cef/downloads.rs
+10	0	56be3415d4b65a3a009d285c4b4318c3161edb277d78588438c7cbb237898113	berilo/engine/src/cef/mod.rs
+10	5	b3676dd7e43a82caf53a03aec3f6d10e42172b7847a9ef8c30225880753e860e	berilo/engine/src/cef/page_script.rs
+11	4	cf72e2449d139186d61f92f81a13dff49a86098e98918054110fcfacbe5cd45c	berilo/engine/src/cef/requests.rs
+33	0	c810e4a27c4c4328d1a44215773f1cbe311ac3b79725686b8bedd1f01c04b450	berilo/engine/tests/cef_harness.rs
+2	0	ef7274b8b5b639efa137d828f5380cc3fece4f06a54207ed22719fc59123d674	berilo/src/copy.rs
+74	13	cbee5687a2fdc24822ee7b831074fa0c53825fb7a195bfef06312d3e006ac8f5	berilo/src/page_input.rs
+65	7	242523f0845b10a6a8fbfa1e9deae4a02f0f7b0b037104f20fd94adef1495897	berilo/src/session_io.rs
+4	4	4ffd10f7948b51a2fcfb4e1f960e05f7839eb0e4fe040afcbf3f3b966dd75882	berilo/src/window.rs
+10	2	c217a43c92dc3e09943c8c00a241d06bb6b50a801184c3568cf2572afbe12469	celestina/crates/celestina-app-kit/src/window.rs
+4	2	8d12ea78ea0ae661d8c2123b976310e6cc8e7b32842c005d7c24a493cfc9e922	celestina/crates/celestina-app/src/host/area.rs
+1	0	9fb96359c4ea4f9cb6e18cc834b7105464ef40d1e4592c1ef35b1e5559ba4920	celestina/crates/celestina-app/src/host/area_tests.rs
+105	0	794b357ec522f4f3d713c8b991082abc8f9490db06695f08e62a19a1d1746072	docs/evidence/2026-12-24-ber-4.md
+43	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-4.numstat.tsv
+1	0	2b028b4750610d9803e1a78bf560ff29488a6afa71d6d2f781d66b80741b5677	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	e2e7a139f2c3a25f2cae9c0e1381082747434bbd9aedfbf4bc42f31ce1c26d1c	docs/standards/traps.md

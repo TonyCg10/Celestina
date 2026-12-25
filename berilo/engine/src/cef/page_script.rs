@@ -104,7 +104,7 @@ pub const BRIDGE: &str = r#"(function (send) {
     };
   }
 
-  // Notifications through Berilo (the engine's own prompt is denied off-screen).
+  // Notifications through Berilo, shown as plain text (threat model 5.6).
   class BeriloNotification extends EventTarget {
     constructor(title, options) {
       super();
@@ -126,10 +126,15 @@ pub const BRIDGE: &str = r#"(function (send) {
     }
   }
   // Chromium installs secure-context interfaces after this script runs and
-  // would put its own back over a configurable property.
-  const ownNotification = () =>
-    Object.defineProperty(window, "Notification", { value: BeriloNotification, writable: true, configurable: false });
-  try { ownNotification(); } catch (e) {}
+  // would put its own back over a configurable property. In an `about:`
+  // document (an empty frame, a srcdoc) Blink may install them again on the
+  // same window, and meeting a locked property there ends the renderer, so
+  // Chromium's stays; the engine never grants its permission.
+  if (location.protocol !== "about:") {
+    try {
+      Object.defineProperty(window, "Notification", { value: BeriloNotification, writable: true, configurable: false });
+    } catch (e) {}
+  }
 
   // Screen share through Berilo (6.4): every check is native; frames come
   // from Berilo's capture into a canvas track.

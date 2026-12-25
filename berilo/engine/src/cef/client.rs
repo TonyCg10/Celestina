@@ -295,6 +295,13 @@ wrap_download_image_callback! {
     }
 }
 
+/// The first http(s) address among a page's icons.
+fn favicon_url(icon_urls: Option<&mut CefStringList>) -> Option<String> {
+    super::strings(icon_urls, 32)
+        .into_iter()
+        .find(|url| url.starts_with("https://") || url.starts_with("http://"))
+}
+
 wrap_display_handler! {
     pub struct Display;
 
@@ -322,12 +329,7 @@ wrap_display_handler! {
         /// bitmap (4.4); a later change replaces it.
         fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
             let Some(browser) = browser else { return };
-            let Some(url) = icon_urls
-                .map(|list| list.clone())
-                .into_iter()
-                .flatten()
-                .find(|url| url.starts_with("https://") || url.starts_with("http://"))
-            else {
+            let Some(url) = favicon_url(icon_urls) else {
                 state::emit(browser.identifier(), |view| EngineEvent::FaviconGone { view });
                 return;
             };
@@ -887,4 +889,25 @@ pub fn new_client(devtools: i32) -> Client {
         super::downloads::Choosers::new(),
         Frames::new(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_web_icon_of_the_page_is_fetched() {
+        let mut list = CefStringList::new();
+        assert!(list.append("data:image/png;base64,AAAA"));
+        assert!(list.append("https://www.youtube.com/s/desktop/favicon.ico"));
+        assert!(list.append("https://www.youtube.com/favicon_32x32.png"));
+        assert_eq!(
+            favicon_url(Some(&mut list)).as_deref(),
+            Some("https://www.youtube.com/s/desktop/favicon.ico")
+        );
+        let mut none = CefStringList::new();
+        assert!(none.append("data:image/png;base64,AAAA"));
+        assert_eq!(favicon_url(Some(&mut none)), None);
+        assert_eq!(favicon_url(None), None);
+    }
 }

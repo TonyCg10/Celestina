@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use berilo_engine::{Button, Cursor, InputEvent, Mods};
 use celestina_app::{AreaInput, CursorShape, Modifiers, PointerPhase};
+use celestina_ui::scrolling::{wheel_px, WheelPace};
 
 /// Two presses closer than this in time and space make a double click.
 const MULTI_CLICK: Duration = Duration::from_millis(400);
@@ -12,13 +13,15 @@ const MULTI_CLICK_SLOP: f32 = 4.0;
 /// evdev keycodes are XKB keycodes minus this.
 const XKB_OFFSET: u32 = 8;
 
-/// The last press, for click counting.
+/// What the page's input remembers: the last press, for click counting, and
+/// the wheel's pace.
 #[derive(Debug, Default)]
-pub struct Clicks {
+pub struct PagePointer {
     last: Option<(Instant, Button, f32, f32, u8)>,
+    wheel: WheelPace,
 }
 
-impl Clicks {
+impl PagePointer {
     /// The click count of a press of `button` at `(x, y)` at `now`.
     fn press(&mut self, now: Instant, button: Button, x: f32, y: f32) -> u8 {
         let count = match self.last {
@@ -62,7 +65,7 @@ pub fn to_engine(
     ev: AreaInput,
     held: Modifiers,
     now: Instant,
-    clicks: &mut Clicks,
+    pointer: &mut PagePointer,
 ) -> Option<InputEvent> {
     let m = mods(held);
     Some(match ev {
@@ -83,9 +86,9 @@ pub fn to_engine(
         } => {
             let button = Button::from_linux(button)?;
             let count = if pressed {
-                clicks.press(now, button, x, y)
+                pointer.press(now, button, x, y)
             } else {
-                clicks.release(button)
+                pointer.release(button)
             };
             InputEvent::PointerButton {
                 x,
@@ -96,11 +99,24 @@ pub fn to_engine(
                 mods: m,
             }
         }
-        AreaInput::Wheel { dx, dy, x, y } => InputEvent::Wheel {
+        // A notch moves a page as far as the suite's lists: three rows,
+        // faster in a quick spin, but not while Ctrl zooms the page.
+        AreaInput::Wheel {
+            dx,
+            dy,
+            notches,
+            x,
+            y,
+        } => InputEvent::Wheel {
             x,
             y,
             dx,
-            dy,
+            dy: wheel_px(dy, notches)
+                * if m.ctrl {
+                    1.0
+                } else {
+                    pointer.wheel.factor(now, notches)
+                },
             mods: m,
         },
         AreaInput::Key {
@@ -146,7 +162,7 @@ mod tests {
 
     const LEFT: u32 = 0x110;
 
-    fn press(clicks: &mut Clicks, at: Instant, x: f32) -> Result<u8, String> {
+    fn press(pointer: &mut PagePointer, at: Instant, x: f32) -> Result<u8, String> {
         match to_engine(
             AreaInput::Button {
                 button: LEFT,
@@ -156,16 +172,61 @@ mod tests {
             },
             Modifiers::default(),
             at,
-            clicks,
+            pointer,
         ) {
             Some(InputEvent::PointerButton { clicks, .. }) => Ok(clicks),
             other => Err(format!("{other:?}")),
         }
     }
 
+    fn wheel(pointer: &mut PagePointer, at: Instant, dy: f32, notches: f32) -> Result<f32, String> {
+        let ev = AreaInput::Wheel {
+            dx: 0.0,
+            dy,
+            notches,
+            x: 10.0,
+            y: 10.0,
+        };
+        match to_engine(ev, Modifiers::default(), at, pointer) {
+            Some(InputEvent::Wheel { dy, .. }) => Ok(dy),
+            other => Err(format!("{other:?}")),
+        }
+    }
+
+    #[test]
+    fn a_wheel_notch_scrolls_the_suites_step() -> Result<(), Box<dyn std::error::Error>> {
+        use celestina_ui::scrolling::WHEEL_STEP;
+        let mut pointer = PagePointer::default();
+        let t = Instant::now();
+        assert_eq!(wheel(&mut pointer, t, 15.0, 1.0)?, WHEEL_STEP);
+        assert_eq!(
+            wheel(&mut pointer, t + Duration::from_secs(1), -15.0, -1.0)?,
+            -WHEEL_STEP
+        );
+        // A touchpad's px go as they are.
+        assert_eq!(
+            wheel(&mut pointer, t + Duration::from_secs(2), 7.5, 0.0)?,
+            7.5
+        );
+        // A quick spin moves further each notch.
+        let spin = t + Duration::from_secs(3);
+        let steps: Vec<f32> = (0..5)
+            .map(|i| {
+                wheel(
+                    &mut pointer,
+                    spin + Duration::from_millis(50 * i),
+                    15.0,
+                    1.0,
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        assert!(steps[4] > steps[0], "{steps:?}");
+        Ok(())
+    }
+
     #[test]
     fn presses_close_in_time_and_space_count_up() -> Result<(), Box<dyn std::error::Error>> {
-        let mut clicks = Clicks::default();
+        let mut clicks = PagePointer::default();
         let t = Instant::now();
         assert_eq!(press(&mut clicks, t, 10.0)?, 1);
         assert_eq!(press(&mut clicks, t + Duration::from_millis(200), 11.0)?, 2);
@@ -183,7 +244,7 @@ mod tests {
 
     #[test]
     fn keycode_becomes_xkb_and_text_waits() {
-        let mut clicks = Clicks::default();
+        let mut clicks = PagePointer::default();
         let key = AreaInput::Key {
             keysym: 0x61,
             code: 30,
@@ -209,7 +270,7 @@ mod tests {
 
     #[test]
     fn unknown_button_never_reaches_the_page() {
-        let mut clicks = Clicks::default();
+        let mut clicks = PagePointer::default();
         let ev = AreaInput::Button {
             button: 0x120,
             pressed: true,

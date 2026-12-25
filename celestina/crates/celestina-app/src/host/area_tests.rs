@@ -212,6 +212,7 @@ fn area_gets_pointer_in_local_coords() {
             AreaInput::Wheel {
                 dx: 0.0,
                 dy: 15.0,
+                notches: 1.0,
                 x: 20.0,
                 y: 30.0
             },

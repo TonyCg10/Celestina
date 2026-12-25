@@ -84,8 +84,16 @@ pub enum AreaInput {
         x: f32,
         y: f32,
     },
-    /// A wheel or touchpad scroll, in logical px.
-    Wheel { dx: f32, dy: f32, x: f32, y: f32 },
+    /// A wheel or touchpad scroll, in the compositor's logical px (15 a
+    /// notch under libinput). `notches` are the wheel's, signed as `dy`; 0
+    /// for a touchpad, whose px are the whole story.
+    Wheel {
+        dx: f32,
+        dy: f32,
+        notches: f32,
+        x: f32,
+        y: f32,
+    },
     /// A key of the focused area, repeats included. `keysym` is the xkb
     /// keysym, `code` the evdev keycode, `text` what the key types.
     Key {

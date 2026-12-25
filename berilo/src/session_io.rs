@@ -71,18 +71,35 @@ pub fn start(data: &Path, id: &str, urls: Vec<String>) -> Start {
     start
 }
 
+/// The colours a profile saved without one takes, by its place among the
+/// profiles: the approved previews' Personal green and Trabajo blue (token
+/// candidates). The colour draws the dot and the line at the page's edge.
+const PROFILE_COLOURS: [&str; 2] = ["#8ee0b4", "#6cabff"];
+
 pub fn from_session(session: Option<Session>, id: &str, urls: Vec<String>) -> Start {
-    let session = session.unwrap_or_default();
+    let mut session = session.unwrap_or_default();
     let window = session.windows.iter().find(|w| w.profile.0 == id).cloned();
-    let mut profile = session
-        .profiles
-        .into_iter()
-        .find(|p| p.id.0 == id)
-        .unwrap_or_else(|| Profile::new(ProfileId(id.to_owned()), id));
+    let at = session.profiles.iter().position(|p| p.id.0 == id);
+    let place = at.unwrap_or(session.profiles.len());
+    let mut profile = match at {
+        Some(i) => session.profiles.swap_remove(i),
+        None => Profile::new(ProfileId(id.to_owned()), id),
+    };
+    if profile.colour.trim().is_empty() {
+        profile.colour = PROFILE_COLOURS[place % PROFILE_COLOURS.len()].to_owned();
+    }
     if profile.spaces.is_empty() {
+        let id = SpaceId(profile.next_space_id().0);
         profile
             .spaces
-            .push(Space::new(SpaceId(profile.next_space_id().0), ""));
+            .push(Space::new(id, crate::copy::DEFAULT_SPACE));
+    }
+    for space in profile
+        .spaces
+        .iter_mut()
+        .filter(|s| s.name.trim().is_empty())
+    {
+        space.name = crate::copy::DEFAULT_SPACE.to_owned();
     }
     let wanted = window
         .as_ref()
@@ -262,6 +279,47 @@ mod tests {
         assert!(!start.first_start);
         assert_eq!(start.profile.spaces[0].tabs.len(), 1);
         assert_eq!(start.active_tab, Some(TabId(1)));
+    }
+
+    #[test]
+    fn a_space_without_a_name_takes_the_default_one() {
+        let fresh = from_session(None, "personal", Vec::new());
+        assert_eq!(fresh.profile.spaces[0].name, crate::copy::DEFAULT_SPACE);
+        let mut profile = Profile::new(ProfileId("personal".into()), "personal");
+        profile.spaces.push(Space::new(SpaceId(1), ""));
+        profile.spaces.push(Space::new(SpaceId(2), "Trabajo"));
+        let session = Session {
+            profiles: vec![profile],
+            ..Session::default()
+        };
+        let saved = from_session(Some(session), "personal", Vec::new());
+        let names: Vec<&str> = saved
+            .profile
+            .spaces
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(names, [crate::copy::DEFAULT_SPACE, "Trabajo"]);
+    }
+
+    #[test]
+    fn a_profile_without_a_colour_takes_the_previews_by_place() {
+        let fresh = from_session(None, "personal", Vec::new());
+        assert_eq!(fresh.profile.colour, PROFILE_COLOURS[0]);
+        let mut chosen = Profile::new(ProfileId("trabajo".into()), "trabajo");
+        chosen.colour = "#ff0000".into();
+        let session = Session {
+            profiles: vec![
+                Profile::new(ProfileId("personal".into()), "personal"),
+                Profile::new(ProfileId("ocio".into()), "ocio"),
+                chosen,
+            ],
+            ..Session::default()
+        };
+        let second = from_session(Some(session.clone()), "ocio", Vec::new());
+        assert_eq!(second.profile.colour, PROFILE_COLOURS[1]);
+        let kept = from_session(Some(session), "trabajo", Vec::new());
+        assert_eq!(kept.profile.colour, "#ff0000");
     }
 
     #[test]

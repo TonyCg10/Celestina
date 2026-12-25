@@ -32,7 +32,7 @@ use crate::{
     guard::{self, Guard, Loaded, ReserveJob, SheetId, SheetKind, Task},
     host::{Host, PumpClock},
     modules::dark::Dark,
-    page_input::{self, Clicks},
+    page_input::{self, PagePointer},
     prompts::{Choice, PromptKind},
     session_io,
     tabs::Lifecycle,
@@ -223,7 +223,7 @@ pub struct Browser<E: Host> {
     /// The page area was laid out with no room, logged once until it has
     /// room again.
     page_starved: bool,
-    clicks: Clicks,
+    pointer: PagePointer,
     /// The view whose cursor the window shows (under the pointer).
     hovered: Option<ViewId>,
     ui: Ui,
@@ -333,7 +333,7 @@ impl<E: Host> Browser<E> {
             clock: None,
             gl_attached: false,
             page_starved: false,
-            clicks: Clicks::default(),
+            pointer: PagePointer::default(),
             hovered: None,
         }
     }
@@ -1978,7 +1978,7 @@ impl<E: Host + 'static> App for Browser<E> {
             }
         }
         if let Some(event) =
-            page_input::to_engine(ev, cx.modifiers(), Instant::now(), &mut self.clicks)
+            page_input::to_engine(ev, cx.modifiers(), Instant::now(), &mut self.pointer)
         {
             // A press or a key is the real input that gestures count from.
             if matches!(

@@ -100,7 +100,7 @@ impl<A: App> Host<A> {
                 y,
                 horizontal,
                 vertical,
-                ..
+                notches,
             } => {
                 let Some(key) = self.layer.tree.raw_area_at(x, y, now) else {
                     return false;
@@ -109,6 +109,7 @@ impl<A: App> Host<A> {
                     let wheel = AreaInput::Wheel {
                         dx: horizontal,
                         dy: vertical,
+                        notches,
                         x: lx,
                         y: ly,
                     };
@@ -150,12 +151,13 @@ impl<A: App> Host<A> {
                 y,
                 horizontal,
                 vertical,
-                ..
+                notches,
             } => {
                 if let Some((lx, ly)) = self.area_local(key, (x, y)) {
                     let wheel = AreaInput::Wheel {
                         dx: horizontal,
                         dy: vertical,
+                        notches,
                         x: lx,
                         y: ly,
                     };

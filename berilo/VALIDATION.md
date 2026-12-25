@@ -176,6 +176,43 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-3](../docs/evidence/2026-12-24-ber-3.md)
 
+### VAL-BER-4-1 — YouTube loads and shows its icon
+
+- **Status:** pending
+- **Related implementation:** BER-4
+- **Requires:** VAL-BER-3-1
+- **Procedure:** open `https://www.youtube.com` in a new tab and wait for it
+  to load; open two more sites with icons.
+- **Pass condition:** YouTube shows its videos, not the grey skeleton, and the
+  tab has no red crash mark; each tab shows its site's icon in place of the
+  globe.
+- **Result:** not run
+- **Evidence:** [BER-4](../docs/evidence/2026-12-24-ber-4.md)
+
+### VAL-BER-4-2 — Wheel scrolling
+
+- **Status:** pending
+- **Related implementation:** BER-4
+- **Requires:** VAL-BER-3-1
+- **Procedure:** on a long page turn the wheel one notch, then spin it fast;
+  scroll with the touchpad.
+- **Pass condition:** one notch moves about three rows, as in the other apps
+  of the suite; a fast spin goes further each notch; the touchpad follows the
+  fingers as before.
+- **Result:** not run
+- **Evidence:** [BER-4](../docs/evidence/2026-12-24-ber-4.md)
+
+### VAL-BER-4-3 — Space name and profile colour
+
+- **Status:** pending
+- **Related implementation:** BER-4
+- **Requires:** VAL-BER-3-1
+- **Procedure:** start Berilo on the `personal` profile.
+- **Pass condition:** the space header reads `"Predeterminado"`; the dot by the
+  profile name and the line at the page's left edge are green, not white.
+- **Result:** not run
+- **Evidence:** [BER-4](../docs/evidence/2026-12-24-ber-4.md)
+
 ## Closed results
 
 None yet.

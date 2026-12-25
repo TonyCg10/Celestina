@@ -35,6 +35,16 @@ use crate::seam::{
     RequestId, ViewId, ViewSize,
 };
 
+/// The first `items` strings of a list CEF lends a handler. Read through a
+/// borrowed view: `CefStringList::clone` copies the opaque handle, not the
+/// list, and the copy reads as empty.
+pub(crate) fn strings(list: Option<&mut CefStringList>, items: usize) -> Vec<String> {
+    let Some(list) = list else { return Vec::new() };
+    // Dropping the view frees nothing.
+    let raw: *mut sys::_cef_string_list_t = list.into();
+    CefStringList::from(raw).into_iter().take(items).collect()
+}
+
 /// Sets one preference; one that cannot be set counts only if it already
 /// holds the value.
 fn set_preference<M: ImplPreferenceManager>(

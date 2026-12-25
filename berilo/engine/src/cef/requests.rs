@@ -27,6 +27,8 @@ pub enum Held {
 }
 
 /// Prompt kinds Berilo may ask about; every other bit denies the prompt.
+/// Notifications are not among them: a page's go through Berilo's script and
+/// reach the shell as plain text (5.6), never Chromium's own.
 const PROMPT_ASKABLE: &[(u32, PermissionKind)] = &[
     (
         sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_CAMERA_STREAM as u32,
@@ -35,10 +37,6 @@ const PROMPT_ASKABLE: &[(u32, PermissionKind)] = &[
     (
         sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_MIC_STREAM as u32,
         PermissionKind::Microphone,
-    ),
-    (
-        sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_NOTIFICATIONS as u32,
-        PermissionKind::Notifications,
     ),
     (
         sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_POINTER_LOCK as u32,
@@ -283,6 +281,15 @@ mod tests {
             prompt_kinds(4 | 4096),
             Some(vec![PermissionKind::Camera, PermissionKind::Microphone])
         );
+    }
+
+    #[test]
+    fn engine_notifications_are_never_asked() {
+        let notifications =
+            sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_NOTIFICATIONS as u32;
+        assert_eq!(prompt_kinds(notifications), None);
+        let camera = sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_CAMERA_STREAM as u32;
+        assert_eq!(prompt_kinds(notifications | camera), None);
     }
 
     #[test]

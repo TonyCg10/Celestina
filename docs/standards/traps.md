@@ -135,3 +135,13 @@ Keeping it small:
   `cx.size` and test the page's rect against the window.
 - `glass_plate()` is blurred by the compositor, which sees only what lies
   behind the window. A card over the window's own content is `frosted()`.
+
+## CEF
+
+- `CefStringList::clone` (cef-rs) copies the opaque handle, not the list:
+  the copy reads as empty and printing it crashes. Read a lent list through
+  a borrowed view, `cef::strings`.
+- Blink may install its interfaces again on an empty document's window, and
+  a property a page script made non-configurable there ends the renderer
+  (V8 `FromJust`). Lock a global only in a document that is not
+  `about:blank`.

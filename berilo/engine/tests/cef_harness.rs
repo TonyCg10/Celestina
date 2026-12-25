@@ -655,6 +655,35 @@ fn notification_through_bridge(h: &mut Harness) -> Result<(), String> {
     }
 }
 
+/// The page touches an empty frame and loads a srcdoc one, whose windows
+/// Blink may install its interfaces on again later: Berilo's script locks
+/// nothing there, as a locked `Notification` met by that install ended the
+/// renderer (V8 `FromJust`, YouTube's frames).
+const EMPTY_FRAME_PAGE: &str = "<body><script>\
+    const state = (w) => {\
+      const own = Object.getOwnPropertyDescriptor(w, 'Notification');\
+      return (own && own.configurable === false ? 'locked' : 'free') +\
+        (w.Notification && w.Notification.name === 'BeriloNotification' ? '-ours' : '-native');\
+    };\
+    const f = document.createElement('iframe');\
+    document.body.appendChild(f);\
+    const empty = state(f.contentWindow);\
+    const s = document.createElement('iframe');\
+    s.srcdoc = '<p>x</p>';\
+    s.onload = () => { document.title = 'frame:' + empty + ',' + state(s.contentWindow); };\
+    document.body.appendChild(s);\
+    </script>";
+
+/// Empty and srcdoc frames keep Chromium's `Notification`, unlocked.
+fn empty_frame_keeps_its_interfaces(h: &mut Harness) -> Result<(), String> {
+    let port = serve(EMPTY_FRAME_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    match title(h, view, "frame:", Duration::from_secs(5)).as_deref() {
+        Some("frame:free-native,free-native") => Ok(()),
+        other => Err(format!("the frames showed {other:?}")),
+    }
+}
+
 const STYLED_PAGE: &str = "<div class='ad'>x</div><script>\
     setInterval(() => { document.title = 'css:' + getComputedStyle(document.querySelector('.ad')).display; }, 100);\
     </script>";
@@ -1691,6 +1720,10 @@ fn main() -> ExitCode {
         ("bridge_reports_login_form", bridge_reports_login_form),
         ("bridge_sender_is_cef_frame", bridge_sender_is_cef_frame),
         ("notification_through_bridge", notification_through_bridge),
+        (
+            "empty_frame_keeps_its_interfaces",
+            empty_frame_keeps_its_interfaces,
+        ),
         ("cosmetic_css_applied", cosmetic_css_applied),
         ("paste_reaches_page", paste_reaches_page),
         ("share_frames_reach_page", share_frames_reach_page),
