@@ -1,12 +1,13 @@
 use std::time::{Duration, Instant};
 
-use celestina_paint::{TextStyle, Theme};
+use celestina_paint::Theme;
 use celestina_tokens::generated::control;
 use celestina_ui::{view, Interaction, Key, Tree, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{InputEvent, Modifiers};
 
 use super::*;
 use crate::controls::field::part;
+use crate::controls::testing::measure;
 use crate::controls::{
     button, check_capsule, icon_toggle, secret_text_field_of_enabled, slider, text_field,
     text_field_of, ButtonKind, Label, SliderSpec, ToggleGlyph,
@@ -22,10 +23,6 @@ const ROW_H: f32 = 40.0;
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
-}
-
-fn measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * s.chars().count() as f32, 16.0)
 }
 
 fn look(theme: &Theme, reduced_motion: bool) -> SurfaceLook<'_> {

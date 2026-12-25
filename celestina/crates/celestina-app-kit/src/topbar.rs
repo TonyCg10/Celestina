@@ -8,6 +8,7 @@ use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, LengthPercentage};
 
 use crate::nav::{self, NavMode};
+use crate::size::corner_inset;
 
 /// The inset of the application's name (or, with no list, its title) from the
 /// window margin: the preview's 12 px. Token candidate: none names it.
@@ -18,7 +19,8 @@ const TITLE_GAP: f32 = 10.0;
 
 /// The bar of the application keyed `prefix` for a window `window_width`
 /// wide: `brand` over the list (its name, shown while the list has its titles),
-/// then `title` and, when there is one, `trailing`.
+/// then `title` and, when there is one, `trailing`. What an app adds after
+/// them ends `corner_inset` from the window's edge.
 pub fn top_bar(
     theme: &Theme,
     prefix: &str,
@@ -50,6 +52,7 @@ pub fn top_bar(
         .child(name)
         .child(heading);
     bar.style.align_items = AlignItems::CENTER;
+    bar.style.padding.right = corner_end(theme);
     bar
 }
 
@@ -68,13 +71,20 @@ pub fn title_bar(theme: &Theme, prefix: &str, title: &str, trailing: Option<View
         .height(spacing::TOP_BAR_HEIGHT)
         .child(heading);
     bar.style.align_items = AlignItems::CENTER;
+    bar.style.padding.right = corner_end(theme);
     bar
+}
+
+/// A bar's right padding: its end clears the window's rounded corner.
+fn corner_end(theme: &Theme) -> LengthPercentage {
+    LengthPercentage::length(corner_inset(theme.material.radius_window))
 }
 
 /// The heading alone, `spacing::LG` after the side list: `title` at the
 /// window ladder's title size and then `trailing`. For an application whose
 /// bar also carries tools (tabs, a search field, actions) and so builds its
-/// own row; [`top_bar`] and [`title_bar`] build theirs with it.
+/// own row, which pads its right end by [`corner_inset`]; [`top_bar`] and
+/// [`title_bar`] build theirs with it.
 pub fn title(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>) -> View {
     title_at(theme, prefix, title, trailing, spacing::LG)
 }
@@ -123,7 +133,7 @@ pub fn status_line(theme: &Theme, prefix: &str, status: &str) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use celestina_ui::ViewKind;
+    use celestina_ui::{Tree, ViewKind};
 
     fn texts(view: &View, out: &mut Vec<String>) {
         if let ViewKind::Text { text, .. } = &view.kind {
@@ -143,21 +153,21 @@ mod tests {
     fn bar(width: f32, status: Option<&str>) -> View {
         let theme = Theme::dark();
         let trailing = status.map(|text| status_line(&theme, "demo", text));
-        top_bar(&theme, "demo", "Demo", "Titulo", trailing, width)
+        top_bar(&theme, "demo", "Demo", "Title", trailing, width)
     }
 
     #[test]
     fn the_bar_shows_the_name_the_title_and_the_status_in_order() {
         assert_eq!(
             texts_of(&bar(880.0, Some("Listo"))),
-            ["Demo", "Titulo", "Listo"]
+            ["Demo", "Title", "Listo"]
         );
-        assert_eq!(texts_of(&bar(880.0, None)), ["Demo", "Titulo"]);
+        assert_eq!(texts_of(&bar(880.0, None)), ["Demo", "Title"]);
     }
 
     #[test]
     fn the_rail_hides_the_name_and_keeps_the_title() {
-        assert_eq!(texts_of(&bar(622.0, None)), ["Titulo"]);
+        assert_eq!(texts_of(&bar(622.0, None)), ["Title"]);
     }
 
     #[test]
@@ -188,13 +198,13 @@ mod tests {
             (8.0 * s.chars().count() as f32, 17.0)
         });
         let id = tree
-            .node_by_key(Key::named("demo-heading-title-Titulo"))
+            .node_by_key(Key::named("demo-heading-title-Title"))
             .expect("the title is in the bar");
         assert_eq!(tree.rect(id).x, nav::width(NavMode::List) + spacing::LG);
         assert_eq!(nav::width(NavMode::List), 232.0);
-        match &title(&theme, "demo", "Titulo", None).children[0].kind {
+        match &title(&theme, "demo", "Title", None).children[0].kind {
             ViewKind::Text { text, style, .. } => {
-                assert_eq!(text, "Titulo");
+                assert_eq!(text, "Title");
                 assert_eq!(style.size, theme.type_scale.title);
                 assert_eq!(style.weight, Weight::Semibold);
             }
@@ -206,10 +216,53 @@ mod tests {
     fn the_title_bar_has_no_name_and_the_same_keys() {
         let theme = Theme::dark();
         let status = status_line(&theme, "demo", "Listo");
-        let bar = title_bar(&theme, "demo", "Titulo", Some(status));
-        assert_eq!(texts_of(&bar), ["Titulo", "Listo"]);
+        let bar = title_bar(&theme, "demo", "Title", Some(status));
+        assert_eq!(texts_of(&bar), ["Title", "Listo"]);
         assert_eq!(bar.key, Key::named("demo-topbar"));
         assert_eq!(bar.children.len(), 1);
         assert_eq!(bar.children[0].key, Key::named("demo-heading"));
+    }
+
+    /// The bar the apps build: the kit's bar, a spacer and a 32 px circle at
+    /// its right end, in a window `radius` rounded.
+    fn bar_with_end(radius: f32, width: f32) -> View {
+        let mut theme = Theme::dark();
+        theme.material.radius_window = radius;
+        let end = view::col(Key::named("end")).size(32.0, 32.0).radius(16.0);
+        title_bar(&theme, "demo", "Title", None)
+            .child(view::row(Key::named("space")).grow())
+            .child(end)
+            .width(width)
+    }
+
+    fn laid(radius: f32, width: f32, tree: &mut Tree, now: std::time::Instant) {
+        tree.apply(bar_with_end(radius, width), now);
+        tree.layout_measured((width, 80.0), |s, _, _| {
+            (8.0 * s.chars().count() as f32, 17.0)
+        });
+    }
+
+    #[test]
+    fn bar_ends_clear_the_corner_arc() {
+        let mut tree = Tree::new(false, &Theme::dark());
+        laid(48.0, 1280.0, &mut tree, std::time::Instant::now());
+        let end = tree.rect(tree.node_by_key(Key::named("end")).expect("the end"));
+        assert!(
+            crate::fit::inside_rounded(end, 16.0, (1280.0, spacing::TOP_BAR_HEIGHT), 48.0),
+            "{end:?}"
+        );
+        assert_eq!(1280.0 - (end.x + end.w), crate::size::corner_inset(48.0));
+    }
+
+    #[test]
+    fn radius_change_moves_bar_ends_without_sliding() {
+        let mut tree = Tree::new(false, &Theme::dark());
+        let now = std::time::Instant::now();
+        laid(0.0, 1280.0, &mut tree, now);
+        let end = tree.node_by_key(Key::named("end")).expect("the end");
+        let before = tree.rect(end).x;
+        laid(48.0, 1280.0, &mut tree, now);
+        assert_eq!(tree.rect(end).x, before - 6.0);
+        assert_eq!(tree.offset(end, now), (0.0, 0.0));
     }
 }

@@ -10,8 +10,8 @@ description = "The host-free parts of the suite's app toolkit (top bar, side lis
 workspace = true
 
 [features]
-# `SecretInput::type_key`, for an app's own tests; `celestina-app`'s
-# `test-support` turns it on.
+# `SecretInput::type_key` and the layout check `fit`, for an app's own tests;
+# `celestina-app`'s `test-support` turns it on.
 test-support = []
 # The picture loader (`pictures`); `celestina-app`'s `pictures` turns it on.
 pictures = ["dep:celestina-image"]

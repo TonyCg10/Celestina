@@ -696,7 +696,7 @@ impl Window {
         // move to is shown above it.
         let seen = (area.h - layout::FOOTER).max(0.0);
         let moved = if self.grid_shown() {
-            let layout = views::grid_layout(area.w);
+            let layout = views::GRID;
             let count = self.listed().len();
             self.grid
                 .key(key, layout.columns(area.w), count, seen, &layout, area.w)
@@ -827,7 +827,7 @@ impl Window {
             return Vec::new();
         }
         let area = self.layout(self.size.get()).list;
-        let layout = views::grid_layout(area.w);
+        let layout = views::GRID;
         let cols = layout.columns(area.w);
         let (_, row) = layout.cell_size(area.w);
         let listed = self.listed();

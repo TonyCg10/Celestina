@@ -265,6 +265,16 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-6](../docs/evidence/2026-12-24-ber-6.md)
 
+## VAL-BER-FIT-2 — Berilo's dialogs stay inside their card
+
+- **Status:** pending
+- **Related implementation:** `FIT-2`
+- **Requires:** none
+- **Procedure:** open Berilo's welcome dialog, the space dialog and the install-package sheet at a small and a large window
+- **Pass condition:** each dialog's content stays inside its card (540, 440 and the sheet width); the settings page does not pass the window at 720 px wide; the sidebar's bottom-left button clears the corner at radius 48
+- **Result:** not run by hand
+- **Evidence:** a screenshot of what is off, with the window size
+
 ## Closed results
 
 None yet.

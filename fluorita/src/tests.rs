@@ -109,3 +109,79 @@ fn a_second_launch_hands_its_paths_over() {
     assert!(matches!(rx.try_recv(), Ok(Message::Activate)));
     assert!(matches!(rx.try_recv(), Ok(Message::Open(got)) if got == paths(&["/tmp/a.mp4"])));
 }
+
+/// Every library state the side list reaches (pictures only, music only, both,
+/// no folder, still scanning) and both dialogs, at every window size and radius.
+#[test]
+fn every_page_fits() {
+    use std::path::Path;
+
+    use celestina_app::controls::testing::fit::{
+        check_fit, dialog, starts_at_title, FIT_RADII, FIT_SIZES,
+    };
+    use celestina_app::App;
+
+    use crate::library::Library;
+    use crate::library_tests::{app_with, both, loaded, MUSIC, PICTURES};
+
+    let mut properties = app_with(both());
+    properties.open_properties(Path::new("/mnt/pictures/a.png"));
+    let mut data = app_with(both());
+    data.open_data(Path::new("/mnt/music/one.flac"));
+    let apps = [
+        ("both", app_with(both()), false),
+        (
+            "pictures",
+            app_with(loaded(&[("/mnt/pictures", PICTURES)])),
+            false,
+        ),
+        ("music", app_with(loaded(&[("/mnt/music", MUSIC)])), false),
+        ("no folder", app_with(loaded(&[])), false),
+        ("scanning", app_with(Library::new()), false),
+        ("properties", properties, true),
+        ("file data", data, true),
+    ];
+    for (name, app, modal) in &apps {
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                let build = |theme: &Theme, size: (f32, f32)| {
+                    let tree = Tree::new(true, theme);
+                    let look = SurfaceLook {
+                        theme,
+                        size,
+                        text_scale: 1.0,
+                        reduced_motion: true,
+                    };
+                    let surface = ControlSurface::new();
+                    if *modal {
+                        let content = surface.build(&look, &tree, Instant::now(), |cx| {
+                            App::modal(app, cx).unwrap_or_else(|| {
+                                celestina_ui::view::col(celestina_ui::Key::named("none"))
+                            })
+                        });
+                        dialog(content, size, theme)
+                    } else {
+                        surface.build(&look, &tree, Instant::now(), |cx| App::view(app, cx))
+                    }
+                };
+                let start = match *name {
+                    "pictures" | "both" if !*modal => Some(crate::gallery::grid_key()),
+                    "music" => Some(crate::music::list_key()),
+                    _ => None,
+                };
+                if let Some(key) = start {
+                    let theme = Theme::dark();
+                    let mut tree = Tree::new(false, &theme);
+                    tree.apply(build(&theme, size), Instant::now());
+                    tree.layout_measured(size, |_, _, _| (7.0, 16.0));
+                    assert_eq!(starts_at_title(&tree, key, size.0), None, "{name} {size:?}");
+                }
+                assert_eq!(
+                    check_fit(&build, size, radius),
+                    vec![],
+                    "{name} {size:?} r{radius}"
+                );
+            }
+        }
+    }
+}

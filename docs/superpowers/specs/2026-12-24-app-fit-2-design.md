@@ -38,6 +38,8 @@ Today `start_slides` slides a node by how far it moved relative to its parent. O
 
 New rule: a layout pass is a **resize pass** when the size it lays out in differs from the previous pass's. In a resize pass, every move jumps. In any pass, a node whose parent's **width** changed jumps on both axes. A `slides()` node handed to a new parent (a segmented choice) still slides from where it was drawn. Height changes alone keep sliding, because expanding a section changes height, not width. `Tree` keeps the last available size and the previous rect width of each parent for this. The existing test `a_resize_without_apply_does_not_slide` stays.
 
+As built (FIT-2): the parent rule is narrower than "its width changed", because the shell's tray and capsules narrow for what they hold and their children must slide. A node jumps when its parent grew into room its siblings left (`flex_grow > 0`) with the same shown children, or when only its parent's padding moved at the same outer width (a bar's end clearing a bigger corner radius). A parent sized by an author's width or by its content still slides its children. `Slot` keeps `prev_w` (previous content width), `inner_w` and `shown`. A resize pass is one whose room's **width** changed: surfaces whose height follows their content (the shell's menus and sheets) keep sliding when it grows. A node that jumps by size passes its real move to its children, and a widened parent's widening passes to its subtree, so a card's rows never trail its fill.
+
 The four `.still()` of Cuprita go: `cuprita/src/cards.rs:64`, `network/view.rs:82`, `bluetooth/view.rs:56`, `appearance/view.rs:115`. The other `.still()` calls in the tree (sliders, fields, lists, Grafita's tabs, the shell's sysmon) are still for other reasons and stay.
 
 ### D2 · Grids (2A)
@@ -74,7 +76,7 @@ Pirita keeps its wrap and takes its tile width from `cell_size(width).0`, with t
 
 ### D5 · Dialogs (`celestina-app/src/modal.rs`, Berilo)
 
-- `modal_root` wraps `content` in a column whose `max_size.width` is 100 % of the card's inner width, and whose `min_size.width` is 0. Content wider than the card shrinks to it and never spills.
+- `modal_root` sets `max_size.width` to 100 % of the card's inner width and `min_size.width` to 0 on `content` itself (a wrapper column did not shrink a child with a fixed width). Content wider than the card shrinks to it and never spills.
 - Berilo asks for its sizes with `celestina_app::sized`. The welcome/import dialog (`berilo/src/ui/import.rs`, `CARD_WIDTH` 440) asks for `DialogSize::XWide` (540). The space dialog (`ui/space_dialog.rs:207`, width 388) asks for `Wide` (440). Install package (`ui/settings/packages.rs`, `SHEET_WIDTH` 560) asks for `Sheet`. Their content fills the card, and the three fixed widths go.
 
 ### D6 · Scroll area (`celestina-app-kit/src/scroll.rs`)

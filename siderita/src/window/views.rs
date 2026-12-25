@@ -15,7 +15,8 @@ use celestina_app::{
     list::{list, ListState, Rows},
     FieldId, Key, Rect, View,
 };
-use celestina_media::grid::{grid, GridLayout, GridState};
+use celestina_app_kit::grid::GridLayout;
+use celestina_media::grid::{grid, GridState};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::{fit_end, fit_middle, view, ButtonMask, Plate, PointerSpec};
 use siderita_core::compare_names;
@@ -611,9 +612,9 @@ pub fn body(
     placed(view, viewport)
 }
 
-/// A grid cell (token candidates: `gridCell`): 104 wide at the least, 132
-/// tall, the glyph tile 72, the glyph in it 54, the name under it. The width
-/// stretches to fill the row; the height stays.
+/// A grid cell (token candidates: `gridCell`): 104 × 132 at the least, the
+/// glyph tile 72, the glyph in it 54, the name under it. Up to 144 wide the
+/// cell stretches to fill the row and the tile and glyph grow with it.
 pub const CELL: (f32, f32) = (104.0, 132.0);
 const CELL_TILE: f32 = 72.0;
 const CELL_GLYPH: f32 = 54.0;
@@ -626,16 +627,20 @@ const CAPTION_GLYPH: f32 = 6.0;
 /// The side of the pictures asked for a tile: twice the tile, for density.
 pub const THUMB_SIDE: u32 = 144;
 
-/// The cells over a viewport `width` wide: as many 104 px cells as fit, each
-/// stretched to fill the row and 132 tall.
-pub fn grid_layout(width: f32) -> GridLayout {
-    let columns = ((width / CELL.0).floor()).max(2.0);
-    let cell = (width / columns).floor().max(1.0);
-    GridLayout {
-        min_cell: CELL.0,
-        gap: 0.0,
-        aspect: cell / CELL.1,
-    }
+/// The cells: 104 to 144 wide, as many as the row holds, each 104 ÷ 132 so
+/// the height follows the width, and no gap (the plate's inset is the gap).
+pub const GRID: GridLayout = GridLayout {
+    min_cell: CELL.0,
+    max_cell: 144.0,
+    gap: 0.0,
+    aspect: CELL.0 / CELL.1,
+};
+
+/// The glyph tile and the glyph in it for a cell `width` wide: 72 and 54 at
+/// the 104 minimum, growing with the cell.
+pub fn cell_tile(width: f32) -> (f32, f32) {
+    let scale = width / CELL.0;
+    ((CELL_TILE * scale).round(), (CELL_GLYPH * scale).round())
 }
 
 /// The key of a cell's picture request, which is also its entry's.
@@ -687,9 +692,10 @@ pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, 
         role: Role::TextHi,
     };
     let room = (size.0 - CELL_NAME_MARGIN).max(CAPTION_GLYPH);
+    let (tile_side, glyph) = cell_tile(size.0);
     let tile = frame
         .centre(view::col(Key::named("siderita-cell-tile")))
-        .size(CELL_TILE, CELL_TILE)
+        .size(tile_side, tile_side)
         .radius(radius::SM)
         .clip();
     let tile = match state.thumb {
@@ -700,19 +706,19 @@ pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, 
                 handle.size,
                 radius::SM,
             )
-            .size(CELL_TILE, CELL_TILE)
+            .size(tile_side, tile_side)
             .at_once()
             .absolute(0.0, 0.0),
         ),
         _ => tile.child(entry_icon(
             Key::named("siderita-cell-icon"),
             entry,
-            CELL_GLYPH,
+            glyph,
             frame.cx.theme,
         )),
     };
     let tile = if state.starred {
-        tile.child(star_badge(CELL_STAR, CELL_TILE, 2.0))
+        tile.child(star_badge(CELL_STAR, tile_side, 2.0))
     } else {
         tile
     };
@@ -754,7 +760,7 @@ pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, 
         .child(plate.grow().child(tile).child(text))
 }
 
-/// The grid over `ordered` entries at `viewport`: cells of [`grid_layout`],
+/// The grid over `ordered` entries at `viewport`: cells of [`GRID`],
 /// the cursor's cell ringed, the room the capsule needs under the last row.
 pub fn grid_body(
     frame: &Frame<'_, '_>,
@@ -764,7 +770,7 @@ pub fn grid_body(
     pictures: &Pictures,
     viewport: Rect,
 ) -> View {
-    let layout = grid_layout(viewport.w);
+    let layout = GRID;
     let count = ordered.len();
     let mut view = grid(
         list_key(),
@@ -808,7 +814,7 @@ pub fn grid_body(
 
 /// The rectangles of `ordered` entries in the grid's content.
 pub fn grid_places(ordered: &[&Entry], width: f32) -> Vec<Placed> {
-    let layout = grid_layout(width);
+    let layout = GRID;
     let cols = layout.columns(width);
     let size = layout.cell_size(width);
     ordered

@@ -3,13 +3,13 @@
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
-use celestina_paint::{Rect, TextStyle};
 use celestina_settings::Appearance;
 use celestina_ui::{view, Key, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{CursorShape, InputEvent, Modifiers};
 
 use super::Host;
-use crate::app::{App, AppCx, AreaInput, Effects, PointerPhase, Shortcut, ViewCx, WindowOptions};
+use crate::app::{App, AppCx, AreaInput, PointerPhase, Shortcut, ViewCx};
+use crate::controls::testing::{measure, window_options, Recorder};
 
 const SIZE: (f32, f32) = (400.0, 300.0);
 const AREA_AT: (f32, f32) = (50.0, 50.0);
@@ -76,61 +76,19 @@ impl App for Probe {
     }
 }
 
-#[derive(Default)]
-struct Recorder {
-    cursors: Vec<CursorShape>,
-}
-
-impl Effects for Recorder {
-    fn redraw(&mut self) {}
-    fn quit(&mut self) {}
-    fn set_title(&mut self, _title: &str) {}
-    fn activate(&mut self) {}
-    fn copy(&mut self, _text: String) -> bool {
-        false
-    }
-    fn paste(&mut self) {}
-    fn set_text_input(&mut self, _enabled: bool) {}
-    fn set_text_input_rect(&mut self, _rect: Rect) {}
-    fn set_cursor(&mut self, shape: CursorShape) {
-        self.cursors.push(shape);
-    }
-    fn open_popup(
-        &mut self,
-        _placement: celestina_wayland::Placement,
-        _size: (f32, f32),
-        _shell: Box<dyn celestina_wayland::PopupShell>,
-    ) -> Option<celestina_wayland::PopupId> {
-        None
-    }
-    fn close_popup(&mut self, _id: celestina_wayland::PopupId) {}
-}
-
-fn measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * s.chars().count() as f32, 16.0)
-}
-
 fn host() -> (Host<Probe>, Rc<RefCell<Log>>) {
     let log = Rc::new(RefCell::new(Log::default()));
-    let options = WindowOptions {
-        app_id: "org.celestina.Test",
-        title: "Test".to_owned(),
-        size: (400, 300),
-        min_size: None,
-        max_size: None,
-        shortcuts: vec![Shortcut {
+    let options = window_options(
+        (400, 300),
+        vec![Shortcut {
             id: RETURN_SHORTCUT,
             keysym: XKB_KEY_RETURN,
             ctrl: false,
             shift: false,
             alt: false,
         }],
-        exit_after: None,
-        metrics: false,
-        icon_themes: celestina_paint::IconThemes::SuiteOnly,
-        start_hidden: false,
-        drop_mime: None,
-    };
+        false,
+    );
     let probe = Probe {
         log: Rc::clone(&log),
     };

@@ -44,6 +44,9 @@ path = "src/main.rs"
 # controls and the single-instance hand-off. Without the picture loader: the
 # pages are drawn from tiles, not from files.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# `size::corner_inset`: how far a bar's last button stays from a rounded
+# window corner. `celestina-app` already builds this crate.
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # The painter's theme and semantic roles a view is described with.
 celestina-paint = { path = "../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders.

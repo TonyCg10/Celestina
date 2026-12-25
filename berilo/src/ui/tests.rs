@@ -1276,6 +1276,114 @@ mod settings_page {
             .is_empty());
     }
 
+    /// The modal layer for whatever dialog `ui` shows, built for `theme` at `size`.
+    fn dialog_at(ui: &Ui, theme: &Theme, size: (f32, f32)) -> View {
+        let tree = Tree::new(true, theme);
+        let look = SurfaceLook {
+            theme,
+            size,
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        let content = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+            window::modal(ui, cx).unwrap_or_else(|| view::col(Key::named("none")))
+        });
+        celestina_app::controls::testing::fit::dialog(content, size, theme)
+    }
+
+    /// The window for `ui`, built for `theme` at `size`.
+    fn window_at(ui: &Ui, p: &Profile, theme: &Theme, size: (f32, f32)) -> View {
+        let tree = Tree::new(true, theme);
+        let look = SurfaceLook {
+            theme,
+            size,
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+            window::frame(ui, p, view::col(Key::named("page")).grow(), cx)
+        })
+    }
+
+    #[test]
+    fn every_page_fits() {
+        use berilo_core::import::Browser;
+        use celestina_app::controls::testing::fit::{
+            check_fit as check, FitFault, FIT_RADII, FIT_SIZES,
+        };
+        use celestina_app::modal::DialogSize;
+
+        // Exempt: the settings page's Canvas fill sits in `page-frame`, which
+        // clips it to its own 20 px radius; the check measures the fill's
+        // square corners, not that clip.
+        let check_fit = |build: &dyn Fn(&Theme, (f32, f32)) -> View, size, radius| {
+            let mut faults = check(build, size, radius);
+            faults.retain(
+                |f| !matches!(f, FitFault::InCorner(k, _) if *k == Key::named("settings-page")),
+            );
+            faults
+        };
+
+        let mut p = profile(2);
+
+        let browsing = Ui::new(&p);
+        let mut pages = vec![("browser".to_string(), browsing)];
+        for sub in SubPage::ALL {
+            let (mut ui, mut q) = opened();
+            goes_to(&mut ui, &mut q, sub);
+            if sub == SubPage::Packages {
+                ui.set_packages(packages());
+            }
+            pages.push((format!("{sub:?}"), ui));
+        }
+
+        let mut welcome = Ui::new(&p);
+        welcome.show_import(vec![
+            found(Browser::Zen, 3, 2, 40),
+            found(Browser::Floorp, 0, 1, 5),
+        ]);
+        let mut space = Ui::new(&p);
+        space.click(k_add_space(), &mut p);
+        let (mut package, mut q) = opened();
+        goes_to(&mut package, &mut q, SubPage::Packages);
+        let mut shown = packages();
+        shown.install = Some(install(false, true));
+        package.set_packages(shown);
+
+        let sheet = DialogSize::Sheet {
+            max: super::super::settings::packages::SHEET_MAX,
+            inset: super::super::settings::packages::SHEET_INSET,
+        };
+        let theme = Theme::dark();
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                for (name, ui) in &pages {
+                    let build = |theme: &Theme, size| window_at(ui, &p, theme, size);
+                    assert_eq!(
+                        check_fit(&build, size, radius),
+                        vec![],
+                        "{name} at {size:?} radius {radius}"
+                    );
+                }
+                for (name, ui, card) in [
+                    ("welcome", &welcome, DialogSize::XWide.width(size.0, &theme)),
+                    ("space", &space, DialogSize::Wide.width(size.0, &theme)),
+                    ("package", &package, sheet.width(size.0, &theme)),
+                ] {
+                    let build = |theme: &Theme, size| dialog_at(ui, theme, size);
+                    assert_eq!(
+                        check_fit(&build, size, radius),
+                        vec![],
+                        "{name} at {size:?} radius {radius}"
+                    );
+                    let tree = laid_out(dialog_at(ui, &theme, size), size);
+                    let seen = rect_of(&tree, Key::named("app-modal-card"));
+                    assert_eq!(seen.w, card, "{name} at {size:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_install_sheet_shows_what_the_package_asks() {
         let (mut ui, mut p) = opened();

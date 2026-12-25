@@ -3,6 +3,7 @@
 use berilo_core::{profile::MAX_SPACES, Profile, SpaceId};
 use celestina_app::{
     controls::{button, text_field, ButtonKind},
+    modal::{sized, DialogSize},
     FieldId, Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -203,8 +204,7 @@ pub fn view(dialog: &SpaceDialog, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     let error = dialog.missing_name.then_some(copy::NAME_REQUIRED);
-    view::col(Key::named("space-dialog"))
-        .width(388.0)
+    let card = view::col(Key::named("space-dialog"))
         .gap(12.0)
         .child(view::text(
             Key::named("dialog-title"),
@@ -257,7 +257,8 @@ pub fn view(dialog: &SpaceDialog, cx: &ViewCx<'_>) -> View {
                     text_style(size, Weight::Regular, Role::TextHi),
                 )),
         )
-        .child(buttons)
+        .child(buttons);
+    sized(DialogSize::Wide, card)
 }
 
 fn k_dialog_profile_row() -> Key {

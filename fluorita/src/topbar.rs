@@ -9,9 +9,9 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{icon, size, spacing};
+use celestina_tokens::generated::{icon, spacing};
 use celestina_ui::{view, FieldId, Key, View};
-use taffy::{AlignItems, LengthPercentage};
+use taffy::AlignItems;
 
 use crate::{copy, library::Library, sidebar::PREFIX};
 
@@ -113,6 +113,5 @@ pub fn view(library: &Library, opened: bool, cx: &ViewCx<'_>) -> View {
             cx,
         )
     });
-    bar.style.padding.right = LengthPercentage::length(size::WINDOW_MARGIN);
     bar
 }

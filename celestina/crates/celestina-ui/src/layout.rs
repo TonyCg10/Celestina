@@ -147,8 +147,9 @@ impl Tree {
             );
             self.checked("compute the layout", computed);
         }
+        let resized = self.laid_out.is_some_and(|before| before.0 != available.0);
         self.resolve_rects();
-        self.start_slides();
+        self.start_slides(resized);
         self.dirty = false;
         self.laid_out = Some(available);
     }
@@ -163,6 +164,13 @@ impl Tree {
         let mut stack: Vec<(NodeId, f32, f32)> =
             self.roots.iter().map(|&r| (r, 0.0, 0.0)).collect();
         while let Some((id, ox, oy)) = stack.pop() {
+            let shown = self.slots.get(id).and_then(Option::as_ref).map_or(0, |s| {
+                s.children
+                    .iter()
+                    .filter_map(|&c| self.slots.get(c).and_then(Option::as_ref))
+                    .filter(|c| !c.leaving && !c.hidden())
+                    .count()
+            });
             let Some(slot) = self.slots.get_mut(id).and_then(Option::as_mut) else {
                 continue;
             };
@@ -176,12 +184,27 @@ impl Tree {
             let Ok(layout) = self.taffy.layout(slot.taffy) else {
                 continue;
             };
+            // A parent that grows into the room its siblings leave (a pane beside
+            // a dragged splitter) moves its children with it. One whose width
+            // an author sets, or follows what it holds, narrows for its
+            // children, which slide into the new places.
+            let given = self
+                .taffy
+                .style(slot.taffy)
+                .is_ok_and(|st| st.flex_grow > 0.0);
+            // A padding that moved with the same outer width moves them too.
+            let padding_only = slot.rect.w == layout.size.width;
+            slot.prev_w = (slot.laid_out && (given || padding_only) && slot.shown == shown)
+                .then_some(slot.inner_w);
+            slot.shown = shown;
             slot.rect = Rect {
                 x: ox + layout.location.x,
                 y: oy + layout.location.y,
                 w: layout.size.width,
                 h: layout.size.height,
             };
+            slot.inner_w =
+                (layout.size.width - layout.padding.left - layout.padding.right).max(0.0);
             slot.laid_out = true;
             let (x, y) = (slot.rect.x, slot.rect.y);
             stack.extend(slot.children.iter().map(|&c| (c, x, y)));
@@ -200,7 +223,14 @@ impl Tree {
     /// already carries it), from wherever it is drawn now, and eases back
     /// to 0. A still node, by its view or by [`Tree::slide_with`], starts
     /// none. Reduced motion makes every slide a step.
-    fn start_slides(&mut self) {
+    ///
+    /// A size change is not a move: in a `resized` pass (the room's width
+    /// changed; a height that follows the content is no resize) every node jumps, and in any pass a node whose parent's width
+    /// (inside its padding) changed jumps, so a widening pane or a dragged splitter does not
+    /// slide its contents. A [`View::slides`] node handed to a new parent
+    /// still slides from where it was drawn. A height change alone keeps
+    /// sliding (a section opening pushes the rows below it).
+    fn start_slides(&mut self, resized: bool) {
         let at = self.applied_at;
         let reduced = self.spatial();
         let next = self.slide_next.take();
@@ -214,9 +244,12 @@ impl Tree {
         // Where a sliding node that left was: one of the same key entering
         // elsewhere in the same apply slides on from there.
         let handed = std::mem::take(&mut self.handed);
-        let mut stack: Vec<(NodeId, (f32, f32), bool)> =
-            self.roots.iter().map(|&r| (r, (0.0, 0.0), false)).collect();
-        while let Some((id, parent_moved, carried)) = stack.pop() {
+        let mut stack: Vec<(NodeId, (f32, f32), bool, bool)> = self
+            .roots
+            .iter()
+            .map(|&r| (r, (0.0, 0.0), false, false))
+            .collect();
+        while let Some((id, parent_moved, carried, parent_widened)) = stack.pop() {
             let Some(slot) = self.slots.get_mut(id).and_then(Option::as_mut) else {
                 continue;
             };
@@ -224,11 +257,13 @@ impl Tree {
                 // Out of layout: its frozen rects did not move.
                 continue;
             }
-            let jumps = (all_jump && !slot.slides) || slot.still || still.contains(&slot.key);
+            let mut jumps = (all_jump && !slot.slides) || slot.still || still.contains(&slot.key);
             let mut old = slot.moved_from.take();
+            let mut handed_over = false;
             if slot.slides && old.is_none() {
                 old = handed.iter().find(|(k, _)| *k == slot.key).map(|(_, r)| *r);
                 if let Some(old) = old {
+                    handed_over = true;
                     for (lag, d) in [
                         (&mut slot.lag_w, old.w - slot.rect.w),
                         (&mut slot.lag_h, old.h - slot.rect.h),
@@ -240,6 +275,9 @@ impl Tree {
                     }
                 }
             }
+            // A size change is no move: the node, and what it holds, jump.
+            let by_size = (resized || parent_widened) && !handed_over;
+            jumps |= by_size;
             // Swapping trees ease no height either: a lagging box is a
             // slide of its bottom edge, and the clip it carries would let
             // its rows draw past the box it shrank into.
@@ -262,12 +300,26 @@ impl Tree {
                 // It and its subtree jump: a child moved with it is still.
                 (moved, (0.0, 0.0))
             } else if jumps {
-                // Under a carried scroll the displacement is the scroll's, not
-                // a move of this node's own: a sliding node below must not
-                // measure it as its own.
-                (if carried { moved } else { (0.0, 0.0) }, (0.0, 0.0))
+                // Under a carried scroll, or a size change, the displacement
+                // is not a move of this node's own: a sliding node below must
+                // not measure it as its own.
+                (
+                    if carried || by_size {
+                        moved
+                    } else {
+                        (0.0, 0.0)
+                    },
+                    (0.0, 0.0),
+                )
             } else {
-                (moved, (moved.0 - parent_moved.0, moved.1 - parent_moved.1))
+                // A handed node under a parent that jumped by size slides
+                // from where it was drawn, whatever the parent moved.
+                let from = if handed_over && (resized || parent_widened) {
+                    (0.0, 0.0)
+                } else {
+                    parent_moved
+                };
+                (moved, (moved.0 - from.0, moved.1 - from.1))
             };
             for (axis, d) in [(&mut slot.offset_x, own.0), (&mut slot.offset_y, own.1)] {
                 if d != 0.0 && d.is_finite() {
@@ -277,7 +329,9 @@ impl Tree {
                 }
             }
             let carried = carried || slot.carries;
-            stack.extend(slot.children.iter().map(|&c| (c, moved, carried)));
+            let widened =
+                by_size && parent_widened || slot.prev_w.is_some_and(|w| w != slot.inner_w);
+            stack.extend(slot.children.iter().map(|&c| (c, moved, carried, widened)));
         }
         self.forget_moves();
     }
@@ -873,6 +927,197 @@ mod tests {
         tree.layout_measured(AVAILABLE, fake_measure);
         tree.layout_measured((300.0, 300.0), fake_measure);
         assert_eq!(tree.offset(id(&tree, Key::named("a")), t0), (0.0, 0.0));
+    }
+
+    /// A root filling the window with a row of two growing children.
+    fn growing_pair() -> View {
+        let mut root = view::row(Key::named("root"))
+            .child(view::col(Key::named("a")).grow().height(20.0))
+            .child(view::col(Key::named("b")).grow().height(20.0));
+        root.style.size.width = taffy::style::Dimension::percent(1.0);
+        root
+    }
+
+    #[test]
+    fn a_resize_with_apply_does_not_slide() {
+        let mut tree = Tree::new(false, &Theme::dark());
+        let t0 = Instant::now();
+        tree.apply(growing_pair(), t0);
+        tree.layout_measured((300.0, 300.0), fake_measure);
+        tree.apply(growing_pair(), t0);
+        tree.layout_measured((500.0, 300.0), fake_measure);
+        for key in ["a", "b"] {
+            let node = id(&tree, Key::named(key));
+            assert_eq!(tree.offset(node, t0), (0.0, 0.0), "{key}");
+        }
+        assert_eq!(tree.rect(id(&tree, Key::named("b"))).x, 250.0);
+    }
+
+    #[test]
+    fn a_parent_widening_does_not_slide_its_children() {
+        // A splitter drags: the pane beside it grows from 200 to 320.
+        let layout = |side: f32| {
+            view::row(Key::named("root"))
+                .size(520.0, 40.0)
+                .child(view::col(Key::named("side")).width(side).height(20.0))
+                .child(
+                    view::row(Key::named("pane"))
+                        .grow()
+                        .height(20.0)
+                        .child(view::col(Key::named("a")).grow().height(20.0))
+                        .child(view::col(Key::named("b")).grow().height(20.0)),
+                )
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        let t0 = Instant::now();
+        tree.apply(layout(320.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        tree.apply(layout(200.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        for key in ["a", "b"] {
+            let node = id(&tree, Key::named(key));
+            assert_eq!(tree.offset(node, t0), (0.0, 0.0), "{key}");
+        }
+        assert_eq!(tree.rect(id(&tree, Key::named("b"))).x, 200.0 + 160.0);
+    }
+
+    #[test]
+    fn a_parent_padding_change_does_not_slide_its_children() {
+        let bar = |pad: f32| {
+            let mut row = view::row(Key::named("bar")).width(300.0).height(20.0);
+            row.style.padding.right = taffy::LengthPercentage::length(pad);
+            row.child(view::col(Key::named("a")).grow().height(20.0))
+                .child(view::col(Key::named("b")).width(30.0).height(20.0))
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        let t0 = Instant::now();
+        tree.apply(bar(16.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        tree.apply(bar(22.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let b = id(&tree, Key::named("b"));
+        assert_eq!(tree.rect(b).x, 300.0 - 22.0 - 30.0);
+        assert_eq!(tree.offset(b, t0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn visible_rect_is_cut_to_the_clipping_ancestors() {
+        let root = || {
+            view::col(Key::named("clip"))
+                .size(100.0, 50.0)
+                .clip()
+                .child(
+                    view::col(Key::named("inner")).size(150.0, 20.0).child(
+                        view::col(Key::named("far"))
+                            .size(10.0, 10.0)
+                            .absolute(120.0, 0.0),
+                    ),
+                )
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        let t0 = Instant::now();
+        tree.apply(root(), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let inner = id(&tree, Key::named("inner"));
+        let far = id(&tree, Key::named("far"));
+        let cut = tree.visible_rect(inner, t0).expect("it shows");
+        assert_eq!((cut.w, cut.h), (100.0, 20.0));
+        assert_eq!(tree.visible_rect(far, t0), None);
+        assert!(tree.clips(id(&tree, Key::named("clip"))));
+        assert!(!tree.clips(inner));
+        assert!(!tree.paints(inner));
+    }
+
+    #[test]
+    fn a_widening_pane_moves_a_stretched_card_and_its_rows_together() {
+        let layout = |side: f32| {
+            view::row(Key::named("root"))
+                .size(520.0, 80.0)
+                .child(view::col(Key::named("side")).width(side).height(20.0))
+                .child(
+                    view::col(Key::named("pane")).grow().child(
+                        view::col(Key::named("card")).child(
+                            view::row(Key::named("line"))
+                                .height(20.0)
+                                .child(view::col(Key::named("a")).grow().height(20.0))
+                                .child(view::col(Key::named("btn")).size(30.0, 20.0)),
+                        ),
+                    ),
+                )
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        let t0 = Instant::now();
+        tree.apply(layout(320.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        tree.apply(layout(200.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        for key in ["card", "line", "a", "btn"] {
+            let node = id(&tree, Key::named(key));
+            assert_eq!(tree.offset(node, t0), (0.0, 0.0), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_height_that_follows_the_content_still_slides_the_rows_below() {
+        let card = |first: f32| {
+            view::col(Key::named("card"))
+                .width(300.0)
+                .child(view::row(row_key(0)).height(first))
+                .child(view::row(row_key(1)).height(40.0))
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        let t0 = Instant::now();
+        tree.apply(card(40.0), t0);
+        tree.layout_measured((400.0, 120.0), fake_measure);
+        tree.apply(card(80.0), t0);
+        tree.layout_measured((400.0, 160.0), fake_measure);
+        let below = id(&tree, row_key(1));
+        assert_eq!(tree.offset(below, t0), (0.0, -40.0));
+    }
+
+    #[test]
+    fn height_growth_still_slides_the_rows_below() {
+        let card = |first: f32| {
+            view::col(Key::named("card"))
+                .width(300.0)
+                .child(view::row(row_key(0)).height(first))
+                .child(view::row(row_key(1)).height(40.0))
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        let t0 = Instant::now();
+        tree.apply(card(40.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        tree.apply(card(80.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let below = id(&tree, row_key(1));
+        assert_eq!(tree.offset(below, t0), (0.0, -40.0));
+        assert_eq!(tree.offset(below, t0 + dur(Motion::Normal)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn handed_plate_still_slides_in_a_resize_pass() {
+        let plate = Key::named("plate");
+        let strip = |at: u64, w: f32| {
+            let seg = |i: u64| {
+                let seg = view::row(row_key(i)).grow().height(20.0);
+                if i == at {
+                    seg.child(view::col(plate).slides().height(20.0).width(10.0))
+                } else {
+                    seg
+                }
+            };
+            view::row(Key::named("root"))
+                .width(w)
+                .child(seg(0))
+                .child(seg(1))
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        let t0 = Instant::now();
+        tree.apply(strip(0, 300.0), t0);
+        tree.layout_measured((300.0, 300.0), fake_measure);
+        tree.apply(strip(1, 300.0), t0);
+        tree.layout_measured((400.0, 300.0), fake_measure);
+        assert_ne!(tree.offset(id(&tree, plate), t0), (0.0, 0.0));
     }
 
     #[test]

@@ -455,3 +455,17 @@ fn terminate_and_kill_say_why_they_are_off() {
     assert_eq!(terminate.as_deref(), Some(copy::labels::TERMINATE));
     assert_eq!(kill.as_deref(), Some(copy::labels::KILL));
 }
+
+/// A table with the terminate dialog of a listed process open (for the
+/// window's fit test).
+pub(crate) fn table_asking() -> Table {
+    let (mut table, _) = loaded();
+    select(&mut table, 2002);
+    assert_eq!(tap(&mut table, |t| t.terminate_key()), Handled::Yes);
+    table
+}
+
+/// A table loaded with a few processes.
+pub(crate) fn table_loaded() -> Table {
+    loaded().0
+}

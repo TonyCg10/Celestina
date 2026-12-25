@@ -334,3 +334,22 @@ fn a_long_content_never_shrinks_the_handle_below_its_minimum() {
         taffy::Dimension::length(spacing::XXL)
     );
 }
+
+#[test]
+fn scroll_area_in_a_centring_parent_is_as_wide_as_it() {
+    let mut s = ScrollState::new();
+    s.set_extent(500.0, 200.0);
+    let mut parent = view::col(Key::named("parent")).size(600.0, 300.0);
+    parent.style.align_items = taffy::AlignItems::CENTER;
+    let root = parent.child(scroll_area(
+        area(),
+        &s,
+        200.0,
+        view::col(Key::named("content")).size(300.0, 500.0),
+    ));
+    let mut tree = celestina_ui::Tree::new(false, &celestina_paint::Theme::dark());
+    tree.apply(root, Instant::now());
+    tree.layout_measured((600.0, 300.0), |_, _, _| (0.0, 0.0));
+    let id = tree.node_by_key(area()).expect("the area");
+    assert_eq!(tree.rect(id).w, 600.0);
+}

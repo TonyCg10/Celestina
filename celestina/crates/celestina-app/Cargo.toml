@@ -15,7 +15,8 @@ workspace = true
 default = ["pictures"]
 pictures = ["celestina-app-kit/pictures"]
 # `SecretInput::type_key`, which lets an app's own tests type real keys into
-# its password field. The host is the only caller in a build without it.
+# its password field, and the layout check `testing::fit`. The host is the only
+# caller in a build without it.
 test-support = ["celestina-app-kit/test-support"]
 
 [dependencies]

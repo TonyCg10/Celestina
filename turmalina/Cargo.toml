@@ -44,6 +44,8 @@ path = "src/main.rs"
 # The window host: the `App` contract, controls, menus, modals, notices, the
 # worker and the shared command line words. No pictures in this window.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# The window's corner inset, which the bar's end clears (`size::corner_inset`).
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # The painter's theme and semantic roles the views are described with.
 celestina-paint = { path = "../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders.

@@ -8,6 +8,9 @@ use std::time::Instant;
 use celestina_paint::{Rect, TextStyle, Theme};
 use celestina_ui::{Key, Tree, View, ViewKind};
 
+#[cfg(feature = "test-support")]
+pub mod fit;
+
 #[cfg(test)]
 pub(crate) use super::bench::*;
 

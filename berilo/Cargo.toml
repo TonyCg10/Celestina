@@ -58,6 +58,8 @@ path = "src/main.rs"
 # The shared command line words (`celestina_app::args`): `--exit-after`,
 # `--metrics`.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# `size::corner_inset`: how far a control stays from a rounded window corner.
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # The view builders and keys the window is described with.
 celestina-ui = { path = "../celestina/crates/celestina-ui" }
 # The icon themes the window paints with.

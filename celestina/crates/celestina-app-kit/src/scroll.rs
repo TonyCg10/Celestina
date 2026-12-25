@@ -377,6 +377,10 @@ pub fn scroll_area(key: Key, state: &ScrollState, viewport_height: f32, content:
     // resolves their insets against the window, and the content, the
     // wheel catcher and the bar come out as wide as the window.
     area.style.position = taffy::Position::Relative;
+    // As wide as its parent, whatever the parent's centring: its content is
+    // absolute, so a shrink-to-fit width would be 0 (PIR-3).
+    area.style.size.width = taffy::Dimension::percent(1.0);
+    area.style.align_self = Some(taffy::AlignItems::STRETCH);
     if state.shows_bar() {
         area = area.child(bar(key, state, viewport_height));
     }

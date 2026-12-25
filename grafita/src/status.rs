@@ -3,7 +3,7 @@
 //! size as a percentage (zoom).
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::spacing;
+use celestina_tokens::generated::{size, spacing};
 use celestina_ui::{view, Key, View};
 use taffy::AlignItems;
 
@@ -73,9 +73,11 @@ fn zoom_percent(font_size: u32) -> u32 {
 
 /// The line, as wide as its parent, for text `font_size` points large.
 pub fn view(theme: &Theme, status: &Status, font_size: u32) -> View {
+    // The line sits on the window's bottom edge: its text lifts as the corner rounds.
+    let inset = celestina_app_kit::size::corner_inset(theme.material.radius_window);
     let mut row = view::row(Key::named("grafita-status"))
         .height(HEIGHT)
-        .padding_xy(spacing::MD, 0.0)
+        .padding_sides(0.0, inset, inset - size::WINDOW_MARGIN)
         .gap(spacing::MD)
         .child(view::text(
             Key::named("grafita-status-caret"),
@@ -160,7 +162,9 @@ mod tests {
         let row = rect_of(&tree, celestina_ui::Key::named("grafita-status"));
         let zoom = rect_of(&tree, zoom_key());
         assert!(
-            row.x + row.w - zoom.x - zoom.w <= 12.5,
+            row.x + row.w - zoom.x - zoom.w
+                <= celestina_app_kit::size::corner_inset(Theme::dark().material.radius_window)
+                    + 0.5,
             "{zoom:?} at the end of {row:?}"
         );
         let imported = Status {

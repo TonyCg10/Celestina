@@ -495,3 +495,13 @@ Setup as written for the run:
 - **Pass condition:** pages start at the title's line; below 1180 px of content one column of at most 760, from it two columns; the group reset buttons sit at the end of their cards; capsule buttons are 36 high; section labels sit at the row text; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
 - **Result:** not run by hand
 - **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size
+
+## VAL-CUP-FIT-2 — Cuprita keeps its plate still, clears the corner and fills the wallpaper row
+
+- **Status:** pending
+- **Related implementation:** `FIT-2`
+- **Requires:** none
+- **Procedure:** open Cuprita on Appearance and drag the window edge wider and narrower; then set the window radius to 48 in Appearance and look at the top bar and the page corners; then open the wallpapers at two window sizes
+- **Pass condition:** the segmented control's plate stays on its segment while the window resizes and slides only when a segment is chosen; at radius 48 no bar end or card is cut by the corner; the wallpaper grid spans the whole content width with larger thumbnails in the wider window
+- **Result:** not run by hand
+- **Evidence:** a screenshot of what is off, with the window size

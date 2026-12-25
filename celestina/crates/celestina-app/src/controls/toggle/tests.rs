@@ -60,20 +60,32 @@ fn share_of(ink: Ink, role: Role) -> f32 {
     (from + to) * ink.alpha
 }
 
-/// The inks of the plates the control draws, bottom first.
-fn plates(bench: &Bench<Stage>) -> Vec<Ink> {
-    parts(bench.view())
-        .iter()
-        .filter(|part| matches!(part.shape, DrawShape::Plate { .. }))
-        .map(|part| part.ink)
-        .collect()
+/// The inks of the plates of the view keyed `key`, bottom first.
+fn plate_inks_of(bench: &Bench<Stage>, key: Key) -> Vec<Ink> {
+    match &bench.view_of(key).expect("the control is drawn").kind {
+        ViewKind::Draw { parts, .. } => parts
+            .iter()
+            .filter(|part| matches!(part.shape, DrawShape::Plate { .. }))
+            .map(|part| part.ink)
+            .collect(),
+        other => panic!("not a drawing: {other:?}"),
+    }
 }
 
-/// The share of `role` in the plates, the upper ones over the lower.
-fn plate(bench: &Bench<Stage>, role: Role) -> f32 {
-    plates(bench).iter().fold(0.0, |under, ink| {
+/// The share of `role` in the plates of the view keyed `key`, the upper over
+/// the lower.
+fn plate_share(bench: &Bench<Stage>, key: Key, role: Role) -> f32 {
+    plate_inks_of(bench, key).iter().fold(0.0, |under, ink| {
         under * (1.0 - ink.alpha) + share_of(*ink, role)
     })
+}
+
+fn plates(bench: &Bench<Stage>) -> Vec<Ink> {
+    plate_inks_of(bench, key())
+}
+
+fn plate(bench: &Bench<Stage>, role: Role) -> f32 {
+    plate_share(bench, key(), role)
 }
 
 /// The ink of the rim the control strokes now, if it shows one.
@@ -582,26 +594,6 @@ fn beside_rows(bare: View) -> View {
         .child(bare)
 }
 
-/// The inks of the plates of the view keyed `key`.
-fn plate_inks(bench: &Bench<Stage>, key: Key) -> Vec<Ink> {
-    match &bench.view_of(key).expect("the control is drawn").kind {
-        ViewKind::Draw { parts, .. } => parts
-            .iter()
-            .filter(|part| matches!(part.shape, DrawShape::Plate { .. }))
-            .map(|part| part.ink)
-            .collect(),
-        other => panic!("not a drawing: {other:?}"),
-    }
-}
-
-/// The share of `role` in the plates of the view keyed `key`, the upper over
-/// the lower.
-fn plate_of(bench: &Bench<Stage>, key: Key, role: Role) -> f32 {
-    plate_inks(bench, key).iter().fold(0.0, |under, ink| {
-        under * (1.0 - ink.alpha) + share_of(*ink, role)
-    })
-}
-
 #[test]
 fn the_glyph_has_no_plate_no_node_input_and_no_focus() {
     for glyph in GLYPHS {
@@ -651,7 +643,7 @@ fn the_glyph_shows_no_hover_of_its_own_or_of_a_row_beside_it() {
         bench.leave();
         bench.advance(200);
         assert!(!bench.is_animating(), "{glyph:?} left");
-        assert!(plate_inks(&bench, key()).is_empty(), "{glyph:?}");
+        assert!(plates(&bench).is_empty(), "{glyph:?}");
         assert_eq!(clicks(&bench), 0, "{glyph:?}");
     }
 }
@@ -766,11 +758,11 @@ fn the_check_capsule_mark_takes_no_input() {
         };
         bench.hover(other_key());
         bench.advance(250);
-        assert_eq!(plate_of(&bench, key(), hover), 0.0, "on {value}: other row");
+        assert_eq!(plate(&bench, hover), 0.0, "on {value}: other row");
         bench.hover(row_key());
         bench.advance(250);
-        assert_eq!(plate_of(&bench, key(), hover), 1.0, "on {value}");
-        assert_eq!(plate_of(&bench, key(), rest), 0.0, "on {value}");
+        assert_eq!(plate(&bench, hover), 1.0, "on {value}");
+        assert_eq!(plate(&bench, rest), 0.0, "on {value}");
     }
     // Held, it shows at the disabled opacity and ignores the row's hover.
     let mut bench = Bench::new(Stage::new(|cx| {
@@ -782,7 +774,7 @@ fn the_check_capsule_mark_takes_no_input() {
     );
     bench.hover(row_key());
     bench.advance(250);
-    assert_eq!(plate_of(&bench, key(), Role::ControlHover), 0.0);
+    assert_eq!(plate(&bench, Role::ControlHover), 0.0);
 }
 
 // --- the speaker and the microphone ----------------------------------------

@@ -147,11 +147,13 @@ pub fn page_scroll_key() -> Key {
     Key::named("pirita-page-scroll")
 }
 
-/// The width of a page beside the side list. A scroll area needs it set:
-/// its children are all absolute, so the centring pane would make it 0 px.
-pub fn page_width(cx: &ViewCx<'_>) -> f32 {
-    let side = celestina_app::nav::width(celestina_app::nav::mode(cx.size.0));
-    cx.size.0 - side - spacing::LG
+/// The width of the area beside the side list, less the window margin. A
+/// scroll area needs it set: its children are all absolute, so it would
+/// otherwise be 0 px wide.
+pub fn pane_width(cx: &ViewCx<'_>) -> f32 {
+    cx.size.0
+        - celestina_app::nav::width(celestina_app::nav::mode(cx.size.0))
+        - celestina_tokens::generated::size::WINDOW_MARGIN
 }
 
 /// The room a page of cards has: right of the line the bar title starts on,

@@ -60,6 +60,8 @@ pub fn placeholder(library: &Library, size: (f32, f32), cx: &ViewCx<'_>) -> View
         role,
     };
     let danger = library.phase() == Phase::Error;
+    // A long line wraps inside the window instead of passing its edges.
+    let room = (size.0 - 2.0 * spacing::LG).max(0.0);
     let mut body = view::col(Key::named("fluorita-placeholder")).gap(spacing::SM);
     body.style.align_items = AlignItems::CENTER;
     body = if glyph.is_empty() {
@@ -68,17 +70,23 @@ pub fn placeholder(library: &Library, size: (f32, f32), cx: &ViewCx<'_>) -> View
         let tone = if danger { Role::Danger } else { Role::TextLo };
         body.child(view::icon(Key::named("fluorita-placeholder-glyph"), glyph, GLYPH).tint(tone))
     };
-    body = body.child(view::text(
-        Key::named("fluorita-placeholder-title"),
-        &headline,
-        style(cx.theme.type_scale.title, Weight::Semibold, Role::TextHi),
-    ));
+    body = body.child(
+        view::text(
+            Key::named("fluorita-placeholder-title"),
+            &headline,
+            style(cx.theme.type_scale.title, Weight::Semibold, Role::TextHi),
+        )
+        .max_width(room),
+    );
     if let Some(second) = second {
-        body = body.child(view::text(
-            Key::named("fluorita-placeholder-line"),
-            second,
-            style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo),
-        ));
+        body = body.child(
+            view::text(
+                Key::named("fluorita-placeholder-line"),
+                second,
+                style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo),
+            )
+            .max_width(room),
+        );
     }
     if glyph == "folder-plus" {
         let label = if library.choosing_folder() {

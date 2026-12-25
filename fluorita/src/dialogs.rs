@@ -23,7 +23,7 @@ use fluorita_core::{
 use fluorita_engine::{
     judge_metadata, private_facts, read_flac_tags, write_metadata, Bin, Cover, MetadataRequest,
 };
-use taffy::{AlignItems, JustifyContent};
+use taffy::{AlignItems, FlexWrap, JustifyContent};
 
 use crate::{batch::measure_still, copy, library::detail::ItemDetail};
 
@@ -440,6 +440,8 @@ fn buttons(children: Vec<View>) -> View {
         .gap(spacing::SM)
         .children(children);
     row.style.justify_content = JustifyContent::FLEX_END;
+    // Three buttons are wider than the base card: the last one drops a line.
+    row.style.flex_wrap = FlexWrap::Wrap;
     row
 }
 

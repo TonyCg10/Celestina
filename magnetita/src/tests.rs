@@ -2752,3 +2752,77 @@ fn the_dial_row_is_as_tall_as_the_themed_capsule() {
     assert_eq!(window.control.capsule_height, 36.0);
     assert_eq!(crate::calls::dial_height(&window), 36.0);
 }
+
+/// The window, or its dialog in the modal layer, built for `size`.
+fn fit_view(rig: &Rig, theme: &Theme, size: (f32, f32), modal: bool) -> View {
+    let seed = Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &seed, Instant::now(), |cx| {
+        if modal {
+            let content = rig.app.modal(cx);
+            assert!(content.is_some(), "the dialog is not open");
+            let content = content
+                .unwrap_or_else(|| celestina_ui::view::col(celestina_ui::Key::named("no-dialog")));
+            celestina_app::controls::testing::fit::dialog(content, size, theme)
+        } else {
+            rig.app.view(cx)
+        }
+    })
+}
+
+#[test]
+fn every_page_fits() {
+    use crate::{devices::keys as device_keys, settings::keys as setting_keys};
+    use celestina_app::controls::testing::fit::{check_fit, starts_at_title, FIT_RADII, FIT_SIZES};
+
+    let mut windows: Vec<(String, Rig, bool)> = Section::ALL
+        .into_iter()
+        .map(|section| (section.slug().to_owned(), opened(section), false))
+        .collect();
+
+    let mut options = Rig::started();
+    options.event(UiEvent::Click(device_keys::mirror_menu(0)));
+    windows.push(("devices-options".to_owned(), options, true));
+
+    let mut pairing = Rig::started();
+    pairing.event(UiEvent::Click(device_keys::pair_phone()));
+    pairing.pump();
+    windows.push(("devices-pairing".to_owned(), pairing, true));
+
+    windows.push(("devices-picker".to_owned(), picker_rig(), true));
+
+    let mut wireless = opened(Section::Settings);
+    wireless.event(UiEvent::Click(setting_keys::wireless()));
+    windows.push(("settings-wireless".to_owned(), wireless, true));
+
+    for (name, rig, modal) in &windows {
+        assert_eq!(rig.has_modal(), *modal, "{name}");
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                let build = |theme: &Theme, size| fit_view(rig, theme, size, *modal);
+                assert_eq!(
+                    check_fit(&build, size, radius),
+                    vec![],
+                    "{name} at {size:?} r{radius}"
+                );
+            }
+            if !modal {
+                let tree = laid_out(fit_view(rig, &Theme::dark(), size, false), size);
+                let column = Key::indexed("magnetita-cards-column", 0);
+                if name == "devices" || name == "settings" {
+                    assert!(tree.node_by_key(column).is_some(), "{name} has no cards");
+                }
+                assert_eq!(
+                    starts_at_title(&tree, column, size.0),
+                    None,
+                    "{name} at {size:?}"
+                );
+            }
+        }
+    }
+}

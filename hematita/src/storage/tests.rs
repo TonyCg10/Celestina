@@ -788,3 +788,26 @@ fn each_mode_has_a_body_with_a_root_key_of_its_own() {
         );
     }
 }
+
+/// Storage at its locations, browsing a folder, analysing it and asking
+/// before a deletion, for the window's fit test; the guard removes the
+/// folder when dropped.
+pub(crate) fn fit_pages() -> (Vec<(&'static str, Storage)>, impl Sized) {
+    let scratch = sample("fit");
+    let (locations, _, _) = page();
+    let (mut browse, _, rx) = page();
+    browsing(&mut browse, &rx, &scratch.0);
+    let (mut analysis, _, rx) = page();
+    analysed(&mut analysis, &rx, &scratch.0);
+    let (mut asking, _, rx) = page();
+    analysed(&mut asking, &rx, &scratch.0);
+    mark(&mut asking, "lone.txt");
+    asking.request_delete();
+    let pages = vec![
+        ("storage-locations", locations),
+        ("storage-browse", browse),
+        ("storage-analysis", analysis),
+        ("storage-delete", asking),
+    ];
+    (pages, scratch)
+}

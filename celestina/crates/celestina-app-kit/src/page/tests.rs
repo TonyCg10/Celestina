@@ -152,3 +152,20 @@ fn graph_height_clamps() {
     assert_eq!(graph_height(1000.0), 280.0);
     assert_eq!(graph_height(2000.0), 360.0);
 }
+
+#[test]
+fn band_starts_at_the_content_line() {
+    let width = 1280.0;
+    let content = width - content_start(width);
+    let mut main = view::col(Key::named("main")).grow();
+    main = main.child(band("demo", content, section("wall")));
+    let root = view::row(Key::named("root"))
+        .size(width, 600.0)
+        .child(view::col(Key::named("nav")).width(nav::width(nav::mode(width))))
+        .child(main);
+    let tree = laid_out(root, (width, 600.0));
+    let band = rect(&tree, "demo-band-content");
+    assert_eq!(band.x, content_start(width));
+    assert_eq!(band.w, content);
+    assert_eq!(rect(&tree, "wall").w, content);
+}

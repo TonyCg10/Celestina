@@ -214,7 +214,7 @@ impl Dialog {
             Dialog::Batch(d) => (DialogSize::XWide, d.view(cx)),
             Dialog::Compress(d) => (DialogSize::Base, d.view(cx)),
             Dialog::Password(d) => (DialogSize::Base, d.view(cx)),
-            Dialog::Conflict(d) => (DialogSize::Wide, d.view(cx)),
+            Dialog::Conflict(d) => (DialogSize::XWide, d.view(cx)),
             Dialog::Purge(d) => (DialogSize::Base, d.view(cx)),
             Dialog::Format(d) => (DialogSize::Wide, d.view(cx)),
             Dialog::Properties(d) => (d.size(), d.view(cx)),

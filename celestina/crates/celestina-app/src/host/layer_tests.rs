@@ -5,7 +5,7 @@
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
-use celestina_paint::{Rect, TextStyle};
+use celestina_paint::Rect;
 use celestina_settings::Appearance;
 use celestina_ui::{view, Key, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{
@@ -14,9 +14,8 @@ use celestina_wayland::{
 };
 
 use super::{Host, Surfaces};
-use crate::app::{
-    App, AppCx, Effects, LayerId, LayerOutput, LayerSpec, Shortcut, TickCx, ViewCx, WindowOptions,
-};
+use crate::app::{App, AppCx, Effects, LayerId, LayerOutput, LayerSpec, TickCx, ViewCx};
+use crate::controls::testing::{measure, window_options};
 
 const LAYER_SIZE: (f32, f32) = (240.0, 135.0);
 const DRAGGED: &[u8] = b"file:///tmp/a.mp4\r\n";
@@ -143,25 +142,8 @@ impl Effects for Runtime {
     }
 }
 
-/// 7 px per char, 16 px tall.
-fn measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * s.chars().count() as f32, 16.0)
-}
-
 fn host(start_hidden: bool) -> (Host<Probe>, Rc<RefCell<Vec<UiEvent>>>) {
-    let options = WindowOptions {
-        app_id: "org.celestina.Test",
-        title: "Test".to_owned(),
-        size: (400, 300),
-        min_size: None,
-        max_size: None,
-        shortcuts: Vec::<Shortcut>::new(),
-        exit_after: None,
-        metrics: false,
-        icon_themes: celestina_paint::IconThemes::SuiteOnly,
-        start_hidden,
-        drop_mime: None,
-    };
+    let options = window_options((400, 300), Vec::new(), start_hidden);
     let probe = Probe::default();
     let events = Rc::clone(&probe.events);
     let host = Host::new(probe, &options, Appearance::default(), None, Rc::default());

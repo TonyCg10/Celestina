@@ -160,6 +160,20 @@ fn centre(rect: Rect) -> (f32, f32) {
 }
 
 #[test]
+fn wide_content_stays_in_its_card() {
+    let theme = Theme::dark();
+    let size = (900.0, 600.0);
+    let content = view::col(Key::named("wide")).size(500.0, 40.0);
+    let tree = crate::controls::testing::laid_out(super::modal_root(content, size, &theme), size);
+    let card = crate::controls::testing::rect_of(&tree, card_key());
+    let wide = crate::controls::testing::rect_of(&tree, Key::named("wide"));
+    assert!(
+        wide.x + wide.w <= card.x + card.w - theme.spacing.lg + 0.5,
+        "content {wide:?} passes the card {card:?}"
+    );
+}
+
+#[test]
 fn tab_cycles_inside_the_modal_only() {
     let mut bench = Bench::new(Asker::default());
     open_by_keyboard(&mut bench);

@@ -52,8 +52,7 @@ fn divider(of: Key) -> View {
             ink: Ink::of(Role::Divider),
         }],
     )
-    .height(border::HAIRLINE)
-    .still();
+    .height(border::HAIRLINE);
     line.style.position = Position::Absolute;
     line.style.inset.left = LengthPercentageAuto::length(spacing::SM);
     line.style.inset.right = LengthPercentageAuto::length(spacing::SM);

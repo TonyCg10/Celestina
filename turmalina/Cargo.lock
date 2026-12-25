@@ -1769,6 +1769,7 @@ name = "turmalina"
 version = "0.1.0"
 dependencies = [
  "celestina-app",
+ "celestina-app-kit",
  "celestina-core",
  "celestina-paint",
  "celestina-tokens",

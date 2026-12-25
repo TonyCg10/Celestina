@@ -1576,7 +1576,11 @@ impl Pirita {
                     copy::LOOSE
                 };
                 bar = bar.child(title(name)).child(spacer());
-                for control in library::bar_controls(cx, self.filter, true) {
+                for control in library::bar_controls(
+                    cx,
+                    self.filter,
+                    cx.size.0 - nav_width(cx.size.0) >= library::FILTER_MIN_AREA,
+                ) {
                     bar = bar.child(control);
                 }
             }
@@ -1636,29 +1640,20 @@ impl Pirita {
             Page::Import => bar = bar.child(title(copy::WELCOME)),
         }
         bar.style.align_items = AlignItems::CENTER;
+        bar.style.padding.right = LengthPercentage::length(celestina_app_kit::size::corner_inset(
+            cx.theme.material.radius_window,
+        ));
         bar
     }
 
     fn content(&self, cx: &ViewCx<'_>) -> View {
         let viewport = self.viewport(cx);
         let content_width = ui::content_width(cx);
-        // A page of cards starts at the bar title's line and keeps to the left.
-        let cards_pane = |inner: View| {
-            let width = cx.size.0 - nav_width(cx.size.0);
+        // Every page starts at the bar title's line and keeps to the left.
+        let pane = |inner: View| {
+            let width = ui::pane_width(cx);
             let mut column = view::col(Key::named("pirita-pane-column")).width(width);
             column.style.align_items = AlignItems::START;
-            celestina_app::scroll_area(
-                ui::page_scroll_key(),
-                &self.scroll,
-                viewport,
-                column.child(inner),
-            )
-            .width(width)
-        };
-        let pane = |inner: View| {
-            let width = ui::page_width(cx);
-            let mut column = view::col(Key::named("pirita-pane-column")).width(width);
-            column.style.align_items = AlignItems::CENTER;
             celestina_app::scroll_area(
                 ui::page_scroll_key(),
                 &self.scroll,
@@ -1697,7 +1692,7 @@ impl Pirita {
             Page::Bottle(slug) => match self.library.bottle(slug) {
                 Some(entry) => {
                     let programs = self.library.programs_of(slug);
-                    cards_pane(bottle::page(
+                    pane(bottle::page(
                         cx,
                         &BottleData {
                             entry,
@@ -1727,6 +1722,7 @@ impl Pirita {
                             .map(|(_, warning)| warning),
                         others: found.entry.file.programs.len().saturating_sub(1),
                         covers: &self.covers,
+                        content_width,
                     },
                 )),
                 None => nav::empty_page(cx, copy::NO_MATCHES),
@@ -1739,6 +1735,7 @@ impl Pirita {
                         usage: &runners::usage_of(&self.library),
                         catalog: &self.catalog,
                         available: &runners::available(&self.catalog, dirs, true),
+                        content_width,
                     },
                 )),
                 None => nav::empty_page(cx, copy::NO_MATCHES),
@@ -1754,10 +1751,11 @@ impl Pirita {
                         .iter()
                         .map(|item| runners::component_usage(&self.library, item))
                         .collect::<Vec<_>>(),
+                    content_width,
                 )),
                 None => nav::empty_page(cx, copy::NO_MATCHES),
             },
-            Page::Import => cards_pane(import::page(
+            Page::Import => pane(import::page(
                 cx,
                 &self.import,
                 self.probe.as_ref(),
@@ -1840,11 +1838,10 @@ impl App for Pirita {
             .width(nav_width(cx.size.0))
             .child(brand)
             .child(nav::side_list(cx, &items, &lit, cx.size.0, self.data_ready()).grow());
-        let mut pane = view::col(Key::named("pirita-pane"))
+        let pane = view::col(Key::named("pirita-pane"))
             .grow()
-            .padding_sides(0.0, spacing::MD, size::WINDOW_MARGIN)
+            .padding_sides(0.0, 0.0, size::WINDOW_MARGIN)
             .child(self.content(cx));
-        pane.style.align_items = AlignItems::CENTER;
         let main = view::col(Key::named("pirita-main"))
             .grow()
             .child(self.bar(cx))

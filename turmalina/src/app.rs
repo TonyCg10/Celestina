@@ -1542,7 +1542,9 @@ fn top_bar(cx: &ViewCx<'_>, title: &str, side_width: f32, extras: Option<(Tab, S
                 .child(select(page::scope_key(), &scope, true, cx)),
         ));
         bar = bar.child(end);
-        bar.style.padding.right = LengthPercentage::length(size::WINDOW_MARGIN);
+        bar.style.padding.right = LengthPercentage::length(celestina_app_kit::size::corner_inset(
+            theme.material.radius_window,
+        ));
     }
     look::middle(bar)
 }

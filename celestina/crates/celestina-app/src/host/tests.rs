@@ -10,8 +10,9 @@ use celestina_ui::{view, FieldId, Key, SecretFieldState, UiEvent, View, BTN_LEFT
 use celestina_wayland::{CursorShape, DragActions, DropAction, InputEvent, Modifiers};
 
 use super::*;
-use crate::app::{AppCx, Shortcut, TickCx, ViewCx, WindowOptions};
+use crate::app::{AppCx, Shortcut, TickCx, ViewCx};
 use crate::appearance::{look_of, reading, Reading};
+use crate::controls::testing::{measure, window_options};
 use crate::scroll::{scroll_area, ScrollState};
 use crate::secret::{secret_field, SecretInput};
 
@@ -283,31 +284,18 @@ impl Effects for Recorder {
     fn close_popup(&mut self, _id: celestina_wayland::PopupId) {}
 }
 
-/// 7 px per char, 16 px tall.
-fn measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * s.chars().count() as f32, 16.0)
-}
-
 fn options() -> WindowOptions {
-    WindowOptions {
-        app_id: "org.celestina.Test",
-        title: "Test".to_owned(),
-        size: (400, 300),
-        min_size: None,
-        max_size: None,
-        shortcuts: vec![Shortcut {
+    window_options(
+        (400, 300),
+        vec![Shortcut {
             id: RETURN_SHORTCUT,
             keysym: XKB_KEY_RETURN,
             ctrl: false,
             shift: false,
             alt: false,
         }],
-        exit_after: None,
-        metrics: false,
-        icon_themes: celestina_paint::IconThemes::SuiteOnly,
-        start_hidden: false,
-        drop_mime: None,
-    }
+        false,
+    )
 }
 
 fn host() -> (Host<Probe>, Rc<RefCell<Log>>) {

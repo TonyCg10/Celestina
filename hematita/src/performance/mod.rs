@@ -803,7 +803,8 @@ impl Performance {
 
         let notice = Self::reason_of(row);
         let facts = Self::facts_of(row);
-        let facts_h = facts.len().div_ceil(2) as f32 * spacing::ROW_HEIGHT;
+        let columns = facts_columns(inner_w);
+        let facts_h = facts.len().div_ceil(columns) as f32 * spacing::ROW_HEIGHT;
         let mut taken = control::ICON_BUTTON_SIZE + spacing::LG + facts_h;
         if !facts.is_empty() {
             taken += spacing::LG;
@@ -851,14 +852,14 @@ impl Performance {
             ));
         }
         if !facts.is_empty() {
-            content = content.child(Self::facts_view(&facts, cx));
+            content = content.child(Self::facts_view(&facts, columns, cx));
         }
         card.child(content)
     }
 
-    /// The facts as rows of a card in two columns, the first half down the
-    /// left and the rest down the right.
-    fn facts_view(facts: &[(String, String)], cx: &ViewCx<'_>) -> View {
+    /// The facts as rows of a card in `columns` columns, the first share down
+    /// the left and the rest after it.
+    fn facts_view(facts: &[(String, String)], columns: usize, cx: &ViewCx<'_>) -> View {
         let scale = &cx.theme.type_scale;
         let label_style = TextStyle {
             size: scale.row_title,
@@ -872,7 +873,7 @@ impl Performance {
             tabular: true,
             role: Role::TextHi,
         };
-        let half = facts.len().div_ceil(2);
+        let half = facts.len().div_ceil(columns);
         let mut block = view::row(Key::named("hematita-facts")).gap(spacing::LG);
         for (side, chunk) in facts.chunks(half.max(1)).enumerate() {
             let mut column = view::col(Key::indexed("hematita-facts-column", side as u64)).grow();
@@ -936,6 +937,18 @@ impl SectionView for Performance {
 
 // ── Geometry ───────────────────────────────────────────────────────────
 
+/// The width a fact column needs for a label and its value.
+const FACT_COLUMN_MIN: f32 = 180.0;
+
+/// How many columns of facts fit `inner_w`: two, or one in a narrow card.
+fn facts_columns(inner_w: f32) -> usize {
+    if inner_w >= 2.0 * FACT_COLUMN_MIN + spacing::LG {
+        2
+    } else {
+        1
+    }
+}
+
 /// A row and the gap under it.
 const ROW_STRIDE: f32 = size::ROW_HEIGHT_LG + spacing::XS;
 
@@ -950,11 +963,15 @@ struct Layout {
 }
 
 impl Layout {
+    /// The list's least width: a row's paddings, its sparkline and room for a
+    /// name. At 720 px the fraction alone leaves the labels no width.
+    const MIN_LIST_WIDTH: f32 = 2.0 * spacing::XS + 3.0 * spacing::MD + SPARK.0 + 96.0;
+
     fn of(window: (f32, f32)) -> Layout {
         let side = celestina_app::nav::width(celestina_app::nav::mode(window.0));
         let width = (window.0 - side - spacing::SM - size::WINDOW_MARGIN).max(0.0);
         let height = (window.1 - spacing::TOP_BAR_HEIGHT - size::WINDOW_MARGIN).max(0.0);
-        let list_w = width * LIST_FRACTION;
+        let list_w = (width * LIST_FRACTION).max(Layout::MIN_LIST_WIDTH);
         Layout {
             width,
             height,

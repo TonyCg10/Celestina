@@ -191,3 +191,92 @@ fn the_cards_hide_the_text_under_them() {
         );
     }
 }
+
+/// The start page, a document, each card, the conflict banner and the close
+/// question, at every window size and radius.
+#[test]
+fn every_page_fits() -> Check {
+    use std::time::Instant;
+
+    use celestina_app::{
+        controls::testing::fit::{check_fit, dialog, FitFault, FIT_RADII, FIT_SIZES},
+        App, ControlSurface, SurfaceLook,
+    };
+    use celestina_paint::Theme;
+    use celestina_ui::{view, Key, Tree};
+
+    let mut start = Rig::new(Vec::new());
+    start.app.set_recents(
+        (0..10)
+            .map(|i| format!("/home/x/Documentos/notas-{i}.txt").into())
+            .collect(),
+    );
+    let mut refused = Rig::new(Vec::new());
+    refused.app.set_refusal(Some("x no es texto".to_owned()));
+    let mut text = rig("fit-text.txt");
+    let mut finding = rig("fit-find.txt");
+    finding.shortcut(keys::FIND);
+    let mut replacing = rig("fit-replace.txt");
+    replacing.shortcut(keys::REPLACE);
+    let mut line = rig("fit-line.txt");
+    line.shortcut(keys::GO_TO_LINE);
+    let path = scratch("fit-conflict.txt", b"mine\n");
+    let mut conflict = Rig::new(vec![path.clone()]);
+    conflict.pump();
+    conflict.type_text("x");
+    std::fs::write(&path, b"someone else's longer text\n")?;
+    conflict.shortcut(keys::SAVE);
+    conflict.pump();
+    let mut closing = rig("fit-close.txt");
+    let id = closing.current();
+    closing.app.set_dirty(id, true);
+    closing.event(UiEvent::Click(tabs::close_key(id)));
+    assert_eq!(closing.app.asking(), Some(id));
+    text.type_text("one more line\n");
+
+    let rigs = [
+        ("start", &start, false),
+        ("refused", &refused, false),
+        ("text", &text, false),
+        ("find", &finding, false),
+        ("replace", &replacing, false),
+        ("line", &line, false),
+        ("conflict", &conflict, false),
+        ("close", &closing, true),
+    ];
+    for (name, rig, modal) in rigs {
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                let build = |theme: &Theme, size: (f32, f32)| {
+                    let tree = Tree::new(true, theme);
+                    let look = SurfaceLook {
+                        theme,
+                        size,
+                        text_scale: 1.0,
+                        reduced_motion: true,
+                    };
+                    let surface = ControlSurface::new();
+                    if modal {
+                        let card = surface.build(&look, &tree, Instant::now(), |cx| {
+                            rig.app
+                                .modal(cx)
+                                .unwrap_or_else(|| view::col(Key::named("none")))
+                        });
+                        dialog(card, size, theme)
+                    } else {
+                        surface.build(&look, &tree, Instant::now(), |cx| rig.app.view(cx))
+                    }
+                };
+                // The editor's text area runs edge to edge under the bar and over the
+                // status line; its text is inset, and the window clips its own corners.
+                let editor = tabs::editor_key(rig.current());
+                let faults: Vec<_> = check_fit(&build, size, radius)
+                    .into_iter()
+                    .filter(|fault| !matches!(fault, FitFault::InCorner(key, _) if *key == editor))
+                    .collect();
+                assert_eq!(faults, vec![], "{name} {size:?} r{radius}");
+            }
+        }
+    }
+    Ok(())
+}

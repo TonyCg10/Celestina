@@ -4,14 +4,14 @@
 use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
-        button, button_with_icon, check_capsule_mark, icon_button, row, section_label, select,
-        text_field, ButtonKind, Label,
+        button, button_with_icon, check_capsule_mark, icon_button, row, select, text_field,
+        ButtonKind, Label,
     },
     modal::{sized, DialogSize},
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, radius, spacing};
+use celestina_tokens::generated::{control, icon, radius, spacing};
 use celestina_ui::{view, FieldId, Key, View};
 use pirita_core::{
     downgrade, resolve, BaseSettings, Field, Program, RunnerId, Setting, Sync, Version, WineVersion,
@@ -643,6 +643,8 @@ pub struct PageData<'a> {
     /// The programs the bottle holds besides this one.
     pub others: usize,
     pub covers: &'a Covers,
+    /// The room right of the page's left edge, for [`celestina_app::page::cards`].
+    pub content_width: f32,
 }
 
 pub fn play_key() -> Key {
@@ -736,8 +738,6 @@ pub fn warn_loose_key() -> Key {
 
 /// The cover's size on the page. Token candidate.
 pub const COVER_SIZE: (f32, f32) = (96.0, 144.0);
-/// The column's width, as the preview's `.colw`. Token candidate.
-pub const COLUMN_WIDTH: f32 = 720.0;
 
 fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
     let index = row_data.id.index();
@@ -821,18 +821,18 @@ fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
 }
 
 fn plate(key: &str, label: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
-    view::col(Key::named(&format!("{key}-plate")))
-        .gap(spacing::XS)
-        .child(section_label(
-            Key::named(&format!("{key}-label")),
-            label,
-            cx,
-        ))
-        .child(celestina_app::controls::card(
-            Key::named(&format!("{key}-card")),
-            rows,
-            cx,
-        ))
+    celestina_app::controls::section(
+        Key::named(&format!("{key}-plate")),
+        label,
+        celestina_app::controls::card(Key::named(&format!("{key}-card")), rows, cx),
+        cx,
+    )
+}
+
+/// `node` as a section of the cards: the gap above it a section has.
+fn spaced(mut node: View) -> View {
+    node.style.margin.top = taffy::LengthPercentageAuto::length(control::SECTION_GAP);
+    node
 }
 
 fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
@@ -1067,35 +1067,36 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
             .map(|r| setting_row(cx, r))
             .collect()
     };
-    let mut column = view::col(Key::named("pirita-program-column"))
-        .width(COLUMN_WIDTH)
-        .gap(spacing::MD)
-        .child(header(cx, data));
+    let mut sections: Vec<(View, usize)> = Vec::new();
     if let Some(failure) = data.activity.failure_of(&program.id) {
-        column = column.child(failure_plate(cx, &program.name, failure));
+        sections.push((spaced(failure_plate(cx, &program.name, failure)), 1));
     }
-    column = column
-        .child(plate(
-            "pirita-launch",
-            copy::LAUNCH,
-            draw(Section::Launch),
-            cx,
-        ))
-        .child(plate(
-            "pirita-isolation",
-            copy::ISOLATION,
-            draw(Section::Isolation),
-            cx,
-        ));
+    let counted = |section: Section, key: &str, label: &str, sections: &mut Vec<(View, usize)>| {
+        let rows = draw(section);
+        let count = rows.len();
+        sections.push((plate(key, label, rows, cx), count));
+    };
+    counted(
+        Section::Launch,
+        "pirita-launch",
+        copy::LAUNCH,
+        &mut sections,
+    );
+    counted(
+        Section::Isolation,
+        "pirita-isolation",
+        copy::ISOLATION,
+        &mut sections,
+    );
     if !resolve(base, &program.settings).isolate {
-        column = column.child(isolation_plate(cx, &program.name));
+        sections.push((spaced(isolation_plate(cx, &program.name)), 1));
     }
-    column = column.child(plate(
+    counted(
+        Section::Performance,
         "pirita-performance",
         copy::PERFORMANCE,
-        draw(Section::Performance),
-        cx,
-    ));
+        &mut sections,
+    );
     let chevron = if data.advanced_open {
         "chevron-up"
     } else {
@@ -1124,15 +1125,31 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     if data.advanced_open {
         advanced_rows.extend(draw(Section::Advanced));
     }
-    column = column.child(celestina_app::controls::card(
-        Key::named("pirita-advanced-card"),
-        advanced_rows,
-        cx,
+    let advanced_count = advanced_rows.len();
+    sections.push((
+        spaced(celestina_app::controls::card(
+            Key::named("pirita-advanced-card"),
+            advanced_rows,
+            cx,
+        )),
+        advanced_count,
     ));
     if let Some(warning) = data.warning {
-        column = column.child(warning_plate(cx, warning, data));
+        sections.push((spaced(warning_plate(cx, warning, data)), 1));
     }
-    column
+    let mut header = celestina_app::page::band(
+        "pirita-program-header",
+        celestina_app::page::column_width(data.content_width, 2),
+        header(cx, data),
+    );
+    header.style.margin.bottom = taffy::LengthPercentageAuto::length(control::SECTION_GAP);
+    view::col(Key::named("pirita-program-page"))
+        .child(header)
+        .child(celestina_app::page::cards(
+            "pirita-program",
+            data.content_width,
+            sections,
+        ))
 }
 
 /// The name a bottle page's summary gives an own setting.

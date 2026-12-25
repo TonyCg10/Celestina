@@ -545,3 +545,115 @@ fn the_rail_labels_each_item_with_its_section_title() {
         assert_eq!(label_in(&list, nav::item_key(section)), None);
     }
 }
+
+/// The window `page` on `section` of `app`, or its dialog in the modal layer,
+/// built for `size`.
+fn fit_view(
+    section: Section,
+    page: &dyn crate::section::SectionView,
+    theme: &Theme,
+    size: (f32, f32),
+    modal: bool,
+) -> View {
+    let seed = Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    let mut app = Hematita::new(Mode::Fake);
+    app.select(section);
+    ControlSurface::new().build(&look, &seed, Instant::now(), |cx| {
+        if modal {
+            let content = page.modal(cx);
+            assert!(content.is_some(), "the dialog is not open");
+            let content = content
+                .unwrap_or_else(|| celestina_ui::view::col(celestina_ui::Key::named("no-dialog")));
+            celestina_app::controls::testing::fit::dialog(content, size, theme)
+        } else {
+            app.frame(theme, size, page.view(cx), page.status().as_deref())
+        }
+    })
+}
+
+#[test]
+fn every_page_fits() {
+    use crate::{
+        performance::Performance, processes::tests as processes, section::SectionView,
+        sensors::Sensors, services::tests as services,
+    };
+    use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
+
+    let (storage, _guard) = crate::storage::tests::fit_pages();
+    type Fit = (String, Section, Box<dyn SectionView>, bool);
+    let mut pages: Vec<Fit> = vec![
+        (
+            "performance".into(),
+            Section::Performance,
+            Box::new(Performance::new()),
+            false,
+        ),
+        (
+            "sensors".into(),
+            Section::Sensors,
+            Box::new(Sensors::new()),
+            false,
+        ),
+        (
+            "processes".into(),
+            Section::Processes,
+            Box::new(processes::table_loaded()),
+            false,
+        ),
+        (
+            "processes-terminate".into(),
+            Section::Processes,
+            Box::new(processes::table_asking()),
+            true,
+        ),
+        (
+            "applications".into(),
+            Section::Applications,
+            Box::new(crate::applications::page(
+                Actions::of(Mode::Fake),
+                crate::worker::Workers::new(),
+            )),
+            false,
+        ),
+        (
+            "services".into(),
+            Section::Services,
+            Box::new(services::page_loaded()),
+            false,
+        ),
+        (
+            "services-confirm".into(),
+            Section::Services,
+            Box::new(services::page_asking()),
+            true,
+        ),
+    ];
+    for (name, page) in storage {
+        let modal = name == "storage-delete";
+        pages.push((name.to_owned(), Section::Storage, Box::new(page), modal));
+    }
+    for (_, _, page, _) in &mut pages {
+        for generation in 1..=4 {
+            page.snapshot(&Arc::new(scripted(generation)));
+        }
+    }
+
+    for (name, section, page, modal) in &pages {
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                let build = |theme: &Theme, size| fit_view(*section, &**page, theme, size, *modal);
+                assert_eq!(
+                    check_fit(&build, size, radius),
+                    vec![],
+                    "{name} at {size:?} r{radius}"
+                );
+            }
+        }
+    }
+}

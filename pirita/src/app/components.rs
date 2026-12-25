@@ -7,8 +7,7 @@ use celestina_app::{
     controls::{icon_button, Label},
     ViewCx,
 };
-use celestina_tokens::generated::spacing;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{Key, View};
 use pirita_core::catalogue::Kind;
 
 use super::runners::{
@@ -93,7 +92,13 @@ fn kind_label(kind: Kind) -> &'static str {
 
 /// The installed, available and sources plates for components.
 /// `uses` is how many bottles and programs use each installed item, in order.
-pub fn page(cx: &ViewCx<'_>, catalog: &Catalog, available: &[Available], uses: &[usize]) -> View {
+pub fn page(
+    cx: &ViewCx<'_>,
+    catalog: &Catalog,
+    available: &[Available],
+    uses: &[usize],
+    content_width: f32,
+) -> View {
     let installed: Vec<View> = catalog
         .installed
         .iter()
@@ -134,20 +139,25 @@ pub fn page(cx: &ViewCx<'_>, catalog: &Catalog, available: &[Available], uses: &
     } else {
         installed
     };
-    view::col(Key::named("pirita-components-column"))
-        .width(super::program::COLUMN_WIDTH)
-        .gap(spacing::LG)
-        .child(super::runners::plate_of(
-            "pirita-cinstalled",
-            copy::INSTALLED,
-            installed,
-            cx,
-        ))
-        .child(super::runners::plate_of(
-            "pirita-cavailable",
-            copy::AVAILABLE,
-            available_rows(cx, catalog, available),
-            cx,
-        ))
-        .child(sources_plate(cx, catalog, false))
+    let installed_rows = installed.len();
+    let sections = vec![
+        (
+            super::runners::plate_of("pirita-cinstalled", copy::INSTALLED, installed, cx),
+            installed_rows,
+        ),
+        (
+            super::runners::plate_of(
+                "pirita-cavailable",
+                copy::AVAILABLE,
+                available_rows(cx, catalog, available),
+                cx,
+            ),
+            available.len().max(1),
+        ),
+        (
+            sources_plate(cx, catalog, false),
+            super::runners::sources_count(catalog, false),
+        ),
+    ];
+    celestina_app::page::cards("pirita-components", content_width, sections)
 }

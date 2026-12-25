@@ -314,6 +314,7 @@ dependencies = [
  "berilo-settings-io",
  "berilo-share",
  "celestina-app",
+ "celestina-app-kit",
  "celestina-paint",
  "celestina-ui",
  "celestina-wayland",

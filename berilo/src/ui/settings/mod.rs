@@ -174,10 +174,10 @@ pub fn page(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> Option<
         SubPage::Packages => packages::view(ui, cx),
         SubPage::Import => imports::view(cx),
     };
-    let mut content = view::col(Key::named("settings-content"))
-        .grow()
-        .max_width(CONTENT_WIDTH)
-        .gap(12.0);
+    let mut content = view::col(Key::named("settings-content")).grow().gap(12.0);
+    // `max_width` only wraps text: a column caps and shrinks through its style.
+    content.style.max_size.width = taffy::LengthPercentageAuto::length(CONTENT_WIDTH);
+    content.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     // Packages draws its own title row, with the buttons beside it.
     if sub != SubPage::Packages {
         content = content.child(page_title(sub.title(), cx));
@@ -185,13 +185,16 @@ pub fn page(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> Option<
     content = content.child(body);
     let mut columns = view::row(Key::named("settings-columns"))
         .grow()
-        .gap(PAGE_GAP)
-        .max_width(LIST_WIDTH + PAGE_GAP + CONTENT_WIDTH);
+        .gap(PAGE_GAP);
+    columns.style.max_size.width =
+        taffy::LengthPercentageAuto::length(LIST_WIDTH + PAGE_GAP + CONTENT_WIDTH);
+    columns.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     columns = columns.child(list).child(content);
     let mut outer = view::row(Key::named("settings-page"))
         .grow()
         .fill(Role::Canvas)
         .padding_xy(PAGE_GAP, PAGE_TOP);
+    outer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     outer.style.justify_content = taffy::JustifyContent::CENTER;
     outer.style.align_items = taffy::AlignItems::START;
     Some(outer.child(columns))

@@ -78,8 +78,7 @@ fn bars(id: u64, lit: u8, cx: &ViewCx<'_>) -> View {
                     ),
                 }],
             )
-            .size(BAR_WIDTH, BAR_STEP * f32::from(i + 1))
-            .still(),
+            .size(BAR_WIDTH, BAR_STEP * f32::from(i + 1)),
         );
     }
     node

@@ -40,7 +40,10 @@ pub(crate) fn card_key() -> Key {
 /// with `content` inside. The card is the liquid with its rim at the
 /// plate radius and the large padding; it has no fill of its own.
 pub(crate) fn modal_root(content: View, size: (f32, f32), theme: &Theme) -> View {
-    let (dialog, content) = DialogSize::unwrap(content);
+    let (dialog, mut content) = DialogSize::unwrap(content);
+    // Content wider than the card shrinks to its inner width and never spills.
+    content.style.max_size.width = taffy::LengthPercentageAuto::percent(1.0);
+    content.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     let mut card = view::col(card_key())
         .haze(theme.radius_lg)
         .padding(theme.spacing.lg)

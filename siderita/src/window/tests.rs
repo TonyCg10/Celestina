@@ -501,7 +501,7 @@ fn grid_cursor_moves_in_2d() {
     use celestina_ui::ListKey::{Down, End, Home, Left, Right, Up};
     let mut window = grid_window(40);
     let width = window.layout((1120.0, 720.0)).list.w;
-    let cols = views::grid_layout(width).columns(width);
+    let cols = views::GRID.columns(width);
     assert!(cols > 2, "a 1120 px window holds several columns");
     let at = |window: &Window| {
         window
@@ -535,12 +535,13 @@ fn the_grid_lists_cells_and_a_blank_row_for_the_capsule() {
     let window = grid_window(7);
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
     let width = window.layout((1120.0, 720.0)).list.w;
-    let layout = views::grid_layout(width);
+    let layout = views::GRID;
     let cols = layout.columns(width);
     let size = layout.cell_size(width);
     assert_eq!(
-        size.1, 132.0,
-        "cells keep their height as the width stretches"
+        size.1,
+        (size.0 * 132.0 / 104.0).round(),
+        "cells keep their 104 ÷ 132 shape as the width stretches"
     );
     assert!(size.0 >= 104.0);
     let first = rect_of(&tree, views::slot_key(&PathBuf::from("/tmp/f00")));
@@ -559,11 +560,42 @@ fn the_grid_lists_cells_and_a_blank_row_for_the_capsule() {
 }
 
 #[test]
+fn grid_fills_the_row() {
+    for width in [900.0_f32, 1100.0, 1700.0, 2400.0] {
+        let cols = views::GRID.columns(width);
+        let size = views::GRID.cell_size(width);
+        assert!(size.0 <= 144.0, "{width}: {size:?}");
+        let short = width - cols as f32 * size.0;
+        // Held at the maximum only at two columns; otherwise the floor to a
+        // whole pixel leaves under one pixel per column.
+        assert!(
+            short < cols as f32 || size.0 == 144.0,
+            "{width}: {cols} cells of {} leave {short}",
+            size.0
+        );
+    }
+}
+
+#[test]
+fn tile_scales_with_the_cell() {
+    assert_eq!(views::cell_tile(104.0), (72.0, 54.0));
+    assert_eq!(views::cell_tile(144.0), (100.0, 75.0));
+    let window = grid_window(3);
+    let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
+    let width = window.layout((1120.0, 720.0)).list.w;
+    let cell = views::GRID.cell_size(width);
+    let tile = rect_of(&tree, Key::named("siderita-cell-tile"));
+    let side = views::cell_tile(cell.0).0;
+    assert!(cell.0 > 104.0, "{cell:?}");
+    assert_eq!((tile.w, tile.h), (side, side));
+}
+
+#[test]
 fn band_over_the_grid_selects_and_a_plain_click_clears() {
     use celestina_ui::PointerPhase::{Drag, Press, Release};
     let mut window = grid_window(40);
     let width = window.layout((1120.0, 720.0)).list.w;
-    let size = views::grid_layout(width).cell_size(width);
+    let size = views::GRID.cell_size(width);
     // From the second row's blank margin, across the first two cells.
     let start = (size.0 * 0.5, size.1 + 2.0);
     window.handle(&pointer(Press, start, false));
@@ -711,7 +743,7 @@ fn the_grid_footer_is_the_capsules_room_and_no_more() {
     let window = grid_window(40);
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
     let width = window.layout((1120.0, 720.0)).list.w;
-    let layout = views::grid_layout(width);
+    let layout = views::GRID;
     let (cols, size) = (layout.columns(width), layout.cell_size(width));
     let first = rect_of(&tree, views::slot_key(&PathBuf::from("/tmp/f00")));
     // Only the rows in view are built, so the footer sits after the spacer
@@ -1052,4 +1084,157 @@ fn group_header_chevron_and_label_share_a_line() -> Result<(), String> {
         "chevron {chevron} text {text}"
     );
     Ok(())
+}
+
+/// `body` built through the real control surface for `theme` at `size`.
+fn surface(theme: &Theme, size: (f32, f32), body: impl FnOnce(&ViewCx<'_>) -> View) -> View {
+    let tree = Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, Instant::now(), body)
+}
+
+fn fixture_window(location: Location, mode: views::ViewMode, entries: usize) -> Window {
+    let mut window = Window::new();
+    window.tabs.push(tabs::Tab::default());
+    window.tabs.push(tabs::Tab::new(2));
+    window.mode = mode;
+    window.location = location;
+    window.side = side::SideData::catalogue(std::path::Path::new("/home/x"));
+    window.entries = (0..entries)
+        .map(|i| {
+            if i % 4 == 0 {
+                folder(&format!("/home/x/carpeta{i:02}"))
+            } else {
+                file(&format!("/home/x/archivo{i:02}.txt"), 1000 * i as u64)
+            }
+        })
+        .collect();
+    window.holds_listing = true;
+    window.home = Some(PathBuf::from("/home/x"));
+    window
+}
+
+#[test]
+fn every_page_fits() {
+    use celestina_app::controls::testing::fit::{check_fit, starts_at_title, FIT_RADII, FIT_SIZES};
+    use views::ViewMode::{Details, Grid, List};
+
+    let folder_at = || Location::Folder(PathBuf::from("/home/x"));
+    let mut open_size_card = fixture_window(folder_at(), List, 12);
+    open_size_card.size_card_open = true;
+    let mut searching = fixture_window(
+        Location::Search {
+            query: "file".to_owned(),
+        },
+        List,
+        12,
+    );
+    searching.search.expanded = true;
+    let mut trashing = fixture_window(Location::Trash, Details, 6);
+    trashing.trash_confirming = true;
+    let pages = [
+        ("home", fixture_window(Location::Home, List, 12)),
+        ("list", fixture_window(folder_at(), List, 12)),
+        ("details", fixture_window(folder_at(), Details, 12)),
+        ("grid", fixture_window(folder_at(), Grid, 40)),
+        ("empty", fixture_window(folder_at(), List, 0)),
+        ("empty grid", fixture_window(folder_at(), Grid, 0)),
+        ("recent", fixture_window(Location::Recent, List, 12)),
+        ("trash", trashing),
+        ("search", searching),
+        ("size card", open_size_card),
+    ];
+
+    use crate::actions::{DialogOp, Request, WriteOp};
+    use crate::dialogs::{ConflictDialog, Dialog, Facts, PasswordDialog};
+    let dir = PathBuf::from("/home/x");
+    let paths = vec![dir.join("a.txt"), dir.join("b.txt")];
+    let facts = Facts::default();
+    let asked = |request| Dialog::from_request(request, &facts).ok();
+    let dialogs: Vec<(&str, Option<Dialog>)> = vec![
+        (
+            "new folder",
+            asked(Request::Write(WriteOp::NewFolder(dir.clone()))),
+        ),
+        (
+            "new file",
+            asked(Request::Write(WriteOp::NewFile(dir.clone()))),
+        ),
+        (
+            "purge",
+            asked(Request::Write(WriteOp::Purge(paths.clone()))),
+        ),
+        (
+            "batch",
+            asked(Request::Dialog(DialogOp::BatchRename(paths.clone()))),
+        ),
+        (
+            "compress",
+            asked(Request::Dialog(DialogOp::Compress(paths.clone()))),
+        ),
+        (
+            "open with",
+            asked(Request::Dialog(DialogOp::OpenWith(dir.join("a.txt")))),
+        ),
+        (
+            "icon",
+            asked(Request::Dialog(DialogOp::ChangeIcon(dir.join("a.txt")))),
+        ),
+        (
+            "properties",
+            asked(Request::Dialog(DialogOp::Properties(paths))),
+        ),
+        (
+            "conflict",
+            Some(Dialog::Conflict(ConflictDialog::new("a.txt", 3))),
+        ),
+        (
+            "password",
+            Some(Dialog::Password(PasswordDialog::new(dir.join("z.zip")))),
+        ),
+    ];
+
+    for size in FIT_SIZES {
+        for radius in FIT_RADII {
+            for (name, window) in &pages {
+                let tree = laid_out(surface(&Theme::dark(), size, |cx| window.view(cx)), size);
+                // Under 820 px the side panel is gone and the card starts at
+                // the window's own 16 px margin, not after the nav column.
+                if size.0 >= 820.0 {
+                    assert_eq!(
+                        starts_at_title(&tree, card::card_key(), size.0),
+                        None,
+                        "{name} at {size:?}"
+                    );
+                }
+                let build = |theme: &Theme, size| surface(theme, size, |cx| window.view(cx));
+                assert_eq!(
+                    check_fit(&build, size, radius),
+                    vec![],
+                    "{name} at {size:?} radius {radius}"
+                );
+            }
+            for (name, dialog) in &dialogs {
+                assert!(
+                    dialog.is_some(),
+                    "the {name} dialog did not open from its request"
+                );
+                let Some(dialog) = dialog else { continue };
+                let build = |theme: &Theme, size| {
+                    let body = surface(theme, size, |cx| dialog.view(cx));
+                    celestina_app::controls::testing::fit::dialog(body, size, theme)
+                };
+                assert_eq!(
+                    check_fit(&build, size, radius),
+                    vec![],
+                    "{name} dialog at {size:?} radius {radius}"
+                );
+            }
+        }
+    }
 }

@@ -555,6 +555,24 @@ optional content below, in a block `welcomeWidth` (560) wide, `welcomeWidthWide`
 `graphHeightRatio` (0.28) of its width, kept between `graphHeightMin` (200)
 and `graphHeightMax` (360).
 
+A section's action sits inside its card, at the end of its row, never on the
+label line. What grows with the window is the cell, not the gap: a grid takes
+as many columns as fit at its minimum cell and then stretches each cell to
+fill the row, up to its maximum (`GridLayout`, the one owner of that
+arithmetic).
+
+| Grid | Min | Max | Gap | Aspect |
+|---|---|---|---|---|
+| Pirita library | 160 | 220 | 12 (rows 16) | cover 2:3, name below |
+| Fluorita gallery | 170 | 240 | 8 | square |
+| Siderita icons | 104 | 144 | 0 | 104:132, tile and glyph scale with the cell |
+| Cuprita wallpapers | 176 | 260 | 8 | 16:9, full content width |
+
+The end of a top bar keeps clear of the window's corner arc:
+`corner_inset(radius) = max(WINDOW_MARGIN, round(radius × (1 − 1/√2) + 8))`,
+16 at radius 0, 17 at 32, 20 at 40 and 22 at 48. The side list card stays at
+`WINDOW_MARGIN`; its own radius keeps it inside the arc.
+
 A segment's option is `segmentHeight` minus twice `spacing.xs`, 24; it has no
 token of its own. In the app base a destructive button is filled with `danger`
 and written in `dangerInk`, as the main button is filled with the accent; the

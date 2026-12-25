@@ -43,6 +43,8 @@ path = "src/main.rs"
 # The window host of the suite's Rust applications: the `App` contract, the
 # controls, menu, modal and notice.
 celestina-app = { path = "../celestina/crates/celestina-app" }
+# `GridLayout`, the wallpaper grid's cell arithmetic.
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # Cuprita's domain: the network, Bluetooth and audio traits and their fakes.
 # The audio client drives `wpctl` as a process and needs no crate; the
 # D-Bus clients (`nm`, `bluez`, which pull zbus) come with the units that use

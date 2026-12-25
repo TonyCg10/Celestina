@@ -49,6 +49,8 @@ siderita-parts = { path = "parts" }
 # controls, the drop target, the common arguments and the activation hand-off.
 # With its picture loader (default features): the file grid shows thumbnails.
 celestina-app = { path = "../celestina/crates/celestina-app" }
+# `GridLayout`, the icon grid's cell arithmetic.
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # The virtual grid the icon view is built on (shared with Fluorita's gallery).
 celestina-media = { path = "../celestina/crates/celestina-media" }
 # The painter's theme and the icon themes a window opens with.

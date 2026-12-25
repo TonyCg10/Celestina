@@ -636,7 +636,7 @@ impl Fluorita {
         let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
         let side_width = nav::width(mode);
         let content = (
-            (size.0 - side_width - spacing::SM - size::WINDOW_MARGIN).max(0.0),
+            (size.0 - side_width - spacing::LG - size::WINDOW_MARGIN).max(0.0),
             (body_height - size::WINDOW_MARGIN).max(0.0),
         );
         let (has_gallery, has_music) = (
@@ -1515,7 +1515,8 @@ impl Fluorita {
         let mut main = view::col(Key::named("fluorita-main"))
             .size(cx.size.0 - layout.side_width, layout.body_height)
             .child(content);
-        main.style.padding.left = LengthPercentage::length(spacing::SM);
+        // The content starts on the line the bar's title sits on.
+        main.style.padding.left = LengthPercentage::length(spacing::LG);
         let body = view::row(Key::named("fluorita-body"))
             .height(layout.body_height)
             .child(

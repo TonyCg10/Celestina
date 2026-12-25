@@ -4,7 +4,7 @@
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
-use celestina_paint::{Rect, TextStyle};
+use celestina_paint::Rect;
 use celestina_settings::Appearance;
 use celestina_ui::{view, FieldId, Key, PointerSpec, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{
@@ -14,9 +14,10 @@ use celestina_wayland::{
 
 use super::{Host, Surfaces};
 use crate::app::{
-    App, AppCx, Effects, PointerPhase, RawInput, SecondWindowSpec, Shortcut, ViewCx, WindowId,
-    WindowInput, WindowOptions,
+    App, AppCx, Effects, PointerPhase, RawInput, SecondWindowSpec, ViewCx, WindowId, WindowInput,
+    WindowOptions,
 };
+use crate::controls::testing::{measure, window_options};
 use crate::menu::{MenuItem, MenuItemKind};
 use crate::notice::{Notice, NoticeKind};
 
@@ -153,25 +154,8 @@ impl Effects for Runtime {
     fn close_popup(&mut self, _id: PopupId) {}
 }
 
-/// 7 px per char, 16 px tall.
-fn measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * s.chars().count() as f32, 16.0)
-}
-
 fn options(start_hidden: bool) -> WindowOptions {
-    WindowOptions {
-        app_id: "org.celestina.Test",
-        title: "Test".to_owned(),
-        size: (400, 300),
-        min_size: None,
-        max_size: None,
-        shortcuts: Vec::<Shortcut>::new(),
-        exit_after: None,
-        metrics: false,
-        icon_themes: celestina_paint::IconThemes::SuiteOnly,
-        start_hidden,
-        drop_mime: None,
-    }
+    window_options((400, 300), Vec::new(), start_hidden)
 }
 
 fn host(start_hidden: bool, quit_on_close: bool) -> (Host<Probe>, Rc<RefCell<Log>>) {

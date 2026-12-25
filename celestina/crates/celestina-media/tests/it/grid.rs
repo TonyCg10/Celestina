@@ -3,13 +3,15 @@
 use std::time::Instant;
 
 use celestina_app::Key;
-use celestina_media::grid::{grid, GridLayout, GridState};
+use celestina_app_kit::grid::GridLayout;
+use celestina_media::grid::{grid, GridState};
 use celestina_ui::{view, ListKey, View};
 
 use celestina_app::list::ListOutcome;
 
 const LAYOUT: GridLayout = GridLayout {
     min_cell: 170.0,
+    max_cell: 240.0,
     gap: 8.0,
     aspect: 1.0,
 };

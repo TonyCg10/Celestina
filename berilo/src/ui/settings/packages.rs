@@ -2,6 +2,7 @@
 
 use celestina_app::{
     controls::{button, button_with_icon, card, icon_button, ButtonKind, Label},
+    modal::{sized, DialogSize},
     Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -13,9 +14,21 @@ use crate::{
     ui::{centred, glyph, text_style, Effect, Ui},
 };
 
-/// Width of the install sheet (preview `pkg`); token candidate.
-const SHEET_WIDTH: f32 = 560.0;
-const SHEET_INNER: f32 = SHEET_WIDTH - 32.0;
+/// The install sheet's card: 592 wide, up to 640 tall, 64 and 80 px less than the window.
+pub(crate) const SHEET_MAX: (f32, f32) = (592.0, 640.0);
+pub(crate) const SHEET_INSET: (f32, f32) = (64.0, 80.0);
+
+fn sheet() -> DialogSize {
+    DialogSize::Sheet {
+        max: SHEET_MAX,
+        inset: SHEET_INSET,
+    }
+}
+
+/// The room inside the sheet's card, for the lines that wrap.
+fn sheet_inner(cx: &ViewCx<'_>) -> f32 {
+    (sheet().width(cx.size.0, cx.theme) - 2.0 * cx.theme.spacing.lg).max(0.0)
+}
 /// Most rows listed per section.
 const MAX_ROWS: usize = 60;
 
@@ -284,9 +297,8 @@ fn label(key: &str, text: &str, cx: &ViewCx<'_>) -> View {
 /// The install sheet's content; the window puts it in the modal's card.
 pub fn install_sheet(i: &InstallShown, cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
-    let mut col = view::col(Key::named("settings-install"))
-        .width(SHEET_WIDTH)
-        .gap(10.0);
+    let inner = sheet_inner(cx);
+    let mut col = view::col(Key::named("settings-install")).gap(10.0);
     col = col.child(
         centred(view::row(Key::named("settings-install-head")))
             .gap(12.0)
@@ -310,7 +322,7 @@ pub fn install_sheet(i: &InstallShown, cx: &ViewCx<'_>) -> View {
                             &i.source,
                             text_style(scale.caption, Weight::Regular, Role::TextLo),
                         )
-                        .max_width(SHEET_INNER - 40.0),
+                        .max_width(inner - 40.0),
                     ),
             ),
     );
@@ -362,26 +374,29 @@ pub fn install_sheet(i: &InstallShown, cx: &ViewCx<'_>) -> View {
                 &i.cannot,
                 text_style(scale.row_secondary, Weight::Regular, Role::TextLo),
             )
-            .max_width(SHEET_INNER),
+            .max_width(inner),
         );
-    col.child(
-        centred(view::row(Key::named("settings-install-actions")))
-            .gap(8.0)
-            .child(view::row(Key::named("settings-install-fill")).grow())
-            .child(button(
-                k_cancel(),
-                copy::PKG_CANCEL,
-                ButtonKind::Cancel,
-                true,
-                cx,
-            ))
-            .child(button(
-                k_confirm(),
-                &copy::pkg_install_in(&i.profile),
-                ButtonKind::Main,
-                true,
-                cx,
-            )),
+    sized(
+        sheet(),
+        col.child(
+            centred(view::row(Key::named("settings-install-actions")))
+                .gap(8.0)
+                .child(view::row(Key::named("settings-install-fill")).grow())
+                .child(button(
+                    k_cancel(),
+                    copy::PKG_CANCEL,
+                    ButtonKind::Cancel,
+                    true,
+                    cx,
+                ))
+                .child(button(
+                    k_confirm(),
+                    &copy::pkg_install_in(&i.profile),
+                    ButtonKind::Main,
+                    true,
+                    cx,
+                )),
+        ),
     )
 }
 

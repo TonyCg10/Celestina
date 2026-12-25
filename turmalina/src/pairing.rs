@@ -10,6 +10,7 @@ use celestina_app::{
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{icon, spacing};
 use celestina_ui::{view, Key, View};
+use taffy::LengthPercentageAuto;
 use turmalina_client::contract::{Candidate, PairingState, Side};
 
 use crate::{copy, dialogs, look};
@@ -78,7 +79,7 @@ fn searching(cx: &ViewCx<'_>) -> View {
 /// The way out for Bluetooth, which the receiver does not pair.
 fn bluetooth(cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
-    let column = view::col(Key::named("turmalina-pair-bluetooth-col"))
+    let mut column = view::col(Key::named("turmalina-pair-bluetooth-col"))
         .grow()
         .child(words(
             "turmalina-pair-bluetooth-title",
@@ -93,6 +94,8 @@ fn bluetooth(cx: &ViewCx<'_>) -> View {
             Weight::Regular,
             Role::TextLo,
         ));
+    // The button keeps its width; the words give way to it and wrap.
+    column.style.min_size.width = LengthPercentageAuto::length(0.0);
     look::middle(
         view::row(Key::named("turmalina-pair-bluetooth"))
             .gap(spacing::MD)

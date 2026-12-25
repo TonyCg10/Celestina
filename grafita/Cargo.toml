@@ -44,6 +44,9 @@ path = "src/main.rs"
 # top bar, the controls and the drop target. Its `run` follows the appearance
 # file itself. Without the picture loader: Grafita shows no pictures.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# `size::corner_inset`: how far the bar's tabs and buttons stay from a rounded
+# window corner. `celestina-app` already builds this crate.
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # The painter's theme and semantic roles a view is described with.
 celestina-paint = { path = "../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders. Feature `run-cache` turns on the

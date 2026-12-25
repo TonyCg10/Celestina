@@ -46,6 +46,9 @@ path = "src/main.rs"
 # decodes) for the covers Bottles' import keeps under `art/`; approved by the
 # author on 2026-12-20.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false, features = ["pictures"] }
+# `GridLayout` (the library's cells) and `corner_inset` (the bar's right end);
+# `celestina-app` already builds this crate, so nothing new joins the graph.
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # The control centre runs on an overlay layer over the paused game.
 celestina-app-overlay = { path = "../celestina/crates/celestina-app-overlay" }
 # Pirita's domain: programs, prefixes, runners and launch plans.

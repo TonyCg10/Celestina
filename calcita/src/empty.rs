@@ -93,6 +93,9 @@ pub fn bar(cx: &ViewCx<'_>) -> View {
             cx,
         ));
     bar.style.align_items = AlignItems::CENTER;
+    bar.style.padding.right = taffy::LengthPercentage::length(
+        celestina_app_kit::size::corner_inset(cx.theme.material.radius_window),
+    );
     bar
 }
 

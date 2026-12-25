@@ -350,18 +350,23 @@ impl Bench {
 /// The page laid out in a 720 by 1600 window with the surface that carries
 /// its controls' keys.
 fn laid_out(page: &Page) -> (Tree, ControlSurface) {
+    laid_out_at(page, (720.0, 1600.0))
+}
+
+/// The page laid out in a window of `size`.
+fn laid_out_at(page: &Page, size: (f32, f32)) -> (Tree, ControlSurface) {
     let theme = Theme::dark();
     let surface = ControlSurface::new();
     let mut tree = Tree::new(true, &theme);
     let look = SurfaceLook {
         theme: &theme,
-        size: (720.0, 1600.0),
+        size,
         text_scale: 1.0,
         reduced_motion: true,
     };
     let view = surface.build(&look, &tree, Instant::now(), |cx| page.view(cx));
     tree.apply(view, Instant::now());
-    tree.layout_measured((720.0, 1600.0), measure);
+    tree.layout_measured(size, measure);
     (tree, surface)
 }
 
@@ -1784,6 +1789,29 @@ fn the_tiles_have_room_around_them_for_the_focus_ring() {
         second.x + second.w + 3.0 <= grid.x + grid.w,
         "{second:?} in {grid:?}"
     );
+}
+
+#[test]
+fn wallpapers_span_the_content() {
+    use celestina_app_kit::grid::GridLayout;
+    let mut bench = Bench::fake().load();
+    bench.settle();
+    let window = (2560.0, 1440.0);
+    let (tree, _) = laid_out_at(&bench.page, window);
+    let band = rect_of(
+        &tree,
+        Key::named("cuprita-appearance-wallpapers-band-content"),
+    );
+    assert_eq!(band.w, crate::cards::content_width(window.0));
+    assert!(band.w > 760.0, "{band:?}");
+    let layout = GridLayout {
+        min_cell: 176.0,
+        max_cell: 260.0,
+        gap: 8.0,
+        aspect: 16.0 / 9.0,
+    };
+    let first = rect_of(&tree, tile_key(1));
+    assert_eq!(first.w, layout.cell_size(band.w - 16.0).0);
 }
 
 #[test]

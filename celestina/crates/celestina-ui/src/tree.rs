@@ -67,7 +67,7 @@ pub enum TreeError {
     },
 }
 
-fn intersect(a: Rect, b: Rect) -> Rect {
+pub(crate) fn intersect(a: Rect, b: Rect) -> Rect {
     let x = a.x.max(b.x);
     let y = a.y.max(b.y);
     Rect {
@@ -158,6 +158,14 @@ pub(crate) struct Slot {
     pub laid_out: bool,
     /// The rect before the last `apply`, for the slide `layout` starts.
     pub moved_from: Option<Rect>,
+    /// The content width (`rect` less its padding) at the layout before the
+    /// last one, if it was laid out: a child of a node whose content width
+    /// changed (a resize, or a padding that moved a bar's end) does not slide.
+    pub prev_w: Option<f32>,
+    /// The content width at the last layout.
+    pub inner_w: f32,
+    /// How many children were shown at the last layout.
+    pub shown: usize,
     /// The shaped text of a `Text` node, or the placeholder of a `Field`,
     /// built by the paint walk; the title of a `Marquee`, built by the layout
     /// or the paint walk.

@@ -1130,3 +1130,136 @@ fn unavailable_uses_welcome() {
     let tree = laid_out(view, WINDOW);
     assert!(tree.node_by_key(Key::named("turmalina-welcome")).is_some());
 }
+
+/// What `every_page_fits` lays out: the window of an app, or a dialog view
+/// in the modal layer.
+enum Fit {
+    Window(Box<Turmalina>),
+    Dialog(Box<dyn Fn(&ViewCx<'_>) -> View>),
+}
+
+fn fit_view(fit: &Fit, theme: &Theme, size: (f32, f32)) -> View {
+    use celestina_app::controls::testing::fit::dialog;
+    let seed = Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &seed, Instant::now(), |cx| match fit {
+        Fit::Window(app) => app.window(cx),
+        Fit::Dialog(build) => dialog(build(cx), size, theme),
+    })
+}
+
+#[test]
+fn every_page_fits() {
+    use crate::{
+        colour::{self, ColourDialog},
+        dialogs::{self, ChordDialog, CommandDialog},
+    };
+    use celestina_app::controls::{
+        segment_key,
+        testing::fit::{check_fit, FIT_RADII, FIT_SIZES},
+    };
+    use turmalina_client::contract::{Candidate, PairingState, Side};
+    use turmalina_core::{KeyName, Rgb};
+
+    let mut cases: Vec<(String, Fit)> = Vec::new();
+
+    // Every device the side list reaches, on every tab it has.
+    for device in fake::devices() {
+        let tabs = if page::has_tabs(&device) { 2 } else { 1 };
+        for tab in 0..tabs {
+            let mut app = app_with(fake::devices());
+            app.select(device.id.clone());
+            app.on_event(&UiEvent::Click(segment_key(&page::tabs_key(), tab)));
+            cases.push((
+                format!("{} tab {tab}", device.name),
+                Fit::Window(Box::new(app)),
+            ));
+        }
+    }
+    cases.push((
+        "no devices".to_owned(),
+        Fit::Window(Box::new(app_with(Vec::new()))),
+    ));
+
+    // The pairing dialog in each of its states.
+    let found = PairingState::Found {
+        devices: vec![Candidate {
+            name: "MX Keys Mini".to_owned(),
+            kind: Kind::Keyboard,
+            address: "aabbcc".to_owned(),
+        }],
+    };
+    let digits = PairingState::Passkey {
+        digits: Some("481516".to_owned()),
+        clicks: None,
+    };
+    let clicks = PairingState::Passkey {
+        digits: None,
+        clicks: Some(vec![Side::Left, Side::Right]),
+    };
+    let failed = PairingState::Failed {
+        reason: "timeout".to_owned(),
+    };
+    for (name, state) in [
+        ("pairing found", Some(found)),
+        ("pairing digits", Some(digits)),
+        ("pairing clicks", Some(clicks)),
+        ("pairing done", Some(PairingState::Done { slot: 2 })),
+        ("pairing failed", Some(failed)),
+        ("pairing searching", None),
+    ] {
+        let mut app = app_with(fake::devices());
+        app.on_event(&UiEvent::Click(side::add_key()));
+        if let Some(state) = state {
+            app.update(crate::app::Message::Pairing(state));
+        }
+        let build = move |cx: &ViewCx<'_>| {
+            app.dialog_view(cx)
+                .unwrap_or_else(|| celestina_ui::view::col(Key::named("no-pairing-dialog")))
+        };
+        cases.push((name.to_owned(), Fit::Dialog(Box::new(build))));
+    }
+
+    // The editors of a button's action and of the gamepad's light.
+    let mut chord = ChordDialog::default();
+    chord.press(&[
+        KeyName::CtrlLeft,
+        KeyName::ShiftLeft,
+        KeyName::AltLeft,
+        KeyName::A,
+    ]);
+    cases.push((
+        "chord".to_owned(),
+        Fit::Dialog(Box::new(move |cx| dialogs::chord_view(&chord, cx))),
+    ));
+    let command = CommandDialog::default();
+    cases.push((
+        "command".to_owned(),
+        Fit::Dialog(Box::new(move |cx| dialogs::command_view(&command, cx))),
+    ));
+    let mut colour_dialog = ColourDialog::new(Rgb {
+        r: 0x3e,
+        g: 0x91,
+        b: 0xff,
+    });
+    colour_dialog.typed("#12");
+    cases.push((
+        "colour".to_owned(),
+        Fit::Dialog(Box::new(move |cx| colour::view(&colour_dialog, cx))),
+    ));
+
+    for (name, fit) in &cases {
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                let build = |theme: &Theme, size| fit_view(fit, theme, size);
+                let faults = check_fit(&build, size, radius);
+                assert_eq!(faults, vec![], "{name} at {size:?} r{radius}");
+            }
+        }
+    }
+}

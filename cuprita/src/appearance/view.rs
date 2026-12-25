@@ -15,8 +15,9 @@ use celestina_app::{
 };
 use std::time::Duration;
 
+use celestina_app_kit::grid::GridLayout;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, control, icon, radius, size, spacing};
+use celestina_tokens::generated::{border, icon, radius, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use taffy::{
     AlignItems, FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto, Position,
@@ -28,7 +29,6 @@ use super::{
     Page, FITS, FOLDER_FIELD, SCALES,
 };
 use crate::copy;
-use celestina_app::nav;
 
 /// The gap between tiles and the padding of the grid: at least the 3 px a
 /// tile's ring and hairline draw outside its box.
@@ -37,12 +37,13 @@ const RING_GLIDE: Duration = Duration::from_millis(100);
 
 const GRID_GAP: f32 = spacing::SM;
 
-/// The columns of the grid in a wide card; fewer in a narrow one. The
-/// preview's grid has four.
-const COLUMNS: usize = 4;
-
-/// The narrowest tile the grid lets a column become, px.
-const MIN_TILE_WIDTH: f32 = 96.0;
+/// The wallpaper grid: 16:9 tiles that grow with the window to 260 px.
+const WALLPAPERS: GridLayout = GridLayout {
+    min_cell: 176.0,
+    max_cell: 260.0,
+    gap: GRID_GAP,
+    aspect: 16.0 / 9.0,
+};
 
 /// The board's tile: the preview's 132 px, 16:9. Token candidate: none names it.
 const BOARD_TILE_WIDTH: f32 = 132.0;
@@ -111,8 +112,7 @@ fn divider(of: Key) -> View {
             ink: Ink::of(Role::Divider),
         }],
     )
-    .height(border::HAIRLINE)
-    .still();
+    .height(border::HAIRLINE);
     line.style.position = Position::Absolute;
     line.style.inset.left = LengthPercentageAuto::length(spacing::SM);
     line.style.inset.right = LengthPercentageAuto::length(spacing::SM);
@@ -211,25 +211,11 @@ fn titled(key: Key, title: &str, detail: Option<&str>, cx: &ViewCx<'_>) -> View 
     node
 }
 
-/// How wide the card's content is: the column's room less the card's inset.
-fn card_content_width(cx: &ViewCx<'_>) -> f32 {
-    let main = cx.size.0 - nav::width(nav::mode(cx.size.0));
-    let column = (main - spacing::SM - size::WINDOW_MARGIN).min(control::CONTENT_COLUMN_MAX);
-    (column - 2.0 * spacing::CARD_INSET).max(0.0)
-}
-
-/// How many columns the grid has and how wide a tile is, for a card
-/// `content` px wide.
-fn grid_columns(content: f32) -> (usize, f32) {
+/// The wallpaper grid's cell for a band `content` px wide, less the grid's
+/// own padding: its columns and its (width, height).
+fn grid_cells(content: f32) -> (usize, (f32, f32)) {
     let room = (content - 2.0 * GRID_GAP).max(0.0);
-    for columns in (2..=COLUMNS).rev() {
-        let gaps = GRID_GAP * (columns - 1) as f32;
-        let tile = ((room - gaps) / columns as f32).floor();
-        if tile >= MIN_TILE_WIDTH || columns == 2 {
-            return (columns, tile.max(1.0));
-        }
-    }
-    (2, 1.0)
+    (WALLPAPERS.columns(room), WALLPAPERS.cell_size(room))
 }
 
 /// The tiles in rows of `columns`, each `tile` wide.
@@ -366,8 +352,7 @@ fn board(page: &Page, cx: &ViewCx<'_>) -> View {
 
 /// The grid's body for what the scan has made of the folder.
 fn grid_body(page: &Page, cx: &ViewCx<'_>) -> View {
-    let (columns, width) = grid_columns(card_content_width(cx));
-    let tile = (width, thumbnail_height(width));
+    let (columns, tile) = grid_cells(crate::cards::content_width(cx.size.0));
     let chosen = page
         .current_output()
         .and_then(|output| page.picture_of(&output));
@@ -533,7 +518,6 @@ fn wallpaper_section(page: &Page, cx: &ViewCx<'_>) -> View {
             } else {
                 rows.push(board(page, cx));
             }
-            rows.push(grid_body(page, cx));
             rows.push(fit_row(page, cx));
             rows.push(folder_row(page, true, cx));
             rows
@@ -634,14 +618,29 @@ fn error_page(failure: &super::Failure, cx: &ViewCx<'_>) -> Vec<View> {
 
 /// The whole page for `page`.
 pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
+    let mut shows_pictures = false;
     let sections = if let Some(failure) = page.state.error() {
         error_page(failure, cx)
     } else if page.state.loading() {
         loading_page(page, cx)
     } else {
+        shows_pictures = matches!(page.state.wallpaper(), Some(Ok(_)));
         let mut sections = vec![wallpaper_section(page, cx)];
         sections.extend(text_section(page, cx));
         sections
     };
-    crate::cards::page(sections, cx)
+    let cards = crate::cards::page(sections, cx);
+    if !shows_pictures {
+        return cards;
+    }
+    // The pictures take the room the window gives, not a card column's.
+    let band = celestina_app::page::band(
+        "cuprita-appearance-wallpapers",
+        crate::cards::content_width(cx.size.0),
+        grid_body(page, cx),
+    );
+    view::col(Key::named("cuprita-appearance-page"))
+        .gap(spacing::LG)
+        .child(cards)
+        .child(band)
 }

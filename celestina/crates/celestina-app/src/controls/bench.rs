@@ -15,11 +15,32 @@ use celestina_wayland::{
     CloseReason, CursorShape, InputEvent, Modifiers, Placement, PopupId, PopupShell,
 };
 
-use crate::app::{App, AppCx, Effects, ViewCx, WindowOptions};
+use crate::app::{App, AppCx, Effects, Shortcut, ViewCx, WindowOptions};
 use crate::host::Host;
 use crate::menu::MenuOutcome;
 
 use super::testing::measure;
+
+/// The window options the host tests share: a test window of `size`.
+pub(crate) fn window_options(
+    size: (u32, u32),
+    shortcuts: Vec<Shortcut>,
+    start_hidden: bool,
+) -> WindowOptions {
+    WindowOptions {
+        app_id: "org.celestina.Test",
+        title: "Test".to_owned(),
+        size,
+        min_size: None,
+        max_size: None,
+        shortcuts,
+        exit_after: None,
+        metrics: false,
+        icon_themes: celestina_paint::IconThemes::SuiteOnly,
+        start_hidden,
+        drop_mime: None,
+    }
+}
 
 /// `XKB_KEY_Tab`.
 pub(crate) const XKB_KEY_TAB: u32 = 0xff09;
@@ -308,6 +329,12 @@ impl<A: App> Bench<A> {
     /// The bench's clock.
     pub(crate) fn now(&self) -> Instant {
         self.now
+    }
+
+    /// Resizes the window to `size` logical px and draws a frame.
+    pub(crate) fn resize(&mut self, size: (f32, f32)) {
+        self.size = size;
+        self.frame();
     }
 
     /// Moves the clock `ms` on and draws a frame.

@@ -429,6 +429,7 @@ name = "celestina-gallery"
 version = "0.1.0"
 dependencies = [
  "celestina-app",
+ "celestina-app-kit",
  "celestina-media",
  "celestina-paint",
  "celestina-tokens",

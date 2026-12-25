@@ -375,3 +375,17 @@ fn a_row_is_as_wide_as_the_card_so_the_scope_chip_shows() {
         row.x + row.w
     );
 }
+
+/// A page with the stop dialog of a listed unit open (for the window's fit
+/// test).
+pub(crate) fn page_asking() -> Services {
+    let (mut page, _) = page();
+    select(&mut page, Scope::System, "bluetooth.service");
+    assert_eq!(click(&mut page, Services::stop_key()), Handled::Yes);
+    page
+}
+
+/// A page with the listing read and nothing selected.
+pub(crate) fn page_loaded() -> Services {
+    page().0
+}

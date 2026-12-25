@@ -5,6 +5,7 @@ use celestina_app::{
     controls::{button_with_icon, icon_button, segmented, text_field, ButtonKind, Label},
     scroll_area, ScrollState, ViewCx,
 };
+use celestina_app_kit::grid::GridLayout;
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{border, icon, spacing};
 use celestina_ui::{view, FieldId, Key, View};
@@ -19,12 +20,18 @@ use super::{
 };
 use crate::copy;
 
-/// A cover's size in the grid. Token candidate.
-pub const COVER: (f32, f32) = (149.0, 224.0);
+/// The library's cells: a cover 2:3 between 160 and 220 px, the tile's name
+/// line below it. Token candidate.
+pub const GRID: GridLayout = GridLayout {
+    min_cell: 160.0,
+    max_cell: 220.0,
+    gap: 12.0,
+    aspect: 2.0 / 3.0,
+};
+/// The gap between the grid's rows. Token candidate.
+const ROW_GAP: f32 = 16.0;
 /// The round Jugar button over a hovered cover. Token candidate.
 const PLAY_SIZE: f32 = 48.0;
-/// The grid's gaps, across and down. Token candidate.
-const GAP: (f32, f32) = (12.0, 16.0);
 /// The tile's corner. Token candidate.
 const TILE_RADIUS: f32 = 14.0;
 /// The badge's height. Token candidate.
@@ -33,6 +40,9 @@ const BADGE_HEIGHT: f32 = 24.0;
 const BADGE_ICON: f32 = 14.0;
 /// The search field's width. Token candidate.
 pub const SEARCH_WIDTH: f32 = 220.0;
+/// The narrowest content area (window minus side list) whose bar holds the
+/// filter beside the search field; below it the filter leaves the bar.
+pub const FILTER_MIN_AREA: f32 = 800.0;
 
 pub const SEARCH_FIELD: FieldId = FieldId(0x5049_5202);
 
@@ -182,6 +192,7 @@ fn tile(
     activity: &Activity,
     now: u64,
     covers: &Covers,
+    cover_size: (f32, f32),
 ) -> View {
     let key = tile_key(index);
     let card = card_state(activity, &program.program.id, now);
@@ -189,9 +200,9 @@ fn tile(
     let play = cx.lit(tile_play_key(index));
     let mut cover = ui::cover(
         Key::indexed("pirita-tile-cover", index as u64),
-        COVER,
+        cover_size,
         ui::COVER_CORNER,
-        covers.of(program.program, COVER, cx.scale),
+        covers.of(program.program, cover_size, cx.scale),
     );
     if let Some(state) = card.badge {
         cover = cover.child(badge(index, state, cx));
@@ -203,7 +214,10 @@ fn tile(
                 .radius(PLAY_SIZE / 2.0)
                 .fill(Role::TextHi)
                 .ring_outside(border::FOCUS)
-                .absolute((COVER.0 - PLAY_SIZE) / 2.0, (COVER.1 - PLAY_SIZE) / 2.0)
+                .absolute(
+                    (cover_size.0 - PLAY_SIZE) / 2.0,
+                    (cover_size.1 - PLAY_SIZE) / 2.0,
+                )
                 .label(copy::PLAY)
                 .interactive()
                 .focusable(),
@@ -221,7 +235,7 @@ fn tile(
     }
     let scale = &cx.theme.type_scale;
     view::col(key)
-        .width(COVER.0)
+        .width(cover_size.0)
         .gap(spacing::XS)
         .radius(TILE_RADIUS)
         .ring_outside(border::FOCUS)
@@ -230,7 +244,7 @@ fn tile(
         .child(cover)
         .child(ui::text(
             Key::indexed("pirita-tile-name", index as u64),
-            &celestina_app::nav::ellipsize(&program.program.name, COVER.0, scale.body),
+            &celestina_app::nav::ellipsize(&program.program.name, cover_size.0, scale.body),
             scale.body,
             Weight::Regular,
             Role::TextHi,
@@ -310,25 +324,40 @@ pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
                 .child(plate),
         );
     }
+    let content = ui::content_width(cx);
+    let cover_size = GRID.cell_size(content);
     let tiles: Vec<View> = data
         .shown
         .iter()
         .enumerate()
-        .map(|(index, program)| tile(cx, index, program, data.activity, data.now, data.covers))
+        .map(|(index, program)| {
+            tile(
+                cx,
+                index,
+                program,
+                data.activity,
+                data.now,
+                data.covers,
+                cover_size,
+            )
+        })
         .collect();
-    let mut wrap = view::row(grid_key()).padding(spacing::SM).children(tiles);
+    // Room above and below for a tile's focus ring; the sides are the page's.
+    let mut wrap = view::row(grid_key())
+        .padding_sides(spacing::SM, 0.0, spacing::SM)
+        .children(tiles);
     wrap.style.flex_wrap = FlexWrap::Wrap;
     wrap.style.gap = taffy::Size {
-        width: LengthPercentage::length(GAP.0),
-        height: LengthPercentage::length(GAP.1),
+        width: LengthPercentage::length(GRID.gap),
+        height: LengthPercentage::length(ROW_GAP),
     };
     scroll_area(
         ui::page_scroll_key(),
         data.scroll,
         data.viewport_height,
-        wrap,
+        celestina_app::page::band("pirita-library", content, wrap),
     )
-    .width(ui::page_width(cx))
+    .width(ui::pane_width(cx))
 }
 
 /// The library's bar: the filter, the search field and the two icon buttons.

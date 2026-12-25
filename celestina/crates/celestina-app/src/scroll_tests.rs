@@ -7,8 +7,9 @@ use celestina_settings::Appearance;
 use celestina_ui::{view, Key, UiEvent, View};
 use celestina_wayland::{InputEvent, Modifiers};
 
+use crate::controls::testing::{measure, window_options, Recorder};
 use crate::{
-    app::{AppCx, Effects, TickCx, ViewCx, WindowOptions},
+    app::{AppCx, TickCx, ViewCx},
     host::Host,
     scroll::{scroll_area, ScrollState},
     App,
@@ -65,39 +66,13 @@ impl App for Probe {
     }
 }
 
-#[derive(Default)]
-struct Recorder;
-
-impl Effects for Recorder {
-    fn redraw(&mut self) {}
-    fn quit(&mut self) {}
-    fn set_title(&mut self, _title: &str) {}
-    fn activate(&mut self) {}
-    fn copy(&mut self, _text: String) -> bool {
-        true
-    }
-    fn paste(&mut self) {}
-    fn set_text_input(&mut self, _enabled: bool) {}
-    fn set_text_input_rect(&mut self, _rect: celestina_paint::Rect) {}
-    fn set_cursor(&mut self, _shape: celestina_wayland::CursorShape) {}
-    fn open_popup(
-        &mut self,
-        _placement: celestina_wayland::Placement,
-        _size: (f32, f32),
-        _shell: Box<dyn celestina_wayland::PopupShell>,
-    ) -> Option<celestina_wayland::PopupId> {
-        None
-    }
-    fn close_popup(&mut self, _id: celestina_wayland::PopupId) {}
-}
-
-/// 7 px per char, 16 px tall.
-fn measure(s: &str, _: &celestina_paint::TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * s.chars().count() as f32, 16.0)
-}
-
 fn frame(host: &mut Host<Probe>) -> bool {
-    host.lay_out_measured((400.0, 300.0), Instant::now(), &mut Recorder, measure)
+    host.lay_out_measured(
+        (400.0, 300.0),
+        Instant::now(),
+        &mut Recorder::default(),
+        measure,
+    )
 }
 
 fn tab(host: &mut Host<Probe>) {
@@ -109,7 +84,7 @@ fn tab(host: &mut Host<Probe>) {
         pressed: true,
         serial: 1,
     };
-    host.handle_input(ev, &mut Recorder, Instant::now());
+    host.handle_input(ev, &mut Recorder::default(), Instant::now());
 }
 
 #[test]
@@ -122,19 +97,7 @@ fn focusing_a_child_below_the_viewport_scrolls_it_into_view() {
     let probe = Probe {
         state: Rc::clone(&state),
     };
-    let options = WindowOptions {
-        app_id: "org.celestina.Test",
-        title: "Test".to_owned(),
-        size: (400, 300),
-        min_size: None,
-        max_size: None,
-        shortcuts: Vec::new(),
-        exit_after: None,
-        metrics: false,
-        icon_themes: celestina_paint::IconThemes::SuiteOnly,
-        start_hidden: false,
-        drop_mime: None,
-    };
+    let options = window_options((400, 300), Vec::new(), false);
     let mut host = Host::new(probe, &options, appearance, None, Rc::default());
     // The first frame has no layout to read; the second learns the extent.
     frame(&mut host);

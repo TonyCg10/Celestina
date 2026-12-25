@@ -11,7 +11,7 @@ use std::{
 };
 
 use celestina_app::{
-    controls::testing::{label_in, texts},
+    controls::testing::{fit::starts_at_title, label_in, measure, rect_of, texts},
     ControlSurface, SurfaceLook, ViewCx,
 };
 use celestina_core::CancellationToken;
@@ -23,7 +23,7 @@ use pirita_core::{
 };
 
 use super::{
-    add::{self, Choice, Dest},
+    add::{self, Candidate, Choice, Dest},
     bottle::{self, BottleData},
     covers::Covers,
     deps::{self, DepsModal},
@@ -34,6 +34,7 @@ use super::{
         apply_edit, card_state, keep_run_marks, make_loose, unique_dir, Activity, Badge, Edit,
         Entry, Library, Live, PlayTotals, MANIFEST, PREFIX,
     },
+    AddStage,
 };
 use crate::copy;
 use pirita_io::paths::Dirs;
@@ -327,6 +328,7 @@ fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
                 warning: None,
                 others: 0,
                 covers: &Covers::default(),
+                content_width: 900.0,
             },
         )
     });
@@ -1475,6 +1477,7 @@ fn the_program_and_bottle_headers_offer_more_actions() {
                 warning: None,
                 others: 0,
                 covers: &Covers::default(),
+                content_width: 900.0,
             },
         )
     });
@@ -1904,6 +1907,7 @@ fn program_page_with(
                 warning: None,
                 others: 0,
                 covers: &Covers::default(),
+                content_width: 900.0,
             },
         )
     });
@@ -2480,4 +2484,361 @@ fn bar_title_uses_the_shared_title() -> Result<(), String> {
     assert_eq!(all_texts(heading), vec![copy::LIBRARY.to_owned()]);
     assert!(!has_node(bar, celestina_ui::Key::named("pirita-bar-title")));
     Ok(())
+}
+
+fn fit_window(page: Page, library: Library) -> super::Pirita {
+    let mut window = super::Pirita::new(
+        Some(Dirs::under(
+            Path::new("/nonexistent/data"),
+            Path::new("/nonexistent/state"),
+        )),
+        std::sync::Arc::new(super::state::NoActivity),
+        std::ffi::OsString::new(),
+    );
+    window.library = library;
+    window.page = page;
+    window
+}
+
+fn fit_tree(window: &super::Pirita, size: (f32, f32), radius: f32) -> Tree {
+    use celestina_app::App;
+    let mut theme = Theme::dark();
+    theme.material.radius_window = radius;
+    let seed = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    let view = ControlSurface::new().build(&look, &seed, Instant::now(), |cx| window.view(cx));
+    let mut tree = Tree::new(true, &theme);
+    tree.apply(view, Instant::now());
+    tree.layout_measured(size, measure);
+    tree
+}
+
+fn one_program_library() -> Library {
+    Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]),
+        )],
+    }
+}
+
+#[test]
+fn page_is_not_wider_than_the_window() {
+    let size = (1280.0, 800.0);
+    let radius = 32.0;
+    let end = |tree: &Tree, name: &str| {
+        let rect = rect_of(tree, celestina_ui::Key::named(name));
+        rect.x + rect.w
+    };
+    let library = fit_window(Page::Library, Library::default());
+    let tree = fit_tree(&library, size, radius);
+    let last = rect_of(&tree, library::console_key());
+    assert!(
+        last.x + last.w <= size.0 - celestina_app_kit::size::corner_inset(radius) + 0.5,
+        "the bar ends at {}",
+        last.x + last.w
+    );
+    for (page, name) in [
+        (Page::Library, "pirita-library-band-content"),
+        (Page::Import, "pirita-pane-column"),
+    ] {
+        let window = fit_window(page.clone(), one_program_library());
+        let tree = fit_tree(&window, size, radius);
+        let page_end = end(&tree, name);
+        assert!(
+            page_end <= size.0 - 16.0 + 0.5,
+            "{page:?}: the page ends at {page_end}"
+        );
+    }
+}
+
+fn fit_library() -> Library {
+    Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file(
+                "Juegos",
+                vec![
+                    program("p1", "Uno", Home::Loose),
+                    program("p2", "Dos", Home::Loose),
+                ],
+            ),
+        )],
+    }
+}
+
+fn fit_page_window(page: Page) -> super::Pirita {
+    use pirita_core::catalogue::{Family, Kind, RunnerSource};
+    let mut window = fit_window(page, fit_library());
+    window.runners = vec![super::state::RunnerInfo {
+        id: RunnerId("proton-cachyos".to_owned()),
+        wine: PathBuf::from("/r/proton/bin/wine"),
+        family: Family::Wine,
+        dir: PathBuf::from("/r/proton"),
+        source: RunnerSource::Pirita,
+    }];
+    window.catalog.installed = vec![super::runners::Installed {
+        kind: Kind::Dxvk,
+        tag: "dxvk-2.4".to_owned(),
+        origin: String::new(),
+    }];
+    window
+}
+
+fn fit_dialog_view(window: &super::Pirita, theme: &Theme, size: (f32, f32)) -> View {
+    use celestina_app::App;
+    let tree = Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    let content = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+        window
+            .modal(cx)
+            .unwrap_or_else(|| celestina_ui::view::col(celestina_ui::Key::named("none")))
+    });
+    celestina_app::controls::testing::fit::dialog(content, size, theme)
+}
+
+#[test]
+fn every_page_fits() {
+    use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
+    let slug = BottleSlug::from_name("Juegos");
+    // A page of cards or a grid starts on the title's line; the key is its first column.
+    let pages: [(&str, Page, Option<celestina_ui::Key>); 7] = [
+        ("library", Page::Library, None),
+        ("bottle", Page::Bottle(slug), None),
+        ("loose", Page::Loose, None),
+        (
+            "program",
+            Page::Program(id("p1")),
+            Some(celestina_ui::Key::indexed("pirita-program-cards-column", 0)),
+        ),
+        (
+            "runners",
+            Page::Runners,
+            Some(celestina_ui::Key::indexed("pirita-runners-cards-column", 0)),
+        ),
+        (
+            "components",
+            Page::Components,
+            Some(celestina_ui::Key::indexed(
+                "pirita-components-cards-column",
+                0,
+            )),
+        ),
+        ("import", Page::Import, None),
+    ];
+    for (name, page, start) in &pages {
+        let window = fit_page_window(page.clone());
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                let build = |theme: &Theme, size| {
+                    use celestina_app::App;
+                    let tree = Tree::new(true, theme);
+                    let look = SurfaceLook {
+                        theme,
+                        size,
+                        text_scale: 1.0,
+                        reduced_motion: true,
+                    };
+                    ControlSurface::new().build(&look, &tree, Instant::now(), |cx| window.view(cx))
+                };
+                assert_eq!(
+                    check_fit(&build, size, radius),
+                    vec![],
+                    "{name} {size:?} r{radius}"
+                );
+                if let Some(key) = start {
+                    let tree = fit_tree(&window, size, radius);
+                    assert_eq!(
+                        starts_at_title(&tree, *key, size.0),
+                        None,
+                        "{name} {size:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_page_fits_dialogs() {
+    use super::folders::{Dialog, Target};
+    use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
+    let mut deps = fit_page_window(Page::Library);
+    let mut modal = DepsModal::new(PathBuf::from("/b/juegos"));
+    modal.toggle("vcrun2022");
+    deps.deps = Some(modal);
+    let mut origin_runners = fit_page_window(Page::Runners);
+    origin_runners.catalog.origin = Some(super::origin::Modal::new(true));
+    let mut origin_components = fit_page_window(Page::Components);
+    origin_components.catalog.origin = Some(super::origin::Modal::new(false));
+    let mut folders = fit_page_window(Page::Library);
+    folders.folders = Some(Dialog::new(
+        Target::Program(id("p1")),
+        "Uno",
+        "Juegos",
+        vec![folder("/mnt/uno", true), folder("/mnt/dos", false)],
+        vec![folder("/home/x/Partidas", false)],
+    ));
+    let mut args = fit_page_window(Page::Program(id("p1")));
+    args.args = Some(id("p1"));
+    let mut choose = fit_page_window(Page::Library);
+    choose.add = Some(AddStage::Choose(Choice::new(
+        PathBuf::from("/x/Setup.exe"),
+        &fit_library(),
+    )));
+    let mut installing = fit_page_window(Page::Library);
+    installing.add = Some(AddStage::Installing {
+        dir: PathBuf::from("/b/juegos"),
+        program: id("n"),
+        before: Default::default(),
+        was_live: false,
+    });
+    let mut propose = fit_page_window(Page::Library);
+    propose.add = Some(AddStage::Propose {
+        dir: PathBuf::from("/b/juegos"),
+        program: id("n"),
+        candidates: vec![Candidate {
+            lnk: PathBuf::from("/l/Uno.lnk"),
+            name: "Uno".to_owned(),
+            windows: "C:\\Uno\\Uno.exe".to_owned(),
+            exe: PathBuf::from("/p/Uno/Uno.exe"),
+        }],
+    });
+    let all = [
+        ("deps", &deps),
+        ("origin-runners", &origin_runners),
+        ("origin-components", &origin_components),
+        ("folders", &folders),
+        ("args", &args),
+        ("choose", &choose),
+        ("installing", &installing),
+        ("propose", &propose),
+    ];
+    for (name, window) in all {
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                let build = |theme: &Theme, size| fit_dialog_view(window, theme, size);
+                assert_eq!(
+                    check_fit(&build, size, radius),
+                    vec![],
+                    "{name} {size:?} r{radius}"
+                );
+            }
+        }
+    }
+}
+
+fn assert_starts_at_title(window: &super::Pirita, key: celestina_ui::Key) {
+    let size = (1280.0, 800.0);
+    let tree = fit_tree(window, size, 32.0);
+    assert!(tree.node_by_key(key).is_some(), "no node keyed {key:?}");
+    assert_eq!(starts_at_title(&tree, key, size.0), None);
+}
+
+#[test]
+fn runners_start_at_the_title_line() {
+    let window = fit_window(Page::Runners, Library::default());
+    assert_starts_at_title(
+        &window,
+        celestina_ui::Key::indexed("pirita-runners-cards-column", 0),
+    );
+}
+
+#[test]
+fn components_start_at_the_title_line() {
+    let window = fit_window(Page::Components, Library::default());
+    assert_starts_at_title(
+        &window,
+        celestina_ui::Key::indexed("pirita-components-cards-column", 0),
+    );
+}
+
+#[test]
+fn program_starts_at_the_title_line() {
+    let window = fit_window(Page::Program(id("p1")), one_program_library());
+    assert_starts_at_title(
+        &window,
+        celestina_ui::Key::named("pirita-program-header-band-content"),
+    );
+    assert_starts_at_title(
+        &window,
+        celestina_ui::Key::indexed("pirita-program-cards-column", 0),
+    );
+}
+
+#[test]
+fn add_origin_is_in_its_card() -> Result<(), String> {
+    let window = fit_window(Page::Runners, Library::default());
+    let view = surface_view((1280.0, 800.0), |cx| {
+        use celestina_app::App;
+        window.view(cx)
+    });
+    assert!(!has_node(
+        &view,
+        celestina_ui::Key::named("pirita-sources-header")
+    ));
+    let card =
+        node(&view, celestina_ui::Key::named("pirita-sources-card")).ok_or("no origins card")?;
+    let last = card.children.last().ok_or("empty origins card")?;
+    assert!(
+        has_node(last, super::origin::add_key()),
+        "the last row lacks the add button"
+    );
+    assert!(all_texts(last).contains(&copy::ADD_ORIGIN.to_owned()));
+    Ok(())
+}
+
+#[test]
+fn grid_fills_the_row() {
+    let programs = (0..12)
+        .map(|n| program(&format!("p{n}"), &format!("Juego {n}"), Home::Loose))
+        .collect();
+    let library = Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file("Juegos", programs),
+        )],
+    };
+    let window = fit_window(Page::Library, library);
+    let size = (1600.0, 900.0);
+    let tree = fit_tree(&window, size, 32.0);
+    let content = size.0 - celestina_app::page::content_start(size.0) - 16.0;
+    let layout = celestina_app_kit::grid::GridLayout {
+        min_cell: 160.0,
+        max_cell: 220.0,
+        gap: 12.0,
+        aspect: 2.0 / 3.0,
+    };
+    let want = layout.cell_size(content).0;
+    let first = rect_of(&tree, library::tile_key(0));
+    let mut end = 0.0_f32;
+    for index in 0..12 {
+        let rect = rect_of(&tree, library::tile_key(index));
+        assert!(
+            (rect.w - want).abs() <= 0.5,
+            "tile {index} is {} wide, want {want}",
+            rect.w
+        );
+        if (rect.y - first.y).abs() < 0.5 {
+            end = end.max(rect.x + rect.w);
+        }
+    }
+    // The cells are whole pixels (`GridLayout::cell_size` floors): the row
+    // falls short by less than one pixel per column.
+    let shortfall = size.0 - 16.0 - end;
+    let columns = layout.columns(content) as f32;
+    assert!(
+        (0.0..columns).contains(&(shortfall + 0.5)),
+        "the row ends at {end}"
+    );
 }

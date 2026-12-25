@@ -8,8 +8,9 @@ use std::{
 };
 
 use celestina_app::{controls::ThumbState, ViewCx};
+use celestina_app_kit::grid::GridLayout;
 use celestina_media::{
-    grid::{grid, GridLayout},
+    grid::grid,
     media_cell::{media_cell, GlanceLook, MediaCell, MediaKind as CellKind},
 };
 use celestina_ui::{view, Key, View};
@@ -21,9 +22,10 @@ use crate::{
     thumbnails::{Pictures, Want},
 };
 
-/// The cells: at least 170 wide, 8 apart, square. Token candidates.
+/// The cells: 170 to 240 wide, 8 apart, square. Token candidates.
 pub const LAYOUT: GridLayout = GridLayout {
     min_cell: 170.0,
+    max_cell: 240.0,
     gap: 8.0,
     aspect: 1.0,
 };

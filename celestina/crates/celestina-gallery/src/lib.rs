@@ -74,8 +74,9 @@ use celestina_app::{
     SecondWindowSpec, SecretInput, Sender, Shortcut, TickCx, UiEvent, View, ViewCx, WindowId,
     WindowInput, WindowOptions,
 };
+use celestina_app_kit::grid::GridLayout;
 use celestina_media::{
-    grid::{grid, GridLayout, GridState},
+    grid::{grid, GridState},
     media_cell::{cell_event, cell_pointer, media_cell, CellEvent, MediaCell, MediaKind},
     media_chrome::{
         arrow_at, chrome_bottom, chrome_top, media_arrow, media_button, media_capsule, Dir,
@@ -198,6 +199,7 @@ const STAGE_SIZE: (f32, f32) = (720.0, 360.0);
 const MEDIA_VIEWPORT: (f32, f32) = (560.0, 360.0);
 const MEDIA_LAYOUT: GridLayout = GridLayout {
     min_cell: 170.0,
+    max_cell: 240.0,
     gap: 8.0,
     aspect: 1.0,
 };

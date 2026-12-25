@@ -286,6 +286,7 @@ dependencies = [
  "calcita-core",
  "calcita-render",
  "celestina-app",
+ "celestina-app-kit",
  "celestina-core",
  "celestina-paint",
  "celestina-tokens",

@@ -44,10 +44,12 @@ use crate::{
 };
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The search field's width (the Qt page's 260). Token candidate.
 const SEARCH_WIDTH: f32 = 260.0;
+/// The least the search field shrinks to when the bar is short of room.
+const SEARCH_MIN_WIDTH: f32 = 120.0;
 /// The line under the bar; its room is reserved so the list does not jump.
 /// Token candidate.
 const NOTE_HEIGHT: f32 = 20.0;
@@ -615,7 +617,7 @@ impl Services {
         self.viewport.set(viewport);
         let part = |n: u64| Key::indexed("hematita-services-page", n);
 
-        let search = text_field(
+        let mut search = text_field(
             self.search_key(),
             FIELD,
             copy::services::SEARCH_PLACEHOLDER,
@@ -624,6 +626,9 @@ impl Services {
             cx,
         )
         .width(SEARCH_WIDTH);
+        // The two button groups never shrink: at the narrowest window the
+        // search field gives way, or the verbs pass the window's edge.
+        search.style.min_size.width = LengthPercentageAuto::length(SEARCH_MIN_WIDTH);
         let (shown, total) = self.counts();
         let count = view::text(
             part(1),

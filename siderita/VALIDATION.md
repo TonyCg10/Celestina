@@ -694,3 +694,13 @@ and is not a Siderita defect.
 - **Pass condition:** the bar carries brand, the title the home title or the location and the item count; no centred upper-case heading; the path field's crumbs start at the left; the side panel is 232 px wide with the shared group label and keeps rename with F2, scroll, several current rows, the phone dot and the hidden-devices counter; the picker still opens; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
 - **Result:** not run by hand
 - **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size
+
+## VAL-SID-FIT-2 — Siderita's icon grid fills the row
+
+- **Status:** pending
+- **Related implementation:** `FIT-2`
+- **Requires:** none
+- **Procedure:** open a folder in the Iconos view at two window sizes
+- **Pass condition:** the cells grow with the window up to 144, the tile and glyph grow with the cell, and each row is filled
+- **Result:** not run by hand
+- **Evidence:** a screenshot of what is off, with the window size

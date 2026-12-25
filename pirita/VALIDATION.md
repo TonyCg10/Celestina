@@ -260,3 +260,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** no visible text says the word for a Bottles prefix; the copy says environment; a cover without art shows only the glyph and the name below is cut with an ellipsis; the shared-folders row is at full ink and its change button acts; the install button ends the dependency row and, when off, the row says why; the side list has the groups the environments group and the tools group and the footer the add-program button; the bar title sits where other apps' titles do; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
 - **Result:** not run by hand
 - **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size
+
+## VAL-PIR-FIT-2 — Pirita pages start at the title line and the library fills the row
+
+- **Status:** pending
+- **Related implementation:** `FIT-2`
+- **Requires:** none
+- **Procedure:** open Pirita at two window sizes; visit the Library, Runners, Components and a program; set the window radius to 48 in Cuprita and look at the settings icon in the top bar
+- **Pass condition:** Runners, Components and the program page start at the bar title's line and are not centred; the add-origin button is the end of the last row of its card; no page is wider than the window; the library covers grow with the window to fill each row; at radius 48 the settings icon is inside the corner arc
+- **Result:** not run by hand
+- **Evidence:** a screenshot of what is off, with the window size

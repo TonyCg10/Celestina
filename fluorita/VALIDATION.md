@@ -533,3 +533,13 @@ separate corrective implementation unit.
 - **Pass condition:** the side list is the shared card with counts and the footer the add-folder button; artist headers are section labels; the bar title and status line sit as in other apps; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
 - **Result:** not run by hand
 - **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size
+
+## VAL-FLU-FIT-2 — Fluorita's gallery fills the row
+
+- **Status:** pending
+- **Related implementation:** `FIT-2`
+- **Requires:** none
+- **Procedure:** open the gallery at two window sizes and at radius 48
+- **Pass condition:** the cells grow with the window up to 240 and fill each row, the grid starts at the title line, and no bar end is cut by the corner
+- **Result:** not run by hand
+- **Evidence:** a screenshot of what is off, with the window size

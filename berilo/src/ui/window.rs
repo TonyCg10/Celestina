@@ -37,12 +37,15 @@ pub fn page_plate(profile: &Profile, page: View) -> View {
         }],
     )
     .width(PROFILE_LINE);
-    view::row(Key::named("page-frame"))
+    let mut frame = view::row(Key::named("page-frame"))
         .grow()
         .radius(PAGE_RADIUS)
         .clip()
         .child(line)
-        .child(page)
+        .child(page);
+    // The plate shrinks with the window instead of holding its page's width.
+    frame.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    frame
 }
 
 /// The column the window keeps on the left: the full sidebar or the rail.
@@ -97,12 +100,13 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     let page = super::settings::page(ui, profile, cx)
         .or_else(|| super::home::page(ui, profile, cx))
         .unwrap_or(page);
-    root = root.child(
-        view::col(Key::named("page-plate"))
-            .grow()
-            .padding(inset)
-            .child(page_plate(profile, page)),
-    );
+    // The page takes what the sidebar leaves and shrinks below its content.
+    let mut plate = view::col(Key::named("page-plate"))
+        .grow()
+        .padding(inset)
+        .child(page_plate(profile, page));
+    plate.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    root = root.child(plate);
     if compact {
         if let Some(overlay) = compact::overlay(ui, profile, cx) {
             root = root.child(overlay);

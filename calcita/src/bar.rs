@@ -244,7 +244,9 @@ pub fn bar(state: &BarState, cx: &ViewCx<'_>) -> View {
     let mut row = view::row(Key::named("calcita-bar"))
         .height(spacing::TOP_BAR_HEIGHT)
         .gap(spacing::SM);
-    row.style.padding.right = taffy::LengthPercentage::length(spacing::LG);
+    row.style.padding.right = taffy::LengthPercentage::length(
+        celestina_app_kit::size::corner_inset(cx.theme.material.radius_window),
+    );
     row = if wide {
         row.child(name_view(state, cx))
     } else {

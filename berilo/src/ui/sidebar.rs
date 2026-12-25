@@ -184,10 +184,20 @@ pub fn sidebar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         .gap(SECTION_GAP)
         .child(top_row(ui, profile, cx))
         .child(address::bar(ui, profile, cx));
+    // Only the bottom row sits in the rounded window corner: it alone moves
+    // in from the left, so the top row keeps its full width. A square window
+    // keeps the plain padding.
+    let mut bottom = spaces::bottom_row(ui, profile, cx);
+    let radius = cx.theme.material.radius_window;
+    if radius > 0.0 {
+        let inset = celestina_app_kit::size::corner_inset(radius);
+        bottom.style.padding.left = taffy::LengthPercentage::length((inset - SIDE_PAD).max(0.0));
+        col.style.padding.bottom = taffy::LengthPercentage::length(inset.max(SECTION_GAP));
+    }
     if let Some(pins) = pin_grid(ui, profile, cx) {
         col = col.child(pins);
     }
     col.child(spaces::header(ui, profile, cx))
         .child(tab_list(ui, profile, cx))
-        .child(spaces::bottom_row(ui, profile, cx))
+        .child(bottom)
 }

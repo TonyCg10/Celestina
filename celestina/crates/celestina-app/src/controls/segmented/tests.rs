@@ -1,6 +1,9 @@
+use std::{cell::Cell, rc::Rc};
+
 use celestina_paint::{Role, Weight};
+use celestina_settings::Appearance;
 use celestina_tokens::control;
-use celestina_ui::{Ink, Key, UiEvent, ViewKind};
+use celestina_ui::{view, Ink, Key, UiEvent, ViewKind};
 
 use super::{segment_key, segmented, segmented_icons, selected_key};
 use crate::controls::field::part;
@@ -272,4 +275,54 @@ fn arrow_keys_move_the_icon_segment() {
             UiEvent::Activate(segment_key(&key(), 1)),
         ]
     );
+}
+
+/// A control centred in a row as wide as `width` says.
+fn wide_stage(selected: Rc<Cell<usize>>, width: Rc<Cell<f32>>) -> Stage {
+    Stage::new(move |cx| {
+        // Centred, so the segments move when the window widens.
+        let mut wide = view::row(Key::named("wide"))
+            .width(width.get())
+            .child(segmented(key(), &OPTIONS, selected.get(), cx));
+        wide.style.justify_content = taffy::JustifyContent::CENTER;
+        wide
+    })
+}
+
+fn plate_offset(bench: &Bench<Stage>) -> (f32, f32) {
+    let tree = bench.tree();
+    let node = tree.node_by_key(selected_key(&key())).expect("one plate");
+    tree.offset(node, bench.now())
+}
+
+#[test]
+fn segmented_plate_stays_on_resize() {
+    let (selected, width) = (Rc::new(Cell::new(1)), Rc::new(Cell::new(400.0)));
+    let mut bench = Bench::sized(
+        wide_stage(Rc::clone(&selected), Rc::clone(&width)),
+        Appearance::default(),
+        (400.0, 200.0),
+    );
+    width.set(600.0);
+    bench.resize((600.0, 200.0));
+    assert_eq!(plate_offset(&bench), (0.0, 0.0));
+}
+
+#[test]
+fn segmented_choice_during_resize_slides_once() {
+    let (selected, width) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(400.0)));
+    let mut bench = Bench::sized(
+        wide_stage(Rc::clone(&selected), Rc::clone(&width)),
+        Appearance::default(),
+        (400.0, 200.0),
+    );
+    let from = bench.rect(selected_key(&key())).x;
+    selected.set(2);
+    width.set(600.0);
+    bench.resize((600.0, 200.0));
+    let to = bench.rect(selected_key(&key())).x;
+    let (x, _) = plate_offset(&bench);
+    assert!((x - (from - to)).abs() < 0.5, "{x} vs {}", from - to);
+    bench.advance(200);
+    assert_eq!(plate_offset(&bench), (0.0, 0.0));
 }

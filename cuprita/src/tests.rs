@@ -311,3 +311,109 @@ fn every_icon_control_of_cuprita_has_a_label() {
         assert!(missing.is_empty(), "unlabelled at {width}: {missing:?}");
     }
 }
+
+/// The window on `section` with the fake backends' first answers applied.
+fn loaded(section: Section) -> Cuprita {
+    use std::{sync::mpsc::channel, time::Duration};
+    let workers = crate::worker::Workers::new();
+    let (posts, inbox) = channel();
+    workers.connect_with(move || {
+        let posts = posts.clone();
+        Box::new(move |message| {
+            let _ = posts.send(message);
+        })
+    });
+    let mut app = Cuprita::with_workers(Mode::Fake, workers);
+    app.select(section);
+    app.on_tick(std::time::Instant::now());
+    let mut wait = Duration::from_secs(3);
+    while let Ok(message) = inbox.recv_timeout(wait) {
+        if let crate::app::Message::Section(msg) = message {
+            app.on_section_message(msg);
+        }
+        wait = Duration::from_millis(300);
+    }
+    app
+}
+
+/// `app`'s window, or its dialog in the modal layer, built for `size`.
+fn fit_view(app: &Cuprita, theme: &Theme, size: (f32, f32), modal: bool) -> View {
+    use celestina_app::{App, ControlSurface, SurfaceLook};
+    let seed = celestina_ui::Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &seed, std::time::Instant::now(), |cx| {
+        if modal {
+            let content = app.modal_view(cx);
+            assert!(content.is_some(), "the dialog is not open");
+            let content = content
+                .unwrap_or_else(|| celestina_ui::view::col(celestina_ui::Key::named("no-dialog")));
+            celestina_app::controls::testing::fit::dialog(content, size, theme)
+        } else {
+            app.view(cx)
+        }
+    })
+}
+
+#[test]
+fn every_page_fits() {
+    use celestina_app::controls::testing::fit::{check_fit, starts_at_title, FIT_RADII, FIT_SIZES};
+    let mut windows: Vec<(String, Cuprita, bool)> = Section::ALL
+        .into_iter()
+        .map(|section| (section.slug().to_owned(), loaded(section), false))
+        .collect();
+
+    // The password dialog of a secured network.
+    let mut join = loaded(Section::Network);
+    join.on_event(UiEvent::Click(crate::network::join_key("guest-wifi")));
+    windows.push(("network-password".to_owned(), join, true));
+
+    // The pairing dialogs of Bluetooth.
+    for (name, request) in [
+        (
+            "bluetooth-confirm",
+            cuprita_core::agent::AgentRequest::Confirm {
+                device: "Pixel 8".to_owned(),
+                passkey: 482_913,
+            },
+        ),
+        (
+            "bluetooth-pin",
+            cuprita_core::agent::AgentRequest::Pin {
+                device: "K380".to_owned(),
+            },
+        ),
+    ] {
+        let mut app = loaded(Section::Bluetooth);
+        app.on_section_message(crate::section::SectionMessage::Bluetooth(
+            crate::bluetooth::Msg::Agent {
+                epoch: 1,
+                request: crate::bluetooth::worker::Request(request),
+            },
+        ));
+        windows.push((name.to_owned(), app, true));
+    }
+
+    for (name, app, modal) in &windows {
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                let build = |theme: &Theme, size| fit_view(app, theme, size, *modal);
+                let faults = check_fit(&build, size, radius);
+                assert_eq!(faults, vec![], "{name} at {size:?} r{radius}");
+            }
+            if !modal {
+                let tree = laid_out(fit_view(app, &Theme::dark(), size, false), size);
+                let column = celestina_ui::Key::indexed("cuprita-cards-column", 0);
+                assert_eq!(
+                    starts_at_title(&tree, column, size.0),
+                    None,
+                    "{name} at {size:?}"
+                );
+            }
+        }
+    }
+}

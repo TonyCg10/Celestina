@@ -101,3 +101,97 @@ fn every_icon_control_has_a_label() {
         );
     }
 }
+
+/// The empty page, a document with each of its cards, the failure cards and
+/// the password dialog, at every window size and radius.
+#[test]
+fn every_page_fits() {
+    use crate::{
+        canvas,
+        doc::DocState,
+        edit_tests::{editing, Scratch},
+        errors::{self, Failure},
+        password::PasswordAsk,
+    };
+    use calcita_core::recent::{Recent, RecentStore};
+    use celestina_app::{
+        controls::testing::fit::{check_fit, dialog, FIT_RADII, FIT_SIZES},
+        WindowId,
+    };
+
+    enum Face {
+        Empty(Box<Calcita>),
+        Doc(Box<DocState>),
+        Failure(Failure),
+        Blank,
+        Password(PasswordAsk),
+    }
+
+    let scratch = Scratch::new("fit");
+    let stored = |count: usize, name: &str| {
+        let mut store = RecentStore::at(
+            std::env::temp_dir().join(format!("calcita-fit-{}-{name}", std::process::id())),
+        );
+        for n in 1..=count {
+            store.touch(Recent {
+                path: PathBuf::from(format!("/docs/deep/folder/{n}.pdf")),
+                page: n as u32,
+                zoom: calcita_core::zoom::ZoomMode::FitWidth,
+                opened_at: std::time::SystemTime::UNIX_EPOCH
+                    + std::time::Duration::from_secs(n as u64),
+                dark: false,
+            });
+        }
+        Calcita::with_recents(Vec::new(), store)
+    };
+    let pages = vec![(612.0, 792.0); 3];
+    let plain = || DocState::with_pages(PathBuf::from("informe.pdf"), &pages);
+    let mut searching = plain();
+    searching.search.open = true;
+    let mut outlined = plain();
+    outlined.outline.open = true;
+    let mut asking = plain();
+    asking.links.asking = Some("https://example.org/a/long/path".to_owned());
+    let annotated = scratch.copy("annotated.pdf", "fit.pdf");
+    let faces = [
+        ("empty", Face::Empty(Box::new(stored(0, "none")))),
+        ("recents", Face::Empty(Box::new(stored(8, "eight")))),
+        ("document", Face::Doc(Box::new(plain()))),
+        ("search", Face::Doc(Box::new(searching))),
+        ("outline", Face::Doc(Box::new(outlined))),
+        ("link question", Face::Doc(Box::new(asking))),
+        ("editing", Face::Doc(Box::new(editing(&annotated)))),
+        ("missing", Face::Failure(Failure::Missing)),
+        ("unreadable", Face::Failure(Failure::Unreadable)),
+        ("damaged", Face::Failure(Failure::Damaged)),
+        ("stopped", Face::Failure(Failure::Stopped)),
+        ("blank", Face::Blank),
+        ("password", Face::Password(PasswordAsk::new(WindowId(1)))),
+    ];
+    for (name, face) in &faces {
+        for size in FIT_SIZES {
+            for radius in FIT_RADII {
+                let build = |theme: &Theme, size: (f32, f32)| {
+                    let tree = Tree::new(true, theme);
+                    let look = SurfaceLook {
+                        theme,
+                        size,
+                        text_scale: 1.0,
+                        reduced_motion: true,
+                    };
+                    let surface = ControlSurface::new();
+                    surface.build(&look, &tree, Instant::now(), |cx| match face {
+                        Face::Empty(app) => celestina_app::App::view(app.as_ref(), cx),
+                        Face::Doc(doc) => canvas::document_view(doc, cx),
+                        Face::Failure(failure) => errors::window_view(*failure, cx),
+                        Face::Blank => celestina_ui::view::col(canvas::document_key())
+                            .size(cx.size.0, cx.size.1),
+                        Face::Password(ask) => dialog(ask.view("locked.pdf", cx), cx.size, theme),
+                    })
+                };
+                let faults = check_fit(&build, size, radius);
+                assert_eq!(faults, vec![], "{name} {size:?} r{radius}");
+            }
+        }
+    }
+}

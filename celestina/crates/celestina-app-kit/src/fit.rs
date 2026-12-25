@@ -1,0 +1,221 @@
+//! The layout check of an app's pages and dialogs (feature `test-support`):
+//! a view laid out at the window sizes and corner radii must not slide on a
+//! resize, stay inside the window and out of its rounded corners, hold no
+//! zero-sized scroll area, and keep a dialog's content inside its card.
+
+use std::time::{Duration, Instant};
+
+use celestina_paint::{Rect, TextStyle, Theme};
+use celestina_ui::{Key, NodeId, Tree, View};
+
+use crate::page::content_start;
+
+/// The window sizes every page is checked at, logical px.
+pub const FIT_SIZES: [(f32, f32); 4] = [
+    (720.0, 600.0),
+    (1280.0, 720.0),
+    (1920.0, 1080.0),
+    (2560.0, 1440.0),
+];
+
+/// The window corner radii every page is checked at.
+pub const FIT_RADII: [f32; 3] = [0.0, 32.0, 48.0];
+
+/// What a resize pass moves the window by, to prove nothing slides.
+const RESIZE_BY: (f32, f32) = (37.0, 23.0);
+/// Slack for the layout's rounding.
+const EPS: f32 = 0.5;
+
+/// One thing the check found wrong; `Debug` names the node.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FitFault {
+    /// The node slid after the window's size changed and changed back.
+    Slid(Key),
+    /// The node's visible rect passes the window's edge.
+    OutsideWindow(Key, Rect),
+    /// A corner of the node's visible rect lies outside the window's arc.
+    InCorner(Key, Rect),
+    /// A clipping node with children has no width or no height.
+    ZeroScroll(Key),
+    /// A node of a dialog passes its card's inner rect.
+    DialogOverflow(Key),
+    /// A page's content does not start on the title's line.
+    ContentStart { key: Key, x: f32, want: f32 },
+}
+
+/// 7 px per char; a text with a `max_width` wraps there, 16 px a line.
+fn measure(text: &str, _: &TextStyle, max_width: Option<f32>) -> (f32, f32) {
+    let wide = 7.0 * text.chars().count() as f32;
+    match max_width.filter(|m| *m > 0.0) {
+        Some(m) if wide > m => (m, 16.0 * (wide / m).ceil()),
+        _ => (wide, 16.0),
+    }
+}
+
+/// Whether `rect`, its own corners rounded by `own`, lies inside a window of
+/// `window` size whose corners are rounded by `radius`.
+pub fn inside_rounded(rect: Rect, own: f32, window: (f32, f32), radius: f32) -> bool {
+    let reach = own.max(0.0) * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+    let corners = [
+        (rect.x + reach, rect.y + reach, false, false),
+        (rect.x + rect.w - reach, rect.y + reach, true, false),
+        (rect.x + reach, rect.y + rect.h - reach, false, true),
+        (rect.x + rect.w - reach, rect.y + rect.h - reach, true, true),
+    ];
+    corners.into_iter().all(|(x, y, right, bottom)| {
+        let cx = if right { window.0 - radius } else { radius };
+        let cy = if bottom { window.1 - radius } else { radius };
+        let in_arc_x = if right { x > cx } else { x < cx };
+        let in_arc_y = if bottom { y > cy } else { y < cy };
+        if !(in_arc_x && in_arc_y) {
+            return true;
+        }
+        let (dx, dy) = (x - cx, y - cy);
+        dx * dx + dy * dy <= (radius + EPS) * (radius + EPS)
+    })
+}
+
+fn window_theme(radius: f32) -> Theme {
+    let mut theme = Theme::dark();
+    theme.material.radius_window = radius;
+    theme
+}
+
+fn laid(tree: &mut Tree, view: View, size: (f32, f32), now: Instant) {
+    tree.apply(view, now);
+    tree.layout_measured(size, measure);
+}
+
+/// Lays `build` out at `size` in a window rounded by `radius` and returns
+/// what is wrong with it (empty when it fits).
+pub fn check_fit(
+    build: &dyn Fn(&Theme, (f32, f32)) -> View,
+    size: (f32, f32),
+    radius: f32,
+) -> Vec<FitFault> {
+    let theme = window_theme(radius);
+    let mut tree = Tree::new(false, &theme);
+    let t0 = Instant::now();
+    let mut faults = Vec::new();
+    laid(&mut tree, build(&theme, size), size, t0);
+    check_geometry(&tree, &theme, size, radius, t0, &mut faults);
+
+    // A size change and back: nothing may start a slide.
+    let bigger = (size.0 + RESIZE_BY.0, size.1 + RESIZE_BY.1);
+    let t1 = t0 + Duration::from_millis(1);
+    laid(&mut tree, build(&theme, bigger), bigger, t1);
+    let t2 = t1 + Duration::from_millis(1);
+    laid(&mut tree, build(&theme, size), size, t2);
+    let later = t2 + Duration::from_millis(50);
+    for id in tree.paint_order() {
+        if tree.offset(id, t2) != (0.0, 0.0) || tree.offset(id, later) != (0.0, 0.0) {
+            faults.push(FitFault::Slid(tree.key_of(id)));
+        }
+    }
+    faults
+}
+
+fn check_geometry(
+    tree: &Tree,
+    theme: &Theme,
+    size: (f32, f32),
+    radius: f32,
+    now: Instant,
+    faults: &mut Vec<FitFault>,
+) {
+    let card_key = Key::named("app-modal-card");
+    for id in tree.paint_order() {
+        let key = tree.key_of(id);
+        if tree.clips(id) && !tree.painted_children(id, now).is_empty() {
+            let rect = tree.painted_rect(id, now);
+            if rect.w <= 0.0 || rect.h <= 0.0 {
+                faults.push(FitFault::ZeroScroll(key));
+            }
+        }
+        let Some(seen) = tree.visible_rect(id, now) else {
+            continue;
+        };
+        if tree.paints(id) && !covers_window(seen, size) {
+            let out = seen.x < -EPS
+                || seen.y < -EPS
+                || seen.x + seen.w > size.0 + EPS
+                || seen.y + seen.h > size.1 + EPS;
+            if out {
+                faults.push(FitFault::OutsideWindow(key, seen));
+            } else if !scrolled_out(seen, tree.painted_rect(id, now))
+                && !in_bottom_scroll(tree, id, size, now)
+                && !inside_rounded(seen, tree.corner_radius(id), size, radius)
+            {
+                faults.push(FitFault::InCorner(key, seen));
+            }
+        }
+        if let Some(card) = ancestor_keyed(tree, id, card_key) {
+            let pad = theme.spacing.lg;
+            let inner = tree.rect(card);
+            let (left, top) = (inner.x + pad, inner.y + pad);
+            let (right, bottom) = (inner.x + inner.w - pad, inner.y + inner.h - pad);
+            if seen.x < left - EPS
+                || seen.y < top - EPS
+                || seen.x + seen.w > right + EPS
+                || seen.y + seen.h > bottom + EPS
+            {
+                faults.push(FitFault::DialogOverflow(key));
+            }
+        }
+    }
+}
+
+/// Content a clipping ancestor cuts (a scrolled page, a rounded frame) shows
+/// only the part inside the clip, which the clip already rounds: it is not a
+/// node placed in the corner.
+fn scrolled_out(seen: Rect, own: Rect) -> bool {
+    seen.w < own.w - EPS || seen.h < own.h - EPS
+}
+
+/// A clipping area that runs down to the window's bottom edge, or a node
+/// inside one: a scrolled page or editor, whose content scrolling moves out
+/// of the corner and whose own corners the window clips.
+fn in_bottom_scroll(tree: &Tree, id: NodeId, size: (f32, f32), now: Instant) -> bool {
+    let mut up = Some(id);
+    while let Some(parent) = up {
+        let area = tree.painted_rect(parent, now);
+        if tree.clips(parent) && !covers_window(area, size) && area.y + area.h >= size.1 - EPS {
+            return true;
+        }
+        up = tree.parent_of(parent);
+    }
+    false
+}
+
+/// A background as large as the window: niri clips it, it is not a fault.
+fn covers_window(rect: Rect, size: (f32, f32)) -> bool {
+    rect.w >= size.0 - EPS && rect.h >= size.1 - EPS
+}
+
+/// The nearest strict ancestor of `id` keyed `key`.
+fn ancestor_keyed(tree: &Tree, id: NodeId, key: Key) -> Option<NodeId> {
+    let mut up = tree.parent_of(id);
+    while let Some(parent) = up {
+        if tree.key_of(parent) == key {
+            return Some(parent);
+        }
+        up = tree.parent_of(parent);
+    }
+    None
+}
+
+/// `None` when the node keyed `content` starts at the line the bar's title
+/// sits on in a window `width` wide.
+pub fn starts_at_title(tree: &Tree, content: Key, width: f32) -> Option<FitFault> {
+    let want = content_start(width);
+    let id = tree.node_by_key(content)?;
+    let x = tree.rect(id).x;
+    ((x - want).abs() > EPS).then_some(FitFault::ContentStart {
+        key: content,
+        x,
+        want,
+    })
+}
+
+#[cfg(test)]
+mod tests;

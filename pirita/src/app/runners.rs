@@ -10,14 +10,12 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{
-        button, button_with_icon, card, icon_button, row, section_label, ButtonKind, Label,
-    },
+    controls::{button, button_with_icon, card, icon_button, row, section, ButtonKind, Label},
     AppCx, ViewCx,
 };
 use celestina_core::CancellationToken;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
+use celestina_tokens::generated::{control, spacing};
 use celestina_ui::{view, Key, View};
 use pirita_core::{
     catalogue::{self, Family, Kind, Offer, Release, Runner, RunnerSource, Source, MAX_JSON_BYTES},
@@ -561,14 +559,12 @@ pub fn delete_component_key(index: usize) -> Key {
 }
 
 pub fn plate_of(key: &str, label: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
-    view::col(Key::named(&format!("{key}-plate")))
-        .gap(spacing::XS)
-        .child(section_label(
-            Key::named(&format!("{key}-label")),
-            label,
-            cx,
-        ))
-        .child(card(Key::named(&format!("{key}-card")), rows, cx))
+    section(
+        Key::named(&format!("{key}-plate")),
+        label,
+        card(Key::named(&format!("{key}-card")), rows, cx),
+        cx,
+    )
 }
 
 /// A plain row of a plate: title, detail, then `trailing` controls.
@@ -624,13 +620,13 @@ pub struct RunnersData<'a> {
     pub usage: &'a BTreeMap<RunnerId, usize>,
     pub catalog: &'a Catalog,
     pub available: &'a [Available],
+    /// The room right of the page's left edge, for [`celestina_app::page::cards`].
+    pub content_width: f32,
 }
 
 /// The offers, installed, available and sources plates.
 pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
-    let mut column = view::col(Key::named("pirita-runners-column"))
-        .width(super::program::COLUMN_WIDTH)
-        .gap(spacing::LG);
+    let mut sections: Vec<(View, usize)> = Vec::new();
     for (index, (offer, _)) in data.catalog.offers.iter().enumerate() {
         if data.catalog.dismissed.contains(&offer.to) {
             continue;
@@ -651,7 +647,7 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
                 true,
                 cx,
             ));
-        column = column.child(card(
+        let mut offer_card = card(
             Key::indexed("pirita-offer-card", index as u64),
             vec![plate_line(
                 Key::indexed("pirita-offer", index as u64),
@@ -663,7 +659,9 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
                 cx,
             )],
             cx,
-        ));
+        );
+        offer_card.style.margin.top = taffy::LengthPercentageAuto::length(control::SECTION_GAP);
+        sections.push((offer_card, 1));
     }
     let installed: Vec<View> = data
         .runners
@@ -709,14 +707,30 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
             )
         })
         .collect();
-    column = column.child(plate_of("pirita-installed", copy::INSTALLED, installed, cx));
-    column = column.child(plate_of(
-        "pirita-available",
-        copy::AVAILABLE,
-        available_rows(cx, data.catalog, data.available),
-        cx,
+    let available = available_rows(cx, data.catalog, data.available);
+    sections.push((
+        plate_of("pirita-installed", copy::INSTALLED, installed, cx),
+        data.runners.len().max(1),
     ));
-    column.child(sources_plate(cx, data.catalog, true))
+    sections.push((
+        plate_of("pirita-available", copy::AVAILABLE, available, cx),
+        data.available.len().max(1),
+    ));
+    sections.push((
+        sources_plate(cx, data.catalog, true),
+        sources_count(data.catalog, true),
+    ));
+    celestina_app::page::cards("pirita-runners", data.content_width, sections)
+}
+
+/// The rows of the origins card: the sources of one kind, the unreadable note and the add row.
+pub fn sources_count(catalog: &Catalog, runners: bool) -> usize {
+    let own = catalog
+        .sources
+        .iter()
+        .filter(|s| matches!(s.kind, Kind::Runner(_)) == runners)
+        .count();
+    own + usize::from(catalog.sources_unreadable) + 1
 }
 
 /// The DISPONIBLES rows: a download in progress, a failed one, or a release to get.
@@ -827,7 +841,7 @@ pub fn available_rows(cx: &ViewCx<'_>, catalog: &Catalog, list: &[Available]) ->
 }
 
 /// The sources plate: the catalogue's sources of one page, with the button
-/// that adds one in its header.
+/// that adds one at the end of its last row.
 pub fn sources_plate(cx: &ViewCx<'_>, catalog: &Catalog, runners: bool) -> View {
     let mut rows: Vec<View> = catalog
         .sources
@@ -857,27 +871,26 @@ pub fn sources_plate(cx: &ViewCx<'_>, catalog: &Catalog, runners: bool) -> View 
             cx,
         ));
     }
-    let header = ui::middle(
-        view::row(Key::named("pirita-sources-header"))
-            .child(section_label(
-                Key::named("pirita-sources-label"),
-                copy::SOURCES,
-                cx,
-            ))
-            .child(view::row(Key::named("pirita-sources-fill")).grow())
-            .child(button_with_icon(
+    // The add button ends the card's last row, not the label line.
+    let mut add = row(
+        Key::named("pirita-sources-add-row"),
+        vec![
+            view::row(Key::named("pirita-sources-fill")).grow(),
+            button_with_icon(
                 super::origin::add_key(),
                 "plus",
                 copy::ADD_ORIGIN,
                 ButtonKind::Normal,
                 true,
                 cx,
-            )),
+            ),
+        ],
+        RowState::Static,
+        cx,
     );
-    view::col(Key::named("pirita-sources-plate"))
-        .gap(spacing::XS)
-        .child(header)
-        .child(card(Key::named("pirita-sources-card"), rows, cx))
+    add.style.align_items = taffy::AlignItems::CENTER;
+    rows.push(add);
+    plate_of("pirita-sources", copy::SOURCES, rows, cx)
 }
 
 impl Pirita {

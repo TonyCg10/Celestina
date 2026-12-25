@@ -10,6 +10,7 @@ use berilo_core::{
 };
 use celestina_app::{
     controls::{button, ButtonKind},
+    modal::{sized, DialogSize},
     Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -18,8 +19,6 @@ use celestina_ui::{view, View};
 use super::{centred, text_style, Effect, Ui};
 use crate::copy;
 
-/// Width of the card; token candidate.
-const CARD_WIDTH: f32 = 440.0;
 /// Height of a browser's row; token candidate.
 const ROW_HEIGHT: f32 = 52.0;
 const ROW_RADIUS: f32 = 12.0;
@@ -150,8 +149,8 @@ pub fn view(card: &ImportCard, cx: &ViewCx<'_>) -> View {
             true,
             cx,
         ));
-    view::col(Key::named("import-card"))
-        .width(CARD_WIDTH)
+    let inner = (DialogSize::XWide.width(cx.size.0, cx.theme) - 2.0 * cx.theme.spacing.lg).max(0.0);
+    let card = view::col(Key::named("import-card"))
         .gap(12.0)
         .child(view::text(
             Key::named("import-title"),
@@ -164,7 +163,7 @@ pub fn view(card: &ImportCard, cx: &ViewCx<'_>) -> View {
                 copy::IMPORT_LINE,
                 text_style(scale.row_secondary, Weight::Regular, Role::TextLo),
             )
-            .max_width(CARD_WIDTH),
+            .max_width(inner),
         )
         .child(rows)
         .child(
@@ -173,9 +172,10 @@ pub fn view(card: &ImportCard, cx: &ViewCx<'_>) -> View {
                 copy::IMPORT_NOTE,
                 text_style(scale.caption, Weight::Regular, Role::TextFaint),
             )
-            .max_width(CARD_WIDTH),
+            .max_width(inner),
         )
-        .child(buttons)
+        .child(buttons);
+    sized(DialogSize::XWide, card)
 }
 
 /// Counts what each browser holds under `home`. Read-only; blocking: workers only.

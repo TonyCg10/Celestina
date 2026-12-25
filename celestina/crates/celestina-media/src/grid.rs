@@ -7,54 +7,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use celestina_app::list::{list, ListOutcome, ListState, Rows};
 use celestina_app::ScrollState;
+use celestina_app_kit::grid::GridLayout;
 use celestina_ui::{view, Key, ListKey, View};
-
-/// The least columns of a grid, however narrow it is.
-const MIN_COLUMNS: usize = 2;
-
-/// How a grid lays its cells out: a cell at least `min_cell` wide, `gap`
-/// between cells and between rows, `aspect` = width ÷ height (1 is square).
-/// Token candidates in the product that uses it: cell min 170, gap 8.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GridLayout {
-    pub min_cell: f32,
-    pub gap: f32,
-    pub aspect: f32,
-}
-
-impl GridLayout {
-    /// How many cells fit a row `width` px wide: `max(2, floor((width + gap)
-    /// / (min_cell + gap)))`.
-    pub fn columns(&self, width: f32) -> usize {
-        let per = self.min_cell.max(0.0) + self.gap.max(0.0);
-        if !width.is_finite() || per <= 0.0 {
-            return MIN_COLUMNS;
-        }
-        let fit = ((width.max(0.0) + self.gap.max(0.0)) / per).floor() as usize;
-        fit.max(MIN_COLUMNS)
-    }
-
-    /// A cell's (width, height) in a row `width` px wide: the columns share
-    /// the width less their gaps, to a whole pixel.
-    pub fn cell_size(&self, width: f32) -> (f32, f32) {
-        let cols = self.columns(width) as f32;
-        let gap = self.gap.max(0.0);
-        let w = ((width.max(0.0) - gap * (cols - 1.0)) / cols)
-            .floor()
-            .max(0.0);
-        let aspect = if self.aspect.is_finite() && self.aspect > 0.0 {
-            self.aspect
-        } else {
-            1.0
-        };
-        (w, (w / aspect).round())
-    }
-
-    /// A row's height with the gap under it: what the list scrolls by.
-    fn row_height(&self, width: f32) -> f32 {
-        self.cell_size(width).1 + self.gap.max(0.0)
-    }
-}
 
 /// The cursor (a cell's place, not its identity) and the scroll of a grid.
 #[derive(Clone, Debug, Default)]

@@ -263,3 +263,99 @@ fn only_a_bus_that_does_not_serve_the_interface_yet_is_asked_again() {
     ))));
     assert!(!app::not_served_yet(&refused));
 }
+
+#[test]
+fn every_page_fits() {
+    use std::{
+        path::PathBuf,
+        time::{Duration, Instant, SystemTime},
+    };
+
+    use celestina_app::{
+        controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES},
+        App, ControlSurface, SurfaceLook,
+    };
+    use celestina_paint::Theme;
+    use celestina_ui::Tree;
+    use selenita_core::{Entry, EntryKind};
+    use selenita_engine::{capture::Report as CaptureReport, record::Report as RecordReport};
+
+    use crate::capture::{KEY_REGION, KEY_WINDOW};
+
+    let entry = |name: &str, kind, taken: u64| Entry {
+        path: PathBuf::from("/pictures/captures").join(name),
+        kind,
+        taken_at: SystemTime::UNIX_EPOCH + Duration::from_secs(taken),
+        size: 2_500_000,
+    };
+    let history = |app: &mut Selenita| {
+        let entries = (0..8)
+            .map(|i| {
+                if i % 3 == 0 {
+                    entry(&format!("film{i}.webm"), EntryKind::Recording, i)
+                } else {
+                    entry(&format!("shot{i}.png"), EntryKind::Screenshot, i)
+                }
+            })
+            .collect();
+        app.react(Message::Capture(CaptureReport::History(entries)));
+    };
+    let recording = |app: &mut Selenita, state| {
+        app.react(Message::Record(RecordReport::State(state)));
+        app.react(Message::Record(RecordReport::Elapsed(37)));
+    };
+
+    let mut pages: Vec<(&str, Selenita)> = Vec::new();
+    pages.push(("empty history", crate::testing::app()));
+    let mut full = crate::testing::app();
+    history(&mut full);
+    pages.push(("history", full));
+    let mut window = crate::testing::app();
+    window.react_shortcut(KEY_WINDOW);
+    history(&mut window);
+    pages.push(("window target", window));
+    let mut region = crate::testing::app();
+    region.react_shortcut(KEY_REGION);
+    pages.push(("region target", region));
+    for (name, state) in [
+        ("preparing", record::State::Preparing),
+        ("recording", record::State::Recording),
+        ("paused", record::State::Paused),
+    ] {
+        let mut app = crate::testing::app();
+        history(&mut app);
+        recording(&mut app, state);
+        pages.push((name, app));
+    }
+    let mut finished = crate::testing::app();
+    history(&mut finished);
+    finished.react(Message::Record(RecordReport::Finished(Entry {
+        path: PathBuf::from("/pictures/captures/film0.webm"),
+        kind: EntryKind::Recording,
+        taken_at: SystemTime::UNIX_EPOCH,
+        size: 1,
+    })));
+    pages.push(("last recording", finished));
+
+    for size in FIT_SIZES {
+        for radius in FIT_RADII {
+            for (name, app) in &pages {
+                let build = |theme: &Theme, size| {
+                    let tree = Tree::new(true, theme);
+                    let look = SurfaceLook {
+                        theme,
+                        size,
+                        text_scale: 1.0,
+                        reduced_motion: true,
+                    };
+                    ControlSurface::new().build(&look, &tree, Instant::now(), |cx| app.view(cx))
+                };
+                assert_eq!(
+                    check_fit(&build, size, radius),
+                    vec![],
+                    "{name} at {size:?} radius {radius}"
+                );
+            }
+        }
+    }
+}

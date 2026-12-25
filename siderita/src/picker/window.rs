@@ -774,7 +774,7 @@ impl Picker {
         let area = self.geometry(self.size.get()).list;
         let count = self.listed().len();
         let moved = if self.grid_shown() {
-            let layout = views::grid_layout(area.w);
+            let layout = views::GRID;
             self.grid
                 .key(key, layout.columns(area.w), count, area.h, &layout, area.w)
         } else {
@@ -1106,7 +1106,7 @@ impl Picker {
             return Vec::new();
         }
         let area = self.geometry(self.size.get()).list;
-        let layout = views::grid_layout(area.w);
+        let layout = views::GRID;
         let cols = layout.columns(area.w);
         let (_, row) = layout.cell_size(area.w);
         let listed = self.listed();

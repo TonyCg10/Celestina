@@ -543,6 +543,35 @@ fn scrolling_cancels_offscreen_requests() {
 }
 
 #[test]
+fn grid_fills_the_row() {
+    let files: Vec<File> = (0..40)
+        .map(|index| File {
+            path: Box::leak(format!("/mnt/pictures/{index}.png").into_boxed_str()),
+            kind: MediaKind::Image,
+            artist: None,
+            album: None,
+            number: None,
+        })
+        .collect();
+    let library = loaded(&[("/mnt/pictures", &files)]);
+    let columns_at = |width: f32| gallery::LAYOUT.columns(width);
+    let app = app_with(library);
+    for size in [(1280.0, 800.0), (2560.0, 1440.0)] {
+        let tree = testing::laid_out(view_of(&app, size), size);
+        let area = testing::rect_of(&tree, gallery::area_key());
+        let columns = columns_at(area.w);
+        let first = testing::rect_of(&tree, cell_key(&path_of(0, app.library())));
+        let last = testing::rect_of(&tree, cell_key(&path_of(columns - 1, app.library())));
+        assert!(first.w <= 240.0, "{size:?}: {first:?}");
+        let short = area.x + area.w - (last.x + last.w);
+        assert!(
+            (0.0..columns as f32).contains(&short),
+            "{size:?}: row ends {short} px short in {area:?}"
+        );
+    }
+}
+
+#[test]
 fn only_built_cells_want_pictures() {
     let files: Vec<File> = (0..400)
         .map(|index| File {

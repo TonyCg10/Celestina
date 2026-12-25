@@ -31,6 +31,17 @@ fn split_at(rows: &[usize]) -> usize {
     best.1
 }
 
+/// The width of the first column of [`cards`] for `content_width` and
+/// `sections` sections: two columns from `CONTENT_COLUMNS_FROM` when there are
+/// at least two sections, else one, each at most `CONTENT_COLUMN_MAX`.
+pub fn column_width(content_width: f32, sections: usize) -> f32 {
+    if content_width >= control::CONTENT_COLUMNS_FROM && sections >= 2 {
+        ((content_width - control::CONTENT_COLUMN_GAP) / 2.0).min(control::CONTENT_COLUMN_MAX)
+    } else {
+        content_width.min(control::CONTENT_COLUMN_MAX)
+    }
+}
+
 /// `sections` (each the view of `controls::section` and its row count) as
 /// cards, keeping their order. Under `CONTENT_COLUMNS_FROM` of `content_width`
 /// (the room right of [`content_start`]) they are one column of at most
@@ -56,16 +67,14 @@ pub fn cards(prefix: &str, content_width: f32, sections: Vec<(View, usize)>) -> 
         .children(views)
     };
     let two = content_width >= control::CONTENT_COLUMNS_FROM && sections.len() >= 2;
+    let width = column_width(content_width, sections.len());
     if !two {
-        let width = content_width.min(control::CONTENT_COLUMN_MAX);
         return root.child(column(
             0,
             width,
             sections.into_iter().map(|(v, _)| v).collect(),
         ));
     }
-    let width =
-        ((content_width - control::CONTENT_COLUMN_GAP) / 2.0).min(control::CONTENT_COLUMN_MAX);
     let rows: Vec<usize> = sections.iter().map(|(_, count)| *count).collect();
     let at = split_at(&rows);
     let mut left = Vec::new();
@@ -79,6 +88,21 @@ pub fn cards(prefix: &str, content_width: f32, sections: Vec<(View, usize)>) -> 
     }
     root.child(column(0, width, left))
         .child(column(1, width, right))
+}
+
+/// `view` as a full-width section of a page: it starts at the content line
+/// ([`content_start`], once placed in the area that starts at the side list's
+/// edge) and is `content_width` wide, with no cap to a card column. For a grid
+/// of pictures that takes the room the window gives.
+pub fn band(prefix: &str, content_width: f32, view: View) -> View {
+    let mut root = view::row(Key::named(&format!("{prefix}-band")));
+    root.style.padding.left = taffy::LengthPercentage::length(spacing::LG);
+    root.style.align_items = AlignItems::START;
+    root.child(
+        view::col(Key::named(&format!("{prefix}-band-content")))
+            .width(content_width)
+            .child(view),
+    )
 }
 
 /// The welcome page of a window with nothing open: `title`, `lead`, the

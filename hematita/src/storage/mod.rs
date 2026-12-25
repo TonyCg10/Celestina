@@ -62,7 +62,7 @@ mod analysis;
 mod browse;
 mod locations;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod view;
 
 pub use analysis::{DupRow, Ids};

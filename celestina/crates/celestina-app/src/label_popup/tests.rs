@@ -4,7 +4,7 @@
 
 use std::{cell::RefCell, rc::Rc, time::Duration, time::Instant};
 
-use celestina_paint::{Rect, TextStyle, Theme};
+use celestina_paint::{Rect, Theme};
 use celestina_settings::Appearance;
 use celestina_ui::{view, Key, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{
@@ -13,6 +13,7 @@ use celestina_wayland::{
 
 use super::*;
 use crate::app::{App, AppCx, Effects, ViewCx, WindowOptions};
+use crate::controls::testing::{measure, window_options};
 use crate::host::Host;
 use crate::menu::{MenuItem, MenuItemKind};
 
@@ -181,25 +182,8 @@ impl Effects for Recorder {
     }
 }
 
-/// 7 px per char, 16 px tall.
-fn measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * s.chars().count() as f32, 16.0)
-}
-
 fn options() -> WindowOptions {
-    WindowOptions {
-        app_id: "org.celestina.Test",
-        title: "Test".to_owned(),
-        size: (600, 300),
-        min_size: None,
-        max_size: None,
-        shortcuts: Vec::new(),
-        exit_after: None,
-        metrics: false,
-        icon_themes: celestina_paint::IconThemes::SuiteOnly,
-        start_hidden: false,
-        drop_mime: None,
-    }
+    window_options((600, 300), Vec::new(), false)
 }
 
 struct Bench {

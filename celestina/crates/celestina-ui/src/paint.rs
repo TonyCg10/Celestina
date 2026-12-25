@@ -25,7 +25,7 @@ use crate::{
         FOCUS_WIDTH, HAIRLINE_WIDTH,
     },
     slider::{self, SliderPaint},
-    tree::{NodeId, Scope, Slot, Tree, Visit},
+    tree::{intersect, NodeId, Scope, Slot, Tree, Visit},
     view::{unit, DrawPart, DrawShape, Ink, ShadeAxis, ViewKind},
     Key,
 };
@@ -187,6 +187,60 @@ impl Tree {
         }
         self.extent_of(slot.key)
             .unwrap_or_else(|| translated(drawn(slot, now), self.slide_of(id, now)))
+    }
+
+    /// What of node `id` shows at `now`: its painted rect cut to the rects of
+    /// its clipping ancestors. `None` for a stale or hidden node, one under a
+    /// hidden node, or one cut to nothing.
+    #[must_use]
+    pub fn visible_rect(&self, id: NodeId, now: Instant) -> Option<Rect> {
+        let mut rect = self.painted_rect(id, now);
+        if self.slot(id)?.hidden() {
+            return None;
+        }
+        let mut up = self.slot(id)?.parent;
+        while let Some(parent) = up {
+            let slot = self.slot(parent)?;
+            if slot.hidden() {
+                return None;
+            }
+            if slot.clip {
+                rect = intersect(rect, self.painted_rect(parent, now));
+            }
+            up = slot.parent;
+        }
+        (rect.w > 0.0 && rect.h > 0.0).then_some(rect)
+    }
+
+    /// Whether the node clips its children to its rect.
+    #[must_use]
+    pub fn clips(&self, id: NodeId) -> bool {
+        self.slot(id).is_some_and(|s| s.clip)
+    }
+
+    /// The radius the node's own corners are drawn with (0 for a node with
+    /// square corners or none).
+    #[must_use]
+    pub fn corner_radius(&self, id: NodeId) -> f32 {
+        self.slot(id).map_or(0.0, |s| match &s.kind {
+            ViewKind::Box { radius, .. }
+            | ViewKind::Picture { radius, .. }
+            | ViewKind::Shade { radius, .. } => *radius,
+            _ => 0.0,
+        })
+    }
+
+    /// Whether the node draws anything of its own (a fill, an outline, the
+    /// haze, text, a picture) rather than only holding children.
+    #[must_use]
+    pub fn paints(&self, id: NodeId) -> bool {
+        self.slot(id).is_some_and(|s| match &s.kind {
+            ViewKind::Box {
+                fill, stroke, haze, ..
+            } => fill.is_some() || stroke.is_some() || *haze,
+            ViewKind::Text { text, .. } => !text.is_empty(),
+            _ => true,
+        })
     }
 
     /// The rect set for the box `key`, if one is.

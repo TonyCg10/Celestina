@@ -218,7 +218,7 @@ pub fn modal(cx: &ViewCx<'_>, state: &Modal) -> View {
             ))
             .child(button(save_key(), copy::SAVE, ButtonKind::Main, true, cx)),
     );
-    sized(DialogSize::Wide, body)
+    sized(DialogSize::XWide, body)
 }
 
 impl Pirita {

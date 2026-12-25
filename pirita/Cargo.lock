@@ -1550,6 +1550,7 @@ name = "pirita"
 version = "0.1.0"
 dependencies = [
  "celestina-app",
+ "celestina-app-kit",
  "celestina-app-overlay",
  "celestina-core",
  "celestina-paint",

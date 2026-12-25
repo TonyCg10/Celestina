@@ -14,7 +14,10 @@ pub mod args;
 pub mod dialog;
 pub mod drag;
 pub mod file_icon;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fit;
 pub mod glyph;
+pub mod grid;
 pub mod image;
 pub mod label;
 pub mod label_clock;
@@ -33,6 +36,7 @@ pub mod portal;
 pub mod qr;
 pub mod scroll;
 pub mod secret;
+pub mod size;
 pub mod table;
 pub mod topbar;
 pub mod video;

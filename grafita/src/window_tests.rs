@@ -58,6 +58,11 @@ pub(crate) fn words(view: &View) -> Vec<String> {
     out
 }
 
+/// How far the bar's ends sit from the window's edge in the default theme.
+fn bar_inset() -> f32 {
+    celestina_app_kit::size::corner_inset(Theme::dark().material.radius_window)
+}
+
 fn files(names: &[&str]) -> Vec<PathBuf> {
     names.iter().map(PathBuf::from).collect()
 }
@@ -91,7 +96,7 @@ fn the_top_bar_holds_tabs_then_actions() -> Check {
     );
     let tree = laid_out(view.clone(), WIDE);
     let strip = rect_of(&tree, named("grafita-tabs"));
-    assert_eq!((strip.x, strip.h), (8.0, 32.0));
+    assert_eq!((strip.x, strip.h), (bar_inset(), 32.0));
     assert_eq!(rect_of(&tree, named("grafita-topbar")).h, 48.0);
     assert_eq!(rect_of(&tree, named("grafita-divider")).h, 18.0);
     assert_eq!(rect_of(&tree, named("grafita-divider")).w, 1.0);
@@ -170,7 +175,7 @@ fn tabs_shrink_to_72_and_scroll() -> Check {
     let size = (700.0, 640.0);
     let tree = laid_out(window(&app, size), size);
     let strip = rect_of(&tree, named("grafita-tabs"));
-    assert_eq!(strip.w, strip_room(700.0));
+    assert_eq!(strip.w, strip_room(700.0, bar_inset()));
     assert_eq!(rect_of(&tree, tab_key(1)).w, 72.0);
     // The last tab is active and was brought into view.
     let last = rect_of(&tree, tab_key(12));
