@@ -4,6 +4,7 @@ pub mod bookmarks;
 pub mod confusables;
 pub mod download;
 pub mod history;
+pub mod home;
 pub mod import;
 pub mod instance;
 pub mod omnibox;

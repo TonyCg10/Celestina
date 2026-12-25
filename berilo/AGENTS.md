@@ -34,8 +34,8 @@ These follow the threat model; read it before changing them, and a change
 that weakens one of its rules needs the author's decision first:
 
 - `berilo/engine/**`
-- `berilo/src/{guard,clipboard,vault,modules}/**`, `berilo/src/{instance,notify}.rs`
-- `berilo/{prompts,bridge,blocker,share,downloads,packages}/**` (own packages)
+- `berilo/src/{guard,clipboard,vault}/**`, `berilo/src/{instance,notify}.rs`
+- `berilo/{prompts,bridge,blocker,share,downloads,packages,dark}/**` (own packages)
 - `berilo/pinentry/**`
 - `berilo/rbw/**` (the suite's `rbw` build and its patches)
 - `celestina-rs/crates/berilo-core/src/{url_display,confusables,site,secret,instance,permissions}.rs`,

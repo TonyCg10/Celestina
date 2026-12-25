@@ -149,7 +149,7 @@ fn page_title(text: &str, cx: &ViewCx<'_>) -> View {
 }
 
 /// The page, when it is open: the list of sub-pages and the shown one.
-pub fn page(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
+pub fn page(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> Option<View> {
     let sub = ui.settings.page?;
     let mut list = view::col(Key::named("settings-list"))
         .width(LIST_WIDTH)
@@ -169,7 +169,7 @@ pub fn page(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
         ));
     }
     let body = match sub {
-        SubPage::General => general::view(ui, cx),
+        SubPage::General => general::view(ui, profile, cx),
         SubPage::Vault => vault_page::view(ui, cx),
         SubPage::Packages => packages::view(ui, cx),
         SubPage::Import => imports::view(cx),
@@ -206,7 +206,7 @@ pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
         .map(|i| packages::install_sheet(i, cx))
 }
 
-fn engine_label(keyword: &str) -> &'static str {
+pub(crate) fn engine_label(keyword: &str) -> &'static str {
     match keyword {
         "g" => copy::ENGINE_GOOGLE,
         "w" => copy::ENGINE_WIKIPEDIA,

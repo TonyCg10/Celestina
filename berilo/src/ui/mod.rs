@@ -3,6 +3,7 @@
 pub mod address;
 pub mod compact;
 pub mod favicons;
+pub mod home;
 pub mod import;
 pub mod panels;
 pub mod pins;
@@ -116,6 +117,9 @@ pub fn k_back() -> Key {
 pub fn k_forward() -> Key {
     Key::named("nav-forward")
 }
+pub fn k_home() -> Key {
+    Key::named("home")
+}
 pub fn k_reload() -> Key {
     Key::named("nav-reload")
 }
@@ -217,6 +221,8 @@ pub enum Effect {
     Settings,
     /// Editing began: fill the address field with this text, selected, and focus it.
     FocusAddress(String),
+    /// Move the keyboard focus to the control keyed so.
+    FocusKey(Key),
     /// The address field's text changed: the browser reads it.
     ReadAddress,
     /// Enter in the address field: the browser reads it and the modifiers.
@@ -348,6 +354,7 @@ pub struct Ui {
     pub(crate) saved: HashMap<berilo_core::ProfileId, ProfileState>,
     pub(crate) menu: Option<Vec<Option<MenuAction>>>,
     pub(crate) address: Address,
+    pub(crate) home: home::State,
     pub(crate) safety: safety::Safety,
 }
 
@@ -378,6 +385,7 @@ impl Ui {
             saved: HashMap::new(),
             menu: None,
             address: Address::new(),
+            home: home::State::default(),
             safety: safety::Safety::new(),
         }
     }
@@ -461,7 +469,7 @@ impl Ui {
             self.slept = None;
             return true;
         }
-        false
+        self.home_tick(now)
     }
 
     pub fn set_slept(&mut self, tabs: Vec<TabId>, now: Instant) {
@@ -622,7 +630,10 @@ impl Ui {
             return Vec::new();
         };
         space.tabs.push(berilo_core::Tab::new(id, "about:blank"));
-        vec![Effect::Show(Some(id))]
+        vec![
+            Effect::Show(Some(id)),
+            self.begin_editing(String::new(), true),
+        ]
     }
 
     /// The `n`th tab (1 to 9; 9 is the last) of the active space, for Ctrl+n.
@@ -693,6 +704,7 @@ impl Ui {
                 vec![Effect::Vault(vault::VaultClick::Toggle)]
             }
             Shortcut::Print => vec![Effect::Print],
+            Shortcut::Home => self.home_button(profile),
         }
     }
 
@@ -719,6 +731,9 @@ impl Ui {
             return effects;
         }
         if let Some(effects) = self.settings_click(key) {
+            return effects;
+        }
+        if let Some(effects) = self.home_click(key, profile) {
             return effects;
         }
         if let Some(effects) = self.dialog_click(key, profile) {
@@ -1020,6 +1035,9 @@ impl Ui {
         if let Some(effects) = self.settings_event(ev) {
             return effects;
         }
+        if let Some(effects) = self.home_event(ev, profile) {
+            return effects;
+        }
         match ev {
             UiEvent::Activate(key) if *key == address::k_address_field() => {
                 vec![Effect::SubmitAddress]
@@ -1041,6 +1059,9 @@ impl Ui {
             },
             UiEvent::Scroll(_, dx, dy) => self.scroll(*dx, *dy, profile),
             UiEvent::MiddleClick(key) => {
+                if let Some(effects) = self.home_middle(*key, profile) {
+                    return effects;
+                }
                 let tab = profile
                     .pinned
                     .iter()
@@ -1085,6 +1106,7 @@ pub enum Shortcut {
     FocusAddress,
     Vault,
     Print,
+    Home,
 }
 
 const ID_TAB_DIGIT: u16 = 10;
@@ -1107,6 +1129,7 @@ impl Shortcut {
             Shortcut::FocusAddress => 35,
             Shortcut::Vault => 36,
             Shortcut::Print => 37,
+            Shortcut::Home => 38,
         }
     }
 
@@ -1126,6 +1149,7 @@ impl Shortcut {
             35 => Shortcut::FocusAddress,
             36 => Shortcut::Vault,
             37 => Shortcut::Print,
+            38 => Shortcut::Home,
             _ => return None,
         })
     }
@@ -1137,6 +1161,7 @@ impl Shortcut {
         const KEY_LEFT_TAB: u32 = 0xfe20;
         const KEY_LEFT: u32 = 0xff51;
         const KEY_RIGHT: u32 = 0xff53;
+        const KEY_HOME: u32 = 0xff50;
         let combo = |s: Shortcut, keysym: u32, ctrl, shift, alt| celestina_app::Shortcut {
             id: s.id(),
             keysym,
@@ -1156,6 +1181,7 @@ impl Shortcut {
             combo(Shortcut::NewSpace, u32::from(b'n'), true, false, true),
             combo(Shortcut::FocusAddress, u32::from(b'l'), true, false, false),
             combo(Shortcut::Print, u32::from(b'p'), true, false, false),
+            combo(Shortcut::Home, KEY_HOME, false, false, true),
             // Reserved: never sent to the page (7.5).
             combo(Shortcut::Vault, u32::from(b'L'), true, true, false),
             combo(Shortcut::Vault, u32::from(b'l'), true, true, false),

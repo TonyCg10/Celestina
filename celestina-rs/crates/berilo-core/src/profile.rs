@@ -30,6 +30,9 @@ pub struct Settings {
     pub download_folder: Option<String>,
     #[serde(default)]
     pub packages_enabled: bool,
+    /// Hosts the user removed from the start page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub home_hidden: Vec<String>,
     /// Keys this build does not know, written back untouched.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -46,6 +49,7 @@ impl Default for Settings {
             sleep_minutes: DEFAULT_SLEEP_MINUTES,
             download_folder: None,
             packages_enabled: false,
+            home_hidden: Vec::new(),
             extra: serde_json::Map::new(),
         }
     }
@@ -343,5 +347,24 @@ mod tests {
         let gone = p.remove_space(SpaceId(1));
         assert_eq!(gone.map(|s| s.tabs.len()), Some(3));
         assert!(p.tab(TabId(10)).is_none());
+    }
+
+    #[test]
+    fn home_hidden_round_trips_and_old_files_read_empty() {
+        let old: Settings = serde_json::from_str("{}").unwrap_or_default();
+        assert!(old.home_hidden.is_empty());
+        let s = Settings {
+            home_hidden: vec!["a.com".into()],
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&s).unwrap_or_default();
+        let back: Settings = serde_json::from_str(&text).unwrap_or_default();
+        assert_eq!(back.home_hidden, ["a.com"]);
+    }
+
+    #[test]
+    fn empty_home_hidden_is_not_written() {
+        let text = serde_json::to_string(&Settings::default()).unwrap_or_default();
+        assert!(!text.contains("home_hidden"));
     }
 }

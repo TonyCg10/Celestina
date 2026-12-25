@@ -303,11 +303,14 @@ dependencies = [
  "berilo-blocker",
  "berilo-bridge",
  "berilo-core",
+ "berilo-dark",
  "berilo-downloads",
  "berilo-engine",
  "berilo-packages",
+ "berilo-page-input",
  "berilo-print",
  "berilo-prompts",
+ "berilo-session-io",
  "berilo-settings-io",
  "berilo-share",
  "celestina-app",
@@ -366,6 +369,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "berilo-dark"
+version = "0.1.0"
+dependencies = [
+ "berilo-core",
+ "berilo-engine",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "berilo-downloads"
 version = "0.1.0"
 dependencies = [
@@ -400,6 +413,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "berilo-page-input"
+version = "0.1.0"
+dependencies = [
+ "berilo-engine",
+ "celestina-app",
+ "celestina-ui",
+]
+
+[[package]]
 name = "berilo-pinentry"
 version = "0.1.0"
 dependencies = [
@@ -428,6 +450,14 @@ dependencies = [
  "serde",
  "toml",
  "url",
+]
+
+[[package]]
+name = "berilo-session-io"
+version = "0.1.0"
+dependencies = [
+ "berilo-core",
+ "serde_json",
 ]
 
 [[package]]

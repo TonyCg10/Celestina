@@ -9,8 +9,8 @@ use celestina_paint::Role;
 use celestina_ui::{view, View};
 
 use super::{
-    address, centred, dot, glyph, k_back, k_close, k_header, k_new_tab, k_pin, k_profile, k_reload,
-    k_settings, k_tab, panels, spaces,
+    address, centred, dot, glyph, k_back, k_close, k_header, k_home, k_new_tab, k_pin, k_profile,
+    k_reload, k_settings, k_tab, panels, spaces,
     tabs::{row_spec, title_of},
     Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS, HANDLE_WIDTH, ICON_SIZE, PIN_HEIGHT, POPOVER_PAD,
     POPOVER_RADIUS, RAIL_TILE, RAIL_WIDTH, SPACE_CHIP, TAB_GAP, TAB_RADIUS, TAB_ROW,
@@ -78,6 +78,7 @@ fn tab_tile(ui: &Ui, profile: &Profile, id: TabId, pinned: bool, cx: &ViewCx<'_>
         ui,
         Key::named("rail-tab-icon"),
         id,
+        super::home::is_blank_url(&tab.url),
         super::favicons::TILE_FAVICON,
     ));
     if ui.is_sharing(id) {
@@ -225,6 +226,11 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             "rail-reload",
             TAB_ROW,
             icon_button(k_reload(), "view-refresh", beside(copy::RELOAD), true, cx),
+        ))
+        .child(slot(
+            "rail-home",
+            TAB_ROW,
+            icon_button(k_home(), "go-home", beside(copy::HOME_LABEL), true, cx),
         ))
         .child(address_tile(ui, profile))
         .children(

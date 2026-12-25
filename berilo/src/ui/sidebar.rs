@@ -9,13 +9,15 @@ use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
 use super::{
-    address, centred, dot, glyph, k_back, k_forward, k_new_tab, k_profile, k_reload, k_sidebar,
-    line, pins::pin_grid, spaces, tabs::tab_row, text_style, Ui, ADDRESS_HEIGHT, RAIL_WIDTH,
-    SIDE_PAD, TAB_GAP, TAB_RADIUS, TAB_ROW, TOP_ROW,
+    address, centred, dot, glyph, k_back, k_forward, k_home, k_new_tab, k_profile, k_reload,
+    k_sidebar, line, pins::pin_grid, spaces, tabs::tab_row, text_style, Ui, ADDRESS_HEIGHT,
+    RAIL_WIDTH, SIDE_PAD, TAB_GAP, TAB_RADIUS, TAB_ROW, TOP_ROW,
 };
 use crate::copy;
 
 pub const SECTION_GAP: f32 = 8.0;
+/// The profile name's room: what the chip leaves beside four 32 px buttons in the 264 px row.
+const NAME_ROOM: f32 = 78.0;
 
 fn top_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let chip = centred(view::row(k_profile()))
@@ -29,7 +31,7 @@ fn top_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         .child(line(
             Key::named("profile-name"),
             &profile.name,
-            110.0,
+            NAME_ROOM,
             cx.theme.type_scale.row_secondary,
             Weight::Semibold,
             Role::TextHi,
@@ -62,6 +64,13 @@ fn top_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             k_reload(),
             "view-refresh",
             Label::new(copy::RELOAD),
+            true,
+            cx,
+        ))
+        .child(icon_button(
+            k_home(),
+            "go-home",
+            Label::new(copy::HOME_LABEL),
             true,
             cx,
         ))

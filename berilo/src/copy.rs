@@ -478,3 +478,19 @@ pub const PKG_BROKEN: &str = "Desactivado: un archivo cambió desde que lo insta
 pub fn pkg_detail(author: &str, sites: usize) -> String {
     format!("{author} · {}", pkg_runs_on(sites))
 }
+
+// Home page (BER-6).
+
+/// What a blank tab is called.
+pub const HOME: &str = "Inicio";
+pub const HOME_LABEL: &str = "Inicio · Alt+Inicio";
+pub fn home_search_placeholder(engine: &str) -> String {
+    format!("Buscar con {engine} o escribir una dirección")
+}
+pub const HOME_MOST_VISITED: &str = "MÁS VISITADAS";
+pub const HOME_REMOVE: &str = "Quitar de Inicio";
+pub const HOME_REMOVED: &str = "Quitado de Inicio";
+pub const HOME_EMPTY_TITLE: &str = "Todavía no hay sitios aquí";
+pub const HOME_EMPTY_HINT: &str = "Los que más visites con este perfil aparecerán en Inicio. Las pestañas fijadas no salen, porque ya las tienes en la barra.";
+pub const HOME_HIDDEN_ROW: &str = "Sitios quitados de Inicio";
+pub const HOME_RESTORE: &str = "Restablecer";

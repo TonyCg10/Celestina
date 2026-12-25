@@ -57,7 +57,7 @@ fn radio(on: bool) -> View {
     disc
 }
 
-pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
+pub fn view(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> View {
     let values = &ui.settings.values;
     let search = info_row(
         "settings-search",
@@ -80,6 +80,18 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
         None,
         Role::TextHi,
         vec![segmented(k_sleep(), &labels, chosen, cx)],
+        cx,
+    );
+    let home = info_row(
+        "settings-home-row",
+        Some("go-home"),
+        copy::HOME_HIDDEN_ROW,
+        None,
+        Role::TextHi,
+        vec![crate::ui::home::restore_button(
+            profile.settings.home_hidden.len(),
+            cx,
+        )],
         cx,
     );
     let downloads = vec![
@@ -140,7 +152,7 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
         .child(group(
             "settings-group-tabs",
             copy::SET_TABS_GROUP,
-            vec![sleep],
+            vec![sleep, home],
             cx,
         ))
         .child(group(

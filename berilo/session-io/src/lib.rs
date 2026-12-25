@@ -58,15 +58,12 @@ pub fn load(data: &Path) -> Option<Session> {
 
 /// What the window starts with: the saved profile `id` (a new empty one when
 /// the file has none) plus `urls`, Berilo's own command line, as new tabs
-/// (web, `about:blank` or `file:`; anything else is dropped); with no tab at
-/// all, one blank.
-pub fn start(data: &Path, id: &str, urls: Vec<String>) -> Start {
-    let urls = urls
-        .iter()
-        .filter_map(|u| crate::ui::address::outside_url(u, true))
-        .collect();
+/// (already filtered by the caller); with no tab at all, one blank.
+/// `default_space` names the space a profile starts with, and any saved
+/// without a name.
+pub fn start(data: &Path, id: &str, urls: Vec<String>, default_space: &str) -> Start {
     let first_start = !session_path(data).exists();
-    let mut start = from_session(load(data), id, urls);
+    let mut start = from_session(load(data), id, urls, default_space);
     start.first_start = first_start;
     start
 }
@@ -76,7 +73,12 @@ pub fn start(data: &Path, id: &str, urls: Vec<String>) -> Start {
 /// candidates). The colour draws the dot and the line at the page's edge.
 const PROFILE_COLOURS: [&str; 2] = ["#8ee0b4", "#6cabff"];
 
-pub fn from_session(session: Option<Session>, id: &str, urls: Vec<String>) -> Start {
+pub fn from_session(
+    session: Option<Session>,
+    id: &str,
+    urls: Vec<String>,
+    default_space: &str,
+) -> Start {
     let mut session = session.unwrap_or_default();
     let window = session.windows.iter().find(|w| w.profile.0 == id).cloned();
     let at = session.profiles.iter().position(|p| p.id.0 == id);
@@ -90,16 +92,14 @@ pub fn from_session(session: Option<Session>, id: &str, urls: Vec<String>) -> St
     }
     if profile.spaces.is_empty() {
         let id = SpaceId(profile.next_space_id().0);
-        profile
-            .spaces
-            .push(Space::new(id, crate::copy::DEFAULT_SPACE));
+        profile.spaces.push(Space::new(id, default_space));
     }
     for space in profile
         .spaces
         .iter_mut()
         .filter(|s| s.name.trim().is_empty())
     {
-        space.name = crate::copy::DEFAULT_SPACE.to_owned();
+        space.name = default_space.to_owned();
     }
     let wanted = window
         .as_ref()
@@ -217,6 +217,7 @@ fn update_with(data: &Path, change: impl FnOnce(&mut Session)) -> std::io::Resul
 
 #[cfg(test)]
 mod tests {
+    const SPACE: &str = "Default";
     use super::*;
     use berilo_core::SidebarMode;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -256,7 +257,7 @@ mod tests {
         let mode = std::fs::metadata(session_path(&data))
             .map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
         assert_eq!(mode.ok(), Some(0o600));
-        let start = start(&data, "personal", Vec::new());
+        let start = start(&data, "personal", Vec::new(), SPACE);
         assert!(!start.first_start);
         assert_eq!(start.active_tab, Some(TabId(3)));
         assert_eq!(start.layout, layout);
@@ -275,7 +276,7 @@ mod tests {
 
     #[test]
     fn urls_open_after_the_saved_tabs_and_show_first() {
-        let start = from_session(None, "personal", vec!["https://x.example/".into()]);
+        let start = from_session(None, "personal", vec!["https://x.example/".into()], SPACE);
         assert!(!start.first_start);
         assert_eq!(start.profile.spaces[0].tabs.len(), 1);
         assert_eq!(start.active_tab, Some(TabId(1)));
@@ -283,8 +284,8 @@ mod tests {
 
     #[test]
     fn a_space_without_a_name_takes_the_default_one() {
-        let fresh = from_session(None, "personal", Vec::new());
-        assert_eq!(fresh.profile.spaces[0].name, crate::copy::DEFAULT_SPACE);
+        let fresh = from_session(None, "personal", Vec::new(), SPACE);
+        assert_eq!(fresh.profile.spaces[0].name, SPACE);
         let mut profile = Profile::new(ProfileId("personal".into()), "personal");
         profile.spaces.push(Space::new(SpaceId(1), ""));
         profile.spaces.push(Space::new(SpaceId(2), "Trabajo"));
@@ -292,19 +293,19 @@ mod tests {
             profiles: vec![profile],
             ..Session::default()
         };
-        let saved = from_session(Some(session), "personal", Vec::new());
+        let saved = from_session(Some(session), "personal", Vec::new(), SPACE);
         let names: Vec<&str> = saved
             .profile
             .spaces
             .iter()
             .map(|s| s.name.as_str())
             .collect();
-        assert_eq!(names, [crate::copy::DEFAULT_SPACE, "Trabajo"]);
+        assert_eq!(names, [SPACE, "Trabajo"]);
     }
 
     #[test]
     fn a_profile_without_a_colour_takes_the_previews_by_place() {
-        let fresh = from_session(None, "personal", Vec::new());
+        let fresh = from_session(None, "personal", Vec::new(), SPACE);
         assert_eq!(fresh.profile.colour, PROFILE_COLOURS[0]);
         let mut chosen = Profile::new(ProfileId("trabajo".into()), "trabajo");
         chosen.colour = "#ff0000".into();
@@ -316,9 +317,9 @@ mod tests {
             ],
             ..Session::default()
         };
-        let second = from_session(Some(session.clone()), "ocio", Vec::new());
+        let second = from_session(Some(session.clone()), "ocio", Vec::new(), SPACE);
         assert_eq!(second.profile.colour, PROFILE_COLOURS[1]);
-        let kept = from_session(Some(session), "trabajo", Vec::new());
+        let kept = from_session(Some(session), "trabajo", Vec::new(), SPACE);
         assert_eq!(kept.profile.colour, "#ff0000");
     }
 
@@ -327,7 +328,7 @@ mod tests {
         let data = temp_dir();
         std::fs::create_dir_all(&data).ok();
         std::fs::write(session_path(&data), b"{ not json").ok();
-        let start = start(&data, "personal", Vec::new());
+        let start = start(&data, "personal", Vec::new(), SPACE);
         assert!(
             !start.first_start,
             "the file exists, so this is not a first start"

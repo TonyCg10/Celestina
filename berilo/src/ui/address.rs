@@ -53,6 +53,8 @@ pub fn k_suggestion(i: usize) -> Key {
 
 pub struct Address {
     pub(crate) editing: bool,
+    /// Editing happens in the home page's field, not in the sidebar's bar.
+    pub(crate) in_page: bool,
     /// The field held the focus since editing began; losing it ends editing.
     seen_focus: bool,
     /// The text the field was filled with; suggestions wait for a change.
@@ -71,6 +73,7 @@ impl Address {
     pub fn new() -> Self {
         Self {
             editing: false,
+            in_page: false,
             seen_focus: false,
             initial: String::new(),
             selected: 0,
@@ -87,6 +90,11 @@ impl Address {
         self.editing
     }
 
+    /// What the home page counts: the file's visits and this run's.
+    pub(super) fn visits(&self) -> (&[HistoryEntry], &[HistoryEntry]) {
+        (self.history.entries(), &self.visited)
+    }
+
     pub fn items(&self) -> &[Suggestion] {
         &self.items
     }
@@ -97,6 +105,7 @@ impl Address {
 
     fn close(&mut self) {
         self.editing = false;
+        self.in_page = false;
         self.seen_focus = false;
         self.items.clear();
         self.selected = 0;
@@ -114,6 +123,8 @@ impl Ui {
     pub fn set_library(&mut self, history: History, bookmarks: Bookmarks) {
         self.address.history = history;
         self.address.bookmarks = bookmarks;
+        self.home.loaded = true;
+        self.rerank_home();
     }
 
     /// A page the person visited this run.
@@ -124,6 +135,7 @@ impl Ui {
         if visited.len() > MAX_VISITED {
             visited.remove(0);
         }
+        self.rerank_home();
     }
 
     pub fn address(&self) -> &Address {
@@ -149,10 +161,18 @@ impl Ui {
             .and_then(|u| url::Url::parse(u).ok())
             .map(|u| url_display::focused(&u))
             .unwrap_or_default();
+        let in_page = self.is_home(profile);
+        vec![self.begin_editing(text, in_page)]
+    }
+
+    /// Editing begins with `text`, in the home page's field when `in_page`
+    /// (also for a tab that is about to show it).
+    pub(super) fn begin_editing(&mut self, text: String, in_page: bool) -> Effect {
         self.address.close();
         self.address.editing = true;
+        self.address.in_page = in_page;
         self.address.initial.clone_from(&text);
-        vec![Effect::FocusAddress(text)]
+        Effect::FocusAddress(text)
     }
 
     /// The field's text changed.
@@ -509,7 +529,7 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
         .padding_xy(12.0, 0.0)
         .gap(8.0)
         .fill(Role::ControlFill);
-    if ui.address.editing {
+    if ui.address.editing && !ui.address.in_page {
         let mut field = view::field(
             k_address_field(),
             FIELD,

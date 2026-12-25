@@ -52,12 +52,7 @@ pub struct PageRect {
 }
 
 pub fn page_rect(ui: &Ui, size: (f32, f32)) -> PageRect {
-    let compact = ui.mode == SidebarMode::Compact;
-    let inset = if compact {
-        window::PAGE_INSET_COMPACT
-    } else {
-        window::PAGE_INSET
-    };
+    let inset = window::page_inset(ui);
     let x = ui.sidebar_width() + inset;
     PageRect {
         x,

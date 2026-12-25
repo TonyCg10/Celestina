@@ -39,6 +39,7 @@ pub fn pin_grid(ui: &Ui, profile: &Profile, _cx: &ViewCx<'_>) -> Option<View> {
                 ui,
                 Key::named("pin-icon"),
                 tab.id,
+                super::home::is_blank_url(&tab.url),
                 super::favicons::TILE_FAVICON,
             ));
             row = row.child(view::pointer_area(key, row_spec()).grow().child(plate));

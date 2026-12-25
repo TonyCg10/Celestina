@@ -75,21 +75,28 @@ fn slot(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         .child(content)
 }
 
-/// The window's view; `page` is the engine's area.
-pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
-    let compact = ui.mode == SidebarMode::Compact;
-    let inset = if compact {
+/// The gap around the page plate in the window's mode.
+pub fn page_inset(ui: &Ui) -> f32 {
+    if ui.mode == SidebarMode::Compact {
         PAGE_INSET_COMPACT
     } else {
         PAGE_INSET
-    };
+    }
+}
+
+/// The window's view; `page` is the engine's area.
+pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
+    let compact = ui.mode == SidebarMode::Compact;
+    let inset = page_inset(ui);
     // A root is laid out at its content's size unless it is given the
     // window's: `grow` means nothing without a parent.
     let mut root = view::row(Key::named("window")).size(cx.size.0, cx.size.1);
     if !compact {
         root = root.child(slot(ui, profile, cx));
     }
-    let page = super::settings::page(ui, cx).unwrap_or(page);
+    let page = super::settings::page(ui, profile, cx)
+        .or_else(|| super::home::page(ui, profile, cx))
+        .unwrap_or(page);
     root = root.child(
         view::col(Key::named("page-plate"))
             .grow()
@@ -112,7 +119,7 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     }
-    if ui.mode == SidebarMode::Rail && ui.address.editing {
+    if ui.mode == SidebarMode::Rail && ui.address.editing && !ui.address.in_page {
         root = root.child(rail::floating_address(ui, profile, cx));
     }
     match ui.popover {
@@ -134,10 +141,16 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
         None => {}
     }
     if ui.suggestions_open() {
+        let (origin, width) = if ui.address.in_page {
+            super::home::card_at(ui, cx.size.0)
+        } else {
+            (address::card_origin(ui), suggestions::WIDTH)
+        };
         root = root.child(suggestions::card(
             ui.address().items(),
             ui.address().selected(),
-            address::card_origin(ui),
+            origin,
+            width,
             cx,
         ));
     }
@@ -148,7 +161,17 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
         root = root.child(sheet);
     }
     if let Some(slept) = &ui.slept {
-        root = root.child(undo_notice(slept.tabs.len(), cx, cx.size.1));
+        root = root.child(undo_notice(
+            k_notice(),
+            "moon",
+            &copy::slept_notice(slept.tabs.len()),
+            k_undo(),
+            cx.size.1 - NOTICE_FROM_BOTTOM,
+            cx,
+        ));
+    }
+    if let Some(notice) = super::home::notice(ui, cx) {
+        root = root.child(notice);
     }
     if ui.safety.dim {
         // Over everything, sidebar included: a page cannot draw here.
@@ -163,29 +186,40 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     root
 }
 
-/// The "tabs slept" notice with its undo button, at the lower left for 5 s.
-fn undo_notice(count: usize, cx: &ViewCx<'_>, height: f32) -> View {
-    super::floating_card(centred(view::row(k_notice())))
+/// How far above the window's bottom edge a notice's top sits.
+pub const NOTICE_FROM_BOTTOM: f32 = 64.0;
+
+/// A notice with its undo button at the lower left, its top at `y` (the
+/// slept tabs' and the home page's, for 5 s).
+pub fn undo_notice(
+    key: Key,
+    icon: &'static str,
+    text: &str,
+    undo: Key,
+    y: f32,
+    cx: &ViewCx<'_>,
+) -> View {
+    super::floating_card(centred(view::row(key)))
         .radius(POPOVER_RADIUS)
         .padding_xy(14.0, 8.0)
         .gap(10.0)
-        .absolute(20.0, (height - 64.0).max(0.0))
+        .absolute(20.0, y.max(0.0))
         .fades_in()
         .child(super::glyph(
             Key::named("notice-icon"),
-            "moon",
+            icon,
             18.0,
             Role::TextHi,
         ))
         .child(line(
             Key::named("notice-text"),
-            &copy::slept_notice(count),
+            text,
             220.0,
             cx.theme.type_scale.row_secondary,
             Weight::Regular,
             Role::TextHi,
         ))
-        .child(button(k_undo(), copy::UNDO, ButtonKind::Normal, true, cx))
+        .child(button(undo, copy::UNDO, ButtonKind::Normal, true, cx))
 }
 
 /// The dialog to show over the window, if one is open.

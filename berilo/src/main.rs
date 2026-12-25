@@ -85,7 +85,11 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let start = berilo::session_io::start(&data, &profile_id, urls);
+    let urls = urls
+        .iter()
+        .filter_map(|u| berilo::ui::address::outside_url(u, true))
+        .collect();
+    let start = berilo::session_io::start(&data, &profile_id, urls, berilo::copy::DEFAULT_SPACE);
     let size = ViewSize {
         width: 1,
         height: 1,

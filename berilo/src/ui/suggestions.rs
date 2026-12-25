@@ -215,11 +215,17 @@ pub fn suggest(
 }
 
 /// The card under the address bar: the rows and the hint line.
-pub fn card(items: &[Suggestion], selected: usize, at: (f32, f32), cx: &ViewCx<'_>) -> View {
+pub fn card(
+    items: &[Suggestion],
+    selected: usize,
+    at: (f32, f32),
+    width: f32,
+    cx: &ViewCx<'_>,
+) -> View {
     let mut card = super::floating_card(view::col(Key::named("suggestions")))
         .radius(POPOVER_RADIUS)
         .padding(POPOVER_PAD)
-        .width(WIDTH)
+        .width(width)
         .fades_in()
         .absolute(at.0, at.1);
     for (i, item) in items.iter().enumerate() {
@@ -241,7 +247,7 @@ pub fn card(items: &[Suggestion], selected: usize, at: (f32, f32), cx: &ViewCx<'
                     .child(line(
                         Key::named("suggestion-title"),
                         item.title(),
-                        WIDTH - 80.0,
+                        width - 80.0,
                         cx.theme.type_scale.row_secondary,
                         Weight::Regular,
                         Role::TextHi,
@@ -249,7 +255,7 @@ pub fn card(items: &[Suggestion], selected: usize, at: (f32, f32), cx: &ViewCx<'
                     .child(line(
                         Key::named("suggestion-sub"),
                         &item.subtitle(),
-                        WIDTH - 80.0,
+                        width - 80.0,
                         cx.theme.type_scale.caption,
                         Weight::Regular,
                         Role::TextFaint,

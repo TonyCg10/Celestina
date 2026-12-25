@@ -213,6 +213,58 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-4](../docs/evidence/2026-12-24-ber-4.md)
 
+### VAL-BER-6-1 — The home page
+
+- **Status:** pending
+- **Related implementation:** BER-6
+- **Requires:** VAL-BER-3-1
+- **Procedure:** press Ctrl+T; compare with the approved preview
+  `/home/toni/CODIGO/previews/2026-12-24-berilo-inicio/index.html` (page A).
+- **Pass condition:** the page is dark, not white; the search field is focused
+  and typing shows the suggestions under it; up to eight sites show with their
+  letter, none of them pinned; the tab reads `"Inicio"` with the house glyph.
+- **Result:** not run
+- **Evidence:** [BER-6](../docs/evidence/2026-12-24-ber-6.md)
+
+### VAL-BER-6-2 — Home button and Alt+Home
+
+- **Status:** pending
+- **Related implementation:** BER-6
+- **Requires:** VAL-BER-6-1
+- **Procedure:** on a web page press the house button after Reload, then Back;
+  press Alt+Home; switch to the icon column and to compact mode and repeat.
+- **Pass condition:** home shows with the field focused; Back returns to the
+  page; the button sits under Reload in the column and in the compact overlay's
+  top row; its label reads `"Inicio · Alt+Inicio"`.
+- **Result:** not run
+- **Evidence:** [BER-6](../docs/evidence/2026-12-24-ber-6.md)
+
+### VAL-BER-6-3 — Removing and restoring sites
+
+- **Status:** pending
+- **Related implementation:** BER-6
+- **Requires:** VAL-BER-6-1
+- **Procedure:** hover a site and press its ×; press the notice's undo; remove
+  two sites, restart Berilo, then press `"Restablecer"` in Ajustes → General.
+- **Pass condition:** the site leaves and the next one fills its place; undo
+  brings it back; the removals survive the restart; the restore row brings
+  them all back and is dimmed when nothing is removed.
+- **Result:** not run
+- **Evidence:** [BER-6](../docs/evidence/2026-12-24-ber-6.md)
+
+### VAL-BER-6-4 — Keys on the sites
+
+- **Status:** pending
+- **Related implementation:** BER-6
+- **Requires:** VAL-BER-6-1
+- **Procedure:** from the field press Tab, then the arrows, Delete and Enter;
+  middle click a site.
+- **Pass condition:** the focus ring moves over the grid; Delete removes the
+  focused site; Enter opens it in this tab; the middle click opens it in a new
+  tab.
+- **Result:** not run
+- **Evidence:** [BER-6](../docs/evidence/2026-12-24-ber-6.md)
+
 ## Closed results
 
 None yet.

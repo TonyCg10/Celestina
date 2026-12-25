@@ -342,7 +342,7 @@ fn shortcuts_round_trip_and_switch_spaces() {
     for s in Shortcut::all() {
         assert!(Shortcut::from_id(s.id).is_some(), "id {}", s.id);
     }
-    assert_eq!(Shortcut::all().len(), 13 + 18);
+    assert_eq!(Shortcut::all().len(), 14 + 18);
     assert_eq!(
         ui.shortcut(Shortcut::Space(2), &mut p),
         vec![Effect::Show(Some(TabId(20)))]
@@ -361,7 +361,13 @@ fn shortcuts_round_trip_and_switch_spaces() {
         vec![Effect::Show(Some(TabId(10)))]
     );
     let new = ui.shortcut(Shortcut::NewTab, &mut p);
-    assert_eq!(new, vec![Effect::Show(Some(TabId(33)))]);
+    assert_eq!(
+        new,
+        vec![
+            Effect::Show(Some(TabId(33))),
+            Effect::FocusAddress(String::new())
+        ]
+    );
     assert_eq!(p.space_of(TabId(33)), Some(SpaceId(1)));
 }
 
@@ -1891,4 +1897,310 @@ fn a_tab_shows_its_page_icon_once_it_arrived() -> Result<(), String> {
     assert_eq!(released.iter().map(|i| i.id.0).collect::<Vec<_>>(), vec![3]);
     assert!(ui.favicons.of(tab).is_none());
     Ok(())
+}
+
+/// BER-6: the home page, its button and the sites it hides.
+mod home_page {
+    use berilo_core::{Bookmarks, History, HistoryEntry};
+    use celestina_app::Rect;
+    use celestina_ui::ListKey;
+
+    use super::*;
+    use crate::ui::{address, home, suggestions, tabs};
+
+    fn blank() -> (Profile, TabId) {
+        let mut p = profile(1);
+        p.spaces[0].tabs[0].url = "about:blank".to_owned();
+        let id = p.spaces[0].tabs[0].id;
+        (p, id)
+    }
+
+    fn home_ui(p: &Profile, id: TabId, hosts: &[&str]) -> Ui {
+        let mut ui = Ui::new(p);
+        ui.note_active(p, Some(id));
+        ui.set_library(History::default(), Bookmarks::default());
+        for (n, host) in hosts.iter().enumerate() {
+            let mut e = HistoryEntry::new(100 + n as u64, format!("https://{host}/x"), "t");
+            e.visits = 10 - n as u32;
+            ui.note_visit(e);
+        }
+        ui
+    }
+
+    fn inside(inner: Rect, outer: Rect) -> bool {
+        inner.x >= outer.x - 0.5
+            && inner.y >= outer.y - 0.5
+            && inner.x + inner.w <= outer.x + outer.w + 0.5
+            && inner.y + inner.h <= outer.y + outer.h + 0.5
+    }
+
+    #[test]
+    fn a_blank_front_tab_draws_home_and_a_web_tab_the_page() {
+        let (mut p, id) = blank();
+        let ui = home_ui(&p, id, &["a.example", "b.example"]);
+        let view = window_of(&ui, &p);
+        assert!(has_key(&view, home::k_search()));
+        assert!(has_key(&view, home::k_site(0)) && has_key(&view, home::k_site(1)));
+        assert!(!has_key(&view, home::k_site(2)));
+        assert!(!has_key(&view, Key::named("page")));
+        // Ajustes open wins over home.
+        let mut open = home_ui(&p, id, &["a.example"]);
+        open.toggle_settings();
+        assert!(!has_key(&window_of(&open, &p), home::k_search()));
+        // A web page shows the engine's area.
+        p.spaces[0].tabs[0].url = "https://a.example/page".to_owned();
+        let web = window_of(&ui, &p);
+        assert!(!has_key(&web, home::k_search()));
+        assert!(has_key(&web, Key::named("page")));
+    }
+
+    #[test]
+    fn skeletons_show_until_the_library_arrives() {
+        let (p, id) = blank();
+        let mut ui = Ui::new(&p);
+        ui.note_active(&p, Some(id));
+        let view = window_of(&ui, &p);
+        let skeletons = (0..8)
+            .filter(|i| has_key(&view, Key::indexed("home-skeleton", *i)))
+            .count();
+        assert_eq!(skeletons, 8);
+        assert!(!has_key(&view, home::k_site(0)));
+        ui.set_library(History::default(), Bookmarks::default());
+        assert!(!has_key(
+            &window_of(&ui, &p),
+            Key::indexed("home-skeleton", 0)
+        ));
+    }
+
+    #[test]
+    fn a_profile_without_history_says_so() {
+        let (p, id) = blank();
+        let ui = home_ui(&p, id, &[]);
+        let texts = texts_of(&window_of(&ui, &p));
+        assert!(texts.iter().any(|t| t == copy::HOME_EMPTY_TITLE));
+        assert!(texts.iter().any(|t| t == copy::HOME_EMPTY_HINT));
+    }
+
+    #[test]
+    fn a_new_tab_edits_in_the_page_and_the_sidebar_bar_rests() -> Result<(), String> {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.note_active(&p, Some(TabId(10)));
+        ui.set_library(History::default(), Bookmarks::default());
+        let effects = ui.new_tab(&mut p);
+        let tab = p.spaces[0].tabs.last().map(|t| t.id).ok_or("no tab")?;
+        assert_eq!(
+            effects,
+            vec![Effect::Show(Some(tab)), Effect::FocusAddress(String::new())]
+        );
+        assert!(ui.address().editing && ui.address.in_page);
+        ui.note_active(&p, Some(tab));
+        let view = window_of(&ui, &p);
+        let field_in = |root: Key| -> Result<bool, String> {
+            Ok(has_key(
+                find(&view, root).ok_or("no root")?,
+                address::k_address_field(),
+            ))
+        };
+        assert!(field_in(home::k_search())?, "the field is in the page");
+        assert!(!field_in(k_sidebar())?, "the sidebar's bar stays at rest");
+        ui.mode = SidebarMode::Rail;
+        let rail = window_of(&ui, &p);
+        assert!(
+            !has_key(&rail, Key::named("rail-address")),
+            "no floating card"
+        );
+        assert!(has_key(&rail, address::k_address_field()));
+        Ok(())
+    }
+
+    #[test]
+    fn the_home_button_and_alt_home_go_home() -> Result<(), String> {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        // No tab: a new tab.
+        let effects = ui.click(k_home(), &mut p);
+        assert!(matches!(
+            &effects[..],
+            [Effect::Show(Some(_)), Effect::FocusAddress(_)]
+        ));
+        // A web tab: about:blank in it.
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.note_active(&p, Some(TabId(10)));
+        assert_eq!(
+            ui.click(k_home(), &mut p),
+            vec![Effect::Navigate("about:blank".into())]
+        );
+        assert_eq!(
+            ui.shortcut(Shortcut::Home, &mut p),
+            vec![Effect::Navigate("about:blank".into())]
+        );
+        // The field takes the focus once the engine shows the blank page.
+        assert!(ui.home_arrived(&p).is_empty());
+        for tab in p.spaces.iter_mut().flat_map(|s| &mut s.tabs) {
+            if tab.id == TabId(10) {
+                tab.url = "about:blank".into();
+            }
+        }
+        assert_eq!(
+            ui.home_arrived(&p),
+            vec![Effect::FocusAddress(String::new())]
+        );
+        assert!(ui.address.in_page);
+        assert!(ui.home_arrived(&p).is_empty(), "once");
+        // A home tab: only the field.
+        let (mut p, id) = blank();
+        let mut ui = home_ui(&p, id, &[]);
+        assert_eq!(
+            ui.click(k_home(), &mut p),
+            vec![Effect::FocusAddress(String::new())]
+        );
+        assert!(ui.address.in_page);
+        let all = Shortcut::all();
+        let alt_home = all
+            .iter()
+            .find(|s| s.id == Shortcut::Home.id())
+            .ok_or("no combo")?;
+        assert!(alt_home.alt && !alt_home.ctrl && alt_home.keysym == 0xff50);
+        assert_eq!(Shortcut::from_id(38), Some(Shortcut::Home));
+        Ok(())
+    }
+
+    #[test]
+    fn the_top_row_with_the_button_stays_inside_its_width() {
+        let mut p = profile(1);
+        p.name = "A profile with a very long name".to_owned();
+        let ui = Ui::new(&p);
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let row = rect_of(&tree, Key::named("top-row"));
+        assert_eq!(row.w, DEFAULT_WIDTH - 2.0 * SIDE_PAD);
+        let mut last_right = row.x;
+        for key in [k_profile(), k_back(), k_forward(), k_reload(), k_home()] {
+            let r = rect_of(&tree, key);
+            assert!(inside(r, row), "{key:?} {r:?} leaves {row:?}");
+            assert!(r.x >= last_right - 0.5, "{key:?} overlaps the one before");
+            if key != k_profile() {
+                assert_eq!(r.w, 32.0, "{key:?} was squeezed");
+            }
+            last_right = r.x + r.w;
+        }
+    }
+
+    #[test]
+    fn a_blank_tab_is_called_inicio_and_draws_the_home_glyph() -> Result<(), String> {
+        let (p, id) = blank();
+        let ui = home_ui(&p, id, &[]);
+        let tab = p.tab(id).ok_or("no tab")?;
+        assert_eq!(tabs::title_of(tab), copy::HOME);
+        let view = window_of(&ui, &p);
+        let row = find(&view, k_tab(id)).ok_or("no row")?;
+        let icon = find(row, Key::named("tab-icon")).ok_or("no icon")?;
+        assert!(format!("{:?}", icon.kind).contains("go-home"));
+        assert!(texts_of(row).iter().any(|t| t == copy::HOME));
+        Ok(())
+    }
+
+    #[test]
+    fn hiding_a_site_fills_the_row_and_undo_and_restore_bring_it_back() {
+        let (mut p, id) = blank();
+        let hosts: Vec<String> = (0..9).map(|i| format!("s{i}.example")).collect();
+        let refs: Vec<&str> = hosts.iter().map(String::as_str).collect();
+        let mut ui = home_ui(&p, id, &refs);
+        assert_eq!(ui.sites(&p).len(), 8);
+        assert!(ui.click(home::k_hide(0), &mut p).is_empty());
+        assert_eq!(p.settings.home_hidden, ["s0.example"]);
+        let sites = ui.sites(&p);
+        assert_eq!(sites.len(), 8);
+        assert_eq!(sites[0].host, "s1.example");
+        assert_eq!(sites[7].host, "s8.example", "the next site filled in");
+        assert!(texts_of(&window_of(&ui, &p))
+            .iter()
+            .any(|t| t == copy::HOME_REMOVED));
+        ui.click(home::k_undo(), &mut p);
+        assert!(p.settings.home_hidden.is_empty());
+        assert_eq!(ui.sites(&p)[0].host, "s0.example");
+        // Two hidden, then Ajustes' button empties the list.
+        ui.click(home::k_hide(0), &mut p);
+        ui.click(home::k_hide(0), &mut p);
+        assert_eq!(p.settings.home_hidden.len(), 2);
+        ui.click(home::k_restore(), &mut p);
+        assert!(p.settings.home_hidden.is_empty());
+    }
+
+    #[test]
+    fn the_restore_button_is_dimmed_with_nothing_hidden() -> Result<(), String> {
+        let (mut p, id) = blank();
+        let mut ui = home_ui(&p, id, &["a.example"]);
+        ui.toggle_settings();
+        let live = |ui: &Ui, p: &Profile| -> Result<bool, String> {
+            let view = window_of(ui, p);
+            Ok(find(&view, home::k_restore())
+                .ok_or("no button")?
+                .interactive)
+        };
+        assert!(!live(&ui, &p)?);
+        p.settings.home_hidden.push("a.example".into());
+        assert!(live(&ui, &p)?);
+        Ok(())
+    }
+
+    #[test]
+    fn a_tile_opens_its_site_and_a_middle_click_opens_it_in_a_new_tab() {
+        let (mut p, id) = blank();
+        let mut ui = home_ui(&p, id, &["a.example"]);
+        assert_eq!(
+            ui.click(home::k_site(0), &mut p),
+            vec![Effect::Navigate("https://a.example/".into())]
+        );
+        let tabs = p.spaces[0].tabs.len();
+        let effects = ui.event(&UiEvent::MiddleClick(home::k_site(0)), &mut p);
+        assert!(matches!(&effects[..], [Effect::Show(Some(_))]));
+        assert_eq!(p.spaces[0].tabs.len(), tabs + 1);
+        assert_eq!(
+            p.spaces[0].tabs.last().map(|t| t.url.as_str()),
+            Some("https://a.example/")
+        );
+    }
+
+    #[test]
+    fn delete_hides_the_focused_tile_and_arrows_move_over_the_grid() {
+        let (mut p, id) = blank();
+        let hosts: Vec<String> = (0..6).map(|i| format!("s{i}.example")).collect();
+        let refs: Vec<&str> = hosts.iter().map(String::as_str).collect();
+        let mut ui = home_ui(&p, id, &refs);
+        let key = |k| UiEvent::Key(home::k_site(1), k, celestina_ui::KeyMods::default());
+        assert_eq!(
+            ui.event(&key(ListKey::Right), &mut p),
+            vec![Effect::FocusKey(home::k_site(2))]
+        );
+        assert_eq!(
+            ui.event(&key(ListKey::Down), &mut p),
+            vec![Effect::FocusKey(home::k_site(5))]
+        );
+        assert_eq!(
+            ui.event(&key(ListKey::Up), &mut p),
+            vec![Effect::FocusKey(home::k_search())]
+        );
+        ui.event(&key(ListKey::Delete), &mut p);
+        assert_eq!(p.settings.home_hidden, ["s1.example"]);
+    }
+
+    #[test]
+    fn suggestions_hang_under_the_home_field_as_wide_as_it() -> Result<(), String> {
+        let (mut p, id) = blank();
+        let mut ui = home_ui(&p, id, &["a.example"]);
+        ui.click(home::k_search(), &mut p);
+        ui.address_typed("fresas", &p);
+        assert!(ui.suggestions_open());
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let field = rect_of(&tree, home::k_search());
+        let card = rect_of(&tree, Key::named("suggestions"));
+        assert_eq!(field.w, 560.0);
+        assert_eq!(card.w, field.w);
+        assert_eq!(card.x, field.x);
+        assert_eq!(card.y, field.y + field.h + 8.0);
+        assert_ne!(card.w, suggestions::WIDTH);
+        Ok(())
+    }
 }

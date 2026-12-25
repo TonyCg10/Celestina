@@ -28,10 +28,10 @@ use crate::{
         update::{self, Updater},
         Blocker,
     },
+    dark::Dark,
     downloads,
     guard::{self, Guard, Loaded, ReserveJob, SheetId, SheetKind, Task},
     host::{Host, PumpClock},
-    modules::dark::Dark,
     page_input::{self, PagePointer},
     prompts::{Choice, PromptKind},
     session_io,
@@ -474,6 +474,7 @@ impl<E: Host> Browser<E> {
                         cx.set_field_selected(ui::address::FIELD, &text, 0, text.len());
                         cx.focus(ui::address::k_address_field());
                     }
+                    Effect::FocusKey(key) => cx.focus(key),
                     Effect::ReadAddress => {
                         let text = cx.field_text(ui::address::FIELD).unwrap_or("").to_owned();
                         self.ui.address_typed(&text, &self.profile);
@@ -893,7 +894,8 @@ impl<E: Host> Browser<E> {
         if downloads_moved {
             self.sync_downloads();
         }
-        let effects = self.run_tasks(tasks);
+        let mut effects = self.run_tasks(tasks);
+        effects.extend(self.ui.home_arrived(&self.profile));
         self.apply(effects, cx);
         self.flush_sheet(cx);
         if let Some((text, html, png)) = self.pending_copy.take() {
@@ -1851,7 +1853,7 @@ impl<E: Host + 'static> App for Browser<E> {
         }
         if self
             .ui
-            .address_focus(cx.focused_within(ui::address::k_address()).is_some())
+            .address_focus(cx.focused_within(self.ui.address_focus_key()).is_some())
         {
             cx.redraw();
         }

@@ -19,8 +19,8 @@ use url::Url;
 use crate::{
     blocker::{cosmetic, Blocker},
     bridge::{self, Bridge, Outcome},
+    dark::Dark,
     downloads::{self, Downloads, Row},
-    modules::dark::Dark,
     prompts::{
         protocols::Protocols, Action, Choice, PromptId, PromptKind, Prompts, ARM_AFTER,
         EXPIRE_AFTER,

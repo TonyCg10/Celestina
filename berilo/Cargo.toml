@@ -13,6 +13,9 @@ members = [
     "share",
     "settings-io",
     "print",
+    "session-io",
+    "dark",
+    "page-input",
 ]
 resolver = "2"
 
@@ -85,6 +88,9 @@ berilo-prompts = { path = "prompts" }
 berilo-share = { path = "share" }
 berilo-settings-io = { path = "settings-io" }
 berilo-print = { path = "print" }
+berilo-session-io = { path = "session-io" }
+berilo-dark = { path = "dark" }
+berilo-page-input = { path = "page-input" }
 # Parses the addresses the bar shows (`url_display` takes a `Url`); the
 # version `berilo-core` locks.
 # Typed `rbw` output and `boveda/vistos.toml` (threat model 7.1, 7.5); the

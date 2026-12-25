@@ -20,11 +20,11 @@ const CLOSE_SIZE: f32 = 24.0;
 
 /// What a tab shows as its title.
 pub fn title_of(tab: &Tab) -> String {
+    if super::home::is_blank_url(&tab.url) {
+        return copy::HOME.to_owned();
+    }
     if !tab.title.is_empty() {
         return tab.title.clone();
-    }
-    if tab.url.is_empty() || tab.url == "about:blank" {
-        return copy::NEW_TAB.to_owned();
     }
     super::display_host(&tab.url)
 }
@@ -58,6 +58,7 @@ pub fn tab_row(ui: &Ui, profile: &Profile, id: TabId, cx: &ViewCx<'_>) -> Option
             ui,
             Key::named("tab-icon"),
             id,
+            super::home::is_blank_url(&tab.url),
             super::favicons::ROW_FAVICON,
         ));
     if let Some(role) = plate {

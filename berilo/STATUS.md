@@ -17,5 +17,7 @@
   `--ventana-nueva`, `--exit-after`, `--metrics`.
 - The vault needs the suite's `rbw` under `/usr/lib/berilo/` and
   `berilo-pinentry` under `/usr/bin/`.
+- A blank tab shows Berilo's home page (search and most visited sites);
+  the home button and Alt+Home take the active tab there (BER-6).
 - `python3 scripts/session-checks.py berilo` runs the CEF and vault security
   harnesses (`berilo/scripts/security-harness.sh`).
