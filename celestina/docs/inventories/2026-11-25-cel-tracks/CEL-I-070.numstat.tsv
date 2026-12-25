@@ -1,0 +1,19 @@
+# CEL-I-070 exact change inventory
+
+Base revision	d9439abb7f5b820c75ab01c6d23c528d83634f30
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-24-cel-i-070-application-scopes.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-070.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/launcher/spawn.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+6	0	04185fa6de43d57faa1f8a9daaea95fccde06ab70a848c390e6dd3bdf5400f1c	celestina/STATUS.md
+18	0	ab8249e777ff25f074bead551e5d3dfbf9ac891a4e0af2b09001a13d6744f6f4	celestina/VALIDATION.md
+57	0	b5ef4966240f8689d7a3fb48d2cbb0d1d5c2cd5d96d7d224d64b4f8445a02b9d	celestina/docs/evidence/2026-12-24-cel-i-070-application-scopes.md
+19	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-070.numstat.tsv
+1	0	31079f212b279d4c9a7b864b498bfeab3285792db95c95fc8b00109f5d66a7a9	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+216	4	4a18d524a3bc5d532ee9798a243544a79d17696a1822ab4e3ee46d6e7baf2163	celestina/src/launcher/spawn.rs

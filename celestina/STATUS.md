@@ -35,6 +35,12 @@
   [ADR 0021](docs/decisions/0021-polkit-agent.md)). Each
   unit's evidence is linked from
   [the plan's ledger](docs/plans/archive/2026-10-16-cel-2-parity.md).
+- **Application scopes (CEL-I-070):** the launcher starts an application as
+  `setsid -f systemd-run --user --scope --collect --quiet --slice=app.slice
+  --unit=app-<id>-<n>.scope -- <program>`, so Calisto names it by the scope;
+  without `systemd-run` it starts as before. The shell's own tools, the
+  connectivity editors and `xdg-open` keep plain `setsid -f`. Not seen in a
+  session yet (VAL-CEL-I-070).
 - **CEL-2-M (landed as 1.14.0):** the cutover's code:
   every shipped duty defaults to on, with `lock` and `polkit` off
   (CEL-2-M-LOCK-POLKIT, below, turns those two on); the clipboard reads an

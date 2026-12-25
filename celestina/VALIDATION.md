@@ -3700,3 +3700,21 @@ None has been run and none is closed by an agent.
   opens the Phone page
 - **Result:** pending
 - **Evidence:** [PHONE-BAR-1](../docs/evidence/2026-12-17-phone-bar-1.md), [PHONE-BAR-2](../docs/evidence/2026-12-18-phone-bar-2.md), [PHONE-BAR-3](../docs/evidence/2026-12-18-phone-bar-3.md), [PHONE-BAR-4](../docs/evidence/2026-12-18-phone-bar-4.md)
+
+## VAL-CEL-I-070 — Applications run in their own scope
+
+- **Status:** pending
+- **Related implementation:** CEL-I-070 (`src/launcher/spawn.rs`: an
+  application starts as `app-<id>-<n>.scope` under `app.slice`)
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell by the author; Calisto's session service running
+- **Procedure:** (1) Start an application from the launcher (and, with
+  session restore on, let one restore). (2) Run `systemd-cgls --user` and
+  find it. (3) Run `calisto listeners`. (4) Start an application whose
+  desktop file id holds a dash
+- **Pass condition:** the application sits in `app-<id>-<n>.scope` under
+  `app.slice`, `calisto listeners` names it by its id, a dashed id shows the
+  dash, and the window still opens as before; an unresponsive-application
+  notice for it still offers to close it
+- **Result:** pending
+- **Evidence:** [CEL-I-070](docs/evidence/2026-12-24-cel-i-070-application-scopes.md)
