@@ -1,0 +1,32 @@
+# Barita
+
+The Celestina window of Calisto, the author's security centre. Eight pages
+show what Calisto knows: a summary, vulnerabilities, camera and microphone
+use, application permissions, AUR approvals, listening ports, what starts
+at boot, and what changed since the last look.
+
+Permissions is also an editor. Barita changes the Flatpak overrides of an
+application, the global one, the leftovers of uninstalled applications and
+the portal's screen-sharing grants, always through Calisto: a change shows
+the lines it writes, a broad grant asks first, and every change leaves a
+notice with Undo and a record in Calisto's journal (`calisto journal`,
+`calisto undo`).
+
+A Calisto older than 0.3 still fills every page; the editor is read-only and
+says so.
+
+Written in Rust on the suite's toolkit. See the
+[design](../docs/superpowers/specs/2026-12-24-barita-design.md) and the
+[plan](../docs/superpowers/plans/2026-12-24-barita-plan.md).
+
+## Running
+
+- `barita` connects to `$CALISTO_SOCKET`, or to `$XDG_RUNTIME_DIR/calisto.sock`.
+- `BARITA_FAKE=1 barita` shows every page from sample data and changes
+  nothing outside the process.
+
+## Installing
+
+`scripts/build-production.sh`, `scripts/verify-production.sh`, then
+`scripts/deploy-production.sh`. Deploy installs `barita`, the desktop entry and
+the icon. Calisto 0.3 must be installed and running to edit permissions.

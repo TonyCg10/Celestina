@@ -64,6 +64,10 @@ pub enum UiEvent {
     Activate(Key),
     /// The Escape key; the surface decides what it closes.
     Escape,
+    /// The action button of the window's notice fired (a click, or Enter or
+    /// Space with the focus on it): the id the app gave it. The notice has
+    /// gone.
+    NoticeAction(u32),
     /// A scroll over the topmost interactive node: horizontal, vertical,
     /// in logical px.
     Scroll(Key, f32, f32),

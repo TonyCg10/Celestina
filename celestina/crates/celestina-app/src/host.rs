@@ -79,7 +79,7 @@ use crate::look::material_style;
 use crate::menu::{self, glass_blur_region, MenuCore, MenuItem, MenuPopup, SharedPainter};
 use crate::modal::{card_key, first_focusable, modal_root, Entrance, Exit, Fade};
 use crate::motion::LitKeys;
-use crate::notice::NoticeLayer;
+use crate::notice::{NoticeKey, NoticeLayer};
 use crate::scroll::ScrollInput;
 use crate::secret::discard;
 use crate::surface::{ControlSurface, SurfaceLook};
@@ -1081,7 +1081,10 @@ impl<A: App> Host<A> {
     fn update_notice(&mut self, size: (f32, f32), now: Instant) {
         let reduced = self.appearance.reduced_motion;
         if let Some(notice) = self.asks.notice.take() {
-            self.notice = Some(NoticeLayer::new(notice, now, reduced, &self.theme));
+            let action = self.asks.notice_action.take();
+            self.notice_leave(now);
+            self.notice =
+                Some(NoticeLayer::new(notice, now, reduced, &self.theme).with_action(action));
         }
         if self
             .notice
@@ -1094,6 +1097,81 @@ impl<A: App> Host<A> {
         if let Some(layer) = &mut self.notice {
             layer.apply(size, &self.theme, area, now);
         }
+    }
+
+    /// Takes the keyboard focus off the notice's action button, if it has
+    /// it, and gives the window's content the focus it had before.
+    fn notice_leave(&mut self, now: Instant) {
+        let Some(layer) = &mut self.notice else {
+            return;
+        };
+        if !layer.focused() {
+            return;
+        }
+        if let Some(key) = layer.blur(now) {
+            self.layer.interaction.focus_key(&mut self.layer.tree, key);
+        }
+    }
+
+    /// The notice's action fired: the notice goes, the content gets its focus
+    /// back, and the app hears of it once.
+    fn notice_fired(&mut self, id: u32, now: Instant, fx: &mut dyn Effects) {
+        self.notice_leave(now);
+        self.notice = None;
+        let before = self.layer.tree.highlight();
+        self.deliver(vec![UiEvent::NoticeAction(id)], before, fx);
+    }
+
+    /// A key for the notice's action button. Tab from the window's content
+    /// goes to it once, while no dialog is open; with the focus on it the
+    /// button spends every key. Whether the notice took the key.
+    fn notice_key(&mut self, ev: &InputEvent, now: Instant, fx: &mut dyn Effects) -> bool {
+        let Some(layer) = self
+            .notice
+            .as_mut()
+            .filter(|layer| layer.action().is_some())
+        else {
+            return false;
+        };
+        // A dialog or the keyboard leaving the window takes the focus off the
+        // button: the dialog keeps its own, and the window gets its own back.
+        if self.modal.is_some() || matches!(ev, InputEvent::FocusLost) {
+            if layer.focused() {
+                layer.blur(now);
+            }
+            return false;
+        }
+        match layer.key(ev) {
+            NoticeKey::Fired(id) => self.notice_fired(id, now, fx),
+            NoticeKey::Left => {
+                self.notice_leave(now);
+                fx.redraw();
+            }
+            NoticeKey::Taken => {}
+            NoticeKey::Passed => {
+                let tab = matches!(
+                    ev,
+                    InputEvent::Key {
+                        keysym: XKB_KEY_TAB | XKB_KEY_ISO_LEFT_TAB,
+                        pressed: true,
+                        ..
+                    }
+                );
+                if !tab {
+                    return false;
+                }
+                let tree = &self.layer.tree;
+                let from = tree.highlight().focused.map(|id| tree.key_of(id));
+                if !layer.focus(from, now) {
+                    return false;
+                }
+                self.layer
+                    .interaction
+                    .key(&mut self.layer.tree, &InputEvent::FocusLost);
+                fx.redraw();
+            }
+        }
+        true
     }
 
     /// Closes the menu open on the window with no choice; its end still
@@ -1637,6 +1715,29 @@ impl<A: App> Host<A> {
             | InputEvent::PointerRelease { .. }
             | InputEvent::PointerLeave
             | InputEvent::Axis { .. } => {
+                // The notice's action button takes the pointer over it before
+                // the content does.
+                if let Some(layer) = &mut self.notice {
+                    let pointed = layer.pointer(&ev, now);
+                    // A press elsewhere takes the focus off the button: the
+                    // content takes what was pressed.
+                    if matches!(ev, InputEvent::PointerPress { .. })
+                        && !pointed.over
+                        && layer.focused()
+                    {
+                        layer.blur(now);
+                    }
+                    if let Some(id) = pointed.fired {
+                        self.notice_fired(id, now, fx);
+                        return;
+                    }
+                    if pointed.changed {
+                        fx.redraw();
+                    }
+                    if pointed.over {
+                        return;
+                    }
+                }
                 if let InputEvent::PointerPress { x, y, .. } = ev {
                     self.press_outside((x, y), now, fx);
                 }
@@ -1682,7 +1783,7 @@ impl<A: App> Host<A> {
                 {
                     self.asks.key = pressed.then_some((keysym, modifiers));
                 }
-                self.key(ev, fx);
+                self.key(ev, now, fx);
                 self.asks.key = None;
                 self.key_label(focused, pressed, released, now, fx);
             }
@@ -1864,8 +1965,11 @@ impl<A: App> Host<A> {
 
     /// A keyboard event: the shortcut table, then a focused password field,
     /// then the clipboard keys of a focused text field, then the tree.
-    fn key(&mut self, ev: InputEvent, fx: &mut dyn Effects) {
+    fn key(&mut self, ev: InputEvent, now: Instant, fx: &mut dyn Effects) {
         if self.area_key(&ev, fx) {
+            return;
+        }
+        if self.notice_key(&ev, now, fx) {
             return;
         }
         let before = self.layer.tree.highlight();

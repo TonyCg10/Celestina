@@ -1,0 +1,797 @@
+//! Calisto wire types (protocol v1 and v2): requests, messages, area items, actions and results.
+//! Own serde types; open enums keep unknown words as `Other` so a newer Calisto never breaks a page.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
+
+pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
+pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+pub const MAX_ACTIONS: usize = 64;
+pub const MAX_SUBSCRIBE_AREAS: usize = 8;
+
+/// Defines an enum of wire words with a catch-all `Other` for words this client does not know.
+macro_rules! open_enum {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident => $word:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum $name {
+            $($variant,)+
+            Other(String),
+        }
+
+        impl $name {
+            #[must_use]
+            pub fn as_str(&self) -> &str {
+                match self {
+                    $(Self::$variant => $word,)+
+                    Self::Other(word) => word,
+                }
+            }
+
+            #[must_use]
+            pub fn from_word(word: &str) -> Self {
+                match word {
+                    $($word => Self::$variant,)+
+                    other => Self::Other(other.to_owned()),
+                }
+            }
+        }
+
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(self.as_str())
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let word = String::deserialize(deserializer)?;
+                Ok(Self::from_word(&word))
+            }
+        }
+    };
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// The areas of both versions. Closed: the client only asks for areas it knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Area {
+    Overview,
+    Vulnerabilities,
+    Sensors,
+    Permissions,
+    Reviews,
+    Listeners,
+    Services,
+    Drift,
+    Flatpak,
+    Journal,
+}
+
+impl Area {
+    pub const ALL: [Area; 10] = [
+        Area::Overview,
+        Area::Vulnerabilities,
+        Area::Sensors,
+        Area::Permissions,
+        Area::Reviews,
+        Area::Listeners,
+        Area::Services,
+        Area::Drift,
+        Area::Flatpak,
+        Area::Journal,
+    ];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Area::Overview => "overview",
+            Area::Vulnerabilities => "vulnerabilities",
+            Area::Sensors => "sensors",
+            Area::Permissions => "permissions",
+            Area::Reviews => "reviews",
+            Area::Listeners => "listeners",
+            Area::Services => "services",
+            Area::Drift => "drift",
+            Area::Flatpak => "flatpak",
+            Area::Journal => "journal",
+        }
+    }
+
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Area> {
+        Area::ALL.into_iter().find(|area| area.name() == name)
+    }
+
+    /// The first protocol version that serves the area.
+    #[must_use]
+    pub fn min_version(self) -> u32 {
+        match self {
+            Area::Flatpak | Area::Journal => 2,
+            _ => 1,
+        }
+    }
+}
+
+open_enum!(AreaState { Ready => "ready", Starting => "starting", Unavailable => "unavailable", Disabled => "disabled" });
+open_enum!(Mode { Observe => "observe", Manage => "manage", Disabled => "disabled" });
+open_enum!(ErrorCode {
+    IncompatibleVersion => "incompatible_version",
+    InvalidRequest => "invalid_request",
+    UnknownArea => "unknown_area",
+    Unavailable => "unavailable",
+    Unauthorized => "unauthorized",
+    Busy => "busy",
+});
+open_enum!(AppKind {
+    Flatpak => "flatpak",
+    Profile => "profile",
+    Desktop => "desktop",
+    Unit => "unit",
+    Exe => "exe",
+    Unknown => "unknown",
+});
+open_enum!(Severity { Critical => "critical", High => "high", Medium => "medium", Low => "low", Unknown => "unknown" });
+open_enum!(VulnSource { ArchTracker => "arch_tracker", Aur => "aur", Flatpak => "flatpak" });
+open_enum!(Scope { System => "system", User => "user" });
+open_enum!(Proto { Tcp => "tcp", Udp => "udp" });
+open_enum!(Exposure { Loopback => "loopback", Lan => "lan", Any => "any" });
+open_enum!(Attribution { Full => "full", OwnOnly => "own_only" });
+open_enum!(SensorKind { Camera => "camera", Microphone => "microphone", Screen => "screen" });
+open_enum!(SensorVia { Pipewire => "pipewire", V4l2 => "v4l2", Portal => "portal" });
+open_enum!(PermSource { Flatpak => "flatpak", Portal => "portal" });
+open_enum!(SetBy { App => "app", User => "user", Global => "global" });
+open_enum!(ReviewState { Approved => "approved", Stale => "stale", Never => "never" });
+open_enum!(DriftKind {
+    UnitAdded => "unit_added",
+    UnitEnabled => "unit_enabled",
+    ListenerAdded => "listener_added",
+    AutostartAdded => "autostart_added",
+    ForeignPackageAdded => "foreign_package_added",
+    SetuidAdded => "setuid_added",
+    PermissionGranted => "permission_granted",
+});
+// Sections of `[Context]` that hold lists of entries.
+open_enum!(Permission {
+    Shared => "shared",
+    Sockets => "sockets",
+    Devices => "devices",
+    Features => "features",
+    Filesystems => "filesystems",
+    Persistent => "persistent",
+});
+open_enum!(EntryMode { Ro => "ro", Rw => "rw", Create => "create" });
+open_enum!(Bus { Session => "session", System => "system" });
+// `Default` only appears in actions: remove the name from the override.
+open_enum!(BusPolicy { Talk => "talk", Own => "own", See => "see", None => "none", Default => "default" });
+// The last layer that set a value.
+open_enum!(Origin { App => "app", Global => "global", User => "user" });
+open_enum!(EntryState { Grant => "grant", Deny => "deny", Default => "default" });
+open_enum!(JournalState { Applied => "applied", Undone => "undone" });
+open_enum!(ActionKind {
+    FlatpakEntry => "flatpak_entry",
+    FlatpakBus => "flatpak_bus",
+    FlatpakEnv => "flatpak_env",
+    FlatpakReset => "flatpak_reset",
+    PortalSet => "portal_set",
+    PortalDelete => "portal_delete",
+    DriftAck => "drift_ack",
+});
+open_enum!(ResultStatus {
+    Applied => "applied",
+    Already => "already",
+    Refused => "refused",
+    Denied => "denied",
+    NoAgent => "no_agent",
+    Failed => "failed",
+});
+open_enum!(Reason {
+    Disabled => "disabled",
+    InvalidTarget => "invalid_target",
+    TooLarge => "too_large",
+    ChangedSince => "changed_since",
+    Io => "io",
+    Bus => "bus",
+});
+open_enum!(Warning { Broad => "broad" });
+
+/// The application every area names (PROTOCOL.md section 6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppRef {
+    pub kind: AppKind,
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub exe: Option<String>,
+    #[serde(default)]
+    pub unit: Option<String>,
+    #[serde(default)]
+    pub package: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewItem {
+    pub key: String,
+    pub vulnerabilities: OverviewVulnerabilities,
+    pub sensors: OverviewSensors,
+    pub listeners: OverviewListeners,
+    pub permissions: OverviewPermissions,
+    pub drift: OverviewDrift,
+    pub services: OverviewServices,
+    #[serde(default)]
+    pub reviews: OverviewReviews,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewVulnerabilities {
+    pub total: Option<u32>,
+    pub fixable: Option<u32>,
+    pub data_as_of: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewSensors {
+    pub camera: Option<u32>,
+    pub microphone: Option<u32>,
+    pub screen: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewListeners {
+    pub any: Option<u32>,
+    pub lan: Option<u32>,
+    pub loopback: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewPermissions {
+    pub broad: Option<u32>,
+    pub orphan: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewDrift {
+    pub last_day: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewServices {
+    pub system_at_boot: Option<u32>,
+    pub user_at_boot: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewReviews {
+    pub never: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VulnerabilityItem {
+    pub key: String,
+    pub package: String,
+    pub installed: String,
+    pub fixed: Option<String>,
+    pub severity: Severity,
+    pub kinds: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub kinds_more: u32,
+    pub advisories: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub advisories_more: u32,
+    pub source: VulnSource,
+    pub data_as_of: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceItem {
+    pub key: String,
+    pub unit: String,
+    pub scope: Scope,
+    pub description: String,
+    pub package: Option<String>,
+    pub enabled: String,
+    pub active: String,
+    pub at_boot: bool,
+    pub required_by: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub required_by_more: u32,
+    pub listens: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub listens_more: u32,
+    pub protected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListenerItem {
+    pub key: String,
+    pub proto: Proto,
+    pub address: String,
+    pub port: u16,
+    pub exposure: Exposure,
+    pub app: Option<AppRef>,
+    pub pid: Option<u32>,
+    pub attribution: Attribution,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SensorItem {
+    pub key: String,
+    pub kind: SensorKind,
+    pub app: AppRef,
+    pub pid: Option<u32>,
+    pub since: String,
+    pub via: SensorVia,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionItem {
+    pub key: String,
+    pub app: AppRef,
+    pub source: PermSource,
+    pub permission: String,
+    pub value: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub value_more: u32,
+    pub set_by: SetBy,
+    pub broad: bool,
+    pub installed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriftItem {
+    pub key: String,
+    pub kind: DriftKind,
+    pub subject: String,
+    pub detail: String,
+    pub first_seen: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewItem {
+    pub key: String,
+    pub pkgbase: String,
+    pub installed: Option<String>,
+    pub approved: Option<String>,
+    pub approved_at: Option<String>,
+    pub state: ReviewState,
+    pub accepted: Vec<String>,
+    pub network_in_build: bool,
+    pub payload: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextEntry {
+    pub permission: Permission,
+    pub entry: String,
+    pub mode: Option<EntryMode>,
+    pub on: bool,
+    pub declared: bool,
+    pub origin: Origin,
+    pub broad: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusEntry {
+    pub bus: Bus,
+    pub name: String,
+    pub policy: BusPolicy,
+    pub origin: Origin,
+    pub broad: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvEntry {
+    pub name: String,
+    pub value: String,
+    pub origin: Origin,
+}
+
+/// One application, leftover override or `global` (key = application id, or `global`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlatpakItem {
+    pub key: String,
+    pub app: AppRef,
+    pub installed: bool,
+    pub version: Option<String>,
+    pub runtime: Option<String>,
+    pub has_override: bool,
+    pub context: Vec<ContextEntry>,
+    pub bus: Vec<BusEntry>,
+    pub env: Vec<EnvEntry>,
+    pub raw: Option<String>,
+    pub raw_truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalSummary {
+    pub kind: ActionKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+}
+
+/// One recorded change; key = record id (`j-000042`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalItem {
+    pub key: String,
+    pub at: String,
+    pub summary: Vec<JournalSummary>,
+    pub state: JournalState,
+    pub undoable: bool,
+}
+
+/// One item of any area.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    Overview(OverviewItem),
+    Vulnerability(VulnerabilityItem),
+    Sensor(SensorItem),
+    Permission(PermissionItem),
+    Review(ReviewItem),
+    Listener(ListenerItem),
+    Service(ServiceItem),
+    Drift(DriftItem),
+    Flatpak(FlatpakItem),
+    Journal(JournalItem),
+}
+
+impl Item {
+    /// Reads one wire item of `area`.
+    ///
+    /// # Errors
+    /// The item does not have the shape its area promises.
+    pub fn decode(area: Area, value: Value) -> Result<Item, serde_json::Error> {
+        Ok(match area {
+            Area::Overview => Item::Overview(serde_json::from_value(value)?),
+            Area::Vulnerabilities => Item::Vulnerability(serde_json::from_value(value)?),
+            Area::Sensors => Item::Sensor(serde_json::from_value(value)?),
+            Area::Permissions => Item::Permission(serde_json::from_value(value)?),
+            Area::Reviews => Item::Review(serde_json::from_value(value)?),
+            Area::Listeners => Item::Listener(serde_json::from_value(value)?),
+            Area::Services => Item::Service(serde_json::from_value(value)?),
+            Area::Drift => Item::Drift(serde_json::from_value(value)?),
+            Area::Flatpak => Item::Flatpak(serde_json::from_value(value)?),
+            Area::Journal => Item::Journal(serde_json::from_value(value)?),
+        })
+    }
+
+    #[must_use]
+    pub fn key(&self) -> &str {
+        match self {
+            Item::Overview(i) => &i.key,
+            Item::Vulnerability(i) => &i.key,
+            Item::Sensor(i) => &i.key,
+            Item::Permission(i) => &i.key,
+            Item::Review(i) => &i.key,
+            Item::Listener(i) => &i.key,
+            Item::Service(i) => &i.key,
+            Item::Drift(i) => &i.key,
+            Item::Flatpak(i) => &i.key,
+            Item::Journal(i) => &i.key,
+        }
+    }
+
+    #[must_use]
+    pub fn area(&self) -> Area {
+        match self {
+            Item::Overview(_) => Area::Overview,
+            Item::Vulnerability(_) => Area::Vulnerabilities,
+            Item::Sensor(_) => Area::Sensors,
+            Item::Permission(_) => Area::Permissions,
+            Item::Review(_) => Area::Reviews,
+            Item::Listener(_) => Area::Listeners,
+            Item::Service(_) => Area::Services,
+            Item::Drift(_) => Area::Drift,
+            Item::Flatpak(_) => Area::Flatpak,
+            Item::Journal(_) => Area::Journal,
+        }
+    }
+
+    /// The item as wire JSON.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        let value = match self {
+            Item::Overview(i) => serde_json::to_value(i),
+            Item::Vulnerability(i) => serde_json::to_value(i),
+            Item::Sensor(i) => serde_json::to_value(i),
+            Item::Permission(i) => serde_json::to_value(i),
+            Item::Review(i) => serde_json::to_value(i),
+            Item::Listener(i) => serde_json::to_value(i),
+            Item::Service(i) => serde_json::to_value(i),
+            Item::Drift(i) => serde_json::to_value(i),
+            Item::Flatpak(i) => serde_json::to_value(i),
+            Item::Journal(i) => serde_json::to_value(i),
+        };
+        value.unwrap_or(Value::Null)
+    }
+}
+
+/// One change. `app` is an application id or `global`; the service checks it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Action {
+    FlatpakEntry {
+        app: String,
+        permission: Permission,
+        entry: String,
+        mode: Option<EntryMode>,
+        state: EntryState,
+    },
+    FlatpakBus {
+        app: String,
+        bus: Bus,
+        name: String,
+        policy: BusPolicy,
+    },
+    FlatpakEnv {
+        app: String,
+        name: String,
+        value: Option<String>,
+    },
+    FlatpakReset {
+        app: String,
+    },
+    PortalSet {
+        table: String,
+        id: String,
+        app: String,
+        value: Vec<String>,
+    },
+    PortalDelete {
+        table: String,
+        id: String,
+        app: String,
+    },
+    DriftAck {
+        key: String,
+    },
+}
+
+impl Action {
+    #[must_use]
+    pub fn kind(&self) -> ActionKind {
+        match self {
+            Action::FlatpakEntry { .. } => ActionKind::FlatpakEntry,
+            Action::FlatpakBus { .. } => ActionKind::FlatpakBus,
+            Action::FlatpakEnv { .. } => ActionKind::FlatpakEnv,
+            Action::FlatpakReset { .. } => ActionKind::FlatpakReset,
+            Action::PortalSet { .. } => ActionKind::PortalSet,
+            Action::PortalDelete { .. } => ActionKind::PortalDelete,
+            Action::DriftAck { .. } => ActionKind::DriftAck,
+        }
+    }
+}
+
+/// What an action changes, with whole before and after values (`null` = absent).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "target", rename_all = "snake_case")]
+pub enum Effect {
+    FlatpakOverride {
+        app: String,
+        path: String,
+        before: Option<String>,
+        after: Option<String>,
+    },
+    Portal {
+        table: String,
+        id: String,
+        app: String,
+        before: Option<Vec<String>>,
+        after: Option<Vec<String>>,
+    },
+    Drift {
+        key: String,
+    },
+    /// A target a newer Calisto added.
+    #[serde(other)]
+    Unknown,
+}
+
+/// The answer to `act` and `undo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionResult {
+    pub status: ResultStatus,
+    pub dry_run: bool,
+    pub undo_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+    #[serde(default)]
+    pub warnings: Vec<Warning>,
+    #[serde(default)]
+    pub effects: Vec<Effect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AreaStatus {
+    pub state: AreaState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    pub service: String,
+    pub calisto_version: String,
+    pub supported_versions: Vec<u32>,
+    pub mode: Mode,
+    /// Keyed by wire name so an area a newer Calisto adds does not break the message.
+    pub areas: BTreeMap<String, AreaStatus>,
+    /// Action kinds accepted; absent at v1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<ActionKind>,
+}
+
+impl Hello {
+    #[must_use]
+    pub fn status(&self, area: Area) -> Option<&AreaStatus> {
+        self.areas.get(area.name())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolError {
+    pub code: ErrorCode,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_versions: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Change {
+    Upsert { key: String, item: Value },
+    Remove { key: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Message {
+    Hello(Hello),
+    Snapshot {
+        area: Area,
+        revision: u64,
+        truncated: bool,
+        items: Vec<Value>,
+    },
+    Changes {
+        area: Area,
+        revision: u64,
+        changes: Vec<Change>,
+    },
+    Unavailable {
+        area: Area,
+        revision: u64,
+        reason: String,
+    },
+    Result(ActionResult),
+    Error(ProtocolError),
+    /// A message type a newer Calisto added.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    Hello,
+    Get { area: Area },
+    Subscribe { areas: Vec<Area> },
+    Act { dry_run: bool, actions: Vec<Action> },
+    Undo { id: String },
+}
+
+#[derive(Serialize)]
+struct RequestOut<'a> {
+    version: u32,
+    request: &'a Request,
+}
+
+#[derive(Deserialize)]
+struct RequestIn {
+    version: u32,
+    request: Request,
+}
+
+#[derive(Serialize)]
+struct MessageOut<'a> {
+    version: u32,
+    message: &'a Message,
+}
+
+#[derive(Deserialize)]
+struct MessageIn {
+    version: u32,
+    message: Message,
+}
+
+/// One request line, ending in `\n`.
+///
+/// # Errors
+/// The request cannot be written as JSON, or is over the 64 KiB bound.
+pub fn encode_request(version: u32, request: &Request) -> Result<Vec<u8>, serde_json::Error> {
+    let mut line = serde_json::to_vec(&RequestOut { version, request })?;
+    line.push(b'\n');
+    Ok(line)
+}
+
+/// Reads one request line (fixtures and fake services).
+///
+/// # Errors
+/// The line is not a request of this protocol.
+pub fn decode_request(line: &[u8]) -> Result<(u32, Request), serde_json::Error> {
+    let envelope: RequestIn = serde_json::from_slice(line)?;
+    Ok((envelope.version, envelope.request))
+}
+
+/// One message line, ending in `\n`.
+///
+/// # Errors
+/// The message cannot be written as JSON.
+pub fn encode_message(version: u32, message: &Message) -> Result<Vec<u8>, serde_json::Error> {
+    let mut line = serde_json::to_vec(&MessageOut { version, message })?;
+    line.push(b'\n');
+    Ok(line)
+}
+
+/// Reads one message line, with or without its newline. Unknown fields are ignored.
+///
+/// # Errors
+/// The line is not a message of this protocol.
+pub fn decode_message(line: &[u8]) -> Result<(u32, Message), serde_json::Error> {
+    let envelope: MessageIn = serde_json::from_slice(line)?;
+    Ok((envelope.version, envelope.message))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_words_are_kept_and_written_back() {
+        let severity: Severity = serde_json::from_str("\"catastrophic\"").unwrap_or(Severity::Low);
+        assert_eq!(severity, Severity::Other("catastrophic".to_owned()));
+        assert_eq!(
+            serde_json::to_string(&severity).unwrap_or_default(),
+            "\"catastrophic\""
+        );
+    }
+
+    #[test]
+    fn unknown_fields_and_messages_are_ignored() {
+        let line = br#"{"version":2,"message":{"type":"future_thing","x":1}}"#;
+        assert_eq!(
+            decode_message(line).map(|(_, m)| m).ok(),
+            Some(Message::Unknown)
+        );
+        let line = br#"{"version":1,"message":{"type":"changes","area":"drift","revision":3,"extra":true,"changes":[{"type":"remove","key":"k"}]}}"#;
+        assert!(matches!(
+            decode_message(line),
+            Ok((1, Message::Changes { revision: 3, .. }))
+        ));
+    }
+
+    #[test]
+    fn a_newer_area_in_hello_does_not_break_it() {
+        let line = br#"{"version":2,"message":{"type":"hello","service":"s","calisto_version":"9","supported_versions":[1,2,3],"mode":"enforce","areas":{"scans":{"state":"ready"},"flatpak":{"state":"warming"}},"actions":["quarantine"]}}"#;
+        let Ok((_, Message::Hello(hello))) = decode_message(line) else {
+            panic!("hello must parse");
+        };
+        assert_eq!(hello.mode, Mode::Other("enforce".to_owned()));
+        assert_eq!(
+            hello.status(Area::Flatpak).map(|s| s.state.clone()),
+            Some(AreaState::Other("warming".to_owned()))
+        );
+        assert_eq!(
+            hello.actions,
+            vec![ActionKind::Other("quarantine".to_owned())]
+        );
+    }
+}

@@ -21,11 +21,11 @@ use std::{
 use celestina_app::{
     controls::{button, icon_button, text_field, ButtonKind, Label},
     list::{list, ListOutcome, ListState, Rows},
-    AppCx, FieldId, Key, TickCx, UiEvent, View, ViewCx,
+    table, AppCx, FieldId, Key, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{IconKey, Role, TextStyle, Theme, Weight};
 use celestina_tokens::generated::{control, icon, opacity, size, spacing};
-use celestina_ui::{fit_end, view, ListKey, Plate, ViewKind};
+use celestina_ui::{view, ListKey, Plate, ViewKind};
 use hematita_core::process_view::{self, Group, ProcessRow, SortField};
 use hematita_engine::{
     sampler::{ProcessSnapshot, Section, Snapshot},
@@ -62,9 +62,6 @@ const RATES_FROM_WIDTH: f32 = 760.0;
 const COLUMN_WIDTHS: [f32; 7] = [0.0, 90.0, 80.0, 80.0, 110.0, 110.0, 110.0];
 /// The name column never gets narrower than this.
 const NAME_FLOOR: f32 = 160.0;
-/// How wide a glyph is, as a share of its type size, when a text is cut to
-/// its cell: the toolkit's views have no measure.
-const GLYPH_SHARE: f32 = 0.58;
 /// The window's height before the first frame says its own.
 const FIRST_VIEWPORT: f32 = 400.0;
 
@@ -233,15 +230,26 @@ impl Columns {
     fn of(width: f32) -> Columns {
         let rates = width >= RATES_FROM_WIDTH;
         let shown = [true, true, true, true, true, rates, rates];
-        let fixed: f32 = COLUMN_WIDTHS
-            .iter()
-            .zip(shown)
-            .filter(|(_, shown)| *shown)
-            .map(|(width, _)| width)
-            .sum();
         let inner = width - 2.0 * spacing::CARD_INSET;
+        let kept: Vec<usize> = (0..shown.len()).filter(|&at| shown[at]).collect();
+        let columns: Vec<table::Column> = kept
+            .iter()
+            .map(|&at| table::Column {
+                id: at as u64,
+                title: "",
+                width: if at == 0 {
+                    table::Width::Flex(NAME_FLOOR)
+                } else {
+                    table::Width::Fixed(COLUMN_WIDTHS[at])
+                },
+                align: table::Align::Start,
+                sortable: true,
+            })
+            .collect();
         let mut widths = COLUMN_WIDTHS;
-        widths[0] = (inner - fixed).max(NAME_FLOOR);
+        for (at, width) in kept.iter().zip(table::widths(&columns, inner)) {
+            widths[*at] = width;
+        }
         Columns { shown, widths }
     }
 }
@@ -1021,62 +1029,44 @@ impl Table {
     }
 
     fn header_view(&self, columns: &Columns, theme: &Theme) -> View {
-        let mut row = view::row(Key::indexed(self.names.page, 9)).height(HEADER_HEIGHT);
-        for (at, field) in FIELDS.iter().enumerate() {
-            if !columns.shown[at] {
-                continue;
-            }
-            let active = self.sort == *field;
-            let numeric = at >= 2;
-            let key = Key::indexed(self.names.header, at as u64);
-            let title = copy::COLUMN_TITLES.get(at).copied().unwrap_or_default();
-            let ink = if active {
-                Role::TextHi
-            } else {
-                Role::TextFaint
-            };
-            let mut sorter = view::icon(
-                Key::indexed(self.names.cell, 1_000_000 + at as u64),
-                if self.ascending {
-                    "view-sort-ascending"
+        let shown: Vec<(usize, f32)> = (0..FIELDS.len())
+            .filter(|&at| columns.shown[at])
+            .map(|at| (at, columns.widths[at]))
+            .collect();
+        let titles: Vec<table::Column> = shown
+            .iter()
+            .map(|&(at, width)| table::Column {
+                id: at as u64,
+                title: copy::COLUMN_TITLES.get(at).copied().unwrap_or_default(),
+                width: table::Width::Fixed(width),
+                align: if at >= 2 {
+                    table::Align::End
                 } else {
-                    "view-sort-descending"
+                    table::Align::Start
                 },
-                icon::SM,
-            )
-            .tint(Role::AccentLink);
-            if !active {
-                sorter = sorter.opacity(0.0);
-            }
-            let label = view::text(
-                Key::indexed(self.names.cell, 2_000_000 + at as u64),
-                title,
-                text_style(theme.type_scale.caption, Weight::Semibold, false, ink),
-            );
-            let mut cell = view::row(key)
-                .width(columns.widths[at])
-                .height(HEADER_HEIGHT)
-                .radius(theme.radius_md)
-                .plate(Plate::Piece)
-                .gap(spacing::XS)
-                .interactive()
-                .focusable()
-                .clip();
-            cell.style.align_items = AlignItems::CENTER;
-            cell.style.justify_content = if numeric {
-                JustifyContent::FLEX_END
-            } else {
-                JustifyContent::FLEX_START
-            };
-            cell.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
-            cell.style.padding.right = taffy::LengthPercentage::length(spacing::SM);
-            row = row.child(if numeric {
-                cell.child(sorter).child(label)
-            } else {
-                cell.child(label).child(sorter)
+                sortable: true,
+            })
+            .collect();
+        let widths: Vec<f32> = shown.iter().map(|&(_, width)| width).collect();
+        let sort = FIELDS
+            .iter()
+            .position(|field| *field == self.sort)
+            .map(|at| table::Sort {
+                column: at as u64,
+                ascending: self.ascending,
             });
-        }
-        row
+        table::head(
+            table::HeadKeys {
+                row: Key::indexed(self.names.page, 9),
+                header: self.names.header,
+                cell: self.names.cell,
+            },
+            &titles,
+            &widths,
+            sort,
+            HEADER_HEIGHT,
+            theme,
+        )
     }
 
     /// The list in a window of `window` logical px, whose list has the
@@ -1153,21 +1143,19 @@ impl Table {
             }
             let ink = if at == 0 { Role::TextHi } else { Role::TextLo };
             let style = text_style(theme.type_scale.body, Weight::Regular, true, ink);
-            let cut = cut_to_width(text, style.size, width - 2.0 * spacing::SM);
-            let mut cell = view::row(Key::indexed(self.names.cell, id * 8 + at as u64))
-                .size(width, PROCESS_ROW)
-                .clip();
-            cell.style.align_items = AlignItems::CENTER;
-            if at >= 2 {
-                cell.style.justify_content = JustifyContent::FLEX_END;
-            }
-            cell.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
-            cell.style.padding.right = taffy::LengthPercentage::length(spacing::SM);
-            node = node.child(cell.child(view::text(
+            node = node.child(table::cell(
+                Key::indexed(self.names.cell, id * 8 + at as u64),
                 Key::indexed(self.names.cell, 4_000_000_000 + id * 8 + at as u64),
-                &cut,
+                text,
+                width,
+                PROCESS_ROW,
+                if at >= 2 {
+                    table::Align::End
+                } else {
+                    table::Align::Start
+                },
                 style,
-            )));
+            ));
         }
         node
     }
@@ -1394,12 +1382,7 @@ pub(crate) fn text_style(size: f32, weight: Weight, tabular: bool, role: Role) -
     }
 }
 
-/// `text` cut with an ellipsis to fit `room` logical px at type size `size`.
-pub(crate) fn cut_to_width(text: &str, size: f32, room: f32) -> String {
-    fit_end(text, room.max(0.0), |shown| {
-        shown.chars().count() as f32 * size * GLYPH_SHARE
-    })
-}
+pub(crate) use celestina_app::table::cut_to_width;
 
 /// `7,8 GiB`, as the Qt build's `ByteUnits.size`.
 pub fn size_text(bytes: f64) -> String {

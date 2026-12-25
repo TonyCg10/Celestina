@@ -12,6 +12,8 @@ description = "Melibea's local socket protocol (v1 to v3): requests, replies and
 # was moved out of.
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+# The socket checks live in the shared core.
+celestina-core = { path = "../celestina-core" }
 # `GuardError`, the reason a socket is not trusted, with its source.
 thiserror = "2"
 

@@ -1,0 +1,305 @@
+# BAR-1 exact change inventory
+
+Base revision	c7c973edb03458d892ffab9c1a568c674dedc009
+Pathspec	barita/AGENTS.md
+Pathspec	barita/Cargo.lock
+Pathspec	barita/Cargo.toml
+Pathspec	barita/README.md
+Pathspec	barita/ROADMAP.md
+Pathspec	barita/STATUS.md
+Pathspec	barita/VALIDATION.md
+Pathspec	barita/docs/plans/active/README.md
+Pathspec	barita/docs/plans/archive/README.md
+Pathspec	barita/org.celestina.Barita.desktop
+Pathspec	barita/rust-toolchain.toml
+Pathspec	barita/scripts/build-production.sh
+Pathspec	barita/scripts/complete-production.sh
+Pathspec	barita/scripts/deploy-production.sh
+Pathspec	barita/scripts/status-production.sh
+Pathspec	barita/scripts/verify-production.sh
+Pathspec	barita/src/activation.rs
+Pathspec	barita/src/app.rs
+Pathspec	barita/src/args.rs
+Pathspec	barita/src/clock.rs
+Pathspec	barita/src/copy.rs
+Pathspec	barita/src/drift.rs
+Pathspec	barita/src/lib.rs
+Pathspec	barita/src/listeners.rs
+Pathspec	barita/src/main.rs
+Pathspec	barita/src/permissions/dialogs.rs
+Pathspec	barita/src/permissions/editor.rs
+Pathspec	barita/src/permissions/leftover.rs
+Pathspec	barita/src/permissions/list.rs
+Pathspec	barita/src/permissions/mod.rs
+Pathspec	barita/src/permissions/screencast.rs
+Pathspec	barita/src/permissions/tests.rs
+Pathspec	barita/src/permissions/vocabulary.rs
+Pathspec	barita/src/reviews.rs
+Pathspec	barita/src/sensors.rs
+Pathspec	barita/src/services.rs
+Pathspec	barita/src/source.rs
+Pathspec	barita/src/states.rs
+Pathspec	barita/src/summary.rs
+Pathspec	barita/src/tests.rs
+Pathspec	barita/src/vulnerabilities.rs
+Pathspec	barita/src/widgets.rs
+Pathspec	berilo/Cargo.lock
+Pathspec	calcita/Cargo.lock
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/Cargo.toml
+Pathspec	celestina-rs/crates/calisto-client/Cargo.toml
+Pathspec	celestina-rs/crates/calisto-client/README.md
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/drift.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/errors.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/hello.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/listeners.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/overview.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/permissions.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/reviews.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/sensors.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/services.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v1/vulnerabilities.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v2/act.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v2/errors.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v2/flatpak.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v2/hello.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v2/journal.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v2/result.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/drift.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/flatpak-apps.tsv
+Pathspec	celestina-rs/crates/calisto-client/preview/listeners.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/app.twintaillauncher.ttl
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/app.xmcl.voxelum
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.brave.Browser
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.getpostman.Postman
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.github.tchx84.Flatseal
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.google.AndroidStudio
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.modrinth.ModrinthApp
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.rtosta.zapzap
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.slack.Slack
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.usebottles.bottles
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.valvesoftware.Steam
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.vscodium.codium
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/com.vysp3r.ProtonPlus
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/global
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/io.dbeaver.DBeaverCommunity
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/io.gitlab.librewolf-community
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/io.lmms.LMMS
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/net.lutris.Lutris
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/net.retrodeck.retrodeck
+Pathspec	celestina-rs/crates/calisto-client/preview/overrides/one.ablaze.floorp
+Pathspec	celestina-rs/crates/calisto-client/preview/overview.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/permissions.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/reviews.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/sensors.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/services.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/vulns.jsonl
+Pathspec	celestina-rs/crates/calisto-client/src/client.rs
+Pathspec	celestina-rs/crates/calisto-client/src/copy.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake/tests.rs
+Pathspec	celestina-rs/crates/calisto-client/src/lib.rs
+Pathspec	celestina-rs/crates/calisto-client/src/preview.rs
+Pathspec	celestina-rs/crates/calisto-client/src/proto.rs
+Pathspec	celestina-rs/crates/calisto-client/src/socket.rs
+Pathspec	celestina-rs/crates/calisto-client/src/tests.rs
+Pathspec	celestina-rs/crates/celestina-core/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-core/src/activation.rs
+Pathspec	celestina-rs/crates/celestina-core/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-core/src/user_socket.rs
+Pathspec	celestina-rs/crates/melibea-client/Cargo.toml
+Pathspec	celestina-rs/crates/melibea-client/src/socket.rs
+Pathspec	celestina-style/icons/apps/org.celestina.Barita.svg
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/crates/celestina-app-kit/src/lib.rs
+Pathspec	celestina/crates/celestina-app-kit/src/notice.rs
+Pathspec	celestina/crates/celestina-app-kit/src/table.rs
+Pathspec	celestina/crates/celestina-app-kit/src/table/tests.rs
+Pathspec	celestina/crates/celestina-app/contract/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/windows.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/notice/tests.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/menu.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/osd/popup.rs
+Pathspec	celestina/src/screenshot/mod.rs
+Pathspec	celestina/src/session_menu/mod.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	celestina/src/storage/view.rs
+Pathspec	cuprita/Cargo.lock
+Pathspec	docs/evidence/2026-12-24-bar-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BAR-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2026-12-24-barita-plan.md
+Pathspec	docs/superpowers/specs/2026-12-24-barita-design.md
+Pathspec	docs/version-history.tsv
+Pathspec	fluorita/Cargo.lock
+Pathspec	grafita/Cargo.lock
+Pathspec	hematita/Cargo.lock
+Pathspec	hematita/src/processes/table.rs
+Pathspec	magnetita/Cargo.lock
+Pathspec	pirita/Cargo.lock
+Pathspec	scripts/preflight-baseline.tsv
+Pathspec	scripts/session-checks.py
+Pathspec	selenita/Cargo.lock
+Pathspec	siderita/Cargo.lock
+Pathspec	turmalina/Cargo.lock
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+40	0	efa7688e7271b0acabf384310cf8e7d3a8578af35a450e153193a1fcc5b36752	barita/AGENTS.md
+2504	0	c68ad47804d9c205c837ef85a9739d6a11a7897469df964a9d25f524b31df2c3	barita/Cargo.lock
+66	0	d97abe15824e1e0d705a4472dd4a5941925dd915fbcd99271fd436ea894aa8cf	barita/Cargo.toml
+32	0	1015550fa17f75b72015c5c38095f83be24de8fb24e5978e5a3f3302b9c97c24	barita/README.md
+27	0	096e1a99cec29174ca7faa895ecee6e9da35ef8dd52ff0b3dfda73c090aabf51	barita/ROADMAP.md
+7	0	e752ee5758062668edb2d4a250af24f44715e014f8143156640a7fc428d4cb9d	barita/STATUS.md
+70	0	9b3c157e07fa6f48661928d127d9bae617090c90a33b422e20e05e4b8fb64ad2	barita/VALIDATION.md
+9	0	47dccc95ce9b52945ddfff61a46d1f116985618e47f8624e0c0bf9fb0e20579b	barita/docs/plans/active/README.md
+3	0	cb3713d3e9c7b0695befd191034b67776701ace584c01895d267060c72c3a17b	barita/docs/plans/archive/README.md
+15	0	f2f250e1895e65093de86096d1244452e75a4b60b8bf809837e06fb12a5a104f	barita/org.celestina.Barita.desktop
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	barita/rust-toolchain.toml
+23	0	ba0db341f6db0216aebae345e57dc1067211a99af4501ab48ed4a115b141db28	barita/scripts/build-production.sh
+5	0	345db715b75be5f3f55c481c23a58519fbac9076a3156faf5af5db6becad6b88	barita/scripts/complete-production.sh
+22	0	bc557c9e49afc359bfa51d99701821afdee6369cbfc949ce8403b1c15affd696	barita/scripts/deploy-production.sh
+12	0	95ff1860f014fa1014da2f1d5396a252b23045909512bbe3018b576f6694d788	barita/scripts/status-production.sh
+47	0	577c63dc2beb3e4b535a4b6d8e4b035127f06693f3e9d1ebf7f800ae491674da	barita/scripts/verify-production.sh
+56	0	2e4248b4453303548215dfd93e3133acd19b6cc1144536f87a5f0de186bb8898	barita/src/activation.rs
+555	0	110f6b6bea220bf276d71b569df22d835aea81ebc1720c955f05ece9adccb796	barita/src/app.rs
+30	0	4e237ee61b060ee6e2f6aeb9f311f12dcda4b4a234b2b740d4bde4e8c247e4db	barita/src/args.rs
+376	0	f64d1aab4252da680c6bcbdfc6a7c56b12d8ab76d90f428cf7750ed495bcc977	barita/src/clock.rs
+770	0	28c6c5f4580eabe327b6f55452ce1ae4bfbaafe46efdfa12d1915bac43ff5966	barita/src/copy.rs
+346	0	c8227a055cdb9bb4a7cee34cea4207b02d160a4eaecde6e5cff65f61016ae720	barita/src/drift.rs
+28	0	63c0b91634b5bddba6d2f2b52af9b718f2dfed1b6cae147bcc9e50321b7e55ab	barita/src/lib.rs
+280	0	c6528baf1df1f7791851370ff3003380ed7746f7282e99bf8c0b015e731e52d2	barita/src/listeners.rs
+63	0	041a443650b85699e95fc41a5c14ad6fb843ceb932c0cb855c714b6c0b8f2a40	barita/src/main.rs
+324	0	46300f2888e0522e711f7b1550071dbfd77db0700d1ea926b5967c3e0a112a5b	barita/src/permissions/dialogs.rs
+836	0	13910d3e4fb095b71055181519dbe115ccd3fccba04939d0940c2d3b5f580dba	barita/src/permissions/editor.rs
+227	0	3bb7ac35cf49893dece1057ec901416bdb1150c4d0e1bbc7e59b9355a07cff0d	barita/src/permissions/leftover.rs
+468	0	3b24e5d1188437b09d18a90b068b4213cc96dcea95301629be789063befe0868	barita/src/permissions/list.rs
+758	0	4a5fa86d5c4a5ff24220384589d0f3f6b63a3f272473915e8b606ef46eee4ef0	barita/src/permissions/mod.rs
+161	0	13a78ea9cf7c9b197e5b2dbff400d5853e64d52758463afb8ec1dc0095875e96	barita/src/permissions/screencast.rs
+904	0	570f3bff8f8d5f1941da71b16f0c1241f9701dd4614bf6ea689208147e5c9fa1	barita/src/permissions/tests.rs
+97	0	6ae1ba912fe6fad2d257aaa761930f6ebae407b9392a31a7af701e02033cd4e2	barita/src/permissions/vocabulary.rs
+263	0	806a4b69f72082fcb6b1a216151c45c01b19128fae214e09d806222b77220550	barita/src/reviews.rs
+163	0	c04c7ebb7727533ab49db3d9a248d12c2120cbc802f5acc603523933a8bc8e6c	barita/src/sensors.rs
+524	0	0896c6b7ced88ffcfecb8e2761803319038b3ca5157f662f0807b735a210c467	barita/src/services.rs
+200	0	8f76ed6aef45877e197a1c266b9171ee36377dee48ef8a2624c0a3f8cc484441	barita/src/source.rs
+203	0	2d54f4028870591679cf6dd37b30bfb1faa33f3ce1ee9dc9c126bf4ae3ba2cab	barita/src/states.rs
+296	0	b2b9ea627e7d969c1bbf1686ab340aaaa1b5a7ec52592d739755bdd0d8dae51c	barita/src/summary.rs
+548	0	464c3e021a99fda6f7c05e737837fcc80af52f343f1814a7913e23dd935855fb	barita/src/tests.rs
+471	0	a0390d8fe37b93f528210e5fcff4cc5356c00cb3a73189ef5c3c69620adc8875	barita/src/vulnerabilities.rs
+610	0	af8e8013d0c38e6a7285046e40c99681ef30e004d55b7793783ee60f3d953726	barita/src/widgets.rs
+1	0	b9180b874909b8f97b902be229242e90daad1a88d4810827ac52e00ce2829cc6	berilo/Cargo.lock
+1	0	daa45db248dc854216db726c4ea320d57e22e0533fc85c5a769c719e1ab115a9	calcita/Cargo.lock
+12	0	9958a75c6c7a708109ac6ecb3c81539362b7be6a5cd83b5d44200d81d65ee6e8	celestina-rs/Cargo.lock
+1	0	c39a0d35eb40ceee0524e14f81d2fda3dd370cf8f7a0a69f422594cf904b27b5	celestina-rs/Cargo.toml
+17	0	2373c9a85dcec0cd76d34e7b99bc55795af79a4a086ba39ded3a2381183e5b8d	celestina-rs/crates/calisto-client/Cargo.toml
+21	0	3d6d0a82f12141fa9bfca3e0ae90d5a8cea63eaf7df5bcadc9d85da344716886	celestina-rs/crates/calisto-client/README.md
+1	0	ce8da5d654607a49d16b941663386be8362d2a6f91bd56aa9795fe835ad5fba5	celestina-rs/crates/calisto-client/fixtures/v1/drift.jsonl
+6	0	780ed9a8a2c1c15a55f9d87c16bce3bc939904d656c9120bc0720daa02c17ab2	celestina-rs/crates/calisto-client/fixtures/v1/errors.jsonl
+4	0	de3ab5a3ce90896620fb1dc1e96c948443732d18013a6866f724971738576dd9	celestina-rs/crates/calisto-client/fixtures/v1/hello.jsonl
+1	0	7640e9dac7c121dbd69be046802ff5a85c60694cf3cc451f916157f4d9c1f758	celestina-rs/crates/calisto-client/fixtures/v1/listeners.jsonl
+2	0	089a5b98708db72795e06d350f0d9e399585fc44a24ed04e1c22c9771a6fac39	celestina-rs/crates/calisto-client/fixtures/v1/overview.jsonl
+1	0	dbb06c12f3d8e9c2ebdf8b46d3763bcc06551aca4af06ffb53375e5562659fcd	celestina-rs/crates/calisto-client/fixtures/v1/permissions.jsonl
+2	0	8338ebfa2d54b2c0f0a0119a3e67c6847b1d5632cb20a05f40e283379605cb70	celestina-rs/crates/calisto-client/fixtures/v1/reviews.jsonl
+3	0	d28579f0a9c93b52332ca7038499924b9d69d6c366b794d1371557361081fdf8	celestina-rs/crates/calisto-client/fixtures/v1/sensors.jsonl
+2	0	cda43246bc6ed1634b427809a3baf120367e742748279d40b83eb3f3bd5cf958	celestina-rs/crates/calisto-client/fixtures/v1/services.jsonl
+3	0	d12adb0fc77b5495b41e2f471e4f6e69afb36110894d5c6308e6610e325c8c6a	celestina-rs/crates/calisto-client/fixtures/v1/vulnerabilities.jsonl
+3	0	1c463d7cb5ba12991f871b0e373c8f1b4ae4ffed1b200e74c888e2beaaedf549	celestina-rs/crates/calisto-client/fixtures/v2/act.jsonl
+4	0	f5abb8f7504ff3f661a18a37a2f9a420ec4024fe1a4640bb9e9837ff93bee3ed	celestina-rs/crates/calisto-client/fixtures/v2/errors.jsonl
+3	0	d0899f599ace91bce508726807a71e82aca6fc9f4698c4c5c6e1115c56a5a55a	celestina-rs/crates/calisto-client/fixtures/v2/flatpak.jsonl
+4	0	a20e3306b1e09dde127ba5b229856ca279370b69247e5a54f6516249585cc823	celestina-rs/crates/calisto-client/fixtures/v2/hello.jsonl
+3	0	5f0bf236dff919a36106a82e7d3dfa96dedf2e3541f80f822540cd6ac894769d	celestina-rs/crates/calisto-client/fixtures/v2/journal.jsonl
+7	0	51de5a9feb0d9b583c8174e11bd5231e4845af97e765d78a54a4c7917f3c0752	celestina-rs/crates/calisto-client/fixtures/v2/result.jsonl
+1	0	cc496ca92c45d6835cdf349c38659f51a4de6fc271724ba518dfecbdcfa8ad4a	celestina-rs/crates/calisto-client/preview/drift.jsonl
+16	0	82bd20b43cac0e89cf1d16ac7c2cc39bde2943047a2112752ead1bc93d0666fc	celestina-rs/crates/calisto-client/preview/flatpak-apps.tsv
+1	0	5ff2c4f897562031e60fe27bf58dbc204ffc1bb2efffc786ca058252acc94fae	celestina-rs/crates/calisto-client/preview/listeners.jsonl
+4	0	c3ced169c8f15b63253850a9bda75f9cc3a644703ddca63d2099534e25800aa4	celestina-rs/crates/calisto-client/preview/overrides/app.twintaillauncher.ttl
+2	0	8fa5398cd32bb676e1481386571942c4c7ffcb4fd9ce2bfbdf32651530062223	celestina-rs/crates/calisto-client/preview/overrides/app.xmcl.voxelum
+2	0	f0256ea9742216440a81974a2cc61884123cec6e55162745e43f89f0b2197d50	celestina-rs/crates/calisto-client/preview/overrides/com.brave.Browser
+2	0	a890fcba2943775d086574b6521a677c8dc3852761e3a298cd7dc8ca978195fe	celestina-rs/crates/calisto-client/preview/overrides/com.getpostman.Postman
+2	0	ed4f9bf4a51fc6d6aba9e0a8d13330344d04d741295ee61eefe6db5218e6c19d	celestina-rs/crates/calisto-client/preview/overrides/com.github.tchx84.Flatseal
+3	0	005f8f93aea5a224836daf2748e831ff28dfe5f4f8a69ca8e25f9bdd16ae25da	celestina-rs/crates/calisto-client/preview/overrides/com.google.AndroidStudio
+3	0	fb9f145fff98904d5357f3a6dc2c201d9deed11403c9ef95cdb6348993d03ca5	celestina-rs/crates/calisto-client/preview/overrides/com.modrinth.ModrinthApp
+2	0	05c87c4353927b4a6ef491688b5862684559c5e1832fde9382b75c7074ac54ae	celestina-rs/crates/calisto-client/preview/overrides/com.rtosta.zapzap
+2	0	05a85a229c04f7a978f7fbdcc85ba7e16d92c353481e0725a9322382612449bb	celestina-rs/crates/calisto-client/preview/overrides/com.slack.Slack
+5	0	eb9f012bd5f7c5f94c6d02b4ddea4c233758abdd3aedf68abfc5b0728314d755	celestina-rs/crates/calisto-client/preview/overrides/com.usebottles.bottles
+2	0	bd264d943f8a826a0d56351b7c3ed9a18a45577885b87ce317e247a139b231b9	celestina-rs/crates/calisto-client/preview/overrides/com.valvesoftware.Steam
+3	0	3f33ccda196c4a0ea77abe885f57c2fecb25448bf83a1257e21f5c367398beaf	celestina-rs/crates/calisto-client/preview/overrides/com.vscodium.codium
+2	0	dd31ed4305c550a8b3cdb8701af81b3256ec48d19fbc2dc8d1773b2819d32eaa	celestina-rs/crates/calisto-client/preview/overrides/com.vysp3r.ProtonPlus
+8	0	3929123cdc8131a82de9840becd334cb41d9b6986b6852d66ba6a780c5c97296	celestina-rs/crates/calisto-client/preview/overrides/global
+5	0	8fbebacdcc0961190e0c77ab81069e6851346827ac752b7b71b121fdb33e5abd	celestina-rs/crates/calisto-client/preview/overrides/io.dbeaver.DBeaverCommunity
+2	0	cb3ee1c0e77ed89784497e0e9f2a4c0a71cf1a5b6abb5aab9c5abf4100d7cd2b	celestina-rs/crates/calisto-client/preview/overrides/io.gitlab.librewolf-community
+2	0	f42a79d83ed133be639a24330dd65dc692a47173320b6adaf6d01c75242ff818	celestina-rs/crates/calisto-client/preview/overrides/io.lmms.LMMS
+2	0	f5eaa9dac464c23594a68e45f79a1717aa7d05f5ee02fc0f847d2000e316320f	celestina-rs/crates/calisto-client/preview/overrides/net.lutris.Lutris
+2	0	dd31ed4305c550a8b3cdb8701af81b3256ec48d19fbc2dc8d1773b2819d32eaa	celestina-rs/crates/calisto-client/preview/overrides/net.retrodeck.retrodeck
+2	0	cb3ee1c0e77ed89784497e0e9f2a4c0a71cf1a5b6abb5aab9c5abf4100d7cd2b	celestina-rs/crates/calisto-client/preview/overrides/one.ablaze.floorp
+1	0	264d165e1c5ce019ee6e7fcd1ec69b63d07c260ff06a2eca29d2e9ef10480309	celestina-rs/crates/calisto-client/preview/overview.jsonl
+1	0	f571e1463c8bd510f3577e64cf74c04daf798ad2c6d63d37096944a7f7812760	celestina-rs/crates/calisto-client/preview/permissions.jsonl
+1	0	b777a0bfaa771bf0eff27e24d8be83c8a268ff808deb09dc116abdce952a48f4	celestina-rs/crates/calisto-client/preview/reviews.jsonl
+1	0	9aedd6229759e86b8b8901e3107a8bb1acc10d7f35d5a0a1e4fdce8b4905ff69	celestina-rs/crates/calisto-client/preview/sensors.jsonl
+1	0	e7cfe41037886f1944709186e6acc95d83dcc83f2a7cefd0550fc8f0261b703b	celestina-rs/crates/calisto-client/preview/services.jsonl
+1	0	00d716c8087375b68783a7bce5ea7d9cd670576749057bb54a504251d6d50a99	celestina-rs/crates/calisto-client/preview/vulns.jsonl
+671	0	75b217263ee3de253faf8c3a9a532880bf3255a65c856516c55947b37e4cd050	celestina-rs/crates/calisto-client/src/client.rs
+63	0	edc3eb8d151e01b913ad2c1a3803870fdf7ea0c099f5bbf18c73ad9933ffc436	celestina-rs/crates/calisto-client/src/copy.rs
+995	0	956359f53fc66f71d685cbe11f995dd99a7dc6ecab0581af70f51d39eee8392a	celestina-rs/crates/calisto-client/src/fake.rs
+411	0	eb1dca354b70b4095c5e13fd0bf3f47713f0e1fab1af673103009a22b08f4a68	celestina-rs/crates/calisto-client/src/fake/tests.rs
+20	0	821c449b54a11b1c5420d5b3581d6980a39c1eef417a474f163ad47152dab6ab	celestina-rs/crates/calisto-client/src/lib.rs
+413	0	06335ddbe12a5179a805b2b3801dc1d4f5d98c743fb9a1da27c17db83cc874d6	celestina-rs/crates/calisto-client/src/preview.rs
+797	0	1c050d4cb7226fffa919e4bc3a84c2ce219c43b64a8a187b71b1b1488c111adc	celestina-rs/crates/calisto-client/src/proto.rs
+153	0	a81bfb5d203ce505c69a4b55e498206394d05545e1e53689776c395a75d7876b	celestina-rs/crates/calisto-client/src/socket.rs
+530	0	a7f0befc6076494f45765c1343c1ba4f65c5ad4467699cfb968900800fbb6082	celestina-rs/crates/calisto-client/src/tests.rs
+2	0	34beae016d21599351003551d78d6352051f3d40d41e85d9bcac213c963b8850	celestina-rs/crates/celestina-core/Cargo.toml
+1	0	3c5ba31723921650f26cc9219075e0522b9d21e24913a902c3c7a1b8ccf16ec0	celestina-rs/crates/celestina-core/src/activation.rs
+2	0	85c4627315c34e6990a5a00896e9123ff27e57f981e41434328d0e8e14468c2b	celestina-rs/crates/celestina-core/src/lib.rs
+252	0	b1258da600f666fd4d995f12cb03396a44dd9b5466a2c8f749bebbb45f937c25	celestina-rs/crates/celestina-core/src/user_socket.rs
+2	0	e7276af335a6bd4f4dc83a90b4b00bb72e63aff113de16d1e705ce7fc0330923	celestina-rs/crates/melibea-client/Cargo.toml
+9	142	6cb8b27b14395445e541b6c531098e50d9c204b0ae3fe367937d54384e884fe1	celestina-rs/crates/melibea-client/src/socket.rs
+9	0	296874a14e9631be1ec07c74a6f1fa01fcc5b0874c630b3f65b4a9634cb1d4d6	celestina-style/icons/apps/org.celestina.Barita.svg
+2	0	c613f291363405ea7b55fd43577bfdc99aff4eb61e33c200afae5f214d0ac87f	celestina/Cargo.lock
+1	0	19f5e86ffc725a8c02a549e99732965416a01aaa4a96c077e5df3e70297cd084	celestina/crates/celestina-app-kit/src/lib.rs
+348	8	a7b0216e9e3c369ef8659562fed81b4e486c09d3c15fb5a0ab1b585e9e0d70b4	celestina/crates/celestina-app-kit/src/notice.rs
+208	0	a70ccbcde52b9af7debe9c1c3be95f4592cc78537e666461f7d92999c466aaaf	celestina/crates/celestina-app-kit/src/table.rs
+122	0	43286d0ffc70e8072af0b898c1a58f419e02c2be8a0e0a551d0e113a653f9367	celestina/crates/celestina-app-kit/src/table/tests.rs
+15	1	1328df023daecdc4369d087f9a8f2af2bf62eefa06cb7f702d4c4203b0bcc885	celestina/crates/celestina-app/contract/src/lib.rs
+108	4	e4e00d511b983432f21c498be484e899b47475d49a10732ba1f363455835d31a	celestina/crates/celestina-app/src/host.rs
+4	1	f2bba6a94a3c61af5eb1eb2e85f27f97993ca65ccbbbd84357a43e8715e6ac8a	celestina/crates/celestina-app/src/host/windows.rs
+2	1	6f5e8d144eb7139ebc6304844bcddcaf76b451c00368834bb96174c754cd720f	celestina/crates/celestina-app/src/lib.rs
+215	1	a6a5f84d156861e7b0f09f059ca1f25939e54b942faa8cb735236dfa5173e910	celestina/crates/celestina-app/src/notice/tests.rs
+4	0	6d7bbab5f4ccc2a86ce4f03d9396f65a20504afd720dcd88b0ed09e94f8399f0	celestina/crates/celestina-ui/src/input.rs
+1	0	fdf1920050e00b6a716261534fb889f54fb7a88123e46264042b870cfd14216a	celestina/src/island/bar_tree.rs
+1	0	923c7875cdf32e4c2ca670a707acf4195400867ea18ab28c1b539564ffbf6b13	celestina/src/island/menu.rs
+2	0	76203dcda5a624b8e9da82286b104a0850c3dddf6acee26c0a173dcc9df2ab39	celestina/src/island/mod.rs
+1	0	4606a9f01eff8a9031fcbb908dccbbe609fd7b1f241d469a25f35719295e84d0	celestina/src/launcher/mod.rs
+1	0	edac8cd137fee51a31c7f7392f58079c5ed6301f04c74508a288d0794006444c	celestina/src/osd/popup.rs
+1	0	e334d25a9306e2a826ac3000d2a8d1b90a33bf70cbca48f84e13a06e90ee7cc2	celestina/src/screenshot/mod.rs
+1	0	e11a7508ec032dd0419ca9ba684aa8daf4f29ffcb1cd39e3a7be530c31c31b71	celestina/src/session_menu/mod.rs
+3	0	e1cdc62c5d9c70cb1753d77c4d68701170a68aac17ce099cd949bfd3d5e92855	celestina/src/sheet/body.rs
+1	0	4b7f0289d8b86ee947ed63432500c8ee417066c2e3a6358f5b25e1d480e807df	celestina/src/sheet/mission.rs
+1	0	c7fbcdfdf8163c7b673a21dfa34d34e084f519f4e21fe0138af55caf7e178723	celestina/src/storage/view.rs
+1	0	0ec76e5b54df426dede2c3fbf22ddc747ca4ed873f847275151a737fd6228a67	cuprita/Cargo.lock
+98	0	5a9b7ba5730a5d01231d803d9fd8594b6d7ce36d4f071ffd1a9c6fedc21f6a3e	docs/evidence/2026-12-24-bar-1.md
+305	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BAR-1.numstat.tsv
+1	0	904408582c9ebbe43876c5430ba9db1ead38bce14e117862191ae5baf628f892	docs/plans/active/2026-11-25-cel-tracks-docs.md
+38	0	16ef0a4738654c206e007a0fe517e113238e23d8d703c82e8d3172aad076b839	docs/projects.toml
+160	0	b24b19ed85525718e8da1f05fbed0dc080cad10b1d5dfb47bbc194e97a8c4587	docs/superpowers/plans/2026-12-24-barita-plan.md
+69	0	3a42bacd3ece9a336af1eba20ca3fe4ebbda223b4a3fd7387600614a6119c5f0	docs/superpowers/specs/2026-12-24-barita-design.md
+1	0	8bfd6d0a646fc0aec389d7293eeeea6f1ba7ee91dbe146cb8ba6428606990fdd	docs/version-history.tsv
+1	0	5cc3edb456f6a580e5837c98f07270eb69825820a25698261f9cd2aa459460c8	fluorita/Cargo.lock
+1	0	8d901e095220bcff4629a68c5523275706390aa3f6ea19571fe1b475c83955f3	grafita/Cargo.lock
+1	0	945c4dc0ae5aa68508f6c22f9f93e3773279af4f5e2b8daec196f23f44e85e6a	hematita/Cargo.lock
+67	84	3bd14874d79a3797320119425643b0ab9acbbe6ba5a1db86f5335b1c58b22f93	hematita/src/processes/table.rs
+1	0	4d0aa78efcaeebd46c594c3fcbfaba2237025f64d8b3b1e89d8f61c737450b48	magnetita/Cargo.lock
+2	0	a551f1626f45398fd2b60bbb37a321e910006dc1f5ba91596f6dcdab94c6e4d8	pirita/Cargo.lock
+1	0	d6be7f45c884f24c93ba04b3cee54811af2db3966d532017107f8b57c8447d5e	scripts/preflight-baseline.tsv
+3	2	3798085a09ff54e6fd5dd3f989e51208280264ddefb7b2ee03bdeeaa495b4921	scripts/session-checks.py
+1	0	d2655e6db9272a98720965f21246a94cbddb80d6e572669df2adea17f4a3fe4a	selenita/Cargo.lock
+1	0	83832aba3a1d3fc7d89b1e7d776886b95724bc20aea50d5ff1235333350073aa	siderita/Cargo.lock
+1	0	0868da386eb6b36d7dca9fd91b425722458e3958c7c3c942c7a6029ab85b967a	turmalina/Cargo.lock

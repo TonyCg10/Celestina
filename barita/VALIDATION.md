@@ -1,0 +1,70 @@
+# Author validation — Barita
+
+This queue contains no implementation work and never blocks `ROADMAP.md`.
+Rows are run after the author lands `BAR-1`.
+
+## VAL-BAR-1 — Each page against the command line
+
+- **Status:** pending
+- **Related implementation:** `BAR-1`, plan
+  `docs/superpowers/plans/2026-12-24-barita-plan.md`
+- **Requires:** the landed `barita` deployed, with the installed Calisto 0.3 running and `barita` deployed
+- **Procedure:** open each of the eight pages and run `calisto <area>` for the same area
+- **Pass condition:** each page lists what the command lists: same rows, same counts, times in the session's time zone
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-2 — Change, undo and reset a permission, with Flatseal in between
+
+- **Status:** pending
+- **Related implementation:** `BAR-1`, plan
+  `docs/superpowers/plans/2026-12-24-barita-plan.md`
+- **Requires:** the landed `barita` deployed, with Flatseal installed
+- **Procedure:** in Permisos, grant a permission to an application, undo it, grant it again and reset the application; between steps read the application in Flatseal, change one entry there, and come back to Barita
+- **Pass condition:** Flatseal shows each change Barita made; Barita shows the change made in Flatseal; undo and reset return the file as it was
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-3 — Remove a leftover and undo
+
+- **Status:** pending
+- **Related implementation:** `BAR-1`, plan
+  `docs/superpowers/plans/2026-12-24-barita-plan.md`
+- **Requires:** the landed `barita` deployed, an override of an uninstalled application exists
+- **Procedure:** in Permisos remove the entry under the group of uninstalled applications, then undo from the notice
+- **Pass condition:** the group has one entry fewer after the removal and the same count after the undo, and the file is back
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-4 — Calisto stopped, then started, with the window open
+
+- **Status:** pending
+- **Related implementation:** `BAR-1`, plan
+  `docs/superpowers/plans/2026-12-24-barita-plan.md`
+- **Requires:** the landed `barita` deployed
+- **Procedure:** with the window open on Permisos, stop `calisto-session`, wait, start it
+- **Pass condition:** the window says Calisto is not running without showing stale pages, and recovers by itself; a dialog open during the stop closes with the failure line and sends nothing again
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-5 — Keyboard only
+
+- **Status:** pending
+- **Related implementation:** `BAR-1`, plan
+  `docs/superpowers/plans/2026-12-24-barita-plan.md`
+- **Requires:** the landed `barita` deployed
+- **Procedure:** use the window with no pointer: side list, a table's titles, a toggle, a dialog, the notice's Undo
+- **Pass condition:** every control is reached with Tab and works with Enter or Space, Escape closes a dialog and returns the focus, and the focus is always visible
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-6 — Small window and scale 1.5
+
+- **Status:** pending
+- **Related implementation:** `BAR-1`, plan
+  `docs/superpowers/plans/2026-12-24-barita-plan.md`
+- **Requires:** the landed `barita` deployed
+- **Procedure:** shrink the window to its smallest size, then set the output scale to 1.5
+- **Pass condition:** the side list becomes a rail under 720 px, Permisos shows one page per application, and nothing is cut or overlaps
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

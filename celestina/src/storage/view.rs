@@ -736,6 +736,7 @@ impl StorageCore {
                 | UiEvent::EditorChanged(_)
                 | UiEvent::MiddleClick(_)
                 | UiEvent::Dropped { .. }
+                | UiEvent::NoticeAction(_)
                 | UiEvent::Pointer(..) => {}
             }
         }

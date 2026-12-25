@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 pub use celestina_app_kit::activation;
+pub use celestina_app_kit::table;
 mod app;
 mod appearance;
 pub mod controls;
@@ -60,7 +61,7 @@ pub use fields::Fields;
 pub use look::material_style;
 pub use menu::{MenuIcon, MenuItem, MenuItemKind};
 pub use motion::{Glide, Lit, Pose};
-pub use notice::{Notice, NoticeKind};
+pub use notice::{Notice, NoticeAction, NoticeKind};
 pub use scroll::{scroll_area, wheel_key, ScrollState};
 pub use secret::{secret_field, SecretInput};
 pub use surface::{ControlSurface, SurfaceLook};

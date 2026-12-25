@@ -1,0 +1,671 @@
+//! The live client: subscription threads with reconnection, per-area stores, and blocking
+//! `act`/`undo` calls (one connection per request, v2 first, v1 fallback = read-only).
+
+use std::collections::BTreeMap;
+use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::proto::{
+    Action, ActionKind, ActionResult, Area, AreaState, Change, ErrorCode, Hello, Item, Message,
+    Mode, ProtocolError, Request, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
+};
+use crate::socket::{CalistoConfig, ConnectError, Read, Wire, WireError};
+
+/// How the service is reachable and what it lets this client do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    /// No trusted socket: not installed, not started for this session, or refused by the checks.
+    Absent,
+    /// A trusted socket exists but nothing answers, or the connection was lost.
+    Stopped,
+    /// The kill switch is set.
+    Disabled,
+    /// Areas are served; actions are not (observe mode, or a service that speaks protocol 1 only).
+    ReadOnly,
+    Ready,
+    /// The service speaks no protocol version this client knows.
+    Incompatible,
+}
+
+/// One area as the client holds it. Items are sorted by key.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AreaView {
+    pub state: AreaState,
+    pub revision: u64,
+    pub items: Vec<Item>,
+}
+
+impl Default for AreaView {
+    fn default() -> Self {
+        AreaView {
+            state: AreaState::Unavailable,
+            revision: 0,
+            items: Vec::new(),
+        }
+    }
+}
+
+/// Why `act` or `undo` produced no [`ActionResult`]. The action was never sent twice.
+#[derive(Debug, thiserror::Error)]
+pub enum CallError {
+    #[error("Calisto is not reachable ({0:?})")]
+    Unreachable(Link),
+    #[error("the connection dropped before the answer; the change may or may not have happened")]
+    Dropped,
+    #[error("no answer in time")]
+    Timeout,
+    #[error("the service speaks protocol 1 only and serves no actions")]
+    ReadOnly,
+    #[error("no common protocol version")]
+    Incompatible,
+    #[error("the service answered {0:?}")]
+    Service(ProtocolError),
+    #[error("unexpected answer")]
+    Unexpected,
+    #[error("invalid request: {0}")]
+    Invalid(&'static str),
+    #[error("write failed: {0}")]
+    Write(io::Error),
+}
+
+/// What a page reads and acts through: the live [`Client`] or a [`crate::FakeSource`].
+pub trait Source: Send + Sync {
+    fn link(&self) -> Link;
+    /// The action kinds the service accepts (empty unless the link is [`Link::Ready`]).
+    fn actions(&self) -> Vec<ActionKind>;
+    fn area(&self, area: Area) -> AreaView;
+    /// # Errors
+    /// [`CallError`] when the service gave no result.
+    fn act(&self, actions: &[Action], dry_run: bool) -> Result<ActionResult, CallError>;
+    /// # Errors
+    /// [`CallError`] when the service gave no result.
+    fn undo(&self, id: &str) -> Result<ActionResult, CallError>;
+}
+
+/// Reconnection delay after `attempt` failures: 250 ms doubling, capped at 10 s.
+#[must_use]
+pub fn backoff(attempt: u32) -> Duration {
+    let base = Duration::from_millis(250);
+    let cap = Duration::from_secs(10);
+    base.saturating_mul(1u32.checked_shl(attempt).unwrap_or(u32::MAX))
+        .min(cap)
+}
+
+const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+const READ_SLICE: Duration = Duration::from_millis(500);
+const HELLO_REFRESH: Duration = Duration::from_secs(10);
+
+/// One area's items and revision.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AreaStore {
+    pub(crate) state: Option<AreaState>,
+    pub(crate) revision: u64,
+    pub(crate) items: BTreeMap<String, Item>,
+}
+
+impl AreaStore {
+    pub(crate) fn view(&self) -> AreaView {
+        AreaView {
+            state: self.state.clone().unwrap_or(AreaState::Unavailable),
+            revision: self.revision,
+            items: self.items.values().cloned().collect(),
+        }
+    }
+
+    /// Replaces the items; returns how many wire items did not have their area's shape.
+    pub(crate) fn snapshot(&mut self, area: Area, revision: u64, items: Vec<Value>) -> usize {
+        self.items.clear();
+        self.revision = revision;
+        self.state = Some(AreaState::Ready);
+        self.upsert_all(area, items)
+    }
+
+    pub(crate) fn changes(&mut self, area: Area, revision: u64, changes: Vec<Change>) -> usize {
+        self.revision = revision;
+        let mut dropped = 0;
+        for change in changes {
+            match change {
+                Change::Remove { key } => {
+                    self.items.remove(&key);
+                }
+                Change::Upsert { key, item } => match Item::decode(area, item) {
+                    Ok(item) => {
+                        self.items.insert(key, item);
+                    }
+                    Err(_) => dropped += 1,
+                },
+            }
+        }
+        dropped
+    }
+
+    pub(crate) fn lose(&mut self, state: AreaState, revision: Option<u64>) {
+        self.items.clear();
+        self.state = Some(state);
+        if let Some(revision) = revision {
+            self.revision = revision;
+        }
+    }
+
+    fn upsert_all(&mut self, area: Area, items: Vec<Value>) -> usize {
+        let mut dropped = 0;
+        for value in items {
+            match Item::decode(area, value) {
+                Ok(item) => {
+                    self.items.insert(item.key().to_owned(), item);
+                }
+                Err(_) => dropped += 1,
+            }
+        }
+        dropped
+    }
+}
+
+struct State {
+    link: Link,
+    reason: Option<String>,
+    actions: Vec<ActionKind>,
+    areas: BTreeMap<Area, AreaStore>,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    wake: Mutex<Box<dyn Fn() + Send>>,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn wake(&self) {
+        let wake = self.wake.lock().unwrap_or_else(PoisonError::into_inner);
+        (*wake)();
+    }
+
+    fn set_link(&self, link: Link, reason: Option<String>, actions: Vec<ActionKind>) {
+        let changed = {
+            let mut state = self.state();
+            let changed = state.link != link || state.reason != reason;
+            state.link = link;
+            state.reason = reason;
+            state.actions = actions;
+            changed
+        };
+        if changed {
+            self.wake();
+        }
+    }
+
+    fn lose_areas(&self, areas: &[Area]) {
+        let mut state = self.state();
+        for area in areas {
+            state
+                .areas
+                .entry(*area)
+                .or_default()
+                .lose(AreaState::Unavailable, None);
+        }
+    }
+}
+
+/// The live client. Dropping it stops its threads within a second.
+pub struct Client {
+    config: CalistoConfig,
+    shared: Arc<Shared>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Client {
+    /// Starts one subscription thread per eight areas (the protocol's `subscribe` bound). Each
+    /// reconnects on its own with [`backoff`]; `wake` runs after every change of link or data.
+    pub fn spawn(
+        config: CalistoConfig,
+        areas: &[Area],
+        wake: impl Fn() + Send + 'static,
+    ) -> Client {
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                link: Link::Absent,
+                reason: None,
+                actions: Vec::new(),
+                areas: BTreeMap::new(),
+            }),
+            wake: Mutex::new(Box::new(wake)),
+        });
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut distinct = areas.to_vec();
+        distinct.sort();
+        distinct.dedup();
+        let chunks: Vec<Vec<Area>> = if distinct.is_empty() {
+            vec![Vec::new()]
+        } else {
+            distinct
+                .chunks(MAX_SUBSCRIBE_AREAS)
+                .map(<[Area]>::to_vec)
+                .collect()
+        };
+        for chunk in chunks {
+            let worker = Worker {
+                config: config.clone(),
+                shared: Arc::clone(&shared),
+                stop: Arc::clone(&stop),
+                areas: chunk,
+            };
+            // A thread that cannot start leaves the link at `Absent`, which pages already handle.
+            let _ = std::thread::Builder::new()
+                .name("calisto-client".to_owned())
+                .spawn(move || worker.run());
+        }
+        Client {
+            config,
+            shared,
+            stop,
+        }
+    }
+
+    #[must_use]
+    pub fn link(&self) -> Link {
+        self.shared.state().link
+    }
+
+    /// Why the link is what it is, in English, for logs and diagnostics.
+    #[must_use]
+    pub fn link_reason(&self) -> Option<String> {
+        self.shared.state().reason.clone()
+    }
+
+    #[must_use]
+    pub fn actions(&self) -> Vec<ActionKind> {
+        self.shared.state().actions.clone()
+    }
+
+    #[must_use]
+    pub fn area(&self, area: Area) -> AreaView {
+        self.shared
+            .state()
+            .areas
+            .get(&area)
+            .map(AreaStore::view)
+            .unwrap_or_default()
+    }
+
+    /// One blocking `act` call on its own connection. Never resent.
+    ///
+    /// # Errors
+    /// [`CallError`] when no result came back.
+    pub fn act(&self, actions: &[Action], dry_run: bool) -> Result<ActionResult, CallError> {
+        if actions.is_empty() {
+            return Err(CallError::Invalid("no actions"));
+        }
+        if actions.len() > MAX_ACTIONS {
+            return Err(CallError::Invalid("more than 64 actions"));
+        }
+        self.call(&Request::Act {
+            dry_run,
+            actions: actions.to_vec(),
+        })
+    }
+
+    /// One blocking `undo` call on its own connection. Never resent.
+    ///
+    /// # Errors
+    /// [`CallError`] when no result came back.
+    pub fn undo(&self, id: &str) -> Result<ActionResult, CallError> {
+        self.call(&Request::Undo { id: id.to_owned() })
+    }
+
+    fn call(&self, request: &Request) -> Result<ActionResult, CallError> {
+        let mut wire = Wire::open(&self.config, CALL_TIMEOUT).map_err(|err| {
+            let (link, reason) = link_of(&err);
+            self.shared.set_link(link, Some(reason), Vec::new());
+            CallError::Unreachable(link)
+        })?;
+        wire.send(2, request).map_err(|err| match err {
+            WireError::RequestTooLarge => CallError::Invalid("request over 64 KiB"),
+            WireError::Io(err) => CallError::Write(err),
+            WireError::TooLong | WireError::Malformed(_) => {
+                CallError::Invalid("request cannot be written")
+            }
+        })?;
+        match wire.read() {
+            Ok(Read::Message(_, Message::Result(result))) => Ok(result),
+            Ok(Read::Message(_, Message::Error(err))) => Err(self.service_error(err)),
+            Ok(Read::Message(..)) | Err(WireError::Malformed(_) | WireError::TooLong) => {
+                Err(CallError::Unexpected)
+            }
+            Ok(Read::Pending) => Err(CallError::Timeout),
+            Ok(Read::Closed) | Err(WireError::Io(_) | WireError::RequestTooLarge) => {
+                Err(CallError::Dropped)
+            }
+        }
+    }
+
+    fn service_error(&self, err: ProtocolError) -> CallError {
+        if err.code != ErrorCode::IncompatibleVersion {
+            return CallError::Service(err);
+        }
+        if err.supported_versions.contains(&1) && !err.supported_versions.contains(&2) {
+            self.shared.set_link(
+                Link::ReadOnly,
+                Some("the service speaks protocol 1 only".to_owned()),
+                Vec::new(),
+            );
+            CallError::ReadOnly
+        } else {
+            self.shared.set_link(
+                Link::Incompatible,
+                Some(format!("service versions {:?}", err.supported_versions)),
+                Vec::new(),
+            );
+            CallError::Incompatible
+        }
+    }
+}
+
+impl Source for Client {
+    fn link(&self) -> Link {
+        Client::link(self)
+    }
+    fn actions(&self) -> Vec<ActionKind> {
+        Client::actions(self)
+    }
+    fn area(&self, area: Area) -> AreaView {
+        Client::area(self, area)
+    }
+    fn act(&self, actions: &[Action], dry_run: bool) -> Result<ActionResult, CallError> {
+        Client::act(self, actions, dry_run)
+    }
+    fn undo(&self, id: &str) -> Result<ActionResult, CallError> {
+        Client::undo(self, id)
+    }
+}
+
+/// The link a failed connection means, with the reason for the log.
+fn link_of(err: &ConnectError) -> (Link, String) {
+    let reason = err.to_string();
+    let link = match err {
+        ConnectError::Refused(io) if io.kind() != io::ErrorKind::NotFound => Link::Stopped,
+        _ => Link::Absent,
+    };
+    (link, reason)
+}
+
+enum Fail {
+    Connect(ConnectError),
+    Dropped(String),
+    Incompatible(Vec<u32>),
+    Protocol(ProtocolError),
+}
+
+enum HelloReply {
+    Hello(Hello),
+    Incompatible(Vec<u32>),
+}
+
+struct Worker {
+    config: CalistoConfig,
+    shared: Arc<Shared>,
+    stop: Arc<AtomicBool>,
+    areas: Vec<Area>,
+}
+
+impl Worker {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    fn run(self) {
+        let mut attempt = 0;
+        while !self.stopped() {
+            if self.session(&mut attempt).is_err() || self.stopped() {
+                self.nap(backoff(attempt));
+                attempt = attempt.saturating_add(1);
+            }
+        }
+    }
+
+    fn nap(&self, total: Duration) {
+        let deadline = Instant::now() + total;
+        while !self.stopped() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            std::thread::sleep(left.min(Duration::from_millis(50)));
+        }
+    }
+
+    /// One connection's life: hello, subscribe, read until it ends. `Err` means "wait and retry".
+    fn session(&self, attempt: &mut u32) -> Result<(), ()> {
+        let (version, hello) = match self.negotiate() {
+            Ok(found) => found,
+            Err(fail) => {
+                self.fail(&fail);
+                return Err(());
+            }
+        };
+        let link = link_for(version, &hello.mode);
+        let actions = if link == Link::Ready {
+            hello.actions.clone()
+        } else {
+            Vec::new()
+        };
+        self.shared.set_link(link, None, actions);
+        self.apply_hello_states(&hello);
+        if link == Link::Disabled {
+            return Err(());
+        }
+        let wanted: Vec<Area> = self
+            .areas
+            .iter()
+            .copied()
+            .filter(|area| area.min_version() <= version)
+            .filter(|area| {
+                hello
+                    .status(*area)
+                    .is_none_or(|s| s.state != AreaState::Disabled)
+            })
+            .collect();
+        if wanted.is_empty() {
+            return Err(());
+        }
+        let mut wire =
+            Wire::open(&self.config, READ_SLICE).map_err(|err| self.fail(&Fail::Connect(err)))?;
+        wire.send(
+            version,
+            &Request::Subscribe {
+                areas: wanted.clone(),
+            },
+        )
+        .map_err(|err| self.fail(&Fail::Dropped(err.to_string())))?;
+        let mut last_hello = Instant::now();
+        loop {
+            if self.stopped() {
+                return Ok(());
+            }
+            match wire.read() {
+                Ok(Read::Message(_, message)) => {
+                    if let Message::Error(err) = message {
+                        self.fail(&Fail::Protocol(err));
+                        return Err(());
+                    }
+                    if self.apply(&wanted, message) {
+                        *attempt = 0;
+                    }
+                }
+                Ok(Read::Pending) => {
+                    if last_hello.elapsed() >= HELLO_REFRESH {
+                        last_hello = Instant::now();
+                        self.refresh_link(version);
+                    }
+                }
+                Ok(Read::Closed) => {
+                    self.fail(&Fail::Dropped(
+                        "the service closed the connection".to_owned(),
+                    ));
+                    return Err(());
+                }
+                Err(err) => {
+                    self.fail(&Fail::Dropped(err.to_string()));
+                    return Err(());
+                }
+            }
+        }
+    }
+
+    fn refresh_link(&self, version: u32) {
+        if let Ok(HelloReply::Hello(hello)) = self.hello_at(version) {
+            let link = link_for(version, &hello.mode);
+            let actions = if link == Link::Ready {
+                hello.actions
+            } else {
+                Vec::new()
+            };
+            self.shared.set_link(link, None, actions);
+        }
+    }
+
+    fn negotiate(&self) -> Result<(u32, Hello), Fail> {
+        match self.hello_at(2)? {
+            HelloReply::Hello(hello) => Ok((2, hello)),
+            HelloReply::Incompatible(versions) if versions.contains(&1) => {
+                match self.hello_at(1)? {
+                    HelloReply::Hello(hello) => Ok((1, hello)),
+                    HelloReply::Incompatible(versions) => Err(Fail::Incompatible(versions)),
+                }
+            }
+            HelloReply::Incompatible(versions) => Err(Fail::Incompatible(versions)),
+        }
+    }
+
+    fn hello_at(&self, version: u32) -> Result<HelloReply, Fail> {
+        let mut wire = Wire::open(&self.config, HELLO_TIMEOUT).map_err(Fail::Connect)?;
+        wire.send(version, &Request::Hello)
+            .map_err(|err| Fail::Dropped(err.to_string()))?;
+        match wire.read() {
+            Ok(Read::Message(_, Message::Hello(hello))) => Ok(HelloReply::Hello(hello)),
+            Ok(Read::Message(_, Message::Error(err)))
+                if err.code == ErrorCode::IncompatibleVersion =>
+            {
+                Ok(HelloReply::Incompatible(err.supported_versions))
+            }
+            Ok(Read::Message(_, Message::Error(err))) => Err(Fail::Protocol(err)),
+            Ok(Read::Message(..)) => Err(Fail::Dropped(
+                "the answer to hello was not a hello".to_owned(),
+            )),
+            Ok(Read::Pending) => Err(Fail::Dropped("no answer to hello in time".to_owned())),
+            Ok(Read::Closed) => Err(Fail::Dropped(
+                "the service closed the connection".to_owned(),
+            )),
+            Err(err) => Err(Fail::Dropped(err.to_string())),
+        }
+    }
+
+    fn apply_hello_states(&self, hello: &Hello) {
+        let mut state = self.shared.state();
+        for area in &self.areas {
+            if let Some(status) = hello.status(*area) {
+                let store = state.areas.entry(*area).or_default();
+                if status.state != AreaState::Ready {
+                    store.lose(status.state.clone(), None);
+                } else if store.state.is_none() {
+                    store.state = Some(AreaState::Starting);
+                }
+            }
+        }
+    }
+
+    /// Applies one message; returns true when it carried data.
+    fn apply(&self, wanted: &[Area], message: Message) -> bool {
+        let mut touched = true;
+        {
+            let mut state = self.shared.state();
+            match message {
+                Message::Snapshot {
+                    area,
+                    revision,
+                    items,
+                    ..
+                } if wanted.contains(&area) => {
+                    let dropped = state
+                        .areas
+                        .entry(area)
+                        .or_default()
+                        .snapshot(area, revision, items);
+                    note_dropped(area, dropped);
+                }
+                Message::Changes {
+                    area,
+                    revision,
+                    changes,
+                } if wanted.contains(&area) => {
+                    let dropped = state
+                        .areas
+                        .entry(area)
+                        .or_default()
+                        .changes(area, revision, changes);
+                    note_dropped(area, dropped);
+                }
+                Message::Unavailable { area, revision, .. } if wanted.contains(&area) => {
+                    state
+                        .areas
+                        .entry(area)
+                        .or_default()
+                        .lose(AreaState::Unavailable, Some(revision));
+                }
+                _ => touched = false,
+            }
+        }
+        if touched {
+            self.shared.wake();
+        }
+        touched
+    }
+
+    fn fail(&self, fail: &Fail) {
+        let (link, reason) = match fail {
+            Fail::Connect(err) => link_of(err),
+            Fail::Dropped(reason) => (Link::Stopped, reason.clone()),
+            Fail::Incompatible(versions) => {
+                (Link::Incompatible, format!("service versions {versions:?}"))
+            }
+            Fail::Protocol(err) => (
+                Link::Stopped,
+                format!("service error {:?}: {}", err.code, err.message),
+            ),
+        };
+        eprintln!("calisto-client: link {link:?}: {reason}");
+        self.shared.lose_areas(&self.areas);
+        self.shared.set_link(link, Some(reason), Vec::new());
+        self.shared.wake();
+    }
+}
+
+fn link_for(version: u32, mode: &Mode) -> Link {
+    match mode {
+        Mode::Disabled => Link::Disabled,
+        Mode::Manage if version >= 2 => Link::Ready,
+        _ => Link::ReadOnly,
+    }
+}
+
+fn note_dropped(area: Area, dropped: usize) {
+    if dropped > 0 {
+        eprintln!(
+            "calisto-client: dropped {dropped} malformed item(s) of {}",
+            area.name()
+        );
+    }
+}

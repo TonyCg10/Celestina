@@ -1,0 +1,995 @@
+//! An in-memory Calisto for previews and tests: fixtures or the approved preview data, with
+//! `act`/`undo` applied to the Flatpak, portal and drift items and a journal that can be undone.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+
+use crate::client::{AreaStore, AreaView, CallError, Link, Source};
+use crate::preview;
+use crate::proto::{
+    decode_message, Action, ActionKind, ActionResult, AppKind, AppRef, Area, AreaState, Bus,
+    BusEntry, BusPolicy, ContextEntry, DriftItem, Effect, EntryMode, EntryState, EnvEntry,
+    FlatpakItem, Item, JournalItem, JournalState, JournalSummary, Message, Origin, PermSource,
+    Permission, PermissionItem, Reason, ResultStatus, SetBy, Warning, MAX_ACTIONS,
+};
+
+const MAX_TEXT: usize = 256;
+const MAX_ENV_VALUE: usize = 1024;
+const UNDOABLE_RECORDS: usize = 256;
+
+/// Flatpak override path shown in effects; the fake never writes it.
+const OVERRIDE_DIR: &str = "/home/user/.local/share/flatpak/overrides";
+
+/// The first snapshot of `area` in a JSON-lines fixture.
+pub(crate) fn first_snapshot(text: &str) -> Option<(u64, Vec<Value>)> {
+    text.lines()
+        .find_map(|line| match decode_message(line.as_bytes()) {
+            Ok((
+                _,
+                Message::Snapshot {
+                    revision, items, ..
+                },
+            )) => Some((revision, items)),
+            _ => None,
+        })
+}
+
+pub(crate) fn store_from(area: Area, text: &str) -> AreaStore {
+    let mut store = AreaStore::default();
+    match first_snapshot(text) {
+        Some((revision, items)) => {
+            store.snapshot(area, revision, items);
+        }
+        None => store.lose(AreaState::Unavailable, None),
+    }
+    store
+}
+
+type Snap = (Area, String, Option<Item>);
+
+struct Record {
+    id: String,
+    at: String,
+    summary: Vec<JournalSummary>,
+    before: Vec<Snap>,
+    after: Vec<Snap>,
+    state: JournalState,
+}
+
+struct FakeState {
+    link: Link,
+    areas: BTreeMap<Area, AreaStore>,
+    base_journal: Vec<JournalItem>,
+    records: Vec<Record>,
+    next_id: u32,
+}
+
+/// A [`Source`] with no socket. Areas not given data read as `unavailable`.
+pub struct FakeSource {
+    state: Mutex<FakeState>,
+}
+
+impl FakeSource {
+    /// The v1 and v2 fixtures of Calisto's E1 commit: first snapshot of every area.
+    #[must_use]
+    pub fn from_fixtures() -> FakeSource {
+        let files = [
+            (
+                Area::Overview,
+                include_str!("../fixtures/v1/overview.jsonl"),
+            ),
+            (
+                Area::Vulnerabilities,
+                include_str!("../fixtures/v1/vulnerabilities.jsonl"),
+            ),
+            (Area::Sensors, include_str!("../fixtures/v1/sensors.jsonl")),
+            (
+                Area::Permissions,
+                include_str!("../fixtures/v1/permissions.jsonl"),
+            ),
+            (Area::Reviews, include_str!("../fixtures/v1/reviews.jsonl")),
+            (
+                Area::Listeners,
+                include_str!("../fixtures/v1/listeners.jsonl"),
+            ),
+            (
+                Area::Services,
+                include_str!("../fixtures/v1/services.jsonl"),
+            ),
+            (Area::Drift, include_str!("../fixtures/v1/drift.jsonl")),
+            (Area::Flatpak, include_str!("../fixtures/v2/flatpak.jsonl")),
+            (Area::Journal, include_str!("../fixtures/v2/journal.jsonl")),
+        ];
+        let areas = files
+            .into_iter()
+            .map(|(area, text)| (area, store_from(area, text)))
+            .collect();
+        FakeSource::with_areas(areas)
+    }
+
+    /// The data of the approved Barita preview: 22 vulnerabilities, 3 drift items, 29 portal
+    /// permissions without an app, 7 leftover overrides, the Lutris override and so on.
+    #[must_use]
+    pub fn preview() -> FakeSource {
+        FakeSource::with_areas(preview::build())
+    }
+
+    fn with_areas(mut areas: BTreeMap<Area, AreaStore>) -> FakeSource {
+        let base_journal: Vec<JournalItem> = areas
+            .get(&Area::Journal)
+            .map(|store| {
+                store
+                    .items
+                    .values()
+                    .filter_map(|item| match item {
+                        Item::Journal(item) => Some(item.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let next_id = base_journal
+            .iter()
+            .filter_map(|item| item.key.strip_prefix("j-")?.parse::<u32>().ok())
+            .max()
+            .map_or(1, |n| n + 1);
+        areas.entry(Area::Journal).or_insert_with(|| {
+            let mut store = AreaStore::default();
+            store.snapshot(Area::Journal, 1, Vec::new());
+            store
+        });
+        FakeSource {
+            state: Mutex::new(FakeState {
+                link: Link::Ready,
+                areas,
+                base_journal,
+                records: Vec::new(),
+                next_id,
+            }),
+        }
+    }
+
+    /// The same source with another link, to see how a page reads when actions are off.
+    #[must_use]
+    pub fn with_link(self, link: Link) -> FakeSource {
+        self.lock().link = link;
+        self
+    }
+
+    fn lock(&self) -> MutexGuard<'_, FakeState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Source for FakeSource {
+    fn link(&self) -> Link {
+        self.lock().link
+    }
+
+    fn actions(&self) -> Vec<ActionKind> {
+        if self.lock().link == Link::Ready {
+            vec![
+                ActionKind::FlatpakEntry,
+                ActionKind::FlatpakBus,
+                ActionKind::FlatpakEnv,
+                ActionKind::FlatpakReset,
+                ActionKind::PortalSet,
+                ActionKind::PortalDelete,
+                ActionKind::DriftAck,
+            ]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn area(&self, area: Area) -> AreaView {
+        self.lock()
+            .areas
+            .get(&area)
+            .map(AreaStore::view)
+            .unwrap_or_default()
+    }
+
+    fn act(&self, actions: &[Action], dry_run: bool) -> Result<ActionResult, CallError> {
+        if actions.is_empty() {
+            return Err(CallError::Invalid("no actions"));
+        }
+        if actions.len() > MAX_ACTIONS {
+            return Err(CallError::Invalid("more than 64 actions"));
+        }
+        let mut state = self.lock();
+        if state.link != Link::Ready {
+            return Ok(refusal(Reason::Disabled, dry_run));
+        }
+        let mut work = Work::take(&state);
+        let before = work.clone();
+        let mut warnings = Vec::new();
+        for action in actions {
+            if work.apply(action).is_err() {
+                return Ok(refusal(Reason::InvalidTarget, dry_run));
+            }
+            if is_broad_grant(action) && !warnings.contains(&Warning::Broad) {
+                warnings.push(Warning::Broad);
+            }
+        }
+        let (snaps_before, snaps_after) = before.diff(&work);
+        if snaps_before.is_empty() {
+            return Ok(done(
+                ResultStatus::Already,
+                dry_run,
+                None,
+                Vec::new(),
+                Vec::new(),
+            ));
+        }
+        let effects = effects_of(&snaps_before, &snaps_after);
+        if dry_run {
+            return Ok(done(ResultStatus::Applied, true, None, warnings, effects));
+        }
+        work.put(&mut state);
+        let id = state.record(summary_of(actions), snaps_before, snaps_after);
+        Ok(done(
+            ResultStatus::Applied,
+            false,
+            Some(id),
+            warnings,
+            effects,
+        ))
+    }
+
+    fn undo(&self, id: &str) -> Result<ActionResult, CallError> {
+        let mut state = self.lock();
+        if state.link != Link::Ready {
+            return Ok(refusal(Reason::Disabled, false));
+        }
+        let Some(index) = state.records.iter().position(|record| record.id == id) else {
+            return Ok(refusal(Reason::InvalidTarget, false));
+        };
+        let (before, after, summary) = {
+            let record = &state.records[index];
+            (
+                record.before.clone(),
+                record.after.clone(),
+                record.summary.clone(),
+            )
+        };
+        if state.records[index].state == JournalState::Undone || state.holds(&before) {
+            return Ok(done(
+                ResultStatus::Already,
+                false,
+                None,
+                Vec::new(),
+                Vec::new(),
+            ));
+        }
+        if !state.holds(&after) {
+            return Ok(refusal(Reason::ChangedSince, false));
+        }
+        let effects = effects_of(&after, &before);
+        state.restore(&before);
+        state.records[index].state = JournalState::Undone;
+        let new_id = state.record(summary, after, before);
+        Ok(done(
+            ResultStatus::Applied,
+            false,
+            Some(new_id),
+            Vec::new(),
+            effects,
+        ))
+    }
+}
+
+fn refusal(reason: Reason, dry_run: bool) -> ActionResult {
+    ActionResult {
+        status: ResultStatus::Refused,
+        dry_run,
+        undo_id: None,
+        reason: Some(reason),
+        warnings: Vec::new(),
+        effects: Vec::new(),
+    }
+}
+
+fn done(
+    status: ResultStatus,
+    dry_run: bool,
+    undo_id: Option<String>,
+    warnings: Vec<Warning>,
+    effects: Vec<Effect>,
+) -> ActionResult {
+    ActionResult {
+        status,
+        dry_run,
+        undo_id,
+        reason: None,
+        warnings,
+        effects,
+    }
+}
+
+impl FakeState {
+    fn record(
+        &mut self,
+        summary: Vec<JournalSummary>,
+        before: Vec<Snap>,
+        after: Vec<Snap>,
+    ) -> String {
+        let id = format!("j-{:06}", self.next_id);
+        self.next_id += 1;
+        self.records.push(Record {
+            id: id.clone(),
+            at: now_rfc3339(),
+            summary,
+            before,
+            after,
+            state: JournalState::Applied,
+        });
+        self.refresh_journal();
+        id
+    }
+
+    fn refresh_journal(&mut self) {
+        let newest = self.records.len().saturating_sub(UNDOABLE_RECORDS);
+        let mut items: Vec<Value> = self
+            .base_journal
+            .iter()
+            .filter_map(|item| serde_json::to_value(item).ok())
+            .collect();
+        items.extend(self.records.iter().enumerate().filter_map(|(i, record)| {
+            let item = JournalItem {
+                key: record.id.clone(),
+                at: record.at.clone(),
+                summary: record.summary.clone(),
+                state: record.state.clone(),
+                undoable: record.state == JournalState::Applied && i >= newest,
+            };
+            serde_json::to_value(item).ok()
+        }));
+        let store = self.areas.entry(Area::Journal).or_default();
+        let revision = store.revision + 1;
+        store.snapshot(Area::Journal, revision, items);
+    }
+
+    fn holds(&self, snaps: &[Snap]) -> bool {
+        snaps.iter().all(|(area, key, item)| {
+            self.areas.get(area).and_then(|s| s.items.get(key)) == item.as_ref()
+        })
+    }
+
+    fn restore(&mut self, snaps: &[Snap]) {
+        for (area, key, item) in snaps {
+            let store = self.areas.entry(*area).or_default();
+            match item {
+                Some(item) => store.items.insert(key.clone(), item.clone()),
+                None => store.items.remove(key),
+            };
+            store.revision += 1;
+        }
+    }
+}
+
+/// The three areas an action can change, typed.
+#[derive(Clone)]
+struct Work {
+    flatpak: BTreeMap<String, FlatpakItem>,
+    perms: BTreeMap<String, PermissionItem>,
+    drift: BTreeMap<String, DriftItem>,
+}
+
+impl Work {
+    fn take(state: &FakeState) -> Work {
+        let mut work = Work {
+            flatpak: BTreeMap::new(),
+            perms: BTreeMap::new(),
+            drift: BTreeMap::new(),
+        };
+        for store in state.areas.values() {
+            for item in store.items.values() {
+                match item {
+                    Item::Flatpak(i) => {
+                        work.flatpak.insert(i.key.clone(), i.clone());
+                    }
+                    Item::Permission(i) => {
+                        work.perms.insert(i.key.clone(), i.clone());
+                    }
+                    Item::Drift(i) => {
+                        work.drift.insert(i.key.clone(), i.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        work
+    }
+
+    /// Writes the three maps back into their stores.
+    fn put(self, state: &mut FakeState) {
+        replace(
+            state,
+            Area::Flatpak,
+            self.flatpak.into_values().map(Item::Flatpak).collect(),
+        );
+        replace(
+            state,
+            Area::Permissions,
+            self.perms.into_values().map(Item::Permission).collect(),
+        );
+        replace(
+            state,
+            Area::Drift,
+            self.drift.into_values().map(Item::Drift).collect(),
+        );
+    }
+
+    /// The keys that differ between `self` and `other`, as before and after snapshots.
+    fn diff(&self, other: &Work) -> (Vec<Snap>, Vec<Snap>) {
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        diff_map(
+            Area::Flatpak,
+            &self.flatpak,
+            &other.flatpak,
+            Item::Flatpak,
+            &mut before,
+            &mut after,
+        );
+        diff_map(
+            Area::Permissions,
+            &self.perms,
+            &other.perms,
+            Item::Permission,
+            &mut before,
+            &mut after,
+        );
+        diff_map(
+            Area::Drift,
+            &self.drift,
+            &other.drift,
+            Item::Drift,
+            &mut before,
+            &mut after,
+        );
+        (before, after)
+    }
+
+    fn apply(&mut self, action: &Action) -> Result<(), ()> {
+        match action {
+            Action::FlatpakEntry {
+                app,
+                permission,
+                entry,
+                mode,
+                state,
+            } => {
+                check_text(app)?;
+                check_name(entry)?;
+                if *permission == Permission::Persistent && *state == EntryState::Deny {
+                    return Err(());
+                }
+                let item = self.override_of(app);
+                set_entry(
+                    item,
+                    permission,
+                    entry,
+                    mode.as_ref(),
+                    state,
+                    app == "global",
+                );
+                self.settle(app);
+            }
+            Action::FlatpakBus {
+                app,
+                bus,
+                name,
+                policy,
+            } => {
+                check_text(app)?;
+                check_name(name)?;
+                let item = self.override_of(app);
+                set_bus(item, bus, name, policy);
+                self.settle(app);
+            }
+            Action::FlatpakEnv { app, name, value } => {
+                check_text(app)?;
+                check_name(name)?;
+                if let Some(value) = value {
+                    check_env_value(value)?;
+                }
+                let item = self.override_of(app);
+                set_env(item, name, value.as_deref());
+                self.settle(app);
+            }
+            Action::FlatpakReset { app } => {
+                check_text(app)?;
+                if let Some(item) = self.flatpak.get_mut(app) {
+                    reset(item);
+                }
+                self.settle(app);
+            }
+            Action::PortalSet {
+                table,
+                id,
+                app,
+                value,
+            } => {
+                check_value(table)?;
+                check_value(id)?;
+                check_value(app)?;
+                for word in value {
+                    check_value(word)?;
+                }
+                let key = portal_key(table, id, app);
+                let name = self
+                    .flatpak
+                    .get(app)
+                    .map_or_else(|| app.clone(), |item| item.app.name.clone());
+                let item = self
+                    .perms
+                    .entry(key.clone())
+                    .or_insert_with(|| PermissionItem {
+                        key,
+                        app: AppRef {
+                            kind: if app.is_empty() {
+                                AppKind::Unknown
+                            } else {
+                                AppKind::Flatpak
+                            },
+                            id: app.clone(),
+                            name,
+                            exe: None,
+                            unit: None,
+                            package: None,
+                        },
+                        source: PermSource::Portal,
+                        permission: table.clone(),
+                        value: Vec::new(),
+                        value_more: 0,
+                        set_by: SetBy::User,
+                        broad: false,
+                        installed: !app.is_empty(),
+                    });
+                item.value.clone_from(value);
+                item.set_by = SetBy::User;
+            }
+            Action::PortalDelete { table, id, app } => {
+                check_value(table)?;
+                check_value(id)?;
+                check_value(app)?;
+                let prefix = format!("portal:{table}:{id}:");
+                self.perms.retain(|key, _| {
+                    let hit = if app.is_empty() {
+                        key.starts_with(&prefix)
+                    } else {
+                        *key == portal_key(table, id, app)
+                    };
+                    !hit
+                });
+            }
+            Action::DriftAck { key } => {
+                if self.drift.remove(key).is_none() {
+                    return Err(());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The override item of `app`, created as a leftover when none exists.
+    fn override_of(&mut self, app: &str) -> &mut FlatpakItem {
+        self.flatpak
+            .entry(app.to_owned())
+            .or_insert_with(|| FlatpakItem {
+                key: app.to_owned(),
+                app: AppRef {
+                    kind: if app == "global" {
+                        AppKind::Unknown
+                    } else {
+                        AppKind::Flatpak
+                    },
+                    id: app.to_owned(),
+                    name: app.to_owned(),
+                    exe: None,
+                    unit: None,
+                    package: None,
+                },
+                installed: false,
+                version: None,
+                runtime: None,
+                has_override: false,
+                context: Vec::new(),
+                bus: Vec::new(),
+                env: Vec::new(),
+                raw: None,
+                raw_truncated: false,
+            })
+    }
+
+    /// Recomputes `has_override` and `raw`; a leftover with no override left disappears.
+    fn settle(&mut self, app: &str) {
+        let Some(item) = self.flatpak.get_mut(app) else {
+            return;
+        };
+        refresh(item);
+        if !item.installed && !item.has_override {
+            self.flatpak.remove(app);
+        }
+    }
+}
+
+fn replace(state: &mut FakeState, area: Area, items: Vec<Item>) {
+    let store = state.areas.entry(area).or_default();
+    store.items = items
+        .into_iter()
+        .map(|item| (item.key().to_owned(), item))
+        .collect();
+    store.revision += 1;
+    store.state = Some(AreaState::Ready);
+}
+
+fn diff_map<T: PartialEq + Clone>(
+    area: Area,
+    old: &BTreeMap<String, T>,
+    new: &BTreeMap<String, T>,
+    wrap: fn(T) -> Item,
+    before: &mut Vec<Snap>,
+    after: &mut Vec<Snap>,
+) {
+    let keys: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for key in keys {
+        let (a, b) = (old.get(key), new.get(key));
+        if a != b {
+            before.push((area, key.clone(), a.cloned().map(wrap)));
+            after.push((area, key.clone(), b.cloned().map(wrap)));
+        }
+    }
+}
+
+fn effects_of(before: &[Snap], after: &[Snap]) -> Vec<Effect> {
+    before
+        .iter()
+        .zip(after)
+        .filter_map(|((area, key, old), (_, _, new))| match area {
+            Area::Flatpak => Some(Effect::FlatpakOverride {
+                app: key.clone(),
+                path: format!("{OVERRIDE_DIR}/{key}"),
+                before: raw_of(old.as_ref()),
+                after: raw_of(new.as_ref()),
+            }),
+            Area::Permissions => {
+                let value = |item: Option<&Item>| match item {
+                    Some(Item::Permission(p)) => Some(p.value.clone()),
+                    _ => None,
+                };
+                let sample = new.as_ref().or(old.as_ref());
+                let Some(Item::Permission(p)) = sample else {
+                    return None;
+                };
+                let mut parts = key.splitn(4, ':');
+                let (_, table, id) = (
+                    parts.next(),
+                    parts.next().unwrap_or_default(),
+                    parts.next().unwrap_or_default(),
+                );
+                Some(Effect::Portal {
+                    table: table.to_owned(),
+                    id: id.to_owned(),
+                    app: p.app.id.clone(),
+                    before: value(old.as_ref()),
+                    after: value(new.as_ref()),
+                })
+            }
+            Area::Drift => Some(Effect::Drift { key: key.clone() }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn raw_of(item: Option<&Item>) -> Option<String> {
+    match item {
+        Some(Item::Flatpak(item)) => item.raw.clone(),
+        _ => None,
+    }
+}
+
+fn summary_of(actions: &[Action]) -> Vec<JournalSummary> {
+    actions
+        .iter()
+        .map(|action| JournalSummary {
+            kind: action.kind(),
+            app: match action {
+                Action::FlatpakEntry { app, .. }
+                | Action::FlatpakBus { app, .. }
+                | Action::FlatpakEnv { app, .. }
+                | Action::FlatpakReset { app }
+                | Action::PortalSet { app, .. }
+                | Action::PortalDelete { app, .. } => Some(app.clone()),
+                Action::DriftAck { .. } => None,
+            },
+        })
+        .collect()
+}
+
+fn portal_key(table: &str, id: &str, app: &str) -> String {
+    format!("portal:{table}:{id}:{app}")
+}
+
+fn check_text(text: &str) -> Result<(), ()> {
+    if text.is_empty() {
+        return Err(());
+    }
+    check_value(text)
+}
+
+/// Entry, bus and variable names: no backslash on top of the value rules.
+fn check_name(text: &str) -> Result<(), ()> {
+    if text.contains('\\') {
+        return Err(());
+    }
+    check_text(text)
+}
+
+/// An environment value may hold `;` and runs to 1024 bytes.
+fn check_env_value(text: &str) -> Result<(), ()> {
+    if text.len() > MAX_ENV_VALUE || text.contains('\\') || text.chars().any(char::is_control) {
+        return Err(());
+    }
+    Ok(())
+}
+
+fn check_value(text: &str) -> Result<(), ()> {
+    if text.len() > MAX_TEXT || text.contains(';') || text.chars().any(char::is_control) {
+        return Err(());
+    }
+    Ok(())
+}
+
+/// Entries DESIGN.md section 6.4 calls broad.
+#[must_use]
+pub fn is_broad_entry(permission: &Permission, entry: &str) -> bool {
+    match permission {
+        Permission::Filesystems => matches!(entry, "host" | "home"),
+        Permission::Devices => entry == "all",
+        Permission::Sockets => matches!(entry, "x11" | "session-bus" | "system-bus"),
+        _ => false,
+    }
+}
+
+fn is_broad_grant(action: &Action) -> bool {
+    matches!(action, Action::FlatpakEntry { permission, entry, state: EntryState::Grant, .. } if is_broad_entry(permission, entry))
+}
+
+fn set_entry(
+    item: &mut FlatpakItem,
+    permission: &Permission,
+    entry: &str,
+    mode: Option<&EntryMode>,
+    state: &EntryState,
+    global: bool,
+) {
+    let position = item
+        .context
+        .iter()
+        .position(|e| e.permission == *permission && e.entry == entry);
+    let broad = is_broad_entry(permission, entry);
+    match (state, position) {
+        (EntryState::Grant, Some(i)) => {
+            let current = &mut item.context[i];
+            if !current.on || mode.is_some_and(|m| current.mode.as_ref() != Some(m)) {
+                current.on = true;
+                current.origin = Origin::User;
+                if mode.is_some() {
+                    current.mode = mode.cloned();
+                }
+                current.broad = broad;
+            }
+        }
+        (EntryState::Grant, None) => item.context.push(ContextEntry {
+            permission: permission.clone(),
+            entry: entry.to_owned(),
+            mode: mode.cloned(),
+            on: true,
+            declared: false,
+            origin: Origin::User,
+            broad,
+        }),
+        (EntryState::Deny, Some(i)) => {
+            let current = &mut item.context[i];
+            if current.on && (current.declared || global) {
+                current.on = false;
+                current.origin = Origin::User;
+                current.broad = false;
+            } else if current.on {
+                item.context.remove(i);
+            }
+        }
+        (EntryState::Deny, None) if global => item.context.push(ContextEntry {
+            permission: permission.clone(),
+            entry: entry.to_owned(),
+            mode: None,
+            on: false,
+            declared: false,
+            origin: Origin::User,
+            broad: false,
+        }),
+        (EntryState::Default, Some(i)) => {
+            let current = &mut item.context[i];
+            if current.origin == Origin::User {
+                if current.declared {
+                    current.on = true;
+                    current.origin = Origin::App;
+                    current.broad = broad;
+                } else {
+                    item.context.remove(i);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn set_bus(item: &mut FlatpakItem, bus: &Bus, name: &str, policy: &BusPolicy) {
+    let position = item
+        .bus
+        .iter()
+        .position(|e| e.bus == *bus && e.name == name);
+    match (policy, position) {
+        (BusPolicy::Default, Some(i)) => {
+            if item.bus[i].origin == Origin::User {
+                item.bus.remove(i);
+            }
+        }
+        (BusPolicy::Default, None) => {}
+        (policy, Some(i)) => {
+            if item.bus[i].policy != *policy {
+                item.bus[i].policy = policy.clone();
+                item.bus[i].origin = Origin::User;
+                item.bus[i].broad = bus_is_broad(name, policy);
+            }
+        }
+        (policy, None) => item.bus.push(BusEntry {
+            bus: bus.clone(),
+            name: name.to_owned(),
+            policy: policy.clone(),
+            origin: Origin::User,
+            broad: bus_is_broad(name, policy),
+        }),
+    }
+}
+
+fn bus_is_broad(name: &str, policy: &BusPolicy) -> bool {
+    name == "org.freedesktop.Flatpak" && matches!(policy, BusPolicy::Talk | BusPolicy::Own)
+}
+
+fn set_env(item: &mut FlatpakItem, name: &str, value: Option<&str>) {
+    let position = item.env.iter().position(|e| e.name == name);
+    match (value, position) {
+        (Some(value), Some(i)) => {
+            if item.env[i].value != value {
+                item.env[i].value = value.to_owned();
+                item.env[i].origin = Origin::User;
+            }
+        }
+        (Some(value), None) => item.env.push(EnvEntry {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            origin: Origin::User,
+        }),
+        (None, Some(i)) => {
+            if item.env[i].origin == Origin::User {
+                item.env.remove(i);
+            }
+        }
+        (None, None) => {}
+    }
+}
+
+fn reset(item: &mut FlatpakItem) {
+    item.context
+        .retain(|e| e.origin != Origin::User || e.declared);
+    for entry in &mut item.context {
+        if entry.origin == Origin::User {
+            entry.on = true;
+            entry.origin = Origin::App;
+            entry.broad = is_broad_entry(&entry.permission, &entry.entry);
+        }
+    }
+    item.bus.retain(|e| e.origin != Origin::User);
+    item.env.retain(|e| e.origin != Origin::User);
+}
+
+pub(crate) fn refresh(item: &mut FlatpakItem) {
+    item.has_override = item.context.iter().any(|e| e.origin == Origin::User)
+        || item.bus.iter().any(|e| e.origin == Origin::User)
+        || item.env.iter().any(|e| e.origin == Origin::User);
+    item.raw = render_override(item);
+}
+
+/// The override file the item's own (`user`) entries make, as flatpak writes it.
+fn render_override(item: &FlatpakItem) -> Option<String> {
+    let mut sections = Vec::new();
+    let mut context = String::new();
+    for permission in [
+        Permission::Shared,
+        Permission::Sockets,
+        Permission::Devices,
+        Permission::Features,
+        Permission::Filesystems,
+        Permission::Persistent,
+    ] {
+        let words: Vec<String> = item
+            .context
+            .iter()
+            .filter(|e| e.permission == permission && e.origin == Origin::User)
+            .map(|e| {
+                let bang = if e.on { "" } else { "!" };
+                match &e.mode {
+                    Some(mode) => format!("{bang}{}:{}", e.entry, mode.as_str()),
+                    None => format!("{bang}{}", e.entry),
+                }
+            })
+            .collect();
+        if !words.is_empty() {
+            context.push_str(&format!("{}={};\n", permission.as_str(), words.join(";")));
+        }
+    }
+    if !context.is_empty() {
+        sections.push(format!("[Context]\n{context}"));
+    }
+    for (bus, title) in [
+        (Bus::Session, "Session Bus Policy"),
+        (Bus::System, "System Bus Policy"),
+    ] {
+        let lines: String = item
+            .bus
+            .iter()
+            .filter(|e| e.bus == bus && e.origin == Origin::User)
+            .map(|e| format!("{}={}\n", e.name, e.policy.as_str()))
+            .collect();
+        if !lines.is_empty() {
+            sections.push(format!("[{title}]\n{lines}"));
+        }
+    }
+    let env: String = item
+        .env
+        .iter()
+        .filter(|e| e.origin == Origin::User)
+        .map(|e| format!("{}={}\n", e.name, e.value))
+        .collect();
+    if !env.is_empty() {
+        sections.push(format!("[Environment]\n{env}"));
+    }
+    if sections.is_empty() {
+        None
+    } else {
+        Some(sections.join("\n"))
+    }
+}
+
+fn now_rfc3339() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = i64::try_from(days).unwrap_or(0) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
+}
+
+#[cfg(test)]
+mod tests;

@@ -33,6 +33,7 @@ pub mod portal;
 pub mod qr;
 pub mod scroll;
 pub mod secret;
+pub mod table;
 pub mod topbar;
 pub mod video;
 pub mod window;

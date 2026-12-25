@@ -14,7 +14,7 @@ use crate::app::{
     App, Effects, ImageCx, PointerPhase, RawInput, SecondWindowSpec, WindowId, WindowInput,
 };
 use crate::label_popup::Labels;
-use crate::notice::{Notice, NoticeLayer};
+use crate::notice::{Notice, NoticeAction, NoticeLayer};
 use crate::scroll::ScrollInput;
 
 /// A second window the app opened.
@@ -45,6 +45,7 @@ pub(super) struct Pane {
     /// `Asks::focus` and `Asks::notice` waiting for this window's frame.
     focus: Option<Key>,
     notice_ask: Option<Notice>,
+    notice_action_ask: Option<NoticeAction>,
 }
 
 impl Pane {
@@ -62,6 +63,7 @@ impl Pane {
             text_input: false,
             focus: None,
             notice_ask: None,
+            notice_action_ask: None,
         }
     }
 
@@ -149,6 +151,7 @@ impl<A: App> Host<A> {
         swap(&mut self.text_input, &mut pane.text_input);
         swap(&mut self.asks.focus, &mut pane.focus);
         swap(&mut self.asks.notice, &mut pane.notice_ask);
+        swap(&mut self.asks.notice_action, &mut pane.notice_action_ask);
     }
 
     /// The surface the input being handled came from: the second window's

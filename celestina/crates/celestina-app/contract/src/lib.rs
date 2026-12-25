@@ -22,7 +22,7 @@ use celestina_app_kit::{
     image::ImageHandle,
     menu::MenuItem,
     motion::{Glide, Lit, LitKeys, Motions, Pose, Slide},
-    notice::Notice,
+    notice::{Notice, NoticeAction},
     portal,
     scroll::{Follow, ScrollGesture},
     secret::SecretInput,
@@ -625,6 +625,8 @@ pub struct Asks {
     pub menu_at_pointer: bool,
     /// The notice to show.
     pub notice: Option<Notice>,
+    /// The action button the notice to show ends in.
+    pub notice_action: Option<NoticeAction>,
     /// The surfaces asked for, in order.
     pub surfaces: Vec<SurfaceAsk>,
     /// The number of the next layer opened.
@@ -1025,6 +1027,18 @@ impl AppCx<'_> {
     /// without motion.
     pub fn show_notice(&mut self, notice: Notice) {
         self.asks.notice = Some(notice);
+        self.asks.notice_action = None;
+    }
+
+    /// [`AppCx::show_notice`] with a text button after the message. The
+    /// pointer over it, or the focus on it (Tab reaches it while the
+    /// window's content has no dialog), holds the notice's time. A click, or
+    /// Enter or Space on it, reaches [`App::event`] as
+    /// `UiEvent::NoticeAction(action.id)` once, and the notice goes with it.
+    /// Escape or Tab on it gives the focus back to where it was.
+    pub fn show_notice_with_action(&mut self, notice: Notice, action: NoticeAction) {
+        self.asks.notice = Some(notice);
+        self.asks.notice_action = Some(action);
     }
 
     /// Shows the window: creates its `xdg_toplevel` once the handler

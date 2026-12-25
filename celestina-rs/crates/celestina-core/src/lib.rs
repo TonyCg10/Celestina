@@ -12,6 +12,7 @@
 //! - [`pathkey`] — the opaque identity a path has across the Qt seam (ADR 0008).
 //! - [`desktop_entry`] — `.desktop` files: parsing, `Exec` expansion, a bounded
 //!   reader and the one application scan with one shadowing rule.
+//! - [`user_socket`] — the owner, mode and link checks and the bounded line reader for a per-user Unix socket.
 //! - [`image`] — whether untrusted cover art is bounded and plausible.
 //! - `activation` (feature `activation`) — one running window per application,
 //!   claimed first and reached over `org.celestina.Application1`.
@@ -43,6 +44,7 @@ pub mod file_uri;
 pub mod image;
 pub mod pathkey;
 pub mod percent;
+pub mod user_socket;
 pub mod xdg;
 
 use std::error::Error;

@@ -72,6 +72,7 @@ pub const CALCITA: ActivationName = ActivationName("org.celestina.Calcita");
 pub const SELENITA: ActivationName = ActivationName("org.celestina.Selenita");
 pub const PIRITA: ActivationName = ActivationName("org.celestina.Pirita");
 pub const TURMALINA: ActivationName = ActivationName("org.celestina.Turmalina");
+pub const BARITA: ActivationName = ActivationName("org.celestina.Barita");
 
 /// The object path an application serves [`INTERFACE`] at: the name with its
 /// dots as slashes, `org.celestina.Grafita` → `/org/celestina/Grafita`.

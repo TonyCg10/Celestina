@@ -15,6 +15,8 @@ workspace = true
 activation = ["dep:zbus"]
 
 [dependencies]
+# `GuardError`, the reason a socket is not trusted, with its source.
+thiserror = "2"
 # The session bus is how the suite's processes reach each other; every
 # application already links zbus 5, so `activation` adds no new runtime to
 # them. Blocking API only, on zbus's own async-io executor thread.

@@ -6,6 +6,7 @@ members = [
     "crates/celestina-settings",
     "crates/celestina-shell",
     "crates/melibea-client",
+    "crates/calisto-client",
     "crates/celestina-tokens",
     "crates/siderita-core",
     "crates/siderita-archive",

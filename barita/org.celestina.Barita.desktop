@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Barita
+GenericName=Security centre
+GenericName[es]=Centro de seguridad
+Comment=Vulnerabilities, sensors, application permissions and changes, from Calisto
+Comment[es]=Vulnerabilidades, sensores, permisos de aplicaciones y cambios, de Calisto
+Exec=barita
+Icon=org.celestina.Barita
+Terminal=false
+Categories=Settings;Security;
+Keywords=security;permissions;flatpak;vulnerabilities;camera;microphone;calisto;barita;celestina;
+Keywords[es]=seguridad;permisos;flatpak;vulnerabilidades;cámara;micrófono;calisto;barita;celestina;
+StartupNotify=true
+StartupWMClass=org.celestina.Barita

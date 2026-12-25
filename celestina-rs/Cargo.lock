@@ -473,6 +473,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "calisto-client"
+version = "0.1.0"
+dependencies = [
+ "celestina-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "camino"
 version = "1.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -527,6 +537,7 @@ dependencies = [
 name = "celestina-core"
 version = "0.1.0"
 dependencies = [
+ "thiserror 2.0.20",
  "zbus",
 ]
 
@@ -2018,6 +2029,7 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 name = "melibea-client"
 version = "0.1.0"
 dependencies = [
+ "celestina-core",
  "serde",
  "serde_json",
  "thiserror 2.0.20",

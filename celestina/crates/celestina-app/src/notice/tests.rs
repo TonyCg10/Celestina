@@ -4,7 +4,10 @@ use celestina_paint::{Rect, Role, Theme};
 use celestina_tokens::{icon, motion::NOTICE_DURATION_MS, size};
 use celestina_ui::{view, Key, UiEvent, View, ViewKind};
 
-use super::{capsule_key, icon_key, notice_root, text_key, Look, Notice, NoticeKind, BLUR};
+use super::{
+    action_key, capsule_key, icon_key, notice_root, text_key, Look, Notice, NoticeAction,
+    NoticeKind, BLUR,
+};
 use crate::controls::testing::{Bench, SIZE};
 use crate::{App, AppCx, ViewCx};
 
@@ -24,6 +27,14 @@ const SHOW_ERROR: Rect = Rect {
     h: 32.0,
 };
 
+/// The button that shows a notice with an action, beside them.
+const SHOW_ACTION: Rect = Rect {
+    x: 260.0,
+    y: 20.0,
+    w: 100.0,
+    h: 32.0,
+};
+
 /// A bar along the window's lower edge: the notice lies over it.
 const UNDER: Rect = Rect {
     x: 100.0,
@@ -34,6 +45,17 @@ const UNDER: Rect = Rect {
 
 fn show_info() -> Key {
     Key::named("show-info")
+}
+
+fn show_action() -> Key {
+    Key::named("show-action")
+}
+
+fn undo() -> NoticeAction {
+    NoticeAction {
+        label: "Undo".to_owned(),
+        id: 7,
+    }
 }
 
 fn show_error() -> Key {
@@ -381,4 +403,196 @@ fn a_notice_with_an_area_sits_at_its_lower_right_corner() {
         (capsule.y + capsule.h - (area.y + area.h)).abs() < 0.5,
         "{capsule:?}"
     );
+}
+
+/// [`Toaster`] with a third button that shows a notice with an action.
+#[derive(Default)]
+struct Actor {
+    events: Vec<UiEvent>,
+}
+
+impl App for Actor {
+    type Message = ();
+
+    fn view(&self, cx: &ViewCx<'_>) -> View {
+        view::col(Key::named("root"))
+            .size(cx.size.0, cx.size.1)
+            .child(button(show_info(), SHOW_INFO))
+            .child(button(show_error(), SHOW_ERROR))
+            .child(button(show_action(), SHOW_ACTION))
+            .child(button(under(), UNDER))
+    }
+
+    fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
+        match ev {
+            UiEvent::Click(key) if key == show_info() => cx.show_notice(info()),
+            UiEvent::Click(key) if key == show_error() => cx.show_notice(error()),
+            UiEvent::Click(key) if key == show_action() => {
+                cx.show_notice_with_action(info(), undo());
+            }
+            _ => {}
+        }
+        self.events.push(ev);
+        cx.redraw();
+    }
+
+    fn message(&mut self, _msg: (), _cx: &mut AppCx<'_>) {}
+
+    fn shortcut(&mut self, _id: u16, _cx: &mut AppCx<'_>) {}
+}
+
+/// Presses and releases the left button over the middle of the notice's
+/// action button.
+fn click_action(bench: &mut Bench<Actor>) {
+    let tree = bench.notice_tree().expect("the notice's tree");
+    let node = tree.node_by_key(action_key()).expect("the action button");
+    let rect = tree.rect(node);
+    let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    bench.press_at(x, y);
+    bench.release_at(x, y);
+}
+
+fn fired(bench: &Bench<Actor>) -> usize {
+    bench
+        .app()
+        .events
+        .iter()
+        .filter(|event| **event == UiEvent::NoticeAction(7))
+        .count()
+}
+
+#[test]
+fn a_notice_with_an_action_ends_in_a_button() {
+    let mut bench = Bench::new(Actor::default());
+    bench.click(show_action());
+    bench.advance(500);
+    let tree = bench.notice_tree().expect("the notice's tree");
+    let capsule = tree.rect(tree.node_by_key(capsule_key()).expect("the capsule"));
+    let button = tree.rect(tree.node_by_key(action_key()).expect("the button"));
+    let text = tree.rect(tree.node_by_key(text_key()).expect("the text"));
+    assert!(button.x >= text.x + text.w, "after the message");
+    assert!((button.h - 26.0).abs() < 1e-3, "{button:?}");
+    assert!(button.x + button.w <= capsule.x + capsule.w);
+    // Without an action the capsule is as it was.
+    let theme = Theme::dark();
+    let plain = notice_root(&info(), SIZE, &theme, None, None);
+    assert!(!plain.children.iter().any(|child| child.key == action_key()));
+}
+
+#[test]
+fn a_click_on_the_action_tells_the_app_once_and_closes_the_notice() {
+    let mut bench = Bench::new(Actor::default());
+    bench.click(show_action());
+    bench.advance(500);
+    click_action(&mut bench);
+    assert_eq!(fired(&bench), 1);
+    assert_eq!(bench.notice(), None, "the notice closes after the action");
+    // The click did not reach what lies under the notice.
+    assert!(!bench
+        .app()
+        .events
+        .iter()
+        .any(|event| matches!(event, UiEvent::Click(key) if *key == under())));
+}
+
+#[test]
+fn tab_reaches_the_action_and_enter_or_space_fire_it() {
+    for fire in [0xff0d, 0x20] {
+        let mut bench = Bench::new(Actor::default());
+        bench.click(show_info());
+        bench.advance(500);
+        bench.click(show_action());
+        bench.advance(500);
+        bench.tab();
+        let tree = bench.notice_tree().expect("the notice's tree");
+        let node = tree.node_by_key(action_key()).expect("the button");
+        assert_eq!(tree.highlight().focused, Some(node), "Tab reached it");
+        assert!(tree.highlight().ring_shown, "its focus is seen");
+        bench.key(fire);
+        assert_eq!(fired(&bench), 1);
+        assert_eq!(bench.notice(), None);
+    }
+}
+
+#[test]
+fn leaving_the_action_gives_the_focus_back_where_it_was() {
+    for leave in [0xff1b, 0xff09] {
+        let mut bench = Bench::new(Actor::default());
+        // A node of the content has the focus as the notice shows.
+        bench.tab();
+        let before = bench.focused();
+        assert!(before.is_some());
+        bench.click(show_action());
+        bench.advance(500);
+        assert_eq!(bench.focused(), before);
+        bench.tab();
+        assert_eq!(bench.focused(), None, "the notice has the focus");
+        bench.key(leave);
+        assert_eq!(fired(&bench), 0);
+        let tree = bench.notice_tree().expect("the notice stays");
+        assert_ne!(
+            tree.highlight().focused,
+            tree.node_by_key(action_key()),
+            "the button let go"
+        );
+        assert_eq!(bench.focused(), before);
+        // The next Tab goes on through the content, not back to the notice.
+        bench.tab();
+        assert_ne!(bench.focused(), before);
+        assert!(bench.focused().is_some());
+    }
+}
+
+#[test]
+fn the_pointer_over_the_action_holds_the_time_of_the_notice() {
+    let mut bench = Bench::new(Actor::default());
+    bench.click(show_action());
+    bench.advance(500);
+    let tree = bench.notice_tree().expect("the notice's tree");
+    let rect = tree.rect(tree.node_by_key(action_key()).expect("the button"));
+    bench.move_to(rect.x + 2.0, rect.y + 2.0);
+    bench.advance(stay() * 2);
+    assert!(bench.notice().is_some(), "held by the pointer");
+    assert_eq!(bench.notice_wait(), None, "no timer while it is held");
+    bench.move_to(2.0, 2.0);
+    // The time it had left when the pointer came is what it still has.
+    assert_eq!(bench.notice_wait(), Some(ms(stay() - 500)));
+    bench.advance(stay() - 500 + exit());
+    assert_eq!(bench.notice(), None);
+}
+
+#[test]
+fn a_new_notice_takes_the_focus_off_the_old_action() {
+    let mut bench = Bench::new(Actor::default());
+    bench.click(show_action());
+    bench.advance(500);
+    bench.tab();
+    bench.click(show_error());
+    assert_eq!(bench.notice(), Some(&error()));
+    assert!(bench
+        .notice_tree()
+        .is_some_and(|tree| tree.node_by_key(action_key()).is_none()));
+}
+
+#[test]
+fn a_press_elsewhere_or_the_window_losing_the_keyboard_frees_the_button() {
+    let mut bench = Bench::new(Actor::default());
+    bench.click(show_action());
+    bench.advance(500);
+    bench.tab();
+    bench.click(under());
+    let tree = bench.notice_tree().expect("the notice stays");
+    assert_ne!(tree.highlight().focused, tree.node_by_key(action_key()));
+    // Keys now reach the content, not the notice.
+    bench.key(0x20);
+    assert_eq!(fired(&bench), 0);
+
+    let mut bench = Bench::new(Actor::default());
+    bench.click(show_action());
+    bench.advance(500);
+    bench.tab();
+    bench.input(celestina_wayland::InputEvent::FocusLost);
+    let tree = bench.notice_tree().expect("the notice stays");
+    assert_ne!(tree.highlight().focused, tree.node_by_key(action_key()));
+    assert!(bench.notice_wait().is_some(), "its time runs again");
 }

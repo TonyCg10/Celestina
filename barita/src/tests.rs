@@ -1,0 +1,548 @@
+//! The window and its read-only pages, laid out through the toolkit's real control surface over the
+//! preview's data, and the link and area states that stand in for a page.
+
+use std::{sync::Arc, time::Instant};
+
+use calisto_client::{
+    Action, ActionKind, ActionResult, Area, AreaState, AreaView, CallError, FakeSource, Link,
+    SensorKind, Source,
+};
+use celestina_app::{
+    controls::testing::{laid_out, texts},
+    nav::{self, NavMode, Section as NavSection},
+    App, ControlSurface, SurfaceLook,
+};
+use celestina_paint::Theme;
+use celestina_ui::{Tree, UiEvent, View};
+
+use crate::{
+    app::{shortcuts, window_options, Barita, Section},
+    args::Args,
+    clock::Zone,
+    copy,
+    drift::{Call, Drift, Feedback},
+    listeners::groups,
+    services::Services,
+    source::{self, Env, Workers},
+    vulnerabilities::Vulnerabilities,
+};
+
+const WIDE: (f32, f32) = (960.0, 640.0);
+const MINIMUM: (f32, f32) = (640.0, 420.0);
+
+fn env_of(source: impl Source + 'static) -> Env {
+    Env {
+        source: Arc::new(source),
+        workers: Workers::new(),
+        zone: Zone::utc(),
+    }
+}
+
+fn preview() -> Env {
+    env_of(FakeSource::preview())
+}
+
+fn surface_view(size: (f32, f32), build: impl FnOnce(&celestina_app::ViewCx<'_>) -> View) -> View {
+    let theme = Theme::dark();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, Instant::now(), build)
+}
+
+/// Every text of the window `app` draws at `size`, laid out too, so a layout that cannot be solved
+/// fails here.
+fn window_texts(app: &Barita, size: (f32, f32)) -> Vec<String> {
+    let view = surface_view(size, |cx| app.view(cx));
+    let mut out = Vec::new();
+    texts(&view, &mut out);
+    let _ = laid_out(view, size);
+    out
+}
+
+fn on(section: Section, env: Env) -> Barita {
+    let mut app = Barita::new(env);
+    app.select(section);
+    app
+}
+
+fn has(found: &[String], text: &str) -> bool {
+    found.iter().any(|shown| shown == text)
+}
+
+#[track_caller]
+fn assert_has(found: &[String], text: &str) {
+    assert!(has(found, text), "no {text:?} in {found:#?}");
+}
+
+#[test]
+fn the_side_list_names_the_eight_sections_in_the_previews_order() {
+    let titles: Vec<&str> = Section::ALL.iter().map(|s| NavSection::title(*s)).collect();
+    assert_eq!(
+        titles,
+        [
+            copy::section::SUMMARY,
+            copy::section::VULNERABILITIES,
+            copy::section::SENSORS,
+            copy::section::PERMISSIONS,
+            copy::section::REVIEWS,
+            copy::section::LISTENERS,
+            copy::section::SERVICES,
+            copy::section::DRIFT,
+        ]
+    );
+    let icons: Vec<&str> = Section::ALL.iter().map(|s| NavSection::icon(*s)).collect();
+    assert_eq!(
+        icons,
+        [
+            "shield",
+            "circle-alert",
+            "camera",
+            "key",
+            "package",
+            "globe",
+            "power",
+            "clock-arrow-up"
+        ]
+    );
+    let found = window_texts(&Barita::new(preview()), WIDE);
+    for title in titles {
+        assert_has(&found, title);
+    }
+}
+
+#[test]
+fn the_side_list_is_a_rail_under_720_px() {
+    assert_eq!(nav::mode(719.0), NavMode::Rail);
+    assert_eq!(nav::mode(720.0), NavMode::List);
+    let count = |found: &[String], word: &str| found.iter().filter(|t| *t == word).count();
+    let wide = window_texts(&Barita::new(preview()), WIDE);
+    let rail = window_texts(&Barita::new(preview()), MINIMUM);
+    // The list and the bar both say it; the rail leaves the bar.
+    assert_eq!(count(&wide, "Resumen"), 2);
+    assert_eq!(count(&rail, "Resumen"), 1);
+    assert!(
+        !has(&rail, "Barita"),
+        "the brand goes with the titles: {rail:?}"
+    );
+}
+
+#[test]
+fn the_window_opens_at_1000_by_680_and_never_under_640_by_420() {
+    let options = window_options(None, false);
+    assert_eq!(options.size, (1000, 680));
+    assert_eq!(options.min_size, Some((640, 420)));
+    assert_eq!(options.app_id, crate::activation::NAME.0);
+    assert_eq!(options.shortcuts.len(), 8);
+    assert_eq!(shortcuts().len(), 8);
+}
+
+#[test]
+fn a_click_on_a_nav_item_and_ctrl_n_select_a_section() {
+    let mut app = Barita::new(preview());
+    let key = nav::item_key("barita", &Section::ALL, Section::Drift);
+    assert!(app.handle(&UiEvent::Click(key)));
+    assert_eq!(app.section(), Section::Drift);
+    assert!(!app.handle(&UiEvent::Click(key)));
+    assert!(app.shortcut_selects(3));
+    assert_eq!(app.section(), Section::Sensors);
+    assert!(!app.shortcut_selects(9));
+}
+
+#[test]
+fn the_command_line_takes_the_common_words_only() {
+    assert!(Args::parse(["--exit-after", "2", "--metrics"]).is_ok());
+    assert!(Args::parse(["somewhere"]).is_err());
+}
+
+#[test]
+fn every_page_draws_from_the_fake_at_both_sizes() {
+    for size in [WIDE, MINIMUM] {
+        for section in Section::ALL {
+            let app = on(section, preview());
+            let found = window_texts(&app, size);
+            assert!(!found.is_empty(), "{section:?} drew nothing");
+            for blocked in [
+                copy::states::ABSENT_TITLE,
+                copy::states::LOADING,
+                copy::states::AREA_OFF_TITLE,
+            ] {
+                assert!(!has(&found, blocked), "{section:?} drew a board: {blocked}");
+            }
+        }
+    }
+}
+
+#[test]
+fn resumen_has_the_seven_rows_of_the_preview() {
+    let rows = [
+        format!(
+            "{} · {}",
+            copy::summary::vulnerabilities(0, 22),
+            copy::summary::data_of(&copy::date(24, 12))
+        ),
+        copy::summary::SENSORS_IDLE.to_owned(),
+        format!(
+            "{} · {}",
+            copy::summary::broad(15),
+            copy::summary::orphans(7)
+        ),
+        copy::summary::packages(4, 0),
+        format!(
+            "{} · {}",
+            copy::summary::services(93, 21),
+            copy::summary::BOOT_NOTE
+        ),
+        copy::summary::drift(3),
+    ];
+    let wide = window_texts(&Barita::new(preview()), WIDE);
+    for row in &rows {
+        assert!(
+            wide.iter().any(|shown| shown.starts_with(row.as_str())),
+            "no {row:?} in {wide:#?}"
+        );
+    }
+    assert_has(&wide, copy::summary::HINT);
+    // At the minimum a row is cut to its room: its beginning still tells which one it is.
+    let narrow = window_texts(&Barita::new(preview()), MINIMUM);
+    for row in &rows {
+        let start: String = row.chars().take(12).collect();
+        assert!(
+            narrow.iter().any(|shown| shown.starts_with(&start)),
+            "no {start:?} in {narrow:#?}"
+        );
+    }
+}
+
+#[test]
+fn vulnerabilidades_lists_the_22_advisories() {
+    let env = preview();
+    assert_eq!(Vulnerabilities::new().shown(&env).len(), 22);
+    for size in [WIDE, MINIMUM] {
+        let found = window_texts(&on(Section::Vulnerabilities, env.clone()), size);
+        assert_has(&found, "22 de 22 avisos");
+        assert_has(&found, "Paquete");
+        assert_has(&found, "Gravedad");
+        assert_has(&found, "0 con arreglo disponible · 22 sin arreglo");
+    }
+}
+
+#[test]
+fn camara_y_micro_names_what_nothing_uses() {
+    for size in [WIDE, MINIMUM] {
+        let found = window_texts(&on(Section::Sensors, preview()), size);
+        for kind in [
+            SensorKind::Microphone,
+            SensorKind::Camera,
+            SensorKind::Screen,
+        ] {
+            assert_has(&found, &copy::sensors::heading(&kind).to_uppercase());
+            assert_has(&found, copy::sensors::idle(&kind));
+        }
+        assert_has(&found, copy::summary::SENSORS_IDLE);
+    }
+}
+
+#[test]
+fn aur_shows_the_four_approvals() {
+    let env = preview();
+    let area = env.source.area(Area::Reviews);
+    assert_eq!(source::reviews(&area).len(), 4);
+    let found = window_texts(&on(Section::Reviews, env), WIDE);
+    assert_eq!(found.iter().filter(|t| *t == "aprobado").count(), 4);
+    assert_has(&found, "Aceptaste");
+}
+
+#[test]
+fn puertos_groups_by_reach_with_the_previews_rows() {
+    let env = preview();
+    let area = env.source.area(Area::Listeners);
+    let items = source::listeners(&area);
+    let rows: Vec<usize> = groups(&items).iter().map(|(_, rows)| rows.len()).collect();
+    assert_eq!(rows, [3, 1, 4]);
+    assert_eq!(crate::listeners::Listeners::counts(&env), (4, 19));
+    for size in [WIDE, MINIMUM] {
+        let found = window_texts(&on(Section::Listeners, env.clone()), size);
+        assert_has(&found, "ABIERTOS A CUALQUIER RED");
+        assert_has(&found, "SOLO DESDE ESTE EQUIPO");
+        assert_has(&found, copy::listeners::HINT);
+    }
+}
+
+#[test]
+fn inicio_starts_on_what_boots_by_itself_93_system_and_21_user_units() {
+    let env = preview();
+    assert_eq!(Services::new().shown(&env).len(), 93 + 21);
+    for size in [WIDE, MINIMUM] {
+        let found = window_texts(&on(Section::Services, env.clone()), size);
+        assert!(
+            found
+                .iter()
+                .any(|t| t.starts_with("114 de ") && t.ends_with(" unidades")),
+            "{found:#?}"
+        );
+        assert_has(&found, "Unidad");
+        assert_has(&found, copy::services::NOTE);
+    }
+}
+
+#[test]
+fn cambios_has_the_three_items_of_the_preview() {
+    let env = preview();
+    assert_eq!(Drift::shown(&env).len(), 3);
+    for size in [WIDE, MINIMUM] {
+        let found = window_texts(&on(Section::Drift, env.clone()), size);
+        assert_has(&found, &copy::drift::heading(3));
+        assert_has(&found, copy::drift::HINT);
+    }
+}
+
+#[test]
+fn permisos_has_the_list_of_applications_and_the_editor_of_the_first() {
+    let found = window_texts(&on(Section::Permissions, preview()), WIDE);
+    assert_has(&found, copy::permissions::GLOBAL_NAME);
+    assert_has(&found, copy::permissions::SCREENCAST);
+    assert_has(&found, &copy::permissions::LEFTOVERS.to_uppercase());
+}
+
+#[test]
+fn the_side_list_counts_only_what_is_live_or_new() {
+    let app = Barita::new(preview());
+    assert_eq!(app.badge(Section::Vulnerabilities), 0);
+    assert_eq!(app.badge(Section::Sensors), 0);
+    assert_eq!(app.badge(Section::Reviews), 0);
+    assert_eq!(app.badge(Section::Drift), 3);
+    assert_eq!(app.badge(Section::Summary), 0);
+}
+
+#[test]
+fn each_link_state_shows_its_board_and_no_page() {
+    let boards = [
+        (Link::Absent, copy::states::ABSENT_TITLE),
+        (Link::Stopped, copy::states::STOPPED_TITLE),
+        (Link::Disabled, copy::states::DISABLED_TITLE),
+        (Link::Incompatible, copy::states::NEWER_TITLE),
+    ];
+    let content = [
+        copy::summary::HINT,
+        copy::listeners::HINT,
+        copy::drift::HINT,
+        copy::services::NOTE,
+        copy::sensors::HINT,
+        "Unidad",
+        "Paquete",
+    ];
+    for (link, title) in boards {
+        for size in [WIDE, MINIMUM] {
+            for section in Section::ALL {
+                let env = env_of(FakeSource::preview().with_link(link));
+                let found = window_texts(&on(section, env), size);
+                assert_has(&found, title);
+                for text in content {
+                    assert!(
+                        !has(&found, text),
+                        "{link:?} {section:?} drew page content {text:?}"
+                    );
+                }
+                assert!(
+                    !found
+                        .iter()
+                        .any(|t| t.contains("avisos")
+                            || t.contains(" de ") && t.ends_with("unidades")),
+                    "{link:?} {section:?}: {found:#?}"
+                );
+            }
+        }
+    }
+    let stopped = window_texts(
+        &Barita::new(env_of(FakeSource::preview().with_link(Link::Stopped))),
+        WIDE,
+    );
+    assert_has(&stopped, copy::states::STOPPED_COMMAND);
+    assert_has(&stopped, copy::states::COPY_COMMAND);
+    let disabled = window_texts(
+        &Barita::new(env_of(FakeSource::preview().with_link(Link::Disabled))),
+        WIDE,
+    );
+    assert_has(&disabled, copy::states::DISABLED_FILE);
+}
+
+/// A source whose every area is in `state`.
+struct Frozen {
+    state: AreaState,
+}
+
+impl Source for Frozen {
+    fn link(&self) -> Link {
+        Link::Ready
+    }
+
+    fn actions(&self) -> Vec<ActionKind> {
+        Vec::new()
+    }
+
+    fn area(&self, _area: Area) -> AreaView {
+        AreaView {
+            state: self.state.clone(),
+            ..AreaView::default()
+        }
+    }
+
+    fn act(&self, _actions: &[Action], _dry_run: bool) -> Result<ActionResult, CallError> {
+        Err(CallError::ReadOnly)
+    }
+
+    fn undo(&self, _id: &str) -> Result<ActionResult, CallError> {
+        Err(CallError::ReadOnly)
+    }
+}
+
+#[test]
+fn an_area_that_is_starting_unavailable_or_off_shows_its_board() {
+    for size in [WIDE, MINIMUM] {
+        for section in Section::ALL {
+            let starting = window_texts(
+                &on(
+                    section,
+                    env_of(Frozen {
+                        state: AreaState::Starting,
+                    }),
+                ),
+                size,
+            );
+            assert_has(&starting, copy::states::LOADING);
+            let unavailable = window_texts(
+                &on(
+                    section,
+                    env_of(Frozen {
+                        state: AreaState::Unavailable,
+                    }),
+                ),
+                size,
+            );
+            assert_has(&unavailable, &copy::states::unreadable(section.title()));
+            assert_has(&unavailable, copy::states::OTHER_AREAS);
+            let off = window_texts(
+                &on(
+                    section,
+                    env_of(Frozen {
+                        state: AreaState::Disabled,
+                    }),
+                ),
+                size,
+            );
+            assert_has(&off, copy::states::AREA_OFF_TITLE);
+        }
+    }
+}
+
+#[test]
+fn marking_a_change_as_seen_removes_its_row_and_undo_brings_it_back() {
+    let env = preview();
+    let mut drift = Drift::new();
+    let before = Drift::shown(&env);
+    assert_eq!(before.len(), 3);
+    let area = env.source.area(Area::Drift);
+    let item = source::drift(&area)
+        .into_iter()
+        .find(|item| item.key == before[0])
+        .cloned();
+    let item = item.unwrap_or_else(|| unreachable!("the first shown change is in the area"));
+
+    let call = drift.call_for(Drift::mark_key(&item), &env);
+    assert_eq!(call, Some(Call::Ack(vec![item.key.clone()])));
+    let acted = drift.job(call.unwrap_or(Call::Ack(Vec::new())), &env).run();
+    let feedback = drift.acted(acted);
+    assert_eq!(
+        feedback,
+        Feedback::Said {
+            text: copy::drift::MARKED_ONE.to_owned(),
+            undoable: true
+        }
+    );
+    let after = Drift::shown(&env);
+    assert_eq!(after.len(), 2);
+    assert!(!after.contains(&item.key));
+
+    let undo = drift.undo_call();
+    assert!(matches!(undo, Some(Call::Undo(_))));
+    let acted = drift
+        .job(undo.unwrap_or(Call::Undo(String::new())), &env)
+        .run();
+    assert_eq!(
+        drift.acted(acted),
+        Feedback::Said {
+            text: copy::drift::UNDONE.to_owned(),
+            undoable: false
+        }
+    );
+    assert_eq!(Drift::shown(&env), before);
+    assert_eq!(drift.undo_call(), None, "an undo is offered once");
+}
+
+#[test]
+fn marking_everything_as_seen_is_one_act_and_one_undo() {
+    let env = preview();
+    let mut drift = Drift::new();
+    let call = drift.call_for(Drift::mark_all_key(), &env);
+    assert!(matches!(&call, Some(Call::Ack(keys)) if keys.len() == 3));
+    let acted = drift.job(call.unwrap_or(Call::Ack(Vec::new())), &env).run();
+    assert_eq!(
+        drift.acted(acted),
+        Feedback::Said {
+            text: "3 cambios marcados como visto".to_owned(),
+            undoable: true
+        }
+    );
+    assert!(Drift::shown(&env).is_empty());
+    let found = window_texts(&on(Section::Drift, env.clone()), WIDE);
+    assert_has(&found, copy::drift::EMPTY_TITLE);
+    let undo = drift.undo_call();
+    let acted = drift
+        .job(undo.unwrap_or(Call::Undo(String::new())), &env)
+        .run();
+    drift.acted(acted);
+    assert_eq!(Drift::shown(&env).len(), 3);
+}
+
+#[test]
+fn with_calisto_read_only_nothing_can_be_marked() {
+    let env = env_of(FakeSource::preview().with_link(Link::ReadOnly));
+    let drift = Drift::new();
+    assert_eq!(drift.call_for(Drift::mark_all_key(), &env), None);
+    let found = window_texts(&on(Section::Drift, env), WIDE);
+    assert_has(&found, copy::drift::MARK_ALL);
+}
+
+#[test]
+fn a_failed_call_says_why_in_calistos_words() {
+    let mut drift = Drift::new();
+    let acted = crate::source::Acted {
+        section: Section::Drift,
+        tag: 1,
+        result: Err(CallError::ReadOnly),
+    };
+    assert_eq!(
+        drift.acted(acted),
+        Feedback::Failed(copy::drift::NOT_ALLOWED.to_owned())
+    );
+}
+
+#[test]
+fn a_second_click_waits_for_the_ack_in_flight() {
+    let env = preview();
+    let mut drift = Drift::new();
+    let call = drift.call_for(Drift::mark_all_key(), &env);
+    assert!(call.is_some());
+    let job = drift.job(call.unwrap_or(Call::Ack(Vec::new())), &env);
+    assert_eq!(
+        drift.call_for(Drift::mark_all_key(), &env),
+        None,
+        "no second act while the first waits"
+    );
+    drift.acted(job.run());
+}

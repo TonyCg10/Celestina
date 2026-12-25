@@ -2688,6 +2688,7 @@ impl Island {
             | UiEvent::EditorChanged(_)
             | UiEvent::MiddleClick(_)
             | UiEvent::Dropped { .. }
+            | UiEvent::NoticeAction(_)
             | UiEvent::Pointer(..) => Vec::new(),
         }
     }
@@ -3044,6 +3045,7 @@ impl Island {
             | UiEvent::EditorChanged(_)
             | UiEvent::MiddleClick(_)
             | UiEvent::Dropped { .. }
+            | UiEvent::NoticeAction(_)
             | UiEvent::Pointer(..) => return None,
         };
         match self.activate(key, now)? {
