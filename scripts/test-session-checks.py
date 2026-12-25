@@ -245,7 +245,10 @@ class SessionChecksFixture(unittest.TestCase):
     def test_session_checks_refuses_a_project_without_fast_checks(self) -> None:
         result = self.run_checks(None, expect=2)
 
-        self.assertIn("session-checks: demo has no fast checks; known: barita, berilo, calcita, celestina, cuprita, fluorita, grafita, hematita, magnetita, pirita, selenita, siderita, turmalina", result.stderr)
+        # The list comes from the tool's own table: a copy here went stale
+        # each time a project gained fast checks.
+        known = ", ".join(sorted(load_tool().FAST_CHECKS))
+        self.assertIn(f"session-checks: demo has no fast checks; known: {known}", result.stderr)
 
     def runs(self) -> list[dict]:
         path = self.root / "target" / "session-checks-runs.jsonl"

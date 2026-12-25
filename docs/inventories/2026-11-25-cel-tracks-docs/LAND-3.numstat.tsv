@@ -1,0 +1,15 @@
+# LAND-3 exact change inventory
+
+Base revision	6ba796a1a03d6b7461a366f0096b633993bb9a47
+Pathspec	docs/evidence/2026-12-24-land-3.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/LAND-3.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+44	0	9336362b007bdd16db7c21ae2067257df433617f91f459489413a60f1a052836	docs/evidence/2026-12-24-land-3.md
+15	0	self	docs/inventories/2026-11-25-cel-tracks-docs/LAND-3.numstat.tsv
+1	0	589b1917c8dda7a4fe87778a9972873fcd3d485c00f45a6624230641351fbe09	docs/plans/active/2026-11-25-cel-tracks-docs.md
+4	1	ea1888ec08221aad25d09bd35c54a4714a6789060d4e12ec59904d94fd7b828c	scripts/test-session-checks.py
