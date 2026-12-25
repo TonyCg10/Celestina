@@ -13,6 +13,16 @@ own switch for Calisto's grouped notice. The page needs Calisto 0.4 with
 `calistod` running; an older Calisto fills the other pages and says so on
 this one.
 
+Startup (Inicio) also acts on a unit: disable or mask it, stop it now as
+well, or stop it until the next boot. Before anything changes, a dialog shows
+what Calisto's dry run answered: the sockets and timers that would start the
+unit again (each in the same change, on by default), what stops with it, what
+can no longer start and what no longer starts at boot. Units Calisto protects
+show why and offer no action. System units ask for the password in
+Celestina's own window; user units do not. Every change leaves a notice with
+Undo, and the unit's card keeps an Undo while the change holds. The actions
+need Calisto 0.6; an older Calisto leaves the page read-only.
+
 Permissions is also an editor. Barita changes the Flatpak overrides of an
 application, the global one, the leftovers of uninstalled applications and
 the portal's screen-sharing grants, always through Calisto: a change shows

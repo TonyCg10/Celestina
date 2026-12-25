@@ -612,6 +612,10 @@ pub const FOOT_HEIGHT: f32 = 88.0;
 /// A table page's list room in a page `height` tall: less the bar, the foot, the gaps, the card's
 /// inset and the titles.
 pub fn list_viewport(height: f32, bar: f32) -> f32 {
-    (height - bar - FOOT_HEIGHT - 2.0 * spacing::SM - 2.0 * spacing::CARD_INSET - TABLE_ROW - 1.0)
-        .max(0.0)
+    list_viewport_with(height, bar, FOOT_HEIGHT)
+}
+
+/// [`list_viewport`] for a foot `foot` tall.
+pub fn list_viewport_with(height: f32, bar: f32, foot: f32) -> f32 {
+    (height - bar - foot - 2.0 * spacing::SM - 2.0 * spacing::CARD_INSET - TABLE_ROW - 1.0).max(0.0)
 }

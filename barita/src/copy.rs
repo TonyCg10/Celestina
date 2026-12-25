@@ -416,14 +416,238 @@ pub mod services {
     pub const NO_MATCH: &str = "Nada coincide con la búsqueda.";
     pub const NOT_ALONE: &str = " · no arranca sola";
     pub const PROTECTED_TIP: &str = "Protegida: Calisto nunca actuará sobre ella";
-    pub const PROTECTED: &str = " · protegida";
     pub const NOBODY_ASKS: &str = "Nada la pide";
     pub const OPEN_IN_HEMATITA: &str = "Abrir en Hematita";
-    pub const NOTE: &str = "Aquí se ve qué arranca sin que nadie lo pida. Iniciar, detener y reiniciar se hace en Hematita; desactivar llegará en una fase posterior.";
+    pub const NOTE: &str = "Elige una unidad para desactivarla, enmascararla o detenerla. Iniciar y reiniciar se hace en Hematita.";
     pub const HEMATITA_FAILED: &str = "No se pudo abrir Hematita.";
+
+    pub const DISABLE: &str = "Desactivar";
+    pub const MASK: &str = "Enmascarar";
+    pub const STOP: &str = "Detener hasta reiniciar";
+    pub const UNDO: &str = "Deshacer";
+    pub const PROTECTED_BY_NAME: &str = "Protegida: Calisto nunca actuará sobre ella.";
+    pub const PROTECTED_RULE_TIP: &str = "Protegida: otras unidades protegidas la necesitan";
+    pub const CHANGED_TIP: &str = "Cambiada con Calisto";
+    pub const HAND_MASKED: &str =
+        "Enmascarada fuera de Calisto. Para quitar la máscara: Hematita o systemctl unmask.";
+    pub const STATIC_NOTE: &str = "Estática: arranca porque otra unidad la pide, no por sí misma. Desactivar no cambiaría nada; enmascarar sí.";
+    pub const NOTHING_TO_DISABLE: &str = "Ya no arranca sola: no hay nada que desactivar.";
+    pub const RUNNING: &str = "en marcha";
+    pub const STOPPED: &str = "parada";
+    // Copy not in the preview: the look-only Inicio (a Calisto without unit actions), in the tone of
+    // the client's `ReadOnly` copy.
+    pub const LOOK_ONLY: &str = "Para cambiar unidades desde aquí hace falta Calisto 0.6.";
+
+    // The unit dialogs (the preview's `unitDialog`, `unitWait` and `unitOutcome`).
+    pub const LEAD_DISABLE: &str =
+        "Dejará de arrancar sola. Otra unidad que la necesite todavía puede arrancarla.";
+    pub const LEAD_MASK: &str =
+        "Nada podrá arrancarla: ni otra unidad, ni un socket, ni tú a mano, hasta que lo deshagas.";
+    pub const LEAD_STOP: &str =
+        "Se para ahora. Vuelve a arrancar en el próximo inicio, o antes si algo la pide.";
+    pub const GROUP_DISABLE: &str = "Se desactiva";
+    pub const GROUP_MASK: &str = "Se enmascara";
+    pub const GROUP_STOP: &str = "Se para";
+    pub const NOW: &str = "Pararla también ahora";
+    pub const NOW_STOPPED: &str = "Pararla también ahora (ya está parada)";
+    pub const STOPS_WITH: &str = "Se pararán con ella";
+    pub const CANNOT_START: &str = "No podrán arrancar";
+    pub const PASSWORD_SYSTEM: &str = "Es del sistema: Celestina te pedirá la contraseña.";
+    pub const PASSWORD_USER: &str = "Es tuya: no hace falta contraseña.";
+    pub const OK_STOP: &str = "Detener";
+    pub const CANCEL: &str = "Cancelar";
+    pub const UNDERSTOOD: &str = "Entendido";
+    pub const WAITING: &str = "Esperando tu contraseña…";
+    pub const WAIT_NOTE: &str = "Celestina te la pide en su propia ventana. Calisto no la ve.";
+    pub const DENIED: &str = "Cancelado: nada ha cambiado";
+    pub const NO_AGENT_TITLE: &str = "Nadie pidió la contraseña";
+    pub const NO_AGENT_TEXT: &str = "No hay ningún programa de la sesión que pida contraseñas ahora mismo, así que systemd no pudo preguntarte. Nada ha cambiado.";
+    pub const NO_AGENT_HINT: &str = "En una terminal, Calisto la pide él mismo:";
+    pub const FAILED_TEXT: &str =
+        "systemd rechazó el cambio. Calisto deshizo lo que alcanzó a hacer: todo está como antes.";
+    pub const UNDO_FAILED_TITLE: &str = "No se pudo deshacer";
+    pub const CHANGED_SINCE_TEXT: &str = "La unidad ya no está como la dejó Calisto: alguien la cambió después. Calisto no la toca para no pisar ese cambio.";
+    pub const MANUAL_HINT: &str = "Si aun así quieres volver atrás, estas órdenes lo hacen a mano:";
+    // Copy not in the preview: the dry run's wait, a change that was already made and the links an
+    // undone disable did not recreate as they were.
+    pub const CALCULATING: &str = "Calculando lo que cambiaría…";
+    pub const INSTALL_DIFFERS: &str =
+        "Los enlaces que se han vuelto a crear no son los de antes: míralos en Hematita.";
+
+    pub fn dialog_title(kind: &str, unit: &str) -> String {
+        match kind {
+            "mask" => format!("¿Enmascarar {unit}?"),
+            "stop" => format!("¿Detener {unit} hasta reiniciar?"),
+            _ => format!("¿Desactivar {unit}?"),
+        }
+    }
+
+    pub fn wait_title(kind: &str, unit: &str) -> String {
+        match kind {
+            "mask" => format!("Enmascarar {unit}"),
+            "stop" => format!("Detener {unit}"),
+            _ => format!("Desactivar {unit}"),
+        }
+    }
+
+    pub fn undoing_title(unit: &str) -> String {
+        format!("Deshaciendo el cambio de {unit}")
+    }
+
+    pub fn failed_title(kind: &str, unit: &str) -> String {
+        match kind {
+            "mask" => format!("No se pudo enmascarar {unit}"),
+            "stop" => format!("No se pudo detener {unit}"),
+            _ => format!("No se pudo desactivar {unit}"),
+        }
+    }
+
+    pub fn failed_detail(reason: &str) -> String {
+        format!("failed ({reason})")
+    }
+
+    pub fn include(unit: &str) -> String {
+        format!("Incluir {unit}")
+    }
+
+    /// What a trigger does once the unit is off, by the kind of trigger.
+    pub fn trigger_note(unit: &str) -> String {
+        let when = if unit.ends_with(".socket") {
+            " cuando alguien la usa"
+        } else if unit.ends_with(".timer") {
+            " a su hora"
+        } else {
+            ""
+        };
+        format!("La vuelve a arrancar{when}. Incluirla en el cambio.")
+    }
+
+    pub fn boot_line(units: &[String], more: u32) -> String {
+        format!(
+            "Ya no arrancará al inicio: la pedía {}.",
+            listed(units, more)
+        )
+    }
+
+    pub fn without_triggers(units: &[String], more: u32) -> String {
+        format!(
+            "Sin {}, volverá a arrancar en cuanto alguien la use.",
+            listed(units, more)
+        )
+    }
+
+    /// `a, b` and, when Calisto cut the list, the "and N more" form.
+    pub fn listed(units: &[String], more: u32) -> String {
+        if more > 0 {
+            format!("{} y {more} más", units.join(", "))
+        } else {
+            units.join(", ")
+        }
+    }
+
+    pub fn more(count: usize) -> String {
+        format!("y {count} más")
+    }
+
+    /// The notice after a change: «avahi-daemon.service: desactivada y parada».
+    pub fn applied(unit: &str, kind: &str, and_stop: bool) -> String {
+        format!(
+            "{unit}: {}{}",
+            done(kind),
+            if and_stop { " y parada" } else { "" }
+        )
+    }
+
+    pub fn already(unit: &str) -> String {
+        format!("{unit}: ya estaba así, no ha cambiado nada")
+    }
+
+    pub fn undone(unit: &str) -> String {
+        format!("{unit}: vuelve a estar como antes")
+    }
 
     pub fn count(shown: usize, total: usize) -> String {
         format!("{shown} de {total} unidades")
+    }
+
+    /// The preview's `ENABLED_ES`; a word it does not know is shown as Calisto sent it.
+    pub fn enabled(word: &str) -> String {
+        match word {
+            "enabled" => "activada",
+            "enabled-runtime" => "activada hasta reiniciar",
+            "disabled" => "desactivada",
+            "static" => "estática",
+            "indirect" => "indirecta",
+            "masked" => "enmascarada",
+            "masked-runtime" => "enmascarada hasta reiniciar",
+            "generated" => "generada",
+            "alias" => "alias",
+            "linked" => "enlazada",
+            other => other,
+        }
+        .to_owned()
+    }
+
+    /// What Calisto did, as a past participle: «desactivada», «enmascarada», «parada».
+    pub fn done(kind: &str) -> &'static str {
+        match kind {
+            "mask" => "enmascarada",
+            "stop" => "parada",
+            _ => "desactivada",
+        }
+    }
+
+    pub fn joined(names: &[String]) -> String {
+        match names {
+            [] => String::new(),
+            [only] => only.clone(),
+            [rest @ .., last] => format!("{} y {last}", rest.join(", ")),
+        }
+    }
+
+    /// Protected by the rule: the names (`more` counts those Calisto did not list).
+    pub fn protected_by_rule(names: &[String], more: u32) -> String {
+        let list = if more > 0 {
+            format!("{} y {more} más", names.join(", "))
+        } else {
+            joined(names)
+        };
+        format!("Protegida: la necesitan {list}. Pararla o enmascararla los tumbaría.")
+    }
+
+    pub fn triggered_by(units: &[String]) -> String {
+        format!("La arranca: {}", units.join(", "))
+    }
+
+    /// The «mine» line: `kind` is `disable`, `mask` or `stop`; `via` names the unit whose change
+    /// took this one along, `also` the others changed with it.
+    pub fn mine(
+        kind: &str,
+        and_stop: bool,
+        at: &str,
+        via: Option<&str>,
+        also: &[String],
+    ) -> String {
+        let word = done(kind);
+        let mut word = word.to_owned();
+        if let Some(first) = word.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        let mut text = format!(
+            "{word}{} con Calisto · {at}",
+            if and_stop { " y parada" } else { "" }
+        );
+        if let Some(via) = via {
+            text.push_str(&format!(" · junto con {via}"));
+        } else if !also.is_empty() {
+            text.push_str(&format!(" · también {}", also.join(", ")));
+        }
+        text
+    }
+
+    /// The row's sub line for a unit Calisto changed.
+    pub fn changed(unit: &str, kind: &str) -> String {
+        format!("{unit} · {} con Calisto", done(kind))
     }
 
     pub fn required_by(units: &[String], more: u32) -> String {

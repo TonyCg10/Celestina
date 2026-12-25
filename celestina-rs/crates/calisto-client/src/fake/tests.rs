@@ -1,7 +1,7 @@
 //! The fake source: its data, and `act`/`undo` on it.
 
 use super::*;
-use crate::proto::{EntryMode, PermSource};
+use crate::proto::{EntryMode, PermSource, Scope, ServiceItem, UnitOp};
 
 fn flatpak(source: &FakeSource, key: &str) -> Option<FlatpakItem> {
     source
@@ -33,7 +33,7 @@ fn the_fixtures_fill_every_area() {
         assert_eq!(view.state, AreaState::Ready, "{area:?}");
         assert!(!view.items.is_empty(), "{area:?}");
     }
-    assert_eq!(source.actions().len(), 9);
+    assert_eq!(source.actions().len(), 12);
 }
 
 #[test]
@@ -590,4 +590,235 @@ fn the_v3_fixtures_fill_connections_and_destinations() {
     assert!(!source.area(Area::Connections).items.is_empty());
     source.focus_destinations(Some(FLOORP));
     assert!(!source.area(Area::Destinations).items.is_empty());
+}
+
+fn service(source: &FakeSource, key: &str) -> ServiceItem {
+    source
+        .area(Area::Services)
+        .items
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Service(item) if item.key == key => Some(item),
+            _ => None,
+        })
+        .expect("service")
+}
+
+fn unit(kind: ActionKind, unit: &str) -> Action {
+    let (scope, unit) = (Scope::System, unit.to_owned());
+    match kind {
+        ActionKind::UnitDisable => Action::UnitDisable { scope, unit },
+        ActionKind::UnitMask => Action::UnitMask { scope, unit },
+        _ => Action::UnitStop { scope, unit },
+    }
+}
+
+fn avahi_batch() -> Vec<Action> {
+    vec![
+        unit(ActionKind::UnitDisable, "avahi-daemon.service"),
+        unit(ActionKind::UnitDisable, "avahi-daemon.socket"),
+        unit(ActionKind::UnitStop, "avahi-daemon.service"),
+        unit(ActionKind::UnitStop, "avahi-daemon.socket"),
+    ]
+}
+
+fn states(source: &FakeSource, key: &str) -> (String, String) {
+    let item = service(source, key);
+    (item.enabled, item.active)
+}
+
+#[test]
+fn the_preview_carries_the_v5_service_fields() {
+    let source = FakeSource::preview();
+    let avahi = service(&source, "system:avahi-daemon.service");
+    assert_eq!(
+        avahi.triggered_by.as_deref(),
+        Some(&["avahi-daemon.socket".to_owned()][..])
+    );
+    assert!(source.actions().contains(&ActionKind::UnitMask));
+}
+
+#[test]
+fn a_unit_batch_gives_one_effect_per_unit_one_record_and_an_undo() {
+    let source = FakeSource::preview();
+    let dry = source.act(&avahi_batch(), true).expect("result");
+    assert_eq!(dry.status, ResultStatus::Applied);
+    assert_eq!(dry.warnings, [Warning::Stopping]);
+    assert_eq!(dry.effects.len(), 2);
+    let Effect::Unit {
+        unit,
+        ops,
+        after,
+        stops_with,
+        wanted_by,
+        triggered_by,
+        ..
+    } = &dry.effects[0]
+    else {
+        panic!("a unit effect");
+    };
+    assert_eq!(unit, "avahi-daemon.service");
+    assert_eq!(ops, &[UnitOp::Disable, UnitOp::Stop]);
+    assert_eq!(
+        (after.enabled.as_str(), after.active.as_str()),
+        ("disabled", "inactive")
+    );
+    assert!(
+        stops_with.is_empty() && triggered_by.is_empty(),
+        "the batch holds the socket"
+    );
+    assert_eq!(wanted_by, &["multi-user.target".to_owned()]);
+    assert_eq!(
+        states(&source, "system:avahi-daemon.service"),
+        ("enabled".to_owned(), "active".to_owned()),
+        "a dry run changes nothing"
+    );
+    let applied = source.act(&avahi_batch(), false).expect("result");
+    assert_eq!(applied.effects, dry.effects);
+    assert_eq!(
+        states(&source, "system:avahi-daemon.socket"),
+        ("disabled".to_owned(), "inactive".to_owned())
+    );
+    let id = applied.undo_id.expect("undo id");
+    let journal = source.area(Area::Journal).items;
+    let Some(Item::Journal(record)) = journal.iter().find(|i| i.key() == id) else {
+        panic!("one record");
+    };
+    assert_eq!(record.summary.len(), 4);
+    assert_eq!(record.summary[2].kind, ActionKind::UnitStop);
+    assert_eq!(
+        record.summary[1].unit.as_deref(),
+        Some("system:avahi-daemon.socket")
+    );
+    let undone = source.undo(&id).expect("result");
+    assert_eq!(undone.status, ResultStatus::Applied);
+    assert_eq!(
+        states(&source, "system:avahi-daemon.service"),
+        ("enabled".to_owned(), "active".to_owned())
+    );
+    assert_eq!(
+        states(&source, "system:avahi-daemon.socket"),
+        ("enabled".to_owned(), "active".to_owned())
+    );
+}
+
+#[test]
+fn a_unit_outside_the_batch_shows_in_the_effect_lists() {
+    let source = FakeSource::preview();
+    let result = source
+        .act(&[unit(ActionKind::UnitStop, "avahi-daemon.socket")], true)
+        .expect("result");
+    let Some(Effect::Unit { stops_with, .. }) = result.effects.first() else {
+        panic!("a unit effect");
+    };
+    assert_eq!(stops_with, &["avahi-daemon.service".to_owned()]);
+}
+
+#[test]
+fn a_stop_that_reaches_protected_units_is_refused_with_them_sorted() {
+    let source = FakeSource::preview();
+    let result = source
+        .act(&[unit(ActionKind::UnitStop, "dbus.socket")], false)
+        .expect("result");
+    assert_eq!(result.status, ResultStatus::Refused);
+    assert_eq!(result.reason, Some(Reason::Protected));
+    assert_eq!(
+        result.protected_by,
+        [
+            "NetworkManager.service",
+            "dbus-broker.service",
+            "wpa_supplicant.service"
+        ]
+    );
+    assert_eq!(
+        states(&source, "system:dbus.socket").1,
+        "active",
+        "nothing changed"
+    );
+}
+
+#[test]
+fn a_static_unit_cannot_be_disabled_and_the_table_says_so() {
+    let source = FakeSource::preview();
+    let found = source
+        .area(Area::Services)
+        .items
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Service(s) if s.enabled == "static" && !s.protected => Some(s),
+            _ => None,
+        })
+        .expect("a static unit");
+    let result = source
+        .act(&[unit(ActionKind::UnitDisable, &found.unit)], false)
+        .expect("result");
+    assert_eq!(result.status, ResultStatus::Refused);
+    assert_eq!(result.reason, Some(Reason::InvalidTarget));
+    let unknown = source
+        .act(&[unit(ActionKind::UnitStop, "nope.service")], false)
+        .expect("result");
+    assert_eq!(unknown.reason, Some(Reason::InvalidTarget));
+}
+
+#[test]
+fn undo_after_an_outside_change_is_changed_since_and_writes_nothing() {
+    let source = FakeSource::preview();
+    let first = source
+        .act(
+            &[unit(ActionKind::UnitDisable, "avahi-daemon.service")],
+            false,
+        )
+        .expect("result");
+    source
+        .act(&[unit(ActionKind::UnitMask, "avahi-daemon.service")], false)
+        .expect("result");
+    let undone = source
+        .undo(&first.undo_id.expect("undo id"))
+        .expect("result");
+    assert_eq!(undone.status, ResultStatus::Refused);
+    assert_eq!(undone.reason, Some(Reason::ChangedSince));
+    assert_eq!(states(&source, "system:avahi-daemon.service").0, "masked");
+}
+
+#[test]
+fn an_injected_outcome_answers_once_and_changes_nothing() {
+    let source = FakeSource::preview();
+    source.set_unit_outcome(Some((ResultStatus::Denied, None)));
+    let dry = source.act(&avahi_batch(), true).expect("result");
+    assert_eq!(
+        dry.status,
+        ResultStatus::Applied,
+        "a dry run is not touched"
+    );
+    let denied = source.act(&avahi_batch(), false).expect("result");
+    assert_eq!(denied.status, ResultStatus::Denied);
+    assert!(denied.effects.is_empty() && denied.undo_id.is_none());
+    assert_eq!(states(&source, "system:avahi-daemon.service").0, "enabled");
+    let next = source.act(&avahi_batch(), false).expect("result");
+    assert_eq!(next.status, ResultStatus::Applied);
+    source.set_unit_outcome(Some((ResultStatus::Failed, Some(Reason::Bus))));
+    let failed = source
+        .undo(&next.undo_id.expect("undo id"))
+        .expect("result");
+    assert_eq!(
+        (failed.status, failed.reason),
+        (ResultStatus::Failed, Some(Reason::Bus))
+    );
+    assert_eq!(states(&source, "system:avahi-daemon.service").0, "disabled");
+}
+
+#[test]
+fn a_source_without_unit_actions_lists_no_unit_kind() {
+    let kinds = |source: &FakeSource| source.actions();
+    let unit = |kind: &ActionKind| {
+        matches!(
+            kind,
+            ActionKind::UnitDisable | ActionKind::UnitMask | ActionKind::UnitStop
+        )
+    };
+    let full = kinds(&FakeSource::preview());
+    let v3 = kinds(&FakeSource::preview().without_unit_actions());
+    assert!(full.iter().any(unit));
+    assert!(!v3.iter().any(unit));
+    assert_eq!(v3.len() + 3, full.len());
 }

@@ -101,3 +101,44 @@ Rows are run after the author lands `BAR-1`.
 - **Pass condition:** with `calistod` no row says `Sin identificar`; without it the page is as before and nothing breaks
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-10 — Disable a system unit with its socket, and undo
+
+- **Status:** pending
+- **Related implementation:** `BAR-3`, plan
+  `docs/superpowers/plans/2026-12-25-barita-unit-actions-plan.md`
+- **Requires:** the landed `barita` deployed, Calisto 0.6 installed and `calisto-session` restarted
+- **Procedure:** in Inicio choose `avahi-daemon.service`, press Desactivar, keep its socket and the stop switch on, read the dialog, confirm, enter the password in Celestina's window; then press Deshacer on the notice or on the card
+- **Pass condition:** the dialog matches the approved preview of 2026-12-24 (`CODIGO/docs/planes/2026-12-24-calisto-f6-preview-artefactos/`); after confirming, `systemctl is-enabled avahi-daemon.service avahi-daemon.socket` says `disabled` and both are inactive; the row and the card say so; after undo both are enabled and running again
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-11 — Stop a user unit, and undo
+
+- **Status:** pending
+- **Related implementation:** `BAR-3`
+- **Requires:** as VAL-BAR-10
+- **Procedure:** choose a user unit that runs and that nothing important needs, press Detener hasta reiniciar and confirm; then Deshacer
+- **Pass condition:** no password is asked; the dialog lists what stops with it; the unit stops, and starts again on undo
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-12 — Protected units are refused
+
+- **Status:** pending
+- **Related implementation:** `BAR-3`
+- **Requires:** as VAL-BAR-10
+- **Procedure:** choose `greetd.service`, then the system `dbus.socket`
+- **Pass condition:** neither card offers Desactivar, Enmascarar or Detener; greetd says it is on Calisto's list, `dbus.socket` names the protected units that need it
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-13 — The password window, cancelled
+
+- **Status:** pending
+- **Related implementation:** `BAR-3`
+- **Requires:** as VAL-BAR-10
+- **Procedure:** start a change on a system unit, cancel Celestina's password window; then start another one and close Barita's wait dialog with Cancelar before answering the password window
+- **Pass condition:** the first gives the notice that nothing changed and the unit is as before; in the second, the answer of the password window still ends in a notice, and the journal holds only what really happened
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

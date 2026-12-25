@@ -24,7 +24,7 @@ use crate::{
     permissions::{self, Permissions},
     reviews::Reviews,
     sensors::Sensors,
-    services::Services,
+    services::{self, Services},
     source::{Acted, Env},
     states,
     summary::Summary,
@@ -460,6 +460,13 @@ impl Barita {
                 return true;
             }
         }
+        // A unit dialog is over the window whatever the page: its keys and the notice's «Deshacer».
+        if (self.services.dialog_open()
+            || matches!(ev, UiEvent::NoticeAction(id) if *id == services::UNDO))
+            && self.services.act_event(ev, &env, cx)
+        {
+            return true;
+        }
         if matches!(ev, UiEvent::NoticeAction(id) if *id == permissions::UNDO) {
             return self.permissions.event(ev, &env, cx);
         }
@@ -554,6 +561,7 @@ impl App for Barita {
                 }
                 Section::Permissions => self.permissions.acted(acted, cx),
                 Section::Connections => self.connections.acted(acted, cx),
+                Section::Services => self.services.acted(acted, cx),
                 _ => {}
             },
             Message::Hematita(Err(error)) => {
@@ -583,6 +591,9 @@ impl App for Barita {
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        if self.services.dialog_open() {
+            return self.services.modal(&self.env, cx);
+        }
         match self.section {
             Section::Permissions => self.permissions.modal(&self.env, cx),
             _ => None,
@@ -590,6 +601,12 @@ impl App for Barita {
     }
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
+        if self.services.dialog_open() {
+            if self.services.modal_dismissed(cx) {
+                cx.redraw();
+            }
+            return;
+        }
         if self.section == Section::Permissions && self.permissions.modal_dismissed(cx) {
             cx.redraw();
         }

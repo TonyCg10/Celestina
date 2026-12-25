@@ -1,11 +1,9 @@
 //! Inicio: the units that start by themselves (or every unit), searchable, with a card for the
 //! chosen one and the way into Hematita.
 
-use calisto_client::{Area, Scope, ServiceItem};
+use calisto_client::{ActionKind, Area, Scope, ServiceItem};
 use celestina_app::{
-    controls::{
-        button_with_icon, icon_switch, segment_key, segmented, text_field, ButtonKind, Label,
-    },
+    controls::{icon_switch, segment_key, segmented, text_field, Label},
     table::{Align, Column, HeadKeys, Sort, Width},
     AppCx, FieldId, TickCx, UiEvent, View, ViewCx,
 };
@@ -14,14 +12,25 @@ use celestina_tokens::generated::{control, icon, radius, spacing};
 use celestina_ui::{view, Key};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
+mod calls;
+mod card;
+mod dialog;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+
 use crate::{
     activation, copy,
     source::{self, Env},
     widgets::{
-        cell_key, chip, detail, hint, id_of, list_viewport, page_area, style, table_row, view_cell,
+        cell_key, chip, hint, id_of, list_viewport_with, page_area, style, table_row, view_cell,
         Grid, GridEvent, GridSpec, FOOT_HEIGHT,
     },
 };
+pub use calls::{Handled, Job, Outcome, UNDO};
+use card::Mine;
+use dialog::Dialog;
 
 const SEARCH: FieldId = FieldId(0x7002);
 const SEARCH_WIDTH: f32 = 260.0;
@@ -77,6 +86,13 @@ pub struct Services {
     all: bool,
     selected: Option<String>,
     grid: Grid,
+    /// A unit call is on its way: the card's buttons are off. The page that makes the call sets it.
+    pub pending: bool,
+    dialog: Option<Dialog>,
+    /// The generation of the newest call; a dry run's answer older than the dialog's is dropped.
+    issued: u64,
+    inflight: Option<calls::Inflight>,
+    last: Option<calls::Last>,
 }
 
 impl Default for Services {
@@ -106,6 +122,11 @@ impl Services {
                 column: UNIT,
                 ascending: true,
             })),
+            pending: false,
+            dialog: None,
+            issued: 0,
+            inflight: None,
+            last: None,
         }
     }
 
@@ -137,6 +158,71 @@ impl Services {
 
     pub fn user_key() -> Key {
         Key::named("barita-services-user")
+    }
+
+    /// «Desactivar» of the card; a click or an activation is the page's to answer.
+    pub fn disable_key() -> Key {
+        Key::named("barita-services-disable")
+    }
+
+    pub fn mask_key() -> Key {
+        Key::named("barita-services-mask")
+    }
+
+    /// «Detener hasta reiniciar».
+    pub fn stop_key() -> Key {
+        Key::named("barita-services-stop")
+    }
+
+    /// «Deshacer» of the «mine» line.
+    pub fn undo_key() -> Key {
+        Key::named("barita-services-undo")
+    }
+
+    /// The key of the unit the card shows (`<scope>:<unit>`).
+    pub fn selected_key(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
+    /// The journal record Calisto's change of the selected unit is in: what «Deshacer» undoes.
+    pub fn undo_target(&self, env: &Env) -> Option<String> {
+        let marks = Self::marks(env);
+        marks
+            .get(self.selected.as_deref()?)
+            .map(|mine| mine.id.clone())
+    }
+
+    /// Whether Calisto lists the unit actions: without them Inicio only looks.
+    pub fn can_act(env: &Env) -> bool {
+        let kinds = env.source.actions();
+        [
+            ActionKind::UnitDisable,
+            ActionKind::UnitMask,
+            ActionKind::UnitStop,
+        ]
+        .iter()
+        .any(|kind| kinds.contains(kind))
+    }
+
+    /// Whether Calisto lists the action `op` asks for.
+    pub fn can_act_op(op: card::Op, env: &Env) -> bool {
+        env.source.actions().contains(&match op {
+            card::Op::Disable => ActionKind::UnitDisable,
+            card::Op::Mask => ActionKind::UnitMask,
+            card::Op::Stop => ActionKind::UnitStop,
+        })
+    }
+
+    fn marks(env: &Env) -> HashMap<String, Mine> {
+        let journal = env.source.area(Area::Journal);
+        let area = env.source.area(Area::Services);
+        let items = source::services(&area);
+        card::marks(&source::journal(&journal), |key, op| {
+            items
+                .iter()
+                .find(|item| item.key == key)
+                .is_some_and(|item| card::holds(op, item))
+        })
     }
 
     pub fn hematita_key() -> Key {
@@ -210,6 +296,9 @@ impl Services {
     }
 
     pub fn event(&mut self, ev: &UiEvent, env: &Env, cx: &mut AppCx<'_>) -> bool {
+        if self.act_event(ev, env, cx) {
+            return true;
+        }
         let area = env.source.area(Area::Services);
         let all = source::services(&area);
         let rows = self.rows(&all);
@@ -279,6 +368,7 @@ impl Services {
         let all = source::services(&area);
         let rows = self.rows(&all);
         let part = |n: u64| Key::indexed("barita-services-page", n);
+        let marks = Self::marks(env);
 
         let search = text_field(
             Self::search_key(),
@@ -332,8 +422,49 @@ impl Services {
             .children([search, count, spacer, scopes, reach]);
         bar.style.align_items = AlignItems::CENTER;
 
+        let selected = self
+            .selected
+            .as_ref()
+            .and_then(|key| all.iter().find(|item| &item.key == key));
+        let (foot, foot_height) = match selected {
+            Some(item) => {
+                let input = card::Input {
+                    item,
+                    all: &all,
+                    mine: marks.get(&item.key),
+                    zone: &env.zone,
+                    can_act: Self::can_act(env),
+                    pending: self.pending,
+                };
+                // The table keeps three rows: a taller card joins its facts in one line.
+                let room = height
+                    - bar_height
+                    - 2.0 * spacing::SM
+                    - 2.0 * spacing::CARD_INSET
+                    - crate::widgets::TABLE_ROW
+                    - 1.0
+                    - 3.0 * ROW;
+                let (view, mut tall) = card::build(&input, width, false, cx);
+                let mut view = view;
+                if tall > room {
+                    (view, tall) = card::build(&input, width, true, cx);
+                }
+                (view, tall.min(room.max(FOOT_HEIGHT)))
+            }
+            None => (
+                hint(
+                    Key::named("barita-services-note"),
+                    "info",
+                    copy::services::NOTE,
+                    width,
+                    theme,
+                ),
+                FOOT_HEIGHT,
+            ),
+        };
+        let foot = view::col(part(5)).height(foot_height).clip().child(foot);
         let inner = width - 2.0 * spacing::CARD_INSET;
-        let viewport = list_viewport(height, bar_height);
+        let viewport = list_viewport_with(height, bar_height, foot_height);
         let panel = self.grid.view(
             &Self::spec(),
             rows.len(),
@@ -341,67 +472,11 @@ impl Services {
             Some(copy::services::NO_MATCH),
             cx,
             |at, widths| match rows.get(at) {
-                Some(item) => self.row(item, widths, inner, at, cx),
+                Some(item) => self.row(item, widths, inner, at, marks.get(&item.key), cx),
                 None => view::row(part(9)).height(ROW),
             },
         );
 
-        let selected = self
-            .selected
-            .as_ref()
-            .and_then(|key| all.iter().find(|item| &item.key == key));
-        let foot = match selected {
-            Some(item) => {
-                let mut lines = vec![format!(
-                    "{}{}",
-                    item.unit,
-                    if item.protected {
-                        copy::services::PROTECTED
-                    } else {
-                        ""
-                    }
-                )];
-                lines.push(if item.required_by.is_empty() {
-                    copy::services::NOBODY_ASKS.to_owned()
-                } else {
-                    copy::services::required_by(&item.required_by, item.required_by_more)
-                });
-                if !item.listens.is_empty() {
-                    let addresses: Vec<String> = item
-                        .listens
-                        .iter()
-                        .map(|text| {
-                            text.split_once(':')
-                                .map_or(text.clone(), |(_, rest)| rest.to_owned())
-                        })
-                        .collect();
-                    lines.push(copy::services::listens(&addresses));
-                }
-                let open = button_with_icon(
-                    Self::hematita_key(),
-                    "toolbox",
-                    copy::services::OPEN_IN_HEMATITA,
-                    ButtonKind::Normal,
-                    true,
-                    cx,
-                );
-                detail(
-                    Key::named("barita-services-detail"),
-                    &lines,
-                    width,
-                    Some(open),
-                    cx,
-                )
-            }
-            None => hint(
-                Key::named("barita-services-note"),
-                "info",
-                copy::services::NOTE,
-                width,
-                theme,
-            ),
-        };
-        let foot = view::col(part(5)).height(FOOT_HEIGHT).child(foot);
         view::col(Key::named("barita-services-page"))
             .size(width, height)
             .gap(spacing::SM)
@@ -414,6 +489,7 @@ impl Services {
         widths: &[f32],
         inner: f32,
         at: usize,
+        mine: Option<&Mine>,
         cx: &ViewCx<'_>,
     ) -> View {
         let theme = cx.theme;
@@ -455,17 +531,30 @@ impl Services {
             ),
             first,
         ));
-        let sub = format!(
-            "{}{}",
-            if leads { item.unit.as_str() } else { "" },
-            if item.at_boot {
-                ""
-            } else {
-                copy::services::NOT_ALONE
-            }
-        );
+        let sub = match mine {
+            Some(mine) => card::changed_sub(&item.unit, mine),
+            None => format!(
+                "{}{}",
+                if leads { item.unit.as_str() } else { "" },
+                if item.at_boot {
+                    ""
+                } else {
+                    copy::services::NOT_ALONE
+                }
+            ),
+        };
         let sub = sub.trim_start_matches(" · ").to_owned();
         if !sub.is_empty() {
+            let second = if mine.is_some() {
+                style(
+                    theme.type_scale.row_secondary,
+                    Weight::Regular,
+                    false,
+                    Role::AccentLink,
+                )
+            } else {
+                second
+            };
             names = names.child(view::text(
                 Key::indexed("barita-services-sub", id),
                 &celestina_app::table::cut_to_width(&sub, second.size, room),
@@ -502,14 +591,20 @@ impl Services {
             vec![scope_chip],
         );
         scope_cell.style.justify_content = JustifyContent::FLEX_END;
-        let lock = if item.protected {
-            vec![
-                view::icon(Key::indexed("barita-services-lock", id), "lock", icon::SM)
-                    .tint(Role::TextFaint),
-            ]
-        } else {
-            Vec::new()
+        let (mark, tip) = match (card::protection(item), mine) {
+            (card::Protection::Name, _) => (Some("lock"), copy::services::PROTECTED_TIP),
+            (card::Protection::Rule(..), _) => (Some("lock"), copy::services::PROTECTED_RULE_TIP),
+            (card::Protection::None, Some(_)) => (Some("undo"), copy::services::CHANGED_TIP),
+            (card::Protection::None, None) => (None, ""),
         };
+        let lock: Vec<View> = mark
+            .map(|name| {
+                view::icon(Key::indexed("barita-services-lock", id), name, icon::SM)
+                    .tint(Role::TextFaint)
+                    .label(tip)
+            })
+            .into_iter()
+            .collect();
         let lock_cell = view_cell(cell_key("barita-services", id, 4), w(4), ROW, lock);
         table_row(
             Self::row_key(item),

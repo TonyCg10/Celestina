@@ -1,4 +1,4 @@
-//! Calisto's local socket protocol (v1, v2 and v3) for Barita and the shell: wire types, a client with
+//! Calisto's local socket protocol (v1 to v5) for Barita and the shell: wire types, a client with
 //! reconnection, and an in-memory source for previews and tests. Calisto stays authoritative;
 //! nothing here holds policy.
 

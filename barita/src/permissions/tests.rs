@@ -433,6 +433,7 @@ fn every_reason_maps_to_its_copy_in_a_failure_dialog() {
                 reason: Some(reason.clone()),
                 warnings: Vec::new(),
                 effects: Vec::new(),
+                protected_by: Vec::new(),
             };
             let acted = Acted {
                 section: Section::Permissions,
@@ -473,6 +474,7 @@ fn every_reason_maps_to_its_copy_in_a_failure_dialog() {
             reason: None,
             warnings: Vec::new(),
             effects: Vec::new(),
+            protected_by: Vec::new(),
         };
         let acted = Acted {
             section: Section::Permissions,

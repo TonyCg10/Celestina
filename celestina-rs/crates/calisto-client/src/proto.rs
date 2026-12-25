@@ -1,4 +1,4 @@
-//! Calisto wire types (protocol v1, v2 and v3): requests, messages, area items, actions and results.
+//! Calisto wire types (protocol v1 to v5): requests, messages, area items, actions and results.
 //! Own serde types; open enums keep unknown words as `Other` so a newer Calisto never breaks a page.
 
 use std::collections::BTreeMap;
@@ -196,7 +196,11 @@ open_enum!(ActionKind {
     DriftAck => "drift_ack",
     ConnectionNotify => "connection_notify",
     DestinationAck => "destination_ack",
+    UnitDisable => "unit_disable",
+    UnitMask => "unit_mask",
+    UnitStop => "unit_stop",
 });
+open_enum!(UnitOp { Disable => "disable", Mask => "mask", Stop => "stop" });
 open_enum!(ResultStatus {
     Applied => "applied",
     Already => "already",
@@ -212,8 +216,9 @@ open_enum!(Reason {
     ChangedSince => "changed_since",
     Io => "io",
     Bus => "bus",
+    Protected => "protected",
 });
-open_enum!(Warning { Broad => "broad" });
+open_enum!(Warning { Broad => "broad", Stopping => "stopping", InstallDiffers => "install_differs" });
 
 /// The application every area names (PROTOCOL.md section 6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,6 +336,15 @@ pub struct ServiceItem {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub listens_more: u32,
     pub protected: bool,
+    /// v5 only: absent below 5, present at 5 even when empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protected_by: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub protected_by_more: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triggered_by: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub triggered_by_more: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -439,6 +453,9 @@ pub struct JournalSummary {
     pub kind: ActionKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// `<scope>:<unit>` for the unit kinds (v5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
 }
 
 /// One recorded change; key = record id (`j-000042`).
@@ -641,9 +658,47 @@ pub enum Action {
         app: String,
         keys: Option<Vec<String>>,
     },
+    UnitDisable {
+        scope: Scope,
+        unit: String,
+    },
+    UnitMask {
+        scope: Scope,
+        unit: String,
+    },
+    UnitStop {
+        scope: Scope,
+        unit: String,
+    },
+}
+
+/// PROTOCOL-V5 section 2: at most 256 bytes of `[A-Za-z0-9:_.\@-]`, ending in `.service`, `.socket`
+/// or `.timer` after a non-empty stem, and no template (`@.`).
+#[must_use]
+pub fn valid_unit_name(name: &str) -> bool {
+    let stem = [".service", ".socket", ".timer"]
+        .iter()
+        .find_map(|suffix| name.strip_suffix(suffix));
+    name.len() <= 256
+        && stem.is_some_and(|stem| !stem.is_empty())
+        && !name.contains("@.")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b":_.\\@-".contains(&b))
 }
 
 impl Action {
+    /// The scope and unit of a unit action.
+    #[must_use]
+    pub fn unit(&self) -> Option<(&Scope, &str)> {
+        match self {
+            Action::UnitDisable { scope, unit }
+            | Action::UnitMask { scope, unit }
+            | Action::UnitStop { scope, unit } => Some((scope, unit)),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn kind(&self) -> ActionKind {
         match self {
@@ -656,8 +711,31 @@ impl Action {
             Action::DriftAck { .. } => ActionKind::DriftAck,
             Action::ConnectionNotify { .. } => ActionKind::ConnectionNotify,
             Action::DestinationAck { .. } => ActionKind::DestinationAck,
+            Action::UnitDisable { .. } => ActionKind::UnitDisable,
+            Action::UnitMask { .. } => ActionKind::UnitMask,
+            Action::UnitStop { .. } => ActionKind::UnitStop,
         }
     }
+}
+
+/// Whether `op` applies to a unit in this state (the table of Calisto's F6 spec, section 6); the
+/// service refuses the rest with `invalid_target`.
+#[must_use]
+pub fn unit_op_applies(op: &UnitOp, enabled: &str, active: &str) -> bool {
+    let enabled_like = matches!(enabled, "enabled" | "enabled-runtime" | "indirect");
+    match op {
+        UnitOp::Disable => enabled_like,
+        UnitOp::Mask => enabled_like || matches!(enabled, "static" | "disabled"),
+        UnitOp::Stop => active == "active",
+        UnitOp::Other(_) => false,
+    }
+}
+
+/// A unit's `enabled` and `active` words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitState {
+    pub enabled: String,
+    pub active: String,
 }
 
 /// What an action changes, with whole before and after values (`null` = absent).
@@ -680,6 +758,30 @@ pub enum Effect {
     Drift {
         key: String,
     },
+    /// One unit the batch changes; the lists hold units outside the batch (PROTOCOL-V5 section 4).
+    Unit {
+        scope: Scope,
+        unit: String,
+        ops: Vec<UnitOp>,
+        before: UnitState,
+        after: UnitState,
+        #[serde(default)]
+        stops_with: Vec<String>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        stops_with_more: u32,
+        #[serde(default)]
+        cannot_start: Vec<String>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        cannot_start_more: u32,
+        #[serde(default)]
+        wanted_by: Vec<String>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        wanted_by_more: u32,
+        #[serde(default)]
+        triggered_by: Vec<String>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        triggered_by_more: u32,
+    },
     /// A target a newer Calisto added.
     #[serde(other)]
     Unknown,
@@ -693,6 +795,9 @@ pub struct ActionResult {
     pub undo_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<Reason>,
+    /// With reason `protected`: the protected entries the rule reaches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protected_by: Vec<String>,
     #[serde(default)]
     pub warnings: Vec<Warning>,
     #[serde(default)]

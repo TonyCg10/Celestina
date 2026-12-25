@@ -55,6 +55,12 @@ const FIXTURES: &[(&str, &str)] = &[
         include_str!("../fixtures/v3/listeners.jsonl"),
     ),
     ("v3/overview", include_str!("../fixtures/v3/overview.jsonl")),
+    ("v5/act", include_str!("../fixtures/v5/act.jsonl")),
+    ("v5/errors", include_str!("../fixtures/v5/errors.jsonl")),
+    ("v5/hello", include_str!("../fixtures/v5/hello.jsonl")),
+    ("v5/journal", include_str!("../fixtures/v5/journal.jsonl")),
+    ("v5/result", include_str!("../fixtures/v5/result.jsonl")),
+    ("v5/services", include_str!("../fixtures/v5/services.jsonl")),
 ];
 
 /// `connections: null` and an absent `connections` mean the same to the client, which writes
@@ -76,7 +82,7 @@ fn without_null_connections(mut value: Value) -> Value {
     value
 }
 
-const LINES: usize = 49 + 36;
+const LINES: usize = 49 + 36 + 14;
 
 #[test]
 fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
@@ -120,7 +126,7 @@ fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
     }
     assert_eq!(
         lines, LINES,
-        "the v1, v2 and v3 fixtures hold {LINES} lines"
+        "the v1 to v3 and v5 fixtures hold {LINES} lines"
     );
 }
 
@@ -131,6 +137,22 @@ fn backoff_doubles_from_250_ms_and_stops_at_10_s() {
         .collect();
     assert_eq!(steps, [250, 500, 1000, 2000, 4000, 8000, 10_000, 10_000]);
     assert_eq!(backoff(u32::MAX), Duration::from_secs(10));
+}
+
+#[test]
+fn only_a_real_act_or_an_undo_may_wait_for_the_password_prompt() {
+    use crate::client::call_timeout;
+    let act = |dry_run| Request::Act {
+        dry_run,
+        actions: Vec::new(),
+    };
+    assert_eq!(call_timeout(&act(false)), Duration::from_secs(330));
+    assert_eq!(
+        call_timeout(&Request::Undo { id: "j-1".into() }),
+        Duration::from_secs(330)
+    );
+    assert_eq!(call_timeout(&act(true)), Duration::from_secs(60));
+    assert_eq!(call_timeout(&Request::Hello), Duration::from_secs(60));
 }
 
 #[test]
@@ -516,6 +538,7 @@ fn act_returns_the_services_result() {
         dry_run: true,
         undo_id: None,
         reason: None,
+        protected_by: Vec::new(),
         warnings: vec![Warning::Broad],
         effects: vec![Effect::Drift {
             key: "k".to_owned(),
@@ -589,7 +612,7 @@ fn destination_item(app: &str, name: &str) -> Value {
 fn a_v2_only_service_keeps_its_link_and_connections_need_a_newer_calisto() {
     let dir = Dir::new("v2only");
     let server = Server::start(&dir.socket(), |version, request, stream, stop| {
-        if version == 3 {
+        if version >= 3 {
             let error = ProtocolError {
                 code: ErrorCode::IncompatibleVersion,
                 message: "unsupported".to_owned(),
@@ -651,10 +674,102 @@ fn a_v2_only_service_keeps_its_link_and_connections_need_a_newer_calisto() {
     );
 }
 
+/// A Calisto that stops at protocol 3 answers a newer request with its supported list.
+fn reject_newer(stream: &mut UnixStream) {
+    let error = ProtocolError {
+        code: ErrorCode::IncompatibleVersion,
+        message: "unsupported".to_owned(),
+        supported_versions: vec![1, 2, 3],
+    };
+    send(stream, 3, &Message::Error(error));
+}
+
+fn unit_stop(unit: &str) -> Action {
+    Action::UnitStop {
+        scope: Scope::System,
+        unit: unit.to_owned(),
+    }
+}
+
+#[test]
+fn a_v3_only_service_lists_no_unit_kind_and_never_gets_one() {
+    let dir = Dir::new("v3units");
+    let server = Server::start(&dir.socket(), |version, request, stream, _| {
+        if version > 3 {
+            reject_newer(stream);
+        } else if matches!(request, Request::Hello) {
+            send(
+                stream,
+                version,
+                &hello(Mode::Manage, &[1, 2, 3], &[ActionKind::DriftAck]),
+            );
+        }
+    });
+    let (client, _) = spawn(CalistoConfig::at(dir.socket()), &[]);
+    wait_until("ready", || client.link() == Link::Ready);
+    assert_eq!(client.actions(), [ActionKind::DriftAck]);
+    assert!(matches!(
+        client.act(&[unit_stop("avahi-daemon.service")], false),
+        Err(CallError::Incompatible)
+    ));
+    assert_eq!(server.count(|r| matches!(r, Request::Act { .. })), 0);
+}
+
+#[test]
+fn a_bad_unit_name_is_invalid_before_anything_is_sent() {
+    let (client, _) = spawn(CalistoConfig::default(), &[]);
+    for name in ["", ".service", "a/b.service", "x.mount", "foo@.service"] {
+        assert!(
+            matches!(
+                client.act(&[unit_stop(name)], false),
+                Err(CallError::Invalid(_))
+            ),
+            "{name:?}"
+        );
+    }
+    // A good name passes the check and only then finds no socket.
+    assert!(matches!(
+        client.act(&[unit_stop("avahi-daemon.service")], false),
+        Err(CallError::Unreachable(_))
+    ));
+}
+
+#[test]
+fn valid_unit_name_follows_protocol_4() {
+    for good in [
+        "avahi-daemon.service",
+        "getty@tty1.service",
+        "dbus-org.freedesktop.login1.service",
+        "systemd-fsck@dev-disk-by\\x2duuid.service",
+        "a.timer",
+        "x.socket",
+    ] {
+        assert!(valid_unit_name(good), "{good}");
+    }
+    let long = format!("{}.service", "a".repeat(250));
+    for bad in [
+        "",
+        ".service",
+        "a/b.service",
+        "../x.service",
+        "x.mount",
+        "foo@.service",
+        "nul\0.service",
+        "sp ace.service",
+        long.as_str(),
+    ] {
+        assert!(!valid_unit_name(bad), "{bad:?}");
+    }
+}
+
 #[test]
 fn a_v3_service_is_spoken_to_in_v3_and_reasons_come_from_hello_and_clear_on_a_snapshot() {
     let dir = Dir::new("v3");
     let server = Server::start(&dir.socket(), |version, request, stream, stop| {
+        if version > 3 {
+            reject_newer(stream);
+            return;
+        }
         assert_eq!(version, 3);
         match request {
             Request::Hello => {
@@ -682,6 +797,7 @@ fn a_v3_service_is_spoken_to_in_v3_and_reasons_come_from_hello_and_clear_on_a_sn
                     dry_run: false,
                     undo_id: Some("j-000050".to_owned()),
                     reason: None,
+                    protected_by: Vec::new(),
                     warnings: Vec::new(),
                     effects: Vec::new(),
                 };

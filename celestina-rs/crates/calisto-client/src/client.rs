@@ -1,6 +1,6 @@
 //! The live client: subscription threads with reconnection, per-area stores, a focused
 //! `destinations` thread, and blocking `act`/`undo` calls (one connection per request, protocol
-//! 3 first, then 2, then 1 = read-only).
+//! 4 first, then 3, 2, 1 = read-only).
 
 use std::collections::BTreeMap;
 use std::io;
@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::proto::{
-    Action, ActionKind, ActionResult, Area, AreaState, Change, ErrorCode, Hello, Item, Message,
-    Mode, ProtocolError, Request, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
+    valid_unit_name, Action, ActionKind, ActionResult, Area, AreaState, Change, ErrorCode, Hello,
+    Item, Message, Mode, ProtocolError, Request, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
 };
 
 /// What an area reads as when the service speaks a protocol older than the area (a development
@@ -20,7 +20,7 @@ use crate::proto::{
 pub const NEEDS_NEWER: &str = "needs Calisto 0.4";
 
 /// The newest protocol version this client speaks.
-const MAX_VERSION: u32 = 3;
+const MAX_VERSION: u32 = 5;
 const MAX_DESTINATION_KEYS: usize = 64;
 const MAX_APP_KEY: usize = 1024;
 const MAX_REASON: usize = 256;
@@ -120,6 +120,11 @@ pub(crate) fn check_actions(actions: &[Action]) -> Result<(), CallError> {
                 return Err(CallError::Invalid("destination_ack takes one to 64 keys"));
             }
         }
+        if let Some((_, unit)) = action.unit() {
+            if !valid_unit_name(unit) {
+                return Err(CallError::Invalid("not a unit name Calisto accepts"));
+            }
+        }
     }
     Ok(())
 }
@@ -136,6 +141,7 @@ fn highest_common(supported: &[u32], below: u32) -> Option<u32> {
 /// The first protocol version that carries `request`.
 fn needs_version(request: &Request) -> u32 {
     match request {
+        Request::Act { actions, .. } if actions.iter().any(|a| a.unit().is_some()) => 5,
         Request::Act { actions, .. }
             if actions.iter().any(|a| {
                 matches!(
@@ -168,6 +174,16 @@ pub fn backoff(attempt: u32) -> Duration {
 }
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// A real `act` or an `undo` can wait on the user's password prompt (5 min) plus the work itself.
+const AUTH_CALL_TIMEOUT: Duration = Duration::from_secs(330);
+
+/// How long a call may wait for its result.
+pub(crate) fn call_timeout(request: &Request) -> Duration {
+    match request {
+        Request::Act { dry_run: false, .. } | Request::Undo { .. } => AUTH_CALL_TIMEOUT,
+        _ => CALL_TIMEOUT,
+    }
+}
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const READ_SLICE: Duration = Duration::from_millis(500);
 const HELLO_REFRESH: Duration = Duration::from_secs(10);
@@ -448,7 +464,7 @@ impl Client {
         self.call(&Request::Undo { id: id.to_owned() })
     }
 
-    /// Tries the version the subscriptions negotiated (3 before the first hello), then lower ones
+    /// Tries the version the subscriptions negotiated (5 before the first hello), then lower ones
     /// the service lists. A rejected version means the service did nothing, so going lower is
     /// not a resend; an action is never sent twice at the same version.
     fn call(&self, request: &Request) -> Result<ActionResult, CallError> {
@@ -493,7 +509,7 @@ impl Client {
     }
 
     fn call_at(&self, version: u32, request: &Request) -> Result<Reply, CallError> {
-        let mut wire = Wire::open(&self.config, CALL_TIMEOUT).map_err(|err| {
+        let mut wire = Wire::open(&self.config, call_timeout(request)).map_err(|err| {
             let (link, reason) = link_of(&err);
             self.shared.set_link(link, Some(reason), Vec::new());
             CallError::Unreachable(link)
@@ -720,7 +736,7 @@ impl Worker {
         }
     }
 
-    /// The newest version both sides speak: 3, then what the service lists below it.
+    /// The newest version both sides speak: 5, then what the service lists below it.
     fn negotiate(&self) -> Result<(u32, Hello), Fail> {
         let mut version = MAX_VERSION;
         loop {

@@ -1,6 +1,6 @@
 //! An in-memory Calisto for previews and tests: fixtures or the approved preview data, with
-//! `act`/`undo` applied to the Flatpak, portal, drift and connection items and a journal that can
-//! be undone.
+//! `act`/`undo` applied to the Flatpak, portal, drift, connection and unit items and a journal that
+//! can be undone.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -17,6 +17,8 @@ use crate::proto::{
     Message, Origin, OverviewItem, PermSource, Permission, PermissionItem, Reason, ResultStatus,
     SetBy, Warning,
 };
+
+mod units;
 
 const MAX_TEXT: usize = 256;
 const MAX_ENV_VALUE: usize = 1024;
@@ -68,6 +70,9 @@ struct FakeState {
     records: Vec<Record>,
     next_id: u32,
     focus: Option<String>,
+    units: BTreeMap<String, units::UnitMeta>,
+    outcome: Option<(ResultStatus, Option<Reason>)>,
+    unit_actions: bool,
 }
 
 /// A [`Source`] with no socket. Areas not given data read as `unavailable`.
@@ -76,7 +81,7 @@ pub struct FakeSource {
 }
 
 impl FakeSource {
-    /// The v1, v2 and v3 fixtures: first snapshot of every area (`overview` is the v1 one).
+    /// The v1 to v3 and v5 fixtures: first snapshot of every area (`overview` is the v1 one).
     #[must_use]
     pub fn from_fixtures() -> FakeSource {
         let files = [
@@ -100,7 +105,7 @@ impl FakeSource {
             ),
             (
                 Area::Services,
-                include_str!("../fixtures/v1/services.jsonl"),
+                include_str!("../fixtures/v5/services.jsonl"),
             ),
             (Area::Drift, include_str!("../fixtures/v1/drift.jsonl")),
             (Area::Flatpak, include_str!("../fixtures/v2/flatpak.jsonl")),
@@ -125,7 +130,15 @@ impl FakeSource {
     /// permissions without an app, 7 leftover overrides, the Lutris override and so on.
     #[must_use]
     pub fn preview() -> FakeSource {
-        FakeSource::with_areas(preview::build())
+        let source = FakeSource::with_areas(preview::build());
+        source.lock().units = units::load(include_str!("../preview/units.jsonl"));
+        source
+    }
+
+    /// The next real (not dry-run) unit `act` or `undo` answers `outcome` and changes nothing; for
+    /// tests of `denied`, `no_agent` and `failed`. `None` clears it.
+    pub fn set_unit_outcome(&self, outcome: Option<(ResultStatus, Option<Reason>)>) {
+        self.lock().outcome = outcome;
     }
 
     fn with_areas(mut areas: BTreeMap<Area, AreaStore>) -> FakeSource {
@@ -160,6 +173,9 @@ impl FakeSource {
                 records: Vec::new(),
                 next_id,
                 focus: None,
+                units: BTreeMap::new(),
+                outcome: None,
+                unit_actions: true,
             }),
         }
     }
@@ -168,6 +184,14 @@ impl FakeSource {
     #[must_use]
     pub fn with_link(self, link: Link) -> FakeSource {
         self.lock().link = link;
+        self
+    }
+
+    /// The same source as a v3 Calisto: `actions()` lists no unit kind, so a page reads Inicio as
+    /// look-only.
+    #[must_use]
+    pub fn without_unit_actions(self) -> FakeSource {
+        self.lock().unit_actions = false;
         self
     }
 
@@ -182,8 +206,9 @@ impl Source for FakeSource {
     }
 
     fn actions(&self) -> Vec<ActionKind> {
-        if self.lock().link == Link::Ready {
-            vec![
+        let state = self.lock();
+        if state.link == Link::Ready {
+            let mut kinds = vec![
                 ActionKind::FlatpakEntry,
                 ActionKind::FlatpakBus,
                 ActionKind::FlatpakEnv,
@@ -193,7 +218,15 @@ impl Source for FakeSource {
                 ActionKind::DriftAck,
                 ActionKind::ConnectionNotify,
                 ActionKind::DestinationAck,
-            ]
+            ];
+            if state.unit_actions {
+                kinds.extend([
+                    ActionKind::UnitDisable,
+                    ActionKind::UnitMask,
+                    ActionKind::UnitStop,
+                ]);
+            }
+            kinds
         } else {
             Vec::new()
         }
@@ -226,6 +259,9 @@ impl Source for FakeSource {
         let mut state = self.lock();
         if state.link != Link::Ready {
             return Ok(refusal(Reason::Disabled, dry_run));
+        }
+        if actions.iter().any(|action| action.unit().is_some()) {
+            return Ok(state.act_units(actions, dry_run));
         }
         let mut work = Work::take(&state);
         let before = work.clone();
@@ -271,6 +307,15 @@ impl Source for FakeSource {
         let Some(index) = state.records.iter().position(|record| record.id == id) else {
             return Ok(refusal(Reason::InvalidTarget, false));
         };
+        if state.records[index]
+            .summary
+            .iter()
+            .any(|s| s.unit.is_some())
+        {
+            if let Some(result) = state.injected() {
+                return Ok(result);
+            }
+        }
         let (before, after, summary) = {
             let record = &state.records[index];
             (
@@ -311,6 +356,7 @@ fn refusal(reason: Reason, dry_run: bool) -> ActionResult {
         dry_run,
         undo_id: None,
         reason: Some(reason),
+        protected_by: Vec::new(),
         warnings: Vec::new(),
         effects: Vec::new(),
     }
@@ -328,6 +374,7 @@ fn done(
         dry_run,
         undo_id,
         reason: None,
+        protected_by: Vec::new(),
         warnings,
         effects,
     }
@@ -665,6 +712,9 @@ impl Work {
                 check_text(app)?;
                 self.acknowledge(app, keys.as_deref())?;
             }
+            Action::UnitDisable { .. } | Action::UnitMask { .. } | Action::UnitStop { .. } => {
+                return Err(());
+            }
         }
         Ok(())
     }
@@ -806,6 +856,7 @@ fn effects_of(before: &[Snap], after: &[Snap]) -> Vec<Effect> {
                 })
             }
             Area::Drift => Some(Effect::Drift { key: key.clone() }),
+            Area::Services => units::effect_between(old.as_ref(), new.as_ref()),
             _ => None,
         })
         .collect()
@@ -833,8 +884,14 @@ fn summary_of(actions: &[Action]) -> Vec<JournalSummary> {
                 Action::ConnectionNotify { app, .. } | Action::DestinationAck { app, .. } => {
                     Some(app.clone())
                 }
-                Action::DriftAck { .. } => None,
+                Action::DriftAck { .. }
+                | Action::UnitDisable { .. }
+                | Action::UnitMask { .. }
+                | Action::UnitStop { .. } => None,
             },
+            unit: action
+                .unit()
+                .map(|(scope, unit)| units::key_of(scope, unit)),
         })
         .collect()
 }
