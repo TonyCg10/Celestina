@@ -16,6 +16,10 @@ members = [
     "session-io",
     "dark",
     "page-input",
+    "tabs",
+    "profiles",
+    "page",
+    "vault-io",
 ]
 resolver = "2"
 
@@ -93,6 +97,10 @@ berilo-print = { path = "print" }
 berilo-session-io = { path = "session-io" }
 berilo-dark = { path = "dark" }
 berilo-page-input = { path = "page-input" }
+berilo-tabs = { path = "tabs" }
+berilo-profiles = { path = "profiles" }
+berilo-page = { path = "page" }
+berilo-vault-io = { path = "vault-io" }
 # Parses the addresses the bar shows (`url_display` takes a `Url`); the
 # version `berilo-core` locks.
 # Typed `rbw` output and `boveda/vistos.toml` (threat model 7.1, 7.5); the

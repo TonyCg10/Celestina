@@ -1,11 +1,13 @@
-//! Tab lifecycle: views per tab, sleep and wake, glance, split.
+//! Berilo's tab lifecycle: views per tab, sleep and wake, glance, split; its own package for the crate size cap.
 
 mod glance;
 mod lifecycle;
+mod panes;
 mod split;
 
 pub use glance::Glance;
 pub use lifecycle::Lifecycle;
+pub use panes::event_view;
 pub use split::Split;
 
 use berilo_core::TabId;

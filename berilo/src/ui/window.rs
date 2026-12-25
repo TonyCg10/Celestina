@@ -164,6 +164,9 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     if let Some(sheet) = super::sheets::overlay(ui, cx) {
         root = root.child(sheet);
     }
+    if let (Some(text), None) = (ui.notice(), &ui.slept) {
+        root = root.child(plain_notice(text, cx, cx.size.1));
+    }
     if let Some(slept) = &ui.slept {
         root = root.child(undo_notice(
             k_notice(),
@@ -226,6 +229,30 @@ pub fn undo_notice(
         .child(button(undo, copy::UNDO, ButtonKind::Normal, true, cx))
 }
 
+/// A plain notice (no button) in the undo notice's place.
+fn plain_notice(text: &str, cx: &ViewCx<'_>, height: f32) -> View {
+    super::floating_card(centred(view::row(k_notice())))
+        .radius(POPOVER_RADIUS)
+        .padding_xy(14.0, 8.0)
+        .gap(10.0)
+        .absolute(20.0, (height - 64.0).max(0.0))
+        .fades_in()
+        .child(super::glyph(
+            Key::named("notice-icon"),
+            "check",
+            18.0,
+            Role::TextHi,
+        ))
+        .child(line(
+            Key::named("notice-text"),
+            text,
+            320.0,
+            cx.theme.type_scale.row_secondary,
+            Weight::Regular,
+            Role::TextHi,
+        ))
+}
+
 /// The dialog to show over the window, if one is open.
 pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     if let Some(card) = &ui.import {
@@ -233,6 +260,9 @@ pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     }
     if let Some(sheet) = super::settings::modal(ui, cx) {
         return Some(sheet);
+    }
+    if let Some(d) = &ui.profile_dialog {
+        return Some(super::profile_dialog::view(d, cx));
     }
     ui.dialog.as_ref().map(|d| space_dialog::view(d, cx))
 }

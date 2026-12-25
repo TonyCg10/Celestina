@@ -12,15 +12,19 @@ pub struct Glance {
     pub title: String,
 }
 
-impl<E: Engine> Lifecycle<E> {
+impl Lifecycle {
     pub fn glance(&self) -> Option<&Glance> {
         self.glance.as_ref()
     }
 
     /// Opens `url` over the page, replacing any glance already open.
-    pub fn open_glance(&mut self, url: &str) -> Result<ViewId, TabsError> {
-        self.close_glance();
-        let view = self.engine.create_view(&self.session, url, self.size)?;
+    pub fn open_glance<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        url: &str,
+    ) -> Result<ViewId, TabsError> {
+        self.close_glance(engine);
+        let view = engine.create_view(&self.session, url, self.size)?;
         self.glance = Some(Glance {
             view,
             url: url.to_owned(),
@@ -29,16 +33,17 @@ impl<E: Engine> Lifecycle<E> {
         Ok(view)
     }
 
-    pub fn close_glance(&mut self) {
+    pub fn close_glance<E: Engine>(&mut self, engine: &mut E) {
         if let Some(glance) = self.glance.take() {
-            self.engine.close(glance.view);
+            engine.close(glance.view);
         }
     }
 
     /// Turns the glance into a tab at the end of space `space`, keeping its
     /// view and what it loaded.
-    pub fn promote_glance(
+    pub fn promote_glance<E: Engine>(
         &mut self,
+        engine: &mut E,
         profile: &mut Profile,
         space: usize,
         now: u64,
@@ -63,7 +68,7 @@ impl<E: Engine> Lifecycle<E> {
         }
         self.views.insert(id, glance.view);
         self.by_view.insert(glance.view, id);
-        self.show(profile, &[id], now)?;
+        self.show(engine, profile, &[id], now)?;
         Ok(id)
     }
 }

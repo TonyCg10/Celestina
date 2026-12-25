@@ -7,6 +7,7 @@ pub mod home;
 pub mod import;
 pub mod panels;
 pub mod pins;
+pub mod profile_dialog;
 pub mod profile_menu;
 pub mod rail;
 pub mod resize;
@@ -38,6 +39,7 @@ use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::{view, PointerButton, PointerEvent, PointerPhase, UiEvent, View};
 
 use address::Address;
+use profile_dialog::ProfileDialog;
 use profile_menu::{ProfileEntry, ProfileState};
 use space_dialog::SpaceDialog;
 
@@ -217,6 +219,19 @@ pub enum Effect {
     /// Create or save: the browser reads the name field and calls `submit_dialog`.
     SubmitDialog,
     SwitchProfile(berilo_core::ProfileId),
+    /// The profile dialog's create: a new profile the window switches to.
+    CreateProfile {
+        name: String,
+        colour: String,
+    },
+    /// The profile dialog's save of an existing profile.
+    EditProfile {
+        id: berilo_core::ProfileId,
+        name: String,
+        colour: String,
+    },
+    /// The confirmed delete of a profile no window shows.
+    DeleteProfile(berilo_core::ProfileId),
     NewWindow(berilo_core::ProfileId),
     Settings,
     /// Editing began: fill the address field with this text, selected, and focus it.
@@ -339,6 +354,9 @@ pub struct Ui {
     pub(crate) compact_open: bool,
     pub(crate) popover: Option<Popover>,
     pub(crate) dialog: Option<SpaceDialog>,
+    pub(crate) profile_dialog: Option<ProfileDialog>,
+    /// A plain notice (profile created, deleted…) and when it appeared.
+    pub(crate) notice: Option<(String, Instant)>,
     pub(crate) import: Option<import::ImportCard>,
     pub(crate) settings: settings::State,
     pub(crate) slept: Option<Slept>,
@@ -371,6 +389,8 @@ impl Ui {
             compact_open: false,
             popover: None,
             dialog: None,
+            profile_dialog: None,
+            notice: None,
             import: None,
             settings: settings::State::default(),
             slept: None,
@@ -436,6 +456,37 @@ impl Ui {
         self.popover
     }
 
+    /// The name the open dialog's field starts with (space or profile
+    /// dialog; they share the field `space_dialog::FIELD`).
+    pub fn dialog_initial(&self) -> Option<String> {
+        if let Some(d) = &self.profile_dialog {
+            return (!d.confirm).then(|| d.initial.clone());
+        }
+        self.dialog.as_ref().map(|d| d.initial.clone())
+    }
+
+    /// The key to focus when `Effect::OpenDialog` opened the delete
+    /// confirm: «Cancelar». Otherwise the name field takes the focus.
+    pub fn dialog_focus(&self) -> Option<Key> {
+        self.profile_dialog
+            .as_ref()
+            .filter(|d| d.confirm)
+            .map(|_| k_dialog_cancel())
+    }
+
+    pub fn profile_dialog(&self) -> Option<&ProfileDialog> {
+        self.profile_dialog.as_ref()
+    }
+
+    /// A short plain notice at the lower left, gone after `UNDO_WINDOW`.
+    pub fn profile_notice(&mut self, text: String) {
+        self.notice = Some((text, Instant::now()));
+    }
+
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_ref().map(|(t, _)| t.as_str())
+    }
+
     pub fn dialog(&self) -> Option<&SpaceDialog> {
         self.dialog.as_ref()
     }
@@ -461,6 +512,14 @@ impl Ui {
 
     /// Drops the undo notice once its time is up; true when the view changed.
     pub fn tick(&mut self, now: Instant) -> bool {
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= UNDO_WINDOW)
+        {
+            self.notice = None;
+            return true;
+        }
         if self
             .slept
             .as_ref()
@@ -719,6 +778,9 @@ impl Ui {
         if self.import.take().is_some() {
             return true;
         }
+        if self.profile_dialog.take().is_some() {
+            return true;
+        }
         if self.dialog.take().is_some() {
             return true;
         }
@@ -734,6 +796,9 @@ impl Ui {
             return effects;
         }
         if let Some(effects) = self.home_click(key, profile) {
+            return effects;
+        }
+        if let Some(effects) = self.profile_dialog_click(key) {
             return effects;
         }
         if let Some(effects) = self.dialog_click(key, profile) {

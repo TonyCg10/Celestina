@@ -96,11 +96,13 @@ fn main() -> ExitCode {
         scale: 1.0,
     };
     let mut browser = Browser::new(
-        Lifecycle::new(engine, session, size),
+        engine,
+        Lifecycle::new(session, size),
         start.profile,
         data.clone(),
     );
     browser.keep_session(start.layout, start.first_start);
+    browser.know_profiles(&berilo_profiles::registry::list(&data));
     browser.use_settings(berilo::settings_io::load(&data));
     browser.refresh_lists(lists, blocker);
     if let Some(first) = start.active_tab {

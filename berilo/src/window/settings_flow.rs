@@ -29,6 +29,8 @@ pub(super) const CHOOSE_PACKAGE_FOLDER: u32 = 0x5041_4b32;
 
 /// The profile's installed packages, read on a worker.
 pub struct LoadedPackages {
+    /// The profile they were read for.
+    pub profile: berilo_core::ProfileId,
     pub loaded: Vec<crate::packages::Loaded>,
     pub broken: Vec<Broken>,
 }
@@ -125,12 +127,17 @@ impl<E: Host> Browser<E> {
         let (Some(sender), Some(dir)) = (self.sender.as_ref(), self.store()) else {
             return;
         };
+        let profile = self.profile.id.clone();
         let _ = celestina_app::worker::spawn_worker(
             "berilo-packages",
             sender,
             move || {
                 let (loaded, broken) = Store::new(dir).load();
-                LoadedPackages { loaded, broken }
+                LoadedPackages {
+                    profile,
+                    loaded,
+                    broken,
+                }
             },
             |loaded| Message::PackagesLoaded(Box::new(loaded)),
         );

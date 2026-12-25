@@ -12,7 +12,8 @@ use celestina_ui::{view, View};
 
 use super::{
     centred, dot, glyph, k_new_profile, k_popover, k_profile_row, k_profile_window, line,
-    text_style, Effect, Ui, POPOVER_PAD, POPOVER_RADIUS, POPOVER_ROW,
+    profile_dialog::k_profile_edit, text_style, Effect, Ui, POPOVER_PAD, POPOVER_RADIUS,
+    POPOVER_ROW,
 };
 use crate::copy;
 
@@ -69,6 +70,7 @@ impl Ui {
         );
         self.popover = None;
         self.dialog = None;
+        self.profile_dialog = None;
         self.press = None;
         self.current = to.clone();
         vec![Effect::SwitchProfile(to)]
@@ -95,11 +97,13 @@ impl Ui {
 
     pub(crate) fn profile_click(&mut self, key: Key, profile: &Profile) -> Option<Vec<Effect>> {
         if key == k_new_profile() {
-            self.popover = None;
-            return Some(Vec::new());
+            return Some(self.open_profile_create());
         }
         let entries = self.profiles.clone();
         for (i, entry) in entries.iter().enumerate() {
+            if key == k_profile_edit(i) {
+                return Some(self.open_profile_edit(i));
+            }
             if key == k_profile_window(i) {
                 self.popover = None;
                 return Some(vec![Effect::NewWindow(entry.id.clone())]);
@@ -161,6 +165,20 @@ pub fn picker(ui: &Ui, cx: &ViewCx<'_>, at: (f32, f32)) -> View {
             .focusable()
             .child(dot(Key::named("profile-dot"), &entry.colour, 12.0))
             .child(text);
+        // Always in the tab order; drawn only under the pointer or the focus.
+        let shown = cx.lit(k_profile_row(i)).hovered
+            || cx.lit(k_profile_edit(i)).hovered
+            || cx.lit(k_profile_edit(i)).focused;
+        row = row.child(
+            icon_button(
+                k_profile_edit(i),
+                "pencil",
+                Label::new(copy::EDIT_PROFILE),
+                true,
+                cx,
+            )
+            .opacity(if shown { 1.0 } else { 0.0 }),
+        );
         row = if here {
             row.child(glyph(
                 Key::named("profile-check"),

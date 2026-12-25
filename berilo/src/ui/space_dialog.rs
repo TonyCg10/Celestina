@@ -123,6 +123,9 @@ impl Ui {
     /// Creates or renames the space with the name the field holds. Without a
     /// name nothing changes and the dialog stays open, asking for one.
     pub fn submit_dialog(&mut self, name: &str, profile: &mut Profile) -> Vec<Effect> {
+        if self.profile_dialog.is_some() {
+            return self.submit_profile_dialog(name);
+        }
         let Some(dialog) = self.dialog.as_mut() else {
             return Vec::new();
         };
@@ -147,6 +150,19 @@ impl Ui {
             },
         }
     }
+}
+
+/// The 388 px column of a dialog with its title; shared with the profile dialog.
+pub fn frame(key: Key, title: &str, cx: &ViewCx<'_>) -> View {
+    view::col(key).gap(12.0).child(view::text(
+        Key::named("dialog-title"),
+        title,
+        text_style(
+            cx.theme.type_scale.row_title,
+            Weight::Semibold,
+            Role::TextHi,
+        ),
+    ))
 }
 
 /// The dialog's content; the window puts it in the modal's card.
@@ -204,17 +220,7 @@ pub fn view(dialog: &SpaceDialog, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     let error = dialog.missing_name.then_some(copy::NAME_REQUIRED);
-    let card = view::col(Key::named("space-dialog"))
-        .gap(12.0)
-        .child(view::text(
-            Key::named("dialog-title"),
-            dialog.title(),
-            text_style(
-                cx.theme.type_scale.row_title,
-                Weight::Semibold,
-                Role::TextHi,
-            ),
-        ))
+    let card = frame(Key::named("space-dialog"), dialog.title(), cx)
         .child(text_field(
             k_dialog_name(),
             FIELD,

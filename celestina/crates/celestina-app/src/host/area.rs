@@ -1,4 +1,4 @@
-//! Raw page areas (`view::raw_area`) of the main window: pointer, wheel, keys and focus go to `App::area_input`.
+//! Raw page areas (`view::raw_area`) of the main window and of `Controls` second windows: pointer, wheel, keys and focus go to `App::area_input`.
 
 use std::time::Instant;
 
@@ -8,7 +8,7 @@ use celestina_wayland::{CursorShape, InputEvent};
 use super::{app_cx, is_modifier, Effects, Host};
 use crate::app::{App, AreaInput, PointerPhase};
 
-/// What the host remembers of the raw areas of the main window.
+/// What the host remembers of the raw areas of a window.
 #[derive(Debug, Default)]
 pub(super) struct AreaState {
     hover: Option<Key>,
@@ -34,7 +34,7 @@ impl AreaState {
 
 impl<A: App> Host<A> {
     fn area_blocked(&self) -> bool {
-        self.asks.window.is_some() || self.menu.is_some()
+        self.menu.is_some()
     }
 
     fn send_area(&mut self, key: Key, ev: AreaInput, fx: &mut dyn Effects) {

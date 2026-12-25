@@ -39,12 +39,7 @@ pub enum ArgsError {
     BadProfileId,
 }
 
-fn valid_profile_id(id: &str) -> bool {
-    (1..=32).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
+use berilo_profiles::valid_profile_id;
 
 impl Args {
     /// Reads the arguments after the program name. A word that does not start

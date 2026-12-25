@@ -58,6 +58,44 @@ pub const OTHER_WINDOW: &str = "Abierto en otra ventana";
 pub const NEW_PROFILE: &str = "Nuevo perfil";
 pub const OPEN_IN_NEW_WINDOW: &str = "Abrir en ventana nueva";
 
+// Profile dialog, delete confirm and notices.
+pub const EDIT_PROFILE: &str = "Editar perfil";
+pub const PROFILE_NAME: &str = "Nombre";
+pub const PROFILE_COLOUR: &str = "Color";
+pub const COLOUR_NAMES: [&str; 6] = ["Azul", "Verde", "Amarillo", "Naranja", "Violeta", "Gris"];
+pub const DELETE_PROFILE: &str = "Borrar perfil";
+pub const NAME_MISSING: &str = NAME_REQUIRED;
+pub const DELETE_OFF_HERE: &str =
+    "Es el perfil de esta ventana. Para borrarlo, cambia antes a otro.";
+pub const DELETE_OFF_ELSEWHERE: &str = "Está abierto en otra ventana. Ciérrala antes de borrarlo.";
+pub const DELETE_LEAD: &str = "Se borra todo lo que guarda y no se puede deshacer:";
+pub const DELETE_LOST: [&str; 3] = [
+    "Sus cookies y sesiones: tendrás que volver a entrar en cada sitio",
+    "Su historial, marcadores, pestañas fijadas y espacios",
+    "Sus permisos de sitios y la lista de descargas",
+];
+pub const DELETE_KEPT: &str = "Los archivos que ya descargaste se quedan en tu carpeta de descargas. Las contraseñas están en tu bóveda y no se tocan.";
+
+pub fn name_taken(x: &str) -> String {
+    format!("Ya hay un perfil que se llama «{x}»")
+}
+
+pub fn delete_title(x: &str) -> String {
+    format!("¿Borrar el perfil «{x}»?")
+}
+
+pub fn profile_created(x: &str) -> String {
+    format!("Perfil «{x}» creado")
+}
+
+pub fn profile_deleted(x: &str) -> String {
+    format!("Perfil «{x}» borrado")
+}
+
+pub fn profile_not_deleted(x: &str) -> String {
+    format!("No se pudo borrar el perfil «{x}»")
+}
+
 pub fn open_profile_in_new_window(name: &str) -> String {
     format!("Abrir {name} en ventana nueva")
 }

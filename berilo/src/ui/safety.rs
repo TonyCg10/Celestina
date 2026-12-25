@@ -348,6 +348,7 @@ impl Ui {
     pub(crate) fn escape_sheet(&mut self) -> Option<Vec<Effect>> {
         let busy = self.address.editing
             || self.dialog.is_some()
+            || self.profile_dialog.is_some()
             || self.popover.is_some()
             || self.safety.panel.is_some();
         if busy {

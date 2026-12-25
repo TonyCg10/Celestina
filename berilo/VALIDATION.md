@@ -275,6 +275,70 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run by hand
 - **Evidence:** a screenshot of what is off, with the window size
 
+### VAL-BER-5-1 — Every profile in the picker
+
+- **Status:** pending
+- **Related implementation:** BER-5
+- **Requires:** VAL-BER-3-1
+- **Procedure:** open the profile chip's picker.
+- **Pass condition:** both imported profiles, Trabajo and Personal, are listed with their colours;
+  the window's own has the check mark.
+- **Result:** not run
+- **Evidence:** [BER-5](../docs/evidence/2026-12-24-ber-5.md)
+
+### VAL-BER-5-2 — Switch the window's profile
+
+- **Status:** pending
+- **Related implementation:** BER-5
+- **Requires:** VAL-BER-5-1
+- **Procedure:** pick the other profile in the picker; browse a signed-in site; pick the first
+  profile again.
+- **Pass condition:** the sidebar shows the other profile's spaces, tabs and pins; its sites keep
+  their own sign-ins (the first profile's cookies do not show); coming back restores the space and
+  tab that were in front.
+- **Result:** not run
+- **Evidence:** [BER-5](../docs/evidence/2026-12-24-ber-5.md)
+
+### VAL-BER-5-3 — A second window
+
+- **Status:** pending
+- **Related implementation:** BER-5
+- **Requires:** VAL-BER-5-1
+- **Procedure:** in the picker, press the window button of the other profile; click, type and
+  scroll in the new window's page; close the main window, then the second one.
+- **Pass condition:** a second Berilo window opens on that profile, its page draws and answers the
+  pointer, keys and wheel; closing the main window leaves the second one running; closing the last
+  window ends Berilo. Known limit: the pointer's shape over a page of the second window may stay the
+  arrow.
+- **Result:** not run
+- **Evidence:** [BER-5](../docs/evidence/2026-12-24-ber-5.md)
+
+### VAL-BER-5-4 — Create and edit a profile
+
+- **Status:** pending
+- **Related implementation:** BER-5
+- **Requires:** VAL-BER-5-1
+- **Procedure:** in the picker choose `"Nuevo perfil"`, create one named `Pruebas`; then with Tab
+  reach the pencil of a row and rename it, change its colour.
+- **Pass condition:** the dialog matches the approved preview (1A, 3A); the window switches to the
+  new profile with one space `"Predeterminado"`; an empty or repeated name keeps the dialog open
+  with its error; the new name and colour show in the picker and on the page line.
+- **Result:** not run
+- **Evidence:** [BER-5](../docs/evidence/2026-12-24-ber-5.md)
+
+### VAL-BER-5-5 — Delete a profile
+
+- **Status:** pending
+- **Related implementation:** BER-5
+- **Requires:** VAL-BER-5-4
+- **Procedure:** switch away from `Pruebas`, open its pencil, delete it and confirm.
+- **Pass condition:** the delete button is off with its reason while the profile is open in a
+  window; the confirm starts on the cancel button; after the delete `~/.local/share/berilo/perfiles/pruebas`
+  and `~/.local/share/berilo/cef/pruebas` are gone and the picker no longer lists it; downloads and
+  the vault are untouched.
+- **Result:** not run
+- **Evidence:** [BER-5](../docs/evidence/2026-12-24-ber-5.md)
+
 ## Closed results
 
 None yet.

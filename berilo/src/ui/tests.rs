@@ -2312,3 +2312,196 @@ mod home_page {
         Ok(())
     }
 }
+
+mod profile_dialog_tests {
+    use super::*;
+    use crate::ui::profile_dialog::{k_profile_colour, k_profile_edit, DeleteOff};
+
+    fn entry(id: &str, name: &str, colour: &str, elsewhere: bool) -> ProfileEntry {
+        ProfileEntry {
+            id: ProfileId(id.into()),
+            name: name.into(),
+            colour: colour.into(),
+            elsewhere,
+        }
+    }
+
+    /// `personal` is this window's; `work` is free; `shared` is open elsewhere.
+    fn setup() -> (Profile, Ui) {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_profiles(vec![
+            entry("personal", "Personal", "#8ee0b4", false),
+            entry("work", "Work", "#6cabff", false),
+            entry("shared", "Shared", "#f7b27f", true),
+        ]);
+        (p, ui)
+    }
+
+    fn find(v: &View, key: Key) -> Option<&View> {
+        if v.key == key {
+            return Some(v);
+        }
+        v.children.iter().find_map(|c| find(c, key))
+    }
+
+    fn modal_texts(ui: &Ui) -> Vec<String> {
+        let shown =
+            build(|cx| window::modal(ui, cx).unwrap_or_else(|| view::col(Key::named("none"))));
+        texts_of(&shown)
+    }
+
+    #[test]
+    fn new_profile_opens_the_dialog_with_the_first_free_colour() {
+        let (mut p, mut ui) = setup();
+        ui.click(k_profile(), &mut p);
+        assert_eq!(ui.click(k_new_profile(), &mut p), vec![Effect::OpenDialog]);
+        assert_eq!(ui.popover(), None);
+        // Blue and green are taken: the third colour is the first free one.
+        assert_eq!(ui.profile_dialog().map(|d| d.colour), Some(2));
+        assert_eq!(ui.profile_dialog().map(|d| d.editing.clone()), Some(None));
+        assert_eq!(ui.dialog_initial(), Some(String::new()));
+        let t = modal_texts(&ui);
+        assert!(t.contains(&copy::NEW_PROFILE.to_owned()));
+        assert!(!t.contains(&copy::DELETE_PROFILE.to_owned()));
+        // A swatch click picks another colour.
+        ui.click(k_profile_colour(4), &mut p);
+        assert_eq!(ui.profile_dialog().map(|d| d.colour), Some(4));
+    }
+
+    #[test]
+    fn the_pencil_is_reachable_with_tab() -> Result<(), String> {
+        let (mut p, mut ui) = setup();
+        ui.click(k_profile(), &mut p);
+        let view = window_of(&ui, &p);
+        for i in 0..3 {
+            let pencil = find(&view, k_profile_edit(i)).ok_or("no pencil")?;
+            assert!(pencil.focusable && pencil.interactive, "row {i}");
+        }
+        assert_eq!(
+            ui.click(k_profile_edit(1), &mut p),
+            vec![Effect::OpenDialog]
+        );
+        let dialog = ui.profile_dialog().ok_or("no dialog")?;
+        assert_eq!(dialog.editing, Some(ProfileId("work".into())));
+        assert_eq!(dialog.colour, 0);
+        assert_eq!(ui.dialog_initial(), Some("Work".to_owned()));
+        assert!(modal_texts(&ui).contains(&copy::EDIT_PROFILE.to_owned()));
+        Ok(())
+    }
+
+    #[test]
+    fn an_edit_keeps_a_colour_off_the_palette() {
+        let (mut p, mut ui) = setup();
+        if let Some(entry) = ui.profiles.get_mut(1) {
+            entry.colour = "#ff00aa".into();
+        }
+        ui.click(k_profile(), &mut p);
+        ui.click(k_profile_edit(1), &mut p);
+        let effects = ui.submit_profile_dialog("Work");
+        assert_eq!(
+            effects,
+            vec![Effect::EditProfile {
+                id: ProfileId("work".into()),
+                name: "Work".into(),
+                colour: "#ff00aa".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn delete_is_off_with_the_reason_for_an_open_profile() {
+        let (mut p, mut ui) = setup();
+        for (row, why, reason) in [
+            (0, DeleteOff::Here, copy::DELETE_OFF_HERE),
+            (2, DeleteOff::Elsewhere, copy::DELETE_OFF_ELSEWHERE),
+        ] {
+            ui.click(k_profile(), &mut p);
+            ui.click(k_profile_edit(row), &mut p);
+            assert_eq!(ui.profile_dialog().and_then(|d| d.delete_off), Some(why));
+            assert!(modal_texts(&ui).contains(&reason.to_owned()));
+            assert!(ui.click(k_dialog_delete(), &mut p).is_empty());
+            assert!(ui.profile_dialog().is_some_and(|d| !d.confirm));
+            ui.escape();
+        }
+        // A profile nobody shows can be deleted: no reason line, the confirm opens.
+        ui.click(k_profile(), &mut p);
+        ui.click(k_profile_edit(1), &mut p);
+        let t = modal_texts(&ui);
+        assert!(!t.contains(&copy::DELETE_OFF_HERE.to_owned()));
+        assert!(!t.contains(&copy::DELETE_OFF_ELSEWHERE.to_owned()));
+        assert_eq!(
+            ui.click(k_dialog_delete(), &mut p),
+            vec![Effect::OpenDialog]
+        );
+        assert!(ui.profile_dialog().is_some_and(|d| d.confirm));
+    }
+
+    #[test]
+    fn the_confirm_starts_on_cancel_and_enter_cancels() {
+        let (mut p, mut ui) = setup();
+        ui.click(k_profile(), &mut p);
+        ui.click(k_profile_edit(1), &mut p);
+        assert_eq!(ui.dialog_focus(), None);
+        ui.click(k_dialog_delete(), &mut p);
+        assert_eq!(ui.dialog_focus(), Some(k_dialog_cancel()));
+        assert_eq!(ui.dialog_initial(), None);
+        let t = modal_texts(&ui);
+        assert!(t.contains(&copy::delete_title("Work")));
+        assert!(t.contains(&copy::DELETE_LEAD.to_owned()));
+        assert!(t.contains(&copy::DELETE_KEPT.to_owned()));
+        for line in copy::DELETE_LOST {
+            assert!(t.contains(&line.to_owned()));
+        }
+        // Enter on the focused «Cancelar» closes without deleting.
+        let effects = ui.event(&UiEvent::Activate(k_dialog_cancel()), &mut p);
+        assert!(effects.is_empty() && ui.profile_dialog().is_none());
+        // Escape cancels too.
+        ui.click(k_profile(), &mut p);
+        ui.click(k_profile_edit(1), &mut p);
+        ui.click(k_dialog_delete(), &mut p);
+        ui.event(&UiEvent::Escape, &mut p);
+        assert!(ui.profile_dialog().is_none());
+        // Only the delete button deletes.
+        ui.click(k_profile(), &mut p);
+        ui.click(k_profile_edit(1), &mut p);
+        ui.click(k_dialog_delete(), &mut p);
+        assert_eq!(
+            ui.click(k_dialog_delete(), &mut p),
+            vec![Effect::DeleteProfile(ProfileId("work".into()))]
+        );
+        assert!(ui.profile_dialog().is_none());
+    }
+
+    #[test]
+    fn a_duplicate_name_keeps_the_dialog_open_with_its_error() {
+        let (mut p, mut ui) = setup();
+        ui.click(k_profile(), &mut p);
+        ui.click(k_new_profile(), &mut p);
+        assert!(ui.submit_dialog("   ", &mut p).is_empty());
+        assert!(modal_texts(&ui).contains(&copy::NAME_MISSING.to_owned()));
+        assert!(ui.submit_dialog(" wORK ", &mut p).is_empty());
+        assert!(ui.profile_dialog().is_some());
+        assert!(modal_texts(&ui).contains(&copy::name_taken("Work")));
+        assert_eq!(
+            ui.submit_dialog(" Fresh ", &mut p),
+            vec![Effect::CreateProfile {
+                name: "Fresh".into(),
+                colour: "#f3cf8e".into()
+            }]
+        );
+        assert!(ui.profile_dialog().is_none());
+        // Editing may keep its own name.
+        ui.click(k_profile(), &mut p);
+        ui.click(k_profile_edit(1), &mut p);
+        ui.click(k_profile_colour(3), &mut p);
+        assert_eq!(
+            ui.submit_dialog("WORK", &mut p),
+            vec![Effect::EditProfile {
+                id: ProfileId("work".into()),
+                name: "WORK".into(),
+                colour: "#f7b27f".into()
+            }]
+        );
+    }
+}

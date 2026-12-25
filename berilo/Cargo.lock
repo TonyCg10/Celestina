@@ -307,12 +307,16 @@ dependencies = [
  "berilo-downloads",
  "berilo-engine",
  "berilo-packages",
+ "berilo-page",
  "berilo-page-input",
  "berilo-print",
+ "berilo-profiles",
  "berilo-prompts",
  "berilo-session-io",
  "berilo-settings-io",
  "berilo-share",
+ "berilo-tabs",
+ "berilo-vault-io",
  "celestina-app",
  "celestina-app-kit",
  "celestina-paint",
@@ -414,6 +418,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "berilo-page"
+version = "0.1.0"
+dependencies = [
+ "berilo-core",
+ "berilo-engine",
+ "serde_json",
+]
+
+[[package]]
 name = "berilo-page-input"
 version = "0.1.0"
 dependencies = [
@@ -440,6 +453,16 @@ version = "0.1.0"
 dependencies = [
  "berilo-core",
  "serde_json",
+]
+
+[[package]]
+name = "berilo-profiles"
+version = "0.1.0"
+dependencies = [
+ "berilo-core",
+ "berilo-session-io",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -478,6 +501,29 @@ dependencies = [
  "berilo-engine",
  "selenita-engine",
  "url",
+]
+
+[[package]]
+name = "berilo-tabs"
+version = "0.1.0"
+dependencies = [
+ "berilo-core",
+ "berilo-engine",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "berilo-vault-io"
+version = "0.1.0"
+dependencies = [
+ "berilo-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "toml",
+ "url",
+ "zbus",
+ "zeroize",
 ]
 
 [[package]]

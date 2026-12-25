@@ -8,10 +8,10 @@ use berilo_engine::{DataSession, Engine, EngineEvent, ViewId, ViewSize};
 
 use super::{Glance, Split, TabsError};
 
-/// Owns the engine and the map from tab to view for one profile. Time comes
+/// The map from tab to view of one window and its profile; the engine is
+/// passed in, shared by every window. Time comes
 /// in as seconds since the Unix epoch so the caller (and tests) own the clock.
-pub struct Lifecycle<E: Engine> {
-    pub(super) engine: E,
+pub struct Lifecycle {
     pub(super) session: DataSession,
     pub(super) size: ViewSize,
     pub(super) views: HashMap<TabId, ViewId>,
@@ -55,10 +55,9 @@ fn all_tabs_mut(profile: &mut Profile) -> impl Iterator<Item = &mut Tab> {
     )
 }
 
-impl<E: Engine> Lifecycle<E> {
-    pub fn new(engine: E, session: DataSession, size: ViewSize) -> Self {
+impl Lifecycle {
+    pub fn new(session: DataSession, size: ViewSize) -> Self {
         Self {
-            engine,
             session,
             size,
             views: HashMap::new(),
@@ -68,14 +67,6 @@ impl<E: Engine> Lifecycle<E> {
             glance: None,
             split: None,
         }
-    }
-
-    pub fn engine(&mut self) -> &mut E {
-        &mut self.engine
-    }
-
-    pub fn engine_ref(&self) -> &E {
-        &self.engine
     }
 
     pub fn view_of(&self, tab: TabId) -> Option<ViewId> {
@@ -98,7 +89,7 @@ impl<E: Engine> Lifecycle<E> {
 
     /// The page area changed size: every live view is drawn at `size` now,
     /// and views made later start at it.
-    pub fn resize(&mut self, size: ViewSize) {
+    pub fn resize<E: Engine>(&mut self, engine: &mut E, size: ViewSize) {
         if self.size == size {
             return;
         }
@@ -109,7 +100,7 @@ impl<E: Engine> Lifecycle<E> {
             .copied()
             .chain(self.glance.as_ref().map(|g| g.view))
         {
-            self.engine.resize(view, size);
+            engine.resize(view, size);
         }
     }
 
@@ -130,8 +121,9 @@ impl<E: Engine> Lifecycle<E> {
 
     /// Puts `tabs` on screen: wakes or reloads each as needed, and hides every
     /// other view so the engine stops drawing it.
-    pub fn show(
+    pub fn show<E: Engine>(
         &mut self,
+        engine: &mut E,
         profile: &mut Profile,
         tabs: &[TabId],
         now: u64,
@@ -140,26 +132,30 @@ impl<E: Engine> Lifecycle<E> {
             find(profile, id).ok_or(TabsError::NoTab(id))?;
         }
         for &id in tabs {
-            self.wake(profile, id, now)?;
+            self.wake(engine, profile, id, now)?;
         }
         self.shown = tabs.to_vec();
         for (tab, view) in &self.views {
-            self.engine.set_hidden(*view, !self.shown.contains(tab));
+            engine.set_hidden(*view, !self.shown.contains(tab));
         }
         Ok(())
     }
 
     /// Makes `id` live: a sleeping tab gets a new view loading its URL, a
     /// crashed one reloads. Counts as activity.
-    pub fn wake(&mut self, profile: &mut Profile, id: TabId, now: u64) -> Result<(), TabsError> {
+    pub fn wake<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        profile: &mut Profile,
+        id: TabId,
+        now: u64,
+    ) -> Result<(), TabsError> {
         let tab = find_mut(profile, id).ok_or(TabsError::NoTab(id))?;
         match self.views.get(&id).copied() {
-            Some(view) if tab.state == TabState::Crashed => self.engine.reload(view),
+            Some(view) if tab.state == TabState::Crashed => engine.reload(view),
             Some(_) => {}
             None => {
-                let view = self
-                    .engine
-                    .create_view(&self.session, &tab.url, self.size)?;
+                let view = engine.create_view(&self.session, &tab.url, self.size)?;
                 self.views.insert(id, view);
                 self.by_view.insert(view, id);
             }
@@ -172,7 +168,12 @@ impl<E: Engine> Lifecycle<E> {
     /// Closes the tab's view and keeps the tab. Returns false when the tab
     /// may not sleep: it is on screen, plays sound, has a dirty form or has
     /// no view.
-    pub fn sleep(&mut self, profile: &mut Profile, id: TabId) -> Result<bool, TabsError> {
+    pub fn sleep<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        profile: &mut Profile,
+        id: TabId,
+    ) -> Result<bool, TabsError> {
         let tab = find_mut(profile, id).ok_or(TabsError::NoTab(id))?;
         let blocked = self.shown.contains(&id) || tab.audio || self.dirty.contains(&id);
         let Some(view) = self.views.get(&id).copied().filter(|_| !blocked) else {
@@ -180,17 +181,22 @@ impl<E: Engine> Lifecycle<E> {
         };
         self.views.remove(&id);
         self.by_view.remove(&view);
-        self.engine.close(view);
+        engine.close(view);
         tab.state = TabState::Sleeping;
         Ok(true)
     }
 
     /// Closes the tab for good: its view goes and the model drops it.
-    pub fn close(&mut self, profile: &mut Profile, id: TabId) -> Result<(), TabsError> {
+    pub fn close<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        profile: &mut Profile,
+        id: TabId,
+    ) -> Result<(), TabsError> {
         find(profile, id).ok_or(TabsError::NoTab(id))?;
         if let Some(view) = self.views.remove(&id) {
             self.by_view.remove(&view);
-            self.engine.close(view);
+            engine.close(view);
         }
         self.shown.retain(|t| *t != id);
         self.dirty.remove(&id);
@@ -200,7 +206,12 @@ impl<E: Engine> Lifecycle<E> {
 
     /// Sleeps every tab idle for the profile's `sleep_minutes` (0 turns the
     /// timer off) that may sleep. Returns the tabs that slept.
-    pub fn tick(&mut self, profile: &mut Profile, now: u64) -> Vec<TabId> {
+    pub fn tick<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        profile: &mut Profile,
+        now: u64,
+    ) -> Vec<TabId> {
         let limit = u64::from(profile.settings.sleep_minutes) * 60;
         if limit == 0 {
             return Vec::new();
@@ -215,14 +226,14 @@ impl<E: Engine> Lifecycle<E> {
             .map(|tab| tab.id)
             .collect();
         idle.into_iter()
-            .filter(|&id| matches!(self.sleep(profile, id), Ok(true)))
+            .filter(|&id| matches!(self.sleep(engine, profile, id), Ok(true)))
             .collect()
     }
 
     /// Applies what the engine reported since the last call to the model and
     /// returns it for the window (frames, requests …).
-    pub fn pump(&mut self, profile: &mut Profile) -> Vec<EngineEvent> {
-        let events = self.engine.drain();
+    pub fn pump<E: Engine>(&mut self, engine: &mut E, profile: &mut Profile) -> Vec<EngineEvent> {
+        let events = engine.drain();
         for event in &events {
             self.apply(profile, event);
         }

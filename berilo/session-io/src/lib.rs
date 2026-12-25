@@ -73,6 +73,11 @@ pub fn start(data: &Path, id: &str, urls: Vec<String>, default_space: &str) -> S
 /// candidates). The colour draws the dot and the line at the page's edge.
 const PROFILE_COLOURS: [&str; 2] = ["#8ee0b4", "#6cabff"];
 
+/// The colour of a profile saved without one, at `place` among the profiles.
+pub fn fallback_colour(place: usize) -> &'static str {
+    PROFILE_COLOURS[place % PROFILE_COLOURS.len()]
+}
+
 pub fn from_session(
     session: Option<Session>,
     id: &str,
@@ -88,7 +93,7 @@ pub fn from_session(
         None => Profile::new(ProfileId(id.to_owned()), id),
     };
     if profile.colour.trim().is_empty() {
-        profile.colour = PROFILE_COLOURS[place % PROFILE_COLOURS.len()].to_owned();
+        profile.colour = fallback_colour(place).to_owned();
     }
     if profile.spaces.is_empty() {
         let id = SpaceId(profile.next_space_id().0);

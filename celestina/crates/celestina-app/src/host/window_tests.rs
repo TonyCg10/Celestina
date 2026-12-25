@@ -378,6 +378,7 @@ struct DeskLog {
     dialog: Option<WindowId>,
     refuse_close: bool,
     activated: Vec<(Option<WindowId>, bool)>,
+    areas: Vec<Option<WindowId>>,
 }
 
 impl DeskLog {
@@ -410,6 +411,7 @@ fn desk_view(root: &'static str, size: (f32, f32)) -> View {
         )
         .child(view::field(Key::named("field"), FIELD, "", style).width(200.0))
         .child(view::pointer_area(Key::named("area"), PointerSpec::default()).size(100.0, 40.0))
+        .child(view::raw_area(Key::named("page")).size(100.0, 40.0))
 }
 
 impl App for Desk {
@@ -450,6 +452,9 @@ impl App for Desk {
     }
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
         self.log.borrow_mut().dismissed.push(cx.window());
+    }
+    fn area_input(&mut self, _key: Key, _ev: crate::AreaInput, cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().areas.push(cx.window());
     }
     fn window_input(&mut self, id: WindowId, _ev: RawInput, _cx: &mut AppCx<'_>) {
         self.log.borrow_mut().raw.push(id);
@@ -567,6 +572,18 @@ fn a_pointer_area_in_a_controls_window_hears_its_pointer() {
         .collect();
     use celestina_ui::PointerPhase::{Enter, Press, Release};
     assert_eq!(phases, [Enter, Press, Release]);
+}
+
+#[test]
+fn a_raw_area_in_a_controls_window_hears_its_input() -> Result<(), &'static str> {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let tree = host.window_tree(surface).ok_or("no tree")?;
+    let rect = (tree.node_by_key(Key::named("page")).map(|n| tree.rect(n))).ok_or("no page")?;
+    click(&mut host, surface, &mut rt, (rect.x + 5.0, rect.y + 5.0));
+    let areas = &log.borrow().areas;
+    assert!(!areas.is_empty() && areas.iter().all(|w| *w == Some(id)));
+    Ok(())
 }
 
 #[test]

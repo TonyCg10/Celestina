@@ -40,6 +40,7 @@ pub(super) struct Pane {
     pub(super) notice: Option<NoticeLayer>,
     labels: Labels,
     scroll_input: ScrollInput,
+    area: super::area::AreaState,
     geometry: Option<((f32, f32), f32)>,
     text_input: bool,
     /// `Asks::focus` and `Asks::notice` waiting for this window's frame.
@@ -59,6 +60,7 @@ impl Pane {
             notice: None,
             labels: Labels::default(),
             scroll_input: ScrollInput::default(),
+            area: super::area::AreaState::default(),
             geometry: None,
             text_input: false,
             focus: None,
@@ -147,6 +149,7 @@ impl<A: App> Host<A> {
         swap(&mut self.notice, &mut pane.notice);
         swap(&mut self.labels, &mut pane.labels);
         swap(&mut self.scroll_input, &mut pane.scroll_input);
+        swap(&mut self.area, &mut pane.area);
         swap(&mut self.geometry, &mut pane.geometry);
         swap(&mut self.text_input, &mut pane.text_input);
         swap(&mut self.asks.focus, &mut pane.focus);

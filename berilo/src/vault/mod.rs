@@ -2,12 +2,8 @@
 //! calls, matching, fill checks, the panel's model and what locks it.
 
 pub mod control;
-pub mod fill;
-pub mod lock;
-pub mod matching;
 pub mod panel;
-pub mod rbw;
-pub use berilo_core::secret;
+pub use berilo_vault_io::{fill, lock, matching, rbw, secret};
 pub mod worker;
 
 use std::path::Path;
@@ -163,11 +159,11 @@ mod tests {
         // Nothing in the vault logs or prints; failures carry a class only.
         let sources = [
             include_str!("mod.rs"),
-            include_str!("rbw.rs"),
-            include_str!("fill.rs"),
+            include_str!("../../vault-io/src/rbw.rs"),
+            include_str!("../../vault-io/src/fill.rs"),
             include_str!("panel.rs"),
-            include_str!("matching.rs"),
-            include_str!("lock.rs"),
+            include_str!("../../vault-io/src/matching.rs"),
+            include_str!("../../vault-io/src/lock.rs"),
         ];
         for source in sources {
             let code = source.split("#[cfg(test)]").next().unwrap_or(source);

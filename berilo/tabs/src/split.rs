@@ -13,15 +13,16 @@ pub struct Split {
     pub focused: TabId,
 }
 
-impl<E: Engine> Lifecycle<E> {
+impl Lifecycle {
     pub fn split(&self) -> Option<Split> {
         self.split
     }
 
     /// Shows `left` and `right` together, focus on `left`; both rows of the
     /// model point at each other and the sidebar shows one row.
-    pub fn start_split(
+    pub fn start_split<E: Engine>(
         &mut self,
+        engine: &mut E,
         profile: &mut Profile,
         left: TabId,
         right: TabId,
@@ -44,7 +45,7 @@ impl<E: Engine> Lifecycle<E> {
             right,
             focused: left,
         });
-        self.show(profile, &[left, right], now)
+        self.show(engine, profile, &[left, right], now)
     }
 
     /// Moves focus to `tab` if it is one side of the split.

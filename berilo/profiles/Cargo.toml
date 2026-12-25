@@ -1,0 +1,18 @@
+# Berilo's profiles as their own package: the session file and the profile registry, kept apart for the crate size cap.
+[package]
+name = "berilo-profiles"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's saved session file and profile registry: list, create, edit and delete profiles"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+berilo-session-io = { path = "../session-io" }
+serde_json = "1"
+thiserror = "2"

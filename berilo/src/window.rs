@@ -17,7 +17,7 @@ use berilo_core::{
 };
 use berilo_engine::{CdpCall, EngineEvent, InputEvent, ViewId, ViewSize};
 use celestina_app::{
-    App, AppCx, AreaInput, ImageCx, Key, Sender, TickCx, UiEvent, VideoCx, View, ViewCx,
+    App, AppCx, AreaInput, ImageCx, Key, Sender, TickCx, UiEvent, VideoCx, View, ViewCx, WindowId,
     WindowOptions,
 };
 use celestina_ui::view;
@@ -58,7 +58,10 @@ pub fn page_key() -> Key {
     Key::named("page")
 }
 
+mod panes;
+mod profiles;
 mod settings_flow;
+mod windows;
 
 /// What reaches the window from other threads.
 #[derive(Debug)]
@@ -115,11 +118,19 @@ pub enum Message {
     ),
     /// An install, update or removal ended.
     PackagesChanged,
+    /// A profile's delete ended (`done`: its folders and entries are gone).
+    ProfileDeleted {
+        id: berilo_core::ProfileId,
+        name: String,
+        done: bool,
+    },
 }
 
 /// What the profile keeps for the address bar's suggestions.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Library {
+    /// The profile it was read for.
+    pub profile: berilo_core::ProfileId,
     pub history: History,
     pub bookmarks: Bookmarks,
     /// Permissions, dark mode and shield files, read with the rest.
@@ -137,10 +148,11 @@ fn library_dir(data: &std::path::Path, profile_id: &str) -> Option<PathBuf> {
     plain.then(|| data.join("perfiles").join(profile_id))
 }
 
-fn read_library(dir: PathBuf, now: u64) -> Library {
+fn read_library(profile: berilo_core::ProfileId, dir: PathBuf, now: u64) -> Library {
     // A missing or unreadable file is an empty list; nothing here writes
     // bookmarks back, so a damaged file stays as it is.
     Library {
+        profile,
         history: History::load(&dir.join("historial.tsv"), now).unwrap_or_default(),
         bookmarks: Bookmarks::load(&dir.join("marcadores.json")).unwrap_or_default(),
         safety: Loaded::read(&dir),
@@ -208,7 +220,23 @@ struct Adopted {
 }
 
 pub struct Browser<E: Host> {
-    tabs: Lifecycle<E>,
+    /// The engine every window and profile shares.
+    engine: E,
+    /// The window being handled (`None`: the main one); the fields below
+    /// down to `saved` are its own, the profile's fields its profile's.
+    window: Option<celestina_app::WindowId>,
+    parked: Vec<panes::Parked>,
+    shelved: Vec<panes::Shelved>,
+    /// The saved profiles the picker lists (`profiles::Browser::refresh_profiles`).
+    known: Vec<profiles::Known>,
+    /// Windows whose shown tab another window took or closed this pass.
+    robbed: Vec<Option<WindowId>>,
+    /// The main window was closed while a second one lived.
+    main_hidden: bool,
+    /// What asks a frame of each second window: the loop's redraw reaches
+    /// only the main one.
+    wakers: HashMap<WindowId, Box<dyn Fn()>>,
+    tabs: Lifecycle,
     profile: Profile,
     active: Option<TabId>,
     pictures: HashMap<ViewId, Adopted>,
@@ -264,6 +292,8 @@ pub struct Browser<E: Host> {
     saved: Option<(Profile, berilo_core::Window)>,
     saving: bool,
     next_save: Instant,
+    /// The choices of `settings.json`, for every window and profile.
+    settings: crate::settings_io::Settings,
     /// No session file existed at start: the import card is offered once.
     first_start: bool,
     /// The print in flight: its DevTools call and when it began.
@@ -291,7 +321,7 @@ fn now_secs() -> u64 {
 impl<E: Host> Browser<E> {
     /// `data` is the data directory; the profile's history and bookmarks sit
     /// under `perfiles/<id>/`.
-    pub fn new(tabs: Lifecycle<E>, profile: Profile, data: PathBuf) -> Self {
+    pub fn new(engine: E, tabs: Lifecycle, profile: Profile, data: PathBuf) -> Self {
         let ui = Ui::new(&profile);
         let library = library_dir(&data, &profile.id.0);
         Self {
@@ -315,6 +345,7 @@ impl<E: Host> Browser<E> {
             saved: None,
             saving: false,
             next_save: Instant::now() + SAVE_EVERY,
+            settings: crate::settings_io::Settings::default(),
             first_start: false,
             print: None,
             pending_email: None,
@@ -323,6 +354,14 @@ impl<E: Host> Browser<E> {
             stopped: false,
             ui,
             pending_name: None,
+            engine,
+            window: None,
+            parked: Vec::new(),
+            shelved: Vec::new(),
+            known: Vec::new(),
+            robbed: Vec::new(),
+            main_hidden: false,
+            wakers: HashMap::new(),
             tabs,
             profile,
             active: None,
@@ -365,9 +404,10 @@ impl<E: Host> Browser<E> {
 
     /// Shows `tab` in the page area.
     pub fn activate(&mut self, tab: TabId) {
+        self.release_elsewhere(tab);
         if self
             .tabs
-            .show(&mut self.profile, &[tab], now_secs())
+            .show(&mut self.engine, &mut self.profile, &[tab], now_secs())
             .is_ok()
         {
             self.active = Some(tab);
@@ -380,7 +420,11 @@ impl<E: Host> Browser<E> {
         match tab {
             Some(tab) => self.activate(tab),
             None => {
-                if self.tabs.show(&mut self.profile, &[], now_secs()).is_ok() {
+                if self
+                    .tabs
+                    .show(&mut self.engine, &mut self.profile, &[], now_secs())
+                    .is_ok()
+                {
                     self.active = None;
                     self.ui.note_active(&self.profile, None);
                 }
@@ -402,7 +446,12 @@ impl<E: Host> Browser<E> {
             .unwrap_or_default();
         let slept: Vec<TabId> = ids
             .into_iter()
-            .filter(|id| matches!(self.tabs.sleep(&mut self.profile, *id), Ok(true)))
+            .filter(|id| {
+                matches!(
+                    self.tabs.sleep(&mut self.engine, &mut self.profile, *id),
+                    Ok(true)
+                )
+            })
             .collect();
         self.ui.set_slept(slept, Instant::now());
     }
@@ -414,7 +463,8 @@ impl<E: Host> Browser<E> {
             .map(|s| s.tabs.iter().map(|t| t.id).collect())
             .unwrap_or_default();
         for id in ids {
-            let _ = self.tabs.close(&mut self.profile, id);
+            let _ = self.tabs.close(&mut self.engine, &mut self.profile, id);
+            self.release_elsewhere(id);
         }
         self.profile.remove_space(space);
         self.ui.space_deleted(space, &self.profile)
@@ -422,7 +472,7 @@ impl<E: Host> Browser<E> {
 
     fn navigate(&mut self, f: impl FnOnce(&mut E, ViewId)) {
         if let Some(view) = self.active_view() {
-            f(self.tabs.engine(), view);
+            f(&mut self.engine, view);
         }
     }
 
@@ -436,18 +486,21 @@ impl<E: Host> Browser<E> {
                     Effect::Show(tab) => self.show(tab),
                     Effect::Close { tab, next: after } => {
                         let was_active = self.active == Some(tab);
-                        let _ = self.tabs.close(&mut self.profile, tab);
+                        let _ = self.tabs.close(&mut self.engine, &mut self.profile, tab);
+                        self.release_elsewhere(tab);
                         if was_active {
                             self.show(after.filter(|t| *t != tab));
                         }
                     }
                     Effect::Sleep(tab) => {
-                        let _ = self.tabs.sleep(&mut self.profile, tab);
+                        let _ = self.tabs.sleep(&mut self.engine, &mut self.profile, tab);
                     }
                     Effect::SleepSpace(space) => self.sleep_space(space),
                     Effect::Wake(ids) => {
                         for id in ids {
-                            let _ = self.tabs.wake(&mut self.profile, id, now_secs());
+                            let _ =
+                                self.tabs
+                                    .wake(&mut self.engine, &mut self.profile, id, now_secs());
                         }
                     }
                     Effect::DeleteSpace(space) => next.extend(self.delete_space(space)),
@@ -456,7 +509,11 @@ impl<E: Host> Browser<E> {
                     Effect::Reload => self.navigate(|e, v| e.reload(v)),
                     Effect::Menu(anchor, items) => cx.open_menu_at_pointer(anchor, items),
                     Effect::OpenDialog => {
-                        self.pending_name = self.ui.dialog().map(|d| d.initial.clone());
+                        // The delete confirm has no field: its focus starts on Cancel.
+                        if let Some(key) = self.ui.dialog_focus() {
+                            cx.focus(key);
+                        }
+                        self.pending_name = self.ui.dialog_initial();
                         self.flush_dialog(cx);
                     }
                     Effect::SubmitDialog => {
@@ -466,10 +523,14 @@ impl<E: Host> Browser<E> {
                             .to_owned();
                         next.extend(self.ui.submit_dialog(&name, &mut self.profile));
                     }
-                    // One profile per window until the profile registry lands.
-                    Effect::SwitchProfile(_) => {
-                        next.extend(self.ui.adopt_profile(&self.profile));
+                    Effect::SwitchProfile(to) => next.extend(self.switch_to(to)),
+                    Effect::CreateProfile { name, colour } => {
+                        next.extend(self.create_profile(&name, &colour));
                     }
+                    Effect::EditProfile { id, name, colour } => {
+                        self.edit_profile(&id, &name, &colour);
+                    }
+                    Effect::DeleteProfile(id) => self.delete_profile(&id),
                     Effect::FocusAddress(text) => {
                         cx.set_field_selected(ui::address::FIELD, &text, 0, text.len());
                         cx.focus(ui::address::k_address_field());
@@ -487,12 +548,12 @@ impl<E: Host> Browser<E> {
                     Effect::Navigate(url) => {
                         let url = house_redirect(&url);
                         match self.active_view() {
-                            Some(view) => self.tabs.engine().navigate(view, &url),
+                            Some(view) => self.engine.navigate(view, &url),
                             None => next.extend(self.ui.open_url_tab(&mut self.profile, &url)),
                         }
                     }
                     Effect::OpenGlance(url) => {
-                        let _ = self.tabs.open_glance(&url);
+                        let _ = self.tabs.open_glance(&mut self.engine, &url);
                     }
                     Effect::Sheet(id, choice) => {
                         let tasks = self.answer_sheet(id, choice, cx);
@@ -555,17 +616,20 @@ impl<E: Host> Browser<E> {
                     | Effect::PackageUpdate) => {
                         self.settings_effect(&effect, cx);
                     }
-                    Effect::NewWindow(_) => {}
+                    Effect::NewWindow(profile) => self.open_window(profile, cx),
                 }
             }
             queue = next;
         }
+        if !self.robbed.is_empty() {
+            self.refill_robbed(cx);
+        }
         self.sync_vault_panel();
-        cx.redraw();
+        self.redraw_here(cx);
     }
 
     fn flush_dialog(&mut self, cx: &mut AppCx<'_>) {
-        if self.ui.dialog().is_none() {
+        if self.ui.dialog_initial().is_none() {
             self.pending_name = None;
         }
         if let Some(text) = self.pending_name.take() {
@@ -662,9 +726,7 @@ impl<E: Host> Browser<E> {
                     kind,
                     payload,
                 } => {
-                    self.tabs
-                        .engine()
-                        .bridge_send(view, Some(&frame), kind, &payload);
+                    self.engine.bridge_send(view, Some(&frame), kind, &payload);
                 }
                 Out::Copy(secret) => {
                     self.vault_copy = Some(secret);
@@ -714,12 +776,8 @@ impl<E: Host> Browser<E> {
         use crate::screenshare::{capture::Capture, transport::Pace, Out};
         match out {
             Out::Reject { view, frame } => {
-                self.tabs.engine().bridge_send(
-                    view,
-                    Some(&frame),
-                    "display-answer",
-                    r#"{"ok":false}"#,
-                );
+                self.engine
+                    .bridge_send(view, Some(&frame), "display-answer", r#"{"ok":false}"#);
             }
             Out::Start { view, .. } => {
                 let Some(sender) = self.sender.clone() else {
@@ -733,9 +791,8 @@ impl<E: Host> Browser<E> {
             }
             Out::Stop { view, frame } => {
                 self.captures.remove(&view);
-                self.tabs.engine().share_ended(view);
-                self.tabs
-                    .engine()
+                self.engine.share_ended(view);
+                self.engine
                     .bridge_send(view, Some(&frame), "display-end", "null");
             }
             Out::Ask { .. } => {}
@@ -757,7 +814,7 @@ impl<E: Host> Browser<E> {
                 let tasks = self.guard.share_started(view, ok);
                 if let (true, Some(frame)) = (ok, self.guard.share_frame(view).map(str::to_owned)) {
                     let answer = serde_json::json!({ "ok": true, "width": transport::WIDTH, "height": transport::HEIGHT });
-                    self.tabs.engine().bridge_send(
+                    self.engine.bridge_send(
                         view,
                         Some(&frame),
                         "display-answer",
@@ -775,7 +832,7 @@ impl<E: Host> Browser<E> {
                 };
                 if let Some(pixels) = capture.latest.take() {
                     if pace.admit(Instant::now()) {
-                        let _ = self.tabs.engine().share_frame(
+                        let _ = self.engine.share_frame(
                             view,
                             &frame,
                             transport::WIDTH,
@@ -804,17 +861,43 @@ impl<E: Host> Browser<E> {
     }
 
     fn tabs_engine_deadline(&self) -> Option<Instant> {
-        self.tabs.engine_ref().pump_deadline()
+        self.engine.pump_deadline()
     }
 
+    /// Runs the engine's due work and hands each window the events of its
+    /// views; an event of no window's view goes to the window handled now.
     fn pump(&mut self, cx: &mut AppCx<'_>) {
         let now = Instant::now();
-        self.tabs.engine().pump(now);
+        self.engine.pump(now);
+        let back = self.live_window();
+        let mut events: Vec<(Option<WindowId>, EngineEvent)> = self
+            .engine
+            .drain()
+            .into_iter()
+            .map(|event| {
+                let owner = berilo_tabs::event_view(&event).and_then(|v| self.owner_of(v));
+                (owner.unwrap_or(back), event)
+            })
+            .collect();
+        for window in self.windows() {
+            let (mine, rest) = events.into_iter().partition(|(w, _)| *w == window);
+            events = rest;
+            if self.enter(window) {
+                self.pump_window(mine.into_iter().map(|(_, e)| e).collect(), now, cx);
+            }
+        }
+        self.enter(back);
+        self.arm();
+    }
+
+    fn pump_window(&mut self, events: Vec<EngineEvent>, now: Instant, cx: &mut AppCx<'_>) {
         let visible = self.tabs.visible_views();
-        self.guard.set_visible(&visible);
+        self.guard.set_visible(&self.profile_visible_views());
         let mut redraw = false;
         let mut tasks = self.guard.expire(now);
-        let events = self.tabs.pump(&mut self.profile);
+        for event in &events {
+            self.tabs.apply(&mut self.profile, event);
+        }
         let mut downloads_moved = false;
         for event in &events {
             tasks.extend(self.guard.on_event(event, now));
@@ -905,9 +988,16 @@ impl<E: Host> Browser<E> {
             }
         }
         if redraw {
-            cx.redraw();
+            self.redraw_here(cx);
         }
-        self.arm();
+    }
+
+    /// Asks a frame of the window handled now.
+    fn redraw_here(&self, cx: &mut AppCx<'_>) {
+        match self.window.and_then(|id| self.wakers.get(&id)) {
+            Some(wake) => wake(),
+            None => cx.redraw(),
+        }
     }
 
     /// The engine closed every view and opens no new one: the page area
@@ -926,7 +1016,7 @@ impl<E: Host> Browser<E> {
         let mut effects = Vec::new();
         for task in tasks {
             match task {
-                Task::Answer(id, answer) => self.tabs.engine().answer(id, answer),
+                Task::Answer(id, answer) => self.engine.answer(id, answer),
                 Task::Share(out) => self.share_out(out),
                 Task::OpenTab { view, url } => {
                     let space = self
@@ -941,7 +1031,7 @@ impl<E: Host> Browser<E> {
                     ));
                 }
                 Task::Launch(url) => self.xdg_open(url.into()),
-                Task::ClearCertExceptions => self.tabs.engine().clear_cert_exceptions(),
+                Task::ClearCertExceptions => self.engine.clear_cert_exceptions(),
                 Task::SavePermissions(permissions) => {
                     self.save_file(guard::PERMISSIONS_FILE, move |path| {
                         permissions.save(path).map_err(std::io::Error::other)
@@ -968,7 +1058,7 @@ impl<E: Host> Browser<E> {
                     package,
                     code,
                 } => {
-                    self.tabs.engine().run_script(
+                    self.engine.run_script(
                         view,
                         &frame,
                         &format!("berilo-paquete://{package}"),
@@ -976,22 +1066,21 @@ impl<E: Host> Browser<E> {
                     );
                 }
                 Task::Cdp(view, call) => {
-                    self.tabs.engine().cdp(view, call);
+                    self.engine.cdp(view, call);
                 }
                 Task::Open(path) => self.xdg_open(path.into_os_string()),
                 Task::Reveal(path) => {
                     let folder = path.parent().map(PathBuf::from).unwrap_or(path);
                     self.xdg_open(folder.into_os_string());
                 }
-                Task::CancelDownload(id) => self.tabs.engine().cancel_download(id),
+                Task::CancelDownload(id) => self.engine.cancel_download(id),
                 Task::BridgeSend {
                     view,
                     frame,
                     kind,
                     payload,
                 } => {
-                    self.tabs
-                        .engine()
+                    self.engine
                         .bridge_send(view, frame.as_deref(), kind, &payload);
                 }
                 Task::Copy { text, html, png } => self.pending_copy = Some((text, html, png)),
@@ -1009,7 +1098,7 @@ impl<E: Host> Browser<E> {
         let Some(view) = self.active_view() else {
             return;
         };
-        let call = self.tabs.engine().cdp(view, CdpCall::PrintToPdf);
+        let call = self.engine.cdp(view, CdpCall::PrintToPdf);
         self.print = Some((call, Instant::now()));
     }
 
@@ -1069,7 +1158,10 @@ impl<E: Host> Browser<E> {
         self.apply_settings(values, false);
     }
 
-    fn apply_settings(&mut self, values: crate::settings_io::Settings, keep: bool) {
+    /// Steers every window and loaded profile; one opened or loaded later
+    /// takes `self.settings`.
+    pub(super) fn apply_settings(&mut self, values: crate::settings_io::Settings, keep: bool) {
+        self.settings = values.clone();
         self.profile.settings.sleep_minutes = values.sleep.minutes();
         self.guard
             .set_ask_downloads(values.downloads == crate::settings_io::DownloadsTo::Ask);
@@ -1085,6 +1177,14 @@ impl<E: Host> Browser<E> {
                     |()| Message::Wake,
                 );
             }
+        }
+        let ask = values.downloads == crate::settings_io::DownloadsTo::Ask;
+        for pane in &mut self.parked {
+            pane.ui.set_settings_values(values.clone());
+        }
+        for shelf in &mut self.shelved {
+            shelf.profile.settings.sleep_minutes = values.sleep.minutes();
+            shelf.guard.set_ask_downloads(ask);
         }
         self.ui.set_settings_values(values);
     }
@@ -1159,19 +1259,28 @@ impl<E: Host> Browser<E> {
                 let _ =
                     celestina_app::worker::spawn_worker(worker, sender, work, |()| Message::Wake);
             };
+            let name = match id.0.as_str() {
+                "trabajo" => crate::copy::PROFILE_TRABAJO,
+                "personal" => crate::copy::PROFILE_PERSONAL,
+                other => other,
+            }
+            .to_owned();
+            if !self.known.iter().any(|k| k.id == id) {
+                self.known.push(profiles::Known {
+                    id: id.clone(),
+                    name: name.clone(),
+                    colour: session_io::fallback_colour(self.known.len()).to_owned(),
+                });
+            }
             if id == self.profile.id {
                 import_card::merge(&mut self.profile, imported);
+            } else if let Some(shelf) = self.shelved.iter_mut().find(|s| s.profile.id == id) {
+                import_card::merge(&mut shelf.profile, imported);
             } else if self.keep_session {
                 let Some(sender) = self.sender.clone() else {
                     continue;
                 };
                 let data = self.data.clone();
-                let name = match id.0.as_str() {
-                    "trabajo" => crate::copy::PROFILE_TRABAJO,
-                    "personal" => crate::copy::PROFILE_PERSONAL,
-                    other => other,
-                }
-                .to_owned();
                 let target = id.clone();
                 mark(
                     "berilo-import-merge",
@@ -1201,6 +1310,7 @@ impl<E: Host> Browser<E> {
                 );
             }
         }
+        self.refresh_profiles();
     }
 
     /// The session file: a changed model is written, at most every
@@ -1209,8 +1319,8 @@ impl<E: Host> Browser<E> {
         if !self.keep_session || self.saving || now < self.next_save {
             return;
         }
-        self.next_save = now + SAVE_EVERY;
         let window = self.window_entry();
+        // An unchanged window leaves the slot to the next one that ticks.
         if self
             .saved
             .as_ref()
@@ -1218,6 +1328,7 @@ impl<E: Host> Browser<E> {
         {
             return;
         }
+        self.next_save = now + SAVE_EVERY;
         let Some(sender) = self.sender.clone() else {
             return;
         };
@@ -1471,6 +1582,7 @@ impl<E: Host> Browser<E> {
             return;
         };
         let now = now_secs();
+        let profile = self.profile.id.clone();
         let (visits, rx) = mpsc::channel();
         // The writer starts only after the history was read and compacted,
         // so a compaction never drops a visit appended meanwhile; visits
@@ -1479,7 +1591,7 @@ impl<E: Host> Browser<E> {
             "berilo-library",
             sender,
             move || {
-                let library = read_library(dir.clone(), now);
+                let library = read_library(profile, dir.clone(), now);
                 let _ = std::thread::Builder::new()
                     .name("berilo-history".to_owned())
                     .spawn(move || write_history(dir, rx));
@@ -1567,7 +1679,8 @@ impl<E: Host> Browser<E> {
         .is_ok();
     }
 
-    fn page(&self, cx: &ViewCx<'_>) -> View {
+    /// The page area of a window whose tab in front has view `active`.
+    fn page_of(&self, active: Option<ViewId>, cx: &ViewCx<'_>) -> View {
         let mut area = view::raw_area(page_key()).grow();
         if self.stopped {
             let mut notice = view::col(Key::named("engine-stopped")).grow();
@@ -1582,7 +1695,7 @@ impl<E: Host> Browser<E> {
                 ),
             )));
         }
-        if let Some(adopted) = self.active_view().and_then(|v| self.pictures.get(&v)) {
+        if let Some(adopted) = active.and_then(|v| self.pictures.get(&v)) {
             area = area.child(
                 view::picture(
                     Key::named("page-picture"),
@@ -1601,18 +1714,36 @@ impl<E: Host + 'static> App for Browser<E> {
     type Message = Message;
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
-        ui::window::frame(&self.ui, &self.profile, self.page(cx), cx)
+        self.window_frame(None, cx)
+            .unwrap_or_else(|| view::col(Key::named("berilo-no-window")))
+    }
+
+    fn window_view(&self, id: WindowId, cx: &ViewCx<'_>) -> Option<View> {
+        self.window_frame(Some(id), cx)
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
-        self.flush_dialog(cx);
-        self.flush_sheet(cx);
-        self.flush_email(cx);
-        let effects = self.ui.event(&ev, &mut self.profile);
-        self.apply(effects, cx);
+        if self.enter(None) {
+            self.window_event_here(ev, cx);
+        }
     }
 
-    fn chosen(&mut self, tag: u32, paths: Vec<PathBuf>, _cx: &mut AppCx<'_>) {
+    fn window_event(&mut self, id: WindowId, ev: UiEvent, cx: &mut AppCx<'_>) {
+        if self.enter(Some(id)) {
+            self.window_event_here(ev, cx);
+        }
+    }
+
+    fn window_closed(&mut self, id: WindowId, cx: &mut AppCx<'_>) {
+        self.wakers.remove(&id);
+        // The last window ends Berilo, a hidden main window included.
+        if !self.drop_window(Some(id)) {
+            self.shut_down(cx);
+        }
+    }
+
+    fn chosen(&mut self, tag: u32, paths: Vec<PathBuf>, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
         if matches!(
             tag,
             settings_flow::CHOOSE_PACKAGE_FILE | settings_flow::CHOOSE_PACKAGE_FOLDER
@@ -1622,10 +1753,11 @@ impl<E: Host + 'static> App for Browser<E> {
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
-        ui::window::modal(&self.ui, cx)
+        ui::window::modal(self.drawn(cx.window())?.ui, cx)
     }
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
         match self.ui.escape_package() {
             Some(effects) => self.apply(effects, cx),
             None => {
@@ -1637,22 +1769,28 @@ impl<E: Host + 'static> App for Browser<E> {
     }
 
     fn menu_picked(&mut self, _anchor: Key, index: usize, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
         let effects = self.ui.menu_picked(index, &mut self.profile);
         self.apply(effects, cx);
     }
 
     fn dismissable(&self) -> Vec<Key> {
+        // Each window's open popover and panel; the host asks within one
+        // window, and `pressed_outside` acts on that window's own.
         let mut keys = Vec::new();
-        if self.ui.popover().is_some() {
-            keys.push(ui::k_popover());
-        }
-        if self.ui.panel().is_some() {
-            keys.push(safety::k_panel());
+        for ui in std::iter::once(&self.ui).chain(self.parked.iter().map(|p| &p.ui)) {
+            if ui.popover().is_some() && !keys.contains(&ui::k_popover()) {
+                keys.push(ui::k_popover());
+            }
+            if ui.panel().is_some() && !keys.contains(&safety::k_panel()) {
+                keys.push(safety::k_panel());
+            }
         }
         keys
     }
 
     fn pressed_outside(&mut self, key: Key, under: &[Key], cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
         if key == ui::k_popover() && !ui::toggles_popover(under) {
             self.ui.escape();
             cx.redraw();
@@ -1671,7 +1809,7 @@ impl<E: Host + 'static> App for Browser<E> {
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         match msg {
             Message::Schedule(delay) => {
-                self.tabs.engine().schedule(Instant::now(), delay);
+                self.engine.schedule(Instant::now(), delay);
                 self.arm();
             }
             Message::Pump => self.pump(cx),
@@ -1699,11 +1837,9 @@ impl<E: Host + 'static> App for Browser<E> {
                     let Some(source) = lists::SOURCES.get(index) else {
                         continue;
                     };
-                    let id = self.tabs.engine().fetch(
-                        source.url,
-                        lists::MAX_LIST_BYTES,
-                        update::FETCH_TIMEOUT,
-                    );
+                    let id =
+                        self.engine
+                            .fetch(source.url, lists::MAX_LIST_BYTES, update::FETCH_TIMEOUT);
                     if let Some(updater) = &mut self.updater {
                         updater.started(id, index);
                     }
@@ -1712,14 +1848,24 @@ impl<E: Host + 'static> App for Browser<E> {
             }
             Message::Library(library) => {
                 let Library {
+                    profile,
                     history,
                     bookmarks,
                     safety,
                 } = *library;
-                self.ui.set_library(history, bookmarks);
-                let tasks = self.guard.loaded(safety, Instant::now());
-                let effects = self.run_tasks(tasks);
-                self.apply(effects, cx);
+                let back = self.live_window();
+                if self.enter_profile(&profile) {
+                    for pane in self.parked.iter_mut().filter(|p| p.profile == profile) {
+                        pane.ui.set_library(history.clone(), bookmarks.clone());
+                    }
+                    self.ui.set_library(history, bookmarks);
+                    if !self.guard.ready() {
+                        let tasks = self.guard.loaded(safety, Instant::now());
+                        let effects = self.run_tasks(tasks);
+                        self.apply(effects, cx);
+                    }
+                }
+                self.enter(back);
             }
             Message::Reserved(job, path) => {
                 let tasks = self.guard.reserved(job, path);
@@ -1760,7 +1906,11 @@ impl<E: Host + 'static> App for Browser<E> {
             }
             Message::Share(view, event) => self.share_event(view, event, cx),
             Message::PackagesLoaded(packages) => {
-                self.packages_loaded(*packages);
+                let back = self.live_window();
+                if self.enter_profile(&packages.profile) {
+                    self.packages_loaded(*packages);
+                }
+                self.enter(back);
                 cx.redraw();
             }
             Message::PackageStaged(staged, folder) => {
@@ -1802,7 +1952,12 @@ impl<E: Host + 'static> App for Browser<E> {
                 }
                 cx.redraw();
             }
+            Message::ProfileDeleted { id, name, done } => {
+                self.profile_deleted(&id, &name, done);
+                cx.redraw();
+            }
             Message::Open(url) => {
+                self.reopen_main(cx);
                 // Another launch's address: web or `about:blank` only, never
                 // `file:` (threat model 8.2).
                 if let Some(url) = ui::address::outside_url(&url, false) {
@@ -1817,6 +1972,90 @@ impl<E: Host + 'static> App for Browser<E> {
     }
 
     fn close_requested(&mut self, cx: &mut AppCx<'_>) {
+        // With a second window open the main one hides; a later launch
+        // shows it again.
+        if !self.parked.is_empty() && self.drop_window(None) {
+            self.main_hidden = true;
+            cx.hide_window();
+            return;
+        }
+        self.shut_down(cx);
+    }
+
+    fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
+        if let Some(action) = Shortcut::from_id(id) {
+            let effects = self.ui.shortcut(action, &mut self.profile);
+            self.apply(effects, cx);
+        }
+    }
+
+    fn tick(&mut self, cx: &mut TickCx<'_>) {
+        if !self.enter(cx.window()) {
+            return;
+        }
+        self.tick_here(cx);
+    }
+
+    fn images(&mut self, cx: &mut ImageCx<'_>) {
+        let mut upload = |ui: &mut Ui, profile: &berilo_core::Profile| {
+            let live = |tab| profile.tab(tab).is_some();
+            for image in ui.favicons.upload(live, |rgba, size| cx.upload(rgba, size)) {
+                cx.release(image);
+            }
+        };
+        upload(&mut self.ui, &self.profile);
+        for pane in &mut self.parked {
+            let profile = if pane.profile == self.profile.id {
+                Some(&self.profile)
+            } else {
+                self.shelved
+                    .iter()
+                    .find(|s| s.profile.id == pane.profile)
+                    .map(|s| &s.profile)
+            };
+            if let Some(profile) = profile {
+                upload(&mut pane.ui, profile);
+            }
+        }
+    }
+
+    fn video(&mut self, cx: &mut VideoCx<'_>) {
+        if !self.enter(cx.window()) {
+            return;
+        }
+        if let Some(id) = cx.window() {
+            let waker = cx.waker();
+            self.wakers
+                .entry(id)
+                .or_insert_with(|| Box::new(move || waker.wake()));
+        }
+        self.video_here(cx);
+    }
+
+    fn pasted_typed(&mut self, mime: &str, bytes: Vec<u8>, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
+        self.pasted_here(mime, bytes);
+    }
+
+    fn area_input(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
+        self.area_input_here(key, ev, cx);
+    }
+}
+
+impl<E: Host + 'static> Browser<E> {
+    fn window_event_here(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
+        self.flush_dialog(cx);
+        self.flush_sheet(cx);
+        self.flush_email(cx);
+        let effects = self.ui.event(&ev, &mut self.profile);
+        self.apply(effects, cx);
+    }
+
+    /// The last window closed: the vault and captures stop, the session is
+    /// written and the loop ends.
+    fn shut_down(&mut self, cx: &mut AppCx<'_>) {
         // The vault does not outlive the last window (7.4); no capture
         // child outlives it either (6.4).
         crate::vault::worker::stop_agent_detached();
@@ -1836,14 +2075,7 @@ impl<E: Host + 'static> App for Browser<E> {
         cx.quit();
     }
 
-    fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
-        if let Some(action) = Shortcut::from_id(id) {
-            let effects = self.ui.shortcut(action, &mut self.profile);
-            self.apply(effects, cx);
-        }
-    }
-
-    fn tick(&mut self, cx: &mut TickCx<'_>) {
+    fn tick_here(&mut self, cx: &mut TickCx<'_>) {
         self.save_session_if_changed(cx.now());
         if self.ui.tick(cx.now()) {
             cx.redraw();
@@ -1867,39 +2099,30 @@ impl<E: Host + 'static> App for Browser<E> {
                 );
             }
             self.page_starved = starved;
-            self.tabs.resize(ViewSize {
-                width: rect.w.max(1.0).round() as u32,
-                height: rect.h.max(1.0).round() as u32,
-                scale: cx.scale(),
-            });
+            self.tabs.resize(
+                &mut self.engine,
+                ViewSize {
+                    width: rect.w.max(1.0).round() as u32,
+                    height: rect.h.max(1.0).round() as u32,
+                    scale: cx.scale(),
+                },
+            );
         }
     }
 
-    fn images(&mut self, cx: &mut ImageCx<'_>) {
-        let profile = &self.profile;
-        let live = |tab| profile.tab(tab).is_some();
-        for image in self
-            .ui
-            .favicons
-            .upload(live, |rgba, size| cx.upload(rgba, size))
-        {
-            cx.release(image);
-        }
-    }
-
-    fn video(&mut self, cx: &mut VideoCx<'_>) {
-        if cx.window().is_some() {
-            return;
-        }
+    /// Adopts the frames of the views the window being drawn shows, and
+    /// releases the pictures of views no window shows.
+    fn video_here(&mut self, cx: &mut VideoCx<'_>) {
         if !self.gl_attached {
-            self.tabs.engine().attach_gl(cx.gl());
+            self.engine.attach_gl(cx.gl());
             self.gl_attached = true;
         }
         let live = self.tabs.visible_views();
+        let anywhere = self.all_visible_views();
         let gone: Vec<ViewId> = self
             .pictures
             .keys()
-            .filter(|v| !live.contains(v))
+            .filter(|v| !anywhere.contains(v))
             .copied()
             .collect();
         for view in gone {
@@ -1908,7 +2131,7 @@ impl<E: Host + 'static> App for Browser<E> {
             }
         }
         for view in live {
-            let Some((texture, size, generation)) = self.tabs.engine_ref().picture(view) else {
+            let Some((texture, size, generation)) = self.engine.picture(view) else {
                 continue;
             };
             if self
@@ -1927,7 +2150,7 @@ impl<E: Host + 'static> App for Browser<E> {
         }
     }
 
-    fn pasted_typed(&mut self, mime: &str, bytes: Vec<u8>, _cx: &mut AppCx<'_>) {
+    fn pasted_here(&mut self, mime: &str, bytes: Vec<u8>) {
         let Some(view) = self.paste_for.take() else {
             return;
         };
@@ -1935,13 +2158,11 @@ impl<E: Host + 'static> App for Browser<E> {
             return;
         }
         if let Some(payload) = crate::clipboard::paste_payload(mime, bytes) {
-            self.tabs
-                .engine()
-                .bridge_send(view, None, "paste", &payload);
+            self.engine.bridge_send(view, None, "paste", &payload);
         }
     }
 
-    fn area_input(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
+    fn area_input_here(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
         if key != page_key() {
             return;
         }
@@ -1990,7 +2211,7 @@ impl<E: Host + 'static> App for Browser<E> {
             ) {
                 self.guard.input(view, Instant::now());
             }
-            self.tabs.engine().send(view, event);
+            self.engine.send(view, event);
         }
     }
 }
