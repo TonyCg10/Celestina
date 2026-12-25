@@ -8,7 +8,10 @@ use std::{cell::RefCell, collections::HashMap};
 
 use cef::*;
 
-use super::{page_script, state};
+use super::{
+    page_rules::{self, PageScript},
+    page_script, state,
+};
 use crate::{
     bridge::{self, Arg, FrameRef},
     seam::EngineEvent,
@@ -26,7 +29,7 @@ thread_local! {
     static RECEIVERS: RefCell<HashMap<String, (V8Context, V8Value)>> = RefCell::new(HashMap::new());
 }
 
-fn text(value: CefStringUserfree) -> String {
+pub(super) fn text(value: CefStringUserfree) -> String {
     CefString::from(&value).to_string()
 }
 
@@ -96,8 +99,9 @@ fn forward(list: &ListValue, i: usize, value: &V8Value) -> bool {
 }
 
 /// Renderer: runs the page script with the native function and keeps its
-/// receiver for the frame.
-pub fn context_created(frame: &Frame, context: &mut V8Context) {
+/// receiver for the frame. The ready message carries what the page engine
+/// decided for the frame.
+pub fn context_created(frame: &Frame, context: &mut V8Context, decided: PageScript) {
     if text(frame.url()).starts_with("devtools://") {
         return;
     }
@@ -133,6 +137,11 @@ pub fn context_created(frame: &Frame, context: &mut V8Context) {
     let context = context.clone();
     RECEIVERS.with(|r| r.borrow_mut().insert(id, (context, receiver)));
     if let Some(mut ready) = process_message_create(Some(&READY.into())) {
+        if let Some(list) = ready.argument_list() {
+            list.set_int(0, decided.code());
+            let held = page_rules::rules_held().to_string();
+            list.set_string(1, Some(&held.as_str().into()));
+        }
         frame.send_process_message(ProcessId::BROWSER, Some(&mut ready));
     }
 }
@@ -209,6 +218,10 @@ pub fn received(browser: &Browser, frame: &Frame, message: &ProcessMessage) -> b
         return true;
     }
     if name == READY {
+        let (decided, held) = message.argument_list().map_or((0, 0), |l| {
+            (l.int(0), text(l.string(1)).parse().unwrap_or(0))
+        });
+        page_rules::check(browser, frame, PageScript::from_code(decided), held);
         state::with(|s| {
             let Some(view) = s.views.get(&browser_id).map(|v| v.id) else {
                 return;

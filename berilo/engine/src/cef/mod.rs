@@ -9,6 +9,7 @@ pub mod downloads;
 pub mod fetch;
 pub mod filters;
 pub mod keys;
+pub mod page_rules;
 mod page_script;
 pub mod pump;
 mod requests;
@@ -214,8 +215,11 @@ wrap_render_process_handler! {
             context: Option<&mut V8Context>,
         ) {
             let Some(context) = context else { return };
+            let (decided, script) = frame
+                .as_deref()
+                .map_or((page_rules::PageScript::Nothing, None), page_rules::decide);
             if let Some(frame) = frame.as_deref() {
-                bridge_cef::context_created(frame, context);
+                bridge_cef::context_created(frame, context, decided);
             }
             let code: CefString = page_script::WEBAUTHN_REFUSED.into();
             let mut retval = None;
@@ -223,6 +227,18 @@ wrap_render_process_handler! {
             // Runs before any script of the page; a failure leaves WebAuthn
             // to hang, which threat model 5.5 accepts.
             context.eval(Some(&code), None, 0, Some(&mut retval), Some(&mut exception));
+            // Last, so the bridge and the WebAuthn guard keep the natives.
+            if let Some(script) = script {
+                page_rules::run(context, &script);
+            }
+        }
+
+        fn on_browser_created(
+            &self,
+            _browser: Option<&mut Browser>,
+            extra_info: Option<&mut DictionaryValue>,
+        ) {
+            page_rules::browser_created(extra_info.as_deref());
         }
 
         fn on_context_released(
@@ -244,9 +260,11 @@ wrap_render_process_handler! {
             message: Option<&mut ProcessMessage>,
         ) -> ::std::os::raw::c_int {
             match (frame.as_deref(), message.as_deref()) {
-                (Some(frame), Some(message)) => {
-                    c_int::from(share::deliver(frame, message) || bridge_cef::deliver(frame, message))
-                }
+                (Some(frame), Some(message)) => c_int::from(
+                    share::deliver(frame, message)
+                        || page_rules::received(frame, message)
+                        || bridge_cef::deliver(frame, message),
+                ),
                 _ => 0,
             }
         }
@@ -463,12 +481,13 @@ impl CefEngine {
                 },
             )
         });
+        let mut extra_info = page_rules::extra_info();
         let browser = browser_host_create_browser_sync(
             Some(&window_info),
             Some(&mut client),
             Some(&url.into()),
             Some(&settings),
-            None,
+            extra_info.as_mut(),
             Some(context),
         );
         let Some(browser) = browser else {
@@ -725,6 +744,12 @@ impl CefEngine {
     ) {
         filters::set_resource_filter(resources);
         filters::set_navigation_filter(navigations);
+    }
+
+    /// Where new browsers take their scriptlet rules and shield from (5.7);
+    /// set once.
+    pub fn set_page_source(&mut self, source: Arc<dyn page_rules::PageSource>) {
+        page_rules::set_page_source(source);
     }
 
     /// Forgets every certificate error the person passed (5.4): a tab left

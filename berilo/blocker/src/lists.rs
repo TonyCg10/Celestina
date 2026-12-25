@@ -1,53 +1,55 @@
 //! Filter lists (threat model 5.7): the fixed sources, the caps a downloaded
-//! list must fit, and the rule pre-filter that drops what Berilo never
-//! runs (scriptlets, `replace`, response-header rules, unsafe styles).
+//! list must fit, uBO's `!#if` blocks, and the rule pre-filter that drops
+//! what Berilo never runs (`trusted-` scriptlets, `replace`, response-header
+//! rules, unsafe styles).
 
 use std::time::{Duration, Instant};
-
-/// What a list feeds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Feeds {
-    /// The request and cosmetic blocker; a failure lets requests through.
-    Blocker,
-    /// The phishing and malware engine: host-anchored block rules only.
-    Phishing,
-}
 
 /// A list Berilo downloads; the URLs are compiled in.
 #[derive(Clone, Copy, Debug)]
 pub struct Source {
     pub id: &'static str,
     pub url: &'static str,
-    pub feeds: Feeds,
+    /// Feeds the request and cosmetic blocker; a failure lets requests through.
+    pub blocker: bool,
+    /// Feeds the phishing and malware engine, which keeps host-anchored
+    /// block rules only.
+    pub phishing: bool,
 }
 
+const fn source(id: &'static str, url: &'static str, blocker: bool, phishing: bool) -> Source {
+    Source {
+        id,
+        url,
+        blocker,
+        phishing,
+    }
+}
+
+/// uBlock Origin's default lists, plus the phishing list. uBO's own lists
+/// are taken in their `.min.txt` form, which has the `!#include`s resolved;
+/// `ublock-filters-min` has a new id so a fresh copy of the old `filters.txt`
+/// is not kept for a day.
 pub const SOURCES: &[Source] = &[
-    Source {
-        id: "easylist",
-        url: "https://easylist.to/easylist/easylist.txt",
-        feeds: Feeds::Blocker,
-    },
-    Source {
-        id: "easyprivacy",
-        url: "https://easylist.to/easylist/easyprivacy.txt",
-        feeds: Feeds::Blocker,
-    },
-    Source {
-        id: "ublock-filters",
-        url: "https://ublockorigin.github.io/uAssets/filters/filters.txt",
-        feeds: Feeds::Blocker,
-    },
-    Source {
-        id: "ublock-badware",
-        url: "https://ublockorigin.github.io/uAssets/filters/badware.txt",
-        feeds: Feeds::Phishing,
-    },
-    Source {
-        id: "phishing-filter",
-        url: "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt",
-        feeds: Feeds::Phishing,
-    },
+    source("easylist", "https://easylist.to/easylist/easylist.txt", true, false),
+    source("easyprivacy", "https://easylist.to/easylist/easyprivacy.txt", true, false),
+    source("ublock-filters-min", "https://ublockorigin.github.io/uAssets/filters/filters.min.txt", true, false),
+    source("ublock-badware", "https://ublockorigin.github.io/uAssets/filters/badware.min.txt", true, true),
+    source("ublock-privacy", "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt", true, false),
+    source("ublock-quick-fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt", true, false),
+    source("ublock-unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt", true, false),
+    source(
+        "plowe",
+        "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext",
+        true,
+        false,
+    ),
+    source("urlhaus", "https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-agh-online.txt", true, true),
+    source("phishing-filter", "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt", false, true),
 ];
+
+/// `!#if` tokens uBO sets on desktop Chromium; every other one is false.
+const TRUE_TOKENS: &[&str] = &["env_chromium", "ext_ublock", "cap_user_stylesheet"];
 
 pub const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
@@ -98,11 +100,15 @@ fn prepare_with_clock(
     let text = std::str::from_utf8(bytes).map_err(|_| ListError::NotText)?;
     let started = now();
     let mut rules = Vec::new();
+    let mut blocks = Preprocessor::default();
     for (n, line) in text.lines().enumerate() {
         if n % CLOCK_EVERY == 0 && now().saturating_duration_since(started) > limit {
             return Err(ListError::TooSlow);
         }
         let line = line.trim();
+        if !blocks.keeps(line) {
+            continue;
+        }
         if line.is_empty()
             || line.len() > MAX_LINE_BYTES
             || line.starts_with('!')
@@ -121,10 +127,56 @@ fn prepare_with_clock(
     Ok(rules)
 }
 
+/// uBO's `!#if` / `!#else` / `!#endif` blocks: whether each line is in a
+/// branch that holds on desktop Chromium. A block left open runs to the end.
+#[derive(Default)]
+struct Preprocessor {
+    /// One entry per open block: whether its current branch holds.
+    open: Vec<bool>,
+}
+
+impl Preprocessor {
+    fn keeps(&mut self, line: &str) -> bool {
+        if let Some(condition) = line.strip_prefix("!#if ") {
+            self.open.push(holds(condition));
+            return false;
+        }
+        if line.starts_with("!#else") {
+            if let Some(top) = self.open.last_mut() {
+                *top = !*top;
+            }
+            return false;
+        }
+        if line.starts_with("!#endif") {
+            self.open.pop();
+            return false;
+        }
+        self.open.iter().all(|&on| on)
+    }
+}
+
+/// A `!#if` condition: tokens with `!`, joined by `&&` and `||` (`&&` binds
+/// tighter, as in uBO); parentheses are not used by the lists.
+fn holds(condition: &str) -> bool {
+    condition.split("||").any(|all| {
+        all.split("&&").all(|term| {
+            let term = term.trim();
+            match term.strip_prefix('!') {
+                Some(token) => !TRUE_TOKENS.contains(&token.trim()),
+                None => TRUE_TOKENS.contains(&term),
+            }
+        })
+    })
+}
+
 /// Whether Berilo keeps a rule (5.7).
 pub fn rule_allowed(rule: &str) -> bool {
-    // Scriptlets: none is bundled yet, so none runs; `trusted-` never.
-    if rule.contains("+js(") {
+    // Scriptlets run only from the bundled set, never a `trusted-` one.
+    if rule
+        .split("+js(")
+        .skip(1)
+        .any(|args| args.trim_start().starts_with("trusted"))
+    {
         return false;
     }
     if rule.contains("##^") || rule.contains("$replace=") || rule.contains(",replace=") {
@@ -193,7 +245,8 @@ mod tests {
         let long = format!("||{}.example^", "a".repeat(MAX_LINE_BYTES));
         let list = format!(
             "! comment\n[Adblock Plus 2.0]\n||ads.example^\n{long}\n\
-             example.com##+js(trusted-set-cookie, a, b)\nexample.com##+js(set-constant, a, b)\n\
+             example.com##+js(trusted-set-cookie, a, b)\nexample.com##+js( trusted-x, a)\n\
+             example.com##+js(set-constant, a, b)\n\
              ||x.example^$replace=/a/b/\nexample.com##.ad:style(background: url(https://t.example/p))\n\
              example.com##.banner\n"
         );
@@ -202,6 +255,7 @@ mod tests {
             rules,
             vec![
                 "||ads.example^".to_owned(),
+                "example.com##+js(set-constant, a, b)".to_owned(),
                 "example.com##.banner".to_owned()
             ]
         );
@@ -221,6 +275,61 @@ mod tests {
             prepare_with_clock(list.as_bytes(), 0, clock, MAX_PARSE),
             Err(ListError::TooSlow)
         );
+    }
+
+    #[test]
+    fn preprocessor_keeps_chromium_branches() -> Result<(), ListError> {
+        let list = "!#if env_firefox\n||firefox.example^\n!#else\n||other.example^\n!#endif\n\
+             !#if !ext_ubol\n||ublock.example^\n!#if env_mobile\n||mobile.example^\n!#endif\n!#endif\n\
+             !#if env_chromium && !cap_html_filtering\n||chromium.example^\n!#endif\n\
+             !#if env_safari || env_chromium\n||either.example^\n!#endif\n||after.example^\n";
+        assert_eq!(
+            prepare(list.as_bytes(), 0)?,
+            [
+                "||other.example^",
+                "||ublock.example^",
+                "||chromium.example^",
+                "||either.example^",
+                "||after.example^"
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn sources_are_ubo_defaults() {
+        let ids: Vec<&str> = SOURCES.iter().map(|s| s.id).collect();
+        for id in [
+            "ublock-filters-min",
+            "ublock-badware",
+            "ublock-privacy",
+            "ublock-quick-fixes",
+            "ublock-unbreak",
+            "easylist",
+            "easyprivacy",
+            "plowe",
+            "urlhaus",
+        ] {
+            assert!(ids.contains(&id), "{id} missing");
+        }
+        for source in SOURCES {
+            assert!(source.url.starts_with("https://"), "{}", source.id);
+            assert!(
+                !source.url.ends_with("filters/filters.txt"),
+                "includes unresolved"
+            );
+            assert!(
+                source.blocker || source.phishing,
+                "{} feeds nothing",
+                source.id
+            );
+        }
+        let both = |id: &str| {
+            SOURCES
+                .iter()
+                .any(|s| s.id == id && s.blocker && s.phishing)
+        };
+        assert!(both("ublock-badware") && both("urlhaus"));
     }
 
     #[test]

@@ -471,6 +471,15 @@ pub struct ResourceQuery<'a> {
     pub kind: ResourceKind,
 }
 
+/// What the blocker does with a request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResourceVerdict {
+    Allow,
+    Block,
+    /// Load this URL instead (same scheme, host and path; fewer parameters).
+    Rewrite(String),
+}
+
 /// What a page's file input asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChooserMode {

@@ -354,3 +354,54 @@ fn vault_refuses_on_cert_exception() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!guard.on_cert_exception(B));
     Ok(())
 }
+
+#[test]
+fn config_carries_cosmetics_unless_shield_off() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut guard, now) = guard();
+    let rules = crate::blocker::lists::prepare(
+        b"##.ad-banner\nforum.example##div.post:has-text(Sponsored)\n",
+        0,
+    )?;
+    let blocker = Arc::new(Blocker::new(Arc::new(crate::blocker::Lists::build(
+        &rules,
+        &[],
+    ))));
+    guard.set_blocker(Arc::clone(&blocker));
+    at(&mut guard, A, "https://forum.example/t", now);
+    let ready = EngineEvent::FrameReady {
+        view: A,
+        frame: FrameRef {
+            id: "f".to_owned(),
+            url: "https://forum.example/t".to_owned(),
+            main: true,
+        },
+    };
+    let config = |tasks: Vec<Task>| {
+        tasks.into_iter().find_map(|t| match t {
+            Task::BridgeSend {
+                kind: "config",
+                payload,
+                ..
+            } => serde_json::from_str::<serde_json::Value>(&payload).ok(),
+            _ => None,
+        })
+    };
+    let on = config(guard.on_event(&ready, now)).ok_or("no config")?;
+    assert!(
+        on["css"]
+            .as_str()
+            .is_some_and(|c| c.contains(".ad-banner {")),
+        "{on}"
+    );
+    assert!(
+        on["procedural"][0]
+            .as_str()
+            .is_some_and(|p| p.contains("Sponsored")),
+        "{on}"
+    );
+    guard.set_blocking_off(A, true);
+    let off = config(guard.on_event(&ready, now)).ok_or("no config")?;
+    assert_eq!(off["css"], "", "{off}");
+    assert_eq!(off["procedural"], serde_json::json!([]), "{off}");
+    Ok(())
+}

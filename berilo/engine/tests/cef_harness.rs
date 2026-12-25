@@ -18,9 +18,13 @@ use std::{
 };
 
 use berilo_engine::{
-    cef::{harden_process, run_subprocess, switches, CefEngine, StartOptions},
+    cef::{
+        harden_process,
+        page_rules::{set_page_scripts, PageScript, PageScripts, PageSource},
+        run_subprocess, switches, CefEngine, StartOptions,
+    },
     probe, Answer, CertError, DialogKind, Engine, EngineEvent, PermissionKind, Request, RequestId,
-    ViewId, ViewSize,
+    ResourceVerdict, ViewId, ViewSize,
 };
 
 const SIZE: ViewSize = ViewSize {
@@ -87,9 +91,18 @@ impl Harness {
         engine.set_download_filter(Arc::new(|url: &str| url.contains("/malware/")));
         // The blocker and phishing lists as the harness fakes them.
         engine.set_filters(
-            Arc::new(|q: &berilo_engine::ResourceQuery<'_>| q.url.contains("/blocked/")),
+            Arc::new(|q: &berilo_engine::ResourceQuery<'_>| {
+                if q.url.contains("/blocked/") {
+                    ResourceVerdict::Block
+                } else if q.url.contains("utm_source=x&") {
+                    ResourceVerdict::Rewrite(q.url.replace("utm_source=x&", ""))
+                } else {
+                    ResourceVerdict::Allow
+                }
+            }),
             Arc::new(|url: &str| url.contains("/phish/")),
         );
+        engine.set_page_source(Arc::new(FakeSource));
         Ok(Self {
             engine,
             titles: std::collections::HashMap::new(),
@@ -729,6 +742,249 @@ fn cosmetic_css_applied(h: &mut Harness) -> Result<(), String> {
     }
 }
 
+const PROCEDURAL_PAGE: &str = "<div class=post>Sponsored</div><div class=post>news</div><div class=gone>x</div><script>\
+    setInterval(() => { const p = document.querySelectorAll('.post'); \
+    document.title = 'proc:' + getComputedStyle(p[0]).display + ',' + getComputedStyle(p[1]).display + ',' + document.querySelectorAll('.gone').length; }, 100);\
+    </script>";
+
+/// Procedural filters: `:has-text()` hides only the matching element and
+/// `:remove()` takes the element out of the DOM.
+fn procedural_hides(h: &mut Harness) -> Result<(), String> {
+    let port = serve(PROCEDURAL_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    if title(h, view, "proc:block,block,1", Duration::from_secs(5)).is_none() {
+        return Err("page not ready".to_owned());
+    }
+    h.engine.reload(view);
+    let mut ready = None;
+    h.spin(Duration::from_secs(5), |_, events| {
+        ready = events.iter().find_map(|e| match e {
+            EngineEvent::FrameReady { view: v, frame } if *v == view && frame.main => {
+                Some(frame.id.clone())
+            }
+            _ => None,
+        });
+        ready.is_some()
+    });
+    let Some(frame) = ready else {
+        return Err("no FrameReady".to_owned());
+    };
+    h.engine.bridge_send(
+        view,
+        Some(&frame),
+        "config",
+        r#"{"procedural":["{\"selector\":[{\"type\":\"css-selector\",\"arg\":\"div.post\"},{\"type\":\"has-text\",\"arg\":\"Sponsored\"}]}","{\"selector\":[{\"type\":\"css-selector\",\"arg\":\"div.gone\"}],\"action\":{\"type\":\"remove\"}}"]}"#,
+    );
+    h.titles.remove(&view);
+    match title(h, view, "proc:none,block,0", Duration::from_secs(5)) {
+        Some(_) => Ok(()),
+        None => Err(format!("title {:?}", h.titles.get(&view))),
+    }
+}
+
+/// The harness's page engine: a frame whose path contains one of the rules'
+/// lines gets a script that marks the window, unless the shield is off for
+/// its top's host (its own when the top is unseen).
+#[derive(Default)]
+struct FakePage {
+    rules: std::sync::Mutex<Vec<String>>,
+    off: std::sync::Mutex<HashSet<String>>,
+}
+
+fn host(url: &str) -> String {
+    url.split("://")
+        .nth(1)
+        .and_then(|r| r.split([':', '/']).next())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+impl PageScripts for FakePage {
+    fn load(&self, rules: &str) {
+        if let Ok(mut held) = self.rules.lock() {
+            *held = rules.lines().map(str::to_owned).collect();
+        }
+    }
+
+    fn set_off(&self, off: &[String]) {
+        if let Ok(mut set) = self.off.lock() {
+            *set = off.iter().cloned().collect();
+        }
+    }
+
+    fn script(&self, url: &str, top: &str) -> (PageScript, Option<String>) {
+        let matched = self
+            .rules
+            .lock()
+            .is_ok_and(|r| r.iter().any(|l| !l.is_empty() && url.contains(l.as_str())));
+        if !matched {
+            return (PageScript::Nothing, None);
+        }
+        let shield_page = if top.is_empty() { url } else { top };
+        let off = self
+            .off
+            .lock()
+            .is_ok_and(|set| set.contains(&host(shield_page)));
+        if off {
+            (PageScript::Skipped, None)
+        } else {
+            (PageScript::Ran, Some("window.beriloProbe = 1;".to_owned()))
+        }
+    }
+}
+
+/// Hosts the harness switched the shield off for.
+static OFF_HOSTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The harness's page rules and their generation.
+static RULES: std::sync::Mutex<(u64, &'static str)> = std::sync::Mutex::new((0, "/scriptlet"));
+
+struct FakeSource;
+
+impl PageSource for FakeSource {
+    fn rules(&self) -> (u64, Arc<str>) {
+        RULES
+            .lock()
+            .map_or((0, Arc::from("")), |r| (r.0, Arc::from(r.1)))
+    }
+
+    fn shield(&self) -> (u64, Vec<String>) {
+        let off = OFF_HOSTS.lock().map(|v| v.clone()).unwrap_or_default();
+        (off.len() as u64, off)
+    }
+
+    fn is_off(&self, top: &str) -> bool {
+        self.shield().1.contains(&host(top))
+    }
+}
+
+const SCRIPTLET_PAGE: &str =
+    "<script>document.title = 'sc:' + (window.beriloProbe === 1 ? 'early' : 'late');</script>";
+
+/// A page-engine script runs before the page's first inline script.
+fn scriptlet_runs_before_page(h: &mut Harness) -> Result<(), String> {
+    let port = serve(SCRIPTLET_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/scriptlet"))?;
+    match title(h, view, "sc:", Duration::from_secs(10)) {
+        Some(t) if t == "sc:early" => Ok(()),
+        other => Err(format!("title {other:?}")),
+    }
+}
+
+/// A cross-site frame (its own renderer) runs its script before its own.
+fn scriptlet_in_cross_site_frame(h: &mut Harness) -> Result<(), String> {
+    let inner = serve(
+        "<script>parent.postMessage('sc:' + (window.beriloProbe === 1 ? 'early' : 'late'), '*');</script>",
+    )?;
+    let outer: &'static str = Box::leak(
+        format!(
+            "<script>addEventListener('message', (e) => {{ document.title = 'frame-' + e.data; }});</script>\
+             <iframe src=\"http://127.0.0.1:{inner}/scriptlet\"></iframe>"
+        )
+        .into_boxed_str(),
+    );
+    let port = serve(outer)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    match title(h, view, "frame-sc:", Duration::from_secs(10)) {
+        Some(t) if t == "frame-sc:early" => Ok(()),
+        other => Err(format!("title {other:?}")),
+    }
+}
+
+/// The shield turned off after the renderer was made: the frame that ran a
+/// script makes Berilo send the shield and reload, and the reload skips it.
+fn shield_off_skips_scriptlets(h: &mut Harness) -> Result<(), String> {
+    let port = serve(SCRIPTLET_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/neutral"))?;
+    let _ = title(h, view, "sc:", Duration::from_secs(10));
+    if let Ok(mut off) = OFF_HOSTS.lock() {
+        off.push("localhost".to_owned());
+    }
+    h.titles.remove(&view);
+    h.engine
+        .navigate(view, &format!("http://localhost:{port}/scriptlet"));
+    h.spin(Duration::from_secs(15), |_, events| {
+        events.iter().any(|e| {
+            matches!(e, EngineEvent::Title { view: v, title } if *v == view && title == "sc:late")
+        })
+    });
+    if let Ok(mut off) = OFF_HOSTS.lock() {
+        off.clear();
+    }
+    match h.titles.get(&view).cloned() {
+        Some(t) if t == "sc:late" => Ok(()),
+        other => Err(format!("title {other:?}")),
+    }
+}
+
+/// Rules replaced after the browser was made (lists loaded after a restored
+/// tab): the main frame's ready message brings them to the renderer, which
+/// reloads a page they now give a script.
+fn newer_rules_reach_old_browsers(h: &mut Harness) -> Result<(), String> {
+    let port = serve(SCRIPTLET_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/neutral"))?;
+    let _ = title(h, view, "sc:", Duration::from_secs(10));
+    if let Ok(mut rules) = RULES.lock() {
+        *rules = (rules.0 + 1, "/scriptlet\n/fresh-rule");
+    }
+    h.titles.remove(&view);
+    h.engine
+        .navigate(view, &format!("http://localhost:{port}/fresh-rule"));
+    h.spin(Duration::from_secs(15), |_, events| {
+        events.iter().any(|e| {
+            matches!(e, EngineEvent::Title { view: v, title } if *v == view && title == "sc:early")
+        })
+    });
+    match h.titles.get(&view).cloned() {
+        Some(t) if t == "sc:early" => Ok(()),
+        other => Err(format!("title {other:?}")),
+    }
+}
+
+/// Newer rules also reach a cross-site frame's renderer, which CEF makes
+/// with the browser's old copy on every load: the frame runs its script
+/// late, once they arrive.
+fn newer_rules_reach_old_frames(h: &mut Harness) -> Result<(), String> {
+    let inner = serve(
+        "<script>parent.postMessage('sc:' + (window.beriloProbe === 1 ? 'early' : 'late'), '*');\
+         const t = setInterval(() => { if (window.beriloProbe === 1) { clearInterval(t); parent.postMessage('sc:ran', '*'); } }, 50);</script>",
+    )?;
+    let outer: &'static str = Box::leak(
+        format!(
+            "<script>addEventListener('message', (e) => {{ document.title = 'frame-' + e.data; }});</script>\
+             <iframe src=\"http://127.0.0.1:{inner}/fresh-frame\"></iframe>"
+        )
+        .into_boxed_str(),
+    );
+    let port = serve(outer)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    if title(h, view, "frame-sc:", Duration::from_secs(10)).as_deref() != Some("frame-sc:late") {
+        return Err("the frame ran a rule it should not have yet".to_owned());
+    }
+    if let Ok(mut rules) = RULES.lock() {
+        *rules = (rules.0 + 1, "/scriptlet\n/fresh-rule\n/fresh-frame");
+    }
+    h.titles.remove(&view);
+    h.engine.reload(view);
+    match title(h, view, "frame-sc:ran", Duration::from_secs(10)) {
+        Some(_) => Ok(()),
+        None => Err(format!("title {:?}", h.titles.get(&view))),
+    }
+}
+
+/// A `removeparam` verdict on a document loads it without the parameter.
+fn removeparam_rewrites(h: &mut Harness) -> Result<(), String> {
+    let port = serve("<script>document.title = 'q:' + location.search;</script>")?;
+    let view = h.view(
+        "trabajo",
+        &format!("http://localhost:{port}/q?utm_source=x&k=1"),
+    )?;
+    match title(h, view, "q:", Duration::from_secs(10)) {
+        Some(t) if t == "q:?k=1" => Ok(()),
+        other => Err(format!("title {other:?}")),
+    }
+}
+
 const PASTE_PAGE: &str = "<textarea id=t autofocus></textarea><script>\
     setInterval(() => { const v = document.getElementById('t').value; if (v) document.title = 'text:' + v; }, 100);\
     </script>";
@@ -738,10 +994,11 @@ const PASTE_PAGE: &str = "<textarea id=t autofocus></textarea><script>\
 fn paste_reaches_page(h: &mut Harness) -> Result<(), String> {
     let port = serve(PASTE_PAGE)?;
     let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    // This view's own main frame: other views' reloads also report ready.
     let ready = h.spin(Duration::from_secs(5), |_, events| {
-        events
-            .iter()
-            .any(|e| matches!(e, EngineEvent::FrameReady { .. }))
+        events.iter().any(
+            |e| matches!(e, EngineEvent::FrameReady { view: v, frame } if *v == view && frame.main),
+        )
     });
     if !ready {
         return Err("no frame".to_owned());
@@ -1641,6 +1898,7 @@ fn report(name: &str, result: Result<(), String>, failed: &mut Vec<String>) {
 }
 
 fn main() -> ExitCode {
+    set_page_scripts(Box::new(FakePage::default()));
     if let Some(code) = run_subprocess() {
         return ExitCode::from(u8::try_from(code.clamp(0, 255)).unwrap_or(1));
     }
@@ -1725,6 +1983,19 @@ fn main() -> ExitCode {
             empty_frame_keeps_its_interfaces,
         ),
         ("cosmetic_css_applied", cosmetic_css_applied),
+        ("procedural_hides", procedural_hides),
+        ("scriptlet_runs_before_page", scriptlet_runs_before_page),
+        (
+            "scriptlet_in_cross_site_frame",
+            scriptlet_in_cross_site_frame,
+        ),
+        ("shield_off_skips_scriptlets", shield_off_skips_scriptlets),
+        (
+            "newer_rules_reach_old_browsers",
+            newer_rules_reach_old_browsers,
+        ),
+        ("newer_rules_reach_old_frames", newer_rules_reach_old_frames),
+        ("removeparam_rewrites", removeparam_rewrites),
         ("paste_reaches_page", paste_reaches_page),
         ("share_frames_reach_page", share_frames_reach_page),
         ("share_memory_bounded", share_memory_bounded),

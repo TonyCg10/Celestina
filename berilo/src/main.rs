@@ -26,6 +26,10 @@ fn data_dir() -> Option<PathBuf> {
 }
 
 fn main() -> ExitCode {
+    // Every renderer builds its scriptlet engine from what its browsers carry.
+    berilo_engine::cef::page_rules::set_page_scripts(Box::new(
+        berilo::blocker::page::PageEngine::default(),
+    ));
     if let Some(code) = run_subprocess() {
         return ExitCode::from(u8::try_from(code).unwrap_or(1));
     }

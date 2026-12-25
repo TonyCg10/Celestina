@@ -230,13 +230,13 @@ fn top_site(frame: &FrameRef) -> Option<String> {
 
 /// Berilo's `config` for a frame: the cosmetic and package style sheet and
 /// the notification permission it already holds. Nothing about the vault.
-pub fn config(css: &str, notify: Option<bool>) -> String {
+pub fn config(css: &str, procedural: &[String], notify: Option<bool>) -> String {
     let notify = match notify {
         Some(true) => "granted",
         Some(false) => "denied",
         None => "default",
     };
-    serde_json::json!({ "css": css, "notify": notify }).to_string()
+    serde_json::json!({ "css": css, "procedural": procedural, "notify": notify }).to_string()
 }
 
 /// The answer to `notify-ask`.
@@ -262,7 +262,7 @@ mod tests {
     fn bridge_never_returns_secrets() -> Result<(), Box<dyn std::error::Error>> {
         // The only replies Berilo builds for a page: config and the
         // notification answer. Neither depends on the vault.
-        let cfg = config(".ad{display:none}", Some(true));
+        let cfg = config(".ad{display:none}", &[], Some(true));
         let parsed: serde_json::Value = serde_json::from_str(&cfg)?;
         let keys: Vec<&str> = parsed
             .as_object()
@@ -270,7 +270,7 @@ mod tests {
             .keys()
             .map(String::as_str)
             .collect();
-        assert_eq!(keys, vec!["css", "notify"]);
+        assert_eq!(keys, vec!["css", "notify", "procedural"]);
         assert_eq!(notify_answer(false), "\"denied\"");
         // A login form lights the key and nothing goes back.
         let mut b = Bridge::default();

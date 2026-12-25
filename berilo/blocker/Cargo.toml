@@ -12,8 +12,12 @@ publish = false
 workspace = true
 
 [dependencies]
-adblock = { version = "0.13", default-features = false, features = ["full-regex-handling"] }
+adblock = { version = "0.13", default-features = false, features = ["full-regex-handling", "css-validation"] }
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
+serde_json = "1"
 thiserror = "2"
 url = "2.5.9"
+
+[dev-dependencies]
+sha2 = "0.10"

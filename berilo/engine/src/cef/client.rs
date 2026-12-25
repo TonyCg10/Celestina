@@ -13,7 +13,7 @@ use celestina_wayland::{
 
 use super::requests::{self, Held};
 use super::state::{self, Pictures};
-use crate::seam::{CertError, Cursor, EngineEvent, Request, FAVICON_MAX};
+use crate::seam::{CertError, Cursor, EngineEvent, Request, ResourceVerdict, FAVICON_MAX};
 
 /// A dialog's message, origin and default text are cut to this many
 /// characters before Berilo sees them.
@@ -497,6 +497,7 @@ wrap_life_span_handler! {
             let browser = id(browser);
             requests::deny_all(browser);
             super::filters::forget(browser);
+            super::page_rules::forget(browser);
             state::with(|s| s.flood.forget(browser));
             state::with(|s| s.phishing_passed.remove(&browser));
             state::with(|s| s.cert_errors.remove(&browser));
@@ -652,10 +653,14 @@ wrap_resource_request_handler! {
             _callback: Option<&mut Callback>,
         ) -> ReturnValue {
             let Some(request) = request else { return ReturnValue::CONTINUE };
-            if super::filters::blocks(id(browser), frame, request) {
-                ReturnValue::CANCEL
-            } else {
-                ReturnValue::CONTINUE
+            match super::filters::verdict(id(browser), frame, request) {
+                ResourceVerdict::Block => ReturnValue::CANCEL,
+                ResourceVerdict::Rewrite(url) => {
+                    // CEF turns a changed URL into a redirect.
+                    request.set_url(Some(&url.as_str().into()));
+                    ReturnValue::CONTINUE
+                }
+                ResourceVerdict::Allow => ReturnValue::CONTINUE,
             }
         }
 
@@ -865,7 +870,9 @@ wrap_client! {
             match (browser.as_deref(), frame.as_deref(), message.as_deref()) {
                 (Some(browser), Some(frame), Some(message)) => {
                     c_int::from(
-                        super::share::acked(browser, message) || super::bridge_cef::received(browser, frame, message),
+                        super::share::acked(browser, message)
+                            || super::page_rules::shield_applied(browser, message)
+                            || super::bridge_cef::received(browser, frame, message),
                     )
                 }
                 _ => 0,

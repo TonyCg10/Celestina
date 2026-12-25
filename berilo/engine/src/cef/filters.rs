@@ -10,10 +10,10 @@ use std::{
 
 use cef::*;
 
-use crate::seam::{ResourceKind, ResourceQuery, ViewId};
+use crate::seam::{ResourceKind, ResourceQuery, ResourceVerdict, ViewId};
 
-/// Whether a subresource is blocked. Called on CEF's IO thread.
-pub type ResourceFilter = Arc<dyn Fn(&ResourceQuery<'_>) -> bool + Send + Sync>;
+/// What happens to a request. Called on CEF's IO thread.
+pub type ResourceFilter = Arc<dyn Fn(&ResourceQuery<'_>) -> ResourceVerdict + Send + Sync>;
 /// Whether a top-level navigation to this URL is on the phishing list.
 pub type NavigationFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
@@ -67,10 +67,14 @@ fn kind(resource: ResourceType) -> ResourceKind {
     }
 }
 
-/// Whether the blocker stops this request (IO thread).
-pub fn blocks(browser: i32, frame: Option<&mut Frame>, request: &mut cef::Request) -> bool {
+/// What the blocker does with this request (IO thread).
+pub fn verdict(
+    browser: i32,
+    frame: Option<&mut Frame>,
+    request: &mut cef::Request,
+) -> ResourceVerdict {
     let Some(filter) = RESOURCES.get() else {
-        return false;
+        return ResourceVerdict::Allow;
     };
     let url = CefString::from(&request.url()).to_string();
     // The page the request is made for: the top frame's committed URL, else

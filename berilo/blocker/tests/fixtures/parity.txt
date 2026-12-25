@@ -1,0 +1,26 @@
+! Shaped like the default lists' rule classes; hosts are reserved names.
+! Peter Lowe's (adblockplus format)
+||tracker.example^
+! EasyList generic simple and complex cosmetics
+##.ad-banner
+###sponsor-box
+##.promo > .slot
+! a site exception for one generic selector
+shop.example#@#.ad-banner
+! a site that turns generic hiding off
+@@||news.example^$generichide
+! procedural
+forum.example##div.post:has-text(Sponsored)
+forum.example##.sidebar:remove()
+! removeparam
+$removeparam=utm_source
+! important beats an exception
+||cdn.ads.example^$important
+@@||cdn.ads.example^
+! badware path rule
+||files.example/payload/*.exe
+! a scriptlet rule goes to the page engine
+youtube.com##+js(json-prune, playerResponse.adPlacements)
+!#if env_firefox
+||firefox-only.example^
+!#endif

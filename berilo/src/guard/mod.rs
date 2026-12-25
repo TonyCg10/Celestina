@@ -542,9 +542,9 @@ impl Guard {
             (Some(blocker), Some(top)) => blocker.site_off(top),
             _ => false,
         };
-        let mut css = match self.blocker.as_ref().and_then(|b| b.lists()) {
-            Some(lists) if !shield_off => cosmetic::hiding_css(lists.engine(), &frame.url),
-            _ => String::new(),
+        let (mut css, procedural) = match self.blocker.as_ref().and_then(|b| b.lists()) {
+            Some(lists) if !shield_off => cosmetic::for_page(&lists, &frame.url),
+            _ => (String::new(), Vec::new()),
         };
         let packages = self.packages.for_frame(&frame.url);
         css.push_str(&packages.css);
@@ -560,7 +560,7 @@ impl Guard {
             view,
             frame: Some(frame.id.clone()),
             kind: "config",
-            payload: bridge::config(&css, notify),
+            payload: bridge::config(&css, &procedural, notify),
         }];
         tasks.extend(
             packages

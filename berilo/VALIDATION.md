@@ -405,6 +405,41 @@ the real session. Nobody but the author runs Berilo against the session.
   shows the house, not the site's icon.
 - **Result:** not run
 - **Evidence:** [BER-7](../docs/evidence/2026-12-25-ber-7.md)
+### VAL-BER-8-1 — YouTube without ads
+
+- **Status:** pending
+- **Related implementation:** BER-8
+- **Requires:** VAL-BER-4-1
+- **Procedure:** start Berilo once and wait a minute (the new lists download
+  at start); restart it; open three YouTube videos and let each play a minute.
+- **Pass condition:** no ad before or during the videos and no ad slots in the
+  page, as with uBlock Origin in the other browser; videos play.
+- **Result:** not run
+- **Evidence:** [BER-8](../docs/evidence/2026-12-25-ber-8.md)
+
+### VAL-BER-8-2 — News banners as with uBlock Origin
+
+- **Status:** pending
+- **Related implementation:** BER-8
+- **Requires:** VAL-BER-8-1
+- **Procedure:** open two news sites the author reads, in Berilo and in the
+  browser with uBlock Origin's default lists, side by side.
+- **Pass condition:** Berilo shows no banner, ad slot or cookie overlay that
+  uBlock Origin hides; the pages do not break.
+- **Result:** not run
+- **Evidence:** [BER-8](../docs/evidence/2026-12-25-ber-8.md)
+
+### VAL-BER-8-3 — Shield off and on
+
+- **Status:** pending
+- **Related implementation:** BER-8
+- **Requires:** VAL-BER-8-1
+- **Procedure:** on a YouTube video, switch the shield off; reload; switch it
+  on again; reload.
+- **Pass condition:** with the shield off ads show; with it on they are gone
+  again; the page reloads once per switch, not over and over.
+- **Result:** not run
+- **Evidence:** [BER-8](../docs/evidence/2026-12-25-ber-8.md)
 
 ## Closed results
 

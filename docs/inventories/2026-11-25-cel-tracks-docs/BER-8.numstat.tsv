@@ -1,0 +1,67 @@
+# BER-8 exact change inventory
+
+Base revision	832e79f7a8b2f0069fb0284a2219d6fe110ff12c
+Pathspec	berilo/Cargo.lock
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/blocker/Cargo.toml
+Pathspec	berilo/blocker/scriptlets/README.md
+Pathspec	berilo/blocker/scriptlets/extract.py
+Pathspec	berilo/blocker/scriptlets/ubo-1.78.2.json
+Pathspec	berilo/blocker/src/cosmetic.rs
+Pathspec	berilo/blocker/src/lib.rs
+Pathspec	berilo/blocker/src/lists.rs
+Pathspec	berilo/blocker/src/page.rs
+Pathspec	berilo/blocker/src/resources.rs
+Pathspec	berilo/blocker/tests/fixtures/parity.txt
+Pathspec	berilo/blocker/tests/parity.rs
+Pathspec	berilo/bridge/src/lib.rs
+Pathspec	berilo/engine/src/cef/bridge_cef.rs
+Pathspec	berilo/engine/src/cef/client.rs
+Pathspec	berilo/engine/src/cef/filters.rs
+Pathspec	berilo/engine/src/cef/mod.rs
+Pathspec	berilo/engine/src/cef/page_rules.rs
+Pathspec	berilo/engine/src/cef/page_script.rs
+Pathspec	berilo/engine/src/cef/procedural.js
+Pathspec	berilo/engine/src/seam.rs
+Pathspec	berilo/engine/tests/cef_harness.rs
+Pathspec	berilo/src/guard/mod.rs
+Pathspec	berilo/src/guard/tests.rs
+Pathspec	berilo/src/main.rs
+Pathspec	docs/evidence/2026-12-25-ber-8.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-8.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-25-berilo-ber-8-blocker-parity.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+171	0	ac0ece7c2d4f214da44663eb90fa6e8a4ff70e1620c83b642d518fa48fdcb28e	berilo/Cargo.lock
+35	0	571ff77d9ed09d86265e39786fb1b21caef8f26a3f326ec802fdb8031f48d654	berilo/VALIDATION.md
+5	1	c50972bad3c20f9ed97069d204439a567f9ed0d34e5741e1acc946e322985ac9	berilo/blocker/Cargo.toml
+103	0	cb697459e8c2b65f2c4b66af5e2e8ddba9a7ea812ae2c93c2df49627285e3875	berilo/blocker/scriptlets/README.md
+353	0	3c4731e9321bb72f094bdc9bc2e6fce655d302bb029e850fb1305a216f84b13d	berilo/blocker/scriptlets/extract.py
+1419	0	aaa42c146c09d5dd3e80caaab0660a2804f2a8c732a8f559a6674a3d97ae1e58	berilo/blocker/scriptlets/ubo-1.78.2.json
+87	18	41b1ee5d82ac168e020381411747d9b56049ac59d4a08c38ccdf5aab5ce5d693	berilo/blocker/src/cosmetic.rs
+144	30	7994f7c43ec0f03186471a5700ad6dbaa44ced5babbd99abf2e3e650079d177c	berilo/blocker/src/lib.rs
+149	40	427e636ebff757291d765469705ab9515106b7a55441c20e483d65d09f0b2e7b	berilo/blocker/src/lists.rs
+158	0	87ff5d14ae795bc2f568f043136e69dff01f6e3e6350d2c638aff017665a1113	berilo/blocker/src/page.rs
+67	0	ed83402300dcf395a8c957d67caf9f6f77967c35132bcc18b09706b3c03a7281	berilo/blocker/src/resources.rs
+26	0	e11b77e33c1422f0f4e8134afc3f5b887d16ed751c6e6ed20d4e417d176f0665	berilo/blocker/tests/fixtures/parity.txt
+101	0	1c54f4ee9584017dbf0400e81ddf0abd3314b03a289503cd89203b767c73ca51	berilo/blocker/tests/parity.rs
+4	4	2b506c04027ef9c3df21a3316e698c2839db524227470a749e09fe6db998e996	berilo/bridge/src/lib.rs
+17	4	b5d899e88ae71826fa86139e86ee1548d5c138537093892dcb474e552caccef5	berilo/engine/src/cef/bridge_cef.rs
+13	6	79e17ae3afa613b2517f0e26fc66894b00e9c61a710aa7d54bbe3782dd8e6f32	berilo/engine/src/cef/client.rs
+10	6	267349b0eb386b6c9fb3479471003b735ce4f1900b34ebb1f559a5de6ca8dc89	berilo/engine/src/cef/filters.rs
+30	5	6e79d9c848b2ae4741fe0c6f5b4d318e78b52a2266a80e970e86718150266772	berilo/engine/src/cef/mod.rs
+355	0	f1daecbb19c845d901f154abdff3bee94d5d315458844a3066fba66aff84a04f	berilo/engine/src/cef/page_rules.rs
+8	2	51147b0311d83f217daf68895b26ac5ea4346bc182ab77a2fa86892a9cff95bd	berilo/engine/src/cef/page_script.rs
+157	0	9e4b9ecd40b29669fefb26655fff60a1ac54334b9089341261f1b08c6afd904a	berilo/engine/src/cef/procedural.js
+9	0	111b70e8efd9e08bbc1d72e6e504aceccaaffd66ef276892ef91caf5ca09bf59	berilo/engine/src/seam.rs
+277	6	4404a7fcdfcc2b240241466faa32d6e1521b8492bc069b9c7ff4323e50e70121	berilo/engine/tests/cef_harness.rs
+4	4	5db50a5054ec4bd9857c5c3fae82cd30731b20e7740c0b9e313db2c17359fb4a	berilo/src/guard/mod.rs
+51	0	dc4fee552c0aafb8cf00ee10e1bc2c4f85e93c8d4d90a624438f27a9b3f922bf	berilo/src/guard/tests.rs
+4	0	c1ec3441d356fe17c22a18f015723b308b07f3172a378c877877bfd495ce3886	berilo/src/main.rs
+121	0	34dc96963e2850128de27ab0b6cb98e1b12b7894b71d62994ff4dd7c82904779	docs/evidence/2026-12-25-ber-8.md
+67	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-8.numstat.tsv
+1	0	bddce7888d58f4c8bf104a681a8db40d881d76250d3afd34d8a3b814238b6901	docs/plans/active/2026-11-25-cel-tracks-docs.md
+87	0	6b370bfb7704bc1ce0163ad292d40006fc79e96925253a1e4eec4709a287a03d	docs/superpowers/plans/2026-12-25-berilo-ber-8-blocker-parity.md

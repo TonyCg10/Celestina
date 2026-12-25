@@ -38,7 +38,8 @@ pub const WEBAUTHN_REFUSED: &str = r#"(() => {
 /// renderer calls with the native `send`; it returns the receiver for
 /// Berilo's messages. It runs in the page's main world, so nothing here is
 /// trusted by Berilo: every message is a hint.
-pub const BRIDGE: &str = r#"(function (send) {
+pub const BRIDGE: &str = concat!(
+    r#"(function (send) {
   "use strict";
   const top = window === window.parent;
   let permission = "default";
@@ -178,6 +179,9 @@ pub const BRIDGE: &str = r#"(function (send) {
     live.track.requestFrame();
   };
 
+  "#,
+    include_str!("procedural.js"),
+    r#"
   let style = null;
   const applyCss = (css) => {
     if (!css) return;
@@ -221,6 +225,7 @@ pub const BRIDGE: &str = r#"(function (send) {
     if (kind === "config" && data) {
       if (data.notify === "granted" || data.notify === "denied") permission = data.notify;
       applyCss(typeof data.css === "string" ? data.css : "");
+      if (Array.isArray(data.procedural)) runProcedural(data.procedural);
     } else if (kind === "notify-answer") {
       permission = data === "granted" ? "granted" : "denied";
       asked.splice(0).forEach((f) => f(permission));
@@ -264,4 +269,5 @@ pub const BRIDGE: &str = r#"(function (send) {
       if (!handled && data.text) document.execCommand("insertText", false, String(data.text));
     }
   };
-})"#;
+})"#
+);
