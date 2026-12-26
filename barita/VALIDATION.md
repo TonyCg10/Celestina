@@ -172,13 +172,16 @@ Rows are run after the author lands `BAR-1`.
 
 ## VAL-BAR-16 — Give a file back, undo, and drop the exemption
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-4`
 - **Requires:** VAL-BAR-15 done
 - **Procedure:** press the button that gives the file back and confirm with the switch on; press Deshacer; give it back again; remove the exemption from its list; then repeat with the switch off, and once with another file of the same name in `~/Descargas`
 - **Pass condition:** the dialog shows where the file goes; it returns with the same bytes and no new notice while exempt; Deshacer takes it back to quarantine; without the exemption it is caught again; the other file is never overwritten and the dialog warns that this one comes back under another name
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** passed, 2026-12-26, by the author with Calisto 0.9.0: the file was
+  given back, undone, given back without the exemption and caught again, and
+  given back beside a file of the same name, which stayed as it was; the dialog
+  warned of it and the exemption was removed at the end
+- **Evidence:** [BAR-4](../docs/evidence/2026-12-25-bar-4.md), "The author's validation"
 
 ## VAL-BAR-17 — Add and remove a watched folder
 
