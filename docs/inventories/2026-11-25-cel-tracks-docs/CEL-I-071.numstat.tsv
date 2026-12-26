@@ -1,0 +1,99 @@
+# CEL-I-071 exact change inventory
+
+Base revision	f652e4e18bc3323aea3129064ee2bb7827709fcb
+Pathspec	barita/src/source.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/shell_file.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/access.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/access/tests.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/lib.rs
+Pathspec	celestina/AGENTS.md
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/contrib/xdg-desktop-portal/celestina-shell.portal
+Pathspec	celestina/docs/decisions/0032-portal-access-dialog.md
+Pathspec	celestina/docs/decisions/README.md
+Pathspec	celestina/scripts/lock-rehearsal.sh
+Pathspec	celestina/scripts/smoke.sh
+Pathspec	celestina/scripts/smoke/access.sh
+Pathspec	celestina/scripts/smoke/common.sh
+Pathspec	celestina/scripts/smoke/cutover.sh
+Pathspec	celestina/scripts/wallpaper-backdrop-probe.sh
+Pathspec	celestina/src/access/duty.rs
+Pathspec	celestina/src/access/duty/tests.rs
+Pathspec	celestina/src/access/mod.rs
+Pathspec	celestina/src/access/state.rs
+Pathspec	celestina/src/access/state/tests.rs
+Pathspec	celestina/src/access/view.rs
+Pathspec	celestina/src/access/view/tests.rs
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/lib.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/providers/access/bus.rs
+Pathspec	celestina/src/providers/access/mod.rs
+Pathspec	celestina/src/providers/access/tests.rs
+Pathspec	celestina/src/providers/mod.rs
+Pathspec	celestina/src/test_support.rs
+Pathspec	celestina/tests/access_guards.rs
+Pathspec	celestina/tests/nest_run.rs
+Pathspec	celestina/tests/polkit_guards.rs
+Pathspec	docs/evidence/2026-12-25-cel-i-071-portal-access.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-I-071.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Pathspec	docs/superpowers/plans/2026-12-25-celestina-portal-access-plan.md
+Pathspec	docs/superpowers/specs/2026-12-25-celestina-portal-access-design.md
+Pathspec	scripts/landing-tiers.toml
+Pathspec	scripts/test-land-unit.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	0	bba0b3c3bfa3b4ab9e89f83fc9aa6dfaf732dbcb553ff66a940f77bf13e45fb1	barita/src/source.rs
+47	2	fe3e5beb0c4b84f74209891be344d96cc86af7bb881538bc94e628edd660a1d4	celestina-rs/crates/celestina-settings/src/shell_file.rs
+562	0	864bda9c94041b52832b4290e326f7841f411d523ca719f4861a26329fae79d4	celestina-rs/crates/celestina-shell/src/access.rs
+570	0	f37953a378d1a81b5a48b4bdbc37b5e68a39fbcdc19de03b82ca9d8f2ccec7c6	celestina-rs/crates/celestina-shell/src/access/tests.rs
+4	0	bab65811235e3edab071f0c488fb35ae46f40ab5ec8b98c5991b23f6c196f2e5	celestina-rs/crates/celestina-shell/src/lib.rs
+3	3	e33e4f65d2524f59ccf068b7faee8dc96629edcf9b0b9252b1c4d56f30885100	celestina/AGENTS.md
+12	0	30adc1e8f13ff93a4e922560a08e2c6407ff2f03ecd18c68ac46dee59f61028c	celestina/README.md
+6	0	fd0a66887cf5900321aa145555e7406025317ad37262d7cdc32991a06c808a78	celestina/STATUS.md
+27	0	ca53cd3afe27b4c2f9bc30c2a0cd75066d5b6eba022d92d7ae3eb612512b5bbe	celestina/VALIDATION.md
+20	0	e7a579332b42b21e8917727e175eaffc3de7a8a02754daacadf227a57dfdeb4c	celestina/contrib/xdg-desktop-portal/celestina-shell.portal
+91	0	6b921ebaeccafe5a580e0c50667eaa7d4a01031801fd4407f4a42ac24d5321d3	celestina/docs/decisions/0032-portal-access-dialog.md
+1	0	d6a0b4d1c0b24310ac114c20c4f58e2a746471f350497e45c0bab423e622825b	celestina/docs/decisions/README.md
+3	3	8f1b0667c500c3ed67d182c2df3dbb118cc794b60e50a1e68611c4066117585a	celestina/scripts/lock-rehearsal.sh
+1	1	7b175cf69487e72511abe28c7dade1fa4f9154cbc0c522748715455b96e332c5	celestina/scripts/smoke.sh
+46	0	461e760e3e3232b7cb7ba97fc2f05386282d2095905d29093f57337d0118f376	celestina/scripts/smoke/access.sh
+1	1	c112e2ab42470aa95a4c8e68ec63557eeebbbf2353c2f9496e193cbd32466d00	celestina/scripts/smoke/common.sh
+1	1	8e637049816bc9397da6013682090d80ecd39a65f721863dd1904214b0a76aff	celestina/scripts/smoke/cutover.sh
+1	1	996e444863e56c63f7d61a4ed04679d50b561e53b81e967e5914d466982e3292	celestina/scripts/wallpaper-backdrop-probe.sh
+345	0	1b69b5ca51351649e1ac36de63323cf4bd0147b110d9af7b4316dea140cddcd1	celestina/src/access/duty.rs
+234	0	5cf5cdc20a2997cb5d9bbccb4190aaea1dd99ef22935e5140e7f47696209aaa7	celestina/src/access/duty/tests.rs
+133	0	28a3bc63ea64d4f9c4f1d68685f9f45a7ad3dbcdf5b365333e9f61f38725bc97	celestina/src/access/mod.rs
+974	0	8b398ad25c186e09c6736292524be74baae52aaaefc9bdf8f01ec410f4c53322	celestina/src/access/state.rs
+906	0	dad3249a163f9723d6f8000ab794b2b5e2629fe4335ccad4432ed23c56fd5b06	celestina/src/access/state/tests.rs
+442	0	5bd79d6d5c3d347322296ea94d7509f974ecb55ad06cbd0da3ddf65df64d9a77	celestina/src/access/view.rs
+384	0	c32b6f1660a2b4f30019d599aafd82567634ddfcdd638d3a135e515a471181ce	celestina/src/access/view/tests.rs
+267	16	bebb12cf69173df3eabdffa61f9ee098030bb929bca70f6fa388dc7e4fe8caf4	celestina/src/app.rs
+85	0	0af7ca2ccf2fddee753b922de3ecca9bf9d0b9a1f3ef39649a58ba7b2074a6f9	celestina/src/copy.rs
+1	0	01473240521b5fab2c97465ee112e2ed7329a1ea83b3ac87191974c62957ec50	celestina/src/lib.rs
+17	0	b96a7f37720b7be742b4d20726bf64e43addde3743991b95fd5b9fb3cad49bde	celestina/src/main.rs
+16	0	d3f2037e05929f2dc203bc05c48436e2d1200d4b85e710dd14640cd84199f83e	celestina/src/message.rs
+666	0	2458a8e5e864173547fa3586f89ed4a4933052f11fb8f87aa86a23a69d6bab94	celestina/src/providers/access/bus.rs
+337	0	0540f5ae7862f3292d93567d1b61d4b88e47aa7eb2f429455ddea5d95e7f4397	celestina/src/providers/access/mod.rs
+652	0	a76e76209fc2b87ac5e3483e21c04d39429a44fd8c23214da1c9c531370ce20f	celestina/src/providers/access/tests.rs
+1	0	2772ce9d6ad04637387593247b706e95c2686a9dcae290454824a0c8b665c2d2	celestina/src/providers/mod.rs
+1	0	c9a17a430bd3e3d2f69458240d981986e8e2d09cd86846656dd05ab794fff096	celestina/src/test_support.rs
+327	0	3aa8bdd58e8cddb253e460defbd02b6bb3995590b8c305432b2ef71e92652fba	celestina/tests/access_guards.rs
+2	1	b7ae07311eb74721ae90879bd98b8810ebb0eef1489474fa755cf757d08f545f	celestina/tests/nest_run.rs
+2	0	489f4b6897e0ca00b6b55590fff450d2e0ab37702fc2df9c49582e1341053a3f	celestina/tests/polkit_guards.rs
+56	0	a2c66611ef4adafa7f447838a298490043fa10eedfe2f28d086f5a9d99512452	docs/evidence/2026-12-25-cel-i-071-portal-access.md
+99	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-I-071.numstat.tsv
+1	0	ded2488bdae1c2cd4e06ee027ad75a9ae7e1afe1556b6c63fb9c476be5390ddf	docs/plans/active/2026-11-25-cel-tracks-docs.md
+8	4	a298d68b7f40207d68e58627e419b14db68a3e50ebd706b97be22d5f771e8879	docs/standards/verification.md
+3	3	5aac21f80741053b13e713216ef2d5995c33293754e8126246421056f5a45c55	docs/superpowers/plans/2026-12-25-celestina-portal-access-plan.md
+10	6	2e4ab8bbde7a14ad5d169fa0937306c4e08458ed5e0a031c93097fc6e2cdd4c4	docs/superpowers/specs/2026-12-25-celestina-portal-access-design.md
+11	1	14b406e4e38465a90875c670c88183cfd1d9914255d6a922eca091554d845be1	scripts/landing-tiers.toml
+1	1	6ac4a46e41a4e96e8d396cddd8cb9fb70654bc05dd8881c8b689cc2829feabef	scripts/test-land-unit.py

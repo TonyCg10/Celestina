@@ -27,6 +27,7 @@ use std::{
 };
 
 use celestina::{
+    access::duty::{AccessLauncher, SystemAccessLauncher},
     app::App,
     bubbles::BubblesHandle,
     bus::{self, BusError},
@@ -167,6 +168,7 @@ fn shell(cfg: Config) -> ExitCode {
     let energy = Rc::new(OnceCell::new());
     let polkit = Rc::new(OnceCell::new());
     let keyring = Rc::new(OnceCell::new());
+    let access = Rc::new(OnceCell::new());
     let lock = Rc::new(OnceCell::new());
     let glance = Rc::new(OnceCell::new());
     let places = Rc::new(OnceCell::new());
@@ -212,6 +214,7 @@ fn shell(cfg: Config) -> ExitCode {
     .with_session_restore(Rc::clone(&session_restore))
     .with_polkit(Rc::clone(&polkit))
     .with_keyring(Rc::clone(&keyring))
+    .with_access(Rc::clone(&access))
     .with_force_closer(Rc::clone(&closer));
     let mut workers: Vec<Worker> = Vec::new();
     let mut indexer = None;
@@ -322,6 +325,20 @@ fn shell(cfg: Config) -> ExitCode {
                 .is_err()
         {
             tracing::warn!("the loop did not take the keyring duty's start");
+        }
+        // The access duty: off unless the file says on (until
+        // `VAL-CEL-I-071` passes), so with a file that chose nothing the
+        // shell holds no portal backend name and gtk's dialog serves.
+        // The slot is empty: `setup` runs once.
+        let access_launcher: Box<dyn AccessLauncher> =
+            Box::new(SystemAccessLauncher::new(sender.clone()));
+        let _ = access.set(access_launcher);
+        if settings_read.duties.access == Duty::On
+            && sender
+                .send(celestina::message::Message::AccessApply)
+                .is_err()
+        {
+            tracing::warn!("the loop did not take the access duty's start");
         }
         // The session lock: on unless the file says off (and off for a value
         // that is neither: it fails closed), so with a file that chose

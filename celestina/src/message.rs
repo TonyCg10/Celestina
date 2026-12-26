@@ -146,6 +146,22 @@ pub enum Message {
     /// neither destroy a surface nor map the next prompt; the app posts this
     /// to itself and finishes the work here. Never a secret.
     KeyringSettle,
+    /// The portal access backend's news (CEL-I-071): a request to show or
+    /// take down, where the worker stands with its name. The request's text
+    /// is the caller's, sanitised and bounded. `generation` names the
+    /// worker's launch: a switched-off worker's news is dropped.
+    Access {
+        generation: u64,
+        event: Box<crate::providers::access::AccessEvent>,
+    },
+    /// Bring the `access` duty to what the settings in force say: the loop
+    /// posts it to itself once the shell has started, when the duty is on at
+    /// start.
+    AccessApply,
+    /// An access card ended during an input or frame call, which can neither
+    /// destroy a surface nor map the next card; the app posts this to itself
+    /// and finishes the work here.
+    AccessSettle,
     /// The system monitor's reading, or `None` once when its counters can no
     /// longer be read.
     Sysmon(Option<crate::providers::sysmon::SysReading>),

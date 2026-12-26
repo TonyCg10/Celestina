@@ -1818,7 +1818,7 @@ class LandingFunctions(unittest.TestCase):
 
     # No landing smokes of its own accord (SMK-2-A).
 
-    BLOCKING = frozenset({"polkit", "keyring", "clipboard", "energy", "cutover", "notify", "bar"})
+    BLOCKING = frozenset({"polkit", "keyring", "access", "clipboard", "energy", "cutover", "notify", "bar"})
 
     def test_no_path_but_a_security_one_runs_a_smoke(self) -> None:
         for path in (

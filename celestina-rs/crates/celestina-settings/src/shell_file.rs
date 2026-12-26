@@ -245,6 +245,19 @@ pub enum Duty {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Duties {
+    /// Whether this shell is the session's portal access backend
+    /// (CEL-I-071): it owns `org.freedesktop.impl.portal.desktop.celestina-shell`
+    /// and asks for the portal's permissions (camera, screenshot, location)
+    /// with its own card. **Off when the key is absent**, like
+    /// [`Duties::keyring`], until `VAL-CEL-I-071` passes (the author's answer
+    /// of 2026-12-25); with it off the shell holds no name. It fails closed:
+    /// a value that is not `"on"` or `"off"` reads as **off**, because a
+    /// person who tried to write "off" and got it wrong must not get a card
+    /// that stands in for the portal's permission dialog. Nothing changes
+    /// either until the `.portal` file and the `portals.conf` line are
+    /// installed.
+    #[serde(deserialize_with = "lenient_duty")]
+    pub access: Duty,
     /// Whether this shell groups minimized windows into bubbles.
     #[serde(deserialize_with = "lenient_duty_on")]
     pub bubbles: Duty,
@@ -360,6 +373,7 @@ impl Duties {
     /// on it.
     const fn defaults() -> Self {
         Self {
+            access: Duty::Off,
             bubbles: Duty::On,
             caffeine: Duty::On,
             clipboard: Duty::On,
@@ -386,6 +400,7 @@ impl Duties {
     #[must_use]
     pub const fn all_off() -> Self {
         Self {
+            access: Duty::Off,
             bubbles: Duty::Off,
             caffeine: Duty::Off,
             clipboard: Duty::Off,
@@ -1716,6 +1731,7 @@ mod tests {
     fn energy_settings_survive_a_round_trip() {
         let settings = Settings {
             duties: Duties {
+                access: Duty::On,
                 bubbles: Duty::On,
                 caffeine: Duty::On,
                 clipboard: Duty::Off,
@@ -1928,9 +1944,10 @@ mod tests {
         ] {
             assert_eq!(duty, Duty::On, "{name}");
         }
-        // The keyring prompt is the one duty that ships off, until its live
-        // row passes.
+        // The keyring prompt and the portal access card ship off, until
+        // their live rows pass.
         assert_eq!(read.duties.keyring, Duty::Off);
+        assert_eq!(read.duties.access, Duty::Off);
         assert_eq!(read.duties, Duties::default());
         // An explicit "off" written while Noctalia held a duty, or by a shell
         // from before a default flipped, is honoured.
@@ -2058,6 +2075,33 @@ mod tests {
         let pending = store.stage(|s| s.duties.polkit = Duty::Off);
         assert_eq!(store.current().duties.polkit, Duty::On);
         assert_eq!(pending.wanted().duties.polkit, Duty::Off);
+    }
+
+    #[test]
+    fn access_fails_closed_and_defaults_off() {
+        assert_eq!(Settings::default().duties.access, Duty::Off);
+        assert_eq!(Duties::unclear().access, Duty::Off);
+        assert_eq!(Duties::all_off().access, Duty::Off);
+        let bare = Settings::from_bytes(br#"{"schema_version":1}"#).expect("read");
+        assert_eq!(bare.duties.access, Duty::Off);
+        let on = Settings::from_bytes(br#"{"duties":{"access":"on"}}"#).expect("read");
+        assert_eq!(on.duties.access, Duty::On);
+        for garbage in [r#""ON""#, r#""maybe""#, "true", "7", "null", "[]"] {
+            let json =
+                format!(r#"{{"do_not_disturb":true,"duties":{{"access":{garbage},"idle":"on"}}}}"#);
+            let read = Settings::from_bytes(json.as_bytes()).expect("read");
+            assert_eq!(read.duties.access, Duty::Off, "{garbage}");
+            assert!(read.do_not_disturb, "{garbage}");
+        }
+        for access in [Duty::On, Duty::Off] {
+            let mut settings = Settings::default();
+            settings.duties.access = access;
+            let bytes = settings.to_bytes().expect("serialize");
+            assert_eq!(Settings::from_bytes(&bytes), Some(settings), "{access:?}");
+            let text = String::from_utf8_lossy(&bytes);
+            let at = |key: &str| text.find(key).expect("key");
+            assert!(at("\"access\"") < at("\"bubbles\""));
+        }
     }
 
     #[test]
@@ -2269,6 +2313,7 @@ mod tests {
         assert_eq!(
             duties,
             [
+                "access",
                 "bubbles",
                 "caffeine",
                 "clipboard",

@@ -115,11 +115,14 @@ A change is sensitive when it touches any of these:
   `celestina/crates/celestina-ui/src/secret.rs`, the keyring prompter
   (`celestina/src/keyring`, `celestina/src/providers/keyring`,
   `celestina-rs/crates/celestina-shell/src/keyring.rs` and `src/keyring/`
+  beside it), the portal access dialog (`celestina/src/access`,
+  `celestina/src/providers/access`,
+  `celestina-rs/crates/celestina-shell/src/access.rs` and `src/access/`
   beside it), `celestina/contrib/pam.d`,
   `celestina/crates/celestina-greeter`, `celestina-rs/crates/celestina-greetd`,
   `celestina/contrib/greetd`;
 - their source guards: `celestina/tests/lock_*.rs` and
-  `celestina/tests/polkit_*.rs`;
+  `celestina/tests/polkit_*.rs` and `celestina/tests/access_*.rs`;
 - what a landing runs: a `*-production.sh`, or `smoke*.sh`
   script of any project, every file under a project's `scripts/smoke/`, and
   every file under `celestina/scripts/` (the nest helpers, the probes and the
@@ -293,9 +296,10 @@ landing waits for smoke phases in two cases only:
 - the unit changes a security path: it waits for the blocking phases.
 
 The security paths are `security` in `scripts/landing-tiers.toml`: the lock,
-polkit, PAM, the keyring, secrets and the greeter, with their source guards
-(the first three groups of the sensitive paths above). The blocking phases
-are `blocking_phases` there (`polkit`, `keyring`, `clipboard`, `energy`,
+polkit, PAM, the keyring, the portal access dialog, secrets and the
+greeter, with their source guards (the first three groups of the sensitive
+paths above). The blocking phases
+are `blocking_phases` there (`polkit`, `keyring`, `access`, `clipboard`, `energy`,
 `cutover`, `notify`, `bar`: security and startup). The landing hands the
 phases to the shell's verification in `CELESTINA_SMOKE_ONLY`, with `none` for
 no phase.

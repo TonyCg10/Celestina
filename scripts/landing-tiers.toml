@@ -24,6 +24,10 @@ sensitive = [
     "celestina/src/providers/keyring/",
     "celestina-rs/crates/celestina-shell/src/keyring.rs",
     "celestina-rs/crates/celestina-shell/src/keyring/",
+    "celestina/src/access/",
+    "celestina/src/providers/access/",
+    "celestina-rs/crates/celestina-shell/src/access.rs",
+    "celestina-rs/crates/celestina-shell/src/access/",
     "celestina/contrib/pam.d/",
     "celestina/crates/celestina-greeter/",
     "celestina-rs/crates/celestina-greetd/",
@@ -31,6 +35,7 @@ sensitive = [
     # Their source guards.
     "celestina/tests/lock_*.rs",
     "celestina/tests/polkit_*.rs",
+    "celestina/tests/access_*.rs",
     # What a landing runs.
     "**/*-production.sh",
     "**/smoke*.sh",
@@ -143,12 +148,17 @@ security = [
     "celestina/src/providers/keyring/",
     "celestina-rs/crates/celestina-shell/src/keyring.rs",
     "celestina-rs/crates/celestina-shell/src/keyring/",
+    "celestina/src/access/",
+    "celestina/src/providers/access/",
+    "celestina-rs/crates/celestina-shell/src/access.rs",
+    "celestina-rs/crates/celestina-shell/src/access/",
     "celestina/contrib/pam.d/",
     "celestina/crates/celestina-greeter/",
     "celestina-rs/crates/celestina-greetd/",
     "celestina/contrib/greetd/",
     "celestina/tests/lock_*.rs",
     "celestina/tests/polkit_*.rs",
+    "celestina/tests/access_*.rs",
 ]
 
 # What every smoke phase may exercise (the path to phase map in the
@@ -193,7 +203,7 @@ shared = [
 # The smoke phases a landing that changes a `security` path waits for: the
 # ones that guard security and startup. scripts/check-smoke-paths.py requires
 # each id to be a phase file.
-blocking_phases = ["polkit", "keyring", "clipboard", "energy", "cutover", "notify", "bar"]
+blocking_phases = ["polkit", "keyring", "access", "clipboard", "energy", "cutover", "notify", "bar"]
 
 # The smoke itself and every helper it runs. No landing reads this list:
 # scripts/check-smoke-paths.py requires each file of celestina/scripts that

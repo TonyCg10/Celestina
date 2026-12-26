@@ -19,6 +19,10 @@ use celestina_app::{
 
 use crate::app::Message;
 
+/// 2026-12-24T22:00:00Z, just after the newest stamp of the preview's scans.
+#[cfg(test)]
+pub(crate) const TEST_NOW: i64 = 1_798_149_600;
+
 /// The environment variable that selects the preview's data.
 pub const VARIABLE: &str = "BARITA_FAKE";
 
@@ -117,8 +121,15 @@ pub struct Env {
 
 impl Env {
     /// The seconds since the epoch the pages measure ages against.
+    #[cfg(not(test))]
     pub fn now(&self) -> i64 {
         crate::clock::now()
+    }
+
+    /// The tests stand still, so no "hace N" in the preview's data changes with the day they run.
+    #[cfg(test)]
+    pub fn now(&self) -> i64 {
+        TEST_NOW
     }
 }
 

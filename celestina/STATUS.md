@@ -159,4 +159,10 @@
   and draws the keyring daemon's password prompts with the polkit card's look
   ([ADR 0031](docs/decisions/0031-keyring-prompter.md); `VAL-CEL-I-047`
   pending).
+- **CEL-I-071:** the portal's access dialog: behind the `access` duty, off by
+  default and fail-closed, the shell owns
+  `org.freedesktop.impl.portal.desktop.celestina-shell` and asks for portal
+  permissions with the polkit card's look and Spanish copy of its own
+  ([ADR 0032](docs/decisions/0032-portal-access-dialog.md); `VAL-CEL-I-071`
+  pending; the author installs the `.portal`).
 - **Blockers:** none.

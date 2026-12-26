@@ -61,11 +61,15 @@
 //!   back.
 //! - [`updates`] — the pending package updates read from `checkupdates` and
 //!   `paru -Qua` text, and when the next check is due.
+//! - [`access`] — the portal access dialog's requests: the app id and its
+//!   trusted name, the kind, the choices, the reply (only a person's answer
+//!   is a response) and the gate.
 //! - [`unresponsive`] — the notice for windows that stop answering, one per
 //!   process, and the judge of which process the shell may end.
 
 #![forbid(unsafe_code)]
 
+pub mod access;
 pub mod audio;
 pub mod bounded;
 pub mod brightness;

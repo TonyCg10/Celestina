@@ -66,9 +66,9 @@ the shell's constraints; it cannot relax the root or grant authority.
 No session and no landing runs a smoke or a nest of its own accord
 (`docs/standards/verification.md`, "Landing tiers"). The author asks for one;
 `land-unit.py --smoke ID` names phases a landing waits for, and a unit that
-changes a security path (the lock, polkit, PAM, the keyring, secrets, the
-greeter) waits for the blocking phases (`polkit`, `keyring`, `clipboard`,
-`energy`, `cutover`, `notify`, `bar`). `land-unit.py --followup-start` starts
+changes a security path (the lock, polkit, PAM, the keyring, the portal
+access dialog, secrets, the greeter) waits for the blocking phases (`polkit`,
+`keyring`, `access`, `clipboard`, `energy`, `cutover`, `notify`, `bar`). `land-unit.py --followup-start` starts
 the full verification of `main`, the full smoke included, in the background. A
 phase whose rest-frame check is inconclusive is retried
 alone, up to three attempts.

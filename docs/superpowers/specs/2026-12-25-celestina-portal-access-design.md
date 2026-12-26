@@ -65,8 +65,10 @@ isla (rejected: reads as a notification with actions, which any app can send).
 
 ### 4.2 Request model (pure)
 
-- `app_id`: `""` → `Identity::Host`. Otherwise it must be a valid app id (≤ 255 bytes, ≥ 2 elements
-  split by `.`, each `[A-Za-z_][A-Za-z0-9_-]*`); invalid → error reply, no card.
+- `app_id`: `""` → `Identity::Host`. Otherwise it must be a valid desktop id (≤ 255 bytes, elements
+  split by `.`, each non-empty `[A-Za-z0-9_-]+`; one element and a leading digit allowed, because
+  xdp 1.22.2 reads a host app's id from its `app-<id>-<n>.scope`, as `firefox`); invalid → error
+  reply, no card.
 - Name: read only from `<app_id>.desktop` in the fixed list `/usr/share/applications`,
   `/usr/local/share/applications`, `/var/lib/flatpak/exports/share/applications`, never from
   `XDG_DATA_HOME` or `XDG_DATA_DIRS`. Accepted only when the file (after following symlinks) and
@@ -135,13 +137,15 @@ quote). Host appends `ACCESS_BODY_HOST_SUFFIX` after a space. Notice app name: `
 
 ### 4.5 Nobody presses `"Permitir"` for the person
 
-- Keyboard: `PromptClock` as polkit's (proof 500 ms → else `Unshown`; guard 400 ms; keys whose
-  press began before the enter are dropped; loss → input refused until the keyboard returns, grace
+- Keyboard: `PromptClock` as polkit's (proof 500 ms → else `Unshown`; guard 400 ms, and each key pressed
+  inside the guard is dropped and starts the 400 ms again, at most 2 s after the enter (the author's
+  decision of 2026-12-25, review finding 2: a burst of typing meant for another window answers nothing; a press after a
+  400 ms pause, or 2 s after the enter, counts); keys whose press began before the enter are dropped; loss → input refused until the keyboard returns, grace
   2 s → `Unshown`). Initial focus `"No permitir"`. Tab/Shift+Tab cycle choices → No permitir →
   Permitir. Enter and Space act on the focused control only. Escape = deny. No key grants without
   focus on `"Permitir"`.
-- Pointer: a click on `"Permitir"` counts only when the pointer entered the card surface after the
-  guard ended, and press and release are both on the button. `"Permitir"` is drawn disabled during
+- Pointer: a click on `"Permitir"` or `"No permitir"` counts only when the pointer came over the
+  card after the guard ended, and press and release are both on the button. `"Permitir"` is drawn disabled during
   the guard. A click outside the card does nothing.
 - Residual (recorded in the decision): an unsandboxed client with `zwlr_virtual_pointer_v1` or
   `zwp_virtual_keyboard_v1` can still act on the card, as on polkit's; restricted clients cannot (F8).

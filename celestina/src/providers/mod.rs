@@ -3,6 +3,7 @@
 //! values into the loop and, when it takes commands, receives them through
 //! its own bounded queue (design §5.1).
 
+pub mod access;
 pub mod audio;
 pub mod brightness;
 pub mod desktop;

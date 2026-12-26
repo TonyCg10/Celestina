@@ -3718,3 +3718,30 @@ None has been run and none is closed by an agent.
   notice for it still offers to close it
 - **Result:** pending
 - **Evidence:** [CEL-I-070](docs/evidence/2026-12-24-cel-i-070-application-scopes.md)
+
+## VAL-CEL-I-071 — Portal permissions ask with the shell's card
+
+- **Status:** pending
+- **Related implementation:** CEL-I-071
+- **Requires:** the deployed shell after CEL-I-071, `"access": "on"` under `duties`; the `.portal`
+  from `celestina/contrib/xdg-desktop-portal/` copied to `~/.local/share/xdg-desktop-portal/portals/`,
+  `org.freedesktop.impl.portal.Access=celestina-shell` in `~/.config/xdg-desktop-portal/portals.conf`,
+  `systemctl --user restart xdg-desktop-portal`; `CODIGO/spikes/calisto-f5/run.sh`
+- **Procedure:** (1) `run.sh org.calisto.Spike camera`; type on another window
+  as the card comes, stop, then press Enter; delete the row as in (3), or the portal does not ask
+  again. (2) Run it again; wait a second, Tab, Enter. (3) Read the store row (`gdbus call --session -d
+  org.freedesktop.impl.portal.PermissionStore -o /org/freedesktop/impl/portal/PermissionStore -m
+  org.freedesktop.impl.portal.PermissionStore.Lookup devices camera`), then delete the probe's
+  entry alone (`… .DeletePermission devices camera org.calisto.Spike`). (4) Run (1) and leave the card 2 minutes. (5) Run (1) and lock the session before
+  answering. (6) Take the duty off and run (1). (7) Turn the duty on and run (1) with the pointer still
+  at the centre of the screen, over the card; click "No permitir" without moving, then leave the card,
+  come back and click it; delete the row
+- **Pass condition:** (1) the shell's card (not GTK's), Spanish, "Nombre sin verificar" and
+  `org.calisto.Spike`, dims every monitor, takes the keyboard; the typing answers nothing and the
+  later Enter denies (focus on "No permitir"). (2) grants; the probe prints `AccessCamera code 0`. (3) the row says `yes` for (2) and
+  is gone after the delete. (4) the card closes; no row is stored. (5) the card goes under the lock;
+  no row is stored. (6) the camera request fails and nothing is stored (the shell holds no name);
+  the way back to gtk is removing the `portals.conf` line. (7) the still
+  click does nothing and the one after coming back denies; say if the dead click feels broken
+- **Result:** not run
+- **Evidence:** none

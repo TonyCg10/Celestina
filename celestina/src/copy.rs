@@ -418,6 +418,91 @@ pub const KEYRING_CHOICE_ON: &str = "marcada";
 /// The checkbox's accessible state when it is not ticked ("unchecked").
 pub const KEYRING_CHOICE_OFF: &str = "sin marcar";
 
+// The access dialog (CEL-I-071, spec §4.4): the portal's permission card. Every
+// word on it is the shell's; of what xdg-desktop-portal sends, only the app id
+// and, for a request of unknown kind, its quoted text are shown.
+
+/// The title of a camera request ("Allow the use of the camera?").
+pub const ACCESS_TITLE_CAMERA: &str = "¿Permitir el uso de la cámara?";
+
+/// The title of a screenshot permission kept until revoked ("Allow
+/// screenshots?").
+pub const ACCESS_TITLE_SCREENSHOT_ALWAYS: &str = "¿Permitir capturas de pantalla?";
+
+/// The title of a one-time screenshot request ("Allow one screenshot?").
+pub const ACCESS_TITLE_SCREENSHOT_ONCE: &str = "¿Permitir una captura de pantalla?";
+
+/// The title of a location request ("Allow access to your location?").
+pub const ACCESS_TITLE_LOCATION: &str = "¿Permitir el acceso a tu ubicación?";
+
+/// The title of a wallpaper request ("Allow it to change the wallpaper?").
+pub const ACCESS_TITLE_WALLPAPER: &str = "¿Permitir que cambie el fondo de pantalla?";
+
+/// The title of a request of unknown kind ("An application asks for a
+/// permission").
+pub const ACCESS_TITLE_GENERIC: &str = "Una aplicación pide un permiso";
+
+/// The body of a request whose answer the portal keeps ("Your answer will be
+/// remembered for this application.").
+pub const ACCESS_BODY_REMEMBERED: &str = "Se recordará tu respuesta para esta aplicación.";
+
+/// The body of a screenshot permission kept until revoked ("It will be able to
+/// capture the screen whenever it wants, without asking again.").
+pub const ACCESS_BODY_SCREENSHOT_ALWAYS: &str =
+    "Podrá capturar la pantalla cuando quiera, sin volver a preguntar.";
+
+/// The body of a one-time screenshot request ("Only this time.").
+pub const ACCESS_BODY_SCREENSHOT_ONCE: &str = "Solo esta vez.";
+
+/// Appended to the body of a request from an app without an id ("Without an
+/// id, your answer will apply to every unidentified application.").
+pub const ACCESS_BODY_HOST_SUFFIX: &str =
+    "Sin identificador, tu respuesta valdrá para todas las aplicaciones sin identificar.";
+
+/// The label over the app's name ("Application").
+pub const ACCESS_APP_LABEL: &str = "Aplicación";
+
+/// The label over the app's id ("Identifier").
+pub const ACCESS_ID_LABEL: &str = "Identificador";
+
+/// In place of a name no trusted `.desktop` file gives ("Unverified name").
+pub const ACCESS_UNVERIFIED: &str = "Nombre sin verificar";
+
+/// In place of the name of an app that sent no id ("Unidentified").
+pub const ACCESS_HOST: &str = "Sin identificar";
+
+/// The label over the quoted text of a request of unknown kind ("What the
+/// request says").
+pub const ACCESS_QUOTE_LABEL: &str = "Lo que dice la petición";
+
+/// The deny button ("Do not allow").
+pub const ACCESS_DENY: &str = "No permitir";
+
+/// The grant button ("Allow").
+pub const ACCESS_GRANT: &str = "Permitir";
+
+/// The line over the buttons before the card has the keyboard
+/// ("Preparing…").
+pub const ACCESS_PREPARING: &str = "Preparando…";
+
+/// The notice's summary when a request could not be shown ("A permission
+/// request could not be shown").
+pub const ACCESS_UNSHOWN_SUMMARY: &str = "No se pudo mostrar una solicitud de permiso";
+
+/// The notice's body when a request could not be shown ("An application asked
+/// for a permission and it could not be shown. No answer was saved.").
+pub const ACCESS_UNSHOWN_BODY: &str =
+    "Una aplicación pidió un permiso y no se pudo mostrar. No se ha guardado ninguna respuesta.";
+
+/// The notice's summary when requests are refused for a while ("Permission
+/// requests paused").
+pub const ACCESS_COOLDOWN_SUMMARY: &str = "Solicitudes de permiso en pausa";
+
+/// The notice's body when requests are refused for a while ("Several closed
+/// without an answer. They show again within a minute.").
+pub const ACCESS_COOLDOWN_BODY: &str =
+    "Se cerraron varias sin respuesta. Vuelven a mostrarse dentro de un minuto.";
+
 // The notice of a window that stopped answering (CEL-I-045).
 
 /// The summary of the notice of a window that stopped answering

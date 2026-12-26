@@ -38,6 +38,7 @@ mod tests {
         assert_eq!(quiet.duties.lock, Duty::Off);
         assert_eq!(quiet.duties.polkit, Duty::Off);
         assert_eq!(quiet.duties.keyring, Duty::Off);
+        assert_eq!(quiet.duties.access, Duty::Off);
         assert_ne!(quiet.duties, Settings::default().duties);
         let rest = Settings {
             duties: Settings::default().duties,

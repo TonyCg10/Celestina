@@ -178,6 +178,18 @@ in [the handover note](docs/handover.md).
   name the shell waits for it. With the duty off, or the shell gone, D-Bus
   starts `gcr-prompter` as before. The live check is `VAL-CEL-I-047` in
   [VALIDATION.md](VALIDATION.md).
+- The access duty (`duties.access` in `~/.config/celestina/shell.json`) is
+  **off** unless the file says `on`, until `VAL-CEL-I-071` passes; it fails
+  closed ([ADR 0032](docs/decisions/0032-portal-access-dialog.md)). When it is
+  on, the shell owns `org.freedesktop.impl.portal.desktop.celestina-shell` and
+  asks for the portal's permissions (camera, screenshot, location, wallpaper)
+  with the polkit card's look, the app's real id and a name only from a
+  root-owned desktop entry. It obeys only the owner of
+  `org.freedesktop.portal.Desktop`, answers an error (never a stored "no")
+  when the person did not answer, shows nothing while locked and never with the polkit
+  or keyring card. Nothing changes until the author installs
+  `contrib/xdg-desktop-portal/celestina-shell.portal` and the `portals.conf`
+  line (its head comment has the commands and the rollback).
 - A window that stops answering the compositor (Melibea's `is_unresponsive`
   flag; a stock niri never sends it, so nothing shows) gets one persistent
   notice for its process, with `"Esperar"` and `"Forzar cierre"`. Forcing sends

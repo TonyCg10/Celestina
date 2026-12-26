@@ -46,5 +46,6 @@ Open questions belong to the
 | [0029](0029-connectivity-secrets-travel-beside-the-action.md) | proposed | A Wi-Fi password travels inline beside a checked action, with no secret agent; the action list grows; supersedes 0019 and amends 0018 (number provisional) |
 | [0030](0030-menu-pictures-outlive-their-menu.md) | proposed | The last picture of each window outlives its menu and stands in at the next opening until the new one comes; amends 0027 on release |
 | [0031](0031-keyring-prompter.md) | proposed | The shell serves the keyring daemon's prompter behind the `keyring` duty, off by default; only the daemon's owner is obeyed (number provisional) |
+| [0032](0032-portal-access-dialog.md) | proposed | The shell serves the portal's access dialog behind the `access` duty, off by default; a request that cannot be shown is an error, never a stored no |
 
 New records use the suite [decision template](../../../docs/templates/decision.md).

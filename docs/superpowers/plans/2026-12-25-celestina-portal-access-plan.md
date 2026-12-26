@@ -30,12 +30,12 @@ preview:** variant A, 2026-12-25, `/home/toni/CODIGO/previews/2026-12-25-portal-
 ## Global Constraints
 
 - Size **large**, security path (touches `celestina/src/polkit`, adds a consent UI). Landing tier
-  **critical**; it waits for the blocking smoke phases (`celestina/AGENTS.md`). Kind `milestone`.
+  **critical**; it waits for the blocking smoke phases (`celestina/AGENTS.md`). Kind `maintenance` (a `suite:` row bumps no version).
   Review up to **three** rounds, another model.
 - Session: `scripts/worktree.sh open celestina CEL-I-071`; declare the ledger row in
   `celestina/docs/plans/active/2026-11-25-cel-tracks.md` (status `in progress`) first; commits on
   the branch use `celestina-maintenance:`; land with `python3 scripts/land-unit.py
-  unit/celestina/CEL-I-071 --kind milestone` from the canonical checkout **only on the author's word**.
+  unit/celestina/CEL-I-071 --kind maintenance` from the canonical checkout **only on the author's word**.
 - Compile: chunks `cd celestina && cargo check -p <crate>` and `cargo test --locked -p <crate>
   <filter>` only (`cargo test --locked -p celestina-shell access::`, `cargo test --locked -p celestina
   access`). With every chunk done: `cargo fmt`, then `python3 scripts/session-checks.py celestina`
@@ -212,7 +212,7 @@ before any call; match rule for the driver's `NameOwnerChanged`; reader thread `
 `RequestName(BUS_NAME, 0)` → `Owned`/`Queued`. The reader keeps only driver signals, our replies
 and method calls on `PATH`/`INTERFACE` and on `HANDLE_PREFIX*`/`REQUEST_INTERFACE`. For a call:
 sender ≠ owner → `AccessDenied` before the body is read. `AccessDialog`: signature must be
-`ossssa{sv}`, else error; handle must start with `HANDLE_PREFIX` and not be live, else error;
+`osssssa{sv}`, else error; handle must start with `HANDLE_PREFIX` and not be live, else error;
 `AppId::parse`, `choices`, `identity(.., &SystemFiles, ..)` (on the worker thread, never the loop),
 `kind`; a `Refusal` → error reply; else keep the call's message (for the deferred reply) keyed by
 `RequestId`, publish `Open`. `answer` → `Reply::Response` → method return `(u a{sv})` with

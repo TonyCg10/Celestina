@@ -100,7 +100,7 @@ cutover_run() {
   "duties": {
     "idle": "on", "caffeine": "on", "nightlight": "on",
     "wallpaper": "on", "osd": "on", "media": "on", "clipboard": "on",
-    "lock": "on", "polkit": "on", "phone": "on", "bubbles": "on", "keyring": "off",
+    "lock": "on", "polkit": "on", "phone": "on", "bubbles": "on", "access": "off", "keyring": "off",
     "storage": "on"
   },
   "energy": { "caffeine": true, "night_light": true },

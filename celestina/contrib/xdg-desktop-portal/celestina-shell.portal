@@ -1,0 +1,20 @@
+# The portal backend file of the shell's access dialog (CEL-I-071; spec §4.8).
+# Not installed by the shell: it is the author's step, after VAL-CEL-I-071.
+#
+# Install (replaces the stale file left by the retired Qt shell):
+#   install -Dm644 celestina/contrib/xdg-desktop-portal/celestina-shell.portal \
+#     ~/.local/share/xdg-desktop-portal/portals/celestina-shell.portal
+#   printf '%s\n' '[preferred]' 'org.freedesktop.impl.portal.Access=celestina-shell' \
+#     >> ~/.config/xdg-desktop-portal/portals.conf   # add under an existing [preferred]
+#   systemctl --user restart xdg-desktop-portal
+# Also set "access": "on" under "duties" in shell.json (off by default).
+#
+# Rollback (the way back to gtk's dialog):
+#   remove the `org.freedesktop.impl.portal.Access=celestina-shell` line from
+#   ~/.config/xdg-desktop-portal/portals.conf, remove `org.freedesktop.impl.portal.Access;`
+#   from Interfaces below (or delete the file), then
+#   systemctl --user restart xdg-desktop-portal
+# With the shell down, Access fails closed.
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.celestina-shell
+Interfaces=org.freedesktop.impl.portal.Access;
