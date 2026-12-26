@@ -350,3 +350,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** a filter button sits beside the search field; it opens a menu with the three filters of the wide control, the active one marked; choosing one filters the grid; wider than that the segmented control is back.
 - **Result:** not run by hand
 - **Evidence:** what looked wrong, with the window size
+
+## VAL-PIR-26 — An isolated game stays open
+
+- **Status:** pending
+- **Related implementation:** `PIR-5`
+- **Requires:** none
+- **Procedure:** With `"Aislar el programa"` on, press `"Jugar"` on Factorio, on Hearts of Iron IV and on a program of `Juegos O`.
+- **Pass condition:** each game opens its window, reaches its menu and stays open until it is closed.
+- **Result:** not run by hand
+- **Evidence:** the program that closed by itself and after how many seconds

@@ -40,7 +40,11 @@ Written in Rust on the suite's toolkit. See the
   its runner, its prefix, its executable's folder and the folders chosen in
   `"Carpetas que ve"`; the rest of the home is an empty folder. `"Red"` off
   removes the network; with gamemode on, only GameMode's D-Bus name is
-  reachable, through `xdg-dbus-proxy`. `"Aislar el programa"` can be turned
+  reachable, through `xdg-dbus-proxy`. A program that draws through X11 (the
+  usual case, gamescope included) shares the session's IPC, which X needs:
+  it can read and change the System V shared memory and the message queues of
+  your other programs. A program in Wayland mode does not.
+  `"Aislar el programa"` can be turned
   off for one program, which then runs as you. An isolated program never
   starts without `bwrap`. See the
   [isolation design](../docs/superpowers/specs/2026-12-24-pirita-isolation-design.md).

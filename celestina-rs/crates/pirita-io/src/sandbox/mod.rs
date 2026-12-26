@@ -216,6 +216,10 @@ impl Sandbox {
                 if !outside.is_empty() {
                     let sockets = GAMESCOPE_SOCKETS.map(|name| spec.runtime_dir.join(name));
                     spec.extra_ro.extend(sockets);
+                } else if !env.iter().any(|(name, _)| name == "DISPLAY") {
+                    // Not an X client (gamescope sets its child's `DISPLAY`
+                    // itself): it gets neither the X socket nor the host's IPC.
+                    spec.display.x11 = None;
                 }
                 outside
                     .iter()

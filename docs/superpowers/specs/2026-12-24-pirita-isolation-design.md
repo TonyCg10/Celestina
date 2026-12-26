@@ -76,7 +76,9 @@ author on 2026-12-24.
 `pirita-core::sandbox` is pure: `fn wrap(spec: &SandboxSpec, inner: &[OsString]) -> Vec<OsString>`
 gives the `bwrap` argument list. `pirita/src/io` runs it. Arguments, in order:
 
-- `--unshare-user-try --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-try`, `--unshare-net`
+- `--unshare-user-try --unshare-pid --unshare-uts --unshare-cgroup-try`, `--unshare-ipc` only for a
+  program without `DISPLAY` and without gamescope, which gets no X socket either (PIR-5: X's MIT-SHM
+  needs the host's IPC namespace), `--unshare-net`
   when `"Red"` is off; `--new-session`; `--die-with-parent` is not used (the watcher may end first).
 - `--ro-bind /usr /usr`, the `/bin /lib /lib64 /sbin` symlinks as the host has them, `--ro-bind /etc
   /etc`, `--ro-bind /sys /sys`, `--ro-bind-try /run/udev /run/udev`, `--proc /proc`, `--dev /dev`,

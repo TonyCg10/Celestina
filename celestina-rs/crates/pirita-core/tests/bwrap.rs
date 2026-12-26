@@ -62,7 +62,7 @@ fn unshare_net_only_without_network() {
     assert!(!on.iter().any(|a| a == "--unshare-net"));
     assert!(has(
         &on,
-        &["--unshare-user-try", "--unshare-pid", "--unshare-ipc"]
+        &["--unshare-user-try", "--unshare-pid", "--unshare-uts"]
     ));
     let off = args(&SandboxSpec {
         network: false,
@@ -72,6 +72,15 @@ fn unshare_net_only_without_network() {
         &off,
         &["--unshare-cgroup-try", "--unshare-net", "--new-session"]
     ));
+}
+
+#[test]
+fn ipc_is_shared_only_with_an_x_server() {
+    let x11 = args(&spec());
+    assert!(!x11.iter().any(|a| a == "--unshare-ipc"));
+    let mut alone = spec();
+    alone.display.x11 = None;
+    assert!(args(&alone).iter().any(|a| a == "--unshare-ipc"));
 }
 
 #[test]

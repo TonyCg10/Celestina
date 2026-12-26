@@ -71,10 +71,15 @@ pub fn wrap(bwrap: &Path, spec: &SandboxSpec, inner: &[OsString]) -> Vec<OsStrin
     args.words(&[
         "--unshare-user-try",
         "--unshare-pid",
-        "--unshare-ipc",
         "--unshare-uts",
         "--unshare-cgroup-try",
     ]);
+    // MIT-SHM hands the X server a System V segment by number, and a number
+    // from another IPC namespace is not the client's segment there: Xlib
+    // ends the game at its first drawn frame.
+    if spec.display.x11.is_none() {
+        args.words(&["--unshare-ipc"]);
+    }
     if !spec.network {
         args.words(&["--unshare-net"]);
     }

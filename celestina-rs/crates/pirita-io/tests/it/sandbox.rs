@@ -217,6 +217,28 @@ fn game_runs_inside_bwrap() -> Result {
     Ok(())
 }
 
+/// The X11 folder outlives the X server, so its presence says nothing: a
+/// program gets the X socket and the host's IPC only when it is an X client.
+#[test]
+fn only_an_x_client_shares_the_ipc() -> Result {
+    let w = world("ipc")?;
+    let sandbox = w.sandbox(&BaseSettings::default(), Run::Game)?;
+    let own_ipc = |outside: &[OsString], env: &[(String, String)]| -> Result<bool> {
+        let command = sandbox.command(outside, &["wine".into()], env, &w.prefix)?;
+        let own = command.get_args().any(|a| a == "--unshare-ipc");
+        let socket = command.get_args().any(|a| a == "/tmp/.X11-unix");
+        assert_ne!(own, socket);
+        Ok(own)
+    };
+    let no_folder = !Path::new("/tmp/.X11-unix").exists();
+    let display = [("DISPLAY".to_owned(), ":0".to_owned())];
+    let gamescope = ["gamescope".into(), "--".into()];
+    assert!(own_ipc(&[], &[])?);
+    assert_eq!(own_ipc(&[], &display)?, no_folder);
+    assert_eq!(own_ipc(&gamescope, &[])?, no_folder);
+    Ok(())
+}
+
 #[test]
 fn gamescope_wraps_bwrap() -> Result {
     let w = world("gamescope")?;

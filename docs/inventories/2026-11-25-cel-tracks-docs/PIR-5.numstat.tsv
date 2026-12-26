@@ -1,0 +1,27 @@
+# PIR-5 exact change inventory
+
+Base revision	bc6220da31548ace1620e411531f676a7f27f0c9
+Pathspec	celestina-rs/crates/pirita-core/src/sandbox/bwrap.rs
+Pathspec	celestina-rs/crates/pirita-core/tests/bwrap.rs
+Pathspec	celestina-rs/crates/pirita-io/src/sandbox/mod.rs
+Pathspec	celestina-rs/crates/pirita-io/tests/it/sandbox.rs
+Pathspec	docs/evidence/2026-12-26-pir-5.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PIR-5.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-12-24-pirita-isolation-design.md
+Pathspec	pirita/README.md
+Pathspec	pirita/VALIDATION.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+6	1	ef0bcab48bfd9d1518c1a38b7478f8d2890758b88f204afdec75757d2b6639c3	celestina-rs/crates/pirita-core/src/sandbox/bwrap.rs
+10	1	fd44d1e383218ef02fe5346f8e50c79a2404876ca6de4b667d5e398209d7eeb0	celestina-rs/crates/pirita-core/tests/bwrap.rs
+4	0	104718bd2a175a75a28174e626cccc3ed89b60bfcbdf461c274ac958051af12d	celestina-rs/crates/pirita-io/src/sandbox/mod.rs
+22	0	05a33ca5e34b506c5fec0b08f7e63ae99d05ea0fec0563d3d47e3132326d8be4	celestina-rs/crates/pirita-io/tests/it/sandbox.rs
+44	0	3665ecb771f1b5648c605f5371befe3bca4c824c372d18b47e4dbb629b860144	docs/evidence/2026-12-26-pir-5.md
+27	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PIR-5.numstat.tsv
+1	0	a6c3a310c79eb4adbff880351708b141c80bf3a71c6e93d89689f0da7df5dece	docs/plans/active/2026-11-25-cel-tracks-docs.md
+3	1	991443a0a97238d4a7463d5c5fc758bebf0bdcc750b23e745ee8c288a9797310	docs/superpowers/specs/2026-12-24-pirita-isolation-design.md
+5	1	9252d904f06a5413dae6edf5449a2edb396ba8a7b079bce1aaa16be189a17281	pirita/README.md
+10	0	2e6c429e3d8fa32d8fa9df09e899385c31c0aeeb0e7010f973bb0525b7b30f67	pirita/VALIDATION.md
