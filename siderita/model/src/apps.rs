@@ -127,6 +127,68 @@ pub fn default_app_id(mime: &str) -> Option<String> {
     (!id.is_empty()).then_some(id)
 }
 
+/// The most bytes read of a shared-mime-info type file.
+const MIME_FILE_BYTES: u64 = 64 * 1024;
+
+/// A content type as the portal may send it: `type/subtype` of plain
+/// characters, at most 255 bytes, neither part starting with a dot (so it
+/// names a file under shared-mime-info's root and nothing outside).
+pub fn valid_content_type(content_type: &str) -> bool {
+    let part_ok = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('.')
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+'))
+    };
+    content_type.len() <= 255
+        && content_type
+            .split_once('/')
+            .is_some_and(|(kind, subtype)| part_ok(kind) && part_ok(subtype))
+}
+
+/// What `content_type` is called, from shared-mime-info: its Spanish comment,
+/// else the untagged (English) one. Reads a file: worker threads only.
+pub fn mime_description(content_type: &str) -> Option<String> {
+    mime_description_in(Path::new("/usr/share/mime"), content_type)
+}
+
+/// [`mime_description`] under another `root`.
+pub fn mime_description_in(root: &Path, content_type: &str) -> Option<String> {
+    use std::io::Read;
+
+    if !valid_content_type(content_type) {
+        return None;
+    }
+    let file = std::fs::File::open(root.join(format!("{content_type}.xml"))).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MIME_FILE_BYTES).read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let (mut spanish, mut untagged) = (None, None);
+    let mut rest: &str = &text;
+    while let Some(at) = rest.find("<comment") {
+        rest = &rest[at + "<comment".len()..];
+        let Some(open_end) = rest.find('>') else {
+            break;
+        };
+        let attrs = &rest[..open_end];
+        let body_from = open_end + 1;
+        let Some(close) = rest[body_from..].find("</comment>") else {
+            break;
+        };
+        let body = &rest[body_from..body_from + close];
+        if attrs.is_empty() {
+            untagged.get_or_insert(body);
+        } else if attrs.starts_with(char::is_whitespace) && attrs.contains("xml:lang=\"es\"") {
+            spanish.get_or_insert(body);
+        }
+        rest = &rest[body_from + close..];
+    }
+    let found = crate::recent::unescape(spanish.or(untagged)?);
+    let found = found.trim();
+    (!found.is_empty()).then(|| found.to_owned())
+}
+
 /// Registers `id` as the default application for `mime` via `xdg-mime default`.
 pub fn set_default_app(mime: &str, id: &str) -> Result<(), String> {
     let status = Command::new("xdg-mime")
@@ -187,6 +249,16 @@ fn start(launch: &desktop_entry::Launch) -> Result<(), String> {
         }
         Err(error) => Err(copy::open_failed(&error.to_string())),
     }
+}
+
+/// Starts `malaquita --search <content_type>`, detached as an application is.
+pub fn search_store(content_type: &str) -> Result<(), String> {
+    start(&desktop_entry::Launch {
+        argv: ["malaquita", "--search", content_type]
+            .map(std::ffi::OsString::from)
+            .to_vec(),
+        cwd: None,
+    })
 }
 
 /// Grafita, Fluorita, Calcita and Hematita, as Siderita reaches a running
@@ -769,6 +841,46 @@ Name=Ventana nueva
                 name: "Firefox".to_owned(),
             }]
         );
+        Ok(())
+    }
+
+    fn mime_root(tag: &str, file: &str, body: &str) -> Result<PathBuf, std::io::Error> {
+        let root = std::env::temp_dir().join(format!("siderita-mime-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join(file);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(path, body)?;
+        Ok(root)
+    }
+
+    #[test]
+    fn mime_description_prefers_spanish() -> Test {
+        let body = "<?xml version=\"1.0\"?>\n<mime-type xmlns=\"x\" type=\"text/plain\">\n  \
+            <comment>plain text document</comment>\n  \
+            <comment xml:lang=\"de\">Textdokument</comment>\n  \
+            <comment xml:lang=\"es\">texto &amp; m\u{e1}s</comment>\n</mime-type>\n";
+        let root = mime_root("es", "text/plain.xml", body)?;
+        let found = super::mime_description_in(&root, "text/plain");
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(found.as_deref(), Some("texto & m\u{e1}s"));
+        Ok(())
+    }
+
+    #[test]
+    fn mime_description_falls_back_to_english_then_none() -> Test {
+        let body = "<mime-type type=\"model/stl\"><comment xml:lang=\"de\">x</comment>\
+            <comment>STL 3D model</comment></mime-type>";
+        let root = mime_root("en", "model/stl.xml", body)?;
+        let english = super::mime_description_in(&root, "model/stl");
+        let missing = super::mime_description_in(&root, "text/plain");
+        let hostile = super::mime_description_in(&root, "../../etc/passwd")
+            .or_else(|| super::mime_description_in(&root, "../stl"));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(english.as_deref(), Some("STL 3D model"));
+        assert_eq!(missing, None);
+        assert_eq!(hostile, None);
         Ok(())
     }
 

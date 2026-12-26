@@ -160,33 +160,49 @@ pub fn filters_from(list: Vec<(String, Vec<(u32, String)>)>) -> Vec<Filter> {
         .collect()
 }
 
-#[derive(Default)]
-struct Slot {
-    value: Option<Option<Vec<PathBuf>>>,
+struct Slot<T> {
+    value: Option<T>,
     waker: Option<Waker>,
 }
 
-/// The one answer of a request: the chosen paths, or `None` for a cancel.
-/// The first [`Answer::send`] wins; the service awaits it.
-#[derive(Clone, Default)]
-pub struct Answer(Arc<Mutex<Slot>>);
+/// The one answer of a request: the first [`Answered::send`] wins; the
+/// service awaits it.
+pub struct Answered<T>(Arc<Mutex<Slot<T>>>);
 
-impl fmt::Debug for Answer {
+/// The file chooser's answer: the chosen paths, or `None` for a cancel.
+pub type Answer = Answered<Option<Vec<PathBuf>>>;
+
+impl<T> Clone for Answered<T> {
+    fn clone(&self) -> Self {
+        Answered(Arc::clone(&self.0))
+    }
+}
+
+impl<T> Default for Answered<T> {
+    fn default() -> Self {
+        Answered(Arc::new(Mutex::new(Slot {
+            value: None,
+            waker: None,
+        })))
+    }
+}
+
+impl<T> fmt::Debug for Answered<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Answer")
     }
 }
 
-impl Answer {
+impl<T> Answered<T> {
     /// Answers once; `false` when it was answered already.
-    pub fn send(&self, paths: Option<Vec<PathBuf>>) -> bool {
+    pub fn send(&self, value: T) -> bool {
         let Ok(mut slot) = self.0.lock() else {
             return false;
         };
         if slot.value.is_some() {
             return false;
         }
-        slot.value = Some(paths);
+        slot.value = Some(value);
         if let Some(waker) = slot.waker.take() {
             waker.wake();
         }
@@ -194,25 +210,28 @@ impl Answer {
     }
 
     /// What was answered, if anything, without consuming it.
-    pub fn peek(&self) -> Option<Option<Vec<PathBuf>>> {
+    pub fn peek(&self) -> Option<T>
+    where
+        T: Clone,
+    {
         self.0.lock().ok().and_then(|slot| slot.value.clone())
     }
 
     /// Resolves with the answer.
-    pub fn wait(&self) -> Wait {
+    pub fn wait(&self) -> Wait<T> {
         Wait(self.clone())
     }
 }
 
-/// [`Answer::wait`].
-pub struct Wait(Answer);
+/// [`Answered::wait`]; a poisoned slot resolves with `T::default()`.
+pub struct Wait<T>(Answered<T>);
 
-impl Future for Wait {
-    type Output = Option<Vec<PathBuf>>;
+impl<T: Default> Future for Wait<T> {
+    type Output = T;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let Ok(mut slot) = (self.0).0.lock() else {
-            return Poll::Ready(None);
+            return Poll::Ready(T::default());
         };
         match slot.value.take() {
             Some(value) => Poll::Ready(value),

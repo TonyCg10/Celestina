@@ -19,15 +19,23 @@ use zbus::{
 pub fn peers(
     serve: impl FnOnce(Builder<'static>) -> zbus::Result<Builder<'static>> + Send + 'static,
 ) -> Result<(Connection, Connection), Box<dyn std::error::Error>> {
+    peers_serving(serve, Ok)
+}
+
+/// [`peers`], with objects on the client's side too. They go in the builder:
+/// added to a built connection, they lose the calls that arrive before their
+/// server task runs.
+pub fn peers_serving(
+    serve: impl FnOnce(Builder<'static>) -> zbus::Result<Builder<'static>> + Send + 'static,
+    client: impl FnOnce(Builder<'static>) -> zbus::Result<Builder<'static>>,
+) -> Result<(Connection, Connection), Box<dyn std::error::Error>> {
     let (to_server, to_client) = Channel::pair();
     let guid = zbus::Guid::generate();
     let served = guid.clone();
     let server = std::thread::spawn(move || -> zbus::Result<Connection> {
         serve(Builder::authenticated_socket(to_server, served)?.p2p()).and_then(Builder::build)
     });
-    let client = Builder::authenticated_socket(to_client, guid)?
-        .p2p()
-        .build()?;
+    let client = client(Builder::authenticated_socket(to_client, guid)?.p2p())?.build()?;
     let server = server.join().map_err(|_| "the server thread panicked")??;
     Ok((client, server))
 }

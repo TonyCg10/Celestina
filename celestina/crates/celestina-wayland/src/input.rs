@@ -212,6 +212,14 @@ pub enum InputEvent {
     /// chose to); the surface is destroyed right after this event. Layer
     /// surfaces only.
     LayerClosed,
+    /// The `xdg_activation` token asked for with
+    /// `SurfaceCtl::request_launch_token`, under the id it returned; `None`
+    /// when the compositor has no `xdg_activation_v1`. Never arrives on a
+    /// surface destroyed before the compositor answered.
+    LaunchToken {
+        id: u64,
+        token: Option<String>,
+    },
 }
 
 /// A stand-in that prints as `<redacted>` wherever typed text would be.
@@ -327,6 +335,12 @@ impl fmt::Debug for InputEvent {
             InputEvent::CloseRequested => f.write_str("CloseRequested"),
             InputEvent::WindowState(state) => f.debug_tuple("WindowState").field(state).finish(),
             InputEvent::LayerClosed => f.write_str("LayerClosed"),
+            // A token lets whoever holds it take the focus: kept out of logs.
+            InputEvent::LaunchToken { id, token } => f
+                .debug_struct("LaunchToken")
+                .field("id", id)
+                .field("token", &token.as_ref().map(|_| Redacted))
+                .finish(),
             InputEvent::DragEnded { dropped, action } => f
                 .debug_struct("DragEnded")
                 .field("dropped", dropped)
@@ -574,6 +588,9 @@ pub(crate) enum SeatRequest {
     PasteTyped(Vec<String>),
     /// Drops onto the surface may be moves.
     AcceptMoves(bool),
+    /// Ask for an activation token for the app `app_id`, answered as
+    /// `InputEvent::LaunchToken` with `id`.
+    LaunchToken { id: u64, app_id: String },
 }
 
 /// Text offered to the clipboard; its `Debug` shows the length only, so a
@@ -599,6 +616,8 @@ pub(crate) struct SeatRequests {
     clipboard: bool,
     /// The types the clipboard's selection offers, as of its last change.
     pub(crate) offered: Vec<String>,
+    /// The id of the last launch token asked for.
+    last_launch: u64,
 }
 
 #[cfg(feature = "gl")]
@@ -610,7 +629,23 @@ impl SeatRequests {
             requests: Vec::new(),
             clipboard,
             offered: Vec::new(),
+            last_launch: 0,
         }
+    }
+
+    /// Records a launch-token request of `surface` for `app_id`; the id its
+    /// `InputEvent::LaunchToken` will carry, unique for the process's life.
+    pub(crate) fn request_launch_token(&mut self, surface: SurfaceId, app_id: &str) -> u64 {
+        self.last_launch += 1;
+        let id = self.last_launch;
+        self.push(
+            surface,
+            SeatRequest::LaunchToken {
+                id,
+                app_id: app_id.to_owned(),
+            },
+        );
+        id
     }
 
     /// Records `request` of `surface`.
@@ -988,6 +1023,35 @@ mod lock_profile_tests {
                 }
             ),
             "PopupClosed { id: PopupId(3), reason: Dismissed }"
+        );
+    }
+
+    #[cfg(feature = "gl")]
+    #[test]
+    fn launch_tokens_get_their_own_ids() {
+        let mut queue = SeatRequests::new(false);
+        let first = queue.request_launch_token(SurfaceId(1), "zen");
+        let second = queue.request_launch_token(SurfaceId(2), "vim");
+        assert_ne!(first, second);
+        let asked: Vec<_> = queue.take().into_iter().map(|(s, r)| (s.0, r)).collect();
+        assert_eq!(
+            asked,
+            vec![
+                (
+                    1,
+                    SeatRequest::LaunchToken {
+                        id: first,
+                        app_id: "zen".to_owned()
+                    }
+                ),
+                (
+                    2,
+                    SeatRequest::LaunchToken {
+                        id: second,
+                        app_id: "vim".to_owned()
+                    }
+                ),
+            ]
         );
     }
 

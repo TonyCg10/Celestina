@@ -63,6 +63,7 @@ struct Log {
     secret_changes: Vec<Key>,
     moves: bool,
     typed: Vec<(String, Vec<u8>)>,
+    tokens: Vec<(u64, Option<String>)>,
     keys_at_shortcut: Vec<(Option<(u32, Modifiers)>, bool)>,
     drop_points: Vec<DropPoint>,
     /// The modifiers each event was handled with.
@@ -192,6 +193,10 @@ impl App for Probe {
 
     fn pasted_typed(&mut self, mime: &str, bytes: Vec<u8>, _cx: &mut AppCx<'_>) {
         self.log.borrow_mut().typed.push((mime.to_owned(), bytes));
+    }
+
+    fn launch_token(&mut self, id: u64, token: Option<String>, _cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().tokens.push((id, token));
     }
 
     fn secret_changed(&mut self, key: Key, cx: &mut AppCx<'_>) {
@@ -1315,6 +1320,27 @@ fn pasted_typed_reports_the_mime() {
         },
     );
     assert_eq!(log.borrow().typed, vec![(mime, bytes)]);
+}
+
+#[test]
+fn a_launch_token_reaches_the_app() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    let token = Some("t-9".to_owned());
+    send(
+        &mut host,
+        &mut fx,
+        InputEvent::LaunchToken {
+            id: 4,
+            token: token.clone(),
+        },
+    );
+    send(
+        &mut host,
+        &mut fx,
+        InputEvent::LaunchToken { id: 5, token: None },
+    );
+    assert_eq!(log.borrow().tokens, vec![(4, token), (5, None)]);
 }
 
 #[test]

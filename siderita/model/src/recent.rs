@@ -161,7 +161,7 @@ fn attribute(tag: &str, name: &str) -> Option<String> {
 /// never appeared in Recientes.
 ///
 /// One pass, so a value that decodes to `&lt;` is not decoded twice.
-fn unescape(value: &str) -> String {
+pub(crate) fn unescape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let mut rest = value;
     while let Some(start) = rest.find('&') {

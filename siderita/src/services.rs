@@ -1,5 +1,5 @@
-//! The bus names Siderita serves on the session bus: the portal's file
-//! chooser and `FileManager1`. `FileManager1`'s handlers answer with a message
+//! The bus names Siderita serves on the session bus: the portal's file and
+//! app choosers and `FileManager1`. `FileManager1`'s handlers answer with a message
 //! for the window.
 
 use std::{
@@ -10,7 +10,12 @@ use std::{
 use celestina_app::worker::Delivery;
 use zbus::blocking::Connection;
 
-use crate::{app::Message, args::Mode, picker::service::FileChooser};
+use crate::{
+    app::Message,
+    args::Mode,
+    chooser::service::{AppChooser, OwnerWatch},
+    picker::service::FileChooser,
+};
 
 /// The xdg-desktop-portal backend name the portal front-end activates.
 pub const PORTAL_NAME: &str = "org.freedesktop.impl.portal.desktop.celestina";
@@ -18,12 +23,17 @@ pub const PORTAL_NAME: &str = "org.freedesktop.impl.portal.desktop.celestina";
 pub const FILE_MANAGER_NAME: &str = "org.freedesktop.FileManager1";
 /// Where `FileManager1` is served.
 pub const FILE_MANAGER_PATH: &str = "/org/freedesktop/FileManager1";
-/// Where the portal's `FileChooser` is served.
+/// Where the portal's `FileChooser` and `AppChooser` are served.
 pub const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 
 /// The window's delivery, shared by every object served: they may be called
 /// from any of zbus's executor threads.
 pub type Post = Arc<Mutex<Delivery<Message>>>;
+
+/// Hands `message` to the window; `false` when it has gone.
+pub fn deliver(post: &Post, message: Message) -> bool {
+    post.lock().map(|post| post(message)).unwrap_or(false)
+}
 
 /// The well-known names a process in `mode` requests: both for a launch and
 /// for the `FileManager1` activation, the chooser's alone for the portal's.
@@ -35,7 +45,8 @@ pub fn claims(mode: Mode) -> &'static [&'static str] {
 }
 
 /// What serves the objects and claims the names: the session bus, or a stand-in.
-pub type Connector<'a> = dyn Fn(Mode, FileManager1, FileChooser) -> Result<Connection, String> + 'a;
+pub type Connector<'a> =
+    dyn Fn(Mode, FileManager1, FileChooser, AppChooser) -> Result<Connection, String> + 'a;
 
 /// The services' handle: the connection that serves them, kept alive.
 #[derive(Debug)]
@@ -60,9 +71,10 @@ pub fn start_with(
     let post: Post = Arc::new(Mutex::new(post));
     let objects = (
         FileManager1::shared(Arc::clone(&post)),
-        FileChooser::new(post),
+        FileChooser::new(Arc::clone(&post)),
+        AppChooser::new(post, OwnerWatch::default()),
     );
-    match connector(mode, objects.0, objects.1) {
+    match connector(mode, objects.0, objects.1, objects.2) {
         Ok(connection) => Some(Services {
             _connection: connection,
         }),
@@ -89,12 +101,20 @@ pub fn required(mode: Mode) -> &'static [&'static str] {
 /// name's queue. A name another process holds is logged; only losing one of
 /// [`required`] fails, so a live `--portal` process does not stop a
 /// `--file-manager` one from serving `FileManager1`.
-fn connect(mode: Mode, object: FileManager1, chooser: FileChooser) -> Result<Connection, String> {
+fn connect(
+    mode: Mode,
+    object: FileManager1,
+    chooser: FileChooser,
+    apps: AppChooser,
+) -> Result<Connection, String> {
+    let owner = apps.owner();
     let built = zbus::blocking::connection::Builder::session()
         .and_then(|builder| builder.serve_at(FILE_MANAGER_PATH, object))
         .and_then(|builder| builder.serve_at(PORTAL_PATH, chooser))
+        .and_then(|builder| builder.serve_at(PORTAL_PATH, apps))
         .and_then(zbus::blocking::connection::Builder::build)
         .map_err(|error| error.to_string())?;
+    owner.follow(&built);
     for &name in claims(mode) {
         if let Err(error) =
             built.request_name_with_flags(name, zbus::fdo::RequestNameFlags::DoNotQueue.into())

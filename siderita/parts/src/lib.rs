@@ -8,6 +8,7 @@
 //! worker reports to the loop as a [`message::Message`].
 #![forbid(unsafe_code)]
 
+pub mod chooser;
 pub mod dialogs;
 pub mod editor;
 pub mod folder;

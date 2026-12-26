@@ -140,7 +140,7 @@ pub fn own_icon(path: &Path) -> Option<PathBuf> {
 /// is used as-is — or a theme name, which is searched for in the directories
 /// the icon-theme spec lists, largest size first so a grid cell gets something
 /// worth scaling down rather than a 16-pixel stamp scaled up.
-fn resolve_icon(icon: &str) -> Option<PathBuf> {
+pub fn resolve_icon(icon: &str) -> Option<PathBuf> {
     let direct = Path::new(icon);
     if direct.is_absolute() {
         return direct.is_file().then(|| direct.to_path_buf());

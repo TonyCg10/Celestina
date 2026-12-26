@@ -52,6 +52,9 @@ ALLOWED_LITERALS = {
         "client of the Magnetita daemon's interface",
     ("celestina-rs/crates/magnetita-client/src/devices.rs", "org.celestina.Mirror1"):
         "the mirror interface Magnetita serves to its daemon, not a name",
+    ("siderita/parts/src/chooser/load.rs", "org.celestina.Malaquita.desktop"):
+        "the store's desktop entry the portal app chooser looks for to show "
+        "its store row; a file lookup, not a bus name (SID-AC-1)",
     ("berilo/src/lib.rs", "org.celestina.Berilo"):
         "Berilo's window app id and icon; Berilo keeps to one window through "
         "its own Unix socket (threat model T4), not the shared activation",

@@ -482,6 +482,32 @@ pub const OPEN_WITH_LOADING: &str = "Buscando aplicaciones…";
 pub const OPEN_WITH_OPEN: &str = "Abrir";
 pub const OPEN_WITH_MAKE_DEFAULT: &str = "Predeterminar y abrir";
 
+// The portal's app chooser (SID-AC-1).
+pub const CHOOSER_WINDOW_TITLE: &str = "Abrir con";
+pub const OPEN_WITH_LAST_BADGE: &str = "la última vez";
+pub const CHOOSER_EMPTY: &str = "Ninguna aplicación instalada abre este tipo de archivo.";
+pub const CHOOSER_SEARCH_PLACEHOLDER: &str = "Buscar aplicación";
+pub const CHOOSER_STORE: &str = "Buscar en la tienda";
+
+pub fn chooser_title_link(host: &str) -> String {
+    format!("Abrir {host} con")
+}
+
+pub fn chooser_subtitle(description: Option<&str>, content_type: &str) -> String {
+    match description {
+        Some(description) => format!("{description} · {content_type}"),
+        None => content_type.to_owned(),
+    }
+}
+
+pub fn chooser_requester(name: &str) -> String {
+    format!("Lo pide {name}")
+}
+
+pub fn chooser_no_match(q: &str) -> String {
+    format!("Ninguna aplicación coincide con «{q}».")
+}
+
 pub const ICON_TITLE: &str = "Elegir icono";
 pub const ICON_RESET: &str = "Restablecer";
 pub const ICON_FOLDER_DEFAULT: &str = "carpeta";

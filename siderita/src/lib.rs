@@ -14,6 +14,7 @@
 pub mod activation;
 pub mod app;
 pub mod args;
+pub mod chooser;
 pub mod devicemodel;
 pub mod picker;
 pub mod services;

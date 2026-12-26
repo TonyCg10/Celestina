@@ -570,6 +570,19 @@ impl SurfaceCtl<'_> {
             .request_activation(self.surface.id, self.surface.is_window());
     }
 
+    /// Asks the compositor for an `xdg_activation` token that lets the app
+    /// `app_id`, started by this client, take the focus; the token arrives on
+    /// this surface as `InputEvent::LaunchToken` with the id returned.
+    ///
+    /// Applied right after the current shell call returns, with this surface
+    /// and the serial of the last key or button press while the client holds
+    /// the keyboard (as [`SurfaceCtl::request_activation`]); without that
+    /// serial niri gives a token that only marks the app urgent. Without the
+    /// global the event comes at once with no token.
+    pub fn request_launch_token(&mut self, app_id: &str) -> u64 {
+        self.seat.request_launch_token(self.surface.id, app_id)
+    }
+
     /// Offers `text` as the clipboard's content (`text/plain;charset=utf-8`
     /// and `text/plain`), with the serial of the last key or button press.
     /// Returns `false`, and offers nothing, when `text` is over the paste
@@ -1276,6 +1289,9 @@ impl<S: Shell> Core<S> {
             match request {
                 SeatRequest::Paste => self.clipboard.request(id, &self.conn),
                 SeatRequest::Activate => self.request_activation(id),
+                SeatRequest::LaunchToken { id: launch, app_id } => {
+                    self.request_launch_token(id, launch, &app_id)
+                }
                 SeatRequest::Clipboard(text) => {
                     let serial = self.focused_serial();
                     self.clipboard.offer(text.0, serial, &self.qh);

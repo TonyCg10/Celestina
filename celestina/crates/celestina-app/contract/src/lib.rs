@@ -134,6 +134,11 @@ pub trait App: 'static {
     /// The clipboard's bytes of `mime`, read for [`AppCx::paste_typed`].
     /// The default does nothing.
     fn pasted_typed(&mut self, _mime: &str, _bytes: Vec<u8>, _cx: &mut AppCx<'_>) {}
+    /// The activation token asked for with [`AppCx::request_launch_token`]
+    /// under `id`; `None` when the compositor gives none. [`AppCx::window`]
+    /// names the window that asked. Never comes for a window closed before
+    /// the compositor answered. The default does nothing.
+    fn launch_token(&mut self, _id: u64, _token: Option<String>, _cx: &mut AppCx<'_>) {}
     /// Whether the shortcut `id` fires while a dialog is open; the default
     /// keeps every shortcut for the window.
     fn shortcut_in_modal(&self, _id: u16) -> bool {
@@ -550,6 +555,12 @@ pub trait Effects {
     fn set_fullscreen(&mut self, _on: bool) {}
     /// Asks the compositor to focus the window.
     fn activate(&mut self);
+    /// Asks for an activation token for the app `app_id` the app starts;
+    /// it arrives as `InputEvent::LaunchToken` with the id returned. `None`
+    /// by default: a recorder hands out none.
+    fn request_launch_token(&mut self, _app_id: &str) -> Option<u64> {
+        None
+    }
     /// Offers `text` to the clipboard; whether the offer was taken.
     fn copy(&mut self, text: String) -> bool;
     /// Offers bytes per MIME type to the clipboard; whether it was taken.
@@ -777,6 +788,16 @@ impl AppCx<'_> {
     /// urgent.
     pub fn activate(&mut self) {
         self.fx.activate();
+    }
+
+    /// Asks the compositor for an activation token that lets the app
+    /// `app_id` (a desktop-file id without `.desktop`), which this app is
+    /// about to start, take the focus. The request carries the window whose
+    /// input runs the handler and its last key or button press. The token
+    /// arrives in [`App::launch_token`] with the id returned; `None` when
+    /// there is no surface to ask from.
+    pub fn request_launch_token(&mut self, app_id: &str) -> Option<u64> {
+        self.fx.request_launch_token(app_id)
     }
 
     /// Offers `text` to the clipboard. `false` when the offer is refused
@@ -1307,6 +1328,9 @@ impl Effects for SurfaceCtl<'_> {
     }
     fn activate(&mut self) {
         self.request_activation();
+    }
+    fn request_launch_token(&mut self, app_id: &str) -> Option<u64> {
+        Some(SurfaceCtl::request_launch_token(self, app_id))
     }
     fn copy(&mut self, text: String) -> bool {
         self.set_clipboard_text(text)

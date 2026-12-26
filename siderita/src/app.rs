@@ -31,6 +31,7 @@ use crate::{
 
 pub use siderita_parts::message::Message;
 
+mod choose;
 mod context;
 mod devices;
 mod dialogs;
@@ -150,6 +151,7 @@ pub struct Siderita {
     poster_files: Vec<PathBuf>,
     /// The portal file chooser's windows.
     pickers: crate::picker::Pickers,
+    choosers: crate::chooser::Choosers,
 }
 
 impl Default for Siderita {
@@ -229,6 +231,7 @@ impl Siderita {
             posters: siderita_parts::thumbnails::Posters::default(),
             poster_files: Vec::new(),
             pickers: crate::picker::Pickers::default(),
+            choosers: crate::chooser::Choosers::default(),
         }
     }
 
@@ -881,7 +884,11 @@ impl App for Siderita {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         if let Some(id) = cx.window() {
-            self.pick_tick(id, cx);
+            if self.choosers.owns(id) {
+                self.choose_tick(id, cx);
+            } else {
+                self.pick_tick(id, cx);
+            }
             return;
         }
         self.window.tick(cx);
@@ -918,19 +925,43 @@ impl App for Siderita {
     }
 
     fn window_view(&self, id: celestina_app::WindowId, cx: &ViewCx<'_>) -> Option<View> {
-        self.pick_view(id, cx)
+        self.pick_view(id, cx).or_else(|| self.choose_view(id, cx))
     }
 
     fn window_event(&mut self, id: celestina_app::WindowId, ev: UiEvent, cx: &mut AppCx<'_>) {
-        self.pick_event(id, ev, cx);
+        if self.choosers.owns(id) {
+            self.choose_event(id, ev, cx);
+        } else {
+            self.pick_event(id, ev, cx);
+        }
     }
 
     fn window_close_requested(&mut self, id: celestina_app::WindowId, _cx: &mut AppCx<'_>) -> bool {
+        if self.choosers.owns(id) {
+            self.choose_close_requested(id);
+            return true;
+        }
         self.pick_close_requested(id)
     }
 
     fn window_closed(&mut self, id: celestina_app::WindowId, _cx: &mut AppCx<'_>) {
         self.pick_closed(id);
+        self.choose_closed(id);
+    }
+
+    fn window_activated(
+        &mut self,
+        window: Option<celestina_app::WindowId>,
+        activated: bool,
+        cx: &mut AppCx<'_>,
+    ) {
+        if let (Some(id), true) = (window, activated) {
+            self.choose_activated(id, cx);
+        }
+    }
+
+    fn launch_token(&mut self, id: u64, token: Option<String>, cx: &mut AppCx<'_>) {
+        self.choose_launch_token(id, token, cx);
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
@@ -1052,6 +1083,23 @@ impl App for Siderita {
                 self.pickers.changed(folder, now);
                 self.effects.redraw = true;
             }
+            Message::Choose(request) => {
+                self.choose_requested(*request, now);
+                self.choose_flush(cx);
+            }
+            Message::ChooseUpdate { token, choices } => {
+                self.choose_update(&token, choices, now);
+            }
+            Message::ChooseClose { token } => {
+                self.choose_withdrawn(&token);
+                self.choose_flush(cx);
+            }
+            Message::ChooserLoaded(loaded) => {
+                self.choose_loaded(*loaded, now);
+                self.choose_flush(cx);
+                self.effects.redraw = true;
+            }
+            Message::ChooserFlush => self.choose_flush(cx),
             Message::PicturesReady => self.effects.redraw = true,
             Message::PostersMade => {
                 self.window.pictures.retry_failed();

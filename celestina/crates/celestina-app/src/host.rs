@@ -332,6 +332,9 @@ impl Effects for RuntimeFx<'_, '_> {
             window.request_activation();
         }
     }
+    fn request_launch_token(&mut self, app_id: &str) -> Option<u64> {
+        Some(self.window()?.request_launch_token(app_id))
+    }
     fn export_handle(&mut self) -> Option<String> {
         self.window()?.export_handle()
     }
@@ -432,6 +435,9 @@ impl Effects for Watched<'_> {
     }
     fn activate(&mut self) {
         self.inner.activate();
+    }
+    fn request_launch_token(&mut self, app_id: &str) -> Option<u64> {
+        self.inner.request_launch_token(app_id)
     }
     fn export_handle(&mut self) -> Option<String> {
         self.inner.export_handle()
@@ -1854,6 +1860,11 @@ impl<A: App> Host<A> {
             InputEvent::PasteTyped { mime, bytes } => {
                 let cx = &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal);
                 self.app.pasted_typed(&mime, bytes, cx);
+                self.settle(fx);
+            }
+            InputEvent::LaunchToken { id, token } => {
+                let cx = &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal);
+                self.app.launch_token(id, token, cx);
                 self.settle(fx);
             }
             InputEvent::Modifiers(mods) => self.asks.mods = mods,

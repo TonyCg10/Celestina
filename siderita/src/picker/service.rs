@@ -13,7 +13,10 @@ use std::{
 use siderita_parts::pick::{filters_from, Answer, Filter, Mode, Request};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
-use crate::{app::Message, services::Post};
+use crate::{
+    app::Message,
+    services::{deliver, Post},
+};
 
 const RESPONSE_SUCCESS: u32 = 0;
 const RESPONSE_CANCELLED: u32 = 1;
@@ -107,10 +110,6 @@ impl FileChooser {
             _ => (RESPONSE_CANCELLED, HashMap::new()),
         }
     }
-}
-
-fn deliver(post: &Post, message: Message) -> bool {
-    post.lock().map(|post| post(message)).unwrap_or(false)
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.FileChooser")]

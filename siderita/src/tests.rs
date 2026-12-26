@@ -140,11 +140,13 @@ fn the_names_belong_to_the_services_and_not_to_the_app() {
     );
     // A bus that cannot be reached leaves no services.
     let seen = std::cell::RefCell::new(Vec::new());
-    let refused =
-        |mode: Mode, _: services::FileManager1, _: crate::picker::service::FileChooser| {
-            seen.borrow_mut().push(mode);
-            Err("a stand-in with no bus".to_owned())
-        };
+    let refused = |mode: Mode,
+                   _: services::FileManager1,
+                   _: crate::picker::service::FileChooser,
+                   _: crate::chooser::service::AppChooser| {
+        seen.borrow_mut().push(mode);
+        Err("a stand-in with no bus".to_owned())
+    };
     assert!(services::start_with(Mode::Portal, Box::new(|_| true), &refused).is_none());
     assert!(services::start_with(Mode::Window, Box::new(|_| true), &refused).is_none());
     assert_eq!(*seen.borrow(), [Mode::Portal, Mode::Window]);

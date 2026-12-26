@@ -1,0 +1,79 @@
+# SID-AC-1 exact change inventory
+
+Base revision	26289056aa0929ef5ca4060d4e5ce33a960055a4
+Pathspec	celestina/crates/celestina-app/contract/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-wayland/src/activation.rs
+Pathspec	celestina/crates/celestina-wayland/src/input.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	docs/evidence/2026-12-25-sid-ac-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-AC-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	scripts/activation_contract.py
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/model/src/apps.rs
+Pathspec	siderita/model/src/copy.rs
+Pathspec	siderita/model/src/ownicon.rs
+Pathspec	siderita/model/src/recent.rs
+Pathspec	siderita/parts/src/chooser.rs
+Pathspec	siderita/parts/src/chooser/load.rs
+Pathspec	siderita/parts/src/chooser/set.rs
+Pathspec	siderita/parts/src/chooser/tests.rs
+Pathspec	siderita/parts/src/chooser/window.rs
+Pathspec	siderita/parts/src/chooser/window_tests.rs
+Pathspec	siderita/parts/src/dialogs/open_with.rs
+Pathspec	siderita/parts/src/lib.rs
+Pathspec	siderita/parts/src/message.rs
+Pathspec	siderita/parts/src/pick.rs
+Pathspec	siderita/portal/celestina.portal
+Pathspec	siderita/src/app.rs
+Pathspec	siderita/src/app/choose.rs
+Pathspec	siderita/src/chooser/mod.rs
+Pathspec	siderita/src/chooser/service.rs
+Pathspec	siderita/src/chooser/tests.rs
+Pathspec	siderita/src/fakes.rs
+Pathspec	siderita/src/lib.rs
+Pathspec	siderita/src/picker/service.rs
+Pathspec	siderita/src/services.rs
+Pathspec	siderita/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+24	0	214d88bd5a0b01d72a7f125bb26a63a60b448287a93d4e63659e85ed360c81a5	celestina/crates/celestina-app/contract/src/lib.rs
+11	0	bc3fe55bdec7b1aa6a9b4cddd27931f5698db14970f763275cf55a33906125ed	celestina/crates/celestina-app/src/host.rs
+26	0	5fc327efeeafae3ac328b0da39924a00053098aa3e628711ce484c36b7d24462	celestina/crates/celestina-app/src/host/tests.rs
+111	21	6378172a7d047989fbe4117c7ea5dea7aefadcb922980631a4bd5359011c9c93	celestina/crates/celestina-wayland/src/activation.rs
+64	0	541379a5edd291922087a5522275034f8c72796882c589b47e8eb38c6fa45e02	celestina/crates/celestina-wayland/src/input.rs
+16	0	ce959d72cbaa6819a0b51e9e3a00f2724eee9d9868667cfaae16808422809428	celestina/crates/celestina-wayland/src/runtime.rs
+103	0	b9e3375dccf7326d642cef725c163ffc4cf8bb8eaf55955dc1d76c54dffe36eb	docs/evidence/2026-12-25-sid-ac-1.md
+79	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-AC-1.numstat.tsv
+1	0	45a5c03f59fe2a553e5234a89c6c91160025438bf8df315a75135784b0a57186	docs/plans/active/2026-11-25-cel-tracks-docs.md
+3	0	66b806978e8bd627c460f83969e7d23ca5305b72dac4f59a2432104f8f269fc3	scripts/activation_contract.py
+10	0	2e8705d3d612d2443d505cea7d5f308881650706ce42361f4746cc5d0cf4a24b	siderita/VALIDATION.md
+112	0	378c7c0235ebe393405ba275355b4a73efad81d0aa5f278e37745b3bc2a11f9c	siderita/model/src/apps.rs
+26	0	ae96a4cb2133a7ed9a8596c695c7b19844ffa48ef3725c061190a4cc7e7c7943	siderita/model/src/copy.rs
+1	1	07dbecdf6e22ea8f3e8e82b2460f112541dde13f95809e60e72f5fc6fb366041	siderita/model/src/ownicon.rs
+1	1	1f15b3c6ad5f795758e25395ead2ff368590e701900a14f76ba5908d09d37f03	siderita/model/src/recent.rs
+287	0	15aba07dc5f80ae7578a100c4e3cfb7973ac28ce863d141fc7b41b9be67c22ad	siderita/parts/src/chooser.rs
+138	0	809d2eadfa71b8de1e70b7d991195e011fc3cc9ff7f8f7c0754df8c1b269ee77	siderita/parts/src/chooser/load.rs
+327	0	b10b75ea1cbc84027ffc8ac482435274a7836c2be61a0e9b11f036f8eace856b	siderita/parts/src/chooser/set.rs
+185	0	2b9baf5ee486bbf7ebe961c9fd17fb277cfeccd7289e94b2f73d14703872bdba	siderita/parts/src/chooser/tests.rs
+677	0	025807458a3b901bec0b8e3632f04a4d4523d43a2cd73733269a448b4036955d	siderita/parts/src/chooser/window.rs
+565	0	030a5c20a43ee5648b3cce8492a64bf92ab896b31daf4f063488a128e7d7a3c1	siderita/parts/src/chooser/window_tests.rs
+130	44	f05267897f1a993ae7bbb49dc9e76d295449bf9b571ba554364fe7adecb1f766	siderita/parts/src/dialogs/open_with.rs
+1	0	70fa11a35b4bf80bc00ccb0c9b5187124db45e8e4d12531cd6050538dca584f7	siderita/parts/src/lib.rs
+10	0	118a1108c9d9dc606cfc5f3871c74980d55483b4e4e363050b31b65b6e2a9d05	siderita/parts/src/message.rs
+37	18	aea0665e2ce79176280b052aed8b7d35605530bbf81e93ffd891bfc02d4ce7e2	siderita/parts/src/pick.rs
+1	1	032d4206bbb253444ab4a3115edf8648354213acbaf40c60409b113a38f9732f	siderita/portal/celestina.portal
+51	3	adc0d30d84a7ebb6421eb0e0a5a29fdcfc8610c90f3c657eabaa86cc158a9c74	siderita/src/app.rs
+167	0	0d177038fa5d6e0ada5ed948cca71584567ef631c236ddce2ab0a7f93f4a62e6	siderita/src/app/choose.rs
+10	0	bfc2aebdd008ad57593e6b95afa6ef216ecddb7c88d434efdd80c438a29b9d3a	siderita/src/chooser/mod.rs
+307	0	af6c6c58fc3ca10fc3b2daf4465c8068f1dd3574bc23140b8ea3424b5dc7f9d1	siderita/src/chooser/service.rs
+458	0	c73b9580e9e27d32049afd3bc390cb174cb25e3b60a7325b8260749df2e15fa8	siderita/src/chooser/tests.rs
+11	3	0e1e606c96aefad9dffe11ce032f621d4cb5c6423e164faf2e246a31f441f54a	siderita/src/fakes.rs
+1	0	307febf9425461b315c7cfe40e54cedf02bdf00c95eb8f5d7d0714df9e29b638	siderita/src/lib.rs
+4	5	827936dcce4330738f583656b6caedef6b7ab1aab59082717b975f51cd7c0b2a	siderita/src/picker/service.rs
+28	8	5bb8752f266537c52b2ec5c12aa09730a9cb93c65f646a6102e2c34b13f5dada	siderita/src/services.rs
+7	5	9dc4ceefbc4d7bdbfd76b146bea2ef597ad68f0791fd9473c18a84cee921f628	siderita/src/tests.rs

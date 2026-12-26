@@ -69,4 +69,14 @@ pub enum Message {
     PickSearched(String, u64, Box<siderita_model::search::SearchOutcome>),
     /// A folder a picker watches changed; `None` when the watch lost events.
     PickChanged(Option<PathBuf>),
+    /// The portal asked for an app chooser window.
+    Choose(Box<crate::chooser::ChooseRequest>),
+    /// The choices of the chooser with this token changed (`UpdateChoices`).
+    ChooseUpdate { token: String, choices: Vec<String> },
+    /// A worker read the rows of a chooser.
+    ChooserLoaded(Box<crate::chooser::Loaded>),
+    /// A chooser window is to close: its answer was sent from a frame.
+    ChooserFlush,
+    /// The portal withdrew the chooser with this token (`Request.Close`).
+    ChooseClose { token: String },
 }
