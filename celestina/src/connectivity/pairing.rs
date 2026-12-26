@@ -17,18 +17,14 @@
 //!   fails (another agent holds the default), the kind is journalled once,
 //!   [`ConnectivityEvent::PairingUnavailable`] is published once and the
 //!   thread ends. The lanes are not touched.
-//! - **Which device asks.** The agent names the device by BlueZ's `Alias`
-//!   (the name the Bluetooth section shows), and by its address only when
-//!   BlueZ gave no alias. It hands over no object path. [`Devices`] keeps the
-//!   rows of the last Bluetooth section and turns that name into the row's
-//!   validated address: the row being paired from the shell when it carries
-//!   the name, else the only row that does. A name several rows share with
-//!   none of them being paired, and a name no row carries, name nobody. Such
-//!   a request waits [`Patience::hold`] for the section to list its device (a
+//! - **Which device asks.** The agent gives the device's address. [`Devices`]
+//!   keeps the ones the last Bluetooth section lists. A request of a device
+//!   not listed waits [`Patience::hold`] for the section to list it (a
 //!   device that starts a pairing itself is listed a moment after it asks),
 //!   then is answered `Cancelled`; it is published nowhere.
 //! - **Answers.** [`Pairing::answer`] answers the request that waits, by its
-//!   kind: yes or no to a passkey comparison, a PIN to a PIN request. Any
+//!   kind: yes or no to a passkey comparison, to an authorization or to a
+//!   service, a PIN to a PIN request. Any
 //!   other pair, and a PIN outside 1..=16 ASCII letters and digits, answers
 //!   `Cancelled`, so an unexpected answer never pairs a device. An answer
 //!   names the device whose step it answers: with nothing waiting, or with
@@ -50,9 +46,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use celestina_shell::connectivity::{
-    clean_text, BtAddress, BtSection, Expected, Resolution, Service, MAX_PENDING,
-};
+use celestina_shell::bluetooth_files::{FileKind, ServiceName};
+use celestina_shell::connectivity::BtAddress;
 use cuprita_core::agent::{AgentAnswer, AgentRequest};
 use cuprita_core::error::BluetoothError;
 
@@ -64,6 +59,16 @@ use crate::providers::worker::Worker;
 const WHAT: &str = "celestina-bt-agent";
 /// The longest PIN BlueZ takes, in bytes.
 const MAX_PIN_BYTES: usize = 16;
+
+/// Which agent waits on an ask: BlueZ's and obexd's each wait on one at a
+/// time, and neither's answer or withdrawal touches the other's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskAgent {
+    /// BlueZ's agent.
+    Pairing,
+    /// obexd's agent.
+    Files,
+}
 
 /// What a pairing asks the person, for the Bluetooth sheet to show as a
 /// step.
@@ -85,8 +90,42 @@ pub enum PairingAsk {
     },
     /// The device asks for a PIN the person types in the shell.
     Pin(BtAddress),
-    /// BlueZ withdrew what it asked: the step on show closes, unanswered.
-    Withdrawn,
+    /// An unpaired device asks to pair with no code; answered yes or no.
+    Authorize(BtAddress),
+    /// An unpaired device asks to use a service; answered yes or no.
+    Service {
+        /// The device that asks.
+        device: BtAddress,
+        /// What the service is, by its profile.
+        service: ServiceName,
+        /// The service's UUID, bounded to 36 ASCII characters.
+        uuid: String,
+    },
+    /// A device sends a file ([`super::obex`]); answered with
+    /// [`ConnectivityHandle::answer_push`](super::ConnectivityHandle::answer_push),
+    /// not with [`PairingAnswer`].
+    Push(PushAsk),
+    /// The agent's service withdrew what it asked: its step closes,
+    /// unanswered.
+    Withdrawn(AskAgent),
+}
+
+/// An incoming file the person is asked to accept. Every text is cleaned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PushAsk {
+    /// The sender, listed or not; an address of zeros when obexd gave none (the key of this
+    /// ask's answer only; it names no device).
+    pub device: BtAddress,
+    /// The sender's alias as BlueZ gave it, cleaned; empty when it cleans to
+    /// nothing.
+    pub alias: String,
+    /// The name the file is written under
+    /// ([`celestina_shell::bluetooth_files::sanitise_name`]), whole: what the
+    /// person says yes to is what lands on the disk.
+    pub name: String,
+    /// The announced size in bytes.
+    pub size: Option<u64>,
+    pub kind: FileKind,
 }
 
 impl PairingAsk {
@@ -94,10 +133,23 @@ impl PairingAsk {
     #[must_use]
     pub fn device(&self) -> Option<&BtAddress> {
         match self {
-            Self::Confirm { device, .. } | Self::Passkey { device, .. } | Self::Pin(device) => {
-                Some(device)
-            }
-            Self::Withdrawn => None,
+            Self::Confirm { device, .. }
+            | Self::Passkey { device, .. }
+            | Self::Service { device, .. }
+            | Self::Pin(device)
+            | Self::Authorize(device) => Some(device),
+            Self::Push(push) => Some(&push.device),
+            Self::Withdrawn(_) => None,
+        }
+    }
+
+    /// The agent that waits on it, or withdrew it.
+    #[must_use]
+    pub fn agent(&self) -> AskAgent {
+        match self {
+            Self::Push(_) => AskAgent::Files,
+            Self::Withdrawn(agent) => *agent,
+            _ => AskAgent::Pairing,
         }
     }
 }
@@ -168,28 +220,13 @@ impl Default for Patience {
     }
 }
 
-/// One row of the last Bluetooth section, as the agent needs it.
-#[derive(Debug)]
-struct Known {
-    alias: String,
-    address: BtAddress,
-    paired: bool,
-}
-
-#[derive(Debug, Default)]
-struct Directory {
-    rows: Vec<Known>,
-    /// The devices a pairing asked from the shell is pending for.
-    pairing: Vec<BtAddress>,
-}
-
-/// The devices of the last Bluetooth section, by the name BlueZ's agent
-/// gives them. Fed by what the Bluetooth lane publishes ([`Devices::relay`]).
+/// The devices of the last Bluetooth section. Fed by what the Bluetooth lane
+/// publishes ([`Devices::relay`]).
 #[derive(Clone, Debug, Default)]
-pub struct Devices(Arc<Mutex<Directory>>);
+pub struct Devices(Arc<Mutex<Vec<BtAddress>>>);
 
 impl Devices {
-    fn lock(&self) -> MutexGuard<'_, Directory> {
+    fn lock(&self) -> MutexGuard<'_, Vec<BtAddress>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -211,86 +248,27 @@ impl Devices {
 
     /// Takes one event of the Bluetooth lane.
     pub fn note(&self, event: &ConnectivityEvent) {
-        match event {
-            ConnectivityEvent::Bluetooth(section) => self.note_section(section),
-            ConnectivityEvent::Pending(Expected::BtPaired(address)) => {
-                let mut directory = self.lock();
-                directory.pairing.retain(|held| held != address);
-                if directory.pairing.len() == MAX_PENDING {
-                    directory.pairing.remove(0);
-                }
-                directory.pairing.push(address.clone());
-            }
-            ConnectivityEvent::Resolved(
-                Resolution::Confirmed(Expected::BtPaired(address))
-                | Resolution::Failed(Expected::BtPaired(address), _),
-            ) => self.lock().pairing.retain(|held| held != address),
-            _ => {}
+        if let ConnectivityEvent::Bluetooth(section) = event {
+            *self.lock() = section
+                .ready()
+                .map(|section| {
+                    let rows = section.rows().iter();
+                    rows.map(|row| row.address().clone()).collect()
+                })
+                .unwrap_or_default();
         }
     }
 
-    fn note_section(&self, section: &Service<BtSection>) {
-        let mut directory = self.lock();
-        directory.rows = section
-            .ready()
-            .map(|section| {
-                section
-                    .rows()
-                    .iter()
-                    .map(|row| Known {
-                        alias: row.alias().to_owned(),
-                        address: row.address().clone(),
-                        paired: row.paired(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        // A pairing whose end was never published (its pending entry was
-        // replaced) ends here: its device is paired, or gone.
-        let Directory { rows, pairing } = &mut *directory;
-        pairing.retain(|address| {
-            rows.iter()
-                .any(|row| row.address == *address && !row.paired)
-        });
-    }
-
-    /// The address of the device the agent calls `name`; `None` when no row
-    /// or more than one could be meant.
+    /// `address` when the section lists its device.
     #[must_use]
-    pub fn resolve(&self, name: &str) -> Option<BtAddress> {
-        let cleaned = clean_text(name);
-        let directory = self.lock();
-        let named: Vec<&Known> = directory
-            .rows
-            .iter()
-            .filter(|row| !cleaned.is_empty() && row.alias == cleaned)
-            .collect();
-        match named.as_slice() {
-            // No row is called so: the agent says the address when BlueZ
-            // gave no alias, and only a listed address is a device.
-            [] => {
-                let address = BtAddress::parse(name.trim())?;
-                directory
-                    .rows
-                    .iter()
-                    .find(|row| row.address == address)
-                    .map(|row| row.address.clone())
-            }
-            [only] => Some(only.address.clone()),
-            several => {
-                let mut pairing = several
-                    .iter()
-                    .filter(|row| directory.pairing.contains(&row.address));
-                match (pairing.next(), pairing.next()) {
-                    (Some(one), None) => Some(one.address.clone()),
-                    _ => None,
-                }
-            }
-        }
+    pub fn listed(&self, address: &str) -> Option<BtAddress> {
+        let address = BtAddress::parse(address.trim())?;
+        self.lock().contains(&address).then_some(address)
     }
 }
 
-/// The kind of the request that waits for the person.
+/// The kind of the request that waits for the person. `Confirm` is every
+/// question answered yes or no: a passkey, an authorization, a service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Waiting {
     Confirm,
@@ -492,11 +470,11 @@ impl Agent {
     fn ask_of(&self, request: &AgentRequest) -> Option<(PairingAsk, Option<Waiting>)> {
         match request {
             AgentRequest::Pin { device } => {
-                let device = self.devices.resolve(device)?;
+                let device = self.devices.listed(device)?;
                 Some((PairingAsk::Pin(device), Some(Waiting::Pin)))
             }
             AgentRequest::Confirm { device, passkey } => {
-                let device = self.devices.resolve(device)?;
+                let device = self.devices.listed(device)?;
                 let passkey = *passkey;
                 Some((
                     PairingAsk::Confirm { device, passkey },
@@ -504,9 +482,26 @@ impl Agent {
                 ))
             }
             AgentRequest::DisplayPasskey { device, passkey } => {
-                let device = self.devices.resolve(device)?;
+                let device = self.devices.listed(device)?;
                 let passkey = *passkey;
                 Some((PairingAsk::Passkey { device, passkey }, None))
+            }
+            AgentRequest::Authorize { device } => {
+                let device = self.devices.listed(device)?;
+                Some((PairingAsk::Authorize(device), Some(Waiting::Confirm)))
+            }
+            AgentRequest::Service { device, uuid } => {
+                let device = self.devices.listed(device)?;
+                let service = ServiceName::from_uuid(uuid);
+                let uuid = uuid.clone();
+                Some((
+                    PairingAsk::Service {
+                        device,
+                        service,
+                        uuid,
+                    },
+                    Some(Waiting::Confirm),
+                ))
             }
             AgentRequest::Cancel => None,
         }
@@ -522,15 +517,21 @@ impl Agent {
                 slot.waiting = None;
                 std::mem::take(&mut slot.shown)
             };
-            return !shown || (self.publish)(ConnectivityEvent::Pairing(PairingAsk::Withdrawn));
+            return !shown
+                || (self.publish)(ConnectivityEvent::Pairing(PairingAsk::Withdrawn(
+                    AskAgent::Pairing,
+                )));
         }
         match self.ask_of(&request) {
             Some((ask, waiting)) => self.show(ask, waiting),
-            // The agent waits for an answer to these two: the request is
+            // The agent waits for an answer to these: the request is
             // held until its device is listed, or its patience ends.
             None if matches!(
                 request,
-                AgentRequest::Pin { .. } | AgentRequest::Confirm { .. }
+                AgentRequest::Pin { .. }
+                    | AgentRequest::Confirm { .. }
+                    | AgentRequest::Authorize { .. }
+                    | AgentRequest::Service { .. }
             ) =>
             {
                 self.held = Some((request, now + self.patience.hold));
@@ -566,7 +567,15 @@ impl Agent {
     fn show(&mut self, ask: PairingAsk, waiting: Option<Waiting>) -> bool {
         {
             let mut slot = lock(&self.slot);
-            slot.waiting = waiting.zip(ask.device().cloned());
+            match waiting {
+                Some(kind) => slot.waiting = ask.device().cloned().map(|device| (kind, device)),
+                // A passkey waits for no answer, and another device's
+                // question still waits for its own.
+                None => {
+                    slot.waiting
+                        .take_if(|(_, asked)| Some(&*asked) == ask.device());
+                }
+            }
             slot.shown = true;
         }
         let listened = (self.publish)(ConnectivityEvent::Pairing(ask));
@@ -599,7 +608,7 @@ impl Agent {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use celestina_shell::connectivity::{BtIcon, BtRow};
+    use celestina_shell::connectivity::{BtIcon, BtRow, BtSection, Service};
 
     const WAIT: Duration = Duration::from_secs(5);
     /// Long enough for a thread to have acted, were it going to.
@@ -751,7 +760,7 @@ pub(crate) mod tests {
         let rig = Rig::start(listed());
 
         // The agent names the device as the section does.
-        rig.ask(confirm("Phone", 123_456));
+        rig.ask(confirm(PHONE, 123_456));
         assert_eq!(
             rig.published(),
             ConnectivityEvent::Pairing(PairingAsk::Confirm {
@@ -762,7 +771,7 @@ pub(crate) mod tests {
         rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
         assert_eq!(rig.answered(), AgentAnswer::Confirmed);
 
-        rig.ask(pin("Phone"));
+        rig.ask(pin(PHONE));
         assert_eq!(
             rig.published(),
             ConnectivityEvent::Pairing(PairingAsk::Pin(address(PHONE)))
@@ -773,7 +782,7 @@ pub(crate) mod tests {
 
         // A passkey to type on the device waits for no answer.
         rig.ask(AgentRequest::DisplayPasskey {
-            device: "Phone".to_owned(),
+            device: PHONE.to_owned(),
             passkey: 42,
         });
         assert_eq!(
@@ -789,11 +798,76 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn authorize_becomes_an_ask() {
+        let rig = Rig::start(listed());
+        rig.ask(AgentRequest::Authorize {
+            device: PHONE.to_owned(),
+        });
+        assert_eq!(
+            rig.published(),
+            ConnectivityEvent::Pairing(PairingAsk::Authorize(address(PHONE)))
+        );
+        rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        assert_eq!(rig.answered(), AgentAnswer::Confirmed);
+
+        rig.ask(AgentRequest::Authorize {
+            device: PHONE.to_owned(),
+        });
+        rig.published();
+        rig.pairing.answer(&address(PHONE), PairingAnswer::No);
+        assert_eq!(rig.answered(), AgentAnswer::Rejected);
+
+        // Anything but yes or no never authorizes.
+        rig.ask(AgentRequest::Authorize {
+            device: PHONE.to_owned(),
+        });
+        rig.published();
+        rig.pairing
+            .answer(&address(PHONE), PairingAnswer::Pin("1234".to_owned()));
+        assert_eq!(rig.answered(), AgentAnswer::Cancelled);
+        rig.quiet();
+        rig.stop();
+    }
+
+    #[test]
+    fn service_becomes_an_ask_with_its_name() {
+        let rig = Rig::start(listed());
+        let uuid = "0000110d-0000-1000-8000-00805f9b34fb";
+        rig.ask(AgentRequest::Service {
+            device: PHONE.to_owned(),
+            uuid: uuid.to_owned(),
+        });
+        assert_eq!(
+            rig.published(),
+            ConnectivityEvent::Pairing(PairingAsk::Service {
+                device: address(PHONE),
+                service: ServiceName::Audio,
+                uuid: uuid.to_owned(),
+            })
+        );
+        rig.pairing.answer(&address(PHONE), PairingAnswer::No);
+        assert_eq!(rig.answered(), AgentAnswer::Rejected);
+        rig.quiet();
+        rig.stop();
+    }
+
+    #[test]
+    fn an_authorization_for_a_device_no_row_names_is_cancelled() {
+        let rig = Rig::start(listed());
+        rig.ask(AgentRequest::Authorize {
+            device: TWIN.to_owned(),
+        });
+        assert_eq!(rig.answered(), AgentAnswer::Cancelled);
+        rig.quiet();
+        rig.stop();
+    }
+
+    #[test]
     fn a_device_no_row_names_is_cancelled_and_published_nowhere() {
         let rig = Rig::start(listed());
         let asked = Instant::now();
 
-        rig.ask(confirm("Stranger", 123_456));
+        rig.ask(confirm(TWIN, 123_456));
 
         assert_eq!(rig.answered(), AgentAnswer::Cancelled);
         // It waited for the section to list the device first.
@@ -802,7 +876,7 @@ pub(crate) mod tests {
         rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
         // A passkey shown for nobody waits for nothing and is dropped.
         rig.ask(AgentRequest::DisplayPasskey {
-            device: "Stranger".to_owned(),
+            device: TWIN.to_owned(),
             passkey: 1,
         });
         rig.quiet();
@@ -810,9 +884,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_passkey_of_another_device_leaves_the_question_answerable() {
+        let rig = Rig::start(listed());
+        rig.ask(pin(PHONE));
+        rig.published();
+        rig.ask(AgentRequest::DisplayPasskey {
+            device: HEADPHONES.to_owned(),
+            passkey: 1,
+        });
+        rig.published();
+        rig.pairing.answer(&address(PHONE), PairingAnswer::Cancel);
+        assert_eq!(rig.answered(), AgentAnswer::Cancelled);
+        rig.stop();
+    }
+
+    #[test]
     fn a_device_listed_a_moment_after_it_asks_is_shown() {
         let rig = Rig::start(listed());
-        rig.ask(confirm("Tablet", 7));
+        rig.ask(confirm(TWIN, 7));
         std::thread::sleep(short().step * 4);
 
         // The Bluetooth lane reads the device that just appeared.
@@ -836,7 +925,7 @@ pub(crate) mod tests {
     #[test]
     fn a_withdrawn_request_closes_its_step() {
         let rig = Rig::start(listed());
-        rig.ask(confirm("Phone", 123_456));
+        rig.ask(confirm(PHONE, 123_456));
         assert!(matches!(
             rig.published(),
             ConnectivityEvent::Pairing(PairingAsk::Confirm { .. })
@@ -847,7 +936,7 @@ pub(crate) mod tests {
         rig.ask(AgentRequest::Cancel);
         assert_eq!(
             rig.published(),
-            ConnectivityEvent::Pairing(PairingAsk::Withdrawn)
+            ConnectivityEvent::Pairing(PairingAsk::Withdrawn(AskAgent::Pairing))
         );
         rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
         rig.quiet();
@@ -857,7 +946,7 @@ pub(crate) mod tests {
         rig.quiet();
 
         // A request still waiting for its device is withdrawn unanswered.
-        rig.ask(confirm("Stranger", 1));
+        rig.ask(confirm(TWIN, 1));
         rig.ask(AgentRequest::Cancel);
         std::thread::sleep(short().hold);
         rig.quiet();
@@ -869,14 +958,14 @@ pub(crate) mod tests {
         let rig = Rig::start(listed());
         // The phone's request is shown and withdrawn, and the headphones'
         // arrives before the Island closed the phone's step.
-        rig.ask(confirm("Phone", 111_111));
+        rig.ask(confirm(PHONE, 111_111));
         rig.published();
         rig.ask(AgentRequest::Cancel);
         assert_eq!(
             rig.published(),
-            ConnectivityEvent::Pairing(PairingAsk::Withdrawn)
+            ConnectivityEvent::Pairing(PairingAsk::Withdrawn(AskAgent::Pairing))
         );
-        rig.ask(confirm("Headphones", 222_222));
+        rig.ask(confirm(HEADPHONES, 222_222));
         assert_eq!(
             rig.published(),
             ConnectivityEvent::Pairing(PairingAsk::Confirm {
@@ -898,7 +987,7 @@ pub(crate) mod tests {
     #[test]
     fn a_step_that_was_answered_is_not_withdrawn_again() {
         let rig = Rig::start(listed());
-        rig.ask(confirm("Phone", 5));
+        rig.ask(confirm(PHONE, 5));
         rig.published();
         rig.pairing.answer(&address(PHONE), PairingAnswer::No);
         assert_eq!(rig.answered(), AgentAnswer::Rejected);
@@ -915,7 +1004,7 @@ pub(crate) mod tests {
         rig.quiet();
 
         // It did not answer the request that came after it.
-        rig.ask(confirm("Phone", 9));
+        rig.ask(confirm(PHONE, 9));
         rig.published();
         rig.quiet();
         rig.pairing.answer(&address(PHONE), PairingAnswer::Cancel);
@@ -997,64 +1086,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_name_means_the_only_row_that_carries_it() {
-        let devices = listed();
-        assert_eq!(devices.resolve("Phone"), Some(address(PHONE)));
-        // As the section cleaned it.
-        assert_eq!(devices.resolve("  Phone\u{0} "), Some(address(PHONE)));
-        assert_eq!(devices.resolve("Stranger"), None);
-        assert_eq!(devices.resolve(""), None);
-
-        // Two rows with one name: nobody, until one of them is being paired
-        // from the shell.
+    fn a_listed_address_is_the_device_whatever_the_names_say() {
+        let devices = Devices::default();
+        // One name for two devices, and one named by another's address.
         devices.note(&section([
             row(PHONE, "Buds", false),
             row(TWIN, "Buds", false),
-            row(HEADPHONES, "Headphones", true),
         ]));
-        assert_eq!(devices.resolve("Buds"), None);
-        devices.note(&ConnectivityEvent::Pending(Expected::BtPaired(address(
-            TWIN,
-        ))));
-        assert_eq!(devices.resolve("Buds"), Some(address(TWIN)));
-        // The pairing ended: the name is nobody's again.
-        devices.note(&ConnectivityEvent::Resolved(Resolution::Failed(
-            Expected::BtPaired(address(TWIN)),
-            celestina_shell::connectivity::Failure::Other,
-        )));
-        assert_eq!(devices.resolve("Buds"), None);
-
-        // A pairing whose end was never published ends when its device is
-        // read paired.
-        devices.note(&ConnectivityEvent::Pending(Expected::BtPaired(address(
-            TWIN,
-        ))));
-        devices.note(&section([
-            row(PHONE, "Buds", false),
-            row(TWIN, "Buds", true),
-        ]));
-        assert_eq!(devices.resolve("Buds"), None);
-
+        assert_eq!(devices.listed(PHONE), Some(address(PHONE)));
+        assert_eq!(devices.listed("aa:bb:cc:00:00:03"), Some(address(TWIN)));
+        assert_eq!(devices.listed(HEADPHONES), None);
+        assert_eq!(devices.listed("Buds"), None);
+        devices.note(&section([row(TWIN, HEADPHONES, false)]));
+        assert_eq!(devices.listed(HEADPHONES), None);
         // A service that went away lists nobody.
         devices.note(&ConnectivityEvent::Bluetooth(Service::Unavailable));
-        assert_eq!(devices.resolve("Buds"), None);
-    }
-
-    #[test]
-    fn an_address_means_its_row_only_when_no_row_is_named_so() {
-        // BlueZ gave no alias: the agent says the address.
-        let devices = listed();
-        assert_eq!(devices.resolve(PHONE), Some(address(PHONE)));
-        assert_eq!(devices.resolve("aa:bb:cc:00:00:02"), Some(address(PHONE)));
-        // An address the section does not list is nobody.
-        assert_eq!(devices.resolve(TWIN), None);
-
-        // A device that calls itself by another device's address is itself.
-        devices.note(&section([
-            row(HEADPHONES, "Headphones", true),
-            row(TWIN, HEADPHONES, false),
-        ]));
-        assert_eq!(devices.resolve(HEADPHONES), Some(address(TWIN)));
+        assert_eq!(devices.listed(TWIN), None);
     }
 
     #[test]
@@ -1067,7 +1114,7 @@ pub(crate) mod tests {
         assert!(relay(event.clone()));
 
         assert_eq!(events.try_recv().ok(), Some(event));
-        assert_eq!(devices.resolve("Phone"), Some(address(PHONE)));
+        assert_eq!(devices.listed(PHONE), Some(address(PHONE)));
         drop(events);
         assert!(!relay(ConnectivityEvent::PairingUnavailable));
     }
@@ -1083,7 +1130,7 @@ pub(crate) mod tests {
                 // The app gets the section while the agent still knows none
                 // of its devices, so a question about one reaches the app
                 // after the section that lists it.
-                *seen.lock().expect("lock") = Some(devices.resolve("Phone"));
+                *seen.lock().expect("lock") = Some(devices.listed(PHONE));
                 true
             })
         });
@@ -1091,7 +1138,7 @@ pub(crate) mod tests {
         assert!(relay(section([row(PHONE, "Phone", false)])));
 
         assert_eq!(*seen.lock().expect("lock"), Some(None));
-        assert_eq!(devices.resolve("Phone"), Some(address(PHONE)));
+        assert_eq!(devices.listed(PHONE), Some(address(PHONE)));
     }
 
     #[test]
@@ -1102,7 +1149,7 @@ pub(crate) mod tests {
             Pairing::start_with(starter, listed(), Arc::new(|_| false), &shutdown, short());
         let agent = ends.recv_timeout(WAIT).expect("the agent starts");
 
-        agent.requests.send(confirm("Phone", 1)).expect("listens");
+        agent.requests.send(confirm(PHONE, 1)).expect("listens");
 
         // Nobody could be shown the question: it is cancelled, and the agent
         // is unregistered.

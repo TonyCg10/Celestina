@@ -149,6 +149,9 @@ pub enum NoticeSource {
     Storage,
     /// A window that stopped answering the compositor (CEL-I-045).
     Unresponsive,
+    /// What the Bluetooth agents refused while the session was locked and
+    /// the files received (BT-1).
+    Bluetooth,
 }
 
 /// The tone of a shell notice's icon.

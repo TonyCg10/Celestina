@@ -170,28 +170,18 @@ impl Workers {
     ///
     /// The operating system refused the thread.
     pub fn serve(&self, body: impl FnOnce(Post) + Send + 'static) -> io::Result<Start> {
-        self.serve_checked(move |delivery| {
-            body(Box::new(move |message| {
-                // A loop that is gone has nobody to tell.
-                let _ = delivery(message);
-            }));
-        })
-    }
-
-    /// [`Workers::serve`] with a way to post that says whether the loop is
-    /// still there: a worker that asks the person something must not wait
-    /// for an answer nobody can give.
-    ///
-    /// # Errors
-    ///
-    /// The operating system refused the thread.
-    pub fn serve_checked(&self, body: impl FnOnce(Delivery) + Send + 'static) -> io::Result<Start> {
         let Some(delivery) = self.posts.delivery() else {
             return Ok(Start::NoLoop);
         };
         let Some(permit) = self.gate.enter() else {
             return Ok(Start::Full);
         };
-        spawn_holding("cuprita-worker", permit, delivery, body).map(|()| Start::Running)
+        spawn_holding("cuprita-worker", permit, delivery, |delivery| {
+            body(Box::new(move |message| {
+                // A loop that is gone has nobody to tell.
+                let _ = delivery(message);
+            }));
+        })
+        .map(|()| Start::Running)
     }
 }

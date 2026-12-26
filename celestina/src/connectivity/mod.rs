@@ -84,10 +84,13 @@
 
 pub mod power;
 
+pub mod asks;
 pub mod bluetooth;
 pub mod editor;
 pub mod network;
+pub mod obex;
 pub mod pairing;
+pub mod received;
 pub mod secret_join;
 pub mod state;
 
@@ -132,7 +135,8 @@ pub(super) const fn step_kind(step: &Step) -> &'static str {
 
 pub use bluetooth::BluetoothProvider;
 pub use network::NetworkProvider;
-pub use pairing::{AgentStarter, PairingAnswer, PairingAsk};
+pub use obex::TransferState;
+pub use pairing::{AgentStarter, AskAgent, PairingAnswer, PairingAsk, PushAsk};
 pub use secret_join::{HiddenName, JoinTarget, SecretJoin};
 
 /// The requests that may wait for one lane. Every page action is a single,
@@ -152,6 +156,20 @@ pub type WatchGuard = Box<dyn Send>;
 /// Where a lane's events go. Returns `false` once nobody listens, and the
 /// lane then stops.
 pub type Publish = Arc<dyn Fn(ConnectivityEvent) -> bool + Send + Sync>;
+
+/// Why a file did not arrive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferEnd {
+    /// The person cancelled it.
+    Person,
+    /// The sender stopped, or its link broke: obexd tells them apart to
+    /// nobody.
+    Sender,
+    /// obexd went away.
+    Broken,
+    /// It arrived and could not be put in the downloads folder.
+    NotSaved,
+}
 
 /// What the connectivity workers hand to the event loop.
 #[derive(Clone, Debug, PartialEq)]
@@ -178,6 +196,27 @@ pub enum ConnectivityEvent {
     /// The pairing agent could not be started (another agent holds BlueZ's
     /// default): no pairing can be answered from the shell. Published once.
     PairingUnavailable,
+    /// A file the person accepted is arriving: published when it starts and
+    /// at each progress.
+    Transfer(TransferState),
+    /// A file arrived and was moved to `path` in the downloads folder; `name`
+    /// is the name it got there.
+    TransferDone {
+        name: String,
+        size: u64,
+        path: std::path::PathBuf,
+    },
+    /// A file did not arrive and nothing of it is left. `name` and `alias`
+    /// are as the transfer showed them.
+    TransferFailed {
+        name: String,
+        alias: String,
+        end: TransferEnd,
+    },
+    /// The obex agent could not be registered (another program receives
+    /// files, or obexd is absent): no file can be received. Published once
+    /// per failure streak.
+    ObexUnavailable,
 }
 
 /// Which worker serves an action.
@@ -438,6 +477,8 @@ pub struct ConnectivityHandle {
     /// The pairing agent, once [`ConnectivityHandle::start_pairing`] started
     /// it.
     pairing: OnceLock<pairing::Pairing>,
+    /// The obex agent, once [`ConnectivityHandle::start_obex`] started it.
+    obex: OnceLock<obex::Obex>,
     /// The devices the Bluetooth lane last published, for the agent.
     devices: pairing::Devices,
     publish: Publish,
@@ -451,6 +492,7 @@ impl std::fmt::Debug for ConnectivityHandle {
             .field("bluetooth", &self.bluetooth.is_some())
             .field("power", &self.power.is_some())
             .field("pairing", &self.pairing.get().is_some())
+            .field("obex", &self.obex.get().is_some())
             .finish_non_exhaustive()
     }
 }
@@ -493,6 +535,7 @@ impl ConnectivityHandle {
                 .power
                 .and_then(|setup| spawn_power(setup, &publish, &shutdown)),
             pairing: OnceLock::new(),
+            obex: OnceLock::new(),
             devices,
             publish,
             shutdown,
@@ -537,6 +580,49 @@ impl ConnectivityHandle {
         match self.pairing.get() {
             Some(pairing) => pairing.answer(device, answer),
             None => tracing::debug!("connectivity: a pairing answer with no agent was dropped"),
+        }
+    }
+
+    /// Starts the obex agent through `seams` ([`obex::system_seams`] in
+    /// production) over `layout` ([`obex::Layout::system`]), once, alongside
+    /// the pairing agent: incoming files arrive as
+    /// [`ConnectivityEvent::Pairing`] with a [`PairingAsk::Push`], answered
+    /// with [`ConnectivityHandle::answer_push`]. A registration that fails
+    /// publishes [`ConnectivityEvent::ObexUnavailable`] and leaves the
+    /// workers as they are. With no Bluetooth lane there is no device to name
+    /// a sender by, so nothing is registered. A second call is dropped.
+    pub fn start_obex(&self, seams: obex::Seams, layout: obex::Layout) {
+        if self.obex.get().is_some() {
+            tracing::warn!("connectivity: the obex agent was already started");
+            return;
+        }
+        if self.bluetooth.is_none() {
+            tracing::warn!("connectivity: no Bluetooth lane; incoming files are unavailable");
+            (self.publish)(ConnectivityEvent::ObexUnavailable);
+            return;
+        }
+        let started = obex::Obex::start(seams, layout, Arc::clone(&self.publish), &self.shutdown);
+        // Only this thread starts it, and the check above saw none.
+        let _ = self.obex.set(started);
+    }
+
+    /// Answers the incoming file of `device` that waits: `accept` takes it,
+    /// anything else refuses it. Never waits itself. An answer with no agent
+    /// running, no push waiting or another device's push waiting is dropped.
+    pub fn answer_push(&self, device: &BtAddress, accept: bool) {
+        match self.obex.get() {
+            Some(obex) => obex.answer(device, accept),
+            None => tracing::debug!("connectivity: a push answer with no agent was dropped"),
+        }
+    }
+
+    /// Cancels the file that is arriving, if one is. The end comes as
+    /// [`ConnectivityEvent::TransferFailed`] with [`TransferEnd::Person`]. Never
+    /// waits.
+    pub fn cancel_transfer(&self) {
+        match self.obex.get() {
+            Some(obex) => obex.cancel(),
+            None => tracing::debug!("connectivity: a transfer cancel with no agent was dropped"),
         }
     }
 
@@ -628,12 +714,13 @@ impl ConnectivityHandle {
             bluetooth,
             power,
             pairing,
+            obex,
             devices: _,
             publish: _,
             shutdown,
         } = self;
         shutdown.store(true, Ordering::Release);
-        let mut workers = Vec::with_capacity(4);
+        let mut workers = Vec::with_capacity(5);
         // Dropping a queue drops what still waits in it; a secret join that
         // was never read wipes its secret there.
         if let Some(LaneHandle { requests, worker }) = network {
@@ -650,6 +737,7 @@ impl ConnectivityHandle {
         }
         // The agent's thread unregisters the agent as it ends.
         workers.extend(pairing.into_inner().and_then(pairing::Pairing::into_worker));
+        workers.extend(obex.into_inner().and_then(obex::Obex::into_worker));
         let deadline = Instant::now() + JOIN_WAIT;
         let mut stopped = true;
         for worker in workers {
@@ -1873,11 +1961,10 @@ mod tests {
         let agent = ends.recv_timeout(WAIT).expect("the agent starts");
         let phone = address(PHONE);
 
-        // The device is named as the Bluetooth lane's own section names it.
         agent
             .requests
             .send(cuprita_core::agent::AgentRequest::Confirm {
-                device: "Phone".to_owned(),
+                device: PHONE.to_owned(),
                 passkey: 123_456,
             })
             .expect("the agent listens");
@@ -2947,7 +3034,7 @@ mod tests {
         }
         assert_eq!(
             format!("{handle:?}"),
-            "ConnectivityHandle { network: true, bluetooth: true, power: true, pairing: false, .. }"
+            "ConnectivityHandle { network: true, bluetooth: true, power: true, pairing: false, obex: false, .. }"
         );
         let started = Instant::now();
         assert!(handle.stop(), "every worker stopped in time");

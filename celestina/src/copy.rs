@@ -1957,56 +1957,214 @@ pub fn storage_ejected_body(name: &str) -> String {
     format!("{name} se ha expulsado.")
 }
 
+/// The app name of the shell's Bluetooth notices.
+pub const BT_NOTICE_APP: &str = "Celestina";
+
+/// The title of the notices that say what a locked session refused.
+pub const BT_LOCKED_TITLE: &str = "Mientras estaba bloqueado";
+
+/// The body of one refusal made while locked: who asked and what.
+#[must_use]
+pub fn bt_locked_body(alias: &str, what: &celestina_shell::bluetooth_files::Refused) -> String {
+    use celestina_shell::bluetooth_files::Refused;
+    let who = bt_who(alias);
+    match what {
+        Refused::File(name) if name.is_empty() => {
+            format!("{who} intentó enviarte un archivo. Se rechazó.")
+        }
+        Refused::File(name) => format!("{who} intentó enviarte {name}. Se rechazó."),
+        Refused::Pairing => format!("{who} pidió emparejarse. Se rechazó."),
+        Refused::Service => format!("{who} pidió un servicio. Se rechazó."),
+    }
+}
+
+/// The last notice when more than five refusals were made.
+#[must_use]
+pub fn bt_locked_more(n: usize) -> String {
+    format!("y {n} más")
+}
+
+/// Who a Bluetooth ask names when the device gave no alias.
+const BT_SOMEONE: &str = "Un dispositivo";
+
+/// `alias`, or [`BT_SOMEONE`] when it is empty.
+fn bt_who(alias: &str) -> &str {
+    if alias.is_empty() {
+        BT_SOMEONE
+    } else {
+        alias
+    }
+}
+
+/// The body of the step that asks to pair with no code.
+pub const BT_AUTHORIZE_BODY: &str =
+    "Pide emparejarse sin código. Acepta solo si lo estás conectando tú.";
+
+/// The negative control of the authorization and service steps.
+pub const BT_DENY: &str = "No permitir";
+
+/// The control that lets a service of an unpaired device through, once.
+pub const BT_ALLOW_ONCE: &str = "Permitir esta vez";
+
+/// The service step's title ("Pixel 8 pide un servicio").
+#[must_use]
+pub fn bt_service_title(alias: &str) -> String {
+    format!("{} pide un servicio", bt_who(alias))
+}
+
+/// The service step's label for the name of the service.
+pub const BT_SERVICE_LABEL: &str = "Servicio";
+
+/// The service step's state: the device is not paired.
+pub const BT_UNPAIRED: &str = "Sin emparejar";
+
+/// The service step's label for the UUID.
+pub const BT_UUID_LABEL: &str = "Identificador";
+
+/// What a service is called, by its profile.
+#[must_use]
+pub fn bt_service_name(service: celestina_shell::bluetooth_files::ServiceName) -> &'static str {
+    use celestina_shell::bluetooth_files::ServiceName;
+    match service {
+        ServiceName::Audio => "Audio",
+        ServiceName::Calls => "Llamadas",
+        ServiceName::Files => "Envío de archivos",
+        ServiceName::Input => "Teclado o ratón",
+        ServiceName::Network => "Red",
+        ServiceName::Other => "Otro servicio",
+    }
+}
+
+/// The incoming-file step's title ("Archivo de Pixel 8").
+#[must_use]
+pub fn bt_push_title(alias: &str) -> String {
+    format!("Archivo de {}", bt_who(alias))
+}
+
+/// What kind of file a push announces.
+#[must_use]
+pub fn bt_file_kind(kind: celestina_shell::bluetooth_files::FileKind) -> &'static str {
+    use celestina_shell::bluetooth_files::FileKind;
+    match kind {
+        FileKind::Image => "Imagen",
+        FileKind::Video => "Vídeo",
+        FileKind::Audio => "Audio",
+        FileKind::Pdf => "Documento PDF",
+        FileKind::Text => "Texto",
+        FileKind::Other => "Archivo",
+    }
+}
+
+/// The file row's second line ("3,2 MB · Imagen"); the kind alone when the
+/// sender announced no size.
+#[must_use]
+pub fn bt_file_meta(size: Option<u64>, kind: celestina_shell::bluetooth_files::FileKind) -> String {
+    match size {
+        Some(size) => format!(
+            "{} · {}",
+            celestina_shell::bluetooth_files::format_size(size),
+            bt_file_kind(kind)
+        ),
+        None => bt_file_kind(kind).to_owned(),
+    }
+}
+
+/// The incoming-file step's label for where the file goes.
+pub const BT_SAVES_IN: &str = "Se guarda en";
+
+/// The folder the file goes to, as the person names it.
+pub const BT_DOWNLOADS: &str = "Descargas";
+
+/// The incoming-file step's negative control.
+pub const BT_PUSH_REJECT: &str = "Rechazar";
+
+/// The incoming-file step's positive control.
+pub const BT_PUSH_ACCEPT: &str = "Aceptar";
+
+/// The line a step ends in when the device withdrew its request.
+#[must_use]
+pub fn bt_withdrawn(alias: &str) -> String {
+    format!("{} lo canceló", bt_who(alias))
+}
+
+/// The transfer row's title in the Bluetooth page, and the capsule's name
+/// for assistive technology ("Recibiendo foto.jpg").
+#[must_use]
+pub fn bt_receiving(name: &str) -> String {
+    format!("Recibiendo {name}")
+}
+
+/// The transfer row's detail: what arrived of what ("1,2 MB de 3,2 MB"); the
+/// received part alone when the size is not known.
+#[must_use]
+pub fn bt_receiving_progress(transferred: u64, size: Option<u64>) -> String {
+    use celestina_shell::bluetooth_files::format_size;
+    match size {
+        Some(size) => format!("{} de {}", format_size(transferred), format_size(size)),
+        None => format_size(transferred),
+    }
+}
+
+/// The transfer row's control.
+pub const BT_TRANSFER_CANCEL: &str = POLKIT_CANCEL;
+
+/// The title of the notice of a file that arrived.
+pub const BT_RECEIVED_TITLE: &str = "Archivo recibido";
+
+/// The body of the notice of a file that arrived ("foto.jpg · 3,2 MB, en
+/// Descargas").
+#[must_use]
+pub fn bt_received_body(name: &str, size: u64) -> String {
+    format!(
+        "{name} · {}, en {BT_DOWNLOADS}",
+        celestina_shell::bluetooth_files::format_size(size)
+    )
+}
+
+/// The received-file notice's control that opens the file.
+pub const BT_OPEN_FILE: &str = "Abrir";
+
+/// The received-file notice's control that opens the folder.
+pub const BT_SHOW_IN_FOLDER: &str = "Mostrar en la carpeta";
+
+/// The title of the notice of a file that did not arrive.
+#[must_use]
+pub fn bt_not_received_title(name: &str) -> String {
+    format!("No se recibió {name}")
+}
+
+/// The body of that notice when the file arrived and the folder did not take
+/// it.
+pub const BT_NOT_SAVED: &str = "No se pudo guardar en Descargas.";
+
+/// The body of that notice: the sender stopped it, or it broke off with no
+/// name to say it by.
+#[must_use]
+pub fn bt_not_received_body(alias: &str) -> String {
+    if alias.is_empty() {
+        "El envío se interrumpió.".to_owned()
+    } else {
+        format!("{alias} canceló el envío.")
+    }
+}
+
 /// The body of a notice about a mount that failed.
 #[must_use]
 pub fn storage_mount_failed(name: &str) -> String {
     format!("No se pudo montar {name}")
 }
 
-/// The SI units a size is told in.
-const SI_UNITS: [&str; 6] = ["B", "kB", "MB", "GB", "TB", "PB"];
-
-/// `bytes` in SI units with a comma decimal: a whole number from `whole_from`
-/// (in the chosen unit) up and below that one decimal, with ",0" dropped. A
-/// count of bytes is always whole. A value that rounds up to 1000 is told in
-/// the next unit.
-fn si_size(bytes: u64, whole_from: f64) -> String {
-    let rounded = |value: f64, unit: usize| {
-        if unit == 0 || value >= whole_from {
-            value.round()
-        } else {
-            (value * 10.0).round() / 10.0
-        }
-    };
-    let (mut unit, mut value) = (0, bytes as f64);
-    while value >= 1000.0 && unit + 1 < SI_UNITS.len() {
-        value /= 1000.0;
-        unit += 1;
-    }
-    let mut shown = rounded(value, unit);
-    if shown >= 1000.0 && unit + 1 < SI_UNITS.len() {
-        unit += 1;
-        shown = rounded(shown / 1000.0, unit);
-    }
-    let number = if shown.fract() == 0.0 {
-        format!("{shown:.0}")
-    } else {
-        format!("{shown:.1}").replace('.', ",")
-    };
-    format!("{number} {}", SI_UNITS[unit])
-}
-
 /// A device's size in a title ("32 GB", "2 TB"): whole from 10 of a unit up,
 /// else one decimal ("9,5 GB").
 #[must_use]
 pub fn storage_size(bytes: u64) -> String {
-    si_size(bytes, 10.0)
+    celestina_shell::bluetooth_files::format_size(bytes)
 }
 
 /// A device's free space ("19,5 GB", "78 GB"): one decimal, ",0" dropped.
 #[must_use]
 pub fn storage_free(free_bytes: u64) -> String {
-    si_size(free_bytes, f64::INFINITY)
+    celestina_shell::bluetooth_files::si_size(free_bytes, f64::INFINITY)
 }
 
 /// The caption under a drive's track ("19,5 GB libres").
@@ -2772,6 +2930,86 @@ mod tests {
         assert_eq!(
             [STORAGE_EJECTING, STORAGE_OPEN, STORAGE_OPEN_ALL],
             ["Expulsando…", "Abrir", "Todas las unidades en Siderita"]
+        );
+    }
+
+    /// Every Bluetooth ask string equals the design's text (spec §4.2, §4.4,
+    /// §4.5), with the sender's name where it goes.
+    #[test]
+    fn copy_matches_the_spec() {
+        use celestina_shell::bluetooth_files::{FileKind, ServiceName};
+        assert_eq!(bt_pair_title("Pixel 8"), "Emparejar Pixel 8");
+        assert_eq!(
+            BT_AUTHORIZE_BODY,
+            "Pide emparejarse sin c\u{f3}digo. Acepta solo si lo est\u{e1}s conectando t\u{fa}."
+        );
+        assert_eq!([BT_DENY, STEP_PAIR], ["No permitir", "Emparejar"]);
+        assert_eq!(bt_service_title("Pixel 8"), "Pixel 8 pide un servicio");
+        assert_eq!(bt_service_title(""), "Un dispositivo pide un servicio");
+        assert_eq!(
+            [
+                BT_SERVICE_LABEL,
+                STEP_DETAIL_STATE,
+                BT_UNPAIRED,
+                BT_UUID_LABEL
+            ],
+            ["Servicio", "Estado", "Sin emparejar", "Identificador"]
+        );
+        assert_eq!(BT_ALLOW_ONCE, "Permitir esta vez");
+        let services = [
+            (ServiceName::Audio, "Audio"),
+            (ServiceName::Calls, "Llamadas"),
+            (ServiceName::Files, "Env\u{ed}o de archivos"),
+            (ServiceName::Input, "Teclado o rat\u{f3}n"),
+            (ServiceName::Network, "Red"),
+            (ServiceName::Other, "Otro servicio"),
+        ];
+        for (service, name) in services {
+            assert_eq!(bt_service_name(service), name);
+        }
+        assert_eq!(bt_push_title("Pixel 8"), "Archivo de Pixel 8");
+        let kinds = [
+            (FileKind::Image, "Imagen"),
+            (FileKind::Video, "V\u{ed}deo"),
+            (FileKind::Audio, "Audio"),
+            (FileKind::Pdf, "Documento PDF"),
+            (FileKind::Text, "Texto"),
+            (FileKind::Other, "Archivo"),
+        ];
+        for (kind, name) in kinds {
+            assert_eq!(bt_file_kind(kind), name);
+        }
+        assert_eq!(
+            bt_file_meta(Some(3_200_000), FileKind::Image),
+            "3,2 MB \u{b7} Imagen"
+        );
+        assert_eq!(bt_file_meta(None, FileKind::Pdf), "Documento PDF");
+        assert_eq!(
+            [BT_SAVES_IN, BT_DOWNLOADS, BT_PUSH_REJECT, BT_PUSH_ACCEPT],
+            ["Se guarda en", "Descargas", "Rechazar", "Aceptar"]
+        );
+        assert_eq!(bt_withdrawn("Pixel 8"), "Pixel 8 lo cancel\u{f3}");
+        assert_eq!(BT_TRANSFER_CANCEL, "Cancelar");
+        assert_eq!(BT_RECEIVED_TITLE, "Archivo recibido");
+        assert_eq!(
+            bt_received_body("foto.jpg", 3_200_000),
+            "foto.jpg \u{b7} 3,2 MB, en Descargas"
+        );
+        assert_eq!(
+            [BT_OPEN_FILE, BT_SHOW_IN_FOLDER],
+            ["Abrir", "Mostrar en la carpeta"]
+        );
+        assert_eq!(
+            bt_not_received_title("foto.jpg"),
+            "No se recibi\u{f3} foto.jpg"
+        );
+        assert_eq!(
+            bt_not_received_body("Pixel 8"),
+            "Pixel 8 cancel\u{f3} el env\u{ed}o."
+        );
+        assert_eq!(
+            bt_not_received_body(""),
+            "El env\u{ed}o se interrumpi\u{f3}."
         );
     }
 }

@@ -35,13 +35,20 @@
 //! (`Confirm`, `Passkey`, `Pin`). Leaving a pairing step by its cancel
 //! control, Escape or the back control is one answer, [`StepAsk::Back`]: the
 //! Island withdraws the request when it leaves such a step. A step whose
-//! device is gone from the list is not drawn.
+//! device is gone from the list is not drawn (an incoming file's is: its
+//! sender need not be listed).
+//!
+//! Authorization, service and incoming file (`Authorize`, `Service`, `Push`)
+//! are consent steps: the focus starts on the negative control and leaving
+//! one says no. `Withdrawn` is the line a step ends in when the device
+//! cancels.
 
 use celestina_app::{
     controls::{button, secret_text_field_of, text_field_of, ButtonKind},
     ViewCx,
 };
 use celestina_paint::{Role, Theme, Weight};
+use celestina_shell::bluetooth_files::{FileKind, ServiceName};
 use celestina_shell::connectivity::{
     validate, Action, BtAddress, BtIcon, BtRow, NetKind, NetRow, NetSection, NetSecurity, NetState,
     RowId,
@@ -58,11 +65,29 @@ use crate::{
     connectivity::{
         pairing::pin_is_sound,
         state::{ConnectivityState, RowStatus},
-        HiddenName,
+        AskAgent, HiddenName, PushAsk,
     },
     copy,
-    island::view::{centred, text_style},
+    island::{
+        state::PAGE_SIZE,
+        view::{centred, text_style},
+    },
 };
+
+/// The widest a sentence of a step gets before it wraps: the sheet's content
+/// less the step's own side padding.
+const WRAP_W: f32 = PAGE_SIZE.0 - 64.0;
+/// The tile of a file's row and its glyph.
+const FILE_TILE: f32 = 36.0;
+const FILE_GLYPH: f32 = 18.0;
+/// The file row's inner padding and the gap between its tile and its text,
+/// logical px (the approved preview's 10 / 12 / 12).
+const FILE_PAD_Y: f32 = 10.0;
+const FILE_PAD_X: f32 = 12.0;
+const FILE_GAP: f32 = 12.0;
+/// The wrap width of a file's name: what is left of [`WRAP_W`] beside the
+/// tile.
+const FILE_NAME_W: f32 = WRAP_W - 2.0 * FILE_PAD_X - FILE_TILE - FILE_GAP;
 
 /// A line of the detail step: label left, value right.
 const KV_H: f32 = 28.0;
@@ -86,6 +111,19 @@ pub enum SheetStep {
     Pin(BtAddress),
     /// The card of a device: paired or in range.
     DeviceDetail(BtAddress),
+    /// An unpaired device asks to pair with no code.
+    Authorize(BtAddress),
+    /// An unpaired device asks to use a service.
+    Service {
+        device: BtAddress,
+        service: ServiceName,
+        uuid: String,
+    },
+    /// A device sends a file.
+    Push(PushAsk),
+    /// The device withdrew what the step asked: the step's `title` and a
+    /// line that says so, for a moment. Nothing waits on it.
+    Withdrawn { title: String, alias: String },
 }
 
 impl SheetStep {
@@ -94,7 +132,14 @@ impl SheetStep {
     pub fn is_bluetooth(&self) -> bool {
         matches!(
             self,
-            Self::Confirm { .. } | Self::Passkey { .. } | Self::Pin(_) | Self::DeviceDetail(_)
+            Self::Confirm { .. }
+                | Self::Passkey { .. }
+                | Self::Pin(_)
+                | Self::DeviceDetail(_)
+                | Self::Authorize(_)
+                | Self::Service { .. }
+                | Self::Push(_)
+                | Self::Withdrawn { .. }
         )
     }
 
@@ -105,8 +150,20 @@ impl SheetStep {
             Self::Confirm { device, .. }
             | Self::Passkey { device, .. }
             | Self::Pin(device)
-            | Self::DeviceDetail(device) => Some(device),
+            | Self::DeviceDetail(device)
+            | Self::Authorize(device)
+            | Self::Service { device, .. } => Some(device),
+            Self::Push(push) => Some(&push.device),
             _ => None,
+        }
+    }
+
+    /// The agent whose question the step would show.
+    #[must_use]
+    pub fn agent(&self) -> AskAgent {
+        match self {
+            Self::Push(_) => AskAgent::Files,
+            _ => AskAgent::Pairing,
         }
     }
 
@@ -364,6 +421,10 @@ pub enum StepAsk {
     Yes,
     /// The code does not match.
     No,
+    /// Take the file.
+    Accept,
+    /// Refuse the file.
+    Reject,
 }
 
 /// The back control of the sheet's subtitle.
@@ -428,6 +489,11 @@ impl StepModel<'_> {
             SheetStep::NetDetail(_) => self.detail.order(),
             SheetStep::DeviceDetail(_) => self.device.order(),
             SheetStep::Confirm { .. } => vec![StepFocus::Primary, StepFocus::Secondary],
+            // Consent is never the default: the negative control is first.
+            SheetStep::Authorize(_) | SheetStep::Service { .. } | SheetStep::Push(_) => {
+                vec![StepFocus::Secondary, StepFocus::Primary]
+            }
+            SheetStep::Withdrawn { .. } => Vec::new(),
             SheetStep::Passkey { .. } => vec![StepFocus::Secondary],
             SheetStep::Pin(_) => [
                 Some(StepFocus::Field(0)),
@@ -494,10 +560,35 @@ pub fn title(state: &ConnectivityState, step: &SheetStep) -> Option<String> {
         SheetStep::DeviceDetail(device) => Some(alias_of(device_row(state, device)?)),
         SheetStep::Confirm { device, .. }
         | SheetStep::Passkey { device, .. }
-        | SheetStep::Pin(device) => {
+        | SheetStep::Pin(device)
+        | SheetStep::Authorize(device) => {
             Some(copy::bt_pair_title(&alias_of(device_row(state, device)?)))
         }
+        SheetStep::Service { device, .. } => Some(copy::bt_service_title(&alias_of(device_row(
+            state, device,
+        )?))),
+        // The sender of a file need not be a listed device.
+        SheetStep::Push(push) => Some(copy::bt_push_title(&push.alias)),
+        SheetStep::Withdrawn { title, .. } => Some(title.clone()),
     }
+}
+
+/// The step that tells the person the device withdrew `step`'s request: its
+/// title and who withdrew it. `None` for a step nothing waits on.
+#[must_use]
+pub fn withdrawn_of(state: &ConnectivityState, step: &SheetStep) -> Option<SheetStep> {
+    let alias = match step {
+        SheetStep::Push(push) => push.alias.clone(),
+        SheetStep::Confirm { device, .. }
+        | SheetStep::Pin(device)
+        | SheetStep::Authorize(device)
+        | SheetStep::Service { device, .. } => alias_of(device_row(state, device)?),
+        _ => return None,
+    };
+    Some(SheetStep::Withdrawn {
+        title: title(state, step)?,
+        alias,
+    })
 }
 
 /// The device `address` of the Bluetooth list, when it is still there.
@@ -563,6 +654,29 @@ pub fn ask_for(model: &StepModel<'_>, key: Key) -> Option<StepAsk> {
                 None
             }
         }
+        SheetStep::Authorize(_) | SheetStep::Service { .. } => {
+            if key == back_key() {
+                Some(StepAsk::Back)
+            } else if key == primary_key() {
+                Some(StepAsk::Yes)
+            } else if key == secondary_key() {
+                Some(StepAsk::No)
+            } else {
+                None
+            }
+        }
+        SheetStep::Push(_) => {
+            if key == back_key() {
+                Some(StepAsk::Back)
+            } else if key == primary_key() {
+                Some(StepAsk::Accept)
+            } else if key == secondary_key() {
+                Some(StepAsk::Reject)
+            } else {
+                None
+            }
+        }
+        SheetStep::Withdrawn { .. } => (key == back_key()).then_some(StepAsk::Back),
         SheetStep::Passkey { .. } | SheetStep::Pin(_) => {
             if key == back_key() || key == secondary_key() {
                 Some(StepAsk::Back)
@@ -653,6 +767,20 @@ pub fn view_with(
                 DeviceParts::of(state, model.step),
             ))
         }
+        SheetStep::Authorize(device) => {
+            device_row(state, device)?;
+            Some(authorize(theme, controls))
+        }
+        SheetStep::Service {
+            device,
+            service,
+            uuid,
+        } => {
+            device_row(state, device)?;
+            Some(service_step(theme, controls, *service, uuid))
+        }
+        SheetStep::Push(push) => Some(push_step(theme, controls, push)),
+        SheetStep::Withdrawn { alias, .. } => Some(withdrawn(theme, alias)),
         SheetStep::Password { .. } | SheetStep::Hidden | SheetStep::NetDetail(_) => {
             network_view(theme, controls, state, model)
         }
@@ -1068,4 +1196,176 @@ fn device_card(theme: &Theme, controls: &ViewCx<'_>, row: &BtRow, parts: DeviceP
     view::col(Key::named("step"))
         .child(lines)
         .child(ask(theme).child(buttons(theme, forget, primary.into_iter().collect())))
+}
+
+/// A sentence of a step, wrapped at the step's width.
+fn body_text(theme: &Theme, key: &str, text: &str) -> View {
+    prompt(theme, key, text).max_width(WRAP_W)
+}
+
+/// The two buttons of a consent step: the negative one (with the focus
+/// first, see [`StepModel::order`]) and the positive one.
+fn consent_buttons(theme: &Theme, controls: &ViewCx<'_>, no: &str, yes: &str) -> View {
+    let no = button(secondary_key(), no, ButtonKind::Cancel, true, controls);
+    let yes = button(primary_key(), yes, ButtonKind::Main, true, controls);
+    buttons(theme, None, vec![no, yes])
+}
+
+fn authorize(theme: &Theme, controls: &ViewCx<'_>) -> View {
+    let ask = ask(theme)
+        .child(body_text(theme, "step-prompt", copy::BT_AUTHORIZE_BODY))
+        .child(consent_buttons(
+            theme,
+            controls,
+            copy::BT_DENY,
+            copy::STEP_PAIR,
+        ));
+    view::col(Key::named("step")).child(ask)
+}
+
+fn service_step(theme: &Theme, controls: &ViewCx<'_>, service: ServiceName, uuid: &str) -> View {
+    let mut uuid_value = centred(view::row(Key::named("step-kv:uuid")))
+        .height(KV_H)
+        .padding_xy(theme.spacing.md, 0.0)
+        .gap(theme.spacing.md);
+    uuid_value.style.justify_content = JustifyContent::SPACE_BETWEEN;
+    let uuid_row = uuid_value
+        .child(view::text(
+            Key::named("step-kv-label:uuid"),
+            copy::BT_UUID_LABEL,
+            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextLo),
+        ))
+        .child(
+            view::text(
+                Key::named("step-kv-value:uuid"),
+                uuid,
+                text_style(
+                    theme.type_scale.caption,
+                    Weight::Regular,
+                    true,
+                    Role::TextHi,
+                ),
+            )
+            .max_width(WRAP_W - 120.0),
+        );
+    let lines = view::col(Key::named("step-head"))
+        .child(kv(
+            theme,
+            "service",
+            copy::BT_SERVICE_LABEL,
+            copy::bt_service_name(service),
+            Role::TextHi,
+        ))
+        .child(kv(
+            theme,
+            "state",
+            copy::STEP_DETAIL_STATE,
+            copy::BT_UNPAIRED,
+            Role::Warning,
+        ))
+        .child(uuid_row);
+    view::col(Key::named("step"))
+        .child(lines)
+        .child(ask(theme).child(consent_buttons(
+            theme,
+            controls,
+            copy::BT_DENY,
+            copy::BT_ALLOW_ONCE,
+        )))
+}
+
+/// The glyph of a file's kind.
+fn file_glyph(kind: FileKind) -> &'static str {
+    match kind {
+        FileKind::Image => "file-image",
+        FileKind::Video => "file-video-camera",
+        FileKind::Audio => "file-music",
+        FileKind::Pdf | FileKind::Text => "file-text",
+        FileKind::Other => "file",
+    }
+}
+
+/// The file's row: its glyph in a tile, its name (wrapped, never cut) and
+/// "size · kind".
+fn file_row(theme: &Theme, push: &PushAsk) -> View {
+    let mut tile = centred(view::row(Key::named("step-file-tile")))
+        .size(FILE_TILE, FILE_TILE)
+        .radius(theme.radius_md)
+        .fill(Role::AccentSoft);
+    tile.style.justify_content = JustifyContent::CENTER;
+    let tile = tile.child(
+        view::icon(
+            Key::named("step-file-icon"),
+            file_glyph(push.kind),
+            FILE_GLYPH,
+        )
+        .tint(Role::AccentLink),
+    );
+    let text = view::col(Key::named("step-file-text"))
+        .gap(2.0)
+        .child(
+            view::text(
+                Key::named("step-file-name"),
+                &push.name,
+                text_style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi),
+            )
+            .max_width(FILE_NAME_W),
+        )
+        .child(view::text(
+            Key::named("step-file-meta"),
+            &copy::bt_file_meta(push.size, push.kind),
+            text_style(
+                theme.type_scale.caption,
+                Weight::Regular,
+                false,
+                Role::TextLo,
+            ),
+        ));
+    centred(view::row(Key::named("step-file")))
+        .padding_xy(FILE_PAD_X, FILE_PAD_Y)
+        .gap(FILE_GAP)
+        .radius(theme.radius_md)
+        .fill(Role::Card)
+        .child(tile)
+        .child(text)
+}
+
+fn push_step(theme: &Theme, controls: &ViewCx<'_>, push: &PushAsk) -> View {
+    let lines = view::col(Key::named("step-head"))
+        .child(
+            view::col(Key::named("step-file-room"))
+                .padding_xy(theme.spacing.xs, theme.spacing.xs)
+                .child(file_row(theme, push)),
+        )
+        .child(kv(
+            theme,
+            "saves-in",
+            copy::BT_SAVES_IN,
+            copy::BT_DOWNLOADS,
+            Role::TextHi,
+        ));
+    view::col(Key::named("step"))
+        .child(lines)
+        .child(ask(theme).child(consent_buttons(
+            theme,
+            controls,
+            copy::BT_PUSH_REJECT,
+            copy::BT_PUSH_ACCEPT,
+        )))
+}
+
+/// The line a withdrawn step ends in.
+fn withdrawn(theme: &Theme, alias: &str) -> View {
+    let line = centred(view::row(Key::named("step-withdrawn")))
+        .padding_xy(theme.spacing.md, theme.spacing.md)
+        .gap(theme.spacing.sm)
+        .child(
+            view::icon(Key::named("step-withdrawn-icon"), "circle-alert", 16.0).tint(Role::Warning),
+        )
+        .child(view::text(
+            Key::named("step-withdrawn-text"),
+            &copy::bt_withdrawn(alias),
+            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextLo),
+        ));
+    view::col(Key::named("step")).child(line)
 }

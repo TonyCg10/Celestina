@@ -31,8 +31,8 @@ Cuprita follows the template of [Rust applications](../docs/standards/architectu
   `celestina-settings`' writers.
 - Privilege: Cuprita never runs as root and never keeps a secret. A Wi-Fi
   password is passed inside the activation call to NetworkManager and dropped
-  (it travels in a buffer wiped on drop); a Bluetooth code goes straight to
-  BlueZ through the pairing agent; polkit prompts in its own window.
+  (it travels in a buffer wiped on drop); a Bluetooth code never reaches
+  Cuprita, the shell's agent asks for it; polkit prompts in its own window.
 - The Qt shell (`celestina-qt/`, `celestina-shell-core`) was removed from the
   tree (AGENTS.md "Halted projects"); do not recover or reuse its code from
   the Git history, however similar. Cuprita has no tray, indicator or daemon.

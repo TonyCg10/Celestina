@@ -25,7 +25,7 @@ use celestina_shell::connectivity::{
     NetSection, ProfileName, ProfileSection, Refusal, Resolution, RowId, Service, MAX_PENDING,
 };
 
-use super::{power::PowerEvent, ConnectivityEvent};
+use super::{power::PowerEvent, ConnectivityEvent, TransferState};
 
 /// What a row shows about the request that targets it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +69,9 @@ pub struct ConnectivityState {
     editors_missing: Vec<Editor>,
     /// The pairing agent could not be started.
     pairing_unavailable: bool,
+    /// The file that is arriving: the Island's capsule and the Bluetooth
+    /// page's transfer row read it.
+    transfer: Option<TransferState>,
     /// Devices whose pairing the person cancelled and whose failure has not
     /// come yet: the failure that follows is the cancel's own, and its row
     /// shows no note. At most [`MAX_CANCELLED`], oldest first.
@@ -214,6 +217,14 @@ impl ConnectivityState {
             ConnectivityEvent::Power(event) => self.apply_power(event),
             // What a pairing asks is a step of the sheet, and the Island's.
             ConnectivityEvent::Pairing(_) => false,
+            ConnectivityEvent::Transfer(transfer) => {
+                replace_value(&mut self.transfer, Some(transfer.clone()))
+            }
+            // The notices of an end are the app's; the capsule goes.
+            ConnectivityEvent::TransferDone { .. } | ConnectivityEvent::TransferFailed { .. } => {
+                replace_value(&mut self.transfer, None)
+            }
+            ConnectivityEvent::ObexUnavailable => false,
             ConnectivityEvent::PairingUnavailable => {
                 !std::mem::replace(&mut self.pairing_unavailable, true)
             }
@@ -383,6 +394,12 @@ impl ConnectivityState {
         self.status(|e| matches!(e, Expected::Profile(held) if held == name))
     }
 
+    /// The file that is arriving, while one is.
+    #[must_use]
+    pub fn transfer(&self) -> Option<&TransferState> {
+        self.transfer.as_ref()
+    }
+
     /// Whether the pairing agent could not be started: a device cannot be
     /// paired from the shell.
     #[must_use]
@@ -479,6 +496,15 @@ fn replace<T: PartialEq>(slot: &mut Option<Service<T>>, new: Service<T>) -> bool
         return false;
     }
     *slot = Some(new);
+    true
+}
+
+/// Puts `new` in `slot`; whether that changed it.
+fn replace_value<T: PartialEq>(slot: &mut Option<T>, new: Option<T>) -> bool {
+    if *slot == new {
+        return false;
+    }
+    *slot = new;
     true
 }
 
@@ -718,7 +744,7 @@ mod tests {
         assert!(!state.pairing_unavailable());
         // A question is the sheet's step, not a state of the rows.
         assert!(!state.apply(&ConnectivityEvent::Pairing(
-            crate::connectivity::PairingAsk::Withdrawn
+            crate::connectivity::PairingAsk::Withdrawn(crate::connectivity::AskAgent::Pairing)
         )));
         assert!(!state.pairing_unavailable());
 

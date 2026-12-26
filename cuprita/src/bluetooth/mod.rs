@@ -1,29 +1,18 @@
 //! The Bluetooth section (plan CUP-4, unit R3): the adapter switch, the
 //! search, the devices with their connect and disconnect buttons and their
-//! menu, and the pairing agent's dialog. The domain is `cuprita-core`'s
-//! `Bluetooth` trait and its agent state machine; the calls run on the
-//! section's own worker (`worker`), which answers each batch of commands
-//! with a fresh read.
-//!
-//! The pairing agent asks through the window's modal (`pairing`): one request
-//! at a time, answered once, and a PIN lives in a wiping field from the first
-//! key to the answer. Nothing here prints a request, a device's code or a
-//! PIN.
+//! menu. The domain is `cuprita-core`'s `Bluetooth` trait; the calls run on
+//! the section's own worker (`worker`), which answers each batch of commands
+//! with a fresh read. This window registers no pairing agent: a pairing
+//! started here reaches the shell's agent, and its code shows in the shell's
+//! sheet while the device's row says it is pairing.
 
 use std::{
-    sync::{
-        mpsc::{channel, Sender},
-        Arc, Mutex, PoisonError,
-    },
-    thread,
+    sync::mpsc::{channel, Sender},
     time::{Duration, Instant},
 };
 
-use celestina_app::{
-    Key, MenuItem, MenuItemKind, Notice, NoticeKind, SecretInput, UiEvent, View, ViewCx,
-};
+use celestina_app::{Key, MenuItem, MenuItemKind, Notice, NoticeKind, UiEvent, View, ViewCx};
 use cuprita_core::{
-    agent::{AgentAnswer, AgentRequest},
     error::BluetoothError,
     model::{BluetoothDevice, BluetoothSnapshot},
 };
@@ -36,16 +25,14 @@ use crate::{
     worker::{Start, Workers},
 };
 
-pub mod pairing;
 mod view;
 pub mod worker;
 
 #[cfg(test)]
 mod tests;
 
-use pairing::{Pairing, Press};
 pub use worker::Msg;
-use worker::{Canceller, Change, Command, Engine, Port, Request, Wiring};
+use worker::{Change, Command, Engine, Wiring};
 
 /// The key of the adapter's switch.
 pub fn power_key() -> Key {
@@ -232,10 +219,7 @@ impl State {
                 }
                 None
             }
-            Msg::PairEnded { .. }
-            | Msg::Forgotten { .. }
-            | Msg::Agent { .. }
-            | Msg::CancelDone { .. } => None,
+            Msg::PairEnded { .. } | Msg::Forgotten { .. } => None,
         }
     }
 
@@ -372,16 +356,9 @@ pub struct Page {
     workers: Workers,
     link: Option<Link>,
     menu: Option<OpenMenu>,
-    pairing: Pairing,
-    /// Where the answers to the agent go.
-    port: Port,
-    cancel: Canceller,
     /// The node with the keyboard focus inside the device card, as the last
     /// frame saw it: what Menu and Shift+F10 act on.
     focus: Option<Key>,
-    /// The addresses paired when a passkey was shown: told apart from the
-    /// device that is paired meanwhile.
-    paired_at_ask: Vec<String>,
 }
 
 impl Page {
@@ -393,23 +370,17 @@ impl Page {
             workers,
             link: None,
             menu: None,
-            pairing: Pairing::new(),
-            port: Port::new(),
-            cancel: worker::canceller(mode),
             focus: None,
-            paired_at_ask: Vec::new(),
         }
     }
 
     /// A page over a worker the caller runs (the tests'): `link` is its
-    /// command channel, `epoch` the worker's as `Engine::new` was given it
-    /// and `port` the one the engine's wiring holds.
-    pub fn linked(link: Link, epoch: u64, port: Port, cancel: Canceller) -> Page {
+    /// command channel and `epoch` the worker's as `Engine::new` was given
+    /// it.
+    pub fn linked(link: Link, epoch: u64) -> Page {
         let mut page = Page::new(Mode::Fake, Workers::new());
         page.state.epoch = epoch;
         page.link = Some(link);
-        page.port = port;
-        page.cancel = cancel;
         page
     }
 
@@ -417,61 +388,17 @@ impl Page {
         &self.state
     }
 
-    /// The pairing dialog's model.
-    pub fn pairing(&self) -> &Pairing {
-        &self.pairing
-    }
-
     /// Starts the worker; the page shows its error if it cannot.
     fn start(&mut self) {
         let (commands, inbox) = channel();
         let epoch = self.state.restart();
-        // The dialog of the old worker's agent is over.
-        self.pairing_over();
         let connect = worker::connector(self.mode);
         let parts = worker::rebuilder(self.mode);
         let wake = commands.clone();
-        let port = self.port.clone();
-        let started = self.workers.serve_checked(move |delivery| {
-            // Shared with the agent's forwarder, which posts from its own
-            // thread.
-            let delivery = Arc::new(Mutex::new(delivery));
-            let post = move |msg: Msg| {
-                let deliver = delivery.lock().unwrap_or_else(PoisonError::into_inner);
-                deliver(Message::Section(SectionMessage::Bluetooth(msg)))
-            };
-            let post = Arc::new(post);
-            let (requests, asked) = channel();
-            let wiring = Wiring {
-                wake,
-                requests,
-                port: port.clone(),
-            };
-            let mut engine = Engine::new(connect, wiring, epoch).rebuilding_with(parts);
-            let forwarded = {
-                let post = Arc::clone(&post);
-                thread::Builder::new()
-                    .name("cuprita-bt-agent".to_owned())
-                    .spawn(move || {
-                        worker::forward(
-                            &asked,
-                            |request| {
-                                post(Msg::Agent {
-                                    epoch,
-                                    request: Request(request),
-                                })
-                            },
-                            &port,
-                        );
-                    })
-            };
-            if forwarded.is_err() {
-                eprintln!("cuprita: bluetooth agent thread: could not start");
-                post(Msg::Lost { epoch });
-                return;
-            }
+        let started = self.workers.serve(move |post| {
+            let mut engine = Engine::new(connect, Wiring { wake }, epoch).rebuilding_with(parts);
             worker::serve(&mut engine, &inbox, |msg| {
-                post(msg);
+                post(Message::Section(SectionMessage::Bluetooth(msg)));
             });
         });
         match started {
@@ -511,8 +438,6 @@ impl Page {
     /// The error state's button: connect again and read.
     fn retry(&mut self) {
         self.state.wait();
-        // The old connection, and its agent, go with the retry.
-        self.pairing_over();
         if self
             .link
             .as_ref()
@@ -642,9 +567,6 @@ impl Page {
 
     /// Menu or Shift+F10: the menu of the device that has the focus.
     pub fn context_menu(&mut self) -> Reaction {
-        if self.pairing.is_open() {
-            return Reaction::No;
-        }
         let Some(device) = self.focus.and_then(|key| self.device_of(key)) else {
             return Reaction::No;
         };
@@ -657,125 +579,13 @@ impl Page {
         self.open_device_menu(&device.address, anchor)
     }
 
-    // The pairing dialog.
-
-    /// The agent asked something. A new Pin or Confirm replaces the dialog on
-    /// screen: BlueZ's agent waits on the newest, and an answer typed for the
-    /// old dialog would reach it, so the old one closes. A shown passkey
-    /// waits on nothing (core says it without claiming the agent), so it
-    /// never closes a dialog that still waits for an answer; it is ignored
-    /// then, and shown otherwise.
-    fn agent_asks(&mut self, request: AgentRequest) {
-        let blocks_now = matches!(
-            self.pairing.pending(),
-            Some(AgentRequest::Pin { .. } | AgentRequest::Confirm { .. })
-        );
-        match request {
-            AgentRequest::Pin { .. } | AgentRequest::Confirm { .. } => {
-                if self.pairing.is_open() {
-                    self.pairing_over();
-                }
-            }
-            AgentRequest::DisplayPasskey { .. } => {
-                if blocks_now {
-                    return;
-                }
-                if self.pairing.is_open() {
-                    self.pairing_over();
-                }
-                self.paired_at_ask = self.paired_addresses();
-            }
-            AgentRequest::Cancel => {}
-        }
-        if self.pairing.request(request).is_err() {
-            eprintln!("cuprita: bluetooth: a pairing request could not be taken");
-        }
-    }
-
-    fn paired_addresses(&self) -> Vec<String> {
-        self.state
-            .devices()
-            .into_iter()
-            .filter(|d| d.paired)
-            .map(|d| d.address)
-            .collect()
-    }
-
-    /// The dialog has nothing to talk to once the section shows an error: it
-    /// closes, and its PIN with it. A request that arrives during the first
-    /// read stays: BlueZ waits on it.
-    fn close_dialog_without_session(&mut self) {
-        if self.pairing.is_open() && self.state.error().is_some() {
-            self.pairing_over();
-        }
-    }
-
-    /// The dialog is over with nothing to answer: the pairing ended, or the
-    /// worker changed.
-    fn pairing_over(&mut self) {
-        // `Cancel` withdraws what is on screen and wipes the PIN.
-        let _ = self.pairing.request(AgentRequest::Cancel);
-    }
-
-    /// Answers the request on screen. A shown passkey waits on nothing, so
-    /// leaving it abandons the pairing itself; the rest go to the agent,
-    /// once.
-    fn answer(&mut self, answer: Option<(AgentRequest, AgentAnswer)>) -> Reaction {
-        let Some((request, answer)) = answer else {
-            return Reaction::No;
-        };
-        match request {
-            AgentRequest::DisplayPasskey { device, .. } => self.abandon(&device),
-            _ => {
-                if !self.port.answer(answer) {
-                    eprintln!("cuprita: bluetooth: no agent heard the answer");
-                }
-            }
-        }
-        Reaction::Yes
-    }
-
-    /// Abandons the pairing with the device called `name`: the one pairing
-    /// from here, else the unpaired device of that name.
-    fn abandon(&mut self, name: &str) {
-        let address = self.state.pairing.clone().or_else(|| {
-            self.state
-                .devices()
-                .into_iter()
-                .find(|d| !d.paired && d.name == name)
-                .map(|d| d.address)
-        });
-        let Some(address) = address else {
-            eprintln!("cuprita: bluetooth: no device to stop pairing with");
-            return;
-        };
-        let cancel = self.cancel;
-        let epoch = self.state.epoch;
-        let started = self.workers.spawn(
-            move || (epoch, cancel(&address)),
-            |(epoch, result)| {
-                Message::Section(SectionMessage::Bluetooth(Msg::CancelDone { epoch, result }))
-            },
-        );
-        if !matches!(started, Ok(Start::Running)) {
-            eprintln!("cuprita: bluetooth: the pairing could not be abandoned");
-        }
-    }
-
-    /// The person left the dialog (Escape, or a way out): cancelled.
-    pub fn dismiss_dialog(&mut self) -> Reaction {
-        let answer = self.pairing.answer(AgentAnswer::Cancelled);
-        self.answer(answer)
-    }
-
-    /// A click, an activation or a key on the page or its dialog.
+    /// A click or an activation on the page.
     pub fn handle(&mut self, ev: &UiEvent) -> Reaction {
         match ev {
-            UiEvent::Escape if self.pairing.is_open() => self.dismiss_dialog(),
             // Enter or Space on a focused row does what its button does; a
             // click on the row's blank part does nothing, so a stray click
             // never disconnects a device.
-            UiEvent::Activate(key) if !self.pairing.is_open() => {
+            UiEvent::Activate(key) => {
                 match self.device_of(*key).filter(|d| row_key(&d.address) == *key) {
                     Some(device) => {
                         self.primary(&device.address);
@@ -784,15 +594,12 @@ impl Page {
                     None => self.pressed(*key),
                 }
             }
-            UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(*key),
+            UiEvent::Click(key) => self.pressed(*key),
             _ => Reaction::No,
         }
     }
 
     fn pressed(&mut self, key: Key) -> Reaction {
-        if self.pairing.is_open() {
-            return self.dialog_pressed(key);
-        }
         if key == power_key() {
             self.toggle_power();
             return Reaction::Yes;
@@ -817,28 +624,6 @@ impl Page {
         Reaction::No
     }
 
-    fn dialog_pressed(&mut self, key: Key) -> Reaction {
-        if key == pairing::pin_key() {
-            // Enter in the field.
-            let answer = if self.pairing.pin_ready() {
-                self.pairing.submit_pin()
-            } else {
-                None
-            };
-            return self.answer(answer);
-        }
-        let answer = match pairing::press_of(key) {
-            Some(Press::Confirm) => self.pairing.answer(AgentAnswer::Confirmed),
-            Some(Press::Reject) => self.pairing.answer(AgentAnswer::Rejected),
-            // The button is disabled until there is something to send.
-            Some(Press::Accept) if !self.pairing.pin_ready() => return Reaction::No,
-            Some(Press::Accept) => self.pairing.submit_pin(),
-            Some(Press::Cancel) => self.pairing.answer(AgentAnswer::Cancelled),
-            None => return Reaction::No,
-        };
-        self.answer(answer)
-    }
-
     /// Item `index` of the menu on `anchor` was chosen.
     pub fn picked(&mut self, anchor: Key, index: usize) {
         let Some(menu) = self.menu.take_if(|menu| menu.anchor == anchor) else {
@@ -860,27 +645,6 @@ impl Page {
             Some(Pick::Disconnect(address)) => self.disconnect(&address),
             Some(Pick::Forget(address)) => self.forget(&address),
             None => {}
-        }
-    }
-
-    /// A shown passkey is over once its device is paired: a device that
-    /// started the pairing has no command of ours that ends. The device is
-    /// the one pairing from here, else one of that name that was not paired
-    /// when the passkey was shown (two devices may share an alias).
-    fn close_shown_passkey_if_paired(&mut self) {
-        let shown = match self.pairing.pending() {
-            Some(AgentRequest::DisplayPasskey { device, .. }) => device.clone(),
-            _ => return,
-        };
-        let done =
-            match self.state.pairing.clone() {
-                Some(address) => self.state.device(&address).is_some_and(|d| d.paired),
-                None => self.state.devices().iter().any(|d| {
-                    d.paired && d.name == shown && !self.paired_at_ask.contains(&d.address)
-                }),
-            };
-        if done {
-            self.pairing_over();
         }
     }
 
@@ -912,16 +676,9 @@ impl SectionView for Page {
         };
         let watching = self.state.watch.clone();
         let notice = match msg {
-            Msg::Agent { epoch, request } => {
-                if epoch == self.state.epoch {
-                    self.agent_asks(request.0);
-                }
-                None
-            }
             Msg::PairEnded { epoch, address } => {
                 if epoch == self.state.epoch && self.state.pairing.as_deref() == Some(&address) {
                     self.state.pairing = None;
-                    self.pairing_over();
                 }
                 None
             }
@@ -930,16 +687,10 @@ impl SectionView for Page {
                 text: copy::forgotten(&name),
                 kind: NoticeKind::Info,
             }),
-            Msg::CancelDone { epoch, result } => match result {
-                Err(error) if epoch == self.state.epoch => Page::failure(&error),
-                _ => None,
-            },
-            other => {
-                let failed = self.state.apply(other);
-                self.close_dialog_without_session();
-                self.close_shown_passkey_if_paired();
-                failed.and_then(|error| Page::failure(&error))
-            }
+            other => self
+                .state
+                .apply(other)
+                .and_then(|error| Page::failure(&error)),
         };
         if self.state.watch != watching {
             if let Some(why) = &self.state.watch {
@@ -971,29 +722,11 @@ impl SectionView for Page {
     }
 
     fn tick(&mut self, now: Instant) -> bool {
-        let waiting = self.state.expire(now);
-        self.close_dialog_without_session();
-        waiting
+        self.state.expire(now)
     }
 
     fn status(&self) -> Option<String> {
         self.state.status()
-    }
-
-    fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
-        self.pairing.view(cx)
-    }
-
-    fn modal_open(&self) -> bool {
-        self.pairing.is_open()
-    }
-
-    fn dismiss_modal(&mut self) -> Reaction {
-        self.dismiss_dialog()
-    }
-
-    fn secret(&mut self, key: Key) -> Option<&mut SecretInput> {
-        (key == pairing::pin_key() && self.pairing.is_open()).then(|| self.pairing.secret())
     }
 
     fn focus_scope(&self) -> Option<Key> {

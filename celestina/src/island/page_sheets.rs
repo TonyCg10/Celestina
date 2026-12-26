@@ -7,7 +7,7 @@
 //! them. Both read one [`PageCx`], and what a node of either does is
 //! [`Island::page_action`]: the page's, whichever container shows it.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use celestina_app::{ControlSurface, SurfaceLook, ViewCx};
 use celestina_paint::Role;
@@ -25,7 +25,7 @@ use super::{
     view, Island, IslandAction, Measure, PageCx, XKB_KEY_DELETE, XKB_KEY_KP_DELETE,
 };
 use crate::{
-    connectivity::{state::RowStatus, PairingAnswer, PairingAsk},
+    connectivity::{state::RowStatus, AskAgent, PairingAnswer, PairingAsk},
     copy,
     island::pages::{
         activity, bluetooth as bluetooth_page, clock as clock_page, media as media_page,
@@ -36,6 +36,11 @@ use crate::{
     providers::notifications::NotificationsCommand,
     sheet::PageBody,
 };
+
+/// How long the line of a withdrawn step stays before the list returns.
+const WITHDRAWN_FOR: Duration = Duration::from_millis(1500);
+/// Half a period of the Bluetooth piece's pulse while a question is parked.
+const PULSE_HALF: Duration = Duration::from_millis(700);
 
 /// The Up and Down arrows, which move the place picker's choice.
 const XKB_KEY_UP: u32 = 0xff52;
@@ -583,6 +588,12 @@ impl Island {
         if let Some(handled) = self.step_activate(page, key) {
             return handled;
         }
+        if page == PageId::BLUETOOTH
+            && key == bluetooth_page::cancel_key()
+            && self.connectivity.transfer().is_some()
+        {
+            return Some(IslandAction::CancelTransfer);
+        }
         if let Some(step) = clock_page::month_step(key) {
             let offset = step.apply(self.month_offset);
             if offset != self.month_offset {
@@ -705,6 +716,7 @@ impl Island {
         let Some(mut open) = self.step.take() else {
             return false;
         };
+        self.withdrawn_until = None;
         // A pairing question left with no answer is cancelled, once: the
         // answer waits in the outbox for the app.
         if !open.is_settled() {
@@ -836,7 +848,15 @@ impl Island {
     fn run_ask(&mut self, ask: StepAsk) -> Option<IslandAction> {
         let action = match ask {
             StepAsk::Back => {
-                self.step_back();
+                // The line of a withdrawn step has no row to go back to.
+                if matches!(
+                    self.step.as_ref().map(StepState::step),
+                    Some(SheetStep::Withdrawn { .. })
+                ) {
+                    self.leave_step();
+                } else {
+                    self.step_back();
+                }
                 return None;
             }
             StepAsk::Submit => {
@@ -863,6 +883,8 @@ impl Island {
             StepAsk::ForgetDevice(device) => Action::ForgetDevice(device),
             StepAsk::Yes => return self.answer_pairing(PairingAnswer::Yes),
             StepAsk::No => return self.answer_pairing(PairingAnswer::No),
+            StepAsk::Accept => return self.answer_push(true),
+            StepAsk::Reject => return self.answer_push(false),
         };
         self.step_back();
         Some(IslandAction::Connectivity(action))
@@ -876,6 +898,19 @@ impl Island {
         open.settle();
         self.step_back();
         Some(IslandAction::Pairing { device, answer })
+    }
+
+    /// Answers the incoming file that is open: the step is settled and the
+    /// list is shown again.
+    fn answer_push(&mut self, accept: bool) -> Option<IslandAction> {
+        let open = self.step.as_mut()?;
+        let SheetStep::Push(push) = open.step() else {
+            return None;
+        };
+        let device = push.device.clone();
+        open.settle();
+        self.step_back();
+        Some(IslandAction::Push { device, accept })
     }
 
     /// BlueZ asked a pairing question (`ask`): its step is shown on the
@@ -894,31 +929,55 @@ impl Island {
     /// A question opens the Bluetooth page as the Island's own page when
     /// that page is not shown (the shell posts no notification of its own
     /// with an action, so this is the way it asks). One that cannot be
-    /// shown (a polkit prompt holds the keyboard, another sheet is in the
-    /// way, a step of another page is open, the device is not listed) is
-    /// cancelled at once, through the outbox, before anything on screen
-    /// changes. A question of another device replaces the open one, which is
-    /// cancelled first.
+    /// shown now (a polkit prompt holds the keyboard, another sheet is in
+    /// the way, a step of another page is open) is parked: the Bluetooth
+    /// piece pulses and the step opens when the way clears
+    /// ([`Island::tick_asks`]). One parked ask at a time: another device's
+    /// question meanwhile is refused at once; the same device's replaces it,
+    /// since the agent holds only the newest. A question about a device the
+    /// list does not hold is refused at once, through the outbox, before
+    /// anything on screen changes. A question of another device replaces the
+    /// open one, which is cancelled first.
     pub(crate) fn pairing_ask_at(&mut self, ask: &PairingAsk, now: Instant) {
-        let step = match ask {
-            PairingAsk::Confirm { device, passkey } => SheetStep::Confirm {
-                device: device.clone(),
-                passkey: *passkey,
-            },
-            PairingAsk::Passkey { device, passkey } => SheetStep::Passkey {
-                device: device.clone(),
-                passkey: *passkey,
-            },
-            PairingAsk::Pin(device) => SheetStep::Pin(device.clone()),
-            PairingAsk::Withdrawn => {
-                self.pairing_withdrawn();
-                return;
-            }
+        let Some(step) = step_of_ask(ask) else {
+            self.pairing_withdrawn(ask.agent(), now);
+            return;
         };
-        if !self.pairing_can_show(&step, now) {
+        if steps::title(&self.connectivity, &step).is_none() {
             self.outbox.extend(cancel_of(&step, false));
             return;
         }
+        if let Some((parked, _)) = &self.parked {
+            if parked.agent() == ask.agent() && parked.device() == ask.device() {
+                let since = self.parked.take().map_or(now, |(_, since)| since);
+                self.parked = Some((ask.clone(), since));
+            } else {
+                self.outbox.extend(cancel_of(&step, false));
+            }
+            return;
+        }
+        // The other agent waits on the step on show: one question at a time.
+        // The app refuses this for the asks it tracks; a displayed passkey is
+        // known only here.
+        if self.step.as_ref().is_some_and(|open| {
+            !open.is_settled()
+                && open.pairing_device().is_some()
+                && open.step().agent() != step.agent()
+        }) {
+            self.outbox.extend(cancel_of(&step, false));
+            return;
+        }
+        if self.pairing_can_show(now) {
+            self.show_ask(step, now);
+        } else {
+            self.parked = Some((ask.clone(), now));
+            self.invalidate_bar();
+        }
+    }
+
+    /// Shows `step` on the Bluetooth page, opening the page first when it
+    /// is not shown.
+    fn show_ask(&mut self, step: SheetStep, now: Instant) {
         if self.page_shown() != Some(PageId::BLUETOOTH) {
             self.open(PageId::BLUETOOTH, now);
             // A page opened for a pairing starts no discovery: some
@@ -932,11 +991,11 @@ impl Island {
         }
     }
 
-    /// Whether the question's `step` can be shown at `now` without taking
-    /// anything from the person: no polkit prompt holds the keyboard, no
-    /// other sheet is in the way, no step of another page is open (a
-    /// half-typed password stays), and the device is listed.
-    fn pairing_can_show(&self, step: &SheetStep, now: Instant) -> bool {
+    /// Whether a question can be shown at `now` without taking anything from
+    /// the person: no polkit prompt holds the keyboard, no other sheet is in
+    /// the way, and no step of another page is open (a half-typed password
+    /// stays).
+    fn pairing_can_show(&self, now: Instant) -> bool {
         let sheet_in_the_way = !self.state.is_open()
             && self.sheets.is_shown(now)
             && self.sheets.page() != Some(PageId::BLUETOOTH);
@@ -944,30 +1003,150 @@ impl Island {
             .step
             .as_ref()
             .is_some_and(|open| open.page() != PageId::BLUETOOTH);
-        !self.keyboard_claimed
-            && !sheet_in_the_way
-            && !other_step
-            && steps::title(&self.connectivity, step).is_some()
+        !self.keyboard_claimed && !sheet_in_the_way && !other_step
     }
 
-    /// BlueZ withdrew what it asked: the pairing step on show closes with no
-    /// answer sent. Whether one was open.
-    pub(super) fn pairing_withdrawn(&mut self) -> bool {
-        let Some(open) = self.step.as_mut() else {
-            return false;
+    /// What the Island does on its own with the questions it holds, once per
+    /// frame: the line of a withdrawn step goes after [`WITHDRAWN_FOR`], a
+    /// parked ask opens once nothing is in its way, and the Bluetooth piece
+    /// pulses while one is parked (steady under reduced motion). When it
+    /// next wants a frame; a parked ask polls, since the way clears by
+    /// events this Island does not hear.
+    pub(super) fn tick_asks(&mut self, now: Instant) -> Option<Duration> {
+        let mut wait = None;
+        if let Some(until) = self.withdrawn_until {
+            if now >= until {
+                self.leave_step();
+            } else {
+                wait = Some(until - now);
+            }
+        }
+        self.unpark(now);
+        let asking = self.parked.as_ref().map(|(_, since)| {
+            let elapsed = now.saturating_duration_since(*since);
+            let bright =
+                self.reduced || (elapsed.as_millis() / PULSE_HALF.as_millis()).is_multiple_of(2);
+            let next = if self.reduced {
+                PULSE_HALF
+            } else {
+                let into = elapsed.as_millis() % PULSE_HALF.as_millis();
+                PULSE_HALF.saturating_sub(Duration::from_millis(into as u64))
+            };
+            (bright, next)
+        });
+        if asking.map(|(bright, _)| bright) != self.asking {
+            self.asking = asking.map(|(bright, _)| bright);
+            self.invalidate_bar();
+        }
+        [wait, asking.map(|(_, next)| next)]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    /// Opens the parked ask when nothing is in its way; refuses it when its
+    /// device left the list meanwhile.
+    fn unpark(&mut self, now: Instant) {
+        let Some((ask, _)) = self.parked.as_ref() else {
+            return;
         };
-        if open.pairing_device().is_none() {
-            return false;
+        let Some(step) = step_of_ask(ask) else {
+            self.parked = None;
+            return;
+        };
+        if steps::title(&self.connectivity, &step).is_none() {
+            self.outbox.extend(cancel_of(&step, false));
+            self.parked = None;
+        } else if self.pairing_can_show(now) {
+            self.parked = None;
+            self.show_ask(step, now);
+        }
+    }
+
+    /// `agent`'s service withdrew what it asked. A parked ask goes with
+    /// no word, since nobody saw it. The step on show turns into the line
+    /// that says the device cancelled, for [`WITHDRAWN_FOR`], with no answer
+    /// sent. Whether anything was open or parked.
+    pub(super) fn pairing_withdrawn(&mut self, agent: AskAgent, now: Instant) -> bool {
+        let parked = self
+            .parked
+            .take_if(|(ask, _)| ask.agent() == agent)
+            .is_some();
+        if parked {
+            self.invalidate_bar();
+        }
+        let Some(open) = self.step.as_mut() else {
+            return parked;
+        };
+        if open.pairing_device().is_none() || open.step().agent() != agent {
+            return parked;
         }
         open.settle();
-        self.step_back();
+        let page = open.page();
+        match steps::withdrawn_of(&self.connectivity, open.step()) {
+            Some(line) => {
+                self.forget_step();
+                let mut shown = StepState::opened(page, line, &self.connectivity);
+                shown.settle();
+                self.step = Some(shown);
+                self.withdrawn_until = Some(now + WITHDRAWN_FOR);
+                self.stale = true;
+            }
+            None => self.step_back(),
+        }
         true
+    }
+
+    /// The session locks: the question on show and the parked one go with no
+    /// line and no answer, which the app gives. Returns the passkey that was on
+    /// display, which the app does not track.
+    pub fn pairing_close(&mut self, ctl: &mut SurfaceCtl<'_>) -> Option<PairingAsk> {
+        let (closed, passkey) = self.pairing_close_at();
+        if closed {
+            self.sync_ctl(ctl, Instant::now());
+            ctl.request_redraw();
+        }
+        passkey
+    }
+
+    /// [`Island::pairing_close`] without the surface: whether a question
+    /// closed, and the passkey that did.
+    pub(crate) fn pairing_close_at(&mut self) -> (bool, Option<PairingAsk>) {
+        let mut closed = false;
+        let mut passkey = None;
+        if let Some((ask, _)) = self.parked.take() {
+            closed = true;
+            passkey = matches!(ask, PairingAsk::Passkey { .. }).then_some(ask);
+            self.invalidate_bar();
+        }
+        if let Some(open) = self.step.as_mut() {
+            if open.pairing_device().is_some() {
+                if let SheetStep::Passkey {
+                    device,
+                    passkey: code,
+                } = open.step()
+                {
+                    passkey = Some(PairingAsk::Passkey {
+                        device: device.clone(),
+                        passkey: *code,
+                    });
+                }
+                open.settle();
+                self.step_back();
+                closed = true;
+            }
+        }
+        (closed, passkey)
     }
 
     /// The Island is going (its output was removed): the step it shows is
     /// left, and a pairing question it holds is cancelled as the shell's own
     /// doing, not the person's. The cancel waits in the outbox.
     pub fn leave_for_removal(&mut self) {
+        if let Some((ask, _)) = self.parked.take() {
+            self.outbox
+                .extend(step_of_ask(&ask).and_then(|step| cancel_of(&step, false)));
+        }
         self.leave_step_by(false);
     }
 
@@ -1088,6 +1267,48 @@ fn cancel_of(step: &SheetStep, by_person: bool) -> Option<IslandAction> {
         SheetStep::Passkey { device, .. } => Some(IslandAction::Connectivity(Action::CancelPair(
             device.clone(),
         ))),
+        SheetStep::Authorize(device) | SheetStep::Service { device, .. } => Some(if by_person {
+            IslandAction::Pairing {
+                device: device.clone(),
+                answer: PairingAnswer::No,
+            }
+        } else {
+            IslandAction::PairingDropped {
+                device: device.clone(),
+            }
+        }),
+        // Not taking a file is a no, whoever left.
+        SheetStep::Push(push) => Some(IslandAction::Push {
+            device: push.device.clone(),
+            accept: false,
+        }),
         _ => None,
     }
+}
+
+/// The step that shows `ask`; `None` for a withdrawal.
+fn step_of_ask(ask: &PairingAsk) -> Option<SheetStep> {
+    Some(match ask {
+        PairingAsk::Confirm { device, passkey } => SheetStep::Confirm {
+            device: device.clone(),
+            passkey: *passkey,
+        },
+        PairingAsk::Passkey { device, passkey } => SheetStep::Passkey {
+            device: device.clone(),
+            passkey: *passkey,
+        },
+        PairingAsk::Pin(device) => SheetStep::Pin(device.clone()),
+        PairingAsk::Authorize(device) => SheetStep::Authorize(device.clone()),
+        PairingAsk::Service {
+            device,
+            service,
+            uuid,
+        } => SheetStep::Service {
+            device: device.clone(),
+            service: *service,
+            uuid: uuid.clone(),
+        },
+        PairingAsk::Push(push) => SheetStep::Push(push.clone()),
+        PairingAsk::Withdrawn(_) => return None,
+    })
 }

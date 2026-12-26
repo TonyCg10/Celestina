@@ -197,6 +197,31 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** [LIQ-1](docs/evidence/2026-12-20-liq-1.md)
 
+### VAL-BT-1 — Bluetooth asks and files in the Island
+
+- **Status:** pending
+- **Related implementation:** BT-1
+- **Requires:** the deployed shell and Cuprita after BT-1; blueman stopped
+  (`systemctl --user stop app-blueman@autostart.service`), then the shell
+  restarted; a phone
+- **Procedure:** (1) Pair the phone from the phone with Cuprita closed.
+  (2) Send a photo from the phone; accept. (3) Send another; reject. (4) Send
+  a large file and cancel it on the phone midway; send it again and press
+  `"Cancelar"` in the sheet. (5) Lock the session and send a photo; unlock.
+  (6) Open the network sheet and send a photo. (7) Pair a device from Cuprita.
+  (8) Send a photo and leave it unanswered for a minute
+- **Pass condition:** (1) the sheet opens by itself with the code;
+  saying it matches pairs. (2) The bar shows the name and a ring;
+  `"Archivo recibido"` appears; the photo is in `~/Descargas`. (3) Nothing is
+  written. (4) A notice names the file that did not arrive after the
+  phone's cancel, none after yours; no partial file in `~/Descargas` or `~/.cache/obexd`. (5) Nothing
+  over the lock; after unlock `"Mientras estaba bloqueado"`. (6) The Bluetooth
+  piece pulses; the step shows when the network sheet closes. (7) The code
+  shows in the sheet, not in Cuprita's window. (8) The step goes at 50 s and
+  nothing is written, also not in `~/.cache/obexd`
+- **Result:** not run
+- **Evidence:** [BT-1](docs/evidence/2026-12-25-bt-1.md)
+
 ## Closed results
 
 No suite-level author validation has been closed under this system yet.

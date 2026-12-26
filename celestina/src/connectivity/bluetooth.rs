@@ -20,9 +20,9 @@
 //! ([`super::Provider::working`]). The thread is not joined: a lane that
 //! closes, reconnects or stops leaves it to end when `pair` returns (the
 //! client bounds every call), and a result nobody waits for is dropped.
-//! `Step::CancelPair` withdraws the running pairing through the injected
-//! [`PairCanceller`], which speaks on a connection of its own; a cancel with
-//! no pairing of that device running does nothing. The questions a pairing
+//! `Step::CancelPair` withdraws a device's pairing, whoever asked for it,
+//! through the injected [`PairCanceller`], which speaks on a connection of
+//! its own. The questions a pairing
 //! asks (a passkey to confirm, a PIN) are the agent's, in [`super::pairing`].
 //!
 //! **Searching** is asked for by the Bluetooth sheet (`Step::Scan`). The
@@ -286,13 +286,12 @@ impl BluetoothProvider {
         Ok(())
     }
 
-    /// Withdraws the pairing of `address` when it is the one running.
+    /// Withdraws the pairing of `address`, whoever asked for it: a passkey on
+    /// show may be of one started in Cuprita. When BlueZ has none to cancel
+    /// that is no error.
     fn cancel_pairing(&mut self, address: &BtAddress) -> Result<(), BluetoothError> {
         self.collect_pairing();
-        match &self.pairing {
-            Some(run) if run.address == *address => (self.canceller)(address.as_str()),
-            _ => Ok(()),
-        }
+        (self.canceller)(address.as_str())
     }
 
     /// Starts a search and arms its limit; a search already running is
@@ -1028,35 +1027,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_cancel_with_no_pairing_of_that_device_running_does_nothing() {
+    fn a_pairing_started_elsewhere_is_cancelled_too() {
         let script = Script::default();
         let mut provider = opened(&script);
-        let cancelled = |script: &Script| {
-            calls(script)
-                .iter()
-                .any(|call| matches!(call, BtCall::CancelPairing(_)))
-        };
-
         provider
             .perform(&Step::CancelPair(address(PHONE)), false, None)
-            .expect("nothing to cancel");
-        assert!(!cancelled(&script));
-
-        // A pairing runs, of another device.
-        let release = gate_pairing(&script);
-        pair(&mut provider, PHONE).expect("started");
-        provider
-            .perform(&Step::CancelPair(address(HEADPHONES)), false, None)
-            .expect("nothing to cancel");
-        assert!(!cancelled(&script));
-
-        // A pairing that ended is not running.
-        drop(release);
-        pairing_ends(&mut provider);
-        provider
-            .perform(&Step::CancelPair(address(PHONE)), false, None)
-            .expect("nothing to cancel");
-        assert!(!cancelled(&script));
+            .expect("cancelled");
+        assert!(calls(&script).contains(&BtCall::CancelPairing(PHONE.to_owned())));
     }
 
     #[test]

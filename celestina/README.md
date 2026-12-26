@@ -206,6 +206,14 @@ in [the handover note](docs/handover.md).
   Melibea's
   socket; it never starts either service. Evidence:
   [CEL-2-J](docs/evidence/2026-10-17-phone-and-bubbles.md).
+- Every question BlueZ and obexd ask is a step of the Island's Bluetooth
+  sheet: pairing codes, a pairing with no code, a service of an unpaired
+  device and an incoming file. One that cannot be shown yet waits, and the
+  Bluetooth piece pulses. A locked session answers no to all of them and says
+  so in a notice at unlock. An accepted file shows its progress in the bar
+  and lands in the downloads folder, never over another file. obexd takes one
+  agent, so files arrive only while no other program (blueman) holds it.
+  Evidence: [BT-1](../docs/evidence/2026-12-25-bt-1.md).
 - Minimized windows live on the shelf: a surface (`celestina-shelf`) along the
   left edge of every output, present while the bubbles duty is on. It draws
   while Melibea answers and a window is minimized or on its way in. Every

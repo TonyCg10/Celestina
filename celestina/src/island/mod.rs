@@ -168,6 +168,14 @@ pub enum IslandAction {
     PairingDropped {
         device: celestina_shell::connectivity::BtAddress,
     },
+    /// The answer to an incoming file's ask: the app hands it to the obex
+    /// agent. `accept` false also when the Island could not show the ask.
+    Push {
+        device: celestina_shell::connectivity::BtAddress,
+        accept: bool,
+    },
+    /// The transfer row's "Cancelar": the app cancels the file that arrives.
+    CancelTransfer,
     /// The captive-portal notice's control: the app opens the page its own
     /// state names. The action carries nothing, so no view chooses what is
     /// opened.
@@ -579,6 +587,14 @@ pub struct Island {
     /// sheet closed, a page switched). Handed out by
     /// [`Island::take_outbox`].
     outbox: Vec<IslandAction>,
+    /// The Bluetooth question that could not be shown yet and when it was
+    /// parked ([`Island::pairing_ask_at`]).
+    parked: Option<(crate::connectivity::PairingAsk, Instant)>,
+    /// What the Bluetooth piece shows of a parked question: `None` while
+    /// none is parked, else whether the pulse is at its bright half.
+    asking: Option<bool>,
+    /// When the line of a withdrawn step ends.
+    withdrawn_until: Option<Instant>,
 }
 
 /// A point of the surface as the integer output coordinates an item hears
@@ -709,6 +725,9 @@ impl Island {
             join_sent: None,
             opening_seen: None,
             outbox: Vec::new(),
+            parked: None,
+            asking: None,
+            withdrawn_until: None,
         }
     }
 
@@ -828,6 +847,7 @@ impl Island {
             storage: &self.storage,
             peripherals: &self.peripherals,
             recording: self.recording_face,
+            asking: self.asking,
             controls: None,
         }
     }
@@ -1285,6 +1305,9 @@ impl Island {
         self.hold_sysmon(sysmon, now, &mut cx.ctl);
         self.tick_clock(now, &mut cx.ctl);
         if let Some(wait) = self.tick_recording(now) {
+            cx.ctl.redraw_after(wait);
+        }
+        if let Some(wait) = self.tick_asks(now) {
             cx.ctl.redraw_after(wait);
         }
         let dpr = self.dpr;

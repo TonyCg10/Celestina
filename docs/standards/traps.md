@@ -113,6 +113,10 @@ Keeping it small:
   arrive before its modifiers. Act on neither alone.
 - An `xdg_popup` grab does not close a menu for a press in the same client's
   window. The host closes it.
+- obexd forgets a transfer's `Filename` in the step that signals `complete`,
+  takes `Transfer1.Cancel` only from the agent's own connection, and accepts a
+  push whose agent has not answered in 60 s. Read the name while `active`,
+  cancel on that connection, refuse sooner.
 - `open_app` takes the desktop id with its `.desktop` suffix.
 
 ## Drawing and layout

@@ -156,20 +156,6 @@ pub fn forgotten(name: &str) -> String {
     format!("«{name}» olvidado")
 }
 
-// The pairing dialog.
-
-/// The dialog's title for the device called `device`.
-pub fn pair_with(device: &str) -> String {
-    format!("Emparejar con «{device}»")
-}
-
-pub const PAIR_TYPE_PIN: &str = "Escribe el código que pide el dispositivo.";
-pub const PAIR_CHECK_CODE: &str = "Comprueba que el dispositivo muestra este código.";
-pub const PAIR_TYPE_CODE_THERE: &str = "Escribe este código en el dispositivo.";
-pub const PIN_PLACEHOLDER: &str = "Código";
-pub const MATCHES: &str = "Coincide";
-pub const DOES_NOT_MATCH: &str = "No coincide";
-pub const ACCEPT: &str = "Aceptar";
 pub const CANCEL: &str = "Cancelar";
 
 /// The title and the detail the error state shows for `error`.

@@ -16,21 +16,17 @@ use std::{
 
 use celestina_app::{ControlSurface, MenuItemKind, Notice, NoticeKind, SurfaceLook};
 use celestina_paint::Theme;
-use celestina_ui::{Interaction, Key, Secret, Tree, UiEvent, View};
-use celestina_wayland::{InputEvent, Modifiers};
+use celestina_ui::{Interaction, Key, Tree, UiEvent, View};
+use celestina_wayland::InputEvent;
 use cuprita_core::{
-    agent::{AgentAnswer, AgentRequest},
     bluetooth::Bluetooth,
     error::BluetoothError,
     model::{BluetoothDevice, BluetoothSnapshot},
 };
 
 use super::{
-    action_key, devices_key, more_key, pairing, power_key, retry_key, row_key, search_key,
-    worker::{
-        forward, scripted, serve, Change, Command, Connection, Connector, Engine, Msg, Part, Port,
-        Request, Wiring,
-    },
+    action_key, devices_key, more_key, power_key, retry_key, row_key, search_key,
+    worker::{scripted, serve, Command, Connection, Connector, Engine, Msg, Part, Wiring},
     Link, Page, State, FIRST_READ_DEADLINE,
 };
 use crate::{
@@ -122,79 +118,53 @@ impl Drop for Guard {
     }
 }
 
-/// A canceller that does nothing (a plain `fn`, as the page holds one).
-fn abandoned() -> super::Canceller {
-    |_| Ok(())
-}
-
 /// A page, its worker's engine and the channels between them.
 struct Bench {
     page: Page,
     engine: Engine,
     inbox: Receiver<Command>,
-    /// What the agent hears: the page's answers.
-    heard: Receiver<AgentAnswer>,
     calls: Arc<Calls>,
     down: Arc<AtomicBool>,
     connects: Arc<AtomicUsize>,
     watching: Arc<AtomicUsize>,
-    registered: Arc<AtomicUsize>,
     watch_fails: Arc<AtomicBool>,
-    agent_fails: Arc<AtomicBool>,
     rebuilds: Arc<AtomicUsize>,
 }
 
 impl Bench {
     fn new() -> Bench {
         let (commands, inbox) = channel();
-        let (asked, _asks) = channel();
-        let port = Port::new();
-        let heard = port.open();
         let calls = Arc::new(Calls::default());
         let down = Arc::new(AtomicBool::new(false));
         let connects = Arc::new(AtomicUsize::new(0));
         let watching = Arc::new(AtomicUsize::new(0));
-        let registered = Arc::new(AtomicUsize::new(0));
         let watch_fails = Arc::new(AtomicBool::new(false));
-        let agent_fails = Arc::new(AtomicBool::new(false));
         let rebuilds = Arc::new(AtomicUsize::new(0));
         let parts: super::worker::Rebuilder = {
-            let (watching, registered) = (Arc::clone(&watching), Arc::clone(&registered));
-            let (watch_fails, agent_fails) = (Arc::clone(&watch_fails), Arc::clone(&agent_fails));
+            let (watching, watch_fails) = (Arc::clone(&watching), Arc::clone(&watch_fails));
             let rebuilds = Arc::clone(&rebuilds);
-            Box::new(move |_, want| {
+            Box::new(move |_| {
                 rebuilds.fetch_add(1, Ordering::SeqCst);
-                let part = |wanted: bool, fails: &Arc<AtomicBool>, live: &Arc<AtomicUsize>| {
-                    if !wanted {
-                        Part::Absent
-                    } else if fails.load(Ordering::SeqCst) {
-                        Part::Failed(BluetoothError::Unavailable)
-                    } else {
-                        Part::Running(Box::new(Guard::new(live)))
-                    }
-                };
-                (
-                    part(want.watcher, &watch_fails, &watching),
-                    part(want.agent, &agent_fails, &registered),
-                )
+                if watch_fails.load(Ordering::SeqCst) {
+                    Part::Failed(BluetoothError::Unavailable)
+                } else {
+                    Part::Running(Box::new(Guard::new(&watching)))
+                }
             })
         };
         let connect: Connector = {
             let (calls, down, connects) =
                 (Arc::clone(&calls), Arc::clone(&down), Arc::clone(&connects));
-            let (watching, registered) = (Arc::clone(&watching), Arc::clone(&registered));
-            let (watch_fails, agent_fails) = (Arc::clone(&watch_fails), Arc::clone(&agent_fails));
+            let (watching, watch_fails) = (Arc::clone(&watching), Arc::clone(&watch_fails));
             Box::new(move |_wiring| {
                 connects.fetch_add(1, Ordering::SeqCst);
                 if down.load(Ordering::SeqCst) {
                     return Err(BluetoothError::Unavailable);
                 }
-                let part = |fails: &Arc<AtomicBool>, live: &Arc<AtomicUsize>| {
-                    if fails.load(Ordering::SeqCst) {
-                        Part::Failed(BluetoothError::Unavailable)
-                    } else {
-                        Part::Running(Box::new(Guard::new(live)))
-                    }
+                let watcher = if watch_fails.load(Ordering::SeqCst) {
+                    Part::Failed(BluetoothError::Unavailable)
+                } else {
+                    Part::Running(Box::new(Guard::new(&watching)))
                 };
                 Ok(Connection {
                     backend: Box::new(Probe {
@@ -202,29 +172,23 @@ impl Bench {
                         calls: Arc::clone(&calls),
                         down: Arc::clone(&down),
                     }),
-                    watcher: part(&watch_fails, &watching),
-                    agent: part(&agent_fails, &registered),
+                    watcher,
                 })
             })
         };
         let wiring = Wiring {
             wake: commands.clone(),
-            requests: asked.clone(),
-            port: port.clone(),
         };
-        let page = Page::linked(Link::new(commands), 1, port, abandoned());
+        let page = Page::linked(Link::new(commands), 1);
         Bench {
             page,
             engine: Engine::new(connect, wiring, 1).rebuilding_with(parts),
             inbox,
-            heard,
             calls,
             down,
             connects,
             watching,
-            registered,
             watch_fails,
-            agent_fails,
             rebuilds,
         }
     }
@@ -253,19 +217,6 @@ impl Bench {
     fn click(&mut self, key: Key) -> Reaction {
         self.page.handle(&UiEvent::Click(key))
     }
-
-    /// The agent asks something.
-    fn ask(&mut self, request: AgentRequest) {
-        let epoch = self.page.state.epoch;
-        self.page.message(SectionMessage::Bluetooth(Msg::Agent {
-            epoch,
-            request: Request(request),
-        }));
-    }
-
-    fn answers(&self) -> Vec<AgentAnswer> {
-        self.heard.try_iter().collect()
-    }
 }
 
 fn look(theme: &Theme) -> SurfaceLook<'_> {
@@ -293,13 +244,6 @@ fn page_tree(page: &Page) -> Tree {
     laid(view)
 }
 
-fn dialog_view(page: &Page) -> Option<View> {
-    let theme = Theme::dark();
-    let surface = ControlSurface::new();
-    let tree = Tree::new(true, &theme);
-    surface.build(&look(&theme), &tree, Instant::now(), |cx| page.modal(cx))
-}
-
 fn shown_texts(view: &View) -> Vec<String> {
     let mut out = Vec::new();
     texts(view, &mut out);
@@ -312,34 +256,6 @@ fn page_texts(page: &Page) -> Vec<String> {
     let tree = Tree::new(true, &theme);
     let view = surface.build(&look(&theme), &tree, Instant::now(), |cx| page.view(cx));
     shown_texts(&view)
-}
-
-fn first_focusable(view: &View) -> Option<Key> {
-    if view.focusable {
-        return Some(view.key);
-    }
-    view.children.iter().find_map(first_focusable)
-}
-
-fn key_event(keysym: u32) -> InputEvent {
-    InputEvent::Key {
-        keysym,
-        code: 0,
-        utf8: None,
-        modifiers: Modifiers::default(),
-        pressed: true,
-        serial: 0,
-    }
-}
-
-const XKB_KEY_RETURN: u32 = 0xff0d;
-const XKB_KEY_ESCAPE: u32 = 0xff1b;
-
-fn confirm(device: &str) -> AgentRequest {
-    AgentRequest::Confirm {
-        device: device.to_owned(),
-        passkey: 482_913,
-    }
 }
 
 fn device(page: &Page, address: &str) -> Option<BluetoothDevice> {
@@ -537,12 +453,9 @@ fn the_menu_key_opens_the_menu_of_the_focused_device() {
 }
 
 #[test]
-fn the_menu_key_does_nothing_under_a_dialog_and_leaving_forgets_the_focus() {
+fn leaving_the_section_forgets_the_focus_the_menu_key_acts_on() {
     let mut bench = Bench::new().load();
     bench.page.focused(Some(row_key(MOUSE)));
-    bench.ask(confirm("Pixel 8"));
-    assert_eq!(bench.page.context_menu(), Reaction::No);
-    bench.ask(AgentRequest::Cancel);
     assert_ne!(bench.page.context_menu(), Reaction::No);
     SectionView::hidden(&mut bench.page);
     assert_eq!(bench.page.context_menu(), Reaction::No);
@@ -571,337 +484,6 @@ fn the_window_registers_both_context_menu_keys() {
     assert_eq!(table.len(), 7);
 }
 
-// The pairing dialog.
-
-#[test]
-fn a_confirm_request_opens_the_dialog_and_enter_answers_yes() {
-    let mut bench = Bench::new().load();
-    bench.ask(confirm("Pixel 8"));
-    assert!(bench.page.pairing().is_open());
-    let Some(view) = dialog_view(&bench.page) else {
-        assert!(dialog_view(&bench.page).is_some(), "no dialog");
-        return;
-    };
-    let shown = shown_texts(&view);
-    for wanted in [
-        copy::pair_with("Pixel 8"),
-        copy::PAIR_CHECK_CODE.to_owned(),
-        "482913".to_owned(),
-        copy::MATCHES.to_owned(),
-        copy::DOES_NOT_MATCH.to_owned(),
-    ] {
-        assert!(shown.contains(&wanted), "{wanted}: {shown:?}");
-    }
-    // The window focuses the first focusable node as the dialog opens: the
-    // button that agrees, as the preview has it.
-    let first = first_focusable(&view);
-    assert_eq!(first, Some(pairing::confirm_key()));
-    let mut tree = laid(view);
-    let mut interaction = Interaction::new();
-    assert!(interaction.focus_key(&mut tree, pairing::confirm_key()));
-    // The buttons are in the preview's order: it that disagrees on the right.
-    assert!(rect_of(&tree, pairing::reject_key()).x < rect_of(&tree, pairing::confirm_key()).x);
-    for ev in interaction.key(&mut tree, &key_event(XKB_KEY_RETURN)) {
-        bench.page.handle(&ev);
-    }
-    assert_eq!(bench.answers(), [AgentAnswer::Confirmed]);
-    assert!(!bench.page.pairing().is_open());
-    // A second Enter finds nothing to answer: it is sent once.
-    bench
-        .page
-        .handle(&UiEvent::Activate(pairing::confirm_key()));
-    assert!(bench.answers().is_empty());
-}
-
-#[test]
-fn the_other_button_answers_no() {
-    let mut bench = Bench::new().load();
-    bench.ask(confirm("Pixel 8"));
-    bench.click(pairing::reject_key());
-    assert_eq!(bench.answers(), [AgentAnswer::Rejected]);
-}
-
-#[test]
-fn a_pin_request_collects_digits_and_answers() {
-    let mut bench = Bench::new().load();
-    bench.ask(AgentRequest::Pin {
-        device: "K380".to_owned(),
-    });
-    let Some(view) = dialog_view(&bench.page) else {
-        assert!(dialog_view(&bench.page).is_some(), "no dialog");
-        return;
-    };
-    let shown = shown_texts(&view);
-    assert!(shown.contains(&copy::PAIR_TYPE_PIN.to_owned()), "{shown:?}");
-    assert!(
-        shown.contains(&copy::PIN_PLACEHOLDER.to_owned()),
-        "{shown:?}"
-    );
-    // The field is first in the order Tab walks: the window focuses it.
-    assert_eq!(first_focusable(&view), Some(pairing::pin_key()));
-    // The window hands the field its keys; only while the dialog is open.
-    assert!(bench.page.secret(pairing::pin_key()).is_some());
-    assert!(bench.page.secret(Key::named("other")).is_none());
-    // With nothing typed Enter and the button send nothing.
-    bench.page.handle(&UiEvent::Activate(pairing::pin_key()));
-    bench.page.handle(&UiEvent::Click(pairing::accept_key()));
-    assert!(bench.answers().is_empty());
-    assert!(bench.page.pairing().is_open());
-    // What a typed PIN makes of itself.
-    let mut pin = Secret::new();
-    for digit in "0042".chars() {
-        assert!(pin.push(digit).is_ok());
-    }
-    assert_eq!(
-        pairing::pin_answer(&pin),
-        AgentAnswer::Pin("0042".to_owned())
-    );
-    assert_eq!(pairing::pin_answer(&Secret::new()), AgentAnswer::Cancelled);
-    let mut long = Secret::new();
-    for digit in "12345678901234567".chars() {
-        assert!(long.push(digit).is_ok());
-    }
-    assert_eq!(pairing::pin_answer(&long), AgentAnswer::Cancelled);
-    // Cancel closes it with the one answer.
-    bench.click(pairing::cancel_key());
-    assert_eq!(bench.answers(), [AgentAnswer::Cancelled]);
-    assert!(bench.page.secret(pairing::pin_key()).is_none());
-}
-
-#[test]
-fn escape_in_the_dialog_answers_cancel() {
-    for request in [
-        confirm("Pixel 8"),
-        AgentRequest::Pin {
-            device: "K380".to_owned(),
-        },
-    ] {
-        let mut bench = Bench::new().load();
-        bench.ask(request);
-        // The window's Escape reaches the page as the dialog's dismissal, and
-        // from a focused PIN field as the event.
-        assert_eq!(bench.page.handle(&UiEvent::Escape), Reaction::Yes);
-        assert_eq!(bench.answers(), [AgentAnswer::Cancelled]);
-        assert!(!bench.page.pairing().is_open());
-        assert_eq!(bench.page.dismiss_modal(), Reaction::No);
-        assert!(bench.answers().is_empty());
-    }
-    let mut bench = Bench::new().load();
-    bench.ask(confirm("Pixel 8"));
-    assert_eq!(bench.page.dismiss_modal(), Reaction::Yes);
-    assert_eq!(bench.answers(), [AgentAnswer::Cancelled]);
-    // And the toolkit's Escape from the tree, with the dialog's own tree.
-    bench.ask(confirm("Pixel 8"));
-    let Some(view) = dialog_view(&bench.page) else {
-        assert!(dialog_view(&bench.page).is_some(), "no dialog");
-        return;
-    };
-    let mut tree = laid(view);
-    let mut interaction = Interaction::new();
-    assert!(interaction.focus_key(&mut tree, pairing::confirm_key()));
-    let escape = interaction.key(&mut tree, &key_event(XKB_KEY_ESCAPE));
-    assert_eq!(escape, [UiEvent::Escape]);
-    bench.page.handle(&escape[0]);
-    assert_eq!(bench.answers(), [AgentAnswer::Cancelled]);
-}
-
-#[test]
-fn a_second_request_replaces_the_first_and_a_late_answer_reaches_only_the_new_one() {
-    let mut bench = Bench::new().load();
-    bench.ask(confirm("Pixel 8"));
-    // BlueZ let the first go without a `Cancel` and asks the second: the
-    // agent now waits on it, so the dialog must be the second's.
-    bench.ask(AgentRequest::Confirm {
-        device: "Tab S9".to_owned(),
-        passkey: 135_790,
-    });
-    assert_eq!(bench.page.pairing().device(), Some("Tab S9"));
-    assert!(bench.answers().is_empty(), "nothing is answered by itself");
-    let Some(view) = dialog_view(&bench.page) else {
-        assert!(dialog_view(&bench.page).is_some(), "no dialog");
-        return;
-    };
-    let shown = shown_texts(&view);
-    assert!(shown.contains(&"135790".to_owned()), "{shown:?}");
-    assert!(!shown.contains(&"482913".to_owned()));
-    // One answer, for the request that waits, once.
-    bench.click(pairing::confirm_key());
-    assert_eq!(bench.answers(), [AgentAnswer::Confirmed]);
-    assert!(bench.answers().is_empty());
-}
-
-#[test]
-fn a_shown_passkey_does_not_close_a_dialog_that_waits_for_an_answer() {
-    let mut bench = Bench::new().load();
-    bench.ask(AgentRequest::Pin {
-        device: "K380".to_owned(),
-    });
-    bench.ask(AgentRequest::DisplayPasskey {
-        device: "Pixel 8".to_owned(),
-        passkey: 7,
-    });
-    assert_eq!(bench.page.pairing().device(), Some("K380"));
-    assert!(matches!(
-        bench.page.pairing().pending(),
-        Some(AgentRequest::Pin { .. })
-    ));
-    // The confirm still answers.
-    let mut other = Bench::new().load();
-    other.ask(confirm("Pixel 8"));
-    other.ask(AgentRequest::DisplayPasskey {
-        device: "Tab S9".to_owned(),
-        passkey: 7,
-    });
-    other.click(pairing::confirm_key());
-    assert_eq!(other.answers(), [AgentAnswer::Confirmed]);
-}
-
-#[test]
-fn a_cancel_request_withdraws_the_dialog_without_answering() {
-    let mut bench = Bench::new().load();
-    bench.ask(confirm("Pixel 8"));
-    bench.ask(AgentRequest::Cancel);
-    assert!(!bench.page.pairing().is_open());
-    assert!(dialog_view(&bench.page).is_none());
-    assert!(bench.answers().is_empty());
-    // A later request is a fresh one.
-    bench.ask(confirm("Pixel 8"));
-    assert!(bench.page.pairing().is_open());
-}
-
-#[test]
-fn a_request_of_another_worker_is_ignored() {
-    let mut bench = Bench::new().load();
-    bench.page.message(SectionMessage::Bluetooth(Msg::Agent {
-        epoch: 9,
-        request: Request(confirm("Pixel 8")),
-    }));
-    assert!(!bench.page.pairing().is_open());
-}
-
-#[test]
-fn a_request_with_the_window_closed_is_cancelled() {
-    let port = Port::new();
-    let heard = port.open();
-    let (asked, requests) = channel();
-    for request in [
-        confirm("Pixel 8"),
-        AgentRequest::Pin {
-            device: "K380".to_owned(),
-        },
-    ] {
-        assert!(asked.send(request).is_ok());
-    }
-    // A shown passkey and a withdrawal wait on nothing: no answer for them,
-    // which would reach the next request that does.
-    assert!(asked
-        .send(AgentRequest::DisplayPasskey {
-            device: "K380".to_owned(),
-            passkey: 1,
-        })
-        .is_ok());
-    assert!(asked.send(AgentRequest::Cancel).is_ok());
-    drop(asked);
-    // The loop is gone: nothing takes a request.
-    forward(&requests, |_| false, &port);
-    let answers: Vec<AgentAnswer> = heard.try_iter().collect();
-    assert_eq!(answers, [AgentAnswer::Cancelled, AgentAnswer::Cancelled]);
-    // With the loop there, the request goes to it and nothing is answered.
-    let (asked, requests) = channel();
-    assert!(asked.send(confirm("Pixel 8")).is_ok());
-    drop(asked);
-    let delivered = std::cell::RefCell::new(Vec::new());
-    forward(
-        &requests,
-        |request| {
-            delivered.borrow_mut().push(request);
-            true
-        },
-        &port,
-    );
-    assert_eq!(delivered.borrow().len(), 1);
-    assert!(heard.try_recv().is_err());
-}
-
-#[test]
-fn a_shown_passkey_closes_when_the_pairing_ends_and_cancel_abandons_it() {
-    let mut bench = Bench::new().load();
-    bench.page.pair(PHONE);
-    assert_eq!(bench.page.state().pairing(), Some(PHONE));
-    bench.ask(AgentRequest::DisplayPasskey {
-        device: "Pixel 8".to_owned(),
-        passkey: 7,
-    });
-    let Some(view) = dialog_view(&bench.page) else {
-        assert!(dialog_view(&bench.page).is_some(), "no dialog");
-        return;
-    };
-    let shown = shown_texts(&view);
-    // Leading zeros stay, and only one way out is offered.
-    assert!(shown.contains(&"000007".to_owned()), "{shown:?}");
-    assert!(shown.contains(&copy::PAIR_TYPE_CODE_THERE.to_owned()));
-    assert!(!shown.contains(&copy::MATCHES.to_owned()));
-    // The pairing returns: the dialog closes, and nothing was answered.
-    bench.pump();
-    assert!(!bench.page.pairing().is_open());
-    assert!(bench.answers().is_empty());
-    assert!(device(&bench.page, PHONE).is_some_and(|d| d.paired));
-    assert_eq!(bench.page.state().pairing(), None);
-}
-
-#[test]
-fn leaving_a_shown_passkey_sends_nothing_to_the_agent_and_abandons_the_pairing() {
-    let mut bench = Bench::new().load();
-    bench.page.pair(PHONE);
-    bench.ask(AgentRequest::DisplayPasskey {
-        device: "Pixel 8".to_owned(),
-        passkey: 7,
-    });
-    // No loop runs in this bench, so the abandon cannot start a worker; it
-    // must say so on stderr and still close the dialog without an answer.
-    bench.click(pairing::cancel_key());
-    assert!(
-        bench.answers().is_empty(),
-        "a shown passkey waits on nothing"
-    );
-    assert!(!bench.page.pairing().is_open());
-}
-
-#[test]
-fn a_shown_passkey_of_a_device_that_started_it_closes_once_that_device_is_paired() {
-    let mut bench = Bench::new().load();
-    assert!(device(&bench.page, PHONE).is_some_and(|d| !d.paired));
-    bench.ask(AgentRequest::DisplayPasskey {
-        device: "Pixel 8".to_owned(),
-        passkey: 7,
-    });
-    // Another read changes nothing: nobody new is paired.
-    bench.page.send(Command::Refresh);
-    bench.pump();
-    assert!(bench.page.pairing().is_open());
-    // The device pairs by itself (no command of the page's).
-    bench.page.send(Command::Change {
-        seq: 99,
-        change: Change::Pair(PHONE.to_owned()),
-    });
-    bench.pump();
-    assert!(device(&bench.page, PHONE).is_some_and(|d| d.paired));
-    assert!(!bench.page.pairing().is_open());
-}
-
-#[test]
-fn a_shown_passkey_stays_when_another_paired_device_has_the_same_name() {
-    let mut bench = Bench::new().load();
-    // A paired device called like the one that shows the passkey.
-    bench.ask(AgentRequest::DisplayPasskey {
-        device: "WH-1000XM5".to_owned(),
-        passkey: 7,
-    });
-    bench.page.send(Command::Refresh);
-    bench.pump();
-    assert!(bench.page.pairing().is_open());
-}
-
 #[test]
 fn a_cancelled_pairing_is_not_an_error_notice() {
     let mut bench = Bench::new().load();
@@ -915,51 +497,26 @@ fn a_cancelled_pairing_is_not_an_error_notice() {
 }
 
 #[test]
-fn a_request_never_shows_in_a_debug_print() {
-    let message = Msg::Agent {
-        epoch: 1,
-        request: Request(AgentRequest::Confirm {
-            device: "Pixel 8 of Ana".to_owned(),
-            passkey: 482_913,
-        }),
-    };
-    let printed = format!("{message:?}");
-    for secret in ["482913", "Pixel", "Ana"] {
-        assert!(!printed.contains(secret), "{printed}");
-    }
-    assert!(printed.contains("confirm"), "{printed}");
-    let mut pairing = pairing::Pairing::new();
-    assert!(pairing
-        .request(AgentRequest::Confirm {
-            device: "Pixel 8 of Ana".to_owned(),
-            passkey: 482_913,
-        })
-        .is_ok());
-    let printed = format!("{pairing:?}");
-    for secret in ["482913", "Pixel", "Ana"] {
-        assert!(!printed.contains(secret), "{printed}");
-    }
-    let wrapped = SectionMessage::Bluetooth(message);
-    let printed = format!("{wrapped:?}");
-    assert!(!printed.contains("482913"), "{printed}");
-    // The answers of the page: only a PIN carries text, and the answer type
-    // of the domain would print it, so the page never prints one.
-    let state = State::new();
-    assert!(!format!("{state:?}").contains("482913"));
-}
-
-#[test]
-fn pairing_from_a_row_asks_the_agent_and_a_second_press_does_nothing() {
+fn pairing_row_says_emparejando_until_pair_returns() {
     let mut bench = Bench::new().load();
     bench.click(action_key(PHONE));
     assert_eq!(bench.page.state().pairing(), Some(PHONE));
     assert!(page_texts(&bench.page).contains(&copy::PAIRING.to_owned()));
+    // The pair call is the worker's to finish: the row keeps its words until
+    // the worker says the pairing ended.
     bench.click(action_key(PHONE));
     bench.click(action_key(MOUSE));
     let sent: Vec<Command> = bench.inbox.try_iter().collect();
     // The pair and the connect of the mouse (a different device): the second
     // press on the phone sent nothing.
     assert_eq!(sent.len(), 2, "{sent:?}");
+    let mut bench = Bench::new().load();
+    bench.click(action_key(PHONE));
+    assert!(page_texts(&bench.page).contains(&copy::PAIRING.to_owned()));
+    bench.pump();
+    assert_eq!(bench.page.state().pairing(), None);
+    assert!(!page_texts(&bench.page).contains(&copy::PAIRING.to_owned()));
+    assert_eq!(bench.calls.pair.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -1007,11 +564,10 @@ fn backend_error_shows_the_error_card_and_a_retry_recovers() {
 }
 
 #[test]
-fn a_backend_that_dropped_mid_session_recovers_with_its_watcher_and_agent() {
+fn a_backend_that_dropped_mid_session_recovers_with_its_watcher() {
     let mut bench = Bench::new().load();
     assert_eq!(bench.connects.load(Ordering::SeqCst), 1);
     assert_eq!(bench.watching.load(Ordering::SeqCst), 1);
-    assert_eq!(bench.registered.load(Ordering::SeqCst), 1);
     bench.down.store(true, Ordering::SeqCst);
     bench.page.send(Command::Refresh);
     bench.pump();
@@ -1022,32 +578,9 @@ fn a_backend_that_dropped_mid_session_recovers_with_its_watcher_and_agent() {
     bench.pump();
     assert!(bench.page.state().error().is_none());
     assert!(!bench.engine.degraded());
-    // A new connection, and the old watcher and agent are gone, not piled up.
+    // A new connection, and the old watcher is gone, not piled up.
     assert_eq!(bench.connects.load(Ordering::SeqCst), 2);
     assert_eq!(bench.watching.load(Ordering::SeqCst), 1);
-    assert_eq!(bench.registered.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn an_agent_that_cannot_register_is_reported_and_tried_again() {
-    let bench = Bench::new();
-    bench.agent_fails.store(true, Ordering::SeqCst);
-    let mut bench = bench.load();
-    // The page reads, and knows something is missing.
-    assert!(bench.page.state().error().is_none());
-    assert_eq!(
-        bench.page.state().watch_error(),
-        Some(&BluetoothError::Unavailable)
-    );
-    assert!(bench.engine.degraded());
-    bench.agent_fails.store(false, Ordering::SeqCst);
-    bench.page.send(Command::Refresh);
-    bench.pump();
-    assert_eq!(bench.page.state().watch_error(), None);
-    assert_eq!(bench.registered.load(Ordering::SeqCst), 1);
-    // Only the agent was started again, not the connection.
-    assert_eq!(bench.connects.load(Ordering::SeqCst), 1);
-    assert_eq!(bench.rebuilds.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -1066,67 +599,16 @@ fn a_watcher_that_cannot_start_is_reported_and_tried_again() {
 }
 
 #[test]
-fn a_failed_watcher_is_rebuilt_alone_and_the_healthy_agent_and_its_request_stay() {
+fn a_failed_watcher_is_rebuilt_alone_and_the_connection_stays() {
     let bench = Bench::new();
     bench.watch_fails.store(true, Ordering::SeqCst);
     let mut bench = bench.load();
-    bench.ask(confirm("Pixel 8"));
-    assert_eq!(bench.registered.load(Ordering::SeqCst), 1);
     bench.watch_fails.store(false, Ordering::SeqCst);
     bench.page.send(Command::Refresh);
     bench.pump();
     assert_eq!(bench.watching.load(Ordering::SeqCst), 1);
-    // The agent was neither dropped nor registered again.
-    assert_eq!(bench.registered.load(Ordering::SeqCst), 1);
     assert_eq!(bench.connects.load(Ordering::SeqCst), 1);
-    assert!(bench.page.pairing().is_open());
-}
-
-#[test]
-fn a_dropped_backend_clears_the_dialog_and_the_pairing() {
-    let mut bench = Bench::new().load();
-    bench.page.pair(PHONE);
-    bench.ask(confirm("Pixel 8"));
-    bench.down.store(true, Ordering::SeqCst);
-    bench.page.send(Command::Refresh);
-    bench.pump();
-    assert!(bench.page.state().error().is_some());
-    assert_eq!(bench.page.state().pairing(), None);
-    assert!(!bench.page.pairing().is_open());
-    assert!(dialog_view(&bench.page).is_none());
-}
-
-#[test]
-fn a_lost_worker_and_a_retry_close_the_dialog() {
-    let mut bench = Bench::new().load();
-    bench.ask(confirm("Pixel 8"));
-    let epoch = bench.page.state.epoch;
-    bench
-        .page
-        .message(SectionMessage::Bluetooth(Msg::Lost { epoch }));
-    assert!(!bench.page.pairing().is_open());
-
-    // Retry closes what is left open.
-    let mut again = Bench::new().load();
-    again.ask(confirm("Pixel 8"));
-    again.page.retry();
-    assert!(!again.page.pairing().is_open());
-}
-
-#[test]
-fn a_request_during_the_first_read_stays_until_the_deadline_ends_the_wait() {
-    let mut waiting = Bench::new();
-    waiting.ask(confirm("Pixel 8"));
-    let start = Instant::now();
-    assert!(SectionView::tick(&mut waiting.page, start));
-    // BlueZ waits on it: a frame does not close it unanswered.
-    assert!(waiting.page.pairing().is_open());
-    assert!(!SectionView::tick(
-        &mut waiting.page,
-        start + FIRST_READ_DEADLINE
-    ));
-    assert!(waiting.page.state().error().is_some());
-    assert!(!waiting.page.pairing().is_open());
+    assert_eq!(bench.rebuilds.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -1167,11 +649,8 @@ fn the_first_read_that_never_comes_ends_in_an_error_with_retry() {
 fn a_worker_thread_that_dies_turns_the_page_to_its_error() {
     let (commands, inbox) = channel();
     let (posted, out) = channel();
-    let (asked, _asks) = channel();
     let wiring = Wiring {
         wake: commands.clone(),
-        requests: asked,
-        port: Port::new(),
     };
     let thread = thread::spawn(move || {
         let connect: Connector =
@@ -1185,7 +664,7 @@ fn a_worker_thread_that_dies_turns_the_page_to_its_error() {
     let lost = out.recv_timeout(Duration::from_secs(3));
     assert!(thread.join().is_err());
     assert!(matches!(lost, Ok(Msg::Lost { epoch: 1 })), "{lost:?}");
-    let mut page = Page::linked(Link::new(commands), 1, Port::new(), abandoned());
+    let mut page = Page::linked(Link::new(commands), 1);
     if let Ok(msg) = lost {
         page.message(SectionMessage::Bluetooth(msg));
     }
@@ -1196,11 +675,8 @@ fn a_worker_thread_that_dies_turns_the_page_to_its_error() {
 fn a_degraded_worker_tries_again_by_itself() {
     let (commands, inbox) = channel();
     let (posted, out) = channel();
-    let (asked, _asks) = channel();
     let wiring = Wiring {
         wake: commands.clone(),
-        requests: asked,
-        port: Port::new(),
     };
     let tries = Arc::new(AtomicUsize::new(0));
     let thread = thread::spawn(move || {
@@ -1211,7 +687,6 @@ fn a_degraded_worker_tries_again_by_itself() {
             Ok(Connection {
                 backend: Box::new(scripted()),
                 watcher: Part::Absent,
-                agent: Part::Absent,
             })
         });
         let mut engine = Engine::new(connect, wiring, 1).retrying_every(Duration::from_millis(10));
@@ -1409,7 +884,7 @@ fn the_menu_key_reaches_the_page_through_the_window() {
 }
 
 #[test]
-fn a_pairing_runs_from_the_row_to_the_dialog_to_the_paired_device() {
+fn a_pairing_runs_from_the_row_to_the_paired_device_with_no_dialog() {
     let workers = Workers::new();
     let (mut app, inbox) = wired(&workers);
     open_bluetooth(&mut app, &inbox);
@@ -1417,43 +892,19 @@ fn a_pairing_runs_from_the_row_to_the_dialog_to_the_paired_device() {
     let events = pointer_click(&mut tree, action_key(PHONE));
     assert_eq!(events, [UiEvent::Click(action_key(PHONE))]);
     assert_eq!(app.on_event(events[0].clone()), Reaction::Yes);
-    // The worker's fake asks the agent; the question reaches the window.
-    deliver(&mut app, &inbox);
-    let theme = Theme::dark();
-    let surface = ControlSurface::new();
-    let tree = Tree::new(true, &theme);
-    let dialog = surface.build(&look(&theme), &tree, Instant::now(), |cx| {
-        app.modal_view(cx)
-    });
-    assert!(dialog.is_some(), "the dialog did not open");
-    // Another section is selected, the dialog stays: a device may ask at any
-    // time.
-    assert!(app.on_shortcut(Section::Audio.shortcut_id()));
-    let dialog = surface.build(&look(&theme), &tree, Instant::now(), |cx| {
-        app.modal_view(cx)
-    });
-    assert!(
-        dialog.is_some(),
-        "a dialog follows the person to any section"
-    );
-    // The person agrees by mouse.
-    let mut dialog_tree = laid(dialog.unwrap_or_else(|| celestina_ui::view::col(Key::STALE)));
-    let events = pointer_click(&mut dialog_tree, pairing::confirm_key());
-    assert_eq!(events, [UiEvent::Click(pairing::confirm_key())]);
-    assert_eq!(app.on_event(events[0].clone()), Reaction::Yes);
     // The pairing ends and the read after it lists the phone as paired.
     for _ in 0..4 {
         if let Ok(Message::Section(msg)) = inbox.recv_timeout(Duration::from_millis(500)) {
             app.on_section_message(msg);
         }
     }
-    assert!(app.on_shortcut(Section::Bluetooth.shortcut_id()));
     let texts = window_texts(&app);
     assert!(!texts.contains(&copy::NOT_PAIRED.to_owned()), "{texts:?}");
     assert!(
-        !app.on_modal_dismissed(),
-        "the dialog closed with the pairing"
+        !texts.contains(&copy::PAIRING.to_owned()),
+        "the row kept saying it pairs: {texts:?}"
     );
+    assert!(!app.on_modal_dismissed(), "no dialog was ever open");
 }
 
 fn window_texts(app: &Cuprita) -> Vec<String> {
@@ -1510,33 +961,6 @@ fn a_loop_that_does_not_run_is_not_a_busy_backend() {
 }
 
 #[test]
-fn a_pairing_that_ends_closes_the_dialog_it_showed() {
-    let mut bench = Bench::new().load();
-    bench.page.pair(PHONE);
-    // Not the phone's name: the snapshot cannot close it, only the end can.
-    bench.ask(confirm("Some device"));
-    let epoch = bench.page.state.epoch;
-    // The end of another pairing leaves it alone.
-    bench
-        .page
-        .message(SectionMessage::Bluetooth(Msg::PairEnded {
-            epoch,
-            address: MOUSE.to_owned(),
-        }));
-    assert!(bench.page.pairing().is_open());
-    bench
-        .page
-        .message(SectionMessage::Bluetooth(Msg::PairEnded {
-            epoch,
-            address: PHONE.to_owned(),
-        }));
-    assert!(!bench.page.pairing().is_open());
-    assert_eq!(bench.page.state().pairing(), None);
-    // BlueZ is no longer waiting, so nothing is sent for the closed one.
-    assert!(bench.answers().is_empty());
-}
-
-#[test]
 fn every_icon_control_of_the_bluetooth_page_has_a_label() {
     let bench = Bench::new().load();
     let theme = Theme::dark();
@@ -1552,4 +976,32 @@ fn every_icon_control_of_the_bluetooth_page_has_a_label() {
     assert!(missing.is_empty(), "unlabelled: {missing:?}");
     // The adapter's switch, and an action on every device.
     assert!(found > 3, "only {found} labelled icon controls");
+}
+
+/// The names of the threads of this process.
+fn thread_names() -> Vec<String> {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+        return Vec::new();
+    };
+    tasks
+        .flatten()
+        .filter_map(|task| std::fs::read_to_string(task.path().join("comm")).ok())
+        .map(|name| name.trim().to_owned())
+        .collect()
+}
+
+#[test]
+fn opening_the_window_registers_no_agent() {
+    let workers = Workers::new();
+    let (mut app, inbox) = wired(&workers);
+    open_bluetooth(&mut app, &inbox);
+    let names = thread_names();
+    assert!(!names.is_empty(), "no thread names were read");
+    // The agent's forwarder is the thread that carried its questions.
+    assert!(
+        names
+            .iter()
+            .all(|name| !name.starts_with("cuprita-bt-agen")),
+        "{names:?}"
+    );
 }

@@ -296,6 +296,7 @@ mod tests {
             phone: &celestina_shell::phone::PhoneState::Absent,
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
+            asking: None,
         })
     }
 

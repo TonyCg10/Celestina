@@ -165,4 +165,8 @@
   permissions with the polkit card's look and Spanish copy of its own
   ([ADR 0032](docs/decisions/0032-portal-access-dialog.md); `VAL-CEL-I-071`
   pending; the author installs the `.portal`).
+- **BT-1:** the shell answers BlueZ's and obexd's questions in the Island's
+  Bluetooth sheet, receives files into the downloads folder and refuses every
+  ask while locked. Tested on a private bus with a fake obexd, never with a
+  phone; `VAL-BT-1` pending; [evidence](../docs/evidence/2026-12-25-bt-1.md).
 - **Blockers:** none.

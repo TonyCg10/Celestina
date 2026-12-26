@@ -132,6 +132,7 @@ mod tests {
             |cx| {
                 let cx = &BarCx {
                     recording: Some(crate::recording::view::CapsuleFace::default()),
+                    asking: None,
                     ..*cx
                 };
                 let v = Screenshot.bar(cx).expect("always shown");

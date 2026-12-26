@@ -89,6 +89,56 @@ pub fn state_home() -> Option<PathBuf> {
         .or_else(|| home().map(|dir| dir.join(".local").join("state")))
 }
 
+/// The person's downloads folder: `$XDG_DOWNLOAD_DIR` when it is an absolute
+/// path, else the `XDG_DOWNLOAD_DIR` line of `config_home/user-dirs.dirs`
+/// (read here, no `xdg-user-dir` child), else `$HOME/Downloads`.
+pub fn download_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("XDG_DOWNLOAD_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
+        return Some(dir);
+    }
+    let home = home()?;
+    config_home()
+        .and_then(|config| std::fs::read(config.join("user-dirs.dirs")).ok())
+        .and_then(|bytes| user_dir_from(&bytes, "XDG_DOWNLOAD_DIR", &home))
+        .or_else(|| Some(home.join("Downloads")))
+}
+
+/// The folder `key` names in a `user-dirs.dirs` file's bytes: a line
+/// `KEY="$HOME/Sub"` or `KEY="/absolute"`, the last one winning as the shell
+/// that sources the file would have it. Read as bytes, so a folder whose name
+/// is not UTF-8 comes back exact. A folder equal to the home itself means
+/// "not set", as `xdg-user-dirs` writes it.
+pub fn user_dir_from(bytes: &[u8], key: &str, home: &Path) -> Option<PathBuf> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let mut found = None;
+    for line in bytes.split(|byte| *byte == b'\n') {
+        let line = line.trim_ascii();
+        let Some(value) = line
+            .strip_prefix(key.as_bytes())
+            .and_then(|rest| rest.strip_prefix(b"="))
+            .and_then(|value| value.strip_prefix(b"\""))
+            .and_then(|value| value.strip_suffix(b"\""))
+        else {
+            continue;
+        };
+        let path = if let Some(rest) = value.strip_prefix(b"$HOME") {
+            let mut joined = home.as_os_str().as_bytes().to_vec();
+            joined.extend_from_slice(rest);
+            PathBuf::from(OsString::from_vec(joined))
+        } else if value.starts_with(b"/") {
+            PathBuf::from(OsStr::from_bytes(value))
+        } else {
+            continue;
+        };
+        found = Some(path);
+    }
+    found.filter(|path| path.as_path() != home)
+}
+
 /// Why a private directory — the runtime directory, or one the suite keeps
 /// under a base directory — cannot be used.
 #[derive(Debug)]
@@ -346,7 +396,7 @@ fn effective_uid_in(status: &[u8]) -> Option<u32> {
 mod tests {
     use super::{
         cache_home, checked_runtime_dir, effective_uid, effective_uid_in, ensure_private_dir_for,
-        state_home, PrivateDirError,
+        state_home, user_dir_from, PrivateDirError,
     };
     use crate::scratch::Scratch;
     use std::ffi::OsString;
@@ -570,5 +620,30 @@ mod tests {
             Some(value) => std::env::set_var("HOME", value),
             None => std::env::remove_var("HOME"),
         }
+    }
+
+    #[test]
+    fn a_user_dirs_line_names_the_download_folder() {
+        let home = std::path::Path::new("/home/ana");
+        let file = b"# comment\nXDG_DESKTOP_DIR=\"$HOME/Escritorio\"\nXDG_DOWNLOAD_DIR=\"$HOME/Descargas\"\n";
+        assert_eq!(
+            user_dir_from(file, "XDG_DOWNLOAD_DIR", home),
+            Some(PathBuf::from("/home/ana/Descargas"))
+        );
+        let absolute = b"XDG_DOWNLOAD_DIR=\"/data/dl\"\nXDG_DOWNLOAD_DIR=\"$HOME/last\"\n";
+        assert_eq!(
+            user_dir_from(absolute, "XDG_DOWNLOAD_DIR", home),
+            Some(PathBuf::from("/home/ana/last"))
+        );
+        // The home itself means unset; so does a relative or missing line.
+        assert_eq!(
+            user_dir_from(b"XDG_DOWNLOAD_DIR=\"$HOME\"\n", "XDG_DOWNLOAD_DIR", home),
+            None
+        );
+        assert_eq!(
+            user_dir_from(b"XDG_DOWNLOAD_DIR=\"rel\"\n", "XDG_DOWNLOAD_DIR", home),
+            None
+        );
+        assert_eq!(user_dir_from(b"", "XDG_DOWNLOAD_DIR", home), None);
     }
 }

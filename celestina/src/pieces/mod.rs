@@ -66,6 +66,7 @@ pub mod screenshot;
 pub mod session;
 pub mod storage;
 pub mod sysmon;
+pub mod transfer;
 pub mod tray;
 pub mod volume;
 pub mod weather;
@@ -105,6 +106,13 @@ impl PieceId {
     #[must_use]
     pub(crate) const fn recording() -> PieceId {
         PieceId(crate::recording::view::PIECE_ID)
+    }
+
+    /// The transfer capsule's piece, which no layout names
+    /// ([`transfer::Transfer`]).
+    #[must_use]
+    pub(crate) const fn transfer() -> PieceId {
+        PieceId(transfer::PIECE_ID)
     }
 
     /// The name as the layout spells it.
@@ -225,6 +233,9 @@ pub struct BarCx<'a> {
     /// What the recording capsule shows, while Selenita records; `None`
     /// draws no capsule.
     pub recording: Option<crate::recording::view::CapsuleFace>,
+    /// A Bluetooth question waits for the Island to be free: `Some(bright)`
+    /// makes the Bluetooth piece pulse (steady under reduced motion).
+    pub asking: Option<bool>,
     /// The controls of the surface the bar is built on (ADR 0016), for the
     /// pieces whose glyph moves; `None` in a context that draws nothing (a
     /// test), where a glyph is built at rest ([`conn_glyph::glyph`]).
@@ -512,6 +523,9 @@ pub fn bar_piece(id: &str) -> Option<&'static dyn Piece> {
     if id == crate::recording::view::PIECE_ID {
         return Some(&crate::recording::view::RecordingPiece);
     }
+    if id == transfer::PIECE_ID {
+        return Some(&transfer::Transfer);
+    }
     piece(id)
 }
 
@@ -734,6 +748,7 @@ mod tests {
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
+            asking: None,
         };
         piece(id)
             .expect("in the table")
@@ -1067,6 +1082,7 @@ pub(crate) mod tests_support {
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
+            asking: None,
             storage: &NO_STORAGE,
             peripherals: &[],
             controls: None,

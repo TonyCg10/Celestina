@@ -479,7 +479,8 @@ impl BarTree {
                 .node_by_key(key)
                 .map_or(0.0, |id| self.measure.rect(id).w)
         };
-        let [start, centre_left, centre_right, end, media, recording, _phone] = zone_keys();
+        let [start, centre_left, centre_right, end, media, recording, _phone, _transfer] =
+            zone_keys();
         self.widths = ZoneWidths {
             start: width(&self.views.start, start),
             centre_left: width(&self.views.centre_left, centre_left),
@@ -490,6 +491,7 @@ impl BarTree {
             recording: width(&self.views.recording, recording),
             phone: self.views.phone_w,
             phone_compact: self.views.phone_compact_w,
+            transfer: self.views.transfer_w,
         };
     }
 
@@ -511,6 +513,7 @@ impl BarTree {
                 at(&self.views.start, placement.start),
                 at(&self.views.media, placement.media),
                 at(phone, placement.phone),
+                at(&self.views.transfer, placement.transfer),
                 at(&self.views.centre_left, placement.centre_left),
                 at(&self.views.recording, placement.recording),
                 at(&self.views.centre_right, placement.centre_right),
@@ -544,6 +547,7 @@ impl BarTree {
         let (key, text) = self.label.as_ref()?;
         match self.views.owner(*key) {
             Some(PHONE_PIECE) => placement.phone?,
+            Some(pieces::transfer::PIECE_ID) => placement.transfer?,
             _ => placement.recording?,
         };
         let control = self.node_rect(*key)?;
@@ -1089,6 +1093,7 @@ mod tests {
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
+            asking: None,
         })
     }
 
@@ -1952,6 +1957,7 @@ mod tests {
         with_cx(|cx| {
             f(&BarCx {
                 recording: Some(face),
+                asking: None,
                 ..*cx
             })
         })

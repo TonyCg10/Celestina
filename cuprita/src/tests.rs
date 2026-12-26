@@ -372,32 +372,6 @@ fn every_page_fits() {
     join.on_event(UiEvent::Click(crate::network::join_key("guest-wifi")));
     windows.push(("network-password".to_owned(), join, true));
 
-    // The pairing dialogs of Bluetooth.
-    for (name, request) in [
-        (
-            "bluetooth-confirm",
-            cuprita_core::agent::AgentRequest::Confirm {
-                device: "Pixel 8".to_owned(),
-                passkey: 482_913,
-            },
-        ),
-        (
-            "bluetooth-pin",
-            cuprita_core::agent::AgentRequest::Pin {
-                device: "K380".to_owned(),
-            },
-        ),
-    ] {
-        let mut app = loaded(Section::Bluetooth);
-        app.on_section_message(crate::section::SectionMessage::Bluetooth(
-            crate::bluetooth::Msg::Agent {
-                epoch: 1,
-                request: crate::bluetooth::worker::Request(request),
-            },
-        ));
-        windows.push((name.to_owned(), app, true));
-    }
-
     for (name, app, modal) in &windows {
         for size in FIT_SIZES {
             for radius in FIT_RADII {

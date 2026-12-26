@@ -38,8 +38,7 @@
   signal bars (join, leave, forget), a VPN row with its own switch and the
   password dialog on a `SecretInput` (8 to 63 bytes or 64 hex digits).
   Bluetooth: the adapter switch, search, paired and nearby devices, a menu per
-  device and Cuprita as the pairing agent (confirm, PIN, shown passkey in the
-  window's modal). Audio: output and input selects, volume with the 100 % mark
+  device; the shell's agent asks for a pairing's code. Audio: output and input selects, volume with the 100 % mark
   and mute, a row per application, the card profile. Apariencia: text size,
   reduced motion (disabled when the environment forces it), the wallpaper tint,
   the wallpaper folder as a typed path with a thumbnail grid, an image per

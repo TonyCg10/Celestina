@@ -986,6 +986,11 @@ pub struct App {
     /// The connectivity workers, put in once the loop runs and taken out by
     /// the binary at exit to be joined.
     connectivity_handle: Rc<RefCell<Option<ConnectivityHandle>>>,
+    /// The Bluetooth ask an agent waits on, and what a locked session
+    /// refused.
+    asks: connectivity::asks::Asks,
+    /// The files whose "received" notice is up.
+    received: connectivity::received::Received,
     /// The on-screen display duty: its surface and its readings.
     osds: crate::osd::surface::Osds,
     /// The audio and brightness readings the bar's pieces show, and the
@@ -1119,6 +1124,8 @@ impl App {
             clipboard_state: ClipboardState::default(),
             connectivity: ConnectivityState::default(),
             connectivity_handle: Rc::new(RefCell::new(None)),
+            asks: connectivity::asks::Asks::default(),
+            received: connectivity::received::Received::default(),
             // A quiet placeholder (every duty off) until `with_osd` brings
             // the runtime and the settings in force: nothing is shown on a
             // duty the settings have not confirmed.
@@ -3234,6 +3241,8 @@ impl App {
                     }
                 }
                 IslandAction::PairingDropped { device } => self.drop_pairing(&device),
+                IslandAction::Push { device, accept } => self.answer_push(&device, accept),
+                IslandAction::CancelTransfer => self.cancel_transfer(),
                 IslandAction::SecretJoin(join) => {
                     if self.secret_join_request(join.into_join()) {
                         // As for an action: the row shows pending now.
@@ -3378,6 +3387,7 @@ impl App {
     ) -> Option<Vec<SurfaceId>> {
         let cancelled = answer == connectivity::PairingAnswer::Cancel
             && self.connectivity.mark_pairing_cancelled(device);
+        self.asks.answered(connectivity::AskAgent::Pairing, device);
         self.send_pairing_answer(device, answer);
         if cancelled {
             self.share_connectivity()
@@ -3389,8 +3399,85 @@ impl App {
     /// The Island gave a pairing question up (it could not be shown, or its
     /// output went): the agent gets a cancel, and the failure it ends in
     /// still shows its note, since no person cancelled.
-    fn drop_pairing(&self, device: &celestina_shell::connectivity::BtAddress) {
+    fn drop_pairing(&mut self, device: &celestina_shell::connectivity::BtAddress) {
+        self.asks.answered(connectivity::AskAgent::Pairing, device);
         self.send_pairing_answer(device, connectivity::PairingAnswer::Cancel);
+    }
+
+    /// The person's answer to an incoming file's ask (or the Island's refusal
+    /// of one it could not show): the obex agent gets it.
+    fn answer_push(&mut self, device: &celestina_shell::connectivity::BtAddress, accept: bool) {
+        self.asks.answered(connectivity::AskAgent::Files, device);
+        match self.connectivity_handle.try_borrow() {
+            Ok(handle) => match handle.as_ref() {
+                Some(handle) => handle.answer_push(device, accept),
+                None => tracing::debug!("connectivity: no workers; the push answer is dropped"),
+            },
+            Err(_) => tracing::warn!("the connectivity slot is in use; the push answer is lost"),
+        }
+    }
+
+    /// The person pressed "Cancelar" on the file that arrives: its end comes
+    /// back as [`connectivity::ConnectivityEvent::TransferFailed`].
+    fn cancel_transfer(&mut self) {
+        match self.connectivity_handle.try_borrow() {
+            Ok(handle) => match handle.as_ref() {
+                Some(handle) => handle.cancel_transfer(),
+                None => tracing::debug!("connectivity: no workers; the transfer cancel is dropped"),
+            },
+            Err(_) => {
+                tracing::warn!("the connectivity slot is in use; the transfer cancel is lost")
+            }
+        }
+    }
+
+    /// Carries out what [`connectivity::asks::Asks`] decided for the ask an
+    /// agent waits on.
+    fn apply_ask_reply(&mut self, reply: connectivity::asks::Reply) {
+        use connectivity::asks::Reply;
+        match reply {
+            Reply::Pairing { device, answer } => self.send_pairing_answer(&device, answer),
+            Reply::Push { device } => self.answer_push(&device, false),
+            Reply::CancelPair(device) => {
+                self.connectivity_request(celestina_shell::connectivity::Action::CancelPair(
+                    device,
+                ));
+            }
+        }
+    }
+
+    /// The session locked or unlocked: a Bluetooth ask open at lock time is
+    /// refused and its step closes; at unlock one notice per refusal made
+    /// meanwhile is posted.
+    fn bluetooth_lock(&mut self, locked: bool, ctl: &mut RuntimeCtl<'_>) {
+        if !locked {
+            for notice in self.asks.session_open() {
+                if !self.raise_notice(notice) {
+                    tracing::info!("bluetooth: a notice of a refusal while locked was not posted");
+                }
+            }
+            return;
+        }
+        let state = &self.connectivity;
+        if let Some(reply) = self.asks.lock(|device| bluetooth_alias(state, device)) {
+            self.apply_ask_reply(reply);
+        }
+        let surfaces: Vec<SurfaceId> = self.islands.iter().map(|slot| slot.surface).collect();
+        for surface in surfaces {
+            let passkey = match (self.islands.get_mut(surface), ctl.surface(surface)) {
+                (Some(island), Some(mut surface)) => island.pairing_close(&mut surface),
+                _ => None,
+            };
+            // Locked by now, so arriving refuses and records it.
+            let state = &self.connectivity;
+            let refused = passkey.and_then(|ask| {
+                self.asks
+                    .arrive(&ask, |device| bluetooth_alias(state, device))
+            });
+            if let Some(reply) = refused {
+                self.apply_ask_reply(reply);
+            }
+        }
     }
 
     /// Hands `answer` to the pairing agent.
@@ -3435,6 +3522,14 @@ impl App {
                     self.drop_pairing(&device);
                     None
                 }
+                IslandAction::Push { device, accept } => {
+                    self.answer_push(&device, accept);
+                    None
+                }
+                IslandAction::CancelTransfer => {
+                    self.cancel_transfer();
+                    None
+                }
                 _ => None,
             };
             if let Some(surfaces) = surfaces {
@@ -3470,6 +3565,7 @@ impl App {
             self.pairing_event(ask, ctl);
             return;
         }
+        self.transfer_ended(event);
         if !self.connectivity.apply(event) {
             return;
         }
@@ -3477,6 +3573,43 @@ impl App {
             if let Some(mut surface) = ctl.surface(surface) {
                 surface.request_redraw();
             }
+        }
+    }
+
+    /// A file's end (arrived, or not) is a notice of the shell's.
+    fn transfer_ended(&mut self, event: &connectivity::ConnectivityEvent) {
+        use connectivity::ConnectivityEvent as Event;
+        let notice = match event {
+            Event::TransferDone { name, size, path } => Some(self.received.done(name, *size, path)),
+            Event::TransferFailed { name, alias, end } => self.received.failed(name, alias, *end),
+            Event::ObexUnavailable => {
+                tracing::info!("bluetooth: no file can be received");
+                None
+            }
+            _ => None,
+        };
+        if let Some(notice) = notice {
+            if !self.raise_notice(notice) {
+                tracing::info!("bluetooth: the notice of a file was not posted");
+            }
+        }
+    }
+
+    /// What became of a Bluetooth notice: "Abrir" and "Mostrar en la
+    /// carpeta" of a received file open what the notice named, and close it.
+    fn bluetooth_notice(&mut self, event: ShellNoticeEvent) {
+        match event {
+            ShellNoticeEvent::Invoked { origin, key } => {
+                let Some(open) = self.received.invoked(origin.slot, &key) else {
+                    return;
+                };
+                if let Err(err) = launcher::spawn::open(open.target.as_os_str()) {
+                    tracing::info!(kind = ?std::mem::discriminant(&err), "bluetooth: the file was not opened");
+                }
+                self.notifications
+                    .send(NotificationsCommand::CloseOwn(open.origin));
+            }
+            ShellNoticeEvent::Closed { origin, .. } => self.received.closed(origin.slot),
         }
     }
 
@@ -3492,9 +3625,18 @@ impl App {
     ///   the shell has no notification of its own with an action to ask
     ///   with. With no Island, the question is cancelled.
     fn pairing_event(&mut self, ask: &connectivity::PairingAsk, ctl: &mut RuntimeCtl<'_>) {
+        // A locked session shows nothing: the ask is refused and recorded.
+        let state = &self.connectivity;
+        if let Some(reply) = self
+            .asks
+            .arrive(ask, |device| bluetooth_alias(state, device))
+        {
+            self.apply_ask_reply(reply);
+            return;
+        }
         let claimed = self.prompt_claims_keyboard();
         let surfaces: Vec<SurfaceId> = match ask {
-            connectivity::PairingAsk::Withdrawn => {
+            connectivity::PairingAsk::Withdrawn(_) => {
                 self.islands.iter().map(|slot| slot.surface).collect()
             }
             _ => {
@@ -3523,8 +3665,14 @@ impl App {
         }
         if !asked {
             tracing::info!("connectivity: a pairing question nothing can show; it is cancelled");
-            if let Some(device) = ask.device() {
-                self.drop_pairing(device);
+            match ask {
+                // A file's ask waits on the obex agent, not the pairing one.
+                connectivity::PairingAsk::Push(push) => self.answer_push(&push.device, false),
+                _ => {
+                    if let Some(device) = ask.device() {
+                        self.drop_pairing(device);
+                    }
+                }
             }
         }
         self.carry_out_openings();
@@ -4732,6 +4880,7 @@ impl App {
                 let out = self.unresponsive.chosen(&event);
                 self.apply_unresponsive(out);
             }
+            NoticeSource::Bluetooth => self.bluetooth_notice(event),
             celestina_shell::notifications::NoticeSource::Polkit => {
                 tracing::debug!(?event, "a shell notice event");
             }
@@ -4908,6 +5057,18 @@ fn keyring_lock_verdict(line: Option<&StatusLine>, covers: Option<bool>) -> Opti
         Some(locked) => Some(locked),
         None => covers,
     }
+}
+
+/// The alias the Bluetooth section lists for `device`, else its address.
+fn bluetooth_alias(
+    state: &ConnectivityState,
+    device: &celestina_shell::connectivity::BtAddress,
+) -> String {
+    state
+        .bluetooth()
+        .ready()
+        .and_then(|section| section.rows().iter().find(|row| row.address() == device))
+        .map_or_else(|| device.as_str().to_owned(), |row| row.alias().to_owned())
 }
 
 impl App {
@@ -6140,6 +6301,7 @@ impl Shell for App {
                         access.set_locked(locked, cx, host);
                     });
                     self.arm_access_timer(ctl);
+                    self.bluetooth_lock(locked, ctl);
                 }
             }
             Message::Sysmon(reading) => self.sysmon_read(reading, ctl),

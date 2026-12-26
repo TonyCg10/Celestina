@@ -35,6 +35,8 @@ pub struct ZoneWidths {
     /// The phone capsule's width, whole and compact; `0.0` without a phone.
     pub phone: f32,
     pub phone_compact: f32,
+    /// The transfer capsule's width; `0.0` while no file arrives.
+    pub transfer: f32,
 }
 
 /// Where each capsule sits. `None` is a zone that draws no capsule.
@@ -52,6 +54,8 @@ pub struct Placement {
     /// the compact form's rect.
     pub phone: Option<Rect>,
     pub phone_compact: bool,
+    /// The transfer capsule, after the phone's.
+    pub transfer: Option<Rect>,
 }
 
 impl Placement {
@@ -68,6 +72,7 @@ impl Placement {
             self.media,
             self.recording,
             self.phone,
+            self.transfer,
         ];
         zones.get(zone).copied().flatten()
     }
@@ -79,6 +84,7 @@ impl Placement {
             self.start,
             self.media,
             self.phone,
+            self.transfer,
             self.centre_left,
             self.recording,
             Some(self.island),
@@ -209,6 +215,13 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
             None => (fits(widths.phone_compact), true),
         }
     };
+    let transfer = {
+        let x = phone
+            .or(media)
+            .or(start)
+            .map_or(margin, |r| r.x + r.w + gap);
+        capsule(x, sane(widths.transfer)).filter(|r| r.x + r.w <= left_edge - gap)
+    };
 
     // The right side, mirrored.
     let centre_right = {
@@ -236,6 +249,7 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
         recording,
         phone,
         phone_compact: phone.is_some() && phone_compact,
+        transfer,
     }
 }
 
@@ -259,6 +273,7 @@ mod tests {
             recording: 0.0,
             phone: 0.0,
             phone_compact: 0.0,
+            transfer: 0.0,
         }
     }
 
@@ -389,6 +404,7 @@ mod tests {
                     recording: 1e9,
                     phone: 1e9,
                     phone_compact: 1e9,
+                    transfer: 1e9,
                 },
             );
             assert!(p.island.w <= w.max(0.0));
@@ -551,5 +567,37 @@ mod tests {
     #[test]
     fn the_runtime_anchors_the_bar_top_wide() {
         assert_eq!(anchoring(), Anchoring::TopWide);
+    }
+
+    #[test]
+    fn the_transfer_capsule_follows_the_phone_capsule_and_never_overlaps() {
+        let t = theme();
+        let widths = ZoneWidths {
+            transfer: 222.0,
+            ..with_phone(150.0, 0.0)
+        };
+        let p = place(&t, 2560.0, widths);
+        let (phone, transfer) = (p.phone.expect("phone"), p.transfer.expect("transfer"));
+        assert_eq!(transfer.x, phone.x + phone.w + 12.0);
+        assert_eq!(p.zone(crate::bar::view::TRANSFER_ZONE), Some(transfer));
+        // With no room for it whole it has no rect, and the others stay.
+        let squeezed = place(&t, 900.0, widths);
+        assert!(squeezed.transfer.is_none());
+        let alone = place(
+            &t,
+            2560.0,
+            ZoneWidths {
+                transfer: 222.0,
+                ..widths_none()
+            },
+        );
+        assert_eq!(alone.transfer.map(|r| r.x), Some(edge_margin(&t)));
+    }
+
+    fn widths_none() -> ZoneWidths {
+        ZoneWidths {
+            island: 140.0,
+            ..ZoneWidths::default()
+        }
     }
 }

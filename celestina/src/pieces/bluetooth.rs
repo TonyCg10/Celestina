@@ -12,6 +12,9 @@ use super::{
 };
 use crate::{copy, island::pages::bluetooth::Bluetooth as Page};
 
+/// The glyph's opacity at the low half of the pulse while a question waits.
+const PULSE_LOW: f32 = 0.35;
+
 /// The Bluetooth piece.
 #[derive(Clone, Copy, Debug)]
 pub struct Bluetooth;
@@ -35,22 +38,32 @@ impl Piece for Bluetooth {
 
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
         let section = cx.connectivity.bluetooth().ready().copied()?;
-        let role = match (section.powered(), connected(section)) {
-            (false, _) => Role::TextFaint,
-            (true, 0) => Role::TextHi,
-            (true, _) => Role::Accent,
+        let role = match (section.powered(), connected(section), cx.asking) {
+            // A question waits: the glyph is the accent, pulsing.
+            (_, _, Some(_)) => Role::Accent,
+            (false, _, _) => Role::TextFaint,
+            (true, 0, _) => Role::TextHi,
+            (true, _, _) => Role::Accent,
         };
-        Some(conn_glyph::tap(
-            cx.theme,
-            node_key(),
-            [conn_glyph::glyph(
-                cx,
-                Key::named("bluetooth-glyph"),
-                ToggleGlyph::Bluetooth,
-                section.powered(),
-                role,
-            )],
-        ))
+        let pulse = if cx.asking == Some(false) {
+            PULSE_LOW
+        } else {
+            1.0
+        };
+        Some(
+            conn_glyph::tap(
+                cx.theme,
+                node_key(),
+                [conn_glyph::glyph(
+                    cx,
+                    Key::named("bluetooth-glyph"),
+                    ToggleGlyph::Bluetooth,
+                    section.powered(),
+                    role,
+                )],
+            )
+            .opacity(pulse),
+        )
     }
 
     fn page(&self) -> Option<PageEntry> {
@@ -126,6 +139,21 @@ mod tests {
         assert_eq!(seen[0], Some(Role::TextFaint));
         assert_eq!(seen[1], Some(Role::TextHi));
         assert_eq!(seen[2], Some(Role::Accent));
+    }
+
+    #[test]
+    fn a_waiting_question_pulses_the_glyph_and_steady_ends_bright() {
+        let state = state_with(sample::bluetooth());
+        let opacity = |asking: Option<bool>| {
+            with_state(&state, |cx| {
+                let cx = BarCx { asking, ..*cx };
+                let v = Bluetooth.bar(&cx).expect("piece");
+                (tint(&v), v.opacity)
+            })
+        };
+        assert_eq!(opacity(None).1, 1.0);
+        assert_eq!(opacity(Some(true)), (Some(Role::Accent), 1.0));
+        assert_eq!(opacity(Some(false)), (Some(Role::Accent), PULSE_LOW));
     }
 
     #[test]

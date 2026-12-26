@@ -1,0 +1,129 @@
+# BT-1 exact change inventory
+
+Base revision	b94e6fc5886c5da8abfd7c5e9dc9c4d603d79b9e
+Pathspec	VALIDATION.md
+Pathspec	celestina-rs/crates/celestina-core/src/xdg.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/bluetooth_files.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/notifications.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/agent.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/agent.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/mod.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/obex.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/slot.rs
+Pathspec	celestina-rs/crates/cuprita-core/tests/agent.rs
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/bar/layout.rs
+Pathspec	celestina/src/bar/view.rs
+Pathspec	celestina/src/connectivity/asks.rs
+Pathspec	celestina/src/connectivity/bluetooth.rs
+Pathspec	celestina/src/connectivity/mod.rs
+Pathspec	celestina/src/connectivity/obex.rs
+Pathspec	celestina/src/connectivity/pairing.rs
+Pathspec	celestina/src/connectivity/received.rs
+Pathspec	celestina/src/connectivity/state.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/pages/bluetooth.rs
+Pathspec	celestina/src/island/pages/steps.rs
+Pathspec	celestina/src/island/tests/bluetooth_steps.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/pieces/bluetooth.rs
+Pathspec	celestina/src/pieces/brightness.rs
+Pathspec	celestina/src/pieces/clipboard.rs
+Pathspec	celestina/src/pieces/clock.rs
+Pathspec	celestina/src/pieces/media.rs
+Pathspec	celestina/src/pieces/mod.rs
+Pathspec	celestina/src/pieces/notifications.rs
+Pathspec	celestina/src/pieces/phone.rs
+Pathspec	celestina/src/pieces/screenshot.rs
+Pathspec	celestina/src/pieces/sysmon.rs
+Pathspec	celestina/src/pieces/transfer.rs
+Pathspec	celestina/src/pieces/tray.rs
+Pathspec	celestina/src/pieces/volume.rs
+Pathspec	celestina/src/pieces/weather.rs
+Pathspec	celestina/src/pieces/workspaces.rs
+Pathspec	celestina/src/sheet/geometry.rs
+Pathspec	cuprita/AGENTS.md
+Pathspec	cuprita/README.md
+Pathspec	cuprita/STATUS.md
+Pathspec	cuprita/src/bluetooth/mod.rs
+Pathspec	cuprita/src/bluetooth/pairing.rs
+Pathspec	cuprita/src/bluetooth/tests.rs
+Pathspec	cuprita/src/bluetooth/worker.rs
+Pathspec	cuprita/src/copy.rs
+Pathspec	cuprita/src/tests.rs
+Pathspec	cuprita/src/worker.rs
+Pathspec	docs/evidence/2026-12-25-bt-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BT-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/traps.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+25	0	9c9dfcbdd1551f9baba3743d16927e64ff3872d058fd407a43163fac597bf381	VALIDATION.md
+76	1	aca425cce72c433974f78fbeded9dc677897301891b0b6dbacd0205d06c1f565	celestina-rs/crates/celestina-core/src/xdg.rs
+387	0	a9699e56912c81f456f06b926e738afd52c29e4fa3fd0977ad10211a60bc428a	celestina-rs/crates/celestina-shell/src/bluetooth_files.rs
+3	0	6fbf1bf189ae61d16dba8a093e5345ca6cc074fd5cae8fe2282ec65f220a4b4a	celestina-rs/crates/celestina-shell/src/lib.rs
+3	0	220c0881106585c54db63e33a30feaa067c96fb9d2f016054addd0ca6c6df445	celestina-rs/crates/celestina-shell/src/notifications.rs
+20	4	7acdc8a0519081179a4a1c537e34814d42035a909a6250951fb81d18b05a96a4	celestina-rs/crates/cuprita-core/src/agent.rs
+166	165	3b38a2941c4077359cbaded5e8223b14d26a6004a69b10b84f2c8331c874fd84	celestina-rs/crates/cuprita-core/src/bluez/agent.rs
+10	1	59b0823b540a56e33d3eb894539c04f8fa00beeca8d2fe92b8dde2927095a161	celestina-rs/crates/cuprita-core/src/bluez/mod.rs
+1144	0	663aa1c168b2e3e9c8f8b35b412b11e45a445b02d88693c8c7e015f780ac1331	celestina-rs/crates/cuprita-core/src/bluez/obex.rs
+110	0	525ca4d01d98a317a11ceea98a41a5ebf03d23035e18fb877fa71077eba24198	celestina-rs/crates/cuprita-core/src/bluez/slot.rs
+22	0	f182ba5b98595387a9ca26d9cc336f6613cf779c84c1f04921cdcb8f72a8bc57	celestina-rs/crates/cuprita-core/tests/agent.rs
+8	0	453609acfea3f0d71a49eb075ca3f46a62df4871de40598b2ee59901b1457396	celestina/README.md
+4	0	9dd71b5acfce8a664a3dcdb21607f9ae854d2a334f4a2d94e2ee0ce6ad7aba7f	celestina/STATUS.md
+166	4	d2e86f8ef382efaa08b135ee56a47bdf5f1ab2497ffc6e4ce63b7db184d897fc	celestina/src/app.rs
+48	0	7cf8a27eb3261e0e8f9e009ec27007b494fd1dfa595ea832a28771f8b0b4a09c	celestina/src/bar/layout.rs
+21	1	6b6fc84314f68422c9b0ff00ab7e9c8b7f4c617aa1d3de554f4b58776d828de2	celestina/src/bar/view.rs
+377	0	fd5402058e49975ad3b0754b774959fe48b63d33138e8ad3802dde2e96c7890e	celestina/src/connectivity/asks.rs
+10	33	9e3011b3301247c61013d1333787180ace67ea9d1f485863f3b2329fe5647deb	celestina/src/connectivity/bluetooth.rs
+92	5	b60510b1a1eba92ac4d5eefc105c9dac8d6d573f253af651509f38f11d761d91	celestina/src/connectivity/mod.rs
+1464	0	2f75d5b526384275cc83dfe8412119fb466af470e46b7cab0ace951b6cee6436	celestina/src/connectivity/obex.rs
+235	188	dbe9b9b69b6d8c9e3b0389e33d7106f2c005230718361823b2c24f91eed1a0bc	celestina/src/connectivity/pairing.rs
+201	0	eac6d18bef2ccf6d22c28e01764b9bcf8d01568657687a7a6046312013a4a9de	celestina/src/connectivity/received.rs
+28	2	c51b0b33e3346661bbc1f628fece78c12d7f3f2d93830af6b2bf115a304948bb	celestina/src/connectivity/state.rs
+270	32	80415165786de209ac46d840e2f299e24886b90909ecd0092b1b8c1164a1ff8d	celestina/src/copy.rs
+7	1	2e0dd06c888d688dd20c3fcfb613193fc783e845ffd3d1cc306c856156415b9d	celestina/src/island/bar_tree.rs
+23	0	4272f6f8afa1fe09822401becbdcaceaecdd512b48de5d4a4a5210899ed4774c	celestina/src/island/mod.rs
+260	39	7baf4f70be58b78b431da54444add4e8901145633332b75cfa9a7220804381e6	celestina/src/island/page_sheets.rs
+93	6	03585d03e187d8268961846a1f90312b1d699717715b7bb3a6f44ff7df2b5198	celestina/src/island/pages/bluetooth.rs
+306	6	8f34f92f121f267bd79e65a9c652cac8a0fb0e5cb1e59b61441e2bce33630c73	celestina/src/island/pages/steps.rs
+457	7	98ae1635fbf1a020e7714e238b4072426ebd131e1dd545da47d7195da5577a34	celestina/src/island/tests/bluetooth_steps.rs
+8	0	2883a813cf1a3e40b116118de603286203c89a364d7283841248292c126234fd	celestina/src/main.rs
+43	15	28356709fb507f20f8d7afcd33fe9e136b4adc33bca3c3affe397d7e3f4958c6	celestina/src/pieces/bluetooth.rs
+1	0	fdc0948354e5befa9289f40b01459475ff1ffd4aded406f43baa8980597da834	celestina/src/pieces/brightness.rs
+1	0	4575b248abf83324b45f204058184aadb9132b10e22c11ff6e59f27cf02c8c57	celestina/src/pieces/clipboard.rs
+1	0	66dd29c7575c2853fe139966424d007d246d5c73bf20add493d3dd4b53774092	celestina/src/pieces/clock.rs
+1	0	22694ab310db1288b30b00b2a6d0184942db87498fbd3e9f2dea6d0cdd0564d4	celestina/src/pieces/media.rs
+16	0	3036976cc91fa441b2ac90a9716fa829c81dfc2a47b2091aedf4ab49454acb73	celestina/src/pieces/mod.rs
+1	0	4e7710b105bfda6339654294470cf9c68a8a973cdf143ad1c9a1a310f8dfcc94	celestina/src/pieces/notifications.rs
+1	0	fe34a323399863134bee7ad81bbc80abbac2c2259f39f71a484e43624414d80a	celestina/src/pieces/phone.rs
+1	0	238a40b4619ab1706a39d9cf0602fe6b0cc98fc935244c1ad0d537898d2acd5f	celestina/src/pieces/screenshot.rs
+1	0	5397755a4fee9315e83da73fb404452b78b886a5f56c6d847b05cbef9478a512	celestina/src/pieces/sysmon.rs
+283	0	9e1fef40710c85a2706f858e2b7a4bd82999734926aaf2712a4550ee558b3b93	celestina/src/pieces/transfer.rs
+1	0	388ce908d0408db551f5cccbc6ce02921b9e635a5dba545f855a1ee4c8e5ccdb	celestina/src/pieces/tray.rs
+1	0	749ccafaff75ff65765f459ff9bceca00d5a3bea207702a9111267d405f94b4c	celestina/src/pieces/volume.rs
+1	0	6c9aca21f155a1fc6cefbde060f9e92c518a23f43e2a95ff4875eb5ffc01f0d4	celestina/src/pieces/weather.rs
+1	0	7a2e6a806177262eb8dc7d2fe56c54f214cb7c1b0c0643a931062690f85f4495	celestina/src/pieces/workspaces.rs
+2	2	3423b7f5114ca0cc08e7e6fdccb7c34e04aa6bd0f71c8f9f59010c3e6f14f38a	celestina/src/sheet/geometry.rs
+2	2	ad5fa8c0d7e21fab10b1d945eafc77f156ae3e515e589d36467eec2b6f987122	cuprita/AGENTS.md
+4	3	29f2898a19557b3d9640e2c4a3f956c1580420336d459f8db79482ad0730aeab	cuprita/README.md
+1	2	6964399cf68ee44fff14ffc1b7db709ff4a14d407e2cb2d928cebcd9e4ffdf35	cuprita/STATUS.md
+23	290	568af7fad413e5cb3d828a24aaf0d42e37f018e0bebc7a6d9519997ff68d36a8	cuprita/src/bluetooth/mod.rs
+0	297	deleted	cuprita/src/bluetooth/pairing.rs
+66	614	9f45ef3ac07173e953d911ef50852f77f6505fd6e301d772694ae6c4998c7246	cuprita/src/bluetooth/tests.rs
+35	270	9ef0694f946e865b609670c68f441f66ddde97eb67eb6b774294996446d733b9	cuprita/src/bluetooth/worker.rs
+0	14	8bdf76c766b07aa4123919b41d0ac32141ff7e955326d3f6c295da98a2beeb90	cuprita/src/copy.rs
+0	26	f150953000b3b1acdb5ec24b7e45650da111874d7fc764c88c0ec19705f9cb30	cuprita/src/tests.rs
+7	17	23cbdd6ce284f4a66a272914d6e7d65a5324d66e2e46df2c92b6f39a53d0cda3	cuprita/src/worker.rs
+145	0	633edd1a563b9c9c30ed037539c8e62a7f4b7115f028ba42ed19c07ed94dca9c	docs/evidence/2026-12-25-bt-1.md
+129	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BT-1.numstat.tsv
+1	0	f9e95ca65e230df41ded45a8e4b7e9f5f456a594bd5d3fae7cb3132c26d28a5e	docs/plans/active/2026-11-25-cel-tracks-docs.md
+4	0	765c0544b8843af9a68b345f6dc9234c93f45f0593f595c5a06e7fe1c5330f34	docs/standards/traps.md

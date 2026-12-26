@@ -9,8 +9,9 @@ suite's own toolkit (`celestina-app`), with no Qt.
 
 - Red: Ethernet and Wi-Fi state, joining and forgetting networks, airplane mode
   and the VPNs NetworkManager already defines.
-- Bluetooth: the adapter, discovery, pairing with Cuprita as the pairing agent,
-  connecting and forgetting devices.
+- Bluetooth: the adapter, discovery, pairing, connecting and forgetting devices.
+  A pairing's code is asked in the shell's Bluetooth sheet: Cuprita registers
+  no agent.
 - Audio: default output and input, volume and mute per device and per
   application, the card profile.
 - Apariencia: the suite's shared appearance, reduced motion, the text size and
@@ -28,7 +29,7 @@ for the window.
 
 | Area | Responsibility |
 |---|---|
-| `../celestina-rs/crates/cuprita-core` | Models, the three backend traits, fakes and pure logic; no UI toolkit. The NetworkManager client (`nm`, feature `nm`) and the BlueZ client with the pairing agent (`bluez`, feature `bluez`) are its D-Bus modules; the audio client (`wpctl`, feature `wpctl`) drives WirePlumber's `wpctl` and PipeWire's `pw-cli` and `pw-mon` |
+| `../celestina-rs/crates/cuprita-core` | Models, the three backend traits, fakes and pure logic; no UI toolkit. The NetworkManager client (`nm`, feature `nm`) and the BlueZ client with the pairing and obex agents the shell serves (`bluez`, feature `bluez`) are its D-Bus modules; the audio client (`wpctl`, feature `wpctl`) drives WirePlumber's `wpctl` and PipeWire's `pw-cli` and `pw-mon` |
 | `src/` | The window (`App` value, one model per section, the side list, top bar and content column), a worker thread per backend, the real clients' adapters and the adapter of the shared single-instance activation (`celestina_core::activation`) |
 | `../celestina/crates/celestina-app` | The window host and the controls the sections are built from; `celestina-ui`, `celestina-paint` and `celestina-image` under it |
 | `../celestina-rs/crates/celestina-settings` | The appearance file and `shell.json`, the one way to write either |

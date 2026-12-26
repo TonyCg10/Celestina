@@ -7,6 +7,8 @@
 //! connect or forget; a refusal comes back as `BluetoothError::Denied`.
 
 mod agent;
+mod obex;
+mod slot;
 mod watch;
 
 use std::collections::HashMap;
@@ -23,6 +25,10 @@ use crate::model::{BluetoothDevice, BluetoothSnapshot, DeviceKind};
 use crate::order::order_devices;
 
 pub use agent::{serve_agent, AgentHandle, AGENT_PATH};
+pub use obex::{
+    serve_obex_agent, watch_transfer, ObexHandle, PushAnswer, PushEvent, PushRequest, TransferNews,
+    TransferWatch, OBEX_AGENT_PATH,
+};
 pub use watch::{watch, WatchHandle};
 
 const BLUEZ: &str = "org.bluez";
@@ -219,11 +225,14 @@ impl BluezBluetooth {
     }
 }
 
+/// The longest a call that abandons a pairing waits.
+const CANCEL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Abandons the pairing under way with `address` (`Device1.CancelPairing`),
 /// on a connection of its own: the client's worker is blocked inside that
 /// pairing's `Pair()`. Blocking: call it off the UI thread.
 pub fn cancel_pairing(address: &str) -> Result<(), BluetoothError> {
-    let connection = Connection::system().map_err(map_error)?;
+    let connection = bus::system_connection::<BluetoothError>(CANCEL_TIMEOUT)?;
     let objects: ManagedObjects = proxy(&connection, "/", IFACE_OBJECT_MANAGER)?
         .call("GetManagedObjects", &())
         .map_err(map_error)?;

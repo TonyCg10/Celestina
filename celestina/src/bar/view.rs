@@ -46,8 +46,12 @@ pub const PHONE_ZONE: usize = 6;
 /// The id of the piece with the phone capsule.
 const PHONE_PIECE: &str = "phone";
 
+/// The transfer capsule's zone (BT-1): the file that arrives over Bluetooth,
+/// after the phone's capsule, never named by the layout.
+pub const TRANSFER_ZONE: usize = 7;
+
 /// How many zones there are, so how many capsules at most.
-pub const ZONE_COUNT: usize = PHONE_ZONE + 1;
+pub const ZONE_COUNT: usize = TRANSFER_ZONE + 1;
 
 /// The media capsule's width, logical px.
 pub const NOW_BAR_W: f32 = 282.0;
@@ -70,6 +74,9 @@ pub struct ZoneViews {
     pub phone_compact: Option<View>,
     pub phone_w: f32,
     pub phone_compact_w: f32,
+    /// The transfer capsule while a file arrives, with its width.
+    pub transfer: Option<View>,
+    pub transfer_w: f32,
     /// Every key of a piece's view, with the id of the piece that drew it;
     /// a key two pieces draw is the first one's.
     owners: HashMap<Key, String>,
@@ -169,6 +176,16 @@ impl Zones {
             hit_nodes(&mut cells[RECORDING_ZONE], &piece);
             recording_capsule(cx.theme, piece)
         });
+        let transfer = pieces::transfer::Transfer.bar(cx).map(|piece| {
+            own(
+                &mut owners,
+                &piece,
+                pieces::transfer::PIECE_ID,
+                &mut clashed,
+            );
+            hit_nodes(&mut cells[TRANSFER_ZONE], &piece);
+            fixed_capsule(cx.theme, TRANSFER_ZONE, pieces::transfer::width(cx), piece)
+        });
         let mut zone = |name: &str, ids: &[String]| -> Option<View> {
             let mut children = Vec::new();
             for id in ids.iter().take(MAX_ZONE_IDS) {
@@ -238,6 +255,8 @@ impl Zones {
                 .map_or(0.0, |_| pieces::phone::compact_width(cx)),
             phone_compact,
             phone_w,
+            transfer_w: pieces::transfer::width(cx),
+            transfer,
             owners,
             cells,
         }
@@ -373,6 +392,7 @@ mod tests {
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
+            asking: None,
         };
         f(&cx)
     }

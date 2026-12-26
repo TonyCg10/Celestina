@@ -12,6 +12,8 @@
 //! - [`audio`], [`brightness`] — what the session's sound and a monitor's
 //!   backlight are at, read from `wpctl`, `pactl` and `ddcutil` text, and the
 //!   step arithmetic for changing them.
+//! - [`bluetooth_files`] — a received file's safe name, clash names, sizes, the
+//!   service and kind an ask names, and what a locked session refused.
 //! - [`osd`] — when the on-screen display shows, what, and for how long.
 //! - [`bounded`] — the one bound on text from another process.
 //! - [`coalesce`] — how often a changing provider may reach the event loop.
@@ -71,6 +73,7 @@
 
 pub mod access;
 pub mod audio;
+pub mod bluetooth_files;
 pub mod bounded;
 pub mod brightness;
 pub mod calc;

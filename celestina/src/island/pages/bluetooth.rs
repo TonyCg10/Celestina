@@ -13,8 +13,11 @@
 //! running. Opening it asks the app for one scan (not when a pairing
 //! question opened it), which the shell stops after its limit.
 
-use celestina_app::controls::ToggleGlyph;
-use celestina_paint::{Role, Theme};
+use celestina_app::{
+    controls::{button, ButtonKind, ToggleGlyph},
+    ViewCx,
+};
+use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::connectivity::{validate, Action, BtIcon, BtRow, BtSection, Failure};
 use celestina_ui::{view, Key, View};
 
@@ -25,10 +28,35 @@ use super::{
     PageCx, PageView,
 };
 use crate::{
-    connectivity::state::{ConnectivityState, RowStatus},
+    connectivity::{
+        state::{ConnectivityState, RowStatus},
+        TransferState,
+    },
     copy,
-    island::state::PAGE_SIZE,
+    island::{
+        state::PAGE_SIZE,
+        view::{centred, text_style},
+    },
+    pieces::transfer::short,
 };
+
+/// The transfer row's tile and its glyph, logical px.
+const TRANSFER_TILE: f32 = 36.0;
+const TRANSFER_GLYPH: f32 = 18.0;
+/// The room the transfer row adds to the page: its tile and padding.
+const TRANSFER_ROOM: f32 = TRANSFER_TILE + 2.0 * 10.0 + 8.0;
+/// The wrap width of the transfer row's name: the page less the tile, the
+/// button and the gaps.
+const TRANSFER_NAME_W: f32 = PAGE_SIZE.0 - 64.0 - TRANSFER_TILE - 90.0 - 24.0;
+/// The most characters of a file's name the row shows; the capsule's and
+/// the step's own name carry the whole.
+const TRANSFER_NAME_CHARS: usize = 36;
+
+/// The transfer row's "Cancelar".
+#[must_use]
+pub fn cancel_key() -> Key {
+    Key::named("bt-transfer-cancel")
+}
 
 /// The Bluetooth page.
 #[derive(Clone, Copy, Debug)]
@@ -201,6 +229,53 @@ fn shown(state: &ConnectivityState, theme: &Theme, max_size: (f32, f32)) -> Opti
     ))
 }
 
+/// The file that arrives: its name, how much came, and the way to stop it.
+fn transfer_row(theme: &Theme, controls: &ViewCx<'_>, transfer: &TransferState) -> View {
+    let mut tile = centred(view::row(Key::named("bt-transfer-tile")))
+        .size(TRANSFER_TILE, TRANSFER_TILE)
+        .radius(theme.radius_md)
+        .fill(Role::AccentSoft);
+    tile.style.justify_content = taffy::JustifyContent::CENTER;
+    let tile = tile.child(
+        view::icon(Key::named("bt-transfer-icon"), "bluetooth", TRANSFER_GLYPH)
+            .tint(Role::AccentLink),
+    );
+    let text = view::col(Key::named("bt-transfer-text"))
+        .gap(2.0)
+        .child(
+            view::text(
+                Key::named("bt-transfer-name"),
+                &copy::bt_receiving(&short(&transfer.name, TRANSFER_NAME_CHARS)),
+                text_style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi),
+            )
+            .max_width(TRANSFER_NAME_W),
+        )
+        .child(view::text(
+            Key::named("bt-transfer-progress"),
+            &copy::bt_receiving_progress(transfer.transferred, transfer.size),
+            text_style(
+                theme.type_scale.caption,
+                Weight::Regular,
+                true,
+                Role::TextLo,
+            ),
+        ));
+    let cancel = button(
+        cancel_key(),
+        copy::BT_TRANSFER_CANCEL,
+        ButtonKind::Cancel,
+        true,
+        controls,
+    );
+    centred(view::row(Key::named("bt-transfer")))
+        .padding_xy(theme.spacing.xs, 4.0)
+        .gap(theme.spacing.md)
+        .child(tile)
+        .child(text)
+        .child(view::row(Key::named("bt-transfer-spacer")).grow())
+        .child(cancel)
+}
+
 /// What a click or Enter on the node `key` asks of the shell: the adapter
 /// switch. A device row asks nothing: it opens its card, see
 /// [`steps::opens`].
@@ -247,7 +322,11 @@ impl PageView for Bluetooth {
             ),
             None => note_list(cx.theme, Key::named("bluetooth-rows"), copy::BT_UNAVAILABLE),
         };
-        view::col(Key::named("bluetooth")).child(content)
+        let mut page = view::col(Key::named("bluetooth"));
+        if let Some(transfer) = cx.connectivity.transfer() {
+            page = page.child(transfer_row(cx.theme, cx.controls, transfer));
+        }
+        page.child(content)
     }
 
     /// The default size, taller when the rows need it, up to the surface. A
@@ -255,7 +334,15 @@ impl PageView for Bluetooth {
     fn wants(&self, cx: &PageCx<'_>) -> (f32, f32) {
         match shown(cx.connectivity, cx.theme, cx.max_size) {
             Some(items) if step_of(cx).is_none() => {
-                (PAGE_SIZE.0, PAGE_SIZE.1.max(rows::needed(cx.theme, &items)))
+                let room = if cx.connectivity.transfer().is_some() {
+                    TRANSFER_ROOM
+                } else {
+                    0.0
+                };
+                (
+                    PAGE_SIZE.0,
+                    PAGE_SIZE.1.max(rows::needed(cx.theme, &items) + room),
+                )
             }
             _ => PAGE_SIZE,
         }

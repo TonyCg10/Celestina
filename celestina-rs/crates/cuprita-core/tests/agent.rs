@@ -93,3 +93,25 @@ fn dialog_tokens_become_answers() {
         AgentAnswer::Cancelled
     );
 }
+
+#[test]
+fn authorize_and_service_requests_present_and_answer_yes_or_refuse() {
+    let authorize = AgentRequest::Authorize {
+        device: "Teclado".into(),
+    };
+    assert_eq!(authorize.presentation(), Some(("authorize", "Teclado", 0)));
+    let service = AgentRequest::Service {
+        device: "Teclado".into(),
+        uuid: "00001124-0000-1000-8000-00805f9b34fb".into(),
+    };
+    assert_eq!(service.presentation(), Some(("service", "Teclado", 0)));
+    for kind in ["authorize", "service"] {
+        assert_eq!(
+            AgentAnswer::from_tokens(kind, "yes"),
+            AgentAnswer::Confirmed
+        );
+        for other in ["no", "cancel", "maybe", ""] {
+            assert_eq!(AgentAnswer::from_tokens(kind, other), AgentAnswer::Rejected);
+        }
+    }
+}

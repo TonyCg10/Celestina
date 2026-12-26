@@ -429,6 +429,14 @@ fn shell(cfg: Config) -> ExitCode {
         // The pairing agent registers with BlueZ here and nowhere else: tests
         // never start one. A refusal reaches the app as an event.
         handle.start_pairing(celestina::connectivity::pairing::system_starter());
+        // The obex agent follows it: incoming files are asked in the same
+        // sheet. With no home directory there is nowhere to put them.
+        match celestina::connectivity::obex::Layout::system() {
+            Some(layout) => {
+                handle.start_obex(celestina::connectivity::obex::system_seams(), layout);
+            }
+            None => tracing::warn!("no home directory; incoming Bluetooth files are unavailable"),
+        }
         // Nothing else holds the slot while `setup` runs.
         match connectivity.try_borrow_mut() {
             Ok(mut slot) => *slot = Some(handle),
