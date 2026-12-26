@@ -1,7 +1,7 @@
 # Barita implementation roadmap
 
 - **Status:** idle
-- **Active implementation checkpoint:** none; deliveries `BAR-1` to `BAR-4` are rows of
+- **Active implementation checkpoint:** none; deliveries `BAR-1` to `BAR-5` are rows of
   the suite plan [TRK-1](../docs/plans/active/2026-11-25-cel-tracks-docs.md)
 - **Related author validation:** [VALIDATION.md](VALIDATION.md)
 
@@ -18,7 +18,7 @@ from [the design](../docs/superpowers/specs/2026-12-24-barita-design.md).
 ## Implementation exit
 
 `scripts/complete-production.sh` succeeds, and the author passes VAL-BAR-1 to
-VAL-BAR-17.
+VAL-BAR-21.
 
 ## Later
 

@@ -7,7 +7,7 @@ use std::{
 
 use calisto_client::{
     Action, ActionKind, ActionResult, Area, AreaState, AreaView, CallError, ConnectionItem,
-    DestinationItem, FakeSource, Link, Source, NEEDS_NEWER,
+    DestinationItem, FakeSource, Link, NetDetail, RuleDest, Source, NEEDS_NEWER,
 };
 use celestina_app::{
     controls::testing::{laid_out, texts},
@@ -19,13 +19,15 @@ use celestina_ui::{Key, Tree};
 use super::{
     detail,
     list::{self, UNRESOLVED},
+    network,
     states::{self, Stand},
     Connections, Outcome,
 };
 use crate::{
     app::{Barita, Section},
+    blocks::{dialog, Ask, Blocks},
     clock::Zone,
-    copy,
+    copy::{self, blocks as words},
     source::{Env, Workers},
 };
 
@@ -776,4 +778,183 @@ fn destinations_not_ready_say_they_load_or_cannot_be_read_and_never_no_match() {
         assert!(has(&found, line), "{line} in {found:?}");
         assert!(!has(&found, copy::connections::NO_MATCH));
     }
+}
+
+// Network blocks on the page.
+
+const MAGNETITA: &str = "user:magnetitad.service";
+const OPENCODE: &str = "exe:/usr/bin/opencode";
+const NETWORK_MANAGER: &str = "system:NetworkManager.service";
+
+fn blocks_env() -> (Env, Arc<FakeSource>) {
+    let fake = Arc::new(FakeSource::preview());
+    fake.set_now(crate::source::TEST_NOW);
+    let env = Env {
+        source: Arc::clone(&fake) as Arc<dyn Source>,
+        workers: Workers::new(),
+        zone: Zone::utc(),
+    };
+    (env, fake)
+}
+
+fn enabled(view: &View, key: Key) -> Option<bool> {
+    find(view, key).map(|node| node.interactive)
+}
+
+fn dest_named(env: &Env, key: &str, name: &str) -> DestinationItem {
+    dests(env, key)
+        .into_iter()
+        .find(|d| d.name.as_deref() == Some(name))
+        .unwrap_or_else(|| unreachable!("{name} is in the preview"))
+}
+
+/// Sends what the page asked and lets the fake's window show.
+fn apply(env: &Env, ask: Option<Ask>) {
+    let Some(ask) = ask else {
+        unreachable!("the page asked nothing");
+    };
+    let mut blocks = Blocks::new();
+    let job = blocks.prepare(env, ask);
+    let Ok(job) = job else {
+        unreachable!("nothing else is in flight");
+    };
+    blocks.settle(job.run());
+}
+
+#[test]
+fn the_network_card_says_each_applications_state() {
+    let (env, _) = blocks_env();
+    let mut c = Connections::new();
+    let cases = [
+        (MAGNETITA, words::CAN_USE, Some(network::cut_key())),
+        (CLAUDE, words::CUT_OFF, Some(network::uncut_key())),
+        (NETWORK_MANAGER, words::PROTECTED, None),
+        (OPENCODE, words::UNBLOCKABLE, None),
+    ];
+    for (app, title, button) in cases {
+        let found = open(&mut c, &env, app, WIDE);
+        assert!(has(&texts_of(&found), title), "{app}");
+        for key in [network::cut_key(), network::uncut_key()] {
+            assert_eq!(find(&found, key).is_some(), button == Some(key), "{app}");
+        }
+    }
+}
+
+#[test]
+fn without_permission_nothing_can_be_blocked_and_the_card_says_why() {
+    let (env, fake) = blocks_env();
+    fake.set_net_detail(Some(NetDetail::Paused));
+    let mut c = Connections::new();
+    let found = open(&mut c, &env, MAGNETITA, WIDE);
+    assert!(has(&texts_of(&found), words::PAUSED));
+    assert_eq!(enabled(&found, network::cut_key()), Some(false));
+    let row = &dests(&env, MAGNETITA)[0];
+    assert_eq!(enabled(&found, network::block_key(row)), Some(false));
+    assert!(c
+        .handle(&click(network::cut_key()), &env, None)
+        .ask
+        .is_none());
+    assert!(c.modal_dialog().is_none());
+}
+
+#[test]
+fn a_blocked_destination_shows_its_mark_and_can_be_unblocked() {
+    let (env, _) = blocks_env();
+    let mut c = Connections::new();
+    let found = open(&mut c, &env, FLOORP, WIDE);
+    let ads = dest_named(&env, FLOORP, "ads.example.net");
+    let other = dest_named(&env, FLOORP, "www.example.com");
+    let shown = texts_of(&found);
+    assert!(has(&shown, words::CHIP_BLOCKED));
+    assert!(has(&shown, &words::rejected_today(4)));
+    assert!(has(&shown, &words::blocked_destinations(1)));
+    assert!(find(&found, network::block_key(&ads)).is_none());
+    assert_eq!(enabled(&found, network::block_key(&other)), Some(true));
+
+    let handled = c.handle(&click(network::unblock_key(&ads)), &env, None);
+
+    assert_eq!(
+        handled.ask,
+        Some(Ask::Remove {
+            id: "n1".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_cut_application_marks_its_rows_and_the_list_without_row_buttons() {
+    let (env, _) = blocks_env();
+    let mut c = Connections::new();
+    let found = open(&mut c, &env, CLAUDE, WIDE);
+    let row = &dests(&env, CLAUDE)[0];
+    assert!(has(&texts_of(&found), words::CHIP_CUT));
+    assert!(has(&texts_of(&found), words::CHIP_BLOCKED));
+    assert!(find(&found, network::block_key(row)).is_none());
+    let handled = c.handle(&click(network::uncut_key()), &env, None);
+    assert_eq!(
+        handled.ask,
+        Some(Ask::Remove {
+            id: "n2".to_owned()
+        })
+    );
+}
+
+#[test]
+fn confirming_a_destination_block_asks_for_it_and_the_row_waits_to_be_kept() {
+    let (env, _) = blocks_env();
+    let mut c = Connections::new();
+    open(&mut c, &env, FLOORP, WIDE);
+    let lan = dests(&env, FLOORP)
+        .into_iter()
+        .find(|d| d.name.is_none() && d.addresses.first().is_some_and(|a| a == "192.168.1.20"))
+        .unwrap_or_else(|| unreachable!("the preview has a printer"));
+
+    assert!(c
+        .handle(&click(network::block_key(&lan)), &env, None)
+        .ask
+        .is_none());
+    let dialog = c
+        .modal_dialog()
+        .map(|d| build(WIDE, |cx| d.view(true, None, cx)));
+    let shown = dialog.as_ref().map(texts_of).unwrap_or_default();
+    assert!(has(&shown, words::LAN));
+    assert!(has(&shown, &words::browser("Floorp")));
+    let mut order = Vec::new();
+    if let Some(dialog) = &dialog {
+        focusable(dialog, &mut order);
+    }
+    assert_eq!(order.first(), Some(&dialog::cancel_key()));
+
+    let handled = c.handle(&click(dialog::ok_key()), &env, None);
+
+    assert!(c.modal_dialog().is_none());
+    assert_eq!(
+        handled.ask,
+        Some(Ask::Block {
+            app: FLOORP.to_owned(),
+            dest: Some(RuleDest::Addr {
+                addr: "192.168.1.20".to_owned()
+            }),
+        })
+    );
+    apply(&env, handled.ask);
+    let found = page(&c, &env, WIDE);
+    assert!(has(&texts_of(&found), words::CHIP_PENDING));
+    // A window runs: no other block until it ends.
+    assert_eq!(enabled(&found, network::cut_key()), Some(false));
+}
+
+#[test]
+fn cancelling_closes_the_dialog_and_gives_the_focus_back() {
+    let (env, _) = blocks_env();
+    let mut c = Connections::new();
+    open(&mut c, &env, MAGNETITA, WIDE);
+    c.handle(&click(network::cut_key()), &env, None);
+    assert!(c.modal_dialog().is_some());
+
+    let handled = c.handle(&click(dialog::cancel_key()), &env, None);
+
+    assert_eq!(handled.focus, Some(network::cut_key()));
+    assert!(handled.ask.is_none());
+    assert!(c.modal_dialog().is_none());
 }

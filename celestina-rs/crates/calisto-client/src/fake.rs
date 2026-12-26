@@ -1,6 +1,7 @@
 //! An in-memory Calisto for previews and tests: fixtures or the approved preview data, with
 //! `act`/`undo` applied to the Flatpak, portal, drift, connection, unit and AUR review items and a
 //! journal that can be undone. Antivirus: `scan`, restore, move, exemptions and watched folders.
+//! Network blocks are in `net`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -9,15 +10,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::client::{check_actions, check_scan, AreaStore, AreaView, CallError, Link, Source};
+use crate::net::{check_net, NetRequest, NetResult};
 use crate::preview;
 use crate::proto::{
     decode_message, Action, ActionKind, ActionResult, AppKind, AppRef, Area, AreaState, Bus,
     BusEntry, BusPolicy, ConnectionItem, ContextEntry, DestinationItem, DriftItem, Effect,
     EntryMode, EntryState, EnvEntry, FlatpakItem, Item, JournalItem, JournalState, JournalSummary,
-    Message, Origin, OverviewItem, PendingKind, PendingReview, PermSource, Permission,
+    Message, NetDetail, Origin, OverviewItem, PendingKind, PendingReview, PermSource, Permission,
     PermissionItem, Reason, ResultStatus, ReviewItem, ReviewState, ScanWhat, SetBy, Warning,
 };
 
+mod net;
 mod scans;
 mod units;
 
@@ -78,6 +81,11 @@ struct FakeState {
     occupied: BTreeSet<String>,
     /// The scan that waits behind the arrivals.
     queued: Option<ScanWhat>,
+    /// Unix seconds the clock is stopped at; `None` reads the real one.
+    clock: Option<i64>,
+    window: Option<net::Window>,
+    changes_made: u64,
+    net_detail: Option<NetDetail>,
 }
 
 /// A [`Source`] with no socket. Areas not given data read as `unavailable`.
@@ -86,7 +94,7 @@ pub struct FakeSource {
 }
 
 impl FakeSource {
-    /// The v1 to v5 and v7 fixtures: first snapshot of every area (`overview` is the v1 one).
+    /// The v1 to v7 fixtures: first snapshot of every area (`overview` is the v1 one).
     #[must_use]
     pub fn from_fixtures() -> FakeSource {
         let files = [
@@ -113,6 +121,10 @@ impl FakeSource {
                 include_str!("../fixtures/v5/services.jsonl"),
             ),
             (Area::Drift, include_str!("../fixtures/v1/drift.jsonl")),
+            (
+                Area::NetRules,
+                include_str!("../fixtures/v6/net_rules.jsonl"),
+            ),
             (Area::Scans, include_str!("../fixtures/v7/scans.jsonl")),
             (
                 Area::Quarantine,
@@ -203,6 +215,10 @@ impl FakeSource {
                 unit_actions: true,
                 occupied: BTreeSet::new(),
                 queued: None,
+                clock: None,
+                window: None,
+                changes_made: 0,
+                net_detail: None,
             }),
         }
     }
@@ -289,7 +305,8 @@ impl Source for FakeSource {
     }
 
     fn area(&self, area: Area) -> AreaView {
-        let state = self.lock();
+        let mut state = self.lock();
+        state.expire_window();
         let mut view = state
             .areas
             .get(&area)
@@ -304,6 +321,17 @@ impl Source for FakeSource {
             }
         }
         view
+    }
+
+    fn net(&self, request: &NetRequest) -> Result<NetResult, CallError> {
+        check_net(request)?;
+        self.lock().net(request)
+    }
+
+    fn net_detail(&self) -> Option<NetDetail> {
+        let mut state = self.lock();
+        state.expire_window();
+        state.net_detail.clone()
     }
 
     fn focus_destinations(&self, app: Option<&str>) {
@@ -1389,10 +1417,18 @@ fn render_override(item: &FlatpakItem) -> Option<String> {
     }
 }
 
-fn now_rfc3339() -> String {
-    let secs = SystemTime::now()
+fn real_now() -> i64 {
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+fn now_rfc3339() -> String {
+    rfc3339(real_now())
+}
+
+fn rfc3339(unix_seconds: i64) -> String {
+    let secs = u64::try_from(unix_seconds).unwrap_or(0);
     let (days, rest) = (secs / 86_400, secs % 86_400);
     // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
     let z = i64::try_from(days).unwrap_or(0) + 719_468;
@@ -1412,5 +1448,7 @@ fn now_rfc3339() -> String {
     )
 }
 
+#[cfg(test)]
+mod net_tests;
 #[cfg(test)]
 mod tests;

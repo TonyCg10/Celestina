@@ -1,6 +1,6 @@
 //! The live client: subscription threads with reconnection, per-area stores, a focused
 //! `destinations` thread, and blocking `act`/`undo` calls (one connection per request, protocol
-//! 7 first, then 5 down to 1; 6 is Calisto's F7, not spoken here, and 1 is read-only).
+//! 7 first, then down to 1, which is read-only). Net requests are in `net`.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::net::{Held, NetRequest, NetResult, NET_IDLE, NET_VERSION, PENDING_KEY};
 use crate::proto::{
     valid_quarantine_id, valid_scan_path, valid_sha256, valid_signature, valid_unit_name, Action,
     ActionKind, ActionResult, Area, AreaState, Change, ErrorCode, Hello, Item, Message, Mode,
-    PendingReview, ProtocolError, Request, ScanWhat, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
+    NetDetail, PendingReview, ProtocolError, Request, ScanWhat, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
 };
 
 /// What an area reads as when the service speaks a protocol older than the area (a development
@@ -85,6 +86,8 @@ pub enum CallError {
     Invalid(&'static str),
     #[error("write failed: {0}")]
     Write(io::Error),
+    #[error("the connection that asked for this change is gone; it undoes itself")]
+    ChangeLost,
 }
 
 /// What a page reads and acts through: the live [`Client`] or a [`crate::FakeSource`].
@@ -112,6 +115,18 @@ pub trait Source: Send + Sync {
     /// [`CallError`] when the service gave no result.
     fn scan_stop(&self) -> Result<ActionResult, CallError> {
         Err(CallError::Invalid("this source runs no scans"))
+    }
+    /// One blocking net request (protocol 6); see [`Client::net`]. The default is for sources
+    /// that block nothing.
+    ///
+    /// # Errors
+    /// [`CallError`] when the service gave no result.
+    fn net(&self, _request: &NetRequest) -> Result<NetResult, CallError> {
+        Err(CallError::Invalid("this source blocks nothing"))
+    }
+    /// Why the `net_rules` area applies no rules although it is ready, as `hello` says it.
+    fn net_detail(&self) -> Option<NetDetail> {
+        None
     }
     /// Makes `destinations` follow one application (a `connections` key); `None` stops it. A new
     /// key replaces the old one. The default does nothing, for sources without such a feed.
@@ -207,15 +222,12 @@ pub(crate) fn check_scan(what: &ScanWhat) -> Result<(), CallError> {
     }
 }
 
-/// Calisto's F7 took protocol 6; this client does not speak it, so negotiation steps over it.
-const UNSPOKEN_VERSION: u32 = 6;
-
 /// The highest protocol version under `below` that the service lists and this client speaks.
 fn highest_common(supported: &[u32], below: u32) -> Option<u32> {
     supported
         .iter()
         .copied()
-        .filter(|v| (1..below).contains(v) && *v != UNSPOKEN_VERSION)
+        .filter(|v| (1..below).contains(v))
         .max()
 }
 
@@ -223,6 +235,11 @@ fn highest_common(supported: &[u32], below: u32) -> Option<u32> {
 fn needs_version(request: &Request) -> u32 {
     match request {
         Request::Scan { .. } | Request::ScanStop => 7,
+        Request::NetRuleAdd { .. }
+        | Request::NetRuleRemove { .. }
+        | Request::NetKeep { .. }
+        | Request::NetRevert { .. }
+        | Request::NetResume => NET_VERSION,
         Request::Act { actions, .. } if actions.iter().any(Action::is_antivirus) => 7,
         Request::Act { actions, .. } if actions.iter().any(|a| a.unit().is_some()) => 5,
         Request::Act { actions, .. }
@@ -270,7 +287,11 @@ const AUTH_CALL_TIMEOUT: Duration = Duration::from_secs(330);
 /// How long a call may wait for its result.
 pub(crate) fn call_timeout(request: &Request) -> Duration {
     match request {
-        Request::Act { dry_run: false, .. } | Request::Undo { .. } => AUTH_CALL_TIMEOUT,
+        Request::Act { dry_run: false, .. }
+        | Request::Undo { .. }
+        | Request::NetRuleAdd { .. }
+        | Request::NetRuleRemove { .. }
+        | Request::NetResume => AUTH_CALL_TIMEOUT,
         _ => CALL_TIMEOUT,
     }
 }
@@ -355,6 +376,7 @@ struct State {
     areas: BTreeMap<Area, AreaStore>,
     /// The protocol version the subscriptions negotiated; 0 before the first hello.
     version: u32,
+    net_detail: Option<NetDetail>,
     /// The application `destinations` follows, and the generation of that choice.
     focus: Option<String>,
     focus_gen: u64,
@@ -406,6 +428,9 @@ pub struct Client {
     config: CalistoConfig,
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
+    /// One open connection per change that waits for its keep or revert.
+    pub(crate) held: Mutex<Vec<Held>>,
+    pub(crate) net_idle: Duration,
 }
 
 impl Drop for Client {
@@ -429,6 +454,7 @@ impl Client {
                 actions: Vec::new(),
                 areas: BTreeMap::new(),
                 version: 0,
+                net_detail: None,
                 focus: None,
                 focus_gen: 0,
             }),
@@ -465,6 +491,8 @@ impl Client {
             config,
             shared,
             stop,
+            held: Mutex::new(Vec::new()),
+            net_idle: NET_IDLE,
         }
     }
 
@@ -482,6 +510,12 @@ impl Client {
     #[must_use]
     pub fn actions(&self) -> Vec<ActionKind> {
         self.shared.state().actions.clone()
+    }
+
+    /// See [`Source::net_detail`].
+    #[must_use]
+    pub fn net_detail(&self) -> Option<NetDetail> {
+        self.shared.state().net_detail.clone()
     }
 
     #[must_use]
@@ -540,7 +574,7 @@ impl Client {
     /// [`CallError`] when no result came back.
     pub fn act(&self, actions: &[Action], dry_run: bool) -> Result<ActionResult, CallError> {
         check_actions(actions)?;
-        self.call(&Request::Act {
+        self.result(&Request::Act {
             dry_run,
             actions: actions.to_vec(),
         })
@@ -551,7 +585,7 @@ impl Client {
     /// # Errors
     /// [`CallError`] when no result came back.
     pub fn undo(&self, id: &str) -> Result<ActionResult, CallError> {
-        self.call(&Request::Undo { id: id.to_owned() })
+        self.result(&Request::Undo { id: id.to_owned() })
     }
 
     /// One blocking `scan` call on its own connection (protocol 7). Never resent.
@@ -560,7 +594,7 @@ impl Client {
     /// [`CallError`] when no result came back.
     pub fn scan(&self, what: &ScanWhat) -> Result<ActionResult, CallError> {
         check_scan(what)?;
-        self.call(&what.request())
+        self.result(&what.request())
     }
 
     /// One blocking `scan_stop` call on its own connection (protocol 7). Never resent.
@@ -568,13 +602,21 @@ impl Client {
     /// # Errors
     /// [`CallError`] when no result came back.
     pub fn scan_stop(&self) -> Result<ActionResult, CallError> {
-        self.call(&Request::ScanStop)
+        self.result(&Request::ScanStop)
+    }
+
+    fn result(&self, request: &Request) -> Result<ActionResult, CallError> {
+        match self.call(request)?.0 {
+            Message::Result(result) => Ok(result),
+            _ => Err(CallError::Unexpected),
+        }
     }
 
     /// Tries the version the subscriptions negotiated (7 before the first hello), then lower ones
     /// the service lists. A rejected version means the service did nothing, so going lower is
     /// not a resend; an action is never sent twice at the same version.
-    fn call(&self, request: &Request) -> Result<ActionResult, CallError> {
+    /// Returns the answer with the connection and version that carried it.
+    pub(crate) fn call(&self, request: &Request) -> Result<(Message, Wire, u32), CallError> {
         let needs = needs_version(request);
         let mut version = match self.shared.state().version {
             0 => MAX_VERSION,
@@ -585,7 +627,7 @@ impl Client {
                 return Err(self.too_old(version));
             }
             let supported = match self.call_at(version, request)? {
-                Reply::Result(result) => return Ok(result),
+                Reply::Answer(message, wire) => return Ok((message, *wire, version)),
                 Reply::Incompatible(supported) => supported,
             };
             match highest_common(&supported, version) {
@@ -621,35 +663,43 @@ impl Client {
             self.shared.set_link(link, Some(reason), Vec::new());
             CallError::Unreachable(link)
         })?;
-        wire.send(version, request).map_err(|err| match err {
-            WireError::RequestTooLarge => CallError::Invalid("request over 64 KiB"),
-            WireError::Io(err) => CallError::Write(err),
-            WireError::TooLong | WireError::Malformed(_) => {
-                CallError::Invalid("request cannot be written")
-            }
-        })?;
-        match wire.read() {
-            Ok(Read::Message(_, Message::Result(result))) => Ok(Reply::Result(result)),
-            Ok(Read::Message(_, Message::Error(err)))
-                if err.code == ErrorCode::IncompatibleVersion =>
-            {
+        match exchange(&mut wire, version, request)? {
+            Message::Error(err) if err.code == ErrorCode::IncompatibleVersion => {
                 Ok(Reply::Incompatible(err.supported_versions))
             }
-            Ok(Read::Message(_, Message::Error(err))) => Err(CallError::Service(err)),
-            Ok(Read::Message(..)) | Err(WireError::Malformed(_) | WireError::TooLong) => {
-                Err(CallError::Unexpected)
-            }
-            Ok(Read::Pending) => Err(CallError::Timeout),
-            Ok(Read::Closed) | Err(WireError::Io(_) | WireError::RequestTooLarge) => {
-                Err(CallError::Dropped)
-            }
+            Message::Error(err) => Err(CallError::Service(err)),
+            message => Ok(Reply::Answer(message, Box::new(wire))),
         }
     }
 }
 
 enum Reply {
-    Result(ActionResult),
+    // Boxed: the wire is held for a net change's keep, and dwarfs the other variant.
+    Answer(Message, Box<Wire>),
     Incompatible(Vec<u32>),
+}
+
+/// Sends one request on `wire` and reads its one answer.
+pub(crate) fn exchange(
+    wire: &mut Wire,
+    version: u32,
+    request: &Request,
+) -> Result<Message, CallError> {
+    wire.send(version, request).map_err(|err| match err {
+        WireError::RequestTooLarge => CallError::Invalid("request over 64 KiB"),
+        WireError::Io(err) => CallError::Write(err),
+        WireError::TooLong | WireError::Malformed(_) => {
+            CallError::Invalid("request cannot be written")
+        }
+    })?;
+    match wire.read() {
+        Ok(Read::Message(_, message)) => Ok(message),
+        Err(WireError::Malformed(_) | WireError::TooLong) => Err(CallError::Unexpected),
+        Ok(Read::Pending) => Err(CallError::Timeout),
+        Ok(Read::Closed) | Err(WireError::Io(_) | WireError::RequestTooLarge) => {
+            Err(CallError::Dropped)
+        }
+    }
 }
 
 impl Source for Client {
@@ -676,6 +726,12 @@ impl Source for Client {
     }
     fn focus_destinations(&self, app: Option<&str>) {
         Client::focus_destinations(self, app);
+    }
+    fn net(&self, request: &NetRequest) -> Result<NetResult, CallError> {
+        Client::net(self, request)
+    }
+    fn net_detail(&self) -> Option<NetDetail> {
+        Client::net_detail(self)
     }
 }
 
@@ -773,6 +829,7 @@ impl Worker {
         };
         self.shared.state().version = version;
         self.shared.set_link(link, None, actions);
+        self.apply_net_detail(&hello);
         self.mark_needs_newer(version);
         self.apply_hello_states(&hello);
         if link == Link::Disabled {
@@ -813,6 +870,10 @@ impl Worker {
                         self.fail(&Fail::Protocol(err));
                         return Err(());
                     }
+                    // `hello` carries the area's detail, which moves with the window.
+                    if wanted.contains(&Area::NetRules) && moves_window(&message) {
+                        self.refresh_link(version);
+                    }
                     if self.apply(&wanted, message) {
                         *attempt = 0;
                     }
@@ -839,6 +900,7 @@ impl Worker {
 
     fn refresh_link(&self, version: u32) {
         if let Ok(HelloReply::Hello(hello)) = self.hello_at(version) {
+            self.apply_net_detail(&hello);
             let link = link_for(version, &hello.mode);
             let actions = if link == Link::Ready {
                 hello.actions
@@ -846,6 +908,26 @@ impl Worker {
                 Vec::new()
             };
             self.shared.set_link(link, None, actions);
+        }
+    }
+
+    /// Only the thread that subscribes `net_rules` writes the detail.
+    fn apply_net_detail(&self, hello: &Hello) {
+        if !self.areas.contains(&Area::NetRules) {
+            return;
+        }
+        let detail = hello
+            .status(Area::NetRules)
+            .and_then(|status| status.detail.as_ref()?.as_str())
+            .map(NetDetail::from_word);
+        let changed = {
+            let mut state = self.shared.state();
+            let changed = state.net_detail != detail;
+            state.net_detail = detail;
+            changed
+        };
+        if changed {
+            self.shared.wake();
         }
     }
 
@@ -995,6 +1077,9 @@ impl Worker {
         };
         eprintln!("calisto-client: link {link:?}: {reason}");
         self.shared.lose_areas(&self.areas);
+        if self.areas.contains(&Area::NetRules) {
+            self.shared.state().net_detail = None;
+        }
         self.shared.set_link(link, Some(reason), Vec::new());
         self.shared.wake();
     }
@@ -1005,6 +1090,22 @@ fn link_for(version: u32, mode: &Mode) -> Link {
         Mode::Disabled => Link::Disabled,
         Mode::Manage if version >= 2 => Link::Ready,
         _ => Link::ReadOnly,
+    }
+}
+
+/// Whether a `net_rules` message may come with a change of the area's `detail`.
+fn moves_window(message: &Message) -> bool {
+    match message {
+        Message::Snapshot { area, .. } | Message::Unavailable { area, .. } => {
+            *area == Area::NetRules
+        }
+        Message::Changes { area, changes, .. } => {
+            *area == Area::NetRules
+                && changes.iter().any(|change| match change {
+                    Change::Upsert { key, .. } | Change::Remove { key } => key == PENDING_KEY,
+                })
+        }
+        _ => false,
     }
 }
 

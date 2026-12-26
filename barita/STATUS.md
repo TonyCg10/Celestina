@@ -1,10 +1,10 @@
 # Barita status
 
-- **Updated:** 2026-12-25
-- **Implementation:** `BAR-1` landed (`0e6a983b`), `BAR-2` landed
-  (`1bdc741c`), `BAR-3` landed (`f652e4e1`). `BAR-4` (Antivirus: scans,
-  quarantine, restore) on `unit/suite/BAR-4`, not landed;
-  Calisto 0.8 is on Calisto's `main` (`7fa76f6`).
-- **Seen on screen:** nothing of Antivirus; the earlier pages have no author
-  result recorded.
-- **Author validation:** VAL-BAR-1 to VAL-BAR-17 pending.
+- **Updated:** 2026-12-26
+- **Implementation:** `BAR-1` to `BAR-4` landed (`BAR-4` `c1c5eb60`).
+  `BAR-5` (network blocks: the card, row buttons, the 60-second bar, the
+  Bloqueos page) on `unit/suite/BAR-5`, not landed; it needs Calisto 0.7,
+  on Calisto's `main`.
+- **Seen on screen:** nothing of the network blocks.
+- **Author validation:** see [VALIDATION.md](VALIDATION.md); VAL-BAR-18 to
+  VAL-BAR-21 pending.

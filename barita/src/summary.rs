@@ -21,12 +21,13 @@ use crate::{
 const PREFIX: &str = "barita-summary";
 
 /// The rows of the page, in the side list's order after Resumen.
-const ROWS: [Section; 9] = [
+const ROWS: [Section; 10] = [
     Section::Vulnerabilities,
     Section::Sensors,
     Section::Permissions,
     Section::Reviews,
     Section::Connections,
+    Section::Blocks,
     Section::Antivirus,
     Section::Listeners,
     Section::Services,
@@ -218,6 +219,7 @@ impl Summary {
         };
         let mut rows = vec![vulnerabilities, sensors_row, permissions, reviews_row];
         rows.extend(connections_row);
+        rows.extend(blocks_row(env));
         rows.extend(crate::antivirus::summary_row(env, overview).map(|row| Row {
             section: Section::Antivirus,
             icon: "search",
@@ -283,6 +285,20 @@ impl Summary {
         self.scroll
             .view(Self::page_key(), content, content_height, height)
     }
+}
+
+/// The Bloqueos row. A Calisto older than protocol 6 cannot block, so it has no row.
+fn blocks_row(env: &Env) -> Option<Row> {
+    if env.source.area(Area::NetRules).reason.as_deref() == Some(NEEDS_NEWER) {
+        return None;
+    }
+    Some(Row {
+        section: Section::Blocks,
+        icon: "circle-stop",
+        tone: Tone::Plain,
+        title: copy::section::BLOCKS,
+        sub: crate::blocks::page::status(env),
+    })
 }
 
 /// The Conexiones row. A Calisto 0.3 (protocol 2) has no such area, so it has no row; a newer one whose

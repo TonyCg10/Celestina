@@ -201,15 +201,22 @@ pub fn line(prefix: &'static str, spec: Line, width: f32, theme: &Theme) -> View
 
 /// The pill with a short word.
 pub fn chip(key: Key, text_key: Key, text: &str, role: Role, theme: &Theme) -> View {
-    let ink = style(
-        theme.type_scale.caption,
-        Weight::Regular,
-        false,
-        Role::TextHi,
-    );
+    tinted_chip(key, text_key, text, role, Role::TextHi, theme)
+}
+
+/// A pill whose ink says what its word is about.
+pub fn tinted_chip(
+    key: Key,
+    text_key: Key,
+    text: &str,
+    fill: Role,
+    ink: Role,
+    theme: &Theme,
+) -> View {
+    let ink = style(theme.type_scale.caption, Weight::Regular, false, ink);
     let mut chip = view::row(key)
         .radius(radius::PILL)
-        .fill(role)
+        .fill(fill)
         .child(view::text(text_key, text, ink));
     chip.style.align_items = AlignItems::CENTER;
     chip.style.padding.left = LengthPercentage::length(spacing::SM);

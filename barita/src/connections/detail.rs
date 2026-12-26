@@ -1,7 +1,7 @@
 //! Conexiones: the detail of one application: what is new, today's destinations, the notice switch
 //! and how Calisto recognises it.
 
-use calisto_client::{AppKind, ConnectionItem, DestinationItem, Reach};
+use calisto_client::{AppKind, BlockWhy, ConnectionItem, DestinationItem, Reach};
 use celestina_app::{
     controls::{button_with_icon, check_capsule, icon_button, text_field, ButtonKind, Label},
     table::cut_to_width,
@@ -22,7 +22,10 @@ use crate::{
     },
 };
 
-use super::list::{name_of, UNRESOLVED};
+use super::{
+    list::{name_of, UNRESOLVED},
+    network::{self, Net},
+};
 
 pub const SEARCH: FieldId = FieldId(0x7004);
 /// The header of the detail: tile, name, back button.
@@ -57,6 +60,7 @@ pub fn know_key(destination: &DestinationItem) -> Key {
 
 /// What the page lets the person do, and the clock the times are read by.
 pub struct Facts<'a> {
+    pub net: Net,
     pub can_ack: bool,
     pub can_notify: bool,
     pub now: i64,
@@ -99,7 +103,13 @@ fn mono_title(d: &DestinationItem) -> (String, bool) {
     }
 }
 
-fn dest_row(d: &DestinationItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>) -> View {
+fn dest_row(
+    app: &ConnectionItem,
+    d: &DestinationItem,
+    facts: &Facts<'_>,
+    width: f32,
+    cx: &ViewCx<'_>,
+) -> View {
     const P: &str = DEST;
     let theme = cx.theme;
     let id = id_of(&d.key);
@@ -122,7 +132,12 @@ fn dest_row(d: &DestinationItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>)
     let sub =
         copy::connections::destination_sub(&service, d.name.is_some(), &d.addresses, total, d.port);
     let ago = parse_iso(&d.last_seen).map_or_else(String::new, |at| clock::ago(facts.now, at));
-    let meta_text = copy::connections::times(d.count, &ago);
+    let mark = facts.net.mark(app, d);
+    let rejected = mark.as_ref().and_then(|mark| mark.rejected);
+    let meta_text = rejected.map_or_else(
+        || copy::connections::times(d.count, &ago),
+        copy::blocks::rejected_today,
+    );
     let meta_width = meta_text.chars().count() as f32 * theme.type_scale.caption * 0.58;
     let seen =
         |stamp: &str| parse_iso(stamp).map_or_else(String::new, |at| facts.zone.day_time(at));
@@ -133,7 +148,11 @@ fn dest_row(d: &DestinationItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>)
             theme.type_scale.caption,
             Weight::Regular,
             true,
-            Role::TextFaint,
+            if rejected.is_some() {
+                Role::Danger
+            } else {
+                Role::TextFaint
+            },
         ),
     )
     .hover_only()
@@ -153,10 +172,16 @@ fn dest_row(d: &DestinationItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>)
         ));
         trail += control::ICON_BUTTON_SIZE + spacing::MD;
     }
+    if let Some(button) = facts.net.row_button(app, d, cx) {
+        trailing.push(button);
+        trail += control::ICON_BUTTON_SIZE + spacing::MD;
+    }
     let room = (width - 3.0 * spacing::MD - icon::MD - trail - 2.0 * spacing::SM).max(0.0);
     let chips_room: f32 = chips
         .iter()
-        .map(|(text, _)| chip_width(text, theme) + spacing::SM)
+        .map(|(text, _)| *text)
+        .chain(mark.as_ref().map(|mark| mark.word()))
+        .map(|text| chip_width(text, theme) + spacing::SM)
         .sum();
     let first = style(
         theme.type_scale.row_title,
@@ -170,12 +195,21 @@ fn dest_row(d: &DestinationItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>)
         false,
         Role::TextLo,
     );
-    let mut head = view::row(part(2)).gap(spacing::SM).child(view::text(
+    let name = view::text(
         part(3),
         &cut_to_width(&title, first.size, (room - chips_room).max(0.0)),
         first,
-    ));
+    );
+    let name = if mark.is_some() {
+        network::struck(part(14), part(15), name)
+    } else {
+        name
+    };
+    let mut head = view::row(part(2)).gap(spacing::SM).child(name);
     head.style.align_items = AlignItems::CENTER;
+    if let Some(mark) = &mark {
+        head = head.child(mark.chip(part(12), part(13), theme));
+    }
     for (at, (text, role)) in chips.iter().enumerate() {
         head = head.child(chip(
             part(8 + 2 * at as u64),
@@ -337,7 +371,21 @@ pub fn head(item: &ConnectionItem, back: Option<View>, width: f32, cx: &ViewCx<'
     let back_room = back
         .as_ref()
         .map_or(0.0, |_| control::ICON_BUTTON_SIZE + spacing::MD);
-    let room = (width - size::GLYPH_TILE - spacing::MD - back_room).max(0.0);
+    let state = if item.why == Some(BlockWhy::Protected) && !item.blockable {
+        Some((
+            copy::blocks::CHIP_PROTECTED,
+            Role::ControlFill,
+            Role::Success,
+        ))
+    } else {
+        item.cut.is_some().then_some((
+            copy::blocks::CHIP_CUT,
+            Role::DangerFill,
+            Role::DangerFillInk,
+        ))
+    };
+    let state_room = state.map_or(0.0, |(text, ..)| chip_width(text, theme) + spacing::MD);
+    let room = (width - size::GLYPH_TILE - spacing::MD - back_room - state_room).max(0.0);
     let text = view::col(Key::named("barita-conn-head-text"))
         .width(room)
         .clip()
@@ -371,6 +419,16 @@ pub fn head(item: &ConnectionItem, back: Option<View>, width: f32, cx: &ViewCx<'
             size::GLYPH_TILE,
         ))
         .child(text);
+    if let Some((text, fill, ink)) = state {
+        head = head.child(crate::widgets::tinted_chip(
+            Key::named("barita-conn-head-chip"),
+            Key::named("barita-conn-head-chip-text"),
+            text,
+            fill,
+            ink,
+            theme,
+        ));
+    }
     head.style.align_items = AlignItems::CENTER;
     head
 }
@@ -400,6 +458,10 @@ pub fn body(
     let (fresh, rest) = split(destinations, query);
     let mut out: Vec<View> = Vec::new();
     let mut heights: Vec<f32> = Vec::new();
+    let (bar, bar_height) = heading(5, copy::blocks::NETWORK, None, None, width, cx);
+    let (card, card_total) = network::card(item, facts, width, cx);
+    out.extend([bar, card]);
+    heights.extend([bar_height, card_total]);
     if !fresh.is_empty() {
         let know_all = button_with_icon(
             know_all_key(),
@@ -419,7 +481,7 @@ pub fn body(
         );
         let rows: Vec<View> = fresh
             .iter()
-            .map(|d| dest_row(d, facts, inner, cx))
+            .map(|d| dest_row(item, d, facts, inner, cx))
             .collect();
         let (card, card_total) = rows_card("barita-conn-new-card", rows, fresh.len(), width, cx);
         out.extend([bar, card]);
@@ -478,7 +540,10 @@ pub fn body(
         ));
         heights.push(card_height(1, spacing::ROW_HEIGHT));
     } else {
-        let rows: Vec<View> = rest.iter().map(|d| dest_row(d, facts, inner, cx)).collect();
+        let rows: Vec<View> = rest
+            .iter()
+            .map(|d| dest_row(item, d, facts, inner, cx))
+            .collect();
         let (card, card_total) = rows_card("barita-conn-today-card", rows, rest.len(), width, cx);
         out.push(card);
         heights.push(card_total);

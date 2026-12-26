@@ -7,12 +7,17 @@
 pub mod client;
 pub mod copy;
 pub mod fake;
+pub mod net;
 mod preview;
 pub mod proto;
 pub mod socket;
 
 pub use client::{backoff, AreaView, CallError, Client, Link, Source, NEEDS_NEWER};
 pub use fake::FakeSource;
+pub use net::{
+    classify_destination, NetPendingItem, NetRequest, NetResult, NetRuleItem, NetRulesItem,
+    RevertedItem, RuleDest, PENDING_KEY, RESUME_RULE, REVERTED_PREFIX,
+};
 pub use proto::*;
 pub use socket::CalistoConfig;
 

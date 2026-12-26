@@ -38,7 +38,9 @@ fn main() -> ExitCode {
         workers: workers.clone(),
         zone: Zone::local(),
     };
-    let mut app = Barita::new(env).logging_sections(args.common.log_sections);
+    let mut app = Barita::new(env)
+        .logging_sections(args.common.log_sections)
+        .reading_desktop_entries(mode == Mode::Real);
     if let Some(target) = target {
         app.open(target);
     }

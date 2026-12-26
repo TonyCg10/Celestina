@@ -81,7 +81,7 @@ fn assert_has(found: &[String], text: &str) {
 }
 
 #[test]
-fn the_side_list_names_the_ten_sections_in_the_previews_order() {
+fn the_side_list_names_the_eleven_sections_in_the_previews_order() {
     let titles: Vec<&str> = Section::ALL.iter().map(|s| NavSection::title(*s)).collect();
     assert_eq!(
         titles,
@@ -93,6 +93,7 @@ fn the_side_list_names_the_ten_sections_in_the_previews_order() {
             copy::section::REVIEWS,
             copy::section::CONNECTIONS,
             copy::section::LISTENERS,
+            copy::section::BLOCKS,
             copy::section::ANTIVIRUS,
             copy::section::SERVICES,
             copy::section::DRIFT,
@@ -109,6 +110,7 @@ fn the_side_list_names_the_ten_sections_in_the_previews_order() {
             "package",
             "wifi",
             "globe",
+            "circle-stop",
             "search",
             "power",
             "clock-arrow-up"
@@ -157,8 +159,12 @@ fn a_click_on_a_nav_item_and_ctrl_n_select_a_section() {
     assert_eq!(app.section(), Section::Sensors);
     assert!(app.shortcut_selects(6));
     assert_eq!(app.section(), Section::Connections);
+    assert!(app.shortcut_selects(8));
+    assert_eq!(app.section(), Section::Blocks);
     assert!(app.shortcut_selects(10));
-    assert_eq!(app.section(), Section::Drift);
+    assert_eq!(app.section(), Section::Services);
+    // Cambios is the eleventh: there is no digit left for it.
+    assert_eq!(Section::Drift.shortcut_id(), None);
     assert!(!app.shortcut_selects(11));
 }
 
@@ -440,10 +446,11 @@ impl Source for Frozen {
 #[test]
 fn an_area_that_is_starting_unavailable_or_off_shows_its_board() {
     for size in [WIDE, MINIMUM] {
-        // Conexiones tells its areas apart by reason: its boards are tested in its own module.
+        // Conexiones and Bloqueos tell their areas apart by reason: their boards are tested in
+        // their own modules.
         for section in Section::ALL
             .into_iter()
-            .filter(|section| *section != Section::Connections)
+            .filter(|section| !matches!(section, Section::Connections | Section::Blocks))
         {
             let starting = window_texts(
                 &on(
@@ -869,4 +876,22 @@ fn the_command_line_takes_a_page_an_application_or_a_package() {
             "{conflict:?}"
         );
     }
+}
+
+#[test]
+fn every_page_s_undo_notice_has_its_own_id() {
+    // The window routes a notice's «Deshacer» by this id before the selected page sees it.
+    let ids = [
+        crate::drift::UNDO,
+        crate::permissions::UNDO,
+        crate::connections::UNDO,
+        crate::services::UNDO,
+        crate::antivirus::UNDO,
+        crate::blocks::UNDO,
+        crate::reviews::UNDO,
+    ];
+    let mut sorted = ids.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted.len(), ids.len(), "{ids:?}");
 }

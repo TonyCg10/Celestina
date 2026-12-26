@@ -1,4 +1,4 @@
-//! The application: one window, the side list of ten sections, the top bar and the page of the
+//! The application: one window, the side list of eleven sections, the top bar and the page of the
 //! selected section, read from Calisto's areas.
 
 use std::{path::PathBuf, time::Duration};
@@ -18,6 +18,11 @@ use crate::{
     activation,
     antivirus::{self, Antivirus},
     args::Open,
+    blocks::{
+        self,
+        page::{status as rules_status, RulesPage},
+        Blocks,
+    },
     connections::{self, Connections},
     copy,
     drift::{self, Call, Drift, Feedback},
@@ -68,13 +73,14 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
 /// The xkb keysym of the digit `0`: the digits' keysyms are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
 
-/// Ctrl+1 to Ctrl+9 and Ctrl+0, one per section; Ctrl only.
+/// Ctrl+1 to Ctrl+9 and Ctrl+0, one per section of the first ten; Ctrl only.
 pub fn shortcuts() -> Vec<Shortcut> {
     Section::ALL
         .into_iter()
-        .map(|section| Shortcut {
-            id: section.shortcut_id(),
-            keysym: KEYSYM_DIGIT_ZERO + u32::from(section.shortcut_id() % 10),
+        .filter_map(Section::shortcut_id)
+        .map(|id| Shortcut {
+            id,
+            keysym: KEYSYM_DIGIT_ZERO + u32::from(id % 10),
             ctrl: true,
             shift: false,
             alt: false,
@@ -97,6 +103,10 @@ pub struct Barita {
     antivirus: Antivirus,
     services: Services,
     drift: Drift,
+    /// The block window and its calls, over every page.
+    blocks: Blocks,
+    /// The page «Bloqueos».
+    rules: RulesPage,
 }
 
 impl Barita {
@@ -116,7 +126,17 @@ impl Barita {
             antivirus: Antivirus::new(),
             services: Services::new(),
             drift: Drift::new(),
+            blocks: Blocks::new(),
+            rules: RulesPage::new(),
         }
+    }
+
+    /// Reads the applications' desktop entries from disk to tell browsers apart. Without it the
+    /// preview's data answers, which is what the fake and the tests want.
+    #[must_use]
+    pub fn reading_desktop_entries(mut self, on: bool) -> Barita {
+        self.connections.read_desktop_entries(on);
+        self
     }
 
     /// Says on stderr which section is shown whenever it changes.
@@ -145,6 +165,11 @@ impl Barita {
         &mut self.antivirus
     }
 
+    /// The network blocks: what pages ask for goes through [`Blocks::ask`].
+    pub fn blocks(&mut self) -> &mut Blocks {
+        &mut self.blocks
+    }
+
     /// Selects `section`; true when it was another one.
     pub fn select(&mut self, section: Section) -> bool {
         if section == self.section {
@@ -155,6 +180,9 @@ impl Barita {
         }
         if self.section == Section::Antivirus {
             self.antivirus.leave();
+        }
+        if self.section == Section::Blocks {
+            self.rules.leave();
         }
         self.section = section;
         if self.log_sections {
@@ -205,6 +233,10 @@ impl Barita {
         match ev {
             UiEvent::Click(key) | UiEvent::Activate(key) => nav_section(*key)
                 .or_else(|| Summary::target(ev).filter(|_| self.section == Section::Summary))
+                .or_else(|| {
+                    let link = *key == connections::see_blocks_key();
+                    (link && self.section == Section::Connections).then_some(Section::Blocks)
+                })
                 .is_some_and(|section| self.select(section)),
             _ => false,
         }
@@ -261,6 +293,7 @@ impl Barita {
             Section::Reviews => Reviews::status(env),
             Section::Connections => Connections::status(env),
             Section::Listeners => Listeners::status(env),
+            Section::Blocks => Some(rules_status(env)),
             Section::Antivirus => self.antivirus.status(env),
             Section::Services => Services::status(env),
             Section::Drift => Drift::status(env),
@@ -314,6 +347,7 @@ impl Barita {
             Section::Reviews => self.reviews.view(env, cx),
             Section::Connections => self.connections.view(env, cx),
             Section::Listeners => self.listeners.view(env, cx),
+            Section::Blocks => self.rules.view(env, self.blocks.busy(env), cx),
             Section::Antivirus => self.antivirus.view(env, cx),
             Section::Services => self.services.view(env, cx),
             Section::Drift => self.drift.view(env, cx),
@@ -358,8 +392,12 @@ impl Barita {
                 return true;
             }
         }
+        // The bar floats over every page, so its buttons are asked first.
+        if self.blocks.event(ev, &env, cx) {
+            return true;
+        }
         if matches!(ev, UiEvent::NoticeAction(id) if *id == connections::UNDO) {
-            return self.connections.event(ev, &env, cx);
+            return self.connections.event(ev, &env, &mut self.blocks, cx);
         }
         if matches!(ev, UiEvent::NoticeAction(id) if *id == antivirus::UNDO) {
             return self.antivirus.event(ev, &env, cx);
@@ -391,8 +429,15 @@ impl Barita {
             Section::Sensors => self.sensors.event(ev),
             Section::Permissions => self.permissions.event(ev, &env, cx),
             Section::Reviews => self.reviews.event(ev, &env, cx),
-            Section::Connections => self.connections.event(ev, &env, cx),
+            Section::Connections => self.connections.event(ev, &env, &mut self.blocks, cx),
             Section::Listeners => self.listeners.event(ev, &env),
+            Section::Blocks => {
+                let (taken, open_app) = self.rules.event(ev, &env, &mut self.blocks, cx);
+                if let Some(key) = open_app {
+                    self.open_app(key);
+                }
+                taken
+            }
             Section::Antivirus => self.antivirus.event(ev, &env, cx),
             Section::Services => self.services.event(ev, &env, cx),
             Section::Drift => {
@@ -449,11 +494,16 @@ impl App for Barita {
         let board = match self.section {
             Section::Connections => connections::states::board(&self.env, cx),
             Section::Antivirus => antivirus::board(&self.env, cx),
+            Section::Blocks => blocks::page::board(&self.env, cx),
             section => states::board(&self.env, section, cx),
         };
         let status = if board.is_some() { None } else { self.status() };
         let page = board.unwrap_or_else(|| self.page(cx));
-        self.frame(cx.theme, cx.size, page, status.as_deref())
+        let root = self.frame(cx.theme, cx.size, page, status.as_deref());
+        match self.blocks.bar_view(&self.env, cx) {
+            Some(bar) => root.child(bar),
+            None => root,
+        }
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
@@ -473,6 +523,16 @@ impl App for Barita {
             Message::Changed => {
                 let env = self.env.clone();
                 self.antivirus.changed(&env, cx);
+                self.blocks.changed(&env, cx);
+            }
+            Message::Net(done) => {
+                let env = self.env.clone();
+                self.blocks.done(done, &env, cx);
+            }
+            Message::Browser { key, browser } => self.connections.browser_known(key, browser),
+            Message::Countdown => {
+                let env = self.env.clone();
+                self.blocks.countdown(&env, cx);
             }
             Message::Acted(acted) => match acted.section {
                 Section::Drift => {
@@ -514,6 +574,7 @@ impl App for Barita {
             Section::Reviews => self.reviews.tick(cx),
             Section::Connections => self.connections.tick(cx),
             Section::Listeners => self.listeners.tick(cx),
+            Section::Blocks => self.rules.tick(cx),
             Section::Antivirus => self.antivirus.tick(cx),
             Section::Services => self.services.tick(cx),
             Section::Drift => self.drift.tick(cx),
@@ -525,8 +586,10 @@ impl App for Barita {
             return self.services.modal(&self.env, cx);
         }
         match self.section {
+            Section::Connections => self.connections.modal(&self.env, cx),
             Section::Permissions => self.permissions.modal(&self.env, cx),
             Section::Antivirus => self.antivirus.modal(&self.env, cx),
+            Section::Blocks => self.rules.modal(&self.env, self.blocks.busy(&self.env), cx),
             _ => None,
         }
     }
@@ -540,11 +603,19 @@ impl App for Barita {
         }
         let env = self.env.clone();
         let closed = match self.section {
+            Section::Connections => self.connections.modal_dismissed(cx),
             Section::Permissions => self.permissions.modal_dismissed(cx),
             Section::Antivirus => self.antivirus.modal_dismissed(&env, cx),
+            Section::Blocks => self.rules.modal_dismissed(cx),
             _ => false,
         };
         if closed {
+            cx.redraw();
+        }
+    }
+
+    fn menu_picked(&mut self, anchor: Key, index: usize, cx: &mut AppCx<'_>) {
+        if self.section == Section::Blocks && self.rules.menu_picked(anchor, index) {
             cx.redraw();
         }
     }

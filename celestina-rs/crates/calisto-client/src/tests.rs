@@ -13,6 +13,8 @@ use serde_json::{json, Value};
 use crate::proto::*;
 use crate::{backoff, CalistoConfig, CallError, Client, Link, NEEDS_NEWER};
 
+mod net;
+
 const FIXTURES: &[(&str, &str)] = &[
     ("v1/drift", include_str!("../fixtures/v1/drift.jsonl")),
     ("v1/errors", include_str!("../fixtures/v1/errors.jsonl")),
@@ -69,6 +71,21 @@ const FIXTURES: &[(&str, &str)] = &[
     ("v5/journal", include_str!("../fixtures/v5/journal.jsonl")),
     ("v5/result", include_str!("../fixtures/v5/result.jsonl")),
     ("v5/services", include_str!("../fixtures/v5/services.jsonl")),
+    (
+        "v6/connections",
+        include_str!("../fixtures/v6/connections.jsonl"),
+    ),
+    (
+        "v6/destinations",
+        include_str!("../fixtures/v6/destinations.jsonl"),
+    ),
+    ("v6/errors", include_str!("../fixtures/v6/errors.jsonl")),
+    ("v6/hello", include_str!("../fixtures/v6/hello.jsonl")),
+    (
+        "v6/net_rules",
+        include_str!("../fixtures/v6/net_rules.jsonl"),
+    ),
+    ("v6/requests", include_str!("../fixtures/v6/requests.jsonl")),
     ("v7/act", include_str!("../fixtures/v7/act.jsonl")),
     ("v7/errors", include_str!("../fixtures/v7/errors.jsonl")),
     ("v7/hello", include_str!("../fixtures/v7/hello.jsonl")),
@@ -102,7 +119,7 @@ fn without_null_connections(mut value: Value) -> Value {
     value
 }
 
-const LINES: usize = 49 + 36 + 18 + 14 + 44;
+const LINES: usize = 49 + 36 + 18 + 14 + 36 + 44;
 
 #[test]
 fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
@@ -144,10 +161,7 @@ fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
             }
         }
     }
-    assert_eq!(
-        lines, LINES,
-        "the v1 to v5 and v7 fixtures hold {LINES} lines"
-    );
+    assert_eq!(lines, LINES, "the v1 to v7 fixtures hold {LINES} lines");
 }
 
 #[test]
@@ -306,6 +320,7 @@ fn reject_newer(stream: &mut UnixStream, supported: &[u32]) {
         code: ErrorCode::IncompatibleVersion,
         message: "unsupported".to_owned(),
         supported_versions: supported.to_vec(),
+        reason: None,
     };
     send(
         stream,
@@ -437,6 +452,7 @@ fn a_service_that_rejects_v2_is_spoken_to_in_v1_and_is_read_only() {
                 code: ErrorCode::IncompatibleVersion,
                 message: "unsupported".to_owned(),
                 supported_versions: vec![1],
+                reason: None,
             };
             send(stream, 1, &Message::Error(error));
             return;
@@ -651,6 +667,7 @@ fn a_v2_only_service_keeps_its_link_and_connections_need_a_newer_calisto() {
                 code: ErrorCode::IncompatibleVersion,
                 message: "unsupported".to_owned(),
                 supported_versions: vec![1, 2],
+                reason: None,
             };
             send(stream, 2, &Message::Error(error));
             return;
@@ -998,7 +1015,7 @@ fn a_new_focus_replaces_the_old_one_and_drops_its_late_messages() {
     assert_eq!(client.area(Area::Destinations), crate::AreaView::default());
 }
 
-/// A service that lists 1 to 5 and 7: version 6 is Calisto's F7, which this client does not speak.
+/// A service that lists 1 to 5 and 7.
 fn v7_service(stream: &mut UnixStream, version: u32, request: &Request, stop: &AtomicBool) {
     let all = [1, 2, 3, 4, 5, 7];
     match request {
@@ -1137,6 +1154,7 @@ fn scan_requests_go_out_as_protocol_7_and_skip_6() {
                 code: ErrorCode::IncompatibleVersion,
                 message: "unsupported".to_owned(),
                 supported_versions: vec![1, 2, 3, 4, 5, 7],
+                reason: None,
             };
             send(stream, 6, &Message::Error(error));
         } else {
@@ -1180,6 +1198,7 @@ fn a_v5_only_service_never_gets_a_v7_kind_and_antivirus_areas_need_newer() {
                 code: ErrorCode::IncompatibleVersion,
                 message: "unsupported".to_owned(),
                 supported_versions: vec![1, 2, 3, 4, 5],
+                reason: None,
             };
             send(stream, version, &Message::Error(error));
         } else {

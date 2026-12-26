@@ -192,3 +192,44 @@ Rows are run after the author lands `BAR-1`.
 - **Pass condition:** the folder appears with its count and disappears; each undo puts the list back; `calisto` agrees
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-18 — Block a destination and keep it
+
+- **Status:** pending
+- **Related implementation:** `BAR-5`, plan
+  `docs/superpowers/plans/2026-12-26-barita-network-blocks-plan.md`
+- **Requires:** the landed `barita` deployed, Calisto 0.7 or newer installed with `calistod` holding `CAP_NET_ADMIN` and `calisto-session` restarted; an application opened from Celestina's launcher that reaches a test site
+- **Procedure:** in Conexiones open that application, press the block button on one destination row, read the dialog, press Bloquear and give the password; move to another page while the bar counts; press Mantener; reload the site in the application; then `calisto net`
+- **Pass condition:** the dialog matches the approved preview of 2026-12-25 (`CODIGO/docs/planes/2026-12-25-calisto-f7-preview-artefactos/`); the bar follows to the other page and counts down from 1:00; after Mantener the row is struck with «bloqueado» and its attempts; the site fails at once (no long wait) while other sites work; no shell notice appears while Barita holds the change; `calisto net` lists the rule
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-19 — A block undoes itself, and Deshacer ya
+
+- **Status:** pending
+- **Related implementation:** `BAR-5`
+- **Requires:** as VAL-BAR-18
+- **Procedure:** press Cortar su red on the application's Red card and give the password; let the 60 seconds pass without answering; then cut it again and press Deshacer ya; then block from a terminal with `calisto net block APP` and do not answer it, with Barita open on Bloqueos
+- **Pass condition:** after 60 s the notice says it undid itself and the application has its network again; Deshacer ya gives it back at once; the terminal's window shows in Barita's bar without Mantener and the shell notice offers Mantener; «Deshechos hace poco» lists both with «Volver a aplicar»
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-20 — The Bloqueos page and the rule editor
+
+- **Status:** pending
+- **Related implementation:** `BAR-5`
+- **Requires:** VAL-BAR-18 done
+- **Procedure:** open Bloqueos (Ctrl+8); press Nueva regla, choose an application, Un destino, write a test domain with «Y sus subdominios», Bloquear and Mantener; search for it; remove a rule with its × and press Deshacer on the notice; open «Lo que nunca se bloquea»; press Ver sus conexiones; make the window as small as it goes
+- **Pass condition:** the page matches the preview; the new rule shows «y subdominios» and blocks a subdomain too; the × asks for the password, acts at once with no countdown, and Deshacer opens a new 60 s window; Resumen has the Bloqueos row; the side list shows every page, Cambios with no shortcut; no text is cut
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-21 — What cannot be blocked, and calistod stopped
+
+- **Status:** pending
+- **Related implementation:** `BAR-5`
+- **Requires:** as VAL-BAR-18
+- **Procedure:** in Conexiones open NetworkManager and an application started from a terminal (known by its executable); then `sudo systemctl stop calistod` and look at Bloqueos and Conexiones; then `sudo systemctl start calistod`
+- **Pass condition:** NetworkManager says «Protegida» and has no block button; the terminal application says it cannot be blocked and points to the launcher; with `calistod` stopped Bloqueos says no block is active and shows the start command, every site works, and the kept rules come back after the start without a window
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

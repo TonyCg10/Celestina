@@ -53,6 +53,7 @@ pub mod section {
     pub const SERVICES: &str = "Inicio";
     pub const DRIFT: &str = "Cambios";
     pub const ANTIVIRUS: &str = "Antivirus";
+    pub const BLOCKS: &str = "Bloqueos";
 }
 
 pub mod summary {
@@ -976,8 +977,7 @@ pub mod connections {
     pub const IN_FLATPAK: &str = "dentro de su Flatpak";
     pub const LOOPBACK_SUB: &str = "Se cuentan y no se listan";
     pub const NOT_AN_APP: &str = "No es de ninguna aplicación conocida";
-    pub const HINT: &str =
-        "Calisto ve a dónde se conecta, no qué envía. Con F4 solo mira: no bloquea nada.";
+    pub const HINT: &str = "Calisto ve a dónde se conecta, no qué envía. Un bloqueo rechaza la conexión al momento; lo que no sale del equipo, el DNS y el DHCP nunca se bloquean.";
     pub const CHIP_NEW: &str = "nuevo";
     pub const CHIP_NO_NAME: &str = "sin nombre";
     pub const CHIP_LAN: &str = "red local";
@@ -1912,5 +1912,266 @@ pub mod antivirus {
 
     pub fn summary_pass_old(when: &str) -> String {
         format!("repaso {when}")
+    }
+}
+
+/// Network blocks: the 60 s bar, its notices and what each refusal says.
+pub mod blocks {
+    pub const WHOLE_NETWORK: &str = "Toda su red";
+
+    pub const NETWORK: &str = "Red";
+    pub const CAN_USE: &str = "Puede usar la red";
+    pub const CAN_USE_SUB: &str = "Fuera de este equipo; los nombres y lo local siempre funcionan";
+    pub const CUT: &str = "Cortar su red";
+    pub const CUT_OFF: &str = "Sin red";
+    pub const CUT_PENDING: &str = "Sin red · sin confirmar";
+    pub const GIVE_BACK: &str = "Devolverle la red";
+    pub const PROTECTED: &str = "Protegida";
+    pub const PROTECTED_SUB: &str = "Calisto nunca la bloquea: sin él te quedarías sin red";
+    pub const UNBLOCKABLE: &str = "No se puede bloquear";
+    pub const UNBLOCKABLE_SUB: &str = "Calisto la reconoce solo por su ejecutable: comparte su grupo con otros programas (por ejemplo, la terminal desde la que se abrió): bloquearla los cortaría a todos. Ábrela desde el lanzador de Celestina y tendrá su propio grupo.";
+    pub const UNBLOCKABLE_OTHER: &str = "Calisto no puede bloquearla.";
+    pub const MARKED_BELOW: &str = "Marcados abajo con «bloqueado»";
+    pub const BLOCK_DESTINATION: &str = "Bloquear este destino";
+    pub const UNBLOCK: &str = "Quitar el bloqueo";
+    pub const CHIP_BLOCKED: &str = "bloqueado";
+    pub const CHIP_PENDING: &str = "sin confirmar";
+    pub const CHIP_CUT: &str = "sin red";
+    pub const CHIP_PROTECTED: &str = "protegida";
+
+    // Why nothing can be blocked now.
+    pub const NO_PERMISSION: &str = "calistod no tiene el permiso de red";
+    pub const DOWN: &str = "calistod no está en marcha";
+    pub const SWITCHED_OFF: &str = "El interruptor de emergencia está puesto";
+    pub const PAUSED: &str = "Los bloqueos están en pausa";
+    pub const BAD_FILE: &str = "calistod no puede leer su archivo de reglas";
+    pub const OLD_CALISTO: &str = "El Calisto instalado todavía no sabe bloquear";
+    pub const READ_ONLY: &str = "Calisto está en modo solo lectura";
+    pub const LOADING: &str = "Leyendo los bloqueos…";
+
+    pub const CONFIRM: &str = "Bloquear";
+    pub const CANCEL: &str = "Cancelar";
+    pub const LAN: &str = "Es un equipo de tu red local.";
+    pub const PASSWORD: &str = "Celestina te pedirá tu contraseña. Después tendrás 60 segundos para mantenerlo; si no, se deshace solo.";
+
+    // The page «Bloqueos».
+    pub const SEARCH: &str = "Buscar una aplicación o un destino";
+    pub const NEW_RULE: &str = "Nueva regla";
+    pub const SEE_CONNECTIONS: &str = "Ver sus conexiones";
+    pub const SEE_BLOCKS: &str = "Ver en Bloqueos";
+    pub const SUBDOMAINS: &str = "y subdominios";
+    pub const PENDING_LINE: &str = "Se deshace solo si no lo mantienes";
+    pub const IN_PAUSE: &str = "en pausa";
+    pub const REMOVE_RULE: &str = "Quitar esta regla";
+    pub const EMPTY_TITLE: &str = "Ningún bloqueo";
+    pub const EMPTY_TEXT: &str = "Todas las aplicaciones pueden usar la red. Bloquea desde Conexiones, en cada destino, o con «Nueva regla».";
+    pub const NO_MATCH: &str = "Ningún bloqueo coincide con la búsqueda.";
+    pub const REVERTED: &str = "Deshechos hace poco";
+    pub const REVERTED_TIMEOUT: &str = "Se deshizo: no lo mantuviste en 60 s";
+    pub const REVERTED_BY_YOU: &str = "Se deshizo: lo deshiciste";
+    pub const APPLY_AGAIN: &str = "Volver a aplicar";
+    pub const NEVER: &str = "Lo que nunca se bloquea";
+    pub const NEVER_SERVICES: &str = "Servicios protegidos";
+    pub const NEVER_SERVICES_SUB: &str = "NetworkManager, systemd-resolved, wpa_supplicant, iwd, systemd-networkd, systemd-timesyncd, chronyd, dhcpcd, ModemManager, greetd, logind, dbus, polkit, journald, niri, el shell, Calisto y la terminal que da la orden";
+    pub const NEVER_ANY: &str = "Para cualquier aplicación";
+    pub const NEVER_ANY_SUB: &str =
+        "Lo que no sale del equipo, el DNS (puertos 53 y 853) y el DHCP (67, 68, 546 y 547)";
+    pub const HINT: &str = "Si algo va mal, en cualquier terminal: sudo systemctl stop calistod quita todos los bloqueos al momento.";
+
+    // The page's boards and cards.
+    pub const DOWN_TITLE: &str = "calistod no está en marcha: no hay ningún bloqueo activo";
+    pub const DOWN_TEXT: &str = "Sin calistod el kernel no guarda ninguna regla de Calisto: la red está abierta. Tus reglas siguen guardadas y vuelven en cuanto arranque.";
+    pub const DOWN_COMMAND: &str = "sudo systemctl start calistod";
+    pub const COPY_ORDER: &str = "Copiar orden";
+    pub const SWITCH_TITLE: &str = "Interruptor de emergencia puesto";
+    pub const SWITCH_TEXT: &str = "calistod arranca sin mirar y sin bloquear nada. Tus reglas siguen guardadas. Para volver a activarlo, borra este archivo y reinicia el servicio:";
+    pub const SWITCH_COMMANDS: [&str; 2] = [
+        "sudo rm /etc/calisto/disabled",
+        "sudo systemctl restart calistod",
+    ];
+    pub const NOCAP_TITLE: &str = "calistod no tiene permiso para bloquear";
+    pub const NOCAP_TEXT: &str = "El servicio instalado es el de F4: puede mirar pero no tocar la red. Conexiones sigue funcionando. Para poder bloquear, instala el servicio nuevo:";
+    pub const NOCAP_COMMANDS: [&str; 2] = [
+        "sudo scripts/install-system.sh",
+        "sudo systemctl restart calistod",
+    ];
+    pub const COPY_ORDERS: &str = "Copiar órdenes";
+    pub const ORDERS_COPIED: &str = "Órdenes copiadas";
+    pub const OLD_TEXT: &str = "Actualiza Calisto para bloquear la red de una aplicación.";
+    pub const PAUSED_TITLE: &str = "calistod arrancó sin bloqueos";
+    pub const PAUSED_TEXT: &str = "Falló 3 veces seguidas al aplicarlos y se levantó con la red abierta. Tus reglas siguen guardadas.";
+    pub const RESUME: &str = "Volver a aplicarlas";
+    pub const BAD_FILE_TITLE: &str = "calistod arrancó sin tus reglas";
+    pub const BAD_FILE_TEXT: &str = "No pudo leer su archivo de reglas y empezó sin ningún bloqueo. El archivo se conserva como /var/lib/calisto/rules.json.bad-<hora>.";
+
+    // The editor «Nueva regla».
+    pub const APPLICATION: &str = "Aplicación";
+    pub const WHAT: &str = "Qué bloquear";
+    pub const ONE_DESTINATION: &str = "Un destino";
+    pub const NAME_OR_ADDRESS: &str = "Nombre o dirección";
+    pub const NAME_EXAMPLE: &str = "p. ej. example.com";
+    pub const WITH_SUBDOMAINS: &str = "Y sus subdominios";
+    pub const SUBDOMAINS_NOTE: &str = "Sin subdominios, solo ese nombre exacto. Calisto no sabe dónde empieza un sitio: el dominio lo escribes tú.";
+    pub const NO_APPLICATION: &str = "No hay ninguna aplicación que se pueda bloquear.";
+
+    pub fn subdomains_of(name: &str) -> String {
+        format!("(*.{name})")
+    }
+
+    pub fn status(rules: u32, rejected: u64) -> String {
+        let attempts = if rejected == 1 {
+            "1 intento rechazado hoy".to_owned()
+        } else {
+            format!("{rejected} intentos rechazados hoy")
+        };
+        format!("{} · {attempts}", super::plural(rules, "regla", "reglas"))
+    }
+
+    pub fn by_name_since(addresses: u32, since: &str) -> String {
+        format!(
+            "Por nombre · {} ahora · desde {since}",
+            super::plural(addresses, "dirección", "direcciones")
+        )
+    }
+
+    pub fn by_address_since(since: &str) -> String {
+        format!("Por dirección · desde {since}")
+    }
+
+    pub fn outside_since(since: &str) -> String {
+        format!("Fuera de este equipo · desde {since}")
+    }
+
+    pub fn attempts_today(count: u64) -> String {
+        if count == 1 {
+            "1 intento hoy".to_owned()
+        } else {
+            format!("{count} intentos hoy")
+        }
+    }
+
+    pub fn reverted_title(app: &str, dest: Option<&str>) -> String {
+        format!("{app} · {}", dest.unwrap_or(WHOLE_NETWORK))
+    }
+
+    pub fn confirm_title(app: &str, dest: Option<&str>) -> String {
+        match dest {
+            Some(dest) => format!("¿Bloquear {dest} para {app}?"),
+            None => format!("¿Cortar la red de {app}?"),
+        }
+    }
+
+    pub fn confirm_text(app: &str, dest: Option<&str>) -> String {
+        match dest {
+            Some(dest) => format!("Sus conexiones a {dest} se rechazarán al momento. Lo demás sigue igual, y las otras aplicaciones pueden seguir usando ese sitio."),
+            None => format!("{app} no podrá conectarse a nada fuera de este equipo. Sigue pudiendo preguntar nombres y hablar con programas de este mismo equipo."),
+        }
+    }
+
+    pub fn by_name(addresses: u32) -> String {
+        format!(
+            "Por nombre: hoy {}; las nuevas que dé el DNS entran solas.",
+            super::plural(addresses, "dirección", "direcciones")
+        )
+    }
+
+    pub fn browser(app: &str) -> String {
+        format!("{app} es un navegador y puede buscar nombres por su cuenta (DNS cifrado). Si lo hace, este bloqueo no la alcanza; cortar toda su red sí.")
+    }
+
+    pub fn cut_since(since: &str, today: Option<u64>) -> String {
+        match today {
+            Some(1) => format!("Toda su red se rechaza desde {since} · 1 intento hoy"),
+            Some(n) => format!("Toda su red se rechaza desde {since} · {n} intentos hoy"),
+            None => format!("Toda su red se rechaza desde {since}"),
+        }
+    }
+
+    pub fn rejected_today(count: u64) -> String {
+        if count == 1 {
+            "1 intento rechazado hoy".to_owned()
+        } else {
+            format!("{count} intentos rechazados hoy")
+        }
+    }
+
+    pub fn blocked_destinations(count: u32) -> String {
+        super::plural(count, "destino bloqueado", "destinos bloqueados")
+    }
+    pub const UNDO_NOW: &str = "Deshacer ya";
+    pub const KEEP: &str = "Mantener";
+    /// The action on the notice of a removed rule.
+    pub const UNDO: &str = "Deshacer";
+    pub const WAITING: &str = "Esperando tu contraseña…";
+    pub const RESUMING: &str = "Los bloqueos vuelven a aplicarse";
+    pub const UNDONE: &str = "Bloqueo deshecho";
+    pub const TIMED_OUT: &str = "El bloqueo se deshizo solo: no lo mantuviste en 60 s";
+    pub const RESUME_KEPT: &str = "Bloqueos mantenidos: vuelven a aplicarse";
+    pub const IN_FLIGHT: &str = "Hay otra petición en marcha. Espera a que termine.";
+    pub const BUSY: &str =
+        "Hay otro cambio sin confirmar. Mantenlo o deshazlo antes de pedir otro.";
+    pub const UNAUTHORIZED: &str =
+        "No se aceptó la contraseña o no hay ventana para pedirla. Nada ha cambiado.";
+    pub const KEEP_LOST: &str = "No se pudo mantener el bloqueo: se deshará solo.";
+    pub const REVERT_LOST: &str =
+        "No se pudo deshacer desde aquí: se deshará solo al acabar la cuenta.";
+    pub const UNAVAILABLE: &str =
+        "calistod no está en marcha o ahora no puede bloquear. Nada ha cambiado.";
+    pub const REFUSED: &str = "Calisto no acepta ese bloqueo. Nada ha cambiado.";
+    pub const NEVER_DESTINATION: &str =
+        "Ese destino no se bloquea: lo que no sale de este equipo siempre funciona.";
+    pub const BAD_NAME: &str = "Ese nombre o dirección no es válido. No se ha bloqueado nada.";
+    pub const LIMIT: &str =
+        "Ya hay demasiadas reglas (256 en total, 64 por aplicación). Quita alguna.";
+    pub const DUPLICATE: &str = "Ese bloqueo ya existe.";
+
+    pub fn protected(app: &str) -> String {
+        format!("{app} está protegido: sin él te quedarías sin red. Calisto nunca lo bloquea.")
+    }
+
+    pub fn own(app: &str) -> String {
+        format!("{app} es quien pide el bloqueo o el propio escritorio: Calisto no lo bloquea.")
+    }
+
+    pub fn unblockable(app: &str) -> String {
+        format!("{app} no se puede bloquear: comparte su grupo con otros programas. Ábrela desde el lanzador de Celestina.")
+    }
+
+    pub fn blocked(app: &str, dest: Option<&str>) -> String {
+        match dest {
+            Some(dest) => format!("{app}: bloqueado {dest}"),
+            None => format!("{app}: sin red"),
+        }
+    }
+
+    /// Seconds as `m:ss`.
+    fn clock(seconds: u32) -> String {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+
+    pub fn countdown(seconds: u32) -> String {
+        format!("Se deshace solo en {} si no lo mantienes", clock(seconds))
+    }
+
+    /// The window another client opened: it can only be kept there.
+    pub fn countdown_elsewhere(seconds: u32) -> String {
+        format!(
+            "Se deshace solo en {}. Para mantenerlo usa el aviso o la terminal que lo pidió.",
+            clock(seconds)
+        )
+    }
+
+    pub fn kept(app: &str, dest: Option<&str>) -> String {
+        format!(
+            "Bloqueo mantenido: {app} · {}",
+            dest.unwrap_or(WHOLE_NETWORK)
+        )
+    }
+
+    pub fn removed(app: &str, dest: Option<&str>) -> String {
+        match dest {
+            Some(dest) => format!("{app}: bloqueo de {dest} quitado"),
+            None => format!("{app}: vuelve a tener red"),
+        }
     }
 }

@@ -122,6 +122,15 @@ impl Wire {
         })
     }
 
+    /// How long the next reads and writes may take.
+    ///
+    /// # Errors
+    /// The socket takes no timeout.
+    pub fn set_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self.writer.set_read_timeout(Some(timeout))?;
+        self.writer.set_write_timeout(Some(timeout))
+    }
+
     /// # Errors
     /// The request is over 64 KiB, or the write failed.
     pub fn send(&mut self, version: u32, request: &Request) -> Result<(), WireError> {

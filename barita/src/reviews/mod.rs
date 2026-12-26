@@ -35,7 +35,7 @@ use crate::{
 };
 
 /// `UiEvent::NoticeAction` id of «Deshacer» on this page's notices.
-pub const UNDO: u32 = 5;
+pub const UNDO: u32 = 7;
 const PENDING_ROW: &str = "barita-pending";
 
 const PREFIX: &str = "barita-reviews";

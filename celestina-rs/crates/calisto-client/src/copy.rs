@@ -35,6 +35,7 @@ pub fn call_error(error: &CallError) -> String {
             _ => "Calisto no entendió la petición. Nada ha cambiado.".to_owned(),
         },
         CallError::Unexpected => "Calisto contestó algo que la aplicación no entiende. Nada ha cambiado que sepamos.".to_owned(),
+        CallError::ChangeLost => "No se pudo confirmar el cambio porque se perdió la conexión que lo pidió. Se deshará solo.".to_owned(),
         CallError::Invalid(_) => "El cambio no es válido. Nada ha cambiado.".to_owned(),
         CallError::Write(_) => "No se pudo enviar el cambio a Calisto. Nada ha cambiado.".to_owned(),
     }

@@ -10,6 +10,7 @@
 
 pub mod antivirus;
 pub mod app;
+pub mod blocks;
 pub mod connections;
 pub mod drift;
 pub mod listeners;
@@ -20,7 +21,7 @@ pub mod vulnerabilities;
 
 // The parts under their `crate::` names, so a page reads them the same in either package.
 pub use barita_parts::{
-    activation, args, clock, copy, permissions, services, source, states, widgets,
+    activation, args, browser, clock, copy, permissions, services, source, states, widgets,
 };
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use celestina_tokens::generated::{icon, size, spacing};
 use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
+use crate::widgets::tinted_chip;
 use crate::{
     clock::parse_iso,
     copy,
@@ -93,6 +94,8 @@ fn row(item: &ConnectionItem, selected: bool, push: bool, width: f32, cx: &ViewC
     let chip_room = chip_text
         .as_ref()
         .map_or(0.0, |text| chip_width(text, theme) + spacing::MD);
+    let cut_text = item.cut.is_some().then_some(copy::blocks::CHIP_CUT);
+    let chip_room = chip_room + cut_text.map_or(0.0, |text| chip_width(text, theme) + spacing::MD);
     let go_room = if push { icon::MD + spacing::MD } else { 0.0 };
     let room =
         (width - 2.0 * spacing::SM - spacing::MD - size::GLYPH_TILE - chip_room - go_room).max(0.0);
@@ -147,6 +150,16 @@ fn row(item: &ConnectionItem, selected: bool, push: bool, width: f32, cx: &ViewC
         ))
         .child(text)
         .child(spacer);
+    if let Some(cut_text) = cut_text {
+        node = node.child(tinted_chip(
+            Key::indexed("barita-conn-app-cut", seed),
+            Key::indexed("barita-conn-app-cut-text", seed),
+            cut_text,
+            Role::DangerFill,
+            Role::DangerFillInk,
+            theme,
+        ));
+    }
     if let Some(chip_text) = &chip_text {
         node = node.child(chip(
             Key::indexed("barita-conn-app-chip", seed),

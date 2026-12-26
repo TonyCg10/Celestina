@@ -4,12 +4,18 @@
 
 mod detail;
 mod list;
+pub(crate) mod network;
+pub use network::see_blocks_key;
 pub mod states;
 
 #[cfg(test)]
 mod tests;
 
-use std::{cell::RefCell, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use calisto_client::{
     Action, ActionKind, Area, AreaState, AreaView, CallError, ConnectionItem, DestinationItem,
@@ -24,6 +30,12 @@ use celestina_ui::{view, Key};
 
 use crate::{
     app::{Message, Section},
+    blocks::{
+        self,
+        dialog::{self, Confirm},
+        Ask, Blocks,
+    },
+    browser,
     clock::parse_iso,
     copy,
     source::{self, Acted, Env},
@@ -82,16 +94,27 @@ pub enum Outcome {
 pub struct Handled {
     pub taken: bool,
     pub job: Option<Job>,
+    /// What to ask of the network blocks.
+    pub ask: Option<Ask>,
+    /// An application whose desktop entry a worker must read.
+    pub look: Option<String>,
+    pub focus: Option<Key>,
 }
 
 impl Handled {
     const TAKEN: Handled = Handled {
         taken: true,
         job: None,
+        ask: None,
+        look: None,
+        focus: None,
     };
     const IGNORED: Handled = Handled {
         taken: false,
         job: None,
+        ask: None,
+        look: None,
+        focus: None,
     };
 }
 
@@ -115,6 +138,12 @@ pub struct Connections {
     next_tag: u64,
     /// The application whose destinations the source follows now.
     focused: RefCell<Option<String>>,
+    /// The block the person is asked to confirm.
+    dialog: Option<Confirm>,
+    /// Whether a key is a browser, once known.
+    browsers: HashMap<String, bool>,
+    looking: HashSet<String>,
+    desktop_entries: bool,
 }
 
 /// The line the detail shows while the followed destinations are not ready: loading until the
@@ -167,6 +196,7 @@ impl Connections {
     /// Selects application `key` and shows its detail; an item that has not arrived yet is chosen
     /// when it does.
     pub fn open_app(&mut self, key: String) {
+        self.dialog = None;
         self.selected = Some(key);
         self.pane = Pane::Detail;
         self.query.clear();
@@ -209,7 +239,8 @@ impl Connections {
     }
 
     /// The page is left: no destinations are followed.
-    pub fn leave(&self, env: &Env) {
+    pub fn leave(&mut self, env: &Env) {
+        self.dialog = None;
         self.follow(env, None);
     }
 
@@ -243,7 +274,10 @@ impl Connections {
                 } else {
                     None
                 };
-                Handled { taken: true, job }
+                Handled {
+                    job,
+                    ..Handled::TAKEN
+                }
             }
             UiEvent::FieldChanged(id) if *id == detail::SEARCH => {
                 if let Some(text) = search {
@@ -262,7 +296,7 @@ impl Connections {
                 };
                 Handled {
                     taken: used,
-                    job: None,
+                    ..Handled::IGNORED
                 }
             }
             UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(*key, env),
@@ -272,6 +306,9 @@ impl Connections {
 
     /// A click or activation: a row, the back button, or one of the detail's controls.
     fn pressed(&mut self, key: Key, env: &Env) -> Handled {
+        if self.dialog.is_some() {
+            return self.answer_dialog(key, env);
+        }
         let items = list::items(env);
         if let Some(item) = items.iter().find(|item| list::row_key(&item.key) == key) {
             self.open_app(item.key.clone());
@@ -284,6 +321,9 @@ impl Connections {
         let Some(item) = self.current(&items) else {
             return Handled::IGNORED;
         };
+        if let Some(handled) = self.network_pressed(&item.clone(), key, env) {
+            return handled;
+        }
         let free = self.inflight.is_none();
         let ack = free && can(env, &ActionKind::DestinationAck);
         let notify = free && can(env, &ActionKind::ConnectionNotify);
@@ -320,15 +360,129 @@ impl Connections {
         };
         match found {
             Some((action, said)) => Handled {
-                taken: true,
                 job: Some(self.start(env, Run::Act(vec![action]), Some(said))),
+                ..Handled::TAKEN
             },
             None => Handled::IGNORED,
         }
     }
 
+    /// One of the network card's or a destination row's block buttons.
+    fn network_pressed(&mut self, item: &ConnectionItem, key: Key, env: &Env) -> Option<Handled> {
+        let ask = |ask: Ask| Handled {
+            ask: Some(ask),
+            ..Handled::TAKEN
+        };
+        let can_block = item.blockable && blocks::stopped(env).is_none();
+        let can_block = can_block && blocks::pending(env).is_none();
+        if key == network::uncut_key() {
+            let id = item.cut.clone().filter(|_| blocks::removable(env))?;
+            return Some(ask(Ask::Remove { id }));
+        }
+        if key == network::cut_key() {
+            if !can_block || item.cut.is_some() {
+                return None;
+            }
+            let confirm = Confirm::whole(&item.key, &list::name_of(item), key);
+            return Some(self.confirm(confirm));
+        }
+        if item.cut.is_some() {
+            return None;
+        }
+        let destinations = destinations_of(env, &item.key);
+        if let Some(id) = destinations
+            .iter()
+            .find(|d| network::unblock_key(d) == key)
+            .and_then(|d| d.blocked.clone())
+        {
+            return blocks::removable(env).then(|| ask(Ask::Remove { id }));
+        }
+        let d = destinations
+            .iter()
+            .find(|d| d.blocked.is_none() && network::block_key(d) == key)?;
+        let confirm = Confirm::destination(&item.key, &list::name_of(item), d, key);
+        can_block.then(|| self.confirm(confirm))
+    }
+
+    /// Opens the dialog, and finds out whether the application is a browser.
+    fn confirm(&mut self, confirm: Confirm) -> Handled {
+        let key = confirm.app.clone();
+        let unknown = confirm.names_destination()
+            && !self.browsers.contains_key(&key)
+            && !self.looking.contains(&key);
+        self.dialog = Some(confirm);
+        let mut handled = Handled::TAKEN;
+        if unknown {
+            if self.desktop_entries {
+                self.looking.insert(key.clone());
+                handled.look = Some(key);
+            } else {
+                let found = browser::preview_is_browser(&key);
+                self.browsers.insert(key, found);
+            }
+        }
+        handled
+    }
+
+    /// What a click on the open dialog does.
+    fn answer_dialog(&mut self, key: Key, env: &Env) -> Handled {
+        if key == dialog::cancel_key() {
+            let from = self.dialog.take().map(|confirm| confirm.from);
+            return Handled {
+                focus: from,
+                ..Handled::TAKEN
+            };
+        }
+        if key != dialog::ok_key() {
+            return Handled::IGNORED;
+        }
+        if blocks::stopped(env).is_some() {
+            return Handled::TAKEN;
+        }
+        Handled {
+            ask: self.dialog.take().map(|confirm| confirm.ask()),
+            ..Handled::TAKEN
+        }
+    }
+
+    pub fn read_desktop_entries(&mut self, on: bool) {
+        self.desktop_entries = on;
+    }
+
+    /// A worker read an application's desktop entry.
+    pub fn browser_known(&mut self, key: String, browser: bool) {
+        self.looking.remove(&key);
+        self.browsers.insert(key, browser);
+    }
+
+    #[cfg(test)]
+    fn modal_dialog(&self) -> Option<&Confirm> {
+        self.dialog.as_ref()
+    }
+
+    pub fn modal(&self, env: &Env, cx: &ViewCx<'_>) -> Option<View> {
+        let confirm = self.dialog.as_ref()?;
+        let browser = self.browsers.get(&confirm.app) == Some(&true);
+        Some(confirm.view(browser, blocks::stopped(env), cx))
+    }
+
+    /// Escape or a click outside; true when a dialog was closed.
+    pub fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) -> bool {
+        let Some(confirm) = self.dialog.take() else {
+            return false;
+        };
+        cx.focus(confirm.from);
+        true
+    }
+
     /// A click, a key or a field change reached the page; true when it was the page's.
-    pub fn event(&mut self, ev: &UiEvent, env: &Env, cx: &mut AppCx<'_>) -> bool {
+    pub fn event(
+        &mut self,
+        ev: &UiEvent,
+        env: &Env,
+        blocks: &mut Blocks,
+        cx: &mut AppCx<'_>,
+    ) -> bool {
         let search = match ev {
             UiEvent::FieldChanged(id) if *id == detail::SEARCH => {
                 cx.field_text(detail::SEARCH).map(str::to_owned)
@@ -346,6 +500,23 @@ impl Connections {
                     kind: NoticeKind::Error,
                 });
             }
+        }
+        if let Some(key) = handled.look {
+            let app = key.clone();
+            let dirs = browser::data_dirs;
+            let started = env.workers.spawn(
+                move || (browser::is_browser_in(&dirs(), &app), app),
+                |(browser, key)| Message::Browser { key, browser },
+            );
+            if !matches!(started, Ok(true)) {
+                self.looking.remove(&key);
+            }
+        }
+        if let Some(ask) = handled.ask {
+            blocks.ask(ask, env, cx);
+        }
+        if let Some(key) = handled.focus {
+            cx.focus(key);
         }
         handled.taken
     }
@@ -521,7 +692,14 @@ impl Connections {
         cx: &ViewCx<'_>,
     ) -> View {
         let theme = cx.theme;
+        let net = network::Net {
+            stopped: blocks::stopped(env),
+            busy: blocks::pending(env).is_some(),
+            removable: blocks::removable(env),
+            rules: blocks::rules(env),
+        };
         let facts = detail::Facts {
+            net,
             can_ack: self.inflight.is_none() && can(env, &ActionKind::DestinationAck),
             can_notify: self.inflight.is_none() && can(env, &ActionKind::ConnectionNotify),
             now: env.now(),

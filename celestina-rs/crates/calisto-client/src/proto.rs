@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+use crate::net::{NetRulesItem, RuleDest};
+
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 pub const MAX_ACTIONS: usize = 64;
@@ -58,6 +60,14 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
+fn yes() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
 /// The areas of all versions. Closed: the client only asks for areas it knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,12 +88,14 @@ pub enum Area {
     AurPending,
     Scans,
     Quarantine,
+    /// v6: the network rules, the open window and the undone changes.
+    NetRules,
 }
 
 impl Area {
     /// The areas a subscription thread asks for. `Destinations` is not here: it is served per
     /// application through the focus (`Source::focus_destinations`).
-    pub const ALL: [Area; 14] = [
+    pub const ALL: [Area; 15] = [
         Area::Overview,
         Area::Vulnerabilities,
         Area::Sensors,
@@ -98,6 +110,7 @@ impl Area {
         Area::AurPending,
         Area::Scans,
         Area::Quarantine,
+        Area::NetRules,
     ];
 
     #[must_use]
@@ -118,6 +131,7 @@ impl Area {
             Area::AurPending => "aur_pending",
             Area::Scans => "scans",
             Area::Quarantine => "quarantine",
+            Area::NetRules => "net_rules",
         }
     }
 
@@ -136,6 +150,7 @@ impl Area {
             Area::Flatpak | Area::Journal => 2,
             Area::Connections | Area::Destinations => 3,
             Area::AurPending => 4,
+            Area::NetRules => 6,
             Area::Scans | Area::Quarantine => 7,
             _ => 1,
         }
@@ -143,7 +158,13 @@ impl Area {
 }
 
 open_enum!(AreaState { Ready => "ready", Starting => "starting", Unavailable => "unavailable", Disabled => "disabled" });
-open_enum!(Mode { Observe => "observe", Manage => "manage", Disabled => "disabled" });
+open_enum!(Mode {
+    Observe => "observe",
+    Manage => "manage",
+    Disabled => "disabled",
+    // v6: `calistod` while rules apply.
+    Enforce => "enforce",
+});
 open_enum!(ErrorCode {
     IncompatibleVersion => "incompatible_version",
     InvalidRequest => "invalid_request",
@@ -151,7 +172,23 @@ open_enum!(ErrorCode {
     Unavailable => "unavailable",
     Unauthorized => "unauthorized",
     Busy => "busy",
+    // v6: see `ProtocolError::reason`.
+    Refused => "refused",
 });
+open_enum!(RefusalReason {
+    Protected => "protected",
+    SelfApp => "self",
+    UnblockableKind => "unblockable_kind",
+    NeverDestination => "never_destination",
+    BadName => "bad_name",
+    Limit => "limit",
+    Duplicate => "duplicate",
+});
+open_enum!(RuleState { Kept => "kept", Pending => "pending" });
+open_enum!(RevertWhy { Timeout => "timeout", Reverted => "reverted" });
+open_enum!(BlockWhy { Protected => "protected", Exe => "exe" });
+// The `detail` of the `net_rules` area in `hello`.
+open_enum!(NetDetail { Paused => "paused", BadFile => "bad_file" });
 open_enum!(AppKind {
     Flatpak => "flatpak",
     Profile => "profile",
@@ -542,6 +579,15 @@ pub struct ConnectionItem {
     pub programs: Vec<Program>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub programs_more: u32,
+    /// v6: the kept or pending rule that cuts the application's whole network.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<String>,
+    /// v6: false when no rule can name the application; absent reads as true.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub blockable: bool,
+    /// v6: why `blockable` is false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<BlockWhy>,
 }
 
 /// One destination of one application; key = `<app key>|<name or address>:<port>/<proto>`.
@@ -561,6 +607,9 @@ pub struct DestinationItem {
     pub first_seen: String,
     pub last_seen: String,
     pub new: bool,
+    /// v6: the rule of this application that matches the destination.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
 }
 
 /// One finding of a pending review. `file` and `line` are `null` when the rule has no place.
@@ -840,6 +889,7 @@ pub enum Item {
     AurPending(PendingReview),
     Scans(ScansItem),
     Quarantine(QuarantineItem),
+    NetRules(NetRulesItem),
 }
 
 impl Item {
@@ -864,6 +914,7 @@ impl Item {
             Area::AurPending => Item::AurPending(serde_json::from_value(value)?),
             Area::Scans => Item::Scans(ScansItem::decode(value)?),
             Area::Quarantine => Item::Quarantine(QuarantineItem::decode(value)?),
+            Area::NetRules => Item::NetRules(NetRulesItem::decode(value)?),
         })
     }
 
@@ -885,6 +936,7 @@ impl Item {
             Item::AurPending(i) => &i.key,
             Item::Scans(i) => i.key(),
             Item::Quarantine(i) => i.key(),
+            Item::NetRules(i) => i.key(),
         }
     }
 
@@ -906,6 +958,7 @@ impl Item {
             Item::AurPending(_) => Area::AurPending,
             Item::Scans(_) => Area::Scans,
             Item::Quarantine(_) => Area::Quarantine,
+            Item::NetRules(_) => Area::NetRules,
         }
     }
 
@@ -928,6 +981,7 @@ impl Item {
             Item::AurPending(i) => serde_json::to_value(i),
             Item::Scans(i) => i.to_value(),
             Item::Quarantine(i) => i.to_value(),
+            Item::NetRules(i) => i.to_value(),
         };
         value.unwrap_or(Value::Null)
     }
@@ -1306,6 +1360,9 @@ pub struct ProtocolError {
     pub message: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supported_versions: Vec<u32>,
+    /// v6: with code `refused`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<RefusalReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1336,6 +1393,13 @@ pub enum Message {
         reason: String,
     },
     Result(ActionResult),
+    /// v6: the answer to a net request.
+    NetResult {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rule: Option<String>,
+    },
     Error(ProtocolError),
     /// A message type a newer Calisto added.
     #[serde(other)]
@@ -1372,6 +1436,25 @@ pub enum Request {
     },
     /// v7. Stops the running job; no fields.
     ScanStop,
+    /// v6. `dest` is written as `null` for the whole network, never left out.
+    NetRuleAdd {
+        app: String,
+        dest: Option<RuleDest>,
+    },
+    /// v6.
+    NetRuleRemove {
+        id: String,
+    },
+    /// v6.
+    NetKeep {
+        change: String,
+    },
+    /// v6.
+    NetRevert {
+        change: String,
+    },
+    /// v6.
+    NetResume,
 }
 
 #[derive(Serialize)]
@@ -1466,11 +1549,11 @@ mod tests {
 
     #[test]
     fn a_newer_area_in_hello_does_not_break_it() {
-        let line = br#"{"version":2,"message":{"type":"hello","service":"s","calisto_version":"9","supported_versions":[1,2,3],"mode":"enforce","areas":{"scans":{"state":"ready"},"flatpak":{"state":"warming"}},"actions":["quarantine"]}}"#;
+        let line = br#"{"version":2,"message":{"type":"hello","service":"s","calisto_version":"9","supported_versions":[1,2,3],"mode":"lockdown","areas":{"scans":{"state":"ready"},"flatpak":{"state":"warming"}},"actions":["quarantine"]}}"#;
         let Ok((_, Message::Hello(hello))) = decode_message(line) else {
             panic!("hello must parse");
         };
-        assert_eq!(hello.mode, Mode::Other("enforce".to_owned()));
+        assert_eq!(hello.mode, Mode::Other("lockdown".to_owned()));
         assert_eq!(
             hello.status(Area::Flatpak).map(|s| s.state.clone()),
             Some(AreaState::Other("warming".to_owned()))

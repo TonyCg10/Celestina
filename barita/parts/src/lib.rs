@@ -8,6 +8,7 @@
 
 pub mod activation;
 pub mod args;
+pub mod browser;
 pub mod clock;
 pub mod copy;
 pub mod message;

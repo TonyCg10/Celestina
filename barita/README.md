@@ -1,10 +1,10 @@
 # Barita
 
-The Celestina window of Calisto, the author's security centre. Ten pages
+The Celestina window of Calisto, the author's security centre. Eleven pages
 show what Calisto knows: a summary, vulnerabilities, the antivirus, camera and microphone
 use, application permissions, AUR approvals, which application connects
-where, listening ports, what starts at boot, and what changed since the last
-look.
+where, listening ports, the network blocks, what starts at boot, and what
+changed since the last look.
 
 Connections lists each application and the destinations it reached, by name
 when the resolver knew one. A destination an application had not used before
@@ -30,6 +30,22 @@ Calisto set aside: a dialog gives one back to the place Calisto answers, never
 over another file, and by default stops warning about that file while it does
 not change. Barita never opens, moves or deletes a file itself, and Calisto
 deletes nothing. The page needs Calisto 0.8 and ClamAV; without either it says
+what is missing.
+
+Connections and Blocks (Bloqueos) also block the network. An application's
+card cuts its whole network and gives it back; each destination row blocks
+that name or address for that application alone. A confirm dialog says what
+the block reaches (a LAN device, every address the resolver gives the name,
+and a warning when the application is a browser that may resolve names on its
+own), then Celestina asks for the password. A new block is undone by itself
+after 60 seconds unless the floating bar's Keep (or the shell notice's) is
+pressed; the bar follows every page. Blocks lists the rules by application,
+adds one by name or address (with or without subdomains), removes one at once
+with the password, shows the changes undone lately with a way to apply them
+again, and what is never blocked. Protected services and applications Calisto
+knows only by their executable cannot be blocked. If anything goes wrong,
+`sudo systemctl stop calistod` removes every block at once. The blocks need
+Calisto 0.7 with `calistod` holding `CAP_NET_ADMIN`; without it the page says
 what is missing.
 
 Permissions is also an editor. Barita changes the Flatpak overrides of an

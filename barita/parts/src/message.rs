@@ -3,7 +3,11 @@
 use calisto_client::Area;
 use celestina_app::nav::Section as NavSection;
 
-use crate::{args::Open, copy, source::Acted};
+use crate::{
+    args::Open,
+    copy,
+    source::{Acted, NetDone},
+};
 
 /// The pages of the window, in the order of the side list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -15,14 +19,16 @@ pub enum Section {
     Reviews,
     Connections,
     Listeners,
+    Blocks,
     Antivirus,
     Services,
     Drift,
 }
 
 impl Section {
-    /// Every section in the order of the side list and of Ctrl+1 to Ctrl+9, then Ctrl+0.
-    pub const ALL: [Section; 10] = [
+    /// Every section in the order of the side list and of Ctrl+1 to Ctrl+9, then Ctrl+0; the
+    /// eleventh has no shortcut.
+    pub const ALL: [Section; 11] = [
         Section::Summary,
         Section::Vulnerabilities,
         Section::Sensors,
@@ -30,6 +36,7 @@ impl Section {
         Section::Reviews,
         Section::Connections,
         Section::Listeners,
+        Section::Blocks,
         Section::Antivirus,
         Section::Services,
         Section::Drift,
@@ -45,9 +52,10 @@ impl Section {
             Section::Reviews => 4,
             Section::Connections => 5,
             Section::Listeners => 6,
-            Section::Antivirus => 7,
-            Section::Services => 8,
-            Section::Drift => 9,
+            Section::Blocks => 7,
+            Section::Antivirus => 8,
+            Section::Services => 9,
+            Section::Drift => 10,
         }
     }
 
@@ -61,6 +69,7 @@ impl Section {
             Section::Reviews => copy::section::REVIEWS,
             Section::Connections => copy::section::CONNECTIONS,
             Section::Listeners => copy::section::LISTENERS,
+            Section::Blocks => copy::section::BLOCKS,
             Section::Antivirus => copy::section::ANTIVIRUS,
             Section::Services => copy::section::SERVICES,
             Section::Drift => copy::section::DRIFT,
@@ -77,6 +86,7 @@ impl Section {
             Section::Reviews => "reviews",
             Section::Connections => "connections",
             Section::Listeners => "listeners",
+            Section::Blocks => "blocks",
             Section::Antivirus => "antivirus",
             Section::Services => "services",
             Section::Drift => "drift",
@@ -93,21 +103,29 @@ impl Section {
             Section::Reviews => Area::Reviews,
             Section::Connections => Area::Connections,
             Section::Listeners => Area::Listeners,
+            Section::Blocks => Area::NetRules,
             Section::Antivirus => Area::Scans,
             Section::Services => Area::Services,
             Section::Drift => Area::Drift,
         }
     }
 
-    /// The number of Ctrl+n, from 1; the tenth is Ctrl+0.
-    pub const fn shortcut_id(self) -> u16 {
-        self.index() as u16 + 1
+    /// The number of Ctrl+n, from 1; the tenth is Ctrl+0. There are ten digits, so a section
+    /// after the tenth has none.
+    pub const fn shortcut_id(self) -> Option<u16> {
+        match self.index() {
+            index @ 0..=9 => Some(index as u16 + 1),
+            _ => None,
+        }
     }
 
-    /// The section a `--page` word names: its slug, or `aur` for the AUR page.
+    /// The section a `--page` word names: its slug, `aur` for the AUR page, or `bloqueos`.
     pub fn from_name(name: &str) -> Option<Section> {
         if name == "aur" {
             return Some(Section::Reviews);
+        }
+        if name == "bloqueos" {
+            return Some(Section::Blocks);
         }
         Section::ALL
             .into_iter()
@@ -115,9 +133,9 @@ impl Section {
     }
 
     pub fn from_shortcut(id: u16) -> Option<Section> {
-        usize::from(id)
-            .checked_sub(1)
-            .and_then(|index| Section::ALL.get(index).copied())
+        Section::ALL
+            .into_iter()
+            .find(|section| section.shortcut_id() == Some(id))
     }
 }
 
@@ -139,6 +157,7 @@ impl NavSection for Section {
             Section::Reviews => "package",
             Section::Connections => "wifi",
             Section::Listeners => "globe",
+            Section::Blocks => "circle-stop",
             Section::Antivirus => "search",
             Section::Services => "power",
             Section::Drift => "clock-arrow-up",
@@ -158,6 +177,12 @@ pub enum Message {
     Changed,
     /// A worker's answer to an `act` or an `undo`.
     Acted(Acted),
+    /// A worker's answer to a net request (a block, its keep or revert, a removal or a resume).
+    Net(NetDone),
+    /// A second of the block window went by.
+    Countdown,
+    /// A worker read whether application `key` is a web browser.
+    Browser { key: String, browser: bool },
     /// The answer of the call that raises Hematita.
     Hematita(Result<(), String>),
     /// The answer of the call that opens a package's folder.
