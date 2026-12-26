@@ -717,3 +717,13 @@ and is not a Siderita defect.
   `response (1, {})`. Not recorded as run: Berilo's mark and the focus, (4),
   (5) and (6)
 - **Evidence:** a screenshot of what is off, with the step, the window size and the scale
+
+## VAL-SID-PICK-1 — An isolated app can work in the folder it was given
+
+- **Status:** pending
+- **Related implementation:** `SID-PICK-1`
+- **Requires:** `SID-PICK-1` landed and deployed, the old `siderita --portal` process ended; an isolated app that asks for a folder (the Obsidian AppImage under Calisto 0.10.1)
+- **Procedure:** (1) in the app, create a vault inside a new empty folder and write a note. (2) From a Flatpak app, open one file through the picker and try to save over it
+- **Pass condition:** (1) the note is a file in that folder. (2) the save is refused or asks for a destination: a file opened alone stays read-only
+- **Result:** not run by hand
+- **Evidence:** the app's message and `flatpak document-info PATH` for the folder

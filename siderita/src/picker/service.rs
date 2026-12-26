@@ -188,12 +188,14 @@ impl RequestObject {
     }
 }
 
-/// Whether the file is granted write access: always when saving, else as
-/// the caller asked.
+/// Whether the choice is granted write access: always when saving and for a
+/// chosen folder, which is a place to work in. A file opened alone stays
+/// read-only; the public portal has no `writable` option an application
+/// could set, so only a direct caller can ask for more.
 fn writable(mode: Mode, options: &Options) -> bool {
     match mode {
         Mode::Save | Mode::Saves => true,
-        Mode::Open => bool_option(options, "writable"),
+        Mode::Open => bool_option(options, "directory") || bool_option(options, "writable"),
     }
 }
 

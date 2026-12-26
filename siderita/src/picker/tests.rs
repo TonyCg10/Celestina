@@ -272,6 +272,19 @@ fn portal_answers_match_the_qt_backend() -> Result<(), Box<dyn std::error::Error
     )?;
     assert_eq!(writable(&reply), Some(true));
 
+    // A chosen folder is a place to work in: writable though nobody asked,
+    // since the portal gives applications no way to ask.
+    let wanted = dir.clone();
+    let (reply, request) = call(
+        &client,
+        &messages,
+        "OpenFile",
+        vec![("directory", Value::from(true))],
+        move |_| Some(vec![wanted]),
+    )?;
+    assert_eq!(writable(&reply), Some(true));
+    assert!(request.directory);
+
     // Save is always writable.
     let wanted = dir.join("nuevo.txt");
     let expected = wanted.clone();
