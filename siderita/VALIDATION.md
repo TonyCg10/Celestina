@@ -712,5 +712,8 @@ and is not a Siderita defect.
 - **Requires:** `SID-AC-1` landed and deployed; `~/.local/share/xdg-desktop-portal/portals/celestina.portal` declaring `org.freedesktop.impl.portal.AppChooser`; the line `org.freedesktop.impl.portal.AppChooser=celestina` in `~/.config/xdg-desktop-portal/portals.conf`; `systemctl --user restart xdg-desktop-portal`; the probe `/home/toni/CODIGO/spikes/appchooser/ask.py` (OpenURI with `ask=true`, kept on the bus)
 - **Procedure:** (1) `python3 ask.py https://example.org t1 60`. (2) Press Down, then Return. (3) Run (1) again and press Escape. (4) From Floorp (Flatpak) open a downloaded `.txt` with its open-with action. (5) While the chooser of (4) is open, install or remove an app that declares `text/plain`. (6) Remove the `portals.conf` line, restart the portal and run (1)
 - **Pass condition:** (1) Siderita's window, not GTK's, titled `"Abrir example.org con"`, Berilo marked. (2) the chosen browser opens and takes the focus; the probe prints `response (0, …)`. (3) the probe prints `response (1, {})`. (4) the line `"Lo pide Floorp"` and the file's name. (5) the row enters or leaves without the window jumping, the selection stays. (6) GTK's chooser again
-- **Result:** not run by hand
+- **Result:** partial, 2026-12-26, by the author on the live session: the window
+  was Siderita's, one run ended with `response (0, {})` and another with
+  `response (1, {})`. Not recorded as run: Berilo's mark and the focus, (4),
+  (5) and (6)
 - **Evidence:** a screenshot of what is off, with the step, the window size and the scale

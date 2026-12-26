@@ -3748,7 +3748,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-I-072 — NetworkManager asks its secrets with the shell's card
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** CEL-I-072
 - **Requires:** the deployed shell after CEL-I-072, `"nm_secrets": "on"` under `duties`, the shell
   restarted; `nm-applet` stopped for the test with
@@ -3771,8 +3771,14 @@ None has been run and none is closed by an agent.
   before the lock shows; after unlock the notice that `Tonys prueba` did not connect. (5) the VPN card
   with `Tipo` over `OpenVPN` and `Usuario` over `antonio` and one password field. Then the author
   hides nm-applet: `~/.config/autostart/nm-applet.desktop` with `[Desktop Entry]` and `Hidden=true`
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed, 2026-12-26, by the author on the live session with
+  `nm-applet` stopped. (1) and (2): the card came up, the real password
+  connected and the active profile kept the clone's UUID. (3) Esc: `nmcli` ended
+  with its missing-secrets error. (4) The session was locked with the card up.
+  The author's words after (3) and (4): `"funciono como debia"`. The journal
+  shows one `celestina-nm-secret` surface per monitor. Not run: the optional VPN
+  of (5)
+- **Evidence:** [CEL-I-072](../docs/evidence/2026-12-25-cel-i-072-nm-secrets.md)
 
 ## VAL-CEL-D-046 — The dragged window docks into the shelf
 
@@ -3795,7 +3801,9 @@ None has been run and none is closed by an agent.
   flash. (3) A window that stops short of the thumbnails leaves the column
   shown; one that reaches them hides it. (4) Menus away from the column leave
   it shown; a menu over it hides it. (5) No blurred band
-- **Result:** not run
+- **Result:** partial, 2026-12-26: the author ran it on the live session with
+  the new niri fork and shell and reported it working, without a result per
+  step. The row stays pending for (1) to (5) one by one
 - **Evidence:** [CEL-D-046](docs/evidence/2026-12-26-cel-d-046-minimize-dock.md)
 
 ## VAL-CEL-I-IDLEHINT — The session tells logind it is idle

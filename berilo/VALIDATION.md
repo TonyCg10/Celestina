@@ -529,7 +529,8 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Requires:** Berilo restarted after the landing
 - **Procedure:** open Settings; walk the fourteen sections; search for a word of a row, with and without its accents; change the side of the bar, the density and the page zoom in Appearance.
 - **Pass condition:** every row shows in its section and in the search; each change shows at once in every open window; the counter of lowered protections is right and its button restores them.
-- **Result:** not run
+- **Result:** partial, 2026-12-26: the author was given the walk through Settings and the search,
+  and reported Berilo's settings working, without a result per step
 - **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
 
 ### VAL-BER-11-2 — Asking before lowering
@@ -539,7 +540,8 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Requires:** Berilo restarted after the landing
 - **Procedure:** in Privacy set secure DNS off, with the mouse and then with the keyboard; cancel once, accept once; close and start Berilo.
 - **Pass condition:** nothing changes before the answer; Enter never accepts; the accepted value is there after the restart and the row says what it exposes.
-- **Result:** not run
+- **Result:** partial, 2026-12-26: the author was given secure DNS off, which must ask first,
+  and reported Berilo's settings working, without a result per step
 - **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
 
 ### VAL-BER-11-3 — Tabs and downloads

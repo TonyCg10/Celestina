@@ -76,7 +76,8 @@ author runs Wine, a game or Pirita against the session.
   checked; the affected prefixes are copied to `copias/` before the switch;
   the old runner can be deleted only when unused; Steam's runners are never
   offered for deletion
-- **Result:** not run by hand
+- **Result:** not run. Seen apart from this row, 2026-12-26: the author reported
+  that an isolated game that used to close now opens
 - **Evidence:** the versions, the copies made and their sizes
 
 ## VAL-PIR-6 — Install a dependency with winetricks
