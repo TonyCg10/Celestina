@@ -18,7 +18,9 @@ on:
 
 jobs:
   celestina-rs:
-    runs-on: ubuntu-latest
+    # Pinned: `malaquita-core` links libalpm 16 (pacman 7.1), which Ubuntu 26.04
+    # ships and 24.04 does not.
+    runs-on: ubuntu-26.04
     env:
       # The session profile of scripts/worktree.sh: line tables only, no full debug info.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -28,12 +30,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # `fluorita-engine` links system libmpv. Bindings are pregenerated, so
-      # bindgen and clang are not required.
-      - name: Install libmpv
+      # `fluorita-engine` links system libmpv and `malaquita-core` system libalpm.
+      # Both use pregenerated bindings, so bindgen and clang are not required.
+      # `libalpm-dev` does not depend on the libraries its `libalpm.pc` requires,
+      # and pkg-config fails without them: the second line installs those.
+      - name: Install libmpv and libalpm
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libmpv-dev
+          sudo apt-get install -y --no-install-recommends libmpv-dev libalpm-dev \
+            libarchive-dev libcurl4-openssl-dev libgpgme-dev libseccomp-dev libssl-dev
 
       # rustup reads celestina-rs/rust-toolchain.toml.
       - name: Install pinned toolchain
@@ -58,9 +63,9 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked --exclude fluorita-engine
 
-      # Ubuntu 24.04 ships mpv 0.37, which lacks several optional hardening
-      # properties. Unknown properties degrade best-effort instead of aborting
-      # the instance. `tests/real_media.rs` remains separate because it performs
-      # real decoding and requires measured duration/results.
+      # Ubuntu's mpv may lack optional hardening properties. Unknown properties
+      # degrade best-effort instead of aborting the instance.
+      # `tests/real_media.rs` remains separate because it performs real decoding
+      # and requires measured duration/results.
       - name: Fluorita engine tests (without real backend)
         run: cargo test -p fluorita-engine --lib --locked

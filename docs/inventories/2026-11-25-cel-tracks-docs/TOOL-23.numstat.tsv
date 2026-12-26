@@ -1,0 +1,15 @@
+# TOOL-23 exact change inventory
+
+Base revision	2f979c661ad83004b253d6c125ea1496f0388ad6
+Pathspec	.github/workflows/celestina-rs.yml
+Pathspec	docs/evidence/2026-12-26-tool-23.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TOOL-23.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+14	9	e0fea7d3fd7942cb7458055c8458ac09f5fac791ac409226781694f66ecdd68c	.github/workflows/celestina-rs.yml
+48	0	b055323aa3947bfbfa71270c6fcf832c7773f4bfabcf76775e263dd6da8320b1	docs/evidence/2026-12-26-tool-23.md
+15	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TOOL-23.numstat.tsv
+1	0	a720fb52a4c9a6d3c752098160ad352dbf3ea30711c7c2498835f4e8cdb1af46	docs/plans/active/2026-11-25-cel-tracks-docs.md
