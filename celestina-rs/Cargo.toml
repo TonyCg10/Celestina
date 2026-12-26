@@ -5,6 +5,9 @@ members = [
     "crates/celestina-lock-proto",
     "crates/celestina-settings",
     "crates/celestina-shell",
+    "crates/celestina-updates",
+    "crates/malaquita-proto",
+    "crates/malaquita-core",
     "crates/melibea-client",
     "crates/calisto-client",
     "crates/celestina-tokens",
@@ -52,6 +55,7 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 celestina-core = { path = "crates/celestina-core" }
 celestina-settings = { path = "crates/celestina-settings" }
+celestina-updates = { path = "crates/celestina-updates" }
 # JSON is the KDE Connect wire format; serde earns its place as the one parser
 # for packets with nested, per-plugin bodies (magnetita-core).
 serde = { version = "1", default-features = false, features = ["std"] }

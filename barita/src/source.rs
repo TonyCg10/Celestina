@@ -8,8 +8,8 @@ use std::{
 
 use calisto_client::{
     Area, AreaView, CalistoConfig, Client, ConnectionItem, DestinationItem, DriftItem, FakeSource,
-    FlatpakItem, Item, JournalItem, ListenerItem, OverviewItem, PermissionItem, ReviewItem,
-    SensorItem, ServiceItem, Source, VulnerabilityItem,
+    FlatpakItem, Item, JournalItem, ListenerItem, OverviewItem, PendingReview, PermissionItem,
+    ReviewItem, SensorItem, ServiceItem, Source, VulnerabilityItem,
 };
 use celestina_app::{
     mode::Mode,
@@ -162,6 +162,13 @@ pub fn sensors(view: &AreaView) -> Vec<&SensorItem> {
 pub fn reviews(view: &AreaView) -> Vec<&ReviewItem> {
     kind_of(view, |item| match item {
         Item::Review(item) => Some(item),
+        _ => None,
+    })
+}
+
+pub fn pending_reviews(view: &AreaView) -> Vec<&PendingReview> {
+    kind_of(view, |item| match item {
+        Item::AurPending(item) => Some(item),
         _ => None,
     })
 }

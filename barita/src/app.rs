@@ -17,12 +17,13 @@ use taffy::LengthPercentage;
 
 use crate::{
     activation,
+    args::Open,
     connections::{self, Connections},
     copy,
     drift::{self, Call, Drift, Feedback},
     listeners::Listeners,
     permissions::{self, Permissions},
-    reviews::Reviews,
+    reviews::{self, Reviews},
     sensors::Sensors,
     services::{self, Services},
     source::{Acted, Env},
@@ -127,6 +128,16 @@ impl Section {
         self.index() as u16 + 1
     }
 
+    /// The section a `--page` word names: its slug, or `aur` for the AUR page.
+    pub fn from_name(name: &str) -> Option<Section> {
+        if name == "aur" {
+            return Some(Section::Reviews);
+        }
+        Section::ALL
+            .into_iter()
+            .find(|section| section.slug() == name)
+    }
+
     pub fn from_shortcut(id: u16) -> Option<Section> {
         usize::from(id)
             .checked_sub(1)
@@ -168,14 +179,17 @@ pub fn nav_section(key: Key) -> Option<Section> {
 pub enum Message {
     /// A second launch asked this window to come forward.
     Activate,
-    /// A second launch (`--app KEY`) or the notice's «Ver» asks for Conexiones on one application.
-    OpenApp(String),
+    /// A second launch (`--page`, `--app` or `--pkg`) or the notice's «Ver» asks for a place: a
+    /// page, Conexiones on one application, or the review sheet of one package.
+    Open(Open),
     /// Calisto's link or an area changed.
     Changed,
     /// A worker's answer to an `act` or an `undo`.
     Acted(Acted),
     /// The answer of the call that raises Hematita.
     Hematita(Result<(), String>),
+    /// The answer of the call that opens a package's folder.
+    Folder(Result<(), String>),
 }
 
 /// The size the window opens at, and the smallest it takes. Token candidates: no token names a
@@ -296,6 +310,24 @@ impl Barita {
         self.connections.open_app(key);
     }
 
+    /// Goes where a launch asked.
+    pub fn open(&mut self, target: Open) {
+        match target {
+            Open::Page(section) => {
+                self.select(section);
+            }
+            Open::App(key) => self.open_app(key),
+            Open::Pkg(base) => self.open_pkg(base),
+        }
+    }
+
+    /// Opens the AUR page on the review sheet of package base `base`; a review that has not
+    /// arrived yet is opened when it does, and one that is not there says so.
+    pub fn open_pkg(&mut self, base: String) {
+        self.select(Section::Reviews);
+        self.reviews.open_pkg(base);
+    }
+
     /// Ctrl+`n`: true when it selected another section.
     pub fn shortcut_selects(&mut self, id: u16) -> bool {
         Section::from_shortcut(id).is_some_and(|section| self.select(section))
@@ -330,7 +362,7 @@ impl Barita {
                     .count() as u32
             }
             Section::Sensors => Sensors::in_use(&self.env),
-            Section::Reviews => Reviews::pending(&self.env),
+            Section::Reviews => Reviews::pending(&self.env) + Reviews::waiting(&self.env),
             Section::Connections => Connections::new_count(&self.env),
             Section::Drift => Drift::count(&self.env),
             _ => 0,
@@ -467,6 +499,9 @@ impl Barita {
         {
             return true;
         }
+        if matches!(ev, UiEvent::NoticeAction(id) if *id == reviews::UNDO) {
+            return self.reviews.event(ev, &env, cx);
+        }
         if matches!(ev, UiEvent::NoticeAction(id) if *id == permissions::UNDO) {
             return self.permissions.event(ev, &env, cx);
         }
@@ -475,7 +510,7 @@ impl Barita {
             Section::Vulnerabilities => self.vulnerabilities.event(ev, &env, cx),
             Section::Sensors => self.sensors.event(ev),
             Section::Permissions => self.permissions.event(ev, &env, cx),
-            Section::Reviews => self.reviews.event(ev, &env),
+            Section::Reviews => self.reviews.event(ev, &env, cx),
             Section::Connections => self.connections.event(ev, &env, cx),
             Section::Listeners => self.listeners.event(ev, &env),
             Section::Services => self.services.event(ev, &env, cx),
@@ -549,8 +584,9 @@ impl App for Barita {
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         match msg {
             Message::Activate => cx.activate(),
-            Message::OpenApp(key) => {
-                self.open_app(key);
+            Message::Open(target) => {
+                self.open(target);
+                Reviews::clear_field(cx);
                 cx.activate();
             }
             Message::Changed => {}
@@ -562,6 +598,7 @@ impl App for Barita {
                 Section::Permissions => self.permissions.acted(acted, cx),
                 Section::Connections => self.connections.acted(acted, cx),
                 Section::Services => self.services.acted(acted, cx),
+                Section::Reviews => self.reviews.acted(acted, cx),
                 _ => {}
             },
             Message::Hematita(Err(error)) => {
@@ -572,6 +609,7 @@ impl App for Barita {
                 );
             }
             Message::Hematita(Ok(())) => {}
+            Message::Folder(result) => Reviews::folder_opened(result, cx),
         }
         cx.redraw();
     }

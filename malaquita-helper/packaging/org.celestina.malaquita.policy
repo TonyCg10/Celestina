@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN" "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<!-- Malaquita's polkit actions: one per helper operation, always auth_admin, never _keep. -->
+<policyconfig>
+  <vendor>Celestina</vendor>
+
+  <action id="org.celestina.malaquita.upgrade">
+    <description>Upgrade all packages</description>
+    <description xml:lang="es">Actualizar el sistema</description>
+    <message>Authentication is required to upgrade all packages</message>
+    <message xml:lang="es">Se necesita autenticación para actualizar el sistema</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/malaquita/malaquita-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">upgrade</annotate>
+  </action>
+
+  <action id="org.celestina.malaquita.install">
+    <description>Install packages</description>
+    <description xml:lang="es">Instalar paquetes</description>
+    <message>Authentication is required to install packages</message>
+    <message xml:lang="es">Se necesita autenticación para instalar paquetes</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/malaquita/malaquita-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install</annotate>
+  </action>
+
+  <action id="org.celestina.malaquita.remove">
+    <description>Remove packages</description>
+    <description xml:lang="es">Desinstalar paquetes</description>
+    <message>Authentication is required to remove packages</message>
+    <message xml:lang="es">Se necesita autenticación para desinstalar paquetes</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/malaquita/malaquita-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
+  </action>
+
+  <action id="org.celestina.malaquita.remove-orphans">
+    <description>Remove orphaned packages</description>
+    <description xml:lang="es">Quitar los paquetes huérfanos</description>
+    <message>Authentication is required to remove orphaned packages</message>
+    <message xml:lang="es">Se necesita autenticación para quitar los paquetes huérfanos</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/malaquita/malaquita-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove-orphans</annotate>
+  </action>
+
+  <action id="org.celestina.malaquita.clean-cache">
+    <description>Clean the package cache</description>
+    <description xml:lang="es">Limpiar la caché de paquetes</description>
+    <message>Authentication is required to clean the package cache</message>
+    <message xml:lang="es">Se necesita autenticación para limpiar la caché de paquetes</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/malaquita/malaquita-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">clean-cache</annotate>
+  </action>
+
+  <action id="org.celestina.malaquita.vacuum-journal">
+    <description>Vacuum the system journal</description>
+    <description xml:lang="es">Reducir el registro del sistema</description>
+    <message>Authentication is required to vacuum the system journal</message>
+    <message xml:lang="es">Se necesita autenticación para reducir el registro del sistema</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/malaquita/malaquita-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">vacuum-journal</annotate>
+  </action>
+
+  <action id="org.celestina.malaquita.aur">
+    <description>Build and install AUR packages</description>
+    <description xml:lang="es">Compilar e instalar paquetes del AUR</description>
+    <message>Authentication is required to build and install AUR packages</message>
+    <message xml:lang="es">Se necesita autenticación para compilar e instalar paquetes del AUR</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/malaquita/malaquita-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">aur-session</annotate>
+  </action>
+
+</policyconfig>

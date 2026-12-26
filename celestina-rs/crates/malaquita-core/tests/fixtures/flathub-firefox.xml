@@ -1,0 +1,30 @@
+<component type="desktop">
+    <id>org.mozilla.firefox</id>
+    <name>Firefox</name>
+    <summary>Fast, Private &amp; Safe Web Browser</summary>
+    <developer_name>Mozilla</developer_name>
+    <icon height="64" type="cached" width="64">org.mozilla.firefox.png</icon>
+    <icon height="128" type="cached" width="128">org.mozilla.firefox.png</icon>
+    <categories>
+      <category>Network</category>
+      <category>WebBrowser</category>
+    </categories>
+    <keywords>
+      <keyword>Browser</keyword>
+      <keyword>Explorer</keyword>
+      <keyword>Internet</keyword>
+      <keyword>WWW</keyword>
+      <keyword>Web</keyword>
+      <keyword>internet</keyword>
+      <keyword>mozilla</keyword>
+      <keyword>web</keyword>
+    </keywords>
+    <project_license>MPL-2.0</project_license>
+    <url type="bugtracker">https://bugzilla.mozilla.org/</url>
+    <url type="donation">https://donate.mozilla.org/</url>
+    <url type="help">https://support.mozilla.org/</url>
+    <url type="homepage">https://www.mozilla.org/firefox/</url>
+    <url type="translate">https://wiki.mozilla.org/L10n:Starting_a_localization</url>
+    <launchable type="desktop-id">org.mozilla.firefox.desktop</launchable>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/25.08" sdk="org.freedesktop.Sdk/x86_64/25.08">app/org.mozilla.firefox/x86_64/stable</bundle>
+  </component>

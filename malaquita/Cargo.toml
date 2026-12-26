@@ -1,0 +1,72 @@
+# Malaquita, the suite's software store and update centre, written in Rust on
+# `celestina-app` (plan `2026-12-25-malaquita-plan.md`). This package is its own
+# workspace root with its own lockfile.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[package]
+name = "malaquita"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Malaquita, the suite's software store and update centre, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules, so every one is public API its tests exercise and
+# the pages of the later chunks extend; the binary only reads its arguments and runs.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "malaquita"
+path = "src/main.rs"
+
+[dependencies]
+# The window host of the suite's Rust applications: the `App` contract, the
+# controls, lists, menu, modal and notice. Without the picture loader: the
+# catalog's screenshots stay placeholders until a later chunk draws them.
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# The top bar's corner inset (`size::corner_inset`) for the bar this window builds itself.
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
+# The painter's theme and semantic roles a view is described with.
+celestina-paint = { path = "../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders; the tests lay a view out with it.
+celestina-ui = { path = "../celestina/crates/celestina-ui" }
+# The generated style tokens the window's sizes come from.
+celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
+# The single-instance hand-off (`activation`) and XDG directories.
+celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
+# The pending-update types the window shares with the shell (`Snapshot`, `Package`).
+celestina-updates = { path = "../celestina-rs/crates/celestina-updates" }
+# Malaquita's domain: catalog, search, package reads, flatpak, AUR text, runners.
+malaquita-core = { path = "../celestina-rs/crates/malaquita-core" }
+# The helper's wire contract: the operation requests and outcomes the panel shows.
+malaquita-proto = { path = "../celestina-rs/crates/malaquita-proto" }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
+
+[dev-dependencies]
+# The tests' shared measure and lookups (`controls::testing`); on for tests only.
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

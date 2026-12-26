@@ -33,7 +33,7 @@ fn the_fixtures_fill_every_area() {
         assert_eq!(view.state, AreaState::Ready, "{area:?}");
         assert!(!view.items.is_empty(), "{area:?}");
     }
-    assert_eq!(source.actions().len(), 12);
+    assert_eq!(source.actions().len(), 14);
 }
 
 #[test]
@@ -821,4 +821,185 @@ fn a_source_without_unit_actions_lists_no_unit_kind() {
     assert!(full.iter().any(unit));
     assert!(!v3.iter().any(unit));
     assert_eq!(v3.len() + 3, full.len());
+}
+
+fn pending(source: &FakeSource, pkgbase: &str) -> Option<PendingReview> {
+    source
+        .pending_reviews()
+        .into_iter()
+        .find(|r| r.pkgbase == pkgbase)
+}
+
+fn refused(source: &FakeSource, action: Action) -> Option<Reason> {
+    let result = source.act(&[action], false).expect("a result");
+    assert_eq!(result.status, ResultStatus::Refused, "{result:?}");
+    assert!(result.undo_id.is_none());
+    result.reason
+}
+
+#[test]
+fn the_v4_fixture_gives_a_serious_and_a_payload_review() {
+    let source = FakeSource::from_fixtures();
+    let reviews = source.pending_reviews();
+    assert_eq!(reviews.len(), 2);
+    let serious = pending(&source, "example-bin").expect("example-bin");
+    assert!(serious.is_serious());
+    assert_eq!(serious.kind, PendingKind::Gate);
+    assert!(serious.hosts.iter().any(|h| h.new));
+    let payload = pending(&source, "toy-helper").expect("toy-helper");
+    assert_eq!(payload.kind, PendingKind::Payload);
+    assert_eq!(payload.payload_kinds, ["setuid"]);
+    assert!(!payload.is_serious());
+}
+
+#[test]
+fn approving_a_serious_review_needs_the_typed_name_and_writes_the_approval_and_drops_the_review() {
+    let source = FakeSource::from_fixtures();
+    let review = pending(&source, "example-bin").expect("example-bin");
+    assert_eq!(
+        refused(&source, review.approve_action(None)),
+        Some(Reason::TypedMismatch)
+    );
+    assert_eq!(
+        refused(&source, review.approve_action(Some("example-bi"))),
+        Some(Reason::TypedMismatch)
+    );
+    assert!(pending(&source, "example-bin").is_some(), "nothing changed");
+    let dry = source
+        .act(&[review.approve_action(Some("example-bin"))], true)
+        .expect("dry run");
+    assert_eq!(dry.status, ResultStatus::Applied);
+    assert!(
+        pending(&source, "example-bin").is_some(),
+        "a dry run writes nothing"
+    );
+    let done = source
+        .act(&[review.approve_action(Some("example-bin"))], false)
+        .expect("approved");
+    assert_eq!(done.status, ResultStatus::Applied);
+    assert!(done.undo_id.is_some());
+    assert_eq!(
+        done.effects,
+        [
+            Effect::AurApproval {
+                pkgbase: "example-bin".to_owned(),
+                version: "2.4.1-1".to_owned(),
+                accepted: vec![
+                    "network_after_fetch".to_owned(),
+                    "unverified_source".to_owned()
+                ],
+                // The approval the fixture already holds keeps its payload kinds.
+                payload: vec!["systemd_unit".to_owned(), "setuid".to_owned()],
+            },
+            Effect::AurPending {
+                pkgbase: "example-bin".to_owned()
+            },
+        ]
+    );
+    assert!(pending(&source, "example-bin").is_none());
+    assert_eq!(
+        refused(&source, review.approve_action(Some("example-bin"))),
+        Some(Reason::NotPending)
+    );
+}
+
+#[test]
+fn a_mild_or_payload_review_needs_no_typed_name() {
+    let source = FakeSource::from_fixtures();
+    let payload = pending(&source, "toy-helper").expect("toy-helper");
+    let done = source
+        .act(&[payload.approve_action(None)], false)
+        .expect("approved");
+    assert_eq!(done.status, ResultStatus::Applied);
+    assert_eq!(
+        done.effects.first(),
+        Some(&Effect::AurApproval {
+            pkgbase: "toy-helper".to_owned(),
+            version: "1.0-2".to_owned(),
+            accepted: Vec::new(),
+            payload: vec!["setuid".to_owned()],
+        })
+    );
+}
+
+#[test]
+fn approve_refuses_on_hash_mismatch() {
+    let source = FakeSource::from_fixtures();
+    let review = pending(&source, "toy-helper").expect("toy-helper");
+    assert!(source.edit_pending("toy-helper"));
+    assert_eq!(
+        refused(&source, review.approve_action(None)),
+        Some(Reason::Changed)
+    );
+    assert_eq!(
+        refused(&source, review.reject_action()),
+        Some(Reason::Changed)
+    );
+    let live = pending(&source, "toy-helper").expect("still pending");
+    assert_ne!(live.content_hash, review.content_hash);
+    assert_eq!(
+        source.area(Area::Reviews).items.len(),
+        FakeSource::from_fixtures().area(Area::Reviews).items.len(),
+        "no approval was written"
+    );
+}
+
+#[test]
+fn a_review_with_more_hosts_than_fit_is_not_approved_from_a_client() {
+    let source = FakeSource::from_fixtures();
+    {
+        let mut state = source.lock();
+        if let Some(Item::AurPending(review)) = state
+            .areas
+            .get_mut(&Area::AurPending)
+            .and_then(|store| store.items.get_mut("toy-helper"))
+        {
+            review.hosts_more = 3;
+        }
+    }
+    let review = pending(&source, "toy-helper").expect("toy-helper");
+    assert!(review.needs_terminal());
+    assert_eq!(
+        refused(&source, review.approve_action(None)),
+        Some(Reason::InvalidTarget)
+    );
+    let rejected = source
+        .act(&[review.reject_action()], false)
+        .expect("rejected");
+    assert_eq!(rejected.status, ResultStatus::Applied);
+}
+
+#[test]
+fn rejecting_drops_the_review_only_and_undo_brings_it_back() {
+    let source = FakeSource::from_fixtures();
+    let review = pending(&source, "example-bin").expect("example-bin");
+    let rejected = source
+        .act(&[review.reject_action()], false)
+        .expect("rejected");
+    assert_eq!(
+        rejected.effects,
+        [Effect::AurPending {
+            pkgbase: "example-bin".to_owned()
+        }]
+    );
+    assert!(pending(&source, "example-bin").is_none());
+    let undone = source
+        .undo(rejected.undo_id.as_deref().expect("undo id"))
+        .expect("undone");
+    assert_eq!(undone.status, ResultStatus::Applied);
+    assert_eq!(pending(&source, "example-bin"), Some(review));
+}
+
+#[test]
+fn undoing_an_approval_puts_the_review_back() {
+    let source = FakeSource::from_fixtures();
+    let review = pending(&source, "toy-helper").expect("toy-helper");
+    let done = source
+        .act(&[review.approve_action(None)], false)
+        .expect("approved");
+    assert!(pending(&source, "toy-helper").is_none());
+    source
+        .undo(done.undo_id.as_deref().expect("undo id"))
+        .expect("undone");
+    assert_eq!(pending(&source, "toy-helper"), Some(review));
 }

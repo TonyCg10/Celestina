@@ -1,6 +1,6 @@
 //! The approved Barita preview's data as areas: real snapshots of Calisto 0.2 on the author's
 //! machine (paths anonymized), a `flatpak` area derived from the override files, and synthetic
-//! `connections` and `destinations` (documentation names and addresses only).
+//! `connections`, `destinations` and `aur_pending` (documentation names and addresses only).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -127,6 +127,10 @@ pub(crate) fn build() -> BTreeMap<Area, AreaStore> {
         (
             Area::Destinations,
             include_str!("../preview/destinations.jsonl"),
+        ),
+        (
+            Area::AurPending,
+            include_str!("../preview/aur_pending.jsonl"),
         ),
     ];
     let mut areas: BTreeMap<Area, AreaStore> = files

@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::proto::{
     valid_unit_name, Action, ActionKind, ActionResult, Area, AreaState, Change, ErrorCode, Hello,
-    Item, Message, Mode, ProtocolError, Request, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
+    Item, Message, Mode, PendingReview, ProtocolError, Request, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
 };
 
 /// What an area reads as when the service speaks a protocol older than the area (a development
@@ -101,6 +101,22 @@ pub trait Source: Send + Sync {
     /// Makes `destinations` follow one application (a `connections` key); `None` stops it. A new
     /// key replaces the old one. The default does nothing, for sources without such a feed.
     fn focus_destinations(&self, _app: Option<&str>) {}
+    /// The AUR reviews that wait for the person, sorted by package base. Empty while the area is
+    /// not ready: a service older than protocol 4, an area that cannot be read, or no review.
+    /// Read [`Source::area`] with [`Area::AurPending`] to tell those apart.
+    fn pending_reviews(&self) -> Vec<PendingReview> {
+        let view = self.area(Area::AurPending);
+        if view.state != AreaState::Ready {
+            return Vec::new();
+        }
+        view.items
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::AurPending(review) => Some(review),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// The bounds `act` puts on a batch, shared with the fake.
@@ -112,13 +128,26 @@ pub(crate) fn check_actions(actions: &[Action]) -> Result<(), CallError> {
         return Err(CallError::Invalid("more than 64 actions"));
     }
     for action in actions {
-        if let Action::DestinationAck {
-            keys: Some(keys), ..
-        } = action
-        {
-            if keys.is_empty() || keys.len() > MAX_DESTINATION_KEYS {
+        match action {
+            Action::DestinationAck {
+                keys: Some(keys), ..
+            } if keys.is_empty() || keys.len() > MAX_DESTINATION_KEYS => {
                 return Err(CallError::Invalid("destination_ack takes one to 64 keys"));
             }
+            Action::AurApprove {
+                pkgbase,
+                content_hash,
+                ..
+            }
+            | Action::AurReject {
+                pkgbase,
+                content_hash,
+            } if pkgbase.is_empty() || content_hash.is_empty() => {
+                return Err(CallError::Invalid(
+                    "an AUR action names a package base and a content hash",
+                ));
+            }
+            _ => {}
         }
         if let Some((_, unit)) = action.unit() {
             if !valid_unit_name(unit) {
@@ -142,6 +171,13 @@ fn highest_common(supported: &[u32], below: u32) -> Option<u32> {
 fn needs_version(request: &Request) -> u32 {
     match request {
         Request::Act { actions, .. } if actions.iter().any(|a| a.unit().is_some()) => 5,
+        Request::Act { actions, .. }
+            if actions
+                .iter()
+                .any(|a| matches!(a, Action::AurApprove { .. } | Action::AurReject { .. })) =>
+        {
+            4
+        }
         Request::Act { actions, .. }
             if actions.iter().any(|a| {
                 matches!(

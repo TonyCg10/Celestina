@@ -1,0 +1,26 @@
+# Local package of Malaquita's privileged helper and its polkit policy.
+# Build and install from this directory: makepkg -si
+# The package version is read from malaquita-helper/Cargo.toml.
+_manifest=$startdir/../Cargo.toml
+pkgname=malaquita-helper
+pkgver=$(sed -n '/^\[package\]/,/^\[/{s/^version *= *"\([^"]*\)".*/\1/p}' "$_manifest" | head -n1)
+pkgrel=1
+pkgdesc="Privileged helper of Malaquita, the Celestina software store"
+arch=(x86_64)
+license=(GPL-3.0-or-later)
+depends=(pacman polkit)
+makedepends=(cargo)
+options=(!lto)
+
+build() {
+    cd "$startdir/.."
+    CARGO_TARGET_DIR="$srcdir/target" \
+        cargo build --release --locked --manifest-path "$_manifest"
+}
+
+package() {
+    install -Dm0755 "$srcdir/target/release/malaquita-helper" \
+        "$pkgdir/usr/lib/malaquita/malaquita-helper"
+    install -Dm0644 "$startdir/org.celestina.malaquita.policy" \
+        "$pkgdir/usr/share/polkit-1/actions/org.celestina.malaquita.policy"
+}

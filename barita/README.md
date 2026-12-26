@@ -43,6 +43,12 @@ its own [plan](../docs/superpowers/plans/2026-12-24-barita-connections-plan.md).
 - `barita` connects to `$CALISTO_SOCKET`, or to `$XDG_RUNTIME_DIR/calisto.sock`.
 - `barita --app KEY` opens Connections on the application with that key (the
   notice's `Ver` button runs it).
+- `barita --page NAME` opens a page (`aur` or a slug such as `connections`);
+  `barita --pkg BASE` opens the review sheet of an AUR package that Calisto
+  (0.4 or newer, protocol 4) stopped. A second launch hands the same place to
+  the running window. The sheet approves or rejects through Calisto; a package
+  with a serious finding needs its name typed, and one with more hosts than
+  Calisto lists is approved only with `calisto aur approve` in a terminal.
 - `BARITA_FAKE=1 barita` shows every page from sample data and changes
   nothing outside the process.
 

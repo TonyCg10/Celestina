@@ -10,7 +10,10 @@ use std::{
 use celestina_app::activation::{self, Handoff};
 use celestina_core::activation::{self as bus, ActivationName, Owner};
 
-use crate::{app::Message, args::valid_key};
+use crate::{
+    app::{Message, Section},
+    args::{valid_key, valid_pkgbase, Open},
+};
 
 /// Barita's bus name and app id.
 pub const NAME: ActivationName = bus::BARITA;
@@ -18,14 +21,17 @@ pub const NAME: ActivationName = bus::BARITA;
 /// How long the call to a running Hematita may take.
 const HAND_OFF: Duration = Duration::from_secs(3);
 
-/// The object path prefix that carries an application key through the hand-off, which only moves paths.
+/// The object path prefixes that carry what a launch asks for through the hand-off, which only moves
+/// paths: an application key (Conexiones), a page slug, and a package base (the review sheet).
 const APP_PREFIX: &str = "/calisto-app";
+const PAGE_PREFIX: &str = "/calisto-page";
+const PKG_PREFIX: &str = "/calisto-pkg";
 
-/// Claims [`NAME`] before any window exists. A running instance takes this launch (with `app`, the
-/// key `--app` named, if any) and the process exits 0 here; `None` means the bus could not settle
-/// it (said on stderr) and the launch goes on alone.
-pub fn claim(raise: &Handoff<Message>, app: Option<&str>) -> Option<Owner> {
-    let paths: Vec<PathBuf> = app.map(app_path).into_iter().collect();
+/// Claims [`NAME`] before any window exists. A running instance takes this launch (with `target`,
+/// the place `--page`, `--app` or `--pkg` named, if any) and the process exits 0 here; `None` means
+/// the bus could not settle it (said on stderr) and the launch goes on alone.
+pub fn claim(raise: &Handoff<Message>, target: Option<&Open>) -> Option<Owner> {
+    let paths: Vec<PathBuf> = target.map(path_of).into_iter().collect();
     activation::serve(NAME, raise, &paths, || Message::Activate, open)
 }
 
@@ -35,13 +41,49 @@ pub fn served(raise: &Handoff<Message>) -> Box<dyn bus::Activatable> {
     activation::served(raise, || Message::Activate, open)
 }
 
-/// What a hand-off with `paths` asks for: the application the first path names, or only a raise.
-/// Any other path is ignored.
+/// What a hand-off with `paths` asks for: the place the first path names, or only a raise. Any
+/// other path is ignored.
 fn open(paths: Vec<PathBuf>) -> Message {
     paths
         .first()
-        .and_then(|path| app_of(path))
-        .map_or(Message::Activate, Message::OpenApp)
+        .and_then(|path| open_of(path))
+        .map_or(Message::Activate, Message::Open)
+}
+
+/// The path that stands for `target`.
+pub fn path_of(target: &Open) -> PathBuf {
+    match target {
+        Open::App(key) => app_path(key),
+        Open::Page(section) => Path::new(PAGE_PREFIX).join(section.slug()),
+        Open::Pkg(base) => pkg_path(base),
+    }
+}
+
+/// The place a path stands for, if it is one of [`path_of`]'s and its word is valid.
+pub fn open_of(path: &Path) -> Option<Open> {
+    if let Some(key) = app_of(path) {
+        return Some(Open::App(key));
+    }
+    if let Some(word) = single(path, PAGE_PREFIX) {
+        return Section::from_name(word.to_str()?).map(Open::Page);
+    }
+    single(path, PKG_PREFIX)
+        .and_then(|part| decode(part.to_str()?))
+        .filter(|base| valid_pkgbase(base))
+        .map(Open::Pkg)
+}
+
+/// The one path part after `prefix`, when the path is exactly that.
+fn single<'a>(path: &'a Path, prefix: &str) -> Option<&'a std::ffi::OsStr> {
+    let rest = path.strip_prefix(prefix).ok()?;
+    let mut parts = rest.components();
+    let part = parts.next()?;
+    parts.next().is_none().then_some(part.as_os_str())
+}
+
+/// The path that stands for the review sheet of package base `base`.
+pub fn pkg_path(base: &str) -> PathBuf {
+    Path::new(PKG_PREFIX).join(encode(base))
 }
 
 /// The path that stands for application `key`.
@@ -51,13 +93,7 @@ pub fn app_path(key: &str) -> PathBuf {
 
 /// The key a path stands for, if it is one of [`app_path`]'s and the key is valid.
 pub fn app_of(path: &Path) -> Option<String> {
-    let rest = path.strip_prefix(APP_PREFIX).ok()?;
-    let mut parts = rest.components();
-    let part = parts.next()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    decode(part.as_os_str().to_str()?).filter(|key| valid_key(key))
+    decode(single(path, APP_PREFIX)?.to_str()?).filter(|key| valid_key(key))
 }
 
 /// Percent-encodes everything but ASCII letters, digits, `-` and `_`: no `/`, no `.`, so one path part.
@@ -155,7 +191,50 @@ mod tests {
         assert!(matches!(open(Vec::new()), Message::Activate));
         assert!(matches!(
             open(vec![app_path("exe:/usr/bin/x")]),
-            Message::OpenApp(key) if key == "exe:/usr/bin/x"
+            Message::Open(Open::App(key)) if key == "exe:/usr/bin/x"
         ));
+    }
+
+    #[test]
+    fn a_page_and_a_package_go_through_the_hand_off_too() {
+        for section in Section::ALL {
+            let path = path_of(&Open::Page(section));
+            assert_eq!(open_of(&path), Some(Open::Page(section)), "{path:?}");
+        }
+        for base in ["it87-dkms-git", "lib32-libxslt", "a@b_c+d.e"] {
+            let path = pkg_path(base);
+            assert_eq!(path.components().count(), 3, "{path:?}");
+            assert_eq!(open_of(&path), Some(Open::Pkg(base.to_owned())), "{base}");
+        }
+        assert!(matches!(
+            open(vec![pkg_path("example-bin")]),
+            Message::Open(Open::Pkg(base)) if base == "example-bin"
+        ));
+        assert!(matches!(
+            open(vec![path_of(&Open::Page(Section::Reviews))]),
+            Message::Open(Open::Page(Section::Reviews))
+        ));
+    }
+
+    #[test]
+    fn a_path_that_names_no_page_or_package_is_only_a_raise() {
+        for other in [
+            "/calisto-page",
+            "/calisto-page/nowhere",
+            "/calisto-page/aur/x",
+            "/calisto-pkg",
+            "/calisto-pkg/%2Fetc",
+            "/calisto-pkg/-rf",
+            "/calisto-pkg/.hidden",
+            "/calisto-pkg/a/b",
+            "/calisto-pkg/%0A",
+            "/calisto-pkg/%zz",
+        ] {
+            assert_eq!(open_of(Path::new(other)), None, "{other}");
+            assert!(
+                matches!(open(vec![PathBuf::from(other)]), Message::Activate),
+                "{other}"
+            );
+        }
     }
 }

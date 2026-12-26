@@ -3298,16 +3298,22 @@ impl App {
                     }
                 }
                 IslandAction::UpdateInTerminal => {
-                    let argv = launcher::spawn::update_argv(self.paru_missing);
-                    if let Err(err) = launcher::spawn::spawn_command(argv) {
-                        tracing::warn!(%err, "updates: the terminal did not start");
+                    let argv = launcher::spawn::update_command(
+                        self.paru_missing,
+                        launcher::spawn::on_search_path("malaquita").as_deref(),
+                    );
+                    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+                    if let Err(err) = launcher::spawn::spawn_command(&argv) {
+                        tracing::warn!(%err, "updates: the update did not start");
                     }
                 }
                 IslandAction::UpdateFlatpakInTerminal => {
-                    if let Err(err) =
-                        launcher::spawn::spawn_command(&launcher::spawn::FLATPAK_UPDATE_ARGV)
-                    {
-                        tracing::warn!(%err, "updates: the terminal did not start");
+                    let argv = launcher::spawn::flatpak_update_command(
+                        launcher::spawn::on_search_path("malaquita").as_deref(),
+                    );
+                    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+                    if let Err(err) = launcher::spawn::spawn_command(&argv) {
+                        tracing::warn!(%err, "updates: the update did not start");
                     }
                 }
                 IslandAction::Storage(action) => self.storage_action(&action),

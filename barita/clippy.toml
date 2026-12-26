@@ -1,0 +1,4 @@
+# Tests assert with expect and panic; production code stays denied by the workspace lints.
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true
+allow-panic-in-tests = true

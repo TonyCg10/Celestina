@@ -74,12 +74,14 @@ pub enum Area {
     Journal,
     Connections,
     Destinations,
+    /// v4: the AUR reviews waiting for the person.
+    AurPending,
 }
 
 impl Area {
     /// The areas a subscription thread asks for. `Destinations` is not here: it is served per
     /// application through the focus (`Source::focus_destinations`).
-    pub const ALL: [Area; 11] = [
+    pub const ALL: [Area; 12] = [
         Area::Overview,
         Area::Vulnerabilities,
         Area::Sensors,
@@ -91,6 +93,7 @@ impl Area {
         Area::Flatpak,
         Area::Journal,
         Area::Connections,
+        Area::AurPending,
     ];
 
     #[must_use]
@@ -108,6 +111,7 @@ impl Area {
             Area::Journal => "journal",
             Area::Connections => "connections",
             Area::Destinations => "destinations",
+            Area::AurPending => "aur_pending",
         }
     }
 
@@ -125,6 +129,7 @@ impl Area {
         match self {
             Area::Flatpak | Area::Journal => 2,
             Area::Connections | Area::Destinations => 3,
+            Area::AurPending => 4,
             _ => 1,
         }
     }
@@ -199,6 +204,8 @@ open_enum!(ActionKind {
     UnitDisable => "unit_disable",
     UnitMask => "unit_mask",
     UnitStop => "unit_stop",
+    AurApprove => "aur_approve",
+    AurReject => "aur_reject",
 });
 open_enum!(UnitOp { Disable => "disable", Mask => "mask", Stop => "stop" });
 open_enum!(ResultStatus {
@@ -217,8 +224,16 @@ open_enum!(Reason {
     Io => "io",
     Bus => "bus",
     Protected => "protected",
+    // v4: `changed` is the package not being the one the person reviewed.
+    Changed => "changed",
+    // `typed_mismatch`: a serious report needs the package name typed.
+    TypedMismatch => "typed_mismatch",
+    // `not_pending`: no review waits for that package base.
+    NotPending => "not_pending",
 });
 open_enum!(Warning { Broad => "broad", Stopping => "stopping", InstallDiffers => "install_differs" });
+open_enum!(PendingKind { Gate => "gate", Payload => "payload" });
+open_enum!(WarningSeverity { Serious => "serious", Mild => "mild" });
 
 /// The application every area names (PROTOCOL.md section 6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -513,6 +528,82 @@ pub struct DestinationItem {
     pub new: bool,
 }
 
+/// One finding of a pending review. `file` and `line` are `null` when the rule has no place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewWarning {
+    pub rule: String,
+    pub severity: WarningSeverity,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+    pub text: String,
+}
+
+/// One source host of a pending review; `new` says Calisto had not seen it for the package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewHost {
+    pub name: String,
+    pub new: bool,
+}
+
+/// One AUR review that waits for the person (v4); key = package base. At most 32 warnings and 32
+/// hosts come; the `_more` counts say how many were left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingReview {
+    pub key: String,
+    pub pkgbase: String,
+    pub version: String,
+    pub kind: PendingKind,
+    /// The package directory the review looked at.
+    pub dir: String,
+    pub content_hash: String,
+    pub warnings: Vec<ReviewWarning>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub warnings_more: u32,
+    pub hosts: Vec<ReviewHost>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hosts_more: u32,
+    pub payload_kinds: Vec<String>,
+    pub maintainer: Option<String>,
+    pub created: String,
+}
+
+impl PendingReview {
+    /// Whether any finding is serious: the approval then needs the package name typed.
+    #[must_use]
+    pub fn is_serious(&self) -> bool {
+        self.warnings
+            .iter()
+            .any(|w| w.severity == WarningSeverity::Serious)
+    }
+
+    /// The action that approves this review as it was read. `typed` is what the person typed;
+    /// Calisto only checks it for a review with a serious finding.
+    #[must_use]
+    pub fn approve_action(&self, typed: Option<&str>) -> Action {
+        Action::AurApprove {
+            pkgbase: self.pkgbase.clone(),
+            content_hash: self.content_hash.clone(),
+            typed: typed.map(str::to_owned),
+        }
+    }
+
+    /// The action that rejects this review as it was read.
+    #[must_use]
+    pub fn reject_action(&self) -> Action {
+        Action::AurReject {
+            pkgbase: self.pkgbase.clone(),
+            content_hash: self.content_hash.clone(),
+        }
+    }
+
+    /// Calisto refuses to approve a review whose hosts do not all fit (`invalid_target`): only a
+    /// terminal approves it.
+    #[must_use]
+    pub fn needs_terminal(&self) -> bool {
+        self.hosts_more > 0
+    }
+}
+
 /// One item of any area.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
@@ -528,6 +619,7 @@ pub enum Item {
     Journal(JournalItem),
     Connection(ConnectionItem),
     Destination(DestinationItem),
+    AurPending(PendingReview),
 }
 
 impl Item {
@@ -549,6 +641,7 @@ impl Item {
             Area::Journal => Item::Journal(serde_json::from_value(value)?),
             Area::Connections => Item::Connection(serde_json::from_value(value)?),
             Area::Destinations => Item::Destination(serde_json::from_value(value)?),
+            Area::AurPending => Item::AurPending(serde_json::from_value(value)?),
         })
     }
 
@@ -567,6 +660,7 @@ impl Item {
             Item::Journal(i) => &i.key,
             Item::Connection(i) => &i.key,
             Item::Destination(i) => &i.key,
+            Item::AurPending(i) => &i.key,
         }
     }
 
@@ -585,6 +679,7 @@ impl Item {
             Item::Journal(_) => Area::Journal,
             Item::Connection(_) => Area::Connections,
             Item::Destination(_) => Area::Destinations,
+            Item::AurPending(_) => Area::AurPending,
         }
     }
 
@@ -604,6 +699,7 @@ impl Item {
             Item::Journal(i) => serde_json::to_value(i),
             Item::Connection(i) => serde_json::to_value(i),
             Item::Destination(i) => serde_json::to_value(i),
+            Item::AurPending(i) => serde_json::to_value(i),
         };
         value.unwrap_or(Value::Null)
     }
@@ -670,6 +766,18 @@ pub enum Action {
         scope: Scope,
         unit: String,
     },
+    /// v4. `typed` is the package base the person typed (`null` when none), needed for a review
+    /// with a serious finding. `content_hash` is the one of the review the person read.
+    AurApprove {
+        pkgbase: String,
+        content_hash: String,
+        typed: Option<String>,
+    },
+    /// v4.
+    AurReject {
+        pkgbase: String,
+        content_hash: String,
+    },
 }
 
 /// PROTOCOL-V5 section 2: at most 256 bytes of `[A-Za-z0-9:_.\@-]`, ending in `.service`, `.socket`
@@ -714,6 +822,8 @@ impl Action {
             Action::UnitDisable { .. } => ActionKind::UnitDisable,
             Action::UnitMask { .. } => ActionKind::UnitMask,
             Action::UnitStop { .. } => ActionKind::UnitStop,
+            Action::AurApprove { .. } => ActionKind::AurApprove,
+            Action::AurReject { .. } => ActionKind::AurReject,
         }
     }
 }
@@ -781,6 +891,17 @@ pub enum Effect {
         triggered_by: Vec<String>,
         #[serde(default, skip_serializing_if = "is_zero")]
         triggered_by_more: u32,
+    },
+    /// v4: the approval record an approval wrote.
+    AurApproval {
+        pkgbase: String,
+        version: String,
+        accepted: Vec<String>,
+        payload: Vec<String>,
+    },
+    /// v4: the pending review that was dropped.
+    AurPending {
+        pkgbase: String,
     },
     /// A target a newer Calisto added.
     #[serde(other)]

@@ -5,8 +5,8 @@
 checks from `celestina/` (fmt, clippy, the tests, in the dev profile) and
 `... cuprita`, `... hematita` and `... selenita` the same three from
 `cuprita/`, `hematita/` and `selenita/` (and `... magnetita`, `... grafita`,
-`... calcita`, `... pirita`, `... turmalina`, `... barita`, `... fluorita` and `... siderita`
-from `magnetita/`, `grafita/`, `calcita/`, `pirita/`, `turmalina/`, `barita/`, `fluorita/`
+`... calcita`, `... pirita`, `... turmalina`, `... barita`, `... malaquita`, `... fluorita` and `... siderita`
+from `magnetita/`, `grafita/`, `calcita/`, `pirita/`, `turmalina/`, `barita/`, `malaquita/`, `fluorita/`
 and `siderita/`; Fluorita's on its whole workspace), in the worktree's own
 `target/session-checks` and without inherited Rust flags. When every one exits 0 and the inputs did not move while they ran, it writes an
 empty stamp named by the inputs' digest (`production_artifact.stamp_digest`)
@@ -68,6 +68,7 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
     "pirita": PACKAGE_CHECKS,
     "turmalina": PACKAGE_CHECKS,
     "barita": PACKAGE_CHECKS,
+    "malaquita": PACKAGE_CHECKS,
     # The window and the `edit` package are one workspace, so `--workspace`.
     "fluorita": (
         ("cargo", "fmt", "--all", "--", "--check"),

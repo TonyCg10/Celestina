@@ -1,0 +1,14 @@
+[package]
+name = "celestina-updates"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Pending package and Flatpak updates read from tool text, shared by the shell and Malaquita"
+
+[dependencies]
+# `bounded` cuts every field read from a tool's text.
+celestina-core.workspace = true
+
+[lints]
+workspace = true

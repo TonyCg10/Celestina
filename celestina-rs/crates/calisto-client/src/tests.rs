@@ -55,6 +55,14 @@ const FIXTURES: &[(&str, &str)] = &[
         include_str!("../fixtures/v3/listeners.jsonl"),
     ),
     ("v3/overview", include_str!("../fixtures/v3/overview.jsonl")),
+    ("v4/act", include_str!("../fixtures/v4/act.jsonl")),
+    (
+        "v4/aur_pending",
+        include_str!("../fixtures/v4/aur_pending.jsonl"),
+    ),
+    ("v4/errors", include_str!("../fixtures/v4/errors.jsonl")),
+    ("v4/hello", include_str!("../fixtures/v4/hello.jsonl")),
+    ("v4/result", include_str!("../fixtures/v4/result.jsonl")),
     ("v5/act", include_str!("../fixtures/v5/act.jsonl")),
     ("v5/errors", include_str!("../fixtures/v5/errors.jsonl")),
     ("v5/hello", include_str!("../fixtures/v5/hello.jsonl")),
@@ -82,7 +90,7 @@ fn without_null_connections(mut value: Value) -> Value {
     value
 }
 
-const LINES: usize = 49 + 36 + 14;
+const LINES: usize = 49 + 36 + 18 + 14;
 
 #[test]
 fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
@@ -124,10 +132,7 @@ fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
             }
         }
     }
-    assert_eq!(
-        lines, LINES,
-        "the v1 to v3 and v5 fixtures hold {LINES} lines"
-    );
+    assert_eq!(lines, LINES, "the v1 to v5 fixtures hold {LINES} lines");
 }
 
 #[test]
@@ -278,6 +283,20 @@ fn hold(stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// What a service that stops at `supported` answers to a newer protocol.
+fn reject_newer(stream: &mut UnixStream, supported: &[u32]) {
+    let error = ProtocolError {
+        code: ErrorCode::IncompatibleVersion,
+        message: "unsupported".to_owned(),
+        supported_versions: supported.to_vec(),
+    };
+    send(
+        stream,
+        supported.iter().copied().max().unwrap_or(1),
+        &Message::Error(error),
+    );
 }
 
 fn hello(mode: Mode, versions: &[u32], actions: &[ActionKind]) -> Message {
@@ -674,16 +693,6 @@ fn a_v2_only_service_keeps_its_link_and_connections_need_a_newer_calisto() {
     );
 }
 
-/// A Calisto that stops at protocol 3 answers a newer request with its supported list.
-fn reject_newer(stream: &mut UnixStream) {
-    let error = ProtocolError {
-        code: ErrorCode::IncompatibleVersion,
-        message: "unsupported".to_owned(),
-        supported_versions: vec![1, 2, 3],
-    };
-    send(stream, 3, &Message::Error(error));
-}
-
 fn unit_stop(unit: &str) -> Action {
     Action::UnitStop {
         scope: Scope::System,
@@ -696,7 +705,7 @@ fn a_v3_only_service_lists_no_unit_kind_and_never_gets_one() {
     let dir = Dir::new("v3units");
     let server = Server::start(&dir.socket(), |version, request, stream, _| {
         if version > 3 {
-            reject_newer(stream);
+            reject_newer(stream, &[1, 2, 3]);
         } else if matches!(request, Request::Hello) {
             send(
                 stream,
@@ -767,7 +776,7 @@ fn a_v3_service_is_spoken_to_in_v3_and_reasons_come_from_hello_and_clear_on_a_sn
     let dir = Dir::new("v3");
     let server = Server::start(&dir.socket(), |version, request, stream, stop| {
         if version > 3 {
-            reject_newer(stream);
+            reject_newer(stream, &[1, 2, 3]);
             return;
         }
         assert_eq!(version, 3);
@@ -972,4 +981,179 @@ fn a_new_focus_replaces_the_old_one_and_drops_its_late_messages() {
     );
     client.focus_destinations(None);
     assert_eq!(client.area(Area::Destinations), crate::AreaView::default());
+}
+
+fn pending_item(pkgbase: &str) -> Value {
+    json!({"key": pkgbase, "pkgbase": pkgbase, "version": "1.0-1", "kind": "gate", "dir": "/home/u/.cache/paru/clone/x",
+        "content_hash": "ab12", "warnings": [], "hosts": [], "payload_kinds": [], "maintainer": null,
+        "created": "2026-12-25T10:00:00Z"})
+}
+
+fn approve(pkgbase: &str) -> Action {
+    Action::AurApprove {
+        pkgbase: pkgbase.to_owned(),
+        content_hash: "ab12".to_owned(),
+        typed: None,
+    }
+}
+
+#[test]
+fn a_v4_service_is_spoken_to_in_v4_and_serves_pending_reviews_and_the_aur_actions() {
+    let dir = Dir::new("v4");
+    let server = Server::start(&dir.socket(), |version, request, stream, stop| {
+        if version > 4 {
+            reject_newer(stream, &[1, 2, 3, 4]);
+            return;
+        }
+        assert_eq!(version, 4);
+        match request {
+            Request::Hello => send(
+                stream,
+                version,
+                &hello(
+                    Mode::Manage,
+                    &[1, 2, 3, 4],
+                    &[ActionKind::AurApprove, ActionKind::AurReject],
+                ),
+            ),
+            Request::Subscribe { areas, .. } => {
+                assert!(areas.contains(&Area::AurPending));
+                send(
+                    stream,
+                    version,
+                    &Message::Snapshot {
+                        area: Area::AurPending,
+                        revision: 1,
+                        truncated: false,
+                        items: vec![pending_item("example-bin")],
+                    },
+                );
+                hold(stop);
+            }
+            Request::Act { actions, .. } => {
+                assert!(matches!(
+                    actions.as_slice(),
+                    [Action::AurApprove { typed: None, .. }]
+                ));
+                let result = ActionResult {
+                    status: ResultStatus::Refused,
+                    dry_run: false,
+                    undo_id: None,
+                    reason: Some(Reason::Changed),
+                    protected_by: Vec::new(),
+                    warnings: Vec::new(),
+                    effects: Vec::new(),
+                };
+                send(stream, version, &Message::Result(result));
+            }
+            _ => {}
+        }
+    });
+    let (client, _) = spawn(CalistoConfig::at(dir.socket()), &[Area::AurPending]);
+    wait_until("the pending review", || {
+        client.area(Area::AurPending).items.len() == 1
+    });
+    assert_eq!(client.link(), Link::Ready);
+    let reviews = crate::Source::pending_reviews(&client);
+    assert_eq!(reviews.len(), 1);
+    assert_eq!(reviews[0].pkgbase, "example-bin");
+    let result = client
+        .act(&[approve("example-bin")], false)
+        .expect("result");
+    assert_eq!(result.reason, Some(Reason::Changed));
+    assert!(matches!(
+        client.act(&[unit_stop("avahi-daemon.service")], false),
+        Err(CallError::Incompatible)
+    ));
+    assert_eq!(
+        server.count(|r| matches!(r, Request::Act { .. })),
+        1,
+        "a v5 action is never sent to a v4 service"
+    );
+}
+
+#[test]
+fn a_v3_service_never_gets_a_v4_action_and_the_pending_area_needs_a_newer_calisto() {
+    let dir = Dir::new("v3-aur");
+    let server = Server::start(&dir.socket(), |version, request, stream, stop| {
+        if version > 3 {
+            reject_newer(stream, &[1, 2, 3]);
+            return;
+        }
+        match request {
+            Request::Hello => send(
+                stream,
+                version,
+                &hello(Mode::Manage, &[1, 2, 3], &[ActionKind::DriftAck]),
+            ),
+            Request::Subscribe { areas, .. } => {
+                assert!(
+                    !areas.contains(&Area::AurPending),
+                    "a v3 peer never asks for a v4 area"
+                );
+                send(
+                    stream,
+                    version,
+                    &Message::Snapshot {
+                        area: Area::Drift,
+                        revision: 1,
+                        truncated: false,
+                        items: vec![drift_item("a")],
+                    },
+                );
+                hold(stop);
+            }
+            _ => {}
+        }
+    });
+    let (client, _) = spawn(
+        CalistoConfig::at(dir.socket()),
+        &[Area::Drift, Area::AurPending],
+    );
+    wait_until("data and the reason", || {
+        client.area(Area::Drift).items.len() == 1 && client.area(Area::AurPending).reason.is_some()
+    });
+    assert_eq!(client.link(), Link::Ready);
+    let view = client.area(Area::AurPending);
+    assert_eq!(view.state, AreaState::Unavailable);
+    assert_eq!(view.reason.as_deref(), Some(NEEDS_NEWER));
+    assert!(crate::Source::pending_reviews(&client).is_empty());
+    for action in [
+        approve("example-bin"),
+        Action::AurReject {
+            pkgbase: "example-bin".to_owned(),
+            content_hash: "ab12".to_owned(),
+        },
+    ] {
+        assert!(matches!(
+            client.act(&[action], false),
+            Err(CallError::Incompatible)
+        ));
+    }
+    assert_eq!(
+        server.count(|r| matches!(r, Request::Act { .. })),
+        0,
+        "a v4 action is never sent to a v3 service"
+    );
+}
+
+#[test]
+fn an_aur_action_without_a_package_base_or_a_hash_is_invalid_before_anything_is_sent() {
+    let client = Client::spawn(CalistoConfig::default(), &[], || {});
+    for action in [
+        Action::AurApprove {
+            pkgbase: String::new(),
+            content_hash: "ab12".to_owned(),
+            typed: None,
+        },
+        Action::AurReject {
+            pkgbase: "x".to_owned(),
+            content_hash: String::new(),
+        },
+    ] {
+        assert!(matches!(
+            client.act(&[action], false),
+            Err(CallError::Invalid(_))
+        ));
+    }
 }

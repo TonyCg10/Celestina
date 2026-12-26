@@ -1,0 +1,16 @@
+[package]
+name = "malaquita-proto"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Malaquita's wire contract: the helper's argv, its JSON-line events, paru's sudo grammar and the cache rule"
+
+[dependencies]
+# Events, outcomes and session operations cross the helper's stdout and stdin
+# as JSON lines.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

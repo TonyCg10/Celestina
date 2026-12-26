@@ -9,6 +9,7 @@
 //!   fallback, and the private (`0700`) directories the suite keeps under them.
 //! - [`file_uri`] — `file://` URIs to local paths and back, strictly.
 //! - [`percent`] — the byte-exact `%XX` codec behind path keys and URIs.
+//! - [`text`] — hostile text cut to a bounded prefix in UTF-16 units.
 //! - [`pathkey`] — the opaque identity a path has across the Qt seam (ADR 0008).
 //! - [`desktop_entry`] — `.desktop` files: parsing, `Exec` expansion, a bounded
 //!   reader and the one application scan with one shadowing rule.
@@ -44,6 +45,7 @@ pub mod file_uri;
 pub mod image;
 pub mod pathkey;
 pub mod percent;
+pub mod text;
 pub mod user_socket;
 pub mod xdg;
 

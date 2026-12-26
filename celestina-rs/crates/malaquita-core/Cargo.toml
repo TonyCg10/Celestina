@@ -1,0 +1,30 @@
+[package]
+name = "malaquita-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Malaquita's domain: catalog, search, package reads, flatpak, history, cleanup, runners and the AUR bridge"
+
+[dependencies]
+# The wire contract shared with the helper: requests, events, cache rule.
+malaquita-proto = { path = "../malaquita-proto" }
+# The pending-updates domain the shell also uses.
+celestina-updates.workspace = true
+# XDG directories, bounded reads, private directories, the socket checks.
+celestina-core.workspace = true
+# Read-only handle on the sync and local databases (libalpm.so.16).
+alpm = "5.0.2"
+# The repository list and options `pacman-conf` resolves.
+pacmanconf = "3.1.0"
+# AppStream catalogs and Arch news feeds.
+quick-xml = "0.41"
+# AppStream catalogs are gzip files.
+flate2 = "1"
+# Peer credentials of the bridge socket (SO_PEERCRED) without unsafe.
+rustix = { version = "1", default-features = false, features = ["std", "net", "process"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,12 @@
+app.twintaillauncher.ttl	Twintail Launcher	2.5.5	flathub	system
+app.xmcl.voxelum	X Minecraft Launcher	v0.77.2	flathub	system
+com.github.tchx84.Flatseal	Flatseal	2.4.1	flathub	system
+com.google.AndroidStudio	Android Studio	2026.2.3.7	flathub	system
+com.rtosta.zapzap	ZapZap	7.5.1	flathub	system
+com.slack.Slack	Slack	4.53.280	flathub	system
+com.stremio.Stremio	Stremio	1.3.1	flathub	system
+com.usebottles.bottles	Botellas	67.12	flathub	system
+com.valvesoftware.Steam	Steam	1.0.0.87	flathub	system
+com.vscodium.codium	VSCodium	1.143.17232	flathub	system
+com.vysp3r.ProtonPlus	ProtonPlus	0.6.10	flathub	system
+dev.ters.LocalTranslate	LocalTranslate	0.7.0	flathub	system

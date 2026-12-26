@@ -10,6 +10,8 @@ description = "The pure domain of the Celestina shell: notifications, launcher r
 # Desktop entries for the launcher's ranking: the suite's one reader of
 # `.desktop` files, reused rather than copied (design §6.2).
 celestina-core.workspace = true
+# The pending-updates domain, moved out so Malaquita can reuse it (MAL-1).
+celestina-updates.workspace = true
 # The schema of `shell.json` (`WallpaperSettings`, `Settings`, `Store`) moved
 # to its own crate so Cuprita can write the same file; the shell reads and
 # writes it through that owner, and its night-light range and `Mode` come from

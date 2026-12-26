@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Calisto's local socket protocol (v1 and v2): types, a bounded client with reconnection, and a fake source for previews and tests"
+description = "Calisto's local socket protocol (v1 to v5): types, a bounded client with reconnection, and a fake source for previews and tests"
 
 [dependencies]
 # The socket trust checks and the bounded line reader are the suite's one copy.

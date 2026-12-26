@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Malaquita
+Name[es]=Malaquita
+GenericName=Software store
+GenericName[es]=Tienda de software
+Comment=Software store and updates
+Comment[es]=Tienda de software y actualizaciones
+Exec=malaquita
+Icon=org.celestina.Malaquita
+Terminal=false
+Categories=System;PackageManager;
+Keywords=software;store;updates;packages;pacman;flatpak;aur;malaquita;celestina;
+Keywords[es]=software;tienda;actualizaciones;paquetes;pacman;flatpak;aur;malaquita;celestina;
+StartupNotify=true
+StartupWMClass=org.celestina.Malaquita

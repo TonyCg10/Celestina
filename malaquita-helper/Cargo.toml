@@ -1,0 +1,61 @@
+# Malaquita's root helper: one privileged package operation per pkexec call,
+# over the system's libalpm, speaking JSON lines. This package is its own
+# workspace root with its own lockfile, so the window's toolkit never links
+# into a root binary.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[package]
+name = "malaquita-helper"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Malaquita's one-shot root helper: upgrade, install, remove and clean through libalpm"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules the tests exercise through a fake
+# `Transactions`; the binary only wires the real pipes and libalpm.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "malaquita-helper"
+path = "src/main.rs"
+
+[dependencies]
+# The wire contract shared with the window: requests, events, answers,
+# session operations and the cache rule.
+malaquita-proto = { path = "../celestina-rs/crates/malaquita-proto" }
+# Binds the system's libalpm.so.16 (pacman 7.1); 5.0.2 builds against it
+# without the `generate` feature, so no clang at build time.
+alpm = "5.0.2"
+# Runs /usr/bin/pacman-conf and parses its expanded output, so Includes and
+# CachyOS's `Architecture = auto` resolve exactly as pacman sees them.
+pacmanconf = "3.1.0"
+# Events and answers are JSON lines (the types derive through the proto).
+serde_json = "1"
+# Syscalls without `unsafe`: `fs` for openat2 (RESOLVE_NO_SYMLINKS), fstat,
+# mkdirat, unlinkat and directory reads; `process` for setsid, umask and the
+# effective uid; `thread` for the per-thread uid drop that opens a caller's
+# package files with the caller's rights; `system` for uname (the running
+# kernel's release).
+rustix = { version = "1", features = ["fs", "process", "thread", "system"] }

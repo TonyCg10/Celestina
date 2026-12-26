@@ -22,7 +22,7 @@
 use std::{
     ffi::{OsStr, OsString},
     io,
-    path::Path,
+    path::{Path, PathBuf},
     process::{self, Command, Stdio},
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -279,6 +279,62 @@ pub fn update_argv(paru_missing: bool) -> &'static [&'static str] {
     }
 }
 
+/// The words after Malaquita's path that open its updates page.
+const MALAQUITA_UPDATE_ARGS: [&str; 2] = ["--page", "actualizaciones"];
+
+/// The executable `name` in a `PATH` directory, or in `~/.local/bin` where the
+/// suite's deploy installs applications. The path is returned because
+/// `setsid` resolves a bare name through the shell's `PATH` only, which does
+/// not hold `~/.local/bin`.
+#[must_use]
+pub fn on_search_path(name: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let home_bin = std::env::var_os("HOME").map(|home| Path::new(&home).join(".local/bin"));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain(home_bin)
+        .map(|dir| dir.join(name))
+        .find(|candidate| {
+            std::fs::metadata(candidate)
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+}
+
+/// The update through the Malaquita at `malaquita`, which opens (or raises) on its updates
+/// page; `None` when the path is not UTF-8.
+fn malaquita_update(malaquita: &Path) -> Option<Vec<String>> {
+    let program = malaquita.to_str()?;
+    Some(
+        std::iter::once(program)
+            .chain(MALAQUITA_UPDATE_ARGS)
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+/// The command of the update action: Malaquita when it is installed, else
+/// the terminal update of [`update_argv`] (the shell never depends on
+/// Malaquita being present).
+#[must_use]
+pub fn update_command(paru_missing: bool, malaquita: Option<&Path>) -> Vec<String> {
+    malaquita
+        .and_then(malaquita_update)
+        .unwrap_or_else(|| owned(update_argv(paru_missing)))
+}
+
+/// The command of the Flatpak update action: Malaquita when installed, else the terminal's
+/// `flatpak update`.
+#[must_use]
+pub fn flatpak_update_command(malaquita: Option<&Path>) -> Vec<String> {
+    malaquita
+        .and_then(malaquita_update)
+        .unwrap_or_else(|| owned(&FLATPAK_UPDATE_ARGV))
+}
+
+fn owned(argv: &[&str]) -> Vec<String> {
+    argv.iter().map(|word| (*word).to_owned()).collect()
+}
+
 /// The command line that opens `target`: `setsid -f xdg-open` and the target
 /// as one argument, whatever it holds.
 #[must_use]
@@ -448,6 +504,25 @@ mod tests {
         );
         assert_eq!(update_argv(false), UPDATE_ARGV.as_slice());
         assert_eq!(update_argv(true), UPDATE_ARGV_NO_PARU.as_slice());
+    }
+
+    #[test]
+    fn the_update_opens_malaquita_by_its_path_else_the_terminal() {
+        let path = Path::new("/home/a/.local/bin/malaquita");
+        let expected = ["/home/a/.local/bin/malaquita", "--page", "actualizaciones"];
+        assert_eq!(update_command(false, Some(path)), expected);
+        assert_eq!(update_command(true, Some(path)), expected);
+        assert_eq!(flatpak_update_command(Some(path)), expected);
+        assert_eq!(update_command(false, None), UPDATE_ARGV);
+        assert_eq!(update_command(true, None), UPDATE_ARGV_NO_PARU);
+        assert_eq!(flatpak_update_command(None), FLATPAK_UPDATE_ARGV);
+    }
+
+    #[test]
+    fn the_search_path_gives_the_resolved_program() {
+        let sh = on_search_path("sh").expect("sh is on the path");
+        assert!(sh.is_absolute() && sh.ends_with("sh"));
+        assert!(on_search_path("no-such-program-malaquita-test").is_none());
     }
 
     #[test]

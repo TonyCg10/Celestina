@@ -1,6 +1,6 @@
 //! An in-memory Calisto for previews and tests: fixtures or the approved preview data, with
-//! `act`/`undo` applied to the Flatpak, portal, drift, connection and unit items and a journal that
-//! can be undone.
+//! `act`/`undo` applied to the Flatpak, portal, drift, connection, unit and AUR review items and a
+//! journal that can be undone.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -14,8 +14,8 @@ use crate::proto::{
     decode_message, Action, ActionKind, ActionResult, AppKind, AppRef, Area, AreaState, Bus,
     BusEntry, BusPolicy, ConnectionItem, ContextEntry, DestinationItem, DriftItem, Effect,
     EntryMode, EntryState, EnvEntry, FlatpakItem, Item, JournalItem, JournalState, JournalSummary,
-    Message, Origin, OverviewItem, PermSource, Permission, PermissionItem, Reason, ResultStatus,
-    SetBy, Warning,
+    Message, Origin, OverviewItem, PendingKind, PendingReview, PermSource, Permission,
+    PermissionItem, Reason, ResultStatus, ReviewItem, ReviewState, SetBy, Warning,
 };
 
 mod units;
@@ -81,7 +81,7 @@ pub struct FakeSource {
 }
 
 impl FakeSource {
-    /// The v1 to v3 and v5 fixtures: first snapshot of every area (`overview` is the v1 one).
+    /// The v1 to v5 fixtures: first snapshot of every area (`overview` is the v1 one).
     #[must_use]
     pub fn from_fixtures() -> FakeSource {
         let files = [
@@ -117,6 +117,10 @@ impl FakeSource {
             (
                 Area::Destinations,
                 include_str!("../fixtures/v3/destinations.jsonl"),
+            ),
+            (
+                Area::AurPending,
+                include_str!("../fixtures/v4/aur_pending.jsonl"),
             ),
         ];
         let areas = files
@@ -187,12 +191,34 @@ impl FakeSource {
         self
     }
 
-    /// The same source as a v3 Calisto: `actions()` lists no unit kind, so a page reads Inicio as
+    /// The same source as a v4 Calisto: `actions()` lists no unit kind, so a page reads Inicio as
     /// look-only.
     #[must_use]
     pub fn without_unit_actions(self) -> FakeSource {
         self.lock().unit_actions = false;
         self
+    }
+
+    /// Simulates the package of a pending review being edited after Calisto listed it: its content
+    /// hash changes, so an approval of the hash the person read is refused with `changed`. False
+    /// when no review waits for `pkgbase`.
+    pub fn edit_pending(&self, pkgbase: &str) -> bool {
+        let mut state = self.lock();
+        let Some(store) = state.areas.get_mut(&Area::AurPending) else {
+            return false;
+        };
+        let Some(Item::AurPending(review)) = store.items.get_mut(pkgbase) else {
+            return false;
+        };
+        let last = if review.content_hash.ends_with('0') {
+            '1'
+        } else {
+            '0'
+        };
+        review.content_hash.pop();
+        review.content_hash.push(last);
+        store.revision += 1;
+        true
     }
 
     fn lock(&self) -> MutexGuard<'_, FakeState> {
@@ -218,6 +244,8 @@ impl Source for FakeSource {
                 ActionKind::DriftAck,
                 ActionKind::ConnectionNotify,
                 ActionKind::DestinationAck,
+                ActionKind::AurApprove,
+                ActionKind::AurReject,
             ];
             if state.unit_actions {
                 kinds.extend([
@@ -267,8 +295,8 @@ impl Source for FakeSource {
         let before = work.clone();
         let mut warnings = Vec::new();
         for action in actions {
-            if work.apply(action).is_err() {
-                return Ok(refusal(Reason::InvalidTarget, dry_run));
+            if let Err(reason) = work.apply(action) {
+                return Ok(refusal(reason, dry_run));
             }
             if is_broad_grant(action) && !warnings.contains(&Warning::Broad) {
                 warnings.push(Warning::Broad);
@@ -450,6 +478,8 @@ struct Work {
     connections: BTreeMap<String, ConnectionItem>,
     destinations: BTreeMap<String, DestinationItem>,
     overview: BTreeMap<String, OverviewItem>,
+    reviews: BTreeMap<String, ReviewItem>,
+    pending: BTreeMap<String, PendingReview>,
 }
 
 impl Work {
@@ -461,6 +491,8 @@ impl Work {
             connections: BTreeMap::new(),
             destinations: BTreeMap::new(),
             overview: BTreeMap::new(),
+            reviews: BTreeMap::new(),
+            pending: BTreeMap::new(),
         };
         for store in state.areas.values() {
             for item in store.items.values() {
@@ -482,6 +514,12 @@ impl Work {
                     }
                     Item::Overview(i) => {
                         work.overview.insert(i.key.clone(), i.clone());
+                    }
+                    Item::Review(i) => {
+                        work.reviews.insert(i.key.clone(), i.clone());
+                    }
+                    Item::AurPending(i) => {
+                        work.pending.insert(i.key.clone(), i.clone());
                     }
                     _ => {}
                 }
@@ -527,6 +565,16 @@ impl Work {
             state,
             Area::Overview,
             self.overview.into_values().map(Item::Overview).collect(),
+        );
+        replace(
+            state,
+            Area::Reviews,
+            self.reviews.into_values().map(Item::Review).collect(),
+        );
+        replace(
+            state,
+            Area::AurPending,
+            self.pending.into_values().map(Item::AurPending).collect(),
         );
     }
 
@@ -582,10 +630,28 @@ impl Work {
             &mut before,
             &mut after,
         );
+        // The approval comes before the dropped review, as in Calisto's effects.
+        diff_map(
+            Area::Reviews,
+            &self.reviews,
+            &other.reviews,
+            Item::Review,
+            &mut before,
+            &mut after,
+        );
+        diff_map(
+            Area::AurPending,
+            &self.pending,
+            &other.pending,
+            Item::AurPending,
+            &mut before,
+            &mut after,
+        );
         (before, after)
     }
 
-    fn apply(&mut self, action: &Action) -> Result<(), ()> {
+    fn apply(&mut self, action: &Action) -> Result<(), Reason> {
+        let bad = |()| Reason::InvalidTarget;
         match action {
             Action::FlatpakEntry {
                 app,
@@ -594,10 +660,10 @@ impl Work {
                 mode,
                 state,
             } => {
-                check_text(app)?;
-                check_name(entry)?;
+                check_text(app).map_err(bad)?;
+                check_name(entry).map_err(bad)?;
                 if *permission == Permission::Persistent && *state == EntryState::Deny {
-                    return Err(());
+                    return Err(Reason::InvalidTarget);
                 }
                 let item = self.override_of(app);
                 set_entry(
@@ -616,24 +682,24 @@ impl Work {
                 name,
                 policy,
             } => {
-                check_text(app)?;
-                check_name(name)?;
+                check_text(app).map_err(bad)?;
+                check_name(name).map_err(bad)?;
                 let item = self.override_of(app);
                 set_bus(item, bus, name, policy);
                 self.settle(app);
             }
             Action::FlatpakEnv { app, name, value } => {
-                check_text(app)?;
-                check_name(name)?;
+                check_text(app).map_err(bad)?;
+                check_name(name).map_err(bad)?;
                 if let Some(value) = value {
-                    check_env_value(value)?;
+                    check_env_value(value).map_err(bad)?;
                 }
                 let item = self.override_of(app);
                 set_env(item, name, value.as_deref());
                 self.settle(app);
             }
             Action::FlatpakReset { app } => {
-                check_text(app)?;
+                check_text(app).map_err(bad)?;
                 if let Some(item) = self.flatpak.get_mut(app) {
                     reset(item);
                 }
@@ -645,11 +711,11 @@ impl Work {
                 app,
                 value,
             } => {
-                check_value(table)?;
-                check_value(id)?;
-                check_value(app)?;
+                check_value(table).map_err(bad)?;
+                check_value(id).map_err(bad)?;
+                check_value(app).map_err(bad)?;
                 for word in value {
-                    check_value(word)?;
+                    check_value(word).map_err(bad)?;
                 }
                 let key = portal_key(table, id, app);
                 let name = self
@@ -685,9 +751,9 @@ impl Work {
                 item.set_by = SetBy::User;
             }
             Action::PortalDelete { table, id, app } => {
-                check_value(table)?;
-                check_value(id)?;
-                check_value(app)?;
+                check_value(table).map_err(bad)?;
+                check_value(id).map_err(bad)?;
+                check_value(app).map_err(bad)?;
                 let prefix = format!("portal:{table}:{id}:");
                 self.perms.retain(|key, _| {
                     let hit = if app.is_empty() {
@@ -700,25 +766,94 @@ impl Work {
             }
             Action::DriftAck { key } => {
                 if self.drift.remove(key).is_none() {
-                    return Err(());
+                    return Err(Reason::InvalidTarget);
                 }
             }
             Action::ConnectionNotify { app, on } => {
-                check_text(app)?;
-                let item = self.connections.get_mut(app).ok_or(())?;
+                check_text(app).map_err(bad)?;
+                let item = self.connections.get_mut(app).ok_or(Reason::InvalidTarget)?;
                 item.notify = on.unwrap_or(item.notify_default);
             }
             Action::DestinationAck { app, keys } => {
-                check_text(app)?;
-                self.acknowledge(app, keys.as_deref())?;
+                check_text(app).map_err(bad)?;
+                self.acknowledge(app, keys.as_deref()).map_err(bad)?;
+            }
+            Action::AurApprove {
+                pkgbase,
+                content_hash,
+                typed,
+            } => self.approve(pkgbase, content_hash, typed.as_deref())?,
+            Action::AurReject {
+                pkgbase,
+                content_hash,
+            } => {
+                self.checked(pkgbase, content_hash)?;
+                self.pending.remove(pkgbase);
             }
             Action::UnitDisable { .. } | Action::UnitMask { .. } | Action::UnitStop { .. } => {
-                return Err(());
+                return Err(Reason::InvalidTarget);
             }
         }
         Ok(())
     }
 
+    /// The pending review of `pkgbase` when the hash is the one the person read.
+    fn checked(&self, pkgbase: &str, content_hash: &str) -> Result<&PendingReview, Reason> {
+        let review = self.pending.get(pkgbase).ok_or(Reason::NotPending)?;
+        if review.content_hash == content_hash {
+            Ok(review)
+        } else {
+            Err(Reason::Changed)
+        }
+    }
+
+    /// Writes the approval a terminal review writes and drops the pending review.
+    fn approve(
+        &mut self,
+        pkgbase: &str,
+        content_hash: &str,
+        typed: Option<&str>,
+    ) -> Result<(), Reason> {
+        let review = self.checked(pkgbase, content_hash)?.clone();
+        if review.needs_terminal() {
+            return Err(Reason::InvalidTarget);
+        }
+        if review.is_serious() && typed != Some(pkgbase) {
+            return Err(Reason::TypedMismatch);
+        }
+        let item = self
+            .reviews
+            .entry(pkgbase.to_owned())
+            .or_insert_with(|| ReviewItem {
+                key: pkgbase.to_owned(),
+                pkgbase: pkgbase.to_owned(),
+                installed: None,
+                approved: None,
+                approved_at: None,
+                state: ReviewState::Never,
+                accepted: Vec::new(),
+                network_in_build: false,
+                payload: Vec::new(),
+            });
+        item.approved = Some(review.version.clone());
+        item.approved_at = Some(now_rfc3339());
+        item.state = ReviewState::Approved;
+        if review.kind == PendingKind::Gate {
+            item.accepted.clear();
+        }
+        for warning in &review.warnings {
+            if !item.accepted.contains(&warning.rule) {
+                item.accepted.push(warning.rule.clone());
+            }
+        }
+        for kind in &review.payload_kinds {
+            if !item.payload.contains(kind) {
+                item.payload.push(kind.clone());
+            }
+        }
+        self.pending.remove(pkgbase);
+        Ok(())
+    }
     /// Clears `new` on the application's destinations (the listed keys, or all) and lowers the
     /// counters that count them.
     fn acknowledge(&mut self, app: &str, keys: Option<&[String]>) -> Result<(), ()> {
@@ -857,6 +992,18 @@ fn effects_of(before: &[Snap], after: &[Snap]) -> Vec<Effect> {
             }
             Area::Drift => Some(Effect::Drift { key: key.clone() }),
             Area::Services => units::effect_between(old.as_ref(), new.as_ref()),
+            Area::Reviews => match new {
+                Some(Item::Review(r)) => Some(Effect::AurApproval {
+                    pkgbase: key.clone(),
+                    version: r.approved.clone().unwrap_or_default(),
+                    accepted: r.accepted.clone(),
+                    payload: r.payload.clone(),
+                }),
+                _ => None,
+            },
+            Area::AurPending => Some(Effect::AurPending {
+                pkgbase: key.clone(),
+            }),
             _ => None,
         })
         .collect()
@@ -883,6 +1030,9 @@ fn summary_of(actions: &[Action]) -> Vec<JournalSummary> {
                 | Action::PortalDelete { app, .. } => Some(app.clone()),
                 Action::ConnectionNotify { app, .. } | Action::DestinationAck { app, .. } => {
                     Some(app.clone())
+                }
+                Action::AurApprove { pkgbase, .. } | Action::AurReject { pkgbase, .. } => {
+                    Some(pkgbase.clone())
                 }
                 Action::DriftAck { .. }
                 | Action::UnitDisable { .. }

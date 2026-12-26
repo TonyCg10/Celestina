@@ -175,6 +175,15 @@ pub mod status {
         }
     }
 
+    /// The AUR page's line when reviews wait for the person.
+    pub fn reviews_waiting(count: u32, waiting: u32) -> String {
+        format!(
+            "{} · {}",
+            plural(count, "paquete", "paquetes"),
+            super::reviews::waiting(waiting)
+        )
+    }
+
     pub fn listeners(network: u32, local: u32) -> String {
         format!("{network} abiertos a la red · {local} locales")
     }
@@ -321,6 +330,175 @@ pub mod reviews {
     pub const HINT_TERMINAL: &str = "Los paquetes se revisan en la terminal, cuando paru los instala o actualiza. Aquí se ve qué aprobaste y cuándo.";
     pub const HINT_OUTSIDE: &str =
         "Un paquete instalado con otra herramienta queda fuera de Calisto y aparece «sin revisar».";
+
+    // The page's group of reviews that wait for the person.
+    pub const HINT_WINDOW: &str = "Calisto para la compilación de un paquete sin aprobar y lo deja aquí. Desde la terminal sigue funcionando como siempre.";
+    pub const PENDING: &str = "Pendientes de revisar";
+    pub const CHIP_SERIOUS: &str = "Con avisos serios";
+    pub const CHIP_MILD: &str = "Solo leves";
+    pub const CHIP_PAYLOAD: &str = "Permisos nuevos";
+    pub const STOPPED_TITLE: &str = "Calisto detuvo la revisión";
+    pub const STOPPED_SUB: &str =
+        "Ahora no se pueden leer los paquetes pendientes. Se volverá a intentar solo.";
+
+    pub fn pending_sub(version: &str, findings: &str) -> String {
+        format!("{version} · Calisto paró la compilación · {findings}")
+    }
+
+    /// What a review found, in a few words.
+    pub fn findings(serious: u32, mild: u32, payload: &[String]) -> String {
+        if serious == 0 && mild == 0 && !payload.is_empty() {
+            return format!(
+                "permisos nuevos tras compilar: {}",
+                payload
+                    .iter()
+                    .map(|kind| self::payload(kind))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        format!(
+            "{} · {}",
+            plural(serious, "aviso serio", "avisos serios"),
+            plural(mild, "leve", "leves")
+        )
+    }
+
+    pub fn waiting(count: u32) -> String {
+        plural(count, "pendiente de revisar", "pendientes de revisar")
+    }
+
+    // The review sheet.
+    pub const BACK: &str = "Volver";
+    pub const VIEW_PKGBUILD: &str = "Ver PKGBUILD";
+    pub const APPROVE: &str = "Aprobar";
+    pub const REJECT: &str = "Rechazar";
+    pub const RELOAD: &str = "Volver a revisar";
+    pub const PACKAGE_BASE: &str = "Paquete base";
+    pub const VERSION_TO_REVIEW: &str = "Versión a revisar";
+    pub const LAST_APPROVED: &str = "Última versión aprobada";
+    pub const MAINTAINER: &str = "Mantenedor";
+    pub const REVIEW_MOMENT: &str = "Revisión";
+    pub const BEFORE_BUILD: &str = "antes de compilar";
+    pub const AFTER_BUILD: &str = "después de compilar";
+    pub const HOSTS: &str = "Servidores de origen";
+    pub const HOST_NEW: &str = "Nuevo";
+    pub const HOST_KNOWN: &str = "Conocido";
+    pub const NO_HOSTS: &str = "Este paquete no descarga de ningún servidor.";
+    pub const SERIOUS: &str = "Avisos serios";
+    pub const MILD: &str = "Avisos leves";
+    pub const PAYLOAD_HEAD: &str = "Permisos que pide tras compilar";
+    pub const PAYLOAD_SUB: &str =
+        "Instala algo que corre con privilegios y no estaba en lo que aprobaste.";
+    pub const FOOT_SERIOUS: &str =
+        "Hay avisos serios. Escribir el nombre del paquete confirma que los leíste.";
+    pub const FOOT_MILD: &str = "Solo hay avisos leves. Aprobar guarda esta versión en Calisto.";
+    pub const FOOT_PAYLOAD: &str =
+        "Aprobar añade estos permisos a lo que ya aprobaste de este paquete.";
+    pub const CHANGED_TITLE: &str = "El paquete cambió mientras lo revisabas";
+    pub const CHANGED_TEXT: &str = "Calisto compara el contenido al aprobar y ya no es el que viste. No se aprobó nada: vuelve a revisarlo.";
+    pub const GONE_TITLE: &str = "Esta revisión ya no está pendiente";
+    pub const GONE_TEXT: &str =
+        "Se aprobó o se rechazó en otro sitio, o caducó. Vuelve a la lista para ver cómo quedó.";
+    pub const STOPPED_SHEET: &str =
+        "Calisto detuvo la revisión: ahora no se puede leer. Se volverá a intentar solo.";
+    pub const LOADING: &str = "Buscando la revisión…";
+    pub const READ_ONLY: &str =
+        "Calisto está en solo lectura: puedes mirar la revisión, no resolverla.";
+    pub const FOLDER_FAILED: &str = "No se pudo abrir la carpeta del paquete.";
+
+    pub fn sheet_title(pkgbase: &str) -> String {
+        format!("Revisar {pkgbase}")
+    }
+
+    pub fn hosts_more(count: u32) -> String {
+        format!(
+            "y {} más que Calisto no muestra",
+            plural(count, "servidor", "servidores")
+        )
+    }
+
+    pub fn warnings_more(count: u32) -> String {
+        format!(
+            "y {} más que Calisto no muestra",
+            plural(count, "aviso", "avisos")
+        )
+    }
+
+    pub fn reviewed(hash: &str) -> String {
+        format!("Contenido revisado: sha256 {}", short_hash(hash))
+    }
+
+    /// The first and last four characters of a hash.
+    pub fn short_hash(hash: &str) -> String {
+        let chars: Vec<char> = hash.chars().collect();
+        if chars.len() <= 10 {
+            return hash.to_owned();
+        }
+        let head: String = chars[..4].iter().collect();
+        let tail: String = chars[chars.len() - 4..].iter().collect();
+        format!("{head}…{tail}")
+    }
+
+    pub fn type_to_approve(pkgbase: &str) -> String {
+        format!("Escribe {pkgbase} para aprobar")
+    }
+
+    pub fn terminal_only(pkgbase: &str) -> String {
+        format!("Esta revisión tiene más servidores de los que Calisto aprueba desde una ventana. Para aprobarla usa en una terminal «calisto aur approve {pkgbase}». Aquí solo puedes rechazarla.")
+    }
+
+    pub fn approved(pkgbase: &str) -> String {
+        format!("Aprobado: {pkgbase}. Calisto guardó la versión")
+    }
+
+    pub fn rejected(pkgbase: &str) -> String {
+        format!("Rechazado: {pkgbase}. Calisto guardó tu decisión")
+    }
+
+    /// What a rule is called on the sheet.
+    pub fn rule_title(word: &str) -> &str {
+        match word {
+            "maintainer_changed" => "Cambió el mantenedor",
+            "source_host_new" => "Servidor de origen nuevo",
+            "install_script_changed" => "Cambió el script de instalación",
+            "obfuscation" => "Código ofuscado",
+            "network_after_fetch" => "Usa la red después de descargar",
+            "writes_outside" => "Escribe fuera de su carpeta",
+            "srcinfo_mismatch" => "El .SRCINFO no coincide con el PKGBUILD",
+            "unverified_source" => "Fuente sin verificar",
+            "stale" => "Paquete abandonado",
+            "first_review" => "Primera revisión",
+            other => other,
+        }
+    }
+
+    /// Why a rule matters, in one sentence.
+    pub fn rule_why(word: &str) -> &str {
+        match word {
+            "maintainer_changed" => {
+                "El paquete lo mantiene otra persona que la de la última versión aprobada."
+            }
+            "source_host_new" => {
+                "Descarga de un servidor que Calisto no había visto en este paquete."
+            }
+            "install_script_changed" => {
+                "El .install corre como root al instalar; es lo que más cuesta de vigilar."
+            }
+            "obfuscation" => "Texto codificado o comprimido que se ejecuta sin poder leerlo.",
+            "network_after_fetch" => {
+                "La compilación pide algo a internet cuando ya debería estar todo descargado."
+            }
+            "writes_outside" => "Toca rutas fuera de $srcdir y $pkgdir.",
+            "srcinfo_mismatch" => "Lo que anuncia el paquete no es lo que el PKGBUILD hace.",
+            "unverified_source" => {
+                "No hay suma de comprobación ni commit fijado: lo descargado puede cambiar sin avisar."
+            }
+            "stale" => "Sin cambios desde hace mucho; nadie lo vigila.",
+            "first_review" => "Es la primera vez que revisas este paquete.",
+            _ => "Calisto marcó esta regla.",
+        }
+    }
 
     pub fn state(state: &ReviewState) -> &'static str {
         match state {

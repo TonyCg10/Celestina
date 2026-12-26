@@ -54,6 +54,11 @@ pub fn reason(status: &ResultStatus, reason: Option<&Reason>) -> &'static str {
         (_, Some(Reason::ChangedSince)) => {
             "Algo cambió el ajuste mientras tanto. Nada se ha tocado."
         }
+        (_, Some(Reason::Changed)) => "El paquete cambió, vuelve a revisarlo. No se aprobó nada.",
+        (_, Some(Reason::TypedMismatch)) => {
+            "El nombre escrito no es el del paquete. No se aprobó nada."
+        }
+        (_, Some(Reason::NotPending)) => "Esa revisión ya no está pendiente. Nada ha cambiado.",
         (_, Some(Reason::Io)) => "Calisto no pudo escribir el ajuste. Nada ha cambiado.",
         (_, Some(Reason::Bus)) => {
             "Calisto no pudo hablar con el servicio del sistema. Nada ha cambiado."

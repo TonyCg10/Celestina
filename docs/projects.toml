@@ -107,7 +107,7 @@ artifact_manifest = "celestina/target/production-artifact.toml"
 test_target = "celestina/target/tests"
 artifact_paths = ["celestina/target/release/celestina", "celestina/target/release/celestina-lock", "celestina/target/release/celestina-lock-verify", "celestina/target/release/celestina-greeter"]
 cargo_manifests = ["celestina/Cargo.toml"]
-production_inputs = ["celestina/Cargo.toml", "celestina/Cargo.lock", "celestina/rust-toolchain.toml", "celestina/src", "celestina/crates", "celestina/celestina.desktop", "celestina-style/fonts", "celestina-style/icons", "celestina-rs/crates/celestina-core", "celestina-rs/crates/cuprita-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-shell", "celestina-rs/crates/melibea-client", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-greetd", "celestina-rs/crates/hematita-core", "celestina-rs/crates/turmalina-client", "celestina-rs/crates/turmalina-core", "celestina-rs/crates/celestina-tokens", "celestina-style/tokens.toml"]
+production_inputs = ["celestina/Cargo.toml", "celestina/Cargo.lock", "celestina/rust-toolchain.toml", "celestina/src", "celestina/crates", "celestina/celestina.desktop", "celestina-style/fonts", "celestina-style/icons", "celestina-rs/crates/celestina-core", "celestina-rs/crates/cuprita-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-shell", "celestina-rs/crates/celestina-updates", "celestina-rs/crates/melibea-client", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-greetd", "celestina-rs/crates/hematita-core", "celestina-rs/crates/turmalina-client", "celestina-rs/crates/turmalina-core", "celestina-rs/crates/celestina-tokens", "celestina-style/tokens.toml"]
 # All of `celestina/scripts`: the smoke runs `smoke.sh`, its phases under
 # `smoke/` and their helpers, and the tests read every script there as text
 # (`tests/duty_files.rs`, `tests/lock_scripts.rs`). `celestina/examples` holds
@@ -465,6 +465,44 @@ production_inputs = ["barita/Cargo.toml", "barita/Cargo.lock", "barita/rust-tool
 verification_inputs = ["celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
   { prefix = "calisto-client", roots = ["celestina-rs/crates/calisto-client/"], include_workspace_manifests = true },
+]
+
+[[projects]]
+id = "malaquita"
+name = "Malaquita"
+path = "malaquita"
+kind = "rust-application"
+commit_prefix = "malaquita"
+version_source = { kind = "cargo-package", path = "malaquita/Cargo.toml", package = "malaquita" }
+version_mirrors = [
+  { kind = "cargo-lock", path = "malaquita/Cargo.lock", package = "malaquita" },
+]
+agents = "malaquita/AGENTS.md"
+readme = "malaquita/README.md"
+status = "malaquita/STATUS.md"
+roadmap = "malaquita/ROADMAP.md"
+validation = "malaquita/VALIDATION.md"
+active_plans = "malaquita/docs/plans/active"
+context_documents = ["celestina-style/DESIGN.md", "docs/superpowers/specs/2026-12-24-malaquita-design.md", "docs/superpowers/plans/2026-12-25-malaquita-plan.md"]
+source_roots = ["malaquita/src", "malaquita-helper/src", "celestina-rs/crates/malaquita-core", "celestina-rs/crates/malaquita-proto", "celestina-rs/crates/celestina-updates"]
+commit_roots = ["malaquita/", "malaquita-helper/", "celestina-rs/crates/malaquita-core/", "celestina-rs/crates/malaquita-proto/", "celestina-rs/crates/celestina-updates/"]
+include_workspace_manifests = true
+production_role = "desktop-application"
+deployable = true
+build_script = "malaquita/scripts/build-production.sh"
+toolchains = ["rust"]
+complete_script = "malaquita/scripts/complete-production.sh"
+verify_script = "malaquita/scripts/verify-production.sh"
+deploy_script = "malaquita/scripts/deploy-production.sh"
+status_script = "malaquita/scripts/status-production.sh"
+artifact_manifest = "malaquita/target/production-artifact.toml"
+test_target = "celestina/target/tests"
+artifact_paths = ["celestina/target/release/malaquita", "celestina-rs/target/release/paru-sudo"]
+cargo_manifests = ["malaquita/Cargo.toml"]
+production_inputs = ["malaquita/Cargo.toml", "malaquita/Cargo.lock", "malaquita/rust-toolchain.toml", "malaquita/src", "malaquita/org.celestina.Malaquita.desktop", "celestina-style/icons/apps/org.celestina.Malaquita.svg", "celestina-style/icons/haze-noise.png", "celestina-style/tokens.toml", "celestina/Cargo.toml", "celestina/crates/celestina-app", "celestina/crates/celestina-app-kit", "celestina/crates/celestina-image", "celestina/crates/celestina-paint", "celestina/crates/celestina-ui", "celestina/crates/celestina-wayland", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-tokens", "celestina-rs/crates/celestina-updates", "celestina-rs/crates/malaquita-core", "celestina-rs/crates/malaquita-proto"]
+verification_inputs = ["malaquita/scripts", "malaquita-helper", "celestina-rs/rust-toolchain.toml"]
+component_commit_scopes = [
+  { prefix = "malaquita-core", roots = ["celestina-rs/crates/malaquita-core/", "celestina-rs/crates/malaquita-proto/", "celestina-rs/crates/celestina-updates/"], include_workspace_manifests = true },
 ]
 
 [[projects]]

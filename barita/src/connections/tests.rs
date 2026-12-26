@@ -448,8 +448,9 @@ fn the_search_filters_the_rest_and_says_when_nothing_matches() {
         texts_of(&page(c, &env, WIDE))
     };
     let found = field(&mut c, "cdn14.");
-    assert!(has(&found, "cdn14.example.net"));
-    assert!(!has(&found, "cdn15.example.net"));
+    // A prefix: the row's age text grows with the clock and ellipsizes the name.
+    assert!(found.iter().any(|t| t.starts_with("cdn14.")));
+    assert!(!found.iter().any(|t| t.starts_with("cdn15.")));
     assert!(!has(&found, copy::connections::NO_MATCH));
     let found = field(&mut c, "zzz-nothing");
     assert!(has(&found, copy::connections::NO_MATCH));

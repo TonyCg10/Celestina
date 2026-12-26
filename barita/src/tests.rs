@@ -344,7 +344,8 @@ fn the_side_list_counts_only_what_is_live_or_new() {
     let app = Barita::new(preview());
     assert_eq!(app.badge(Section::Vulnerabilities), 0);
     assert_eq!(app.badge(Section::Sensors), 0);
-    assert_eq!(app.badge(Section::Reviews), 0);
+    // Two reviews wait for the person in the preview.
+    assert_eq!(app.badge(Section::Reviews), 2);
     assert_eq!(app.badge(Section::Drift), 3);
     assert_eq!(app.badge(Section::Summary), 0);
 }
@@ -740,4 +741,57 @@ fn open_app_selects_conexiones_on_that_application_and_keeps_a_key_not_there_yet
         &window_texts(&later, WIDE),
         copy::connections::KNOW_ALL
     ));
+}
+
+#[test]
+fn the_command_line_takes_a_page_an_application_or_a_package() {
+    use crate::args::{Open, MAX_PKGBASE};
+    let target = |words: &[&str]| Args::parse(words.iter().copied()).map(|a| a.target());
+    assert_eq!(target(&[]), Ok(None));
+    assert_eq!(
+        target(&["--page", "aur"]),
+        Ok(Some(Open::Page(Section::Reviews)))
+    );
+    assert_eq!(
+        target(&["--page", "connections"]),
+        Ok(Some(Open::Page(Section::Connections)))
+    );
+    assert_eq!(
+        target(&["--pkg", "it87-dkms-git"]),
+        Ok(Some(Open::Pkg("it87-dkms-git".to_owned())))
+    );
+    assert_eq!(
+        target(&["--page", "reviews", "--pkg", "a@b_c+d.e"]),
+        Ok(Some(Open::Pkg("a@b_c+d.e".to_owned())))
+    );
+    assert_eq!(
+        target(&["--page", "connections", "--app", "user:a@b.service"]),
+        Ok(Some(Open::App("user:a@b.service".to_owned())))
+    );
+    let long = "x".repeat(MAX_PKGBASE + 1);
+    for bad in [
+        vec!["--page"],
+        vec!["--page", "nowhere"],
+        vec!["--page", "aur", "--page", "drift"],
+        vec!["--pkg"],
+        vec!["--pkg", ""],
+        vec!["--pkg", "-rf"],
+        vec!["--pkg", ".x"],
+        vec!["--pkg", "a/b"],
+        vec!["--pkg", "a b"],
+        vec!["--pkg", long.as_str()],
+        vec!["--pkg", "a", "--pkg", "b"],
+    ] {
+        assert!(Args::parse(bad.clone()).is_err(), "{bad:?}");
+    }
+    for conflict in [
+        vec!["--app", "k", "--pkg", "p"],
+        vec!["--page", "aur", "--app", "k"],
+        vec!["--page", "drift", "--pkg", "p"],
+    ] {
+        assert!(
+            matches!(Args::parse(conflict.clone()), Err(ArgsError::Conflict(_))),
+            "{conflict:?}"
+        );
+    }
 }

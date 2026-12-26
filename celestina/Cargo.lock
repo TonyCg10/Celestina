@@ -560,6 +560,7 @@ dependencies = [
  "celestina-core",
  "celestina-lock-proto",
  "celestina-settings",
+ "celestina-updates",
  "crypto-bigint",
  "getrandom 0.4.3",
  "hkdf",
@@ -587,6 +588,13 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-segmentation",
  "zeroize",
+]
+
+[[package]]
+name = "celestina-updates"
+version = "0.1.0"
+dependencies = [
+ "celestina-core",
 ]
 
 [[package]]
