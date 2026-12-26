@@ -1239,3 +1239,68 @@ fn the_step_fields_keep_their_box_at_text_scale_1_and_1_3() {
         }
     }
 }
+
+/// A saved passphrase network, `flat`, whose join NetworkManager refused for
+/// its password.
+fn refused_saved(agent_asks: bool) -> ConnectivityState {
+    let mut rows = section().rows().to_vec();
+    rows.push(sample::net(
+        "flat",
+        NetKind::Wifi,
+        "Flat",
+        NetState::Disconnected,
+        NetSecurity::Passphrase,
+        true,
+    ));
+    let mut state = state_of(NetSection::new(true, false, rows));
+    state.set_agent_asks(agent_asks);
+    state.apply(&ConnectivityEvent::Resolved(Resolution::Failed(
+        Expected::NetActive {
+            id: sample::id("flat"),
+            active: true,
+        },
+        Failure::WrongSecret,
+    )));
+    state
+}
+
+/// The saved row clicked and joined from its card, then refused; the Island
+/// after that news.
+fn join_flat(island: &mut Island, t: Instant, agent_asks: bool) {
+    let mut before = refused_saved(agent_asks);
+    assert!(before.begin(&Action::Forget(sample::id("flat"))).is_ok());
+    before.apply(&ConnectivityEvent::Resolved(Resolution::Confirmed(
+        Expected::NetForgotten(sample::id("flat")),
+    )));
+    island.set_connectivity(&before);
+    click(island, network_page::row_key("flat"), t);
+    assert_eq!(open_step(island), Some(card("flat")));
+    assert_eq!(
+        click(island, steps::primary_key(), t),
+        [IslandAction::Connectivity(Action::Join(sample::id("flat")))]
+    );
+    island.set_connectivity(&refused_saved(agent_asks));
+}
+
+#[test]
+fn a_registered_agent_turns_wrong_secret_into_a_plain_join() {
+    for (mut island, t) in [page_island(), sheet_island()] {
+        join_flat(&mut island, t, true);
+        assert_eq!(open_step(&island), None, "no password step reopens");
+        // The row opens its card again, and the card joins the same profile.
+        click(&mut island, network_page::row_key("flat"), t);
+        assert_eq!(open_step(&island), Some(card("flat")));
+        assert_eq!(
+            click(&mut island, steps::primary_key(), t),
+            [IslandAction::Connectivity(Action::Join(sample::id("flat")))]
+        );
+    }
+}
+
+#[test]
+fn without_the_agent_rejoin_stays() {
+    for (mut island, t) in [page_island(), sheet_island()] {
+        join_flat(&mut island, t, false);
+        assert_eq!(open_step(&island), Some(password("flat", true)));
+    }
+}

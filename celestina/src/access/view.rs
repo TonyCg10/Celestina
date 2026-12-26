@@ -187,9 +187,9 @@ fn wrapped(key: Key, text: &str, size: f32, weight: Weight, role: Role, width: f
     view::text(key, text, text_style(size, weight, false, role)).max_width(width)
 }
 
-fn label(theme: &Theme, key: &'static str, text: &str) -> View {
+fn label(theme: &Theme, key: Key, text: &str) -> View {
     view::text(
-        Key::named(key),
+        key,
         text,
         text_style(
             theme.type_scale.caption,
@@ -232,7 +232,11 @@ fn facts(theme: &Theme, identity: &Identity) -> View {
     };
     let facts = view::col(Key::named("access-facts"))
         .gap(theme.spacing.xs)
-        .child(label(theme, "access-app-label", copy::ACCESS_APP_LABEL));
+        .child(label(
+            theme,
+            Key::named("access-app-label"),
+            copy::ACCESS_APP_LABEL,
+        ));
     let (name, app_id) = match identity {
         Identity::Host => (warning(theme, copy::ACCESS_HOST), None),
         Identity::Unverified(app_id) => (warning(theme, copy::ACCESS_UNVERIFIED), Some(app_id)),
@@ -243,32 +247,39 @@ fn facts(theme: &Theme, identity: &Identity) -> View {
     let facts = facts.child(name);
     match app_id {
         Some(app_id) => facts
-            .child(label(theme, "access-id-label", copy::ACCESS_ID_LABEL))
+            .child(label(
+                theme,
+                Key::named("access-id-label"),
+                copy::ACCESS_ID_LABEL,
+            ))
             // Geist Mono, wrapped anywhere: the id is never cut.
             .child(value("access-id", app_id.as_str(), Weight::Mono)),
         None => facts,
     }
 }
-
-fn quote(theme: &Theme, text: &str) -> View {
-    let rule = view::col(Key::named("access-quote-rule"))
+/// A quote of someone else's text under `caption`: a rule beside the wrapped
+/// words. Its nodes' keys start with `prefix`. The NetworkManager secret card
+/// shares it.
+pub(crate) fn quote(theme: &Theme, prefix: &str, caption: &str, text: &str) -> View {
+    let key = |part: &str| Key::named(&format!("{prefix}-quote{part}"));
+    let rule = view::col(key("-rule"))
         .width(QUOTE_RULE)
         .fill(Role::HairlineControlStrong);
-    let words = view::col(Key::named("access-quote-words"))
+    let words = view::col(key("-words"))
         .padding_sides(QUOTE_PAD, 0.0, QUOTE_PAD)
         .child(wrapped(
-            Key::named("access-quote"),
+            key(""),
             text,
             theme.type_scale.row_secondary,
             Weight::Regular,
             Role::TextLo,
             inner_width(theme) - QUOTE_RULE - QUOTE_INSET,
         ));
-    view::col(Key::named("access-quote-block"))
+    view::col(key("-block"))
         .gap(theme.spacing.xs)
-        .child(label(theme, "access-quote-label", copy::ACCESS_QUOTE_LABEL))
+        .child(label(theme, key("-label"), caption))
         .child(
-            view::row(Key::named("access-quote-row"))
+            view::row(key("-row"))
                 .gap(QUOTE_INSET)
                 .child(rule)
                 .child(words),
@@ -367,7 +378,7 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
         ));
     }
     if let Kind::Generic { quote: text } = &request.kind {
-        column = column.child(quote(theme, text));
+        column = column.child(quote(theme, "access", copy::ACCESS_QUOTE_LABEL, text));
     }
     for (index, item) in request.choices.iter().enumerate() {
         column = column.child(choice(theme, index, item, model.asking(), cx));

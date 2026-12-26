@@ -43,6 +43,7 @@ use celestina::{
     lock::LockHandle,
     media::control::MediaControl,
     message::Message,
+    nm_secrets::duty::{NmSecretLauncher, SystemNmSecretLauncher},
     osd::OsdRuntime,
     phone::PhoneHandle,
     polkit::duty::{AgentLauncher, SystemLauncher},
@@ -169,6 +170,7 @@ fn shell(cfg: Config) -> ExitCode {
     let polkit = Rc::new(OnceCell::new());
     let keyring = Rc::new(OnceCell::new());
     let access = Rc::new(OnceCell::new());
+    let nm_secrets = Rc::new(OnceCell::new());
     let lock = Rc::new(OnceCell::new());
     let glance = Rc::new(OnceCell::new());
     let places = Rc::new(OnceCell::new());
@@ -215,6 +217,7 @@ fn shell(cfg: Config) -> ExitCode {
     .with_polkit(Rc::clone(&polkit))
     .with_keyring(Rc::clone(&keyring))
     .with_access(Rc::clone(&access))
+    .with_nm_secrets(Rc::clone(&nm_secrets))
     .with_force_closer(Rc::clone(&closer));
     let mut workers: Vec<Worker> = Vec::new();
     let mut indexer = None;
@@ -339,6 +342,18 @@ fn shell(cfg: Config) -> ExitCode {
                 .is_err()
         {
             tracing::warn!("the loop did not take the access duty's start");
+        }
+        // The nm_secrets duty: off unless the file says on (until
+        // `VAL-CEL-I-072` passes). The slot is empty: `setup` runs once.
+        let nm_secrets_launcher: Box<dyn NmSecretLauncher> =
+            Box::new(SystemNmSecretLauncher::new(sender.clone()));
+        let _ = nm_secrets.set(nm_secrets_launcher);
+        if settings_read.duties.nm_secrets == Duty::On
+            && sender
+                .send(celestina::message::Message::NmAgentApply)
+                .is_err()
+        {
+            tracing::warn!("the loop did not take the nm-secrets duty's start");
         }
         // The session lock: on unless the file says off (and off for a value
         // that is neither: it fails closed), so with a file that chose

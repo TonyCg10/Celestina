@@ -1168,7 +1168,8 @@ impl Island {
     /// The connectivity state changed under the step: a step whose row
     /// vanished goes back to the list, and a row whose join this Island sent
     /// and whose password was refused opens its password step again, with
-    /// the reason, while its page is still shown.
+    /// the reason, while its page is still shown. A saved row has no such
+    /// step while the shell's secret agent asks for it.
     pub(super) fn follow_connectivity(&mut self) {
         // A passkey step waits for nothing: the pairing it shows is done
         // once its device turns up paired, not while it is listed as paired

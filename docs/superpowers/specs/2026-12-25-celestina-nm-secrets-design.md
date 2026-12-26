@@ -61,8 +61,8 @@ sheet under the Island: looks like a notification with a field, which an app can
   `org.freedesktop.NetworkManager` (tracked with `NameOwnerChanged`, as the portal design tracks
   xdp). Any other sender gets `org.freedesktop.NetworkManager.SecretAgent.PermissionDenied` and no
   card. A new owner (NM restarted) ends every request of the old owner without a reply (the old
-  connection is gone) and registers again. A refused registration is not retried until NM's owner
-  changes (polkit's `RegistrationState` rule).
+  connection is gone) and registers again. A refused registration is tried again after 2 s, then
+  twice as long each time up to 60 s, never under a held call; a new owner is asked at once.
 - Errors use NM's names: `UserCanceled`, `NoSecrets`, `PermissionDenied`, `InvalidConnection`,
   `AgentCanceled`, all under `org.freedesktop.NetworkManager.SecretAgent.`.
 

@@ -73,6 +73,10 @@ use crate::{
     lock::{LockHandle, LockMessage},
     media::control::{route, MediaControl, Routed, Snapshot as MediaSnapshot},
     message::Message,
+    nm_secrets::{
+        duty::{Change as NmSecretChange, LauncherSlot as NmSecretLauncherSlot, NmSecretDuty},
+        NmSecretHost, NmSecretNotice, NmSecretState,
+    },
     notifications::NotificationsState,
     osd::{
         control::{self, Controls, Opened, Opening},
@@ -950,6 +954,9 @@ pub struct App {
     /// The `access` duty (CEL-I-071): nothing while off, the portal
     /// backend's worker and the card's state while on.
     access: AccessDuty,
+    /// The `nm_secrets` duty (CEL-I-072): nothing while off, the secret
+    /// agent's worker and the card's state while on.
+    nm_secrets: NmSecretDuty,
     /// The notices of windows that stopped answering (CEL-I-045).
     unresponsive: crate::unresponsive::UnresponsiveNotices,
     /// The session lock's side of the shell, set once the loop runs.
@@ -1109,6 +1116,7 @@ impl App {
             polkit: PolkitDuty::new(Rc::new(OnceCell::new())),
             keyring: KeyringDuty::new(Rc::new(OnceCell::new())),
             access: AccessDuty::new(Rc::new(OnceCell::new())),
+            nm_secrets: NmSecretDuty::new(Rc::new(OnceCell::new())),
             unresponsive: crate::unresponsive::UnresponsiveNotices::new(Rc::new(OnceCell::new())),
             lock: Rc::new(OnceCell::new()),
             glance: Rc::new(OnceCell::new()),
@@ -1182,6 +1190,15 @@ impl App {
     #[must_use]
     pub fn with_access(mut self, launcher: AccessLauncherSlot) -> App {
         self.access = AccessDuty::new(launcher);
+        self
+    }
+
+    /// Takes the slot the secret agent's launcher is put in once the loop
+    /// runs. The `nm_secrets` duty starts its worker through it, at start
+    /// when the duty is on and live whenever `shell.json` flips it.
+    #[must_use]
+    pub fn with_nm_secrets(mut self, launcher: NmSecretLauncherSlot) -> App {
+        self.nm_secrets = NmSecretDuty::new(launcher);
         self
     }
 
@@ -1499,6 +1516,9 @@ impl App {
         }
         if before.duties.access != after.duties.access {
             self.access_apply(ctl);
+        }
+        if before.duties.nm_secrets != after.duties.nm_secrets {
+            self.nm_secrets_apply(ctl);
         }
         if before.duties.lock != after.duties.lock {
             if let Some(handle) = self.lock.get() {
@@ -4770,8 +4790,7 @@ struct PolkitHost<'a, 'b> {
     notifications: &'a mut NotificationsState,
     overview: &'a mut OverviewSlot,
     painter: Option<&'a SharedPainter>,
-    /// Another prompt (polkit's, the keyring's or the access card) holds the
-    /// keyboard.
+    /// Another of the shell's prompts holds the keyboard.
     prompt_elsewhere: bool,
 }
 
@@ -4860,6 +4879,19 @@ impl AccessHost for PolkitHost<'_, '_> {
     }
 }
 
+impl NmSecretHost for PolkitHost<'_, '_> {
+    fn nm_secret_notice(&mut self, notice: NmSecretNotice) {
+        let incoming = crate::nm_secrets::notice_incoming(&notice);
+        if self
+            .notifications
+            .send(NotificationsCommand::Post(Box::new(incoming)))
+        {
+            return;
+        }
+        crate::nm_secrets::notice_unraised(&notice);
+    }
+}
+
 impl App {
     /// Posts a notice of the shell's own. `false` means this shell serves no
     /// notifications (another program holds the name, or the worker is
@@ -4927,7 +4959,7 @@ impl App {
         f: impl FnOnce(&mut PolkitState, &Ctx<'_>, &mut dyn PromptHost) -> R,
     ) -> Option<R> {
         let focused = focused_output(self.model.as_ref()).map(str::to_owned);
-        let elsewhere = self.keyring_claims_keyboard() || self.access_claims_keyboard();
+        let elsewhere = self.claimed_elsewhere(Prompt::Polkit);
         let polkit = self.polkit.state_mut()?;
         let mut host = PolkitHost {
             ctl,
@@ -4954,7 +4986,7 @@ impl App {
         let want = self.settings.current().duties.polkit;
         let theme = self.theme();
         let reduced = self.appearance.reduced_motion;
-        let elsewhere = self.keyring_claims_keyboard() || self.access_claims_keyboard();
+        let elsewhere = self.claimed_elsewhere(Prompt::Polkit);
         let mut host = PolkitHost {
             ctl,
             launcher: &mut self.launcher,
@@ -5038,10 +5070,19 @@ impl App {
     }
 }
 
-/// Whether any of the shell's three prompts holds the keyboard: nothing else
+/// The shell's four prompts, each of which takes the keyboard.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Prompt {
+    Polkit,
+    Keyring,
+    Access,
+    NmSecret,
+}
+
+/// Whether any of the shell's four prompts holds the keyboard: nothing else
 /// that takes it opens meanwhile.
-fn any_claims_keyboard(polkit: bool, keyring: bool, access: bool) -> bool {
-    polkit || keyring || access
+fn any_claims_keyboard(polkit: bool, keyring: bool, access: bool, nm_secret: bool) -> bool {
+    polkit || keyring || access || nm_secret
 }
 
 /// What a status line of the lock child says about the session's lock, for
@@ -5078,7 +5119,7 @@ fn bluetooth_alias(
 }
 
 impl App {
-    /// Whether a polkit prompt or a keyring card holds the keyboard (or has
+    /// Whether one of the shell's prompts holds the keyboard (or has
     /// surfaces left to destroy that do): nothing else that takes it opens
     /// meanwhile.
     fn prompt_claims_keyboard(&self) -> bool {
@@ -5086,6 +5127,18 @@ impl App {
             self.polkit_claims_keyboard(),
             self.keyring_claims_keyboard(),
             self.access_claims_keyboard(),
+            self.nm_secrets_claims_keyboard(),
+        )
+    }
+
+    /// Whether a prompt other than `own` holds the keyboard: `own` waits
+    /// meanwhile.
+    fn claimed_elsewhere(&self, own: Prompt) -> bool {
+        any_claims_keyboard(
+            own != Prompt::Polkit && self.polkit_claims_keyboard(),
+            own != Prompt::Keyring && self.keyring_claims_keyboard(),
+            own != Prompt::Access && self.access_claims_keyboard(),
+            own != Prompt::NmSecret && self.nm_secrets_claims_keyboard(),
         )
     }
 
@@ -5105,7 +5158,7 @@ impl App {
         f: impl FnOnce(&mut KeyringState, &Ctx<'_>, &mut dyn PromptHost) -> R,
     ) -> Option<R> {
         let focused = focused_output(self.model.as_ref()).map(str::to_owned);
-        let elsewhere = self.polkit_claims_keyboard() || self.access_claims_keyboard();
+        let elsewhere = self.claimed_elsewhere(Prompt::Keyring);
         let keyring = self.keyring.state_mut()?;
         let mut host = PolkitHost {
             ctl,
@@ -5130,7 +5183,7 @@ impl App {
         let want = self.settings.current().duties.keyring;
         let theme = self.theme();
         let reduced = self.appearance.reduced_motion;
-        let elsewhere = self.polkit_claims_keyboard() || self.access_claims_keyboard();
+        let elsewhere = self.claimed_elsewhere(Prompt::Keyring);
         let mut host = PolkitHost {
             ctl,
             launcher: &mut self.launcher,
@@ -5225,7 +5278,7 @@ impl App {
         f: impl FnOnce(&mut AccessState, &Ctx<'_>, &mut dyn AccessHost) -> R,
     ) -> Option<R> {
         let focused = focused_output(self.model.as_ref()).map(str::to_owned);
-        let elsewhere = self.polkit_claims_keyboard() || self.keyring_claims_keyboard();
+        let elsewhere = self.claimed_elsewhere(Prompt::Access);
         let access = self.access.state_mut()?;
         let mut host = PolkitHost {
             ctl,
@@ -5250,7 +5303,7 @@ impl App {
         let want = self.settings.current().duties.access;
         let theme = self.theme();
         let reduced = self.appearance.reduced_motion;
-        let elsewhere = self.polkit_claims_keyboard() || self.keyring_claims_keyboard();
+        let elsewhere = self.claimed_elsewhere(Prompt::Access);
         let mut host = PolkitHost {
             ctl,
             launcher: &mut self.launcher,
@@ -5328,6 +5381,143 @@ impl App {
             self.post_access_settle();
         }
     }
+
+    /// Whether the secret card holds the keyboard (or has surfaces left to
+    /// destroy that do).
+    fn nm_secrets_claims_keyboard(&self) -> bool {
+        self.nm_secrets
+            .state()
+            .is_some_and(NmSecretState::keyboard_claimed)
+    }
+
+    /// Runs `f` on the secret card's state with a host over the rest of the app;
+    /// `None` when the duty has started no worker.
+    fn nm_secrets_run<R>(
+        &mut self,
+        ctl: &mut RuntimeCtl<'_>,
+        f: impl FnOnce(&mut NmSecretState, &Ctx<'_>, &mut dyn NmSecretHost) -> R,
+    ) -> Option<R> {
+        let focused = focused_output(self.model.as_ref()).map(str::to_owned);
+        let elsewhere = self.claimed_elsewhere(Prompt::NmSecret);
+        let card = self.nm_secrets.state_mut()?;
+        let mut host = PolkitHost {
+            ctl,
+            launcher: &mut self.launcher,
+            islands: &mut self.islands,
+            notifications: &mut self.notifications,
+            overview: &mut self.overview,
+            painter: self.painter.as_ref(),
+            prompt_elsewhere: elsewhere,
+        };
+        let ctx = Ctx {
+            now: std::time::Instant::now(),
+            focused_output: focused.as_deref(),
+        };
+        Some(f(card, &ctx, &mut host))
+    }
+
+    /// Brings the `nm_secrets` duty to what `shell.json` says: starts the
+    /// worker and the card's state, or tears them down (every request
+    /// refused, the surfaces destroyed, the agent withdrawn).
+    fn nm_secrets_apply(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        let want = self.settings.current().duties.nm_secrets;
+        let theme = self.theme();
+        let reduced = self.appearance.reduced_motion;
+        let elsewhere = self.claimed_elsewhere(Prompt::NmSecret);
+        let mut host = PolkitHost {
+            ctl,
+            launcher: &mut self.launcher,
+            islands: &mut self.islands,
+            notifications: &mut self.notifications,
+            overview: &mut self.overview,
+            painter: self.painter.as_ref(),
+            prompt_elsewhere: elsewhere,
+        };
+        let change =
+            self.nm_secrets
+                .apply(want, &theme, reduced, std::time::Instant::now(), &mut host);
+        if change == NmSecretChange::Started {
+            // A card state born under a running lock starts locked away.
+            if let Some(true) = self.lock.get().and_then(LockHandle::covers) {
+                self.nm_secrets_run(ctl, |card, cx, host| card.set_locked(true, cx, host));
+            }
+        }
+        if change != NmSecretChange::Unchanged {
+            tracing::info!(?change, "nm-secrets: the duty was applied");
+            self.arm_nm_secrets_timer(ctl);
+        }
+        self.share_secret_agent(ctl);
+    }
+
+    /// Tells the Islands whether NetworkManager asks through the shell's
+    /// agent, which decides what a failed saved network offers.
+    fn share_secret_agent(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        if !self
+            .connectivity
+            .set_agent_asks(self.nm_secrets.registered())
+        {
+            return;
+        }
+        for surface in self.share_connectivity().unwrap_or_default() {
+            if let Some(mut surface) = ctl.surface(surface) {
+                surface.request_redraw();
+            }
+        }
+    }
+
+    /// Wakes the loop at the card's next deadline through the first Island's
+    /// surface, which always exists while a card can.
+    fn arm_nm_secrets_timer(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        let Some(wait) = self
+            .nm_secrets
+            .state()
+            .and_then(|card| card.next_wake(std::time::Instant::now()))
+        else {
+            return;
+        };
+        let carrier = self.islands.iter().next().map(|slot| slot.surface);
+        if let Some(mut surface) = carrier.and_then(|id| ctl.surface(id)) {
+            surface.redraw_after(wait);
+        }
+    }
+
+    /// Posts [`Message::NmAgentSettle`] to the loop: a card ended during an
+    /// input or frame call, which cannot destroy a surface or map the next.
+    fn post_nm_secrets_settle(&self) {
+        match self
+            .sender
+            .get()
+            .map(|sender| sender.send(Message::NmAgentSettle))
+        {
+            Some(Ok(())) => {}
+            _ => tracing::warn!("nm-secrets: the loop cannot be reached; the card's surfaces stay"),
+        }
+    }
+
+    /// Input on one of the secret card's surfaces.
+    fn nm_secrets_input(&mut self, ev: InputEvent, ctl: &mut SurfaceCtl<'_>) {
+        let now = std::time::Instant::now();
+        let surface = ctl.id();
+        let Some(card) = self.nm_secrets.state_mut() else {
+            return;
+        };
+        let outcome = card.input(surface, ev, now);
+        if outcome.redraw {
+            ctl.request_redraw();
+        }
+        if outcome.settle {
+            // The keyboard and the pointer are released now; the surface
+            // goes when the posted message arrives.
+            ctl.set_keyboard_interactivity(KeyboardInteractivity::None);
+            ctl.set_input_region(&[]);
+        }
+        if let Some(wait) = card.next_wake(now) {
+            ctl.redraw_after(wait);
+        }
+        if outcome.settle {
+            self.post_nm_secrets_settle();
+        }
+    }
 }
 
 /// Queues a storage command on `handle`; whether the worker took it (a
@@ -5358,6 +5548,8 @@ impl Shell for App {
                 self.keyring_run(ctl, |keyring, _, host| keyring.output_added(&info, host));
                 self.access.note_output(&info);
                 self.access_run(ctl, |access, _, host| access.output_added(&info, host));
+                self.nm_secrets.note_output(&info);
+                self.nm_secrets_run(ctl, |card, _, host| card.output_added(&info, host));
                 self.outputs.retain(|o| o.id != info.id);
                 self.outputs.push(info.clone());
                 self.osds.output_added(&info);
@@ -5385,6 +5577,10 @@ impl Shell for App {
                 self.polkit.note_output(&info);
                 self.keyring.note_output(&info);
                 self.access.note_output(&info);
+                if let Some(access) = self.access.state_mut() {
+                    access.outputs_changed();
+                }
+                self.nm_secrets.note_output(&info);
                 if let Some(known) = self.outputs.iter_mut().find(|o| o.id == info.id) {
                     *known = info.clone();
                 }
@@ -5447,6 +5643,14 @@ impl Shell for App {
                     }
                 });
                 self.arm_access_timer(ctl);
+                self.nm_secrets.forget_output(output);
+                self.nm_secrets_run(ctl, |card, cx, host| {
+                    card.output_removed(output, cx.now);
+                    if card.needs_settle(cx.now) {
+                        card.settle(cx, host);
+                    }
+                });
+                self.arm_nm_secrets_timer(ctl);
                 self.osds.output_removed(output);
                 if self.controls.readings.output_removed(output) {
                     self.levels_changed(ctl);
@@ -5626,18 +5830,42 @@ impl Shell for App {
                         cx.ctl.request_redraw();
                     }
                 }
-            } else if access.keyboard_claimed() {
-                // Every frame keeps the card's timer armed.
-                if let Some(wait) = access.next_wake(cx.now) {
-                    cx.ctl.redraw_after(wait);
-                }
+            } else if let Some(wait) = access.next_wake(cx.now) {
+                // Every frame keeps the timer armed, a waiting request's
+                // without a card included.
+                cx.ctl.redraw_after(wait);
             }
             access_settle = access.needs_settle(cx.now);
         }
         if access_settle {
             self.post_access_settle();
         }
-        if prompt_surface || keyring_surface || access_surface {
+        let mut nm_surface = false;
+        let mut nm_settle = false;
+        if let Some(card) = self.nm_secrets.state_mut() {
+            card.tick(cx.now);
+            nm_surface = card.owns(cx.surface);
+            if nm_surface {
+                match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
+                    Some(Ok(mut painter)) => {
+                        card.frame(cx, &mut painter);
+                    }
+                    _ => {
+                        tracing::warn!("the painter is in use; the secret card's frame is skipped");
+                        cx.ctl.request_redraw();
+                    }
+                }
+            } else if let Some(wait) = card.next_wake(cx.now) {
+                // Every frame keeps the timer armed, a waiting request's
+                // without a card included.
+                cx.ctl.redraw_after(wait);
+            }
+            nm_settle = card.needs_settle(cx.now);
+        }
+        if nm_settle {
+            self.post_nm_secrets_settle();
+        }
+        if prompt_surface || keyring_surface || access_surface || nm_surface {
             return;
         }
         if self.media_dirty {
@@ -5842,6 +6070,10 @@ impl Shell for App {
             self.access_input(ev, ctl);
             return;
         }
+        if self.nm_secrets.state().is_some_and(|s| s.owns(surface)) {
+            self.nm_secrets_input(ev, ctl);
+            return;
+        }
         if let Some(banners) = self.banners.as_mut().filter(|b| b.surface == surface) {
             let Some(Ok(mut painter)) = self.painter.as_ref().map(|p| p.try_borrow_mut()) else {
                 tracing::warn!("no painter at hand; the banners' input is dropped");
@@ -6023,6 +6255,9 @@ impl Shell for App {
                 if let Some(access) = self.access.state_mut() {
                     access.set_appearance(theme.clone(), reduced);
                 }
+                if let Some(card) = self.nm_secrets.state_mut() {
+                    card.set_appearance(theme.clone(), reduced);
+                }
                 match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
                     Some(Ok(mut painter)) => painter.set_theme(theme),
                     Some(Err(_)) => tracing::warn!("the painter is in use; the theme waits"),
@@ -6197,6 +6432,8 @@ impl Shell for App {
                 self.arm_keyring_timer(ctl);
                 self.access_run(ctl, |access, cx, host| access.settle(cx, host));
                 self.arm_access_timer(ctl);
+                self.nm_secrets_run(ctl, |card, cx, host| card.settle(cx, host));
+                self.arm_nm_secrets_timer(ctl);
             }
             Message::KeyringApply => self.keyring_apply(ctl),
             Message::Keyring { generation, event } => {
@@ -6222,6 +6459,8 @@ impl Shell for App {
                 self.arm_polkit_timer(ctl);
                 self.access_run(ctl, |access, cx, host| access.settle(cx, host));
                 self.arm_access_timer(ctl);
+                self.nm_secrets_run(ctl, |card, cx, host| card.settle(cx, host));
+                self.arm_nm_secrets_timer(ctl);
             }
             Message::AccessApply => self.access_apply(ctl),
             Message::Access { generation, event } => {
@@ -6245,6 +6484,37 @@ impl Shell for App {
                 self.arm_polkit_timer(ctl);
                 self.keyring_run(ctl, |keyring, cx, host| keyring.settle(cx, host));
                 self.arm_keyring_timer(ctl);
+                self.nm_secrets_run(ctl, |card, cx, host| card.settle(cx, host));
+                self.arm_nm_secrets_timer(ctl);
+            }
+            Message::NmAgentApply => self.nm_secrets_apply(ctl),
+            Message::NmAgent { generation, event } => {
+                if !self.nm_secrets.takes(generation) {
+                    tracing::debug!(
+                        generation,
+                        "nm-secrets: news of a stopped worker was dropped"
+                    );
+                    return;
+                }
+                event.log();
+                if let crate::providers::nm_agent::NmAgentEvent::Status(status) = &*event {
+                    self.nm_secrets.status_reported(status.clone());
+                    self.share_secret_agent(ctl);
+                }
+                self.nm_secrets_run(ctl, |card, cx, host| card.on_event(*event, cx, host));
+                self.arm_nm_secrets_timer(ctl);
+            }
+            Message::NmAgentSettle => {
+                self.nm_secrets_run(ctl, |card, cx, host| card.settle(cx, host));
+                self.arm_nm_secrets_timer(ctl);
+                // A secret card that ended frees the keyboard the other
+                // prompts' waiting cards look for.
+                self.polkit_run(ctl, |polkit, cx, host| polkit.settle(cx, host));
+                self.arm_polkit_timer(ctl);
+                self.keyring_run(ctl, |keyring, cx, host| keyring.settle(cx, host));
+                self.arm_keyring_timer(ctl);
+                self.access_run(ctl, |access, cx, host| access.settle(cx, host));
+                self.arm_access_timer(ctl);
             }
             Message::Lock(message) => {
                 let line = match &message {
@@ -6308,6 +6578,10 @@ impl Shell for App {
                     });
                     self.arm_access_timer(ctl);
                     self.bluetooth_lock(locked, ctl);
+                    self.nm_secrets_run(ctl, |card, cx, host| {
+                        card.set_locked(locked, cx, host);
+                    });
+                    self.arm_nm_secrets_timer(ctl);
                 }
             }
             Message::Sysmon(reading) => self.sysmon_read(reading, ctl),
@@ -6606,15 +6880,43 @@ mod tests {
     }
 
     #[test]
-    fn prompt_claims_keyboard_covers_three_prompts() {
-        assert!(!any_claims_keyboard(false, false, false));
-        assert!(any_claims_keyboard(true, false, false), "polkit's card");
+    fn prompt_claims_keyboard_covers_four_prompts() {
+        assert!(!any_claims_keyboard(false, false, false, false));
         assert!(
-            any_claims_keyboard(false, true, false),
+            any_claims_keyboard(true, false, false, false),
+            "polkit's card"
+        );
+        assert!(
+            any_claims_keyboard(false, true, false, false),
             "the keyring's card"
         );
-        assert!(any_claims_keyboard(false, false, true), "the access card");
-        assert!(any_claims_keyboard(true, true, true));
+        assert!(
+            any_claims_keyboard(false, false, true, false),
+            "the access card"
+        );
+        assert!(
+            any_claims_keyboard(false, false, false, true),
+            "the secret card"
+        );
+        assert!(any_claims_keyboard(true, true, true, true));
+    }
+
+    #[test]
+    fn a_lock_line_reaches_the_nm_secret_state() {
+        // The secret card follows the keyring's verdict: locked from the
+        // request on, free at the unlock, other lines say nothing.
+        assert_eq!(
+            keyring_lock_verdict(Some(&StatusLine::Locked), Some(false)),
+            Some(true)
+        );
+        assert_eq!(
+            keyring_lock_verdict(Some(&StatusLine::Unlocked), Some(true)),
+            Some(false)
+        );
+        assert_eq!(
+            keyring_lock_verdict(Some(&StatusLine::Hello(1)), None),
+            None
+        );
     }
 
     #[test]

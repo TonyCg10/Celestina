@@ -3734,14 +3734,42 @@ None has been run and none is closed by an agent.
   org.freedesktop.impl.portal.PermissionStore.Lookup devices camera`), then delete the probe's
   entry alone (`… .DeletePermission devices camera org.calisto.Spike`). (4) Run (1) and leave the card 2 minutes. (5) Run (1) and lock the session before
   answering. (6) Take the duty off and run (1). (7) Turn the duty on and run (1) with the pointer still
-  at the centre of the screen, over the card; click "No permitir" without moving, then leave the card,
-  come back and click it; delete the row
+  at the centre of the screen, over the card; click without moving the mouse, then move it over the
+  card without leaving it and click "No permitir"; delete the row
 - **Pass condition:** (1) the shell's card (not GTK's), Spanish, "Nombre sin verificar" and
   `org.calisto.Spike`, dims every monitor, takes the keyboard; the typing answers nothing and the
   later Enter denies (focus on "No permitir"). (2) grants; the probe prints `AccessCamera code 0`. (3) the row says `yes` for (2) and
   is gone after the delete. (4) the card closes; no row is stored. (5) the card goes under the lock;
   no row is stored. (6) the camera request fails and nothing is stored (the shell holds no name);
   the way back to gtk is removing the `portals.conf` line. (7) the still
-  click does nothing and the one after coming back denies; say if the dead click feels broken
+  click does nothing, the buttons light under the pointer, and the click after the movement denies
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-CEL-I-072 — NetworkManager asks its secrets with the shell's card
+
+- **Status:** pending
+- **Related implementation:** CEL-I-072
+- **Requires:** the deployed shell after CEL-I-072, `"nm_secrets": "on"` under `duties`, the shell
+  restarted; `nm-applet` stopped for the test with
+  `systemctl --user stop 'app-nm\x2dapplet@autostart.service'` (it comes back at the next login)
+- **Procedure:** (1) `nmcli connection clone "Tonys 1" "Tonys prueba"`, then
+  `nmcli connection modify "Tonys prueba" connection.autoconnect no 802-11-wireless-security.psk
+  wrong-password`, then `nmcli connection up "Tonys prueba"` (`nmcli` warns that it
+  cannot ask without `--ask`; it then leaves the question to the shell). (2) At the card type the real
+  password and press Enter. (3) `nmcli connection up "Tonys prueba"` again with the modify of (1)
+  repeated; at the card press Esc. (4) Repeat (1) and lock the session (`loginctl lock-session`)
+  before answering; unlock. (5) Optional VPN: `nmcli connection add type vpn vpn-type openvpn con-name
+  test-vpn vpn.data "remote=192.0.2.1, connection-type=password, username=antonio,
+  password-flags=2"`, then `nmcli connection up test-vpn`; press Esc. (6) Clean up:
+  `nmcli connection delete "Tonys prueba"` and `nmcli connection delete test-vpn`
+- **Pass condition:** (1) the shell's card (not nm-applet's), Spanish, `Red` over `Tonys prueba`,
+  `WPA2 Personal`, the red line that says the saved password
+  did not work, every monitor dimmed, the keyboard taken. (2) `Conectando…`, then the card closes and the profile
+  is active; `nmcli -t -f connection.uuid connection show "Tonys prueba"` gives the same UUID as
+  before (same profile). (3) the card closes, no notice, the connection fails. (4) the card goes
+  before the lock shows; after unlock the notice that `Tonys prueba` did not connect. (5) the VPN card
+  with `Tipo` over `OpenVPN` and `Usuario` over `antonio` and one password field. Then the author
+  hides nm-applet: `~/.config/autostart/nm-applet.desktop` with `[Desktop Entry]` and `Hidden=true`
 - **Result:** not run
 - **Evidence:** none

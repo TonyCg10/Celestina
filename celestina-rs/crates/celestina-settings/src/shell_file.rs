@@ -308,6 +308,14 @@ pub struct Duties {
     /// Whether this shell drives the night-light gamma ramps.
     #[serde(deserialize_with = "lenient_duty_on")]
     pub nightlight: Duty,
+    /// Whether this shell is a NetworkManager secret agent (CEL-I-072): it
+    /// asks for Wi-Fi, 802.1X, VPN and SIM secrets with its own card. **Off
+    /// when the key is absent**, like [`Duties::keyring`], until
+    /// `VAL-CEL-I-072` passes; with it off the shell registers nothing. It
+    /// fails closed: a value that is not `"on"` or `"off"` reads as **off**,
+    /// because a mistyped "off" must not get a card that takes passwords.
+    #[serde(deserialize_with = "lenient_duty")]
+    pub nm_secrets: Duty,
     /// Whether this shell shows the on-screen display for volume,
     /// microphone and brightness changes.
     #[serde(deserialize_with = "lenient_duty_on")]
@@ -382,6 +390,7 @@ impl Duties {
             lock: Duty::On,
             media: Duty::On,
             nightlight: Duty::On,
+            nm_secrets: Duty::Off,
             osd: Duty::On,
             phone: Duty::On,
             polkit: Duty::On,
@@ -409,6 +418,7 @@ impl Duties {
             lock: Duty::Off,
             media: Duty::Off,
             nightlight: Duty::Off,
+            nm_secrets: Duty::Off,
             osd: Duty::Off,
             phone: Duty::Off,
             polkit: Duty::Off,
@@ -1740,6 +1750,7 @@ mod tests {
                 lock: Duty::On,
                 media: Duty::On,
                 nightlight: Duty::Off,
+                nm_secrets: Duty::On,
                 osd: Duty::Off,
                 phone: Duty::On,
                 polkit: Duty::Off,
@@ -2105,6 +2116,39 @@ mod tests {
     }
 
     #[test]
+    fn nm_secrets_fails_closed_and_defaults_off() {
+        assert_eq!(Settings::default().duties.nm_secrets, Duty::Off);
+        assert_eq!(Duties::unclear().nm_secrets, Duty::Off);
+        assert_eq!(Duties::all_off().nm_secrets, Duty::Off);
+        let bare = Settings::from_bytes(br#"{"schema_version":1}"#).expect("read");
+        assert_eq!(bare.duties.nm_secrets, Duty::Off);
+        let on = Settings::from_bytes(br#"{"duties":{"nm_secrets":"on"}}"#).expect("read");
+        assert_eq!(on.duties.nm_secrets, Duty::On);
+        for garbage in [r#""ON""#, r#""maybe""#, "true", "7", "null", "[]"] {
+            let json = format!(
+                r#"{{"do_not_disturb":true,"duties":{{"nm_secrets":{garbage},"idle":"on"}}}}"#
+            );
+            let read = Settings::from_bytes(json.as_bytes()).expect("read");
+            assert_eq!(read.duties.nm_secrets, Duty::Off, "{garbage}");
+            assert!(read.do_not_disturb, "{garbage}");
+        }
+        for nm_secrets in [Duty::On, Duty::Off] {
+            let mut settings = Settings::default();
+            settings.duties.nm_secrets = nm_secrets;
+            let bytes = settings.to_bytes().expect("serialize");
+            assert_eq!(
+                Settings::from_bytes(&bytes),
+                Some(settings),
+                "{nm_secrets:?}"
+            );
+            let text = String::from_utf8_lossy(&bytes);
+            let at = |key: &str| text.find(key).expect("key");
+            assert!(at("\"nightlight\"") < at("\"nm_secrets\""));
+            assert!(at("\"nm_secrets\"") < at("\"osd\""));
+        }
+    }
+
+    #[test]
     fn keyring_fails_closed_and_defaults_off() {
         // The keyring prompt ships off until its live row passes (the
         // author's decision of 2026-12-04): absent key, a file that predates
@@ -2322,6 +2366,7 @@ mod tests {
                 "lock",
                 "media",
                 "nightlight",
+                "nm_secrets",
                 "osd",
                 "phone",
                 "polkit",

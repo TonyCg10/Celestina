@@ -735,16 +735,16 @@ impl KeyringState {
         let Some(surface) = card.surfaces.first_mut() else {
             return Act::None;
         };
-        let before = surface.tree.highlight();
-        let events = surface.input.pointer(&mut surface.tree, ev, now);
-        outcome.redraw |= !events.is_empty() || surface.tree.highlight() != before;
+        let (events, redraw) = surface.pointer(ev, now);
+        outcome.redraw |= redraw;
         let asking = card.phase == Phase::Asking;
         // Answering and toggling wait for the keyboard and the guard window,
         // as keys do: a click that lands as the card maps must not answer.
         // The click comes on the release, so the press must have been inside
         // the open window too.
         let accepts = asking && card.clock.accepts_key(moment);
-        if matches!(ev, InputEvent::PointerPress { .. }) {
+        if matches!(ev, InputEvent::PointerPress { button, .. } if *button == celestina_ui::BTN_LEFT)
+        {
             card.press_open = accepts;
         }
         let open = accepts && card.press_open;

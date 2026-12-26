@@ -28,6 +28,11 @@ sensitive = [
     "celestina/src/providers/access/",
     "celestina-rs/crates/celestina-shell/src/access.rs",
     "celestina-rs/crates/celestina-shell/src/access/",
+    "celestina/src/nm_secrets/",
+    "celestina/src/providers/nm_agent/",
+    "celestina-rs/crates/celestina-shell/src/nm_secrets.rs",
+    "celestina-rs/crates/celestina-shell/src/nm_secrets/",
+    "celestina-rs/crates/celestina-shell/src/prompt_gate.rs",
     "celestina/contrib/pam.d/",
     "celestina/crates/celestina-greeter/",
     "celestina-rs/crates/celestina-greetd/",
@@ -36,6 +41,7 @@ sensitive = [
     "celestina/tests/lock_*.rs",
     "celestina/tests/polkit_*.rs",
     "celestina/tests/access_*.rs",
+    "celestina/tests/nm_secret_*.rs",
     # What a landing runs.
     "**/*-production.sh",
     "**/smoke*.sh",
@@ -152,6 +158,11 @@ security = [
     "celestina/src/providers/access/",
     "celestina-rs/crates/celestina-shell/src/access.rs",
     "celestina-rs/crates/celestina-shell/src/access/",
+    "celestina/src/nm_secrets/",
+    "celestina/src/providers/nm_agent/",
+    "celestina-rs/crates/celestina-shell/src/nm_secrets.rs",
+    "celestina-rs/crates/celestina-shell/src/nm_secrets/",
+    "celestina-rs/crates/celestina-shell/src/prompt_gate.rs",
     "celestina/contrib/pam.d/",
     "celestina/crates/celestina-greeter/",
     "celestina-rs/crates/celestina-greetd/",
@@ -159,6 +170,7 @@ security = [
     "celestina/tests/lock_*.rs",
     "celestina/tests/polkit_*.rs",
     "celestina/tests/access_*.rs",
+    "celestina/tests/nm_secret_*.rs",
 ]
 
 # What every smoke phase may exercise (the path to phase map in the
@@ -179,6 +191,8 @@ shared = [
     # The bar piece and its sheet; drawn only on low battery, no phase drives it.
     "celestina/src/peripherals/",
     "celestina/src/sheet/",
+    # The secret card: a nest reaches the host's NetworkManager, so no phase drives it.
+    "celestina/src/nm_secrets/",
     # Modules every surface or several phases use; no phase owns them alone.
     "celestina/src/island/",
     "celestina/src/pieces/",

@@ -46,10 +46,12 @@ const DEVICE_FAILED: u32 = 120;
 /// supplicant disconnected", which an access point dropping the link also
 /// causes, and asking for a password then would be wrong.
 const DEVICE_REASON_NO_SECRETS: u32 = 7;
-/// The longest a join is followed. NetworkManager settles an activation under
-/// its own timeouts (well under this); the bound only frees the thread when
-/// it never does.
-pub(super) const JOIN_TIMEOUT: Duration = Duration::from_secs(120);
+/// The longest a join is followed; the bound only frees the thread when
+/// NetworkManager never settles the activation. It outlasts several secret
+/// prompts of up to 120 s each: a follower that gave up while the shell's agent
+/// asked again would never save the new (volatile) profile once the join
+/// worked.
+pub(super) const JOIN_TIMEOUT: Duration = Duration::from_secs(600);
 /// How long a connection that ended as "device disconnected" waits for the
 /// device's `FAILED` to arrive, when its signal comes second.
 const DEVICE_GRACE: Duration = Duration::from_millis(500);

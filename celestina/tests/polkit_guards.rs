@@ -1152,6 +1152,8 @@ fn n25_every_exclusive_keyboard_opener_outside_the_prompt_checks_the_claim() {
             || relative.starts_with("src/keyring/")
             // The access card is the third prompt, with the same rule.
             || relative.starts_with("src/access/")
+            // The NetworkManager secret card is the fourth, with the same rule.
+            || relative.starts_with("src/nm_secrets/")
         {
             continue;
         }

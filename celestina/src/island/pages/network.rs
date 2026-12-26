@@ -6,12 +6,12 @@
 //!
 //! A click or Enter on a network row (Wi-Fi, wired or VPN) never sends a
 //! connectivity action: it opens the row's step ([`super::steps::opens`]).
-//! That is the password step for an unsaved passphrase network or one whose
-//! saved password failed, and the row's card for every other row; the card's
-//! buttons send the action. A row's trailing is its state word (a VPN's too:
-//! it has no switch). An unsaved enterprise or WEP network, or an unsaved
-//! wired one, has no button to offer: it opens nothing and says `En ajustes
-//! avanzados`. The row lines still carry an action, but only so the row is
+//! That is the password step for an unsaved passphrase network, or one whose
+//! saved password failed with no secret agent registered, and the row's card
+//! for every other row; the card's buttons send the action. A row's trailing
+//! is its state word (a VPN's too: it has no switch). An unsaved enterprise or
+//! WEP network, or an unsaved wired one, has no button to offer: it opens
+//! nothing and says `En ajustes avanzados`. The row lines still carry an action, but only so the row is
 //! live: it is the first button of the step, and [`action_for`] never
 //! returns it. [`action_for`] answers only for the switches, the scan
 //! control and the advanced-settings row; the hidden-network row opens its
@@ -105,8 +105,10 @@ pub(super) fn kind_word(row: &NetRow) -> &'static str {
 }
 
 /// Whether `row` takes a typed password before it can be joined: a
-/// passphrase network that is not saved, or whose saved password failed.
-/// `Some(true)` when the last attempt was refused for its password.
+/// passphrase network that is not saved, or whose saved password failed while
+/// the shell's secret agent is not registered (registered, NetworkManager
+/// asks the agent and the row joins plainly). `Some(true)` when the last
+/// attempt was refused for its password.
 pub(super) fn password_step(state: &ConnectivityState, row: &NetRow) -> Option<bool> {
     if row.kind() != NetKind::Wifi
         || row.security() != NetSecurity::Passphrase
@@ -116,7 +118,7 @@ pub(super) fn password_step(state: &ConnectivityState, row: &NetRow) -> Option<b
     }
     let status = state.net_status(row.id());
     // A row waiting for the system opens nothing.
-    if status == RowStatus::Pending {
+    if status == RowStatus::Pending || (row.known() && state.agent_asks()) {
         return None;
     }
     let failed = matches!(

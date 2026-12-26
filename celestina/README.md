@@ -190,6 +190,18 @@ in [the handover note](docs/handover.md).
   or keyring card. Nothing changes until the author installs
   `contrib/xdg-desktop-portal/celestina-shell.portal` and the `portals.conf`
   line (its head comment has the commands and the rollback).
+- The NetworkManager secrets duty (`duties.nm_secrets` in
+  `~/.config/celestina/shell.json`) is **off** unless the file says `on`, until
+  `VAL-CEL-I-072` passes; it fails closed
+  ([ADR 0033](docs/decisions/0033-networkmanager-secrets-are-asked-by-the-shells-agent.md)).
+  When it is on, the shell is NetworkManager's secret agent: it asks for a
+  Wi-Fi, WEP, 802.1X or VPN password, a SIM's PIN or another connection's
+  secret with the polkit card's look. It obeys only NetworkManager, stores
+  nothing, and asks nothing while the session is locked. A changed Wi-Fi password
+  updates the same profile, and the Network sheet no longer replaces it. A VPN
+  works when its plugin has an external-UI mode (OpenVPN does); for another,
+  use `nmcli --ask`. With `nm-applet` also running, NetworkManager asks
+  first the one that started last.
 - A window that stops answering the compositor (Melibea's `is_unresponsive`
   flag; a stock niri never sends it, so nothing shows) gets one persistent
   notice for its process, with `"Esperar"` and `"Forzar cierre"`. Forcing sends

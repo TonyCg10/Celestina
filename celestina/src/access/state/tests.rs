@@ -353,7 +353,9 @@ impl Fx {
     /// The pointer comes to `key` at `ms` and clicks it.
     fn click(&mut self, key: Key, ms: u64) -> InputOutcome {
         let at = self.centre(key, ms);
-        self.move_to(at, ms);
+        for x in [at.0 - 2.0, at.0 - 1.0, at.0] {
+            self.move_to((x, at.1), ms);
+        }
         self.press_release(at, ms, ms + 1)
     }
 
@@ -627,54 +629,194 @@ fn the_guard_never_grows_past_its_cap() {
 
 // ---- the pointer ------------------------------------------------------------------------------
 
-#[test]
-fn a_pointer_already_on_deny_must_leave_and_come_back() {
+/// The card with the pointer at rest on `key` since it mapped, after the
+/// guard.
+fn resting_on(key: Key) -> (Fx, (f32, f32)) {
     let mut fx = Fx::new();
     fx.open(1, camera(), 0);
     fx.commit(10);
-    let deny = fx.centre(view::deny_key(), 20);
-    fx.move_to(deny, 20);
+    let at = fx.centre(key, 20);
+    fx.move_to(at, 20);
     fx.enter(100);
     fx.tick(600);
-    let deny = fx.centre(view::deny_key(), 700);
-    fx.move_to(deny, 700);
-    fx.press_release(deny, 700, 701);
-    assert!(fx.replies().is_empty(), "a resting pointer does not deny");
-    assert!(fx.is_up());
-    fx.move_to((5.0, 5.0), 800);
-    fx.click(view::deny_key(), 900);
-    assert_eq!(fx.replies(), vec![(RequestId::for_test(1), denied())]);
+    // The answers are drawn off during the guard.
+    fx.lay_out_card(600);
+    (fx, at)
 }
 
 #[test]
-fn a_pointer_already_on_grant_must_leave_and_come_back() {
+fn a_pointer_at_rest_on_an_answer_must_move_first() {
+    for (key, reply) in [
+        (view::deny_key(), denied()),
+        (view::grant_key(), granted(None)),
+    ] {
+        let (mut fx, (x, y)) = resting_on(key);
+        fx.press_release((x, y), 700, 701);
+        assert!(fx.replies().is_empty(), "a resting pointer answers nothing");
+        assert!(fx.is_up());
+        // Moving on the button is enough; it need not leave.
+        fx.move_to((x + 1.0, y), 800);
+        fx.move_to((x + 2.0, y), 805);
+        fx.press_release((x + 2.0, y), 810, 811);
+        assert_eq!(fx.replies(), vec![(RequestId::for_test(1), reply)]);
+    }
+}
+
+#[test]
+fn a_motion_that_changes_no_place_is_no_movement() {
+    let (mut fx, at) = resting_on(view::grant_key());
+    // The same place told again, also after a leave: the compositor does it
+    // when a surface is configured.
+    fx.move_to(at, 700);
+    fx.pointer(InputEvent::PointerLeave, 710);
+    fx.move_to(at, 720);
+    fx.press_release(at, 730, 731);
+    assert!(fx.replies().is_empty());
+}
+
+#[test]
+fn a_card_that_moves_under_a_pointer_at_rest_is_no_movement() {
+    // One new place alone: the compositor's word, before anything explains it.
+    let (mut fx, (x, y)) = resting_on(view::grant_key());
+    fx.move_to((x + 1.0, y), 700);
+    fx.press_release((x + 1.0, y), 710, 711);
+    assert!(fx.replies().is_empty(), "one change");
+    // The outputs' layout changes between two of them.
+    fx.state.outputs_changed();
+    fx.move_to((x + 2.0, y), 720);
+    fx.move_to((x + 3.0, y), 730);
+    fx.press_release((x + 3.0, y), 740, 741);
+    assert!(fx.replies().is_empty(), "the outputs changed");
+    // The surface is laid out at another size between two of them.
+    let card = fx.card();
+    let (theme, now) = (Theme::dark(), fx.at(750));
+    let size = (SIZE.0 + 2.0, SIZE.1);
+    assert!(fx.state.lay_out(card, size, &theme, now, fake_measure));
+    fx.move_to((x + 4.0, y), 760);
+    fx.move_to((x + 5.0, y), 770);
+    fx.press_release((x + 5.0, y), 780, 781);
+    assert!(fx.replies().is_empty(), "the size changed");
+    // From there on the person's own movement counts.
+    fx.move_to((x + 4.0, y), 790);
+    fx.press_release((x + 4.0, y), 800, 801);
+    assert_eq!(fx.replies(), vec![(RequestId::for_test(1), granted(None))]);
+}
+
+#[test]
+fn a_press_before_the_keyboard_came_back_answers_nothing() {
+    let (mut fx, (x, y)) = resting_on(view::grant_key());
+    fx.move_to((x + 1.0, y), 700);
+    fx.move_to((x + 2.0, y), 710);
+    let x = x + 2.0;
+    let (button, serial) = (0x110, 900);
+    fx.pointer(
+        InputEvent::PointerPress {
+            x,
+            y,
+            button,
+            serial,
+        },
+        720,
+    );
+    fx.pointer(InputEvent::FocusLost, 730);
+    fx.enter(740);
+    fx.lay_out_card(1300);
+    fx.pointer(
+        InputEvent::PointerRelease {
+            x,
+            y,
+            button,
+            serial,
+        },
+        1310,
+    );
+    assert!(fx.replies().is_empty());
+}
+
+#[test]
+fn another_button_opens_no_click_begun_inside_the_guard() {
     let mut fx = Fx::new();
     fx.open(1, camera(), 0);
     fx.commit(10);
-    // The pointer rests on grant as the card maps.
-    let grant = fx.centre(view::grant_key(), 20);
-    fx.move_to(grant, 20);
     fx.enter(100);
-    fx.tick(600);
-    let grant = fx.centre(view::grant_key(), 700);
-    fx.move_to(grant, 700);
-    fx.press_release(grant, 700, 701);
-    assert!(fx.replies().is_empty(), "a resting pointer does not grant");
-    assert!(fx.is_up());
-    // Off the card (still on its surface), then back.
-    fx.move_to((5.0, 5.0), 800);
-    fx.click(view::grant_key(), 900);
-    assert_eq!(fx.replies(), vec![(RequestId::for_test(1), granted(None))]);
-    // Leaving the surface counts as leaving too.
+    let (x, y) = fx.centre(view::deny_key(), 200);
+    let press = |button| InputEvent::PointerPress {
+        x,
+        y,
+        button,
+        serial: 900,
+    };
+    fx.move_to((x, y), 200);
+    fx.pointer(press(0x110), 210);
+    fx.lay_out_card(600);
+    for step in [1.0, 2.0, 0.0] {
+        fx.move_to((x + step, y), 700);
+    }
+    fx.pointer(press(0x111), 710);
+    fx.pointer(
+        InputEvent::PointerRelease {
+            x,
+            y,
+            button: 0x110,
+            serial: 901,
+        },
+        720,
+    );
+    assert!(fx.replies().is_empty());
+}
+
+#[test]
+fn the_first_place_told_after_the_guard_is_no_movement() {
     let mut fx = Fx::new();
-    fx.open(1, camera(), 0);
-    fx.commit(10);
-    let grant = fx.centre(view::grant_key(), 20);
-    fx.move_to(grant, 20);
-    fx.enter(100);
-    fx.pointer(InputEvent::PointerLeave, 700);
-    fx.click(view::grant_key(), 800);
-    assert_eq!(fx.replies(), vec![(RequestId::for_test(1), granted(None))]);
+    fx.ready();
+    let at = fx.centre(view::grant_key(), 600);
+    fx.move_to(at, 700);
+    fx.press_release(at, 710, 711);
+    assert!(fx.replies().is_empty());
+}
+
+#[test]
+fn a_movement_counts_only_after_the_guard_and_before_the_press() {
+    // Inside the guard (it ends at 500).
+    let (mut fx, (x, y)) = {
+        let mut fx = Fx::new();
+        fx.open(1, camera(), 0);
+        fx.commit(10);
+        let at = fx.centre(view::grant_key(), 20);
+        fx.move_to(at, 20);
+        fx.enter(100);
+        (fx, at)
+    };
+    fx.move_to((x - 1.0, y), 300);
+    fx.move_to((x + 1.0, y), 310);
+    fx.lay_out_card(600);
+    fx.press_release((x + 1.0, y), 700, 701);
+    assert!(fx.replies().is_empty(), "moved inside the guard");
+    // Pressed at rest, moved with the button down.
+    let press = InputEvent::PointerPress {
+        x: x + 1.0,
+        y,
+        button: 0x110,
+        serial: 900,
+    };
+    fx.pointer(press, 800);
+    fx.move_to((x - 1.0, y), 810);
+    fx.move_to((x, y), 811);
+    let release = InputEvent::PointerRelease {
+        x,
+        y,
+        button: 0x110,
+        serial: 901,
+    };
+    fx.pointer(release, 820);
+    assert!(fx.replies().is_empty(), "moved after the press");
+    // Outside the card is not over it.
+    let (mut fx, at) = resting_on(view::grant_key());
+    fx.move_to((5.0, 5.0), 700);
+    fx.move_to((6.0, 5.0), 710);
+    fx.move_to((7.0, 5.0), 711);
+    fx.press_release(at, 720, 721);
+    assert!(fx.replies().is_empty(), "moved outside the card");
 }
 
 #[test]
@@ -903,4 +1045,36 @@ fn the_dumpable_window_is_open_only_while_a_card_is_up() {
         fx.replies().last(),
         Some(&(RequestId::for_test(3), Reply::Error))
     );
+}
+
+#[test]
+fn a_button_under_the_pointer_is_built_again() {
+    // The views read the highlight: without a new view a button never showed
+    // its hover nor its press, and the card looked dead.
+    let mut fx = Fx::new();
+    fx.ready();
+    let at = fx.centre(view::deny_key(), 600);
+    fx.lay_out_card(5000);
+    let gliding = |fx: &Fx, ms| {
+        let card = fx.state.active.as_ref().expect("a card");
+        card.surfaces[0].controls.is_animating(fx.at(ms))
+    };
+    assert!(!gliding(&fx, 5001), "at rest");
+    fx.move_to(at, 5010);
+    fx.lay_out_card(5010);
+    assert!(gliding(&fx, 5011), "hover");
+    fx.lay_out_card(9000);
+    fx.lay_out_card(9001);
+    let (x, y) = at;
+    fx.pointer(
+        InputEvent::PointerPress {
+            x,
+            y,
+            button: 0x110,
+            serial: 900,
+        },
+        9010,
+    );
+    fx.lay_out_card(9010);
+    assert!(gliding(&fx, 9011), "press");
 }

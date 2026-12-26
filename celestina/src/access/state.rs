@@ -31,7 +31,7 @@ use celestina_shell::access::{
     reply, Admission, Choice, Ending, Gate, Next, Reply, Request, REGRAB_GAP,
 };
 use celestina_shell::polkit::{Ending as ClockEnding, Moment, PromptClock, FOCUS_GUARD};
-use celestina_ui::{Key, UiEvent};
+use celestina_ui::{Key, UiEvent, BTN_LEFT};
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputId, OutputInfo,
     SurfaceId,
@@ -88,10 +88,15 @@ struct Card {
     /// the last press it dropped, at most [`GUARD_CAP`] after the keyboard
     /// came, so a person still typing in another window answers nothing.
     guard_until: Option<Instant>,
-    /// Whether the pointer is over the card.
-    pointer_in: bool,
-    /// When the pointer last came over the card.
-    pointer_at: Option<Instant>,
+    /// Where the pointer was last told to be.
+    pointer_seen: Option<(f32, f32)>,
+    /// When its place last changed over the card.
+    pointer_step: Option<Instant>,
+    /// When the pointer last moved over the card ([`Card::pointer_told`]).
+    pointer_moved: Option<Instant>,
+    /// Whether the pointer's last press came after it moved
+    /// ([`Card::pointer_fresh`]).
+    press_fresh: bool,
     /// Whether the pointer's last press came while the card took answers:
     /// a click acts on its release, and the press decides.
     press_open: bool,
@@ -136,6 +141,7 @@ impl Card {
     fn keyboard_came(&mut self, at: Instant) {
         self.keyboard_at = Some(at);
         self.guard_until = Some(at + FOCUS_GUARD);
+        self.drop_press();
     }
 
     /// A key was pressed inside the guard: it is dropped and the guard runs
@@ -146,25 +152,52 @@ impl Card {
         }
     }
 
-    /// Whether a click on an answer is the person's: the pointer came over
-    /// the card after the guard ended, so a pointer that rested on the button
-    /// as the card appeared must leave first.
+    /// Whether a click on an answer is the person's: the pointer moved over
+    /// the card after the guard ended, so one that rests on a button since the
+    /// card appeared answers nothing.
     fn pointer_fresh(&self) -> bool {
-        match (self.pointer_at, self.guard_until) {
-            (Some(pointer), Some(until)) => pointer >= until,
+        match (self.pointer_moved, self.guard_until) {
+            (Some(moved), Some(until)) => moved >= until,
             _ => false,
         }
     }
 
-    /// Whether `(x, y)` lies on the card. Before the card's first layout
-    /// the whole surface counts as the card, so a pointer resting there as
-    /// it maps is already over it.
+    /// The compositor said the pointer is at `at`. It also says so when
+    /// nothing moved: the surface maps, is configured again, or its output's
+    /// layout changed under a pointer at rest. So the first place told is no
+    /// movement, neither is the same place again, and one change alone may
+    /// still be the compositor's, told before the frame or the output event
+    /// that explains it: the second one in a row counts, from the first's time.
+    fn pointer_told(&mut self, at: (f32, f32), now: Instant) {
+        let moved = self.pointer_seen.is_some_and(|place| place != at);
+        self.pointer_seen = Some(at);
+        if moved && self.over_card(at.0, at.1) {
+            self.pointer_moved = self.pointer_step.replace(now);
+        }
+    }
+
+    /// The card's surface or the outputs changed: what the pointer did before
+    /// tells nothing about the places told from here on.
+    fn pointer_forget(&mut self) {
+        self.pointer_seen = None;
+        self.pointer_step = None;
+        self.pointer_moved = None;
+        self.press_fresh = false;
+    }
+
+    /// The keyboard came or left: a click that began before answers nothing.
+    fn drop_press(&mut self) {
+        self.press_open = false;
+        self.press_fresh = false;
+    }
+
+    /// Whether `(x, y)` lies on the card, once it is laid out.
     fn over_card(&self, x: f32, y: f32) -> bool {
         let Some(surface) = self.card() else {
             return false;
         };
         let Some(node) = surface.tree.node_by_key(view::card_key()) else {
-            return true;
+            return false;
         };
         let rect = surface.tree.rect(node);
         x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h
@@ -357,6 +390,7 @@ impl AccessState {
     /// An output appeared: a place a card can go, and a modal card that is up
     /// dims it too.
     pub fn output_added(&mut self, info: &OutputInfo, host: &mut dyn AccessHost) {
+        self.outputs_changed();
         match self.outputs.iter_mut().find(|known| known.id == info.id) {
             Some(known) => known.name.clone_from(&info.name),
             None => self.outputs.push(Known {
@@ -379,9 +413,18 @@ impl AccessState {
         }
     }
 
+    /// The outputs' layout changed: the card may have moved under a pointer at
+    /// rest.
+    pub fn outputs_changed(&mut self) {
+        if let Some(card) = self.active.as_mut() {
+            card.pointer_forget();
+        }
+    }
+
     /// An output went away, its surfaces with it. The card on it ends with an
     /// error; a dim on it is forgotten.
     pub fn output_removed(&mut self, id: OutputId, now: Instant) {
+        self.outputs_changed();
         self.outputs.retain(|known| known.id != id);
         let Some(card) = self.active.as_mut() else {
             return;
@@ -497,7 +540,7 @@ impl AccessState {
             self.port
                 .answer(card.id, reply(ending, &card.request.choices));
         }
-        self.gate.ended(ending, now);
+        self.gate.ended(ending.outcome(), now);
         if notice {
             self.notices.push(AccessNotice::Unshown);
         }
@@ -619,7 +662,7 @@ impl AccessState {
                 tracing::warn!(%err, "access: the card has no surface");
                 self.port
                     .answer(id, reply(Ending::Unshown, &request.choices));
-                self.gate.ended(Ending::Unshown, ctx.now);
+                self.gate.ended(Ending::Unshown.outcome(), ctx.now);
                 return;
             }
         };
@@ -645,8 +688,10 @@ impl AccessState {
             enter_serial: None,
             keyboard_at: None,
             guard_until: None,
-            pointer_in: false,
-            pointer_at: None,
+            pointer_seen: None,
+            pointer_step: None,
+            pointer_moved: None,
+            press_fresh: false,
             press_open: false,
             focus: Focus::Deny,
             drawn: None,
@@ -694,6 +739,7 @@ impl AccessState {
                 if let Some(card) = self.active.as_mut() {
                     card.clock.keyboard_left(moment);
                     card.enter_serial = None;
+                    card.drop_press();
                     card.mark_stale();
                 }
                 outcome.redraw = true;
@@ -786,32 +832,23 @@ impl AccessState {
         let Some(card) = self.active.as_mut() else {
             return Act::None;
         };
-        match ev {
-            InputEvent::PointerLeave => card.pointer_in = false,
-            InputEvent::PointerMotion { x, y }
-            | InputEvent::PointerPress { x, y, .. }
-            | InputEvent::PointerRelease { x, y, .. }
-            | InputEvent::Axis { x, y, .. } => {
-                let inside = card.over_card(*x, *y);
-                if inside && !card.pointer_in {
-                    card.pointer_at = Some(now);
-                }
-                card.pointer_in = inside;
-            }
-            _ => {}
+        if let InputEvent::PointerMotion { x, y } = ev {
+            card.pointer_told((*x, *y), now);
         }
         let Some(surface) = card.surfaces.first_mut() else {
             return Act::None;
         };
-        let before = surface.tree.highlight();
-        let events = surface.input.pointer(&mut surface.tree, ev, now);
-        outcome.redraw |= !events.is_empty() || surface.tree.highlight() != before;
+        let (events, redraw) = surface.pointer(ev, now);
+        outcome.redraw |= redraw;
         // Answering and choosing wait for the keyboard and the guard window,
         // as keys do; the click comes on the release, so the press must have
         // been inside the open window too.
         let accepts = card.clock.accepts_key(moment) && !card.guard(now);
-        if matches!(ev, InputEvent::PointerPress { .. }) {
+        // Only the button that clicks: another one must not open a click that
+        // began inside the guard.
+        if matches!(ev, InputEvent::PointerPress { button, .. } if *button == BTN_LEFT) {
             card.press_open = accepts;
+            card.press_fresh = card.pointer_fresh();
         }
         if !(accepts && card.press_open) {
             return Act::None;
@@ -821,12 +858,12 @@ impl AccessState {
             let UiEvent::Click(key) = event else {
                 continue;
             };
-            // Both answers are stored by xdp, so a pointer resting on either
-            // when the card appeared must leave and come back.
-            if key == view::deny_key() && card.pointer_fresh() {
+            // Both answers are stored by xdp, so a click on either counts only
+            // when the pointer moved before the press.
+            if key == view::deny_key() && card.press_fresh {
                 card.focus = Focus::Deny;
                 act = Act::End(Ending::Denied);
-            } else if key == view::grant_key() && card.pointer_fresh() {
+            } else if key == view::grant_key() && card.press_fresh {
                 card.focus = Focus::Grant;
                 act = Act::End(Ending::Granted);
             } else if let Some((index, change)) = card.choice_of(key) {
@@ -883,6 +920,9 @@ impl AccessState {
         if card.drawn != Some(drawn) {
             card.drawn = Some(drawn);
             card.mark_stale();
+        }
+        if index == 0 && card.surfaces[index].size != size {
+            card.pointer_forget();
         }
         let surf = &card.surfaces[index];
         let stale = surf.needs_view(size, theme);

@@ -66,6 +66,9 @@
 //! - [`access`] — the portal access dialog's requests: the app id and its
 //!   trusted name, the kind, the choices, the reply (only a person's answer
 //!   is a response) and the gate.
+//! - [`nm_secrets`] — the secrets NetworkManager asks for: the request's kind,
+//!   facts and fields, the errors and where each secret goes in the reply.
+//! - [`prompt_gate`] — how often a prompt a stranger can raise may show.
 //! - [`unresponsive`] — the notice for windows that stop answering, one per
 //!   process, and the judge of which process the shell may end.
 
@@ -91,11 +94,13 @@ pub mod launcher_search;
 pub mod lock;
 pub mod media;
 pub mod nightlight;
+pub mod nm_secrets;
 pub mod notifications;
 pub mod osd;
 pub mod phone;
 pub mod places;
 pub mod polkit;
+pub mod prompt_gate;
 pub mod session;
 pub mod session_restore;
 pub mod storage;

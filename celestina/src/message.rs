@@ -162,6 +162,20 @@ pub enum Message {
     /// destroy a surface nor map the next card; the app posts this to itself
     /// and finishes the work here.
     AccessSettle,
+    /// The NetworkManager secret agent's news (CEL-I-072): a request to show
+    /// or withdraw, where the agent stands. The request's text is
+    /// NetworkManager's, sanitised and bounded. `generation` names the
+    /// worker's launch: a switched-off worker's news is dropped.
+    NmAgent {
+        generation: u64,
+        event: Box<crate::providers::nm_agent::NmAgentEvent>,
+    },
+    /// Bring the `nm_secrets` duty to what the settings in force say: posted
+    /// once the shell has started, when the duty is on at start.
+    NmAgentApply,
+    /// A NetworkManager secret card ended during an input or frame call,
+    /// which can neither destroy a surface nor map the next card.
+    NmAgentSettle,
     /// The system monitor's reading, or `None` once when its counters can no
     /// longer be read.
     Sysmon(Option<crate::providers::sysmon::SysReading>),

@@ -17,6 +17,7 @@ pub mod niri_mode;
 pub mod niri_move;
 pub mod niri_shelf;
 pub mod niri_unresponsive;
+pub mod nm_agent;
 pub mod notifications;
 pub mod places;
 pub mod polkit;

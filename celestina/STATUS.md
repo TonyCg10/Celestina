@@ -169,4 +169,9 @@
   Bluetooth sheet, receives files into the downloads folder and refuses every
   ask while locked. Tested on a private bus with a fake obexd, never with a
   phone; `VAL-BT-1` pending; [evidence](../docs/evidence/2026-12-25-bt-1.md).
+- **CEL-I-072:** NetworkManager's secret agent: behind the `nm_secrets` duty,
+  off by default and fail-closed, the shell asks for network, VPN and SIM
+  secrets with the polkit card's look and stores none
+  ([ADR 0033](docs/decisions/0033-networkmanager-secrets-are-asked-by-the-shells-agent.md);
+  `VAL-CEL-I-072` pending; the author hides `nm-applet` after it).
 - **Blockers:** none.

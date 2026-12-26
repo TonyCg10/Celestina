@@ -503,6 +503,161 @@ pub const ACCESS_COOLDOWN_SUMMARY: &str = "Solicitudes de permiso en pausa";
 pub const ACCESS_COOLDOWN_BODY: &str =
     "Se cerraron varias sin respuesta. Vuelven a mostrarse dentro de un minuto.";
 
+// The NetworkManager secret card (CEL-I-072, spec §4.2–§4.7). A connection's
+// name, its user, a VPN plugin's field labels and the VPN server's message come
+// from outside, sanitised; every other word is the shell's.
+
+/// The title when a personal or WEP network asks ("The Wi-Fi network asks for
+/// its password").
+pub const NMS_TITLE_WIFI: &str = "La red Wi-Fi pide su contraseña";
+
+/// The title when an 802.1X network asks ("The network asks for your
+/// password").
+pub const NMS_TITLE_ENTERPRISE: &str = "La red pide tu contraseña";
+
+/// The title when a VPN asks ("The VPN asks for your details").
+pub const NMS_TITLE_VPN: &str = "La VPN pide tus datos";
+
+/// The title when a modem asks for its PIN ("Unlock the SIM").
+pub const NMS_TITLE_SIM: &str = "Desbloquear la SIM";
+
+/// The title of any other request ("A connection asks for a password").
+pub const NMS_TITLE_OTHER: &str = "Una conexión pide una contraseña";
+
+/// The label over a network's name ("Network").
+pub const NMS_FACT_NETWORK: &str = PAGE_NETWORK;
+
+/// The label over a network's security ("Security").
+pub const NMS_FACT_SECURITY: &str = STEP_DETAIL_SECURITY;
+
+/// The label over the 802.1X identity ("Identity").
+pub const NMS_FACT_IDENTITY: &str = "Identidad";
+
+/// The label over a VPN's name.
+pub const NMS_FACT_VPN: &str = NET_VPN;
+
+/// The label over a VPN's or a connection's type ("Type").
+pub const NMS_FACT_TYPE: &str = STEP_DETAIL_TYPE;
+
+/// The label over a VPN's user ("User").
+pub const NMS_FACT_USER: &str = "Usuario";
+
+/// The label over any other connection's name ("Connection").
+pub const NMS_FACT_CONNECTION: &str = "Conexión";
+
+/// The security of a `wpa-psk` network.
+pub const NMS_WPA2_PERSONAL: &str = "WPA2 Personal";
+
+/// The security of an `sae` network.
+pub const NMS_WPA3_PERSONAL: &str = "WPA3 Personal";
+
+/// The security of an 802.1X network ("WPA2 Enterprise ({method})").
+#[must_use]
+pub fn nms_wpa2_enterprise(method: &str) -> String {
+    format!("WPA2 Empresa ({method})")
+}
+
+/// The label over a password field ("Password").
+pub const NMS_FIELD_PASSWORD: &str = POLKIT_FIELD_NAME;
+
+/// The label over a WEP key's field ("WEP key").
+pub const NMS_FIELD_WEP: &str = "Clave WEP";
+
+/// The label over the field of an 802.1X private key's password ("Password of
+/// the private key").
+pub const NMS_FIELD_PRIVATE_KEY: &str = "Contraseña de la clave privada";
+
+/// The label over the SIM's PIN field.
+pub const NMS_FIELD_PIN: &str = "PIN";
+
+/// What the empty PIN field shows ("PIN of the SIM").
+pub const NMS_FIELD_PIN_PLACEHOLDER: &str = "PIN de la SIM";
+
+/// The SIM card's body ("After several failed attempts the SIM will ask for
+/// the PUK.").
+pub const NMS_BODY_SIM: &str = "Tras varios intentos fallidos la SIM pedirá el PUK.";
+
+/// The label over the VPN server's message ("What the server says").
+pub const NMS_QUOTE_LABEL: &str = "Lo que dice el servidor";
+
+/// The cancel button ("Cancel").
+pub const NMS_CANCEL: &str = POLKIT_CANCEL;
+
+/// The main button ("Connect").
+pub const NMS_CONNECT: &str = STEP_CONNECT;
+
+/// The main button of the SIM card ("Unlock").
+pub const NMS_UNLOCK: &str = KEYRING_UNLOCK;
+
+/// The line before the card has the keyboard ("Preparing…").
+pub const NMS_PREPARING: &str = ACCESS_PREPARING;
+
+/// The line after the secret was sent ("Connecting…").
+pub const NMS_CONNECTING: &str = NET_CONNECTING;
+
+/// The line after the PIN was sent ("Unlocking…").
+pub const NMS_UNLOCKING: &str = "Desbloqueando…";
+
+/// The error when the password just typed did not work ("Wrong password. Type
+/// it again.").
+pub const NMS_WRONG: &str = STEP_WRONG_SECRET;
+
+/// The error when the PIN just typed did not work ("Wrong PIN. Type it
+/// again.").
+pub const NMS_PIN_WRONG: &str = "PIN incorrecto. Escríbelo de nuevo.";
+
+/// The error of a first card whose stored password did not work ("The saved
+/// password did not work. Type it again.").
+pub const NMS_SAVED_FAILED: &str = "La contraseña guardada no funcionó. Escríbela de nuevo.";
+
+/// The error of a first card whose stored PIN did not work ("The saved PIN did
+/// not work. Type it again.").
+pub const NMS_PIN_SAVED_FAILED: &str = "El PIN guardado no funcionó. Escríbelo de nuevo.";
+
+/// The notice's summary when the lock ended or refused a request ("“{name}”
+/// did not connect").
+#[must_use]
+pub fn nms_locked_summary(name: &str) -> String {
+    format!("«{name}» no se conectó")
+}
+
+/// The notice's body when the lock ended or refused a request ("The password
+/// was cancelled when the session locked. Connect again from Network.").
+pub const NMS_LOCKED_BODY: &str =
+    "Se canceló la contraseña al bloquear la sesión. Conéctate de nuevo desde Red.";
+
+/// The notice's summary when a card could not be shown ("A password request
+/// could not be shown").
+pub const NMS_UNSHOWN_SUMMARY: &str = "No se pudo mostrar una petición de contraseña";
+
+/// The notice's body when a card could not be shown ("“{name}” did not
+/// connect.").
+#[must_use]
+pub fn nms_unshown_body(name: &str) -> String {
+    format!("«{name}» no se conectó.")
+}
+
+/// The notice's summary when requests are refused for a while ("Password
+/// requests paused").
+pub const NMS_COOLDOWN_SUMMARY: &str = "Peticiones de contraseña en pausa";
+
+/// The notice's body when requests are refused for a while ("Several were
+/// closed without an answer. They show again within a minute.").
+pub const NMS_COOLDOWN_BODY: &str =
+    "Se cerraron varias sin responder. Vuelven a mostrarse dentro de un minuto.";
+
+/// The notice's summary for a VPN the shell cannot ask about ("“{name}” needs
+/// another program").
+#[must_use]
+pub fn nms_unsupported_summary(name: &str) -> String {
+    format!("«{name}» necesita otro programa")
+}
+
+/// The notice's body for a VPN the shell cannot ask about ("This type of VPN
+/// cannot be asked from Celestina. Connect it with nmcli --ask.").
+pub const NMS_UNSUPPORTED_BODY: &str =
+    "Este tipo de VPN no se puede preguntar desde Celestina. Conéctala con nmcli --ask.";
+
 // The notice of a window that stopped answering (CEL-I-045).
 
 /// The summary of the notice of a window that stopped answering

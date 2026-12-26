@@ -7,6 +7,9 @@
 - **Amends:** [ADR 0018](0018-connectivity-reads-state-and-offers-a-closed-action-list.md):
   the closed action list of its second Decision bullet and the list of
   actions with no variant in its third.
+- **Amended by:** [ADR 0033](0033-networkmanager-secrets-are-asked-by-the-shells-agent.md):
+  decisions 1 and 8 and the first Alternative, while the shell's secret agent
+  is registered.
 - **Number:** written by the unit `CEL-I-024`; provisional until landing. If
   another unit lands a number first, the landing renumbers this file and its
   index row.

@@ -76,6 +76,9 @@ pub struct ConnectivityState {
     /// come yet: the failure that follows is the cancel's own, and its row
     /// shows no note. At most [`MAX_CANCELLED`], oldest first.
     cancelled: Vec<BtAddress>,
+    /// NetworkManager asks for secrets through the shell's own agent
+    /// (CEL-I-072). The app sets it; no worker publishes it.
+    agent_asks: bool,
 }
 
 /// How many cancelled pairings are remembered.
@@ -177,6 +180,18 @@ impl ConnectivityState {
             bluetooth: self.bluetooth().ready().copied(),
             profiles: self.profiles().ready().copied(),
         }
+    }
+
+    /// Whether the shell's secret agent is registered with NetworkManager:
+    /// a saved network's password is then asked by its card, not the sheet.
+    #[must_use]
+    pub fn agent_asks(&self) -> bool {
+        self.agent_asks
+    }
+
+    /// Sets [`ConnectivityState::agent_asks`]; whether it changed.
+    pub fn set_agent_asks(&mut self, asks: bool) -> bool {
+        std::mem::replace(&mut self.agent_asks, asks) != asks
     }
 
     /// Takes one worker event; whether anything a view reads changed.

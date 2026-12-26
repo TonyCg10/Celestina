@@ -47,5 +47,6 @@ Open questions belong to the
 | [0030](0030-menu-pictures-outlive-their-menu.md) | proposed | The last picture of each window outlives its menu and stands in at the next opening until the new one comes; amends 0027 on release |
 | [0031](0031-keyring-prompter.md) | proposed | The shell serves the keyring daemon's prompter behind the `keyring` duty, off by default; only the daemon's owner is obeyed (number provisional) |
 | [0032](0032-portal-access-dialog.md) | proposed | The shell serves the portal's access dialog behind the `access` duty, off by default; a request that cannot be shown is an error, never a stored no |
+| [0033](0033-networkmanager-secrets-are-asked-by-the-shells-agent.md) | proposed | The shell is NetworkManager's secret agent behind the `nm_secrets` duty, off by default; it stores nothing and the same profile is updated; amends 0029 |
 
 New records use the suite [decision template](../../../docs/templates/decision.md).

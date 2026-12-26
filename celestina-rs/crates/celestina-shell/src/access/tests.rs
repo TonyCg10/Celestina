@@ -5,7 +5,6 @@ use super::*;
 use std::cell::RefCell;
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 fn id(text: &str) -> AppId {
@@ -447,7 +446,7 @@ fn the_seventh_in_a_minute_is_refused() {
     let mut now = start;
     for _ in 0..MAX_SHOWN_PER_MINUTE {
         assert_eq!(gate.admit(now), Admission::Show);
-        gate.ended(Ending::Denied, now);
+        gate.ended(Ending::Denied.outcome(), now);
         now += GAP;
     }
     assert_eq!(gate.admit(now), Admission::Refuse { notice: false });
@@ -461,7 +460,7 @@ fn three_unanswered_start_a_cooldown_with_one_notice() {
     let mut now = start;
     for ending in [Ending::Unshown, Ending::Idle, Ending::Unshown] {
         assert_eq!(gate.admit(now), Admission::Show);
-        gate.ended(ending, now);
+        gate.ended(ending.outcome(), now);
         now += GAP;
     }
     assert_eq!(gate.admit(now), Admission::Refuse { notice: true });
@@ -486,7 +485,7 @@ fn an_answer_resets_the_count() {
         Ending::Idle,
     ] {
         assert_eq!(gate.admit(now), Admission::Show);
-        gate.ended(ending, now);
+        gate.ended(ending.outcome(), now);
         now += GAP;
     }
     assert_eq!(gate.admit(now), Admission::Show);
@@ -505,7 +504,7 @@ fn endings_that_are_not_the_cards_neither_count_nor_reset() {
         Ending::Unshown,
     ] {
         assert_eq!(gate.admit(now), Admission::Show);
-        gate.ended(ending, now);
+        gate.ended(ending.outcome(), now);
         now += GAP;
     }
     assert_eq!(gate.admit(now), Admission::Refuse { notice: true });
@@ -517,7 +516,7 @@ fn no_grab_within_three_seconds() {
     let mut gate = Gate::new();
     assert!(gate.may_grab(start));
     assert_eq!(gate.admit(start), Admission::Show);
-    gate.ended(Ending::Denied, start);
+    gate.ended(Ending::Denied.outcome(), start);
     let early = start + REGRAB_GAP - Duration::from_millis(1);
     assert!(!gate.may_grab(early));
     assert_eq!(gate.admit(early), Admission::Queue);
@@ -547,7 +546,7 @@ fn a_held_card_waits_and_follows() {
     assert_eq!(gate.admit(now), Admission::Show);
     gate.hold();
     assert_eq!(gate.next(now), Next::Show);
-    gate.ended(Ending::Granted, now);
+    gate.ended(Ending::Granted.outcome(), now);
     assert_eq!(gate.next(now + GAP), Next::Idle);
 }
 
@@ -557,13 +556,13 @@ fn waiting_requests_are_refused_once_the_cooldown_starts() {
     let mut now = Instant::now();
     for _ in 0..BACKOFF_ENDINGS - 1 {
         assert_eq!(gate.admit(now), Admission::Show);
-        gate.ended(Ending::Idle, now);
+        gate.ended(Ending::Idle.outcome(), now);
         now += GAP;
     }
     assert_eq!(gate.admit(now), Admission::Show);
     assert_eq!(gate.admit(now), Admission::Queue);
     assert_eq!(gate.admit(now), Admission::Queue);
-    gate.ended(Ending::Idle, now);
+    gate.ended(Ending::Idle.outcome(), now);
     assert_eq!(gate.next(now + GAP), Next::Refuse { notice: true });
     assert_eq!(gate.next(now + GAP), Next::Refuse { notice: false });
     assert_eq!(gate.next(now + GAP), Next::Idle);

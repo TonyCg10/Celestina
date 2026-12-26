@@ -102,7 +102,8 @@ pub(crate) struct Surf {
     pub(crate) id: SurfaceId,
     pub(crate) output: OutputId,
     pub(crate) tree: Tree,
-    pub(crate) input: Interaction,
+    /// Fed through [`Surf::pointer`] only, which also marks the view stale.
+    input: Interaction,
     pub(crate) size: (f32, f32),
     /// The view must be built again before the next layout.
     pub(crate) stale: bool,
@@ -132,6 +133,18 @@ impl Surf {
     /// Whether the surface needs a new view for `size` and `theme`.
     pub(crate) fn needs_view(&self, size: (f32, f32), theme: &Theme) -> bool {
         self.stale || self.size != size || &self.theme != theme
+    }
+
+    /// One pointer event on the surface: the clicks and whether a frame is due.
+    /// The buttons read the tree's highlight, so a change of it asks for a new
+    /// view.
+    pub(crate) fn pointer(&mut self, ev: &InputEvent, now: Instant) -> (Vec<UiEvent>, bool) {
+        let before = self.tree.highlight();
+        let events = self.input.pointer(&mut self.tree, ev, now);
+        let lit = self.tree.highlight() != before;
+        self.stale |= lit;
+        let redraw = lit || !events.is_empty();
+        (events, redraw)
     }
 
     /// Brings the tree to `theme`, applies `view` when one was built, and lays
@@ -991,12 +1004,8 @@ impl PolkitState {
         let Some(card) = active.surfaces.first_mut() else {
             return Act::None;
         };
-        let before = card.tree.highlight();
-        let events = card.input.pointer(&mut card.tree, ev, now);
-        // The buttons read the highlight: the card is built again for it.
-        let lit = card.tree.highlight() != before;
-        card.stale |= lit;
-        outcome.redraw |= !events.is_empty() || lit;
+        let (events, redraw) = card.pointer(ev, now);
+        outcome.redraw |= redraw;
         let mut act = Act::None;
         for event in events {
             let UiEvent::Click(key) = event else {

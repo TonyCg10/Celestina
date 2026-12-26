@@ -59,9 +59,10 @@ export CELESTINA_HOST_BUS
 # a duty (every run draws it). Runs 1 and 2 start with every duty off; the
 # wallpaper and energy runs replace the home with their own, and every run
 # keeps the dead system bus.
+# nm_secrets has no phase: a nest reaches the host's system bus and would register with the real NetworkManager.
 duties() {
     d_out=
-    for d_name in access bubbles caffeine clipboard idle keyring lock media nightlight osd phone polkit storage wallpaper; do
+    for d_name in access bubbles caffeine clipboard idle keyring lock media nightlight nm_secrets osd phone polkit storage wallpaper; do
         d_state=off
         case " $* " in
             *" $d_name "*) d_state=on ;;

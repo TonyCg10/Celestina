@@ -144,8 +144,12 @@ quote). Host appends `ACCESS_BODY_HOST_SUFFIX` after a space. Notice app name: `
   2 s → `Unshown`). Initial focus `"No permitir"`. Tab/Shift+Tab cycle choices → No permitir →
   Permitir. Enter and Space act on the focused control only. Escape = deny. No key grants without
   focus on `"Permitir"`.
-- Pointer: a click on `"Permitir"` or `"No permitir"` counts only when the pointer came over the
-  card after the guard ended, and press and release are both on the button. `"Permitir"` is drawn disabled during
+- Pointer: a click on `"Permitir"` or `"No permitir"` counts only when the pointer moved over the
+  card after the guard ended and before the press, and press and release are both on the button. A
+  pointer already on the card needs no exit: moving on it, two changes of place, is enough (the author's decision of
+  2026-12-26, in CEL-I-072; until then it had to leave and come back). A motion event without a change
+  of place, the first place told, and one change alone are no movement; a change of the outputs or of
+  the card's size starts the count again. A press before the keyboard left or came back answers nothing. `"Permitir"` is drawn disabled during
   the guard. A click outside the card does nothing.
 - Residual (recorded in the decision): an unsandboxed client with `zwlr_virtual_pointer_v1` or
   `zwp_virtual_keyboard_v1` can still act on the card, as on polkit's; restricted clients cannot (F8).

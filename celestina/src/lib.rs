@@ -27,6 +27,7 @@ pub mod lock;
 pub mod media;
 pub mod message;
 pub mod metrics;
+pub mod nm_secrets;
 pub mod notifications;
 pub mod osd;
 pub mod overview;

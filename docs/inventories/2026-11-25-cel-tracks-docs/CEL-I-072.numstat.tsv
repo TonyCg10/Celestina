@@ -1,0 +1,129 @@
+# CEL-I-072 exact change inventory
+
+Base revision	a581d5d568ab7cfd07eee293f5da6a04817cc59d
+Pathspec	celestina-rs/crates/celestina-settings/src/shell_file.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/access.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/access/tests.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/nm_secrets.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/nm_secrets/tests.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/prompt_gate.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/nm/join.rs
+Pathspec	celestina/AGENTS.md
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/decisions/0029-connectivity-secrets-travel-beside-the-action.md
+Pathspec	celestina/docs/decisions/0032-portal-access-dialog.md
+Pathspec	celestina/docs/decisions/0033-networkmanager-secrets-are-asked-by-the-shells-agent.md
+Pathspec	celestina/docs/decisions/README.md
+Pathspec	celestina/scripts/lock-rehearsal.sh
+Pathspec	celestina/scripts/smoke/common.sh
+Pathspec	celestina/scripts/smoke/cutover.sh
+Pathspec	celestina/scripts/wallpaper-backdrop-probe.sh
+Pathspec	celestina/src/access/state.rs
+Pathspec	celestina/src/access/state/tests.rs
+Pathspec	celestina/src/access/view.rs
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/connectivity/state.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/pages/network.rs
+Pathspec	celestina/src/island/tests/network_steps.rs
+Pathspec	celestina/src/keyring/state.rs
+Pathspec	celestina/src/lib.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/nm_secrets/duty.rs
+Pathspec	celestina/src/nm_secrets/duty/tests.rs
+Pathspec	celestina/src/nm_secrets/mod.rs
+Pathspec	celestina/src/nm_secrets/state.rs
+Pathspec	celestina/src/nm_secrets/state/tests.rs
+Pathspec	celestina/src/nm_secrets/view.rs
+Pathspec	celestina/src/nm_secrets/view/tests.rs
+Pathspec	celestina/src/polkit/state.rs
+Pathspec	celestina/src/providers/mod.rs
+Pathspec	celestina/src/providers/nm_agent/bus.rs
+Pathspec	celestina/src/providers/nm_agent/fixtures/openvpn-external-ui-challenge.ini
+Pathspec	celestina/src/providers/nm_agent/fixtures/openvpn-external-ui-nothing.ini
+Pathspec	celestina/src/providers/nm_agent/fixtures/openvpn-external-ui.ini
+Pathspec	celestina/src/providers/nm_agent/mod.rs
+Pathspec	celestina/src/providers/nm_agent/reply.rs
+Pathspec	celestina/src/providers/nm_agent/tests.rs
+Pathspec	celestina/src/providers/nm_agent/vpn.rs
+Pathspec	celestina/src/test_support.rs
+Pathspec	celestina/tests/nm_secret_guard.rs
+Pathspec	celestina/tests/nm_secret_guards.rs
+Pathspec	celestina/tests/polkit_guards.rs
+Pathspec	docs/evidence/2026-12-25-cel-i-072-nm-secrets.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-I-072.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Pathspec	docs/superpowers/specs/2026-12-25-celestina-nm-secrets-design.md
+Pathspec	docs/superpowers/specs/2026-12-25-celestina-portal-access-design.md
+Pathspec	scripts/landing-tiers.toml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+45	0	57234b984c7a6b3074d6b4c4c6be60ca43717b51d62e39d90d2adbd367b4d2cd	celestina-rs/crates/celestina-settings/src/shell_file.rs
+32	177	63d3567b348c765b81947d2cdbb281923b7a447b36b550c5d16f50e9fef5e9c6	celestina-rs/crates/celestina-shell/src/access.rs
+8	9	5bf8ab0c537ea13ae53d4ed2d77f98f3ea976c99cb088111f4ae21f61cdc38bb	celestina-rs/crates/celestina-shell/src/access/tests.rs
+5	0	be676cac27594f91f6e32a9770f30c9a6796152caad01804259be2d60955d27a	celestina-rs/crates/celestina-shell/src/lib.rs
+735	0	174cee793bd93e5ef52c0c1f1f2706db389fda5b34031087fb9116370cdf4992	celestina-rs/crates/celestina-shell/src/nm_secrets.rs
+759	0	69ff3dbbe24de276d55a8e15f93c6b65738991ef0b5cc378293bbeb903c46bf5	celestina-rs/crates/celestina-shell/src/nm_secrets/tests.rs
+201	0	a86cd795b975773d8c2338e2ba08bd51d166be74083d2c27feb3cb6569815112	celestina-rs/crates/celestina-shell/src/prompt_gate.rs
+6	4	3505fbaf3eddddb29e9c0afddac39e9d38d1e7f2fe7202700420a2a1e65589d5	celestina-rs/crates/cuprita-core/src/nm/join.rs
+4	4	653cca1aa982268a90fd05d545583e8549e0a8f6321cb5c2b5821dcaace54fbf	celestina/AGENTS.md
+12	0	3f991159dc68a2289514a4481e0c4f4f995dac45fc83e1c1793b703e7df506a8	celestina/README.md
+5	0	128ba0787dfc1a462d0d750e72962523a1452f51e937eae961684e4993ed4d81	celestina/STATUS.md
+31	3	3303c823056153be9b4ae998b9cf0e7ad1d82a056047cc0273946093c2346c36	celestina/VALIDATION.md
+3	0	403aaebb78173bef7f5fab4c557ce177d02f977b90d10d1b28028fd1b157c1f1	celestina/docs/decisions/0029-connectivity-secrets-travel-beside-the-action.md
+16	4	5b90e4f6741d72033e11d2dbace4497fc23743add2316b0f73016404215fb1a0	celestina/docs/decisions/0032-portal-access-dialog.md
+108	0	230a982a29e4ef862597b970620f9cf0e80125b246f9b749879b60ff8ba25334	celestina/docs/decisions/0033-networkmanager-secrets-are-asked-by-the-shells-agent.md
+1	0	d286a2c25104ec197db650e5028fa871dee54f1512f9685c9eb65e7acbde6352	celestina/docs/decisions/README.md
+3	3	267efd80e84908f3c31705ea999cc6bc0ebcfe97cb625b8b52cd70f75aa3666d	celestina/scripts/lock-rehearsal.sh
+2	1	029e9188b0bf5b944356c2ccbec2b1f4d04582e582e615c8b545dad36e359896	celestina/scripts/smoke/common.sh
+1	1	c0a172138f6e275199992c2a2ec9471552428adb7f7801e2dd7eda380d1a068a	celestina/scripts/smoke/cutover.sh
+1	1	74ff0c0e5a7157e5880a67888193be432c7e3d3887df0cd042ea3748ac96a46e	celestina/scripts/wallpaper-backdrop-probe.sh
+79	39	37e2465a1e8728b6edd7228299bb58e90c63468599b0d52ae91ac9a0cc6cd9a1	celestina/src/access/state.rs
+210	36	1f7143367db7d54519b4d8fed088407c09592b259ef07dcc19c0b564fb3c22fc	celestina/src/access/state/tests.rs
+24	13	72f8399ecdaace5bcac5f4ee539c003c63fe63931a6dfc7b556e6be918b34964	celestina/src/access/view.rs
+326	24	69dd03e75e700132b9485e902326721d345c573b64be81dd43ef5728f1614be7	celestina/src/app.rs
+15	0	757a761290ee95274c19bfbea92c2a476d2ca55e0adfb9c72b73c8e44a9a51cb	celestina/src/connectivity/state.rs
+155	0	e533f4afa73ee9ea743066e081bc63a3986470549bc0efe8a98c42267afdee09	celestina/src/copy.rs
+2	1	5b3e9727406cec303250c78ecdbe3cefb12946727958923feec0a9b3ba50ed2e	celestina/src/island/page_sheets.rs
+11	9	a979ee04c1303b0c314bcb62b992fd66f325e21598203b1f58c6dc48f4d07be8	celestina/src/island/pages/network.rs
+65	0	a7078e3148b8acf49d70eeee048c4403e24064c339b848b581471a4b24314c5e	celestina/src/island/tests/network_steps.rs
+4	4	3b26aa4290903ed2f3e0b7e8f7b1ec178e70919904ce1b11c96c29a137573a2d	celestina/src/keyring/state.rs
+1	0	fe539a5ddec0b840cc23a8e045ec56e8d8bf79fe7d3971984ca34731fe4c5c09	celestina/src/lib.rs
+15	0	c6248e64ab38aa6558c97d8621ed3b3c53e2c9baf13c35d351610404fa189c54	celestina/src/main.rs
+14	0	b9395bdbe2486cfa6810818b7164b589f5135dcb246c591306b8ea347586d34d	celestina/src/message.rs
+354	0	28a6ac85f10e52f8760f24bf6e53170597a603060cd648f6fa7b309ebbbdc53d	celestina/src/nm_secrets/duty.rs
+248	0	46984e45483f6c9551d9a0087decc6fa7e61e5a5c89627f973550bd56d0e936c	celestina/src/nm_secrets/duty/tests.rs
+186	0	1514c574e6d12361a6ec217f6b18fe2946533f123542898a4a89c16c4f0de05c	celestina/src/nm_secrets/mod.rs
+1097	0	c9f25e45e97cc4ceee98708834bb91c8f6db49910e18e0309397e7964e9e3677	celestina/src/nm_secrets/state.rs
+1115	0	ef95b81110803e620cdf96747bd8af3da3c2b7e75adf819d1c3b35b541d8bbae	celestina/src/nm_secrets/state/tests.rs
+451	0	19d64ac76900c34aaaa15db97d6a2bfad0ae8eaa49b236f2420781b9bd0e5af9	celestina/src/nm_secrets/view.rs
+343	0	f321e5d876438078dec7e8f9f65b17eb0e96f36e1774d86c98344b05287c119e	celestina/src/nm_secrets/view/tests.rs
+16	7	790b11fc05ea537e58d21f59e99a981489cf028c3edbc4de6e9dc2118707d8aa	celestina/src/polkit/state.rs
+1	0	4684453701f3144d002894e934886a842622f8f0f731fbe7469ac7a54d9e4633	celestina/src/providers/mod.rs
+1044	0	1f096aed904af827b1982a25275e0fb21e5064c43a4a97f2f523c685388fde2d	celestina/src/providers/nm_agent/bus.rs
+32	0	cb94f0639278535c7b6ec2e4d0e822fea446d7df0d45fdcf1f920cfc8696d957	celestina/src/providers/nm_agent/fixtures/openvpn-external-ui-challenge.ini
+9	0	e1b2cda79bd245346e3ef9074d3e572384605d7223a5a164508c513c4befe484	celestina/src/providers/nm_agent/fixtures/openvpn-external-ui-nothing.ini
+32	0	21284c8f9b548cbf7d3f0f8b8bc9283ca31baf0c05ac67874de36cb1f204e87d	celestina/src/providers/nm_agent/fixtures/openvpn-external-ui.ini
+340	0	ed6727be6dd04079cf857b72f7cb8889c22bbe42578da05e4f7e0e085de2cbaa	celestina/src/providers/nm_agent/mod.rs
+80	0	a713be403a671893a9d04b1cdb2af90ca338d58a4311388e689163eb0c9e9b5b	celestina/src/providers/nm_agent/reply.rs
+1182	0	ca84dbb8010f6b0a5f4a56858fa079e115264dcb9636610e641a277bd3f4d1fa	celestina/src/providers/nm_agent/tests.rs
+433	0	6782ad3fcd326776dba27016e2363a8e0c7c5dd32a2359b039e3d0baeed6c821	celestina/src/providers/nm_agent/vpn.rs
+1	0	659642e7f605a39a30a9f135b5baff06d7e8c15204b13167abcbb4013005add9	celestina/src/test_support.rs
+183	0	63dc2451c9bcb02f4be384cfaa1e32c407fd631c22d61ea2dc1047bcb22a5d47	celestina/tests/nm_secret_guard.rs
+329	0	1ea6693332346fc1a050c55f7d78575abdc4a3bda90884238e9915c201e18950	celestina/tests/nm_secret_guards.rs
+2	0	28ce05ef8321c9c7a2d54d1eecd02e7f46da163dc601603ca00857c92443193c	celestina/tests/polkit_guards.rs
+91	0	2670b2898a7395d2bda61917bacb91292e1d21308386ed46140872a240e3657d	docs/evidence/2026-12-25-cel-i-072-nm-secrets.md
+129	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-I-072.numstat.tsv
+1	0	8affd3ce3087498ef790fc8093130c998ceba4ded345ddd56b64c4d2bd1688ec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+9	4	96c2cb60f3d7eedceee18370891a6679a03689954415cc1cf1b4548b0179b6c5	docs/standards/verification.md
+2	2	8ccdb2b3dde872cca4a91d19d3a9b449c4f9477f9ede57f93b328a9a8797c5b8	docs/superpowers/specs/2026-12-25-celestina-nm-secrets-design.md
+6	2	136b2597d61e3837a780410fb15babc08b76ca181d0615fc3f931e5812f05d58	docs/superpowers/specs/2026-12-25-celestina-portal-access-design.md
+14	0	4f81310aaa1f37ec198196caa1be57ab54e773f2007dbf2e0922dca8858c3a27	scripts/landing-tiers.toml
