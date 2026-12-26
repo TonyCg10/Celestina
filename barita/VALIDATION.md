@@ -142,3 +142,44 @@ Rows are run after the author lands `BAR-1`.
 - **Pass condition:** the first gives the notice that nothing changed and the unit is as before; in the second, the answer of the password window still ends in a notice, and the journal holds only what really happened
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-14 — The scan tab and a quick scan
+
+- **Status:** pending
+- **Related implementation:** `BAR-4`, plan
+  `docs/superpowers/plans/2026-12-25-barita-antivirus-plan.md`
+- **Requires:** the landed `barita` deployed, Calisto 0.8 installed and `calisto-session` restarted, `clamav` installed with signatures
+- **Procedure:** open Antivirus; open the list of what the quick scan reads (the arrow beside Examinar); press Examinar, and stop a second one with Detener; make the window as small as it goes
+- **Pass condition:** the page matches the approved preview of 2026-12-24 (`CODIGO/docs/planes/2026-12-24-calisto-f8-preview-artefactos/`); the running card moves and ends as a row of the history; the stopped one says so; no text is cut and the side list shows every page
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-15 — A detection reaches the quarantine
+
+- **Status:** pending
+- **Related implementation:** `BAR-4`
+- **Requires:** as VAL-BAR-14, and the shell restarted after the landing
+- **Procedure:** save the EICAR test file (harmless, from eicar.org) in `~/Descargas`; press Ver on the notice, once with Barita closed and once with it open on another page
+- **Pass condition:** the file leaves `~/Descargas`; the notice names it; Barita opens on Cuarentena with the file listed, marked as a test file; Resumen has its row and the side list its number
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-16 — Give a file back, undo, and drop the exemption
+
+- **Status:** pending
+- **Related implementation:** `BAR-4`
+- **Requires:** VAL-BAR-15 done
+- **Procedure:** press the button that gives the file back and confirm with the switch on; press Deshacer; give it back again; remove the exemption from its list; then repeat with the switch off, and once with another file of the same name in `~/Descargas`
+- **Pass condition:** the dialog shows where the file goes; it returns with the same bytes and no new notice while exempt; Deshacer takes it back to quarantine; without the exemption it is caught again; the other file is never overwritten and the dialog warns that this one comes back under another name
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-17 — Add and remove a watched folder
+
+- **Status:** pending
+- **Related implementation:** `BAR-4`
+- **Requires:** as VAL-BAR-14
+- **Procedure:** press the button that adds a folder, choose a folder in the system's dialog, then remove it with its ×; undo each from its notice
+- **Pass condition:** the folder appears with its count and disappears; each undo puts the list back; `calisto` agrees
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

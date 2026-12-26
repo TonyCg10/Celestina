@@ -55,6 +55,8 @@ pub enum Ask {
         multiple: bool,
         filter: Option<FileFilter>,
     },
+    /// One folder instead of files: `OpenFile` with `directory`.
+    OpenFolder,
     Save {
         current_name: String,
         folder: Option<PathBuf>,
@@ -165,6 +167,10 @@ fn options<'a>(ask: &'a Ask, token: &'a str) -> HashMap<&'static str, Value<'a>>
                 options.insert("current_filter", Value::from(filter.wire()));
             }
         }
+        Ask::OpenFolder => {
+            options.insert("multiple", Value::from(false));
+            options.insert("directory", Value::from(true));
+        }
         Ask::Save {
             current_name,
             folder,
@@ -208,7 +214,7 @@ async fn request(
     let mut responses = MessageStream::for_match_rule(rule, conn, None).await?;
 
     let method = match ask {
-        Ask::Open { .. } => "OpenFile",
+        Ask::Open { .. } | Ask::OpenFolder => "OpenFile",
         Ask::Save { .. } => "SaveFile",
     };
     // The title stays empty: this crate holds no product copy.

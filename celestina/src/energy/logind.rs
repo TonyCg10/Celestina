@@ -272,6 +272,8 @@ enum Request {
     Suspend(LockedProof),
     /// The session lock's hint for other apps (threat model D4).
     Hint(bool),
+    /// The session's `IdleHint` for Calisto's daily scan.
+    IdleHint(bool),
 }
 
 /// The way into the worker: queues a request, never waits for it.
@@ -324,6 +326,17 @@ impl LogindHandle {
     /// [`RequestError`] when the queue is full or the worker has stopped.
     pub fn locked_hint(&self, locked: bool) -> Result<(), RequestError> {
         self.send(Request::Hint(locked))
+    }
+
+    /// Asks for this session's `IdleHint` to be set (`true`) or cleared.
+    /// Nothing is published for it. One still queued when the worker is told
+    /// to stop is sent first, so leaving idle is never lost.
+    ///
+    /// # Errors
+    ///
+    /// [`RequestError`] when the queue is full or the worker has stopped.
+    pub fn idle_hint(&self, idle: bool) -> Result<(), RequestError> {
+        self.send(Request::IdleHint(idle))
     }
 
     fn send(&self, request: Request) -> Result<(), RequestError> {
@@ -379,11 +392,20 @@ fn run(
                 logind.locked_hint(locked);
                 continue;
             }
+            Ok(Request::IdleHint(idle)) => {
+                logind.session_hint("SetIdleHint", idle);
+                continue;
+            }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
         };
         if !publish(event) {
             break;
+        }
+    }
+    for request in queue.try_iter() {
+        if let Request::IdleHint(idle) = request {
+            logind.session_hint("SetIdleHint", idle);
         }
     }
     if logind.inhibitor.is_some() {
@@ -531,28 +553,33 @@ impl Logind {
     /// lets a session's owner set it without asking anyone. A failure is
     /// only logged.
     fn locked_hint(&mut self, locked: bool) {
-        const METHOD: &str = "SetLockedHint";
+        self.session_hint("SetLockedHint", locked);
+    }
+
+    /// `method` (`SetLockedHint` or `SetIdleHint`) on `session/auto` with
+    /// `value`. A failure is only logged and a broken connection dropped.
+    fn session_hint(&mut self, method: &'static str, value: bool) {
         let reply = self.connection().and_then(|connection| {
             connection
                 .call_method(
                     Some(LOGIND_NAME),
                     SESSION_AUTO_PATH,
                     Some(SESSION_INTERFACE),
-                    METHOD,
-                    &(locked,),
+                    method,
+                    &(value,),
                 )
                 .map_err(|source| LogindError::Call {
-                    method: METHOD,
+                    method,
                     source: Box::new(source),
                 })
         });
         match reply {
-            Ok(_) => tracing::info!(locked, "logind: locked hint set"),
+            Ok(_) => tracing::info!(value, method, "logind: session hint set"),
             Err(err) => {
                 if err.connection_broken() {
                     self.connection = None;
                 }
-                tracing::warn!(error = %crate::error_chain(&err), locked, "logind: the locked hint was not set");
+                tracing::warn!(error = %crate::error_chain(&err), value, method, "logind: the session hint was not set");
             }
         }
     }
@@ -750,6 +777,13 @@ mod tests {
                 .expect("calls lock")
                 .push(format!("SetLockedHint {locked}"));
         }
+
+        fn set_idle_hint(&self, idle: bool) {
+            self.calls
+                .lock()
+                .expect("calls lock")
+                .push(format!("SetIdleHint {idle}"));
+        }
     }
 
     /// How the fake answers.
@@ -943,6 +977,38 @@ mod tests {
                 inhibit_call()
             ]
         );
+    }
+
+    #[test]
+    fn idle_hint_is_set_on_the_own_session_and_publishes_nothing() {
+        let Some(fixture) = Fixture::start("idle-hint", YES, false) else {
+            return;
+        };
+        fixture.handle().idle_hint(true).expect("queued");
+        fixture.handle().idle_hint(false).expect("queued");
+        fixture.handle().caffeine(true).expect("queued");
+        assert_eq!(fixture.next(), LogindEvent::Caffeine(Caffeine::Held));
+        assert_eq!(
+            fixture.calls(),
+            [
+                "SetIdleHint true".to_owned(),
+                "SetIdleHint false".to_owned(),
+                inhibit_call()
+            ]
+        );
+    }
+
+    #[test]
+    fn idle_hint_without_logind_blocks_nothing() {
+        let Some(fixture) = Fixture::start("idle-hint-absent", None, false) else {
+            return;
+        };
+        fixture.handle().idle_hint(true).expect("queued");
+        fixture.handle().caffeine(true).expect("queued");
+        assert!(matches!(
+            fixture.next(),
+            LogindEvent::Caffeine(Caffeine::Unavailable(_))
+        ));
     }
 
     #[test]

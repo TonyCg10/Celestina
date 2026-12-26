@@ -800,7 +800,7 @@ fn an_unstarted_unit_says_it_is_already_stopped_and_sends_no_stop() {
 fn a_denied_answer_is_a_notice_that_nothing_changed() {
     let (env, fake) = steered();
     let mut svc = asked(Op::Disable, AVAHI, &env);
-    fake.set_unit_outcome(Some((ResultStatus::Denied, None)));
+    fake.set_outcome(Some((ResultStatus::Denied, None)));
     let (_, outcome) = drive(&mut svc, &env, &click(dialog::ok_key()));
     assert_eq!(
         outcome,
@@ -818,7 +818,7 @@ fn a_denied_answer_is_a_notice_that_nothing_changed() {
 fn no_agent_offers_the_command_to_copy() {
     let (env, fake) = steered();
     let mut svc = asked(Op::Disable, AVAHI, &env);
-    fake.set_unit_outcome(Some((ResultStatus::NoAgent, None)));
+    fake.set_outcome(Some((ResultStatus::NoAgent, None)));
     let (_, outcome) = drive(&mut svc, &env, &click(dialog::ok_key()));
     assert_eq!(outcome, Outcome::Quiet);
     let command = "calisto services disable avahi-daemon.service --now";
@@ -836,7 +836,7 @@ fn no_agent_offers_the_command_to_copy() {
 fn a_failed_change_says_failed_with_the_reason() {
     let (env, fake) = steered();
     let mut svc = asked(Op::Mask, AVAHI, &env);
-    fake.set_unit_outcome(Some((ResultStatus::Failed, Some(Reason::Bus))));
+    fake.set_outcome(Some((ResultStatus::Failed, Some(Reason::Bus))));
     let (_, outcome) = drive(&mut svc, &env, &click(dialog::ok_key()));
     assert_eq!(outcome, Outcome::Quiet);
     let (_, found) = dialog_view(&svc, &env, WIDE);
@@ -853,7 +853,7 @@ fn a_failed_change_says_failed_with_the_reason() {
 fn a_refused_real_call_opens_the_failure_dialog_with_the_reason() {
     let (env, fake) = steered();
     let mut svc = asked(Op::Disable, AVAHI, &env);
-    fake.set_unit_outcome(Some((ResultStatus::Refused, Some(Reason::InvalidTarget))));
+    fake.set_outcome(Some((ResultStatus::Refused, Some(Reason::InvalidTarget))));
     drive(&mut svc, &env, &click(dialog::ok_key()));
     let (_, found) = dialog_view(&svc, &env, WIDE);
     assert_has(&found, "Calisto no acepta ese cambio.");
@@ -864,7 +864,7 @@ fn a_refused_real_call_opens_the_failure_dialog_with_the_reason() {
 fn an_answer_that_already_holds_is_a_notice_of_no_change() {
     let (env, fake) = steered();
     let mut svc = asked(Op::Disable, AVAHI, &env);
-    fake.set_unit_outcome(Some((ResultStatus::Already, None)));
+    fake.set_outcome(Some((ResultStatus::Already, None)));
     let (_, outcome) = drive(&mut svc, &env, &click(dialog::ok_key()));
     assert_eq!(
         outcome,
@@ -878,7 +878,7 @@ fn an_undo_after_a_change_by_someone_else_gives_the_commands_by_hand_and_writes_
     disable_avahi(&env);
     let before = source::journal(&env.source.area(Area::Journal)).len();
     let mut svc = on(AVAHI);
-    fake.set_unit_outcome(Some((ResultStatus::Refused, Some(Reason::ChangedSince))));
+    fake.set_outcome(Some((ResultStatus::Refused, Some(Reason::ChangedSince))));
     let (_, outcome) = drive(&mut svc, &env, &click(Services::undo_key()));
     assert_eq!(outcome, Outcome::Quiet);
     let (_, found) = dialog_view(&svc, &env, WIDE);

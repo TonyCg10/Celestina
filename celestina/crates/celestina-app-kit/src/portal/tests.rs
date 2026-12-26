@@ -304,3 +304,17 @@ fn an_open_filter_is_sent_as_filters_and_current_filter() {
     };
     assert!(!super::options(&plain, "t").contains_key("filters"));
 }
+
+#[test]
+fn a_folder_is_asked_as_one_directory() {
+    let sent = super::options(&Ask::OpenFolder, "t");
+    assert_eq!(
+        bool::try_from(sent["directory"].try_clone().unwrap()),
+        Ok(true)
+    );
+    assert_eq!(
+        bool::try_from(sent["multiple"].try_clone().unwrap()),
+        Ok(false)
+    );
+    assert!(!sent.contains_key("filters"));
+}

@@ -323,6 +323,17 @@ impl Zone {
         crate::copy::date(day, month)
     }
 
+    /// The local calendar day of `at`, counted from 1970-01-01: what "today" and "N days ago" compare.
+    pub fn local_day(&self, at: i64) -> i64 {
+        (at + i64::from(self.offset_at(at))).div_euclid(86_400)
+    }
+
+    /// The time of day of `at`, `16:20`.
+    pub fn time(&self, at: i64) -> String {
+        let (_, _, _, hour, minute) = self.local_parts(at);
+        format!("{hour:02}:{minute:02}")
+    }
+
     /// The day and the time of day, worded by the copy.
     pub fn day_time(&self, at: i64) -> String {
         let (_, month, day, hour, minute) = self.local_parts(at);

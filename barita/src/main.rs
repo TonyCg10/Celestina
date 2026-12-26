@@ -17,7 +17,7 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(problem) => {
             eprintln!(
-                "barita: {problem}\nusage: barita [--page NAME | --app KEY | --pkg BASE] [--exit-after SECONDS] [--metrics] [--log-sections]"
+                "barita: {problem}\nusage: barita [--page NAME | --app KEY | --pkg BASE | --area quarantine] [--exit-after SECONDS] [--metrics] [--log-sections]"
             );
             return ExitCode::from(2);
         }

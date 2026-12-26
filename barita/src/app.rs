@@ -1,13 +1,12 @@
-//! The application: one window, the side list of nine sections, the top bar and the page of the
+//! The application: one window, the side list of ten sections, the top bar and the page of the
 //! selected section, read from Calisto's areas.
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use calisto_client::{Area, AreaState, Link};
 use celestina_app::{
-    nav::{self, Section as NavSection},
-    topbar, App, AppCx, Key, Notice, NoticeAction, NoticeKind, Shortcut, TickCx, UiEvent, View,
-    ViewCx, WindowOptions,
+    nav, topbar, App, AppCx, Key, Notice, NoticeAction, NoticeKind, Shortcut, TickCx, UiEvent,
+    View, ViewCx, WindowOptions,
 };
 use celestina_core::activation::ActivationName;
 use celestina_paint::{IconThemes, Theme};
@@ -17,6 +16,7 @@ use taffy::LengthPercentage;
 
 use crate::{
     activation,
+    antivirus::{self, Antivirus},
     args::Open,
     connections::{self, Connections},
     copy,
@@ -26,7 +26,7 @@ use crate::{
     reviews::{self, Reviews},
     sensors::Sensors,
     services::{self, Services},
-    source::{Acted, Env},
+    source::Env,
     states,
     summary::Summary,
     vulnerabilities::Vulnerabilities,
@@ -35,161 +35,11 @@ use crate::{
 /// The prefix of the keys the toolkit's side list and top bar give their nodes.
 const PREFIX: &str = "barita";
 
-/// The pages of the window, in the order of the side list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Section {
-    Summary,
-    Vulnerabilities,
-    Sensors,
-    Permissions,
-    Reviews,
-    Connections,
-    Listeners,
-    Services,
-    Drift,
-}
-
-impl Section {
-    /// Every section in the order of the side list and of Ctrl+1 to Ctrl+9.
-    pub const ALL: [Section; 9] = [
-        Section::Summary,
-        Section::Vulnerabilities,
-        Section::Sensors,
-        Section::Permissions,
-        Section::Reviews,
-        Section::Connections,
-        Section::Listeners,
-        Section::Services,
-        Section::Drift,
-    ];
-
-    /// Where the section stands in [`Section::ALL`].
-    pub const fn index(self) -> usize {
-        match self {
-            Section::Summary => 0,
-            Section::Vulnerabilities => 1,
-            Section::Sensors => 2,
-            Section::Permissions => 3,
-            Section::Reviews => 4,
-            Section::Connections => 5,
-            Section::Listeners => 6,
-            Section::Services => 7,
-            Section::Drift => 8,
-        }
-    }
-
-    /// The title the side list, the top bar and the page show.
-    pub const fn title(self) -> &'static str {
-        match self {
-            Section::Summary => copy::section::SUMMARY,
-            Section::Vulnerabilities => copy::section::VULNERABILITIES,
-            Section::Sensors => copy::section::SENSORS,
-            Section::Permissions => copy::section::PERMISSIONS,
-            Section::Reviews => copy::section::REVIEWS,
-            Section::Connections => copy::section::CONNECTIONS,
-            Section::Listeners => copy::section::LISTENERS,
-            Section::Services => copy::section::SERVICES,
-            Section::Drift => copy::section::DRIFT,
-        }
-    }
-
-    /// An English identifier: the `--log-sections` line.
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Section::Summary => "summary",
-            Section::Vulnerabilities => "vulnerabilities",
-            Section::Sensors => "sensors",
-            Section::Permissions => "permissions",
-            Section::Reviews => "reviews",
-            Section::Connections => "connections",
-            Section::Listeners => "listeners",
-            Section::Services => "services",
-            Section::Drift => "drift",
-        }
-    }
-
-    /// The area the page reads first: what must be ready before the page shows.
-    pub const fn area(self) -> Area {
-        match self {
-            Section::Summary => Area::Overview,
-            Section::Vulnerabilities => Area::Vulnerabilities,
-            Section::Sensors => Area::Sensors,
-            Section::Permissions => Area::Permissions,
-            Section::Reviews => Area::Reviews,
-            Section::Connections => Area::Connections,
-            Section::Listeners => Area::Listeners,
-            Section::Services => Area::Services,
-            Section::Drift => Area::Drift,
-        }
-    }
-
-    /// The number of Ctrl+n, from 1.
-    pub const fn shortcut_id(self) -> u16 {
-        self.index() as u16 + 1
-    }
-
-    /// The section a `--page` word names: its slug, or `aur` for the AUR page.
-    pub fn from_name(name: &str) -> Option<Section> {
-        if name == "aur" {
-            return Some(Section::Reviews);
-        }
-        Section::ALL
-            .into_iter()
-            .find(|section| section.slug() == name)
-    }
-
-    pub fn from_shortcut(id: u16) -> Option<Section> {
-        usize::from(id)
-            .checked_sub(1)
-            .and_then(|index| Section::ALL.get(index).copied())
-    }
-}
-
-impl NavSection for Section {
-    const LIST: &'static [Section] = &Section::ALL;
-    const MARKER_KEY: &'static str = "barita-section-marker";
-
-    fn title(self) -> &'static str {
-        Section::title(self)
-    }
-
-    /// The semantic icon of the side list (`celestina-style/icons`).
-    fn icon(self) -> &'static str {
-        match self {
-            Section::Summary => "shield",
-            Section::Vulnerabilities => "circle-alert",
-            Section::Sensors => "camera",
-            Section::Permissions => "key",
-            Section::Reviews => "package",
-            Section::Connections => "wifi",
-            Section::Listeners => "globe",
-            Section::Services => "power",
-            Section::Drift => "clock-arrow-up",
-        }
-    }
-}
+pub use barita_parts::message::{Message, Section};
 
 /// The section whose item of the side list is keyed `key`.
 pub fn nav_section(key: Key) -> Option<Section> {
     nav::section_of(PREFIX, &Section::ALL, key)
-}
-
-/// What the client, the workers and the hand-off send to the loop.
-#[derive(Debug)]
-pub enum Message {
-    /// A second launch asked this window to come forward.
-    Activate,
-    /// A second launch (`--page`, `--app` or `--pkg`) or the notice's «Ver» asks for a place: a
-    /// page, Conexiones on one application, or the review sheet of one package.
-    Open(Open),
-    /// Calisto's link or an area changed.
-    Changed,
-    /// A worker's answer to an `act` or an `undo`.
-    Acted(Acted),
-    /// The answer of the call that raises Hematita.
-    Hematita(Result<(), String>),
-    /// The answer of the call that opens a package's folder.
-    Folder(Result<(), String>),
 }
 
 /// The size the window opens at, and the smallest it takes. Token candidates: no token names a
@@ -218,13 +68,13 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
 /// The xkb keysym of the digit `0`: the digits' keysyms are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
 
-/// Ctrl+1 to Ctrl+9, one per section; Ctrl only.
+/// Ctrl+1 to Ctrl+9 and Ctrl+0, one per section; Ctrl only.
 pub fn shortcuts() -> Vec<Shortcut> {
     Section::ALL
         .into_iter()
         .map(|section| Shortcut {
             id: section.shortcut_id(),
-            keysym: KEYSYM_DIGIT_ZERO + u32::from(section.shortcut_id()),
+            keysym: KEYSYM_DIGIT_ZERO + u32::from(section.shortcut_id() % 10),
             ctrl: true,
             shift: false,
             alt: false,
@@ -244,6 +94,7 @@ pub struct Barita {
     reviews: Reviews,
     connections: Connections,
     listeners: Listeners,
+    antivirus: Antivirus,
     services: Services,
     drift: Drift,
 }
@@ -262,6 +113,7 @@ impl Barita {
             reviews: Reviews::new(),
             connections: Connections::new(),
             listeners: Listeners::new(),
+            antivirus: Antivirus::new(),
             services: Services::new(),
             drift: Drift::new(),
         }
@@ -288,6 +140,11 @@ impl Barita {
         &mut self.drift
     }
 
+    /// The Antivirus page.
+    pub fn antivirus_page(&mut self) -> &mut Antivirus {
+        &mut self.antivirus
+    }
+
     /// Selects `section`; true when it was another one.
     pub fn select(&mut self, section: Section) -> bool {
         if section == self.section {
@@ -295,6 +152,9 @@ impl Barita {
         }
         if self.section == Section::Connections {
             self.connections.leave(&self.env);
+        }
+        if self.section == Section::Antivirus {
+            self.antivirus.leave();
         }
         self.section = section;
         if self.log_sections {
@@ -310,6 +170,12 @@ impl Barita {
         self.connections.open_app(key);
     }
 
+    /// Opens Antivirus on its quarantine tab.
+    pub fn open_quarantine(&mut self) {
+        self.select(Section::Antivirus);
+        self.antivirus.show(antivirus::Tab::Quarantine);
+    }
+
     /// Goes where a launch asked.
     pub fn open(&mut self, target: Open) {
         match target {
@@ -318,6 +184,7 @@ impl Barita {
             }
             Open::App(key) => self.open_app(key),
             Open::Pkg(base) => self.open_pkg(base),
+            Open::Quarantine => self.open_quarantine(),
         }
     }
 
@@ -350,7 +217,13 @@ impl Barita {
 
     /// The count on the side list's item: only what is live or new.
     pub fn badge(&self, section: Section) -> u32 {
-        if !self.readable() || self.env.source.area(section.area()).state != AreaState::Ready {
+        // Antivirus counts its quarantine, not the area its page reads first.
+        let area = if section == Section::Antivirus {
+            Area::Quarantine
+        } else {
+            section.area()
+        };
+        if !self.readable() || self.env.source.area(area).state != AreaState::Ready {
             return 0;
         }
         match section {
@@ -364,6 +237,7 @@ impl Barita {
             Section::Sensors => Sensors::in_use(&self.env),
             Section::Reviews => Reviews::pending(&self.env) + Reviews::waiting(&self.env),
             Section::Connections => Connections::new_count(&self.env),
+            Section::Antivirus => Antivirus::count(&self.env),
             Section::Drift => Drift::count(&self.env),
             _ => 0,
         }
@@ -387,6 +261,7 @@ impl Barita {
             Section::Reviews => Reviews::status(env),
             Section::Connections => Connections::status(env),
             Section::Listeners => Listeners::status(env),
+            Section::Antivirus => self.antivirus.status(env),
             Section::Services => Services::status(env),
             Section::Drift => Drift::status(env),
         }
@@ -405,12 +280,13 @@ impl Barita {
         main.style.padding.left = LengthPercentage::length(spacing::SM);
         let body = view::row(Key::named("barita-body"))
             .height(body_height)
-            .child(nav::side_list_with_badges(
+            .child(nav::side_list_fitted(
                 theme,
                 PREFIX,
                 &Section::ALL,
                 self.section,
                 size.0,
+                (body_height - size::WINDOW_MARGIN).max(0.0),
                 |section| self.badge(section),
             ))
             .child(main);
@@ -438,6 +314,7 @@ impl Barita {
             Section::Reviews => self.reviews.view(env, cx),
             Section::Connections => self.connections.view(env, cx),
             Section::Listeners => self.listeners.view(env, cx),
+            Section::Antivirus => self.antivirus.view(env, cx),
             Section::Services => self.services.view(env, cx),
             Section::Drift => self.drift.view(env, cx),
         }
@@ -484,6 +361,9 @@ impl Barita {
         if matches!(ev, UiEvent::NoticeAction(id) if *id == connections::UNDO) {
             return self.connections.event(ev, &env, cx);
         }
+        if matches!(ev, UiEvent::NoticeAction(id) if *id == antivirus::UNDO) {
+            return self.antivirus.event(ev, &env, cx);
+        }
         if let UiEvent::NoticeAction(id) = ev {
             if *id == drift::UNDO {
                 if let Some(call) = self.drift.undo_call() {
@@ -513,6 +393,7 @@ impl Barita {
             Section::Reviews => self.reviews.event(ev, &env, cx),
             Section::Connections => self.connections.event(ev, &env, cx),
             Section::Listeners => self.listeners.event(ev, &env),
+            Section::Antivirus => self.antivirus.event(ev, &env, cx),
             Section::Services => self.services.event(ev, &env, cx),
             Section::Drift => {
                 if let UiEvent::Click(key) | UiEvent::Activate(key) = ev {
@@ -565,10 +446,10 @@ impl App for Barita {
     type Message = Message;
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
-        let board = if self.section == Section::Connections {
-            connections::states::board(&self.env, cx)
-        } else {
-            states::board(&self.env, self.section, cx)
+        let board = match self.section {
+            Section::Connections => connections::states::board(&self.env, cx),
+            Section::Antivirus => antivirus::board(&self.env, cx),
+            section => states::board(&self.env, section, cx),
         };
         let status = if board.is_some() { None } else { self.status() };
         let page = board.unwrap_or_else(|| self.page(cx));
@@ -589,7 +470,10 @@ impl App for Barita {
                 Reviews::clear_field(cx);
                 cx.activate();
             }
-            Message::Changed => {}
+            Message::Changed => {
+                let env = self.env.clone();
+                self.antivirus.changed(&env, cx);
+            }
             Message::Acted(acted) => match acted.section {
                 Section::Drift => {
                     let feedback = self.drift.acted(acted);
@@ -597,6 +481,7 @@ impl App for Barita {
                 }
                 Section::Permissions => self.permissions.acted(acted, cx),
                 Section::Connections => self.connections.acted(acted, cx),
+                Section::Antivirus => self.antivirus.acted(acted, cx),
                 Section::Services => self.services.acted(acted, cx),
                 Section::Reviews => self.reviews.acted(acted, cx),
                 _ => {}
@@ -614,6 +499,12 @@ impl App for Barita {
         cx.redraw();
     }
 
+    fn chosen(&mut self, tag: u32, paths: Vec<PathBuf>, cx: &mut AppCx<'_>) {
+        let env = self.env.clone();
+        self.antivirus.chosen(tag, paths, &env, cx);
+        cx.redraw();
+    }
+
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         match self.section {
             Section::Summary => self.summary.tick(cx),
@@ -623,6 +514,7 @@ impl App for Barita {
             Section::Reviews => self.reviews.tick(cx),
             Section::Connections => self.connections.tick(cx),
             Section::Listeners => self.listeners.tick(cx),
+            Section::Antivirus => self.antivirus.tick(cx),
             Section::Services => self.services.tick(cx),
             Section::Drift => self.drift.tick(cx),
         }
@@ -634,6 +526,7 @@ impl App for Barita {
         }
         match self.section {
             Section::Permissions => self.permissions.modal(&self.env, cx),
+            Section::Antivirus => self.antivirus.modal(&self.env, cx),
             _ => None,
         }
     }
@@ -645,7 +538,13 @@ impl App for Barita {
             }
             return;
         }
-        if self.section == Section::Permissions && self.permissions.modal_dismissed(cx) {
+        let env = self.env.clone();
+        let closed = match self.section {
+            Section::Permissions => self.permissions.modal_dismissed(cx),
+            Section::Antivirus => self.antivirus.modal_dismissed(&env, cx),
+            _ => false,
+        };
+        if closed {
             cx.redraw();
         }
     }

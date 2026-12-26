@@ -3797,3 +3797,16 @@ None has been run and none is closed by an agent.
   it shown; a menu over it hides it. (5) No blurred band
 - **Result:** not run
 - **Evidence:** [CEL-D-046](docs/evidence/2026-12-26-cel-d-046-minimize-dock.md)
+
+## VAL-CEL-I-IDLEHINT — The session tells logind it is idle
+
+- **Status:** pending
+- **Related implementation:** BAR-4 (the idle duty sets logind's `IdleHint`; Calisto's daily scan reads it)
+- **Requires:** the deployed shell after BAR-4 and a restart of the shell by the author; the idle duty on
+- **Procedure:** (1) With caffeine off and the machine in use run `loginctl show-session auto -p IdleHint`.
+  (2) Run `sleep 60; loginctl show-session auto -p IdleHint` and leave the machine alone: the screen goes off at
+  20 s, and the shell suspends at 240 s, so no longer wait. (3) Move the pointer and run (1) again. (4) Turn
+  caffeine on and repeat (2)
+- **Pass condition:** (1) `no`; (2) `yes`; (3) `no`; (4) `no`
+- **Result:** pending
+- **Evidence:** [BAR-4](../docs/evidence/2026-12-25-bar-4.md)

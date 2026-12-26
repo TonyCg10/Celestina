@@ -52,6 +52,7 @@ pub mod section {
     pub const LISTENERS: &str = "Puertos";
     pub const SERVICES: &str = "Inicio";
     pub const DRIFT: &str = "Cambios";
+    pub const ANTIVIRUS: &str = "Antivirus";
 }
 
 pub mod summary {
@@ -1393,4 +1394,523 @@ pub mod permissions {
 
     pub const DIALOG_FORGET_TEXT: &str =
         "El portal volverá a preguntar qué pantalla o ventana compartir la próxima vez.";
+}
+
+pub mod antivirus {
+    use super::plural;
+
+    pub const TAB_SCAN: &str = "Análisis";
+
+    pub fn tab_quarantine(count: u32) -> String {
+        if count == 0 {
+            "Cuarentena".to_owned()
+        } else {
+            format!("Cuarentena · {count}")
+        }
+    }
+
+    /// A count as `es-ES` writes it: grouped from five digits on.
+    pub fn number(n: u64) -> String {
+        let digits = n.to_string();
+        if digits.len() < 5 {
+            return digits;
+        }
+        let mut out = String::new();
+        for (at, digit) in digits.chars().enumerate() {
+            if at > 0 && (digits.len() - at).is_multiple_of(3) {
+                out.push('.');
+            }
+            out.push(digit);
+        }
+        out
+    }
+
+    pub fn files(n: u64) -> String {
+        if n == 1 {
+            "1 archivo".to_owned()
+        } else {
+            format!("{} archivos", number(n))
+        }
+    }
+
+    pub const STATUS_MISSING: &str = "ClamAV no está instalado";
+    pub const STATUS_OFF: &str = "Apagado en config.toml";
+    pub const STATUS_PAUSED: &str = "Repaso en pausa";
+    pub const STATUS_RUNNING: &str = "Analizando…";
+    pub const NOTHING_IN_QUARANTINE: &str = "Nada en cuarentena";
+
+    pub fn in_quarantine(count: u32) -> String {
+        plural(count, "archivo en cuarentena", "archivos en cuarentena")
+    }
+
+    /// The files set aside and those still in their place, each counted as what it is.
+    pub fn waiting(quarantined: u32, held: u32) -> String {
+        let held = (held > 0).then(|| plural(held, "archivo sin mover", "archivos sin mover"));
+        let kept = (quarantined > 0).then(|| in_quarantine(quarantined));
+        let parts: Vec<String> = kept.into_iter().chain(held).collect();
+        if parts.is_empty() {
+            NOTHING_IN_QUARANTINE.to_owned()
+        } else {
+            parts.join(" · ")
+        }
+    }
+
+    pub fn status_watching(folders: u32, signatures_days: Option<i64>) -> String {
+        let folders = plural(folders, "carpeta", "carpetas");
+        match signatures_days {
+            Some(0) => format!("Vigilando {folders} · firmas de hoy"),
+            Some(days) => format!("Vigilando {folders} · {}", signatures_of(days)),
+            None => format!("Vigilando {folders}"),
+        }
+    }
+
+    pub fn days(n: i64) -> String {
+        if n == 1 {
+            "1 día".to_owned()
+        } else {
+            format!("{n} días")
+        }
+    }
+
+    pub fn signatures_of(days_old: i64) -> String {
+        format!("firmas de hace {}", days(days_old))
+    }
+
+    pub const MISSING_TITLE: &str = "ClamAV no está instalado";
+    pub const MISSING_TEXT: &str = "Calisto usa ClamAV para buscar virus y no lo instala por su cuenta. Con estas dos órdenes queda instalado y con las firmas al día; la vigilancia empieza sola en cuanto estén:";
+    pub const MISSING_COMMANDS: [&str; 2] = [
+        "sudo pacman -S clamav",
+        "sudo systemctl enable --now clamav-freshclam",
+    ];
+    pub const COPY_COMMANDS: &str = "Copiar órdenes";
+    pub const COMMANDS_COPIED: &str = "Órdenes copiadas";
+    pub const OFF_TITLE: &str = "El antivirus está apagado";
+    pub const OFF_TEXT: &str = "Lo apagaste en config.toml. Nada se vigila ni se analiza; lo que ya está en cuarentena sigue ahí y se puede devolver. Para encenderlo, quita esta línea:";
+    pub const OFF_FILE: &str = "~/.config/calisto/config.toml";
+    pub const OFF_LINE: &str = "− [antivirus] enabled = false";
+    pub const NEEDS_NEWER: &str = "Actualiza Calisto para tener el antivirus.";
+
+    pub fn old_title(days_old: Option<i64>) -> String {
+        match days_old {
+            Some(n) => format!("Las firmas tienen {}", days(n)),
+            None => "Las firmas están viejas".to_owned(),
+        }
+    }
+
+    pub fn old_text(since: Option<&str>) -> String {
+        let since = since.map_or_else(String::new, |day| format!(" desde el {day}"));
+        format!("freshclam no ha podido actualizarlas{since}. Lo que ha salido después no se reconoce. Para ver por qué: {OLD_COMMAND}")
+    }
+
+    pub const OLD_COMMAND: &str = "systemctl status clamav-freshclam";
+    pub const COPY_COMMAND: &str = "Copiar orden";
+    pub const FAIL_TITLE: &str = "El escáner no arranca";
+    pub const RETRY: &str = "Reintentar";
+
+    pub fn late(days_late: Option<i64>) -> String {
+        match days_late {
+            Some(n) => format!("El repaso diario lleva {} sin hacerse: no has estado enchufado y sin usar el equipo a la vez.", days(n)),
+            None => "El repaso diario todavía no se ha hecho: no has estado enchufado y sin usar el equipo a la vez.".to_owned(),
+        }
+    }
+
+    pub const RUN_NOW: &str = "Repasar ahora";
+    pub const QUICK: &str = "Examen rápido";
+    pub const DAILY: &str = "Repaso diario";
+    pub const ARRIVAL: &str = "Al llegar";
+    pub const BY_YOU: &str = "Pedido por ti";
+    pub const RUNNING_PATH: &str = "Analizando";
+    pub const DAILY_PAUSED: &str = "Repaso diario en pausa";
+    pub const RESUME: &str = "Seguir ahora";
+    pub const STOP: &str = "Detener";
+
+    /// A job that waits for what just arrived, with how far it had got.
+    pub fn job_paused(progress: &str) -> String {
+        format!("Primero mira lo que acaba de llegar y después sigue solo · {progress}")
+    }
+
+    /// The daily pass on hold, with the files the stopped run had looked at.
+    pub fn on_hold(done: u64) -> String {
+        if done == 0 {
+            "Sigue la próxima vez desde donde se quedó.".to_owned()
+        } else {
+            format!(
+                "Se paró tras mirar {} {}. Sigue la próxima vez desde donde se quedó.",
+                number(done),
+                if done == 1 { "archivo" } else { "archivos" }
+            )
+        }
+    }
+
+    pub fn progress(done: u64, total: Option<u64>, current: Option<&str>) -> String {
+        let count = match total {
+            Some(all) => format!("{} de {} archivos", number(done), number(all)),
+            None => files(done),
+        };
+        match current {
+            Some(path) => format!("{count} · {path}"),
+            None => count,
+        }
+    }
+
+    pub fn stopped(what: &str) -> String {
+        format!("{what} detenido. Lo analizado hasta ahora cuenta.")
+    }
+
+    pub const LABEL_NOW: &str = "Analizar ahora";
+    pub const QUICK_SUB: &str =
+        "Donde algo se escondería para volver a arrancar · cerca de un minuto";
+    pub const EXAMINE: &str = "Examinar";
+    pub const WHAT_IT_READS: &str = "Qué mira";
+    pub const QUICK_LIST: [(&str, &str, &str); 5] = [
+        (
+            "app-window",
+            "Programas abiertos fuera de /usr",
+            "Los que estén en marcha en ese momento",
+        ),
+        (
+            "power",
+            "Lo que arranca contigo",
+            "Servicios de usuario, sus programas y las entradas en autostart",
+        ),
+        (
+            "terminal",
+            "~/.local/bin y tus accesos",
+            "Tus programas y los accesos en ~/.local/share/applications",
+        ),
+        ("package", "Todos tus AppImage", "Estén donde estén"),
+        (
+            "folder",
+            "Ejecutables en /tmp, /var/tmp y /dev/shm",
+            "Sin entrar en cachés de compilación",
+        ),
+    ];
+    pub const NOT_READ_TITLE: &str = "Lo que no mira";
+    pub const NOT_READ_TEXT: &str = "La memoria (ClamAV solo lo hace en Windows) ni /usr: eso es de pacman y se comprueba con pacman -Qkk";
+    pub const PICK_TITLE: &str = "Una carpeta o un archivo";
+    pub const PICK_TEXT: &str = "Lo eliges tú; lo que encuentre va a cuarentena igual";
+    pub const PICK: &str = "Elegir…";
+
+    pub const LABEL_WATCHED: &str = "Vigiladas";
+    pub const ADD_FOLDER: &str = "Añadir carpeta…";
+    pub const STOP_WATCHING: &str = "Dejar de vigilar";
+    pub const WATCHED: &str = "vigilada";
+
+    pub fn folder_missing(path: &str) -> String {
+        format!("{path} · todavía no existe")
+    }
+
+    pub fn folder(path: &str, count: u64) -> String {
+        format!("{path} · {}", files(count))
+    }
+
+    pub fn unwatched(n: u32) -> String {
+        format!(
+            "{} sin vigilar al llegar: son demasiadas. El repaso diario las cubre.",
+            plural(n, "carpeta se queda", "carpetas se quedan")
+        )
+    }
+
+    pub fn dropped(n: u64) -> String {
+        let what = if n == 1 {
+            "1 archivo no se analizó".to_owned()
+        } else {
+            format!("{} archivos no se analizaron", number(n))
+        };
+        format!("{what} al llegar: llegaron demasiados a la vez. El repaso diario los cubre.")
+    }
+
+    pub const DAILY_NEXT: &str =
+        "el próximo, cuando estés enchufado y lleves 10 min sin usar el equipo";
+
+    pub fn today_at(time: &str) -> String {
+        format!("hoy a las {time}")
+    }
+
+    pub fn yesterday_at(time: &str) -> String {
+        format!("ayer a las {time}")
+    }
+
+    pub fn on_day_at(day: &str, time: &str) -> String {
+        format!("el {day} a las {time}")
+    }
+
+    pub fn daily_done(when: Option<&str>) -> String {
+        match when {
+            Some(when) => format!("Hecho {when} · {DAILY_NEXT}"),
+            None => format!("Todavía no se ha hecho · {DAILY_NEXT}"),
+        }
+    }
+
+    pub fn daily_pending(since: &str) -> String {
+        format!("Pendiente desde el {since}")
+    }
+
+    pub const LABEL_SIGNATURES: &str = "Firmas";
+    pub const UP_TO_DATE: &str = "Al día";
+
+    pub fn signatures_age(days_old: Option<i64>) -> String {
+        match days_old {
+            Some(n) => format!("De hace {}", days(n)),
+            None => "Viejas".to_owned(),
+        }
+    }
+
+    pub fn updated(when: &str) -> String {
+        format!("Actualizadas {when}")
+    }
+
+    pub fn last_update(day: &str) -> String {
+        format!("Última actualización el {day}")
+    }
+
+    pub fn signature_count(count: u64) -> String {
+        let tenths = (count + 50_000) / 100_000;
+        format!("{},{} millones", tenths / 10, tenths % 10)
+    }
+
+    pub fn clamav(version: &str) -> String {
+        format!("ClamAV {version}")
+    }
+
+    pub const FRESHCLAM: &str = "las mantiene freshclam del sistema";
+
+    pub const LABEL_HISTORY: &str = "Últimos análisis";
+    pub const NO_HISTORY: &str = "Todavía no hay análisis";
+
+    pub fn analysis_of(path: &str) -> String {
+        format!("Análisis de {path}")
+    }
+
+    pub const BY_YOU_WHERE: &str = "pedido por ti";
+    pub const SEE_QUARANTINE: &str = "mira Cuarentena";
+    pub const ARRIVAL_BATCH: &str = "Varios archivos a la vez";
+    pub const ANALYSIS: &str = "Análisis";
+    pub const WATCHED_FOLDERS: &str = "las carpetas vigiladas";
+
+    pub fn nothing(count: u64, seconds: u64) -> String {
+        if seconds > 0 {
+            format!("{} en {seconds} s, nada", files(count))
+        } else {
+            format!("{}, nada", files(count))
+        }
+    }
+
+    pub fn allowed(n: u32) -> String {
+        format!("{n} con excepción")
+    }
+
+    pub fn errors(n: u32) -> String {
+        format!("{n} sin poder leer")
+    }
+
+    pub const STOPPED_EARLY: &str = "detenido";
+
+    pub fn detections(n: u32) -> String {
+        plural(n, "detección", "detecciones")
+    }
+
+    pub const CLOSING: &str = "ClamAV reconoce sobre todo virus de Windows. Que no encuentre nada no quiere decir que un archivo sea seguro.";
+
+    pub const QUARANTINE_EMPTY_TEXT: &str =
+        "Cuando ClamAV reconoce algo, el archivo se mueve aquí y se puede devolver";
+
+    // The quarantine tab.
+    pub const LABEL_QUARANTINE: &str = "En cuarentena";
+    pub const TEST_FILE: &str = "archivo de prueba";
+    pub const NOT_MOVED: &str = "sin mover";
+    pub const GONE: &str = "ya no está";
+    pub const HELD_TEXT: &str = "Sigue en su sitio: Calisto no lo ha movido por su cuenta.";
+    pub const GONE_TEXT: &str = "El archivo ya no está. No hay nada que devolver.";
+    pub const MOVE: &str = "Mover a cuarentena";
+    pub const RETURN_ASK: &str = "Devolver…";
+    pub const LABEL_EXEMPT: &str = "No volver a avisar";
+    pub const REVOKE: &str = "Quitar excepción";
+    pub const QUARANTINE_HINT: &str = "Calisto no borra nada. Un archivo en cuarentena no se puede abrir desde su sitio; si quieres borrarlo, hazlo tú desde la terminal.";
+
+    pub fn found_in(signature: &str, folder: &str) -> String {
+        format!("«{signature}» · de {folder}")
+    }
+
+    pub fn is_at(path: &str) -> String {
+        format!("Está en {path}")
+    }
+
+    pub fn was_at(path: &str) -> String {
+        format!("Estaba en {path}")
+    }
+
+    pub fn recognised(signature: &str, how: Option<&str>, when: Option<&str>) -> String {
+        let mut line = format!("ClamAV reconoce «{signature}»");
+        for part in how.into_iter().chain(when) {
+            line.push_str(" · ");
+            line.push_str(part);
+        }
+        line
+    }
+
+    /// A file size with one decimal under ten units.
+    pub fn size(bytes: u64) -> String {
+        if bytes < 1024 {
+            return format!("{bytes} B");
+        }
+        let mut value = bytes as f64 / 1024.0;
+        let mut unit = "KB";
+        for next in ["MB", "GB", "TB"] {
+            if value < 1024.0 {
+                break;
+            }
+            value /= 1024.0;
+            unit = next;
+        }
+        if value < 10.0 {
+            format!("{value:.1} {unit}").replace('.', ",")
+        } else {
+            format!("{value:.0} {unit}")
+        }
+    }
+
+    pub fn size_and_hash(size: &str, sha256: &str) -> String {
+        format!("{size} · SHA-256 {sha256}…")
+    }
+
+    pub fn now_in(id: &str) -> String {
+        format!("Ahora en ~/.local/share/calisto/quarantine/{id}")
+    }
+
+    pub fn exempt(signature: &str, from: &str, ago: Option<&str>) -> String {
+        match ago {
+            Some(ago) => format!("«{signature}» · {from} · devuelto {ago}"),
+            None => format!("«{signature}» · {from} · devuelto"),
+        }
+    }
+
+    // The restore dialog.
+    pub fn restore_title(name: &str, folder: &str) -> String {
+        format!("¿Devolver {name} a {folder}?")
+    }
+
+    pub fn restore_text(signature: &str) -> String {
+        format!("Calisto lo apartó porque ClamAV reconoce en él «{signature}». Si lo devuelves, vuelve con los mismos bytes a:")
+    }
+
+    pub fn occupied(name: &str) -> String {
+        format!("Ya hay otro archivo llamado {name} ahí. Calisto no lo pisa: este vuelve con otro nombre.")
+    }
+
+    pub const ASKING: &str = "Preguntando a Calisto adónde vuelve…";
+    pub const NO_DESTINATION: &str = "Calisto no ha dicho adónde volvería. No se puede devolver.";
+    pub const NO_ANSWER: &str = "Calisto no responde ahora. Cuando vuelva se le pregunta otra vez.";
+    pub const LEFT_QUARANTINE: &str = "Este archivo ya no está en cuarentena.";
+    pub const NEVER_AGAIN: &str = "No volver a avisar de este archivo";
+    pub const NEVER_AGAIN_SUB: &str = "Mientras no cambie y solo por esta firma";
+    pub const CANCEL: &str = "Cancelar";
+    pub const RETURN: &str = "Devolver";
+
+    // What the quarantine's calls did.
+    pub fn restored(name: &str, folder: Option<&str>) -> String {
+        match folder {
+            Some(folder) => format!("{name} devuelto a {folder}"),
+            None => format!("{name} devuelto"),
+        }
+    }
+
+    pub fn moved(name: &str) -> String {
+        format!("{name} movido a cuarentena")
+    }
+
+    pub fn revoked(name: &str) -> String {
+        format!("{name} vuelve a analizarse como cualquier otro")
+    }
+
+    // Why Calisto did not give a file back.
+    pub const RESTORE_CHANGED: &str =
+        "El archivo guardado ya no es el que Calisto apartó. No se ha devuelto.";
+    pub const RESTORE_GONE: &str = "Ese archivo ya no está en cuarentena. No se ha devuelto nada.";
+    pub const RESTORE_IO: &str = "Calisto no pudo escribir el archivo. No se ha devuelto.";
+    pub const RESTORE_BUSY: &str =
+        "Calisto está ocupado. No se ha devuelto; prueba otra vez en un momento.";
+    pub const RESTORE_DISABLED: &str = "Calisto tiene los cambios apagados. No se ha devuelto.";
+    pub const RESTORE_DENIED: &str = "Se denegó el permiso. No se ha devuelto.";
+    pub const RESTORE_FAILED: &str = "Calisto no pudo devolver el archivo.";
+
+    // Why Calisto did not move a held file.
+    pub const MOVE_CHANGED: &str =
+        "El archivo ha cambiado desde que ClamAV lo reconoció. No se ha movido.";
+    pub const MOVE_GONE: &str = "Ese archivo ya no está esperando. No se ha movido nada.";
+    pub const MOVE_IO: &str = "Calisto no pudo mover el archivo. No se ha movido.";
+    pub const MOVE_BUSY: &str =
+        "Calisto está ocupado. No se ha movido; prueba otra vez en un momento.";
+    pub const MOVE_DISABLED: &str = "Calisto tiene los cambios apagados. No se ha movido.";
+    pub const MOVE_DENIED: &str = "Se denegó el permiso. No se ha movido.";
+    pub const MOVE_FAILED: &str = "Calisto no pudo mover el archivo a cuarentena.";
+
+    // Why Calisto did not drop an exemption.
+    pub const REVOKE_CHANGED: &str = "La excepción ha cambiado mientras tanto. No se ha quitado.";
+    pub const REVOKE_GONE: &str = "Esa excepción ya no existe.";
+    pub const REVOKE_IO: &str = "Calisto no pudo guardar el cambio. La excepción sigue.";
+    pub const REVOKE_BUSY: &str =
+        "Calisto está ocupado. La excepción sigue; prueba otra vez en un momento.";
+    pub const REVOKE_DISABLED: &str = "Calisto tiene los cambios apagados. La excepción sigue.";
+    pub const REVOKE_DENIED: &str = "Se denegó el permiso. La excepción sigue.";
+    pub const REVOKE_FAILED: &str = "Calisto no pudo quitar la excepción.";
+
+    // Why Calisto did not undo giving a file back.
+    pub const UNDO_RESTORE_CHANGED: &str =
+        "El archivo ha cambiado desde que se devolvió. No se ha deshecho.";
+    pub const UNDO_RESTORE_GONE: &str = "Ya no se puede deshacer. No se ha deshecho nada.";
+    pub const UNDO_RESTORE_IO: &str = "Calisto no pudo mover el archivo. No se ha deshecho.";
+    pub const UNDO_RESTORE_BUSY: &str = "Calisto está ocupado. No se ha deshecho.";
+    pub const UNDO_RESTORE_DISABLED: &str =
+        "Calisto tiene los cambios apagados. No se ha deshecho.";
+    pub const UNDO_RESTORE_DENIED: &str = "Se denegó el permiso. No se ha deshecho.";
+    pub const UNDO_RESTORE_FAILED: &str = "Calisto no pudo deshacer el cambio.";
+
+    pub fn watching(name: &str) -> String {
+        format!("{name} se vigila desde ahora y entra en el repaso diario")
+    }
+
+    pub fn not_watching(name: &str) -> String {
+        format!("{name} ya no se vigila")
+    }
+
+    pub const BUSY: &str =
+        "Calisto ya tiene un análisis en marcha o en espera. No se ha añadido otro.";
+    pub const SCAN_WAITS: &str =
+        "Calisto analizará eso en cuanto termine con lo que acaba de llegar.";
+    pub const SCAN_DISABLED: &str = "El antivirus está apagado. No se ha analizado nada.";
+    pub const SCAN_INVALID: &str = "Calisto no puede analizar eso.";
+    pub const FOLDER_INVALID: &str =
+        "Calisto no puede vigilar esa carpeta. Tiene que estar dentro de tu carpeta personal.";
+    pub const FOLDER_BUSY: &str =
+        "Calisto está ocupado. La lista de carpetas sigue igual; prueba otra vez en un momento.";
+    pub const FOLDER_DISABLED: &str =
+        "Calisto tiene los cambios apagados. La lista de carpetas sigue igual.";
+    pub const BAD_NAME: &str =
+        "Esa carpeta tiene un nombre que Calisto no puede leer. Nada ha cambiado.";
+
+    // The Resumen row.
+    pub fn summary_in_quarantine(name: &str) -> String {
+        format!("{name} en cuarentena")
+    }
+
+    pub fn summary_held(name: &str) -> String {
+        format!("{name} sin mover")
+    }
+
+    pub fn summary_signature(signature: &str) -> String {
+        format!("«{signature}»")
+    }
+
+    pub const SUMMARY_NOTHING: &str = "Nada encontrado";
+    pub const SUMMARY_WAITING: &str = "la vigilancia espera";
+    pub const SUMMARY_NO_PASS: &str = "sin repaso todavía";
+
+    pub fn summary_pass(when: &str) -> String {
+        format!("repaso de {when}")
+    }
+
+    pub fn summary_pass_old(when: &str) -> String {
+        format!("repaso {when}")
+    }
 }

@@ -1,8 +1,9 @@
 # Barita, the suite's security centre, written in Rust on `celestina-app`
 # over Calisto's socket (`calisto-client`). This package is its own workspace
-# root with its own lockfile.
+# root with its own lockfile: the window (`.`) and what its pages share, with
+# two of them (`parts`), split so each package stays under the crate-size cap.
 [workspace]
-members = ["."]
+members = [".", "parts"]
 resolver = "2"
 
 [workspace.package]
@@ -41,6 +42,8 @@ name = "barita"
 path = "src/main.rs"
 
 [dependencies]
+# What the pages share, Permisos and Inicio, a member of this workspace.
+barita-parts = { path = "parts" }
 # The window host: the `App` contract, controls, lists, modals, notices, the
 # worker and the shared command line words. No pictures in this window.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
@@ -57,10 +60,10 @@ calisto-client = { path = "../celestina-rs/crates/calisto-client" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
-# Typed errors with their sources, as in the toolkit crates.
-thiserror = "2"
 
 [dev-dependencies]
+# The still clock the preview's ages are measured with; on for tests only.
+barita-parts = { path = "parts", features = ["test-support"] }
 # The tests' shared measure and lookups (`controls::testing`); on for tests
 # only.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

@@ -1,0 +1,215 @@
+# BAR-4 exact change inventory
+
+Base revision	b95ea0881aabbb8642c79f3541f1ce1f506ca921
+Pathspec	barita/AGENTS.md
+Pathspec	barita/Cargo.lock
+Pathspec	barita/Cargo.toml
+Pathspec	barita/README.md
+Pathspec	barita/ROADMAP.md
+Pathspec	barita/STATUS.md
+Pathspec	barita/VALIDATION.md
+Pathspec	barita/parts/Cargo.toml
+Pathspec	barita/parts/src/activation.rs
+Pathspec	barita/parts/src/args.rs
+Pathspec	barita/parts/src/clock.rs
+Pathspec	barita/parts/src/copy.rs
+Pathspec	barita/parts/src/lib.rs
+Pathspec	barita/parts/src/message.rs
+Pathspec	barita/parts/src/permissions/dialogs.rs
+Pathspec	barita/parts/src/permissions/editor.rs
+Pathspec	barita/parts/src/permissions/leftover.rs
+Pathspec	barita/parts/src/permissions/list.rs
+Pathspec	barita/parts/src/permissions/mod.rs
+Pathspec	barita/parts/src/permissions/screencast.rs
+Pathspec	barita/parts/src/permissions/tests.rs
+Pathspec	barita/parts/src/permissions/vocabulary.rs
+Pathspec	barita/parts/src/services/calls.rs
+Pathspec	barita/parts/src/services/card.rs
+Pathspec	barita/parts/src/services/dialog.rs
+Pathspec	barita/parts/src/services/mod.rs
+Pathspec	barita/parts/src/services/tests.rs
+Pathspec	barita/parts/src/source.rs
+Pathspec	barita/parts/src/states.rs
+Pathspec	barita/parts/src/widgets.rs
+Pathspec	barita/scripts/verify-production.sh
+Pathspec	barita/src/activation.rs
+Pathspec	barita/src/antivirus/calls.rs
+Pathspec	barita/src/antivirus/dialogs.rs
+Pathspec	barita/src/antivirus/mod.rs
+Pathspec	barita/src/antivirus/page.rs
+Pathspec	barita/src/antivirus/quarantine.rs
+Pathspec	barita/src/antivirus/quarantine_tests.rs
+Pathspec	barita/src/antivirus/rows.rs
+Pathspec	barita/src/antivirus/scan.rs
+Pathspec	barita/src/antivirus/testing.rs
+Pathspec	barita/src/antivirus/tests.rs
+Pathspec	barita/src/app.rs
+Pathspec	barita/src/args.rs
+Pathspec	barita/src/clock.rs
+Pathspec	barita/src/copy.rs
+Pathspec	barita/src/lib.rs
+Pathspec	barita/src/main.rs
+Pathspec	barita/src/permissions/dialogs.rs
+Pathspec	barita/src/permissions/editor.rs
+Pathspec	barita/src/permissions/leftover.rs
+Pathspec	barita/src/permissions/list.rs
+Pathspec	barita/src/permissions/mod.rs
+Pathspec	barita/src/permissions/screencast.rs
+Pathspec	barita/src/permissions/tests.rs
+Pathspec	barita/src/permissions/vocabulary.rs
+Pathspec	barita/src/services/calls.rs
+Pathspec	barita/src/services/card.rs
+Pathspec	barita/src/services/dialog.rs
+Pathspec	barita/src/services/mod.rs
+Pathspec	barita/src/services/tests.rs
+Pathspec	barita/src/source.rs
+Pathspec	barita/src/states.rs
+Pathspec	barita/src/summary.rs
+Pathspec	barita/src/tests.rs
+Pathspec	barita/src/widgets.rs
+Pathspec	celestina-rs/crates/calisto-client/README.md
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v7/act.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v7/errors.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v7/hello.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v7/overview.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v7/quarantine.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v7/scan.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v7/scans.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/quarantine.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/scans.jsonl
+Pathspec	celestina-rs/crates/calisto-client/src/client.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake/scans.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake/tests.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake/units.rs
+Pathspec	celestina-rs/crates/calisto-client/src/lib.rs
+Pathspec	celestina-rs/crates/calisto-client/src/preview.rs
+Pathspec	celestina-rs/crates/calisto-client/src/proto.rs
+Pathspec	celestina-rs/crates/calisto-client/src/tests.rs
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-app-kit/src/nav.rs
+Pathspec	celestina/crates/celestina-app-kit/src/portal.rs
+Pathspec	celestina/crates/celestina-app-kit/src/portal/tests.rs
+Pathspec	celestina/crates/celestina-app/contract/src/lib.rs
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/energy/idle.rs
+Pathspec	celestina/src/energy/logind.rs
+Pathspec	celestina/src/energy/mod.rs
+Pathspec	celestina/src/launcher/spawn.rs
+Pathspec	celestina/src/notifications/mod.rs
+Pathspec	celestina/src/providers/notifications.rs
+Pathspec	docs/evidence/2026-12-25-bar-4.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BAR-4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2026-12-25-barita-antivirus-plan.md
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	0	30074502bb87fc85c118d8de3712447e6181d693dc8ba59cecc12c61c6d3786c	barita/AGENTS.md
+14	1	d7fba87a15a81c061bef057423292263bf53f22393c4545ce0e3a7a7c5e51639	barita/Cargo.lock
+7	4	36051d40f53cbc279159c3bc5810605e10bf49aa7b8517f9c93a57073b330fb2	barita/Cargo.toml
+15	3	55c5c58c79f4b2b5e90e2c9d561e5873cf550c470b0df6abecadcfe24d07c917	barita/README.md
+2	2	4417e6783b8ad3d212bdc4a18e24f61948181c9a8e3ef101854d6fad04941050	barita/ROADMAP.md
+6	5	40557cf2b2ff864111ee8d21bba88371c1294710c1f7c48f944961fffc0e4129	barita/STATUS.md
+41	0	d262cdee078d0586d2a721c3b21599214943d610b400d999ac4ed3e813863497	barita/VALIDATION.md
+42	0	88c8ef695d97c6ea2f8f5b7a48e0f24beead53114c1105cd518749f79f8c858e	barita/parts/Cargo.toml
+256	0	a0ed1d79e0bd00d0a9bd1280cb916d63b37a467490bc75bbea31e5f752533b9a	barita/parts/src/activation.rs
+223	0	446ed0d51f2661f0db1b866dd5d853da75dc94525e9a04bab99259dd9e5dd042	barita/parts/src/args.rs
+387	0	bfb823e95b340358d01960eca80ad991e6f0d854dbfa5e73a875ff4e288f4e8c	barita/parts/src/clock.rs
+1916	0	8c182930662b4b8d572232cbcf366062b3991103879889cc1c3fbc54e1ccf7d8	barita/parts/src/copy.rs
+18	0	fa8707e11a7373d5b12e8ca543773bcc52ae3d4ffcc8820615e1defa53b00f4c	barita/parts/src/lib.rs
+165	0	4657d6a4ff9232b8878ca7ed1d87e47c6d3ff9f1d8bb27cd9caa4985fc0b459f	barita/parts/src/message.rs
+324	0	46300f2888e0522e711f7b1550071dbfd77db0700d1ea926b5967c3e0a112a5b	barita/parts/src/permissions/dialogs.rs
+836	0	13910d3e4fb095b71055181519dbe115ccd3fccba04939d0940c2d3b5f580dba	barita/parts/src/permissions/editor.rs
+227	0	3bb7ac35cf49893dece1057ec901416bdb1150c4d0e1bbc7e59b9355a07cff0d	barita/parts/src/permissions/leftover.rs
+468	0	3b24e5d1188437b09d18a90b068b4213cc96dcea95301629be789063befe0868	barita/parts/src/permissions/list.rs
+759	0	6acf855c9766c36dbcbf915b16357fc10c655fc8b0c8e36b62a93332b21c2076	barita/parts/src/permissions/mod.rs
+161	0	13a78ea9cf7c9b197e5b2dbff400d5853e64d52758463afb8ec1dc0095875e96	barita/parts/src/permissions/screencast.rs
+906	0	1417e4257930af9086a4175b2132e232d02072cc0fa50af8966a6c2011e7a2a1	barita/parts/src/permissions/tests.rs
+97	0	6ae1ba912fe6fad2d257aaa761930f6ebae407b9392a31a7af701e02033cd4e2	barita/parts/src/permissions/vocabulary.rs
+671	0	9e67fbb3b9be72b86b9578b40889567379af8afe620aeb103475882df6cc5c19	barita/parts/src/services/calls.rs
+553	0	fd40471908dd1cdb879e6815a46942053ad80ea448d21b6189ce55bf1c9d5e17	barita/parts/src/services/card.rs
+679	0	3214e289b2a992b5c47847a2dd4b0e2dff72550b81950b1829a3518f9bb656b1	barita/parts/src/services/dialog.rs
+619	0	c858f64d267ccde4e4fc4560cabf7ace048b9c3c4e9d5c1cb91cfb2360fc66f5	barita/parts/src/services/mod.rs
+1215	0	6f40c3f94d0e5cae4b97c316177b655b31337af25970e82f45431352fd4f4b75	barita/parts/src/services/tests.rs
+238	0	371d520255df5386c4918a5571bc4fa273b4585f12af1cc498400a21b0df7619	barita/parts/src/source.rs
+224	0	3eff088c172845de2b2b6ef68cb4a6bb99d2a41b464fa9c4440e1b9c65fb37f7	barita/parts/src/states.rs
+652	0	f68b76add07e97b95219fb9f1ae332d13f224341748e2d46474f6572c3c3fc05	barita/parts/src/widgets.rs
+2	2	815de832cceaa34c98bf45e717a89d83070ef88fbdddb5e4970fbbbbf4f60cd2	barita/scripts/verify-production.sh
+0	240	deleted	barita/src/activation.rs
+422	0	5dbe42a4067e822cf83fc83c4bfbb1bf2d90df3abf8e4631aeaf2b6eae4a7f44	barita/src/antivirus/calls.rs
+370	0	0cfe7b9fe8411812f2f5fd2eb5c25bc664ea5cf73876db854bb7785838fc98c5	barita/src/antivirus/dialogs.rs
+557	0	7e07d0d2f14b0ab9510eb82e91ebe9f54865977b1b9a44034b0de7e01e14dee8	barita/src/antivirus/mod.rs
+106	0	29031a2c4db2ec67248cca1336e315f94a0b9e7c0ffd5ffd60532afccf8d5c25	barita/src/antivirus/page.rs
+308	0	0d6172bcfb800ca5dc95f64620091cb391c22d3335ec6dc580cfb7f5f0e6c0ef	barita/src/antivirus/quarantine.rs
+689	0	30cc02687e6b042f1266faf96103258c1eb49488248417a0d5f518e13b3aed75	barita/src/antivirus/quarantine_tests.rs
+251	0	8366163227a8e0d1eaf588b566b06e619e46877dbcdcfb264519a79d4914e823	barita/src/antivirus/rows.rs
+522	0	3034c09963d61e5842d65576b713c9e765f7a2aa309b013c01fb106a3c743e82	barita/src/antivirus/scan.rs
+421	0	c33b171f5ce413bd5e3cc2085a11ee9f6eec518573465f089157c0fd3a2840a6	barita/src/antivirus/testing.rs
+553	0	3f87042c0114519ff95a707b10751688f0a22108c0ef26992b969e7e83fa8636	barita/src/antivirus/tests.rs
+66	167	8291d6ba69fe688b92ec375f5debd3307b61920dd06293601be472bcb8a3431b	barita/src/app.rs
+0	191	deleted	barita/src/args.rs
+0	376	deleted	barita/src/clock.rs
+0	1396	deleted	barita/src/copy.rs
+9	11	00b6591bd37ac247dcc602a5d2666fa7da6a3138df9423a5c901f896aeaeaf54	barita/src/lib.rs
+1	1	796a24996484a734d65200cdfab8e217815732e18961f995d0da0f6f0ce6da2d	barita/src/main.rs
+0	324	deleted	barita/src/permissions/dialogs.rs
+0	836	deleted	barita/src/permissions/editor.rs
+0	227	deleted	barita/src/permissions/leftover.rs
+0	468	deleted	barita/src/permissions/list.rs
+0	759	deleted	barita/src/permissions/mod.rs
+0	161	deleted	barita/src/permissions/screencast.rs
+0	906	deleted	barita/src/permissions/tests.rs
+0	97	deleted	barita/src/permissions/vocabulary.rs
+0	671	deleted	barita/src/services/calls.rs
+0	553	deleted	barita/src/services/card.rs
+0	679	deleted	barita/src/services/dialog.rs
+0	619	deleted	barita/src/services/mod.rs
+0	1215	deleted	barita/src/services/tests.rs
+0	240	deleted	barita/src/source.rs
+0	203	deleted	barita/src/states.rs
+9	1	a917b036306622f9c33f94eccc0c650e24230d0f3a91843e2a2479406c94afa7	barita/src/summary.rs
+81	6	a5202daf05a9cfbbd24f88b9a3b49fe2e0786df92309ea53e4db48247027f3c4	barita/src/tests.rs
+0	621	deleted	barita/src/widgets.rs
+22	14	994364d5057aafb30bb138ff9faa96e858279f9f19ebf59543d4216d6b7a7299	celestina-rs/crates/calisto-client/README.md
+10	0	6087eadf9505ab591b0ac8bf45315c37f176cca6488b6ef1d5671da89bb91672	celestina-rs/crates/calisto-client/fixtures/v7/act.jsonl
+9	0	6bf300c8f5426af4a0accbaa8f762a5e265259019499f5d9ec0112cdba4c9722	celestina-rs/crates/calisto-client/fixtures/v7/errors.jsonl
+4	0	35c449130f3e48119082237b18922d9a5723ce37efc31fea003c65e1945c44ea	celestina-rs/crates/calisto-client/fixtures/v7/hello.jsonl
+3	0	d5145b2a6ea140312777a51c286994de2b92fab02457eaaf58a0227e88cc9cde	celestina-rs/crates/calisto-client/fixtures/v7/overview.jsonl
+3	0	1b6c7007e7b1f777784d05b17fcb5b9a201cb850e2c9f414d2bed940d7c21f4e	celestina-rs/crates/calisto-client/fixtures/v7/quarantine.jsonl
+8	0	bd058b8168cd840b60efc2c2f3ceb3e06933c38aa86a94312a977d91782e36c5	celestina-rs/crates/calisto-client/fixtures/v7/scan.jsonl
+7	0	d81f57e5b54735de39e1f1e3eff30567cd1617da9054a3f4754c0129ea5ed8a0	celestina-rs/crates/calisto-client/fixtures/v7/scans.jsonl
+1	0	a7842d51e272c8824b55a299f3e91bafe5887c72e8800ba75d695933be0e698c	celestina-rs/crates/calisto-client/preview/quarantine.jsonl
+1	0	6fd13818999e32dffc6ceec81770781b972f749f01c6cf14885637e71a6abd27	celestina-rs/crates/calisto-client/preview/scans.jsonl
+85	8	31f503cfd770134f7e1eb76f9092ca34f7b1cd4439722d6cec2388106808871e	celestina-rs/crates/calisto-client/src/client.rs
+143	56	78ddd01806d60d6a1abf42b73dc17d68c7781379a13002f7a3405732a7e41b96	celestina-rs/crates/calisto-client/src/fake.rs
+418	0	8968b6ee50fdd27f14453a3857e3a428614a332365260e058be5e46ab7aa1837	celestina-rs/crates/calisto-client/src/fake/scans.rs
+464	4	34184d986243bf37057fa318bc582d0c951532ab8938369a4a37b882ce74d0aa	celestina-rs/crates/calisto-client/src/fake/tests.rs
+1	1	f1179ec31a18a6f281a678849cbf5d32d488389509222c1a442fa9ccd0dc60dc	celestina-rs/crates/calisto-client/src/fake/units.rs
+1	1	1faf4e3cf3c6fdb19e49c3f047b3ceb3bde6ccab06c850973550aaade278cbd0	celestina-rs/crates/calisto-client/src/lib.rs
+50	2	89a5afe084e8590be35ed83c4278d105fed2f7655c3af71fcbdb48719f97c4ac	celestina-rs/crates/calisto-client/src/preview.rs
+355	2	c4445fbda117938cd89d125964ac1cd6b0397296963fee13ce00d7f88aafe4a6	celestina-rs/crates/calisto-client/src/proto.rs
+252	5	0f29a87698769f3c481cbaeb9a14ef95a8b0fab9424696f0a1080d9d4621faa6	celestina-rs/crates/calisto-client/src/tests.rs
+13	0	e3e98cd7304236644454986fe9da4319433eaa506736504a8c498adea7dc90dc	celestina/VALIDATION.md
+96	7	989ebdd63de12cc23b9645ea6ed0a36b96ba763a7296196e2caef4eac123e6fd	celestina/crates/celestina-app-kit/src/nav.rs
+7	1	9aea0c913adb5f4ff310572c3fc65a3dd3eb87351979218613cd7c48aa0fef5d	celestina/crates/celestina-app-kit/src/portal.rs
+14	0	c7d290a169c70034c5fbe05621de319c51ab95e87a331e6df7ab5de9d56b11c6	celestina/crates/celestina-app-kit/src/portal/tests.rs
+6	0	4d431856e4cc32a0c58009603dd386e1603641d695398c4cbe8d559f94717a81	celestina/crates/celestina-app/contract/src/lib.rs
+9	0	7e6b70cf9ba05905e86c8955d2a852013adf65a06e8f3bdba7bb894b1166f812	celestina/src/app.rs
+146	3	bd76d1614cb0b92d463147f9d41d4881d7e69d85f582a7c99eb8126e0364937e	celestina/src/energy/idle.rs
+72	6	add4a3cd9c7c5bd2a1b4540cf926338151845c4cc3d67a17e3a34f97a6f0e3bb	celestina/src/energy/logind.rs
+24	0	6ef9bb8d8eac723d45daa17683b35ad16c43575a3c6bf6211d11bcb64b6f7a64	celestina/src/energy/mod.rs
+17	0	6b7129e2dc98b691fc676ba428bf42b545191ef02fb1ef8a7e2761fac413d101	celestina/src/launcher/spawn.rs
+3	1	a9d631b85dfc4950a98ae2f7989b1dcaed9078b1c179356f38acbba8d6baf771	celestina/src/notifications/mod.rs
+122	25	4dce840df196db22f2b01c35c51dc347966981172621dcc3a900c1e7140e6b5e	celestina/src/providers/notifications.rs
+130	0	a30b4bb975b56ca59c9d53024f4c53acbc3e912205e5c562ec8d0123415a61a7	docs/evidence/2026-12-25-bar-4.md
+215	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BAR-4.numstat.tsv
+1	0	078a6110094e6722bd35458406a908fa422a70dcdbf797b95d327e4fa3ae7c48	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	2	6b484e988d1b94a04a86e354656916e9f53bba22035747438f0568ccef264057	docs/projects.toml
+171	0	423929c08bcb5b0a3181bc4c0d5f6cfc531c60c5b20c82cefcfb129ead11a7e0	docs/superpowers/plans/2026-12-25-barita-antivirus-plan.md
+6	1	069a9d005636e4b8c4bf12e8c79f0e223befac696f9049ef0537fe782435db9a	scripts/session-checks.py
+4	0	84d0052159108a572142d7fc77b0d46c157160bab25a8dbe52c25aec083e9257	scripts/test-session-checks.py

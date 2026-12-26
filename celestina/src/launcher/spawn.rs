@@ -462,6 +462,23 @@ mod tests {
     }
 
     #[test]
+    fn the_quarantine_notice_launches_barita_with_a_fixed_argv() {
+        let args = crate::providers::notifications::QUARANTINE_ARGS;
+        let id = celestina_core::activation::BARITA.0;
+        let scoped = program_argv(id, "barita", &args, 3, true);
+        assert_eq!(&scoped[..3], ["setsid", "-f", "systemd-run"]);
+        assert!(scoped.contains(&"--unit=app-org.celestina.Barita-3.scope".to_owned()));
+        assert_eq!(
+            scoped[scoped.len() - 3..],
+            ["barita", "--area", "quarantine"]
+        );
+        assert_eq!(
+            program_argv(id, "barita", &args, 0, false),
+            ["setsid", "-f", "barita", "--area", "quarantine"]
+        );
+    }
+
+    #[test]
     fn a_terminal_application_runs_inside_the_terminal() {
         let mut top = entry("htop");
         top.terminal = true;

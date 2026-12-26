@@ -139,7 +139,9 @@ impl IdleHandle {
 /// listens; once it returns `false` the worker releases its notifications
 /// and stops. `perform` receives every [`IdleAction`] the chain decides, on
 /// the worker thread; it must not block for long. The worker also stops when
-/// `shutdown` is raised or every handle is dropped.
+/// `shutdown` is raised or every handle is dropped. `hint` receives `true` when
+/// the first step fires and `false` on every way out of idle (input, the duty
+/// switched off, caffeine, the worker's end), once per change.
 ///
 /// The chain starts disabled, without a locker and with
 /// [`IdleConfig::default`]; the caller sends the real state right after.
@@ -150,6 +152,7 @@ impl IdleHandle {
 pub fn spawn(
     publish: impl FnMut(IdleEvent) -> bool + Send + 'static,
     perform: impl FnMut(IdleAction) + Send + 'static,
+    hint: impl FnMut(bool) + Send + 'static,
     shutdown: &Arc<AtomicBool>,
 ) -> io::Result<(IdleHandle, Worker)> {
     let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
@@ -158,7 +161,7 @@ pub fn spawn(
         run(
             WaylandTransport::connect(),
             &queue,
-            Sink::new(publish, perform),
+            Sink::new(publish, perform).with_hint(hint),
             &worker_shutdown,
             POLL,
         );
@@ -250,6 +253,12 @@ impl<T: Transport> Duty<T> {
         }
     }
 
+    /// Whether the session counts as idle for logind: the first step has
+    /// fired and nothing holds the chain back.
+    fn idle_hint(&self) -> bool {
+        self.chain.enabled() && !self.chain.caffeine() && self.chain.is_idle(Step::ScreenOff)
+    }
+
     fn signal(&mut self, signal: Signal) -> Vec<IdleAction> {
         match signal {
             Signal::Idled(step) => self.chain.idled(step),
@@ -292,6 +301,10 @@ impl<T: Transport> Duty<T> {
 struct Sink<P, F> {
     publish: P,
     perform: F,
+    hint: Box<dyn FnMut(bool) + Send>,
+    /// What was last passed; `None` before the first, which always goes out:
+    /// a shell that died while idle left the session hinted.
+    hinted: Option<bool>,
     told_armed: bool,
     told_unavailable: bool,
 }
@@ -301,8 +314,23 @@ impl<P: FnMut(IdleEvent) -> bool, F: FnMut(IdleAction)> Sink<P, F> {
         Self {
             publish,
             perform,
+            hint: Box::new(|_| {}),
+            hinted: None,
             told_armed: false,
             told_unavailable: false,
+        }
+    }
+
+    fn with_hint(mut self, hint: impl FnMut(bool) + Send + 'static) -> Self {
+        self.hint = Box::new(hint);
+        self
+    }
+
+    /// Passes `idle` on when it differs from what was last passed.
+    fn hint(&mut self, idle: bool) {
+        if self.hinted != Some(idle) {
+            self.hinted = Some(idle);
+            (self.hint)(idle);
         }
     }
 
@@ -375,6 +403,7 @@ fn serve<T: Transport, P: FnMut(IdleEvent) -> bool, F: FnMut(IdleAction)>(
                         return Ok(Exit::LoopGone);
                     }
                     duty.reconcile()?;
+                    sink.hint(duty.idle_hint());
                     if !sink.armed(duty.armed) {
                         return Ok(Exit::LoopGone);
                     }
@@ -391,6 +420,7 @@ fn serve<T: Transport, P: FnMut(IdleEvent) -> bool, F: FnMut(IdleAction)>(
         }
         for signal in duty.transport.poll(poll_every)? {
             let actions = duty.signal(signal);
+            sink.hint(duty.idle_hint());
             if !sink.actions(actions) {
                 return Ok(Exit::LoopGone);
             }
@@ -416,6 +446,7 @@ fn run<T: Transport, P: FnMut(IdleEvent) -> bool, F: FnMut(IdleAction)>(
     shutdown: &AtomicBool,
     poll_every: Duration,
 ) {
+    sink.hint(false);
     let transport = match connected {
         Ok(transport) => transport,
         Err(lost) => {
@@ -431,12 +462,14 @@ fn run<T: Transport, P: FnMut(IdleEvent) -> bool, F: FnMut(IdleAction)>(
     match serve(&mut duty, commands, &mut sink, shutdown, poll_every) {
         Ok(_) => {
             duty.release();
+            sink.hint(false);
             let _ = duty.transport.flush();
         }
         Err(lost) => {
             let reason = crate::error_chain(&lost);
             tracing::warn!("idle: {reason}");
             duty.release();
+            sink.hint(false);
             let _ = duty.transport.flush();
             if sink.unavailable(reason) {
                 idle_unavailable(commands, shutdown);
@@ -834,6 +867,7 @@ mod tests {
         thread: Option<thread::JoinHandle<()>>,
         events: Arc<Mutex<Vec<IdleEvent>>>,
         performed: Arc<Mutex<Vec<IdleAction>>>,
+        hints: Arc<Mutex<Vec<bool>>>,
     }
 
     impl Rig {
@@ -844,6 +878,8 @@ mod tests {
             let events = Arc::new(Mutex::new(Vec::new()));
             let performed = Arc::new(Mutex::new(Vec::new()));
             let (heard, done) = (Arc::clone(&events), Arc::clone(&performed));
+            let hints = Arc::new(Mutex::new(Vec::new()));
+            let hinted = Arc::clone(&hints);
             let stop = Arc::clone(&shutdown);
             let thread = thread::spawn(move || {
                 let sink = Sink::new(
@@ -856,7 +892,13 @@ mod tests {
                         let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
                         done.push(action);
                     },
-                );
+                )
+                .with_hint(move |idle| {
+                    hinted
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(idle);
+                });
                 run(connected, &queue, sink, &stop, Duration::from_millis(1));
             });
             Self {
@@ -866,7 +908,15 @@ mod tests {
                 thread: Some(thread),
                 events,
                 performed,
+                hints,
             }
+        }
+
+        fn hints(&self) -> Vec<bool> {
+            self.hints
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
         }
 
         fn performed(&self) -> Vec<IdleAction> {
@@ -1006,5 +1056,98 @@ mod tests {
             assert!(thread.join().is_ok());
         }
         assert!(fake.state().live.is_empty());
+    }
+
+    #[test]
+    fn the_first_step_sets_the_idle_hint_and_input_clears_it() {
+        let mut duty = Duty::new(Fake::default());
+        on(&mut duty, Command::Enabled(true));
+        assert!(!duty.idle_hint());
+        duty.signal(Signal::Idled(Step::ScreenOff));
+        assert!(duty.idle_hint());
+        duty.signal(Signal::Idled(Step::LockAndSuspend));
+        assert!(duty.idle_hint(), "the second step keeps it");
+        duty.signal(Signal::Resumed(Step::LockAndSuspend));
+        assert!(!duty.idle_hint());
+    }
+
+    #[test]
+    fn a_disabled_duty_or_caffeine_never_sets_the_idle_hint() {
+        let mut duty = Duty::new(Fake::default());
+        duty.signal(Signal::Idled(Step::ScreenOff));
+        assert!(!duty.idle_hint(), "duty off");
+        on(&mut duty, Command::Caffeine(true));
+        on(&mut duty, Command::Enabled(true));
+        duty.signal(Signal::Idled(Step::ScreenOff));
+        assert!(!duty.idle_hint(), "caffeine on");
+        on(&mut duty, Command::Caffeine(false));
+        assert!(duty.idle_hint(), "caffeine off acts on the due step");
+        on(&mut duty, Command::Caffeine(true));
+        assert!(!duty.idle_hint(), "caffeine clears it");
+        on(&mut duty, Command::Caffeine(false));
+        assert!(duty.idle_hint());
+        on(&mut duty, Command::Enabled(false));
+        duty.release();
+        assert!(!duty.idle_hint(), "the duty off clears it");
+    }
+
+    #[test]
+    fn the_sink_passes_the_idle_hint_only_when_it_changes() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&seen);
+        let mut sink = Sink::new(|_| true, |_| {}).with_hint(move |idle| {
+            record
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(idle);
+        });
+        sink.hint(false);
+        sink.hint(true);
+        sink.hint(true);
+        sink.hint(false);
+        sink.hint(false);
+        assert_eq!(
+            *seen.lock().unwrap_or_else(PoisonError::into_inner),
+            [false, true, false]
+        );
+    }
+
+    #[test]
+    fn the_worker_sets_the_idle_hint_at_the_first_step_and_clears_it_on_every_way_out() {
+        let rig = Rig::start(Ok(Fake::default()));
+        assert_eq!(rig.handle.set_enabled(true), Ok(()));
+        rig.fake.say(Signal::Idled(Step::ScreenOff));
+        rig.wait("the hint", |rig| rig.hints() == [false, true]);
+        rig.fake.say(Signal::Resumed(Step::ScreenOff));
+        rig.wait("the clear", |rig| rig.hints() == [false, true, false]);
+        rig.fake.say(Signal::Idled(Step::ScreenOff));
+        rig.wait("the second hint", |rig| {
+            rig.hints() == [false, true, false, true]
+        });
+        assert_eq!(rig.handle.set_caffeine(true), Ok(()));
+        rig.wait("the caffeine clear", |rig| rig.hints().len() == 5);
+        assert_eq!(rig.handle.set_caffeine(false), Ok(()));
+        rig.wait("the hint again", |rig| rig.hints().len() == 6);
+        // Shutdown clears what is still set.
+        let hints = Arc::clone(&rig.hints);
+        rig.finish();
+        let hints = hints.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(hints.last(), Some(&false));
+        assert_eq!(hints.len(), 7);
+    }
+
+    #[test]
+    fn a_worker_with_no_idle_period_only_clears_what_a_dead_shell_left() {
+        let rig = Rig::start(Ok(Fake::default()));
+        assert_eq!(rig.handle.set_enabled(true), Ok(()));
+        assert_eq!(rig.handle.set_caffeine(true), Ok(()));
+        rig.fake.say(Signal::Idled(Step::ScreenOff));
+        thread::sleep(Duration::from_millis(60));
+        let hints = Arc::clone(&rig.hints);
+        rig.finish();
+        assert_eq!(
+            *hints.lock().unwrap_or_else(PoisonError::into_inner),
+            [false]
+        );
     }
 }

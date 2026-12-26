@@ -1054,6 +1054,12 @@ impl AppCx<'_> {
         self.asks.choose = Some((tag, portal::Ask::Open { multiple, filter }));
     }
 
+    /// Opens the system's dialog to choose one folder; the answer reaches
+    /// [`App::chosen`] with `tag`, as for [`AppCx::choose_open`].
+    pub fn choose_folder(&mut self, tag: u32) {
+        self.asks.choose = Some((tag, portal::Ask::OpenFolder));
+    }
+
     /// Opens the system's save dialog, proposing `current_name` in `folder`
     /// when given; the answer reaches [`App::chosen`] with `tag`, as for
     /// [`AppCx::choose_open`].

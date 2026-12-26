@@ -1,7 +1,10 @@
 //! The fake source: its data, and `act`/`undo` on it.
 
 use super::*;
-use crate::proto::{EntryMode, PermSource, Scope, ServiceItem, UnitOp};
+use crate::proto::{
+    EngineItem, EngineState, EntryMode, PermSource, QuarantineEntry, QuarantineItem,
+    QuarantineState, ScanKind, ScanWhat, ScansItem, Scope, ServiceItem, UnitOp, WatchKind,
+};
 
 fn flatpak(source: &FakeSource, key: &str) -> Option<FlatpakItem> {
     source
@@ -33,7 +36,7 @@ fn the_fixtures_fill_every_area() {
         assert_eq!(view.state, AreaState::Ready, "{area:?}");
         assert!(!view.items.is_empty(), "{area:?}");
     }
-    assert_eq!(source.actions().len(), 14);
+    assert_eq!(source.actions().len(), 19);
 }
 
 #[test]
@@ -783,7 +786,7 @@ fn undo_after_an_outside_change_is_changed_since_and_writes_nothing() {
 #[test]
 fn an_injected_outcome_answers_once_and_changes_nothing() {
     let source = FakeSource::preview();
-    source.set_unit_outcome(Some((ResultStatus::Denied, None)));
+    source.set_outcome(Some((ResultStatus::Denied, None)));
     let dry = source.act(&avahi_batch(), true).expect("result");
     assert_eq!(
         dry.status,
@@ -796,7 +799,7 @@ fn an_injected_outcome_answers_once_and_changes_nothing() {
     assert_eq!(states(&source, "system:avahi-daemon.service").0, "enabled");
     let next = source.act(&avahi_batch(), false).expect("result");
     assert_eq!(next.status, ResultStatus::Applied);
-    source.set_unit_outcome(Some((ResultStatus::Failed, Some(Reason::Bus))));
+    source.set_outcome(Some((ResultStatus::Failed, Some(Reason::Bus))));
     let failed = source
         .undo(&next.undo_id.expect("undo id"))
         .expect("result");
@@ -821,6 +824,203 @@ fn a_source_without_unit_actions_lists_no_unit_kind() {
     assert!(full.iter().any(unit));
     assert!(!v3.iter().any(unit));
     assert_eq!(v3.len() + 3, full.len());
+}
+
+const EICAR: &str = "q-000001";
+const EICAR_PATH: &str = "/home/user/Descargas/eicar.com";
+const EICAR_SHA: &str = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
+const EICAR_SIG: &str = "Eicar-Test-Signature";
+const EICAR_DATA: &str = "/home/user/.local/share/calisto/quarantine/q-000001/data";
+const FIXTURE_SHA: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+fn quarantine_keys(source: &FakeSource) -> Vec<String> {
+    source
+        .area(Area::Quarantine)
+        .items
+        .iter()
+        .map(|item| item.key().to_owned())
+        .collect()
+}
+
+fn quarantine_entry(source: &FakeSource, key: &str) -> Option<QuarantineEntry> {
+    source
+        .area(Area::Quarantine)
+        .items
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Quarantine(QuarantineItem::Entry(entry)) if entry.key == key => Some(entry),
+            _ => None,
+        })
+}
+
+fn engine(source: &FakeSource) -> EngineItem {
+    source
+        .area(Area::Scans)
+        .items
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Scans(ScansItem::Engine(engine)) => Some(engine),
+            _ => None,
+        })
+        .expect("engine item")
+}
+
+fn quarantined_in_overview(source: &FakeSource) -> Option<u32> {
+    source
+        .area(Area::Overview)
+        .items
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Overview(o) => o.antivirus.map(|a| a.quarantined),
+            _ => None,
+        })
+}
+
+fn restore(id: &str, allow: bool) -> Action {
+    Action::QuarantineRestore {
+        id: id.to_owned(),
+        allow,
+    }
+}
+
+fn journal_kinds(source: &FakeSource) -> Vec<ActionKind> {
+    source
+        .area(Area::Journal)
+        .items
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Journal(j) => j.summary.first().map(|s| s.kind.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_preview_has_the_antivirus_of_the_f8_artifact() {
+    let source = FakeSource::preview();
+    let engine = engine(&source);
+    assert_eq!(engine.state, EngineState::Idle);
+    assert_eq!(engine.clamav.as_deref(), Some("1.5.5"));
+    assert_eq!(engine.signatures.count, 3_643_949);
+    assert_eq!(engine.signatures.daily, Some(28_221));
+    let watched: Vec<(&str, u64, bool)> = engine
+        .watched
+        .iter()
+        .map(|w| (w.path.as_str(), w.files, w.exists))
+        .collect();
+    assert_eq!(
+        watched,
+        [
+            ("/home/user/Descargas", 0, true),
+            ("/home/user/Documentos", 30, true),
+            ("/home/user/.local/share/calisto/appimages", 0, false),
+        ]
+    );
+    let runs = source
+        .area(Area::Scans)
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::Scans(ScansItem::Run(_))))
+        .count();
+    assert_eq!(runs, 4);
+    let keys = quarantine_keys(&source);
+    assert_eq!(keys.len(), 2);
+    assert!(keys.contains(&EICAR.to_owned()));
+    assert!(keys.iter().any(|k| k.starts_with("allow:")));
+    assert_eq!(quarantined_in_overview(&source), Some(1));
+    assert!(source.actions().contains(&ActionKind::QuarantineRestore));
+}
+
+#[test]
+fn a_restore_moves_the_file_back_and_undo_puts_it_in_quarantine_again() {
+    let source = FakeSource::preview();
+    let result = source.act(&[restore(EICAR, false)], false).expect("result");
+    assert_eq!(result.status, ResultStatus::Applied);
+    assert_eq!(
+        result.effects,
+        [Effect::Quarantine {
+            id: EICAR.to_owned(),
+            from: EICAR_DATA.to_owned(),
+            to: EICAR_PATH.to_owned(),
+        }]
+    );
+    assert!(quarantine_entry(&source, EICAR).is_none());
+    assert_eq!(quarantine_keys(&source).len(), 1);
+    assert_eq!(quarantined_in_overview(&source), Some(0));
+    assert_eq!(journal_kinds(&source), [ActionKind::QuarantineRestore]);
+
+    let undone = source
+        .undo(&result.undo_id.expect("undo id"))
+        .expect("result");
+    assert_eq!(undone.status, ResultStatus::Applied);
+    assert_eq!(
+        undone.effects,
+        [Effect::Quarantine {
+            id: EICAR.to_owned(),
+            from: EICAR_PATH.to_owned(),
+            to: EICAR_DATA.to_owned(),
+        }]
+    );
+    let back = quarantine_entry(&source, EICAR).expect("item is back");
+    assert_eq!(back.state, QuarantineState::Quarantined);
+    assert_eq!(quarantined_in_overview(&source), Some(1));
+}
+
+#[test]
+fn a_restore_with_allow_adds_the_exemption_in_the_same_record() {
+    let source = FakeSource::preview();
+    let result = source.act(&[restore(EICAR, true)], false).expect("result");
+    assert_eq!(result.status, ResultStatus::Applied);
+    assert_eq!(result.effects.len(), 2);
+    let Effect::ScanAllow {
+        sha256,
+        signature,
+        before,
+        after,
+    } = &result.effects[1]
+    else {
+        panic!("second effect is the exemption: {:?}", result.effects);
+    };
+    assert_eq!(
+        (sha256.as_str(), signature.as_str()),
+        (EICAR_SHA, EICAR_SIG)
+    );
+    let after = after.as_ref().expect("after");
+    assert!(before.is_none());
+    assert_eq!(
+        (after.name.as_str(), after.from.as_str()),
+        ("eicar.com", EICAR_PATH)
+    );
+    let key = format!("allow:{EICAR_SHA}:{EICAR_SIG}");
+    assert!(quarantine_keys(&source).contains(&key));
+    assert_eq!(journal_kinds(&source).len(), 1);
+
+    source
+        .undo(&result.undo_id.expect("undo id"))
+        .expect("result");
+    assert!(!quarantine_keys(&source).contains(&key));
+    assert!(quarantine_entry(&source, EICAR).is_some());
+}
+
+#[test]
+fn an_occupied_path_gets_devuelto_before_the_extension() {
+    let source = FakeSource::preview();
+    source.set_occupied(EICAR_PATH);
+    let result = source.act(&[restore(EICAR, false)], false).expect("result");
+    let Some(Effect::Quarantine { to, .. }) = result.effects.first() else {
+        panic!("quarantine effect: {:?}", result.effects);
+    };
+    assert_eq!(to, "/home/user/Descargas/eicar (devuelto).com");
+}
+
+#[test]
+fn the_returned_name_keeps_the_directory_and_handles_no_extension() {
+    assert_eq!(scans::returned_path("/a/b/tool"), "/a/b/tool (devuelto)");
+    assert_eq!(scans::returned_path("/a/.bashrc"), "/a/.bashrc (devuelto)");
+    assert_eq!(
+        scans::returned_path("/a/x.tar.gz"),
+        "/a/x.tar (devuelto).gz"
+    );
 }
 
 fn pending(source: &FakeSource, pkgbase: &str) -> Option<PendingReview> {
@@ -904,6 +1104,245 @@ fn approving_a_serious_review_needs_the_typed_name_and_writes_the_approval_and_d
 }
 
 #[test]
+fn a_dry_run_restore_shows_the_effect_and_changes_nothing() {
+    let source = FakeSource::preview();
+    source.set_occupied(EICAR_PATH);
+    let areas_before = (source.area(Area::Quarantine), source.area(Area::Journal));
+    let result = source.act(&[restore(EICAR, true)], true).expect("result");
+    assert_eq!(result.status, ResultStatus::Applied);
+    assert!(result.dry_run && result.undo_id.is_none());
+    assert_eq!(result.effects.len(), 2);
+    let Some(Effect::Quarantine { to, .. }) = result.effects.first() else {
+        panic!("quarantine effect");
+    };
+    assert_ne!(to, EICAR_PATH, "the dry run says the place is taken");
+    assert_eq!(
+        (source.area(Area::Quarantine), source.area(Area::Journal)),
+        areas_before
+    );
+}
+
+#[test]
+fn restoring_what_is_not_quarantined_is_invalid_target() {
+    let source = FakeSource::from_fixtures();
+    // 000008 is held, 000006 is gone, 999999 does not exist.
+    for id in ["q-000008", "q-000006", "q-999999"] {
+        let result = source.act(&[restore(id, false)], false).expect("result");
+        assert_eq!(
+            (result.status, result.reason),
+            (ResultStatus::Refused, Some(Reason::InvalidTarget)),
+            "{id}"
+        );
+    }
+    assert_eq!(quarantine_keys(&source).len(), 4);
+}
+
+#[test]
+fn a_held_item_moves_into_quarantine_and_undo_holds_it_again() {
+    let source = FakeSource::from_fixtures();
+    let held = quarantine_entry(&source, "q-000008").expect("held item");
+    assert_eq!(held.state, QuarantineState::Held);
+    let action = Action::QuarantineMove {
+        id: "q-000008".to_owned(),
+    };
+    let result = source
+        .act(std::slice::from_ref(&action), false)
+        .expect("result");
+    assert_eq!(result.status, ResultStatus::Applied);
+    let moved = quarantine_entry(&source, "q-000008").expect("item");
+    assert_eq!(moved.state, QuarantineState::Quarantined);
+    assert!(moved.reason.is_none());
+
+    let again = source
+        .act(std::slice::from_ref(&action), false)
+        .expect("result");
+    assert_eq!(
+        (again.status, again.reason),
+        (ResultStatus::Refused, Some(Reason::InvalidTarget))
+    );
+    let other = Action::QuarantineMove {
+        id: "q-000007".to_owned(),
+    };
+    let refused = source.act(&[other], false).expect("result");
+    assert_eq!(refused.reason, Some(Reason::InvalidTarget));
+
+    source
+        .undo(&result.undo_id.expect("undo id"))
+        .expect("result");
+    assert_eq!(
+        quarantine_entry(&source, "q-000008").map(|e| e.state),
+        Some(QuarantineState::Held)
+    );
+}
+
+#[test]
+fn revoking_an_exemption_removes_it_and_undo_brings_it_back() {
+    let source = FakeSource::from_fixtures();
+    let key = format!("allow:{FIXTURE_SHA}:Win.Trojan.Agent-123");
+    assert!(quarantine_keys(&source).contains(&key));
+    let action = Action::ScanAllowRevoke {
+        sha256: FIXTURE_SHA.to_owned(),
+        signature: "Win.Trojan.Agent-123".to_owned(),
+    };
+    let result = source
+        .act(std::slice::from_ref(&action), false)
+        .expect("result");
+    assert_eq!(result.status, ResultStatus::Applied);
+    assert!(matches!(
+        result.effects.as_slice(),
+        [Effect::ScanAllow {
+            before: Some(_),
+            after: None,
+            ..
+        }]
+    ));
+    assert!(!quarantine_keys(&source).contains(&key));
+    let missing = source.act(&[action], false).expect("result");
+    assert_eq!(missing.reason, Some(Reason::InvalidTarget));
+    source
+        .undo(&result.undo_id.expect("undo id"))
+        .expect("result");
+    assert!(quarantine_keys(&source).contains(&key));
+}
+
+#[test]
+fn watched_folders_are_added_removed_and_defaults_stay() {
+    let source = FakeSource::preview();
+    let path = "/home/user/src/tools";
+    let add = Action::ScanPathAdd {
+        path: path.to_owned(),
+    };
+    let result = source
+        .act(std::slice::from_ref(&add), false)
+        .expect("result");
+    assert_eq!(result.status, ResultStatus::Applied);
+    assert_eq!(
+        result.effects,
+        [Effect::ScanPath {
+            path: path.to_owned(),
+            before: false,
+            after: true
+        }]
+    );
+    let added = engine(&source)
+        .watched
+        .into_iter()
+        .find(|w| w.path == path)
+        .expect("watched");
+    assert_eq!(added.kind, WatchKind::Added);
+    let twice = source.act(&[add], false).expect("result");
+    assert_eq!(twice.status, ResultStatus::Already);
+
+    let remove = Action::ScanPathRemove {
+        path: path.to_owned(),
+    };
+    let removed = source.act(&[remove], false).expect("result");
+    assert_eq!(removed.status, ResultStatus::Applied);
+    assert!(engine(&source).watched.iter().all(|w| w.path != path));
+
+    let default = Action::ScanPathRemove {
+        path: "/home/user/Descargas".to_owned(),
+    };
+    let refused = source.act(&[default], false).expect("result");
+    assert_eq!(
+        (refused.status, refused.reason),
+        (ResultStatus::Refused, Some(Reason::InvalidTarget))
+    );
+
+    // Undo of the add after the remove no longer holds; undo the remove first.
+    source
+        .undo(&removed.undo_id.expect("undo id"))
+        .expect("result");
+    assert!(engine(&source).watched.iter().any(|w| w.path == path));
+    source
+        .undo(&result.undo_id.expect("undo id"))
+        .expect("result");
+    assert!(engine(&source).watched.iter().all(|w| w.path != path));
+}
+
+#[test]
+fn a_scan_sets_the_job_and_busy_refuses_a_second_until_it_stops() {
+    let source = FakeSource::preview();
+    let started = source.scan(&ScanWhat::Quick).expect("result");
+    assert_eq!(started.status, ResultStatus::Applied);
+    let running = engine(&source);
+    assert_eq!(running.state, EngineState::Running);
+    assert_eq!(
+        running.job.as_ref().map(|j| j.kind.clone()),
+        Some(ScanKind::Quick)
+    );
+
+    for what in [ScanWhat::Daily, ScanWhat::Path("/home/user/x".to_owned())] {
+        let busy = source.scan(&what).expect("result");
+        assert_eq!(
+            (busy.status, busy.reason),
+            (ResultStatus::Refused, Some(Reason::Busy))
+        );
+    }
+    assert_eq!(
+        engine(&source).job.map(|j| j.kind),
+        Some(ScanKind::Quick),
+        "a refused scan leaves the job alone"
+    );
+
+    let stopped = source.scan_stop().expect("result");
+    assert_eq!(stopped.status, ResultStatus::Applied);
+    let idle = engine(&source);
+    assert_eq!((idle.state, idle.job), (EngineState::Idle, None));
+    let again = source.scan_stop().expect("result");
+    assert_eq!(again.status, ResultStatus::Applied);
+
+    let path = source
+        .scan(&ScanWhat::Path("/home/user/Descargas/a.zip".to_owned()))
+        .expect("result");
+    assert_eq!(path.status, ResultStatus::Applied);
+    assert_eq!(engine(&source).job.map(|j| j.kind), Some(ScanKind::Path));
+}
+
+#[test]
+fn a_scan_path_out_of_bounds_is_invalid_and_a_disabled_link_is_refused() {
+    let source = FakeSource::preview();
+    assert!(matches!(
+        source.scan(&ScanWhat::Path(String::new())),
+        Err(CallError::Invalid(_))
+    ));
+    assert!(engine(&source).job.is_none());
+    let off = FakeSource::preview().with_link(Link::Disabled);
+    let refused = off.scan(&ScanWhat::Daily).expect("result");
+    assert_eq!(refused.reason, Some(Reason::Disabled));
+}
+
+#[test]
+fn an_injected_outcome_also_answers_antivirus_actions_and_their_undo() {
+    let source = FakeSource::preview();
+    source.set_outcome(Some((ResultStatus::Denied, None)));
+    let dry = source.act(&[restore(EICAR, false)], true).expect("result");
+    assert_eq!(
+        dry.status,
+        ResultStatus::Applied,
+        "a dry run is not touched"
+    );
+    let denied = source.act(&[restore(EICAR, false)], false).expect("result");
+    assert_eq!(denied.status, ResultStatus::Denied);
+    assert!(
+        quarantine_entry(&source, EICAR).is_some(),
+        "nothing changed"
+    );
+
+    let done = source.act(&[restore(EICAR, false)], false).expect("result");
+    assert_eq!(done.status, ResultStatus::Applied);
+    source.set_outcome(Some((ResultStatus::Refused, Some(Reason::ChangedSince))));
+    let refused = source
+        .undo(&done.undo_id.expect("undo id"))
+        .expect("result");
+    assert_eq!(refused.reason, Some(Reason::ChangedSince));
+    assert!(
+        quarantine_entry(&source, EICAR).is_none(),
+        "undo did not run"
+    );
+}
+
+#[test]
 fn a_mild_or_payload_review_needs_no_typed_name() {
     let source = FakeSource::from_fixtures();
     let payload = pending(&source, "toy-helper").expect("toy-helper");
@@ -920,6 +1359,27 @@ fn a_mild_or_payload_review_needs_no_typed_name() {
             payload: vec!["setuid".to_owned()],
         })
     );
+}
+
+#[test]
+fn a_scan_waits_behind_the_arrivals_and_only_another_scan_makes_it_busy() {
+    let source = FakeSource::preview();
+    let running = || engine(&source).job.map(|job| job.kind);
+    let ask = || source.scan(&ScanWhat::Quick).expect("a result");
+    source.set_arriving(true);
+    assert_eq!(ask().status, ResultStatus::Applied);
+    assert_eq!(running(), Some(ScanKind::Arrival));
+    assert_eq!(ask().reason, Some(Reason::Busy));
+    // The stop forgets the waiting scan and leaves the arrivals.
+    assert_eq!(
+        source.scan_stop().expect("a result").status,
+        ResultStatus::Applied
+    );
+    assert_eq!(running(), Some(ScanKind::Arrival));
+    assert_eq!(ask().status, ResultStatus::Applied);
+    source.set_arriving(false);
+    assert_eq!(running(), Some(ScanKind::Quick));
+    assert_eq!(ask().reason, Some(Reason::Busy));
 }
 
 #[test]

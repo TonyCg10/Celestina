@@ -1,7 +1,7 @@
 //! The boards of the preview's «Estados»: Calisto not installed, stopped, switched off or newer than
 //! Barita, and an area that is still loading, unavailable or off. A page never draws over them.
 
-use calisto_client::{AreaState, Link};
+use calisto_client::{Area, AreaState, Link, NEEDS_NEWER};
 use celestina_app::{
     controls::{button_with_icon, ButtonKind},
     View, ViewCx,
@@ -12,8 +12,8 @@ use celestina_ui::{view, Key};
 use taffy::{AlignItems, LengthPercentage};
 
 use crate::{
-    app::Section,
     copy,
+    message::Section,
     source::Env,
     widgets::{blank, hint, line, page_area, plate, style, Line, Tone},
 };
@@ -80,26 +80,47 @@ pub fn board(env: &Env, section: Section, cx: &ViewCx<'_>) -> Option<View> {
             theme,
         )),
         Link::ReadOnly | Link::Ready => {
-            let state = env.source.area(section.area()).state;
-            match state {
-                AreaState::Ready => None,
-                AreaState::Starting => Some(loading(area_size, cx)),
-                AreaState::Disabled => Some(blank(
-                    "barita-state-area-off",
-                    "power",
-                    copy::states::AREA_OFF_TITLE,
-                    copy::states::AREA_OFF_TEXT,
-                    Vec::new(),
-                    area_size,
-                    theme,
-                )),
-                _ => Some(unavailable(section, area_size, cx)),
-            }
+            area_board(env, section.area(), section.title(), area_size, cx)
         }
     }
 }
 
-pub(crate) fn code_line(prefix: &'static str, text: &str, cx: &ViewCx<'_>) -> View {
+/// What stands where the content of `area` would, `size` large and named `title`: `None` when the
+/// area is ready.
+pub fn area_board(
+    env: &Env,
+    area: Area,
+    title: &str,
+    size: (f32, f32),
+    cx: &ViewCx<'_>,
+) -> Option<View> {
+    let view = env.source.area(area);
+    match view.state {
+        AreaState::Ready => None,
+        AreaState::Starting => Some(loading(size, cx)),
+        AreaState::Disabled => Some(blank(
+            "barita-state-area-off",
+            "power",
+            copy::states::AREA_OFF_TITLE,
+            copy::states::AREA_OFF_TEXT,
+            Vec::new(),
+            size,
+            cx.theme,
+        )),
+        _ => {
+            // Antivirus shows what Calisto said of its areas; the other pages keep their one line.
+            let antivirus = matches!(area, Area::Scans | Area::Quarantine);
+            let reason = match view.reason.as_deref() {
+                Some(NEEDS_NEWER) if antivirus => copy::antivirus::NEEDS_NEWER.to_owned(),
+                Some(reason) if antivirus => copy::states::calisto_says(reason),
+                _ => copy::states::calisto_says(copy::states::NO_REASON),
+            };
+            Some(unavailable(title, reason, size, cx))
+        }
+    }
+}
+
+pub fn code_line(prefix: &'static str, text: &str, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let mut row = view::row(Key::named(prefix))
         .radius(theme.radius_md)
@@ -120,7 +141,7 @@ pub(crate) fn code_line(prefix: &'static str, text: &str, cx: &ViewCx<'_>) -> Vi
 /// The widths of the five grey bars of a loading page, as a share of the row.
 const SKELETON: [f32; 5] = [0.62, 0.48, 0.70, 0.40, 0.56];
 
-pub(crate) fn loading(area: (f32, f32), cx: &ViewCx<'_>) -> View {
+pub fn loading(area: (f32, f32), cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let width = crate::widgets::column_width(area.0);
     let inner = width - 2.0 * spacing::CARD_INSET;
@@ -164,7 +185,7 @@ pub(crate) fn loading(area: (f32, f32), cx: &ViewCx<'_>) -> View {
         ))
 }
 
-fn unavailable(section: Section, area: (f32, f32), cx: &ViewCx<'_>) -> View {
+fn unavailable(title: &str, reason: String, area: (f32, f32), cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let width = crate::widgets::column_width(area.0);
     let row = line(
@@ -174,8 +195,8 @@ fn unavailable(section: Section, area: (f32, f32), cx: &ViewCx<'_>) -> View {
             icon: "circle-alert",
             badge: None,
             tone: Tone::Warn,
-            title: copy::states::unreadable(section.title()),
-            sub: Some(copy::states::calisto_says(copy::states::NO_REASON)),
+            title: copy::states::unreadable(title),
+            sub: Some(reason),
             trailing: Vec::new(),
             trail: 0.0,
             interactive: false,

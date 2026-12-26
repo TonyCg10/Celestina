@@ -67,7 +67,12 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
     "calcita": PACKAGE_CHECKS,
     "pirita": PACKAGE_CHECKS,
     "turmalina": PACKAGE_CHECKS,
-    "barita": PACKAGE_CHECKS,
+    # The window and `barita-parts` are one workspace, so `--workspace`.
+    "barita": (
+        ("cargo", "fmt", "--all", "--", "--check"),
+        ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
+        ("cargo", "test", "--workspace", "--locked"),
+    ),
     "malaquita": PACKAGE_CHECKS,
     # The window and the `edit` package are one workspace, so `--workspace`.
     "fluorita": (

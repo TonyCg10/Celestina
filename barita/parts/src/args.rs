@@ -1,17 +1,19 @@
 //! The binary's command line: the words every application of the suite shares, and where to open:
-//! `--page NAME`, `--app KEY` (Conexiones on one application) and `--pkg BASE` (the review sheet of
-//! one AUR package).
+//! `--page NAME`, `--app KEY` (Conexiones on one application), `--pkg BASE` (the review sheet of one
+//! AUR package) and `--area quarantine` (the tab a detection's notice opens).
 
 use std::{ffi::OsString, fmt};
 
 use celestina_app::args::{ArgsError as CommonError, CommonArgs};
 
-use crate::app::Section;
+use crate::message::Section;
 
 /// The longest application key `--app` and the hand-off take, in bytes.
 pub const MAX_KEY: usize = 512;
 /// The longest package base `--pkg` takes: pacman's own bound for a name.
 pub const MAX_PKGBASE: usize = 255;
+/// The only word `--area` takes: Antivirus on its quarantine tab.
+pub const QUARANTINE_AREA: &str = "quarantine";
 
 /// Where a launch asks the window to be.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +23,8 @@ pub enum Open {
     App(String),
     /// The review sheet of this package base, on the AUR page.
     Pkg(String),
+    /// Antivirus on its quarantine tab.
+    Quarantine,
 }
 
 /// What the command line asked for.
@@ -34,6 +38,8 @@ pub struct Args {
     pub app: Option<String>,
     /// `--pkg BASE`: the AUR package whose review sheet opens.
     pub pkg: Option<String>,
+    /// `--area quarantine`.
+    pub quarantine: bool,
 }
 
 /// A command line that cannot be run.
@@ -46,6 +52,8 @@ pub enum ArgsError {
     BadPage(&'static str),
     /// `--pkg` without a value, twice, or that is not a package base.
     BadPkg(&'static str),
+    /// `--area` without a value, twice, or with another word.
+    BadArea(&'static str),
     /// Two words that ask for different places.
     Conflict(&'static str),
 }
@@ -63,6 +71,7 @@ impl fmt::Display for ArgsError {
             ArgsError::BadApp(why) => write!(f, "--app: {why}"),
             ArgsError::BadPage(why) => write!(f, "--page: {why}"),
             ArgsError::BadPkg(why) => write!(f, "--pkg: {why}"),
+            ArgsError::BadArea(why) => write!(f, "--area: {why}"),
             ArgsError::Conflict(why) => f.write_str(why),
         }
     }
@@ -92,6 +101,7 @@ enum Want {
     App,
     Page,
     Pkg,
+    Area,
 }
 
 impl Args {
@@ -99,8 +109,8 @@ impl Args {
     ///
     /// # Errors
     ///
-    /// [`ArgsError`] for an unknown word, a bad `--exit-after`, `--app`, `--page` or `--pkg`, or
-    /// words that ask for different places.
+    /// [`ArgsError`] for an unknown word, a bad `--exit-after`, `--app`, `--page`, `--pkg` or
+    /// `--area`, or words that ask for different places.
     pub fn parse<I>(args: I) -> Result<Args, ArgsError>
     where
         I: IntoIterator,
@@ -109,6 +119,7 @@ impl Args {
         let mut app: Option<String> = None;
         let mut page: Option<Section> = None;
         let mut pkg: Option<String> = None;
+        let mut quarantine = false;
         let mut want: Option<Want> = None;
         let mut words = args.into_iter().map(Into::into);
         let common = CommonArgs::take_with(&mut words, |word| match want.take() {
@@ -138,10 +149,18 @@ impl Args {
                 pkg = Some(base.to_owned());
                 Ok(())
             }
+            Some(Want::Area) => {
+                if word.to_str() != Some(QUARANTINE_AREA) {
+                    return Err(ArgsError::BadArea("the only area is quarantine"));
+                }
+                quarantine = true;
+                Ok(())
+            }
             None => match word.to_str() {
                 Some("--app") if app.is_some() => Err(ArgsError::BadApp("given twice")),
                 Some("--page") if page.is_some() => Err(ArgsError::BadPage("given twice")),
                 Some("--pkg") if pkg.is_some() => Err(ArgsError::BadPkg("given twice")),
+                Some("--area") if quarantine => Err(ArgsError::BadArea("given twice")),
                 Some("--app") => {
                     want = Some(Want::App);
                     Ok(())
@@ -154,6 +173,10 @@ impl Args {
                     want = Some(Want::Pkg);
                     Ok(())
                 }
+                Some("--area") => {
+                    want = Some(Want::Area);
+                    Ok(())
+                }
                 _ => Err(CommonError::Unknown(word.to_string_lossy().into_owned()).into()),
             },
         })?;
@@ -161,6 +184,7 @@ impl Args {
             Some(Want::App) => return Err(ArgsError::BadApp("needs an application key")),
             Some(Want::Page) => return Err(ArgsError::BadPage("needs a page name")),
             Some(Want::Pkg) => return Err(ArgsError::BadPkg("needs a package base")),
+            Some(Want::Area) => return Err(ArgsError::BadArea("needs an area")),
             None => {}
         }
         if app.is_some() && pkg.is_some() {
@@ -172,20 +196,28 @@ impl Args {
         if pkg.is_some() && page.is_some_and(|page| page != Section::Reviews) {
             return Err(ArgsError::Conflict("--pkg opens the AUR page only"));
         }
+        if quarantine
+            && (app.is_some() || pkg.is_some() || page.is_some_and(|p| p != Section::Antivirus))
+        {
+            return Err(ArgsError::Conflict("--area opens the Antivirus page only"));
+        }
         Ok(Args {
             common,
             page,
             app,
             pkg,
+            quarantine,
         })
     }
 
-    /// The place the launch asks for: the package's sheet, else the application, else the page.
+    /// The place the launch asks for: the package's sheet, else the application, else the
+    /// quarantine, else the page.
     pub fn target(&self) -> Option<Open> {
         self.pkg
             .clone()
             .map(Open::Pkg)
             .or_else(|| self.app.clone().map(Open::App))
+            .or_else(|| self.quarantine.then_some(Open::Quarantine))
             .or_else(|| self.page.map(Open::Page))
     }
 }

@@ -29,12 +29,12 @@ if [ -z "$dependent" ]; then
     # Clippy in release, the profile the artifact is built in; the tests in the
     # dev profile in the shell's test target, so nothing they build lands at the
     # artifact's path (BLD-1-C, BLD-1-E).
-    (cd "$project_root" && CARGO_TARGET_DIR="$shared_target" cargo clippy --release --all-targets --locked -- -D warnings)
+    (cd "$project_root" && CARGO_TARGET_DIR="$shared_target" cargo clippy --release --workspace --all-targets --locked -- -D warnings)
 fi
 (cd "$project_root" && CARGO_TARGET_DIR="$test_target" cargo \
     --config 'profile.dev.debug="line-tables-only"' \
     --config 'profile.dev.package."*".debug=false' \
-    test --locked)
+    test --workspace --locked)
 if [ -z "$dependent" ]; then
     (cd "$suite_root/celestina-rs" && cargo fmt --all --check)
     (cd "$suite_root/celestina-rs" && cargo clippy --locked \

@@ -6354,6 +6354,15 @@ impl Shell for App {
                     tracing::warn!(%err, "notifications: Barita did not start");
                 }
             }
+            Message::Notifications(NotificationsEvent::ViewQuarantine) => {
+                if let Err(err) = launcher::spawn::spawn_program_args(
+                    celestina_core::activation::BARITA.0,
+                    "barita",
+                    &crate::providers::notifications::QUARANTINE_ARGS,
+                ) {
+                    tracing::warn!(%err, "notifications: Barita did not start");
+                }
+            }
             Message::Notifications(event) => {
                 let applied = self.notifications.apply(event);
                 // `set_owners` keeps the tray's holder.

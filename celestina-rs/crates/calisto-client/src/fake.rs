@@ -1,23 +1,24 @@
 //! An in-memory Calisto for previews and tests: fixtures or the approved preview data, with
 //! `act`/`undo` applied to the Flatpak, portal, drift, connection, unit and AUR review items and a
-//! journal that can be undone.
+//! journal that can be undone. Antivirus: `scan`, restore, move, exemptions and watched folders.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use crate::client::{check_actions, AreaStore, AreaView, CallError, Link, Source};
+use crate::client::{check_actions, check_scan, AreaStore, AreaView, CallError, Link, Source};
 use crate::preview;
 use crate::proto::{
     decode_message, Action, ActionKind, ActionResult, AppKind, AppRef, Area, AreaState, Bus,
     BusEntry, BusPolicy, ConnectionItem, ContextEntry, DestinationItem, DriftItem, Effect,
     EntryMode, EntryState, EnvEntry, FlatpakItem, Item, JournalItem, JournalState, JournalSummary,
     Message, Origin, OverviewItem, PendingKind, PendingReview, PermSource, Permission,
-    PermissionItem, Reason, ResultStatus, ReviewItem, ReviewState, SetBy, Warning,
+    PermissionItem, Reason, ResultStatus, ReviewItem, ReviewState, ScanWhat, SetBy, Warning,
 };
 
+mod scans;
 mod units;
 
 const MAX_TEXT: usize = 256;
@@ -73,6 +74,10 @@ struct FakeState {
     units: BTreeMap<String, units::UnitMeta>,
     outcome: Option<(ResultStatus, Option<Reason>)>,
     unit_actions: bool,
+    /// Original paths that already hold a file, for the restore rule.
+    occupied: BTreeSet<String>,
+    /// The scan that waits behind the arrivals.
+    queued: Option<ScanWhat>,
 }
 
 /// A [`Source`] with no socket. Areas not given data read as `unavailable`.
@@ -81,7 +86,7 @@ pub struct FakeSource {
 }
 
 impl FakeSource {
-    /// The v1 to v5 fixtures: first snapshot of every area (`overview` is the v1 one).
+    /// The v1 to v5 and v7 fixtures: first snapshot of every area (`overview` is the v1 one).
     #[must_use]
     pub fn from_fixtures() -> FakeSource {
         let files = [
@@ -108,6 +113,11 @@ impl FakeSource {
                 include_str!("../fixtures/v5/services.jsonl"),
             ),
             (Area::Drift, include_str!("../fixtures/v1/drift.jsonl")),
+            (Area::Scans, include_str!("../fixtures/v7/scans.jsonl")),
+            (
+                Area::Quarantine,
+                include_str!("../fixtures/v7/quarantine.jsonl"),
+            ),
             (Area::Flatpak, include_str!("../fixtures/v2/flatpak.jsonl")),
             (Area::Journal, include_str!("../fixtures/v2/journal.jsonl")),
             (
@@ -139,10 +149,21 @@ impl FakeSource {
         source
     }
 
-    /// The next real (not dry-run) unit `act` or `undo` answers `outcome` and changes nothing; for
-    /// tests of `denied`, `no_agent` and `failed`. `None` clears it.
-    pub fn set_unit_outcome(&self, outcome: Option<(ResultStatus, Option<Reason>)>) {
+    /// The next real (not dry-run) unit or antivirus `act`, or `undo` of one, answers `outcome` and
+    /// changes nothing; for tests of `denied`, `no_agent`, `failed` and `changed_since`. `None`
+    /// clears it.
+    pub fn set_outcome(&self, outcome: Option<(ResultStatus, Option<Reason>)>) {
         self.lock().outcome = outcome;
+    }
+
+    /// Files arrive and are looked at (`true`), or that job ends and the waiting scan starts.
+    pub fn set_arriving(&self, arriving: bool) {
+        self.lock().arrivals(arriving);
+    }
+
+    /// A restore to `path` finds a file there and goes to `name (devuelto).ext` instead.
+    pub fn set_occupied(&self, path: &str) {
+        self.lock().occupied.insert(path.to_owned());
     }
 
     fn with_areas(mut areas: BTreeMap<Area, AreaStore>) -> FakeSource {
@@ -180,6 +201,8 @@ impl FakeSource {
                 units: BTreeMap::new(),
                 outcome: None,
                 unit_actions: true,
+                occupied: BTreeSet::new(),
+                queued: None,
             }),
         }
     }
@@ -246,6 +269,11 @@ impl Source for FakeSource {
                 ActionKind::DestinationAck,
                 ActionKind::AurApprove,
                 ActionKind::AurReject,
+                ActionKind::QuarantineRestore,
+                ActionKind::QuarantineMove,
+                ActionKind::ScanAllowRevoke,
+                ActionKind::ScanPathAdd,
+                ActionKind::ScanPathRemove,
             ];
             if state.unit_actions {
                 kinds.extend([
@@ -288,6 +316,9 @@ impl Source for FakeSource {
         if state.link != Link::Ready {
             return Ok(refusal(Reason::Disabled, dry_run));
         }
+        if actions.iter().any(Action::is_antivirus) {
+            return Ok(state.act_scans(actions, dry_run));
+        }
         if actions.iter().any(|action| action.unit().is_some()) {
             return Ok(state.act_units(actions, dry_run));
         }
@@ -327,6 +358,23 @@ impl Source for FakeSource {
         ))
     }
 
+    fn scan(&self, what: &ScanWhat) -> Result<ActionResult, CallError> {
+        check_scan(what)?;
+        let mut state = self.lock();
+        if !state.hears_scans() {
+            return Ok(refusal(Reason::Disabled, false));
+        }
+        Ok(state.begin_scan(what))
+    }
+
+    fn scan_stop(&self) -> Result<ActionResult, CallError> {
+        let mut state = self.lock();
+        if !state.hears_scans() {
+            return Ok(refusal(Reason::Disabled, false));
+        }
+        Ok(state.end_scan())
+    }
+
     fn undo(&self, id: &str) -> Result<ActionResult, CallError> {
         let mut state = self.lock();
         if state.link != Link::Ready {
@@ -338,7 +386,7 @@ impl Source for FakeSource {
         if state.records[index]
             .summary
             .iter()
-            .any(|s| s.unit.is_some())
+            .any(|s| s.unit.is_some() || is_antivirus_kind(&s.kind))
         {
             if let Some(result) = state.injected() {
                 return Ok(result);
@@ -376,6 +424,17 @@ impl Source for FakeSource {
             effects,
         ))
     }
+}
+
+fn is_antivirus_kind(kind: &ActionKind) -> bool {
+    matches!(
+        kind,
+        ActionKind::QuarantineRestore
+            | ActionKind::QuarantineMove
+            | ActionKind::ScanAllowRevoke
+            | ActionKind::ScanPathAdd
+            | ActionKind::ScanPathRemove
+    )
 }
 
 fn refusal(reason: Reason, dry_run: bool) -> ActionResult {
@@ -790,7 +849,14 @@ impl Work {
                 self.checked(pkgbase, content_hash)?;
                 self.pending.remove(pkgbase);
             }
-            Action::UnitDisable { .. } | Action::UnitMask { .. } | Action::UnitStop { .. } => {
+            Action::UnitDisable { .. }
+            | Action::UnitMask { .. }
+            | Action::UnitStop { .. }
+            | Action::QuarantineRestore { .. }
+            | Action::QuarantineMove { .. }
+            | Action::ScanAllowRevoke { .. }
+            | Action::ScanPathAdd { .. }
+            | Action::ScanPathRemove { .. } => {
                 return Err(Reason::InvalidTarget);
             }
         }
@@ -854,6 +920,7 @@ impl Work {
         self.pending.remove(pkgbase);
         Ok(())
     }
+
     /// Clears `new` on the application's destinations (the listed keys, or all) and lowers the
     /// counters that count them.
     fn acknowledge(&mut self, app: &str, keys: Option<&[String]>) -> Result<(), ()> {
@@ -957,56 +1024,71 @@ fn diff_map<T: PartialEq + Clone>(
 }
 
 fn effects_of(before: &[Snap], after: &[Snap]) -> Vec<Effect> {
-    before
+    let mut effects: Vec<Effect> = before
         .iter()
         .zip(after)
-        .filter_map(|((area, key, old), (_, _, new))| match area {
-            Area::Flatpak => Some(Effect::FlatpakOverride {
-                app: key.clone(),
-                path: format!("{OVERRIDE_DIR}/{key}"),
-                before: raw_of(old.as_ref()),
-                after: raw_of(new.as_ref()),
-            }),
-            Area::Permissions => {
-                let value = |item: Option<&Item>| match item {
-                    Some(Item::Permission(p)) => Some(p.value.clone()),
-                    _ => None,
-                };
-                let sample = new.as_ref().or(old.as_ref());
-                let Some(Item::Permission(p)) = sample else {
-                    return None;
-                };
-                let mut parts = key.splitn(4, ':');
-                let (_, table, id) = (
-                    parts.next(),
-                    parts.next().unwrap_or_default(),
-                    parts.next().unwrap_or_default(),
-                );
-                Some(Effect::Portal {
-                    table: table.to_owned(),
-                    id: id.to_owned(),
-                    app: p.app.id.clone(),
-                    before: value(old.as_ref()),
-                    after: value(new.as_ref()),
-                })
-            }
-            Area::Drift => Some(Effect::Drift { key: key.clone() }),
-            Area::Services => units::effect_between(old.as_ref(), new.as_ref()),
-            Area::Reviews => match new {
-                Some(Item::Review(r)) => Some(Effect::AurApproval {
-                    pkgbase: key.clone(),
-                    version: r.approved.clone().unwrap_or_default(),
-                    accepted: r.accepted.clone(),
-                    payload: r.payload.clone(),
-                }),
+        .flat_map(|((area, key, old), (_, _, new))| match area {
+            Area::Scans => scans::path_effects(old.as_ref(), new.as_ref()),
+            Area::Quarantine => scans::quarantine_effects(key, old.as_ref(), new.as_ref())
+                .into_iter()
+                .collect(),
+            _ => effect_of(*area, key, old, new).into_iter().collect(),
+        })
+        .collect();
+    // A moved file is listed before its exemption, as the service does.
+    effects.sort_by_key(|effect| !matches!(effect, Effect::Quarantine { .. }));
+    effects
+}
+
+fn effect_of(area: Area, key: &str, old: &Option<Item>, new: &Option<Item>) -> Option<Effect> {
+    match area {
+        Area::Flatpak => Some(Effect::FlatpakOverride {
+            app: key.to_owned(),
+            path: format!("{OVERRIDE_DIR}/{key}"),
+            before: raw_of(old.as_ref()),
+            after: raw_of(new.as_ref()),
+        }),
+        Area::Permissions => {
+            let value = |item: Option<&Item>| match item {
+                Some(Item::Permission(p)) => Some(p.value.clone()),
                 _ => None,
-            },
-            Area::AurPending => Some(Effect::AurPending {
-                pkgbase: key.clone(),
+            };
+            let sample = new.as_ref().or(old.as_ref());
+            let Some(Item::Permission(p)) = sample else {
+                return None;
+            };
+            let mut parts = key.splitn(4, ':');
+            let (_, table, id) = (
+                parts.next(),
+                parts.next().unwrap_or_default(),
+                parts.next().unwrap_or_default(),
+            );
+            Some(Effect::Portal {
+                table: table.to_owned(),
+                id: id.to_owned(),
+                app: p.app.id.clone(),
+                before: value(old.as_ref()),
+                after: value(new.as_ref()),
+            })
+        }
+        Area::Drift => Some(Effect::Drift {
+            key: key.to_owned(),
+        }),
+        Area::Services => units::effect_between(old.as_ref(), new.as_ref()),
+        Area::Reviews => match new {
+            Some(Item::Review(r)) => Some(Effect::AurApproval {
+                pkgbase: key.to_owned(),
+                version: r.approved.clone().unwrap_or_default(),
+                accepted: r.accepted.clone(),
+                payload: r.payload.clone(),
             }),
             _ => None,
-        })
-        .collect()
+        },
+        Area::AurPending => Some(Effect::AurPending {
+            pkgbase: key.to_owned(),
+        }),
+        _ => None,
+    }
 }
 
 fn raw_of(item: Option<&Item>) -> Option<String> {
@@ -1037,7 +1119,12 @@ fn summary_of(actions: &[Action]) -> Vec<JournalSummary> {
                 Action::DriftAck { .. }
                 | Action::UnitDisable { .. }
                 | Action::UnitMask { .. }
-                | Action::UnitStop { .. } => None,
+                | Action::UnitStop { .. }
+                | Action::QuarantineRestore { .. }
+                | Action::QuarantineMove { .. }
+                | Action::ScanAllowRevoke { .. }
+                | Action::ScanPathAdd { .. }
+                | Action::ScanPathRemove { .. } => None,
             },
             unit: action
                 .unit()

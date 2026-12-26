@@ -8,11 +8,12 @@ use calisto_client::{
     SensorKind, Source,
 };
 use celestina_app::{
-    controls::testing::{laid_out, texts},
+    controls::testing::{laid_out, rect_of, texts},
     nav::{self, NavMode, Section as NavSection},
     App, ControlSurface, SurfaceLook,
 };
 use celestina_paint::Theme;
+use celestina_tokens::generated::{size, spacing};
 use celestina_ui::{Tree, UiEvent, View};
 
 use crate::{
@@ -80,7 +81,7 @@ fn assert_has(found: &[String], text: &str) {
 }
 
 #[test]
-fn the_side_list_names_the_nine_sections_in_the_previews_order() {
+fn the_side_list_names_the_ten_sections_in_the_previews_order() {
     let titles: Vec<&str> = Section::ALL.iter().map(|s| NavSection::title(*s)).collect();
     assert_eq!(
         titles,
@@ -92,6 +93,7 @@ fn the_side_list_names_the_nine_sections_in_the_previews_order() {
             copy::section::REVIEWS,
             copy::section::CONNECTIONS,
             copy::section::LISTENERS,
+            copy::section::ANTIVIRUS,
             copy::section::SERVICES,
             copy::section::DRIFT,
         ]
@@ -107,6 +109,7 @@ fn the_side_list_names_the_nine_sections_in_the_previews_order() {
             "package",
             "wifi",
             "globe",
+            "search",
             "power",
             "clock-arrow-up"
         ]
@@ -139,8 +142,8 @@ fn the_window_opens_at_1000_by_680_and_never_under_640_by_420() {
     assert_eq!(options.size, (1000, 680));
     assert_eq!(options.min_size, Some((640, 420)));
     assert_eq!(options.app_id, crate::activation::NAME.0);
-    assert_eq!(options.shortcuts.len(), 9);
-    assert_eq!(shortcuts().len(), 9);
+    assert_eq!(options.shortcuts.len(), 10);
+    assert_eq!(shortcuts().len(), 10);
 }
 
 #[test]
@@ -154,7 +157,9 @@ fn a_click_on_a_nav_item_and_ctrl_n_select_a_section() {
     assert_eq!(app.section(), Section::Sensors);
     assert!(app.shortcut_selects(6));
     assert_eq!(app.section(), Section::Connections);
-    assert!(!app.shortcut_selects(10));
+    assert!(app.shortcut_selects(10));
+    assert_eq!(app.section(), Section::Drift);
+    assert!(!app.shortcut_selects(11));
 }
 
 #[test]
@@ -208,7 +213,7 @@ fn every_page_draws_from_the_fake_at_both_sizes() {
 }
 
 #[test]
-fn resumen_has_the_seven_rows_of_the_preview() {
+fn resumen_has_the_rows_of_the_preview() {
     let rows = [
         format!(
             "{} · {}",
@@ -741,6 +746,76 @@ fn open_app_selects_conexiones_on_that_application_and_keeps_a_key_not_there_yet
         &window_texts(&later, WIDE),
         copy::connections::KNOW_ALL
     ));
+}
+
+#[test]
+fn the_command_line_takes_the_quarantine_area_only() {
+    use crate::args::Open;
+    let target = |words: &[&str]| Args::parse(words.iter().copied()).map(|a| a.target());
+    assert_eq!(
+        target(&["--area", "quarantine", "--metrics"]),
+        Ok(Some(Open::Quarantine))
+    );
+    assert_eq!(
+        target(&["--page", "antivirus", "--area", "quarantine"]),
+        Ok(Some(Open::Quarantine))
+    );
+    assert_eq!(target(&["--exit-after", "1"]), Ok(None));
+    for bad in [
+        vec!["--area"],
+        vec!["--area", ""],
+        vec!["--area", "scans"],
+        vec!["--area", "Quarantine"],
+        vec!["--area", "quarantine\n"],
+        vec!["--area", "quarantine", "--area", "quarantine"],
+    ] {
+        assert!(
+            matches!(Args::parse(bad.clone()), Err(ArgsError::BadArea(_))),
+            "{bad:?}"
+        );
+    }
+    for conflict in [
+        vec!["--area", "quarantine", "--app", "a"],
+        vec!["--area", "quarantine", "--pkg", "p"],
+        vec!["--area", "quarantine", "--page", "aur"],
+    ] {
+        assert!(
+            matches!(Args::parse(conflict.clone()), Err(ArgsError::Conflict(_))),
+            "{conflict:?}"
+        );
+    }
+}
+
+#[test]
+fn every_side_list_item_stays_inside_the_window() {
+    for size in [MINIMUM, WIDE] {
+        let app = Barita::new(preview());
+        let tree = laid_out(surface_view(size, |cx| app.view(cx)), size);
+        let list = nav::side_list(
+            &Theme::dark(),
+            "barita",
+            &Section::ALL,
+            Section::Summary,
+            size.0,
+        );
+        assert!(!list.children.is_empty());
+        let last = rect_of(&tree, nav::item_key_at("barita", Section::ALL.len() - 1));
+        let room = size.1 - spacing::TOP_BAR_HEIGHT;
+        assert!(
+            last.y + last.h <= spacing::TOP_BAR_HEIGHT + room - size::WINDOW_MARGIN,
+            "{size:?}: {last:?}"
+        );
+        // The marker sits under the item it marks, at the item's height.
+        let mut app = Barita::new(preview());
+        app.select(Section::Drift);
+        let tree = laid_out(surface_view(size, |cx| app.view(cx)), size);
+        let item = rect_of(&tree, nav::item_key_at("barita", Section::ALL.len() - 1));
+        let marker = rect_of(&tree, nav::marker_key("barita"));
+        assert!(
+            (marker.y - item.y).abs() < 0.5 && (marker.h - item.h).abs() < 0.5,
+            "{size:?}: {marker:?} {item:?}"
+        );
+    }
 }
 
 #[test]

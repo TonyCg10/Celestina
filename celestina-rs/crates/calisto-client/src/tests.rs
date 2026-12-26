@@ -69,16 +69,28 @@ const FIXTURES: &[(&str, &str)] = &[
     ("v5/journal", include_str!("../fixtures/v5/journal.jsonl")),
     ("v5/result", include_str!("../fixtures/v5/result.jsonl")),
     ("v5/services", include_str!("../fixtures/v5/services.jsonl")),
+    ("v7/act", include_str!("../fixtures/v7/act.jsonl")),
+    ("v7/errors", include_str!("../fixtures/v7/errors.jsonl")),
+    ("v7/hello", include_str!("../fixtures/v7/hello.jsonl")),
+    ("v7/overview", include_str!("../fixtures/v7/overview.jsonl")),
+    (
+        "v7/quarantine",
+        include_str!("../fixtures/v7/quarantine.jsonl"),
+    ),
+    ("v7/scan", include_str!("../fixtures/v7/scan.jsonl")),
+    ("v7/scans", include_str!("../fixtures/v7/scans.jsonl")),
 ];
 
 /// `connections: null` and an absent `connections` mean the same to the client, which writes
-/// neither back as null.
+/// neither back as null; the same holds for `antivirus`.
 fn without_null_connections(mut value: Value) -> Value {
     fn strip(value: &mut Value) {
         match value {
             Value::Object(map) => {
-                if map.get("connections").is_some_and(Value::is_null) {
-                    map.remove("connections");
+                for key in ["connections", "antivirus"] {
+                    if map.get(key).is_some_and(Value::is_null) {
+                        map.remove(key);
+                    }
                 }
                 map.values_mut().for_each(strip);
             }
@@ -90,7 +102,7 @@ fn without_null_connections(mut value: Value) -> Value {
     value
 }
 
-const LINES: usize = 49 + 36 + 18 + 14;
+const LINES: usize = 49 + 36 + 18 + 14 + 44;
 
 #[test]
 fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
@@ -132,7 +144,10 @@ fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
             }
         }
     }
-    assert_eq!(lines, LINES, "the v1 to v5 fixtures hold {LINES} lines");
+    assert_eq!(
+        lines, LINES,
+        "the v1 to v5 and v7 fixtures hold {LINES} lines"
+    );
 }
 
 #[test]
@@ -981,6 +996,238 @@ fn a_new_focus_replaces_the_old_one_and_drops_its_late_messages() {
     );
     client.focus_destinations(None);
     assert_eq!(client.area(Area::Destinations), crate::AreaView::default());
+}
+
+/// A service that lists 1 to 5 and 7: version 6 is Calisto's F7, which this client does not speak.
+fn v7_service(stream: &mut UnixStream, version: u32, request: &Request, stop: &AtomicBool) {
+    let all = [1, 2, 3, 4, 5, 7];
+    match request {
+        Request::Hello => send(
+            stream,
+            version,
+            &hello(Mode::Manage, &all, &[ActionKind::DriftAck]),
+        ),
+        Request::Subscribe { .. } => hold(stop),
+        Request::Scan { .. } | Request::ScanStop => send(stream, version, &applied()),
+        Request::Act { .. } => send(stream, version, &applied()),
+        _ => {}
+    }
+}
+
+fn applied() -> Message {
+    Message::Result(ActionResult {
+        status: ResultStatus::Applied,
+        dry_run: false,
+        undo_id: None,
+        reason: None,
+        protected_by: Vec::new(),
+        warnings: Vec::new(),
+        effects: Vec::new(),
+    })
+}
+
+fn sha(c: char, len: usize) -> String {
+    std::iter::repeat_n(c, len).collect()
+}
+
+#[test]
+fn the_antivirus_bounds_answer_invalid_before_anything_is_sent() {
+    let dir = Dir::new("v7bounds");
+    let server = Server::start(&dir.socket(), |version, request, stream, stop| {
+        v7_service(stream, version, request, stop);
+    });
+    let (client, _) = spawn(CalistoConfig::at(dir.socket()), &[]);
+    wait_until("ready", || client.link() == Link::Ready);
+    let act = |action: Action| client.act(&[action], false);
+    let restore = |id: &str| Action::QuarantineRestore {
+        id: id.to_owned(),
+        allow: false,
+    };
+    let revoke = |sha256: String, signature: String| Action::ScanAllowRevoke { sha256, signature };
+    let nul = "a\0b".to_owned();
+    let long_path = "p".repeat(4097);
+    let long_sig = "s".repeat(513);
+
+    let bad: Vec<(&str, Action)> = vec![
+        ("id empty", restore("")),
+        ("id five digits", restore("q-00001")),
+        ("id seven digits", restore("q-0000001")),
+        ("id uppercase q", restore("Q-000001")),
+        ("id letter", restore("q-00000a")),
+        ("id wrong prefix", restore("x-000001")),
+        (
+            "move bad id",
+            Action::QuarantineMove {
+                id: "q-1".to_owned(),
+            },
+        ),
+        ("hash uppercase", revoke(sha('A', 64), "S".to_owned())),
+        ("hash 63", revoke(sha('a', 63), "S".to_owned())),
+        ("hash 65", revoke(sha('a', 65), "S".to_owned())),
+        ("hash not hex", revoke(sha('g', 64), "S".to_owned())),
+        ("signature empty", revoke(sha('a', 64), String::new())),
+        ("signature 513", revoke(sha('a', 64), long_sig)),
+        (
+            "add empty",
+            Action::ScanPathAdd {
+                path: String::new(),
+            },
+        ),
+        (
+            "add 4097",
+            Action::ScanPathAdd {
+                path: long_path.clone(),
+            },
+        ),
+        ("add NUL", Action::ScanPathAdd { path: nul.clone() }),
+        (
+            "remove empty",
+            Action::ScanPathRemove {
+                path: String::new(),
+            },
+        ),
+        (
+            "remove 4097",
+            Action::ScanPathRemove {
+                path: long_path.clone(),
+            },
+        ),
+        ("remove NUL", Action::ScanPathRemove { path: nul.clone() }),
+    ];
+    for (name, action) in bad {
+        assert!(matches!(act(action), Err(CallError::Invalid(_))), "{name}");
+    }
+    for path in [String::new(), long_path, nul] {
+        assert!(matches!(
+            client.scan(&ScanWhat::Path(path)),
+            Err(CallError::Invalid(_))
+        ));
+    }
+    assert_eq!(server.count(|r| matches!(r, Request::Act { .. })), 0);
+    assert_eq!(server.count(|r| matches!(r, Request::Scan { .. })), 0);
+
+    let good = [
+        restore("q-000007"),
+        Action::QuarantineMove {
+            id: "q-999999".to_owned(),
+        },
+        revoke(sha('a', 64), "s".repeat(512)),
+        revoke(sha('0', 64), "S".to_owned()),
+        Action::ScanPathAdd {
+            path: "p".repeat(4096),
+        },
+        Action::ScanPathRemove {
+            path: "/home/u/x".to_owned(),
+        },
+    ];
+    for action in good {
+        assert!(act(action).is_ok());
+    }
+    assert!(client.scan(&ScanWhat::Path("p".repeat(4096))).is_ok());
+    assert_eq!(server.count(|r| matches!(r, Request::Act { .. })), 6);
+    assert_eq!(server.count(|r| matches!(r, Request::Scan { .. })), 1);
+}
+
+#[test]
+fn scan_requests_go_out_as_protocol_7_and_skip_6() {
+    let dir = Dir::new("v7scan");
+    let server = Server::start(&dir.socket(), |version, request, stream, stop| {
+        if version == 6 {
+            let error = ProtocolError {
+                code: ErrorCode::IncompatibleVersion,
+                message: "unsupported".to_owned(),
+                supported_versions: vec![1, 2, 3, 4, 5, 7],
+            };
+            send(stream, 6, &Message::Error(error));
+        } else {
+            v7_service(stream, version, request, stop);
+        }
+    });
+    let (client, _) = spawn(CalistoConfig::at(dir.socket()), &[]);
+    wait_until("ready", || client.link() == Link::Ready);
+    assert!(client.scan(&ScanWhat::Quick).is_ok());
+    assert!(client
+        .scan(&ScanWhat::Path("/home/u/a.zip".to_owned()))
+        .is_ok());
+    assert!(client.scan_stop().is_ok());
+    let seen = server.requests.lock().expect("lock").clone();
+    let versions: Vec<u32> = seen
+        .iter()
+        .filter(|(_, r)| matches!(r, Request::Scan { .. } | Request::ScanStop))
+        .map(|(v, _)| *v)
+        .collect();
+    assert_eq!(versions, [7, 7, 7]);
+    assert!(
+        seen.iter().all(|(v, _)| *v != 6),
+        "version 6 is never spoken"
+    );
+    let path = seen.iter().find_map(|(_, r)| match r {
+        Request::Scan {
+            what: ScanWord::Path,
+            path,
+        } => path.clone(),
+        _ => None,
+    });
+    assert_eq!(path.as_deref(), Some("/home/u/a.zip"));
+}
+
+#[test]
+fn a_v5_only_service_never_gets_a_v7_kind_and_antivirus_areas_need_newer() {
+    let dir = Dir::new("v5av");
+    let server = Server::start(&dir.socket(), |version, request, stream, stop| {
+        if version > 5 {
+            let error = ProtocolError {
+                code: ErrorCode::IncompatibleVersion,
+                message: "unsupported".to_owned(),
+                supported_versions: vec![1, 2, 3, 4, 5],
+            };
+            send(stream, version, &Message::Error(error));
+        } else {
+            match request {
+                Request::Hello => send(
+                    stream,
+                    version,
+                    &hello(Mode::Manage, &[1, 2, 3, 4, 5], &[ActionKind::DriftAck]),
+                ),
+                Request::Subscribe { .. } => hold(stop),
+                _ => {}
+            }
+        }
+    });
+    let (client, _) = spawn(CalistoConfig::at(dir.socket()), &Area::ALL);
+    wait_until("ready", || client.link() == Link::Ready);
+    wait_until("needs newer", || {
+        client.area(Area::Scans).reason.as_deref() == Some(NEEDS_NEWER)
+    });
+    for area in [Area::Scans, Area::Quarantine] {
+        let view = client.area(area);
+        assert_eq!(view.state, AreaState::Unavailable, "{area:?}");
+        assert_eq!(view.reason.as_deref(), Some(NEEDS_NEWER), "{area:?}");
+    }
+    assert!(matches!(
+        client.scan(&ScanWhat::Quick),
+        Err(CallError::Incompatible)
+    ));
+    assert!(matches!(client.scan_stop(), Err(CallError::Incompatible)));
+    let revoke = Action::QuarantineMove {
+        id: "q-000001".to_owned(),
+    };
+    assert!(matches!(
+        client.act(&[revoke], false),
+        Err(CallError::Incompatible)
+    ));
+    assert_eq!(
+        server.count(|r| matches!(
+            r,
+            Request::Scan { .. } | Request::ScanStop | Request::Act { .. }
+        )),
+        0
+    );
+    assert_eq!(
+        server.count(|r| matches!(r, Request::Subscribe { areas, .. }
+            if areas.contains(&Area::Scans) || areas.contains(&Area::Quarantine))),
+        0
+    );
 }
 
 fn pending_item(pkgbase: &str) -> Value {

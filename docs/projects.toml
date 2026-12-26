@@ -446,7 +446,7 @@ roadmap = "barita/ROADMAP.md"
 validation = "barita/VALIDATION.md"
 active_plans = "barita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md", "docs/superpowers/specs/2026-12-24-barita-design.md"]
-source_roots = ["barita/src", "celestina-rs/crates/calisto-client"]
+source_roots = ["barita/src", "barita/parts/src", "celestina-rs/crates/calisto-client"]
 commit_roots = ["barita/", "celestina-rs/crates/calisto-client/"]
 include_workspace_manifests = true
 production_role = "desktop-application"
@@ -461,7 +461,7 @@ artifact_manifest = "barita/target/production-artifact.toml"
 test_target = "celestina/target/tests"
 artifact_paths = ["celestina/target/release/barita"]
 cargo_manifests = ["barita/Cargo.toml"]
-production_inputs = ["barita/Cargo.toml", "barita/Cargo.lock", "barita/rust-toolchain.toml", "barita/src", "barita/org.celestina.Barita.desktop", "celestina-style/icons/apps/org.celestina.Barita.svg", "celestina-style/icons/haze-noise.png", "celestina-style/tokens.toml", "celestina/Cargo.toml", "celestina/crates/celestina-app", "celestina/crates/celestina-app-kit", "celestina/crates/celestina-image", "celestina/crates/celestina-paint", "celestina/crates/celestina-ui", "celestina/crates/celestina-wayland", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-tokens", "celestina-rs/crates/calisto-client"]
+production_inputs = ["barita/Cargo.toml", "barita/Cargo.lock", "barita/rust-toolchain.toml", "barita/src", "barita/parts", "barita/org.celestina.Barita.desktop", "celestina-style/icons/apps/org.celestina.Barita.svg", "celestina-style/icons/haze-noise.png", "celestina-style/tokens.toml", "celestina/Cargo.toml", "celestina/crates/celestina-app", "celestina/crates/celestina-app-kit", "celestina/crates/celestina-image", "celestina/crates/celestina-paint", "celestina/crates/celestina-ui", "celestina/crates/celestina-wayland", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-tokens", "celestina-rs/crates/calisto-client"]
 verification_inputs = ["celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
   { prefix = "calisto-client", roots = ["celestina-rs/crates/calisto-client/"], include_workspace_manifests = true },

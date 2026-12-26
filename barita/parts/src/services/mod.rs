@@ -328,7 +328,7 @@ impl Services {
                 if *key == Self::hematita_key() {
                     let started = env
                         .workers
-                        .spawn(activation::open_hematita, crate::app::Message::Hematita);
+                        .spawn(activation::open_hematita, crate::message::Message::Hematita);
                     if !matches!(started, Ok(true)) {
                         cx.show_notice(celestina_app::Notice {
                             icon: "circle-alert",

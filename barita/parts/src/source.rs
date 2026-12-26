@@ -17,11 +17,10 @@ use celestina_app::{
     Sender,
 };
 
-use crate::app::Message;
+use crate::message::Message;
 
 /// 2026-12-24T22:00:00Z, just after the newest stamp of the preview's scans.
-#[cfg(test)]
-pub(crate) const TEST_NOW: i64 = 1_798_149_600;
+pub const TEST_NOW: i64 = 1_798_149_600;
 
 /// The environment variable that selects the preview's data.
 pub const VARIABLE: &str = "BARITA_FAKE";
@@ -120,16 +119,15 @@ pub struct Env {
 }
 
 impl Env {
-    /// The seconds since the epoch the pages measure ages against.
-    #[cfg(not(test))]
+    /// The seconds since the epoch the pages measure ages against. The tests stand still, so no
+    /// "hace N" in the preview's data changes with the day they run.
     pub fn now(&self) -> i64 {
-        crate::clock::now()
-    }
-
-    /// The tests stand still, so no "hace N" in the preview's data changes with the day they run.
-    #[cfg(test)]
-    pub fn now(&self) -> i64 {
-        TEST_NOW
+        // `cfg!`, not `#[cfg]`: the checks build with the feature on and would skip the real clock.
+        if cfg!(any(test, feature = "test-support")) {
+            TEST_NOW
+        } else {
+            crate::clock::now()
+        }
     }
 }
 
@@ -233,7 +231,7 @@ pub fn drift(view: &AreaView) -> Vec<&DriftItem> {
 #[derive(Debug)]
 pub struct Acted {
     /// The page that asked.
-    pub section: crate::app::Section,
+    pub section: crate::message::Section,
     /// Which of the page's calls this answers (the page numbers its own).
     pub tag: u64,
     pub result: Result<calisto_client::ActionResult, calisto_client::CallError>,

@@ -1,7 +1,7 @@
 # Barita
 
-The Celestina window of Calisto, the author's security centre. Nine pages
-show what Calisto knows: a summary, vulnerabilities, camera and microphone
+The Celestina window of Calisto, the author's security centre. Ten pages
+show what Calisto knows: a summary, vulnerabilities, the antivirus, camera and microphone
 use, application permissions, AUR approvals, which application connects
 where, listening ports, what starts at boot, and what changed since the last
 look.
@@ -23,6 +23,15 @@ Celestina's own window; user units do not. Every change leaves a notice with
 Undo, and the unit's card keeps an Undo while the change holds. The actions
 need Calisto 0.6; an older Calisto leaves the page read-only.
 
+Antivirus has two tabs. The first starts a quick scan or a scan of one
+folder, shows the running scan, the watched folders (add or remove one), the
+age of ClamAV's signatures and the last scans. The second lists the files
+Calisto set aside: a dialog gives one back to the place Calisto answers, never
+over another file, and by default stops warning about that file while it does
+not change. Barita never opens, moves or deletes a file itself, and Calisto
+deletes nothing. The page needs Calisto 0.8 and ClamAV; without either it says
+what is missing.
+
 Permissions is also an editor. Barita changes the Flatpak overrides of an
 application, the global one, the leftovers of uninstalled applications and
 the portal's screen-sharing grants, always through Calisto: a change shows
@@ -36,13 +45,16 @@ says so.
 Written in Rust on the suite's toolkit. See the
 [design](../docs/superpowers/specs/2026-12-24-barita-design.md) and the
 [plan](../docs/superpowers/plans/2026-12-24-barita-plan.md); Connections has
-its own [plan](../docs/superpowers/plans/2026-12-24-barita-connections-plan.md).
+its own [plan](../docs/superpowers/plans/2026-12-24-barita-connections-plan.md),
+and so does [Antivirus](../docs/superpowers/plans/2026-12-25-barita-antivirus-plan.md).
 
 ## Running
 
 - `barita` connects to `$CALISTO_SOCKET`, or to `$XDG_RUNTIME_DIR/calisto.sock`.
 - `barita --app KEY` opens Connections on the application with that key (the
   notice's `Ver` button runs it).
+- `barita --area quarantine` opens Antivirus on the quarantine (the `Ver` of a
+  detection's notice runs it).
 - `barita --page NAME` opens a page (`aur` or a slug such as `connections`);
   `barita --pkg BASE` opens the review sheet of an AUR package that Calisto
   (0.4 or newer, protocol 4) stopped. A second launch hands the same place to

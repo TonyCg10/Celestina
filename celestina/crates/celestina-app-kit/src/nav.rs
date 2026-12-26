@@ -155,7 +155,34 @@ pub fn side_list_with_badges<S: Section>(
     window_width: f32,
     badge: impl Fn(S) -> u32,
 ) -> View {
-    let entries: Vec<NavEntry<'_>> = sections
+    let (entries, at) = entries_of(sections, current, badge);
+    side_list_entries(theme, prefix, &entries, at, window_width, None)
+}
+
+/// [`side_list_with_badges`] in a plate `room` px tall: when the items do not
+/// fit at the row height, rows and marker tighten alike; when they do, the
+/// list is the same.
+pub fn side_list_fitted<S: Section>(
+    theme: &Theme,
+    prefix: &str,
+    sections: &[S],
+    current: S,
+    window_width: f32,
+    room: f32,
+    badge: impl Fn(S) -> u32,
+) -> View {
+    let (entries, at) = entries_of(sections, current, badge);
+    let row = fitted_row(sections.len(), room);
+    entries_view(theme, prefix, &entries, at, window_width, None, row)
+}
+
+/// The sections as entries, and the place of `current` among them.
+fn entries_of<S: Section>(
+    sections: &[S],
+    current: S,
+    badge: impl Fn(S) -> u32,
+) -> (Vec<NavEntry<'static>>, usize) {
+    let entries = sections
         .iter()
         .map(|section| NavEntry::Item {
             icon: section.icon(),
@@ -167,7 +194,17 @@ pub fn side_list_with_badges<S: Section>(
         .iter()
         .position(|section| *section == current)
         .unwrap_or(usize::MAX);
-    side_list_entries(theme, prefix, &entries, at, window_width, None)
+    (entries, at)
+}
+
+/// The height of each of `count` items in a plate `room` px tall: the row
+/// height, or less, down to the badge's, when they would not fit.
+fn fitted_row(count: usize, room: f32) -> f32 {
+    let count = count.max(1) as f32;
+    let free = room - 2.0 * spacing::XS - (count - 1.0) * ITEM_GAP;
+    (free / count)
+        .floor()
+        .clamp(BADGE_SIZE, spacing::ROW_HEIGHT)
 }
 
 /// One line of the list an application builds at run time: an item or the
@@ -244,6 +281,27 @@ pub fn side_list_entries(
     window_width: f32,
     footer: Option<View>,
 ) -> View {
+    entries_view(
+        theme,
+        prefix,
+        entries,
+        current,
+        window_width,
+        footer,
+        spacing::ROW_HEIGHT,
+    )
+}
+
+/// [`side_list_entries`] with items `row` px tall.
+fn entries_view(
+    theme: &Theme,
+    prefix: &str,
+    entries: &[NavEntry<'_>],
+    current: usize,
+    window_width: f32,
+    footer: Option<View>,
+    row: f32,
+) -> View {
     let mode = mode(window_width);
     // The marker's place follows the height of everything above the item.
     let mut y = spacing::XS;
@@ -288,8 +346,9 @@ pub fn side_list_entries(
                 if ordinal == current {
                     marker_y = Some(y);
                 }
-                lines.push(item(theme, prefix, mode, ordinal, line, ordinal == current));
-                y += spacing::ROW_HEIGHT + ITEM_GAP;
+                let shown = item(theme, prefix, mode, ordinal, line, ordinal == current);
+                lines.push(shown.height(row));
+                y += row + ITEM_GAP;
                 ordinal += 1;
             }
         }
@@ -309,7 +368,7 @@ pub fn side_list_entries(
     list.style.margin.left = LengthPercentageAuto::length(size::WINDOW_MARGIN);
     list.style.margin.bottom = LengthPercentageAuto::length(size::WINDOW_MARGIN);
     if let Some(y) = marker_y {
-        list = list.child(marker(theme, prefix, mode, y));
+        list = list.child(marker(theme, prefix, mode, y, row));
     }
     list = list.children(lines);
     if let Some(mut footer) = footer {
@@ -370,10 +429,10 @@ pub fn marker_key(prefix: &str) -> Key {
 /// The selected plate at `y` under an item: one node for the whole
 /// list, so a new choice slides it to its row instead of lighting the row
 /// where it lands.
-fn marker(theme: &Theme, prefix: &str, mode: NavMode, y: f32) -> View {
+fn marker(theme: &Theme, prefix: &str, mode: NavMode, y: f32, row: f32) -> View {
     view::col(marker_key(prefix))
         .absolute(spacing::SM, y)
-        .size(plate_width(mode) - 2.0 * spacing::SM, spacing::ROW_HEIGHT)
+        .size(plate_width(mode) - 2.0 * spacing::SM, row)
         .radius(theme.radius_md)
         .fill(Role::SurfaceSelected)
         .slides()
@@ -726,6 +785,36 @@ mod tests {
 
     fn has(view: &View, key: Key) -> bool {
         view.key == key || view.children.iter().any(|child| has(child, key))
+    }
+
+    #[test]
+    fn a_fitted_list_is_the_same_when_it_fits_and_tightens_when_not() {
+        let fitted = |room: f32| {
+            side_list_fitted(
+                &Theme::dark(),
+                "demo",
+                &PAGES,
+                Page::Three,
+                1000.0,
+                room,
+                |_| 0,
+            )
+        };
+        let plain = side_list(&Theme::dark(), "demo", &PAGES, Page::Three, 1000.0);
+        let height = |view: &View, at: usize| view.children[at].style.size.height;
+        for at in 0..=PAGES.len() {
+            assert_eq!(height(&fitted(600.0), at), height(&plain, at));
+        }
+        // Three items in 96 px: 28 px each, marker too.
+        let tight = fitted(96.0);
+        for at in 1..=PAGES.len() {
+            assert_eq!(height(&tight, at), height(&tight, 0));
+        }
+        assert_eq!(
+            tight.children[0].style.inset.top.into_raw().value(),
+            spacing::XS + 2.0 * (28.0 + ITEM_GAP)
+        );
+        assert_eq!(fitted_row(3, 96.0), 28.0);
     }
 
     #[test]

@@ -11,8 +11,8 @@ use celestina_app::activation::{self, Handoff};
 use celestina_core::activation::{self as bus, ActivationName, Owner};
 
 use crate::{
-    app::{Message, Section},
     args::{valid_key, valid_pkgbase, Open},
+    message::{Message, Section},
 };
 
 /// Barita's bus name and app id.
@@ -26,9 +26,11 @@ const HAND_OFF: Duration = Duration::from_secs(3);
 const APP_PREFIX: &str = "/calisto-app";
 const PAGE_PREFIX: &str = "/calisto-page";
 const PKG_PREFIX: &str = "/calisto-pkg";
+/// The path that stands for `--area quarantine` in the hand-off.
+const QUARANTINE_PATH: &str = "/calisto-area/quarantine";
 
 /// Claims [`NAME`] before any window exists. A running instance takes this launch (with `target`,
-/// the place `--page`, `--app` or `--pkg` named, if any) and the process exits 0 here; `None` means
+/// the place its words named, if any) and the process exits 0 here; `None` means
 /// the bus could not settle it (said on stderr) and the launch goes on alone.
 pub fn claim(raise: &Handoff<Message>, target: Option<&Open>) -> Option<Owner> {
     let paths: Vec<PathBuf> = target.map(path_of).into_iter().collect();
@@ -56,11 +58,15 @@ pub fn path_of(target: &Open) -> PathBuf {
         Open::App(key) => app_path(key),
         Open::Page(section) => Path::new(PAGE_PREFIX).join(section.slug()),
         Open::Pkg(base) => pkg_path(base),
+        Open::Quarantine => PathBuf::from(QUARANTINE_PATH),
     }
 }
 
 /// The place a path stands for, if it is one of [`path_of`]'s and its word is valid.
 pub fn open_of(path: &Path) -> Option<Open> {
+    if path == Path::new(QUARANTINE_PATH) {
+        return Some(Open::Quarantine);
+    }
     if let Some(key) = app_of(path) {
         return Some(Open::App(key));
     }
@@ -196,6 +202,14 @@ mod tests {
     }
 
     #[test]
+    fn the_quarantine_goes_through_the_hand_off() {
+        assert!(matches!(
+            open(vec![path_of(&Open::Quarantine)]),
+            Message::Open(Open::Quarantine)
+        ));
+    }
+
+    #[test]
     fn a_page_and_a_package_go_through_the_hand_off_too() {
         for section in Section::ALL {
             let path = path_of(&Open::Page(section));
@@ -219,6 +233,8 @@ mod tests {
     #[test]
     fn a_path_that_names_no_page_or_package_is_only_a_raise() {
         for other in [
+            "/calisto-area",
+            "/calisto-area/scans",
             "/calisto-page",
             "/calisto-page/nowhere",
             "/calisto-page/aur/x",

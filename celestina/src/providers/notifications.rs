@@ -82,6 +82,19 @@ const APP_HINT: &str = "x-calisto-app";
 const VIEW_ACTION: &str = "view";
 /// The longest application key kept, in bytes: what `barita --app` accepts.
 const MAX_APP_KEY_BYTES: usize = 512;
+/// The hint `calisto-session` puts on a notice about a part of Calisto that is no application.
+const AREA_HINT: &str = "x-calisto-area";
+/// The only area read: its notice's «Ver» opens Barita on the quarantine.
+const QUARANTINE_AREA: &str = "quarantine";
+/// What `barita` is started with for that notice.
+pub const QUARANTINE_ARGS: [&str; 2] = ["--area", QUARANTINE_AREA];
+
+/// Where the «Ver» of a notice of Calisto leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ViewRoute {
+    App(String),
+    Quarantine,
+}
 
 /// What the loop is told about notifications.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +111,9 @@ pub enum NotificationsEvent {
     /// The person pressed «Ver» on a notice of Calisto about this application:
     /// the loop starts Barita on it.
     ViewApp(String),
+    /// The person pressed «Ver» on a notice of Calisto about its quarantine:
+    /// the loop starts Barita on it.
+    ViewQuarantine,
 }
 
 /// What happened to a notice of the shell's own, for its producer to answer.
@@ -255,8 +271,8 @@ enum Signal {
     },
     /// Owed to the loop, not to the bus: a notice of the shell's own.
     Shell(ShellNoticeEvent),
-    /// Owed to the loop: Barita opens on this application of Calisto.
-    ViewApp(String),
+    /// Owed to the loop: Barita opens on what the notice named.
+    View(ViewRoute),
 }
 
 /// The machine, its clock and whether a snapshot is owed. Every method takes
@@ -272,8 +288,8 @@ struct Core {
     /// Shell notices a post pushed out into the history, owed their end;
     /// a bus `Notify` cannot publish, so the next command or tick does.
     evicted: Vec<ShellOrigin>,
-    /// The `x-calisto-app` hint of each live bus notice that carried a valid one.
-    apps: HashMap<u32, String>,
+    /// Where «Ver» leads, for each live bus notice whose hints named a valid place.
+    routes: HashMap<u32, ViewRoute>,
 }
 
 impl Core {
@@ -285,20 +301,25 @@ impl Core {
             dirty: true,
             epoch_unix_ms: unix_now_ms(),
             evicted: Vec::new(),
-            apps: HashMap::new(),
+            routes: HashMap::new(),
         }
     }
 
-    /// Posts a bus notice with the application its hint named, if any. The map keeps only live
+    /// Posts a bus notice with the place its hints named, if any. The map keeps only live
     /// notices, so a hostile producer cannot grow it past the stack.
-    fn post_from_bus(&mut self, incoming: &Incoming, app: Option<String>, real_ms: u64) -> u32 {
+    fn post_from_bus(
+        &mut self,
+        incoming: &Incoming,
+        route: Option<ViewRoute>,
+        real_ms: u64,
+    ) -> u32 {
         let id = self.post(incoming, real_ms);
-        match app {
-            Some(app) => self.apps.insert(id, app),
-            None => self.apps.remove(&id),
+        match route {
+            Some(route) => self.routes.insert(id, route),
+            None => self.routes.remove(&id),
         };
         let live: Vec<u32> = self.machine.live().iter().map(|entry| entry.id).collect();
-        self.apps.retain(|id, _| live.contains(id));
+        self.routes.retain(|id, _| live.contains(id));
         id
     }
 
@@ -416,14 +437,14 @@ impl Core {
                     // The producer answers; the bus knows nothing of it.
                     return vec![Signal::Shell(ShellNoticeEvent::Invoked { origin, key })];
                 }
-                let app = if key == VIEW_ACTION {
-                    self.apps.remove(&id)
+                let route = if key == VIEW_ACTION {
+                    self.routes.remove(&id)
                 } else {
                     None
                 };
                 let mut signals = vec![Signal::Action { id, key }];
                 signals.extend(self.close(id, CloseReason::Dismissed).map(Signal::Closed));
-                signals.extend(app.map(Signal::ViewApp));
+                signals.extend(route.map(Signal::View));
                 signals
             }
             NotificationsCommand::DismissAll => {
@@ -571,6 +592,18 @@ fn calisto_app_of(hints: &HashMap<String, OwnedValue>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+/// Where the «Ver» of a notice with these hints leads: the application, when the hint names a
+/// valid one; else the quarantine, when the area hint is that word and nothing else.
+fn view_route_of(hints: &HashMap<String, OwnedValue>) -> Option<ViewRoute> {
+    calisto_app_of(hints).map(ViewRoute::App).or_else(|| {
+        hints
+            .get(AREA_HINT)
+            .and_then(|value| <&str>::try_from(value).ok())
+            .filter(|area| *area == QUARANTINE_AREA)
+            .map(|_| ViewRoute::Quarantine)
+    })
+}
+
 /// Describes the holder of the name: its unique name, and its process name
 /// when one was read.
 fn owner_description(unique: &str, comm: Option<&str>) -> String {
@@ -644,7 +677,7 @@ impl Server {
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
     ) -> u32 {
-        let app = calisto_app_of(&hints);
+        let route = view_route_of(&hints);
         let incoming = Incoming {
             app_name,
             replaces_id,
@@ -657,7 +690,7 @@ impl Server {
             expire_timeout,
             ..Incoming::default()
         };
-        lock(&self.core).post_from_bus(&incoming, app, real_ms(self.started))
+        lock(&self.core).post_from_bus(&incoming, route, real_ms(self.started))
     }
 
     /// The specification's `CloseNotification`. A producer withdrawing its
@@ -765,8 +798,12 @@ fn deliver(
                 }
                 continue;
             }
-            Signal::ViewApp(app) => {
-                if !publish(NotificationsEvent::ViewApp(app)) {
+            Signal::View(route) => {
+                let event = match route {
+                    ViewRoute::App(app) => NotificationsEvent::ViewApp(app),
+                    ViewRoute::Quarantine => NotificationsEvent::ViewQuarantine,
+                };
+                if !publish(event) {
                     return false;
                 }
                 continue;
@@ -1022,11 +1059,19 @@ mod tests {
             ..incoming("new destination", Urgency::Normal, 0)
         };
         let mut core = Core::new();
-        let id = core.post_from_bus(&notice, Some("user:a@b.service".to_owned()), 0);
+        let id = core.post_from_bus(
+            &notice,
+            Some(ViewRoute::App("user:a@b.service".to_owned())),
+            0,
+        );
         let other = core.command(NotificationsCommand::Invoke(id, "other".to_owned()), 1);
-        assert!(!other.iter().any(|s| matches!(s, Signal::ViewApp(_))));
+        assert!(!other.iter().any(|s| matches!(s, Signal::View(_))));
 
-        let id = core.post_from_bus(&notice, Some("user:a@b.service".to_owned()), 2);
+        let id = core.post_from_bus(
+            &notice,
+            Some(ViewRoute::App("user:a@b.service".to_owned())),
+            2,
+        );
         let view = core.command(NotificationsCommand::Invoke(id, VIEW_ACTION.to_owned()), 3);
         assert_eq!(
             view,
@@ -1036,14 +1081,66 @@ mod tests {
                     key: VIEW_ACTION.to_owned()
                 },
                 closed(id, CloseReason::Dismissed),
-                Signal::ViewApp("user:a@b.service".to_owned()),
+                Signal::View(ViewRoute::App("user:a@b.service".to_owned())),
             ]
         );
 
         // A notice without the hint, or whose hint was refused, launches nothing.
         let id = core.post_from_bus(&notice, None, 4);
         let none = core.command(NotificationsCommand::Invoke(id, VIEW_ACTION.to_owned()), 5);
-        assert!(!none.iter().any(|s| matches!(s, Signal::ViewApp(_))));
+        assert!(!none.iter().any(|s| matches!(s, Signal::View(_))));
+    }
+
+    #[test]
+    fn the_area_hint_is_read_only_as_the_word_quarantine() {
+        let read = |value: Value<'static>| view_route_of(&hint(AREA_HINT, value));
+        assert_eq!(read(Value::from("quarantine")), Some(ViewRoute::Quarantine));
+        let long = "quarantine".repeat(100);
+        for other in [
+            "",
+            "Quarantine",
+            "quarantine ",
+            "quarantine\n",
+            "scans",
+            &long,
+        ] {
+            assert_eq!(read(Value::from(other.to_owned())), None, "{other:?}");
+        }
+        assert_eq!(read(Value::from(7u32)), None);
+        assert_eq!(read(Value::from(true)), None);
+        assert_eq!(view_route_of(&HashMap::new()), None);
+    }
+
+    #[test]
+    fn a_valid_app_hint_wins_and_a_refused_one_leaves_the_area() {
+        let both = |app: &'static str| {
+            let mut hints = hint(APP_HINT, Value::from(app));
+            hints.extend(hint(AREA_HINT, Value::from("quarantine")));
+            view_route_of(&hints)
+        };
+        assert_eq!(
+            both("exe:/usr/bin/x"),
+            Some(ViewRoute::App("exe:/usr/bin/x".to_owned()))
+        );
+        assert_eq!(both("a\nb"), Some(ViewRoute::Quarantine));
+    }
+
+    #[test]
+    fn view_on_a_quarantine_notice_asks_for_the_quarantine() {
+        // Calisto posts a detection as critical: it stays up, and «Ver» works an hour later.
+        for (urgency, pressed_at) in [(Urgency::Normal, 1), (Urgency::Critical, 3_600_000)] {
+            let notice = Incoming {
+                actions: vec![VIEW_ACTION.to_owned(), "View".to_owned()],
+                ..incoming("found", urgency, -1)
+            };
+            let mut core = Core::new();
+            let id = core.post_from_bus(&notice, Some(ViewRoute::Quarantine), 0);
+            assert!(core.tick(pressed_at).is_empty(), "{urgency:?}");
+            let press = NotificationsCommand::Invoke(id, VIEW_ACTION.to_owned());
+            let view = core.command(press, pressed_at);
+            assert_eq!(view.last(), Some(&Signal::View(ViewRoute::Quarantine)));
+        }
+        assert_eq!(QUARANTINE_ARGS, ["--area", "quarantine"]);
     }
 
     #[test]
@@ -1051,9 +1148,9 @@ mod tests {
         let mut core = Core::new();
         for n in 0..200 {
             let notice = incoming(&format!("n{n}"), Urgency::Normal, 0);
-            core.post_from_bus(&notice, Some(format!("exe:/{n}")), n);
+            core.post_from_bus(&notice, Some(ViewRoute::App(format!("exe:/{n}"))), n);
         }
-        assert!(core.apps.len() <= core.machine.live().len());
+        assert!(core.routes.len() <= core.machine.live().len());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The live client: subscription threads with reconnection, per-area stores, a focused
 //! `destinations` thread, and blocking `act`/`undo` calls (one connection per request, protocol
-//! 4 first, then 3, 2, 1 = read-only).
+//! 7 first, then 5 down to 1; 6 is Calisto's F7, not spoken here, and 1 is read-only).
 
 use std::collections::BTreeMap;
 use std::io;
@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::proto::{
-    valid_unit_name, Action, ActionKind, ActionResult, Area, AreaState, Change, ErrorCode, Hello,
-    Item, Message, Mode, PendingReview, ProtocolError, Request, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
+    valid_quarantine_id, valid_scan_path, valid_sha256, valid_signature, valid_unit_name, Action,
+    ActionKind, ActionResult, Area, AreaState, Change, ErrorCode, Hello, Item, Message, Mode,
+    PendingReview, ProtocolError, Request, ScanWhat, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
 };
 
 /// What an area reads as when the service speaks a protocol older than the area (a development
@@ -20,7 +21,7 @@ use crate::proto::{
 pub const NEEDS_NEWER: &str = "needs Calisto 0.4";
 
 /// The newest protocol version this client speaks.
-const MAX_VERSION: u32 = 5;
+const MAX_VERSION: u32 = 7;
 const MAX_DESTINATION_KEYS: usize = 64;
 const MAX_APP_KEY: usize = 1024;
 const MAX_REASON: usize = 256;
@@ -98,6 +99,20 @@ pub trait Source: Send + Sync {
     /// # Errors
     /// [`CallError`] when the service gave no result.
     fn undo(&self, id: &str) -> Result<ActionResult, CallError>;
+    /// Asks for a scan (protocol 7). The default is for sources that serve none.
+    ///
+    /// # Errors
+    /// [`CallError`] when the service gave no result.
+    fn scan(&self, _what: &ScanWhat) -> Result<ActionResult, CallError> {
+        Err(CallError::Invalid("this source runs no scans"))
+    }
+    /// Stops the running scan (protocol 7); also applied when none runs.
+    ///
+    /// # Errors
+    /// [`CallError`] when the service gave no result.
+    fn scan_stop(&self) -> Result<ActionResult, CallError> {
+        Err(CallError::Invalid("this source runs no scans"))
+    }
     /// Makes `destinations` follow one application (a `connections` key); `None` stops it. A new
     /// key replaces the old one. The default does nothing, for sources without such a feed.
     fn focus_destinations(&self, _app: Option<&str>) {}
@@ -154,22 +169,61 @@ pub(crate) fn check_actions(actions: &[Action]) -> Result<(), CallError> {
                 return Err(CallError::Invalid("not a unit name Calisto accepts"));
             }
         }
+        check_antivirus(action)?;
     }
     Ok(())
 }
 
-/// The highest protocol version under `below` that the service lists.
+const BAD_PATH: CallError = CallError::Invalid("a path is 1 to 4096 bytes with no NUL");
+
+/// The bounds of PROTOCOL-V7 section 5, checked before anything is sent.
+fn check_antivirus(action: &Action) -> Result<(), CallError> {
+    match action {
+        Action::QuarantineRestore { id, .. } | Action::QuarantineMove { id }
+            if !valid_quarantine_id(id) =>
+        {
+            Err(CallError::Invalid("not a quarantine id (q-NNNNNN)"))
+        }
+        Action::ScanAllowRevoke { sha256, .. } if !valid_sha256(sha256) => {
+            Err(CallError::Invalid("not a SHA-256 in lowercase hex"))
+        }
+        Action::ScanAllowRevoke { signature, .. } if !valid_signature(signature) => {
+            Err(CallError::Invalid("a signature is 1 to 512 bytes"))
+        }
+        Action::ScanPathAdd { path } | Action::ScanPathRemove { path }
+            if !valid_scan_path(path) =>
+        {
+            Err(BAD_PATH)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The bounds `scan` puts on its path, shared with the fake.
+pub(crate) fn check_scan(what: &ScanWhat) -> Result<(), CallError> {
+    match what {
+        ScanWhat::Path(path) if !valid_scan_path(path) => Err(BAD_PATH),
+        _ => Ok(()),
+    }
+}
+
+/// Calisto's F7 took protocol 6; this client does not speak it, so negotiation steps over it.
+const UNSPOKEN_VERSION: u32 = 6;
+
+/// The highest protocol version under `below` that the service lists and this client speaks.
 fn highest_common(supported: &[u32], below: u32) -> Option<u32> {
     supported
         .iter()
         .copied()
-        .filter(|v| (1..below).contains(v))
+        .filter(|v| (1..below).contains(v) && *v != UNSPOKEN_VERSION)
         .max()
 }
 
 /// The first protocol version that carries `request`.
 fn needs_version(request: &Request) -> u32 {
     match request {
+        Request::Scan { .. } | Request::ScanStop => 7,
+        Request::Act { actions, .. } if actions.iter().any(Action::is_antivirus) => 7,
         Request::Act { actions, .. } if actions.iter().any(|a| a.unit().is_some()) => 5,
         Request::Act { actions, .. }
             if actions
@@ -500,7 +554,24 @@ impl Client {
         self.call(&Request::Undo { id: id.to_owned() })
     }
 
-    /// Tries the version the subscriptions negotiated (5 before the first hello), then lower ones
+    /// One blocking `scan` call on its own connection (protocol 7). Never resent.
+    ///
+    /// # Errors
+    /// [`CallError`] when no result came back.
+    pub fn scan(&self, what: &ScanWhat) -> Result<ActionResult, CallError> {
+        check_scan(what)?;
+        self.call(&what.request())
+    }
+
+    /// One blocking `scan_stop` call on its own connection (protocol 7). Never resent.
+    ///
+    /// # Errors
+    /// [`CallError`] when no result came back.
+    pub fn scan_stop(&self) -> Result<ActionResult, CallError> {
+        self.call(&Request::ScanStop)
+    }
+
+    /// Tries the version the subscriptions negotiated (7 before the first hello), then lower ones
     /// the service lists. A rejected version means the service did nothing, so going lower is
     /// not a resend; an action is never sent twice at the same version.
     fn call(&self, request: &Request) -> Result<ActionResult, CallError> {
@@ -596,6 +667,12 @@ impl Source for Client {
     }
     fn undo(&self, id: &str) -> Result<ActionResult, CallError> {
         Client::undo(self, id)
+    }
+    fn scan(&self, what: &ScanWhat) -> Result<ActionResult, CallError> {
+        Client::scan(self, what)
+    }
+    fn scan_stop(&self) -> Result<ActionResult, CallError> {
+        Client::scan_stop(self)
     }
     fn focus_destinations(&self, app: Option<&str>) {
         Client::focus_destinations(self, app);
@@ -772,7 +849,7 @@ impl Worker {
         }
     }
 
-    /// The newest version both sides speak: 5, then what the service lists below it.
+    /// The newest version both sides speak: 7, then what the service lists below it.
     fn negotiate(&self) -> Result<(u32, Hello), Fail> {
         let mut version = MAX_VERSION;
         loop {

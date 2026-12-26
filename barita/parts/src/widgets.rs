@@ -33,7 +33,7 @@ pub const TABLE_ROW: f32 = size::CONTROL_HEIGHT_SM;
 /// The line a note or a hint takes at most (two lines of the caption).
 const NOTE_LINES: f32 = 2.0;
 /// How wide a glyph is as a share of its type size, to guess where a text wraps.
-const GLYPH_SHARE: f32 = 0.58;
+pub const GLYPH_SHARE: f32 = 0.58;
 
 /// The tone of a row's leading icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -618,4 +618,35 @@ pub fn list_viewport(height: f32, bar: f32) -> f32 {
 /// [`list_viewport`] for a foot `foot` tall.
 pub fn list_viewport_with(height: f32, bar: f32, foot: f32) -> f32 {
     (height - bar - foot - 2.0 * spacing::SM - 2.0 * spacing::CARD_INSET - TABLE_ROW - 1.0).max(0.0)
+}
+
+/// `text` as it can be drawn on one line: control characters, those that turn the reading
+/// direction and those that draw nothing become a mark, so a file cannot show itself under another name.
+pub fn visible(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\u{00ad}'
+            | '\u{061c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{3164}'
+            | '\u{feff}' => '\u{fffd}',
+            c if c.is_control() => '\u{fffd}',
+            c => c,
+        })
+        .collect()
+}
+
+/// `text` in at most `most` characters: the middle goes, the end with its extension stays.
+pub fn shorten(text: &str, most: usize) -> String {
+    let count = text.chars().count();
+    if count <= most {
+        return text.to_owned();
+    }
+    let end = most / 2;
+    let start = most.saturating_sub(end + 1);
+    let head: String = text.chars().take(start).collect();
+    let tail: String = text.chars().skip(count - end).collect();
+    format!("{head}…{tail}")
 }

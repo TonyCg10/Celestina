@@ -1,6 +1,7 @@
 //! The approved Barita preview's data as areas: real snapshots of Calisto 0.2 on the author's
 //! machine (paths anonymized), a `flatpak` area derived from the override files, and synthetic
-//! `connections`, `destinations` and `aur_pending` (documentation names and addresses only).
+//! `connections`, `destinations` and `aur_pending` (documentation names and addresses only), and the
+//! antivirus areas `scans` and `quarantine` (the F8 preview's values).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,7 +9,8 @@ use crate::client::AreaStore;
 use crate::fake::{is_broad_entry, refresh, store_from};
 use crate::proto::{
     AppKind, AppRef, Area, AreaState, Bus, BusEntry, BusPolicy, ContextEntry, EntryMode, EnvEntry,
-    FlatpakItem, Item, Origin, OverviewConnections, PermSource, Permission,
+    FlatpakItem, Item, Origin, OverviewAntivirus, OverviewConnections, PermSource, Permission,
+    QuarantineItem, QuarantineState, ScansItem, ENGINE_KEY,
 };
 
 /// Override files by application id (`global` is the all-applications override).
@@ -132,12 +134,18 @@ pub(crate) fn build() -> BTreeMap<Area, AreaStore> {
             Area::AurPending,
             include_str!("../preview/aur_pending.jsonl"),
         ),
+        (Area::Scans, include_str!("../preview/scans.jsonl")),
+        (
+            Area::Quarantine,
+            include_str!("../preview/quarantine.jsonl"),
+        ),
     ];
     let mut areas: BTreeMap<Area, AreaStore> = files
         .into_iter()
         .map(|(area, text)| (area, store_from(area, text)))
         .collect();
     summarize_connections(&mut areas);
+    summarize_antivirus(&mut areas);
     let flatpak = flatpak_items(areas.get(&Area::Permissions));
     let items = flatpak
         .into_iter()
@@ -182,6 +190,46 @@ fn summarize_connections(areas: &mut BTreeMap<Area, AreaStore>) {
     for item in overview {
         if let Item::Overview(o) = item {
             o.connections = Some(counts.clone());
+        }
+    }
+}
+
+/// Fills `overview.antivirus` from the engine and quarantine items, as the service does.
+fn summarize_antivirus(areas: &mut BTreeMap<Area, AreaStore>) {
+    let quarantined = areas
+        .get(&Area::Quarantine)
+        .map(|store| {
+            store
+                .items
+                .values()
+                .filter(|item| {
+                    matches!(item, Item::Quarantine(QuarantineItem::Entry(e))
+                        if e.state == QuarantineState::Quarantined)
+                })
+                .count()
+        })
+        .unwrap_or_default();
+    let engine = areas
+        .get(&Area::Scans)
+        .and_then(|store| match store.items.get(ENGINE_KEY) {
+            Some(Item::Scans(ScansItem::Engine(engine))) => Some(engine.clone()),
+            _ => None,
+        });
+    let Some(engine) = engine else { return };
+    let summary = OverviewAntivirus {
+        state: engine.state,
+        quarantined: u32::try_from(quarantined).unwrap_or(u32::MAX),
+        old: engine.old,
+        late: engine.daily.late,
+    };
+    let overview = areas
+        .get_mut(&Area::Overview)
+        .map(|store| store.items.values_mut())
+        .into_iter()
+        .flatten();
+    for item in overview {
+        if let Item::Overview(o) = item {
+            o.antivirus = Some(summary.clone());
         }
     }
 }

@@ -15,8 +15,8 @@ use super::{
     Services,
 };
 use crate::{
-    app::{Message, Section},
     copy,
+    message::{Message, Section},
     source::{self, Acted, Env},
 };
 

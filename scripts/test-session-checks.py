@@ -362,6 +362,10 @@ class SessionChecksFixture(unittest.TestCase):
             ),
         )
 
+    def test_barita_checks_its_whole_workspace(self) -> None:
+        tool = load_tool()
+        self.assertEqual(tool.FAST_CHECKS["barita"], tool.FAST_CHECKS["siderita"])
+
     def test_berilo_checks_its_workspace_and_its_security_harness(self) -> None:
         tool = load_tool()
         checks = tool.FAST_CHECKS["berilo"]

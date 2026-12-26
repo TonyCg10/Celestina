@@ -21,12 +21,13 @@ use crate::{
 const PREFIX: &str = "barita-summary";
 
 /// The rows of the page, in the side list's order after Resumen.
-const ROWS: [Section; 8] = [
+const ROWS: [Section; 9] = [
     Section::Vulnerabilities,
     Section::Sensors,
     Section::Permissions,
     Section::Reviews,
     Section::Connections,
+    Section::Antivirus,
     Section::Listeners,
     Section::Services,
     Section::Drift,
@@ -217,6 +218,13 @@ impl Summary {
         };
         let mut rows = vec![vulnerabilities, sensors_row, permissions, reviews_row];
         rows.extend(connections_row);
+        rows.extend(crate::antivirus::summary_row(env, overview).map(|row| Row {
+            section: Section::Antivirus,
+            icon: "search",
+            tone: if row.warn { Tone::Warn } else { Tone::Plain },
+            title: copy::section::ANTIVIRUS,
+            sub: join(row.first, row.second),
+        }));
         rows.extend([listeners_row, services_row, drift_row]);
         rows
     }

@@ -26,9 +26,9 @@ use super::{
     screencast, Change, Dialog, Kind, Outcome, Permissions, UNDO,
 };
 use crate::{
-    app::Section,
     clock::Zone,
     copy,
+    message::Section,
     source::{Acted, Env, Workers},
 };
 

@@ -1,4 +1,4 @@
-//! Calisto wire types (protocol v1 to v5): requests, messages, area items, actions and results.
+//! Calisto wire types (protocol v1 to v7): requests, messages, area items, actions and results.
 //! Own serde types; open enums keep unknown words as `Other` so a newer Calisto never breaks a page.
 
 use std::collections::BTreeMap;
@@ -76,12 +76,14 @@ pub enum Area {
     Destinations,
     /// v4: the AUR reviews waiting for the person.
     AurPending,
+    Scans,
+    Quarantine,
 }
 
 impl Area {
     /// The areas a subscription thread asks for. `Destinations` is not here: it is served per
     /// application through the focus (`Source::focus_destinations`).
-    pub const ALL: [Area; 12] = [
+    pub const ALL: [Area; 14] = [
         Area::Overview,
         Area::Vulnerabilities,
         Area::Sensors,
@@ -94,6 +96,8 @@ impl Area {
         Area::Journal,
         Area::Connections,
         Area::AurPending,
+        Area::Scans,
+        Area::Quarantine,
     ];
 
     #[must_use]
@@ -112,6 +116,8 @@ impl Area {
             Area::Connections => "connections",
             Area::Destinations => "destinations",
             Area::AurPending => "aur_pending",
+            Area::Scans => "scans",
+            Area::Quarantine => "quarantine",
         }
     }
 
@@ -130,6 +136,7 @@ impl Area {
             Area::Flatpak | Area::Journal => 2,
             Area::Connections | Area::Destinations => 3,
             Area::AurPending => 4,
+            Area::Scans | Area::Quarantine => 7,
             _ => 1,
         }
     }
@@ -206,7 +213,23 @@ open_enum!(ActionKind {
     UnitStop => "unit_stop",
     AurApprove => "aur_approve",
     AurReject => "aur_reject",
+    QuarantineRestore => "quarantine_restore",
+    QuarantineMove => "quarantine_move",
+    ScanAllowRevoke => "scan_allow_revoke",
+    ScanPathAdd => "scan_path_add",
+    ScanPathRemove => "scan_path_remove",
 });
+open_enum!(EngineState {
+    Idle => "idle",
+    Running => "running",
+    Unavailable => "unavailable",
+    Missing => "missing",
+    Off => "off",
+});
+open_enum!(ScanKind { Arrival => "arrival", Daily => "daily", Quick => "quick", Path => "path" });
+open_enum!(WatchKind { Default => "default", Added => "added" });
+open_enum!(QuarantineState { Quarantined => "quarantined", Held => "held", Gone => "gone" });
+open_enum!(ScanWord { Quick => "quick", Daily => "daily", Path => "path" });
 open_enum!(UnitOp { Disable => "disable", Mask => "mask", Stop => "stop" });
 open_enum!(ResultStatus {
     Applied => "applied",
@@ -230,6 +253,7 @@ open_enum!(Reason {
     TypedMismatch => "typed_mismatch",
     // `not_pending`: no review waits for that package base.
     NotPending => "not_pending",
+    Busy => "busy",
 });
 open_enum!(Warning { Broad => "broad", Stopping => "stopping", InstallDiffers => "install_differs" });
 open_enum!(PendingKind { Gate => "gate", Payload => "payload" });
@@ -264,6 +288,17 @@ pub struct OverviewItem {
     /// v3 only. `null` and absent both read as `None` (and a `None` is written as absent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connections: Option<OverviewConnections>,
+    /// v7 only. `null` (not ready) and absent both read as `None` (and a `None` is written as absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub antivirus: Option<OverviewAntivirus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewAntivirus {
+    pub state: EngineState,
+    pub quarantined: u32,
+    pub old: bool,
+    pub late: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -604,6 +639,189 @@ impl PendingReview {
     }
 }
 
+/// ClamAV's database as the engine item reports it; the words are `null` with no database.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signatures {
+    pub built: Option<String>,
+    pub fetched: Option<String>,
+    pub count: u64,
+    pub daily: Option<u32>,
+}
+
+/// One watched folder; `files` is 0 when `exists` is false.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Watched {
+    pub path: String,
+    pub kind: WatchKind,
+    pub exists: bool,
+    pub files: u64,
+}
+
+/// The running job; `total` is `null` while files are still being counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Job {
+    pub kind: ScanKind,
+    pub done: u64,
+    pub total: Option<u64>,
+    pub current: Option<String>,
+    pub paused: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailyPass {
+    pub last: Option<String>,
+    pub late: bool,
+}
+
+/// The single `engine` item of the `scans` area.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineItem {
+    pub key: String,
+    pub state: EngineState,
+    /// With `unavailable`: the last stderr line of `clamd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub clamav: Option<String>,
+    pub signatures: Signatures,
+    pub old: bool,
+    pub watched: Vec<Watched>,
+    /// Folders left without a watch past the cap; absent when 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwatched: Option<u32>,
+    /// Arrivals dropped from a full queue since the service started; absent when 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<u64>,
+    /// Written as `null` when idle, never left out.
+    #[serde(default)]
+    pub job: Option<Job>,
+    pub daily: DailyPass,
+}
+
+/// One finished job of the history (key `s-NNNNNN`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScanRunItem {
+    pub key: String,
+    pub at: String,
+    pub kind: ScanKind,
+    /// A path or a word (`watched`, `quick`).
+    pub scope: String,
+    pub files: u64,
+    pub found: u32,
+    pub allowed: u32,
+    pub errors: u32,
+    pub seconds: u64,
+    pub stopped: bool,
+}
+
+/// An item of the `scans` area: the engine (key `engine`) or one history entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScansItem {
+    Engine(EngineItem),
+    Run(ScanRunItem),
+}
+
+/// The key of the single engine item.
+pub const ENGINE_KEY: &str = "engine";
+
+impl ScansItem {
+    fn decode(value: Value) -> Result<ScansItem, serde_json::Error> {
+        if value.get("key").and_then(Value::as_str) == Some(ENGINE_KEY) {
+            Ok(ScansItem::Engine(serde_json::from_value(value)?))
+        } else {
+            Ok(ScansItem::Run(serde_json::from_value(value)?))
+        }
+    }
+
+    #[must_use]
+    pub fn key(&self) -> &str {
+        match self {
+            ScansItem::Engine(i) => &i.key,
+            ScansItem::Run(i) => &i.key,
+        }
+    }
+
+    fn to_value(&self) -> Result<Value, serde_json::Error> {
+        match self {
+            ScansItem::Engine(i) => serde_json::to_value(i),
+            ScansItem::Run(i) => serde_json::to_value(i),
+        }
+    }
+}
+
+/// One file in Calisto's quarantine (key `q-NNNNNN`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuarantineEntry {
+    pub key: String,
+    pub name: String,
+    pub from: String,
+    pub size: u64,
+    pub sha256: String,
+    pub signature: String,
+    pub how: ScanKind,
+    pub at: String,
+    pub state: QuarantineState,
+    /// A short English diagnostic: why a detection was not moved or, on a `quarantined` item, a
+    /// fact about the move; absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// An exemption (key `allow:<sha256>:<signature>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AllowItem {
+    pub key: String,
+    pub name: String,
+    pub from: String,
+    pub at: String,
+}
+
+impl AllowItem {
+    /// The hash and signature the key names.
+    #[must_use]
+    pub fn parts(&self) -> Option<(&str, &str)> {
+        self.key.strip_prefix(ALLOW_PREFIX)?.split_once(':')
+    }
+}
+
+/// The key prefix of the exemption items.
+pub const ALLOW_PREFIX: &str = "allow:";
+
+/// An item of the `quarantine` area.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuarantineItem {
+    Entry(QuarantineEntry),
+    Allow(AllowItem),
+}
+
+impl QuarantineItem {
+    fn decode(value: Value) -> Result<QuarantineItem, serde_json::Error> {
+        let allow = value
+            .get("key")
+            .and_then(Value::as_str)
+            .is_some_and(|key| key.starts_with(ALLOW_PREFIX));
+        if allow {
+            Ok(QuarantineItem::Allow(serde_json::from_value(value)?))
+        } else {
+            Ok(QuarantineItem::Entry(serde_json::from_value(value)?))
+        }
+    }
+
+    #[must_use]
+    pub fn key(&self) -> &str {
+        match self {
+            QuarantineItem::Entry(i) => &i.key,
+            QuarantineItem::Allow(i) => &i.key,
+        }
+    }
+
+    fn to_value(&self) -> Result<Value, serde_json::Error> {
+        match self {
+            QuarantineItem::Entry(i) => serde_json::to_value(i),
+            QuarantineItem::Allow(i) => serde_json::to_value(i),
+        }
+    }
+}
+
 /// One item of any area.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
@@ -620,6 +838,8 @@ pub enum Item {
     Connection(ConnectionItem),
     Destination(DestinationItem),
     AurPending(PendingReview),
+    Scans(ScansItem),
+    Quarantine(QuarantineItem),
 }
 
 impl Item {
@@ -642,6 +862,8 @@ impl Item {
             Area::Connections => Item::Connection(serde_json::from_value(value)?),
             Area::Destinations => Item::Destination(serde_json::from_value(value)?),
             Area::AurPending => Item::AurPending(serde_json::from_value(value)?),
+            Area::Scans => Item::Scans(ScansItem::decode(value)?),
+            Area::Quarantine => Item::Quarantine(QuarantineItem::decode(value)?),
         })
     }
 
@@ -661,6 +883,8 @@ impl Item {
             Item::Connection(i) => &i.key,
             Item::Destination(i) => &i.key,
             Item::AurPending(i) => &i.key,
+            Item::Scans(i) => i.key(),
+            Item::Quarantine(i) => i.key(),
         }
     }
 
@@ -680,6 +904,8 @@ impl Item {
             Item::Connection(_) => Area::Connections,
             Item::Destination(_) => Area::Destinations,
             Item::AurPending(_) => Area::AurPending,
+            Item::Scans(_) => Area::Scans,
+            Item::Quarantine(_) => Area::Quarantine,
         }
     }
 
@@ -700,6 +926,8 @@ impl Item {
             Item::Connection(i) => serde_json::to_value(i),
             Item::Destination(i) => serde_json::to_value(i),
             Item::AurPending(i) => serde_json::to_value(i),
+            Item::Scans(i) => i.to_value(),
+            Item::Quarantine(i) => i.to_value(),
         };
         value.unwrap_or(Value::Null)
     }
@@ -778,6 +1006,25 @@ pub enum Action {
         pkgbase: String,
         content_hash: String,
     },
+    /// `id` is `q-` and six digits; with `allow` the exemption is added in the same record.
+    QuarantineRestore {
+        id: String,
+        allow: bool,
+    },
+    /// Moves a `held` item into quarantine.
+    QuarantineMove {
+        id: String,
+    },
+    ScanAllowRevoke {
+        sha256: String,
+        signature: String,
+    },
+    ScanPathAdd {
+        path: String,
+    },
+    ScanPathRemove {
+        path: String,
+    },
 }
 
 /// PROTOCOL-V5 section 2: at most 256 bytes of `[A-Za-z0-9:_.\@-]`, ending in `.service`, `.socket`
@@ -824,6 +1071,78 @@ impl Action {
             Action::UnitStop { .. } => ActionKind::UnitStop,
             Action::AurApprove { .. } => ActionKind::AurApprove,
             Action::AurReject { .. } => ActionKind::AurReject,
+            Action::QuarantineRestore { .. } => ActionKind::QuarantineRestore,
+            Action::QuarantineMove { .. } => ActionKind::QuarantineMove,
+            Action::ScanAllowRevoke { .. } => ActionKind::ScanAllowRevoke,
+            Action::ScanPathAdd { .. } => ActionKind::ScanPathAdd,
+            Action::ScanPathRemove { .. } => ActionKind::ScanPathRemove,
+        }
+    }
+
+    /// Whether the action is one of protocol 7 (antivirus).
+    #[must_use]
+    pub fn is_antivirus(&self) -> bool {
+        matches!(
+            self,
+            Action::QuarantineRestore { .. }
+                | Action::QuarantineMove { .. }
+                | Action::ScanAllowRevoke { .. }
+                | Action::ScanPathAdd { .. }
+                | Action::ScanPathRemove { .. }
+        )
+    }
+}
+
+/// `q-` and six ASCII digits (PROTOCOL-V7 section 5).
+#[must_use]
+pub fn valid_quarantine_id(id: &str) -> bool {
+    id.strip_prefix("q-")
+        .is_some_and(|digits| digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// 64 lowercase hex digits.
+#[must_use]
+pub fn valid_sha256(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// 1 to 512 bytes.
+#[must_use]
+pub fn valid_signature(signature: &str) -> bool {
+    (1..=512).contains(&signature.len())
+}
+
+/// 1 to 4096 bytes with no NUL.
+#[must_use]
+pub fn valid_scan_path(path: &str) -> bool {
+    (1..=4096).contains(&path.len()) && !path.contains('\0')
+}
+
+/// What a `scan` request asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScanWhat {
+    Quick,
+    Daily,
+    Path(String),
+}
+
+impl ScanWhat {
+    /// The request that carries it.
+    #[must_use]
+    pub fn request(&self) -> Request {
+        match self {
+            ScanWhat::Quick => Request::Scan {
+                what: ScanWord::Quick,
+                path: None,
+            },
+            ScanWhat::Daily => Request::Scan {
+                what: ScanWord::Daily,
+                path: None,
+            },
+            ScanWhat::Path(path) => Request::Scan {
+                what: ScanWord::Path,
+                path: Some(path.clone()),
+            },
         }
     }
 }
@@ -903,9 +1222,35 @@ pub enum Effect {
     AurPending {
         pkgbase: String,
     },
+    /// A file moved between Calisto's quarantine and its place.
+    Quarantine {
+        id: String,
+        from: String,
+        to: String,
+    },
+    /// An exemption added (`before: null`) or removed (`after: null`).
+    ScanAllow {
+        sha256: String,
+        signature: String,
+        before: Option<AllowRecord>,
+        after: Option<AllowRecord>,
+    },
+    ScanPath {
+        path: String,
+        before: bool,
+        after: bool,
+    },
     /// A target a newer Calisto added.
     #[serde(other)]
     Unknown,
+}
+
+/// What an exemption remembers about the file it came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AllowRecord {
+    pub name: String,
+    pub from: String,
+    pub at: String,
 }
 
 /// The answer to `act` and `undo`.
@@ -1019,6 +1364,14 @@ pub enum Request {
     Undo {
         id: String,
     },
+    /// v7. `path` is present with `what: path` and with no other.
+    Scan {
+        what: ScanWord,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// v7. Stops the running job; no fields.
+    ScanStop,
 }
 
 #[derive(Serialize)]

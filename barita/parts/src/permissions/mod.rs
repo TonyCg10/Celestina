@@ -27,8 +27,8 @@ use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key};
 
 use crate::{
-    app::{Message, Section},
     copy,
+    message::{Message, Section},
     source::{Acted, Env},
     widgets::{blank, column_width, hint, note_height, page_area, Scroller},
 };

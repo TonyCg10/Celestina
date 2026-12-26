@@ -213,7 +213,7 @@ pub(super) fn effect_between(old: Option<&Item>, new: Option<&Item>) -> Option<E
 }
 
 impl FakeState {
-    /// The injected answer of `FakeSource::set_unit_outcome`, once.
+    /// The injected answer of `FakeSource::set_outcome`, once.
     pub(super) fn injected(&mut self) -> Option<ActionResult> {
         let (status, reason) = self.outcome.take()?;
         Some(ActionResult {

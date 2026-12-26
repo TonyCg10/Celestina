@@ -22,6 +22,10 @@ Barita's constraints; it cannot relax the root or grant authority.
   Calisto crate either: `celestina-rs/crates/calisto-client` has its own
   serde types for Calisto's local protocol and keeps copies of its fixtures,
   at the Calisto commit its `README.md` names.
+- `src/` is the application value and most pages; `parts/` holds what the
+  pages share, with Permisos and Inicio. Each package stays under the
+  crate-size cap, and the checks run with `--workspace` to reach both.
+- Spanish copy lives only in `parts/src/copy.rs`.
 - Every page renders what `calisto-client` reports and nothing else. A page
   never opens a file, a socket or a process; permissions change only through
   Calisto's `act` and `undo`.

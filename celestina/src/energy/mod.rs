@@ -241,6 +241,28 @@ fn perform_idle(queue: &CompositorQueue, tell_lock: &dyn Fn(LockEvent), action: 
     }
 }
 
+/// What the idle worker calls to set logind's `IdleHint`: a logind worker of
+/// its own, stopped (after sending what is queued) when the idle worker ends
+/// and drops this. Without a worker the hint is only logged.
+fn idle_hint_sender() -> impl FnMut(bool) + Send + 'static {
+    let flag = new_flag();
+    let spawned = logind::spawn(LogindConfig::default(), |_| true, &flag);
+    let logind = match spawned {
+        Ok(pair) => Some(pair),
+        Err(err) => {
+            tracing::warn!("idle: the logind worker for IdleHint did not start: {err}");
+            None
+        }
+    };
+    move |idle| {
+        if let Some((handle, _worker)) = logind.as_ref() {
+            if let Err(err) = handle.idle_hint(idle) {
+                tracing::warn!(%err, idle, "idle: the idle hint was not queued");
+            }
+        }
+    }
+}
+
 /// Tells the loop's lock policy what the idle chain did.
 fn notify_lock(sender: &Sender<Message>, event: LockEvent) {
     if sender
@@ -262,6 +284,7 @@ impl Spawner for Live {
         let sender = self.sender.clone();
         let lock = self.sender.clone();
         let queue = self.compositor.clone();
+        let hint = idle_hint_sender();
         let (handle, worker) = idle::spawn(
             move |event| {
                 sender
@@ -269,6 +292,7 @@ impl Spawner for Live {
                     .is_ok()
             },
             move |action| perform_idle(&queue, &|event| notify_lock(&lock, event), action),
+            hint,
             shutdown,
         )?;
         Ok((Box::new(handle), worker))
