@@ -34,8 +34,9 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// entry.
 const TTL: Duration = Duration::from_secs(15);
 /// Bytes per read message: the wire's bound, so a file arrives in as few
-/// round trips as the wire allows and the kernel's 128 KiB reads are served
-/// from the window already fetched.
+/// round trips as the wire allows and the kernel's smaller reads are served
+/// from the window already fetched. The kernel also asks for more than this
+/// in one read (1 MiB seen); `read_range` fills those.
 const READ_CHUNK: u32 = magnetita_proto::storage::MAX_RANGE as u32;
 /// Why a request failed without reaching the phone.
 const CLOSED: &str = "link closed";
@@ -591,6 +592,27 @@ impl PhoneFs {
         Ok(out)
     }
 
+    /// `size` bytes at `offset`, fewer only where the file ends: the kernel
+    /// takes a short reply as the end of the file and shrinks its size to
+    /// match, and it asks for more than one wire range at a time.
+    fn read_range(&self, ino: u64, path: &str, offset: u64, size: u32) -> Result<Vec<u8>, String> {
+        let wanted = size as usize;
+        let mut out = self.read_window(ino, path, offset, size)?;
+        while out.len() < wanted {
+            let more = self.read_window(
+                ino,
+                path,
+                offset + out.len() as u64,
+                (wanted - out.len()) as u32,
+            )?;
+            if more.is_empty() {
+                break;
+            }
+            out.extend_from_slice(&more);
+        }
+        Ok(out)
+    }
+
     fn path_of(&self, ino: u64) -> Option<String> {
         self.inodes.lock_ok().path(ino)
     }
@@ -822,7 +844,7 @@ impl Filesystem for PhoneFs {
         let Some(path) = self.path_of(ino.0) else {
             return reply.error(fuser::Errno::ENOENT);
         };
-        match self.read_window(ino.0, &path, offset, size) {
+        match self.read_range(ino.0, &path, offset, size) {
             Ok(bytes) => reply.data(&bytes),
             Err(_) => reply.error(fuser::Errno::EIO),
         }
@@ -1110,6 +1132,73 @@ mod tests {
                 .expect("a request after the runtime stopped must not panic"),
             Err(CLOSED.to_owned())
         );
+    }
+
+    /// A phone holding one file of `len` bytes, each byte its offset modulo
+    /// 251, answering every read on `runtime`.
+    fn phone_with_a_file(runtime: &tokio::runtime::Runtime, len: usize) -> Arc<StorageClient> {
+        let (outbox, mut requests) = super::super::writer::Outbox::detached(4);
+        let client = StorageClient::new(outbox);
+        let phone = Arc::clone(&client);
+        runtime.spawn(async move {
+            while let Some(item) = requests.recv().await {
+                let Some(env) = item.into_envelope() else {
+                    continue;
+                };
+                let Ok(read) = Read::decode(&env.body) else {
+                    continue;
+                };
+                let from = (read.offset as usize).min(len);
+                let to = (from + read.len as usize).min(len);
+                let data = Data {
+                    request: read.request,
+                    bytes: (from..to).map(|at| (at % 251) as u8).collect(),
+                    error: String::new(),
+                };
+                phone.reply(Envelope {
+                    capability: capability::STORAGE,
+                    kind: Data::KIND,
+                    id: 0,
+                    body: data.encode(),
+                });
+            }
+        });
+        client
+    }
+
+    /// The kernel takes a reply shorter than it asked for as the end of the
+    /// file, so a read longer than one wire range is filled from as many
+    /// ranges as it spans, and is short only where the file ends.
+    #[test]
+    fn a_read_longer_than_a_wire_range_is_answered_whole() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let chunk = READ_CHUNK as usize;
+        let len = 2 * chunk + 4096;
+        let fs = PhoneFs::new(phone_with_a_file(&runtime, len), runtime.handle().clone());
+        let ino = fs.looked_up("big.bin");
+        let expected =
+            |from: usize, to: usize| -> Vec<u8> { (from..to).map(|at| (at % 251) as u8).collect() };
+
+        let asked = chunk + 8192;
+        let whole = fs.read_range(ino, "big.bin", 0, asked as u32).unwrap();
+        assert_eq!(whole.len(), asked);
+        assert!(whole == expected(0, asked));
+
+        let tail = fs
+            .read_range(ino, "big.bin", asked as u64, 2 * chunk as u32)
+            .unwrap();
+        assert!(tail == expected(asked, len));
+
+        let exact = PhoneFs::new(phone_with_a_file(&runtime, chunk), runtime.handle().clone());
+        let ino = exact.looked_up("one.bin");
+        let all = exact
+            .read_range(ino, "one.bin", 0, 2 * chunk as u32)
+            .unwrap();
+        assert_eq!(all.len(), chunk);
     }
 
     /// A session cut before its own cleanup still closes its client and

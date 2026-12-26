@@ -1,0 +1,15 @@
+# MAG-READ-1 exact change inventory
+
+Base revision	5f10b673cf27e45edbc236e20f417357b4101c59
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/storage.rs
+Pathspec	docs/evidence/2026-12-24-mag-read-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/MAG-READ-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+92	3	da45f86ad118ccfe89f13eb448182170f2c938218cc05621ed62385f1a85ad2a	celestina-rs/crates/magnetitad/src/link_wire/storage.rs
+48	0	6e2a15a13ecfd21f5e56af13f884642ce8f143fa03f7b074affcdf8b847513d5	docs/evidence/2026-12-24-mag-read-1.md
+15	0	self	docs/inventories/2026-11-25-cel-tracks-docs/MAG-READ-1.numstat.tsv
+1	0	ba6dcd640a6da146f399dc843526fc7391db0622a475c2adf8ab5d0293628a63	docs/plans/active/2026-11-25-cel-tracks-docs.md
