@@ -10,6 +10,8 @@ use std::{
     },
 };
 
+pub mod icons;
+
 use berilo_core::{
     load_session, save_session, Profile, ProfileId, Session, SidebarLayout, Space, SpaceId, Tab,
     TabId, Window,

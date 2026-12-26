@@ -95,6 +95,7 @@ struct Runtime {
     parents: Vec<(SurfaceId, String)>,
     text_input: Vec<bool>,
     popups: u32,
+    aimed: Vec<Option<SurfaceId>>,
     quits: usize,
     next: u32,
 }
@@ -114,6 +115,10 @@ impl Surfaces for Runtime {
     }
     fn redraw_surface(&mut self, id: SurfaceId) {
         self.redrawn.push(id);
+    }
+    fn aim(&mut self, id: Option<SurfaceId>) -> Option<SurfaceId> {
+        self.aimed.push(id);
+        None
     }
     fn set_surface_title(&mut self, id: SurfaceId, title: &str) {
         self.titles.push((id, title.to_owned()));
@@ -701,6 +706,32 @@ fn a_modal_in_a_second_window_scrims_only_it() {
     assert_eq!(focused(tree), Some(Key::named("ok")));
     feed(&mut host, surface, &mut fx, key(XKB_KEY_ESCAPE));
     assert_eq!(log.borrow().dismissed, vec![Some(id)]);
+}
+
+#[test]
+fn a_menu_asked_from_a_message_opens_in_its_own_window() {
+    let (mut host, _, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let mut fx = Runtime::default();
+    lay_out_second(&mut host, surface, &mut fx);
+    let mut cx = AppCx::new(&mut fx, &mut host.asks, &mut host.layer.tree, None);
+    let items = vec![crate::menu::MenuItem::section("a")];
+    cx.open_menu_in(Some(id), button(), items);
+    host.apply_surfaces(&mut rt, Instant::now());
+    assert_eq!(rt.popups, 1);
+    assert_eq!(rt.aimed, vec![Some(surface), None]);
+    assert!(host.menu.is_none(), "the main window opened none");
+    let mut cx = AppCx::new(&mut fx, &mut host.asks, &mut host.layer.tree, None);
+    let notice = Notice {
+        icon: "check",
+        text: "a".to_owned(),
+        kind: NoticeKind::Info,
+    };
+    cx.show_notice_in(Some(id), notice, None);
+    host.apply_surfaces(&mut rt, Instant::now());
+    lay_out_second(&mut host, surface, &mut fx);
+    assert!(host.notice().is_none(), "nor shows the other's notice");
+    assert!(host.windows.iter().any(|w| w.pane.notice.is_some()));
 }
 
 #[test]

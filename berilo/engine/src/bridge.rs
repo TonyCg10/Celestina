@@ -50,6 +50,10 @@ pub enum BridgeMessage {
     },
     Dirty(bool),
     Scroll(f64),
+    /// Whether the page paints dark by itself, as its own script measured.
+    Theme {
+        dark: bool,
+    },
     Copy {
         text: String,
         html: String,
@@ -140,6 +144,13 @@ pub fn parse(kind: &str, args: Vec<Arg>) -> Option<BridgeMessage> {
                 return None;
             }
             BridgeMessage::Scroll(y)
+        }
+        "theme" => {
+            exact(1)?;
+            match it.next() {
+                Some(Arg::Bool(dark)) => BridgeMessage::Theme { dark },
+                _ => return None,
+            }
         }
         "copy" => {
             exact(3)?;

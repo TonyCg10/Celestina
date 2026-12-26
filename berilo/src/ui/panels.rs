@@ -1,31 +1,26 @@
-//! The shield panel under the address bar and the downloads panel over the
-//! sidebar's bottom row, and the downloads button with its progress ring.
+//! The downloads panel over the sidebar's bottom row, and the downloads button with its progress ring.
 
 use berilo_core::download::Class;
 use berilo_engine::DownloadState;
 use celestina_app::{
-    controls::{check_capsule_mark, icon_button, Label},
+    controls::{icon_button, Label},
     Key, ViewCx,
 };
 use celestina_paint::{Role, ShapePath, Weight};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, View};
 
 use super::{
-    centred, glyph, k_downloads,
-    safety::{
-        k_dl_action, k_dl_clear, k_dl_folder, k_panel, k_shield_blocking, k_shield_dark, Panel,
-    },
+    centred, floating_card, glyph, k_downloads,
+    safety::{k_dl_action, k_dl_clear, k_dl_folder, k_panel, Panel},
     sheets::anchor,
     sidebar::SECTION_GAP,
-    text_style, Ui, BOTTOM_ROW, POPOVER_PAD, POPOVER_RADIUS, POPOVER_ROW,
+    text_style, Ui, BOTTOM_ROW, POPOVER_PAD,
 };
 use crate::{
     copy,
     downloads::{self, Row},
-    guard::ShieldInfo,
 };
 
-pub const SHIELD_WIDTH: f32 = 400.0;
 pub const DOWNLOADS_WIDTH: f32 = 440.0;
 const DL_HEADER: f32 = 48.0;
 const DL_ROW: f32 = 64.0;
@@ -38,109 +33,11 @@ const RING_SIZE: f32 = 32.0;
 const RING_RADIUS: f32 = 13.0;
 const RING_WIDTH: f32 = 2.0;
 
-fn panel(width: f32) -> View {
-    super::floating_card(view::col(k_panel()))
-        .radius(POPOVER_RADIUS)
+fn panel(width: f32, cx: &ViewCx<'_>) -> View {
+    floating_card(view::col(k_panel()), cx)
         .padding(POPOVER_PAD)
         .width(width)
         .fades_in()
-}
-
-fn switch_row(
-    key: Key,
-    icon: &'static str,
-    title: &str,
-    hint: &str,
-    on: bool,
-    enabled: bool,
-    cx: &ViewCx<'_>,
-) -> View {
-    let mut row = centred(view::row(key))
-        .height(POPOVER_ROW + 8.0)
-        .radius(10.0)
-        .padding_xy(10.0, 0.0)
-        .gap(10.0)
-        .child(glyph(Key::named("switch-icon"), icon, 20.0, Role::TextHi))
-        .child(
-            view::col(Key::named("switch-text"))
-                .grow()
-                .child(view::text(
-                    Key::named("switch-title"),
-                    title,
-                    text_style(
-                        cx.theme.type_scale.row_secondary,
-                        Weight::Regular,
-                        Role::TextHi,
-                    ),
-                ))
-                .child(view::text(
-                    Key::named("switch-hint"),
-                    hint,
-                    text_style(
-                        cx.theme.type_scale.caption,
-                        Weight::Regular,
-                        Role::TextFaint,
-                    ),
-                )),
-        )
-        .child(check_capsule_mark(
-            key,
-            Key::indexed("switch-capsule", u64::from(icon.len() as u32)),
-            on,
-            enabled,
-            cx,
-        ));
-    if enabled {
-        row = row.interactive().focusable();
-    }
-    row
-}
-
-/// The shield panel: the site and its two switches. The blocked count is
-/// not shown: the engine does not report one.
-pub fn shield(info: Option<&ShieldInfo>, at: (f32, f32), cx: &ViewCx<'_>) -> View {
-    let head = info.map_or(copy::SHIELD_NO_SITE, |i| i.site.as_str());
-    panel(SHIELD_WIDTH)
-        .absolute(at.0, at.1)
-        .child(
-            centred(view::row(Key::named("panel-head")))
-                .height(POPOVER_ROW)
-                .padding_xy(10.0, 0.0)
-                .gap(10.0)
-                .child(glyph(
-                    Key::named("panel-icon"),
-                    "shield",
-                    20.0,
-                    Role::TextHi,
-                ))
-                .child(view::text(
-                    Key::named("panel-title"),
-                    head,
-                    text_style(
-                        cx.theme.type_scale.row_title,
-                        Weight::Semibold,
-                        Role::TextHi,
-                    ),
-                )),
-        )
-        .child(switch_row(
-            k_shield_blocking(),
-            "shield",
-            copy::SHIELD_BLOCKING,
-            copy::SHIELD_BLOCKING_HINT,
-            info.is_some_and(|i| !i.blocking_off),
-            info.is_some(),
-            cx,
-        ))
-        .child(switch_row(
-            k_shield_dark(),
-            "moon",
-            copy::SHIELD_DARK,
-            copy::SHIELD_DARK_HINT,
-            info.is_some_and(|i| !i.dark_off),
-            info.is_some(),
-            cx,
-        ))
 }
 
 fn file_icon(row: &Row) -> &'static str {
@@ -243,7 +140,7 @@ pub fn downloads(rows: &[Row], x: f32, cx: &ViewCx<'_>) -> View {
     let body = shown.len().max(1) as f32 * DL_ROW;
     let height = 2.0 * POPOVER_PAD + DL_HEADER + body;
     let y = (cx.size.1 - BOTTOM_ROW - 2.0 * SECTION_GAP - height).max(8.0);
-    let mut card = panel(DOWNLOADS_WIDTH).absolute(x, y).child(
+    let mut card = panel(DOWNLOADS_WIDTH, cx).absolute(x, y).child(
         centred(view::row(Key::named("dl-head")))
             .height(DL_HEADER)
             .padding_xy(10.0, 0.0)
@@ -369,7 +266,6 @@ pub fn downloads_button(ui: &Ui, beside: bool, cx: &ViewCx<'_>) -> View {
 /// The open panel's view.
 pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     Some(match ui.panel()? {
-        Panel::Shield => shield(ui.safety.shield.as_ref(), anchor(ui), cx),
         Panel::Downloads => downloads(&ui.safety.rows, anchor(ui).0, cx),
         Panel::Vault => super::vault::panel(ui.safety.vault.as_ref()?, anchor(ui), cx),
     })

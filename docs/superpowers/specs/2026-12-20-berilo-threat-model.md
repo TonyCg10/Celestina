@@ -78,7 +78,7 @@ Terms used below:
 | T2 | Tampered or malicious package | Read and change the sites it runs on and send that anywhere those pages can reach | Explicit hosts, permission sheet, no update without a click, file hashes pinned at install, no remote install trigger, never on Bitwarden's sites (6.2) | A package the person approved betrays those hosts |
 | T3 | Hostile list or import file | Malformed or huge input to parsers in the unsandboxed process; rules that inject script or style; rules that unblock | Size, line, count and time caps; typed parsing; only bundled scriptlets, no `trusted-` ones; style injection limited; phishing engine apart from the blocker (5.7, 8) | A list that blocks too much, or stops blocking, until the next update |
 | T4 | Another process of the same user | Read and write Berilo's files, `rbw`'s config and socket, start programs, set the environment of a later launch | No debugging port or pipe (4.2); no secret in arguments, environment, files or logs; pinentry only when Berilo asked (7.3); config checked before unlock (7.2); vault locked when not in use (7.4) | **Not defended in full.** While the vault is unlocked it can ask the agent for any item (audit F6). It can replace a file Berilo trusts between check and use. With `ptrace_scope` 0 it can read memory |
-| T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions and history of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF |
+| T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions, history and the icon cache (`iconos.bin`, up to 512 visited hosts) of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF |
 | T6 | Compromised Bitwarden server | Serve any ciphertext, keys and KDF parameters; see sync times and the address | MAC required and KDF floor in the suite's `rbw` build (D1); first-fill confirmation (D2); fill never without a click; nothing named by vault data is ever fetched (7.5) | Items the server invents (audit F4) and swapped fields (F5) reach the panel; a person who confirms a first fill on the wrong host loses that password |
 | T7 | CEF or `rbw` API change | Change a default, a handler's meaning or an output format under Berilo | Exact version gates for both (4.1, 7.1); unknown permission type, message, switch result or output shape fails closed; the security tests run in every battery (10) | A behaviour change no test observes |
 
@@ -132,7 +132,7 @@ background mode) and is the one name allowed to be absent.
 | Value | Preferences |
 |---|---|
 | false | `safebrowsing.enabled`, `safebrowsing.enhanced` (Safe Browsing is compiled in and would query Google; Berilo's lists replace it), `credentials_enable_service`, `profile.password_manager_leak_detection`, `autofill.profile_enabled`, `autofill.credit_card_enabled`, `payments.can_make_payment_enabled`, `search.suggest_enabled`, `alternate_error_pages.enabled`, `translate.enabled`, `spellcheck.use_spelling_service`, `url_keyed_anonymized_data_collection.enabled`, `signin.allowed`, `enable_a_ping`, `background_mode.enabled`, `privacy_sandbox.m1.topics_enabled`, `privacy_sandbox.m1.fledge_enabled`, `privacy_sandbox.m1.ad_measurement_enabled` |
-| `off` | `dns_over_https.mode`: the system resolver is the only one |
+| set by the person | `dns_over_https.mode` and `.templates`, from General: `secure` with Cloudflare (default), Quad9 or Mullvad, or `off` for the system resolver. The templates are compiled in. `secure` has no fallback, so a name only the local network knows fails until the person chooses `off`; `automatic` was measured to send the first loads through the system resolver |
 | 2 | `net.network_prediction_options`: no preconnect, no prefetch |
 | `default_public_interface_only` | `webrtc.ip_handling_policy` |
 
@@ -342,6 +342,7 @@ a second from a frame, that frame is ignored until it navigates.
 | `form` | kind (login, signup, change), field count | Lights the key in the bar | None, ever |
 | `dirty` | bool | Tab not slept on inactivity (at most 24 h) | None |
 | `scroll` | one number | Restored on wake | None |
+| `theme` | one bool, main frame only | Whether auto dark runs on that page; the person's switch wins | None |
 | `copy` | text ≤ 8 MiB, HTML ≤ 8 MiB, PNG ≤ 32 MiB | Section 6.3 | None |
 | `display-media`, `display-stop` | wants audio (ignored) | Section 6.4 | Frames or a rejection, after native checks |
 | `form-values` | user and password of the reported form | Only within 2 s of a native `read-form` request to that frame (7.6) | None |
@@ -393,6 +394,10 @@ Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; 
   text and HTML when the page set none; the items of `navigator.clipboard.write` and `writeText`) and
   sends it in `copy`. Berilo publishes it to the system selection only when there was real input to that
   view within 1 s, with that input's serial. "Copy image" is native and uses `DownloadImage`.
+- The page's menu is drawn by Berilo from what CEF reports under the click: link, image, up to 1024
+  characters of selection, field state. All of it is page data: only `http:` and `https:` addresses open
+  or save, a `javascript:` link is not offered, and picking a row is the native gesture for its copy, cut,
+  paste or save. A page cannot open the menu or read which row was picked.
 - Berilo never calls `navigator.clipboard.read()` and a page's request for clipboard read is denied
   (5.3), so no read grant can stay with a site.
 - Paste: only on a native Ctrl+V, Ctrl+Shift+V, the context menu's paste or a middle click. Berilo reads

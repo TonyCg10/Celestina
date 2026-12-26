@@ -5,7 +5,6 @@ use celestina_tokens::generated::control;
 use celestina_ui::{view, Interaction, Key, Tree, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{InputEvent, Modifiers};
 
-use super::*;
 use crate::controls::field::part;
 use crate::controls::testing::measure;
 use crate::controls::{
@@ -13,6 +12,7 @@ use crate::controls::{
     text_field_of, ButtonKind, Label, SliderSpec, ToggleGlyph,
 };
 use crate::motion::Glide;
+use celestina_app_contract::surface::*;
 use celestina_ui::{FieldId, SecretFieldState, ViewKind};
 
 /// The surface's logical size in these tests.

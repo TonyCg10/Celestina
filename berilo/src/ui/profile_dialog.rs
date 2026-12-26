@@ -55,10 +55,6 @@ pub fn k_profile_colour(i: usize) -> Key {
     Key::indexed("profile-colour", i as u64)
 }
 
-pub fn k_profile_edit(i: usize) -> Key {
-    Key::indexed("profile-edit", i as u64)
-}
-
 impl ProfileDialog {
     pub fn title(&self) -> &'static str {
         if self.editing.is_some() {
@@ -121,7 +117,6 @@ impl Ui {
     }
 
     fn open_profile_dialog(&mut self, dialog: ProfileDialog) -> Vec<Effect> {
-        self.popover = None;
         self.dialog = None;
         self.profile_dialog = Some(dialog);
         vec![Effect::OpenDialog]

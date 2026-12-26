@@ -16,15 +16,12 @@ use berilo_engine::{
 };
 use url::Url;
 
-use crate::{
-    blocker::{cosmetic, Blocker},
-    bridge::{self, Bridge, Outcome},
-    dark::Dark,
-    downloads::{self, Downloads, Row},
-    prompts::{
-        protocols::Protocols, Action, Choice, PromptId, PromptKind, Prompts, ARM_AFTER,
-        EXPIRE_AFTER,
-    },
+use berilo_blocker::{cosmetic, Blocker};
+use berilo_bridge::{self as bridge, Bridge, Outcome};
+use berilo_dark::Dark;
+use berilo_downloads::{self as downloads, Downloads, Row};
+use berilo_prompts::{
+    protocols::Protocols, Action, Choice, PromptId, PromptKind, Prompts, ARM_AFTER, EXPIRE_AFTER,
 };
 
 #[cfg(test)]
@@ -52,7 +49,7 @@ impl Loaded {
             permissions: Permissions::load(&dir.join(PERMISSIONS_FILE)).ok(),
             protocols: Protocols::load(&dir.join(PROTOCOLS_FILE)).ok(),
             dark: Dark::load(&dir.join(DARK_FILE)).ok(),
-            shield: crate::shield::load(&dir.join(SHIELD_FILE)).ok(),
+            shield: berilo_page::shield::load(&dir.join(SHIELD_FILE)).ok(),
         }
     }
 }
@@ -75,6 +72,7 @@ pub enum Task {
     OpenTab {
         view: ViewId,
         url: String,
+        background: bool,
     },
     /// `xdg-open` with this one argument.
     Launch(String),
@@ -114,7 +112,7 @@ pub enum Task {
         body: String,
     },
     /// Screen share: reject, start or stop (6.4); the sheet is the guard's.
-    Share(crate::screenshare::Out),
+    Share(berilo_share::Out),
     /// A package's script into a frame (6.2).
     RunScript {
         view: ViewId,
@@ -144,6 +142,22 @@ pub struct Sheet {
     pub site: String,
     pub kind: SheetKind,
     pub armed: bool,
+}
+
+impl Sheet {
+    /// A sheet that takes the page's place: the page gets no input meanwhile.
+    pub fn blocks_page(&self) -> bool {
+        match &self.kind {
+            SheetKind::Download { .. } => true,
+            SheetKind::Prompt(kind) => !matches!(
+                kind,
+                PromptKind::Permission { .. }
+                    | PromptKind::ExternalProtocol { .. }
+                    | PromptKind::PopupBlocked { .. }
+                    | PromptKind::Screen
+            ),
+        }
+    }
 }
 
 /// The shield panel's facts for the active page.
@@ -189,8 +203,8 @@ pub struct Guard {
     keys: HashMap<ViewId, (FormKind, FrameRef)>,
     /// Commits per view: a vault fill needs the count it opened with.
     commits: HashMap<ViewId, u64>,
-    shares: crate::screenshare::Shares,
-    packages: crate::packages::Packages,
+    shares: berilo_share::Shares,
+    packages: berilo_packages::Packages,
     /// The views on screen now.
     visible: HashSet<ViewId>,
     /// Views whose top frame committed past a certificate error, as the
@@ -229,8 +243,8 @@ impl Guard {
             started: now,
             bridge: Bridge::default(),
             keys: HashMap::new(),
-            packages: crate::packages::Packages::house().0,
-            shares: crate::screenshare::Shares::default(),
+            packages: berilo_packages::Packages::house().0,
+            shares: berilo_share::Shares::default(),
             visible: HashSet::new(),
             cert_errors: HashSet::new(),
             commits: HashMap::new(),
@@ -494,7 +508,15 @@ impl Guard {
         for action in actions {
             match action {
                 Action::Answer(id, answer) => tasks.push(Task::Answer(id, answer)),
-                Action::OpenTab { view, url } => tasks.push(Task::OpenTab { view, url }),
+                Action::OpenTab {
+                    view,
+                    url,
+                    background,
+                } => tasks.push(Task::OpenTab {
+                    view,
+                    url,
+                    background,
+                }),
                 Action::Launch { url } => tasks.push(Task::Launch(url)),
                 Action::ClearCertExceptions => tasks.push(Task::ClearCertExceptions),
                 Action::SavePermissions => {
@@ -577,7 +599,7 @@ impl Guard {
     }
 
     /// The window's profile packages (house ones and the person's).
-    pub fn set_packages(&mut self, packages: crate::packages::Packages) {
+    pub fn set_packages(&mut self, packages: berilo_packages::Packages) {
         self.packages = packages;
     }
 
@@ -623,12 +645,12 @@ impl Guard {
                     return Vec::new();
                 }
                 let (title, body) =
-                    crate::prompts::notification_text(&site_label(&site), &title, &body);
+                    berilo_prompts::notification_text(&site_label(&site), &title, &body);
                 vec![Task::Notify { title, body }]
             }
             // The vault (7.6) and screen share (6.4) take these.
             Outcome::DisplayMedia { view, frame } => {
-                let tab = crate::screenshare::Tab {
+                let tab = berilo_share::Tab {
                     top_url: self.urls.get(&view).cloned().unwrap_or_default(),
                     visible: self.visible.contains(&view),
                     input_at: self.bridge.input_at(view),
@@ -640,13 +662,19 @@ impl Guard {
                 let outs = self.shares.stop(view);
                 self.share_tasks(outs)
             }
+            Outcome::Theme { view, dark } => self
+                .dark
+                .set_page_theme(view, Some(dark))
+                .into_iter()
+                .map(|(view, call)| Task::Cdp(view, call))
+                .collect(),
             Outcome::FormValues { .. } | Outcome::Nothing => Vec::new(),
         }
     }
 
     /// Share outs for the window; a sheet is opened here.
-    fn share_tasks(&mut self, outs: Vec<crate::screenshare::Out>) -> Vec<Task> {
-        use crate::screenshare::Out;
+    fn share_tasks(&mut self, outs: Vec<berilo_share::Out>) -> Vec<Task> {
+        use berilo_share::Out;
         let mut tasks = Vec::new();
         for out in outs {
             match out {
@@ -700,9 +728,13 @@ impl Guard {
 
     /// The frame a vault fill would go to, as CEF reported it, with what the
     /// fill checks need (threat model 7.5).
-    pub fn fill_target(&self, view: ViewId, devtools: bool) -> Option<crate::vault::fill::Target> {
+    pub fn fill_target(
+        &self,
+        view: ViewId,
+        devtools: bool,
+    ) -> Option<berilo_vault_io::fill::Target> {
         let (_, frame) = self.keys.get(&view)?;
-        Some(crate::vault::fill::Target {
+        Some(berilo_vault_io::fill::Target {
             frame_id: frame.id.clone(),
             frame_url: frame.url.clone(),
             top_url: self.urls.get(&view)?.clone(),

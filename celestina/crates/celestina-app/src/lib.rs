@@ -29,14 +29,15 @@ mod fields;
 mod host;
 mod label_popup;
 pub mod list;
-mod look;
 mod menu;
 pub mod modal;
 mod notice;
 #[cfg(feature = "pictures")]
 pub use celestina_app_kit::pictures;
 mod scroll;
-mod surface;
+#[cfg(test)]
+#[path = "surface/tests.rs"]
+mod surface_tests;
 pub mod worker;
 
 // The host-free parts live in `celestina-app-kit` (split for the crate size
@@ -49,6 +50,8 @@ pub use app::{
     PointerPhase, RawInput, SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId,
     WindowInput, WindowOptions, DROP_URI_LIST,
 };
+pub use celestina_app_contract::look::material_style;
+pub use celestina_app_contract::surface::{ControlSurface, SurfaceLook};
 pub use celestina_app_kit::portal::FileFilter;
 pub use celestina_app_kit::video::{Graveyard, VideoCx, Waker};
 pub use celestina_paint::{Rect, Theme};
@@ -58,10 +61,8 @@ pub use celestina_wayland::{
 };
 pub use error::AppError;
 pub use fields::Fields;
-pub use look::material_style;
 pub use menu::{MenuIcon, MenuItem, MenuItemKind};
 pub use motion::{Glide, Lit, Pose};
 pub use notice::{Notice, NoticeAction, NoticeKind};
 pub use scroll::{scroll_area, wheel_key, ScrollState};
 pub use secret::{secret_field, SecretInput};
-pub use surface::{ControlSurface, SurfaceLook};

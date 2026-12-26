@@ -452,6 +452,76 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-9](../docs/evidence/2026-12-25-ber-9.md)
 
+### VAL-BER-10-1 — Menus on the suite's glass
+
+- **Status:** pending
+- **Related implementation:** BER-10
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** open the space list, the profile list, the shield, a space's and a tab's right-click menu; close each with a click on the page; from the space list edit a space that is not the shown one.
+- **Pass condition:** all have the suite's liquid glass; each closes on the click; the other space's dialog opens.
+- **Result:** not run
+- **Evidence:** [BER-10](../docs/evidence/2026-12-25-ber-10.md)
+
+### VAL-BER-10-2 — Page menu
+
+- **Status:** pending
+- **Related implementation:** BER-10
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** right-click a link, an image, a selected text, a text field and an empty place of a page; use copy link, search, save image, copy image, cut, paste, open in another space and in another profile.
+- **Pass condition:** each menu holds the rows that fit; each action does what its row says, in the right space and profile.
+- **Result:** not run
+- **Evidence:** [BER-10](../docs/evidence/2026-12-25-ber-10.md)
+
+### VAL-BER-10-3 — Middle click
+
+- **Status:** pending
+- **Related implementation:** BER-10
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** middle-click three links of a page.
+- **Pass condition:** three tabs open right after the page's own, loaded, without leaving the page.
+- **Result:** not run
+- **Evidence:** [BER-10](../docs/evidence/2026-12-25-ber-10.md)
+
+### VAL-BER-10-4 — Tab list
+
+- **Status:** pending
+- **Related implementation:** BER-10
+- **Requires:** a space with more tabs than fit
+- **Procedure:** drag a tab up and down, and a space chip sideways; turn the wheel over the list.
+- **Pass condition:** the row stays under the pointer without jumps and its neighbours make room; each notch moves one tab, the list follows the shown one, and it stops at the ends.
+- **Result:** not run
+- **Evidence:** [BER-10](../docs/evidence/2026-12-25-ber-10.md)
+
+### VAL-BER-10-5 — Sleeping tabs
+
+- **Status:** pending
+- **Related implementation:** BER-10
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** put a space to sleep, close and open Berilo; move between two spaces several times.
+- **Pass condition:** sleeping tabs keep their icon, dimmed, also after the restart; no tab falls asleep because of the changes.
+- **Result:** not run
+- **Evidence:** [BER-10](../docs/evidence/2026-12-25-ber-10.md)
+
+### VAL-BER-10-6 — Secure DNS
+
+- **Status:** pending
+- **Related implementation:** BER-10
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** open dramaday.me with the setting on Cloudflare; choose Off in Settings, General, and open a site; choose Cloudflare again.
+- **Pass condition:** dramaday.me loads; every choice keeps the browser working without a restart.
+- **Result:** not run
+- **Evidence:** [BER-10](../docs/evidence/2026-12-25-ber-10.md)
+
+### VAL-BER-10-7 — Automatic dark
+
+- **Status:** pending
+- **Related implementation:** BER-10
+- **Requires:** automatic dark on
+- **Procedure:** open opensubtitles.org and a site with a dark theme of its own; switch dark off for the first from the shield.
+- **Pass condition:** the first turns dark, the second keeps its own theme, and the switch brings the original back.
+- **Result:** not run
+- **Evidence:** [BER-10](../docs/evidence/2026-12-25-ber-10.md)
+
 ## Closed results
 
 None yet.

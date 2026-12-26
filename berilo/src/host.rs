@@ -46,6 +46,8 @@ pub trait Host: Engine {
         rgba: &[u8],
     ) -> bool;
     fn share_ended(&mut self, view: ViewId);
+    /// Who resolves names from now on, for every profile.
+    fn set_dns(&mut self, _dns: berilo_engine::SecureDns) {}
     /// A package's script in a frame.
     fn run_script(&mut self, view: ViewId, frame: &str, source: &str, code: &str);
 }
@@ -99,6 +101,11 @@ impl Host for CefEngine {
     }
     fn share_ended(&mut self, view: ViewId) {
         CefEngine::share_ended(self, view);
+    }
+    fn set_dns(&mut self, dns: berilo_engine::SecureDns) {
+        if let Err(error) = CefEngine::set_dns(self, dns) {
+            eprintln!("berilo: the name resolver did not change: {error}");
+        }
     }
     fn run_script(&mut self, view: ViewId, frame: &str, source: &str, code: &str) {
         CefEngine::run_script(self, view, frame, source, code);

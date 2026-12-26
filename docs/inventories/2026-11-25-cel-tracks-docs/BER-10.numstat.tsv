@@ -1,0 +1,171 @@
+# BER-10 exact change inventory
+
+Base revision	dd52ec2a1927df55376a570b0a8b20f54c854750
+Pathspec	berilo/Cargo.lock
+Pathspec	berilo/Cargo.toml
+Pathspec	berilo/STATUS.md
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/bridge/src/lib.rs
+Pathspec	berilo/dark/src/lib.rs
+Pathspec	berilo/engine/src/bridge.rs
+Pathspec	berilo/engine/src/cef/client.rs
+Pathspec	berilo/engine/src/cef/mod.rs
+Pathspec	berilo/engine/src/cef/page_script.rs
+Pathspec	berilo/engine/src/cef/switches.rs
+Pathspec	berilo/engine/src/seam.rs
+Pathspec	berilo/engine/tests/cef_harness.rs
+Pathspec	berilo/guard/Cargo.toml
+Pathspec	berilo/guard/src/lib.rs
+Pathspec	berilo/guard/src/tests.rs
+Pathspec	berilo/prompts/src/lib.rs
+Pathspec	berilo/prompts/src/tests.rs
+Pathspec	berilo/session-io/src/icons.rs
+Pathspec	berilo/session-io/src/icons_tests.rs
+Pathspec	berilo/session-io/src/lib.rs
+Pathspec	berilo/settings-io/src/lib.rs
+Pathspec	berilo/src/copy.rs
+Pathspec	berilo/src/guard/mod.rs
+Pathspec	berilo/src/guard/tests.rs
+Pathspec	berilo/src/host.rs
+Pathspec	berilo/src/lib.rs
+Pathspec	berilo/src/ui/address.rs
+Pathspec	berilo/src/ui/compact.rs
+Pathspec	berilo/src/ui/favicons.rs
+Pathspec	berilo/src/ui/home.rs
+Pathspec	berilo/src/ui/import.rs
+Pathspec	berilo/src/ui/list.rs
+Pathspec	berilo/src/ui/mod.rs
+Pathspec	berilo/src/ui/page_menu.rs
+Pathspec	berilo/src/ui/panels.rs
+Pathspec	berilo/src/ui/pins.rs
+Pathspec	berilo/src/ui/profile_dialog.rs
+Pathspec	berilo/src/ui/profile_menu.rs
+Pathspec	berilo/src/ui/rail.rs
+Pathspec	berilo/src/ui/safety.rs
+Pathspec	berilo/src/ui/settings/general.rs
+Pathspec	berilo/src/ui/settings/mod.rs
+Pathspec	berilo/src/ui/sheets.rs
+Pathspec	berilo/src/ui/sidebar.rs
+Pathspec	berilo/src/ui/spaces.rs
+Pathspec	berilo/src/ui/suggestions.rs
+Pathspec	berilo/src/ui/tabs.rs
+Pathspec	berilo/src/ui/tests.rs
+Pathspec	berilo/src/ui/vault.rs
+Pathspec	berilo/src/ui/window.rs
+Pathspec	berilo/src/window.rs
+Pathspec	berilo/src/window/page_menu.rs
+Pathspec	berilo/src/window/profiles.rs
+Pathspec	berilo/tabs/src/lifecycle.rs
+Pathspec	berilo/tabs/src/tests.rs
+Pathspec	berilo/tests/vault/fixture.py
+Pathspec	berilo/tests/vault_harness.rs
+Pathspec	celestina-rs/crates/berilo-core/src/omnibox.rs
+Pathspec	celestina/crates/celestina-app-kit/src/notice.rs
+Pathspec	celestina/crates/celestina-app/contract/src/lib.rs
+Pathspec	celestina/crates/celestina-app/contract/src/look.rs
+Pathspec	celestina/crates/celestina-app/contract/src/look/tests.rs
+Pathspec	celestina/crates/celestina-app/contract/src/surface.rs
+Pathspec	celestina/crates/celestina-app/src/controls/button/tests.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/area.rs
+Pathspec	celestina/crates/celestina-app/src/host/area_tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/window_tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/windows.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/look.rs
+Pathspec	celestina/crates/celestina-app/src/look/tests.rs
+Pathspec	celestina/crates/celestina-app/src/notice/tests.rs
+Pathspec	celestina/crates/celestina-app/src/surface.rs
+Pathspec	celestina/crates/celestina-app/src/surface/tests.rs
+Pathspec	docs/evidence/2026-12-25-ber-10.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-10.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2026-12-25-berilo-ber-11-settings-plan.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+21	0	d7684dbb0634d4a54ff31eb18953923fe8f882d53ecece4ba2dde2dc67e58aa3	berilo/Cargo.lock
+4	0	699da4ada2cc46e31632f431d4c7f25d4e005335dd3bbb7f30faa1c708476d7f	berilo/Cargo.toml
+1	1	32639fccf707417d5bc2beb9a5389a6ca3450489598118158d906b6c5a1d858b	berilo/STATUS.md
+70	0	1a72fe808e872ebf47876c2c92344bd6526db073e5e8dda248765fd8ba05ad9d	berilo/VALIDATION.md
+7	0	c173a82f2dd7a74410f22f77aea41682bcd5ba93c88c1a78e28444f7c8a3144e	berilo/bridge/src/lib.rs
+6	3	7dd5fe6ce0383fe06c7ac0f704a7f49b0a6aed5e7cecbf688b64e35a3de6c55a	berilo/dark/src/lib.rs
+11	0	c872931c5599c77dc4b1e15e72ee972e1a4aa1b14fa3863bda34e3b89a033396	berilo/engine/src/bridge.rs
+121	5	7ee1bd81f9a5beec8dc57deb0d712b20fda5ce4f7db3b9c4869e85a51b4b7c72	berilo/engine/src/cef/client.rs
+60	2	69f1e199b87a3def19c2c345bd4e09ef470b750a0dc2c9fdbec153802cad3cb7	berilo/engine/src/cef/mod.rs
+36	0	b7f4e519b6a6a854b3705aab429be5e3574b723f4f3f1c35e060ee1ed943309e	berilo/engine/src/cef/page_script.rs
+0	1	9e8cc8b9a8ea34f3640e3988cb2480afef7eb8d381630557095ed3b53496fbfe	berilo/engine/src/cef/switches.rs
+83	1	10e7daaf34ae32aaa84d6a2217d4e166598da95d8efeb667f15c3478aa09e400	berilo/engine/src/seam.rs
+220	17	9f5c321226dfa1c659eed55f9c7563f8ea3c9abef2809d1e2b680863b9c17ea1	berilo/engine/tests/cef_harness.rs
+29	0	19262ae2cc865b91a86647aec846583ac872d50bf6dc11925370f1b50009bfde	berilo/guard/Cargo.toml
+962	0	80000301aa995aa329daaa892f22ea11f377d893faaa7cf83adad909168b9ac3	berilo/guard/src/lib.rs
+400	0	d88d1dc83dbd80351861abe0d9d34a4d231a865e07fc0973795496a71a9a0d86	berilo/guard/src/tests.rs
+14	3	070fd6526a5e61a6c020d093c98daea7aceb99f83688b898575bd9df8b54871f	berilo/prompts/src/lib.rs
+4	1	aa2feb78a93085739683cd13946cb70cdab4a07015e70d743467ddadcb2f5919	berilo/prompts/src/tests.rs
+194	0	bd79e4449fd6e48adf77b1104234d069d71131a8be7941d6edb253ece589b426	berilo/session-io/src/icons.rs
+66	0	b47cf7a6333b6320510df02f98b4616f7e7ca529d58be0dc1549e7bbb18e10b9	berilo/session-io/src/icons_tests.rs
+2	0	49dde51716e5be4808f88acc3eb0fb028f05f00d9e838f88763f034a0cbe571c	berilo/session-io/src/lib.rs
+21	0	24a285cd663a5aad214709ff9c9f2b2d29401f681535353b5fc90f03aadb8ccf	berilo/settings-io/src/lib.rs
+31	15	9f9723888328fb2009f6b8c2197ef867b679f862f2a75271f90d9ab19bcaa546	berilo/src/copy.rs
+0	930	deleted	berilo/src/guard/mod.rs
+0	407	deleted	berilo/src/guard/tests.rs
+7	0	816ec77d0adef1023e98b42974f9c11245349f78d61aace75c17a67cc2ed8e0a	berilo/src/host.rs
+1	1	43180cff28ca836bd27f3bad14badc798e842d6e1a9b5e1a6c64e1ce02d69dcb	berilo/src/lib.rs
+1	1	aebcbbc87022703baaa79f2fbdf50ca15ab5524fb4db64bf8a3c9d89d254f4cb	berilo/src/ui/address.rs
+2	3	a5ed2233875515b5fc40f3119c8717ce6a52927ecb0a50031c41191d006add90	berilo/src/ui/compact.rs
+106	10	79051b28c86179335fb94af16316248a04423795812cfda3e5bcd843931ae2ca	berilo/src/ui/favicons.rs
+13	81	f0bc3e37ced76291f2e2890ce196e32099c8bbe522918587f4844729125e32f8	berilo/src/ui/home.rs
+0	1	b5fef14e0c6984da522723e662ff39ec84751c309f1ceb7976b4230718dfdc8d	berilo/src/ui/import.rs
+283	0	25a1a8e6b6e5deac2c0045fcf38d6cd9b14793d21d974066f09ae9cba030b1b6	berilo/src/ui/list.rs
+170	255	7924f15db605b640885d734c8f47d479e2d3be7f95678e46f30225582f5f60f1	berilo/src/ui/mod.rs
+369	0	92b052fdef6ae4a262fdeb1b1d6e226b8ca9a273a8b136bfe5862c8df72e8463	berilo/src/ui/page_menu.rs
+8	112	82bb45fedf20e73f47eb007ae7ec1133f98c0cd7e08999b16584506a8b960141	berilo/src/ui/panels.rs
+5	3	e687a9bafb829e9e61869837b24f994132912dfa4b5a0faf1aac3257afcf75cb	berilo/src/ui/pins.rs
+0	5	a97c0a3df0fbc230c8b881152124603bbf779c52ff96e4d7d715848299126d12	berilo/src/ui/profile_dialog.rs
+47	135	5714540d67760f586140ac173a38af203be2d7542c67f3ea09425b8171484501	berilo/src/ui/profile_menu.rs
+50	29	6c05b7b288c96202b1e8a85e82c3d7861ec8bf7d1c6bbfd6bcc76a63d711ca8c	berilo/src/ui/rail.rs
+51	40	067ee5b9e03efaccdb9e0f38844d99ff9d1415a02bd4be6cab6458f14903af77	berilo/src/ui/safety.rs
+37	3	65ffadd4b472cad6370870199aded844ef7da80f77afc79f2a850a1119d822f7	berilo/src/ui/settings/general.rs
+39	5	ceacd14a9e77e12ef460f2c8c93c517ee415ec805b4c5031f0b1b2bd88783256	berilo/src/ui/settings/mod.rs
+8	12	84dea2c3923693112ba890842e4cb283f7fe7e9bc18280ec188c7000bb178ec5	berilo/src/ui/sheets.rs
+24	41	957f73118ecf0750e8639c7dbea3acd8ad2bea03e26cffc65284c44ca572303f	berilo/src/ui/sidebar.rs
+80	130	e3674c022037dea2faa49bfc859f51ccb3f4f1c757524a4b058eccd44353abc5	berilo/src/ui/spaces.rs
+7	4	91e24fdbd67c9863006bff33736cf49148bcfeb4a109825a86f39b877442fbf7	berilo/src/ui/suggestions.rs
+60	29	d5aa5694641cc0e08e75f2e1e70474af40ee0a70b201aa310028d3deb0ebd131	berilo/src/ui/tabs.rs
+362	189	c12db9be31244b44d98f4674d0cc2caff3f64e5c856a5f330bd270fd719ffadf	berilo/src/ui/tests.rs
+2	3	2498d10f4fb64f2590859680d6d3075e4ff69dd08d2f54151ff192985bc7bf62	berilo/src/ui/vault.rs
+5	111	6d9e0267b188bafca8010ecd5313a20f777b57bcb271d7634f793a8e7a14b57b	berilo/src/ui/window.rs
+143	19	0df475aa6f3b1a84c434a6fd5e6a209be1a3891d277dca6d3850b2d695caf044	berilo/src/window.rs
+111	0	9d995cad8ecf623c7c9099f2b780c18a97c750f41c5628d6f07c1dc268144bf1	berilo/src/window/page_menu.rs
+3	0	00840b0bdc5e473b50ec0589190afeb99b23845c77cef2ccb1fa550327e81b45	berilo/src/window/profiles.rs
+22	1	68e3429d159a5879dd5b7a8352788c335c4d1dca6f90bb3826515951b3c6078f	berilo/tabs/src/lifecycle.rs
+27	0	dd3987459885f2e100c6b4738de03668aa7a1318168bb81ba8b433e61bf6b674	berilo/tabs/src/tests.rs
+16	7	5e34f02f34704719e6367c5538c0896d0316a01c184fc54aa3145ab5cdc9af1f	berilo/tests/vault/fixture.py
+10	2	892386d806a8cf65840023758d248997d4c3fbfd542854614b952353ae5fdcae	berilo/tests/vault_harness.rs
+8	0	80cc8d8fa46dd0fc9493e4c0e21f83554f0b3668b0153c1ac1475b1b4bb9ec0f	celestina-rs/crates/berilo-core/src/omnibox.rs
+52	0	9e2792a4c9a39e033bd475b90b6fd604544b4aded05a299b7531ed7c1d2caf46	celestina/crates/celestina-app-kit/src/notice.rs
+45	0	b5f8beb5a34ef1c1e893eada278270fae2d71053f50c2fbd47057c660617943d	celestina/crates/celestina-app/contract/src/lib.rs
+52	0	505fa18c744e52eca2156e661798074fa5021aba39f9374a34ad23df4bbd34de	celestina/crates/celestina-app/contract/src/look.rs
+59	0	ee58d3ace278e161acb68af724c6e902fe05c4a6621bb1a81073c9050545b352	celestina/crates/celestina-app/contract/src/look/tests.rs
+257	0	67aa415de44360526ae050efbaee8f2cd0dfb8e277c875361386dabc23015d65	celestina/crates/celestina-app/contract/src/surface.rs
+1	1	c93c262afdb350f7226e9053181596b87662862efca3ff2e004d288de3cd85ac	celestina/crates/celestina-app/src/controls/button/tests.rs
+32	4	037801b3c585e6c12920551f3903ba2ae73043f54047a63230b43873ef6a5a03	celestina/crates/celestina-app/src/host.rs
+40	0	8be321fc98d7129969c1ac2df736a065c8e5e63574783f971cb12bb92037de77	celestina/crates/celestina-app/src/host/area.rs
+73	0	2399000c888bd06aa8f74d49d29a5569beac5e923c200de596dac473c4b82a16	celestina/crates/celestina-app/src/host/area_tests.rs
+31	0	7f9a6523c765002b05500c439025df3d370556a2de2efb4817f1b4eafc0855d3	celestina/crates/celestina-app/src/host/window_tests.rs
+32	0	03a7ad949f1b5e6deac7b05d4c7095fd2959c1940bdc0123c7bc788d21c44e5e	celestina/crates/celestina-app/src/host/windows.rs
+5	4	1559bd861d49d5fdbf3bbb08e5d3cd510eb3fff9ddb7d3e0571bb795853c7f55	celestina/crates/celestina-app/src/lib.rs
+0	53	deleted	celestina/crates/celestina-app/src/look.rs
+0	59	deleted	celestina/crates/celestina-app/src/look/tests.rs
+25	0	7de3e274d668587433eb9e615ecba1085a55ab69fa4c29c055f671eeefe0fc78	celestina/crates/celestina-app/src/notice/tests.rs
+0	262	deleted	celestina/crates/celestina-app/src/surface.rs
+1	1	bcfb05fb99f7df813ad2505b6454178edc9f7b911b47b3d3a8ca3a8052862598	celestina/crates/celestina-app/src/surface/tests.rs
+109	0	2ba18213f78d5e9917d9a97298b49793937b8aeca97c72dc631a76cd71be14d9	docs/evidence/2026-12-25-ber-10.md
+171	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-10.numstat.tsv
+1	0	ccce373f8c301b8d68f9d0316937f9d60c4e4dc272c7683401d3c8fc65a5cc56	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	2	c13fdf1c89fedbdbd9f60047499b17f23f82b7ea77fed03e2d1a38eefbe9fa20	docs/projects.toml
+85	0	1dbc38c91aae05e1a1b20c2317597e83f3ca222dcf2eda1052d8396107a1d80f	docs/superpowers/plans/2026-12-25-berilo-ber-11-settings-plan.md
+7	2	b60b56e6debf199911902a1025cd53c8e16b139594866181371d9a135b786459	docs/superpowers/specs/2026-12-20-berilo-threat-model.md

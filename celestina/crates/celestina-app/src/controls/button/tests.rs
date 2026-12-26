@@ -475,7 +475,7 @@ fn window_capsule_is_36_with_18_padding() {
 
 #[test]
 fn shell_button_is_32_high() {
-    use crate::surface::{ControlSurface, SurfaceLook};
+    use crate::{ControlSurface, SurfaceLook};
     use celestina_ui::Tree;
     let theme = celestina_paint::Theme::dark();
     let tree = Tree::new(false, &theme);

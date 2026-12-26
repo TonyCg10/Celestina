@@ -135,10 +135,12 @@ pub enum Choice {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Answer(RequestId, Answer),
-    /// Open `url` in a new tab of the view's profile and space.
+    /// Open `url` in a new tab of the view's profile and space, behind the
+    /// one in front when `background`.
     OpenTab {
         view: ViewId,
         url: String,
+        background: bool,
     },
     /// Hand the URL to `xdg-open` as one argument.
     Launch {
@@ -551,7 +553,11 @@ impl Prompts {
                 }
                 actions
             }
-            Request::NewWindow { url, gesture } => {
+            Request::NewWindow {
+                url,
+                gesture,
+                background,
+            } => {
                 let mut actions = deny;
                 let ok = gesture
                     && self
@@ -561,7 +567,11 @@ impl Prompts {
                         .visit
                         .take_popup_gesture(ms);
                 if ok {
-                    actions.push(Action::OpenTab { view, url });
+                    actions.push(Action::OpenTab {
+                        view,
+                        url,
+                        background,
+                    });
                 } else if Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
                     actions.extend(self.push(view, None, PromptKind::PopupBlocked { url }, now));
                 }
@@ -734,6 +744,7 @@ impl Prompts {
                 actions.push(Action::OpenTab {
                     view: prompt.view,
                     url: url.clone(),
+                    background: false,
                 });
             }
             _ => actions.extend(self.refuse(&prompt)),

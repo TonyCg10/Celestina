@@ -6,6 +6,9 @@
 //! crate size cap, so what the host reads is `pub` here.
 #![forbid(unsafe_code)]
 
+pub mod look;
+pub mod surface;
+
 use std::time::{Duration, Instant};
 
 use celestina_app_kit::portal::FileFilter;
@@ -202,6 +205,11 @@ pub trait App: 'static {
     /// default) centres them over the window's lower edge.
     fn notice_area(&self, _size: (f32, f32)) -> Option<Rect> {
         None
+    }
+    /// Whether a left click on a notice, beside its action, closes it. The
+    /// default lets the click through to what lies under it.
+    fn notice_closes_on_click(&self) -> bool {
+        false
     }
     /// The nodes of the main window that close on a press outside them: a
     /// card or a field open over the window (a popover, a path being
@@ -669,6 +677,10 @@ pub enum SurfaceAsk {
     WindowTitle(WindowId, String),
     RaiseWindow(WindowId),
     WindowParent(WindowId, String),
+    /// A menu at the pointer of a second window, asked outside its input.
+    WindowMenu(WindowId, Key, Vec<MenuItem>),
+    /// A notice of a second window, asked outside its input.
+    WindowNotice(WindowId, Notice, Option<NoticeAction>),
 }
 
 /// A layer an app opened ([`AppCx::open_layer`]): the name it is drawn and
@@ -989,6 +1001,20 @@ impl AppCx<'_> {
         self.asks.menu_at_pointer = true;
     }
 
+    /// Opens a menu at the pointer of `window` (`None`: the main one) from a
+    /// handler that is not that window's input, such as a worker's message.
+    /// Asked while another second window is handled, the main window's menu
+    /// is dropped.
+    pub fn open_menu_in(&mut self, window: Option<WindowId>, anchor: Key, items: Vec<MenuItem>) {
+        if window == self.asks.window {
+            self.open_menu_at_pointer(anchor, items);
+        } else if let Some(id) = window {
+            self.asks
+                .surfaces
+                .push(SurfaceAsk::WindowMenu(id, anchor, items));
+        }
+    }
+
     /// Opens the system's file dialog to choose a file (several when
     /// `multiple`) once the handler returns; the answer reaches
     /// [`App::chosen`] with `tag`. One dialog at a time: asking while one is
@@ -1039,6 +1065,25 @@ impl AppCx<'_> {
     pub fn show_notice_with_action(&mut self, notice: Notice, action: NoticeAction) {
         self.asks.notice = Some(notice);
         self.asks.notice_action = Some(action);
+    }
+
+    /// Shows a notice in `window` (`None`: the main one) from a handler that
+    /// is not that window's input, such as a worker's message. Asked while
+    /// another second window is handled, the main window's is dropped.
+    pub fn show_notice_in(
+        &mut self,
+        window: Option<WindowId>,
+        notice: Notice,
+        action: Option<NoticeAction>,
+    ) {
+        if window == self.asks.window {
+            self.asks.notice = Some(notice);
+            self.asks.notice_action = action;
+        } else if let Some(id) = window {
+            self.asks
+                .surfaces
+                .push(SurfaceAsk::WindowNotice(id, notice, action));
+        }
     }
 
     /// Shows the window: creates its `xdg_toplevel` once the handler

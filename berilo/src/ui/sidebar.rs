@@ -1,6 +1,6 @@
 //! The sidebar column: profile chip and navigation, address slot, pins, the space's tabs and the bottom row.
 
-use berilo_core::{Profile, SidebarMode};
+use berilo_core::Profile;
 use celestina_app::{
     controls::{icon_button, Label},
     Key, ViewCx,
@@ -10,8 +10,8 @@ use celestina_ui::{view, View};
 
 use super::{
     address, centred, dot, glyph, k_back, k_forward, k_home, k_new_tab, k_profile, k_reload,
-    k_sidebar, line, pins::pin_grid, spaces, tabs::tab_row, text_style, Ui, ADDRESS_HEIGHT,
-    RAIL_WIDTH, SIDE_PAD, TAB_GAP, TAB_RADIUS, TAB_ROW, TOP_ROW,
+    k_sidebar, line, list, pins::pin_grid, spaces, tabs::tab_row, text_style, Held, Ui, SIDE_PAD,
+    TAB_GAP, TAB_RADIUS, TAB_ROW, TOP_ROW,
 };
 use crate::copy;
 
@@ -78,16 +78,21 @@ fn top_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
 
 fn tab_list(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let ids = ui.shown_tabs(profile);
-    let mut list = view::col(Key::named("tabs")).grow().gap(TAB_GAP);
+    let mut rows = view::col(Key::named("tabs")).gap(TAB_GAP);
     if ids.is_empty() {
-        return list.child(empty_space(ui, profile, cx));
+        return rows.grow().child(empty_space(ui, profile, cx));
     }
-    for id in ids {
-        if let Some(row) = tab_row(ui, profile, id, cx) {
-            list = list.child(row);
+    let mut dragged = None;
+    for (i, id) in ids.into_iter().enumerate() {
+        let held = Held::Tab(id);
+        let lift = list::lifted(ui, held, i, cx);
+        if let Some(row) = tab_row(ui, profile, id, false, cx) {
+            let by = list::gap_shift(ui, held, i, cx);
+            rows = rows.child(list::displaced(row, (0.0, by), lift.is_some()));
         }
+        dragged = dragged.or(lift.map(|at| (id, at)));
     }
-    list.child(
+    rows = rows.child(
         centred(view::row(k_new_tab()))
             .height(TAB_ROW)
             .radius(TAB_RADIUS)
@@ -110,7 +115,16 @@ fn tab_list(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
                     Role::TextLo,
                 ),
             )),
-    )
+    );
+    // Last, so it is painted over the slots.
+    if let Some((id, at)) = dragged {
+        let plate = tab_row(ui, profile, id, true, cx).and_then(|mut row| row.children.pop());
+        if let Some(plate) = plate {
+            let size = (None, TAB_ROW);
+            rows = rows.child(list::floating(Held::Tab(id), (0.0, at), size, plate));
+        }
+    }
+    list::viewport(ui, rows, cx)
 }
 
 /// What a space with no tab shows (preview 1E).
@@ -143,37 +157,6 @@ fn empty_space(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         Weight::Regular,
         Role::TextLo,
     ))
-}
-
-/// Where the popovers hang: under the profile row, or under the space header.
-pub fn popover_origin(ui: &Ui, profile: &Profile, list: bool, height: f32) -> (f32, f32) {
-    let rows = profile.pinned.len().div_ceil(super::PIN_COLUMNS);
-    let pins = if rows == 0 {
-        0.0
-    } else {
-        rows as f32 * (super::PIN_HEIGHT + 4.0) - 4.0 + SECTION_GAP
-    };
-    let header = SECTION_GAP + TOP_ROW + SECTION_GAP + ADDRESS_HEIGHT + SECTION_GAP + pins;
-    if ui.mode() == SidebarMode::Rail {
-        let x = RAIL_WIDTH + 8.0;
-        return if list {
-            // Beside the chip: the card's bottom sits over the column's
-            // two bottom tiles.
-            let card =
-                (profile.spaces.len() + 1) as f32 * super::POPOVER_ROW + 2.0 * super::POPOVER_PAD;
-            (
-                x,
-                (height - SECTION_GAP - 2.0 * super::BOTTOM_ROW - card).max(SECTION_GAP),
-            )
-        } else {
-            (x, SECTION_GAP)
-        };
-    }
-    if list {
-        (SIDE_PAD + 8.0, header + super::SPACE_HEADER)
-    } else {
-        (SIDE_PAD + 8.0, SECTION_GAP + TOP_ROW)
-    }
 }
 
 /// The column, as wide as the sidebar. It is the compact overlay's content too.

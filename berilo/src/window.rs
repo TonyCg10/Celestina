@@ -15,11 +15,13 @@ use berilo_core::{
     download::Class, import::Imported, Bookmarks, History, HistoryEntry, Profile, SidebarLayout,
     TabId, TabState,
 };
-use berilo_engine::{CdpCall, EngineEvent, InputEvent, ViewId, ViewSize};
+use berilo_engine::{CdpCall, EngineEvent, InputEvent, SecureDns, ViewId, ViewSize};
+use berilo_session_io::icons::{self, IconCache};
 use celestina_app::{
     App, AppCx, AreaInput, ImageCx, Key, Sender, TickCx, UiEvent, VideoCx, View, ViewCx, WindowId,
     WindowOptions,
 };
+use celestina_paint::Rect;
 use celestina_ui::view;
 
 use crate::{
@@ -52,12 +54,15 @@ const PRINT_WAIT: Duration = Duration::from_secs(60);
 /// Default window size (preview: 1248×768).
 pub const OPEN_SIZE: (u32, u32) = (1248, 768);
 pub const MIN_SIZE: (u32, u32) = (640, 420);
+/// From a notice to the window's lower right corner.
+const NOTICE_INSET: f32 = 24.0;
 pub use ui::window::{PAGE_INSET, PAGE_RADIUS};
 
 pub fn page_key() -> Key {
     Key::named("page")
 }
 
+mod page_menu;
 mod panes;
 mod profiles;
 mod settings_flow;
@@ -135,6 +140,8 @@ pub struct Library {
     pub bookmarks: Bookmarks,
     /// Permissions, dark mode and shield files, read with the rest.
     pub safety: Loaded,
+    /// The favicons by host.
+    pub icons: IconCache,
 }
 
 /// The files a profile keeps its history and bookmarks in, `None` for an id
@@ -156,6 +163,7 @@ fn read_library(profile: berilo_core::ProfileId, dir: PathBuf, now: u64) -> Libr
         history: History::load(&dir.join("historial.tsv"), now).unwrap_or_default(),
         bookmarks: Bookmarks::load(&dir.join("marcadores.json")).unwrap_or_default(),
         safety: Loaded::read(&dir),
+        icons: IconCache::load(&dir.join(icons::ICONS_FILE)),
     }
 }
 
@@ -244,6 +252,8 @@ pub struct Browser<E: Host> {
     history: HashMap<ViewId, (bool, bool)>,
     /// A page's copy to publish at the next pass with the loop's context.
     pending_copy: Option<(String, String, Vec<u8>)>,
+    /// The engine was told the name resolver once.
+    dns_set: bool,
     /// The view a native paste is for, until the system answers.
     paste_for: Option<ViewId>,
     clock: Option<PumpClock>,
@@ -368,6 +378,7 @@ impl<E: Host> Browser<E> {
             pictures: HashMap::new(),
             history: HashMap::new(),
             pending_copy: None,
+            dns_set: false,
             paste_for: None,
             clock: None,
             gl_attached: false,
@@ -453,7 +464,7 @@ impl<E: Host> Browser<E> {
                 )
             })
             .collect();
-        self.ui.set_slept(slept, Instant::now());
+        self.ui.set_slept(slept);
     }
 
     fn delete_space(&mut self, space: berilo_core::SpaceId) -> Vec<Effect> {
@@ -508,6 +519,7 @@ impl<E: Host> Browser<E> {
                     Effect::Forward => self.navigate(|e, v| e.forward(v)),
                     Effect::Reload => self.navigate(|e, v| e.reload(v)),
                     Effect::Menu(anchor, items) => cx.open_menu_at_pointer(anchor, items),
+                    Effect::Dropdown(anchor, items) => cx.open_menu(anchor, items),
                     Effect::OpenDialog => {
                         // The delete confirm has no field: its focus starts on Cancel.
                         if let Some(key) = self.ui.dialog_focus() {
@@ -617,6 +629,7 @@ impl<E: Host> Browser<E> {
                         self.settings_effect(&effect, cx);
                     }
                     Effect::NewWindow(profile) => self.open_window(profile, cx),
+                    Effect::Page(view, action) => next.extend(self.page_action(view, action, cx)),
                 }
             }
             queue = next;
@@ -626,6 +639,14 @@ impl<E: Host> Browser<E> {
         }
         self.sync_vault_panel();
         self.redraw_here(cx);
+        self.flush_notice(cx);
+    }
+
+    /// Shows the notice the interface left, if any.
+    fn flush_notice(&mut self, cx: &mut AppCx<'_>) {
+        if let Some((notice, action)) = self.ui.take_notice() {
+            cx.show_notice_in(self.window, notice, action);
+        }
     }
 
     fn flush_dialog(&mut self, cx: &mut AppCx<'_>) {
@@ -915,6 +936,7 @@ impl<E: Host> Browser<E> {
                 }
                 EngineEvent::Favicon { view, rgba, size } => {
                     if let Some(tab) = self.tabs.tab_of(view) {
+                        self.keep_icon(tab, &rgba, size);
                         self.ui.favicons.arrived(tab, rgba, size);
                         redraw = true;
                     }
@@ -964,6 +986,10 @@ impl<E: Host> Browser<E> {
                 // data and stays out of the log (8.3).
                 EngineEvent::FrameBlocked { .. } => {
                     eprintln!("berilo: a frame of a listed host was cancelled");
+                }
+                EngineEvent::ContextMenu { view, menu } => self.open_page_menu(view, menu, cx),
+                EngineEvent::ImagePng { png, .. } => {
+                    self.pending_copy = Some((String::new(), String::new(), png));
                 }
                 EngineEvent::Cdp { call, result, .. } => self.print_result(call, result),
                 EngineEvent::Fetched { id, result } => {
@@ -1018,17 +1044,24 @@ impl<E: Host> Browser<E> {
             match task {
                 Task::Answer(id, answer) => self.engine.answer(id, answer),
                 Task::Share(out) => self.share_out(out),
-                Task::OpenTab { view, url } => {
-                    let space = self
-                        .tabs
-                        .tab_of(view)
+                Task::OpenTab {
+                    view,
+                    url,
+                    background,
+                } => {
+                    let opener = self.tabs.tab_of(view);
+                    let space = opener
                         .and_then(|tab| self.profile.space_of(tab))
                         .unwrap_or_else(|| self.ui.space());
-                    effects.extend(self.ui.open_url_tab_in(
-                        &mut self.profile,
-                        space,
-                        &house_redirect(&url),
-                    ));
+                    if background {
+                        self.open_behind(space, opener, &url);
+                    } else {
+                        effects.extend(self.ui.open_url_tab_in(
+                            &mut self.profile,
+                            space,
+                            &house_redirect(&url),
+                        ));
+                    }
                 }
                 Task::Launch(url) => self.xdg_open(url.into()),
                 Task::ClearCertExceptions => self.engine.clear_cert_exceptions(),
@@ -1161,6 +1194,10 @@ impl<E: Host> Browser<E> {
     /// Steers every window and loaded profile; one opened or loaded later
     /// takes `self.settings`.
     pub(super) fn apply_settings(&mut self, values: crate::settings_io::Settings, keep: bool) {
+        if !self.dns_set || self.settings.dns != values.dns {
+            self.dns_set = true;
+            self.engine.set_dns(secure_dns(values.dns));
+        }
         self.settings = values.clone();
         self.profile.settings.sleep_minutes = values.sleep.minutes();
         self.guard
@@ -1378,6 +1415,47 @@ impl<E: Host> Browser<E> {
             },
             |()| Message::Wake,
         );
+    }
+
+    /// A tab for `url` in `space`, right after `after` when it is there,
+    /// loading without coming to the front.
+    fn open_behind(&mut self, space: berilo_core::SpaceId, after: Option<TabId>, url: &str) {
+        let opened = self
+            .ui
+            .open_url_tab_in(&mut self.profile, space, &house_redirect(url));
+        let Some(Effect::Show(Some(id))) = opened.first().cloned() else {
+            return;
+        };
+        let at = self.profile.space(space).and_then(|s| {
+            let after = after?;
+            s.tabs.iter().position(|t| t.id == after)
+        });
+        if let Some(at) = at {
+            self.profile.move_tab(id, space, at + 1);
+        }
+        let loaded = self
+            .tabs
+            .load_hidden(&mut self.engine, &mut self.profile, id, now_secs());
+        if let Err(error) = loaded {
+            eprintln!("berilo: the tab opened behind did not load: {error}");
+        }
+    }
+
+    /// Keeps a page's icon by host, so its tab has it while asleep.
+    fn keep_icon(&mut self, tab: TabId, rgba: &[u8], size: (u32, u32)) {
+        let Some(tab) = self.profile.tab(tab) else {
+            return;
+        };
+        let host = self
+            .ui
+            .favicons
+            .remember(&self.profile.id, &tab.url, rgba, size);
+        if let Some(host) = host {
+            let rgba = rgba.to_vec();
+            self.save_file(icons::ICONS_FILE, move |path| {
+                icons::remember(path, &host, &rgba, size)
+            });
+        }
     }
 
     /// Writes a file of the profile directory on a worker.
@@ -1774,13 +1852,27 @@ impl<E: Host + 'static> App for Browser<E> {
         self.apply(effects, cx);
     }
 
+    fn notice_area(&self, size: (f32, f32)) -> Option<Rect> {
+        Some(Rect {
+            x: NOTICE_INSET,
+            y: NOTICE_INSET,
+            w: (size.0 - 2.0 * NOTICE_INSET).max(0.0),
+            h: (size.1 - 2.0 * NOTICE_INSET).max(0.0),
+        })
+    }
+
+    fn notice_closes_on_click(&self) -> bool {
+        true
+    }
+
     fn dismissable(&self) -> Vec<Key> {
-        // Each window's open popover and panel; the host asks within one
+        // Each window's open panel and suggestions; the host asks within one
         // window, and `pressed_outside` acts on that window's own.
         let mut keys = Vec::new();
         for ui in std::iter::once(&self.ui).chain(self.parked.iter().map(|p| &p.ui)) {
-            if ui.popover().is_some() && !keys.contains(&ui::k_popover()) {
-                keys.push(ui::k_popover());
+            let card = ui::suggestions::k_card();
+            if ui.suggestions_open() && !keys.contains(&card) {
+                keys.push(card);
             }
             if ui.panel().is_some() && !keys.contains(&safety::k_panel()) {
                 keys.push(safety::k_panel());
@@ -1791,8 +1883,14 @@ impl<E: Host + 'static> App for Browser<E> {
 
     fn pressed_outside(&mut self, key: Key, under: &[Key], cx: &mut AppCx<'_>) {
         self.enter(cx.window());
-        if key == ui::k_popover() && !ui::toggles_popover(under) {
-            self.ui.escape();
+        let field = [
+            ui::address::k_address_field(),
+            ui::address::k_address(),
+            ui::home::k_search(),
+        ];
+        let on_field = under.iter().any(|k| field.contains(k));
+        if key == ui::suggestions::k_card() && !on_field {
+            self.ui.address_cancel();
             cx.redraw();
         }
         if key == safety::k_panel() && !safety::toggles_panel(under) {
@@ -1852,13 +1950,16 @@ impl<E: Host + 'static> App for Browser<E> {
                     history,
                     bookmarks,
                     safety,
+                    icons,
                 } = *library;
                 let back = self.live_window();
                 if self.enter_profile(&profile) {
                     for pane in self.parked.iter_mut().filter(|p| p.profile == profile) {
                         pane.ui.set_library(history.clone(), bookmarks.clone());
+                        pane.ui.favicons.load_cache(&profile, icons.clone());
                     }
                     self.ui.set_library(history, bookmarks);
+                    self.ui.favicons.load_cache(&profile, icons);
                     if !self.guard.ready() {
                         let tasks = self.guard.loaded(safety, Instant::now());
                         let effects = self.run_tasks(tasks);
@@ -1866,6 +1967,8 @@ impl<E: Host + 'static> App for Browser<E> {
                     }
                 }
                 self.enter(back);
+                // The cached icons of sleeping tabs show with it.
+                cx.redraw();
             }
             Message::Reserved(job, path) => {
                 let tasks = self.guard.reserved(job, path);
@@ -1969,6 +2072,7 @@ impl<E: Host + 'static> App for Browser<E> {
                 cx.activate();
             }
         }
+        self.flush_notice(cx);
     }
 
     fn close_requested(&mut self, cx: &mut AppCx<'_>) {
@@ -2000,7 +2104,12 @@ impl<E: Host + 'static> App for Browser<E> {
     fn images(&mut self, cx: &mut ImageCx<'_>) {
         let mut upload = |ui: &mut Ui, profile: &berilo_core::Profile| {
             let live = |tab| profile.tab(tab).is_some();
-            for image in ui.favicons.upload(live, |rgba, size| cx.upload(rgba, size)) {
+            let mut gone = ui.favicons.upload(live, |rgba, size| cx.upload(rgba, size));
+            gone.extend(
+                ui.favicons
+                    .upload_hosts(profile, |rgba, size| cx.upload(rgba, size)),
+            );
+            for image in gone {
                 cx.release(image);
             }
         };
@@ -2077,10 +2186,11 @@ impl<E: Host + 'static> Browser<E> {
 
     fn tick_here(&mut self, cx: &mut TickCx<'_>) {
         self.save_session_if_changed(cx.now());
-        if self.ui.tick(cx.now()) {
+        if self.sync_safety(cx.now()) {
             cx.redraw();
         }
-        if self.sync_safety(cx.now()) {
+        self.ui.follow_settings(cx);
+        if self.ui.follow_list(&self.profile, cx) {
             cx.redraw();
         }
         if self
@@ -2182,6 +2292,10 @@ impl<E: Host + 'static> Browser<E> {
             AreaInput::Pointer { .. } => self.hovered = Some(view),
             _ => {}
         }
+        if matches!(ev, AreaInput::Button { pressed: true, .. }) && self.ui.page_pressed() {
+            self.sync_vault_panel();
+            cx.redraw();
+        }
         // A sheet that takes the page's place takes its input too.
         if self.ui.sheet().is_some_and(|s| s.blocks_page()) {
             return;
@@ -2213,6 +2327,16 @@ impl<E: Host + 'static> Browser<E> {
             }
             self.engine.send(view, event);
         }
+    }
+}
+
+fn secure_dns(dns: crate::settings_io::Dns) -> SecureDns {
+    use crate::settings_io::Dns;
+    match dns {
+        Dns::Cloudflare => SecureDns::Cloudflare,
+        Dns::Quad9 => SecureDns::Quad9,
+        Dns::Mullvad => SecureDns::Mullvad,
+        Dns::System => SecureDns::System,
     }
 }
 

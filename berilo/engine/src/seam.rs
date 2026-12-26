@@ -295,6 +295,18 @@ pub enum EngineEvent {
         view: ViewId,
         host: String,
     },
+    /// A right click on the page: what lies under it, for Berilo's own menu
+    /// (the engine shows none).
+    ContextMenu {
+        view: ViewId,
+        menu: PageMenu,
+    },
+    /// The image [`Engine::copy_image`] asked for, as the PNG CEF encoded
+    /// from its own bitmap.
+    ImagePng {
+        view: ViewId,
+        png: Vec<u8>,
+    },
     /// A renderer runs unconfined (4.1 step 6): every view was closed and no
     /// new one opens. Berilo shows the start error window.
     SandboxFailed {
@@ -309,7 +321,12 @@ pub enum Request {
     /// A page wants a new window or tab for `url`; `gesture` is whether the
     /// browser saw real user input behind it. Already refused in the engine:
     /// Berilo opens the tab itself if it allows it.
-    NewWindow { url: String, gesture: bool },
+    /// `background` is a middle or Ctrl click: the tab in front stays.
+    NewWindow {
+        url: String,
+        gesture: bool,
+        background: bool,
+    },
     /// Permissions Berilo may ask about (5.3); every other kind was denied
     /// in the engine without asking. `Allow` grants all of `kinds`.
     Permission {
@@ -368,6 +385,64 @@ pub enum Request {
     /// A top-level navigation to a listed phishing or malware host was
     /// stopped (5.7). `Allow` passes that host for this view and loads it.
     Phishing { url: String },
+}
+
+/// What lies under a right click. All of it comes from the page's renderer:
+/// Berilo checks each address before it opens or saves it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PageMenu {
+    /// The link's address, http(s) or not.
+    pub link: Option<String>,
+    /// The address of a loaded image.
+    pub image: Option<String>,
+    /// The selected text, at most [`MENU_TEXT_MAX`] characters.
+    pub selection: String,
+    /// The field's state, `None` outside a text field.
+    pub edit: Option<EditState>,
+}
+
+/// Which edits a text field takes now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EditState {
+    pub cut: bool,
+    pub copy: bool,
+    pub select_all: bool,
+}
+
+/// An edit Berilo runs on the focused frame, picked from its own menu. Paste
+/// is not here: it goes through Berilo's clipboard (6.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditCommand {
+    Cut,
+    Copy,
+    SelectAll,
+}
+
+/// Characters of a selection a [`PageMenu`] carries.
+pub const MENU_TEXT_MAX: usize = 1024;
+
+/// Who resolves names. A provider gets them over HTTPS, which also lets
+/// Chromium hide the host in the handshake (ECH) on sites that publish a key.
+/// It is the only resolver then: names only the local network knows fail.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SecureDns {
+    #[default]
+    System,
+    Cloudflare,
+    Quad9,
+    Mullvad,
+}
+
+impl SecureDns {
+    /// The provider's RFC 8484 template, `None` for the system resolver.
+    pub fn template(self) -> Option<&'static str> {
+        match self {
+            SecureDns::System => None,
+            SecureDns::Cloudflare => Some("https://chrome.cloudflare-dns.com/dns-query"),
+            SecureDns::Quad9 => Some("https://dns.quad9.net/dns-query"),
+            SecureDns::Mullvad => Some("https://dns.mullvad.net/dns-query"),
+        }
+    }
 }
 
 /// A permission a page may be asked about.
@@ -538,6 +613,13 @@ pub trait Engine {
     /// Stops a running download; its `.crdownload` part is removed by the
     /// engine. The default does nothing (engines without downloads).
     fn cancel_download(&mut self, _id: DownloadId) {}
+    /// Runs `command` on the view's focused frame.
+    fn edit(&mut self, _view: ViewId, _command: EditCommand) {}
+    /// Downloads `url` as the page's own save would; it comes back as a
+    /// [`Request::Download`].
+    fn save(&mut self, _view: ViewId, _url: &str) {}
+    /// Fetches the image at `url` for the clipboard ([`EngineEvent::ImagePng`]).
+    fn copy_image(&mut self, _view: ViewId, _url: &str) {}
     /// What happened since the last call, oldest first.
     fn drain(&mut self) -> Vec<EngineEvent>;
 }

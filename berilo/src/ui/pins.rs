@@ -1,6 +1,6 @@
 //! The pinned tabs of the profile: a grid of four columns, the same in every space.
 
-use berilo_core::Profile;
+use berilo_core::{Profile, TabState};
 use celestina_app::{Key, ViewCx};
 use celestina_paint::Role;
 use celestina_ui::{view, View};
@@ -38,10 +38,12 @@ pub fn pin_grid(ui: &Ui, profile: &Profile, _cx: &ViewCx<'_>) -> Option<View> {
             plate = plate.child(super::favicons::tab_icon(
                 ui,
                 Key::named("pin-icon"),
-                tab.id,
-                super::home::is_blank_url(&tab.url),
+                tab,
                 super::favicons::TILE_FAVICON,
             ));
+            if tab.state == TabState::Sleeping && !selected {
+                plate = plate.opacity(super::tabs::SLEEPING);
+            }
             row = row.child(view::pointer_area(key, row_spec()).grow().child(plate));
         }
         // A short last row keeps its cells the width of the full ones.

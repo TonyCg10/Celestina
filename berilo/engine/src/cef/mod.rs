@@ -32,8 +32,8 @@ use cef::*;
 use celestina_wayland::egl::GlHandle;
 
 use crate::seam::{
-    Answer, Button, CdpCall, DataSession, Engine, EngineError, EngineEvent, InputEvent, Mods,
-    RequestId, ViewId, ViewSize,
+    Answer, Button, CdpCall, DataSession, EditCommand, Engine, EngineError, EngineEvent,
+    InputEvent, Mods, RequestId, SecureDns, ViewId, ViewSize,
 };
 
 /// The first `items` strings of a list CEF lends a handler. Read through a
@@ -375,6 +375,7 @@ pub struct CefEngine {
     devtools: HashMap<ViewId, ViewId>,
     next_view: u64,
     next_call: u32,
+    dns: SecureDns,
     pump: pump::Pump,
     cpu_frames: bool,
     /// Pointer buttons held, as CEF's event flags.
@@ -607,6 +608,7 @@ impl CefEngine {
             devtools: HashMap::new(),
             next_view: 1,
             next_call: 1,
+            dns: SecureDns::System,
             pump: pump::Pump::default(),
             cpu_frames: options.cpu_frames,
             held: 0,
@@ -957,6 +959,35 @@ impl CefEngine {
         Ok(())
     }
 
+    /// Who resolves names from now on, for every profile (the preference is
+    /// the browser's, not a profile's).
+    pub fn set_dns(&mut self, dns: SecureDns) -> Result<(), EngineError> {
+        self.dns = dns;
+        Self::apply_dns(dns)
+    }
+
+    fn apply_dns(dns: SecureDns) -> Result<(), EngineError> {
+        let (mode, templates) = match dns.template() {
+            // "automatic" sends the first loads through the system resolver
+            // while it still probes the provider (measured on CEF 158).
+            Some(template) => ("secure", template),
+            None => ("off", ""),
+        };
+        let global = preference_manager_get_global();
+        for (name, text) in [
+            ("dns_over_https.templates", templates),
+            ("dns_over_https.mode", mode),
+        ] {
+            let done = global
+                .as_ref()
+                .is_some_and(|g| set_preference(g, &name.into(), switches::Pref::Text(text)));
+            if !done {
+                return Err(EngineError::Preference(name.to_owned()));
+            }
+        }
+        Ok(())
+    }
+
     fn host(&self, view: ViewId) -> Option<BrowserHost> {
         self.views.get(&view)?.browser.host()
     }
@@ -1018,6 +1049,7 @@ impl Engine for CefEngine {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         Self::set_preferences(&context)?;
+        Self::apply_dns(self.dns)?;
         // A grant left from an earlier run is not Berilo's (5.3).
         if !requests::reset_grants(&context) {
             return Err(EngineError::Preference(
@@ -1258,6 +1290,32 @@ impl Engine for CefEngine {
 
     fn cancel_download(&mut self, id: crate::seam::DownloadId) {
         downloads::cancel(id);
+    }
+
+    fn edit(&mut self, view: ViewId, command: EditCommand) {
+        let frame = self
+            .views
+            .get(&view)
+            .and_then(|live| live.browser.focused_frame());
+        if let Some(frame) = frame {
+            match command {
+                EditCommand::Cut => frame.cut(),
+                EditCommand::Copy => frame.copy(),
+                EditCommand::SelectAll => frame.select_all(),
+            }
+        }
+    }
+
+    fn save(&mut self, view: ViewId, url: &str) {
+        if let Some(host) = self.host(view) {
+            host.start_download(Some(&url.into()));
+        }
+    }
+
+    fn copy_image(&mut self, view: ViewId, url: &str) {
+        if let Some(live) = self.views.get(&view) {
+            client::copy_image(&live.browser, url);
+        }
     }
 
     fn drain(&mut self) -> Vec<EngineEvent> {

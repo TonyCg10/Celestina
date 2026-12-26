@@ -176,6 +176,9 @@ impl<E: Host> Browser<E> {
         if let Some((history, bookmarks)) = shared {
             self.ui.set_library(history, bookmarks);
         }
+        if let Some(pane) = self.parked.iter().find(|p| p.profile == *id) {
+            self.ui.favicons.share_cache(&pane.ui.favicons);
+        }
     }
 
     /// Drops the loaded profile `id` when no window shows it, after a last

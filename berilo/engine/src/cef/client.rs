@@ -13,7 +13,10 @@ use celestina_wayland::{
 
 use super::requests::{self, Held};
 use super::state::{self, Pictures};
-use crate::seam::{CertError, Cursor, EngineEvent, Request, ResourceVerdict, FAVICON_MAX};
+use crate::seam::{
+    CertError, Cursor, EditState, EngineEvent, PageMenu, Request, ResourceVerdict, FAVICON_MAX,
+    MENU_TEXT_MAX,
+};
 
 /// A dialog's message, origin and default text are cut to this many
 /// characters before Berilo sees them.
@@ -266,6 +269,7 @@ const FAVICON_REQUEST: u32 = 64;
 wrap_download_image_callback! {
     pub struct FaviconReady {
         browser: i32,
+        site: String,
     }
 
     impl DownloadImageCallback {
@@ -288,11 +292,26 @@ wrap_download_image_callback! {
             let mut data = vec![0; len];
             let copied = bitmap.data(Some(&mut data), 0);
             data.truncate(copied);
+            // The page may have left the site the icon was asked for.
+            if page_site(self.browser) != self.site {
+                return;
+            }
             if let Some((rgba, size)) = crate::seam::favicon_pixels(width, height, data) {
                 state::emit(self.browser, |view| EngineEvent::Favicon { view, rgba, size });
             }
         }
     }
+}
+
+/// The origin of the page `browser` shows, as far as its address names one.
+fn page_site(browser: i32) -> String {
+    let mut site = String::new();
+    state::with(|s| {
+        if let Some(v) = s.views.get(&browser) {
+            site = v.url.split('/').take(3).collect::<Vec<_>>().join("/");
+        }
+    });
+    site
 }
 
 /// The first http(s) address among a page's icons.
@@ -334,7 +353,7 @@ wrap_display_handler! {
                 return;
             };
             let Some(host) = browser.host() else { return };
-            let mut callback = FaviconReady::new(browser.identifier());
+            let mut callback = FaviconReady::new(browser.identifier(), page_site(browser.identifier()));
             host.download_image(Some(&url.as_str().into()), 1, FAVICON_REQUEST, 0, Some(&mut callback));
         }
 
@@ -476,7 +495,7 @@ wrap_life_span_handler! {
             _popup_id: c_int,
             target_url: Option<&CefString>,
             _target_frame_name: Option<&CefString>,
-            _target_disposition: WindowOpenDisposition,
+            target_disposition: WindowOpenDisposition,
             user_gesture: c_int,
             _popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
@@ -489,7 +508,8 @@ wrap_life_span_handler! {
             // profile, after its own checks: the engine's popup is cancelled.
             let url = target_url.map(CefString::to_string).unwrap_or_default();
             let gesture = user_gesture != 0;
-            requests::hold(id(browser), Request::NewWindow { url, gesture }, Held::Nothing);
+            let background = target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
+            requests::hold(id(browser), Request::NewWindow { url, gesture, background }, Held::Nothing);
             1
         }
 
@@ -554,13 +574,32 @@ wrap_request_handler! {
                 if url.starts_with("devtools://") {
                     return 0;
                 }
-                requests::hold(browser_id, Request::NewWindow { url, gesture: true }, Held::Nothing);
+                requests::hold(browser_id, Request::NewWindow { url, gesture: true, background: false }, Held::Nothing);
                 return 1;
             }
             if !super::filters::is_phishing(browser_id, &url) {
                 return 0;
             }
             requests::hold(browser_id, Request::Phishing { url: url.clone() }, Held::Phishing(browser.clone(), url));
+            1
+        }
+
+        /// A middle or Ctrl click on a link comes here, not as a popup.
+        fn on_open_urlfrom_tab(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            target_url: Option<&CefString>,
+            target_disposition: WindowOpenDisposition,
+            user_gesture: c_int,
+        ) -> c_int {
+            if target_disposition == WindowOpenDisposition::CURRENT_TAB {
+                return 0;
+            }
+            let url = target_url.map(CefString::to_string).unwrap_or_default();
+            let gesture = user_gesture != 0;
+            let background = target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
+            requests::hold(id(browser), Request::NewWindow { url, gesture, background }, Held::Nothing);
             1
         }
 
@@ -815,6 +854,78 @@ wrap_dev_tools_message_observer! {
     }
 }
 
+wrap_context_menu_handler! {
+    pub struct Menus;
+
+    impl ContextMenuHandler {
+        /// Berilo draws the menu: the engine's is emptied, so it never opens.
+        fn on_before_context_menu(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+        ) {
+            if let Some(model) = model {
+                model.clear();
+            }
+            let Some(params) = params else { return };
+            let text = |raw: CefStringUserfree| CefString::from(&raw).to_string();
+            let some = |url: String| (!url.is_empty()).then_some(url);
+            let image = params.media_type() == ContextMenuMediaType::IMAGE
+                && params.has_image_contents() != 0;
+            type Flag = sys::cef_context_menu_edit_state_flags_t;
+            let state: Flag = params.edit_state_flags().into();
+            let can = |flag: Flag| state.0 & flag.0 != 0;
+            let menu = PageMenu {
+                link: some(text(params.unfiltered_link_url())),
+                image: some(text(params.source_url())).filter(|_| image),
+                selection: text(params.selection_text()).chars().take(MENU_TEXT_MAX).collect(),
+                edit: (params.is_editable() != 0).then(|| EditState {
+                    cut: can(Flag::CM_EDITFLAG_CAN_CUT),
+                    copy: can(Flag::CM_EDITFLAG_CAN_COPY),
+                    select_all: can(Flag::CM_EDITFLAG_CAN_SELECT_ALL),
+                }),
+            };
+            state::emit(id(browser), |view| EngineEvent::ContextMenu { view, menu });
+        }
+    }
+}
+
+/// The longest side a copied image keeps, px; CEF scales a larger one down.
+const COPY_IMAGE_MAX: u32 = 4096;
+
+wrap_download_image_callback! {
+    pub struct ImageReady {
+        browser: i32,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: c_int, image: Option<&mut Image>) {
+            let Some(image) = image else { return };
+            let (mut width, mut height) = (0, 0);
+            let Some(bytes) = image.as_png(1.0, 1, Some(&mut width), Some(&mut height)) else {
+                return;
+            };
+            let len = bytes.size();
+            if len > crate::bridge::MAX_PNG {
+                return;
+            }
+            let mut png = vec![0; len];
+            let copied = bytes.data(Some(&mut png), 0);
+            png.truncate(copied);
+            state::emit(self.browser, |view| EngineEvent::ImagePng { view, png });
+        }
+    }
+}
+
+/// Fetches the image at `url` for the clipboard.
+pub(super) fn copy_image(browser: &Browser, url: &str) {
+    let Some(host) = browser.host() else { return };
+    let mut callback = ImageReady::new(browser.identifier());
+    host.download_image(Some(&url.into()), 0, COPY_IMAGE_MAX, 0, Some(&mut callback));
+}
+
 wrap_client! {
     pub struct ViewClient {
         render: RenderHandler,
@@ -827,6 +938,7 @@ wrap_client! {
         downloads: DownloadHandler,
         choosers: DialogHandler,
         frames: FrameHandler,
+        menus: ContextMenuHandler,
     }
 
     impl Client {
@@ -856,6 +968,9 @@ wrap_client! {
         }
         fn dialog_handler(&self) -> Option<cef::DialogHandler> {
             Some(self.choosers.clone())
+        }
+        fn context_menu_handler(&self) -> Option<cef::ContextMenuHandler> {
+            Some(self.menus.clone())
         }
         fn frame_handler(&self) -> Option<cef::FrameHandler> {
             Some(self.frames.clone())
@@ -895,6 +1010,7 @@ pub fn new_client(devtools: i32) -> Client {
         super::downloads::DownloadsHandler::new(),
         super::downloads::Choosers::new(),
         Frames::new(),
+        Menus::new(),
     )
 }
 

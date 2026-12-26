@@ -409,6 +409,7 @@ fn a_notice_with_an_area_sits_at_its_lower_right_corner() {
 #[derive(Default)]
 struct Actor {
     events: Vec<UiEvent>,
+    closes: bool,
 }
 
 impl App for Actor {
@@ -421,6 +422,10 @@ impl App for Actor {
             .child(button(show_error(), SHOW_ERROR))
             .child(button(show_action(), SHOW_ACTION))
             .child(button(under(), UNDER))
+    }
+
+    fn notice_closes_on_click(&self) -> bool {
+        self.closes
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
@@ -493,6 +498,26 @@ fn a_click_on_the_action_tells_the_app_once_and_closes_the_notice() {
         .events
         .iter()
         .any(|event| matches!(event, UiEvent::Click(key) if *key == under())));
+}
+
+#[test]
+fn a_click_on_the_capsule_closes_the_notice_only_where_the_app_says_so() {
+    for closes in [false, true] {
+        let mut bench = Bench::new(Actor {
+            closes,
+            ..Actor::default()
+        });
+        bench.click(show_action());
+        bench.advance(500);
+        let tree = bench.notice_tree().expect("the notice's tree");
+        let rect = tree.rect(tree.node_by_key(icon_key()).expect("the icon"));
+        let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        bench.press_at(x, y);
+        assert!(bench.notice().is_some(), "the press alone closes nothing");
+        bench.release_at(x, y);
+        assert_eq!(bench.notice().is_none(), closes);
+        assert_eq!(fired(&bench), 0);
+    }
 }
 
 #[test]

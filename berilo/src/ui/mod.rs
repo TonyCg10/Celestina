@@ -5,6 +5,8 @@ pub mod compact;
 pub mod favicons;
 pub mod home;
 pub mod import;
+pub mod list;
+pub mod page_menu;
 pub mod panels;
 pub mod pins;
 pub mod profile_dialog;
@@ -25,18 +27,17 @@ pub mod window;
 #[cfg(test)]
 mod tests;
 
-use std::{
-    collections::HashMap,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, time::Duration};
 
 use berilo_core::{
     Profile, Session, SidebarLayout, SidebarMode, SpaceId, TabId, SIDEBAR_DEFAULT, SIDEBAR_MAX,
     SIDEBAR_MIN,
 };
-use celestina_app::{Key, MenuItem};
+use celestina_app::{Key, MenuItem, Notice, NoticeAction, NoticeKind, ViewCx};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_ui::{view, PointerButton, PointerEvent, PointerPhase, UiEvent, View};
+use celestina_ui::{
+    view, ButtonMask, PointerButton, PointerEvent, PointerPhase, PointerSpec, UiEvent, View,
+};
 
 use address::Address;
 use profile_dialog::ProfileDialog;
@@ -70,7 +71,6 @@ pub const PROFILE_LINE: f32 = 3.0;
 pub const POPOVER_RADIUS: f32 = 20.0;
 pub const POPOVER_PAD: f32 = 8.0;
 pub const POPOVER_ROW: f32 = 40.0;
-pub const POPOVER_WIDTH: f32 = 330.0;
 pub const COMPACT_IN: Duration = Duration::from_millis(250);
 pub const COMPACT_OUT: Duration = Duration::from_millis(150);
 /// The pointer this close to the page's left edge shows the compact sidebar.
@@ -79,8 +79,6 @@ pub const EDGE_REVEAL: f32 = 6.0;
 pub const SWIPE_STEP: f32 = 60.0;
 /// A press that moves this far is a drag.
 pub const DRAG_SLOP: f32 = 6.0;
-/// How long "Dormir el espacio" can be undone.
-pub const UNDO_WINDOW: Duration = Duration::from_secs(5);
 pub const ICON_SIZE: f32 = 18.0;
 
 pub fn k_tab(id: TabId) -> Key {
@@ -94,21 +92,6 @@ pub fn k_close(id: TabId) -> Key {
 }
 pub fn k_chip(id: SpaceId) -> Key {
     Key::indexed("space-chip", id.0)
-}
-pub fn k_row(id: SpaceId) -> Key {
-    Key::indexed("space-row", id.0)
-}
-pub fn k_row_edit(id: SpaceId) -> Key {
-    Key::indexed("space-row-edit", id.0)
-}
-pub fn k_row_sleep(id: SpaceId) -> Key {
-    Key::indexed("space-row-sleep", id.0)
-}
-pub fn k_profile_row(i: usize) -> Key {
-    Key::indexed("profile-row", i as u64)
-}
-pub fn k_profile_window(i: usize) -> Key {
-    Key::indexed("profile-window", i as u64)
 }
 pub fn k_dialog_icon(i: usize) -> Key {
     Key::indexed("dialog-icon", i as u64)
@@ -149,23 +132,8 @@ pub fn k_add_space() -> Key {
 pub fn k_new_tab() -> Key {
     Key::named("tab-new")
 }
-pub fn k_undo() -> Key {
-    Key::named("undo-sleep")
-}
-pub fn k_notice() -> Key {
-    Key::named("undo-notice")
-}
-pub fn k_notice_close() -> Key {
-    Key::named("notice-close")
-}
 pub fn k_sidebar() -> Key {
     Key::named("sidebar")
-}
-pub fn k_popover() -> Key {
-    Key::named("popover")
-}
-pub fn k_new_profile() -> Key {
-    Key::named("profile-new")
 }
 pub fn k_dialog_ok() -> Key {
     Key::named("dialog-ok")
@@ -216,7 +184,10 @@ pub enum Effect {
     Back,
     Forward,
     Reload,
+    /// A right click's menu, at the pointer.
     Menu(Key, Vec<MenuItem>),
+    /// A menu under the control keyed so.
+    Dropdown(Key, Vec<MenuItem>),
     /// The dialog opened: fill its name field and focus it.
     OpenDialog,
     /// Create or save: the browser reads the name field and calls `submit_dialog`.
@@ -291,15 +262,11 @@ pub enum Effect {
     PackageRemove(String),
     PackageKeepOld,
     PackageUpdate,
+    /// A row of the page's menu, on the page it opened on.
+    Page(berilo_engine::ViewId, page_menu::PageAction),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Popover {
-    Spaces,
-    Profiles,
-}
-
-/// What a context menu item does, by its index in the opened menu.
+/// What a menu item does, by its index in the opened menu.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuAction {
     CloseTab(TabId),
@@ -312,10 +279,27 @@ pub enum MenuAction {
     EditSpace(SpaceId),
     DeleteSpace(SpaceId),
     NewSpace,
+    SwitchSpace(SpaceId),
+    SwitchProfile(berilo_core::ProfileId),
+    NewProfile,
+    EditProfile(berilo_core::ProfileId),
+    OpenProfileWindow(berilo_core::ProfileId),
+    /// The shield's choices, for the site the menu named.
+    Blocking {
+        site: String,
+        off: bool,
+    },
+    Dark {
+        site: String,
+        off: bool,
+    },
     /// The search engine at this index of `omnibox::ENGINES`.
     Engine(usize),
+    Dns(crate::settings_io::Dns),
     /// The vault's lock time, in minutes.
     LockAfter(u32),
+    /// A row of the page's menu, for the page it opened on.
+    Page(berilo_engine::ViewId, page_menu::PageAction),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -332,14 +316,13 @@ pub struct Press {
     pub(crate) from: usize,
     pub(crate) over: usize,
     pub(crate) active: bool,
+    /// Where the dragged row is, px along its axis from the first slot.
+    pub(crate) at: f32,
 }
 
-/// Tabs put to sleep by "Dormir el espacio", for the undo notice.
-#[derive(Clone, Debug)]
-pub struct Slept {
-    pub tabs: Vec<TabId>,
-    pub at: Instant,
-}
+/// The notice's action ids: what "Deshacer" undoes.
+pub const UNDO_SLEEP: u32 = 1;
+pub const UNDO_HIDE: u32 = 2;
 
 pub struct Ui {
     pub(crate) space: SpaceId,
@@ -355,20 +338,21 @@ pub struct Ui {
     pub(crate) back: SidebarMode,
     pub(crate) resize: Option<resize::Drag>,
     pub(crate) compact_open: bool,
-    pub(crate) popover: Option<Popover>,
     pub(crate) dialog: Option<SpaceDialog>,
     pub(crate) profile_dialog: Option<ProfileDialog>,
-    /// A plain notice (profile created, deleted…) and when it appeared.
-    pub(crate) notice: Option<(String, Instant)>,
+    /// The notice the window has yet to show.
+    pub(crate) outbox: Option<(Notice, Option<NoticeAction>)>,
     pub(crate) import: Option<import::ImportCard>,
     pub(crate) settings: settings::State,
-    pub(crate) slept: Option<Slept>,
+    /// The tabs "Dormir el espacio" put to sleep, for its undo.
+    pub(crate) slept: Vec<TabId>,
     /// The profile `switch_profile` left, until the next `adopt_profile`.
     pub(crate) leaving: Option<berilo_core::ProfileId>,
-    /// The pointer is over a notice: none of them runs out meanwhile.
-    pub(crate) notice_held: bool,
     pub(crate) press: Option<Press>,
     pub(crate) press_origin: Option<(f32, f32)>,
+    /// The row just dropped, while it glides into its slot.
+    pub(crate) settle: Option<Held>,
+    pub(crate) list: list::ListScroll,
     pub(crate) hover: Option<Key>,
     pub(crate) swipe: f32,
     pub(crate) active: Option<TabId>,
@@ -394,17 +378,17 @@ impl Ui {
             back: SidebarMode::Full,
             resize: None,
             compact_open: false,
-            popover: None,
             dialog: None,
             profile_dialog: None,
-            notice: None,
+            outbox: None,
             import: None,
             settings: settings::State::default(),
-            slept: None,
-            notice_held: false,
+            slept: Vec::new(),
             leaving: None,
             press: None,
             press_origin: None,
+            settle: None,
+            list: list::ListScroll::default(),
             hover: None,
             swipe: 0.0,
             active: None,
@@ -461,10 +445,6 @@ impl Ui {
         self.set_mode(layout.mode);
     }
 
-    pub fn popover(&self) -> Option<Popover> {
-        self.popover
-    }
-
     /// The name the open dialog's field starts with (space or profile
     /// dialog; they share the field `space_dialog::FIELD`).
     pub fn dialog_initial(&self) -> Option<String> {
@@ -487,21 +467,35 @@ impl Ui {
         self.profile_dialog.as_ref()
     }
 
-    /// A short plain notice at the lower left, gone after `UNDO_WINDOW`.
+    /// A plain notice (profile created, deleted…).
     pub fn profile_notice(&mut self, text: String) {
-        self.notice = Some((text, Instant::now()));
+        self.post("check", text, None);
     }
 
-    pub fn notice(&self) -> Option<&str> {
-        self.notice.as_ref().map(|(t, _)| t.as_str())
+    /// Leaves a notice for the window to show; `undo` adds "Deshacer".
+    pub(crate) fn post(&mut self, icon: &'static str, text: String, undo: Option<u32>) {
+        let notice = Notice {
+            icon,
+            text,
+            kind: NoticeKind::Info,
+        };
+        let action = undo.map(|id| NoticeAction {
+            label: crate::copy::UNDO.to_owned(),
+            id,
+        });
+        self.outbox = Some((notice, action));
+    }
+
+    pub fn take_notice(&mut self) -> Option<(Notice, Option<NoticeAction>)> {
+        self.outbox.take()
     }
 
     pub fn dialog(&self) -> Option<&SpaceDialog> {
         self.dialog.as_ref()
     }
 
-    pub fn slept(&self) -> Option<&Slept> {
-        self.slept.as_ref()
+    pub fn slept(&self) -> &[TabId] {
+        &self.slept
     }
 
     pub fn compact_open(&self) -> bool {
@@ -519,55 +513,12 @@ impl Ui {
         }
     }
 
-    /// Drops the undo notice once its time is up; true when the view changed.
-    pub fn tick(&mut self, now: Instant) -> bool {
-        // A notice that went under the pointer sends no hover change.
-        let shown = self.notice.is_some() || self.slept.is_some() || self.home_notice_shown();
-        self.notice_held &= shown;
-        if self.notice_held {
-            return false;
+    pub fn set_slept(&mut self, tabs: Vec<TabId>) {
+        if !tabs.is_empty() {
+            let text = crate::copy::slept_notice(tabs.len());
+            self.post("moon", text, Some(UNDO_SLEEP));
         }
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= UNDO_WINDOW)
-        {
-            self.notice = None;
-            return true;
-        }
-        if self
-            .slept
-            .as_ref()
-            .is_some_and(|s| now.saturating_duration_since(s.at) >= UNDO_WINDOW)
-        {
-            self.slept = None;
-            return true;
-        }
-        self.home_tick(now)
-    }
-
-    /// The pointer came over a notice (or left it): their time stops, and
-    /// starts again in full once it leaves.
-    pub(crate) fn hold_notices(&mut self, over: bool, now: Instant) {
-        self.notice_held = over;
-        if over {
-            return;
-        }
-        if let Some((_, at)) = &mut self.notice {
-            *at = now;
-        }
-        if let Some(slept) = &mut self.slept {
-            slept.at = now;
-        }
-        self.home_notice_restart(now);
-    }
-
-    pub fn set_slept(&mut self, tabs: Vec<TabId>, now: Instant) {
-        self.slept = if tabs.is_empty() {
-            None
-        } else {
-            Some(Slept { tabs, at: now })
-        };
+        self.slept = tabs;
     }
 
     /// The spaces the bottom row shows and how many stay behind "+N".
@@ -576,44 +527,17 @@ impl Ui {
         Session::bottom_row(&order, self.space)
     }
 
-    /// The tabs of the active space in the order the sidebar shows them
-    /// (a tab being dragged sits at its drop place).
+    /// The tabs of the active space in the order the sidebar shows them.
     pub fn shown_tabs(&self, profile: &Profile) -> Vec<TabId> {
-        let mut ids: Vec<TabId> = profile
+        profile
             .space(self.space)
             .map(|s| s.tabs.iter().map(|t| t.id).collect())
-            .unwrap_or_default();
-        if let Some(Press {
-            held: Held::Tab(id),
-            from,
-            over,
-            active: true,
-        }) = self.press
-        {
-            if ids.get(from) == Some(&id) {
-                ids.remove(from);
-                ids.insert(over.min(ids.len()), id);
-            }
-        }
-        ids
+            .unwrap_or_default()
     }
 
-    /// The chips of the bottom row, a chip being dragged at its drop place.
+    /// The chips of the bottom row.
     pub fn shown_chips(&self, profile: &Profile) -> Vec<SpaceId> {
-        let (mut ids, _) = self.bottom_row(profile);
-        if let Some(Press {
-            held: Held::Chip(id),
-            from,
-            over,
-            active: true,
-        }) = self.press
-        {
-            if ids.get(from) == Some(&id) {
-                ids.remove(from);
-                ids.insert(over.min(ids.len()), id);
-            }
-        }
-        ids
+        self.bottom_row(profile).0
     }
 
     /// Switches to `mode`; a mode other than `Compact` is the one compact
@@ -624,7 +548,6 @@ impl Ui {
             self.back = mode;
         }
         self.compact_open = false;
-        self.popover = None;
         self.resize = None;
     }
 
@@ -650,7 +573,7 @@ impl Ui {
         let was = self.compact_open;
         if x < EDGE_REVEAL {
             self.compact_open = true;
-        } else if x > self.width + 8.0 && self.popover.is_none() && self.resize.is_none() {
+        } else if x > self.width + 8.0 && self.resize.is_none() {
             self.compact_open = false;
         }
         was != self.compact_open
@@ -661,7 +584,6 @@ impl Ui {
             return Vec::new();
         };
         self.space = id;
-        self.popover = None;
         let tab = self
             .remembered
             .get(&id)
@@ -759,11 +681,21 @@ impl Ui {
     }
 
     pub fn undo_sleep(&mut self) -> Vec<Effect> {
-        self.notice_held = false;
-        match self.slept.take() {
-            Some(s) => vec![Effect::Wake(s.tabs)],
-            None => Vec::new(),
+        let tabs = std::mem::take(&mut self.slept);
+        if tabs.is_empty() {
+            Vec::new()
+        } else {
+            vec![Effect::Wake(tabs)]
         }
+    }
+
+    /// A press on the page area, which the toolkit does not report as a press
+    /// outside: the in-window panel and the suggestions close. True when
+    /// something did.
+    pub fn page_pressed(&mut self) -> bool {
+        let typing = self.address_cancel();
+        let panel = self.safety.panel.take().is_some();
+        typing || panel
     }
 
     pub fn shortcut(&mut self, action: Shortcut, profile: &mut Profile) -> Vec<Effect> {
@@ -799,7 +731,7 @@ impl Ui {
         }
     }
 
-    /// Escape: closes the popover, then the dialog.
+    /// Escape: closes what is open over the window, one thing at a time.
     pub fn escape(&mut self) -> bool {
         if self.address_cancel() {
             return true;
@@ -816,7 +748,7 @@ impl Ui {
         if self.dialog.take().is_some() {
             return true;
         }
-        self.popover.take().is_some() || self.close_settings()
+        self.close_settings()
     }
 
     /// A click or activation on a keyed control.
@@ -868,29 +800,19 @@ impl Ui {
         if key == k_sleep_space() {
             return self.sleep_space();
         }
-        if key == k_undo() {
-            return self.undo_sleep();
-        }
-        if key == k_notice() || key == k_notice_close() {
-            self.notice = None;
-            self.slept = None;
-            self.notice_held = false;
-            return Vec::new();
-        }
         if key == k_settings() {
             return self.toggle_settings();
         }
         if key == k_header() || key == k_overflow() {
-            return self.toggle_popover(Popover::Spaces);
+            let menu = spaces::list_menu(self, profile);
+            return self.dropdown(key, menu);
         }
         if key == k_profile() {
-            return self.toggle_popover(Popover::Profiles);
+            let menu = profile_menu::menu(self);
+            return self.dropdown(key, menu);
         }
-        if key == k_add_space() || key == k_new_space_row() {
+        if key == k_add_space() {
             return self.open_dialog(SpaceDialog::create(profile));
-        }
-        if let Some(effects) = self.profile_click(key, profile) {
-            return effects;
         }
         for tab in profile
             .pinned
@@ -901,34 +823,10 @@ impl Ui {
                 return self.close_tab(profile, tab.id);
             }
         }
-        let rows: Vec<SpaceId> = profile.spaces.iter().map(|s| s.id).collect();
-        for id in rows {
-            if key == k_row(id) {
-                return self.switch_space(id, profile);
-            }
-            if key == k_row_edit(id) {
-                self.popover = None;
-                return self.open_dialog(SpaceDialog::edit(profile, id));
-            }
-            if key == k_row_sleep(id) {
-                self.popover = None;
-                return vec![Effect::SleepSpace(id)];
-            }
-        }
-        Vec::new()
-    }
-
-    fn toggle_popover(&mut self, which: Popover) -> Vec<Effect> {
-        self.popover = if self.popover == Some(which) {
-            None
-        } else {
-            Some(which)
-        };
         Vec::new()
     }
 
     fn open_dialog(&mut self, dialog: Option<SpaceDialog>) -> Vec<Effect> {
-        self.popover = None;
         match dialog {
             Some(d) => {
                 self.dialog = Some(d);
@@ -940,6 +838,18 @@ impl Ui {
 
     /// The pointer area events of tab rows, pins and space chips.
     pub fn pointer(&mut self, key: Key, ev: &PointerEvent, profile: &mut Profile) -> Vec<Effect> {
+        if key == k_header() {
+            match (ev.phase, ev.button) {
+                (PointerPhase::Press, Some(PointerButton::Right)) => {
+                    let menu = spaces::space_menu(profile, self.space);
+                    return self.dropdown(key, menu);
+                }
+                (PointerPhase::Release, Some(PointerButton::Left)) => {
+                    return self.click(key, profile);
+                }
+                _ => return Vec::new(),
+            }
+        }
         match ev.phase {
             PointerPhase::Enter | PointerPhase::Move => self.hover = Some(key),
             PointerPhase::Leave => {
@@ -949,11 +859,26 @@ impl Ui {
             }
             PointerPhase::Cancel => self.press = None,
             PointerPhase::Press => return self.press_on(key, ev, profile),
-            PointerPhase::Drag => self.drag_to(ev),
+            PointerPhase::Drag => self.drag_to(ev, profile),
+            PointerPhase::Wheel { dx, dy, notches } => {
+                return if dx.abs() > dy.abs() {
+                    self.scroll(dx, dy, profile)
+                } else {
+                    self.tab_wheel(notches, dy, profile)
+                };
+            }
             PointerPhase::Release => return self.release(ev, profile),
             _ => {}
         }
         Vec::new()
+    }
+
+    fn over_list(&self, key: Key, profile: &Profile) -> bool {
+        key == k_new_tab()
+            || self
+                .shown_tabs(profile)
+                .iter()
+                .any(|t| k_tab(*t) == key || k_close(*t) == key)
     }
 
     fn held_at(&self, key: Key, profile: &Profile) -> Option<(Held, usize)> {
@@ -985,34 +910,18 @@ impl Ui {
                 Held::Chip(_) => Vec::new(),
             },
             _ => {
+                self.settle = None;
                 self.press = Some(Press {
                     held,
                     from,
                     over: from,
                     active: false,
+                    at: 0.0,
                 });
                 self.press_origin = Some(ev.pos);
                 Vec::new()
             }
         }
-    }
-
-    fn drag_to(&mut self, ev: &PointerEvent) {
-        let (Some(press), Some(origin)) = (self.press.as_mut(), self.press_origin) else {
-            return;
-        };
-        let (dx, dy) = (ev.pos.0 - origin.0, ev.pos.1 - origin.1);
-        if !press.active && dx.abs().max(dy.abs()) < DRAG_SLOP {
-            return;
-        }
-        let (pitch, delta) = match press.held {
-            Held::Tab(_) => (TAB_ROW + TAB_GAP, dy),
-            Held::Chip(_) => (SPACE_CHIP + CHIP_GAP, dx),
-            Held::Pin(_) => return,
-        };
-        press.active = true;
-        let steps = (delta / pitch).round() as isize;
-        press.over = (press.from as isize + steps).max(0) as usize;
     }
 
     fn release(&mut self, ev: &PointerEvent, profile: &mut Profile) -> Vec<Effect> {
@@ -1024,6 +933,7 @@ impl Ui {
             return Vec::new();
         }
         if press.active {
+            self.settle = Some(press.held);
             match press.held {
                 Held::Tab(id) => {
                     let space = self.space;
@@ -1087,7 +997,21 @@ impl Ui {
             MenuAction::EditSpace(s) => self.open_dialog(SpaceDialog::edit(profile, s)),
             MenuAction::DeleteSpace(s) => self.delete_space(s, profile),
             MenuAction::NewSpace => self.open_dialog(SpaceDialog::create(profile)),
-            action @ (MenuAction::Engine(_) | MenuAction::LockAfter(_)) => {
+            MenuAction::SwitchSpace(s) => self.switch_space(s, profile),
+            MenuAction::SwitchProfile(id) if id != self.current => self.switch_profile(profile, id),
+            MenuAction::SwitchProfile(_) => Vec::new(),
+            MenuAction::NewProfile => self.open_profile_create(),
+            MenuAction::EditProfile(id) => match self.profiles.iter().position(|p| p.id == id) {
+                Some(i) => self.open_profile_edit(i),
+                None => Vec::new(),
+            },
+            MenuAction::OpenProfileWindow(id) => vec![Effect::NewWindow(id)],
+            MenuAction::Blocking { site, off } => {
+                self.shield_picked(&site, Effect::BlockingOff(off))
+            }
+            MenuAction::Dark { site, off } => self.shield_picked(&site, Effect::DarkOff(off)),
+            MenuAction::Page(view, action) => vec![Effect::Page(view, action)],
+            action @ (MenuAction::Engine(_) | MenuAction::Dns(_) | MenuAction::LockAfter(_)) => {
                 self.settings_menu(&action).unwrap_or_default()
             }
         }
@@ -1155,10 +1079,8 @@ impl Ui {
             {
                 Vec::new()
             }
-            UiEvent::HoverChanged(key, over) if is_notice_key(*key) => {
-                self.hold_notices(*over, Instant::now());
-                Vec::new()
-            }
+            UiEvent::NoticeAction(UNDO_SLEEP) => self.undo_sleep(),
+            UiEvent::NoticeAction(UNDO_HIDE) => self.unhide(profile),
             // A press in a dialog's name field only places the caret; Enter submits.
             UiEvent::Click(key) if *key == k_dialog_name() => Vec::new(),
             UiEvent::Click(key) | UiEvent::Activate(key) => self.click(*key, profile),
@@ -1166,6 +1088,18 @@ impl Ui {
                 Some(grip) => self.resize_pointer(grip, *key, p),
                 None => self.pointer(*key, p, profile),
             },
+            // The list's rows report the wheel as pointer events; what else
+            // lies over the list (close, "new tab") reports a scroll.
+            UiEvent::Scroll(key, dx, dy)
+                if dx.abs() <= dy.abs() && self.over_list(*key, profile) =>
+            {
+                let step = celestina_app_kit::scroll::WHEEL_STEP;
+                self.tab_wheel(0.0, dy.clamp(-step, step), profile)
+            }
+            UiEvent::Scroll(_, dx, dy) if dx.abs() <= dy.abs() && self.settings.page.is_some() => {
+                self.settings_wheel(*dy);
+                Vec::new()
+            }
             UiEvent::Scroll(_, dx, dy) => self.scroll(*dx, *dy, profile),
             UiEvent::MiddleClick(key) => {
                 if let Some(effects) = self.home_middle(*key, profile) {
@@ -1192,10 +1126,6 @@ impl Ui {
             _ => Vec::new(),
         }
     }
-}
-
-pub fn k_new_space_row() -> Key {
-    Key::named("space-new-row")
 }
 
 /// The keyboard shortcuts, by the id `WindowOptions::shortcuts` carries.
@@ -1310,26 +1240,19 @@ pub fn centred(mut node: View) -> View {
     node
 }
 
-/// The keys of a notice and of what it holds, whose hover holds its time.
-fn is_notice_key(key: Key) -> bool {
-    [
-        k_notice(),
-        k_notice_close(),
-        k_undo(),
-        home::k_notice(),
-        home::k_notice_close(),
-        home::k_undo(),
-    ]
-    .contains(&key)
-}
-
-/// A card over the window's own content on the suite's in-window glass:
-/// the glass tint and the floating edge over the window blurred behind it
-/// (not a compositor plate, which sees only what lies behind the window).
-pub fn floating_card(node: View) -> View {
-    node.fill(Role::GlassTint)
-        .stroke(Role::HairlineFloating)
+/// `node` as a card over the window's own content: liquid over what lies
+/// behind it, blurred, and nothing under it gets the pointer.
+pub fn floating_card(node: View, cx: &ViewCx<'_>) -> View {
+    let spec = PointerSpec {
+        buttons: ButtonMask::NONE,
+        ..PointerSpec::default()
+    };
+    node.haze(cx.theme.radius_lg)
         .frosted()
+        .child(list::spread(view::pointer_area(
+            Key::named("card-catcher"),
+            spec,
+        )))
 }
 
 /// A glyph in `role`'s ink.
@@ -1362,12 +1285,4 @@ pub fn dot(key: Key, colour: &str, size: f32) -> View {
 pub fn display_host(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     rest.split(['/', '?', '#']).next().unwrap_or("").to_owned()
-}
-
-/// Whether a press landed on what opens or closes a popover itself, which
-/// then handles its own click.
-pub fn toggles_popover(under: &[Key]) -> bool {
-    under
-        .iter()
-        .any(|k| *k == k_header() || *k == k_overflow() || *k == k_profile())
 }

@@ -5,8 +5,9 @@ use std::time::Instant;
 use berilo_core::{Profile, ProfileId, SidebarMode, Space, SpaceId, Tab, TabId};
 use celestina_app::{
     controls::testing::{laid_out, rect_of, texts},
-    ControlSurface, Key, SurfaceLook, ViewCx,
+    ControlSurface, Key, MenuItemKind, SurfaceLook, ViewCx,
 };
+use celestina_app_kit::scroll::WHEEL_STEP;
 use celestina_paint::Theme;
 use celestina_ui::{PointerButton, PointerEvent, PointerPhase, Tree, View};
 
@@ -14,6 +15,29 @@ use super::*;
 use crate::copy;
 
 const SIZE: (f32, f32) = (1248.0, 768.0);
+
+/// The menu `effects` open under a control.
+fn dropdown(effects: Vec<Effect>) -> Result<(Key, Vec<MenuItem>), String> {
+    match effects.into_iter().next() {
+        Some(Effect::Dropdown(anchor, items)) => Ok((anchor, items)),
+        other => Err(format!("no menu: {other:?}")),
+    }
+}
+
+fn labels(items: &[MenuItem]) -> Vec<&str> {
+    items.iter().map(|i| i.label.as_str()).collect()
+}
+
+/// Where `menu_picked` finds the row `label`, the `n`th of that name.
+fn index_of(items: &[MenuItem], label: &str, n: usize) -> usize {
+    items
+        .iter()
+        .flat_map(|i| std::iter::once(i).chain(&i.submenu))
+        .enumerate()
+        .filter(|(_, i)| i.label == label)
+        .nth(n)
+        .map_or(usize::MAX, |(at, _)| at)
+}
 
 fn profile(spaces: u64) -> Profile {
     let mut p = Profile::new(ProfileId("personal".into()), "Personal");
@@ -211,10 +235,11 @@ fn space_dialog_requires_name() {
     assert_eq!(ui.space(), SpaceId(3));
     assert_eq!(effects, vec![Effect::Show(None)]);
     // Editing renames and never creates.
-    assert_eq!(
-        ui.click(k_row_edit(SpaceId(1)), &mut p),
-        vec![Effect::OpenDialog]
-    );
+    let effects = ui.click(k_header(), &mut p);
+    let items = dropdown(effects).map(|m| m.1).unwrap_or_default();
+    // The second row of that name is the one under "Editar espacio".
+    let edit = index_of(&items, "space 1", 1);
+    assert_eq!(ui.menu_picked(edit, &mut p), vec![Effect::OpenDialog]);
     assert_eq!(
         ui.dialog().map(|d| d.initial.clone()),
         Some("space 1".to_owned())
@@ -262,7 +287,8 @@ fn dragging_a_tab_reorders_it() {
         ),
         &mut p,
     );
-    assert_eq!(ui.shown_tabs(&p), vec![TabId(11), TabId(12), TabId(10)]);
+    // The slots keep their order while the row is over another one.
+    assert_eq!(ui.shown_tabs(&p), vec![TabId(10), TabId(11), TabId(12)]);
     ui.pointer(
         key,
         &pointer(
@@ -274,6 +300,138 @@ fn dragging_a_tab_reorders_it() {
     );
     let order: Vec<u64> = p.spaces[0].tabs.iter().map(|t| t.id.0).collect();
     assert_eq!(order, vec![11, 12, 10]);
+}
+
+fn drag(ui: &mut Ui, p: &mut Profile, key: Key, phase: PointerPhase, pos: (f32, f32)) {
+    ui.pointer(key, &pointer(phase, pos, Some(PointerButton::Left)), p);
+}
+
+#[test]
+fn a_dragged_row_follows_the_pointer_and_settles_in_its_slot() {
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    let key = k_tab(TabId(10));
+    let float = Key::indexed("drag-float", 10);
+    let rect = |ui: &Ui, p: &Profile, key| rect_of(&laid_out(window_of(ui, p), SIZE), key);
+    let home = rect(&ui, &p, key);
+    drag(&mut ui, &mut p, key, PointerPhase::Press, (4.0, 4.0));
+    let pitch = TAB_ROW + TAB_GAP;
+    for dy in [10.0, 18.0, 30.0, 51.0] {
+        drag(&mut ui, &mut p, key, PointerPhase::Drag, (4.0, 4.0 + dy));
+        assert_eq!(rect(&ui, &p, float).y, home.y + dy, "1:1 at {dy}");
+        // The slot under the captured pointer stays where it was.
+        assert_eq!(rect(&ui, &p, key), home);
+        // The next row opens the gap past half a row.
+        let next = rect(&ui, &p, Key::indexed("tab-plate", 11));
+        let moved = if dy > pitch / 2.0 { 0.0 } else { pitch };
+        assert_eq!(next.y, home.y + moved, "at {dy}");
+    }
+    // Past the end it stays in the last slot.
+    drag(&mut ui, &mut p, key, PointerPhase::Drag, (4.0, 900.0));
+    assert_eq!(rect(&ui, &p, float).y, home.y + 2.0 * pitch);
+    drag(
+        &mut ui,
+        &mut p,
+        key,
+        PointerPhase::Drag,
+        (4.0, 4.0 + pitch + 3.0),
+    );
+    drag(&mut ui, &mut p, key, PointerPhase::Release, (4.0, 45.0));
+    let order: Vec<u64> = p.spaces[0].tabs.iter().map(|t| t.id.0).collect();
+    assert_eq!(order, vec![11, 10, 12]);
+    assert_eq!(rect(&ui, &p, key).y, home.y + pitch);
+    // Under reduced motion it is in its slot at once.
+    assert!(!has_key(&window_of(&ui, &p), float));
+}
+
+#[test]
+fn the_wheel_steps_through_tabs_and_stops_at_the_ends() {
+    let p = profile(1);
+    let mut ui = Ui::new(&p);
+    ui.note_active(&p, Some(TabId(10)));
+    let shown = |id| vec![Effect::Show(Some(TabId(id)))];
+    assert!(ui.tab_wheel(-1.0, 0.0, &p).is_empty(), "no wrap at the top");
+    assert_eq!(ui.tab_wheel(1.0, 0.0, &p), shown(11));
+    assert_eq!(ui.tab_wheel(5.0, 0.0, &p), shown(12));
+    assert!(ui.tab_wheel(1.0, 0.0, &p).is_empty(), "no wrap at the end");
+    // A touchpad's small steps add up to one.
+    assert!(ui.tab_wheel(0.0, -WHEEL_STEP * 0.6, &p).is_empty());
+    assert_eq!(ui.tab_wheel(0.0, -WHEEL_STEP * 0.6, &p), shown(11));
+}
+
+#[test]
+fn a_long_list_scrolls_to_the_shown_tab() {
+    let mut p = profile(1);
+    p.spaces[0]
+        .tabs
+        .extend((100..130).map(|i| Tab::new(TabId(i), "https://a.example/")));
+    let mut ui = Ui::new(&p);
+    ui.note_active(&p, Some(TabId(129)));
+    let height = rect_of(&laid_out(window_of(&ui, &p), SIZE), list::k_tab_list()).h;
+    assert!(ui.follow_height(&p, height));
+    let tree = laid_out(window_of(&ui, &p), SIZE);
+    let (view, row) = (
+        rect_of(&tree, list::k_tab_list()),
+        rect_of(&tree, k_tab(TabId(129))),
+    );
+    assert!(
+        (row.y + row.h - (view.y + view.h)).abs() < 1.0,
+        "{row:?} {view:?}"
+    );
+    ui.note_active(&p, Some(TabId(10)));
+    assert!(ui.follow_height(&p, height));
+    let tree = laid_out(window_of(&ui, &p), SIZE);
+    assert_eq!(rect_of(&tree, k_tab(TabId(10))).y, view.y);
+}
+
+/// The icon a tab's row draws: a picture, or the globe.
+fn has_picture(ui: &Ui, p: &Profile, tab: TabId) -> bool {
+    fn picture(v: &View) -> bool {
+        matches!(v.kind, celestina_ui::ViewKind::Picture { .. }) || v.children.iter().any(picture)
+    }
+    fn node(v: &View, key: Key) -> Option<&View> {
+        if v.key == key {
+            return Some(v);
+        }
+        v.children.iter().find_map(|c| node(c, key))
+    }
+    node(&window_of(ui, p), k_tab(tab)).is_some_and(picture)
+}
+
+#[test]
+fn a_sleeping_tab_keeps_its_icon_and_a_cached_host_gives_one() {
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    let mut next = 0;
+    let mut upload = |_: &[u8], size| {
+        next += 1;
+        Some(celestina_app::controls::ImageHandle {
+            id: celestina_paint::PixmapId(next),
+            size,
+        })
+    };
+    ui.favicons
+        .arrived(TabId(10), vec![0; 16 * 16 * 4], (16, 16));
+    let _ = ui.favicons.upload(|_| true, &mut upload);
+    p.spaces[0].tabs[0].state = berilo_core::TabState::Sleeping;
+    let _ = ui.favicons.upload(|_| true, &mut upload);
+    assert!(has_picture(&ui, &p, TabId(10)));
+    // Another tab of the host has none until the cache holds it.
+    assert!(!has_picture(&ui, &p, TabId(11)));
+    let changed = ui
+        .favicons
+        .remember(&p.id, "https://a.example/x", &[0; 16], (2, 2));
+    assert_eq!(changed.as_deref(), Some("a.example"));
+    let _ = ui.favicons.upload_hosts(&p, &mut upload);
+    assert!(has_picture(&ui, &p, TabId(11)));
+    // Another profile gets none of it.
+    let mut other = profile(1);
+    other.id = ProfileId("trabajo".into());
+    ui.favicons.clear(&other.id);
+    // Tab 10's own icon and the host's go back to the window.
+    assert_eq!(ui.favicons.upload(|_| true, &mut upload).len(), 2);
+    assert!(ui.favicons.upload_hosts(&other, &mut upload).is_empty());
+    assert!(!has_picture(&ui, &other, TabId(11)));
 }
 
 #[test]
@@ -434,35 +592,98 @@ fn a_swipe_steps_the_space_and_sleep_can_be_undone() {
         ui.scroll(5.0, 80.0, &p).is_empty(),
         "a vertical scroll is not a swipe"
     );
-    let now = Instant::now();
-    ui.set_slept(vec![TabId(10), TabId(11)], now);
-    assert!(texts_of(&window_of(&ui, &p)).contains(&copy::slept_notice(2)));
-    assert!(!ui.tick(now));
-    assert!(ui.tick(now + UNDO_WINDOW));
-    ui.set_slept(vec![TabId(10)], now);
     let mut p = p;
+    ui.set_slept(vec![TabId(10), TabId(11)]);
+    let notice = ui.take_notice();
     assert_eq!(
-        ui.click(k_undo(), &mut p),
-        vec![Effect::Wake(vec![TabId(10)])]
+        notice.as_ref().map(|(n, _)| n.text.clone()),
+        Some(copy::slept_notice(2))
     );
+    assert_eq!(notice.and_then(|(_, a)| a).map(|a| a.id), Some(UNDO_SLEEP));
+    assert_eq!(
+        ui.event(&UiEvent::NoticeAction(UNDO_SLEEP), &mut p),
+        vec![Effect::Wake(vec![TabId(10), TabId(11)])]
+    );
+    assert!(ui.slept().is_empty());
 }
 
 #[test]
-fn the_space_list_and_the_picker_open_over_the_window() {
+fn the_header_opens_the_shared_list_of_spaces() -> Result<(), String> {
     let mut p = profile(2);
     let mut ui = Ui::new(&p);
-    ui.click(k_header(), &mut p);
-    assert_eq!(ui.popover(), Some(Popover::Spaces));
-    let view = window_of(&ui, &p);
-    assert!(has_key(&view, k_popover()));
-    let t = texts_of(&view);
-    assert!(t.contains(&copy::space_summary(3, 0)));
-    assert!(t.contains(&copy::NEW_SPACE.to_owned()));
-    ui.click(k_profile(), &mut p);
-    assert_eq!(ui.popover(), Some(Popover::Profiles));
-    assert!(texts_of(&window_of(&ui, &p)).contains(&copy::THIS_WINDOW.to_owned()));
-    assert!(ui.escape());
-    assert_eq!(ui.popover(), None);
+    let (anchor, items) = dropdown(ui.click(k_header(), &mut p))?;
+    assert_eq!(anchor, k_header());
+    assert_eq!(
+        labels(&items),
+        [
+            "space 1",
+            "space 2",
+            "",
+            copy::NEW_SPACE,
+            "",
+            copy::SPACE_EDIT_ANY
+        ]
+    );
+    assert_eq!(items[0].kind, MenuItemKind::Choice { current: true });
+    assert_eq!(items[3].key.as_deref(), Some("Ctrl+Alt+N"));
+    assert_eq!(labels(&items[5].submenu), ["space 1", "space 2"]);
+    ui.menu_picked(1, &mut p);
+    assert_eq!(ui.space(), SpaceId(2));
+    // The pointer area's left release opens the same list.
+    let release = pointer(PointerPhase::Release, (4.0, 4.0), Some(PointerButton::Left));
+    dropdown(ui.pointer(k_header(), &release, &mut p))?;
+    Ok(())
+}
+
+#[test]
+fn a_right_click_on_a_chip_or_the_header_opens_that_space_s_menu() -> Result<(), String> {
+    let mut p = profile(2);
+    let mut ui = Ui::new(&p);
+    let right = pointer(PointerPhase::Press, (4.0, 4.0), Some(PointerButton::Right));
+    for (key, space) in [(k_chip(SpaceId(2)), SpaceId(2)), (k_header(), SpaceId(1))] {
+        let (anchor, items) = dropdown(ui.pointer(key, &right, &mut p))?;
+        assert_eq!(anchor, key);
+        assert_eq!(
+            labels(&items),
+            [
+                copy::SPACE_EDIT,
+                copy::SPACE_SLEEP,
+                "",
+                copy::MENU_DELETE_SPACE
+            ]
+        );
+        assert_eq!(items[3].kind, MenuItemKind::Destructive);
+        assert_eq!(ui.menu_picked(1, &mut p), vec![Effect::SleepSpace(space)]);
+    }
+    Ok(())
+}
+
+#[test]
+fn the_profile_chip_opens_the_shared_menu() -> Result<(), String> {
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    let (anchor, items) = dropdown(ui.click(k_profile(), &mut p))?;
+    assert_eq!(anchor, k_profile());
+    // One profile: nothing to open in another window.
+    assert_eq!(
+        labels(&items),
+        ["Personal", "", copy::NEW_PROFILE, copy::EDIT_PROFILE]
+    );
+    assert_eq!(items[0].kind, MenuItemKind::Choice { current: true });
+    assert!(items[0].swatch.is_some());
+    Ok(())
+}
+
+#[test]
+fn a_press_on_the_page_closes_the_panel_and_the_suggestions() {
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    assert!(!ui.page_pressed());
+    ui.click(k_downloads(), &mut p);
+    ui.begin_address(&p);
+    assert!(ui.page_pressed());
+    assert_eq!(ui.panel(), None);
+    assert!(!ui.address.editing);
 }
 
 #[test]
@@ -487,9 +708,7 @@ mod safety_tests {
         downloads::Row,
         guard::{Sheet, SheetId, SheetKind, ShieldInfo},
         prompts::{PromptId, PromptKind},
-        ui::safety::{
-            k_dl_action, k_panel, k_shield_blocking, k_shield_dark, Panel, SheetButton, SheetChoice,
-        },
+        ui::safety::{k_dl_action, SheetButton, SheetChoice},
     };
 
     fn sheet(kind: PromptKind, armed: bool) -> Sheet {
@@ -685,34 +904,32 @@ mod safety_tests {
     }
 
     #[test]
-    fn shield_panel_switches_ask_the_window() {
-        let p = profile(1);
+    fn the_shield_menu_asks_the_window() -> Result<(), String> {
+        let mut p = profile(1);
         let mut ui = Ui::new(&p);
-        let mut p = p;
-        ui.set_shield(Some(ShieldInfo {
-            site: "example.org".into(),
+        let info = |site: &str| ShieldInfo {
+            site: site.into(),
             blocking_off: false,
-            dark_off: false,
-        }));
-        ui.event(&UiEvent::Click(crate::ui::address::k_shield()), &mut p);
-        assert_eq!(ui.panel(), Some(Panel::Shield));
-        let view = window_of(&ui, &p);
-        assert!(has_key(&view, k_panel()));
-        assert!(texts_of(&view).iter().any(|t| t == copy::SHIELD_BLOCKING));
+            dark_off: true,
+        };
+        ui.set_shield(Some(info("example.org")));
+        let shield = UiEvent::Click(crate::ui::address::k_shield());
+        let (anchor, items) = dropdown(ui.event(&shield, &mut p))?;
+        assert_eq!(anchor, crate::ui::address::k_shield());
         assert_eq!(
-            ui.event(&UiEvent::Click(k_shield_blocking()), &mut p),
-            vec![Effect::BlockingOff(true)]
+            labels(&items),
+            ["example.org", copy::SHIELD_BLOCKING, copy::SHIELD_DARK]
         );
-        assert_eq!(
-            ui.event(&UiEvent::Click(k_shield_dark()), &mut p),
-            vec![Effect::DarkOff(true)]
-        );
-        // The same button closes it, and so does Escape.
-        ui.event(&UiEvent::Click(crate::ui::address::k_shield()), &mut p);
-        assert_eq!(ui.panel(), None);
-        ui.event(&UiEvent::Click(crate::ui::address::k_shield()), &mut p);
-        ui.event(&UiEvent::Escape, &mut p);
-        assert_eq!(ui.panel(), None);
+        assert_eq!(items[1].kind, MenuItemKind::Choice { current: true });
+        assert_eq!(items[2].kind, MenuItemKind::Choice { current: false });
+        assert_eq!(ui.menu_picked(1, &mut p), vec![Effect::BlockingOff(true)]);
+        ui.event(&shield, &mut p);
+        assert_eq!(ui.menu_picked(2, &mut p), vec![Effect::DarkOff(false)]);
+        // The page moved on under the open menu: the choice is dropped.
+        ui.event(&shield, &mut p);
+        ui.set_shield(Some(info("other.example")));
+        assert!(ui.menu_picked(1, &mut p).is_empty());
+        Ok(())
     }
 
     fn row(
@@ -1064,6 +1281,8 @@ mod settings_page {
                 "NAVEGADOR",
                 copy::SET_DEFAULT_BROWSER,
                 copy::SET_MAKE_DEFAULT,
+                copy::SET_DNS,
+                copy::DNS_CLOUDFLARE,
             ],
         );
         assert!(!texts.iter().any(|t| t.starts_with("Motor sin actualizar")));
@@ -1964,19 +2183,19 @@ fn find(v: &View, key: Key) -> Option<&View> {
     v.children.iter().find_map(|c| find(c, key))
 }
 
-/// BER-3: the menus were compositor plates, which blur only what lies
-/// behind the window, so over the sidebar they showed it unblurred.
+/// The panels the window draws itself are the suite's liquid.
 #[test]
-fn menus_frost_the_window_under_them() -> Result<(), String> {
-    let mut p = profile(2);
+fn the_downloads_panel_is_the_liquid_card() -> Result<(), String> {
+    let mut p = profile(1);
     let mut ui = Ui::new(&p);
-    for opener in [k_header(), k_profile()] {
-        ui.click(opener, &mut p);
-        let view = window_of(&ui, &p);
-        let card = find(&view, k_popover()).ok_or("no popover")?;
-        assert!(card.frosted && !card.glass_plate, "{opener:?}");
-        assert!(ui.escape());
-    }
+    ui.click(k_downloads(), &mut p);
+    let view = window_of(&ui, &p);
+    let card = find(&view, safety::k_panel()).ok_or("no panel")?;
+    assert!(matches!(
+        card.kind,
+        celestina_ui::ViewKind::Box { haze: true, .. }
+    ));
+    assert!(card.frosted);
     Ok(())
 }
 
@@ -2289,10 +2508,13 @@ mod home_page {
         assert_eq!(sites.len(), 8);
         assert_eq!(sites[0].host, "s1.example");
         assert_eq!(sites[7].host, "s8.example", "the next site filled in");
-        assert!(texts_of(&window_of(&ui, &p))
-            .iter()
-            .any(|t| t == copy::HOME_REMOVED));
-        ui.click(home::k_undo(), &mut p);
+        let posted = ui.outbox.as_ref().map(|(n, _)| n.text.as_str());
+        assert_eq!(posted, Some(copy::HOME_REMOVED));
+        assert_eq!(
+            ui.take_notice().and_then(|(_, a)| a).map(|a| a.id),
+            Some(UNDO_HIDE)
+        );
+        ui.event(&UiEvent::NoticeAction(UNDO_HIDE), &mut p);
         assert!(p.settings.home_hidden.is_empty());
         assert_eq!(ui.sites(&p)[0].host, "s0.example");
         // Two hidden, then Ajustes' button empties the list.
@@ -2382,7 +2604,7 @@ mod home_page {
 
 mod profile_dialog_tests {
     use super::*;
-    use crate::ui::profile_dialog::{k_profile_colour, k_profile_edit, DeleteOff};
+    use crate::ui::profile_dialog::{k_profile_colour, DeleteOff};
 
     fn entry(id: &str, name: &str, colour: &str, elsewhere: bool) -> ProfileEntry {
         ProfileEntry {
@@ -2405,11 +2627,20 @@ mod profile_dialog_tests {
         (p, ui)
     }
 
-    fn find(v: &View, key: Key) -> Option<&View> {
-        if v.key == key {
-            return Some(v);
-        }
-        v.children.iter().find_map(|c| find(c, key))
+    /// Picks profile `row` under "Editar perfil" in the chip's menu.
+    fn edit(ui: &mut Ui, p: &mut Profile, row: usize) -> Vec<Effect> {
+        let items = dropdown(ui.click(k_profile(), p))
+            .map(|m| m.1)
+            .unwrap_or_default();
+        let name = ui.profiles[row].name.clone();
+        ui.menu_picked(index_of(&items, &name, 1), p)
+    }
+
+    fn new_profile(ui: &mut Ui, p: &mut Profile) -> Vec<Effect> {
+        let items = dropdown(ui.click(k_profile(), p))
+            .map(|m| m.1)
+            .unwrap_or_default();
+        ui.menu_picked(index_of(&items, copy::NEW_PROFILE, 0), p)
     }
 
     fn modal_texts(ui: &Ui) -> Vec<String> {
@@ -2421,9 +2652,7 @@ mod profile_dialog_tests {
     #[test]
     fn new_profile_opens_the_dialog_with_the_first_free_colour() {
         let (mut p, mut ui) = setup();
-        ui.click(k_profile(), &mut p);
-        assert_eq!(ui.click(k_new_profile(), &mut p), vec![Effect::OpenDialog]);
-        assert_eq!(ui.popover(), None);
+        assert_eq!(new_profile(&mut ui, &mut p), vec![Effect::OpenDialog]);
         // Blue and green are taken: the third colour is the first free one.
         assert_eq!(ui.profile_dialog().map(|d| d.colour), Some(2));
         assert_eq!(ui.profile_dialog().map(|d| d.editing.clone()), Some(None));
@@ -2437,18 +2666,15 @@ mod profile_dialog_tests {
     }
 
     #[test]
-    fn the_pencil_is_reachable_with_tab() -> Result<(), String> {
+    fn the_menu_edits_a_profile_and_opens_another_in_a_window() -> Result<(), String> {
         let (mut p, mut ui) = setup();
-        ui.click(k_profile(), &mut p);
-        let view = window_of(&ui, &p);
-        for i in 0..3 {
-            let pencil = find(&view, k_profile_edit(i)).ok_or("no pencil")?;
-            assert!(pencil.focusable && pencil.interactive, "row {i}");
-        }
+        let (_, items) = dropdown(ui.click(k_profile(), &mut p))?;
+        let window = index_of(&items, "Work", 2);
         assert_eq!(
-            ui.click(k_profile_edit(1), &mut p),
-            vec![Effect::OpenDialog]
+            ui.menu_picked(window, &mut p),
+            vec![Effect::NewWindow(ProfileId("work".into()))]
         );
+        assert_eq!(edit(&mut ui, &mut p, 1), vec![Effect::OpenDialog]);
         let dialog = ui.profile_dialog().ok_or("no dialog")?;
         assert_eq!(dialog.editing, Some(ProfileId("work".into())));
         assert_eq!(dialog.colour, 0);
@@ -2463,8 +2689,7 @@ mod profile_dialog_tests {
         if let Some(entry) = ui.profiles.get_mut(1) {
             entry.colour = "#ff00aa".into();
         }
-        ui.click(k_profile(), &mut p);
-        ui.click(k_profile_edit(1), &mut p);
+        edit(&mut ui, &mut p, 1);
         let effects = ui.submit_profile_dialog("Work");
         assert_eq!(
             effects,
@@ -2483,8 +2708,7 @@ mod profile_dialog_tests {
             (0, DeleteOff::Here, copy::DELETE_OFF_HERE),
             (2, DeleteOff::Elsewhere, copy::DELETE_OFF_ELSEWHERE),
         ] {
-            ui.click(k_profile(), &mut p);
-            ui.click(k_profile_edit(row), &mut p);
+            edit(&mut ui, &mut p, row);
             assert_eq!(ui.profile_dialog().and_then(|d| d.delete_off), Some(why));
             assert!(modal_texts(&ui).contains(&reason.to_owned()));
             assert!(ui.click(k_dialog_delete(), &mut p).is_empty());
@@ -2492,8 +2716,7 @@ mod profile_dialog_tests {
             ui.escape();
         }
         // A profile nobody shows can be deleted: no reason line, the confirm opens.
-        ui.click(k_profile(), &mut p);
-        ui.click(k_profile_edit(1), &mut p);
+        edit(&mut ui, &mut p, 1);
         let t = modal_texts(&ui);
         assert!(!t.contains(&copy::DELETE_OFF_HERE.to_owned()));
         assert!(!t.contains(&copy::DELETE_OFF_ELSEWHERE.to_owned()));
@@ -2507,8 +2730,7 @@ mod profile_dialog_tests {
     #[test]
     fn a_click_in_the_name_field_keeps_the_dialog_open() {
         let (mut p, mut ui) = setup();
-        ui.click(k_profile(), &mut p);
-        ui.click(k_profile_edit(1), &mut p);
+        edit(&mut ui, &mut p, 1);
         let click = UiEvent::Click(k_dialog_name());
         assert!(ui.event(&click, &mut p).is_empty());
         assert!(ui.profile_dialog().is_some());
@@ -2530,8 +2752,7 @@ mod profile_dialog_tests {
     #[test]
     fn the_confirm_starts_on_cancel_and_enter_cancels() {
         let (mut p, mut ui) = setup();
-        ui.click(k_profile(), &mut p);
-        ui.click(k_profile_edit(1), &mut p);
+        edit(&mut ui, &mut p, 1);
         assert_eq!(ui.dialog_focus(), None);
         ui.click(k_dialog_delete(), &mut p);
         assert_eq!(ui.dialog_focus(), Some(k_dialog_cancel()));
@@ -2547,14 +2768,12 @@ mod profile_dialog_tests {
         let effects = ui.event(&UiEvent::Activate(k_dialog_cancel()), &mut p);
         assert!(effects.is_empty() && ui.profile_dialog().is_none());
         // Escape cancels too.
-        ui.click(k_profile(), &mut p);
-        ui.click(k_profile_edit(1), &mut p);
+        edit(&mut ui, &mut p, 1);
         ui.click(k_dialog_delete(), &mut p);
         ui.event(&UiEvent::Escape, &mut p);
         assert!(ui.profile_dialog().is_none());
         // Only the delete button deletes.
-        ui.click(k_profile(), &mut p);
-        ui.click(k_profile_edit(1), &mut p);
+        edit(&mut ui, &mut p, 1);
         ui.click(k_dialog_delete(), &mut p);
         assert_eq!(
             ui.click(k_dialog_delete(), &mut p),
@@ -2566,8 +2785,7 @@ mod profile_dialog_tests {
     #[test]
     fn a_duplicate_name_keeps_the_dialog_open_with_its_error() {
         let (mut p, mut ui) = setup();
-        ui.click(k_profile(), &mut p);
-        ui.click(k_new_profile(), &mut p);
+        new_profile(&mut ui, &mut p);
         assert!(ui.submit_dialog("   ", &mut p).is_empty());
         assert!(modal_texts(&ui).contains(&copy::NAME_MISSING.to_owned()));
         assert!(ui.submit_dialog(" wORK ", &mut p).is_empty());
@@ -2582,8 +2800,7 @@ mod profile_dialog_tests {
         );
         assert!(ui.profile_dialog().is_none());
         // Editing may keep its own name.
-        ui.click(k_profile(), &mut p);
-        ui.click(k_profile_edit(1), &mut p);
+        edit(&mut ui, &mut p, 1);
         ui.click(k_profile_colour(3), &mut p);
         assert_eq!(
             ui.submit_dialog("WORK", &mut p),
@@ -2596,12 +2813,10 @@ mod profile_dialog_tests {
     }
 }
 
-/// BER-7: the notices sit at the lower right, close on a press and hold
-/// their time while the pointer is over them; the home page's sites can be
-/// turned off.
-mod notices_and_home_sites {
+/// BER-7: the home page's sites can be turned off.
+mod home_sites {
     use super::*;
-    use crate::ui::{home, k_notice, k_notice_close};
+    use crate::ui::home;
     use berilo_core::{Bookmarks, History, HistoryEntry};
 
     fn home_profile() -> (Profile, Ui) {
@@ -2612,84 +2827,6 @@ mod notices_and_home_sites {
         ui.set_library(History::default(), Bookmarks::default());
         ui.note_visit(HistoryEntry::new(1, "https://a.example/x", "a"));
         (p, ui)
-    }
-
-    #[test]
-    fn a_press_on_a_notice_or_its_close_button_sends_it_away() {
-        let mut p = profile(1);
-        let mut ui = Ui::new(&p);
-        for key in [k_notice(), k_notice_close()] {
-            ui.set_slept(vec![TabId(10)], Instant::now());
-            assert!(has_key(&window_of(&ui, &p), key));
-            assert!(ui.click(key, &mut p).is_empty());
-            assert!(ui.slept().is_none() && !has_key(&window_of(&ui, &p), key));
-            ui.profile_notice("hecho".into());
-            ui.click(key, &mut p);
-            assert!(ui.notice().is_none());
-        }
-        let (mut p, mut ui) = home_profile();
-        for key in [home::k_notice(), home::k_notice_close()] {
-            ui.click(home::k_hide(0), &mut p);
-            assert!(has_key(&window_of(&ui, &p), home::k_notice_close()));
-            ui.click(key, &mut p);
-            assert!(!has_key(&window_of(&ui, &p), home::k_notice()));
-            // Closing is not undoing: the site stays hidden.
-            assert_eq!(p.settings.home_hidden, ["a.example"]);
-            p.settings.home_hidden.clear();
-        }
-    }
-
-    #[test]
-    fn a_notice_sits_at_the_window_s_lower_right() {
-        let p = profile(1);
-        let mut ui = Ui::new(&p);
-        ui.set_slept(vec![TabId(10)], Instant::now());
-        let tree = laid_out(window_of(&ui, &p), SIZE);
-        let r = rect_of(&tree, k_notice());
-        assert!(
-            (r.x + r.w - (SIZE.0 - window::NOTICE_MARGIN)).abs() < 0.5,
-            "{r:?}"
-        );
-        assert!(
-            (r.y + r.h - (SIZE.1 - window::NOTICE_MARGIN)).abs() < 0.5,
-            "{r:?}"
-        );
-    }
-
-    #[test]
-    fn the_pointer_over_a_notice_holds_its_time() {
-        let mut p = profile(1);
-        let mut ui = Ui::new(&p);
-        let start = Instant::now();
-        ui.set_slept(vec![TabId(10)], start);
-        ui.event(&UiEvent::HoverChanged(k_notice(), true), &mut p);
-        assert!(
-            !ui.tick(start + 3 * UNDO_WINDOW),
-            "ran out under the pointer"
-        );
-        assert!(ui.slept().is_some());
-        ui.event(&UiEvent::HoverChanged(k_notice(), false), &mut p);
-        let left = Instant::now();
-        // Its time starts again in full once the pointer leaves.
-        assert!(!ui.tick(left + UNDO_WINDOW / 2));
-        assert!(ui.tick(left + UNDO_WINDOW));
-    }
-
-    #[test]
-    fn a_notice_gone_under_the_pointer_does_not_hold_the_next_one() {
-        let mut p = profile(1);
-        let mut ui = Ui::new(&p);
-        let start = Instant::now();
-        ui.set_slept(vec![TabId(10)], start);
-        ui.event(&UiEvent::HoverChanged(k_notice(), true), &mut p);
-        // Gone without a hover change, as when the window switches profile.
-        ui.set_slept(Vec::new(), start);
-        ui.tick(start);
-        ui.profile_notice("hecho".into());
-        assert!(
-            ui.tick(Instant::now() + UNDO_WINDOW),
-            "the hold outlived its notice"
-        );
     }
 
     #[test]
@@ -2720,4 +2857,40 @@ mod notices_and_home_sites {
         assert!(!p.settings.hide_home_sites);
         Ok(())
     }
+}
+
+#[test]
+fn bytes_use_a_decimal_comma() {
+    assert_eq!(crate::copy::bytes(1_200_000_000), "1,2 GB");
+    assert_eq!(crate::copy::bytes(744_000_000), "744 MB");
+    assert_eq!(crate::copy::bytes(212_000), "212 KB");
+}
+
+/// BER-10: a press on a panel's own text went to the page under it.
+#[test]
+fn a_panel_over_the_page_keeps_the_pointer() -> Result<(), String> {
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    ui.click(k_downloads(), &mut p);
+    let tree = laid_out(window_of(&ui, &p), SIZE);
+    let panel = rect_of(&tree, safety::k_panel());
+    let now = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let page = rect_of(&tree, crate::window::page_key());
+    let mut over_page = 0;
+    for x in [
+        panel.x + 3.0,
+        panel.x + panel.w / 2.0,
+        panel.x + panel.w - 3.0,
+    ] {
+        for y in [
+            panel.y + 3.0,
+            panel.y + panel.h / 2.0,
+            panel.y + panel.h - 3.0,
+        ] {
+            over_page += usize::from(page.contains(x, y));
+            assert_eq!(tree.raw_area_at(x, y, now), None, "at {x},{y}");
+        }
+    }
+    assert!(over_page > 0, "the panel lies over the page");
+    Ok(())
 }

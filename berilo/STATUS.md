@@ -15,7 +15,7 @@
   off-screen), `berilo-pinentry` and the pure crate `berilo-core`.
 - Profiles (BER-5): the picker lists every saved profile, switches the window to one, opens one
   in a second window of the same process, and creates, edits and deletes them. Packages
-  `berilo-tabs`, `berilo-profiles`, `berilo-page` and `berilo-vault-io` hold the tab lifecycle,
+  `berilo-tabs`, `berilo-profiles`, `berilo-page`, `berilo-vault-io` and `berilo-guard` hold the tab lifecycle,
   the profile registry, the shield and clipboard helpers, and the vault calls (crate size cap).
 - Command line: `[URL...]`, `--perfil ID` (`[a-z0-9-]`, up to 32),
   `--ventana-nueva`, `--exit-after`, `--metrics`.

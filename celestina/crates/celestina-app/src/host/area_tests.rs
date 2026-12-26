@@ -3,6 +3,7 @@
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
+use celestina_paint::Rect;
 use celestina_settings::Appearance;
 use celestina_ui::{view, Key, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{CursorShape, InputEvent, Modifiers};
@@ -10,6 +11,7 @@ use celestina_wayland::{CursorShape, InputEvent, Modifiers};
 use super::Host;
 use crate::app::{App, AppCx, AreaInput, PointerPhase, Shortcut, ViewCx};
 use crate::controls::testing::{measure, window_options, Recorder};
+use crate::notice::{Notice, NoticeKind};
 
 const SIZE: (f32, f32) = (400.0, 300.0);
 const AREA_AT: (f32, f32) = (50.0, 50.0);
@@ -57,6 +59,20 @@ impl App for Probe {
             view::col(Key::named("dialog"))
                 .size(100.0, 60.0)
                 .absolute(10.0, 200.0)
+        })
+    }
+
+    fn notice_closes_on_click(&self) -> bool {
+        true
+    }
+
+    fn notice_area(&self, _size: (f32, f32)) -> Option<Rect> {
+        // The capsule's lower right corner on the page's.
+        Some(Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 250.0,
+            h: 150.0,
         })
     }
 
@@ -322,4 +338,61 @@ fn modal_blocks_area() {
     send(&mut host, &mut fx, press(60.0, 70.0));
     send(&mut host, &mut fx, key_down(0x61, 30, Some("a")));
     assert_eq!(seen(&log).len(), told);
+}
+
+/// The area took every press on a notice drawn over it.
+#[test]
+fn a_notice_over_the_area_takes_the_pointer() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    host.asks.notice = Some(Notice {
+        icon: "check",
+        text: "a notice".to_owned(),
+        kind: NoticeKind::Info,
+    });
+    lay_out(&mut host);
+    lay_out(&mut host);
+    send(&mut host, &mut fx, press(230.0, 140.0));
+    send(&mut host, &mut fx, release(230.0, 140.0));
+    assert!(seen(&log).is_empty(), "{:?}", seen(&log));
+    assert!(host.notice().is_none(), "the click closed it");
+}
+
+/// The page asks for its menu on the press: the menu hangs at the pointer,
+/// and the area is not left holding the button.
+#[test]
+fn a_menu_opened_on_a_held_press_releases_the_area() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    send(&mut host, &mut fx, press(60.0, 70.0));
+    host.asks.menu = Some((page(), vec![crate::menu::MenuItem::section("a")]));
+    host.asks.menu_at_pointer = true;
+    host.settle(&mut fx);
+    let hung = |fx: &Recorder| fx.popups.last().map(|(p, _)| (p.anchor.x, p.anchor.y));
+    assert_eq!(hung(&fx), Some((60.0, 70.0)));
+    let told = seen(&log);
+    let last = told.len();
+    assert!(
+        matches!(
+            told[last - 2..],
+            [
+                AreaInput::Button { pressed: false, .. },
+                AreaInput::Pointer {
+                    phase: PointerPhase::Leave,
+                    ..
+                }
+            ]
+        ),
+        "{told:?}"
+    );
+    // The pointer moved over the window while the menu was open: the next
+    // menu hangs where its own press was.
+    send(&mut host, &mut fx, motion(80.0, 80.0));
+    host.menu = None;
+    send(&mut host, &mut fx, motion(100.0, 90.0));
+    send(&mut host, &mut fx, press(100.0, 90.0));
+    host.asks.menu = Some((page(), vec![crate::menu::MenuItem::section("a")]));
+    host.asks.menu_at_pointer = true;
+    host.settle(&mut fx);
+    assert_eq!(hung(&fx), Some((100.0, 90.0)));
 }

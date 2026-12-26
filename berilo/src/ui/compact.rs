@@ -4,7 +4,7 @@ use berilo_core::Profile;
 use celestina_app::{Glide, Key, ViewCx};
 use celestina_ui::{view, View};
 
-use super::{sidebar::sidebar, Ui, COMPACT_IN, COMPACT_OUT};
+use super::{floating_card, sidebar::sidebar, Ui, COMPACT_IN, COMPACT_OUT};
 
 pub const OVERLAY_INSET: f32 = 8.0;
 
@@ -37,8 +37,7 @@ pub fn overlay(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
         return None;
     }
     let height = (cx.size.1 - 2.0 * OVERLAY_INSET).max(0.0);
-    let mut plate = super::floating_card(view::col(Key::named("compact-overlay")))
-        .radius(super::POPOVER_RADIUS)
+    let mut plate = floating_card(view::col(Key::named("compact-overlay")), cx)
         .size(ui.width(), height)
         .hover_only()
         .absolute(OVERLAY_INSET + off, OVERLAY_INSET)

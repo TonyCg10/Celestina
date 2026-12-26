@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Test accounts and items in a local Vaultwarden for Berilo's vault tests.
 
-  fixture.py <base-url> <email> <password> <kdf> <items-json>
+  fixture.py <base-url> <email> <password> <kdf> <items-json> <database>
 
-kdf: "argon2id", "pbkdf2" (600000) or "pbkdf2-weak" (100000). items-json is
+kdf: "argon2id", "pbkdf2" (600000) or "pbkdf2-weak" (100000, set in
+the server's SQLite file <database>). items-json is
 a list of {name, user, password, uris, totp, macless}. Prints nothing on
 success. Test data only: never point it at a real server.
 """
@@ -13,6 +14,7 @@ import hashlib
 import hmac
 import json
 import os
+import sqlite3
 import sys
 import urllib.parse
 import urllib.request
@@ -31,8 +33,7 @@ def master_key(password, email, kdf):
     if kdf == "argon2id":
         salt = hashlib.sha256(email.encode()).digest()
         return Argon2id(salt=salt, length=32, iterations=3, lanes=4, memory_cost=64 * 1024).derive(password.encode())
-    rounds = 600000 if kdf == "pbkdf2" else 100000
-    return hashlib.pbkdf2_hmac("sha256", password.encode(), email.encode(), rounds, 32)
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), email.encode(), 600000, 32)
 
 
 def expand(key, info):
@@ -52,7 +53,8 @@ def enc(data, enc_key, mac_key, macless=False):
 
 
 def call(url, body=None, form=None, token=None):
-    headers = {}
+    # Vaultwarden 1.38 refuses a login that names no client version.
+    headers = {"Bitwarden-Client-Version": "2024.12.0"}
     data = None
     if body is not None:
         data = json.dumps(body).encode()
@@ -76,7 +78,7 @@ def call_raw(url, body):
 
 
 def main():
-    base, email, password, kdf, items = sys.argv[1:6]
+    base, email, password, kdf, items, database = sys.argv[1:7]
     email = email.lower()
     mk = master_key(password, email, kdf)
     pw_hash = b64(hashlib.pbkdf2_hmac("sha256", mk, password.encode(), 1, 32))
@@ -101,7 +103,7 @@ def main():
     if kdf == "argon2id":
         body.update({"kdf": 1, "kdfIterations": 3, "kdfMemory": 64, "kdfParallelism": 4})
     else:
-        body.update({"kdf": 0, "kdfIterations": 600000 if kdf == "pbkdf2" else 100000})
+        body.update({"kdf": 0, "kdfIterations": 600000})
     call(base + "/identity/accounts/register/finish", body=body)
     token = call(base + "/identity/connect/token", form={
         "grant_type": "password", "username": email, "password": pw_hash,
@@ -122,6 +124,13 @@ def main():
                 "uris": [{"uri": e(u), "match": None} for u in item.get("uris", [])],
             },
         })
+    if kdf == "pbkdf2-weak":
+        # Vaultwarden refuses to register one: its database says so instead,
+        # as a hostile server would.
+        with sqlite3.connect(database, timeout=10) as db:
+            changed = db.execute("UPDATE users SET client_kdf_iter = 100000 WHERE email = ?", (email,))
+            if changed.rowcount != 1:
+                sys.exit("the weak account was not found")
 
 
 if __name__ == "__main__":

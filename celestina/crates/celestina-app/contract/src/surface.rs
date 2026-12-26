@@ -5,33 +5,31 @@
 //! carries the input a control needs beyond the tree's own: the pointer and
 //! keys of a slider (`ViewCx::slides`) and the arrows of a group
 //! (`ViewCx::neighbours`).
-#![forbid(unsafe_code)]
-
 use std::{cell::Cell, time::Instant};
 
 use celestina_paint::Theme;
 use celestina_ui::{Interaction, Key, Tree, UiEvent, BTN_LEFT};
 use celestina_wayland::InputEvent;
 
-use crate::app::ViewCx;
-use crate::motion::{LitKeys, Motions, Slide};
+use crate::ViewCx;
+use celestina_app_kit::motion::{LitKeys, Motions, Slide};
 
 /// `XKB_KEY_Left` and `XKB_KEY_Right`: they walk a group of options.
-const XKB_KEY_LEFT: u32 = 0xff51;
-const XKB_KEY_RIGHT: u32 = 0xff53;
+pub const XKB_KEY_LEFT: u32 = 0xff51;
+pub const XKB_KEY_RIGHT: u32 = 0xff53;
 /// The other keys of a slider: `XKB_KEY_Up`, `XKB_KEY_Down`, `XKB_KEY_Home`,
 /// `XKB_KEY_End`, `XKB_KEY_Page_Up` and `XKB_KEY_Page_Down`.
-const XKB_KEY_UP: u32 = 0xff52;
-const XKB_KEY_DOWN: u32 = 0xff54;
-const XKB_KEY_HOME: u32 = 0xff50;
-const XKB_KEY_END: u32 = 0xff57;
-const XKB_KEY_PAGE_UP: u32 = 0xff55;
-const XKB_KEY_PAGE_DOWN: u32 = 0xff56;
+pub const XKB_KEY_UP: u32 = 0xff52;
+pub const XKB_KEY_DOWN: u32 = 0xff54;
+pub const XKB_KEY_HOME: u32 = 0xff50;
+pub const XKB_KEY_END: u32 = 0xff57;
+pub const XKB_KEY_PAGE_UP: u32 = 0xff55;
+pub const XKB_KEY_PAGE_DOWN: u32 = 0xff56;
 /// `XKB_KEY_Return`, `XKB_KEY_KP_Enter` and `XKB_KEY_space`: a slider takes
 /// them and does nothing.
-const XKB_KEY_RETURN: u32 = 0xff0d;
-const XKB_KEY_KP_ENTER: u32 = 0xff8d;
-const XKB_KEY_SPACE: u32 = 0x20;
+pub const XKB_KEY_RETURN: u32 = 0xff0d;
+pub const XKB_KEY_KP_ENTER: u32 = 0xff8d;
+pub const XKB_KEY_SPACE: u32 = 0x20;
 
 /// What a surface's views are built with besides its own state.
 #[derive(Clone, Copy, Debug)]
@@ -95,7 +93,7 @@ impl ControlSurface {
     /// [`ControlSurface::build`] with the window's `activated`, the
     /// highlight's keys, the frame's `scale` and the second window it is
     /// for given.
-    pub(crate) fn build_lit<R>(
+    pub fn build_lit<R>(
         &self,
         look: &SurfaceLook<'_>,
         activated: bool,
@@ -257,6 +255,3 @@ impl ControlSurface {
         Some(vec![UiEvent::SliderChanged(key, level)])
     }
 }
-
-#[cfg(test)]
-mod tests;

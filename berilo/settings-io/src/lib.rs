@@ -58,6 +58,24 @@ pub enum DownloadsTo {
     Ask,
 }
 
+/// Who resolves names: a provider over HTTPS, or the system.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Dns {
+    #[default]
+    #[serde(rename = "cloudflare")]
+    Cloudflare,
+    #[serde(rename = "quad9")]
+    Quad9,
+    #[serde(rename = "mullvad")]
+    Mullvad,
+    #[serde(rename = "sistema")]
+    System,
+}
+
+impl Dns {
+    pub const ALL: [Dns; 4] = [Self::Cloudflare, Self::Quad9, Self::Mullvad, Self::System];
+}
+
 /// What the General page keeps.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -66,6 +84,7 @@ pub struct Settings {
     pub engine: String,
     pub sleep: SleepAfter,
     pub downloads: DownloadsTo,
+    pub dns: Dns,
 }
 
 impl Default for Settings {
@@ -74,6 +93,7 @@ impl Default for Settings {
             engine: DEFAULT_ENGINE.keyword.to_owned(),
             sleep: SleepAfter::default(),
             downloads: DownloadsTo::default(),
+            dns: Dns::default(),
         }
     }
 }
@@ -236,6 +256,7 @@ mod tests {
             engine: "g".into(),
             sleep: SleepAfter::Never,
             downloads: DownloadsTo::Ask,
+            dns: Dns::Quad9,
         };
         assert!(save(&data, &settings).is_ok());
         assert_eq!(load(&data), settings);

@@ -1,10 +1,8 @@
 //! The stored material (`appearance.toml` `[material]`) as the paint theme's overrides: the one
 //! mapping the apps and the shell share.
-#![forbid(unsafe_code)]
 
-use celestina_paint::{Color, MaterialStyle};
+use celestina_paint::{Color, MaterialStyle, Theme};
 use celestina_settings::Material;
-use celestina_tokens::DARK;
 
 /// `stored` as a multiple of the token alpha `base`; the token's own when `base` is zero.
 fn multiple(stored: f32, base: f32) -> f32 {
@@ -44,8 +42,9 @@ pub fn material_style(m: &Material) -> MaterialStyle {
     style.plate_padding = m.shapes.plate_padding;
     style.accent = m.colors.accent;
     style.danger_glyph_only = m.colors.danger_glyph_only;
-    style.selected_strength = multiple(m.colors.selected_strength, DARK.surface_selected.a);
-    style.hover_strength = multiple(m.colors.hover_strength, DARK.content_hover.a);
+    let tokens = Theme::dark();
+    style.selected_strength = multiple(m.colors.selected_strength, tokens.surface_selected.3);
+    style.hover_strength = multiple(m.colors.hover_strength, tokens.row_hover.3);
     style
 }
 

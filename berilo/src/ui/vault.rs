@@ -9,7 +9,7 @@ use celestina_app::{
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
-use super::{centred, glyph, text_style, POPOVER_PAD, POPOVER_RADIUS, POPOVER_ROW};
+use super::{centred, floating_card, glyph, text_style, POPOVER_PAD, POPOVER_ROW};
 use crate::copy;
 
 pub const VAULT_WIDTH: f32 = 400.0;
@@ -189,8 +189,7 @@ pub fn panel(shown: &PanelShown, at: (f32, f32), cx: &ViewCx<'_>) -> View {
                 .size(28.0, 28.0),
         );
     }
-    let mut col = super::floating_card(view::col(Key::named("vault-panel")))
-        .radius(POPOVER_RADIUS)
+    let mut col = floating_card(view::col(Key::named("vault-panel")), cx)
         .padding(POPOVER_PAD)
         .gap(6.0)
         .width(VAULT_WIDTH)

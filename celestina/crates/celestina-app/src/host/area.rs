@@ -15,6 +15,8 @@ pub(super) struct AreaState {
     /// The area a press began on, and the button of it: it hears the pointer
     /// until that button is released.
     capture: Option<(Key, u32)>,
+    /// Where the pointer is while an area has it, logical px of the window.
+    at: Option<(f32, f32)>,
     /// `None` until the app sets one: the default cursor.
     cursor: Option<CursorShape>,
     /// The area the app was last told has the keyboard.
@@ -69,6 +71,10 @@ impl<A: App> Host<A> {
         if let Some((key, held)) = self.area.capture {
             return self.area_captured(key, held, ev, now, fx);
         }
+        if self.on_notice(ev) {
+            self.area_leave(fx);
+            return false;
+        }
         match *ev {
             InputEvent::PointerMotion { x, y } => {
                 let Some(key) = self.layer.tree.raw_area_at(x, y, now) else {
@@ -119,6 +125,37 @@ impl<A: App> Host<A> {
             }
             _ => false,
         }
+    }
+
+    /// Whether `ev` falls on what the notice takes the pointer for, which is
+    /// drawn over the areas.
+    fn on_notice(&self, ev: &InputEvent) -> bool {
+        let closes = self.app.notice_closes_on_click();
+        match (&self.notice, ev) {
+            (
+                Some(layer),
+                InputEvent::PointerMotion { x, y }
+                | InputEvent::PointerPress { x, y, .. }
+                | InputEvent::Axis { x, y, .. },
+            ) => layer.over(*x, *y, closes),
+            _ => false,
+        }
+    }
+
+    /// Where the pointer is over a raw area.
+    pub(super) fn area_pointer_at(&self) -> Option<(f32, f32)> {
+        self.area.at
+    }
+
+    /// A menu opens over the window: the release of the button an area holds
+    /// goes to the menu's surface, so the area gets it now, and the pointer
+    /// leaves it, to enter again (and take it off the controls) once the menu
+    /// is gone.
+    pub(super) fn area_release(&mut self, fx: &mut dyn Effects) {
+        if let (Some((key, held)), Some(at)) = (self.area.capture.take(), self.area.at) {
+            self.area_button(key, held, false, at, fx);
+        }
+        self.area_leave(fx);
     }
 
     fn area_captured(
@@ -203,6 +240,7 @@ impl<A: App> Host<A> {
     }
 
     fn area_leave(&mut self, fx: &mut dyn Effects) {
+        self.area.at = None;
         if let Some(key) = self.area.hover.take() {
             let leave = AreaInput::Pointer {
                 x: 0.0,
@@ -214,6 +252,7 @@ impl<A: App> Host<A> {
     }
 
     fn area_move(&mut self, key: Key, x: f32, y: f32, fx: &mut dyn Effects) {
+        self.area.at = Some((x, y));
         if let Some((lx, ly)) = self.area_local(key, (x, y)) {
             let motion = AreaInput::Pointer {
                 x: lx,
@@ -233,6 +272,7 @@ impl<A: App> Host<A> {
         at: (f32, f32),
         fx: &mut dyn Effects,
     ) {
+        self.area.at = Some(at);
         if let Some((x, y)) = self.area_local(key, at) {
             self.send_area(
                 key,

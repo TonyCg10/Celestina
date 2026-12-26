@@ -14,6 +14,7 @@ use crate::app::{
     App, Effects, ImageCx, PointerPhase, RawInput, SecondWindowSpec, WindowId, WindowInput,
 };
 use crate::label_popup::Labels;
+use crate::menu::MenuItem;
 use crate::notice::{Notice, NoticeAction, NoticeLayer};
 use crate::scroll::ScrollInput;
 
@@ -224,6 +225,37 @@ impl<A: App> Host<A> {
                 ops.destroy(surface);
                 self.surface_gone(surface, ops);
             }
+        }
+    }
+
+    /// Opens a menu at the pointer of the `Controls` second window `id`.
+    pub(super) fn second_window_menu(
+        &mut self,
+        id: WindowId,
+        anchor: Key,
+        items: Vec<MenuItem>,
+        ops: &mut (impl Surfaces + Effects),
+    ) {
+        let Some(at) = self.windows.iter().position(|window| window.id == id) else {
+            return;
+        };
+        let back = ops.aim(self.windows[at].surface);
+        self.in_window(at, |host| host.open_menu(anchor, items, true, ops));
+        ops.aim(back);
+    }
+
+    /// Shows a notice in the `Controls` second window `id`, with its next frame.
+    pub(super) fn second_window_notice(
+        &mut self,
+        id: WindowId,
+        notice: Notice,
+        action: Option<NoticeAction>,
+        ops: &mut impl Surfaces,
+    ) {
+        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
+            window.pane.notice_ask = Some(notice);
+            window.pane.notice_action_ask = action;
+            self.redraw_second_window(id, ops);
         }
     }
 

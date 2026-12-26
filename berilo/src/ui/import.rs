@@ -77,7 +77,6 @@ impl Ui {
     /// Shows the card for what a scan found; nothing found shows nothing.
     pub fn show_import(&mut self, found: Vec<Found>) {
         if !found.is_empty() {
-            self.popover = None;
             self.import = Some(ImportCard { found });
         }
     }

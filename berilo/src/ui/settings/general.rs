@@ -11,7 +11,7 @@ use celestina_ui::{view, View};
 use super::{engine_label, group, info_row, menu_entry, pick_row};
 use crate::{
     copy,
-    settings_io::{DownloadsTo, SleepAfter},
+    settings_io::{Dns, DownloadsTo, SleepAfter},
     ui::{centred, glyph, Effect, MenuAction, Ui},
 };
 
@@ -20,6 +20,9 @@ fn k_engine() -> Key {
 }
 fn k_sleep() -> Key {
     Key::named("settings-sleep")
+}
+fn k_dns() -> Key {
+    Key::named("settings-dns")
 }
 fn k_downloads_folder() -> Key {
     Key::named("settings-downloads-folder")
@@ -37,6 +40,15 @@ fn sleep_label(s: SleepAfter) -> &'static str {
         SleepAfter::Hour1 => copy::SLEEP_1_H,
         SleepAfter::Hours4 => copy::SLEEP_4_H,
         SleepAfter::Never => copy::SLEEP_NEVER,
+    }
+}
+
+fn dns_label(dns: Dns) -> &'static str {
+    match dns {
+        Dns::Cloudflare => copy::DNS_CLOUDFLARE,
+        Dns::Quad9 => copy::DNS_QUAD9,
+        Dns::Mullvad => copy::DNS_MULLVAD,
+        Dns::System => copy::DNS_SYSTEM,
     }
 }
 
@@ -82,7 +94,6 @@ pub fn view(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> View {
         vec![segmented(k_sleep(), &labels, chosen, cx)],
         cx,
     );
-    // One row, so General still fits the smallest window without a scroll.
     let home = info_row(
         "settings-home-row",
         Some("go-home"),
@@ -142,6 +153,15 @@ pub fn view(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> View {
             cx,
         ),
     };
+    let dns = info_row(
+        "settings-dns-row",
+        Some("lock"),
+        copy::SET_DNS,
+        Some(copy::SET_DNS_NOTE),
+        Role::TextHi,
+        vec![select(k_dns(), dns_label(values.dns), true, cx)],
+        cx,
+    );
     let mut page = view::col(Key::named("settings-general"))
         .gap(12.0)
         .child(group(
@@ -171,7 +191,7 @@ pub fn view(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> View {
         .child(group(
             "settings-group-browser",
             copy::SET_BROWSER_GROUP,
-            vec![browser],
+            vec![browser, dns],
             cx,
         ));
     if let Some(weeks) = ui.settings.engine_weeks {
@@ -205,6 +225,20 @@ pub(super) fn click(ui: &mut Ui, key: Key) -> Option<Vec<Effect>> {
                 .collect(),
         );
         return Some(vec![Effect::Menu(k_engine(), items)]);
+    }
+    if key == k_dns() {
+        let chosen = ui.settings.values.dns;
+        let items = Dns::ALL
+            .iter()
+            .map(|dns| menu_entry(dns_label(*dns), *dns == chosen))
+            .collect();
+        ui.menu = Some(
+            Dns::ALL
+                .iter()
+                .map(|dns| Some(MenuAction::Dns(*dns)))
+                .collect(),
+        );
+        return Some(vec![Effect::Menu(k_dns(), items)]);
     }
     for (i, s) in SleepAfter::ALL.iter().enumerate() {
         if key == segment_key(&k_sleep(), i) {

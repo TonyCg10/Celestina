@@ -160,7 +160,7 @@ impl Ui {
         self.address.editing && !self.address.items.is_empty()
     }
 
-    fn active_url<'a>(&self, profile: &'a Profile) -> Option<&'a str> {
+    pub(super) fn active_url<'a>(&self, profile: &'a Profile) -> Option<&'a str> {
         self.active
             .and_then(|t| profile.tab(t))
             .map(|t| t.url.as_str())

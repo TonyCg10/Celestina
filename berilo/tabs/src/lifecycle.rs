@@ -134,7 +134,13 @@ impl Lifecycle {
         for &id in tabs {
             self.wake(engine, profile, id, now)?;
         }
-        self.shown = tabs.to_vec();
+        // The timer counts from when a tab left the screen, not from when it
+        // came: one read for longer than the limit would sleep on leaving.
+        for id in std::mem::replace(&mut self.shown, tabs.to_vec()) {
+            if let Some(tab) = find_mut(profile, id) {
+                tab.last_active = now;
+            }
+        }
         for (tab, view) in &self.views {
             engine.set_hidden(*view, !self.shown.contains(tab));
         }
@@ -162,6 +168,21 @@ impl Lifecycle {
         }
         tab.state = TabState::Live;
         tab.last_active = now;
+        Ok(())
+    }
+
+    /// Loads `id` without putting it on screen: a tab opened behind.
+    pub fn load_hidden<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        profile: &mut Profile,
+        id: TabId,
+        now: u64,
+    ) -> Result<(), TabsError> {
+        self.wake(engine, profile, id, now)?;
+        if let Some(view) = self.views.get(&id).filter(|_| !self.shown.contains(&id)) {
+            engine.set_hidden(*view, true);
+        }
         Ok(())
     }
 

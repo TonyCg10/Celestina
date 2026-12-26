@@ -1,18 +1,23 @@
 //! The state of the native sheets and panels (threat model 5.1): which sheet
-//! the tab in front shows, the shield and downloads panels, the marks on
+//! the tab in front shows, the shield menu, the downloads panel, the marks on
 //! tabs, and how a click on them becomes an effect.
 
 use std::collections::HashSet;
 
 use berilo_core::TabId;
 use berilo_engine::DownloadId;
-use celestina_app::{FieldId, Key, SecretInput};
+use celestina_app::{FieldId, Key, MenuItem, MenuItemKind, SecretInput};
 
-use super::{address::k_shield, k_downloads, Effect, Ui};
+use super::{
+    address::k_shield,
+    k_downloads,
+    tabs::{item, Menu},
+    Effect, MenuAction, Ui,
+};
 use crate::{
+    copy,
     downloads::{self, Row},
-    guard::{Sheet, SheetId, SheetKind, ShieldInfo},
-    prompts::PromptKind,
+    guard::{Sheet, SheetId, ShieldInfo},
 };
 
 /// The prompt dialog's answer field and the authentication user field.
@@ -21,7 +26,6 @@ pub const FIELD_USER: FieldId = FieldId(0xBE11);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
-    Shield,
     Downloads,
     Vault,
 }
@@ -79,12 +83,6 @@ pub fn k_sheet() -> Key {
 pub fn k_panel() -> Key {
     Key::named("panel")
 }
-pub fn k_shield_blocking() -> Key {
-    Key::named("shield-blocking")
-}
-pub fn k_shield_dark() -> Key {
-    Key::named("shield-dark")
-}
 pub fn k_dl_folder() -> Key {
     Key::named("downloads-folder")
 }
@@ -105,22 +103,6 @@ fn action_name(action: downloads::Action) -> &'static str {
 
 pub fn k_dl_action(id: DownloadId, action: downloads::Action) -> Key {
     Key::indexed(action_name(action), u64::from(id.0))
-}
-
-impl Sheet {
-    /// A sheet that takes the page's place: the page gets no input meanwhile.
-    pub fn blocks_page(&self) -> bool {
-        match &self.kind {
-            SheetKind::Download { .. } => true,
-            SheetKind::Prompt(kind) => !matches!(
-                kind,
-                PromptKind::Permission { .. }
-                    | PromptKind::ExternalProtocol { .. }
-                    | PromptKind::PopupBlocked { .. }
-                    | PromptKind::Screen
-            ),
-        }
-    }
 }
 
 pub struct Safety {
@@ -281,8 +263,46 @@ impl Ui {
         } else {
             Some(which)
         };
-        self.popover = None;
         Vec::new()
+    }
+
+    /// The shield's menu: the site and its two switches. The blocked count is
+    /// not shown: the engine does not report one.
+    fn shield_menu(&mut self) -> Vec<Effect> {
+        self.safety.panel = None;
+        let info = self.safety.shield.as_ref();
+        let site = info.map_or_else(String::new, |i| i.site.clone());
+        let blocking = info.is_some_and(|i| !i.blocking_off);
+        let dark = info.is_some_and(|i| !i.dark_off);
+        let mut menu = Menu::new();
+        menu.inert(MenuItem::section(
+            info.map_or(copy::SHIELD_NO_SITE, |i| i.site.as_str()),
+        ));
+        let choice = |label, icon, current| MenuItem {
+            kind: MenuItemKind::Choice { current },
+            enabled: info.is_some(),
+            ..item(label, icon)
+        };
+        menu.push(
+            choice(copy::SHIELD_BLOCKING, "shield", blocking),
+            MenuAction::Blocking {
+                site: site.clone(),
+                off: blocking,
+            },
+        );
+        menu.push(
+            choice(copy::SHIELD_DARK, "moon", dark),
+            MenuAction::Dark { site, off: dark },
+        );
+        self.dropdown(k_shield(), menu)
+    }
+
+    /// A shield choice: dropped when the site changed under the open menu.
+    pub(crate) fn shield_picked(&mut self, site: &str, effect: Effect) -> Vec<Effect> {
+        match &self.safety.shield {
+            Some(info) if info.site == site => vec![effect],
+            _ => Vec::new(),
+        }
     }
 
     /// A click on a sheet button, a panel switch or a download's button.
@@ -306,7 +326,7 @@ impl Ui {
             return Some(vec![Effect::Sheet(id, choice)]);
         }
         if key == k_shield() {
-            return Some(self.toggle_panel(Panel::Shield));
+            return Some(self.shield_menu());
         }
         if key == super::address::k_share_stop() {
             return Some(vec![Effect::StopShare]);
@@ -319,14 +339,6 @@ impl Ui {
         }
         if key == k_downloads() {
             return Some(self.toggle_panel(Panel::Downloads));
-        }
-        if key == k_shield_blocking() {
-            let info = self.safety.shield.as_ref()?;
-            return Some(vec![Effect::BlockingOff(!info.blocking_off)]);
-        }
-        if key == k_shield_dark() {
-            let info = self.safety.shield.as_ref()?;
-            return Some(vec![Effect::DarkOff(!info.dark_off)]);
         }
         if key == k_dl_folder() {
             return Some(vec![Effect::DownloadsFolder]);
@@ -349,7 +361,6 @@ impl Ui {
         let busy = self.address.editing
             || self.dialog.is_some()
             || self.profile_dialog.is_some()
-            || self.popover.is_some()
             || self.safety.panel.is_some();
         if busy {
             return None;
@@ -363,5 +374,5 @@ impl Ui {
 pub fn toggles_panel(under: &[Key]) -> bool {
     under
         .iter()
-        .any(|k| *k == k_shield() || *k == k_downloads() || *k == super::vault::k_vault_key())
+        .any(|k| *k == k_downloads() || *k == super::vault::k_vault_key())
 }

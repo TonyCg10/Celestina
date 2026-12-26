@@ -514,6 +514,10 @@ fn malware_origin_download_stopped(h: &mut Harness) -> Result<(), String> {
 /// Clicks the page at `(x, y)` as the seat would, once its first frames
 /// are in (input before them finds no hit-test data and is dropped).
 fn click_at(h: &mut Harness, view: ViewId, x: f32, y: f32) {
+    press_at(h, view, x, y, berilo_engine::Button::Left);
+}
+
+fn press_at(h: &mut Harness, view: ViewId, x: f32, y: f32, button: berilo_engine::Button) {
     let start = h.engine.frames(view).0;
     h.spin(Duration::from_secs(3), |engine, _| {
         engine.frames(view).0 >= start + 2
@@ -528,7 +532,7 @@ fn click_at(h: &mut Harness, view: ViewId, x: f32, y: f32) {
             berilo_engine::InputEvent::PointerButton {
                 x,
                 y,
-                button: berilo_engine::Button::Left,
+                button,
                 pressed,
                 clicks: 1,
                 mods,
@@ -574,6 +578,7 @@ fn fetched(
     found
 }
 
+/// The next message but `theme`, which every page sends on its own.
 fn next_bridge(
     h: &mut Harness,
     view: ViewId,
@@ -582,6 +587,7 @@ fn next_bridge(
     berilo_engine::bridge::FrameRef,
     berilo_engine::bridge::BridgeMessage,
 )> {
+    use berilo_engine::bridge::BridgeMessage;
     let mut found = None;
     h.spin(limit, |_, events| {
         found = events.iter().find_map(|e| match e {
@@ -589,7 +595,9 @@ fn next_bridge(
                 view: v,
                 frame,
                 message,
-            } if *v == view => Some((frame.clone(), message.clone())),
+            } if *v == view && !matches!(message, BridgeMessage::Theme { .. }) => {
+                Some((frame.clone(), message.clone()))
+            }
             _ => None,
         });
         found.is_some()
@@ -740,6 +748,175 @@ fn cosmetic_css_applied(h: &mut Harness) -> Result<(), String> {
         Some(_) => Ok(()),
         None => Err(format!("title {:?}", h.titles.get(&view))),
     }
+}
+
+const LINK_PAGE: &str = "<body style='margin:0'>\
+    <a href='https://example.com/x' style='display:block;width:200px;height:60px'>l</a>\
+    <input value='texto' style='display:block;width:200px;height:60px'>\
+    <img width=200 height=60 src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='>\
+    <script>document.title = 'ready';</script></body>";
+
+/// A middle click asks for a tab behind the one in front.
+fn middle_click_opens_behind(h: &mut Harness) -> Result<(), String> {
+    let port = serve(LINK_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    title(h, view, "ready", Duration::from_secs(5)).ok_or("page not ready")?;
+    press_at(h, view, 50.0, 30.0, berilo_engine::Button::Middle);
+    match next_request(h, view, Duration::from_secs(5)) {
+        Some((
+            _,
+            Request::NewWindow {
+                url,
+                gesture: true,
+                background: true,
+            },
+        )) if url == "https://example.com/x" => Ok(()),
+        other => Err(format!("got {other:?}")),
+    }
+}
+
+fn page_menu(h: &mut Harness, view: ViewId, y: f32) -> Option<berilo_engine::PageMenu> {
+    press_at(h, view, 50.0, y, berilo_engine::Button::Right);
+    let mut found = None;
+    h.spin(Duration::from_secs(5), |_, events| {
+        found = events.iter().find_map(|e| match e {
+            EngineEvent::ContextMenu { view: v, menu } if *v == view => Some(menu.clone()),
+            _ => None,
+        });
+        found.is_some()
+    });
+    found
+}
+
+/// A right click names the link, the field or the image under it, and the
+/// image comes back as a PNG.
+fn right_click_names_what_is_under_it(h: &mut Harness) -> Result<(), String> {
+    let port = serve(LINK_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    title(h, view, "ready", Duration::from_secs(5)).ok_or("page not ready")?;
+    let link = page_menu(h, view, 30.0).ok_or("no menu on the link")?;
+    if link.link.as_deref() != Some("https://example.com/x") || link.edit.is_some() {
+        return Err(format!("link: {link:?}"));
+    }
+    let field = page_menu(h, view, 95.0).ok_or("no menu on the field")?;
+    if field.edit.is_none() || field.link.is_some() {
+        return Err(format!("field: {field:?}"));
+    }
+    let image = page_menu(h, view, 155.0)
+        .and_then(|m| m.image)
+        .ok_or("no image under the click")?;
+    h.engine.copy_image(view, &image);
+    let png = h.spin(Duration::from_secs(5), |_, events| {
+        events
+            .iter()
+            .any(|e| matches!(e, EngineEvent::ImagePng { png, .. } if png.starts_with(b"\x89PNG")))
+    });
+    png.then_some(()).ok_or_else(|| "no PNG".to_owned())
+}
+
+/// The menu's own edits run on the field under the click, and the copy comes
+/// back as the page's message.
+fn menu_edits_reach_the_field(h: &mut Harness) -> Result<(), String> {
+    use berilo_engine::{bridge::BridgeMessage, EditCommand};
+    let port = serve(LINK_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    title(h, view, "ready", Duration::from_secs(5)).ok_or("page not ready")?;
+    page_menu(h, view, 95.0).ok_or("no menu on the field")?;
+    h.engine.edit(view, EditCommand::SelectAll);
+    for command in [EditCommand::Copy, EditCommand::Cut] {
+        h.engine.edit(view, command);
+        let mut copied = None;
+        h.spin(Duration::from_secs(5), |_, events| {
+            copied = events.iter().find_map(|e| match e {
+                EngineEvent::Bridge {
+                    message: BridgeMessage::Copy { text, .. },
+                    ..
+                } => Some(text.clone()),
+                _ => None,
+            });
+            copied.is_some()
+        });
+        if copied.as_deref() != Some("texto") {
+            return Err(format!("{command:?}: {copied:?}"));
+        }
+    }
+    let left = page_menu(h, view, 95.0).ok_or("no menu after the cut")?;
+    match left.edit {
+        Some(edit) if !edit.copy => Ok(()),
+        other => Err(format!("after the cut: {other:?}")),
+    }
+}
+
+/// The page's middle pixel is dark in some frame within `limit`.
+fn turns_dark(h: &mut Harness, view: ViewId, limit: Duration) -> bool {
+    h.spin(limit, |engine, _| {
+        engine
+            .take_cpu_frame(view, false)
+            .is_some_and(|(rgba, (w, h))| {
+                let at = ((h / 2 * w + w / 2) * 4) as usize;
+                rgba.get(at..at + 3)
+                    .is_some_and(|p| p.iter().all(|c| *c < 80))
+            })
+    })
+}
+
+/// The next `theme` of `view`: whether its page is dark by itself.
+fn next_theme(h: &mut Harness, view: ViewId) -> Option<bool> {
+    use berilo_engine::bridge::BridgeMessage;
+    let mut dark = None;
+    h.spin(Duration::from_secs(5), |_, events| {
+        dark = events.iter().find_map(|e| match e {
+            EngineEvent::Bridge {
+                view: v,
+                message: BridgeMessage::Theme { dark },
+                ..
+            } if *v == view => Some(*dark),
+            _ => None,
+        });
+        dark.is_some()
+    });
+    dark
+}
+
+/// A white page says it is not dark by itself, and auto dark then darkens
+/// it; a dark one says it is.
+fn auto_dark_darkens_a_white_page(h: &mut Harness) -> Result<(), String> {
+    use berilo_engine::CdpCall;
+    let white = serve("<body>hola</body>")?;
+    let view = h.view("trabajo", &format!("http://localhost:{white}/"))?;
+    match next_theme(h, view) {
+        Some(false) => {}
+        other => return Err(format!("white page: {other:?}")),
+    }
+    h.engine.cdp(
+        view,
+        CdpCall::AutoDarkMode {
+            enabled: Some(true),
+        },
+    );
+    if !turns_dark(h, view, Duration::from_secs(5)) {
+        return Err("the white page stayed white".to_owned());
+    }
+    let dark = serve("<body style='background:#111;color:#eee'>hola</body>")?;
+    let view = h.view("trabajo", &format!("http://localhost:{dark}/"))?;
+    match next_theme(h, view) {
+        Some(true) => Ok(()),
+        other => Err(format!("dark page: {other:?}")),
+    }
+}
+
+/// CEF takes the secure DNS preferences of every choice.
+fn secure_dns_accepted(h: &mut Harness) -> Result<(), String> {
+    use berilo_engine::SecureDns;
+    for dns in [
+        SecureDns::Cloudflare,
+        SecureDns::Quad9,
+        SecureDns::Mullvad,
+        SecureDns::System,
+    ] {
+        h.engine.set_dns(dns).map_err(|e| format!("{dns:?}: {e}"))?;
+    }
+    Ok(())
 }
 
 const PROCEDURAL_PAGE: &str = "<div class=post>Sponsored</div><div class=post>news</div><div class=gone>x</div><script>\
@@ -985,8 +1162,22 @@ fn removeparam_rewrites(h: &mut Harness) -> Result<(), String> {
     }
 }
 
+/// Chromium reports an `oklch()` background as written: the page is dark by
+/// itself all the same.
+fn an_oklch_page_is_dark_by_itself(h: &mut Harness) -> Result<(), String> {
+    let port =
+        serve("<body style='margin:0;height:100vh;background:oklch(0.2 0.02 250)'>x</body>")?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    match next_theme(h, view) {
+        Some(true) => Ok(()),
+        other => Err(format!("dark {other:?}")),
+    }
+}
+
 const PASTE_PAGE: &str = "<textarea id=t autofocus></textarea><script>\
-    setInterval(() => { const v = document.getElementById('t').value; if (v) document.title = 'text:' + v; }, 100);\
+    setInterval(() => { const t = document.getElementById('t'); \
+      if (t.value) document.title = 'text:' + t.value; \
+      else if (document.activeElement === t) document.title = 'focused'; }, 100);\
     </script>";
 
 /// Berilo's paste reaches the page: text not handled by the page is typed
@@ -994,15 +1185,9 @@ const PASTE_PAGE: &str = "<textarea id=t autofocus></textarea><script>\
 fn paste_reaches_page(h: &mut Harness) -> Result<(), String> {
     let port = serve(PASTE_PAGE)?;
     let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
-    // This view's own main frame: other views' reloads also report ready.
-    let ready = h.spin(Duration::from_secs(5), |_, events| {
-        events.iter().any(
-            |e| matches!(e, EngineEvent::FrameReady { view: v, frame } if *v == view && frame.main),
-        )
-    });
-    if !ready {
-        return Err("no frame".to_owned());
-    }
+    // The frame reports ready before its body is parsed: a paste then has no
+    // field to land in.
+    title(h, view, "focused", Duration::from_secs(5)).ok_or("the field got no focus")?;
     h.engine
         .bridge_send(view, None, "paste", r#"{"text":"hola"}"#);
     if title(h, view, "text:hola", Duration::from_secs(5)).is_none() {
@@ -1364,15 +1549,18 @@ fn granted_permission_asks_again(h: &mut Harness) -> Result<(), String> {
         return Err("no first request".to_owned());
     };
     h.engine.answer(first, Answer::Allow);
-    let seen = title(h, view, "media1:", Duration::from_secs(5));
-    let second = next_request(h, view, Duration::from_secs(5));
-    match second {
+    // The second request can come in the same batch as the first's title, so
+    // nothing may wait for that title on its own.
+    match next_request(h, view, Duration::from_secs(10)) {
         Some((id, _)) => {
             h.engine.answer(id, Answer::Deny);
-            Ok(())
+            match title(h, view, "media2:", Duration::from_secs(5)).as_deref() {
+                Some("media2:NotAllowedError") => Ok(()),
+                other => Err(format!("after the second answer: {other:?}")),
+            }
         }
         None => Err(format!(
-            "the engine remembered the grant (first: {seen:?}, then {:?})",
+            "no second request; the page saw {:?}",
             h.titles.get(&view)
         )),
     }
@@ -1983,6 +2171,17 @@ fn main() -> ExitCode {
             empty_frame_keeps_its_interfaces,
         ),
         ("cosmetic_css_applied", cosmetic_css_applied),
+        ("middle_click_opens_behind", middle_click_opens_behind),
+        (
+            "right_click_names_what_is_under_it",
+            right_click_names_what_is_under_it,
+        ),
+        ("menu_edits_reach_the_field", menu_edits_reach_the_field),
+        (
+            "auto_dark_darkens_a_white_page",
+            auto_dark_darkens_a_white_page,
+        ),
+        ("secure_dns_accepted", secure_dns_accepted),
         ("procedural_hides", procedural_hides),
         ("scriptlet_runs_before_page", scriptlet_runs_before_page),
         (
@@ -1996,6 +2195,10 @@ fn main() -> ExitCode {
         ),
         ("newer_rules_reach_old_frames", newer_rules_reach_old_frames),
         ("removeparam_rewrites", removeparam_rewrites),
+        (
+            "an_oklch_page_is_dark_by_itself",
+            an_oklch_page_is_dark_by_itself,
+        ),
         ("paste_reaches_page", paste_reaches_page),
         ("share_frames_reach_page", share_frames_reach_page),
         ("share_memory_bounded", share_memory_bounded),

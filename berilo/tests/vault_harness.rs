@@ -26,6 +26,7 @@ const PASSWORD: &str = "pw-correct-horse";
 struct Vaultwarden {
     child: Child,
     url: String,
+    database: PathBuf,
 }
 
 impl Drop for Vaultwarden {
@@ -63,7 +64,11 @@ fn start_vaultwarden(dir: &Path) -> Result<Vaultwarden, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("vaultwarden: {e}"))?;
-    let vw = Vaultwarden { child, url };
+    let vw = Vaultwarden {
+        child,
+        url,
+        database: data.join("db.sqlite3"),
+    };
     let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
         if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
@@ -81,12 +86,15 @@ fn fixture(vw: &Vaultwarden, email: &str, kdf: &str, items: &str) -> Result<(), 
         .arg("-I")
         .arg(script)
         .args([vw.url.as_str(), email, PASSWORD, kdf, items])
+        .arg(&vw.database)
         .output()
         .map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("fixture failed for {email}"))
+        let told = String::from_utf8_lossy(&out.stderr);
+        let last = told.trim_end().lines().last().unwrap_or_default();
+        Err(format!("fixture failed for {email}: {last}"))
     }
 }
 

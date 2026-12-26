@@ -20,6 +20,7 @@ members = [
     "profiles",
     "page",
     "vault-io",
+    "guard",
 ]
 resolver = "2"
 
@@ -70,6 +71,8 @@ celestina-ui = { path = "../celestina/crates/celestina-ui" }
 celestina-paint = { path = "../celestina/crates/celestina-paint" }
 # The shared GL context frames are imported on (`GlHandle`).
 celestina-wayland = { path = "../celestina/crates/celestina-wayland" }
+# A menu row's colour swatch.
+celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` builds against.
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
@@ -101,6 +104,7 @@ berilo-tabs = { path = "tabs" }
 berilo-profiles = { path = "profiles" }
 berilo-page = { path = "page" }
 berilo-vault-io = { path = "vault-io" }
+berilo-guard = { path = "guard" }
 # Parses the addresses the bar shows (`url_display` takes a `Url`); the
 # version `berilo-core` locks.
 # Typed `rbw` output and `boveda/vistos.toml` (threat model 7.1, 7.5); the

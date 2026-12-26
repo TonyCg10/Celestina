@@ -309,6 +309,7 @@ dependencies = [
  "berilo-dark",
  "berilo-downloads",
  "berilo-engine",
+ "berilo-guard",
  "berilo-packages",
  "berilo-page",
  "berilo-page-input",
@@ -323,6 +324,7 @@ dependencies = [
  "celestina-app",
  "celestina-app-kit",
  "celestina-paint",
+ "celestina-tokens",
  "celestina-ui",
  "celestina-wayland",
  "rustix",
@@ -408,6 +410,25 @@ dependencies = [
  "sha2",
  "thiserror 2.0.21",
  "tracing",
+ "url",
+]
+
+[[package]]
+name = "berilo-guard"
+version = "0.1.0"
+dependencies = [
+ "berilo-blocker",
+ "berilo-bridge",
+ "berilo-core",
+ "berilo-dark",
+ "berilo-downloads",
+ "berilo-engine",
+ "berilo-packages",
+ "berilo-page",
+ "berilo-prompts",
+ "berilo-share",
+ "berilo-vault-io",
+ "serde_json",
  "url",
 ]
 

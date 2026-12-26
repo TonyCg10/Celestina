@@ -9,11 +9,13 @@ use celestina_paint::Role;
 use celestina_ui::{view, View};
 
 use super::{
-    address, centred, dot, glyph, k_back, k_close, k_header, k_home, k_new_tab, k_pin, k_profile,
-    k_reload, k_settings, k_tab, panels, spaces,
+    address, centred, dot, floating_card, glyph, k_back, k_close, k_header, k_home, k_new_tab,
+    k_pin, k_profile, k_reload, k_settings, k_tab,
+    list::{self, list_row_spec},
+    panels, spaces,
     tabs::{row_spec, title_of},
-    Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS, HANDLE_WIDTH, ICON_SIZE, PIN_HEIGHT, POPOVER_PAD,
-    POPOVER_RADIUS, RAIL_TILE, RAIL_WIDTH, SPACE_CHIP, TAB_GAP, TAB_RADIUS, TAB_ROW,
+    Held, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS, HANDLE_WIDTH, ICON_SIZE, PIN_HEIGHT, POPOVER_PAD,
+    RAIL_TILE, RAIL_WIDTH, SPACE_CHIP, TAB_GAP, TAB_RADIUS, TAB_ROW,
 };
 use crate::copy;
 
@@ -63,7 +65,14 @@ fn beside(name: &'static str) -> Label {
     Label::new(name).beside()
 }
 
-fn tab_tile(ui: &Ui, profile: &Profile, id: TabId, pinned: bool, cx: &ViewCx<'_>) -> Option<View> {
+fn tab_tile(
+    ui: &Ui,
+    profile: &Profile,
+    id: TabId,
+    pinned: bool,
+    lifted: bool,
+    cx: &ViewCx<'_>,
+) -> Option<View> {
     let tab = profile.tab(id)?;
     let key = if pinned { k_pin(id) } else { k_tab(id) };
     let hovered = ui.hover == Some(key) || ui.hover == Some(k_close(id));
@@ -71,14 +80,13 @@ fn tab_tile(ui: &Ui, profile: &Profile, id: TabId, pinned: bool, cx: &ViewCx<'_>
     let mut plate = tile(Key::indexed("rail-plate", id.0), height);
     if ui.active == Some(id) {
         plate = plate.fill(Role::AccentSoft);
-    } else if hovered {
+    } else if hovered || lifted {
         plate = plate.fill(Role::RowHover);
     }
     plate = plate.child(super::favicons::tab_icon(
         ui,
         Key::named("rail-tab-icon"),
-        id,
-        super::home::is_blank_url(&tab.url),
+        tab,
         super::favicons::TILE_FAVICON,
     ));
     if ui.is_sharing(id) {
@@ -128,7 +136,7 @@ fn tab_tile(ui: &Ui, profile: &Profile, id: TabId, pinned: bool, cx: &ViewCx<'_>
     if tab.state == TabState::Sleeping && ui.active != Some(id) {
         plate = plate.opacity(SLEEPING);
     }
-    if hovered && !pinned {
+    if hovered && !pinned && !lifted {
         plate = plate.child(
             icon_button(
                 k_close(id),
@@ -141,8 +149,9 @@ fn tab_tile(ui: &Ui, profile: &Profile, id: TabId, pinned: bool, cx: &ViewCx<'_>
             .absolute(RAIL_TILE - CLOSE, 0.0),
         );
     }
+    let spec = if pinned { row_spec() } else { list_row_spec() };
     Some(
-        view::pointer_area(key, row_spec())
+        view::pointer_area(key, spec)
             .size(RAIL_TILE, height)
             .label(Label::owned(title_of(tab)).beside().label_text(true))
             .child(plate),
@@ -192,16 +201,17 @@ fn space_tile(ui: &Ui, profile: &Profile) -> View {
         .map_or((String::new(), "folder"), |s| {
             (s.name.clone(), spaces::space_icon(&s.icon))
         });
-    tile(k_header(), SPACE_CHIP + 12.0)
-        .interactive()
-        .focusable()
+    let height = SPACE_CHIP + 12.0;
+    let plate = tile(Key::named("rail-space-plate"), height).child(glyph(
+        Key::named("rail-space-icon"),
+        icon,
+        ICON_SIZE,
+        Role::TextHi,
+    ));
+    view::pointer_area(k_header(), spaces::header_spec())
+        .size(RAIL_TILE, height)
         .label(Label::owned(name).beside().label_text(true))
-        .child(glyph(
-            Key::named("rail-space-icon"),
-            icon,
-            ICON_SIZE,
-            Role::TextHi,
-        ))
+        .child(plate)
 }
 
 /// The column: 64 px wide, the tiles 44 px.
@@ -240,15 +250,27 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         )
         .child(slot("rail-shield", TAB_ROW, address::shield_button(cx)));
     for tab in &profile.pinned {
-        col = col.children(tab_tile(ui, profile, tab.id, true, cx));
+        col = col.children(tab_tile(ui, profile, tab.id, true, false, cx));
     }
     col = col.child(divider());
-    let mut tabs = centred(view::col(Key::named("rail-tabs")))
-        .grow()
-        .gap(TAB_GAP)
-        .clip();
-    for id in ui.shown_tabs(profile) {
-        tabs = tabs.children(tab_tile(ui, profile, id, false, cx));
+    let mut tabs = centred(view::col(Key::named("rail-tabs"))).gap(TAB_GAP);
+    let mut dragged = None;
+    for (i, id) in ui.shown_tabs(profile).into_iter().enumerate() {
+        let held = Held::Tab(id);
+        let lift = list::lifted(ui, held, i, cx);
+        if let Some(tile) = tab_tile(ui, profile, id, false, false, cx) {
+            let by = list::gap_shift(ui, held, i, cx);
+            tabs = tabs.child(list::displaced(tile, (0.0, by), lift.is_some()));
+        }
+        dragged = dragged.or(lift.map(|at| (id, at)));
+    }
+    if let Some((id, at)) = dragged {
+        let plate =
+            tab_tile(ui, profile, id, false, true, cx).and_then(|mut tile| tile.children.pop());
+        if let Some(plate) = plate {
+            let size = (None, TAB_ROW);
+            tabs = tabs.child(list::floating(Held::Tab(id), (0.0, at), size, plate));
+        }
     }
     let new_tab = tile(k_new_tab(), TAB_ROW)
         .interactive()
@@ -260,7 +282,7 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             16.0,
             Role::TextLo,
         ));
-    col.child(tabs)
+    col.child(list::viewport(ui, tabs, cx))
         .child(new_tab)
         .child(space_tile(ui, profile))
         .child(slot(
@@ -279,8 +301,7 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
 /// the shield; its suggestions hang under it.
 pub fn floating_address(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let (x, y) = float_origin();
-    super::floating_card(view::col(Key::named("rail-address")))
-        .radius(POPOVER_RADIUS)
+    floating_card(view::col(Key::named("rail-address")), cx)
         .padding(POPOVER_PAD)
         .width(FLOAT_WIDTH)
         .fades_in()

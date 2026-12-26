@@ -12,7 +12,7 @@ use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
 use super::{
-    centred, glyph,
+    centred, floating_card, glyph,
     safety::{k_password, k_sheet, SheetButton, FIELD_PROMPT, FIELD_USER},
     text_style, window, Ui, POPOVER_PAD, POPOVER_RADIUS, SIDE_PAD,
 };
@@ -62,16 +62,12 @@ pub fn page_rect(ui: &Ui, size: (f32, f32)) -> PageRect {
     }
 }
 
-fn card(key: Key) -> View {
-    super::floating_card(view::col(key))
-        .radius(POPOVER_RADIUS)
-        .fades_in()
+fn card(key: Key, cx: &ViewCx<'_>) -> View {
+    floating_card(view::col(key), cx).fades_in()
 }
 
-fn card_row(key: Key) -> View {
-    super::floating_card(centred(view::row(key)))
-        .radius(POPOVER_RADIUS)
-        .fades_in()
+fn card_row(key: Key, cx: &ViewCx<'_>) -> View {
+    floating_card(centred(view::row(key)), cx).fades_in()
 }
 
 fn wrapped(
@@ -132,7 +128,7 @@ fn kind_row(kind: Kind, cx: &ViewCx<'_>) -> Option<View> {
 fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -> View {
     let size = cx.theme.type_scale;
     let inner = ANCHOR_WIDTH - 2.0 * (POPOVER_PAD + 8.0);
-    let mut card = card(k_sheet())
+    let mut card = card(k_sheet(), cx)
         .padding(POPOVER_PAD + 8.0)
         .gap(10.0)
         .width(ANCHOR_WIDTH)
@@ -284,7 +280,7 @@ fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -
 
 /// The quiet indicator for a blocked popup.
 fn popup(sheet: &Sheet, at: (f32, f32), cx: &ViewCx<'_>) -> View {
-    card_row(k_sheet())
+    card_row(k_sheet(), cx)
         .padding_xy(POPOVER_PAD + 8.0, POPOVER_PAD)
         .gap(10.0)
         .width(POPUP_WIDTH)
@@ -372,7 +368,7 @@ fn top(ui: &Ui, sheet: &Sheet, page: PageRect, cx: &ViewCx<'_>) -> View {
     let size = cx.theme.type_scale;
     let width = TOP_WIDTH.min((page.w - 32.0).max(120.0));
     let inner = width - 2.0 * (POPOVER_PAD + 8.0);
-    let mut card = card(k_sheet())
+    let mut card = card(k_sheet(), cx)
         .padding(POPOVER_PAD + 8.0)
         .gap(10.0)
         .width(width)

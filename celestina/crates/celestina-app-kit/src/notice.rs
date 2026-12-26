@@ -308,6 +308,17 @@ pub struct NoticePointer {
     pub changed: bool,
 }
 
+/// What a pointer event beside the action button meant to the capsule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoticeClick {
+    /// Not the capsule's.
+    Not,
+    /// The capsule spent the event.
+    Held,
+    /// A left click ended on the capsule.
+    Closes,
+}
+
 /// What a key meant to the action button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeKey {
@@ -350,6 +361,8 @@ pub struct NoticeLayer {
     held_since: Option<Instant>,
     /// The pointer and keyboard state of the action button.
     interaction: Interaction,
+    /// A left press on the capsule, beside its action, not yet released.
+    capsule_pressed: bool,
     /// The node of the window's content that had the focus when Tab came to
     /// the action, which gets it back.
     return_to: Option<Key>,
@@ -370,6 +383,7 @@ impl NoticeLayer {
             appeared: now,
             held_since: None,
             interaction: Interaction::new(),
+            capsule_pressed: false,
             return_to: None,
             entered: false,
             per_glyph: None,
@@ -467,6 +481,44 @@ impl NoticeLayer {
             },
             fired,
             changed: fired.is_some() || self.tree.highlight() != before,
+        }
+    }
+
+    fn on(&self, key: Key, x: f32, y: f32) -> bool {
+        self.tree
+            .node_by_key(key)
+            .is_some_and(|node| self.tree.rect(node).contains(x, y))
+    }
+
+    /// Whether the pointer at (`x`, `y`) is the notice's: on its action, or
+    /// anywhere on the capsule when a click `closes` it.
+    pub fn over(&self, x: f32, y: f32, closes: bool) -> bool {
+        (self.action.is_some() && self.on(action_key(), x, y))
+            || (closes && self.on(capsule_key(), x, y))
+    }
+
+    /// Follows a left click on the capsule, for the app that closes its
+    /// notices so; [`NoticeLayer::pointer`] sees the event first.
+    pub fn clicked(&mut self, ev: &InputEvent) -> NoticeClick {
+        const LEFT: u32 = 0x110;
+        match *ev {
+            InputEvent::PointerPress { x, y, button, .. }
+                if button == LEFT && self.on(capsule_key(), x, y) =>
+            {
+                self.capsule_pressed = true;
+                NoticeClick::Held
+            }
+            InputEvent::PointerRelease { x, y, button, .. }
+                if button == LEFT && self.capsule_pressed =>
+            {
+                self.capsule_pressed = false;
+                if self.on(capsule_key(), x, y) {
+                    NoticeClick::Closes
+                } else {
+                    NoticeClick::Held
+                }
+            }
+            _ => NoticeClick::Not,
         }
     }
 

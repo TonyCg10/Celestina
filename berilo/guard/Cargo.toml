@@ -1,0 +1,29 @@
+# Berilo's decisions for a page's held requests as their own package: kept apart so the browser crate stays under the crate size cap.
+[package]
+name = "berilo-guard"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Prompts, downloads, dark mode and the shield as Berilo's window decides them"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+berilo-engine = { path = "../engine" }
+berilo-blocker = { path = "../blocker" }
+berilo-bridge = { path = "../bridge" }
+berilo-dark = { path = "../dark" }
+berilo-downloads = { path = "../downloads" }
+berilo-packages = { path = "../packages" }
+berilo-page = { path = "../page" }
+berilo-prompts = { path = "../prompts" }
+berilo-share = { path = "../share" }
+berilo-vault-io = { path = "../vault-io" }
+url = "2.5.9"
+
+[dev-dependencies]
+serde_json = "1"

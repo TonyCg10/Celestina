@@ -119,6 +119,7 @@ fn popup_needs_fresh_input_once() {
     let popup = |url: &str| Request::NewWindow {
         url: url.to_owned(),
         gesture: true,
+        background: true,
     };
     let blocked = p.request(V, RequestId(1), popup("https://b.example/"), now);
     assert_eq!(blocked, vec![Action::Answer(RequestId(1), Answer::Deny)]);
@@ -135,7 +136,8 @@ fn popup_needs_fresh_input_once() {
     );
     assert!(opened.contains(&Action::OpenTab {
         view: V,
-        url: "https://c.example/".to_owned()
+        url: "https://c.example/".to_owned(),
+        background: true,
     }));
     let second = p.request(
         V,
@@ -452,6 +454,7 @@ fn prompt_queues_deduped_and_capped() {
     let popup = |n: u64| Request::NewWindow {
         url: format!("https://a.example/{n}"),
         gesture: false,
+        background: false,
     };
     for n in 0..50 {
         p.request(V, RequestId(n), popup(n), now);

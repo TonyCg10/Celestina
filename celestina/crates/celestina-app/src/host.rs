@@ -75,14 +75,14 @@ use crate::appearance::Reading;
 use crate::drag::DragWatch;
 use crate::error::AppError;
 use crate::label_popup::{LabelLookCx, Labels};
-use crate::look::material_style;
+use crate::material_style;
 use crate::menu::{self, glass_blur_region, MenuCore, MenuItem, MenuPopup, SharedPainter};
 use crate::modal::{card_key, first_focusable, modal_root, Entrance, Exit, Fade};
 use crate::motion::LitKeys;
-use crate::notice::{NoticeKey, NoticeLayer};
+use crate::notice::{NoticeClick, NoticeKey, NoticeLayer};
 use crate::scroll::ScrollInput;
 use crate::secret::discard;
-use crate::surface::{ControlSurface, SurfaceLook};
+use crate::{ControlSurface, SurfaceLook};
 
 /// `XKB_KEY_c` and `XKB_KEY_C`: with Ctrl, copy.
 const XKB_KEY_LOWER_C: u32 = 0x63;
@@ -248,6 +248,11 @@ pub(crate) trait Surfaces {
     /// Makes the window `id` a child of the foreign `handle`; nothing by
     /// default.
     fn set_surface_parent(&mut self, _id: SurfaceId, _handle: &str) {}
+    /// The effects on "the window" (its popups) act on `id` from now on; the
+    /// one they acted on before. Nothing by default.
+    fn aim(&mut self, _id: Option<SurfaceId>) -> Option<SurfaceId> {
+        None
+    }
 }
 
 impl Surfaces for RuntimeFx<'_, '_> {
@@ -272,6 +277,9 @@ impl Surfaces for RuntimeFx<'_, '_> {
         if let Some(mut surface) = self.ctl.surface(id) {
             surface.request_redraw();
         }
+    }
+    fn aim(&mut self, id: Option<SurfaceId>) -> Option<SurfaceId> {
+        std::mem::replace(&mut self.window, id)
     }
     fn set_surface_title(&mut self, id: SurfaceId, title: &str) {
         if let Some(mut surface) = self.ctl.surface(id) {
@@ -830,6 +838,12 @@ impl<A: App> Host<A> {
                     if let Some(surface) = self.second_window_surface(id) {
                         ops.set_surface_parent(surface, &handle);
                     }
+                }
+                SurfaceAsk::WindowMenu(id, anchor, items) => {
+                    self.second_window_menu(id, anchor, items, ops);
+                }
+                SurfaceAsk::WindowNotice(id, notice, action) => {
+                    self.second_window_notice(id, notice, action, ops);
                 }
                 SurfaceAsk::CloseLayer(id) => {
                     if let Some(at) = self.layers.iter().position(|layer| layer.id == id) {
@@ -1737,6 +1751,18 @@ impl<A: App> Host<A> {
                     if pointed.over {
                         return;
                     }
+                    if self.app.notice_closes_on_click() {
+                        match layer.clicked(&ev) {
+                            NoticeClick::Not => {}
+                            NoticeClick::Held => return,
+                            NoticeClick::Closes => {
+                                self.notice_leave(now);
+                                self.notice = None;
+                                fx.redraw();
+                                return;
+                            }
+                        }
+                    }
                 }
                 if let InputEvent::PointerPress { x, y, .. } = ev {
                     self.press_outside((x, y), now, fx);
@@ -2218,6 +2244,9 @@ impl<A: App> Host<A> {
             tracing::warn!(?anchor, "menu: no anchor shown or no items; not opened");
             return;
         };
+        let pointer = self.layer.interaction.pointer_at();
+        let pointer = pointer.or(self.area_pointer_at()).filter(|_| at_pointer);
+        self.area_release(fx);
         if let Some(old) = self.menu.take() {
             if let Ok(mut core) = old.core.try_borrow_mut() {
                 core.cancel();
@@ -2234,7 +2263,6 @@ impl<A: App> Host<A> {
         let size = core.size();
         let core = Rc::new(RefCell::new(core));
         let shell = MenuPopup::new(Rc::clone(&core), Rc::clone(&self.painter));
-        let pointer = self.layer.interaction.pointer_at().filter(|_| at_pointer);
         let placement = match pointer {
             Some(point) => menu::placement_at(point),
             None => menu::placement(self.layer.tree.rect(node), &self.theme),

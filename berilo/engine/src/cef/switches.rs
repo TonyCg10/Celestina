@@ -113,7 +113,6 @@ pub const PREFERENCES: &[(&str, Pref)] = &[
         "privacy_sandbox.m1.ad_measurement_enabled",
         Pref::Bool(false),
     ),
-    ("dns_over_https.mode", Pref::Text("off")),
     ("net.network_prediction_options", Pref::Int(2)),
     (
         "webrtc.ip_handling_policy",

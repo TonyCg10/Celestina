@@ -1,7 +1,5 @@
 //! Berilo's home page: search field and most visited sites in place of a blank tab, the home button's action, and hiding a site.
 
-use std::time::Instant;
-
 use berilo_core::{home::Site, Profile};
 use celestina_app::{
     controls::{button, check_capsule, icon_button, ButtonKind, Label},
@@ -10,11 +8,7 @@ use celestina_app::{
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, ListKey, UiEvent, View};
 
-use super::{
-    address,
-    window::{notice_card, page_inset, NOTICE_LIFT},
-    Effect, Ui, PROFILE_LINE, UNDO_WINDOW,
-};
+use super::{address, window::page_inset, Effect, Ui, PROFILE_LINE};
 use super::{centred, glyph, line, text_style};
 use crate::copy;
 
@@ -60,15 +54,6 @@ pub fn k_site(i: usize) -> Key {
 pub fn k_hide(i: usize) -> Key {
     Key::indexed("home-hide", i as u64)
 }
-pub fn k_undo() -> Key {
-    Key::named("home-undo")
-}
-pub fn k_notice() -> Key {
-    Key::named("home-notice")
-}
-pub fn k_notice_close() -> Key {
-    Key::named("home-notice-close")
-}
 pub fn k_sites_switch() -> Key {
     Key::named("settings-home-sites")
 }
@@ -86,8 +71,8 @@ pub fn is_blank_url(url: &str) -> bool {
 pub struct State {
     /// The history and bookmarks arrived: until then the sites are skeletons.
     pub(crate) loaded: bool,
-    /// The site just hidden, for the notice and its undo.
-    removed: Option<Removed>,
+    /// The host just hidden, for the notice's undo.
+    removed: Option<String>,
     /// Every visited host, ranked: kept until the visits change.
     ranked: Vec<Site>,
     /// The tab the home button sent home: its field takes the focus once it
@@ -95,13 +80,8 @@ pub struct State {
     arriving: Option<berilo_core::TabId>,
 }
 
-struct Removed {
-    host: String,
-    at: Instant,
-}
-
 impl State {
-    /// The removal notice and the focus hand-off belong to the profile left.
+    /// The removal's undo and the focus hand-off belong to the profile left.
     pub(crate) fn forget_removed(&mut self) {
         self.removed = None;
         self.arriving = None;
@@ -178,14 +158,6 @@ impl Ui {
     pub(crate) fn home_click(&mut self, key: Key, profile: &mut Profile) -> Option<Vec<Effect>> {
         if key == super::k_home() {
             return Some(self.home_button(profile));
-        }
-        if key == k_undo() {
-            return Some(self.unhide(profile));
-        }
-        if key == k_notice() || key == k_notice_close() {
-            self.home.removed = None;
-            self.notice_held = false;
-            return Some(Vec::new());
         }
         if key == k_sites_switch() {
             let off = &mut profile.settings.hide_home_sites;
@@ -271,44 +243,20 @@ impl Ui {
         if !hidden.contains(&site.host) {
             hidden.push(site.host.clone());
         }
-        self.home.removed = Some(Removed {
-            host: site.host,
-            at: Instant::now(),
-        });
+        self.home.removed = Some(site.host);
+        self.post(
+            "go-home",
+            copy::HOME_REMOVED.to_owned(),
+            Some(super::UNDO_HIDE),
+        );
     }
 
-    pub(super) fn home_notice_shown(&self) -> bool {
-        self.home.removed.is_some()
-    }
-
-    pub(super) fn home_notice_restart(&mut self, now: Instant) {
-        if let Some(removed) = &mut self.home.removed {
-            removed.at = now;
-        }
-    }
-
-    fn unhide(&mut self, profile: &mut Profile) -> Vec<Effect> {
-        self.notice_held = false;
-        if let Some(removed) = self.home.removed.take() {
-            profile.settings.home_hidden.retain(|h| *h != removed.host);
+    pub(super) fn unhide(&mut self, profile: &mut Profile) -> Vec<Effect> {
+        if let Some(host) = self.home.removed.take() {
+            profile.settings.home_hidden.retain(|h| *h != host);
         }
         Vec::new()
     }
-
-    /// Drops the removal notice once its time is up; true when the view changed.
-    pub(crate) fn home_tick(&mut self, now: Instant) -> bool {
-        if self
-            .home
-            .removed
-            .as_ref()
-            .is_some_and(|r| now.saturating_duration_since(r.at) >= UNDO_WINDOW)
-        {
-            self.home.removed = None;
-            return true;
-        }
-        false
-    }
-
     /// The key whose focus keeps the address in edit: the home field's plate or the sidebar's bar.
     pub fn address_focus_key(&self) -> Key {
         if self.address.in_page {
@@ -525,22 +473,6 @@ pub fn page(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
                 .child(grid(tiles.collect())),
         ),
     )
-}
-
-/// The "removed from home" notice with its undo, at the lower right for 5 s.
-pub fn notice(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
-    ui.home.removed.as_ref()?;
-    // Over the sleep notice's place when both show.
-    let lift = if ui.slept.is_some() { NOTICE_LIFT } else { 0.0 };
-    Some(notice_card(
-        k_notice(),
-        k_notice_close(),
-        "go-home",
-        copy::HOME_REMOVED,
-        Some(k_undo()),
-        lift,
-        cx,
-    ))
 }
 
 /// The check that shows or hides the most visited sites.

@@ -152,6 +152,14 @@ fn without_userinfo(mut url: Url) -> Url {
     url
 }
 
+/// The address that searches `query` with `engine`, whatever it looks like.
+pub fn search_url(engine: Engine, query: &str) -> Option<Url> {
+    match search(engine, query) {
+        Input::Search(url) => Some(url),
+        _ => None,
+    }
+}
+
 fn search(engine: Engine, query: &str) -> Input {
     let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
     match Url::parse(&engine.template.replace("{}", &encoded)) {

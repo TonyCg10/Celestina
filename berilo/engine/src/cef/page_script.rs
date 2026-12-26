@@ -81,6 +81,42 @@ pub const BRIDGE: &str = concat!(
       const now = Date.now();
       if (now - scrollAt > 1000) { scrollAt = now; post("scroll", Math.max(0, window.scrollY)); }
     }, { passive: true });
+
+    // Whether the page is dark by itself: the first opaque background under
+    // most of five points; none is the canvas, white unless the page says
+    // it supports dark. Auto dark changes the paint, not these styles.
+    let probe = null;
+    const rgba = (css) => {
+      const m = css.match(/^rgba?\(([^)]+)\)/);
+      if (m) { const [r, g, b, a = 1] = m[1].split(/[\s,/]+/).map(Number); return [r, g, b, a]; }
+      // oklch(), lab(), color(): painted, as Chromium keeps them unconverted.
+      probe = probe || new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+      probe.clearRect(0, 0, 1, 1);
+      probe.fillStyle = css;
+      probe.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const darkAt = (x, y) => {
+      for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+        const [r, g, b, a] = rgba(getComputedStyle(el).backgroundColor);
+        if (a > 0.5) return 0.2126 * r + 0.7152 * g + 0.0722 * b < 110;
+      }
+      const meta = document.querySelector("meta[name=color-scheme i]");
+      return /dark/.test(getComputedStyle(document.documentElement).colorScheme + (meta ? meta.content : ""));
+    };
+    let lastTheme = null;
+    const measure = () => {
+      const w = window.innerWidth, h = window.innerHeight;
+      if (!document.body || w < 1 || h < 1) return;
+      const points = [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.5, 0.15], [0.5, 0.85]];
+      const dark = points.filter(([x, y]) => darkAt(w * x, h * y)).length >= 3;
+      if (dark !== lastTheme) { lastTheme = dark; post("theme", dark); }
+    };
+    document.addEventListener("DOMContentLoaded", measure);
+    window.addEventListener("load", () => { measure(); setTimeout(measure, 1500); });
+    // A page back from the cache runs no load, and Berilo holds the other's.
+    window.addEventListener("pageshow", (e) => { if (e.persisted) { lastTheme = null; measure(); } });
   }
 
   // Copy and cut: what the page put on the clipboard, or the selection

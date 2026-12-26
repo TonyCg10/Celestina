@@ -104,6 +104,21 @@ fn inactive_tab_sleeps_after_timeout() -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
+/// A tab read for longer than the limit does not sleep the moment another
+/// space or tab takes its place.
+#[test]
+fn a_tab_long_on_screen_stays_awake_when_left() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut life, mut engine, mut profile) = setup(&["https://a.test/", "https://b.test/"]);
+    life.show(&mut engine, &mut profile, &[TabId(1)], 0)?;
+    life.show(&mut engine, &mut profile, &[TabId(2)], 45 * 60)?;
+    assert!(life.tick(&mut engine, &mut profile, 46 * 60).is_empty());
+    assert_eq!(
+        life.tick(&mut engine, &mut profile, 76 * 60),
+        vec![TabId(1)]
+    );
+    Ok(())
+}
+
 #[test]
 fn audio_tab_never_sleeps() -> Result<(), Box<dyn std::error::Error>> {
     let (mut life, mut engine, mut profile) = setup(&["https://a.test/", "https://b.test/"]);
@@ -148,6 +163,18 @@ fn hidden_views_are_hidden_and_crash_reloads() -> Result<(), Box<dyn std::error:
     life.wake(&mut engine, &mut profile, TabId(2), 5)?;
     assert_eq!(state(&profile, 2), TabState::Live);
     assert_eq!(engine.reloads, vec![v2]);
+    Ok(())
+}
+
+#[test]
+fn a_tab_opened_behind_loads_hidden() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut tabs, mut engine, mut profile) = setup(&["https://a.example", "https://b.example"]);
+    tabs.show(&mut engine, &mut profile, &[TabId(1)], 10)?;
+    tabs.load_hidden(&mut engine, &mut profile, TabId(2), 11)?;
+    let view = tabs.view_of(TabId(2)).ok_or("no view")?;
+    assert!(engine.hidden.contains(&(view, true)));
+    assert_eq!(state(&profile, 2), TabState::Live);
+    assert_eq!(tabs.shown(), [TabId(1)]);
     Ok(())
 }
 

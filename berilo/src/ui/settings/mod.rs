@@ -7,12 +7,12 @@ pub mod vault_page;
 
 use celestina_app::{
     controls::{card, row, section_label, RowState},
-    Key, MenuIcon, MenuItem, MenuItemKind, ViewCx,
+    scroll_area, Key, MenuIcon, MenuItem, MenuItemKind, ScrollState, TickCx, ViewCx,
 };
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, UiEvent, View};
 
-use super::{centred, glyph, text_style, Effect, MenuAction, Ui};
+use super::{centred, glyph, text_style, window, Effect, MenuAction, Ui};
 use crate::{copy, settings_io};
 
 pub use packages::{AddedLine, InstallShown, PackageRow, PackagesShown, PermLine, UpdateShown};
@@ -62,6 +62,7 @@ impl SubPage {
 #[derive(Debug, Default)]
 pub struct State {
     pub(crate) page: Option<SubPage>,
+    pub(crate) scroll: ScrollState,
     pub(crate) values: settings_io::Settings,
     /// `None` until the worker has read it (or when it could not).
     pub(crate) default_browser: Option<bool>,
@@ -71,6 +72,10 @@ pub struct State {
     pub(crate) email_invalid: bool,
     pub(crate) email_fill: Option<String>,
     pub(crate) packages: PackagesShown,
+}
+
+fn k_scroll() -> Key {
+    Key::named("settings-scroll")
 }
 
 pub fn k_tab(i: usize) -> Key {
@@ -182,7 +187,19 @@ pub fn page(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> Option<
     if sub != SubPage::Packages {
         content = content.child(page_title(sub.title(), cx));
     }
-    content = content.child(body);
+    // The shown sub-page scrolls under the list, which stays.
+    let (_, height) = cx.size;
+    let room = (height - 2.0 * window::PAGE_INSET_COMPACT - PAGE_TOP).max(0.0);
+    let mut content = view::col(Key::named("settings-content-area"))
+        .grow()
+        .child(scroll_area(
+            k_scroll(),
+            &ui.settings.scroll,
+            room,
+            content.child(body).padding_sides(0.0, 0.0, PAGE_TOP),
+        ));
+    content.style.max_size.width = taffy::LengthPercentageAuto::length(CONTENT_WIDTH);
+    content.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     let mut columns = view::row(Key::named("settings-columns"))
         .grow()
         .gap(PAGE_GAP);
@@ -193,7 +210,7 @@ pub fn page(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> Option<
     let mut outer = view::row(Key::named("settings-page"))
         .grow()
         .fill(Role::Canvas)
-        .padding_xy(PAGE_GAP, PAGE_TOP);
+        .padding_sides(PAGE_TOP, PAGE_GAP, 0.0);
     outer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     outer.style.justify_content = taffy::JustifyContent::CENTER;
     outer.style.align_items = taffy::AlignItems::START;
@@ -288,7 +305,6 @@ impl Ui {
             self.close_settings();
             return Vec::new();
         }
-        self.popover = None;
         self.show_sub(SubPage::General);
         vec![Effect::Settings]
     }
@@ -299,7 +315,21 @@ impl Ui {
         self.settings.page.take().is_some()
     }
 
+    /// A vertical wheel turn over the page.
+    pub(crate) fn settings_wheel(&mut self, dy: f32) {
+        self.settings.scroll.wheel(dy);
+    }
+
+    pub(crate) fn follow_settings(&mut self, cx: &mut TickCx<'_>) {
+        if self.settings.page.is_some() {
+            self.settings.scroll.follow(k_scroll(), cx);
+        }
+    }
+
     fn show_sub(&mut self, sub: SubPage) {
+        if self.settings.page != Some(sub) {
+            self.settings.scroll = ScrollState::new();
+        }
         self.settings.page = Some(sub);
         self.settings.confirm_disconnect = false;
         self.settings.email_invalid = false;
@@ -375,6 +405,10 @@ impl Ui {
             MenuAction::Engine(i) => {
                 let engine = berilo_core::omnibox::ENGINES.get(*i)?;
                 self.settings.values.engine = engine.keyword.to_owned();
+                Some(self.values_changed())
+            }
+            MenuAction::Dns(dns) => {
+                self.settings.values.dns = *dns;
                 Some(self.values_changed())
             }
             MenuAction::LockAfter(minutes) => Some(vec![Effect::VaultLockAfter(*minutes)]),

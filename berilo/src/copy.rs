@@ -29,11 +29,11 @@ pub const NEW_SPACE: &str = "Nuevo espacio";
 /// The name of the space a profile starts with, and of any saved without one.
 pub const DEFAULT_SPACE: &str = "Predeterminado";
 pub const UNDO: &str = "Deshacer";
-pub const NOTICE_CLOSE: &str = "Cerrar aviso";
 pub const EMPTY_SPACE: &str = "Espacio vacío";
 
 pub const SPACE_SLEEP: &str = "Dormir";
 pub const SPACE_EDIT: &str = "Editar";
+pub const SPACE_EDIT_ANY: &str = "Editar espacio";
 
 // Context menus (derived).
 pub const MENU_CLOSE: &str = "Cerrar";
@@ -43,6 +43,30 @@ pub const MENU_MOVE_TO_SPACE: &str = "Mover a espacio";
 pub const MENU_PIN: &str = "Fijar";
 pub const MENU_UNPIN: &str = "Desfijar";
 pub const MENU_DELETE_SPACE: &str = "Borrar espacio";
+
+// The page's menu.
+pub const PAGE_OPEN_LINK: &str = "Abrir enlace en pestaña nueva";
+pub const PAGE_MIDDLE_CLICK: &str = "Clic central";
+pub const PAGE_OPEN_IN_SPACE: &str = "Abrir enlace en otro espacio…";
+pub const PAGE_OPEN_IN_PROFILE: &str = "Abrir enlace en otro perfil…";
+pub const PAGE_COPY_LINK: &str = "Copiar dirección del enlace";
+pub const PAGE_OPEN_IMAGE: &str = "Abrir imagen en pestaña nueva";
+pub const PAGE_SAVE_IMAGE: &str = "Guardar imagen…";
+pub const PAGE_COPY_IMAGE: &str = "Copiar imagen";
+pub const PAGE_COPY_IMAGE_URL: &str = "Copiar dirección de la imagen";
+pub const PAGE_CUT: &str = "Cortar";
+pub const PAGE_COPY: &str = "Copiar";
+pub const PAGE_PASTE: &str = "Pegar";
+pub const PAGE_SELECT_ALL: &str = "Seleccionar todo";
+pub const PAGE_BACK: &str = "Atrás";
+pub const PAGE_FORWARD: &str = "Adelante";
+pub const PAGE_RELOAD: &str = "Recargar";
+pub const PAGE_PRINT: &str = "Imprimir…";
+pub const PAGE_COPY_URL: &str = "Copiar dirección de la página";
+
+pub fn page_search(text: &str, engine: &str) -> String {
+    format!("Buscar «{text}» con {engine}")
+}
 
 // Space dialog.
 pub const EDIT_SPACE_TITLE: &str = "Editar espacio"; // derived
@@ -54,8 +78,6 @@ pub const CREATE: &str = "Crear";
 pub const SAVE: &str = "Guardar"; // derived
 
 // Profile menu.
-pub const THIS_WINDOW: &str = "Esta ventana";
-pub const OTHER_WINDOW: &str = "Abierto en otra ventana";
 pub const NEW_PROFILE: &str = "Nuevo perfil";
 pub const OPEN_IN_NEW_WINDOW: &str = "Abrir en ventana nueva";
 
@@ -110,16 +132,6 @@ pub fn tab_count(n: usize) -> String {
         "1 pestaña".to_owned()
     } else {
         format!("{n} pestañas")
-    }
-}
-
-/// "5 pestañas · 4 dormidas", "6 pestañas · todas dormidas".
-pub fn space_summary(tabs: usize, asleep: usize) -> String {
-    match asleep {
-        0 => tab_count(tabs),
-        n if n == tabs => format!("{} · todas dormidas", tab_count(tabs)),
-        1 => format!("{} · 1 dormida", tab_count(tabs)),
-        n => format!("{} · {n} dormidas", tab_count(tabs)),
     }
 }
 
@@ -262,9 +274,7 @@ pub fn download_ask_name(name: &str) -> String {
 
 // The shield panel (preview section 2).
 pub const SHIELD_BLOCKING: &str = "Bloqueo en este sitio";
-pub const SHIELD_BLOCKING_HINT: &str = "Anuncios, rastreadores y ventanas emergentes";
 pub const SHIELD_DARK: &str = "Modo oscuro en este sitio";
-pub const SHIELD_DARK_HINT: &str = "Automático: tema del sitio o oscurecido";
 pub const SHIELD_NO_SITE: &str = "Esta página no se puede ajustar";
 
 // The downloads panel (preview section 8).
@@ -416,6 +426,12 @@ pub const SET_DOWNLOADS_ASK: &str = "Preguntar cada vez";
 pub const SET_BROWSER_GROUP: &str = "Navegador";
 pub const SET_DEFAULT_BROWSER: &str = "Navegador predeterminado";
 pub const SET_MAKE_DEFAULT: &str = "Hacer predeterminado";
+pub const SET_DNS: &str = "DNS seguro";
+pub const SET_DNS_NOTE: &str = "Cifra las consultas y oculta el sitio al operador";
+pub const DNS_CLOUDFLARE: &str = "Cloudflare";
+pub const DNS_QUAD9: &str = "Quad9";
+pub const DNS_MULLVAD: &str = "Mullvad";
+pub const DNS_SYSTEM: &str = "Apagado";
 pub const SET_IS_DEFAULT: &str = "Berilo es tu navegador predeterminado";
 
 pub fn engine_old(weeks: u32) -> String {

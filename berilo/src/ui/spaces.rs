@@ -1,18 +1,18 @@
-//! Spaces: the header over the tabs, the bottom row of chips with "+N", the full list popover and the context menu of a space.
+//! Spaces: the header over the tabs, the bottom row of chips with "+N", the list menu and the context menu of a space.
 
-use berilo_core::{Profile, SpaceId, TabState};
+use berilo_core::{Profile, SpaceId};
 use celestina_app::{
     controls::{icon_button, Label},
-    Key, MenuIcon, MenuItem, MenuItemKind, ViewCx,
+    Key, MenuItem, MenuItemKind, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_ui::{view, View};
+use celestina_ui::{view, ButtonMask, PointerSpec, View};
 
 use super::{
-    centred, glyph, k_add_space, k_chip, k_header, k_new_space_row, k_overflow, k_popover, k_row,
-    k_row_edit, k_row_sleep, k_settings, k_sleep_space, line, tabs::known_icon, tabs::row_spec,
-    text_style, MenuAction, Ui, BOTTOM_ROW, POPOVER_PAD, POPOVER_RADIUS, POPOVER_ROW,
-    POPOVER_WIDTH, SPACE_CHIP, SPACE_HEADER,
+    centred, glyph, k_add_space, k_chip, k_header, k_overflow, k_settings, k_sleep_space, line,
+    list,
+    tabs::{item, known_icon, row_spec, Menu},
+    text_style, Held, MenuAction, Ui, BOTTOM_ROW, SPACE_CHIP, SPACE_HEADER,
 };
 use crate::copy;
 
@@ -28,14 +28,12 @@ pub fn header(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         .map_or((String::new(), "folder"), |s| {
             (s.name.clone(), space_icon(&s.icon))
         });
-    let who = centred(view::row(k_header()))
+    let who = centred(view::row(Key::named("space-header-plate")))
         .grow()
         .height(SPACE_HEADER)
         .radius(10.0)
         .padding_xy(8.0, 0.0)
         .gap(8.0)
-        .interactive()
-        .focusable()
         .child(glyph(Key::named("space-icon"), icon, 18.0, Role::TextLo))
         .child(line(
             Key::named("space-name"),
@@ -53,7 +51,12 @@ pub fn header(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         ));
     centred(view::row(Key::named("space-header-row")))
         .height(SPACE_HEADER)
-        .child(who)
+        .child(
+            view::pointer_area(k_header(), header_spec())
+                .grow()
+                .height(SPACE_HEADER)
+                .child(who),
+        )
         .child(
             icon_button(
                 k_sleep_space(),
@@ -64,6 +67,16 @@ pub fn header(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             )
             .size(SPACE_HEADER, SPACE_HEADER),
         )
+}
+
+/// The header and the rail's space tile: left opens the list, right the
+/// space's menu; Enter opens the list.
+pub(super) fn header_spec() -> PointerSpec {
+    PointerSpec {
+        buttons: ButtonMask::LEFT | ButtonMask::RIGHT,
+        focusable: true,
+        ..PointerSpec::default()
+    }
 }
 
 fn chip(ui: &Ui, profile: &Profile, id: SpaceId) -> Option<View> {
@@ -103,11 +116,26 @@ pub fn bottom_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let mut row = centred(view::row(Key::named("bottom-row")))
         .height(BOTTOM_ROW)
         .gap(super::CHIP_GAP);
-    for id in ui.shown_chips(profile) {
+    // Their own row: the dragged chip is placed from its left edge.
+    let mut chips = view::row(Key::named("chips")).gap(super::CHIP_GAP);
+    chips.style.position = taffy::Position::Relative;
+    let mut dragged = None;
+    for (i, id) in ui.shown_chips(profile).into_iter().enumerate() {
+        let held = Held::Chip(id);
+        let lift = list::lifted(ui, held, i, cx);
         if let Some(c) = chip(ui, profile, id) {
-            row = row.child(c);
+            let by = list::gap_shift(ui, held, i, cx);
+            chips = chips.child(list::displaced(c, (by, 0.0), lift.is_some()));
+        }
+        dragged = dragged.or(lift.map(|at| (id, at)));
+    }
+    if let Some((id, at)) = dragged {
+        if let Some(body) = chip(ui, profile, id).and_then(|mut c| c.children.pop()) {
+            let size = (Some(SPACE_CHIP), SPACE_CHIP);
+            chips = chips.child(list::floating(Held::Chip(id), (at, 0.0), size, body));
         }
     }
+    row = row.child(chips);
     row = if hidden > 0 {
         row.child(overflow_chip(hidden, cx))
     } else {
@@ -149,125 +177,47 @@ pub fn overflow_chip(hidden: usize, cx: &ViewCx<'_>) -> View {
     ))
 }
 
-/// The full list: name, tabs and how many sleep, the actions on the row under
-/// the pointer, and "Nuevo espacio".
-pub fn list_popover(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, at: (f32, f32)) -> View {
-    let mut card = super::floating_card(view::col(k_popover()))
-        .radius(POPOVER_RADIUS)
-        .padding(POPOVER_PAD)
-        .width(POPOVER_WIDTH)
-        .fades_in()
-        .absolute(at.0, at.1);
+/// The list behind the header and "+N": every space to switch to, a new one,
+/// and the dialog of any of them.
+pub fn list_menu(ui: &Ui, profile: &Profile) -> Menu {
+    let mut menu = Menu::new();
     for space in &profile.spaces {
-        let asleep = space
-            .tabs
+        let mut row = item(&space.name, space_icon(&space.icon));
+        row.kind = MenuItemKind::Choice {
+            current: space.id == ui.space,
+        };
+        menu.push(row, MenuAction::SwitchSpace(space.id));
+    }
+    menu.inert(MenuItem::separator());
+    let mut new = item(copy::NEW_SPACE, "plus");
+    new.key = Some("Ctrl+Alt+N".to_owned());
+    menu.push(new, MenuAction::NewSpace);
+    menu.inert(MenuItem::separator());
+    menu.submenu(
+        item(copy::SPACE_EDIT_ANY, "pencil"),
+        profile
+            .spaces
             .iter()
-            .filter(|t| t.state == TabState::Sleeping)
-            .count();
-        let current = space.id == ui.space;
-        let hovered = ui.hover == Some(k_row(space.id));
-        let mut row = centred(view::row(k_row(space.id)))
-            .height(POPOVER_ROW)
-            .radius(10.0)
-            .padding_xy(10.0, 0.0)
-            .gap(10.0)
-            .interactive()
-            .focusable()
-            .child(glyph(
-                Key::named("row-icon"),
-                space_icon(&space.icon),
-                20.0,
-                Role::TextHi,
-            ))
-            .child(
-                view::col(Key::named("row-text"))
-                    .grow()
-                    .child(line(
-                        Key::named("row-name"),
-                        &space.name,
-                        170.0,
-                        cx.theme.type_scale.row_secondary,
-                        Weight::Regular,
-                        Role::TextHi,
-                    ))
-                    .child(line(
-                        Key::named("row-sub"),
-                        &copy::space_summary(space.tabs.len(), asleep),
-                        170.0,
-                        cx.theme.type_scale.caption,
-                        Weight::Regular,
-                        Role::TextFaint,
-                    )),
-            );
-        if hovered {
-            row = row
-                .child(icon_button(
-                    k_row_edit(space.id),
-                    "pencil",
-                    Label::new(copy::SPACE_EDIT),
-                    true,
-                    cx,
-                ))
-                .child(icon_button(
-                    k_row_sleep(space.id),
-                    "moon",
-                    Label::new(copy::SPACE_SLEEP),
-                    true,
-                    cx,
-                ));
-        } else if current {
-            row = row.child(glyph(Key::named("row-check"), "check", 16.0, Role::Accent));
-        }
-        card = card.child(row);
-    }
-    card.child(
-        centred(view::row(k_new_space_row()))
-            .height(POPOVER_ROW)
-            .radius(10.0)
-            .padding_xy(10.0, 0.0)
-            .gap(10.0)
-            .interactive()
-            .focusable()
-            .child(glyph(Key::named("new-icon"), "plus", 20.0, Role::TextHi))
-            .child(view::text(
-                Key::named("new-text"),
-                copy::NEW_SPACE,
-                text_style(
-                    cx.theme.type_scale.row_secondary,
-                    Weight::Regular,
-                    Role::TextHi,
-                ),
-            )),
-    )
-}
-
-fn entry(label: &str, icon: &'static str, kind: MenuItemKind) -> MenuItem {
-    MenuItem {
-        label: label.to_owned(),
-        kind,
-        icon: Some(MenuIcon::Semantic(icon)),
-        ..MenuItem::default()
-    }
-}
-
-/// The menu of a space chip: sleep, edit, delete.
-pub fn space_menu(profile: &Profile, id: SpaceId) -> (Vec<MenuItem>, Vec<Option<MenuAction>>) {
-    let mut delete = entry(
-        copy::MENU_DELETE_SPACE,
-        "user-trash",
-        MenuItemKind::Destructive,
+            .map(|s| {
+                (
+                    item(&s.name, space_icon(&s.icon)),
+                    MenuAction::EditSpace(s.id),
+                )
+            })
+            .collect(),
     );
+    menu
+}
+
+/// The menu of one space: edit, sleep, delete.
+pub fn space_menu(profile: &Profile, id: SpaceId) -> Menu {
+    let mut menu = Menu::new();
+    menu.push(item(copy::SPACE_EDIT, "pencil"), MenuAction::EditSpace(id));
+    menu.push(item(copy::SPACE_SLEEP, "moon"), MenuAction::SleepSpace(id));
+    menu.inert(MenuItem::separator());
+    let mut delete = item(copy::MENU_DELETE_SPACE, "user-trash");
+    delete.kind = MenuItemKind::Destructive;
     delete.enabled = profile.spaces.len() > 1;
-    (
-        vec![
-            entry(copy::SPACE_SLEEP, "moon", MenuItemKind::Action),
-            entry(copy::SPACE_EDIT, "pencil", MenuItemKind::Action),
-            delete,
-        ],
-        vec![
-            Some(MenuAction::SleepSpace(id)),
-            Some(MenuAction::EditSpace(id)),
-            Some(MenuAction::DeleteSpace(id)),
-        ],
-    )
+    menu.push(delete, MenuAction::DeleteSpace(id));
+    menu
 }

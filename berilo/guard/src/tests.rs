@@ -210,7 +210,7 @@ fn shield_toggle_persists() -> Result<(), Box<dyn std::error::Error>> {
         ..Loaded::default()
     };
     guard.loaded(loaded, now);
-    let blocker = Arc::new(Blocker::new(Arc::new(crate::blocker::Lists::empty())));
+    let blocker = Arc::new(Blocker::new(Arc::new(berilo_blocker::Lists::empty())));
     guard.set_blocker(Arc::clone(&blocker));
     at(&mut guard, A, "https://www.example.com/page", now);
     let tasks = guard.set_blocking_off(A, true);
@@ -224,11 +224,11 @@ fn shield_toggle_persists() -> Result<(), Box<dyn std::error::Error>> {
     // What the worker writes comes back on the next start.
     let dir = std::env::temp_dir().join(format!("berilo-guard-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
-    crate::shield::save(&dir.join(SHIELD_FILE), &expected)?;
+    berilo_page::shield::save(&dir.join(SHIELD_FILE), &expected)?;
     let back = Loaded::read(&dir);
     assert_eq!(back.shield, Some(expected));
     let mut next = Guard::new(now);
-    let fresh = Arc::new(Blocker::new(Arc::new(crate::blocker::Lists::empty())));
+    let fresh = Arc::new(Blocker::new(Arc::new(berilo_blocker::Lists::empty())));
     next.set_blocker(Arc::clone(&fresh));
     next.loaded(back, now);
     assert!(fresh.site_off(&Url::parse("https://example.com/")?));
@@ -299,13 +299,6 @@ fn download_folder_rules() {
     }
 }
 
-#[test]
-fn bytes_use_a_decimal_comma() {
-    assert_eq!(crate::copy::bytes(1_200_000_000), "1,2 GB");
-    assert_eq!(crate::copy::bytes(744_000_000), "744 MB");
-    assert_eq!(crate::copy::bytes(212_000), "212 KB");
-}
-
 /// Chromium's certificate pass covers the whole profile: a second tab on the
 /// host never asks, so its error comes from the engine's commit report, and
 /// the vault refuses there too (threat model 5.4).
@@ -330,7 +323,7 @@ fn vault_refuses_on_cert_exception() -> Result<(), Box<dyn std::error::Error>> {
         now,
     );
     let target = guard.fill_target(B, false).ok_or("no fill target")?;
-    assert_eq!(crate::vault::fill::check(&target), Ok(()));
+    assert_eq!(berilo_vault_io::fill::check(&target), Ok(()));
     guard.on_event(
         &EngineEvent::CertState {
             view: B,
@@ -341,8 +334,8 @@ fn vault_refuses_on_cert_exception() -> Result<(), Box<dyn std::error::Error>> {
     assert!(guard.on_cert_exception(B));
     let target = guard.fill_target(B, false).ok_or("no fill target")?;
     assert_eq!(
-        crate::vault::fill::check(&target),
-        Err(crate::vault::fill::Refusal::CertException)
+        berilo_vault_io::fill::check(&target),
+        Err(berilo_vault_io::fill::Refusal::CertException)
     );
     guard.on_event(
         &EngineEvent::CertState {
@@ -358,11 +351,11 @@ fn vault_refuses_on_cert_exception() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn config_carries_cosmetics_unless_shield_off() -> Result<(), Box<dyn std::error::Error>> {
     let (mut guard, now) = guard();
-    let rules = crate::blocker::lists::prepare(
+    let rules = berilo_blocker::lists::prepare(
         b"##.ad-banner\nforum.example##div.post:has-text(Sponsored)\n",
         0,
     )?;
-    let blocker = Arc::new(Blocker::new(Arc::new(crate::blocker::Lists::build(
+    let blocker = Arc::new(Blocker::new(Arc::new(berilo_blocker::Lists::build(
         &rules,
         &[],
     ))));

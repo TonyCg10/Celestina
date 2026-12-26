@@ -14,7 +14,7 @@ pub use berilo_page::clipboard;
 pub mod copy;
 pub use berilo_dark as dark;
 pub use berilo_downloads as downloads;
-pub mod guard;
+pub use berilo_guard as guard;
 pub mod host;
 pub mod instance;
 pub mod notify;

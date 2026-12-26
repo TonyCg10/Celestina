@@ -28,8 +28,7 @@ pub enum DarkError {
 /// Layer 2: `Some(true)` forces Chromium's auto dark mode, `None` leaves it
 /// cleared. `page_has_dark` is whether the page answers `prefers-color-scheme:
 /// dark` itself; `None` means unknown, and then nothing is forced so a page
-/// with its own dark theme is not darkened twice. Engine side, learning it
-/// needs a DevTools call that evaluates `matchMedia` (not in `CdpCall` yet).
+/// with its own dark theme is not darkened twice. The page bridge measures it.
 pub fn needs_auto_dark(page_has_dark: Option<bool>) -> Option<bool> {
     match page_has_dark {
         Some(false) => Some(true),
@@ -105,7 +104,11 @@ impl Dark {
         view: ViewId,
         has_dark: Option<bool>,
     ) -> Vec<(ViewId, CdpCall)> {
-        self.views.entry(view).or_default().page_has_dark = has_dark;
+        let state = self.views.entry(view).or_default();
+        if state.page_has_dark == has_dark {
+            return Vec::new();
+        }
+        state.page_has_dark = has_dark;
         self.apply(view)
     }
 

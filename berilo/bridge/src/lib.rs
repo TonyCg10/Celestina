@@ -31,6 +31,11 @@ pub enum Outcome {
         view: ViewId,
         form: Option<FormKind>,
     },
+    /// The page is dark by itself, or not (it only picks auto dark).
+    Theme {
+        view: ViewId,
+        dark: bool,
+    },
     /// Publish to the system selection (6.3).
     Copy {
         view: ViewId,
@@ -168,6 +173,8 @@ impl Bridge {
                 }
                 Outcome::Nothing
             }
+            BridgeMessage::Theme { dark } if frame.main => Outcome::Theme { view, dark },
+            BridgeMessage::Theme { .. } => Outcome::Nothing,
             BridgeMessage::Copy { text, html, png } => {
                 let fresh = state
                     .input_at

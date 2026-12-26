@@ -9,8 +9,8 @@ use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
 use super::{
-    address::k_suggestion, centred, display_host, glyph, line, text_style, POPOVER_PAD,
-    POPOVER_RADIUS,
+    address::k_suggestion, centred, display_host, floating_card, glyph, line, text_style,
+    POPOVER_PAD,
 };
 use crate::copy;
 
@@ -214,6 +214,10 @@ pub fn suggest(
     out
 }
 
+pub fn k_card() -> Key {
+    Key::named("suggestions")
+}
+
 /// The card under the address bar: the rows and the hint line.
 pub fn card(
     items: &[Suggestion],
@@ -222,8 +226,7 @@ pub fn card(
     width: f32,
     cx: &ViewCx<'_>,
 ) -> View {
-    let mut card = super::floating_card(view::col(Key::named("suggestions")))
-        .radius(POPOVER_RADIUS)
+    let mut card = floating_card(view::col(k_card()), cx)
         .padding(POPOVER_PAD)
         .width(width)
         .fades_in()

@@ -1,22 +1,16 @@
-//! The whole window: sidebar (or the compact overlay), the page plate with the profile's line, popovers, the undo notice and the dialog.
+//! The whole window: sidebar (or the compact overlay), the page plate with the profile's line, panels and the dialog.
 
 use berilo_core::{Profile, SidebarMode};
 use std::time::Duration;
 
-use celestina_app::{
-    controls::{button, icon_button, ButtonKind, Label},
-    Glide, Key, ViewCx,
-};
-use celestina_paint::{Role, Weight};
+use celestina_app::{Glide, Key, ViewCx};
+use celestina_paint::Role;
 use celestina_ui::{view, DrawPart, DrawShape, View};
 
 use super::{
-    address, centred, compact, k_notice, k_notice_close, k_undo, line, profile_ink, profile_menu,
-    rail, resize,
-    sidebar::{popover_origin, sidebar},
-    space_dialog, spaces, suggestions, Popover, Ui, COMPACT_IN, PROFILE_LINE,
+    address, compact, profile_ink, rail, resize, sidebar::sidebar, space_dialog, suggestions, Ui,
+    COMPACT_IN, PROFILE_LINE,
 };
-use crate::copy;
 
 /// Gap around the page plate (preview); token candidate.
 pub const PAGE_INSET: f32 = 8.0;
@@ -127,24 +121,6 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     if ui.mode == SidebarMode::Rail && ui.address.editing && !ui.address.in_page {
         root = root.child(rail::floating_address(ui, profile, cx));
     }
-    match ui.popover {
-        Some(Popover::Spaces) => {
-            root = root.child(spaces::list_popover(
-                ui,
-                profile,
-                cx,
-                popover_origin(ui, profile, true, cx.size.1),
-            ));
-        }
-        Some(Popover::Profiles) => {
-            root = root.child(profile_menu::picker(
-                ui,
-                cx,
-                popover_origin(ui, profile, false, cx.size.1),
-            ));
-        }
-        None => {}
-    }
     if ui.suggestions_open() {
         let (origin, width) = if ui.address.in_page {
             super::home::card_at(ui, cx.size.0)
@@ -165,31 +141,6 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     if let Some(sheet) = super::sheets::overlay(ui, cx) {
         root = root.child(sheet);
     }
-    if let (Some(text), None) = (ui.notice(), &ui.slept) {
-        root = root.child(notice_card(
-            k_notice(),
-            k_notice_close(),
-            "check",
-            text,
-            None,
-            0.0,
-            cx,
-        ));
-    }
-    if let Some(slept) = &ui.slept {
-        root = root.child(notice_card(
-            k_notice(),
-            k_notice_close(),
-            "moon",
-            &copy::slept_notice(slept.tabs.len()),
-            Some(k_undo()),
-            0.0,
-            cx,
-        ));
-    }
-    if let Some(notice) = super::home::notice(ui, cx) {
-        root = root.child(notice);
-    }
     if ui.safety.dim {
         // Over everything, sidebar included: a page cannot draw here.
         root = root.child(
@@ -202,63 +153,6 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     }
     root
 }
-
-/// A notice's gap to the window's lower right corner, and the rise of the
-/// home notice over the sleep notice when both show.
-pub const NOTICE_MARGIN: f32 = 20.0;
-pub const NOTICE_LIFT: f32 = 56.0;
-
-/// A notice at the lower right, `lift` above its place, on the window's
-/// glass: a press anywhere on it or on its close button sends it away, and
-/// `undo`, when given, adds the undo button.
-pub fn notice_card(
-    key: Key,
-    close: Key,
-    icon: &'static str,
-    text: &str,
-    undo: Option<Key>,
-    lift: f32,
-    cx: &ViewCx<'_>,
-) -> View {
-    let mut card = super::floating_card(centred(view::row(key)))
-        .radius(NOTICE_HEIGHT / 2.0)
-        .height(NOTICE_HEIGHT)
-        .gap(10.0)
-        .interactive()
-        .fades_in()
-        .child(super::glyph(
-            Key::named("notice-icon"),
-            icon,
-            18.0,
-            Role::TextHi,
-        ))
-        .child(line(
-            Key::named("notice-text"),
-            text,
-            320.0,
-            cx.theme.type_scale.row_secondary,
-            Weight::Regular,
-            Role::TextHi,
-        ));
-    if let Some(undo) = undo {
-        card = card.child(button(undo, copy::UNDO, ButtonKind::Normal, true, cx));
-    }
-    card = card.child(
-        icon_button(close, "x", Label::new(copy::NOTICE_CLOSE), true, cx)
-            .size(NOTICE_CLOSE, NOTICE_CLOSE)
-            .radius(NOTICE_CLOSE / 2.0),
-    );
-    card.style.padding.left = taffy::LengthPercentage::length(16.0);
-    card.style.padding.right = taffy::LengthPercentage::length(8.0);
-    card.style.position = taffy::Position::Absolute;
-    card.style.inset.right = taffy::LengthPercentageAuto::length(NOTICE_MARGIN);
-    card.style.inset.bottom = taffy::LengthPercentageAuto::length(NOTICE_MARGIN + lift);
-    card
-}
-
-/// The notice capsule's height and its close button's side (preview).
-const NOTICE_HEIGHT: f32 = 48.0;
-const NOTICE_CLOSE: f32 = 32.0;
 
 /// The dialog to show over the window, if one is open.
 pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
