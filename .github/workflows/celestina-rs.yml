@@ -32,10 +32,13 @@ jobs:
 
       # `fluorita-engine` links system libmpv and `malaquita-core` system libalpm.
       # Both use pregenerated bindings, so bindgen and clang are not required.
+      # `libalpm-dev` does not depend on the libraries its `libalpm.pc` requires,
+      # and pkg-config fails without them: the second line installs those.
       - name: Install libmpv and libalpm
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libmpv-dev libalpm-dev
+          sudo apt-get install -y --no-install-recommends libmpv-dev libalpm-dev \
+            libarchive-dev libcurl4-openssl-dev libgpgme-dev libseccomp-dev libssl-dev
 
       # rustup reads celestina-rs/rust-toolchain.toml.
       - name: Install pinned toolchain
