@@ -219,7 +219,13 @@ remains historical and remediation is planned as a new unit.
   piece pulses; the step shows when the network sheet closes. (7) The code
   shows in the sheet, not in Cuprita's window. (8) The step goes at 50 s and
   nothing is written, also not in `~/.cache/obexd`
-- **Result:** not run
+- **Result:** partial, 2026-12-26, with the S25 Ultra and blueman stopped. The
+  author said `"todo funciona"` after being given (1), (2), (3) and the phone's
+  cancel of (4). Read on the system afterwards: the phone paired, bonded and
+  connected, no blueman process, `~/.cache/obexd` and `~/Descargas` empty.
+  Not recorded as run: `"Cancelar"` in the sheet of (4), (5), (6), (7) and (8);
+  the row stays pending for them. The shell was not restarted after blueman
+  stopped: it already held obexd's agent
 - **Evidence:** [BT-1](docs/evidence/2026-12-25-bt-1.md)
 
 ## Closed results
