@@ -183,6 +183,14 @@ impl Look<'_> {
             .or_else(|| self.marks.left(window).cloned())
     }
 
+    /// What a picture's badge is made of: for a gap, the gap's own mark.
+    fn marked(&self, key: Key) -> Option<Mark> {
+        match key {
+            Key::Gap(window) => Some(self.gap(window)),
+            Key::Window(window) => self.window(window),
+        }
+    }
+
     /// A box's mark: never nothing.
     fn boxed(&self, window: u64) -> Mark {
         self.window(window)
@@ -209,12 +217,16 @@ impl Look<'_> {
                     id,
                     pad: BAKE_BORDER as f32 * thumb.rect.w / width as f32,
                     shadow: self.shadow(thumb, painter),
-                    badge: match self.window(window) {
+                    badge: match self.marked(thumb.key) {
                         Some(Mark::Icon(name)) => Some(name),
                         _ => None,
                     },
                 },
-                _ => Art::Box(self.boxed(window)),
+                // A gap whose picture cannot be drawn stays a gap.
+                _ => match thumb.key {
+                    Key::Gap(_) => Art::Gap(self.gap(window)),
+                    Key::Window(_) => Art::Box(self.boxed(window)),
+                },
             },
         }
     }
@@ -231,8 +243,7 @@ impl Look<'_> {
 }
 
 /// Paints `picture`: the notches, then the
-/// thumbnails from top to bottom. The band is the compositor's: nothing is
-/// painted for it, with or without its blur.
+/// thumbnails from top to bottom.
 pub(super) fn paint(painter: &mut Painter, picture: &Picture, look: &mut Look<'_>) {
     let ink = look.ink;
     if picture.scale_alpha > 0.0 {

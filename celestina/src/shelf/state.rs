@@ -97,6 +97,11 @@ pub struct Incoming {
     pub icon: Option<String>,
     /// Whether a release now would minimize it.
     pub in_zone: bool,
+    /// Whether its picture has arrived.
+    pub pictured: bool,
+    /// Whether it comes from a drag: only then, in the zone, does the gap show the picture. The
+    /// bind's window is still travelling to its gap.
+    pub dragged: bool,
 }
 
 /// What an input asks of the shelf's owner.
@@ -277,6 +282,22 @@ impl Track {
     }
 }
 
+/// The smallest rectangle that holds both.
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect {
+        x,
+        y,
+        w: (a.x + a.w).max(b.x + b.w) - x,
+        h: (a.y + a.h).max(b.y + b.h) - y,
+    }
+}
+
+/// Whether two rectangles share an area above zero.
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
 /// The gap kept for a window on its way into the list.
 #[derive(Clone, Debug, PartialEq)]
 struct Landing {
@@ -293,8 +314,8 @@ struct Landing {
 #[derive(Debug, PartialEq)]
 struct Targets {
     mode: Mode,
-    /// Whether the column shows over a covered strip, on the band.
-    band: bool,
+    /// Whether a menu keeps the pointer away: the input region follows.
+    muted: bool,
     incoming: Option<Incoming>,
     hovered: Option<u64>,
     pressed: Option<u64>,
@@ -331,9 +352,13 @@ pub struct Shelf {
     hovered: Option<u64>,
     /// The window whose thumbnail a left press armed.
     pressed: Option<u64>,
-    /// Whether a menu of the bar is open on this output: the shelf yields
-    /// it, so neither the column nor the scale shows and no pointer is taken.
-    menu: bool,
+    /// Where the open menus of the bar end on this output, while there is one: no thumbnail
+    /// takes the pointer then.
+    menu: Option<Vec<Rect>>,
+    /// Whether one of those rects lies over the column, which then leaves.
+    over: bool,
+    /// The union of the windows' places: where the column is, or where it would come back.
+    area: Option<Rect>,
     /// The windows a click restored and the list still holds: they are not
     /// drawn until the list drops them, or until then when it never does.
     restored: Vec<(u64, Instant)>,
@@ -371,7 +396,9 @@ impl Shelf {
             pointer: None,
             hovered: None,
             pressed: None,
-            menu: false,
+            menu: None,
+            over: false,
+            area: None,
             restored: Vec::new(),
             scroll: 0,
             wheel_rest: 0,
@@ -387,31 +414,31 @@ impl Shelf {
         }
     }
 
-    /// A shelf made while a menu of the bar is `open` on its output: it
-    /// yields from its first frame. Nothing shows yet, so nothing moves.
+    /// A shelf made while menus of the bar are open on its output, where
+    /// `menu` says. Nothing is listed yet, so nothing moves.
     #[must_use]
-    pub fn with_menu(mut self, open: bool) -> Shelf {
-        self.menu = open;
+    pub fn with_menu(mut self, menu: Option<&[Rect]>) -> Shelf {
+        self.menu = menu.map(<[Rect]>::to_vec);
         self
     }
 
-    /// A menu of the bar opened on this output (`true`) or the last one
-    /// closed. True when something shown changed. While one is open the
-    /// column and the notches leave as in any hide and no thumbnail takes the
-    /// pointer; a peek ends, and the pointer sample, the hover and the press
-    /// are forgotten. A move, a landing and its hold go on underneath with
-    /// their gap and their times, and the shelf is what they and the strip
-    /// say once the menu closes.
+    /// Where the open menus of the bar end on this output changed: `None`
+    /// once the last one closed. True when something shown, or whether the
+    /// pointer is taken, changed. Under any menu no thumbnail takes the
+    /// pointer: a peek ends and the pointer sample, the hover and the press
+    /// are forgotten. Only a menu that lies over the column hides it and the
+    /// notches, as in any hide. A move, a landing and its hold go on
+    /// underneath with their gap and their times.
     pub fn set_menu(
         &mut self,
-        open: bool,
+        menu: Option<&[Rect]>,
         list: &[Listed],
         now: Instant,
         reduced: Reduced,
     ) -> bool {
         self.change(list, now, reduced, |shelf, _| {
-            shelf.menu = open;
-            if open {
+            shelf.menu = menu.map(<[Rect]>::to_vec);
+            if shelf.menu.is_some() {
                 shelf.peek = false;
                 shelf.pointer = None;
                 shelf.hovered = None;
@@ -420,10 +447,53 @@ impl Shelf {
         })
     }
 
-    /// Whether the shelf yields its output to a menu of the bar.
+    /// The menus [`Shelf::set_menu`] last heard.
+    #[must_use]
+    pub fn menu(&self) -> Option<&[Rect]> {
+        self.menu.as_deref()
+    }
+
+    /// Whether a menu of the bar lies over the column, which has left for it.
     #[must_use]
     pub fn yields(&self) -> bool {
-        self.menu
+        self.over
+    }
+
+    /// Whether a menu of the bar is open on the output: the pointer is not
+    /// the shelf's.
+    #[must_use]
+    pub fn muted(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// The union of the flat rectangles, where they are going, of the windows'
+    /// thumbnails, shown or not; the gap is not one. `None` with no window.
+    /// Hidden, it is where the column would come back: with the wheel's place
+    /// forgotten.
+    #[must_use]
+    pub fn area(&self) -> Option<Rect> {
+        self.area
+    }
+
+    fn windows_area(&self, list: &[Listed], scroll: usize) -> Option<Rect> {
+        layout::slots(&self.entries(list), scroll, self.output, self.bar_top)
+            .iter()
+            .filter(|slot| matches!(slot.key, Key::Window(_)))
+            .map(|slot| slot.rect)
+            .reduce(union)
+    }
+
+    /// Whether a menu lies over where `list` puts the column, a gap included.
+    /// From the layout and not the tracks: it decides what the tracks do.
+    fn under(&self, list: &[Listed]) -> bool {
+        let Some(menu) = self.menu.as_deref() else {
+            return false;
+        };
+        self.slots(list)
+            .iter()
+            .map(|slot| slot.rect)
+            .reduce(union)
+            .is_some_and(|area| menu.iter().any(|&rect| overlaps(rect, area)))
     }
 
     /// Where the bar ends: its exclusive zone.
@@ -438,6 +508,10 @@ impl Shelf {
         let before = self.targets();
         self.output = output;
         self.bar_top = bar_top;
+        let present = self.unrestored(list);
+        self.over = self.under(&present);
+        let scroll = if self.shows() { self.scroll } else { 0 };
+        self.area = self.windows_area(&present, scroll);
         for slot in self.slots(&self.unrestored(list)) {
             let staying = |track: &&mut Track| !track.leaving && track.key == slot.key;
             if let Some(track) = self.tracks.iter_mut().find(staying) {
@@ -456,6 +530,27 @@ impl Shelf {
     /// under a resting pointer.
     pub fn set_list(&mut self, list: &[Listed], now: Instant, reduced: Reduced) -> bool {
         self.change(list, now, reduced, |_, _| {})
+    }
+
+    /// The picture of `window` arrived: a gap held for it takes it and its
+    /// proportion. True when something shown changed.
+    pub fn picture_arrived(
+        &mut self,
+        window: u64,
+        proportion: (f32, f32),
+        list: &[Listed],
+        now: Instant,
+        reduced: Reduced,
+    ) -> bool {
+        self.change(list, now, reduced, |shelf, _| {
+            let landing = shelf.landing.as_mut().map(|landing| &mut landing.window);
+            for incoming in shelf.drag.iter_mut().chain(landing) {
+                if incoming.window == window {
+                    incoming.pictured = true;
+                    incoming.proportion = proportion;
+                }
+            }
+        })
     }
 
     /// The compositor says whether a window covers the strip. True when
@@ -577,7 +672,7 @@ impl Shelf {
         now: Instant,
         reduced: Reduced,
     ) -> Vec<Effect> {
-        let Some(at) = sample(ev).filter(|_| !self.menu) else {
+        let Some(at) = sample(ev).filter(|_| self.menu.is_none()) else {
             return Vec::new();
         };
         let before = self.targets();
@@ -817,9 +912,9 @@ impl Shelf {
             .or(self.landing.as_ref().map(|landing| &landing.window))
     }
 
-    /// Whether the column shows: never under a menu of the bar.
+    /// Whether the column shows: never under a menu of the bar that lies over it.
     fn shows(&self) -> bool {
-        !self.menu
+        !self.over
             && matches!(
                 self.mode(),
                 Mode::Shown | Mode::Peek | Mode::Drag | Mode::Hold
@@ -899,7 +994,11 @@ impl Shelf {
         let gap = |incoming: &Incoming| Entry {
             key: Key::Gap(incoming.window),
             proportion: incoming.proportion,
-            face: Face::Gap,
+            face: if incoming.dragged && incoming.in_zone && incoming.pictured {
+                Face::Picture
+            } else {
+                Face::Gap
+            },
         };
         let ahead = incoming.filter(|i| !list.iter().any(|w| w.id == i.window));
         let listed = list.iter().map(|w| match incoming {
@@ -925,6 +1024,7 @@ impl Shelf {
     /// the column, the scale, the hover and the press.
     fn update(&mut self, list: &[Listed], now: Instant, reduced: Reduced) {
         self.take_stock(list, now);
+        self.over = self.under(list);
         let shows = self.shows();
         // The wheel's place is forgotten by a hide; the column takes its
         // first places again as it comes back, not as it goes.
@@ -936,6 +1036,7 @@ impl Shelf {
             self.hovered = None;
             self.pressed = None;
         }
+        self.area = self.windows_area(list, if shows { self.scroll } else { 0 });
         // Out of sight, nothing travels: the column comes back in place.
         let unseen = self.fade.target() == 0.0 && self.fade.value(now) == 0.0;
         self.place(list, now, reduced);
@@ -959,7 +1060,7 @@ impl Shelf {
         let near = self
             .pointer
             .is_some_and(|(x, y)| scale::near(self.count, centre, x, y));
-        let (alpha, size) = if self.mode() == Mode::Hidden && !self.menu {
+        let (alpha, size) = if self.mode() == Mode::Hidden && !self.over {
             (1.0, if near { NEAR_SIZE } else { 1.0 })
         } else {
             (0.0, SCALE_HIDDEN)
@@ -1098,10 +1199,9 @@ impl Shelf {
     }
 
     fn targets(&self) -> Targets {
-        let shows = self.shows();
         Targets {
             mode: self.mode(),
-            band: shows && self.covered,
+            muted: self.muted(),
             incoming: self.incoming().cloned(),
             hovered: self.hovered,
             pressed: self.pressed,
@@ -1277,6 +1377,14 @@ mod tests {
         }
     }
 
+    /// A menu that lies over any column.
+    const EVERYWHERE: &[Rect] = &[Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 3000.0,
+        h: 2000.0,
+    }];
+
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { x, y, w, h }
     }
@@ -1316,6 +1424,8 @@ mod tests {
             proportion: KI,
             icon: Some("kitty".to_owned()),
             in_zone,
+            pictured: false,
+            dragged: true,
         }
     }
 
@@ -1529,8 +1639,8 @@ mod tests {
         assert_eq!(s.mode(), Mode::Hidden);
         assert_eq!(s.picture(ms(t0, 350)).scale_size, NEAR_SIZE);
         // A menu forgets the pointer: they are back to rest once it closes.
-        s.set_menu(true, &windows, t0, FULL);
-        s.set_menu(false, &windows, t0, FULL);
+        s.set_menu(Some(EVERYWHERE), &windows, t0, FULL);
+        s.set_menu(None, &windows, t0, FULL);
         assert_eq!(s.picture(ms(t0, 700)).scale_size, 1.0);
         s.pointer(&motion((30.0, 500.0)), &windows, t0, FULL);
         let effects = s.pointer(&motion(IN_SCALE), &windows, t0, FULL);
@@ -2266,6 +2376,8 @@ mod tests {
             proportion: SL,
             icon: None,
             in_zone: true,
+            pictured: false,
+            dragged: true,
         };
         assert!(s.land(other, &first, t2, FULL));
         assert_eq!(s.mode(), Mode::Hold);
@@ -2659,7 +2771,7 @@ mod tests {
         let gone = ms(t1, 1000);
         // Shown: the column leaves with its hide motion.
         let (mut s, windows) = shown(3, t0);
-        assert!(s.set_menu(true, &windows, t1, FULL));
+        assert!(s.set_menu(Some(EVERYWHERE), &windows, t1, FULL));
         assert!(s.yields());
         assert_eq!(s.mode(), Mode::Shown, "the state underneath stays");
         assert!(s.hit_rects().is_empty(), "no thumbnail takes the pointer");
@@ -2673,11 +2785,11 @@ mod tests {
         assert_eq!(s.due(gone), None);
         assert!(!s.tick(&windows, gone, FULL));
         // The same menu again changes nothing.
-        assert!(!s.set_menu(true, &windows, gone, FULL));
+        assert!(!s.set_menu(Some(EVERYWHERE), &windows, gone, FULL));
 
         // Reduced motion: the slide at once, the fade as ever.
         let (mut s, windows) = shown(3, t0);
-        assert!(s.set_menu(true, &windows, t1, Reduced::Spatial));
+        assert!(s.set_menu(Some(EVERYWHERE), &windows, t1, Reduced::Spatial));
         let first = s.picture(ms(t1, 1));
         assert_eq!(first.slide, SLIDE);
         assert!(between(first.fade, 0.0, 1.0), "{}", first.fade);
@@ -2685,7 +2797,7 @@ mod tests {
         // Hidden: the scale fades out.
         let (mut s, windows) = hidden(3, t0);
         assert_eq!(s.picture(t1).scale_alpha, 1.0);
-        assert!(s.set_menu(true, &windows, t1, FULL));
+        assert!(s.set_menu(Some(EVERYWHERE), &windows, t1, FULL));
         assert_eq!(s.mode(), Mode::Hidden);
         let fading = s.picture(ms(t1, 50)).scale_alpha;
         assert!(between(fading, 0.0, 1.0), "{fading}");
@@ -2693,7 +2805,7 @@ mod tests {
 
         // Peek: it ends, and nothing stands for it.
         let (mut s, windows) = peeking(3, t0);
-        assert!(s.set_menu(true, &windows, t1, FULL));
+        assert!(s.set_menu(Some(EVERYWHERE), &windows, t1, FULL));
         assert_eq!(s.mode(), Mode::Hidden);
         assert!(s.hit_rects().is_empty());
         assert!(s.picture(gone).is_empty());
@@ -2701,7 +2813,7 @@ mod tests {
         // Drag: the move goes on underneath, unseen.
         let (mut s, windows) = hidden(3, t0);
         s.set_drag(Some(incoming(KITTY, true)), &windows, t0, FULL);
-        assert!(s.set_menu(true, &windows, t1, FULL));
+        assert!(s.set_menu(Some(EVERYWHERE), &windows, t1, FULL));
         assert_eq!(s.mode(), Mode::Drag);
         assert!(s.hit_rects().is_empty());
         assert!(s.picture(gone).is_empty());
@@ -2709,23 +2821,24 @@ mod tests {
         // Hold: the landing too.
         let (mut s, windows) = hidden(3, t0);
         s.land(incoming(KITTY, true), &windows, t1, FULL);
-        assert!(s.set_menu(true, &windows, ms(t1, 400), FULL));
+        assert!(s.set_menu(Some(EVERYWHERE), &windows, ms(t1, 400), FULL));
         assert_eq!(s.mode(), Mode::Hold);
         assert!(s.hit_rects().is_empty());
         assert!(s.picture(ms(t1, 1100)).is_empty());
 
         // Nothing: nothing to take, nothing to draw.
         let mut s = Shelf::new(OUTPUT, BAR);
-        assert!(!s.set_menu(true, &[], t0, FULL));
-        assert!(s.yields());
+        assert!(s.set_menu(Some(EVERYWHERE), &[], t0, FULL), "no pointer");
+        assert!(!s.yields());
         assert!(s.picture(t0).is_empty());
-        // A shelf made under a menu yields before it lists anything.
-        let mut s = Shelf::new(OUTPUT, BAR).with_menu(true);
-        assert!(s.yields());
+        // A shelf made under a menu yields from its first list.
+        let mut s = Shelf::new(OUTPUT, BAR).with_menu(Some(EVERYWHERE));
+        assert!(s.muted() && !s.yields());
         s.set_list(&list(3), t0, FULL);
+        assert!(s.yields());
         s.set_covered(false, &list(3), t0, FULL);
         assert!(s.picture(t1).is_empty());
-        assert!(!Shelf::new(OUTPUT, BAR).with_menu(false).yields());
+        assert!(!Shelf::new(OUTPUT, BAR).with_menu(None).yields());
     }
 
     #[test]
@@ -2733,7 +2846,7 @@ mod tests {
         let t0 = Instant::now();
         let t1 = ms(t0, 1000);
         let (mut s, windows) = peeking(3, t0);
-        s.set_menu(true, &windows, t1, FULL);
+        s.set_menu(Some(EVERYWHERE), &windows, t1, FULL);
         assert_eq!(s.mode(), Mode::Hidden);
         // Events that were on their way before the empty region applied.
         let late = [
@@ -2763,7 +2876,7 @@ mod tests {
         assert_eq!(s.mode(), Mode::Hidden);
         // The menu closes: no peek comes back by itself, the pointer opens one.
         let t2 = t1 + HOLD;
-        s.set_menu(false, &windows, t2, FULL);
+        s.set_menu(None, &windows, t2, FULL);
         assert_eq!(s.mode(), Mode::Hidden);
         s.pointer(&motion(IN_SCALE), &windows, t2, FULL);
         assert_eq!(s.mode(), Mode::Peek);
@@ -2773,11 +2886,11 @@ mod tests {
         let first = middle(laid(&windows, 0)[0]);
         s.pointer(&motion(first), &windows, t1, FULL);
         s.pointer(&press(first, BTN_LEFT), &windows, t1, FULL);
-        s.set_menu(true, &windows, t1, FULL);
+        s.set_menu(Some(EVERYWHERE), &windows, t1, FULL);
         let effects = s.pointer(&release(first, BTN_LEFT), &windows, t1, FULL);
         assert!(effects.is_empty(), "{effects:?}");
         // The hover and the press are forgotten: closed, nothing is veiled.
-        s.set_menu(false, &windows, t1, FULL);
+        s.set_menu(None, &windows, t1, FULL);
         let back = s.picture(ms(t1, 1000));
         assert_eq!(back.thumbs.len(), 3);
         assert!(back.thumbs.iter().all(|t| (t.veil, t.size) == (0.0, 1.0)));
@@ -2791,8 +2904,8 @@ mod tests {
         let settled = ms(t2, 1000);
         // A free strip: the column.
         let (mut s, windows) = shown(3, t0);
-        s.set_menu(true, &windows, t1, FULL);
-        assert!(s.set_menu(false, &windows, t2, FULL));
+        s.set_menu(Some(EVERYWHERE), &windows, t1, FULL);
+        assert!(s.set_menu(None, &windows, t2, FULL));
         assert!(!s.yields());
         let coming = s.picture(ms(t2, 50));
         assert!(between(coming.fade, 0.0, 1.0), "{}", coming.fade);
@@ -2803,26 +2916,26 @@ mod tests {
 
         // A covered strip: the scale.
         let (mut s, windows) = hidden(3, t0);
-        s.set_menu(true, &windows, t1, FULL);
-        assert!(s.set_menu(false, &windows, t2, FULL));
+        s.set_menu(Some(EVERYWHERE), &windows, t1, FULL);
+        assert!(s.set_menu(None, &windows, t2, FULL));
         let p = s.picture(settled);
         assert_eq!((p.fade, p.scale_alpha, p.scale_size), (0.0, 1.0, 1.0));
 
         // A strip that changed under the menu: what it is now.
         let (mut s, windows) = shown(3, t0);
-        s.set_menu(true, &windows, t1, FULL);
+        s.set_menu(Some(EVERYWHERE), &windows, t1, FULL);
         s.set_covered(true, &windows, t1, FULL);
         assert!(s.picture(t2).is_empty());
-        s.set_menu(false, &windows, t2, FULL);
+        s.set_menu(None, &windows, t2, FULL);
         let p = s.picture(settled);
         assert_eq!((p.fade, p.scale_alpha), (0.0, 1.0));
 
         // A hold still in force: the column, until it runs out.
         let (mut s, _) = hidden(3, t0);
-        s.set_menu(true, &list(3), t1, FULL);
+        s.set_menu(Some(EVERYWHERE), &list(3), t1, FULL);
         let listed = under(KITTY, 3);
         s.land(incoming(KITTY, true), &listed, t1, FULL);
-        assert!(s.set_menu(false, &listed, ms(t1, 200), FULL));
+        assert!(s.set_menu(None, &listed, ms(t1, 200), FULL));
         assert_eq!(s.mode(), Mode::Hold);
         s.tick(&listed, ms(t1, 700), FULL);
         let p = s.picture(ms(t1, 700));
@@ -2834,10 +2947,10 @@ mod tests {
         // A hold that ran out under the menu: the scale.
         let (mut s, _) = hidden(3, t0);
         s.land(incoming(KITTY, true), &listed, t1, FULL);
-        s.set_menu(true, &listed, t1, FULL);
+        s.set_menu(Some(EVERYWHERE), &listed, t1, FULL);
         s.tick(&listed, t1 + HOLD, FULL);
         assert_eq!(s.mode(), Mode::Hidden);
-        s.set_menu(false, &listed, t1 + HOLD, FULL);
+        s.set_menu(None, &listed, t1 + HOLD, FULL);
         let p = s.picture(t1 + HOLD + Duration::from_secs(1));
         assert_eq!((p.fade, p.scale_alpha), (0.0, 1.0));
     }
@@ -2851,19 +2964,19 @@ mod tests {
         let (mut s, windows) = hidden(3, t0);
         s.set_drag(Some(incoming(KITTY, false)), &windows, t1, FULL);
         assert_eq!(s.gap_rect(), Some(gap));
-        s.set_menu(true, &windows, t1, FULL);
+        s.set_menu(Some(EVERYWHERE), &windows, t1, FULL);
         assert_eq!(s.gap_rect(), Some(gap));
         assert_eq!(s.gap_rect(), Some(gap), "and once it is out of sight");
         s.tick(&windows, ms(t1, 1000), FULL);
         assert_eq!(s.gap_rect(), Some(gap));
         // A move that starts under the menu.
         let (mut s, windows) = hidden(3, t0);
-        s.set_menu(true, &windows, t0, FULL);
+        s.set_menu(Some(EVERYWHERE), &windows, t0, FULL);
         s.set_drag(Some(incoming(KITTY, false)), &windows, t1, FULL);
         assert_eq!((s.mode(), s.gap_rect()), (Mode::Drag, Some(gap)));
         // The bind's landing under the menu: the gap at once, its times too.
         let (mut s, windows) = hidden(3, t0);
-        s.set_menu(true, &windows, t0, FULL);
+        s.set_menu(Some(EVERYWHERE), &windows, t0, FULL);
         s.land(incoming(KITTY, true), &windows, t1, FULL);
         assert_eq!((s.mode(), s.gap_rect()), (Mode::Hold, Some(gap)));
         assert_eq!(s.due(t1), Some(HOLD));

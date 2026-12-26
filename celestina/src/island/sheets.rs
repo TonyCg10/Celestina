@@ -209,6 +209,18 @@ impl Island {
         self.anything_shown(now) && !self.keyboard_claimed
     }
 
+    /// Where the open page and each painted sheet end, on the Island's
+    /// surface, whose top left is the output's: what of the screen a menu of
+    /// the bar takes.
+    #[must_use]
+    pub fn shown_rects(&self, now: Instant) -> Vec<Rect> {
+        let page = self
+            .state
+            .is_open()
+            .then(|| self.state.open_rect(self.size.0));
+        page.into_iter().chain(self.sheets.targets(now)).collect()
+    }
+
     /// Whether a polkit prompt holds the keyboard. While it does nothing
     /// opens, the surface asks for no keyboard and the catcher goes.
     pub fn set_keyboard_claimed(&mut self, claimed: bool) {

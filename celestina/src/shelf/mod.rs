@@ -52,9 +52,20 @@ use state::{window_mark, Effect, Incoming, Listed, Mark, Mode, Picture, Shelf, H
 
 /// The shelf's layer-shell namespace.
 pub const NAMESPACE: &str = "celestina-shelf";
-/// The surface's width: the band the compositor blurs behind a column that
-/// shows over a window.
+/// The surface's width: room for the column, the peek's strip and the
+/// scale's notches.
 pub const WIDTH: u32 = 250;
+
+/// An output a menu of the bar is open on, and where each of its menus ends.
+pub type MenuOn = (OutputId, Vec<Rect>);
+
+/// The menus of `output`, when one is open on it.
+fn menu_on(menus: &[MenuOn], output: OutputId) -> Option<&[Rect]> {
+    menus
+        .iter()
+        .find(|(on, _)| *on == output)
+        .map(|(_, rects)| rects.as_slice())
+}
 
 /// How many outputs' strips are remembered by name.
 const MAX_STRIPS: usize = 64;
@@ -94,6 +105,8 @@ pub struct Outcome {
     pub redraw: Vec<SurfaceId>,
     /// The drop anchors to tell the compositor, in order.
     pub requests: Vec<NiriRequest>,
+    /// The column areas to tell the compositor.
+    pub areas: Vec<NiriRequest>,
     /// The pictures to ask the capture worker for.
     pub wishes: Vec<ShelfWish>,
     /// The textures to release, outside a frame.
@@ -117,21 +130,19 @@ struct Regions {
 
 /// The regions of `shelf` showing `picture` on a surface of `size`.
 ///
-/// - Under a menu of the bar: none, from the first frame, whatever still
-///   fades: nothing of the shelf blurs the menu or takes a click from it.
-/// - Nothing: no input; the band while the emptied column is still seen over a
-///   covered strip.
+/// - Under a menu of the bar that lies over the column: none, from the first
+///   frame, whatever still fades. Under one that does not: the notches' blur
+///   as ever, and no input.
+/// - Nothing: no input.
 /// - Hidden: the zone where the notches widen takes the pointer; they blur
 ///   while seen.
 /// - Peek: the strip a peek lasts on takes the pointer, so a click beside a
 ///   thumbnail does not reach the window under it.
 /// - Shown, Drag and Hold: each thumbnail takes the pointer.
 ///
-/// The band is blurred exactly while the column is seen over a covered
-/// strip: it does not fade, it comes with the first frame of a show and goes
-/// with the last of a hide. The band and the peek's strip start where the bar
-/// ends: the surface lies over the bar, whose capsule they must neither blur
-/// nor take the pointer from.
+/// Only the notches are blurred: the column asks for no blur behind it. The
+/// peek's strip starts where the bar ends: the surface lies over the bar,
+/// whose capsule it must not take the pointer from.
 fn regions_for(picture: &Picture, shelf: &Shelf, size: (f32, f32)) -> Regions {
     if shelf.yields() {
         return Regions::default();
@@ -145,12 +156,9 @@ fn regions_for(picture: &Picture, shelf: &Shelf, size: (f32, f32)) -> Regions {
         h: size.1 - top,
     };
     let mut blur = Vec::new();
-    // With nothing listed the column is seen only while a thumbnail leaves.
-    let seen = picture.fade > 0.0 && (mode != Mode::Nothing || !picture.thumbs.is_empty());
-    if shelf.covered() && seen {
-        blur.push(strip(WIDTH as f32));
-    }
     let input = match mode {
+        // Under a menu a press belongs to the menu's catcher.
+        _ if shelf.muted() => Vec::new(),
         Mode::Nothing => Vec::new(),
         Mode::Hidden => {
             let (count, centre) = picture.notches;
@@ -372,9 +380,12 @@ pub struct Shelves {
     /// last said: kept with or without a shelf, since it says so only on a
     /// change.
     strips: Vec<(String, bool)>,
-    /// The outputs a menu of the bar is open on, as [`Shelves::menus`] last
-    /// heard: kept with or without a shelf, for the one an output gets.
-    menus: Vec<OutputId>,
+    /// The outputs a menu of the bar is open on and where each menu ends, as
+    /// [`Shelves::menus`] last heard: kept with or without a shelf, for the
+    /// one an output gets.
+    menus: Vec<MenuOn>,
+    /// The column's area the compositor was last told, per output.
+    areas: Vec<(String, Rect)>,
     pictures: Pictures,
     shadows: Shadows,
     marks: Marks,
@@ -422,7 +433,7 @@ impl Shelves {
             output: info.id,
             name: info.name.clone(),
             surface,
-            shelf: Shelf::new(size, bar_top).with_menu(self.menus.contains(&info.id)),
+            shelf: Shelf::new(size, bar_top).with_menu(menu_on(&self.menus, info.id)),
             info_scale: info.scale,
             frame_scale: None,
             sent: None,
@@ -432,19 +443,20 @@ impl Shelves {
         tracing::info!(output = %info.name, "shelf: surface created");
     }
 
-    /// The outputs a menu of the bar is open on now: all of them, each time
-    /// one opens or the last of an output closes. The shelf of each yields
-    /// it (no column, no scale, no peek and no regions) and the others are
-    /// what their state says; the outputs are remembered for a shelf made
-    /// later. Nothing to do when no shelf's output changed sides.
-    pub fn menus(&mut self, open: &[OutputId], cx: &Cx<'_>) -> Outcome {
+    /// The outputs a menu of the bar is open on now and where each menu
+    /// ends: all of them, each time one opens, moves or the last of an output
+    /// closes. A shelf takes no pointer under a menu of its output, and
+    /// yields (no column, no scale, no peek and no regions) to one that lies
+    /// over its column; the outputs are remembered for a shelf made later.
+    /// Nothing to do when no shelf's menus changed.
+    pub fn menus(&mut self, open: &[MenuOn], cx: &Cx<'_>) -> Outcome {
         let mut out = Outcome::default();
         self.menus.clear();
         self.menus.extend_from_slice(open);
         let mut changed = false;
         for live in &mut self.live {
-            let menu = open.contains(&live.output);
-            if live.shelf.yields() == menu {
+            let menu = menu_on(open, live.output);
+            if live.shelf.menu() == menu {
                 continue;
             }
             changed = true;
@@ -462,7 +474,7 @@ impl Shelves {
     /// close with no catcher to take away (one that could not be made), and
     /// the shelf would stay yielded.
     #[must_use]
-    pub fn menus_differ(&self, open: &[OutputId]) -> bool {
+    pub fn menus_differ(&self, open: &[MenuOn]) -> bool {
         self.menus != open
     }
 
@@ -485,6 +497,7 @@ impl Shelves {
             if self.anchor.as_ref().is_some_and(|(name, _)| *name == old) {
                 self.anchor = None;
             }
+            self.areas.retain(|(name, _)| *name != old);
             self.strips.retain(|(name, _)| *name != old);
             let covered = covered_in(&self.strips, &live.name);
             live.shelf.set_covered(covered, &self.list, now, reduced);
@@ -502,7 +515,7 @@ impl Shelves {
     /// nothing is sent for it. The last shelf takes the shadows with it.
     pub fn remove_output(&mut self, output: OutputId) -> Outcome {
         let mut out = Outcome::default();
-        self.menus.retain(|menu| *menu != output);
+        self.menus.retain(|(menu, _)| *menu != output);
         let Some(at) = self.live.iter().position(|l| l.output == output) else {
             return out;
         };
@@ -521,6 +534,7 @@ impl Shelves {
             self.anchor = None;
         }
         self.strips.retain(|(name, _)| !here(name));
+        self.areas.retain(|(name, _)| !here(name));
         if self.live.is_empty() {
             out.freed = self.shadows.clear();
         }
@@ -528,7 +542,7 @@ impl Shelves {
     }
 
     /// The duty went off: the surfaces to destroy. Every picture and shadow
-    /// goes, and the drop anchor is cleared.
+    /// goes, and the drop anchor and the told areas are cleared.
     pub fn take_all(&mut self) -> (Vec<SurfaceId>, Outcome) {
         let surfaces = self.live.drain(..).map(|l| l.surface).collect();
         let mut out = Outcome::default();
@@ -538,6 +552,10 @@ impl Shelves {
         if let Some((output, _)) = self.anchor.take() {
             out.requests
                 .push(NiriRequest::ClearMinimizeDropAnchor { output });
+        }
+        for (output, _) in self.areas.drain(..) {
+            out.areas
+                .push(NiriRequest::ClearMinimizeShelfArea { output });
         }
         (surfaces, out)
     }
@@ -597,6 +615,8 @@ impl Shelves {
                         proportion: pictures::proportion(*window, &self.pictures, cx.sizes),
                         icon: icon_of(cx.model, *window).or(known),
                         in_zone: *in_zone,
+                        pictured: self.pictures.content(*window).is_some(),
+                        dragged: true,
                     };
                     self.marks.gap_seen(*window, incoming.icon.as_deref());
                     let drag = Some(incoming.clone());
@@ -631,6 +651,7 @@ impl Shelves {
                 }
             }
         }
+        self.want(now, &mut out);
         self.finish(now, out)
     }
 
@@ -706,6 +727,8 @@ impl Shelves {
             proportion: pictures::proportion(window, &self.pictures, cx.sizes),
             icon: icon_of(cx.model, window),
             in_zone: true,
+            pictured: false,
+            dragged: false,
         };
         self.asked = Some(Expected {
             window,
@@ -771,11 +794,25 @@ impl Shelves {
     /// showing thumbnails draws again: a replaced picture has a new texture.
     pub fn shot(&mut self, reply: ShelfReply, cx: &Cx<'_>) -> Outcome {
         let mut out = Outcome::default();
+        let window = reply.window;
         if !self.pictures.take(reply) {
             return out;
         }
         self.relist(cx.sizes);
         self.give_list(cx.now, cx.reduced, &mut out);
+        let proportion = pictures::proportion(window, &self.pictures, cx.sizes);
+        if let Some(moving) = self.moving.as_mut() {
+            if moving.incoming.window == window {
+                moving.incoming.pictured = true;
+                moving.incoming.proportion = proportion;
+            }
+        }
+        for live in &mut self.live {
+            let (shelf, list) = (&mut live.shelf, &self.list);
+            if shelf.picture_arrived(window, proportion, list, cx.now, cx.reduced) {
+                out.redraw.push(live.surface);
+            }
+        }
         self.redraw_showing(cx.now, true, &mut out);
         self.finish(cx.now, out)
     }
@@ -822,6 +859,8 @@ impl Shelves {
     /// listed, is asked.
     pub fn settle(&mut self, now: Instant) -> Outcome {
         let mut out = Outcome::default();
+        // A frame can turn a gap into a thumbnail: the area follows it here.
+        self.follow_areas(&mut out);
         self.settle_pictures(now, &mut out);
         out
     }
@@ -991,9 +1030,9 @@ impl Shelves {
         } else {
             Vec::new()
         };
-        let asked = self.pictures.sync(&ids, now, exit(cx.theme));
-        out.wishes.extend(self.wishes(&asked, cx.theme));
         self.ids = ids;
+        self.want(now, out);
+        self.ask_again(&arrived, out);
         self.relist(cx.sizes);
         self.linked = true;
         let faces = windows.iter().map(|w| (w.id, window_mark(w))).collect();
@@ -1038,6 +1077,8 @@ impl Shelves {
                     proportion: pictures::proportion(window, &self.pictures, cx.sizes),
                     icon: icon_of(cx.model, window),
                     in_zone: true,
+                    pictured: false,
+                    dragged: false,
                 };
                 (output.to_owned(), incoming)
             }
@@ -1112,6 +1153,7 @@ impl Shelves {
     /// are put in the shelves' order, each once.
     fn finish(&mut self, now: Instant, mut out: Outcome) -> Outcome {
         self.follow_gap(&mut out);
+        self.follow_areas(&mut out);
         self.settle_pictures(now, &mut out);
         let place = |surface: &SurfaceId| self.live.iter().position(|l| l.surface == *surface);
         out.redraw.sort_by_key(place);
@@ -1149,6 +1191,35 @@ impl Shelves {
         }
     }
 
+    /// Tells the compositor each shelf's column area when it differs from the
+    /// one last sent for its output, and clears it when the column has no
+    /// window left.
+    fn follow_areas(&mut self, out: &mut Outcome) {
+        for live in &self.live {
+            let area = live
+                .shelf
+                .area()
+                .and_then(|rect| Some((rect, anchor_of(&live.name, rect)?)));
+            let at = self.areas.iter().position(|(name, _)| *name == live.name);
+            match (at, area) {
+                (Some(at), Some((rect, _))) if self.areas[at].1 == rect => {}
+                (at, Some((rect, area))) => {
+                    match at {
+                        Some(at) => self.areas[at].1 = rect,
+                        None => self.areas.push((live.name.clone(), rect)),
+                    }
+                    out.areas.push(NiriRequest::SetMinimizeShelfArea { area });
+                }
+                (Some(at), None) => {
+                    let (output, _) = self.areas.remove(at);
+                    out.areas
+                        .push(NiriRequest::ClearMinimizeShelfArea { output });
+                }
+                (None, None) => {}
+            }
+        }
+    }
+
     /// The pictures whose fade ended by `now` are freed, with the shadows of
     /// an emptied cache (no frame is under way), and the next end of a fade or
     /// of a restore's hold is due. A window forgotten here leaves a place: the
@@ -1160,13 +1231,54 @@ impl Shelves {
         out.freed.extend(settled.freed);
         out.freed.extend(self.shadows.take_retired());
         out.due = settled.due;
-        if self.pictures.len() == held || self.ids.is_empty() {
-            return;
+        if self.pictures.len() != held {
+            self.want(now, out);
         }
+    }
+
+    /// A dragged window's picture was taken as the drag began, maybe before it
+    /// left fullscreen or maximized: entering the list asks for it once more.
+    /// The old one shows until the new one comes.
+    fn ask_again(&mut self, arrived: &[u64], out: &mut Outcome) {
         let Some(theme) = &self.theme else {
             return;
         };
-        let asked = self.pictures.sync(&self.ids, now, exit(theme));
+        let dragged: Vec<u64> = self
+            .moving
+            .iter()
+            .map(|moving| moving.incoming.window)
+            .chain(self.dropped.iter().map(|expected| expected.window))
+            .filter(|id| arrived.contains(id))
+            .filter(|&id| !out.wishes.iter().any(|wish| wish.window == id))
+            .collect();
+        out.wishes.extend(self.wishes(&dragged, theme));
+    }
+
+    /// The windows whose picture is held: the ones on their way in, first so
+    /// that a long list cannot crowd them out, then the listed ones.
+    fn wanted(&self, now: Instant) -> Vec<u64> {
+        let expected = self
+            .dropped
+            .iter()
+            .filter(|expected| now < expected.until)
+            .map(|expected| expected.window);
+        let coming: Vec<u64> = self
+            .moving
+            .iter()
+            .map(|moving| moving.incoming.window)
+            .chain(expected)
+            .filter(|id| !self.ids.contains(id))
+            .collect();
+        coming.into_iter().chain(self.ids.iter().copied()).collect()
+    }
+
+    /// Holds the pictures of [`Shelves::wanted`] and no other, and asks for
+    /// the new ones.
+    fn want(&mut self, now: Instant, out: &mut Outcome) {
+        let Some(theme) = &self.theme else {
+            return;
+        };
+        let asked = self.pictures.sync(&self.wanted(now), now, exit(theme));
         out.wishes.extend(self.wishes(&asked, theme));
     }
 }
@@ -1391,6 +1503,18 @@ mod tests {
         MoveEvent::Ended { window, minimized }
     }
 
+    /// A menu that lies over any column.
+    const EVERYWHERE: &[Rect] = &[Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 3000.0,
+        h: 2000.0,
+    }];
+
+    fn on(output: u32) -> MenuOn {
+        (OutputId(output), EVERYWHERE.to_vec())
+    }
+
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { x, y, w, h }
     }
@@ -1499,8 +1623,6 @@ mod tests {
     fn regions_follow_the_table() {
         let t0 = Instant::now();
         let size = (250.0, 1440.0);
-        // The band and the peek's strip start where the bar ends.
-        let band = rect(0.0, BAR, 250.0, 1440.0 - BAR);
         let marks = notches(2, centre(1440.0, BAR), NOTCH * NEAR_SIZE);
         let reach: Vec<Rect> = reach(2, centre(1440.0, BAR)).into_iter().collect();
         assert!(!marks.is_empty() && !reach.is_empty());
@@ -1517,6 +1639,8 @@ mod tests {
             proportion: BOX,
             icon: None,
             in_zone: false,
+            pictured: false,
+            dragged: true,
         };
         let at = |shelf: &Shelf, now: Instant| regions_for(&shelf.picture(now), shelf, size);
 
@@ -1534,27 +1658,26 @@ mod tests {
         };
         assert_eq!(at(&shelf, t1), hidden);
 
-        // Peek: the strip takes the pointer, the band the blur.
+        // Peek: the strip, from where the bar ends, takes the pointer; no blur.
         shelf.pointer(&motion(IN_SCALE), &list, t1, FULL);
         assert_eq!(shelf.mode(), Mode::Peek);
         let t2 = t1 + SETTLED;
         let peek = Regions {
-            blur: vec![band],
+            blur: Vec::new(),
             input: vec![rect(0.0, BAR, 215.0, 1440.0 - BAR)],
         };
         assert_eq!(at(&shelf, t2), peek);
 
-        // Hidden again: the band stays while the column fades out.
+        // Hidden again: the notches blur while the column fades out.
         shelf.pointer(&InputEvent::PointerLeave, &list, t2, FULL);
         assert_eq!(shelf.mode(), Mode::Hidden);
         let fading = at(&shelf, ms(t2, 100));
         assert_eq!(fading.input, reach);
-        assert_eq!(fading.blur[0], band);
-        assert_eq!(fading.blur[1..], marks[..]);
+        assert_eq!(fading.blur, marks);
         let t3 = t2 + SETTLED;
         assert_eq!(at(&shelf, t3), hidden);
 
-        // Shown: each thumbnail takes the pointer; no band over a free strip.
+        // Shown: each thumbnail takes the pointer.
         shelf.set_covered(false, &list, t3, FULL);
         assert_eq!(shelf.mode(), Mode::Shown);
         let t4 = t3 + SETTLED;
@@ -1563,7 +1686,7 @@ mod tests {
         assert_eq!(shown.input.len(), 2);
         assert!(shown.blur.is_empty());
 
-        // Drag over a free strip, then over a covered one.
+        // Drag over a free strip, then over a covered one: no blur either way.
         shelf.set_drag(Some(kitty()), &list, t4, FULL);
         assert_eq!(shelf.mode(), Mode::Drag);
         let t5 = t4 + SETTLED;
@@ -1575,16 +1698,14 @@ mod tests {
         assert_eq!(shelf.mode(), Mode::Drag);
         let covered = at(&shelf, t5);
         assert_eq!(covered.input, shelf.hit_rects());
-        assert_eq!(covered.blur, vec![band]);
+        assert!(covered.blur.is_empty());
 
         // Hold: the same.
         shelf.land(kitty(), &list, t5, FULL);
         assert_eq!(shelf.mode(), Mode::Hold);
         let hold = at(&shelf, ms(t5, 100));
         assert_eq!(hold.input, shelf.hit_rects());
-        assert_eq!(hold.blur, vec![band]);
-        shelf.set_covered(false, &list, ms(t5, 100), FULL);
-        assert!(at(&shelf, ms(t5, 100)).blur.is_empty());
+        assert!(hold.blur.is_empty());
     }
 
     #[test]
@@ -2188,7 +2309,7 @@ mod tests {
 
         let out = shelves.lock_ended(&world.cx(t0));
         let asked: Vec<u64> = out.wishes.iter().map(|wish| wish.window).collect();
-        assert_eq!(asked, [2, 1]);
+        assert_eq!(asked, [9, 2, 1], "the moved window's too");
         assert_eq!(mode(&shelves, "DP-1"), Mode::Drag);
         assert_eq!(shelf(&shelves, "DP-1").gap_rect(), gap);
     }
@@ -2442,45 +2563,6 @@ mod tests {
     }
 
     #[test]
-    fn the_band_stays_until_the_emptied_column_is_gone() {
-        let t0 = Instant::now();
-        let size = (250.0, 1440.0);
-        let band = rect(0.0, BAR, 250.0, 1440.0 - BAR);
-        let list = [Listed {
-            id: 1,
-            proportion: BOX,
-            pictured: false,
-        }];
-        let at = |shelf: &Shelf, now: Instant| regions_for(&shelf.picture(now), shelf, size);
-        for covered in [true, false] {
-            let mut shelf = Shelf::new((2560.0, 1440.0), BAR);
-            shelf.set_list(&list, t0, FULL);
-            if covered {
-                shelf.pointer(&motion(IN_SCALE), &list, t0 + SETTLED, FULL);
-            } else {
-                shelf.set_covered(false, &list, t0, FULL);
-            }
-            let t1 = t0 + SETTLED * 2;
-            assert!(!shelf.picture(t1).thumbs.is_empty(), "the column shows");
-            // The last window goes: its thumbnail fades, nothing takes input.
-            shelf.set_list(&[], t1, FULL);
-            assert_eq!(shelf.mode(), Mode::Nothing);
-            let fading = ms(t1, 50);
-            assert!(!shelf.picture(fading).thumbs.is_empty(), "still seen");
-            let blur = if covered { vec![band] } else { Vec::new() };
-            assert_eq!(
-                at(&shelf, fading),
-                Regions {
-                    blur,
-                    input: Vec::new(),
-                },
-                "covered: {covered}"
-            );
-            assert_eq!(at(&shelf, t1 + SETTLED), Regions::default());
-        }
-    }
-
-    #[test]
     fn debug_prints_no_title_and_no_initial() {
         let t0 = Instant::now();
         let mut world = World::new(&[1]);
@@ -2531,6 +2613,8 @@ mod tests {
             proportion: BOX,
             icon: None,
             in_zone: true,
+            pictured: false,
+            dragged: true,
         };
         let at = |shelf: &Shelf, now: Instant| regions_for(&shelf.picture(now), shelf, size);
         // A covered shelf at rest at `t1`.
@@ -2542,7 +2626,7 @@ mod tests {
         let check = |mut shelf: Shelf, mode: Mode| {
             assert_eq!(shelf.mode(), mode);
             assert_ne!(at(&shelf, t2), Regions::default(), "{mode:?}");
-            shelf.set_menu(true, &list, t2, FULL);
+            shelf.set_menu(Some(EVERYWHERE), &list, t2, FULL);
             // From the first frame, while the column or the scale still fades.
             for n in [0, 1, 50, 200, 1000] {
                 let now = ms(t2, n);
@@ -2553,7 +2637,7 @@ mod tests {
                 "{mode:?} still leaves"
             );
             // The menu closes: the regions are the state's again.
-            shelf.set_menu(false, &list, t2 + SETTLED, FULL);
+            shelf.set_menu(None, &list, t2 + SETTLED, FULL);
             assert_ne!(at(&shelf, t2 + SETTLED * 2), Regions::default());
         };
 
@@ -2574,15 +2658,6 @@ mod tests {
         let mut shelf = hidden();
         shelf.land(kitty(), &list, t2, FULL);
         check(shelf, Mode::Hold);
-
-        // The emptied column that still fades over a covered strip.
-        let mut shelf = hidden();
-        shelf.pointer(&motion(IN_SCALE), &list, t1, FULL);
-        shelf.set_list(&[], t2, FULL);
-        assert_eq!(shelf.mode(), Mode::Nothing);
-        assert_ne!(at(&shelf, ms(t2, 50)).blur, Vec::new());
-        shelf.set_menu(true, &[], ms(t2, 50), FULL);
-        assert_eq!(at(&shelf, ms(t2, 50)), Regions::default());
     }
 
     #[test]
@@ -2596,7 +2671,7 @@ mod tests {
             let of = |name| shelf(shelves, name).yields();
             (of("DP-1"), of("HDMI-A-1"))
         };
-        let out = shelves.menus(&[OutputId(2)], &world.cx(t1));
+        let out = shelves.menus(&[on(2)], &world.cx(t1));
         assert_eq!(out.redraw, vec![surface(2)]);
         assert_eq!(yields(&shelves), (false, true));
         assert_eq!(
@@ -2607,13 +2682,10 @@ mod tests {
         assert!(shelf(&shelves, "HDMI-A-1").picture(t2).is_empty());
         assert_eq!(shelf(&shelves, "DP-1").picture(t2).thumbs.len(), 2);
         // Told the same again: nothing to do.
-        assert_eq!(
-            shelves.menus(&[OutputId(2)], &world.cx(t2)),
-            Outcome::default()
-        );
+        assert_eq!(shelves.menus(&[on(2)], &world.cx(t2)), Outcome::default());
         // An output without a shelf is no news to the ones there are.
         assert_eq!(
-            shelves.menus(&[OutputId(2), OutputId(7)], &world.cx(t2)),
+            shelves.menus(&[on(2), on(7)], &world.cx(t2)),
             Outcome::default()
         );
         // The pointer cannot bring it out.
@@ -2621,7 +2693,7 @@ mod tests {
         assert_eq!(out, Outcome::default());
         assert_eq!(mode(&shelves, "HDMI-A-1"), Mode::Hidden);
         // The menu moves to the other output.
-        let out = shelves.menus(&[OutputId(1)], &world.cx(t2));
+        let out = shelves.menus(&[on(1)], &world.cx(t2));
         assert_eq!(out.redraw, vec![surface(1), surface(2)]);
         assert_eq!(yields(&shelves), (true, false));
         // And closes.
@@ -2637,15 +2709,13 @@ mod tests {
         let world = World::new(&[1]);
         let mut shelves = Shelves::default();
         // No shelf yet: remembered, with nothing to do.
-        assert_eq!(
-            shelves.menus(&[OutputId(2)], &world.cx(t0)),
-            Outcome::default()
-        );
+        assert_eq!(shelves.menus(&[on(2)], &world.cx(t0)), Outcome::default());
         shelves.add(&info(1, "DP-1", 1440, 1.0), BAR, surface(1));
         shelves.add(&info(2, "HDMI-A-1", 1080, 1.0), BAR, surface(2));
-        assert!(shelf(&shelves, "HDMI-A-1").yields(), "before any sync");
-        assert!(!shelf(&shelves, "DP-1").yields());
+        assert!(shelf(&shelves, "HDMI-A-1").muted(), "before any sync");
+        assert!(!shelf(&shelves, "DP-1").muted());
         shelves.sync(true, &world.cx(t0));
+        assert!(shelf(&shelves, "HDMI-A-1").yields());
         let t1 = t0 + SETTLED;
         assert!(shelf(&shelves, "HDMI-A-1").picture(t1).is_empty());
         assert_eq!(shelf(&shelves, "DP-1").picture(t1).scale_alpha, 1.0);
@@ -2658,17 +2728,218 @@ mod tests {
         // The output goes: the one that comes back has no menu.
         shelves.remove_output(OutputId(2));
         shelves.add(&info(2, "HDMI-A-1", 1080, 1.0), BAR, surface(2));
-        assert!(!shelf(&shelves, "HDMI-A-1").yields());
+        assert!(!shelf(&shelves, "HDMI-A-1").muted());
         // An output that goes without a shelf is forgotten too.
-        shelves.menus(&[OutputId(5)], &world.cx(t1));
+        shelves.menus(&[on(5)], &world.cx(t1));
         shelves.remove_output(OutputId(5));
         shelves.add(&info(5, "DP-3", 1080, 1.0), BAR, surface(5));
-        assert!(!shelf(&shelves, "DP-3").yields());
+        assert!(!shelf(&shelves, "DP-3").muted());
         // The duty off and on again under a menu: the new shelf yields.
-        shelves.menus(&[OutputId(1)], &world.cx(t1));
+        shelves.menus(&[on(1)], &world.cx(t1));
         let _ = shelves.take_all();
         shelves.add(&info(1, "DP-1", 1440, 1.0), BAR, surface(1));
+        shelves.sync(true, &world.cx(t1));
         assert!(shelf(&shelves, "DP-1").yields());
+    }
+
+    fn areas(out: &Outcome) -> Vec<String> {
+        out.areas
+            .iter()
+            .filter_map(|request| request.line().ok())
+            .collect()
+    }
+
+    #[test]
+    fn the_area_is_told_once_and_cleared_when_the_list_empties() {
+        let t0 = Instant::now();
+        let mut world = World::new(&[1, 2]);
+        let mut shelves = Shelves::default();
+        shelves.add(&info(1, "DP-1", 1440, 1.0), BAR, surface(1));
+        let out = shelves.sync(true, &world.cx(t0));
+        let area = shelf(&shelves, "DP-1").area().expect("two thumbnails");
+        assert_eq!(areas(&out).len(), 1, "{out:?}");
+        assert!(areas(&out)[0].contains("SetMinimizeShelfArea"));
+        // The same list again sends nothing.
+        assert!(areas(&shelves.sync(true, &world.cx(t0))).is_empty());
+        // More windows: the area grows and is told again.
+        world.bubbles = live(&[1, 2, 3, 4, 5, 6]);
+        let out = shelves.sync(true, &world.cx(t0));
+        assert_eq!(areas(&out).len(), 1, "{out:?}");
+        let grown = shelf(&shelves, "DP-1").area().expect("six windows");
+        assert!(grown.h > area.h);
+        // A covered or free strip does not move it.
+        assert!(areas(&shelves.strip(&strip("DP-1", false), &world.cx(t0))).is_empty());
+        assert!(areas(&shelves.strip(&strip("DP-1", true), &world.cx(t0))).is_empty());
+        // The list empties.
+        world.bubbles = live(&[]);
+        let out = shelves.sync(true, &world.cx(t0));
+        assert_eq!(
+            areas(&out),
+            vec![r#"{"Action":{"ClearMinimizeShelfArea":{"output":"DP-1"}}}"#]
+        );
+    }
+
+    /// The face of the gap on DP-1.
+    fn gap_face(shelves: &Shelves, now: Instant) -> Option<layout::Face> {
+        let thumbs = shelf(shelves, "DP-1").picture(now).thumbs;
+        thumbs
+            .iter()
+            .find(|thumb| matches!(thumb.key, layout::Key::Gap(_)))
+            .map(|thumb| thumb.face)
+    }
+
+    #[test]
+    fn a_move_asks_for_the_moved_window_s_picture() {
+        let t0 = Instant::now();
+        let world = World::new(&[1]);
+        let mut shelves = one(&world, t0);
+        let out = shelves.moved(&started(9, "DP-1"), &world.cx(t0));
+        assert_eq!(asked(&out), vec![9]);
+        // Asked once for the whole move.
+        let out = shelves.moved(&changed(9, "DP-1"), &world.cx(t0));
+        assert!(asked(&out).is_empty());
+    }
+
+    #[test]
+    fn in_the_zone_the_gap_shows_the_picture() {
+        let t0 = Instant::now();
+        let world = World::new(&[1]);
+        let mut shelves = one(&world, t0);
+        shelves.moved(&started(9, "DP-1"), &world.cx(t0));
+        shelves.shot(reply(9), &world.cx(t0));
+        let t1 = t0 + SETTLED;
+        assert_eq!(gap_face(&shelves, t1), Some(layout::Face::Gap), "outside");
+        shelves.moved(&changed(9, "DP-1"), &world.cx(t1));
+        assert_eq!(gap_face(&shelves, t1), Some(layout::Face::Picture));
+        shelves.moved(&started(9, "DP-1"), &world.cx(t1));
+        assert_eq!(gap_face(&shelves, t1), Some(layout::Face::Gap));
+    }
+
+    #[test]
+    fn an_unpictured_gap_keeps_its_icon_then_shows() {
+        let t0 = Instant::now();
+        let world = World::new(&[1]);
+        let mut shelves = one(&world, t0);
+        shelves.moved(&changed(9, "DP-1"), &world.cx(t0));
+        let t1 = t0 + SETTLED;
+        assert_eq!(gap_face(&shelves, t1), Some(layout::Face::Gap));
+        let out = shelves.shot(reply(9), &world.cx(t1));
+        assert_eq!(out.redraw, vec![surface(1)]);
+        assert_eq!(gap_face(&shelves, t1), Some(layout::Face::Picture));
+    }
+
+    #[test]
+    fn a_dragged_window_is_pictured_again_as_it_enters_the_list() {
+        let t0 = Instant::now();
+        let mut world = World::new(&[1]);
+        let mut shelves = one(&world, t0);
+        shelves.moved(&started(9, "DP-1"), &world.cx(t0));
+        shelves.shot(reply(9), &world.cx(t0));
+        shelves.moved(&ended(9, true), &world.cx(t0));
+        world.bubbles = live(&[1, 9]);
+        let out = shelves.sync(true, &world.cx(t0));
+        assert_eq!(asked(&out), vec![9]);
+    }
+
+    #[test]
+    fn the_bind_s_gap_keeps_its_icon_while_the_window_travels() {
+        let t0 = Instant::now();
+        let mut world = World::new(&[1]);
+        let mut shelves = one(&world, t0);
+        world.see(model(&[(7, None, (1256, 1360), "DP-1")], Some(7)));
+        let (_, out) = shelves.minimizing(&world.cx(t0));
+        assert!(asked(&out).is_empty());
+        world.bubbles = live(&[1, 7]);
+        let out = shelves.sync(true, &world.cx(t0));
+        assert_eq!(asked(&out), vec![7]);
+        shelves.shot(reply(7), &world.cx(t0));
+        assert_eq!(
+            gap_face(&shelves, t0 + Duration::from_millis(200)),
+            Some(layout::Face::Gap)
+        );
+    }
+
+    #[test]
+    fn the_area_takes_a_landed_window_at_the_frame_that_shows_it() {
+        let t0 = Instant::now();
+        let mut world = World::new(&[]);
+        let mut shelves = two(&world, t0);
+        shelves.moved(&started(9, "DP-1"), &world.cx(t0));
+        shelves.moved(&ended(9, true), &world.cx(t0));
+        world.bubbles = live(&[9]);
+        let out = shelves.sync(true, &world.cx(t0));
+        // The other output's shelf has the thumbnail already.
+        let here = |out: &Outcome| {
+            areas(out)
+                .iter()
+                .filter(|line| line.contains("DP-1"))
+                .count()
+        };
+        assert_eq!(here(&out), 0, "still a gap: {out:?}");
+        let later = t0 + SETTLED;
+        let shelf = &mut shelves.live[0].shelf;
+        let list = shelves.list.clone();
+        shelf.set_list(&list, later, FULL);
+        let out = shelves.settle(later);
+        assert_eq!(here(&out), 1, "{out:?}");
+    }
+
+    #[test]
+    fn a_move_that_ends_elsewhere_drops_the_picture() {
+        let t0 = Instant::now();
+        let world = World::new(&[1]);
+        let mut shelves = one(&world, t0);
+        shelves.moved(&started(9, "DP-1"), &world.cx(t0));
+        shelves.shot(reply(9), &world.cx(t0));
+        shelves.moved(&ended(9, false), &world.cx(t0));
+        shelves.settle(t0 + SETTLED);
+        assert_eq!(shelves.pictures.content(9), None);
+    }
+
+    #[test]
+    fn a_menu_across_the_screen_leaves_the_column() {
+        let t0 = Instant::now();
+        let world = World::new(&[1, 2]);
+        let mut shelves = one(&world, t0);
+        let far = vec![rect(900.0, 60.0, 360.0, 1200.0)];
+        shelves.menus(&[(OutputId(1), far)], &world.cx(t0));
+        let shelf = shelf(&shelves, "DP-1");
+        assert!(!shelf.yields());
+        assert_eq!(shelf.picture(t0 + SETTLED).scale_alpha, 1.0);
+    }
+
+    #[test]
+    fn a_menu_over_the_column_hides_it() {
+        let t0 = Instant::now();
+        let world = World::new(&[1, 2]);
+        let mut shelves = one(&world, t0);
+        let area = shelf(&shelves, "DP-1").area().expect("two thumbnails");
+        let beside = rect(area.x + area.w, area.y, 300.0, area.h);
+        shelves.menus(&[(OutputId(1), vec![beside])], &world.cx(t0));
+        assert!(!shelf(&shelves, "DP-1").yields(), "touching is not over");
+        let over = rect(area.x + area.w - 1.0, area.y, 300.0, area.h);
+        shelves.menus(&[(OutputId(1), vec![over])], &world.cx(t0));
+        assert!(shelf(&shelves, "DP-1").yields());
+    }
+
+    #[test]
+    fn under_any_menu_no_thumbnail_takes_the_pointer() {
+        let t0 = Instant::now();
+        let world = World::new(&[1, 2]);
+        let mut shelves = one(&world, t0);
+        shelves.strip(&strip("DP-1", false), &world.cx(t0));
+        let size = (250.0, 1440.0);
+        let input = |shelves: &Shelves| {
+            let shelf = shelf(shelves, "DP-1");
+            regions_for(&shelf.picture(t0 + SETTLED), shelf, size).input
+        };
+        assert_eq!(input(&shelves).len(), 2);
+        let far = vec![rect(900.0, 60.0, 360.0, 200.0)];
+        let out = shelves.menus(&[(OutputId(1), far)], &world.cx(t0));
+        assert_eq!(out.redraw, vec![surface(1)]);
+        assert!(input(&shelves).is_empty());
+        shelves.menus(&[], &world.cx(t0));
+        assert_eq!(input(&shelves).len(), 2);
     }
 
     #[test]
@@ -2676,7 +2947,7 @@ mod tests {
         let t0 = Instant::now();
         let mut world = World::new(&[]);
         let mut shelves = two(&world, t0);
-        shelves.menus(&[OutputId(1)], &world.cx(t0));
+        shelves.menus(&[on(1)], &world.cx(t0));
         // The drop anchor of a move.
         let out = shelves.moved(&started(9, "DP-1"), &world.cx(t0));
         assert_eq!(out.requests, vec![set("DP-1", (20.0, 681.0, 160.0, 108.0))]);
@@ -2684,7 +2955,7 @@ mod tests {
         // Closing and opening the menu during the move sends nothing.
         let out = shelves.menus(&[], &world.cx(t0));
         assert!(out.requests.is_empty(), "{out:?}");
-        let out = shelves.menus(&[OutputId(1)], &world.cx(t0));
+        let out = shelves.menus(&[on(1)], &world.cx(t0));
         assert!(out.requests.is_empty(), "{out:?}");
         let out = shelves.moved(&ended(9, false), &world.cx(t0));
         assert_eq!(out.requests, vec![clear("DP-1")]);
@@ -2710,7 +2981,7 @@ mod tests {
         };
         let t1 = t0 + SETTLED;
         assert_eq!(say(&mut shelves, t1), Some(Some("shown")));
-        shelves.menus(&[OutputId(1)], &world.cx(t1));
+        shelves.menus(&[on(1)], &world.cx(t1));
         // Its state changes underneath while it leaves: no line for that.
         shelves.strip(&strip("DP-1", true), &world.cx(ms(t1, 10)));
         assert_eq!(mode(&shelves, "DP-1"), Mode::Hidden);
@@ -2728,9 +2999,9 @@ mod tests {
         let world = World::new(&[1]);
         let mut shelves = one(&world, t0);
         assert!(!shelves.menus_differ(&[]));
-        assert!(shelves.menus_differ(&[OutputId(1)]));
-        shelves.menus(&[OutputId(1)], &world.cx(t0));
-        assert!(!shelves.menus_differ(&[OutputId(1)]));
+        assert!(shelves.menus_differ(&[on(1)]));
+        shelves.menus(&[on(1)], &world.cx(t0));
+        assert!(!shelves.menus_differ(&[on(1)]));
         // The menu closed and nothing else said so.
         assert!(shelves.menus_differ(&[]));
     }

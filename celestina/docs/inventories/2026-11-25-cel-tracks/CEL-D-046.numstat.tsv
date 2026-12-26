@@ -1,0 +1,37 @@
+# CEL-D-046 exact change inventory
+
+Base revision	cd23f47435cc6430cc7dedc6b1f1e51d8d3e6642
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-26-cel-d-046-minimize-dock.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-046.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/providers/niri.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/shelf/layout.rs
+Pathspec	celestina/src/shelf/mod.rs
+Pathspec	celestina/src/shelf/paint.rs
+Pathspec	celestina/src/shelf/state.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	4c9c20539bf4227b3bc0b16542ecaf8b9cb19a7cb28b426bacaa3b30308cddc9	celestina/Cargo.lock
+1	1	ddce7de00576c469303ff93f154b655a4ebe4ae82f059aa6bf087a552ab223b0	celestina/Cargo.toml
+24	0	1e03b2b17208b25dbe1eebc2dd03059e8171280b259c44d6312748314803a84a	celestina/VALIDATION.md
+80	0	1d930f0a923356a5d68bdd3eb7e84ae0d80793943e93b72d7faa56a52a3e83ed	celestina/docs/evidence/2026-12-26-cel-d-046-minimize-dock.md
+37	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-046.numstat.tsv
+1	0	ab282580f1825027d1197ea59d0a77879ca96b475b16a6b37e16eaacfdeb977a	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+12	8	533b0d6b01c96d6953ba25775b614ea86ba346eb380a2a5dbe88171f5e0c9a69	celestina/src/app.rs
+12	0	b5fe1a4bcb18090c7326a4fb8af705e4cf837eea033f81126d31dc462995788a	celestina/src/island/sheets.rs
+70	5	f668f4c1eb0f2ff46e73ae1433e7f605f87477adcbdd30443e25f53624f0973c	celestina/src/providers/niri.rs
+8	0	959c4d82262f5aadd5030fe54303c20bccf16d0a3ec7a3af7e5ffee8093ee89d	celestina/src/sheet/mod.rs
+1	1	31d4a14a4b41bf2bb9c32a8f085b95529f65731672a8d30ccc1c060654796657	celestina/src/shelf/layout.rs
+394	123	e92425a7fed2b21fc8ec771c538f919c1b22a0134bfd1f62f20799b32a19a865	celestina/src/shelf/mod.rs
+15	4	0404a51a74c6ad6fd523ac374ff0e2156909385681d7cd3bf52a6c4e16459bc6	celestina/src/shelf/paint.rs
+174	61	1a1e8f9635b0a5f6819d92e0419a9c8108779c8a20d298d222fbf74e655ac8dc	celestina/src/shelf/state.rs
+1	0	9db61f114ba28f5043d16b797c535336e3e55e7aa5088afd9aeb35ceb95c927c	docs/version-history.tsv

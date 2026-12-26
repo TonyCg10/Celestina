@@ -3773,3 +3773,27 @@ None has been run and none is closed by an agent.
   hides nm-applet: `~/.config/autostart/nm-applet.desktop` with `[Desktop Entry]` and `Hidden=true`
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-D-046 — The dragged window docks into the shelf
+
+- **Status:** pending
+- **Related implementation:** CEL-D-046 (no blur band beside the column; the
+  column hides only when something covers it; the dragged window docks into
+  its thumbnail)
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; the niri fork installed with `scripts/install.sh` and a new login;
+  at least one minimized window
+- **Procedure:** (1) Drag a window into the bottom-left corner, then out
+  again, twice. (2) Drag it in and release once it sits in the shelf; drag
+  another and release while it is still on its way. (3) Widen a window
+  towards the column until it reaches a thumbnail. (4) With the column shown,
+  open the volume menu and then the notifications; open a menu that lies over
+  the column, if one does. (5) Look beside the column over a window
+- **Pass condition:** (1) the window shrinks into the gap as the gap shows its
+  picture, and comes back to the pointer on the way out. (2) Releasing leaves
+  one picture in the shelf, with no second window flying and no full-size
+  flash. (3) A window that stops short of the thumbnails leaves the column
+  shown; one that reaches them hides it. (4) Menus away from the column leave
+  it shown; a menu over it hides it. (5) No blurred band
+- **Result:** not run
+- **Evidence:** [CEL-D-046](docs/evidence/2026-12-26-cel-d-046-minimize-dock.md)

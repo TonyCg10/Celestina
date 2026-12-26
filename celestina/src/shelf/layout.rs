@@ -154,7 +154,7 @@ pub fn slots(entries: &[Entry], scroll: usize, output: (f32, f32), bar_top: f32)
         return Vec::new();
     }
     let n = entries.len();
-    let scroll = if entries.iter().any(|entry| entry.face == Face::Gap) {
+    let scroll = if entries.iter().any(|entry| matches!(entry.key, Key::Gap(_))) {
         0
     } else {
         scroll.min(max_scroll(n))

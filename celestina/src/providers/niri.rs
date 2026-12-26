@@ -36,11 +36,11 @@
 //! - **requests** — takes [`NiriRequest`]s from a queue of [`REQUEST_QUEUE`]
 //!   and writes each as one hand-built line over a short-lived socket of its
 //!   own, then reads one bounded reply line ([`exchange`]). A typed request is
-//!   the line `niri_ipc` would write; the two drop-anchor actions of the
-//!   author's niri, which niri-ipc 26.4.0 lacks, are written by hand, and so
-//!   are Melibea's veil actions (CEL-D-040). A niri that cannot read the
-//!   drop-anchor actions, or the veil's, answers once and is not asked for
-//!   that family again ([`ForkActions`]). The answer to `VeilOut` goes back
+//!   the line `niri_ipc` would write; the drop-anchor and shelf-area actions
+//!   of the author's niri, which niri-ipc 26.4.0 lacks, are written by hand,
+//!   and so are Melibea's veil actions (CEL-D-040). A niri that cannot read
+//!   one of those three families answers once and is not asked for that
+//!   family again ([`ForkActions`]). The answer to `VeilOut` goes back
 //!   to the loop as [`Message::VeilAnswered`], within
 //!   [`celestina_shell::veil::VEIL_CAP`] whatever niri does. A full queue
 //!   refuses at once ([`NiriProvider::request`]), never building a backlog.
@@ -306,6 +306,16 @@ pub enum NiriRequest {
     ClearMinimizeDropAnchor {
         output: String,
     },
+    /// The author's niri fork: the column of the minimize shelf takes this
+    /// rectangle of `area`'s output, and only what overlaps it covers it.
+    SetMinimizeShelfArea {
+        area: BubbleAnchor,
+    },
+    /// The author's niri fork: `output`'s shelf has no column; its strip
+    /// decides again.
+    ClearMinimizeShelfArea {
+        output: String,
+    },
     /// Melibea (U07): fade every output to black and stay black. The answer
     /// is reported as [`Message::VeilAnswered`].
     VeilOut,
@@ -336,6 +346,8 @@ impl NiriRequest {
             }),
             Self::SetMinimizeDropAnchor { .. }
             | Self::ClearMinimizeDropAnchor { .. }
+            | Self::SetMinimizeShelfArea { .. }
+            | Self::ClearMinimizeShelfArea { .. }
             | Self::VeilOut
             | Self::VeilIn => None,
         }
@@ -347,6 +359,8 @@ impl NiriRequest {
         match self {
             Self::SetMinimizeDropAnchor { .. } => Some("SetMinimizeDropAnchor"),
             Self::ClearMinimizeDropAnchor { .. } => Some("ClearMinimizeDropAnchor"),
+            Self::SetMinimizeShelfArea { .. } => Some("SetMinimizeShelfArea"),
+            Self::ClearMinimizeShelfArea { .. } => Some("ClearMinimizeShelfArea"),
             Self::VeilOut => Some(VEIL_OUT),
             Self::VeilIn => Some(VEIL_IN),
             _ => None,
@@ -376,6 +390,18 @@ impl NiriRequest {
                     r#"{{"Action":{{"ClearMinimizeDropAnchor":{{"output":{output}}}}}}}"#
                 ))
             }
+            Self::SetMinimizeShelfArea { area } => {
+                let area = serde_json::to_string(area)?;
+                Ok(format!(
+                    r#"{{"Action":{{"SetMinimizeShelfArea":{{"area":{area}}}}}}}"#
+                ))
+            }
+            Self::ClearMinimizeShelfArea { output } => {
+                let output = serde_json::to_string(output)?;
+                Ok(format!(
+                    r#"{{"Action":{{"ClearMinimizeShelfArea":{{"output":{output}}}}}}}"#
+                ))
+            }
             Self::VeilOut => Ok(r#"{"Action":{"VeilOut":{}}}"#.to_owned()),
             Self::VeilIn => Ok(r#"{"Action":{"VeilIn":{}}}"#.to_owned()),
             // The typed ones; `action` is `Some` for each, and a `None` would
@@ -400,6 +426,8 @@ pub struct ForkActions {
     absent: bool,
     /// niri could not read a veil action: none is sent again.
     veil_absent: bool,
+    /// niri could not read a shelf-area action: none is sent again.
+    area_absent: bool,
     /// Names whose other refusal was already reported.
     reported: HashSet<&'static str>,
 }
@@ -417,6 +445,8 @@ impl ForkActions {
     pub fn absent_for(&self, name: &str) -> bool {
         if is_veil(name) {
             self.veil_absent
+        } else if is_area(name) {
+            self.area_absent
         } else {
             self.absent
         }
@@ -429,6 +459,8 @@ impl ForkActions {
         if message.starts_with(UNREADABLE_REQUEST) {
             let flag = if is_veil(name) {
                 &mut self.veil_absent
+            } else if is_area(name) {
+                &mut self.area_absent
             } else {
                 &mut self.absent
             };
@@ -441,6 +473,11 @@ impl ForkActions {
 
 fn is_veil(name: &str) -> bool {
     name == VEIL_OUT || name == VEIL_IN
+}
+
+/// A niri with the drop anchors may lack the shelf's area: its own family.
+fn is_area(name: &str) -> bool {
+    name.ends_with("MinimizeShelfArea")
 }
 
 /// What niri's IPC server puts before every request it cannot decode
@@ -1709,6 +1746,34 @@ mod tests {
         assert!(!other.absent());
         assert!(!other.refused("SetMinimizeDropAnchor", "no such output"));
         assert!(other.refused("ClearMinimizeDropAnchor", "no such output"));
+    }
+
+    #[test]
+    fn the_shelf_area_actions_are_written_by_hand() {
+        let area = BubbleAnchor::new("DP-1", 20., 681., 160., 108.).expect("an area");
+        let set = NiriRequest::SetMinimizeShelfArea { area };
+        assert_eq!(
+            set.line().ok().as_deref(),
+            Some(
+                r#"{"Action":{"SetMinimizeShelfArea":{"area":{"output":"DP-1","x":20.0,"y":681.0,"width":160.0,"height":108.0}}}}"#
+            )
+        );
+        let clear = NiriRequest::ClearMinimizeShelfArea {
+            output: "DP-1".to_owned(),
+        };
+        assert_eq!(
+            clear.line().ok().as_deref(),
+            Some(r#"{"Action":{"ClearMinimizeShelfArea":{"output":"DP-1"}}}"#)
+        );
+
+        // A niri without the area still gets the drop anchors.
+        let mut fork = ForkActions::default();
+        assert!(fork.refused(
+            "SetMinimizeShelfArea",
+            "error parsing request: unknown variant `SetMinimizeShelfArea`"
+        ));
+        assert!(fork.absent_for("ClearMinimizeShelfArea"));
+        assert!(!fork.absent_for("SetMinimizeDropAnchor"));
     }
 
     #[test]

@@ -785,6 +785,14 @@ impl Sheets {
         Some(o.motion.frame(now, target, anchor.pill, anchor.surface))
     }
 
+    /// Where each window painted at `now` ends: its place, not the frame of
+    /// its drop.
+    pub fn targets(&self, now: Instant) -> impl Iterator<Item = Rect> + '_ {
+        let open = self.open.iter().filter(move |o| !o.motion.closed(now));
+        let leaving = self.leaving.iter().filter(move |l| !l.motion.closed(now));
+        open.map(|o| o.target).chain(leaving.map(|l| l.target))
+    }
+
     /// The glass of every window painted at `now`: the ones closing on other
     /// capsules, then the open one (or closing, under `anchor`). A frame
     /// whose window has no area paints none. What the Island's Haze paths

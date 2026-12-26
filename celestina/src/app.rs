@@ -495,13 +495,13 @@ impl Islands {
             .map(|s| s.surface)
     }
 
-    /// The outputs a menu of the bar is open on at `now`: the ones whose
-    /// Island is owed a catcher. Their shelves yield them.
-    fn menu_outputs(&self, now: Instant) -> Vec<OutputId> {
+    /// The outputs a menu of the bar is open on at `now`, the ones whose
+    /// Island is owed a catcher, and where their menus end.
+    fn menu_outputs(&self, now: Instant) -> Vec<shelf::MenuOn> {
         self.slots
             .iter()
             .filter(|slot| slot.island.wants_catcher(now))
-            .map(|slot| slot.output)
+            .map(|slot| (slot.output, slot.island.shown_rects(now)))
             .collect()
     }
 
@@ -1749,6 +1749,7 @@ impl App {
         let shelf::Outcome {
             redraw,
             requests,
+            areas,
             wishes,
             freed,
             restore,
@@ -1761,7 +1762,7 @@ impl App {
         }
         self.dead_textures.extend(freed);
         self.free_dead_textures();
-        for request in requests {
+        for request in requests.into_iter().chain(areas) {
             self.request(request);
         }
         if !wishes.is_empty() {
@@ -7944,6 +7945,9 @@ mod tests {
 
     #[test]
     fn the_outputs_with_a_menu_are_the_ones_owed_a_catcher() {
+        let on = |islands: &Islands, now| -> Vec<OutputId> {
+            islands.menu_outputs(now).into_iter().map(|m| m.0).collect()
+        };
         let mut islands = islands();
         let t = Instant::now();
         assert!(islands.menu_outputs(t).is_empty());
@@ -7951,7 +7955,7 @@ mod tests {
         if let Some(slot) = islands.slots.iter_mut().find(|s| s.output == hdmi) {
             slot.island.open_for_test(PageId::CLOCK, t);
         }
-        assert_eq!(islands.menu_outputs(t), vec![hdmi]);
+        assert_eq!(on(&islands, t), vec![hdmi]);
         // The Island's page counts until its close is asked, as for the
         // catcher (`Island::wants_catcher` is the one rule).
         if let Some(slot) = islands.slots.iter_mut().find(|s| s.output == hdmi) {
@@ -7963,13 +7967,13 @@ mod tests {
             slot.island
                 .open_for_test(PageId::CLOCK, t + Duration::from_secs(3));
         }
-        let both = islands.menu_outputs(t + Duration::from_secs(3));
+        let both = on(&islands, t + Duration::from_secs(3));
         assert_eq!(both, vec![OutputId(1), hdmi]);
         // A polkit prompt takes the catcher away, and the shelf comes back.
         if let Some(slot) = islands.slots.iter_mut().find(|s| s.output == hdmi) {
             slot.island.set_keyboard_claimed(true);
         }
-        let claimed = islands.menu_outputs(t + Duration::from_secs(3));
+        let claimed = on(&islands, t + Duration::from_secs(3));
         assert_eq!(claimed, vec![OutputId(1)]);
     }
 }
