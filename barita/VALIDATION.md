@@ -145,30 +145,30 @@ Rows are run after the author lands `BAR-1`.
 
 ## VAL-BAR-14 — The scan tab and a quick scan
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-4`, plan
   `docs/superpowers/plans/2026-12-25-barita-antivirus-plan.md`
 - **Requires:** the landed `barita` deployed, Calisto 0.8 installed and `calisto-session` restarted, `clamav` installed with signatures
 - **Procedure:** open Antivirus; open the list of what the quick scan reads (the arrow beside Examinar); press Examinar, and stop a second one with Detener; make the window as small as it goes
 - **Pass condition:** the page matches the approved preview of 2026-12-24 (`CODIGO/docs/planes/2026-12-24-calisto-f8-preview-artefactos/`); the running card moves and ends as a row of the history; the stopped one says so; no text is cut and the side list shows every page
-- **Result:** partial, 2026-12-26, by the author with Calisto 0.9.0: a quick scan
+- **Result:** passed, 2026-12-26, by the author with Calisto 0.9.0: a quick scan
   of 8630 files ended with nothing found and a second one was stopped, both read
-  in `calisto scan` afterwards. Not recorded as run: the list of what the scan
-  reads, the smallest window and the comparison with the preview
-- **Evidence:** what the author saw, and what differed
+  in Calisto's scan history afterwards; the author confirmed the whole row,
+  with the list of what the scan reads, the smallest window and the preview
+- **Evidence:** [BAR-4](../docs/evidence/2026-12-25-bar-4.md), "The author's validation"
 
 ## VAL-BAR-15 — A detection reaches the quarantine
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-4`
 - **Requires:** as VAL-BAR-14, and the shell restarted after the landing
 - **Procedure:** save the EICAR test file (harmless, from eicar.org) in `~/Descargas`; press Ver on the notice, once with Barita closed and once with it open on another page
 - **Pass condition:** the file leaves `~/Descargas`; the notice names it; Barita opens on Cuarentena with the file listed, marked as a test file; Resumen has its row and the side list its number
-- **Result:** partial, 2026-12-26, by the author with Calisto 0.9.0: the EICAR
+- **Result:** passed, 2026-12-26, by the author with Calisto 0.9.0: the EICAR
   file left `~/Descargas` in under a minute and is in quarantine as `q-000002`;
-  the author confirmed that it worked. Not recorded as run: Ver with Barita open
-  on another page
-- **Evidence:** what the author saw, and what differed
+  the author confirmed the whole row, with Ver while Barita was open on another
+  page
+- **Evidence:** [BAR-4](../docs/evidence/2026-12-25-bar-4.md), "The author's validation"
 
 ## VAL-BAR-16 — Give a file back, undo, and drop the exemption
 
