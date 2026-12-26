@@ -3,7 +3,8 @@
 Date 2026-12-20. Step B of [`2026-12-20-berilo-plan.md`](../plans/2026-12-20-berilo-plan.md); covers the
 "Security layer" section of [`2026-12-20-berilo-design.md`](2026-12-20-berilo-design.md). Model Fable 5.2,
 high reasoning. **Status: approved by the author on 2026-12-20, with the recommended answer to D1–D6
-and the new dependencies.**
+and the new dependencies.** Amended by BER-11 (2026-12-25): the person sets most of these values;
+section 11 lists every one that lowers a protection, and wins over the text of 4.2, 5, 6.3, 7 and 8.
 
 Inputs: the spec and the plan; engine study §12–§14 and the spike report with its probes
 (`/home/toni/CODIGO/docs/estudios/2026-12-20-navegador-motores.md`,
@@ -78,7 +79,7 @@ Terms used below:
 | T2 | Tampered or malicious package | Read and change the sites it runs on and send that anywhere those pages can reach | Explicit hosts, permission sheet, no update without a click, file hashes pinned at install, no remote install trigger, never on Bitwarden's sites (6.2) | A package the person approved betrays those hosts |
 | T3 | Hostile list or import file | Malformed or huge input to parsers in the unsandboxed process; rules that inject script or style; rules that unblock | Size, line, count and time caps; typed parsing; only bundled scriptlets, no `trusted-` ones; style injection limited; phishing engine apart from the blocker (5.7, 8) | A list that blocks too much, or stops blocking, until the next update |
 | T4 | Another process of the same user | Read and write Berilo's files, `rbw`'s config and socket, start programs, set the environment of a later launch | No debugging port or pipe (4.2); no secret in arguments, environment, files or logs; pinentry only when Berilo asked (7.3); config checked before unlock (7.2); vault locked when not in use (7.4) | **Not defended in full.** While the vault is unlocked it can ask the agent for any item (audit F6). It can replace a file Berilo trusts between check and use. With `ptrace_scope` 0 it can read memory |
-| T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions, history and the icon cache (`iconos.bin`, up to 512 visited hosts) of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF |
+| T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions, history and the icon cache (`iconos.bin`, up to 512 visited hosts; neither is written with history off) of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF |
 | T6 | Compromised Bitwarden server | Serve any ciphertext, keys and KDF parameters; see sync times and the address | MAC required and KDF floor in the suite's `rbw` build (D1); first-fill confirmation (D2); fill never without a click; nothing named by vault data is ever fetched (7.5) | Items the server invents (audit F4) and swapped fields (F5) reach the panel; a person who confirms a first fill on the wrong host loses that password |
 | T7 | CEF or `rbw` API change | Change a default, a handler's meaning or an output format under Berilo | Exact version gates for both (4.1, 7.1); unknown permission type, message, switch result or output shape fails closed; the security tests run in every battery (10) | A behaviour change no test observes |
 
@@ -119,9 +120,13 @@ Set in `OnBeforeCommandLineProcessing` for the browser process. Every name below
 | `disable-domain-reliability`, `metrics-recording-only`, `disable-field-trial-config` | No reliability or metrics upload, no field trial config |
 | `disable-breakpad` | No crash reporter |
 | `no-pings` | No hyperlink auditing |
-| `no-proxy-server` | Proxy variables of the environment are ignored |
+| `enable-features=AutoplayDisableSettings` | Makes `media.block_autoplay` work, so autoplay follows the setting without a restart |
 | `disable-features=OptimizationHints,MediaRouter,DialMediaRouteProvider,Translate,SegmentationPlatform,HistoryEmbeddings,Prerender2,PushMessaging` | Services that fetch or load without the person asking |
 | `disable-features=…,NetworkTimeServiceQuerying,PreconnectToSearch,LoadingPredictorPrefetch,LoadingPredictorUseOptimizationGuide,AimEnabled,AimServerEligibilityEnabled,AimServerRequestOnStartupEnabled,TranslateRankerQuery,TranslateRankerEnforcement` (same switch) | Found by `idle_makes_no_network_request` on CEF 158: `clients2.google.com/time`, `www.google.com/async/folae` (AI Mode eligibility) and the translate ranker model on `www.gstatic.com`, all from an idle `about:blank` |
+
+No proxy switch: the `proxy` preference is `direct` by default, written to the global manager and to each
+profile before its first load, and then ignores the environment's proxy variables; they are read only when
+the person picks the system's proxy (11, P4; `proxy_follows_the_policy`).
 
 Preferences set on each profile's request context. Every name exists as a string in the same library; a
 name this CEF refuses is a start failure (`prefs_all_accepted`). Measured on CEF 158: a few live in the
@@ -132,9 +137,15 @@ background mode) and is the one name allowed to be absent.
 | Value | Preferences |
 |---|---|
 | false | `safebrowsing.enabled`, `safebrowsing.enhanced` (Safe Browsing is compiled in and would query Google; Berilo's lists replace it), `credentials_enable_service`, `profile.password_manager_leak_detection`, `autofill.profile_enabled`, `autofill.credit_card_enabled`, `payments.can_make_payment_enabled`, `search.suggest_enabled`, `alternate_error_pages.enabled`, `translate.enabled`, `spellcheck.use_spelling_service`, `url_keyed_anonymized_data_collection.enabled`, `signin.allowed`, `enable_a_ping`, `background_mode.enabled`, `privacy_sandbox.m1.topics_enabled`, `privacy_sandbox.m1.fledge_enabled`, `privacy_sandbox.m1.ad_measurement_enabled` |
-| set by the person | `dns_over_https.mode` and `.templates`, from General: `secure` with Cloudflare (default), Quad9 or Mullvad, or `off` for the system resolver. The templates are compiled in. `secure` has no fallback, so a name only the local network knows fails until the person chooses `off`; `automatic` was measured to send the first loads through the system resolver |
-| 2 | `net.network_prediction_options`: no preconnect, no prefetch |
-| `default_public_interface_only` | `webrtc.ip_handling_policy` |
+| set by the person | `dns_over_https.mode` and `.templates`, from the settings: `secure` with Cloudflare (default), Quad9, Mullvad or the person's own `https:` template, or `off` for the system resolver (11, P1). `secure` has no fallback, so a name only the local network knows fails until the person chooses `off`; `automatic` was measured to send the first loads through the system resolver |
+| 2 | `net.network_prediction_options`: no preconnect, no prefetch. Turned on (11, P6), speculation rules of a page prefetch; `Prerender2` and `LoadingPredictorPrefetch` stay disabled, so no page runs before it is opened |
+| `default_public_interface_only` | `webrtc.ip_handling_policy`; "all" also writes `webrtc.local_ips_allowed_urls`, without which Chromium gives `.local` names |
+| blocked | Third-party cookies, since BER-11 (11, P7) |
+
+The person may raise or lower, from the settings only: `net.network_prediction_options`, `webrtc.ip_handling_policy`, the
+cookie, autoplay, font size and proxy preferences (section 11). `Engine::set_policy` is the
+one path that writes them; a value refused at start stops the start, and one refused later leaves the
+old policy. The rest of the table is fixed. `prefs_all_accepted` runs over every value.
 
 Never passed, by Berilo or through its arguments or environment; `no_forbidden_switches` reads every
 child's command line: `no-sandbox`, `disable-gpu-sandbox`, `disable-seccomp-filter-sandbox`,
@@ -152,8 +163,8 @@ child's command line: `no-sandbox`, `disable-gpu-sandbox`, `disable-seccomp-filt
 test binary only; the builder of production switches has no path that adds them.
 
 Proof that nothing phones home (`idle_makes_no_network_request`): the harness maps every name to a local
-listener (`host-resolver-rules`), starts a blank profile, waits 60 s on `about:blank`, opens DevTools,
-waits 30 s more; the listener must have seen no connection.
+listener (`host-resolver-rules`), starts a blank profile and waits 60 s on `about:blank`; the listener
+must have seen no connection. With DevTools (8.1), it would wait 30 s more with one open.
 
 Cost, stated: with the component updater off, Chromium's revocation set and root store move only with
 the CEF package. That is the price of the anti-goal "no background services" and makes 4.3 matter.
@@ -168,7 +179,8 @@ the CEF package. That is the price of the anti-goal "no background services" and
 ### 4.4 Engine calls from Berilo
 
 - `Engine::cdp` takes a closed enum, not a method string. v1 set: `Emulation.setEmulatedMedia`,
-  `Emulation.setAutoDarkModeOverride`, `Page.printToPDF`. Adding one is a change to a sensitive file.
+  `Emulation.setAutoDarkModeOverride`, `Page.printToPDF`; BER-11 adds `Storage.clearDataForOrigin`, only
+  for an origin of Berilo's own list, sent to a hidden blank view. Adding one is a change to a sensitive file.
   Never in production: `Runtime.evaluate`, `WebAuthn.*`, `Browser.grantPermissions`,
   `Security.setIgnoreCertificateErrors`, `Network.setCookie`, `Target.*`, `Page.setBypassCSP`.
 - The main process never decodes an image, font or media file that a page supplied. Favicons and "copy
@@ -227,8 +239,10 @@ the bar itself, shown with the loading state and no security mark until it commi
 7. `about:blank` and `about:srcdoc`, `blob:` and `file:` show their kind (for `blob:`, kind and inner
    site). Top-level `data:` and `javascript:` do not load.
 8. Input: a bare host loads as `https://`; if that fails and `http://` answers, a native interstitial
-   asks before loading it for the visit. User information typed in a URL is dropped. Typed text leaves
-   the machine only on Enter: no remote suggestions.
+   asks before loading it for the visit. Since BER-11 every top-level `http:` navigation asks, links
+   and redirects included, except to a local host (D3); "never" refuses all but loopback (11, P2). User
+   information typed in a URL is dropped. Typed text leaves the machine only on Enter, unless the
+   person turns remote suggestions on (11, P3).
 
 Tests add to the plan's: `site_never_elided`, `userinfo_never_shown`, `non_latin_label_is_punycode`,
 `diacritic_lookalike_of_known_site_warns`, `ascii_lookalike_warns`, `bare_host_upgrades_to_https`.
@@ -244,30 +258,51 @@ start it resets any content setting Berilo's file does not hold (`once_grant_doe
 | Camera, microphone | Ask; once or always; both hooks answer from the same decision; live indicator |
 | Notifications | Ask; once or always |
 | Screen share through CEF's hook (`0xc`) | Always denied; section 6.4 is the only path |
-| Clipboard read asked by a page | Always denied in v1 (6.3) |
+| Clipboard read asked by a page | Chromium's own always denied. Berilo's (6.3): denied, or asked if the person says so (R4) |
 | Geolocation | Denied without asking: Chromium's provider would send nearby networks to Google |
 | MIDI, USB, HID, serial, Bluetooth, NFC, sensors, idle detection, window management, local fonts, keyboard lock, storage access, protected media, payment handler, protocol handler registration, file system write access | Denied without asking |
 | Fullscreen, pointer lock | Only with real input to the view within 5 s; native notice for 3 s naming the site and `"Esc para salir"`; Esc always leaves |
 | Any type not named here | Denied, and logged by number: a new CEF type fails closed |
 
-After three refusals of one kind on one site in a visit, that kind is refused silently for the visit.
+After three refusals of one kind on one site in a visit, that kind is refused silently for the visit; the
+person can set one, or never.
+
+Since BER-11 the person sets a default per kind (11, R1–R6). The order is: what this table denies, the
+site's stored decision, the default, the silence after refusals, the prompt. "Block" answers without a
+prompt and is not counted as a refusal of the person. "Always allow" exists only for camera, microphone
+and notifications, only on an `https:` or loopback top page, never for a kind this table denies, and
+keeps the frame rule and the live indicator (the camera or the microphone on the tab and in the bar, from
+`OnMediaAccessChange`). Camera and microphone asked together are blocked when either is. Clipboard read
+can be moved from "denied" to "ask". The device kinds, geolocation, file system write and unknown types
+stay denied whatever the file says.
+
+The settings page lists the stored decisions by site and takes them back. That holds from the next
+request: a camera already on stays on until its page lets it go; a notification grant ends at once.
 
 ### 5.4 Certificates
 
 - Any error cancels the load and shows the interstitial. Subresource errors are never offered.
-- "Continue" exists only behind `"Detalles"`, only for a local host (D3), only for errors of date, name
-  or authority. Revoked, pinned-key and weak-signature errors are final everywhere.
+- "Continue" exists only behind `"Detalles"`, only for errors of date, name or authority, and only where
+  the person's setting allows it (11, C3): a local host (D3, the default), any host, or none. Revoked,
+  pinned-key and weak-signature errors are final everywhere, with a remembered exception too.
 - An exception is (host, certificate SHA-256), in memory, for that tab, until it leaves the host or
-  closes. Never written.
+  closes. Written only when the person chose to remember them (11, C4), as the same pair and its date:
+  another certificate on that host asks again. One accepted that way marks its tab as any other. The
+  entries the settings no longer allow are deleted, and with none left the file is.
+- Chromium keeps its own record of passed errors. Berilo clears it when a profile opens, when a tab
+  leaves the host or closes, and when either setting changes.
 - While an exception is active the vault does not fill, and the bar stays red.
 - Tests: plan's `cert_error_blocks`; `hsts_no_bypass` becomes `public_host_never_bypassable`; add
-  `exception_dies_with_tab`, `vault_refuses_on_cert_exception`.
+  `exception_dies_with_tab`, `vault_refuses_on_cert_exception`,
+  `a_revoked_certificate_fails_in_every_mode`.
 
 ### 5.5 Windows, redirects, dialogs, authentication
 
 - `OnBeforePopup`: only with real input to the view within 1 s, one per input; always a tab of the same
   profile and space, never an OS window; requested size and position ignored. Otherwise blocked, with a
-  quiet indicator that offers to open it once.
+  quiet indicator that offers to open it once. The person can block them after input too, or allow them
+  without it (11, R6): then at most 20 a minute per tab and 60 per profile, `http:` or `https:` only. A link
+  the person opens in a tab (middle or Ctrl click) is not a pop-up.
 - Redirect guard and phishing check run on every top-level and frame navigation, redirects included.
 - JavaScript dialogs: sheet on the tab, naming the site; a background tab queues its dialog and marks
   the tab, it never takes focus; mute after three.
@@ -300,16 +335,20 @@ After three refusals of one kind on one site in a visit, that kind is refused si
 
 ### 5.7 Lists
 
-- Sources are fixed `https:` URLs compiled in. Fetched with CEF's network stack in a context without
-  cookies, at most daily. Integrity is TLS only; no list is signed. A list older than 14 days is marked
-  in the shield panel.
+- Sources are the `https:` URLs compiled in and, since BER-11, those the person adds, with the same
+  caps, the same scriptlet and style limits and no redirect away from `https:`. A list the person adds
+  and the person's own rules feed the blocker only, never the phishing engine. Fetched with CEF's
+  network stack in a context without cookies, as often as the person chose (every 6 hours, day or
+  week) or when they ask. Integrity is TLS only; no list is signed. A list older than 14 days is
+  marked in the shield panel.
 - Caps: 16 MiB per list, 64 MiB in all, 8 KiB per line (longer lines dropped), 500 000 rules per list,
   30 s of parsing; over a cap, the list is refused and the previous good one stays. Parsed off the UI
   thread, swapped atomically.
 - Two engines. Blocker: failure lets the request through. Phishing and malware: built only from
   host-anchored block rules of its own lists; no exception rule and no `badfilter` from any list can
   touch it. Its interstitial lets the person continue behind `"Detalles"`, because lists are wrong at
-  times.
+  times. With C1 on "block" it does not, and a pass given before stops counting. With C1 off there is
+  no interstitial; a frame of another listed site is still cancelled.
 - Scriptlets: only those bundled in Berilo at a pinned version, none of uBlock's `trusted-` set. A rule
   naming another one is dropped. Redirect rules only to bundled neutral resources. `replace` and
   response-header rules are not supported; `csp` and `removeparam` are.
@@ -345,10 +384,11 @@ a second from a frame, that frame is ignored until it navigates.
 | `theme` | one bool, main frame only | Whether auto dark runs on that page; the person's switch wins | None |
 | `copy` | text ≤ 8 MiB, HTML ≤ 8 MiB, PNG ≤ 32 MiB | Section 6.3 | None |
 | `display-media`, `display-stop` | wants audio (ignored) | Section 6.4 | Frames or a rejection, after native checks |
+| `clipboard-read` | whether it takes a picture | Section 6.3 | The selection or a refusal, after native checks |
 | `form-values` | user and password of the reported form | Only within 2 s of a native `read-form` request to that frame (7.6) | None |
 | `pkg-storage` | package id, op, key ≤ 256 B, value ≤ 64 KiB | Section 6.2 | That package's own stored value for that site |
 
-Berilo to page: `config` (packages and their settings), `read-form`, `fill` (7.5), `paste` (6.3), screen
+Berilo to page: `config` (packages and their settings), `read-form`, `fill` (7.5), `paste` and `clipboard-answer` (6.3), screen
 frames (6.4). Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
 for the site: the key lights on `form` alone.
 
@@ -368,7 +408,7 @@ Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; 
   `https://*.site/*`; `http:` only for `localhost`.
   A package from a file, a link or a development folder lists at most 50 hosts and no pattern for all
   sites (D6). House packages under `/usr/share/berilo/paquetes/` may run on all sites.
-- No package runs on `bitwarden.com`, `bitwarden.eu` or their subdomains, in DevTools views or on
+- No package runs on `bitwarden.com`, `bitwarden.eu`, the person's own vault server or their subdomains, in DevTools views or on
   `file:` pages.
 - Styles-only packages are a lower class on the sheet (`"cambia el aspecto"`); their CSS is refused when
   it contains `url(`, `image-set(` or `@import`.
@@ -398,8 +438,12 @@ Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; 
   characters of selection, field state. All of it is page data: only `http:` and `https:` addresses open
   or save, a `javascript:` link is not offered, and picking a row is the native gesture for its copy, cut,
   paste or save. A page cannot open the menu or read which row was picked.
-- Berilo never calls `navigator.clipboard.read()` and a page's request for clipboard read is denied
-  (5.3), so no read grant can stay with a site.
+- Chromium's own clipboard read is always denied, so no read grant can stay in the engine. The page
+  script answers `navigator.clipboard.read` and `readText` through Berilo (`clipboard-read`): only from
+  the top frame or a same-site frame of a visible tab whose top page is `https:` or loopback, and only
+  after a stored "always" or the prompt; "once" is one read. The page gets text, or for `read` a picture
+  first. Nothing is given while the selection carries a password manager's secret mark (7.5), checked
+  before the read and when it arrives.
 - Paste: only on a native Ctrl+V, Ctrl+Shift+V, the context menu's paste or a middle click. Berilo reads
   the system offer off the UI thread (2 s, text 8 MiB, image 32 MiB) and sends `paste` to the focused
   frame. First a synthetic `paste` event; text not handled falls back to insertion; an image or HTML not
@@ -465,12 +509,23 @@ gesture started. Lighting the key never calls `rbw`.
 
 - Settings page, native: the account's email; then `config set` of `email`, `pinentry`
   (`/usr/bin/berilo-pinentry`), `lock_timeout` (setting, 60–3600 s, default 900), `sync_interval`
-  (3600); then `register` (Bitwarden's cloud asks for the personal API key first) and `login`.
-- Server: the official cloud only. `base_url`, `identity_url`, `ui_url`, `notifications_url` and
-  `client_cert_path` must be unset. A test build (cargo feature `harness`) accepts a local Vaultwarden;
-  the production binary has no such switch, argument or variable.
+  (setting: 900, 3600 or 21600 s, default 3600); then `register` (Bitwarden's cloud asks for the personal API key first) and `login`.
+- Server: the official cloud, or since BER-11 one `https:` origin the person typed and confirmed
+  (11, V5). The other URLs derive from it; the check before each unlock compares with what Berilo
+  wrote. With the official cloud `base_url`, `identity_url`, `ui_url`, `notifications_url` and
+  `client_cert_path` must be unset. Only a test build (cargo feature `harness`) accepts a server without
+  TLS; the production binary has no such switch, argument or variable.
+- `rbw` 1.15.0 derives `<base_url>/api`, `/identity`, `/notifications` and the web address from
+  `base_url`, and names its cache file after it. The account file records the server the account was
+  connected to; it is only ever compared with the settings.
+- A server change moves nothing, whatever way it arrives (the page, an imported copy, the factory
+  reset, "restore all", an edited file). While the settings and the account's record differ, the vault
+  is locked, its panel is empty, and the worker refuses every job but the disconnect: no prompt, no
+  configuration, no call to either server. Disconnecting takes its own two clicks and purges the old
+  server's copy. Naming the old server again needs no disconnect.
 - Before every unlock Berilo reads `config show` and refuses, with a notice and a reset button, when the
-  email, the pinentry path or any URL differs from what it wrote (audit F7). This catches accidents and
+  email, the pinentry path or any URL differs from what the settings and the account say (audit F7).
+  The two times are put back to the settings' values. This catches accidents and
   slow tampering, not a racing attacker (T4).
 
 ### 7.3 `berilo-pinentry`
@@ -525,11 +580,15 @@ If `lock` fails or times out Berilo runs `stop-agent`. If that fails too, it end
 `/proc/<pid>/exe` is `/usr/lib/berilo/rbw-agent` and that the owner is the user, and signals through
 the pidfd. It never signals a pid it derived any other way. A forged lock signal can only lock.
 
+Since BER-11 the person can turn off the session-lock and the sleep rows (11, V1, V2). Start, exit,
+inactivity (60 minutes at most) and the panel's button cannot be turned off.
+
 Locked state: the panel offers `"Desbloquear…"` and nothing else; no item name is shown.
 
 ### 7.5 Panel, matching and fill
 
-Opening: click on the key or Ctrl+Shift+L (reserved, never sent to the page). The panel is native (3A),
+Opening: click on the key or its keys, Ctrl+Shift+L from the factory and
+changeable in Ajustes. Neither the chosen keys nor Ctrl+Shift+L is sent to the page. The panel is native (3A),
 shows names and user names, never a password.
 
 Target frame: the frame that reported the focused login form, taken from CEF. Fill is possible only when
@@ -545,14 +604,16 @@ Matching an item to the frame, on ASCII lower-case hosts after IDNA; never on Un
 
 - Only items of type login. An item URI is parsed with `url`; `http:` and `https:` count as the same
   host; a URI without a scheme is read as a host; other schemes are ignored.
-- Offered: items with a URI whose site equals the frame's. IP hosts and non-default ports must match
+- Offered: items with a URI whose site equals the frame's; under the exact host setting, whose whole host
+  does, and another host of the same site is then another site for the first fill. IP hosts and non-default ports must match
   exactly. Path, query and Bitwarden's own match type are ignored (audit F14).
 - Search over every item is possible; choosing one whose site differs is a first fill with a stronger
   warning that names both sites, default button cancel.
 
 First fill (D2): Berilo keeps `~/.local/share/berilo/boveda/vistos.toml` (0600): item id, host, date.
 A pair (item, host) not in it needs one more native click on a line that reads
-`"Vas a enviar la contraseña de «<name>» a <host>"`. Then the pair is recorded.
+`"Vas a enviar la contraseña de «<name>» a <host>"`. Then the pair is recorded. The person can ask for
+the line at every fill, or for none (11, V3); without it the pair is recorded all the same.
 
 Fill, on the click:
 
@@ -569,8 +630,10 @@ Never: a fill at load, on focus or from a bridge message; a fill of more than on
 anything named by vault data (no icons from item URIs); a vault string in a log.
 
 Copy (D5): `"Copiar"` on a row puts the password or code on the system selection with the hint
-`x-kde-passwordManagerHint=secret`, never on the primary selection, and clears it after 30 s if Berilo
-still owns it. Held in a locked buffer for that time.
+`x-kde-passwordManagerHint=secret`, never on the primary selection, and clears it after 30 s (setting: 10 s,
+30 s, 2 min or never) while the selection still carries the hint. The locked buffer is wiped as soon as
+the toolkit takes the offer; for as long as the selection stands, the toolkit's own plain copy serves it,
+under every value.
 
 Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_filled`,
 `fill_aborts_if_frame_navigated`, `fill_refused_on_http`, `stale_item_id_refused`,
@@ -613,6 +676,12 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
 
 ### 8.1 DevTools
 
+Berilo has no DevTools. CEF 158 cannot give the off-screen view this section asks for (BER-11):
+`ShowDevTools` ignores the windowless request and makes a native Chrome window. Measured: the browser it
+made reported window rendering on, its page loaded, and no frame came in 10 s; CEF's source says
+`"Windowless rendering is not supported for this DevTools window"`. That window is outside every rule
+below, so there is no setting and F12 goes to the page. The rules hold for the day an engine can do it:
+
 - `ShowDevTools` into an off-screen view Berilo hosts as a tab of the same profile. In process: no TCP
   port, no pipe, no `DevToolsActivePort` file.
 - A DevTools view is privileged. Its address is a fixed label (`"DevTools · <site>"`), it cannot be
@@ -631,6 +700,7 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
 | History | Berilo | 64 MiB; bounded lines; tab and newline escaped on write |
 | Zen and Floorp files | Other browsers, possibly hostile | Plan's 256 MiB after decompression, enforced while decompressing, not from the header; typed structures; read-only |
 | Lists, packages | Network, the person | 5.7, 6.2 |
+| Certificate exceptions (`certificados.toml`) | Berilo, or whoever edited it | 256 KiB, 500 hosts, a regular file only its owner writes; anything out of shape and the whole file remembers nothing |
 | URLs from another instance or `xdg-open` | Any app of the user | Peer's user checked |
 
 A tab, bookmark or pinned tab restored, imported or received may only be `http:` or `https:` (and
@@ -639,6 +709,14 @@ gets no vault, no permission and no package.
 
 Berilo's lockfile needs `serde_json` 1.0.157 or later and `url` 2.5.9 or later (RUSTSEC-2026-0650,
 -0592). Berilo's data directory is 0700, its files 0600.
+
+`ajustes.toml` (0600, 16 MiB) is read field by field: a missing, unknown or out-of-range value takes that
+field's default, which is the safe one, and the window says so once. The file is not signed: another
+process of the user can lower any row of section 11 without the confirmation (T4). The settings page
+counts every lowered row at its top, so the change shows there. A copy the person imports goes through the
+same reader, and before anything is applied a sheet lists the rows it lowers, each address it brings
+(filter lists and search engines included), its new rules and the sites packages would come back to; Enter
+does not accept such a copy. A file with an error stays as `ajustes.toml.malo` beside the next save.
 
 ### 8.3 Logs
 
@@ -678,10 +756,10 @@ Spec lines this document narrows:
 | Spec | Here |
 |---|---|
 | Anti-goal: no secret in the main process longer than one fill | D5: 30 s for a value the person copied |
-| Flow 7: permissions default to ask | 5.3: geolocation, clipboard read and the device kinds are denied without asking |
+| Flow 7: permissions default to ask | 5.3: geolocation and the device kinds are denied without asking, clipboard read unless the person turns the question on |
 | Flow 7: `getDisplayMedia` replaced in an isolated world | 6.4: main world, with every check native |
 | Flow 8: continue past a certificate error, never for HSTS hosts | D3: only on local hosts |
-| Flow 11: paste | 6.3: a page's own paste button (`navigator.clipboard.read`, `readText`) fails in v1; Ctrl+V and the menu work |
+| Flow 11: paste | 6.3: a page's own paste button (`navigator.clipboard.read`, `readText`) fails unless the person turns the question on (R4); Ctrl+V and the menu work |
 
 ## 10. Assumed, unproven, and left
 
@@ -704,3 +782,63 @@ Residual risks the author accepts by approving: T1 engine bugs between Arch upda
 without disk encryption; T6 invented items and a first fill confirmed on the wrong host; frozen
 revocation data between CEF updates (4.2); `rsa` timing advisories inside `rbw` with no patched release
 (audit).
+
+## 11. What the person can lower (BER-11)
+
+The author's decision of 2026-12-25: no behaviour needs a code change, and lowering a protection is
+never blocked. Each row shows its risk in orange, asks once, and is counted at the top of the settings
+page with one button that restores all of them. Defaults are the values of sections 4 to 8 except P2
+and P7, which are stricter than before. A test in `berilo-settings` checks that no default is a lowered value.
+
+| Id | Setting | Default | Lowered value | What remains |
+|---|---|---|---|---|
+| P1 | Secure DNS | Cloudflare | Off | The network operator sees and can forge names. The person's own template must be `https:` without user information; its operator sees every name |
+| P2 | HTTPS only | Ask | Allow | The network reads and changes `http:` pages. The `"No seguro"` chip and the fill rules of 7.5 stay |
+| P3 | Suggestions of the search engine | Off | On | The engine gets each prefix typed in the bar. Never sent: text that reads as an address or the start of one, holds `@`, `:`, a slash or a line break, or is longer than 100 characters; nothing while a glance is open. Only DuckDuckGo, Google, Wikipedia and YouTube, without cookies. The answer is plain text, at most five lines, and is only ever searched |
+| P4 | Proxy | None | Manual | The proxy sees every host and all `http:` traffic. TLS checks are unchanged. No user or password is stored |
+| P5 | Address in calls | Public only | All | Sites read the local network's addresses |
+| P6 | Preload links | Off | On | Connections to hosts the person has not opened; the blocker and the phishing check still run |
+| P7 | Third-party cookies | Block | Allow | Cross-site tracking |
+| R1 | Camera, microphone | Ask | Always | Any `https:` site records without asking; the live indicator stays |
+| R2 | Notifications | Ask | Always | Any site notifies; the rate and length caps stay |
+| R4 | Clipboard read | Block | Ask | A granted site reads the last copy while it has focus. A secret copied from the vault is not answered |
+| R6 | Pop-up windows | After a click | Allow | Pages open tabs alone, always in the same profile, never an OS window, within the caps of 5.5 |
+| C1 | Scam and malware sites | Warn | No warning | The person enters such sites unwarned. The lists still load, and the download row (D2) is separate |
+| C2 | Lookalike names | On | Off | 5.2's chip is gone; punycode and the true host stay |
+| C3 | Certificate errors | Local hosts | Any host | Whoever controls the network impersonates a site the person passes. Revoked, pinned-key and weak-signature errors stay final; the bar stays red and the vault does not fill |
+| C4 | Remember exceptions | Until the tab closes | 7 days, always | The same certificate is accepted again on that host without the interstitial |
+| C5 | Engine age notice | 6 weeks | 3 months | Known holes stay unnoticed longer |
+| B1 | Blocker | On | Off | Ads and trackers load; the phishing engine is not affected |
+| B2 | A list that feeds the phishing engine (uBlock badware, URLhaus, phishing filter) | On | Off | Its sites stop being warned about; the other malware lists stay |
+| D1 | Several downloads in a row | Ask | Allow | A site fills the folder. The name, folder and mode rules of 5.6 stay |
+| D2 | Files from dangerous sites | Stop | Warn | The file reaches the disk, 0644 at most, before the person decides. Its row is marked and never offers to open it |
+| D3 | Open PDFs when done | Off | On | A site makes the default viewer parse its file. Only a file whose content and name are a PDF's, that the person started, from no listed host; never the class `Executable` |
+| V1 | Lock the vault on sleep | On | Off | The vault is open after waking, within its idle time |
+| V2 | Lock the vault with the session | On | Off | The vault stays open behind the lock screen, within its idle time |
+| V3 | Confirm a fill | First per host | Never | D2 is gone: a hostile server or a lookalike in the item list gets the password on one click. An item of another site still asks |
+| V4 | Clear a copied secret | 30 s | Never | The password stays in the clipboard, readable by any app |
+| V5 | Vault server | Bitwarden | Own | That server holds the encrypted vault and can do what T6 says. `https:` only. The connected account stays locked until the person disconnects it (7.2) |
+
+Google Safe Browsing has no row: with the component updater off, `safebrowsing.enabled` changed nothing
+(BER-11, CEF 158: in twelve minutes of use, with the address of Google's own test page among the loads,
+no Google host was asked).
+
+Geolocation (R3) and pointer lock (R5) have no row either: neither can work on this engine (BER-11, CEF
+158, both granted by hand through the content setting). For a position Chromium asks only
+`www.googleapis.com`, whose service refuses a request without an API key (403), and CEF ships no key.
+Pointer lock fails in a windowless view with the permission granted and the page focused.
+
+Raised values carry no risk and no confirmation: "never" for certificates and `http:`, "block" for any
+kind, a full block of dangerous sites, a confirmation at every fill, the exact host in the vault.
+
+Passkeys (5.5) have no row: without a prompt of its own in windowless mode the engine never answers. With
+the refusal of 5.5 lifted (BER-11, CEF 158, headless platform, no key plugged in), `get` with and without
+`allowCredentials` and `create` were still pending 35 s after a click, past their own 15 s timeout, with
+no window and no event. DevTools has none either (8.1).
+
+Fixed whatever the settings say, because the option gives the person nothing and gives a page or a
+program a lot: the sandbox and every switch of 4.2's forbidden list, with no free Chromium switches;
+profile isolation (4.5); no fill without a click, over `http:` or into a cross-site frame (7.5); revoked
+certificates (5.4); no opening of downloaded programs and no system folders (5.6); the true host in the
+bar and Escape from fullscreen (5.2, 5.3); USB, HID, serial and file system write (5.3); lists that inject
+code (5.7).

@@ -16,10 +16,37 @@ pub struct Lifecycle {
     pub(super) size: ViewSize,
     pub(super) views: HashMap<TabId, ViewId>,
     pub(super) by_view: HashMap<ViewId, TabId>,
-    pub(super) dirty: HashSet<TabId>,
+    rules: SleepRules,
+    /// Views that may not close now: recording, sharing the screen,
+    /// downloading or with a form not sent.
+    busy: HashSet<ViewId>,
     pub(super) shown: Vec<TabId>,
     pub(super) glance: Option<Glance>,
     pub(super) split: Option<Split>,
+}
+
+/// What the person set about sleeping tabs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SleepRules {
+    /// The idle timer also sleeps pinned tabs.
+    pub pinned: bool,
+    /// Hosts whose tabs, and those of their subdomains, never sleep.
+    pub never: Vec<String>,
+}
+
+impl SleepRules {
+    fn keeps_awake(&self, url: &str) -> bool {
+        let Some(host) = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+        else {
+            return false;
+        };
+        self.never.iter().any(|never| {
+            host.strip_suffix(never.as_str())
+                .is_some_and(|head| head.is_empty() || head.ends_with('.'))
+        })
+    }
 }
 
 pub(super) fn all_tabs(profile: &Profile) -> impl Iterator<Item = &Tab> {
@@ -62,11 +89,20 @@ impl Lifecycle {
             size,
             views: HashMap::new(),
             by_view: HashMap::new(),
-            dirty: HashSet::new(),
+            rules: SleepRules::default(),
+            busy: HashSet::new(),
             shown: Vec::new(),
             glance: None,
             split: None,
         }
+    }
+
+    pub fn set_sleep_rules(&mut self, rules: SleepRules) {
+        self.rules = rules;
+    }
+
+    pub fn set_busy(&mut self, views: HashSet<ViewId>) {
+        self.busy = views;
     }
 
     pub fn view_of(&self, tab: TabId) -> Option<ViewId> {
@@ -107,16 +143,6 @@ impl Lifecycle {
     /// The tab a view shows.
     pub fn tab_of(&self, view: ViewId) -> Option<TabId> {
         self.by_view.get(&view).copied()
-    }
-
-    /// The page reported unsent form input (or none any more); a dirty tab
-    /// never sleeps.
-    pub fn set_dirty(&mut self, tab: TabId, dirty: bool) {
-        if dirty {
-            self.dirty.insert(tab);
-        } else {
-            self.dirty.remove(&tab);
-        }
     }
 
     /// Puts `tabs` on screen: wakes or reloads each as needed, and hides every
@@ -187,7 +213,7 @@ impl Lifecycle {
     }
 
     /// Closes the tab's view and keeps the tab. Returns false when the tab
-    /// may not sleep: it is on screen, plays sound, has a dirty form or has
+    /// may not sleep: it is on screen, plays sound, is busy or has
     /// no view.
     pub fn sleep<E: Engine>(
         &mut self,
@@ -196,7 +222,10 @@ impl Lifecycle {
         id: TabId,
     ) -> Result<bool, TabsError> {
         let tab = find_mut(profile, id).ok_or(TabsError::NoTab(id))?;
-        let blocked = self.shown.contains(&id) || tab.audio || self.dirty.contains(&id);
+        let blocked = self.shown.contains(&id)
+            || tab.audio
+            || self.rules.keeps_awake(&tab.url)
+            || self.views.get(&id).is_some_and(|v| self.busy.contains(v));
         let Some(view) = self.views.get(&id).copied().filter(|_| !blocked) else {
             return Ok(false);
         };
@@ -220,7 +249,6 @@ impl Lifecycle {
             engine.close(view);
         }
         self.shown.retain(|t| *t != id);
-        self.dirty.remove(&id);
         profile.remove_tab(id);
         Ok(())
     }
@@ -240,6 +268,7 @@ impl Lifecycle {
         let idle: Vec<TabId> = all_tabs(profile)
             .filter(|tab| tab.state == TabState::Live)
             .filter(|tab| now.saturating_sub(tab.last_active) >= limit)
+            .filter(|tab| self.rules.pinned || !profile.pinned.iter().any(|p| p.id == tab.id))
             .filter(|tab| {
                 self.split
                     .is_none_or(|s| tab.id != s.left && tab.id != s.right)

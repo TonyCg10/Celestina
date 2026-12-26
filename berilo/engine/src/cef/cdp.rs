@@ -21,6 +21,14 @@ pub fn method(call: &CdpCall) -> (&'static str, String) {
             },
         ),
         CdpCall::PrintToPdf => ("Page.printToPDF", r#"{"printBackground":true}"#.to_owned()),
+        CdpCall::ClearOrigin { origin } => {
+            // An origin holds neither; dropped, the JSON cannot be broken.
+            let origin = origin.replace(['"', '\\'], "");
+            (
+                "Storage.clearDataForOrigin",
+                format!(r#"{{"origin":"{origin}","storageTypes":"all"}}"#),
+            )
+        }
     }
 }
 
@@ -38,6 +46,9 @@ mod tests {
             },
             CdpCall::AutoDarkMode { enabled: None },
             CdpCall::PrintToPdf,
+            CdpCall::ClearOrigin {
+                origin: "https://a.example\"}".into(),
+            },
         ] {
             let (name, params) = method(&call);
             assert!(name.contains('.'));

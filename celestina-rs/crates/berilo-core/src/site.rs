@@ -9,15 +9,19 @@ use url::{Host, Url};
 /// (`https://example.co.uk`), or the address for an IP. `None` for a URL
 /// that is not `http:` or `https:`.
 pub fn site_of(url: &Url) -> Option<String> {
+    Some(format!("{}://{}", url.scheme(), domain_of(url)?))
+}
+
+/// [`site_of`] without the scheme, for what a site keeps over either.
+pub fn domain_of(url: &Url) -> Option<String> {
     if !matches!(url.scheme(), "http" | "https") {
         return None;
     }
-    let host = match url.host()? {
+    Some(match url.host()? {
         Host::Domain(name) => psl::domain_str(name).unwrap_or(name).to_owned(),
         Host::Ipv4(ip) => ip.to_string(),
         Host::Ipv6(ip) => format!("[{ip}]"),
-    };
-    Some(format!("{}://{host}", url.scheme()))
+    })
 }
 
 /// Where the registrable domain (eTLD+1) of `host` starts and ends, as
@@ -67,6 +71,30 @@ pub fn is_local_host(host: &Host<&str>) -> bool {
     }
 }
 
+/// Whether the host is this machine itself.
+pub fn is_loopback_host(host: &Host<&str>) -> bool {
+    match host {
+        Host::Ipv4(ip) => ip.is_loopback(),
+        Host::Ipv6(ip) => {
+            ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+        Host::Domain(name) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            name == "localhost" || name.ends_with(".localhost")
+        }
+    }
+}
+
+/// Whether the network cannot have written the page: `https:`, or `http:`
+/// from this machine.
+pub fn is_authentic(url: &Url) -> bool {
+    match url.scheme() {
+        "https" => true,
+        "http" => url.host().is_some_and(|host| is_loopback_host(&host)),
+        _ => false,
+    }
+}
+
 fn local_v4(ip: Ipv4Addr) -> bool {
     ip.is_loopback() || ip.is_private() || ip.is_link_local()
 }
@@ -90,10 +118,13 @@ impl CertExceptions {
     /// The person passed the error on a local host. A public host is never
     /// taken (`is_local_host`).
     pub fn allow(&mut self, tab: u64, url: &Url, fingerprint: [u8; 32]) -> bool {
+        url.host().is_some_and(|h| is_local_host(&h)) && self.allow_any(tab, url, fingerprint)
+    }
+
+    /// [`Self::allow`] on any host: only where the person's settings let a
+    /// public one through.
+    pub fn allow_any(&mut self, tab: u64, url: &Url, fingerprint: [u8; 32]) -> bool {
         let Some(host) = url.host() else { return false };
-        if !is_local_host(&host) {
-            return false;
-        }
         self.by_tab.insert(tab, (host.to_string(), fingerprint));
         true
     }
@@ -139,6 +170,29 @@ mod tests {
     fn local(url: &str) -> bool {
         let url = Url::parse(url).unwrap();
         is_local_host(&url.host().unwrap())
+    }
+
+    #[test]
+    fn only_this_machine_is_loopback() {
+        let loopback = |url: &str| {
+            let url = Url::parse(url).unwrap();
+            is_loopback_host(&url.host().unwrap())
+        };
+        for url in [
+            "http://localhost/",
+            "http://a.localhost:80/",
+            "http://127.8.0.1/",
+            "http://[::1]/",
+        ] {
+            assert!(loopback(url), "{url}");
+        }
+        for url in [
+            "http://192.168.1.1/",
+            "http://nas/",
+            "http://localhost.example/",
+        ] {
+            assert!(!loopback(url), "{url}");
+        }
     }
 
     #[test]

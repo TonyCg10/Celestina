@@ -189,6 +189,18 @@ pub fn remember(path: &Path, host: &str, rgba: &[u8], size: (u32, u32)) -> io::R
     berilo_core::store::write_private(path, &cache.encode())
 }
 
+/// Drops from the file the icons of the hosts `keep` refuses; a missing
+/// file stays missing. Blocks.
+pub fn retain(path: &Path, keep: &dyn Fn(&str) -> bool) -> io::Result<()> {
+    let _one = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !path.exists() {
+        return Ok(());
+    }
+    let mut cache = IconCache::load(path);
+    cache.entries.retain(|(host, _)| keep(host));
+    berilo_core::store::write_private(path, &cache.encode())
+}
+
 #[cfg(test)]
 #[path = "icons_tests.rs"]
 mod tests;

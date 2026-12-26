@@ -1,20 +1,17 @@
 //! Berilo's Bitwarden vault through the suite's `rbw` (threat model 7):
 //! calls, matching, fill checks, the panel's model and what locks it.
 
-pub mod control;
-pub mod panel;
-pub use berilo_vault_io::{fill, lock, matching, rbw, secret};
-pub mod worker;
-
 use std::path::Path;
 
-use panel::{Off, Status};
-use rbw::{Call, Expected, Failure, Item, Rbw};
-use secret::Secret;
+use crate::{
+    panel::{Off, Status},
+    rbw::{self, Call, Expected, Failure, Item, Rbw},
+    rules::Terms,
+    secret::Secret,
+};
 
 /// Default for `lock_timeout` (7.2), seconds.
 pub const LOCK_TIMEOUT: u32 = 900;
-const SYNC_INTERVAL: u32 = 3600;
 
 /// The vault's state at start, without starting a prompt or the agent's
 /// unlock: version, configuration, locked or open.
@@ -38,15 +35,34 @@ pub fn status(rbw: &Rbw, expected: Option<&Expected>) -> Status {
     }
 }
 
-/// Writes Berilo's settings into `rbw`'s profile (7.2). The server URLs
-/// are unset unless a test build passes one.
+fn set(rbw: &Rbw, key: &'static str, value: String) -> Result<(), Failure> {
+    rbw.run(&Call::ConfigSet(key, value), "").map(|_| ())
+}
+
+fn set_times(rbw: &Rbw, lock_timeout: u32, sync_interval: u32) -> Result<(), Failure> {
+    let lock_timeout = lock_timeout.clamp(60, 3600);
+    set(rbw, "lock_timeout", lock_timeout.to_string())?;
+    set(rbw, "sync_interval", sync_interval.to_string())
+}
+
+/// Writes Berilo's configuration into `rbw`'s profile (7.2) with the default
+/// sync interval.
 pub fn configure(rbw: &Rbw, expected: &Expected, lock_timeout: u32) -> Result<(), Failure> {
-    let set =
-        |key: &'static str, value: String| rbw.run(&Call::ConfigSet(key, value), "").map(|_| ());
+    configure_with(rbw, expected, lock_timeout, Terms::default().sync_secs)
+}
+
+/// The same with the person's sync interval. The URLs but the server's own
+/// are unset: `rbw` derives them from it.
+pub fn configure_with(
+    rbw: &Rbw,
+    expected: &Expected,
+    lock_timeout: u32,
+    sync_interval: u32,
+) -> Result<(), Failure> {
+    let set = |key: &'static str, value: String| set(rbw, key, value);
     set("email", expected.email.clone())?;
     set("pinentry", expected.pinentry.clone())?;
-    set("lock_timeout", lock_timeout.clamp(60, 3600).to_string())?;
-    set("sync_interval", SYNC_INTERVAL.to_string())?;
+    set_times(rbw, lock_timeout, sync_interval)?;
     match &expected.base_url {
         Some(url) => set("base_url", url.clone())?,
         None => rbw.run(&Call::ConfigUnset("base_url"), "").map(|_| ())?,
@@ -60,6 +76,20 @@ pub fn configure(rbw: &Rbw, expected: &Expected, lock_timeout: u32) -> Result<()
         rbw.run(&Call::ConfigUnset(key), "")?;
     }
     Ok(())
+}
+
+/// Puts `rbw`'s two times back to the person's. A configuration that differs
+/// in anything else changed outside: it is refused, never written over.
+pub fn settle(rbw: &Rbw, expected: &Expected, terms: &Terms) -> Result<(), Failure> {
+    let out = rbw.run(&Call::ConfigShow, "")?;
+    if !rbw::config_matches(&out, expected) {
+        return Err(Failure::BadData);
+    }
+    let (lock, sync) = (terms.lock_minutes * 60, terms.sync_secs);
+    if rbw::config_times(&out) == Some((lock.into(), sync.into())) {
+        return Ok(());
+    }
+    set_times(rbw, lock, sync)
 }
 
 /// Unlock from the native gesture: the configuration is checked first; a
@@ -115,6 +145,11 @@ pub fn connect(
     prompt: &Prompting<'_>,
 ) -> Result<(), Failure> {
     configure(rbw, expected, lock_timeout)?;
+    log_in(prompt)
+}
+
+/// The prompting half of [`connect`].
+pub fn log_in(prompt: &Prompting<'_>) -> Result<(), Failure> {
     match prompt(&Call::Login) {
         Err(Failure::NotLoggedIn) => {
             prompt(&Call::Register)?;
@@ -138,7 +173,8 @@ pub fn lock(rbw: &Rbw, runtime_dir: Option<&Path>) -> bool {
     if rbw.run(&Call::Lock, "").is_ok() || rbw.run(&Call::StopAgent, "").is_ok() {
         return true;
     }
-    runtime_dir.is_some_and(|dir| lock::end_agent(&lock::pidfile(dir), &rbw.paths().agent))
+    runtime_dir
+        .is_some_and(|dir| crate::lock::end_agent(&crate::lock::pidfile(dir), &rbw.paths().agent))
 }
 
 /// The nonce of one call for `PINENTRY_USER_DATA`: 16 random bytes in hex
@@ -158,12 +194,15 @@ mod tests {
     fn no_secret_in_logs() {
         // Nothing in the vault logs or prints; failures carry a class only.
         let sources = [
-            include_str!("mod.rs"),
-            include_str!("../../vault-io/src/rbw.rs"),
-            include_str!("../../vault-io/src/fill.rs"),
+            include_str!("ops.rs"),
+            include_str!("rbw.rs"),
+            include_str!("fill.rs"),
             include_str!("panel.rs"),
-            include_str!("../../vault-io/src/matching.rs"),
-            include_str!("../../vault-io/src/lock.rs"),
+            include_str!("control.rs"),
+            include_str!("worker.rs"),
+            include_str!("matching.rs"),
+            include_str!("lock.rs"),
+            include_str!("rules.rs"),
         ];
         for source in sources {
             let code = source.split("#[cfg(test)]").next().unwrap_or(source);
@@ -172,7 +211,7 @@ mod tests {
             }
         }
         assert_eq!(
-            format!("{:?}", super::rbw::Failure::WrongPassword),
+            format!("{:?}", crate::rbw::Failure::WrongPassword),
             "WrongPassword"
         );
     }

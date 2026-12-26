@@ -2,6 +2,8 @@
 //! browser process is given, what no process may ever carry, and the profile
 //! preferences that turn off everything that fetches without being asked.
 
+use crate::policy::{AutoplayPolicy, Policy, WebRtcPolicy};
+
 /// Switches set in `OnBeforeCommandLineProcessing` for the browser process.
 pub const PRODUCTION: &[(&str, Option<&str>)] = &[
     ("disable-background-networking", None),
@@ -14,7 +16,9 @@ pub const PRODUCTION: &[(&str, Option<&str>)] = &[
     ("disable-field-trial-config", None),
     ("disable-breakpad", None),
     ("no-pings", None),
-    ("no-proxy-server", None),
+    // The one feature turned on: it makes Chromium read `media.block_autoplay`,
+    // so sound without a gesture is a live setting instead of a switch.
+    ("enable-features", Some("AutoplayDisableSettings")),
     // The second half of the list is what `idle_makes_no_network_request`
     // caught on CEF 158 (2026-12-20): network time, Google's AI Mode
     // eligibility and the translate ranker model, all fetched on an idle
@@ -80,10 +84,13 @@ pub const HARNESS_ONLY: &[&str] = &[
 
 /// A preference value set on each profile's request context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pref {
+pub enum Pref<'a> {
     Bool(bool),
     Int(i32),
-    Text(&'static str),
+    Text(&'a str),
+    List(&'a [&'a str]),
+    /// A dictionary of texts.
+    Texts(&'a [(&'a str, &'a str)]),
 }
 
 /// Preferences set on each profile; a name CEF refuses stops the start
@@ -113,12 +120,48 @@ pub const PREFERENCES: &[(&str, Pref)] = &[
         "privacy_sandbox.m1.ad_measurement_enabled",
         Pref::Bool(false),
     ),
-    ("net.network_prediction_options", Pref::Int(2)),
-    (
-        "webrtc.ip_handling_policy",
-        Pref::Text("default_public_interface_only"),
-    ),
 ];
+
+/// The profile preferences a [`Policy`] decides, beside its resolver and
+/// proxy.
+pub fn policy_preferences(policy: &Policy) -> Vec<(&'static str, Pref<'static>)> {
+    vec![
+        (
+            "net.network_prediction_options",
+            // Always, or never.
+            Pref::Int(if policy.preload { 0 } else { 2 }),
+        ),
+        (
+            "webrtc.ip_handling_policy",
+            Pref::Text(match policy.webrtc {
+                WebRtcPolicy::PublicOnly => "default_public_interface_only",
+                WebRtcPolicy::Hidden => "disable_non_proxied_udp",
+                WebRtcPolicy::All => "default",
+            }),
+        ),
+        // Without this Chromium gives a page `.local` names for them.
+        (
+            "webrtc.local_ips_allowed_urls",
+            Pref::List(match policy.webrtc {
+                WebRtcPolicy::All => &["*"],
+                _ => &[],
+            }),
+        ),
+        (
+            "profile.cookie_controls_mode",
+            // Off, or block third-party cookies.
+            Pref::Int(i32::from(!policy.third_party_cookies)),
+        ),
+        (
+            "media.block_autoplay",
+            Pref::Bool(policy.autoplay != AutoplayPolicy::Sound),
+        ),
+        (
+            "webkit.webprefs.minimum_font_size",
+            Pref::Int(policy.min_font.clamp(0, 72)),
+        ),
+    ]
+}
 
 /// Preferences of [`PREFERENCES`] that CEF 158 does not register at all
 /// (checked 2026-12-20: neither the profile nor the global manager has it;

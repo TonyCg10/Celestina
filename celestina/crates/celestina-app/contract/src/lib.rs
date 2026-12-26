@@ -6,6 +6,7 @@
 //! crate size cap, so what the host reads is `pub` here.
 #![forbid(unsafe_code)]
 
+pub mod backdrop;
 pub mod look;
 pub mod surface;
 
@@ -49,6 +50,18 @@ pub trait App: 'static {
     fn message(&mut self, msg: Self::Message, cx: &mut AppCx<'_>);
     /// A shortcut of `WindowOptions::shortcuts` fired.
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>);
+    /// The shortcut table now, for an app whose keys change while it runs:
+    /// every window matches it from the next press on. `None` (the default)
+    /// keeps `WindowOptions::shortcuts`.
+    fn shortcuts(&self) -> Option<&[Shortcut]> {
+        None
+    }
+    /// A key was pressed in `cx`'s window: `true` takes it, and
+    /// no shortcut, area, field or control sees it. For an app recording a
+    /// combination. The default takes none.
+    fn grab_key(&mut self, _keysym: u32, _held: Modifiers, _cx: &mut AppCx<'_>) -> bool {
+        false
+    }
     /// The compositor asked to close. The default quits.
     fn close_requested(&mut self, cx: &mut AppCx<'_>) {
         cx.quit();
@@ -166,6 +179,12 @@ pub trait App: 'static {
         _cx: &mut AppCx<'_>,
     ) {
     }
+    /// The compositor said whether `window` fills the screen (maximised or
+    /// fullscreen), so its size is not one the person gave it.
+    fn window_expanded(&mut self, _window: Option<WindowId>, _expanded: bool) {}
+    /// The refresh rate of the fastest connected screen, in Hz rounded up,
+    /// each time the screens change; `None` when none tells it.
+    fn screen_refresh(&mut self, _hz: Option<u32>) {}
     /// The view of the second window `id` the app opened
     /// ([`AppCx::open_window`]), asked on each of its frames at its size;
     /// `None` draws only the window's backdrop. A `Raw` window's nodes take

@@ -7,6 +7,8 @@ use celestina_ui::{
     view, CursorShape, PointerButton, PointerEvent, PointerPhase, PointerSpec, View,
 };
 
+use crate::prefs::Side;
+
 use super::{Effect, Ui, DEFAULT_WIDTH, HANDLE_WIDTH, MAX_WIDTH, MIN_WIDTH};
 
 /// Dragging the full sidebar this far below its minimum, then releasing,
@@ -178,7 +180,11 @@ impl Ui {
         let Some(d) = self.resize.as_mut() else {
             return;
         };
-        d.dx = x - d.from;
+        d.dx = if self.settings.values.sidebar_side == Side::Right {
+            d.from - x
+        } else {
+            x - d.from
+        };
         if d.grip == Grip::Full {
             self.width = d.raw_width().clamp(MIN_WIDTH, MAX_WIDTH);
         }

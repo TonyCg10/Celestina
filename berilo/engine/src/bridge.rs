@@ -73,6 +73,11 @@ pub enum BridgeMessage {
         key: String,
         value: String,
     },
+    /// `navigator.clipboard.readText` or, with `images`, `read`: answered
+    /// with `clipboard-answer`.
+    ClipboardRead {
+        images: bool,
+    },
     /// `Notification.requestPermission` (Berilo's own bridge for
     /// notifications, the author's choice): answered with `notify-answer`.
     NotifyAsk,
@@ -167,6 +172,13 @@ pub fn parse(kind: &str, args: Vec<Arg>) -> Option<BridgeMessage> {
             exact(1)?;
             match it.next() {
                 Some(Arg::Bool(audio)) => BridgeMessage::DisplayMedia { audio },
+                _ => return None,
+            }
+        }
+        "clipboard-read" => {
+            exact(1)?;
+            match it.next() {
+                Some(Arg::Bool(images)) => BridgeMessage::ClipboardRead { images },
                 _ => return None,
             }
         }
@@ -312,6 +324,8 @@ mod tests {
         assert_eq!(parse("form", vec![s("admin"), Arg::Num(3.0)]), None);
         assert_eq!(parse("scroll", vec![Arg::Num(f64::NAN)]), None);
         assert_eq!(parse("dirty", vec![s("true")]), None, "type");
+        assert_eq!(parse("clipboard-read", vec![]), None, "arity");
+        assert_eq!(parse("clipboard-read", vec![s("text")]), None, "type");
         assert_eq!(
             parse("form", vec![s("login"), Arg::Num(2.0)]),
             Some(BridgeMessage::Form {

@@ -22,7 +22,7 @@ pub const MAX_STORAGE_PER_SITE: usize = 1024 * 1024;
 pub const MANIFEST: &str = "manifest.toml";
 
 /// Sites no package ever runs on: the vault's own.
-const VAULT_SITES: &[&str] = &["bitwarden.com", "bitwarden.eu"];
+pub const VAULT_SITES: &[&str] = &["bitwarden.com", "bitwarden.eu"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

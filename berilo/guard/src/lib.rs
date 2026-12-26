@@ -9,7 +9,7 @@ use std::{
     time::Instant,
 };
 
-use berilo_core::{download::Class, permissions::Permissions, site};
+use berilo_core::{permissions::Permissions, site};
 use berilo_engine::bridge::{BridgeMessage, FormKind, FrameRef};
 use berilo_engine::{
     Answer, CdpCall, DownloadId, DownloadState, EngineEvent, Request, RequestId, ViewId,
@@ -19,16 +19,26 @@ use url::Url;
 use berilo_blocker::{cosmetic, Blocker};
 use berilo_bridge::{self as bridge, Bridge, Outcome};
 use berilo_dark::Dark;
-use berilo_downloads::{self as downloads, Downloads, Row};
+use berilo_downloads::{self as downloads, Downloads, Finished, Gate, Many, Row};
+use berilo_page::zoom::{self, Step, Zooms};
 use berilo_prompts::{
-    protocols::Protocols, Action, Choice, PromptId, PromptKind, Prompts, ARM_AFTER, EXPIRE_AFTER,
+    certs, protocols::Protocols, Action, Choice, PromptId, PromptKind, Prompts, Rules, SiteRow,
+    ARM_AFTER, EXPIRE_AFTER,
 };
+use berilo_settings::{
+    DangerousFiles, DarkMode, DownloadFolder, ManyDownloads, MiddleClick, Print, ScreenShare,
+    Settings, VaultServer,
+};
+
+mod policy;
+pub use policy::engine_policy;
 
 #[cfg(test)]
 mod tests;
 
 pub const PERMISSIONS_FILE: &str = "permisos.toml";
 pub const PROTOCOLS_FILE: &str = "protocolos.toml";
+pub const CERTS_FILE: &str = "certificados.toml";
 pub const DARK_FILE: &str = "oscuro.toml";
 pub const SHIELD_FILE: &str = "escudo.toml";
 
@@ -38,8 +48,11 @@ pub const SHIELD_FILE: &str = "escudo.toml";
 pub struct Loaded {
     pub permissions: Option<Permissions>,
     pub protocols: Option<Protocols>,
+    /// Never fails: a file out of shape remembers nothing.
+    pub certs: certs::Remembered,
     pub dark: Option<Dark>,
     pub shield: Option<HashSet<String>>,
+    pub zoom: Option<Zooms>,
 }
 
 impl Loaded {
@@ -48,8 +61,10 @@ impl Loaded {
         Self {
             permissions: Permissions::load(&dir.join(PERMISSIONS_FILE)).ok(),
             protocols: Protocols::load(&dir.join(PROTOCOLS_FILE)).ok(),
+            certs: certs::Remembered::load(&dir.join(CERTS_FILE)),
             dark: Dark::load(&dir.join(DARK_FILE)).ok(),
             shield: berilo_page::shield::load(&dir.join(SHIELD_FILE)).ok(),
+            zoom: Zooms::load(&dir.join(zoom::FILE)).ok(),
         }
     }
 }
@@ -63,6 +78,10 @@ pub struct ReserveJob {
     pub name: String,
     pub mime: String,
     pub total: Option<u64>,
+    /// From a listed host; see [`Row::dangerous`].
+    pub dangerous: bool,
+    /// See [`Row::gesture`].
+    pub gesture: bool,
 }
 
 /// What the window does for the guard.
@@ -79,11 +98,16 @@ pub enum Task {
     ClearCertExceptions,
     SavePermissions(Permissions),
     SaveProtocols(Protocols),
+    /// It names its own file: a change of settings saves every profile's.
+    SaveCerts(certs::Snapshot),
     SaveDark {
         on: bool,
         off: HashSet<String>,
     },
     SaveShield(HashSet<String>),
+    /// The sites' own zooms changed: the engine takes them.
+    Zooms(Zooms),
+    SaveZoom(Zooms),
     Reserve(ReserveJob),
     Finish {
         path: PathBuf,
@@ -105,6 +129,13 @@ pub enum Task {
         text: String,
         html: String,
         png: Vec<u8>,
+    },
+    /// Read the selection for a frame that may have it (6.3), and answer it
+    /// with `clipboard-answer`.
+    ReadClipboard {
+        view: ViewId,
+        frame: String,
+        images: bool,
     },
     /// A page notification for the shell, already capped and cut.
     Notify {
@@ -185,6 +216,16 @@ pub struct Guard {
     prompts: Prompts,
     pub downloads: Downloads,
     dark: Dark,
+    /// Dark mode on, and forced over a page's own dark theme.
+    dark_policy: (bool, bool),
+    /// A middle click on a link shows the tab it opens.
+    show_middle_click: bool,
+    image_zoom: bool,
+    zooms: Zooms,
+    /// The zoom of a site without its own, percent.
+    zoom_default: u32,
+    save_zoom: bool,
+    warn_dangerous: bool,
     shield_off: HashSet<String>,
     blocker: Option<Arc<Blocker>>,
     ready: bool,
@@ -204,12 +245,33 @@ pub struct Guard {
     /// Commits per view: a vault fill needs the count it opened with.
     commits: HashMap<ViewId, u64>,
     shares: berilo_share::Shares,
+    /// Views whose page records now, with the camera and the microphone.
+    capturing: HashMap<ViewId, (bool, bool)>,
+    rules: Rules,
+    /// The person's settings arrived: until then no file is judged by them.
+    configured: bool,
     packages: berilo_packages::Packages,
+    /// The profile runs packages.
+    packages_on: bool,
+    package_blocked: Vec<String>,
+    /// What the blocker is told; `None` until the settings arrived.
+    blocking: Option<berilo_blocker::Config>,
     /// The views on screen now.
     visible: HashSet<ViewId>,
     /// Views whose top frame committed past a certificate error, as the
     /// engine reports it (the pass may come from another tab).
     cert_errors: HashSet<ViewId>,
+}
+
+/// The answer to a frame's clipboard read: the JSON of what it gets, or a
+/// refusal for `None`.
+pub fn clipboard_answer(view: ViewId, frame: String, content: Option<String>) -> Task {
+    Task::BridgeSend {
+        view,
+        frame: Some(frame),
+        kind: "clipboard-answer",
+        payload: content.unwrap_or_else(|| "null".to_owned()),
+    }
 }
 
 /// The site as the address bar shows it: no scheme.
@@ -229,6 +291,13 @@ impl Guard {
             prompts: Prompts::new(Permissions::default(), now),
             downloads: Downloads::default(),
             dark: Dark::new(true, HashSet::new()),
+            dark_policy: (true, false),
+            show_middle_click: false,
+            image_zoom: true,
+            zooms: Zooms::default(),
+            zoom_default: 100,
+            save_zoom: false,
+            warn_dangerous: false,
             shield_off: HashSet::new(),
             blocker: None,
             ready: false,
@@ -244,7 +313,13 @@ impl Guard {
             bridge: Bridge::default(),
             keys: HashMap::new(),
             packages: berilo_packages::Packages::house().0,
+            packages_on: true,
+            package_blocked: Vec::new(),
+            blocking: None,
             shares: berilo_share::Shares::default(),
+            capturing: HashMap::new(),
+            rules: Rules::default(),
+            configured: false,
             visible: HashSet::new(),
             cert_errors: HashSet::new(),
             commits: HashMap::new(),
@@ -266,15 +341,25 @@ impl Guard {
         self.save_protocols = loaded.protocols.is_some();
         self.save_dark = loaded.dark.is_some();
         self.save_shield = loaded.shield.is_some();
+        self.save_zoom = loaded.zoom.is_some();
+        self.zooms = loaded.zoom.unwrap_or_default();
         self.prompts = Prompts::new(loaded.permissions.unwrap_or_default(), self.started)
-            .with_protocols(loaded.protocols.unwrap_or_default());
+            .with_protocols(loaded.protocols.unwrap_or_default())
+            .with_certs(loaded.certs);
+        let ended = if self.configured {
+            self.prompts.set_rules(self.rules)
+        } else {
+            Vec::new()
+        };
         self.dark = loaded
             .dark
             .unwrap_or_else(|| Dark::new(true, HashSet::new()));
         self.shield_off = loaded.shield.unwrap_or_default();
         self.ready = true;
         self.apply_shield();
-        let mut tasks = Vec::new();
+        let mut tasks = self.tasks_of(ended, now);
+        tasks.extend(self.apply_dark());
+        tasks.push(Task::Zooms(self.zooms.clone()));
         let mut urls: Vec<(ViewId, String)> =
             self.urls.iter().map(|(v, u)| (*v, u.clone())).collect();
         urls.sort_by_key(|(view, _)| *view);
@@ -292,13 +377,110 @@ impl Guard {
 
     /// The blocker the pages' requests go through.
     pub fn set_blocker(&mut self, blocker: Arc<Blocker>) {
+        blocker.set_warn_downloads(self.warn_dangerous);
+        if let Some(config) = &self.blocking {
+            blocker.configure(config.clone());
+        }
         self.blocker = Some(blocker);
         self.apply_shield();
     }
 
-    /// Every download asks first (true) or only a second one without input.
-    pub fn set_ask_downloads(&mut self, ask: bool) {
-        self.downloads.ask_always = ask;
+    /// Steers the guard by the person's settings; also at a profile's load.
+    pub fn apply_settings(&mut self, values: &Settings) -> Vec<Task> {
+        self.downloads.ask_always = values.ask_downloads;
+        self.downloads.open_pdfs = values.open_pdfs;
+        self.downloads.many = match values.many_downloads {
+            ManyDownloads::Ask => Many::Ask,
+            ManyDownloads::Block => Many::Block,
+            ManyDownloads::Allow => Many::Allow,
+        };
+        self.warn_dangerous = values.dangerous_files == DangerousFiles::Warn;
+        self.blocking = Some(values.into());
+        if let Some(blocker) = &self.blocker {
+            blocker.set_warn_downloads(self.warn_dangerous);
+            blocker.configure(values.into());
+        }
+        self.package_blocked = values.package_blocked.clone();
+        // The person's vault server, as the vault's own sites (6.2).
+        if values.vault_server == VaultServer::Own {
+            let server = url::Url::parse(&values.vault_url).ok();
+            let host = server.and_then(|u| u.host_str().map(str::to_owned));
+            self.package_blocked.extend(host);
+        }
+        self.packages
+            .set_rules(self.packages_on, &self.package_blocked);
+        self.zoom_default = values.zoom.number();
+        self.show_middle_click = values.middle_click == MiddleClick::Show;
+        self.image_zoom = values.image_zoom;
+        self.packages.set_image_zoom(values.image_zoom);
+        self.dark_policy = match values.dark {
+            DarkMode::Auto => (true, false),
+            DarkMode::Always => (true, true),
+            DarkMode::Off => (false, false),
+        };
+        self.rules = Rules::from(values);
+        self.configured = true;
+        self.shares.set_rules(
+            values.screen_share == ScreenShare::Block,
+            values.silence_after.refusals(),
+        );
+        let ended = self.prompts.set_rules(self.rules);
+        let mut tasks = self.tasks_of(ended, Instant::now());
+        tasks.extend(self.apply_dark());
+        tasks
+    }
+
+    /// The decisions the profile keeps, for the settings page.
+    pub fn site_rows(&self) -> Vec<SiteRow> {
+        self.prompts.site_rows()
+    }
+
+    /// Takes back the decision `key` names, or every one for `None`.
+    pub fn forget_site_row(&mut self, key: Option<&str>) -> Vec<Task> {
+        let actions = match key {
+            Some(key) => self.prompts.forget_row(key),
+            None => self.prompts.forget_all(),
+        };
+        self.tasks_of(actions, Instant::now())
+    }
+
+    /// The camera and the microphone, as each view's page uses them now.
+    pub fn capturing(&self) -> &HashMap<ViewId, (bool, bool)> {
+        &self.capturing
+    }
+
+    fn apply_dark(&mut self) -> Vec<Task> {
+        let (on, force) = self.dark_policy;
+        self.dark
+            .set_policy(on, force)
+            .into_iter()
+            .map(|(v, call)| Task::Cdp(v, call))
+            .collect()
+    }
+
+    /// The sites dark mode is off for, in order.
+    pub fn dark_sites(&self) -> Vec<String> {
+        let mut sites: Vec<String> = self.dark.off_sites().iter().cloned().collect();
+        sites.sort();
+        sites
+    }
+
+    /// Views that lose something if their page goes: sharing the screen,
+    /// recording, with a download running or with a form not sent.
+    pub fn busy_views(&self) -> HashSet<ViewId> {
+        let downloading = self
+            .downloads
+            .rows
+            .iter()
+            .filter(|r| r.state == DownloadState::Running)
+            .map(|r| r.view);
+        let unsent = self.bridge.unsent(Instant::now());
+        self.shares
+            .sharing()
+            .chain(self.capturing.keys().copied())
+            .chain(downloading)
+            .chain(unsent)
+            .collect()
     }
 
     fn apply_shield(&self) {
@@ -357,7 +539,20 @@ impl Guard {
                 }
                 Vec::new()
             }
+            EngineEvent::Capturing {
+                view,
+                camera,
+                microphone,
+            } => {
+                if *camera || *microphone {
+                    self.capturing.insert(*view, (*camera, *microphone));
+                } else {
+                    self.capturing.remove(view);
+                }
+                Vec::new()
+            }
             EngineEvent::Closed { view } => {
+                self.capturing.remove(view);
                 self.cert_errors.remove(view);
                 self.urls.remove(view);
                 self.bridge.closed(*view);
@@ -374,6 +569,7 @@ impl Guard {
                 tasks
             }
             EngineEvent::Crashed { view } => {
+                self.capturing.remove(view);
                 let outs = self.shares.gone(*view);
                 self.share_tasks(outs)
             }
@@ -496,7 +692,11 @@ impl Guard {
                     return Vec::new();
                 };
                 match choice {
-                    Choice::Allow | Choice::AllowAlways => vec![Task::Reserve(ask.job)],
+                    // The click on the sheet is the person's own input.
+                    Choice::Allow | Choice::AllowAlways => vec![Task::Reserve(ReserveJob {
+                        gesture: true,
+                        ..ask.job
+                    })],
                     _ => vec![Task::Answer(ask.job.request, Answer::Deny)],
                 }
             }
@@ -515,7 +715,7 @@ impl Guard {
                 } => tasks.push(Task::OpenTab {
                     view,
                     url,
-                    background,
+                    background: background && !self.show_middle_click,
                 }),
                 Action::Launch { url } => tasks.push(Task::Launch(url)),
                 Action::ClearCertExceptions => tasks.push(Task::ClearCertExceptions),
@@ -529,6 +729,10 @@ impl Guard {
                         tasks.push(Task::SaveProtocols(self.prompts.protocols().clone()));
                     }
                 }
+                Action::SaveCerts => {
+                    let snapshot = self.prompts.remembered_certs().snapshot();
+                    tasks.extend(snapshot.map(Task::SaveCerts));
+                }
                 Action::Pass { view, id, request } => {
                     tasks.extend(self.pass(view, id, request, now))
                 }
@@ -540,6 +744,20 @@ impl Guard {
                     let outs = self.shares.answered(view, &frame, granted);
                     tasks.extend(self.share_tasks(outs));
                 }
+                Action::ClipboardAnswer {
+                    view,
+                    frame,
+                    images,
+                    granted,
+                } => tasks.push(if granted {
+                    Task::ReadClipboard {
+                        view,
+                        frame,
+                        images,
+                    }
+                } else {
+                    clipboard_answer(view, frame, None)
+                }),
                 Action::NotifyAnswer {
                     view,
                     frame,
@@ -568,16 +786,15 @@ impl Guard {
             Some(lists) if !shield_off => cosmetic::for_page(&lists, &frame.url),
             _ => (String::new(), Vec::new()),
         };
-        let packages = self.packages.for_frame(&frame.url);
-        css.push_str(&packages.css);
-        let notify = match site_of_url(&frame.url) {
-            Some(site) if frame.main && self.ready => self
-                .prompts
-                .permissions()
-                .decided(&site, berilo_core::permissions::Kind::Notifications)
-                .map(|d| d == berilo_core::permissions::Decision::Allow),
-            _ => None,
+        let packages = if top.as_ref().is_some_and(|top| self.packages.refuses(top)) {
+            berilo_packages::ForFrame::default()
+        } else {
+            self.packages.for_frame(&frame.url)
         };
+        css.push_str(&packages.css);
+        let notify = (frame.main && self.ready)
+            .then(|| self.prompts.notifications_held(&frame.url))
+            .flatten();
         let mut tasks = vec![Task::BridgeSend {
             view,
             frame: Some(frame.id.clone()),
@@ -601,6 +818,22 @@ impl Guard {
     /// The window's profile packages (house ones and the person's).
     pub fn set_packages(&mut self, packages: berilo_packages::Packages) {
         self.packages = packages;
+        self.packages.set_image_zoom(self.image_zoom);
+        self.packages
+            .set_rules(self.packages_on, &self.package_blocked);
+    }
+
+    /// The profile's switch for packages.
+    pub fn set_packages_on(&mut self, on: bool) {
+        self.packages_on = on;
+        self.packages.set_rules(on, &self.package_blocked);
+    }
+
+    /// The sites of this profile's `escudo.toml`, sorted.
+    pub fn blocking_off_sites(&self) -> Vec<String> {
+        let mut sites: Vec<String> = self.shield_off.iter().cloned().collect();
+        sites.sort();
+        sites
     }
 
     fn bridge_message(
@@ -647,6 +880,23 @@ impl Guard {
                 let (title, body) =
                     berilo_prompts::notification_text(&site_label(&site), &title, &body);
                 vec![Task::Notify { title, body }]
+            }
+            Outcome::ClipboardRead {
+                view,
+                frame,
+                images,
+            } => {
+                let top = self.urls.get(&view).and_then(|u| Url::parse(u).ok());
+                let may_ask = self.ready
+                    && self.visible.contains(&view)
+                    && top.as_ref().is_some_and(site::is_authentic)
+                    && (frame.main
+                        || site_of_url(&frame.url) == top.as_ref().and_then(site::site_of));
+                if !may_ask {
+                    return vec![clipboard_answer(view, frame.id, None)];
+                }
+                let actions = self.prompts.ask_clipboard(view, frame.id, images, now);
+                self.tasks_of(actions, now)
             }
             // The vault (7.6) and screen share (6.4) take these.
             Outcome::DisplayMedia { view, frame } => {
@@ -767,10 +1017,12 @@ impl Guard {
                 total,
             } => {
                 // A listed host anywhere on the chain stops it before a byte
-                // is written.
-                if self.listed(&url) || self.listed(&original_url) {
+                // is written, unless the person chose a warning.
+                let dangerous = self.listed(&url) || self.listed(&original_url);
+                if dangerous && !self.warn_dangerous {
                     return vec![Task::Answer(id, Answer::Deny)];
                 }
+                let gate = self.downloads.gate(view);
                 let job = ReserveJob {
                     view,
                     request: id,
@@ -778,19 +1030,24 @@ impl Guard {
                     name: suggested_name,
                     mime,
                     total,
+                    dangerous,
+                    gesture: gate == Gate::Go { gesture: true },
                 };
-                if self.downloads.must_ask(view) {
-                    self.next_ask += 1;
-                    self.asks.push_back(Ask {
-                        id: self.next_ask,
-                        view,
-                        job,
-                        created: now,
-                        shown: None,
-                    });
-                    return Vec::new();
+                match gate {
+                    Gate::Go { .. } => vec![Task::Reserve(job)],
+                    Gate::Refuse => vec![Task::Answer(id, Answer::Deny)],
+                    Gate::Ask => {
+                        self.next_ask += 1;
+                        self.asks.push_back(Ask {
+                            id: self.next_ask,
+                            view,
+                            job,
+                            created: now,
+                            shown: None,
+                        });
+                        Vec::new()
+                    }
                 }
-                vec![Task::Reserve(job)]
             }
             // The system portal's chooser is not wired yet: nothing is picked.
             Request::FileChooser { .. } => vec![Task::Answer(id, Answer::Files(Vec::new()))],
@@ -817,12 +1074,37 @@ impl Guard {
             total: job.total,
             state: DownloadState::Running,
             class: None,
+            dangerous: job.dangerous,
+            gesture: job.gesture,
         });
         vec![Task::Answer(job.request, Answer::SaveTo(path))]
     }
 
-    pub fn classified(&mut self, path: &Path, class: Class) {
-        self.downloads.classified(path, class);
+    pub fn classified(&mut self, path: &Path, finished: Finished) -> Vec<Task> {
+        if self.downloads.classified(path, finished) {
+            vec![Task::Open(path.to_path_buf())]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Ctrl with plus, minus, zero or the wheel over `view`: its site's zoom
+    /// moves and is kept.
+    pub fn zoom(&mut self, view: ViewId, step: Step) -> Vec<Task> {
+        let site = self
+            .urls
+            .get(&view)
+            .and_then(|u| Url::parse(u).ok())
+            .and_then(|u| site::domain_of(&u));
+        let moved = site.is_some_and(|site| self.zooms.step(&site, self.zoom_default, step));
+        if !moved {
+            return Vec::new();
+        }
+        let mut tasks = vec![Task::Zooms(self.zooms.clone())];
+        if self.save_zoom {
+            tasks.push(Task::SaveZoom(self.zooms.clone()));
+        }
+        tasks
     }
 
     /// A row's button; only what the row offers is done.
@@ -888,19 +1170,39 @@ impl Guard {
 
     /// Turns the blocker off (or on) for the site of `view`.
     pub fn set_blocking_off(&mut self, view: ViewId, off: bool) -> Vec<Task> {
-        let Some(url) = self.urls.get(&view).and_then(|u| Url::parse(u).ok()) else {
+        let Some(url) = self.urls.get(&view).cloned() else {
             return Vec::new();
         };
-        let Some(key) = site::site_of(&url) else {
-            return Vec::new();
-        };
-        if let Some(blocker) = &self.blocker {
-            blocker.set_site_off(&url, off);
-        }
-        if off {
-            self.shield_off.insert(key);
+        self.set_blocking_site(&url, off)
+    }
+
+    /// The same for the site of `address`: a page or a site key, or a bare
+    /// host, which stands for its `https:` and its `http:` site.
+    pub fn set_blocking_site(&mut self, address: &str, off: bool) -> Vec<Task> {
+        let urls = if address.contains("://") {
+            vec![address.to_owned()]
         } else {
-            self.shield_off.remove(&key);
+            ["https", "http"]
+                .map(|scheme| format!("{scheme}://{address}"))
+                .to_vec()
+        };
+        let mut any = false;
+        for url in urls.iter().filter_map(|url| Url::parse(url).ok()) {
+            let Some(key) = site::site_of(&url) else {
+                continue;
+            };
+            any = true;
+            if let Some(blocker) = &self.blocker {
+                blocker.set_site_off(&url, off);
+            }
+            if off {
+                self.shield_off.insert(key);
+            } else {
+                self.shield_off.remove(&key);
+            }
+        }
+        if !any {
+            return Vec::new();
         }
         if self.save_shield {
             vec![Task::SaveShield(self.shield_off.clone())]
@@ -914,9 +1216,14 @@ impl Guard {
         let Some(key) = self.urls.get(&view).and_then(|u| site_of_url(u)) else {
             return Vec::new();
         };
+        self.set_dark_site(&key, off)
+    }
+
+    /// Turns dark mode off (or on) for the site `key`, and keeps it.
+    pub fn set_dark_site(&mut self, key: &str, off: bool) -> Vec<Task> {
         let mut tasks: Vec<Task> = self
             .dark
-            .set_site(&key, off)
+            .set_site(key, off)
             .into_iter()
             .map(|(v, call)| Task::Cdp(v, call))
             .collect();
@@ -928,6 +1235,20 @@ impl Guard {
         }
         tasks
     }
+}
+
+/// The folder `values` puts the files of the profile `profile` in.
+pub fn download_folder(values: &Settings, profile: &str) -> downloads::Folder {
+    downloads::Folder {
+        chosen: (values.download_folder == DownloadFolder::Other)
+            .then(|| PathBuf::from(&values.download_dir)),
+        per_profile: values.folder_per_profile.then(|| profile.to_owned()),
+    }
+}
+
+/// Where a printed page is saved; `None` opens it in the viewer.
+pub fn print_folder(values: &Settings, profile: &str) -> Option<downloads::Folder> {
+    (values.print == Print::Save).then(|| download_folder(values, profile))
 }
 
 /// Where downloads go: `$XDG_DOWNLOAD_DIR`, else `~/Descargas`, else

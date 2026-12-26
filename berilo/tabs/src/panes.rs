@@ -28,6 +28,7 @@ pub fn event_view(event: &EngineEvent) -> Option<ViewId> {
         | EngineEvent::Bridge { view, .. }
         | EngineEvent::FrameReady { view, .. }
         | EngineEvent::CertState { view, .. }
+        | EngineEvent::Capturing { view, .. }
         | EngineEvent::FrameBlocked { view, .. } => Some(*view),
         _ => None,
     }
@@ -57,7 +58,6 @@ impl Lifecycle {
             self.by_view.remove(&view);
             engine.close(view);
         }
-        self.dirty.remove(&tab);
         if self.split.is_some_and(|s| s.left == tab || s.right == tab) {
             self.split = None;
         }
@@ -95,7 +95,6 @@ impl Lifecycle {
             }
         }
         self.by_view.clear();
-        self.dirty.clear();
         self.shown.clear();
         if let Some(session) = session {
             self.session = session;

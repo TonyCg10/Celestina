@@ -27,6 +27,13 @@ use berilo_engine::{
     ResourceVerdict, ViewId, ViewSize,
 };
 
+#[path = "cef_harness_cases/permissions.rs"]
+mod permissions;
+#[path = "cef_harness_cases/policy.rs"]
+mod policy;
+#[path = "cef_harness_cases/site_data.rs"]
+mod site_data;
+
 const SIZE: ViewSize = ViewSize {
     width: 320,
     height: 200,
@@ -236,13 +243,6 @@ fn socket_inodes(pid: u32) -> HashSet<u64> {
 }
 
 type Case = fn(&mut Harness) -> Result<(), String>;
-
-fn prefs_all_accepted(h: &mut Harness) -> Result<(), String> {
-    h.engine
-        .data_session(&h.root.join("prefs"))
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
 
 fn sandbox_on_at_start(h: &mut Harness) -> Result<(), String> {
     h.view("trabajo", "about:blank")?;
@@ -769,6 +769,7 @@ fn middle_click_opens_behind(h: &mut Harness) -> Result<(), String> {
                 url,
                 gesture: true,
                 background: true,
+                popup: false,
             },
         )) if url == "https://example.com/x" => Ok(()),
         other => Err(format!("got {other:?}")),
@@ -903,20 +904,6 @@ fn auto_dark_darkens_a_white_page(h: &mut Harness) -> Result<(), String> {
         Some(true) => Ok(()),
         other => Err(format!("dark page: {other:?}")),
     }
-}
-
-/// CEF takes the secure DNS preferences of every choice.
-fn secure_dns_accepted(h: &mut Harness) -> Result<(), String> {
-    use berilo_engine::SecureDns;
-    for dns in [
-        SecureDns::Cloudflare,
-        SecureDns::Quad9,
-        SecureDns::Mullvad,
-        SecureDns::System,
-    ] {
-        h.engine.set_dns(dns).map_err(|e| format!("{dns:?}: {e}"))?;
-    }
-    Ok(())
 }
 
 const PROCEDURAL_PAGE: &str = "<div class=post>Sponsored</div><div class=post>news</div><div class=gone>x</div><script>\
@@ -1381,6 +1368,12 @@ fn request_blocked_in_engine(h: &mut Harness) -> Result<(), String> {
         other => Err(format!("the page saw {other:?}")),
     }
 }
+
+/// Frames a listed address on the loopback address, another host than the
+/// page's `localhost`, at the port in its own query.
+const FRAME_PHISH: &str = "<body><script>const f = document.createElement('iframe');\
+    f.src = 'http://127.0.0.1:' + location.search.slice(1) + '/phish/';\
+    document.body.append(f);</script>";
 
 const PHISH_PAGE: &str = "<script>document.title = 'phish:loaded';</script>";
 
@@ -2117,10 +2110,11 @@ fn main() -> ExitCode {
     let mut failed = Vec::new();
 
     let cases: &[(&str, Case)] = &[
-        ("prefs_all_accepted", prefs_all_accepted),
+        ("prefs_all_accepted", policy::prefs_all_accepted),
         ("sandbox_on_at_start", sandbox_on_at_start),
         ("no_forbidden_switches", no_forbidden_switches),
         ("no_remote_debugging", no_remote_debugging),
+        ("phishing_setting", policy::phishing_setting),
         ("pump_survives_idle_then_load", pump_survives_idle_then_load),
         (
             "singleton_relaunch_opens_nothing",
@@ -2181,7 +2175,6 @@ fn main() -> ExitCode {
             "auto_dark_darkens_a_white_page",
             auto_dark_darkens_a_white_page,
         ),
-        ("secure_dns_accepted", secure_dns_accepted),
         ("procedural_hides", procedural_hides),
         ("scriptlet_runs_before_page", scriptlet_runs_before_page),
         (
@@ -2202,9 +2195,64 @@ fn main() -> ExitCode {
         ("paste_reaches_page", paste_reaches_page),
         ("share_frames_reach_page", share_frames_reach_page),
         ("share_memory_bounded", share_memory_bounded),
+        (
+            "clipboard_read_goes_through_berilo",
+            permissions::clipboard_read_goes_through_berilo,
+        ),
+        ("recording_is_reported", permissions::recording_is_reported),
+        ("https_only_asks", policy::https_only_asks),
+        (
+            "https_only_never_and_allow",
+            policy::https_only_never_and_allow,
+        ),
+        (
+            "zoom_follows_the_policy_and_the_site",
+            policy::zoom_follows_the_policy_and_the_site,
+        ),
+        ("proxy_follows_the_policy", policy::proxy_follows_the_policy),
+        (
+            "third_party_cookies_follow_the_policy",
+            policy::third_party_cookies_follow_the_policy,
+        ),
+        (
+            "min_font_reaches_open_views",
+            policy::min_font_reaches_open_views,
+        ),
+        (
+            "autoplay_follows_the_policy",
+            policy::autoplay_follows_the_policy,
+        ),
+        (
+            "webrtc_addresses_follow_the_policy",
+            policy::webrtc_addresses_follow_the_policy,
+        ),
+        (
+            "preload_follows_the_policy",
+            policy::preload_follows_the_policy,
+        ),
+        (
+            "frame_rate_reaches_open_views",
+            policy::frame_rate_reaches_open_views,
+        ),
+        (
+            "clearing_a_site_leaves_the_others",
+            site_data::clearing_a_site_leaves_the_others,
+        ),
+        (
+            "clearing_at_exit_follows_the_policy",
+            site_data::clearing_at_exit_follows_the_policy,
+        ),
     ];
     if cases.iter().any(|(name, _)| wanted(name)) {
-        match Harness::start(Vec::new()) {
+        policy::environment_proxy();
+        let resolver = (
+            "host-resolver-rules".to_owned(),
+            Some(policy::RESOLVER.to_owned()),
+        );
+        // Cases that record do it from Chromium's test pattern, never from
+        // this machine's camera or microphone.
+        let fake_devices = ("use-fake-device-for-media-stream".to_owned(), None);
+        match Harness::start(vec![resolver, fake_devices]) {
             Ok(mut h) => {
                 for (name, case) in cases {
                     if wanted(name) {

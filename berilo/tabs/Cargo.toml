@@ -15,7 +15,10 @@ workspace = true
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
 thiserror = "2"
+# The host a never-sleeping site is matched by.
+url = "2.5.9"
 
 [dev-dependencies]
+berilo-settings = { path = "../settings" }
 # `DataSession::fake` for the fake engine.
 berilo-engine = { path = "../engine", features = ["fake-session"] }

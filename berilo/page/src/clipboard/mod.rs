@@ -13,6 +13,40 @@ pub const PASTE_TYPES: &[&str] = &[
     "text/plain",
 ];
 
+/// Types a page's own read may get (6.3): text, or a picture first.
+fn read_types(images: bool) -> &'static [&'static str] {
+    const TYPES: &[&str] = &["image/png", "text/plain;charset=utf-8", "text/plain"];
+    if images {
+        TYPES
+    } else {
+        &TYPES[1..]
+    }
+}
+
+/// What a granted page's read gets of the selection on offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Read {
+    /// The selection carries the mark of a secret.
+    Refuse,
+    /// Nothing the page could take.
+    Empty,
+    /// The first of these it offers.
+    Types(&'static [&'static str]),
+}
+
+/// `secret` is the type that marks a copied password, Berilo's own or
+/// another program's.
+pub fn read(offered: &[String], secret: &str, images: bool) -> Read {
+    let types = read_types(images);
+    if offered.iter().any(|t| t == secret) {
+        Read::Refuse
+    } else if offered.iter().any(|t| types.contains(&t.as_str())) {
+        Read::Types(types)
+    } else {
+        Read::Empty
+    }
+}
+
 /// Whether a key press is a native paste (Ctrl+V or Ctrl+Shift+V).
 pub fn is_paste(keysym: u32, ctrl: bool, alt: bool) -> bool {
     ctrl && !alt && matches!(keysym, 0x76 | 0x56)
@@ -91,13 +125,28 @@ mod tests {
     #[test]
     fn paste_only_on_user_gesture() {
         // A paste starts only from the native key; the page has no way to
-        // ask for one (no bridge message reads the clipboard).
+        // ask for one.
         assert!(is_paste(0x76, true, false));
         assert!(is_paste(0x56, true, false), "Ctrl+Shift+V");
         assert!(!is_paste(0x76, false, false));
         assert!(!is_paste(0x76, true, true));
         assert!(berilo_engine::bridge::parse("paste", vec![]).is_none());
-        assert!(berilo_engine::bridge::parse("clipboard-read", vec![]).is_none());
+    }
+
+    #[test]
+    fn a_marked_secret_is_never_read_by_a_page() {
+        let offer = |types: &[&str]| types.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+        let hint = "x-kde-passwordManagerHint";
+        let secret = offer(&["text/plain;charset=utf-8", "text/plain", hint]);
+        for images in [false, true] {
+            assert_eq!(read(&secret, hint, images), Read::Refuse);
+            assert_eq!(read(&[], hint, images), Read::Empty);
+        }
+        let text = offer(&["text/html", "text/plain"]);
+        assert_eq!(read(&text, hint, false), Read::Types(read_types(false)));
+        let picture = offer(&["image/png"]);
+        assert_eq!(read(&picture, hint, false), Read::Empty);
+        assert_eq!(read(&picture, hint, true), Read::Types(read_types(true)));
     }
 
     #[test]

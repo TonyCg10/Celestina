@@ -375,6 +375,8 @@ fn button() -> Key {
 /// for the main window).
 #[derive(Default)]
 struct DeskLog {
+    shortcuts: Vec<(Option<WindowId>, u16)>,
+    grabbed: Vec<Option<WindowId>>,
     events: Vec<(Option<WindowId>, UiEvent)>,
     raw: Vec<WindowId>,
     dismissed: Vec<Option<WindowId>>,
@@ -383,6 +385,8 @@ struct DeskLog {
     dialog: Option<WindowId>,
     refuse_close: bool,
     activated: Vec<(Option<WindowId>, bool)>,
+    expanded: Vec<(Option<WindowId>, bool)>,
+    refresh: Vec<Option<u32>>,
     areas: Vec<Option<WindowId>>,
 }
 
@@ -396,6 +400,8 @@ impl DeskLog {
 /// second window's button opens a menu and a notice there.
 #[derive(Default)]
 struct Desk {
+    keys: Vec<crate::Shortcut>,
+    grabs: bool,
     log: Rc<RefCell<DeskLog>>,
 }
 
@@ -421,6 +427,15 @@ fn desk_view(root: &'static str, size: (f32, f32)) -> View {
 
 impl App for Desk {
     type Message = ();
+    fn shortcuts(&self) -> Option<&[crate::Shortcut]> {
+        (!self.keys.is_empty()).then_some(&self.keys)
+    }
+    fn grab_key(&mut self, _keysym: u32, _held: Modifiers, cx: &mut AppCx<'_>) -> bool {
+        if self.grabs {
+            self.log.borrow_mut().grabbed.push(cx.window());
+        }
+        self.grabs
+    }
     fn view(&self, cx: &ViewCx<'_>) -> View {
         desk_view("main", cx.size)
     }
@@ -428,7 +443,9 @@ impl App for Desk {
         self.log.borrow_mut().events.push((None, ev));
     }
     fn message(&mut self, _msg: (), _cx: &mut AppCx<'_>) {}
-    fn shortcut(&mut self, _id: u16, _cx: &mut AppCx<'_>) {}
+    fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().shortcuts.push((cx.window(), id));
+    }
     fn window_view(&self, id: WindowId, cx: &ViewCx<'_>) -> Option<View> {
         assert_eq!(cx.window(), Some(id));
         Some(desk_view("second", cx.size))
@@ -469,6 +486,12 @@ impl App for Desk {
     }
     fn window_closed(&mut self, id: WindowId, _cx: &mut AppCx<'_>) {
         self.log.borrow_mut().closed.push(id);
+    }
+    fn screen_refresh(&mut self, hz: Option<u32>) {
+        self.log.borrow_mut().refresh.push(hz);
+    }
+    fn window_expanded(&mut self, window: Option<WindowId>, expanded: bool) {
+        self.log.borrow_mut().expanded.push((window, expanded));
     }
     fn window_activated(&mut self, window: Option<WindowId>, activated: bool, _cx: &mut AppCx<'_>) {
         self.log.borrow_mut().activated.push((window, activated));
@@ -662,6 +685,37 @@ fn activation_reaches_the_app_per_window() {
 }
 
 #[test]
+fn the_app_hears_the_refresh_of_the_fastest_screen() {
+    let (mut host, log, _rt) = desk();
+    host.output_known(celestina_wayland::OutputId(1), "DP-1".to_owned(), 59_951);
+    host.output_known(celestina_wayland::OutputId(2), "DP-2".to_owned(), 0);
+    host.output_known(celestina_wayland::OutputId(2), "DP-2".to_owned(), 143_998);
+    assert_eq!(log.borrow().refresh, vec![Some(60), Some(60), Some(144)]);
+}
+
+#[test]
+fn a_maximised_or_fullscreen_window_is_reported_as_expanded() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let state = |maximized, fullscreen| {
+        InputEvent::WindowState(celestina_wayland::WindowState {
+            activated: false,
+            maximized,
+            fullscreen,
+            tiled: false,
+        })
+    };
+    feed(&mut host, surface, &mut rt, state(true, false));
+    feed(&mut host, surface, &mut rt, state(false, true));
+    feed(&mut host, surface, &mut rt, state(false, false));
+    let id = Some(id);
+    assert_eq!(
+        log.borrow().expanded,
+        vec![(id, true), (id, true), (id, false)]
+    );
+}
+
+#[test]
 fn a_field_in_a_second_window_takes_text_and_preedit() {
     let (mut host, log, mut rt) = desk();
     let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
@@ -788,4 +842,28 @@ fn a_second_window_takes_its_parent() {
         cx.set_window_parent(id, "wayland:abc")
     });
     assert_eq!(rt.parents, vec![(surface, "abc".to_owned())]);
+}
+
+#[test]
+fn a_changed_table_and_a_grabbed_key_reach_every_window() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    host.app.keys = vec![crate::Shortcut {
+        id: 9,
+        keysym: XKB_KEY_RETURN,
+        ctrl: false,
+        shift: false,
+        alt: false,
+    }];
+    host.handle_input(key(XKB_KEY_RETURN), &mut rt, Instant::now());
+    feed(&mut host, surface, &mut rt, key(XKB_KEY_RETURN));
+    assert_eq!(log.borrow().shortcuts, vec![(None, 9), (Some(id), 9)]);
+    host.app.grabs = true;
+    feed(&mut host, surface, &mut rt, key(XKB_KEY_RETURN));
+    assert_eq!(log.borrow().grabbed, vec![Some(id)]);
+    assert_eq!(
+        log.borrow().shortcuts.len(),
+        2,
+        "a grabbed key fires nothing"
+    );
 }

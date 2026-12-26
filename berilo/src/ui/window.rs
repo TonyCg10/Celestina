@@ -20,8 +20,8 @@ pub const PAGE_INSET_COMPACT: f32 = 12.0;
 pub const PAGE_RADIUS: f32 = 20.0;
 
 /// `page` inside its plate: rounded, with the profile's colour as a line on
-/// the inner left edge.
-pub fn page_plate(profile: &Profile, page: View) -> View {
+/// the edge the sidebar is on.
+pub fn page_plate(profile: &Profile, page: View, right: bool) -> View {
     let line = view::draw(
         Key::named("profile-line"),
         vec![DrawPart {
@@ -35,9 +35,9 @@ pub fn page_plate(profile: &Profile, page: View) -> View {
     let mut frame = view::row(Key::named("page-frame"))
         .grow()
         .radius(PAGE_RADIUS)
-        .clip()
-        .child(line)
-        .child(page);
+        .clip();
+    let (first, last) = if right { (page, line) } else { (line, page) };
+    frame = frame.child(first).child(last);
     // The plate shrinks with the window instead of holding its page's width.
     frame.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     frame
@@ -89,9 +89,7 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     // A root is laid out at its content's size unless it is given the
     // window's: `grow` means nothing without a parent.
     let mut root = view::row(Key::named("window")).size(cx.size.0, cx.size.1);
-    if !compact {
-        root = root.child(slot(ui, profile, cx));
-    }
+    let column = (!compact).then(|| slot(ui, profile, cx));
     let page = super::settings::page(ui, profile, cx)
         .or_else(|| super::home::page(ui, profile, cx))
         .unwrap_or(page);
@@ -99,27 +97,31 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     let mut plate = view::col(Key::named("page-plate"))
         .grow()
         .padding(inset)
-        .child(page_plate(profile, page));
+        .child(page_plate(profile, page, ui.right()));
     plate.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-    root = root.child(plate);
+    let mut columns = vec![plate];
+    if let Some(column) = column {
+        columns.insert(usize::from(ui.right()), column);
+    }
+    root = root.children(columns);
     if compact {
         if let Some(overlay) = compact::overlay(ui, profile, cx) {
             root = root.child(overlay);
             if ui.compact_open {
                 let x = compact::OVERLAY_INSET + compact::offset(ui, cx) + ui.width();
-                root = root.child(resize::handle(ui, resize::Grip::Overlay, x, cx));
+                root = root.child(ui.mirrored(resize::handle(ui, resize::Grip::Overlay, x, cx)));
             }
         }
     } else {
-        root = root.child(resize::handle(
+        root = root.child(ui.mirrored(resize::handle(
             ui,
             resize::Grip::of_mode(ui.mode),
             resize::handle_x(ui),
             cx,
-        ));
+        )));
     }
     if ui.mode == SidebarMode::Rail && ui.address.editing && !ui.address.in_page {
-        root = root.child(rail::floating_address(ui, profile, cx));
+        root = root.child(ui.mirrored(rail::floating_address(ui, profile, cx)));
     }
     if ui.suggestions_open() {
         let (origin, width) = if ui.address.in_page {
@@ -127,16 +129,22 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
         } else {
             (address::card_origin(ui), suggestions::WIDTH)
         };
-        root = root.child(suggestions::card(
+        let card = suggestions::card(
             ui.address().items(),
             ui.address().selected(),
             origin,
             width,
             cx,
-        ));
+        );
+        // Home's card hangs over the page, whose place already counts the side.
+        root = root.child(if ui.address.in_page {
+            card
+        } else {
+            ui.mirrored(card)
+        });
     }
     if let Some(panel) = super::panels::overlay(ui, cx) {
-        root = root.child(panel);
+        root = root.child(ui.mirrored(panel));
     }
     if let Some(sheet) = super::sheets::overlay(ui, cx) {
         root = root.child(sheet);
@@ -156,6 +164,9 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
 
 /// The dialog to show over the window, if one is open.
 pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
+    if let Some(sheet) = super::link_sheet::view(ui, cx) {
+        return Some(sheet);
+    }
     if let Some(card) = &ui.import {
         return Some(super::import::view(card, cx));
     }

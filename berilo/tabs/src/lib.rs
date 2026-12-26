@@ -6,7 +6,7 @@ mod panes;
 mod split;
 
 pub use glance::Glance;
-pub use lifecycle::Lifecycle;
+pub use lifecycle::{Lifecycle, SleepRules};
 pub use panes::event_view;
 pub use split::Split;
 

@@ -53,9 +53,9 @@ use std::{
     time::Instant,
 };
 
-use celestina_paint::{Color, IconThemes, MaterialStyle, Painter, Rect, TextSystem, Theme};
+use celestina_paint::{IconThemes, MaterialStyle, Painter, Rect, TextSystem, Theme};
 use celestina_settings::{Appearance, Material};
-use celestina_tokens::{border, control};
+use celestina_tokens::control;
 use celestina_ui::{
     EditOp, EditorId, FieldId, Interaction, Key, NodeId, OutsideClick, SecretKey, Tree, UiEvent,
     View, ViewKind,
@@ -83,6 +83,7 @@ use crate::notice::{NoticeClick, NoticeKey, NoticeLayer};
 use crate::scroll::ScrollInput;
 use crate::secret::discard;
 use crate::{ControlSurface, SurfaceLook};
+use celestina_app_contract::backdrop::Backdrop;
 
 /// `XKB_KEY_c` and `XKB_KEY_C`: with Ctrl, copy.
 const XKB_KEY_LOWER_C: u32 = 0x63;
@@ -103,99 +104,6 @@ enum Clip {
     Copy,
     Cut,
     Paste,
-}
-
-/// The window's background, under the tree. Over the compositor's blur it is
-/// the rim alone, on the window's rounded outline (the compositor clips and
-/// refracts there); without it, the opaque fallback fill and the window's
-/// hairline inset half its width at the window radius less that half, so its
-/// outer edge follows the corner niri clips.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Backdrop {
-    /// The opaque fallback fill; none over the blur.
-    pub fill: Option<Color>,
-    /// The hairline's colour, fallback only.
-    pub edge: Option<Color>,
-    /// The rectangle the hairline is centred on.
-    pub edge_rect: Rect,
-    /// The hairline's width.
-    pub width: f32,
-    /// The hairline's corner radius.
-    pub radius: f32,
-    /// The fill's corner radius: 0 for a window (niri clips its corners),
-    /// the plate's for a layer.
-    pub fill_radius: f32,
-    /// The rim's rect and radius, over the blur only.
-    pub rim: Option<(Rect, f32)>,
-}
-
-impl Backdrop {
-    /// The backdrop of a window of logical `size`: the rim follows
-    /// `blur_available`, nothing else does.
-    pub(crate) fn of(theme: &Theme, blur_available: bool, size: (f32, f32)) -> Backdrop {
-        let round = theme.material.radius_window;
-        Backdrop::over(
-            Rect::whole(size),
-            blur_available,
-            round,
-            0.0,
-            theme.compositor_glass_fallback,
-            theme.hairline_window,
-        )
-    }
-
-    /// The plate of a glass layer of logical `size` ([`LayerSpec::blur`]):
-    /// the liquid with its rim at the floating radius (the opaque fallback
-    /// inside the floating hairline without the blur), as a menu is drawn.
-    pub(crate) fn glass(theme: &Theme, blur_available: bool, size: (f32, f32)) -> Backdrop {
-        let round = theme.radius_lg;
-        Backdrop::over(
-            Rect::whole(size),
-            blur_available,
-            round,
-            round,
-            theme.compositor_glass_fallback,
-            theme.hairline_floating,
-        )
-    }
-
-    fn over(
-        whole: Rect,
-        blur_available: bool,
-        round: f32,
-        fill_radius: f32,
-        fallback: Color,
-        edge: Color,
-    ) -> Backdrop {
-        let width = border::HAIRLINE;
-        let inset = width / 2.0;
-        Backdrop {
-            fill: (!blur_available).then_some(fallback),
-            edge: (!blur_available).then_some(edge),
-            edge_rect: Rect {
-                x: whole.x + inset,
-                y: whole.y + inset,
-                w: (whole.w - width).max(0.0),
-                h: (whole.h - width).max(0.0),
-            },
-            width,
-            radius: round - inset,
-            fill_radius,
-            rim: blur_available.then_some((whole, round)),
-        }
-    }
-
-    fn paint(&self, painter: &mut Painter, size: (f32, f32)) {
-        if let Some(fill) = self.fill {
-            painter.fill_rounded(Rect::whole(size), self.fill_radius, fill);
-        }
-        if let Some(edge) = self.edge {
-            painter.stroke_rounded(self.edge_rect, self.radius, self.width, edge);
-        }
-        if let Some((rect, radius)) = self.rim {
-            painter.rim(rect, radius);
-        }
-    }
 }
 
 /// The dark theme of an application window over `style`.
@@ -724,8 +632,9 @@ pub(crate) struct Host<A: App> {
     namespace: &'static str,
     /// The layers the app opened, in the order it opened them.
     layers: Vec<AppLayer>,
-    /// The outputs the runtime announced, by connector name.
-    outputs: Vec<(OutputId, String)>,
+    /// The outputs the runtime announced: connector name and refresh in mHz
+    /// (0 unknown).
+    outputs: Vec<(OutputId, String, i32)>,
     /// The loop's own channel, from the first message on.
     wake: Option<LoopSender<HostMessage<A::Message>>>,
     /// A handler run from one surface asked for a redraw: the others are
@@ -940,8 +849,8 @@ impl<A: App> Host<A> {
                 let found = self
                     .outputs
                     .iter()
-                    .find(|(_, known)| known == name)
-                    .map(|(output, _)| *output);
+                    .find(|(_, known, _)| known == name)
+                    .map(|(output, ..)| *output);
                 if found.is_none() {
                     tracing::warn!(%name, "layer: no such output; the compositor chooses");
                 }
@@ -1701,6 +1610,8 @@ impl<A: App> Host<A> {
             // `tiled` is not read: niri keeps reporting it for a window
             // toggled to floating.
             InputEvent::WindowState(state) => {
+                self.app
+                    .window_expanded(self.asks.window, state.maximized || state.fullscreen);
                 if state.activated != self.activated {
                     self.activated = state.activated;
                     if !state.activated {
@@ -2003,6 +1914,15 @@ impl<A: App> Host<A> {
     /// A keyboard event: the shortcut table, then a focused password field,
     /// then the clipboard keys of a focused text field, then the tree.
     fn key(&mut self, ev: InputEvent, now: Instant, fx: &mut dyn Effects) {
+        // An app that records a combination takes the press before all else.
+        if let Some((keysym, held)) = self.asks.key {
+            let cx = &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal);
+            if self.app.grab_key(keysym, held, cx) {
+                self.settle(fx);
+                fx.redraw();
+                return;
+            }
+        }
         if self.area_key(&ev, fx) {
             return;
         }
@@ -2344,7 +2264,9 @@ impl<A: App> Host<A> {
         if modifiers.logo {
             return None;
         }
-        self.shortcuts
+        self.app
+            .shortcuts()
+            .unwrap_or(&self.shortcuts)
             .iter()
             .find(|s| {
                 s.keysym == *keysym
@@ -2785,17 +2707,34 @@ impl<A: App> Host<A> {
     }
 }
 
+impl<A: App> Host<A> {
+    fn output_known(&mut self, id: OutputId, name: String, refresh_mhz: i32) {
+        self.outputs.retain(|(known, ..)| *known != id);
+        self.outputs.push((id, name, refresh_mhz));
+        self.tell_refresh();
+    }
+
+    fn tell_refresh(&mut self) {
+        let fastest = self.outputs.iter().map(|(.., mhz)| *mhz).max();
+        let hz = fastest
+            .and_then(|mhz| u32::try_from(mhz).ok())
+            .map(|mhz| mhz.div_ceil(1000))
+            .filter(|hz| *hz > 0);
+        self.app.screen_refresh(hz);
+    }
+}
+
 impl<A: App> Shell for Host<A> {
     type Message = HostMessage<A::Message>;
 
     fn output(&mut self, ev: OutputEvent, ctl: &mut RuntimeCtl<'_>) {
         match ev {
             OutputEvent::Added(info) | OutputEvent::Changed(info) => {
-                self.outputs.retain(|(id, _)| *id != info.id);
-                self.outputs.push((info.id, info.name));
+                self.output_known(info.id, info.name, info.refresh_mhz);
             }
             OutputEvent::Removed(gone) => {
-                self.outputs.retain(|(id, _)| *id != gone);
+                self.outputs.retain(|(id, ..)| *id != gone);
+                self.tell_refresh();
                 // The runtime destroyed the layers on it; a drag from one of
                 // them ends for the app.
                 let mut lost = Vec::new();

@@ -3,58 +3,20 @@
 //! questions (threat model 7.3). Peers must be our own user.
 
 use std::{
-    collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
     os::unix::{
         fs::{DirBuilderExt, MetadataExt, PermissionsExt},
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use berilo_core::instance::{socket_path, Reply, Request, MAX_LINE};
 
+pub use berilo_vault_io::nonces::Nonces;
+
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// Nonces allowed to prompt, each with the vault's email. A nonce answers
-/// yes for as long as its [`Allowed`] lives (the `rbw` child's run, which may
-/// show several prompts: a retry, two-factor, a registration's two fields),
-/// and never after.
-#[derive(Clone, Default)]
-pub struct Nonces(Arc<Mutex<HashMap<String, String>>>);
-
-/// Allows its nonce while held (the `rbw` child's lifetime).
-pub struct Allowed {
-    nonces: Nonces,
-    nonce: String,
-}
-
-impl Drop for Allowed {
-    fn drop(&mut self) {
-        if let Ok(mut map) = self.nonces.0.lock() {
-            map.remove(&self.nonce);
-        }
-    }
-}
-
-impl Nonces {
-    pub fn allow(&self, nonce: &str, email: &str) -> Allowed {
-        if let Ok(mut map) = self.0.lock() {
-            map.insert(nonce.to_owned(), email.to_owned());
-        }
-        Allowed {
-            nonces: self.clone(),
-            nonce: nonce.to_owned(),
-        }
-    }
-
-    /// The email when the nonce is allowed now.
-    pub fn allowed(&self, nonce: &str) -> Option<String> {
-        self.0.lock().ok().and_then(|map| map.get(nonce).cloned())
-    }
-}
 
 fn private_dir(runtime: &Path) -> std::io::Result<PathBuf> {
     let dir = runtime.join(berilo_core::instance::DIR);
@@ -159,21 +121,6 @@ pub fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn nonce_answers_only_while_its_call_runs() {
-        let nonces = Nonces::default();
-        let held = nonces.allow("n1", "a@b.c");
-        assert_eq!(nonces.allowed("n1").as_deref(), Some("a@b.c"));
-        assert_eq!(
-            nonces.allowed("n1").as_deref(),
-            Some("a@b.c"),
-            "a second prompt of the same call"
-        );
-        assert_eq!(nonces.allowed("n2"), None, "never allowed");
-        drop(held);
-        assert_eq!(nonces.allowed("n1"), None, "the call ended");
-    }
 
     #[test]
     fn second_launch_hands_over_and_pinentry_is_answered() {

@@ -21,6 +21,7 @@ berilo-downloads = { path = "../downloads" }
 berilo-packages = { path = "../packages" }
 berilo-page = { path = "../page" }
 berilo-prompts = { path = "../prompts" }
+berilo-settings = { path = "../settings" }
 berilo-share = { path = "../share" }
 berilo-vault-io = { path = "../vault-io" }
 url = "2.5.9"

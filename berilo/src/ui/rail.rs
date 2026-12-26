@@ -14,10 +14,11 @@ use super::{
     list::{self, list_row_spec},
     panels, spaces,
     tabs::{row_spec, title_of},
-    Held, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS, HANDLE_WIDTH, ICON_SIZE, PIN_HEIGHT, POPOVER_PAD,
-    RAIL_TILE, RAIL_WIDTH, SPACE_CHIP, TAB_GAP, TAB_RADIUS, TAB_ROW,
+    Held, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS, HANDLE_WIDTH, ICON_SIZE, POPOVER_PAD, RAIL_TILE,
+    RAIL_WIDTH, SPACE_CHIP, TAB_GAP, TAB_RADIUS, TAB_ROW,
 };
 use crate::copy;
+use crate::prefs::ShortcutId;
 
 /// The column's padding: 10 px at the sides turns 64 into the 44 px tiles.
 const SIDE: f32 = (RAIL_WIDTH - RAIL_TILE) / 2.0;
@@ -76,7 +77,11 @@ fn tab_tile(
     let tab = profile.tab(id)?;
     let key = if pinned { k_pin(id) } else { k_tab(id) };
     let hovered = ui.hover == Some(key) || ui.hover == Some(k_close(id));
-    let height = if pinned { PIN_HEIGHT } else { TAB_ROW };
+    let height = if pinned {
+        ui.pin_height()
+    } else {
+        ui.tab_row_height()
+    };
     let mut plate = tile(Key::indexed("rail-plate", id.0), height);
     if ui.active == Some(id) {
         plate = plate.fill(Role::AccentSoft);
@@ -89,15 +94,10 @@ fn tab_tile(
         tab,
         super::favicons::TILE_FAVICON,
     ));
-    if ui.is_sharing(id) {
+    if let Some(icon) = ui.live_icon(id) {
         plate = plate.child(
-            glyph(
-                Key::indexed("rail-sharing", id.0),
-                "monitor",
-                BADGE,
-                Role::Accent,
-            )
-            .absolute(2.0, height - BADGE - 2.0),
+            glyph(Key::indexed("rail-live", id.0), icon, BADGE, Role::Accent)
+                .absolute(2.0, height - BADGE - 2.0),
         );
     }
     if ui.is_waiting(id) {
@@ -173,19 +173,18 @@ fn profile_tile(profile: &Profile) -> View {
 }
 
 fn address_tile(ui: &Ui, profile: &Profile) -> View {
+    let label = Label::owned(
+        address::site_name(ui, profile).unwrap_or_else(|| copy::SEARCH_PLACEHOLDER.to_owned()),
+    );
     tile(address::k_address(), ADDRESS_HEIGHT)
         .radius(ADDRESS_RADIUS)
         .fill(Role::ControlFill)
         .interactive()
         .focusable()
         .label(
-            Label::owned(
-                address::site_name(ui, profile)
-                    .unwrap_or_else(|| copy::SEARCH_PLACEHOLDER.to_owned()),
-            )
-            .key("Ctrl+L")
-            .beside()
-            .label_text(true),
+            ui.with_key(label, ShortcutId::FocusAddress)
+                .beside()
+                .label_text(true),
         )
         .child(glyph(
             Key::named("address-lead"),
@@ -240,7 +239,13 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         .child(slot(
             "rail-home",
             TAB_ROW,
-            icon_button(k_home(), "go-home", beside(copy::HOME_LABEL), true, cx),
+            icon_button(
+                k_home(),
+                "go-home",
+                ui.with_key(beside(copy::HOME_LABEL), ShortcutId::Home),
+                true,
+                cx,
+            ),
         ))
         .child(address_tile(ui, profile))
         .children(

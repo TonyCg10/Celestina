@@ -1,6 +1,6 @@
 //! The profile chip's menu and what each profile keeps of the interface while another is shown.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use berilo_core::{HistoryEntry, Profile, ProfileId, SidebarLayout, SpaceId, TabId};
 use celestina_app::{MenuItem, MenuItemKind};
@@ -41,6 +41,9 @@ pub struct ProfileState {
     pub tab: Option<TabId>,
     pub layout: SidebarLayout,
     pub remembered: HashMap<SpaceId, TabId>,
+    /// Its tabs shown, the latest last, and the new ones left empty.
+    pub recent: Vec<TabId>,
+    pub plain: HashSet<TabId>,
     /// The pages visited this run, which home and the address rank.
     pub visited: Vec<HistoryEntry>,
 }
@@ -65,6 +68,8 @@ impl Ui {
                 tab: self.active,
                 layout: self.layout(),
                 remembered: std::mem::take(&mut self.remembered),
+                recent: std::mem::take(&mut self.recent),
+                plain: std::mem::take(&mut self.plain),
                 visited,
             },
         );
@@ -88,6 +93,8 @@ impl Ui {
         let state = self.saved.remove(&profile.id).unwrap_or_default();
         self.set_layout(state.layout);
         self.remembered = state.remembered;
+        self.recent = state.recent;
+        self.plain = state.plain;
         self.restore_visits(state.visited);
         self.space = state
             .space

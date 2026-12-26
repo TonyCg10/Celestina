@@ -28,8 +28,10 @@ pub struct Settings {
     /// `None` asks on every download.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub download_folder: Option<String>,
-    #[serde(default)]
-    pub packages_enabled: bool,
+    /// The person switched this profile's packages off. Absent in older files,
+    /// whose unread `packages_enabled = false` stays in `extra`: they ran.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub packages_off: bool,
     /// Hosts the user removed from the start page.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_hidden: Vec<String>,
@@ -51,7 +53,7 @@ impl Default for Settings {
             search_engine: String::new(),
             sleep_minutes: DEFAULT_SLEEP_MINUTES,
             download_folder: None,
-            packages_enabled: false,
+            packages_off: false,
             home_hidden: Vec::new(),
             hide_home_sites: false,
             extra: serde_json::Map::new(),
@@ -384,5 +386,12 @@ mod tests {
         let text = serde_json::to_string(&s).unwrap_or_default();
         let back: Settings = serde_json::from_str(&text).unwrap_or_default();
         assert!(back.hide_home_sites);
+    }
+
+    #[test]
+    fn an_older_profile_keeps_its_packages_running() -> Result<(), serde_json::Error> {
+        let old: Settings = serde_json::from_str(r#"{"packages_enabled":false}"#)?;
+        assert!(!old.packages_off);
+        Ok(())
     }
 }

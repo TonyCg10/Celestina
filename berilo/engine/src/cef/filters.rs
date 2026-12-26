@@ -10,6 +10,9 @@ use std::{
 
 use cef::*;
 
+use berilo_core::site::{is_local_host, is_loopback_host};
+
+use crate::policy::{HttpPolicy, PhishingPolicy};
 use crate::seam::{ResourceKind, ResourceQuery, ResourceVerdict, ViewId};
 
 /// What happens to a request. Called on CEF's IO thread.
@@ -100,22 +103,77 @@ pub fn verdict(
     })
 }
 
-/// Whether a top-level navigation to `url` is listed and not passed for
-/// this tab (UI thread).
-pub fn is_phishing(browser: i32, url: &str) -> bool {
-    let Some(filter) = NAVIGATIONS.get() else {
-        return false;
-    };
-    if !filter(url) {
-        return false;
+/// The rule for a listed host. A frame has no sheet: anything but `Go`
+/// cancels it, and with the setting off it goes on only inside its own site.
+fn phishing_rule(policy: PhishingPolicy, passed: bool, frame_elsewhere: bool) -> Verdict {
+    match policy {
+        PhishingPolicy::Block => Verdict::Refuse,
+        PhishingPolicy::Warn if passed => Verdict::Go,
+        PhishingPolicy::Off if !frame_elsewhere => Verdict::Go,
+        PhishingPolicy::Warn | PhishingPolicy::Off => Verdict::Ask,
+    }
+}
+
+/// What a navigation to `url` meets for being listed; `top` is the top
+/// frame's address when a frame navigates (UI thread).
+pub fn phishing(browser: i32, url: &str, top: Option<&str>) -> Verdict {
+    if !NAVIGATIONS.get().is_some_and(|listed| listed(url)) {
+        return Verdict::Go;
     }
     let host = host_of(url);
-    !super::state::with(|s| {
-        s.phishing_passed
+    let elsewhere = top.is_some_and(|top| host_of(top) != host);
+    super::state::with(|s| {
+        let passed = s
+            .phishing_passed
             .get(&browser)
-            .is_some_and(|hosts| hosts.contains(&host))
+            .is_some_and(|hosts| hosts.contains(&host));
+        phishing_rule(s.policy.phishing, passed, elsewhere)
     })
-    .unwrap_or(false)
+    .unwrap_or(Verdict::Refuse)
+}
+
+/// What a navigation meets before it starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Go,
+    Ask,
+    Refuse,
+}
+
+/// The rule for unencrypted pages (5.2 rule 8), `passed` aside.
+fn http_rule(policy: HttpPolicy, url: &str) -> Verdict {
+    let Ok(url) = url::Url::parse(url) else {
+        return Verdict::Go;
+    };
+    let (true, Some(host)) = (url.scheme() == "http", url.host()) else {
+        return Verdict::Go;
+    };
+    match policy {
+        HttpPolicy::Allow => Verdict::Go,
+        HttpPolicy::Ask if is_local_host(&host) => Verdict::Go,
+        HttpPolicy::Ask => Verdict::Ask,
+        HttpPolicy::Never if is_loopback_host(&host) => Verdict::Go,
+        HttpPolicy::Never => Verdict::Refuse,
+    }
+}
+
+/// Whether the top frame of `browser` may go to `url` unencrypted (UI
+/// thread).
+pub fn http(browser: i32, url: &str) -> Verdict {
+    super::state::with(|s| {
+        let verdict = http_rule(s.policy.http, url);
+        let passed = || {
+            let host = host_of(url);
+            s.http_passed
+                .get(&browser)
+                .is_some_and(|hosts| hosts.contains(&host))
+        };
+        if verdict == Verdict::Ask && passed() {
+            return Verdict::Go;
+        }
+        verdict
+    })
+    .unwrap_or(Verdict::Refuse)
 }
 
 pub fn host_of(url: &str) -> String {
@@ -123,4 +181,44 @@ pub fn host_of(url: &str) -> String {
         .ok()
         .and_then(|u| u.host_str().map(str::to_owned))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_listed_host_follows_the_setting() {
+        use PhishingPolicy::{Block, Off, Warn};
+        use Verdict::{Ask, Go, Refuse};
+        for (policy, passed, frame_elsewhere, want) in [
+            (Warn, false, false, Ask),
+            (Warn, true, false, Go),
+            (Block, false, false, Refuse),
+            (Block, true, false, Refuse),
+            (Off, false, false, Go),
+            (Off, true, true, Ask),
+        ] {
+            let verdict = phishing_rule(policy, passed, frame_elsewhere);
+            assert_eq!(verdict, want, "{policy:?} {passed} {frame_elsewhere}");
+        }
+    }
+
+    #[test]
+    fn only_public_http_pages_are_stopped() {
+        use Verdict::{Ask, Go, Refuse};
+        for (url, ask, never) in [
+            ("http://example.com/", Ask, Refuse),
+            ("https://example.com/", Go, Go),
+            ("http://192.168.1.1/", Go, Refuse),
+            ("http://nas.lan/", Go, Refuse),
+            ("http://localhost:8080/", Go, Go),
+            ("http://127.0.0.1/", Go, Go),
+            ("about:blank", Go, Go),
+        ] {
+            assert_eq!(http_rule(HttpPolicy::Ask, url), ask, "{url}");
+            assert_eq!(http_rule(HttpPolicy::Never, url), never, "{url}");
+            assert_eq!(http_rule(HttpPolicy::Allow, url), Go, "{url}");
+        }
+    }
 }

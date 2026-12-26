@@ -1,0 +1,39 @@
+#!/bin/sh
+# Stands in for `rbw` in the worker's tests: keeps each configuration key in a file of $HOME and writes down every call.
+cfg="$HOME/cfg"
+/usr/bin/mkdir -p "$cfg"
+echo "$*" >> "$HOME/calls"
+case "$1" in
+--version) echo "rbw 1.15.0" ;;
+config)
+    case "$2" in
+    set) printf %s "$4" > "$cfg/$3"; /usr/bin/rm -f "$HOME/open" ;;
+    unset) /usr/bin/rm -f "$cfg/$3" ;;
+    show)
+        sep="{"
+        for path in "$cfg"/*; do
+            [ -e "$path" ] || continue
+            key="${path##*/}"
+            read -r value < "$path" || :
+            case "$key" in
+            lock_timeout | sync_interval) printf '%s"%s":%s' "$sep" "$key" "$value" ;;
+            *) printf '%s"%s":"%s"' "$sep" "$key" "$value" ;;
+            esac
+            sep=","
+        done
+        [ "$sep" = "{" ] && printf "{"
+        echo "}"
+        ;;
+    esac
+    ;;
+unlocked) [ -e "$HOME/open" ] || { echo "agent is locked" >&2; exit 1; } ;;
+login | unlock) : > "$HOME/open" ;;
+list) echo "[]" ;;
+lock | stop-agent) /usr/bin/rm -f "$HOME/open" ;;
+purge)
+    server=""
+    [ -e "$cfg/base_url" ] && read -r server < "$cfg/base_url"
+    echo "purged ${server:-bitwarden}" >> "$HOME/calls"
+    ;;
+esac
+exit 0

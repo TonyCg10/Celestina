@@ -1,7 +1,7 @@
 //! Address bar suggestions: search row, open tabs, history and bookmarks, and the card that lists them.
 
 use berilo_core::{
-    omnibox::{self, Engine, Input},
+    omnibox::{self, Input},
     Bookmarks, History, HistoryEntry, TabId,
 };
 use celestina_app::{Key, ViewCx};
@@ -9,16 +9,13 @@ use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
 use super::{
-    address::k_suggestion, centred, display_host, floating_card, glyph, line, text_style,
-    POPOVER_PAD,
+    address::{k_suggestion, Search},
+    centred, display_host, floating_card, glyph, line, text_style, POPOVER_PAD,
 };
 use crate::copy;
 
-/// Rows shown at most, the search row included.
-pub const MAX_ROWS: usize = 8;
-const MAX_TABS: usize = 3;
-const MAX_HISTORY: usize = 4;
-const MAX_BOOKMARKS: usize = 3;
+/// Rows any setting can ask for, the search row included.
+pub const MAX_ROWS: usize = 12;
 /// Longest typed text matched; the rest is ignored.
 pub const MAX_QUERY_CHARS: usize = 256;
 /// Card width (preview); token candidate.
@@ -31,8 +28,13 @@ pub enum Suggestion {
     /// What typed text becomes: a search or an address to load.
     Search {
         text: String,
-        engine: &'static str,
+        engine: String,
         load: bool,
+    },
+    /// A text the search engine offered: only ever searched.
+    Engine {
+        text: String,
+        engine: String,
     },
     Tab {
         tab: TabId,
@@ -57,12 +59,19 @@ pub enum Pick {
 }
 
 impl Suggestion {
-    pub fn pick(&self, default: Engine) -> Option<Pick> {
+    pub fn pick(&self, search: &Search) -> Option<Pick> {
         match self {
-            Suggestion::Search { text, .. } => match omnibox::interpret_with(text, default) {
-                Input::Load { url, .. } | Input::Search(url) => Some(Pick::Navigate(url.into())),
-                Input::Refused => None,
-            },
+            Suggestion::Search { text, .. } => {
+                match omnibox::interpret_with(text, &search.template, &search.own) {
+                    Input::Load { url, .. } | Input::Search(url) => {
+                        Some(Pick::Navigate(url.into()))
+                    }
+                    Input::Refused => None,
+                }
+            }
+            Suggestion::Engine { text, .. } => {
+                omnibox::search_url(&search.template, text).map(|url| Pick::Navigate(url.into()))
+            }
             Suggestion::Tab { tab, .. } => Some(Pick::Switch(*tab)),
             Suggestion::History { url, .. } | Suggestion::Bookmark { url, .. } => {
                 Some(Pick::Navigate(url.clone()))
@@ -72,7 +81,7 @@ impl Suggestion {
 
     pub fn icon(&self) -> &'static str {
         match self {
-            Suggestion::Search { .. } => "search",
+            Suggestion::Search { .. } | Suggestion::Engine { .. } => "search",
             Suggestion::Tab { .. } => "app-window",
             Suggestion::History { .. } => "clock-arrow-up",
             Suggestion::Bookmark { .. } => "star",
@@ -81,7 +90,7 @@ impl Suggestion {
 
     fn title(&self) -> &str {
         match self {
-            Suggestion::Search { text, .. } => text,
+            Suggestion::Search { text, .. } | Suggestion::Engine { text, .. } => text,
             Suggestion::Tab { title, url, .. }
             | Suggestion::History { title, url }
             | Suggestion::Bookmark { title, url } => {
@@ -103,6 +112,7 @@ impl Suggestion {
                     copy::search_with(engine)
                 }
             }
+            Suggestion::Engine { engine, .. } => copy::search_with(engine),
             Suggestion::Tab { url, .. } => copy::go_to_tab(&display_host(url)),
             Suggestion::History { url, .. } => bare(url),
             Suggestion::Bookmark { url, .. } => copy::bookmark_of(&display_host(url)),
@@ -116,16 +126,17 @@ fn bare(url: &str) -> String {
     rest.strip_suffix('/').unwrap_or(rest).to_owned()
 }
 
-fn engine_name(url: &url::Url) -> &'static str {
-    let host = url.host_str().unwrap_or("");
-    if host.ends_with("google.com") {
-        "Google"
-    } else if host.ends_with("wikipedia.org") {
-        "Wikipedia"
-    } else if host.ends_with("youtube.com") {
-        "YouTube"
-    } else {
-        "DuckDuckGo"
+/// The name of the engine `text` goes to: a keyword's, else the chosen one's.
+fn searched_with(text: &str, search: &Search) -> String {
+    let keyword = text.split_once(' ').map_or("", |(k, _)| k);
+    let house = crate::copy::SETTINGS_TEXTS
+        .engines
+        .iter()
+        .find(|(k, _)| *k == keyword);
+    match house {
+        Some((_, name)) => (*name).to_owned(),
+        None if search.own.iter().any(|(k, _)| k == keyword) => keyword.to_owned(),
+        None => search.name.clone(),
     }
 }
 
@@ -138,26 +149,40 @@ pub fn suggest(
     history: &History,
     visited: &[HistoryEntry],
     bookmarks: &Bookmarks,
-    default: Engine,
+    search: &Search,
 ) -> Vec<Suggestion> {
     let text: String = text.trim().chars().take(MAX_QUERY_CHARS).collect();
     if text.is_empty() {
         return Vec::new();
     }
     let needle = text.to_lowercase();
+    // At eight rows: three tabs, four visits and three bookmarks.
+    let from = search.sources;
+    let share = |on: bool, of_eight: usize| {
+        if on {
+            (of_eight * from.total).div_ceil(8)
+        } else {
+            0
+        }
+    };
+    let (max_tabs, max_history, max_bookmarks) = (
+        share(from.tabs, 3),
+        share(from.history, 4),
+        share(from.bookmarks, 3),
+    );
     let mut out = Vec::new();
-    match omnibox::interpret_with(&text, default) {
+    match omnibox::interpret_with(&text, &search.template, &search.own) {
         Input::Load { .. } => {
             out.push(Suggestion::Search {
                 text: text.clone(),
-                engine: "",
+                engine: String::new(),
                 load: true,
             });
         }
-        Input::Search(url) => {
+        Input::Search(_) => {
             out.push(Suggestion::Search {
                 text: text.clone(),
-                engine: engine_name(&url),
+                engine: searched_with(&text, search),
                 load: false,
             });
         }
@@ -165,7 +190,7 @@ pub fn suggest(
     }
     let mut seen: Vec<&str> = Vec::new();
     for (tab, title, url) in tabs {
-        if out.len() >= MAX_ROWS || seen.len() >= MAX_TABS {
+        if out.len() >= from.total || seen.len() >= max_tabs {
             break;
         }
         let hit = url.to_lowercase().contains(&needle) || title.to_lowercase().contains(&needle);
@@ -185,7 +210,7 @@ pub fn suggest(
     }));
     recent.sort_by(|a, b| b.time.cmp(&a.time).then(b.visits.cmp(&a.visits)));
     for entry in recent {
-        if out.len() >= MAX_ROWS || added >= MAX_HISTORY {
+        if out.len() >= from.total || added >= max_history {
             break;
         }
         if !seen.contains(&entry.url.as_str()) {
@@ -199,7 +224,7 @@ pub fn suggest(
     }
     let mut added = 0;
     for (title, url) in bookmarks.matches(&needle, MAX_QUERY_CHARS) {
-        if out.len() >= MAX_ROWS || added >= MAX_BOOKMARKS {
+        if out.len() >= from.total || added >= max_bookmarks {
             break;
         }
         if !seen.contains(&url) {
@@ -212,6 +237,31 @@ pub fn suggest(
         }
     }
     out
+}
+
+/// Puts the search engine's `texts` under the search row of `items`, within
+/// the rows the settings allow, and returns how many came in.
+pub fn add_engine(items: &mut Vec<Suggestion>, texts: Vec<String>, search: &Search) -> usize {
+    let Some(Suggestion::Search {
+        text, load: false, ..
+    }) = items.first()
+    else {
+        return 0;
+    };
+    let typed = text.clone();
+    let rows: Vec<Suggestion> = texts
+        .into_iter()
+        .filter(|t| *t != typed)
+        .map(|text| Suggestion::Engine {
+            text,
+            engine: search.name.clone(),
+        })
+        .take(search.sources.total.saturating_sub(1))
+        .collect();
+    let added = rows.len();
+    items.splice(1..1, rows);
+    items.truncate(search.sources.total);
+    added
 }
 
 pub fn k_card() -> Key {
@@ -293,7 +343,6 @@ pub fn card(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use berilo_core::omnibox::DEFAULT_ENGINE;
 
     const NOW: u64 = 1_700_000_000;
 
@@ -324,10 +373,13 @@ mod tests {
             &history,
             &[],
             &Bookmarks::default(),
-            DEFAULT_ENGINE,
+            &Search::default(),
         );
         assert!(matches!(items[0], Suggestion::Search { .. }));
-        assert_eq!(items[1].pick(DEFAULT_ENGINE), Some(Pick::Switch(TabId(7))));
+        assert_eq!(
+            items[1].pick(&Search::default()),
+            Some(Pick::Switch(TabId(7)))
+        );
         assert!(matches!(items[2], Suggestion::History { .. }));
     }
 
@@ -341,7 +393,7 @@ mod tests {
             &history,
             &[],
             &Bookmarks::default(),
-            DEFAULT_ENGINE,
+            &Search::default(),
         );
         assert_eq!(items.len(), 2);
     }
@@ -354,7 +406,7 @@ mod tests {
             &History::default(),
             &[],
             &Bookmarks::default(),
-            DEFAULT_ENGINE
+            &Search::default()
         )
         .is_empty());
     }

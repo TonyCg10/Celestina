@@ -1,7 +1,9 @@
 //! The engine seam: what Berilo asks of a browser engine (views, navigation,
 //! input, the closed set of DevTools calls) and what it hears back.
 
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
+
+use crate::policy::Policy;
 
 /// One browser view (a tab's page, a glance, DevTools). Never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -143,6 +145,9 @@ pub enum CdpCall {
     AutoDarkMode { enabled: Option<bool> },
     /// `Page.printToPDF` with Chromium's defaults and the page's backgrounds.
     PrintToPdf,
+    /// `Storage.clearDataForOrigin`, all storage types, for an origin of
+    /// Berilo's own list.
+    ClearOrigin { origin: String },
 }
 
 /// Why a DevTools call gave no result.
@@ -289,6 +294,12 @@ pub enum EngineEvent {
         view: ViewId,
         error: bool,
     },
+    /// What the page records now; both false when it stopped.
+    Capturing {
+        view: ViewId,
+        camera: bool,
+        microphone: bool,
+    },
     /// A frame (not the top one) navigated to a listed phishing or malware
     /// host and was cancelled without a sheet (5.5); only the host.
     FrameBlocked {
@@ -326,6 +337,9 @@ pub enum Request {
         url: String,
         gesture: bool,
         background: bool,
+        /// The page opened it, by script or by a link's target; false for a
+        /// link the person opened in a tab.
+        popup: bool,
     },
     /// Permissions Berilo may ask about (5.3); every other kind was denied
     /// in the engine without asking. `Allow` grants all of `kinds`.
@@ -385,6 +399,11 @@ pub enum Request {
     /// A top-level navigation to a listed phishing or malware host was
     /// stopped (5.7). `Allow` passes that host for this view and loads it.
     Phishing { url: String },
+    /// A top-level `http:` navigation was stopped, a redirect to one too
+    /// (5.2 rule 8). `Allow` lets that host through until the view leaves it
+    /// and loads the page. `refused`: the policy lets none through, nothing
+    /// is held.
+    Http { url: String, refused: bool },
 }
 
 /// What lies under a right click. All of it comes from the page's renderer:
@@ -420,30 +439,6 @@ pub enum EditCommand {
 
 /// Characters of a selection a [`PageMenu`] carries.
 pub const MENU_TEXT_MAX: usize = 1024;
-
-/// Who resolves names. A provider gets them over HTTPS, which also lets
-/// Chromium hide the host in the handshake (ECH) on sites that publish a key.
-/// It is the only resolver then: names only the local network knows fail.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SecureDns {
-    #[default]
-    System,
-    Cloudflare,
-    Quad9,
-    Mullvad,
-}
-
-impl SecureDns {
-    /// The provider's RFC 8484 template, `None` for the system resolver.
-    pub fn template(self) -> Option<&'static str> {
-        match self {
-            SecureDns::System => None,
-            SecureDns::Cloudflare => Some("https://chrome.cloudflare-dns.com/dns-query"),
-            SecureDns::Quad9 => Some("https://dns.quad9.net/dns-query"),
-            SecureDns::Mullvad => Some("https://dns.mullvad.net/dns-query"),
-        }
-    }
-}
 
 /// A permission a page may be asked about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -587,6 +582,21 @@ pub enum EngineError {
 /// A browser engine as Berilo drives it. Calls for a view that is gone do
 /// nothing.
 pub trait Engine {
+    /// The domain of each cookie the profile keeps, with how many; `None`
+    /// when they could not be read.
+    fn cookie_domains(&mut self, _session: &DataSession) -> Option<Vec<(String, u32)>> {
+        None
+    }
+    /// Deletes the cookies of `hosts` and the storage of `origins` in the
+    /// profile; whether all of it was done.
+    fn clear_site(
+        &mut self,
+        _session: &DataSession,
+        _hosts: &[String],
+        _origins: &[String],
+    ) -> bool {
+        false
+    }
     /// The data session of the profile kept in `profile_dir`.
     fn data_session(&mut self, profile_dir: &std::path::Path) -> Result<DataSession, EngineError>;
     /// A new view of `session` loading `url`.
@@ -610,6 +620,15 @@ pub trait Engine {
     /// the returned number.
     fn cdp(&mut self, view: ViewId, call: CdpCall) -> u32;
     fn answer(&mut self, request: RequestId, answer: Answer);
+    /// Takes the person's policy for every profile, open or not yet. When
+    /// the engine refuses it the old one stays whole.
+    fn set_policy(&mut self, _policy: &Policy) -> Result<(), EngineError> {
+        Ok(())
+    }
+    /// The zoom of `session`'s sites that have one of their own (a domain as
+    /// `berilo_core::site::domain_of` names it, percent), open pages
+    /// included. The rest take the policy's.
+    fn set_zooms(&mut self, _session: &DataSession, _zooms: &BTreeMap<String, u32>) {}
     /// Stops a running download; its `.crdownload` part is removed by the
     /// engine. The default does nothing (engines without downloads).
     fn cancel_download(&mut self, _id: DownloadId) {}

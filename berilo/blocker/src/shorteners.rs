@@ -69,6 +69,16 @@ pub fn destination(url: &Url) -> Option<Url> {
     matches!(target.scheme(), "http" | "https").then_some(target)
 }
 
+/// `url` as it is opened: with link cleaning on, the destination a known
+/// redirector carries in it.
+pub fn cleaned(url: &str, on: bool) -> String {
+    url::Url::parse(url)
+        .ok()
+        .filter(|_| on)
+        .and_then(|parsed| destination(&parsed))
+        .map_or_else(|| url.to_owned(), |to| to.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,5 +121,12 @@ mod tests {
             dest("https://www.google.com/search?q=https://example.org/"),
             None
         );
+    }
+
+    #[test]
+    fn link_cleaning_off_opens_the_redirector() {
+        let url = "https://www.google.com/url?q=https://a.example/x";
+        assert_eq!(cleaned(url, true), "https://a.example/x");
+        assert_eq!(cleaned(url, false), url);
     }
 }

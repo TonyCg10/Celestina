@@ -65,6 +65,12 @@ pub enum Outcome {
         user: String,
         password: String,
     },
+    /// The page asks to read the clipboard; native checks follow (6.3).
+    ClipboardRead {
+        view: ViewId,
+        frame: FrameRef,
+        images: bool,
+    },
     /// The page asks for a screen share; native checks follow (6.4).
     DisplayMedia {
         view: ViewId,
@@ -133,6 +139,14 @@ impl Bridge {
             .get(&view)
             .and_then(|v| v.dirty_since)
             .is_some_and(|since| now.saturating_duration_since(since) < DIRTY_FOR)
+    }
+
+    /// The views [`Self::keeps_awake`] holds for.
+    pub fn unsent(&self, now: Instant) -> impl Iterator<Item = ViewId> + '_ {
+        self.views
+            .keys()
+            .copied()
+            .filter(move |view| self.keeps_awake(*view, now))
     }
 
     /// The scroll position the page last reported, for waking it.
@@ -223,6 +237,11 @@ impl Bridge {
                 }
             }
             BridgeMessage::DisplayMedia { .. } => Outcome::DisplayMedia { view, frame },
+            BridgeMessage::ClipboardRead { images } => Outcome::ClipboardRead {
+                view,
+                frame,
+                images,
+            },
             BridgeMessage::DisplayStop => Outcome::DisplayStop { view },
             // No package stores anything yet; the reply would be the
             // package's own value for this site only (6.2).
@@ -409,6 +428,7 @@ mod tests {
             now,
         );
         assert!(b.keeps_awake(V, now));
+        assert_eq!(b.unsent(now).collect::<Vec<_>>(), [V]);
         assert!(!b.keeps_awake(V, now + DIRTY_FOR));
         b.committed(V);
         assert!(!b.keeps_awake(V, now));

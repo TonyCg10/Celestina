@@ -1,0 +1,25 @@
+# Berilo's settings page, built from the registry of `berilo-settings`: rows, search, the risk and text dialogs and the list sheet. Its own package (crate size cap).
+[package]
+name = "berilo-settings-ui"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's settings page on celestina-app, generic over the settings registry"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+berilo-settings = { path = "../settings" }
+berilo-blocker = { path = "../blocker" }
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false }
+celestina-app-kit = { path = "../../celestina/crates/celestina-app-kit" }
+celestina-ui = { path = "../../celestina/crates/celestina-ui" }
+celestina-paint = { path = "../../celestina/crates/celestina-paint" }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+
+[dev-dependencies]
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

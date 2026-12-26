@@ -48,7 +48,37 @@ pub struct Start {
     pub layout: SidebarLayout,
     /// No session file existed: the import screen is offered.
     pub first_start: bool,
+    /// The window's size when it was last kept.
+    pub size: Option<(u32, u32)>,
 }
+
+/// What a start shows (the `start` setting).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Opening {
+    #[default]
+    Resume,
+    /// Pinned tabs only: every space's tabs are dropped.
+    Pinned,
+    /// The sidebar as it was, with a blank tab (the home page) in front.
+    Home,
+}
+
+/// The size a window opens at: the last one when `remember`, never under
+/// `min`; else `open`.
+pub fn window_size(
+    last: Option<(u32, u32)>,
+    remember: bool,
+    open: (u32, u32),
+    min: (u32, u32),
+) -> (u32, u32) {
+    match last {
+        Some((w, h)) if remember => (w.max(min.0), h.max(min.1)),
+        _ => open,
+    }
+}
+
+/// The copy of the file taken before a start drops its tabs.
+pub const PREVIOUS_FILE: &str = "sesion-anterior.json";
 
 /// Reads and restores the session file; a missing or unreadable file gives
 /// `None`.
@@ -63,11 +93,58 @@ pub fn load(data: &Path) -> Option<Session> {
 /// (already filtered by the caller); with no tab at all, one blank.
 /// `default_space` names the space a profile starts with, and any saved
 /// without a name.
-pub fn start(data: &Path, id: &str, urls: Vec<String>, default_space: &str) -> Start {
+pub fn start(
+    data: &Path,
+    id: &str,
+    urls: Vec<String>,
+    default_space: &str,
+    opening: Opening,
+) -> Start {
     let first_start = !session_path(data).exists();
+    if opening == Opening::Pinned {
+        drop_space_tabs(data);
+    }
+    let blank = opening == Opening::Home && urls.is_empty();
     let mut start = from_session(load(data), id, urls, default_space);
     start.first_start = first_start;
+    if blank {
+        start.active_tab = blank_tab(&mut start.profile, start.active_tab);
+    }
     start
+}
+
+/// Empties every space in the file, after copying the file aside; the file is
+/// left as it is when there is no tab to drop or the copy fails.
+fn drop_space_tabs(data: &Path) {
+    let Some(session) = load(data) else { return };
+    let tabs = |p: &Profile| p.spaces.iter().any(|s| !s.tabs.is_empty());
+    if !session.profiles.iter().any(tabs) {
+        return;
+    }
+    if std::fs::copy(session_path(data), data.join(PREVIOUS_FILE)).is_err() {
+        return;
+    }
+    let _ = update(data, |session| {
+        for space in session.profiles.iter_mut().flat_map(|p| &mut p.spaces) {
+            space.tabs.clear();
+        }
+    });
+}
+
+/// A blank tab of the space `near` is in (the first one without it), made
+/// when that space has none.
+fn blank_tab(profile: &mut Profile, near: Option<TabId>) -> Option<TabId> {
+    let at = near
+        .and_then(|t| profile.space_of(t))
+        .and_then(|s| profile.spaces.iter().position(|x| x.id == s))
+        .unwrap_or(0);
+    let id = profile.next_tab_id();
+    let space = profile.spaces.get_mut(at)?;
+    if let Some(tab) = space.tabs.iter().find(|t| t.url == "about:blank") {
+        return Some(tab.id);
+    }
+    space.tabs.push(Tab::new(id, "about:blank"));
+    Some(id)
 }
 
 /// The colours a profile saved without one takes, by its place among the
@@ -147,6 +224,7 @@ pub fn from_session(
         .next();
     Start {
         active_tab: opened.or(wanted).or(in_space).or(any),
+        size: window.as_ref().and_then(|w| w.size),
         layout: window.map_or_else(SidebarLayout::default, |w| w.layout()),
         profile,
         first_start: false,
@@ -167,6 +245,7 @@ pub fn window_of(
         sidebar: layout.mode,
         sidebar_width: None,
         sidebar_back: None,
+        size: None,
         extra: serde_json::Map::new(),
     };
     window.set_layout(layout);
@@ -264,7 +343,7 @@ mod tests {
         let mode = std::fs::metadata(session_path(&data))
             .map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
         assert_eq!(mode.ok(), Some(0o600));
-        let start = start(&data, "personal", Vec::new(), SPACE);
+        let start = start(&data, "personal", Vec::new(), SPACE, Opening::Resume);
         assert!(!start.first_start);
         assert_eq!(start.active_tab, Some(TabId(3)));
         assert_eq!(start.layout, layout);
@@ -335,7 +414,7 @@ mod tests {
         let data = temp_dir();
         std::fs::create_dir_all(&data).ok();
         std::fs::write(session_path(&data), b"{ not json").ok();
-        let start = start(&data, "personal", Vec::new(), SPACE);
+        let start = start(&data, "personal", Vec::new(), SPACE, Opening::Resume);
         assert!(
             !start.first_start,
             "the file exists, so this is not a first start"
@@ -374,6 +453,82 @@ mod tests {
         save_merged(&data, &profile, &window, ticket()).ok();
         let session = load(&data);
         assert_eq!(session.map(|s| s.profiles.len()), Some(2));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_pinned_start_drops_the_spaces_tabs_and_keeps_a_copy() {
+        let data = temp_dir();
+        let mut profile = Profile::new(ProfileId("personal".into()), "Personal");
+        profile.spaces.push(Space::new(SpaceId(1), SPACE));
+        profile.spaces[0]
+            .tabs
+            .push(Tab::new(TabId(1), "https://a.example/"));
+        profile
+            .pinned
+            .push(Tab::new(TabId(2), "https://p.example/"));
+        let window = window_of(
+            &profile,
+            SpaceId(1),
+            Some(TabId(1)),
+            SidebarLayout::default(),
+        );
+        assert!(save_merged(&data, &profile, &window, ticket()).is_ok());
+
+        let resumed = start(&data, "personal", Vec::new(), SPACE, Opening::Resume);
+        assert_eq!(resumed.active_tab, Some(TabId(1)));
+
+        let pinned = start(&data, "personal", Vec::new(), SPACE, Opening::Pinned);
+        assert!(pinned.profile.spaces[0].tabs.is_empty());
+        assert_eq!(pinned.active_tab, Some(TabId(2)));
+        let kept = load_session(&data.join(PREVIOUS_FILE)).unwrap_or_default();
+        assert_eq!(kept.profiles[0].spaces[0].tabs.len(), 1);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_home_start_keeps_the_tabs_and_shows_a_blank_one() {
+        let data = temp_dir();
+        let mut profile = Profile::new(ProfileId("personal".into()), "Personal");
+        profile.spaces.push(Space::new(SpaceId(1), SPACE));
+        profile.spaces[0]
+            .tabs
+            .push(Tab::new(TabId(1), "https://a.example/"));
+        let window = window_of(
+            &profile,
+            SpaceId(1),
+            Some(TabId(1)),
+            SidebarLayout::default(),
+        );
+        assert!(save_merged(&data, &profile, &window, ticket()).is_ok());
+        let home = start(&data, "personal", Vec::new(), SPACE, Opening::Home);
+        assert_eq!(home.profile.spaces[0].tabs.len(), 2);
+        assert_eq!(
+            home.active_tab
+                .and_then(|t| home.profile.tab(t))
+                .map(|t| t.url.as_str()),
+            Some("about:blank")
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_remembered_size_is_used_only_when_set_and_never_under_the_minimum() {
+        let (open, min) = ((1248, 768), (640, 420));
+        assert_eq!(window_size(Some((900, 100)), true, open, min), (900, 420));
+        assert_eq!(window_size(Some((900, 700)), false, open, min), open);
+        assert_eq!(window_size(None, true, open, min), open);
+    }
+
+    #[test]
+    fn the_window_size_comes_back_with_the_start() {
+        let data = temp_dir();
+        let profile = Profile::new(ProfileId("personal".into()), "Personal");
+        let mut window = window_of(&profile, SpaceId(1), None, SidebarLayout::default());
+        window.size = Some((1600, 900));
+        assert!(save_merged(&data, &profile, &window, ticket()).is_ok());
+        let next = start(&data, "personal", Vec::new(), SPACE, Opening::Resume);
+        assert_eq!(next.size, Some((1600, 900)));
         let _ = std::fs::remove_dir_all(&data);
     }
 }

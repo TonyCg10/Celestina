@@ -10,7 +10,6 @@ use celestina_ui::{view, ButtonMask, PointerSpec, View};
 
 use super::{
     centred, glyph, k_close, k_tab, line, Effect, Held, MenuAction, Ui, ICON_SIZE, TAB_RADIUS,
-    TAB_ROW,
 };
 use crate::copy;
 
@@ -85,10 +84,10 @@ pub fn tab_row(
     if tab.audio {
         row = row.child(glyph(Key::named("tab-audio"), "music", 16.0, Role::Accent));
     }
-    if ui.is_sharing(id) {
+    if let Some(icon) = ui.live_icon(id) {
         row = row.child(glyph(
-            Key::indexed("tab-sharing", id.0),
-            "monitor",
+            Key::indexed("tab-live", id.0),
+            icon,
             16.0,
             Role::Accent,
         ));
@@ -120,7 +119,7 @@ pub fn tab_row(
     }
     Some(
         view::pointer_area(key, super::list::list_row_spec())
-            .height(TAB_ROW)
+            .height(ui.tab_row_height())
             .child(row),
     )
 }

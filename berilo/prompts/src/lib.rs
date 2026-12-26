@@ -8,14 +8,21 @@ use std::{
 };
 
 use berilo_core::{
-    permissions::{Ask, Decision, Kind, Permissions, Visit},
+    permissions::{Decision, Kind, Permissions, Visit},
     site::{self, CertExceptions},
 };
 use berilo_engine::{Answer, CertError, DialogKind, PermissionKind, Request, RequestId, ViewId};
+use berilo_settings::{ExternalApps, Permission, Phishing, Popups, ScreenShare};
 use url::Url;
 
+pub mod certs;
 pub mod protocols;
+mod rules;
+mod sites;
+use certs::Remembered;
 use protocols::Protocols;
+pub use rules::Rules;
+pub use sites::{SiteRow, What};
 
 /// Buttons ignore input this long after the prompt shows (5.1).
 pub const ARM_AFTER: Duration = Duration::from_millis(500);
@@ -32,6 +39,11 @@ pub const NOTIFICATION_BODY: usize = 300;
 /// Prompts one view may hold waiting; a page asking past this cap is
 /// refused at once instead of queueing without end.
 pub const MAX_OPEN_PER_VIEW: usize = 8;
+/// Pop-ups one tab may open without input in a minute, when the person
+/// allows them, and all tabs together: each one opened can open more.
+pub const POPUPS_PER_MINUTE: usize = 20;
+pub const POPUPS_PER_MINUTE_IN_ALL: usize = 60;
+const MINUTE: Duration = Duration::from_secs(60);
 
 /// Schemes never offered to another app (5.6).
 const FORBIDDEN_SCHEMES: &[&str] = &[
@@ -63,8 +75,8 @@ pub enum PromptKind {
     Permission {
         kinds: Vec<Kind>,
     },
-    /// Interstitial over the page. `may_continue`: the error is passable and
-    /// the host local (D3); "Continue" sits behind "Details" only then.
+    /// Interstitial over the page. `may_continue`: [`Rules`] let this error
+    /// pass on this host (D3); "Continue" sits behind "Details" only then.
     Certificate {
         url: String,
         error: CertError,
@@ -91,6 +103,17 @@ pub enum PromptKind {
     Phishing {
         url: String,
     },
+    /// The same page, with no way through: the person's setting.
+    PhishingBlocked {
+        url: String,
+    },
+    /// Interstitial for a page without encryption; `site` names the page
+    /// asked for. "Continue" sits behind "Details", and only when
+    /// `may_continue`.
+    Insecure {
+        url: String,
+        may_continue: bool,
+    },
     /// A quiet indicator: a popup without input was blocked.
     PopupBlocked {
         url: String,
@@ -109,8 +132,10 @@ pub struct Prompt {
     request: Option<RequestId>,
     /// A certificate prompt's leaf SHA-256, the exception's key.
     fingerprint: Option<[u8; 32]>,
-    /// The frame a bridge notification request came from.
+    /// The frame that asked through the bridge.
     frame: Option<String>,
+    /// A clipboard read that takes a picture too.
+    images: bool,
     created: Instant,
     shown: Option<Instant>,
 }
@@ -152,11 +177,20 @@ pub enum Action {
     SavePermissions,
     /// `protocolos.toml` changed; save it (off the UI thread).
     SaveProtocols,
+    /// `certificados.toml` changed; save or delete it (off the UI thread).
+    SaveCerts,
     /// The answer to a page's `Notification.requestPermission`, through the
     /// bridge to the frame that asked.
     NotifyAnswer {
         view: ViewId,
         frame: String,
+        granted: bool,
+    },
+    /// The answer to a frame's clipboard read; granted, the window reads it.
+    ClipboardAnswer {
+        view: ViewId,
+        frame: String,
+        images: bool,
         granted: bool,
     },
     /// The screen-share sheet's answer for the frame that asked.
@@ -186,6 +220,7 @@ struct ViewPolicy {
 struct Extra {
     fingerprint: Option<[u8; 32]>,
     frame: Option<String>,
+    images: bool,
     /// The site named, when it is not the top frame's (a cross-site
     /// frame's alert).
     site: Option<String>,
@@ -204,13 +239,40 @@ fn one_at_a_time(a: &PromptKind, b: &PromptKind) -> bool {
     }
 }
 
+/// How to answer a permission request now.
+enum Ask {
+    /// Granted, or refused, without a sheet.
+    Answer(bool),
+    Ask,
+}
+
+/// The sheet of a listed page.
+fn phishing(rule: Phishing, url: String) -> PromptKind {
+    match rule {
+        Phishing::Block => PromptKind::PhishingBlocked { url },
+        Phishing::Warn | Phishing::Off => PromptKind::Phishing { url },
+    }
+}
+
+fn is_only(prompt: &PromptKind, kind: Kind) -> bool {
+    matches!(prompt, PromptKind::Permission { kinds } if kinds.as_slice() == [kind])
+}
+
+fn is_web(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+}
+
 pub struct Prompts {
+    rules: Rules,
     stored: Permissions,
     protocols: Protocols,
     certs: CertExceptions,
+    remembered: Remembered,
     views: HashMap<ViewId, ViewPolicy>,
     open: VecDeque<Prompt>,
     notified: HashMap<String, VecDeque<Instant>>,
+    /// The pop-ups of the last minute that no input opened.
+    popups: VecDeque<(ViewId, Instant)>,
     next: u64,
     started: Instant,
 }
@@ -238,12 +300,15 @@ fn site_of_str(url: &str) -> Option<String> {
 impl Prompts {
     pub fn new(stored: Permissions, now: Instant) -> Self {
         Self {
+            rules: Rules::default(),
             stored,
             protocols: Protocols::default(),
             certs: CertExceptions::default(),
+            remembered: Remembered::default(),
             views: HashMap::new(),
             open: VecDeque::new(),
             notified: HashMap::new(),
+            popups: VecDeque::new(),
             next: 0,
             started: now,
         }
@@ -255,6 +320,17 @@ impl Prompts {
         self
     }
 
+    /// The exceptions read from `certificados.toml`; `set_rules` says which
+    /// still count.
+    pub fn with_certs(mut self, remembered: Remembered) -> Self {
+        self.remembered = remembered;
+        self
+    }
+
+    pub fn remembered_certs(&self) -> &Remembered {
+        &self.remembered
+    }
+
     pub fn permissions(&self) -> &Permissions {
         &self.stored
     }
@@ -263,10 +339,166 @@ impl Prompts {
         &self.protocols
     }
 
-    pub fn forget_site(&mut self, site: &str) -> Vec<Action> {
-        self.stored.forget(site);
-        self.protocols.forget(site);
-        vec![Action::SavePermissions, Action::SaveProtocols]
+    /// Takes the person's defaults. A prompt that waits on what is now
+    /// blocked ends, without counting as the person's refusal.
+    pub fn set_rules(&mut self, rules: Rules) -> Vec<Action> {
+        let mut actions = self.cert_rules(rules);
+        self.rules = rules;
+        if rules.notifications == Permission::Block {
+            self.end_once(None);
+        }
+        let (gone, kept): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.open)
+                .into_iter()
+                .partition(|p| match &p.kind {
+                    PromptKind::Permission { kinds } => kinds.iter().any(|k| {
+                        rules.of(*k) == Permission::Block
+                            && self.stored.decided(&p.site, *k).is_none()
+                    }),
+                    PromptKind::Screen => rules.screen_share == ScreenShare::Block,
+                    PromptKind::ExternalProtocol { .. } => {
+                        rules.external_apps == ExternalApps::Never
+                    }
+                    _ => false,
+                });
+        self.open = kept.into();
+        for prompt in &mut self.open {
+            let fingerprint = prompt.fingerprint;
+            match &mut prompt.kind {
+                PromptKind::Certificate {
+                    url,
+                    error,
+                    may_continue,
+                } => {
+                    *may_continue =
+                        Url::parse(url).is_ok_and(|u| rules.passable(&u, *error, fingerprint));
+                }
+                kind @ (PromptKind::Phishing { .. } | PromptKind::PhishingBlocked { .. }) => {
+                    if let PromptKind::Phishing { url } | PromptKind::PhishingBlocked { url } = kind
+                    {
+                        *kind = phishing(rules.phishing, std::mem::take(url));
+                    }
+                }
+                _ => {}
+            }
+        }
+        actions.extend(gone.iter().flat_map(Self::refusal));
+        actions
+    }
+
+    /// What new certificate rules end: the engine asks again on every host,
+    /// and the exceptions on disk that no longer count go.
+    fn cert_rules(&mut self, rules: Rules) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if (rules.certificates, rules.certificate_memory)
+            != (self.rules.certificates, self.rules.certificate_memory)
+        {
+            actions.push(Action::ClearCertExceptions);
+        }
+        let allowed =
+            |host: &str| Url::parse(&format!("https://{host}/")).is_ok_and(|u| rules.cert_host(&u));
+        if self
+            .remembered
+            .prune(rules.certificate_memory, certs::now_secs(), allowed)
+        {
+            actions.push(Action::SaveCerts);
+        }
+        actions
+    }
+
+    /// Whether an exception made before answers this error: the tab's own,
+    /// or a remembered one, which then is the tab's too.
+    fn cert_passed(&mut self, view: ViewId, url: &Url, fingerprint: [u8; 32]) -> bool {
+        self.certs.allows(view.0, url, fingerprint)
+            || url.host_str().is_some_and(|host| {
+                let memory = self.rules.certificate_memory;
+                self.remembered
+                    .holds(host, fingerprint, memory, certs::now_secs())
+            }) && self.certs.allow_any(view.0, url, fingerprint)
+    }
+
+    /// Ends the "once" notification grants of `site`, or of every site.
+    fn end_once(&mut self, site: Option<&str>) {
+        for policy in self.views.values_mut() {
+            let here = policy.url.as_ref().and_then(site::site_of);
+            if site.is_none() || here.as_deref() == site {
+                policy.notify_once = false;
+            }
+        }
+    }
+
+    /// The order of every decision: the site's stored one, the person's
+    /// default for the kind, the silence after refusals, the sheet.
+    fn decide(&self, view: ViewId, kind: Kind) -> Ask {
+        let policy = self.views.get(&view);
+        let Some((policy, page)) = policy.and_then(|p| Some((p, p.url.as_ref()?))) else {
+            return Ask::Answer(false);
+        };
+        let after = self.rules.silence_after.refusals();
+        match self.settled(page, kind) {
+            Some(granted) => Ask::Answer(granted),
+            None if policy.visit.silenced(kind, after) => Ask::Answer(false),
+            None => Ask::Ask,
+        }
+    }
+
+    /// What the top page `page` holds of `kind` before anyone is asked. A
+    /// default "allow" counts only where the network cannot have written
+    /// the page.
+    fn settled(&self, page: &Url, kind: Kind) -> Option<bool> {
+        let Some(site) = site::site_of(page) else {
+            return Some(false);
+        };
+        if let Some(decision) = self.stored.decided(&site, kind) {
+            return Some(decision == Decision::Allow);
+        }
+        match self.rules.of(kind) {
+            Permission::Block => Some(false),
+            Permission::Allow if site::is_authentic(page) => Some(true),
+            Permission::Ask | Permission::Allow => None,
+        }
+    }
+
+    /// The notification permission the top page at `url` starts with;
+    /// `None` when it would be asked.
+    pub fn notifications_held(&self, url: &str) -> Option<bool> {
+        self.settled(&Url::parse(url).ok()?, Kind::Notifications)
+    }
+
+    /// Whether a page's new window opens now (5.5). `popup` is false for a
+    /// link the person opens in a tab, which no pop-up setting governs.
+    fn window_opens(
+        &mut self,
+        view: ViewId,
+        url: &str,
+        gesture: bool,
+        popup: bool,
+        now: Instant,
+    ) -> bool {
+        let rule = if popup {
+            self.rules.popups
+        } else {
+            Popups::AfterClick
+        };
+        if rule == Popups::Block {
+            return false;
+        }
+        let ms = self.ms(now);
+        let visit = &mut self.views.entry(view).or_default().visit;
+        if gesture && visit.take_popup_gesture(ms) {
+            return true;
+        }
+        if rule != Popups::Allow || !is_web(url) {
+            return false;
+        }
+        self.popups
+            .retain(|(_, at)| now.saturating_duration_since(*at) < MINUTE);
+        let own = self.popups.iter().filter(|(v, _)| *v == view).count();
+        if own >= POPUPS_PER_MINUTE || self.popups.len() >= POPUPS_PER_MINUTE_IN_ALL {
+            return false;
+        }
+        self.popups.push_back((view, now));
+        true
     }
 
     fn ms(&self, now: Instant) -> u64 {
@@ -400,6 +632,7 @@ impl Prompts {
             request,
             fingerprint: extra.fingerprint,
             frame: extra.frame,
+            images: extra.images,
             created: now,
             shown: None,
         };
@@ -439,15 +672,11 @@ impl Prompts {
                         if ok { Answer::Allow } else { Answer::Deny },
                     )];
                 }
-                let visit = &self.views.entry(view).or_default().visit;
-                let answers: Vec<Ask> = kinds
-                    .iter()
-                    .map(|k| visit.ask(&self.stored, &site, *k))
-                    .collect();
-                if answers.contains(&Ask::Answer(Decision::Deny)) {
+                let answers: Vec<Ask> = kinds.iter().map(|k| self.decide(view, *k)).collect();
+                if answers.is_empty() || answers.iter().any(|a| matches!(a, Ask::Answer(false))) {
                     return deny;
                 }
-                if answers.iter().all(|a| *a == Ask::Answer(Decision::Allow)) {
+                if answers.iter().all(|a| matches!(a, Ask::Answer(true))) {
                     return vec![Action::Answer(id, Answer::Allow)];
                 }
                 self.push(view, Some(id), PromptKind::Permission { kinds }, now)
@@ -458,17 +687,15 @@ impl Prompts {
                 fingerprint,
             } => {
                 let parsed = Url::parse(&url).ok();
-                if let (Some(u), Some(fp)) = (&parsed, fingerprint) {
-                    if self.certs.allows(view.0, u, fp) && !matches!(error, CertError::Final(_)) {
+                let passable = parsed
+                    .as_ref()
+                    .filter(|u| self.rules.passable(u, error, fingerprint));
+                if let (Some(u), Some(fp)) = (passable, fingerprint) {
+                    if self.cert_passed(view, u, fp) {
                         return vec![Action::Answer(id, Answer::Allow)];
                     }
                 }
-                let local = parsed
-                    .as_ref()
-                    .and_then(|u| u.host().map(|h| site::is_local_host(&h)))
-                    .unwrap_or(false);
-                let may_continue =
-                    local && fingerprint.is_some() && !matches!(error, CertError::Final(_));
+                let may_continue = passable.is_some();
                 let kind = PromptKind::Certificate {
                     url,
                     error,
@@ -533,6 +760,9 @@ impl Prompts {
                 else {
                     return actions;
                 };
+                if self.rules.external_apps == ExternalApps::Never {
+                    return actions;
+                }
                 let policy = self.views.entry(view).or_default();
                 if !policy.visit.take_popup_gesture(ms) {
                     return actions;
@@ -557,28 +787,33 @@ impl Prompts {
                 url,
                 gesture,
                 background,
+                popup,
             } => {
                 let mut actions = deny;
-                let ok = gesture
-                    && self
-                        .views
-                        .entry(view)
-                        .or_default()
-                        .visit
-                        .take_popup_gesture(ms);
-                if ok {
+                if self.window_opens(view, &url, gesture, popup, now) {
                     actions.push(Action::OpenTab {
                         view,
                         url,
                         background,
                     });
-                } else if Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                } else if is_web(&url) {
                     actions.extend(self.push(view, None, PromptKind::PopupBlocked { url }, now));
                 }
                 actions
             }
             Request::Phishing { url } => {
-                self.push(view, Some(id), PromptKind::Phishing { url }, now)
+                self.push(view, Some(id), phishing(self.rules.phishing, url), now)
+            }
+            Request::Http { url, refused } => {
+                let extra = Extra {
+                    site: site_of_str(&url),
+                    ..Extra::default()
+                };
+                let kind = PromptKind::Insecure {
+                    url,
+                    may_continue: !refused,
+                };
+                self.push_with(view, Some(id), kind, extra, now)
             }
             request @ (Request::Download { .. } | Request::FileChooser { .. }) => {
                 vec![Action::Pass { view, id, request }]
@@ -589,41 +824,58 @@ impl Prompts {
     /// The top frame asked for notifications through the bridge (the
     /// engine's own prompt is denied off-screen).
     pub fn ask_notifications(&mut self, view: ViewId, frame: String, now: Instant) -> Vec<Action> {
-        let site = self.site(view);
-        if site.is_empty() {
-            return vec![Action::NotifyAnswer {
-                view,
-                frame,
-                granted: false,
-            }];
-        }
-        let policy = self.views.entry(view).or_default();
-        if policy.notify_once {
+        if self.views.get(&view).is_some_and(|p| p.notify_once) {
             return vec![Action::NotifyAnswer {
                 view,
                 frame,
                 granted: true,
             }];
         }
-        match policy.visit.ask(&self.stored, &site, Kind::Notifications) {
-            Ask::Answer(decision) => vec![Action::NotifyAnswer {
+        match self.decide(view, Kind::Notifications) {
+            Ask::Answer(granted) => vec![Action::NotifyAnswer {
                 view,
                 frame,
-                granted: decision == Decision::Allow,
+                granted,
             }],
             Ask::Ask => {
-                if self
-                    .open
-                    .iter()
-                    .any(|p| p.view == view && p.frame.is_some() && p.kind != PromptKind::Screen)
-                {
-                    return Vec::new();
-                }
                 let kind = PromptKind::Permission {
                     kinds: vec![Kind::Notifications],
                 };
+                if self.open.iter().any(|p| p.view == view && p.kind == kind) {
+                    return Vec::new();
+                }
                 let extra = Extra {
                     frame: Some(frame),
+                    ..Extra::default()
+                };
+                self.push_with(view, None, kind, extra, now)
+            }
+        }
+    }
+
+    /// A frame of the top page's site asks to read the clipboard; `images`:
+    /// it takes a picture as well as text.
+    pub fn ask_clipboard(
+        &mut self,
+        view: ViewId,
+        frame: String,
+        images: bool,
+        now: Instant,
+    ) -> Vec<Action> {
+        match self.decide(view, Kind::ClipboardRead) {
+            Ask::Answer(granted) => vec![Action::ClipboardAnswer {
+                view,
+                frame,
+                images,
+                granted,
+            }],
+            Ask::Ask => {
+                let kind = PromptKind::Permission {
+                    kinds: vec![Kind::ClipboardRead],
+                };
+                let extra = Extra {
+                    frame: Some(frame),
+                    images,
                     ..Extra::default()
                 };
                 self.push_with(view, None, kind, extra, now)
@@ -651,34 +903,21 @@ impl Prompts {
         let Some(prompt) = self.open.remove(at) else {
             return Vec::new();
         };
-        if let (PromptKind::Screen, Some(frame)) = (&prompt.kind, prompt.frame.clone()) {
-            return vec![Action::ShareAnswer {
-                view: prompt.view,
-                frame,
-                granted: choice == Choice::Allow,
-            }];
+        if prompt.kind == PromptKind::Screen {
+            return Self::frame_answer(&prompt, choice == Choice::Allow)
+                .into_iter()
+                .collect();
         }
-        if let Some(frame) = prompt.frame.clone() {
-            let granted = matches!(choice, Choice::Allow | Choice::AllowAlways);
-            if !granted {
-                // `refuse` also answers the frame.
-                let mut actions = self.refuse(&prompt);
-                if choice == Choice::DenyAlways {
-                    actions.extend(self.remember(&prompt, Decision::Deny));
-                }
-                return actions;
-            }
+        if prompt.frame.is_some() && matches!(choice, Choice::Allow | Choice::AllowAlways) {
             let mut actions = Vec::new();
             if choice == Choice::AllowAlways {
                 actions.extend(self.remember(&prompt, Decision::Allow));
-            } else if let Some(policy) = self.views.get_mut(&prompt.view) {
-                policy.notify_once = true;
+            } else if is_only(&prompt.kind, Kind::Notifications) {
+                if let Some(policy) = self.views.get_mut(&prompt.view) {
+                    policy.notify_once = true;
+                }
             }
-            actions.push(Action::NotifyAnswer {
-                view: prompt.view,
-                frame,
-                granted,
-            });
+            actions.extend(Self::frame_answer(&prompt, true));
             return actions;
         }
         if matches!(choice, Choice::Deny | Choice::DenyAlways) {
@@ -698,7 +937,10 @@ impl Prompts {
             (
                 PromptKind::Permission { .. }
                 | PromptKind::BeforeUnload { .. }
-                | PromptKind::Phishing { .. },
+                | PromptKind::Phishing { .. }
+                | PromptKind::Insecure {
+                    may_continue: true, ..
+                },
                 Choice::Allow,
             ) => {
                 actions.extend(answer(Answer::Allow));
@@ -712,7 +954,16 @@ impl Prompts {
                 Choice::Allow,
             ) => {
                 let kept = match (Url::parse(url), prompt.fingerprint) {
-                    (Ok(parsed), Some(fp)) => self.certs.allow(prompt.view.0, &parsed, fp),
+                    (Ok(parsed), Some(fp)) => {
+                        let kept = self.certs.allow_any(prompt.view.0, &parsed, fp);
+                        if self.rules.certificate_memory.secs() != Some(0) {
+                            if let Some(host) = parsed.host_str().filter(|_| kept) {
+                                self.remembered.remember(host, fp, certs::now_secs());
+                                actions.push(Action::SaveCerts);
+                            }
+                        }
+                        kept
+                    }
                     _ => false,
                 };
                 actions.extend(answer(if kept { Answer::Allow } else { Answer::Deny }));
@@ -771,23 +1022,33 @@ impl Prompts {
             .map(|r| Action::Answer(r, Answer::Deny))
             .into_iter()
             .collect();
-        if let Some(frame) = &prompt.frame {
-            let (view, frame) = (prompt.view, frame.clone());
-            actions.push(if prompt.kind == PromptKind::Screen {
-                Action::ShareAnswer {
-                    view,
-                    frame,
-                    granted: false,
-                }
-            } else {
-                Action::NotifyAnswer {
-                    view,
-                    frame,
-                    granted: false,
-                }
-            });
-        }
+        actions.extend(Self::frame_answer(prompt, false));
         actions
+    }
+
+    /// The answer to the frame that asked through the bridge, if one did.
+    fn frame_answer(prompt: &Prompt, granted: bool) -> Option<Action> {
+        let (view, frame) = (prompt.view, prompt.frame.clone()?);
+        Some(if prompt.kind == PromptKind::Screen {
+            Action::ShareAnswer {
+                view,
+                frame,
+                granted,
+            }
+        } else if is_only(&prompt.kind, Kind::ClipboardRead) {
+            Action::ClipboardAnswer {
+                view,
+                frame,
+                images: prompt.images,
+                granted,
+            }
+        } else {
+            Action::NotifyAnswer {
+                view,
+                frame,
+                granted,
+            }
+        })
     }
 
     fn remember(&mut self, prompt: &Prompt, decision: Decision) -> Vec<Action> {
@@ -817,17 +1078,24 @@ impl Prompts {
     }
 
     /// Whether a page notification from `site` in `view` may go to the
-    /// shell now: an "always" grant, or a "once" grant of this visit; 10 per
-    /// minute per site. Counts it.
+    /// shell now: an "always" grant, a "once" grant of this visit or the
+    /// person's default; 10 per minute per site. Counts it.
     pub fn notification_allowed(&mut self, view: ViewId, site: &str, now: Instant) -> bool {
-        let once = self.views.get(&view).is_some_and(|p| p.notify_once) && self.site(view) == site;
-        if !once && self.stored.decided(site, Kind::Notifications) != Some(Decision::Allow) {
+        let policy = self.views.get(&view).filter(|_| self.site(view) == site);
+        let once = policy.is_some_and(|p| p.notify_once);
+        let granted = match self.stored.decided(site, Kind::Notifications) {
+            Some(decision) => decision == Decision::Allow,
+            None => policy
+                .and_then(|p| self.settled(p.url.as_ref()?, Kind::Notifications))
+                .unwrap_or(false),
+        };
+        if !once && !granted {
             return false;
         }
         let sent = self.notified.entry(site.to_owned()).or_default();
         while sent
             .front()
-            .is_some_and(|at| now.saturating_duration_since(*at) >= Duration::from_secs(60))
+            .is_some_and(|at| now.saturating_duration_since(*at) >= MINUTE)
         {
             sent.pop_front();
         }

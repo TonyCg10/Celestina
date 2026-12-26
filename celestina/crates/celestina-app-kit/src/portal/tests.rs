@@ -28,9 +28,16 @@ struct Call {
 }
 
 /// The stand-in: records each call, answers it with the request's path, then
-/// emits `Response` with what `answers` gives, one per call.
-fn portal(server: Blocking, answers: Receiver<(u32, Vec<&'static str>)>, calls: Sender<Call>) {
+/// emits `Response` with what `answers` gives, one per call. `listening` is
+/// told once no call can be missed any more.
+fn portal(
+    server: Blocking,
+    answers: Receiver<(u32, Vec<&'static str>)>,
+    calls: Sender<Call>,
+    listening: Sender<()>,
+) {
     let incoming = MessageIterator::from(&server);
+    let _ = listening.send(());
     thread::spawn(move || {
         for message in incoming {
             let Ok(message) = message else { break };
@@ -75,6 +82,8 @@ fn portal(server: Blocking, answers: Receiver<(u32, Vec<&'static str>)>, calls: 
 struct Rig {
     chooser: Chooser,
     client: Option<UnixStream>,
+    /// Hears from the stand-in once it listens.
+    listening: Option<Receiver<()>>,
     answers: Sender<(u32, Vec<&'static str>)>,
     calls: Receiver<Call>,
     server: thread::JoinHandle<Blocking>,
@@ -85,6 +94,7 @@ fn rig() -> Rig {
     let guid = zbus::Guid::generate();
     let (answers, answered) = channel();
     let (record, calls) = channel();
+    let (listens, listening) = channel();
     let server = thread::spawn(move || {
         let server = Builder::async_io_unix_stream(to_server)
             .server(guid)
@@ -92,12 +102,13 @@ fn rig() -> Rig {
             .p2p()
             .build()
             .unwrap();
-        portal(server.clone(), answered, record);
+        portal(server.clone(), answered, record, listens);
         server
     });
     Rig {
         chooser: Chooser::default(),
         client: Some(to_client),
+        listening: Some(listening),
         answers,
         calls,
         server,
@@ -109,17 +120,22 @@ impl Rig {
     fn ask(&mut self, ask: Ask, parent: Option<&str>) -> (bool, Receiver<Vec<PathBuf>>) {
         let (post, posted) = channel();
         let stream = self.client.take();
+        let listening = self.listening.take();
         let started = self.chooser.start(
             ask,
             parent,
             move || {
                 let stream = stream.expect("one connection per rig");
-                async_io::block_on(
+                let connection = async_io::block_on(
                     zbus::connection::Builder::async_io_unix_stream(stream)
                         .p2p()
                         .method_timeout(PATIENCE)
                         .build(),
-                )
+                );
+                // The handshake needs both ends, so the stand-in can only
+                // listen after it: the first call waits for that.
+                let _ = listening.map(|l| l.recv_timeout(PATIENCE));
+                connection
             },
             move |paths| {
                 let _ = post.send(paths);

@@ -46,6 +46,7 @@ pub const SOURCES: &[Source] = &[
     ),
     source("urlhaus", "https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-agh-online.txt", true, true),
     source("phishing-filter", "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt", false, true),
+    source("easylist-spanish", "https://easylist-downloads.adblockplus.org/easylistspanish.txt", true, false),
 ];
 
 /// `!#if` tokens uBO sets on desktop Chromium; every other one is false.
@@ -167,6 +168,11 @@ fn holds(condition: &str) -> bool {
             }
         })
     })
+}
+
+/// Whether a rule the person typed would be kept, whole, as a rule.
+pub fn keeps(rule: &str) -> bool {
+    prepare(rule.as_bytes(), 0).is_ok_and(|kept| kept == [rule.trim()])
 }
 
 /// Whether Berilo keeps a rule (5.7).

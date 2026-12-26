@@ -71,6 +71,9 @@ fn download_row(row: &Row, cx: &ViewCx<'_>) -> View {
         (DownloadState::Running, _) => (copy::dl_progress(row.received, row.total), Role::TextLo),
         (DownloadState::Cancelled, _) => (copy::DL_CANCELLED.to_owned(), Role::TextLo),
         (DownloadState::Failed, _) => (copy::DL_FAILED.to_owned(), Role::Danger),
+        (DownloadState::Done(_), _) if row.dangerous => {
+            (copy::DL_DANGEROUS.to_owned(), Role::Danger)
+        }
         (DownloadState::Done(_), Some(Class::Executable)) => {
             (copy::DL_EXECUTABLE.to_owned(), Role::Warning)
         }

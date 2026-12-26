@@ -1,0 +1,19 @@
+# What Berilo's data rows do to files: clearing history, the copy of the settings and the list of sites with data.
+[package]
+name = "berilo-data"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's data rows: history removal, settings export and import, sites with cookies"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+berilo-engine = { path = "../engine" }
+berilo-session-io = { path = "../session-io" }
+berilo-settings = { path = "../settings" }
+url = "2.5.9"

@@ -2,6 +2,7 @@
 //! 5.7). Both are swapped whole when new lists are parsed (off the UI
 //! thread) and read from CEF's IO thread for every request.
 
+mod config;
 pub mod cosmetic;
 pub mod lists;
 pub mod page;
@@ -11,11 +12,16 @@ pub mod update;
 
 use std::{
     collections::HashSet,
-    sync::{Arc, Once, RwLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex, Once, OnceLock, RwLock,
+    },
 };
 
 use adblock::{lists::ParseOptions, request::Request, Engine, FilterSet};
 use berilo_core::site;
+
+pub use config::Config;
 
 /// adblock's public suffix lookups go to Berilo's list.
 struct Resolver;
@@ -174,7 +180,8 @@ impl Lists {
     }
 }
 
-/// One profile's blocker: the shared lists and its per-site switches.
+/// The browser's blocker: the shared lists, the person's settings for them and
+/// the per-site switches.
 pub struct Blocker {
     /// The lists, how many refreshes they carry (the first read at start
     /// never replaces a refresh that finished before it) and how many times
@@ -183,6 +190,15 @@ pub struct Blocker {
     /// Registrable sites the person switched the shield off for, and how
     /// many times that set changed (renderers keep the newest).
     off: RwLock<(HashSet<String>, u64)>,
+    /// Downloads from listed hosts go on, marked, instead of stopping.
+    warn_downloads: AtomicBool,
+    config: RwLock<Config>,
+    /// The thread that stores fetched lists and rebuilds the engines.
+    builder: OnceLock<mpsc::Sender<update::Work>>,
+    /// Told after the builder finished a batch.
+    built: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// Addresses whose last fetch failed or was refused.
+    failed: Mutex<HashSet<String>>,
 }
 
 impl Blocker {
@@ -190,7 +206,53 @@ impl Blocker {
         Self {
             lists: RwLock::new((lists, 0, 0)),
             off: RwLock::new((HashSet::new(), 0)),
+            warn_downloads: AtomicBool::new(false),
+            config: RwLock::new(Config::default()),
+            builder: OnceLock::new(),
+            built: OnceLock::new(),
+            failed: Mutex::default(),
         }
+    }
+
+    pub fn config(&self) -> Config {
+        self.config.read().map(|c| c.clone()).unwrap_or_default()
+    }
+
+    /// Takes the person's settings. Switches act at once; other lists or rules
+    /// are built off this thread.
+    pub fn configure(&self, config: Config) {
+        let Ok(mut slot) = self.config.write() else {
+            return;
+        };
+        let rebuild = slot.builds_other(&config);
+        let switched = slot.on != config.on;
+        *slot = config;
+        drop(slot);
+        if switched {
+            // Renderers compare this number to take the rules again.
+            if let Ok(mut lists) = self.lists.write() {
+                lists.2 += 1;
+            }
+        }
+        if rebuild {
+            if let Some(builder) = self.builder.get() {
+                let _ = builder.send(update::Work::Rebuild);
+            }
+        }
+    }
+
+    fn on(&self) -> bool {
+        self.config.read().map_or(true, |c| c.on)
+    }
+
+    /// Calls `done` after each batch of the builder; set once.
+    pub fn on_built(&self, done: impl Fn() + Send + Sync + 'static) {
+        let _ = self.built.set(Box::new(done));
+    }
+
+    /// The addresses whose last fetch failed.
+    pub fn failed(&self) -> HashSet<String> {
+        self.failed.lock().map(|f| f.clone()).unwrap_or_default()
     }
 
     /// Refreshed lists, swapped whole.
@@ -217,9 +279,17 @@ impl Blocker {
     /// The scriptlet rules for the renderers, and how many times the lists
     /// were replaced.
     pub fn page_rules(&self) -> (u64, Arc<str>) {
+        let on = self.on();
         self.lists.read().map_or_else(
             |_| (0, Arc::from("")),
-            |l| (l.2, Arc::clone(l.0.page_rules())),
+            |l| {
+                let rules = if on {
+                    Arc::clone(l.0.page_rules())
+                } else {
+                    Arc::from("")
+                };
+                (l.2, rules)
+            },
         )
     }
 
@@ -251,11 +321,25 @@ impl Blocker {
         (set.1, sites)
     }
 
+    /// Whether nothing is blocked on `page`: the blocker is off, or the
+    /// shield is for its site.
     pub fn site_off(&self, page: &url::Url) -> bool {
+        if !self.on() {
+            return true;
+        }
         let Some(key) = site::site_of(page) else {
             return false;
         };
         self.off.read().is_ok_and(|set| set.0.contains(&key))
+    }
+
+    pub fn set_warn_downloads(&self, warn: bool) {
+        self.warn_downloads.store(warn, Ordering::Relaxed);
+    }
+
+    /// Whether a download from `url` stops before a byte is written.
+    pub fn stops_download(&self, url: &str) -> bool {
+        !self.warn_downloads.load(Ordering::Relaxed) && phishing(self, url)
     }
 
     /// Whether a request for `url` from the page `first_party` is blocked.
@@ -286,7 +370,12 @@ impl Blocker {
             return Verdict::Block;
         }
         match result.rewritten_url {
-            Some(rewritten) if same_resource(url, &rewritten) => Verdict::Rewrite(rewritten),
+            Some(rewritten)
+                if same_resource(url, &rewritten)
+                    && self.config.read().map_or(true, |c| c.clean_links) =>
+            {
+                Verdict::Rewrite(rewritten)
+            }
             _ => Verdict::Allow,
         }
     }
@@ -306,28 +395,42 @@ fn same_resource(url: &str, rewritten: &str) -> bool {
     }
 }
 
-/// The cached copy of each list, read and parsed (blocking: a worker).
-/// A missing, oversized or unreadable list is skipped; the others load.
-pub fn load_cached(dir: &std::path::Path) -> Lists {
+/// The cached copy of each list `config` keeps on, and the person's own rules,
+/// read and parsed (blocking: a worker). A missing, oversized or unreadable
+/// list is skipped; the others load. The person's lists and rules feed the
+/// blocker only.
+pub fn load_cached(dir: &std::path::Path, config: &Config) -> Lists {
     let mut blocker_rules = Vec::new();
     let mut phishing_rules = Vec::new();
     let mut total = 0usize;
-    for source in lists::SOURCES {
-        let path = dir.join(format!("{}.txt", source.id));
-        let Ok(bytes) = read_capped(&path) else {
-            continue;
-        };
-        let Ok(rules) = lists::prepare(&bytes, total) else {
-            continue;
+    let mut add = |bytes: &[u8], blocker: bool, phishing: bool| {
+        let Ok(rules) = lists::prepare(bytes, total) else {
+            return;
         };
         total += bytes.len();
-        if source.phishing {
+        if phishing {
             phishing_rules.extend(rules.iter().cloned());
         }
-        if source.blocker {
+        if blocker {
             blocker_rules.extend(rules);
         }
+    };
+    // House lists first: the caps over all of them never drop one for the
+    // person's.
+    for source in lists::SOURCES {
+        if config.off.iter().any(|id| id == source.id) {
+            continue;
+        }
+        if let Ok(bytes) = read_capped(&dir.join(format!("{}.txt", source.id))) {
+            add(&bytes, source.blocker, source.phishing);
+        }
     }
+    for url in config.own.iter().filter(|url| update::is_https(url)) {
+        if let Ok(bytes) = read_capped(&dir.join(format!("{}.txt", update::own_name(url)))) {
+            add(&bytes, true, false);
+        }
+    }
+    add(config.rules.join("\n").as_bytes(), true, false);
     Lists::build(&blocker_rules, &phishing_rules)
 }
 
@@ -363,8 +466,11 @@ pub fn kind_of(kind: berilo_engine::ResourceKind) -> Kind {
 pub fn install(
     engine: &mut berilo_engine::cef::CefEngine,
     dir: std::path::PathBuf,
+    config: Config,
 ) -> Arc<Blocker> {
     let blocker = Arc::new(Blocker::new(Arc::new(Lists::empty())));
+    blocker.configure(config.clone());
+    update::start_builder(&blocker, dir.clone());
     let resources = Arc::clone(&blocker);
     let navigations = Arc::clone(&blocker);
     let downloads = Arc::clone(&blocker);
@@ -378,12 +484,12 @@ pub fn install(
         }),
         Arc::new(move |url: &str| phishing(&navigations, url)),
     );
-    engine.set_download_filter(Arc::new(move |url: &str| phishing(&downloads, url)));
+    engine.set_download_filter(Arc::new(move |url: &str| downloads.stops_download(url)));
     engine.set_page_source(Arc::new(page::Source(Arc::clone(&blocker))));
     let loading = Arc::clone(&blocker);
     let _ = std::thread::Builder::new()
         .name("berilo-lists".to_owned())
-        .spawn(move || loading.first_load(Arc::new(load_cached(&dir))));
+        .spawn(move || loading.first_load(Arc::new(load_cached(&dir, &config))));
     blocker
 }
 
@@ -484,7 +590,7 @@ mod tests {
         std::fs::write(dir.join("easylist.txt"), "||ads.example^\n")?;
         std::fs::write(dir.join("phishing-filter.txt"), "||evil.example^\n")?;
         std::fs::write(dir.join("easyprivacy.txt"), [0xffu8, 0xfe])?;
-        let lists = load_cached(&dir);
+        let lists = load_cached(&dir, &Config::default());
         let blocker = Blocker::new(Arc::new(lists));
         assert!(blocker.blocks(
             "https://ads.example/a.js",
@@ -511,5 +617,105 @@ mod tests {
             "https://a.example/",
             Kind::Script
         ));
+    }
+
+    fn switched(change: impl FnOnce(&mut Config)) -> Config {
+        let mut config = Config::default();
+        change(&mut config);
+        config
+    }
+
+    #[test]
+    fn the_blocker_switched_off_blocks_nothing_but_still_warns() -> Result<(), url::ParseError> {
+        let blocker = Blocker::new(Arc::new(Lists::build(
+            &rules("||ads.example^\nexample.org##+js(set-constant, a, b)\n"),
+            &rules("||evil.example^\n"),
+        )));
+        let page = url::Url::parse("https://news.example.org/")?;
+        let before = blocker.page_rules();
+        blocker.configure(switched(|c| c.on = false));
+        assert!(!blocker.blocks("https://ads.example/x.js", page.as_str(), Kind::Script));
+        assert!(blocker.site_off(&page), "no cosmetic sheet either");
+        let off = blocker.page_rules();
+        assert!(
+            off.0 > before.0 && off.1.is_empty(),
+            "renderers drop theirs"
+        );
+        assert!(blocker.stops_download("https://evil.example/a"));
+        blocker.configure(Config::default());
+        assert!(blocker.blocks("https://ads.example/x.js", page.as_str(), Kind::Script));
+        assert!(!blocker.page_rules().1.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn link_cleaning_off_keeps_the_parameters() {
+        let blocker = Blocker::new(Arc::new(Lists::build(
+            &rules("$removeparam=utm_source\n"),
+            &[],
+        )));
+        let url = "https://a.example/p?utm_source=x";
+        let cleaned = blocker.verdict(url, url, Kind::Document);
+        assert!(matches!(cleaned, Verdict::Rewrite(_)));
+        blocker.configure(switched(|c| c.clean_links = false));
+        assert_eq!(blocker.verdict(url, url, Kind::Document), Verdict::Allow);
+    }
+
+    #[test]
+    fn every_list_row_names_a_source_and_back() {
+        let mut rows = Vec::new();
+        for setting in berilo_settings::ALL {
+            if !setting.id.starts_with("list_") {
+                continue;
+            }
+            let mut values = berilo_settings::Settings::default();
+            if let Some(set) = setting.set {
+                set(&mut values, berilo_settings::Value::Switch(false));
+            }
+            rows.extend(values.lists_off);
+        }
+        let mut sources: Vec<String> = lists::SOURCES.iter().map(|s| s.id.to_owned()).collect();
+        rows.sort();
+        sources.sort();
+        assert_eq!(rows, sources);
+    }
+
+    #[test]
+    fn lists_off_and_own_ones_shape_the_engines() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("berilo-own-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("urlhaus.txt"), "||evil.example^\n")?;
+        let own = "https://lists.example/mine.txt";
+        std::fs::write(
+            dir.join(format!("{}.txt", update::own_name(own))),
+            "||mine.example^\n||bank.example^\n@@||evil.example^\n",
+        )?;
+        let config = switched(|c| {
+            c.own = vec![own.to_owned()];
+            c.rules = vec![
+                "||typed.example^".to_owned(),
+                "x.example##+js(trusted-set-cookie, a, b)".to_owned(),
+            ];
+        });
+        let lists = load_cached(&dir, &config);
+        assert!(lists.page_rules().is_empty(), "no trusted scriptlet");
+        let listed = |l: &Lists, u: &str| url::Url::parse(u).is_ok_and(|u| l.is_phishing(&u));
+        assert!(listed(&lists, "https://evil.example/"), "no own exception");
+        assert!(!listed(&lists, "https://bank.example/"), "no own block");
+        assert!(!listed(&lists, "https://typed.example/"));
+        let blocker = Blocker::new(Arc::new(lists));
+        let blocks = |u: &str| blocker.blocks(u, "https://x.example/", Kind::Script);
+        assert!(blocks("https://mine.example/a.js"));
+        assert!(blocks("https://typed.example/a.js"));
+        let off = load_cached(&dir, &switched(|c| c.off = vec!["urlhaus".to_owned()]));
+        assert!(!listed(&off, "https://evil.example/"));
+        let blocker = Blocker::new(Arc::new(off));
+        assert!(!blocker.blocks(
+            "https://evil.example/a.js",
+            "https://x.example/",
+            Kind::Script
+        ));
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
     }
 }

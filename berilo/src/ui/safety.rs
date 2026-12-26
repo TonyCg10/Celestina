@@ -2,7 +2,7 @@
 //! the tab in front shows, the shield menu, the downloads panel, the marks on
 //! tabs, and how a click on them becomes an effect.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use berilo_core::TabId;
 use berilo_engine::DownloadId;
@@ -123,6 +123,8 @@ pub struct Safety {
     /// Tabs sharing the screen, and whether the shown one does.
     pub(crate) sharing: HashSet<TabId>,
     pub(crate) share_active: bool,
+    /// Tabs that record now; true with the camera.
+    pub(crate) recording: HashMap<TabId, bool>,
 }
 
 impl Safety {
@@ -136,6 +138,7 @@ impl Safety {
             shield: None,
             sharing: HashSet::new(),
             share_active: false,
+            recording: HashMap::new(),
             waiting: HashSet::new(),
             cert_exception: false,
             password: SecretInput::new(k_password()),
@@ -249,8 +252,24 @@ impl Ui {
         changed
     }
 
-    pub fn is_sharing(&self, tab: TabId) -> bool {
-        self.safety.sharing.contains(&tab)
+    pub fn set_recording(&mut self, tabs: HashMap<TabId, bool>) -> bool {
+        let changed = self.safety.recording != tabs;
+        self.safety.recording = tabs;
+        changed
+    }
+
+    pub(crate) fn recording_icon(&self, tab: TabId) -> Option<&'static str> {
+        let camera = self.safety.recording.get(&tab)?;
+        Some(if *camera { "camera" } else { "mic" })
+    }
+
+    /// The mark of a tab that shares the screen or records.
+    pub(crate) fn live_icon(&self, tab: TabId) -> Option<&'static str> {
+        if self.safety.sharing.contains(&tab) {
+            Some("monitor")
+        } else {
+            self.recording_icon(tab)
+        }
     }
 
     pub fn close_panel(&mut self) {
@@ -272,6 +291,7 @@ impl Ui {
         self.safety.panel = None;
         let info = self.safety.shield.as_ref();
         let site = info.map_or_else(String::new, |i| i.site.clone());
+        let global = self.settings.values.blocker;
         let blocking = info.is_some_and(|i| !i.blocking_off);
         let dark = info.is_some_and(|i| !i.dark_off);
         let mut menu = Menu::new();
@@ -283,17 +303,30 @@ impl Ui {
             enabled: info.is_some(),
             ..item(label, icon)
         };
-        menu.push(
-            choice(copy::SHIELD_BLOCKING, "shield", blocking),
-            MenuAction::Blocking {
-                site: site.clone(),
-                off: blocking,
-            },
-        );
+        if global {
+            menu.push(
+                choice(copy::SHIELD_BLOCKING, "shield", blocking),
+                MenuAction::Blocking {
+                    site: site.clone(),
+                    off: blocking,
+                },
+            );
+        } else {
+            menu.inert(MenuItem {
+                enabled: false,
+                ..item(copy::SHIELD_BLOCKING_OFF, "shield")
+            });
+        }
         menu.push(
             choice(copy::SHIELD_DARK, "moon", dark),
             MenuAction::Dark { site, off: dark },
         );
+        if let Some(weeks) = self.settings.engine_weeks {
+            menu.inert(MenuItem {
+                enabled: false,
+                ..item(&copy::engine_old(weeks), "circle-alert")
+            });
+        }
         self.dropdown(k_shield(), menu)
     }
 
@@ -331,7 +364,7 @@ impl Ui {
         if key == super::address::k_share_stop() {
             return Some(vec![Effect::StopShare]);
         }
-        if let Some(click) = super::vault::VaultClick::from_key(key) {
+        if let Some(click) = super::vault::click_of(key) {
             if click == super::vault::VaultClick::Toggle {
                 self.toggle_panel(Panel::Vault);
             }

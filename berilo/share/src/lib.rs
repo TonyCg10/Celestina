@@ -19,7 +19,7 @@ use url::Url;
 /// Real input to the view must be this recent.
 pub const GESTURE_WINDOW: Duration = Duration::from_secs(5);
 /// Refusals in one visit after which requests are rejected unasked.
-pub const MAX_REFUSALS: u8 = 2;
+pub const MAX_REFUSALS: u32 = 2;
 
 /// What the page's request knows of the tab, from the window.
 #[derive(Clone, Debug)]
@@ -50,13 +50,17 @@ pub enum Out {
 struct ViewShare {
     /// The frame whose request waits on the sheet or the portal.
     pending: Option<String>,
-    refusals: u8,
+    refusals: u32,
     /// The frame receiving frames.
     live: Option<String>,
 }
 
 #[derive(Debug, Default)]
 pub struct Shares {
+    /// The person's settings: reject every request, and reject after this
+    /// many refusals if that is fewer than [`MAX_REFUSALS`].
+    blocked: bool,
+    silence_after: Option<u32>,
     views: HashMap<ViewId, ViewShare>,
 }
 
@@ -65,12 +69,24 @@ fn frame_site(url: &str) -> Option<String> {
 }
 
 impl Shares {
+    /// A share already running goes on until it ends.
+    pub fn set_rules(&mut self, blocked: bool, silence_after: Option<u32>) {
+        self.blocked = blocked;
+        self.silence_after = silence_after;
+    }
+
     /// The page asked (`display-media`).
     pub fn request(&mut self, view: ViewId, frame: &FrameRef, tab: &Tab, now: Instant) -> Vec<Out> {
         let reject = vec![Out::Reject {
             view,
             frame: frame.id.clone(),
         }];
+        if self.blocked {
+            return reject;
+        }
+        let refusals = self
+            .silence_after
+            .map_or(MAX_REFUSALS, |n| n.min(MAX_REFUSALS));
         let state = self.views.entry(view).or_default();
         let gesture = tab
             .input_at
@@ -88,7 +104,7 @@ impl Shares {
         {
             return reject;
         }
-        if state.refusals >= MAX_REFUSALS {
+        if state.refusals >= refusals {
             return reject;
         }
         let Some(site) = top_site else { return reject };
@@ -276,6 +292,37 @@ mod tests {
         assert!(!asked(&mut s, now));
         s.committed(V);
         assert!(asked(&mut s, now), "a new visit asks again");
+    }
+
+    #[test]
+    fn blocked_rejects_before_any_sheet_or_portal() {
+        let mut s = Shares::default();
+        let now = Instant::now();
+        s.set_rules(true, None);
+        assert_eq!(
+            s.request(V, &main_frame(), &tab(now), now),
+            vec![Out::Reject {
+                view: V,
+                frame: "m".into()
+            }]
+        );
+        assert_eq!(s.started(V, true), vec![], "nothing waits on a portal");
+        s.set_rules(false, None);
+        assert!(asked(&mut s, now));
+    }
+
+    #[test]
+    fn the_setting_can_only_silence_sooner() {
+        let now = Instant::now();
+        for (setting, sheets) in [(Some(1), 1), (Some(3), 2), (None, 2)] {
+            let mut s = Shares::default();
+            s.set_rules(false, setting);
+            for _ in 0..sheets {
+                assert!(asked(&mut s, now));
+                s.answered(V, "m", false);
+            }
+            assert!(!asked(&mut s, now), "{setting:?}");
+        }
     }
 
     #[test]

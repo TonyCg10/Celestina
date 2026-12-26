@@ -1,6 +1,6 @@
 # Berilo status
 
-- **Updated:** 2026-12-24
+- **Updated:** 2026-12-26
 - **Implementation:** `BER-1` (plan chunks 1–22) on branch `unit/suite/BER-1`;
   evidence [2026-12-20-ber-1.md](../docs/evidence/2026-12-20-ber-1.md).
 - **Author validation:** none yet; nobody has run Berilo. Rows `VAL-BER-1-*` in
@@ -25,5 +25,9 @@
   the home button and Alt+Home take the active tab there (BER-6). Ajustes can
   turn its sites off per profile; notices sit at the lower right and close on
   a press (BER-7).
+- Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
+  registry and the file, `berilo-settings-ui` draws the page from it, and each
+  consumer reads its values there. The eight cases no setting reaches are in
+  section 11 of the threat model.
 - `python3 scripts/session-checks.py berilo` runs the CEF and vault security
   harnesses (`berilo/scripts/security-harness.sh`).

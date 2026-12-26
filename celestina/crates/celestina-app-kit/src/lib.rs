@@ -42,3 +42,6 @@ pub mod topbar;
 pub mod video;
 pub mod window;
 pub mod worker;
+
+/// The border widths, for the contract crate.
+pub use celestina_tokens::border;

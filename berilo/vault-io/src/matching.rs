@@ -4,6 +4,8 @@
 
 use url::{Host, Url};
 
+use berilo_settings::VaultMatch;
+
 use super::rbw::Item;
 
 /// What two URLs must share for an item to be offered.
@@ -11,10 +13,17 @@ use super::rbw::Item;
 pub struct Key {
     host: String,
     port: Option<u16>,
+    matching: VaultMatch,
 }
 
 /// The key of an `http:` or `https:` URL; `None` for anything else.
 pub fn key(url: &Url) -> Option<Key> {
+    key_by(url, VaultMatch::Domain)
+}
+
+/// The key under the person's rule: a name's registrable domain, or the
+/// whole host.
+pub fn key_by(url: &Url, matching: VaultMatch) -> Option<Key> {
     if !matches!(url.scheme(), "http" | "https") {
         return None;
     }
@@ -24,8 +33,13 @@ pub fn key(url: &Url) -> Option<Key> {
             if !name.is_ascii() {
                 return None;
             }
-            let (start, end) = berilo_core::site::registrable_span(&name);
-            name[start..end].to_owned()
+            match matching {
+                VaultMatch::Domain => {
+                    let (start, end) = berilo_core::site::registrable_span(&name);
+                    name[start..end].to_owned()
+                }
+                VaultMatch::Host => name,
+            }
         }
         Host::Ipv4(ip) => ip.to_string(),
         Host::Ipv6(ip) => format!("[{ip}]"),
@@ -33,6 +47,7 @@ pub fn key(url: &Url) -> Option<Key> {
     Some(Key {
         host,
         port: url.port(),
+        matching,
     })
 }
 
@@ -51,18 +66,23 @@ pub fn item_url(uri: &str) -> Option<Url> {
     matches!(url.scheme(), "http" | "https").then_some(url)
 }
 
-/// Whether `item` has a URI of the frame's site.
+/// Whether `item` has a URI of the frame's site, by the frame key's rule.
 pub fn offered(item: &Item, frame: &Key) -> bool {
     item.uris
         .iter()
         .filter_map(|u| item_url(u))
-        .filter_map(|u| key(&u))
+        .filter_map(|u| key_by(&u, frame.matching))
         .any(|k| &k == frame)
 }
 
 /// The items to offer for a frame, in the vault's order.
 pub fn for_frame<'a>(items: &'a [Item], frame: &Url) -> Vec<&'a Item> {
-    let Some(frame) = key(frame) else {
+    for_frame_by(items, frame, VaultMatch::Domain)
+}
+
+/// The same under the person's rule.
+pub fn for_frame_by<'a>(items: &'a [Item], frame: &Url, matching: VaultMatch) -> Vec<&'a Item> {
+    let Some(frame) = key_by(frame, matching) else {
         return Vec::new();
     };
     items.iter().filter(|item| offered(item, &frame)).collect()
@@ -175,6 +195,30 @@ mod tests {
             &url("https://example.com:8443/")
         )
         .is_empty());
+    }
+
+    #[test]
+    fn the_exact_host_rule_offers_no_sibling_host() {
+        let bank = [item(&["https://www.banco.example/login"])];
+        let offered = |matching, at: &str| !for_frame_by(&bank, &url(at), matching).is_empty();
+        assert!(offered(
+            VaultMatch::Domain,
+            "https://clientes.banco.example/"
+        ));
+        for at in ["https://clientes.banco.example/", "https://banco.example/"] {
+            assert!(!offered(VaultMatch::Host, at), "{at}");
+        }
+        assert!(offered(VaultMatch::Host, "https://www.banco.example/x"));
+        assert!(!offered(
+            VaultMatch::Host,
+            "https://www.banco.example:8443/"
+        ));
+        let router = [item(&["http://192.168.1.1:8080"])];
+        for matching in [VaultMatch::Domain, VaultMatch::Host] {
+            let rows = |at: &str| for_frame_by(&router, &url(at), matching).len();
+            assert_eq!(rows("http://192.168.1.1:8080/x"), 1);
+            assert_eq!(rows("http://192.168.1.1/"), 0);
+        }
     }
 
     #[test]

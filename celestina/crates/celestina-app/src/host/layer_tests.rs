@@ -243,7 +243,7 @@ fn a_layer_is_built_from_layer_view() {
 #[test]
 fn a_named_layer_goes_on_its_output_and_an_unknown_one_where_the_compositor_says() {
     let (mut host, _) = host(true);
-    host.outputs.push((OutputId(7), "DP-1".to_owned()));
+    host.outputs.push((OutputId(7), "DP-1".to_owned(), 60_000));
     let mut rt = Runtime::default();
     for name in ["DP-1", "HDMI-A-9"] {
         ask(&mut host, &mut rt, |cx| {

@@ -5,6 +5,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::store::{read_bounded, write_atomic, StoreError};
 use crate::tab::{clamp_title, is_restorable_url, MAX_TITLE_BYTES, MAX_URL_BYTES};
@@ -17,6 +18,14 @@ pub const RETENTION_DAYS: u64 = 90;
 pub const MAX_LINE_BYTES: usize = 2 * (MAX_URL_BYTES + MAX_TITLE_BYTES) + 128;
 
 const DAY_SECONDS: u64 = 86_400;
+
+/// The visit writer, a compaction and a removal never interleave.
+static LOCK: Mutex<()> = Mutex::new(());
+
+fn lock() -> MutexGuard<'static, ()> {
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum HistoryError {
@@ -52,6 +61,13 @@ impl Entry {
     }
 }
 
+/// What a removal took and what it left, by address.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Forgotten {
+    pub removed: Vec<String>,
+    pub left: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct History {
     entries: Vec<Entry>,
@@ -65,6 +81,13 @@ impl History {
     /// Reads and compacts the file; rewrites it atomically when compaction
     /// changed anything. A missing file is an empty history.
     pub fn load(path: &Path, now: u64) -> Result<History, HistoryError> {
+        Self::load_keeping(path, now, Some(RETENTION_DAYS))
+    }
+
+    /// [`History::load`] with the person's retention: `Some(0)` keeps
+    /// nothing, `None` drops nothing for its age.
+    pub fn load_keeping(path: &Path, now: u64, days: Option<u64>) -> Result<History, HistoryError> {
+        let _one = lock();
         let bytes = match read_bounded(path, MAX_HISTORY_BYTES) {
             Ok(bytes) => bytes,
             Err(StoreError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
@@ -75,7 +98,7 @@ impl History {
         let mut rows = 0usize;
         let mut history = History::default();
         let mut index: HashMap<String, usize> = HashMap::new();
-        let cutoff = now.saturating_sub(RETENTION_DAYS * DAY_SECONDS);
+        let cutoff = days.map_or(0, |days| now.saturating_sub(days * DAY_SECONDS));
         for line in bytes.split(|&b| b == b'\n') {
             if line.is_empty() {
                 continue;
@@ -84,7 +107,7 @@ impl History {
             let Some(entry) = parse_line(line) else {
                 continue;
             };
-            if entry.time < cutoff {
+            if entry.time < cutoff || days == Some(0) {
                 continue;
             }
             history.merge(entry, &mut index);
@@ -121,6 +144,7 @@ impl History {
             title,
             ..entry.clone()
         });
+        let _one = lock();
         let append = |source| HistoryError::Append {
             path: path.to_path_buf(),
             source,
@@ -140,6 +164,37 @@ impl History {
             .open(path)
             .and_then(|mut f| f.write_all(line.as_bytes()))
             .map_err(append)
+    }
+
+    /// Removes from the file every line visited at `since` or later, and
+    /// answers the addresses removed and those left. Older lines of a
+    /// removed address stay. Blocks.
+    pub fn forget_since(path: &Path, since: u64) -> Result<Forgotten, HistoryError> {
+        let _one = lock();
+        let bytes = match read_bounded(path, MAX_HISTORY_BYTES) {
+            Ok(bytes) => bytes,
+            Err(StoreError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Forgotten::default());
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let mut out = Forgotten::default();
+        let mut left = History::default();
+        for entry in bytes.split(|&b| b == b'\n').filter_map(parse_line) {
+            if entry.time >= since {
+                out.removed.push(entry.url);
+            } else {
+                out.left.push(entry.url.clone());
+                left.entries.push(entry);
+            }
+        }
+        left.compact_into(path)?;
+        Ok(out)
+    }
+
+    /// The in-memory half of a shorter retention.
+    pub fn retain_since(&mut self, cutoff: u64) {
+        self.entries.retain(|e| e.time >= cutoff);
     }
 
     /// Writes the in-memory history, oldest first, replacing the file atomically.
@@ -338,6 +393,51 @@ mod tests {
             .collect();
         assert_eq!(urls, ["https://b.example/", "https://rust-lang.example/"]);
         assert_eq!(history.matches("rust", 1).len(), 1);
+    }
+
+    #[test]
+    fn retention_keeps_what_the_person_chose() {
+        let dir = Dir::new("keep");
+        let path = dir.0.join("historial.tsv");
+        let old = Entry::new(NOW - 100 * DAY_SECONDS, "https://old.example/", "Old");
+        let new = Entry::new(NOW - 10 * DAY_SECONDS, "https://new.example/", "New");
+        let write = || {
+            let _ = fs::remove_file(&path);
+            History::append(&path, &old).expect("append");
+            History::append(&path, &new).expect("append");
+        };
+        let left = |days| {
+            write();
+            let history = History::load_keeping(&path, NOW, days).expect("load");
+            let on_disk = fs::read_to_string(&path).expect("read").lines().count();
+            assert_eq!(history.entries().len(), on_disk);
+            on_disk
+        };
+        assert_eq!(left(None), 2);
+        assert_eq!(left(Some(365)), 2);
+        assert_eq!(left(Some(30)), 1);
+        assert_eq!(left(Some(0)), 0);
+    }
+
+    #[test]
+    fn forgetting_a_range_keeps_older_lines() {
+        let dir = Dir::new("forget");
+        let path = dir.0.join("historial.tsv");
+        for (t, url) in [
+            (NOW - 9000, "https://a.example/"),
+            (NOW - 10, "https://a.example/"),
+            (NOW - 5, "https://b.example/"),
+        ] {
+            History::append(&path, &Entry::new(t, url, "T")).expect("append");
+        }
+        let gone = History::forget_since(&path, NOW - 3600).expect("forget");
+        assert_eq!(gone.removed, ["https://a.example/", "https://b.example/"]);
+        assert_eq!(gone.left, ["https://a.example/"]);
+        let history = History::load(&path, NOW).expect("load");
+        assert_eq!(history.entries().len(), 1);
+        assert_eq!(history.entries()[0].time, NOW - 9000);
+        History::forget_since(&path, 0).expect("forget all");
+        assert_eq!(fs::read_to_string(&path).expect("read"), "");
     }
 
     #[test]

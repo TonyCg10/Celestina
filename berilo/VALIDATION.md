@@ -522,6 +522,106 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-10](../docs/evidence/2026-12-25-ber-10.md)
 
+### VAL-BER-11-1 — Settings page
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** open Settings; walk the fourteen sections; search for a word of a row, with and without its accents; change the side of the bar, the density and the page zoom in Appearance.
+- **Pass condition:** every row shows in its section and in the search; each change shows at once in every open window; the counter of lowered protections is right and its button restores them.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
+### VAL-BER-11-2 — Asking before lowering
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** in Privacy set secure DNS off, with the mouse and then with the keyboard; cancel once, accept once; close and start Berilo.
+- **Pass condition:** nothing changes before the answer; Enter never accepts; the accepted value is there after the restart and the row says what it exposes.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
+### VAL-BER-11-3 — Tabs and downloads
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** set sleeping tabs to the shortest time and leave a tab with a half-written form and another without; choose another downloads folder and save a file.
+- **Pass condition:** the plain tab sleeps, the one with the form does not; the file is in the chosen folder.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
+### VAL-BER-11-4 — Site permissions
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** allow the clipboard once on a site that reads it; join a call with camera and microphone; then remove the site's row in Permissions.
+- **Pass condition:** one read only for the first; the tab, the rail and the address bar say what is recording and stop when it ends; the removed site asks again.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
+### VAL-BER-11-5 — Certificates
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** open a device of the local network with its own certificate, with the setting on local and memory on a week; restart; put memory back to the tab.
+- **Pass condition:** the bar stays red, the second start does not ask, the vault does not fill there, and after the last change it asks again.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
+### VAL-BER-11-6 — Blocker
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** turn the blocker off and on; add an own list and an own rule; press the button that updates the lists.
+- **Pass condition:** ads come and go on reload; the shield says it is off; the own rule blocks; the row says when the lists were updated.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
+### VAL-BER-11-7 — History, site data and copies
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** clear the last hour; clear one site; export the settings, change several, import the copy; reset to factory.
+- **Pass condition:** only what was asked goes; the import names what it lowers and every address it brings before it applies; the reset keeps permissions and site data.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
+### VAL-BER-11-8 — Clearing at exit
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** set clearing at exit, sign in to a site, close Berilo and start it.
+- **Pass condition:** the site asks to sign in again; tabs, spaces, bookmarks and the vault's account stay.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
+### VAL-BER-11-9 — Vault
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** with the real vault: lock on sleep off and on around a suspend; a copy cleared after 10 seconds; confirm at every fill; name another server and then the old one.
+- **Pass condition:** each does what its row says; naming another server locks the vault and nothing else happens until the account is disconnected; the old name opens it again.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
+### VAL-BER-11-10 — Keyboard shortcuts
+
+- **Status:** pending
+- **Related implementation:** BER-11
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** record new keys for the new tab; try Ctrl+V, a plain letter and keys another action has; press Escape while recording; reset the row.
+- **Pass condition:** the new keys work in every window and in every label; the refused ones say why; Escape cancels; the factory keys come back.
+- **Result:** not run
+- **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
+
 ## Closed results
 
 None yet.

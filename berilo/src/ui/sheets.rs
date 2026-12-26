@@ -53,11 +53,15 @@ pub struct PageRect {
 
 pub fn page_rect(ui: &Ui, size: (f32, f32)) -> PageRect {
     let inset = window::page_inset(ui);
-    let x = ui.sidebar_width() + inset;
+    let x = if ui.right() {
+        inset
+    } else {
+        ui.sidebar_width() + inset
+    };
     PageRect {
         x,
         y: inset,
-        w: (size.0 - x - inset).max(0.0),
+        w: (size.0 - ui.sidebar_width() - 2.0 * inset).max(0.0),
         h: (size.1 - 2.0 * inset).max(0.0),
     }
 }
@@ -135,11 +139,13 @@ fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -
         .absolute(at.0, at.1);
     match kind {
         PromptKind::Permission { kinds } => {
-            let only_notifications = kinds.as_slice() == [Kind::Notifications];
-            let (icon, title) = if only_notifications {
-                ("bell", copy::wants_notifications(&sheet.site))
-            } else {
-                ("camera", copy::wants_to_use(&sheet.site))
+            // A kind asked alone is named in the title; devices have rows.
+            let (icon, title, named) = match kinds.as_slice() {
+                [Kind::Notifications] => ("bell", copy::wants_notifications(&sheet.site), true),
+                [Kind::ClipboardRead] => {
+                    ("clipboard-paste", copy::wants_clipboard(&sheet.site), true)
+                }
+                _ => ("camera", copy::wants_to_use(&sheet.site), false),
             };
             card = card.child(
                 centred(view::row(Key::named("sheet-head")))
@@ -154,7 +160,7 @@ fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -
                         inner - 30.0,
                     )),
             );
-            if !only_notifications {
+            if !named {
                 for row in kinds.iter().filter_map(|k| kind_row(*k, cx)) {
                     card = card.child(row);
                 }
@@ -576,15 +582,24 @@ fn interstitial(
                 copy::CERT_CONTINUE_NOTE,
             )
         }
-        PromptKind::Phishing { .. } => (
+        PromptKind::Phishing { .. } | PromptKind::PhishingBlocked { .. } => (
             copy::PHISHING_TITLE,
             copy::phishing_body(&sheet.site),
             Vec::new(),
-            true,
+            matches!(kind, PromptKind::Phishing { .. }),
             copy::PHISHING_NOTE,
+        ),
+        PromptKind::Insecure { may_continue, .. } => (
+            copy::INSECURE_TITLE,
+            copy::insecure_body(&sheet.site),
+            Vec::new(),
+            *may_continue,
+            copy::INSECURE_NOTE,
         ),
         _ => return view::row(Key::named("sheet-none")),
     };
+    // Nothing to tell and nothing to press: no "Details".
+    let has_details = may_continue || !details.is_empty();
     let mut column = view::col(Key::named("sheet-column"))
         .width(width)
         .gap(14.0)
@@ -616,16 +631,17 @@ fn interstitial(
     } else {
         "chevron-right"
     };
-    column = column.child(
-        centred(view::row(Key::named("sheet-buttons")))
-            .gap(8.0)
-            .child(push(
-                sheet,
-                SheetButton::Deny,
-                copy::CERT_BACK,
-                ButtonKind::Main,
-                cx,
-            ))
+    let mut buttons = centred(view::row(Key::named("sheet-buttons")))
+        .gap(8.0)
+        .child(push(
+            sheet,
+            SheetButton::Deny,
+            copy::CERT_BACK,
+            ButtonKind::Main,
+            cx,
+        ));
+    if has_details {
+        buttons = buttons
             .child(push(
                 sheet,
                 SheetButton::Details,
@@ -633,9 +649,10 @@ fn interstitial(
                 ButtonKind::Cancel,
                 cx,
             ))
-            .child(glyph(Key::named("sheet-more"), more, 16.0, Role::TextFaint)),
-    );
-    if open {
+            .child(glyph(Key::named("sheet-more"), more, 16.0, Role::TextFaint));
+    }
+    column = column.child(buttons);
+    if open && has_details {
         let mut panel = view::col(Key::named("sheet-details"))
             .fill(Role::Card)
             .radius(POPOVER_RADIUS)
@@ -682,10 +699,15 @@ pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
             kind @ (PromptKind::Permission { .. }
             | PromptKind::ExternalProtocol { .. }
             | PromptKind::Screen),
-        ) => anchored(sheet, kind, anchor(ui), cx),
-        SheetKind::Prompt(PromptKind::PopupBlocked { .. }) => popup(sheet, anchor(ui), cx),
+        ) => ui.mirrored(anchored(sheet, kind, anchor(ui), cx)),
+        SheetKind::Prompt(PromptKind::PopupBlocked { .. }) => {
+            ui.mirrored(popup(sheet, anchor(ui), cx))
+        }
         SheetKind::Prompt(
-            kind @ (PromptKind::Certificate { .. } | PromptKind::Phishing { .. }),
+            kind @ (PromptKind::Certificate { .. }
+            | PromptKind::Phishing { .. }
+            | PromptKind::PhishingBlocked { .. }
+            | PromptKind::Insecure { .. }),
         ) => interstitial(ui, sheet, kind, page, cx),
         _ => top(ui, sheet, page, cx),
     })

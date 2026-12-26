@@ -11,7 +11,9 @@ members = [
     "packages",
     "prompts",
     "share",
+    "settings",
     "settings-io",
+    "settings-ui",
     "print",
     "session-io",
     "dark",
@@ -21,6 +23,7 @@ members = [
     "page",
     "vault-io",
     "guard",
+    "data",
 ]
 resolver = "2"
 
@@ -95,7 +98,9 @@ berilo-downloads = { path = "downloads" }
 berilo-packages = { path = "packages" }
 berilo-prompts = { path = "prompts" }
 berilo-share = { path = "share" }
+berilo-settings = { path = "settings" }
 berilo-settings-io = { path = "settings-io" }
+berilo-settings-ui = { path = "settings-ui" }
 berilo-print = { path = "print" }
 berilo-session-io = { path = "session-io" }
 berilo-dark = { path = "dark" }
@@ -121,6 +126,7 @@ serde_json = "1"
 url = "2.5.9"
 # The tab, space and profile model the lifecycle updates.
 berilo-core = { path = "../celestina-rs/crates/berilo-core" }
+berilo-data = { path = "data" }
 
 [dev-dependencies]
 # The control surface a view test builds its views through.

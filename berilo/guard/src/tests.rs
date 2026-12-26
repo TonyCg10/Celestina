@@ -2,7 +2,12 @@
 
 use std::time::Duration;
 
-use berilo_engine::DialogKind;
+use berilo_core::{
+    download::Class,
+    permissions::{Decision, Kind},
+};
+use berilo_engine::{DialogKind, PermissionKind};
+use berilo_settings::{Guarded, Permission};
 
 use super::*;
 
@@ -155,6 +160,8 @@ fn reserved_file_becomes_a_row_and_answers_save_to() {
         name: "f.zip".to_owned(),
         mime: String::new(),
         total: Some(10),
+        dangerous: false,
+        gesture: true,
     };
     let path = PathBuf::from("/tmp/f.zip");
     let tasks = guard.reserved(job.clone(), Some(path.clone()));
@@ -180,6 +187,8 @@ fn an_executable_row_only_shows_its_folder() {
         name: "x.sh".to_owned(),
         mime: String::new(),
         total: None,
+        dangerous: false,
+        gesture: true,
     };
     guard.reserved(job, Some(PathBuf::from("/tmp/x.sh")));
     let done = EngineEvent::Download {
@@ -191,7 +200,11 @@ fn an_executable_row_only_shows_its_folder() {
     };
     let tasks = guard.on_event(&done, now);
     assert!(matches!(tasks.as_slice(), [Task::Finish { .. }]));
-    guard.classified(Path::new("/tmp/x.sh"), Class::Executable);
+    let program = Finished {
+        class: Class::Executable,
+        pdf: false,
+    };
+    guard.classified(Path::new("/tmp/x.sh"), program);
     assert!(guard
         .download_action(DownloadId(1), downloads::Action::Open)
         .is_empty());
@@ -397,4 +410,600 @@ fn config_carries_cosmetics_unless_shield_off() -> Result<(), Box<dyn std::error
     assert_eq!(off["css"], "", "{off}");
     assert_eq!(off["procedural"], serde_json::json!([]), "{off}");
     Ok(())
+}
+
+#[test]
+fn a_dark_setting_steers_the_pages() {
+    use berilo_settings::{DarkMode, Settings};
+    let now = Instant::now();
+    let mut guard = Guard::new(now);
+    guard.loaded(Loaded::default(), now);
+    at(&mut guard, A, "https://example.com/", now);
+    let with = |dark| Settings {
+        dark,
+        ..Settings::default()
+    };
+    let off = guard.apply_settings(&with(DarkMode::Off));
+    assert!(off.contains(&Task::Cdp(A, CdpCall::EmulatedColorScheme { dark: false })));
+    let always = guard.apply_settings(&with(DarkMode::Always));
+    assert!(always.contains(&Task::Cdp(
+        A,
+        CdpCall::AutoDarkMode {
+            enabled: Some(true)
+        }
+    )));
+    let auto = guard.apply_settings(&with(DarkMode::Auto));
+    assert!(auto.contains(&Task::Cdp(A, CdpCall::AutoDarkMode { enabled: None })));
+    assert!(guard.apply_settings(&with(DarkMode::Auto)).is_empty());
+}
+
+#[test]
+fn a_listed_dark_site_can_be_taken_off_the_list() {
+    let now = Instant::now();
+    let mut guard = Guard::new(now);
+    guard.loaded(
+        Loaded {
+            dark: Some(Dark::new(true, HashSet::new())),
+            ..Loaded::default()
+        },
+        now,
+    );
+    at(&mut guard, A, "https://example.com/", now);
+    guard.set_dark_off(A, true);
+    assert_eq!(guard.dark_sites(), ["https://example.com"]);
+    let tasks = guard.set_dark_site("https://example.com", false);
+    assert!(guard.dark_sites().is_empty());
+    assert!(tasks
+        .iter()
+        .any(|t| matches!(t, Task::SaveDark { off, .. } if off.is_empty())));
+}
+
+#[test]
+fn a_middle_click_set_to_show_opens_in_front() {
+    use berilo_settings::{MiddleClick, Settings};
+    for (middle_click, behind) in [(MiddleClick::Behind, true), (MiddleClick::Show, false)] {
+        let now = Instant::now();
+        let mut guard = Guard::new(now);
+        guard.loaded(Loaded::default(), now);
+        guard.apply_settings(&Settings {
+            middle_click,
+            ..Settings::default()
+        });
+        at(&mut guard, A, "https://example.com/", now);
+        guard.input(A, now);
+        let tasks = guard.on_event(
+            &EngineEvent::Request {
+                view: A,
+                id: RequestId(9),
+                request: Request::NewWindow {
+                    url: "https://b.example/".into(),
+                    gesture: true,
+                    background: true,
+                    popup: false,
+                },
+            },
+            now,
+        );
+        assert!(
+            tasks.iter().any(|t| matches!(
+                t,
+                Task::OpenTab { background, .. } if *background == behind
+            )),
+            "{tasks:?}"
+        );
+    }
+}
+
+#[test]
+fn every_download_asks_only_when_set() -> Result<(), Box<dyn std::error::Error>> {
+    use berilo_settings::Settings;
+    for ask_downloads in [false, true] {
+        let (mut guard, now) = guard();
+        guard.apply_settings(&Settings {
+            ask_downloads,
+            ..Settings::default()
+        });
+        at(&mut guard, A, "https://example.com/", now);
+        guard.input(A, now);
+        let tasks = guard.on_event(&download(A, 1), now);
+        let reserved = tasks.iter().any(|t| matches!(t, Task::Reserve(_)));
+        assert_eq!(reserved, !ask_downloads, "{tasks:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_folder_and_print_settings_name_where_files_go() {
+    use berilo_settings::{DownloadFolder, Print, Settings};
+    let mut values = Settings::default();
+    assert_eq!(download_folder(&values, "Personal"), Default::default());
+    assert_eq!(print_folder(&values, "Personal"), None);
+    values.download_folder = DownloadFolder::Other;
+    values.download_dir = "/srv/x".into();
+    values.folder_per_profile = true;
+    values.print = Print::Save;
+    let folder = print_folder(&values, "Personal").unwrap_or_default();
+    assert_eq!(folder.chosen.as_deref(), Some(Path::new("/srv/x")));
+    assert_eq!(folder.per_profile.as_deref(), Some("Personal"));
+}
+
+#[test]
+fn a_page_without_encryption_covers_the_tab_and_names_its_own_host(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for refused in [false, true] {
+        let (mut guard, now) = guard();
+        at(&mut guard, A, "https://a.example/", now);
+        let request = EngineEvent::Request {
+            view: A,
+            id: RequestId(7),
+            request: Request::Http {
+                url: "http://plain.example/x".to_owned(),
+                refused,
+            },
+        };
+        assert!(guard.on_event(&request, now).is_empty());
+        let sheet = guard.sheet(A, now).ok_or("the interstitial")?;
+        assert_eq!(sheet.site, "plain.example");
+        assert!(sheet.blocks_page());
+        let answer = if refused { Answer::Deny } else { Answer::Allow };
+        assert_eq!(
+            guard.choose(sheet.id, Choice::Allow, now + ARM_AFTER),
+            vec![Task::Answer(RequestId(7), answer)]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn several_downloads_follow_the_setting() {
+    for (many, asks, reserves) in [
+        (ManyDownloads::Ask, true, false),
+        (ManyDownloads::Block, false, false),
+        (ManyDownloads::Allow, false, true),
+    ] {
+        let (mut guard, now) = guard();
+        guard.apply_settings(&Settings {
+            many_downloads: many,
+            ..Settings::default()
+        });
+        at(&mut guard, A, "https://a.example/", now);
+        guard.on_event(&download(A, 1), now);
+        let tasks = guard.on_event(&download(A, 2), now);
+        assert_eq!(guard.sheet(A, now).is_some(), asks, "{many:?}");
+        assert_eq!(
+            matches!(tasks.as_slice(), [Task::Reserve(_)]),
+            reserves,
+            "{many:?}"
+        );
+        assert_eq!(
+            tasks == [Task::Answer(RequestId(2), Answer::Deny)],
+            !asks && !reserves
+        );
+    }
+}
+
+fn dangerous_guard(values: &Settings) -> (Guard, Instant, Arc<Blocker>) {
+    let (mut guard, now) = guard();
+    let lists = berilo_blocker::Lists::build(&[], &["||a.example^".to_owned()]);
+    let blocker = Arc::new(Blocker::new(Arc::new(lists)));
+    guard.set_blocker(Arc::clone(&blocker));
+    guard.apply_settings(values);
+    at(&mut guard, A, "https://b.example/", now);
+    guard.input(A, now);
+    (guard, now, blocker)
+}
+
+#[test]
+fn a_file_of_a_listed_host_stops_or_arrives_marked_and_never_opens(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (mut guard, now, blocker) = dangerous_guard(&Settings::default());
+    assert!(blocker.stops_download("https://a.example/f.zip"));
+    assert_eq!(
+        guard.on_event(&download(A, 1), now),
+        vec![Task::Answer(RequestId(1), Answer::Deny)]
+    );
+    let (mut guard, now, blocker) = dangerous_guard(&Settings {
+        dangerous_files: DangerousFiles::Warn,
+        open_pdfs: true,
+        ..Settings::default()
+    });
+    assert!(!blocker.stops_download("https://a.example/f.zip"));
+    let tasks = guard.on_event(&download(A, 1), now);
+    let [Task::Reserve(job)] = tasks.as_slice() else {
+        return Err(format!("{tasks:?}").into());
+    };
+    let path = PathBuf::from("/tmp/f.pdf");
+    guard.reserved(job.clone(), Some(path.clone()));
+    let id = DownloadId(1);
+    guard
+        .downloads
+        .update(id, 1, None, DownloadState::Done(path.clone()));
+    let pdf = Finished {
+        class: Class::Document,
+        pdf: true,
+    };
+    assert!(guard.classified(&path, pdf).is_empty());
+    assert!(guard.downloads.rows[0].dangerous);
+    assert!(guard
+        .download_action(id, downloads::Action::Open)
+        .is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_finished_pdf_opens_only_when_set() -> Result<(), Box<dyn std::error::Error>> {
+    for open_pdfs in [false, true] {
+        let (mut guard, now) = guard();
+        guard.apply_settings(&Settings {
+            open_pdfs,
+            ..Settings::default()
+        });
+        at(&mut guard, A, "https://a.example/", now);
+        guard.input(A, now);
+        let tasks = guard.on_event(&download(A, 1), now);
+        let [Task::Reserve(job)] = tasks.as_slice() else {
+            return Err(format!("{tasks:?}").into());
+        };
+        let path = PathBuf::from("/tmp/f.pdf");
+        guard.reserved(job.clone(), Some(path.clone()));
+        let pdf = Finished {
+            class: Class::Document,
+            pdf: true,
+        };
+        let want = if open_pdfs {
+            vec![Task::Open(path.clone())]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(guard.classified(&path, pdf), want);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_zoom_step_starts_at_the_setting_and_is_kept_by_site() {
+    let now = Instant::now();
+    let mut guard = Guard::new(now);
+    let loaded = Loaded {
+        zoom: Some(Zooms::default()),
+        ..Loaded::default()
+    };
+    assert!(guard
+        .loaded(loaded, now)
+        .contains(&Task::Zooms(Zooms::default())));
+    guard.apply_settings(&Settings {
+        zoom: berilo_settings::Zoom::P110,
+        ..Settings::default()
+    });
+    at(&mut guard, A, "https://www.a.example/x", now);
+    let mut want = Zooms::default();
+    want.step("a.example", 110, Step::In);
+    assert_eq!(
+        guard.zoom(A, Step::In),
+        vec![Task::Zooms(want.clone()), Task::SaveZoom(want)]
+    );
+    assert_eq!(
+        guard.zoom(A, Step::Reset),
+        vec![
+            Task::Zooms(Zooms::default()),
+            Task::SaveZoom(Zooms::default())
+        ]
+    );
+    assert!(guard.zoom(A, Step::Reset).is_empty());
+    at(&mut guard, A, "about:blank", now);
+    assert!(guard.zoom(A, Step::In).is_empty());
+}
+
+fn from_frame(url: &str, main: bool, message: BridgeMessage) -> EngineEvent {
+    EngineEvent::Bridge {
+        view: A,
+        frame: FrameRef {
+            id: "f".into(),
+            url: url.into(),
+            main,
+        },
+        message,
+    }
+}
+
+/// A guard steered by `change`, on a page shown at `url` with fresh input.
+fn steered(url: &str, change: impl FnOnce(&mut Settings)) -> (Guard, Instant) {
+    let (mut guard, now) = guard();
+    let mut values = Settings::default();
+    change(&mut values);
+    guard.apply_settings(&values);
+    at(&mut guard, A, url, now);
+    guard.set_visible(&[A]);
+    guard.input(A, now);
+    (guard, now)
+}
+
+const CLIPBOARD: BridgeMessage = BridgeMessage::ClipboardRead { images: false };
+
+#[test]
+fn a_page_reads_the_clipboard_only_after_a_yes() -> Result<(), Box<dyn std::error::Error>> {
+    let page = "https://a.example/";
+    let refused = vec![clipboard_answer(A, "f".into(), None)];
+    let (mut guard, now) = steered(page, |_| {});
+    let tasks = guard.on_event(&from_frame(page, true, CLIPBOARD), now);
+    assert_eq!(tasks, refused, "blocked at first");
+
+    let ask = |s: &mut Settings| s.clipboard_read = Guarded::Ask;
+    let (mut guard, now) = steered(page, ask);
+    let other = from_frame("https://b.example/", false, CLIPBOARD);
+    assert_eq!(guard.on_event(&other, now), refused, "another site's frame");
+    let same = from_frame("https://www.a.example/x", false, CLIPBOARD);
+    assert_eq!(guard.on_event(&same, now), vec![]);
+    let sheet = guard.sheet(A, now).ok_or("no sheet")?;
+    assert_eq!(
+        guard.choose(sheet.id, Choice::Allow, now + ARM_AFTER),
+        vec![Task::ReadClipboard {
+            view: A,
+            frame: "f".into(),
+            images: false
+        }]
+    );
+    guard.set_visible(&[B]);
+    let hidden = guard.on_event(&from_frame(page, true, CLIPBOARD), now);
+    assert_eq!(hidden, refused, "a tab behind");
+
+    let plain = "http://a.example/";
+    let (mut guard, now) = steered(plain, ask);
+    let tasks = guard.on_event(&from_frame(plain, true, CLIPBOARD), now);
+    assert_eq!(tasks, refused, "a page the network can write");
+    Ok(())
+}
+
+#[test]
+fn a_blocked_share_opens_no_sheet() {
+    let page = "https://a.example/";
+    let ask = from_frame(page, true, BridgeMessage::DisplayMedia { audio: false });
+    for (screen_share, rejected) in [(ScreenShare::Block, true), (ScreenShare::Ask, false)] {
+        let (mut guard, now) = steered(page, |s| s.screen_share = screen_share);
+        let tasks = guard.on_event(&ask, now);
+        let out = matches!(
+            tasks.as_slice(),
+            [Task::Share(berilo_share::Out::Reject { .. })]
+        );
+        assert_eq!(out, rejected, "{tasks:?}");
+        assert_eq!(guard.sheet(A, now).is_none(), rejected);
+    }
+}
+
+#[test]
+fn a_page_starts_with_the_notification_default() {
+    let page = "https://a.example/";
+    for (rule, word) in [
+        (Permission::Ask, "default"),
+        (Permission::Block, "denied"),
+        (Permission::Allow, "granted"),
+    ] {
+        let (mut guard, now) = steered(page, |s| s.notifications = rule);
+        let frame = FrameRef {
+            id: "f".into(),
+            url: page.into(),
+            main: true,
+        };
+        let tasks = guard.on_event(&EngineEvent::FrameReady { view: A, frame }, now);
+        assert!(
+            matches!(&tasks[0], Task::BridgeSend { payload, .. }
+                if payload.contains(&format!("\"notify\":\"{word}\""))),
+            "{word}: {tasks:?}"
+        );
+    }
+}
+
+#[test]
+fn the_rules_survive_the_profile_files() {
+    let now = Instant::now();
+    let mut guard = Guard::new(now);
+    guard.apply_settings(&Settings {
+        camera: Permission::Block,
+        ..Settings::default()
+    });
+    guard.loaded(Loaded::default(), now);
+    at(&mut guard, A, "https://a.example/", now);
+    let camera = EngineEvent::Request {
+        view: A,
+        id: RequestId(1),
+        request: Request::Permission {
+            origin: "https://a.example".into(),
+            kinds: vec![PermissionKind::Camera],
+        },
+    };
+    assert_eq!(
+        guard.on_event(&camera, now),
+        vec![Task::Answer(RequestId(1), Answer::Deny)]
+    );
+}
+
+#[test]
+fn forgetting_a_site_writes_the_file() {
+    let now = Instant::now();
+    let mut stored = Permissions::default();
+    stored.remember("https://a.example", Kind::Camera, Decision::Allow);
+    let mut guard = Guard::new(now);
+    guard.loaded(
+        Loaded {
+            permissions: Some(stored),
+            protocols: Some(Protocols::default()),
+            ..Loaded::default()
+        },
+        now,
+    );
+    let key = guard.site_rows()[0].key();
+    assert_eq!(
+        guard.forget_site_row(Some(&key)),
+        vec![Task::SavePermissions(Permissions::default())]
+    );
+    assert_eq!(guard.site_rows(), vec![]);
+    assert_eq!(guard.forget_site_row(None).len(), 2, "both files");
+}
+
+#[test]
+fn a_recording_page_is_named_and_kept_awake() {
+    let (mut guard, now) = guard();
+    let event = |camera, microphone| EngineEvent::Capturing {
+        view: A,
+        camera,
+        microphone,
+    };
+    guard.on_event(&event(false, true), now);
+    assert_eq!(guard.capturing().get(&A), Some(&(false, true)));
+    assert!(guard.busy_views().contains(&A));
+    guard.on_event(&event(false, false), now);
+    assert!(guard.capturing().is_empty());
+    guard.on_event(&event(true, true), now);
+    guard.on_event(&EngineEvent::Crashed { view: A }, now);
+    assert!(guard.capturing().is_empty());
+}
+
+/// The person's memory of certificates, from the file to the vault's refusal.
+#[test]
+fn a_remembered_certificate_keeps_the_vault_out_and_dies_with_the_setting(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use berilo_prompts::certs::{now_secs, Remembered};
+    use berilo_settings::{CertificateMemory, Certificates};
+    let dir = std::env::temp_dir().join(format!("berilo-guard-certs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join(CERTS_FILE);
+    let mut kept = Remembered::load(&file);
+    kept.remember("nas.lan", [7; 32], now_secs());
+    kept.snapshot().ok_or("no path")?.save()?;
+
+    let now = Instant::now();
+    let remember = Settings {
+        certificate_memory: CertificateMemory::Week,
+        ..Settings::default()
+    };
+    let mut guard = Guard::new(now);
+    // The files may come before the settings: nothing is judged until then.
+    assert!(!guard
+        .loaded(Loaded::read(&dir), now)
+        .iter()
+        .any(|t| matches!(t, Task::SaveCerts(_))));
+    guard.apply_settings(&remember);
+    let request = EngineEvent::Request {
+        view: A,
+        id: RequestId(1),
+        request: Request::Certificate {
+            url: "https://nas.lan/".to_owned(),
+            error: berilo_engine::CertError::Authority,
+            fingerprint: Some([7; 32]),
+        },
+    };
+    assert_eq!(
+        guard.on_event(&request, now),
+        vec![Task::Answer(RequestId(1), Answer::Allow)]
+    );
+    at(&mut guard, A, "https://nas.lan/", now);
+    assert!(guard.on_cert_exception(A));
+
+    for (certificates, certificate_memory) in [
+        (Certificates::Local, CertificateMemory::Tab),
+        (Certificates::Never, CertificateMemory::Always),
+    ] {
+        kept.snapshot().ok_or("no path")?.save()?;
+        let mut guard = Guard::new(now);
+        guard.apply_settings(&remember);
+        guard.loaded(Loaded::read(&dir), now);
+        let tasks = guard.apply_settings(&Settings {
+            certificates,
+            certificate_memory,
+            ..Settings::default()
+        });
+        assert!(tasks.contains(&Task::ClearCertExceptions));
+        for task in tasks {
+            if let Task::SaveCerts(snapshot) = task {
+                snapshot.save()?;
+            }
+        }
+        assert!(!file.exists(), "{certificates:?} {certificate_memory:?}");
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn the_settings_reach_the_blocker_and_the_packages() {
+    let blocker = Arc::new(Blocker::new(Arc::new(berilo_blocker::Lists::empty())));
+    let mut guard = Guard::new(Instant::now());
+    let mut values = Settings {
+        blocker: false,
+        package_blocked: vec!["a.example".to_owned()],
+        ..Settings::default()
+    };
+    guard.apply_settings(&values);
+    guard.set_blocker(Arc::clone(&blocker));
+    assert!(!blocker.config().on, "settings before the blocker");
+    values.blocker = true;
+    guard.apply_settings(&values);
+    assert!(blocker.config().on);
+    let runs = |g: &Guard, url: &str| !g.packages.for_frame(url).scripts.is_empty();
+    guard.set_packages(berilo_packages::Packages::house().0);
+    assert!(!runs(&guard, "https://a.example/"), "kept across a reload");
+    assert!(runs(&guard, "https://b.example/"));
+    guard.set_packages_on(false);
+    guard.set_packages(berilo_packages::Packages::house().0);
+    assert!(!runs(&guard, "https://b.example/"));
+}
+
+#[test]
+fn a_typed_site_joins_the_shield_list_and_leaves_it() {
+    let mut guard = Guard::new(Instant::now());
+    let loaded = Loaded {
+        shield: Some(HashSet::new()),
+        ..Loaded::default()
+    };
+    guard.loaded(loaded, Instant::now());
+    let tasks = guard.set_blocking_site("www.shop.example", true);
+    assert!(matches!(tasks.as_slice(), [Task::SaveShield(_)]));
+    let both = ["http://shop.example", "https://shop.example"];
+    assert_eq!(guard.blocking_off_sites(), both);
+    guard.set_blocking_site("https://shop.example", false);
+    assert_eq!(guard.blocking_off_sites(), ["http://shop.example"]);
+    guard.set_blocking_site("http://shop.example", false);
+    assert!(guard.blocking_off_sites().is_empty());
+}
+
+#[test]
+fn no_package_runs_on_the_persons_vault_server() {
+    let mut guard = Guard::new(Instant::now());
+    guard.set_packages(berilo_packages::Packages::house().0);
+    let own = Settings {
+        vault_server: berilo_settings::VaultServer::Own,
+        vault_url: "https://vault.example:8443".to_owned(),
+        ..Settings::default()
+    };
+    let runs = |g: &Guard| {
+        !g.packages
+            .for_frame("https://vault.example:8443/")
+            .scripts
+            .is_empty()
+    };
+    guard.apply_settings(&own);
+    assert!(!runs(&guard));
+    guard.apply_settings(&Settings::default());
+    assert!(runs(&guard));
+}
+
+#[test]
+fn a_blocked_site_gets_no_package_in_its_frames_either() {
+    let now = Instant::now();
+    let mut guard = Guard::new(now);
+    guard.set_packages(berilo_packages::Packages::house().0);
+    guard.apply_settings(&Settings {
+        package_blocked: vec!["a.example".to_owned()],
+        ..Settings::default()
+    });
+    for (page, runs) in [("https://a.example/", false), ("https://b.example/", true)] {
+        at(&mut guard, A, page, now);
+        let frame = FrameRef {
+            id: "sub".to_owned(),
+            url: "https://embed.example/".to_owned(),
+            main: false,
+        };
+        let tasks = guard.on_event(&EngineEvent::FrameReady { view: A, frame }, now);
+        assert_eq!(tasks.len() > 1, runs, "{page}");
+    }
 }

@@ -1,0 +1,17 @@
+# Berilo's settings as data: every setting, its values and `ajustes.toml`. Its own package: the page, the engine policy and the window all read it.
+[package]
+name = "berilo-settings"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's settings: the registry the page is built from and the file that keeps them"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+url = "2.5.9"
+toml = "0.5"

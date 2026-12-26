@@ -1,18 +1,21 @@
 //! The settings page's vault and package actions: what each one runs on a
 //! worker and what the page shows when it answers.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::SystemTime};
 
 use berilo_core::package::{Package, PackageError, Permission, SitePattern};
 use celestina_app::{AppCx, FileFilter};
 
-use super::{library_dir, Browser, Host, Message};
+use super::{data, library_dir, Browser, Host, Message};
 use crate::{
+    blocker::update,
     copy,
     packages::{
         store::{Broken, Pending, Store},
         Packages,
     },
+    prefs::{ActionId, LiveId},
+    prefs_ui::{self, Event},
     ui::{
         settings::{
             AddedLine, InstallShown, PackageRow, PermLine, UpdateShown, VaultOff,
@@ -118,6 +121,56 @@ fn row(loaded: &crate::packages::Loaded) -> PackageRow {
 }
 
 impl<E: Host> Browser<E> {
+    /// Looks for lists to fetch off the UI thread; `ListsDue` fetches them.
+    pub(super) fn fetch_lists(&self, force: bool) {
+        let (Some(sender), Some((dir, blocker))) = (&self.sender, &self.lists) else {
+            return;
+        };
+        let (dir, config) = (dir.clone(), blocker.config());
+        let _ = celestina_app::worker::spawn_worker(
+            "berilo-lists-due",
+            sender,
+            move || update::due(&dir, &config, SystemTime::now(), force),
+            Message::ListsDue,
+        );
+    }
+
+    pub(super) fn read_list_status(&self) {
+        let (Some(sender), Some((dir, blocker))) = (&self.sender, &self.lists) else {
+            return;
+        };
+        let (dir, config) = (dir.clone(), blocker.config());
+        let _ = celestina_app::worker::spawn_worker(
+            "berilo-lists-status",
+            sender,
+            move || update::updated_when(&dir, &config),
+            Message::ListsStatus,
+        );
+    }
+
+    /// Ends the busy state once no fetch is in flight.
+    pub(super) fn lists_answered(&mut self) {
+        self.lists_busy = self.updater.as_ref().is_some_and(|u| !u.idle());
+        self.show_blocker();
+    }
+
+    /// What the blocker's rows say that the settings file does not.
+    pub(super) fn show_blocker(&mut self) {
+        let failed = self.lists.as_ref().map(|(_, b)| b.failed());
+        self.ui.set_blocker(prefs_ui::BlockerShown {
+            sites: self.guard.blocking_off_sites(),
+            failed: failed.unwrap_or_default(),
+            busy: self.lists_busy,
+            updated: self.lists_when.clone(),
+        });
+    }
+
+    fn block_site(&mut self, site: &str, off: bool) -> Vec<Effect> {
+        let tasks = self.guard.set_blocking_site(site, off);
+        self.show_blocker();
+        self.run_tasks(tasks)
+    }
+
     fn store(&self) -> Option<PathBuf> {
         library_dir(&self.data, &self.profile.id.0)
     }
@@ -279,14 +332,110 @@ impl<E: Host> Browser<E> {
             (Status::Off(Off::Missing), _) => VaultSettingsShown::Off(VaultOff::Missing),
             (Status::Off(Off::Version), _) => VaultSettingsShown::Off(VaultOff::Version),
             (Status::Off(Off::Config), _) => VaultSettingsShown::Off(VaultOff::Config),
+            (Status::Off(Off::Server), _) => VaultSettingsShown::Off(VaultOff::Server),
             (_, Some(email)) => VaultSettingsShown::Connected {
                 email: email.clone(),
-                lock_minutes: account.lock_minutes,
             },
             (_, None) => VaultSettingsShown::NotSetUp {
                 email_draft: String::new(),
             },
         }
+    }
+
+    /// What the settings page asks beyond changing a value. Later consumers
+    /// fill the empty arms.
+    pub(super) fn settings_asks(&mut self, event: Event, cx: &mut AppCx<'_>) -> Vec<Effect> {
+        match event {
+            Event::ReadSearch => {
+                let text = cx.field_text(prefs_ui::SEARCH).unwrap_or("").to_owned();
+                self.ui.settings_search(&text);
+            }
+            Event::Submit => {
+                return self
+                    .ui
+                    .settings_submit(&|field| cx.field_text(field).map(str::to_owned));
+            }
+            // The toolkit has no folder chooser yet: the path is typed.
+            Event::ChooseFolder(id) => return self.ui.settings_type(id),
+            Event::Action(action) => match action {
+                ActionId::HomeRestore => self.profile.settings.home_hidden.clear(),
+                ActionId::DarkSites => {
+                    return self.ui.open_dark_sites(self.guard.dark_sites());
+                }
+                ActionId::PermissionSites => {
+                    return self.ui.open_permission_sites(&self.guard.site_rows());
+                }
+                ActionId::BlockerSites => {
+                    self.show_blocker();
+                    return self.ui.open_blocker_sites();
+                }
+                ActionId::ListsNow => {
+                    self.lists_busy = true;
+                    self.show_blocker();
+                    self.fetch_lists(true);
+                }
+                ActionId::ClearHistory | ActionId::FactoryReset => {
+                    return self.ui.open_data(action);
+                }
+                ActionId::SiteData => {
+                    if self.read_sites() {
+                        return self.ui.open_data(action);
+                    }
+                }
+                ActionId::Export => {
+                    cx.choose_save(copy::EXPORT_NAME, None, data::CHOOSE_EXPORT);
+                }
+                ActionId::Import => {
+                    let filter = FileFilter {
+                        name: copy::IMPORT_FILTER.into(),
+                        globs: vec!["*.toml".into()],
+                    };
+                    cx.choose_open_filtered(false, filter, data::CHOOSE_IMPORT);
+                }
+                // The page's own effects and sheets never arrive here.
+                ActionId::DefaultBrowser
+                | ActionId::ImportBrowsers
+                | ActionId::NeverSleep
+                | ActionId::Engines
+                | ActionId::OwnLists
+                | ActionId::OwnRules
+                | ActionId::PackageBlocked => {}
+            },
+            Event::Live(LiveId::ProfilePackages, on) => {
+                self.profile.settings.packages_off = !on;
+                self.guard.set_packages_on(on);
+            }
+            Event::ListAdd(ActionId::BlockerSites, typed) => {
+                return typed
+                    .first()
+                    .map_or_else(Vec::new, |site| self.block_site(site, true));
+            }
+            Event::ListRemove(ActionId::BlockerSites, site) => {
+                return self.block_site(&site, false);
+            }
+            Event::ListRemove(ActionId::SiteData, site) => self.clear_site(&site),
+            Event::ListExtra(
+                action @ (ActionId::ClearHistory | ActionId::Import | ActionId::FactoryReset),
+                i,
+            ) => return self.data_extra(action, i),
+            Event::ListRemove(ActionId::DarkSites, site) => {
+                let tasks = self.guard.set_dark_site(&site, false);
+                self.ui.set_dark_sites(self.guard.dark_sites());
+                return self.run_tasks(tasks);
+            }
+            Event::ListRemove(ActionId::PermissionSites, key) => {
+                let tasks = self.guard.forget_site_row(Some(&key));
+                return self.run_tasks(tasks);
+            }
+            Event::ListExtra(ActionId::PermissionSites, _) => {
+                let tasks = self.guard.forget_site_row(None);
+                return self.run_tasks(tasks);
+            }
+            Event::ListAdd(..) | Event::ListRemove(..) | Event::ListExtra(..) => {}
+            // Turned into effects by the page's own state.
+            Event::Changed(_) | Event::Menu(..) | Event::Fill(..) => {}
+        }
+        Vec::new()
     }
 
     /// The settings page's vault and package effects; `true` when handled.
@@ -295,7 +444,6 @@ impl<E: Host> Browser<E> {
             Effect::VaultConnect(email) => self.vault.connect(email),
             Effect::VaultLockNow => self.vault.lock_now(),
             Effect::VaultDisconnect => self.vault.disconnect(),
-            Effect::VaultLockAfter(minutes) => self.vault.configure(Some(*minutes)),
             Effect::VaultReset => self.vault.configure(None),
             Effect::PackageInstallFile => {
                 let filter = FileFilter {

@@ -9,6 +9,7 @@ use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
 use super::{group, info_row};
+use crate::prefs::Section;
 use crate::{
     copy,
     ui::{centred, glyph, text_style, Effect, Ui},
@@ -29,6 +30,8 @@ fn sheet() -> DialogSize {
 fn sheet_inner(cx: &ViewCx<'_>) -> f32 {
     (sheet().width(cx.size.0, cx.theme) - 2.0 * cx.theme.spacing.lg).max(0.0)
 }
+/// The preview's section title; token candidate.
+const TITLE_SIZE: f32 = 19.0;
 /// Most rows listed per section.
 const MAX_ROWS: usize = 60;
 
@@ -141,16 +144,15 @@ fn package_row(name: &str, p: &PackageRow, remove: Option<usize>, cx: &ViewCx<'_
     )
 }
 
-pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
-    let shown = &ui.settings.packages;
-    let scale = &cx.theme.type_scale;
-    let head = centred(view::row(Key::named("settings-pkg-head")))
+/// The section's title with the install buttons beside it.
+pub fn head(cx: &ViewCx<'_>) -> View {
+    centred(view::row(Key::named("settings-pkg-head")))
         .gap(8.0)
         .child(
             view::text(
                 Key::named("settings-title"),
                 copy::SETTINGS_PACKAGES,
-                text_style(super::TITLE_SIZE, Weight::Regular, Role::TextHi),
+                text_style(TITLE_SIZE, Weight::Regular, Role::TextHi),
             )
             .grow(),
         )
@@ -169,10 +171,13 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
             ButtonKind::Normal,
             true,
             cx,
-        ));
-    let mut page = view::col(Key::named("settings-packages"))
-        .gap(12.0)
-        .child(head);
+        ))
+}
+
+/// The update notice and the installed packages.
+pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
+    let shown = &ui.settings.packages;
+    let mut page = view::col(Key::named("settings-packages")).gap(12.0);
     if let Some(update) = &shown.update {
         page = page.child(update_notice(update, cx));
     }
@@ -207,7 +212,6 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     }
-    let _ = scale;
     page.child(group("settings-group-user", copy::PKG_USER_GROUP, user, cx))
 }
 
@@ -410,7 +414,9 @@ pub(super) fn click(ui: &mut Ui, key: Key) -> Option<Vec<Effect>> {
             return Some(vec![Effect::PackageCancel]);
         }
     }
-    ui.settings.page?;
+    if ui.settings_page() != Some(Section::Packages) || ui.settings.page.over() {
+        return None;
+    }
     if key == k_file() {
         return Some(vec![Effect::PackageInstallFile]);
     }

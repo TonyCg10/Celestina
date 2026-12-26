@@ -9,6 +9,7 @@ use berilo_engine::{
 };
 
 use super::Lifecycle;
+use super::SleepRules;
 
 #[derive(Default)]
 struct Fake {
@@ -138,10 +139,55 @@ fn audio_tab_never_sleeps() -> Result<(), Box<dyn std::error::Error>> {
         playing: false,
     });
     life.pump(&mut engine, &mut profile);
-    life.set_dirty(TabId(1), true);
+    life.set_busy([view].into());
     assert!(life.tick(&mut engine, &mut profile, 10_000).is_empty());
-    life.set_dirty(TabId(1), false);
+    life.set_busy(std::collections::HashSet::new());
     assert_eq!(life.tick(&mut engine, &mut profile, 10_000), vec![TabId(1)]);
+    Ok(())
+}
+
+#[test]
+fn a_listed_site_never_sleeps_and_pinned_tabs_only_when_asked(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (mut life, mut engine, mut profile) = setup(&[
+        "https://mail.a.test/",
+        "https://nota.test/",
+        "https://b.test/",
+        "https://c.test/",
+    ]);
+    profile.pin_tab(TabId(3));
+    for id in 1..=4 {
+        life.show(&mut engine, &mut profile, &[TabId(id)], 0)?;
+    }
+    life.set_sleep_rules(SleepRules {
+        pinned: false,
+        never: vec!["a.test".into()],
+    });
+    let hours = u64::from(berilo_settings::SleepAfter::Hours12.minutes()) * 60;
+    profile.settings.sleep_minutes = berilo_settings::SleepAfter::Hours12.minutes();
+    assert!(life.tick(&mut engine, &mut profile, hours - 1).is_empty());
+    assert_eq!(life.tick(&mut engine, &mut profile, hours), vec![TabId(2)]);
+    assert!(
+        !life.sleep(&mut engine, &mut profile, TabId(1))?,
+        "by hand too"
+    );
+    life.set_sleep_rules(SleepRules {
+        pinned: true,
+        never: Vec::new(),
+    });
+    let slept = life.tick(&mut engine, &mut profile, hours);
+    assert!(slept.contains(&TabId(3)) && slept.contains(&TabId(1)));
+    Ok(())
+}
+
+#[test]
+fn a_busy_view_does_not_sleep() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut life, mut engine, mut profile) = setup(&["https://a.test/", "https://b.test/"]);
+    life.show(&mut engine, &mut profile, &[TabId(1)], 0)?;
+    life.show(&mut engine, &mut profile, &[TabId(2)], 0)?;
+    let view = life.view_of(TabId(1)).ok_or("value missing")?;
+    life.set_busy(std::iter::once(view).collect());
+    assert!(life.tick(&mut engine, &mut profile, 10_000).is_empty());
     Ok(())
 }
 

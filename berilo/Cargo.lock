@@ -307,6 +307,7 @@ dependencies = [
  "berilo-bridge",
  "berilo-core",
  "berilo-dark",
+ "berilo-data",
  "berilo-downloads",
  "berilo-engine",
  "berilo-guard",
@@ -317,7 +318,9 @@ dependencies = [
  "berilo-profiles",
  "berilo-prompts",
  "berilo-session-io",
+ "berilo-settings",
  "berilo-settings-io",
+ "berilo-settings-ui",
  "berilo-share",
  "berilo-tabs",
  "berilo-vault-io",
@@ -347,6 +350,7 @@ dependencies = [
  "adblock",
  "berilo-core",
  "berilo-engine",
+ "berilo-settings",
  "serde_json",
  "sha2",
  "thiserror 2.0.21",
@@ -391,6 +395,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "berilo-data"
+version = "0.1.0"
+dependencies = [
+ "berilo-core",
+ "berilo-engine",
+ "berilo-session-io",
+ "berilo-settings",
+ "url",
+]
+
+[[package]]
 name = "berilo-downloads"
 version = "0.1.0"
 dependencies = [
@@ -403,6 +418,7 @@ dependencies = [
 name = "berilo-engine"
 version = "0.1.0"
 dependencies = [
+ "berilo-core",
  "cef",
  "celestina-wayland",
  "rustix",
@@ -426,6 +442,7 @@ dependencies = [
  "berilo-packages",
  "berilo-page",
  "berilo-prompts",
+ "berilo-settings",
  "berilo-share",
  "berilo-vault-io",
  "serde_json",
@@ -450,6 +467,7 @@ dependencies = [
  "berilo-core",
  "berilo-engine",
  "serde_json",
+ "zbus",
 ]
 
 [[package]]
@@ -497,6 +515,7 @@ version = "0.1.0"
 dependencies = [
  "berilo-core",
  "berilo-engine",
+ "berilo-settings",
  "serde",
  "toml",
  "url",
@@ -511,12 +530,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "berilo-settings-io"
+name = "berilo-settings"
 version = "0.1.0"
 dependencies = [
  "berilo-core",
- "serde",
  "toml",
+ "url",
+]
+
+[[package]]
+name = "berilo-settings-io"
+version = "0.1.0"
+
+[[package]]
+name = "berilo-settings-ui"
+version = "0.1.0"
+dependencies = [
+ "berilo-blocker",
+ "berilo-core",
+ "berilo-settings",
+ "celestina-app",
+ "celestina-app-kit",
+ "celestina-paint",
+ "celestina-ui",
+ "taffy",
 ]
 
 [[package]]
@@ -535,7 +572,9 @@ version = "0.1.0"
 dependencies = [
  "berilo-core",
  "berilo-engine",
+ "berilo-settings",
  "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]
@@ -543,6 +582,9 @@ name = "berilo-vault-io"
 version = "0.1.0"
 dependencies = [
  "berilo-core",
+ "berilo-engine",
+ "berilo-settings",
+ "celestina-app",
  "rustix",
  "serde",
  "serde_json",

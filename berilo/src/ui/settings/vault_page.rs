@@ -1,16 +1,17 @@
 //! Ajustes > vault page: connect, lock and disconnect the Bitwarden vault. Draws what the window's vault gives it and asks through effects.
 
 use celestina_app::{
-    controls::{button, button_with_icon, select, text_field, ButtonKind},
+    controls::{button, button_with_icon, text_field, ButtonKind},
     FieldId, Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
-use super::{group, info_row, menu_entry, LOCK_CHOICES};
+use super::{group, info_row};
 use crate::{
     copy,
-    ui::{glyph, text_style, Effect, MenuAction, Ui},
+    prefs::VaultServer,
+    ui::{glyph, text_style, Effect, Ui},
 };
 
 /// The email field of the not-set-up state.
@@ -28,14 +29,23 @@ pub enum VaultOff {
     Version,
     /// The configuration changed outside Berilo.
     Config,
+    /// The account is on another server than the settings name.
+    Server,
 }
 
 /// What the vault page draws; the window's vault feeds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VaultSettingsShown {
     NotSetUp { email_draft: String },
-    Connected { email: String, lock_minutes: u32 },
+    Connected { email: String },
     Off(VaultOff),
+}
+
+impl VaultSettingsShown {
+    /// Whether the page offers to disconnect the account.
+    pub(super) fn can_disconnect(&self) -> bool {
+        matches!(self, Self::Connected { .. } | Self::Off(VaultOff::Server))
+    }
 }
 
 fn k_email() -> Key {
@@ -43,9 +53,6 @@ fn k_email() -> Key {
 }
 fn k_connect() -> Key {
     Key::named("settings-vault-connect")
-}
-fn k_lock_after() -> Key {
-    Key::named("settings-vault-lock-after")
 }
 fn k_lock_now() -> Key {
     Key::named("settings-vault-lock-now")
@@ -79,6 +86,11 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
                 .settings
                 .email_invalid
                 .then_some(copy::SET_VAULT_EMAIL_INVALID);
+            let values = &ui.settings.values;
+            let note = match values.vault_server {
+                VaultServer::Own => copy::vault_note(&values.vault_url),
+                VaultServer::Bitwarden => copy::SET_VAULT_NOTE.to_owned(),
+            };
             let field = text_field(
                 k_email(),
                 FIELD_EMAIL,
@@ -100,7 +112,7 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
                 ),
                 view::text(
                     Key::named("settings-vault-note"),
-                    copy::SET_VAULT_NOTE,
+                    &note,
                     text_style(scale.caption, Weight::Regular, Role::TextFaint),
                 )
                 .max_width(640.0),
@@ -122,10 +134,7 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
                 cx,
             ));
         }
-        VaultSettingsShown::Connected {
-            email,
-            lock_minutes,
-        } => {
+        VaultSettingsShown::Connected { email } => {
             let rows = vec![
                 info_row(
                     "settings-vault-account",
@@ -141,20 +150,6 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
                     )],
                     cx,
                 ),
-                info_row(
-                    "settings-vault-lock-row",
-                    Some("lock"),
-                    copy::SET_VAULT_LOCK_AFTER,
-                    None,
-                    Role::TextHi,
-                    vec![select(
-                        k_lock_after(),
-                        &copy::lock_minutes(*lock_minutes),
-                        true,
-                        cx,
-                    )],
-                    cx,
-                ),
                 actions(
                     vec![button_with_icon(
                         k_lock_now(),
@@ -167,50 +162,19 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
                     false,
                 ),
             ];
-            let mut danger = vec![info_row(
-                "settings-vault-disconnect-row",
-                Some("unplug"),
-                copy::SET_VAULT_DISCONNECT_LINE,
-                None,
-                Role::TextHi,
-                vec![button(
-                    k_disconnect(),
-                    copy::SET_VAULT_DISCONNECT,
-                    ButtonKind::Destructive,
-                    true,
-                    cx,
-                )],
+            page = page.child(group(
+                "settings-group-bitwarden",
+                copy::SET_VAULT_GROUP,
+                rows,
                 cx,
-            )];
-            if ui.settings.confirm_disconnect {
-                danger.push(
-                    view::text(
-                        Key::named("settings-vault-confirm"),
-                        copy::SET_VAULT_DISCONNECT_CONFIRM,
-                        text_style(scale.row_secondary, Weight::Regular, Role::Danger),
-                    )
-                    .max_width(640.0),
-                );
-            }
-            page = page
-                .child(group(
-                    "settings-group-bitwarden",
-                    copy::SET_VAULT_GROUP,
-                    rows,
-                    cx,
-                ))
-                .child(group(
-                    "settings-group-disconnect",
-                    copy::SET_VAULT_DISCONNECT_GROUP,
-                    danger,
-                    cx,
-                ));
+            ));
         }
         VaultSettingsShown::Off(kind) => {
             let (line, reset) = match kind {
                 VaultOff::Missing => (copy::SET_VAULT_OFF_MISSING, false),
                 VaultOff::Version => (copy::SET_VAULT_OFF_VERSION, false),
                 VaultOff::Config => (copy::SET_VAULT_OFF_CONFIG, true),
+                VaultOff::Server => (copy::SET_VAULT_OFF_SERVER, false),
             };
             let end = if reset {
                 vec![button(
@@ -239,6 +203,39 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
             ));
         }
     }
+    if shown.can_disconnect() {
+        let mut danger = vec![info_row(
+            "settings-vault-disconnect-row",
+            Some("unplug"),
+            copy::SET_VAULT_DISCONNECT_LINE,
+            None,
+            Role::TextHi,
+            vec![button(
+                k_disconnect(),
+                copy::SET_VAULT_DISCONNECT,
+                ButtonKind::Destructive,
+                true,
+                cx,
+            )],
+            cx,
+        )];
+        if ui.settings.confirm_disconnect {
+            danger.push(
+                view::text(
+                    Key::named("settings-vault-confirm"),
+                    copy::SET_VAULT_DISCONNECT_CONFIRM,
+                    text_style(scale.row_secondary, Weight::Regular, Role::Danger),
+                )
+                .max_width(640.0),
+            );
+        }
+        page = page.child(group(
+            "settings-group-disconnect",
+            copy::SET_VAULT_DISCONNECT_GROUP,
+            danger,
+            cx,
+        ));
+    }
     page
 }
 
@@ -256,31 +253,12 @@ pub(super) fn click(ui: &mut Ui, key: Key) -> Option<Vec<Effect>> {
     if key == k_connect() || key == k_email() {
         return Some(vec![Effect::ReadVaultEmail]);
     }
-    if key == k_lock_after() {
-        let current = match &ui.settings.vault {
-            Some(VaultSettingsShown::Connected { lock_minutes, .. }) => *lock_minutes,
-            _ => 0,
-        };
-        let items = LOCK_CHOICES
-            .iter()
-            .map(|m| menu_entry(&copy::lock_minutes(*m), *m == current))
-            .collect();
-        ui.menu = Some(
-            LOCK_CHOICES
-                .iter()
-                .map(|m| Some(MenuAction::LockAfter(*m)))
-                .collect(),
-        );
-        return Some(vec![Effect::Menu(k_lock_after(), items)]);
-    }
     if key == k_lock_now() {
         return Some(vec![Effect::VaultLockNow]);
     }
     if key == k_disconnect() {
-        if !matches!(
-            ui.settings.vault,
-            Some(VaultSettingsShown::Connected { .. })
-        ) {
+        let shown = ui.settings.vault.as_ref();
+        if !shown.is_some_and(VaultSettingsShown::can_disconnect) {
             return Some(Vec::new());
         }
         if ui.settings.confirm_disconnect {

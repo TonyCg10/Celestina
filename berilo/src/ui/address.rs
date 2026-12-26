@@ -1,10 +1,14 @@
 //! The address bar: the site shown at rest, the typed text and its suggestions while editing, and the keys that drive them.
 
+use std::time::Instant;
+
 use berilo_core::{
     confusables::KnownSites,
     url_display::{self, Display, Kind},
     Bookmarks, History, HistoryEntry, Profile, SidebarMode,
 };
+use berilo_engine::{FetchError, FetchId};
+use berilo_page::suggest::{self, Remote};
 use celestina_app::{
     controls::{icon_button, Label},
     FieldId, Key, ViewCx,
@@ -47,6 +51,10 @@ pub fn k_shield() -> Key {
 pub fn k_share_stop() -> Key {
     Key::named("address-share-stop")
 }
+/// The camera or the microphone is on in the shown tab.
+pub fn k_recording() -> Key {
+    Key::named("address-recording")
+}
 pub fn k_suggestion(i: usize) -> Key {
     Key::indexed("suggestion", i as u64)
 }
@@ -65,8 +73,9 @@ pub struct Address {
     bookmarks: Bookmarks,
     visited: Vec<HistoryEntry>,
     known: KnownSites,
+    remote: Remote,
     /// The engine bare words search with.
-    pub(crate) engine: berilo_core::omnibox::Engine,
+    pub(crate) search: Search,
 }
 
 impl Address {
@@ -82,7 +91,8 @@ impl Address {
             bookmarks: Bookmarks::default(),
             visited: Vec::new(),
             known: KnownSites::house(),
-            engine: berilo_core::omnibox::DEFAULT_ENGINE,
+            remote: Remote::default(),
+            search: Search::default(),
         }
     }
 
@@ -109,6 +119,55 @@ impl Address {
         self.seen_focus = false;
         self.items.clear();
         self.selected = 0;
+        self.remote = Remote::default();
+    }
+}
+
+/// What the person's settings let the card list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sources {
+    pub tabs: bool,
+    pub history: bool,
+    pub bookmarks: bool,
+    /// The search engine's own suggestions, asked while typing.
+    pub engine: bool,
+    /// Rows shown at most, the search row included.
+    pub total: usize,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            tabs: true,
+            history: true,
+            bookmarks: true,
+            engine: false,
+            total: 8,
+        }
+    }
+}
+
+/// What bare words and keywords search with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Search {
+    pub sources: Sources,
+    pub keyword: String,
+    pub name: String,
+    pub template: String,
+    /// The person's engines, keyword and template.
+    pub own: Vec<(String, String)>,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        let engine = berilo_core::omnibox::DEFAULT_ENGINE;
+        Self {
+            sources: Sources::default(),
+            keyword: engine.keyword.to_owned(),
+            name: crate::copy::ENGINE_DUCKDUCKGO.to_owned(),
+            template: engine.template.to_owned(),
+            own: Vec::new(),
+        }
     }
 }
 
@@ -138,6 +197,21 @@ impl Ui {
 
     pub fn library(&self) -> (&History, &Bookmarks) {
         (&self.address.history, &self.address.bookmarks)
+    }
+
+    /// Drops the visits from `since` on that the person cleared.
+    /// `left` is what the file still keeps.
+    pub fn forget_history(&mut self, since: u64, left: History) {
+        self.address.history = left;
+        self.address.visited.retain(|e| e.time < since);
+        self.rerank_home();
+    }
+
+    /// Drops the visits older than `cutoff`, past a shorter retention.
+    pub fn forget_older(&mut self, cutoff: u64) {
+        self.address.history.retain_since(cutoff);
+        self.address.visited.retain(|e| e.time >= cutoff);
+        self.rerank_home();
     }
 
     /// A page the person visited this run.
@@ -208,8 +282,47 @@ impl Ui {
             &address.history,
             &address.visited,
             &address.bookmarks,
-            address.engine,
+            &address.search,
         );
+    }
+
+    /// The typed text may be asked of the search engine after a pause;
+    /// `false` when nothing leaves.
+    pub fn suggestion_wanted(&mut self, text: &str, now: Instant) -> bool {
+        let address = &mut self.address;
+        let search = &address.search;
+        let url = (address.editing && search.sources.engine && text != address.initial)
+            .then(|| suggest::request(text, &search.keyword, &search.own))
+            .flatten();
+        let wanted = url.is_some();
+        address.remote.typed(url, now);
+        wanted
+    }
+
+    pub fn suggestion_due(&mut self, now: Instant) -> Option<String> {
+        self.address.remote.due(now)
+    }
+
+    pub fn suggestion_sent(&mut self, id: FetchId) {
+        self.address.remote.sent(id);
+    }
+
+    /// An answer came; `true` when it was the one waited for.
+    pub fn suggestions_arrived(
+        &mut self,
+        id: FetchId,
+        result: &Result<Vec<u8>, FetchError>,
+    ) -> bool {
+        let address = &mut self.address;
+        if !address.remote.takes(id) {
+            return false;
+        }
+        let texts = result.as_deref().map(suggest::parse).unwrap_or_default();
+        let added = suggestions::add_engine(&mut address.items, texts, &address.search);
+        if address.selected > 0 {
+            address.selected = (address.selected + added).min(address.items.len() - 1);
+        }
+        true
     }
 
     /// Up and Down move over the suggestions.
@@ -230,13 +343,13 @@ impl Ui {
     /// typed text when nothing is offered.
     pub fn submit_address(&mut self, text: &str, alt: bool) -> Vec<Effect> {
         let picked = match self.address.items.get(self.address.selected) {
-            Some(item) => item.pick(self.address.engine),
+            Some(item) => item.pick(&self.address.search),
             None => Suggestion::Search {
                 text: text.to_owned(),
-                engine: "",
+                engine: String::new(),
                 load: false,
             }
-            .pick(self.address.engine),
+            .pick(&self.address.search),
         };
         self.finish_pick(picked, alt)
     }
@@ -247,7 +360,7 @@ impl Ui {
             .address
             .items
             .get(i)
-            .and_then(|s| s.pick(self.address.engine));
+            .and_then(|s| s.pick(&self.address.search));
         self.finish_pick(picked, false)
     }
 
@@ -310,6 +423,7 @@ impl Ui {
             return Vec::new();
         };
         space.tabs.push(berilo_core::Tab::new(id, url));
+        self.forget_tab_number(id);
         vec![Effect::Show(Some(id))]
     }
 }
@@ -501,24 +615,25 @@ fn text_room(inner: f32, buttons: usize) -> f32 {
     (inner - 2.0 * BAR_PAD - LEAD - n * BUTTON - (n + 2.0) * BAR_GAP).max(0.0)
 }
 
+/// The active page's address as the bar names it; `None` without a page.
+fn shown_page(ui: &Ui, profile: &Profile) -> Option<Display> {
+    let url = url::Url::parse(ui.active_url(profile)?).ok()?;
+    let mut shown = url_display::display(&url, &ui.address.known);
+    if !ui.settings_values().lookalike {
+        shown.looks_like = None;
+    }
+    (!matches!(shown.kind, Kind::Blank | Kind::Srcdoc)).then_some(shown)
+}
+
 /// The glyph that leads the resting bar: the page's lock, its warning, or
 /// the search glass when there is no page.
 pub(super) fn lead_glyph(ui: &Ui, profile: &Profile) -> &'static str {
-    let shown = ui
-        .active_url(profile)
-        .and_then(|u| url::Url::parse(u).ok())
-        .map(|u| url_display::display(&u, &ui.address.known))
-        .filter(|d| !matches!(d.kind, Kind::Blank | Kind::Srcdoc));
-    shown.map_or("search", |d| lead_of(&d.kind, ui.safety.cert_exception))
+    shown_page(ui, profile).map_or("search", |d| lead_of(&d.kind, ui.safety.cert_exception))
 }
 
 /// The site of the active page, for a name; `None` without a page.
 pub(super) fn site_name(ui: &Ui, profile: &Profile) -> Option<String> {
-    let shown = ui
-        .active_url(profile)
-        .and_then(|u| url::Url::parse(u).ok())
-        .map(|u| url_display::display(&u, &ui.address.known))
-        .filter(|d| !matches!(d.kind, Kind::Blank | Kind::Srcdoc))?;
+    let shown = shown_page(ui, profile)?;
     Some(match shown.kind {
         Kind::Web { .. } => format!(
             "{}{}",
@@ -570,7 +685,13 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
     }
     plate = plate.interactive().focusable();
     let mut second_line = None;
-    if let Some(sub) = ui.settings.page {
+    if let Some(section) = ui.settings_page() {
+        let title = crate::copy::SETTINGS_TEXTS
+            .sections
+            .iter()
+            .zip(crate::prefs::Section::ALL)
+            .find(|(_, s)| *s == section)
+            .map_or("", |(w, _)| w.title);
         plate = plate
             .child(glyph(
                 Key::named("address-lead"),
@@ -580,19 +701,14 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
             ))
             .child(super::line(
                 Key::named("address-text"),
-                &copy::settings_title(sub.title()),
+                &copy::settings_title(title),
                 room,
                 cx.theme.type_scale.body,
                 Weight::Semibold,
                 Role::TextHi,
             ));
     } else {
-        let shown = ui
-            .active_url(profile)
-            .and_then(|u| url::Url::parse(u).ok())
-            .map(|u| url_display::display(&u, &ui.address.known))
-            .filter(|d| !matches!(d.kind, Kind::Blank | Kind::Srcdoc));
-        match shown {
+        match shown_page(ui, profile) {
             Some(shown) => {
                 let (parts, second) = resting(
                     &shown,
@@ -638,12 +754,15 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
     plate
 }
 
-/// The buttons at the bar's end: stop sharing while a page shares, the
-/// vault key and the shield.
+/// The bar's end: stop sharing while a page shares, the mark of a page that
+/// records, the vault key and the shield.
 fn trailing(ui: &Ui, cx: &ViewCx<'_>) -> Vec<View> {
     let mut out = Vec::new();
     if ui.safety.share_active {
         out.push(share_stop_button(cx));
+    }
+    if let Some(icon) = ui.active.and_then(|tab| ui.recording_icon(tab)) {
+        out.push(glyph(k_recording(), icon, LEAD, Role::Accent));
     }
     out.push(super::vault::key_button(ui.safety.vault_lit, cx));
     out.push(shield_button(cx));
@@ -778,6 +897,37 @@ mod tests {
             vec![Effect::Navigate("https://duckduckgo.com/?q=fresas".into())]
         );
         assert!(!ui.address().editing());
+    }
+
+    #[test]
+    fn the_engines_suggestions_come_only_when_set_and_are_only_searched() -> Result<(), String> {
+        let p = profile();
+        let mut ui = Ui::new(&p);
+        let now = Instant::now();
+        ui.begin_address(&p);
+        ui.address_typed("fresas", &p);
+        assert!(!ui.suggestion_wanted("fresas", now), "off by default");
+        ui.set_settings_values(crate::prefs::Settings {
+            remote_suggestions: true,
+            ..Default::default()
+        });
+        assert!(ui.suggestion_wanted("fresas", now));
+        let url = ui.suggestion_due(now + suggest::DEBOUNCE).ok_or("no url")?;
+        assert!(url.starts_with("https://duckduckgo.com/ac/"), "{url}");
+        ui.suggestion_sent(FetchId(3));
+        let body = br#"["fresas",["fresas","https://evil.example/"]]"#.to_vec();
+        assert!(!ui.suggestions_arrived(FetchId(2), &Ok(body.clone())));
+        assert!(ui.suggestions_arrived(FetchId(3), &Ok(body)));
+        assert_eq!(ui.address().items().len(), 2, "the typed text is not twice");
+        assert_eq!(
+            ui.pick_suggestion(1),
+            vec![Effect::Navigate(
+                "https://duckduckgo.com/?q=https%3A%2F%2Fevil.example%2F".into()
+            )]
+        );
+        assert_eq!(ui.suggestion_due(now + suggest::TIMEOUT), None);
+        assert!(!ui.suggestion_wanted("fresas", now), "not while at rest");
+        Ok(())
     }
 
     #[test]

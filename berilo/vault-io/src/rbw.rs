@@ -397,7 +397,8 @@ pub fn is_id(id: &str) -> bool {
 pub struct Expected {
     pub email: String,
     pub pinentry: String,
-    /// Only a test build sets a server; production keeps Bitwarden's cloud.
+    /// The origin of the account's own server, `rbw` derives the other URLs
+    /// from it; `None` is Bitwarden's cloud.
     pub base_url: Option<String>,
 }
 
@@ -410,6 +411,8 @@ struct RawConfig {
     ui_url: Option<String>,
     notifications_url: Option<String>,
     client_cert_path: Option<String>,
+    lock_timeout: Option<u64>,
+    sync_interval: Option<u64>,
 }
 
 /// Whether `config show` matches what Berilo wrote.
@@ -424,6 +427,12 @@ pub fn config_matches(bytes: &[u8], expected: &Expected) -> bool {
         && raw.ui_url.is_none()
         && raw.notifications_url.is_none()
         && raw.client_cert_path.is_none()
+}
+
+/// `lock_timeout` and `sync_interval` of `config show`, in seconds.
+pub fn config_times(bytes: &[u8]) -> Option<(u64, u64)> {
+    let raw = serde_json::from_slice::<RawConfig>(bytes).ok()?;
+    Some((raw.lock_timeout?, raw.sync_interval?))
 }
 
 /// Whether `--version` printed the audited release.

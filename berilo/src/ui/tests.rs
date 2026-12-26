@@ -549,10 +549,10 @@ fn closing_the_active_tab_names_its_neighbour() {
 fn shortcuts_round_trip_and_switch_spaces() {
     let mut p = profile(3);
     let mut ui = Ui::new(&p);
-    for s in Shortcut::all() {
+    for s in Shortcut::all(&Default::default()) {
         assert!(Shortcut::from_id(s.id).is_some(), "id {}", s.id);
     }
-    assert_eq!(Shortcut::all().len(), 14 + 18);
+    assert_eq!(Shortcut::all(&Default::default()).len(), 14 + 8 + 18);
     assert_eq!(
         ui.shortcut(Shortcut::Space(2), &mut p),
         vec![Effect::Show(Some(TabId(20)))]
@@ -792,6 +792,12 @@ mod safety_tests {
                 vec![copy::PERM_ONCE, copy::PERM_ALWAYS, copy::PERM_BLOCK],
             ),
             (
+                PromptKind::Permission {
+                    kinds: vec![Kind::ClipboardRead],
+                },
+                vec![copy::PERM_ONCE, copy::PERM_ALWAYS, copy::PERM_BLOCK],
+            ),
+            (
                 PromptKind::ExternalProtocol {
                     scheme: "steam".into(),
                     url: "steam://x".into(),
@@ -832,6 +838,13 @@ mod safety_tests {
                     url: "https://x.test/".into(),
                 },
                 vec![copy::PHISHING_TITLE, copy::CERT_BACK],
+            ),
+            (
+                PromptKind::Insecure {
+                    url: "http://x.test/".into(),
+                    may_continue: true,
+                },
+                vec![copy::INSECURE_TITLE, copy::CERT_BACK, copy::CERT_DETAILS],
             ),
             (
                 PromptKind::PopupBlocked {
@@ -892,6 +905,71 @@ mod safety_tests {
     }
 
     #[test]
+    fn a_refused_plain_page_offers_no_way_through() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        for may_continue in [true, false] {
+            let kind = PromptKind::Insecure {
+                url: "http://x.test/".into(),
+                may_continue,
+            };
+            let mut sheet = sheet(kind, true);
+            sheet.id = SheetId::Prompt(PromptId(u64::from(may_continue) + 40));
+            ui.set_sheet(Some(sheet));
+            assert_eq!(
+                has_key(&window_of(&ui, &p), SheetButton::Details.key()),
+                may_continue
+            );
+            ui.event(&UiEvent::Click(SheetButton::Details.key()), &mut p);
+            let seen = texts_of(&window_of(&ui, &p));
+            assert_eq!(
+                seen.iter().any(|t| t == copy::CONTINUE_ANYWAY),
+                may_continue
+            );
+            assert!(seen.iter().any(|t| t == copy::CERT_BACK));
+        }
+    }
+
+    #[test]
+    fn a_blocked_listed_site_offers_no_way_through() {
+        let p = profile(1);
+        let mut ui = Ui::new(&p);
+        let kind = PromptKind::PhishingBlocked {
+            url: "https://x.test/".into(),
+        };
+        let sheet = sheet(kind, true);
+        assert!(sheet.blocks_page());
+        ui.set_sheet(Some(sheet));
+        let view = window_of(&ui, &p);
+        assert!(!has_key(&view, SheetButton::Details.key()));
+        let seen = texts_of(&view);
+        assert!(seen.iter().any(|t| t == copy::PHISHING_TITLE));
+        assert!(seen.iter().any(|t| t == copy::CERT_BACK));
+    }
+
+    /// Off, only the imitated name goes: a name out of its script still
+    /// shows as punycode.
+    #[test]
+    fn the_lookalike_setting_takes_its_chip_away() {
+        let mut p = profile(1);
+        p.spaces[0].tabs[0].url = "https://paypa1.com/".into();
+        p.spaces[0].tabs[1].url = "https://xn--pple-43d.com/".into();
+        let mut ui = Ui::new(&p);
+        let chip = Key::named("address-chip-looks-like");
+        for lookalike in [true, false] {
+            ui.set_settings_values(crate::prefs::Settings {
+                lookalike,
+                ..Default::default()
+            });
+            ui.note_active(&p, Some(p.spaces[0].tabs[0].id));
+            assert_eq!(has_key(&window_of(&ui, &p), chip), lookalike);
+            ui.note_active(&p, Some(p.spaces[0].tabs[1].id));
+            let seen = texts_of(&window_of(&ui, &p));
+            assert!(seen.iter().any(|t| t.contains("xn--pple-43d")), "{seen:?}");
+        }
+    }
+
+    #[test]
     fn an_unarmed_sheet_still_lays_out_its_buttons() {
         let p = profile(1);
         let mut ui = Ui::new(&p);
@@ -901,6 +979,26 @@ mod safety_tests {
         assert!(rect.w > 0.0);
         let sheet = ui.sheet().cloned();
         assert!(sheet.is_some_and(|s| !s.armed));
+    }
+
+    #[test]
+    fn a_blocker_off_in_the_settings_is_said_in_the_shield_menu() -> Result<(), String> {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_shield(Some(ShieldInfo {
+            site: "example.org".into(),
+            blocking_off: false,
+            dark_off: true,
+        }));
+        let mut values = ui.settings_values().clone();
+        values.blocker = false;
+        ui.set_settings_values(values);
+        let shield = UiEvent::Click(crate::ui::address::k_shield());
+        let (_, items) = dropdown(ui.event(&shield, &mut p))?;
+        assert_eq!(labels(&items)[1], copy::SHIELD_BLOCKING_OFF);
+        assert!(!items[1].enabled);
+        assert!(ui.menu_picked(1, &mut p).is_empty());
+        Ok(())
     }
 
     #[test]
@@ -925,6 +1023,11 @@ mod safety_tests {
         assert_eq!(ui.menu_picked(1, &mut p), vec![Effect::BlockingOff(true)]);
         ui.event(&shield, &mut p);
         assert_eq!(ui.menu_picked(2, &mut p), vec![Effect::DarkOff(false)]);
+        // An old engine is said here too, and picking the line does nothing.
+        ui.set_engine_weeks(Some(7));
+        let (_, items) = dropdown(ui.event(&shield, &mut p))?;
+        assert_eq!(labels(&items)[3..], [copy::engine_old(7)]);
+        assert!(ui.menu_picked(3, &mut p).is_empty());
         // The page moved on under the open menu: the choice is dropped.
         ui.event(&shield, &mut p);
         ui.set_shield(Some(info("other.example")));
@@ -948,6 +1051,8 @@ mod safety_tests {
             total: Some(100),
             state,
             class,
+            dangerous: false,
+            gesture: true,
         }
     }
 
@@ -992,6 +1097,20 @@ mod safety_tests {
                 crate::downloads::Action::Cancel
             )]
         );
+        let mut marked = row(
+            4,
+            DownloadState::Done(PathBuf::from("/tmp/f4.bin")),
+            Some(Class::Document),
+            100,
+        );
+        marked.dangerous = true;
+        ui.set_downloads(vec![marked], None);
+        let view = window_of(&ui, &p);
+        assert!(texts_of(&view).iter().any(|t| t == copy::DL_DANGEROUS));
+        assert!(!has_key(
+            &view,
+            k_dl_action(DownloadId(4), crate::downloads::Action::Open)
+        ));
         // Nothing downloads: the plain button.
         ui.set_downloads(Vec::new(), None);
         assert!(!has_key(&window_of(&ui, &p), Key::named("downloads-icon")));
@@ -1158,26 +1277,57 @@ fn imported_spaces_and_pins_get_fresh_ids() {
 }
 
 #[test]
+fn ctrl_with_plus_minus_and_zero_zooms_the_page() {
+    use berilo_page::zoom::Step;
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    for (keysym, shift, step) in [
+        (0x2b, false, Step::In),
+        (0x2b, true, Step::In),
+        (0x3d, false, Step::In),
+        (0xffab, false, Step::In),
+        (0x2d, false, Step::Out),
+        (0xffad, false, Step::Out),
+        (0x30, false, Step::Reset),
+        (0xffb0, false, Step::Reset),
+    ] {
+        let action = Shortcut::all(&Default::default())
+            .iter()
+            .find(|s| s.keysym == keysym && s.ctrl && s.shift == shift && !s.alt)
+            .and_then(|s| Shortcut::from_id(s.id));
+        assert_eq!(
+            action.map(|a| ui.shortcut(a, &mut p)),
+            Some(vec![Effect::Zoom(step)]),
+            "{keysym:x}"
+        );
+    }
+}
+
+#[test]
 fn print_has_its_own_shortcut() {
     let mut p = profile(1);
     let mut ui = Ui::new(&p);
     assert_eq!(ui.shortcut(Shortcut::Print, &mut p), vec![Effect::Print]);
-    assert!(Shortcut::all()
+    assert!(Shortcut::all(&Default::default())
         .iter()
         .any(|s| s.id == Shortcut::Print.id() && s.ctrl && s.keysym == u32::from(b'p')));
-    let mut ids: Vec<u16> = Shortcut::all().iter().map(|s| s.id).collect();
+    let mut ids: Vec<u16> = Shortcut::all(&Default::default())
+        .iter()
+        .map(|s| s.id)
+        .collect();
     ids.sort_unstable();
     ids.dedup();
-    // Vault has two key combinations on one id.
-    assert_eq!(ids.len(), Shortcut::all().len() - 1);
+    // Vault has two key combinations on one id; the zoom's three have eight.
+    assert_eq!(ids.len(), Shortcut::all(&Default::default()).len() - 1 - 5);
 }
 
 mod settings_page {
     use super::*;
-    use crate::settings_io::{DownloadsTo, SleepAfter};
+    use crate::prefs::{Dns, Section, Settings, SleepAfter, VaultServer};
+    use crate::prefs_ui::{self, Event};
     use settings::{
-        AddedLine, InstallShown, PackageRow, PackagesShown, PermLine, SubPage, UpdateShown,
-        VaultOff, VaultSettingsShown,
+        AddedLine, InstallShown, PackageRow, PackagesShown, PermLine, UpdateShown, VaultOff,
+        VaultSettingsShown,
     };
 
     fn opened() -> (Ui, Profile) {
@@ -1203,10 +1353,10 @@ mod settings_page {
         texts_of(&window_of(ui, p))
     }
 
-    fn goes_to(ui: &mut Ui, p: &mut Profile, sub: SubPage) {
-        let at = SubPage::ALL.iter().position(|s| *s == sub).unwrap_or(0);
-        assert!(ui.click(settings::k_tab(at), p).is_empty());
-        assert_eq!(ui.settings_page(), Some(sub));
+    fn goes_to(ui: &mut Ui, p: &mut Profile, section: Section) {
+        let at = Section::ALL.iter().position(|s| *s == section).unwrap_or(0);
+        assert!(ui.click(prefs_ui::k_tab(at), p).is_empty());
+        assert_eq!(ui.settings_page(), Some(section));
     }
 
     fn has_all(texts: &[String], wanted: &[&str]) {
@@ -1222,19 +1372,128 @@ mod settings_page {
         ui.click(Key::named(name), p)
     }
 
+    fn setting(ui: &mut Ui, p: &mut Profile, id: &str) -> Vec<Effect> {
+        ui.click(prefs_ui::k_setting(id), p)
+    }
+
+    #[test]
+    fn the_packages_of_a_profile_go_off_and_on_again() {
+        use crate::prefs::LiveId;
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Packages);
+        let id = crate::prefs::ALL
+            .iter()
+            .find(|s| matches!(s.kind, crate::prefs::Kind::Live(_)))
+            .map_or("", |s| s.id);
+        for on in [false, true] {
+            assert_eq!(
+                setting(&mut ui, &mut p, id),
+                [Effect::SettingsAsk(Box::new(Event::Live(
+                    LiveId::ProfilePackages,
+                    on
+                )))]
+            );
+            p.settings.packages_off = !on;
+        }
+    }
+
+    #[test]
+    fn escape_closes_the_sheet_in_front_first() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Tabs);
+        ui.settings
+            .page
+            .open_list(crate::prefs::ActionId::NeverSleep);
+        ui.ask_link("https://a.example/".into());
+        ui.ask_link("https://b.example/".into());
+        let shown = texts_of(&build(|cx| {
+            window::modal(&ui, cx).unwrap_or_else(|| view::col(Key::named("none")))
+        }));
+        has_all(&shown, &["https://a.example/", "https://b.example/"]);
+        assert!(ui.escape());
+        assert!(ui.link.is_empty() && ui.settings.page.over());
+        assert!(ui.escape());
+        assert!(!ui.settings.page.over());
+    }
+
+    #[test]
+    fn a_new_tab_with_the_number_of_a_closed_one_starts_afresh() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_settings_values(crate::prefs::Settings {
+            new_tab: crate::prefs::NewTab::Blank,
+            ..Default::default()
+        });
+        ui.open_new_tab(&mut p);
+        assert_eq!(ui.plain.len(), 1);
+        for space in &mut p.spaces {
+            space.tabs.pop();
+        }
+        ui.set_settings_values(crate::prefs::Settings::default());
+        ui.open_new_tab(&mut p);
+        assert!(ui.plain.is_empty());
+    }
+
+    #[test]
+    fn the_sites_with_permissions_are_listed_and_taken_back() {
+        use berilo_core::permissions::Kind;
+
+        use crate::prompts::{SiteRow, What};
+        let row = |site: &str, what, allowed| SiteRow {
+            site: site.into(),
+            what,
+            allowed,
+        };
+        let rows = [
+            row("https://a.example", What::Kind(Kind::Camera), true),
+            row("https://a.example", What::Protocol("mailto".into()), false),
+            row("http://b.example", What::Kind(Kind::Notifications), true),
+        ];
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Permissions);
+        ui.set_permission_sites(&rows);
+        has_all(&shown_texts(&ui, &p), &["2 sitios"]);
+        assert!(ui.open_permission_sites(&rows).is_empty());
+        let sheet = || {
+            build(|cx| settings::modal(&ui, cx).unwrap_or_else(|| view::col(Key::named("none"))))
+        };
+        has_all(
+            &texts_of(&sheet()),
+            &[
+                "a.example",
+                "C\u{e1}mara \u{b7} Permitir siempre",
+                "Abrir enlaces mailto: \u{b7} Bloquear",
+                "http://b.example",
+                copy::FORGET_ALL,
+            ],
+        );
+        let asks = |event| vec![Effect::SettingsAsk(Box::new(event))];
+        let list = crate::prefs::ActionId::PermissionSites;
+        assert_eq!(
+            ui.click(prefs_ui::k_remove(1), &mut p),
+            asks(Event::ListRemove(list, rows[1].key()))
+        );
+        assert_eq!(
+            ui.click(prefs_ui::k_extra(0), &mut p),
+            asks(Event::ListExtra(list, 0))
+        );
+    }
+
+    #[test]
+    fn every_row_has_its_words() {
+        assert_eq!(
+            crate::prefs::check_words(copy::SETTINGS_SECTIONS, copy::SETTINGS_WORDS),
+            Vec::<String>::new()
+        );
+    }
+
     #[test]
     fn the_gear_opens_general_and_closes_it() {
         let (mut ui, mut p) = opened();
-        assert_eq!(ui.settings_page(), Some(SubPage::General));
+        assert_eq!(ui.settings_page(), Some(Section::General));
         has_all(
             &shown_texts(&ui, &p),
-            &[
-                copy::SETTINGS_GENERAL,
-                copy::SETTINGS_VAULT,
-                copy::SETTINGS_PACKAGES,
-                copy::SETTINGS_IMPORT,
-                "Ajustes \u{b7} General",
-            ],
+            &["General", "Importar", "Ajustes \u{b7} General", "AL ABRIR"],
         );
         assert!(ui.click(k_settings(), &mut p).is_empty());
         assert_eq!(ui.settings_page(), None);
@@ -1251,92 +1510,134 @@ mod settings_page {
         assert!(effects.iter().any(|e| matches!(e, Effect::Show(_))));
         assert_eq!(ui.settings_page(), None);
         let (mut ui, mut p) = opened();
-        goes_to(&mut ui, &mut p, SubPage::Import);
-        assert_eq!(
-            ui.settings_page(),
-            Some(SubPage::Import),
-            "its own list keeps it open"
-        );
+        goes_to(&mut ui, &mut p, Section::Import);
     }
 
     #[test]
-    fn general_shows_the_approved_texts_and_the_engine_notice_only_when_old() {
-        let (mut ui, p) = opened();
-        let texts = shown_texts(&ui, &p);
-        has_all(
-            &texts,
-            &[
-                "BUSCADOR",
-                copy::SET_SEARCH,
-                "DuckDuckGo",
-                "PESTA\u{d1}AS",
-                copy::SET_SLEEP_AFTER,
-                "15 min",
-                "1 h",
-                "4 h",
-                "nunca",
-                "DESCARGAS",
-                copy::SET_DOWNLOADS_FOLDER,
-                copy::SET_DOWNLOADS_ASK,
-                "NAVEGADOR",
-                copy::SET_DEFAULT_BROWSER,
-                copy::SET_MAKE_DEFAULT,
-                copy::SET_DNS,
-                copy::DNS_CLOUDFLARE,
-            ],
-        );
-        assert!(!texts.iter().any(|t| t.starts_with("Motor sin actualizar")));
-        ui.set_engine_weeks(Some(7));
-        ui.set_default_browser(Some(true));
-        let texts = shown_texts(&ui, &p);
-        has_all(
-            &texts,
-            &[
-                "Motor sin actualizar desde hace 7 semanas",
-                copy::SET_IS_DEFAULT,
-            ],
-        );
-        assert!(!texts.contains(&copy::SET_MAKE_DEFAULT.to_owned()));
-    }
-
-    #[test]
-    fn general_choices_become_effects_and_steer_the_address_bar() {
+    fn the_engine_notice_shows_only_when_old_and_the_default_browser_is_said() {
         let (mut ui, mut p) = opened();
-        let sleep = celestina_app::controls::segment_key(&Key::named("settings-sleep"), 3);
-        let effects = ui.click(sleep, &mut p);
-        let want = crate::settings_io::Settings {
-            sleep: SleepAfter::Never,
-            ..Default::default()
-        };
-        assert_eq!(effects, vec![Effect::SettingsChanged(want)]);
-        let effects = click(&mut ui, &mut p, "settings-downloads-ask");
-        assert!(
-            matches!(&effects[..], [Effect::SettingsChanged(s)] if s.downloads == DownloadsTo::Ask)
+        goes_to(&mut ui, &mut p, Section::Security);
+        assert!(!shown_texts(&ui, &p)
+            .iter()
+            .any(|t| t.starts_with("Motor sin actualizar")));
+        ui.set_engine_weeks(Some(7));
+        has_all(
+            &shown_texts(&ui, &p),
+            &["Motor sin actualizar desde hace 7 semanas"],
         );
-        let menu = click(&mut ui, &mut p, "settings-engine");
-        assert!(
-            matches!(&menu[..], [Effect::Menu(_, items)] if items.len() == berilo_core::omnibox::ENGINES.len())
+        goes_to(&mut ui, &mut p, Section::General);
+        assert_eq!(
+            setting(&mut ui, &mut p, "default_browser"),
+            vec![Effect::DefaultBrowser]
         );
+        ui.set_default_browser(Some(true));
+        has_all(&shown_texts(&ui, &p), &[copy::SET_IS_DEFAULT]);
+        assert!(setting(&mut ui, &mut p, "default_browser").is_empty());
+    }
+
+    #[test]
+    fn a_chosen_engine_steers_the_address_bar() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Search);
+        let menu = setting(&mut ui, &mut p, "engine");
+        assert!(matches!(&menu[..], [Effect::Menu(_, items)] if items[1].label == "Google"));
         let effects = ui.menu_picked(1, &mut p);
         assert!(matches!(&effects[..], [Effect::SettingsChanged(s)] if s.engine == "g"));
-        assert_eq!(ui.address().engine.keyword, "g");
+        assert_eq!(ui.address().search.keyword, "g");
         assert_eq!(
-            click(&mut ui, &mut p, "settings-default-browser"),
-            vec![Effect::DefaultBrowser]
+            ui.address().search.template,
+            "https://www.google.com/search?q={}"
+        );
+        let mut values = Settings::default();
+        assert!(
+            crate::prefs::OwnEngine::new("r", "Red", "https://r.example/?s={}")
+                .is_some_and(|e| values.add_engine(e))
+        );
+        values.engine = "r".into();
+        ui.set_settings_values(values);
+        assert_eq!(ui.address().search.name, "Red");
+        assert_eq!(ui.address().search.own.len(), 1);
+    }
+
+    #[test]
+    fn a_change_becomes_an_effect() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Tabs);
+        assert!(matches!(
+            &setting(&mut ui, &mut p, "sleep")[..],
+            [Effect::Menu(..)]
+        ));
+        let effects = ui.menu_picked(4, &mut p);
+        assert!(
+            matches!(&effects[..], [Effect::SettingsChanged(s)] if s.sleep == SleepAfter::Never)
+        );
+        goes_to(&mut ui, &mut p, Section::Vault);
+        setting(&mut ui, &mut p, "vault_lock");
+        let effects = ui.menu_picked(4, &mut p);
+        assert!(matches!(
+            &effects[..],
+            [Effect::SettingsChanged(s)] if s.vault_lock.number() == 60
+        ));
+    }
+
+    #[test]
+    fn keyboard_never_accepts_a_lowered_protection() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Privacy);
+        setting(&mut ui, &mut p, "dns");
+        assert!(ui.menu_picked(4, &mut p).is_empty());
+        assert!(ui
+            .event(&UiEvent::Activate(prefs_ui::k_change()), &mut p)
+            .is_empty());
+        assert_eq!(ui.settings_values().dns, Dns::Cloudflare);
+        let effects = ui.click(prefs_ui::k_change(), &mut p);
+        assert!(matches!(&effects[..], [Effect::SettingsChanged(s)] if s.dns == Dns::System));
+    }
+
+    #[test]
+    fn escape_cancels_the_question_before_the_page() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Privacy);
+        assert!(setting(&mut ui, &mut p, "preload").is_empty());
+        assert!(window_modal(&ui).is_some());
+        assert!(ui.event(&UiEvent::Escape, &mut p).is_empty());
+        assert!(window_modal(&ui).is_none());
+        assert_eq!(ui.settings_page(), Some(Section::Privacy));
+        assert!(!ui.settings_values().preload);
+    }
+
+    fn window_modal(ui: &Ui) -> Option<()> {
+        let mut shown = None;
+        build(|cx| {
+            shown = window::modal(ui, cx).map(|_| ());
+            view::col(Key::named("none"))
+        });
+        shown
+    }
+
+    #[test]
+    fn a_button_the_window_does_not_run_yet_asks_for_it() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Data);
+        assert_eq!(
+            setting(&mut ui, &mut p, "clear_history"),
+            vec![Effect::SettingsAsk(Box::new(Event::Action(
+                crate::prefs::ActionId::ClearHistory
+            )))]
         );
     }
 
     #[test]
     fn the_address_bar_names_the_page() {
         let (mut ui, mut p) = opened();
-        goes_to(&mut ui, &mut p, SubPage::Packages);
+        goes_to(&mut ui, &mut p, Section::Packages);
         assert!(shown_texts(&ui, &p).contains(&"Ajustes \u{b7} Paquetes".to_owned()));
     }
 
     #[test]
     fn the_vault_page_shows_each_state() {
         let (mut ui, mut p) = opened();
-        goes_to(&mut ui, &mut p, SubPage::Vault);
+        goes_to(&mut ui, &mut p, Section::Vault);
         has_all(
             &shown_texts(&ui, &p),
             &[
@@ -1348,13 +1649,12 @@ mod settings_page {
         );
         ui.set_vault_settings(Some(VaultSettingsShown::Connected {
             email: "ana@ejemplo.es".into(),
-            lock_minutes: 15,
         }));
         has_all(
             &shown_texts(&ui, &p),
             &[
                 "Conectada como ana@ejemplo.es",
-                copy::SET_VAULT_LOCK_AFTER,
+                "Bloquear tras",
                 "15 min",
                 copy::SET_VAULT_LOCK_NOW,
                 "DESCONECTAR",
@@ -1366,6 +1666,7 @@ mod settings_page {
             (VaultOff::Missing, copy::SET_VAULT_OFF_MISSING),
             (VaultOff::Version, copy::SET_VAULT_OFF_VERSION),
             (VaultOff::Config, copy::SET_VAULT_OFF_CONFIG),
+            (VaultOff::Server, copy::SET_VAULT_OFF_SERVER),
         ] {
             ui.set_vault_settings(Some(VaultSettingsShown::Off(kind)));
             let texts = shown_texts(&ui, &p);
@@ -1384,10 +1685,9 @@ mod settings_page {
     #[test]
     fn disconnect_needs_two_clicks() {
         let (mut ui, mut p) = opened();
-        goes_to(&mut ui, &mut p, SubPage::Vault);
+        goes_to(&mut ui, &mut p, Section::Vault);
         ui.set_vault_settings(Some(VaultSettingsShown::Connected {
             email: "ana@ejemplo.es".into(),
-            lock_minutes: 15,
         }));
         assert!(click(&mut ui, &mut p, "settings-vault-disconnect").is_empty());
         assert!(shown_texts(&ui, &p).contains(&copy::SET_VAULT_DISCONNECT_CONFIRM.to_owned()));
@@ -1398,8 +1698,8 @@ mod settings_page {
         assert!(!shown_texts(&ui, &p).contains(&copy::SET_VAULT_DISCONNECT_CONFIRM.to_owned()));
         // Leaving the page or the connection drops the pending confirm.
         assert!(click(&mut ui, &mut p, "settings-vault-disconnect").is_empty());
-        goes_to(&mut ui, &mut p, SubPage::General);
-        goes_to(&mut ui, &mut p, SubPage::Vault);
+        goes_to(&mut ui, &mut p, Section::General);
+        goes_to(&mut ui, &mut p, Section::Vault);
         assert!(
             click(&mut ui, &mut p, "settings-vault-disconnect").is_empty(),
             "the first click asks again"
@@ -1407,9 +1707,35 @@ mod settings_page {
     }
 
     #[test]
+    fn a_server_change_asks_anew_before_it_disconnects() {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Vault);
+        ui.set_vault_settings(Some(VaultSettingsShown::Connected {
+            email: "ana@ejemplo.es".into(),
+        }));
+        assert!(click(&mut ui, &mut p, "settings-vault-disconnect").is_empty());
+        // An imported copy changes the server between the two clicks.
+        let values = Settings {
+            vault_server: VaultServer::Own,
+            vault_url: "https://vault.example".into(),
+            ..Settings::default()
+        };
+        let effects = ui.adopt_settings(values);
+        assert!(matches!(effects.as_slice(), [Effect::SettingsChanged(_)]));
+        ui.set_vault_settings(Some(VaultSettingsShown::Off(VaultOff::Server)));
+        assert!(click(&mut ui, &mut p, "settings-vault-disconnect").is_empty());
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-vault-disconnect"),
+            vec![Effect::VaultDisconnect]
+        );
+        ui.set_vault_settings(None);
+        assert!(shown_texts(&ui, &p).contains(&copy::vault_note("https://vault.example")));
+    }
+
+    #[test]
     fn vault_clicks_become_effects() {
         let (mut ui, mut p) = opened();
-        goes_to(&mut ui, &mut p, SubPage::Vault);
+        goes_to(&mut ui, &mut p, Section::Vault);
         assert_eq!(
             click(&mut ui, &mut p, "settings-vault-connect"),
             vec![Effect::ReadVaultEmail]
@@ -1422,17 +1748,11 @@ mod settings_page {
         );
         ui.set_vault_settings(Some(VaultSettingsShown::Connected {
             email: "ana@ejemplo.es".into(),
-            lock_minutes: 15,
         }));
         assert_eq!(
             click(&mut ui, &mut p, "settings-vault-lock-now"),
             vec![Effect::VaultLockNow]
         );
-        assert!(matches!(
-            &click(&mut ui, &mut p, "settings-vault-lock-after")[..],
-            [Effect::Menu(..)]
-        ));
-        assert_eq!(ui.menu_picked(4, &mut p), vec![Effect::VaultLockAfter(60)]);
     }
 
     #[test]
@@ -1444,7 +1764,7 @@ mod settings_page {
         }));
         ui.click(k_settings(), &mut p);
         assert_eq!(ui.take_email_fill(), None);
-        goes_to(&mut ui, &mut p, SubPage::Vault);
+        goes_to(&mut ui, &mut p, Section::Vault);
         assert_eq!(ui.take_email_fill().as_deref(), Some("ana@ejemplo.es"));
         assert_eq!(ui.take_email_fill(), None);
     }
@@ -1516,7 +1836,7 @@ mod settings_page {
     #[test]
     fn the_packages_page_lists_and_asks() {
         let (mut ui, mut p) = opened();
-        goes_to(&mut ui, &mut p, SubPage::Packages);
+        goes_to(&mut ui, &mut p, Section::Packages);
         ui.set_packages(packages());
         has_all(
             &shown_texts(&ui, &p),
@@ -1562,6 +1882,21 @@ mod settings_page {
         celestina_app::controls::testing::fit::dialog(content, size, theme)
     }
 
+    fn lowered_settings() -> Settings {
+        let mut values = Settings::default();
+        for row in crate::prefs::ALL {
+            if let (Some(set), Some(at), None) = (row.set, row.risky.first(), row.kept) {
+                let value = match row.kind {
+                    crate::prefs::Kind::Switch => crate::prefs::Value::Switch(*at == 1),
+                    _ => crate::prefs::Value::Choice(*at),
+                };
+                set(&mut values, value);
+            }
+        }
+        assert!(crate::prefs::lowered(&values).len() > 10);
+        values
+    }
+
     /// The window for `ui`, built for `theme` at `size`.
     fn window_at(ui: &Ui, p: &Profile, theme: &Theme, size: (f32, f32)) -> View {
         let tree = Tree::new(true, theme);
@@ -1599,14 +1934,45 @@ mod settings_page {
 
         let browsing = Ui::new(&p);
         let mut pages = vec![("browser".to_string(), browsing)];
-        for sub in SubPage::ALL {
+        for section in Section::ALL {
             let (mut ui, mut q) = opened();
-            goes_to(&mut ui, &mut q, sub);
-            if sub == SubPage::Packages {
+            goes_to(&mut ui, &mut q, section);
+            if section == Section::Packages {
                 ui.set_packages(packages());
             }
-            pages.push((format!("{sub:?}"), ui));
+            // Lowered rows: the summary, the dots and the risk lines.
+            if section == Section::General {
+                pages.push((format!("{section:?} plain"), ui));
+                let (mut low, _) = opened();
+                low.set_settings_values(lowered_settings());
+                ui = low;
+            }
+            pages.push((format!("{section:?}"), ui));
         }
+        for section in [Section::Privacy, Section::Permissions, Section::Vault] {
+            let (mut ui, mut q) = opened();
+            ui.set_settings_values(lowered_settings());
+            goes_to(&mut ui, &mut q, section);
+            pages.push((format!("{section:?} lowered"), ui));
+        }
+        let (mut hits, _) = opened();
+        hits.settings_search("sin");
+        pages.push(("search".to_owned(), hits));
+
+        let (mut ask, mut q) = opened();
+        goes_to(&mut ask, &mut q, Section::Privacy);
+        setting(&mut ask, &mut q, "preload");
+        let (mut typed, mut q) = opened();
+        goes_to(&mut typed, &mut q, Section::Privacy);
+        setting(&mut typed, &mut q, "dns");
+        typed.menu_picked(3, &mut q);
+        let (mut listed, mut q) = opened();
+        goes_to(&mut listed, &mut q, Section::Search);
+        setting(&mut listed, &mut q, "own_engines");
+        let list_sheet = DialogSize::Sheet {
+            max: prefs_ui::SHEET_MAX,
+            inset: prefs_ui::SHEET_INSET,
+        };
 
         let mut welcome = Ui::new(&p);
         welcome.show_import(vec![
@@ -1616,7 +1982,7 @@ mod settings_page {
         let mut space = Ui::new(&p);
         space.click(k_add_space(), &mut p);
         let (mut package, mut q) = opened();
-        goes_to(&mut package, &mut q, SubPage::Packages);
+        goes_to(&mut package, &mut q, Section::Packages);
         let mut shown = packages();
         shown.install = Some(install(false, true));
         package.set_packages(shown);
@@ -1626,7 +1992,7 @@ mod settings_page {
             inset: super::super::settings::packages::SHEET_INSET,
         };
         let theme = Theme::dark();
-        for size in FIT_SIZES {
+        for size in FIT_SIZES.into_iter().chain([(720.0, 600.0)]) {
             for radius in FIT_RADII {
                 for (name, ui) in &pages {
                     let build = |theme: &Theme, size| window_at(ui, &p, theme, size);
@@ -1640,6 +2006,9 @@ mod settings_page {
                     ("welcome", &welcome, DialogSize::XWide.width(size.0, &theme)),
                     ("space", &space, DialogSize::Wide.width(size.0, &theme)),
                     ("package", &package, sheet.width(size.0, &theme)),
+                    ("ask", &ask, DialogSize::Wide.width(size.0, &theme)),
+                    ("text", &typed, DialogSize::Wide.width(size.0, &theme)),
+                    ("list", &listed, list_sheet.width(size.0, &theme)),
                 ] {
                     let build = |theme: &Theme, size| dialog_at(ui, theme, size);
                     assert_eq!(
@@ -1658,7 +2027,7 @@ mod settings_page {
     #[test]
     fn the_install_sheet_shows_what_the_package_asks() {
         let (mut ui, mut p) = opened();
-        goes_to(&mut ui, &mut p, SubPage::Packages);
+        goes_to(&mut ui, &mut p, Section::Packages);
         let mut shown = packages();
         shown.install = Some(install(false, false));
         ui.set_packages(shown.clone());
@@ -1701,7 +2070,7 @@ mod settings_page {
     #[test]
     fn the_update_notice_offers_both_ways() {
         let (mut ui, mut p) = opened();
-        goes_to(&mut ui, &mut p, SubPage::Packages);
+        goes_to(&mut ui, &mut p, Section::Packages);
         let mut shown = packages();
         shown.update = Some(UpdateShown {
             name: "Lectura limpia".into(),
@@ -1740,28 +2109,88 @@ mod settings_page {
     }
 
     #[test]
-    fn import_rows_import_again() {
+    fn the_import_row_brings_both_browsers_again() {
         use berilo_core::import::Browser;
         let (mut ui, mut p) = opened();
-        goes_to(&mut ui, &mut p, SubPage::Import);
+        goes_to(&mut ui, &mut p, Section::Import);
         has_all(
             &shown_texts(&ui, &p),
             &[
                 "DESDE OTROS NAVEGADORES",
-                copy::IMPORT_ROW_ZEN,
-                copy::IMPORT_ROW_FLOORP,
-                copy::SET_IMPORT_AGAIN,
-                copy::SET_IMPORT_NOTE,
+                "Importar otra vez",
+                "Zen y Floorp",
             ],
         );
         assert_eq!(
-            ui.click(Key::indexed("settings-import-again", 0), &mut p),
-            vec![Effect::ImportRun(vec![Browser::Zen])]
+            setting(&mut ui, &mut p, "import_browsers"),
+            vec![Effect::ImportRun(vec![Browser::Zen, Browser::Floorp])]
         );
+    }
+
+    /// Two windows of one Berilo: the second takes the values the first
+    /// records, and names the new keys in its own menus and rows.
+    #[test]
+    fn a_recorded_combination_names_itself_in_every_window() {
+        use crate::prefs::ShortcutId;
+        let ((mut ui, mut p), (mut other, mut q)) = (opened(), opened());
+        goes_to(&mut ui, &mut p, Section::Shortcuts);
         assert_eq!(
-            ui.click(Key::indexed("settings-import-again", 1), &mut p),
-            vec![Effect::ImportRun(vec![Browser::Floorp])]
+            ui.record_key(u32::from(b'k'), [true, false, false, false]),
+            None
         );
+        let row = prefs_ui::k_setting("key_new_space");
+        assert!(ui.event(&UiEvent::Click(row), &mut p).is_empty());
+        let words = &copy::SETTINGS_TEXTS;
+        has_all(&shown_texts(&ui, &p), &[words.recording]);
+        ui.record_key(u32::from(b't'), [true, false, false, false]);
+        let taken = (words.taken_key)("Pesta\u{f1}a nueva");
+        has_all(&shown_texts(&ui, &p), &[&taken]);
+        let effects = ui
+            .record_key(u32::from(b'e'), [true, true, false, false])
+            .unwrap_or_default();
+        assert!(matches!(&effects[..], [Effect::SettingsChanged(_)]));
+        for effect in effects {
+            if let Effect::SettingsChanged(values) = effect {
+                other.set_settings_values(*values);
+            }
+        }
+        let chosen = format!("Ctrl+{}+E", copy::KEY_NAMES.shift);
+        for ui in [&ui, &other] {
+            assert_eq!(
+                ui.key_label(ShortcutId::NewSpace).as_deref(),
+                Some(chosen.as_str())
+            );
+        }
+        let effects = other.click(k_header(), &mut q);
+        let keys: Vec<_> = effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Dropdown(_, items) => Some(items),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|i| i.key.as_deref())
+            .collect();
+        assert_eq!(keys, [chosen.as_str()]);
+        has_all(
+            &shown_texts(&ui, &p),
+            &[copy::KEY_NAMES.shift, "E", words.reset_all],
+        );
+    }
+
+    #[test]
+    fn a_click_elsewhere_or_leaving_the_page_ends_a_recording() {
+        let (mut ui, mut p) = opened();
+        let held = [true, false, false, false];
+        for away in [address::k_address(), k_settings()] {
+            if ui.settings_page().is_none() {
+                ui.click(k_settings(), &mut p);
+            }
+            goes_to(&mut ui, &mut p, Section::Shortcuts);
+            ui.event(&UiEvent::Click(prefs_ui::k_setting("key_print")), &mut p);
+            ui.event(&UiEvent::Click(away), &mut p);
+            assert_eq!(ui.record_key(u32::from(b'k'), held), None, "{away:?}");
+        }
     }
 }
 
@@ -1849,7 +2278,9 @@ mod sidebar_width {
             ui.note_active(&p, Some(id));
             assert_bar_fits(&ui, &p, &format!("long host at {width}"));
             ui.safety.share_active = true;
-            assert_bar_fits(&ui, &p, &format!("long host with sharing at {width}"));
+            ui.set_recording([(id, true)].into());
+            assert!(has_key(&window_of(&ui, &p), address::k_recording()));
+            assert_bar_fits(&ui, &p, &format!("sharing and recording at {width}"));
             let (plain, id) = page_tab("http://example.org/");
             let mut ui = at_width(&plain, width);
             ui.note_active(&plain, Some(id));
@@ -2451,7 +2882,7 @@ mod home_page {
             vec![Effect::FocusAddress(String::new())]
         );
         assert!(ui.address.in_page);
-        let all = Shortcut::all();
+        let all = Shortcut::all(&Default::default());
         let alt_home = all
             .iter()
             .find(|s| s.id == Shortcut::Home.id())
@@ -2521,8 +2952,14 @@ mod home_page {
         ui.click(home::k_hide(0), &mut p);
         ui.click(home::k_hide(0), &mut p);
         assert_eq!(p.settings.home_hidden.len(), 2);
-        ui.click(home::k_restore(), &mut p);
-        assert!(p.settings.home_hidden.is_empty());
+        ui.toggle_settings();
+        ui.click(crate::prefs_ui::k_tab(3), &mut p);
+        assert_eq!(
+            ui.click(crate::prefs_ui::k_setting("home_restore"), &mut p),
+            vec![Effect::SettingsAsk(Box::new(
+                crate::prefs_ui::Event::Action(crate::prefs::ActionId::HomeRestore)
+            ))]
+        );
     }
 
     #[test]
@@ -2530,9 +2967,10 @@ mod home_page {
         let (mut p, id) = blank();
         let mut ui = home_ui(&p, id, &["a.example"]);
         ui.toggle_settings();
+        ui.click(crate::prefs_ui::k_tab(3), &mut p);
         let live = |ui: &Ui, p: &Profile| -> Result<bool, String> {
             let view = window_of(ui, p);
-            Ok(find(&view, home::k_restore())
+            Ok(find(&view, crate::prefs_ui::k_setting("home_restore"))
                 .ok_or("no button")?
                 .interactive)
         };
@@ -2830,32 +3268,18 @@ mod home_sites {
     }
 
     #[test]
-    fn turning_the_sites_off_leaves_home_with_its_search_field_alone() -> Result<(), String> {
-        let (mut p, mut ui) = home_profile();
+    fn turning_the_sites_off_leaves_home_with_its_search_field_alone() {
+        let (p, mut ui) = home_profile();
         assert!(has_key(&window_of(&ui, &p), home::k_site(0)));
-        p.settings.home_hidden.push("b.example".into());
-        ui.toggle_settings();
-        let restore_live = |ui: &Ui, p: &Profile| -> Result<bool, String> {
-            Ok(find(&window_of(ui, p), home::k_restore())
-                .ok_or("no button")?
-                .interactive)
-        };
-        assert!(restore_live(&ui, &p)?);
-        ui.click(home::k_sites_switch(), &mut p);
-        assert!(p.settings.hide_home_sites);
-        assert!(
-            !restore_live(&ui, &p)?,
-            "restore stays live with the sites off"
-        );
-        ui.toggle_settings();
+        ui.set_settings_values(crate::prefs::Settings {
+            home_sites: false,
+            ..Default::default()
+        });
         let view = window_of(&ui, &p);
         assert!(has_key(&view, home::k_search()));
         assert!(!has_key(&view, home::k_site(0)));
         assert!(!texts_of(&view).contains(&copy::HOME_EMPTY_TITLE.to_owned()));
         assert!(ui.sites(&p).is_empty());
-        ui.click(home::k_sites_switch(), &mut p);
-        assert!(!p.settings.hide_home_sites);
-        Ok(())
     }
 }
 
@@ -2893,4 +3317,196 @@ fn a_panel_over_the_page_keeps_the_pointer() -> Result<(), String> {
     }
     assert!(over_page > 0, "the panel lies over the page");
     Ok(())
+}
+
+mod behaviour {
+    use super::*;
+    use crate::prefs::{
+        AfterClose, CompactDelay, Density, HomeCount, NewTab, PinColumns, Settings, Side,
+        SuggestCount,
+    };
+
+    fn set(ui: &mut Ui, change: impl FnOnce(&mut Settings)) {
+        let mut values = Settings::default();
+        change(&mut values);
+        ui.set_settings_values(values);
+    }
+
+    fn opened() -> (Ui, Profile) {
+        let p = profile(2);
+        let mut ui = Ui::new(&p);
+        ui.note_active(&p, Some(TabId(10)));
+        (ui, p)
+    }
+
+    fn url_of(p: &Profile, effects: &[Effect]) -> String {
+        match effects.first() {
+            Some(Effect::Show(Some(id))) => p.tab(*id).map(|t| t.url.clone()).unwrap_or_default(),
+            other => format!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_new_tab_shows_what_is_set() {
+        for (new_tab, url, home) in [
+            (NewTab::Home, "about:blank", true),
+            (NewTab::Blank, "about:blank", false),
+            (NewTab::Address, "https://mine.example/", false),
+        ] {
+            let (mut ui, mut p) = opened();
+            set(&mut ui, |s| {
+                s.new_tab = new_tab;
+                s.new_tab_address = "https://mine.example/".into();
+            });
+            let effects = ui.new_tab(&mut p);
+            assert_eq!(url_of(&p, &effects), url, "{new_tab:?}");
+            let Some(Effect::Show(Some(id))) = effects.first() else {
+                return;
+            };
+            ui.note_active(&p, Some(*id));
+            assert_eq!(ui.is_home(&p), home, "{new_tab:?}");
+        }
+    }
+
+    #[test]
+    fn closing_returns_to_the_last_shown_tab_only_when_set() {
+        for (after_close, next) in [(AfterClose::Neighbour, 12), (AfterClose::LastUsed, 10)] {
+            let (mut ui, p) = opened();
+            set(&mut ui, |s| s.after_close = after_close);
+            ui.note_active(&p, Some(TabId(11)));
+            assert_eq!(
+                ui.close_tab(&p, TabId(11)),
+                vec![Effect::Close {
+                    tab: TabId(11),
+                    next: Some(TabId(next))
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn the_wheel_and_the_swipe_do_nothing_when_off() {
+        let (mut ui, p) = opened();
+        assert!(!ui.tab_wheel(1.0, 0.0, &p).is_empty());
+        assert!(!ui.scroll(400.0, 0.0, &p).is_empty());
+        set(&mut ui, |s| {
+            s.wheel_tabs = false;
+            s.swipe_spaces = false;
+        });
+        assert!(ui.tab_wheel(1.0, 0.0, &p).is_empty());
+        assert!(ui.scroll(400.0, 0.0, &p).is_empty());
+    }
+
+    #[test]
+    fn the_sidebar_and_its_edge_move_to_the_right() {
+        let (mut ui, p) = opened();
+        for side in [Side::Left, Side::Right] {
+            set(&mut ui, |s| s.sidebar_side = side);
+            let tree = laid_out(window_of(&ui, &p), SIZE);
+            let bar = rect_of(&tree, k_sidebar());
+            let page = rect_of(&tree, Key::named("page-frame"));
+            assert_eq!(bar.x > page.x, side == Side::Right, "{bar:?} {page:?}");
+        }
+        ui.set_mode(SidebarMode::Compact);
+        ui.page_width = 1000.0;
+        assert!(!ui.page_pointer(2.0));
+        assert!(ui.page_pointer(998.0));
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        assert!(rect_of(&tree, Key::named("compact-overlay")).x > SIZE.0 / 2.0);
+    }
+
+    #[test]
+    fn density_and_pin_columns_shape_the_sidebar() {
+        let (mut ui, mut p) = opened();
+        for id in [10, 11, 12] {
+            p.pin_tab(TabId(id));
+        }
+        p.pin_tab(TabId(20));
+        for (density, height, columns) in [
+            (Density::Normal, 36.0, PinColumns::Five),
+            (Density::Compact, 30.0, PinColumns::Three),
+        ] {
+            set(&mut ui, |s| {
+                s.density = density;
+                s.pin_columns = columns;
+            });
+            assert_eq!(ui.tab_row_height(), height);
+            let tree = laid_out(window_of(&ui, &p), SIZE);
+            let first = rect_of(&tree, k_pin(TabId(10)));
+            let last = rect_of(&tree, k_pin(TabId(20)));
+            assert_eq!(first.y == last.y, columns == PinColumns::Five);
+            assert_eq!(first.h, ui.pin_height());
+        }
+    }
+
+    #[test]
+    fn the_compact_sidebar_takes_the_set_time_to_come_in() {
+        let (mut ui, _p) = opened();
+        set(&mut ui, |s| s.compact_delay = CompactDelay::None);
+        ui.set_mode(SidebarMode::Compact);
+        ui.page_pointer(1.0);
+        assert_eq!(compact::slide_time(&ui), Duration::ZERO);
+    }
+
+    #[test]
+    fn home_lists_as_many_sites_as_set() {
+        use berilo_core::HistoryEntry;
+        let (mut ui, p) = opened();
+        for n in 0..20 {
+            ui.note_visit(HistoryEntry::new(
+                100 + n,
+                format!("https://s{n}.example/"),
+                format!("s{n}"),
+            ));
+        }
+        for count in [HomeCount::Four, HomeCount::Twelve] {
+            set(&mut ui, |s| s.home_count = count);
+            assert_eq!(ui.sites(&p).len(), count.number());
+        }
+        set(&mut ui, |s| s.home_sites = false);
+        assert!(ui.sites(&p).is_empty());
+    }
+
+    #[test]
+    fn suggestions_follow_the_sources_and_the_total() {
+        let (mut ui, mut p) = opened();
+        for n in 0..12u64 {
+            p.spaces[0].tabs.push(Tab::new(
+                TabId(100 + n),
+                format!("https://word{n}.example/"),
+            ));
+        }
+        let rows = |ui: &mut Ui| {
+            ui.begin_editing(String::new(), true);
+            ui.address_typed("word", &p);
+            ui.address().items().len()
+        };
+        set(&mut ui, |s| s.suggest_count = SuggestCount::Five);
+        assert_eq!(rows(&mut ui), 3);
+        set(&mut ui, |s| s.suggest_count = SuggestCount::Twelve);
+        assert_eq!(rows(&mut ui), 6);
+        set(&mut ui, |s| s.suggest_tabs = false);
+        assert_eq!(rows(&mut ui), 1);
+    }
+
+    #[test]
+    fn a_link_waits_for_a_profile() {
+        let (mut ui, mut p) = opened();
+        ui.profiles = vec![ProfileEntry {
+            id: ProfileId("trabajo".into()),
+            name: "Trabajo".into(),
+            colour: "#8ee0b4".into(),
+            elsewhere: false,
+        }];
+        ui.ask_link("https://a.example/x".into());
+        let sheet =
+            build(|cx| window::modal(&ui, cx).unwrap_or_else(|| view::col(Key::named("none"))));
+        let texts = texts_of(&sheet);
+        assert!(texts.contains(&copy::LINK_TITLE.to_owned()) && texts.contains(&"Trabajo".into()));
+        assert_eq!(
+            ui.click(Key::indexed("link-profile", 0), &mut p),
+            vec![Effect::OpenLinks(ProfileId("trabajo".into()))]
+        );
+        assert_eq!(ui.take_links(), ["https://a.example/x"]);
+    }
 }

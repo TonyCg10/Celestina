@@ -15,6 +15,7 @@ use super::{
     text_style, Held, MenuAction, Ui, BOTTOM_ROW, SPACE_CHIP, SPACE_HEADER,
 };
 use crate::copy;
+use crate::prefs::ShortcutId;
 
 pub(super) fn space_icon(icon: &str) -> &'static str {
     known_icon(icon)
@@ -190,7 +191,7 @@ pub fn list_menu(ui: &Ui, profile: &Profile) -> Menu {
     }
     menu.inert(MenuItem::separator());
     let mut new = item(copy::NEW_SPACE, "plus");
-    new.key = Some("Ctrl+Alt+N".to_owned());
+    new.key = ui.key_label(ShortcutId::NewSpace);
     menu.push(new, MenuAction::NewSpace);
     menu.inert(MenuItem::separator());
     menu.submenu(

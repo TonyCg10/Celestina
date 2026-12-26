@@ -9,6 +9,8 @@ use celestina_app::{
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
+pub use berilo_vault_io::shown::{Body, PanelShown, VaultClick};
+
 use super::{centred, floating_card, glyph, text_style, POPOVER_PAD, POPOVER_ROW};
 use crate::copy;
 
@@ -40,75 +42,34 @@ fn k_code(i: usize) -> Key {
     Key::indexed("vault-code", i as u64)
 }
 
-/// What a click in the panel asks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VaultClick {
-    Toggle,
-    Unlock,
-    Lock,
-    Row(usize),
-    Confirm,
-    Copy(usize),
-    Code(usize),
-    FillCode,
-}
-
-impl VaultClick {
-    pub fn from_key(key: Key) -> Option<Self> {
-        if key == k_vault_key() {
-            return Some(Self::Toggle);
-        }
-        if key == k_unlock() {
-            return Some(Self::Unlock);
-        }
-        if key == k_lock() {
-            return Some(Self::Lock);
-        }
-        if key == k_confirm() {
-            return Some(Self::Confirm);
-        }
-        if key == k_fill_code() {
-            return Some(Self::FillCode);
-        }
-        (0..MAX_ROWS).find_map(|i| {
-            if key == k_row(i) {
-                Some(Self::Row(i))
-            } else if key == k_copy(i) {
-                Some(Self::Copy(i))
-            } else if key == k_code(i) {
-                Some(Self::Code(i))
-            } else {
-                None
-            }
-        })
+/// The click a view key stands for.
+pub fn click_of(key: Key) -> Option<VaultClick> {
+    if key == k_vault_key() {
+        return Some(VaultClick::Toggle);
     }
-}
-
-/// The panel's body.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Body {
-    /// Off, with the reason line.
-    Off(&'static str),
-    Locked,
-    /// An unlock or a read runs.
-    Busy,
-    List,
-}
-
-/// What the panel draws, rebuilt by the window from its vault model.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PanelShown {
-    pub site: String,
-    pub body: Body,
-    /// Name and user per row.
-    pub rows: Vec<(String, String)>,
-    pub fillable: bool,
-    /// Why nothing is filled here (a copy string).
-    pub refusal: Option<String>,
-    pub confirm: Option<String>,
-    pub offline: bool,
-    pub notice: Option<&'static str>,
-    pub code: Option<String>,
+    if key == k_unlock() {
+        return Some(VaultClick::Unlock);
+    }
+    if key == k_lock() {
+        return Some(VaultClick::Lock);
+    }
+    if key == k_confirm() {
+        return Some(VaultClick::Confirm);
+    }
+    if key == k_fill_code() {
+        return Some(VaultClick::FillCode);
+    }
+    (0..MAX_ROWS).find_map(|i| {
+        if key == k_row(i) {
+            Some(VaultClick::Row(i))
+        } else if key == k_copy(i) {
+            Some(VaultClick::Copy(i))
+        } else if key == k_code(i) {
+            Some(VaultClick::Code(i))
+        } else {
+            None
+        }
+    })
 }
 
 fn small(key: &'static str, s: &str, role: Role, cx: &ViewCx<'_>) -> View {
@@ -319,12 +280,9 @@ mod tests {
 
     #[test]
     fn keys_map_back_to_clicks() {
-        assert_eq!(
-            VaultClick::from_key(k_vault_key()),
-            Some(VaultClick::Toggle)
-        );
-        assert_eq!(VaultClick::from_key(k_row(3)), Some(VaultClick::Row(3)));
-        assert_eq!(VaultClick::from_key(k_copy(0)), Some(VaultClick::Copy(0)));
-        assert_eq!(VaultClick::from_key(Key::named("other")), None);
+        assert_eq!(click_of(k_vault_key()), Some(VaultClick::Toggle));
+        assert_eq!(click_of(k_row(3)), Some(VaultClick::Row(3)));
+        assert_eq!(click_of(k_copy(0)), Some(VaultClick::Copy(0)));
+        assert_eq!(click_of(Key::named("other")), None);
     }
 }

@@ -6,7 +6,7 @@ use berilo_core::{omnibox, ProfileId};
 use berilo_engine::{PageMenu, ViewId};
 use celestina_app::AppCx;
 
-use super::{house_redirect, page_key, Browser, Host};
+use super::{page_key, Browser, Host};
 use crate::{
     clipboard,
     guard::Task,
@@ -57,8 +57,8 @@ impl<E: Host> Browser<E> {
             }
             PageAction::OpenInProfile(url, profile) => self.open_in_profile(profile, &url, cx),
             PageAction::Search(text) => {
-                let engine = self.ui.settings_values().engine();
-                if let Some(url) = omnibox::search_url(engine, &text) {
+                let template = self.ui.settings_values().engine_template();
+                if let Some(url) = omnibox::search_url(template, &text) {
                     return self.ui.open_url_tab(&mut self.profile, url.as_str());
                 }
             }
@@ -76,11 +76,7 @@ impl<E: Host> Browser<E> {
                 self.guard.input(view, Instant::now());
                 self.engine.edit(view, command);
             }
-            PageAction::Paste => {
-                self.guard.input(view, Instant::now());
-                self.paste_for = Some(view);
-                cx.paste_typed(clipboard::PASTE_TYPES);
-            }
+            PageAction::Paste => self.paste_into(view, cx),
         }
         Vec::new()
     }
@@ -101,9 +97,10 @@ impl<E: Host> Browser<E> {
             None => self.open_window(profile.clone(), cx),
         }
         if self.profile.id == profile {
-            let effects = self
-                .ui
-                .open_url_tab(&mut self.profile, &house_redirect(url));
+            let effects = self.ui.open_url_tab(
+                &mut self.profile,
+                &crate::blocker::shorteners::cleaned(url, self.settings.clean_links),
+            );
             self.apply(effects, cx);
         }
         self.enter(back);

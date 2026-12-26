@@ -11,15 +11,17 @@ pub mod filters;
 pub mod keys;
 pub mod page_rules;
 mod page_script;
+mod policy;
 pub mod pump;
 mod requests;
 mod share;
+mod site_data;
 mod state;
 pub mod switches;
 pub mod version;
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ffi::{c_char, CString},
     num::NonZeroU32,
     os::raw::c_int,
@@ -31,9 +33,10 @@ use std::{
 use cef::*;
 use celestina_wayland::egl::GlHandle;
 
+use crate::policy::Policy;
 use crate::seam::{
     Answer, Button, CdpCall, DataSession, EditCommand, Engine, EngineError, EngineEvent,
-    InputEvent, Mods, RequestId, SecureDns, ViewId, ViewSize,
+    InputEvent, Mods, RequestId, ViewId, ViewSize,
 };
 
 /// The first `items` strings of a list CEF lends a handler. Read through a
@@ -44,46 +47,6 @@ pub(crate) fn strings(list: Option<&mut CefStringList>, items: usize) -> Vec<Str
     // Dropping the view frees nothing.
     let raw: *mut sys::_cef_string_list_t = list.into();
     CefStringList::from(raw).into_iter().take(items).collect()
-}
-
-/// Sets one preference; one that cannot be set counts only if it already
-/// holds the value.
-fn set_preference<M: ImplPreferenceManager>(
-    manager: &M,
-    name: &CefString,
-    pref: switches::Pref,
-) -> bool {
-    if manager.can_set_preference(Some(name)) != 1 {
-        return manager
-            .preference(Some(name))
-            .is_some_and(|current| holds(&current, pref));
-    }
-    let Some(mut value) = value_create() else {
-        return false;
-    };
-    let typed = match pref {
-        switches::Pref::Bool(on) => value.set_bool(c_int::from(on)),
-        switches::Pref::Int(n) => value.set_int(n),
-        switches::Pref::Text(text) => value.set_string(Some(&text.into())),
-    };
-    // The C wrapper refuses a null error string, and the binding passes null
-    // for an empty one: it starts non-empty.
-    let mut error: CefString = " ".into();
-    typed == 1 && manager.set_preference(Some(name), Some(&mut value), Some(&mut error)) == 1
-}
-
-/// Whether a preference's current value is `pref`.
-fn holds(current: &Value, pref: switches::Pref) -> bool {
-    match pref {
-        switches::Pref::Bool(on) => {
-            current.get_type() == ValueType::BOOL && (current.bool() != 0) == on
-        }
-        switches::Pref::Int(n) => current.get_type() == ValueType::INT && current.int() == n,
-        switches::Pref::Text(text) => {
-            current.get_type() == ValueType::STRING
-                && CefString::from(&current.string()).to_string() == text
-        }
-    }
 }
 
 /// Called from any CEF thread with the delay CEF asks the pump to run after.
@@ -352,9 +315,9 @@ fn window_info(cpu_frames: bool) -> WindowInfo {
     }
 }
 
-fn browser_settings() -> BrowserSettings {
+fn browser_settings(frame_rate: u32) -> BrowserSettings {
     BrowserSettings {
-        windowless_frame_rate: 60,
+        windowless_frame_rate: policy::frame_rate(frame_rate),
         background_color: 0xffff_ffff,
         ..Default::default()
     }
@@ -364,6 +327,7 @@ fn browser_settings() -> BrowserSettings {
 struct LiveView {
     browser: Browser,
     browser_id: i32,
+    hidden: bool,
     _observer: Option<Registration>,
 }
 
@@ -375,7 +339,9 @@ pub struct CefEngine {
     devtools: HashMap<ViewId, ViewId>,
     next_view: u64,
     next_call: u32,
-    dns: SecureDns,
+    policy: Policy,
+    /// The folder of every profile's engine data.
+    root: PathBuf,
     pump: pump::Pump,
     cpu_frames: bool,
     /// Pointer buttons held, as CEF's event flags.
@@ -452,19 +418,19 @@ impl CefEngine {
         url: &str,
         size: ViewSize,
     ) -> Result<(), EngineError> {
-        let mut context = self.context(session).ok_or(EngineError::View)?;
-        self.create(id, &mut context, url, size)
+        let context = self.context(session).ok_or(EngineError::View)?;
+        self.create(id, (session.index, context), url, size)
     }
 
     fn create(
         &mut self,
         id: ViewId,
-        context: &mut RequestContext,
+        (session, mut context): (usize, RequestContext),
         url: &str,
         size: ViewSize,
     ) -> Result<(), EngineError> {
         let window_info = window_info(self.cpu_frames);
-        let settings = browser_settings();
+        let settings = browser_settings(self.policy.frame_rate);
         let mut client = client::new_client(0);
         // The view must be known before CEF asks its size during creation.
         let placeholder = -(i32::try_from(id.0).unwrap_or(i32::MAX));
@@ -478,10 +444,12 @@ impl CefEngine {
                     popup: state::Pictures::default(),
                     popup_rect: None,
                     url: String::new(),
+                    session: Some(session),
                     devtools: false,
                 },
             )
         });
+        state::with(|s| s.early = Some(Vec::new()));
         let mut extra_info = page_rules::extra_info();
         let browser = browser_host_create_browser_sync(
             Some(&window_info),
@@ -489,10 +457,11 @@ impl CefEngine {
             Some(&url.into()),
             Some(&settings),
             extra_info.as_mut(),
-            Some(context),
+            Some(&mut context),
         );
         let Some(browser) = browser else {
             state::with(|s| s.views.remove(&placeholder));
+            requests::created();
             return Err(EngineError::View);
         };
         let browser_id = browser.identifier();
@@ -502,6 +471,7 @@ impl CefEngine {
                 s.views.insert(browser_id, view);
             }
         });
+        requests::created();
         let observer = browser.host().and_then(|h| {
             h.add_dev_tools_message_observer(Some(&mut client::DevToolsResults::new()))
         });
@@ -513,6 +483,7 @@ impl CefEngine {
             LiveView {
                 browser,
                 browser_id,
+                hidden: false,
                 _observer: observer,
             },
         );
@@ -580,13 +551,16 @@ impl CefEngine {
         {
             return Err(EngineError::Start("CefInitialize".to_owned()));
         }
+        // Before anything loads: from here on no proxy of the environment.
+        let start_policy = Policy::default();
+        policy::apply_global(&start_policy)?;
         // The probe's view: no profile (an in-memory context), no state
         // entry, so it reports nothing and every request it makes is denied.
         let blank = browser_host_create_browser_sync(
             Some(&window_info(options.cpu_frames)),
             Some(&mut client::new_client(0)),
             Some(&"about:blank".into()),
-            Some(&browser_settings()),
+            Some(&browser_settings(Policy::default().frame_rate)),
             None,
             None,
         );
@@ -608,7 +582,8 @@ impl CefEngine {
             devtools: HashMap::new(),
             next_view: 1,
             next_call: 1,
-            dns: SecureDns::System,
+            policy: start_policy,
+            root: options.root.clone(),
             pump: pump::Pump::default(),
             cpu_frames: options.cpu_frames,
             held: 0,
@@ -762,6 +737,9 @@ impl CefEngine {
         }
     }
 
+    /// CEF 158 has no off-screen DevTools: it ignores `windowless` and opens a
+    /// native Chrome window that never draws here (8.1). Nothing calls this.
+    ///
     /// Opens DevTools for `inspected` in an off-screen view of its own (8.1):
     /// in process, no port or pipe. The view is usable once CEF created it
     /// (its first frame); it closes with the inspected view. One per view.
@@ -794,6 +772,7 @@ impl CefEngine {
                     popup: state::Pictures::default(),
                     popup_rect: None,
                     url: String::new(),
+                    session: None,
                     devtools: true,
                 },
             )
@@ -804,11 +783,7 @@ impl CefEngine {
             runtime_style: RuntimeStyle::ALLOY,
             ..Default::default()
         };
-        let settings = BrowserSettings {
-            windowless_frame_rate: 60,
-            background_color: 0xffff_ffff,
-            ..Default::default()
-        };
+        let settings = browser_settings(self.policy.frame_rate);
         let mut client = client::new_client(placeholder);
         host.show_dev_tools(Some(&window_info), Some(&mut client), Some(&settings), None);
         self.devtools.insert(inspected, id);
@@ -936,58 +911,6 @@ impl CefEngine {
         state::with(|s| s.views.get(&browser).map(|v| v.url.clone())).flatten()
     }
 
-    /// Sets the preferences of 4.2: profile ones on `context`, local-state
-    /// ones on the global manager.
-    fn set_preferences(context: &RequestContext) -> Result<(), EngineError> {
-        let global = preference_manager_get_global();
-        for (name, pref) in switches::PREFERENCES {
-            let name_cef: CefString = (*name).into();
-            let done = if context.has_preference(Some(&name_cef)) == 1 {
-                set_preference(context, &name_cef, *pref)
-            } else if let Some(global) = global
-                .as_ref()
-                .filter(|g| g.has_preference(Some(&name_cef)) == 1)
-            {
-                set_preference(global, &name_cef, *pref)
-            } else {
-                switches::MAY_BE_ABSENT.contains(name)
-            };
-            if !done {
-                return Err(EngineError::Preference((*name).to_owned()));
-            }
-        }
-        Ok(())
-    }
-
-    /// Who resolves names from now on, for every profile (the preference is
-    /// the browser's, not a profile's).
-    pub fn set_dns(&mut self, dns: SecureDns) -> Result<(), EngineError> {
-        self.dns = dns;
-        Self::apply_dns(dns)
-    }
-
-    fn apply_dns(dns: SecureDns) -> Result<(), EngineError> {
-        let (mode, templates) = match dns.template() {
-            // "automatic" sends the first loads through the system resolver
-            // while it still probes the provider (measured on CEF 158).
-            Some(template) => ("secure", template),
-            None => ("off", ""),
-        };
-        let global = preference_manager_get_global();
-        for (name, text) in [
-            ("dns_over_https.templates", templates),
-            ("dns_over_https.mode", mode),
-        ] {
-            let done = global
-                .as_ref()
-                .is_some_and(|g| set_preference(g, &name.into(), switches::Pref::Text(text)));
-            if !done {
-                return Err(EngineError::Preference(name.to_owned()));
-            }
-        }
-        Ok(())
-    }
-
     fn host(&self, view: ViewId) -> Option<BrowserHost> {
         self.views.get(&view)?.browser.host()
     }
@@ -1048,15 +971,28 @@ impl Engine for CefEngine {
             do_message_loop_work();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        Self::set_preferences(&context)?;
-        Self::apply_dns(self.dns)?;
+        policy::set_preferences(&context, switches::PREFERENCES)?;
+        policy::apply_profile(&context, &self.policy)?;
+        // Chromium keeps passed certificate errors on disk for days; whether
+        // one still counts is Berilo's to say (5.4).
+        context.clear_certificate_exceptions(None);
         // A grant left from an earlier run is not Berilo's (5.3).
         if !requests::reset_grants(&context) {
             return Err(EngineError::Preference(
                 "profile.content_settings.exceptions".to_owned(),
             ));
         }
-        state::with(|s| s.contexts.push(context.clone()));
+        state::with(|s| {
+            s.contexts.push(context.clone());
+            s.zooms.push(BTreeMap::new());
+        });
+        // A clearing owed from the last exit, before any page of the
+        // profile loads; then this run's own, if the setting asks.
+        let clear = self.policy.clear_on_exit;
+        if clear && crate::leftover::pending(profile_dir) {
+            let _ = site_data::clear_all(&[&context]);
+        }
+        crate::leftover::set(profile_dir, clear);
         self.sessions.push((profile_dir.to_path_buf(), context));
         Ok(DataSession {
             index: self.sessions.len() - 1,
@@ -1073,7 +1009,7 @@ impl Engine for CefEngine {
         if let Some(reason) = &self.sandbox.failed {
             return Err(EngineError::Sandbox(reason.clone()));
         }
-        let mut context = self.context(session).ok_or(EngineError::View)?;
+        let context = self.context(session).ok_or(EngineError::View)?;
         let id = ViewId(self.next_view);
         self.next_view += 1;
         if !self.sandbox.proven {
@@ -1087,7 +1023,7 @@ impl Engine for CefEngine {
             );
             return Ok(id);
         }
-        self.create(id, &mut context, url, size)?;
+        self.create(id, (session.index, context), url, size)?;
         spawn_probe(self.sandbox.sender.clone(), false);
         Ok(id)
     }
@@ -1167,7 +1103,14 @@ impl Engine for CefEngine {
     fn set_hidden(&mut self, view: ViewId, hidden: bool) {
         if let Some(host) = self.host(view) {
             host.was_hidden(c_int::from(hidden));
-            host.set_windowless_frame_rate(if hidden { 1 } else { 60 });
+            host.set_windowless_frame_rate(if hidden {
+                1
+            } else {
+                policy::frame_rate(self.policy.frame_rate)
+            });
+        }
+        if let Some(live) = self.views.get_mut(&view) {
+            live.hidden = hidden;
         }
     }
 
@@ -1288,6 +1231,22 @@ impl Engine for CefEngine {
         requests::answer(request, answer);
     }
 
+    fn set_policy(&mut self, policy: &Policy) -> Result<(), EngineError> {
+        CefEngine::set_policy(self, policy)
+    }
+
+    fn cookie_domains(&mut self, session: &DataSession) -> Option<Vec<(String, u32)>> {
+        self.cookie_domains_of(session)
+    }
+
+    fn clear_site(&mut self, session: &DataSession, hosts: &[String], origins: &[String]) -> bool {
+        self.clear_site_of(session, hosts, origins)
+    }
+
+    fn set_zooms(&mut self, session: &DataSession, zooms: &BTreeMap<String, u32>) {
+        CefEngine::set_zooms(self, session, zooms);
+    }
+
     fn cancel_download(&mut self, id: crate::seam::DownloadId) {
         downloads::cancel(id);
     }
@@ -1333,6 +1292,7 @@ impl Engine for CefEngine {
                 LiveView {
                     browser,
                     browser_id,
+                    hidden: false,
                     _observer: None,
                 },
             );
@@ -1355,6 +1315,8 @@ impl Drop for CefEngine {
         for _ in 0..50 {
             do_message_loop_work();
         }
+        // With every page closed, nothing writes a cookie back.
+        self.clear_for_exit();
         state::with(|s| {
             for (_, mut view) in s.views.drain() {
                 if let Some(mut p) = view.page.gpu.take() {
@@ -1366,7 +1328,10 @@ impl Drop for CefEngine {
             }
         });
         self.sessions.clear();
-        state::with(|s| s.contexts.clear());
+        state::with(|s| {
+            s.contexts.clear();
+            s.zooms.clear();
+        });
         shutdown();
     }
 }

@@ -44,7 +44,7 @@ pub enum StoreError {
 }
 
 /// Reads at most `cap` bytes of `path`; a longer file is an error, not a prefix.
-pub(crate) fn read_bounded(path: &Path, cap: u64) -> Result<Vec<u8>, StoreError> {
+pub fn read_bounded(path: &Path, cap: u64) -> Result<Vec<u8>, StoreError> {
     let mut bytes = Vec::new();
     File::open(path)
         .and_then(|f| f.take(cap + 1).read_to_end(&mut bytes))

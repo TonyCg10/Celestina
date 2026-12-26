@@ -16,7 +16,6 @@ use zbus::{
 const SERVICE: &str = "org.freedesktop.Notifications";
 const OBJECT: &str = "/org/freedesktop/Notifications";
 const APP: &str = "Berilo";
-const ICON: &str = crate::APP_ID;
 /// A server that does not answer a call within this ends the post.
 const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 /// Posts in flight at once; one past this cap is dropped, not queued.
@@ -44,15 +43,15 @@ impl Drop for Slot {
     }
 }
 
-/// Posts one notification on a thread of its own; dropped when
+/// Posts one notification with `icon` on a thread of its own; dropped when
 /// [`MAX_IN_FLIGHT`] posts are already waiting on the server.
-pub fn post_detached(title: String, body: String) {
+pub fn post_detached(icon: &'static str, title: String, body: String) {
     let Some(slot) = Slot::take() else { return };
     let _ = std::thread::Builder::new()
         .name("berilo-notify".to_owned())
         .spawn(move || {
             let _slot = slot;
-            post(&title, &body)
+            post(icon, &title, &body)
         });
 }
 
@@ -68,7 +67,7 @@ pub fn plain(body: &str, markup: bool) -> String {
 }
 
 /// Posts one notification; `false` when no server took it in time.
-pub fn post(title: &str, body: &str) -> bool {
+pub fn post(icon: &str, title: &str, body: &str) -> bool {
     let Ok(connection) = connection::Builder::session()
         .map(|b| b.method_timeout(CALL_TIMEOUT))
         .and_then(|b| b.build())
@@ -91,7 +90,7 @@ pub fn post(title: &str, body: &str) -> bool {
             &(
                 APP,
                 0u32,
-                ICON,
+                icon,
                 title,
                 plain(body, markup),
                 actions,

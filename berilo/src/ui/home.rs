@@ -2,7 +2,7 @@
 
 use berilo_core::{home::Site, Profile};
 use celestina_app::{
-    controls::{button, check_capsule, icon_button, ButtonKind, Label},
+    controls::{icon_button, Label},
     Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -43,7 +43,7 @@ const SKELETON_OPACITY: f32 = 0.67;
 const EMPTY_WIDTH: f32 = 360.0;
 const EMPTY_ICON: f32 = 32.0;
 /// Sites shown (two rows of four).
-pub const MAX_SITES: usize = 8;
+pub const MAX_SITES: usize = 16;
 
 pub fn k_search() -> Key {
     Key::named("home-search")
@@ -54,13 +54,6 @@ pub fn k_site(i: usize) -> Key {
 pub fn k_hide(i: usize) -> Key {
     Key::indexed("home-hide", i as u64)
 }
-pub fn k_sites_switch() -> Key {
-    Key::named("settings-home-sites")
-}
-pub fn k_restore() -> Key {
-    Key::named("settings-home-restore")
-}
-
 /// A tab with nothing loaded: home shows for it.
 pub fn is_blank_url(url: &str) -> bool {
     url.is_empty() || url == "about:blank"
@@ -91,11 +84,11 @@ impl State {
 impl Ui {
     /// Whether home covers the page area: the front tab is blank and the settings are closed.
     pub fn is_home(&self, profile: &Profile) -> bool {
-        self.settings.page.is_none()
+        !self.settings.open
             && self
                 .active
                 .and_then(|t| profile.tab(t))
-                .is_some_and(|t| is_blank_url(&t.url))
+                .is_some_and(|t| is_blank_url(&t.url) && !self.plain.contains(&t.id))
     }
 
     /// Ranks the visits again: after the library arrives and after each visit.
@@ -106,11 +99,11 @@ impl Ui {
 
     /// The tiles of `profile`'s home.
     pub(crate) fn sites(&self, profile: &Profile) -> Vec<Site> {
-        if profile.settings.hide_home_sites {
+        if !self.settings.values.home_sites {
             return Vec::new();
         }
         let pinned: Vec<&str> = profile.pinned.iter().map(|t| t.url.as_str()).collect();
-        let template = self.address.engine.template.replace("{}", "");
+        let template = self.address.search.template.replace("{}", "");
         let engine_host = url::Url::parse(&template)
             .ok()
             .and_then(|u| u.host_str().map(str::to_owned))
@@ -120,7 +113,7 @@ impl Ui {
             &pinned,
             &engine_host,
             &profile.settings.home_hidden,
-            MAX_SITES,
+            self.settings.values.home_count.number(),
         )
     }
 
@@ -131,6 +124,8 @@ impl Ui {
             return self.begin_address(profile);
         }
         if let Some(tab) = self.active.filter(|t| profile.tab(*t).is_some()) {
+            // An empty new tab is blank already: it only starts showing home.
+            self.plain.remove(&tab);
             self.home.arriving = Some(tab);
             return vec![Effect::Navigate("about:blank".to_owned())];
         }
@@ -154,19 +149,10 @@ impl Ui {
         self.begin_address(profile)
     }
 
-    /// Clicks of the home page and of the settings row that restores it.
+    /// Clicks of the home page.
     pub(crate) fn home_click(&mut self, key: Key, profile: &mut Profile) -> Option<Vec<Effect>> {
         if key == super::k_home() {
             return Some(self.home_button(profile));
-        }
-        if key == k_sites_switch() {
-            let off = &mut profile.settings.hide_home_sites;
-            *off = !*off;
-            return Some(Vec::new());
-        }
-        if key == k_restore() {
-            profile.settings.home_hidden.clear();
-            return Some(Vec::new());
         }
         if key == k_search() {
             return Some(self.begin_address(profile));
@@ -270,8 +256,12 @@ impl Ui {
 /// The field's left edge and width in a window `window_w` wide.
 fn field_box(ui: &Ui, window_w: f32) -> (f32, f32) {
     let inset = page_inset(ui);
-    let left = ui.sidebar_width() + inset + PROFILE_LINE;
-    let inner = (window_w - left - inset).max(0.0);
+    let left = if ui.right() {
+        inset
+    } else {
+        ui.sidebar_width() + inset + PROFILE_LINE
+    };
+    let inner = (window_w - ui.sidebar_width() - PROFILE_LINE - 2.0 * inset).max(0.0);
     let width = FIELD_WIDTH.min((inner - 2.0 * SIDE_MARGIN).max(0.0));
     (left + (inner - width) / 2.0, width)
 }
@@ -284,8 +274,7 @@ pub fn card_at(ui: &Ui, window_w: f32) -> ((f32, f32), f32) {
 
 fn search(ui: &Ui, width: f32, cx: &ViewCx<'_>) -> View {
     let size = cx.theme.type_scale.body;
-    let placeholder =
-        copy::home_search_placeholder(super::settings::engine_label(ui.address.engine.keyword));
+    let placeholder = copy::home_search_placeholder(&ui.address.search.name);
     let mut plate = centred(view::row(k_search()))
         .size(width, FIELD_HEIGHT)
         .radius(FIELD_RADIUS)
@@ -448,7 +437,7 @@ pub fn page(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
         .gap(SECTION_GAP)
         .child(view::row(Key::named("home-top")).height(TOP - SECTION_GAP))
         .child(search(ui, width, cx));
-    if profile.settings.hide_home_sites {
+    if !ui.settings.values.home_sites {
         return Some(col);
     }
     if !ui.home.loaded {
@@ -472,27 +461,5 @@ pub fn page(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
                 .child(caption)
                 .child(grid(tiles.collect())),
         ),
-    )
-}
-
-/// The check that shows or hides the most visited sites.
-pub fn sites_switch(profile: &Profile, cx: &ViewCx<'_>) -> View {
-    check_capsule(
-        k_sites_switch(),
-        !profile.settings.hide_home_sites,
-        true,
-        cx,
-    )
-}
-
-/// The settings row that brings back every hidden site.
-pub fn restore_button(profile: &Profile, cx: &ViewCx<'_>) -> View {
-    let s = &profile.settings;
-    button(
-        k_restore(),
-        copy::HOME_RESTORE,
-        ButtonKind::Normal,
-        !s.hide_home_sites && !s.home_hidden.is_empty(),
-        cx,
     )
 }

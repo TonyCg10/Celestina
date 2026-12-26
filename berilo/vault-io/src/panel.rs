@@ -6,11 +6,13 @@ use url::Url;
 use zeroize::Zeroize;
 
 use berilo_engine::ViewId;
+use berilo_settings::VaultConfirm;
 
 use super::{
     fill::{self, Refusal, Seen, Target},
     matching,
     rbw::Item,
+    rules::FillRules,
 };
 
 /// The vault as the panel sees it.
@@ -33,6 +35,9 @@ pub enum Off {
     NotSetUp,
     /// `config show` differs from what Berilo wrote (7.2).
     Config,
+    /// The settings name another server than the account's: locked until the
+    /// person disconnects it.
+    Server,
 }
 
 /// The first-fill line (D2), or the stronger one for an item of another
@@ -68,6 +73,7 @@ pub struct Panel {
     pub notice: Option<&'static str>,
     /// A code read for the panel, shown until it closes.
     pub code: Option<String>,
+    rules: FillRules,
 }
 
 impl Panel {
@@ -85,6 +91,15 @@ impl Panel {
             busy: false,
             notice: None,
             code: None,
+            rules: FillRules::default(),
+        }
+    }
+
+    /// The person's rules; a line shown under other ones is taken back.
+    pub fn set_rules(&mut self, rules: FillRules) {
+        if self.rules != rules {
+            self.rules = rules;
+            self.confirm = None;
         }
     }
 
@@ -116,7 +131,9 @@ impl Panel {
             return matching::search(&self.items, &self.query);
         }
         match self.frame_url() {
-            Some(url) if self.refusal.is_none() => matching::for_frame(&self.items, &url),
+            Some(url) if self.refusal.is_none() => {
+                matching::for_frame_by(&self.items, &url, self.rules.matching)
+            }
             _ => Vec::new(),
         }
     }
@@ -133,8 +150,14 @@ impl Panel {
         let target = self.target.clone().filter(|_| self.refusal.is_none())?;
         let frame = Url::parse(&target.frame_url).ok()?;
         let host = frame.host_str()?.to_owned();
-        let same_site = matching::key(&frame).is_some_and(|k| matching::offered(&item, &k));
-        if same_site && seen.contains(&item.id, &host) {
+        let same_site = matching::key_by(&frame, self.rules.matching)
+            .is_some_and(|k| matching::offered(&item, &k));
+        let known = match self.rules.confirm {
+            VaultConfirm::First => seen.contains(&item.id, &host),
+            VaultConfirm::Always => false,
+            VaultConfirm::Never => true,
+        };
+        if same_site && known {
             return Some(Pick::Fill {
                 item: item.id,
                 target,
@@ -187,6 +210,8 @@ impl Drop for Panel {
 
 #[cfg(test)]
 mod tests {
+    use berilo_settings::{Choice, VaultMatch};
+
     use super::*;
 
     const ID: &str = "0b5f7c4e-1a2b-4c3d-8e9f-001122334455";
@@ -238,6 +263,90 @@ mod tests {
             other => return Err(format!("expected the strong line, got {other:?}").into()),
         }
         Ok(())
+    }
+
+    fn ruled(url: &str, confirm: VaultConfirm, matching: VaultMatch) -> Panel {
+        let mut p = Panel::new(ViewId(1), Some(target(url)));
+        p.set_rules(FillRules { confirm, matching });
+        p.set_items(vec![bank()]);
+        p
+    }
+
+    #[test]
+    fn always_asks_at_every_fill_and_never_at_none_of_a_match() {
+        let mut seen = Seen::default();
+        let at = "https://banco.example/login";
+        let mut never = ruled(at, VaultConfirm::Never, VaultMatch::Domain);
+        assert!(matches!(never.choose(0, &seen), Some(Pick::Fill { .. })));
+        assert_eq!(never.confirm, None);
+        seen.record(ID, "banco.example", "2026-12-26");
+        let mut always = ruled(at, VaultConfirm::Always, VaultMatch::Domain);
+        assert!(matches!(
+            always.choose(0, &seen),
+            Some(Pick::Confirm(Confirm { other: None, .. }))
+        ));
+        assert!(matches!(always.confirmed(), Some(Pick::Fill { .. })));
+        assert!(matches!(always.choose(0, &seen), Some(Pick::Confirm(_))));
+    }
+
+    #[test]
+    fn an_item_of_another_site_asks_under_every_rule() {
+        let mut seen = Seen::default();
+        let mut asks = |url: &str, confirm, matching| {
+            let mut p = ruled(url, confirm, matching);
+            let host = p.host().unwrap_or_default();
+            seen.record(ID, &host, "2026-12-26");
+            assert!(p.rows().is_empty(), "{url}: not offered");
+            p.query = "banco".into();
+            let pick = p.choose(0, &seen);
+            assert!(
+                matches!(&pick, Some(Pick::Confirm(c)) if c.other.as_deref() == Some("banco.example")),
+                "{url} {confirm:?} {matching:?}: {pick:?}"
+            );
+        };
+        for &confirm in VaultConfirm::ALL {
+            for &matching in VaultMatch::ALL {
+                asks("https://otro.example/", confirm, matching);
+            }
+            // Another host of the same domain is another site to this rule.
+            asks("https://www.banco.example/", confirm, VaultMatch::Host);
+        }
+    }
+
+    /// Whatever the settings say (threat model 11, "Fixed").
+    #[test]
+    fn no_rule_fills_over_http_across_sites_or_past_a_certificate() {
+        let good = target("https://banco.example/");
+        let bad = [
+            target("http://banco.example/"),
+            Target {
+                top_url: "https://otro.example/".into(),
+                ..good.clone()
+            },
+            Target {
+                cert_exception: true,
+                ..good.clone()
+            },
+            Target {
+                devtools: true,
+                ..good
+            },
+        ];
+        let mut seen = Seen::default();
+        seen.record(ID, "banco.example", "2026-12-26");
+        for target in bad {
+            for &confirm in VaultConfirm::ALL {
+                for &matching in VaultMatch::ALL {
+                    let mut p = Panel::new(ViewId(1), Some(target.clone()));
+                    p.set_rules(FillRules { confirm, matching });
+                    p.set_items(vec![bank()]);
+                    p.query = "banco".into();
+                    assert_eq!(p.rows().len(), 1);
+                    assert_eq!(p.choose(0, &seen), None, "{target:?}");
+                    assert_eq!(p.confirmed(), None);
+                }
+            }
+        }
     }
 
     #[test]

@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
+berilo-settings = { path = "../settings" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.5"
 url = "2.5.9"

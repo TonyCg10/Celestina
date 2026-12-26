@@ -11,6 +11,7 @@ use super::{
     MenuAction, Ui,
 };
 use crate::copy;
+use crate::prefs::ShortcutId;
 
 /// Characters of the selection its search row shows.
 const SEARCH_SHOWN: usize = 24;
@@ -35,6 +36,11 @@ pub enum PageAction {
     CopyImage(String),
     Edit(EditCommand),
     Paste,
+}
+
+/// The label of a fixed editing key.
+fn ctrl(letter: char) -> String {
+    copy::KEY_NAMES.ctrl_label(letter)
 }
 
 /// Whether Berilo opens `url` from a page's menu.
@@ -114,21 +120,24 @@ impl Ui {
         if let Some(edit) = under.edit {
             rows.group();
             rows.push(
-                enabled(keyed(item(copy::PAGE_CUT, "scissors"), "Ctrl+X"), edit.cut),
+                enabled(
+                    keyed(item(copy::PAGE_CUT, "scissors"), &ctrl('x')),
+                    edit.cut,
+                ),
                 PageAction::Edit(EditCommand::Cut),
             );
             rows.push(
-                enabled(keyed(item(copy::PAGE_COPY, "copy"), "Ctrl+C"), edit.copy),
+                enabled(keyed(item(copy::PAGE_COPY, "copy"), &ctrl('c')), edit.copy),
                 PageAction::Edit(EditCommand::Copy),
             );
             rows.push(
-                keyed(item(copy::PAGE_PASTE, "clipboard-paste"), "Ctrl+V"),
+                keyed(item(copy::PAGE_PASTE, "clipboard-paste"), &ctrl('v')),
                 PageAction::Paste,
             );
             rows.menu.inert(MenuItem::separator());
             rows.push(
                 enabled(
-                    keyed(plain(copy::PAGE_SELECT_ALL), "Ctrl+A"),
+                    keyed(plain(copy::PAGE_SELECT_ALL), &ctrl('a')),
                     edit.select_all,
                 ),
                 PageAction::Edit(EditCommand::SelectAll),
@@ -136,10 +145,11 @@ impl Ui {
         } else if !under.selection.trim().is_empty() {
             rows.group();
             rows.push(
-                keyed(item(copy::PAGE_COPY, "copy"), "Ctrl+C"),
+                keyed(item(copy::PAGE_COPY, "copy"), &ctrl('c')),
                 PageAction::Edit(EditCommand::Copy),
             );
-            let engine = engine_label(&self.settings_values().engine);
+            let values = self.settings_values();
+            let engine = engine_label(values, &values.engine);
             let label = copy::page_search(&shortened(&under.selection), engine);
             rows.push(item(&label, "search"), PageAction::Search(under.selection));
         }
@@ -215,17 +225,16 @@ impl Ui {
             );
         }
         rows.push(
-            keyed(item(copy::PAGE_RELOAD, "view-refresh"), "Ctrl+R"),
+            keyed(item(copy::PAGE_RELOAD, "view-refresh"), &ctrl('r')),
             PageAction::Reload,
         );
         if !on_page {
             return;
         }
         rows.menu.inert(MenuItem::separator());
-        rows.push(
-            keyed(item(copy::PAGE_PRINT, "printer"), "Ctrl+P"),
-            PageAction::Print,
-        );
+        let mut print = item(copy::PAGE_PRINT, "printer");
+        print.key = self.key_label(ShortcutId::Print);
+        rows.push(print, PageAction::Print);
         if let Some(url) = self.active_url(profile).filter(|url| is_web(url)) {
             let url = url.to_owned();
             rows.push(item(copy::PAGE_COPY_URL, "copy"), PageAction::CopyText(url));

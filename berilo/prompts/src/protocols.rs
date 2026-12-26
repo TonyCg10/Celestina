@@ -68,8 +68,29 @@ impl Protocols {
         true
     }
 
-    pub fn forget(&mut self, site: &str) {
-        self.sites.remove(site);
+    /// Site, scheme and answer of each entry, in order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str, Decision)> {
+        self.sites.iter().flat_map(|(site, schemes)| {
+            schemes
+                .iter()
+                .map(move |(scheme, decision)| (site.as_str(), scheme.as_str(), *decision))
+        })
+    }
+
+    /// Drops one answer; whether there was one.
+    pub fn forget(&mut self, site: &str, scheme: &str) -> bool {
+        let Some(schemes) = self.sites.get_mut(site) else {
+            return false;
+        };
+        let had = schemes.remove(scheme).is_some();
+        if schemes.is_empty() {
+            self.sites.remove(site);
+        }
+        had
+    }
+
+    pub fn clear(&mut self) {
+        self.sites.clear();
     }
 }
 

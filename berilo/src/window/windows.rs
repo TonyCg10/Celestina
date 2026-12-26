@@ -6,7 +6,7 @@ use berilo_engine::{ViewId, ViewSize};
 use celestina_app::{AppCx, SecondWindowSpec, View, ViewCx, WindowId, WindowInput};
 
 use super::{panes::Parked, Browser, Host, MIN_SIZE, OPEN_SIZE};
-use crate::{page_input::PagePointer, tabs::Lifecycle, ui, ui::Ui};
+use crate::{page_input::PagePointer, prefs::WindowSize, tabs::Lifecycle, ui, ui::Ui};
 
 /// What a window draws from: its interface, tabs and shown tab, and its
 /// profile.
@@ -60,16 +60,31 @@ impl<E: Host> Browser<E> {
 
     /// Opens a second window on `profile`.
     pub(super) fn open_window(&mut self, profile: ProfileId, cx: &mut AppCx<'_>) {
+        self.open_window_with(profile, Vec::new(), cx);
+    }
+
+    /// The same, showing `urls` in front.
+    pub(super) fn open_window_with(
+        &mut self,
+        profile: ProfileId,
+        urls: Vec<String>,
+        cx: &mut AppCx<'_>,
+    ) {
         if !berilo_profiles::valid_profile_id(&profile.0) {
             return;
         }
         let id = cx.open_window(SecondWindowSpec {
             title: crate::copy::APP_NAME.to_owned(),
-            size: OPEN_SIZE,
+            size: berilo_session_io::window_size(
+                self.last_size(),
+                self.settings.window_size == WindowSize::Remember,
+                OPEN_SIZE,
+                MIN_SIZE,
+            ),
             min_size: Some(MIN_SIZE),
             input: WindowInput::Controls,
         });
-        self.add_pane(Some(id), profile, cx);
+        self.add_pane(Some(id), profile, urls, cx);
     }
 
     /// Shows the hidden main window again, on the profile of the window
@@ -81,13 +96,19 @@ impl<E: Host> Browser<E> {
         self.main_hidden = false;
         cx.show_window();
         let profile = self.profile.id.clone();
-        self.add_pane(None, profile, cx);
+        self.add_pane(None, profile, Vec::new(), cx);
     }
 
     /// A new window `window` on `profile` (design flow 4: a profile open in
     /// another window shares its model, and the new window starts on a new
     /// blank tab).
-    fn add_pane(&mut self, window: Option<WindowId>, profile: ProfileId, cx: &mut AppCx<'_>) {
+    fn add_pane(
+        &mut self,
+        window: Option<WindowId>,
+        profile: ProfileId,
+        urls: Vec<String>,
+        cx: &mut AppCx<'_>,
+    ) {
         let session = match self
             .engine
             .data_session(&self.data.join("cef").join(&profile.0))
@@ -107,9 +128,10 @@ impl<E: Host> Browser<E> {
             let shelf = self.fresh_profile(&profile);
             self.shelved.push(shelf);
         }
-        let Some(ui) = self.drawn_profile(&profile).map(Ui::new) else {
+        let Some(mut ui) = self.drawn_profile(&profile).map(Ui::new) else {
             return;
         };
+        ui.set_engine_weeks(self.ui.settings.engine_weeks);
         self.parked.push(Parked {
             window,
             profile,
@@ -138,12 +160,17 @@ impl<E: Host> Browser<E> {
             self.load_profile_files();
         }
         self.refresh_profiles();
-        let effects = if shown {
-            self.ui.open_url_tab(&mut self.profile, "about:blank")
-        } else {
-            self.ui.adopt_profile(&self.profile)
-        };
-        self.apply(effects, cx);
+        if !shown {
+            let effects = self.ui.adopt_profile(&self.profile);
+            self.apply(effects, cx);
+        } else if urls.is_empty() {
+            let effects = self.ui.open_new_tab(&mut self.profile);
+            self.apply(effects, cx);
+        }
+        for url in urls {
+            let effects = self.ui.open_url_tab(&mut self.profile, &url);
+            self.apply(effects, cx);
+        }
     }
 
     /// Whether some window shows profile `id`.
@@ -179,7 +206,7 @@ impl<E: Host> Browser<E> {
         let back = self.live_window();
         while let Some(window) = self.robbed.pop() {
             if self.enter(window) && self.active.is_none() {
-                let effects = self.ui.open_url_tab(&mut self.profile, "about:blank");
+                let effects = self.ui.open_new_tab(&mut self.profile);
                 self.apply(effects, cx);
             }
         }

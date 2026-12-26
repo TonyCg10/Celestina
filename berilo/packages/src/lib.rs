@@ -94,10 +94,19 @@ impl Loaded {
     }
 }
 
+/// The id of the house image zoom.
+const IMAGE_ZOOM: &str = "ampliador";
+
 /// The packages of a window's profile.
 #[derive(Clone, Debug, Default)]
 pub struct Packages {
     loaded: Vec<Loaded>,
+    /// The house image zoom is turned off.
+    zoom_off: bool,
+    /// The profile runs no package.
+    off: bool,
+    /// Hosts no package runs on, nor on their subdomains.
+    blocked: Vec<String>,
 }
 
 /// What a frame gets: style sheets joined, and scripts with the package id.
@@ -121,11 +130,42 @@ impl Packages {
                 )),
             }
         }
-        (Self { loaded }, broken)
+        (
+            Self {
+                loaded,
+                ..Self::default()
+            },
+            broken,
+        )
     }
 
     pub fn with(loaded: Vec<Loaded>) -> Self {
-        Self { loaded }
+        Self {
+            loaded,
+            ..Self::default()
+        }
+    }
+
+    /// Turns the house package `ampliador` on or off; it stays listed.
+    pub fn set_image_zoom(&mut self, on: bool) {
+        self.zoom_off = !on;
+    }
+
+    /// Whether any runs in this profile, and the hosts none runs on.
+    pub fn set_rules(&mut self, on: bool, blocked: &[String]) {
+        self.off = !on;
+        self.blocked = blocked.to_vec();
+    }
+
+    /// Whether no package runs at `url`; for a tab's own page, in none of
+    /// its frames either.
+    pub fn refuses(&self, url: &Url) -> bool {
+        let host = url.host_str().unwrap_or_default().trim_end_matches('.');
+        self.off
+            || self.blocked.iter().any(|blocked| {
+                host.strip_suffix(blocked.trim_end_matches('.'))
+                    .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+            })
     }
 
     pub fn loaded(&self) -> &[Loaded] {
@@ -145,8 +185,16 @@ impl Packages {
         let Ok(url) = Url::parse(url) else {
             return ForFrame::default();
         };
+        if self.refuses(&url) {
+            return ForFrame::default();
+        }
         let mut out = ForFrame::default();
-        for loaded in self.loaded.iter().filter(|l| l.package.runs_on(&url)) {
+        let off = |l: &&Loaded| self.zoom_off && l.package.manifest.id == IMAGE_ZOOM;
+        for loaded in self
+            .loaded
+            .iter()
+            .filter(|l| l.package.runs_on(&url) && !off(l))
+        {
             if !loaded.css.is_empty() {
                 out.css.push_str(&loaded.css);
                 out.css.push('\n');
@@ -176,6 +224,28 @@ mod tests {
             frame.scripts[0].1.contains("DOMContentLoaded"),
             "run at document end"
         );
+    }
+
+    #[test]
+    fn the_image_zoom_runs_only_while_it_is_on() {
+        let (mut house, _) = Packages::house();
+        house.set_image_zoom(false);
+        assert_eq!(house.for_frame("https://a.example/"), ForFrame::default());
+        house.set_image_zoom(true);
+        assert_eq!(house.for_frame("https://a.example/").scripts.len(), 1);
+    }
+
+    #[test]
+    fn no_package_runs_with_packages_off_or_on_a_blocked_host() {
+        let (mut house, _) = Packages::house();
+        let runs = |p: &Packages, url: &str| !p.for_frame(url).scripts.is_empty();
+        house.set_rules(false, &[]);
+        assert!(!runs(&house, "https://a.example/"));
+        house.set_rules(true, &["a.example".to_owned()]);
+        for url in ["https://a.example/x", "https://www.a.example./"] {
+            assert!(!runs(&house, url), "{url}");
+        }
+        assert!(runs(&house, "https://nota.example/"));
     }
 
     #[test]

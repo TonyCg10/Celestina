@@ -11,7 +11,7 @@ use celestina_ui::{view, View};
 use super::{
     address, centred, dot, glyph, k_back, k_forward, k_home, k_new_tab, k_profile, k_reload,
     k_sidebar, line, list, pins::pin_grid, spaces, tabs::tab_row, text_style, Held, Ui, SIDE_PAD,
-    TAB_GAP, TAB_RADIUS, TAB_ROW, TOP_ROW,
+    TAB_GAP, TAB_RADIUS, TOP_ROW,
 };
 use crate::copy;
 
@@ -94,7 +94,7 @@ fn tab_list(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     }
     rows = rows.child(
         centred(view::row(k_new_tab()))
-            .height(TAB_ROW)
+            .height(ui.tab_row_height())
             .radius(TAB_RADIUS)
             .padding_xy(10.0, 0.0)
             .gap(8.0)
@@ -120,7 +120,7 @@ fn tab_list(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     if let Some((id, at)) = dragged {
         let plate = tab_row(ui, profile, id, true, cx).and_then(|mut row| row.children.pop());
         if let Some(plate) = plate {
-            let size = (None, TAB_ROW);
+            let size = (None, ui.tab_row_height());
             rows = rows.child(list::floating(Held::Tab(id), (0.0, at), size, plate));
         }
     }
@@ -174,7 +174,12 @@ pub fn sidebar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let radius = cx.theme.material.radius_window;
     if radius > 0.0 {
         let inset = celestina_app_kit::size::corner_inset(radius);
-        bottom.style.padding.left = taffy::LengthPercentage::length((inset - SIDE_PAD).max(0.0));
+        let corner = taffy::LengthPercentage::length((inset - SIDE_PAD).max(0.0));
+        if ui.right() {
+            bottom.style.padding.right = corner;
+        } else {
+            bottom.style.padding.left = corner;
+        }
         col.style.padding.bottom = taffy::LengthPercentage::length(inset.max(SECTION_GAP));
     }
     if let Some(pins) = pin_grid(ui, profile, cx) {

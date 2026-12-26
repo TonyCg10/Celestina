@@ -60,6 +60,9 @@ pub struct Window {
     pub sidebar_width: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_back: Option<SidebarMode>,
+    /// The window's last size while neither maximised nor fullscreen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<(u32, u32)>,
     /// Keys this build does not know, written back untouched.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -285,6 +288,7 @@ mod tests {
             sidebar,
             sidebar_width: None,
             sidebar_back: None,
+            size: None,
             extra: serde_json::Map::new(),
         }
     }
@@ -362,6 +366,7 @@ mod tests {
             sidebar: SidebarMode::Full,
             sidebar_width: None,
             sidebar_back: None,
+            size: None,
             extra: serde_json::Map::new(),
         });
         s.restore();
@@ -395,6 +400,7 @@ mod tests {
             sidebar: SidebarMode::Full,
             sidebar_width: None,
             sidebar_back: None,
+            size: None,
             extra: serde_json::Map::new(),
         });
         s.restore();

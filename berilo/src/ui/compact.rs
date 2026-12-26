@@ -1,12 +1,23 @@
 //! Compact mode: the sidebar hidden, shown over the page when the pointer touches the left edge.
 
 use berilo_core::Profile;
+use std::time::Duration;
+
 use celestina_app::{Glide, Key, ViewCx};
 use celestina_ui::{view, View};
 
-use super::{floating_card, sidebar::sidebar, Ui, COMPACT_IN, COMPACT_OUT};
+use super::{floating_card, sidebar::sidebar, Ui, COMPACT_OUT};
 
 pub const OVERLAY_INSET: f32 = 8.0;
+
+/// How long the slide takes: the set delay coming in.
+pub fn slide_time(ui: &Ui) -> Duration {
+    if ui.compact_open {
+        Duration::from_millis(ui.settings.values.compact_delay.number())
+    } else {
+        COMPACT_OUT
+    }
+}
 
 /// How far the overlay is from fully shown, in px (0 shown, the sidebar's
 /// width plus its inset hidden). It slides in over 250 ms and out over
@@ -14,11 +25,7 @@ pub const OVERLAY_INSET: f32 = 8.0;
 pub fn offset(ui: &Ui, cx: &ViewCx<'_>) -> f32 {
     let hidden = ui.width() + OVERLAY_INSET;
     let target = if ui.compact_open { 0.0 } else { -hidden };
-    let time = if ui.compact_open {
-        COMPACT_IN
-    } else {
-        COMPACT_OUT
-    };
+    let time = slide_time(ui);
     cx.glide(
         Key::named("compact-slide"),
         0,
@@ -42,6 +49,7 @@ pub fn overlay(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
         .hover_only()
         .absolute(OVERLAY_INSET + off, OVERLAY_INSET)
         .child(sidebar(ui, profile, cx));
+    plate = ui.mirrored(plate);
     if cx.reduced_motion {
         plate = plate.fades_in();
     }

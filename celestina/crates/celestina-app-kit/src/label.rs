@@ -17,7 +17,7 @@ pub const SEPARATOR: &str = " · ";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Label {
     name: Cow<'static, str>,
-    key: Option<&'static str>,
+    key: Option<Cow<'static, str>>,
     off_because: Option<&'static str>,
     beside: bool,
 }
@@ -44,8 +44,8 @@ impl Label {
     }
 
     /// The key that does the same as the control, shown last.
-    pub fn key(mut self, key: &'static str) -> Label {
-        self.key = Some(key);
+    pub fn key(mut self, key: impl Into<Cow<'static, str>>) -> Label {
+        self.key = Some(key.into());
         self
     }
 
@@ -77,7 +77,7 @@ impl Label {
     pub fn text(&self, enabled: bool) -> String {
         let reason = self.off_because.filter(|_| !enabled);
         let mut text = self.name.clone().into_owned();
-        for part in [reason, self.key].into_iter().flatten() {
+        for part in [reason, self.key.as_deref()].into_iter().flatten() {
             text.push_str(SEPARATOR);
             text.push_str(part);
         }

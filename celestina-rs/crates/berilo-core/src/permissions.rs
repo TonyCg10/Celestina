@@ -19,6 +19,8 @@ pub enum Kind {
     Microphone,
     Notifications,
     PointerLock,
+    /// `navigator.clipboard.read` and `readText`.
+    ClipboardRead,
     /// Opening links of an external scheme (`mailto:` …) with `xdg-open`.
     ExternalProtocol,
 }
@@ -43,6 +45,8 @@ pub struct SiteDecisions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer_lock: Option<Decision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clipboard_read: Option<Decision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_protocol: Option<Decision>,
 }
 
@@ -53,6 +57,7 @@ impl SiteDecisions {
             Kind::Microphone => &mut self.microphone,
             Kind::Notifications => &mut self.notifications,
             Kind::PointerLock => &mut self.pointer_lock,
+            Kind::ClipboardRead => &mut self.clipboard_read,
             Kind::ExternalProtocol => &mut self.external_protocol,
         }
     }
@@ -63,6 +68,7 @@ impl SiteDecisions {
             Kind::Microphone => self.microphone,
             Kind::Notifications => self.notifications,
             Kind::PointerLock => self.pointer_lock,
+            Kind::ClipboardRead => self.clipboard_read,
             Kind::ExternalProtocol => self.external_protocol,
         }
     }
@@ -121,8 +127,20 @@ impl Permissions {
         true
     }
 
-    pub fn forget(&mut self, site: &str) {
-        self.sites.remove(site);
+    /// Drops one decision; whether there was one.
+    pub fn forget(&mut self, site: &str, kind: Kind) -> bool {
+        let Some(kinds) = self.sites.get_mut(site) else {
+            return false;
+        };
+        let had = kinds.slot(kind).take().is_some();
+        if *kinds == SiteDecisions::default() {
+            self.sites.remove(site);
+        }
+        had
+    }
+
+    pub fn clear(&mut self) {
+        self.sites.clear();
     }
 
     /// Every site with a decision, for the settings list.
@@ -133,8 +151,6 @@ impl Permissions {
     }
 }
 
-/// Refusals in one visit after which a kind is refused without asking.
-pub const SILENT_AFTER: u8 = 3;
 /// Dialogs a site may show in one visit before the rest are dropped.
 pub const MUTE_AFTER: u8 = 3;
 /// A popup needs real input to its view this recently (5.5).
@@ -146,7 +162,7 @@ pub const FULLSCREEN_GESTURE_MS: u64 = 5_000;
 /// visit.
 #[derive(Debug, Default)]
 pub struct Visit {
-    refusals: HashMap<Kind, u8>,
+    refusals: HashMap<Kind, u32>,
     dialogs: u8,
     /// When the person last gave real input to the view, in ms of a
     /// monotonic clock, and whether a popup already spent it.
@@ -154,25 +170,11 @@ pub struct Visit {
     input_spent: bool,
 }
 
-/// How to answer a permission request now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ask {
-    Answer(Decision),
-    /// Show the sheet.
-    Ask,
-}
-
 impl Visit {
-    /// The answer to a request for `kind`: a stored decision, a silent
-    /// refusal after [`SILENT_AFTER`], else the sheet.
-    pub fn ask(&self, stored: &Permissions, site: &str, kind: Kind) -> Ask {
-        if let Some(decision) = stored.decided(site, kind) {
-            return Ask::Answer(decision);
-        }
-        if self.refusals.get(&kind).copied().unwrap_or(0) >= SILENT_AFTER {
-            return Ask::Answer(Decision::Deny);
-        }
-        Ask::Ask
+    /// Whether the person refused `kind` `after` times: it is then refused
+    /// without asking. `None` never silences.
+    pub fn silenced(&self, kind: Kind, after: Option<u32>) -> bool {
+        after.is_some_and(|after| self.refusals.get(&kind).is_some_and(|n| *n >= after))
     }
 
     /// The person refused, or the sheet was dismissed.
@@ -229,41 +231,34 @@ mod tests {
     }
 
     #[test]
-    fn external_protocol_asks() {
-        let mut stored = Permissions::default();
-        let visit = Visit::default();
-        let site = "https://example.com";
-        assert_eq!(visit.ask(&stored, site, Kind::ExternalProtocol), Ask::Ask);
-        stored.remember(site, Kind::ExternalProtocol, Decision::Allow);
-        assert_eq!(
-            visit.ask(&stored, site, Kind::ExternalProtocol),
-            Ask::Answer(Decision::Allow)
-        );
-        assert_eq!(
-            visit.ask(&stored, "https://other.example", Kind::ExternalProtocol),
-            Ask::Ask
-        );
+    fn refusals_silence_a_kind_for_the_visit() {
+        for after in [1, 3] {
+            let mut visit = Visit::default();
+            for _ in 0..after {
+                assert!(!visit.silenced(Kind::Camera, Some(after)));
+                visit.refused(Kind::Camera);
+            }
+            assert!(visit.silenced(Kind::Camera, Some(after)));
+            assert!(!visit.silenced(Kind::Microphone, Some(after)));
+            assert!(!visit.silenced(Kind::Camera, None), "never silences");
+        }
     }
 
     #[test]
-    fn three_refusals_silence_a_kind_for_the_visit() {
-        let stored = Permissions::default();
-        let mut visit = Visit::default();
-        for _ in 0..SILENT_AFTER {
-            assert_eq!(
-                visit.ask(&stored, "https://a.example", Kind::Camera),
-                Ask::Ask
-            );
-            visit.refused(Kind::Camera);
-        }
+    fn forgetting_one_decision_keeps_the_rest() {
+        let site = "https://meet.example";
+        let mut stored = Permissions::default();
+        stored.remember(site, Kind::Camera, Decision::Allow);
+        stored.remember(site, Kind::ClipboardRead, Decision::Deny);
+        assert!(stored.forget(site, Kind::Camera));
+        assert!(!stored.forget(site, Kind::Camera));
+        assert_eq!(stored.decided(site, Kind::Camera), None);
         assert_eq!(
-            visit.ask(&stored, "https://a.example", Kind::Camera),
-            Ask::Answer(Decision::Deny)
+            stored.decided(site, Kind::ClipboardRead),
+            Some(Decision::Deny)
         );
-        assert_eq!(
-            visit.ask(&stored, "https://a.example", Kind::Microphone),
-            Ask::Ask
-        );
+        stored.forget(site, Kind::ClipboardRead);
+        assert_eq!(stored, Permissions::default(), "an empty site goes");
     }
 
     #[test]

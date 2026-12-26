@@ -2,6 +2,9 @@
 //! The words a person reads in Berilo: the one file of product copy
 //! (Spanish). Every other file is English.
 
+use berilo_settings::{ActionId, SectionWords, Words};
+use berilo_settings_ui::{KeyNames, ListWords, Texts};
+
 /// The application's name, in the window's title.
 pub const APP_NAME: &str = "Berilo";
 
@@ -188,6 +191,27 @@ pub fn wants_notifications(site: &str) -> String {
     format!("{site} quiere enviar notificaciones")
 }
 
+pub fn wants_clipboard(site: &str) -> String {
+    format!("{site} quiere leer el portapapeles") // derived
+}
+
+pub const PERM_CLIPBOARD: &str = "Leer el portapapeles";
+pub const FORGET_ALL: &str = "Borrar todo";
+
+/// A stored decision's line under its site: what, and the answer.
+pub fn decision_line(what: &str, allowed: bool) -> String {
+    let answer = if allowed {
+        "Permitir siempre"
+    } else {
+        "Bloquear"
+    };
+    format!("{what} \u{b7} {answer}")
+}
+
+pub fn protocol_links(scheme: &str) -> String {
+    format!("Abrir enlaces {scheme}:") // derived
+}
+
 pub const EXT_DENY: &str = "No abrir";
 pub const EXT_OPEN: &str = "Abrir";
 pub const EXT_ALWAYS: &str = "Abrir siempre desde este sitio"; // derived
@@ -236,6 +260,14 @@ pub fn phishing_body(site: &str) -> String {
     format!("{site} está en una lista de sitios que roban datos o instalan programas dañinos.")
 }
 
+pub const INSECURE_TITLE: &str = "Esta página no va cifrada"; // derived
+pub const INSECURE_NOTE: &str =
+    "Si continúas, este sitio se abrirá sin cifrar solo durante esta visita."; // derived
+
+pub fn insecure_body(site: &str) -> String {
+    format!("{site} se abre por HTTP: la red puede leer y cambiar lo que ves y lo que escribes.")
+}
+
 pub fn site_says(site: &str) -> String {
     format!("{site} dice:")
 }
@@ -275,6 +307,23 @@ pub fn download_ask_name(name: &str) -> String {
 // The shield panel (preview section 2).
 pub const SHIELD_BLOCKING: &str = "Bloqueo en este sitio";
 pub const SHIELD_DARK: &str = "Modo oscuro en este sitio";
+pub const SHIELD_BLOCKING_OFF: &str = "Bloqueo apagado en Ajustes"; // derived
+
+pub const BLOCKER_WORDS: crate::prefs_ui::BlockerWords = crate::prefs_ui::BlockerWords {
+    count: sites_count,
+    site: crate::guard::site_label,
+    updated: |when| {
+        use crate::blocker::update::When;
+        match when {
+            None => "Nunca".to_owned(),
+            Some(When::Today(time)) => format!("hoy a las {time}"),
+            Some(When::Day(day, time)) => format!("el {day} a las {time}"),
+        }
+    },
+    updating: "Actualizando…",      // derived
+    failed: "No se pudo descargar", // derived
+};
+
 pub const SHIELD_NO_SITE: &str = "Esta página no se puede ajustar";
 
 // The downloads panel (preview section 8).
@@ -286,6 +335,7 @@ pub const DL_CANCEL: &str = "Cancelar";
 pub const DL_EMPTY: &str = "No hay descargas";
 pub const DL_CANCELLED: &str = "Cancelada";
 pub const DL_FAILED: &str = "Falló la descarga";
+pub const DL_DANGEROUS: &str = "Viene de un sitio peligroso: no lo abras"; // derived
 pub const DL_EXECUTABLE: &str = "Es un programa: se guardó sin permiso para ejecutarse";
 
 /// "744 MB", "1,2 GB": decimal units, a comma as the decimal mark.
@@ -350,6 +400,15 @@ pub const VAULT_CHANGED: &str = "La página ha cambiado";
 pub const VAULT_NO_ANSWER: &str = "La bóveda no responde";
 pub const VAULT_COPY: &str = "Copiar";
 pub const VAULT_COPIED: &str = "Copiada; se borra en 30 s";
+pub fn vault_copied(rule: crate::prefs::VaultClipboard) -> &'static str {
+    use crate::prefs::VaultClipboard as Rule;
+    match rule {
+        Rule::Sec10 => "Copiada; se borra en 10 s",
+        Rule::Sec30 => VAULT_COPIED,
+        Rule::Min2 => "Copiada; se borra en 2 min",
+        Rule::Never => "Copiada; no se borra sola",
+    }
+}
 pub const VAULT_CODE: &str = "Código de un solo uso";
 pub const VAULT_FILL_CODE: &str = "Rellenar código";
 /// Derived.
@@ -399,40 +458,342 @@ pub fn import_counts(pinned: usize, spaces: usize, bookmarks: usize) -> String {
     format!("{pinned} fijadas · {spaces} espacios · {bookmarks} marcadores")
 }
 
-// Ajustes (approved preview, section 11 and the packages stages of section 4).
+// The settings page's title and its cards beside the registry's rows.
 pub fn settings_title(sub: &str) -> String {
     format!("Ajustes · {sub}")
 }
-pub const SETTINGS_GENERAL: &str = "General";
-pub const SETTINGS_VAULT: &str = "Bóveda";
 pub const SETTINGS_PACKAGES: &str = "Paquetes";
-pub const SETTINGS_IMPORT: &str = "Importar";
-
-pub const SET_SEARCH_GROUP: &str = "Buscador";
-pub const SET_SEARCH: &str = "Buscador";
 pub const ENGINE_DUCKDUCKGO: &str = "DuckDuckGo";
 pub const ENGINE_GOOGLE: &str = "Google";
 pub const ENGINE_WIKIPEDIA: &str = "Wikipedia";
 pub const ENGINE_YOUTUBE: &str = "YouTube";
-pub const SET_TABS_GROUP: &str = "Pestañas";
-pub const SET_SLEEP_AFTER: &str = "Dormir pestañas tras";
-pub const SLEEP_15_MIN: &str = "15 min";
-pub const SLEEP_1_H: &str = "1 h";
-pub const SLEEP_4_H: &str = "4 h";
-pub const SLEEP_NEVER: &str = "nunca";
-pub const SET_DOWNLOADS_GROUP: &str = "Descargas";
-pub const SET_DOWNLOADS_FOLDER: &str = "Guardar en Descargas";
-pub const SET_DOWNLOADS_ASK: &str = "Preguntar cada vez";
-pub const SET_BROWSER_GROUP: &str = "Navegador";
-pub const SET_DEFAULT_BROWSER: &str = "Navegador predeterminado";
-pub const SET_MAKE_DEFAULT: &str = "Hacer predeterminado";
-pub const SET_DNS: &str = "DNS seguro";
-pub const SET_DNS_NOTE: &str = "Cifra las consultas y oculta el sitio al operador";
-pub const DNS_CLOUDFLARE: &str = "Cloudflare";
-pub const DNS_QUAD9: &str = "Quad9";
-pub const DNS_MULLVAD: &str = "Mullvad";
-pub const DNS_SYSTEM: &str = "Apagado";
 pub const SET_IS_DEFAULT: &str = "Berilo es tu navegador predeterminado";
+
+// Ajustes (approved preview of 2026-12-25).
+
+macro_rules! sections {
+    ($($title:literal $icon:literal [$($group:literal),+];)+) => {
+        &[$(SectionWords { title: $title, icon: $icon, groups: &[$($group),+] }),+]
+    };
+}
+
+macro_rules! words {
+    ($($id:literal $title:literal $note:literal [$($option:literal),*] $({$($at:literal $risk:literal),+})?;)+) => {
+        &[$(Words {
+            id: $id,
+            title: $title,
+            note: $note,
+            options: &[$($option),*],
+            risks: &[$($(($at, $risk)),+)?],
+        }),+]
+    };
+}
+
+pub const SETTINGS_SECTIONS: &[SectionWords] = sections! {
+    "General" "settings" ["Al abrir", "Enlaces de otras apps", "Impresión"];
+    "Apariencia" "paintbrush" ["Barra lateral", "Páginas"];
+    "Pestañas" "app-window" ["Dormir", "Comportamiento"];
+    "Búsqueda" "search" ["Buscador", "Sugerencias propias", "Inicio"];
+    "Privacidad" "eye-off" ["Red", "Rastreo"];
+    "Permisos" "bell" ["Lo que piden los sitios", "Decisiones guardadas"];
+    "Seguridad" "shield" ["Páginas peligrosas", "Mantenimiento"];
+    "Bloqueador" "circle-stop" ["Bloqueo", "Listas", "Actualizar"];
+    "Descargas" "arrow-down" ["Dónde", "Cómo"];
+    "Datos" "clock-arrow-up" ["Historial", "Datos de los sitios", "Estos ajustes"];
+    "Bóveda" "key" ["Bloqueo", "Rellenar", "Cuenta"];
+    "Atajos" "keyboard" ["Pestañas", "Espacios", "Página"];
+    "Paquetes" "package" ["Paquetes"];
+    "Importar" "folder-down" ["Desde otros navegadores"];
+};
+
+pub const SETTINGS_WORDS: &[Words] = words! {
+    "start" "Al iniciar" "" ["Seguir donde estaba", "Solo las fijadas", "Inicio"];
+    "new_tab" "Pestaña nueva" "" ["Inicio", "Página en blanco", "Una dirección…"];
+    "window_size" "Tamaño de la ventana" "" ["Recordar el último", "1248 × 768"];
+    "external_links" "Se abren en" "" ["Una pestaña de esta ventana", "Una ventana nueva", "Preguntar perfil"];
+    "default_browser" "Navegador predeterminado" "" ["Hacer predeterminado"];
+    "print" "Al imprimir" "El PDF se abre en Calcita" ["Abrir en Calcita", "Guardar en Descargas"];
+    "sidebar_side" "Lado" "" ["Izquierda", "Derecha"];
+    "density" "Densidad" "" ["Normal", "Compacta"];
+    "pin_columns" "Columnas de fijadas" "" ["3", "4", "5"];
+    "compact_delay" "La barra compacta aparece tras" "" ["Al momento", "250 ms", "500 ms"];
+    "dark" "Modo oscuro" "Solo oscurece las páginas que no traen uno" ["Automático", "Siempre", "Apagado"];
+    "dark_sites" "Sitios sin modo oscuro" "" ["Editar…"];
+    "zoom" "Zoom normal" "Cada sitio recuerda el suyo" ["90 %", "100 %", "110 %", "125 %"];
+    "min_font" "Letra mínima" "" ["Ninguna", "12 px", "14 px"];
+    "frame_rate" "Fotogramas por segundo" "" ["30", "60", "Los de la pantalla"];
+    "sleep" "Dormir una pestaña sin usar tras" "" ["15 min", "1 h", "4 h", "12 h", "Nunca"];
+    "sleep_pinned" "Dormir también las fijadas" "" [];
+    "never_sleep" "Sitios que nunca duermen" "" ["Editar…"];
+    "after_close" "Al cerrar una pestaña, ir a" "" ["La última usada", "La de al lado"];
+    "middle_click" "Clic central en un enlace" "" ["Abre detrás", "Abre y muestra"];
+    "wheel_tabs" "La rueda sobre la lista cambia de pestaña" "" [];
+    "swipe_spaces" "Deslizar con dos dedos cambia de espacio" "" [];
+    "engine" "Buscador" "" [];
+    "own_engines" "Buscadores y palabras clave" "" ["Editar…"];
+    "remote_suggestions" "Sugerencias del buscador mientras escribes" "" [] {1 "Cada letra que escribas llega al buscador."};
+    "suggest_tabs" "Pestañas abiertas" "" [];
+    "suggest_history" "Historial" "" [];
+    "suggest_bookmarks" "Marcadores" "" [];
+    "suggest_count" "Cuántas mostrar" "" ["5", "8", "12"];
+    "home_sites" "Mostrar sitios destacados" "" [];
+    "home_count" "Cuántos" "" ["4", "8", "12", "16"];
+    "home_restore" "Sitios quitados" "" ["Restaurar"];
+    "dns" "DNS seguro" "Cifra las consultas y oculta el sitio al operador" ["Cloudflare", "Quad9", "Mullvad", "Otro servidor…", "Apagado"] {4 "Tu operador ve qué sitios abres y puede bloquearlos."};
+    "https_only" "Solo HTTPS" "Pregunta antes de abrir un sitio sin cifrar" ["Preguntar", "Nunca sin cifrar", "Permitir"] {2 "La red puede leer y cambiar esas páginas."};
+    "proxy" "Proxy" "" ["Ninguno", "El del sistema", "Manual…"] {2 "Todo tu tráfico pasa por ese servidor."};
+    "webrtc" "Dirección IP en videollamadas" "" ["Solo la pública", "Ocultarla siempre", "Mostrar todas"] {2 "Los sitios ven la dirección de tu red local."};
+    "preload" "Precargar enlaces" "" [] {1 "Conecta con sitios que aún no has abierto."};
+    "third_party_cookies" "Cookies de otros sitios" "" ["Bloquear", "Permitir"] {1 "Las redes de anuncios te siguen entre sitios."};
+    "clean_links" "Limpiar enlaces acortados y de rastreo" "" [];
+    "camera" "Cámara" "" ["Preguntar", "Bloquear", "Permitir siempre"] {2 "Cualquier sitio puede verte sin preguntar."};
+    "microphone" "Micrófono" "" ["Preguntar", "Bloquear", "Permitir siempre"] {2 "Cualquier sitio puede oírte sin preguntar."};
+    "screen_share" "Compartir pantalla" "Siempre eliges qué se comparte" ["Preguntar", "Bloquear"];
+    "notifications" "Notificaciones" "" ["Preguntar", "Bloquear", "Permitir siempre"] {2 "Cualquier sitio puede avisarte."};
+    "clipboard_read" "Leer el portapapeles" "" ["Bloquear", "Preguntar"] {1 "Un sitio con permiso lee lo último que copiaste."};
+    "popups" "Ventanas emergentes" "" ["Solo tras un clic", "Bloquear", "Permitir"] {2 "Las páginas abren pestañas solas."};
+    "autoplay" "Reproducir solo" "" ["Sin sonido", "Con sonido", "Nunca"];
+    "external_apps" "Abrir otras apps" "" ["Preguntar", "Nunca"];
+    "permission_sites" "Sitios con permisos" "" ["Ver y borrar…"];
+    "silence_after" "Dejar de preguntar tras" "" ["1 negativa", "3 negativas", "Nunca"];
+    "phishing" "Sitios de estafa y virus" "" ["Avisar y dejar seguir", "Bloquear del todo", "No avisar"] {2 "Entrarás en sitios de estafa sin aviso."};
+    "lookalike" "Avisar de nombres que imitan a otros" "" [] {0 "Un nombre falso como «paypa1» no se marca."};
+    "certificates" "Errores de certificado" "" ["Dejar seguir en mi red", "No dejar nunca", "Dejar seguir en cualquiera"] {2 "Quien controle la red puede hacerse pasar por el sitio."};
+    "certificate_memory" "Recordar esas excepciones" "" ["Hasta cerrar la pestaña", "7 días", "Siempre"] {1 "Un cambio del sitio pasa sin aviso esos días.", 2 "Un cambio del sitio pasa sin aviso."};
+    "engine_notice" "Avisar si el motor lleva sin actualizar" "" ["2 semanas", "6 semanas", "3 meses"] {2 "Los fallos conocidos quedan abiertos más tiempo."};
+    "blocker" "Bloquear anuncios y rastreadores" "" [] {0 "Los anuncios y rastreadores cargan en todos los sitios."};
+    "blocker_sites" "Sitios sin bloqueo" "" ["Editar…"];
+    "list_easylist" "EasyList" "" [];
+    "list_easyprivacy" "EasyPrivacy" "" [];
+    "list_ublock_filters" "uBlock · filtros" "" [];
+    "list_ublock_badware" "uBlock · páginas dañinas" "" [] {0 "Los sitios de virus dejan de bloquearse."};
+    "list_ublock_privacy" "uBlock · privacidad" "" [];
+    "list_ublock_quick_fixes" "uBlock · arreglos rápidos" "" [];
+    "list_ublock_unbreak" "uBlock · páginas rotas" "" [];
+    "list_plowe" "Peter Lowe · anuncios" "" [];
+    "list_urlhaus" "URLhaus · virus" "" [] {0 "Los sitios de virus dejan de bloquearse."};
+    "list_phishing" "Sitios de estafa" "" [] {0 "Los sitios de estafa dejan de avisarse."};
+    "list_spanish" "Español" "" [];
+    "own_lists" "Otra lista por dirección" "" ["Añadir…"];
+    "own_rules" "Mis reglas" "" ["Editar…"];
+    "lists_every" "Cada" "" ["6 h", "24 h", "7 días"];
+    "lists_now" "Última vez" "" ["Actualizar ya"];
+    "download_folder" "Guardar en" "~/Descargas" ["Esta carpeta", "Otra carpeta…"];
+    "ask_downloads" "Preguntar cada vez" "" [];
+    "folder_per_profile" "Una carpeta por perfil" "" [];
+    "many_downloads" "Varias descargas seguidas de un sitio" "" ["Preguntar", "Bloquear", "Permitir"] {2 "Un sitio puede llenar la carpeta."};
+    "open_pdfs" "Abrir los PDF al terminar" "" [] {1 "Un sitio puede hacer que se abra un archivo suyo."};
+    "dangerous_files" "Archivos de sitios peligrosos" "" ["Parar", "Avisar"] {1 "El archivo llega al disco antes de que decidas."};
+    "history" "Guardar" "" ["No guardar", "30 días", "90 días", "1 año", "Siempre"];
+    "clear_history" "Borrar historial" "" ["Borrar…"];
+    "on_exit" "Al cerrar Berilo" "" ["Conservar", "Borrar cookies y caché"];
+    "site_data" "Datos por sitio" "" ["Ver y borrar…"];
+    "export" "Copia de los ajustes" "" ["Exportar…"];
+    "import" "Traer una copia" "" ["Importar…"];
+    "factory_reset" "Volver a los de fábrica" "" ["Restablecer…"];
+    "vault_lock" "Bloquear tras" "" ["1 min", "5 min", "15 min", "30 min", "60 min"];
+    "vault_on_sleep" "Bloquear al suspender" "" [] {0 "Al despertar el equipo, la bóveda sigue abierta."};
+    "vault_on_session" "Bloquear con la sesión" "" [] {0 "La bóveda sigue abierta tras la pantalla de bloqueo."};
+    "vault_confirm" "Confirmar al rellenar" "" ["La primera vez en cada sitio", "Siempre", "Nunca"] {2 "Un sitio que imita a otro no te da ocasión de verlo."};
+    "vault_match" "Ofrecer cuentas de" "" ["Todo el dominio", "Solo el mismo sitio"];
+    "vault_clipboard" "Borrar lo copiado tras" "" ["10 s", "30 s", "2 min", "Nunca"] {3 "La contraseña queda en el portapapeles."};
+    "vault_sync" "Sincronizar cada" "" ["15 min", "1 h", "6 h"];
+    "vault_server" "Servidor" "" ["Bitwarden", "Propio…"] {1 "Ese servidor guarda tu bóveda cifrada."};
+    "key_new_tab" "Pestaña nueva" "" [];
+    "key_close_tab" "Cerrar pestaña" "" [];
+    "key_next_tab" "Siguiente" "" [];
+    "key_prev_tab" "Anterior" "" [];
+    "key_space_next" "Espacio siguiente" "" [];
+    "key_space_prev" "Espacio anterior" "" [];
+    "key_sleep_space" "Dormir espacio" "" [];
+    "key_new_space" "Espacio nuevo" "" [];
+    "key_compact" "Barra compacta" "" [];
+    "key_address" "Ir a la dirección" "" [];
+    "key_home" "Inicio" "" [];
+    "key_print" "Imprimir" "" [];
+    "key_vault" "Bóveda" "" [];
+    "packages" "Usar paquetes en este perfil" "" [];
+    "image_zoom" "Ampliador de imágenes" "De casa · todos los sitios" [];
+    "package_blocked" "Sitios donde no entran" "" ["Editar…"];
+    "import_browsers" "Importar otra vez" "Zen y Floorp" ["Importar"];
+};
+
+macro_rules! lists {
+    ($($action:ident $title:literal $empty:literal [$($field:literal),*] $invalid:literal;)+) => {
+        &[$(ListWords {
+            action: ActionId::$action,
+            title: $title,
+            empty: $empty,
+            fields: &[$($field),*],
+            invalid: $invalid,
+        }),+]
+    };
+}
+
+const SETTINGS_LISTS: &[ListWords] = lists! {
+    DarkSites "Sitios sin modo oscuro" "Ninguno" [] "";
+    PermissionSites "Sitios con permisos" "Ninguno" [] "";
+    NeverSleep "Sitios que nunca duermen" "Ninguno" ["ejemplo.es"] "Escribe un sitio.";
+    Engines "Buscadores y palabras clave" "Ninguno" ["Palabra clave", "Nombre", "https://ejemplo.es/buscar?q={}"] "Revisa la palabra clave y la dirección.";
+    OwnLists "Otra lista por dirección" "Ninguna" ["https://ejemplo.es/lista.txt"] "Escribe una dirección https.";
+    BlockerSites "Sitios sin bloqueo" "Ninguno" ["ejemplo.es"] "Escribe un sitio.";
+    OwnRules "Mis reglas" "Ninguna" ["||ejemplo.es^"] "Berilo no admite esa regla.";
+    PackageBlocked "Sitios donde no entran" "Ninguno" ["ejemplo.es"] "Escribe un sitio.";
+    ClearHistory "Borrar historial" "Se borra el historial de este perfil." [] "";
+    SiteData "Datos por sitio" "Ningún sitio guarda cookies." [] "";
+    Import "Traer una copia" "Ninguno" [] "";
+    FactoryReset "Volver a los de fábrica" "Ninguno" [] "";
+};
+
+pub const SETTINGS_TEXTS: Texts = Texts {
+    sections: SETTINGS_SECTIONS,
+    words: SETTINGS_WORDS,
+    engines: &[
+        ("d", ENGINE_DUCKDUCKGO),
+        ("g", ENGINE_GOOGLE),
+        ("w", ENGINE_WIKIPEDIA),
+        ("y", ENGINE_YOUTUBE),
+    ],
+    lists: SETTINGS_LISTS,
+    search: "Buscar un ajuste",
+    results: "Resultados",
+    found: |n| {
+        if n == 1 {
+            "1 resultado".to_owned()
+        } else {
+            format!("{n} resultados")
+        }
+    },
+    none: |query| format!("Ningún ajuste coincide con «{query}»"),
+    lowered: |n| {
+        if n == 1 {
+            "1 protección rebajada".to_owned()
+        } else {
+            format!("{n} protecciones rebajadas")
+        }
+    },
+    restore: "Volver a lo seguro",
+    keep: "Dejarlo como está",
+    change: "Cambiar",
+    save: "Guardar",
+    cancel: "Cancelar",
+    add: "Añadir",
+    remove: "Quitar",
+    erase: "Borrar",
+    close: "Cerrar",
+    on: "activar",
+    off: "apagar",
+    invalid: "Ese valor no sirve.",
+    keys: KEY_NAMES,
+    recording: "Pulsa las teclas…",
+    reserved_key: "Berilo o la edición de texto lo necesitan",
+    unusable_key: "Hace falta Ctrl o Alt",
+    taken_key: |name| format!("Ya lo usa «{name}»"),
+    reset: "Restablecer",
+    reset_all: "Restablecer todos",
+};
+
+pub const KEY_NAMES: KeyNames = KeyNames {
+    ctrl: "Ctrl",
+    alt: "Alt",
+    shift: "Mayús",
+    none: "Ninguno",
+    keys: &[
+        ("tab", "Tab"),
+        ("home", "Inicio"),
+        ("end", "Fin"),
+        ("pageup", "Re Pág"),
+        ("pagedown", "Av Pág"),
+        ("delete", "Supr"),
+        ("insert", "Insert"),
+        ("space", "Espacio"),
+        ("left", "←"),
+        ("up", "↑"),
+        ("right", "→"),
+        ("down", "↓"),
+    ],
+};
+
+/// The note of a row that counts sites.
+pub fn sites_count(n: usize) -> String {
+    match n {
+        0 => "Ninguno".to_owned(),
+        1 => "1 sitio".to_owned(),
+        n => format!("{n} sitios"),
+    }
+}
+
+// Data rows (BER-11).
+
+pub const DATA_WORDS: berilo_settings_ui::DataWords = berilo_settings_ui::DataWords {
+    history_note: "Lo anterior se borra",
+    export_note: "De la bóveda solo van sus ajustes",
+    ranges: ["Última hora", "Hoy", "7 días", "Todo"],
+    bring: "Traer ajustes",
+    reset: "Restablecer",
+    reset_explained:
+        "Todos los ajustes vuelven a los de fábrica. Los permisos y datos de los sitios se quedan.",
+    sites: sites_count,
+    cookies: |n| {
+        if n == 1 {
+            "1 cookie".to_owned()
+        } else {
+            format!("{n} cookies")
+        }
+    },
+    changes: |n| match n {
+        0 => "No cambia ningún ajuste".to_owned(),
+        1 => "Cambia 1 ajuste".to_owned(),
+        n => format!("Cambian {n} ajustes"),
+    },
+    unknown: |n| {
+        if n == 1 {
+            "1 clave desconocida o no válida".to_owned()
+        } else {
+            format!("{n} claves desconocidas o no válidas")
+        }
+    },
+    rules: |new, passing| {
+        let new = if new == 1 {
+            "1 regla nueva".to_owned()
+        } else {
+            format!("{new} reglas nuevas")
+        };
+        match passing {
+            0 => new,
+            1 => format!("{new}; 1 deja pasar lo que se bloquea"),
+            n => format!("{new}; {n} dejan pasar lo que se bloquea"),
+        }
+    },
+    unblocked: |n| {
+        if n == 1 {
+            "Los paquetes vuelven a entrar en 1 sitio".to_owned()
+        } else {
+            format!("Los paquetes vuelven a entrar en {n} sitios")
+        }
+    },
+};
+pub const EXPORT_NAME: &str = "berilo-ajustes.toml";
+pub const IMPORT_FILTER: &str = "Ajustes de Berilo";
+pub const EXPORTED: &str = "Ajustes exportados";
+pub const EXPORT_FAILED: &str = "No se pudieron exportar los ajustes";
+pub const IMPORT_REFUSED: &str = "Ese archivo no es una copia de los ajustes";
+pub const HISTORY_CLEARED: &str = "Historial borrado";
+pub const ICONS_STAY: &str = "Historial borrado, pero quedan iconos de los sitios";
+pub const HISTORY_FAILED: &str = "No se pudo borrar el historial";
+pub const SITES_UNREAD: &str = "No se pudieron leer los sitios con datos";
+pub const SITE_FAILED: &str = "No se pudo borrar todo lo de ese sitio";
+
+pub fn links_more(n: usize) -> String {
+    format!("y {n} más")
+}
+
+pub fn engines_count(keywords: &[&str]) -> String {
+    format!("{} buscadores: {}", keywords.len(), keywords.join(", "))
+}
+
+pub const ENGINE_REFUSED: &str = "El motor no aceptó ese cambio; sigue el ajuste que había"; // derived
+pub const SETTINGS_BAD: &str = "Algunos ajustes no se entendían y usan su valor de fábrica";
 
 pub fn engine_old(weeks: u32) -> String {
     format!("Motor sin actualizar desde hace {weeks} semanas")
@@ -443,13 +804,16 @@ pub const SET_VAULT_EMAIL: &str = "Correo de Bitwarden";
 pub const SET_VAULT_EMAIL_PLACEHOLDER: &str = "nombre@correo.es";
 pub const SET_VAULT_NOTE: &str =
     "Se usa la nube oficial de Bitwarden. La contraseña maestra la pide una ventana de Berilo, nunca la página.";
+/// The same with the person's own server.
+pub fn vault_note(server: &str) -> String {
+    SET_VAULT_NOTE.replacen("la nube oficial de Bitwarden", server, 1)
+}
 pub const SET_VAULT_CONNECT: &str = "Conectar";
 pub const SET_VAULT_EMAIL_INVALID: &str = "Escribe un correo válido.";
 
 pub fn vault_connected_as(email: &str) -> String {
     format!("Conectada como {email}")
 }
-pub const SET_VAULT_LOCK_AFTER: &str = "Bloquear tras";
 pub const SET_VAULT_LOCK_NOW: &str = "Bloquear ahora";
 pub const SET_VAULT_DISCONNECT_GROUP: &str = "Desconectar";
 pub const SET_VAULT_DISCONNECT_LINE: &str =
@@ -460,11 +824,9 @@ pub const SET_VAULT_OFF_MISSING: &str =
     "Falta el componente de la bóveda (rbw): instálalo para usarla";
 pub const SET_VAULT_OFF_VERSION: &str = "La versión de rbw no es la revisada";
 pub const SET_VAULT_OFF_CONFIG: &str = "La configuración de la bóveda cambió fuera de Berilo";
+pub const SET_VAULT_OFF_SERVER: &str =
+    "El servidor ha cambiado. La bóveda sigue bloqueada hasta que desconectes la cuenta";
 pub const SET_VAULT_RESET: &str = "Restablecer";
-
-pub fn lock_minutes(minutes: u32) -> String {
-    format!("{minutes} min")
-}
 
 pub const PKG_INSTALL_FILE: &str = "Instalar desde archivo…";
 pub const PKG_LOAD_FOLDER: &str = "Cargar carpeta (desarrollo)";
@@ -505,10 +867,6 @@ pub fn pkg_update_to(new: &str) -> String {
     format!("Actualizar a la {new}")
 }
 
-pub const SET_IMPORT_GROUP: &str = "Desde otros navegadores";
-pub const SET_IMPORT_AGAIN: &str = "Importar otra vez";
-pub const SET_IMPORT_NOTE: &str = "Se traen marcadores, pestañas fijadas y espacios. No se traen historial, contraseñas ni cookies.";
-
 /// The file dialog's filter when installing a package.
 pub const PKG_FILE_FILTER: &str = "Paquete de Berilo";
 /// The development dialog asks for the folder's manifest.
@@ -538,7 +896,7 @@ pub fn pkg_detail(author: &str, sites: usize) -> String {
 
 /// What a blank tab is called.
 pub const HOME: &str = "Inicio";
-pub const HOME_LABEL: &str = "Inicio · Alt+Inicio";
+pub const HOME_LABEL: &str = "Inicio";
 pub fn home_search_placeholder(engine: &str) -> String {
     format!("Buscar con {engine} o escribir una dirección")
 }
@@ -547,8 +905,32 @@ pub const HOME_REMOVE: &str = "Quitar de Inicio";
 pub const HOME_REMOVED: &str = "Quitado de Inicio";
 pub const HOME_EMPTY_TITLE: &str = "Todavía no hay sitios aquí";
 pub const HOME_EMPTY_HINT: &str = "Los que más visites con este perfil aparecerán en Inicio. Las pestañas fijadas no salen, porque ya las tienes en la barra.";
-pub const HOME_RESTORE: &str = "Restablecer";
-pub const SET_HOME_GROUP: &str = "Inicio";
-pub const SET_HOME_SITES: &str = "Mostrar los sitios más visitados";
-pub const SET_HOME_SITES_NOTE: &str =
-    "Solo en este perfil. «Restablecer» devuelve los que quitaste.";
+
+/// The vault panel's copy, as its model takes it.
+pub const VAULT_TEXTS: crate::vault::control::Texts = crate::vault::control::Texts {
+    changed: VAULT_CHANGED,
+    no_answer: VAULT_NO_ANSWER,
+    copied: VAULT_COPIED,
+    wrong: VAULT_WRONG,
+    not_secure: VAULT_NOT_SECURE,
+    exception: VAULT_EXCEPTION,
+    no_form: VAULT_NO_FORM,
+    off_missing: VAULT_OFF_MISSING,
+    off_version: VAULT_OFF_VERSION,
+    off_setup: VAULT_OFF_SETUP,
+    off_config: VAULT_OFF_CONFIG,
+    cross_site: vault_cross_site,
+    other_site: vault_other_site,
+    first_fill: vault_first_fill,
+};
+
+/// The sheet that asks which profile opens a link of another app.
+pub const LINK_TITLE: &str = "Abrir el enlace en";
+pub const LINK_CANCEL: &str = "Cancelar";
+/// The notices of a printed page saved to the downloads folder.
+pub fn print_saved(name: &str) -> String {
+    format!("Guardado como {name}")
+}
+pub const PRINT_NOT_SAVED: &str = "No se ha podido guardar el PDF";
+/// The chosen download folder could not be used.
+pub const FOLDER_GONE: &str = "La carpeta elegida no está disponible; se usa Descargas";

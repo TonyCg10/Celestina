@@ -50,20 +50,25 @@ pub enum Input {
 
 /// Interprets typed text; bare words search with [`DEFAULT_ENGINE`].
 pub fn interpret(text: &str) -> Input {
-    interpret_with(text, DEFAULT_ENGINE)
+    interpret_with(text, DEFAULT_ENGINE.template, &[])
 }
 
-/// [`interpret`] with `default` as the engine of bare words.
-pub fn interpret_with(text: &str, default: Engine) -> Input {
+/// [`interpret`] with the template `default` for bare words and `own` as the
+/// person's engines, keyword and template, beside [`ENGINES`].
+pub fn interpret_with(text: &str, default: &str, own: &[(String, String)]) -> Input {
     let text = text.trim();
     if text.is_empty() {
         return Input::Refused;
     }
     if let Some((keyword, query)) = text.split_once(' ') {
-        if let Some(engine) = ENGINES.iter().find(|e| e.keyword == keyword) {
+        let house = ENGINES.iter().find(|e| e.keyword == keyword);
+        let template = house
+            .map(|e| e.template)
+            .or_else(|| own.iter().find(|(k, _)| k == keyword).map(|(_, t)| &**t));
+        if let Some(template) = template {
             let query = query.trim();
             if !query.is_empty() {
-                return search(*engine, query);
+                return search(template, query);
             }
         }
     }
@@ -152,17 +157,17 @@ fn without_userinfo(mut url: Url) -> Url {
     url
 }
 
-/// The address that searches `query` with `engine`, whatever it looks like.
-pub fn search_url(engine: Engine, query: &str) -> Option<Url> {
-    match search(engine, query) {
+/// The address that searches `query` with `template`, whatever it looks like.
+pub fn search_url(template: &str, query: &str) -> Option<Url> {
+    match search(template, query) {
         Input::Search(url) => Some(url),
         _ => None,
     }
 }
 
-fn search(engine: Engine, query: &str) -> Input {
+fn search(template: &str, query: &str) -> Input {
     let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
-    match Url::parse(&engine.template.replace("{}", &encoded)) {
+    match Url::parse(&template.replace("{}", &encoded)) {
         Ok(url) => Input::Search(url),
         Err(_) => Input::Refused,
     }
@@ -213,13 +218,24 @@ mod tests {
 
     #[test]
     fn bare_word_searches_with_the_chosen_engine() {
-        let google = ENGINES[1];
-        let url = match interpret_with("fresas", google) {
+        let google = ENGINES[1].template;
+        let url = match interpret_with("fresas", google, &[]) {
             Input::Search(url) => url.to_string(),
             other => format!("{other:?}"),
         };
         assert_eq!(url, "https://www.google.com/search?q=fresas");
         assert_eq!(searched("d fresas"), "https://duckduckgo.com/?q=fresas");
+    }
+
+    #[test]
+    fn an_own_keyword_searches_with_its_template() {
+        let own = [("r".to_owned(), "https://r.example/?s={}".to_owned())];
+        let found = |text| match interpret_with(text, DEFAULT_ENGINE.template, &own) {
+            Input::Search(url) => url.to_string(),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(found("r dos tres"), "https://r.example/?s=dos+tres");
+        assert_eq!(found("g x"), "https://www.google.com/search?q=x");
     }
 
     #[test]

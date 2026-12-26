@@ -5,7 +5,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Berilo's per-page helpers: dark mode, the shield's site list and clipboard payloads"
+description = "Berilo's per-page helpers: dark mode, the shield's site list, clipboard payloads and notifications"
 publish = false
 
 [lints]
@@ -15,3 +15,4 @@ workspace = true
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
 serde_json = "1"
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }

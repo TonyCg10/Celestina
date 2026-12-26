@@ -4,7 +4,7 @@
 //! sheets build on this.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     os::unix::fs::DirBuilderExt,
     path::PathBuf,
     sync::{mpsc, Arc, Mutex},
@@ -12,14 +12,17 @@ use std::{
 };
 
 use berilo_core::{
-    download::Class, import::Imported, Bookmarks, History, HistoryEntry, Profile, SidebarLayout,
-    TabId, TabState,
+    import::Imported, Bookmarks, History, HistoryEntry, Profile, SidebarLayout, TabId, TabState,
 };
-use berilo_engine::{CdpCall, EngineEvent, InputEvent, SecureDns, ViewId, ViewSize};
+use berilo_engine::{CdpCall, EngineEvent, InputEvent, ViewId, ViewSize};
+use berilo_page::{
+    suggest,
+    zoom::{self, Step},
+};
 use berilo_session_io::icons::{self, IconCache};
 use celestina_app::{
-    App, AppCx, AreaInput, ImageCx, Key, Sender, TickCx, UiEvent, VideoCx, View, ViewCx, WindowId,
-    WindowOptions,
+    App, AppCx, AreaInput, ImageCx, Key, Modifiers, Sender, TickCx, UiEvent, VideoCx, View, ViewCx,
+    WindowId, WindowOptions,
 };
 use celestina_paint::Rect;
 use celestina_ui::view;
@@ -37,7 +40,7 @@ use crate::{
     page_input::{self, PagePointer},
     prompts::{Choice, PromptKind},
     session_io,
-    tabs::Lifecycle,
+    tabs::{Lifecycle, SleepRules},
     ui::{
         self,
         import::{self as import_card, Found},
@@ -48,10 +51,14 @@ use crate::{
 
 /// The session is written at most this often, and only when it changed.
 const SAVE_EVERY: Duration = Duration::from_secs(2);
+/// How often idle tabs are looked for.
+const SLEEP_CHECK: Duration = Duration::from_secs(60);
 /// A print whose DevTools result never came stops blocking the next one after this.
 const PRINT_WAIT: Duration = Duration::from_secs(60);
 
 /// Default window size (preview: 1248×768).
+use crate::prefs::ExternalLinks;
+
 pub const OPEN_SIZE: (u32, u32) = (1248, 768);
 pub const MIN_SIZE: (u32, u32) = (640, 420);
 /// From a notice to the window's lower right corner.
@@ -62,7 +69,9 @@ pub fn page_key() -> Key {
     Key::named("page")
 }
 
+mod data;
 mod page_menu;
+mod page_read;
 mod panes;
 mod profiles;
 mod settings_flow;
@@ -82,11 +91,16 @@ pub enum Message {
     /// History and bookmarks, read off the interface thread.
     Library(Box<Library>),
     /// Filter lists to fetch again (indices into `lists::SOURCES`).
-    ListsDue(Vec<usize>),
+    ListsDue(Vec<update::Due>),
+    /// The blocker's builder finished a batch.
+    ListsBuilt,
+    /// When the lists were last stored.
+    ListsStatus(Option<update::When>),
     /// A file for a download was reserved (`None`: it could not be).
-    Reserved(ReserveJob, Option<PathBuf>),
+    /// The `bool`: the chosen folder was not used.
+    Reserved(ReserveJob, Option<PathBuf>, bool),
     /// A finished download was classified.
-    Classified(PathBuf, Class),
+    Classified(PathBuf, downloads::Finished),
     /// A worker ended or a timer ran out: look at the sheets again.
     Wake,
     /// The vault's worker answered.
@@ -94,9 +108,14 @@ pub enum Message {
     /// The first-fill record, read at start.
     VaultSeen(crate::vault::fill::Seen),
     /// logind: the session locked or the machine goes to sleep.
-    VaultLock,
+    VaultLock(crate::vault::lock::Signal),
     /// Another launch handed this address over (empty: just show the window).
     Open(String),
+    /// Time to look for tabs idle long enough to sleep.
+    SleepCheck,
+    /// A printed page was saved: its file name (`None`: it could not be)
+    /// and whether the chosen folder was not used.
+    PrintSaved(Option<String>, bool),
     /// Time to look again at which filter lists are due.
     ListsCheck,
     /// A screen share's capture moved.
@@ -112,6 +131,8 @@ pub enum Message {
         default_browser: Option<bool>,
         engine_weeks: Option<u32>,
     },
+    /// A data row's work ended.
+    Data(Box<berilo_data::Done>),
     /// Whether Berilo is the default browser after the person asked for it.
     DefaultBrowser(Option<bool>),
     /// The profile's packages, read and checked against their pinned hashes.
@@ -155,12 +176,17 @@ fn library_dir(data: &std::path::Path, profile_id: &str) -> Option<PathBuf> {
     plain.then(|| data.join("perfiles").join(profile_id))
 }
 
-fn read_library(profile: berilo_core::ProfileId, dir: PathBuf, now: u64) -> Library {
+fn read_library(
+    profile: berilo_core::ProfileId,
+    dir: PathBuf,
+    now: u64,
+    days: Option<u64>,
+) -> Library {
     // A missing or unreadable file is an empty list; nothing here writes
     // bookmarks back, so a damaged file stays as it is.
     Library {
         profile,
-        history: History::load(&dir.join("historial.tsv"), now).unwrap_or_default(),
+        history: History::load_keeping(&dir.join("historial.tsv"), now, days).unwrap_or_default(),
         bookmarks: Bookmarks::load(&dir.join("marcadores.json")).unwrap_or_default(),
         safety: Loaded::read(&dir),
         icons: IconCache::load(&dir.join(icons::ICONS_FILE)),
@@ -212,7 +238,7 @@ pub fn window_options(exit_after: Option<std::time::Duration>, metrics: bool) ->
         size: OPEN_SIZE,
         min_size: Some(MIN_SIZE),
         max_size: None,
-        shortcuts: Shortcut::all(),
+        shortcuts: Shortcut::all(&crate::prefs::Settings::default()),
         exit_after,
         metrics,
         icon_themes: celestina_paint::IconThemes::System,
@@ -252,10 +278,13 @@ pub struct Browser<E: Host> {
     history: HashMap<ViewId, (bool, bool)>,
     /// A page's copy to publish at the next pass with the loop's context.
     pending_copy: Option<(String, String, Vec<u8>)>,
-    /// The engine was told the name resolver once.
-    dns_set: bool,
+    /// What the engine was last told of the settings.
+    policy: Option<berilo_engine::Policy>,
+    /// The refresh rate of the fastest screen, once known.
+    screen_hz: Option<u32>,
     /// The view a native paste is for, until the system answers.
-    paste_for: Option<ViewId>,
+    paste_for: Option<(ViewId, Instant)>,
+    page_reads: page_read::PageReads,
     clock: Option<PumpClock>,
     gl_attached: bool,
     /// The page area was laid out with no room, logged once until it has
@@ -275,6 +304,9 @@ pub struct Browser<E: Host> {
     /// Where the filter lists live and the blocker they feed.
     lists: Option<(PathBuf, Arc<Blocker>)>,
     updater: Option<Updater>,
+    /// Lists are being looked for or fetched.
+    lists_busy: bool,
+    lists_when: Option<update::When>,
     guard: Guard,
     /// The data directory (downloads never go inside it).
     data: PathBuf,
@@ -302,12 +334,27 @@ pub struct Browser<E: Host> {
     saved: Option<(Profile, berilo_core::Window)>,
     saving: bool,
     next_save: Instant,
-    /// The choices of `settings.json`, for every window and profile.
-    settings: crate::settings_io::Settings,
+    /// The choices of `ajustes.toml`, for every window and profile.
+    settings: crate::prefs::Settings,
+    keys: Vec<celestina_app::Shortcut>,
+    /// Each window's size while neither maximised nor fullscreen.
+    sizes: HashMap<Option<WindowId>, (u32, u32)>,
+    expanded: HashSet<Option<WindowId>>,
+    /// The settings of a chosen copy, until the person accepts them.
+    incoming: Option<Box<crate::prefs::Settings>>,
+    /// The window that asked for the copy being read.
+    import_window: Option<WindowId>,
+    /// The person changed a setting in this run.
+    settings_changed: bool,
+    /// `ajustes.toml` could not say how long to keep the history: no visit
+    /// is dropped for its age until the person chooses.
+    retention_unread: bool,
+    /// Settings fields waiting for their first text until they show.
+    settings_fills: Vec<(celestina_app::FieldId, String)>,
     /// No session file existed at start: the import card is offered once.
     first_start: bool,
     /// The print in flight: its DevTools call and when it began.
-    print: Option<(u32, Instant)>,
+    print: Option<(u32, Instant, String)>,
     /// The vault page's email draft waiting for its field to exist.
     pending_email: Option<String>,
     /// A package checked and waiting on its sheet.
@@ -319,7 +366,7 @@ pub struct Browser<E: Host> {
 }
 
 /// How often a running Berilo looks for due filter lists.
-const LISTS_RECHECK: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+const LISTS_RECHECK: std::time::Duration = std::time::Duration::from_secs(3600);
 
 fn now_secs() -> u64 {
     SystemTime::now()
@@ -340,12 +387,14 @@ impl<E: Host> Browser<E> {
             last_visit: HashMap::new(),
             lists: None,
             updater: None,
+            lists_busy: false,
+            lists_when: None,
             guard: Guard::new(Instant::now()),
             data,
             sender: None,
             fill: None,
             wake_pending: false,
-            vault: crate::vault::control::Control::new(),
+            vault: crate::vault::control::Control::new(&crate::copy::VAULT_TEXTS),
             vault_jobs: None,
             nonces: crate::instance::Nonces::default(),
             vault_copy: None,
@@ -355,7 +404,15 @@ impl<E: Host> Browser<E> {
             saved: None,
             saving: false,
             next_save: Instant::now() + SAVE_EVERY,
-            settings: crate::settings_io::Settings::default(),
+            settings: crate::prefs::Settings::default(),
+            keys: Shortcut::all(&Default::default()),
+            sizes: HashMap::new(),
+            expanded: HashSet::new(),
+            settings_fills: Vec::new(),
+            incoming: None,
+            import_window: None,
+            settings_changed: false,
+            retention_unread: false,
             first_start: false,
             print: None,
             pending_email: None,
@@ -378,8 +435,10 @@ impl<E: Host> Browser<E> {
             pictures: HashMap::new(),
             history: HashMap::new(),
             pending_copy: None,
-            dns_set: false,
+            policy: None,
+            screen_hz: None,
             paste_for: None,
+            page_reads: page_read::PageReads::default(),
             clock: None,
             gl_attached: false,
             page_starved: false,
@@ -395,7 +454,15 @@ impl<E: Host> Browser<E> {
     }
 
     /// Keeps the session file from now on and restores the sidebar's mode.
-    pub fn keep_session(&mut self, layout: SidebarLayout, first_start: bool) {
+    pub fn keep_session(
+        &mut self,
+        layout: SidebarLayout,
+        first_start: bool,
+        size: Option<(u32, u32)>,
+    ) {
+        if let Some(size) = size {
+            self.sizes.insert(None, size);
+        }
         self.keep_session = true;
         self.first_start = first_start;
         self.ui.set_layout(layout);
@@ -551,6 +618,11 @@ impl<E: Host> Browser<E> {
                     Effect::ReadAddress => {
                         let text = cx.field_text(ui::address::FIELD).unwrap_or("").to_owned();
                         self.ui.address_typed(&text, &self.profile);
+                        if self.tabs.glance().is_none()
+                            && self.ui.suggestion_wanted(&text, Instant::now())
+                        {
+                            self.wake_after(suggest::DEBOUNCE);
+                        }
                     }
                     Effect::SubmitAddress => {
                         let text = cx.field_text(ui::address::FIELD).unwrap_or("").to_owned();
@@ -558,7 +630,7 @@ impl<E: Host> Browser<E> {
                         next.extend(self.ui.submit_address(&text, alt));
                     }
                     Effect::Navigate(url) => {
-                        let url = house_redirect(&url);
+                        let url = shorteners::cleaned(&url, self.settings.clean_links);
                         match self.active_view() {
                             Some(view) => self.engine.navigate(view, &url),
                             None => next.extend(self.ui.open_url_tab(&mut self.profile, &url)),
@@ -590,6 +662,7 @@ impl<E: Host> Browser<E> {
                         next.extend(self.run_tasks(tasks));
                     }
                     Effect::DownloadsFolder => self.open_downloads_folder(),
+                    Effect::OpenLinks(profile) => self.open_links(profile, cx),
                     Effect::DownloadsClear => {
                         self.guard.clear_finished();
                         self.sync_downloads();
@@ -602,10 +675,18 @@ impl<E: Host> Browser<E> {
                         }
                     }
                     Effect::Print => self.print_page(),
+                    Effect::Zoom(step) => self.zoom_page(step),
                     Effect::ImportScan => self.scan_import(),
                     Effect::ImportRun(browsers) => self.run_import(browsers),
-                    Effect::Settings => self.read_settings_page(),
-                    Effect::SettingsChanged(values) => self.apply_settings(values, true),
+                    Effect::Settings => {
+                        self.read_sites();
+                        self.read_settings_page(true);
+                        self.read_list_status();
+                    }
+                    Effect::SettingsChanged(values) => self.apply_settings(*values, true),
+                    Effect::SettingsAsk(event) => {
+                        next.extend(self.settings_asks(*event, cx));
+                    }
                     Effect::DefaultBrowser => self.make_default_browser(),
                     Effect::ReadVaultEmail => {
                         let text = cx
@@ -617,7 +698,6 @@ impl<E: Host> Browser<E> {
                     effect @ (Effect::VaultConnect(_)
                     | Effect::VaultLockNow
                     | Effect::VaultDisconnect
-                    | Effect::VaultLockAfter(_)
                     | Effect::VaultReset
                     | Effect::PackageInstallFile
                     | Effect::PackageInstallFolder
@@ -638,7 +718,13 @@ impl<E: Host> Browser<E> {
             self.refill_robbed(cx);
         }
         self.sync_vault_panel();
+        if self.ui.settings_page().is_some() {
+            self.ui.set_permission_sites(&self.guard.site_rows());
+            self.show_blocker();
+        }
         self.redraw_here(cx);
+        self.flush_page_reads(cx);
+        self.flush_settings(cx);
         self.flush_notice(cx);
     }
 
@@ -647,6 +733,13 @@ impl<E: Host> Browser<E> {
         if let Some((notice, action)) = self.ui.take_notice() {
             cx.show_notice_in(self.window, notice, action);
         }
+    }
+
+    /// Gives the settings fields their texts once they exist.
+    fn flush_settings(&mut self, cx: &mut AppCx<'_>) {
+        self.settings_fills.extend(self.ui.take_settings_fills());
+        self.settings_fills
+            .retain(|(field, text)| !cx.set_field_text(*field, text));
     }
 
     fn flush_dialog(&mut self, cx: &mut AppCx<'_>) {
@@ -751,7 +844,9 @@ impl<E: Host> Browser<E> {
                 }
                 Out::Copy(secret) => {
                     self.vault_copy = Some(secret);
-                    self.wake_after(crate::vault::control::COPY_FOR);
+                    if let Some(after) = self.vault.clear_after() {
+                        self.wake_after(after);
+                    }
                 }
                 Out::ClearCopy => self.vault_clear = true,
             }
@@ -780,11 +875,9 @@ impl<E: Host> Browser<E> {
             Message::VaultSeen,
         );
         let post = sender.clone();
-        crate::vault::lock::watch(move || post.send(Message::VaultLock).is_ok());
-        self.vault_outs(vec![
-            crate::vault::control::Out::Run(crate::vault::control::Job::Lock),
-            crate::vault::control::Out::Run(crate::vault::control::Job::Status),
-        ]);
+        crate::vault::lock::watch(move |signal| post.send(Message::VaultLock(signal)).is_ok());
+        let outs = self.vault.start();
+        self.vault_outs(outs);
     }
 
     /// The nonces the single-instance channel answers the pinentry from.
@@ -959,7 +1052,7 @@ impl<E: Host> Browser<E> {
                     }
                     redraw = true;
                 }
-                EngineEvent::Url { .. } => redraw = true,
+                EngineEvent::Url { .. } | EngineEvent::Capturing { .. } => redraw = true,
                 EngineEvent::Loading {
                     view,
                     can_back,
@@ -993,6 +1086,10 @@ impl<E: Host> Browser<E> {
                 }
                 EngineEvent::Cdp { call, result, .. } => self.print_result(call, result),
                 EngineEvent::Fetched { id, result } => {
+                    if self.ui.suggestions_arrived(id, &result) {
+                        redraw = true;
+                        continue;
+                    }
                     if let Some(updater) = &mut self.updater {
                         updater.fetched(id, &result);
                     }
@@ -1059,7 +1156,7 @@ impl<E: Host> Browser<E> {
                         effects.extend(self.ui.open_url_tab_in(
                             &mut self.profile,
                             space,
-                            &house_redirect(&url),
+                            &shorteners::cleaned(&url, self.settings.clean_links),
                         ));
                     }
                 }
@@ -1073,6 +1170,7 @@ impl<E: Host> Browser<E> {
                 Task::SaveProtocols(protocols) => {
                     self.save_file(guard::PROTOCOLS_FILE, move |path| protocols.save(path));
                 }
+                Task::SaveCerts(certs) => self.write_file(move || certs.save()),
                 Task::SaveDark { on, off } => {
                     self.save_file(guard::DARK_FILE, move |path| {
                         Dark::new(on, off).save(path).map_err(std::io::Error::other)
@@ -1082,6 +1180,12 @@ impl<E: Host> Browser<E> {
                     self.save_file(guard::SHIELD_FILE, move |path| {
                         crate::shield::save(path, &sites)
                     });
+                }
+                Task::Zooms(zooms) => {
+                    self.engine.set_zooms(self.tabs.session(), zooms.sites());
+                }
+                Task::SaveZoom(zooms) => {
+                    self.save_file(zoom::FILE, move |path| zooms.save(path));
                 }
                 Task::Reserve(job) => self.reserve(job),
                 Task::Finish { path, mime } => self.finish(path, mime),
@@ -1117,34 +1221,81 @@ impl<E: Host> Browser<E> {
                         .bridge_send(view, frame.as_deref(), kind, &payload);
                 }
                 Task::Copy { text, html, png } => self.pending_copy = Some((text, html, png)),
-                Task::Notify { title, body } => crate::notify::post_detached(title, body),
+                Task::ReadClipboard {
+                    view,
+                    frame,
+                    images,
+                } => self.page_reads.waiting.push((view, frame, images)),
+                Task::Notify { title, body } => {
+                    crate::notify::post_detached(crate::APP_ID, title, body)
+                }
             }
         }
         effects
     }
 
-    /// Ctrl+P: asks the shown page for a PDF.
+    fn zoom_page(&mut self, step: Step) {
+        if let Some(view) = self.active_view() {
+            let tasks = self.guard.zoom(view, step);
+            let _no_effects = self.run_tasks(tasks);
+        }
+    }
+
+    /// Asks the shown page for a PDF.
     fn print_page(&mut self) {
-        if self.print.is_some_and(|(_, at)| at.elapsed() < PRINT_WAIT) {
+        if self
+            .print
+            .as_ref()
+            .is_some_and(|(_, at, _)| at.elapsed() < PRINT_WAIT)
+        {
             return;
         }
         let Some(view) = self.active_view() else {
             return;
         };
+        let title = self
+            .active
+            .and_then(|id| self.profile.tab(id))
+            .map(|t| t.title.clone())
+            .unwrap_or_default();
         let call = self.engine.cdp(view, CdpCall::PrintToPdf);
-        self.print = Some((call, Instant::now()));
+        self.print = Some((call, Instant::now(), title));
     }
 
     /// The DevTools result of the print: written to the runtime directory and
     /// opened in `calcita`, off the interface thread.
     fn print_result(&mut self, call: u32, result: Result<Vec<u8>, berilo_engine::CdpError>) {
-        if self.print.map(|(id, _)| id) != Some(call) {
+        if self.print.as_ref().map(|(id, ..)| *id) != Some(call) {
             return;
         }
-        self.print = None;
+        let title = self
+            .print
+            .take()
+            .map(|(_, _, title)| title)
+            .unwrap_or_default();
         let (Ok(result), Some(sender)) = (result, &self.sender) else {
             return;
         };
+        if let Some(folder) = guard::print_folder(&self.settings, &self.profile.name) {
+            let data = self.data.clone();
+            let _ = celestina_app::worker::spawn_worker(
+                "berilo-print-save",
+                sender,
+                move || {
+                    let pdf = crate::print::pdf_from_result(&result);
+                    let dir = Self::downloads_dir(&data, &folder);
+                    let fell_back = matches!(dir, Ok((_, true)));
+                    let saved = pdf.and_then(|pdf| {
+                        let (dir, _) = dir.ok()?;
+                        let path = downloads::save_pdf(&dir, &title, &pdf).ok()?;
+                        Some(path.file_name()?.to_string_lossy().into_owned())
+                    });
+                    (saved, fell_back)
+                },
+                |(saved, fell_back)| Message::PrintSaved(saved, fell_back),
+            );
+            return;
+        }
         let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -1186,56 +1337,151 @@ impl<E: Host> Browser<E> {
         );
     }
 
-    /// The choices read at start: they steer the engine, the tab timer and the download rule.
-    pub fn use_settings(&mut self, values: crate::settings_io::Settings) {
-        self.apply_settings(values, false);
+    /// What `ajustes.toml` gave at start; says once when part of it could not
+    /// be read.
+    pub fn use_settings(&mut self, loaded: crate::prefs::Loaded) {
+        let hidden = self.profile.settings.hide_home_sites;
+        let settings = migrated(loaded.settings, &loaded.held, hidden, || {
+            crate::vault::worker::read_lock_minutes(&self.data)
+        });
+        self.retention_unread = loaded
+            .bad
+            .iter()
+            .any(|k| k == "history" || k == crate::prefs::FILE);
+        self.apply_settings(settings, false);
+        if !loaded.bad.is_empty() {
+            self.ui
+                .post("circle-alert", crate::copy::SETTINGS_BAD.to_owned(), None);
+        }
     }
 
     /// Steers every window and loaded profile; one opened or loaded later
     /// takes `self.settings`.
-    pub(super) fn apply_settings(&mut self, values: crate::settings_io::Settings, keep: bool) {
-        if !self.dns_set || self.settings.dns != values.dns {
-            self.dns_set = true;
-            self.engine.set_dns(secure_dns(values.dns));
+    pub(super) fn apply_settings(&mut self, values: crate::prefs::Settings, keep: bool) {
+        if !self.tell_engine(&values) && keep {
+            // The page shows what still holds, and the file keeps it.
+            self.ui.set_settings_values(self.settings.clone());
+            self.ui
+                .post("circle-alert", crate::copy::ENGINE_REFUSED.to_owned(), None);
+            return;
         }
+        let reread = keep && self.settings.engine_notice != values.engine_notice;
+        let shorter = berilo_data::history::shortened(self.settings.history, values.history);
+        let relist = keep
+            && (
+                &self.settings.lists_off,
+                &self.settings.own_lists,
+                self.settings.lists_every,
+            ) != (&values.lists_off, &values.own_lists, values.lists_every);
         self.settings = values.clone();
+        // One table for every window.
+        self.keys = Shortcut::all(&values);
+        let copied = crate::copy::vault_copied(values.vault_clipboard);
+        let outs = self.vault.set_rules((&values).into(), copied);
+        self.vault_outs(outs);
+        let shown = self.vault_settings();
+        for pane in &mut self.parked {
+            pane.ui.set_vault_settings(Some(shown.clone()));
+        }
+        self.ui.set_vault_settings(Some(shown));
+        if let Some(at) = self.vault.next_deadline() {
+            self.wake_after(at.saturating_duration_since(Instant::now()));
+        }
         self.profile.settings.sleep_minutes = values.sleep.minutes();
+        let rules = SleepRules {
+            pinned: values.sleep_pinned,
+            never: values.never_sleep.clone(),
+        };
+        self.tabs.set_sleep_rules(rules.clone());
         self.guard
-            .set_ask_downloads(values.downloads == crate::settings_io::DownloadsTo::Ask);
+            .set_packages_on(!self.profile.settings.packages_off);
+        let mut tasks = self.guard.apply_settings(&values);
         if keep {
+            self.settings_changed = true;
             if let Some(sender) = &self.sender {
                 let (data, saved) = (self.data.clone(), values.clone());
+                let ticket = crate::prefs::ticket();
                 let _ = celestina_app::worker::spawn_worker(
                     "berilo-settings-save",
                     sender,
                     move || {
-                        let _ = crate::settings_io::save(&data, &saved);
+                        if let Err(error) = crate::prefs::save(&data, &saved, ticket) {
+                            eprintln!("berilo: the settings were not kept: {error}");
+                        }
                     },
                     |()| Message::Wake,
                 );
             }
         }
-        let ask = values.downloads == crate::settings_io::DownloadsTo::Ask;
         for pane in &mut self.parked {
             pane.ui.set_settings_values(values.clone());
+            pane.tabs.set_sleep_rules(rules.clone());
         }
         for shelf in &mut self.shelved {
             shelf.profile.settings.sleep_minutes = values.sleep.minutes();
-            shelf.guard.set_ask_downloads(ask);
+            shelf
+                .guard
+                .set_packages_on(!shelf.profile.settings.packages_off);
+            tasks.extend(shelf.guard.apply_settings(&values));
         }
         self.ui.set_settings_values(values);
+        // Only the dark mode calls of pages already open.
+        let _no_effects = self.run_tasks(tasks);
+        if let (true, Some(days)) = (keep, shorter) {
+            self.prune_history(days);
+        }
+        if reread {
+            self.read_settings_page(true);
+        }
+        if relist {
+            self.fetch_lists(false);
+        }
     }
 
-    /// Reads what the settings page shows from the system, off the interface thread.
-    fn read_settings_page(&self) {
+    /// Gives the engine what it must know of `values`; `false` when it
+    /// refused, and goes on with what it had.
+    fn tell_engine(&mut self, values: &crate::prefs::Settings) -> bool {
+        let policy = guard::engine_policy(values, self.screen_hz);
+        if self.policy.as_ref() == Some(&policy) {
+            return true;
+        }
+        match self.engine.set_policy(&policy) {
+            Ok(()) => {
+                self.policy = Some(policy);
+                true
+            }
+            Err(error) => {
+                eprintln!("berilo: the engine refused the settings: {error}");
+                false
+            }
+        }
+    }
+
+    /// Asks the search engine for suggestions once the pause has passed.
+    fn ask_suggestions(&mut self) {
+        let Some(url) = self.ui.suggestion_due(Instant::now()) else {
+            return;
+        };
+        let id = self
+            .engine
+            .fetch(&url, suggest::MAX_BYTES, suggest::TIMEOUT);
+        self.ui.suggestion_sent(id);
+        self.arm();
+    }
+
+    /// Reads what the settings page shows from the system, off the interface
+    /// thread; without `page` only the engine's age, for the shield.
+    fn read_settings_page(&self, page: bool) {
         let Some(sender) = &self.sender else { return };
+        let days = self.settings.engine_notice.days();
         let _ = celestina_app::worker::spawn_worker(
             "berilo-settings-read",
             sender,
             move || {
                 (
-                    crate::settings_io::read_default_browser(crate::DESKTOP_ENTRY),
-                    crate::settings_io::engine_notice_weeks(now_secs()),
+                    page.then(|| crate::settings_io::read_default_browser(crate::DESKTOP_ENTRY))
+                        .flatten(),
+                    crate::settings_io::engine_notice_weeks(now_secs(), days),
                 )
             },
             |(default_browser, engine_weeks)| Message::SettingsRead {
@@ -1260,7 +1506,7 @@ impl<E: Host> Browser<E> {
         if let Some(text) = self.ui.take_email_fill() {
             self.pending_email = Some(text);
         }
-        if self.ui.settings_page() != Some(ui::settings::SubPage::Vault) {
+        if self.ui.settings_page() != Some(crate::prefs::Section::Vault) {
             return;
         }
         if let Some(text) = self.pending_email.take() {
@@ -1387,12 +1633,22 @@ impl<E: Host> Browser<E> {
     }
 
     fn window_entry(&self) -> berilo_core::Window {
-        session_io::window_of(
+        let mut entry = session_io::window_of(
             &self.profile,
             self.ui.space(),
             self.active,
             self.ui.layout(),
-        )
+        );
+        entry.size = self.last_size();
+        entry
+    }
+
+    /// The handled window's size to keep, else the main one's.
+    fn last_size(&self) -> Option<(u32, u32)> {
+        self.sizes
+            .get(&self.window)
+            .or_else(|| self.sizes.get(&None))
+            .copied()
     }
 
     /// `xdg-open` with `target` as its one argument, off the interface thread.
@@ -1420,9 +1676,11 @@ impl<E: Host> Browser<E> {
     /// A tab for `url` in `space`, right after `after` when it is there,
     /// loading without coming to the front.
     fn open_behind(&mut self, space: berilo_core::SpaceId, after: Option<TabId>, url: &str) {
-        let opened = self
-            .ui
-            .open_url_tab_in(&mut self.profile, space, &house_redirect(url));
+        let opened = self.ui.open_url_tab_in(
+            &mut self.profile,
+            space,
+            &shorteners::cleaned(url, self.settings.clean_links),
+        );
         let Some(Effect::Show(Some(id))) = opened.first().cloned() else {
             return;
         };
@@ -1450,7 +1708,9 @@ impl<E: Host> Browser<E> {
             .ui
             .favicons
             .remember(&self.profile.id, &tab.url, rgba, size);
-        if let Some(host) = host {
+        // The file names the hosts visited: without history it is not written.
+        let kept = self.settings.history != crate::prefs::History::Off;
+        if let Some(host) = host.filter(|_| kept) {
             let rgba = rgba.to_vec();
             self.save_file(icons::ICONS_FILE, move |path| {
                 icons::remember(path, &host, &rgba, size)
@@ -1464,49 +1724,58 @@ impl<E: Host> Browser<E> {
         name: &'static str,
         write: impl FnOnce(&std::path::Path) -> std::io::Result<()> + Send + 'static,
     ) {
-        let (Some(dir), Some(sender)) = (self.library.clone(), &self.sender) else {
+        let Some(dir) = self.library.clone() else {
             return;
         };
-        let _ = celestina_app::worker::spawn_worker(
-            "berilo-save",
-            sender,
-            move || {
-                if std::fs::DirBuilder::new()
-                    .recursive(true)
-                    .mode(0o700)
-                    .create(&dir)
-                    .is_ok()
-                {
-                    let _ = write(&dir.join(name));
-                }
-            },
-            |()| Message::Wake,
-        );
+        self.write_file(move || {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&dir)?;
+            write(&dir.join(name))
+        });
     }
 
-    fn downloads_dir(data: &std::path::Path) -> PathBuf {
+    fn write_file(&self, write: impl FnOnce() -> std::io::Result<()> + Send + 'static) {
+        let Some(sender) = &self.sender else { return };
+        let work = move || {
+            let _ = write();
+        };
+        let _ =
+            celestina_app::worker::spawn_worker("berilo-save", sender, work, |()| Message::Wake);
+    }
+
+    /// The folder `folder` stands for now, and whether the chosen one was
+    /// not used. Blocking: workers only.
+    fn downloads_dir(
+        data: &std::path::Path,
+        folder: &downloads::Folder,
+    ) -> std::io::Result<(PathBuf, bool)> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_default();
         let xdg = std::env::var("XDG_DOWNLOAD_DIR").ok();
-        guard::download_dir(xdg.as_deref(), &home, data, |p| p.exists())
+        let standard = guard::download_dir(xdg.as_deref(), &home, data, |p| p.exists());
+        folder.resolve(&standard, &home, data)
     }
 
     /// Reserves the file of a download on a worker.
     fn reserve(&self, job: ReserveJob) {
         let Some(sender) = &self.sender else { return };
         let data = self.data.clone();
+        let folder = guard::download_folder(&self.settings, &self.profile.name);
         let _ = celestina_app::worker::spawn_worker(
             "berilo-reserve",
             sender,
             move || {
-                let dir = Self::downloads_dir(&data);
-                let path = std::fs::create_dir_all(&dir)
-                    .and_then(|()| downloads::reserve(&dir, &job.name))
+                let dir = Self::downloads_dir(&data, &folder);
+                let fell_back = matches!(dir, Ok((_, true)));
+                let path = dir
+                    .and_then(|(dir, _)| downloads::reserve(&dir, &job.name))
                     .ok();
-                (job, path)
+                (job, path, fell_back)
             },
-            |(job, path)| Message::Reserved(job, path),
+            |(job, path, fell_back)| Message::Reserved(job, path, fell_back),
         );
     }
 
@@ -1519,10 +1788,10 @@ impl<E: Host> Browser<E> {
             move || {
                 downloads::finish(&path, &mime)
                     .ok()
-                    .map(|class| (path, class))
+                    .map(|finished| (path, finished))
             },
             |done| match done {
-                Some((path, class)) => Message::Classified(path, class),
+                Some((path, finished)) => Message::Classified(path, finished),
                 None => Message::Wake,
             },
         );
@@ -1531,12 +1800,12 @@ impl<E: Host> Browser<E> {
     fn open_downloads_folder(&self) {
         let Some(sender) = &self.sender else { return };
         let data = self.data.clone();
+        let folder = guard::download_folder(&self.settings, &self.profile.name);
         let _ = celestina_app::worker::spawn_worker(
             "berilo-folder",
             sender,
             move || {
-                let dir = Self::downloads_dir(&data);
-                if dir.is_dir() {
+                if let Ok((dir, _)) = Self::downloads_dir(&data, &folder) {
                     let _ = std::process::Command::new("xdg-open")
                         .arg(&dir)
                         .stdin(std::process::Stdio::null())
@@ -1589,6 +1858,78 @@ impl<E: Host> Browser<E> {
         self.guard.choose(id, choice, Instant::now())
     }
 
+    /// A link another app handed over, where the person set it to open.
+    fn outside_link(&mut self, url: String, cx: &mut AppCx<'_>) {
+        match self.settings.external_links {
+            ExternalLinks::Tab => {
+                let effects = self.ui.open_url_tab(&mut self.profile, &url);
+                self.apply(effects, cx);
+            }
+            ExternalLinks::Window => {
+                self.open_window_with(self.profile.id.clone(), vec![url], cx);
+            }
+            ExternalLinks::AskProfile => {
+                self.ui.ask_link(url);
+                cx.redraw();
+            }
+        }
+    }
+
+    /// Opens the links that waited for a profile: in the window that shows
+    /// it, else in a new one.
+    fn open_links(&mut self, profile: berilo_core::ProfileId, cx: &mut AppCx<'_>) {
+        let urls = self.ui.take_links();
+        let back = self.live_window();
+        let shown_by = if self.profile.id == profile {
+            Some(self.window)
+        } else {
+            self.parked
+                .iter()
+                .find(|p| p.profile == profile)
+                .map(|p| p.window)
+        };
+        match shown_by {
+            Some(window) => {
+                if self.enter(window) {
+                    for url in urls {
+                        let effects = self.ui.open_url_tab(&mut self.profile, &url);
+                        self.apply(effects, cx);
+                    }
+                }
+            }
+            None => self.open_window_with(profile, urls, cx),
+        }
+        self.enter(back);
+    }
+
+    /// Sleeps the tabs of every window that have idled long enough.
+    fn sleep_idle_tabs(&mut self) -> bool {
+        let back = self.live_window();
+        let mut slept = false;
+        for window in self.windows() {
+            if self.enter(window) {
+                let busy = self.guard.busy_views();
+                self.tabs.set_busy(busy);
+                let ticked = self
+                    .tabs
+                    .tick(&mut self.engine, &mut self.profile, now_secs());
+                slept |= !ticked.is_empty();
+            }
+        }
+        self.enter(back);
+        slept
+    }
+
+    fn watch_idle_tabs(&self) {
+        let Some(sender) = &self.sender else { return };
+        let _ = celestina_app::worker::spawn_worker(
+            "berilo-sleep-timer",
+            sender,
+            || std::thread::sleep(SLEEP_CHECK),
+            |()| Message::SleepCheck,
+        );
+    }
+
     /// Gives a new sheet's fields their first text once they exist.
     fn flush_sheet(&mut self, cx: &mut AppCx<'_>) {
         let Some(id) = self.fill else { return };
@@ -1618,12 +1959,15 @@ impl<E: Host> Browser<E> {
         else {
             return;
         };
+        let kept = self.settings.history;
+        let Some(entry) = berilo_data::history::visit(kept, now_secs(), url.clone(), title) else {
+            return;
+        };
         let seen = (url.clone(), title.to_owned());
         if self.last_visit.get(&view) == Some(&seen) {
             return;
         }
         self.last_visit.insert(view, seen);
-        let entry = HistoryEntry::new(now_secs(), url, title);
         if let Some(visits) = &self.visits {
             let _ = visits.send(entry.clone());
         }
@@ -1636,9 +1980,13 @@ impl<E: Host> Browser<E> {
             return;
         };
         if self.updater.is_none() {
-            self.updater = Some(Updater::new(dir.clone(), blocker));
+            let built = sender.clone();
+            blocker.on_built(move || {
+                let _ = built.send(Message::ListsBuilt);
+            });
+            self.updater = Some(Updater::new(dir, blocker));
             // A browser left open for days refreshes too: look again every
-            // few hours (a list is due after a day).
+            // hour.
             let _ = celestina_app::worker::spawn_worker(
                 "berilo-lists-timer",
                 sender,
@@ -1646,12 +1994,7 @@ impl<E: Host> Browser<E> {
                 |()| Message::ListsCheck,
             );
         }
-        let _ = celestina_app::worker::spawn_worker(
-            "berilo-lists-due",
-            sender,
-            move || update::due(&dir, SystemTime::now()),
-            Message::ListsDue,
-        );
+        self.fetch_lists(false);
     }
 
     /// The loop's sender exists: read the library and start the history writer.
@@ -1661,6 +2004,7 @@ impl<E: Host> Browser<E> {
         };
         let now = now_secs();
         let profile = self.profile.id.clone();
+        let days = self.retention();
         let (visits, rx) = mpsc::channel();
         // The writer starts only after the history was read and compacted,
         // so a compaction never drops a visit appended meanwhile; visits
@@ -1669,7 +2013,7 @@ impl<E: Host> Browser<E> {
             "berilo-library",
             sender,
             move || {
-                let library = read_library(profile, dir.clone(), now);
+                let library = read_library(profile, dir.clone(), now, days);
                 let _ = std::thread::Builder::new()
                     .name("berilo-history".to_owned())
                     .spawn(move || write_history(dir, rx));
@@ -1697,7 +2041,7 @@ impl<E: Host> Browser<E> {
         if after != before && after.is_some() {
             self.fill = after;
         }
-        let waiting: std::collections::HashSet<TabId> = self
+        let waiting: HashSet<TabId> = self
             .profile
             .spaces
             .iter()
@@ -1719,6 +2063,13 @@ impl<E: Host> Browser<E> {
         changed |= self
             .ui
             .set_sharing(sharing_tabs, view.is_some_and(|v| sharing.contains(&v)));
+        let recording = self
+            .guard
+            .capturing()
+            .iter()
+            .filter_map(|(v, (camera, _))| Some((self.tabs.tab_of(*v)?, *camera)))
+            .collect();
+        changed |= self.ui.set_recording(recording);
         let (back, forward) = view
             .and_then(|v| self.history.get(&v).copied())
             .unwrap_or_default();
@@ -1812,8 +2163,26 @@ impl<E: Host + 'static> App for Browser<E> {
         }
     }
 
+    fn screen_refresh(&mut self, hz: Option<u32>) {
+        if hz.is_some() && self.screen_hz != hz {
+            self.screen_hz = hz;
+            let values = self.settings.clone();
+            self.tell_engine(&values);
+        }
+    }
+
+    fn window_expanded(&mut self, window: Option<WindowId>, expanded: bool) {
+        if expanded {
+            self.expanded.insert(window);
+        } else {
+            self.expanded.remove(&window);
+        }
+    }
+
     fn window_closed(&mut self, id: WindowId, cx: &mut AppCx<'_>) {
         self.wakers.remove(&id);
+        self.sizes.remove(&Some(id));
+        self.expanded.remove(&Some(id));
         // The last window ends Berilo, a hidden main window included.
         if !self.drop_window(Some(id)) {
             self.shut_down(cx);
@@ -1827,6 +2196,8 @@ impl<E: Host + 'static> App for Browser<E> {
             settings_flow::CHOOSE_PACKAGE_FILE | settings_flow::CHOOSE_PACKAGE_FOLDER
         ) {
             self.package_chosen(tag, paths);
+        } else {
+            self.data_chosen(tag, paths);
         }
     }
 
@@ -1918,9 +2289,11 @@ impl<E: Host + 'static> App for Browser<E> {
             Message::Link(sender) => {
                 self.sender = Some(sender.clone());
                 self.start_vault(&sender);
+                self.read_settings_page(false);
                 self.load_packages();
                 self.link(&sender);
                 self.check_lists(&sender);
+                self.watch_idle_tabs();
                 if std::mem::take(&mut self.first_start) {
                     self.scan_import();
                 }
@@ -1931,18 +2304,28 @@ impl<E: Host + 'static> App for Browser<E> {
                 }
             }
             Message::ListsDue(due) => {
-                for index in due {
-                    let Some(source) = lists::SOURCES.get(index) else {
-                        continue;
-                    };
+                for list in due {
                     let id =
                         self.engine
-                            .fetch(source.url, lists::MAX_LIST_BYTES, update::FETCH_TIMEOUT);
+                            .fetch(&list.url, lists::MAX_LIST_BYTES, update::FETCH_TIMEOUT);
                     if let Some(updater) = &mut self.updater {
-                        updater.started(id, index);
+                        updater.started(id, list);
                     }
                 }
+                self.lists_answered();
                 self.arm();
+                cx.redraw();
+            }
+            Message::ListsBuilt => {
+                self.lists_answered();
+                self.read_list_status();
+                cx.redraw();
+            }
+            Message::Data(done) => self.data_done(*done, cx),
+            Message::ListsStatus(when) => {
+                self.lists_when = when;
+                self.show_blocker();
+                cx.redraw();
             }
             Message::Library(library) => {
                 let Library {
@@ -1970,22 +2353,29 @@ impl<E: Host + 'static> App for Browser<E> {
                 // The cached icons of sleeping tabs show with it.
                 cx.redraw();
             }
-            Message::Reserved(job, path) => {
+            Message::Reserved(job, path, fell_back) => {
+                if fell_back {
+                    self.ui
+                        .post("circle-alert", crate::copy::FOLDER_GONE.to_owned(), None);
+                }
                 let tasks = self.guard.reserved(job, path);
                 let effects = self.run_tasks(tasks);
                 self.sync_downloads();
                 self.apply(effects, cx);
             }
-            Message::Classified(path, class) => {
-                self.guard.classified(&path, class);
+            Message::Classified(path, finished) => {
+                let tasks = self.guard.classified(&path, finished);
+                let _no_effects = self.run_tasks(tasks);
                 self.sync_downloads();
                 cx.redraw();
             }
             Message::Wake => {
                 self.wake_pending = false;
+                self.ask_suggestions();
                 let outs = self.vault.tick(Instant::now());
                 self.vault_outs(outs);
                 self.flush_sheet(cx);
+                self.flush_page_reads(cx);
                 self.flush_vault(cx);
                 cx.redraw();
             }
@@ -1999,11 +2389,11 @@ impl<E: Host + 'static> App for Browser<E> {
                 self.flush_vault(cx);
             }
             Message::VaultSeen(seen) => self.vault.set_seen(seen, crate::vault::worker::today()),
-            Message::VaultLock => {
+            Message::VaultLock(signal) => {
                 let tasks = self.guard.share_stop_all();
                 let effects = self.run_tasks(tasks);
                 self.apply(effects, cx);
-                let outs = self.vault.lock_now();
+                let outs = self.vault.signalled(&signal);
                 self.vault_outs(outs);
                 self.flush_vault(cx);
             }
@@ -2033,6 +2423,25 @@ impl<E: Host + 'static> App for Browser<E> {
                 }
             }
             Message::Saved => self.saving = false,
+            Message::PrintSaved(name, fell_back) => {
+                let text = match name {
+                    Some(name) => crate::copy::print_saved(&name),
+                    None => crate::copy::PRINT_NOT_SAVED.to_owned(),
+                };
+                let text = if fell_back {
+                    format!("{}. {text}", crate::copy::FOLDER_GONE)
+                } else {
+                    text
+                };
+                self.ui.post("printer", text, None);
+                cx.redraw();
+            }
+            Message::SleepCheck => {
+                if self.sleep_idle_tabs() {
+                    cx.redraw();
+                }
+                self.watch_idle_tabs();
+            }
             Message::ImportFound(found) => {
                 self.ui.show_import(found);
                 cx.redraw();
@@ -2045,8 +2454,14 @@ impl<E: Host + 'static> App for Browser<E> {
                 default_browser,
                 engine_weeks,
             } => {
-                self.ui.set_default_browser(default_browser);
+                // `None` too when only the engine's age was read.
+                if default_browser.is_some() {
+                    self.ui.set_default_browser(default_browser);
+                }
                 self.ui.set_engine_weeks(engine_weeks);
+                for pane in &mut self.parked {
+                    pane.ui.set_engine_weeks(engine_weeks);
+                }
                 cx.redraw();
             }
             Message::DefaultBrowser(is_default) => {
@@ -2064,14 +2479,12 @@ impl<E: Host + 'static> App for Browser<E> {
                 // Another launch's address: web or `about:blank` only, never
                 // `file:` (threat model 8.2).
                 if let Some(url) = ui::address::outside_url(&url, false) {
-                    let effects = self
-                        .ui
-                        .open_url_tab(&mut self.profile, &house_redirect(&url));
-                    self.apply(effects, cx);
+                    self.outside_link(shorteners::cleaned(&url, self.settings.clean_links), cx);
                 }
                 cx.activate();
             }
         }
+        self.flush_settings(cx);
         self.flush_notice(cx);
     }
 
@@ -2084,6 +2497,29 @@ impl<E: Host + 'static> App for Browser<E> {
             return;
         }
         self.shut_down(cx);
+    }
+
+    fn shortcuts(&self) -> Option<&[celestina_app::Shortcut]> {
+        Some(&self.keys)
+    }
+
+    fn grab_key(&mut self, keysym: u32, held: Modifiers, cx: &mut AppCx<'_>) -> bool {
+        if !self.enter(cx.window()) {
+            return false;
+        }
+        let held = [held.ctrl, held.shift, held.alt, held.logo];
+        let Some(effects) = self.ui.record_key(keysym, held) else {
+            return false;
+        };
+        self.apply(effects, cx);
+        true
+    }
+
+    fn window_activated(&mut self, window: Option<WindowId>, active: bool, _: &mut AppCx<'_>) {
+        // A recording does not outlive its window's focus.
+        if !active && self.enter(window) {
+            self.ui.stop_recording();
+        }
     }
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
@@ -2144,7 +2580,7 @@ impl<E: Host + 'static> App for Browser<E> {
 
     fn pasted_typed(&mut self, mime: &str, bytes: Vec<u8>, cx: &mut AppCx<'_>) {
         self.enter(cx.window());
-        self.pasted_here(mime, bytes);
+        self.pasted_here(mime, bytes, cx);
     }
 
     fn area_input(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
@@ -2158,6 +2594,11 @@ impl<E: Host + 'static> Browser<E> {
         self.flush_dialog(cx);
         self.flush_sheet(cx);
         self.flush_email(cx);
+        // A field the person already typed in keeps what they typed.
+        if let UiEvent::FieldChanged(field) = &ev {
+            self.settings_fills.retain(|(f, _)| f != field);
+        }
+        self.flush_settings(cx);
         let effects = self.ui.event(&ev, &mut self.profile);
         self.apply(effects, cx);
     }
@@ -2171,6 +2612,13 @@ impl<E: Host + 'static> Browser<E> {
         let tasks = self.guard.share_stop_all();
         let _ = self.run_tasks(tasks);
         self.captures.clear();
+        if self.settings_changed {
+            // As the session below: a worker may not get to end.
+            let ticket = crate::prefs::ticket();
+            if let Err(error) = crate::prefs::save(&self.data, &self.settings, ticket) {
+                eprintln!("berilo: the settings were not kept: {error}");
+            }
+        }
         if self.keep_session {
             // The last write is on this thread: the process ends right after,
             // and a newer ticket than any worker's keeps it the final word.
@@ -2199,7 +2647,14 @@ impl<E: Host + 'static> Browser<E> {
         {
             cx.redraw();
         }
+        if let Some(rect) = cx.rect_of(Key::named("window")) {
+            if !self.expanded.contains(&self.window) {
+                let size = (rect.w.round() as u32, rect.h.round() as u32);
+                self.sizes.insert(self.window, size);
+            }
+        }
         if let Some(rect) = cx.rect_of(page_key()) {
+            self.ui.page_width = rect.w;
             let starved = rect.w < 2.0 || rect.h < 2.0;
             if starved && !self.page_starved {
                 tracing::warn!(
@@ -2260,18 +2715,6 @@ impl<E: Host + 'static> Browser<E> {
         }
     }
 
-    fn pasted_here(&mut self, mime: &str, bytes: Vec<u8>) {
-        let Some(view) = self.paste_for.take() else {
-            return;
-        };
-        if self.active_view() != Some(view) {
-            return;
-        }
-        if let Some(payload) = crate::clipboard::paste_payload(mime, bytes) {
-            self.engine.bridge_send(view, None, "paste", &payload);
-        }
-    }
-
     fn area_input_here(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
         if key != page_key() {
             return;
@@ -2308,9 +2751,15 @@ impl<E: Host + 'static> Browser<E> {
         } = &ev
         {
             if crate::clipboard::is_paste(*keysym, mods.ctrl, mods.alt) {
-                self.guard.input(view, Instant::now());
-                self.paste_for = Some(view);
-                cx.paste_typed(crate::clipboard::PASTE_TYPES);
+                self.paste_into(view, cx);
+                return;
+            }
+        }
+        if let AreaInput::Wheel { dy, notches, .. } = &ev {
+            if cx.modifiers().ctrl {
+                if let Some(up) = self.pointer.zoom_turn(*dy, *notches) {
+                    self.zoom_page(if up { Step::In } else { Step::Out });
+                }
                 return;
             }
         }
@@ -2330,20 +2779,52 @@ impl<E: Host + 'static> Browser<E> {
     }
 }
 
-fn secure_dns(dns: crate::settings_io::Dns) -> SecureDns {
-    use crate::settings_io::Dns;
-    match dns {
-        Dns::Cloudflare => SecureDns::Cloudflare,
-        Dns::Quad9 => SecureDns::Quad9,
-        Dns::Mullvad => SecureDns::Mullvad,
-        Dns::System => SecureDns::System,
+/// Two choices lived elsewhere before the file kept them: a profile that hid
+/// the home page's sites, and the vault account's lock time.
+fn migrated(
+    mut settings: crate::prefs::Settings,
+    held: &[String],
+    home_hidden: bool,
+    lock_minutes: impl FnOnce() -> u32,
+) -> crate::prefs::Settings {
+    use crate::prefs::{Choice, VaultLock};
+    if !held.iter().any(|k| k == "home_sites") && home_hidden {
+        settings.home_sites = false;
     }
+    if !held.iter().any(|k| k == "vault_lock") {
+        let minutes = lock_minutes();
+        settings.vault_lock = VaultLock::ALL
+            .iter()
+            .copied()
+            .rfind(|l| l.number() <= minutes)
+            .unwrap_or(VaultLock::Min1);
+    }
+    settings
 }
 
-/// The destination a known redirector carries in its own URL, else `url`.
-fn house_redirect(url: &str) -> String {
-    url::Url::parse(url)
-        .ok()
-        .and_then(|parsed| shorteners::destination(&parsed))
-        .map_or_else(|| url.to_owned(), |dest| dest.to_string())
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prefs::{Settings, VaultLock};
+
+    #[test]
+    fn a_file_without_the_key_takes_what_lived_elsewhere() {
+        let old = migrated(Settings::default(), &[], true, || 5);
+        assert_eq!((old.home_sites, old.vault_lock), (false, VaultLock::Min5));
+        let held = ["home_sites".to_owned(), "vault_lock".to_owned()];
+        for (minutes, kept) in [(30, VaultLock::Min30), (20, VaultLock::Min15)] {
+            let settings = migrated(Settings::default(), &[], false, || minutes);
+            assert_eq!(settings.vault_lock, kept, "never looser than it was");
+        }
+        let new = migrated(Settings::default(), &held, true, || 5);
+        assert_eq!(new, Settings::default());
+    }
+
+    #[test]
+    fn a_choice_made_since_outlives_the_old_flag() {
+        let text = crate::prefs::to_text(&Settings::default()).unwrap_or_default();
+        let loaded = crate::prefs::parse(&text);
+        let next = migrated(loaded.settings, &loaded.held, true, || 5);
+        assert_eq!(next, Settings::default());
+    }
 }

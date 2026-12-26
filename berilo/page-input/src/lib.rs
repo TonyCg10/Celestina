@@ -10,6 +10,8 @@ use celestina_ui::scrolling::{wheel_px, WheelPace};
 /// Two presses closer than this in time and space make a double click.
 const MULTI_CLICK: Duration = Duration::from_millis(400);
 const MULTI_CLICK_SLOP: f32 = 4.0;
+/// Touchpad px that make one zoom step.
+const ZOOM_STEP_PX: f32 = 40.0;
 /// evdev keycodes are XKB keycodes minus this.
 const XKB_OFFSET: u32 = 8;
 
@@ -19,6 +21,8 @@ const XKB_OFFSET: u32 = 8;
 pub struct PagePointer {
     last: Option<(Instant, Button, f32, f32, u8)>,
     wheel: WheelPace,
+    /// What a zoom turn has gathered towards its next step, in steps.
+    zoom: f32,
 }
 
 impl PagePointer {
@@ -37,6 +41,27 @@ impl PagePointer {
         };
         self.last = Some((now, button, x, y, count));
         count
+    }
+
+    /// A wheel turn that zooms: `Some(true)` for a step in, `Some(false)` for
+    /// one out, `None` while less than a step has gathered. A high-resolution
+    /// wheel and a touchpad send parts of a step.
+    pub fn zoom_turn(&mut self, dy: f32, notches: f32) -> Option<bool> {
+        let turned = if notches != 0.0 {
+            notches
+        } else {
+            dy / ZOOM_STEP_PX
+        };
+        if turned * self.zoom < 0.0 {
+            self.zoom = 0.0;
+        }
+        self.zoom += turned;
+        if self.zoom.abs() < 1.0 {
+            return None;
+        }
+        let up = self.zoom < 0.0;
+        self.zoom = 0.0;
+        Some(up)
     }
 
     /// The count the release of `button` carries (the press's).
@@ -222,6 +247,18 @@ mod tests {
             .collect::<Result<_, _>>()?;
         assert!(steps[4] > steps[0], "{steps:?}");
         Ok(())
+    }
+
+    #[test]
+    fn a_zoom_turn_gathers_parts_into_steps() {
+        let mut pointer = PagePointer::default();
+        assert_eq!(pointer.zoom_turn(-15.0, -1.0), Some(true));
+        assert_eq!(pointer.zoom_turn(15.0, 1.0), Some(false));
+        assert_eq!(pointer.zoom_turn(-7.5, -0.5), None);
+        assert_eq!(pointer.zoom_turn(-7.5, -0.5), Some(true));
+        assert_eq!(pointer.zoom_turn(-30.0, 0.0), None);
+        assert_eq!(pointer.zoom_turn(30.0, 0.0), None, "the other way");
+        assert_eq!(pointer.zoom_turn(30.0, 0.0), Some(false));
     }
 
     #[test]

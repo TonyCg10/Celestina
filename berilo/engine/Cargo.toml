@@ -26,6 +26,8 @@ panic = "deny"
 undocumented_unsafe_blocks = "deny"
 
 [dependencies]
+# Which hosts are local (HTTPS only) and a page's site (its zoom).
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 # The host of a navigation for the per-tab phishing pass; the version
 # berilo-core already locks (approved).
 url = "2.5.9"

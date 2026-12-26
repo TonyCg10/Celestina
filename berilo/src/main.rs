@@ -6,8 +6,10 @@ use std::{path::PathBuf, process::ExitCode, sync::Arc};
 use berilo::{
     args::{Args, Mode},
     host::PumpClock,
+    prefs::{Start, WindowSize},
+    session_io::Opening,
     tabs::Lifecycle,
-    window::{window_options, Browser, Message, PumpLink},
+    window::{window_options, Browser, Message, PumpLink, MIN_SIZE, OPEN_SIZE},
 };
 use berilo_engine::{
     cef::{harden_process, run_subprocess, CefEngine, StartOptions},
@@ -79,8 +81,17 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    let settings = berilo::prefs::load(&data);
+    // A preference the engine refuses stops the start: no page loads with
+    // less protection than the settings say.
+    let policy = berilo::guard::engine_policy(&settings.settings, None);
+    if let Err(error) = berilo_engine::Engine::set_policy(&mut engine, &policy) {
+        eprintln!("berilo: {error}");
+        return ExitCode::from(1);
+    }
     let lists = data.join("listas");
-    let blocker = berilo::blocker::install(&mut engine, lists.clone());
+    let config = berilo::blocker::Config::from(&settings.settings);
+    let blocker = berilo::blocker::install(&mut engine, lists.clone(), config);
     let profile_id = profile.unwrap_or_else(|| "personal".to_owned());
     let session = match engine.data_session(&data.join("cef").join(&profile_id)) {
         Ok(session) => session,
@@ -93,7 +104,19 @@ fn main() -> ExitCode {
         .iter()
         .filter_map(|u| berilo::ui::address::outside_url(u, true))
         .collect();
-    let start = berilo::session_io::start(&data, &profile_id, urls, berilo::copy::DEFAULT_SPACE);
+    let opening = match settings.settings.start {
+        Start::Resume => Opening::Resume,
+        Start::Pinned => Opening::Pinned,
+        Start::Home => Opening::Home,
+    };
+    let remember = settings.settings.window_size == WindowSize::Remember;
+    let start = berilo::session_io::start(
+        &data,
+        &profile_id,
+        urls,
+        berilo::copy::DEFAULT_SPACE,
+        opening,
+    );
     let size = ViewSize {
         width: 1,
         height: 1,
@@ -105,14 +128,15 @@ fn main() -> ExitCode {
         start.profile,
         data.clone(),
     );
-    browser.keep_session(start.layout, start.first_start);
+    browser.keep_session(start.layout, start.first_start, start.size);
     browser.know_profiles(&berilo_profiles::registry::list(&data));
-    browser.use_settings(berilo::settings_io::load(&data));
+    browser.use_settings(settings);
     browser.refresh_lists(lists, blocker);
     if let Some(first) = start.active_tab {
         browser.activate(first);
     }
-    let options = window_options(args.common.exit_after, args.common.metrics);
+    let mut options = window_options(args.common.exit_after, args.common.metrics);
+    options.size = berilo::session_io::window_size(start.size, remember, OPEN_SIZE, MIN_SIZE);
     let nonces = browser.nonces();
     let outcome = celestina_app::run(browser, options, |sender| {
         link.connect(sender.clone());

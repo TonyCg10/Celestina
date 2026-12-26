@@ -2,7 +2,11 @@
 //! browser id, their pictures, the events not yet drained, and the shared GL
 //! context the frames are imported on.
 
-use std::{cell::RefCell, collections::HashMap, num::NonZeroU32};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    num::NonZeroU32,
+};
 
 use celestina_wayland::egl::{DmabufPicture, GlHandle};
 
@@ -28,9 +32,14 @@ pub struct ViewState {
     pub popup: Pictures,
     pub popup_rect: Option<(i32, i32, u32, u32)>,
     pub url: String,
+    /// The session's index; `None` for DevTools.
+    pub session: Option<usize>,
     /// A DevTools view (8.1): no navigation, no bridge, no page script.
     pub devtools: bool,
 }
+
+/// Hosts let through, by browser id.
+pub type Passed = HashMap<i32, std::collections::HashSet<String>>;
 
 #[derive(Default)]
 pub struct Shared {
@@ -42,6 +51,10 @@ pub struct Shared {
     /// Requests waiting for Berilo, with their view's browser id.
     pub held: HashMap<RequestId, (i32, Held)>,
     pub next_request: u64,
+    /// Requests of a browser CEF is still creating, whose view has no number
+    /// yet: its first address may already be one that is stopped. `None`
+    /// when none is being created.
+    pub early: Option<Vec<(i32, crate::seam::Request, Held)>>,
     pub downloads: super::downloads::Downloads,
     /// Hosts a person passed the phishing warning for, per browser.
     pub fetches: super::fetch::Fetches,
@@ -50,12 +63,17 @@ pub struct Shared {
     pub adopt: Vec<(crate::seam::ViewId, cef::Browser)>,
     /// Bridge messages dropped as malformed or unknown.
     pub bridge_dropped: u64,
-    pub phishing_passed: HashMap<i32, std::collections::HashSet<String>>,
+    pub phishing_passed: Passed,
+    /// The same for `http:` pages, until the view leaves the host.
+    pub http_passed: Passed,
+    /// Each profile's own zooms, by session.
+    pub zooms: Vec<BTreeMap<String, u32>>,
     /// Every profile's request context, for resets that span them all.
     pub contexts: Vec<cef::RequestContext>,
     /// Views whose top frame committed past a certificate error, by browser
     /// id (5.4).
     pub cert_errors: std::collections::HashSet<i32>,
+    pub policy: crate::policy::Policy,
 }
 
 thread_local! {

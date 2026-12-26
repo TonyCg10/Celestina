@@ -53,6 +53,8 @@ struct ViewState {
 #[derive(Debug)]
 pub struct Dark {
     on: bool,
+    /// Darkens pages that have a dark theme of their own too.
+    force: bool,
     off_sites: HashSet<String>,
     views: HashMap<ViewId, ViewState>,
 }
@@ -61,6 +63,7 @@ impl Dark {
     pub fn new(on: bool, off_sites: HashSet<String>) -> Self {
         Self {
             on,
+            force: false,
             off_sites,
             views: HashMap::new(),
         }
@@ -113,7 +116,15 @@ impl Dark {
     }
 
     pub fn set_global(&mut self, on: bool) -> Vec<(ViewId, CdpCall)> {
+        self.set_policy(on, self.force)
+    }
+
+    pub fn set_policy(&mut self, on: bool, force: bool) -> Vec<(ViewId, CdpCall)> {
+        if (on, force) == (self.on, self.force) {
+            return Vec::new();
+        }
         self.on = on;
+        self.force = force;
         self.reapply_all()
     }
 
@@ -141,7 +152,9 @@ impl Dark {
             .as_deref()
             .is_some_and(|s| self.off_sites.contains(s));
         let dark = self.on && !site_off;
-        let auto = if dark {
+        let auto = if dark && self.force {
+            Some(true)
+        } else if dark {
             needs_auto_dark(state.page_has_dark)
         } else {
             None

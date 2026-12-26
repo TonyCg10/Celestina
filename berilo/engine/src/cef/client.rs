@@ -11,6 +11,7 @@ use celestina_wayland::{
     egl::DmabufPicture,
 };
 
+use super::filters::Verdict;
 use super::requests::{self, Held};
 use super::state::{self, Pictures};
 use crate::seam::{
@@ -357,6 +358,14 @@ wrap_display_handler! {
             host.download_image(Some(&url.as_str().into()), 1, FAVICON_REQUEST, 0, Some(&mut callback));
         }
 
+        fn on_media_access_change(&self, browser: Option<&mut Browser>, has_video_access: c_int, has_audio_access: c_int) {
+            state::emit(id(browser), |view| EngineEvent::Capturing {
+                view,
+                camera: has_video_access != 0,
+                microphone: has_audio_access != 0,
+            });
+        }
+
         fn on_cursor_change(
             &self,
             browser: Option<&mut Browser>,
@@ -412,13 +421,22 @@ wrap_load_handler! {
             let (Some(browser), Some(frame)) = (browser, frame) else { return };
             let browser_id = browser.identifier();
             let frame_id = CefString::from(&frame.identifier()).to_string();
-            state::with(|s| s.flood.document(browser_id, &frame_id));
+            let autoplay = state::with(|s| {
+                s.flood.document(browser_id, &frame_id);
+                s.policy.autoplay
+            });
+            super::policy::on_document(frame, autoplay.unwrap_or_default());
             if frame.is_main() == 0 {
                 return;
             }
             let committed = CefString::from(&frame.url()).to_string();
+            super::policy::zoom_page(browser, &committed);
             let error = committed_cert_error(browser, &committed);
+            let host = super::filters::host_of(&committed);
             state::with(|s| {
+                if let Some(passed) = s.http_passed.get_mut(&browser_id) {
+                    passed.retain(|h| *h == host);
+                }
                 if error {
                     s.cert_errors.insert(browser_id);
                 } else {
@@ -509,7 +527,7 @@ wrap_life_span_handler! {
             let url = target_url.map(CefString::to_string).unwrap_or_default();
             let gesture = user_gesture != 0;
             let background = target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
-            requests::hold(id(browser), Request::NewWindow { url, gesture, background }, Held::Nothing);
+            requests::hold(id(browser), Request::NewWindow { url, gesture, background, popup: true }, Held::Nothing);
             1
         }
 
@@ -519,7 +537,10 @@ wrap_life_span_handler! {
             super::filters::forget(browser);
             super::page_rules::forget(browser);
             state::with(|s| s.flood.forget(browser));
-            state::with(|s| s.phishing_passed.remove(&browser));
+            state::with(|s| {
+                s.phishing_passed.remove(&browser);
+                s.http_passed.remove(&browser);
+            });
             state::with(|s| s.cert_errors.remove(&browser));
             let view = state::with(|s| {
                 let mut gone = s.views.remove(&browser)?;
@@ -560,7 +581,8 @@ wrap_request_handler! {
             if frame.is_main() == 0 {
                 // A frame's listed navigation is cancelled without a sheet
                 // (5.5); only the top frame's may be passed.
-                if !super::filters::is_phishing(browser_id, &url) {
+                let top = browser.main_frame().map(|f| CefString::from(&f.url()).to_string()).unwrap_or_default();
+                if super::filters::phishing(browser_id, &url, Some(&top)) == Verdict::Go {
                     return 0;
                 }
                 let host = super::filters::host_of(&url);
@@ -574,13 +596,24 @@ wrap_request_handler! {
                 if url.starts_with("devtools://") {
                     return 0;
                 }
-                requests::hold(browser_id, Request::NewWindow { url, gesture: true, background: false }, Held::Nothing);
+                requests::hold(browser_id, Request::NewWindow { url, gesture: true, background: false, popup: false }, Held::Nothing);
                 return 1;
             }
-            if !super::filters::is_phishing(browser_id, &url) {
-                return 0;
+            let held = match super::filters::phishing(browser_id, &url, None) {
+                Verdict::Go => None,
+                Verdict::Ask => Some(Held::Phishing(browser.clone(), url.clone())),
+                Verdict::Refuse => Some(Held::Nothing),
+            };
+            if let Some(held) = held {
+                requests::hold(browser_id, Request::Phishing { url }, held);
+                return 1;
             }
-            requests::hold(browser_id, Request::Phishing { url: url.clone() }, Held::Phishing(browser.clone(), url));
+            let (refused, held) = match super::filters::http(browser_id, &url) {
+                Verdict::Go => return 0,
+                Verdict::Ask => (false, Held::Http(browser.clone(), url.clone())),
+                Verdict::Refuse => (true, Held::Nothing),
+            };
+            requests::hold(browser_id, Request::Http { url, refused }, held);
             1
         }
 
@@ -599,7 +632,7 @@ wrap_request_handler! {
             let url = target_url.map(CefString::to_string).unwrap_or_default();
             let gesture = user_gesture != 0;
             let background = target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
-            requests::hold(id(browser), Request::NewWindow { url, gesture, background }, Held::Nothing);
+            requests::hold(id(browser), Request::NewWindow { url, gesture, background, popup: false }, Held::Nothing);
             1
         }
 

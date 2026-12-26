@@ -5,6 +5,7 @@ pub mod compact;
 pub mod favicons;
 pub mod home;
 pub mod import;
+pub mod link_sheet;
 pub mod list;
 pub mod page_menu;
 pub mod panels;
@@ -27,17 +28,24 @@ pub mod window;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use berilo_core::{
     Profile, Session, SidebarLayout, SidebarMode, SpaceId, TabId, SIDEBAR_DEFAULT, SIDEBAR_MAX,
     SIDEBAR_MIN,
 };
+use berilo_page::zoom::Step;
 use celestina_app::{Key, MenuItem, Notice, NoticeAction, NoticeKind, ViewCx};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::{
     view, ButtonMask, PointerButton, PointerEvent, PointerPhase, PointerSpec, UiEvent, View,
 };
+
+use crate::prefs::{AfterClose, Density, NewTab, Side};
+pub use crate::prefs_ui::Shortcut;
 
 use address::Address;
 use profile_dialog::ProfileDialog;
@@ -58,10 +66,12 @@ pub const SIDE_PAD: f32 = 6.0;
 pub const TOP_ROW: f32 = 48.0;
 pub const ADDRESS_HEIGHT: f32 = 40.0;
 pub const ADDRESS_RADIUS: f32 = 12.0;
-pub const PIN_COLUMNS: usize = 4;
 pub const PIN_HEIGHT: f32 = 44.0;
 pub const SPACE_HEADER: f32 = 32.0;
 pub const TAB_ROW: f32 = 36.0;
+/// The compact density's rows; token candidates.
+pub const TAB_ROW_COMPACT: f32 = 30.0;
+pub const PIN_HEIGHT_COMPACT: f32 = 36.0;
 pub const TAB_RADIUS: f32 = 10.0;
 pub const TAB_GAP: f32 = 2.0;
 pub const BOTTOM_ROW: f32 = 40.0;
@@ -226,23 +236,28 @@ pub enum Effect {
     BlockingOff(bool),
     /// The shield's dark mode switch: off (true) or on for the site.
     DarkOff(bool),
+    /// The link sheet's answer: open the waiting addresses in this profile.
+    OpenLinks(berilo_core::ProfileId),
     DownloadAction(berilo_engine::DownloadId, crate::downloads::Action),
     /// Open the downloads folder.
     DownloadsFolder,
     /// Drop the finished rows of the list.
     DownloadsClear,
-    /// A click in the vault panel or on its key; Ctrl+Shift+L toggles.
+    /// A click in the vault panel or on its key; the vault's keys toggle it.
     Vault(vault::VaultClick),
     /// The sharing indicator was clicked: the shown tab's share ends.
     StopShare,
-    /// Ctrl+P: print the shown page to PDF and open it in Calcita.
+    /// Print the shown page to PDF and open it in Calcita.
     Print,
+    Zoom(Step),
     /// Count what Zen and Floorp hold and show the import card.
     ImportScan,
     /// "Importar": read these browsers and merge them into their profiles.
     ImportRun(Vec<berilo_core::import::Browser>),
-    /// A General choice changed: the window applies and keeps it.
-    SettingsChanged(crate::settings_io::Settings),
+    /// A setting changed: the window applies and keeps it.
+    SettingsChanged(Box<crate::prefs::Settings>),
+    /// What the settings page asks of the window.
+    SettingsAsk(Box<crate::prefs_ui::Event>),
     /// "Hacer predeterminado": set Berilo as the default browser.
     DefaultBrowser,
     /// The vault page's "Conectar": the window reads the email field and calls `vault_connect`.
@@ -250,8 +265,6 @@ pub enum Effect {
     VaultConnect(String),
     VaultLockNow,
     VaultDisconnect,
-    /// Lock the vault after this many minutes without use (1 to 60).
-    VaultLockAfter(u32),
     VaultReset,
     /// Pick a package file; the parent opens the chooser.
     PackageInstallFile,
@@ -293,11 +306,8 @@ pub enum MenuAction {
         site: String,
         off: bool,
     },
-    /// The search engine at this index of `omnibox::ENGINES`.
-    Engine(usize),
-    Dns(crate::settings_io::Dns),
-    /// The vault's lock time, in minutes.
-    LockAfter(u32),
+    /// An option of the menu of the settings row of this id.
+    Setting(&'static str, usize),
     /// A row of the page's menu, for the page it opened on.
     Page(berilo_engine::ViewId, page_menu::PageAction),
 }
@@ -356,6 +366,14 @@ pub struct Ui {
     pub(crate) hover: Option<Key>,
     pub(crate) swipe: f32,
     pub(crate) active: Option<TabId>,
+    /// The tabs shown, the latest last.
+    pub(crate) recent: Vec<TabId>,
+    /// New tabs that stay empty instead of showing home.
+    pub(crate) plain: HashSet<TabId>,
+    /// The page area's width at the last tick.
+    pub page_width: f32,
+    /// Addresses waiting for the person to pick a profile.
+    pub(crate) link: Vec<String>,
     /// The tab each space last showed.
     pub(crate) remembered: HashMap<SpaceId, TabId>,
     pub(crate) profiles: Vec<ProfileEntry>,
@@ -392,6 +410,10 @@ impl Ui {
             hover: None,
             swipe: 0.0,
             active: None,
+            recent: Vec::new(),
+            plain: HashSet::new(),
+            page_width: 0.0,
+            link: Vec::new(),
             remembered: HashMap::new(),
             profiles: vec![ProfileEntry::of(profile, false)],
             current: profile.id.clone(),
@@ -405,6 +427,37 @@ impl Ui {
 
     pub fn space(&self) -> SpaceId {
         self.space
+    }
+
+    /// Whether the sidebar is at the window's right.
+    pub fn right(&self) -> bool {
+        self.settings.values.sidebar_side == Side::Right
+    }
+
+    /// `node`, placed from the left edge, placed from the right one when the
+    /// sidebar is there.
+    pub(crate) fn mirrored(&self, mut node: View) -> View {
+        if self.right() {
+            node.style.inset.right = node.style.inset.left;
+            node.style.inset.left = taffy::LengthPercentageAuto::auto();
+        }
+        node
+    }
+
+    /// The height of a tab row at the chosen density.
+    pub fn tab_row_height(&self) -> f32 {
+        match self.settings.values.density {
+            Density::Normal => TAB_ROW,
+            Density::Compact => TAB_ROW_COMPACT,
+        }
+    }
+
+    /// The height of a pinned tab at the chosen density.
+    pub fn pin_height(&self) -> f32 {
+        match self.settings.values.density {
+            Density::Normal => PIN_HEIGHT,
+            Density::Compact => PIN_HEIGHT_COMPACT,
+        }
     }
 
     pub fn mode(&self) -> SidebarMode {
@@ -506,6 +559,8 @@ impl Ui {
     pub fn note_active(&mut self, profile: &Profile, tab: Option<TabId>) {
         self.active = tab;
         if let Some(tab) = tab {
+            self.recent.retain(|t| *t != tab);
+            self.recent.push(tab);
             if let Some(space) = profile.space_of(tab) {
                 self.remembered.insert(space, tab);
                 self.space = space;
@@ -551,7 +606,7 @@ impl Ui {
         self.resize = None;
     }
 
-    /// Ctrl+Alt+S (D5): to compact from the full sidebar or the rail, and
+    /// The compact keys (D5): to compact from the full sidebar or the rail, and
     /// from compact back to the mode it left.
     pub fn toggle_compact(&mut self) {
         if self.mode == SidebarMode::Compact {
@@ -571,6 +626,8 @@ impl Ui {
             return false;
         }
         let was = self.compact_open;
+        // The distance from the page's edge the sidebar is on.
+        let x = if self.right() { self.page_width - x } else { x };
         if x < EDGE_REVEAL {
             self.compact_open = true;
         } else if x > self.width + 8.0 && self.resize.is_none() {
@@ -624,6 +681,16 @@ impl Ui {
             None => profile.pinned.iter().map(|t| t.id).collect(),
         };
         let at = list.iter().position(|t| *t == id)?;
+        if self.settings.values.after_close == AfterClose::LastUsed {
+            let last = self
+                .recent
+                .iter()
+                .rev()
+                .find(|t| **t != id && list.contains(t));
+            if let Some(last) = last {
+                return Some(*last);
+            }
+        }
         list.get(at + 1)
             .or_else(|| at.checked_sub(1).and_then(|i| list.get(i)))
             .copied()
@@ -636,19 +703,48 @@ impl Ui {
         }]
     }
 
+    /// A new tab, showing what the person set; the address field takes the
+    /// focus unless the tab loads an address of theirs.
     pub fn new_tab(&mut self, profile: &mut Profile) -> Vec<Effect> {
-        let id = profile.next_tab_id();
-        let Some(space) = profile.spaces.iter_mut().find(|s| s.id == self.space) else {
-            return Vec::new();
-        };
-        space.tabs.push(berilo_core::Tab::new(id, "about:blank"));
-        vec![
-            Effect::Show(Some(id)),
-            self.begin_editing(String::new(), true),
-        ]
+        let (mut effects, loads) = self.add_new_tab(profile);
+        if !effects.is_empty() && !loads {
+            effects.push(self.begin_editing(String::new(), true));
+        }
+        effects
     }
 
-    /// The `n`th tab (1 to 9; 9 is the last) of the active space, for Ctrl+n.
+    /// A window's blank tab of its own: as a new tab, the focus left alone.
+    pub fn open_new_tab(&mut self, profile: &mut Profile) -> Vec<Effect> {
+        self.add_new_tab(profile).0
+    }
+
+    /// A new tab may take the id of a closed one: nothing of that one holds.
+    pub(crate) fn forget_tab_number(&mut self, id: TabId) {
+        self.recent.retain(|t| *t != id);
+        self.plain.remove(&id);
+    }
+
+    /// The tab and whether it loads an address.
+    fn add_new_tab(&mut self, profile: &mut Profile) -> (Vec<Effect>, bool) {
+        let id = profile.next_tab_id();
+        let Some(space) = profile.spaces.iter_mut().find(|s| s.id == self.space) else {
+            return (Vec::new(), false);
+        };
+        let values = &self.settings.values;
+        let address = (values.new_tab == NewTab::Address && !values.new_tab_address.is_empty())
+            .then(|| values.new_tab_address.clone());
+        let blank = values.new_tab == NewTab::Blank;
+        self.forget_tab_number(id);
+        if blank {
+            self.plain.insert(id);
+        }
+        let loads = address.is_some();
+        let url = address.unwrap_or_else(|| "about:blank".to_owned());
+        space.tabs.push(berilo_core::Tab::new(id, url));
+        (vec![Effect::Show(Some(id))], loads)
+    }
+
+    /// The `n`th tab (1 to 9; 9 is the last) of the active space, by its number key.
     pub fn nth_tab(&self, n: usize, profile: &Profile) -> Vec<Effect> {
         let tabs = self.shown_tabs(profile);
         let pick = if n >= 9 {
@@ -659,7 +755,7 @@ impl Ui {
         pick.map_or_else(Vec::new, |t| vec![Effect::Show(Some(*t))])
     }
 
-    /// Ctrl+Tab: the next (or previous) tab of the active space.
+    /// The next (or previous) tab of the active space.
     pub fn cycle_tab(&self, back: bool, profile: &Profile) -> Vec<Effect> {
         let tabs = self.shown_tabs(profile);
         if tabs.is_empty() {
@@ -727,7 +823,11 @@ impl Ui {
                 vec![Effect::Vault(vault::VaultClick::Toggle)]
             }
             Shortcut::Print => vec![Effect::Print],
+            Shortcut::ZoomIn => vec![Effect::Zoom(Step::In)],
+            Shortcut::ZoomOut => vec![Effect::Zoom(Step::Out)],
+            Shortcut::ZoomReset => vec![Effect::Zoom(Step::Reset)],
             Shortcut::Home => self.home_button(profile),
+            Shortcut::Reserved => Vec::new(),
         }
     }
 
@@ -736,10 +836,17 @@ impl Ui {
         if self.address_cancel() {
             return true;
         }
-        if self.safety.panel.take().is_some() {
+        // The dialogs in the order they are drawn, the front one first.
+        if !std::mem::take(&mut self.link).is_empty() {
             return true;
         }
         if self.import.take().is_some() {
+            return true;
+        }
+        if self.escape_settings_dialog() {
+            return true;
+        }
+        if self.safety.panel.take().is_some() {
             return true;
         }
         if self.profile_dialog.take().is_some() {
@@ -753,10 +860,13 @@ impl Ui {
 
     /// A click or activation on a keyed control.
     pub fn click(&mut self, key: Key, profile: &mut Profile) -> Vec<Effect> {
+        if let Some(effects) = self.link_click(key) {
+            return effects;
+        }
         if let Some(effects) = self.import_click(key) {
             return effects;
         }
-        if let Some(effects) = self.settings_click(key) {
+        if let Some(effects) = self.settings_click(key, profile) {
             return effects;
         }
         if let Some(effects) = self.home_click(key, profile) {
@@ -1011,9 +1121,7 @@ impl Ui {
             }
             MenuAction::Dark { site, off } => self.shield_picked(&site, Effect::DarkOff(off)),
             MenuAction::Page(view, action) => vec![Effect::Page(view, action)],
-            action @ (MenuAction::Engine(_) | MenuAction::Dns(_) | MenuAction::LockAfter(_)) => {
-                self.settings_menu(&action).unwrap_or_default()
-            }
+            MenuAction::Setting(id, index) => self.settings_menu(id, index),
         }
     }
 
@@ -1040,7 +1148,7 @@ impl Ui {
 
     /// The scroll over the sidebar: a horizontal two-finger swipe steps the space.
     pub fn scroll(&mut self, dx: f32, dy: f32, profile: &Profile) -> Vec<Effect> {
-        if dx.abs() <= dy.abs() {
+        if dx.abs() <= dy.abs() || !self.settings.values.swipe_spaces {
             return Vec::new();
         }
         self.swipe += dx;
@@ -1054,12 +1162,16 @@ impl Ui {
 
     /// Routes a toolkit event; the browser feeds it every event of the window.
     pub fn event(&mut self, ev: &UiEvent, profile: &mut Profile) -> Vec<Effect> {
+        // A click anywhere ends a recording; on the keys it starts again.
+        if matches!(ev, UiEvent::Click(_) | UiEvent::Activate(_)) {
+            self.stop_recording();
+        }
         let effects = self.route(ev, profile);
         self.leaving(effects)
     }
 
     fn route(&mut self, ev: &UiEvent, profile: &mut Profile) -> Vec<Effect> {
-        if let Some(effects) = self.settings_event(ev) {
+        if let Some(effects) = self.settings_event(ev, profile) {
             return effects;
         }
         if let Some(effects) = self.home_event(ev, profile) {
@@ -1096,8 +1208,8 @@ impl Ui {
                 let step = celestina_app_kit::scroll::WHEEL_STEP;
                 self.tab_wheel(0.0, dy.clamp(-step, step), profile)
             }
-            UiEvent::Scroll(_, dx, dy) if dx.abs() <= dy.abs() && self.settings.page.is_some() => {
-                self.settings_wheel(*dy);
+            UiEvent::Scroll(key, dx, dy) if dx.abs() <= dy.abs() && self.settings.open => {
+                self.settings_wheel(*key, *dy);
                 Vec::new()
             }
             UiEvent::Scroll(_, dx, dy) => self.scroll(*dx, *dy, profile),
@@ -1125,112 +1237,6 @@ impl Ui {
             }
             _ => Vec::new(),
         }
-    }
-}
-
-/// The keyboard shortcuts, by the id `WindowOptions::shortcuts` carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Shortcut {
-    NewTab,
-    CloseTab,
-    NextTab,
-    PrevTab,
-    Tab(usize),
-    Space(usize),
-    SpacePrev,
-    SpaceNext,
-    ToggleCompact,
-    SleepSpace,
-    NewSpace,
-    FocusAddress,
-    Vault,
-    Print,
-    Home,
-}
-
-const ID_TAB_DIGIT: u16 = 10;
-const ID_SPACE_DIGIT: u16 = 20;
-
-impl Shortcut {
-    pub fn id(self) -> u16 {
-        match self {
-            Shortcut::NewTab => 1,
-            Shortcut::CloseTab => 2,
-            Shortcut::NextTab => 3,
-            Shortcut::PrevTab => 4,
-            Shortcut::Tab(n) => ID_TAB_DIGIT + n as u16,
-            Shortcut::Space(n) => ID_SPACE_DIGIT + n as u16,
-            Shortcut::SpacePrev => 30,
-            Shortcut::SpaceNext => 31,
-            Shortcut::ToggleCompact => 32,
-            Shortcut::SleepSpace => 33,
-            Shortcut::NewSpace => 34,
-            Shortcut::FocusAddress => 35,
-            Shortcut::Vault => 36,
-            Shortcut::Print => 37,
-            Shortcut::Home => 38,
-        }
-    }
-
-    pub fn from_id(id: u16) -> Option<Shortcut> {
-        Some(match id {
-            1 => Shortcut::NewTab,
-            2 => Shortcut::CloseTab,
-            3 => Shortcut::NextTab,
-            4 => Shortcut::PrevTab,
-            11..=19 => Shortcut::Tab(usize::from(id - ID_TAB_DIGIT)),
-            21..=29 => Shortcut::Space(usize::from(id - ID_SPACE_DIGIT)),
-            30 => Shortcut::SpacePrev,
-            31 => Shortcut::SpaceNext,
-            32 => Shortcut::ToggleCompact,
-            33 => Shortcut::SleepSpace,
-            34 => Shortcut::NewSpace,
-            35 => Shortcut::FocusAddress,
-            36 => Shortcut::Vault,
-            37 => Shortcut::Print,
-            38 => Shortcut::Home,
-            _ => return None,
-        })
-    }
-
-    /// Every registered key combination.
-    pub fn all() -> Vec<celestina_app::Shortcut> {
-        const DIGIT_ZERO: u32 = 0x30;
-        const KEY_TAB: u32 = 0xff09;
-        const KEY_LEFT_TAB: u32 = 0xfe20;
-        const KEY_LEFT: u32 = 0xff51;
-        const KEY_RIGHT: u32 = 0xff53;
-        const KEY_HOME: u32 = 0xff50;
-        let combo = |s: Shortcut, keysym: u32, ctrl, shift, alt| celestina_app::Shortcut {
-            id: s.id(),
-            keysym,
-            ctrl,
-            shift,
-            alt,
-        };
-        let mut out = vec![
-            combo(Shortcut::NewTab, u32::from(b't'), true, false, false),
-            combo(Shortcut::CloseTab, u32::from(b'w'), true, false, false),
-            combo(Shortcut::NextTab, KEY_TAB, true, false, false),
-            combo(Shortcut::PrevTab, KEY_LEFT_TAB, true, true, false),
-            combo(Shortcut::SpacePrev, KEY_LEFT, true, false, true),
-            combo(Shortcut::SpaceNext, KEY_RIGHT, true, false, true),
-            combo(Shortcut::ToggleCompact, u32::from(b's'), true, false, true),
-            combo(Shortcut::SleepSpace, u32::from(b'z'), true, false, true),
-            combo(Shortcut::NewSpace, u32::from(b'n'), true, false, true),
-            combo(Shortcut::FocusAddress, u32::from(b'l'), true, false, false),
-            combo(Shortcut::Print, u32::from(b'p'), true, false, false),
-            combo(Shortcut::Home, KEY_HOME, false, false, true),
-            // Reserved: never sent to the page (7.5).
-            combo(Shortcut::Vault, u32::from(b'L'), true, true, false),
-            combo(Shortcut::Vault, u32::from(b'l'), true, true, false),
-        ];
-        for n in 1..=9usize {
-            let digit = DIGIT_ZERO + n as u32;
-            out.push(combo(Shortcut::Tab(n), digit, true, false, false));
-            out.push(combo(Shortcut::Space(n), digit, true, false, true));
-        }
-        out
     }
 }
 

@@ -141,6 +141,43 @@ pub const BRIDGE: &str = concat!(
     };
   }
 
+  // Reading the clipboard through Berilo (6.3): Chromium's own read stays
+  // denied. One at a time; the rest wait their turn.
+  const reads = [];
+  const askRead = () => { if (reads.length) post("clipboard-read", reads[0].images); };
+  const readClipboard = (images) => new Promise((resolve, reject) => {
+    reads.push({ images, resolve, reject });
+    if (reads.length === 1) askRead();
+  });
+  const ownClipboardReads = () => {
+    const proto = navigator.clipboard && Object.getPrototypeOf(navigator.clipboard);
+    if (!proto) return;
+    const own = { readText: () => readClipboard(false), read: () => readClipboard(true) };
+    for (const name of Object.keys(own)) {
+      try {
+        Object.defineProperty(proto, name, { value: own[name], writable: true, enumerable: true, configurable: true });
+      } catch (e) {}
+    }
+  };
+  ownClipboardReads();
+  const pngBlob = (base64) => {
+    const raw = atob(String(base64));
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return new Blob([bytes], { type: "image/png" });
+  };
+  const readAnswered = (data) => {
+    const read = reads.shift();
+    if (!read) return;
+    if (!data) read.reject(refused());
+    else if (!read.images) read.resolve(String(data.text || ""));
+    else {
+      const blob = data.png ? pngBlob(data.png) : new Blob([String(data.text || "")], { type: "text/plain" });
+      read.resolve([new ClipboardItem({ [blob.type]: blob })]);
+    }
+    askRead();
+  };
+
   // Notifications through Berilo, shown as plain text (threat model 5.6).
   class BeriloNotification extends EventTarget {
     constructor(title, options) {
@@ -265,6 +302,8 @@ pub const BRIDGE: &str = concat!(
     } else if (kind === "notify-answer") {
       permission = data === "granted" ? "granted" : "denied";
       asked.splice(0).forEach((f) => f(permission));
+    } else if (kind === "clipboard-answer") {
+      readAnswered(data);
     } else if (kind === "fill" && data) {
       const f = loginFields();
       if (f) {
@@ -294,12 +333,7 @@ pub const BRIDGE: &str = concat!(
       const dt = new DataTransfer();
       if (data.text) dt.setData("text/plain", String(data.text));
       if (data.html) dt.setData("text/html", String(data.html));
-      if (data.png) {
-        const raw = atob(String(data.png));
-        const bytes = new Uint8Array(raw.length);
-        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-        dt.items.add(new File([bytes], "image.png", { type: "image/png" }));
-      }
+      if (data.png) dt.items.add(new File([pngBlob(data.png)], "image.png", { type: "image/png" }));
       const handled = !target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
       // Not handled: text is typed where the caret is.
       if (!handled && data.text) document.execCommand("insertText", false, String(data.text));

@@ -35,6 +35,16 @@ pub fn locks(signal: &Signal) -> bool {
     )
 }
 
+/// The same under the person's settings (11, V1 and V2): each skips its own
+/// event only.
+pub fn locks_by(signal: &Signal, on_sleep: bool, on_session: bool) -> bool {
+    locks(signal)
+        && match signal {
+            Signal::PrepareForSleep(_) => on_sleep,
+            _ => on_session,
+        }
+}
+
 fn our_session(conn: &Connection) -> Option<OwnedObjectPath> {
     let manager = Proxy::new(conn, LOGIN1, "/org/freedesktop/login1", MANAGER_IFACE).ok()?;
     manager
@@ -43,10 +53,10 @@ fn our_session(conn: &Connection) -> Option<OwnedObjectPath> {
         .ok()
 }
 
-/// Watches logind on its own thread and calls `post` for every signal that
-/// locks; `post` returning false ends the watch. No system bus or no
+/// Watches logind on its own thread and calls `post` with every signal that
+/// can lock; `post` returning false ends the watch. No system bus or no
 /// session: nothing is watched (the agent's own timeout still runs).
-pub fn watch(post: impl Fn() -> bool + Send + 'static) {
+pub fn watch(post: impl Fn(Signal) -> bool + Send + 'static) {
     let _ = std::thread::Builder::new()
         .name("berilo-logind".to_owned())
         .spawn(move || {
@@ -98,7 +108,7 @@ pub fn watch(post: impl Fn() -> bool + Send + 'static) {
                     }
                     _ => Signal::Other,
                 };
-                if locks(&signal) && !post() {
+                if locks(&signal) && !post(signal) {
                     return;
                 }
             }
@@ -149,6 +159,19 @@ mod tests {
         );
         assert!(!locks(&Signal::PrepareForSleep(false)));
         assert!(!locks(&Signal::Other));
+    }
+
+    #[test]
+    fn each_setting_skips_its_own_event_only() {
+        let sleep = Signal::PrepareForSleep(true);
+        for signal in [Signal::Lock, Signal::LockedHint(true)] {
+            assert!(locks_by(&signal, true, true));
+            assert!(locks_by(&signal, false, true));
+            assert!(!locks_by(&signal, true, false));
+        }
+        assert!(locks_by(&sleep, true, false));
+        assert!(!locks_by(&sleep, false, true));
+        assert!(!locks_by(&Signal::LockedHint(false), true, true));
     }
 
     #[test]

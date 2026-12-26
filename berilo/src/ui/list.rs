@@ -7,11 +7,8 @@ use celestina_app::{Glide, Key, TickCx, ViewCx};
 use celestina_app_kit::scroll::WHEEL_STEP;
 use celestina_ui::{view, ButtonMask, Motion, PointerEvent, PointerSpec, View};
 
-use super::{
-    tabs::row_spec, Effect, Held, Press, Ui, CHIP_GAP, DRAG_SLOP, SPACE_CHIP, TAB_GAP, TAB_ROW,
-};
+use super::{tabs::row_spec, Effect, Held, Press, Ui, CHIP_GAP, DRAG_SLOP, SPACE_CHIP, TAB_GAP};
 
-const TAB_PITCH: f32 = TAB_ROW + TAB_GAP;
 const CHIP_PITCH: f32 = SPACE_CHIP + CHIP_GAP;
 
 pub fn k_tab_list() -> Key {
@@ -43,11 +40,11 @@ pub struct ListScroll {
 
 impl ListScroll {
     /// The least move that shows the row at `top`.
-    fn reveal(&mut self, top: f32) {
+    fn reveal(&mut self, top: f32, row: f32) {
         if top < self.offset {
             self.offset = top;
-        } else if top + TAB_ROW > self.offset + self.height {
-            self.offset = top + TAB_ROW - self.height;
+        } else if top + row > self.offset + self.height {
+            self.offset = top + row - self.height;
         }
     }
 }
@@ -80,7 +77,7 @@ fn id_of(held: Held) -> u64 {
 pub(super) fn gap_shift(ui: &Ui, held: Held, i: usize, cx: &ViewCx<'_>) -> f32 {
     let (pitch, name) = match held {
         Held::Chip(_) => (CHIP_PITCH, "chip-shift"),
-        _ => (TAB_PITCH, "tab-shift"),
+        _ => (ui.tab_pitch(), "tab-shift"),
     };
     let Some(press) = ui
         .press
@@ -105,7 +102,7 @@ pub(super) fn lifted(ui: &Ui, held: Held, home: usize, cx: &ViewCx<'_>) -> Optio
     }
     let (pitch, name) = match held {
         Held::Chip(_) => (CHIP_PITCH, "chip-lift"),
-        _ => (TAB_PITCH, "tab-lift"),
+        _ => (ui.tab_pitch(), "tab-lift"),
     };
     let rest = home as f32 * pitch;
     let (to, time) = match pressed {
@@ -197,6 +194,11 @@ pub(super) fn viewport(ui: &Ui, content: View, cx: &ViewCx<'_>) -> View {
 }
 
 impl Ui {
+    /// From one tab row to the next.
+    fn tab_pitch(&self) -> f32 {
+        self.tab_row_height() + TAB_GAP
+    }
+
     pub(super) fn drag_to(&mut self, ev: &PointerEvent, profile: &Profile) {
         let (Some(press), Some(origin)) = (self.press, self.press_origin) else {
             return;
@@ -206,7 +208,7 @@ impl Ui {
             return;
         }
         let (pitch, delta, count) = match press.held {
-            Held::Tab(_) => (TAB_PITCH, dy, self.shown_tabs(profile).len()),
+            Held::Tab(_) => (self.tab_pitch(), dy, self.shown_tabs(profile).len()),
             Held::Chip(_) => (CHIP_PITCH, dx, self.shown_chips(profile).len()),
             Held::Pin(_) => return,
         };
@@ -219,7 +221,7 @@ impl Ui {
             ..press
         });
         if matches!(press.held, Held::Tab(_)) && self.list.height > 0.0 {
-            self.list.reveal(at);
+            self.list.reveal(at, self.tab_row_height());
         }
     }
 
@@ -227,6 +229,16 @@ impl Ui {
     /// a touchpad), stopping at the ends.
     pub(super) fn tab_wheel(&mut self, notches: f32, dy: f32, profile: &Profile) -> Vec<Effect> {
         if self.press.is_some() {
+            return Vec::new();
+        }
+        if !self.settings.values.wheel_tabs {
+            // The wheel scrolls the list; `follow_height` keeps it in range.
+            let by = if notches != 0.0 {
+                notches * WHEEL_STEP
+            } else {
+                dy
+            };
+            self.list.offset = (self.list.offset + by).max(0.0);
             return Vec::new();
         }
         let turn = if notches != 0.0 {
@@ -267,14 +279,15 @@ impl Ui {
         let tabs = self.shown_tabs(profile);
         // The full sidebar ends its list with the "new tab" row.
         let rows = tabs.len() + usize::from(self.mode != SidebarMode::Rail);
-        let content = (rows as f32 * TAB_PITCH - TAB_GAP).max(0.0);
+        let content = (rows as f32 * self.tab_pitch() - TAB_GAP).max(0.0);
         let before = self.list.offset;
         self.list.height = height;
         let now = (self.active, rows, height.round() as u32);
         if self.list.followed != Some(now) && self.press.is_none() {
             self.list.followed = Some(now);
             if let Some(i) = tabs.iter().position(|t| Some(*t) == self.active) {
-                self.list.reveal(i as f32 * TAB_PITCH);
+                self.list
+                    .reveal(i as f32 * self.tab_pitch(), self.tab_row_height());
             }
         }
         self.list.offset = self.list.offset.clamp(0.0, (content - height).max(0.0));

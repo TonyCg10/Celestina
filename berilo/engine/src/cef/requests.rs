@@ -24,6 +24,8 @@ pub enum Held {
     Files(FileDialogCallback),
     /// A stopped navigation: the browser to load it in on `Allow`.
     Phishing(Browser, String),
+    /// The same for an `http:` page.
+    Http(Browser, String),
 }
 
 /// Prompt kinds Berilo may ask about; every other bit denies the prompt.
@@ -113,7 +115,11 @@ pub fn fingerprint(info: &Sslinfo) -> Option<[u8; 32]> {
 pub fn hold(browser: i32, request: Request, held: Held) {
     let refused = state::with(move |s| {
         let Some(view) = s.views.get(&browser).map(|v| v.id) else {
-            return Some(held);
+            match s.early.as_mut() {
+                Some(early) => early.push((browser, request, held)),
+                None => return Some(held),
+            }
+            return None;
         };
         s.next_request += 1;
         let id = RequestId(s.next_request);
@@ -124,6 +130,15 @@ pub fn hold(browser: i32, request: Request, held: Held) {
     .flatten();
     if let Some(held) = refused {
         apply(held, Answer::Deny);
+    }
+}
+
+/// The browser being created has its view now, or was refused: what it asked
+/// meanwhile is held, or denied.
+pub fn created() {
+    let early = state::with(|s| s.early.take()).flatten();
+    for (browser, request, held) in early.unwrap_or_default() {
+        hold(browser, request, held);
     }
 }
 
@@ -201,18 +216,26 @@ fn apply(held: Held, answer: Answer) {
         }
         (Held::Files(callback), _) => callback.cancel(),
         (Held::Phishing(browser, url), Answer::Allow) => {
-            let host = super::filters::host_of(&url);
-            state::with(|s| {
-                s.phishing_passed
-                    .entry(browser.identifier())
-                    .or_default()
-                    .insert(host)
-            });
-            if let Some(frame) = browser.main_frame() {
-                frame.load_url(Some(&url.as_str().into()));
-            }
+            pass(&browser, &url, |s| &mut s.phishing_passed);
         }
-        (Held::Phishing(..), _) => {}
+        (Held::Http(browser, url), Answer::Allow) => {
+            pass(&browser, &url, |s| &mut s.http_passed);
+        }
+        (Held::Phishing(..) | Held::Http(..), _) => {}
+    }
+}
+
+/// Lets the host of a stopped navigation through in `browser` and loads it.
+fn pass(browser: &Browser, url: &str, passed: fn(&mut state::Shared) -> &mut state::Passed) {
+    let host = super::filters::host_of(url);
+    state::with(|s| {
+        passed(s)
+            .entry(browser.identifier())
+            .or_default()
+            .insert(host)
+    });
+    if let Some(frame) = browser.main_frame() {
+        frame.load_url(Some(&url.into()));
     }
 }
 

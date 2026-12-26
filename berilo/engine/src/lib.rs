@@ -4,7 +4,10 @@
 
 pub mod bridge;
 pub mod cef;
+pub mod leftover;
+pub mod policy;
 pub mod probe;
 pub mod seam;
 
+pub use policy::*;
 pub use seam::*;
