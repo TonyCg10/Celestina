@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use crate::proto::*;
 use crate::{backoff, CalistoConfig, CallError, Client, Link, NEEDS_NEWER};
 
+mod isolation;
 mod net;
 
 const FIXTURES: &[(&str, &str)] = &[
@@ -96,6 +97,37 @@ const FIXTURES: &[(&str, &str)] = &[
     ),
     ("v7/scan", include_str!("../fixtures/v7/scan.jsonl")),
     ("v7/scans", include_str!("../fixtures/v7/scans.jsonl")),
+    ("v8/act", include_str!("../fixtures/v8/act.jsonl")),
+    ("v8/errors", include_str!("../fixtures/v8/errors.jsonl")),
+    ("v8/hello", include_str!("../fixtures/v8/hello.jsonl")),
+    ("v8/overview", include_str!("../fixtures/v8/overview.jsonl")),
+    (
+        "v8/profile_candidates",
+        include_str!("../fixtures/v8/profile_candidates.jsonl"),
+    ),
+    (
+        "v8/profile_find",
+        include_str!("../fixtures/v8/profile_find.jsonl"),
+    ),
+    ("v8/profiles", include_str!("../fixtures/v8/profiles.jsonl")),
+    ("v8/result", include_str!("../fixtures/v8/result.jsonl")),
+    ("v9/act", include_str!("../fixtures/v9/act.jsonl")),
+    (
+        "v9/appimage_check",
+        include_str!("../fixtures/v9/appimage_check.jsonl"),
+    ),
+    (
+        "v9/appimage_inspect",
+        include_str!("../fixtures/v9/appimage_inspect.jsonl"),
+    ),
+    (
+        "v9/appimages",
+        include_str!("../fixtures/v9/appimages.jsonl"),
+    ),
+    ("v9/errors", include_str!("../fixtures/v9/errors.jsonl")),
+    ("v9/hello", include_str!("../fixtures/v9/hello.jsonl")),
+    ("v9/overview", include_str!("../fixtures/v9/overview.jsonl")),
+    ("v9/result", include_str!("../fixtures/v9/result.jsonl")),
 ];
 
 /// `connections: null` and an absent `connections` mean the same to the client, which writes
@@ -104,7 +136,7 @@ fn without_null_connections(mut value: Value) -> Value {
     fn strip(value: &mut Value) {
         match value {
             Value::Object(map) => {
-                for key in ["connections", "antivirus"] {
+                for key in ["connections", "antivirus", "profiles", "appimages"] {
                     if map.get(key).is_some_and(Value::is_null) {
                         map.remove(key);
                     }
@@ -119,7 +151,7 @@ fn without_null_connections(mut value: Value) -> Value {
     value
 }
 
-const LINES: usize = 49 + 36 + 18 + 14 + 36 + 44;
+const LINES: usize = 49 + 36 + 18 + 14 + 36 + 44 + 107;
 
 #[test]
 fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
@@ -161,7 +193,7 @@ fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
             }
         }
     }
-    assert_eq!(lines, LINES, "the v1 to v7 fixtures hold {LINES} lines");
+    assert_eq!(lines, LINES, "the v1 to v9 fixtures hold {LINES} lines");
 }
 
 #[test]
@@ -187,6 +219,21 @@ fn only_a_real_act_or_an_undo_may_wait_for_the_password_prompt() {
     );
     assert_eq!(call_timeout(&act(true)), Duration::from_secs(60));
     assert_eq!(call_timeout(&Request::Hello), Duration::from_secs(60));
+}
+
+#[test]
+fn accepting_a_key_waits_for_the_extraction_and_the_scan() {
+    use crate::client::call_timeout;
+    let accept = |dry_run| Request::Act {
+        dry_run,
+        actions: vec![Action::AppimageKeyAccept {
+            name: "krita".into(),
+            fingerprint: None,
+            typed: "krita".into(),
+        }],
+    };
+    assert_eq!(call_timeout(&accept(false)), Duration::from_secs(990));
+    assert_eq!(call_timeout(&accept(true)), Duration::from_secs(60));
 }
 
 #[test]
@@ -593,6 +640,7 @@ fn act_returns_the_services_result() {
         effects: vec![Effect::Drift {
             key: "k".to_owned(),
         }],
+        job: None,
     };
     let answer = expected.clone();
     let server = Server::start(
@@ -841,6 +889,7 @@ fn a_v3_service_is_spoken_to_in_v3_and_reasons_come_from_hello_and_clear_on_a_sn
                     protected_by: Vec::new(),
                     warnings: Vec::new(),
                     effects: Vec::new(),
+                    job: None,
                 };
                 send(stream, version, &Message::Result(result));
             }
@@ -1040,6 +1089,7 @@ fn applied() -> Message {
         protected_by: Vec::new(),
         warnings: Vec::new(),
         effects: Vec::new(),
+        job: None,
     })
 }
 
@@ -1149,14 +1199,14 @@ fn the_antivirus_bounds_answer_invalid_before_anything_is_sent() {
 fn scan_requests_go_out_as_protocol_7_and_skip_6() {
     let dir = Dir::new("v7scan");
     let server = Server::start(&dir.socket(), |version, request, stream, stop| {
-        if version == 6 {
+        if version == 6 || version > 7 {
             let error = ProtocolError {
                 code: ErrorCode::IncompatibleVersion,
                 message: "unsupported".to_owned(),
                 supported_versions: vec![1, 2, 3, 4, 5, 7],
                 reason: None,
             };
-            send(stream, 6, &Message::Error(error));
+            send(stream, version, &Message::Error(error));
         } else {
             v7_service(stream, version, request, stop);
         }
@@ -1309,6 +1359,7 @@ fn a_v4_service_is_spoken_to_in_v4_and_serves_pending_reviews_and_the_aur_action
                     protected_by: Vec::new(),
                     warnings: Vec::new(),
                     effects: Vec::new(),
+                    job: None,
                 };
                 send(stream, version, &Message::Result(result));
             }

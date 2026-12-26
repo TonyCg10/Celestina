@@ -6,7 +6,7 @@ use celestina_app::nav::Section as NavSection;
 use crate::{
     args::Open,
     copy,
-    source::{Acted, NetDone},
+    source::{Acted, Found, NetDone},
 };
 
 /// The pages of the window, in the order of the side list.
@@ -119,10 +119,13 @@ impl Section {
         }
     }
 
-    /// The section a `--page` word names: its slug, `aur` for the AUR page, or `bloqueos`.
+    /// The section a `--page` word names: its slug, `aur` for the AUR page, `permisos` or `bloqueos`.
     pub fn from_name(name: &str) -> Option<Section> {
         if name == "aur" {
             return Some(Section::Reviews);
+        }
+        if name == "permisos" {
+            return Some(Section::Permissions);
         }
         if name == "bloqueos" {
             return Some(Section::Blocks);
@@ -177,14 +180,22 @@ pub enum Message {
     Changed,
     /// A worker's answer to an `act` or an `undo`.
     Acted(Acted),
+    /// A worker's answer to lifting the panic flag.
+    PanicLifted(Result<calisto_client::ActionResult, calisto_client::CallError>),
+    /// A worker's answer to the search for an application's folders.
+    Found(Found),
     /// A worker's answer to a net request (a block, its keep or revert, a removal or a resume).
     Net(NetDone),
     /// A second of the block window went by.
     Countdown,
+    /// The time a rule of Bloqueos stays highlighted ran out; the number says which highlight.
+    Unlight(u64),
     /// A worker read whether application `key` is a web browser.
     Browser { key: String, browser: bool },
     /// The answer of the call that raises Hematita.
     Hematita(Result<(), String>),
+    /// The answer of the call that opens Malaquita.
+    Malaquita(Result<(), String>),
     /// The answer of the call that opens a package's folder.
     Folder(Result<(), String>),
 }

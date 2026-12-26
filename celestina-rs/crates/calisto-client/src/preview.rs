@@ -1,7 +1,8 @@
 //! The approved Barita preview's data as areas: real snapshots of Calisto 0.2 on the author's
 //! machine (paths anonymized), a `flatpak` area derived from the override files, and synthetic
 //! `connections`, `destinations` and `aur_pending` (documentation names and addresses only), and the
-//! antivirus areas `scans` and `quarantine` (the F8 preview's values) and synthetic `net_rules`.
+//! antivirus areas `scans` and `quarantine` (the F8 preview's values) and synthetic `net_rules`. Profiles,
+//! candidates and `AppImage`s are the F5 previews' examples over the author's desktop entries.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -135,6 +136,12 @@ pub(crate) fn build() -> BTreeMap<Area, AreaStore> {
             include_str!("../preview/aur_pending.jsonl"),
         ),
         (Area::NetRules, include_str!("../preview/net_rules.jsonl")),
+        (Area::Profiles, include_str!("../preview/profiles.jsonl")),
+        (
+            Area::ProfileCandidates,
+            include_str!("../preview/profile_candidates.jsonl"),
+        ),
+        (Area::Appimages, include_str!("../preview/appimages.jsonl")),
         (Area::Scans, include_str!("../preview/scans.jsonl")),
         (
             Area::Quarantine,

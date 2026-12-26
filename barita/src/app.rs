@@ -1,7 +1,7 @@
 //! The application: one window, the side list of eleven sections, the top bar and the page of the
 //! selected section, read from Calisto's areas.
 
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, thread, time::Duration};
 
 use calisto_client::{Area, AreaState, Link};
 use celestina_app::{
@@ -20,13 +20,14 @@ use crate::{
     args::Open,
     blocks::{
         self,
-        page::{status as rules_status, RulesPage},
+        page::{status as rules_status, Lit, RulesPage, LIT_FOR},
         Blocks,
     },
-    connections::{self, Connections},
-    copy,
+    connections::{self, Connections, ShowRule},
+    copy, copy_profiles,
     drift::{self, Call, Drift, Feedback},
     listeners::Listeners,
+    panic,
     permissions::{self, Permissions},
     reviews::{self, Reviews},
     sensors::Sensors,
@@ -35,6 +36,7 @@ use crate::{
     states,
     summary::Summary,
     vulnerabilities::Vulnerabilities,
+    widgets::page_area,
 };
 
 /// The prefix of the keys the toolkit's side list and top bar give their nodes.
@@ -107,6 +109,8 @@ pub struct Barita {
     blocks: Blocks,
     /// The page «Bloqueos».
     rules: RulesPage,
+    /// Lifting the panic flag waits for its answer.
+    lifting_panic: bool,
 }
 
 impl Barita {
@@ -128,6 +132,7 @@ impl Barita {
             drift: Drift::new(),
             blocks: Blocks::new(),
             rules: RulesPage::new(),
+            lifting_panic: false,
         }
     }
 
@@ -198,6 +203,35 @@ impl Barita {
         self.connections.open_app(key);
     }
 
+    /// Opens Bloqueos on the rule a row of Conexiones asked for; `None` when there is no rule
+    /// to highlight.
+    pub(crate) fn go_to_rule(&mut self, show: &ShowRule) -> Option<Lit> {
+        self.select(Section::Blocks);
+        let id = show.0.as_deref()?;
+        self.rules.light(id, &self.env)
+    }
+
+    fn show_rule(&mut self, show: &ShowRule, cx: &mut AppCx<'_>) {
+        let Some(lit) = self.go_to_rule(show) else {
+            return;
+        };
+        if lit.search_cleared {
+            cx.set_field_text(blocks::page::SEARCH, "");
+        }
+        let turn = lit.turn;
+        let started = self.env.workers.spawn(
+            move || {
+                thread::sleep(LIT_FOR);
+                turn
+            },
+            Message::Unlight,
+        );
+        // Without its timer the highlight would never end.
+        if !matches!(started, Ok(true)) {
+            self.rules.unlight(turn);
+        }
+    }
+
     /// Opens Antivirus on its quarantine tab.
     pub fn open_quarantine(&mut self) {
         self.select(Section::Antivirus);
@@ -213,6 +247,10 @@ impl Barita {
             Open::App(key) => self.open_app(key),
             Open::Pkg(base) => self.open_pkg(base),
             Open::Quarantine => self.open_quarantine(),
+            Open::Profile(name) => {
+                self.select(Section::Permissions);
+                self.permissions.open_profile(name);
+            }
         }
     }
 
@@ -289,7 +327,7 @@ impl Barita {
             ),
             Section::Vulnerabilities => Vulnerabilities::status(env),
             Section::Sensors => Sensors::status(env),
-            Section::Permissions => Permissions::status(env),
+            Section::Permissions => self.permissions.status(env),
             Section::Reviews => Reviews::status(env),
             Section::Connections => Connections::status(env),
             Section::Listeners => Listeners::status(env),
@@ -300,16 +338,28 @@ impl Barita {
         }
     }
 
-    /// The whole window for `size`, with `page` as the content of the selected section and `status`
-    /// after the title. A page fills the room beside the list.
-    pub fn frame(&self, theme: &Theme, size: (f32, f32), page: View, status: Option<&str>) -> View {
+    /// The whole window for `size`, with `page` as the content of the selected section, `above` it
+    /// the panic strip and `status` after the title. A page fills the room beside the list.
+    pub fn frame(
+        &self,
+        theme: &Theme,
+        size: (f32, f32),
+        above: Option<View>,
+        page: View,
+        status: Option<&str>,
+    ) -> View {
         let mode = nav::mode(size.0);
         let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
         let main_width = (size.0 - nav::width(mode)).max(0.0);
         let mut main = view::col(main_key())
             .size(main_width, body_height)
             .padding_sides(0.0, size::WINDOW_MARGIN, size::WINDOW_MARGIN)
-            .child(nav::section_page(PREFIX, self.section.index(), page.grow()).grow());
+            .gap(spacing::SM);
+        if let Some(above) = above {
+            main = main.child(above);
+        }
+        let mut main =
+            main.child(nav::section_page(PREFIX, self.section.index(), page.grow()).grow());
         main.style.padding.left = LengthPercentage::length(spacing::SM);
         let body = view::row(Key::named("barita-body"))
             .height(body_height)
@@ -354,6 +404,27 @@ impl Barita {
         }
     }
 
+    /// Lifts the panic flag on a worker; one call at a time.
+    fn lift_panic(&mut self, cx: &mut AppCx<'_>) {
+        if self.lifting_panic {
+            return;
+        }
+        let job = panic::Lift::new(&self.env);
+        let started = self
+            .env
+            .workers
+            .spawn(move || job.run(), Message::PanicLifted);
+        self.lifting_panic = matches!(started, Ok(true));
+        if !self.lifting_panic {
+            tell(
+                cx,
+                Feedback::Failed(calisto_client::copy::call_error(
+                    &calisto_client::CallError::Dropped,
+                )),
+            );
+        }
+    }
+
     /// Starts `call` on a worker; the person is told when it cannot start.
     fn start(&mut self, call: Call, cx: &mut AppCx<'_>) {
         let job = self.drift.job(call, &self.env);
@@ -392,12 +463,18 @@ impl Barita {
                 return true;
             }
         }
+        if let UiEvent::Click(key) | UiEvent::Activate(key) = ev {
+            if *key == panic::lift_key() {
+                self.lift_panic(cx);
+                return true;
+            }
+        }
         // The bar floats over every page, so its buttons are asked first.
         if self.blocks.event(ev, &env, cx) {
             return true;
         }
         if matches!(ev, UiEvent::NoticeAction(id) if *id == connections::UNDO) {
-            return self.connections.event(ev, &env, &mut self.blocks, cx);
+            return self.connections.event(ev, &env, &mut self.blocks, cx).0;
         }
         if matches!(ev, UiEvent::NoticeAction(id) if *id == antivirus::UNDO) {
             return self.antivirus.event(ev, &env, cx);
@@ -429,7 +506,13 @@ impl Barita {
             Section::Sensors => self.sensors.event(ev),
             Section::Permissions => self.permissions.event(ev, &env, cx),
             Section::Reviews => self.reviews.event(ev, &env, cx),
-            Section::Connections => self.connections.event(ev, &env, &mut self.blocks, cx),
+            Section::Connections => {
+                let (taken, show) = self.connections.event(ev, &env, &mut self.blocks, cx);
+                if let Some(show) = show {
+                    self.show_rule(&show, cx);
+                }
+                taken
+            }
             Section::Listeners => self.listeners.event(ev, &env),
             Section::Blocks => {
                 let (taken, open_app) = self.rules.event(ev, &env, &mut self.blocks, cx);
@@ -491,6 +574,19 @@ impl App for Barita {
     type Message = Message;
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
+        // The strip takes its room from the page under it.
+        let strip = panic::on(&self.env).then(|| {
+            let width = page_area(cx.size).0;
+            panic::strip(&self.env, self.lifting_panic, width, cx)
+        });
+        let taken = strip
+            .as_ref()
+            .map_or(0.0, |(_, height)| height + spacing::SM);
+        let window = cx;
+        let cx = &ViewCx {
+            size: (cx.size.0, cx.size.1 - taken),
+            ..*cx
+        };
         let board = match self.section {
             Section::Connections => connections::states::board(&self.env, cx),
             Section::Antivirus => antivirus::board(&self.env, cx),
@@ -499,8 +595,9 @@ impl App for Barita {
         };
         let status = if board.is_some() { None } else { self.status() };
         let page = board.unwrap_or_else(|| self.page(cx));
-        let root = self.frame(cx.theme, cx.size, page, status.as_deref());
-        match self.blocks.bar_view(&self.env, cx) {
+        let strip = strip.map(|(view, _)| view);
+        let root = self.frame(cx.theme, window.size, strip, page, status.as_deref());
+        match self.blocks.bar_view(&self.env, window) {
             Some(bar) => root.child(bar),
             None => root,
         }
@@ -525,10 +622,23 @@ impl App for Barita {
                 self.antivirus.changed(&env, cx);
                 self.blocks.changed(&env, cx);
             }
+            Message::Found(answer) => self.permissions.found(answer),
+            Message::PanicLifted(result) => {
+                self.lifting_panic = false;
+                let feedback = match panic::said(&result) {
+                    Ok(text) => Feedback::Said {
+                        text,
+                        undoable: false,
+                    },
+                    Err(text) => Feedback::Failed(text),
+                };
+                tell(cx, feedback);
+            }
             Message::Net(done) => {
                 let env = self.env.clone();
                 self.blocks.done(done, &env, cx);
             }
+            Message::Unlight(turn) => self.rules.unlight(turn),
             Message::Browser { key, browser } => self.connections.browser_known(key, browser),
             Message::Countdown => {
                 let env = self.env.clone();
@@ -554,6 +664,14 @@ impl App for Barita {
                 );
             }
             Message::Hematita(Ok(())) => {}
+            Message::Malaquita(Err(error)) => {
+                eprintln!("barita: {error}");
+                tell(
+                    cx,
+                    Feedback::Failed(copy_profiles::MALAQUITA_FAILED.to_owned()),
+                );
+            }
+            Message::Malaquita(Ok(())) => {}
             Message::Folder(result) => Reviews::folder_opened(result, cx),
         }
         cx.redraw();

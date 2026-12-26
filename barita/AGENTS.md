@@ -25,7 +25,8 @@ Barita's constraints; it cannot relax the root or grant authority.
 - `src/` is the application value and most pages; `parts/` holds what the
   pages share, with Permisos and Inicio. Each package stays under the
   crate-size cap, and the checks run with `--workspace` to reach both.
-- Spanish copy lives only in `parts/src/copy.rs`.
+- Spanish copy lives only in `parts/src/copy.rs` and, for the isolation
+  profiles and AppImages, `parts/src/copy_profiles.rs`.
 - Every page renders what `calisto-client` reports and nothing else. A page
   never opens a file, a socket or a process; permissions change only through
   Calisto's `act` and `undo`.

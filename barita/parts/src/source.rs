@@ -235,6 +235,14 @@ pub struct NetDone {
     pub result: Result<calisto_client::NetResult, calisto_client::CallError>,
 }
 
+/// What a worker that asked for an application's folders brings back to the loop.
+#[derive(Debug)]
+pub struct Found {
+    /// Which of the page's calls this answers.
+    pub tag: u64,
+    pub result: Result<Vec<calisto_client::FoundFolder>, calisto_client::CallError>,
+}
+
 /// What a worker that called `act` or `undo` brings back to the loop.
 #[derive(Debug)]
 pub struct Acted {

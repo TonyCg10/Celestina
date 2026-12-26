@@ -1,4 +1,4 @@
-//! Calisto wire types (protocol v1 to v7): requests, messages, area items, actions and results.
+//! Calisto wire types (protocol v1 to v9): requests, messages, area items, actions and results.
 //! Own serde types; open enums keep unknown words as `Other` so a newer Calisto never breaks a page.
 
 use std::collections::BTreeMap;
@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+pub use crate::appimages::*;
 use crate::net::{NetRulesItem, RuleDest};
+pub use crate::profiles::*;
 
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
@@ -56,6 +58,8 @@ macro_rules! open_enum {
     };
 }
 
+pub(crate) use open_enum;
+
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -90,12 +94,18 @@ pub enum Area {
     Quarantine,
     /// v6: the network rules, the open window and the undone changes.
     NetRules,
+    /// v8: one item per isolated profile.
+    Profiles,
+    /// v8: system entries without a profile.
+    ProfileCandidates,
+    /// v9: the installed `AppImage`s.
+    Appimages,
 }
 
 impl Area {
     /// The areas a subscription thread asks for. `Destinations` is not here: it is served per
     /// application through the focus (`Source::focus_destinations`).
-    pub const ALL: [Area; 15] = [
+    pub const ALL: [Area; 18] = [
         Area::Overview,
         Area::Vulnerabilities,
         Area::Sensors,
@@ -111,6 +121,9 @@ impl Area {
         Area::Scans,
         Area::Quarantine,
         Area::NetRules,
+        Area::Profiles,
+        Area::ProfileCandidates,
+        Area::Appimages,
     ];
 
     #[must_use]
@@ -132,6 +145,9 @@ impl Area {
             Area::Scans => "scans",
             Area::Quarantine => "quarantine",
             Area::NetRules => "net_rules",
+            Area::Profiles => "profiles",
+            Area::ProfileCandidates => "profile_candidates",
+            Area::Appimages => "appimages",
         }
     }
 
@@ -152,6 +168,8 @@ impl Area {
             Area::AurPending => 4,
             Area::NetRules => 6,
             Area::Scans | Area::Quarantine => 7,
+            Area::Profiles | Area::ProfileCandidates => 8,
+            Area::Appimages => 9,
             _ => 1,
         }
     }
@@ -255,7 +273,55 @@ open_enum!(ActionKind {
     ScanAllowRevoke => "scan_allow_revoke",
     ScanPathAdd => "scan_path_add",
     ScanPathRemove => "scan_path_remove",
+    ProfileCreate => "profile_create",
+    ProfileSet => "profile_set",
+    ProfilePath => "profile_path",
+    ProfilePortal => "profile_portal",
+    ProfileBus => "profile_bus",
+    ProfileRemove => "profile_remove",
+    Panic => "panic",
+    AppimageInstall => "appimage_install",
+    AppimageUpdate => "appimage_update",
+    AppimageRollback => "appimage_rollback",
+    AppimageRemove => "appimage_remove",
+    AppimageKeyAccept => "appimage_key_accept",
+    AppimageKeyReject => "appimage_key_reject",
+    AppimageCancel => "appimage_cancel",
+    AppimageDismiss => "appimage_dismiss",
 });
+
+impl ActionKind {
+    /// The first protocol version that accepts the kind; an unknown one reads as 2.
+    #[must_use]
+    pub fn min_version(&self) -> u32 {
+        match self {
+            Self::ConnectionNotify | Self::DestinationAck => 3,
+            Self::AurApprove | Self::AurReject => 4,
+            Self::UnitDisable | Self::UnitMask | Self::UnitStop => 5,
+            Self::QuarantineRestore
+            | Self::QuarantineMove
+            | Self::ScanAllowRevoke
+            | Self::ScanPathAdd
+            | Self::ScanPathRemove => 7,
+            Self::ProfileCreate
+            | Self::ProfileSet
+            | Self::ProfilePath
+            | Self::ProfilePortal
+            | Self::ProfileBus
+            | Self::ProfileRemove
+            | Self::Panic => 8,
+            Self::AppimageInstall
+            | Self::AppimageUpdate
+            | Self::AppimageRollback
+            | Self::AppimageRemove
+            | Self::AppimageKeyAccept
+            | Self::AppimageKeyReject
+            | Self::AppimageCancel
+            | Self::AppimageDismiss => 9,
+            _ => 2,
+        }
+    }
+}
 open_enum!(EngineState {
     Idle => "idle",
     Running => "running",
@@ -275,6 +341,8 @@ open_enum!(ResultStatus {
     Denied => "denied",
     NoAgent => "no_agent",
     Failed => "failed",
+    // v9: a long job was started; see `ActionResult::job`.
+    Accepted => "accepted",
 });
 open_enum!(Reason {
     Disabled => "disabled",
@@ -291,6 +359,24 @@ open_enum!(Reason {
     // `not_pending`: no review waits for that package base.
     NotPending => "not_pending",
     Busy => "busy",
+    // v8 and v9 (PROTOCOL-V8 and V9, section 5).
+    X11Required => "x11_required",
+    ShellExec => "shell_exec",
+    FlatpakId => "flatpak_id",
+    ForbiddenPath => "forbidden_path",
+    NotOffered => "not_offered",
+    Exists => "exists",
+    NotAppimage => "not_appimage",
+    Type1 => "type1",
+    WrongArch => "wrong_arch",
+    PayloadUnsupported => "payload_unsupported",
+    BadSignature => "bad_signature",
+    ReviewNeeded => "review_needed",
+    Detected => "detected",
+    NoUpdate => "no_update",
+    DownloadFailed => "download_failed",
+    Mismatch => "mismatch",
+    Appimage => "appimage",
 });
 open_enum!(Warning { Broad => "broad", Stopping => "stopping", InstallDiffers => "install_differs" });
 open_enum!(PendingKind { Gate => "gate", Payload => "payload" });
@@ -328,6 +414,12 @@ pub struct OverviewItem {
     /// v7 only. `null` (not ready) and absent both read as `None` (and a `None` is written as absent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub antivirus: Option<OverviewAntivirus>,
+    /// v8 only; `null` (not ready) and absent both read as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profiles: Option<OverviewProfiles>,
+    /// v9 only; `null` (not ready) and absent both read as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appimages: Option<OverviewAppimages>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -890,6 +982,10 @@ pub enum Item {
     Scans(ScansItem),
     Quarantine(QuarantineItem),
     NetRules(NetRulesItem),
+    Profile(ProfileItem),
+    Candidate(CandidateItem),
+    /// Boxed: far larger than the other items.
+    Appimage(Box<AppimageItem>),
 }
 
 impl Item {
@@ -915,6 +1011,9 @@ impl Item {
             Area::Scans => Item::Scans(ScansItem::decode(value)?),
             Area::Quarantine => Item::Quarantine(QuarantineItem::decode(value)?),
             Area::NetRules => Item::NetRules(NetRulesItem::decode(value)?),
+            Area::Profiles => Item::Profile(serde_json::from_value(value)?),
+            Area::ProfileCandidates => Item::Candidate(serde_json::from_value(value)?),
+            Area::Appimages => Item::Appimage(serde_json::from_value(value)?),
         })
     }
 
@@ -937,6 +1036,9 @@ impl Item {
             Item::Scans(i) => i.key(),
             Item::Quarantine(i) => i.key(),
             Item::NetRules(i) => i.key(),
+            Item::Profile(i) => &i.key,
+            Item::Candidate(i) => &i.key,
+            Item::Appimage(i) => &i.key,
         }
     }
 
@@ -959,6 +1061,9 @@ impl Item {
             Item::Scans(_) => Area::Scans,
             Item::Quarantine(_) => Area::Quarantine,
             Item::NetRules(_) => Area::NetRules,
+            Item::Profile(_) => Area::Profiles,
+            Item::Candidate(_) => Area::ProfileCandidates,
+            Item::Appimage(_) => Area::Appimages,
         }
     }
 
@@ -982,6 +1087,9 @@ impl Item {
             Item::Scans(i) => i.to_value(),
             Item::Quarantine(i) => i.to_value(),
             Item::NetRules(i) => i.to_value(),
+            Item::Profile(i) => serde_json::to_value(i),
+            Item::Candidate(i) => serde_json::to_value(i),
+            Item::Appimage(i) => serde_json::to_value(i),
         };
         value.unwrap_or(Value::Null)
     }
@@ -1079,6 +1187,79 @@ pub enum Action {
     ScanPathRemove {
         path: String,
     },
+    /// v8: `entry` is the file name of a candidate.
+    ProfileCreate {
+        entry: String,
+    },
+    /// v8.
+    ProfileSet {
+        name: String,
+        key: ProfileKey,
+        value: bool,
+    },
+    /// v8: `mode: None` removes the path.
+    ProfilePath {
+        name: String,
+        path: String,
+        mode: Option<PathMode>,
+    },
+    /// v8.
+    ProfilePortal {
+        name: String,
+        portal: PortalKey,
+        on: bool,
+    },
+    /// v8: `policy: None` removes the bus name.
+    ProfileBus {
+        name: String,
+        bus_name: String,
+        policy: Option<ProfileBusPolicy>,
+    },
+    /// v8: the profile's home stays.
+    ProfileRemove {
+        name: String,
+    },
+    /// v8: writes or removes the panic flag of the profiles, nothing else.
+    Panic {
+        on: bool,
+    },
+    /// v9: `sha256` is the one `appimage_inspect` gave.
+    AppimageInstall {
+        path: String,
+        sha256: String,
+        replace: bool,
+        grants: Grants,
+    },
+    /// v9.
+    AppimageUpdate {
+        name: String,
+    },
+    /// v9.
+    AppimageRollback {
+        name: String,
+    },
+    /// v9.
+    AppimageRemove {
+        name: String,
+    },
+    /// v9: `fingerprint: None` clears the pin; `typed` must equal `name`.
+    AppimageKeyAccept {
+        name: String,
+        fingerprint: Option<String>,
+        typed: String,
+    },
+    /// v9.
+    AppimageKeyReject {
+        name: String,
+    },
+    /// v9.
+    AppimageCancel {
+        name: String,
+    },
+    /// v9: forgets `last_failure`.
+    AppimageDismiss {
+        name: String,
+    },
 }
 
 /// PROTOCOL-V5 section 2: at most 256 bytes of `[A-Za-z0-9:_.\@-]`, ending in `.service`, `.socket`
@@ -1130,6 +1311,21 @@ impl Action {
             Action::ScanAllowRevoke { .. } => ActionKind::ScanAllowRevoke,
             Action::ScanPathAdd { .. } => ActionKind::ScanPathAdd,
             Action::ScanPathRemove { .. } => ActionKind::ScanPathRemove,
+            Action::ProfileCreate { .. } => ActionKind::ProfileCreate,
+            Action::ProfileSet { .. } => ActionKind::ProfileSet,
+            Action::ProfilePath { .. } => ActionKind::ProfilePath,
+            Action::ProfilePortal { .. } => ActionKind::ProfilePortal,
+            Action::ProfileBus { .. } => ActionKind::ProfileBus,
+            Action::ProfileRemove { .. } => ActionKind::ProfileRemove,
+            Action::Panic { .. } => ActionKind::Panic,
+            Action::AppimageInstall { .. } => ActionKind::AppimageInstall,
+            Action::AppimageUpdate { .. } => ActionKind::AppimageUpdate,
+            Action::AppimageRollback { .. } => ActionKind::AppimageRollback,
+            Action::AppimageRemove { .. } => ActionKind::AppimageRemove,
+            Action::AppimageKeyAccept { .. } => ActionKind::AppimageKeyAccept,
+            Action::AppimageKeyReject { .. } => ActionKind::AppimageKeyReject,
+            Action::AppimageCancel { .. } => ActionKind::AppimageCancel,
+            Action::AppimageDismiss { .. } => ActionKind::AppimageDismiss,
         }
     }
 
@@ -1294,6 +1490,35 @@ pub enum Effect {
         before: bool,
         after: bool,
     },
+    /// v8: the profile file's whole text.
+    Profile {
+        name: String,
+        path: String,
+        before: Option<String>,
+        after: Option<String>,
+    },
+    /// v8: a launcher file of the person's applications.
+    DesktopEntry {
+        path: String,
+        before: Option<String>,
+        after: Option<String>,
+    },
+    /// v8: the panic flag.
+    Panic {
+        before: bool,
+        after: bool,
+    },
+    /// v9: the versions an `AppImage` holds (`None` = not installed).
+    Appimage {
+        name: String,
+        before: Option<AppimageVersions>,
+        after: Option<AppimageVersions>,
+    },
+    /// v9: a file moved to the trash.
+    Trash {
+        path: String,
+        trashed_as: String,
+    },
     /// A target a newer Calisto added.
     #[serde(other)]
     Unknown,
@@ -1322,6 +1547,9 @@ pub struct ActionResult {
     pub warnings: Vec<Warning>,
     #[serde(default)]
     pub effects: Vec<Effect>,
+    /// v9, with status `accepted`: the name of the `AppImage` job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1400,6 +1628,16 @@ pub enum Message {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rule: Option<String>,
     },
+    /// v8: the answer to `profile_find`.
+    FoundFolders {
+        folders: Vec<FoundFolder>,
+    },
+    /// v9: the answer to `appimage_inspect` (a refusal is a `result`).
+    Inspected(Box<Inspected>),
+    /// v9: the answer to `appimage_check`.
+    Checked {
+        results: Vec<CheckResult>,
+    },
     Error(ProtocolError),
     /// A message type a newer Calisto added.
     #[serde(other)]
@@ -1455,6 +1693,18 @@ pub enum Request {
     },
     /// v6.
     NetResume,
+    /// v8: folders an application of that name keeps; changes nothing.
+    ProfileFind {
+        name: String,
+    },
+    /// v9: what installing the file would do; changes nothing.
+    AppimageInspect {
+        path: String,
+    },
+    /// v9: `name` is written as `null` for all, never left out.
+    AppimageCheck {
+        name: Option<String>,
+    },
 }
 
 #[derive(Serialize)]

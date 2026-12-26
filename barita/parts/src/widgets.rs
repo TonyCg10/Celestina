@@ -373,6 +373,12 @@ impl Scroller {
     pub fn tick(&mut self, key: Key, cx: &mut TickCx<'_>) {
         self.state.follow(key, cx);
     }
+
+    /// Brings the span from `top` to `bottom` of the content into view, moving the least; only
+    /// after [`Scroller::tick`] measured the area.
+    pub fn show(&mut self, top: f32, bottom: f32) {
+        self.state.scroll_to_show(top, bottom);
+    }
 }
 
 /// What a table's event did.
@@ -656,4 +662,25 @@ pub fn shorten(text: &str, most: usize) -> String {
     let head: String = text.chars().take(start).collect();
     let tail: String = text.chars().skip(count - end).collect();
     format!("{head}…{tail}")
+}
+
+/// A path under a home directory written from `~`.
+pub fn tilde(path: &str) -> String {
+    let Some(rest) = path.strip_prefix("/home/") else {
+        return path.to_owned();
+    };
+    match rest.split_once('/') {
+        Some((_, rest)) => format!("~/{rest}"),
+        None => "~".to_owned(),
+    }
+}
+
+/// `path` from `~` only when it is under `home`, the person's own: another account's folder
+/// must not read as theirs. In full when `home` is unknown.
+pub fn tilde_under(path: &str, home: Option<&str>) -> String {
+    match home.and_then(|home| path.strip_prefix(home)) {
+        Some("") => "~".to_owned(),
+        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        _ => path.to_owned(),
+    }
 }

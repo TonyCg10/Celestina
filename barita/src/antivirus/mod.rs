@@ -15,6 +15,7 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use barita_parts::widgets::tilde;
 use calisto_client::{
     proto::{
         AllowItem, EngineItem, EngineState, Item, Job as ScanJob, OverviewItem, QuarantineEntry,
@@ -166,17 +167,6 @@ pub(crate) fn folder(path: &str) -> String {
     match shown.rsplit_once('/') {
         Some(("", _)) | None => "/".to_owned(),
         Some((folder, _)) => folder.to_owned(),
-    }
-}
-
-/// A path under a home directory written from `~`.
-pub(crate) fn tilde(path: &str) -> String {
-    let Some(rest) = path.strip_prefix("/home/") else {
-        return path.to_owned();
-    };
-    match rest.split_once('/') {
-        Some((_, rest)) => format!("~/{rest}"),
-        None => "~".to_owned(),
     }
 }
 

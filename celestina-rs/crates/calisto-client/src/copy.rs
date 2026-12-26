@@ -64,6 +64,23 @@ pub fn reason(status: &ResultStatus, reason: Option<&Reason>) -> &'static str {
         (_, Some(Reason::Bus)) => {
             "Calisto no pudo hablar con el servicio del sistema. Nada ha cambiado."
         }
+        (_, Some(Reason::Busy)) => "Calisto está con otra tarea. Prueba cuando termine.",
+        (_, Some(Reason::X11Required)) => {
+            "Esta aplicación necesita X11 y no se puede aislar. Nada ha cambiado."
+        }
+        (_, Some(Reason::ShellExec)) => {
+            "Su entrada del menú es una orden de terminal y no se puede aislar. Nada ha cambiado."
+        }
+        (_, Some(Reason::FlatpakId)) => {
+            "Ya hay una aplicación Flatpak con ese identificador. Nada ha cambiado."
+        }
+        (_, Some(Reason::ForbiddenPath)) => "Calisto no permite dar esa carpeta. Nada ha cambiado.",
+        (_, Some(Reason::NotOffered)) => "Calisto no ofrece ese permiso. Nada ha cambiado.",
+        (_, Some(Reason::Exists)) => "Ya existe. Nada ha cambiado.",
+        (_, Some(Reason::NoUpdate)) => "No hay ninguna versión a la que cambiar.",
+        (_, Some(Reason::Appimage)) => {
+            "Es el perfil de un AppImage: quita el AppImage. Nada ha cambiado."
+        }
         _ => "Calisto no pudo hacer el cambio.",
     }
 }

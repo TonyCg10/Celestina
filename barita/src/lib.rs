@@ -21,7 +21,8 @@ pub mod vulnerabilities;
 
 // The parts under their `crate::` names, so a page reads them the same in either package.
 pub use barita_parts::{
-    activation, args, browser, clock, copy, permissions, services, source, states, widgets,
+    activation, args, browser, clock, copy, copy_profiles, panic, permissions, services, source,
+    states, widgets,
 };
 
 #[cfg(test)]

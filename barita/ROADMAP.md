@@ -18,7 +18,7 @@ from [the design](../docs/superpowers/specs/2026-12-24-barita-design.md).
 ## Implementation exit
 
 `scripts/complete-production.sh` succeeds, and the author passes VAL-BAR-1 to
-VAL-BAR-21.
+VAL-BAR-26.
 
 ## Later
 

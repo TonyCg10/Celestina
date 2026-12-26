@@ -129,8 +129,18 @@ fn dest_row(
     }
     let service = copy::connections::service(&d.proto, d.port);
     let total = u32::try_from(d.addresses.len()).unwrap_or(u32::MAX) + d.addresses_more;
-    let sub =
-        copy::connections::destination_sub(&service, d.name.is_some(), &d.addresses, total, d.port);
+    let sub = facts.net.wide_rule(app, d).map_or_else(
+        || {
+            copy::connections::destination_sub(
+                &service,
+                d.name.is_some(),
+                &d.addresses,
+                total,
+                d.port,
+            )
+        },
+        |domain| copy::blocks::covered_by(&domain),
+    );
     let ago = parse_iso(&d.last_seen).map_or_else(String::new, |at| clock::ago(facts.now, at));
     let mark = facts.net.mark(app, d);
     let rejected = mark.as_ref().and_then(|mark| mark.rejected);

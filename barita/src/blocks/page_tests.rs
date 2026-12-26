@@ -12,10 +12,10 @@ use celestina_app::{
         segment_key,
         testing::{laid_out, rect_of, texts},
     },
-    App, ControlSurface, SurfaceLook, UiEvent, View,
+    App, ControlSurface, SurfaceLook, TickCx, UiEvent, View,
 };
-use celestina_paint::Theme;
-use celestina_ui::{Key, Tree};
+use celestina_paint::{Role, Theme};
+use celestina_ui::{Key, Tree, ViewKind};
 
 use super::{
     dialog, editor,
@@ -489,4 +489,79 @@ fn resumen_and_the_command_line_lead_to_bloqueos() {
     assert_eq!(Section::Blocks.shortcut_id(), Some(8));
     assert!(app.shortcut_selects(9));
     assert_eq!(app.section(), Section::Antivirus);
+}
+
+/// One tick of the page over its own layout at `size`, as the host runs it before a frame.
+fn tick(page: &mut RulesPage, env: &Env, size: (f32, f32)) {
+    let mut tree = laid_out(build(size, |cx| page.view(env, false, cx)), size);
+    let view = build(size, |cx| page.view(env, false, cx));
+    page.tick(&mut TickCx::new(
+        Instant::now(),
+        true,
+        &mut tree,
+        Some(&view),
+    ));
+}
+
+/// Whether the row of rule `id` is wholly inside the page's viewport.
+fn in_view(page: &RulesPage, env: &Env, id: &str, size: (f32, f32)) -> bool {
+    let tree = laid_out(build(size, |cx| page.view(env, false, cx)), size);
+    let area = rect_of(&tree, page::page_key());
+    let row = rect_of(&tree, page::row_key(id));
+    row.y >= area.y - 0.5 && row.y + row.h <= area.y + area.h + 0.5
+}
+
+fn lit(page: &RulesPage, env: &Env, id: &str) -> bool {
+    let view = shown(page, env, false, MINIMUM);
+    matches!(
+        find(&view, page::row_key(id)).map(|row| &row.kind),
+        Some(ViewKind::Box {
+            fill: Some(Role::SurfaceSelected),
+            ..
+        })
+    )
+}
+
+#[test]
+fn a_shown_rule_is_scrolled_into_view_and_lit_until_its_time_is_up() {
+    let (env, _) = setup();
+    let mut page = RulesPage::new();
+    tick(&mut page, &env, MINIMUM);
+    let scroll = UiEvent::Scroll(page::page_key(), 0.0, 10_000.0);
+    assert!(page.handle(&scroll, &env, false, None).taken);
+    tick(&mut page, &env, MINIMUM);
+    tick(&mut page, &env, MINIMUM);
+    assert!(!in_view(&page, &env, "n1", MINIMUM));
+
+    let Some(first) = page.light("n1", &env) else {
+        unreachable!("n1 is in the preview");
+    };
+    assert!(!first.search_cleared);
+    tick(&mut page, &env, MINIMUM);
+    tick(&mut page, &env, MINIMUM);
+    assert!(in_view(&page, &env, "n1", MINIMUM));
+    assert!(lit(&page, &env, "n1"));
+
+    let Some(second) = page.light("n1", &env) else {
+        unreachable!("n1 is in the preview");
+    };
+    page.unlight(first.turn);
+    assert!(lit(&page, &env, "n1"), "an old timer ends nothing");
+    page.unlight(second.turn);
+    assert!(!lit(&page, &env, "n1"));
+}
+
+#[test]
+fn a_search_that_hides_the_shown_rule_is_cleared() {
+    let (env, _) = setup();
+    let mut page = RulesPage::new();
+    typed(&mut page, &env, page::SEARCH, "claude");
+    assert_eq!(
+        page.light("n2", &env).map(|l| l.search_cleared),
+        Some(false)
+    );
+    assert_eq!(page.light("n1", &env).map(|l| l.search_cleared), Some(true));
+    assert!(lit(&page, &env, "n1"));
+    assert_eq!(page.light("n99", &env), None);
+    assert!(!lit(&page, &env, "n1"));
 }

@@ -55,6 +55,18 @@ the lines it writes, a broad grant asks first, and every change leaves a
 notice with Undo and a record in Calisto's journal (`calisto journal`,
 `calisto undo`).
 
+Permissions also lists the applications Calisto runs isolated, and isolates one
+from the menu: the dialog shows the files Calisto's dry run would write. A
+profile's editor sets network, sound, graphics, folders, portals and session-bus
+names; removing a profile keeps its home. An AppImage's profile starts with
+where it came from (signature, updates, previous version, content, antivirus),
+and a download signed with another key waits for a review; installing, updating
+and removing it belong to Malaquita. While panic mode is on every page says so;
+its button lifts the profiles half only, and network blocks come back with
+`calisto panic --off` in a terminal. Profiles need Calisto 0.9, AppImages
+0.10.3. A row blocked by a rule that covers subdomains names the rule and leads
+to it.
+
 A Calisto older than 0.3 still fills every page; the editor is read-only and
 says so.
 
@@ -67,6 +79,8 @@ and so does [Antivirus](../docs/superpowers/plans/2026-12-25-barita-antivirus-pl
 ## Running
 
 - `barita` connects to `$CALISTO_SOCKET`, or to `$XDG_RUNTIME_DIR/calisto.sock`.
+- `barita --app calisto:NAME` (or `org.calisto.run.NAME`) opens Permissions on
+  that profile.
 - `barita --app KEY` opens Connections on the application with that key (the
   notice's `Ver` button runs it).
 - `barita --area quarantine` opens Antivirus on the quarantine (the `Ver` of a

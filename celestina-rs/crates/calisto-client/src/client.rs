@@ -1,6 +1,6 @@
 //! The live client: subscription threads with reconnection, per-area stores, a focused
 //! `destinations` thread, and blocking `act`/`undo` calls (one connection per request, protocol
-//! 7 first, then down to 1, which is read-only). Net requests are in `net`.
+//! 9 first, then down to 1, which is read-only). Net requests are in `net`.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -12,9 +12,11 @@ use serde_json::Value;
 
 use crate::net::{Held, NetRequest, NetResult, NET_IDLE, NET_VERSION, PENDING_KEY};
 use crate::proto::{
-    valid_quarantine_id, valid_scan_path, valid_sha256, valid_signature, valid_unit_name, Action,
-    ActionKind, ActionResult, Area, AreaState, Change, ErrorCode, Hello, Item, Message, Mode,
-    NetDetail, PendingReview, ProtocolError, Request, ScanWhat, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
+    valid_bus_name, valid_entry_name, valid_profile_name, valid_quarantine_id, valid_scan_path,
+    valid_sha256, valid_signature, valid_unit_name, Action, ActionKind, ActionResult, AppimageItem,
+    Area, AreaState, CandidateItem, Change, ErrorCode, FoundFolder, Hello, Item, Message, Mode,
+    NetDetail, PathMode, PendingReview, PortalKey, ProfileBusPolicy, ProfileItem, ProfileKey,
+    ProtocolError, Request, ScanWhat, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
 };
 
 /// What an area reads as when the service speaks a protocol older than the area (a development
@@ -22,10 +24,11 @@ use crate::proto::{
 pub const NEEDS_NEWER: &str = "needs Calisto 0.4";
 
 /// The newest protocol version this client speaks.
-const MAX_VERSION: u32 = 7;
+const MAX_VERSION: u32 = 9;
 const MAX_DESTINATION_KEYS: usize = 64;
 const MAX_APP_KEY: usize = 1024;
 const MAX_REASON: usize = 256;
+const MAX_PIN_TEXT: usize = 512;
 use crate::socket::{CalistoConfig, ConnectError, Read, Wire, WireError};
 
 /// How the service is reachable and what it lets this client do.
@@ -131,22 +134,61 @@ pub trait Source: Send + Sync {
     /// Makes `destinations` follow one application (a `connections` key); `None` stops it. A new
     /// key replaces the old one. The default does nothing, for sources without such a feed.
     fn focus_destinations(&self, _app: Option<&str>) {}
+    /// The folders an application of that name keeps (protocol 8); changes nothing. `name` is a
+    /// profile's or a candidate's.
+    ///
+    /// # Errors
+    /// [`CallError`] when the service gave no answer.
+    fn profile_find(&self, _name: &str) -> Result<Vec<FoundFolder>, CallError> {
+        Err(CallError::Invalid("this source has no profiles"))
+    }
+    /// The isolated profiles, sorted by name; empty while the area is not ready.
+    fn profiles(&self) -> Vec<ProfileItem> {
+        ready_items(self.area(Area::Profiles), |item| match item {
+            Item::Profile(profile) => Some(profile),
+            _ => None,
+        })
+    }
+    /// The system entries without a profile; empty while the area is not ready.
+    fn profile_candidates(&self) -> Vec<CandidateItem> {
+        ready_items(self.area(Area::ProfileCandidates), |item| match item {
+            Item::Candidate(candidate) => Some(candidate),
+            _ => None,
+        })
+    }
+    /// The installed `AppImage`s; empty while the area is not ready.
+    fn appimages(&self) -> Vec<AppimageItem> {
+        ready_items(self.area(Area::Appimages), |item| match item {
+            Item::Appimage(appimage) => Some(*appimage),
+            _ => None,
+        })
+    }
+    /// Whether the panic flag is set, as `overview.profiles` says it; `None` when unknown.
+    fn panic_on(&self) -> Option<bool> {
+        self.area(Area::Overview)
+            .items
+            .into_iter()
+            .find_map(|item| match item {
+                Item::Overview(overview) => overview.profiles.map(|p| p.panic),
+                _ => None,
+            })
+    }
     /// The AUR reviews that wait for the person, sorted by package base. Empty while the area is
     /// not ready: a service older than protocol 4, an area that cannot be read, or no review.
     /// Read [`Source::area`] with [`Area::AurPending`] to tell those apart.
     fn pending_reviews(&self) -> Vec<PendingReview> {
-        let view = self.area(Area::AurPending);
-        if view.state != AreaState::Ready {
-            return Vec::new();
-        }
-        view.items
-            .into_iter()
-            .filter_map(|item| match item {
-                Item::AurPending(review) => Some(review),
-                _ => None,
-            })
-            .collect()
+        ready_items(self.area(Area::AurPending), |item| match item {
+            Item::AurPending(review) => Some(review),
+            _ => None,
+        })
     }
+}
+
+fn ready_items<T>(view: AreaView, pick: fn(Item) -> Option<T>) -> Vec<T> {
+    if view.state != AreaState::Ready {
+        return Vec::new();
+    }
+    view.items.into_iter().filter_map(pick).collect()
 }
 
 /// The bounds `act` puts on a batch, shared with the fake.
@@ -185,6 +227,8 @@ pub(crate) fn check_actions(actions: &[Action]) -> Result<(), CallError> {
             }
         }
         check_antivirus(action)?;
+        check_profile(action)?;
+        check_appimage(action)?;
     }
     Ok(())
 }
@@ -209,6 +253,76 @@ fn check_antivirus(action: &Action) -> Result<(), CallError> {
             if !valid_scan_path(path) =>
         {
             Err(BAD_PATH)
+        }
+        _ => Ok(()),
+    }
+}
+
+const BAD_NAME: CallError = CallError::Invalid("a name is [a-z0-9][a-z0-9-]{0,62}");
+
+/// The bounds of PROTOCOL-V8, checked before anything is sent.
+fn check_profile(action: &Action) -> Result<(), CallError> {
+    if action
+        .profile_name()
+        .is_some_and(|name| !valid_profile_name(name))
+    {
+        return Err(BAD_NAME);
+    }
+    match action {
+        Action::ProfileCreate { entry } if !valid_entry_name(entry) => {
+            Err(CallError::Invalid("not a desktop entry file name"))
+        }
+        Action::ProfileSet {
+            key: ProfileKey::Other(_),
+            ..
+        }
+        | Action::ProfilePath {
+            mode: Some(PathMode::Other(_)),
+            ..
+        }
+        | Action::ProfilePortal {
+            portal: PortalKey::Other(_),
+            ..
+        }
+        | Action::ProfileBus {
+            policy: Some(ProfileBusPolicy::Other(_)),
+            ..
+        } => Err(CallError::Invalid("a word the protocol does not have")),
+        Action::ProfilePath { path, .. } if !valid_scan_path(path) => Err(BAD_PATH),
+        Action::ProfileBus { bus_name, .. } if !valid_bus_name(bus_name) => {
+            Err(CallError::Invalid("a bus name is 1 to 255 bytes"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The bounds of PROTOCOL-V9, checked before anything is sent.
+fn check_appimage(action: &Action) -> Result<(), CallError> {
+    if action
+        .appimage_name()
+        .is_some_and(|name| !valid_profile_name(name))
+    {
+        return Err(BAD_NAME);
+    }
+    match action {
+        Action::AppimageInstall { path, .. }
+            if !valid_scan_path(path) || !path.starts_with('/') =>
+        {
+            Err(CallError::Invalid("an AppImage path is absolute"))
+        }
+        Action::AppimageInstall { sha256, .. } if !valid_sha256(sha256) => {
+            Err(CallError::Invalid("not a SHA-256 in lowercase hex"))
+        }
+        Action::AppimageKeyAccept {
+            fingerprint, typed, ..
+        } if fingerprint
+            .as_ref()
+            .is_some_and(|f| f.is_empty() || f.len() > MAX_PIN_TEXT)
+            || typed.len() > MAX_PIN_TEXT =>
+        {
+            Err(CallError::Invalid(
+                "fingerprint or typed name is empty or too long",
+            ))
         }
         _ => Ok(()),
     }
@@ -240,27 +354,15 @@ fn needs_version(request: &Request) -> u32 {
         | Request::NetKeep { .. }
         | Request::NetRevert { .. }
         | Request::NetResume => NET_VERSION,
-        Request::Act { actions, .. } if actions.iter().any(Action::is_antivirus) => 7,
-        Request::Act { actions, .. } if actions.iter().any(|a| a.unit().is_some()) => 5,
-        Request::Act { actions, .. }
-            if actions
-                .iter()
-                .any(|a| matches!(a, Action::AurApprove { .. } | Action::AurReject { .. })) =>
-        {
-            4
-        }
-        Request::Act { actions, .. }
-            if actions.iter().any(|a| {
-                matches!(
-                    a,
-                    Action::ConnectionNotify { .. } | Action::DestinationAck { .. }
-                )
-            }) =>
-        {
-            3
-        }
-        Request::Act { .. } | Request::Undo { .. } => 2,
-        _ => 1,
+        Request::ProfileFind { .. } => 8,
+        Request::AppimageInspect { .. } | Request::AppimageCheck { .. } => 9,
+        Request::Act { actions, .. } => actions
+            .iter()
+            .map(|action| action.kind().min_version())
+            .max()
+            .unwrap_or(2),
+        Request::Undo { .. } => 2,
+        Request::Hello | Request::Get { .. } | Request::Subscribe { .. } => 1,
     }
 }
 
@@ -284,9 +386,23 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// A real `act` or an `undo` can wait on the user's password prompt (5 min) plus the work itself.
 const AUTH_CALL_TIMEOUT: Duration = Duration::from_secs(330);
 
+/// Accepting a key runs `gpg`, extracts the image and scans it (Calisto allows each step 600 s
+/// and holds its socket 960 s), all before the answer: waiting a little longer than the service
+/// lets it end first.
+const KEY_ACCEPT_TIMEOUT: Duration = Duration::from_secs(990);
+
 /// How long a call may wait for its result.
 pub(crate) fn call_timeout(request: &Request) -> Duration {
     match request {
+        Request::Act {
+            dry_run: false,
+            actions,
+        } if actions
+            .iter()
+            .any(|a| matches!(a, Action::AppimageKeyAccept { .. })) =>
+        {
+            KEY_ACCEPT_TIMEOUT
+        }
         Request::Act { dry_run: false, .. }
         | Request::Undo { .. }
         | Request::NetRuleAdd { .. }
@@ -605,6 +721,23 @@ impl Client {
         self.result(&Request::ScanStop)
     }
 
+    /// One blocking `profile_find` call on its own connection (protocol 8).
+    ///
+    /// # Errors
+    /// [`CallError`] when no answer came back.
+    pub fn profile_find(&self, name: &str) -> Result<Vec<FoundFolder>, CallError> {
+        if !valid_profile_name(name) {
+            return Err(BAD_NAME);
+        }
+        let request = Request::ProfileFind {
+            name: name.to_owned(),
+        };
+        match self.call(&request)?.0 {
+            Message::FoundFolders { folders } => Ok(folders),
+            _ => Err(CallError::Unexpected),
+        }
+    }
+
     fn result(&self, request: &Request) -> Result<ActionResult, CallError> {
         match self.call(request)?.0 {
             Message::Result(result) => Ok(result),
@@ -612,7 +745,7 @@ impl Client {
         }
     }
 
-    /// Tries the version the subscriptions negotiated (7 before the first hello), then lower ones
+    /// Tries the version the subscriptions negotiated (9 before the first hello), then lower ones
     /// the service lists. A rejected version means the service did nothing, so going lower is
     /// not a resend; an action is never sent twice at the same version.
     /// Returns the answer with the connection and version that carried it.
@@ -723,6 +856,9 @@ impl Source for Client {
     }
     fn scan_stop(&self) -> Result<ActionResult, CallError> {
         Client::scan_stop(self)
+    }
+    fn profile_find(&self, name: &str) -> Result<Vec<FoundFolder>, CallError> {
+        Client::profile_find(self, name)
     }
     fn focus_destinations(&self, app: Option<&str>) {
         Client::focus_destinations(self, app);
@@ -931,7 +1067,7 @@ impl Worker {
         }
     }
 
-    /// The newest version both sides speak: 7, then what the service lists below it.
+    /// The newest version both sides speak: 9, then what the service lists below it.
     fn negotiate(&self) -> Result<(u32, Hello), Fail> {
         let mut version = MAX_VERSION;
         loop {

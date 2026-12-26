@@ -7,10 +7,10 @@ use std::{
 
 use calisto_client::{
     Action, ActionKind, ActionResult, Area, AreaState, AreaView, CallError, ConnectionItem,
-    DestinationItem, FakeSource, Link, NetDetail, RuleDest, Source, NEEDS_NEWER,
+    DestinationItem, FakeSource, Link, NetDetail, NetRequest, RuleDest, Source, NEEDS_NEWER,
 };
 use celestina_app::{
-    controls::testing::{laid_out, texts},
+    controls::testing::{label_in, laid_out, texts},
     ControlSurface, SurfaceLook, UiEvent, View,
 };
 use celestina_paint::Theme;
@@ -21,7 +21,7 @@ use super::{
     list::{self, UNRESOLVED},
     network,
     states::{self, Stand},
-    Connections, Outcome,
+    Connections, Outcome, ShowRule,
 };
 use crate::{
     app::{Barita, Section},
@@ -858,10 +858,11 @@ fn without_permission_nothing_can_be_blocked_and_the_card_says_why() {
 }
 
 #[test]
-fn a_blocked_destination_shows_its_mark_and_can_be_unblocked() {
+fn a_blocked_destination_shows_its_mark() {
     let (env, _) = blocks_env();
     let mut c = Connections::new();
-    let found = open(&mut c, &env, FLOORP, WIDE);
+    // Wide enough for the whole second line beside the day's rejections.
+    let found = open(&mut c, &env, FLOORP, (1280.0, 800.0));
     let ads = dest_named(&env, FLOORP, "ads.example.net");
     let other = dest_named(&env, FLOORP, "www.example.com");
     let shown = texts_of(&found);
@@ -871,14 +872,10 @@ fn a_blocked_destination_shows_its_mark_and_can_be_unblocked() {
     assert!(find(&found, network::block_key(&ads)).is_none());
     assert_eq!(enabled(&found, network::block_key(&other)), Some(true));
 
-    let handled = c.handle(&click(network::unblock_key(&ads)), &env, None);
-
-    assert_eq!(
-        handled.ask,
-        Some(Ask::Remove {
-            id: "n1".to_owned()
-        })
-    );
+    // The preview's rule covers the subdomains too: the row leads to it.
+    assert!(find(&found, network::unblock_key(&ads)).is_none());
+    assert!(has(&shown, &words::covered_by("ads.example.net")));
+    assert_eq!(enabled(&found, network::see_rule_key(&ads)), Some(true));
 }
 
 #[test]
@@ -890,6 +887,7 @@ fn a_cut_application_marks_its_rows_and_the_list_without_row_buttons() {
     assert!(has(&texts_of(&found), words::CHIP_CUT));
     assert!(has(&texts_of(&found), words::CHIP_BLOCKED));
     assert!(find(&found, network::block_key(row)).is_none());
+    assert!(find(&found, network::see_rule_key(row)).is_none());
     let handled = c.handle(&click(network::uncut_key()), &env, None);
     assert_eq!(
         handled.ask,
@@ -957,4 +955,91 @@ fn cancelling_closes_the_dialog_and_gives_the_focus_back() {
     assert_eq!(handled.focus, Some(network::cut_key()));
     assert!(handled.ask.is_none());
     assert!(c.modal_dialog().is_none());
+}
+
+/// Blocks `name` for `app` and, unless `pending`, keeps it; the rule's id.
+fn block_name(fake: &FakeSource, app: &str, name: &str, subdomains: bool, pending: bool) -> String {
+    let added = fake.net(&NetRequest::Add {
+        app: app.to_owned(),
+        dest: Some(RuleDest::Name {
+            name: name.to_owned(),
+            subdomains,
+        }),
+    });
+    let Ok(added) = added else {
+        unreachable!("the fake takes the rule: {added:?}");
+    };
+    if !pending {
+        let change = added.change.unwrap_or_default();
+        assert!(fake.net(&NetRequest::Keep { change }).is_ok());
+    }
+    added.rule.unwrap_or_default()
+}
+
+#[test]
+fn a_row_under_a_rule_with_subdomains_says_the_rule_and_leads_to_it() {
+    for (domain, pending) in [
+        ("example.com", false),
+        ("www.example.com", false),
+        ("example.com", true),
+    ] {
+        let (env, fake) = blocks_env();
+        let id = block_name(&fake, FLOORP, domain, true, pending);
+        let mut c = Connections::new();
+        let found = open(&mut c, &env, FLOORP, NARROW);
+        let row = dest_named(&env, FLOORP, "www.example.com");
+        let shown = texts_of(&found);
+        assert!(has(&shown, &words::covered_by(domain)), "{shown:#?}");
+        assert_eq!(has(&shown, words::CHIP_PENDING), pending, "{domain}");
+        assert!(find(&found, network::unblock_key(&row)).is_none());
+        assert_eq!(enabled(&found, network::see_rule_key(&row)), Some(true));
+        assert_eq!(
+            label_in(&found, network::see_rule_key(&row)),
+            Some(words::see_rule(domain))
+        );
+        let before = fake.area(Area::NetRules).items.len();
+
+        let handled = c.handle(&click(network::see_rule_key(&row)), &env, None);
+
+        assert!(handled.ask.is_none() && handled.job.is_none());
+        assert_eq!(handled.show_rule, Some(ShowRule(Some(id))));
+        assert_eq!(fake.area(Area::NetRules).items.len(), before);
+    }
+}
+
+#[test]
+fn a_row_under_its_exact_rule_keeps_the_undo() {
+    let (env, fake) = blocks_env();
+    let id = block_name(&fake, FLOORP, "www.example.com", false, false);
+    let mut c = Connections::new();
+    let found = open(&mut c, &env, FLOORP, WIDE);
+    let row = dest_named(&env, FLOORP, "www.example.com");
+    assert!(find(&found, network::see_rule_key(&row)).is_none());
+    assert_eq!(enabled(&found, network::unblock_key(&row)), Some(true));
+    assert!(!has(
+        &texts_of(&found),
+        &words::covered_by("www.example.com")
+    ));
+    let handled = c.handle(&click(network::unblock_key(&row)), &env, None);
+    assert_eq!(handled.ask, Some(Ask::Remove { id }));
+}
+
+#[test]
+fn a_rule_removed_before_the_press_leads_to_bloqueos_without_highlight() {
+    let (env, fake) = blocks_env();
+    let id = block_name(&fake, FLOORP, "example.com", true, false);
+    let mut c = Connections::new();
+    let _ = open(&mut c, &env, FLOORP, WIDE);
+    let row = dest_named(&env, FLOORP, "www.example.com");
+    assert!(fake.net(&NetRequest::Remove { id }).is_ok());
+
+    let handled = c.handle(&click(network::see_rule_key(&row)), &env, None);
+
+    let Some(show) = handled.show_rule else {
+        unreachable!("the press leads to Bloqueos");
+    };
+    let mut app = Barita::new(env.clone());
+    app.select(Section::Connections);
+    assert_eq!(app.go_to_rule(&show), None);
+    assert_eq!(app.section(), Section::Blocks);
 }

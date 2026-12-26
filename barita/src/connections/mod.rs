@@ -90,6 +90,10 @@ pub enum Outcome {
     Quiet,
 }
 
+/// A row asks for Bloqueos, on the rule with this id when the row still had one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShowRule(pub Option<String>);
+
 /// What an event did.
 pub struct Handled {
     pub taken: bool,
@@ -99,6 +103,7 @@ pub struct Handled {
     /// An application whose desktop entry a worker must read.
     pub look: Option<String>,
     pub focus: Option<Key>,
+    pub show_rule: Option<ShowRule>,
 }
 
 impl Handled {
@@ -108,6 +113,7 @@ impl Handled {
         ask: None,
         look: None,
         focus: None,
+        show_rule: None,
     };
     const IGNORED: Handled = Handled {
         taken: false,
@@ -115,6 +121,7 @@ impl Handled {
         ask: None,
         look: None,
         focus: None,
+        show_rule: None,
     };
 }
 
@@ -386,10 +393,20 @@ impl Connections {
             let confirm = Confirm::whole(&item.key, &list::name_of(item), key);
             return Some(self.confirm(confirm));
         }
+        let destinations = destinations_of(env, &item.key);
+        // Before the cut: a press on a row drawn a moment ago still leads to Bloqueos.
+        if let Some(d) = destinations
+            .iter()
+            .find(|d| network::see_rule_key(d) == key)
+        {
+            return Some(Handled {
+                show_rule: Some(ShowRule(d.blocked.clone())),
+                ..Handled::TAKEN
+            });
+        }
         if item.cut.is_some() {
             return None;
         }
-        let destinations = destinations_of(env, &item.key);
         if let Some(id) = destinations
             .iter()
             .find(|d| network::unblock_key(d) == key)
@@ -475,14 +492,15 @@ impl Connections {
         true
     }
 
-    /// A click, a key or a field change reached the page; true when it was the page's.
+    /// A click, a key or a field change reached the page: whether it was the page's, and the
+    /// rule to show in Bloqueos.
     pub fn event(
         &mut self,
         ev: &UiEvent,
         env: &Env,
         blocks: &mut Blocks,
         cx: &mut AppCx<'_>,
-    ) -> bool {
+    ) -> (bool, Option<ShowRule>) {
         let search = match ev {
             UiEvent::FieldChanged(id) if *id == detail::SEARCH => {
                 cx.field_text(detail::SEARCH).map(str::to_owned)
@@ -518,7 +536,7 @@ impl Connections {
         if let Some(key) = handled.focus {
             cx.focus(key);
         }
-        handled.taken
+        (handled.taken, handled.show_rule)
     }
 
     /// What a worker's answer means: it keeps the undo and says what happened.

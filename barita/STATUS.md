@@ -1,10 +1,8 @@
 # Barita status
 
 - **Updated:** 2026-12-26
-- **Implementation:** `BAR-1` to `BAR-4` landed (`BAR-4` `c1c5eb60`).
-  `BAR-5` (network blocks: the card, row buttons, the 60-second bar, the
-  Bloqueos page) on `unit/suite/BAR-5`, not landed; it needs Calisto 0.7,
-  on Calisto's `main`.
-- **Seen on screen:** nothing of the network blocks.
-- **Author validation:** see [VALIDATION.md](VALIDATION.md); VAL-BAR-18 to
-  VAL-BAR-21 pending.
+- **Implementation:** `BAR-1` to `BAR-5` landed (`BAR-5` `323a6211`). `BAR-6` (Calisto's isolation
+  profiles and AppImages, and the way from a blocked row to its wider rule) on `unit/suite/BAR-6`, not
+  landed; it needs Calisto 0.10.3.
+- **Seen on screen:** the network blocks of `BAR-5` (the author, 2026-12-26). Nothing of `BAR-6`.
+- **Author validation:** see [VALIDATION.md](VALIDATION.md).

@@ -1,5 +1,5 @@
-//! The single-instance hand-off: a second launch raises the running window and exits; and the way to
-//! raise Hematita from the Inicio page.
+//! The single-instance hand-off: a second launch raises the running window and exits; and the ways to
+//! raise Hematita from the Inicio page and Malaquita from an AppImage's profile.
 
 use std::{
     path::{Path, PathBuf},
@@ -11,7 +11,7 @@ use celestina_app::activation::{self, Handoff};
 use celestina_core::activation::{self as bus, ActivationName, Owner};
 
 use crate::{
-    args::{valid_key, valid_pkgbase, Open},
+    args::{profile_of, valid_key, valid_pkgbase, Open},
     message::{Message, Section},
 };
 
@@ -56,6 +56,7 @@ fn open(paths: Vec<PathBuf>) -> Message {
 pub fn path_of(target: &Open) -> PathBuf {
     match target {
         Open::App(key) => app_path(key),
+        Open::Profile(name) => app_path(&format!("calisto:{name}")),
         Open::Page(section) => Path::new(PAGE_PREFIX).join(section.slug()),
         Open::Pkg(base) => pkg_path(base),
         Open::Quarantine => PathBuf::from(QUARANTINE_PATH),
@@ -68,7 +69,10 @@ pub fn open_of(path: &Path) -> Option<Open> {
         return Some(Open::Quarantine);
     }
     if let Some(key) = app_of(path) {
-        return Some(Open::App(key));
+        return Some(match profile_of(&key) {
+            Some(name) => Open::Profile(name.to_owned()),
+            None => Open::App(key),
+        });
     }
     if let Some(word) = single(path, PAGE_PREFIX) {
         return Section::from_name(word.to_str()?).map(Open::Page);
@@ -155,6 +159,23 @@ pub fn open_hematita() -> Result<(), String> {
     }
 }
 
+/// Starts Malaquita on its installed page; a running one takes the launch.
+///
+/// # Errors
+///
+/// Malaquita could not start; the text is for a notice's log line.
+pub fn open_malaquita() -> Result<(), String> {
+    let mut child = Command::new("malaquita")
+        .args(["--page", "instalados"])
+        .spawn()
+        .map_err(|error| format!("malaquita: {error}"))?;
+    // Waited for on a thread, so no zombie is left per click.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +228,13 @@ mod tests {
             open(vec![path_of(&Open::Quarantine)]),
             Message::Open(Open::Quarantine)
         ));
+    }
+
+    #[test]
+    fn a_profile_goes_through_the_hand_off_by_name_or_id() {
+        let target = Open::Profile("mpv".to_owned());
+        assert_eq!(open_of(&path_of(&target)), Some(target.clone()));
+        assert_eq!(open_of(&app_path("org.calisto.run.mpv")), Some(target));
     }
 
     #[test]

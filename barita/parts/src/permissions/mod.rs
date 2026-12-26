@@ -6,17 +6,27 @@ mod dialogs;
 mod editor;
 mod leftover;
 mod list;
+pub mod profile;
+pub mod profile_appimage;
+pub mod profile_dialogs;
+mod profile_page;
 mod screencast;
 mod vocabulary;
 
+#[cfg(test)]
+mod profile_appimage_tests;
+#[cfg(test)]
+mod profile_review_tests;
+#[cfg(test)]
+mod profile_tests;
 #[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
 
 use calisto_client::{
-    Action, ActionKind, ActionResult, FlatpakItem, Link, PermissionItem, ResultStatus, Source,
-    Warning,
+    Action, ActionKind, ActionResult, CandidateItem, Effect, FlatpakItem, Link, PermissionItem,
+    ProfileItem, Reason, ResultStatus, Source, Warning,
 };
 use celestina_app::{
     controls::{icon_button, Label},
@@ -27,15 +37,17 @@ use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key};
 
 use crate::{
-    copy,
+    copy, copy_profiles,
     message::{Message, Section},
     source::{Acted, Env},
-    widgets::{blank, column_width, hint, note_height, page_area, Scroller},
+    widgets::{blank, column_width, hint, note_height, page_area, tilde, visible, Scroller},
 };
 
 pub use dialogs::Dialog;
 pub use list::tile;
 use list::Target;
+pub use profile_page::FindJob;
+use profile_page::Isolate;
 
 /// `UiEvent::NoticeAction` id of «Deshacer» on this page's notices.
 pub const UNDO: u32 = 2;
@@ -66,6 +78,8 @@ enum Run {
     Try(Vec<Action>),
     /// The real `act` the person already agreed to.
     Act(Vec<Action>),
+    /// A dry run alone: what a new profile would write, for the box that asks.
+    Plan(Vec<Action>),
     Undo(String),
 }
 
@@ -83,6 +97,7 @@ impl Job {
         let result = match self.run {
             Run::Try(actions) => try_then_act(source.as_ref(), &actions),
             Run::Act(actions) => source.act(&actions, false),
+            Run::Plan(actions) => source.act(&actions, true),
             Run::Undo(id) => source.undo(&id),
         };
         Acted {
@@ -111,6 +126,7 @@ fn try_then_act(
 struct Inflight {
     tag: u64,
     change: Option<Change>,
+    plan: Option<Box<CandidateItem>>,
 }
 
 /// What the page tells the window after a call.
@@ -152,6 +168,9 @@ enum Page {
     Screencast {
         sessions: Vec<PermissionItem>,
     },
+    Profile(Box<ProfileItem>),
+    /// The profile the person just removed.
+    Removed(String),
 }
 
 /// The page's state: its search, the selection, the dialog it has open and the call it waits for.
@@ -166,6 +185,7 @@ pub struct Permissions {
     inflight: Option<Inflight>,
     undo_id: Option<String>,
     next_tag: u64,
+    iso: Isolate,
 }
 
 /// Whether Calisto takes changes.
@@ -178,6 +198,15 @@ fn page_of(env: &Env, target: &Target) -> Option<Page> {
     let items = list::items(env);
     let portal = list::portal(env);
     match target {
+        Target::Profile(name) => env
+            .source
+            .profiles()
+            .into_iter()
+            .find(|item| item.key == *name)
+            .map(|item| {
+                let item = profile::named(item, &env.source.appimages());
+                Page::Profile(Box::new(item))
+            }),
         Target::Screencast => Some(Page::Screencast {
             sessions: list::sessions(&portal).into_iter().cloned().collect(),
         }),
@@ -221,19 +250,54 @@ fn page_of(env: &Env, target: &Target) -> Option<Page> {
     }
 }
 
+/// The dialog of a change Calisto did not make; `own` says it better than the client's words.
+fn refusal(status: &ResultStatus, reason: Option<&Reason>, own: Option<String>) -> Dialog {
+    let detail = match reason {
+        Some(reason) => format!("{}: {}", status.as_str(), reason.as_str()),
+        None => status.as_str().to_owned(),
+    };
+    let text = own.unwrap_or_else(|| calisto_client::copy::reason(status, reason).to_owned());
+    dialogs::failed(text, Some(detail))
+}
+
+/// A profile's removal stopped by a launcher file someone else wrote over: which one.
+fn edited_by_hand(change: Option<&Change>, result: &ActionResult) -> Option<String> {
+    let removing = matches!(change?.actions.first(), Some(Action::ProfileRemove { .. }));
+    if !removing || result.reason != Some(Reason::ChangedSince) {
+        return None;
+    }
+    result.effects.iter().find_map(|effect| match effect {
+        Effect::DesktopEntry { path, .. } => Some(copy_profiles::changed_file(&tilde(path))),
+        _ => None,
+    })
+}
+
 impl Permissions {
     pub fn new() -> Permissions {
         Permissions::default()
     }
 
-    /// The top bar's line after the title.
-    pub fn status(env: &Env) -> Option<String> {
+    /// The top bar's line after the title: the profiles' while one is shown.
+    pub fn status(&self, env: &Env) -> Option<String> {
+        if let Some(Target::Profile(_)) = self.current(env) {
+            return Some(profile_page::status(env));
+        }
         Some(list::status(env))
     }
 
     /// The target the editor shows: the person's pick while it exists, else the list's first.
     fn current(&self, env: &Env) -> Option<Target> {
         let all = list::entries(env, "");
+        if let (Some(Target::Profile(name)), Some((gone, _))) = (&self.selected, &self.iso.removed)
+        {
+            if name == gone
+                && !all
+                    .iter()
+                    .any(|e| e.target == Target::Profile(name.clone()))
+            {
+                return self.selected.clone();
+            }
+        }
         self.selected
             .clone()
             .filter(|target| all.iter().any(|e| e.target == *target))
@@ -256,6 +320,7 @@ impl Permissions {
         self.inflight = Some(Inflight {
             tag: self.next_tag,
             change: Some(change),
+            plan: None,
         });
         Job {
             source: Arc::clone(&env.source),
@@ -268,11 +333,29 @@ impl Permissions {
         }
     }
 
+    fn start_plan(&mut self, env: &Env, candidate: Box<CandidateItem>) -> Job {
+        self.next_tag += 1;
+        let actions = vec![Action::ProfileCreate {
+            entry: candidate.entry.clone(),
+        }];
+        self.inflight = Some(Inflight {
+            tag: self.next_tag,
+            change: None,
+            plan: Some(candidate),
+        });
+        Job {
+            source: Arc::clone(&env.source),
+            tag: self.next_tag,
+            run: Run::Plan(actions),
+        }
+    }
+
     fn start_undo(&mut self, env: &Env, id: String) -> Job {
         self.next_tag += 1;
         self.inflight = Some(Inflight {
             tag: self.next_tag,
             change: None,
+            plan: None,
         });
         Job {
             source: Arc::clone(&env.source),
@@ -291,16 +374,25 @@ impl Permissions {
             taken: true,
             job: None,
         };
+        if self.iso.modal.is_some() && !matches!(ev, UiEvent::NoticeAction(_)) {
+            return self.iso_event(ev, env, search);
+        }
         if let UiEvent::Click(key) | UiEvent::Activate(key) = ev {
             if self.dialog.is_some() {
                 return self.answer(*key, env).unwrap_or(none);
             }
         }
+        if let Some(handled) = self.iso_field(ev, search) {
+            return handled;
+        }
         match ev {
             UiEvent::NoticeAction(id) if *id == UNDO => {
                 // Nothing starts under a dialog or beside a call in flight, and
                 // the undo waits for the next click then.
-                let free = self.inflight.is_none() && self.dialog.is_none() && can_change(env);
+                let free = self.inflight.is_none()
+                    && self.dialog.is_none()
+                    && self.iso.modal.is_none()
+                    && env.source.link() == Link::Ready;
                 let job = if free {
                     self.undo_id
                         .take()
@@ -319,6 +411,7 @@ impl Permissions {
             UiEvent::Scroll(key, _, _) => {
                 let entries = list::entries(env, &self.query);
                 let in_list = *key == wheel_key(list::list_key())
+                    || *key == list::add_key()
                     || entries.iter().any(|e| list::row_key(&e.target) == *key);
                 let used = if in_list {
                     self.list_scroll.event(ev)
@@ -330,22 +423,30 @@ impl Permissions {
                     job: None,
                 }
             }
-            UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(*key, env),
+            UiEvent::Click(key) => self.pressed(*key, false, env),
+            UiEvent::Activate(key) => self.pressed(*key, true, env),
             _ => none,
         }
     }
 
     /// A click or activation when no dialog is open.
-    fn pressed(&mut self, key: Key, env: &Env) -> Handled {
+    fn pressed(&mut self, key: Key, activated: bool, env: &Env) -> Handled {
         let none = Handled {
             taken: false,
             job: None,
         };
+        if key == list::add_key() {
+            return Handled {
+                taken: self.add_pressed(env),
+                job: None,
+            };
+        }
         let entries = list::entries(env, &self.query);
         if let Some(entry) = entries.iter().find(|e| list::row_key(&e.target) == key) {
             self.selected = Some(entry.target.clone());
             self.pane = Pane::Editor;
             self.editor_scroll = Scroller::default();
+            self.iso.reset_fields();
             return Handled {
                 taken: true,
                 job: None,
@@ -362,6 +463,9 @@ impl Permissions {
         let Some(page) = self.current(env).and_then(|t| page_of(env, &t)) else {
             return none;
         };
+        if let Page::Profile(item) = &page {
+            return self.profile_pressed(key, activated, env, item);
+        }
         if !enabled {
             return none;
         }
@@ -426,6 +530,7 @@ impl Permissions {
                 }
                 change = screencast::change_for(key, &refs);
             }
+            Page::Profile(_) | Page::Removed(_) => {}
         }
         match change {
             Some(change) => Handled {
@@ -463,16 +568,24 @@ impl Permissions {
     /// A click, a key or a field change reached the page; true when it was the page's.
     pub fn event(&mut self, ev: &UiEvent, env: &Env, cx: &mut AppCx<'_>) -> bool {
         let search = match ev {
-            UiEvent::FieldChanged(id) if *id == list::SEARCH => {
-                cx.field_text(list::SEARCH).map(str::to_owned)
-            }
+            UiEvent::FieldChanged(id) => cx.field_text(*id).map(str::to_owned),
             _ => None,
         };
+        if matches!(ev, UiEvent::Click(_) | UiEvent::Activate(_)) && self.iso.modal.is_none() {
+            self.iso.read_fields(cx);
+        }
         let handled = self.handle(ev, env, search.as_deref());
+        self.iso.apply(cx);
+        // The dialog's button goes while Calisto checks: focus stays in the dialog, on Cancel.
+        if matches!(self.iso.modal, Some(profile_dialogs::Modal::Checking(_))) {
+            cx.focus(dialogs::cancel_key());
+        }
+        self.spawn_find(env);
         if let Some(job) = handled.job {
             let started = env.workers.spawn(move || job.run(), Message::Acted);
             if !matches!(started, Ok(true)) {
                 self.inflight = None;
+                self.stop_checking();
                 cx.show_notice(Notice {
                     icon: "circle-alert",
                     text: calisto_client::copy::call_error(&calisto_client::CallError::Dropped),
@@ -488,6 +601,10 @@ impl Permissions {
         let Some(inflight) = self.inflight.take_if(|call| call.tag == acted.tag) else {
             return Outcome::Quiet;
         };
+        if let Some(candidate) = inflight.plan {
+            self.planned(*candidate, acted.result);
+            return Outcome::Quiet;
+        }
         let undo = inflight.change.is_none();
         let result = match acted.result {
             Ok(result) => result,
@@ -506,27 +623,30 @@ impl Permissions {
                 }
                 Outcome::Quiet
             }
-            ResultStatus::Applied => {
+            // A rollback, and its undo, are long jobs Calisto only accepts.
+            ResultStatus::Applied | ResultStatus::Accepted => {
+                self.settled_profile(inflight.change.as_ref(), &result.effects);
                 let text = match inflight.change {
                     Some(change) => change.done,
                     None => copy::drift::UNDONE.to_owned(),
                 };
                 self.undo_id = if undo { None } else { result.undo_id.clone() };
                 Outcome::Said {
-                    text,
+                    text: visible(&text),
                     undoable: self.undo_id.is_some(),
                 }
             }
             ResultStatus::Already => Outcome::Quiet,
-            status => {
-                let detail = match &result.reason {
-                    Some(reason) => format!("{}: {}", status.as_str(), reason.as_str()),
-                    None => status.as_str().to_owned(),
-                };
-                self.dialog = Some(dialogs::failed(
-                    calisto_client::copy::reason(&status, result.reason.as_ref()).to_owned(),
-                    Some(detail),
-                ));
+            _ => {
+                let own = inflight
+                    .change
+                    .as_ref()
+                    .and_then(|change| change.actions.first())
+                    .and_then(Action::appimage_name)
+                    .zip(result.reason.as_ref())
+                    .and_then(|(name, reason)| copy_profiles::appimage_reason(reason, name))
+                    .or_else(|| edited_by_hand(inflight.change.as_ref(), &result));
+                self.dialog = Some(refusal(&result.status, result.reason.as_ref(), own));
                 Outcome::Quiet
             }
         }
@@ -534,7 +654,14 @@ impl Permissions {
 
     /// A worker that ran a call of this page answered.
     pub fn acted(&mut self, acted: Acted, cx: &mut AppCx<'_>) {
-        if let Outcome::Said { text, undoable } = self.settle(acted) {
+        let checking = matches!(self.iso.modal, Some(profile_dialogs::Modal::Checking(_)));
+        let outcome = self.settle(acted);
+        self.iso.apply(cx);
+        // Cancel, not the agreeing button: a repeated Enter must not agree.
+        if checking && (self.iso.modal.is_some() || self.dialog.is_some()) {
+            cx.focus(dialogs::cancel_key());
+        }
+        if let Outcome::Said { text, undoable } = outcome {
             let notice = Notice {
                 icon: "check",
                 text,
@@ -558,11 +685,13 @@ impl Permissions {
     pub fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.list_scroll.tick(list::list_key(), cx);
         self.editor_scroll.tick(editor::editor_key(), cx);
+        self.tick_iso(cx);
     }
 
     /// The dialog the page shows over the window, if any.
-    pub fn modal(&self, _env: &Env, cx: &ViewCx<'_>) -> Option<View> {
-        self.dialog.as_ref().map(|dialog| dialogs::view(dialog, cx))
+    pub fn modal(&self, env: &Env, cx: &ViewCx<'_>) -> Option<View> {
+        self.iso_view(env, cx)
+            .or_else(|| self.dialog.as_ref().map(|dialog| dialogs::view(dialog, cx)))
     }
 
     /// Escape with a dialog open: true when the page closed it.
@@ -572,7 +701,7 @@ impl Permissions {
 
     /// Closes the dialog; true when there was one.
     fn dismiss(&mut self) -> bool {
-        self.dialog.take().is_some()
+        self.iso.modal.take().is_some() || self.dialog.take().is_some()
     }
 
     /// The page's content, in the room beside the side list.
@@ -589,6 +718,7 @@ impl Permissions {
                     root.child(self.editor_pane(env, current.as_ref(), width, height, true, cx))
                 }
                 Pane::List => root.child(self.list_pane(
+                    env,
                     &entries,
                     current.as_ref(),
                     column_width(width),
@@ -599,12 +729,13 @@ impl Permissions {
         }
         let list_width = list::WIDTH.min(width / 2.0);
         let editor_width = column_width(width - list_width - spacing::SM);
-        root.child(self.list_pane(&entries, current.as_ref(), list_width, height, cx))
+        root.child(self.list_pane(env, &entries, current.as_ref(), list_width, height, cx))
             .child(self.editor_pane(env, current.as_ref(), editor_width, height, false, cx))
     }
 
     fn list_pane(
         &self,
+        env: &Env,
         entries: &[list::Entry],
         selected: Option<&Target>,
         width: f32,
@@ -613,7 +744,14 @@ impl Permissions {
     ) -> View {
         let field_height = celestina_tokens::generated::control::FIELD_HEIGHT;
         let viewport = (height - field_height - spacing::SM).max(0.0);
-        let (rows, total) = list::view_rows(entries, selected, width, cx);
+        let (rows, total) = list::view_rows(
+            entries,
+            selected,
+            &list::isolation(env),
+            !self.query.trim().is_empty(),
+            width,
+            cx,
+        );
         let mut content = view::col(Key::named("barita-perm-list-content"))
             .width(width)
             .gap(spacing::SM);
@@ -653,7 +791,13 @@ impl Permissions {
         cx: &ViewCx<'_>,
     ) -> View {
         let theme = cx.theme;
-        let Some(page) = target.and_then(|t| page_of(env, t)) else {
+        let removed = || match (target, &self.iso.removed) {
+            (Some(Target::Profile(key)), Some((gone, name))) if key == gone => {
+                Some(Page::Removed(name.clone()))
+            }
+            _ => None,
+        };
+        let Some(page) = target.and_then(|t| page_of(env, t)).or_else(removed) else {
             return blank(
                 "barita-perm-pick",
                 "key",
@@ -730,6 +874,27 @@ impl Permissions {
                     cx,
                 );
                 (head, views, total)
+            }
+            Page::Profile(item) => {
+                let writable = self.can_isolate(env) && item.error.is_none();
+                let app = profile_appimage::of(env, &item.key);
+                let pieces = profile::body(item, app.as_ref(), env, writable, width, cx);
+                let total = pieces.iter().map(|(_, h)| h + spacing::SM).sum();
+                let views = pieces.into_iter().map(|(view, _)| view).collect();
+                let head =
+                    profile::header(item, app.as_ref(), back, self.can_isolate(env), width, cx);
+                (head, views, total)
+            }
+            Page::Removed(name) => {
+                return blank(
+                    "barita-iso-removed",
+                    "shield",
+                    copy_profiles::REMOVED_TITLE,
+                    &copy_profiles::removed(&visible(name)),
+                    back.into_iter().collect(),
+                    (width, height),
+                    theme,
+                );
             }
         };
         let mut content = view::col(Key::named("barita-perm-editor-content"))

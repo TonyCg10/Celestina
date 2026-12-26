@@ -1,0 +1,2 @@
+{"name": "mpv", "folders": [{"path": "/home/user/.config/mpv", "why": "name matches the entry name in ~/.config"}, {"path": "/home/user/.cache/mpv", "why": "name matches the entry name in ~/.cache"}]}
+{"name": "zen", "folders": [{"path": "/home/user/.config/zen", "why": "name matches the entry name in ~/.config"}, {"path": "/home/user/.cache/zen", "why": "name matches the entry name in ~/.cache"}]}

@@ -32,8 +32,8 @@ use crate::{
     source::{Acted, Env, Workers},
 };
 
-const WIDE: (f32, f32) = (960.0, 640.0);
-const NARROW: (f32, f32) = (640.0, 420.0);
+pub(super) const WIDE: (f32, f32) = (960.0, 640.0);
+pub(super) const NARROW: (f32, f32) = (640.0, 420.0);
 const BOTTLES: &str = "com.usebottles.bottles";
 const FLATSEAL: &str = "com.github.tchx84.Flatseal";
 const LUTRIS: &str = "net.lutris.Lutris";
@@ -49,7 +49,7 @@ fn all_devices() -> String {
     label("devices", "all")
 }
 
-fn env_of(source: impl Source + 'static) -> Env {
+pub(super) fn env_of(source: impl Source + 'static) -> Env {
     Env {
         source: Arc::new(source),
         workers: Workers::new(),
@@ -57,11 +57,14 @@ fn env_of(source: impl Source + 'static) -> Env {
     }
 }
 
-fn preview() -> Env {
+pub(super) fn preview() -> Env {
     env_of(FakeSource::preview())
 }
 
-fn build(size: (f32, f32), make: impl FnOnce(&celestina_app::ViewCx<'_>) -> View) -> View {
+pub(super) fn build(
+    size: (f32, f32),
+    make: impl FnOnce(&celestina_app::ViewCx<'_>) -> View,
+) -> View {
     let theme = Theme::dark();
     let tree = Tree::new(true, &theme);
     let look = SurfaceLook {
@@ -74,23 +77,23 @@ fn build(size: (f32, f32), make: impl FnOnce(&celestina_app::ViewCx<'_>) -> View
 }
 
 /// The page at `size`, laid out so a layout that cannot be solved fails here.
-fn page(p: &Permissions, env: &Env, size: (f32, f32)) -> View {
+pub(super) fn page(p: &Permissions, env: &Env, size: (f32, f32)) -> View {
     let view = build(size, |cx| p.view(env, cx));
     let _ = laid_out(build(size, |cx| p.view(env, cx)), size);
     view
 }
 
-fn texts_of(view: &View) -> Vec<String> {
+pub(super) fn texts_of(view: &View) -> Vec<String> {
     let mut out = Vec::new();
     texts(view, &mut out);
     out
 }
 
-fn page_texts(p: &Permissions, env: &Env) -> Vec<String> {
+pub(super) fn page_texts(p: &Permissions, env: &Env) -> Vec<String> {
     texts_of(&page(p, env, WIDE))
 }
 
-fn dialog_texts(p: &Permissions, env: &Env) -> Vec<String> {
+pub(super) fn dialog_texts(p: &Permissions, env: &Env) -> Vec<String> {
     let view = build(WIDE, |cx| {
         p.modal(env, cx)
             .unwrap_or_else(|| unreachable!("no dialog"))
@@ -98,15 +101,15 @@ fn dialog_texts(p: &Permissions, env: &Env) -> Vec<String> {
     texts_of(&view)
 }
 
-fn count(found: &[String], text: &str) -> usize {
+pub(super) fn count(found: &[String], text: &str) -> usize {
     found.iter().filter(|t| *t == text).count()
 }
 
-fn has(found: &[String], text: &str) -> bool {
+pub(super) fn has(found: &[String], text: &str) -> bool {
     count(found, text) > 0
 }
 
-fn find(view: &View, key: Key) -> Option<&View> {
+pub(super) fn find(view: &View, key: Key) -> Option<&View> {
     if view.key == key {
         return Some(view);
     }
@@ -114,7 +117,7 @@ fn find(view: &View, key: Key) -> Option<&View> {
 }
 
 /// The keys of the focusable nodes in the order Tab walks them.
-fn focusable(view: &View, out: &mut Vec<Key>) {
+pub(super) fn focusable(view: &View, out: &mut Vec<Key>) {
     if view.focusable {
         out.push(view.key);
     }
@@ -123,12 +126,12 @@ fn focusable(view: &View, out: &mut Vec<Key>) {
     }
 }
 
-fn click(key: Key) -> UiEvent {
+pub(super) fn click(key: Key) -> UiEvent {
     UiEvent::Click(key)
 }
 
 /// An event, its call if it starts one, the worker's answer and what the page makes of it.
-fn drive(p: &mut Permissions, env: &Env, ev: &UiEvent) -> Outcome {
+pub(super) fn drive(p: &mut Permissions, env: &Env, ev: &UiEvent) -> Outcome {
     let handled = p.handle(ev, env, None);
     match handled.job {
         Some(job) => p.settle(job.run()),
@@ -136,7 +139,7 @@ fn drive(p: &mut Permissions, env: &Env, ev: &UiEvent) -> Outcome {
     }
 }
 
-fn select(p: &mut Permissions, env: &Env, target: Target) {
+pub(super) fn select(p: &mut Permissions, env: &Env, target: Target) {
     let handled = p.handle(&click(list::row_key(&target)), env, None);
     assert!(handled.taken, "the row of {target:?} is in the list");
 }
@@ -361,7 +364,7 @@ fn a_permission_taken_away_reads_removed_by_you_and_the_arrow_gives_it_back() {
 fn removing_a_leftover_asks_always_and_its_undo_brings_it_back() {
     let env = preview();
     let mut p = Permissions::new();
-    let status = |env: &Env| Permissions::status(env).unwrap_or_default();
+    let status = |env: &Env| Permissions::new().status(env).unwrap_or_default();
     let broad = broad_apps(&env);
     assert!(
         broad >= 13,
@@ -433,6 +436,7 @@ fn every_reason_maps_to_its_copy_in_a_failure_dialog() {
                 reason: Some(reason.clone()),
                 warnings: Vec::new(),
                 effects: Vec::new(),
+                job: None,
                 protected_by: Vec::new(),
             };
             let acted = Acted {
@@ -474,6 +478,7 @@ fn every_reason_maps_to_its_copy_in_a_failure_dialog() {
             reason: None,
             warnings: Vec::new(),
             effects: Vec::new(),
+            job: None,
             protected_by: Vec::new(),
         };
         let acted = Acted {
@@ -877,7 +882,7 @@ fn the_search_filters_the_list_by_name_or_id() {
 #[test]
 fn the_status_line_counts_broad_applications_and_leftovers() {
     let env = preview();
-    let text = Permissions::status(&env).unwrap_or_default();
+    let text = Permissions::new().status(&env).unwrap_or_default();
     assert_eq!(
         text,
         copy::permissions::broad_apps_status(broad_apps(&env), 7)

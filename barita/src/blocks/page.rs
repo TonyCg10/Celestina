@@ -1,6 +1,8 @@
 //! The page «Bloqueos» (the preview's `rulePage`): the rules by application, what was undone, what
 //! is never blocked, the boards for a calistod that cannot block, and the way to a new rule.
 
+use std::time::Duration;
+
 use calisto_client::{
     Area, AreaState, Link, NetDetail, NetRuleItem, RevertWhy, RevertedItem, RuleDest, RuleState,
     NEEDS_NEWER,
@@ -36,6 +38,10 @@ use crate::{
 
 pub const SEARCH: FieldId = FieldId(0x7007);
 const SEARCH_WIDTH: f32 = 280.0;
+/// How long a rule shown from Conexiones stays highlighted.
+pub const LIT_FOR: Duration = Duration::from_millis(2500);
+/// The ticks that wait for the lit row to be laid out before giving up.
+const SEEK_TICKS: u8 = 4;
 /// The characters of an application's name a row shows.
 const NAME_SHOWN: usize = 48;
 const ROW: &str = "barita-rules-row";
@@ -44,6 +50,15 @@ const SWITCHED_OFF: &str = "is disabled";
 
 pub fn page_key() -> Key {
     Key::named("barita-rules")
+}
+
+fn content_key() -> Key {
+    Key::named("barita-rules-content")
+}
+
+/// The row of rule `id`.
+pub fn row_key(id: &str) -> Key {
+    Key::indexed(ROW, id_of(id).wrapping_mul(16))
 }
 
 pub fn search_key() -> Key {
@@ -240,6 +255,21 @@ pub struct RulesPage {
     never_open: bool,
     scroll: Scroller,
     editor: Option<Editor>,
+    /// The id of the highlighted rule.
+    lit: Option<String>,
+    /// Counts the highlights, so that an old timer does not end a newer one.
+    lights: u64,
+    /// Ticks left to bring the highlighted row into view.
+    seek: u8,
+}
+
+/// A highlight that started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lit {
+    /// What [`RulesPage::unlight`] takes when [`LIT_FOR`] ran out.
+    pub turn: u64,
+    /// The search hid the rule and was cleared: the field must be emptied too.
+    pub search_cleared: bool,
 }
 
 impl RulesPage {
@@ -247,9 +277,46 @@ impl RulesPage {
         RulesPage::default()
     }
 
-    /// The page is left: the editor goes.
+    /// The page is left: the editor and the highlight go.
     pub fn leave(&mut self) {
+        // The search field goes with the page, so its words must too.
+        self.query.clear();
         self.editor = None;
+        self.lit = None;
+        self.seek = 0;
+    }
+
+    /// Highlights rule `id` and asks to bring it into view; nothing for a rule that is gone.
+    pub fn light(&mut self, id: &str, env: &Env) -> Option<Lit> {
+        self.lit = None;
+        self.seek = 0;
+        let has = |groups: Vec<Group>| {
+            groups
+                .iter()
+                .any(|group| group.rules.iter().any(|rule| rule.id == id))
+        };
+        if !has(groups(env, "")) {
+            return None;
+        }
+        let search_cleared = !has(groups(env, &self.query));
+        if search_cleared {
+            self.query.clear();
+        }
+        self.lit = Some(id.to_owned());
+        self.lights += 1;
+        self.seek = SEEK_TICKS;
+        Some(Lit {
+            turn: self.lights,
+            search_cleared,
+        })
+    }
+
+    /// Ends highlight `turn`, unless a newer one took its place.
+    pub fn unlight(&mut self, turn: u64) {
+        if turn == self.lights {
+            self.lit = None;
+            self.seek = 0;
+        }
     }
 
     /// What an event does to the page. `busy` is [`Blocks::busy`]; `text` is the changed field's.
@@ -438,6 +505,19 @@ impl RulesPage {
 
     pub fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.scroll.tick(page_key(), cx);
+        let Some(id) = self.lit.as_deref().filter(|_| self.seek > 0) else {
+            return;
+        };
+        // The first tick after the page changed still sees the other page's layout.
+        match (cx.rect_of(row_key(id)), cx.rect_of(content_key())) {
+            (Some(row), Some(content)) => {
+                let top = row.y - content.y;
+                self.scroll.show(top, top + row.h);
+                self.seek = 0;
+            }
+            _ => self.seek -= 1,
+        }
+        cx.redraw();
     }
 
     /// The page's content, in the room beside the side list.
@@ -495,7 +575,14 @@ impl RulesPage {
             let rows: Vec<View> = group
                 .rules
                 .iter()
-                .map(|rule| rule_row(env, rule, removable, paused, column, cx))
+                .map(|rule| {
+                    let row = rule_row(env, rule, removable, paused, column, cx);
+                    if self.lit.as_deref() == Some(rule.id.as_str()) {
+                        row.radius(theme.radius_md).fill(Role::SurfaceSelected)
+                    } else {
+                        row
+                    }
+                })
                 .collect();
             let tall = card_height(rows.len(), TALL_ROW);
             let key = Key::indexed("barita-rules-card", id_of(&group.app));
@@ -526,7 +613,7 @@ impl RulesPage {
         blocks.push((note, note_height(words::HINT, column, theme)));
 
         let total = blocks.iter().map(|(_, h)| h + BLOCK_GAP).sum::<f32>();
-        let content = view::col(Key::named("barita-rules-content"))
+        let content = view::col(content_key())
             .width(column)
             .gap(BLOCK_GAP)
             .children(blocks.into_iter().map(|(view, _)| view).collect::<Vec<_>>());
@@ -725,7 +812,7 @@ fn rule_row(
     labels.style.justify_content = JustifyContent::CENTER;
     let mut spacer = view::row(part(10)).grow();
     spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
-    let mut row = view::row(part(0))
+    let mut row = view::row(row_key(&rule.id))
         .width(inner)
         .height(TALL_ROW)
         .gap(spacing::MD)

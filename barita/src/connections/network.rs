@@ -1,7 +1,7 @@
 //! What Conexiones shows of network blocks: the «Red» card of an application and the marks and
 //! buttons of its destination rows.
 
-use calisto_client::{BlockWhy, ConnectionItem, DestinationItem, NetRuleItem, RuleState};
+use calisto_client::{BlockWhy, ConnectionItem, DestinationItem, NetRuleItem, RuleDest, RuleState};
 use celestina_app::{
     controls::{button_with_icon, icon_button, ButtonKind, Label},
     ViewCx,
@@ -15,7 +15,7 @@ use super::detail::Facts;
 use crate::{
     clock::parse_iso,
     copy::blocks as words,
-    widgets::{card_height, id_of, plate, style, tinted_chip, GLYPH_SHARE, TALL_ROW},
+    widgets::{card_height, id_of, plate, style, tinted_chip, visible, GLYPH_SHARE, TALL_ROW},
 };
 
 pub fn cut_key() -> Key {
@@ -37,6 +37,11 @@ pub fn block_key(destination: &DestinationItem) -> Key {
 
 pub fn unblock_key(destination: &DestinationItem) -> Key {
     Key::indexed("barita-conn-unblock", id_of(&destination.key))
+}
+
+/// The way from a row to the rule that covers more than it.
+pub fn see_rule_key(destination: &DestinationItem) -> Key {
+    Key::indexed("barita-conn-see-rule", id_of(&destination.key))
 }
 
 /// What the page knows about blocks when it draws.
@@ -92,7 +97,22 @@ impl Net {
         })
     }
 
-    /// Block or unblock; none for an application that cannot be blocked or is cut whole.
+    /// The domain of the application's own rule that blocks `d` and its subdomains too; none
+    /// under a whole-network cut.
+    pub fn wide_rule(&self, app: &ConnectionItem, d: &DestinationItem) -> Option<String> {
+        if app.cut.is_some() {
+            return None;
+        }
+        match &self.rule(d.blocked.as_ref()?)?.dest {
+            Some(RuleDest::Name {
+                name,
+                subdomains: true,
+            }) => Some(visible(name)),
+            _ => None,
+        }
+    }
+
+    /// Block, unblock or, under a rule that covers more than the row, the way to it; none for an application that cannot be blocked or is cut whole.
     pub fn row_button(
         &self,
         app: &ConnectionItem,
@@ -101,6 +121,15 @@ impl Net {
     ) -> Option<View> {
         if !app.blockable || app.cut.is_some() {
             return None;
+        }
+        if let Some(domain) = self.wide_rule(app, d) {
+            return Some(icon_button(
+                see_rule_key(d),
+                "arrow-right",
+                Label::owned(words::see_rule(&domain)),
+                true,
+                cx,
+            ));
         }
         if d.blocked.is_some() {
             return Some(icon_button(

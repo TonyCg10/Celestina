@@ -1,9 +1,10 @@
 //! The binary's command line: the words every application of the suite shares, and where to open:
-//! `--page NAME`, `--app KEY` (Conexiones on one application), `--pkg BASE` (the review sheet of one
+//! `--page NAME`, `--app KEY` (Conexiones on one application, or Permisos on an isolation profile), `--pkg BASE` (the review sheet of one
 //! AUR package) and `--area quarantine` (the tab a detection's notice opens).
 
 use std::{ffi::OsString, fmt};
 
+use calisto_client::valid_profile_name;
 use celestina_app::args::{ArgsError as CommonError, CommonArgs};
 
 use crate::message::Section;
@@ -25,6 +26,8 @@ pub enum Open {
     Pkg(String),
     /// Antivirus on its quarantine tab.
     Quarantine,
+    /// Permisos on this isolation profile.
+    Profile(String),
 }
 
 /// What the command line asked for.
@@ -78,6 +81,14 @@ impl fmt::Display for ArgsError {
 }
 
 impl std::error::Error for ArgsError {}
+
+/// The profile an application key names: `calisto:NAME`, or the profile's id, which is what the
+/// notice of a launch Calisto refused carries.
+pub fn profile_of(key: &str) -> Option<&str> {
+    key.strip_prefix("calisto:")
+        .or_else(|| key.strip_prefix("org.calisto.run."))
+        .filter(|name| valid_profile_name(name))
+}
 
 /// Whether `key` can name an application: not empty, at most [`MAX_KEY`] bytes, no control character.
 pub fn valid_key(key: &str) -> bool {
@@ -190,8 +201,13 @@ impl Args {
         if app.is_some() && pkg.is_some() {
             return Err(ArgsError::Conflict("--app and --pkg open different pages"));
         }
-        if app.is_some() && page.is_some_and(|page| page != Section::Connections) {
-            return Err(ArgsError::Conflict("--app opens the Conexiones page only"));
+        let opens = app
+            .as_deref()
+            .map(|key| profile_of(key).map_or(Section::Connections, |_| Section::Permissions));
+        if opens.is_some_and(|opens| page.is_some_and(|page| page != opens)) {
+            return Err(ArgsError::Conflict(
+                "--app opens Conexiones, or Permisos on a profile",
+            ));
         }
         if pkg.is_some() && page.is_some_and(|page| page != Section::Reviews) {
             return Err(ArgsError::Conflict("--pkg opens the AUR page only"));
@@ -216,7 +232,14 @@ impl Args {
         self.pkg
             .clone()
             .map(Open::Pkg)
-            .or_else(|| self.app.clone().map(Open::App))
+            .or_else(|| {
+                self.app.as_deref().map(|key| {
+                    profile_of(key).map_or_else(
+                        || Open::App(key.to_owned()),
+                        |name| Open::Profile(name.to_owned()),
+                    )
+                })
+            })
             .or_else(|| self.quarantine.then_some(Open::Quarantine))
             .or_else(|| self.page.map(Open::Page))
     }

@@ -195,14 +195,14 @@ Rows are run after the author lands `BAR-1`.
 
 ## VAL-BAR-18 — Block a destination and keep it
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-5`, plan
   `docs/superpowers/plans/2026-12-26-barita-network-blocks-plan.md`
 - **Requires:** the landed `barita` deployed, Calisto 0.7 or newer installed with `calistod` holding `CAP_NET_ADMIN` and `calisto-session` restarted; an application opened from Celestina's launcher that reaches a test site
 - **Procedure:** in Conexiones open that application, press the block button on one destination row, read the dialog, press Bloquear and give the password; move to another page while the bar counts; press Mantener; reload the site in the application; then `calisto net`
 - **Pass condition:** the dialog matches the approved preview of 2026-12-25 (`CODIGO/docs/planes/2026-12-25-calisto-f7-preview-artefactos/`); the bar follows to the other page and counts down from 1:00; after Mantener the row is struck with «bloqueado» and its attempts; the site fails at once (no long wait) while other sites work; no shell notice appears while Barita holds the change; `calisto net` lists the rule
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-26
+- **Evidence:** [BAR-6](../docs/evidence/2026-12-26-bar-6.md), "The author's validation of BAR-5": Berilo and `example.org`: the dialog, the bar, `"Mantener"`; the site fails and the other sites work; Calisto lists 4 addresses
 
 ## VAL-BAR-19 — A block undoes itself, and Deshacer ya
 
@@ -211,25 +211,75 @@ Rows are run after the author lands `BAR-1`.
 - **Requires:** as VAL-BAR-18
 - **Procedure:** press Cortar su red on the application's Red card and give the password; let the 60 seconds pass without answering; then cut it again and press Deshacer ya; then block from a terminal with `calisto net block APP` and do not answer it, with Barita open on Bloqueos
 - **Pass condition:** after 60 s the notice says it undid itself and the application has its network again; Deshacer ya gives it back at once; the terminal's window shows in Barita's bar without Mantener and the shell notice offers Mantener; «Deshechos hace poco» lists both with «Volver a aplicar»
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-26
+- **Evidence:** passed: the block ended at 60 s exactly and the network came back; `"Cortar su red"` with `"Deshacer ya"`. Not tried: a block from a terminal with Barita open and the shell notice for it
 
 ## VAL-BAR-20 — The Bloqueos page and the rule editor
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-5`
 - **Requires:** VAL-BAR-18 done
 - **Procedure:** open Bloqueos (Ctrl+8); press Nueva regla, choose an application, Un destino, write a test domain with «Y sus subdominios», Bloquear and Mantener; search for it; remove a rule with its × and press Deshacer on the notice; open «Lo que nunca se bloquea»; press Ver sus conexiones; make the window as small as it goes
 - **Pass condition:** the page matches the preview; the new rule shows «y subdominios» and blocks a subdomain too; the × asks for the password, acts at once with no countdown, and Deshacer opens a new 60 s window; Resumen has the Bloqueos row; the side list shows every page, Cambios with no shortcut; no text is cut
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-26
+- **Evidence:** [BAR-6](../docs/evidence/2026-12-26-bar-6.md), "The author's validation of BAR-5": a rule with subdomains from `"Nueva regla"`, the ×, `"Deshacer"` and the smallest window: all good
 
 ## VAL-BAR-21 — What cannot be blocked, and calistod stopped
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-5`
 - **Requires:** as VAL-BAR-18
 - **Procedure:** in Conexiones open NetworkManager and an application started from a terminal (known by its executable); then `sudo systemctl stop calistod` and look at Bloqueos and Conexiones; then `sudo systemctl start calistod`
 - **Pass condition:** NetworkManager says «Protegida» and has no block button; the terminal application says it cannot be blocked and points to the launcher; with `calistod` stopped Bloqueos says no block is active and shows the start command, every site works, and the kept rules come back after the start without a window
+- **Result:** run by the author on 2026-12-26 with Calisto 0.10.3
+- **Evidence:** [BAR-6](../docs/evidence/2026-12-26-bar-6.md), "The author's validation of BAR-5": NetworkManager is protected, `curl` cannot be blocked, with `calistod` stopped nothing is blocked and everything opens. With Calisto 0.10.2 the kept rule came back with no addresses and cut nothing (a Calisto defect, fixed in `2c3644f`); with 0.10.3 it comes back by itself: 4 addresses, 5 attempts rejected 7 s after the restart
+
+## VAL-BAR-22 — Isolate an application from the menu, change it and remove the profile
+
+- **Status:** pending
+- **Related implementation:** `BAR-6`
+- **Requires:** the landed `barita` deployed, Calisto 0.10.3 or newer installed and `calisto-session` restarted; a Wayland application from the menu that may be left without its usual data
+- **Procedure:** in Permisos press the row that isolates an application, at the end of the profiles group, search for it, press `"Siguiente"`, read the files the dialog lists, press `"Aislar"`; open the application from the menu; turn `"Red"` on and undo from the notice; add a folder, click inside the path field before pressing its add button; `"Buscar sus carpetas de siempre"`; then `"Quitar perfil"`
+- **Pass condition:** the dialogs match the preview of 2026-12-25; the listed files are the ones Calisto writes; the application opens with an empty home; a click inside a field adds nothing; `calisto perfil` agrees; removing leaves the application as before and keeps its home
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-23 — Panic mode, a refused launch and keyboard only
+
+- **Status:** pending
+- **Related implementation:** `BAR-6`
+- **Requires:** the landed `barita` deployed, Calisto 0.10.3 or newer installed and `calisto-session` restarted; VAL-BAR-22 done with a profile present
+- **Procedure:** run `calisto panic`; look at several pages; press the button of the strip and read the notice; write an unknown key in the profile file and open the application, then press `"Ver en Barita"` on the notice; repeat part of VAL-BAR-22 with the keyboard only and in a 640×420 window
+- **Pass condition:** the strip shows on every page and leaves with the button; the notice says network blocks come back only with `calisto panic --off`; the broken profile says its error and Barita opens on it; every control is reachable and visible
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-24 — The sample Obsidian AppImage and its profile
+
+- **Status:** pending
+- **Related implementation:** `BAR-6`
+- **Requires:** the landed `barita` deployed, Calisto 0.10.3 or newer installed and `calisto-session` restarted; the sample `/home/toni/CODIGO/spikes/calisto-f5b/muestras/Obsidian-1.16.2.AppImage`
+- **Procedure:** `calisto appimage instalar /home/toni/CODIGO/spikes/calisto-f5b/muestras/Obsidian-1.16.2.AppImage`, granting nothing; in Permisos open its profile; read `"Origen"`, the banners and the proposals; grant GPU and `"Red"`; open it from the menu; press `"Quitar perfil"`; then `calisto appimage quitar` with its name
+- **Pass condition:** the block matches the preview of 2026-12-26 with only what Calisto knows; the just-installed and the Electron notes show; proposals grant nothing by themselves; `"Su programa"` cannot be removed; `"Quitar perfil"` sends you to Malaquita and removes nothing
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-25 — Review a changed signing key
+
+- **Status:** pending
+- **Related implementation:** `BAR-6`
+- **Requires:** the landed `barita` deployed, Calisto 0.10.3 or newer installed and `calisto-session` restarted; an installed AppImage whose update arrives signed with another key, or unsigned after a signed one (none of the three samples is known to do this: it needs a re-signed test file)
+- **Procedure:** open its profile, press `"Revisar"`, read both fingerprints; press `"Seguir con la de siempre"`; open it again, type the name and accept
+- **Pass condition:** nothing is installed without the typed name; the unsigned dialog says Calisto forgets the pinned key; after accepting, the new version is the one installed
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-BAR-26 — A row blocked by a rule with subdomains
+
+- **Status:** pending
+- **Related implementation:** `BAR-6`
+- **Requires:** the landed `barita` deployed, Calisto 0.10.3 or newer installed and `calisto-session` restarted; the Calisto of VAL-BAR-18 with a rule for `example.org` and its subdomains on Berilo
+- **Procedure:** in Conexiones open Berilo at the opening size (1000×680), at 1280×800 and at 640×420; read the second line of a covered row; press its arrow
+- **Pass condition:** the row says `"Por example.org y subdominios"` and whether it is cut at each size is noted; the arrow opens Bloqueos on the rule, highlighted a moment; nothing is removed and no password is asked
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed

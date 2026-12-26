@@ -18,9 +18,9 @@ use celestina_ui::{Tree, UiEvent, View};
 
 use crate::{
     app::{shortcuts, window_options, Barita, Section},
-    args::{Args, ArgsError, MAX_KEY},
+    args::{Args, ArgsError, Open, MAX_KEY},
     clock::Zone,
-    copy,
+    copy, copy_profiles,
     drift::{Call, Drift, Feedback},
     listeners::groups,
     services::Services,
@@ -198,6 +198,46 @@ fn the_command_line_takes_one_bounded_app_key() {
     }
     let longest = "y".repeat(MAX_KEY);
     assert!(Args::parse(["--app", longest.as_str()]).is_ok());
+}
+
+#[test]
+fn the_command_line_opens_an_isolation_profile_on_permisos() {
+    for key in ["calisto:mpv", "org.calisto.run.mpv"] {
+        for words in [vec!["--app", key], vec!["--page", "permisos", "--app", key]] {
+            let parsed = Args::parse(words).ok().and_then(|args| args.target());
+            assert_eq!(parsed, Some(Open::Profile("mpv".to_owned())), "{key}");
+        }
+    }
+    assert!(Args::parse(["--page", "connections", "--app", "calisto:mpv"]).is_err());
+    let not_a_name = Args::parse(["--app", "calisto:Not A Name"]).ok();
+    assert!(matches!(
+        not_a_name.and_then(|args| args.target()),
+        Some(Open::App(_))
+    ));
+    let mut app = Barita::new(preview());
+    app.open(Open::Profile("zen".to_owned()));
+    assert_eq!(app.section(), Section::Permissions);
+    assert_has(&window_texts(&app, WIDE), copy_profiles::HAND_EDITED);
+}
+
+#[test]
+fn every_page_shows_the_panic_strip_while_calisto_says_panic() {
+    let source = FakeSource::preview();
+    assert!(source.act(&[Action::Panic { on: true }], false).is_ok());
+    let env = env_of(source);
+    for size in [WIDE, MINIMUM] {
+        for section in Section::ALL {
+            let found = window_texts(&on(section, env.clone()), size);
+            assert_has(&found, copy_profiles::PANIC_STRIP);
+            assert_has(&found, copy_profiles::PANIC_LIFT);
+        }
+        let quiet = window_texts(&on(Section::Summary, preview()), size);
+        assert!(!has(&quiet, copy_profiles::PANIC_STRIP));
+    }
+    let app = on(Section::Summary, env.clone());
+    let view = surface_view(WIDE, |cx| app.view(cx));
+    let tree = laid_out(view, WIDE);
+    assert!(rect_of(&tree, crate::panic::lift_key()).w > 0.0);
 }
 
 #[test]

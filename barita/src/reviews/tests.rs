@@ -384,6 +384,7 @@ fn typed_mismatch_and_not_pending_are_told_in_calistos_words() {
         protected_by: Vec::new(),
         warnings: Vec::new(),
         effects: Vec::new(),
+        job: None,
     };
     for reason in [Reason::TypedMismatch, Reason::NotPending] {
         type_name(&mut r, &env, SERIOUS);

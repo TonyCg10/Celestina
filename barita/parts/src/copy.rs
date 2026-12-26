@@ -60,7 +60,7 @@ pub mod summary {
     use super::plural;
 
     pub const NOT_READ: &str = "Sin datos";
-    pub const HINT: &str = "Barita solo mira. Lo único que puede cambiar son los permisos de Flatpak y de los portales, y cada cambio se puede deshacer.";
+    pub const HINT: &str = "Barita solo mira. Lo que puede cambiar son los permisos de Flatpak y de los portales y los perfiles de Calisto, y cada cambio se puede deshacer, salvo quitar el modo pánico.";
     pub const SENSORS_IDLE: &str = "Nada en uso";
     pub const BOOT_NOTE: &str = "arrancan sin que nadie lo pida";
     pub const READ_ONLY: &str = "Calisto · solo lectura";
@@ -2052,6 +2052,15 @@ pub mod blocks {
 
     pub fn reverted_title(app: &str, dest: Option<&str>) -> String {
         format!("{app} · {}", dest.unwrap_or(WHOLE_NETWORK))
+    }
+
+    /// A Conexiones row's second line when a wider rule of the application blocks it.
+    pub fn covered_by(domain: &str) -> String {
+        format!("Por {domain} {SUBDOMAINS}")
+    }
+
+    pub fn see_rule(domain: &str) -> String {
+        format!("Ver la regla de {domain} {SUBDOMAINS}")
     }
 
     pub fn confirm_title(app: &str, dest: Option<&str>) -> String {

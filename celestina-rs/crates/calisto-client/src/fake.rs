@@ -1,7 +1,7 @@
 //! An in-memory Calisto for previews and tests: fixtures or the approved preview data, with
 //! `act`/`undo` applied to the Flatpak, portal, drift, connection, unit and AUR review items and a
 //! journal that can be undone. Antivirus: `scan`, restore, move, exemptions and watched folders.
-//! Network blocks are in `net`.
+//! Network blocks are in `net`; isolated profiles, panic and `AppImage`s in `profiles`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -13,14 +13,16 @@ use crate::client::{check_actions, check_scan, AreaStore, AreaView, CallError, L
 use crate::net::{check_net, NetRequest, NetResult};
 use crate::preview;
 use crate::proto::{
-    decode_message, Action, ActionKind, ActionResult, AppKind, AppRef, Area, AreaState, Bus,
-    BusEntry, BusPolicy, ConnectionItem, ContextEntry, DestinationItem, DriftItem, Effect,
-    EntryMode, EntryState, EnvEntry, FlatpakItem, Item, JournalItem, JournalState, JournalSummary,
-    Message, NetDetail, Origin, OverviewItem, PendingKind, PendingReview, PermSource, Permission,
-    PermissionItem, Reason, ResultStatus, ReviewItem, ReviewState, ScanWhat, SetBy, Warning,
+    decode_message, valid_profile_name, Action, ActionKind, ActionResult, AppKind, AppRef, Area,
+    AreaState, Bus, BusEntry, BusPolicy, ConnectionItem, ContextEntry, DestinationItem, DriftItem,
+    Effect, EntryMode, EntryState, EnvEntry, FlatpakItem, FoundFolder, Item, JournalItem,
+    JournalState, JournalSummary, Message, NetDetail, Origin, OverviewItem, PendingKind,
+    PendingReview, PermSource, Permission, PermissionItem, Reason, ResultStatus, ReviewItem,
+    ReviewState, ScanWhat, SetBy, Warning,
 };
 
 mod net;
+mod profiles;
 mod scans;
 mod units;
 
@@ -65,6 +67,8 @@ struct Record {
     before: Vec<Snap>,
     after: Vec<Snap>,
     state: JournalState,
+    /// The panic flag before and after, when the change moved it.
+    panic: Option<(bool, bool)>,
 }
 
 struct FakeState {
@@ -86,6 +90,9 @@ struct FakeState {
     window: Option<net::Window>,
     changes_made: u64,
     net_detail: Option<NetDetail>,
+    panic: bool,
+    /// What `profile_find` answers, by name.
+    folders: BTreeMap<String, Vec<FoundFolder>>,
 }
 
 /// A [`Source`] with no socket. Areas not given data read as `unavailable`.
@@ -94,7 +101,7 @@ pub struct FakeSource {
 }
 
 impl FakeSource {
-    /// The v1 to v7 fixtures: first snapshot of every area (`overview` is the v1 one).
+    /// The v1 to v9 fixtures: first snapshot of every area (`overview` is the v1 one).
     #[must_use]
     pub fn from_fixtures() -> FakeSource {
         let files = [
@@ -130,6 +137,18 @@ impl FakeSource {
                 Area::Quarantine,
                 include_str!("../fixtures/v7/quarantine.jsonl"),
             ),
+            (
+                Area::Profiles,
+                include_str!("../fixtures/v8/profiles.jsonl"),
+            ),
+            (
+                Area::ProfileCandidates,
+                include_str!("../fixtures/v8/profile_candidates.jsonl"),
+            ),
+            (
+                Area::Appimages,
+                include_str!("../fixtures/v9/appimages.jsonl"),
+            ),
             (Area::Flatpak, include_str!("../fixtures/v2/flatpak.jsonl")),
             (Area::Journal, include_str!("../fixtures/v2/journal.jsonl")),
             (
@@ -149,7 +168,11 @@ impl FakeSource {
             .into_iter()
             .map(|(area, text)| (area, store_from(area, text)))
             .collect();
-        FakeSource::with_areas(areas)
+        let source = FakeSource::with_areas(areas);
+        source.lock().folders = profiles::load_folders(
+            "{\"name\":\"mpv\",\"folders\":[{\"path\":\"/home/u/.config/mpv\",\"why\":\"name matches the entry name in ~/.config\"}]}",
+        );
+        source
     }
 
     /// The data of the approved Barita preview: 22 vulnerabilities, 3 drift items, 29 portal
@@ -157,11 +180,15 @@ impl FakeSource {
     #[must_use]
     pub fn preview() -> FakeSource {
         let source = FakeSource::with_areas(preview::build());
-        source.lock().units = units::load(include_str!("../preview/units.jsonl"));
+        {
+            let mut state = source.lock();
+            state.units = units::load(include_str!("../preview/units.jsonl"));
+            state.folders = profiles::load_folders(include_str!("../preview/found_folders.jsonl"));
+        }
         source
     }
 
-    /// The next real (not dry-run) unit or antivirus `act`, or `undo` of one, answers `outcome` and
+    /// The next real (not dry-run) unit, antivirus, profile or `AppImage` `act`, or `undo` of one, answers `outcome` and
     /// changes nothing; for tests of `denied`, `no_agent`, `failed` and `changed_since`. `None`
     /// clears it.
     pub fn set_outcome(&self, outcome: Option<(ResultStatus, Option<Reason>)>) {
@@ -202,7 +229,7 @@ impl FakeSource {
             store.snapshot(Area::Journal, 1, Vec::new());
             store
         });
-        FakeSource {
+        let source = FakeSource {
             state: Mutex::new(FakeState {
                 link: Link::Ready,
                 areas,
@@ -219,8 +246,12 @@ impl FakeSource {
                 window: None,
                 changes_made: 0,
                 net_detail: None,
+                panic: false,
+                folders: BTreeMap::new(),
             }),
-        }
+        };
+        source.lock().recount_isolation();
+        source
     }
 
     /// The same source with another link, to see how a page reads when actions are off.
@@ -290,6 +321,18 @@ impl Source for FakeSource {
                 ActionKind::ScanAllowRevoke,
                 ActionKind::ScanPathAdd,
                 ActionKind::ScanPathRemove,
+                ActionKind::ProfileCreate,
+                ActionKind::ProfileSet,
+                ActionKind::ProfilePath,
+                ActionKind::ProfilePortal,
+                ActionKind::ProfileBus,
+                ActionKind::ProfileRemove,
+                ActionKind::Panic,
+                ActionKind::AppimageRollback,
+                ActionKind::AppimageRemove,
+                ActionKind::AppimageKeyAccept,
+                ActionKind::AppimageKeyReject,
+                ActionKind::AppimageDismiss,
             ];
             if state.unit_actions {
                 kinds.extend([
@@ -344,6 +387,9 @@ impl Source for FakeSource {
         if state.link != Link::Ready {
             return Ok(refusal(Reason::Disabled, dry_run));
         }
+        if actions.iter().any(|a| a.kind().min_version() >= 8) {
+            return Ok(state.act_isolation(actions, dry_run));
+        }
         if actions.iter().any(Action::is_antivirus) {
             return Ok(state.act_scans(actions, dry_run));
         }
@@ -386,6 +432,17 @@ impl Source for FakeSource {
         ))
     }
 
+    fn profile_find(&self, name: &str) -> Result<Vec<FoundFolder>, CallError> {
+        let state = self.lock();
+        if !matches!(state.link, Link::ReadOnly | Link::Ready) {
+            return Err(CallError::Unreachable(state.link));
+        }
+        let known = valid_profile_name(name)
+            .then(|| state.find_folders(name))
+            .flatten();
+        known.ok_or(CallError::Invalid("no profile or candidate of that name"))
+    }
+
     fn scan(&self, what: &ScanWhat) -> Result<ActionResult, CallError> {
         check_scan(what)?;
         let mut state = self.lock();
@@ -414,7 +471,7 @@ impl Source for FakeSource {
         if state.records[index]
             .summary
             .iter()
-            .any(|s| s.unit.is_some() || is_antivirus_kind(&s.kind))
+            .any(|s| s.unit.is_some() || s.kind.min_version() >= 7)
         {
             if let Some(result) = state.injected() {
                 return Ok(result);
@@ -428,7 +485,9 @@ impl Source for FakeSource {
                 record.summary.clone(),
             )
         };
-        if state.records[index].state == JournalState::Undone || state.holds(&before) {
+        let panic = state.records[index].panic;
+        let back = panic.is_none_or(|(was, _)| state.panic == was);
+        if state.records[index].state == JournalState::Undone || (state.holds(&before) && back) {
             return Ok(done(
                 ResultStatus::Already,
                 false,
@@ -437,13 +496,23 @@ impl Source for FakeSource {
                 Vec::new(),
             ));
         }
-        if !state.holds(&after) {
+        if !state.holds(&after) || panic.is_some_and(|(_, now)| state.panic != now) {
             return Ok(refusal(Reason::ChangedSince, false));
         }
-        let effects = effects_of(&after, &before);
+        let mut effects = effects_of(&after, &before);
+        if let Some((was, now)) = panic {
+            effects.push(Effect::Panic {
+                before: now,
+                after: was,
+            });
+            state.panic = was;
+        }
         state.restore(&before);
         state.records[index].state = JournalState::Undone;
         let new_id = state.record(summary, after, before);
+        if let Some(record) = state.records.last_mut() {
+            record.panic = panic.map(|(was, now)| (now, was));
+        }
         Ok(done(
             ResultStatus::Applied,
             false,
@@ -452,17 +521,6 @@ impl Source for FakeSource {
             effects,
         ))
     }
-}
-
-fn is_antivirus_kind(kind: &ActionKind) -> bool {
-    matches!(
-        kind,
-        ActionKind::QuarantineRestore
-            | ActionKind::QuarantineMove
-            | ActionKind::ScanAllowRevoke
-            | ActionKind::ScanPathAdd
-            | ActionKind::ScanPathRemove
-    )
 }
 
 fn refusal(reason: Reason, dry_run: bool) -> ActionResult {
@@ -474,6 +532,7 @@ fn refusal(reason: Reason, dry_run: bool) -> ActionResult {
         protected_by: Vec::new(),
         warnings: Vec::new(),
         effects: Vec::new(),
+        job: None,
     }
 }
 
@@ -492,6 +551,7 @@ fn done(
         protected_by: Vec::new(),
         warnings,
         effects,
+        job: None,
     }
 }
 
@@ -511,6 +571,7 @@ impl FakeState {
             before,
             after,
             state: JournalState::Applied,
+            panic: None,
         });
         self.refresh_journal();
         id
@@ -539,8 +600,18 @@ impl FakeState {
     }
 
     fn holds(&self, snaps: &[Snap]) -> bool {
+        // The isolation counters of `overview` move on their own.
+        let plain = |item: Option<&Item>| {
+            item.cloned().map(|mut item| {
+                if let Item::Overview(overview) = &mut item {
+                    overview.profiles = None;
+                    overview.appimages = None;
+                }
+                item
+            })
+        };
         snaps.iter().all(|(area, key, item)| {
-            self.areas.get(area).and_then(|s| s.items.get(key)) == item.as_ref()
+            plain(self.areas.get(area).and_then(|s| s.items.get(key))) == plain(item.as_ref())
         })
     }
 
@@ -553,6 +624,7 @@ impl FakeState {
             };
             store.revision += 1;
         }
+        self.recount_isolation();
     }
 }
 
@@ -877,16 +949,8 @@ impl Work {
                 self.checked(pkgbase, content_hash)?;
                 self.pending.remove(pkgbase);
             }
-            Action::UnitDisable { .. }
-            | Action::UnitMask { .. }
-            | Action::UnitStop { .. }
-            | Action::QuarantineRestore { .. }
-            | Action::QuarantineMove { .. }
-            | Action::ScanAllowRevoke { .. }
-            | Action::ScanPathAdd { .. }
-            | Action::ScanPathRemove { .. } => {
-                return Err(Reason::InvalidTarget);
-            }
+            // Units, antivirus and isolation have their own paths.
+            _ => return Err(Reason::InvalidTarget),
         }
         Ok(())
     }
@@ -1060,6 +1124,8 @@ fn effects_of(before: &[Snap], after: &[Snap]) -> Vec<Effect> {
             Area::Quarantine => scans::quarantine_effects(key, old.as_ref(), new.as_ref())
                 .into_iter()
                 .collect(),
+            Area::Profiles => profiles::profile_effects(key, old.as_ref(), new.as_ref()),
+            Area::Appimages => profiles::appimage_effects(key, old.as_ref(), new.as_ref()),
             _ => effect_of(*area, key, old, new).into_iter().collect(),
         })
         .collect();
@@ -1144,15 +1210,11 @@ fn summary_of(actions: &[Action]) -> Vec<JournalSummary> {
                 Action::AurApprove { pkgbase, .. } | Action::AurReject { pkgbase, .. } => {
                     Some(pkgbase.clone())
                 }
-                Action::DriftAck { .. }
-                | Action::UnitDisable { .. }
-                | Action::UnitMask { .. }
-                | Action::UnitStop { .. }
-                | Action::QuarantineRestore { .. }
-                | Action::QuarantineMove { .. }
-                | Action::ScanAllowRevoke { .. }
-                | Action::ScanPathAdd { .. }
-                | Action::ScanPathRemove { .. } => None,
+                Action::ProfileCreate { entry } => Some(entry.clone()),
+                other => other
+                    .profile_name()
+                    .or_else(|| other.appimage_name())
+                    .map(str::to_owned),
             },
             unit: action
                 .unit()
@@ -1450,5 +1512,7 @@ fn rfc3339(unix_seconds: i64) -> String {
 
 #[cfg(test)]
 mod net_tests;
+#[cfg(test)]
+mod profiles_tests;
 #[cfg(test)]
 mod tests;

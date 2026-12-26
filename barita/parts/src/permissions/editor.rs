@@ -752,6 +752,7 @@ pub fn header(
         Target::App(id) => (Some(id.as_str()), "app-window"),
         Target::Global => (None, "settings"),
         Target::Screencast => (None, "monitor"),
+        Target::Profile(_) => (None, "app-window"),
     };
     let button_room = action.as_ref().map_or(0.0, |_| 160.0);
     let back_room = back

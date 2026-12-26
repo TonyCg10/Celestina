@@ -1,8 +1,8 @@
 //! Permisos: the list of applications beside the editor, its order, groups and search.
 
 use calisto_client::{
-    AppKind, AppRef, Area, AreaState, BusPolicy, ContextEntry, FlatpakItem, Origin, PermSource,
-    PermissionItem,
+    ActionKind, AppKind, AppRef, Area, AreaState, BusPolicy, ContextEntry, FlatpakItem, Link,
+    Origin, PermSource, PermissionItem, NEEDS_NEWER,
 };
 use celestina_app::{controls::text_field, FieldId, ViewCx};
 use celestina_paint::{IconKey, Role, Weight};
@@ -11,9 +11,12 @@ use celestina_ui::{view, Key, Plate, View, ViewKind};
 use taffy::{AlignItems, LengthPercentage};
 
 use crate::{
-    copy,
+    copy, copy_profiles as words,
     source::{self, Env},
-    widgets::{card_height, id_of, label, plate, style, LABEL_HEIGHT, TALL_ROW},
+    widgets::{
+        card_height, hint, id_of, label, note_height, plate, shorten, style, visible, LABEL_HEIGHT,
+        TALL_ROW,
+    },
 };
 
 pub const SEARCH: FieldId = FieldId(0x7003);
@@ -27,11 +30,15 @@ pub enum Target {
     Global,
     App(String),
     Screencast,
+    /// A Calisto isolation profile, by name.
+    Profile(String),
 }
 
 /// Where an entry stands in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
+    Global,
+    Profile,
     Installed,
     Leftover,
     NoApp,
@@ -46,6 +53,80 @@ pub struct Entry {
     /// The subtitle is amber: the application holds broad permissions.
     pub warn: bool,
     pub group: Group,
+    /// The id the icon is looked up by when it is not the target's.
+    pub icon: Option<String>,
+}
+
+/// What the list shows of Calisto's isolation profiles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Isolation {
+    /// A Calisto older than protocol 8 has no profiles: the list is Flatpak's alone.
+    Hidden,
+    /// The group and, under its rows, a note and the row that isolates one.
+    Shown { note: Option<String>, add: bool },
+}
+
+pub fn add_key() -> Key {
+    Key::named("barita-iso-add-app")
+}
+
+pub fn isolation(env: &Env) -> Isolation {
+    let area = env.source.area(Area::Profiles);
+    if area.reason.as_deref() == Some(NEEDS_NEWER) {
+        return Isolation::Hidden;
+    }
+    let note = match area.state {
+        AreaState::Ready => env
+            .source
+            .profiles()
+            .is_empty()
+            .then(|| words::NOT_ISOLATED_YET.to_owned()),
+        AreaState::Starting => Some(copy::states::LOADING.to_owned()),
+        AreaState::Disabled => Some(copy::states::AREA_OFF_TITLE.to_owned()),
+        _ => Some(copy::states::unreadable(words::GROUP)),
+    };
+    let add = area.state == AreaState::Ready
+        && env.source.link() == Link::Ready
+        && env.source.actions().contains(&ActionKind::ProfileCreate);
+    Isolation::Shown { note, add }
+}
+
+fn profile_entries(env: &Env, query: &str) -> Vec<Entry> {
+    let panic = env.source.panic_on() == Some(true);
+    let apps = env.source.appimages();
+    env.source
+        .profiles()
+        .into_iter()
+        .map(|item| super::profile::named(item, &apps))
+        .filter(|item| matches(query, &item.name, &item.id))
+        .map(|item| {
+            let app = apps.iter().find(|app| app.profile == item.key);
+            let review = app.is_some_and(|app| app.review.is_some());
+            let sub = match app {
+                _ if item.error.is_some() => words::SUB_BAD.to_owned(),
+                _ if panic => words::SUB_PANIC.to_owned(),
+                Some(_) if review => words::SUB_APPIMAGE_REVIEW.to_owned(),
+                Some(app) => {
+                    let new =
+                        app.update.available.as_deref().map(|new| {
+                            shorten(&visible(new), super::profile_appimage::CHIP_VERSION)
+                        });
+                    words::appimage_sub(app.version.as_deref(), new.as_deref())
+                }
+                None if item.running > 0 => words::SUB_OPEN.to_owned(),
+                None => words::SUB.to_owned(),
+            };
+            Entry {
+                target: Target::Profile(item.key.clone()),
+                sub: visible(&sub),
+                warn: item.error.is_some() || panic || review,
+                group: Group::Profile,
+                icon: Some(super::profile::icon_id(&item.entry).to_owned())
+                    .filter(|id| !id.is_empty()),
+                name: visible(&item.name),
+            }
+        })
+        .collect()
 }
 
 /// The key of the row of `target`.
@@ -193,9 +274,11 @@ pub fn entries(env: &Env, query: &str) -> Vec<Entry> {
             name: copy::permissions::GLOBAL_NAME.to_owned(),
             sub: copy::permissions::GLOBAL_SUB.to_owned(),
             warn: false,
-            group: Group::Installed,
+            group: Group::Global,
+            icon: None,
         });
     }
+    out.extend(profile_entries(env, &query));
     let mut installed: Vec<(&FlatpakItem, u32)> = items
         .iter()
         .filter(|item| item.installed && item.key != GLOBAL)
@@ -218,6 +301,7 @@ pub fn entries(env: &Env, query: &str) -> Vec<Entry> {
             },
             warn: broad > 0,
             group: Group::Installed,
+            icon: None,
         });
     }
     let mut left: Vec<Entry> = items
@@ -230,6 +314,7 @@ pub fn entries(env: &Env, query: &str) -> Vec<Entry> {
             sub: copy::permissions::LEFTOVER_FLATPAK.to_owned(),
             warn: false,
             group: Group::Leftover,
+            icon: None,
         })
         .collect();
     for perm in portal
@@ -247,6 +332,7 @@ pub fn entries(env: &Env, query: &str) -> Vec<Entry> {
                 sub: copy::permissions::LEFTOVER_PORTAL.to_owned(),
                 warn: false,
                 group: Group::Leftover,
+                icon: None,
             });
         }
     }
@@ -260,6 +346,7 @@ pub fn entries(env: &Env, query: &str) -> Vec<Entry> {
             sub: copy::permissions::remembered(sessions as u32),
             warn: false,
             group: Group::NoApp,
+            icon: None,
         });
     }
     out
@@ -278,7 +365,7 @@ pub fn item_of(items: &[FlatpakItem], target: &Target) -> Option<FlatpakItem> {
     let key = match target {
         Target::Global => GLOBAL,
         Target::App(id) => id,
-        Target::Screencast => return None,
+        Target::Screencast | Target::Profile(_) => return None,
     };
     items.iter().find(|item| item.key == key).cloned()
 }
@@ -349,14 +436,34 @@ fn key_id(key: Key) -> u64 {
 pub const WIDTH: f32 = 288.0;
 
 fn app_row(entry: &Entry, selected: bool, width: f32, cx: &ViewCx<'_>) -> View {
-    let theme = cx.theme;
-    let key = row_key(&entry.target);
-    let seed = key_id(key);
     let (glyph, app) = match &entry.target {
         Target::Global => ("settings", None),
         Target::Screencast => ("monitor", None),
         Target::App(id) => ("app-window", Some(id.as_str())),
+        Target::Profile(_) => ("app-window", entry.icon.as_deref()),
     };
+    row_of(
+        row_key(&entry.target),
+        entry,
+        glyph,
+        app,
+        selected,
+        width,
+        cx,
+    )
+}
+
+pub(super) fn row_of(
+    key: Key,
+    entry: &Entry,
+    glyph: &'static str,
+    app: Option<&str>,
+    selected: bool,
+    width: f32,
+    cx: &ViewCx<'_>,
+) -> View {
+    let theme = cx.theme;
+    let seed = key_id(key);
     let room = (width - 2.0 * spacing::SM - spacing::MD - size::GLYPH_TILE).max(0.0);
     let first = style(
         theme.type_scale.row_title,
@@ -413,10 +520,25 @@ fn app_row(entry: &Entry, selected: bool, width: f32, cx: &ViewCx<'_>) -> View {
     row
 }
 
-/// The search field and the groups of rows, and how tall the rows are together.
+/// The row that opens the dialog to isolate an application.
+fn add_row(width: f32, cx: &ViewCx<'_>) -> View {
+    let entry = Entry {
+        target: Target::Global,
+        name: words::ADD.to_owned(),
+        sub: words::ADD_SUB.to_owned(),
+        warn: false,
+        group: Group::Profile,
+        icon: None,
+    };
+    row_of(add_key(), &entry, "plus", None, false, width, cx)
+}
+
+/// The groups of rows and how tall they are together. `searching` hides the row that adds.
 pub fn view_rows(
     entries: &[Entry],
     selected: Option<&Target>,
+    isolation: &Isolation,
+    searching: bool,
     width: f32,
     cx: &ViewCx<'_>,
 ) -> (Vec<View>, f32) {
@@ -424,31 +546,67 @@ pub fn view_rows(
     let mut out = Vec::new();
     let mut total = 0.0;
     let mut at = 0;
-    let groups = [
-        (Group::Installed, None),
-        (Group::Leftover, Some(copy::permissions::LEFTOVERS)),
-        (Group::NoApp, Some(copy::permissions::NO_APP)),
-    ];
+    let isolated = *isolation != Isolation::Hidden;
+    // Without profiles the global entry and the applications stay one card.
+    let groups: Vec<(&[Group], Option<&str>)> = if isolated {
+        vec![
+            (&[Group::Global], None),
+            (&[Group::Profile], Some(words::GROUP)),
+            (&[Group::Installed], Some(words::FLATPAK_GROUP)),
+            (&[Group::Leftover], Some(copy::permissions::LEFTOVERS)),
+            (&[Group::NoApp], Some(copy::permissions::NO_APP)),
+        ]
+    } else {
+        vec![
+            (&[Group::Global, Group::Installed], None),
+            (&[Group::Leftover], Some(copy::permissions::LEFTOVERS)),
+            (&[Group::NoApp], Some(copy::permissions::NO_APP)),
+        ]
+    };
     for (group, title) in groups {
-        let rows: Vec<&Entry> = entries.iter().filter(|e| e.group == group).collect();
-        if rows.is_empty() {
+        let rows: Vec<&Entry> = entries
+            .iter()
+            .filter(|e| group.contains(&e.group))
+            .collect();
+        let (note, add) = match isolation {
+            Isolation::Shown { note, add } if group == [Group::Profile] && !searching => {
+                (note.as_deref(), *add)
+            }
+            _ => (None, false),
+        };
+        if rows.is_empty() && note.is_none() && !add {
             continue;
         }
         if let Some(title) = title {
             out.push(label(Key::indexed("barita-perm-group", at), title, cx));
             total += LABEL_HEIGHT + spacing::SM;
         }
-        let views: Vec<View> = rows
+        if let Some(note) = note {
+            out.push(hint(
+                Key::named("barita-iso-note"),
+                "info",
+                note,
+                width,
+                cx.theme,
+            ));
+            total += note_height(note, width, cx.theme) + spacing::SM;
+        }
+        let mut views: Vec<View> = rows
             .iter()
             .map(|entry| app_row(entry, selected == Some(&entry.target), inner, cx))
             .collect();
-        total += card_height(views.len(), TALL_ROW) + spacing::SM;
-        out.push(plate(
-            Key::indexed("barita-perm-card", at),
-            views,
-            width,
-            cx,
-        ));
+        if add {
+            views.push(add_row(inner, cx));
+        }
+        if !views.is_empty() {
+            total += card_height(views.len(), TALL_ROW) + spacing::SM;
+            out.push(plate(
+                Key::indexed("barita-perm-card", at),
+                views,
+                width,
+                cx,
+            ));
+        }
         at += 1;
     }
     (out, total)

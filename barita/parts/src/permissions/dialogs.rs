@@ -12,7 +12,10 @@ use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View};
 use taffy::JustifyContent;
 
-use crate::{copy, widgets::style};
+use crate::{
+    copy,
+    widgets::{style, visible},
+};
 
 use super::{Change, Kind};
 
@@ -182,7 +185,10 @@ pub fn forget_all(change: Change, count: usize) -> Dialog {
 }
 
 pub fn failed(text: String, detail: Option<String>) -> Dialog {
-    Dialog::Failed { text, detail }
+    Dialog::Failed {
+        text: visible(&text),
+        detail: detail.as_deref().map(visible),
+    }
 }
 
 impl Dialog {
