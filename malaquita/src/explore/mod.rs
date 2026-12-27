@@ -5,18 +5,17 @@ pub mod featured;
 
 use celestina_app::{TickCx, UiEvent, ViewCx};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, size, spacing};
-use celestina_ui::{view, Key, Plate, View};
+use celestina_tokens::generated::{icon, size};
+use celestina_ui::{view, Align, Justify, Key, Plate, View};
 use malaquita_core::{alpm_read::PackageDb, search::Hit};
-use taffy::{AlignItems, LengthPercentage};
+use taffy::{LengthPercentage, LengthPercentageAuto};
 
 use crate::{
     copy,
     rows::{hit_chips, hit_row, row_key},
     source::Library,
     widgets::{
-        card_height, chips, column_width, hint, id_of, label, note_height, plate, style, tile,
-        Scroller, BLOCK_GAP, LABEL_HEIGHT, TALL_ROW,
+        blank, chips, column, column_width, id_of, label, note, plate, style, tile, Scroller,
     },
 };
 use featured::{CATEGORIES, FEATURED};
@@ -160,94 +159,79 @@ impl Explore {
     pub fn view(&self, area: (f32, f32), cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         let Some(data) = &self.data else {
-            return crate::widgets::blank(
+            return blank(
                 "malaquita-explore-loading",
-                "loader-circle",
+                "view-grid",
+                true,
                 copy::explore::LOADING_TITLE,
                 copy::explore::LOADING_TEXT,
-                Vec::new(),
-                area,
-                theme,
+                None,
+                cx,
             );
         };
         let width = column_width(area.0);
-        let mut total = 0.0;
-        let mut col = view::col(Key::named("malaquita-explore-col"))
-            .width(width)
-            .gap(BLOCK_GAP);
+        let mut col = column(Key::named("malaquita-explore-col"), width, theme);
         if !data.featured.is_empty() {
-            col = col.child(label(
-                Key::named("malaquita-explore-featured-label"),
-                copy::explore::FEATURED,
-                cx,
-            ));
-            total += LABEL_HEIGHT + BLOCK_GAP;
-            let (view, height) = featured_block(&data.featured, width, cx);
-            col = col.child(view);
-            total += height + BLOCK_GAP;
+            col = col
+                .child(label(
+                    Key::named("malaquita-explore-featured-label"),
+                    copy::explore::FEATURED,
+                    cx,
+                ))
+                .child(featured_block(&data.featured, width, cx));
         }
-        col = col.child(label(
-            Key::named("malaquita-explore-categories-label"),
-            copy::explore::CATEGORIES,
-            cx,
-        ));
-        let (view, height) = category_block(&data.categories, width, cx);
-        col = col.child(view);
-        total += LABEL_HEIGHT + BLOCK_GAP + height + BLOCK_GAP;
+        col = col
+            .child(label(
+                Key::named("malaquita-explore-categories-label"),
+                copy::explore::CATEGORIES,
+                cx,
+            ))
+            .child(category_block(&data.categories, width, cx));
         if !data.news.is_empty() {
             col = col.child(label(
                 Key::named("malaquita-explore-news-label"),
                 copy::explore::NEWS,
                 cx,
             ));
-            let inner = width - 2.0 * spacing::CARD_INSET;
+            let inner = width - 2.0 * theme.metrics.plate_padding;
             let rows: Vec<View> = data
                 .news
                 .iter()
                 .enumerate()
                 .map(|(at, hit)| hit_row(NEWS_ROW, at, hit, inner, true, cx))
                 .collect();
-            total += LABEL_HEIGHT + BLOCK_GAP + card_height(rows.len(), TALL_ROW) + BLOCK_GAP;
             col = col.child(plate(Key::named("malaquita-explore-news"), rows, width, cx));
         }
-        col = col.child(hint(
+        col = col.child(note(
             Key::named("malaquita-explore-note"),
             "info",
             copy::explore::NEWS_NOTE,
             width,
-            theme,
+            cx,
         ));
-        total += note_height(copy::explore::NEWS_NOTE, width, theme) + spacing::LG;
-        self.scroller.view(Self::scroll_key(), col, total, area.1)
+        self.scroller.view(Self::scroll_key(), col, area.1)
     }
 }
 
-/// The featured cards: three in a row, or stacked in a narrow page. Returns the block and its height.
-fn featured_block(featured: &[Hit], width: f32, cx: &ViewCx<'_>) -> (View, f32) {
-    let theme = cx.theme;
-    let stacked = width < FEATURED_ROW_MIN;
-    let per_row = if stacked { 1 } else { 3 };
-    let cell = (width - (per_row as f32 - 1.0) * spacing::CARD_GAP) / per_row as f32;
-    let mut block = view::col(Key::named("malaquita-featured-block")).gap(spacing::CARD_GAP);
-    let mut height = 0.0;
+/// The featured cards: three in a row, or stacked in a narrow page.
+fn featured_block(featured: &[Hit], width: f32, cx: &ViewCx<'_>) -> View {
+    let gap = cx.theme.spacing.md;
+    let per_row = if width < FEATURED_ROW_MIN { 1 } else { 3 };
+    let cell = (width - (per_row as f32 - 1.0) * gap) / per_row as f32;
+    let mut block = view::col(Key::named("malaquita-featured-block")).gap(gap);
     for (line, group) in featured.chunks(per_row).enumerate() {
-        let mut row =
-            view::row(Key::indexed("malaquita-featured-line", line as u64)).gap(spacing::CARD_GAP);
+        let mut row = view::row(Key::indexed("malaquita-featured-line", line as u64)).gap(gap);
         for (offset, hit) in group.iter().enumerate() {
-            let at = line * per_row + offset;
-            row = row.child(featured_card(at, hit, cell, cx));
+            row = row.child(featured_card(line * per_row + offset, hit, cell, cx));
         }
         block = block.child(row);
-        height += FEATURED_HEIGHT + if line > 0 { spacing::CARD_GAP } else { 0.0 };
     }
-    let _ = theme;
-    (block, height)
+    block
 }
 
 fn featured_card(at: usize, hit: &Hit, width: f32, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let seed = id_of(&hit.id);
-    let inner = width - 2.0 * spacing::MD;
     let name = style(
         theme.type_scale.title,
         Weight::Semibold,
@@ -262,10 +246,9 @@ fn featured_card(at: usize, hit: &Hit, width: f32, cx: &ViewCx<'_>) -> View {
     );
     let mut card = view::col(row_key(FEATURED_ROW, at))
         .width(width)
-        .height(FEATURED_HEIGHT)
         .radius(theme.radius_lg)
         .fill(Role::Card)
-        .gap(spacing::SM)
+        .gap(theme.spacing.sm)
         .clip()
         .plate(Plate::Row)
         .interactive()
@@ -277,45 +260,44 @@ fn featured_card(at: usize, hit: &Hit, width: f32, cx: &ViewCx<'_>) -> View {
             "app-window",
             size::GLYPH_TILE_LG,
         ))
-        .child(view::text(
-            Key::indexed("malaquita-featured-name", seed),
-            &celestina_app::table::cut_to_width(&hit.name, name.size, inner),
-            name,
-        ))
-        .child(view::text(
-            Key::indexed("malaquita-featured-summary", seed),
-            &celestina_app::table::cut_to_width(&hit.summary, summary.size, inner),
-            summary,
-        ))
-        .child(chips(
-            "malaquita-featured-chips",
-            seed,
-            &hit_chips(hit),
-            theme,
-        ));
-    card.style.padding.left = LengthPercentage::length(spacing::MD);
-    card.style.padding.right = LengthPercentage::length(spacing::MD);
-    card.style.padding.top = LengthPercentage::length(spacing::MD);
+        .child(
+            view::text(
+                Key::indexed("malaquita-featured-name", seed),
+                &hit.name,
+                name,
+            )
+            .elide(),
+        )
+        .child(
+            view::text(
+                Key::indexed("malaquita-featured-summary", seed),
+                &hit.summary,
+                summary,
+            )
+            .elide(),
+        )
+        .child(chips("malaquita-featured-chips", seed, &hit_chips(hit), cx));
+    card.style.min_size.height = LengthPercentageAuto::length(FEATURED_HEIGHT);
+    card.style.padding.left = LengthPercentage::length(theme.spacing.md);
+    card.style.padding.right = LengthPercentage::length(theme.spacing.md);
+    card.style.padding.top = LengthPercentage::length(theme.spacing.md);
     card
 }
 
-/// The category tiles in a grid of up to three columns. Returns the block and its height.
-fn category_block(categories: &[(usize, usize)], width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+/// The category tiles in a grid of up to three columns.
+fn category_block(categories: &[(usize, usize)], width: f32, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
-    let columns =
-        (((width + spacing::SM) / (CATEGORY_MIN_WIDTH + spacing::SM)) as usize).clamp(1, 3);
-    let cell = (width - (columns as f32 - 1.0) * spacing::SM) / columns as f32;
-    let mut block = view::col(Key::named("malaquita-category-block")).gap(spacing::SM);
-    let mut height = 0.0;
+    let gap = theme.spacing.sm;
+    let columns = (((width + gap) / (CATEGORY_MIN_WIDTH + gap)) as usize).clamp(1, 3);
+    let cell = (width - (columns as f32 - 1.0) * gap) / columns as f32;
+    let mut block = view::col(Key::named("malaquita-category-block")).gap(gap);
     for (line, group) in categories.chunks(columns).enumerate() {
-        let mut row =
-            view::row(Key::indexed("malaquita-category-line", line as u64)).gap(spacing::SM);
+        let mut row = view::row(Key::indexed("malaquita-category-line", line as u64)).gap(gap);
         for (offset, (index, count)) in group.iter().enumerate() {
             let at = line * columns + offset;
             let category = &CATEGORIES[*index];
             let title = copy::category::title(category.key);
             let seed = id_of(category.key);
-            let room = (cell - 2.0 * spacing::MD - size::GLYPH_TILE - spacing::MD).max(0.0);
             let first = style(
                 theme.type_scale.row_title,
                 Weight::Semibold,
@@ -329,48 +311,50 @@ fn category_block(categories: &[(usize, usize)], width: f32, cx: &ViewCx<'_>) ->
                 Role::TextLo,
             );
             let text = view::col(Key::indexed("malaquita-category-text", seed))
-                .width(room)
-                .clip()
-                .child(view::text(
-                    Key::indexed("malaquita-category-title", seed),
-                    &celestina_app::table::cut_to_width(title, first.size, room),
-                    first,
-                ))
-                .child(view::text(
-                    Key::indexed("malaquita-category-count", seed),
-                    &copy::explore::app_count(*count),
-                    second,
-                ));
-            let mut tile_view = view::row(Key::indexed("malaquita-category-glyph", seed))
+                .grow()
+                .min_width(0.0)
+                .child(
+                    view::text(Key::indexed("malaquita-category-title", seed), title, first)
+                        .elide(),
+                )
+                .child(
+                    view::text(
+                        Key::indexed("malaquita-category-count", seed),
+                        &copy::explore::app_count(*count),
+                        second,
+                    )
+                    .elide(),
+                );
+            let tile_view = view::row(Key::indexed("malaquita-category-glyph", seed))
                 .size(size::GLYPH_TILE, size::GLYPH_TILE)
+                .shrink(0.0)
                 .radius(size::GLYPH_TILE / 4.0)
                 .fill(Role::ControlFill)
+                .align(Align::Center)
+                .justify(Justify::Center)
                 .child(view::icon(
                     Key::indexed("malaquita-category-icon", seed),
                     category.icon,
                     icon::MD,
                 ));
-            tile_view.style.align_items = AlignItems::CENTER;
-            tile_view.style.justify_content = taffy::JustifyContent::CENTER;
-            let mut tile_node = view::row(row_key(CATEGORY_ROW, at))
-                .width(cell)
-                .height(CATEGORY_HEIGHT)
-                .radius(theme.radius_lg)
-                .fill(Role::Card)
-                .gap(spacing::MD)
-                .plate(Plate::Row)
-                .interactive()
-                .focusable()
-                .label(title)
-                .child(tile_view)
-                .child(text);
-            tile_node.style.align_items = AlignItems::CENTER;
-            tile_node.style.padding.left = LengthPercentage::length(spacing::MD);
-            tile_node.style.padding.right = LengthPercentage::length(spacing::MD);
-            row = row.child(tile_node);
+            row = row.child(
+                view::row(row_key(CATEGORY_ROW, at))
+                    .width(cell)
+                    .height(CATEGORY_HEIGHT)
+                    .radius(theme.radius_lg)
+                    .fill(Role::Card)
+                    .gap(theme.spacing.md)
+                    .padding_xy(theme.spacing.md, 0.0)
+                    .align(Align::Center)
+                    .plate(Plate::Row)
+                    .interactive()
+                    .focusable()
+                    .label(title)
+                    .child(tile_view)
+                    .child(text),
+            );
         }
         block = block.child(row);
-        height += CATEGORY_HEIGHT + if line > 0 { spacing::SM } else { 0.0 };
     }
-    (block, height)
+    block
 }

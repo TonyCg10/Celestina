@@ -1,24 +1,12 @@
 //! Where every piece of the window sits (`siderita-qt-main-window.md` §1): a
 //! pure function of the window size and a few facts, so tests need no tree.
 
-use celestina_app::{
-    nav::{plate_width, NavMode},
-    Rect,
-};
-use celestina_tokens::generated::{size, spacing};
+use celestina_app::Rect;
+use celestina_tokens::generated::{control, size};
+use celestina_tokens::Metrics;
 
-/// Gap every first-level box keeps from the window edge.
-pub const MARGIN: f32 = size::WINDOW_MARGIN;
-/// Side panel width: the suite's list plate (`control::SIDEBAR_WIDTH` less the margin).
-pub const SIDE_WIDTH: f32 = plate_width(NavMode::List);
-/// The fixed bar over the window: the brand over the side panel, then the title.
-pub const TOP_BAR_HEIGHT: f32 = spacing::TOP_BAR_HEIGHT;
 /// The side panel shows from this window width (token candidate).
 pub const SIDE_MIN_WINDOW: f32 = 820.0;
-/// Gap between the side panel and the info panel.
-pub const PANEL_GAP: f32 = spacing::MD;
-/// Inset of the floating pieces inside the document region.
-pub const INSET: f32 = spacing::MD;
 /// Path and search pills (token candidate).
 pub const PILL_HEIGHT: f32 = size::CONTROL_HEIGHT_LG;
 /// Tab strip, shown from two tabs (token candidate).
@@ -27,16 +15,12 @@ pub const TAB_HEIGHT: f32 = 36.0;
 pub const CONTEXT_HEIGHT: f32 = 40.0;
 /// Header of the details view (`round(11 * 1.0) + 18`).
 pub const DETAILS_HEIGHT: f32 = 29.0;
-/// List row (token candidate).
-pub const ROW_HEIGHT: f32 = size::ROW_HEIGHT_LG;
 /// A list row's slot pads its plate this much a side.
 pub const ROW_SLOT_INSET: f32 = 4.0;
 /// Room under the list for the capsule (34 + 24).
 pub const FOOTER: f32 = 58.0;
 /// Bottom capsule (token candidate).
 pub const CAPSULE_SIZE: (f32, f32) = (102.0, 34.0);
-/// Gap between stacked floating rows.
-pub const ROW_GAP: f32 = spacing::SM;
 /// The search pill's widest (token candidate).
 pub const SEARCH_MAX: f32 = 360.0;
 /// The path pill's narrowest.
@@ -46,6 +30,7 @@ pub const PATH_MIN: f32 = 180.0;
 #[derive(Clone, Copy, Debug)]
 pub struct LayoutInput {
     pub size: (f32, f32),
+    pub metrics: Metrics,
     pub tabs: bool,
     pub context: bool,
     pub details: bool,
@@ -88,41 +73,52 @@ pub fn search_width(bar_width: f32, expanded: bool) -> f32 {
 impl Layout {
     pub fn new(input: LayoutInput) -> Layout {
         let (w, h) = input.size;
+        let m = input.metrics;
+        // The gap round the first-level boxes, between the floating pieces
+        // and between stacked rows.
+        let (margin, inset_px, row_gap) = (m.window_margin, m.spacing.md, m.spacing.sm);
+        let (top_bar, panel_gap) = (m.title_band, m.spacing.md);
+        // The suite's list plate.
+        let side_width = control::SIDEBAR_WIDTH - margin;
         let side_visible = w >= SIDE_MIN_WINDOW;
         let (side, info) = if side_visible {
-            let top = h - MARGIN - input.info_height;
+            let top = h - margin - input.info_height;
             (
                 Some(Rect {
-                    x: MARGIN,
-                    y: TOP_BAR_HEIGHT,
-                    w: SIDE_WIDTH,
-                    h: (top - PANEL_GAP - TOP_BAR_HEIGHT).max(0.0),
+                    x: margin,
+                    y: top_bar,
+                    w: side_width,
+                    h: (top - panel_gap - top_bar).max(0.0),
                 }),
                 Some(Rect {
-                    x: MARGIN,
+                    x: margin,
                     y: top,
-                    w: SIDE_WIDTH,
+                    w: side_width,
                     h: input.info_height,
                 }),
             )
         } else {
             (None, None)
         };
+        // On the line of the bar's title, as the shared page frame.
         let doc_x = if side_visible {
-            MARGIN + SIDE_WIDTH + MARGIN
+            control::SIDEBAR_WIDTH + margin + m.plate_padding
         } else {
-            MARGIN
+            margin
         };
+        // What keeps the list's square corners out of the window's: 16 px
+        // from its edges, whatever the margin.
+        let clear = (size::WINDOW_MARGIN - margin).max(0.0); // style: allow 16 px from the edges in every density
         let doc = Rect {
             x: doc_x,
-            y: TOP_BAR_HEIGHT,
-            w: (w - doc_x - MARGIN).max(0.0),
-            h: (h - TOP_BAR_HEIGHT - MARGIN).max(0.0),
+            y: top_bar,
+            w: (w - doc_x - margin).max(0.0),
+            h: (h - top_bar - margin).max(0.0),
         };
-        let inner_w = (doc.w - 2.0 * INSET).max(0.0);
+        let inner_w = (doc.w - 2.0 * inset_px).max(0.0);
         let bar = Rect {
-            x: doc.x + INSET,
-            y: doc.y + INSET,
+            x: doc.x + inset_px,
+            y: doc.y + inset_px,
             w: inner_w,
             h: PILL_HEIGHT,
         };
@@ -138,26 +134,26 @@ impl Layout {
         let path_pill = Rect {
             x: bar.x,
             y: bar.y,
-            w: PATH_MIN.max(search_pill.x - ROW_GAP - bar.x),
+            w: PATH_MIN.max(search_pill.x - row_gap - bar.x),
             h: PILL_HEIGHT,
         };
         let mut below = bar.y + PILL_HEIGHT;
-        let mut inset = INSET + PILL_HEIGHT;
+        let mut inset = inset_px + PILL_HEIGHT;
         let mut stack = |height: f32| {
             let rect = Rect {
                 x: bar.x,
-                y: below + ROW_GAP,
+                y: below + row_gap,
                 w: inner_w,
                 h: height,
             };
             below = rect.y + height;
-            inset += ROW_GAP + height;
+            inset += row_gap + height;
             rect
         };
         let tabs = input.tabs.then(|| stack(TAB_HEIGHT));
         let context = input.context.then(|| stack(CONTEXT_HEIGHT));
-        inset += ROW_GAP;
-        let card_y = bar.y - INSET;
+        inset += row_gap;
+        let card_y = bar.y - inset_px;
         let card = Rect {
             x: doc.x,
             y: card_y,
@@ -167,27 +163,27 @@ impl Layout {
         // As wide as a row's plate (the list's slot pads it 4 a side), so
         // the column titles stand over the columns.
         let details = input.details.then_some(Rect {
-            x: card.x + ROW_SLOT_INSET,
+            x: card.x + clear + ROW_SLOT_INSET,
             y: card.y + inset,
-            w: (card.w - 2.0 * ROW_SLOT_INSET).max(0.0),
+            w: (card.w - 2.0 * (clear + ROW_SLOT_INSET)).max(0.0),
             h: DETAILS_HEIGHT,
         });
         let list_top = card.y
             + inset
             + if input.details {
-                DETAILS_HEIGHT + INSET
+                DETAILS_HEIGHT + inset_px
             } else {
-                16.0
+                m.spacing.lg
             };
         let list = Rect {
-            x: card.x,
+            x: card.x + clear,
             y: list_top,
-            w: card.w,
-            h: (card.y + card.h - list_top).max(0.0),
+            w: (card.w - 2.0 * clear).max(0.0),
+            h: (card.y + card.h - clear - list_top).max(0.0),
         };
         let capsule = Rect {
-            x: card.x + INSET,
-            y: card.y + card.h - CAPSULE_SIZE.1 - INSET,
+            x: card.x + inset_px,
+            y: card.y + card.h - CAPSULE_SIZE.1 - inset_px,
             w: CAPSULE_SIZE.0,
             h: CAPSULE_SIZE.1,
         };

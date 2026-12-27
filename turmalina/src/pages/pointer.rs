@@ -4,8 +4,7 @@ use celestina_app::{
     controls::{card, section_label, SliderSpec},
     ViewCx,
 };
-use celestina_tokens::generated::spacing;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{Key, View};
 use turmalina_core::{
     profile::{ThumbWheelSettings, WheelSettings},
     Action, Capability, Device,
@@ -16,7 +15,7 @@ use super::{
     rows::{self, Row},
 };
 use crate::{
-    action_menu, copy,
+    action_menu, copy, look,
     page::Shown,
     profiles::{self, base_speed, base_thumb, base_wheel, thumb_own, wheel_own},
 };
@@ -105,7 +104,11 @@ pub fn pointer_plate(device: &Device, shown: &Shown, key: Key, cx: &ViewCx<'_>) 
             cx,
         ));
     }
-    card(key, vec![column("turmalina-pointer-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-pointer-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 fn slider_spec(level: u16, max: u16) -> SliderSpec {
@@ -116,12 +119,6 @@ fn slider_spec(level: u16, max: u16) -> SliderSpec {
         glyph: None,
         muted: None,
     }
-}
-
-fn column(name: &str, rows_in: Vec<View>) -> View {
-    view::col(Key::named(name))
-        .gap(spacing::XS)
-        .children(rows_in)
 }
 
 /// "Rueda": free spin, its threshold, smooth and natural scrolling.
@@ -189,7 +186,11 @@ pub fn wheel_plate(device: &Device, shown: &Shown, key: Key, cx: &ViewCx<'_>) ->
             cx,
         ));
     }
-    card(key, vec![column("turmalina-wheel-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-wheel-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// "Rueda lateral": its action, speed and direction.
@@ -233,5 +234,9 @@ pub fn thumb_plate(device: &Device, shown: &Shown, key: Key, cx: &ViewCx<'_>) ->
             cx,
         ));
     }
-    card(key, vec![column("turmalina-thumb-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-thumb-rows", rows_in, cx)],
+        cx,
+    )
 }

@@ -285,7 +285,7 @@ fn capsule(theme: &Theme, name: &str, pieces: Vec<View>) -> Option<View> {
         centred(view::row(zone_key(zone_index(name) as u64)))
             .height(CAPSULE_H)
             .padding_xy(CAPSULE_PADDING, 0.0)
-            .gap(theme.spacing.sm)
+            .gap(super::PIECE_GAP)
             .haze(theme.radius_lg)
             .children(pieces.into_iter().map(|piece| piece.height(PILL_H))),
     )

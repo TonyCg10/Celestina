@@ -35,6 +35,22 @@ pub fn connected_line(count: usize) -> String {
     }
 }
 
+/// The questions before something is forgotten or removed.
+pub mod ask {
+    pub const FORGET: &str = "Olvidar";
+    pub const FORGET_BODY: &str = "Habrá que emparejarlo de nuevo.";
+    pub const REMOVE: &str = "Quitar";
+    pub const REMOVE_BODY: &str = "El móvil dejará de ver esta orden.";
+
+    pub fn forget_title(name: &str) -> String {
+        format!("¿Olvidar {name}?")
+    }
+
+    pub fn remove_title(name: &str) -> String {
+        format!("¿Quitar «{name}»?")
+    }
+}
+
 /// What the scripted phone of `MAGNETITA_FAKE=1` shows.
 pub mod fake {
     pub const PHONE: &str = "Galaxy S25 Ultra";
@@ -166,7 +182,7 @@ pub mod devices {
     pub const OPEN_FILES: &str = "Abrir los archivos del móvil";
     pub const PAIR_DEVICE: &str = "Emparejar el móvil";
     pub const RING: &str = "Hacer sonar el móvil";
-    pub const UNPAIR: &str = "Desvincular el móvil";
+    pub const UNPAIR: &str = "Olvidar el móvil";
     pub const MIRROR_FULL: &str = "Pantalla completa";
     pub const MIRROR_APP: &str = "Una app";
     pub const MIRROR_FROM_PC: &str = "Elegir en el PC";
@@ -341,9 +357,8 @@ pub mod messages {
     pub const EMPTY_CODES: &str = "Sin códigos de verificación.";
     pub const EMPTY_OTHER: &str = "Sin otros mensajes.";
     pub const NO_MATCH: &str = "Ningún mensaje coincide.";
-    pub const SEARCH: &str = "Buscar";
+    pub const OPEN: &str = "Abrir";
     pub const SEARCH_PLACEHOLDER: &str = "Buscar en los mensajes";
-    pub const SEARCH_CLOSE: &str = "Cerrar la búsqueda";
     pub const COPY: &str = "Copiar";
     pub const GROUP: &str = "Grupo";
     /// A sender that is no contact and whose country is not known.

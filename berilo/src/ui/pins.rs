@@ -2,6 +2,7 @@
 
 use berilo_core::{Profile, TabState};
 use celestina_app::{Key, ViewCx};
+use celestina_app_pieces::tile_selected;
 use celestina_paint::Role;
 use celestina_ui::{view, View};
 
@@ -9,32 +10,25 @@ use super::{centred, k_pin, tabs::row_spec, Ui, TAB_RADIUS};
 
 /// The grid, or nothing when no tab is pinned. The favicon is a globe until
 /// favicons are fetched.
-pub fn pin_grid(ui: &Ui, profile: &Profile, _cx: &ViewCx<'_>) -> Option<View> {
+pub fn pin_grid(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
     if profile.pinned.is_empty() {
         return None;
     }
     let columns = ui.settings.values.pin_columns.number();
-    let mut grid = view::col(Key::named("pins")).gap(4.0);
+    let mut grid = view::col(Key::named("pins")).gap(cx.theme.spacing.xs);
     for (r, chunk) in profile.pinned.chunks(columns).enumerate() {
         let mut row = view::row(Key::indexed("pin-row", r as u64))
-            .gap(4.0)
+            .gap(cx.theme.spacing.xs)
             .height(ui.pin_height());
         for tab in chunk {
             let key = k_pin(tab.id);
             let selected = ui.active == Some(tab.id);
-            let role = if selected {
-                Some(Role::AccentSoft)
-            } else if ui.hover == Some(key) {
-                Some(Role::RowHover)
-            } else {
-                None
-            };
             let mut plate = centred(view::row(Key::indexed("pin-plate", tab.id.0)))
                 .grow()
                 .radius(TAB_RADIUS);
             plate.style.justify_content = taffy::JustifyContent::CENTER;
-            if let Some(role) = role {
-                plate = plate.fill(role);
+            if ui.hover == Some(key) && !selected {
+                plate = plate.fill(Role::RowHover);
             }
             plate = plate.child(super::favicons::tab_icon(
                 ui,
@@ -44,6 +38,9 @@ pub fn pin_grid(ui: &Ui, profile: &Profile, _cx: &ViewCx<'_>) -> Option<View> {
             ));
             if tab.state == TabState::Sleeping && !selected {
                 plate = plate.opacity(super::tabs::SLEEPING);
+            }
+            if selected {
+                plate = tile_selected(plate, cx.theme);
             }
             row = row.child(view::pointer_area(key, row_spec()).grow().child(plate));
         }

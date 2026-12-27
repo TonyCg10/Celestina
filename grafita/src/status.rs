@@ -3,7 +3,6 @@
 //! size as a percentage (zoom).
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{size, spacing};
 use celestina_ui::{view, Key, View};
 use taffy::AlignItems;
 
@@ -74,16 +73,23 @@ fn zoom_percent(font_size: u32) -> u32 {
 /// The line, as wide as its parent, for text `font_size` points large.
 pub fn view(theme: &Theme, status: &Status, font_size: u32) -> View {
     // The line sits on the window's bottom edge: its text lifts as the corner rounds.
-    let inset = celestina_app_kit::size::corner_inset(theme.material.radius_window);
+    let inset = celestina_app_kit::size::corner_inset(theme.metrics.radius.window);
     let mut row = view::row(Key::named("grafita-status"))
         .height(HEIGHT)
-        .padding_sides(0.0, inset, inset - size::WINDOW_MARGIN)
-        .gap(spacing::MD)
-        .child(view::text(
-            Key::named("grafita-status-caret"),
-            &copy::caret(status.line, status.column),
-            caption(Role::TextLo, theme, true),
-        ));
+        .padding_sides(
+            0.0,
+            inset,
+            inset - celestina_app_kit::size::corner_inset(0.0),
+        )
+        .gap(theme.spacing.md)
+        .child(
+            view::text(
+                Key::named("grafita-status-caret"),
+                &copy::caret(status.line, status.column),
+                caption(Role::TextLo, theme, true),
+            )
+            .shrink(0.0),
+        );
     row.style.align_items = AlignItems::CENTER;
     let (words, role) = match &status.text {
         Text::Idle => (None, Role::TextLo),
@@ -92,15 +98,19 @@ pub fn view(theme: &Theme, status: &Status, font_size: u32) -> View {
         Text::Error(text) => (Some(text.as_str()), Role::Danger),
     };
     if let Some(words) = words {
-        row = row.child(view::text(
-            Key::named("grafita-status-text"),
-            words,
-            caption(role, theme, false),
-        ));
+        row = row.child(
+            view::text(
+                Key::named("grafita-status-text"),
+                words,
+                caption(role, theme, false),
+            )
+            .elide()
+            .min_width(0.0),
+        );
     }
     if let Some(container) = &status.container {
         let mut end = view::row(Key::named("grafita-status-container"))
-            .gap(spacing::XS)
+            .gap(theme.spacing.xs)
             .child(view::icon(Key::named("icon"), "file-text", CAPTION_ICON).tint(Role::TextLo))
             .child(view::text(
                 Key::named("text"),
@@ -163,8 +173,7 @@ mod tests {
         let zoom = rect_of(&tree, zoom_key());
         assert!(
             row.x + row.w - zoom.x - zoom.w
-                <= celestina_app_kit::size::corner_inset(Theme::dark().material.radius_window)
-                    + 0.5,
+                <= celestina_app_kit::size::corner_inset(Theme::dark().metrics.radius.window) + 0.5,
             "{zoom:?} at the end of {row:?}"
         );
         let imported = Status {

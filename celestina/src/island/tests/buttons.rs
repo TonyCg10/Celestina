@@ -456,3 +456,16 @@ fn a_dim_connect_is_left_out_of_the_tab_order() {
         StepFocus::Primary
     );
 }
+
+#[test]
+fn the_clipboard_delete_is_danger_and_after_cancel() {
+    let theme = Theme::dark();
+    let view = clipboard_view(&theme, true);
+    let bar = node(&view, Key::named("clip-bar"));
+    let at = |key| bar.children.iter().position(|part| part.key == key);
+    assert!(at(clipboard::cancel_key()) < at(clipboard::confirm_key()));
+    assert_eq!(
+        plate(node(&view, clipboard::confirm_key())).role,
+        Role::Danger
+    );
+}

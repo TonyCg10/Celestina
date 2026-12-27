@@ -63,7 +63,6 @@ pub const OPEN_SIZE: (u32, u32) = (1248, 768);
 pub const MIN_SIZE: (u32, u32) = (640, 420);
 /// From a notice to the window's lower right corner.
 const NOTICE_INSET: f32 = 24.0;
-pub use ui::window::{PAGE_INSET, PAGE_RADIUS};
 
 pub fn page_key() -> Key {
     Key::named("page")

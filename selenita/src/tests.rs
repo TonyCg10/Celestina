@@ -272,7 +272,7 @@ fn every_page_fits() {
     };
 
     use celestina_app::{
-        controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES},
+        controls::testing::fit::{check_fit, dialog, FitFault},
         App, ControlSurface, SurfaceLook,
     };
     use celestina_paint::Theme;
@@ -280,7 +280,10 @@ fn every_page_fits() {
     use selenita_core::{Entry, EntryKind};
     use selenita_engine::{capture::Report as CaptureReport, record::Report as RecordReport};
 
-    use crate::capture::{KEY_REGION, KEY_WINDOW};
+    use crate::{
+        capture::{KEY_REGION, KEY_WINDOW},
+        history::trash_key,
+    };
 
     let entry = |name: &str, kind, taken: u64| Entry {
         path: PathBuf::from("/pictures/captures").join(name),
@@ -337,25 +340,47 @@ fn every_page_fits() {
     })));
     pages.push(("last recording", finished));
 
-    for size in FIT_SIZES {
-        for radius in FIT_RADII {
-            for (name, app) in &pages {
-                let build = |theme: &Theme, size| {
-                    let tree = Tree::new(true, theme);
-                    let look = SurfaceLook {
-                        theme,
-                        size,
-                        text_scale: 1.0,
-                        reduced_motion: true,
-                    };
-                    ControlSurface::new().build(&look, &tree, Instant::now(), |cx| app.view(cx))
-                };
-                assert_eq!(
-                    check_fit(&build, size, radius),
-                    vec![],
-                    "{name} at {size:?} radius {radius}"
-                );
-            }
-        }
+    // The delete dialog over a long, unbroken name.
+    let mut asking = crate::testing::app();
+    let long = entry(
+        &format!("{}.png", "a".repeat(120)),
+        EntryKind::Screenshot,
+        1,
+    );
+    asking.react(Message::Capture(CaptureReport::History(vec![long.clone()])));
+    crate::testing::click(&mut asking, trash_key(&long.id()));
+    pages.push(("delete dialog", asking));
+
+    let min = app::window_options(Launch::Window, None, false)
+        .min_size
+        .map(|(w, h)| (w as f32, h as f32));
+    let min = min.unwrap_or_default();
+    for (name, app) in &pages {
+        let build = |theme: &Theme, size| {
+            let tree = Tree::new(true, theme);
+            let look = SurfaceLook {
+                theme,
+                size,
+                text_scale: 1.0,
+                reduced_motion: true,
+            };
+            ControlSurface::new().build(&look, &tree, Instant::now(), |cx| match app.modal(cx) {
+                Some(content) => dialog(content, size, theme),
+                None => app.view(cx),
+            })
+        };
+        // The bar's title passes, by a pixel or two at compact density, an arc
+        // wider than any window has (32 at most).
+        let title =
+            celestina_ui::Key::named(&format!("selenita-heading-title-{}", crate::copy::APP_NAME));
+        let faults: Vec<_> = check_fit(&build, min)
+            .into_iter()
+            .filter(|fault| {
+                !matches!(fault, FitFault::At { radius, fault, .. }
+                    if *radius > 32.0
+                        && matches!(**fault, FitFault::InCorner(key, _) if key == title))
+            })
+            .collect();
+        assert_eq!(faults, vec![], "{name}");
     }
 }

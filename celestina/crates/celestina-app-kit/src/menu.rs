@@ -5,10 +5,12 @@
 use celestina_paint::{
     silhouette_slices_within, Color, PixmapId, Rect, Role, TextStyle, Theme, Weight,
 };
-use celestina_tokens::generated::{border, control, icon, opacity, radius, size, spacing, Rgba};
+use celestina_tokens::generated::{border, control, icon, opacity, Rgba};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
 use celestina_wayland::{AnchorEdge, Gravity, Placement};
 use taffy::{AlignItems, LengthPercentageAuto};
+
+use crate::selection;
 
 #[cfg(test)]
 mod tests;
@@ -98,11 +100,11 @@ impl MenuItem {
         self.enabled && !matches!(self.kind, MenuItemKind::Separator | MenuItemKind::Section)
     }
 
-    fn height(&self) -> f32 {
+    fn height(&self, theme: &Theme) -> f32 {
         match self.kind {
             MenuItemKind::Separator => SEPARATOR_HEIGHT,
             MenuItemKind::Section => SECTION_HEIGHT,
-            _ => size::CONTROL_HEIGHT,
+            _ => theme.metrics.floating_row,
         }
     }
 
@@ -153,19 +155,26 @@ pub fn chevron_key(row: Key) -> Key {
 
 /// The logical size of a menu of `items`: the menu's width, and each row's
 /// height inside the menu's padding.
-pub fn menu_size(items: &[MenuItem]) -> (f32, f32) {
+pub fn menu_size(items: &[MenuItem], theme: &Theme) -> (f32, f32) {
+    let rows: f32 = items.iter().map(|item| item.height(theme)).sum();
     (
         control::MENU_WIDTH,
-        items.iter().map(MenuItem::height).sum::<f32>() + 2.0 * control::MENU_PADDING,
+        rows + 2.0 * theme.metrics.plate_padding,
     )
 }
 
 /// Where a submenu of width `sub_w` opens: beside the menu `parent`, flipped
 /// to its left when it would leave `bounds_w`. Returns the x of its left edge
 /// and whether it flipped; its top is the row's top less the padding.
-pub fn submenu_origin(row: Rect, parent: Rect, sub_w: f32, bounds_w: f32) -> ((f32, f32), bool) {
+pub fn submenu_origin(
+    row: Rect,
+    parent: Rect,
+    sub_w: f32,
+    bounds_w: f32,
+    theme: &Theme,
+) -> ((f32, f32), bool) {
     let right = parent.x + parent.w;
-    let top = row.y - control::MENU_PADDING;
+    let top = row.y - theme.metrics.plate_padding;
     if right + sub_w <= bounds_w {
         ((right, top), false)
     } else {
@@ -192,7 +201,7 @@ pub fn placement(anchor: Rect, theme: &Theme) -> Placement {
 /// corner the small spacing right of and below the point, so the pointer
 /// does not cover its first row; the compositor flips or slides it near an
 /// edge.
-pub fn placement_at(point: (f32, f32)) -> Placement {
+pub fn placement_at(point: (f32, f32), theme: &Theme) -> Placement {
     Placement {
         anchor: Rect {
             x: point.0,
@@ -202,7 +211,10 @@ pub fn placement_at(point: (f32, f32)) -> Placement {
         },
         anchor_edge: AnchorEdge::TopLeft,
         gravity: Gravity::BottomRight,
-        offset: (spacing::SM as i32, spacing::SM as i32),
+        offset: (
+            theme.spacing.sm.round() as i32,
+            theme.spacing.sm.round() as i32,
+        ),
     }
 }
 
@@ -252,7 +264,7 @@ pub fn menu_view(
     theme: &Theme,
     ink: &mut dyn FnMut(usize, &MenuItem) -> Ink,
 ) -> View {
-    let (w, h) = menu_size(items);
+    let (w, h) = menu_size(items, theme);
     let lead = items.iter().any(MenuItem::has_lead);
     let rows: Vec<View> = items
         .iter()
@@ -267,7 +279,7 @@ pub fn menu_view(
         .haze(theme.radius_lg)
         .clip()
         .size(w, h)
-        .padding(control::MENU_PADDING)
+        .padding(theme.metrics.plate_padding)
         .children(rows)
 }
 
@@ -347,16 +359,25 @@ fn item_row(
     )
     .grow();
     label.style.min_size.width = LengthPercentageAuto::length(0.0);
-    let mut row = view::draw(key, plate_parts(plate))
-        .radius(control::MENU_ROW_RADIUS)
-        .height(size::CONTROL_HEIGHT)
+    let radius = theme.metrics.radius.row;
+    let mut row = view::draw(key, plate_parts(plate, radius))
+        .radius(radius)
+        .height(theme.metrics.floating_row)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.sm);
     row.style.align_items = AlignItems::CENTER;
     if lead {
-        row = row.child(lead_mark(key, item, tone));
+        row = row.child(lead_mark(key, item, tone, theme.metrics.radius.xs));
     }
     row = row.child(label);
+    if current {
+        let mut mark = selection::mark(part(key, "selected"), radius).absolute(0.0, 0.0);
+        mark.style.inset.right = LengthPercentageAuto::length(0.0);
+        mark.style.inset.bottom = LengthPercentageAuto::length(0.0);
+        row = row.child(mark);
+        // Else the mark spans the card, not the row.
+        row.style.position = taffy::Position::Relative;
+    }
     if let Some(hint) = &item.key {
         row = row.child(view::text(
             hint_key(key),
@@ -376,18 +397,16 @@ fn item_row(
     }
 }
 
-fn plate_parts(ink: Ink) -> Vec<celestina_ui::DrawPart> {
-    vec![celestina_ui::DrawPart {
-        shape: celestina_ui::DrawShape::Plate {
-            radius: control::MENU_ROW_RADIUS,
-        },
+fn plate_parts(ink: Ink, radius: f32) -> Vec<DrawPart> {
+    vec![DrawPart {
+        shape: DrawShape::Plate { radius },
         ink,
     }]
 }
 
 /// The chip of a swatch row: `colour` as it is in every theme, inside a
 /// hairline outline.
-fn swatch(key: Key, colour: Rgba) -> View {
+fn swatch(key: Key, colour: Rgba, round: f32) -> View {
     let side = control::MENU_SWATCH_SIZE;
     let rect = Rect {
         x: 0.0,
@@ -402,14 +421,14 @@ fn swatch(key: Key, colour: Rgba) -> View {
             part(
                 DrawShape::Fill {
                     rect,
-                    radius: radius::XS,
+                    radius: round,
                 },
                 Ink::literal(Color(colour.r, colour.g, colour.b, colour.a)),
             ),
             part(
                 DrawShape::Edge {
                     rect,
-                    radius: radius::XS,
+                    radius: round,
                     width: border::HAIRLINE,
                 },
                 Ink::of(Role::DividerStrong),
@@ -417,12 +436,12 @@ fn swatch(key: Key, colour: Rgba) -> View {
         ],
     )
     .size(side, side)
-    .radius(radius::XS)
+    .radius(round)
 }
 
 /// The leading slot, 18 px square: an app image, a semantic icon, a swatch
 /// (14 px, hairline-outlined) or empty space that keeps the labels aligned.
-fn lead_mark(row: Key, item: &MenuItem, tone: Role) -> View {
+fn lead_mark(row: Key, item: &MenuItem, tone: Role, swatch_radius: f32) -> View {
     let slot = view::row(part(row, "lead")).size(LEAD_SIZE, LEAD_SIZE);
     let (mark, side) = match (item.icon, item.swatch) {
         (Some(MenuIcon::Image(id)), _) => (
@@ -440,7 +459,10 @@ fn lead_mark(row: Key, item: &MenuItem, tone: Role) -> View {
                 LEAD_SIZE,
             )
         }
-        (None, Some(colour)) => (swatch(swatch_key(row), colour), control::MENU_SWATCH_SIZE),
+        (None, Some(colour)) => (
+            swatch(swatch_key(row), colour, swatch_radius),
+            control::MENU_SWATCH_SIZE,
+        ),
         (None, None) => return slot,
     };
     let inset = (LEAD_SIZE - side) / 2.0;

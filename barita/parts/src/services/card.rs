@@ -8,11 +8,10 @@ use calisto_client::{
 };
 use celestina_app::{
     controls::{button_with_icon, card, ButtonKind},
-    table::cut_to_width,
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, LengthPercentage};
 
@@ -20,7 +19,7 @@ use super::Services;
 use crate::{
     clock::{self, Zone},
     copy,
-    widgets::{chip, note_height, style},
+    widgets::{style, tag},
 };
 
 /// What Calisto can do to a unit.
@@ -237,11 +236,10 @@ pub struct Input<'a> {
     pub pending: bool,
 }
 
-const BUTTON: f32 = celestina_tokens::generated::control::CAPSULE_BUTTON_HEIGHT;
 const HEAD: f32 = 36.0;
 const GAP: f32 = 4.0;
-/// The room the «Deshacer» button takes beside its line.
-const UNDO_ROOM: f32 = 140.0;
+/// The lines a note wraps to at most; the card reserves them.
+const NOTE_LINES: u16 = 2;
 
 struct Note {
     icon: &'static str,
@@ -249,6 +247,11 @@ struct Note {
     undo: bool,
 }
 
+pub fn detail_key() -> Key {
+    Key::named("barita-services-detail")
+}
+
+/// A line of the card, for its height before a layout measured it.
 fn line_height(cx: &ViewCx<'_>) -> f32 {
     cx.theme.type_scale.caption * 1.45
 }
@@ -257,7 +260,7 @@ fn line_height(cx: &ViewCx<'_>) -> f32 {
 pub fn build(input: &Input<'_>, width: f32, compact: bool, cx: &ViewCx<'_>) -> (View, f32) {
     let theme = cx.theme;
     let item = input.item;
-    let inner = (width - 2.0 * spacing::CARD_INSET - 2.0 * spacing::MD).max(0.0);
+    let inner = (width - 2.0 * cx.theme.metrics.plate_padding - 2.0 * cx.theme.spacing.md).max(0.0);
     let masked = is_masked(item);
     let protection = protection(item);
 
@@ -351,8 +354,6 @@ pub fn build(input: &Input<'_>, width: f32, compact: bool, cx: &ViewCx<'_>) -> (
             .as_deref()
             .unwrap_or(copy::services::NO_PACKAGE)
     );
-    let chips_room = 3.0 * 96.0;
-    let names_room = (inner - chips_room).max(0.0);
     let first = style(
         theme.type_scale.row_title,
         Weight::Semibold,
@@ -365,24 +366,19 @@ pub fn build(input: &Input<'_>, width: f32, compact: bool, cx: &ViewCx<'_>) -> (
         false,
         Role::TextLo,
     );
-    let names = view::col(part(10)).width(names_room).child(view::text(
-        part(11),
-        &cut_to_width(title, first.size, names_room),
-        first,
-    ));
-    let names = names.child(view::text(
-        part(12),
-        &cut_to_width(&sub, second.size, names_room),
-        second,
-    ));
+    let names = view::col(part(10))
+        .grow()
+        .min_width(0.0)
+        .child(view::text(part(11), title, first).elide())
+        .child(view::text(part(12), &sub, second).elide());
     let scope_word = match item.scope {
         Scope::System => copy::services::SYSTEM,
         _ => copy::services::USER,
     };
     let enabled_word = copy::services::enabled(&item.enabled);
     let running = item.active == "active";
-    let chip_of = |n: u64, text: &str, role: Role| chip(part(n), part(n + 1), text, role, theme);
-    let mut chips = view::row(part(13)).gap(spacing::SM).children([
+    let chip_of = |n: u64, text: &str, role: Role| tag(part(n), text, role, cx).shrink(0.0);
+    let mut chips = view::row(part(13)).gap(cx.theme.spacing.sm).children([
         chip_of(20, scope_word, Role::BadgeAccentFill),
         chip_of(
             22,
@@ -408,41 +404,33 @@ pub fn build(input: &Input<'_>, width: f32, compact: bool, cx: &ViewCx<'_>) -> (
         ),
     ]);
     chips.style.align_items = AlignItems::CENTER;
-    let mut spacer = view::row(part(14)).grow();
-    spacer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     let mut head = view::row(part(15))
         .width(inner)
         .height(HEAD)
-        .gap(spacing::SM)
-        .children([names, spacer, chips]);
+        .gap(cx.theme.spacing.sm)
+        .children([names, chips]);
     head.style.align_items = AlignItems::CENTER;
     blocks.push(head);
     height += HEAD;
 
     for (at, text) in facts.iter().enumerate() {
         let ink = style(caption, Weight::Regular, false, Role::TextLo);
-        blocks.push(view::text(
-            Key::indexed("barita-services-fact", at as u64),
-            &cut_to_width(text, ink.size, inner),
-            ink,
-        ));
+        blocks.push(view::text(Key::indexed("barita-services-fact", at as u64), text, ink).elide());
         height += line + GAP;
     }
 
     for (at, note) in notes.iter().enumerate() {
-        let undo_room = if note.undo { UNDO_ROOM } else { 0.0 };
-        let room = (inner - undo_room).max(1.0);
-        let text_height = note_height(&note.text, room, theme);
+        let reserved = f32::from(NOTE_LINES) * line;
         let row_height = if note.undo {
-            text_height.max(BUTTON)
+            reserved.max(cx.theme.control.capsule_height)
         } else {
-            text_height
+            reserved
         };
         let tag = at as u64;
         let mut row = view::row(Key::indexed("barita-services-note-row", tag))
             .width(inner)
-            .height(row_height)
-            .gap(spacing::SM);
+            .gap(cx.theme.spacing.sm);
+        row.style.min_size.height = taffy::LengthPercentageAuto::length(line);
         row = row
             .child(
                 view::icon(
@@ -467,19 +455,22 @@ pub fn build(input: &Input<'_>, width: f32, compact: bool, cx: &ViewCx<'_>) -> (
                         },
                     ),
                 )
-                .max_width((room - icon::SM - spacing::SM).max(1.0)),
+                .wrap_lines(NOTE_LINES)
+                .grow()
+                .min_width(0.0),
             );
         if note.undo {
-            let mut push = view::row(Key::indexed("barita-services-note-gap", tag)).grow();
-            push.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-            row = row.child(push).child(button_with_icon(
-                Services::undo_key(),
-                "rotate-ccw",
-                copy::services::UNDO,
-                ButtonKind::Normal,
-                !input.pending,
-                cx,
-            ));
+            row = row.child(
+                button_with_icon(
+                    Services::undo_key(),
+                    "rotate-ccw",
+                    copy::services::UNDO,
+                    ButtonKind::Normal,
+                    !input.pending,
+                    cx,
+                )
+                .shrink(0.0),
+            );
         }
         row.style.align_items = if note.undo {
             AlignItems::CENTER
@@ -492,8 +483,8 @@ pub fn build(input: &Input<'_>, width: f32, compact: bool, cx: &ViewCx<'_>) -> (
 
     let mut actions = view::row(part(16))
         .width(inner)
-        .height(BUTTON)
-        .gap(spacing::SM);
+        .height(cx.theme.control.capsule_height)
+        .gap(cx.theme.spacing.sm);
     actions.style.align_items = AlignItems::CENTER;
     if input.can_act && !protected && input.mine.is_none() {
         // An unnamed-for-Calisto unit (a path, a template) never leaves the client.
@@ -521,7 +512,7 @@ pub fn build(input: &Input<'_>, width: f32, compact: bool, cx: &ViewCx<'_>) -> (
                 Services::stop_key(),
                 "circle-stop",
                 copy::services::STOP,
-                ButtonKind::Normal,
+                ButtonKind::Destructive,
                 !off,
                 cx,
             ));
@@ -538,16 +529,16 @@ pub fn build(input: &Input<'_>, width: f32, compact: bool, cx: &ViewCx<'_>) -> (
         cx,
     ));
     blocks.push(actions);
-    height += BUTTON;
+    height += cx.theme.control.capsule_height;
 
     let mut body = view::col(part(18)).gap(GAP).children(blocks);
-    body.style.padding.left = LengthPercentage::length(spacing::MD);
-    body.style.padding.right = LengthPercentage::length(spacing::MD);
-    body.style.padding.top = LengthPercentage::length(spacing::SM);
-    body.style.padding.bottom = LengthPercentage::length(spacing::SM);
-    let total = height + 2.0 * (spacing::SM + spacing::CARD_INSET);
+    body.style.padding.left = LengthPercentage::length(cx.theme.spacing.md);
+    body.style.padding.right = LengthPercentage::length(cx.theme.spacing.md);
+    body.style.padding.top = LengthPercentage::length(cx.theme.spacing.sm);
+    body.style.padding.bottom = LengthPercentage::length(cx.theme.spacing.sm);
+    let total = height + 2.0 * (cx.theme.spacing.sm + cx.theme.metrics.plate_padding);
     (
-        card(Key::named("barita-services-detail"), vec![body], cx).width(width),
+        card(detail_key(), vec![body], cx).width(width).shrink(0.0),
         total,
     )
 }

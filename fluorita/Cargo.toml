@@ -45,6 +45,8 @@ path = "src/main.rs"
 # controls, the drop target and the activation hand-off. With its picture
 # loader (default features): the library shows thumbnails.
 celestina-app = { path = "../celestina/crates/celestina-app" }
+# The suite's shared dialogs, states and page frame.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 # The host-free parts of the apps (navigation, window chrome, the media cell).
 celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # The painter's theme and semantic roles a view is described with.
@@ -81,7 +83,7 @@ siderita-ops = { path = "../celestina-rs/crates/siderita-ops" }
 image = { version = "=0.25.6", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff"] }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` builds, features as the other apps'.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # An edited copy of a capture joins Selenita's history (`adopt`), by the rule
 # Selenita itself applies.
 selenita-core = { path = "../celestina-rs/crates/selenita-core" }

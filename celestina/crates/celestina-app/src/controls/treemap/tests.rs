@@ -2,7 +2,7 @@
 
 use celestina_paint::Role;
 use celestina_tokens::generated::opacity;
-use celestina_ui::{DrawPart, DrawShape, Key, UiEvent, View, ViewKind};
+use celestina_ui::{DrawPart, DrawShape, Key, TextFit, UiEvent, View, ViewKind};
 
 use super::*;
 use crate::controls::{
@@ -90,7 +90,7 @@ fn the_cursor_tile_draws_the_focus_ring() {
     assert!(!b.view_of(key("left")).expect("tile").focusable);
     assert!(parts(right)
         .iter()
-        .any(|p| p.ink.role == Role::SurfaceSelected));
+        .any(|p| p.ink.role == Role::SelectedWash));
 }
 
 #[test]
@@ -99,12 +99,12 @@ fn a_marked_tile_draws_the_mark() {
     tiles[0].marked = true;
     let b = bench(tiles, None);
     let marked = parts(b.view_of(key("left")).expect("tile"));
-    assert!(marked.iter().any(|p| p.ink.role == Role::SurfaceSelected));
+    assert!(marked.iter().any(|p| p.ink.role == Role::SelectedWash));
     assert!(marked
         .iter()
         .any(|p| matches!(p.shape, DrawShape::Rim { .. }) && p.ink.role == Role::Accent));
     let plain = parts(b.view_of(key("right")).expect("tile"));
-    assert!(!plain.iter().any(|p| p.ink.role == Role::SurfaceSelected));
+    assert!(!plain.iter().any(|p| p.ink.role == Role::SelectedWash));
 }
 
 #[test]
@@ -120,21 +120,15 @@ fn a_dimmed_tile_is_drawn_faded() {
 }
 
 #[test]
-fn a_tile_too_small_for_its_label_hides_it() {
-    let tiles = vec![
-        tile("big", (0.0, 0.0, 0.9, 1.0)),
-        tile("small", (0.9, 0.0, 0.1, 0.1)),
-    ];
-    let b = bench(tiles, None);
-    let label = |name: &str| {
-        b.view_of(key(name))
-            .expect("tile")
-            .children
-            .iter()
-            .any(|c| c.key == part(key(name), "label"))
-    };
-    assert!(label("big"));
-    assert!(!label("small"));
+fn a_long_label_is_cut_at_its_tiles_width_and_a_tiny_tile_has_none() {
+    let name = "a-very-long-folder-name-that-cannot-fit-its-tile.tar.gz";
+    let small = tile("small", (0.9, 0.0, 0.1, 0.1));
+    let b = bench(vec![tile(name, (0.0, 0.0, 0.5, 1.0)), small], None);
+    let label = part(key(name), "label");
+    let kind = &b.view_of(label).expect("label").kind;
+    assert!(matches!(kind, ViewKind::Text { text, fit: TextFit::Middle, .. } if text == name));
+    assert!(b.rect(label).w > 0.0 && b.rect(label).w <= b.rect(key(name)).w);
+    assert!(b.view_of(key("small")).expect("tile").children.is_empty());
 }
 
 #[test]
@@ -191,7 +185,7 @@ fn a_rect_that_is_not_finite_is_placed_at_the_origin() {
 #[test]
 fn a_tile_is_concentric_with_the_panel() {
     let b = bench(halves(), None);
-    let expected = celestina_paint::Theme::dark().radius_lg - GAP;
+    let expected = celestina_paint::Theme::dark().radius_lg - 8.0;
     match parts(b.view_of(key("left")).expect("tile"))[0].shape {
         DrawShape::Plate { radius } => assert_eq!(radius, expected),
         ref other => panic!("not a plate: {other:?}"),

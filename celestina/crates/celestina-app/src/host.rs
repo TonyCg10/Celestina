@@ -53,7 +53,7 @@ use std::{
     time::Instant,
 };
 
-use celestina_paint::{IconThemes, MaterialStyle, Painter, Rect, TextSystem, Theme};
+use celestina_paint::{IconThemes, Painter, Rect, TextSystem, Theme};
 use celestina_settings::{Appearance, Material};
 use celestina_tokens::control;
 use celestina_ui::{
@@ -75,15 +75,15 @@ use crate::appearance::Reading;
 use crate::drag::DragWatch;
 use crate::error::AppError;
 use crate::label_popup::{LabelLookCx, Labels};
-use crate::material_style;
 use crate::menu::{self, glass_blur_region, MenuCore, MenuItem, MenuPopup, SharedPainter};
-use crate::modal::{card_key, first_focusable, modal_root, Entrance, Exit, Fade};
+use crate::modal::{card_key, modal_root, opening_focus, Entrance, Exit, Fade};
 use crate::motion::LitKeys;
 use crate::notice::{NoticeClick, NoticeKey, NoticeLayer};
 use crate::scroll::ScrollInput;
 use crate::secret::discard;
 use crate::{ControlSurface, SurfaceLook};
 use celestina_app_contract::backdrop::Backdrop;
+use celestina_app_contract::look::window_theme_of;
 
 /// `XKB_KEY_c` and `XKB_KEY_C`: with Ctrl, copy.
 const XKB_KEY_LOWER_C: u32 = 0x63;
@@ -106,9 +106,12 @@ enum Clip {
     Paste,
 }
 
-/// The dark theme of an application window over `style`.
-fn themed(style: &MaterialStyle) -> Theme {
-    Theme::for_window(style)
+/// The dark theme of an application window under the stored look.
+fn themed(material: &Material, appearance: Appearance) -> Theme {
+    window_theme_of(&celestina_settings::look::Look {
+        appearance,
+        material: material.clone(),
+    })
 }
 
 /// The plates of `tree` as the compositor takes them.
@@ -569,13 +572,10 @@ pub(crate) struct Host<A: App> {
     app: A,
     spec: WindowSpec,
     shortcuts: Vec<Shortcut>,
-    /// The material as the file last said, and the theme overrides it maps to.
+    /// The material as the file last said.
     material: Material,
-    style: MaterialStyle,
     /// The compositor makes plates: a plate card paints no fill, only its edge.
     plates: bool,
-    /// The theme at text scale 1.
-    base: Theme,
     /// The theme at the appearance's text scale.
     theme: Theme,
     appearance: Appearance,
@@ -664,9 +664,7 @@ impl<A: App> Host<A> {
         fonts: Option<TextSystem>,
         failure: Rc<Cell<Option<AppError>>>,
     ) -> Host<A> {
-        let style = MaterialStyle::default();
-        let base = themed(&style);
-        let theme = base.scaled(appearance.text_scale.factor());
+        let theme = themed(&Material::default(), appearance);
         Host {
             app,
             spec: options.window_spec(),
@@ -676,9 +674,7 @@ impl<A: App> Host<A> {
             left_modal: None,
             outside: OutsideClick::default(),
             material: Material::default(),
-            style,
             plates: false,
-            base,
             theme,
             appearance,
             activated: false,
@@ -960,7 +956,7 @@ impl<A: App> Host<A> {
                 );
                 let app = &self.app;
                 if let Some(dialog) = self.layer.build(&look, now, |cx| app.modal(cx)) {
-                    let first = first_focusable(&dialog);
+                    let first = opening_focus(&dialog, app.modal_focus());
                     self.layer
                         .apply(modal_root(dialog, size, look.surface.theme), now);
                     if let Some(key) = first {
@@ -1200,13 +1196,8 @@ impl<A: App> Host<A> {
         if !hovered.is_empty() {
             self.deliver(hovered, before, fx);
         }
-        let area = self.app.notice_area(size);
         if let Some(layer) = &mut self.notice {
             lay_out(&mut layer.tree);
-            if layer.calibrate() {
-                layer.apply(size, &self.theme, area, now);
-                lay_out(&mut layer.tree);
-            }
         }
         let moved = self.geometry.replace((size, scale)) != Some((size, scale));
         let rescaled = std::mem::take(&mut self.rescaled);
@@ -2195,7 +2186,7 @@ impl<A: App> Host<A> {
         let core = Rc::new(RefCell::new(core));
         let shell = MenuPopup::new(Rc::clone(&core), Rc::clone(&self.painter));
         let placement = match pointer {
-            Some(point) => menu::placement_at(point),
+            Some(point) => menu::placement_at(point, &self.theme),
             None => menu::placement(self.layer.tree.rect(node), &self.theme),
         };
         if let Some(id) = fx.open_popup(placement, size, Box::new(shell)) {
@@ -2403,35 +2394,26 @@ impl<A: App> Host<A> {
     /// The material the file held at the start, before the follower's first
     /// reading.
     pub(crate) fn with_material(mut self, material: Material) -> Host<A> {
-        self.style = material_style(&material);
         self.material = material;
-        self.base = themed(&self.style);
-        self.theme = self.base.scaled(self.appearance.text_scale.factor());
+        self.theme = themed(&self.material, self.appearance);
         self.layer.tree.set_theme(&self.theme);
         self
     }
 
-    /// The follower read the file: a new text scale, reduced motion or
-    /// material rebuilds the theme, and relays out and redraws; an unreadable
-    /// file keeps the last values.
+    /// The follower read the file: a new appearance or material rebuilds the
+    /// theme, and relays out and redraws; an unreadable file keeps the last
+    /// values.
     pub(crate) fn appearance(&mut self, reading: Reading, fx: &mut dyn Effects) {
         let Reading::Read(look) = reading else {
             return;
         };
-        let appearance = look.appearance;
-        let changed = appearance.text_scale != self.appearance.text_scale
-            || appearance.reduced_motion != self.appearance.reduced_motion
-            || look.material != self.material;
-        self.appearance = appearance;
-        if look.material != self.material {
-            self.style = material_style(&look.material);
-            self.material = look.material;
+        let changed = look.appearance != self.appearance || look.material != self.material;
+        self.appearance = look.appearance;
+        self.material = look.material;
+        if changed {
+            self.retheme();
+            fx.redraw();
         }
-        if !changed {
-            return;
-        }
-        self.retheme();
-        fx.redraw();
     }
 
     /// The compositor makes plates (or not): the plate cards change between
@@ -2440,13 +2422,11 @@ impl<A: App> Host<A> {
         self.plates = available;
     }
 
-    /// Builds the theme again from the material and the text
-    /// scale, and hands it to every tree and to the painter. The next layout
+    /// Builds the theme again from the material and the appearance,
+    /// and hands it to every tree and to the painter. The next layout
     /// shapes the text again.
     fn retheme(&mut self) {
-        // As the shell does: the dark theme at the file's text scale.
-        self.base = themed(&self.style);
-        self.theme = self.base.scaled(self.appearance.text_scale.factor());
+        self.theme = themed(&self.material, self.appearance);
         self.rescaled = true;
         let beneath = self.modal.as_mut().map(|open| &mut open.beneath.tree);
         let notice = self.notice.as_mut().map(|layer| &mut layer.tree);
@@ -2605,7 +2585,7 @@ impl<A: App> Host<A> {
         painter.blurred(whole, control::MODAL_BLUR_SIGMA, &mut |painter| {
             content.paint(painter, now);
         });
-        painter.fill_rounded(whole, self.theme.material.radius_window, self.theme.scrim);
+        painter.fill_rounded(whole, self.theme.metrics.radius.window, self.theme.scrim);
         let card = dialog.node_by_key(card_key()).map(|id| dialog.rect(id));
         match card.filter(|_| fade.blur > 0.0) {
             Some(card) => {
@@ -2629,7 +2609,7 @@ impl<A: App> Host<A> {
     /// The window's content paints its plates as the compositor's (no fill,
     /// the plate edge) while plates are on; a dialog over it paints cards.
     fn sync_plate_edge(&mut self) {
-        let edge = self.plates.then_some(self.style.plate_edge);
+        let edge = self.plates.then_some(self.theme.material.plate_edge);
         match self.modal.as_mut() {
             Some(open) => {
                 open.beneath.tree.set_plate_edge(edge);

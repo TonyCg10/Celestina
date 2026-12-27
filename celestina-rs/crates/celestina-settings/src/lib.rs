@@ -2,7 +2,8 @@
 //! the shell's `shell.json`.
 //!
 //! `~/.config/celestina/appearance.toml` holds the appearance choices every
-//! first-party window honours: reduced motion and the text scale; its `[material]`
+//! first-party window honours: reduced motion, the text scale, the density and the
+//! roundness; its `[material]`
 //! table holds the liquid glass material's app and shell values ([`material`]),
 //! and [`niri_material`] writes the compositor's share to niri's config directory. This crate is the one owner of that file. It
 //! reads and writes it ([`load`], [`load_stored`], [`save`]), watches it
@@ -28,6 +29,8 @@ pub mod niri_material;
 pub mod palette;
 pub mod shell_file;
 mod watch;
+
+pub use celestina_tokens::{Density, Roundness};
 
 pub use appearance::{
     env_forces_reduced_motion, load, load_stored, load_stored_strict, path, save, Appearance,

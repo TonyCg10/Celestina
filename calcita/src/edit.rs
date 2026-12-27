@@ -1,5 +1,5 @@
 //! Edit mode of a document window: the edit session and its undo, the text box
-//! card, saving, and the question `"Cambios sin guardar"` before leaving.
+//! card, saving, and the unsaved dialog before leaving.
 
 use std::{collections::HashSet, sync::Arc};
 
@@ -9,14 +9,9 @@ use calcita_core::annot::{
     form::FieldId,
     AnnotId, Annotation, Kind, Rect,
 };
-use celestina_app::{
-    controls::{button, ButtonKind},
-    MenuItem, MenuItemKind, ViewCx,
-};
-use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{spacing, type_scale};
-use celestina_ui::{view, EditorId, Key, UiEvent, View};
-use taffy::{AlignItems, JustifyContent};
+use celestina_app::{MenuItem, MenuItemKind, ViewCx};
+use celestina_app_pieces as dialog;
+use celestina_ui::{EditorId, Key, UiEvent, View};
 
 use crate::{
     canvas, copy,
@@ -30,8 +25,6 @@ use crate::{
 
 /// The editor of the text box card.
 pub const CARD_EDITOR: EditorId = EditorId(0xca1c_17a0);
-/// The question card's width. Token candidate.
-const QUESTION_WIDTH: f32 = 420.0;
 
 /// What an edit session works on: the file's version when it began, its
 /// annotations, page boxes and form as read, and the edits made since.
@@ -83,7 +76,7 @@ pub struct Editing {
     pub field: Option<forms::Active>,
     /// The last widget Tab stopped at, where the next Tab goes on from.
     pub last_field: Option<(FieldId, usize)>,
-    /// The question `"Cambios sin guardar"` is open, for this reason.
+    /// The unsaved dialog is open, for this reason.
     pub asking: Option<Leave>,
     pub saving: bool,
     /// The window closes once the save asked from the close question lands.
@@ -98,6 +91,8 @@ pub struct Editing {
     dark_before: bool,
     /// The edit row's sideways offset, px.
     pub row_offset: f32,
+    /// The edit row's content width at the last layout, px.
+    pub row_width: f32,
     bin: Arc<dyn Bin>,
 }
 
@@ -123,6 +118,7 @@ impl Default for Editing {
             stale: HashSet::new(),
             dark_before: false,
             row_offset: 0.0,
+            row_width: 0.0,
             bin: Arc::new(DesktopTrash),
         }
     }
@@ -502,14 +498,22 @@ pub fn escape(doc: &mut DocState) -> bool {
     if commit_card(doc) || forms::escape(doc) {
         return true;
     }
-    if doc.edit.asking.take().is_some() {
-        doc.edit.closing = false;
+    if dismiss(doc) {
         return true;
     }
     if doc.edit.gesture.is_some() {
         return tools::cancel(doc);
     }
     editing(doc) && doc.edit.selected.take().is_some()
+}
+
+/// The question goes and the edits stay. Whether it was up.
+pub fn dismiss(doc: &mut DocState) -> bool {
+    let asked = doc.edit.asking.take().is_some();
+    if asked {
+        doc.edit.closing = false;
+    }
+    asked
 }
 
 /// The file's stamp moved since the session began: says so once (window
@@ -635,20 +639,25 @@ pub fn answer(doc: &mut DocState, choice: Option<SaveChoice>) -> bool {
     }
 }
 
+/// The prefix of the unsaved dialog's keys.
+const UNSAVED: &str = "calcita-unsaved";
+
+/// The unsaved dialog's node.
 pub fn question_key() -> Key {
-    Key::named("calcita-edit-question")
+    Key::named(&format!("{UNSAVED}/dialog"))
+}
+
+pub fn cancel_key() -> Key {
+    dialog::cancel_key(UNSAVED)
 }
 
 pub fn discard_key() -> Key {
-    Key::named("calcita-edit-discard")
+    dialog::discard_key(UNSAVED)
 }
 
-pub fn save_only_key() -> Key {
-    Key::named("calcita-edit-save-only")
-}
-
-pub fn save_both_key() -> Key {
-    Key::named("calcita-edit-save-both")
+/// `"Guardar"` of the dialog, which opens on it.
+pub fn keep_key() -> Key {
+    dialog::save_key(UNSAVED)
 }
 
 /// The question's and the card's clicks. `None` when `ev` is not theirs.
@@ -657,9 +666,10 @@ pub fn react(doc: &mut DocState, ev: &UiEvent) -> Option<bool> {
         UiEvent::Click(key) | UiEvent::Activate(key) => {
             if *key == discard_key() {
                 Some(answer(doc, None))
-            } else if *key == save_only_key() {
-                Some(answer(doc, Some(SaveChoice::EditedOnly)))
-            } else if *key == save_both_key() {
+            } else if *key == cancel_key() {
+                Some(dismiss(doc))
+            } else if *key == keep_key() {
+                // Both files stay: the choice that loses nothing.
                 Some(answer(doc, Some(SaveChoice::Both)))
             } else {
                 tools::react_row(doc, *key)
@@ -672,71 +682,8 @@ pub fn react(doc: &mut DocState, ev: &UiEvent) -> Option<bool> {
     }
 }
 
-fn style(size: f32, weight: Weight, role: Role) -> TextStyle {
-    TextStyle {
-        size,
-        weight,
-        tabular: false,
-        role,
-    }
-}
-
-/// `"Cambios sin guardar"` over the window: `"Descartar"`, `"Guardar solo
-/// la editada"`, `"Guardar ambas"`. `stage` is the size under the bars.
-pub fn question_view(doc: &DocState, stage: (f32, f32), cx: &ViewCx<'_>) -> Option<View> {
+/// The unsaved changes of the document `name`, for the window's modal layer.
+pub fn question_view(doc: &DocState, name: &str, cx: &ViewCx<'_>) -> Option<View> {
     doc.edit.asking?;
-    let mut buttons = view::row(Key::named("calcita-edit-question-buttons"))
-        .gap(spacing::SM)
-        .child(button(
-            discard_key(),
-            copy::DISCARD,
-            ButtonKind::Cancel,
-            true,
-            cx,
-        ))
-        .child(button(
-            save_only_key(),
-            copy::SAVE_EDITED_ONLY,
-            ButtonKind::Normal,
-            !doc.edit.saving,
-            cx,
-        ))
-        .child(button(
-            save_both_key(),
-            copy::SAVE_BOTH,
-            ButtonKind::Main,
-            !doc.edit.saving,
-            cx,
-        ));
-    buttons.style.justify_content = JustifyContent::FLEX_END;
-    let card = view::col(question_key())
-        .fill(Role::Card)
-        .radius(cx.theme.radius_lg)
-        .padding(spacing::LG)
-        .gap(spacing::MD)
-        .width(QUESTION_WIDTH.min(stage.0))
-        .child(view::text(
-            Key::named("calcita-edit-question-title"),
-            copy::UNSAVED_TITLE,
-            style(type_scale::TITLE, Weight::Semibold, Role::TextHi),
-        ))
-        .child(view::text(
-            Key::named("calcita-edit-question-lead"),
-            copy::UNSAVED_LEAD,
-            style(type_scale::BODY, Weight::Regular, Role::TextLo),
-        ))
-        .child(buttons);
-    let mut layer = view::col(Key::named("calcita-edit-question-layer"))
-        .size(stage.0, stage.1)
-        .absolute(0.0, 0.0)
-        .child(
-            view::col(Key::named("calcita-edit-question-scrim"))
-                .fill(Role::Scrim)
-                .size(stage.0, stage.1)
-                .absolute(0.0, 0.0),
-        )
-        .child(card);
-    layer.style.align_items = AlignItems::CENTER;
-    layer.style.justify_content = JustifyContent::CENTER;
-    Some(layer)
+    Some(dialog::unsaved(UNSAVED, name, doc.edit.saving, cx))
 }

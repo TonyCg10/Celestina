@@ -27,6 +27,9 @@ const RING: f32 = 2.0;
 /// The strip's height: a frame and its padding.
 pub const FILMSTRIP_HEIGHT: f32 = FRAME.1 + 2.0 * STRIP_PADDING;
 
+/// A capsule's end padding and the gap between its controls.
+const CAPSULE_GAP: f32 = 4.0;
+
 /// Which side an arrow is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
@@ -40,8 +43,8 @@ pub fn media_capsule(key: Key, children: Vec<View>) -> View {
         .fill(Role::MediaScrim)
         .radius(radius::PILL)
         .height(CAPSULE_HEIGHT)
-        .padding_xy(4.0, 0.0)
-        .gap(4.0)
+        .padding_xy(CAPSULE_GAP, 0.0)
+        .gap(CAPSULE_GAP)
         .children(children);
     capsule.style.align_items = AlignItems::CENTER;
     capsule
@@ -127,8 +130,8 @@ pub fn chrome_bottom(key: Key, view: Size, height: f32, child: View) -> View {
 
 /// The filmstrip: a capsule at the stage's foot with the folder's frames
 /// around the current one. Each frame is keyed by the app (a click opens
-/// it); the current one carries a 2 px `accent` ring inside its edge, keyed
-/// [`current_ring`].
+/// it); the current one wears the shared selection, the accent wash and a
+/// 2 px outline inside its edge, keyed [`current_ring`].
 pub fn filmstrip(theme: &Theme, key: Key, frames: &[(Key, ThumbState)], current: usize) -> View {
     let mut strip = view::row(key)
         .fill(Role::MediaScrim)
@@ -168,13 +171,21 @@ fn frame(key: Key, thumb: ThumbState, current: bool) -> View {
         node = node.child(
             view::draw(
                 current_ring(key),
-                vec![DrawPart {
-                    shape: DrawShape::Rim {
-                        radius: FRAME_RADIUS,
-                        width: RING,
+                vec![
+                    DrawPart {
+                        shape: DrawShape::Plate {
+                            radius: FRAME_RADIUS,
+                        },
+                        ink: Ink::of(Role::SelectedWash),
                     },
-                    ink: Ink::of(Role::Accent),
-                }],
+                    DrawPart {
+                        shape: DrawShape::Rim {
+                            radius: FRAME_RADIUS,
+                            width: RING,
+                        },
+                        ink: Ink::of(Role::SelectedBar),
+                    },
+                ],
             )
             .size(FRAME.0, FRAME.1)
             .absolute(0.0, 0.0),

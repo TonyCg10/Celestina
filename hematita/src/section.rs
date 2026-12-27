@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use celestina_app::{nav::Section as NavSection, AppCx, TickCx, UiEvent, View, ViewCx};
+use celestina_app::{nav::Section as NavSection, AppCx, FieldId, TickCx, UiEvent, View, ViewCx};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key};
 use hematita_engine::sampler::Snapshot;
@@ -135,6 +135,27 @@ pub trait SectionView {
     /// Browse the folder `path` (Almacenamiento's folder argument and
     /// hand-off); true when the page took it.
     fn open_folder(&mut self, _path: std::path::PathBuf) -> bool {
+        false
+    }
+
+    /// The search field the page puts in the title bar, if it has one.
+    fn search(&self, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
+
+    /// The key of that field's node.
+    fn search_field_key(&self) -> Option<Key> {
+        None
+    }
+
+    /// Forgets the searched word, as its field is hidden; the field to empty.
+    fn clear_search(&mut self) -> Option<FieldId> {
+        None
+    }
+
+    /// The item `index` of the context menu opened on `anchor` was chosen.
+    /// True when the page changed.
+    fn menu_picked(&mut self, _anchor: Key, _index: usize, _cx: &mut AppCx<'_>) -> bool {
         false
     }
 

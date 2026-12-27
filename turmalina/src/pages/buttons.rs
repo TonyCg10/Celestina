@@ -2,7 +2,6 @@
 //! nested rows of the gesture control.
 
 use celestina_app::{controls::section_label, ViewCx};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View};
 use turmalina_core::{
     action::{Gestures, PlainAction},
@@ -212,7 +211,7 @@ pub fn plate(device: &Device, shown: &Shown, key: Key, cx: &ViewCx<'_>) -> View 
     celestina_app::controls::card(
         key,
         vec![view::col(Key::named("turmalina-buttons-rows"))
-            .gap(spacing::XS)
+            .gap(cx.theme.spacing.xs)
             .children(children)],
         cx,
     )

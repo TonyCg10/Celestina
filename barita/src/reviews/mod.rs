@@ -17,7 +17,6 @@ use celestina_app::{
     AppCx, Notice, NoticeAction, NoticeKind, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::Role;
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key};
 
 use sheet::{Facts, Sheet, Standing};
@@ -28,9 +27,8 @@ use crate::{
     copy,
     source::{self, Acted, Env},
     widgets::{
-        card_height, cell_key, chip, chip_width, hint, id_of, label, line, note_height, page_area,
-        plate, row_key, table_row, text_cell, view_cell, Grid, GridEvent, GridSpec, Line, Scroller,
-        Tone, LABEL_HEIGHT, TALL_ROW,
+        cell_key, id_of, label, line, note, page_area, plate, row_key, table_row, table_row_height,
+        tag, text_cell, view_cell, Grid, GridEvent, GridSpec, Line, Measured, Scroller, Tone,
     },
 };
 
@@ -39,8 +37,22 @@ pub const UNDO: u32 = 7;
 const PENDING_ROW: &str = "barita-pending";
 
 const PREFIX: &str = "barita-reviews";
+
+fn page_key() -> Key {
+    Key::named("barita-reviews-scroll")
+}
+
+fn above_key() -> Key {
+    Key::named("barita-reviews-pending")
+}
+
+fn below_key() -> Key {
+    Key::named("barita-reviews-notes")
+}
 /// The preview's row: two lines tall. Token candidate: none names it.
 const ROW: f32 = 46.0;
+/// The rows the table keeps in sight before the page itself scrolls.
+const LEAST_ROWS: usize = 3;
 
 const COLUMNS: [Column; 5] = [
     Column {
@@ -155,6 +167,12 @@ pub struct Reviews {
     grid: Grid,
     sheet: Option<Sheet>,
     scroll: Scroller,
+    /// The list page scrolls when the window is too short for the table and what surrounds it.
+    page: Scroller,
+    above: Measured,
+    below: Measured,
+    /// The height the sheet's foot had at the last layout.
+    foot: Measured,
     inflight: Option<Inflight>,
     undo_id: Option<String>,
     next_tag: u64,
@@ -191,6 +209,10 @@ impl Reviews {
             grid: Grid::new(None),
             sheet: None,
             scroll: Scroller::default(),
+            page: Scroller::default(),
+            above: Measured::default(),
+            below: Measured::default(),
+            foot: Measured::default(),
             inflight: None,
             undo_id: None,
             next_tag: 0,
@@ -266,6 +288,12 @@ impl Reviews {
             };
         }
         if self.sheet.is_none() {
+            if matches!(ev, UiEvent::Scroll(key, ..) if *key == page_key()) {
+                return Handled {
+                    taken: self.page.event(ev),
+                    ..Handled::IGNORED
+                };
+            }
             let (UiEvent::Click(key) | UiEvent::Activate(key)) = ev else {
                 return Handled::IGNORED;
             };
@@ -527,16 +555,19 @@ impl Reviews {
     pub fn tick(&mut self, cx: &mut TickCx<'_>) {
         if self.sheet.is_some() {
             self.scroll.tick(sheet::scroll_key(), cx);
+            self.foot.take(sheet::foot_key(), cx);
         } else {
+            self.page.tick(page_key(), cx);
+            self.above.take(above_key(), cx);
+            self.below.take(below_key(), cx);
             self.grid.tick(Self::spec().list_key, cx);
         }
     }
 
-    /// The group of reviews that wait for the person, with how tall it is; `None` when Calisto
-    /// has none to show (no review, or a service that does not speak protocol 4).
-    fn pending_group(&self, env: &Env, width: f32, cx: &ViewCx<'_>) -> Option<(Vec<View>, f32)> {
-        let theme = cx.theme;
-        let inner = width - 2.0 * spacing::CARD_INSET;
+    /// The group of reviews that wait for the person; `None` when Calisto has none to show (no
+    /// review, or a service that does not speak protocol 4).
+    fn pending_group(&self, env: &Env, width: f32, cx: &ViewCx<'_>) -> Option<Vec<View>> {
+        let inner = width - 2.0 * cx.theme.metrics.plate_padding;
         let area = env.source.area(Area::AurPending);
         let rows: Vec<View> = match area.state {
             AreaState::Ready => {
@@ -544,7 +575,7 @@ impl Reviews {
                 items.sort_by(|a, b| a.created.cmp(&b.created).then(a.pkgbase.cmp(&b.pkgbase)));
                 items
                     .into_iter()
-                    .map(|review| pending_row(review, inner, theme))
+                    .map(|review| pending_row(review, inner, cx))
                     .collect()
             }
             AreaState::Unavailable if area.reason.as_deref().is_some_and(|r| r != NEEDS_NEWER) => {
@@ -558,30 +589,26 @@ impl Reviews {
                         title: copy::reviews::STOPPED_TITLE.to_owned(),
                         sub: Some(copy::reviews::STOPPED_SUB.to_owned()),
                         trailing: Vec::new(),
-                        trail: 0.0,
                         interactive: false,
                         selected: false,
                     },
-                    inner,
-                    theme,
-                )]
+                    cx,
+                )
+                .width(inner)]
             }
             _ => Vec::new(),
         };
         if rows.is_empty() {
             return None;
         }
-        let count = rows.len();
-        let height = LABEL_HEIGHT + card_height(count, TALL_ROW);
-        let views = vec![
+        Some(vec![
             label(
                 Key::named("barita-pending-label"),
                 copy::reviews::PENDING,
                 cx,
             ),
             plate(Key::named("barita-pending-card"), rows, width, cx),
-        ];
-        Some((views, height))
+        ])
     }
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
@@ -596,33 +623,36 @@ impl Reviews {
                 &self.facts(env),
                 last.as_deref(),
                 &self.scroll,
+                &self.foot,
                 cx,
             );
         }
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let group = self.pending_group(env, width, cx);
-        let group_height = group.as_ref().map_or(0.0, |(_, h)| h + spacing::SM);
         let area = env.source.area(Area::Reviews);
         let mut items = source::reviews(&area);
         items.sort_by(|a, b| a.pkgbase.cmp(&b.pkgbase));
-        let inner = width - 2.0 * spacing::CARD_INSET;
+        let inner = width - 2.0 * cx.theme.metrics.plate_padding;
         let first_hint = if env.source.area(Area::AurPending).state == AreaState::Ready {
             copy::reviews::HINT_WINDOW
         } else {
             copy::reviews::HINT_TERMINAL
         };
-        let notes = note_height(first_hint, width, theme)
-            + note_height(copy::reviews::HINT_OUTSIDE, width, theme);
-        let room = (height
-            - group_height
-            - notes
-            - 3.0 * spacing::SM
-            - 2.0 * spacing::CARD_INSET
-            - crate::widgets::TABLE_ROW
-            - 1.0)
-            .max(0.0);
-        let viewport = room.min(items.len() as f32 * ROW);
+        // The table takes what the rest leaves, never less than a few rows.
+        let above = group
+            .as_ref()
+            .map_or(0.0, |_| self.above.or(0.0) + theme.spacing.sm);
+        let room = height
+            - above
+            - self.below.or(0.0)
+            - theme.spacing.sm
+            - 2.0 * theme.metrics.plate_padding
+            - table_row_height(theme)
+            - 1.0;
+        let viewport = room
+            .max(LEAST_ROWS as f32 * ROW)
+            .min(items.len() as f32 * ROW);
         let panel = self.grid.view(
             &Self::spec(),
             items.len(),
@@ -634,27 +664,34 @@ impl Reviews {
                 None => view::row(Key::indexed("barita-reviews-gap", at as u64)).height(ROW),
             },
         );
-        let mut page = view::col(Key::named("barita-reviews-page"))
-            .size(width, height)
-            .gap(spacing::SM);
-        if let Some((views, _)) = group {
-            page = page.children(views);
+        let mut content = view::col(Key::named("barita-reviews-page"))
+            .width(width)
+            .gap(theme.spacing.sm);
+        if let Some(views) = group {
+            content = content.child(
+                view::col(above_key())
+                    .width(width)
+                    .gap(theme.spacing.sm)
+                    .children(views),
+            );
         }
-        page.child(panel)
-            .child(hint(
+        let notes = view::col(below_key())
+            .width(width)
+            .gap(theme.spacing.sm)
+            .child(note(
                 Key::named("barita-reviews-hint-terminal"),
                 "terminal",
                 first_hint,
-                width,
-                theme,
+                cx,
             ))
-            .child(hint(
+            .child(note(
                 Key::named("barita-reviews-hint-outside"),
                 "info",
                 copy::reviews::HINT_OUTSIDE,
-                width,
-                theme,
-            ))
+                cx,
+            ));
+        self.page
+            .view(page_key(), content.child(panel).child(notes), height)
     }
 
     fn row(
@@ -696,12 +733,11 @@ impl Reviews {
         } else {
             Role::Warning
         };
-        let tag = chip(
+        let chip = tag(
             Key::indexed("barita-reviews-chip", id),
-            Key::indexed("barita-reviews-chip-text", id),
             copy::reviews::state(&item.state),
             state_role,
-            theme,
+            cx,
         );
         let cells = vec![
             text_cell(
@@ -731,7 +767,7 @@ impl Reviews {
                 true,
                 theme,
             ),
-            view_cell(cell_key(PREFIX, id, 3), w(3), ROW, vec![tag]),
+            view_cell(cell_key(PREFIX, id, 3), w(3), ROW, vec![chip], theme),
             text_cell(
                 (PREFIX, id, 4),
                 &accepted,
@@ -764,7 +800,7 @@ fn last_approved(env: &Env, review: &PendingReview) -> Option<String> {
 }
 
 /// One row of the group: the package, what Calisto found and how serious it is.
-fn pending_row(review: &PendingReview, width: f32, theme: &celestina_paint::Theme) -> View {
+fn pending_row(review: &PendingReview, width: f32, cx: &ViewCx<'_>) -> View {
     let id = id_of(&review.pkgbase);
     let serious = review
         .warnings
@@ -779,13 +815,7 @@ fn pending_row(review: &PendingReview, width: f32, theme: &celestina_paint::Them
     } else {
         (copy::reviews::CHIP_MILD, Role::AccentSoft)
     };
-    let tag = chip(
-        Key::indexed("barita-pending-chip", id),
-        Key::indexed("barita-pending-chip-text", id),
-        word,
-        role,
-        theme,
-    );
+    let chip = tag(Key::indexed("barita-pending-chip", id), word, role, cx);
     let sub = copy::reviews::pending_sub(
         &review.version,
         &copy::reviews::findings(serious, mild, &review.payload_kinds),
@@ -799,12 +829,11 @@ fn pending_row(review: &PendingReview, width: f32, theme: &celestina_paint::Them
             tone: Tone::Warn,
             title: review.pkgbase.clone(),
             sub: Some(sub),
-            trailing: vec![tag],
-            trail: chip_width(word, theme),
+            trailing: vec![chip],
             interactive: true,
             selected: false,
         },
-        width,
-        theme,
+        cx,
     )
+    .width(width)
 }

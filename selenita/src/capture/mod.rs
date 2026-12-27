@@ -7,9 +7,14 @@
 //! [`Request`](selenita_engine::capture::Request) and the worker's reports
 //! come back through [`Capture::report`]. The view is [`view`].
 
-use std::{cell::OnceCell, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, OnceCell},
+    rc::Rc,
+    time::Duration,
+};
 
 use celestina_app::{controls::segment_key, Key, Shortcut, UiEvent};
+use celestina_paint::{Color, Theme};
 use selenita_core::{target::DELAYS, Entry, TargetKind};
 use selenita_engine::capture::{Action, CaptureError, Report, Request, ScreenOutput, Worker};
 
@@ -33,11 +38,15 @@ const XKB_KEY_1: u32 = 0x31;
 const XKB_KEY_RETURN: u32 = 0xff0d;
 const XKB_KEY_KP_ENTER: u32 = 0xff8d;
 
-/// slurp's colours for the region selector, `#RRGGBBAA`: the accent and a
-/// quarter-black veil, as the Qt build falls back to. Token candidates: the
-/// theme's roles reach the loop's handlers only through a view.
-const SLURP_ACCENT: &str = "#3e91ffff";
-const SLURP_BACKGROUND: &str = "#00000040";
+/// The quarter-black veil slurp lays outside the region, `#RRGGBBAA`.
+const SLURP_BACKGROUND: &str = "#00000040"; // style: allow colour in slurp's text form
+
+/// `colour` as slurp reads it, `#RRGGBBAA`.
+fn slurp_colour(colour: Color) -> String {
+    let Color(r, g, b, a) = colour;
+    let a = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+}
 
 /// The keys of the line's controls.
 pub fn target_key() -> Key {
@@ -176,6 +185,9 @@ pub struct Capture {
     busy: bool,
     /// Seconds left before the picture, while a delay runs.
     left: Option<u32>,
+    /// The region selector's border: the theme's accent. A key binding's
+    /// launch has no frame, so it starts from the stored look.
+    accent: Cell<Color>,
 }
 
 impl Default for Capture {
@@ -189,6 +201,7 @@ impl Default for Capture {
             outputs: Vec::new(),
             busy: false,
             left: None,
+            accent: Cell::new(Theme::dark().accent),
         }
     }
 }
@@ -201,6 +214,11 @@ impl Capture {
     /// The delay in seconds.
     pub fn delay(&self) -> u32 {
         self.delay
+    }
+
+    /// The accent the next region selector is drawn in.
+    pub fn set_accent(&self, accent: Color) {
+        self.accent.set(accent);
     }
 
     /// Whether the picture goes to the clipboard: the person's choice, and
@@ -351,7 +369,7 @@ impl Capture {
             delay: Duration::from_secs(u64::from(self.delay)),
             to_clipboard: self.to_clipboard,
             to_file: self.to_file,
-            accent: SLURP_ACCENT.to_owned(),
+            accent: slurp_colour(self.accent.get()),
             background: SLURP_BACKGROUND.to_owned(),
             stem: copy::FILE_STEM.to_owned(),
         })

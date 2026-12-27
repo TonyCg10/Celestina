@@ -33,6 +33,9 @@ one over its own trees.
    to the toolkit's own project is the `MOVE` unit of ADR 0015 point 4; until then
    the shell's dependency is the one this record allows.
 
+Amended 2026-12-26 (COH-1): the shell may also use `celestina_app_pieces`, the
+shared pieces built on those controls.
+
 ## Consequences
 
 - The shell binary links the window host's code, which it does not use.

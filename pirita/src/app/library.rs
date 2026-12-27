@@ -2,12 +2,13 @@
 //! tiles (cover, badge, hover Jugar) and the bar over them.
 
 use celestina_app::{
-    controls::{button_with_icon, icon_button, segmented, text_field, ButtonKind, Label},
+    controls::{button_with_icon, icon_button, segmented, ButtonKind, Label},
     scroll_area, ScrollState, ViewCx,
 };
 use celestina_app_kit::grid::GridLayout;
+use celestina_app_pieces::{state, State};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{border, icon, spacing};
+use celestina_tokens::generated::{border, icon};
 use celestina_ui::{view, FieldId, Key, View};
 use pirita_core::ProgramId;
 use taffy::{FlexWrap, LengthPercentage};
@@ -38,10 +39,9 @@ const TILE_RADIUS: f32 = 14.0;
 const BADGE_HEIGHT: f32 = 24.0;
 /// The glyph in a badge. Token candidate.
 const BADGE_ICON: f32 = 14.0;
-/// The search field's width. Token candidate.
-pub const SEARCH_WIDTH: f32 = 220.0;
 /// The narrowest content area (window minus side list) whose bar holds the
-/// filter beside the search field; below it the filter leaves the bar.
+/// filter beside the search field at text scale 1; below it the filter leaves
+/// the bar.
 pub const FILTER_MIN_AREA: f32 = 800.0;
 
 pub const SEARCH_FIELD: FieldId = FieldId(0x5049_5202);
@@ -177,9 +177,9 @@ fn badge(index: usize, badge: Badge, cx: &ViewCx<'_>) -> View {
             .height(BADGE_HEIGHT)
             .radius(BADGE_HEIGHT / 2.0)
             .fill(Role::GlassTint)
-            .padding_xy(spacing::SM, 0.0)
-            .gap(spacing::XS)
-            .absolute(spacing::SM, spacing::SM)
+            .padding_xy(cx.theme.spacing.sm, 0.0)
+            .gap(cx.theme.spacing.xs)
+            .absolute(cx.theme.spacing.sm, cx.theme.spacing.sm)
             .child(
                 view::icon(
                     Key::indexed("pirita-tile-badge-icon", index as u64),
@@ -214,7 +214,7 @@ fn tile(
     let mut cover = ui::cover(
         Key::indexed("pirita-tile-cover", index as u64),
         cover_size,
-        ui::COVER_CORNER,
+        cx.theme.metrics.radius.md,
         covers.of(program.program, cover_size, cx.scale),
     );
     if let Some(state) = card.badge {
@@ -249,19 +249,22 @@ fn tile(
     let scale = &cx.theme.type_scale;
     view::col(key)
         .width(cover_size.0)
-        .gap(spacing::XS)
+        .gap(cx.theme.spacing.xs)
         .radius(TILE_RADIUS)
         .ring_outside(border::FOCUS)
         .interactive()
         .focusable()
         .child(cover)
-        .child(ui::text(
-            Key::indexed("pirita-tile-name", index as u64),
-            &celestina_app::nav::ellipsize(&program.program.name, cover_size.0, scale.body),
-            scale.body,
-            Weight::Regular,
-            Role::TextHi,
-        ))
+        .child(
+            ui::text(
+                Key::indexed("pirita-tile-name", index as u64),
+                &program.program.name,
+                scale.body,
+                Weight::Regular,
+                Role::TextHi,
+            )
+            .elide(),
+        )
         .child(ui::text(
             Key::indexed("pirita-tile-sub", index as u64),
             &card.subtitle,
@@ -285,57 +288,42 @@ pub struct GridData<'a> {
 
 /// The grid, or the empty plate.
 pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
-    let scale = &cx.theme.type_scale;
     if data.shown.is_empty() {
-        let words = if data.nothing {
-            copy::EMPTY_TITLE
-        } else {
-            copy::NO_MATCHES
-        };
-        let mut plate = view::col(Key::named("pirita-library-empty"))
-            .gap(spacing::SM)
-            .child(ui::text(
-                Key::named("pirita-library-empty-title"),
-                words,
-                scale.title,
-                Weight::Semibold,
-                Role::TextHi,
-            ));
-        if data.nothing {
-            plate = plate
-                .child(ui::text(
-                    Key::named("pirita-library-empty-lead"),
-                    copy::EMPTY_LEAD,
-                    scale.body,
-                    Weight::Regular,
-                    Role::TextLo,
+        let actions = data.nothing.then(|| {
+            view::row(Key::named("pirita-library-empty-actions"))
+                .gap(cx.theme.spacing.sm)
+                .child(button_with_icon(
+                    import_key(),
+                    "archive-extract",
+                    copy::IMPORT_BOTTLES,
+                    ButtonKind::Normal,
+                    true,
+                    cx,
                 ))
-                .child(
-                    view::row(Key::named("pirita-library-empty-actions"))
-                        .gap(spacing::SM)
-                        .child(button_with_icon(
-                            import_key(),
-                            "archive-extract",
-                            copy::IMPORT_BOTTLES,
-                            ButtonKind::Normal,
-                            true,
-                            cx,
-                        ))
-                        .child(button_with_icon(
-                            empty_add_key(),
-                            "plus",
-                            copy::ADD_PROGRAM,
-                            ButtonKind::Main,
-                            true,
-                            cx,
-                        )),
-                );
-        }
-        return ui::centred(
-            view::col(Key::named("pirita-library-empty-box"))
-                .grow()
-                .child(plate),
-        );
+                .child(button_with_icon(
+                    empty_add_key(),
+                    "plus",
+                    copy::ADD_PROGRAM,
+                    ButtonKind::Main,
+                    true,
+                    cx,
+                ))
+        });
+        let spec = State {
+            icon: "gamepad-2",
+            busy: false,
+            phrase: if data.nothing {
+                copy::EMPTY_TITLE
+            } else {
+                copy::NO_MATCHES
+            },
+            explanation: data.nothing.then_some(copy::EMPTY_LEAD),
+            action: actions,
+        };
+        let box_key = Key::named("pirita-library-empty-box");
+        return view::col(box_key)
+            .size(ui::content_width(cx), data.viewport_height)
+            .child(state("pirita-library-empty", spec, cx));
     }
     let content = ui::content_width(cx);
     let cover_size = GRID.cell_size(content);
@@ -344,7 +332,7 @@ pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
         .iter()
         .enumerate()
         .map(|(index, program)| {
-            tile(
+            let tile = tile(
                 cx,
                 index,
                 program,
@@ -352,12 +340,13 @@ pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
                 data.now,
                 data.covers,
                 cover_size,
-            )
+            );
+            ui::context(ui::menu_key("tile", index), tile)
         })
         .collect();
     // Room above and below for a tile's focus ring; the sides are the page's.
     let mut wrap = view::row(grid_key())
-        .padding_sides(spacing::SM, 0.0, spacing::SM)
+        .padding_sides(cx.theme.spacing.sm, 0.0, cx.theme.spacing.sm)
         .children(tiles);
     wrap.style.flex_wrap = FlexWrap::Wrap;
     wrap.style.gap = taffy::Size {
@@ -370,7 +359,7 @@ pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
         data.viewport_height,
         celestina_app::page::band("pirita-library", content, wrap),
     )
-    .width(ui::pane_width(cx))
+    .width(content)
 }
 
 /// The library's bar: the filter, the search field and the two icon buttons.
@@ -388,18 +377,6 @@ pub fn bar_controls(cx: &ViewCx<'_>, filter: Filter, with_filter: bool) -> Vec<V
             cx,
         ));
     }
-    controls.push(
-        view::col(Key::named("pirita-search-box"))
-            .width(SEARCH_WIDTH)
-            .child(text_field(
-                search_key(),
-                SEARCH_FIELD,
-                copy::SEARCH,
-                None,
-                true,
-                cx,
-            )),
-    );
     if !with_filter {
         controls.push(icon_button(
             filter_menu_key(),

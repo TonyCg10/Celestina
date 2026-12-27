@@ -3,6 +3,12 @@
 //! nodes a reconciliation moved.
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod grid_tests;
+pub(crate) mod text;
+#[cfg(test)]
+mod text_tests;
+
 use celestina_paint::{Rect, TextStyle, TextSystem};
 use taffy::{AvailableSpace, Size};
 
@@ -20,7 +26,8 @@ const CUT_SLACK: f32 = 1.0;
 impl Tree {
     /// Lays every live root out inside `available`, measuring text with
     /// `text` at `dpr`. A no-op while nothing changed since the last
-    /// layout; a new `dpr` re-measures every text node.
+    /// layout, texts included: each is measured and shaped once per text,
+    /// style, width and `dpr`.
     pub fn layout(&mut self, available: (f32, f32), text: &mut TextSystem, dpr: f32) {
         let dpr = if dpr.is_finite() && dpr > 0.0 {
             dpr
@@ -37,34 +44,7 @@ impl Tree {
         });
         // After the rects: a marquee's cut line follows its box.
         self.shape_marquees(text, dpr);
-        self.cut_texts(text, dpr);
         self.prepare_editors(text, dpr);
-    }
-
-    /// Cuts with an ellipsis every one-line text laid out narrower than
-    /// itself (a flexible label, a name in a fixed cell), so it ends in the
-    /// mark instead of running past its box; a text that fits again drops
-    /// its cut.
-    fn cut_texts(&mut self, text: &mut TextSystem, dpr: f32) {
-        for slot in self.slots.iter_mut().flatten() {
-            let ViewKind::Text {
-                text: line,
-                style,
-                max_width: None,
-            } = &slot.kind
-            else {
-                continue;
-            };
-            let width = slot.rect.w;
-            if width <= 0.0 || text.measure(line, style, None, dpr).0 <= width + CUT_SLACK {
-                slot.cut = None;
-                continue;
-            }
-            if slot.cut.as_ref().is_none_or(|(at, _)| *at != width) {
-                let cut = crate::fit_end(line, width, |s| text.measure(s, style, None, dpr).0);
-                slot.cut = Some((width, text.layout(&cut, style, None, dpr)));
-            }
-        }
     }
 
     /// Lays out the visible lines of every editor for its rect, so a
@@ -116,16 +96,14 @@ impl Tree {
                         inputs,
                         style,
                         |_, _| 0.0,
-                        |known, _| {
-                            let slot = context
-                                .and_then(|id| slots.get(*id))
-                                .and_then(Option::as_ref);
-                            let (w, h) = match slot.map(|s| &s.kind) {
-                                Some(ViewKind::Text {
-                                    text,
-                                    style,
-                                    max_width,
-                                }) => measure(text, style, max_width.filter(|w| w.is_finite())),
+                        |known, available| {
+                            let mut slot = context
+                                .and_then(|id| slots.get_mut(*id))
+                                .and_then(Option::as_mut);
+                            let as_text = slot
+                                .as_deref_mut()
+                                .and_then(|s| text::measure_text(s, available.width, &mut measure));
+                            let (w, h) = as_text.unwrap_or_else(|| match slot.map(|s| &s.kind) {
                                 // A field is one line of its style, as wide as
                                 // its placeholder unless the view sizes it.
                                 Some(ViewKind::Field {
@@ -136,7 +114,7 @@ impl Tree {
                                 // as wide as the view makes it.
                                 Some(ViewKind::Slider(_)) => (0.0, slider_height),
                                 _ => (0.0, 0.0),
-                            };
+                            });
                             Size {
                                 width: known.width.unwrap_or(w),
                                 height: known.height.unwrap_or(h),
@@ -149,6 +127,9 @@ impl Tree {
         }
         let resized = self.laid_out.is_some_and(|before| before.0 != available.0);
         self.resolve_rects();
+        for slot in self.slots.iter_mut().flatten().filter(|s| s.laid_out) {
+            text::fit_text(slot, &mut measure);
+        }
         self.start_slides(resized);
         self.dirty = false;
         self.laid_out = Some(available);
@@ -205,6 +186,8 @@ impl Tree {
             };
             slot.inner_w =
                 (layout.size.width - layout.padding.left - layout.padding.right).max(0.0);
+            let exact = self.taffy.unrounded_layout(slot.taffy);
+            slot.text.room = (exact.size.width - exact.padding.left - exact.padding.right).max(0.0);
             slot.laid_out = true;
             let (x, y) = (slot.rect.x, slot.rect.y);
             stack.extend(slot.children.iter().map(|&c| (c, x, y)));
@@ -363,6 +346,7 @@ impl Tree {
             ) {
                 slot.run = None;
                 slot.cut = None;
+                slot.text.clear();
                 stale.push(slot.taffy);
             }
         }
@@ -1026,6 +1010,18 @@ mod tests {
         assert!(tree.clips(id(&tree, Key::named("clip"))));
         assert!(!tree.clips(inner));
         assert!(!tree.paints(inner));
+    }
+
+    #[test]
+    fn a_pointer_area_paints_nothing() {
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(
+            view::pointer_area(Key::named("area"), crate::pointer::PointerSpec::default())
+                .size(10.0, 10.0),
+            Instant::now(),
+        );
+        tree.layout_measured(AVAILABLE, fake_measure);
+        assert!(!tree.paints(id(&tree, Key::named("area"))));
     }
 
     #[test]

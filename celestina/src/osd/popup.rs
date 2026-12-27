@@ -73,9 +73,9 @@ const WHEEL_BURST: Duration = Duration::from_millis(1500);
 
 /// The card's width when it lists devices and applications: room for an
 /// application's name beside its slider.
-pub const AUDIO_W: f32 = 320.0;
+pub const AUDIO_W: f32 = crate::widths::SHEET_LEVEL;
 /// The width of a level body in a capsule sheet (CEL-D-002).
-pub const SHEET_W: f32 = 320.0;
+pub const SHEET_W: f32 = crate::widths::SHEET_LEVEL;
 /// The shortest gap between two sends of one slider while it is dragged.
 pub const SEND_INTERVAL: Duration = Duration::from_millis(80);
 /// The arrow keys' step, as the verbs' and the wheel's.
@@ -3545,14 +3545,14 @@ mod tests {
     }
 
     #[test]
-    fn a_muted_slider_keeps_its_level_and_turns_grey() {
+    fn a_muted_slider_keeps_its_level_and_dims() {
         let muted = rig(Kind::Volume, audio(Some((30, true)), Some((40, true))));
         let heard = rig(Kind::Volume, audio(Some((30, false)), Some((40, false))));
         for (control, level) in [(Control::Output, 30), (Control::Input, 40)] {
             let key = slider_key(control);
             assert_eq!(slider_value(&muted.core, key), Some(level));
             assert_eq!(slider_value(&heard.core, key), Some(level));
-            assert_eq!(fill_role(&muted.core, key), Some(Role::TextLo));
+            assert_eq!(fill_role(&muted.core, key), Some(Role::SliderFillMuted));
             assert_eq!(fill_role(&heard.core, key), Some(Role::Accent));
             assert_eq!(slider_enabled(&muted.core, key), Some(true));
         }

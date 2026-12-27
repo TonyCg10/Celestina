@@ -507,6 +507,9 @@ fn tick(page: &mut RulesPage, env: &Env, size: (f32, f32)) {
     ));
 }
 
+/// What the window loses of its least height for the page to scroll the first rule away.
+const SHORTER: f32 = 24.0;
+
 /// Whether the row of rule `id` is wholly inside the page's viewport.
 fn in_view(page: &RulesPage, env: &Env, id: &str, size: (f32, f32)) -> bool {
     let tree = laid_out(build(size, |cx| page.view(env, false, cx)), size);
@@ -517,33 +520,39 @@ fn in_view(page: &RulesPage, env: &Env, id: &str, size: (f32, f32)) -> bool {
 
 fn lit(page: &RulesPage, env: &Env, id: &str) -> bool {
     let view = shown(page, env, false, MINIMUM);
-    matches!(
-        find(&view, page::row_key(id)).map(|row| &row.kind),
-        Some(ViewKind::Box {
-            fill: Some(Role::SurfaceSelected),
-            ..
+    find(&view, page::row_key(id)).is_some_and(|row| {
+        row.children.iter().any(|child| {
+            matches!(
+                child.kind,
+                ViewKind::Box {
+                    fill: Some(Role::SelectedWash),
+                    ..
+                }
+            )
         })
-    )
+    })
 }
 
 #[test]
 fn a_shown_rule_is_scrolled_into_view_and_lit_until_its_time_is_up() {
     let (env, _) = setup();
+    // Short enough that the first rule scrolls out of the page.
+    let short = (MINIMUM.0, MINIMUM.1 - SHORTER);
     let mut page = RulesPage::new();
-    tick(&mut page, &env, MINIMUM);
+    tick(&mut page, &env, short);
     let scroll = UiEvent::Scroll(page::page_key(), 0.0, 10_000.0);
     assert!(page.handle(&scroll, &env, false, None).taken);
-    tick(&mut page, &env, MINIMUM);
-    tick(&mut page, &env, MINIMUM);
-    assert!(!in_view(&page, &env, "n1", MINIMUM));
+    tick(&mut page, &env, short);
+    tick(&mut page, &env, short);
+    assert!(!in_view(&page, &env, "n1", short));
 
     let Some(first) = page.light("n1", &env) else {
         unreachable!("n1 is in the preview");
     };
     assert!(!first.search_cleared);
-    tick(&mut page, &env, MINIMUM);
-    tick(&mut page, &env, MINIMUM);
-    assert!(in_view(&page, &env, "n1", MINIMUM));
+    tick(&mut page, &env, short);
+    tick(&mut page, &env, short);
+    assert!(in_view(&page, &env, "n1", short));
     assert!(lit(&page, &env, "n1"));
 
     let Some(second) = page.light("n1", &env) else {

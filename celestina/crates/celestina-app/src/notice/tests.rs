@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use celestina_paint::{Rect, Role, Theme};
-use celestina_tokens::{icon, motion::NOTICE_DURATION_MS, size};
+use celestina_tokens::{control, icon, motion::NOTICE_DURATION_MS};
 use celestina_ui::{view, Key, UiEvent, View, ViewKind};
 
 use super::{
@@ -206,9 +206,7 @@ fn takes_input(view: &View) -> bool {
 fn a_notice_takes_no_focus_and_no_click() {
     let theme = Theme::dark();
     for notice in [info(), error()] {
-        assert!(!takes_input(&notice_root(
-            &notice, SIZE, &theme, None, None
-        )));
+        assert!(!takes_input(&notice_root(&notice, SIZE, &theme, None)));
     }
 
     let mut bench = Bench::new(Toaster::default());
@@ -281,8 +279,11 @@ fn the_notice_floats_centred_over_the_lower_edge() {
     bench.click(show_info());
     let tree = bench.notice_tree().expect("the notice's tree");
     let capsule = tree.rect(tree.node_by_key(capsule_key()).expect("the capsule"));
-    assert_eq!(capsule.h, size::CONTROL_HEIGHT);
-    assert_eq!(capsule.y + capsule.h, SIZE.1 - size::WINDOW_MARGIN);
+    assert_eq!(capsule.h, control::TALL_HEIGHT);
+    assert_eq!(
+        capsule.y + capsule.h,
+        SIZE.1 - Theme::dark().metrics.window_margin
+    );
     assert!(
         (capsule.x + capsule.w / 2.0 - SIZE.0 / 2.0).abs() <= 1.0,
         "{capsule:?}"
@@ -293,7 +294,7 @@ fn the_notice_floats_centred_over_the_lower_edge() {
 
 #[test]
 fn the_capsule_is_the_liquid() {
-    let root = notice_root(&info(), SIZE, &Theme::dark(), None, None);
+    let root = notice_root(&info(), SIZE, &Theme::dark(), None);
     assert!(matches!(
         root.children[0].kind,
         ViewKind::Box {
@@ -309,7 +310,7 @@ fn the_capsule_is_the_liquid() {
 fn an_error_is_told_by_its_icon_and_not_by_colour_alone() {
     let theme = Theme::dark();
     let tint = |notice: &Notice| {
-        let root = notice_root(notice, SIZE, &theme, None, None);
+        let root = notice_root(notice, SIZE, &theme, None);
         match &root.children[0].children[0].kind {
             ViewKind::Icon { key, tint, .. } => (format!("{key:?}"), *tint),
             other => panic!("not an icon: {other:?}"),
@@ -331,52 +332,18 @@ fn a_long_notice_is_cut_to_the_window() {
         kind: NoticeKind::Info,
     };
     let theme = Theme::dark();
-    let root = notice_root(&long, narrow, &theme, Some(theme.type_scale.body), None);
-    let ViewKind::Text { text, .. } = &root.children[0].children[1].kind else {
+    let root = notice_root(&long, narrow, &theme, None);
+    let ViewKind::Text { fit, .. } = &root.children[0].children[1].kind else {
         panic!("the capsule's second child is its text");
     };
-    assert!(text.ends_with('\u{2026}'), "{text}");
-    assert!(text.chars().count() < long.text.chars().count());
-}
-
-/// A notice whose text a layout measured is cut by the measured width of
-/// its glyphs, not by a guess: a text that fits stays whole, a wider one is
-/// cut where the measure says.
-#[test]
-fn a_notice_is_cut_by_what_its_layout_measured() {
-    use super::NoticeLayer;
-    use crate::controls::testing::CHAR;
-    let theme = Theme::dark();
-    let text = "x".repeat(60);
-    let shown = |window: (f32, f32)| {
-        let notice = Notice {
-            icon: "info",
-            text: text.clone(),
-            kind: NoticeKind::Info,
-        };
-        let mut layer = NoticeLayer::new(notice, std::time::Instant::now(), true, &theme);
-        let now = std::time::Instant::now();
-        layer.apply(window, &theme, None, now);
-        layer
-            .tree
-            .layout_measured(window, |s, _, _| (CHAR * s.chars().count() as f32, 16.0));
-        assert!(layer.calibrate(), "the first layout calibrates");
-        layer.apply(window, &theme, None, now);
-        assert!(!layer.calibrate(), "once");
-        let root = notice_root(layer.notice(), window, &theme, layer.per_glyph(), None);
-        let ViewKind::Text { text, .. } = &root.children[0].children[1].kind else {
-            panic!("the capsule's second child is its text");
-        };
-        text.clone()
-    };
-    // 60 glyphs of 7 px are 420 px: they fit a 600 px window whole, and the
-    // old guess (13 px a glyph) would have cut them.
-    assert_eq!(shown((600.0, 300.0)), text);
-    let cut = shown((300.0, 300.0));
-    assert!(
-        cut.ends_with('\u{2026}') && cut.chars().count() < 60,
-        "{cut}"
-    );
+    assert_eq!(*fit, celestina_ui::TextFit::End);
+    let mut tree = celestina_ui::Tree::new(true, &theme);
+    tree.apply(root, std::time::Instant::now());
+    tree.layout_measured(narrow, |text, _, _| {
+        (text.chars().count() as f32 * 7.0, 17.0)
+    });
+    let capsule = tree.rect(tree.node_by_key(capsule_key()).expect("the capsule"));
+    assert!(capsule.w <= narrow.0 - 2.0 * theme.metrics.window_margin + 0.5);
 }
 
 #[test]
@@ -390,7 +357,7 @@ fn a_notice_with_an_area_sits_at_its_lower_right_corner() {
     };
     let mut tree = celestina_ui::Tree::new(true, &theme);
     tree.apply(
-        notice_root(&info(), SIZE, &theme, None, Some(area)),
+        notice_root(&info(), SIZE, &theme, Some(area)),
         std::time::Instant::now(),
     );
     tree.layout_measured(SIZE, |text, _, _| (text.chars().count() as f32 * 7.0, 17.0));
@@ -480,7 +447,7 @@ fn a_notice_with_an_action_ends_in_a_button() {
     assert!(button.x + button.w <= capsule.x + capsule.w);
     // Without an action the capsule is as it was.
     let theme = Theme::dark();
-    let plain = notice_root(&info(), SIZE, &theme, None, None);
+    let plain = notice_root(&info(), SIZE, &theme, None);
     assert!(!plain.children.iter().any(|child| child.key == action_key()));
 }
 

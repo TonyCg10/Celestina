@@ -11,8 +11,7 @@ use celestina_app::{
 use celestina_ui::View;
 
 use super::{
-    buttons, cancel_button, cancel_key, column, confirm_button, confirm_key, heading, Answer,
-    Confirmed, FIELD_NAME,
+    cancel_button, cancel_key, confirm_button, confirm_key, framed, Answer, Confirmed, FIELD_NAME,
 };
 use crate::copy;
 
@@ -128,26 +127,22 @@ impl NameDialog {
 
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         let error = self.error();
-        column(
+        framed(
             "sid-name",
+            self.title(),
+            vec![text_field(
+                field_key(),
+                FIELD_NAME,
+                copy::NAME_LABEL,
+                error.as_deref(),
+                true,
+                cx,
+            )],
             vec![
-                heading(cx, "sid-name-title", self.title()),
-                text_field(
-                    field_key(),
-                    FIELD_NAME,
-                    copy::NAME_LABEL,
-                    error.as_deref(),
-                    true,
-                    cx,
-                ),
-                buttons(
-                    "sid-name-buttons",
-                    vec![
-                        cancel_button(cx, copy::DIALOG_CANCEL),
-                        confirm_button(cx, copy::NEW_CREATE, ButtonKind::Main, self.can_create()),
-                    ],
-                ),
+                cancel_button(cx, copy::DIALOG_CANCEL),
+                confirm_button(cx, copy::NEW_CREATE, ButtonKind::Main, self.can_create()),
             ],
+            cx,
         )
     }
 }

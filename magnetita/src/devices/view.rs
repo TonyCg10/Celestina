@@ -5,15 +5,16 @@ use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
         button, check_capsule_mark, equalizer, icon_button, ringing_bell, row, segmented,
-        ButtonKind, Label, EQUALIZER_SIZE,
+        ButtonKind, Label,
     },
     qr::qr as qr_modules,
     Glide, View, ViewCx,
 };
 use std::time::Duration;
 
+use celestina_app_pieces::{state, State};
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
-use celestina_tokens::generated::{border, control, icon, radius, spacing};
+use celestina_tokens::generated::{border, control, icon, radius};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, ShadeAxis, WaveShape};
 use magnetita_client::{
     devices::{Device, LogEntry},
@@ -21,14 +22,16 @@ use magnetita_client::{
 };
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto, Position};
 
-use super::{keys, DevicesPage};
+use super::{keys, picker, DevicesPage};
 use crate::{
     copy,
     inbox::{time_label, Clock},
-    look::{centred, ellipsize, full, inked, style, with_icons},
+    look::{centred, full, inked, style, with_icons},
     source::Link,
 };
 
+/// Between the lines of one row, and between the rows of a list.
+const LINE_GAP: f32 = 2.0;
 /// The call banner's height. Token candidate: none names it.
 const BANNER_HEIGHT: f32 = 64.0;
 /// Below this window width the banner's buttons go under the caller's name,
@@ -92,8 +95,8 @@ fn surface(key: Key, cx: &ViewCx<'_>) -> View {
             .fill(Role::Card)
             .glass_plate()
             .radius(cx.theme.radius_lg)
-            .padding(spacing::LG)
-            .gap(spacing::MD),
+            .padding(cx.theme.spacing.lg)
+            .gap(cx.theme.spacing.md),
     )
 }
 
@@ -133,7 +136,11 @@ pub(super) fn page(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
         cards.push((media_card(page, cx), 2));
     }
     cards.push((activity_card(page, cx), 3));
-    celestina_app::page::cards("magnetita", crate::app::content_width(cx.size.0), cards)
+    celestina_app::page::cards(
+        "magnetita",
+        crate::app::content_width(cx.theme, cx.size.0),
+        cards,
+    )
 }
 
 /// The trailing button of the top bar.
@@ -167,14 +174,15 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
         ))
         .grow();
     let one_row = cx.size.0 >= BANNER_ONE_ROW_MIN;
-    let who = centred(view::row(Key::named("magnetita-banner-who")).gap(spacing::SM))
+    let who = centred(view::row(Key::named("magnetita-banner-who")).gap(cx.theme.spacing.sm))
         .child(
             view::icon(Key::named("magnetita-banner-icon"), "phone", icon::MD)
                 .tint(Role::GlyphDevice),
         )
         .child(words)
         .grow();
-    let mut row = centred(view::row(Key::named("magnetita-banner-actions")).gap(spacing::SM));
+    let mut row =
+        centred(view::row(Key::named("magnetita-banner-actions")).gap(cx.theme.spacing.sm));
     if ringing {
         row = row.child(with_icons(
             button(
@@ -187,6 +195,7 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
             Some("bell-off"),
             None,
             Role::TextHi,
+            cx.theme.spacing.xs,
         ));
     }
     if live {
@@ -204,6 +213,7 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
             Some("x"),
             None,
             Role::Danger,
+            cx.theme.spacing.xs,
         ));
     }
     if ringing {
@@ -225,8 +235,8 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
                 .height(BANNER_HEIGHT)
                 .fill(Role::AccentSoft)
                 .radius(cx.theme.radius_lg)
-                .padding_xy(spacing::MD, 0.0)
-                .gap(spacing::SM)
+                .padding_xy(cx.theme.spacing.md, 0.0)
+                .gap(cx.theme.spacing.sm)
                 .fades_in(),
         )
         .child(who)
@@ -235,8 +245,8 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
         let mut actions = row;
         actions.style.justify_content = taffy::JustifyContent::FLEX_END;
         banner
-            .padding(spacing::MD)
-            .gap(spacing::SM)
+            .padding(cx.theme.spacing.md)
+            .gap(cx.theme.spacing.sm)
             .child(who)
             .child(full(actions))
     })
@@ -245,31 +255,33 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
 /// The page while the daemon does not answer: the state as the welcome of
 /// an empty window, with nothing to do from it.
 fn service_down(cx: &ViewCx<'_>) -> View {
-    celestina_app::page::welcome(
-        cx.theme,
-        "magnetita",
-        cx.size,
-        copy::SERVICE_UNAVAILABLE,
-        copy::devices::SERVICE_DOWN,
-        Vec::new(),
-        None,
-    )
+    let spec = State {
+        icon: "unplug",
+        busy: false,
+        phrase: copy::SERVICE_UNAVAILABLE,
+        explanation: Some(copy::devices::SERVICE_DOWN),
+        action: None,
+    };
+    let content = state("magnetita-devices", spec, cx);
+    crate::app::single(cx.theme, content, cx.size.0)
 }
 
 fn no_phone(cx: &ViewCx<'_>) -> View {
-    surface(Key::named("magnetita-no-phone"), cx)
-        .child(view::text(
-            Key::named("magnetita-no-phone-text"),
-            copy::devices::NO_PHONE,
-            style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo),
-        ))
-        .child(button(
-            keys::pair_phone_empty(),
-            copy::devices::PAIR_PHONE,
-            ButtonKind::Main,
-            true,
-            cx,
-        ))
+    let pair = button(
+        keys::pair_phone_empty(),
+        copy::devices::PAIR_PHONE,
+        ButtonKind::Main,
+        true,
+        cx,
+    );
+    let spec = State {
+        icon: "phone",
+        busy: false,
+        phrase: copy::devices::NO_PHONE,
+        explanation: None,
+        action: Some(pair),
+    };
+    surface(Key::named("magnetita-no-phone"), cx).child(state("magnetita-no-phone", spec, cx))
 }
 
 /// The line under a device's name: how it is connected, never a path.
@@ -298,46 +310,46 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
     } else {
         (copy::devices::DISCONNECTED, Role::TextFaint)
     };
-    let status_row = centred(view::row(Key::indexed("magnetita-card-status", at)).gap(spacing::SM))
-        .child(
-            view::col(Key::indexed("magnetita-card-dot", at))
-                .size(
-                    control::STATUS_INDICATOR_SIZE,
-                    control::STATUS_INDICATOR_SIZE,
-                )
-                .radius(radius::PILL)
-                .fill(dot),
-        )
-        .child(text(
-            "magnetita-card-state",
-            at,
-            status,
-            style(scale.caption, Weight::Regular, Role::TextLo),
-        ));
+    let status_row =
+        centred(view::row(Key::indexed("magnetita-card-status", at)).gap(cx.theme.spacing.sm))
+            .child(
+                view::col(Key::indexed("magnetita-card-dot", at))
+                    .size(
+                        control::STATUS_INDICATOR_SIZE,
+                        control::STATUS_INDICATOR_SIZE,
+                    )
+                    .radius(radius::PILL)
+                    .fill(dot),
+            )
+            .child(text(
+                "magnetita-card-state",
+                at,
+                status,
+                style(scale.caption, Weight::Regular, Role::TextLo),
+            ));
     let mut words = view::col(Key::indexed("magnetita-card-words", at))
-        .gap(2.0)
+        .gap(LINE_GAP)
         .child(status_row)
-        .child(text(
-            "magnetita-card-name",
-            at,
-            &ellipsize(
+        .child(
+            text(
+                "magnetita-card-name",
+                at,
                 &device.name,
-                crate::app::card_width(cx.size.0)
-                    - 2.0 * spacing::LG
-                    - TILE
-                    - RING
-                    - 2.0 * spacing::MD,
-                scale.row_title,
-            ),
-            style(scale.row_title, Weight::Semibold, Role::TextHi),
-        ))
-        .child(text(
-            "magnetita-card-kind",
-            at,
-            &second_line(device),
-            style(scale.caption, Weight::Regular, Role::TextLo),
-        ))
-        .grow();
+                style(scale.row_title, Weight::Semibold, Role::TextHi),
+            )
+            .elide(),
+        )
+        .child(
+            text(
+                "magnetita-card-kind",
+                at,
+                &second_line(device),
+                style(scale.caption, Weight::Regular, Role::TextLo),
+            )
+            .elide(),
+        )
+        .grow()
+        .min_width(0.0);
     if !device.verification_key.is_empty() {
         words = words.child(view::text(
             Key::indexed("magnetita-card-verify", at),
@@ -359,14 +371,15 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
         view::icon(Key::indexed("magnetita-card-glyph", at), "phone", icon::LG)
             .tint(Role::GlyphDevice),
     );
-    let mut top = centred(view::row(Key::indexed("magnetita-card-top", at)).gap(spacing::MD))
-        .child(tile)
-        .child(words);
+    let mut top =
+        centred(view::row(Key::indexed("magnetita-card-top", at)).gap(cx.theme.spacing.md))
+            .child(tile)
+            .child(words);
     if device.battery >= 0 {
         top = top.child(battery_ring(at, device, cx));
     }
     let mut actions =
-        centred(view::row(Key::indexed("magnetita-card-actions", at)).gap(spacing::XS));
+        centred(view::row(Key::indexed("magnetita-card-actions", at)).gap(cx.theme.spacing.xs));
     if device.mounted {
         actions = actions.child(icon_button(
             keys::files(index),
@@ -406,24 +419,23 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
     }
     let available = page.mirror.is_some() && device.connected;
     let active = page.mirror_active();
-    let mut right = centred(
-        view::row(Key::indexed("magnetita-card-mirror-row", at)).gap(spacing::XS),
-    )
-    .child(button(
-        keys::mirror(index),
-        if active {
-            copy::devices::MIRROR_STOP
-        } else {
-            copy::devices::MIRROR_FULL
-        },
-        if active {
-            ButtonKind::Normal
-        } else {
-            ButtonKind::Main
-        },
-        available,
-        cx,
-    ));
+    let mut right =
+        centred(view::row(Key::indexed("magnetita-card-mirror-row", at)).gap(cx.theme.spacing.xs))
+            .child(button(
+                keys::mirror(index),
+                if active {
+                    copy::devices::MIRROR_STOP
+                } else {
+                    copy::devices::MIRROR_FULL
+                },
+                if active {
+                    ButtonKind::Normal
+                } else {
+                    ButtonKind::Main
+                },
+                available,
+                cx,
+            ));
     if !active {
         right = right.child(with_icons(
             button(
@@ -436,6 +448,7 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
             Some("app-window"),
             Some("chevron-down"),
             Role::TextHi,
+            cx.theme.spacing.xs,
         ));
     }
     right = right.child(icon_button(
@@ -453,7 +466,7 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
     bottom.style.justify_content = JustifyContent::SPACE_BETWEEN;
     // Narrow windows put the mirror buttons on a line of their own.
     bottom.style.flex_wrap = taffy::FlexWrap::Wrap;
-    bottom.style.gap.height = taffy::LengthPercentage::length(spacing::SM);
+    bottom.style.gap.height = taffy::LengthPercentage::length(cx.theme.spacing.sm);
     let mut node = surface(keys::card(index), cx)
         .child(top)
         .child(full(
@@ -490,24 +503,25 @@ fn wireless_row(index: usize, cx: &ViewCx<'_>) -> View {
             style(scale.row_secondary, Weight::Regular, role),
         )
     };
-    let words =
-        centred(view::row(Key::indexed("magnetita-card-wireless-words", at)).gap(spacing::XS))
-            .child(line(
-                "magnetita-card-wireless-label",
-                copy::devices::WIRELESS_ROW,
-                Role::TextHi,
-            ))
-            .child(line(
-                "magnetita-card-wireless-state",
-                copy::devices::UNPAIRED,
-                Role::TextLo,
-            ))
-            .grow();
+    let words = centred(
+        view::row(Key::indexed("magnetita-card-wireless-words", at)).gap(cx.theme.spacing.xs),
+    )
+    .child(line(
+        "magnetita-card-wireless-label",
+        copy::devices::WIRELESS_ROW,
+        Role::TextHi,
+    ))
+    .child(line(
+        "magnetita-card-wireless-state",
+        copy::devices::UNPAIRED,
+        Role::TextLo,
+    ))
+    .grow();
     centred(
         full(view::row(Key::indexed("magnetita-card-wireless", at)))
             .height(WIRELESS_ROW)
-            .padding_xy(spacing::MD, 0.0)
-            .gap(spacing::MD)
+            .padding_xy(cx.theme.spacing.md, 0.0)
+            .gap(cx.theme.spacing.md)
             .radius(cx.theme.radius_md)
             .fill(Role::Card),
     )
@@ -652,25 +666,25 @@ fn chip(
     cx: &ViewCx<'_>,
 ) -> View {
     let size = cx.theme.type_scale.row_secondary;
-    let extras = lead.as_ref().map_or(0.0, |_| icon::SM + spacing::SM)
-        + trail
-            .as_ref()
-            .map_or(0.0, |_| EQUALIZER_SIZE.0 + spacing::SM);
-    let room = (max - 2.0 * CHIP_PAD - extras).max(0.0);
     let mut chip = centred(view::row(Key::named(key)))
         .height(CHIP_HEIGHT)
         .padding_xy(CHIP_PAD, 0.0)
-        .gap(spacing::SM)
+        .max_width(max)
+        .gap(cx.theme.spacing.sm)
         .radius(CHIP_HEIGHT / 2.0)
         .fill(Role::Scrim);
     if let Some(lead) = lead {
         chip = chip.child(lead);
     }
-    chip = chip.child(view::text(
-        Key::indexed(key, 1),
-        &ellipsize(name, room, size),
-        style(size, Weight::Semibold, Role::TextHi),
-    ));
+    chip = chip.child(
+        view::text(
+            Key::indexed(key, 1),
+            name,
+            style(size, Weight::Semibold, Role::TextHi),
+        )
+        .elide()
+        .min_width(0.0),
+    );
     if let Some(trail) = trail {
         chip = chip.child(trail);
     }
@@ -681,7 +695,7 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     let device = page.media_device();
     let scale = &cx.theme.type_scale;
     let has_media = device.is_some_and(|d| !d.media_player.is_empty());
-    let width = crate::app::card_width(cx.size.0);
+    let width = crate::app::card_width(cx.theme, cx.size.0);
     let inner = (width - 2.0 * MEDIA_SIDE).max(0.0);
     let mut card = full(view::col(Key::named("magnetita-media")))
         .height(MEDIA_HEIGHT)
@@ -757,7 +771,7 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     };
     let playing = device.is_some_and(|d| d.media_playing);
     // The chips: the player with its equalizer on the left, the phone on the right.
-    let room = width - 2.0 * MEDIA_CORNER - spacing::SM;
+    let room = width - 2.0 * MEDIA_CORNER - cx.theme.spacing.sm;
     let player_max = room * PLAYER_CHIP_SHARE;
     let player = device
         .filter(|_| has_media)
@@ -795,36 +809,37 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     }
     // The transport, on the right; the words take what it leaves.
     let can = |f: fn(&Device) -> bool| device.is_some_and(f);
-    let controls_width = 2.0 * control::ICON_BUTTON_SIZE + DISC + 2.0 * spacing::SM;
-    let mut controls = centred(view::row(Key::named("magnetita-media-controls")).gap(spacing::SM))
-        .absolute(0.0, MEDIA_CONTROLS_Y)
-        .child(icon_button(
-            keys::previous(),
-            "media-skip-back",
-            Label::new(copy::devices::PREVIOUS),
-            can(|d| d.media_can_previous),
-            cx,
-        ))
-        .child(play_disc(
-            playing,
-            can(|d| {
-                if d.media_playing {
-                    d.media_can_pause
-                } else {
-                    d.media_can_play
-                }
-            }),
-        ))
-        .child(icon_button(
-            keys::next(),
-            "media-skip-forward",
-            Label::new(copy::devices::NEXT),
-            can(|d| d.media_can_next),
-            cx,
-        ));
+    let controls_width = 2.0 * control::ICON_BUTTON_SIZE + DISC + 2.0 * cx.theme.spacing.sm;
+    let mut controls =
+        centred(view::row(Key::named("magnetita-media-controls")).gap(cx.theme.spacing.sm))
+            .absolute(0.0, MEDIA_CONTROLS_Y)
+            .child(icon_button(
+                keys::previous(),
+                "media-skip-back",
+                Label::new(copy::devices::PREVIOUS),
+                can(|d| d.media_can_previous),
+                cx,
+            ))
+            .child(play_disc(
+                playing,
+                can(|d| {
+                    if d.media_playing {
+                        d.media_can_pause
+                    } else {
+                        d.media_can_play
+                    }
+                }),
+            ))
+            .child(icon_button(
+                keys::next(),
+                "media-skip-forward",
+                Label::new(copy::devices::NEXT),
+                can(|d| d.media_can_next),
+                cx,
+            ));
     controls.style.inset.left = LengthPercentageAuto::auto();
     controls.style.inset.right = LengthPercentageAuto::length(MEDIA_SIDE);
-    let words = (inner - controls_width - spacing::LG).max(0.0);
+    let words = (inner - controls_width - cx.theme.spacing.lg).max(0.0);
     let title_size = scale.row_title;
     card = card
         .child(
@@ -840,9 +855,11 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
         .child(
             view::text(
                 Key::named("magnetita-media-line"),
-                &ellipsize(&line, words, scale.body),
+                &line,
                 style(scale.body, Weight::Regular, Role::MediaProgress),
             )
+            .elide()
+            .width(words)
             .absolute(MEDIA_SIDE, MEDIA_ARTIST_Y),
         )
         .child(controls);
@@ -910,7 +927,7 @@ fn progress(device: Option<&Device>, playing: bool, width: f32, cx: &ViewCx<'_>)
     let mut row = centred(view::row(Key::named("magnetita-media-progress")))
         .absolute(MEDIA_SIDE, MEDIA_PROGRESS_Y)
         .size(width, MEDIA_PROGRESS_HEIGHT)
-        .gap(spacing::SM);
+        .gap(cx.theme.spacing.sm);
     if !elapsed.is_empty() {
         row = row.child(view::text(
             Key::named("magnetita-media-position"),
@@ -932,7 +949,7 @@ fn progress(device: Option<&Device>, playing: bool, width: f32, cx: &ViewCx<'_>)
 fn activity_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
     let mut card = surface(Key::named("magnetita-activity"), cx)
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(
             full(view::row(Key::named("magnetita-activity-head")))
                 .child(
@@ -979,7 +996,7 @@ fn activity_row(at: u64, entry: &LogEntry, clock: Clock, cx: &ViewCx<'_>) -> Vie
     let mut row = centred(
         full(view::row(Key::indexed("magnetita-activity-row", at)))
             .height(ACTIVITY_ROW)
-            .gap(spacing::SM),
+            .gap(cx.theme.spacing.sm),
     );
     if entry.failure {
         row = row.child(
@@ -995,11 +1012,7 @@ fn activity_row(at: u64, entry: &LogEntry, clock: Clock, cx: &ViewCx<'_>) -> Vie
         text(
             "magnetita-activity-line",
             at,
-            &ellipsize(
-                &format!("{} — {}", entry.device, entry.message),
-                crate::app::card_width(cx.size.0) - 2.0 * spacing::LG - 64.0,
-                scale.body,
-            ),
+            &format!("{} — {}", entry.device, entry.message),
             style(
                 scale.body,
                 Weight::Regular,
@@ -1010,7 +1023,9 @@ fn activity_row(at: u64, entry: &LogEntry, clock: Clock, cx: &ViewCx<'_>) -> Vie
                 },
             ),
         )
-        .grow(),
+        .elide()
+        .grow()
+        .min_width(0.0),
     )
     .child(text(
         "magnetita-activity-time",
@@ -1026,7 +1041,7 @@ fn activity_row(at: u64, entry: &LogEntry, clock: Clock, cx: &ViewCx<'_>) -> Vie
 pub(super) fn pairing_dialog(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
     let pairing = page.pairing.as_ref()?;
     let scale = &cx.theme.type_scale;
-    let mut dialog = view::col(Key::named("magnetita-pairing")).gap(spacing::MD);
+    let mut dialog = view::col(Key::named("magnetita-pairing")).gap(cx.theme.spacing.md);
     dialog.style.align_items = AlignItems::CENTER;
     dialog = dialog
         .child(view::text(
@@ -1045,13 +1060,17 @@ pub(super) fn pairing_dialog(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View
         (None, true) => copy::devices::PAIRING_EXPIRED.to_owned(),
         (None, false) => copy::devices::pairing_scan(pairing.seconds_left),
     };
-    dialog = dialog.child(view::text(
-        Key::named("magnetita-pairing-line"),
-        &line,
-        style(scale.row_secondary, Weight::Regular, Role::TextLo),
-    ));
-    let mut buttons = view::row(Key::named("magnetita-pairing-buttons")).gap(spacing::SM);
-    buttons.style.padding.top = LengthPercentage::length(spacing::XS);
+    dialog = dialog.child(
+        view::text(
+            Key::named("magnetita-pairing-line"),
+            &line,
+            style(scale.row_secondary, Weight::Regular, Role::TextLo),
+        )
+        .wrap()
+        .max_width(picker::content_width(cx.theme, cx.size.0)),
+    );
+    let mut buttons = view::row(Key::named("magnetita-pairing-buttons")).gap(cx.theme.spacing.sm);
+    buttons.style.padding.top = LengthPercentage::length(cx.theme.spacing.xs);
     buttons = buttons.child(button(
         keys::pairing_close(),
         copy::devices::PAIRING_CLOSE,
@@ -1092,7 +1111,7 @@ pub(super) fn options_panel(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
         view::icon(Key::named(key), name, icon::MD).tint(Role::TextLo)
     };
     let sound = centred(full(
-        view::row(Key::named("magnetita-options-sound-row")).gap(spacing::MD),
+        view::row(Key::named("magnetita-options-sound-row")).gap(cx.theme.spacing.md),
     ))
     .child(lead("magnetita-options-sound-icon", "media-volume"))
     .child(label("magnetita-options-sound-label", copy::devices::SOUND))
@@ -1120,7 +1139,7 @@ pub(super) fn options_panel(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     )
     .label(copy::devices::SCREEN_OFF.to_owned());
     let wireless = centred(full(
-        view::row(Key::named("magnetita-options-wireless-row")).gap(spacing::MD),
+        view::row(Key::named("magnetita-options-wireless-row")).gap(cx.theme.spacing.md),
     ))
     .child(lead("magnetita-options-wireless-icon", "wifi"))
     .child(label(
@@ -1134,7 +1153,7 @@ pub(super) fn options_panel(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
         true,
         cx,
     ));
-    let mut panel = full(view::col(Key::named("magnetita-options")).gap(spacing::MD))
+    let mut panel = full(view::col(Key::named("magnetita-options")).gap(cx.theme.spacing.md))
         .child(sound)
         .child(full(screen))
         .child(full(

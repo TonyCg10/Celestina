@@ -1,6 +1,6 @@
 //! The Apariencia section (plan CUP-4, unit R5): the wallpaper (the folder
 //! as a typed path with its grid of thumbnails, an image per output, the fit),
-//! the text size and reduced motion.
+//! density, roundness, the text size and reduced motion.
 //!
 //! Two files hold what it shows. `appearance.toml` is Cuprita's alone to edit
 //! and `shell.json` is the shell's, written by both: the section reaches each
@@ -27,7 +27,7 @@ use celestina_app::{
 };
 use celestina_settings::{
     shell_file::{Mode, WallpaperSettings},
-    Appearance, TextScale,
+    Appearance, Density, Roundness, TextScale,
 };
 
 use crate::{
@@ -58,6 +58,12 @@ pub const SCALES: [TextScale; 4] = [
     TextScale::Larger,
 ];
 
+/// The densities, in the order of the segmented control.
+pub const DENSITIES: [Density; 3] = [Density::Compact, Density::Normal, Density::Roomy];
+
+/// The roundnesses, in the order of the segmented control.
+pub const ROUNDNESSES: [Roundness; 3] = [Roundness::Straight, Roundness::Soft, Roundness::Current];
+
 /// The four fits, in the order of the segmented control.
 pub const FITS: [Mode; 4] = [Mode::Fill, Mode::Fit, Mode::Stretch, Mode::Center];
 
@@ -67,6 +73,14 @@ pub const FOLDER_FIELD: FieldId = FieldId(0x5001);
 
 pub fn scale_key() -> Key {
     Key::named("cuprita-appearance-scale")
+}
+
+pub fn density_key() -> Key {
+    Key::named("cuprita-appearance-density")
+}
+
+pub fn roundness_key() -> Key {
+    Key::named("cuprita-appearance-roundness")
 }
 
 pub fn fit_key() -> Key {
@@ -110,6 +124,8 @@ pub const FIRST_READ_DEADLINE: Duration = Duration::from_secs(10);
 pub enum Failure {
     /// `appearance.toml` could not be written.
     AppearanceWrite,
+    /// The roundness is saved but niri's material file is not written.
+    Compositor,
     /// `appearance.toml` is not a file the reader accepts (damaged, not
     /// UTF-8, unreadable), so a change is refused instead of rewriting it.
     AppearanceUnreadable,
@@ -616,21 +632,19 @@ impl Page {
             }
             return Reaction::Yes;
         }
-        if let Some(scale) = SCALES
-            .iter()
-            .enumerate()
-            .find(|(index, _)| key == segment_key(&scale_key(), *index))
-            .map(|(_, scale)| *scale)
-        {
+        if let Some(scale) = chosen_segment(key, &scale_key(), &SCALES) {
             self.change(Change::TextScale(scale));
             return Reaction::Yes;
         }
-        if let Some(mode) = FITS
-            .iter()
-            .enumerate()
-            .find(|(index, _)| key == segment_key(&fit_key(), *index))
-            .map(|(_, mode)| *mode)
-        {
+        if let Some(density) = chosen_segment(key, &density_key(), &DENSITIES) {
+            self.change(Change::Density(density));
+            return Reaction::Yes;
+        }
+        if let Some(roundness) = chosen_segment(key, &roundness_key(), &ROUNDNESSES) {
+            self.change(Change::Roundness(roundness));
+            return Reaction::Yes;
+        }
+        if let Some(mode) = chosen_segment(key, &fit_key(), &FITS) {
             self.change(Change::Mode(mode));
             return Reaction::Yes;
         }
@@ -684,6 +698,15 @@ impl Page {
         }
         self.sync_grid(false);
     }
+}
+
+/// The option of the segmented control `control` that `key` is, if any.
+fn chosen_segment<T: Copy>(key: Key, control: &Key, options: &[T]) -> Option<T> {
+    options
+        .iter()
+        .enumerate()
+        .find(|(index, _)| key == segment_key(control, *index))
+        .map(|(_, option)| *option)
 }
 
 impl SectionView for Page {

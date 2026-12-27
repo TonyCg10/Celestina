@@ -12,11 +12,12 @@
 use std::time::{Duration, Instant};
 
 use celestina_paint::{MotionMs, Theme};
+use celestina_tokens::generated::motion;
 use celestina_ui::{Animated, Motion, Reduced, LINEAR, ONE_UI};
 
 /// How long after the pointer leaves the card starts to close; a return
 /// within it cancels the close.
-pub const CLOSE_DELAY: Duration = Duration::from_millis(150);
+pub const CLOSE_DELAY: Duration = Duration::from_millis(motion::EXIT_MS as u64);
 /// How long after the morph starts the content starts to fade in.
 pub const CONTENT_DELAY: Duration = Duration::from_millis(110);
 /// The size a dot starts growing from.

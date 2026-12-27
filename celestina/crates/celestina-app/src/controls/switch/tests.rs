@@ -33,7 +33,7 @@ fn icon_ink(bench: &Bench<Stage>) -> Role {
 #[test]
 fn icon_switch_on_draws_the_selected_plate_and_accent_icon() {
     let bench = Bench::new(stage(true, true));
-    assert_eq!(fill_of(&bench), Some(Role::SurfaceSelected));
+    assert_eq!(fill_of(&bench), Some(Role::SelectedWash));
     assert_eq!(icon_ink(&bench), Role::AccentLink);
     let rect = bench.rect(key());
     assert_eq!(
@@ -103,7 +103,7 @@ fn the_plate_glides_in_and_out_over_100_ms() {
     bench.advance(100);
     assert_eq!(
         (fill_of(&bench), plate(&bench)),
-        (Some(Role::SurfaceSelected), None)
+        (Some(Role::SelectedWash), None)
     );
     on.set(false);
     bench.advance(0);
@@ -123,5 +123,5 @@ fn the_plate_steps_under_reduced_motion() {
     }));
     on.set(true);
     bench.advance(0);
-    assert_eq!(fill_of(&bench), Some(Role::SurfaceSelected));
+    assert_eq!(fill_of(&bench), Some(Role::SelectedWash));
 }

@@ -12,10 +12,7 @@ use crate::{
     connections::Connections,
     copy,
     source::{self, Env},
-    widgets::{
-        card_height, column_width, hint, line, page_area, plate, row_key, Line, Scroller, Tone,
-        BLOCK_GAP, TALL_ROW,
-    },
+    widgets::{column_width, line, note, page_area, plate, row_key, Line, Scroller, Tone},
 };
 
 const PREFIX: &str = "barita-summary";
@@ -232,12 +229,11 @@ impl Summary {
     }
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let column = column_width(width);
         let theme = cx.theme;
         let rows = Self::rows(env);
-        let count = rows.len();
-        let inner = column - 2.0 * celestina_tokens::generated::spacing::CARD_INSET;
+        let inner = column - 2.0 * theme.metrics.plate_padding;
         let lines: Vec<View> = rows
             .into_iter()
             .map(|row| {
@@ -258,32 +254,27 @@ impl Summary {
                         title: row.title.to_owned(),
                         sub: Some(row.sub),
                         trailing: vec![chevron],
-                        trail: icon::SM,
                         interactive: true,
                         selected: false,
                     },
-                    inner,
-                    theme,
+                    cx,
                 )
+                .width(inner)
             })
             .collect();
-        let note = hint(
+        let hint = note(
             Key::named("barita-summary-hint"),
             "eye",
             copy::summary::HINT,
-            column,
-            theme,
-        );
-        let content_height = card_height(count, TALL_ROW)
-            + BLOCK_GAP
-            + crate::widgets::note_height(copy::summary::HINT, column, theme);
+            cx,
+        )
+        .width(column);
         let content = view::col(Key::named("barita-summary-content"))
             .width(column)
-            .gap(BLOCK_GAP)
+            .gap(theme.spacing.sm)
             .child(plate(Key::named("barita-summary-card"), lines, column, cx))
-            .child(note);
-        self.scroll
-            .view(Self::page_key(), content, content_height, height)
+            .child(hint);
+        self.scroll.view(Self::page_key(), content, height)
     }
 }
 

@@ -11,8 +11,8 @@ use celestina_app::{
     scroll_area, ScrollState, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
-use celestina_ui::{view, FieldId, Key, View};
+use celestina_tokens::generated::icon;
+use celestina_ui::{view, FieldId, Justify, Key, View};
 use pirita_core::Bottle;
 
 use super::ui;
@@ -193,6 +193,18 @@ pub fn install_key() -> Key {
 /// Rows the list shows without scrolling.
 const VISIBLE_ROWS: f32 = 7.0;
 
+/// The list's viewport: [`VISIBLE_ROWS`], fewer in a window too low for them
+/// and the rest of the card.
+fn list_height(cx: &ViewCx<'_>) -> f32 {
+    let metrics = &cx.theme.metrics;
+    let row = metrics.window_row;
+    let around = metrics.field
+        + metrics.button
+        + 2.0 * cx.theme.type_scale.title * 1.4
+        + 8.0 * cx.theme.spacing.lg;
+    (VISIBLE_ROWS * row).min(cx.size.1 - around).max(row)
+}
+
 /// The dialog's body: title, search, list, footer and buttons.
 pub fn modal(
     cx: &ViewCx<'_>,
@@ -252,7 +264,7 @@ pub fn modal(
     let list = scroll_area(
         list_key(),
         &state.scroll,
-        VISIBLE_ROWS * spacing::ROW_HEIGHT,
+        list_height(cx),
         view::col(Key::named("pirita-deps-rows")).children(rows),
     );
     let loading = state.verbs.is_none();
@@ -262,14 +274,17 @@ pub fn modal(
         .filter(|v| !is_installed(bottle, v))
         .count();
     let mut body = view::col(Key::named("pirita-deps-body"))
-        .gap(spacing::MD)
-        .child(ui::text(
-            Key::named("pirita-deps-title"),
-            copy::INSTALL_DEPS,
-            scale.title,
-            Weight::Semibold,
-            Role::TextHi,
-        ))
+        .gap(cx.theme.spacing.md)
+        .child(
+            ui::text(
+                Key::named("pirita-deps-title"),
+                copy::INSTALL_DEPS,
+                scale.title,
+                Weight::Semibold,
+                Role::TextHi,
+            )
+            .wrap(),
+        )
         .child(text_field(
             query_key(),
             state.query,
@@ -298,7 +313,8 @@ pub fn modal(
         ))
         .child(
             view::row(Key::named("pirita-deps-buttons"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
+                .justify(Justify::End)
                 .child(button(
                     cancel_key(),
                     copy::CANCEL,

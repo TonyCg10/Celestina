@@ -95,7 +95,9 @@
   `/home/toni/.local/bin/selenita --pick-output` in the author's
   configuration on 2026-10-11); with any other chooser it shows the
   dialog like `--record`, and its request is removed once the portal has
-  answered. A screencast another program
+  answered. Without a request, `selenita --pick-output` asks in its own
+  window; it has not been seen on screen or run by the portal. A screencast
+  another program
   starts within the instant between a focused start's request and the
   portal's question would take the request instead.
 - The suite's `scripts/activation_contract.py` describes

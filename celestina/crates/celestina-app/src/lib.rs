@@ -50,7 +50,7 @@ pub use app::{
     PointerPhase, RawInput, SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId,
     WindowInput, WindowOptions, DROP_URI_LIST,
 };
-pub use celestina_app_contract::look::material_style;
+pub use celestina_app_contract::look::{material_style, theme_of};
 pub use celestina_app_contract::surface::{ControlSurface, SurfaceLook};
 pub use celestina_app_kit::portal::FileFilter;
 pub use celestina_app_kit::video::{Graveyard, VideoCx, Waker};

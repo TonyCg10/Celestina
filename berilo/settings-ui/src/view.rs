@@ -107,10 +107,10 @@ fn control(
             };
             let label = words.map_or("", |w| w.title);
             let mut chips = centred(view::row(key))
-                .gap(4.0)
-                .padding_xy(6.0, 0.0)
-                .height(28.0)
-                .radius(14.0)
+                .gap(cx.theme.spacing.xs)
+                .padding_xy(6.0, 0.0) // style: allow off the spacing ladder
+                .height(cx.theme.metrics.control)
+                .radius(14.0) // style: allow fixed geometry
                 .fill(Role::ControlFill)
                 .label(label.to_owned())
                 .interactive()
@@ -119,8 +119,8 @@ fn control(
                 let part = Key::indexed("settings-cap", (i * 8 + n) as u64);
                 chips = chips.child(
                     view::row(part)
-                        .padding_xy(8.0, 2.0)
-                        .radius(7.0)
+                        .padding_xy(cx.theme.spacing.sm, 2.0) // style: allow off the spacing ladder
+                        .radius(7.0) // style: allow fixed geometry
                         .fill(Role::ControlHover)
                         .child(view::text(
                             Key::indexed("settings-cap-text", (i * 8 + n) as u64),
@@ -134,7 +134,7 @@ fn control(
             }
             let reset = icon_button(k_reset(i), "rotate-ccw", Label::new(texts.reset), true, cx);
             centred(view::row(Key::indexed("settings-keys", i as u64)))
-                .gap(6.0)
+                .gap(6.0) // style: allow off the spacing ladder
                 .child(reset)
                 .child(chips)
         }
@@ -191,7 +191,7 @@ fn setting_row(
     if let Some(risk) = risk {
         text = text.child(
             centred(view::row(part("settings-risk")))
-                .gap(5.0)
+                .gap(5.0) // style: allow off the spacing ladder
                 .child(
                     view::icon(part("settings-risk-icon"), "circle-alert", 13.0)
                         .tint(Role::Warning),
@@ -202,7 +202,7 @@ fn setting_row(
                         risk,
                         style(scale.caption, Weight::Regular, Role::Warning),
                     )
-                    .max_width(room - 18.0),
+                    .max_width(room - 18.0), // style: allow fixed geometry
                 ),
         );
     }
@@ -232,7 +232,7 @@ fn setting_row(
     let body = if narrow {
         let mut body = capped(view::col(part("settings-body")), room)
             .grow()
-            .gap(4.0);
+            .gap(cx.theme.spacing.xs);
         body = body
             .child(text)
             .child(view::row(part("settings-end")).child(end));
@@ -240,16 +240,16 @@ fn setting_row(
     } else {
         centred(view::row(part("settings-body")))
             .grow()
-            .gap(10.0)
+            .gap(10.0) // style: allow off the spacing ladder
             .child(text)
             .child(end)
     };
     let mut line = centred(view::row(part("settings-line")))
-        .padding_xy(8.0, 6.0)
-        .gap(10.0)
+        .padding_xy(cx.theme.spacing.sm, 6.0) // style: allow off the spacing ladder
+        .gap(10.0) // style: allow off the spacing ladder
         .child(icon)
         .child(body);
-    line.style.min_size.height = taffy::LengthPercentageAuto::length(44.0);
+    line.style.min_size.height = taffy::LengthPercentageAuto::length(44.0); // style: allow fixed geometry
     line
 }
 
@@ -351,11 +351,11 @@ fn found_cards(
             &(texts.none)(&page.query),
             style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo),
         )
-        .max_width((width - 48.0).max(80.0));
+        .max_width((width - 48.0).max(80.0)); // style: allow fixed geometry
         return vec![card(
             Key::named("settings-none-card"),
             vec![view::row(Key::named("settings-none-row"))
-                .padding(16.0)
+                .padding(cx.theme.spacing.lg)
                 .child(text)],
             cx,
         )];
@@ -390,7 +390,7 @@ fn summary(count: usize, width: f32, texts: &Texts, cx: &ViewCx<'_>) -> View {
     )
     .grow();
     let lead = centred(view::row(Key::named("settings-summary-lead")))
-        .gap(10.0)
+        .gap(10.0) // style: allow off the spacing ladder
         .grow()
         .child(
             view::icon(Key::named("settings-summary-icon"), "circle-alert", 18.0)
@@ -400,23 +400,23 @@ fn summary(count: usize, width: f32, texts: &Texts, cx: &ViewCx<'_>) -> View {
     let restore = button(k_restore(), texts.restore, ButtonKind::Normal, true, cx);
     let node = if width < NARROW {
         view::col(Key::named("settings-summary"))
-            .gap(6.0)
+            .gap(6.0) // style: allow off the spacing ladder
             .child(lead)
             .child(view::row(Key::named("settings-summary-end")).child(restore))
     } else {
         centred(view::row(Key::named("settings-summary")))
-            .gap(10.0)
+            .gap(10.0) // style: allow off the spacing ladder
             .child(lead)
             .child(restore)
     };
-    node.padding_xy(12.0, 8.0)
-        .radius(14.0)
+    node.padding_xy(cx.theme.spacing.md, cx.theme.spacing.sm)
+        .radius(14.0) // style: allow fixed geometry
         .fill(Role::ControlFill)
 }
 
 fn nav(page: &Page, height: f32, settings: &Settings, texts: &Texts, cx: &ViewCx<'_>) -> View {
     let low = lowered(settings);
-    let mut list = view::col(Key::named("settings-list")).gap(2.0);
+    let mut list = view::col(Key::named("settings-list")).gap(2.0); // style: allow off the spacing ladder
     for (i, section) in Section::ALL.iter().enumerate() {
         let Some(words) = texts.sections.get(i) else {
             continue;
@@ -434,14 +434,14 @@ fn nav(page: &Page, height: f32, settings: &Settings, texts: &Texts, cx: &ViewCx
         if low.iter().any(|s| s.section == *section) {
             children.push(
                 view::row(part("settings-dot"))
-                    .size(7.0, 7.0)
-                    .radius(3.5)
+                    .size(7.0, 7.0) // style: allow fixed geometry
+                    .radius(3.5) // style: allow fixed geometry
                     .fill(Role::Warning),
             );
         }
         let tab = row(k_tab(i), children, RowState::Control, cx);
         list = list.child(if page.query.is_empty() && *section == page.section {
-            tab.fill(Role::AccentSoft)
+            crate::current(tab, cx.theme.radius_md)
         } else {
             tab
         });
@@ -449,13 +449,13 @@ fn nav(page: &Page, height: f32, settings: &Settings, texts: &Texts, cx: &ViewCx
     let field = text_field(k_search(), SEARCH, texts.search, None, true, cx);
     view::col(Key::named("settings-side"))
         .width(LIST_WIDTH)
-        .gap(8.0)
+        .gap(8.0) // style: allow paired with SEARCH_ROW
         .child(field)
         .child(scroll_area(
             k_nav(),
             &page.nav,
             (height - SEARCH_ROW).max(0.0),
-            list.padding_sides(0.0, 0.0, 8.0),
+            list.padding_sides(0.0, 0.0, cx.theme.spacing.sm),
         ))
 }
 
@@ -487,7 +487,8 @@ pub fn view(
             )
         }
     };
-    let mut content = capped(view::col(Key::named("settings-content")), width).gap(12.0);
+    let mut content =
+        capped(view::col(Key::named("settings-content")), width).gap(cx.theme.spacing.md);
     let count = lowered(settings).len();
     if count > 0 {
         content = content.child(summary(count, width, texts, cx));
@@ -506,7 +507,7 @@ pub fn view(
     };
     let area = capped(view::col(Key::named("settings-content-area")), width)
         .width(width)
-        .gap(12.0)
+        .gap(12.0) // style: allow paired with TITLE_ROW
         .child(title)
         .child(scroll_area(
             key,

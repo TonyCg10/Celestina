@@ -8,7 +8,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -113,9 +113,9 @@ impl Confirm {
         };
         let caption = theme.type_scale.caption;
         let note = |id: u64, icon_name: &'static str, words: &str, ink: Role| {
-            let width = (room - icon::SM - spacing::SM).max(1.0);
+            let width = (room - icon::SM - cx.theme.spacing.sm).max(1.0);
             let mut row = view::row(k(id))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
                 .child(view::icon(k(id + 1), icon_name, icon::SM).tint(ink))
                 .child(text(id + 2, words, caption, Weight::Regular, ink, width));
             row.style.align_items = AlignItems::FLEX_START;
@@ -123,7 +123,7 @@ impl Confirm {
         };
         let what = self.target.as_ref().map(|target| target.what.as_str());
         let mut body = view::col(k(0))
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .child(text(
                 1,
                 &words::confirm_title(&self.name, what),
@@ -165,7 +165,7 @@ impl Confirm {
         }
         // Cancel comes first: the host focuses the first control.
         let mut buttons = view::row(k(4))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(button(
                 cancel_key(),
                 words::CANCEL,

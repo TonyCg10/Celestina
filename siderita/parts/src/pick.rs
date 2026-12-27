@@ -12,6 +12,30 @@ use std::{
 
 use siderita_model::copy;
 
+pub mod choices;
+pub mod options;
+#[cfg(test)]
+mod tests;
+
+/// One extra control the caller asks for: a drop-down, or a check box when it
+/// has no options (`selected` is then `true` or `false`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+    /// `(id, label)` of each row.
+    pub options: Vec<(String, String)>,
+    pub selected: String,
+}
+
+/// What an accepted chooser says besides its paths.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Picked {
+    pub choices: Vec<(String, String)>,
+    /// The filter on, as an index of [`Request::filters`].
+    pub filter: Option<usize>,
+}
+
 /// Which portal method asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -258,5 +282,11 @@ pub struct Request {
     pub current_folder: Option<PathBuf>,
     pub current_name: String,
     pub filters: Vec<Filter>,
+    /// The filter to start on; one of `filters`.
+    pub current_filter: Option<Filter>,
+    pub choices: Vec<Choice>,
+    pub current_file: Option<PathBuf>,
+    /// Filled before an accepting `answer`.
+    pub picked: Answered<Picked>,
     pub answer: Answer,
 }

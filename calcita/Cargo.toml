@@ -44,6 +44,8 @@ path = "src/main.rs"
 # controls and the single-instance hand-off. Without the picture loader: the
 # pages are drawn from tiles, not from files.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# The unsaved dialog and the chosen swatch.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 # `size::corner_inset`: how far a bar's last button stays from a rounded
 # window corner. `celestina-app` already builds this crate.
 celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
@@ -64,7 +66,7 @@ calcita-core = { path = "../celestina-rs/crates/calcita-core" }
 calcita-render = { path = "../celestina-rs/crates/calcita-render" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # A saved edit's next free `(editado)` name beside the original
 # (`next_available`) and the desktop Trash (`trash`): the suite's one owner
 # of both.

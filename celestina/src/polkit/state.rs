@@ -1123,7 +1123,12 @@ impl PolkitState {
         // card checks (the line is off) the ring marks it.
         let ring = (is_card && has_keyboard)
             .then(|| ring_of(focus, field_ring))
-            .flatten();
+            .flatten()
+            // The field follows the person's roundness; its ring does too.
+            .map(|(key, radius)| match focus {
+                Focus::Field => (key, theme.metrics.radius.field),
+                Focus::Authenticate | Focus::Cancel => (key, radius),
+            });
         surf.paint(
             cx,
             painter,
@@ -1160,6 +1165,7 @@ fn ring_of(focus: Focus, field_ring: bool) -> Option<(Key, f32)> {
         Focus::Field => field_ring.then(|| {
             (
                 view::focus_key(focus),
+                // style: allow the default radius; paint takes the theme's
                 celestina_tokens::generated::control::FIELD_RADIUS,
             )
         }),

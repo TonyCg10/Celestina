@@ -1,4 +1,4 @@
-//! The Material page as the approved preview (§0e, option A) draws it: seven cards, each with
+//! The Material page as the approved preview (§0e, option A) draws it: six cards, each with
 //! its reset button, and a reset-all button at the foot.
 
 use celestina_app::{
@@ -8,15 +8,16 @@ use celestina_app::{
     },
     Key, View, ViewCx,
 };
+use celestina_app_pieces as pieces;
 use celestina_paint::{Color, Role};
 use celestina_settings::material::{range, Material};
-use celestina_tokens::generated::{border, control, spacing};
+use celestina_tokens::generated::{border, control};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
 
 use super::{
-    blur_key, danger_key, knee_key, link_key, nearest_blur_step, reset_all_key, reset_key,
-    retry_key, swatch_key, swatches, target_key, weight_key, Group, Knob, Page, Target,
+    blur_key, danger_key, knee_key, nearest_blur_step, reset_all_key, reset_key, retry_key,
+    swatch_key, swatches, target_key, weight_key, Group, Knob, Page, Target,
 };
 use crate::{
     cards::{failure_card, line, plain_row, section, text_style, title_style},
@@ -36,7 +37,7 @@ fn key_of(prefix: &'static str, group: Group, at: u64) -> Key {
 }
 
 fn row_title(key: Key, text: &str, cx: &ViewCx<'_>) -> View {
-    let mut node = view::text(key, text, title_style(cx));
+    let mut node = view::text(key, text, title_style(cx)).elide();
     node.style.size.width = Dimension::percent(TITLE_SHARE);
     node.style.flex_shrink = 0.0;
     node
@@ -154,22 +155,18 @@ fn swatch(index: usize, rgb: [u8; 3], chosen: bool) -> View {
         .focusable()
 }
 
-fn note(group: Group, text: &str, cx: &ViewCx<'_>) -> View {
-    view::text(
-        key_of("cuprita-material-note", group, 0),
-        text,
-        text_style(cx.theme.type_scale.row_secondary, Role::TextLo, false),
-    )
-    .padding_xy(spacing::SM, spacing::XS)
+fn note(key: Key, text: &str, cx: &ViewCx<'_>) -> View {
+    view::col(key)
+        .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.xs)
+        .child(pieces::hint(
+            Key::indexed("cuprita-material-hint", hash(key)),
+            "info",
+            text,
+            cx,
+        ))
 }
 
-fn rows(
-    group: Group,
-    material: &Material,
-    target: Target,
-    linked: bool,
-    cx: &ViewCx<'_>,
-) -> Vec<View> {
+fn rows(group: Group, material: &Material, target: Target, cx: &ViewCx<'_>) -> Vec<View> {
     match group {
         Group::Glass => {
             let liquid = target.read(material);
@@ -230,7 +227,6 @@ fn rows(
                 Knob::PlateBlur,
                 Knob::PlateSaturation,
                 Knob::PlateBrightness,
-                Knob::PlateRadius,
             ],
             material,
             target,
@@ -253,52 +249,16 @@ fn rows(
             rows.extend(knobs(group, &[Knob::Ink], material, target, false, cx));
             rows
         }
-        Group::Shapes => {
-            let mut rows = knobs(
-                group,
-                &[
-                    Knob::WindowRadius,
-                    Knob::Inset,
-                    Knob::PlatePadding,
-                    Knob::RowRadius,
-                ],
-                material,
-                target,
-                true,
-                cx,
-            );
-            let (glyph, name) = if linked {
-                ("link", copy::labels::RADII_LINKED)
-            } else {
-                ("unlink", copy::labels::RADII_FREE)
-            };
-            rows.push(switch_row(
-                group,
-                1,
-                name,
-                icon_button(link_key(), glyph, Label::new(name), true, cx),
-                true,
-                cx,
-            ));
-            rows
-        }
         Group::Colors => {
             let chosen = material.colors.accent;
             let mut chips =
-                view::row(key_of("cuprita-material-swatches", group, 0)).gap(spacing::SM);
+                view::row(key_of("cuprita-material-swatches", group, 0)).gap(cx.theme.spacing.sm);
             chips.style.align_items = AlignItems::CENTER;
             for (index, rgb) in swatches().into_iter().enumerate() {
                 chips = chips.child(swatch(index, rgb, rgb == chosen));
             }
             let mut rows = vec![switch_row(group, 0, copy::ACCENT, chips, false, cx)];
-            rows.extend(knobs(
-                group,
-                &[Knob::Selected, Knob::Hover],
-                material,
-                target,
-                false,
-                cx,
-            ));
+            rows.extend(knobs(group, &[Knob::Hover], material, target, false, cx));
             rows.push(switch_row(
                 group,
                 2,
@@ -313,16 +273,10 @@ fn rows(
 }
 
 /// A card with its title over it, its note and a row that resets it at its foot.
-fn group_card(
-    group: Group,
-    material: &Material,
-    target: Target,
-    linked: bool,
-    cx: &ViewCx<'_>,
-) -> View {
-    let mut body = rows(group, material, target, linked, cx);
+fn group_card(group: Group, material: &Material, target: Target, cx: &ViewCx<'_>) -> View {
+    let mut body = rows(group, material, target, cx);
     if let Some(text) = copy::group_note(group) {
-        body.push(note(group, text, cx));
+        body.push(note(key_of("cuprita-material-note", group, 0), text, cx));
     }
     body.push(plain_row(
         key_of("cuprita-material-reset-row", group, 0),
@@ -368,12 +322,11 @@ fn liquid_card(target: Target, cx: &ViewCx<'_>) -> View {
             ],
             cx,
         ),
-        view::text(
+        note(
             Key::named("cuprita-material-note-target"),
             copy::LIQUID_NOTE,
-            text_style(cx.theme.type_scale.row_secondary, Role::TextLo, false),
-        )
-        .padding_xy(spacing::SM, spacing::XS),
+            cx,
+        ),
     ];
     section_of(
         Key::named("cuprita-material-group-target"),
@@ -387,9 +340,9 @@ fn foot(cx: &ViewCx<'_>) -> View {
     let mut node = view::row(Key::named("cuprita-material-foot"));
     node.style.justify_content = JustifyContent::FLEX_END;
     // Under the first column, on the page's left line.
-    node.style.size.width =
-        Dimension::length(crate::cards::content_width(cx.size.0).min(control::CONTENT_COLUMN_MAX));
-    node.style.margin.left = LengthPercentageAuto::length(spacing::LG);
+    node.style.size.width = Dimension::length(
+        crate::cards::content_width(cx.theme, cx.size.0).min(control::CONTENT_COLUMN_MAX),
+    );
     node.style.margin.top = LengthPercentageAuto::length(control::SECTION_GAP);
     node.child(button_with_icon(
         reset_all_key(),
@@ -434,7 +387,7 @@ pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
     };
     let mut sections = vec![liquid_card(page.target, cx)];
     for group in Group::ALL {
-        sections.push(group_card(group, &material, page.target, page.linked, cx));
+        sections.push(group_card(group, &material, page.target, cx));
     }
     view::col(Key::named("cuprita-material"))
         .child(crate::cards::page(sections, cx))

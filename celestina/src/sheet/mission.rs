@@ -24,11 +24,12 @@ use crate::{
         view::{centred, text_style},
         workspaces::{MissionRow, MissionWindow},
     },
+    notifications::banners::line,
     pieces::workspaces,
     sheet::{
         shots::{self, ShotHolder},
         subtitle::{subtitle, SUBTITLE_H},
-        workspaces::window_icon,
+        workspaces::{current_row, window_icon},
         BodyOutcome, Measure,
     },
 };
@@ -41,16 +42,12 @@ pub const PICTURE_H: f32 = 64.0;
 /// The application icon's size in the picture and beside the title.
 pub const APP_ICON: f32 = 24.0;
 pub const TITLE_ICON: f32 = 14.0;
-/// The title line's height.
-pub const TITLE_H: f32 = 14.0;
 /// The gap between the picture and the title line, and between the title
 /// line's icon and its text.
 pub const CAPTION_GAP: f32 = 4.0;
 pub const TITLE_GAP: f32 = 4.0;
 /// The gap between tiles, along a line and between two lines.
 pub const TILE_GAP: f32 = 8.0;
-/// A tile's height: the picture and its title line.
-pub const TILE_H: f32 = PICTURE_H + CAPTION_GAP + TITLE_H;
 /// A row's padding on every side, and the gap after it.
 pub const ROW_PAD: f32 = 8.0;
 pub const ROW_GAP: f32 = 2.0;
@@ -68,6 +65,18 @@ const MIN_TILE_W: f32 = 64.0;
 const ROW_CHROME: f32 = 2.0 * ROW_PAD + NUMBER_W + NUMBER_GAP;
 /// The tiles' room in a row of the widest body.
 const ROOM_MAX: f32 = MAX_W - 2.0 * PAD - ROW_CHROME;
+
+/// The title line's height: one line of the caption.
+#[must_use]
+pub fn title_h(theme: &Theme) -> f32 {
+    line(theme.type_scale.caption)
+}
+
+/// A tile's height: the picture and its title line.
+#[must_use]
+pub fn tile_h(theme: &Theme) -> f32 {
+    PICTURE_H + CAPTION_GAP + title_h(theme)
+}
 
 /// The outline of the focused window's picture.
 const FOCUS_STROKE_W: f32 = 1.5;
@@ -182,7 +191,7 @@ pub struct Layout {
 /// between [`MIN_W`] and [`MAX_W`], and as tall as the subtitle, the rows
 /// with their lines, the gap after each of them and the padding.
 #[must_use]
-pub fn layout(rows: &[MissionRow]) -> Layout {
+pub fn layout(theme: &Theme, rows: &[MissionRow]) -> Layout {
     let widths: Vec<Vec<f32>> = rows
         .iter()
         .map(|row| {
@@ -208,7 +217,7 @@ pub fn layout(rows: &[MissionRow]) -> Layout {
         .iter()
         .map(|&n| {
             let n = n as f32;
-            2.0 * ROW_PAD + n * TILE_H + (n - 1.0) * TILE_GAP + ROW_GAP
+            2.0 * ROW_PAD + n * tile_h(theme) + (n - 1.0) * TILE_GAP + ROW_GAP
         })
         .sum();
     let tiles = rows
@@ -334,10 +343,12 @@ fn row_view(
         .gap(NUMBER_GAP)
         .radius(theme.radius_button);
     v.style.align_items = AlignItems::FLEX_START;
+    v = v.child(number).child(tiles);
     if row.active {
-        v = v.fill(Role::SurfaceSelected);
+        let mark = Key::indexed("mission-row-mark", row.id);
+        v = current_row(v, mark, theme.radius_button);
     }
-    v.child(number).child(tiles)
+    v
 }
 
 /// A window's tile: its picture, which holds the application's icon, and the
@@ -374,7 +385,7 @@ fn tile_view(
         picture = picture.children(shot_views(theme, window, width, hovered, shot));
     }
     let caption = centred(view::row(Key::indexed("mc-caption", window.id)))
-        .height(TITLE_H)
+        .height(title_h(theme))
         .gap(TITLE_GAP)
         .child(window_icon(
             Key::indexed("mc-caption-icon", window.id),
@@ -476,7 +487,7 @@ impl MissionBody {
             theme: theme.clone(),
             rows: Vec::new(),
             count: 0,
-            layout: layout(&[]),
+            layout: layout(theme, &[]),
             titles: Vec::new(),
             uncut: true,
             hovered: None,
@@ -493,7 +504,7 @@ impl MissionBody {
     /// follows the new size. A window with the same title keeps its cut until
     /// the next fit.
     pub fn apply(&mut self, rows: Vec<MissionRow>, count: usize, now: Instant) {
-        let next = layout(&rows);
+        let next = layout(&self.theme, &rows);
         let titles = rows
             .iter()
             .flat_map(|row| &row.windows)
@@ -703,6 +714,7 @@ impl MissionBody {
             return false;
         }
         self.theme = theme.clone();
+        self.layout = layout(theme, &self.rows);
         self.uncut = true;
         self.tree.set_theme(theme);
         self.show(now);
@@ -876,7 +888,7 @@ mod tests {
             row(3, 3, false, &[(1220, 1000), (600, 1000), (600, 1000)]),
             row(5, 5, false, &[(1840, 1000), (1600, 1000)]),
         ];
-        let l = layout(&rows);
+        let l = layout(&Theme::dark(), &rows);
         assert_eq!(l.size, (286.0, 452.0));
         assert_eq!(l.room, 228.0);
         assert_eq!(l.lines, [1, 1, 1, 1]);
@@ -897,7 +909,7 @@ mod tests {
 
     #[test]
     fn a_row_wraps_when_its_tiles_do_not_fit() {
-        let l = layout(&[row(1, 1, true, &[(1600, 1000); 7])]);
+        let l = layout(&Theme::dark(), &[row(1, 1, true, &[(1600, 1000); 7])]);
         assert_eq!(l.size, (520.0, 242.0));
         assert_eq!(l.room, 462.0);
         // Four tiles, then three.
@@ -909,15 +921,18 @@ mod tests {
         // 462 = 150 + 8 + 146 + 8 + 150: three tiles on one line, the
         // fourth on the next.
         let sizes = [(150, 64), (146, 64), (150, 64), (64, 64)];
-        let l = layout(&[row(1, 1, true, &sizes)]);
+        let l = layout(&Theme::dark(), &[row(1, 1, true, &sizes)]);
         assert_eq!(l.room, 462.0);
         assert_eq!(l.lines, [2]);
-        assert_eq!(layout(&[row(1, 1, true, &sizes[..3])]).lines, [1]);
+        assert_eq!(
+            layout(&Theme::dark(), &[row(1, 1, true, &sizes[..3])]).lines,
+            [1]
+        );
     }
 
     #[test]
     fn a_small_content_keeps_the_minimum_width() {
-        let l = layout(&[row(1, 1, true, &[(1000, 1000)])]);
+        let l = layout(&Theme::dark(), &[row(1, 1, true, &[(1000, 1000)])]);
         assert_eq!(l.size, (280.0, 152.0));
         assert_eq!(l.lines, [1]);
     }
@@ -931,7 +946,10 @@ mod tests {
             &[(3400, 1000)],
         ];
         for sizes in cases {
-            let l = layout(&[row(1, 1, true, sizes), row(2, 2, false, &[(1600, 1000)])]);
+            let l = layout(
+                &Theme::dark(),
+                &[row(1, 1, true, sizes), row(2, 2, false, &[(1600, 1000)])],
+            );
             assert!(l.size.0.is_finite() && l.size.1.is_finite() && l.room.is_finite());
             for (id, width) in &l.tiles {
                 assert!(width.is_finite() && *width <= l.room, "{id}: {width}");
@@ -941,14 +959,14 @@ mod tests {
 
     #[test]
     fn no_rows_is_only_the_chrome() {
-        let l = layout(&[]);
+        let l = layout(&Theme::dark(), &[]);
         assert_eq!(l.size, (280.0, 52.0));
         assert!(l.tiles.is_empty() && l.lines.is_empty());
     }
 
     #[test]
     fn a_row_without_windows_takes_one_line() {
-        let l = layout(&[row(1, 1, true, &[])]);
+        let l = layout(&Theme::dark(), &[row(1, 1, true, &[])]);
         assert_eq!(l.size, (280.0, 152.0));
         assert_eq!(l.lines, [1]);
     }
@@ -988,7 +1006,7 @@ mod tests {
             &Theme::dark(),
             rows,
             count_of(rows),
-            &layout(rows),
+            &layout(&Theme::dark(), rows),
             titles,
             hovered,
             shots,
@@ -1069,7 +1087,7 @@ mod tests {
         let active = node(&v, row_key(1));
         assert_eq!(
             paint_of(active),
-            (Some(Role::SurfaceSelected), None, 1.0, theme.radius_button)
+            (Some(Role::SelectedWash), None, 1.0, theme.radius_button)
         );
         let other = node(&v, row_key(2));
         assert_eq!(paint_of(other), (None, None, 1.0, theme.radius_button));
@@ -1078,7 +1096,8 @@ mod tests {
             assert_eq!(r.style.align_items, AlignItems::FLEX_START);
         }
         let keys: Vec<Key> = active.children.iter().map(|c| c.key).collect();
-        assert_eq!(keys, [number_key(1), tiles_key(1)]);
+        let mark = Key::indexed("mission-row-mark", 1);
+        assert_eq!(keys, [number_key(1), tiles_key(1), mark]);
 
         // A named workspace shows its index, not its name.
         let model = NiriModel {
@@ -1177,7 +1196,12 @@ mod tests {
         let titles: Vec<String> = (0..7).map(|n| format!("cut {n}")).collect();
         let v = view_of(&rows, &titles, None);
         let title = |id| text_of(node(&v, Key::indexed("mc-title", id))).0;
-        for (n, (id, _)) in layout(&rows).tiles.iter().take(7).enumerate() {
+        for (n, (id, _)) in layout(&Theme::dark(), &rows)
+            .tiles
+            .iter()
+            .take(7)
+            .enumerate()
+        {
             assert_eq!(title(*id), titles[n]);
         }
         assert_eq!(title(501), "htop in a terminal");
@@ -1332,7 +1356,7 @@ mod tests {
     fn the_wishes_are_the_tiles_in_order_in_device_pixels() {
         let body = body_of(&preview(), Instant::now());
         let wishes = body.wishes(1.5);
-        let expected: Vec<ShotWish> = layout(&preview())
+        let expected: Vec<ShotWish> = layout(&Theme::dark(), &preview())
             .tiles
             .iter()
             .map(|&(window, width)| ShotWish {
@@ -1384,13 +1408,17 @@ mod tests {
     fn the_laid_out_tree_is_the_layout() {
         let seven = [row(1, 1, true, &[(1600, 1000); 7])];
         for rows in [&preview()[..], &seven[..]] {
-            let l = layout(rows);
+            let l = layout(&Theme::dark(), rows);
             let tree = laid_out(rows);
             let root = rect_of(&tree, list_key());
             assert_eq!((root.w, root.h), l.size);
             for &(id, width) in &l.tiles {
                 let tile = rect_of(&tree, tile_key(id));
-                assert_eq!((tile.w, tile.h), (width, TILE_H), "tile {id}");
+                assert_eq!(
+                    (tile.w, tile.h),
+                    (width, tile_h(&Theme::dark())),
+                    "tile {id}"
+                );
             }
             for r in rows {
                 assert_eq!(rect_of(&tree, tiles_key(r.id)).w, l.room);
@@ -1400,7 +1428,7 @@ mod tests {
         let tree = laid_out(&seven);
         let tile = |id| rect_of(&tree, tile_key(id));
         assert_eq!(tile(103).y, tile(100).y);
-        assert_eq!(tile(104).y, tile(100).y + TILE_H + TILE_GAP);
+        assert_eq!(tile(104).y, tile(100).y + tile_h(&Theme::dark()) + TILE_GAP);
         assert_eq!(tile(104).x, tile(100).x);
     }
 
@@ -1660,7 +1688,7 @@ mod tests {
         lay(&mut body);
         assert_eq!(focused_key(&body), Some(tile_key(100)));
         assert_ne!(body.size(), before);
-        assert_eq!(body.size(), layout(&next).size);
+        assert_eq!(body.size(), layout(&Theme::dark(), &next).size);
         assert_eq!(body.hovered, None);
         assert_eq!(tile_roles(&body, 502), (None, None));
         // An unchanged title keeps its cut, now one place earlier.
@@ -1678,6 +1706,9 @@ mod tests {
         other.type_scale.caption += 1.0;
         assert!(body.set_theme(&other, now));
         assert!(!body.set_theme(&other, now));
+        // The lines, and so the height, follow the caption size.
+        assert_eq!(body.size(), layout(&other, &preview()).size);
+        assert_ne!(body.size(), layout(&dark, &preview()).size);
         lay(&mut body);
         assert_eq!(tile_roles(&body, 100), (None, None));
     }

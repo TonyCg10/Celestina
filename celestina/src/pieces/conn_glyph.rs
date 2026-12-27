@@ -2,6 +2,7 @@
 //! profile) share: a small clickable glyph in the bar, built the way the
 //! notification bell is, and the accessible name their states give it.
 
+use crate::bar::PART_GAP;
 use std::time::Instant;
 
 use celestina_app::{
@@ -28,7 +29,7 @@ pub const LONE_W: f32 = ICON + 2.0 * HIT_PAD;
 pub fn tap(theme: &Theme, key: Key, children: impl IntoIterator<Item = View>) -> View {
     centred(view::row(key))
         .padding(HIT_PAD)
-        .gap(theme.spacing.xs)
+        .gap(PART_GAP)
         .radius(theme.radius_md)
         .interactive()
         .plate(Plate::Piece)

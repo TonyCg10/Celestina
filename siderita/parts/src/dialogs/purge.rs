@@ -8,8 +8,7 @@ use celestina_paint::Role;
 use celestina_ui::View;
 
 use super::{
-    buttons, cancel_button, cancel_key, column, confirm_button, confirm_key, heading, paragraph,
-    Answer, Confirmed,
+    cancel_button, cancel_key, confirm_button, confirm_key, framed, paragraph, Answer, Confirmed,
 };
 use crate::copy;
 
@@ -48,24 +47,20 @@ impl PurgeDialog {
                     .into_owned()
             })
             .collect();
-        column(
+        framed(
             "sid-purge",
+            copy::PURGE_TITLE,
+            vec![paragraph(
+                cx,
+                "sid-purge-body",
+                &copy::purge_body(&names),
+                Role::TextLo,
+            )],
             vec![
-                heading(cx, "sid-purge-title", copy::PURGE_TITLE),
-                paragraph(
-                    cx,
-                    "sid-purge-body",
-                    &copy::purge_body(&names),
-                    Role::TextLo,
-                ),
-                buttons(
-                    "sid-purge-buttons",
-                    vec![
-                        cancel_button(cx, copy::DIALOG_CANCEL),
-                        confirm_button(cx, copy::PURGE_VERB, ButtonKind::Destructive, true),
-                    ],
-                ),
+                cancel_button(cx, copy::DIALOG_CANCEL),
+                confirm_button(cx, copy::PURGE_VERB, ButtonKind::Destructive, true),
             ],
+            cx,
         )
     }
 }

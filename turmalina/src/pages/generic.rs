@@ -3,7 +3,6 @@
 
 use celestina_app::{controls::card, ViewCx};
 use celestina_paint::Role;
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View};
 use turmalina_core::{Capability, Device};
 
@@ -36,7 +35,7 @@ pub fn body(device: &Device, cx: &ViewCx<'_>) -> Vec<View> {
     let scale = &cx.theme.type_scale;
     let notice = look::middle(
         view::row(Key::named("turmalina-no-driver-notice"))
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .child(
                 view::icon(
                     Key::named("turmalina-no-driver-icon"),
@@ -56,7 +55,7 @@ pub fn body(device: &Device, cx: &ViewCx<'_>) -> Vec<View> {
                 )
                 .grow(),
             )
-            .padding_xy(spacing::SM, 0.0),
+            .padding_xy(cx.theme.spacing.sm, 0.0),
     );
     let mut children = vec![notice, divider()];
     for (index, (name, value)) in facts.iter().enumerate() {

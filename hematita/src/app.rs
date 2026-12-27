@@ -9,11 +9,9 @@ use std::time::Duration;
 use celestina_app::{
     nav, topbar, App, AppCx, Key, Shortcut, TickCx, UiEvent, View, ViewCx, WindowOptions,
 };
-use celestina_paint::{IconThemes, Theme};
-use celestina_tokens::generated::{size, spacing};
-use celestina_ui::view;
+use celestina_app_pieces::{self as pieces, search_button_key, search_shortcut, Frame};
+use celestina_paint::IconThemes;
 use hematita_engine::{publish, sampler::Snapshot};
-use taffy::LengthPercentage;
 
 use crate::{
     actions::Actions,
@@ -77,7 +75,10 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
 /// The xkb keysym of the digit `n` (1 to 6): the keys are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
 
-/// Ctrl+1 to Ctrl+6, one per section; Ctrl only.
+/// The id of Ctrl+F, after the six sections'.
+pub const SEARCH_SHORTCUT: u16 = 7;
+
+/// Ctrl+1 to Ctrl+6, one per section, and Ctrl+F for the search.
 pub fn shortcuts() -> Vec<Shortcut> {
     Section::ALL
         .into_iter()
@@ -88,6 +89,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
             shift: false,
             alt: false,
         })
+        .chain([search_shortcut(SEARCH_SHORTCUT)])
         .collect()
 }
 
@@ -101,6 +103,9 @@ pub struct Hematita {
     actions: Actions,
     workers: Workers,
     log_sections: bool,
+    /// The person opened the search where the title band only has room for its
+    /// button.
+    search_open: bool,
 }
 
 impl Hematita {
@@ -116,6 +121,7 @@ impl Hematita {
             actions,
             workers,
             log_sections: false,
+            search_open: false,
         }
     }
 
@@ -152,7 +158,10 @@ impl Hematita {
         if section == self.section {
             return false;
         }
+        // Its field goes with the page: the word must not stay filtering.
+        self.pages[self.section.index()].clear_search();
         self.section = section;
+        self.search_open = false;
         self.pages[section.index()].shown();
         if self.log_sections {
             eprintln!("hematita: section {}", section.slug());
@@ -199,39 +208,52 @@ impl Hematita {
         }
     }
 
-    /// The whole window for `size`, with `page` as the content of the
-    /// selected section and `status` after the title. A page fills the room
-    /// beside the list and scrolls its own lists.
-    pub fn frame(&self, theme: &Theme, size: (f32, f32), page: View, status: Option<&str>) -> View {
-        let mode = nav::mode(size.0);
-        let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
-        let main_width = (size.0 - nav::width(mode)).max(0.0);
-        let mut main = view::col(main_key())
-            .size(main_width, body_height)
-            .padding_sides(0.0, size::WINDOW_MARGIN, size::WINDOW_MARGIN)
-            .child(nav::section_page(PREFIX, self.section.index(), page.grow()).grow());
-        main.style.padding.left = LengthPercentage::length(spacing::SM);
-        let body = view::row(Key::named("hematita-body"))
-            .height(body_height)
-            .child(nav::side_list(
+    /// The whole window of `cx.size` in the suite's page frame, with `page` as
+    /// the content of the selected section, `search` in the title bar and
+    /// `status` after the title. A page fills the room beside the list and
+    /// scrolls its own lists.
+    pub fn frame(
+        &self,
+        page: View,
+        search: Option<View>,
+        status: Option<&str>,
+        cx: &ViewCx<'_>,
+    ) -> View {
+        let theme = cx.theme;
+        let spec = Frame {
+            brand: Some(copy::APP_NAME),
+            leading: None,
+            title: self.section.title(),
+            search,
+            search_open: self.search_open,
+            trailing: status.map(|status| topbar::status_line(theme, PREFIX, status)),
+            nav: Some(nav::side_list(
                 theme,
                 PREFIX,
                 &Section::ALL,
                 self.section,
-                size.0,
-            ))
-            .child(main);
-        view::col(Key::named("hematita-root"))
-            .size(size.0, size.1)
-            .child(topbar::top_bar(
-                theme,
-                PREFIX,
-                copy::APP_NAME,
-                self.section.title(),
-                status.map(|status| topbar::status_line(theme, PREFIX, status)),
-                size.0,
-            ))
-            .child(body)
+                cx.size.0,
+            )),
+            content: nav::section_page(PREFIX, self.section.index(), page.grow()).grow(),
+        };
+        pieces::frame(PREFIX, spec, cx)
+    }
+
+    /// Whether the search took the title's place in a narrow band.
+    pub fn search_open(&self) -> bool {
+        self.search_open
+    }
+
+    /// Ctrl+F or the search button: the field takes the focus. False where the
+    /// section has none.
+    fn open_search(&mut self, cx: &mut AppCx<'_>) -> bool {
+        let Some(key) = self.pages[self.section.index()].search_field_key() else {
+            return false;
+        };
+        self.search_open = true;
+        cx.focus(key);
+        cx.redraw();
+        true
     }
 
     fn page_mut(&mut self) -> &mut dyn SectionView {
@@ -253,7 +275,7 @@ fn page_of(section: Section, actions: &Actions, workers: &Workers) -> Box<dyn Se
 
 /// The key of the area a page fills.
 pub fn main_key() -> Key {
-    Key::named("hematita-main")
+    Key::named("hematita/content")
 }
 
 impl App for Hematita {
@@ -262,10 +284,25 @@ impl App for Hematita {
     fn view(&self, cx: &ViewCx<'_>) -> View {
         let page = &self.pages[self.section.index()];
         let status = page.status();
-        self.frame(cx.theme, cx.size, page.view(cx), status.as_deref())
+        self.frame(page.view(cx), page.search(cx), status.as_deref(), cx)
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
+        match ev {
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == search_button_key(PREFIX) => {
+                self.open_search(cx);
+                return;
+            }
+            UiEvent::Escape if self.search_open => {
+                self.search_open = false;
+                if let Some(field) = self.page_mut().clear_search() {
+                    cx.set_field_text(field, "");
+                }
+                cx.redraw();
+                return;
+            }
+            _ => {}
+        }
         if self.handle(&ev) || self.page_mut().event(ev, cx) {
             cx.redraw();
         }
@@ -313,7 +350,17 @@ impl App for Hematita {
         }
     }
 
+    fn menu_picked(&mut self, anchor: Key, index: usize, cx: &mut AppCx<'_>) {
+        if self.page_mut().menu_picked(anchor, index, cx) {
+            cx.redraw();
+        }
+    }
+
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
+        if id == SEARCH_SHORTCUT {
+            self.open_search(cx);
+            return;
+        }
         if self.shortcut_selects(id) {
             cx.redraw();
         }

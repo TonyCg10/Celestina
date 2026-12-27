@@ -19,10 +19,10 @@ celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 # The painter the paint walk draws through, the text system the layout
 # measures with, and the theme's roles, motion ladder and press scale.
 celestina-paint = { path = "../celestina-paint" }
-# Flexbox and block layout over the node tree. `taffy_tree` is the
-# `TaffyTree` container the tree keeps its layout twins in; grid, floats,
-# `calc` and the content-size and detailed-info extras are not used.
-taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout"] }
+# Flexbox, grid and block layout over the node tree. `taffy_tree` is the
+# `TaffyTree` container the tree keeps its layout twins in; floats, `calc`
+# and the content-size and detailed-info extras are not used.
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout"] }
 # Typed errors with their sources.
 thiserror = "2"
 # The text field moves and deletes by extended grapheme cluster (a letter

@@ -15,6 +15,7 @@ use std::{
 };
 
 use celestina_app::{ControlSurface, MenuItemKind, Notice, NoticeKind, SurfaceLook};
+use celestina_app_pieces::{cancel_key, confirm_key};
 use celestina_paint::Theme;
 use celestina_ui::{Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
@@ -27,7 +28,7 @@ use cuprita_core::{
 use super::{
     action_key, devices_key, more_key, power_key, retry_key, row_key, search_key,
     worker::{scripted, serve, Command, Connection, Connector, Engine, Msg, Part, Wiring},
-    Link, Page, State, FIRST_READ_DEADLINE,
+    Link, Page, State, FIRST_READ_DEADLINE, FORGET_PREFIX,
 };
 use crate::{
     app::{shortcuts, Cuprita, Message, CONTEXT_MENU_KEY, CONTEXT_MENU_SHIFT_F10},
@@ -48,6 +49,7 @@ struct Calls {
     powered: AtomicUsize,
     discovering: AtomicUsize,
     pair: AtomicUsize,
+    forget: AtomicUsize,
 }
 
 /// The scripted adapter that counts and can be taken down, as BlueZ is when
@@ -98,6 +100,7 @@ impl Bluetooth for Probe {
     }
     fn forget(&mut self, address: &str) -> Result<(), BluetoothError> {
         self.gone()?;
+        self.calls.forget.fetch_add(1, Ordering::SeqCst);
         self.inner.forget(address)
     }
 }
@@ -416,11 +419,34 @@ fn forgetting_removes_the_device_and_says_so_once() {
     let mut bench = Bench::new().load();
     let (anchor, _) = menu_of(bench.click(more_key(MOUSE)));
     bench.page.picked(anchor, 1);
+    bench.click(confirm_key(FORGET_PREFIX));
     let notices = bench.pump();
     assert!(device(&bench.page, MOUSE).is_none());
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].text, copy::forgotten("MX Master 3S"));
     assert_eq!(notices[0].kind, NoticeKind::Info);
+}
+
+#[test]
+fn forgetting_a_device_asks_first() {
+    let mut bench = Bench::new().load();
+    let ask = |bench: &mut Bench| {
+        let (anchor, _) = menu_of(bench.click(more_key(MOUSE)));
+        bench.page.picked(anchor, 1);
+    };
+    ask(&mut bench);
+    assert!(bench.page.modal_open());
+    bench.pump();
+    bench.click(cancel_key(FORGET_PREFIX));
+    assert!(!bench.page.modal_open());
+    ask(&mut bench);
+    assert_eq!(bench.page.dismiss_modal(), Reaction::Yes);
+    bench.pump();
+    assert_eq!(bench.calls.forget.load(Ordering::SeqCst), 0);
+    ask(&mut bench);
+    bench.click(confirm_key(FORGET_PREFIX));
+    bench.pump();
+    assert_eq!(bench.calls.forget.load(Ordering::SeqCst), 1);
 }
 
 #[test]

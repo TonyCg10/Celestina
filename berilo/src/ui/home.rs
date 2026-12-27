@@ -5,7 +5,7 @@ use celestina_app::{
     controls::{icon_button, Label},
     Key, ViewCx,
 };
-use celestina_paint::{Role, Weight};
+use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, ListKey, UiEvent, View};
 
 use super::{address, window::page_inset, Effect, Ui, PROFILE_LINE};
@@ -21,15 +21,11 @@ const FIELD_RADIUS: f32 = 14.0;
 const FIELD_PAD: f32 = 16.0;
 /// The page keeps this much beside the field when it is narrower than the field.
 const SIDE_MARGIN: f32 = 24.0;
-/// Gap between the field and the sites, and from the caption to the grid.
+/// Gap between the field and the sites.
 const SECTION_GAP: f32 = 28.0;
-const CAPTION_GAP: f32 = 12.0;
-/// How far under the field the suggestions hang.
-const CARD_GAP: f32 = 8.0;
 const COLUMNS: usize = 4;
 const TILE_WIDTH: f32 = 112.0;
 const TILE_HEIGHT: f32 = 96.0;
-const TILE_GAP: f32 = 12.0;
 const TILE_RADIUS: f32 = 16.0;
 const PLATE: f32 = 48.0;
 const PLATE_RADIUS: f32 = 14.0;
@@ -254,8 +250,8 @@ impl Ui {
 }
 
 /// The field's left edge and width in a window `window_w` wide.
-fn field_box(ui: &Ui, window_w: f32) -> (f32, f32) {
-    let inset = page_inset(ui);
+fn field_box(ui: &Ui, window_w: f32, theme: &Theme) -> (f32, f32) {
+    let inset = page_inset(ui, theme);
     let left = if ui.right() {
         inset
     } else {
@@ -267,9 +263,10 @@ fn field_box(ui: &Ui, window_w: f32) -> (f32, f32) {
 }
 
 /// Where the suggestions card hangs under the home field, and its width.
-pub fn card_at(ui: &Ui, window_w: f32) -> ((f32, f32), f32) {
-    let (x, width) = field_box(ui, window_w);
-    ((x, page_inset(ui) + TOP + FIELD_HEIGHT + CARD_GAP), width)
+pub fn card_at(ui: &Ui, window_w: f32, theme: &Theme) -> ((f32, f32), f32) {
+    let (x, width) = field_box(ui, window_w, theme);
+    let top = page_inset(ui, theme) + TOP + FIELD_HEIGHT + theme.spacing.sm;
+    ((x, top), width)
 }
 
 fn search(ui: &Ui, width: f32, cx: &ViewCx<'_>) -> View {
@@ -279,7 +276,7 @@ fn search(ui: &Ui, width: f32, cx: &ViewCx<'_>) -> View {
         .size(width, FIELD_HEIGHT)
         .radius(FIELD_RADIUS)
         .padding_xy(FIELD_PAD, 0.0)
-        .gap(10.0)
+        .gap(10.0) // style: allow off the spacing ladder
         .child(glyph(
             Key::named("home-search-lead"),
             "search",
@@ -341,7 +338,7 @@ fn tile(i: usize, site: &Site, cx: &ViewCx<'_>) -> View {
     let mut tile = centred(view::col(key))
         .size(TILE_WIDTH, TILE_HEIGHT)
         .radius(TILE_RADIUS)
-        .gap(8.0)
+        .gap(cx.theme.spacing.sm)
         .interactive()
         .focusable()
         .label(site.host.clone())
@@ -368,7 +365,7 @@ fn tile(i: usize, site: &Site, cx: &ViewCx<'_>) -> View {
 fn skeleton(i: usize) -> View {
     let mut tile = centred(view::col(Key::indexed("home-skeleton", i as u64)))
         .size(TILE_WIDTH, TILE_HEIGHT)
-        .gap(8.0);
+        .gap(8.0); // style: allow fixed geometry, no theme here
     tile.style.justify_content = taffy::JustifyContent::CENTER;
     tile.child(
         view::row(Key::indexed("home-skeleton-plate", i as u64))
@@ -386,13 +383,15 @@ fn skeleton(i: usize) -> View {
     )
 }
 
-fn grid(tiles: Vec<View>) -> View {
-    let mut grid = view::col(Key::named("home-grid")).gap(TILE_GAP);
+fn grid(tiles: Vec<View>, width: f32, gap: f32) -> View {
+    // A narrow page holds fewer columns instead of cutting the last one.
+    let columns = (((width + gap) / (TILE_WIDTH + gap)) as usize).clamp(1, COLUMNS);
+    let mut grid = view::col(Key::named("home-grid")).gap(gap);
     let mut tiles = tiles.into_iter().peekable();
     let mut r = 0u64;
     while tiles.peek().is_some() {
-        let mut row = view::row(Key::indexed("home-row", r)).gap(TILE_GAP);
-        row = row.children(tiles.by_ref().take(COLUMNS));
+        let mut row = view::row(Key::indexed("home-row", r)).gap(gap);
+        row = row.children(tiles.by_ref().take(columns));
         grid = grid.child(row);
         r += 1;
     }
@@ -402,7 +401,7 @@ fn grid(tiles: Vec<View>) -> View {
 fn empty(cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
     centred(view::col(Key::named("home-empty")))
-        .gap(6.0)
+        .gap(6.0) // style: allow off the spacing ladder
         .max_width(EMPTY_WIDTH)
         .child(glyph(
             Key::named("home-empty-icon"),
@@ -430,7 +429,7 @@ pub fn page(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
     if !ui.is_home(profile) {
         return None;
     }
-    let (_, width) = field_box(ui, cx.size.0);
+    let (_, width) = field_box(ui, cx.size.0, cx.theme);
     let mut col = centred(view::col(Key::named("home-page")))
         .grow()
         .fill(Role::Canvas)
@@ -441,7 +440,8 @@ pub fn page(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
         return Some(col);
     }
     if !ui.home.loaded {
-        col = col.child(grid((0..MAX_SITES).map(skeleton).collect()));
+        let skeletons = (0..MAX_SITES).map(skeleton).collect();
+        col = col.child(grid(skeletons, width, cx.theme.spacing.md));
         return Some(col);
     }
     let sites = ui.sites(profile);
@@ -457,9 +457,9 @@ pub fn page(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
     Some(
         col.child(
             centred(view::col(Key::named("home-sites")))
-                .gap(CAPTION_GAP)
+                .gap(cx.theme.spacing.md)
                 .child(caption)
-                .child(grid(tiles.collect())),
+                .child(grid(tiles.collect(), width, cx.theme.spacing.md)),
         ),
     )
 }

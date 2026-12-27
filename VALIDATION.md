@@ -228,6 +228,166 @@ remains historical and remediation is planned as a new unit.
   stopped: it already held obexd's agent
 - **Evidence:** [BT-1](docs/evidence/2026-12-25-bt-1.md)
 
+### VAL-COH-1 — Density applies live
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** Cuprita and two other suite apps installed from COH-1 and open
+- **Procedure:** in Cuprita pick each of the three steps of `"Densidad"`
+- **Pass condition:** the open apps change at once; nothing is cut; icons and switches keep their size
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-2 — Roundness agrees everywhere
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** as VAL-COH-1
+- **Procedure:** pick each of the three steps of `"Redondez"`; open a menu in an app
+- **Pass condition:** windows, plates, rows, menus and the compositor's window corner agree
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-3 — `"Normal"` with `"Actual"` keeps the old sizes
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** as VAL-COH-1
+- **Procedure:** pick `"Normal"` and `"Actual"` and look at the apps and the shell
+- **Pass condition:** sizes are the same as before COH-1, except for the changes the plan states (window margin 12, menu rows 36)
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-4 — Largest text with the roomiest density
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** the COH-1 apps installed
+- **Procedure:** set the largest text and `"Amplia"`, make each app's window small
+- **Pass condition:** text wraps or ends in an ellipsis; nothing overflows or is clipped
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-5 — Light and dark accents stay readable
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** as VAL-COH-1
+- **Procedure:** pick the white accent, then a dark one; look at a selection, move focus with Tab, find a link, drag a slider and hover a filled button
+- **Pass condition:** selection, focus ring, link, slider knob and hover all read
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-6 — Berilo, Siderita, Pirita and Turmalina
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** the four apps installed from COH-1
+- **Procedure:** compare each app with the approved previews
+- **Pass condition:** they match the previews
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-7 — The other apps
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** Calcita, Malaquita, Fluorita, Magnetita, Grafita, Hematita and Selenita installed from COH-1
+- **Procedure:** compare each app with the approved previews
+- **Pass condition:** they match the previews
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-8 — Barita
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** Barita installed from COH-1
+- **Procedure:** compare every page with the approved previews
+- **Pass condition:** it matches the previews
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-9 — The shell follows density
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** the COH-1 shell running
+- **Procedure:** in each density open menus, the Island, its sheets, a notification and the launcher
+- **Pass condition:** density applies to them; the bar and the capsules do not change
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-10 — The lock follows the look
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** the COH-1 lock installed
+- **Procedure:** lock with each density, with the white accent and with the largest text; type a wrong password, then the right one
+- **Pass condition:** the lock follows the look; the wrong password is refused and the right one opens as before
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-11 — Deleting asks first
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** the COH-1 apps installed
+- **Procedure:** delete or forget something in each app that can
+- **Pass condition:** each one asks, with the focus on `"Cancelar"`
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-12 — Closing with unsaved changes
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** Grafita and Calcita installed from COH-1
+- **Procedure:** change a document and close the window, in each app
+- **Pass condition:** `"Descartar"` sits alone at the left and `"Guardar"` has the focus
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-13 — Ctrl+F
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** the COH-1 apps installed
+- **Procedure:** press Ctrl+F in each app with search
+- **Pass condition:** the field in the title band takes the focus
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-14 — Sharing the screen asks
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** Selenita installed from COH-1 as the portal's chooser, two or more monitors
+- **Procedure:** share the screen from a browser: cancel once, press `Esc` once, then choose a monitor
+- **Pass condition:** nothing is shared until `"Compartir"`; the shared monitor is the chosen one
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-15 — Portal dialogs over a Flatpak app
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** Siderita installed from COH-1 as the portal's file chooser, a Flatpak app
+- **Procedure:** save a file through a dialog with options and a filter; use `"Abrir con…"`
+- **Pass condition:** the options and the filter return to the app; the dialog sits over its parent
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
+### VAL-COH-16 — The greeter
+
+- **Status:** pending
+- **Related implementation:** COH-1
+- **Requires:** the COH-1 greeter installed
+- **Procedure:** look at the greeter at the next login
+- **Pass condition:** it looks unchanged
+- **Result:** not run
+- **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
+
 ## Closed results
 
 No suite-level author validation has been closed under this system yet.

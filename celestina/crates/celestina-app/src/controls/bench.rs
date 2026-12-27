@@ -56,8 +56,6 @@ pub(crate) const XKB_KEY_END: u32 = 0xff57;
 
 /// The bench window's logical size.
 pub(crate) const SIZE: (f32, f32) = (600.0, 400.0);
-/// The advance of one char of the bench's measure.
-pub(crate) const CHAR: f32 = 7.0;
 
 /// The window's effects, counted.
 #[derive(Default)]

@@ -7,6 +7,7 @@ use celestina_app::{
     modal::{sized, DialogSize},
     Key, ViewCx,
 };
+use celestina_app_pieces::{self as pieces, Actions};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
@@ -192,11 +193,11 @@ impl Ui {
 }
 
 fn swatches(dialog: &ProfileDialog) -> View {
-    let mut row = view::row(Key::named("profile-swatches")).gap(10.0);
+    let mut row = view::row(Key::named("profile-swatches")).gap(10.0); // style: allow fixed geometry, no theme here
     for (i, hex) in COLOURS.iter().enumerate() {
         let mut cell = centred(view::row(k_profile_colour(i)))
-            .size(32.0, 32.0)
-            .radius(16.0)
+            .size(32.0, 32.0) // style: allow fixed geometry
+            .radius(16.0) // style: allow fixed geometry
             .interactive()
             .focusable()
             .label(copy::COLOUR_NAMES[i]);
@@ -216,37 +217,34 @@ pub fn view(dialog: &ProfileDialog, cx: &ViewCx<'_>) -> View {
     }
     let caption = cx.theme.type_scale.caption;
     let error = dialog.error_text();
-    let mut buttons = centred(view::row(Key::named("dialog-buttons"))).gap(8.0);
-    if dialog.editing.is_some() {
-        buttons = buttons.child(button(
+    let delete = dialog.editing.as_ref().map(|_| {
+        let enabled = dialog.delete_off.is_none();
+        let label = copy::DELETE_PROFILE;
+        button(
             k_dialog_delete(),
-            copy::DELETE_PROFILE,
+            label,
             ButtonKind::Destructive,
-            dialog.delete_off.is_none(),
+            enabled,
             cx,
-        ));
-    }
-    buttons = buttons
-        .child(view::row(Key::named("dialog-buttons-fill")).grow())
-        .child(button(
+        )
+    });
+    let ok = if dialog.editing.is_some() {
+        copy::SAVE
+    } else {
+        copy::CREATE
+    };
+    let end = vec![
+        button(
             k_dialog_cancel(),
             copy::CANCEL,
             ButtonKind::Cancel,
             true,
             cx,
-        ))
-        .child(button(
-            k_dialog_ok(),
-            if dialog.editing.is_some() {
-                copy::SAVE
-            } else {
-                copy::CREATE
-            },
-            ButtonKind::Main,
-            true,
-            cx,
-        ));
-    let mut col = space_dialog::frame(Key::named("profile-dialog"), dialog.title(), cx)
+        ),
+        button(k_dialog_ok(), ok, ButtonKind::Main, true, cx),
+    ];
+    let mut col = view::col(Key::named("profile-dialog"))
+        .gap(cx.theme.spacing.md)
         .child(text_field(
             k_dialog_name(),
             space_dialog::FIELD,
@@ -260,8 +258,7 @@ pub fn view(dialog: &ProfileDialog, cx: &ViewCx<'_>) -> View {
             copy::PROFILE_COLOUR,
             text_style(caption, Weight::Semibold, Role::TextFaint),
         ))
-        .child(swatches(dialog))
-        .child(buttons);
+        .child(swatches(dialog));
     if let Some(off) = dialog.delete_off {
         col = col.child(
             view::text(
@@ -269,76 +266,65 @@ pub fn view(dialog: &ProfileDialog, cx: &ViewCx<'_>) -> View {
                 off.reason(),
                 text_style(caption, Weight::Regular, Role::TextFaint),
             )
-            .max_width(388.0),
+            .wrap(),
         );
     }
-    sized(DialogSize::Wide, col)
+    let actions = Actions { apart: delete, end };
+    sized(
+        DialogSize::Wide,
+        pieces::dialog("profile", dialog.title(), col, actions, cx),
+    )
 }
 
 fn confirm_view(dialog: &ProfileDialog, cx: &ViewCx<'_>) -> View {
-    sized(DialogSize::Wide, confirm_body(dialog, cx))
-}
-
-fn confirm_body(dialog: &ProfileDialog, cx: &ViewCx<'_>) -> View {
     let size = cx.theme.type_scale.row_secondary;
     let caption = cx.theme.type_scale.caption;
-    let mut col = space_dialog::frame(
-        Key::named("profile-confirm"),
-        &copy::delete_title(&dialog.initial),
-        cx,
-    )
-    .child(
-        view::text(
+    let line = |key: Key, text: &str, size: f32, role: Role| {
+        view::text(key, text, text_style(size, Weight::Regular, role)).wrap()
+    };
+    let mut col = view::col(Key::named("profile-confirm"))
+        .gap(cx.theme.spacing.md)
+        .child(line(
             Key::named("confirm-lead"),
             copy::DELETE_LEAD,
-            text_style(size, Weight::Regular, Role::TextHi),
-        )
-        .max_width(388.0),
-    );
+            size,
+            Role::TextHi,
+        ));
     for (i, item) in copy::DELETE_LOST.iter().enumerate() {
+        let bullet = Key::indexed("confirm-bullet", i as u64);
+        let item = line(
+            Key::indexed("confirm-item", i as u64),
+            item,
+            size,
+            Role::TextHi,
+        );
         col = col.child(
             view::row(Key::indexed("confirm-lost", i as u64))
-                .gap(8.0)
-                .child(view::text(
-                    Key::indexed("confirm-bullet", i as u64),
-                    "\u{2022}",
-                    text_style(size, Weight::Regular, Role::TextFaint),
-                ))
-                .child(
-                    view::text(
-                        Key::indexed("confirm-item", i as u64),
-                        item,
-                        text_style(size, Weight::Regular, Role::TextHi),
-                    )
-                    .max_width(364.0),
-                ),
+                .gap(cx.theme.spacing.sm)
+                .child(line(bullet, "\u{2022}", size, Role::TextFaint))
+                .child(item.grow().min_width(0.0)),
         );
     }
-    col.child(
-        view::text(
-            Key::named("confirm-kept"),
-            copy::DELETE_KEPT,
-            text_style(caption, Weight::Regular, Role::TextFaint),
-        )
-        .max_width(388.0),
-    )
-    .child(
-        centred(view::row(Key::named("dialog-buttons")))
-            .gap(8.0)
-            .child(view::row(Key::named("dialog-buttons-fill")).grow())
-            .child(button(
-                k_dialog_cancel(),
-                copy::CANCEL,
-                ButtonKind::Cancel,
-                true,
-                cx,
-            ))
-            .child(button(
-                k_dialog_delete(),
-                copy::DELETE_PROFILE,
-                ButtonKind::Destructive,
-                true,
-                cx,
-            )),
-    )
+    let kept = Key::named("confirm-kept");
+    let col = col.child(line(kept, copy::DELETE_KEPT, caption, Role::TextFaint));
+    let delete = button(
+        k_dialog_delete(),
+        copy::DELETE_PROFILE,
+        ButtonKind::Destructive,
+        true,
+        cx,
+    );
+    let cancel = button(
+        k_dialog_cancel(),
+        copy::CANCEL,
+        ButtonKind::Cancel,
+        true,
+        cx,
+    );
+    let actions = Actions {
+        apart: None,
+        end: vec![cancel, delete],
+    };
+    let title = copy::delete_title(&dialog.initial);
+    pieces::dialog("profile", &title, col, actions, cx)
 }

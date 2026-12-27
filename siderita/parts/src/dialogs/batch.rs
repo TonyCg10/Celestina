@@ -10,12 +10,11 @@ use celestina_app::{
     scroll_area, FieldId, Key, ScrollState, TickCx, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
-use celestina_ui::{view, View};
+use celestina_ui::{view, Track, View};
 
 use super::{
-    buttons, cancel_button, cancel_key, column, confirm_button, confirm_key, heading, paragraph,
-    text_style, Answer, Confirmed, FIELD_FIND, FIELD_PATTERN, FIELD_REPLACE, FIELD_START,
+    cancel_button, cancel_key, confirm_button, confirm_key, framed, paragraph, text_style, Answer,
+    Confirmed, FIELD_FIND, FIELD_PATTERN, FIELD_REPLACE, FIELD_START,
 };
 use crate::copy;
 
@@ -233,7 +232,7 @@ impl BatchDialog {
         let field = |key, id, text: &str| text_field(key, id, text, None, true, cx).grow();
         let pair = |name: &'static str, a: View, b: View| {
             view::row(Key::named(name))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
                 .children([a, b])
         };
         let help = if clash {
@@ -249,7 +248,9 @@ impl BatchDialog {
                 Mark::Changed => Role::Accent,
                 Mark::Clash => Role::DangerInk,
             };
-            let mut line = view::row(Key::indexed("sid-batch-row", i as u64)).gap(spacing::SM);
+            let mut line = view::grid(Key::indexed("sid-batch-row", i as u64))
+                .columns(&[Track::Share(1.0), Track::Px(16.0), Track::Share(1.0)])
+                .gap(cx.theme.spacing.sm);
             line.style.align_items = taffy::AlignItems::CENTER;
             line.children([
                 view::text(
@@ -257,7 +258,8 @@ impl BatchDialog {
                     &row.old,
                     text_style(cx, size, Weight::Regular, Role::TextLo),
                 )
-                .grow(),
+                .elide_middle()
+                .min_width(0.0),
                 view::icon(
                     Key::indexed("sid-batch-arrow", i as u64),
                     "arrow-right",
@@ -269,27 +271,18 @@ impl BatchDialog {
                     &row.new,
                     text_style(cx, size, Weight::Regular, tone),
                 )
-                .grow(),
+                .elide_middle()
+                .min_width(0.0),
             ])
         });
-        let mut previews = view::col(Key::named("sid-batch-preview")).gap(2.0);
+        let mut previews = view::col(Key::named("sid-batch-preview")).gap(2.0); // style: allow off the spacing ladder
         previews = previews.children(list);
         let previews = scroll_area(preview_key(), &self.scroll, PREVIEW_HEIGHT, previews);
-        let footer = buttons(
-            "sid-batch-buttons",
-            vec![
-                cancel_button(cx, copy::DIALOG_CANCEL),
-                confirm_button(cx, copy::BATCH_RENAME, ButtonKind::Main, self.can_rename()),
-            ],
-        );
-        column(
+
+        framed(
             "sid-batch",
+            &copy::batch_title(self.sources.len()),
             vec![
-                heading(
-                    cx,
-                    "sid-batch-title",
-                    &copy::batch_title(self.sources.len()),
-                ),
                 pair(
                     "sid-batch-top",
                     field(find_key(), FIELD_FIND, copy::BATCH_FIND),
@@ -302,8 +295,12 @@ impl BatchDialog {
                 ),
                 paragraph(cx, "sid-batch-help", help, help_role),
                 previews,
-                footer,
             ],
+            vec![
+                cancel_button(cx, copy::DIALOG_CANCEL),
+                confirm_button(cx, copy::BATCH_RENAME, ButtonKind::Main, self.can_rename()),
+            ],
+            cx,
         )
     }
 }

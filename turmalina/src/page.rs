@@ -7,7 +7,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 use turmalina_core::{Capability, Cell, Connection, Device, Kind, Note};
 
@@ -238,7 +238,7 @@ pub fn build_with(device: &Device, shown: &Shown, cx: &ViewCx<'_>) -> View {
             plates
         }
     };
-    let mut page = view::col(Key::named("turmalina-page")).gap(spacing::CARD_GAP);
+    let mut page = view::col(Key::named("turmalina-page")).gap(cx.theme.spacing.md);
     if solaar {
         page = page.child(solaar_plate(cx));
     }
@@ -258,7 +258,7 @@ fn solaar_plate(cx: &ViewCx<'_>) -> View {
     );
     let icon_row = look::middle(
         view::row(Key::named("turmalina-solaar-row"))
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .child(
                 view::icon(
                     Key::named("turmalina-solaar-icon"),
@@ -428,20 +428,24 @@ pub fn head(device: &Device, cx: &ViewCx<'_>) -> View {
             *role,
         ));
     }
+    meta_row = meta_row.wrap_items();
     let mut lines = view::col(Key::named("turmalina-head-lines"))
         .grow()
-        .gap(spacing::XS)
-        .child(look::text(
-            Key::named("turmalina-head-state"),
-            &state,
-            scale.title,
-            Weight::Regular,
-            Role::TextHi,
-        ))
+        .gap(cx.theme.spacing.xs)
+        .child(
+            look::text(
+                Key::named("turmalina-head-state"),
+                &state,
+                scale.title,
+                Weight::Regular,
+                Role::TextHi,
+            )
+            .elide(),
+        )
         .child(meta_row);
     lines.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     let mut row = view::row(Key::named("turmalina-head-row"))
-        .gap(spacing::LG)
+        .gap(cx.theme.spacing.lg)
         .child(tile)
         .child(lines)
         .children(end);
@@ -450,7 +454,7 @@ pub fn head(device: &Device, cx: &ViewCx<'_>) -> View {
     if bluetooth && (!device.connected || device.note == Some(Note::NoDriver)) {
         row = row.child(cuprita_button(cx));
     }
-    card(head_key(), vec![row.padding(spacing::SM)], cx)
+    card(head_key(), vec![row.padding(cx.theme.spacing.sm)], cx)
 }
 
 /// "Abrir Bluetooth en Cuprita".
@@ -473,12 +477,12 @@ fn battery_end(device: &Device, cx: &ViewCx<'_>) -> Vec<View> {
         [] => {}
         [one] => end.push(battery_bar(one.percent, cx)),
         many => {
-            let mut row = view::row(Key::named("turmalina-head-cells")).gap(spacing::XL);
+            let mut row = view::row(Key::named("turmalina-head-cells")).gap(cx.theme.spacing.xl);
             for (index, cell) in many.iter().enumerate() {
                 let at = index as u64;
                 row = row.child(
                     view::row(Key::indexed("turmalina-head-cell", at))
-                        .gap(spacing::XS)
+                        .gap(cx.theme.spacing.xs)
                         .child(look::text(
                             Key::indexed("turmalina-head-cell-name", at),
                             copy::cell_name(cell.name),
@@ -540,7 +544,7 @@ fn battery_bar(percent: u8, cx: &ViewCx<'_>) -> View {
     );
     look::middle(
         view::row(Key::named("turmalina-battery"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(track)
             .child(value),
     )

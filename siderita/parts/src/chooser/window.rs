@@ -12,13 +12,15 @@ use std::{
 use super::{
     display_line, Badge, Choice, ChooseAnswer, ChooseRequest, Chooser, Intro, Loaded, Row,
 };
-use crate::dialogs::open_with::{app_row, estimated_width, AppIcon, ROW_HEIGHT, ROW_WIDTH};
+use crate::dialogs::open_with::{app_icon, app_row, AppIcon};
+use std::cell::Cell;
+
 use celestina_app::{
     controls::{button, button_with_icon, text_field, ButtonKind},
     scroll_area, FieldId, Key, ScrollState, TickCx, UiEvent, View, ViewCx, WindowId,
 };
 use celestina_paint::{MaterialStyle, Role, TextStyle, Theme, Weight, LINE_HEIGHT};
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::spacing;
 use celestina_ui::{view, ClickPair, ListKey, LINEAR, ONE_UI};
 use siderita_model::copy;
 
@@ -111,6 +113,8 @@ pub struct ChooserWindow {
     scroll: ScrollState,
     waiting: Option<Waiting>,
     reduced_motion: bool,
+    /// A row's height as of the last view.
+    full_row: Cell<f32>,
 }
 
 impl std::fmt::Debug for ChooserWindow {
@@ -139,6 +143,18 @@ fn host_of(uri: &str) -> Option<&str> {
     let host = authority.rsplit('@').next()?;
     let host = host.split(':').next()?;
     (!host.is_empty()).then_some(host)
+}
+
+/// The room for words and rows inside the window's padding at the Normal
+/// density, which the window is opened at.
+const ROW_WIDTH: f32 = 440.0 - 40.0;
+
+/// The width `text` takes at type `size`, estimated on the wide side: the
+/// window is sized before anything can measure it. CJK and emoji fill the em,
+/// the suite's own font 0.6 of it at most.
+fn estimated_width(text: &str, size: f32) -> f32 {
+    let em = |c: char| if c >= '\u{2E80}' { 1.0 } else { 0.6 };
+    text.chars().map(em).sum::<f32>() * size
 }
 
 /// Lines `text` takes at type `size` wrapped to the window.
@@ -182,6 +198,7 @@ impl ChooserWindow {
             scroll: ScrollState::new(),
             waiting: None,
             reduced_motion: false,
+            full_row: Cell::new(spacing::ROW_HEIGHT), // style: allow default before a theme exists
         }
     }
 
@@ -208,9 +225,9 @@ impl ChooserWindow {
         let theme = Theme::for_window(&MaterialStyle::default());
         let rows = self.chooser.rows().len();
         let list = if rows == 0 {
-            EMPTY_ICON + spacing::SM + 2.0 * theme.type_scale.body * LINE_HEIGHT
+            EMPTY_ICON + theme.spacing.sm + 2.0 * theme.type_scale.body * LINE_HEIGHT
         } else {
-            (rows as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP).min(LIST_VIEWPORT)
+            (rows as f32 * (theme.metrics.window_row + ROW_GAP) - ROW_GAP).min(LIST_VIEWPORT)
         };
         let height = (self.around_list(&theme) + list).ceil() as u32;
         (WIDTH, height.min(MAX_HEIGHT))
@@ -229,12 +246,12 @@ impl ChooserWindow {
             Some(text(&self.subtitle, scale.row_secondary)),
             requester.map(|line| text(&line, scale.caption)),
             self.chooser.has_search().then_some(control),
-            store.then_some(DIVIDER + spacing::SM + control),
+            store.then_some(DIVIDER + theme.spacing.sm + control),
             Some(control),
         ];
         // Each part and the list; one gap fewer than their number.
-        let gaps = parts.iter().flatten().count() as f32 * spacing::MD;
-        parts.iter().flatten().sum::<f32>() + gaps + 2.0 * spacing::XL
+        let gaps = parts.iter().flatten().count() as f32 * theme.spacing.md;
+        parts.iter().flatten().sum::<f32>() + gaps + 2.0 * theme.spacing.xl
     }
 
     pub fn set_reduced_motion(&mut self, on: bool) {
@@ -332,21 +349,22 @@ impl ChooserWindow {
         self.scroll.follow(list_key(), cx);
     }
 
-    /// Height of the slot of row `id` at `now`: 0 entering, [`ROW_HEIGHT`] at rest.
+    /// Height of the slot of row `id` at `now`: 0 entering, a window row at rest.
     pub fn row_height(&self, id: &str, now: Instant) -> f32 {
+        let full = self.full_row.get();
         if self.reduced_motion {
-            return ROW_HEIGHT;
+            return full;
         }
         if let Some(since) = self.entering.get(id) {
             let share = now.saturating_duration_since(*since).as_secs_f32() / ENTER.as_secs_f32();
-            return ROW_HEIGHT * ONE_UI.eval(share);
+            return full * ONE_UI.eval(share);
         }
         if let Some(gone) = self.leaving.iter().find(|gone| gone.row.id == id) {
             let share =
                 now.saturating_duration_since(gone.since).as_secs_f32() / LEAVE.as_secs_f32();
-            return ROW_HEIGHT * (1.0 - LINEAR.eval(share));
+            return full * (1.0 - LINEAR.eval(share));
         }
-        ROW_HEIGHT
+        full
     }
 
     fn show_selection(&mut self) {
@@ -359,8 +377,9 @@ impl ChooserWindow {
             .iter()
             .position(|&i| self.chooser.rows()[i].id == selected);
         if let Some(at) = at {
-            let top = at as f32 * (ROW_HEIGHT + ROW_GAP);
-            self.scroll.scroll_to_show(top, top + ROW_HEIGHT);
+            let row = self.full_row.get();
+            let top = at as f32 * (row + ROW_GAP);
+            self.scroll.scroll_to_show(top, top + row);
         }
     }
 
@@ -487,9 +506,10 @@ impl ChooserWindow {
         let mut root = view::col(Key::named("sidc-root"))
             .size(cx.size.0, cx.size.1)
             .fill(Role::Canvas)
-            .radius(radius::WINDOW)
-            .padding(spacing::XL)
-            .gap(spacing::MD);
+            .radius(cx.theme.metrics.radius.window)
+            .padding(cx.theme.spacing.xl)
+            .gap(cx.theme.spacing.md);
+        self.full_row.set(cx.theme.metrics.window_row);
         root = root.child(
             view::text(
                 Key::named("sidc-title"),
@@ -555,7 +575,7 @@ impl ChooserWindow {
         style: impl Fn(f32, Weight, Role) -> TextStyle,
     ) -> View {
         let mut col = view::col(Key::named("sidc-notice"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(view::icon(Key::named("sidc-notice-icon"), icon, EMPTY_ICON).tint(Role::TextLo))
             .child(
                 view::text(
@@ -604,7 +624,9 @@ impl ChooserWindow {
                 Badge::Last => copy::OPEN_WITH_LAST_BADGE,
             });
             let selected = self.chooser.selected() == Some(row.id.as_str());
-            let inner = app_row(cx, row_key(&row.id), icon, &row.name, badge, selected);
+            let key = row_key(&row.id);
+            let lead = app_icon(Key::indexed("sidc-row-icon", hashed(&row.id)), icon);
+            let inner = app_row(cx, key, lead, &row.name, badge, selected);
             let mut slot_view = view::col(Key::indexed("sidc-slot", hashed(&row.id)))
                 .height(slot)
                 .clip()
@@ -615,7 +637,8 @@ impl ChooserWindow {
         }
         // A long title or larger text takes its room from the list, never from
         // the buttons under it.
-        let room = (cx.size.1 - self.around_list(cx.theme)).clamp(ROW_HEIGHT, LIST_VIEWPORT);
+        let room = (cx.size.1 - self.around_list(cx.theme))
+            .clamp(cx.theme.metrics.window_row, LIST_VIEWPORT);
         let viewport = (height - ROW_GAP).clamp(0.0, room);
         let mut area = scroll_area(Key::named("sidc-scroll"), &self.scroll, viewport, col);
         // Its rows give it no size of their own: it would shrink to nothing.
@@ -636,7 +659,7 @@ impl ChooserWindow {
             cx,
         );
         view::col(Key::named("sidc-store-block"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children([divider, row])
     }
 
@@ -669,7 +692,7 @@ impl ChooserWindow {
             ));
         }
         let mut row = view::row(Key::named("sidc-buttons"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children(items);
         row.style.justify_content = taffy::JustifyContent::FLEX_END;
         row

@@ -27,7 +27,6 @@ use crate::{
     app::{Barita, Section},
     copy::{self, antivirus as words},
     source::Env,
-    widgets::GLYPH_SHARE,
 };
 
 const ID: &str = "q-000001";
@@ -640,9 +639,12 @@ fn the_switch_moved_while_calisto_is_away_is_asked_when_it_returns() {
     assert_eq!(spy.calls().last(), Some(&Call::Dry(vec![restore(false)])));
 }
 
+/// A glyph's width over its size in [`wrapped`].
+const WIDE_GLYPH: f32 = 0.58;
+
 /// Text that wraps in its room, a little wider than the suite's font.
 fn wrapped(text: &str, style: &TextStyle, room: Option<f32>) -> (f32, f32) {
-    let wide = text.chars().count() as f32 * style.size * GLYPH_SHARE;
+    let wide = text.chars().count() as f32 * style.size * WIDE_GLYPH;
     let room = room.unwrap_or(wide).max(1.0);
     let lines = (wide / room).ceil().max(1.0);
     (wide.min(room), lines * style.size * 1.25)

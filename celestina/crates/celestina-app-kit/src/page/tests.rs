@@ -9,6 +9,10 @@ use celestina_wayland::Rect;
 
 use super::*;
 
+fn start(width: f32) -> f32 {
+    content_start(&Theme::dark(), width)
+}
+
 fn section(name: &str) -> View {
     view::col(Key::named(name)).height(50.0)
 }
@@ -27,9 +31,16 @@ fn rect(tree: &Tree, key: &str) -> Rect {
     tree.rect(id)
 }
 
+/// The area after the side list, on the content line.
+fn placed(child: View) -> View {
+    let mut main = view::col(Key::named("main")).grow().child(child);
+    main.style.padding.left = taffy::LengthPercentage::length(inset(&Theme::dark()));
+    main
+}
+
 /// The cards in a window `width` wide, placed after the side list as an app does.
 fn page(width: f32, sections: Vec<(&str, usize)>) -> Tree {
-    let content = width - content_start(width);
+    let content = width - start(width);
     let cards = cards(
         "demo",
         content,
@@ -38,8 +49,7 @@ fn page(width: f32, sections: Vec<(&str, usize)>) -> Tree {
             .map(|(name, rows)| (section(name), rows))
             .collect(),
     );
-    let mut main = view::col(Key::named("main")).grow();
-    main = main.child(cards);
+    let main = placed(cards);
     let root = view::row(Key::named("root"))
         .size(width, 600.0)
         .child(view::col(Key::named("nav")).width(nav::width(nav::mode(width))))
@@ -49,17 +59,17 @@ fn page(width: f32, sections: Vec<(&str, usize)>) -> Tree {
 
 #[test]
 fn one_column_below_1180() {
-    let width = 1179.0 + content_start(1179.0);
+    let width = 1179.0 + start(1179.0);
     let tree = page(width, vec![("a", 3), ("b", 2)]);
     let a = rect(&tree, "a");
     assert!(a.w <= 760.0);
-    assert_eq!(a.x, content_start(width));
+    assert_eq!(a.x, start(width));
     assert_eq!(rect(&tree, "b").x, a.x);
 }
 
 #[test]
 fn two_columns_from_1180() {
-    let width = 2320.0 + content_start(2320.0);
+    let width = 2320.0 + start(2320.0);
     let tree = page(width, vec![("a", 3), ("b", 8)]);
     let (a, b) = (rect(&tree, "a"), rect(&tree, "b"));
     assert_eq!((a.w, b.w), (760.0, 760.0));
@@ -69,7 +79,7 @@ fn two_columns_from_1180() {
 
 #[test]
 fn cards_keep_order_across_the_split() {
-    let width = 2320.0 + content_start(2320.0);
+    let width = 2320.0 + start(2320.0);
     let tree = page(width, vec![("a", 3), ("b", 2), ("c", 8)]);
     let (a, b, c) = (rect(&tree, "a"), rect(&tree, "b"), rect(&tree, "c"));
     assert_eq!(a.x, b.x);
@@ -156,16 +166,37 @@ fn graph_height_clamps() {
 #[test]
 fn band_starts_at_the_content_line() {
     let width = 1280.0;
-    let content = width - content_start(width);
-    let mut main = view::col(Key::named("main")).grow();
-    main = main.child(band("demo", content, section("wall")));
+    let content = width - start(width);
+    let main = placed(band("demo", content, section("wall")));
     let root = view::row(Key::named("root"))
         .size(width, 600.0)
         .child(view::col(Key::named("nav")).width(nav::width(nav::mode(width))))
         .child(main);
     let tree = laid_out(root, (width, 600.0));
     let band = rect(&tree, "demo-band-content");
-    assert_eq!(band.x, content_start(width));
+    assert_eq!(band.x, start(width));
     assert_eq!(band.w, content);
     assert_eq!(rect(&tree, "wall").w, content);
+}
+
+#[test]
+fn welcome_lead_wraps() {
+    let theme = Theme::dark();
+    let page = welcome(
+        &theme,
+        "demo",
+        (900.0, 700.0),
+        "Titulo",
+        "Lead",
+        vec![],
+        None,
+    );
+    let lead = &page.children[0].children[1];
+    assert!(matches!(
+        lead.kind,
+        celestina_ui::ViewKind::Text {
+            fit: celestina_ui::TextFit::Wrap { max_lines: None },
+            ..
+        }
+    ));
 }

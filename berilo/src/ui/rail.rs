@@ -5,7 +5,8 @@ use celestina_app::{
     controls::{icon_button, Label},
     Key, ViewCx,
 };
-use celestina_paint::Role;
+use celestina_app_pieces::tile_selected;
+use celestina_paint::{Role, Theme};
 use celestina_ui::{view, View};
 
 use super::{
@@ -33,19 +34,22 @@ const BADGE: f32 = 14.0;
 const SLEEPING: f32 = 0.55;
 
 /// Where the floating address card sits: beside the column, past the handle.
-pub fn float_origin() -> (f32, f32) {
-    (RAIL_WIDTH + HANDLE_WIDTH, FLOAT_TOP)
+pub fn float_origin(ui: &Ui, theme: &Theme) -> (f32, f32) {
+    // The column is a plate off the window's top; its side edge is the rail's.
+    let top = super::window::sidebar_origin(ui, theme);
+    (RAIL_WIDTH + HANDLE_WIDTH, top + FLOAT_TOP)
 }
 
 /// Where the suggestions of the floating address hang.
-pub fn card_origin() -> (f32, f32) {
-    let (x, y) = float_origin();
+pub fn card_origin(ui: &Ui, theme: &Theme) -> (f32, f32) {
+    let (x, y) = float_origin(ui, theme);
     (x, y + 2.0 * POPOVER_PAD + ADDRESS_HEIGHT + 4.0)
 }
 
 /// Where the shield, vault and permission panels hang beside the rail.
-pub fn anchor() -> (f32, f32) {
-    (RAIL_WIDTH + 8.0, FLOAT_TOP)
+pub fn anchor(ui: &Ui, theme: &Theme) -> (f32, f32) {
+    let top = super::window::sidebar_origin(ui, theme);
+    (RAIL_WIDTH + 8.0, top + FLOAT_TOP)
 }
 
 fn tile(key: Key, height: f32) -> View {
@@ -84,7 +88,7 @@ fn tab_tile(
     };
     let mut plate = tile(Key::indexed("rail-plate", id.0), height);
     if ui.active == Some(id) {
-        plate = plate.fill(Role::AccentSoft);
+        plate = tile_selected(plate, cx.theme);
     } else if hovered || lifted {
         plate = plate.fill(Role::RowHover);
     }
@@ -160,7 +164,7 @@ fn tab_tile(
 
 fn divider() -> View {
     view::row(Key::named("rail-divider"))
-        .size(RAIL_TILE - 20.0, 1.0)
+        .size(RAIL_TILE - 20.0, 1.0) // style: allow fixed geometry
         .fill(Role::Divider)
 }
 
@@ -305,9 +309,9 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
 /// The address field as a card beside the column (D11), with the key and
 /// the shield; its suggestions hang under it.
 pub fn floating_address(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
-    let (x, y) = float_origin();
+    let (x, y) = float_origin(ui, cx.theme);
     floating_card(view::col(Key::named("rail-address")), cx)
-        .padding(POPOVER_PAD)
+        .padding(cx.theme.metrics.plate_padding)
         .width(FLOAT_WIDTH)
         .fades_in()
         .absolute(x, y)
@@ -315,7 +319,7 @@ pub fn floating_address(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             ui,
             profile,
             cx,
-            FLOAT_WIDTH - 2.0 * POPOVER_PAD,
+            FLOAT_WIDTH - 2.0 * cx.theme.metrics.plate_padding,
             true,
         ))
 }

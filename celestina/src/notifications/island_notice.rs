@@ -584,12 +584,8 @@ impl IslandNotice {
         }
     }
 
-    fn notice_h(n: &Notification) -> f32 {
-        if banners::buttons(n).next().is_some() {
-            NOTICE_H_BUTTONS
-        } else {
-            NOTICE_H
-        }
+    fn notice_h(&self, n: &Notification) -> f32 {
+        banners::banner_height(&self.theme, banners::buttons(n).next().is_some())
     }
 
     /// The rect and radius the Island flies to.
@@ -601,7 +597,7 @@ impl IslandNotice {
             Shape::Level => (LEVEL_W, LEVEL_H),
             Shape::Notice => (
                 NOTICE_W,
-                self.toasts.first().map_or(NOTICE_H, IslandNotice::notice_h),
+                self.toasts.first().map_or(NOTICE_H, |n| self.notice_h(n)),
             ),
         };
         (
@@ -694,7 +690,7 @@ impl IslandNotice {
             .iter()
             .skip(1)
             .take(if self.level.is_some() { 0 } else { MAX_SHEETS })
-            .map(|n| (n.id, IslandNotice::notice_h(n)))
+            .map(|n| (n.id, self.notice_h(n)))
             .collect();
         let out = self.sheet_out();
         self.sheets.retain(|s| s.gone.is_none_or(|g| now < g + out));

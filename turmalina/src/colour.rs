@@ -3,10 +3,8 @@
 
 use celestina_app::{
     controls::{slider, text_field, SliderSpec},
-    modal::{sized, DialogSize},
     ViewCx,
 };
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, FieldId, Key, View};
 use turmalina_core::Rgb;
 
@@ -145,7 +143,7 @@ pub fn view(dialog: &ColourDialog, cx: &ViewCx<'_>) -> View {
     track = track.child(slider(hue_key(), &spec, true, cx));
     let hue = look::middle(
         view::row(Key::named("turmalina-colour-hue-row"))
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .child(look::swatch(
                 Key::named("turmalina-colour-swatch"),
                 dialog.rgb,
@@ -156,8 +154,7 @@ pub fn view(dialog: &ColourDialog, cx: &ViewCx<'_>) -> View {
     let error =
         (dialog.colour().is_none() && !dialog.text.is_empty()).then_some(copy::COLOUR_HEX_BAD);
     let body = view::col(Key::named("turmalina-colour-body"))
-        .gap(spacing::MD)
-        .child(dialogs::heading(copy::COLOUR_TITLE, cx))
+        .gap(cx.theme.spacing.md)
         .child(hue)
         .child(text_field(
             hex_key(),
@@ -166,7 +163,7 @@ pub fn view(dialog: &ColourDialog, cx: &ViewCx<'_>) -> View {
             error,
             true,
             cx,
-        ))
-        .child(dialogs::buttons(dialog.colour().is_some(), cx));
-    sized(DialogSize::Base, body)
+        ));
+    let actions = dialogs::buttons(dialog.colour().is_some(), cx);
+    dialogs::framed(copy::COLOUR_TITLE, body, actions, cx)
 }

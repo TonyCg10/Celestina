@@ -1800,7 +1800,7 @@ impl Island {
         // The card's room: kept while the page closes so the shrinking page
         // does not jump, and dropped when a page opens without a card.
         self.lead = match &card {
-            Some(n) => banners::page_card_room(n),
+            Some(n) => banners::page_card_room(&self.theme, n),
             None if self.state.is_open() => 0.0,
             None => self.lead,
         };
@@ -3349,6 +3349,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn capsules_ignore_density() {
+        use celestina_tokens::{Density, Roundness};
+        let sizes = Density::ALL.map(|density| {
+            let (mut island, t0) = bar_island(1920.0);
+            let theme = Theme::with_look(
+                &celestina_paint::MaterialStyle::default(),
+                density,
+                Roundness::Current,
+            );
+            island.capsule.set_theme(&theme);
+            island.theme = theme;
+            island.bar = None;
+            island.set_bar(&BarLayout::default());
+            island.apply_views(t0);
+            lay_fake(&mut island, t0);
+            let bar = island.bar.as_ref().and_then(BarTree::placement);
+            let zones = bar.map(|p| p.rects()).unwrap_or_default();
+            assert!(!zones.is_empty(), "the bar is placed");
+            (zones, island.state.rect(t0, 1920.0))
+        });
+        assert_eq!(sizes[0], sizes[1], "compact");
+        assert_eq!(sizes[2], sizes[1], "roomy");
+    }
+
     /// An Island on a surface `w` wide with the bar on (the default layout),
     /// three workspaces (the second active) and one tray item with a menu,
     /// laid out at rest.
@@ -3897,7 +3922,7 @@ mod tests {
         assert!(sheet.w > start.w, "it grows past the capsule");
         assert_eq!(
             island.sheets.body_size(),
-            Some(crate::sheet::workspaces::list_size(3))
+            Some(crate::sheet::workspaces::list_size(&island.theme, 3))
         );
     }
 
@@ -4036,7 +4061,7 @@ mod tests {
         );
         assert_eq!(
             island.sheets.body_size(),
-            Some(crate::sheet::workspaces::list_size(4))
+            Some(crate::sheet::workspaces::list_size(&island.theme, 4))
         );
         assert!(island
             .sheets
@@ -4056,7 +4081,10 @@ mod tests {
         island.invalidate_bar();
         step(&mut island, t);
         let after = island.sheets.body_size();
-        assert_eq!(after, Some(crate::sheet::workspaces::list_size(4)));
+        assert_eq!(
+            after,
+            Some(crate::sheet::workspaces::list_size(&island.theme, 4))
+        );
         assert_ne!(before, after);
         assert!(island
             .sheets

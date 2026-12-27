@@ -188,10 +188,7 @@ fn trash_restore_acts_on_the_selection_when_the_click_is_in_it() {
     app.window_mut().selected = [a.clone()].into_iter().collect();
     assert!(app.context(views::entry_key(&b)));
     let items = items_of(&mut app);
-    app.picked(
-        index_of(&items, "Eliminar permanentemente…"),
-        Instant::now(),
-    );
+    app.picked(index_of(&items, "Borrar permanentemente…"), Instant::now());
     assert_eq!(
         app.take_pending(),
         [Request::Write(WriteOp::Purge(vec![b]))]

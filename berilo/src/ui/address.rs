@@ -13,7 +13,7 @@ use celestina_app::{
     controls::{icon_button, Label},
     FieldId, Key, ViewCx,
 };
-use celestina_paint::{Role, Weight};
+use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, ListKey, View};
 
 use super::{
@@ -25,14 +25,24 @@ use crate::copy;
 
 /// The text field the bar edits in.
 pub const FIELD: FieldId = FieldId(0xBE02);
-/// The bar's inner measures: the plate's side padding, the lead glyph, a
-/// trailing button, and the gap between the bar's children (D13).
-const BAR_PAD: f32 = 12.0;
+/// The bar's inner measures: the lead glyph and a trailing button (D13). Its
+/// side padding and gap are the theme's `spacing.md` and `spacing.sm`.
 const LEAD: f32 = 18.0;
-const BUTTON: f32 = 28.0;
-const BAR_GAP: f32 = 8.0;
+pub(super) const BUTTON: f32 = 28.0;
 /// A character's width as a share of the type size, as `line` estimates it.
 const CHAR_WIDTH: f32 = 0.56;
+
+/// An upper bound of a glyph's advance in ems, for the site: it is never cut,
+/// so the bar takes its second line early rather than late.
+fn em(c: char) -> f32 {
+    match c {
+        'm' | 'w' | 'M' | 'W' => 0.92,
+        'i' | 'j' | 'l' | '.' | '-' | ':' => 0.4,
+        c if !c.is_ascii() => 1.0,
+        c if c.is_ascii_uppercase() => 0.75,
+        _ => 0.62,
+    }
+}
 const CHIP_HEIGHT: f32 = 20.0;
 /// Visits kept in memory for suggestions until the next start reads the file.
 const MAX_VISITED: usize = 500;
@@ -460,7 +470,7 @@ fn chip(key: &'static str, text: &str, danger: bool, cx: &ViewCx<'_>) -> View {
     centred(view::row(Key::named(key)))
         .height(CHIP_HEIGHT)
         .radius(CHIP_HEIGHT / 2.0)
-        .padding_xy(8.0, 0.0)
+        .padding_xy(cx.theme.spacing.sm, 0.0)
         .fill(fill)
         .child(view::text(
             Key::named("address-chip-text"),
@@ -515,7 +525,8 @@ fn resting(
     let danger = shown.looks_like.is_some() || excepted;
     let lead = lead_of(&shown.kind, excepted);
     let caption = cx.theme.type_scale.caption;
-    let chip_px = |text: &str| text.chars().count() as f32 * caption * CHAR_WIDTH + 16.0 + BAR_GAP;
+    let gap = cx.theme.spacing.sm;
+    let chip_px = |text: &str| text.chars().count() as f32 * caption * CHAR_WIDTH + 16.0 + gap;
     let mut wanted: Vec<(&'static str, String, bool)> = Vec::new();
     if shown.not_secure() || excepted {
         wanted.push((
@@ -532,9 +543,10 @@ fn resting(
     // give way to their marks, and when the domain still does not fit beside
     // the buttons it takes a second line of the bar.
     let port_chars = shown.port.map_or(0, |p| p.to_string().len() + 1);
-    let site_px = (shown.site.chars().count() + port_chars + 1) as f32 * size * CHAR_WIDTH;
+    let site_ems: f32 = shown.site.chars().map(em).sum();
+    let site_px = (site_ems + (port_chars + 1) as f32 * CHAR_WIDTH) * size;
     let words_px: f32 = wanted.iter().map(|(_, t, _)| chip_px(t)).sum();
-    let marks_px = wanted.len() as f32 * (CHIP_HEIGHT + BAR_GAP);
+    let marks_px = wanted.len() as f32 * (CHIP_HEIGHT + gap);
     let two_lines =
         room_px - marks_px < site_px && !matches!(shown.kind, Kind::Blank | Kind::Srcdoc);
     let compact = !wanted.is_empty()
@@ -548,7 +560,7 @@ fn resting(
     let mut chips = Vec::new();
     for (key, text, danger) in &wanted {
         if compact {
-            room_px -= CHIP_HEIGHT + BAR_GAP;
+            room_px -= CHIP_HEIGHT + gap;
             chips.push(chip_mark(key, text, *danger, cx));
         } else {
             room_px -= chip_px(text);
@@ -556,7 +568,9 @@ fn resting(
         }
     }
     let text_px = if two_lines { text_px } else { room_px };
-    let room = (text_px.max(0.0) / (size * CHAR_WIDTH)) as usize;
+    // The site and port are kept whole; the subdomains get what is left.
+    let spare = (text_px - site_px).max(0.0) / (size * CHAR_WIDTH);
+    let room = shown.site.chars().count() + port_chars + spare as usize;
     let mut out = vec![glyph(
         Key::named("address-lead"),
         lead,
@@ -604,15 +618,16 @@ fn resting(
 /// The bar: at rest the site of the active tab (never the path), in
 /// edit the field.
 pub fn bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
-    bar_in(ui, profile, cx, ui.inner_width(), false)
+    bar_in(ui, profile, cx, ui.inner_width(cx.theme), false)
 }
 
 /// The width the text of the resting bar may take in a bar `inner` px wide:
 /// what is left after the padding, the lead glyph, the `buttons` that
 /// follow and the gaps between all of them (D13).
-fn text_room(inner: f32, buttons: usize) -> f32 {
+pub(super) fn text_room(inner: f32, buttons: usize, theme: &Theme) -> f32 {
     let n = buttons as f32;
-    (inner - 2.0 * BAR_PAD - LEAD - n * BUTTON - (n + 2.0) * BAR_GAP).max(0.0)
+    let fixed = 2.0 * theme.spacing.md + LEAD + n * BUTTON + (n + 2.0) * theme.spacing.sm;
+    (inner - fixed).max(0.0)
 }
 
 /// The active page's address as the bar names it; `None` without a page.
@@ -650,12 +665,15 @@ pub(super) fn site_name(ui: &Ui, profile: &Profile) -> Option<String> {
 /// buttons while the field is edited.
 pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating: bool) -> View {
     let buttons = 2 + usize::from(ui.safety.share_active);
-    let room = text_room(inner, buttons);
+    // The recording mark is one more child before the buttons.
+    let mark = ui.active.and_then(|tab| ui.recording_icon(tab));
+    let mark_px = mark.map_or(0.0, |_| LEAD + cx.theme.spacing.sm);
+    let room = (text_room(inner, buttons, cx.theme) - mark_px).max(0.0);
     let mut plate = centred(view::row(k_address()))
         .height(ADDRESS_HEIGHT)
         .radius(ADDRESS_RADIUS)
-        .padding_xy(12.0, 0.0)
-        .gap(8.0)
+        .padding_xy(cx.theme.spacing.md, 0.0)
+        .gap(cx.theme.spacing.sm)
         .fill(Role::ControlFill);
     if ui.address.editing && !ui.address.in_page {
         let mut field = view::field(
@@ -714,7 +732,7 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
                     &shown,
                     ui.safety.cert_exception,
                     room,
-                    inner - 2.0 * BAR_PAD,
+                    inner - 2.0 * cx.theme.spacing.md,
                     cx,
                 );
                 for part in parts {
@@ -749,7 +767,7 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
         plate.style.size.height = taffy::Dimension::auto();
         plate.style.min_size.height = taffy::LengthPercentageAuto::length(ADDRESS_HEIGHT);
         plate.style.flex_wrap = taffy::FlexWrap::Wrap;
-        plate = plate.padding_xy(BAR_PAD, 6.0).child(label);
+        plate = plate.padding_xy(cx.theme.spacing.md, 6.0).child(label); // style: allow off the spacing ladder
     }
     plate
 }
@@ -778,22 +796,23 @@ pub(super) fn share_stop_button(cx: &ViewCx<'_>) -> View {
         true,
         cx,
     )
-    .size(28.0, 28.0)
+    .size(BUTTON, BUTTON)
 }
 
 /// The blocker's shield.
 pub(super) fn shield_button(cx: &ViewCx<'_>) -> View {
-    icon_button(k_shield(), "shield", Label::new(copy::BLOCKER), true, cx).size(28.0, 28.0)
+    icon_button(k_shield(), "shield", Label::new(copy::BLOCKER), true, cx).size(BUTTON, BUTTON)
 }
 
 /// Where the suggestions card hangs: under the bar, at the column's edge.
-pub fn card_origin(ui: &Ui) -> (f32, f32) {
+pub fn card_origin(ui: &Ui, theme: &Theme) -> (f32, f32) {
     if ui.mode() == SidebarMode::Rail {
-        return super::rail::card_origin();
+        return super::rail::card_origin(ui, theme);
     }
     let top =
         super::sidebar::SECTION_GAP + super::TOP_ROW + super::sidebar::SECTION_GAP + ADDRESS_HEIGHT;
-    (super::SIDE_PAD, top + 4.0)
+    let origin = super::window::sidebar_origin(ui, theme);
+    (origin + super::SIDE_PAD, origin + top + 4.0)
 }
 
 #[cfg(test)]
@@ -975,5 +994,23 @@ mod tests {
         assert_eq!(ui.address().selected(), rows - 1);
         ui.address_key(ListKey::Down);
         assert_eq!(ui.address().selected(), 0);
+    }
+}
+
+#[cfg(test)]
+mod width_tests {
+    /// Widths Geist Semibold 13 px really takes; the guess must not fall short.
+    #[test]
+    fn the_site_width_guess_is_never_short_for_wide_glyphs() {
+        for (site, real) in [
+            ("mmmmmmmmmmm.com", 154.0),
+            ("wmwmwmwmwm.com", 138.0),
+            ("wwwwwwwwwwwww.com", 169.0),
+        ] {
+            assert!(
+                site.chars().map(super::em).sum::<f32>() * 13.0 >= real,
+                "{site}"
+            );
+        }
     }
 }

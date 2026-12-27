@@ -1,5 +1,5 @@
 use celestina_paint::{Rect, Role};
-use celestina_tokens::{control, size, spacing};
+use celestina_tokens::{control, spacing};
 use celestina_ui::{view, Key, View, ViewKind};
 use celestina_wayland::{
     popup::{positioner_geometry, unconstrained},
@@ -126,6 +126,10 @@ fn label_role(view: &View, row: Key) -> Option<Role> {
         _ => None,
     }
 }
+
+/// A menu row and the card's padding in the default theme.
+const ROW: f32 = 36.0;
+const PAD: f32 = 8.0;
 
 #[test]
 fn arrow_keys_skip_disabled_items_and_stop_at_the_ends() {
@@ -293,7 +297,7 @@ fn the_menu_hangs_under_its_anchor_right_aligned() {
     assert_eq!(placement.gravity, Gravity::BottomLeft);
     assert_eq!(placement.offset, (0, spacing::XS as i32));
     // The popup is the menu, with no room for a shadow.
-    let height = 3.0 * size::CONTROL_HEIGHT + 2.0 * control::MENU_PADDING;
+    let height = 3.0 * ROW + 2.0 * PAD;
     assert_eq!(popup_size, (control::MENU_WIDTH, height));
     let at = unconstrained(
         &placement,
@@ -315,10 +319,10 @@ fn the_menu_hangs_under_its_anchor_right_aligned() {
         assert_eq!(
             row,
             Rect {
-                x: control::MENU_PADDING,
-                y: control::MENU_PADDING + n as f32 * size::CONTROL_HEIGHT,
-                w: control::MENU_WIDTH - 2.0 * control::MENU_PADDING,
-                h: size::CONTROL_HEIGHT,
+                x: PAD,
+                y: PAD + n as f32 * ROW,
+                w: control::MENU_WIDTH - 2.0 * PAD,
+                h: ROW,
             },
             "row {n}"
         );
@@ -436,10 +440,7 @@ fn old_item_lists_still_open() {
     let (_, core) = bench.menu().expect("a menu is open");
     assert_eq!(
         core.borrow().size(),
-        (
-            control::MENU_WIDTH,
-            3.0 * size::CONTROL_HEIGHT + 2.0 * control::MENU_PADDING
-        )
+        (control::MENU_WIDTH, 3.0 * ROW + 2.0 * PAD)
     );
 }
 
@@ -482,7 +483,7 @@ fn submenu_opens_beside_its_item() {
         (at.anchor_edge, at.gravity),
         (AnchorEdge::TopRight, Gravity::BottomRight)
     );
-    assert_eq!(at.anchor.y, rect.y - control::MENU_PADDING);
+    assert_eq!(at.anchor.y, rect.y - PAD);
     assert_eq!(at.anchor.w, core.size().0);
     assert!(core.sub_request().is_none(), "once");
     // The popup going away without a choice gives the keys back.

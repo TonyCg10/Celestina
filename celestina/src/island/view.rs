@@ -4,6 +4,7 @@
 //! [`super::state::IslandState`], not laid out here (the tree slides moved
 //! nodes and never animates a size).
 
+use crate::bar::{APART, PART_GAP};
 use celestina_app::controls::{icon_button, Label};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_settings::shell_file::{BarLayout, MAX_ZONE_IDS};
@@ -152,7 +153,7 @@ pub fn capsule_with(
     });
     let weather = glance.weather.map(|(icon, degrees)| {
         centred(view::row(Key::named("capsule-weather")))
-            .gap(theme.spacing.xs)
+            .gap(PART_GAP)
             .children(icon.map(|name| {
                 view::icon(Key::named("capsule-weather-icon"), name, WEATHER_ICON)
                     .tint(Role::TextLo)
@@ -187,7 +188,7 @@ pub fn capsule_with(
     let body = centred(view::row(capsule_key()))
         .height(CAPSULE_H)
         .padding_xy(CAPSULE_PADDING, 0.0)
-        .gap(theme.spacing.md)
+        .gap(APART)
         .radius(theme.radius_lg)
         .interactive()
         .plate(Plate::Piece)
@@ -402,7 +403,7 @@ pub fn page_with_card(
 }
 
 /// The widest a page sheet gets, logical px: the Island page's width.
-pub const PAGE_SHEET_W: f32 = 420.0;
+pub const PAGE_SHEET_W: f32 = crate::widths::SHEET_WIDE;
 
 /// The narrowest a page sheet gets, logical px.
 pub const PAGE_SHEET_MIN_W: f32 = 240.0;

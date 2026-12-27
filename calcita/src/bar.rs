@@ -11,8 +11,8 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing, type_scale};
-use celestina_ui::{fit_middle, view, FieldId, Key, View};
+use celestina_tokens::generated::radius;
+use celestina_ui::{view, FieldId, Key, View};
 use taffy::AlignItems;
 
 use crate::copy;
@@ -24,12 +24,6 @@ pub const PAGE_FIELD: FieldId = FieldId(0xca1c_9a6e);
 /// Under this window width the name and the fit segments are hidden. Token
 /// candidate.
 pub const NARROW: f32 = 760.0;
-/// A glyph of the name is estimated this wide, in ems (a view has no measure).
-const GLYPH_EM: f32 = 0.6;
-/// What the bar takes besides the name, estimated: the field, the zoom
-/// capsule, the fit segments, five buttons and their gaps.
-const AROUND_NAME: f32 = 520.0;
-
 /// The bar's controls, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
@@ -151,7 +145,7 @@ fn toggled(which: Control, button: View, on: bool) -> View {
         .radius(radius::PILL)
         .child(button);
     if on {
-        plate = plate.fill(Role::SurfaceSelected);
+        plate = plate.fill(Role::SelectedWash);
     }
     plate
 }
@@ -164,14 +158,18 @@ fn tint(mut button: View, role: Role) -> View {
     button
 }
 
-/// The document's name as the bar's title, cut to the room the controls leave.
+/// The document's name as the bar's title, cut in its middle to the room the
+/// controls leave.
 fn name_view(state: &BarState, cx: &ViewCx<'_>) -> View {
-    let room = (cx.size.0 - AROUND_NAME).max(0.0);
-    let glyph = GLYPH_EM * cx.theme.type_scale.title;
-    let name = fit_middle(&state.name, room, |s| s.chars().count() as f32 * glyph);
+    let mut heading = title(cx.theme, "calcita", &state.name, None);
+    if !heading.children.is_empty() {
+        let name = heading.children.remove(0).elide_middle();
+        heading.children.insert(0, name);
+    }
     view::row(key(Control::Name))
         .grow()
-        .child(title(cx.theme, "calcita", &name, None))
+        .min_width(0.0)
+        .child(heading)
 }
 
 fn zoom_capsule(state: &BarState, cx: &ViewCx<'_>) -> View {
@@ -181,7 +179,7 @@ fn zoom_capsule(state: &BarState, cx: &ViewCx<'_>) -> View {
         Key::named("calcita-bar-zoom-value"),
         &percent_label(state.scale),
         TextStyle {
-            size: type_scale::BODY,
+            size: cx.theme.type_scale.body,
             weight: Weight::Regular,
             tabular: true,
             role: Role::TextHi,
@@ -242,16 +240,16 @@ pub fn bar(state: &BarState, cx: &ViewCx<'_>) -> View {
     .off_because(copy::READING_OFF);
     // The title carries the bar's left inset; the controls end at its right.
     let mut row = view::row(Key::named("calcita-bar"))
-        .height(spacing::TOP_BAR_HEIGHT)
-        .gap(spacing::SM);
+        .height(cx.theme.metrics.title_band)
+        .gap(cx.theme.spacing.sm);
     row.style.padding.right = taffy::LengthPercentage::length(
-        celestina_app_kit::size::corner_inset(cx.theme.material.radius_window),
+        celestina_app_kit::size::corner_inset(cx.theme.metrics.radius.window),
     );
     row = if wide {
         row.child(name_view(state, cx))
     } else {
         let mut spacer = view::col(Key::named("calcita-bar-spacer")).grow();
-        spacer.style.padding.left = taffy::LengthPercentage::length(spacing::LG);
+        spacer.style.padding.left = taffy::LengthPercentage::length(cx.theme.spacing.lg);
         row.child(spacer)
     };
     row = row.child(page).child(zoom_capsule(state, cx));

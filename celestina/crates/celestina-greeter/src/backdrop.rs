@@ -16,6 +16,7 @@ use celestina_tokens::{Rgba, DARK};
 /// The dimming laid over the backdrop, black at 60 %. Chosen so that the ink
 /// of the text over the whitest possible backdrop, scrim included, still
 /// reaches 4.5:1.
+// style: allow a scrim, no theme role
 pub const SCRIM: Rgba = Rgba {
     r: 0,
     g: 0,

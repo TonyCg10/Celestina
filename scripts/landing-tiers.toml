@@ -197,9 +197,11 @@ shared = [
     "celestina/src/island/",
     "celestina/src/pieces/",
     "celestina/src/copy.rs",
+    "celestina/src/widths.rs",
     "celestina/src/catcher.rs",
     # Compiled for tests only.
     "celestina/src/test_support.rs",
+    "celestina/src/prompt_tests.rs",
     "celestina/crates/celestina-wayland/",
     "celestina/crates/celestina-paint/",
     "celestina/crates/celestina-ui/",

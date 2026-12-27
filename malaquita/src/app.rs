@@ -14,11 +14,10 @@ use celestina_app::{
     topbar, App, AppCx, FieldId, Key, Notice, NoticeKind, Shortcut, TickCx, UiEvent, View, ViewCx,
     WindowOptions,
 };
+use celestina_app_pieces::{self as pieces, search_button_key, search_shortcut, Frame};
 use celestina_paint::IconThemes;
-use celestina_tokens::generated::{size, spacing};
 use celestina_ui::view;
 use malaquita_core::{install::HelperState, run::RunEvent};
-use taffy::{AlignItems, LengthPercentage};
 
 use crate::{
     args::Open,
@@ -77,9 +76,8 @@ const PREFIX: &str = "malaquita";
 /// The search field of the top bar.
 pub const SEARCH: FieldId = FieldId(0x6d61);
 
-/// The widest the search field gets, and the narrowest.
-const FIELD_MAX: f32 = 300.0;
-const FIELD_MIN: f32 = 170.0;
+/// The shortcut id of Ctrl+F; the sections take 1 to 5.
+const SEARCH_SHORTCUT: u16 = 6;
 
 /// The section whose item of the side list is keyed `key`.
 pub fn nav_section(key: Key) -> Option<Section> {
@@ -163,7 +161,7 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
 /// The xkb keysym of the digit `0`: the digits' keysyms are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
 
-/// Ctrl+1 to Ctrl+5, one per section; Ctrl only.
+/// Ctrl+1 to Ctrl+5, one per section, and Ctrl+F for the search; Ctrl only.
 pub fn shortcuts() -> Vec<Shortcut> {
     Section::ALL
         .into_iter()
@@ -174,6 +172,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
             shift: false,
             alt: false,
         })
+        .chain([search_shortcut(SEARCH_SHORTCUT)])
         .collect()
 }
 
@@ -212,6 +211,8 @@ pub struct Malaquita {
     log_sections: bool,
     /// The text the field has to show once it exists (a `--search` or the clearing).
     field: Option<String>,
+    /// The search opened where the bar only has room for its button.
+    search_open: bool,
     /// The page area of the last frame, for the list's keys.
     area: Cell<(f32, f32)>,
 }
@@ -240,6 +241,7 @@ impl Malaquita {
             library: None,
             log_sections: false,
             field: None,
+            search_open: false,
             area: Cell::new((0.0, 0.0)),
         }
     }
@@ -314,6 +316,7 @@ impl Malaquita {
         }
         self.section = section;
         self.screen = Screen::Section;
+        self.search_open = false;
         self.back.clear();
         self.leave_search();
         if let Some(page) = self.other_page_mut(section) {
@@ -357,6 +360,7 @@ impl Malaquita {
         if self.screen == Screen::Search && screen != Screen::Search {
             self.leave_search();
         }
+        self.search_open = false;
         self.screen = screen;
         true
     }
@@ -805,83 +809,30 @@ impl Malaquita {
         }
     }
 
-    /// The whole window for `size`, with `page` as the content of the selected section and `status`
-    /// after the title.
+    /// The whole window of `cx.size` in the suite's page frame, with `page` as the content
+    /// of the selected section and `status` after the title.
     pub fn frame(&self, cx: &ViewCx<'_>, page: View, title: &str, status: Option<&str>) -> View {
         let theme = cx.theme;
-        let size_ = cx.size;
-        let mode = nav::mode(size_.0);
-        let body_height = (size_.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
-        let main_width = (size_.0 - nav::width(mode)).max(0.0);
         let screen_index = match self.screen {
             Screen::Section => self.section.index(),
             Screen::Search => Section::ALL.len(),
             Screen::Card => Section::ALL.len() + 1,
         };
         let mut main = view::col(main_key())
-            .size(main_width, body_height)
-            .padding_sides(0.0, size::WINDOW_MARGIN, size::WINDOW_MARGIN)
+            .grow()
             .child(nav::section_page(PREFIX, screen_index, page.grow()).grow());
-        if let Some(dock) = self.panel.view(page_area(size_).0, cx) {
-            main = main.gap(spacing::SM).child(dock);
+        if let Some(dock) = self.panel.view(page_area(theme, cx.size).0, cx) {
+            main = main.gap(theme.spacing.sm).child(dock);
         }
-        main.style.padding.left = LengthPercentage::length(spacing::SM);
-        let body = view::row(Key::named("malaquita-body"))
-            .height(body_height)
-            .child(nav::side_list_with_badges(
-                theme,
-                PREFIX,
-                &Section::ALL,
-                self.section,
-                size_.0,
-                |section| self.badge(section),
-            ))
-            .child(main);
-        view::col(Key::named("malaquita-root"))
-            .size(size_.0, size_.1)
-            .child(self.bar(cx, title, status))
-            .child(body)
-    }
-
-    /// The top bar: the name over the list, the back button and the title with its status, and the
-    /// search field at the end.
-    fn bar(&self, cx: &ViewCx<'_>, title: &str, status: Option<&str>) -> View {
-        let theme = cx.theme;
-        let width = cx.size.0;
-        let mode = nav::mode(width);
-        let mut name = view::row(Key::named("malaquita-brand")).width(nav::width(mode));
-        name.style.align_items = AlignItems::CENTER;
-        if mode == nav::NavMode::List {
-            name.style.padding.left = LengthPercentage::length(size::WINDOW_MARGIN + 12.0);
-            name = name.child(view::text(
-                Key::named("malaquita-brand-name"),
-                copy::APP_NAME,
-                celestina_paint::TextStyle {
-                    size: theme.type_scale.body,
-                    weight: celestina_paint::Weight::Semibold,
-                    tabular: false,
-                    role: celestina_paint::Role::TextLo,
-                },
-            ));
-        }
-        let status = status.map(|text| topbar::status_line(theme, PREFIX, text));
-        let mut heading = view::row(Key::named("malaquita-heading-row")).gap(spacing::SM);
-        heading.style.align_items = AlignItems::CENTER;
-        if self.screen != Screen::Section {
-            heading = heading.child(icon_button(
+        let back = (self.screen != Screen::Section).then(|| {
+            icon_button(
                 back_key(),
                 "chevron-left",
                 Label::new(copy::bar::BACK),
                 true,
                 cx,
-            ));
-        }
-        heading = heading.child(topbar::title(theme, PREFIX, title, status));
-        // The field takes what the title leaves, between its two widths.
-        let room = width - nav::width(mode) - 2.0 * spacing::LG - 240.0;
-        let field_width = room.clamp(FIELD_MIN, FIELD_MAX);
-        let mut spacer = view::row(Key::named("malaquita-bar-spacer")).grow();
-        spacer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+            )
+        });
         let field = text_field(
             search_key(),
             SEARCH,
@@ -889,26 +840,32 @@ impl Malaquita {
             None,
             true,
             cx,
-        )
-        .width(field_width);
-        let mut bar = view::row(Key::named("malaquita-topbar"))
-            .height(spacing::TOP_BAR_HEIGHT)
-            .child(name)
-            .child(heading)
-            .child(spacer)
-            .child(field);
-        bar.style.align_items = AlignItems::CENTER;
-        bar.style.padding.right = LengthPercentage::length(celestina_app_kit::size::corner_inset(
-            theme.material.radius_window,
-        ));
-        bar
+        );
+        let spec = Frame {
+            brand: Some(copy::APP_NAME),
+            leading: back,
+            title,
+            search: Some(field),
+            search_open: self.search_open,
+            trailing: status.map(|text| topbar::status_line(theme, PREFIX, text)),
+            nav: Some(nav::side_list_with_badges(
+                theme,
+                PREFIX,
+                &Section::ALL,
+                self.section,
+                cx.size.0,
+                |section| self.badge(section),
+            )),
+            content: main,
+        };
+        pieces::frame(PREFIX, spec, cx)
     }
 
     /// The content of the current screen.
     fn content(&self, cx: &ViewCx<'_>) -> View {
-        let mut area = page_area(cx.size);
+        let mut area = page_area(cx.theme, cx.size);
         if self.panel.current().is_some() {
-            area.1 = (area.1 - self.panel.height() - spacing::SM).max(0.0);
+            area.1 = (area.1 - self.panel.height(cx.theme) - cx.theme.spacing.sm).max(0.0);
         }
         self.area.set(area);
         match self.screen {
@@ -922,6 +879,22 @@ impl Malaquita {
                 ),
             },
         }
+    }
+
+    /// Puts the field in the title's place of a bar that only has room for its button.
+    pub fn open_search(&mut self) {
+        self.search_open = true;
+    }
+
+    fn focus_search(&mut self, cx: &mut AppCx<'_>) {
+        self.open_search();
+        cx.focus(search_key());
+        cx.redraw();
+    }
+
+    /// Whether the narrow bar shows the field in the title's place.
+    pub fn search_open(&self) -> bool {
+        self.search_open
     }
 
     /// Puts the field's text where the window wants it, once the field exists.
@@ -955,27 +928,24 @@ impl Malaquita {
                 },
                 _ => false,
             },
-            Screen::Search => {
-                let viewport = self.search.viewport(self.area.get().1);
-                match self.search.event(ev, viewport) {
-                    Some(search::Action::OpenCard(id)) => {
-                        self.open_card(&id);
-                        true
-                    }
-                    Some(search::Action::OpenPackage(name)) => {
-                        self.open_package(&name);
-                        true
-                    }
-                    Some(search::Action::Mode { fetch_aur }) => {
-                        if fetch_aur {
-                            let begin = self.search.current();
-                            self.spawn_aur(begin);
-                        }
-                        true
-                    }
-                    None => matches!(ev, UiEvent::Scroll(..)),
+            Screen::Search => match self.search.event(ev) {
+                Some(search::Action::OpenCard(id)) => {
+                    self.open_card(&id);
+                    true
                 }
-            }
+                Some(search::Action::OpenPackage(name)) => {
+                    self.open_package(&name);
+                    true
+                }
+                Some(search::Action::Mode { fetch_aur }) => {
+                    if fetch_aur {
+                        let begin = self.search.current();
+                        self.spawn_aur(begin);
+                    }
+                    true
+                }
+                None => matches!(ev, UiEvent::Scroll(..)),
+            },
             Screen::Card => match self.card.event(ev) {
                 Some(card::Action::Operate(request)) => {
                     self.operate(request);
@@ -1140,6 +1110,14 @@ impl App for Malaquita {
             return;
         }
         let redraw = match &ev {
+            UiEvent::Click(key) | UiEvent::Activate(key) if *key == search_button_key(PREFIX) => {
+                self.focus_search(cx);
+                true
+            }
+            UiEvent::Escape if self.search_open => {
+                self.search_open = false;
+                true
+            }
             UiEvent::FieldChanged(id) if *id == SEARCH => {
                 let text = cx.field_text(SEARCH).map(str::to_owned).unwrap_or_default();
                 self.typed(&text, std::time::Instant::now(), false);
@@ -1206,6 +1184,19 @@ impl App for Malaquita {
         }
     }
 
+    fn menu_picked(&mut self, anchor: Key, index: usize, cx: &mut AppCx<'_>) {
+        let section = self.section;
+        if self
+            .other_page_mut(section)
+            .is_some_and(|page| page.menu_picked(anchor, index))
+        {
+            if let Some(say) = self.drain_requests() {
+                tell(cx, &say);
+            }
+            cx.redraw();
+        }
+    }
+
     fn close_requested(&mut self, cx: &mut AppCx<'_>) {
         if self.ask_close() {
             cx.activate();
@@ -1229,7 +1220,9 @@ impl App for Malaquita {
     }
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
-        if self.shortcut_selects(id) {
+        if id == SEARCH_SHORTCUT {
+            self.focus_search(cx);
+        } else if self.shortcut_selects(id) {
             self.sync_field(cx);
             cx.redraw();
         }

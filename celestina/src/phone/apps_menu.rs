@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// The menu's width, logical px.
-pub const MENU_W: f32 = 280.0;
+pub const MENU_W: f32 = crate::widths::MENU_LIST;
 /// A row's height: a label over its detail.
 const ROW_H: f32 = 48.0;
 /// The note's height under the rows, when adb does not answer.

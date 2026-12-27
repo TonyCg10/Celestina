@@ -31,6 +31,7 @@
 //! the one it has ([`BarTree::capsule_extent`]) on the same spring, so the
 //! glass and the pieces in it stay one shape.
 
+use crate::bar::PIECE_GAP;
 use std::time::{Duration, Instant};
 
 use celestina_app::{label_clock::LabelClock, ControlSurface, SurfaceLook};
@@ -253,7 +254,7 @@ impl BarTree {
             pill_radius: theme.radius_md,
             lift_changed: false,
             spring: spring_of(theme),
-            gap: theme.spacing.sm,
+            gap: PIECE_GAP,
             glides: [None; ZONE_COUNT],
             labels: LabelClock::default(),
             label: None,
@@ -330,7 +331,7 @@ impl BarTree {
         self.tree.set_theme(theme);
         self.measure.set_theme(theme);
         self.spring = spring_of(theme);
-        self.gap = theme.spacing.sm;
+        self.gap = PIECE_GAP;
         self.pill_radius = theme.radius_md;
         self.open.set_theme(theme);
         self.theme = theme.clone();

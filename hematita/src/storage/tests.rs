@@ -240,7 +240,8 @@ fn locations_list_with_fill_meters() {
     );
     // A row is as wide as the card, so the usage words at its right show.
     let laid = laid_out(built(|cx| page.view(cx)));
-    let (page_width, _) = crate::processes::table::page_area(WINDOW);
+    let (page_width, _) =
+        crate::processes::table::page_area(&celestina_paint::Theme::dark(), WINDOW);
     let row = rect_of(&laid, super::locations::row_key(0));
     assert!(
         row.x + row.w <= page_width,
@@ -583,7 +584,7 @@ fn shift_delete_always_opens_the_dialog() {
     let asked = crate::copy::storage::delete_question(1, "");
     let asked = asked.split(" (").next().unwrap_or_default();
     assert!(question.iter().any(|text| text.starts_with(asked)));
-    assert!(question.iter().any(|text| text == "Borrar definitivamente"));
+    assert!(question.iter().any(|text| text == "Borrar"));
     // Escape closes it with nothing done.
     assert!(page.cancel_dialog());
     let tile = super::analysis::tile_key(Ids::Node(page.selection()[0]));
@@ -810,4 +811,57 @@ pub(crate) fn fit_pages() -> (Vec<(&'static str, Storage)>, impl Sized) {
         ("storage-delete", asking),
     ];
     (pages, scratch)
+}
+
+#[test]
+fn the_storage_dialogs_have_a_title() {
+    let scratch = sample("titles");
+    let (mut page, _, rx) = page();
+    analysed(&mut page, &rx, &scratch.0);
+    mark(&mut page, "copies");
+    mark(&mut page, "lone.txt");
+    for asked in [Storage::request_trash, Storage::request_delete] {
+        assert!(asked(&mut page));
+        let title = crate::tests::title_of(&page);
+        assert!(
+            title.starts_with('\u{bf}') && title.ends_with('?'),
+            "{title:?}"
+        );
+        assert!(page.cancel_dialog());
+    }
+}
+
+#[test]
+fn a_right_press_offers_the_rows_own_actions() {
+    let scratch = sample("menu");
+    let (mut page, recorder, rx) = page();
+    analysed(&mut page, &rx, &scratch.0);
+    let at = row_named(&page, "lone.txt");
+    let row = page.usage_rows()[at].key;
+    page.handle_event(&UiEvent::HoverChanged(row, true), Instant::now());
+    let labels = |items: Option<Vec<celestina_app::MenuItem>>| {
+        items
+            .unwrap_or_default()
+            .into_iter()
+            .map(|item| item.label)
+            .collect::<Vec<_>>()
+    };
+    // Unmarked, the row has its mark and nothing that acts on the marks.
+    assert_eq!(
+        labels(page.context(super::usage_menu_key())),
+        [crate::copy::storage::MARK]
+    );
+    assert!(page.pick(0));
+    assert_eq!(
+        labels(page.context(super::usage_menu_key())),
+        [
+            crate::copy::storage::UNMARK,
+            crate::copy::labels::OPEN,
+            crate::copy::labels::TRASH,
+            crate::copy::labels::DELETE,
+        ]
+    );
+    assert!(page.pick(3));
+    assert!(page.dialog().is_some(), "deleting still asks");
+    assert!(recorder.requests().is_empty());
 }

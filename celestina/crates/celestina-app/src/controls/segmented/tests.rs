@@ -96,7 +96,7 @@ fn segmented_reports_hover_and_press() {
 #[test]
 fn the_selected_segment_keeps_its_fill_under_the_pointer() {
     let mut bench = Bench::new(stage(1));
-    assert_eq!(selected_ink(&bench), Ink::of(Role::SurfaceSelected));
+    assert_eq!(selected_ink(&bench), Ink::of(Role::SelectedWash));
     assert_eq!(
         bench.rect(selected_key(&key())),
         bench.rect(segment_key(&key(), 1))
@@ -110,7 +110,7 @@ fn the_selected_segment_keeps_its_fill_under_the_pointer() {
     bench.press(segment_key(&key(), 1));
     bench.advance(120);
     assert_eq!(fill_ink(&bench, 1).alpha, 0.0);
-    assert_eq!(selected_ink(&bench), Ink::of(Role::SurfaceSelected));
+    assert_eq!(selected_ink(&bench), Ink::of(Role::SelectedWash));
 }
 
 fn selected_ink(bench: &Bench<Stage>) -> Ink {
@@ -325,4 +325,18 @@ fn segmented_choice_during_resize_slides_once() {
     assert!((x - (from - to)).abs() < 0.5, "{x} vs {}", from - to);
     bench.advance(200);
     assert_eq!(plate_offset(&bench), (0.0, 0.0));
+}
+
+#[test]
+fn segments_wash_without_bar() {
+    let bench = Bench::new(stage(1));
+    let plate = bench
+        .view_of(selected_key(&key()))
+        .expect("the selected plate");
+    let ViewKind::Draw { parts, .. } = &plate.kind else {
+        panic!("the plate is a drawing");
+    };
+    assert_eq!(parts.len(), 1, "no bar");
+    assert_eq!(parts[0].ink, Ink::of(Role::SelectedWash));
+    assert!(plate.children.is_empty());
 }

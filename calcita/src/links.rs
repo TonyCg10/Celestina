@@ -11,12 +11,12 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing, type_scale};
+use celestina_tokens::generated::radius;
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
 use crate::{
-    copy,
+    canvas, copy,
     doc::{DocEffect, DocState},
 };
 
@@ -214,9 +214,9 @@ pub fn tip_key() -> Key {
     Key::named("calcita-link-tip")
 }
 
-fn style(weight: Weight, role: Role) -> TextStyle {
+fn style(size: f32, weight: Weight, role: Role) -> TextStyle {
     TextStyle {
-        size: type_scale::BODY,
+        size,
         weight,
         tabular: false,
         role,
@@ -227,21 +227,29 @@ fn style(weight: Weight, role: Role) -> TextStyle {
 /// "Cancelar" and "Abrir". `stage` is the size of the area under the bar.
 pub fn question_view(doc: &DocState, stage: (f32, f32), cx: &ViewCx<'_>) -> Option<View> {
     let url = doc.links.asking.as_deref()?;
-    let mut capsule = view::row(capsule_key())
-        .fill(Role::Card)
+    let (gaps, body) = (cx.theme.spacing, cx.theme.type_scale.body);
+    let mut capsule = canvas::opaque(view::row(capsule_key()))
         .radius(radius::PILL)
-        .padding_xy(spacing::LG, spacing::SM)
-        .gap(spacing::MD)
-        .child(view::text(
-            Key::named("calcita-link-title"),
-            copy::OPEN_LINK_TITLE,
-            style(Weight::Semibold, Role::TextHi),
-        ))
-        .child(view::text(
-            Key::named("calcita-link-host"),
-            &host(url),
-            style(Weight::Regular, Role::TextLo),
-        ))
+        .padding_xy(gaps.lg, gaps.sm)
+        .gap(gaps.md)
+        .child(
+            view::text(
+                Key::named("calcita-link-title"),
+                copy::OPEN_LINK_TITLE,
+                style(body, Weight::Semibold, Role::TextHi),
+            )
+            .elide()
+            .min_width(0.0),
+        )
+        .child(
+            view::text(
+                Key::named("calcita-link-host"),
+                &host(url),
+                style(body, Weight::Regular, Role::TextLo),
+            )
+            .elide_middle()
+            .min_width(0.0),
+        )
         .child(button(
             cancel_key(),
             copy::CANCEL,
@@ -257,7 +265,9 @@ pub fn question_view(doc: &DocState, stage: (f32, f32), cx: &ViewCx<'_>) -> Opti
             cx,
         ));
     capsule.style.align_items = AlignItems::CENTER;
-    let bottom = (stage.1 - CAPSULE_HEIGHT - spacing::LG).max(0.0);
+    // Never wider than the pages: the words are cut, the buttons stay.
+    capsule.style.max_size.width = taffy::LengthPercentageAuto::percent(1.0);
+    let bottom = (stage.1 - CAPSULE_HEIGHT - gaps.lg).max(0.0);
     let mut lane = view::row(Key::named("calcita-link-lane"))
         .width(stage.0)
         .child(capsule)
@@ -271,7 +281,7 @@ const CAPSULE_HEIGHT: f32 = 48.0;
 
 /// Over the hovered link: the wash, and for an internal one the page tip
 /// under it.
-pub fn hover_views(doc: &DocState) -> Vec<View> {
+pub fn hover_views(doc: &DocState, tip_size: f32) -> Vec<View> {
     let Some((page, index)) = doc.links.hover else {
         return Vec::new();
     };
@@ -281,26 +291,23 @@ pub fn hover_views(doc: &DocState) -> Vec<View> {
     let Some((x, y, w, h)) = doc.to_view_rect(page, &link.rect) else {
         return Vec::new();
     };
+    let metrics = doc.metrics.get();
     let mut out = vec![view::col(hover_key())
         .fill(Role::AccentSoft)
-        .radius(radius::XS)
+        .radius(metrics.radius.xs)
         .absolute(x, y)
         .size(w, h)];
     if let LinkTarget::Page { page: to, .. } = link.target {
         out.push(
-            view::row(tip_key())
-                .fill(Role::Card)
-                .radius(radius::SM)
-                .padding_xy(spacing::SM, spacing::XS)
+            canvas::opaque(view::row(tip_key()))
+                .radius(metrics.radius.sm)
+                .padding_xy(metrics.spacing.sm, metrics.spacing.xs)
                 .child(view::text(
                     Key::named("calcita-link-tip-text"),
                     &copy::link_tip(to + 1),
-                    TextStyle {
-                        size: type_scale::ROW_SECONDARY,
-                        ..style(Weight::Regular, Role::TextHi)
-                    },
+                    style(tip_size, Weight::Regular, Role::TextHi),
                 ))
-                .absolute(x, y + h + spacing::XS),
+                .absolute(x, y + h + metrics.spacing.xs),
         );
     }
     out

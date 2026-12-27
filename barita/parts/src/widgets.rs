@@ -1,4 +1,4 @@
-//! Shared pieces of the pages: the page area, text styles, rows, chips, hints, blank boards, scrolling and tables.
+//! Shared pieces of the pages: the page area, text styles, rows, notes, blank boards, scrolling and tables.
 
 use std::{
     cell::Cell,
@@ -13,27 +13,17 @@ use celestina_app::{
     table::{self, Align, Column, HeadKeys, Sort},
     ScrollState, TickCx, UiEvent, ViewCx,
 };
+use celestina_app_kit::{page, selection};
+use celestina_app_pieces::{chip, hint, row, state, Cut, Lead, RowSpec, State, Tone as ChipTone};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{icon, radius, size, spacing};
-use celestina_ui::{view, Key, Plate, View};
-use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
+use celestina_tokens::generated::icon;
+use celestina_ui::{view, Key, Plate, TextFit, View, ViewKind};
+use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
-/// The height of a section label row. Token candidate: none names it.
-pub const LABEL_HEIGHT: f32 = 28.0;
-/// The room between two blocks of a scrolling page.
-pub const BLOCK_GAP: f32 = spacing::SM;
 /// The window's height before the first frame says its own.
 pub const FIRST_VIEWPORT: f32 = 400.0;
 /// The room a row's leading word (a port number) takes.
 const BADGE_WIDTH: f32 = 56.0;
-/// A row of two lines.
-pub const TALL_ROW: f32 = size::ROW_HEIGHT_LG;
-/// A table row and its title row.
-pub const TABLE_ROW: f32 = size::CONTROL_HEIGHT_SM;
-/// The line a note or a hint takes at most (two lines of the caption).
-const NOTE_LINES: f32 = 2.0;
-/// How wide a glyph is as a share of its type size, to guess where a text wraps.
-pub const GLYPH_SHARE: f32 = 0.58;
 
 /// The tone of a row's leading icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,13 +57,14 @@ pub fn style(size: f32, weight: Weight, tabular: bool, role: Role) -> TextStyle 
     }
 }
 
-/// The room of a page beside the side list: the window less the list, the bar and the margin.
-pub fn page_area(window: (f32, f32)) -> (f32, f32) {
-    let width = window.0
-        - celestina_app::nav::width(celestina_app::nav::mode(window.0))
-        - spacing::SM
-        - size::WINDOW_MARGIN;
-    let height = window.1 - spacing::TOP_BAR_HEIGHT - size::WINDOW_MARGIN;
+/// The room of a page beside the side list, as the page frame gives it.
+pub fn page_area(cx: &ViewCx<'_>) -> (f32, f32) {
+    let theme = cx.theme;
+    let width = cx.size.0
+        - celestina_app::nav::width(celestina_app::nav::mode(cx.size.0))
+        - page::inset(theme)
+        - theme.metrics.window_margin;
+    let height = cx.size.1 - theme.metrics.title_band - theme.metrics.window_margin;
     (width.max(0.0), height.max(0.0))
 }
 
@@ -107,183 +98,90 @@ pub struct Line {
     pub tone: Tone,
     pub title: String,
     pub sub: Option<String>,
-    /// Views after the text, from the left; `trail` px wide together.
+    /// Views after the text, from the left.
     pub trailing: Vec<View>,
-    pub trail: f32,
     /// A click on it means something (a pointer plate and a focus ring).
     pub interactive: bool,
     pub selected: bool,
 }
 
-/// The row of a card `width` wide: the leading icon, one or two lines, what trails.
-pub fn line(prefix: &'static str, spec: Line, width: f32, theme: &Theme) -> View {
+/// The suite's list row for `spec`: the leading icon or word, one or two lines, what trails.
+pub fn line(prefix: &'static str, spec: Line, cx: &ViewCx<'_>) -> View {
     let id = spec.id;
-    let tall = spec.sub.is_some();
-    let height = if tall { TALL_ROW } else { spacing::ROW_HEIGHT };
-    let lead_width = if spec.badge.is_some() {
-        BADGE_WIDTH
-    } else {
-        icon::MD
-    };
-    let room = (width - 3.0 * spacing::MD - lead_width - spec.trail - 2.0 * spacing::SM).max(0.0);
-    let first = style(
-        theme.type_scale.row_title,
-        Weight::Regular,
-        false,
-        if spec.tone == Tone::Muted {
-            Role::TextFaint
-        } else {
-            Role::TextHi
-        },
-    );
-    let second = style(
-        theme.type_scale.row_secondary,
-        Weight::Regular,
-        false,
-        Role::TextLo,
-    );
-    let mut labels = view::col(part(prefix, id, 1)).width(room).clip();
-    labels.style.justify_content = JustifyContent::CENTER;
-    labels = labels.child(view::text(
-        part(prefix, id, 2),
-        &table::cut_to_width(&spec.title, first.size, room),
-        first,
-    ));
-    if let Some(sub) = &spec.sub {
-        labels = labels.child(view::text(
-            part(prefix, id, 3),
-            &table::cut_to_width(sub, second.size, room),
-            second,
-        ));
-    }
+    let theme = cx.theme;
     let lead = match &spec.badge {
         Some(word) => {
+            let ink = style(
+                theme.type_scale.title,
+                Weight::Semibold,
+                true,
+                spec.tone.role(),
+            );
             let mut lead = view::row(part(prefix, id, 4))
                 .width(BADGE_WIDTH)
-                .child(view::text(
-                    part(prefix, id, 6),
-                    word,
-                    style(
-                        theme.type_scale.title,
-                        Weight::Semibold,
-                        true,
-                        spec.tone.role(),
-                    ),
-                ));
+                .child(view::text(part(prefix, id, 6), word, ink));
             lead.style.justify_content = JustifyContent::CENTER;
             lead
         }
         None => view::icon(part(prefix, id, 4), spec.icon, icon::MD).tint(spec.tone.role()),
     };
-    let mut spacer = view::row(part(prefix, id, 5)).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
-    let mut node = view::row(part(prefix, id, 0))
-        .width(width)
-        .height(height)
-        .radius(theme.radius_md)
-        .gap(spacing::MD)
-        .clip()
-        .child(lead)
-        .child(labels)
-        .child(spacer)
-        .children(spec.trailing);
-    node.style.align_items = AlignItems::CENTER;
-    node.style.padding.left = LengthPercentage::length(spacing::MD);
-    node.style.padding.right = LengthPercentage::length(spacing::MD);
-    if spec.interactive {
-        node = node.plate(Plate::Row).interactive().focusable();
+    let tall = spec.sub.is_some();
+    let mut node = row(
+        part(prefix, id, 0),
+        RowSpec {
+            lead: Lead::View(lead),
+            title: &spec.title,
+            detail: spec.sub.as_deref(),
+            detail_cut: Cut::End,
+            selected: spec.selected,
+            enabled: true,
+            trailing: spec.trailing,
+        },
+        cx,
+    );
+    node = node.padding_xy(theme.spacing.md, if tall { theme.spacing.xs } else { 0.0 });
+    // A program's path is cut in the middle: its end is what tells it apart.
+    if spec.title.starts_with('/') {
+        cut_in_the_middle(&mut node, &spec.title);
     }
-    if spec.selected {
-        node = node.fill(Role::SurfaceSelected);
+    if !spec.interactive {
+        node.interactive = false;
+        node.focusable = false;
     }
     node
 }
 
-/// The pill with a short word.
-pub fn chip(key: Key, text_key: Key, text: &str, role: Role, theme: &Theme) -> View {
-    tinted_chip(key, text_key, text, role, Role::TextHi, theme)
+fn cut_in_the_middle(node: &mut View, wanted: &str) {
+    if let ViewKind::Text { text, fit, .. } = &mut node.kind {
+        if text == wanted {
+            *fit = TextFit::Middle;
+        }
+    }
+    for child in &mut node.children {
+        cut_in_the_middle(child, wanted);
+    }
 }
 
-/// A pill whose ink says what its word is about.
-pub fn tinted_chip(
-    key: Key,
-    text_key: Key,
-    text: &str,
-    fill: Role,
-    ink: Role,
-    theme: &Theme,
-) -> View {
-    let ink = style(theme.type_scale.caption, Weight::Regular, false, ink);
-    let mut chip = view::row(key)
-        .radius(radius::PILL)
-        .fill(fill)
-        .child(view::text(text_key, text, ink));
-    chip.style.align_items = AlignItems::CENTER;
-    chip.style.padding.left = LengthPercentage::length(spacing::SM);
-    chip.style.padding.right = LengthPercentage::length(spacing::SM);
-    chip.style.padding.top = LengthPercentage::length(2.0);
-    chip.style.padding.bottom = LengthPercentage::length(2.0);
-    chip
+/// A faint note, inset as the rows' text is.
+pub fn note(key: Key, icon_name: &'static str, text: &str, cx: &ViewCx<'_>) -> View {
+    hint(key, icon_name, text, cx).padding_xy(cx.theme.spacing.lg, 0.0)
 }
 
-/// The width a chip with `text` takes.
-pub fn chip_width(text: &str, theme: &Theme) -> f32 {
-    text.chars().count() as f32 * theme.type_scale.caption * GLYPH_SHARE + 2.0 * spacing::SM
+/// A capsule with a short word, toned by the colour that says what it is about.
+pub fn tag(key: Key, text: &str, role: Role, cx: &ViewCx<'_>) -> View {
+    let tone = match role {
+        Role::AccentSoft | Role::BadgeAccentFill => ChipTone::Info,
+        Role::Success => ChipTone::Good,
+        Role::Warning => ChipTone::Warn,
+        Role::DangerFill | Role::Danger => ChipTone::Danger,
+        _ => ChipTone::Plain,
+    };
+    chip(key, text, tone, cx)
 }
 
-/// How tall a wrapped note of `text` is in `width` px.
-pub fn note_height(text: &str, width: f32, theme: &Theme) -> f32 {
-    let line = theme.type_scale.caption * 1.45;
-    let room = (width - icon::SM - spacing::SM).max(1.0);
-    let chars = text.chars().count() as f32 * theme.type_scale.caption * GLYPH_SHARE;
-    (chars / room).ceil().clamp(1.0, NOTE_LINES + 1.0) * line
-}
-
-/// A note with its icon, wrapped in `width`: the preview's `.hint` and `.status`.
-pub fn hint(key: Key, icon_name: &'static str, text: &str, width: f32, theme: &Theme) -> View {
-    let room = (width - icon::SM - spacing::SM).max(1.0);
-    let mut row = view::row(key)
-        .width(width)
-        .height(note_height(text, width, theme))
-        .gap(spacing::SM)
-        .child(
-            view::icon(
-                Key::indexed("barita-hint-icon", key_seed(key)),
-                icon_name,
-                icon::SM,
-            )
-            .tint(Role::TextFaint),
-        )
-        .child(
-            view::text(
-                Key::indexed("barita-hint-text", key_seed(key)),
-                text,
-                style(
-                    theme.type_scale.caption,
-                    Weight::Regular,
-                    false,
-                    Role::TextLo,
-                ),
-            )
-            .max_width(room),
-        );
-    row.style.align_items = AlignItems::FLEX_START;
-    row.style.padding.left = LengthPercentage::length(spacing::LG);
-    row
-}
-
-fn key_seed(key: Key) -> u64 {
-    id_of(&format!("{key:?}"))
-}
-
-/// A section label with its room reserved.
+/// A section label.
 pub fn label(key: Key, text: &str, cx: &ViewCx<'_>) -> View {
-    section_label(key, text, cx).height(LABEL_HEIGHT)
-}
-
-/// A card of `rows` rows of `row_height`: what it takes in a scrolling page.
-pub fn card_height(rows: usize, row_height: f32) -> f32 {
-    rows as f32 * row_height + 2.0 * spacing::CARD_INSET
+    section_label(key, text, cx).height(cx.theme.metrics.control)
 }
 
 /// A card `width` wide around `rows`.
@@ -291,7 +189,7 @@ pub fn plate(key: Key, rows: Vec<View>, width: f32, cx: &ViewCx<'_>) -> View {
     card(key, rows, cx).width(width)
 }
 
-/// A board that says one thing: an emblem, a title, a text and what follows (the preview's `.blank`).
+/// A board that says one thing, filling `area`: the suite's state, with what follows under it.
 pub fn blank(
     prefix: &'static str,
     emblem: &'static str,
@@ -299,71 +197,83 @@ pub fn blank(
     text: &str,
     extras: Vec<View>,
     area: (f32, f32),
-    theme: &Theme,
+    cx: &ViewCx<'_>,
 ) -> View {
-    let k = |n: u64| Key::indexed(prefix, n);
-    let mut emblem_box = view::row(k(1))
-        .size(size::GLYPH_TILE_LG, size::GLYPH_TILE_LG)
-        .radius(theme.radius_lg)
-        .fill(Role::ControlFill)
-        .child(view::icon(k(2), emblem, icon::LG).tint(Role::TextLo));
-    emblem_box.style.align_items = AlignItems::CENTER;
-    emblem_box.style.justify_content = JustifyContent::CENTER;
-    let room = (area.0 - 2.0 * spacing::XXL).clamp(120.0, 440.0);
-    let mut col = view::col(k(3))
-        .width(room)
-        .gap(spacing::MD)
-        .child(emblem_box)
-        .child(
-            view::text(
-                k(4),
-                title,
-                style(
-                    theme.type_scale.title,
-                    Weight::Semibold,
-                    false,
-                    Role::TextHi,
-                ),
-            )
-            .max_width(room),
-        )
-        .child(
-            view::text(
-                k(5),
-                text,
-                style(theme.type_scale.body, Weight::Regular, false, Role::TextLo),
-            )
-            .max_width(room),
-        )
-        .children(extras);
-    col.style.align_items = AlignItems::CENTER;
-    let mut page = view::col(k(6)).size(area.0, area.1).child(col);
-    page.style.align_items = AlignItems::CENTER;
-    page.style.justify_content = JustifyContent::CENTER;
-    page
+    let action = (!extras.is_empty()).then(|| {
+        let mut col = view::col(Key::indexed(prefix, 3))
+            .gap(cx.theme.spacing.md)
+            .children(extras);
+        col.style.align_items = AlignItems::CENTER;
+        col
+    });
+    let board = state(
+        prefix,
+        State {
+            icon: emblem,
+            busy: false,
+            phrase: title,
+            explanation: Some(text),
+            action,
+        },
+        cx,
+    );
+    view::col(Key::indexed(prefix, 6))
+        .size(area.0, area.1)
+        .child(board)
 }
 
-/// A page that scrolls: its state, and the sizes the last frame saw.
+/// The height a node had at the last layout, for what must reserve room around wrapped words.
+#[derive(Debug, Default)]
+pub struct Measured(f32);
+
+impl Measured {
+    /// The measured height; `before` until a layout gave one.
+    pub fn or(&self, before: f32) -> f32 {
+        if self.0 > 0.0 {
+            self.0
+        } else {
+            before
+        }
+    }
+
+    /// Takes the height of the node `key` from the last layout.
+    pub fn take(&mut self, key: Key, cx: &mut TickCx<'_>) {
+        if let Some(rect) = cx.rect_of(key) {
+            if rect.h != self.0 {
+                self.0 = rect.h;
+                cx.redraw();
+            }
+        }
+    }
+}
+
+/// A page that scrolls; the area takes its extent from the layout.
 #[derive(Debug, Default)]
 pub struct Scroller {
     state: ScrollState,
-    content: Cell<f32>,
-    viewport: Cell<f32>,
+    /// The content's height, for a viewport that fits it.
+    content: Measured,
 }
 
 impl Scroller {
     /// `content` in a scroll area `viewport` tall.
-    pub fn view(&self, key: Key, content: View, content_height: f32, viewport: f32) -> View {
-        self.content.set(content_height);
-        self.viewport.set(viewport);
+    pub fn view(&self, key: Key, content: View, viewport: f32) -> View {
         scroll_area(key, &self.state, viewport, content)
+    }
+
+    /// The content's height, at most `most`: `most` before the first layout.
+    pub fn fitting(&self, most: f32) -> f32 {
+        self.content.or(most).min(most)
+    }
+
+    /// Takes the height of the node `content` from the last layout.
+    pub fn measure(&mut self, content: Key, cx: &mut TickCx<'_>) {
+        self.content.take(content, cx);
     }
 
     /// The wheel; true when it was the page's.
     pub fn event(&mut self, ev: &UiEvent) -> bool {
         if let UiEvent::Scroll(_, _, dy) = ev {
-            self.state
-                .set_extent(self.content.get(), self.viewport.get());
             self.state.wheel(*dy);
             return true;
         }
@@ -430,14 +340,15 @@ impl Grid {
         mut build_row: impl FnMut(usize, &[f32]) -> View,
     ) -> View {
         self.viewport.set(viewport);
-        let inner = width - 2.0 * spacing::CARD_INSET;
+        let theme = cx.theme;
+        let inner = width - 2.0 * theme.metrics.plate_padding;
         let widths = table::widths(spec.columns, inner);
         let head = table::head(
             spec.head,
             spec.columns,
             &widths,
             self.sort,
-            TABLE_ROW,
+            table_row_height(theme),
             cx.theme,
         )
         .width(inner);
@@ -451,8 +362,8 @@ impl Grid {
         let body = match empty {
             Some(text) if count == 0 => {
                 view::row(Key::indexed("barita-table-empty", key_seed(spec.panel)))
-                    .height(spacing::ROW_HEIGHT)
-                    .padding_xy(spacing::MD, 0.0)
+                    .height(theme.metrics.window_row)
+                    .padding_xy(theme.spacing.md, 0.0)
                     .child(view::text(
                         Key::indexed("barita-table-empty-text", key_seed(spec.panel)),
                         text,
@@ -512,6 +423,23 @@ impl Grid {
     }
 }
 
+/// `node` as the selected row or item when `selected`: the accent wash and the leading bar.
+pub fn chosen(mut node: View, selected: bool, theme: &Theme) -> View {
+    if !selected {
+        return node;
+    }
+    let key = Key::indexed("barita-row-mark", key_seed(node.key));
+    let mut mark = selection::mark(key, theme.radius_md)
+        .fill(Role::SelectedWash)
+        .absolute(0.0, 0.0);
+    mark.style.inset.right = LengthPercentageAuto::length(0.0);
+    mark.style.inset.bottom = LengthPercentageAuto::length(0.0);
+    // Else the mark spans the window, not the row.
+    node.style.position = Position::Relative;
+    node.children.insert(0, mark);
+    node
+}
+
 /// A table row `width` wide made of `cells`, with the selection and the cursor.
 pub fn table_row(
     key: Key,
@@ -531,9 +459,8 @@ pub fn table_row(
         .clip()
         .children(cells);
     node.style.align_items = AlignItems::CENTER;
-    if selected {
-        node = node.fill(Role::SurfaceSelected);
-    } else if cursor {
+    let mut node = chosen(node, selected, theme);
+    if !selected && cursor {
         node = node.fill(Role::SurfaceHover);
     }
     node
@@ -550,6 +477,7 @@ pub fn text_cell(
     theme: &Theme,
 ) -> View {
     table::cell(
+        theme,
         part(prefix, id, column * 2),
         part(prefix, id, column * 2 + 1),
         text,
@@ -561,11 +489,13 @@ pub fn text_cell(
 }
 
 /// A cell holding views, `width` wide.
-pub fn view_cell(key: Key, width: f32, height: f32, children: Vec<View>) -> View {
-    let mut cell = view::row(key).size(width, height).clip().gap(spacing::SM);
+pub fn view_cell(key: Key, width: f32, height: f32, children: Vec<View>, theme: &Theme) -> View {
+    let mut cell = view::row(key)
+        .size(width, height)
+        .clip()
+        .gap(theme.spacing.sm)
+        .padding_xy(theme.spacing.sm, 0.0);
     cell.style.align_items = AlignItems::CENTER;
-    cell.style.padding.left = LengthPercentage::length(spacing::SM);
-    cell.style.padding.right = LengthPercentage::length(spacing::SM);
     cell.children(children)
 }
 
@@ -583,10 +513,9 @@ pub fn detail(
     cx: &ViewCx<'_>,
 ) -> View {
     let theme = cx.theme;
-    let room = (width - 2.0 * spacing::CARD_INSET - 2.0 * spacing::MD).max(0.0)
-        - trailing.as_ref().map_or(0.0, |_| 160.0);
-    let mut text =
-        view::col(Key::indexed("barita-detail-text", key_seed(key))).width(room.max(0.0));
+    let mut text = view::col(Key::indexed("barita-detail-text", key_seed(key)))
+        .grow()
+        .min_width(0.0);
     for (index, line) in lines.iter().enumerate() {
         let first = index == 0;
         let ink = style(
@@ -599,38 +528,51 @@ pub fn detail(
             false,
             if first { Role::TextHi } else { Role::TextLo },
         );
-        text = text.child(view::text(
-            Key::indexed(
-                "barita-detail-line",
-                key_seed(key).wrapping_add(index as u64),
-            ),
-            &table::cut_to_width(line, ink.size, room),
-            ink,
-        ));
+        text = text.child(
+            view::text(
+                Key::indexed(
+                    "barita-detail-line",
+                    key_seed(key).wrapping_add(index as u64),
+                ),
+                line,
+                ink,
+            )
+            .elide(),
+        );
     }
     let mut row = view::row(Key::indexed("barita-detail-row", key_seed(key)))
-        .gap(spacing::MD)
-        .padding_xy(spacing::MD, spacing::SM)
+        .gap(theme.spacing.md)
+        .padding_xy(theme.spacing.md, theme.spacing.sm)
         .child(text);
     row.style.align_items = AlignItems::CENTER;
     if let Some(extra) = trailing {
-        row = row.child(extra);
+        row = row.child(extra.shrink(0.0));
     }
     card(key, vec![row], cx).width(width)
+}
+
+fn key_seed(key: Key) -> u64 {
+    id_of(&format!("{key:?}"))
 }
 
 /// The room a table page's note or detail keeps under the table.
 pub const FOOT_HEIGHT: f32 = 88.0;
 
-/// A table page's list room in a page `height` tall: less the bar, the foot, the gaps, the card's
-/// inset and the titles.
-pub fn list_viewport(height: f32, bar: f32) -> f32 {
-    list_viewport_with(height, bar, FOOT_HEIGHT)
+/// A table row and its title row.
+pub fn table_row_height(theme: &Theme) -> f32 {
+    theme.metrics.field
 }
 
-/// [`list_viewport`] for a foot `foot` tall.
-pub fn list_viewport_with(height: f32, bar: f32, foot: f32) -> f32 {
-    (height - bar - foot - 2.0 * spacing::SM - 2.0 * spacing::CARD_INSET - TABLE_ROW - 1.0).max(0.0)
+/// A table page's list room in a page `height` tall: less the foot (`foot`), the gaps, the card's
+/// inset and the titles.
+pub fn list_viewport(height: f32, foot: f32, theme: &Theme) -> f32 {
+    (height
+        - foot
+        - theme.spacing.sm
+        - 2.0 * theme.metrics.plate_padding
+        - table_row_height(theme)
+        - 1.0)
+        .max(0.0)
 }
 
 /// `text` as it can be drawn on one line: control characters, those that turn the reading

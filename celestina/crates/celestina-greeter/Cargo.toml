@@ -83,7 +83,7 @@ celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 # The flex vocabulary a `celestina_ui::View`'s style is written in
 # (`AlignItems`, `JustifyContent`, the insets of the clock and the power row).
 # The toolkit's own version and features, so the lockfile gains nothing.
-taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout"] }
 # Diagnostics to stderr, which greetd sends to the journal; the subscriber's
 # filter is fixed at `info` (no environment filter, so no regex), as the
 # lock's is.

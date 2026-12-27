@@ -16,7 +16,7 @@ use celestina_app::{
     controls::testing::texts, ControlSurface, Key, SurfaceLook, UiEvent, View, ViewCx, WindowId,
 };
 use celestina_paint::{IconKey, Theme};
-use celestina_ui::{KeyMods, ListKey, Tree, ViewKind};
+use celestina_ui::{KeyMods, ListKey, TextFit, Tree, ViewKind};
 use siderita_model::copy;
 
 const ID: WindowId = WindowId(1);
@@ -39,6 +39,7 @@ fn request(filename: Option<&str>, uri: Option<&str>, n: usize) -> ChooseRequest
     ChooseRequest {
         token: "c1".to_owned(),
         app_id: "one.ablaze.floorp".to_owned(),
+        parent_window: String::new(),
         choices: (0..n).map(|i| format!("app{i}")).collect(),
         last_choice: None,
         content_type: "text/plain".to_owned(),
@@ -448,7 +449,7 @@ fn updates_while_loading_ask_a_second_read() {
 /// length of the texts it was given.
 #[test]
 fn the_requested_size_fits_the_content() {
-    use celestina_app::controls::testing::fit::check_fit;
+    use celestina_app::controls::testing::fit::check_fit_at;
     let long = "IMG_20261225_".repeat(20);
     let long_rows = |n| -> Vec<Row> {
         (0..n)
@@ -470,7 +471,7 @@ fn the_requested_size_fits_the_content() {
         let window = ChooserWindow::open(request, loaded(rows, Some(intro(Some(&long), true))));
         let (w, h) = window.size();
         assert_eq!(
-            check_fit(
+            check_fit_at(
                 &|theme, size| build_at(&window, theme, size),
                 (w as f32, h as f32),
                 32.0
@@ -496,6 +497,18 @@ fn the_head_lines_wrap_to_the_window() {
     }
 }
 
+/// The row's name elides to what the layout leaves it.
+#[track_caller]
+fn assert_cut(window: &ChooserWindow, id: &str) {
+    let view = build(window);
+    let title = Key::named(&format!("{:?}/title", window::row_key(id)));
+    let fit = find(&view, title).map(|node| match &node.kind {
+        ViewKind::Text { fit, .. } => *fit,
+        _ => TextFit::Natural,
+    });
+    assert_eq!(fit, Some(TextFit::End));
+}
+
 /// The name of a long launcher is cut, its badge is not pushed out.
 #[test]
 fn a_long_app_name_leaves_room_for_its_badge() {
@@ -505,8 +518,7 @@ fn a_long_app_name_leaves_room_for_its_badge() {
     );
     let lines = shown(&window);
     assert!(lines.contains(&copy::OPEN_WITH_DEFAULT_BADGE.to_owned()));
-    let name = lines.iter().find(|line| line.starts_with("Nombre"));
-    assert!(name.is_some_and(|n| n.ends_with('…') && n.chars().count() < 40));
+    assert_cut(&window, "long");
 }
 
 /// Wide glyphs count whole: the window grows with a CJK title, and a CJK name
@@ -524,9 +536,7 @@ fn wide_glyphs_take_their_room() {
         vec![row("cjk", &"\u{6587}".repeat(40), Some(Badge::Default))],
         intro(None, false),
     );
-    let lines = shown(&window);
-    let name = lines.iter().find(|line| line.starts_with('\u{6587}'));
-    assert!(name.is_some_and(|n| n.ends_with('…') && n.chars().count() < 24));
+    assert_cut(&window, "cjk");
 }
 
 /// A row that comes back while it leaves is drawn once.
@@ -562,4 +572,24 @@ fn a_call_that_cannot_be_read_is_cancelled() {
     choosers.request(request);
     choosers.withdraw("c1");
     assert_eq!(answer.peek(), Some(None));
+}
+
+#[test]
+fn open_with_sets_its_parent() {
+    for (word, parent) in [
+        ("wayland:abc", Some("wayland:abc")),
+        ("x11:1", None),
+        ("", None),
+    ] {
+        let mut choosers = Choosers::with_spawner(Box::new(|_| {}));
+        let mut asked = request(None, None, 1);
+        asked.parent_window = word.to_owned();
+        choosers.request(asked);
+        choosers.loaded(loaded(numbered(1), None), Instant::now());
+        let asks = choosers.take_asks();
+        assert!(
+            matches!(&asks[..], [Ask::Open { parent: got, .. }] if got.as_deref() == parent),
+            "{word:?}: {asks:?}"
+        );
+    }
 }

@@ -3,7 +3,7 @@
 use celestina_app::{
     controls::{button, button_with_icon, card, icon_button, ButtonKind, Label},
     modal::{sized, DialogSize},
-    Key, ViewCx,
+    scroll_area, Key, ScrollState, ViewCx,
 };
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
@@ -18,6 +18,10 @@ use crate::{
 /// The install sheet's card: 592 wide, up to 640 tall, 64 and 80 px less than the window.
 pub(crate) const SHEET_MAX: (f32, f32) = (592.0, 640.0);
 pub(crate) const SHEET_INSET: (f32, f32) = (64.0, 80.0);
+
+pub(super) fn k_install_scroll() -> Key {
+    Key::named("settings-install-scroll")
+}
 
 fn sheet() -> DialogSize {
     DialogSize::Sheet {
@@ -129,7 +133,7 @@ fn package_row(name: &str, p: &PackageRow, remove: Option<usize>, cx: &ViewCx<'_
                 true,
                 cx,
             )
-            .size(28.0, 28.0)
+            .size(28.0, 28.0) // style: allow fixed geometry
         })
         .into_iter()
         .collect();
@@ -147,7 +151,7 @@ fn package_row(name: &str, p: &PackageRow, remove: Option<usize>, cx: &ViewCx<'_
 /// The section's title with the install buttons beside it.
 pub fn head(cx: &ViewCx<'_>) -> View {
     centred(view::row(Key::named("settings-pkg-head")))
-        .gap(8.0)
+        .gap(cx.theme.spacing.sm)
         .child(
             view::text(
                 Key::named("settings-title"),
@@ -177,7 +181,7 @@ pub fn head(cx: &ViewCx<'_>) -> View {
 /// The update notice and the installed packages.
 pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
     let shown = &ui.settings.packages;
-    let mut page = view::col(Key::named("settings-packages")).gap(12.0);
+    let mut page = view::col(Key::named("settings-packages")).gap(cx.theme.spacing.md);
     if let Some(update) = &shown.update {
         page = page.child(update_notice(update, cx));
     }
@@ -222,9 +226,9 @@ fn chip(key: &str, text: &str, risky: bool, cx: &ViewCx<'_>) -> View {
         (Role::ControlHover, Role::TextHi)
     };
     centred(view::row(Key::named(key)))
-        .height(24.0)
-        .radius(12.0)
-        .padding_xy(10.0, 0.0)
+        .height(24.0) // style: allow fixed geometry
+        .radius(12.0) // style: allow fixed geometry
+        .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
         .fill(fill)
         .child(view::text(
             Key::named(&format!("{key}-text")),
@@ -235,8 +239,8 @@ fn chip(key: &str, text: &str, risky: bool, cx: &ViewCx<'_>) -> View {
 
 fn update_notice(update: &UpdateShown, cx: &ViewCx<'_>) -> View {
     let mut added = view::col(Key::named("settings-pkg-added"))
-        .gap(6.0)
-        .padding_xy(12.0, 4.0);
+        .gap(6.0) // style: allow off the spacing ladder
+        .padding_xy(cx.theme.spacing.md, cx.theme.spacing.xs);
     for (i, line) in update.added.iter().enumerate() {
         let wrap = view::row(Key::indexed("settings-pkg-added-row", i as u64));
         added = added.child(wrap.child(chip(
@@ -247,7 +251,7 @@ fn update_notice(update: &UpdateShown, cx: &ViewCx<'_>) -> View {
         )));
     }
     let actions = centred(view::row(Key::named("settings-pkg-update-actions")))
-        .gap(8.0)
+        .gap(cx.theme.spacing.sm)
         .child(view::row(Key::named("settings-pkg-update-fill")).grow())
         .child(button(
             k_keep(),
@@ -264,7 +268,7 @@ fn update_notice(update: &UpdateShown, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     view::col(Key::named("settings-pkg-update-box"))
-        .gap(8.0)
+        .gap(cx.theme.spacing.sm)
         .child(card(
             Key::named("settings-pkg-update-card"),
             vec![info_row(
@@ -299,13 +303,13 @@ fn label(key: &str, text: &str, cx: &ViewCx<'_>) -> View {
 }
 
 /// The install sheet's content; the window puts it in the modal's card.
-pub fn install_sheet(i: &InstallShown, cx: &ViewCx<'_>) -> View {
+pub fn install_sheet(i: &InstallShown, scroll: &ScrollState, cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
     let inner = sheet_inner(cx);
-    let mut col = view::col(Key::named("settings-install")).gap(10.0);
+    let mut col = view::col(Key::named("settings-install")).gap(10.0); // style: allow off the spacing ladder
     col = col.child(
         centred(view::row(Key::named("settings-install-head")))
-            .gap(12.0)
+            .gap(cx.theme.spacing.md)
             .child(glyph(
                 Key::named("settings-install-icon"),
                 "package",
@@ -326,7 +330,7 @@ pub fn install_sheet(i: &InstallShown, cx: &ViewCx<'_>) -> View {
                             &i.source,
                             text_style(scale.caption, Weight::Regular, Role::TextLo),
                         )
-                        .max_width(inner - 40.0),
+                        .max_width(inner - 40.0), // style: allow fixed geometry
                     ),
             ),
     );
@@ -380,11 +384,16 @@ pub fn install_sheet(i: &InstallShown, cx: &ViewCx<'_>) -> View {
             )
             .max_width(inner),
         );
+    let chrome = 2.0 * cx.theme.spacing.lg + cx.theme.metrics.button + cx.theme.spacing.md;
+    let room = sheet().height(cx.size.1).unwrap_or(SHEET_MAX.1) - chrome;
+    let col = view::col(Key::named("settings-install-sheet"))
+        .gap(cx.theme.spacing.md)
+        .child(scroll_area(k_install_scroll(), scroll, room.max(60.0), col));
     sized(
         sheet(),
         col.child(
             centred(view::row(Key::named("settings-install-actions")))
-                .gap(8.0)
+                .gap(cx.theme.spacing.sm)
                 .child(view::row(Key::named("settings-install-fill")).grow())
                 .child(button(
                     k_cancel(),

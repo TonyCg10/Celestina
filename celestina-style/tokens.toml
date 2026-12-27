@@ -155,8 +155,6 @@ surface = "#d914171c"
 surfaceStrong = "#f01a1e25"
 # The pointer lift a ghost control or bar piece shows: white at 10 %, the step the contrast guard enforces.
 surfaceHover = "#1affffff"
-# The selected wash: white at 10 %; blue means on, never selected.
-surfaceSelected = "#1affffff"
 # A row or cell under the pointer: white at 6.7 %; the ghost-row floor of the composited contrast guard needs more than 5 %.
 contentHover = "#11ffffff"
 # A row or cell under a press: grey, white at 10 %.
@@ -290,8 +288,6 @@ button = 10
 lg = 20
 # The window corner the compositor draws; concentricRadius measures inwards from it.
 window = 32
-# The window inset and the gap between a window and its plates.
-inset = 12
 # A row inside a plate or a floating surface.
 row = 12
 # A full capsule.
@@ -383,14 +379,135 @@ xl = 20
 xxl = 24
 # The 3xl step.
 xxxl = 32
-# The gap between sibling cards.
-cardGap = 12
 # From a card's edge to its rows or tiles.
 cardInset = 8
 # The standard list row height.
 rowHeight = 40
 # The fixed top bar every application wears.
 topBarHeight = 48
+
+# What the density setting changes, one table per step (COH-1 §3).
+[density]
+
+# The tight density.
+[density.compact]
+# The extra-small step.
+xs = 2
+# The small step.
+sm = 6
+# The medium step.
+md = 8
+# The large step.
+lg = 12
+# The extra-large step.
+xl = 16
+# The 2xl step.
+xxl = 18
+# The 3xl step.
+xxxl = 24
+# A row in a window.
+windowRow = 32
+# A row on a floating surface.
+floatingRow = 30
+# A tall row.
+largeRow = 44
+# A compact control's height.
+control = 24
+# A capsule button's height in a window.
+button = 30
+# A field's height.
+field = 30
+# A window's title band.
+titleBand = 40
+# A window's edge to its plates, and the gap between plates.
+windowMargin = 8
+# The padding inside a plate.
+platePadding = 6
+
+# Today's density, equal to [spacing] and [material.layout].
+[density.normal]
+# The extra-small step.
+xs = 4
+# The small step.
+sm = 8
+# The medium step.
+md = 12
+# The large step.
+lg = 16
+# The extra-large step.
+xl = 20
+# The 2xl step.
+xxl = 24
+# The 3xl step.
+xxxl = 32
+# A row in a window.
+windowRow = 40
+# A row on a floating surface.
+floatingRow = 36
+# A tall row.
+largeRow = 52
+# A compact control's height.
+control = 28
+# A capsule button's height in a window.
+button = 36
+# A field's height.
+field = 34
+# A window's title band.
+titleBand = 48
+# A window's edge to its plates, and the gap between plates.
+windowMargin = 12
+# The padding inside a plate.
+platePadding = 8
+
+# The loose density.
+[density.roomy]
+# The extra-small step.
+xs = 6
+# The small step.
+sm = 12
+# The medium step.
+md = 16
+# The large step.
+lg = 20
+# The extra-large step.
+xl = 24
+# The 2xl step.
+xxl = 32
+# The 3xl step.
+xxxl = 40
+# A row in a window.
+windowRow = 48
+# A row on a floating surface.
+floatingRow = 44
+# A tall row.
+largeRow = 60
+# A compact control's height.
+control = 34
+# A capsule button's height in a window.
+button = 42
+# A field's height.
+field = 40
+# A window's title band.
+titleBand = 56
+# A window's edge to its plates, and the gap between plates.
+windowMargin = 16
+# The padding inside a plate.
+platePadding = 10
+
+# The roundness setting: a factor over the radius ladder (COH-1 §3).
+[roundness]
+# The factor of the straight step.
+straight = 0.3
+# The factor of the soft step.
+soft = 0.65
+# The factor of today's shape.
+current = 1.0
+# The smallest row radius, whatever the plate's.
+rowFloor = 3
+# A button's radius before the factor; at factor 1 a button is a full capsule.
+button = 14
+# A multi-line input area's radius before the factor.
+input = 12
 
 # Motion: durations in ms (DESIGN §6.7), scales and the One UI curves.
 [motion]
@@ -589,8 +706,6 @@ lg = 24
 controlHeightXs = 30
 # The small control height.
 controlHeightSm = 34
-# The standard control height.
-controlHeight = 38
 # The large control height.
 controlHeightLg = 42
 # The extra-large control height.
@@ -613,6 +728,10 @@ focus = 2
 
 # Component anatomy shared by every app.
 [control]
+# A compact control's height (a density metric).
+height = 28
+# A full-height control: menu rows, notices, dialog buttons.
+tallHeight = 38
 # A button's horizontal padding.
 buttonPaddingHorizontal = 14
 # A text field's horizontal padding.
@@ -849,25 +968,15 @@ plateBrightness = 0.57
 [material.layout]
 # The padding inside a plate.
 platePadding = 8
-# The padding inside a floating surface.
-floatingPadding = 8
 # The inset and the gap between a window's edge and its plates.
 inset = 12
-# A control's height.
-controlHeight = 28
 # A row on a floating surface.
 floatingRowHeight = 36
-# A row or field in a window.
-windowRowHeight = 40
-# A window's title band.
-titleBandHeight = 48
 
-# The colours the material fixes (accent, focus, danger) and the accent swatches Cuprita offers.
+# The colours the material fixes (accent, danger) and the accent swatches Cuprita offers.
 [material.colors]
 # Blue on what is on (switch, check, slider fill).
 accent = "#3e91ff"
-# The keyboard focus ring.
-focus = "#6cabff"
 # The red glyph in menus; a dialog's danger button fills with it.
 danger = "#ff746d"
 # The accent swatch: blue (default).

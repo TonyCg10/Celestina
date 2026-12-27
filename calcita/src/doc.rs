@@ -4,6 +4,7 @@
 //! edit session.
 
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     ops::Range,
     path::PathBuf,
@@ -18,7 +19,7 @@ use calcita_core::{
 };
 use calcita_render::{OpenError, PageText, Raster};
 use celestina_app::{controls::ImageHandle, TickCx};
-use celestina_tokens::generated::spacing;
+use celestina_tokens::{generated::spacing, Density, Metrics, Roundness};
 use celestina_ui::{
     EditorId, FieldId, Glide, Key, PointerButton, PointerEvent, PointerPhase, Scroll, ONE_UI,
 };
@@ -40,6 +41,7 @@ use crate::{
 /// Between pages, and around them. Token candidate.
 pub const PAGE_GAP: f32 = 12.0;
 /// Taken from the view's width (and height) before fitting.
+// style: allow the fit geometry, used without a theme
 pub const FIT_MARGIN: f32 = spacing::XL;
 /// Tiles this far above and below the view are drawn ahead.
 pub const RING: f32 = 256.0;
@@ -212,6 +214,9 @@ pub struct DocState {
     wheel_rest: f32,
     press: Option<Press>,
     pub search: Search,
+    /// The theme's metrics of the last view, for what is built or followed
+    /// without a `ViewCx`.
+    pub metrics: Cell<Metrics>,
     pub selection: Selection,
     pub outline: Outline,
     pub links: Links,
@@ -301,6 +306,7 @@ impl DocState {
             wheel_rest: 0.0,
             press: None,
             search: Search::default(),
+            metrics: Cell::new(Metrics::of(Density::default(), Roundness::default())),
             selection: Selection::default(),
             outline: Outline::default(),
             links: Links::default(),
@@ -1331,6 +1337,7 @@ impl DocState {
             cx.redraw();
         }
         outline::follow(self, cx);
+        tools::follow(self, cx);
     }
 
     /// What the bar shows of this document.

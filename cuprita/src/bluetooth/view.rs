@@ -11,74 +11,19 @@ use celestina_app::{
     },
     Key, View, ViewCx,
 };
-use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, icon, spacing};
-use celestina_ui::{view, DrawPart, DrawShape, Ink};
-use cuprita_core::{
-    error::BluetoothError,
-    model::{BluetoothDevice, DeviceKind},
-};
-use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
+use celestina_paint::Role;
+use celestina_tokens::generated::icon;
+use celestina_ui::view;
+use cuprita_core::model::{BluetoothDevice, DeviceKind};
 
 use super::{action_key, devices_key, more_key, power_key, retry_key, row_key, search_key, State};
-use crate::copy;
+use crate::{
+    cards::{control_row, failure_card, hash_of, line, secondary_style, text_style, title_style},
+    copy,
+};
 
-fn text_style(size: f32, role: Role, tabular: bool) -> TextStyle {
-    TextStyle {
-        size,
-        weight: Weight::Regular,
-        tabular,
-        role,
-    }
-}
-
-fn title_style(cx: &ViewCx<'_>) -> TextStyle {
-    text_style(cx.theme.type_scale.row_title, Role::TextHi, false)
-}
-
-fn hash_of(key: Key) -> u64 {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut hasher = DefaultHasher::new();
-    key.hash(&mut hasher);
-    hasher.finish()
-}
-
-/// The hairline over a row's top edge, inside its side padding.
-fn divider(of: Key) -> View {
-    let mut line = view::draw(
-        Key::indexed("cuprita-bt-divider", hash_of(of)),
-        vec![DrawPart {
-            shape: DrawShape::Plate { radius: 0.0 },
-            ink: Ink::of(Role::Divider),
-        }],
-    )
-    .height(border::HAIRLINE);
-    line.style.position = Position::Absolute;
-    line.style.inset.left = LengthPercentageAuto::length(spacing::SM);
-    line.style.inset.right = LengthPercentageAuto::length(spacing::SM);
-    line.style.inset.top = LengthPercentageAuto::length(0.0);
-    line
-}
-
-/// A row that holds controls and takes no pointer itself, at least a list
-/// row tall; `separated` draws the divider over it.
-fn plain_row(key: Key, separated: bool, children: Vec<View>, cx: &ViewCx<'_>) -> View {
-    let mut node = view::row(key)
-        .radius(cx.theme.radius_md)
-        .padding_xy(spacing::SM, 0.0)
-        .gap(spacing::MD)
-        .children(children);
-    node.style.align_items = AlignItems::CENTER;
-    node.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    if separated {
-        node.style.position = Position::Relative;
-        node = node.child(divider(key));
-    }
-    node
-}
-
-/// A label over a card: the preview's `.sect`.
-fn section(index: u64, title: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
+/// A label over a card, the device card keyed for the focus scope.
+fn bt_section(index: u64, title: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
     let card_key = if index == 1 {
         devices_key()
     } else {
@@ -90,29 +35,6 @@ fn section(index: u64, title: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
         card(card_key, rows, cx),
         cx,
     )
-}
-
-/// A line inside a card: a spinner and its words, or just words.
-fn line(key: Key, spin: bool, text: &str, cx: &ViewCx<'_>) -> View {
-    let mut node = view::row(key).gap(spacing::SM);
-    node.style.align_items = AlignItems::CENTER;
-    node.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    node.style.justify_content = if spin {
-        JustifyContent::CENTER
-    } else {
-        JustifyContent::FLEX_START
-    };
-    if !spin {
-        node = node.padding_xy(spacing::SM, 0.0);
-    }
-    if spin {
-        node = node.child(spinner(Key::indexed("cuprita-bt-spinner", hash_of(key)), cx).fades_in());
-    }
-    node.child(view::text(
-        Key::indexed("cuprita-bt-line-text", hash_of(key)),
-        text,
-        text_style(cx.theme.type_scale.row_title, Role::TextLo, false),
-    ))
 }
 
 /// The suite's icon for a kind of device (the preview's).
@@ -145,17 +67,21 @@ fn device_row(state: &State, device: &BluetoothDevice, cx: &ViewCx<'_>) -> View 
     let pairing = state.pairing() == Some(address);
     let busy = state.busy(address);
     let text = view::col(Key::indexed("cuprita-bt-device-text", id))
-        .child(view::text(
-            Key::indexed("cuprita-bt-device-name", id),
-            &device.name,
-            title_style(cx),
-        ))
+        .child(
+            view::text(
+                Key::indexed("cuprita-bt-device-name", id),
+                &device.name,
+                title_style(cx),
+            )
+            .elide(),
+        )
         .child(view::text(
             Key::indexed("cuprita-bt-device-state", id),
             device_state(device, pairing),
-            text_style(cx.theme.type_scale.row_secondary, Role::TextLo, false),
+            secondary_style(cx),
         ))
-        .grow();
+        .grow()
+        .min_width(0.0);
     let mut children = vec![
         view::icon(
             Key::indexed("cuprita-bt-device-icon", id),
@@ -204,46 +130,32 @@ fn device_row(state: &State, device: &BluetoothDevice, cx: &ViewCx<'_>) -> View 
 /// The card with the adapter's switch and the search.
 fn adapter_section(state: &State, cx: &ViewCx<'_>) -> View {
     let powered = state.powered();
-    let switch = plain_row(
+    let toggle = icon_toggle(
+        power_key(),
+        ToggleGlyph::Bluetooth,
+        Label::new(if powered {
+            copy::labels::BLUETOOTH_OFF
+        } else {
+            copy::labels::BLUETOOTH_ON
+        }),
+        powered,
+        true,
+        cx,
+    );
+    let switch = control_row(
         Key::named("cuprita-bt-power-row"),
         false,
-        vec![
-            view::text(
-                Key::named("cuprita-bt-power-title"),
-                copy::BLUETOOTH,
-                title_style(cx),
-            )
-            .grow(),
-            icon_toggle(
-                power_key(),
-                ToggleGlyph::Bluetooth,
-                Label::new(if powered {
-                    copy::labels::BLUETOOTH_OFF
-                } else {
-                    copy::labels::BLUETOOTH_ON
-                }),
-                powered,
-                true,
-                cx,
-            ),
-        ],
+        copy::BLUETOOTH,
+        None,
+        vec![toggle],
         cx,
     );
     let searching = powered && state.discovering();
-    let mut search_children = vec![view::text(
-        Key::named("cuprita-bt-search-title"),
-        if searching {
-            copy::SEARCHING
-        } else {
-            copy::NEARBY_DEVICES
-        },
-        title_style(cx),
-    )
-    .grow()];
+    let mut controls = Vec::new();
     if searching {
-        search_children.push(spinner(Key::named("cuprita-bt-search-spinner"), cx).fades_in());
+        controls.push(spinner(Key::named("cuprita-bt-search-spinner"), cx).fades_in());
     }
-    search_children.push(button(
+    controls.push(button(
         search_key(),
         if searching {
             copy::STOP_SEARCH
@@ -254,13 +166,19 @@ fn adapter_section(state: &State, cx: &ViewCx<'_>) -> View {
         powered,
         cx,
     ));
-    let search = plain_row(
+    let search = control_row(
         Key::named("cuprita-bt-search-row"),
         true,
-        search_children,
+        if searching {
+            copy::SEARCHING
+        } else {
+            copy::NEARBY_DEVICES
+        },
+        None,
+        controls,
         cx,
     );
-    section(0, copy::BLUETOOTH, vec![switch, search], cx)
+    bt_section(0, copy::BLUETOOTH, vec![switch, search], cx)
 }
 
 /// The card with a row per device.
@@ -283,47 +201,20 @@ fn devices_section(state: &State, cx: &ViewCx<'_>) -> View {
     } else {
         devices.iter().map(|d| device_row(state, d, cx)).collect()
     };
-    section(1, copy::DEVICES, rows, cx)
-}
-
-/// The page when the service cannot be reached: what it is, and a button to
-/// try again.
-fn error_page(error: &BluetoothError, cx: &ViewCx<'_>) -> Vec<View> {
-    let (title, detail) = copy::bluetooth_failure(error);
-    let text = view::col(Key::named("cuprita-bt-error-text"))
-        .child(view::text(
-            Key::named("cuprita-bt-error-title"),
-            &title,
-            title_style(cx),
-        ))
-        .child(view::text(
-            Key::named("cuprita-bt-error-detail"),
-            &detail,
-            text_style(cx.theme.type_scale.row_secondary, Role::TextLo, false),
-        ))
-        .grow();
-    let mut line = view::row(Key::named("cuprita-bt-error"))
-        .gap(spacing::MD)
-        .padding_xy(spacing::SM, 0.0)
-        .children(vec![
-            view::icon(
-                Key::named("cuprita-bt-error-icon"),
-                "circle-alert",
-                icon::MD,
-            )
-            .tint(Role::Danger),
-            text,
-            button(retry_key(), copy::RETRY, ButtonKind::Normal, true, cx),
-        ]);
-    line.style.align_items = AlignItems::CENTER;
-    line.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    vec![section(0, copy::BLUETOOTH, vec![line], cx)]
+    bt_section(1, copy::DEVICES, rows, cx)
 }
 
 /// The whole page for `state`.
 pub fn page(state: &State, cx: &ViewCx<'_>) -> View {
     let sections = if let Some(error) = state.error() {
-        error_page(error, cx)
+        let (title, detail) = copy::bluetooth_failure(error);
+        vec![failure_card(
+            &title,
+            &detail,
+            copy::BLUETOOTH,
+            (retry_key(), copy::RETRY),
+            cx,
+        )]
     } else {
         vec![adapter_section(state, cx), devices_section(state, cx)]
     };

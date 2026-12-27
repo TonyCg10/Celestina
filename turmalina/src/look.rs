@@ -3,7 +3,7 @@
 
 use celestina_app::ViewCx;
 use celestina_paint::{Color, Rect, Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, icon, opacity, spacing};
+use celestina_tokens::generated::{border, icon, opacity};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 use turmalina_core::{Connection, Device, Kind, Rgb};
@@ -87,7 +87,12 @@ pub fn kind_glyph(kind: Kind) -> &'static str {
     }
 }
 
-pub use celestina_app::nav::ellipsize;
+/// The rows of a plate, one under another.
+pub fn column(name: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
+    view::col(Key::named(name))
+        .gap(cx.theme.spacing.xs)
+        .children(rows)
+}
 
 /// A row of a plate that only shows: a title (with its detail under it) and
 /// what stands at its end. Not focusable; `controls::row` is for what acts.
@@ -113,28 +118,35 @@ pub fn icon_row(
     cx: &ViewCx<'_>,
 ) -> View {
     let scale = &cx.theme.type_scale;
+    let space = cx.theme.spacing;
     let mut column = view::col(Key::indexed(&format!("{prefix}-col"), index))
         .grow()
-        .child(text(
-            Key::indexed(&format!("{prefix}-title"), index),
-            title,
-            scale.body,
-            Weight::Regular,
-            Role::TextHi,
-        ));
+        .child(
+            text(
+                Key::indexed(&format!("{prefix}-title"), index),
+                title,
+                scale.body,
+                Weight::Regular,
+                Role::TextHi,
+            )
+            .elide(),
+        );
     if !detail.is_empty() {
-        column = column.child(text(
-            Key::indexed(&format!("{prefix}-detail"), index),
-            detail,
-            scale.row_secondary,
-            Weight::Regular,
-            Role::TextLo,
-        ));
+        column = column.child(
+            text(
+                Key::indexed(&format!("{prefix}-detail"), index),
+                detail,
+                scale.row_secondary,
+                Weight::Regular,
+                Role::TextLo,
+            )
+            .wrap(),
+        );
     }
     column.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     let mut row = view::row(Key::indexed(&format!("{prefix}-row"), index))
-        .padding_xy(spacing::SM, spacing::XS)
-        .gap(spacing::MD);
+        .padding_xy(space.sm, space.xs)
+        .gap(space.md);
     if let Some(glyph) = glyph {
         row = row.child(
             view::icon(
@@ -147,7 +159,7 @@ pub fn icon_row(
     }
     row = row.child(column);
     row.style.align_items = AlignItems::CENTER;
-    row.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
+    row.style.min_size.height = LengthPercentageAuto::length(cx.theme.metrics.window_row);
     match end {
         Some(end) => row.child(end),
         None => row,
@@ -173,7 +185,7 @@ pub fn pill(key: Key, words: &str, cx: &ViewCx<'_>) -> View {
             .height(PILL_HEIGHT)
             .radius(PILL_HEIGHT / 2.0)
             .fill(Role::ControlFill)
-            .padding_xy(spacing::SM, 0.0)
+            .padding_xy(cx.theme.spacing.sm, 0.0)
             .child(text(
                 Key::named("turmalina-pill-text"),
                 words,

@@ -382,17 +382,33 @@ impl Windows {
         })
     }
 
-    /// The password dialog over window `id`.
+    /// The password or unsaved dialog over window `id`.
     pub fn modal(&self, id: WindowId, cx: &ViewCx<'_>) -> Option<View> {
         let window = self.open.get(&id)?;
-        let ask = window.password.as_ref()?;
-        Some(ask.view(&window.name(), cx))
+        if let Some(ask) = window.password.as_ref() {
+            return Some(ask.view(&window.name(), cx));
+        }
+        edit::question_view(window.doc.as_ref()?, &window.name(), cx)
     }
 
-    /// Escape or the scrim over window `id`'s dialog: the window goes.
+    /// Whether some window asks about unsaved changes.
+    pub fn asking_unsaved(&self) -> bool {
+        self.open
+            .values()
+            .filter_map(|window| window.doc.as_ref())
+            .any(|doc| doc.edit.asking.is_some())
+    }
+
+    /// Escape or the scrim over window `id`'s dialog: the password window
+    /// goes; the unsaved question is taken back.
     pub fn dismissed(&mut self, id: WindowId, recents: &mut Recents, desk: &mut dyn Desk) {
-        if self.open.get(&id).is_some_and(|w| w.password.is_some()) {
+        let Some(window) = self.open.get_mut(&id) else {
+            return;
+        };
+        if window.password.is_some() {
             self.close(id, recents, desk);
+        } else if window.doc.as_mut().is_some_and(edit::dismiss) {
+            desk.redraw();
         }
     }
 

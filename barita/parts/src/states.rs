@@ -7,7 +7,6 @@ use celestina_app::{
     View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key};
 use taffy::{AlignItems, LengthPercentage};
 
@@ -15,7 +14,7 @@ use crate::{
     copy,
     message::Section,
     source::Env,
-    widgets::{blank, hint, line, page_area, plate, style, Line, Tone},
+    widgets::{blank, line, note, page_area, plate, style, Line, Tone},
 };
 
 /// The key of «Copiar orden» on the stopped and the switched-off boards.
@@ -52,8 +51,7 @@ fn command_parts(link: Link, cx: &ViewCx<'_>) -> Vec<View> {
 
 /// What stands where the page would: `None` when Calisto and the area are there to be read.
 pub fn board(env: &Env, section: Section, cx: &ViewCx<'_>) -> Option<View> {
-    let area_size = page_area(cx.size);
-    let theme = cx.theme;
+    let area_size = page_area(cx);
     match env.source.link() {
         Link::Absent => Some(blank(
             "barita-state-absent",
@@ -62,7 +60,7 @@ pub fn board(env: &Env, section: Section, cx: &ViewCx<'_>) -> Option<View> {
             copy::states::ABSENT_TEXT,
             Vec::new(),
             area_size,
-            theme,
+            cx,
         )),
         Link::Stopped => Some(blank(
             "barita-state-stopped",
@@ -71,7 +69,7 @@ pub fn board(env: &Env, section: Section, cx: &ViewCx<'_>) -> Option<View> {
             copy::states::STOPPED_TEXT,
             command_parts(Link::Stopped, cx),
             area_size,
-            theme,
+            cx,
         )),
         Link::Disabled => Some(blank(
             "barita-state-disabled",
@@ -80,7 +78,7 @@ pub fn board(env: &Env, section: Section, cx: &ViewCx<'_>) -> Option<View> {
             copy::states::DISABLED_TEXT,
             command_parts(Link::Disabled, cx),
             area_size,
-            theme,
+            cx,
         )),
         Link::Incompatible => Some(blank(
             "barita-state-newer",
@@ -89,7 +87,7 @@ pub fn board(env: &Env, section: Section, cx: &ViewCx<'_>) -> Option<View> {
             copy::states::NEWER_TEXT,
             Vec::new(),
             area_size,
-            theme,
+            cx,
         )),
         Link::ReadOnly | Link::Ready => {
             area_board(env, section.area(), section.title(), area_size, cx)
@@ -117,7 +115,7 @@ pub fn area_board(
             copy::states::AREA_OFF_TEXT,
             Vec::new(),
             size,
-            cx.theme,
+            cx,
         )),
         _ => {
             // Antivirus shows what Calisto said of its areas; the other pages keep their one line.
@@ -143,58 +141,65 @@ pub fn code_line(prefix: &'static str, text: &str, cx: &ViewCx<'_>) -> View {
             style(theme.type_scale.body, Weight::Regular, true, Role::TextHi),
         ));
     row.style.align_items = AlignItems::CENTER;
-    row.style.padding.left = LengthPercentage::length(spacing::MD);
-    row.style.padding.right = LengthPercentage::length(spacing::MD);
-    row.style.padding.top = LengthPercentage::length(spacing::SM);
-    row.style.padding.bottom = LengthPercentage::length(spacing::SM);
+    row.style.padding.left = LengthPercentage::length(cx.theme.spacing.md);
+    row.style.padding.right = LengthPercentage::length(cx.theme.spacing.md);
+    row.style.padding.top = LengthPercentage::length(cx.theme.spacing.sm);
+    row.style.padding.bottom = LengthPercentage::length(cx.theme.spacing.sm);
     row
 }
 
+/// The height of a loading page's bar.
+const SKELETON_BAR: f32 = 10.0;
 /// The widths of the five grey bars of a loading page, as a share of the row.
 const SKELETON: [f32; 5] = [0.62, 0.48, 0.70, 0.40, 0.56];
 
 pub fn loading(area: (f32, f32), cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let width = crate::widgets::column_width(area.0);
-    let inner = width - 2.0 * spacing::CARD_INSET;
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let rows: Vec<View> = SKELETON
         .iter()
         .enumerate()
         .map(|(index, share)| {
             let bar = |n: u64, part: f32, opacity: f32| {
                 view::col(Key::indexed("barita-state-skeleton", index as u64 * 4 + n))
-                    .size((inner - 2.0 * spacing::MD) * share * part, 10.0)
-                    .radius(5.0)
+                    .size(
+                        (inner - 2.0 * cx.theme.spacing.md) * share * part,
+                        SKELETON_BAR,
+                    )
+                    .radius(SKELETON_BAR / 2.0)
                     .fill(Role::ControlFill)
                     .opacity(opacity)
             };
             let mut row = view::col(Key::indexed("barita-state-skeleton-row", index as u64))
                 .width(inner)
-                .height(crate::widgets::TALL_ROW)
-                .gap(spacing::SM)
+                .height(theme.metrics.large_row)
+                .gap(cx.theme.spacing.sm)
                 .child(bar(1, 1.0, 1.0))
                 .child(bar(2, 0.5, 0.6));
             row.style.justify_content = taffy::JustifyContent::CENTER;
-            row.style.padding.left = LengthPercentage::length(spacing::MD);
+            row.style.padding.left = LengthPercentage::length(cx.theme.spacing.md);
             row
         })
         .collect();
     view::col(Key::named("barita-state-loading"))
         .size(area.0, area.1)
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(plate(
             Key::named("barita-state-loading-card"),
             rows,
             width,
             cx,
         ))
-        .child(hint(
-            Key::named("barita-state-loading-hint"),
-            "loader-circle",
-            copy::states::LOADING,
-            width,
-            theme,
-        ))
+        .child(
+            note(
+                Key::named("barita-state-loading-hint"),
+                "loader-circle",
+                copy::states::LOADING,
+                cx,
+            )
+            .width(width),
+        )
 }
 
 fn unavailable(title: &str, reason: String, area: (f32, f32), cx: &ViewCx<'_>) -> View {
@@ -210,27 +215,28 @@ fn unavailable(title: &str, reason: String, area: (f32, f32), cx: &ViewCx<'_>) -
             title: copy::states::unreadable(title),
             sub: Some(reason),
             trailing: Vec::new(),
-            trail: 0.0,
             interactive: false,
             selected: false,
         },
-        width - 2.0 * spacing::CARD_INSET,
-        theme,
-    );
+        cx,
+    )
+    .width(width - 2.0 * theme.metrics.plate_padding);
     view::col(Key::named("barita-state-unavailable-page"))
         .size(area.0, area.1)
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(plate(
             Key::named("barita-state-unavailable-card"),
             vec![row],
             width,
             cx,
         ))
-        .child(hint(
-            Key::named("barita-state-unavailable-hint"),
-            "info",
-            copy::states::OTHER_AREAS,
-            width,
-            theme,
-        ))
+        .child(
+            note(
+                Key::named("barita-state-unavailable-hint"),
+                "info",
+                copy::states::OTHER_AREAS,
+                cx,
+            )
+            .width(width),
+        )
 }

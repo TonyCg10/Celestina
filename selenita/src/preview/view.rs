@@ -10,7 +10,7 @@ use celestina_app::{
     controls::{icon_button, Label, ThumbState},
     Glide, View, ViewCx,
 };
-use celestina_paint::{Rect, Role, TextStyle, Weight};
+use celestina_paint::{Rect, Role, TextStyle, Theme, Weight};
 use celestina_tokens::generated::{icon, motion, radius, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, SWAP_BLUR};
 use selenita_core::poster::clock_text;
@@ -22,7 +22,7 @@ use crate::copy;
 
 /// The frame's inset from the layer's edge: `spacing.sm`, so the frame's
 /// `radius.md` is concentric with the layer's `radius.lg`.
-const INSET: f32 = spacing::SM;
+const INSET: f32 = spacing::SM; // style: allow fixed layer geometry
 /// The thickness of the five seconds' line. Token candidate: the approved
 /// preview's 2 px.
 const LINE_HEIGHT: f32 = 2.0;
@@ -94,7 +94,7 @@ fn frame(preview: &Preview, cx: &ViewCx<'_>, (w, h): (f32, f32)) -> View {
         }
         ThumbState::Loading => {}
     }
-    card = card.child(overlay(preview, (w, h)));
+    card = card.child(overlay(preview, cx.theme, (w, h)));
     if let Some(left) = preview.hold_left() {
         card = card.child(countdown(left, w, cx.reduced_motion));
     }
@@ -131,33 +131,34 @@ fn countdown(left: f32, width: f32, reduced: bool) -> View {
 }
 
 /// The pill of a recording and the error line, at the frame's foot.
-fn overlay(preview: &Preview, (w, h): (f32, f32)) -> View {
+fn overlay(preview: &Preview, theme: &Theme, (w, h): (f32, f32)) -> View {
+    let gaps = &theme.spacing;
     let mut foot = view::col(Key::named("selenita-preview-foot"))
         .size(w, h)
-        .padding(spacing::SM)
-        .gap(spacing::XS)
+        .padding(gaps.sm)
+        .gap(gaps.xs)
         .absolute(0.0, 0.0);
     foot.style.flex_direction = FlexDirection::Column;
     foot.style.justify_content = JustifyContent::FLEX_END;
     foot.style.align_items = AlignItems::FLEX_START;
     if let Some(published) = preview.published() {
         if published.kind == EntryKind::Recording {
-            foot = foot.child(length_pill(published.length.map(clock_text)));
+            foot = foot.child(length_pill(published.length.map(clock_text), theme));
         }
     }
     if let Some(message) = preview.error() {
-        foot = foot.child(error_line(message, w - 2.0 * spacing::SM));
+        foot = foot.child(error_line(message, w - 2.0 * gaps.sm, theme));
     }
     foot
 }
 
 /// The film glyph and the length over a picture.
-fn length_pill(length: Option<String>) -> View {
+fn length_pill(length: Option<String>, theme: &Theme) -> View {
     let mut pill = view::row(Key::named("selenita-preview-pill"))
         .fill(Role::MediaScrim)
         .radius(radius::PILL)
-        .padding_xy(spacing::SM, spacing::XS)
-        .gap(spacing::XS)
+        .padding_xy(theme.spacing.sm, theme.spacing.xs)
+        .gap(theme.spacing.xs)
         .child(
             view::icon(Key::named("selenita-preview-film"), FILM_ICON, icon::SM).tint(Role::TextHi),
         );
@@ -166,19 +167,19 @@ fn length_pill(length: Option<String>) -> View {
         pill = pill.child(view::text(
             Key::named("selenita-preview-length"),
             &length,
-            caption(Role::TextHi, true),
+            caption(theme, Role::TextHi, true),
         ));
     }
     pill
 }
 
 /// Why Fluorita did not open, over the picture's foot.
-fn error_line(message: &str, width: f32) -> View {
+fn error_line(message: &str, width: f32, theme: &Theme) -> View {
     let mut line = view::row(Key::named("selenita-preview-error"))
         .fill(Role::MediaScrim)
-        .radius(radius::SM)
-        .padding_xy(spacing::SM, spacing::XS)
-        .gap(spacing::SM)
+        .radius(theme.metrics.radius.sm)
+        .padding_xy(theme.spacing.sm, theme.spacing.xs)
+        .gap(theme.spacing.sm)
         .child(
             view::icon(
                 Key::named("selenita-preview-error-icon"),
@@ -191,9 +192,10 @@ fn error_line(message: &str, width: f32) -> View {
             view::text(
                 Key::named("selenita-preview-error-text"),
                 message,
-                caption(Role::Danger, false),
+                caption(theme, Role::Danger, false),
             )
-            .max_width(width - 2.0 * spacing::SM - icon::SM - spacing::SM),
+            .wrap_lines(2)
+            .max_width(width - 3.0 * theme.spacing.sm - icon::SM),
         );
     line.style.align_items = AlignItems::CENTER;
     line
@@ -217,15 +219,15 @@ fn close_button(preview: &Preview, cx: &ViewCx<'_>, frame_w: f32) -> View {
         cx,
     )
     .absolute(
-        frame_w - spacing::SM - celestina_tokens::generated::control::ICON_BUTTON_SIZE,
-        spacing::SM,
+        frame_w - cx.theme.spacing.sm - celestina_tokens::generated::control::ICON_BUTTON_SIZE,
+        cx.theme.spacing.sm,
     )
     .opacity(shown)
 }
 
-fn caption(role: Role, tabular: bool) -> TextStyle {
+fn caption(theme: &Theme, role: Role, tabular: bool) -> TextStyle {
     TextStyle {
-        size: celestina_tokens::generated::type_scale::CAPTION,
+        size: theme.type_scale.caption,
         weight: Weight::Regular,
         tabular,
         role,

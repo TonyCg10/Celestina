@@ -1,6 +1,7 @@
 //! The usage list's tests: rows, share bars, marks and the empty text on the bench.
 
 use celestina_paint::{IconKey, Role};
+use celestina_ui::TextFit::{self, End, Middle};
 use celestina_ui::{DrawPart, DrawShape, Key, UiEvent, View, ViewKind};
 
 use super::*;
@@ -49,17 +50,27 @@ fn text_of(view: &View) -> &str {
     }
 }
 
+fn fill_of(b: &Bench<Stage>, name: &str) -> Option<Role> {
+    match &b.view_of(Key::named(name)).expect("row").kind {
+        ViewKind::Box { fill, .. } => *fill,
+        other => panic!("not a box: {other:?}"),
+    }
+}
+
+fn width_of(part: &DrawPart) -> f32 {
+    match &part.shape {
+        DrawShape::Fill { rect, .. } => rect.w,
+        other => panic!("not a fill: {other:?}"),
+    }
+}
+
 #[test]
 fn a_row_draws_the_share_bar_in_its_tone() {
     let b = bench(vec![row("movies", 0.5, Tone::Violet)]);
     let parts = draw(&b, "movies", "bar");
     let (track, fill) = (&parts[0], &parts[1]);
     assert_eq!(fill.ink.role, Role::GlyphAccentViolet);
-    let wide = |p: &DrawPart| match &p.shape {
-        DrawShape::Fill { rect, .. } => rect.w,
-        other => panic!("not a fill: {other:?}"),
-    };
-    assert_eq!(wide(fill), wide(track) / 2.0);
+    assert_eq!(width_of(fill), width_of(track) / 2.0);
 }
 
 #[test]
@@ -86,12 +97,8 @@ fn a_marked_row_shows_the_mark() {
     };
     assert_eq!(icon_of("a"), IconKey::Semantic("check"));
     assert_eq!(icon_of("b"), IconKey::Semantic("folder"));
-    let fill = |name: &str| match &b.view_of(Key::named(name)).expect("row").kind {
-        ViewKind::Box { fill, .. } => *fill,
-        other => panic!("not a box: {other:?}"),
-    };
-    assert_eq!(fill("a"), Some(Role::SurfaceSelected));
-    assert_eq!(fill("b"), None);
+    assert_eq!(fill_of(&b, "a"), Some(Role::SelectedWash));
+    assert_eq!(fill_of(&b, "b"), None);
 }
 
 #[test]
@@ -120,12 +127,8 @@ fn the_cursor_row_sits_on_the_selected_fill_and_a_click_reports_the_row() {
     let mut b = Bench::new(Stage::new(move |cx| {
         usage_list(list_key(), &state, &rows, SIZE, "", cx)
     }));
-    let fill = |name: &str| match &b.view_of(Key::named(name)).expect("row").kind {
-        ViewKind::Box { fill, .. } => *fill,
-        other => panic!("not a box: {other:?}"),
-    };
-    assert_eq!(fill("b"), Some(Role::SurfaceSelected));
-    assert_eq!(fill("a"), None);
+    assert_eq!(fill_of(&b, "b"), Some(Role::SelectedWash));
+    assert_eq!(fill_of(&b, "a"), None);
     b.click(Key::named("a"));
     assert!(b.events().contains(&UiEvent::Click(Key::named("a"))));
 }
@@ -137,18 +140,29 @@ fn a_share_that_is_not_a_number_or_beyond_the_range_is_clamped_and_a_sliver_read
         row("big", 3.0, Tone::Blue),
         row("sliver", 0.001, Tone::Blue),
     ]);
-    let fill_w = |name: &str| match &draw(&b, name, "bar")[1].shape {
-        DrawShape::Fill { rect, .. } => rect.w,
-        other => panic!("not a fill: {other:?}"),
-    };
-    let track_w = match &draw(&b, "big", "bar")[0].shape {
-        DrawShape::Fill { rect, .. } => rect.w,
-        other => panic!("not a fill: {other:?}"),
-    };
+    let fill_w = |name: &str| width_of(&draw(&b, name, "bar")[1]);
     assert_eq!(fill_w("nan"), 0.0);
-    assert_eq!(fill_w("big"), track_w);
+    assert_eq!(fill_w("big"), width_of(&draw(&b, "big", "bar")[0]));
     let under = b
         .view_of(part(Key::named("sliver"), "detail"))
         .expect("detail");
     assert_eq!(text_of(under), "<1 %");
+}
+
+#[test]
+fn long_texts_stay_whole_and_are_cut_at_the_laid_out_width() {
+    let name = "a-very-long-file-name-that-cannot-possibly-fit-the-row.tar.gz";
+    let b = bench(vec![row(name, 0.5, Tone::Blue)]);
+    let fits: [(_, TextFit); 3] = [("name", Middle), ("size", End), ("detail", End)];
+    for (part_name, want) in fits {
+        let key = part(Key::named(name), part_name);
+        let (rect, plate) = (b.rect(key), b.rect(Key::named(name)));
+        assert!(rect.w > 0.0 && rect.x + rect.w <= plate.x + plate.w);
+        let kind = &b.view_of(key).expect("text").kind;
+        assert!(
+            matches!(kind, ViewKind::Text { fit, text, .. } if *fit == want
+                && (part_name != "name" || text == name)),
+            "{part_name}"
+        );
+    }
 }

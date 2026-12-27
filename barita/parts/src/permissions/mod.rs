@@ -14,6 +14,8 @@ mod profile_page;
 mod screencast;
 mod vocabulary;
 
+pub use list::search_key;
+
 #[cfg(test)]
 mod profile_appimage_tests;
 #[cfg(test)]
@@ -36,14 +38,13 @@ use celestina_app::{
     nav::{self, NavMode},
     wheel_key, AppCx, Notice, NoticeAction, NoticeKind, TickCx, UiEvent, View, ViewCx,
 };
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key};
 
 use crate::{
     copy, copy_profiles,
     message::{Message, Section},
     source::{Acted, Env},
-    widgets::{blank, column_width, hint, note_height, page_area, tilde, visible, Scroller},
+    widgets::{blank, column_width, note, page_area, tilde, visible, Scroller},
 };
 
 pub use dialogs::Dialog;
@@ -277,6 +278,11 @@ fn edited_by_hand(change: Option<&Change>, result: &ActionResult) -> Option<Stri
 }
 
 impl Permissions {
+    /// Forgets the word of the page's search.
+    pub fn clear_search(&mut self) {
+        self.query.clear();
+    }
+
     pub fn new() -> Permissions {
         Permissions::default()
     }
@@ -737,12 +743,12 @@ impl Permissions {
 
     /// The page's content, in the room beside the side list.
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let entries = list::entries(env, &self.query);
         let current = self.current(env);
         let root = view::row(Key::named("barita-permissions-page"))
             .size(width, height)
-            .gap(spacing::SM);
+            .gap(cx.theme.spacing.sm);
         if nav::mode(cx.size.0) == NavMode::Rail {
             return match self.pane {
                 Pane::Editor => {
@@ -759,7 +765,7 @@ impl Permissions {
             };
         }
         let list_width = list::WIDTH.min(width / 2.0);
-        let editor_width = column_width(width - list_width - spacing::SM);
+        let editor_width = column_width(width - list_width - cx.theme.spacing.sm);
         root.child(self.list_pane(env, &entries, current.as_ref(), list_width, height, cx))
             .child(self.editor_pane(env, current.as_ref(), editor_width, height, false, cx))
     }
@@ -773,9 +779,8 @@ impl Permissions {
         height: f32,
         cx: &ViewCx<'_>,
     ) -> View {
-        let field_height = celestina_tokens::generated::control::FIELD_HEIGHT;
-        let viewport = (height - field_height - spacing::SM).max(0.0);
-        let (rows, total) = list::view_rows(
+        let viewport = (height - cx.theme.metrics.field - cx.theme.spacing.sm).max(0.0);
+        let rows = list::view_rows(
             entries,
             selected,
             &list::isolation(env),
@@ -785,31 +790,24 @@ impl Permissions {
         );
         let mut content = view::col(Key::named("barita-perm-list-content"))
             .width(width)
-            .gap(spacing::SM);
+            .gap(cx.theme.spacing.sm);
         if entries.is_empty() {
-            content = content.child(hint(
-                Key::named("barita-perm-no-match"),
-                "search",
-                copy::permissions::NO_MATCH,
-                width,
-                cx.theme,
-            ));
+            content = content.child(
+                note(
+                    Key::named("barita-perm-no-match"),
+                    "search",
+                    copy::permissions::NO_MATCH,
+                    cx,
+                )
+                .width(width),
+            );
         }
-        let total = total
-            + if entries.is_empty() {
-                note_height(copy::permissions::NO_MATCH, width, cx.theme)
-            } else {
-                0.0
-            };
         let content = content.children(rows);
         view::col(Key::named("barita-perm-left"))
             .width(width)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(list::search(width, cx))
-            .child(
-                self.list_scroll
-                    .view(list::list_key(), content, total, viewport),
-            )
+            .child(self.list_scroll.view(list::list_key(), content, viewport))
     }
 
     fn editor_pane(
@@ -821,7 +819,6 @@ impl Permissions {
         narrow: bool,
         cx: &ViewCx<'_>,
     ) -> View {
-        let theme = cx.theme;
         let removed = || match (target, &self.iso.removed) {
             (Some(Target::Profile(key)), Some((gone, name))) if key == gone => {
                 Some(Page::Removed(name.clone()))
@@ -836,7 +833,7 @@ impl Permissions {
                 copy::permissions::PICK_TEXT,
                 Vec::new(),
                 (width, height),
-                theme,
+                cx,
             );
         };
         let link = env.source.link();
@@ -850,8 +847,8 @@ impl Permissions {
                 cx,
             )
         });
-        let viewport = (height - editor::HEAD - spacing::SM).max(0.0);
-        let (head, body, mut total) = match &page {
+        let viewport = (height - editor::HEAD - cx.theme.spacing.sm).max(0.0);
+        let (head, body) = match &page {
             Page::Editor {
                 target,
                 item,
@@ -861,7 +858,7 @@ impl Permissions {
                 let global = *target == Target::Global;
                 let refs: Vec<&PermissionItem> = portal.iter().collect();
                 let blocks = editor::blocks(item, &refs, global);
-                let (views, total) = editor::blocks_view(&blocks, enabled, width, cx);
+                let views = editor::blocks_view(&blocks, enabled, width, cx);
                 let head = editor::header(
                     target,
                     name,
@@ -871,7 +868,7 @@ impl Permissions {
                     width,
                     cx,
                 );
-                (head, views, total)
+                (head, views)
             }
             Page::Leftover {
                 app,
@@ -880,7 +877,7 @@ impl Permissions {
                 portal,
             } => {
                 let refs: Vec<&PermissionItem> = portal.iter().collect();
-                let (views, total) = leftover::body(app, item.as_ref(), &refs, enabled, width, cx);
+                let views = leftover::body(app, item.as_ref(), &refs, enabled, width, cx);
                 let head = editor::header(
                     &Target::App(app.clone()),
                     name,
@@ -890,11 +887,11 @@ impl Permissions {
                     width,
                     cx,
                 );
-                (head, views, total)
+                (head, views)
             }
             Page::Screencast { sessions } => {
                 let refs: Vec<&PermissionItem> = sessions.iter().collect();
-                let (views, total) = screencast::body(&refs, enabled, width, cx);
+                let views = screencast::body(&refs, enabled, width, cx);
                 let head = editor::header(
                     &Target::Screencast,
                     copy::permissions::SCREENCAST,
@@ -904,12 +901,12 @@ impl Permissions {
                     width,
                     cx,
                 );
-                (head, views, total)
+                (head, views)
             }
             Page::Profile(item) => {
                 let writable = self.can_isolate(env) && item.error.is_none();
                 let app = profile_appimage::of(env, &item.key);
-                let pieces = profile::body(
+                let views = profile::body(
                     item,
                     app.as_ref(),
                     env,
@@ -917,11 +914,9 @@ impl Permissions {
                     (&self.iso.shelf, width),
                     cx,
                 );
-                let total = pieces.iter().map(|(_, h)| h + spacing::SM).sum();
-                let views = pieces.into_iter().map(|(view, _)| view).collect();
                 let head =
                     profile::header(item, app.as_ref(), back, self.can_isolate(env), width, cx);
-                (head, views, total)
+                (head, views)
             }
             Page::Removed(name) => {
                 return blank(
@@ -931,32 +926,31 @@ impl Permissions {
                     &copy_profiles::removed(&visible(name)),
                     back.into_iter().collect(),
                     (width, height),
-                    theme,
+                    cx,
                 );
             }
         };
         let mut content = view::col(Key::named("barita-perm-editor-content"))
             .width(width)
-            .gap(spacing::SM);
+            .gap(cx.theme.spacing.sm);
         if link == Link::ReadOnly {
-            content = content.child(hint(
-                Key::named("barita-perm-read-only"),
-                "info",
-                copy::permissions::READ_ONLY_LINE,
-                width,
-                theme,
-            ));
-            total += note_height(copy::permissions::READ_ONLY_LINE, width, theme) + spacing::SM;
+            content = content.child(
+                note(
+                    Key::named("barita-perm-read-only"),
+                    "info",
+                    copy::permissions::READ_ONLY_LINE,
+                    cx,
+                )
+                .width(width),
+            );
         }
         view::col(Key::named("barita-perm-editor"))
             .width(width)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(head)
-            .child(self.editor_scroll.view(
-                editor::editor_key(),
-                content.children(body),
-                total,
-                viewport,
-            ))
+            .child(
+                self.editor_scroll
+                    .view(editor::editor_key(), content.children(body), viewport),
+            )
     }
 }

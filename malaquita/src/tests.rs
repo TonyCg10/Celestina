@@ -180,8 +180,8 @@ fn navigation_between_pages() {
     assert!(app.dispatch(&UiEvent::Activate(nav_item(Section::History))));
     assert_eq!(app.section(), Section::History);
     // Ctrl+1 to Ctrl+5.
-    assert_eq!(window_options(None, false).shortcuts.len(), 5);
-    assert_eq!(shortcuts().len(), 5);
+    assert_eq!(window_options(None, false).shortcuts.len(), 6);
+    assert_eq!(shortcuts().len(), 6);
     assert!(app.shortcut_selects(1));
     assert_eq!(app.section(), Section::Explore);
     assert!(!app.shortcut_selects(1));
@@ -790,12 +790,8 @@ fn every_outcome_has_its_words_on_the_panel() {
         let shown = window_texts(&app, WIDE);
         let (title, line) = copy::panel::outcome(&outcome, "Actualizando Flatpak", false);
         assert_has(&shown, &title);
-        // The line is cut to the panel's room: its start shows.
-        let start: String = line.chars().take(16).collect();
-        assert!(
-            shown.iter().any(|t| t.starts_with(&start)),
-            "no {start:?} in {shown:#?}"
-        );
+        // The painter cuts it to the panel's room: the view holds it whole.
+        assert_has(&shown, &line);
     }
 }
 
@@ -938,7 +934,7 @@ fn close_with_running_operation_asks_first() {
     assert_eq!(app.dialog(), Some(&Dialog::Close));
     let shown = modal_texts(&app);
     assert_has(&shown, copy::dialog::CLOSE_TITLE);
-    assert_has(&shown, copy::dialog::KEEP_OPEN);
+    assert_has(&shown, celestina_app_pieces::copy::CANCEL);
     assert_eq!(
         Dialog::action(&UiEvent::Click(dialogs::confirm_key())),
         Some(dialogs::DialogAction::Confirm)
@@ -1314,4 +1310,177 @@ fn an_installed_flatpak_origin_shows_as_installed() {
     let other = Scripted::new();
     other.set_flatpak_installed("org.mozilla.firefox", "user");
     assert!(origins(&other).iter().all(|(_, installed)| !installed));
+}
+
+// ---- COH-1 F2: the shared pieces ------------------------------------------------------------
+
+use celestina_app::controls::testing::{
+    fit::{check_fit, dialog, FitFault},
+    rect_of,
+};
+
+const MIN_SIZE: (f32, f32) = (640.0, 420.0);
+
+const LONG: &str = "org.gnome.SomethingWithAVeryLongNameThatNoEstimateWouldKeepInOneRow";
+
+fn long_remove() -> Dialog {
+    Dialog::Remove(dialogs::RemoveConfirm {
+        name: "gtk3".to_owned(),
+        flatpak: false,
+        dependents: (0..20)
+            .map(|at| (format!("{LONG}{at}"), 90 << 20))
+            .collect(),
+        deps: vec![("libold".to_owned(), 5 << 20)],
+        freed: 120 << 20,
+        job: Job::remove("gtk3", "Repositorio extra", &["gtk3".to_owned()]).expect("a plain name"),
+    })
+}
+
+#[test]
+fn every_page_fits() {
+    let source = Arc::new(Scripted::new());
+    let mut windows: Vec<(String, Malaquita)> = Vec::new();
+    for section in Section::ALL {
+        let mut app = ready_with(Arc::clone(&source));
+        app.select(section);
+        windows.push((section.slug().to_owned(), app));
+    }
+    let mut search = ready_with(Arc::clone(&source));
+    search_for(&mut search, &source, "fire");
+    windows.push(("search".to_owned(), search));
+    for (name, id) in [
+        ("card", FIREFOX),
+        ("technical", "ripgrep"),
+        ("aur", AUR_PACKAGE),
+    ] {
+        let mut app = ready_with(Arc::clone(&source));
+        show_card(&mut app, &source, id);
+        windows.push((name.to_owned(), app));
+    }
+    let mut running = ready_with(Arc::clone(&source));
+    running.enqueue(pending_job("Actualizando Flatpak"));
+    windows.push(("panel".to_owned(), running));
+
+    for (name, app) in &windows {
+        let build = |theme: &Theme, size| themed(theme, size, |cx| app.view(cx));
+        assert_eq!(
+            check_fit(&build, MIN_SIZE),
+            Vec::<FitFault>::new(),
+            "{name}"
+        );
+    }
+
+    let mut maintenance = crate::maintenance::Maintenance::new(env_of(Arc::clone(&source)));
+    maintenance.read(source.maintenance());
+    let clean = maintenance.confirmation().expect("preselected rows");
+    for (name, shown) in [
+        ("remove", long_remove()),
+        ("clean", clean),
+        ("close", Dialog::Close),
+    ] {
+        let build =
+            |theme: &Theme, size| dialog(themed(theme, size, |cx| shown.view(cx)), size, theme);
+        assert_eq!(
+            check_fit(&build, MIN_SIZE),
+            Vec::<FitFault>::new(),
+            "{name}"
+        );
+    }
+}
+
+fn themed(
+    theme: &Theme,
+    size: (f32, f32),
+    build: impl FnOnce(&celestina_app::ViewCx<'_>) -> View,
+) -> View {
+    let tree = Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, Instant::now(), build)
+}
+
+#[test]
+fn no_estimated_widths() {
+    let mut app = ready();
+    app.apply(Message::Resolved(Ok(crate::app::Resolved::Plan(
+        match long_remove() {
+            Dialog::Remove(remove) => remove,
+            other => panic!("{other:?}"),
+        },
+    ))));
+    // The view holds every name whole; the painter cuts what does not fit.
+    assert_has(&modal_texts(&app), &format!("{LONG}0"));
+    let source = Arc::new(Scripted::new());
+    let mut page = crate::updates::Updates::new(env_of(Arc::clone(&source)));
+    let mut read = source.updates();
+    read.snapshot.packages[0].name = LONG.to_owned();
+    page.read(read);
+    assert_has(&page_texts(&page), LONG);
+}
+
+#[test]
+fn ctrl_f_opens_the_search_of_a_narrow_bar_and_leaving_closes_it() {
+    assert!(shortcuts().contains(&celestina_app_pieces::search_shortcut(6)));
+    let mut app = ready();
+    // Large text leaves the minimum window's bar room for the button only.
+    let theme = Theme::dark().scaled(2.0);
+    let button = celestina_app_pieces::search_button_key("malaquita");
+    let narrow = |app: &Malaquita| {
+        let tree = Tree::new(true, &theme);
+        let look = SurfaceLook {
+            theme: &theme,
+            size: MIN_SIZE,
+            text_scale: 2.0,
+            reduced_motion: true,
+        };
+        let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| app.view(cx));
+        laid_out(view, MIN_SIZE)
+    };
+    let tree = narrow(&app);
+    assert!(tree.node_by_key(button).is_some());
+    assert!(tree.node_by_key(crate::app::search_key()).is_none());
+    app.open_search();
+    assert!(narrow(&app).node_by_key(crate::app::search_key()).is_some());
+    app.select(Section::Installed);
+    assert!(!app.search_open());
+}
+
+#[test]
+fn a_right_click_offers_the_actions_of_an_installed_row() {
+    let source = Arc::new(Scripted::new());
+    let mut page = crate::installed::Installed::new(env_of(Arc::clone(&source)));
+    page.loaded(source.installed());
+    let items: Vec<String> = page.menu(0).into_iter().map(|item| item.label).collect();
+    assert_eq!(items, [copy::installed::OPEN_CARD, copy::dialog::REMOVE]);
+    let anchor = crate::installed::menu_key(0);
+    let opened_on = page.visible()[0].id.clone();
+    assert_eq!(page.open_menu(anchor).map(|items| items.len()), Some(2));
+    // The list moves with the menu open: another row lands on the anchor.
+    page.set_filters(
+        crate::installed::OriginFilter::All,
+        crate::installed::KindFilter::Explicit,
+        crate::installed::Sort::Name,
+    );
+    assert_ne!(page.visible()[0].id, opened_on);
+    assert!(page.menu_picked(anchor, 1));
+    assert!(matches!(
+        page.take_requests().as_slice(),
+        [crate::section::PageRequest::Remove(asked)] if asked.id == opened_on
+    ));
+    // The row itself takes the right click.
+    let view = surface_view((760.0, 520.0), |cx| page.view((760.0, 520.0), cx));
+    let tree = laid_out(view, (760.0, 520.0));
+    assert!(rect_of(&tree, crate::installed::menu_key(0)).h > 0.0);
+}
+
+#[test]
+fn updates_check_says_comprobar() {
+    let source = Arc::new(Scripted::new());
+    let mut page = crate::updates::Updates::new(env_of(Arc::clone(&source)));
+    page.read(source.updates());
+    assert_has(&page_texts(&page), copy::updates::CHECK_NOW);
 }

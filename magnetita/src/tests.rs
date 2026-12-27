@@ -33,7 +33,7 @@ use crate::{
 
 /// The toolkit's side list as this application builds it.
 mod nav {
-    pub use celestina_app::nav::{mode, plate_width, width, NavMode};
+    pub use celestina_app::nav::{mode, plate_width, NavMode};
     use celestina_paint::Theme;
     use celestina_ui::{Key, View};
 
@@ -63,6 +63,9 @@ struct Rec {
 }
 
 impl Cx for Rec {
+    fn open_menu_at_pointer(&mut self, anchor: Key, items: Vec<MenuItem>) {
+        self.menus.push((anchor, items));
+    }
     fn field_text(&self, id: FieldId) -> Option<String> {
         Some(self.fields.get(&id.0).cloned().unwrap_or_default())
     }
@@ -214,12 +217,12 @@ fn texts_of(view: &View) -> Vec<String> {
 }
 
 fn window(app: &Magnetita, width: f32) -> View {
-    let theme = Theme::dark();
     let page = Placeholder {
         section: app.section(),
     };
-    let page = surface_view((width, 800.0), |cx| page.view(cx));
-    app.frame(&theme, (width, 800.0), page, None, None)
+    surface_view((width, 800.0), |cx| {
+        app.frame(page.view(cx), None, None, cx)
+    })
 }
 
 fn reading(seq: u64, devices: Result<Vec<Device>, String>) -> Reading {
@@ -287,8 +290,10 @@ fn ctrl_1_to_4_select_sections() {
     assert_eq!(Section::from_shortcut(0), None);
     assert_eq!(Section::from_shortcut(5), None);
     let shortcuts = app::shortcuts();
-    assert_eq!(shortcuts.len(), 4);
-    for (index, shortcut) in shortcuts.iter().enumerate() {
+    assert_eq!(shortcuts.len(), 5);
+    let find = shortcuts.last().map(|s| (s.id, s.keysym, s.ctrl));
+    assert_eq!(find, Some((app::SEARCH_SHORTCUT, u32::from('f'), true)));
+    for (index, shortcut) in shortcuts.iter().take(4).enumerate() {
         assert!(shortcut.ctrl && !shortcut.alt && !shortcut.shift);
         assert_eq!(shortcut.keysym, 0x31 + u32::try_from(index).unwrap_or(0));
         assert_eq!(usize::from(shortcut.id), index + 1);
@@ -305,7 +310,7 @@ fn width_under_720_shows_the_rail() {
     let tree = laid_out(wide.clone(), (1000.0, 800.0));
     assert_eq!(
         rect_of(&tree, nav::root_key()).w,
-        nav::plate_width(NavMode::List)
+        nav::plate_width(&Theme::dark(), NavMode::List)
     );
     assert!(texts_of(&wide).contains(&"Ajustes".to_owned()));
 
@@ -313,7 +318,7 @@ fn width_under_720_shows_the_rail() {
     let tree = laid_out(narrow, (700.0, 800.0));
     assert_eq!(
         rect_of(&tree, nav::root_key()).w,
-        nav::plate_width(NavMode::Rail)
+        nav::plate_width(&Theme::dark(), NavMode::Rail)
     );
     assert!(texts_of(&nav::view(&Theme::dark(), 700.0, Section::Settings)).is_empty());
 }
@@ -324,9 +329,13 @@ fn the_page_fills_the_room_beside_the_list() {
     for width in [420.0, 700.0, 1000.0, 2560.0] {
         let tree = laid_out(window(&app, width), (width, 800.0));
         let main = rect_of(&tree, app::main_key());
-        let list = nav::width(nav::mode(width));
-        assert_eq!(main.x, list, "{width}");
-        assert_eq!(main.w, width - list, "{width}");
+        let theme = Theme::dark();
+        assert_eq!(
+            main.x,
+            celestina_app::page::content_start(&theme, width),
+            "{width}"
+        );
+        assert_eq!(main.w, app::content_width(&theme, width), "{width}");
     }
 }
 
@@ -380,7 +389,7 @@ fn nav_is_full_height() {
     for width in [1000.0, 700.0] {
         let tree = laid_out(window(&app, width), (width, 800.0));
         let list = rect_of(&tree, celestina_app::nav::root_key("magnetita"));
-        assert_eq!(list.y + list.h, 800.0 - 16.0, "{width}");
+        assert_eq!(list.y + list.h, 800.0 - 12.0, "{width}");
         assert_eq!(list.y, celestina_tokens::generated::spacing::TOP_BAR_HEIGHT);
     }
 }
@@ -1228,10 +1237,11 @@ fn unavailable_page_is_the_welcome_block() {
     rig.app.update(Message::Changed, &mut rig.cx);
     rig.pump();
     let tree = laid_out(rig.view(), (1000.0, 800.0));
-    assert!(tree.node_by_key(Key::named("magnetita-welcome")).is_some());
     assert!(tree
-        .node_by_key(Key::named("magnetita-welcome-title"))
+        .node_by_key(Key::named("magnetita-devices/state"))
         .is_some());
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&copy::devices::SERVICE_DOWN.to_owned()));
 }
 
 #[test]
@@ -1603,7 +1613,7 @@ fn a_contact_without_a_photo_shows_initials() {
 fn the_search_filters_every_tab_and_closes_with_escape() {
     use crate::messages::{keys, SEARCH};
     let mut rig = opened(Section::Messages);
-    assert!(rig.event(UiEvent::Click(keys::search())));
+    assert!(rig.app.find_shortcut(app::SEARCH_SHORTCUT, &mut rig.cx));
     assert!(has_key(&rig.view(), keys::search_field()));
     assert!(
         !scrolls(&rig.view(), keys::search_field()),
@@ -1624,9 +1634,9 @@ fn the_search_filters_every_tab_and_closes_with_escape() {
     rig.cx.fields.insert(SEARCH.0, "281".to_owned());
     rig.event(UiEvent::FieldChanged(SEARCH));
     assert!(texts_of(&rig.view()).contains(&"281 600".to_owned()));
-    // Escape closes the field and shows everything again.
+    // Escape empties the search and shows everything again.
     assert!(rig.event(UiEvent::Escape));
-    assert!(!has_key(&rig.view(), keys::search_field()));
+    assert_eq!(rig.cx.fields.get(&SEARCH.0).map(String::as_str), Some(""));
     assert!(!texts_of(&rig.view()).contains(&copy::messages::NO_MATCH.to_owned()));
 }
 
@@ -1637,6 +1647,9 @@ fn forget_calls_the_daemon_and_waits_for_the_snapshot() {
     assert!(has_key(&rig.view(), keys::forget(1)));
     let before = rig.fake.calls().len();
     rig.event(UiEvent::Click(keys::forget(0)));
+    rig.event(UiEvent::Click(celestina_app_pieces::confirm_key(
+        "magnetita-settings-ask",
+    )));
     assert_eq!(
         rig.asked(before + 1).last(),
         Some(&Action::Forget(fake::PHONE_ID.to_owned()))
@@ -1697,6 +1710,10 @@ fn a_command_needs_name_and_program() {
     // The remove button asks for the command by its id.
     let before = rig.fake.calls().len();
     rig.event(UiEvent::Click(keys::remove(0)));
+    assert_eq!(rig.fake.calls().len(), before, "nothing before the answer");
+    rig.event(UiEvent::Click(celestina_app_pieces::confirm_key(
+        "magnetita-settings-ask",
+    )));
     assert_eq!(
         rig.asked(before + 1).last(),
         Some(&Action::RemoveCommand(1))
@@ -2124,6 +2141,40 @@ fn wrapping() -> Vec<Key> {
 
 const MIN_WIDTH: f32 = 420.0;
 
+/// The texts that end in an ellipsis on purpose when the room is short:
+/// names, players, messages and log lines.
+fn elided() -> Vec<Key> {
+    let mut keys: Vec<Key> = [
+        "magnetita-media-line",
+        "magnetita-thread-name",
+        "magnetita-call-card-name",
+        "magnetita-heading-status",
+    ]
+    .into_iter()
+    .map(Key::named)
+    .collect();
+    for at in 0..40 {
+        keys.extend(
+            [
+                "magnetita-card-name",
+                "magnetita-activity-line",
+                "magnetita-conversation-name",
+                "magnetita-conversation-tag",
+                "magnetita-conversation-snippet",
+                "magnetita-call-name",
+                "magnetita-call-line",
+                "magnetita-paired-name",
+                "magnetita-paired-fingerprint",
+                "magnetita-command-line",
+            ]
+            .map(|key| Key::indexed(key, at)),
+        );
+    }
+    keys.push(Key::indexed("magnetita-media-player", 1));
+    keys.push(Key::indexed("magnetita-media-device", 1));
+    keys
+}
+
 /// The paragraphs that wrap on purpose: notes, empty states and the line
 /// that says why a call did not start.
 fn paragraphs() -> Vec<Key> {
@@ -2132,8 +2183,6 @@ fn paragraphs() -> Vec<Key> {
         "magnetita-paired-empty",
         "magnetita-commands-empty",
         "magnetita-commands-note",
-        "magnetita-messages-note",
-        "magnetita-calls-note",
         "magnetita-call-error",
     ]
     .into_iter()
@@ -2146,14 +2195,14 @@ fn dispositivos_cuts_no_text_at_the_minimum_width_and_at_940() {
     use celestina_app::controls::testing::assert_no_cut_labels;
     let mut rig = Rig::started();
     for width in [MIN_WIDTH, 940.0] {
-        assert_no_cut_labels(view_at(&rig, width), width, &[]);
+        assert_no_cut_labels(view_at(&rig, width), width, &elided());
     }
     // Without adb the wireless row shows.
     rig.fake.set_adb(false);
     rig.app.update(Message::Changed, &mut rig.cx);
     rig.pump();
     for width in [MIN_WIDTH, 940.0] {
-        assert_no_cut_labels(view_at(&rig, width), width, &[]);
+        assert_no_cut_labels(view_at(&rig, width), width, &elided());
     }
     // A long name, a long player and a long title shorten instead of cutting.
     let long = Device {
@@ -2164,7 +2213,7 @@ fn dispositivos_cuts_no_text_at_the_minimum_width_and_at_940() {
     };
     apply(&mut rig.app, reading(99, Ok(vec![long])));
     for width in [MIN_WIDTH, 940.0] {
-        assert_no_cut_labels(view_at(&rig, width), width, &[]);
+        assert_no_cut_labels(view_at(&rig, width), width, &elided());
     }
 }
 
@@ -2515,47 +2564,48 @@ fn every_page_cuts_no_text_at_the_minimum_width_and_at_940() {
     use crate::{calls::keys as call_keys, messages::keys as message_keys};
     use celestina_app::controls::{segment_key, testing::assert_no_cut_labels};
     let widths = [MIN_WIDTH, 940.0];
+    let allowed = [paragraphs(), elided()].concat();
     // Messages, in each of its tabs, with the search open and in a thread.
     let mut rig = opened(Section::Messages);
     for tab in 0..3 {
         rig.event(UiEvent::Click(segment_key(&message_keys::tabs(), tab)));
         for width in widths {
-            assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+            assert_no_cut_labels(view_at(&rig, width), width, &allowed);
         }
     }
-    rig.event(UiEvent::Click(message_keys::search()));
+    assert!(rig.app.find_shortcut(app::SEARCH_SHORTCUT, &mut rig.cx));
     for width in widths {
-        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+        assert_no_cut_labels(view_at(&rig, width), width, &allowed);
     }
-    rig.event(UiEvent::Click(message_keys::search()));
+    rig.event(UiEvent::Escape);
     rig.event(UiEvent::Click(segment_key(&message_keys::tabs(), 0)));
     rig.event(UiEvent::Click(message_keys::row(0)));
     rig.pump();
     for width in widths {
-        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+        assert_no_cut_labels(view_at(&rig, width), width, &allowed);
     }
     // Llamadas, with and without the card, and with a line of error.
     let mut rig = opened(Section::Calls);
     for width in widths {
-        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+        assert_no_cut_labels(view_at(&rig, width), width, &allowed);
     }
     type_number(&mut rig, "+34 612 48 31 07");
     rig.event(UiEvent::Click(call_keys::go()));
     rig.pump();
     for width in widths {
-        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+        assert_no_cut_labels(view_at(&rig, width), width, &allowed);
     }
     let mut rig = opened(Section::Calls);
     type_number(&mut rig, fake::REFUSED_NUMBER);
     rig.event(UiEvent::Click(call_keys::go()));
     rig.pump_for(Duration::from_millis(2200));
     for width in widths {
-        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+        assert_no_cut_labels(view_at(&rig, width), width, &allowed);
     }
     // Ajustes.
     let rig = opened(Section::Settings);
     for width in widths {
-        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+        assert_no_cut_labels(view_at(&rig, width), width, &allowed);
     }
 }
 
@@ -2565,6 +2615,7 @@ fn long_names_shorten_instead_of_cutting_in_messages_and_calls() {
     use celestina_app::controls::testing::assert_no_cut_labels;
     use magnetita_client::devices::{CallKind, CallLogEntry, Conversation};
     let long = "A contact with a very long name indeed, longer than any row";
+    let allowed = [paragraphs(), elided()].concat();
     let mut rig = opened(Section::Messages);
     rig.app.update(
         Message::Page(crate::section::PageMessage::Messages(
@@ -2583,7 +2634,7 @@ fn long_names_shorten_instead_of_cutting_in_messages_and_calls() {
         &mut rig.cx,
     );
     for width in [MIN_WIDTH, 940.0] {
-        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+        assert_no_cut_labels(view_at(&rig, width), width, &allowed);
     }
     let mut rig = opened(Section::Calls);
     rig.app.update(
@@ -2601,7 +2652,7 @@ fn long_names_shorten_instead_of_cutting_in_messages_and_calls() {
         &mut rig.cx,
     );
     for width in [MIN_WIDTH, 940.0] {
-        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+        assert_no_cut_labels(view_at(&rig, width), width, &allowed);
     }
 }
 
@@ -2778,7 +2829,7 @@ fn fit_view(rig: &Rig, theme: &Theme, size: (f32, f32), modal: bool) -> View {
 #[test]
 fn every_page_fits() {
     use crate::{devices::keys as device_keys, settings::keys as setting_keys};
-    use celestina_app::controls::testing::fit::{check_fit, starts_at_title, FIT_RADII, FIT_SIZES};
+    use celestina_app::controls::testing::fit::{check_fit, starts_at_title, FIT_SIZES};
 
     let mut windows: Vec<(String, Rig, bool)> = Section::ALL
         .into_iter()
@@ -2796,27 +2847,33 @@ fn every_page_fits() {
 
     windows.push(("devices-picker".to_owned(), picker_rig(), true));
 
+    let mut unpair = Rig::started();
+    unpair.event(UiEvent::Click(device_keys::unpair(0)));
+    windows.push(("devices-forget".to_owned(), unpair, true));
+
     let mut wireless = opened(Section::Settings);
     wireless.event(UiEvent::Click(setting_keys::wireless()));
     windows.push(("settings-wireless".to_owned(), wireless, true));
 
+    let mut forget = opened(Section::Settings);
+    forget.event(UiEvent::Click(setting_keys::forget(0)));
+    windows.push(("settings-forget".to_owned(), forget, true));
+
+    let mut remove = opened(Section::Settings);
+    add_command(&mut remove);
+    remove.event(UiEvent::Click(setting_keys::remove(0)));
+    windows.push(("settings-remove".to_owned(), remove, true));
+
+    let min_size = (MIN_WIDTH, 480.0);
     for (name, rig, modal) in &windows {
         assert_eq!(rig.has_modal(), *modal, "{name}");
-        for size in FIT_SIZES {
-            for radius in FIT_RADII {
-                let build = |theme: &Theme, size| fit_view(rig, theme, size, *modal);
-                assert_eq!(
-                    check_fit(&build, size, radius),
-                    vec![],
-                    "{name} at {size:?} r{radius}"
-                );
-            }
-            if !modal {
+        let build = |theme: &Theme, size| fit_view(rig, theme, size, *modal);
+        assert_eq!(check_fit(&build, min_size), vec![], "{name}");
+        if !modal {
+            for size in FIT_SIZES {
                 let tree = laid_out(fit_view(rig, &Theme::dark(), size, false), size);
                 let column = Key::indexed("magnetita-cards-column", 0);
-                if name == "devices" || name == "settings" {
-                    assert!(tree.node_by_key(column).is_some(), "{name} has no cards");
-                }
+                assert!(tree.node_by_key(column).is_some(), "{name} has no cards");
                 assert_eq!(
                     starts_at_title(&tree, column, size.0),
                     None,
@@ -2825,4 +2882,227 @@ fn every_page_fits() {
             }
         }
     }
+}
+
+fn add_command(rig: &mut Rig) {
+    use crate::settings::{keys, NAME_FIELD, PROGRAM_FIELD};
+    for (id, text) in [(NAME_FIELD, "Volumen"), (PROGRAM_FIELD, "wpctl")] {
+        rig.cx.fields.insert(id.0, text.to_owned());
+        rig.event(UiEvent::FieldChanged(id));
+    }
+    rig.event(UiEvent::Click(keys::add()));
+    rig.pump();
+}
+
+#[test]
+fn forgetting_a_phone_asks_first() {
+    use crate::{devices::keys as device_keys, settings::keys as setting_keys};
+    use celestina_app_pieces::{cancel_key, confirm_key};
+    let forgets = |rig: &Rig| {
+        rig.fake
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Action::Forget(_) | Action::Unpair(_)))
+            .count()
+    };
+    let cases = [
+        (
+            Rig::started(),
+            device_keys::unpair(0),
+            "magnetita-devices-ask",
+            Action::Unpair(fake::PHONE_ID.to_owned()),
+        ),
+        (
+            opened(Section::Settings),
+            setting_keys::forget(0),
+            "magnetita-settings-ask",
+            Action::Forget(fake::PHONE_ID.to_owned()),
+        ),
+    ];
+    for (mut rig, asks, prefix, action) in cases {
+        rig.event(UiEvent::Click(asks));
+        assert!(rig.has_modal(), "{prefix}");
+        let words = texts_of(&dialog_in_card(&rig, 940.0));
+        let title = copy::ask::forget_title(copy::fake::PHONE);
+        assert!(words.contains(&title), "{words:?}");
+        // Cancel and Escape forget nothing.
+        rig.event(UiEvent::Click(cancel_key(prefix)));
+        assert!(!rig.has_modal());
+        rig.event(UiEvent::Click(asks));
+        assert!(rig.app.dismiss_modal(&mut rig.cx));
+        assert!(!rig.has_modal());
+        assert_eq!(forgets(&rig), 0);
+        rig.event(UiEvent::Click(asks));
+        let before = rig.fake.calls().len();
+        rig.event(UiEvent::Click(confirm_key(prefix)));
+        assert!(rig.asked(before + 1).contains(&action));
+        assert!(!rig.has_modal());
+    }
+}
+
+#[test]
+fn a_right_click_opens_the_rows_menu_with_the_rows_action() {
+    use crate::settings::keys;
+    use celestina_ui::{KeyMods, PointerButton, PointerEvent, PointerPhase};
+    let mut rig = opened(Section::Settings);
+    let press = PointerEvent {
+        phase: PointerPhase::Press,
+        pos: (0.0, 0.0),
+        button: Some(PointerButton::Right),
+        mods: KeyMods::default(),
+        clicks: 1,
+    };
+    let anchor = keys::paired_menu(0);
+    assert!(has_key(&rig.view(), anchor));
+    rig.event(UiEvent::Pointer(anchor, press));
+    let (at, items) = rig.cx.menus.pop().unwrap_or((Key::STALE, Vec::new()));
+    assert_eq!(at, anchor);
+    let labels: Vec<&str> = items.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(labels, [copy::settings::FORGET]);
+    assert!(rig.app.pick(anchor, 0, &mut rig.cx));
+    assert!(rig.has_modal(), "the menu asks too");
+}
+
+fn right_press_on(rig: &mut Rig, anchor: Key) {
+    use celestina_ui::{KeyMods, PointerButton, PointerEvent, PointerPhase};
+    let press = PointerEvent {
+        phase: PointerPhase::Press,
+        pos: (0.0, 0.0),
+        button: Some(PointerButton::Right),
+        mods: KeyMods::default(),
+        clicks: 1,
+    };
+    rig.event(UiEvent::Pointer(anchor, press));
+}
+
+#[test]
+fn a_call_menu_dials_the_row_it_was_opened_on_though_the_log_grew() {
+    use crate::calls::{keys, Msg};
+    use magnetita_client::devices::{CallKind, CallLogEntry};
+    let entry = |number: &str, start| CallLogEntry {
+        number: number.to_owned(),
+        name: String::new(),
+        kind: CallKind::In,
+        start,
+        duration: 0,
+        unseen: false,
+    };
+    let log = |rig: &mut Rig, list| {
+        let msg = Msg::Calls(fake::PHONE_ID.to_owned(), Ok(list));
+        rig.app.update(
+            Message::Page(crate::section::PageMessage::Calls(msg)),
+            &mut rig.cx,
+        );
+    };
+    let mut rig = opened(Section::Calls);
+    log(&mut rig, vec![entry("600111222", 10)]);
+    right_press_on(&mut rig, keys::row_menu(0));
+    log(
+        &mut rig,
+        vec![entry("600999888", 20), entry("600111222", 10)],
+    );
+    assert!(rig.app.pick(keys::row_menu(0), 0, &mut rig.cx));
+    rig.pump();
+    assert_eq!(dials(&rig), ["600111222"]);
+}
+
+fn conversations_with_a_newer_one(rig: &mut Rig) {
+    use magnetita_client::devices::Conversation;
+    let conversation = |thread, label: &str, timestamp| Conversation {
+        thread,
+        label: label.to_owned(),
+        addresses: vec![label.to_owned()],
+        snippet: "Hi".to_owned(),
+        timestamp,
+        unread: 0,
+    };
+    let mut list = vec![conversation(999, "600999888", u64::MAX / 2)];
+    list.extend(
+        fake::FakeSource::new()
+            .conversations(fake::PHONE_ID)
+            .unwrap_or_default(),
+    );
+    let msg = crate::messages::Msg::Conversations(fake::PHONE_ID.to_owned(), Ok(list));
+    rig.app.update(
+        Message::Page(crate::section::PageMessage::Messages(msg)),
+        &mut rig.cx,
+    );
+}
+
+/// The thread a reply typed in the open conversation goes to.
+fn replied_thread(rig: &mut Rig) -> Option<u64> {
+    use crate::messages::{keys, COMPOSER};
+    rig.cx.fields.insert(COMPOSER.0, "ok".to_owned());
+    rig.event(UiEvent::FieldChanged(COMPOSER));
+    rig.event(UiEvent::Click(keys::send()));
+    rig.pump();
+    rig.fake.calls().iter().rev().find_map(|call| match call {
+        Action::SmsSend { thread, .. } => Some(*thread),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_conversation_menu_opens_the_row_it_was_opened_on_though_a_text_arrived() {
+    use crate::messages::keys;
+    let mut rig = opened(Section::Messages);
+    rig.event(UiEvent::Click(keys::row(0)));
+    let expected = replied_thread(&mut rig);
+    rig.event(UiEvent::Escape);
+    right_press_on(&mut rig, keys::row_menu(0));
+    conversations_with_a_newer_one(&mut rig);
+    assert!(rig.app.pick(keys::row_menu(0), 0, &mut rig.cx));
+    assert!(expected.is_some());
+    assert_eq!(replied_thread(&mut rig), expected);
+}
+
+#[test]
+fn a_conversation_menu_copies_the_code_of_the_row_it_was_opened_on() {
+    use crate::messages::keys;
+    let mut rig = opened(Section::Messages);
+    right_press_on(&mut rig, keys::row_menu(5));
+    conversations_with_a_newer_one(&mut rig);
+    assert!(rig.app.pick(keys::row_menu(5), 1, &mut rig.cx));
+    assert_eq!(rig.cx.copied, ["281600"]);
+}
+
+#[test]
+fn a_settings_menu_asks_about_the_row_it_was_opened_on() {
+    use crate::settings::keys;
+    use magnetita_client::devices::{Paired, RegisteredCommand};
+    let snapshot = |rig: &mut Rig, paired: &[&str]| {
+        let read = crate::settings::Snapshot {
+            paired: paired
+                .iter()
+                .map(|name| Paired {
+                    id: (*name).to_owned(),
+                    name: (*name).to_owned(),
+                    ..Paired::default()
+                })
+                .collect(),
+            plugins: HashMap::new(),
+            commands: Vec::<RegisteredCommand>::new(),
+        };
+        let msg = crate::settings::Msg::Snapshot(Ok(read));
+        rig.app.update(
+            Message::Page(crate::section::PageMessage::Settings(msg)),
+            &mut rig.cx,
+        );
+    };
+    let mut rig = opened(Section::Settings);
+    snapshot(&mut rig, &["Old phone"]);
+    right_press_on(&mut rig, keys::paired_menu(0));
+    snapshot(&mut rig, &["New phone", "Old phone"]);
+    assert!(rig.app.pick(keys::paired_menu(0), 0, &mut rig.cx));
+    let mut words = Vec::new();
+    surface_view((1000.0, 800.0), |cx| {
+        if let Some(modal) = rig.app.modal(cx) {
+            words = texts_of(&modal);
+        }
+        celestina_ui::view::col(Key::STALE)
+    });
+    assert!(
+        words.contains(&copy::ask::forget_title("Old phone")),
+        "{words:?}"
+    );
 }

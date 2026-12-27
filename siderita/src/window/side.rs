@@ -2,7 +2,7 @@
 //! favorites and bookmarks (`siderita-qt-main-window.md` §10). The data
 //! comes from the services in later chunks; here it is a plain value.
 
-use celestina_tokens::generated::{control, icon, size, spacing};
+use celestina_tokens::generated::{control, icon};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -12,14 +12,17 @@ use celestina_app::{nav::group_label, scroll_area, FieldId, Key, Rect, ScrollSta
 use celestina_paint::{Role, TextStyle, Weight, LINE_HEIGHT};
 use celestina_ui::{view, Plate};
 
-use super::{Frame, Location};
+use super::{views::current_mark, Frame, Location};
 use crate::copy;
 pub use siderita_model::sidedata::{Phone, Section, SideData, SideRow, Volume};
 
 /// Row height at scale 1 and the pitch between rows.
-pub const ROW_HEIGHT: f32 = size::CONTROL_HEIGHT_SM;
-const ROW_PITCH: f32 = 36.0;
-const SECTION_GAP: f32 = spacing::MD;
+pub fn row_height(theme: &celestina_paint::Theme) -> f32 {
+    // 30, 34 and 40 by density.
+    theme.metrics.control + 6.0
+}
+/// The gap between stacked rows.
+const ROW_SPACE: f32 = 2.0;
 const ICON: f32 = icon::SM;
 /// Status dot of a phone.
 const DOT: f32 = 7.0;
@@ -119,9 +122,9 @@ pub(super) fn header(
     let key = section_key(section);
     let mut row = frame
         .middle(view::row(key))
-        .radius(8.0)
-        .padding_xy(12.0, 0.0)
-        .gap(8.0);
+        .radius(frame.cx.theme.metrics.radius.sm)
+        .padding_xy(frame.cx.theme.spacing.md, 0.0)
+        .gap(frame.cx.theme.spacing.sm);
     if section.collapsible() {
         row = row.plate(Plate::Control).interactive().child(
             view::icon(Key::named("siderita-side-chevron"), "chevron-down", ICON)
@@ -183,23 +186,18 @@ pub fn rename_key() -> Key {
 
 fn side_row(frame: &Frame<'_, '_>, key: Key, look: RowLook, trailing: Vec<View>) -> View {
     let body = frame.cx.theme.type_scale.body;
+    let height = row_height(frame.cx.theme);
     let mut plate = frame
         .relative(frame.middle(view::row(key)))
-        .height(ROW_HEIGHT)
-        .radius(8.0)
+        .height(height)
+        .radius(frame.cx.theme.metrics.radius.sm)
         .plate(Plate::Row)
         .interactive()
         .focusable()
-        .padding_xy(12.0, 0.0)
-        .gap(10.0);
+        .padding_xy(frame.cx.theme.spacing.md, 0.0)
+        .gap(10.0); // style: allow off the spacing ladder
     if look.current {
-        plate = plate.fill(Role::BadgeAccentFill).child(
-            view::col(Key::named("siderita-side-mark"))
-                .size(3.0, 18.0)
-                .radius(1.5)
-                .fill(Role::Accent)
-                .absolute(0.0, (ROW_HEIGHT - 18.0) / 2.0),
-        );
+        plate = plate.child(current_mark("siderita-side-mark", 8.0));
     }
     let style = TextStyle {
         size: body,
@@ -213,7 +211,7 @@ fn side_row(frame: &Frame<'_, '_>, key: Key, look: RowLook, trailing: Vec<View>)
     };
     let label = match look.editing {
         Some(width) => view::field(rename_key(), BOOKMARK_FIELD, &look.label, style).width(width),
-        None => view::text(Key::named("siderita-side-label"), &look.label, style),
+        None => view::text(Key::named("siderita-side-label"), &look.label, style).elide(),
     };
     plate = plate
         .child(
@@ -226,11 +224,12 @@ fn side_row(frame: &Frame<'_, '_>, key: Key, look: RowLook, trailing: Vec<View>)
         .child(
             view::col(Key::named("siderita-side-label-box"))
                 .grow()
+                .min_width(0.0)
                 .child(label),
         )
         .children(trailing);
     view::col(Key::indexed("siderita-side-slot", key_hash(key)))
-        .padding_xy(2.0, 0.0)
+        .padding_xy(2.0, 0.0) // style: allow off the spacing ladder
         .opacity(look.opacity)
         .child(plate)
 }
@@ -254,17 +253,17 @@ pub fn panel(
 ) -> View {
     // The row's padding, icon and gap leave this much to the label.
     let label_room = (rect.w - 16.0 - 4.0 - 24.0 - ICON - 10.0).max(60.0);
-    let mut column = view::col(Key::named("siderita-side-column")).gap(SECTION_GAP);
+    let mut column = view::col(Key::named("siderita-side-column")).gap(frame.cx.theme.spacing.md);
     for section in Section::ALL.into_iter().filter(|s| data.shows(*s)) {
         let folded = section.collapsible() && collapsed.contains(&section);
         let mut block = view::col(Key::indexed("siderita-side-block", section as u64))
-            .gap(ROW_PITCH - ROW_HEIGHT)
+            .gap(ROW_SPACE)
             .child(header(frame, section, folded, data));
         if !folded {
             // Keyed apart from the header: unfolding fades the rows in as one,
             // while a row arriving in an open section appears at once.
             let rows = view::col(Key::indexed("siderita-side-rows", section as u64))
-                .gap(ROW_PITCH - ROW_HEIGHT)
+                .gap(ROW_SPACE)
                 .fades_in();
             let plain = |rows: &[SideRow], tone: Role, block: View| {
                 rows.iter().enumerate().fold(block, |block, (i, row)| {
@@ -348,7 +347,7 @@ pub fn panel(
         .stroke(Role::HairlineCard)
         .radius(frame.cx.theme.radius_lg)
         .clip()
-        .padding_xy(8.0, 8.0)
+        .padding_xy(frame.cx.theme.spacing.sm, frame.cx.theme.spacing.sm)
         .absolute(rect.x, rect.y)
         .child(scroll_area(
             scroll_key(),

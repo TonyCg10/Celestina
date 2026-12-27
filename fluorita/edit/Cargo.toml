@@ -16,6 +16,8 @@ workspace = true
 [dependencies]
 # The window host: the controls, the view context and the workers' delivery.
 celestina-app = { path = "../../celestina/crates/celestina-app" }
+# The suite's shared dialogs, states and page frame.
+celestina-app-pieces = { path = "../../celestina/crates/celestina-app/pieces" }
 # The host-free parts of the apps (zoom, second windows).
 celestina-app-kit = { path = "../../celestina/crates/celestina-app-kit" }
 # The painter's theme, rectangles and text roles the editor draws with.
@@ -38,7 +40,7 @@ siderita-ops = { path = "../../celestina-rs/crates/siderita-ops" }
 # the default-off features match the application's.
 image = { version = "=0.25.6", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff"] }
 # A node's flex style (`View::style` is a `taffy::Style`).
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # Typed errors with their sources.
 thiserror = "2"
 

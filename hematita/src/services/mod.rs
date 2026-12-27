@@ -21,10 +21,11 @@ use std::{
 use celestina_app::{
     controls::{button, icon_button, icon_switch, text_field, ButtonKind, Label},
     list::{list, ListOutcome, ListState, Rows},
-    AppCx, FieldId, Key, TickCx, UiEvent, View, ViewCx,
+    AppCx, FieldId, Key, MenuItem, TickCx, UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{self as pieces, Actions as Buttons, Confirm};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, radius, size, spacing};
+use celestina_tokens::generated::{control, radius, size};
 use celestina_ui::{view, ListKey, Plate};
 use hematita_core::services::{is_actionable, project, Unit, UnitKind};
 use hematita_engine::{
@@ -37,8 +38,8 @@ use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 use crate::{
     actions::Actions,
     app::Message,
-    copy,
-    processes::table::{cut_to_width, page_area, text_style, DEBOUNCE},
+    copy, marks,
+    processes::table::{bar_height, page_area, text_style, DEBOUNCE},
     section::{SectionMessage, SectionView},
     worker::Workers,
 };
@@ -46,14 +47,13 @@ use crate::{
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// The search field's width (the Qt page's 260). Token candidate.
-const SEARCH_WIDTH: f32 = 260.0;
-/// The least the search field shrinks to when the bar is short of room.
-const SEARCH_MIN_WIDTH: f32 = 120.0;
 /// The line under the bar; its room is reserved so the list does not jump.
 /// Token candidate.
 const NOTE_HEIGHT: f32 = 20.0;
-/// The titles over the list.
+/// The prefix of the dialog's keys.
+const DIALOG: &str = "hematita-services";
+/// A row's height before the first frame says its own.
+const FIRST_ROW: f32 = 40.0;
 const HEADER_HEIGHT: f32 = size::CONTROL_HEIGHT_SM;
 const FIRST_VIEWPORT: f32 = 400.0;
 const FIELD: FieldId = FieldId(0x6003);
@@ -164,6 +164,8 @@ pub struct Services {
     list: ListState,
     selected: Option<(Scope, String)>,
     dialog: Option<Dialog>,
+    /// A row's height in the last frame, for the keys.
+    row_height: Cell<f32>,
     answer: Option<Answer>,
     token: u64,
     viewport: Cell<f32>,
@@ -190,6 +192,7 @@ impl Services {
             list: ListState::new(),
             selected: None,
             dialog: None,
+            row_height: Cell::new(FIRST_ROW),
             answer: None,
             token: 0,
             viewport: Cell::new(FIRST_VIEWPORT),
@@ -232,11 +235,11 @@ impl Services {
     }
 
     pub fn confirm_key() -> Key {
-        Key::named("hematita-services-confirm")
+        pieces::confirm_key(DIALOG)
     }
 
     pub fn cancel_key() -> Key {
-        Key::named("hematita-services-cancel")
+        pieces::cancel_key(DIALOG)
     }
 
     /// The key of the row of a unit.
@@ -534,7 +537,7 @@ impl Services {
                 }
                 let rows = Rows::Uniform {
                     count: self.entries.len(),
-                    height: spacing::ROW_HEIGHT,
+                    height: self.row_height.get(),
                 };
                 if self.list.key(listkey, mods, rows, self.viewport.get()) == ListOutcome::Moved {
                     if let Some(at) = self.list.cursor() {
@@ -605,30 +608,20 @@ impl Services {
 
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(theme, cx.size);
+        let row_height = marks::two_line_row(theme);
+        self.row_height.set(row_height);
         let viewport = (height
-            - control::ICON_BUTTON_SIZE.max(control::FIELD_HEIGHT)
+            - bar_height(theme)
             - NOTE_HEIGHT
-            - 2.0 * spacing::SM
-            - 2.0 * spacing::CARD_INSET
+            - 2.0 * theme.spacing.sm
+            - 2.0 * theme.metrics.plate_padding
             - HEADER_HEIGHT
             - 1.0)
             .max(0.0);
         self.viewport.set(viewport);
         let part = |n: u64| Key::indexed("hematita-services-page", n);
 
-        let mut search = text_field(
-            self.search_key(),
-            FIELD,
-            copy::services::SEARCH_PLACEHOLDER,
-            None,
-            true,
-            cx,
-        )
-        .width(SEARCH_WIDTH);
-        // The two button groups never shrink: at the narrowest window the
-        // search field gives way, or the verbs pass the window's edge.
-        search.style.min_size.width = LengthPercentageAuto::length(SEARCH_MIN_WIDTH);
         let (shown, total) = self.counts();
         let count = view::text(
             part(1),
@@ -693,9 +686,9 @@ impl Services {
             ),
         ]);
         let mut bar = view::row(part(5))
-            .height(control::FIELD_HEIGHT.max(control::ICON_BUTTON_SIZE))
-            .gap(spacing::SM)
-            .children([search, count, spacer, scopes, verbs]);
+            .height(bar_height(theme))
+            .gap(theme.spacing.sm)
+            .children([count, spacer, scopes, verbs]);
         bar.style.align_items = AlignItems::CENTER;
 
         let note = self.note_view(width, theme);
@@ -703,7 +696,7 @@ impl Services {
         let rule = view::col(part(6)).height(1.0).fill(Role::Divider);
         let rows = Rows::Uniform {
             count: self.entries.len(),
-            height: spacing::ROW_HEIGHT,
+            height: row_height,
         };
         let focused = cx.lit(self.list_key()).focused;
         let body = list(
@@ -712,25 +705,25 @@ impl Services {
             rows,
             viewport,
             |at| match self.entries.get(at) {
-                Some(entry) => self.unit_row(
-                    entry,
-                    width,
-                    focused && self.list.cursor() == Some(at),
-                    theme,
-                ),
-                None => view::row(Key::indexed("hematita-services-row", u64::MAX))
-                    .height(spacing::ROW_HEIGHT),
+                Some(entry) => {
+                    let cursor = focused && self.list.cursor() == Some(at);
+                    let row = self.unit_row(entry, width, cursor, theme);
+                    marks::menu_area(marks::menu_key(row.key), row)
+                }
+                None => {
+                    view::row(Key::indexed("hematita-services-row", u64::MAX)).height(row_height)
+                }
             },
         );
         let card = view::col(part(7))
             .fill(Role::Card)
             .glass_plate()
             .radius(cx.theme.radius_lg)
-            .padding(spacing::CARD_INSET)
+            .padding(theme.metrics.plate_padding)
             .children([header, rule, body]);
         view::col(Key::named("hematita-services-page"))
             .size(width, height)
-            .gap(spacing::SM)
+            .gap(theme.spacing.sm)
             .children([bar, note, card])
     }
 
@@ -741,11 +734,8 @@ impl Services {
         let mut line = view::row(Key::indexed("hematita-services-page", 8)).height(NOTE_HEIGHT);
         line.style.align_items = AlignItems::CENTER;
         if !text.is_empty() {
-            line = line.child(view::text(
-                Key::indexed("hematita-services-page", 9),
-                &cut_to_width(&text, style.size, width),
-                style,
-            ));
+            let words = view::text(Key::indexed("hematita-services-page", 9), &text, style);
+            line = line.child(words.elide().max_width(width).min_width(0.0));
         }
         line
     }
@@ -773,8 +763,8 @@ impl Services {
                 ),
             ]);
         row.style.align_items = AlignItems::CENTER;
-        row.style.padding.left = LengthPercentage::length(spacing::MD);
-        row.style.padding.right = LengthPercentage::length(spacing::MD);
+        row.style.padding.left = LengthPercentage::length(theme.spacing.md);
+        row.style.padding.right = LengthPercentage::length(theme.spacing.md);
         row
     }
 
@@ -819,15 +809,6 @@ impl Services {
             false,
             Role::TextLo,
         );
-        let chip_width = scope_word.chars().count() as f32 * chip_style.size * 0.6 + spacing::MD;
-        let room = (width
-            - 2.0 * spacing::SM
-            - 2.0 * spacing::CARD_INSET
-            - 2.0 * spacing::MD
-            - control::STATUS_INDICATOR_SIZE
-            - chip_width
-            - 2.0 * spacing::MD)
-            .max(0.0);
         let first = text_style(
             theme.type_scale.row_title,
             Weight::Regular,
@@ -840,47 +821,38 @@ impl Services {
             false,
             Role::TextLo,
         );
-        let mut labels = view::col(part(1)).width(room).clip();
+        let mut labels = view::col(part(1)).grow().min_width(0.0).clip();
         labels.style.justify_content = JustifyContent::CENTER;
-        labels = labels.child(view::text(
-            part(2),
-            &cut_to_width(primary, first.size, room),
-            first,
-        ));
+        labels = labels.child(view::text(part(2), primary, first).elide());
         if let Some(name) = secondary {
-            labels = labels.child(view::text(
-                part(3),
-                &cut_to_width(name, second.size, room),
-                second,
-            ));
+            labels = labels.child(view::text(part(3), name, second).elide());
         }
-        let mut spacer = view::row(part(4)).grow();
-        spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
         let mut chip = view::row(part(5))
             .radius(radius::PILL)
             .fill(Role::BadgeAccentFill)
-            .child(view::text(part(6), scope_word, chip_style));
+            .child(view::text(part(6), scope_word, chip_style))
+            .shrink(0.0);
         chip.style.align_items = AlignItems::CENTER;
-        chip.style.padding.left = LengthPercentage::length(spacing::SM);
-        chip.style.padding.right = LengthPercentage::length(spacing::SM);
+        chip.style.padding.left = LengthPercentage::length(theme.spacing.sm);
+        chip.style.padding.right = LengthPercentage::length(theme.spacing.sm);
         let mut node = view::row(Key::indexed("hematita-services-row", id))
-            .width(width - 2.0 * spacing::CARD_INSET)
-            .height(spacing::ROW_HEIGHT)
+            .width(width - 2.0 * theme.metrics.plate_padding)
+            .height(marks::two_line_row(theme))
             .radius(theme.radius_md)
             .plate(Plate::Row)
-            .gap(spacing::MD)
+            .gap(theme.spacing.md)
             .interactive()
             .clip()
-            .children([dot, labels, spacer, chip]);
+            .children([dot, labels, chip]);
         node.style.align_items = AlignItems::CENTER;
-        node.style.padding.left = LengthPercentage::length(spacing::MD);
-        node.style.padding.right = LengthPercentage::length(spacing::MD);
+        node.style.padding.left = LengthPercentage::length(theme.spacing.md);
+        node.style.padding.right = LengthPercentage::length(theme.spacing.md);
         let selected = self
             .selected
             .as_ref()
             .is_some_and(|(scope, name)| *scope == unit.scope && *name == unit.name);
         if selected {
-            node = node.fill(Role::SurfaceSelected);
+            node = marks::selected(node, theme);
         } else if cursor {
             node = node.fill(Role::SurfaceHover);
         }
@@ -891,27 +863,23 @@ impl Services {
     pub fn dialog_view(&self, cx: &ViewCx<'_>) -> Option<View> {
         let dialog = self.dialog.as_ref()?;
         let verb = verb_of(dialog.action);
-        let room =
-            control::DIALOG_WIDTH.min((cx.size.0 - 2.0 * spacing::LG).max(0.0)) - 2.0 * spacing::LG;
-        let text = view::text(
-            Key::named("hematita-services-question"),
-            &copy::services::question(verb, &dialog.name),
-            text_style(
-                cx.theme.type_scale.body,
-                Weight::Regular,
-                false,
-                Role::TextHi,
-            ),
-        )
-        .max_width(room.max(0.0));
-        let kind = if dialog.action == Action::Stop {
-            ButtonKind::Destructive
-        } else {
-            ButtonKind::Main
+        let title = copy::services::question(verb, &dialog.name);
+        let body = match dialog.scope {
+            Scope::System => copy::services::SYSTEM_UNIT,
+            Scope::User => copy::services::USER_UNIT,
         };
-        let mut buttons = view::row(Key::named("hematita-services-buttons"))
-            .gap(spacing::SM)
-            .children([
+        if dialog.action == Action::Stop {
+            let spec = Confirm {
+                title: &title,
+                body: Some(body),
+                verb,
+                busy: false,
+            };
+            return Some(pieces::confirm(DIALOG, spec, cx));
+        }
+        let buttons = Buttons {
+            apart: None,
+            end: vec![
                 button(
                     Self::cancel_key(),
                     copy::CANCEL,
@@ -919,14 +887,48 @@ impl Services {
                     true,
                     cx,
                 ),
-                button(Self::confirm_key(), verb, kind, true, cx),
-            ]);
-        buttons.style.justify_content = JustifyContent::FLEX_END;
-        Some(
-            view::col(Key::named("hematita-services-dialog"))
-                .gap(spacing::MD)
-                .children([text, buttons]),
-        )
+                button(Self::confirm_key(), verb, ButtonKind::Main, true, cx),
+            ],
+        };
+        let words = text_style(
+            cx.theme.type_scale.body,
+            Weight::Regular,
+            false,
+            Role::TextHi,
+        );
+        let body = view::text(Key::named("hematita-services-scope"), body, words).wrap();
+        Some(pieces::dialog(DIALOG, &title, body, buttons, cx))
+    }
+
+    // ── Context menu ────────────────────────────────────────────────────
+
+    /// A right press on the area keyed `area`: the cursor goes to its unit and
+    /// its actions come back. None for a unit that takes none.
+    pub fn context(&mut self, area: Key) -> Option<Vec<MenuItem>> {
+        if self.dialog.is_some() {
+            return None;
+        }
+        let at = self.entries.iter().position(|entry| {
+            marks::menu_key(Self::row_key(entry.unit.scope, &entry.unit.name)) == area
+        })?;
+        self.land(at);
+        let item = |label: &str| MenuItem {
+            label: label.to_owned(),
+            ..MenuItem::default()
+        };
+        self.can_act().then(|| {
+            vec![
+                item(copy::labels::START),
+                item(copy::labels::STOP),
+                item(copy::labels::RESTART),
+            ]
+        })
+    }
+
+    /// The item `index` of that menu: it asks, as the bar's buttons do.
+    pub fn pick(&mut self, index: usize) -> bool {
+        let action = [Action::Start, Action::Stop, Action::Restart].get(index);
+        action.is_some_and(|&action| self.ask(action))
     }
 }
 
@@ -951,6 +953,14 @@ impl SectionView for Services {
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) -> bool {
+        if let Some(area) = marks::right_press(&ev) {
+            let Some(items) = self.context(area) else {
+                return false;
+            };
+            cx.focus(self.list_key());
+            cx.open_menu_at_pointer(area, items);
+            return true;
+        }
         let handled = self.handle_event(&ev, &|id| cx.field_text(id).map(str::to_owned));
         if handled == Handled::Focus {
             cx.focus(self.list_key());
@@ -970,6 +980,31 @@ impl SectionView for Services {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         Services::tick(self, cx);
+    }
+
+    fn search(&self, cx: &ViewCx<'_>) -> Option<View> {
+        Some(text_field(
+            self.search_key(),
+            FIELD,
+            copy::services::SEARCH_PLACEHOLDER,
+            None,
+            true,
+            cx,
+        ))
+    }
+
+    fn search_field_key(&self) -> Option<Key> {
+        Some(self.search_key())
+    }
+
+    fn clear_search(&mut self) -> Option<FieldId> {
+        self.typed("", Instant::now());
+        self.apply_now();
+        Some(FIELD)
+    }
+
+    fn menu_picked(&mut self, _anchor: Key, index: usize, _cx: &mut AppCx<'_>) -> bool {
+        self.pick(index)
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {

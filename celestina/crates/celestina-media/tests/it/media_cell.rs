@@ -197,17 +197,17 @@ fn selected_cell_has_ring_and_wash() {
     let w = World::new();
     let has = |v: &View, role: Role| all_parts(v).iter().any(|p| p.ink.role == role);
     let rest = w.view(&cell());
-    assert!(!has(&rest, Role::AccentSoft));
+    assert!(!has(&rest, Role::SelectedWash));
     let chosen = w.view(&MediaCell {
         selected: true,
         ..cell()
     });
-    assert!(has(&chosen, Role::AccentSoft), "the wash");
+    assert!(has(&chosen, Role::SelectedWash), "the wash");
     let ring = all_parts(&chosen).into_iter().find(|p| {
         matches!(p.shape, DrawShape::Rim { width, .. } if width == 2.0)
-            && p.ink.role == Role::Accent
+            && p.ink.role == Role::SelectedBar
     });
-    assert!(ring.is_some(), "a 2 px accent ring");
+    assert!(ring.is_some(), "a 2 px accent outline");
     // The checkbox of a chosen cell is an accent disc.
     let check = find(&chosen, check_key(key())).expect("the checkbox");
     assert!(all_parts(check).iter().any(|p| p.ink.role == Role::Accent));

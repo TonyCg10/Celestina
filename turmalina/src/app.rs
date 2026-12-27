@@ -10,15 +10,16 @@ use std::{
 
 use celestina_app::{
     controls::{segment_key, segmented, select},
-    scroll_area, topbar,
+    page::content_start,
+    scroll_area,
     worker::{spawn_holding, Delivery, Posts},
     App, AppCx, MenuIcon, MenuItem, MenuItemKind, Notice, NoticeKind, ScrollState, Sender, TickCx,
     UiEvent, View, ViewCx, WindowOptions,
 };
-use celestina_paint::{IconThemes, Role, Weight};
-use celestina_tokens::generated::{size, spacing};
+use celestina_app_pieces::{cancel_key, confirm, confirm_key, frame, Confirm, Frame};
+use celestina_paint::IconThemes;
 use celestina_ui::{view, Key};
-use taffy::{AlignItems, Dimension, LengthPercentage};
+use taffy::Dimension;
 use turmalina_client::contract::{PairingState, ProfileField};
 use turmalina_core::{
     profile::{Field, Profile},
@@ -299,6 +300,9 @@ impl Workers {
     }
 }
 
+/// The key prefix of the question before a profile is removed.
+const REMOVE_PROFILE: &str = "remove-profile";
+
 /// The one `App` value of the window.
 pub struct Turmalina {
     link: Link,
@@ -325,6 +329,8 @@ pub struct Turmalina {
     /// A menu the handler could not open itself: the event handler opens it.
     pending_menu: Option<(Key, Vec<MenuItem>)>,
     dialog: Option<Editing>,
+    /// The profile whose removal waits for an answer.
+    removing: Option<(DeviceId, AppId)>,
     /// A notice a handler without the window's context raised.
     pending_notice: Option<Notice>,
     lanes: Lanes,
@@ -350,6 +356,7 @@ impl Turmalina {
             menu: None,
             pending_menu: None,
             dialog: None,
+            removing: None,
             pending_notice: None,
             lanes: Lanes::default(),
         }
@@ -588,6 +595,9 @@ impl Turmalina {
         if self.dialog.is_some() {
             return self.dialog_pressed(key);
         }
+        if self.removing.is_some() {
+            return self.removal_pressed(key);
+        }
         if let Some(device) = side::device_of(self.devices(), key) {
             let id = device.id.clone();
             return self.select(id);
@@ -692,6 +702,17 @@ impl Turmalina {
             | Part::Brightness
             | Part::Trigger => false,
         }
+    }
+
+    /// An answer to the removal question; nothing is written before it.
+    fn removal_pressed(&mut self, key: Key) -> bool {
+        if key == confirm_key(REMOVE_PROFILE) {
+            if let Some((id, app)) = self.removing.take() {
+                self.commit(&id, Write::RemoveProfile(app));
+            }
+            return true;
+        }
+        key == cancel_key(REMOVE_PROFILE) && self.removing.take().is_some()
     }
 
     /// Opens the pairing modal and asks the daemon to start searching.
@@ -1331,9 +1352,7 @@ impl Turmalina {
                     false
                 }
                 Some(ScopePick::Remove(app)) => {
-                    if let Some(id) = self.selected.clone() {
-                        self.commit(&id, Write::RemoveProfile(app));
-                    }
+                    self.removing = self.selected.clone().map(|id| (id, app));
                     true
                 }
                 None => false,
@@ -1356,6 +1375,15 @@ impl Turmalina {
     pub fn dialog_view(&self, cx: &ViewCx<'_>) -> Option<View> {
         if let Some(state) = &self.pairing {
             return Some(pairing::view(state, cx));
+        }
+        if let Some((_, app)) = &self.removing {
+            let spec = Confirm {
+                title: &copy::remove_profile_title(app.as_str()),
+                body: Some(copy::REMOVE_PROFILE_BODY),
+                verb: copy::REMOVE,
+                busy: false,
+            };
+            return Some(confirm(REMOVE_PROFILE, spec, cx));
         }
         self.dialog.as_ref().map(|editing| match &editing.kind {
             DialogKind::Chord(dialog) => dialogs::chord_view(dialog, cx),
@@ -1427,44 +1455,45 @@ impl Turmalina {
         self.field_text.take()
     }
 
-    /// The whole window for `cx`.
+    /// The whole window for `cx`, in the suite's page frame.
     pub fn window(&self, cx: &ViewCx<'_>) -> View {
         let size = cx.size;
-        let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
-        let side_width = celestina_app::nav::width(celestina_app::nav::mode(size.0));
-        let main_width = (size.0 - side_width).max(0.0);
+        let metrics = cx.theme.metrics;
+        // What the frame leaves for the content, beside and under it.
+        let main_width =
+            (size.0 - content_start(cx.theme, size.0) - metrics.window_margin).max(0.0);
+        let main_height = (size.1 - metrics.title_band - metrics.window_margin).max(0.0);
         let (title, content) = match (&self.link, self.current()) {
             (Link::Down(_), _) => (copy::SECTION, Some(empty::down(cx))),
             (Link::Up(devices), _) if devices.is_empty() => (copy::SECTION, Some(empty::view(cx))),
             (_, Some(device)) => (device.name.as_str(), None),
             _ => (copy::SECTION, None),
         };
+        let pane = view::col(Key::named("turmalina-main")).size(main_width, main_height);
         let main = match (content, self.current()) {
-            (Some(pane), _) => view::col(Key::named("turmalina-main"))
-                .size(main_width, body_height)
-                .child(pane),
+            (Some(content), _) => pane.child(content),
             (None, Some(device)) => {
-                let column = self.column(main_width, page::build_with(device, &self.shown(), cx));
-                view::col(Key::named("turmalina-main"))
-                    .size(main_width, body_height)
-                    .child(scroll_area(scroll_key(), &self.scroll, body_height, column))
+                let column = column(main_width, page::build_with(device, &self.shown(), cx));
+                pane.child(scroll_area(scroll_key(), &self.scroll, main_height, column))
             }
-            (None, None) => view::col(Key::named("turmalina-main")).size(main_width, body_height),
+            (None, None) => pane,
         };
         let selected = if self.adding {
             None
         } else {
             self.selected.as_ref()
         };
-        let side = side::view(self.devices(), selected, size.0, cx);
-        let body = view::row(Key::named("turmalina-body"))
-            .height(body_height)
-            .child(side)
-            .child(main);
-        view::col(Key::named("turmalina-root"))
-            .size(size.0, size.1)
-            .child(top_bar(cx, title, side_width, self.bar_extras()))
-            .child(body)
+        let spec = Frame {
+            brand: Some(copy::APP_NAME),
+            leading: None,
+            title,
+            search: None,
+            search_open: false,
+            trailing: self.bar_extras().map(|extras| bar_end(extras, cx)),
+            nav: Some(side::view(self.devices(), selected, size.0, cx)),
+            content: main,
+        };
+        frame(side::PREFIX, spec, cx)
     }
 
     /// The tab and the profile the bar shows, for a device that has them.
@@ -1483,20 +1512,16 @@ impl Turmalina {
         };
         Some((self.tab, scope))
     }
+}
 
-    /// The page, centred in a column of at most the preview's width.
-    fn column(&self, main_width: f32, page: View) -> View {
-        let room = (main_width - spacing::SM - size::WINDOW_MARGIN).max(0.0);
-        let mut column = view::col(Key::named("turmalina-column")).child(page);
-        column.style.size.width = Dimension::length(room.min(look::PAGE_COLUMN));
-        let mut wrap = view::col(Key::named("turmalina-column-wrap"))
-            .width(main_width)
-            .padding_sides(0.0, size::WINDOW_MARGIN, size::WINDOW_MARGIN)
-            .child(column);
-        wrap.style.padding.left = LengthPercentage::length(spacing::SM);
-        wrap.style.align_items = AlignItems::CENTER;
-        wrap
-    }
+/// The page, in a column of at most the preview's width that starts on the
+/// title's line.
+fn column(main_width: f32, page: View) -> View {
+    let mut column = view::col(Key::named("turmalina-column")).child(page);
+    column.style.size.width = Dimension::length(main_width.min(look::PAGE_COLUMN));
+    view::col(Key::named("turmalina-column-wrap"))
+        .width(main_width)
+        .child(column)
 }
 
 /// The key of the area the page scrolls in.
@@ -1504,49 +1529,21 @@ pub fn scroll_key() -> Key {
     Key::named("turmalina-scroll")
 }
 
-/// The bar: the name over the side list, then the device's name, then (for
-/// a mouse) its tabs and profile selector. Its own: `topbar::top_bar`
-/// measures the toolkit's 208 px list, this one is 240.
-fn top_bar(cx: &ViewCx<'_>, title: &str, side_width: f32, extras: Option<(Tab, String)>) -> View {
-    let theme = cx.theme;
-    let mut brand = view::row(Key::named("turmalina-brand")).width(side_width);
-    // The rail has no room for the name, as `topbar::top_bar` does.
-    if side_width == celestina_app::nav::width(celestina_app::nav::NavMode::List) {
-        brand = brand
-            .padding_xy(size::WINDOW_MARGIN + spacing::MD, 0.0)
-            .child(look::text(
-                Key::named("turmalina-brand-name"),
-                copy::APP_NAME,
-                theme.type_scale.body,
-                Weight::Semibold,
-                Role::TextLo,
-            ));
-    }
-    let brand = look::middle(brand);
-    let heading = topbar::title(theme, "turmalina", title, None);
-    let mut bar = view::row(Key::named("turmalina-topbar"))
-        .height(spacing::TOP_BAR_HEIGHT)
-        .child(brand)
-        .child(heading);
-    if let Some((tab, scope)) = extras {
-        let at = usize::from(tab == Tab::Pointer);
-        let end = look::at_end(look::middle(
-            view::row(Key::named("turmalina-bar-end"))
-                .gap(spacing::SM)
-                .child(segmented(
-                    page::tabs_key(),
-                    &[copy::TAB_BUTTONS, copy::TAB_POINTER],
-                    at,
-                    cx,
-                ))
-                .child(select(page::scope_key(), &scope, true, cx)),
-        ));
-        bar = bar.child(end);
-        bar.style.padding.right = LengthPercentage::length(celestina_app_kit::size::corner_inset(
-            theme.material.radius_window,
-        ));
-    }
-    look::middle(bar)
+/// A mouse's tabs and profile selector, at the end of the title band.
+fn bar_end((tab, scope): (Tab, String), cx: &ViewCx<'_>) -> View {
+    let at = usize::from(tab == Tab::Pointer);
+    look::at_end(look::middle(
+        view::row(Key::named("turmalina-bar-end"))
+            .gap(cx.theme.spacing.sm)
+            .shrink(0.0)
+            .child(segmented(
+                page::tabs_key(),
+                &[copy::TAB_BUTTONS, copy::TAB_POINTER],
+                at,
+                cx,
+            ))
+            .child(select(page::scope_key(), &scope, true, cx)),
+    ))
 }
 
 fn set_failed() -> Notice {
@@ -1663,6 +1660,7 @@ impl App for Turmalina {
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
         self.close_pairing();
         self.dialog = None;
+        self.removing = None;
         cx.redraw();
     }
 

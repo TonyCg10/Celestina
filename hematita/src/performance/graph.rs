@@ -4,8 +4,8 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use celestina_paint::{shape::monotone, Role};
-use celestina_tokens::generated::{accent, radius, spacing};
+use celestina_paint::{shape::monotone, Role, Theme};
+use celestina_tokens::generated::accent;
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
 use hematita_engine::publish::{self, Kind};
 
@@ -56,7 +56,7 @@ pub fn trace_role(kind: Kind, load: Load) -> Role {
 
 /// The graph keyed `key`, `size` wide and tall: a plate, then the area and
 /// the curve of `samples` (fractions 0 to 1, oldest first, one per step of
-/// the width) inside an inset of [`spacing::XS`] on every side. Fewer than
+/// the width) inside the theme's smallest spacing on every side. Fewer than
 /// two samples draw the plate alone.
 ///
 /// The curve sits `shift` of a step (0 to 1) to the right
@@ -64,6 +64,7 @@ pub fn trace_role(kind: Kind, load: Load) -> Role {
 /// a new sample comes in from the edge instead of the whole curve jumping a
 /// step. The inset clips what runs past its sides.
 pub fn scrolled(
+    theme: &Theme,
     key: Key,
     samples: &[f32],
     kind: Kind,
@@ -72,14 +73,15 @@ pub fn scrolled(
     shift: f32,
 ) -> View {
     let (width, height) = (size.0.max(0.0), size.1.max(0.0));
+    let inset = theme.spacing.xs;
     let plate = view::col(key)
         .size(width, height)
         .fill(Role::InputFill)
-        .radius(radius::SM)
-        .padding(spacing::XS);
+        .radius(theme.metrics.radius.sm)
+        .padding(inset);
     let (plot_w, plot_h) = (
-        (width - 2.0 * spacing::XS).max(0.0),
-        (height - 2.0 * spacing::XS).max(0.0),
+        (width - 2.0 * inset).max(0.0),
+        (height - 2.0 * inset).max(0.0),
     );
     if samples.len() < 2 || plot_w <= 0.0 || plot_h <= 0.0 {
         return plate;
@@ -144,7 +146,7 @@ pub fn scrolled(
     plate.child(
         view::col(Key::indexed("hematita-graph-clip", id))
             .size(plot_w, plot_h + STROKE)
-            .absolute(spacing::XS, spacing::XS - STROKE / 2.0)
+            .absolute(inset, inset - STROKE / 2.0)
             .clip()
             .child(trace),
     )

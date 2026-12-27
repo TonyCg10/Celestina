@@ -260,12 +260,17 @@ fn trim_close_with_changes_asks() {
             .unwrap_or_else(|| celestina_ui::view::col(celestina_ui::Key::named("none")))
     });
     let text = format!("{modal:?}");
-    assert!(text.contains("Cambios sin guardar"));
-    assert!(text.contains("Este vídeo tiene cambios sin guardar."));
-    assert!(text.contains("Descartar"));
+    use celestina_app_pieces::copy as dialog_words;
+    assert!(text.contains(dialog_words::UNSAVED_TITLE));
+    assert!(text.contains(&dialog_words::unsaved_body("a.mp4")));
+    assert!(text.contains(dialog_words::DISCARD) && text.contains(dialog_words::CANCEL));
     assert!(text.contains("Guardar solo la editada") && text.contains("Guardar ambas"));
     // Escape keeps trimming; Discard closes.
     assert!(!trim.escape().contains(&Ask::Close));
+    assert!(!trim.is_leaving());
+    // So does the question's own cancel.
+    trim.close_requested();
+    assert_eq!(trim.press(Control::Stay), vec![Ask::FocusRoom]);
     assert!(!trim.is_leaving());
     trim.close_requested();
     assert_eq!(trim.press(Control::Discard), vec![Ask::Close]);

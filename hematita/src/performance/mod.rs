@@ -14,9 +14,9 @@ use celestina_app::{
     list::{list, ListOutcome, ListState, Rows},
     AppCx, Glide, TickCx, UiEvent, View, ViewCx,
 };
-use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, opacity, size, spacing};
-use celestina_ui::{fit_end, view, Key, Plate};
+use celestina_paint::{Role, TextStyle, Theme, Weight};
+use celestina_tokens::generated::{control, opacity, size};
+use celestina_ui::{view, Key, Plate};
 use hematita_core::history::Ring;
 use hematita_engine::{
     publish::{self, Kind},
@@ -27,6 +27,8 @@ use taffy::AlignItems;
 use self::graph::Load;
 use crate::{
     copy::{self, performance as words},
+    marks,
+    processes::table::page_area,
     section::{SectionMessage, SectionView},
 };
 
@@ -39,11 +41,10 @@ const LIST_FRACTION: f32 = 0.32;
 /// The sparkline of a row: two extra-large control heights wide, a small one
 /// tall (the Qt build's).
 const SPARK: (f32, f32) = (size::CONTROL_HEIGHT_XL * 2.0, size::CONTROL_HEIGHT_SM);
-/// How wide an average glyph is, in ems: a view has no text measure, so a
-/// cut is estimated. Token candidate.
-const GLYPH_EM: f32 = 0.6;
 /// The line a text takes, in ems, when the detail's rows are sized.
 const LINE_EM: f32 = 1.3;
+/// A row and its gap before the first frame says the theme's.
+const FIRST_STRIDE: f32 = 56.0;
 /// The least the big graph is tall.
 const MIN_GRAPH_HEIGHT: f32 = 48.0;
 /// The warning mark of an unavailable row.
@@ -95,6 +96,8 @@ pub struct Performance {
     list: ListState,
     /// The list's viewport of the last view, which the keys page by.
     viewport: Cell<f32>,
+    /// A row and its gap in the last frame, for the keys.
+    stride: Cell<f32>,
     /// How many samples the rings took in: the target the curves' run to
     /// the left glides to, a step for each.
     advanced: u64,
@@ -142,6 +145,7 @@ impl Performance {
             show_cores: false,
             list: ListState::new(),
             viewport: Cell::new(0.0),
+            stride: Cell::new(FIRST_STRIDE),
             advanced: 0,
         }
     }
@@ -150,7 +154,7 @@ impl Performance {
     #[cfg(test)]
     fn page_viewport_for_test(&self) {
         self.viewport
-            .set(Layout::of((1000.0, 680.0)).list_viewport());
+            .set(Layout::of(&Theme::dark(), (1000.0, 680.0)).list_viewport());
     }
 
     /// The woven rows.
@@ -450,7 +454,7 @@ impl Performance {
             UiEvent::Key(key, list_key_pressed, mods) if key == list_key() => {
                 let rows = Rows::Uniform {
                     count: self.rows.len(),
-                    height: ROW_STRIDE,
+                    height: self.stride.get(),
                 };
                 let outcome = self
                     .list
@@ -637,11 +641,13 @@ impl Performance {
     // ── View ───────────────────────────────────────────────────────────
 
     fn page(&self, cx: &ViewCx<'_>) -> View {
-        let lay = Layout::of(cx.size);
+        let lay = Layout::of(cx.theme, cx.size);
+        let theme = cx.theme;
         self.viewport.set(lay.list_viewport());
+        self.stride.set(row_stride(theme));
         let rows = Rows::Uniform {
             count: self.rows.len(),
-            height: ROW_STRIDE,
+            height: row_stride(theme),
         };
         let list = list(list_key(), &self.list, rows, lay.list_viewport(), |index| {
             self.slot(index, &lay, cx)
@@ -651,11 +657,11 @@ impl Performance {
             .fill(Role::Card)
             .glass_plate()
             .radius(cx.theme.radius_lg)
-            .padding(spacing::XS)
+            .padding(theme.spacing.xs)
             .child(list);
         view::row(Key::named("hematita-performance"))
             .size(lay.width, lay.height)
-            .gap(spacing::LG)
+            .gap(theme.spacing.lg)
             .child(panel)
             .child(self.detail(&lay, cx))
     }
@@ -689,11 +695,14 @@ impl Performance {
         let value = Self::value_of(row);
         let name_line = view::text(
             Key::indexed("hematita-resource-name", index as u64),
-            &cut(&name, room, name_style.size),
+            &name,
             name_style,
-        );
+        )
+        .elide()
+        .max_width(room)
+        .min_width(0.0);
         let mut value_line = view::row(Key::indexed("hematita-resource-value-line", index as u64))
-            .gap(spacing::XS)
+            .gap(theme.spacing.xs)
             .opacity(opacity::MUTED_CONTENT);
         value_line.style.align_items = AlignItems::CENTER;
         if matches!(row.state, State::Unavailable(_)) {
@@ -706,27 +715,32 @@ impl Performance {
                 .tint(ink),
             );
         }
-        value_line = value_line.child(view::text(
-            Key::indexed("hematita-resource-value", index as u64),
-            &cut(&value, room, value_style.size),
-            value_style,
-        ));
+        value_line = value_line.child(
+            view::text(
+                Key::indexed("hematita-resource-value", index as u64),
+                &value,
+                value_style,
+            )
+            .elide()
+            .min_width(0.0),
+        );
         let mut labels = view::col(Key::indexed("hematita-resource-labels", index as u64))
             .width(room)
-            .gap(spacing::XS)
+            .gap(theme.spacing.xs)
             .clip()
             .child(name_line)
             .child(value_line);
         labels.style.align_items = AlignItems::START;
         let mut node = view::row(row_key(index))
-            .height(size::ROW_HEIGHT_LG)
+            .height(theme.metrics.large_row)
             .radius(cx.theme.radius_md)
-            .padding_xy(spacing::MD, 0.0)
-            .gap(spacing::MD)
+            .padding_xy(theme.spacing.md, 0.0)
+            .gap(theme.spacing.md)
             .plate(Plate::Row)
             .interactive()
             .child(labels)
             .child(graph::scrolled(
+                theme,
                 spark_key(index),
                 &row.history,
                 row.kind,
@@ -736,11 +750,11 @@ impl Performance {
             ));
         node.style.align_items = AlignItems::CENTER;
         if selected {
-            node = node.fill(Role::SurfaceSelected);
+            node = marks::selected(node, theme);
         }
         view::col(Key::indexed("hematita-resource-slot", index as u64))
-            .height(ROW_STRIDE)
-            .padding_sides(0.0, 0.0, spacing::XS)
+            .height(row_stride(theme))
+            .padding_sides(0.0, 0.0, theme.spacing.xs)
             .child(node)
     }
 
@@ -753,13 +767,13 @@ impl Performance {
             .fill(Role::Card)
             .glass_plate()
             .radius(cx.theme.radius_lg)
-            .padding(spacing::XL)
-            .gap(spacing::LG);
+            .padding(theme.spacing.xl)
+            .gap(theme.spacing.lg);
         let Some(row) = self.selected_row() else {
             return card;
         };
-        let inner_w = lay.detail_w - 2.0 * spacing::XL;
-        let inner_h = lay.height - 2.0 * spacing::XL;
+        let inner_w = lay.detail_w - 2.0 * theme.spacing.xl;
+        let inner_h = lay.height - 2.0 * theme.spacing.xl;
 
         let title_style = TextStyle {
             size: theme.type_scale.title,
@@ -774,15 +788,15 @@ impl Performance {
             role: Role::TextLo,
         };
         let name = Self::name_of(row);
-        let subtitle = cut(&Self::subtitle_of(row), inner_w / 2.0, subtitle_style.size);
+        let subtitle = Self::subtitle_of(row);
         let mut title = view::row(Key::named("hematita-detail-title"))
             .height(control::ICON_BUTTON_SIZE)
-            .gap(spacing::SM)
-            .child(view::text(
-                Key::named("hematita-detail-name"),
-                &name,
-                title_style,
-            ));
+            .gap(theme.spacing.sm)
+            .child(
+                view::text(Key::named("hematita-detail-name"), &name, title_style)
+                    .elide()
+                    .min_width(0.0),
+            );
         title.style.align_items = AlignItems::CENTER;
         let has_cores = row.kind == Kind::Cpu && !self.core_rings.is_empty();
         if has_cores {
@@ -795,22 +809,27 @@ impl Performance {
         }
         title = title
             .child(view::row(Key::named("hematita-detail-gap")).grow())
-            .child(view::text(
-                Key::named("hematita-detail-subtitle"),
-                &subtitle,
-                subtitle_style,
-            ));
+            .child(
+                view::text(
+                    Key::named("hematita-detail-subtitle"),
+                    &subtitle,
+                    subtitle_style,
+                )
+                .elide()
+                .max_width(inner_w / 2.0)
+                .min_width(0.0),
+            );
 
         let notice = Self::reason_of(row);
         let facts = Self::facts_of(row);
-        let columns = facts_columns(inner_w);
-        let facts_h = facts.len().div_ceil(columns) as f32 * spacing::ROW_HEIGHT;
-        let mut taken = control::ICON_BUTTON_SIZE + spacing::LG + facts_h;
+        let columns = facts_columns(inner_w, theme.spacing.lg);
+        let facts_h = facts.len().div_ceil(columns) as f32 * theme.metrics.window_row;
+        let mut taken = control::ICON_BUTTON_SIZE + theme.spacing.lg + facts_h;
         if !facts.is_empty() {
-            taken += spacing::LG;
+            taken += theme.spacing.lg;
         }
         if !notice.is_empty() {
-            taken += line(theme.type_scale.body) + spacing::LG;
+            taken += line(theme.type_scale.body) + theme.spacing.lg;
         }
         let graph_h = celestina_app::page::graph_height(inner_w)
             .min(inner_h - taken)
@@ -821,9 +840,10 @@ impl Performance {
             let runs: Vec<f32> = (0..histories.len())
                 .map(|index| self.run(cores::cell_key(index), cx))
                 .collect();
-            cores::grid(&histories, &runs, row.load, (inner_w, graph_h))
+            cores::grid(theme, &histories, &runs, row.load, (inner_w, graph_h))
         } else {
             graph::scrolled(
+                theme,
                 graph_key(),
                 &row.history,
                 row.kind,
@@ -835,21 +855,20 @@ impl Performance {
         // The resource's own node: choosing another one swaps the card's
         // content (fade and blur) instead of changing its words in place.
         let mut content = view::col(Key::named(&format!("hematita-detail-{}", row.key)))
-            .gap(spacing::LG)
+            .gap(theme.spacing.lg)
             .grow()
             .child(title)
             .child(body);
         if !notice.is_empty() {
-            content = content.child(view::text(
-                Key::named("hematita-detail-notice"),
-                &cut(&notice, inner_w, theme.type_scale.body),
-                TextStyle {
-                    size: theme.type_scale.body,
-                    weight: Weight::Regular,
-                    tabular: false,
-                    role: Role::Danger,
-                },
-            ));
+            let style = TextStyle {
+                size: theme.type_scale.body,
+                weight: Weight::Regular,
+                tabular: false,
+                role: Role::Danger,
+            };
+            let words = view::text(Key::named("hematita-detail-notice"), &notice, style);
+            // One line, as `taken` counts it; the path's end stays.
+            content = content.child(words.elide_middle().max_width(inner_w).min_width(0.0));
         }
         if !facts.is_empty() {
             content = content.child(Self::facts_view(&facts, columns, cx));
@@ -874,7 +893,7 @@ impl Performance {
             role: Role::TextHi,
         };
         let half = facts.len().div_ceil(columns);
-        let mut block = view::row(Key::named("hematita-facts")).gap(spacing::LG);
+        let mut block = view::row(Key::named("hematita-facts")).gap(cx.theme.spacing.lg);
         for (side, chunk) in facts.chunks(half.max(1)).enumerate() {
             let mut column = view::col(Key::indexed("hematita-facts-column", side as u64)).grow();
             for (offset, (name, text)) in chunk.iter().enumerate() {
@@ -941,53 +960,57 @@ impl SectionView for Performance {
 const FACT_COLUMN_MIN: f32 = 180.0;
 
 /// How many columns of facts fit `inner_w`: two, or one in a narrow card.
-fn facts_columns(inner_w: f32) -> usize {
-    if inner_w >= 2.0 * FACT_COLUMN_MIN + spacing::LG {
+fn facts_columns(inner_w: f32, gap: f32) -> usize {
+    if inner_w >= 2.0 * FACT_COLUMN_MIN + gap {
         2
     } else {
         1
     }
 }
 
-/// A row and the gap under it.
-const ROW_STRIDE: f32 = size::ROW_HEIGHT_LG + spacing::XS;
+/// A row of the resource list and the gap under it.
+fn row_stride(theme: &Theme) -> f32 {
+    theme.metrics.large_row + theme.spacing.xs
+}
 
 /// The room the page has in a window of the given size.
 struct Layout {
-    /// The page's room: the window less the side list, the top bar and the
-    /// margins the frame keeps.
+    /// The page's room, as [`page_area`] says it.
     width: f32,
     height: f32,
     list_w: f32,
     detail_w: f32,
+    /// The list panel's inset and a row's padding.
+    inset: f32,
+    pad: f32,
 }
 
 impl Layout {
-    /// The list's least width: a row's paddings, its sparkline and room for a
-    /// name. At 720 px the fraction alone leaves the labels no width.
-    const MIN_LIST_WIDTH: f32 = 2.0 * spacing::XS + 3.0 * spacing::MD + SPARK.0 + 96.0;
-
-    fn of(window: (f32, f32)) -> Layout {
-        let side = celestina_app::nav::width(celestina_app::nav::mode(window.0));
-        let width = (window.0 - side - spacing::SM - size::WINDOW_MARGIN).max(0.0);
-        let height = (window.1 - spacing::TOP_BAR_HEIGHT - size::WINDOW_MARGIN).max(0.0);
-        let list_w = (width * LIST_FRACTION).max(Layout::MIN_LIST_WIDTH);
+    fn of(theme: &Theme, window: (f32, f32)) -> Layout {
+        let (width, height) = page_area(theme, window);
+        let (inset, pad) = (theme.spacing.xs, theme.spacing.md);
+        // The list's least width: a row's paddings, its sparkline and room for
+        // a name. At 720 px the fraction alone leaves the labels no width.
+        let least = 2.0 * inset + 3.0 * pad + SPARK.0 + 96.0;
+        let list_w = (width * LIST_FRACTION).max(least);
         Layout {
             width,
             height,
             list_w,
-            detail_w: (width - list_w - spacing::LG).max(0.0),
+            detail_w: (width - list_w - theme.spacing.lg).max(0.0),
+            inset,
+            pad,
         }
     }
 
     /// The height the list's rows scroll in.
     fn list_viewport(&self) -> f32 {
-        (self.height - 2.0 * spacing::XS).max(0.0)
+        (self.height - 2.0 * self.inset).max(0.0)
     }
 
     /// How wide the name and value of a row may be.
     fn row_text_room(&self) -> f32 {
-        (self.list_w - 2.0 * spacing::XS - 3.0 * spacing::MD - SPARK.0).max(0.0)
+        (self.list_w - 2.0 * self.inset - 3.0 * self.pad - SPARK.0).max(0.0)
     }
 }
 
@@ -1000,13 +1023,6 @@ fn number(row: &Row, index: usize) -> f64 {
         .copied()
         .filter(|value| value.is_finite())
         .unwrap_or(0.0)
-}
-
-/// `text` cut with an ellipsis to fit `room` px at type size `size`.
-fn cut(text: &str, room: f32, size: f32) -> String {
-    fit_end(text, room, |shown| {
-        shown.chars().count() as f32 * size * GLYPH_EM
-    })
 }
 
 /// The estimated height of one line of text of `size`.

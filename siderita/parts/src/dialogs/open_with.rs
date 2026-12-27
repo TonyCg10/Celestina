@@ -4,13 +4,13 @@
 use std::path::PathBuf;
 
 use celestina_app::{controls::ButtonKind, Key, ViewCx};
+use celestina_app_pieces::{row as list_row, Cut, Lead, RowSpec};
 use celestina_paint::{PixmapId, Role, Weight};
-use celestina_tokens::generated::{radius, spacing};
-use celestina_ui::{fit_end, view, View};
+use celestina_ui::{view, View, ViewKind};
 
 use super::{
-    buttons, cancel_button, cancel_key, column, confirm_button, confirm_key, heading, second_key,
-    text_style, Answer, Confirmed,
+    cancel_button, cancel_key, confirm_button, confirm_key, framed, second_key, text_style, Answer,
+    Confirmed,
 };
 use crate::apps::Choices;
 use crate::copy;
@@ -18,21 +18,6 @@ use celestina_app::controls::button;
 
 /// An application's icon on screen: 20 px, as the rows of the preview.
 pub const ICON_SIZE: f32 = 20.0;
-
-/// A row's height, logical px.
-pub const ROW_HEIGHT: f32 = 40.0;
-
-/// A row's width: the wide dialog's 440 px (the chooser window's too) less
-/// its padding on both sides.
-pub const ROW_WIDTH: f32 = 440.0 - 2.0 * spacing::XL;
-
-/// The width `text` takes at type `size`, estimated on the wide side: a view
-/// has no text measure. CJK and emoji fill the em, the suite's own font 0.6
-/// of it at most.
-pub(crate) fn estimated_width(text: &str, size: f32) -> f32 {
-    let em = |c: char| if c >= '\u{2E80}' { 1.0 } else { 0.6 };
-    text.chars().map(em).sum::<f32>() * size
-}
 
 pub fn row_key(index: usize) -> Key {
     Key::indexed("sid-open-row", index as u64)
@@ -53,100 +38,52 @@ pub enum AppIcon {
     Generic,
 }
 
-struct RowKeys {
-    row: Key,
-    icon: Key,
-    name: Key,
-    badge: Key,
-}
-
 /// One application row, as the open-with dialog and the portal's chooser
-/// draw it: icon, name, a muted badge; the selected one on `AccentSoft`, the
-/// hovered one on `SurfaceHover`. Its parts' keys derive from `key`.
+/// draw it: icon, name and a muted badge, on the suite's list row.
 pub fn app_row(
     cx: &ViewCx<'_>,
     key: Key,
-    icon: AppIcon,
+    lead: View,
     name: &str,
     badge: Option<&str>,
     selected: bool,
 ) -> View {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    key.hash(&mut hasher);
-    let n = hasher.finish();
-    let keys = RowKeys {
-        row: key,
-        icon: Key::indexed("sid-app-row-icon", n),
-        name: Key::indexed("sid-app-row-name", n),
-        badge: Key::indexed("sid-app-row-badge", n),
+    let badge = badge.map(|badge| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&key, &mut hasher);
+        view::text(
+            Key::indexed("sid-app-row-badge", std::hash::Hasher::finish(&hasher)),
+            badge,
+            text_style(cx, cx.theme.type_scale.mini, Weight::Regular, Role::TextLo),
+        )
+    });
+    let spec = RowSpec {
+        lead: Lead::View(lead),
+        title: name,
+        detail: None,
+        detail_cut: Cut::End,
+        selected,
+        enabled: true,
+        trailing: badge.into_iter().collect(),
     };
-    keyed_row(cx, keys, icon, name, badge, selected)
+    list_row(key, spec, cx)
 }
 
-fn keyed_row(
-    cx: &ViewCx<'_>,
-    keys: RowKeys,
-    icon: AppIcon,
-    name: &str,
-    badge: Option<&str>,
-    selected: bool,
-) -> View {
-    let size = cx.theme.type_scale.body;
-    let lead = match icon {
-        AppIcon::Image(id) => view::image(keys.icon, id, 1.0).size(ICON_SIZE, ICON_SIZE),
-        AppIcon::File(path) => celestina_ui::View::new(
-            keys.icon,
-            celestina_ui::ViewKind::Icon {
+/// The icon of an application, at the rows' size.
+pub fn app_icon(key: Key, icon: AppIcon) -> View {
+    match icon {
+        AppIcon::Image(id) => view::image(key, id, 1.0),
+        AppIcon::File(path) => View::new(
+            key,
+            ViewKind::Icon {
                 key: celestina_paint::IconKey::File(path),
                 tint: None,
                 size: ICON_SIZE,
             },
-        )
-        .size(ICON_SIZE, ICON_SIZE),
-        AppIcon::Generic => view::icon(keys.icon, "app-window", ICON_SIZE).tint(Role::TextLo),
-    };
-    let mut row = view::row(keys.row)
-        .gap(spacing::MD)
-        .padding_xy(spacing::MD, spacing::SM)
-        .height(ROW_HEIGHT)
-        .radius(radius::SM)
-        .interactive()
-        .focusable();
-    row.style.align_items = taffy::AlignItems::CENTER;
-    // The name gives way, never the badge.
-    let badge_room = badge.map_or(0.0, |badge| {
-        spacing::MD + estimated_width(badge, cx.theme.type_scale.mini)
-    });
-    let name_room = ROW_WIDTH - 3.0 * spacing::MD - ICON_SIZE - badge_room;
-    let mut parts = vec![
-        lead,
-        view::text(
-            keys.name,
-            &fit_end(name, name_room, |t| estimated_width(t, size)),
-            text_style(
-                cx,
-                size,
-                Weight::Regular,
-                if selected { Role::Accent } else { Role::TextHi },
-            ),
-        )
-        .grow(),
-    ];
-    if let Some(badge) = badge {
-        parts.push(view::text(
-            keys.badge,
-            badge,
-            text_style(cx, cx.theme.type_scale.mini, Weight::Regular, Role::TextLo),
-        ));
+        ),
+        AppIcon::Generic => view::icon(key, "app-window", ICON_SIZE).tint(Role::TextLo),
     }
-    row = row.children(parts);
-    if selected {
-        row = row.fill(Role::AccentSoft);
-    } else if cx.lit(keys.row).hovered {
-        row = row.fill(Role::SurfaceHover);
-    }
-    row
+    .size(ICON_SIZE, ICON_SIZE)
 }
 
 #[derive(Debug)]
@@ -260,7 +197,7 @@ impl OpenWithDialog {
             .to_string_lossy()
             .into_owned();
         let size = cx.theme.type_scale.body;
-        let mut list = view::col(Key::named("sid-open-list")).gap(2.0);
+        let mut list = view::col(Key::named("sid-open-list")).gap(2.0); // style: allow off the spacing ladder
         match &self.choices {
             None => {
                 list = list.child(view::text(
@@ -280,15 +217,10 @@ impl OpenWithDialog {
                 for (i, app) in c.apps.iter().enumerate() {
                     let badge =
                         (c.default_index == Some(i)).then_some(copy::OPEN_WITH_DEFAULT_BADGE);
-                    list = list.child(keyed_row(
+                    list = list.child(app_row(
                         cx,
-                        RowKeys {
-                            row: row_key(i),
-                            icon: icon_key(i),
-                            name: Key::indexed("sid-open-name", i as u64),
-                            badge: Key::indexed("sid-open-badge", i as u64),
-                        },
-                        self.icon_of(i),
+                        row_key(i),
+                        app_icon(icon_key(i), self.icon_of(i)),
                         &app.name,
                         badge,
                         self.selected == Some(i),
@@ -297,26 +229,22 @@ impl OpenWithDialog {
             }
         }
         let on = self.selected.is_some();
-        column(
+        framed(
             "sid-open",
+            &copy::open_with_title(&name),
+            vec![list],
             vec![
-                heading(cx, "sid-open-title", &copy::open_with_title(&name)),
-                list,
-                buttons(
-                    "sid-open-buttons",
-                    vec![
-                        cancel_button(cx, copy::DIALOG_CANCEL),
-                        button(
-                            second_key(),
-                            copy::OPEN_WITH_MAKE_DEFAULT,
-                            ButtonKind::Normal,
-                            on,
-                            cx,
-                        ),
-                        confirm_button(cx, copy::OPEN_WITH_OPEN, ButtonKind::Main, on),
-                    ],
+                cancel_button(cx, copy::DIALOG_CANCEL),
+                button(
+                    second_key(),
+                    copy::OPEN_WITH_MAKE_DEFAULT,
+                    ButtonKind::Normal,
+                    on,
+                    cx,
                 ),
+                confirm_button(cx, copy::OPEN_WITH_OPEN, ButtonKind::Main, on),
             ],
+            cx,
         )
     }
 }

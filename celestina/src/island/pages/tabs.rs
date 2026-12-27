@@ -67,7 +67,7 @@ pub fn tabs(theme: &Theme, open: PageId, width: f32) -> View {
         .gap(theme.spacing.xs)
         .children(pages.into_iter().map(|page| {
             let (fill, ink) = if page == open {
-                (Role::SurfaceSelected, Role::TextHi)
+                (Role::SelectedWash, Role::TextHi)
             } else {
                 (Role::ControlFill, Role::TextLo)
             };
@@ -128,7 +128,7 @@ mod tests {
             assert_eq!(keys, want, "one tab per page, in order");
             for (tab, page) in row.children.iter().zip(shown_pages()) {
                 let want = if page == open {
-                    Role::SurfaceSelected
+                    Role::SelectedWash
                 } else {
                     Role::ControlFill
                 };

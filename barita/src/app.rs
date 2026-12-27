@@ -1,18 +1,17 @@
 //! The application: one window, the side list of eleven sections, the top bar and the page of the
 //! selected section, read from Calisto's areas.
 
-use std::{path::PathBuf, thread, time::Duration};
+use std::{cell::Cell, path::PathBuf, thread, time::Duration};
 
 use calisto_client::{Area, AreaState, Link};
 use celestina_app::{
     nav, topbar, App, AppCx, Key, Notice, NoticeAction, NoticeKind, Shortcut, TickCx, UiEvent,
     View, ViewCx, WindowOptions,
 };
+use celestina_app_pieces::{self as pieces, Frame};
 use celestina_core::activation::ActivationName;
-use celestina_paint::{IconThemes, Theme};
-use celestina_tokens::generated::{size, spacing};
+use celestina_paint::IconThemes;
 use celestina_ui::view;
-use taffy::LengthPercentage;
 
 use crate::{
     activation,
@@ -75,6 +74,9 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
 /// The xkb keysym of the digit `0`: the digits' keysyms are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
 
+/// Ctrl+F; above the sections' own ids.
+pub const SEARCH_SHORTCUT: u16 = 100;
+
 /// Ctrl+1 to Ctrl+9 and Ctrl+0, one per section of the first ten; Ctrl only.
 pub fn shortcuts() -> Vec<Shortcut> {
     Section::ALL
@@ -87,6 +89,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
             shift: false,
             alt: false,
         })
+        .chain([pieces::search_shortcut(SEARCH_SHORTCUT)])
         .collect()
 }
 
@@ -111,6 +114,9 @@ pub struct Barita {
     rules: RulesPage,
     /// Lifting the panic flag waits for its answer.
     lifting_panic: bool,
+    /// The search field the last view showed, for Ctrl+F: a focus asked for a
+    /// node no view shows would wait and land later.
+    shown_search: Cell<Option<Key>>,
 }
 
 impl Barita {
@@ -133,6 +139,7 @@ impl Barita {
             blocks: Blocks::new(),
             rules: RulesPage::new(),
             lifting_panic: false,
+            shown_search: Cell::new(None),
         }
     }
 
@@ -191,6 +198,13 @@ impl Barita {
         }
         if self.section == Section::Permissions {
             self.permissions.leave();
+        }
+        // The search field goes with its page, so its words must too.
+        match self.section {
+            Section::Vulnerabilities => self.vulnerabilities.clear_search(),
+            Section::Permissions => self.permissions.clear_search(),
+            Section::Services => self.services.clear_search(),
+            _ => {}
         }
         self.section = section;
         if self.log_sections {
@@ -341,52 +355,60 @@ impl Barita {
         }
     }
 
-    /// The whole window for `size`, with `page` as the content of the selected section, `above` it
-    /// the panic strip and `status` after the title. A page fills the room beside the list.
+    /// The whole window, with `page` as the content of the selected section, `above` it the panic
+    /// strip and `status` after the title. A page fills the room beside the list.
     pub fn frame(
         &self,
-        theme: &Theme,
-        size: (f32, f32),
         above: Option<View>,
         page: View,
         status: Option<&str>,
+        cx: &ViewCx<'_>,
     ) -> View {
-        let mode = nav::mode(size.0);
-        let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
-        let main_width = (size.0 - nav::width(mode)).max(0.0);
-        let mut main = view::col(main_key())
-            .size(main_width, body_height)
-            .padding_sides(0.0, size::WINDOW_MARGIN, size::WINDOW_MARGIN)
-            .gap(spacing::SM);
+        let theme = cx.theme;
+        let (width, height) = cx.size;
+        let body_height = (height - theme.metrics.title_band).max(0.0);
+        let mut content = view::col(main_key()).grow().gap(theme.spacing.sm);
         if let Some(above) = above {
-            main = main.child(above);
+            content = content.child(above);
         }
-        let mut main =
-            main.child(nav::section_page(PREFIX, self.section.index(), page.grow()).grow());
-        main.style.padding.left = LengthPercentage::length(spacing::SM);
-        let body = view::row(Key::named("barita-body"))
-            .height(body_height)
-            .child(nav::side_list_fitted(
+        let content =
+            content.child(nav::section_page(PREFIX, self.section.index(), page.grow()).grow());
+        let spec = Frame {
+            brand: Some(copy::APP_NAME),
+            leading: None,
+            title: self.section.title(),
+            search: None,
+            search_open: false,
+            trailing: status.map(|status| topbar::status_line(theme, PREFIX, status)),
+            nav: Some(nav::side_list_fitted(
                 theme,
                 PREFIX,
                 &Section::ALL,
                 self.section,
-                size.0,
-                (body_height - size::WINDOW_MARGIN).max(0.0),
+                width,
+                (body_height - theme.metrics.window_margin).max(0.0),
                 |section| self.badge(section),
-            ))
-            .child(main);
-        view::col(Key::named("barita-root"))
-            .size(size.0, size.1)
-            .child(topbar::top_bar(
-                theme,
-                PREFIX,
-                copy::APP_NAME,
-                self.section.title(),
-                status.map(|status| topbar::status_line(theme, PREFIX, status)),
-                size.0,
-            ))
-            .child(body)
+            )),
+            content,
+        };
+        pieces::frame(PREFIX, spec, cx)
+    }
+
+    /// The search field of the page the last view showed, if it showed one.
+    pub fn search_field(&self) -> Option<Key> {
+        self.shown_search.get()
+    }
+
+    /// The key of the selected section's search field, shown or not.
+    fn section_search(&self) -> Option<Key> {
+        match self.section {
+            Section::Vulnerabilities => Some(Vulnerabilities::search_key()),
+            Section::Services => Some(Services::search_key()),
+            Section::Permissions => Some(permissions::search_key()),
+            Section::Connections => Some(connections::detail_search_key()),
+            Section::Blocks => Some(blocks::page::search_key()),
+            _ => None,
+        }
     }
 
     /// The content of the selected section when its area can be read.
@@ -542,6 +564,11 @@ impl Barita {
     }
 }
 
+/// Whether `view` or a node under it is keyed `key`.
+fn holds(view: &View, key: Key) -> bool {
+    view.key == key || view.children.iter().any(|child| holds(child, key))
+}
+
 /// Tells the person how a call went, with «Deshacer» when it can be undone.
 fn tell(cx: &mut AppCx<'_>, feedback: Feedback) {
     match feedback {
@@ -582,12 +609,12 @@ impl App for Barita {
     fn view(&self, cx: &ViewCx<'_>) -> View {
         // The strip takes its room from the page under it.
         let strip = panic::on(&self.env).then(|| {
-            let width = page_area(cx.size).0;
+            let width = page_area(cx).0;
             panic::strip(&self.env, self.lifting_panic, width, cx)
         });
         let taken = strip
             .as_ref()
-            .map_or(0.0, |(_, height)| height + spacing::SM);
+            .map_or(0.0, |(_, height)| height + cx.theme.spacing.sm);
         let window = cx;
         let cx = &ViewCx {
             size: (cx.size.0, cx.size.1 - taken),
@@ -602,7 +629,9 @@ impl App for Barita {
         let status = if board.is_some() { None } else { self.status() };
         let page = board.unwrap_or_else(|| self.page(cx));
         let strip = strip.map(|(view, _)| view);
-        let root = self.frame(cx.theme, window.size, strip, page, status.as_deref());
+        let root = self.frame(strip, page, status.as_deref(), window);
+        self.shown_search
+            .set(self.section_search().filter(|key| holds(&root, *key)));
         match self.blocks.bar_view(&self.env, window) {
             Some(bar) => root.child(bar),
             None => root,
@@ -755,7 +784,12 @@ impl App for Barita {
     }
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
-        if self.shortcut_selects(id) {
+        if id == SEARCH_SHORTCUT {
+            if let Some(key) = self.search_field() {
+                cx.focus(key);
+                cx.redraw();
+            }
+        } else if self.shortcut_selects(id) {
             cx.redraw();
         }
     }

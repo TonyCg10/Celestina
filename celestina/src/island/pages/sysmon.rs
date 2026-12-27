@@ -40,7 +40,7 @@ pub fn open_key() -> Key {
 
 /// The System page's width as a capsule sheet, logical px (the approved
 /// preview's).
-const SHEET_W: f32 = 360.0;
+const SHEET_W: f32 = crate::widths::SHEET_PAGE;
 
 /// The System page.
 #[derive(Clone, Copy, Debug)]
@@ -415,6 +415,7 @@ mod tests {
                 text,
                 style,
                 max_width,
+                ..
             } = find(&v, Key::named("note-text"))
                 .expect("a note")
                 .kind

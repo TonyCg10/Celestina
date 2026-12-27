@@ -68,6 +68,10 @@ fn request(mode: Mode, dir: &Path) -> Request {
         current_folder: Some(dir.to_path_buf()),
         current_name: String::new(),
         filters: Vec::new(),
+        current_filter: None,
+        choices: Vec::new(),
+        current_file: None,
+        picked: Default::default(),
         answer: Answer::default(),
     }
 }
@@ -1035,4 +1039,88 @@ fn a_latin_1_file_name_answers_with_percent_encoded_bytes() -> Result<(), Box<dy
         Some(vec![path])
     );
     Ok(())
+}
+
+#[test]
+fn choices_come_back_with_the_answer() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = temp("choices");
+    touch(&dir, &["a.png"]);
+    let (client, _server, messages) = served()?;
+    let png = ("Png".to_owned(), vec![(0u32, "*.png".to_owned())]);
+    let options = vec![
+        (
+            "choices",
+            Value::from(vec![(
+                "ro".to_owned(),
+                "_Read only".to_owned(),
+                Vec::<(String, String)>::new(),
+                "false".to_owned(),
+            )]),
+        ),
+        ("filters", Value::from(vec![png.clone()])),
+        ("accept_label", Value::from("_Send")),
+    ];
+    let wanted = dir.join("a.png");
+    let folder = dir.clone();
+    let (reply, request) = call(&client, &messages, "OpenFile", options, move |asked| {
+        // The window toggles the box and accepts, as a person would.
+        let mut asked_here = request_for(&folder, "p1");
+        asked_here.choices = asked.choices.clone();
+        asked_here.filters = asked.filters.clone();
+        asked_here.picked = asked.picked.clone();
+        let mut rig = Rig::new(&folder);
+        let (id, _) = rig.open(asked_here, 1);
+        let toggle = siderita_parts::pick::choices::choice_key(0);
+        let small = rig.pickers.get(id).map(|p| build(p, (520.0, 380.0)));
+        assert!(small.is_some_and(|view| find(&view, toggle).is_some()));
+        rig.click(id, toggle);
+        rig.click_entry(id, &wanted, KeyMods::default());
+        rig.click(id, window::accept_key());
+        Some(vec![wanted])
+    })?;
+    assert_eq!(request.accept_label, "Send");
+    assert_eq!(request.choices[0].label, "Read only");
+    let got = |key: &str| reply.1.get(key).and_then(|v| v.try_clone().ok());
+    assert_eq!(
+        got("choices").and_then(|v| Vec::<(String, String)>::try_from(v).ok()),
+        Some(vec![("ro".to_owned(), "true".to_owned())])
+    );
+    assert_eq!(
+        got("current_filter").and_then(|v| <(String, Vec<(u32, String)>)>::try_from(v).ok()),
+        Some(png)
+    );
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn the_current_filter_opens_selected() {
+    let dir = temp("current-filter");
+    touch(&dir, &["a.png", "c.txt"]);
+    let mut rig = Rig::new(&dir);
+    let text = Filter::new("Text", ["*.txt".to_owned()]);
+    let mut asked = request(Mode::Open, &dir);
+    asked.filters = vec![Filter::new("Png", ["*.png".to_owned()]), text.clone()];
+    asked.current_filter = Some(text);
+    let (id, _) = rig.open(asked, 1);
+    assert_eq!(rig.pickers.get(id).map(|p| p.filter), Some(2));
+    assert_eq!(listed_names(&rig, id), ["c.txt"]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_current_file_sets_folder_and_name() {
+    let dir = temp("current-file");
+    let sub = dir.join("sub");
+    assert!(fs::create_dir_all(&sub).is_ok());
+    touch(&sub, &["informe.md"]);
+    let mut rig = Rig::new(&dir);
+    let mut asked = request(Mode::Save, &dir);
+    asked.current_name = "other.md".to_owned();
+    asked.current_file = Some(sub.join("informe.md"));
+    let (id, _) = rig.open(asked, 1);
+    let picker = rig.pickers.get(id);
+    assert_eq!(picker.and_then(|p| p.location()), Some(sub.as_path()));
+    assert_eq!(picker.map(|p| p.name.as_str()), Some("informe.md"));
+    let _ = fs::remove_dir_all(&dir);
 }

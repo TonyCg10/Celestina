@@ -48,6 +48,7 @@ use std::time::{Duration, Instant};
 
 use celestina_lock_proto::{render, service_check, LineReader, Service, StatusLine, Verdict};
 use celestina_shell::lock::{ChildExit, Event, GenerationReader, LockedProof};
+use celestina_tokens::{LockLook, LOOK_VARIABLE};
 use celestina_wayland::lock::{LAUNCHER_SHELL, LAUNCHER_VARIABLE};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags};
 use rustix::fs::{fcntl_setfl, OFlags};
@@ -55,6 +56,7 @@ use rustix::process::{getuid, pidfd_open, pidfd_send_signal, Pid, PidfdFlags, Si
 use rustix::time::Timespec;
 
 use super::bundle;
+use super::look::LookStore;
 use crate::providers::Worker;
 use crate::wallpaper::thumbnail::ThumbnailStore;
 
@@ -193,6 +195,9 @@ pub struct Config {
     /// environment override applied. When it is, the lock gets
     /// [`REDUCED_MOTION_VARIABLE`] and shows its prompt at once.
     pub reduced_motion: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// How the lock looks, for one spawn: the last look in memory, never a
+    /// read of the settings file. The lock gets it as [`LOOK_VARIABLE`].
+    pub look: Arc<dyn Fn() -> LockLook + Send + Sync>,
 }
 
 impl std::fmt::Debug for Config {
@@ -214,7 +219,7 @@ impl Config {
     /// # Errors
     ///
     /// When this executable's own path cannot be read.
-    pub fn production(thumbnails: ThumbnailStore) -> io::Result<Self> {
+    pub fn production(thumbnails: ThumbnailStore, look: LookStore) -> io::Result<Self> {
         let exe = std::env::current_exe()?;
         let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
         Ok(Self {
@@ -227,13 +232,14 @@ impl Config {
             thumbnails,
             utc_offset: Arc::new(production_utc_offset),
             reduced_motion: Arc::new(|| celestina_settings::load().reduced_motion),
+            look: Arc::new(move || look.get()),
         })
     }
 }
 
 /// The variable that tells the lock reduced motion is on: the name and the
-/// meaning (set, to anything) the greeter and the settings crate use. It is the
-/// one name added to the allowlist, and only per spawn, when the setting is on.
+/// meaning (set, to anything) the greeter and the settings crate use. It is
+/// added to the allowlist only per spawn, when the setting is on.
 pub const REDUCED_MOTION_VARIABLE: &str = "CELESTINA_REDUCED_MOTION";
 
 /// The environment of one spawn: `base` (the allowlist), and the reduced
@@ -248,6 +254,13 @@ fn spawn_environment(base: &[(OsString, OsString)], reduced: bool) -> Vec<(OsStr
     if reduced {
         env.push((OsString::from(REDUCED_MOTION_VARIABLE), OsString::from("1")));
     }
+    env
+}
+
+/// `env` with `look` in [`LOOK_VARIABLE`], in place of any value it held.
+fn with_look(mut env: Vec<(OsString, OsString)>, look: &LockLook) -> Vec<(OsString, OsString)> {
+    env.retain(|(name, _)| name != LOOK_VARIABLE);
+    env.push((OsString::from(LOOK_VARIABLE), OsString::from(look.encode())));
     env
 }
 
@@ -723,16 +736,16 @@ impl Run {
             &self.config.thumbnails,
         ))
         .map_err(LaunchError::Bundle)?;
+        let env = with_look(
+            spawn_environment(&self.config.env, (self.config.reduced_motion)()),
+            &(self.config.look)(),
+        );
         let mut command = Command::new(lock.exec_path());
         command
             .arg0(self.config.lock_file)
             .args(&self.config.args)
             .env_clear()
-            .envs(
-                spawn_environment(&self.config.env, (self.config.reduced_motion)())
-                    .iter()
-                    .map(|(k, v)| (k, v)),
-            )
+            .envs(env)
             // A group of its own: a signal to the shell's group does not
             // reach the lock.
             .process_group(0)
@@ -1126,6 +1139,29 @@ mod tests {
     }
 
     #[test]
+    fn spawn_passes_the_look_and_nothing_else() {
+        let base = allowlisted_environment(|_| Some(OsString::from("x")));
+        let look = LockLook {
+            weight: 600,
+            ..LockLook::DEFAULT
+        };
+        for reduced in [false, true] {
+            let before = spawn_environment(&base, reduced);
+            let env = with_look(before.clone(), &look);
+            let (last, rest) = env.split_last().expect("the look");
+            assert_eq!(rest, before);
+            assert_eq!(last.0, "CELESTINA_LOOK");
+            assert_eq!(LockLook::decode(&last.1), look);
+            // A value already there for it is replaced, not repeated.
+            let mut hostile = before.clone();
+            hostile.insert(0, (OsString::from(LOOK_VARIABLE), OsString::from("x")));
+            assert_eq!(with_look(hostile, &look), env);
+        }
+        // The allowlist itself never holds it.
+        assert!(base.iter().all(|(name, _)| name != LOOK_VARIABLE));
+    }
+
+    #[test]
     fn no_override_variable_is_read_by_the_supervisor() {
         // The only `env::var` of the module is the production allowlist's.
         let source = include_str!("supervisor.rs");
@@ -1171,6 +1207,7 @@ mod tests {
                 thumbnails: ThumbnailStore::default(),
                 utc_offset: Arc::new(|| None),
                 reduced_motion: Arc::new(|| false),
+                look: Arc::new(LockLook::default),
             },
             publish: Box::new(move |event| {
                 events.lock().expect("events").push(event);

@@ -477,11 +477,11 @@ Setup as written for the run:
 - **Related implementation:** LIQ-1
 - **Requires:** as the suite's VAL-LIQ-1
 - **Procedure:** open Cuprita on «Material»; move each card's sliders, switch
-  the contrast curve off and on, pick each accent swatch, unlink and relink
-  «Formas»; press each card's «Restablecer», then «Restablecer todo».
+  the contrast curve off and on, pick each accent swatch; press each card's
+  «Restablecer», then «Restablecer todo».
 - **Pass condition:** every change shows on the shell and on the open suite
   windows within about a second; the plate brightness stops at 0.57 and the
-  contrast ceiling at 0.42; linked shapes stay concentric; each reset brings
+  contrast ceiling at 0.42; each reset brings
   back only its card's defaults, and «Restablecer todo» all of them.
 - **Result:** not run
 - **Evidence:** [LIQ-1](../docs/evidence/2026-12-20-liq-1.md)

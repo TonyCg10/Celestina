@@ -3,27 +3,24 @@
 
 use std::{collections::VecDeque, path::PathBuf};
 
-use celestina_app::{
-    controls::{button, ButtonKind},
-    ViewCx,
-};
-use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::type_scale;
-use celestina_ui::{view, Key, View};
-use taffy::{FlexDirection, JustifyContent};
+use celestina_app::ViewCx;
+use celestina_ui::{Key, View};
 
-use crate::{copy, tabs::Tabs};
+use crate::tabs::Tabs;
+
+/// Names the dialog's nodes.
+const PREFIX: &str = "grafita-dialog";
 
 pub fn save_key() -> Key {
-    Key::named("grafita-dialog-save")
+    celestina_app_pieces::save_key(PREFIX)
 }
 
 pub fn discard_key() -> Key {
-    Key::named("grafita-dialog-discard")
+    celestina_app_pieces::discard_key(PREFIX)
 }
 
 pub fn cancel_key() -> Key {
-    Key::named("grafita-dialog-cancel")
+    celestina_app_pieces::cancel_key(PREFIX)
 }
 
 /// A button of the dialog, by its key.
@@ -202,51 +199,8 @@ impl Closing {
     }
 }
 
-/// The dialog about the tab named `name`: «Guardar» has the focus (it comes
-/// first in the tab order and is laid out last).
+/// The suite's unsaved-changes dialog about the tab named `name`. The answer
+/// removes the dialog or moves it on, so its buttons are never busy.
 pub fn dialog(cx: &ViewCx<'_>, name: &str) -> View {
-    let title = view::text(
-        Key::named("grafita-dialog-title"),
-        copy::UNSAVED_TITLE,
-        TextStyle {
-            size: type_scale::ROW_TITLE,
-            weight: Weight::Semibold,
-            tabular: false,
-            role: Role::TextHi,
-        },
-    );
-    let text = view::text(
-        Key::named("grafita-dialog-text"),
-        &copy::unsaved_text(name),
-        TextStyle {
-            size: type_scale::BODY,
-            weight: Weight::Regular,
-            tabular: false,
-            role: Role::TextLo,
-        },
-    );
-    let mut buttons = view::row(Key::named("grafita-dialog-buttons"))
-        .gap(cx.theme.spacing.sm)
-        .child(button(save_key(), copy::SAVE, ButtonKind::Main, true, cx))
-        .child(button(
-            discard_key(),
-            copy::DISCARD,
-            ButtonKind::Destructive,
-            true,
-            cx,
-        ))
-        .child(button(
-            cancel_key(),
-            copy::CANCEL,
-            ButtonKind::Cancel,
-            true,
-            cx,
-        ));
-    buttons.style.flex_direction = FlexDirection::RowReverse;
-    buttons.style.justify_content = JustifyContent::FLEX_START;
-    view::col(Key::named("grafita-dialog"))
-        .gap(cx.theme.spacing.md)
-        .child(title)
-        .child(text)
-        .child(buttons)
+    celestina_app_pieces::unsaved(PREFIX, name, false, cx)
 }

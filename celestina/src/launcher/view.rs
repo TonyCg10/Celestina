@@ -5,12 +5,15 @@
 //! shows its icon, its name and its generic name; a switch's row its
 //! semantic icon, its command and what it does; a minimised window's row
 //! (the selector) its icon, its title and its application id. The selected
-//! row has the control fill the Island's pages give their current row.
+//! row has the accent wash and leading bar, a selected cell the wash and
+//! outline.
 
+use celestina_app_kit::selection;
+use celestina_app_pieces::tile_selected;
 use celestina_paint::{IconKey, Rect, Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, FieldId, Key, Plate, View, ViewKind};
 use std::ops::Range;
-use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
+use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
 
 use super::{
     groups::Group,
@@ -56,7 +59,6 @@ pub const TAB_ROW_H: f32 = 36.0;
 /// A tab's height and corner radius, its glyph, its side padding and the
 /// gap between its glyph and its label.
 const TAB_H: f32 = 32.0;
-const TAB_RADIUS: f32 = 16.0;
 const TAB_ICON: f32 = 18.0;
 const TAB_PAD_X: f32 = 9.0;
 const TAB_LABEL_GAP: f32 = 6.0;
@@ -518,6 +520,11 @@ fn search_glyph(loader: Option<f32>) -> View {
     }
 }
 
+/// The tabs' corner: the theme's button one, a pill where buttons are.
+fn tab_radius(theme: &Theme) -> f32 {
+    theme.metrics.radius.button.unwrap_or(TAB_H / 2.0)
+}
+
 /// The glyph's name and the label of `tab`.
 fn tab_parts(tab: Tab) -> (&'static str, &'static str) {
     match tab {
@@ -543,7 +550,7 @@ fn tab_row(theme: &Theme, state: &LauncherState) -> View {
         let open = *tab == state.tab;
         let mut pill = centred(view::row(tab_key(i)))
             .height(TAB_H)
-            .radius(TAB_RADIUS)
+            .radius(tab_radius(theme))
             .padding_xy(TAB_PAD_X, 0.0)
             .gap(TAB_LABEL_GAP)
             .child(icon(
@@ -553,7 +560,7 @@ fn tab_row(theme: &Theme, state: &LauncherState) -> View {
                 TAB_ICON,
             ));
         if open {
-            pill = pill.fill(Role::ControlFill).child(view::text(
+            pill = pill.fill(Role::SelectedWash).child(view::text(
                 Key::indexed("launcher-tab-label", i as u64),
                 label,
                 style(theme.type_scale.body, Role::TextHi),
@@ -572,7 +579,7 @@ fn tab_row(theme: &Theme, state: &LauncherState) -> View {
     };
     let mut button = centred(view::row(view_button_key()))
         .size(VIEW_BUTTON_W, TAB_H)
-        .radius(TAB_RADIUS)
+        .radius(tab_radius(theme))
         .interactive()
         .child(icon(
             Key::named("launcher-view-icon"),
@@ -598,7 +605,7 @@ fn mode_row(theme: &Theme, open: Mode) -> View {
         let role = if is_open { Role::TextHi } else { Role::TextLo };
         let mut pill = centred(view::row(mode_key(i)))
             .height(TAB_H)
-            .radius(TAB_RADIUS)
+            .radius(tab_radius(theme))
             .padding_xy(TAB_PAD_X, 0.0)
             .gap(TAB_LABEL_GAP)
             .child(icon(
@@ -613,7 +620,7 @@ fn mode_row(theme: &Theme, open: Mode) -> View {
                 style(theme.type_scale.body, role),
             ));
         pill = if is_open {
-            pill.fill(Role::ControlFill)
+            pill.fill(Role::SelectedWash)
         } else {
             pill.interactive()
         };
@@ -768,20 +775,32 @@ fn cell(
         .interactive()
         .plate(Plate::Row);
     v.style.justify_content = JustifyContent::CENTER;
+    let v = v
+        .child(icon(
+            Key::indexed("launcher-icon", i),
+            glyph,
+            tint,
+            CELL_ICON,
+        ))
+        .child(view::text(
+            Key::indexed("launcher-name", i),
+            &name,
+            name_style,
+        ));
     if selected {
-        v = v.fill(Role::ControlFill);
+        tile_selected(v, theme)
+    } else {
+        v
     }
-    v.child(icon(
-        Key::indexed("launcher-icon", i),
-        glyph,
-        tint,
-        CELL_ICON,
-    ))
-    .child(view::text(
-        Key::indexed("launcher-name", i),
-        &name,
-        name_style,
-    ))
+}
+
+/// `row` as the chosen one: the accent wash and the leading bar.
+fn chosen(row: View, theme: &Theme) -> View {
+    let mut bar =
+        selection::mark(Key::named("launcher-chosen"), theme.radius_md).absolute(0.0, 0.0);
+    bar.style.size.width = Dimension::percent(1.0);
+    bar.style.size.height = Dimension::length(theme.row_height);
+    row.fill(Role::SelectedWash).child(bar)
 }
 
 /// A window's icon by its theme name, or the fallback glyph.
@@ -838,13 +857,29 @@ enum Detail {
 
 /// One row: the icon, the name growing, the secondary text on the right.
 fn row(theme: &Theme, state: &LauncherState, index: usize, row: &Row, selected: bool) -> View {
+    let v = plain_row(theme, state, index, row, selected);
+    if selected {
+        chosen(v, theme)
+    } else {
+        v
+    }
+}
+
+/// The row's content; `selected` only changes what the row says.
+fn plain_row(
+    theme: &Theme,
+    state: &LauncherState,
+    index: usize,
+    row: &Row,
+    selected: bool,
+) -> View {
     let i = index as u64;
     let glyph = |key: IconKey, tint: Option<Role>| {
         icon(Key::indexed("launcher-icon", i), key, tint, ICON_SIZE)
     };
     let semantic = |name: &'static str| glyph(IconKey::Semantic(name), Some(Role::TextLo));
     let (lead, name, detail) = match row {
-        Row::Calc { result } => return calc_row(theme, result, selected, state.copied),
+        Row::Calc { result } => return calc_row(theme, result, state.copied),
         Row::App(app) => {
             let (key, tint) = app_glyph(app);
             (
@@ -938,9 +973,6 @@ fn row(theme: &Theme, state: &LauncherState, index: usize, row: &Row, selected: 
         .radius(theme.radius_md)
         .interactive()
         .plate(Plate::Row);
-    if selected {
-        v = v.fill(Role::ControlFill);
-    }
     v = v.child(lead).child(
         view::text(
             Key::indexed("launcher-name", i),
@@ -1040,7 +1072,7 @@ fn clip_picture(
 /// result in the title size, and on the right the action with an Enter key
 /// cap, or "Copied" in the success colour once the result is on the
 /// clipboard.
-fn calc_row(theme: &Theme, result: &str, selected: bool, copied: bool) -> View {
+fn calc_row(theme: &Theme, result: &str, copied: bool) -> View {
     let (glyph, word, word_role) = if copied {
         ("check", copy::LAUNCHER_CALC_COPIED, Role::Success)
     } else {
@@ -1061,16 +1093,13 @@ fn calc_row(theme: &Theme, result: &str, selected: bool, copied: bool) -> View {
             theme,
         ));
     }
-    let mut v = centred(view::row(calc_key()))
+    let v = centred(view::row(calc_key()))
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
         .plate(Plate::Row);
-    if selected {
-        v = v.fill(Role::ControlFill);
-    }
     v.child(icon(
         Key::named("launcher-calc-icon"),
         IconKey::Semantic(glyph),
@@ -1437,7 +1466,7 @@ mod tests {
     }
 
     #[test]
-    fn the_selected_row_has_the_control_fill_and_the_others_none() {
+    fn the_selected_row_has_the_wash_and_bar_and_the_others_none() {
         let theme = Theme::dark();
         let index = [entry("aa", "Ga"), entry("ab", "Gb")];
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
@@ -1452,7 +1481,11 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(fills, [None, Some(Role::ControlFill)]);
+        assert_eq!(fills, [None, Some(Role::SelectedWash)]);
+        // The chosen row alone has the leading bar.
+        let bar = selection::bar_key(Key::named("launcher-chosen"));
+        assert!(find(&rows[1], bar).is_some());
+        assert!(find(&rows[0], bar).is_none());
         assert!(rows.iter().all(|r| r.interactive && !r.focusable));
         assert_eq!(row_of(row_key(1), 2), Some(1));
         assert_eq!(row_of(row_key(2), 2), None);
@@ -1668,7 +1701,7 @@ mod tests {
         assert!(matches!(
             row.kind,
             ViewKind::Box {
-                fill: Some(Role::ControlFill),
+                fill: Some(Role::SelectedWash),
                 ..
             }
         ));
@@ -1830,7 +1863,7 @@ mod tests {
         assert!(matches!(
             all.kind,
             ViewKind::Box {
-                fill: Some(Role::ControlFill),
+                fill: Some(Role::SelectedWash),
                 radius,
                 ..
             } if radius == 16.0
@@ -1920,8 +1953,18 @@ mod tests {
         let first = &cells[0];
         assert!(matches!(
             first.kind,
-            ViewKind::Box { fill: Some(Role::ControlFill), radius, .. } if radius == theme.radius_md
+            ViewKind::Box { radius, .. } if radius == theme.radius_md
         ));
+        // The chosen cell carries the wash and the outline over itself.
+        assert!(first.children.iter().any(|c| matches!(
+            c.kind,
+            ViewKind::Box {
+                fill: Some(Role::SelectedWash),
+                stroke: Some(Role::SelectedBar),
+                ..
+            }
+        )));
+        assert_eq!(cells[1].children.len(), 2);
         assert!(matches!(cells[1].kind, ViewKind::Box { fill: None, .. }));
         assert!(matches!(
             first.children[0].kind,
@@ -2192,7 +2235,7 @@ mod tests {
             assert_eq!(mode_of(pill.key), Some(i));
             assert_eq!(pill.style.size.height, taffy::Dimension::length(32.0));
             let open = i == 2;
-            assert_eq!(fill_of(pill), open.then_some(Role::ControlFill));
+            assert_eq!(fill_of(pill), open.then_some(Role::SelectedWash));
             assert_eq!(pill.interactive, !open);
             assert_eq!(texts_of(pill).len(), 1, "glyph and name on each");
         }

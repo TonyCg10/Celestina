@@ -162,7 +162,7 @@ fn back_row(theme: &Theme, label: &str) -> View {
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
-        .radius(theme.radius_sm)
+        .radius(theme.metrics.radius.row)
         .child(
             view::icon(Key::named("tray-pane-back-mark"), "chevron-left", MARK).tint(Role::TextHi),
         )

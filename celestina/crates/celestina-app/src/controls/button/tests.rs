@@ -1,6 +1,6 @@
 use celestina_paint::Role;
 use celestina_tokens::generated::{control, opacity};
-use celestina_ui::{DrawShape, Key, UiEvent, View, ViewKind, ELLIPSIS};
+use celestina_ui::{DrawShape, Key, TextFit, UiEvent, View, ViewKind};
 
 use super::*;
 use crate::controls::testing::{Bench, Stage, XKB_KEY_RETURN, XKB_KEY_SPACE};
@@ -260,23 +260,39 @@ fn the_destructive_button_is_a_danger_fill_with_its_own_ink() {
 #[test]
 fn a_long_button_label_is_cut_with_an_ellipsis() {
     let long = "x".repeat(200);
-    let bench = Bench::new(Stage::new(move |cx| {
+    let mut bench = Bench::new(Stage::new(move |cx| {
         button(key(), &long, ButtonKind::Normal, true, cx)
     }));
+    bench.frame();
     let label = bench.view_of(Key::named("label")).expect("the label");
-    let ViewKind::Text { text, style, .. } = &label.kind else {
-        panic!("the label is text");
-    };
-    assert!(text.ends_with(ELLIPSIS), "{text}");
-    assert!(text.chars().count() < 200);
-    // Cut to what the window can show, a glyph counting as 0.6 of its size.
-    let room = crate::controls::testing::SIZE.0 - 2.0 * control::WINDOW_BUTTON_PADDING_HORIZONTAL;
-    let glyph = (style.size * 0.6).max(7.0);
-    assert!(text.chars().count() as f32 * glyph <= room, "{text}");
-    // A short one is whole.
-    let bench = Bench::new(stage(ButtonKind::Normal, true));
-    let label = bench.view_of(Key::named("label")).expect("the label");
-    assert!(matches!(&label.kind, ViewKind::Text { text, .. } if text == "Save"));
+    assert!(matches!(
+        label.kind,
+        ViewKind::Text {
+            fit: TextFit::End,
+            ..
+        }
+    ));
+    let (capsule, text) = (bench.rect(key()), bench.rect(Key::named("label")));
+    assert!(capsule.w <= crate::controls::testing::SIZE.0);
+    assert!(text.x + text.w <= capsule.x + capsule.w, "{text:?}");
+}
+
+#[test]
+fn buttons_follow_density() {
+    use celestina_settings::{Appearance, Density};
+    for (density, height) in [
+        (Density::Compact, 30.0),
+        (Density::Normal, 36.0),
+        (Density::Roomy, 42.0),
+    ] {
+        let appearance = Appearance {
+            density,
+            ..Appearance::default()
+        };
+        let mut bench = Bench::with(stage(ButtonKind::Normal, true), appearance);
+        bench.frame();
+        assert_eq!(bench.rect(key()).h, height, "{density:?}");
+    }
 }
 
 #[test]
@@ -522,7 +538,7 @@ fn shown_and_named(bench: &Bench<Stage>) -> (String, Option<String>) {
 #[test]
 fn footer_label_elides_at_larger_text() {
     let whole = "Add a music folder to the library…";
-    let room = celestina_app_kit::nav::footer_room();
+    let room = celestina_app_kit::nav::footer_room(&celestina_paint::Theme::dark());
     let mut bench = Bench::larger(Stage::new(move |cx| {
         button_within(
             key(),
@@ -535,11 +551,9 @@ fn footer_label_elides_at_larger_text() {
         )
     }));
     bench.frame();
-    let (text, name) = shown_and_named(&bench);
-    assert!(
-        text.ends_with(ELLIPSIS) && text.chars().count() < whole.chars().count(),
-        "{text}"
-    );
+    let (_, name) = shown_and_named(&bench);
+    let (capsule, label) = (bench.rect(key()), bench.rect(Key::named("label")));
+    assert!(label.x + label.w <= capsule.x + capsule.w, "{label:?}");
     assert_eq!(name.as_deref(), Some(whole));
     assert!(bench.rect(key()).w <= room + 0.5);
 }

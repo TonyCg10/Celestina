@@ -408,22 +408,30 @@ pub fn wheel_key(key: Key) -> Key {
     derived(key, WHEEL_PART)
 }
 
+// The bar's fixed geometry: no density moves it.
+// style: allow the track's width, the active step
+const TRACK_W: f32 = spacing::SM;
+// style: allow the handle's resting width
+const HANDLE_W: f32 = spacing::XS;
+// style: allow the shortest handle
+const HANDLE_MIN: f32 = spacing::XXL;
+
 /// The bar at the area's right edge: a track as wide as the active step
 /// with the handle centred in it, at its thin resting width.
 fn bar(key: Key, state: &ScrollState, track: f32) -> View {
     let handle_length = (state.viewport / state.content * track)
         .min(track)
-        .max(spacing::XXL);
+        .max(HANDLE_MIN);
     let travel = (track - handle_length).max(0.0);
     let at = (state.offset() / state.max()).clamp(0.0, 1.0);
     let handle = view::col(derived(key, HANDLE_PART))
-        .size(spacing::XS, handle_length)
-        .radius(spacing::XS / 2.0)
+        .size(HANDLE_W, handle_length)
+        .radius(HANDLE_W / 2.0)
         .fill(Role::HairlineControl)
         .still()
-        .absolute((spacing::SM - spacing::XS) / 2.0, at * travel);
+        .absolute((TRACK_W - HANDLE_W) / 2.0, at * travel);
     let mut bar = view::col(derived(key, BAR_PART))
-        .size(spacing::SM, track)
+        .size(TRACK_W, track)
         .absolute(0.0, 0.0)
         .child(handle);
     bar.style.inset.left = LengthPercentageAuto::auto();

@@ -10,7 +10,6 @@ use calcita_core::annot::{
 };
 use celestina_app::controls::text_editor;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::radius;
 use celestina_ui::{view, EditorId, FieldId, Key, UiEvent, View};
 
 use crate::{
@@ -346,11 +345,10 @@ pub fn control_view(doc: &DocState) -> Option<View> {
         _ => view::field(field_key(), FORM_FIELD, "", style(size)).grow(),
     };
     Some(
-        view::col(control_key())
-            .fill(Role::Card)
+        canvas::opaque(view::col(control_key()))
             .stroke(Role::Accent)
             .stroke_width(ACTIVE_LINE)
-            .radius(radius::XS)
+            .radius(doc.metrics.get().radius.xs)
             .absolute(x, y)
             .size(w, h)
             .label(name)
@@ -385,7 +383,7 @@ pub fn overlays(doc: &DocState) -> Vec<View> {
             view::col(box_key(index))
                 .stroke(Role::DividerStrong)
                 .stroke_width(BOX_LINE)
-                .radius(radius::XS)
+                .radius(doc.metrics.get().radius.xs)
                 .absolute(x, y)
                 .size(w, h),
         );
@@ -395,7 +393,7 @@ pub fn overlays(doc: &DocState) -> Vec<View> {
             view::col(active_key())
                 .stroke(Role::Accent)
                 .stroke_width(ACTIVE_LINE)
-                .radius(radius::XS)
+                .radius(doc.metrics.get().radius.xs)
                 .absolute(x, y)
                 .size(w, h),
         );

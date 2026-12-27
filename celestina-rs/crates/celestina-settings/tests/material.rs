@@ -6,7 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 use celestina_settings::material::range;
 use celestina_settings::{
     load_material, render_niri_material, save, save_material, write_niri_material_to, Appearance,
-    Material,
+    Material, Roundness,
 };
 
 static ENVIRONMENT: Mutex<()> = Mutex::new(());
@@ -74,7 +74,7 @@ fn unknown_lines_and_the_root_keys_survive_both_writers() {
     })
     .expect("saved");
     let text = std::fs::read_to_string(home.file()).expect("file");
-    assert!(text.starts_with("# mine\nwallpaper_tint = false\nreduced_motion = true\ntext_scale = \"normal\"\n[material]\n# note\nfuture_key = 1\nliquid_brightness = 0.7\n"));
+    assert!(text.starts_with("# mine\nwallpaper_tint = false\nreduced_motion = true\ntext_scale = \"normal\"\ndensity = \"normal\"\nroundness = \"current\"\n[material]\n# note\nfuture_key = 1\nliquid_brightness = 0.7\n"));
     assert_eq!(load_material().glass.brightness, 0.7);
 }
 
@@ -84,24 +84,22 @@ fn saved_values_are_clamped_and_loaded_values_too() {
     let mut value = Material::default();
     value.contrast.knee_ceiling = 0.9;
     value.plates.brightness = 0.9;
-    value.shapes.window_radius = 500.0;
     save_material(&value).expect("saved");
     let loaded = load_material();
     assert_eq!(loaded.contrast.knee_ceiling, range::KNEE_CEILING.max);
     assert_eq!(loaded.plates.brightness, range::PLATE_BRIGHTNESS.max);
-    assert_eq!(loaded.shapes.window_radius, range::RADIUS.max);
     let text = std::fs::read_to_string(home.file()).expect("file");
     assert!(text.contains("knee_ceiling = 0.42\n"));
     std::fs::write(
         home.file(),
-        "[material]\nliquid_saturation = 7\nrow_radius = oops\n",
+        "[material]\nliquid_saturation = 7\nrim_glow_depth = oops\n",
     )
     .expect("written");
     let loaded = load_material();
     assert_eq!(loaded.glass.saturation, 2.0);
     assert_eq!(
-        loaded.shapes.row_radius,
-        Material::default().shapes.row_radius
+        loaded.glass.rim_glow_depth,
+        Material::default().glass.rim_glow_depth
     );
 }
 
@@ -156,7 +154,7 @@ window-rule {
 }
 
 layer-rule {
-    match namespace="^celestina-(panel|panel-menu|panel-child-menu|overlay|toasts|osd|keymap|dense-glass|polkit-prompt|keyring-prompt)$"
+    match namespace="^celestina-(panel|panel-menu|panel-child-menu|overlay|toasts|osd|keymap|dense-glass|polkit-prompt|keyring-prompt|nm-secret|access-prompt|overview)$|^pirita-centre$"
 
     background-effect {
         blur true
@@ -204,7 +202,10 @@ layer-rule {
 
 #[test]
 fn the_default_kdl_is_the_golden_text() {
-    assert_eq!(render_niri_material(&Material::default()), GOLDEN);
+    assert_eq!(
+        render_niri_material(&Material::default(), Roundness::Current),
+        GOLDEN
+    );
 }
 
 #[test]
@@ -213,12 +214,11 @@ fn the_kdl_follows_the_values_and_clamps_them() {
     value.glass.passes = 3.0;
     value.contrast.knee_enabled = false;
     value.contrast.knee_ceiling = 5.0;
-    value.shapes.window_radius = 24.0;
-    let text = render_niri_material(&value);
+    let text = render_niri_material(&value, Roundness::Current);
     assert!(text.contains("passes 3\n"));
     assert!(text.contains("knee false\n"));
     assert!(text.contains("knee-ceiling 0.42\n"));
-    assert!(text.contains("geometry-corner-radius 24.0\n"));
+    assert!(text.contains("geometry-corner-radius 32.0\n"));
 }
 
 #[test]
@@ -226,18 +226,18 @@ fn the_kdl_is_written_atomically_only_when_it_changes_and_only_into_an_existing_
     let home = Home::new("kdl");
     let directory = home.root.join("niri");
     let file = directory.join("celestina-material.kdl");
-    assert!(write_niri_material_to(&file, &Material::default()).is_err());
+    assert!(write_niri_material_to(&file, &Material::default(), Roundness::Current).is_err());
     assert!(!directory.exists());
 
     std::fs::create_dir_all(&directory).expect("niri directory");
-    write_niri_material_to(&file, &Material::default()).expect("written");
+    write_niri_material_to(&file, &Material::default(), Roundness::Current).expect("written");
     assert_eq!(std::fs::read_to_string(&file).expect("file"), GOLDEN);
     let before = std::fs::metadata(&file)
         .expect("meta")
         .modified()
         .expect("time");
     std::thread::sleep(std::time::Duration::from_millis(20));
-    write_niri_material_to(&file, &Material::default()).expect("again");
+    write_niri_material_to(&file, &Material::default(), Roundness::Current).expect("again");
     assert_eq!(
         std::fs::metadata(&file)
             .expect("meta")
@@ -247,7 +247,7 @@ fn the_kdl_is_written_atomically_only_when_it_changes_and_only_into_an_existing_
     );
     let mut value = Material::default();
     value.glass.brightness = 0.7;
-    write_niri_material_to(&file, &value).expect("changed");
+    write_niri_material_to(&file, &value, Roundness::Current).expect("changed");
     assert!(std::fs::read_to_string(&file)
         .expect("file")
         .contains("brightness 0.7\n"));
@@ -310,7 +310,7 @@ fn the_two_rules_carry_their_own_liquid_and_share_the_plates() {
     value.shell.passes = 5.0;
     value.shell.offset = 3.5;
     value.shell.refraction.reach = 10.0;
-    let text = render_niri_material(&value);
+    let text = render_niri_material(&value, Roundness::Current);
     let (windows, layers) = text.split_once("layer-rule").expect("two rules");
     assert!(windows.contains(" passes 2\n") && windows.contains(" offset 2.5\n"));
     assert!(!windows.contains(" passes 5\n") && !windows.contains(" offset 3.5\n"));
@@ -322,4 +322,73 @@ fn the_two_rules_carry_their_own_liquid_and_share_the_plates() {
     // Popups follow their rule.
     assert_eq!(layers.matches(" passes 5\n").count(), 2);
     assert_eq!(windows.matches(" passes 2\n").count(), 2);
+}
+
+#[test]
+fn old_shape_keys_are_ignored_and_kept() {
+    let home = Home::new("old-shapes");
+    let old = "window_radius = 32.0\nwindow_inset = 12.0\nplate_padding = 8.0\nrow_radius = 12.0\nplate_radius = 20.0\nselected_strength = 0.101960786\n";
+    std::fs::write(home.file(), format!("[material]\n{old}")).expect("written");
+    assert_eq!(load_material(), Material::default());
+    save_material(&load_material()).expect("saved");
+    let text = std::fs::read_to_string(home.file()).expect("file");
+    assert!(text.starts_with(&format!("[material]\n{old}")), "{text}");
+}
+
+#[test]
+fn the_kdl_follows_roundness() {
+    for (roundness, window, plate) in [
+        (Roundness::Straight, "9.6", "6.0"),
+        (Roundness::Soft, "20.8", "13.0"),
+        (Roundness::Current, "32.0", "20.0"),
+    ] {
+        let text = render_niri_material(&Material::default(), roundness);
+        assert!(
+            text.contains(&format!("geometry-corner-radius {window}\n")),
+            "{text}"
+        );
+        assert_eq!(
+            text.matches(&format!("plate-radius {plate}\n")).count(),
+            4,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn the_rule_matches_every_first_party_layer() {
+    let text = render_niri_material(&Material::default(), Roundness::Current);
+    let pattern = text
+        .split_once("match namespace=\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map(|(pattern, _)| pattern)
+        .expect("a namespace rule");
+    // The pattern is anchored alternatives, one of them with a shared prefix.
+    let mut matched = Vec::new();
+    for alternative in pattern.split("$|^") {
+        let alternative = alternative.trim_start_matches('^').trim_end_matches('$');
+        match alternative.split_once('(') {
+            Some((prefix, names)) => matched.extend(
+                names
+                    .trim_end_matches(')')
+                    .split('|')
+                    .map(|name| format!("{prefix}{name}")),
+            ),
+            None => matched.push(alternative.to_owned()),
+        }
+    }
+    for namespace in [
+        "celestina-panel",
+        "celestina-overlay",
+        "celestina-toasts",
+        "celestina-osd",
+        "celestina-polkit-prompt",
+        "celestina-keyring-prompt",
+        "celestina-nm-secret",
+        "celestina-access-prompt",
+        "celestina-overview",
+        "pirita-centre",
+    ] {
+        assert!(matched.iter().any(|m| m == namespace), "{namespace}");
+    }
 }

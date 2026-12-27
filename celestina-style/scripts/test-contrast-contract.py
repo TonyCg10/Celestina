@@ -145,6 +145,14 @@ class ContrastContractTest(unittest.TestCase):
             labelled(failures, "danger button/"), ["danger button/pressed"]
         )
 
+    def test_every_swatch_holds_its_derived_roles(self) -> None:
+        self.assertEqual(labelled(failures_with(), "swatch/"), [])
+
+    def test_text_too_dim_for_a_selected_wash_fails_the_swatch(self) -> None:
+        failures = failures_with(text="#5a5d66")
+        self.assertIn("swatch/blue/wash/black/text",
+                      labelled(failures, "swatch/blue/"))
+
 
 if __name__ == "__main__":
     unittest.main()

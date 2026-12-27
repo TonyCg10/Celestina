@@ -4,7 +4,7 @@ use berilo_core::{Profile, SidebarMode};
 use std::time::Duration;
 
 use celestina_app::{Glide, Key, ViewCx};
-use celestina_paint::Role;
+use celestina_paint::{Role, Theme};
 use celestina_ui::{view, DrawPart, DrawShape, View};
 
 use super::{
@@ -12,16 +12,9 @@ use super::{
     COMPACT_IN, PROFILE_LINE,
 };
 
-/// Gap around the page plate (preview); token candidate.
-pub const PAGE_INSET: f32 = 8.0;
-/// The gap in compact mode, where the sidebar does not share the row.
-pub const PAGE_INSET_COMPACT: f32 = 12.0;
-/// Page plate corner radius (preview); token candidate.
-pub const PAGE_RADIUS: f32 = 20.0;
-
 /// `page` inside its plate: rounded, with the profile's colour as a line on
 /// the edge the sidebar is on.
-pub fn page_plate(profile: &Profile, page: View, right: bool) -> View {
+pub fn page_plate(profile: &Profile, page: View, right: bool, radius: f32) -> View {
     let line = view::draw(
         Key::named("profile-line"),
         vec![DrawPart {
@@ -34,7 +27,7 @@ pub fn page_plate(profile: &Profile, page: View, right: bool) -> View {
     .width(PROFILE_LINE);
     let mut frame = view::row(Key::named("page-frame"))
         .grow()
-        .radius(PAGE_RADIUS)
+        .radius(radius)
         .clip();
     let (first, last) = if right { (page, line) } else { (line, page) };
     frame = frame.child(first).child(last);
@@ -64,6 +57,21 @@ fn slot(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         sidebar(ui, profile, cx)
     };
     content.style.flex_shrink = 0.0;
+    // A plate of the window, off its outer edges as the page's plate is.
+    let margin = page_inset(ui, cx.theme);
+    let mut content = content
+        .width(ui.sidebar_width() - margin)
+        .fill(Role::Card)
+        .stroke(Role::HairlineCard)
+        .glass_plate()
+        .radius(cx.theme.metrics.radius.plate);
+    let gap = taffy::LengthPercentageAuto::length(margin);
+    (content.style.margin.top, content.style.margin.bottom) = (gap, gap);
+    if ui.right() {
+        content.style.margin.right = gap;
+    } else {
+        content.style.margin.left = gap;
+    }
     if ui.rail_pending() {
         content = content.opacity(resize::PENDING_OPACITY);
     }
@@ -74,18 +82,27 @@ fn slot(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
 }
 
 /// The gap around the page plate in the window's mode.
-pub fn page_inset(ui: &Ui) -> f32 {
+pub fn page_inset(ui: &Ui, theme: &Theme) -> f32 {
     if ui.mode == SidebarMode::Compact {
-        PAGE_INSET_COMPACT
+        theme.metrics.window_margin
     } else {
-        PAGE_INSET
+        theme.spacing.sm
+    }
+}
+
+/// How far the sidebar's content starts from the window's top and side edges.
+pub fn sidebar_origin(ui: &Ui, theme: &Theme) -> f32 {
+    if ui.mode == SidebarMode::Compact {
+        super::compact::OVERLAY_INSET
+    } else {
+        page_inset(ui, theme)
     }
 }
 
 /// The window's view; `page` is the engine's area.
 pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     let compact = ui.mode == SidebarMode::Compact;
-    let inset = page_inset(ui);
+    let inset = page_inset(ui, cx.theme);
     // A root is laid out at its content's size unless it is given the
     // window's: `grow` means nothing without a parent.
     let mut root = view::row(Key::named("window")).size(cx.size.0, cx.size.1);
@@ -97,7 +114,12 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     let mut plate = view::col(Key::named("page-plate"))
         .grow()
         .padding(inset)
-        .child(page_plate(profile, page, ui.right()));
+        .child(page_plate(
+            profile,
+            page,
+            ui.right(),
+            cx.theme.metrics.radius.plate,
+        ));
     plate.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     let mut columns = vec![plate];
     if let Some(column) = column {
@@ -125,9 +147,9 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     }
     if ui.suggestions_open() {
         let (origin, width) = if ui.address.in_page {
-            super::home::card_at(ui, cx.size.0)
+            super::home::card_at(ui, cx.size.0, cx.theme)
         } else {
-            (address::card_origin(ui), suggestions::WIDTH)
+            (address::card_origin(ui, cx.theme), suggestions::WIDTH)
         };
         let card = suggestions::card(
             ui.address().items(),

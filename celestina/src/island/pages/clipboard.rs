@@ -447,16 +447,16 @@ fn toolbar(theme: &Theme, cx: &ViewCx<'_>, panel: &ClipboardPanel) -> View {
             text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
         ))
         .child(button(
-            confirm_key(),
-            copy::CLIPBOARD_CLEAR_CONFIRM,
-            ButtonKind::Main,
+            cancel_key(),
+            copy::CLIPBOARD_CLEAR_CANCEL,
+            ButtonKind::Cancel,
             true,
             cx,
         ))
         .child(button(
-            cancel_key(),
-            copy::CLIPBOARD_CLEAR_CANCEL,
-            ButtonKind::Cancel,
+            confirm_key(),
+            copy::CLIPBOARD_CLEAR_CONFIRM,
+            ButtonKind::Destructive,
             true,
             cx,
         ))

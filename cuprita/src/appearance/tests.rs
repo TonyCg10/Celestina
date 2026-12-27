@@ -29,16 +29,16 @@ use celestina_app::{
 };
 use celestina_paint::{PixmapId, Theme};
 use celestina_settings::{
-    load_stored,
+    load_material, load_stored, render_niri_material,
     shell_file::{Mode as Fit, WallpaperSettings},
-    TextScale,
+    Density, Roundness, TextScale,
 };
 use celestina_ui::{Interaction, Key, Tree, UiEvent};
 use celestina_wayland::{InputEvent, Modifiers};
 
 use super::{
-    fit_key, folder_key, grid_retry_key, motion_key, output_key, outputs, retry_key, scale_key,
-    segment_key, tile_key,
+    density_key, fit_key, folder_key, grid_retry_key, motion_key, output_key, outputs, retry_key,
+    roundness_key, scale_key, segment_key, tile_key,
     wallpaper::{
         self, validate_folder, FolderError, Grid, Listing, Pictures, Shown, Slot, DECODERS,
         LISTING_DEADLINE, MAX_TILES,
@@ -50,6 +50,7 @@ use crate::{
     app::{Cuprita, Message},
     copy,
     fake::{self, Mode},
+    material::worker::{Backing as _, Disk as MaterialDisk},
     section::{Fields, Section, SectionMessage, SectionView},
     tests::nav,
     worker::Workers,
@@ -1802,7 +1803,10 @@ fn wallpapers_span_the_content() {
         &tree,
         Key::named("cuprita-appearance-wallpapers-band-content"),
     );
-    assert_eq!(band.w, crate::cards::content_width(window.0));
+    assert_eq!(
+        band.w,
+        crate::cards::content_width(&Theme::dark(), window.0)
+    );
     assert!(band.w > 760.0, "{band:?}");
     let layout = GridLayout {
         min_cell: 176.0,
@@ -1863,4 +1867,58 @@ fn the_state_shows_a_read_only_the_scripted_outputs() {
     );
     assert_eq!(bench.page.picture_of(fake::OUTPUTS[1]), None);
     let _ = Fit::Fill;
+}
+
+#[test]
+fn density_segment_saves_and_previews() {
+    let mut bench = Bench::disk(Session::new()).load();
+    let compact = segment_key(&density_key(), 0);
+    bench.page.handle(&UiEvent::Click(compact));
+    let shown = |page: &Page| page.state().appearance().map(|a| a.density);
+    assert_eq!(
+        shown(&bench.page),
+        Some(Density::Compact),
+        "before the save"
+    );
+    bench.pump();
+    assert_eq!(load_stored().density, Density::Compact);
+    assert_eq!(shown(&bench.page), Some(Density::Compact));
+    assert!(bench.notices.is_empty());
+}
+
+/// niri's material file under the session, its directory made.
+fn compositor_file(session: &Session) -> PathBuf {
+    let niri = session.root.path().join("config").join("niri");
+    assert!(fs::create_dir_all(&niri).is_ok());
+    niri.join("celestina-material.kdl")
+}
+
+#[test]
+fn roundness_writes_the_compositor_file() {
+    let session = Session::new();
+    let file = compositor_file(&session);
+    let mut bench = Bench::disk(session).load();
+    bench.click(segment_key(&roundness_key(), 0));
+    assert_eq!(load_stored().roundness, Roundness::Straight);
+    assert_eq!(
+        fs::read_to_string(file).ok(),
+        Some(render_niri_material(&load_material(), Roundness::Straight))
+    );
+    assert!(bench.notices.is_empty());
+}
+
+#[test]
+fn material_save_keeps_the_roundness() {
+    let session = Session::new();
+    let file = compositor_file(&session);
+    let mut bench = Bench::disk(session).load();
+    bench.click(segment_key(&roundness_key(), 1));
+    let mut material = load_material();
+    material.colors.accent = [1, 2, 3];
+    assert!(MaterialDisk.write(&material).is_ok());
+    assert_eq!(load_stored().roundness, Roundness::Soft);
+    assert_eq!(
+        fs::read_to_string(file).ok(),
+        Some(render_niri_material(&load_material(), Roundness::Soft))
+    );
 }

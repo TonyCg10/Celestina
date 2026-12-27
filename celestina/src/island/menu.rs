@@ -44,7 +44,7 @@ pub type ChoiceSlot = Rc<Cell<Option<MenuChoice>>>;
 /// The menu's width, logical px: room for the longest row, the
 /// do-not-disturb label beside its explanation, after the icon column that
 /// leads every row (the bell's box and the gap after it, 36 px).
-pub const MENU_W: f32 = 316.0;
+pub const MENU_W: f32 = crate::widths::MENU_WIDE;
 
 /// The gap between the overflow button and the menu, logical px.
 const GAP_BELOW_BUTTON: i32 = 8;
@@ -210,7 +210,7 @@ fn row(theme: &Theme, key: Key, lead: Option<View>, label: &str, role: Role) -> 
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
-        .radius(theme.radius_sm)
+        .radius(theme.metrics.radius.row)
         .children(lead)
         .child(
             view::text(

@@ -6,34 +6,34 @@ pub mod plan;
 use std::{collections::HashSet, time::Duration};
 
 use celestina_app::{
-    controls::{card, icon_button, segment_key, segmented, Label},
-    table::cut_to_width,
-    AppCx, TickCx, UiEvent, View, ViewCx,
+    controls::{icon_button, segment_key, segmented, Label},
+    AppCx, MenuItem, MenuItemKind, TickCx, UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{row as list_row, Cut, Lead, RowSpec, Tone};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, size, spacing};
-use celestina_ui::{view, Key, Plate};
+use celestina_tokens::generated::{control, size};
+use celestina_ui::{view, Align, ButtonMask, Key, PointerButton, PointerPhase, PointerSpec};
 use malaquita_core::{
     alpm_read::{AlpmDb, InstallReason, PackageDb, PkgInfo},
     flatpak::{parse_list, InstalledApp},
     install::HelperState,
     search::Origin,
 };
-use taffy::{AlignItems, LengthPercentage};
 
 use crate::{
     copy, exec,
-    rows::{origin_label, origin_role},
+    rows::{origin_label, origin_tone},
     section::{Load, PageRequest, Section, SectionMessage, SectionView},
     source::{Env, Operate, OperateKind},
-    widgets::{
-        chip_width, chips, helper_hint, id_of, label, note_height, style, tile, Scroller, Stack,
-        LABEL_HEIGHT, TALL_ROW,
-    },
+    widgets::{blank, chips, column, helper_hint, id_of, note, plate, style, tile, Scroller},
 };
 
 /// Rows shown at first and added by each "show more" press.
 const CHUNK: usize = 30;
+/// A narrower list drops the chips of its rows.
+const CHIPS_FROM: f32 = 560.0;
+/// The room of a row's size.
+const SIZE_ROOM: f32 = 76.0;
 
 /// What the machine says is installed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -234,6 +234,10 @@ pub fn open_key(index: usize) -> Key {
 pub fn remove_key(index: usize) -> Key {
     Key::indexed("malaquita-installed-remove", index as u64)
 }
+/// The area of a row that takes the right click: its menu hangs there.
+pub fn menu_key(index: usize) -> Key {
+    Key::indexed("malaquita-installed-menu", index as u64)
+}
 
 /// The page.
 pub struct Installed {
@@ -246,6 +250,9 @@ pub struct Installed {
     helper: Option<HelperState>,
     requests: Vec<PageRequest>,
     scroller: Scroller,
+    /// The open row menu: its anchor and the id and kind of its row, held at
+    /// the right press since a reload or a new order shifts the rows.
+    opened: Option<(Key, String, RowKind)>,
 }
 
 /// The page of this section.
@@ -265,6 +272,7 @@ impl Installed {
             helper: None,
             requests: Vec::new(),
             scroller: Scroller::default(),
+            opened: None,
         }
     }
 
@@ -367,32 +375,10 @@ impl Installed {
     fn row_view(&self, index: usize, row: &Row, width: f32, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         let seed = id_of(&format!("installed-{index}"));
-        let side = size::GLYPH_TILE;
-        let mut items = vec![(origin_label(&row.origin()), origin_role(&row.origin()))];
+        let mut items = vec![(origin_label(&row.origin()), origin_tone(&row.origin()))];
         if row.orphan {
-            items.push((copy::installed::ORPHAN.to_owned(), Role::Warning));
+            items.push((copy::installed::ORPHAN.to_owned(), Tone::Warn));
         }
-        let chip_room: f32 = items
-            .iter()
-            .map(|(t, _)| chip_width(t, theme) + spacing::XS)
-            .sum();
-        let size_room = 76.0;
-        let trash = control::ICON_BUTTON_SIZE;
-        let fixed = 2.0 * spacing::SM + side + 2.0 * spacing::MD + size_room + trash;
-        let show_chips = width - fixed > chip_room + 160.0;
-        let text_room = (width - fixed - if show_chips { chip_room } else { 0.0 }).max(0.0);
-        let first = style(
-            theme.type_scale.row_title,
-            Weight::Regular,
-            false,
-            Role::TextHi,
-        );
-        let second = style(
-            theme.type_scale.row_secondary,
-            Weight::Regular,
-            false,
-            Role::TextLo,
-        );
         let line = format!("{}  {}", row.name, row.version);
         let summary = if row.summary.is_empty() {
             copy::search::PACKAGE_FALLBACK
@@ -404,53 +390,45 @@ impl Installed {
         } else {
             "package"
         };
-        let text = view::col(Key::indexed("malaquita-installed-text", seed))
-            .width(text_room)
-            .clip()
-            .child(view::text(
-                Key::indexed("malaquita-installed-name", seed),
-                &cut_to_width(&line, first.size, text_room),
-                first,
-            ))
-            .child(view::text(
-                Key::indexed("malaquita-installed-summary", seed),
-                &cut_to_width(summary, second.size, text_room),
-                second,
-            ));
-        let mut open = view::row(open_key(index))
-            .grow()
-            .height(TALL_ROW)
-            .radius(theme.radius_md)
-            .gap(spacing::MD)
-            .clip()
-            .plate(Plate::Row)
-            .interactive()
-            .focusable()
-            .label(row.name.clone())
-            .child(tile(
+        let spec = RowSpec {
+            lead: Lead::View(tile(
                 Key::indexed("malaquita-installed-tile", seed),
                 None,
                 glyph,
-                side,
-            ))
-            .child(text);
-        open.style.align_items = AlignItems::CENTER;
-        open.style.padding.left = LengthPercentage::length(spacing::SM);
+                size::GLYPH_TILE,
+            )),
+            title: &line,
+            detail: Some(summary),
+            detail_cut: Cut::End,
+            selected: false,
+            enabled: true,
+            trailing: Vec::new(),
+        };
+        let open = list_row(open_key(index), spec, cx)
+            .grow()
+            .min_width(0.0)
+            .label(row.name.clone());
         let size_text = if row.size == 0 {
             copy::card::UNKNOWN.to_owned()
         } else {
             copy::size::binary(row.size)
         };
-        let mut line_view = view::row(Key::indexed("malaquita-installed-row", seed))
+        let menu = PointerSpec {
+            buttons: ButtonMask::RIGHT,
+            ..PointerSpec::default()
+        };
+        let mut line_view = view::pointer_area(menu_key(index), menu)
             .width(width)
-            .height(TALL_ROW)
-            .gap(spacing::SM)
+            .height(theme.metrics.large_row)
+            .gap(theme.spacing.sm)
+            .align(Align::Center)
             .child(open);
-        if show_chips {
-            line_view = line_view.child(chips("malaquita-installed-chips", seed, &items, theme));
+        if width >= CHIPS_FROM {
+            let chips = chips("malaquita-installed-chips", seed, &items, cx);
+            line_view = line_view.child(chips.shrink(0.0));
         }
         let blocked = self.blocked().is_some() && !matches!(row.kind, RowKind::Flatpak { .. });
-        line_view = line_view
+        line_view
             .child(
                 view::text(
                     Key::indexed("malaquita-installed-size", seed),
@@ -462,46 +440,90 @@ impl Installed {
                         Role::TextLo,
                     ),
                 )
-                .width(size_room),
+                .width(SIZE_ROOM)
+                .shrink(0.0),
             )
-            .child(icon_button(
-                remove_key(index),
-                "user-trash",
-                Label::owned(copy::installed::remove_label(&row.name)),
-                !blocked,
-                cx,
-            ));
-        line_view.style.align_items = AlignItems::CENTER;
-        line_view
+            .child(
+                icon_button(
+                    remove_key(index),
+                    "user-trash",
+                    Label::owned(copy::installed::remove_label(&row.name)),
+                    !blocked,
+                    cx,
+                )
+                .size(control::ICON_BUTTON_SIZE, control::ICON_BUTTON_SIZE)
+                .shrink(0.0),
+            )
+    }
+
+    /// The row at `index` of the list on screen.
+    fn row_at(&self, index: usize) -> Option<&Row> {
+        self.visible().into_iter().take(self.shown).nth(index)
+    }
+
+    fn open_request(row: &Row) -> PageRequest {
+        match row.kind {
+            RowKind::Flatpak { .. } => PageRequest::OpenCard(row.id.clone()),
+            _ => PageRequest::OpenPackage(row.id.clone()),
+        }
+    }
+
+    /// The items of a right click on `anchor`, holding its row for the pick;
+    /// `None` when no shown row has that anchor.
+    pub fn open_menu(&mut self, anchor: Key) -> Option<Vec<MenuItem>> {
+        let at = (0..self.shown).find(|at| menu_key(*at) == anchor)?;
+        let row = self.row_at(at)?;
+        self.opened = Some((anchor, row.id.clone(), row.kind.clone()));
+        Some(self.menu(at))
+    }
+
+    /// The row's two actions, as its right click offers them.
+    pub fn menu(&self, index: usize) -> Vec<MenuItem> {
+        let Some(row) = self.row_at(index) else {
+            return Vec::new();
+        };
+        let blocked = self.blocked().is_some() && !matches!(row.kind, RowKind::Flatpak { .. });
+        let item = |label: &str, enabled| MenuItem {
+            label: label.to_owned(),
+            kind: MenuItemKind::Action,
+            enabled,
+            ..MenuItem::default()
+        };
+        vec![
+            item(copy::installed::OPEN_CARD, true),
+            item(copy::dialog::REMOVE, !blocked),
+        ]
     }
 }
 
 impl SectionView for Installed {
     fn view(&self, area: (f32, f32), cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let blank = |emblem, title: &str, text: &str, prefix| {
-            crate::widgets::blank(prefix, emblem, title, text, Vec::new(), area, theme)
-        };
-        let rows = match &self.load {
+        match &self.load {
             Load::Idle | Load::Loading => {
                 return blank(
-                    "loader-circle",
+                    "malaquita-installed-loading",
+                    "package",
+                    true,
                     copy::installed::LOADING_TITLE,
                     copy::installed::LOADING_TEXT,
-                    "malaquita-installed-loading",
+                    None,
+                    cx,
                 )
             }
             Load::Failed => {
                 return blank(
+                    "malaquita-installed-failed",
                     "circle-alert",
+                    false,
                     copy::installed::FAILED_TITLE,
                     copy::installed::FAILED_TEXT,
-                    "malaquita-installed-failed",
+                    None,
+                    cx,
                 )
             }
-            Load::Ready(rows) => rows,
-        };
-        let _ = rows;
+            Load::Ready(_) => {}
+        }
         let width = area.0;
         let (by_origin, by_kind) = self.counts();
         let origin_labels: Vec<String> = ORIGINS
@@ -516,27 +538,30 @@ impl SectionView for Installed {
             .collect();
         let origin_refs: Vec<&str> = origin_labels.iter().map(String::as_str).collect();
         let kind_refs: Vec<&str> = kind_labels.iter().map(String::as_str).collect();
-        let mut stack = Stack::new(Key::named("malaquita-installed-col"), width);
+        let mut content = column(Key::named("malaquita-installed-col"), width, theme);
         if let Some(state) = self.blocked() {
-            if let Some((hint, height)) = helper_hint(state, width, theme) {
-                stack.push(hint, height);
-            }
+            content = content.children(helper_hint(state, width, cx));
         }
-        stack.push(
-            segmented(origin_key(), &origin_refs, self.origin as usize, cx),
-            control::SEGMENT_HEIGHT,
-        );
-        let mut second = view::row(Key::named("malaquita-installed-filters")).gap(spacing::MD);
-        second.style.align_items = AlignItems::CENTER;
-        second = second
-            .child(segmented(kind_key(), &kind_refs, self.kind as usize, cx))
+        content = content
             .child(segmented(
-                sort_key(),
-                &copy::installed::SORTS,
-                self.sort as usize,
+                origin_key(),
+                &origin_refs,
+                self.origin as usize,
                 cx,
-            ));
-        stack.push(second, control::SEGMENT_HEIGHT);
+            ))
+            .child(
+                view::row(Key::named("malaquita-installed-filters"))
+                    .gap(theme.spacing.md)
+                    .align(Align::Center)
+                    .wrap_items()
+                    .child(segmented(kind_key(), &kind_refs, self.kind as usize, cx))
+                    .child(segmented(
+                        sort_key(),
+                        &copy::installed::SORTS,
+                        self.sort as usize,
+                        cx,
+                    )),
+            );
         let visible = self.visible();
         if visible.is_empty() {
             let (title, text) = if self.kind == KindFilter::Orphan {
@@ -550,27 +575,23 @@ impl SectionView for Installed {
                     copy::installed::NOTHING_TEXT,
                 )
             };
-            stack.push(
-                crate::widgets::blank(
-                    "malaquita-installed-empty",
-                    "check",
-                    title,
-                    text,
-                    Vec::new(),
-                    (area.0, 240.0),
-                    theme,
-                ),
-                240.0,
-            );
+            content = content.child(blank(
+                "malaquita-installed-empty",
+                "check",
+                false,
+                title,
+                text,
+                None,
+                cx,
+            ));
         } else {
-            let inner = width - 2.0 * spacing::CARD_INSET;
+            let inner = width - 2.0 * theme.metrics.plate_padding;
             let take = self.shown.min(visible.len());
             let mut children: Vec<View> = visible[..take]
                 .iter()
                 .enumerate()
                 .map(|(at, row)| self.row_view(at, row, inner, cx))
                 .collect();
-            let mut height = take as f32 * TALL_ROW + 2.0 * spacing::CARD_INSET;
             if visible.len() > take {
                 let more = (visible.len() - take).min(CHUNK);
                 children.push(celestina_app::controls::button(
@@ -580,32 +601,38 @@ impl SectionView for Installed {
                     true,
                     cx,
                 ));
-                height += control::CAPSULE_BUTTON_HEIGHT;
             }
-            stack.push(
-                card(Key::named("malaquita-installed-card"), children, cx).width(width),
-                height,
-            );
+            content = content.child(plate(
+                Key::named("malaquita-installed-card"),
+                children,
+                width,
+                cx,
+            ));
         }
         if self.kind == KindFilter::Dependency {
-            stack.push(
-                crate::widgets::hint(
-                    Key::named("malaquita-installed-note"),
-                    "info",
-                    copy::installed::DEPENDENCY_NOTE,
-                    width,
-                    theme,
-                ),
-                note_height(copy::installed::DEPENDENCY_NOTE, width, theme),
-            );
+            content = content.child(note(
+                Key::named("malaquita-installed-note"),
+                "info",
+                copy::installed::DEPENDENCY_NOTE,
+                width,
+                cx,
+            ));
         }
-        let _ = (LABEL_HEIGHT, label, icon::SM);
-        let (content, total) = stack.finish();
-        self.scroller.view(scroll_key(), content, total, area.1)
+        self.scroller.view(scroll_key(), content, area.1)
     }
 
-    fn event(&mut self, ev: &UiEvent, _cx: &mut AppCx<'_>) -> bool {
+    fn event(&mut self, ev: &UiEvent, cx: &mut AppCx<'_>) -> bool {
         match ev {
+            UiEvent::Pointer(key, press)
+                if press.phase == PointerPhase::Press
+                    && press.button == Some(PointerButton::Right) =>
+            {
+                let Some(items) = self.open_menu(*key) else {
+                    return false;
+                };
+                cx.open_menu_at_pointer(*key, items);
+                true
+            }
             UiEvent::Scroll(..) => self.scroller.event(ev),
             UiEvent::Click(key) | UiEvent::Activate(key) => {
                 let key = *key;
@@ -638,10 +665,7 @@ impl SectionView for Installed {
                     .enumerate()
                     .find_map(|(at, row)| {
                         if key == open_key(at) {
-                            Some(match row.kind {
-                                RowKind::Flatpak { .. } => PageRequest::OpenCard(row.id.clone()),
-                                _ => PageRequest::OpenPackage(row.id.clone()),
-                            })
+                            Some(Self::open_request(row))
                         } else if key == remove_key(at) {
                             Some(PageRequest::Remove(row.remove()))
                         } else {
@@ -664,6 +688,25 @@ impl SectionView for Installed {
         if let SectionMessage::Installed(Msg::Loaded(result)) = msg {
             self.loaded(result);
         }
+    }
+
+    fn menu_picked(&mut self, anchor: Key, index: usize) -> bool {
+        let Some((at, id, kind)) = self.opened.take() else {
+            return false;
+        };
+        let Some(row) = self
+            .rows()
+            .iter()
+            .find(|row| at == anchor && row.id == id && row.kind == kind)
+        else {
+            return false;
+        };
+        let request = match index {
+            0 => Self::open_request(row),
+            _ => PageRequest::Remove(row.remove()),
+        };
+        self.requests.push(request);
+        true
     }
 
     fn shown(&mut self) {

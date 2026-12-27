@@ -9,9 +9,8 @@ use celestina_app::{
     controls::{button, button_with_icon, ButtonKind},
     ViewCx,
 };
-use celestina_paint::{Role, Theme};
-use celestina_tokens::generated::{control, spacing};
-use celestina_ui::Key;
+use celestina_paint::Role;
+use celestina_ui::{Key, View};
 
 use crate::{
     clock,
@@ -19,10 +18,10 @@ use crate::{
     copy_profiles as words,
     source::Env,
     widgets::tilde,
-    widgets::{chip, chip_width, shorten, visible},
+    widgets::{shorten, tag, visible},
 };
 
-use super::profile::{banner, button_room, row, section, Note, Piece, Spec};
+use super::profile::{banner, row, section, Note, Spec};
 
 /// How long after its install a closed profile is still called new.
 const FRESH_SECONDS: i64 = 86_400;
@@ -94,10 +93,9 @@ pub fn banners(
     env: &Env,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Vec<Piece> {
-    let theme = cx.theme;
+) -> Vec<View> {
     let mut out = Vec::new();
-    let mut add = |note: Note<'_>| out.push(banner(note, width, theme));
+    let mut add = |note: Note<'_>| out.push(banner(note, width, cx));
     if app.scan.state == AppimageScanState::Detected {
         add(Note {
             at: 10,
@@ -126,7 +124,7 @@ pub fn banners(
             ink: Role::Danger,
             title: Some(&title),
             text: words::REVIEW_TEXT,
-            action: Some((open, control::FIELD_HEIGHT)),
+            action: Some(open),
         });
     }
     let plain = [
@@ -158,10 +156,9 @@ pub fn banners(
     out
 }
 
-/// A chip at the end of a row and the room it takes.
-fn tag(key: &'static str, text: &str, fill: Role, theme: &Theme) -> (Vec<celestina_ui::View>, f32) {
-    let view = chip(Key::named(key), Key::indexed(key, 1), text, fill, theme);
-    (vec![view], chip_width(text, theme))
+/// A chip at the end of a row.
+fn chip_at_end(key: &'static str, text: &str, fill: Role, cx: &ViewCx<'_>) -> Vec<View> {
+    vec![tag(Key::named(key), text, fill, cx)]
 }
 
 /// A row of the origin block.
@@ -174,7 +171,7 @@ fn fact<'a>(at: u64, icon: &'static str, title: &'a str) -> Spec<'a> {
     }
 }
 
-fn head_row(app: &AppimageItem, env: &Env, width: f32, cx: &ViewCx<'_>) -> Piece {
+fn head_row(app: &AppimageItem, env: &Env, width: f32, cx: &ViewCx<'_>) -> View {
     let title = words::appimage_title(app.version.as_deref());
     let installed = app
         .installed_at
@@ -193,55 +190,52 @@ fn head_row(app: &AppimageItem, env: &Env, width: f32, cx: &ViewCx<'_>) -> Piece
         Spec {
             text: installed.as_deref(),
             trailing: vec![open],
-            trail: button_room(words::OPEN_MALAQUITA, cx.theme),
             ..fact(0, "package", &title)
         },
         width,
-        cx.theme,
+        cx,
     )
 }
 
-fn signature_row(app: &AppimageItem, env: &Env, width: f32, theme: &Theme) -> Option<Piece> {
+fn signature_row(app: &AppimageItem, env: &Env, width: f32, cx: &ViewCx<'_>) -> Option<View> {
     let signature = &app.signature;
     let piece = match signature.state {
         SignatureState::Signed => {
             let print = signature.fingerprint.as_deref().map(words::short_print);
             let pinned = when(env, signature.pinned_at.as_deref());
             let text = words::signed_text(signature.uid.as_deref(), pinned.as_deref());
-            let (trailing, trail) = tag(
+            let trailing = chip_at_end(
                 "barita-iso-signed",
                 words::SIGNED_CHIP,
                 Role::AccentSoft,
-                theme,
+                cx,
             );
             row(
                 Spec {
                     mono: print.as_deref(),
                     text: Some(&text),
                     trailing,
-                    trail,
                     ..fact(1, "key", words::SIGNED)
                 },
                 width,
-                theme,
+                cx,
             )
         }
         SignatureState::Unsigned => {
-            let (trailing, trail) = tag(
+            let trailing = chip_at_end(
                 "barita-iso-unsigned",
                 words::UNSIGNED_CHIP,
                 Role::Warning,
-                theme,
+                cx,
             );
             row(
                 Spec {
                     text: Some(words::UNSIGNED_TEXT),
                     trailing,
-                    trail,
                     ..fact(1, "circle-alert", words::UNSIGNED)
                 },
                 width,
-                theme,
+                cx,
             )
         }
         SignatureState::Other(_) => return None,
@@ -249,7 +243,7 @@ fn signature_row(app: &AppimageItem, env: &Env, width: f32, theme: &Theme) -> Op
     Some(piece)
 }
 
-fn update_row(app: &AppimageItem, env: &Env, width: f32, theme: &Theme) -> Piece {
+fn update_row(app: &AppimageItem, env: &Env, width: f32, cx: &ViewCx<'_>) -> View {
     let update = &app.update;
     let mut said = Vec::new();
     if update.kind == UpdateKind::None {
@@ -272,19 +266,18 @@ fn update_row(app: &AppimageItem, env: &Env, width: f32, theme: &Theme) -> Piece
     let text = said.join(" ");
     // The server's version can be long: the chip shortens it, the sentence has it whole.
     let short = available.map(|new| shorten(&visible(new), CHIP_VERSION));
-    let (trailing, trail) = short.map_or_else(Default::default, |new| {
-        tag("barita-iso-available", &new, Role::AccentSoft, theme)
+    let trailing = short.map_or_else(Vec::new, |new| {
+        chip_at_end("barita-iso-available", &new, Role::AccentSoft, cx)
     });
     row(
         Spec {
             mono: update.line.as_deref(),
             text: (!text.is_empty()).then_some(text.as_str()),
             trailing,
-            trail,
             ..fact(2, "view-refresh", words::UPDATES)
         },
         width,
-        theme,
+        cx,
     )
 }
 
@@ -295,7 +288,7 @@ fn tree_of(profile: &ProfileItem) -> Option<String> {
     Some(tilde(&program[..at + "/current/tree".len()]))
 }
 
-fn scan_row(app: &AppimageItem, env: &Env, width: f32, theme: &Theme) -> Option<Piece> {
+fn scan_row(app: &AppimageItem, env: &Env, width: f32, cx: &ViewCx<'_>) -> Option<View> {
     let at = when(env, app.scan.at.as_deref());
     let text = match app.scan.state {
         AppimageScanState::Clean => words::scanned(at.as_deref(), None),
@@ -312,7 +305,7 @@ fn scan_row(app: &AppimageItem, env: &Env, width: f32, theme: &Theme) -> Option<
             ..fact(5, "shield", words::ANTIVIRUS)
         },
         width,
-        theme,
+        cx,
     ))
 }
 
@@ -323,8 +316,7 @@ pub fn origin(
     env: &Env,
     width: f32,
     cx: &ViewCx<'_>,
-) -> [Piece; 2] {
-    let theme = cx.theme;
+) -> [View; 2] {
     let mut rows = vec![head_row(app, env, width, cx)];
     if let Some(job) = &app.job {
         let percent = job
@@ -338,7 +330,7 @@ pub fn origin(
                 ..fact(6, "view-refresh", words::RUNNING_JOB)
             },
             width,
-            theme,
+            cx,
         ));
     }
     if let Some(failure) = &app.last_failure {
@@ -350,11 +342,11 @@ pub fn origin(
                 ..fact(7, "circle-alert", words::FAILED_LAST)
             },
             width,
-            theme,
+            cx,
         ));
     }
-    rows.extend(signature_row(app, env, width, theme));
-    rows.push(update_row(app, env, width, theme));
+    rows.extend(signature_row(app, env, width, cx));
+    rows.push(update_row(app, env, width, cx));
     let previous = app.previous.as_ref().map(|previous| {
         words::previous_text(
             previous.version.as_deref(),
@@ -368,7 +360,7 @@ pub fn origin(
             ..fact(3, "rotate-ccw", words::PREVIOUS)
         },
         width,
-        theme,
+        cx,
     ));
     let tree = tree_of(profile).map(|tree| words::tree_mono(&tree));
     let content = words::content_text(&size(app.tree_bytes), &size(app.file_bytes));
@@ -379,42 +371,41 @@ pub fn origin(
             ..fact(4, "archive-extract", words::CONTENT)
         },
         width,
-        theme,
+        cx,
     ));
-    rows.extend(scan_row(app, env, width, theme));
+    rows.extend(scan_row(app, env, width, cx));
     // Section id 8: the profile's own take 0 to 6.
     section(
         8,
         words::ORIGIN,
         rows,
-        width + 2.0 * spacing::CARD_INSET,
+        width + 2.0 * cx.theme.metrics.plate_padding,
         cx,
     )
 }
 
 /// «Su programa»: the tree bound at `/app`, which nothing removes.
-pub fn program_row(width: f32, theme: &Theme) -> Piece {
-    let (trailing, trail) = tag(
+pub fn program_row(width: f32, cx: &ViewCx<'_>) -> View {
+    let trailing = chip_at_end(
         "barita-iso-program-chip",
         words::ALWAYS,
         Role::ControlFill,
-        theme,
+        cx,
     );
     row(
         Spec {
             mono: Some(words::PROGRAM_MONO),
             text: Some(words::PROGRAM_TEXT),
             trailing,
-            trail,
             ..fact(8, "archive-extract", words::PROGRAM)
         },
         width,
-        theme,
+        cx,
     )
 }
 
 /// The launcher's second row: the icon taken out of the image.
-pub fn icon_row(app: &AppimageItem, width: f32, theme: &Theme) -> Option<Piece> {
+pub fn icon_row(app: &AppimageItem, width: f32, cx: &ViewCx<'_>) -> Option<View> {
     let mono = words::icon_mono(&tilde(app.icon.as_deref()?));
     Some(row(
         Spec {
@@ -422,6 +413,6 @@ pub fn icon_row(app: &AppimageItem, width: f32, theme: &Theme) -> Option<Piece> 
             ..fact(9, "app-window", words::ICON_ROW)
         },
         width,
-        theme,
+        cx,
     ))
 }

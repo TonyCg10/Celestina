@@ -11,7 +11,7 @@ use celestina_app::{
     ControlSurface, Key, SurfaceLook, UiEvent, View, ViewCx,
 };
 use celestina_paint::Theme;
-use celestina_ui::Tree;
+use celestina_ui::{TextFit, Tree, ViewKind};
 
 use super::{
     bar, capsule, card, info,
@@ -43,6 +43,7 @@ fn has(tree: &Tree, key: Key) -> bool {
 fn input(size: (f32, f32)) -> LayoutInput {
     LayoutInput {
         size,
+        metrics: Theme::dark().metrics,
         tabs: false,
         context: false,
         details: false,
@@ -67,16 +68,16 @@ fn side_panel_hides_under_820() {
     let window = Window::new();
     let narrow = window.layout((819.0, 720.0));
     assert!(narrow.side.is_none() && narrow.info.is_none());
-    assert_eq!(narrow.doc.x, 16.0);
+    assert_eq!(narrow.doc.x, 12.0);
     let wide = window.layout((820.0, 720.0));
     assert_eq!(
         wide.side.map(|r| (r.x, r.y, r.w)),
-        Some((16.0, 48.0, 216.0))
+        Some((12.0, 48.0, 220.0))
     );
-    // 16 from the bottom edge, 12 under the side panel.
-    assert_eq!(wide.info.map(|r| r.y + r.h), Some(720.0 - 16.0));
+    // 12 from the bottom edge and under the side panel.
+    assert_eq!(wide.info.map(|r| r.y + r.h), Some(720.0 - 12.0));
     assert_eq!(wide.side.map(|r| r.y + r.h + 12.0), wide.info.map(|r| r.y));
-    assert_eq!(wide.doc.x, 248.0);
+    assert_eq!(wide.doc.x, 252.0);
     // The views follow: the panel is in the tree at 1120 and not at 800.
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
     assert!(has(&tree, side::panel_key()) && has(&tree, info::key()));
@@ -85,7 +86,7 @@ fn side_panel_hides_under_820() {
     // The panel's rect in the tree is the layout's.
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
     let rect = rect_of(&tree, side::panel_key());
-    assert_eq!((rect.x, rect.y, rect.w), (16.0, 48.0, 216.0));
+    assert_eq!((rect.x, rect.y, rect.w), (12.0, 48.0, 220.0));
 }
 
 #[test]
@@ -528,6 +529,16 @@ fn grid_cursor_moves_in_2d() {
     assert_eq!(at(&window), name(39));
     window.handle(&key_event(Home));
     assert_eq!(at(&window), name(0));
+}
+
+#[test]
+fn a_grid_name_takes_two_lines_and_is_cut_in_the_middle() {
+    let view = build((900.0, 720.0), &grid_window(1));
+    let fit = find(&view, Key::named("siderita-cell-name")).map(|node| match &node.kind {
+        ViewKind::Text { fit, .. } => *fit,
+        _ => TextFit::Natural,
+    });
+    assert_eq!(fit, Some(TextFit::WrapMiddle { max_lines: 2 }));
 }
 
 #[test]
@@ -1120,8 +1131,42 @@ fn fixture_window(location: Location, mode: views::ViewMode, entries: usize) -> 
 }
 
 #[test]
+fn columns_fit_at_roomy() {
+    use celestina_paint::MaterialStyle;
+    use celestina_tokens::{Density, Roundness};
+    let theme = Theme::with_look(
+        &MaterialStyle::default(),
+        Density::Roomy,
+        Roundness::Current,
+    );
+    let at = Location::Folder(PathBuf::from("/home/x"));
+    let window = fixture_window(at, views::ViewMode::Details, 6);
+    let size = (820.0, 600.0);
+    let tree = laid_out(surface(&theme, size, |cx| window.view(cx)), size);
+    let card = rect_of(&tree, card::card_key());
+    let header = rect_of(&tree, views::header_key(SortField::Name));
+    assert!(header.w >= 60.0, "{header:?}");
+    let last = rect_of(&tree, views::header_key(SortField::Type));
+    assert!(last.x + last.w <= card.x + card.w, "{last:?} {card:?}");
+}
+
+#[test]
+fn long_names_keep_their_extension() {
+    let name = "informe-trimestral-de-ventas-definitivo-revisado-otra-vez.odt";
+    let mut window = Window::new();
+    window.entries = vec![file(&format!("/home/x/{name}"), 1)];
+    let size = (720.0, 600.0);
+    let view = build(size, &window);
+    let cut = find(&view, Key::named("siderita-row-name")).map(|node| match &node.kind {
+        ViewKind::Text { fit, .. } => *fit,
+        _ => TextFit::Natural,
+    });
+    assert_eq!(cut, Some(TextFit::Middle));
+}
+
+#[test]
 fn every_page_fits() {
-    use celestina_app::controls::testing::fit::{check_fit, starts_at_title, FIT_RADII, FIT_SIZES};
+    use celestina_app::controls::testing::fit::{check_fit, starts_at_title, FIT_SIZES};
     use views::ViewMode::{Details, Grid, List};
 
     let folder_at = || Location::Folder(PathBuf::from("/home/x"));
@@ -1199,42 +1244,25 @@ fn every_page_fits() {
         ),
     ];
 
-    for size in FIT_SIZES {
-        for radius in FIT_RADII {
-            for (name, window) in &pages {
-                let tree = laid_out(surface(&Theme::dark(), size, |cx| window.view(cx)), size);
-                // Under 820 px the side panel is gone and the card starts at
-                // the window's own 16 px margin, not after the nav column.
-                if size.0 >= 820.0 {
-                    assert_eq!(
-                        starts_at_title(&tree, card::card_key(), size.0),
-                        None,
-                        "{name} at {size:?}"
-                    );
-                }
-                let build = |theme: &Theme, size| surface(theme, size, |cx| window.view(cx));
-                assert_eq!(
-                    check_fit(&build, size, radius),
-                    vec![],
-                    "{name} at {size:?} radius {radius}"
-                );
-            }
-            for (name, dialog) in &dialogs {
-                assert!(
-                    dialog.is_some(),
-                    "the {name} dialog did not open from its request"
-                );
-                let Some(dialog) = dialog else { continue };
-                let build = |theme: &Theme, size| {
-                    let body = surface(theme, size, |cx| dialog.view(cx));
-                    celestina_app::controls::testing::fit::dialog(body, size, theme)
-                };
-                assert_eq!(
-                    check_fit(&build, size, radius),
-                    vec![],
-                    "{name} dialog at {size:?} radius {radius}"
-                );
-            }
+    let min = (crate::app::MIN_SIZE.0 as f32, crate::app::MIN_SIZE.1 as f32);
+    for (name, window) in &pages {
+        // Under 820 px the side panel is gone and the card starts at the
+        // window margin.
+        for size in FIT_SIZES.into_iter().filter(|s| s.0 >= 820.0) {
+            let tree = laid_out(surface(&Theme::dark(), size, |cx| window.view(cx)), size);
+            let at = starts_at_title(&tree, card::card_key(), size.0);
+            assert_eq!(at, None, "{name} at {size:?}");
         }
+        let build = |theme: &Theme, size| surface(theme, size, |cx| window.view(cx));
+        assert_eq!(check_fit(&build, min), vec![], "{name}");
+    }
+    for (name, dialog) in &dialogs {
+        assert!(dialog.is_some(), "the {name} dialog did not open");
+        let Some(dialog) = dialog else { continue };
+        let build = |theme: &Theme, size| {
+            let body = surface(theme, size, |cx| dialog.view(cx));
+            celestina_app::controls::testing::fit::dialog(body, size, theme)
+        };
+        assert_eq!(check_fit(&build, min), vec![], "{name} dialog");
     }
 }

@@ -8,7 +8,7 @@ use celestina_app::{
     AppCx, FieldId, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, radius, spacing};
+use celestina_tokens::generated::{control, icon, radius};
 use celestina_ui::{view, Key};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
@@ -24,8 +24,8 @@ use crate::{
     activation, copy,
     source::{self, Env},
     widgets::{
-        cell_key, chip, hint, id_of, list_viewport_with, page_area, style, table_row, view_cell,
-        Grid, GridEvent, GridSpec, FOOT_HEIGHT,
+        cell_key, id_of, list_viewport, note, page_area, style, table_row, table_row_height, tag,
+        view_cell, Grid, GridEvent, GridSpec, Measured, FOOT_HEIGHT,
     },
 };
 pub use calls::{Handled, Job, Outcome, UNDO};
@@ -86,6 +86,8 @@ pub struct Services {
     all: bool,
     selected: Option<String>,
     grid: Grid,
+    /// The height the card of the selected unit had at the last layout.
+    card: Measured,
     /// A unit call is on its way: the card's buttons are off. The page that makes the call sets it.
     pub pending: bool,
     dialog: Option<Dialog>,
@@ -111,6 +113,11 @@ fn dot_role(active: &str) -> Role {
 }
 
 impl Services {
+    /// Forgets the word of the page's search.
+    pub fn clear_search(&mut self) {
+        self.search.clear();
+    }
+
     pub fn new() -> Services {
         Services {
             search: String::new(),
@@ -122,6 +129,7 @@ impl Services {
                 column: UNIT,
                 ascending: true,
             })),
+            card: Measured::default(),
             pending: false,
             dialog: None,
             issued: 0,
@@ -359,11 +367,12 @@ impl Services {
 
     pub fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.grid.tick(Self::spec().list_key, cx);
+        self.card.take(card::detail_key(), cx);
     }
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let area = env.source.area(Area::Services);
         let all = source::services(&area);
         let rows = self.rows(&all);
@@ -378,7 +387,10 @@ impl Services {
             true,
             cx,
         )
-        .width(SEARCH_WIDTH);
+        .width(SEARCH_WIDTH)
+        // In a narrow window the field and the count give way to the switches.
+        .shrink(1.0)
+        .min_width(theme.metrics.large_row * 2.0);
         let count = view::text(
             part(1),
             &copy::services::count(rows.len(), all.len()),
@@ -388,7 +400,9 @@ impl Services {
                 true,
                 Role::TextFaint,
             ),
-        );
+        )
+        .elide()
+        .min_width(0.0);
         let mut spacer = view::row(part(2)).grow();
         spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
         let scopes = view::row(part(3)).children([
@@ -415,11 +429,11 @@ impl Services {
             usize::from(self.all),
             cx,
         );
-        let bar_height = control::FIELD_HEIGHT.max(control::ICON_BUTTON_SIZE);
+        let bar_height = cx.theme.metrics.field.max(control::ICON_BUTTON_SIZE);
         let mut bar = view::row(part(4))
             .height(bar_height)
-            .gap(spacing::SM)
-            .children([search, count, spacer, scopes, reach]);
+            .gap(cx.theme.spacing.sm)
+            .children([search, count, spacer, scopes.shrink(0.0), reach.shrink(0.0)]);
         bar.style.align_items = AlignItems::CENTER;
 
         let selected = self
@@ -439,32 +453,32 @@ impl Services {
                 // The table keeps three rows: a taller card joins its facts in one line.
                 let room = height
                     - bar_height
-                    - 2.0 * spacing::SM
-                    - 2.0 * spacing::CARD_INSET
-                    - crate::widgets::TABLE_ROW
+                    - 2.0 * cx.theme.spacing.sm
+                    - 2.0 * cx.theme.metrics.plate_padding
+                    - table_row_height(theme)
                     - 1.0
                     - 3.0 * ROW;
-                let (view, mut tall) = card::build(&input, width, false, cx);
-                let mut view = view;
+                let (mut view, mut tall) = card::build(&input, width, false, cx);
                 if tall > room {
                     (view, tall) = card::build(&input, width, true, cx);
                 }
-                (view, tall.min(room.max(FOOT_HEIGHT)))
+                (view, self.card.or(tall).min(room.max(FOOT_HEIGHT)))
             }
             None => (
-                hint(
+                note(
                     Key::named("barita-services-note"),
                     "info",
                     copy::services::NOTE,
-                    width,
-                    theme,
-                ),
+                    cx,
+                )
+                .width(width),
                 FOOT_HEIGHT,
             ),
         };
         let foot = view::col(part(5)).height(foot_height).clip().child(foot);
-        let inner = width - 2.0 * spacing::CARD_INSET;
-        let viewport = list_viewport_with(height, bar_height, foot_height);
+        let inner = width - 2.0 * cx.theme.metrics.plate_padding;
+        let above = bar_height + cx.theme.spacing.sm;
+        let viewport = list_viewport(height - above, foot_height, theme);
         let panel = self.grid.view(
             &Self::spec(),
             rows.len(),
@@ -479,7 +493,7 @@ impl Services {
 
         view::col(Key::named("barita-services-page"))
             .size(width, height)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children([bar, panel, foot])
     }
 
@@ -502,9 +516,14 @@ impl Services {
             )
             .radius(radius::PILL)
             .fill(dot_role(&item.active));
-        let dot_cell = view_cell(cell_key("barita-services", id, 0), w(0), ROW, vec![dot]);
+        let dot_cell = view_cell(
+            cell_key("barita-services", id, 0),
+            w(0),
+            ROW,
+            vec![dot],
+            theme,
+        );
 
-        let room = (w(1) - 2.0 * spacing::SM).max(0.0);
         let first = style(
             theme.type_scale.row_title,
             Weight::Regular,
@@ -519,18 +538,18 @@ impl Services {
         );
         let leads = !item.description.is_empty() && item.description != item.unit;
         let mut names = view::col(Key::indexed("barita-services-names", id))
-            .width(room)
+            .grow()
+            .min_width(0.0)
             .clip();
         names.style.justify_content = JustifyContent::CENTER;
-        names = names.child(view::text(
-            Key::indexed("barita-services-name", id),
-            &celestina_app::table::cut_to_width(
+        names = names.child(
+            view::text(
+                Key::indexed("barita-services-name", id),
                 if leads { &item.description } else { &item.unit },
-                first.size,
-                room,
-            ),
-            first,
-        ));
+                first,
+            )
+            .elide(),
+        );
         let sub = match mine {
             Some(mine) => card::changed_sub(&item.unit, mine),
             None => format!(
@@ -555,13 +574,16 @@ impl Services {
             } else {
                 second
             };
-            names = names.child(view::text(
-                Key::indexed("barita-services-sub", id),
-                &celestina_app::table::cut_to_width(&sub, second.size, room),
-                second,
-            ));
+            names = names
+                .child(view::text(Key::indexed("barita-services-sub", id), &sub, second).elide());
         }
-        let unit_cell = view_cell(cell_key("barita-services", id, 1), w(1), ROW, vec![names]);
+        let unit_cell = view_cell(
+            cell_key("barita-services", id, 1),
+            w(1),
+            ROW,
+            vec![names],
+            theme,
+        );
         let package_cell = crate::widgets::text_cell(
             ("barita-services", id, 2),
             item.package
@@ -577,18 +599,18 @@ impl Services {
             Scope::System => copy::services::SYSTEM,
             _ => copy::services::USER,
         };
-        let scope_chip = chip(
+        let scope_chip = tag(
             Key::indexed("barita-services-chip", id),
-            Key::indexed("barita-services-chip-text", id),
             scope_word,
             Role::BadgeAccentFill,
-            theme,
+            cx,
         );
         let mut scope_cell = view_cell(
             cell_key("barita-services", id, 3),
             w(3),
             ROW,
             vec![scope_chip],
+            theme,
         );
         scope_cell.style.justify_content = JustifyContent::FLEX_END;
         let (mark, tip) = match (card::protection(item), mine) {
@@ -605,7 +627,7 @@ impl Services {
             })
             .into_iter()
             .collect();
-        let lock_cell = view_cell(cell_key("barita-services", id, 4), w(4), ROW, lock);
+        let lock_cell = view_cell(cell_key("barita-services", id, 4), w(4), ROW, lock, theme);
         table_row(
             Self::row_key(item),
             inner,

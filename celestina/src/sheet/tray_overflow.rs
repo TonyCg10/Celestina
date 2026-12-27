@@ -21,7 +21,7 @@ use crate::island::{
 use crate::tray::card::CardView;
 
 /// The list's width, logical px.
-pub const LIST_W: f32 = 280.0;
+pub const LIST_W: f32 = crate::widths::MENU_LIST;
 /// A card's width: the list's less its padding.
 pub const CARD_W: f32 = LIST_W - 2.0 * PAD;
 /// How much wider than [`CARD_W`] a card's menu may grow, the window with

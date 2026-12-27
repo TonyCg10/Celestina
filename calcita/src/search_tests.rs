@@ -525,8 +525,8 @@ fn the_outline_row_follows_the_page() {
         Some(ViewKind::Box { fill, .. }) => *fill,
         _ => None,
     };
-    assert_eq!(fill(1), Some(Role::SurfaceSelected));
-    assert_ne!(fill(0), Some(Role::SurfaceSelected));
+    assert_eq!(fill(1), Some(Role::SelectedWash));
+    assert_ne!(fill(0), Some(Role::SelectedWash));
     // The card is 260 wide on the left; a level indents 16 px.
     let tree = testing::laid_out(view, WINDOW);
     let indent = testing::rect_of(&tree, Key::indexed("calcita-outline-indent", 1));

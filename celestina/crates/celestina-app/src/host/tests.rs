@@ -812,6 +812,7 @@ fn an_appearance_change_updates_the_view_context_and_redraws() {
     let larger = Appearance {
         reduced_motion: true,
         text_scale: TextScale::Larger,
+        ..Appearance::default()
     };
     host.appearance(Reading::Read(look_of(larger, Material::default())), &mut fx);
     assert_eq!(fx.redraws, 1);
@@ -819,6 +820,18 @@ fn an_appearance_change_updates_the_view_context_and_redraws() {
     // The window ladder's body, 14 × 1.3 = 18.2, rounds to 18.
     assert_eq!(log.borrow().viewed, Some((1.3, true, 18.0)));
     assert!(host.layer.tree.reduced_motion());
+}
+
+#[test]
+fn a_density_change_repaints_without_restart() {
+    let (mut host, _log) = host();
+    let mut fx = Recorder::default();
+    let roomy = Appearance {
+        density: celestina_settings::Density::Roomy,
+        ..Appearance::default()
+    };
+    host.appearance(Reading::Read(look_of(roomy, Material::default())), &mut fx);
+    assert_eq!((fx.redraws, host.theme.row_height), (1, 48.0));
 }
 
 #[test]
@@ -855,7 +868,7 @@ fn the_backdrop_is_the_fallback_without_blur() {
     assert_eq!(plain.edge, Some(theme.hairline_window));
     assert_eq!(plain.rim, None);
     assert_eq!(plain.width, 1.0);
-    assert_eq!(plain.radius, theme.material.radius_window - 0.5);
+    assert_eq!(plain.radius, theme.metrics.radius.window - 0.5);
     assert_eq!(
         plain.edge_rect,
         Rect {
@@ -874,7 +887,7 @@ fn the_backdrop_is_the_rim_alone_over_the_blur() {
     assert_eq!((glass.fill, glass.edge), (None, None));
     assert_eq!(
         glass.rim,
-        Some((Rect::whole((800.0, 600.0)), theme.material.radius_window))
+        Some((Rect::whole((800.0, 600.0)), theme.metrics.radius.window))
     );
     let layer = Backdrop::glass(&theme, true, (300.0, 200.0));
     assert_eq!(layer.fill, None);
@@ -892,15 +905,13 @@ fn a_new_material_rebuilds_the_theme_and_redraws() {
     let (mut host, _log) = host();
     let mut fx = Recorder::default();
     let mut material = Material::default();
-    material.shapes.window_radius = 24.0;
-    material.plates.radius = 16.0;
+    material.text.weight = 600;
     host.appearance(
         Reading::Read(look_of(Appearance::default(), material.clone())),
         &mut fx,
     );
     assert_eq!(fx.redraws, 1);
-    assert_eq!(host.theme.material.radius_window, 24.0);
-    assert_eq!(host.theme.radius_lg, 16.0);
+    assert_eq!(host.theme.material.text_weight, 600);
     // The same look again changes nothing.
     host.appearance(
         Reading::Read(look_of(Appearance::default(), material)),
@@ -917,7 +928,10 @@ fn plates_mark_the_content_tree_only_and_leave_the_theme_alone() {
     assert_eq!(host.layer.tree.plate_edge(), None);
     host.follow_plates(true);
     host.sync_plate_edge();
-    assert_eq!(host.layer.tree.plate_edge(), Some(host.style.plate_edge));
+    assert_eq!(
+        host.layer.tree.plate_edge(),
+        Some(host.theme.material.plate_edge)
+    );
     assert_eq!(host.theme.card, card, "other cards keep their fill");
     host.follow_plates(false);
     host.sync_plate_edge();

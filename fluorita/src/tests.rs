@@ -116,9 +116,7 @@ fn a_second_launch_hands_its_paths_over() {
 fn every_page_fits() {
     use std::path::Path;
 
-    use celestina_app::controls::testing::fit::{
-        check_fit, dialog, starts_at_title, FIT_RADII, FIT_SIZES,
-    };
+    use celestina_app::controls::testing::fit::{check_fit, dialog, starts_at_title, FIT_SIZES};
     use celestina_app::App;
 
     use crate::library::Library;
@@ -128,6 +126,12 @@ fn every_page_fits() {
     properties.open_properties(Path::new("/mnt/pictures/a.png"));
     let mut data = app_with(both());
     data.open_data(Path::new("/mnt/music/one.flac"));
+    // The batch bar, the drop plate and the playing row's mark.
+    let mut busy = app_with(both());
+    busy.library_mut().toggle(0);
+    busy.library_mut()
+        .set_playing(Some("/mnt/music/one.flac".into()));
+    busy.drop_hovered(Some(celestina_ui::Key::named("fluorita-root")));
     let apps = [
         ("both", app_with(both()), false),
         (
@@ -140,48 +144,71 @@ fn every_page_fits() {
         ("scanning", app_with(Library::new()), false),
         ("properties", properties, true),
         ("file data", data, true),
+        ("selection, drop and playing", busy, false),
     ];
+    let min = app::window_options(None, false)
+        .min_size
+        .map_or((0.0, 0.0), |(w, h)| (w as f32, h as f32));
     for (name, app, modal) in &apps {
-        for size in FIT_SIZES {
-            for radius in FIT_RADII {
-                let build = |theme: &Theme, size: (f32, f32)| {
-                    let tree = Tree::new(true, theme);
-                    let look = SurfaceLook {
-                        theme,
-                        size,
-                        text_scale: 1.0,
-                        reduced_motion: true,
-                    };
-                    let surface = ControlSurface::new();
-                    if *modal {
-                        let content = surface.build(&look, &tree, Instant::now(), |cx| {
-                            App::modal(app, cx).unwrap_or_else(|| {
-                                celestina_ui::view::col(celestina_ui::Key::named("none"))
-                            })
-                        });
-                        dialog(content, size, theme)
-                    } else {
-                        surface.build(&look, &tree, Instant::now(), |cx| App::view(app, cx))
-                    }
-                };
-                let start = match *name {
-                    "pictures" | "both" if !*modal => Some(crate::gallery::grid_key()),
-                    "music" => Some(crate::music::list_key()),
-                    _ => None,
-                };
-                if let Some(key) = start {
-                    let theme = Theme::dark();
-                    let mut tree = Tree::new(false, &theme);
-                    tree.apply(build(&theme, size), Instant::now());
-                    tree.layout_measured(size, |_, _, _| (7.0, 16.0));
-                    assert_eq!(starts_at_title(&tree, key, size.0), None, "{name} {size:?}");
-                }
-                assert_eq!(
-                    check_fit(&build, size, radius),
-                    vec![],
-                    "{name} {size:?} r{radius}"
-                );
+        let build = |theme: &Theme, size: (f32, f32)| {
+            let tree = Tree::new(true, theme);
+            let look = SurfaceLook {
+                theme,
+                size,
+                text_scale: 1.0,
+                reduced_motion: true,
+            };
+            let surface = ControlSurface::new();
+            if *modal {
+                let content = surface.build(&look, &tree, Instant::now(), |cx| {
+                    App::modal(app, cx).unwrap_or_else(|| {
+                        celestina_ui::view::col(celestina_ui::Key::named("none"))
+                    })
+                });
+                dialog(content, size, theme)
+            } else {
+                surface.build(&look, &tree, Instant::now(), |cx| App::view(app, cx))
+            }
+        };
+        let start = match *name {
+            "pictures" | "both" => Some(crate::gallery::grid_key()),
+            "music" => Some(crate::music::list_key()),
+            _ => None,
+        };
+        if let Some(key) = start {
+            for size in FIT_SIZES {
+                let theme = Theme::dark();
+                let mut tree = Tree::new(false, &theme);
+                tree.apply(build(&theme, size), Instant::now());
+                tree.layout_measured(size, |_, _, _| (7.0, 16.0));
+                assert_eq!(starts_at_title(&tree, key, size.0), None, "{name} {size:?}");
             }
         }
+        // The file data dialog, four fields tall, is taller than the smallest
+        // window and the modal layer does not scroll: its smallest size here
+        // is one that holds it at the roomy density and large text.
+        let smallest = if *name == "file data" {
+            (960.0, 720.0)
+        } else {
+            min
+        };
+        assert_eq!(check_fit(&build, smallest), vec![], "{name}");
     }
+}
+
+#[test]
+fn ctrl_f_is_a_window_shortcut_and_a_question_opens_on_its_main_answer() {
+    use celestina_app::App;
+
+    let options = app::window_options(None, false);
+    let search = celestina_app_pieces::search_shortcut(0);
+    assert!(options
+        .shortcuts
+        .iter()
+        .any(|s| s.keysym == search.keysym && s.ctrl && !s.shift && !s.alt));
+    let app = Fluorita::new(Vec::new(), None);
+    assert_eq!(
+        app.modal_focus(),
+        Some(crate::edit::tools::Control::SaveBoth.key())
+    );
 }

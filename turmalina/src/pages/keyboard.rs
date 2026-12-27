@@ -2,11 +2,12 @@
 //! hosts.
 
 use celestina_app::{
-    controls::{button, card, section_label, ButtonKind, SliderSpec},
+    controls::{button, card, section_label, ButtonKind, Label, SliderSpec},
     ViewCx,
 };
+use celestina_app_pieces::tile_selected;
 use celestina_paint::Role;
-use celestina_tokens::generated::{border, icon, spacing};
+use celestina_tokens::generated::{border, icon};
 use celestina_ui::{view, Key, View};
 use taffy::FlexWrap;
 use turmalina_core::{Capability, Control, Device, Host, SetValue};
@@ -105,12 +106,6 @@ fn plain<'a>(part: Part, title: &'a str, detail: &'a str, size: f32) -> Row<'a> 
     }
 }
 
-fn column(name: &str, rows_in: Vec<View>) -> View {
-    view::col(Key::named(name))
-        .gap(spacing::XS)
-        .children(rows_in)
-}
-
 /// The backlight plate: on, automatic, the level (dimmed while automatic)
 /// and the idle timeout the daemon reports.
 pub fn backlight_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
@@ -168,7 +163,11 @@ pub fn backlight_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
             ));
         }
     }
-    card(key, vec![column("turmalina-backlight-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-backlight-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// The icon of the cap at `index`.
@@ -176,21 +175,19 @@ fn cap_icon(index: usize) -> &'static str {
     CAP_ICONS.get(index).copied().unwrap_or("keyboard")
 }
 
-fn cap(index: u8, selected: bool) -> View {
+/// The cap of the top row's key at `index`: its glyph, `name` as its label,
+/// and the selected mark while its row is the one shown.
+fn cap(index: u8, name: &str, selected: bool, cx: &ViewCx<'_>) -> View {
     let key = Part::Cap(index).key(Node::Main);
-    let (fill, ink) = if selected {
-        (Role::Accent, Role::AccentInk)
-    } else {
-        (Role::ControlFill, Role::TextHi)
-    };
-    look::centred(
+    let node = look::centred(
         view::col(key)
             .size(look::KEY_CAP, look::KEY_CAP)
             .radius(look::KEY_CAP_RADIUS)
-            .fill(fill)
+            .fill(Role::ControlFill)
             .interactive()
             .focusable()
-            .ring_outside(border::FOCUS),
+            .ring_outside(border::FOCUS)
+            .label(Label::owned(name.to_owned()).label_text(true)),
     )
     .child(
         view::icon(
@@ -198,8 +195,13 @@ fn cap(index: u8, selected: bool) -> View {
             cap_icon(usize::from(index)),
             icon::SM,
         )
-        .tint(ink),
-    )
+        .tint(Role::TextHi),
+    );
+    if selected {
+        tile_selected(node, cx.theme)
+    } else {
+        node
+    }
 }
 
 fn cap_title<'a>(device: &'a Device, control: &'a Control, index: usize) -> &'a str {
@@ -236,9 +238,10 @@ pub fn top_row_plate(device: &Device, shown: &Shown, key: Key, cx: &ViewCx<'_>) 
             .padding_xy(KEYS_GAP, KEYS_GAP);
         caps.style.flex_wrap = FlexWrap::Wrap;
         let chosen = shown.top_key.min(all.len() - 1);
-        for at in 0..all.len().min(usize::from(u8::MAX)) {
-            if let Ok(at) = u8::try_from(at) {
-                caps = caps.child(cap(at, usize::from(at) == chosen));
+        for (index, control) in all.iter().enumerate().take(usize::from(u8::MAX)) {
+            if let Ok(at) = u8::try_from(index) {
+                let name = cap_title(device, control, index);
+                caps = caps.child(cap(at, name, index == chosen, cx));
             }
         }
         rows_in.push(caps);
@@ -262,7 +265,11 @@ pub fn top_row_plate(device: &Device, shown: &Shown, key: Key, cx: &ViewCx<'_>) 
             cx,
         ));
     }
-    card(key, vec![column("turmalina-top-row-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-top-row-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// What a host slot is called: its name, "Este equipo" for the one in use
@@ -330,7 +337,11 @@ pub fn hosts_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
             ));
         }
     }
-    card(key, vec![column("turmalina-hosts-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-hosts-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// The value `edit` of `part` sets on a keyboard, when it means one.

@@ -5,9 +5,9 @@ use std::{ops::Range, time::Duration};
 
 use celestina_app::{Glide, ViewCx};
 use celestina_paint::{Role, Weight};
-use celestina_ui::{view, Key, ShadeAxis, View};
+use celestina_ui::{view, Key, ShadeAxis, View, ViewKind};
 use pirita_io::pad::LastInput;
-use taffy::{AlignItems, JustifyContent};
+use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
 use super::{
     cover_of,
@@ -54,6 +54,7 @@ const GLYPH: f32 = 52.0;
 const KEY_CHIP: f32 = 44.0;
 /// The title block: title line, gaps, meta line and the buttons.
 const BODY_HEIGHT: f32 = TITLE * 1.25 + 18.0 + TEXT_META * 1.4 + 18.0 + BUTTON_HEIGHT;
+const BODY_TEXT: f32 = TITLE * 1.25 + TEXT_META * 1.4;
 const BODY_WIDTH: f32 = 1200.0;
 /// The art shows only with this much text column and this much height.
 const COLUMN_MIN: f32 = 900.0;
@@ -115,7 +116,7 @@ struct Frame {
     column: f32,
 }
 
-fn layout(size: (f32, f32)) -> (ConsoleMetrics, Frame) {
+fn layout(size: (f32, f32), text_scale: f32) -> (ConsoleMetrics, Frame) {
     let (w, h) = size;
     let k = (h / 1440.0).min(w / 2560.0 * 1.25).clamp(0.72, 1.0);
     let margin = (w * 0.0375).clamp(40.0, 96.0).round();
@@ -135,7 +136,8 @@ fn layout(size: (f32, f32)) -> (ConsoleMetrics, Frame) {
     };
     let cards_top = hints_top - (CARDS_ABOVE_HINTS + CARD.1) * k;
     let cards_width = (3.0 * CARD.0 + 2.0 * 24.0) * k;
-    let cards = cards_top >= body_top + (BODY_HEIGHT + SPARE) * k && cards_width <= column;
+    let cards =
+        cards_top >= body_top + (body_height(text_scale) + SPARE) * k && cards_width <= column;
     let metrics = ConsoleMetrics {
         k,
         margin,
@@ -153,8 +155,13 @@ fn layout(size: (f32, f32)) -> (ConsoleMetrics, Frame) {
     (metrics, frame)
 }
 
+/// The title block's height at the text size `scale`.
+fn body_height(scale: f32) -> f32 {
+    BODY_HEIGHT + (scale - 1.0).max(0.0) * BODY_TEXT
+}
+
 pub fn metrics(size: (f32, f32)) -> ConsoleMetrics {
-    layout(size).0
+    layout(size, 1.0).0
 }
 
 pub fn tile_key(index: usize) -> Key {
@@ -204,15 +211,33 @@ fn indexed_text(key: &str, index: u64, words: &str, size: f32, role: Role) -> Vi
     ui::text(Key::indexed(key, index), words, size, Weight::Regular, role)
 }
 
-/// A ring `OUTLINE` wide whose inner edge is `OUTLINE_OFFSET` outside a `w` × `h` node.
-fn outline(key: Key, w: f32, h: f32, radius: f32, role: Role, k: f32) -> View {
+/// A ring `OUTLINE` wide whose inner edge is `OUTLINE_OFFSET` outside the node
+/// that holds it, whatever its size; that node is positioned relative.
+fn outline(key: Key, radius: f32, role: Role, k: f32) -> View {
     let grow = (OUTLINE_OFFSET + OUTLINE) * k;
-    view::col(key)
-        .size(w + 2.0 * grow, h + 2.0 * grow)
+    let mut ring = view::col(key)
         .radius(radius + grow)
         .stroke(role)
         .stroke_width(OUTLINE * k)
-        .absolute(-grow, -grow)
+        .absolute(-grow, -grow);
+    ring.style.inset.right = LengthPercentageAuto::length(-grow);
+    ring.style.inset.bottom = LengthPercentageAuto::length(-grow);
+    ring
+}
+
+fn ringed_by(mut node: View, ring: View) -> View {
+    node.style.position = Position::Relative;
+    node.child(ring)
+}
+
+/// Every text of `view` at the person's text size.
+fn scale_texts(view: &mut View, scale: f32) {
+    if let ViewKind::Text { style, .. } = &mut view.kind {
+        style.size *= scale;
+    }
+    for child in &mut view.children {
+        scale_texts(child, scale);
+    }
 }
 
 /// Draws the picture of `program` at `w` × `h`, or the placeholder while it
@@ -355,26 +380,17 @@ fn button(key: Key, glyph: &'static str, words: &str, primary: bool, ringed: boo
             ink,
         ));
     if ringed {
-        node = node.child(outline(
-            Key::indexed("console-button-ring", key_tag(primary)),
-            node_width_hint(words) * k,
-            BUTTON_HEIGHT * k,
-            BUTTON_HEIGHT * k / 2.0,
-            Role::FocusRing,
-            k,
-        ));
+        let ring = Key::indexed("console-button-ring", key_tag(primary));
+        node = ringed_by(
+            node,
+            outline(ring, BUTTON_HEIGHT * k / 2.0, Role::FocusRing, k),
+        );
     }
     node
 }
 
 fn key_tag(primary: bool) -> u64 {
     u64::from(primary)
-}
-
-/// The ring needs the button's width; text is not measured here, so it is
-/// estimated from the glyph count (a ring a few px off is the cost).
-fn node_width_hint(words: &str) -> f32 {
-    96.0 + TEXT_BUTTON + 16.0 + words.chars().count() as f32 * TEXT_BUTTON * 0.55
 }
 
 fn top_bar(cx: &ViewCx<'_>, console: &Console, m: &ConsoleMetrics) -> View {
@@ -409,14 +425,11 @@ fn top_bar(cx: &ViewCx<'_>, console: &Console, m: &ConsoleMetrics) -> View {
             if selected { Role::TextHi } else { Role::TextLo },
         ));
         if focus == Some(TopItem::Tab(tab)) {
-            node = node.child(outline(
-                Key::indexed("console-tab-ring", tab as u64),
-                tab_width_hint(words) * k,
-                TAB_HEIGHT * k,
-                TAB_HEIGHT * k / 2.0,
-                Role::FocusRing,
-                k,
-            ));
+            let ring = Key::indexed("console-tab-ring", tab as u64);
+            node = ringed_by(
+                node,
+                outline(ring, TAB_HEIGHT * k / 2.0, Role::FocusRing, k),
+            );
         }
         bar = bar.child(node);
     }
@@ -454,20 +467,13 @@ fn top_bar(cx: &ViewCx<'_>, console: &Console, m: &ConsoleMetrics) -> View {
             Role::TextHi,
         ));
     if focus == Some(TopItem::Manage) {
-        manage = manage.child(outline(
-            Key::named("console-manage-ring"),
-            (tab_width_hint(copy::CONSOLE_MANAGE) + 20.0) * k,
-            MANAGE_HEIGHT * k,
-            MANAGE_HEIGHT * k / 2.0,
-            Role::FocusRing,
-            k,
-        ));
+        let ring = Key::named("console-manage-ring");
+        manage = ringed_by(
+            manage,
+            outline(ring, MANAGE_HEIGHT * k / 2.0, Role::FocusRing, k),
+        );
     }
     bar.child(right.child(manage))
-}
-
-fn tab_width_hint(words: &str) -> f32 {
-    56.0 + words.chars().count() as f32 * TEXT_TAB * 0.52
 }
 
 fn badge(index: usize, live: Live, k: f32) -> View {
@@ -534,11 +540,10 @@ fn tile(
         node = node.child(badge(index, live, k));
     }
     if focused {
+        node.style.position = Position::Relative;
         node = node
             .child(outline(
                 Key::named("console-tile-outline"),
-                side,
-                side,
                 TILE_RADIUS * k,
                 Role::TextHi,
                 k,
@@ -766,7 +771,8 @@ pub fn root_key() -> Key {
     Key::named("console-root")
 }
 
-/// The console at the window's size. `now` is the time as seconds since the Unix epoch.
+/// The console at the window's size, its words at the person's text size.
+/// `now` is the time as seconds since the Unix epoch.
 pub fn view(
     cx: &ViewCx<'_>,
     console: &Console,
@@ -776,8 +782,22 @@ pub fn view(
     input: &LastInput,
     now: u64,
 ) -> View {
+    let mut root = shelf_view(cx, console, library, activity, covers, input, now);
+    scale_texts(&mut root, cx.text_scale);
+    root
+}
+
+fn shelf_view(
+    cx: &ViewCx<'_>,
+    console: &Console,
+    library: &Library,
+    activity: &Activity,
+    covers: &Covers,
+    input: &LastInput,
+    now: u64,
+) -> View {
     let size = cx.size;
-    let (m, frame) = layout(size);
+    let (m, frame) = layout(size, cx.text_scale);
     let k = m.k;
     let shown = shelf(library, activity, console.tab());
     // The root holds the keyboard focus: the arrows reach the window as list
@@ -902,7 +922,10 @@ pub fn view(
         meta = format!("{meta} · {played}");
     }
     let body = view::col(Key::named("console-body"))
-        .size(BODY_WIDTH.min(frame.column / k) * k, BODY_HEIGHT * k)
+        .size(
+            BODY_WIDTH.min(frame.column / k) * k,
+            body_height(cx.text_scale) * k,
+        )
         .gap(18.0 * k)
         .absolute(m.margin, frame.body_top)
         .child(text(

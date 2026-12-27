@@ -12,17 +12,19 @@ use celestina_app::{
     list::{list, Rows},
     Key, Rect, View, ViewCx,
 };
+use celestina_app_pieces::{self as pieces, State};
 use celestina_paint::{IconKey, Role, Theme, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Plate};
 use hematita_core::usage::tree::NodeId;
 use hematita_engine::analysis_session::{Analysed, MORE_ID};
 use taffy::{AlignItems, JustifyContent};
 
-use super::{cancel_scan_key, duplicates_key, map_key, usage_key, Storage};
+use super::{cancel_scan_key, duplicates_key, map_key, usage_key, usage_menu_key, Storage};
 use crate::{
     copy::{self, storage as words},
-    processes::table::{cut_to_width, size_text, text_style},
+    marks,
+    processes::table::{size_text, text_style},
 };
 
 /// The list's part of the room beside the map (the Qt page's stretch
@@ -292,13 +294,14 @@ impl Storage {
     /// list) over the details card at 42 %, the map at 58 %.
     pub(super) fn analysed_view(&self, size: (f32, f32), cx: &ViewCx<'_>) -> View {
         let part = |n: u64| Key::indexed("hematita-storage-analysed", n);
-        let room = (size.0 - spacing::SM).max(0.0);
+        let gap = cx.theme.spacing.sm;
+        let room = (size.0 - gap).max(0.0);
         let left = room * LIST_SHARE;
         let right = room - left;
         let details = self.details_view(left, cx).filter(|_| self.details_shown);
         let details_height = details
             .as_ref()
-            .map_or(0.0, |_| self.details_height(cx.theme) + spacing::SM);
+            .map_or(0.0, |_| self.details_height(cx.theme) + gap);
         let list_height = (size.1 - details_height).max(0.0);
         let body = if self.show_duplicates {
             self.duplicates_view((left, list_height), cx)
@@ -308,21 +311,18 @@ impl Storage {
             } else {
                 words::FOLDER_EMPTY
             };
-            self.viewport
-                .set((list_height - 2.0 * spacing::SM).max(0.0));
-            usage_list(
+            self.viewport.set((list_height - 2.0 * gap).max(0.0));
+            let rows = usage_list(
                 usage_key(),
                 &self.usage_list,
                 &self.usage_rows(),
                 (left, list_height),
                 empty,
                 cx,
-            )
+            );
+            marks::menu_area(usage_menu_key(), rows)
         };
-        let mut column = view::col(part(0))
-            .size(left, size.1)
-            .gap(spacing::SM)
-            .child(body);
+        let mut column = view::col(part(0)).size(left, size.1).gap(gap).child(body);
         if let Some(details) = details {
             column = column.child(details);
         }
@@ -339,7 +339,7 @@ impl Storage {
         ));
         view::row(part(2))
             .size(size.0, size.1)
-            .gap(spacing::SM)
+            .gap(gap)
             .children([column, map])
     }
 
@@ -360,23 +360,20 @@ impl Storage {
             .radius(cx.theme.radius_lg)
             .size(size.0, size.1);
         if rows.is_empty() {
-            let mut panel = panel.child(view::text(
-                part(1),
-                words::NO_DUPLICATES,
-                text_style(
-                    theme.type_scale.row_secondary,
-                    Weight::Regular,
-                    false,
-                    Role::TextLo,
-                ),
-            ));
-            panel.style.align_items = AlignItems::CENTER;
-            panel.style.justify_content = JustifyContent::CENTER;
-            return panel;
+            let spec = State {
+                icon: "copy",
+                busy: false,
+                phrase: words::NO_DUPLICATES,
+                explanation: None,
+                action: None,
+            };
+            return panel.child(pieces::state("hematita-storage-dups", spec, cx));
         }
+        let pad = theme.spacing.sm;
+        let row_height = marks::two_line_row(theme);
         let inner = (
-            (size.0 - 2.0 * spacing::SM).max(0.0),
-            (size.1 - 2.0 * spacing::SM - note_height).max(0.0),
+            (size.0 - 2.0 * pad).max(0.0),
+            (size.1 - 2.0 * pad - note_height).max(0.0),
         );
         self.viewport.set(inner.1);
         let focused = cx.lit(duplicates_key()).focused;
@@ -386,17 +383,19 @@ impl Storage {
             &self.duplicate_list,
             Rows::Uniform {
                 count: rows.len(),
-                height: spacing::ROW_HEIGHT,
+                height: row_height,
             },
             inner.1,
             |at| match rows.get(at) {
                 Some(row) => {
-                    self.duplicate_row(at, row, inner.0, focused && cursor == Some(at), cx)
+                    let cursor = focused && cursor == Some(at);
+                    let node = self.duplicate_row(at, row, inner.0, cursor, cx);
+                    marks::menu_area(marks::menu_key(node.key), node)
                 }
-                None => view::row(duplicate_key(at)).height(spacing::ROW_HEIGHT),
+                None => view::row(duplicate_key(at)).height(row_height),
             },
         );
-        let mut panel = panel.padding(spacing::SM).child(body);
+        let mut panel = panel.padding(pad).child(body);
         if hidden > 0 {
             panel = panel.child(view::text(
                 part(2),
@@ -437,10 +436,10 @@ impl Storage {
         );
         let mut node = view::row(key)
             .width(width)
-            .height(spacing::ROW_HEIGHT)
+            .height(marks::two_line_row(theme))
             .radius(theme.radius_md)
             .plate(Plate::Row)
-            .gap(spacing::MD)
+            .gap(theme.spacing.md)
             .interactive()
             .clip();
         node.style.align_items = AlignItems::CENTER;
@@ -452,17 +451,13 @@ impl Storage {
                 verified,
                 unreadable,
             } => {
-                let mut tail = view::row(part(3)).gap(spacing::XS);
+                let mut tail = view::row(part(3)).gap(theme.spacing.xs);
                 tail.style.align_items = AlignItems::CENTER;
-                let words_width = |text: &str| text.chars().count() as f32 * caption.size * 0.6;
-                let mut tail_width = control::ICON_BUTTON_SIZE;
                 if *unreadable {
                     tail = tail.child(view::text(part(4), words::UNREADABLE, caption));
-                    tail_width += words_width(words::UNREADABLE) + spacing::XS;
                 }
                 if *verified {
                     tail = tail.child(view::text(part(5), words::VERIFIED, caption));
-                    tail_width += words_width(words::VERIFIED) + spacing::XS;
                     if !*unreadable {
                         tail = tail.child(icon_button(
                             all_but_one_key(*group),
@@ -482,46 +477,36 @@ impl Storage {
                         cx,
                     ));
                 }
-                let room = (width - 2.0 * spacing::MD - icon::SM - 3.0 * spacing::MD - tail_width)
-                    .max(0.0);
                 let header = words::group(*count, &size_text(*size));
-                let mut spacer = view::row(part(6)).grow();
-                spacer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-                node = node.padding_xy(spacing::MD, 0.0).children([
+                let lead = view::text(part(1), &header, title)
+                    .elide()
+                    .grow()
+                    .min_width(0.0);
+                node = node.padding_xy(theme.spacing.md, 0.0).children([
                     view::icon(part(0), "copy", icon::SM).tint(Role::TextLo),
-                    view::text(part(1), &cut_to_width(&header, title.size, room), title),
-                    spacer,
-                    tail,
+                    lead,
+                    tail.shrink(0.0),
                 ]);
                 false
             }
             DupRow::Member { id, name, path, .. } => {
                 let marked = self.session.selection().contains(id);
                 let glyph = if marked { "check" } else { "file" };
-                let room = (width - 4.0 * spacing::MD - icon::SM - spacing::MD).max(0.0);
-                let mut labels = view::col(part(7)).width(room).clip();
+                let mut labels = view::col(part(7)).grow().min_width(0.0).clip();
                 labels.style.justify_content = JustifyContent::CENTER;
                 labels = labels
-                    .child(view::text(
-                        part(8),
-                        &cut_to_width(name, title.size, room),
-                        title,
-                    ))
-                    .child(view::text(
-                        part(9),
-                        &cut_from_left(path, caption.size, room),
-                        caption,
-                    ));
-                node = node.padding_sides(0.0, spacing::MD, 0.0).children([
+                    .child(view::text(part(8), name, title).elide_middle())
+                    .child(view::text(part(9), path, caption).elide_middle());
+                node = node.padding_sides(0.0, theme.spacing.md, 0.0).children([
                     view::icon(part(0), glyph, icon::SM).tint(Role::TextLo),
                     labels,
                 ]);
-                node.style.padding.left = taffy::LengthPercentage::length(3.0 * spacing::MD);
+                node.style.padding.left = taffy::LengthPercentage::length(3.0 * theme.spacing.md);
                 marked
             }
         };
         if marked || cursor {
-            node = node.fill(Role::SurfaceSelected);
+            node = marks::selected(node, theme);
         }
         node
     }
@@ -530,7 +515,7 @@ impl Storage {
     fn details_height(&self, theme: &Theme) -> f32 {
         let copies = self.identical_copies().len().min(COPIES_SHOWN);
         let lines = 2.0 + if copies > 0 { 1.0 + copies as f32 } else { 0.0 };
-        2.0 * spacing::CARD_INSET
+        2.0 * theme.metrics.plate_padding
             + theme.type_scale.row_title * LINE
             + lines * theme.type_scale.caption * LINE
     }
@@ -568,7 +553,7 @@ impl Storage {
         let analysed = &self.analysed;
         let theme = cx.theme;
         let part = |n: u64| Key::indexed("hematita-storage-details", n);
-        let room = (width - 2.0 * spacing::CARD_INSET).max(0.0);
+        let room = (width - 2.0 * theme.metrics.plate_padding).max(0.0);
         let title = text_style(
             theme.type_scale.row_title,
             Weight::Semibold,
@@ -607,11 +592,20 @@ impl Storage {
             .fill(Role::Card)
             .glass_plate()
             .radius(cx.theme.radius_lg)
-            .padding(spacing::CARD_INSET)
+            .padding(theme.metrics.plate_padding)
             .children([
-                view::text(part(1), &cut_to_width(&name, title.size, room), title),
-                view::text(part(2), &cut_from_left(&path, caption.size, room), caption),
-                view::text(part(3), &cut_to_width(&sizes, numbers.size, room), numbers),
+                view::text(part(1), &name, title)
+                    .elide_middle()
+                    .max_width(room)
+                    .min_width(0.0),
+                view::text(part(2), &path, caption)
+                    .elide_middle()
+                    .max_width(room)
+                    .min_width(0.0),
+                view::text(part(3), &sizes, numbers)
+                    .elide()
+                    .max_width(room)
+                    .min_width(0.0),
             ]);
         let copies = self.identical_copies();
         if !copies.is_empty() {
@@ -626,11 +620,8 @@ impl Storage {
                 ),
             ));
             for (n, copy) in copies.iter().take(COPIES_SHOWN).enumerate() {
-                card = card.child(view::text(
-                    part(5 + n as u64),
-                    &cut_from_left(copy, caption.size, room),
-                    caption,
-                ));
+                let line = view::text(part(5 + n as u64), copy, caption);
+                card = card.child(line.elide_middle().max_width(room).min_width(0.0));
             }
         }
         Some(card)
@@ -642,7 +633,7 @@ impl Storage {
     pub(super) fn scanning_view(&self, size: (f32, f32), cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         let part = |n: u64| Key::indexed("hematita-storage-scanning", n);
-        let room = (size.0 - 2.0 * spacing::XXL).max(0.0);
+        let room = (size.0 - 2.0 * theme.spacing.xxl).max(0.0);
         let counts = words::progress(
             &thousands(self.progress.files),
             &size_text(self.progress.bytes as f64),
@@ -659,7 +650,7 @@ impl Storage {
             .fill(Role::Card)
             .glass_plate()
             .radius(cx.theme.radius_lg)
-            .gap(spacing::SM)
+            .gap(theme.spacing.sm)
             .children([
                 spinner(part(1), cx),
                 view::text(
@@ -667,7 +658,10 @@ impl Storage {
                     &counts,
                     text_style(theme.type_scale.body, Weight::Regular, true, Role::TextHi),
                 ),
-                view::text(part(3), &cut_from_left(&path, caption.size, room), caption),
+                view::text(part(3), &path, caption)
+                    .elide_middle()
+                    .max_width(room)
+                    .min_width(0.0),
                 button(
                     cancel_scan_key(),
                     copy::CANCEL,
@@ -694,11 +688,4 @@ pub fn thousands(count: u64) -> String {
         out.push(digit);
     }
     out
-}
-
-/// `text` cut from the left with an ellipsis to fit `room` px at type size
-/// `size`: a path keeps its end, where the entry's own name is.
-pub fn cut_from_left(text: &str, size: f32, room: f32) -> String {
-    let reversed: String = text.chars().rev().collect();
-    cut_to_width(&reversed, size, room).chars().rev().collect()
 }

@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use celestina_greetd::machine::FatalKind;
 use celestina_paint::TextStyle;
-use celestina_tokens::{Rgba, DARK};
+use celestina_tokens::{Density, Metrics, Rgba, Roundness, DARK};
 use celestina_ui::{Tree, ViewKind, MAX_SECRET_DOTS};
 
 use super::*;
@@ -139,6 +139,49 @@ fn laid_out(view: View) -> Tree {
     tree.apply(view, Instant::now());
     tree.layout_measured(SIZE, fake_measure);
     tree
+}
+
+#[test]
+fn the_greeter_ignores_the_look() {
+    let theme = crate::app::theme();
+    assert_eq!(
+        theme.metrics,
+        Metrics::of(Density::Normal, Roundness::Current)
+    );
+    // Nothing that reads the person's settings is linked at all.
+    assert!(!include_str!("../../tests/closure.allow")
+        .lines()
+        .any(|name| name == "celestina-settings"));
+
+    let f = Fixture::new();
+    let mut model = f.model();
+    model.field = SecretFieldState::HasContent { dots: 2 };
+    let tree = laid_out(primary(&theme, SIZE, &scene(), &model));
+    let rect = |key: Key| tree.node_by_key(key).map(|id| tree.rect(id)).unwrap();
+    assert_eq!(rect(card_key()).w, CARD_W);
+    let field = rect(Hit::Field.key());
+    assert_eq!((field.w, field.h), (FIELD_W, 52.0));
+    assert_eq!(rect(Hit::Enter.key()).h, 38.0);
+    assert_eq!(rect(Hit::Power(Power::Reboot).key()).h, 38.0);
+    let (first, second) = (
+        rect(Key::indexed("greeter-dot", 0)),
+        rect(Key::indexed("greeter-dot", 1)),
+    );
+    assert_eq!(second.x - first.x - first.w, 4.0);
+}
+
+#[test]
+fn long_names_are_cut_at_their_end() {
+    let long = "Maximiliana ".repeat(12);
+    let mut f = Fixture::new();
+    f.accounts = vec![account("a", &long, 1000), account("b", &long, 1001)];
+    let tree = laid_out(screen(&scene(), &f.model()));
+    let rect = |key: Key| tree.node_by_key(key).map(|id| tree.rect(id)).unwrap();
+    let card = rect(card_key());
+    for key in [Key::named("greeter-name"), Hit::User(1).key()] {
+        let r = rect(key);
+        assert!(r.x >= card.x && r.x + r.w <= card.x + card.w, "{r:?}");
+    }
 }
 
 #[test]

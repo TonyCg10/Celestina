@@ -1213,3 +1213,17 @@ fn a_dialog_opens_only_for_a_change_that_applies_and_that_calisto_lists() {
     assert!(!Services::can_act_op(Op::Stop, &v3));
     assert!(on(AVAHI).open(Op::Stop, &v3).is_none());
 }
+
+#[test]
+fn stopping_a_service_is_danger() {
+    fn dangerous(view: &View) -> bool {
+        matches!(
+            &view.kind,
+            celestina_ui::ViewKind::Draw { parts, .. }
+                if parts.iter().any(|part| part.ink.role == celestina_paint::Role::Danger)
+        ) || view.children.iter().any(dangerous)
+    }
+    let view = built(&on(AVAHI), &preview(), WIDE);
+    let stop = find(&view, Services::stop_key());
+    assert!(stop.is_some_and(dangerous), "{stop:?}");
+}

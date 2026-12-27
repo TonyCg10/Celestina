@@ -10,7 +10,6 @@ use celestina_app::{
     Key, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, KeyMods, ListKey, View};
 
 /// How much of the file is read.
@@ -95,11 +94,11 @@ impl Sample {
             role,
         };
         let inner = (
-            (size.0 - 2.0 * spacing::MD).max(0.0),
-            (size.1 - 2.0 * spacing::MD).max(0.0),
+            (size.0 - 2.0 * cx.theme.spacing.md).max(0.0),
+            (size.1 - 2.0 * cx.theme.spacing.md).max(0.0),
         );
         self.shown.set((inner.1, line_height));
-        let gutter = digits as f32 * px * MONO_ADVANCE + spacing::MD;
+        let gutter = digits as f32 * px * MONO_ADVANCE + cx.theme.spacing.md;
         let body = list(
             list_key(),
             &self.list,
@@ -130,7 +129,7 @@ impl Sample {
         view::col(Key::named("sid-ql-sample"))
             .fill(Role::Card)
             .radius(cx.theme.radius_md)
-            .padding(spacing::MD)
+            .padding(cx.theme.spacing.md)
             .size(size.0, size.1)
             .clip()
             .child(body)

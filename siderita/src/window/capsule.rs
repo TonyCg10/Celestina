@@ -19,7 +19,7 @@ use crate::copy;
 /// Slider step; 0.05 so that 100 % is on the grid whatever the minimum.
 const STEP: f32 = 0.05;
 /// Size card inner measures (token candidates).
-const CARD_PAD: f32 = spacing::LG;
+const CARD_PAD: f32 = spacing::LG; // style: allow fixed card geometry
 const CARD_ROW: f32 = 30.0;
 const CARD_ROW_WIDTH: f32 = 252.0;
 const CARD_LABEL: f32 = 94.0;
@@ -69,7 +69,7 @@ pub fn capsule(frame: &Frame<'_, '_>, mode: ViewMode, show_hidden: bool, rect: R
         .size(CAPSULE_SIZE.0, CAPSULE_SIZE.1)
         .haze(CAPSULE_SIZE.1 / 2.0)
         .fill(Role::ControlFill)
-        .padding_xy(4.0, 0.0)
+        .padding_xy(4.0, 0.0) // style: allow fixed capsule geometry
         .gap(GAP)
         .absolute(rect.x, rect.y)
         .child(frame.ghost_button(

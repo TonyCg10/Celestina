@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 use celestina_lock_proto::{
     Backoff, LockExit, StatusLine, ATTEMPT_DEADLINE, PROTOCOL_VERSION, REAP_WAIT,
 };
+use celestina_tokens::LockLook;
 use celestina_wayland::{InputEvent, OutputId, OutputInfo};
 
 use crate::field::{Field, Secret};
@@ -255,6 +256,9 @@ pub struct Config {
     pub fade_after: Duration,
     /// The prompt shows at once instead of arriving.
     pub reduced_motion: bool,
+    /// How the prompt looks. The machine only carries it to the painter: no
+    /// transition, deadline or verdict reads it.
+    pub look: LockLook,
 }
 
 impl Config {
@@ -266,6 +270,7 @@ impl Config {
             prior_failures,
             fade_after: FADE_AFTER,
             reduced_motion: false,
+            look: LockLook::DEFAULT,
         }
     }
 
@@ -273,6 +278,13 @@ impl Config {
     #[must_use]
     pub const fn with_reduced_motion(mut self, on: bool) -> Self {
         self.reduced_motion = on;
+        self
+    }
+
+    /// The same set-up drawn with `look`.
+    #[must_use]
+    pub const fn with_look(mut self, look: LockLook) -> Self {
+        self.look = look;
         self
     }
 }
@@ -1729,6 +1741,72 @@ mod tests {
         assert_eq!(armed(&first), None);
         rig.advance(FRAME);
         assert_eq!(renders(&rig.tick()), 0);
+    }
+
+    #[test]
+    fn a_look_never_changes_the_verdict() {
+        use celestina_tokens::{Density, Roundness};
+        let start = Instant::now();
+        // The same script on a machine set up with `cfg`: a refused attempt
+        // and its delay, a fade, an unavailable verifier, then the unlock.
+        let run = |cfg: Config| {
+            let mut rig = Rig {
+                machine: Machine::new(cfg, start),
+                now: start,
+            };
+            let mut said = Vec::new();
+            let mut note = |rig: &Rig, actions: Vec<Action>| {
+                let state = format!("{:?} {:?}", rig.machine.state(), rig.scene());
+                said.push((format!("{actions:?}"), started(&actions), state));
+            };
+            for input in [
+                Input::Keyboard { present: true },
+                Input::OutputAdded(info(1, "DP-1")),
+                Input::SurfaceConfigured {
+                    output: OutputId(1),
+                    size: (1280, 720),
+                },
+                Input::Connected,
+                Input::Locked,
+            ] {
+                let actions = rig.feed(input);
+                note(&rig, actions);
+            }
+            for (attempt, verdict) in [
+                (1, denied(1, Denial::Refused)),
+                (2, denied(2, Denial::Unavailable)),
+                (3, authenticated(3)),
+            ] {
+                rig.type_text("pw");
+                let actions = rig.enter();
+                assert_eq!(started(&actions).len(), 1, "attempt {attempt}");
+                note(&rig, actions);
+                let actions = rig.feed(verdict);
+                note(&rig, actions);
+                rig.advance(FADE_AFTER);
+                let actions = rig.tick();
+                note(&rig, actions);
+            }
+            let actions = rig.feed(Input::UnlockConfirmed);
+            assert_eq!(exit_of(&actions), Some(LockExit::Unlocked));
+            note(&rig, actions);
+            said
+        };
+        for cfg in [Config::new(false, false, 0), Config::new(false, true, 5)] {
+            let plain = run(cfg);
+            for density in Density::ALL {
+                for roundness in Roundness::ALL {
+                    let look = LockLook {
+                        text: 1.3,
+                        weight: 700,
+                        accent: [0xf7, 0xf8, 0xfc],
+                        density,
+                        roundness,
+                    };
+                    assert_eq!(run(cfg.with_look(look)), plain, "{look:?}");
+                }
+            }
+        }
     }
 
     #[test]

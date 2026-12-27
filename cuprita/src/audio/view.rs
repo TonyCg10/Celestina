@@ -153,7 +153,8 @@ fn stream_row(stream: &AudioStream, separated: bool, cx: &ViewCx<'_>) -> View {
         Key::indexed("cuprita-audio-stream-name", id),
         &stream.app_name,
         title_style(cx),
-    );
+    )
+    .elide();
     name.style.size.width = Dimension::percent(NAME_SHARE);
     name.style.flex_shrink = 0.0;
     let mut node = row(
@@ -185,7 +186,7 @@ fn stream_row(stream: &AudioStream, separated: bool, cx: &ViewCx<'_>) -> View {
     );
     if separated {
         node.style.position = Position::Relative;
-        node = node.child(divider(key));
+        node = node.child(divider(key, cx));
     }
     node
 }

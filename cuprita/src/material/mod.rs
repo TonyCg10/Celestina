@@ -1,11 +1,11 @@
 //! The Material section: the liquid glass material's settings (glass,
-//! refraction, contrast, plates, text, shapes, colours), each applied live.
+//! refraction, contrast, plates, text, colours), each applied live.
 //!
 //! Two files hold them, both written only through `celestina-settings` on the
 //! section's worker (`worker`): `appearance.toml`'s `[material]` table and niri's
 //! `celestina-material.kdl`. A drag's burst of changes becomes one write.
 //! Every limit comes from `celestina_settings::material::range`; the pure
-//! mappings (strength sliders, concentric radii) live here.
+//! mappings (strength sliders) live here.
 
 use std::{
     sync::{
@@ -41,7 +41,7 @@ pub use worker::{Change, Command};
 /// How long the first read may take before the section offers to try again.
 pub const FIRST_READ_DEADLINE: Duration = Duration::from_secs(10);
 
-/// The seven cards, in page order.
+/// The six cards, in page order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Glass,
@@ -49,18 +49,16 @@ pub enum Group {
     Contrast,
     Plates,
     Text,
-    Shapes,
     Colors,
 }
 
 impl Group {
-    pub const ALL: [Group; 7] = [
+    pub const ALL: [Group; 6] = [
         Group::Glass,
         Group::Refraction,
         Group::Contrast,
         Group::Plates,
         Group::Text,
-        Group::Shapes,
         Group::Colors,
     ];
 
@@ -88,7 +86,6 @@ impl Group {
             (Group::Contrast, Target::Shell) => material.shell.contrast = Contrast::default(),
             (Group::Plates, _) => material.reset_plates(),
             (Group::Text, _) => material.reset_text(),
-            (Group::Shapes, _) => material.reset_shapes(),
             (Group::Colors, _) => material.reset_colors(),
         }
     }
@@ -213,13 +210,7 @@ pub enum Knob {
     PlateBlur,
     PlateSaturation,
     PlateBrightness,
-    PlateRadius,
     Ink,
-    WindowRadius,
-    Inset,
-    PlatePadding,
-    RowRadius,
-    Selected,
     Hover,
 }
 
@@ -232,7 +223,7 @@ pub struct Scale {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 19] = [
+    pub const ALL: [Knob; 13] = [
         Knob::Saturation,
         Knob::Brightness,
         Knob::Rim,
@@ -244,13 +235,7 @@ impl Knob {
         Knob::PlateBlur,
         Knob::PlateSaturation,
         Knob::PlateBrightness,
-        Knob::PlateRadius,
         Knob::Ink,
-        Knob::WindowRadius,
-        Knob::Inset,
-        Knob::PlatePadding,
-        Knob::RowRadius,
-        Knob::Selected,
         Knob::Hover,
     ];
 
@@ -261,14 +246,8 @@ impl Knob {
 
     pub fn unit(self) -> Unit {
         match self {
-            Knob::Rim | Knob::PlateBlur | Knob::Ink | Knob::Selected | Knob::Hover => Unit::Percent,
-            Knob::Reach
-            | Knob::Band
-            | Knob::PlateRadius
-            | Knob::WindowRadius
-            | Knob::Inset
-            | Knob::PlatePadding
-            | Knob::RowRadius => Unit::Px,
+            Knob::Rim | Knob::PlateBlur | Knob::Ink | Knob::Hover => Unit::Percent,
+            Knob::Reach | Knob::Band => Unit::Px,
             Knob::Saturation | Knob::Thin | Knob::PlateSaturation => Unit::Times,
             Knob::Brightness | Knob::KneeStart | Knob::KneeCeiling | Knob::PlateBrightness => {
                 Unit::Plain
@@ -297,9 +276,7 @@ impl Knob {
             Knob::KneeStart => of(range::KNEE_START, 0.01),
             Knob::KneeCeiling => of(range::KNEE_CEILING, 0.01),
             Knob::PlateBrightness => of(range::PLATE_BRIGHTNESS, 0.01),
-            Knob::PlateRadius | Knob::WindowRadius | Knob::RowRadius => of(range::RADIUS, 1.0),
-            Knob::Inset | Knob::PlatePadding => of(range::SPACE, 1.0),
-            Knob::Selected | Knob::Hover => Scale {
+            Knob::Hover => Scale {
                 min: range::STRENGTH.min * 100.0,
                 max: range::STRENGTH.max * 100.0,
                 step: 1.0,
@@ -344,13 +321,7 @@ impl Knob {
             Knob::PlateBlur => percent_of_default(&[defaults.plates.offset], &[m.plates.offset]),
             Knob::PlateSaturation => m.plates.saturation,
             Knob::PlateBrightness => m.plates.brightness,
-            Knob::PlateRadius => m.plates.radius,
             Knob::Ink => percent_of_default(&ink_alphas(&defaults.text), &ink_alphas(&m.text)),
-            Knob::WindowRadius => m.shapes.window_radius,
-            Knob::Inset => m.shapes.inset,
-            Knob::PlatePadding => m.shapes.plate_padding,
-            Knob::RowRadius => m.shapes.row_radius,
-            Knob::Selected => m.colors.selected_strength * 100.0,
             Knob::Hover => m.colors.hover_strength * 100.0,
         }
     }
@@ -380,13 +351,7 @@ impl Knob {
             Knob::PlateBrightness => {
                 m.plates.brightness = range::PLATE_BRIGHTNESS.clamp(value);
             }
-            Knob::PlateRadius => m.plates.radius = range::RADIUS.clamp(value),
             Knob::Ink => set_ink(&mut m.text, value),
-            Knob::WindowRadius => m.shapes.window_radius = range::RADIUS.clamp(value),
-            Knob::Inset => m.shapes.inset = range::SPACE.clamp(value),
-            Knob::PlatePadding => m.shapes.plate_padding = range::SPACE.clamp(value),
-            Knob::RowRadius => m.shapes.row_radius = range::RADIUS.clamp(value),
-            Knob::Selected => m.colors.selected_strength = range::STRENGTH.clamp(value / 100.0),
             Knob::Hover => m.colors.hover_strength = range::STRENGTH.clamp(value / 100.0),
         }
     }
@@ -446,24 +411,6 @@ pub fn set_ink(text: &mut Text, percent: f32) {
     text.ink_tight_alpha = range::ALPHA.clamp(alphas[1]);
 }
 
-/// After `edited` changed, the radii that follow it (inner = outer - gap):
-/// window radius, inset and plate padding move the plate radius; the plate
-/// radius moves the row radius.
-pub fn keep_concentric(m: &mut Material, edited: Knob) {
-    if matches!(
-        edited,
-        Knob::WindowRadius | Knob::Inset | Knob::PlatePadding
-    ) {
-        m.plates.radius = range::RADIUS.clamp(m.shapes.window_radius - m.shapes.inset);
-    }
-    if matches!(
-        edited,
-        Knob::WindowRadius | Knob::Inset | Knob::PlatePadding | Knob::PlateRadius
-    ) {
-        m.shapes.row_radius = range::RADIUS.clamp(m.plates.radius - m.shapes.plate_padding);
-    }
-}
-
 /// The six accent swatches, in the order the card shows them.
 pub fn swatches() -> [[u8; 3]; 6] {
     use token::colors::{
@@ -510,10 +457,6 @@ pub fn swatch_key(index: usize) -> Key {
 
 pub fn danger_key() -> Key {
     Key::named("cuprita-material-danger")
-}
-
-pub fn link_key() -> Key {
-    Key::named("cuprita-material-link")
 }
 
 pub fn retry_key() -> Key {
@@ -703,8 +646,6 @@ pub struct Page {
     state: State,
     workers: Workers,
     link: Option<Link>,
-    /// The radii follow each other (inner = outer - gap) until unlinked.
-    linked: bool,
     /// Whose liquid the glass, refraction and contrast cards edit.
     target: Target,
 }
@@ -723,7 +664,6 @@ impl Page {
             state: State::new(),
             workers,
             link: None,
-            linked: true,
             target: Target::default(),
         }
     }
@@ -739,10 +679,6 @@ impl Page {
 
     pub fn state(&self) -> &State {
         &self.state
-    }
-
-    pub fn is_linked(&self) -> bool {
-        self.linked
     }
 
     pub fn target(&self) -> Target {
@@ -807,7 +743,6 @@ impl Page {
                 self.change(Change::Knob {
                     knob,
                     value: knob.value_at(*level),
-                    linked: self.linked,
                     target: self.target,
                 });
                 Reaction::Yes
@@ -825,10 +760,6 @@ impl Page {
         let Some(material) = self.state.material() else {
             return Reaction::No;
         };
-        if key == link_key() {
-            self.linked = !self.linked;
-            return Reaction::Yes;
-        }
         if key == reset_all_key() {
             self.change(Change::ResetAll);
             return Reaction::Yes;

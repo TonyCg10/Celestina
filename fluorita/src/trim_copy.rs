@@ -15,7 +15,6 @@ pub const PLAY: &str = "Reproducir el tramo";
 pub const PAUSE: &str = "Pausar";
 pub const SAVING: &str = "Recortando…";
 pub const CANCEL: &str = "Cancelar";
-pub const UNSAVED_VIDEO: &str = "Este vídeo tiene cambios sin guardar.";
 pub const TRACK: &str = "Recorte";
 pub const START_HANDLE: &str = "Inicio del recorte";
 pub const END_HANDLE: &str = "Final del recorte";

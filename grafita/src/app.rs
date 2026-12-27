@@ -363,7 +363,13 @@ impl Grafita {
     fn pressed(&mut self, key: Key) -> Vec<Effect> {
         if let Some(answer) = Answer::of(key) {
             let steps = self.closing.answer(&self.tabs, answer);
-            return self.run(steps);
+            let mut effects = self.run(steps);
+            // The dialog stays up for the next tab, so its opening focus does
+            // not run again.
+            if answer == Answer::Discard && self.closing.asking().is_some() {
+                effects.push(Effect::Focus(close::save_key()));
+            }
+            return effects;
         }
         if let Some(action) = Action::of(key) {
             return self.pressed_action(action);
@@ -651,6 +657,10 @@ impl App for Grafita {
         let id = self.closing.asking()?;
         let name = self.tabs.get(id)?.title();
         Some(close::dialog(cx, &name))
+    }
+
+    fn modal_focus(&self) -> Option<Key> {
+        self.closing.asking().map(|_| close::save_key())
     }
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {

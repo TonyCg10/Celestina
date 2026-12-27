@@ -10,12 +10,13 @@ use calcita_core::annot::{
 };
 use celestina_app::{
     controls::{button, icon_button, segment_key, segmented, ButtonKind, CursorShape, Label},
-    ViewCx,
+    TickCx, ViewCx,
 };
-use celestina_paint::{Role, ShapePath};
-use celestina_tokens::generated::{radius, spacing, type_scale, DARK};
+use celestina_app_pieces::tile_selected;
+use celestina_paint::{Role, ShapePath, Theme};
+use celestina_tokens::generated::{radius, DARK};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, PointerEvent, View};
-use taffy::AlignItems;
+use taffy::{AlignItems, LengthPercentageAuto};
 
 use crate::{
     copy,
@@ -48,12 +49,8 @@ const SWATCH_DOT: f32 = 16.0;
 const FRAME_LINE: f32 = 1.5;
 /// The smallest side a resize leaves, pt.
 const MIN_SIDE_PT: f64 = 4.0;
-/// A glyph of a label estimated this wide, in ems (a view has no measure).
-const GLYPH_EM: f32 = 0.6;
-/// A capsule's or a segment's sides around its label, estimated.
-const LABEL_SIDES: f32 = 2.0 * spacing::LG;
-/// An icon button's width (`control::ICON_BUTTON_SIZE`), estimated.
-const ICON_BUTTON: f32 = 32.0;
+/// How much each size dot grows over the one before.
+const SIZE_DOT_STEP: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -418,11 +415,11 @@ pub fn stroke_key() -> Key {
     Key::named("calcita-edit-stroke")
 }
 
-fn frame(key: Key, (x, y, w, h): (f32, f32, f32, f32), role: Role) -> View {
+fn frame(key: Key, (x, y, w, h): (f32, f32, f32, f32), role: Role, radius: f32) -> View {
     view::col(key)
         .stroke(role)
         .stroke_width(FRAME_LINE)
-        .radius(radius::XS)
+        .radius(radius)
         .absolute(x, y)
         .size(w, h)
 }
@@ -434,9 +431,10 @@ pub fn overlays(doc: &DocState) -> Vec<View> {
     if !edit::editing(doc) {
         return out;
     }
+    let corner = doc.metrics.get().radius.xs;
     if let Some((_, page, rect)) = selected(doc) {
         if let Some(r) = doc.to_view_rect(page, &rect) {
-            out.push(frame(frame_key(), r, Role::Accent));
+            out.push(frame(frame_key(), r, Role::Accent, corner));
             if doc.edit.tool == Tool::Select && doc.edit.gesture.is_none() {
                 for (i, (x, y)) in corners(&rect).into_iter().enumerate() {
                     if let Some((vx, vy)) = doc.to_view(page, (x as f32, y as f32)) {
@@ -456,7 +454,7 @@ pub fn overlays(doc: &DocState) -> Vec<View> {
     match &doc.edit.gesture {
         Some(Gesture::Move { page, now, .. } | Gesture::Resize { page, now, .. }) => {
             if let Some(r) = doc.to_view_rect(*page, now) {
-                out.push(frame(ghost_key(), r, Role::AccentLink));
+                out.push(frame(ghost_key(), r, Role::AccentLink, corner));
             }
         }
         Some(Gesture::Ink { page, points }) => {
@@ -531,28 +529,20 @@ pub fn done_key() -> Key {
     Key::named("calcita-edit-done")
 }
 
-fn label_width(label: &str) -> f32 {
-    label.chars().count() as f32 * GLYPH_EM * type_scale::BODY + LABEL_SIDES
-}
-
-/// The row's content width, estimated: the tools, the swatches, the sizes,
-/// three icon buttons, the two capsules, their gaps and sides.
-pub fn row_content_width() -> f32 {
-    let tools: f32 = TOOL_LABELS.iter().map(|l| label_width(l)).sum();
-    let picks = 9.0 * PICK;
-    let icons = 3.0 * ICON_BUTTON;
-    let capsules = label_width(copy::SAVE) + label_width(copy::DONE);
-    let gaps = 16.0 * spacing::SM + 2.0 * spacing::LG;
-    tools + picks + icons + capsules + gaps
-}
-
 fn row_room(doc: &DocState) -> f32 {
-    (row_content_width() - doc.viewport().0).max(0.0)
+    (doc.edit.row_width - doc.viewport().0).max(0.0)
 }
 
-/// The row is wider than the window: it scrolls sideways.
-pub fn row_cut(width: f32) -> bool {
-    row_content_width() > width
+/// Per frame: the row's content width, from the last layout.
+pub fn follow(doc: &mut DocState, cx: &mut TickCx<'_>) {
+    let Some(rect) = cx.rect_of(row_inner_key()) else {
+        return;
+    };
+    if doc.edit.row_width != rect.w {
+        doc.edit.row_width = rect.w;
+        doc.edit.row_offset = doc.edit.row_offset.min(row_room(doc));
+        cx.redraw();
+    }
 }
 
 /// A scroll over the row moves it sideways within its overflow.
@@ -581,7 +571,7 @@ pub fn is_row_key(key: Key) -> bool {
         || (0..3).any(|i| size_key(i) == key)
 }
 
-fn pick(key: Key, label: &str, on: bool, dot: View) -> View {
+fn pick(key: Key, label: &str, on: bool, dot: View, theme: &Theme) -> View {
     let mut pick = view::col(key)
         .size(PICK, PICK)
         .radius(radius::PILL)
@@ -589,11 +579,11 @@ fn pick(key: Key, label: &str, on: bool, dot: View) -> View {
         .focusable()
         .label(label.to_owned())
         .child(dot);
-    if on {
-        pick = pick.fill(Role::SurfaceSelected);
-    }
     pick.style.align_items = AlignItems::CENTER;
     pick.style.justify_content = taffy::JustifyContent::CENTER;
+    if on {
+        pick = tile_selected(pick, theme);
+    }
     pick
 }
 
@@ -606,8 +596,8 @@ pub fn row_view(doc: &DocState, width: f32, cx: &ViewCx<'_>) -> View {
     let tool = TOOLS.iter().position(|t| *t == e.tool).unwrap_or(0);
     let mut inner = view::row(row_inner_key())
         .height(EDIT_ROW)
-        .padding_xy(spacing::LG, 0.0)
-        .gap(spacing::SM)
+        .padding_xy(cx.theme.spacing.lg, 0.0)
+        .gap(cx.theme.spacing.sm)
         .child(segmented(tools_key(), &TOOL_LABELS, tool, cx));
     for (i, role) in SWATCH_ROLES.iter().enumerate() {
         let dot = view::col(Key::indexed("calcita-edit-swatch-dot", i as u64))
@@ -615,7 +605,13 @@ pub fn row_view(doc: &DocState, width: f32, cx: &ViewCx<'_>) -> View {
             .radius(radius::PILL)
             .fill(*role)
             .stroke(Role::DividerStrong);
-        inner = inner.child(pick(swatch_key(i), copy::SWATCHES[i], e.swatch == i, dot));
+        inner = inner.child(pick(
+            swatch_key(i),
+            copy::SWATCHES[i],
+            e.swatch == i,
+            dot,
+            cx.theme,
+        ));
     }
     let names = if e.tool == Tool::Ink {
         copy::STROKE_SIZES
@@ -623,12 +619,12 @@ pub fn row_view(doc: &DocState, width: f32, cx: &ViewCx<'_>) -> View {
         copy::TEXT_SIZES
     };
     for (i, name) in names.iter().enumerate() {
-        let side = spacing::XS * (i as f32 + 1.0) + 2.0;
+        let side = SIZE_DOT_STEP * (i as f32 + 1.0) + 2.0;
         let dot = view::col(Key::indexed("calcita-edit-size-dot", i as u64))
             .size(side, side)
             .radius(radius::PILL)
             .fill(Role::TextHi);
-        inner = inner.child(pick(size_key(i), name, e.size == i, dot));
+        inner = inner.child(pick(size_key(i), name, e.size == i, dot, cx.theme));
     }
     let can =
         |f: fn(&calcita_core::annot::edit::EditSet) -> bool| session.is_some_and(|s| f(&s.edits));
@@ -669,19 +665,20 @@ pub fn row_view(doc: &DocState, width: f32, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     inner.style.align_items = AlignItems::CENTER;
-    let content = row_content_width();
-    let x = if content > width {
-        0.0 - e.row_offset.clamp(0.0, content - width)
-    } else {
-        ((width - content) / 2.0).round()
-    };
+    // Auto margins centre the row while it fits and start it at the left
+    // edge once it does not, where the scroll moves it.
+    inner.style.flex_shrink = 0.0;
+    inner.style.margin.left = LengthPercentageAuto::auto();
+    inner.style.margin.right = LengthPercentageAuto::auto();
+    let offset = e.row_offset.clamp(0.0, (e.row_width - width).max(0.0));
+    inner.style.inset.left = LengthPercentageAuto::length(0.0 - offset);
     view::row(row_key())
         .height(EDIT_ROW)
         .width(width)
         .interactive()
         .label(copy::EDIT_TOOLS)
         .clip()
-        .child(inner.absolute(x, 0.0))
+        .child(inner)
 }
 
 /// A click on the row. `None` when `key` is not one of its controls.

@@ -9,8 +9,9 @@ use celestina_app::{
     },
     UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{cancel_key, confirm, confirm_key, state, Confirm, State};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, radius, spacing};
+use celestina_tokens::generated::{control, radius};
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::{
     commands::{command_line, split_args},
@@ -22,7 +23,7 @@ use taffy::{AlignItems, Dimension, LengthPercentageAuto};
 use crate::{
     app::{Message as AppMessage, Workers},
     copy,
-    look::{ellipsize, style},
+    look::{menu_item, right_press, style, with_menu},
     section::{Cx, Page, PageMessage},
     source::{Action, Link},
 };
@@ -31,18 +32,29 @@ use crate::{
 pub const NAME_FIELD: FieldId = FieldId(0x7101);
 pub const PROGRAM_FIELD: FieldId = FieldId(0x7102);
 pub const ARGS_FIELD: FieldId = FieldId(0x7103);
+/// Between the lines of one row, and between the rows of a list.
+const LINE_GAP: f32 = 2.0;
+/// Between a paired device's name and its fingerprint.
+const FINGERPRINT_GAP: f32 = 3.0;
 /// A paired device's row height (spec §Ajustes). Token candidate.
 const PAIRED_ROW: f32 = 66.0;
 /// Below this window width the add row's fields stack. Token candidate.
 const ADD_ONE_ROW_MIN: f32 = 640.0;
-/// What the destructive `Olvidar` capsule takes of the row. Token candidate.
-const FORGET_ROOM: f32 = 100.0;
 /// A command's row height. Token candidate.
 const COMMAND_ROW: f32 = 56.0;
 /// A plugin's row height. Token candidate.
 const PLUGIN_ROW: f32 = 46.0;
 /// The add row's shares of the room the three fields leave.
 const FIELD_SHARES: [f32; 3] = [0.30, 0.35, 0.35];
+
+/// The confirmation dialog's keys.
+const ASK: &str = "magnetita-settings-ask";
+
+/// What the dialog asks about.
+enum Asking {
+    Forget { id: String, name: String },
+    Remove { id: u32, name: String },
+}
 
 /// What a worker of this page answers.
 #[derive(Debug)]
@@ -70,6 +82,12 @@ pub mod keys {
 
     pub fn forget(index: usize) -> Key {
         Key::indexed("magnetita-forget", index as u64)
+    }
+    pub fn paired_menu(index: usize) -> Key {
+        Key::indexed("magnetita-paired-menu", index as u64)
+    }
+    pub fn command_menu(index: usize) -> Key {
+        Key::indexed("magnetita-command-menu", index as u64)
     }
     pub fn remove(index: usize) -> Key {
         Key::indexed("magnetita-command-remove", index as u64)
@@ -105,6 +123,10 @@ pub struct SettingsPage {
     draft: [String; 3],
     /// The name of a connected phone, for the pairing dialog's found line.
     connected: Option<String>,
+    asking: Option<Asking>,
+    /// The open row menu: its anchor and what it asks about, held at the
+    /// right press since a new snapshot shifts the rows.
+    menu: Option<(Key, Asking)>,
 }
 
 impl SettingsPage {
@@ -115,6 +137,8 @@ impl SettingsPage {
             down: false,
             draft: Default::default(),
             connected: None,
+            asking: None,
+            menu: None,
         }
     }
 
@@ -178,71 +202,76 @@ impl SettingsPage {
         } else {
             format!("{}{}", copy::settings::FINGERPRINT, paired.fingerprint)
         };
-        // The button and the dot keep their room; the words are cut to the rest.
-        let room = crate::app::card_width(cx.size.0)
-            - 2.0 * spacing::LG
-            - 2.0 * spacing::MD
-            - control::STATUS_INDICATOR_SIZE
-            - FORGET_ROOM;
         let words = view::col(Key::indexed("magnetita-paired-words", at))
-            .gap(3.0)
+            .gap(FINGERPRINT_GAP)
             .child(
                 view::text(
                     Key::indexed("magnetita-paired-name", at),
-                    &ellipsize(&paired.name, room, scale.row_title),
+                    &paired.name,
                     style(scale.row_title, Weight::Semibold, Role::TextHi),
                 )
-                .label(paired.name.clone()),
+                .elide(),
             )
             .child(
                 view::text(
                     Key::indexed("magnetita-paired-fingerprint", at),
-                    &ellipsize(&fingerprint, room, scale.mini),
+                    &fingerprint,
                     TextStyle {
                         tabular: true,
                         ..style(scale.mini, Weight::Regular, Role::TextLo)
                     },
                 )
-                .label(fingerprint.clone()),
+                .elide(),
             )
-            .grow();
+            .grow()
+            .min_width(0.0);
         let mut line = view::row(Key::indexed("magnetita-paired", at))
             .height(PAIRED_ROW)
-            .padding_xy(spacing::LG, 0.0)
-            .gap(spacing::MD)
+            .padding_xy(cx.theme.spacing.lg, 0.0)
+            .gap(cx.theme.spacing.md)
             .child(dot)
             .child(words)
-            .child(button(
-                keys::forget(index),
-                copy::settings::FORGET,
-                ButtonKind::Destructive,
-                true,
-                cx,
-            ));
+            .child(
+                button(
+                    keys::forget(index),
+                    copy::settings::FORGET,
+                    ButtonKind::Destructive,
+                    true,
+                    cx,
+                )
+                .shrink(0.0),
+            );
         line.style.align_items = AlignItems::CENTER;
-        line
+        with_menu(keys::paired_menu(index), line)
     }
 
     fn command_row(&self, index: usize, command: &RegisteredCommand, cx: &ViewCx<'_>) -> View {
         let at = index as u64;
         let scale = &cx.theme.type_scale;
         let words = view::col(Key::indexed("magnetita-command-words", at))
-            .gap(2.0)
-            .child(view::text(
-                Key::indexed("magnetita-command-title", at),
-                &command.name,
-                style(scale.row_title, Weight::Semibold, Role::TextHi),
-            ))
-            .child(view::text(
-                Key::indexed("magnetita-command-line", at),
-                &command_line(command),
-                style(scale.mini, Weight::Regular, Role::TextLo),
-            ))
-            .grow();
+            .gap(LINE_GAP)
+            .child(
+                view::text(
+                    Key::indexed("magnetita-command-title", at),
+                    &command.name,
+                    style(scale.row_title, Weight::Semibold, Role::TextHi),
+                )
+                .elide(),
+            )
+            .child(
+                view::text(
+                    Key::indexed("magnetita-command-line", at),
+                    &command_line(command),
+                    style(scale.mini, Weight::Regular, Role::TextLo),
+                )
+                .elide_middle(),
+            )
+            .grow()
+            .min_width(0.0);
         let mut line = view::row(Key::indexed("magnetita-command", at))
             .height(COMMAND_ROW)
-            .padding_xy(spacing::LG, 0.0)
-            .gap(spacing::SM)
+            .padding_xy(cx.theme.spacing.lg, 0.0)
+            .gap(cx.theme.spacing.sm)
             .child(words)
             .child(icon_button(
                 keys::remove(index),
@@ -252,7 +281,7 @@ impl SettingsPage {
                 cx,
             ));
         line.style.align_items = AlignItems::CENTER;
-        line
+        with_menu(keys::command_menu(index), line)
     }
 
     fn add_row(&self, cx: &ViewCx<'_>) -> View {
@@ -263,8 +292,8 @@ impl SettingsPage {
         } else {
             view::row(Key::named("magnetita-command-add-row"))
         }
-        .padding_xy(spacing::LG, spacing::SM)
-        .gap(spacing::SM);
+        .padding_xy(cx.theme.spacing.lg, cx.theme.spacing.sm)
+        .gap(cx.theme.spacing.sm);
         row.style.align_items = if narrow {
             AlignItems::STRETCH
         } else {
@@ -331,25 +360,29 @@ fn note(key: &str, text: &str, cx: &ViewCx<'_>) -> View {
         text,
         style(cx.theme.type_scale.caption, Weight::Regular, Role::TextLo),
     );
-    note.style.padding.left = taffy::LengthPercentage::length(spacing::LG);
-    note.style.padding.right = taffy::LengthPercentage::length(spacing::LG);
-    note.style.padding.top = taffy::LengthPercentage::length(spacing::SM);
-    note.style.padding.bottom = taffy::LengthPercentage::length(spacing::SM);
-    note
+    let space = cx.theme.spacing;
+    note.style.padding.left = taffy::LengthPercentage::length(space.lg);
+    note.style.padding.right = taffy::LengthPercentage::length(space.lg);
+    note.style.padding.top = taffy::LengthPercentage::length(space.sm);
+    note.style.padding.bottom = taffy::LengthPercentage::length(space.sm);
+    note.wrap()
 }
 
 impl Page for SettingsPage {
     fn view(&self, cx: &ViewCx<'_>) -> View {
         let Some(snapshot) = &self.snapshot else {
             let page = view::col(Key::named("magnetita-settings"));
-            return crate::app::single(
-                if self.down {
-                    page.child(note("magnetita-settings-down", copy::settings::DOWN, cx))
-                } else {
-                    page
-                },
-                cx.size.0,
-            );
+            let down = self.down.then(|| {
+                let spec = State {
+                    icon: "unplug",
+                    busy: false,
+                    phrase: copy::settings::DOWN,
+                    explanation: None,
+                    action: None,
+                };
+                state("magnetita-settings", spec, cx)
+            });
+            return crate::app::single(cx.theme, page.children(down), cx.size.0);
         };
         let mut paired = Vec::new();
         if snapshot.paired.is_empty() {
@@ -384,7 +417,7 @@ impl Page for SettingsPage {
         let per_line = if cx.size.0 < ADD_ONE_ROW_MIN { 1 } else { 2 };
         for pair in PLUGINS.chunks(per_line) {
             let mut line = view::row(Key::indexed("magnetita-plugin-line", plugins.len() as u64))
-                .gap(spacing::SM);
+                .gap(cx.theme.spacing.sm);
             line.style.size.width = Dimension::percent(1.0);
             for (offset, (id, label)) in pair.iter().enumerate() {
                 let index = plugins.len() * per_line + offset;
@@ -393,9 +426,10 @@ impl Page for SettingsPage {
             }
             plugins.push(line);
         }
-        let mut wireless = view::row(Key::named("magnetita-wireless-line")).gap(spacing::MD);
+        let mut wireless =
+            view::row(Key::named("magnetita-wireless-line")).gap(cx.theme.spacing.md);
         wireless.style.align_items = AlignItems::CENTER;
-        wireless.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
+        wireless.style.min_size.height = LengthPercentageAuto::length(cx.theme.metrics.window_row);
         let wireless = wireless
             .child(
                 view::text(
@@ -435,10 +469,58 @@ impl Page for SettingsPage {
             )
         })
         .collect();
-        celestina_app::page::cards("magnetita", crate::app::content_width(cx.size.0), sections)
+        celestina_app::page::cards(
+            "magnetita",
+            crate::app::content_width(cx.theme, cx.size.0),
+            sections,
+        )
+    }
+
+    fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        let asked = self.asking.as_ref()?;
+        let (title, body, verb) = match asked {
+            Asking::Forget { name, .. } => (
+                copy::ask::forget_title(name),
+                copy::ask::FORGET_BODY,
+                copy::ask::FORGET,
+            ),
+            Asking::Remove { name, .. } => (
+                copy::ask::remove_title(name),
+                copy::ask::REMOVE_BODY,
+                copy::ask::REMOVE,
+            ),
+        };
+        let spec = Confirm {
+            title: &title,
+            body: Some(body),
+            verb,
+            busy: false,
+        };
+        Some(confirm(ASK, spec, cx))
+    }
+
+    fn modal_dismissed(&mut self, _cx: &mut dyn Cx) -> bool {
+        self.asking.take().is_some()
+    }
+
+    fn menu_picked(&mut self, anchor: Key, _index: usize, _cx: &mut dyn Cx) -> bool {
+        match self.menu.take() {
+            Some((at, asked)) if at == anchor => {
+                self.asking = Some(asked);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn hidden(&mut self) {
+        self.asking = None;
     }
 
     fn event(&mut self, ev: &UiEvent, cx: &mut dyn Cx) -> bool {
+        if let Some(anchor) = right_press(ev) {
+            return self.row_menu(anchor, cx);
+        }
         match ev {
             UiEvent::FieldChanged(id) => {
                 let at = [NAME_FIELD, PROGRAM_FIELD, ARGS_FIELD]
@@ -512,10 +594,65 @@ impl Page for SettingsPage {
 }
 
 impl SettingsPage {
+    fn forget_of(&self, at: usize) -> Option<Asking> {
+        let paired = self.snapshot.as_ref()?.paired.get(at)?;
+        Some(Asking::Forget {
+            id: paired.id.clone(),
+            name: paired.name.clone(),
+        })
+    }
+
+    fn remove_of(&self, at: usize) -> Option<Asking> {
+        let command = self.snapshot.as_ref()?.commands.get(at)?;
+        Some(Asking::Remove {
+            id: command.id,
+            name: command.name.clone(),
+        })
+    }
+
+    fn ask_forget(&mut self, at: usize) -> bool {
+        self.asking = self.forget_of(at);
+        self.asking.is_some()
+    }
+
+    fn ask_remove(&mut self, at: usize) -> bool {
+        self.asking = self.remove_of(at);
+        self.asking.is_some()
+    }
+
+    fn row_menu(&mut self, anchor: Key, cx: &mut dyn Cx) -> bool {
+        let Some(snapshot) = &self.snapshot else {
+            return false;
+        };
+        let forget = (0..snapshot.paired.len()).find(|at| keys::paired_menu(*at) == anchor);
+        let remove = (0..snapshot.commands.len()).find(|at| keys::command_menu(*at) == anchor);
+        let (label, asked) = match (forget, remove) {
+            (Some(at), _) => (copy::settings::FORGET, self.forget_of(at)),
+            (_, Some(at)) => (copy::settings::REMOVE, self.remove_of(at)),
+            _ => return false,
+        };
+        self.menu = asked.map(|asked| (anchor, asked));
+        cx.open_menu_at_pointer(anchor, vec![menu_item(label, true)]);
+        true
+    }
+
     fn pressed(&mut self, key: Key, cx: &mut dyn Cx) -> bool {
         if key == keys::wireless() {
             let name = self.connected.clone();
             self.workers.adb().open(&self.workers, name);
+            return true;
+        }
+        if key == cancel_key(ASK) {
+            return self.asking.take().is_some();
+        }
+        if key == confirm_key(ASK) {
+            let Some(asked) = self.asking.take() else {
+                return false;
+            };
+            self.act(match asked {
+                Asking::Forget { id, .. } => Action::Forget(id),
+                Asking::Remove { id, .. } => Action::RemoveCommand(id),
+            });
             return true;
         }
         if key == keys::add() || key == keys::args() {
@@ -524,24 +661,18 @@ impl SettingsPage {
         let Some(snapshot) = &self.snapshot else {
             return false;
         };
-        let action = (0..snapshot.paired.len())
-            .find(|index| keys::forget(*index) == key)
-            .and_then(|index| snapshot.paired.get(index))
-            .map(|paired| Action::Forget(paired.id.clone()))
-            .or_else(|| {
-                (0..snapshot.commands.len())
-                    .find(|index| keys::remove(*index) == key)
-                    .and_then(|index| snapshot.commands.get(index))
-                    .map(|command| Action::RemoveCommand(command.id))
-            })
-            .or_else(|| {
-                (0..PLUGINS.len())
-                    .find(|index| keys::plugin(*index) == key)
-                    .and_then(|index| PLUGINS.get(index))
-                    .map(|(id, _)| {
-                        let on = snapshot.plugins.get(*id).copied().unwrap_or(false);
-                        Action::SetPlugin((*id).to_owned(), !on)
-                    })
+        if let Some(at) = (0..snapshot.paired.len()).find(|index| keys::forget(*index) == key) {
+            return self.ask_forget(at);
+        }
+        if let Some(at) = (0..snapshot.commands.len()).find(|index| keys::remove(*index) == key) {
+            return self.ask_remove(at);
+        }
+        let action = (0..PLUGINS.len())
+            .find(|index| keys::plugin(*index) == key)
+            .and_then(|index| PLUGINS.get(index))
+            .map(|(id, _)| {
+                let on = snapshot.plugins.get(*id).copied().unwrap_or(false);
+                Action::SetPlugin((*id).to_owned(), !on)
             });
         match action {
             Some(action) => {

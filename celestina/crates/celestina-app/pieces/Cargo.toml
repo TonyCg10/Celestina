@@ -1,0 +1,26 @@
+# Nested package beside `celestina-app` (for the crate size cap): the pieces
+# the applications and the shell share, built from its controls.
+[package]
+name = "celestina-app-pieces"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Shared dialogs, rows, states and marks of the suite's applications and shell"
+
+[lints]
+workspace = true
+
+[dependencies]
+# No default features: an app without pictures links none through this crate.
+celestina-app = { path = "..", default-features = false }
+# The dialog's opening focus and the selection mark.
+celestina-app-kit = { path = "../../celestina-app-kit" }
+celestina-paint = { path = "../../celestina-paint" }
+celestina-ui = { path = "../../celestina-ui" }
+celestina-tokens = { path = "../../../../celestina-rs/crates/celestina-tokens" }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
+
+[dev-dependencies]
+celestina-app = { path = "..", default-features = false, features = ["test-support"] }

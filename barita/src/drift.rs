@@ -11,7 +11,7 @@ use celestina_app::{
     TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, spacing};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Key};
 use taffy::{AlignItems, LengthPercentageAuto};
 
@@ -21,8 +21,7 @@ use crate::{
     copy,
     source::{self, Acted, Env},
     widgets::{
-        blank, card_height, column_width, hint, id_of, line, note_height, page_area, plate, style,
-        Line, Scroller, Tone, BLOCK_GAP, TALL_ROW,
+        blank, column_width, id_of, line, note, page_area, plate, style, Line, Scroller, Tone,
     },
 };
 
@@ -232,7 +231,7 @@ impl Drift {
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let items = items_of(env);
         if items.is_empty() {
             return blank(
@@ -242,11 +241,10 @@ impl Drift {
                 copy::drift::EMPTY_TEXT,
                 Vec::new(),
                 (width, height),
-                theme,
+                cx,
             );
         }
         let column = column_width(width);
-        let inner = column - 2.0 * spacing::CARD_INSET;
         let now = env.now();
         let can = Self::can_ack(env);
         let part = |n: u64| Key::indexed("barita-drift-bar", n);
@@ -270,12 +268,12 @@ impl Drift {
             can,
             cx,
         );
-        let bar_height = control::FIELD_HEIGHT.max(control::ICON_BUTTON_SIZE);
+        let bar_height = cx.theme.metrics.field.max(control::ICON_BUTTON_SIZE);
         let mut bar = view::row(part(3))
             .width(column)
             .height(bar_height)
-            .gap(spacing::SM)
-            .padding_xy(spacing::LG, 0.0)
+            .gap(cx.theme.spacing.sm)
+            .padding_xy(cx.theme.spacing.lg, 0.0)
             .children([heading, spacer, mark_all]);
         bar.style.align_items = AlignItems::CENTER;
         let lines: Vec<View> = items
@@ -284,7 +282,6 @@ impl Drift {
                 let id = id_of(&item.key);
                 let ago =
                     parse_iso(&item.first_seen).map_or_else(String::new, |at| clock::ago(now, at));
-                let meta_width = ago.chars().count() as f32 * theme.type_scale.caption * 0.58;
                 let meta = view::text(
                     Key::indexed("barita-drift-ago", id),
                     &ago,
@@ -316,31 +313,27 @@ impl Drift {
                         ),
                         sub: Some(copy::drift::detail(&item.detail).to_owned()),
                         trailing: vec![meta, mark],
-                        trail: meta_width + spacing::MD + control::ICON_BUTTON_SIZE,
                         interactive: false,
                         selected: false,
                     },
-                    inner,
-                    theme,
+                    cx,
                 )
             })
             .collect();
-        let total = bar_height
-            + card_height(items.len(), TALL_ROW)
-            + note_height(copy::drift::HINT, column, theme)
-            + 2.0 * BLOCK_GAP;
         let content = view::col(Key::named("barita-drift-content"))
             .width(column)
-            .gap(BLOCK_GAP)
+            .gap(theme.spacing.sm)
             .child(bar)
             .child(plate(Key::named("barita-drift-card"), lines, column, cx))
-            .child(hint(
-                Key::named("barita-drift-hint"),
-                "info",
-                copy::drift::HINT,
-                column,
-                theme,
-            ));
-        self.scroll.view(Self::page_key(), content, total, height)
+            .child(
+                note(
+                    Key::named("barita-drift-hint"),
+                    "info",
+                    copy::drift::HINT,
+                    cx,
+                )
+                .width(column),
+            );
+        self.scroll.view(Self::page_key(), content, height)
     }
 }

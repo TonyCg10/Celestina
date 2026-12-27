@@ -24,7 +24,7 @@ celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 # Views, draw parts and keys.
 celestina-ui = { path = "../celestina-ui" }
 # `taffy::Style` of a node (centring a picture control's content), the version `celestina-ui` lays out with.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 
 [dev-dependencies]
 # The tests' fixed-advance measure and laid-out tree (`controls::testing`);

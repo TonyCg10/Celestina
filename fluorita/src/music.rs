@@ -12,11 +12,11 @@ use celestina_app::{
     list::{list, Rows},
     ViewCx,
 };
-use celestina_app_kit::animated::equalizer;
+use celestina_app_kit::{animated::equalizer, selection};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{icon, opacity, radius, size, spacing};
+use celestina_tokens::generated::{icon, opacity};
 use celestina_ui::{view, Key, Plate, View};
-use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
+use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
 use crate::{
     library::{project::MusicRow, Library},
@@ -82,12 +82,12 @@ pub fn cover_hash(path: &Path) -> u64 {
 }
 
 /// The heights of the list's rows.
-pub fn heights(items: &[Item]) -> Vec<f32> {
+pub fn heights(items: &[Item], row_height: f32) -> Vec<f32> {
     items
         .iter()
         .map(|item| match item {
             Item::Header(_) => HEADER_HEIGHT,
-            Item::Track(_) => size::ROW_HEIGHT_LG,
+            Item::Track(_) => row_height,
         })
         .collect()
 }
@@ -99,7 +99,7 @@ fn cover(row: &MusicRow, pictures: &Pictures, cx: &ViewCx<'_>) -> View {
         _ => {
             let mut plate = view::col(key)
                 .size(COVER, COVER)
-                .radius(radius::SM)
+                .radius(cx.theme.metrics.radius.sm)
                 .fill(Role::ControlFill)
                 .child(
                     view::icon(Key::named("file-music"), "file-music", icon::MD).tint(Role::TextLo),
@@ -141,23 +141,30 @@ fn track_row(row: &MusicRow, playing: bool, pictures: &Pictures, cx: &ViewCx<'_>
         role: Role::TextLo,
     };
     let names = view::col(Key::indexed("fluorita-track-names", path_hash(&row.path)))
-        .child(view::text(
-            Key::indexed("fluorita-track-title", path_hash(&row.path)),
-            &row.title,
-            title,
-        ))
-        .child(view::text(
-            Key::indexed("fluorita-track-album", path_hash(&row.path)),
-            &row.album,
-            album,
-        ));
+        .child(
+            view::text(
+                Key::indexed("fluorita-track-title", path_hash(&row.path)),
+                &row.title,
+                title,
+            )
+            .elide(),
+        )
+        .child(
+            view::text(
+                Key::indexed("fluorita-track-album", path_hash(&row.path)),
+                &row.album,
+                album,
+            )
+            .elide(),
+        )
+        .min_width(0.0);
     let mut spacer = view::row(Key::indexed("fluorita-track-space", path_hash(&row.path))).grow();
     spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut line = view::row(key)
-        .height(size::ROW_HEIGHT_LG)
-        .radius(cx.theme.radius_md)
-        .padding_xy(spacing::MD, 0.0)
-        .gap(spacing::MD)
+        .height(theme.metrics.large_row)
+        .radius(theme.radius_md)
+        .padding_xy(theme.spacing.md, 0.0)
+        .gap(theme.spacing.md)
         .plate(Plate::Row)
         .interactive()
         .focusable()
@@ -165,7 +172,15 @@ fn track_row(row: &MusicRow, playing: bool, pictures: &Pictures, cx: &ViewCx<'_>
         .child(names)
         .child(spacer);
     if playing {
-        line = line.fill(Role::SurfaceSelected).child(equalizer(
+        // Else the mark spans the window, not the row.
+        line.style.position = Position::Relative;
+        let id = path_hash(&row.path);
+        let mut mark = selection::mark(Key::indexed("fluorita-track-mark", id), theme.radius_md)
+            .fill(Role::SelectedWash)
+            .absolute(0.0, 0.0);
+        mark.style.inset.right = LengthPercentageAuto::length(0.0);
+        mark.style.inset.bottom = LengthPercentageAuto::length(0.0);
+        line = line.child(mark).child(equalizer(
             equaliser_key(&row.path),
             Role::AccentLink,
             true,
@@ -196,7 +211,7 @@ fn track_row(row: &MusicRow, playing: bool, pictures: &Pictures, cx: &ViewCx<'_>
 pub fn view(library: &Library, pictures: &Pictures, size: (f32, f32), cx: &ViewCx<'_>) -> View {
     let rows = library.music();
     let entries = items(rows);
-    let tops = Rows::tops(heights(&entries));
+    let tops = Rows::tops(heights(&entries, cx.theme.metrics.large_row));
     let body = list(
         list_key(),
         &library.list,
@@ -226,7 +241,7 @@ pub fn view(library: &Library, pictures: &Pictures, size: (f32, f32), cx: &ViewC
 
 /// The covers the rows in view want, with a screenful of margin: twice the
 /// cover's side, as the picture's size in device pixels.
-pub fn wants(library: &Library, height: f32) -> Vec<Want> {
+pub fn wants(library: &Library, height: f32, row_height: f32) -> Vec<Want> {
     let rows = library.music();
     let entries = items(rows);
     let offset = library.list.scroll().offset();
@@ -234,7 +249,7 @@ pub fn wants(library: &Library, height: f32) -> Vec<Want> {
     let side = (COVER * 2.0) as u32;
     let mut top = 0.0;
     let mut out = Vec::new();
-    for (item, row_height) in entries.iter().zip(heights(&entries)) {
+    for (item, row_height) in entries.iter().zip(heights(&entries, row_height)) {
         let bottom = top + row_height;
         if bottom >= from && top <= to {
             if let Item::Track(index) = item {

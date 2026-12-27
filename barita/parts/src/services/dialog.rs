@@ -10,7 +10,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_tokens::generated::{control, icon};
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -308,11 +308,13 @@ impl Paint<'_, '_> {
 
     /// A line of notes under a group: an icon and a wrapped text.
     fn note(&self, name: &'static str, text: &str, ink: Role) -> View {
-        let width = (self.room - icon::SM - spacing::SM).max(1.0);
-        let mut row = view::row(self.ids.next()).gap(spacing::SM).children([
-            view::icon(self.ids.next(), name, icon::SM).tint(ink),
-            self.caption(text, Role::TextLo, width),
-        ]);
+        let width = (self.room - icon::SM - self.cx.theme.spacing.sm).max(1.0);
+        let mut row = view::row(self.ids.next())
+            .gap(self.cx.theme.spacing.sm)
+            .children([
+                view::icon(self.ids.next(), name, icon::SM).tint(ink),
+                self.caption(text, Role::TextLo, width),
+            ]);
         row.style.align_items = AlignItems::FLEX_START;
         row
     }
@@ -321,8 +323,8 @@ impl Paint<'_, '_> {
         view::col(self.ids.next())
             .radius(self.cx.theme.radius_md)
             .fill(Role::ControlFill)
-            .padding(spacing::MD)
-            .gap(spacing::SM)
+            .padding(self.cx.theme.spacing.md)
+            .gap(self.cx.theme.spacing.sm)
             .children(rows)
     }
 
@@ -340,7 +342,7 @@ impl Paint<'_, '_> {
         let mut code = view::col(self.ids.next())
             .radius(self.cx.theme.radius_md)
             .fill(Role::ControlFill)
-            .padding(spacing::MD);
+            .padding(self.cx.theme.spacing.md);
         for line in lines.lines() {
             code = code.child(
                 view::text(
@@ -398,9 +400,9 @@ pub fn view(dialog: &Dialog, env: &Env, cx: &ViewCx<'_>) -> View {
             room,
         )
     };
-    let mut buttons = view::row(Key::named("barita-svc-dialog-buttons")).gap(spacing::SM);
+    let mut buttons = view::row(Key::named("barita-svc-dialog-buttons")).gap(cx.theme.spacing.sm);
     buttons.style.justify_content = JustifyContent::FLEX_END;
-    let mut body = view::col(Key::named("barita-svc-dialog-body")).gap(spacing::MD);
+    let mut body = view::col(Key::named("barita-svc-dialog-body")).gap(cx.theme.spacing.md);
     match dialog {
         Dialog::Batch(plan) => {
             body = batch_body(body, plan, env, &p);
@@ -419,7 +421,7 @@ pub fn view(dialog: &Dialog, env: &Env, cx: &ViewCx<'_>) -> View {
                         Op::Mask => copy::services::MASK,
                         Op::Stop => copy::services::OK_STOP,
                     },
-                    if plan.op == Op::Mask {
+                    if matches!(plan.op, Op::Mask | Op::Stop) {
                         ButtonKind::Destructive
                     } else {
                         ButtonKind::Main
@@ -429,7 +431,8 @@ pub fn view(dialog: &Dialog, env: &Env, cx: &ViewCx<'_>) -> View {
                 ));
         }
         Dialog::Wait { title: text } => {
-            let mut waiting = view::row(Key::named("barita-svc-dialog-waiting")).gap(spacing::SM);
+            let mut waiting =
+                view::row(Key::named("barita-svc-dialog-waiting")).gap(cx.theme.spacing.sm);
             waiting.style.align_items = AlignItems::CENTER;
             waiting = waiting
                 .child(spinner(Key::named("barita-svc-dialog-spinner"), cx))
@@ -457,7 +460,7 @@ pub fn view(dialog: &Dialog, env: &Env, cx: &ViewCx<'_>) -> View {
                 .child(title(copy::services::NO_AGENT_TITLE))
                 .child(para(copy::services::NO_AGENT_TEXT))
                 .child(para(copy::services::NO_AGENT_HINT))
-                .child(p.lines(command, room - 2.0 * spacing::MD));
+                .child(p.lines(command, room - 2.0 * cx.theme.spacing.md));
             buttons = buttons
                 .child(button(
                     copy_key(),
@@ -482,12 +485,12 @@ pub fn view(dialog: &Dialog, env: &Env, cx: &ViewCx<'_>) -> View {
         } => {
             body = body.child(title(text)).child(para(reason));
             if let Some(detail) = detail {
-                body = body.child(p.lines(detail, room - 2.0 * spacing::MD));
+                body = body.child(p.lines(detail, room - 2.0 * cx.theme.spacing.md));
             }
             if let Some(manual) = manual {
                 body = body
                     .child(para(copy::services::MANUAL_HINT))
-                    .child(p.lines(manual, room - 2.0 * spacing::MD));
+                    .child(p.lines(manual, room - 2.0 * cx.theme.spacing.md));
             }
             buttons = buttons.child(button(
                 ok_key(),
@@ -504,7 +507,7 @@ pub fn view(dialog: &Dialog, env: &Env, cx: &ViewCx<'_>) -> View {
 fn batch_body(mut body: View, plan: &Plan, env: &Env, p: &Paint<'_, '_>) -> View {
     let theme = p.cx.theme;
     let room = p.room;
-    let inner = (room - 2.0 * spacing::MD).max(0.0);
+    let inner = (room - 2.0 * p.cx.theme.spacing.md).max(0.0);
     let (word, lead, group) = match plan.op {
         Op::Disable => (
             "disable",
@@ -557,45 +560,51 @@ fn batch_body(mut body: View, plan: &Plan, env: &Env, p: &Paint<'_, '_>) -> View
 
     // The changed group: the unit and a switch per trigger.
     let mut changed = vec![p.caption(group, Role::TextFaint, inner)];
-    let mut first = view::row(p.ids.next()).gap(spacing::SM).children([
-        view::icon(p.ids.next(), verb_icon, icon::SM).tint(Role::TextLo),
-        p.named(
-            &plan.unit,
-            Some(plan.description.as_str()).filter(|d| !d.is_empty() && *d != plan.unit),
-            inner - icon::SM - spacing::SM,
-        ),
-    ]);
+    let mut first = view::row(p.ids.next())
+        .gap(p.cx.theme.spacing.sm)
+        .children([
+            view::icon(p.ids.next(), verb_icon, icon::SM).tint(Role::TextLo),
+            p.named(
+                &plan.unit,
+                Some(plan.description.as_str()).filter(|d| !d.is_empty() && *d != plan.unit),
+                inner - icon::SM - p.cx.theme.spacing.sm,
+            ),
+        ]);
     first.style.align_items = AlignItems::CENTER;
     changed.push(first);
-    let label_room = (inner - control::CHECK_CAPSULE_WIDTH - spacing::SM).max(1.0);
+    let label_room = (inner - control::CHECK_CAPSULE_WIDTH - p.cx.theme.spacing.sm).max(1.0);
     for (at, trigger) in plan.triggers.iter().enumerate() {
         let note = trigger
             .lock
             .clone()
             .unwrap_or_else(|| copy::services::trigger_note(&trigger.unit));
-        let mut row = view::row(p.ids.next()).gap(spacing::SM).children([
-            check_capsule(trigger_key(at), trigger.included(), trigger.free(), p.cx)
-                .label(copy::services::include(&trigger.unit)),
-            p.named(&trigger.unit, Some(&note), label_room),
-        ]);
+        let mut row = view::row(p.ids.next())
+            .gap(p.cx.theme.spacing.sm)
+            .children([
+                check_capsule(trigger_key(at), trigger.included(), trigger.free(), p.cx)
+                    .label(copy::services::include(&trigger.unit)),
+                p.named(&trigger.unit, Some(&note), label_room),
+            ]);
         row.style.align_items = AlignItems::CENTER;
         changed.push(row);
     }
     body = body.child(p.boxed(changed));
 
     if plan.op != Op::Stop {
-        let mut row = view::row(p.ids.next()).gap(spacing::SM).children([
-            check_capsule(now_key(), plan.now, true, p.cx).label(copy::services::NOW),
-            p.caption(
-                if plan.active {
-                    copy::services::NOW
-                } else {
-                    copy::services::NOW_STOPPED
-                },
-                Role::TextHi,
-                (room - control::CHECK_CAPSULE_WIDTH - spacing::SM).max(1.0),
-            ),
-        ]);
+        let mut row = view::row(p.ids.next())
+            .gap(p.cx.theme.spacing.sm)
+            .children([
+                check_capsule(now_key(), plan.now, true, p.cx).label(copy::services::NOW),
+                p.caption(
+                    if plan.active {
+                        copy::services::NOW
+                    } else {
+                        copy::services::NOW_STOPPED
+                    },
+                    Role::TextHi,
+                    (room - control::CHECK_CAPSULE_WIDTH - p.cx.theme.spacing.sm).max(1.0),
+                ),
+            ]);
         row.style.align_items = AlignItems::CENTER;
         body = body.child(row);
     }
@@ -623,10 +632,13 @@ fn batch_body(mut body: View, plan: &Plan, env: &Env, p: &Paint<'_, '_>) -> View
                 if names.is_empty() && *more == 0 {
                     continue;
                 }
-                let mut lines = vec![view::row(p.ids.next()).gap(spacing::SM).children([
-                    view::icon(p.ids.next(), "circle-alert", icon::SM).tint(Role::Warning),
-                    p.caption(label, Role::TextFaint, inner),
-                ])];
+                let mut lines =
+                    vec![view::row(p.ids.next())
+                        .gap(p.cx.theme.spacing.sm)
+                        .children([
+                            view::icon(p.ids.next(), "circle-alert", icon::SM).tint(Role::Warning),
+                            p.caption(label, Role::TextFaint, inner),
+                        ])];
                 for name in names.iter().take(rows) {
                     lines.push(p.named(name, described(name).as_deref(), inner));
                 }

@@ -8,6 +8,7 @@ use celestina_tokens::generated::size;
 /// never under the window margin. 16 at radius 0, 17 at 32, 20 at 40, 22 at 48.
 pub fn corner_inset(radius: f32) -> f32 {
     let depth = radius.max(0.0) * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+    // style: allow the floor of a corner inset, not a density margin
     (depth + 8.0).round().max(size::WINDOW_MARGIN)
 }
 

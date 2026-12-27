@@ -12,7 +12,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 
 use super::{
@@ -140,7 +140,7 @@ fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: 
             ui::cover(
                 Key::indexed("pirita-bottle-thumb", index as u64),
                 THUMB,
-                ui::COVER_CORNER,
+                cx.theme.metrics.radius.md,
                 covers.of(program.program, THUMB, cx.scale),
             ),
             ui::title_over_detail(
@@ -296,14 +296,17 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
         .iter()
         .take(MAX_LISTED)
         .enumerate()
-        .map(|(index, program)| program_row(cx, index, program, data.covers))
+        .map(|(index, program)| {
+            let row = program_row(cx, index, program, data.covers);
+            ui::context(ui::menu_key("program", index), row)
+        })
         .collect();
     if data.programs.len() > MAX_LISTED {
         programs.push(
             ui::middle(
                 view::row(Key::named("pirita-bottle-more"))
-                    .height(spacing::ROW_HEIGHT)
-                    .padding_xy(spacing::SM, 0.0),
+                    .height(cx.theme.metrics.window_row)
+                    .padding_xy(cx.theme.spacing.sm, 0.0),
             )
             .child(ui::text(
                 Key::named("pirita-bottle-more-text"),
@@ -348,9 +351,9 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
         });
         deps.push(ui::middle(
             view::row(Key::named("pirita-bottle-install"))
-                .padding_xy(spacing::SM, 0.0)
-                .gap(spacing::MD)
-                .height(spacing::ROW_HEIGHT)
+                .padding_xy(cx.theme.spacing.sm, 0.0)
+                .gap(cx.theme.spacing.md)
+                .height(cx.theme.metrics.window_row)
                 .child(ui::title_over_detail(
                     "pirita-bottle-install",
                     0,

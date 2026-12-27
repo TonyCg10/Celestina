@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use celestina_app::ViewCx;
 use celestina_core::file_uri;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::generated::radius;
 use celestina_ui::{view, Key, View};
 use fluorita_core::{MediaKind, SourceId};
 use taffy::{AlignItems, JustifyContent};
@@ -38,8 +38,10 @@ pub fn hover_view(cx: &ViewCx<'_>) -> View {
     let mut capsule = view::row(Key::named("fluorita-drop-capsule"))
         .fill(Role::Card)
         .radius(radius::PILL)
-        .padding_xy(spacing::LG, spacing::SM)
-        .gap(spacing::SM)
+        .padding_xy(cx.theme.spacing.lg, cx.theme.spacing.sm)
+        .gap(cx.theme.spacing.sm)
+        // A plate over the window's content.
+        .frosted()
         .child(view::icon(Key::named("fluorita-drop-glyph"), "files", GLYPH).tint(Role::Accent))
         .child(view::text(
             Key::named("fluorita-drop-text"),

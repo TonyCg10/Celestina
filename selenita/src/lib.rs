@@ -11,6 +11,7 @@ pub mod app;
 pub mod args;
 pub mod bus;
 pub mod capture;
+pub mod choose;
 pub mod copy;
 pub mod history;
 pub mod preview;

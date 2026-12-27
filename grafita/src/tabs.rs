@@ -4,9 +4,9 @@
 use std::{cell::Cell, path::PathBuf, time::Duration};
 
 use celestina_app::{controls::Label, Glide, ViewCx};
+use celestina_app_kit::selection;
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{spacing, type_scale};
-use celestina_ui::{fit_end, view, EditorId, Key, View};
+use celestina_ui::{view, EditorId, Key, View};
 use taffy::{AlignItems, LengthPercentageAuto, Position};
 
 use crate::copy;
@@ -16,19 +16,13 @@ pub const TAB_HEIGHT: f32 = 32.0;
 /// The narrowest and the widest a tab gets. Token candidates.
 pub const TAB_MIN_WIDTH: f32 = 72.0;
 pub const TAB_MAX_WIDTH: f32 = 220.0;
-/// The gap between tabs.
-pub const TAB_GAP: f32 = spacing::XS;
 /// The slot of the close `x` and the dirty dot, and the dot. Token candidates.
 const SLOT: f32 = 22.0;
 const DOT: f32 = 8.0;
 const CLOSE_ICON: f32 = 14.0;
 const FILE_ICON: f32 = 16.0;
-/// The inside of a tab: its padding and the gap between its parts.
-const PADDING: f32 = 8.0;
+/// The gap between a tab's parts.
 const INNER_GAP: f32 = 6.0;
-/// A glyph of the tab's name is estimated this wide, in ems, to cut a long
-/// name with an ellipsis (a view has no text measure).
-const GLYPH_EM: f32 = 0.6;
 
 /// One tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,20 +95,23 @@ pub struct Strip {
     pub content: f32,
     /// What the strip shows of it.
     pub viewport: f32,
+    /// Between one tab and the next.
+    pub gap: f32,
 }
 
 impl Strip {
     /// The tabs share `available` equally between 72 and 220 px each; what
     /// does not fit scrolls.
-    pub fn of(count: usize, available: f32) -> Strip {
+    pub fn of(count: usize, available: f32, gap: f32) -> Strip {
         let n = count.max(1) as f32;
-        let gaps = TAB_GAP * (n - 1.0);
+        let gaps = gap * (n - 1.0);
         let tab_width = ((available - gaps) / n).clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH);
         let content = n * tab_width + gaps;
         Strip {
             tab_width,
             content,
             viewport: content.min(available.max(0.0)),
+            gap,
         }
     }
 
@@ -307,7 +304,7 @@ impl Tabs {
     pub fn offset_in(&self, strip: &Strip) -> f32 {
         let mut offset = self.offset.get();
         if self.reveal.replace(false) {
-            let left = self.active as f32 * (strip.tab_width + TAB_GAP);
+            let left = self.active as f32 * (strip.tab_width + strip.gap);
             let right = left + strip.tab_width;
             if left < offset {
                 offset = left;
@@ -335,7 +332,7 @@ pub fn strip_view(cx: &ViewCx<'_>, tabs: &Tabs, strip: &Strip) -> View {
         Glide::standard(OFFSET_GLIDE),
     );
     let mut inner = view::row(Key::named("grafita-tabs-inner"))
-        .gap(TAB_GAP)
+        .gap(strip.gap)
         .absolute(-offset, 0.0)
         .still();
     // Both of its edges stay free: the row is as wide as its tabs.
@@ -361,16 +358,11 @@ fn tab_view(cx: &ViewCx<'_>, tab: &Tab, current: bool, width: f32) -> View {
 /// (`hovered`) or not.
 pub fn tab_node(theme: &Theme, tab: &Tab, current: bool, hovered: bool, width: f32) -> View {
     let key = tab_key(tab.id);
-    let size = type_scale::BODY;
-    let room = width - 2.0 * PADDING - FILE_ICON - SLOT - 2.0 * INNER_GAP;
-    let name = fit_end(&tab.title(), room, |text| {
-        text.chars().count() as f32 * size * GLYPH_EM
-    });
     let name = view::text(
         Key::named("name"),
-        &name,
+        &tab.title(),
         TextStyle {
-            size,
+            size: theme.type_scale.body,
             weight: if current {
                 Weight::Semibold
             } else {
@@ -383,16 +375,28 @@ pub fn tab_node(theme: &Theme, tab: &Tab, current: bool, hovered: bool, width: f
     let icon = if tab.code { "file-code" } else { "file-text" };
     let mut node = centred(view::row(key))
         .size(width, TAB_HEIGHT)
-        .padding_xy(PADDING, 0.0)
+        .padding_xy(theme.spacing.sm, 0.0)
         .gap(INNER_GAP)
         .radius(theme.radius_md)
         .interactive()
         .focusable()
-        .child(view::icon(Key::named("icon"), icon, FILE_ICON).tint(Role::TextLo))
-        .child(name.grow())
-        .child(slot(tab, current, hovered));
+        .child(
+            view::icon(Key::named("icon"), icon, FILE_ICON)
+                .tint(Role::TextLo)
+                .shrink(0.0),
+        )
+        .child(name.elide_middle().grow().min_width(0.0))
+        .child(slot(tab, current, hovered).shrink(0.0));
     if current {
-        node = node.fill(Role::SurfaceSelected);
+        // Else the bar spans the window, not the tab.
+        node.style.position = Position::Relative;
+        let mut bar = selection::mark(Key::named("chosen"), theme.radius_md)
+            .size(width, TAB_HEIGHT)
+            .absolute(0.0, 0.0)
+            .at_once();
+        // It moves with the current tab: a fade would hide a new one.
+        bar.children = bar.children.into_iter().map(View::at_once).collect();
+        node = node.fill(Role::SelectedWash).child(bar);
     }
     if let Some(path) = &tab.path {
         node = node.label(path.display().to_string());

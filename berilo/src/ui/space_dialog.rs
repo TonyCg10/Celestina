@@ -6,6 +6,9 @@ use celestina_app::{
     modal::{sized, DialogSize},
     FieldId, Key, ViewCx,
 };
+use celestina_app_pieces::{
+    self as pieces, cancel_key, confirm, confirm_key, tile_selected, Actions, Confirm,
+};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
@@ -47,7 +50,12 @@ pub struct SpaceDialog {
     pub profile_colour: String,
     /// The last submit had no name.
     pub missing_name: bool,
+    /// The question before deleting is showing: how many tabs go with it.
+    pub confirm: Option<usize>,
 }
+
+/// The prefix of the delete question's keys.
+pub const PREFIX: &str = "space";
 
 impl SpaceDialog {
     pub fn create(profile: &Profile) -> Option<Self> {
@@ -61,6 +69,7 @@ impl SpaceDialog {
             profile_name: profile.name.clone(),
             profile_colour: profile.colour.clone(),
             missing_name: false,
+            confirm: None,
         })
     }
 
@@ -73,6 +82,7 @@ impl SpaceDialog {
             profile_name: profile.name.clone(),
             profile_colour: profile.colour.clone(),
             missing_name: false,
+            confirm: None,
         })
     }
 
@@ -98,6 +108,13 @@ impl SpaceDialog {
 impl Ui {
     pub(crate) fn dialog_click(&mut self, key: Key, profile: &Profile) -> Option<Vec<Effect>> {
         let dialog = self.dialog.as_mut()?;
+        if dialog.confirm.is_some() {
+            let id = dialog.editing.filter(|_| key == confirm_key(PREFIX));
+            if id.is_some() || key == cancel_key(PREFIX) {
+                self.dialog = None;
+            }
+            return Some(id.map(Effect::DeleteSpace).into_iter().collect());
+        }
         if key == k_dialog_cancel() {
             self.dialog = None;
             return Some(Vec::new());
@@ -152,36 +169,33 @@ impl Ui {
     }
 }
 
-/// The 388 px column of a dialog with its title; shared with the profile dialog.
-pub fn frame(key: Key, title: &str, cx: &ViewCx<'_>) -> View {
-    view::col(key).gap(12.0).child(view::text(
-        Key::named("dialog-title"),
-        title,
-        text_style(
-            cx.theme.type_scale.row_title,
-            Weight::Semibold,
-            Role::TextHi,
-        ),
-    ))
-}
-
 /// The dialog's content; the window puts it in the modal's card.
 pub fn view(dialog: &SpaceDialog, cx: &ViewCx<'_>) -> View {
-    let mut icons = view::col(Key::named("dialog-icons")).gap(6.0);
+    if let Some(tabs) = dialog.confirm {
+        let title = copy::delete_space_title(&dialog.initial);
+        let spec = Confirm {
+            title: &title,
+            body: Some(&copy::delete_space_body(tabs)),
+            verb: copy::DELETE,
+            busy: false,
+        };
+        return confirm(PREFIX, spec, cx);
+    }
+    let mut icons = view::col(Key::named("dialog-icons")).gap(6.0); // style: allow off the spacing ladder
     for (r, chunk) in ICONS.chunks(ICON_COLUMNS).enumerate() {
         let mut row = view::row(Key::indexed("dialog-icon-row", r as u64))
-            .gap(6.0)
-            .height(40.0);
+            .gap(6.0) // style: allow off the spacing ladder
+            .height(cx.theme.metrics.window_row);
         for (c, name) in chunk.iter().enumerate() {
             let i = r * ICON_COLUMNS + c;
             let mut cell = centred(view::row(k_dialog_icon(i)))
                 .grow()
-                .radius(10.0)
+                .radius(cx.theme.radius_button)
                 .interactive()
                 .focusable();
             cell.style.justify_content = taffy::JustifyContent::CENTER;
             if i == dialog.icon {
-                cell = cell.fill(Role::AccentSoft);
+                cell = tile_selected(cell, cx.theme);
             }
             row =
                 row.child(cell.child(glyph(Key::named("dialog-glyph"), name, 20.0, Role::TextHi)));
@@ -189,38 +203,28 @@ pub fn view(dialog: &SpaceDialog, cx: &ViewCx<'_>) -> View {
         icons = icons.child(row);
     }
     let size = cx.theme.type_scale.row_secondary;
-    let mut buttons = centred(view::row(Key::named("dialog-buttons"))).gap(8.0);
-    if dialog.editing.is_some() {
-        buttons = buttons.child(button(
-            k_dialog_delete(),
-            copy::MENU_DELETE_SPACE,
-            ButtonKind::Destructive,
-            true,
-            cx,
-        ));
-    }
-    buttons = buttons
-        .child(view::row(Key::named("dialog-buttons-fill")).grow())
-        .child(button(
+    let delete = dialog.editing.map(|_| {
+        let label = copy::MENU_DELETE_SPACE;
+        button(k_dialog_delete(), label, ButtonKind::Destructive, true, cx)
+    });
+    let ok = if dialog.editing.is_some() {
+        copy::SAVE
+    } else {
+        copy::CREATE
+    };
+    let end = vec![
+        button(
             k_dialog_cancel(),
             copy::CANCEL,
             ButtonKind::Cancel,
             true,
             cx,
-        ))
-        .child(button(
-            k_dialog_ok(),
-            if dialog.editing.is_some() {
-                copy::SAVE
-            } else {
-                copy::CREATE
-            },
-            ButtonKind::Main,
-            true,
-            cx,
-        ));
+        ),
+        button(k_dialog_ok(), ok, ButtonKind::Main, true, cx),
+    ];
     let error = dialog.missing_name.then_some(copy::NAME_REQUIRED);
-    let card = frame(Key::named("space-dialog"), dialog.title(), cx)
+    let body = view::col(Key::named("space-dialog"))
+        .gap(cx.theme.spacing.md)
         .child(text_field(
             k_dialog_name(),
             FIELD,
@@ -232,8 +236,8 @@ pub fn view(dialog: &SpaceDialog, cx: &ViewCx<'_>) -> View {
         .child(icons)
         .child(
             centred(view::row(k_dialog_profile_row()))
-                .height(40.0)
-                .gap(10.0)
+                .height(cx.theme.metrics.window_row)
+                .gap(10.0) // style: allow off the spacing ladder
                 .child(
                     view::col(Key::named("dialog-profile-text"))
                         .grow()
@@ -262,9 +266,12 @@ pub fn view(dialog: &SpaceDialog, cx: &ViewCx<'_>) -> View {
                     &dialog.profile_name,
                     text_style(size, Weight::Regular, Role::TextHi),
                 )),
-        )
-        .child(buttons);
-    sized(DialogSize::Wide, card)
+        );
+    let actions = Actions { apart: delete, end };
+    sized(
+        DialogSize::Wide,
+        pieces::dialog(PREFIX, dialog.title(), body, actions, cx),
+    )
 }
 
 fn k_dialog_profile_row() -> Key {

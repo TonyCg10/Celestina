@@ -235,6 +235,7 @@ fn purge_asks_first() -> Result<(), Box<dyn std::error::Error>> {
     ) else {
         return Err("a purge opens a question, it is not written".into());
     };
+    assert_eq!(dialog.focus(), Some(cancel_key()), "it opens on Cancel");
     assert_eq!(dialog.dismiss(), Answer::Close, "Escape deletes nothing");
     assert_eq!(dialog.press(cancel_key()), Answer::Close);
     assert_eq!(

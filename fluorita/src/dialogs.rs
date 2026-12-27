@@ -12,9 +12,10 @@ use celestina_app::{
     worker::Posts,
     ViewCx,
 };
+use celestina_app_pieces::{dialog, Actions};
 use celestina_core::CancellationToken;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, FieldId, Key, View};
 use fluorita_core::{
     CoverBudget, ImageFormat, MediaKind, MetadataCapabilities, MetadataRejected, PrivateFact,
@@ -23,7 +24,7 @@ use fluorita_core::{
 use fluorita_engine::{
     judge_metadata, private_facts, read_flac_tags, write_metadata, Bin, Cover, MetadataRequest,
 };
-use taffy::{AlignItems, FlexWrap, JustifyContent};
+use taffy::AlignItems;
 
 use crate::{batch::measure_still, copy, library::detail::ItemDetail};
 
@@ -420,29 +421,13 @@ fn style(size: f32, weight: Weight, role: Role) -> TextStyle {
     }
 }
 
-/// The room the card leaves for its content.
-fn inner_width(cx: &ViewCx<'_>) -> f32 {
-    let card = control::DIALOG_WIDTH.min((cx.size.0 - 2.0 * cx.theme.spacing.lg).max(0.0));
-    (card - 2.0 * cx.theme.spacing.lg).max(0.0)
-}
-
-fn title(name: &str, cx: &ViewCx<'_>) -> View {
-    let style = style(
-        cx.theme.type_scale.row_title,
-        Weight::Semibold,
-        Role::TextHi,
-    );
-    view::text(Key::named("fluorita-dialog-title"), name, style).max_width(inner_width(cx))
-}
-
-fn buttons(children: Vec<View>) -> View {
-    let mut row = view::row(Key::named("fluorita-dialog-buttons"))
-        .gap(spacing::SM)
-        .children(children);
-    row.style.justify_content = JustifyContent::FLEX_END;
-    // Three buttons are wider than the base card: the last one drops a line.
-    row.style.flex_wrap = FlexWrap::Wrap;
-    row
+/// The title, `body` and the buttons at the end, in the suite's dialog.
+fn framed(title: &str, body: View, buttons: Vec<View>, cx: &ViewCx<'_>) -> View {
+    let actions = Actions {
+        apart: None,
+        end: buttons,
+    };
+    dialog("fluorita-dialog", title, body, actions, cx)
 }
 
 /// The dialog's content, to sit in the base modal's card.
@@ -469,16 +454,14 @@ fn properties_view(properties: &Properties, cx: &ViewCx<'_>) -> View {
         (copy::ROW_LOCATION, detail.location.as_str()),
     ];
     let small = cx.theme.type_scale.caption;
-    let value_width = (inner_width(cx) - LABEL_WIDTH - spacing::SM).max(0.0);
-    let mut col = view::col(Key::named("fluorita-dialog"))
-        .gap(spacing::SM)
-        .child(title(&detail.name, cx));
+    let gap = cx.theme.spacing.sm;
+    let mut col = view::col(Key::named("fluorita-dialog-content")).gap(gap);
     for (index, (label, value)) in rows.into_iter().enumerate() {
         if value.is_empty() {
             continue;
         }
         let mut line = view::row(Key::indexed("fluorita-dialog-row", index as u64))
-            .gap(spacing::SM)
+            .gap(gap)
             .child(
                 view::text(
                     Key::indexed("fluorita-dialog-label", index as u64),
@@ -487,14 +470,21 @@ fn properties_view(properties: &Properties, cx: &ViewCx<'_>) -> View {
                 )
                 .width(LABEL_WIDTH),
             )
-            .child(
-                view::text(
+            .child({
+                let text = view::text(
                     Key::indexed("fluorita-dialog-value", index as u64),
                     value,
                     style(small, Weight::Regular, Role::TextHi),
                 )
-                .max_width(value_width),
-            );
+                .grow()
+                .min_width(0.0);
+                // A folder is a path: it loses its middle, not its end.
+                if label == copy::ROW_FOLDER {
+                    text.elide_middle()
+                } else {
+                    text.wrap()
+                }
+            });
         line.style.align_items = AlignItems::FLEX_START;
         col = col.child(line);
     }
@@ -505,27 +495,20 @@ fn properties_view(properties: &Properties, cx: &ViewCx<'_>) -> View {
                 &detail.notice,
                 style(small, Weight::Regular, Role::Warning),
             )
-            .max_width(inner_width(cx)),
+            .wrap(),
         );
     }
-    col.child(buttons(vec![button(
-        close_key(),
-        copy::CLOSE,
-        ButtonKind::Main,
-        true,
-        cx,
-    )]))
+    let close = button(close_key(), copy::CLOSE, ButtonKind::Main, true, cx);
+    framed(&detail.name, col, vec![close], cx)
 }
 
 fn data_view(data: &Data, cx: &ViewCx<'_>) -> View {
     let small = cx.theme.type_scale.caption;
     let note = |name: &'static str, words: &str, role: Role| {
-        view::text(Key::named(name), words, style(small, Weight::Regular, role))
-            .max_width(inner_width(cx))
+        view::text(Key::named(name), words, style(small, Weight::Regular, role)).wrap()
     };
-    let mut col = view::col(Key::named("fluorita-dialog"))
-        .gap(spacing::SM)
-        .child(title(&data.name, cx));
+    let gap = cx.theme.spacing.sm;
+    let mut col = view::col(Key::named("fluorita-dialog-content")).gap(gap);
     if data.caps.shows_tags() {
         let editable = data.caps.corrects_tags() && !data.busy && data.read.is_some();
         for (index, (id, _, label)) in FIELDS.into_iter().enumerate() {
@@ -557,7 +540,7 @@ fn data_view(data: &Data, cx: &ViewCx<'_>) -> View {
                 for (index, fact) in facts.iter().enumerate() {
                     let (glyph, words) = copy::private_fact(*fact);
                     let mut line = view::row(Key::indexed("fluorita-dialog-fact", index as u64))
-                        .gap(spacing::SM)
+                        .gap(gap)
                         .child(
                             view::icon(
                                 Key::indexed("fluorita-dialog-fact-glyph", index as u64),
@@ -592,9 +575,10 @@ fn data_view(data: &Data, cx: &ViewCx<'_>) -> View {
         ));
     }
     let can = data.actionable();
-    col.child(buttons(vec![
+    let buttons = vec![
         button(close_key(), copy::CLOSE, ButtonKind::Cancel, !data.busy, cx),
         button(replace_key(), copy::REPLACE, ButtonKind::Normal, can, cx),
         button(copy_key(), copy::SAVE_COPY, ButtonKind::Main, can, cx),
-    ]))
+    ];
+    framed(&data.name, col, buttons, cx)
 }

@@ -1084,9 +1084,7 @@ fn due(card: &Card, moment: Moment, now: Instant) -> Option<Ending> {
 /// an error under it.
 fn ring_of(model: &CardModel<'_>, theme: &Theme) -> Option<(Key, f32)> {
     let radius = match model.focus {
-        Focus::Field(index) if model.field_has_error(index) => {
-            celestina_tokens::generated::control::FIELD_RADIUS
-        }
+        Focus::Field(index) if model.field_has_error(index) => theme.metrics.radius.field,
         Focus::Field(_) => return None,
         Focus::Cancel | Focus::Main => theme.control.capsule_height / 2.0,
     };

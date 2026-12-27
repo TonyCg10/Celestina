@@ -44,6 +44,8 @@ path = "src/main.rs"
 # top bar, the controls and the drop target. Its `run` follows the appearance
 # file itself. Without the picture loader: Grafita shows no pictures.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# The shared pieces: the unsaved-changes dialog and the new-tab page's state.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 # `size::corner_inset`: how far the bar's tabs and buttons stay from a rounded
 # window corner. `celestina-app` already builds this crate.
 celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
@@ -63,7 +65,7 @@ celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["
 grafita-core = { path = "../celestina-rs/crates/grafita-core" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # The suite's syntax colourer: grammars compiled in, incremental parse states.
 celestina-syntax = { path = "../celestina-rs/crates/celestina-syntax" }
 # Guesses the encoding of a file that is not UTF-8; grafita-core only maps the

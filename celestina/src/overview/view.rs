@@ -5,7 +5,7 @@
 //! A strip draws the workspace the way `workspace_map` arranged it: each
 //! column takes its share of the strip's width and each tile its share of
 //! its column's height, so the picture is the layout, not a list. A tile is
-//! the window's icon and title (cut by grapheme to what the tile can hold);
+//! the window's icon and title (elided to what the tile holds);
 //! tiles are geometry only. A workspace the caller has a preview for (the
 //! whole-output capture of the workspace that was on screen) shows it as a
 //! rounded, dimmed backdrop of its strip, behind the tiles, fitted to the
@@ -14,10 +14,12 @@
 
 use std::collections::HashMap;
 
+use celestina_app_kit::selection;
+use celestina_app_pieces::tile_selected;
 use celestina_paint::{IconKey, PixmapId, Rect, Role, TextStyle, Theme, Weight};
 use celestina_shell::workspace_map::Map;
 use celestina_ui::{view, Key, Plate, View, ViewKind};
-use taffy::AlignItems;
+use taffy::{AlignItems, Dimension, Position};
 
 use super::state::{Mode, OverviewState, ShortcutLine, WorkspaceView};
 use crate::{
@@ -435,7 +437,13 @@ fn workspace(
             ),
         ));
     if header_selected {
-        header = header.fill(Role::ControlFill);
+        // Else the bar spans the window, not the header.
+        header.style.position = Position::Relative;
+        let mut bar =
+            selection::mark(Key::named("overview-chosen"), theme.radius_md).absolute(0.0, 0.0);
+        bar.style.size.width = Dimension::percent(1.0);
+        bar.style.size.height = Dimension::length(theme.row_height);
+        header = header.fill(Role::SelectedWash).child(bar);
     }
     if ws.map.hidden > 0 {
         header = header.child(view::text(
@@ -472,16 +480,6 @@ fn workspace(
         .child(body)
 }
 
-/// The most graphemes of a title a tile of `width` holds beside its icon
-/// (and the focus dot): an estimate from the type size, never above the
-/// page's own maximum and never below one.
-fn title_room(width: f32, theme: &Theme, pad: f32, focused: bool) -> usize {
-    let dot = if focused { DOT + theme.spacing.xs } else { 0.0 };
-    let text_w = width - 2.0 * pad - ICON_SIZE - theme.spacing.xs - dot;
-    let glyph = (theme.type_scale.body * 0.6).max(1.0);
-    ((text_w / glyph).floor().max(1.0) as usize).min(MAX_TITLE_GRAPHEMES)
-}
-
 /// One window's tile at `at` in its strip.
 fn tile(theme: &Theme, ws: &WorkspaceView, at: &TileRect, selected: bool) -> View {
     let pad = theme.spacing.sm;
@@ -492,7 +490,7 @@ fn tile(theme: &Theme, ws: &WorkspaceView, at: &TileRect, selected: bool) -> Vie
     let title = if raw.is_empty() {
         copy::OVERVIEW_WINDOW_UNTITLED.to_owned()
     } else {
-        truncate_graphemes(raw, title_room(at.rect.w, theme, pad, focused))
+        truncate_graphemes(raw, MAX_TITLE_GRAPHEMES)
     };
     let (glyph, tint) = match info.and_then(|i| IconKey::desktop_icon(i.icon.as_deref()?)) {
         Some(key) => (key, None),
@@ -521,7 +519,8 @@ fn tile(theme: &Theme, ws: &WorkspaceView, at: &TileRect, selected: bool) -> Vie
                     if focused { Role::TextHi } else { Role::TextLo },
                 ),
             )
-            .grow(),
+            .grow()
+            .elide(),
         )
         .children(focused.then(|| {
             view::row(Key::indexed("overview-win-focus", at.id))
@@ -529,20 +528,21 @@ fn tile(theme: &Theme, ws: &WorkspaceView, at: &TileRect, selected: bool) -> Vie
                 .radius(DOT / 2.0)
                 .fill(Role::Accent)
         }));
-    view::col(window_key(at.id))
+    let tile = view::col(window_key(at.id))
         .size(at.rect.w, at.rect.h)
         .padding(pad)
         .gap(gap)
         .radius(theme.radius_md)
         .clip()
         .interactive()
-        .fill(if selected {
-            Role::ControlHover
-        } else {
-            Role::ControlFill
-        })
+        .fill(Role::ControlFill)
         .absolute(at.rect.x, at.rect.y)
-        .child(header)
+        .child(header);
+    if selected {
+        tile_selected(tile, theme)
+    } else {
+        tile
+    }
 }
 
 /// The backdrop of a strip of `strip` size: the workspace's preview, fitted
@@ -788,7 +788,7 @@ mod tests {
     }
 
     #[test]
-    fn the_focused_window_has_the_accent_dot_and_the_selected_tile_the_hover_fill() {
+    fn the_focused_window_has_the_accent_dot_and_the_selected_tile_the_outline() {
         let mut m = model();
         m.windows[1].is_focused = true;
         let state = OverviewState::new(&m, "DP-1");
@@ -809,13 +809,28 @@ mod tests {
             Some(ViewKind::Box { fill, .. }) => fill,
             _ => None,
         };
-        assert_eq!(fill(11), Some(Role::ControlHover), "the selection");
+        assert_eq!(fill(11), Some(Role::ControlFill));
+        let outlined = |id: u64| {
+            find(window_key(id)).is_some_and(|n| {
+                n.children.iter().any(|c| {
+                    matches!(
+                        c.kind,
+                        ViewKind::Box {
+                            stroke: Some(Role::SelectedBar),
+                            ..
+                        }
+                    )
+                })
+            })
+        };
+        assert!(outlined(11), "the selection");
+        assert!(!outlined(10));
         assert_eq!(fill(10), Some(Role::ControlFill));
         assert!(find(window_key(10)).is_some_and(|n| n.interactive && !n.focusable));
     }
 
     #[test]
-    fn titles_are_cut_by_grapheme_to_what_the_tile_holds() {
+    fn a_hostile_title_is_cut_by_grapheme_before_the_tile_elides_it() {
         let mut m = model();
         m.windows[0].title = Some("e\u{301}".repeat(80));
         let state = OverviewState::new(&m, "DP-1");

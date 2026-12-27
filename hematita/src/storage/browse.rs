@@ -4,27 +4,27 @@
 //! one; within an analysis, the crumbs go on down to the analysed folder.
 
 use celestina_app::{
-    controls::{button, icon_button, spinner, ButtonKind, Label},
+    controls::{button_within, icon_button, ButtonKind, Label},
     list::{list, Rows},
     Key, View, ViewCx,
 };
+use celestina_app_pieces::{self as pieces, State};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Plate};
 use hematita_core::usage::tree::NodeId;
 use hematita_engine::{analysis_session::lossy, browse::EntryKind};
-use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
+use taffy::{AlignItems, LengthPercentageAuto};
 
 use super::{crumb_key, crumb_root_key, folder_key, Mode, Storage};
 use crate::{
     copy::{self, storage as words},
-    processes::table::{cut_to_width, size_text, text_style},
+    marks,
+    processes::table::{size_text, text_style},
 };
 
 /// The widest a crumb's name is drawn, px at text scale 1. Token candidate.
 const CRUMB_WIDTH: f32 = 160.0;
-/// The width of the size column. Token candidate.
-const SIZE_WIDTH: f32 = 96.0;
 
 pub fn row_key(at: usize) -> Key {
     Key::indexed("hematita-storage-entry", at as u64)
@@ -75,7 +75,7 @@ impl Storage {
         let part = |n: u64| Key::indexed("hematita-storage-crumb-part", n);
         let mut row = view::row(Key::named("hematita-storage-crumbs"))
             .width(room)
-            .gap(spacing::XS)
+            .gap(cx.theme.spacing.xs)
             .clip()
             .child(icon_button(
                 crumb_root_key(),
@@ -95,12 +95,13 @@ impl Storage {
             row = row.child(
                 view::icon(part(index as u64), "chevron-right", icon::SM).tint(Role::TextFaint),
             );
-            let shown = cut_to_width(name, cx.theme.type_scale.body, widest);
-            row = row.child(button(
+            row = row.child(button_within(
                 crumb_key(index),
-                &shown,
+                None,
+                name,
                 ButtonKind::Cancel,
                 true,
+                widest,
                 cx,
             ));
         }
@@ -115,30 +116,27 @@ impl Storage {
             .fill(Role::Card)
             .glass_plate()
             .radius(cx.theme.radius_lg)
-            .padding(spacing::CARD_INSET);
+            .padding(theme.metrics.plate_padding);
         if self.entries.is_empty() {
-            let content = if self.reading {
-                spinner(Key::named("hematita-storage-folder-busy"), cx)
+            let (icon, phrase) = if self.reading {
+                ("folder", words::READING)
+            } else if self.browse_failed {
+                ("circle-alert", words::FOLDER_UNREADABLE)
             } else {
-                let (text, role) = if self.browse_failed {
-                    (words::FOLDER_UNREADABLE, Role::Danger)
-                } else {
-                    (words::FOLDER_EMPTY, Role::TextLo)
-                };
-                view::text(
-                    Key::named("hematita-storage-folder-empty"),
-                    text,
-                    text_style(theme.type_scale.row_secondary, Weight::Regular, false, role),
-                )
+                ("folder", words::FOLDER_EMPTY)
             };
-            let mut card = card.child(content);
-            card.style.align_items = AlignItems::CENTER;
-            card.style.justify_content = JustifyContent::CENTER;
-            return card;
+            let spec = State {
+                icon,
+                busy: self.reading,
+                phrase,
+                explanation: None,
+                action: None,
+            };
+            return card.child(pieces::state("hematita-storage-folder", spec, cx));
         }
         let inner = (
-            (size.0 - 2.0 * spacing::CARD_INSET).max(0.0),
-            (size.1 - 2.0 * spacing::CARD_INSET).max(0.0),
+            (size.0 - 2.0 * theme.metrics.plate_padding).max(0.0),
+            (size.1 - 2.0 * theme.metrics.plate_padding).max(0.0),
         );
         self.viewport.set(inner.1);
         let focused = cx.lit(folder_key()).focused;
@@ -148,7 +146,7 @@ impl Storage {
             &self.folder_list,
             Rows::Uniform {
                 count: self.entries.len(),
-                height: spacing::ROW_HEIGHT,
+                height: theme.metrics.window_row,
             },
             inner.1,
             |at| self.folder_row(at, inner.0, focused && cursor == Some(at), cx),
@@ -158,12 +156,11 @@ impl Storage {
 
     fn folder_row(&self, at: usize, width: f32, cursor: bool, cx: &ViewCx<'_>) -> View {
         let Some(entry) = self.entries.get(at) else {
-            return view::row(row_key(at)).height(spacing::ROW_HEIGHT);
+            return view::row(row_key(at)).height(cx.theme.metrics.window_row);
         };
         let theme = cx.theme;
         let part = |n: u64| Key::indexed("hematita-storage-entry-cell", (at as u64) * 4 + n);
-        let size_width = SIZE_WIDTH * cx.text_scale;
-        let room = (width - 2.0 * spacing::MD - icon::SM - size_width - 2.0 * spacing::MD).max(0.0);
+        let md = theme.spacing.md;
         let title = text_style(
             theme.type_scale.row_title,
             Weight::Regular,
@@ -184,20 +181,18 @@ impl Storage {
         spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
         let mut node = view::row(row_key(at))
             .width(width)
-            .height(spacing::ROW_HEIGHT)
+            .height(theme.metrics.window_row)
             .radius(cx.theme.radius_md)
             .plate(Plate::Row)
-            .gap(spacing::MD)
-            .padding_xy(spacing::MD, 0.0)
+            .gap(md)
+            .padding_xy(md, 0.0)
             .interactive()
             .clip()
             .children([
                 view::icon(part(1), glyph, icon::SM).tint(Role::TextLo),
-                view::text(
-                    part(2),
-                    &cut_to_width(&entry.name.to_string_lossy(), title.size, room),
-                    title,
-                ),
+                view::text(part(2), &entry.name.to_string_lossy(), title)
+                    .elide_middle()
+                    .min_width(0.0),
                 spacer,
                 view::text(
                     part(3),
@@ -212,7 +207,7 @@ impl Storage {
             ]);
         node.style.align_items = AlignItems::CENTER;
         if cursor {
-            node = node.fill(Role::SurfaceSelected);
+            node = marks::selected(node, theme);
         }
         node
     }

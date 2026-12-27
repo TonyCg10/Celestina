@@ -6,12 +6,12 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 
 use crate::{
     copy,
-    widgets::{hint, id_of, note_height, plate, style, TALL_ROW},
+    widgets::{id_of, note, plate, style},
 };
 
 use super::{
@@ -82,15 +82,10 @@ pub fn forget_all_button(enabled: bool, cx: &ViewCx<'_>) -> View {
     )
 }
 
-/// The sessions, the count of the rest and the note; how tall they are.
-pub fn body(
-    sessions: &[&PermissionItem],
-    enabled: bool,
-    width: f32,
-    cx: &ViewCx<'_>,
-) -> (Vec<View>, f32) {
+/// The sessions, the count of the rest and the note.
+pub fn body(sessions: &[&PermissionItem], enabled: bool, width: f32, cx: &ViewCx<'_>) -> Vec<View> {
     let theme = cx.theme;
-    let inner = width - 2.0 * spacing::CARD_INSET;
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let rows = portal_rows(sessions);
     let mut views: Vec<View> = rows
         .iter()
@@ -118,18 +113,16 @@ pub fn body(
                         enabled,
                         cx,
                     )],
-                    trail: control::ICON_BUTTON_SIZE,
                 },
                 inner,
-                theme,
+                cx,
             )
         })
         .collect();
-    let mut total = views.len() as f32 * TALL_ROW + 2.0 * spacing::CARD_INSET + spacing::SM;
     if rows.len() > SHOWN {
         views.push(
             view::row(Key::named("barita-perm-scast-more"))
-                .padding_xy(spacing::MD, spacing::SM)
+                .padding_xy(cx.theme.spacing.md, cx.theme.spacing.sm)
                 .child(view::text(
                     Key::named("barita-perm-scast-more-text"),
                     &copy::permissions::more(rows.len() - SHOWN),
@@ -141,21 +134,16 @@ pub fn body(
                     ),
                 )),
         );
-        total += spacing::ROW_HEIGHT;
     }
-    let note = hint(
+    let hint = note(
         Key::named("barita-perm-scast-hint"),
         "info",
         copy::permissions::SCREENCAST_HINT,
-        width,
-        theme,
-    );
-    total += note_height(copy::permissions::SCREENCAST_HINT, width, theme) + spacing::SM;
-    (
-        vec![
-            plate(Key::named("barita-perm-scast-card"), views, width, cx),
-            note,
-        ],
-        total,
+        cx,
     )
+    .width(width);
+    vec![
+        plate(Key::named("barita-perm-scast-card"), views, width, cx),
+        hint,
+    ]
 }

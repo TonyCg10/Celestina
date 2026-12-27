@@ -289,7 +289,8 @@ fn a_card_is_as_wide_as_the_page_so_the_value_shows() {
     let mut page = Sensors::new();
     assert!(page.weave(&snapshot));
     let tree = laid_out(&page);
-    let (page_width, _) = crate::processes::table::page_area(WINDOW);
+    let (page_width, _) =
+        crate::processes::table::page_area(&celestina_paint::Theme::dark(), WINDOW);
     let Section::Available(SensorSnapshot { chips }) = &snapshot.sensors else {
         return;
     };

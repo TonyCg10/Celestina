@@ -12,7 +12,10 @@ use std::{
 
 use siderita_parts::{
     chooser::{bounded, valid_id, Choice, ChooseAnswer, ChooseRequest},
-    pick::Answered,
+    pick::{
+        options::{string_option, Options},
+        Answered,
+    },
 };
 use zbus::{
     message::Header,
@@ -32,7 +35,6 @@ const PORTAL_FRONT_END: &str = "org.freedesktop.portal.Desktop";
 const MAX_URI_BYTES: usize = 2048;
 const MAX_TOKEN_BYTES: usize = 256;
 
-type Options = HashMap<String, OwnedValue>;
 type Reply = (u32, Options);
 
 /// The unique name that owns [`PORTAL_FRONT_END`], kept current off the loop.
@@ -160,7 +162,7 @@ impl AppChooser {
         #[zbus(object_server)] server: &zbus::ObjectServer,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         choices: Vec<String>,
         options: Options,
     ) -> zbus::fdo::Result<Reply> {
@@ -178,6 +180,7 @@ impl AppChooser {
             } else {
                 String::new()
             },
+            parent_window,
             choices: bounded(choices),
             last_choice: string_option(&options, "last_choice").filter(|id| valid_id(id)),
             content_type: string_option(&options, "content_type")
@@ -280,12 +283,6 @@ impl RequestObject {
         );
         Ok(())
     }
-}
-
-fn string_option(options: &Options, key: &str) -> Option<String> {
-    options
-        .get(key)
-        .and_then(|value| String::try_from(value.try_clone().ok()?).ok())
 }
 
 fn token_option(options: &Options, key: &str) -> Option<String> {

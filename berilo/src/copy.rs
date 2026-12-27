@@ -46,6 +46,17 @@ pub const MENU_MOVE_TO_SPACE: &str = "Mover a espacio";
 pub const MENU_PIN: &str = "Fijar";
 pub const MENU_UNPIN: &str = "Desfijar";
 pub const MENU_DELETE_SPACE: &str = "Borrar espacio";
+pub const DELETE: &str = "Borrar";
+pub fn delete_space_title(name: &str) -> String {
+    format!("¿Borrar el espacio «{name}»?")
+}
+pub fn delete_space_body(tabs: usize) -> String {
+    match tabs {
+        0 => "No tiene pestañas.".to_owned(),
+        1 => "Se cierra su pestaña.".to_owned(),
+        n => format!("Se cierran sus {n} pestañas."),
+    }
+}
 
 // The page's menu.
 pub const PAGE_OPEN_LINK: &str = "Abrir enlace en pestaña nueva";

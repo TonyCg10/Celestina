@@ -26,7 +26,7 @@ use celestina_media::{
     },
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::view;
 use fluorita_core::{MediaKind, PlaybackRequest, PlaybackState, Stream, StreamKind};
 use fluorita_engine::{
@@ -406,7 +406,7 @@ impl Media {
         let mut block = view::col(Key::named("sid-ql-status"))
             .size(w, h)
             .absolute(0.0, 0.0)
-            .gap(spacing::MD);
+            .gap(cx.theme.spacing.md);
         block.style.align_items = AlignItems::CENTER;
         block.style.justify_content = JustifyContent::CENTER;
         if self.kind == MediaKind::Audio {

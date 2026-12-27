@@ -8,7 +8,6 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View};
 use fluorita_core::SourceId;
 
@@ -101,7 +100,7 @@ pub fn view(library: &Library, cx: &ViewCx<'_>) -> View {
             },
             ButtonKind::Normal,
             !choosing,
-            nav::footer_room(),
+            nav::footer_room(cx.theme),
             cx,
         )
         .label(copy::ADD_FOLDER_TIP.to_owned()),
@@ -113,7 +112,7 @@ pub fn view(library: &Library, cx: &ViewCx<'_>) -> View {
             cx,
         ),
     };
-    let mut footer = view::col(Key::named("fluorita-side-footer")).gap(spacing::SM);
+    let mut footer = view::col(Key::named("fluorita-side-footer")).gap(cx.theme.spacing.sm);
     if let (Some(notice), NavMode::List) = (library.folder_notice(), mode) {
         let style = TextStyle {
             size: cx.theme.type_scale.caption,
@@ -121,11 +120,8 @@ pub fn view(library: &Library, cx: &ViewCx<'_>) -> View {
             tabular: false,
             role: Role::Danger,
         };
-        footer = footer.child(view::text(
-            Key::named("fluorita-folder-notice"),
-            notice,
-            style,
-        ));
+        footer =
+            footer.child(view::text(Key::named("fluorita-folder-notice"), notice, style).wrap());
     }
     footer = footer.child(add);
     side_list_entries(

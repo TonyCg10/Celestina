@@ -258,6 +258,7 @@ fn a_call_becomes_one_choose_message() -> Result<(), Fail> {
     assert_eq!(request.filename, None);
     assert_eq!(request.activation_token.as_deref(), Some("t1"));
     assert_eq!(request.app_id, "org.example.App");
+    assert_eq!(request.parent_window, "wayland:abc");
     assert!(rig.quiet());
     request.answer.send(None);
     rig.reply(serial)?;

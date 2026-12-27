@@ -233,14 +233,28 @@ pub(crate) fn line(size: f32) -> f32 {
 }
 
 /// A notice's height: the large row (two rows) with 12 px above and below,
-/// plus a row of buttons when it has any (the model's 88 and 120).
+/// plus a row of buttons when it has any (the model's 88 and 120), and taller
+/// when the theme's text or spacing does not fit in that.
 #[must_use]
-pub fn banner_height(with_buttons: bool) -> f32 {
-    if with_buttons {
+pub fn banner_height(theme: &Theme, with_buttons: bool) -> f32 {
+    let base = if with_buttons {
         NOTICE_H_BUTTONS
     } else {
         NOTICE_H
-    }
+    };
+    base.max(content_height(theme, with_buttons) + 2.0 * theme.spacing.sm)
+}
+
+/// The height of a card's column: the header, two lines of body and the row
+/// of buttons.
+fn content_height(theme: &Theme, with_buttons: bool) -> f32 {
+    let header = line(theme.type_scale.row_title).max(DISMISS_SIZE);
+    let buttons = if with_buttons {
+        theme.spacing.xs + control::CAPSULE_BUTTON_HEIGHT
+    } else {
+        0.0
+    };
+    header + theme.spacing.xs + 2.0 * line(theme.type_scale.body) + buttons
 }
 
 /// The wait to arm for the clock face's next minute, or `None` when the
@@ -350,7 +364,7 @@ fn cards_view(theme: &Theme, shown: &[&Notification], spinner: f32, cx: &ViewCx<
                 Shape {
                     width: BANNER_W,
                     pad: (theme.spacing.lg, theme.spacing.md),
-                    height: banner_height(buttons(n).next().is_some()),
+                    height: banner_height(theme, buttons(n).next().is_some()),
                 },
                 spinner,
                 cx,
@@ -364,8 +378,6 @@ pub const PAGE_CARD_H_BUTTONS: f32 = 112.0;
 /// Where it sits in the page: from the sides and from the top.
 pub const PAGE_CARD_X: f32 = 12.0;
 pub const PAGE_CARD_Y: f32 = 8.0;
-/// The page card's padding, across and down.
-const PAGE_CARD_PAD: (f32, f32) = (12.0, 8.0);
 
 /// The card's width in a page `page_w` wide: the page's width less the
 /// card's distance from each side.
@@ -376,19 +388,21 @@ pub fn page_card_width(page_w: f32) -> f32 {
 
 /// The height the card of `n` has in a page.
 #[must_use]
-pub fn page_card_height(n: &Notification) -> f32 {
-    if buttons(n).next().is_some() {
+pub fn page_card_height(theme: &Theme, n: &Notification) -> f32 {
+    let with_buttons = buttons(n).next().is_some();
+    let base = if with_buttons {
         PAGE_CARD_H_BUTTONS
     } else {
         PAGE_CARD_H
-    }
+    };
+    base.max(content_height(theme, with_buttons) + 2.0 * theme.spacing.xs)
 }
 
 /// The room a card takes at the top of a page: its height and the gap under
 /// it, which is also what the page grows by.
 #[must_use]
-pub fn page_card_room(n: &Notification) -> f32 {
-    page_card_height(n) + PAGE_CARD_Y
+pub fn page_card_room(theme: &Theme, n: &Notification) -> f32 {
+    page_card_height(theme, n) + PAGE_CARD_Y
 }
 
 /// The card of `n` in an open page (§5.5): the notice's content on the
@@ -407,8 +421,8 @@ pub fn page_card(
         n,
         Shape {
             width: page_card_width(page_w),
-            pad: PAGE_CARD_PAD,
-            height: page_card_height(n),
+            pad: (theme.spacing.md, theme.spacing.sm),
+            height: page_card_height(theme, n),
         },
         spinner,
         cx,
@@ -558,9 +572,13 @@ const LEVEL_ICON: f32 = 18.0;
 const LEVEL_TRACK_W: f32 = 160.0;
 /// The room kept for `100 %`, so the level never moves the track.
 const LEVEL_LABEL_W: f32 = 40.0;
+/// The face's padding and gap: the Island's capsule keeps its size in every
+/// density.
+const LEVEL_PAD: f32 = 16.0;
+const LEVEL_GAP: f32 = 12.0;
 
 /// The level display's face (§5.4): the kind's icon, the track filled to the
-/// level and `NN %`, padding and gap from the theme. It sits at the tree's
+/// level and `NN %`. It sits at the tree's
 /// origin and is [`LEVEL_W`] by [`LEVEL_H`]; the Island supplies the glass.
 #[must_use]
 pub fn level_view(theme: &Theme, level: Level) -> View {
@@ -594,8 +612,8 @@ pub fn level_view(theme: &Theme, level: Level) -> View {
     let icon = icon_of_level(level);
     let row = centred(view::row(Key::named("level-row")))
         .size(LEVEL_W, LEVEL_H)
-        .padding_xy(theme.spacing.lg, 0.0)
-        .gap(theme.spacing.md)
+        .padding_xy(LEVEL_PAD, 0.0)
+        .gap(LEVEL_GAP)
         .child(view::icon(Key::named("level-icon"), icon, LEVEL_ICON).tint(Role::TextHi))
         .child(track)
         .child(label);
@@ -1423,8 +1441,8 @@ mod tests {
     #[test]
     fn a_card_is_as_tall_as_its_notice_and_the_height_is_the_models() {
         let theme = Theme::dark();
-        assert_eq!(banner_height(false), 88.0);
-        assert_eq!(banner_height(true), 120.0);
+        assert_eq!(banner_height(&theme, false), 88.0);
+        assert_eq!(banner_height(&theme, true), 120.0);
         let t0 = Instant::now();
         let mut p = painter(false);
         let mut machine = Notifications::new();
@@ -1440,12 +1458,12 @@ mod tests {
             let r = p.cards.rect(node);
             assert_eq!(
                 (r.w, r.h),
-                (BANNER_W, banner_height(buttons(n).count() > 0))
+                (BANNER_W, banner_height(&theme, buttons(n).count() > 0))
             );
         }
         // The model's Island reaches the same height.
         let look = p.model.look(ms(t0, 2000));
-        assert_eq!(look.island.0.h, banner_height(true));
+        assert_eq!(look.island.0.h, banner_height(&theme, true));
         assert_eq!(theme.radius_lg, look.island.1);
     }
 
@@ -2051,7 +2069,7 @@ mod tests {
         p.set_toasts(&snapshot(&machine_with(1)).toasts, t0);
         let look = p.model.look(t0);
         assert_eq!(look.island.0.w, BANNER_W);
-        assert_eq!(look.island.0.h, banner_height(false));
+        assert_eq!(look.island.0.h, banner_height(&Theme::dark(), false));
     }
 
     fn one(actions: &[&str]) -> Notification {
@@ -2282,6 +2300,72 @@ mod tests {
     }
 
     #[test]
+    fn cards_fit_at_roomy_130() {
+        use celestina_tokens::{Density, Roundness};
+        let theme = Theme::with_look(
+            &celestina_paint::MaterialStyle::default(),
+            Density::Roomy,
+            Roundness::Current,
+        )
+        .scaled(1.3);
+        let inside = |tree: &Tree, root: Key| {
+            let root = tree
+                .node_by_key(root)
+                .unwrap_or_else(|| panic!("no {root:?}"));
+            let card = tree.rect(root);
+            for part in ["banner-header", "banner-body", "banner-buttons"] {
+                if let Some(node) = tree.node_by_key(Key::indexed(part, 1)) {
+                    let r = tree.rect(node);
+                    assert!(
+                        r.y >= card.y && r.y + r.h <= card.y + card.h,
+                        "{part} {r:?} leaves {card:?}"
+                    );
+                }
+            }
+        };
+        for actions in [&[][..], &["reply", "Reply"][..]] {
+            let mut machine = Notifications::new();
+            machine.post(&incoming("summary", Urgency::Normal, actions), 0);
+            let snap = snapshot(&machine);
+            let n = &snap.toasts[0];
+            // The Island's notice.
+            let t0 = Instant::now();
+            let mut p = NoticePainter::new(&theme, rest(), false);
+            p.size = (1920.0, SURFACE_H as f32);
+            p.set_toasts(&snap.toasts, t0);
+            prepare(&mut p, ms(t0, 2000));
+            inside(&p.cards, banner_key(n.id));
+            assert_eq!(
+                p.model.look(ms(t0, 2000)).island.0.h,
+                banner_height(&theme, !actions.is_empty())
+            );
+            // The card in a page.
+            let card = with_cx(&theme, |cx| page_card(&theme, n, 400.0, 0.0, cx));
+            let mut tree = Tree::new(true, &theme);
+            tree.apply(
+                view::col(Key::named("page")).size(400.0, 400.0).child(card),
+                t0,
+            );
+            tree.layout_measured((400.0, 400.0), fake_measure);
+            inside(&tree, banner_key(n.id));
+        }
+        // The level face keeps the capsule's size, whatever the density.
+        let level = Level {
+            kind: celestina_shell::osd::Kind::Volume,
+            percent: 100,
+            muted: false,
+        };
+        let mut tree = Tree::new(true, &theme);
+        tree.apply(level_view(&theme, level), Instant::now());
+        tree.layout_measured((LEVEL_W, LEVEL_H), fake_measure);
+        let label = tree
+            .node_by_key(Key::named("level-label"))
+            .map(|node| tree.rect(node))
+            .expect("the label");
+        assert!(label.x + label.w <= LEVEL_W, "{label:?}");
+    }
+
+    #[test]
     fn the_page_card_draws_its_actions_with_the_suites_buttons() {
         for (style, kind) in [
             (ActionStyle::Danger, ButtonKind::Destructive),
@@ -2356,12 +2440,15 @@ mod tests {
     fn a_busy_notice_has_the_height_without_buttons() {
         let n = busy(one(&["go", "Go"]));
         assert_eq!(buttons(&n).count(), 0);
-        assert_eq!(page_card_height(&n), PAGE_CARD_H);
+        assert_eq!(page_card_height(&Theme::dark(), &n), PAGE_CARD_H);
         let t0 = Instant::now();
         let mut model = IslandNotice::new(&Theme::dark(), true);
         model.set_rest(rest(), t0);
         model.set_toasts(std::slice::from_ref(&n), t0);
-        assert_eq!(model.look(t0).island.0.h, banner_height(false));
+        assert_eq!(
+            model.look(t0).island.0.h,
+            banner_height(&Theme::dark(), false)
+        );
     }
 
     #[test]

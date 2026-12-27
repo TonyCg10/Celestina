@@ -6,7 +6,6 @@ use celestina_app::{
     SecretInput, ViewCx, WindowId,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View, MAX_SECRET_BYTES};
 use taffy::JustifyContent;
 
@@ -98,11 +97,12 @@ impl PasswordAsk {
             Key::named("calcita-password-lead"),
             &copy::password_lead(name),
             style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo),
-        );
+        )
+        .wrap();
         let error = self.wrong.then_some(copy::WRONG_PASSWORD);
         let field = secret_text_field(&self.input, copy::PASSWORD, error, cx);
         let mut buttons = view::row(Key::named("calcita-password-buttons"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(unfocusable(button(
                 cancel_key(),
                 copy::CANCEL,
@@ -119,7 +119,7 @@ impl PasswordAsk {
             )));
         buttons.style.justify_content = JustifyContent::FLEX_END;
         view::col(Key::named("calcita-password-dialog"))
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .children(vec![title, lead, field, buttons])
     }
 }

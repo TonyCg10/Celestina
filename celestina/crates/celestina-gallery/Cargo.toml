@@ -27,4 +27,4 @@ celestina-media = { path = "../celestina-media" }
 # uses (`usage::layout::squarify`), so the board shows real tiles.
 hematita-core = { path = "../../../celestina-rs/crates/hematita-core" }
 # Alignment of the boards (`View::style` is a `taffy::Style`).
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }

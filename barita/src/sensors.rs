@@ -3,7 +3,6 @@
 use calisto_client::{Area, SensorItem, SensorKind};
 use celestina_app::{TickCx, UiEvent, View, ViewCx};
 use celestina_paint::Role;
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key};
 
 use crate::{
@@ -11,8 +10,7 @@ use crate::{
     copy,
     source::{self, Env},
     widgets::{
-        card_height, chip, chip_width, column_width, hint, id_of, label, line, note_height,
-        page_area, plate, Line, Scroller, Tone, BLOCK_GAP, LABEL_HEIGHT, TALL_ROW,
+        column_width, id_of, label, line, note, page_area, plate, tag, Line, Scroller, Tone,
     },
 };
 
@@ -65,16 +63,15 @@ impl Sensors {
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let column = column_width(width);
-        let inner = column - 2.0 * spacing::CARD_INSET;
+        let inner = column - 2.0 * cx.theme.metrics.plate_padding;
         let area = env.source.area(Area::Sensors);
         let items = source::sensors(&area);
         let now = env.now();
         let mut content = view::col(Key::named("barita-sensors-content"))
             .width(column)
-            .gap(BLOCK_GAP);
-        let mut total = 0.0;
+            .gap(theme.spacing.sm);
         for (index, kind) in KINDS.iter().enumerate() {
             let used: Vec<&&SensorItem> = items.iter().filter(|item| &item.kind == kind).collect();
             let rows: Vec<View> = if used.is_empty() {
@@ -88,24 +85,22 @@ impl Sensors {
                         title: copy::sensors::idle(kind).to_owned(),
                         sub: None,
                         trailing: Vec::new(),
-                        trail: 0.0,
                         interactive: false,
                         selected: false,
                     },
-                    inner,
-                    theme,
-                )]
+                    cx,
+                )
+                .width(inner)]
             } else {
                 used.iter()
                     .map(|item| {
                         let id = id_of(&item.key);
                         let ago = parse_iso(&item.since).map(|at| clock::ago(now, at));
-                        let tag = chip(
+                        let chip = tag(
                             Key::indexed("barita-sensors-chip", id),
-                            Key::indexed("barita-sensors-chip-text", id),
                             copy::sensors::IN_USE,
                             Role::BadgeAccentFill,
-                            theme,
+                            cx,
                         );
                         line(
                             PREFIX,
@@ -120,23 +115,16 @@ impl Sensors {
                                     &item.via,
                                     item.pid,
                                 )),
-                                trailing: vec![tag],
-                                trail: chip_width(copy::sensors::IN_USE, theme),
+                                trailing: vec![chip],
                                 interactive: false,
                                 selected: false,
                             },
-                            inner,
-                            theme,
+                            cx,
                         )
+                        .width(inner)
                     })
                     .collect()
             };
-            let row_height = if used.is_empty() {
-                spacing::ROW_HEIGHT
-            } else {
-                TALL_ROW
-            };
-            total += LABEL_HEIGHT + card_height(rows.len(), row_height) + 2.0 * BLOCK_GAP;
             content = content
                 .child(label(
                     Key::indexed("barita-sensors-label", index as u64),
@@ -150,14 +138,15 @@ impl Sensors {
                     cx,
                 ));
         }
-        total += note_height(copy::sensors::HINT, column, theme);
-        content = content.child(hint(
-            Key::named("barita-sensors-hint"),
-            "info",
-            copy::sensors::HINT,
-            column,
-            theme,
-        ));
-        self.scroll.view(Self::page_key(), content, total, height)
+        content = content.child(
+            note(
+                Key::named("barita-sensors-hint"),
+                "info",
+                copy::sensors::HINT,
+                cx,
+            )
+            .width(column),
+        );
+        self.scroll.view(Self::page_key(), content, height)
     }
 }

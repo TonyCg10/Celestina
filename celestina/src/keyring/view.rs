@@ -9,6 +9,7 @@
 //! character up to [`celestina_ui::MAX_SECRET_DOTS`], as polkit's does.
 
 use celestina_app::{controls::secret_text_field_of_enabled, ViewCx};
+use celestina_app_pieces::{dialog, Actions};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::keyring::prompter::{PromptKind, PromptText};
 use celestina_ui::{view, Key, SecretFieldState, View};
@@ -16,7 +17,7 @@ use taffy::{AlignItems, JustifyContent};
 
 use crate::copy;
 use crate::island::view::{button_filled, centred, text_style};
-use crate::polkit::view::{CARD_W, GLYPH_SIZE, LOCK_GLYPH};
+use crate::polkit::view::{card_of_dialog, CARD_W, GLYPH_SIZE, LOCK_GLYPH};
 
 /// The size of the tick inside a ticked checkbox, logical px.
 const CHECK_SIZE: f32 = 14.0;
@@ -387,29 +388,9 @@ fn choice(theme: &Theme, chosen: bool) -> View {
 pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
     let lines = Lines::of(model);
     let spacing = theme.spacing;
-    let mut column = view::col(card_key())
-        .haze(theme.radius_lg)
-        .width(CARD_W)
-        .padding(spacing.lg)
-        .gap(spacing.md);
-    column.style.align_items = AlignItems::STRETCH;
-    let mut header = centred(view::col(Key::named("keyring-header")))
-        .gap(spacing.sm)
-        .child(view::icon(Key::named("keyring-glyph"), LOCK_GLYPH, GLYPH_SIZE).tint(Role::Accent));
-    let title = model.title();
-    if !title.is_empty() {
-        header = header.child(view::text(
-            Key::named("keyring-title"),
-            title,
-            text_style(
-                theme.type_scale.title,
-                Weight::Semibold,
-                false,
-                Role::TextHi,
-            ),
-        ));
-    }
-    column = column.child(header);
+    let header = view::row(Key::named("keyring-header"))
+        .child(view::icon(Key::named("keyring-glyph"), LOCK_GLYPH, GLYPH_SIZE).tint(Role::TextHi));
+    let mut column = view::col(Key::named("keyring-body")).gap(spacing.md);
     if !model.text.message.is_empty() {
         column = column.child(wrapped(
             theme,
@@ -466,8 +447,6 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
     if model.text.choice_offered {
         column = column.child(choice(theme, model.chosen));
     }
-    let mut buttons = centred(view::row(Key::named("keyring-buttons"))).gap(spacing.sm);
-    buttons.style.justify_content = JustifyContent::FLEX_END;
     let (fill, ink) = if model.ready() {
         (Role::Accent, Role::AccentInk)
     } else {
@@ -477,24 +456,31 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
         Phase::Asking => Role::TextHi,
         Phase::Checking => Role::TextFaint,
     };
-    column.child(
-        buttons
-            .child(button_filled(
-                theme,
-                cancel_key(),
-                "keyring-cancel-label",
-                model.cancel_label(),
-                Role::ControlFill,
-                cancel_ink,
-            ))
-            .child(button_filled(
-                theme,
-                continue_key(),
-                "keyring-continue-label",
-                model.continue_label(),
-                fill,
-                ink,
-            )),
+    let cancel = button_filled(
+        theme,
+        cancel_key(),
+        "keyring-cancel-label",
+        model.cancel_label(),
+        Role::ControlFill,
+        cancel_ink,
+    );
+    let proceed = button_filled(
+        theme,
+        continue_key(),
+        "keyring-continue-label",
+        model.continue_label(),
+        fill,
+        ink,
+    );
+    let actions = Actions {
+        apart: None,
+        end: vec![cancel, proceed],
+    };
+    card_of_dialog(
+        theme,
+        card_key(),
+        header,
+        dialog("keyring", model.title(), column, actions, cx),
     )
 }
 

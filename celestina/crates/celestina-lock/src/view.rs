@@ -39,7 +39,8 @@
 //! the shell), or when the deadline timer cannot run, the machine never starts
 //! the arrival and the prompt shows at once.
 //!
-//! Sizes and colours come from `celestina-tokens`. Two values are local
+//! Sizes and colours come from `celestina-tokens`, sized by the look the shell
+//! hands over ([`crate::look`]). Two values are local
 //! constants for now, [`SCRIM`] and [`VEIL`], and the fade delay is a local
 //! constant of the machine; the author decided (2026-10-22) that they become
 //! style tokens when the style program decides, not in this unit.
@@ -48,7 +49,7 @@
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
-use celestina_tokens::{radius, size, type_scale, Rgba, DARK};
+use celestina_tokens::{type_scale, LockLook, Rgba, DARK};
 use celestina_wayland::lock::{FrameBuf, LockCtl, PresentError};
 use celestina_wayland::{OutputId, PixelRect};
 use cosmic_text::Align;
@@ -57,17 +58,19 @@ use tiny_skia::{Pixmap, PixmapPaint, Transform};
 use crate::backdrop::{Backdrop, Base, WakeLoop};
 use crate::clock::local_time;
 use crate::copy;
+use crate::look::{Plan, LINE_GAP, PANEL_W};
 use crate::machine::{Phase, Scene, Status};
 use crate::paint::{
     clear_xrgb, copy_rect_xrgb, copy_to_xrgb, disc, fill, read_xrgb, rounded_rect, stroke, Fonts,
-    TextStyle,
+    PaintError, TextStyle,
 };
 use crate::present::Presenter;
-use crate::reveal::{Level, RISE_PX};
+use crate::reveal::Level;
 
 /// The dimming laid over the backdrop, black at 60 % (local constant, see the
 /// module head). Chosen so that the ink of the status text over the *whitest*
 /// possible backdrop, scrim included, still reaches 4.5:1 (T-T1).
+// style: allow a scrim, no theme role
 pub const SCRIM: Rgba = Rgba {
     r: 0,
     g: 0,
@@ -77,6 +80,7 @@ pub const SCRIM: Rgba = Rgba {
 
 /// The veil behind the status text, black at 35 % over the scrim (local
 /// constant, see the module head).
+// style: allow a scrim, no theme role
 pub const VEIL: Rgba = Rgba {
     r: 0,
     g: 0,
@@ -96,43 +100,21 @@ pub const CLOCK_INK: Rgba = DARK.text;
 /// Ink of the date line: normal text on the scrim, which needs 4.5:1 (T-T1).
 pub const DATE_INK: Rgba = DARK.text;
 
-/// Logical width of the panel (field and status capsules).
-const PANEL_W: f32 = 360.0;
-/// Margin around the panel inside the prompt rectangle.
-const PAD: f32 = 16.0;
-/// The clock's size: twice the display step, large text by the WCAG measure.
-const CLOCK_SIZE: f32 = type_scale::DISPLAY * 2.0;
-/// The height of the clock's line: the painter's line height is 1.3 times the
-/// size, rounded (a test pins the two numbers to that rule).
-const CLOCK_LINE_H: f32 = 88.0;
-/// The date's line, under the clock, and the gap after it.
-const DATE_LINE_H: f32 = 22.0;
-/// The height of the clock and date block at the top of the prompt rectangle.
-const CLOCK_BLOCK: f32 = CLOCK_LINE_H + DATE_LINE_H + 10.0;
-/// Logical height of the prompt rectangle: the clock and the date, banner,
-/// field, up to three lines of status, the wait, the hint, Caps Lock, and the
-/// distance the arrival lowers all of it by, so the lowered prompt stays inside.
-const RECT_H: f32 = CLOCK_BLOCK + 320.0 + RISE_PX;
-/// Where the field's top edge sits inside the prompt rectangle.
-const FIELD_TOP: f32 = CLOCK_BLOCK + 32.0;
-/// Where the rehearsal banner sits: just above the field.
-const BANNER_TOP: f32 = FIELD_TOP - 26.0;
-const GAP: f32 = 12.0;
-const STATUS_PAD: f32 = 12.0;
-const LINE_GAP: f32 = 6.0;
 /// The prompt rectangle starts this fraction of the output's height down.
 const TOP_FRACTION: f32 = 0.30;
 /// Bullets shown at most; beyond this the last ones are shown.
 const MAX_BULLETS: usize = 20;
 const BULLET_PITCH: f32 = 14.0;
 const BULLET_RADIUS: f32 = 4.0;
+/// The accent behind the Caps Lock line: how far it reaches past the text.
+const CHIP_PAD: (f32, f32) = (8.0, 2.0);
 
 /// The logical rectangle of the prompt on an output of `logical` size:
 /// `(x, y, w, h)`.
-fn logical_rect(logical: (u32, u32)) -> (f32, f32, f32, f32) {
+fn logical_rect(logical: (u32, u32), plan: &Plan) -> (f32, f32, f32, f32) {
     let (lw, lh) = (logical.0 as f32, logical.1 as f32);
-    let w = (PANEL_W + 2.0 * PAD).min(lw);
-    let h = RECT_H.min(lh);
+    let (w, h) = plan.size();
+    let (w, h) = (w.min(lw), h.min(lh));
     let x = ((lw - w) / 2.0).max(0.0);
     let y = (lh * TOP_FRACTION).min((lh - h).max(0.0)).max(0.0);
     (x, y, w, h)
@@ -141,8 +123,13 @@ fn logical_rect(logical: (u32, u32)) -> (f32, f32, f32, f32) {
 /// The prompt rectangle in buffer pixels, rounded outwards and clamped to the
 /// buffer; `None` for an output with no area.
 #[must_use]
-pub fn prompt_rect(logical: (u32, u32), scale: f64, buffer: (u32, u32)) -> Option<PixelRect> {
-    let (x, y, w, h) = logical_rect(logical);
+pub fn prompt_rect(
+    logical: (u32, u32),
+    scale: f64,
+    buffer: (u32, u32),
+    plan: &Plan,
+) -> Option<PixelRect> {
+    let (x, y, w, h) = logical_rect(logical, plan);
     let s = scale as f32;
     let x0 = ((x * s).floor() as i64).clamp(0, i64::from(buffer.0));
     let y0 = ((y * s).floor() as i64).clamp(0, i64::from(buffer.1));
@@ -192,6 +179,29 @@ fn clock_lines(now: SystemTime, utc_offset_s: Option<i32>) -> ClockLines {
         time: utc_offset_s.map(|_| local.clock()),
         date: local.date(),
     }
+}
+
+/// The longest status there is: every line that can show at once.
+fn longest_status() -> Vec<(String, f32)> {
+    fullest_lines(Status::ServiceMissing)
+}
+
+/// The lines of `status` with every other line showing too.
+fn fullest_lines(status: Status) -> Vec<(String, f32)> {
+    status_lines(&Scene {
+        outputs: Vec::new(),
+        prompt: None,
+        phase: Phase::Prompt,
+        field_chars: 0,
+        status,
+        wait_secs: Some(u32::from(u8::MAX)),
+        faillock_hint: true,
+        caps_lock: true,
+        keyboard: false,
+        faded: false,
+        reveal: None,
+        rehearsal: false,
+    })
 }
 
 /// The words of the status capsule, top to bottom, with their size.
@@ -254,7 +264,7 @@ struct Under<'a> {
 /// rectangle of an output of `logical` size, over `under`, at `level` of its
 /// arrival: lowered by `level.drop` logical pixels and shown at `level.alpha`.
 fn draw_prompt(
-    fonts: &mut Fonts,
+    kit: &mut Kit,
     pixmap: &mut Pixmap,
     scene: &Scene,
     geometry: &Geometry,
@@ -274,6 +284,7 @@ fn draw_prompt(
         ),
         // No picture: black, the scrim over it.
         None => {
+            // style: allow black under the scrim when there is no picture
             pixmap.fill(tiny_skia::Color::BLACK);
             if let Some(all) =
                 rounded_rect(0.0, 0.0, pixmap.width() as f32, pixmap.height() as f32, 0.0)
@@ -284,7 +295,7 @@ fn draw_prompt(
     }
 
     if level.is_settled() {
-        draw_content(fonts, pixmap, scene, geometry, clock);
+        draw_content(kit, pixmap, scene, geometry, clock);
         return;
     }
     // Arriving: the content goes on a clear layer of its own, lowered, and the
@@ -297,7 +308,7 @@ fn draw_prompt(
         scale: geometry.scale,
         origin: (geometry.origin.0, geometry.origin.1 + level.drop * s),
     };
-    draw_content(fonts, &mut layer, scene, &lowered, clock);
+    draw_content(kit, &mut layer, scene, &lowered, clock);
     pixmap.draw_pixmap(
         0,
         0,
@@ -314,21 +325,23 @@ fn draw_prompt(
 /// The prompt's own drawing (clock, date, banner, field, status) onto
 /// `pixmap`, which already holds what is behind it or is clear.
 fn draw_content(
-    fonts: &mut Fonts,
+    kit: &mut Kit,
     pixmap: &mut Pixmap,
     scene: &Scene,
     geometry: &Geometry,
     clock: &ClockLines,
 ) {
     let s = geometry.scale;
+    let Kit { fonts, plan } = kit;
+    let title = plan.type_size(type_scale::TITLE);
     // The clock, large, and the date under it: on the scrim, no capsule.
     if let Some(time) = &clock.time {
-        let (x, y) = geometry.px(PAD, 0.0);
+        let (x, y) = geometry.px(plan.pad, 0.0);
         fonts.draw(
             pixmap,
             time,
             TextStyle {
-                size: CLOCK_SIZE * s,
+                size: plan.clock_size() * s,
                 ink: CLOCK_INK,
                 align: Align::Center,
             },
@@ -336,12 +349,12 @@ fn draw_content(
             PANEL_W * s,
         );
     }
-    let (x, y) = geometry.px(PAD, CLOCK_LINE_H);
+    let (x, y) = geometry.px(plan.pad, plan.clock_line);
     fonts.draw(
         pixmap,
         &clock.date,
         TextStyle {
-            size: type_scale::TITLE * s,
+            size: title * s,
             ink: DATE_INK,
             align: Align::Center,
         },
@@ -351,12 +364,12 @@ fn draw_content(
 
     // Rehearsal banner.
     if scene.rehearsal {
-        let (x, y) = geometry.px(PAD, BANNER_TOP);
+        let (x, y) = geometry.px(plan.pad, plan.banner_top);
         fonts.draw(
             pixmap,
             copy::LOCK_REHEARSAL,
             TextStyle {
-                size: type_scale::BODY * s,
+                size: plan.type_size(type_scale::BODY) * s,
                 ink: STATUS_INK,
                 align: Align::Center,
             },
@@ -366,13 +379,15 @@ fn draw_content(
     }
 
     // The field capsule.
-    let field_h = size::CONTROL_HEIGHT_XL;
-    let (fx, fy) = geometry.px(PAD, FIELD_TOP);
-    if let Some(capsule) = rounded_rect(fx, fy, PANEL_W * s, field_h * s, radius::PILL * s) {
+    let field_h = plan.field_height;
+    let (fx, fy) = geometry.px(plan.pad, plan.field_top);
+    if let Some(capsule) = rounded_rect(fx, fy, PANEL_W * s, field_h * s, plan.field_radius * s) {
         fill(pixmap, &capsule, FIELD_FILL);
-        stroke(pixmap, &capsule, DARK.input_border, (s).max(1.0));
+        // The field always has the focus.
+        let outline = plan.accent.map_or(DARK.input_border, |a| a.ring);
+        stroke(pixmap, &capsule, outline, (s).max(1.0));
     }
-    let line_h = (type_scale::TITLE * 1.3).round();
+    let line_h = (title * 1.3).round();
     let text_y = fy + (field_h * s - line_h * s) / 2.0;
     match (scene.phase, scene.field_chars) {
         (Phase::Checking, _) => {
@@ -380,7 +395,7 @@ fn draw_content(
                 pixmap,
                 copy::LOCK_CHECKING,
                 TextStyle {
-                    size: type_scale::TITLE * s,
+                    size: title * s,
                     ink: FIELD_HINT_INK,
                     align: Align::Center,
                 },
@@ -393,7 +408,7 @@ fn draw_content(
                 pixmap,
                 copy::LOCK_FIELD,
                 TextStyle {
-                    size: type_scale::TITLE * s,
+                    size: title * s,
                     ink: FIELD_HINT_INK,
                     align: Align::Center,
                 },
@@ -424,28 +439,34 @@ fn draw_content(
     if lines.is_empty() {
         return;
     }
-    let text_w = PANEL_W - 2.0 * STATUS_PAD;
-    let mut heights = Vec::with_capacity(lines.len());
-    for (text, size_px) in &lines {
-        heights.push(fonts.measure(text, size_px * s, Some(text_w * s)).height);
-    }
-    let body: f32 = heights.iter().sum::<f32>() + LINE_GAP * s * (lines.len() - 1) as f32;
-    let capsule_h = body + 2.0 * STATUS_PAD * s;
-    let (sx, sy) = geometry.px(PAD, FIELD_TOP + field_h + GAP);
-    if let Some(capsule) = rounded_rect(sx, sy, PANEL_W * s, capsule_h, radius::LG * s) {
+    let text_w = plan.status_width();
+    let (heights, capsule_h) = plan.status_heights(fonts, &lines, s);
+    let (sx, sy) = geometry.px(plan.pad, plan.status_top());
+    if let Some(capsule) = rounded_rect(sx, sy, PANEL_W * s, capsule_h, plan.status_radius * s) {
         fill(pixmap, &capsule, VEIL);
     }
-    let mut y = sy + STATUS_PAD * s;
-    for ((text, size_px), height) in lines.iter().zip(heights) {
+    let mut y = sy + plan.status_pad * s;
+    for ((text, token), height) in lines.iter().zip(heights) {
+        let size = plan.type_size(*token) * s;
+        // Caps Lock is "on", which is what an accent says.
+        let accent = plan.accent.filter(|_| text == copy::LOCK_CAPS);
+        if let Some(accent) = accent {
+            let w = fonts.measure(text, size, Some(text_w * s)).width + 2.0 * CHIP_PAD.0 * s;
+            let h = height + 2.0 * CHIP_PAD.1 * s;
+            let x = sx + (PANEL_W * s - w) / 2.0;
+            if let Some(chip) = rounded_rect(x, y - CHIP_PAD.1 * s, w, h, h / 2.0) {
+                fill(pixmap, &chip, accent.fill);
+            }
+        }
         fonts.draw(
             pixmap,
             text,
             TextStyle {
-                size: size_px * s,
-                ink: STATUS_INK,
+                size,
+                ink: accent.map_or(STATUS_INK, |a| a.ink),
                 align: Align::Center,
             },
-            (sx + STATUS_PAD * s, y),
+            (sx + plan.status_pad * s, y),
             text_w * s,
         );
         y += height + LINE_GAP * s;
@@ -521,7 +542,7 @@ fn paint_output(
     scene: &Scene,
     logical: (u32, u32),
     want_prompt: bool,
-    fonts: Option<&mut Fonts>,
+    kit: Option<&mut Kit>,
     base: Option<&Base>,
     clock: &ClockLines,
 ) -> Option<PixelRect> {
@@ -584,9 +605,12 @@ fn paint_output(
 
     let mut drawn = None;
     if want_prompt {
-        if let (Some(fonts), Some(rect)) = (fonts, prompt_rect(logical, frame.scale, size)) {
+        let placed = kit.and_then(|kit| {
+            prompt_rect(logical, frame.scale, size, &kit.plan).map(|rect| (kit, rect))
+        });
+        if let Some((kit, rect)) = placed {
             if let Some(mut pixmap) = Pixmap::new(rect.w.unsigned_abs(), rect.h.unsigned_abs()) {
-                let (lx, ly, _, _) = logical_rect(logical);
+                let (lx, ly, _, _) = logical_rect(logical, &kit.plan);
                 let s = frame.scale as f32;
                 let geometry = Geometry {
                     scale: s,
@@ -598,7 +622,7 @@ fn paint_output(
                     Layer::Black => None,
                 };
                 let level = scene.reveal.map_or(Level::SETTLED, Level::at);
-                draw_prompt(fonts, &mut pixmap, scene, &geometry, under, clock, level);
+                draw_prompt(kit, &mut pixmap, scene, &geometry, under, clock, level);
                 copy_to_xrgb(&pixmap, frame.pixels, frame.stride, size, at);
                 drawn = Some(rect);
                 touched = true;
@@ -629,21 +653,36 @@ fn paint_output(
     }
 }
 
+/// What the prompt is drawn with: the embedded font at the look's weight, and
+/// the look's plan with room for the longest status in that font.
+struct Kit {
+    fonts: Fonts,
+    plan: Plan,
+}
+
+impl Kit {
+    fn load(look: &LockLook) -> Result<Self, PaintError> {
+        let mut fonts = Fonts::embedded()?.with_weight(look.weight);
+        let plan = Plan::new(look).with_room_for(&mut fonts, &longest_status());
+        Ok(Self { fonts, plan })
+    }
+}
+
 /// The embedded font is loaded on the first frame that needs text, after
 /// `locked`: nothing of the painter weighs on the path to the covers.
 enum FontState {
     Pending,
-    Ready(Box<Fonts>),
+    Ready(Box<Kit>),
     /// The font could not be loaded; the covers stay (F16).
     Failed,
 }
 
 impl FontState {
-    /// The fonts, loading them on first use.
-    fn get(&mut self) -> Option<&mut Fonts> {
+    /// The kit for `look`, loading the font on first use.
+    fn get(&mut self, look: &LockLook) -> Option<&mut Kit> {
         if matches!(self, Self::Pending) {
-            *self = match Fonts::embedded() {
-                Ok(fonts) => Self::Ready(Box::new(fonts)),
+            *self = match Kit::load(look) {
+                Ok(kit) => Self::Ready(Box::new(kit)),
                 Err(err) => {
                     tracing::error!(%err, "the painter cannot start; the covers stay");
                     Self::Failed
@@ -651,7 +690,7 @@ impl FontState {
             };
         }
         match self {
-            Self::Ready(fonts) => Some(fonts),
+            Self::Ready(kit) => Some(kit),
             Self::Pending | Self::Failed => None,
         }
     }
@@ -672,6 +711,8 @@ pub struct CpuPresenter {
     backdrop: Option<Backdrop>,
     /// The bundle's UTC offset in seconds; `None` hides the clock (M1).
     utc_offset_s: Option<i32>,
+    /// Sizes, weight and accent of the prompt.
+    look: LockLook,
     /// The wall clock, read once per render; a field so the tests move it.
     now: fn() -> SystemTime,
 }
@@ -696,6 +737,7 @@ impl CpuPresenter {
             last_paint: None,
             backdrop,
             utc_offset_s: None,
+            look: LockLook::DEFAULT,
             now: SystemTime::now,
         }
     }
@@ -705,6 +747,13 @@ impl CpuPresenter {
     #[must_use]
     pub fn with_utc_offset(mut self, utc_offset_s: Option<i32>) -> Self {
         self.utc_offset_s = utc_offset_s;
+        self
+    }
+
+    /// Draws the prompt with `look`; the covers and the backdrop ignore it.
+    #[must_use]
+    pub fn with_look(mut self, look: LockLook) -> Self {
+        self.look = look;
         self
     }
 
@@ -758,11 +807,14 @@ impl CpuPresenter {
                 // base already shown, says it.
                 continue;
             }
-            let fonts = if want_prompt { self.fonts.get() } else { None };
-            if want_prompt && fonts.is_none() {
+            let mut kit = if want_prompt {
+                self.fonts.get(&self.look)
+            } else {
+                None
+            };
+            if want_prompt && kit.is_none() {
                 continue;
             }
-            let mut fonts = fonts;
             let last_paint = &mut self.last_paint;
             let result = frames.present(output.id, &mut |frame| {
                 let started = std::time::Instant::now();
@@ -772,7 +824,7 @@ impl CpuPresenter {
                     scene,
                     logical,
                     want_prompt,
-                    fonts.as_deref_mut(),
+                    kit.as_deref_mut(),
                     base.as_deref(),
                     &clock,
                 );
@@ -836,6 +888,190 @@ mod test_gates;
 mod tests {
     use super::*;
     use crate::machine::SceneOutput;
+    use crate::reveal::RISE_PX;
+    use celestina_tokens::{size, Density, Roundness};
+
+    // The default look's geometry, as numbers: `defaults_draw_todays_lock`
+    // holds the plan to them.
+    const PAD: f32 = 16.0;
+    const CLOCK_SIZE: f32 = 68.0;
+    const CLOCK_LINE_H: f32 = 88.0;
+    const DATE_LINE_H: f32 = 22.0;
+    const CLOCK_BLOCK: f32 = 120.0;
+    const RECT_H: f32 = 446.0;
+    const FIELD_TOP: f32 = 152.0;
+    const GAP: f32 = 12.0;
+    const STATUS_PAD: f32 = 12.0;
+
+    fn prompt_rect(logical: (u32, u32), scale: f64, buffer: (u32, u32)) -> Option<PixelRect> {
+        super::prompt_rect(logical, scale, buffer, &Plan::new(&LockLook::DEFAULT))
+    }
+
+    #[test]
+    fn defaults_draw_todays_lock() {
+        let kit = Kit::load(&LockLook::DEFAULT).expect("font");
+        let plan = kit.plan;
+        assert_eq!(
+            plan,
+            Plan::new(&LockLook::DEFAULT),
+            "224 px hold the status"
+        );
+        assert_eq!(plan.size(), (PANEL_W + 2.0 * PAD, RECT_H));
+        assert_eq!(plan.clock_size(), CLOCK_SIZE);
+        assert_eq!(plan.clock_line, CLOCK_LINE_H);
+        assert_eq!((plan.banner_top, plan.field_top), (126.0, FIELD_TOP));
+        assert_eq!(plan.field_height, size::CONTROL_HEIGHT_XL);
+        assert_eq!(plan.status_top(), FIELD_TOP + 52.0 + GAP);
+        assert_eq!(
+            (plan.pad, plan.status_pad, plan.gap),
+            (PAD, STATUS_PAD, GAP)
+        );
+        assert_eq!(plan.field_radius, celestina_tokens::radius::PILL);
+        assert_eq!(plan.status_radius, 20.0);
+        assert_eq!(plan.accent, None);
+        assert_eq!(RECT_H, CLOCK_BLOCK + 320.0 + RISE_PX);
+    }
+
+    /// Every density, roundness, text step and shipped weight.
+    fn every_look() -> Vec<LockLook> {
+        let mut looks = Vec::new();
+        for density in Density::ALL {
+            for roundness in Roundness::ALL {
+                for (_, text) in celestina_tokens::TEXT_STEPS {
+                    for weight in [400, 500, 600, 700] {
+                        looks.push(LockLook {
+                            text,
+                            weight,
+                            accent: [0xf7, 0xf8, 0xfc],
+                            density,
+                            roundness,
+                        });
+                    }
+                }
+            }
+        }
+        looks
+    }
+
+    #[test]
+    fn the_panel_fits_in_every_look() {
+        let mut tallest = 0.0_f32;
+        for look in every_look() {
+            let Kit { mut fonts, plan } = Kit::load(&look).expect("font");
+            let (w, h) = plan.size();
+            tallest = tallest.max(h);
+            assert!(w <= 1280.0 && h <= 720.0, "{w}x{h} at {look:?}");
+            for scale in [1.0_f32, 1.5, 2.0] {
+                // Any status, lowered by the arrival, stays inside.
+                for status in [
+                    Status::Refused,
+                    Status::Account,
+                    Status::Unavailable,
+                    Status::Unsupported,
+                    Status::ServiceMissing,
+                ] {
+                    let lines = fullest_lines(status);
+                    let (_, height) = plan.status_heights(&mut fonts, &lines, scale);
+                    let bottom = (plan.status_top() + RISE_PX) * scale + height;
+                    assert!(
+                        bottom <= h * scale + 0.01,
+                        "{status:?} {bottom} at {look:?}"
+                    );
+                }
+                // What has one line of room takes one line.
+                let mut one_line = vec![
+                    ("00:00".to_owned(), plan.clock_size(), plan.clock_line),
+                    (
+                        copy::LOCK_REHEARSAL.to_owned(),
+                        plan.type_size(type_scale::BODY),
+                        plan.field_top - plan.banner_top,
+                    ),
+                ];
+                for text in [copy::LOCK_FIELD, copy::LOCK_CHECKING] {
+                    let size = plan.type_size(type_scale::TITLE);
+                    one_line.push((text.to_owned(), size, plan.field_height));
+                }
+                for month in 1..=12 {
+                    for weekday in 0..7 {
+                        let size = plan.type_size(type_scale::TITLE);
+                        let room = plan.banner_top - plan.clock_line;
+                        one_line.push((copy::lock_date(weekday, 28, month), size, room));
+                    }
+                }
+                for (text, size, room) in one_line {
+                    let extent = fonts.measure(&text, size * scale, Some(PANEL_W * scale));
+                    assert_eq!(extent.lines, 1, "{text} at {look:?}");
+                    assert!(extent.height <= room * scale + 1.0, "{text} at {look:?}");
+                }
+            }
+        }
+        assert!(tallest > RECT_H, "the largest look is taller: {tallest}");
+    }
+
+    #[test]
+    fn a_look_is_drawn_and_leaves_the_rest_of_the_output_alone() {
+        // Another output size for the tall looks: 1280x720, the smallest one
+        // the panel has to fit.
+        let hd = (1280, 720);
+        let mut s = scene();
+        s.outputs.truncate(1);
+        s.outputs[0].size = Some(hd);
+        s.outputs[0].scale = 1.0;
+        s.field_chars = 3;
+        s.caps_lock = true;
+        let draw = |look: LockLook| {
+            let mut painter = painter().with_look(look);
+            let mut screen = Screen::new(&[(1, hd, 1.0)]);
+            painter.render_to(&s, &mut screen);
+            on_screen(&screen.outputs[&OutputId(1)]).to_vec()
+        };
+        let plain = draw(LockLook::DEFAULT);
+        let changed = [
+            LockLook {
+                text: 1.3,
+                ..LockLook::DEFAULT
+            },
+            LockLook {
+                weight: 600,
+                ..LockLook::DEFAULT
+            },
+            LockLook {
+                accent: [200, 40, 90],
+                ..LockLook::DEFAULT
+            },
+            LockLook {
+                density: Density::Roomy,
+                ..LockLook::DEFAULT
+            },
+            LockLook {
+                roundness: Roundness::Straight,
+                ..LockLook::DEFAULT
+            },
+        ];
+        for look in changed {
+            let frame = draw(look);
+            assert_ne!(frame, plain, "{look:?} shows");
+            let plan = Kit::load(&look).expect("font").plan;
+            let rect = super::prompt_rect(hd, 1.0, hd, &plan).expect("rect");
+            for (n, px) in frame.as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = ((n as i32) % 1280, (n as i32) / 1280);
+                let inside = (rect.x..rect.x + rect.w).contains(&x)
+                    && (rect.y..rect.y + rect.h).contains(&y);
+                assert!(inside || px[0] | px[1] | px[2] == 0, "({x},{y}) {look:?}");
+            }
+        }
+        // The accent itself is on screen, behind the Caps Lock line.
+        let accented = draw(LockLook {
+            accent: [200, 40, 90],
+            ..LockLook::DEFAULT
+        });
+        let fill = |frame: &[u8]| {
+            let px = frame.as_chunks::<4>().0.iter();
+            px.filter(|px| px[..3] == [90, 40, 200]).count()
+        };
+        assert_eq!(fill(&plain), 0);
+        assert!(fill(&accented) > 500, "{}", fill(&accented));
+    }
 
     const LOGICAL: (u32, u32) = (2560, 1440);
     const SCALE: f64 = 1.5;

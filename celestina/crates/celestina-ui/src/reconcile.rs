@@ -29,6 +29,7 @@ use crate::{
     curve::{Easing, Motion, LINEAR},
     field::Field,
     key::Key,
+    layout::text::TextCache,
     tree::{NodeId, Slot, Tree},
     view::{View, ViewKind},
 };
@@ -174,6 +175,7 @@ impl Tree {
             if text_changed(&slot.kind, &kind) {
                 slot.run = None;
                 slot.cut = None;
+                slot.text.clear();
             }
             slot.ambient.follow(&slot.kind, &kind, reduced, slow, now);
             slot.kind = kind;
@@ -385,6 +387,7 @@ impl Tree {
             shown: 0,
             run: None,
             cut: None,
+            text: TextCache::default(),
             ambient,
             field,
             editor,
@@ -499,13 +502,15 @@ fn measure_changed(old: &ViewKind, new: &ViewKind) -> bool {
                 text: ta,
                 style: sa,
                 max_width: ma,
+                fit: fa,
             },
             ViewKind::Text {
                 text: tb,
                 style: sb,
                 max_width: mb,
+                fit: fb,
             },
-        ) => ta != tb || ma != mb || shaped_apart(sa, sb),
+        ) => ta != tb || ma != mb || fa != fb || shaped_apart(sa, sb),
         (
             ViewKind::Field {
                 placeholder: pa,

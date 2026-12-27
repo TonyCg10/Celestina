@@ -109,7 +109,7 @@ pub fn page(
             } else {
                 ""
             };
-            super::runners::plate_line(
+            let line = super::runners::plate_line(
                 Key::indexed("pirita-component", index as u64),
                 "pirita-component",
                 index as u64,
@@ -123,7 +123,12 @@ pub fn page(
                     cx,
                 )],
                 cx,
-            )
+            );
+            if uses.get(index).copied().unwrap_or(0) == 0 {
+                super::ui::context(super::ui::menu_key("component", index), line)
+            } else {
+                line
+            }
         })
         .collect();
     let installed = if installed.is_empty() {

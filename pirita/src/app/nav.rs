@@ -7,11 +7,11 @@ use celestina_app::{
     nav::{footer_room, item_index_of, item_key_at, side_list_entries, NavEntry, NavMode},
     ViewCx,
 };
-use celestina_paint::{Role, Weight};
-use celestina_ui::{view, Key, View};
+use celestina_app_pieces::{state, State};
+use celestina_ui::{Key, View};
 use pirita_core::{BottleSlug, ProgramId};
 
-use super::{state::Library, ui};
+use super::state::Library;
 use crate::copy;
 
 /// The prefix of the list's keys.
@@ -166,7 +166,7 @@ pub fn side_list(
             copy::ADD_PROGRAM,
             ButtonKind::Normal,
             can_add,
-            footer_room(),
+            footer_room(cx.theme),
             cx,
         )
     };
@@ -182,17 +182,14 @@ pub fn side_list(
 
 /// A page with nothing in it yet: Runners and Componentes until their chunk lands.
 pub fn empty_page(cx: &ViewCx<'_>, words: &str) -> View {
-    ui::centred(
-        view::col(Key::named("pirita-empty-page"))
-            .grow()
-            .child(ui::text(
-                Key::named("pirita-empty-words"),
-                words,
-                cx.theme.type_scale.body,
-                Weight::Regular,
-                Role::TextLo,
-            )),
-    )
+    let spec = State {
+        icon: "package",
+        busy: false,
+        phrase: words,
+        explanation: None,
+        action: None,
+    };
+    state("pirita-empty", spec, cx)
 }
 
 #[cfg(test)]

@@ -60,7 +60,10 @@ fn separators_and_sections_take_no_focus() {
     }
     let row = find(&tree, item_key(0)).expect("row");
     assert!(row.focusable && row.interactive);
-    assert_eq!(menu_size(&items).1, 38.0 * 2.0 + 9.0 + 26.0 + 12.0);
+    assert_eq!(
+        menu_size(&items, &Theme::dark()).1,
+        36.0 * 2.0 + 9.0 + 26.0 + 16.0
+    );
 }
 
 #[test]
@@ -125,10 +128,10 @@ fn submenu_opens_beside_and_flips() {
         w: 220.0,
         h: 38.0,
     };
-    let ((x, y), flipped) = submenu_origin(row, parent, 232.0, 800.0);
+    let ((x, y), flipped) = submenu_origin(row, parent, 232.0, 800.0, &Theme::dark());
     assert!(!flipped);
-    assert_eq!((x, y), (332.0, 84.0));
-    let ((x, _), flipped) = submenu_origin(row, parent, 232.0, 500.0);
+    assert_eq!((x, y), (332.0, 82.0));
+    let ((x, _), flipped) = submenu_origin(row, parent, 232.0, 500.0, &Theme::dark());
     assert!(flipped);
     assert_eq!(x, 100.0 - 232.0);
     let mut item = named("Color");
@@ -140,7 +143,10 @@ fn submenu_opens_beside_and_flips() {
 #[test]
 fn old_item_lists_still_open() {
     let items = [named("a"), named("b")];
-    assert_eq!(menu_size(&items), (control::MENU_WIDTH, 2.0 * 38.0 + 12.0));
+    assert_eq!(
+        menu_size(&items, &Theme::dark()),
+        (control::MENU_WIDTH, 2.0 * 36.0 + 16.0)
+    );
     let tree = build(&items);
     let row = find(&tree, item_key(0)).expect("row");
     assert_eq!(row.children.len(), 1, "label only: no lead slot");
@@ -148,7 +154,7 @@ fn old_item_lists_still_open() {
 
 #[test]
 fn a_menu_at_the_pointer_clears_it_by_the_small_spacing() {
-    let placement = placement_at((120.0, 80.0));
+    let placement = placement_at((120.0, 80.0), &Theme::dark());
     assert_eq!(placement.offset, (8, 8));
     assert_eq!((placement.anchor.x, placement.anchor.y), (120.0, 80.0));
     assert_eq!(placement.anchor_edge, AnchorEdge::TopLeft);
@@ -198,4 +204,45 @@ fn a_destructive_item_without_a_glyph_keeps_its_red_label() {
         other => panic!("not text: {other:?}"),
     };
     assert_eq!(label, Role::Danger);
+}
+
+#[test]
+fn menu_rows_follow_roundness() {
+    use celestina_tokens::{Density, Roundness};
+    let items = [MenuItem::default()];
+    for (roundness, want) in [
+        (Roundness::Straight, 3.0),
+        (Roundness::Soft, 5.0),
+        (Roundness::Current, 12.0),
+    ] {
+        let theme = Theme::with_look(&Default::default(), Density::Normal, roundness);
+        let view = menu_view(&items, &theme, &mut |_, _| Ink::of(Role::SurfaceHover));
+        let radius = match &view.children[0].kind {
+            celestina_ui::ViewKind::Draw { parts, .. } => match parts[0].shape {
+                DrawShape::Plate { radius } => radius,
+                _ => -1.0,
+            },
+            _ => -1.0,
+        };
+        assert_eq!(radius, want, "{roundness:?}");
+    }
+}
+
+#[test]
+fn the_current_choice_is_marked_as_tall_as_its_row() {
+    let theme = Theme::dark();
+    let items: Vec<MenuItem> = (0..4)
+        .map(|i| {
+            let mut item = MenuItem::section("x");
+            item.kind = MenuItemKind::Choice { current: i == 2 };
+            item
+        })
+        .collect();
+    let view = menu_view(&items, &theme, &mut |_, _| Ink::of(Role::SurfaceHover));
+    let mut tree = celestina_ui::Tree::new(false, &theme);
+    tree.apply(view, std::time::Instant::now());
+    tree.layout_measured((300.0, 300.0), |_, _, _| (10.0, 16.0));
+    let height = |key| tree.rect(tree.node_by_key(key).unwrap()).h;
+    let mark = part(item_key(2), "selected");
+    assert_eq!(height(mark), height(item_key(2)));
 }

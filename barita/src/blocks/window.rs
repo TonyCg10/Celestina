@@ -11,9 +11,8 @@ use celestina_app::{
     nav, Glide, View, ViewCx,
 };
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key};
-use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto, Position};
+use taffy::{AlignItems, LengthPercentage, LengthPercentageAuto, Position};
 
 use super::Blocks;
 use crate::{copy::blocks as words, source::Env, widgets::style};
@@ -113,7 +112,7 @@ impl Blocks {
         let bar = self.bar(env)?;
         let theme = cx.theme;
         let side = nav::width(nav::mode(cx.size.0));
-        let width = (cx.size.0 - side - 2.0 * spacing::LG).max(0.0);
+        let width = (cx.size.0 - side - 2.0 * cx.theme.spacing.lg).max(0.0);
         let title_style = |size| style(size, Weight::Semibold, false, Role::TextHi);
         let second_style: TextStyle = style(
             theme.type_scale.row_secondary,
@@ -155,34 +154,26 @@ impl Blocks {
             }
         };
 
-        let taken: f32 = buttons
-            .iter()
-            .map(|(_, label, _)| {
-                label.chars().count() as f32 * theme.control.button_text * 0.6
-                    + 2.0 * theme.control.button_padding
-                    + spacing::MD
-            })
-            .sum();
-        let lead = share.map_or(0.0, |_| RING + spacing::MD);
-        let room = (width - spacing::MD - spacing::SM - lead - taken).max(0.0);
-
         let title_size = theme.type_scale.row_title;
         let mut text = view::col(Key::named("barita-cd-text"))
-            .width(room)
-            .child(view::text(
-                Key::named("barita-cd-title"),
-                &nav::ellipsize(&title, room, title_size),
-                title_style(title_size),
-            ));
-        if let Some(second) = second {
-            text = text.child(
-                view::text(Key::named("barita-cd-second"), &second, second_style).max_width(room),
+            .grow()
+            .min_width(0.0)
+            .child(
+                view::text(
+                    Key::named("barita-cd-title"),
+                    &title,
+                    title_style(title_size),
+                )
+                .elide(),
             );
+        if let Some(second) = second {
+            text = text
+                .child(view::text(Key::named("barita-cd-second"), &second, second_style).wrap());
         }
 
         let mut row = view::row(bar_key())
             .width(width)
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .radius(theme.radius_lg)
             .fill(Role::GlassFallback)
             .stroke(Role::Warning)
@@ -191,22 +182,19 @@ impl Blocks {
         if let Some(share) = share {
             row = row.child(ring(share));
         }
-        row = row
-            .child(text)
-            .child(view::row(Key::named("barita-cd-space")).grow());
+        row = row.child(text);
         for (key, label, kind) in buttons {
-            row = row.child(button(key, label, kind, self.inflight.is_none(), cx));
+            row = row.child(button(key, label, kind, self.inflight.is_none(), cx).shrink(0.0));
         }
         row.style.min_size.height = LengthPercentageAuto::length(BAR_HEIGHT);
         row.style.align_items = AlignItems::CENTER;
-        row.style.justify_content = JustifyContent::FLEX_START;
-        row.style.padding.left = LengthPercentage::length(spacing::MD);
-        row.style.padding.right = LengthPercentage::length(spacing::SM);
-        row.style.padding.top = LengthPercentage::length(spacing::SM);
-        row.style.padding.bottom = LengthPercentage::length(spacing::SM);
+        row.style.padding.left = LengthPercentage::length(cx.theme.spacing.md);
+        row.style.padding.right = LengthPercentage::length(cx.theme.spacing.sm);
+        row.style.padding.top = LengthPercentage::length(cx.theme.spacing.sm);
+        row.style.padding.bottom = LengthPercentage::length(cx.theme.spacing.sm);
         row.style.position = Position::Absolute;
-        row.style.inset.left = LengthPercentageAuto::length(side + spacing::LG);
-        row.style.inset.bottom = LengthPercentageAuto::length(spacing::LG);
+        row.style.inset.left = LengthPercentageAuto::length(side + cx.theme.spacing.lg);
+        row.style.inset.bottom = LengthPercentageAuto::length(cx.theme.spacing.lg);
         Some(row)
     }
 }

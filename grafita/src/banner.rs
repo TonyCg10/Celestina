@@ -3,7 +3,6 @@
 
 use celestina_app::{controls::card, ViewCx};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, LengthPercentageAuto};
 
@@ -22,13 +21,18 @@ pub fn view(cx: &ViewCx<'_>, text: &str) -> View {
         role: Role::TextHi,
     };
     let mut line = view::row(Key::named("grafita-conflict-line"))
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(view::icon(Key::named("icon"), "circle-alert", ICON).tint(Role::Warning))
-        .child(view::text(Key::named("text"), text, style));
+        .child(
+            view::text(Key::named("text"), text, style)
+                .wrap()
+                .grow()
+                .min_width(0.0),
+        );
     line.style.align_items = AlignItems::CENTER;
     let mut banner = card(key(), vec![line], cx)
-        .absolute(spacing::MD, spacing::MD)
+        .absolute(cx.theme.spacing.md, cx.theme.spacing.md)
         .fades_in();
-    banner.style.inset.right = LengthPercentageAuto::length(spacing::MD);
+    banner.style.inset.right = LengthPercentageAuto::length(cx.theme.spacing.md);
     banner
 }

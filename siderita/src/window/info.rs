@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use celestina_app::{Glide, Key, Rect};
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
-use celestina_tokens::generated::{control, size, spacing};
-use celestina_ui::{fit_end, fit_middle, view, DrawPart, DrawShape, Ink, View};
+use celestina_tokens::generated::{control, spacing};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, View};
 use taffy::{AlignItems, Position};
 
 use super::{
@@ -22,9 +22,7 @@ pub use siderita_parts::ops::jobs::JobRow;
 const COLUMN_X: f32 = 18.0;
 const COLUMN_WIDTH: f32 = 186.0;
 const TOP: f32 = 14.0;
-const GAP: f32 = spacing::XS;
-/// A rough glyph width for the cuts (a view has no measure).
-const GLYPH_WIDTH: f32 = 7.0;
+const GAP: f32 = spacing::XS; // style: allow fixed panel geometry
 
 /// What the panel says.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,15 +95,6 @@ pub fn key() -> Key {
     Key::named("siderita-info")
 }
 
-fn cut(text: &str, middle: bool) -> String {
-    let width = |t: &str| t.chars().count() as f32 * GLYPH_WIDTH;
-    if middle {
-        fit_middle(text, COLUMN_WIDTH, width)
-    } else {
-        fit_end(text, COLUMN_WIDTH, width)
-    }
-}
-
 /// The panel in `rect`.
 pub fn panel(frame: &Frame<'_, '_>, info: &Info, rect: Rect) -> View {
     let scale = &frame.cx.theme.type_scale;
@@ -123,17 +112,23 @@ pub fn panel(frame: &Frame<'_, '_>, info: &Info, rect: Rect) -> View {
             &info.heading.to_uppercase(),
             style(scale.row_secondary, Weight::Semibold, Role::TextFaint),
         ))
-        .child(view::text(
-            Key::named("siderita-info-primary"),
-            &cut(&info.primary, true),
-            style(scale.row_title, Weight::Regular, Role::TextHi),
-        ));
+        .child(
+            view::text(
+                Key::named("siderita-info-primary"),
+                &info.primary,
+                style(scale.row_title, Weight::Regular, Role::TextHi),
+            )
+            .elide_middle(),
+        );
     for (i, line) in info.lines.iter().enumerate() {
-        column = column.child(view::text(
-            Key::indexed("siderita-info-line", i as u64),
-            &cut(line, false),
-            style(scale.row_secondary, Weight::Regular, Role::TextLo),
-        ));
+        column = column.child(
+            view::text(
+                Key::indexed("siderita-info-line", i as u64),
+                line,
+                style(scale.row_secondary, Weight::Regular, Role::TextLo),
+            )
+            .elide(),
+        );
     }
     frame
         .relative(view::col(key()))
@@ -313,7 +308,7 @@ fn header_height(job: &JobRow) -> f32 {
 
 /// A job's block: the header, a separator and the two rows.
 fn job_height(job: &JobRow) -> f32 {
-    header_height(job) + SEPARATOR + 2.0 * size::CONTROL_HEIGHT
+    header_height(job) + SEPARATOR + 2.0 * control::TALL_HEIGHT
 }
 
 /// The callout's height for `jobs`: the menu's padding, each job's block and
@@ -342,7 +337,7 @@ pub fn row_keys(jobs: &[JobRow]) -> Vec<Key> {
 }
 
 fn separator(key: Key, width: f32) -> View {
-    let mut row = view::row(key).size(width, SEPARATOR).padding_xy(12.0, 0.0);
+    let mut row = view::row(key).size(width, SEPARATOR).padding_xy(12.0, 0.0); // style: allow fixed geometry, no theme here
     row.style.align_items = AlignItems::CENTER;
     row.style.flex_shrink = 0.0;
     row.child(
@@ -373,7 +368,7 @@ fn menu_row(frame: &Frame<'_, '_>, key: Key, icon: &'static str, label: &str) ->
         }],
     )
     .radius(control::MENU_ROW_RADIUS)
-    .height(size::CONTROL_HEIGHT)
+    .height(control::TALL_HEIGHT)
     .padding_xy(cx.theme.spacing.md, 0.0)
     .gap(cx.theme.spacing.sm)
     .child(view::icon(Key::named("siderita-job-row-icon"), icon, ROW_ICON).tint(Role::TextHi))
@@ -397,11 +392,6 @@ pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow]) -> View {
     let inner = width - 2.0 * CALLOUT_PAD;
     let text_room = inner - 2.0 * HEADER_PAD.1;
     let scale = &frame.cx.theme.type_scale;
-    let fit = |text: &str| {
-        fit_end(text, text_room, |t: &str| {
-            t.chars().count() as f32 * GLYPH_WIDTH
-        })
-    };
     let mut node = view::col(callout_key())
         .size(width, height)
         .fades_in()
@@ -421,11 +411,14 @@ pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow]) -> View {
                 &job.verb,
                 frame.text(scale.row_secondary, Weight::Semibold, Role::TextHi),
             ))
-            .child(view::text(
-                Key::indexed("siderita-job-name", id),
-                &fit(&job.name),
-                frame.text(scale.row_secondary, Weight::Regular, Role::TextHi),
-            ));
+            .child(
+                view::text(
+                    Key::indexed("siderita-job-name", id),
+                    &job.name,
+                    frame.text(scale.row_secondary, Weight::Regular, Role::TextHi),
+                )
+                .elide_middle(),
+            );
         if let Some(share) = job.share {
             let shown = frame.cx.glide(
                 Key::indexed("siderita-job-bar", id),
@@ -454,11 +447,14 @@ pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow]) -> View {
                     ),
             );
         }
-        header = header.child(view::text(
-            Key::indexed("siderita-job-detail", id),
-            &job.detail,
-            frame.text(scale.caption, Weight::Regular, Role::TextLo),
-        ));
+        header = header.child(
+            view::text(
+                Key::indexed("siderita-job-detail", id),
+                &job.detail,
+                frame.text(scale.caption, Weight::Regular, Role::TextLo),
+            )
+            .elide(),
+        );
         let (icon, label) = if job.paused {
             ("media-play", copy::JOB_RESUME)
         } else {

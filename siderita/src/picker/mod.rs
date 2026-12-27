@@ -22,7 +22,11 @@ use celestina_app::{
     ImageCx, SecondWindowSpec, TickCx, WindowId, WindowInput,
 };
 use siderita_core::ScanResult;
-use siderita_parts::{folder::TabId, message::Message, pick::Request};
+use siderita_parts::{
+    folder::TabId,
+    message::Message,
+    pick::{options::parent_handle, Request},
+};
 
 use self::window::{Fx, Picker, MIN_SIZE, OPEN_SIZE};
 use crate::{
@@ -199,11 +203,7 @@ impl Pickers {
         } else {
             copy::PICK_TITLE_SAVE.to_owned()
         };
-        let parent = request
-            .parent_window
-            .strip_prefix("wayland:")
-            .filter(|handle| !handle.is_empty())
-            .map(|_| request.parent_window.clone());
+        let parent = parent_handle(&request.parent_window);
         let token = request.token.clone();
         let mode = self.view_of(&request.app_id);
         let mut picker = Picker::new(

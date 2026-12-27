@@ -7,5 +7,4 @@ pub mod app;
 pub mod args;
 pub mod console;
 pub mod copy;
-pub mod pad;
-pub mod run;
+pub use pirita_run::{pad, run};

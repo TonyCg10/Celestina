@@ -9,15 +9,11 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, size, spacing};
+use celestina_tokens::generated::{control, icon};
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, LengthPercentage};
 
-use crate::{
-    copy_profiles as words,
-    source::Env,
-    widgets::{style, GLYPH_SHARE},
-};
+use crate::{copy_profiles as words, source::Env, widgets::style};
 
 pub fn lift_key() -> Key {
     Key::named("barita-panic-lift")
@@ -28,50 +24,47 @@ pub fn on(env: &Env) -> bool {
     matches!(env.source.link(), Link::ReadOnly | Link::Ready) && env.source.panic_on() == Some(true)
 }
 
+/// The lines the strip's words wrap to at most; the strip's height holds them.
+const WORD_LINES: u16 = 2;
+
 /// The strip `width` wide and its height; `busy` while the lift waits for its answer.
 pub fn strip(env: &Env, busy: bool, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
     let theme = cx.theme;
     let enabled = !busy
         && env.source.link() == Link::Ready
         && env.source.actions().contains(&ActionKind::Panic);
-    let label = theme.type_scale.body;
-    let button_width =
-        words::PANIC_LIFT.chars().count() as f32 * label * GLYPH_SHARE + 2.0 * spacing::LG;
-    let room = (width - 2.0 * spacing::MD - icon::SM - button_width - 2.0 * spacing::SM).max(1.0);
-    let lines = (words::PANIC_STRIP.chars().count() as f32 * label * GLYPH_SHARE / room)
-        .ceil()
-        .max(1.0);
-    let height = (lines * label * 1.45).max(size::CONTROL_HEIGHT) + 2.0 * spacing::XS;
-    let text = view::col(Key::named("barita-panic-text"))
-        .width(room)
-        .child(
-            view::text(
-                Key::named("barita-panic-words"),
-                words::PANIC_STRIP,
-                style(label, Weight::Semibold, false, Role::TextHi),
-            )
-            .max_width(room),
-        );
+    let height = control::TALL_HEIGHT + 2.0 * theme.spacing.xs;
+    let words = view::text(
+        Key::named("barita-panic-words"),
+        words::PANIC_STRIP,
+        style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi),
+    )
+    .wrap_lines(WORD_LINES)
+    .grow()
+    .min_width(0.0);
     let mut row = view::row(Key::named("barita-panic"))
         .width(width)
         .height(height)
         .radius(theme.radius_md)
         .fill(Role::ControlFill)
-        .gap(spacing::SM)
+        .gap(theme.spacing.sm)
         .child(
             view::icon(Key::named("barita-panic-icon"), "circle-alert", icon::SM)
                 .tint(Role::Warning),
         )
-        .child(text)
-        .child(button(
-            lift_key(),
-            words::PANIC_LIFT,
-            ButtonKind::Normal,
-            enabled,
-            cx,
-        ));
+        .child(words)
+        .child(
+            button(
+                lift_key(),
+                words::PANIC_LIFT,
+                ButtonKind::Normal,
+                enabled,
+                cx,
+            )
+            .shrink(0.0),
+        );
     row.style.align_items = AlignItems::CENTER;
-    row.style.padding.left = LengthPercentage::length(spacing::MD);
+    row.style.padding.left = LengthPercentage::length(theme.spacing.md);
     (row, height)
 }
 

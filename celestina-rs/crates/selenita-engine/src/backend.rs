@@ -261,6 +261,8 @@ impl Backend for Fake {
     fn outputs(&mut self) -> Result<Vec<Output>, CaptureError> {
         Ok(vec![Output {
             name: FAKE_OUTPUT.to_owned(),
+            make: "Fake".to_owned(),
+            model: "Monitor".to_owned(),
             logical: Geometry {
                 x: 0,
                 y: 0,

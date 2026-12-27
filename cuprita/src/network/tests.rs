@@ -14,6 +14,7 @@ use std::{
 };
 
 use celestina_app::{App, ControlSurface, Secret, SurfaceLook};
+use celestina_app_pieces::{cancel_key, confirm_key};
 use celestina_paint::Theme;
 use celestina_ui::{Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::{InputEvent, Modifiers};
@@ -28,7 +29,7 @@ use super::{
     airplane_key, disconnect_key, forget_key, join_key, password, retry_key, row_key, vpn_key,
     wifi_key,
     worker::{scripted, serve, Change, Command, Connection, Connector, Engine, Msg, Watcher},
-    Alert, Link, Page, State, FIRST_READ_DEADLINE,
+    Alert, Link, Page, State, FIRST_READ_DEADLINE, FORGET_PREFIX,
 };
 use crate::{
     app::{Cuprita, Message},
@@ -680,6 +681,7 @@ fn forget_removes_the_saved_network() {
     let (tree, _) = laid_out(&bench.page);
     assert!(rect_of(&tree, forget_key("home-wifi")).w > 0.0);
     assert_eq!(bench.press(forget_key("home-wifi")), Reaction::Yes);
+    assert_eq!(bench.press(confirm_key(FORGET_PREFIX)), Reaction::Yes);
     assert!(bench.pump().is_empty());
     assert_eq!(known(&bench), Some(false));
     let forgets = bench
@@ -693,6 +695,27 @@ fn forget_removes_the_saved_network() {
     let (tree, _) = laid_out(&bench.page);
     assert!(tree.node_by_key(forget_key("home-wifi")).is_none());
     assert!(tree.node_by_key(forget_key("open-cafe")).is_none());
+}
+
+#[test]
+fn forgetting_a_network_asks_first() {
+    let mut bench = Bench::new().load();
+    let forgets = |bench: &Bench| bench.calls.forgets.lock().map(|c| c.len()).ok();
+    bench.press(forget_key("home-wifi"));
+    assert!(bench.page.modal_open());
+    bench.pump();
+    assert_eq!(forgets(&bench), Some(0));
+    // Cancel closes it, and Escape too; neither forgets.
+    bench.press(cancel_key(FORGET_PREFIX));
+    assert!(!bench.page.modal_open());
+    bench.press(forget_key("home-wifi"));
+    assert_eq!(bench.page.dismiss_modal(), Reaction::Yes);
+    bench.pump();
+    assert_eq!(forgets(&bench), Some(0));
+    bench.press(forget_key("home-wifi"));
+    bench.press(confirm_key(FORGET_PREFIX));
+    bench.pump();
+    assert_eq!(forgets(&bench), Some(1));
 }
 
 #[test]

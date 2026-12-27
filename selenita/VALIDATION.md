@@ -199,6 +199,9 @@ SEL-4-A's bar and SEL-4-B's pause).
 
 - **Status:** deferred
 - **Related implementation:** SEL-4-A, SEL-4-B
+- **Note (2026-12-26, COH-1):** where this row names the portal's or the
+  previous chooser's output dialog, `selenita --pick-output` without a focused
+  request now opens Selenita's own chooser window; VAL-COH-14 covers it
 - **Requires:** the deployed Selenita (the SEL-4-B landing); `ffmpeg`
   installed (`ffmpeg -version`; it comes with libmpv); in niri's
   config the README's rule for the bar (`title="^Grabando"`) and the `V`

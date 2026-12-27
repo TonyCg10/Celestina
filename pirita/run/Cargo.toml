@@ -1,0 +1,50 @@
+# Pirita's watcher and control centre: `pirita --run`, the strip over a paused
+# game, and the pad glyphs. Split out of `pirita` to keep that package under
+# its crate cap; `pirita` re-exports `run` and `pad`.
+[package]
+name = "pirita-run"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Pirita's watcher, control centre and pad glyphs"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# Views, the window host for the control centre's overlay, and the
+# keyboard and pointer events the strip reads.
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false }
+# The selection mark of the focused card.
+celestina-app-pieces = { path = "../../celestina/crates/celestina-app/pieces" }
+# The strip runs on an overlay layer over the paused game.
+celestina-app-overlay = { path = "../../celestina/crates/celestina-app-overlay" }
+# The painter's theme and roles the strip and glyphs are described with.
+celestina-paint = { path = "../../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders.
+celestina-ui = { path = "../../celestina/crates/celestina-ui" }
+# The generated style tokens the strip's sizes come from.
+celestina-tokens = { path = "../../celestina-rs/crates/celestina-tokens" }
+# A node's flex style (`View::style` is a `taffy::Style`), the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
+# XDG runtime folder and the atomic writes the watcher's state uses.
+celestina-core = { path = "../../celestina-rs/crates/celestina-core" }
+# Pirita's domain: programs, prefixes, runners and launch plans.
+pirita-core = { path = "../../celestina-rs/crates/pirita-core" }
+# Pirita's host IO: children, copies, downloads, Wine, winetricks, the sandbox.
+pirita-io = { path = "../../celestina-rs/crates/pirita-io" }
+# Melibea's protocol and its socket guard: the watcher subscribes to the
+# suspended list and asks to suspend or resume the game.
+melibea-client = { path = "../../celestina-rs/crates/melibea-client" }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
+
+[dev-dependencies]
+# The tests' shared measure and lookups (`controls::testing`), on for tests only.
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

@@ -1023,8 +1023,8 @@ pub const CLIPBOARD_CLEAR: &str = "Vaciar";
 /// The question the confirmation step asks ("Clear the history?").
 pub const CLIPBOARD_CLEAR_ASK: &str = "¿Vaciar el historial?";
 
-/// The button that confirms emptying the history ("Confirm").
-pub const CLIPBOARD_CLEAR_CONFIRM: &str = "Confirmar";
+/// The button that confirms emptying the history: the action's own verb.
+pub const CLIPBOARD_CLEAR_CONFIRM: &str = CLIPBOARD_CLEAR;
 
 /// The button that gives up emptying the history ("Cancel").
 pub const CLIPBOARD_CLEAR_CANCEL: &str = "Cancelar";

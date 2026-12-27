@@ -19,6 +19,7 @@ pub const THUMB_LINGER: Duration = Duration::from_millis(800);
 
 /// How far one wheel notch scrolls a list, in logical px: three rows. A fraction of a notch from a high-resolution wheel
 /// moves the same fraction of it.
+// style: allow a scroll distance, not a box size
 pub const WHEEL_STEP: f32 = 3.0 * celestina_tokens::spacing::ROW_HEIGHT;
 
 /// How far a scroll of `vertical` compositor px with `notches` wheel notches

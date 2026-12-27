@@ -8,13 +8,14 @@ use celestina_app::{
     controls::{button, icon_button, secret_text_field_of, text_field, ButtonKind, Label},
     Key, ViewCx,
 };
-use celestina_paint::{Role, Weight};
+use celestina_app_pieces::{self as pieces, Actions};
+use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, View};
 
 use super::{
     centred, floating_card, glyph,
     safety::{k_password, k_sheet, SheetButton, FIELD_PROMPT, FIELD_USER},
-    text_style, window, Ui, POPOVER_PAD, POPOVER_RADIUS, SIDE_PAD,
+    text_style, window, Ui, SIDE_PAD,
 };
 use crate::{
     copy,
@@ -24,16 +25,17 @@ use crate::{
 
 /// Width of the sheet under the address bar; token candidate.
 pub const ANCHOR_WIDTH: f32 = 440.0;
-/// Where it hangs: under the address bar (preview: left 20, top 108).
+/// Where it hangs in the sidebar plate: under the address bar.
 pub const ANCHOR_AT: (f32, f32) = (SIDE_PAD + 8.0, 108.0);
 
 /// Where the panels and sheets under the address bar hang: beside the rail
 /// when it is the sidebar.
-pub fn anchor(ui: &Ui) -> (f32, f32) {
+pub fn anchor(ui: &Ui, theme: &Theme) -> (f32, f32) {
     if ui.mode() == SidebarMode::Rail {
-        super::rail::anchor()
+        super::rail::anchor(ui, theme)
     } else {
-        ANCHOR_AT
+        let origin = window::sidebar_origin(ui, theme);
+        (origin + ANCHOR_AT.0, origin + ANCHOR_AT.1)
     }
 }
 /// Width of the sheet from the page's top edge; token candidate.
@@ -41,6 +43,8 @@ pub const TOP_WIDTH: f32 = 460.0;
 /// Width of the interstitial's text column; token candidate.
 pub const INTERSTITIAL_WIDTH: f32 = 560.0;
 const POPUP_WIDTH: f32 = 380.0;
+/// Lines of a page's own message that show.
+const MESSAGE_LINES: u16 = 12;
 
 /// Where the page plate sits in the window.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,8 +55,8 @@ pub struct PageRect {
     pub h: f32,
 }
 
-pub fn page_rect(ui: &Ui, size: (f32, f32)) -> PageRect {
-    let inset = window::page_inset(ui);
+pub fn page_rect(ui: &Ui, size: (f32, f32), theme: &Theme) -> PageRect {
+    let inset = window::page_inset(ui, theme);
     let x = if ui.right() {
         inset
     } else {
@@ -91,7 +95,7 @@ fn push(sheet: &Sheet, b: SheetButton, label: &str, kind: ButtonKind, cx: &ViewC
 
 fn actions(buttons: Vec<View>) -> View {
     centred(view::row(Key::named("sheet-actions")))
-        .gap(8.0)
+        .gap(8.0) // style: allow fixed geometry, no theme here
         .child(view::row(Key::named("sheet-actions-fill")).grow())
         .children(buttons)
 }
@@ -108,8 +112,8 @@ fn kind_row(kind: Kind, cx: &ViewCx<'_>) -> Option<View> {
             "sheet-kind",
             icon.len() as u64 + label.len() as u64,
         )))
-        .height(36.0)
-        .gap(10.0)
+        .height(cx.theme.metrics.floating_row)
+        .gap(10.0) // style: allow off the spacing ladder
         .child(glyph(
             Key::named("sheet-kind-icon"),
             icon,
@@ -131,10 +135,10 @@ fn kind_row(kind: Kind, cx: &ViewCx<'_>) -> Option<View> {
 /// The panel under the address bar for a permission or an external app.
 fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -> View {
     let size = cx.theme.type_scale;
-    let inner = ANCHOR_WIDTH - 2.0 * (POPOVER_PAD + 8.0);
+    let inner = ANCHOR_WIDTH - 2.0 * (cx.theme.metrics.plate_padding + cx.theme.spacing.sm);
     let mut card = card(k_sheet(), cx)
-        .padding(POPOVER_PAD + 8.0)
-        .gap(10.0)
+        .padding(cx.theme.metrics.plate_padding + cx.theme.spacing.sm)
+        .gap(10.0) // style: allow off the spacing ladder
         .width(ANCHOR_WIDTH)
         .absolute(at.0, at.1);
     match kind {
@@ -149,7 +153,7 @@ fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -
             };
             card = card.child(
                 centred(view::row(Key::named("sheet-head")))
-                    .gap(10.0)
+                    .gap(10.0) // style: allow off the spacing ladder
                     .child(glyph(Key::named("sheet-icon"), icon, 20.0, Role::TextHi))
                     .child(wrapped(
                         "sheet-title",
@@ -193,7 +197,7 @@ fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -
             card = card
                 .child(
                     centred(view::row(Key::named("sheet-head")))
-                        .gap(10.0)
+                        .gap(10.0) // style: allow off the spacing ladder
                         .child(glyph(
                             Key::named("sheet-icon"),
                             "app-window",
@@ -246,7 +250,7 @@ fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -
             card = card
                 .child(
                     centred(view::row(Key::named("sheet-head")))
-                        .gap(10.0)
+                        .gap(10.0) // style: allow off the spacing ladder
                         .child(glyph(
                             Key::named("sheet-icon"),
                             "monitor",
@@ -287,8 +291,11 @@ fn anchored(sheet: &Sheet, kind: &PromptKind, at: (f32, f32), cx: &ViewCx<'_>) -
 /// The quiet indicator for a blocked popup.
 fn popup(sheet: &Sheet, at: (f32, f32), cx: &ViewCx<'_>) -> View {
     card_row(k_sheet(), cx)
-        .padding_xy(POPOVER_PAD + 8.0, POPOVER_PAD)
-        .gap(10.0)
+        .padding_xy(
+            cx.theme.metrics.plate_padding + cx.theme.spacing.sm,
+            cx.theme.metrics.plate_padding,
+        )
+        .gap(10.0) // style: allow off the spacing ladder
         .width(POPUP_WIDTH)
         .absolute(at.0, at.1)
         .child(glyph(
@@ -323,99 +330,61 @@ fn popup(sheet: &Sheet, at: (f32, f32), cx: &ViewCx<'_>) -> View {
         ))
 }
 
-fn dialog_body(
-    sheet: &Sheet,
-    kind: DialogKind,
-    message: &str,
-    cx: &ViewCx<'_>,
-    inner: f32,
-) -> Vec<View> {
-    let size = cx.theme.type_scale;
-    let mut out = vec![wrapped(
-        "sheet-message",
-        message,
-        size.body,
-        Weight::Regular,
-        Role::TextHi,
-        inner,
-    )];
-    if kind == DialogKind::Prompt {
-        out.push(text_field(
-            Key::named("sheet-prompt"),
-            FIELD_PROMPT,
-            copy::PROMPT_PLACEHOLDER,
-            None,
-            true,
-            cx,
-        ));
-    }
-    let ok = if kind == DialogKind::Prompt {
-        SheetButton::Submit
-    } else {
-        SheetButton::Allow
-    };
-    let mut buttons = Vec::new();
-    if kind != DialogKind::Alert {
-        buttons.push(push(
-            sheet,
-            SheetButton::Deny,
-            copy::DIALOG_CANCEL,
-            ButtonKind::Cancel,
-            cx,
-        ));
-    }
-    buttons.push(push(sheet, ok, copy::DIALOG_OK, ButtonKind::Main, cx));
-    out.push(actions(buttons));
-    out
-}
-
-/// The sheet that comes down from the page's top edge.
+/// The sheet that comes down from the page's top edge. The asking site is
+/// always named: by the title or by the first line under it.
 fn top(ui: &Ui, sheet: &Sheet, page: PageRect, cx: &ViewCx<'_>) -> View {
     let size = cx.theme.type_scale;
+    let pad = cx.theme.metrics.plate_padding + cx.theme.spacing.sm;
     let width = TOP_WIDTH.min((page.w - 32.0).max(120.0));
-    let inner = width - 2.0 * (POPOVER_PAD + 8.0);
-    let mut card = card(k_sheet(), cx)
-        .padding(POPOVER_PAD + 8.0)
-        .gap(10.0)
+    let inner = width - 2.0 * pad;
+    let card = card(k_sheet(), cx)
+        .padding(pad)
         .width(width)
         .absolute(page.x + (page.w - width) / 2.0, page.y);
-    card = card.child(wrapped(
-        "sheet-says",
-        &copy::site_says(&sheet.site),
-        size.caption,
-        Weight::Semibold,
-        Role::TextLo,
-        inner,
-    ));
-    let body = match &sheet.kind {
+    let says = copy::site_says(&sheet.site);
+    let note =
+        |key, text: &str, role| wrapped(key, text, size.caption, Weight::Regular, role, inner);
+    let from = || note("sheet-says", &says, Role::TextLo);
+    let deny = |label, cx| push(sheet, SheetButton::Deny, label, ButtonKind::Cancel, cx);
+    let (title, body, end) = match &sheet.kind {
         SheetKind::Prompt(PromptKind::Dialog { kind, message, .. }) => {
-            dialog_body(sheet, *kind, message, cx, inner)
-        }
-        SheetKind::Prompt(PromptKind::BeforeUnload { .. }) => vec![
-            wrapped(
+            // A page's message is not ours: it never pushes the buttons away.
+            let mut body = vec![wrapped(
                 "sheet-message",
-                copy::LEAVE_TITLE,
+                message,
                 size.body,
                 Weight::Regular,
                 Role::TextHi,
                 inner,
-            ),
-            wrapped(
-                "sheet-note",
-                copy::LEAVE_NOTE,
-                size.caption,
-                Weight::Regular,
-                Role::TextLo,
-                inner,
-            ),
-            actions(vec![
-                push(
-                    sheet,
-                    SheetButton::Deny,
-                    copy::LEAVE_STAY,
-                    ButtonKind::Main,
+            )
+            .wrap_lines(MESSAGE_LINES)];
+            if *kind == DialogKind::Prompt {
+                body.push(text_field(
+                    Key::named("sheet-prompt"),
+                    FIELD_PROMPT,
+                    copy::PROMPT_PLACEHOLDER,
+                    None,
+                    true,
                     cx,
-                ),
+                ));
+            }
+            let ok = if *kind == DialogKind::Prompt {
+                SheetButton::Submit
+            } else {
+                SheetButton::Allow
+            };
+            let mut end = Vec::new();
+            if *kind != DialogKind::Alert {
+                end.push(deny(copy::DIALOG_CANCEL, cx));
+            }
+            end.push(push(sheet, ok, copy::DIALOG_OK, ButtonKind::Main, cx));
+            (says.clone(), body, end)
+        }
+        SheetKind::Prompt(PromptKind::BeforeUnload { .. }) => (
+            copy::LEAVE_TITLE.to_owned(),
+            vec![from(), note("sheet-note", copy::LEAVE_NOTE, Role::TextLo)],
+            vec![
+                deny(copy::LEAVE_STAY, cx),
                 push(
                     sheet,
                     SheetButton::Allow,
@@ -423,28 +392,14 @@ fn top(ui: &Ui, sheet: &Sheet, page: PageRect, cx: &ViewCx<'_>) -> View {
                     ButtonKind::Destructive,
                     cx,
                 ),
-            ]),
-        ],
+            ],
+        ),
         SheetKind::Prompt(PromptKind::Auth { host, realm, proxy }) => {
-            let mut rows = vec![wrapped(
-                "sheet-message",
-                &copy::auth_title(host, *proxy),
-                size.body,
-                Weight::Regular,
-                Role::TextHi,
-                inner,
-            )];
+            let mut body = vec![from()];
             if !realm.is_empty() {
-                rows.push(wrapped(
-                    "sheet-note",
-                    &copy::auth_realm(realm),
-                    size.caption,
-                    Weight::Regular,
-                    Role::TextLo,
-                    inner,
-                ));
+                body.push(note("sheet-note", &copy::auth_realm(realm), Role::TextLo));
             }
-            rows.push(text_field(
+            body.push(text_field(
                 Key::named("sheet-user"),
                 FIELD_USER,
                 copy::AUTH_USER,
@@ -452,76 +407,43 @@ fn top(ui: &Ui, sheet: &Sheet, page: PageRect, cx: &ViewCx<'_>) -> View {
                 true,
                 cx,
             ));
-            rows.push(secret_text_field_of(
+            body.push(secret_text_field_of(
                 k_password(),
                 ui.safety.password.state(),
                 copy::AUTH_PASSWORD,
                 None,
                 cx,
             ));
-            rows.push(wrapped(
-                "sheet-note2",
-                copy::AUTH_NOTE,
-                size.caption,
-                Weight::Regular,
-                Role::TextFaint,
-                inner,
-            ));
-            rows.push(actions(vec![
-                push(
-                    sheet,
-                    SheetButton::Deny,
-                    copy::DIALOG_CANCEL,
-                    ButtonKind::Cancel,
-                    cx,
-                ),
-                push(
-                    sheet,
-                    SheetButton::Submit,
-                    copy::AUTH_ENTER,
-                    ButtonKind::Main,
-                    cx,
-                ),
-            ]));
-            rows
+            body.push(note("sheet-note2", copy::AUTH_NOTE, Role::TextFaint));
+            let enter = SheetButton::Submit;
+            let end = vec![
+                deny(copy::DIALOG_CANCEL, cx),
+                push(sheet, enter, copy::AUTH_ENTER, ButtonKind::Main, cx),
+            ];
+            (copy::auth_title(host, *proxy), body, end)
         }
-        SheetKind::Download { name } => vec![
-            wrapped(
-                "sheet-message",
-                copy::DOWNLOAD_ASK,
-                size.body,
-                Weight::Regular,
-                Role::TextHi,
-                inner,
-            ),
-            wrapped(
-                "sheet-note",
-                &copy::download_ask_name(name),
-                size.caption,
-                Weight::Regular,
-                Role::TextLo,
-                inner,
-            ),
-            actions(vec![
-                push(
-                    sheet,
-                    SheetButton::Deny,
-                    copy::DIALOG_CANCEL,
-                    ButtonKind::Cancel,
-                    cx,
-                ),
-                push(
-                    sheet,
-                    SheetButton::Allow,
-                    copy::DOWNLOAD_ASK_OK,
-                    ButtonKind::Main,
-                    cx,
-                ),
-            ]),
-        ],
-        SheetKind::Prompt(_) => Vec::new(),
+        SheetKind::Download { name } => {
+            let named = copy::download_ask_name(name);
+            let ok = SheetButton::Allow;
+            (
+                copy::DOWNLOAD_ASK.to_owned(),
+                vec![
+                    from(),
+                    note("sheet-note", &named, Role::TextLo).elide_middle(),
+                ],
+                vec![
+                    deny(copy::DIALOG_CANCEL, cx),
+                    push(sheet, ok, copy::DOWNLOAD_ASK_OK, ButtonKind::Main, cx),
+                ],
+            )
+        }
+        SheetKind::Prompt(_) => return card,
     };
-    card.children(body)
+    let body = view::col(Key::named("sheet-body"))
+        .gap(cx.theme.spacing.sm)
+        .children(body);
+    let actions = Actions { apart: None, end };
+    card.child(pieces::dialog("sheet", &title, body, actions, cx))
 }
 
 fn cert_reason(error: CertError) -> (&'static str, String) {
@@ -536,14 +458,14 @@ fn cert_reason(error: CertError) -> (&'static str, String) {
 fn kv(label: &'static str, value: &str, cx: &ViewCx<'_>) -> View {
     let size = cx.theme.type_scale.row_secondary;
     view::row(Key::named(label))
-        .gap(12.0)
+        .gap(cx.theme.spacing.md)
         .child(
             view::text(
                 Key::named("kv-key"),
                 label,
                 text_style(size, Weight::Regular, Role::TextLo),
             )
-            .width(140.0),
+            .width(140.0), // style: allow fixed geometry
         )
         .child(view::text(
             Key::named("kv-value"),
@@ -602,7 +524,7 @@ fn interstitial(
     let has_details = may_continue || !details.is_empty();
     let mut column = view::col(Key::named("sheet-column"))
         .width(width)
-        .gap(14.0)
+        .gap(14.0) // style: allow off the spacing ladder
         .child(glyph(
             Key::named("sheet-shield"),
             "shield",
@@ -632,7 +554,7 @@ fn interstitial(
         "chevron-right"
     };
     let mut buttons = centred(view::row(Key::named("sheet-buttons")))
-        .gap(8.0)
+        .gap(cx.theme.spacing.sm)
         .child(push(
             sheet,
             SheetButton::Deny,
@@ -655,9 +577,9 @@ fn interstitial(
     if open && has_details {
         let mut panel = view::col(Key::named("sheet-details"))
             .fill(Role::Card)
-            .radius(POPOVER_RADIUS)
-            .padding(14.0)
-            .gap(8.0)
+            .radius(cx.theme.metrics.radius.plate)
+            .padding(14.0) // style: allow off the spacing ladder
+            .gap(cx.theme.spacing.sm)
             .children(details);
         if may_continue {
             panel = panel
@@ -681,7 +603,7 @@ fn interstitial(
     }
     let mut root = view::col(k_sheet())
         .fill(Role::Canvas)
-        .radius(window::PAGE_RADIUS)
+        .radius(cx.theme.metrics.radius.plate)
         .size(page.w, page.h)
         .absolute(page.x, page.y)
         .interactive();
@@ -693,15 +615,15 @@ fn interstitial(
 /// The views of the sheet in front, if any, to put at the window's root.
 pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     let sheet = ui.sheet()?;
-    let page = page_rect(ui, cx.size);
+    let page = page_rect(ui, cx.size, cx.theme);
     Some(match &sheet.kind {
         SheetKind::Prompt(
             kind @ (PromptKind::Permission { .. }
             | PromptKind::ExternalProtocol { .. }
             | PromptKind::Screen),
-        ) => ui.mirrored(anchored(sheet, kind, anchor(ui), cx)),
+        ) => ui.mirrored(anchored(sheet, kind, anchor(ui, cx.theme), cx)),
         SheetKind::Prompt(PromptKind::PopupBlocked { .. }) => {
-            ui.mirrored(popup(sheet, anchor(ui), cx))
+            ui.mirrored(popup(sheet, anchor(ui, cx.theme), cx))
         }
         SheetKind::Prompt(
             kind @ (PromptKind::Certificate { .. }

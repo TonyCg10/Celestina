@@ -2,7 +2,7 @@
 //! mapping the apps and the shell share.
 
 use celestina_paint::{Color, MaterialStyle, Theme};
-use celestina_settings::Material;
+use celestina_settings::{look::Look, Material};
 
 /// `stored` as a multiple of the token alpha `base`; the token's own when `base` is zero.
 fn multiple(stored: f32, base: f32) -> f32 {
@@ -18,8 +18,8 @@ fn with_alpha(c: Color, alpha: f32) -> Color {
     Color(c.0, c.1, c.2, alpha)
 }
 
-/// The theme overrides of `m`: the rim, the ink, the weight, the shapes, the accent and the
-/// strength of the selected and hover fills. What the material lacks stays the tokens'.
+/// The theme overrides of `m`: the rim, the ink, the weight, the accent and the
+/// strength of the hover fills. What the material lacks stays the tokens'.
 /// The stored strengths are absolute alphas; the theme takes multiples of the tokens' alphas.
 pub fn material_style(m: &Material) -> MaterialStyle {
     let base = MaterialStyle::default();
@@ -35,17 +35,29 @@ pub fn material_style(m: &Material) -> MaterialStyle {
     style.ink.soft.color = with_alpha(base.ink.soft.color, m.text.ink_soft_alpha);
     style.ink.tight.color = with_alpha(base.ink.tight.color, m.text.ink_tight_alpha);
     style.text_weight = m.text.weight;
-    style.radius_window = m.shapes.window_radius;
-    style.radius_plate = m.plates.radius;
-    style.radius_row = m.shapes.row_radius;
-    style.inset = m.shapes.inset;
-    style.plate_padding = m.shapes.plate_padding;
     style.accent = m.colors.accent;
     style.danger_glyph_only = m.colors.danger_glyph_only;
     let tokens = Theme::dark();
-    style.selected_strength = multiple(m.colors.selected_strength, tokens.surface_selected.3);
     style.hover_strength = multiple(m.colors.hover_strength, tokens.row_hover.3);
     style
+}
+
+/// The theme of `look`: material, density, roundness and text scale. The one
+/// mapping for the shell; a window uses [`window_theme_of`].
+pub fn theme_of(look: &Look) -> Theme {
+    unscaled(look).scaled(look.appearance.text_scale.factor())
+}
+
+/// [`theme_of`] with the window type ladder and button anatomy.
+pub fn window_theme_of(look: &Look) -> Theme {
+    unscaled(look)
+        .windowed()
+        .scaled(look.appearance.text_scale.factor())
+}
+
+fn unscaled(look: &Look) -> Theme {
+    let a = &look.appearance;
+    Theme::with_look(&material_style(&look.material), a.density, a.roundness)
 }
 
 #[cfg(test)]

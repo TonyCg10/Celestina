@@ -9,10 +9,10 @@ use calisto_client::{
 };
 use celestina_app::{
     controls::{button, button_with_icon, icon_button, text_field, ButtonKind, Label},
-    table, AppCx, FieldId, MenuItem, Notice, NoticeKind, TickCx, UiEvent, View, ViewCx,
+    AppCx, FieldId, MenuItem, Notice, NoticeKind, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_tokens::generated::{control, icon};
 use celestina_ui::{view, Key, Plate};
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
@@ -30,9 +30,8 @@ use crate::{
     source::Env,
     states,
     widgets::{
-        blank, card_height, chip, chip_width, column_width, hint, id_of, label, note_height,
-        page_area, plate, shorten, style, tinted_chip, Scroller, BLOCK_GAP, GLYPH_SHARE,
-        LABEL_HEIGHT, TALL_ROW,
+        blank, chosen, column_width, id_of, label, note, page_area, plate, shorten, style, tag,
+        Scroller,
     },
 };
 
@@ -120,7 +119,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
         return states::board(env, Section::Blocks, cx);
     }
     let area = env.source.area(Area::NetRules);
-    let size = page_area(cx.size);
+    let size = page_area(cx);
     let reason = area.reason.as_deref().unwrap_or_default();
     let commands = |prefix: &'static str, lines: &[&str]| -> Vec<View> {
         lines
@@ -146,7 +145,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
             text,
             extras,
             size,
-            cx.theme,
+            cx,
         ))
     };
     match area.state {
@@ -525,11 +524,11 @@ impl RulesPage {
 
     /// The page's content, in the room beside the side list.
     pub fn view(&self, env: &Env, busy: bool, cx: &ViewCx<'_>) -> View {
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let column = column_width(width);
         let theme = cx.theme;
         let stopped = super::stopped(env);
-        let mut blocks: Vec<(View, f32)> = Vec::new();
+        let mut blocks: Vec<View> = Vec::new();
         match env.source.net_detail() {
             Some(NetDetail::Paused) => blocks.push(notice_card(
                 1,
@@ -561,14 +560,7 @@ impl RulesPage {
             blocks.push(if super::rules(env).is_empty() {
                 empty_card(column, cx)
             } else {
-                let note = hint(
-                    Key::named("barita-rules-none"),
-                    "info",
-                    words::NO_MATCH,
-                    column,
-                    theme,
-                );
-                (note, note_height(words::NO_MATCH, column, theme))
+                note(Key::named("barita-rules-none"), "info", words::NO_MATCH, cx).width(column)
             });
         }
         let removable = super::removable(env);
@@ -581,22 +573,22 @@ impl RulesPage {
                 .map(|rule| {
                     let row = rule_row(env, rule, removable, paused, column, cx);
                     if self.lit.as_deref() == Some(rule.id.as_str()) {
-                        row.radius(theme.radius_md).fill(Role::SurfaceSelected)
+                        chosen(row, true, theme)
                     } else {
                         row
                     }
                 })
                 .collect();
-            let tall = card_height(rows.len(), TALL_ROW);
             let key = Key::indexed("barita-rules-card", id_of(&group.app));
-            blocks.push((plate(key, rows, column, cx), tall));
+            blocks.push(plate(key, rows, column, cx));
         }
 
         let gone = undone(env);
         if !gone.is_empty() {
-            blocks.push((
-                label(Key::named("barita-rules-undone"), words::REVERTED, cx),
-                LABEL_HEIGHT,
+            blocks.push(label(
+                Key::named("barita-rules-undone"),
+                words::REVERTED,
+                cx,
             ));
             let enabled = !busy && stopped.is_none();
             blocks.push(undone_card(env, &gone, enabled, column, cx));
@@ -606,30 +598,20 @@ impl RulesPage {
         if self.never_open {
             blocks.push(never_card(column, cx));
         }
-        let note = hint(
-            Key::named("barita-rules-hint"),
-            "terminal",
-            words::HINT,
-            column,
-            theme,
-        );
-        blocks.push((note, note_height(words::HINT, column, theme)));
+        blocks
+            .push(note(Key::named("barita-rules-hint"), "terminal", words::HINT, cx).width(column));
 
-        let total = blocks.iter().map(|(_, h)| h + BLOCK_GAP).sum::<f32>();
         let content = view::col(content_key())
             .width(column)
-            .gap(BLOCK_GAP)
-            .children(blocks.into_iter().map(|(view, _)| view).collect::<Vec<_>>());
-        self.scroll.view(page_key(), content, total, height)
+            .gap(cx.theme.spacing.sm)
+            .children(blocks);
+        self.scroll.view(page_key(), content, height)
     }
 }
 
-/// A card of card rows, `heights` tall together.
-fn card_of(key: &'static str, rows: Vec<(View, f32)>, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
-    let inner: f32 = rows.iter().map(|(_, h)| h).sum();
-    let rows: Vec<View> = rows.into_iter().map(|(view, _)| view).collect();
-    let extra = card_height(rows.len(), 0.0);
-    (plate(Key::named(key), rows, width, cx), inner + extra)
+/// A card of card rows.
+fn card_of(key: &'static str, rows: Vec<View>, width: f32, cx: &ViewCx<'_>) -> View {
+    plate(Key::named(key), rows, width, cx)
 }
 
 fn notice_card(
@@ -639,7 +621,7 @@ fn notice_card(
     button: Option<(Key, &'static str, &'static str, bool)>,
     width: f32,
     cx: &ViewCx<'_>,
-) -> (View, f32) {
+) -> View {
     let row = card_row(
         CardRow {
             id: 100 + id,
@@ -649,15 +631,15 @@ fn notice_card(
             sub: text,
             button,
         },
-        width - 2.0 * spacing::CARD_INSET,
+        width - 2.0 * cx.theme.metrics.plate_padding,
         cx,
     );
     card_of("barita-rules-notice", vec![row], width, cx)
 }
 
 /// The search and «Nueva regla».
-fn toolbar(can_block: bool, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
-    let height = control::FIELD_HEIGHT.max(control::ICON_BUTTON_SIZE);
+fn toolbar(can_block: bool, width: f32, cx: &ViewCx<'_>) -> View {
+    let height = cx.theme.metrics.field.max(control::ICON_BUTTON_SIZE);
     let search = text_field(search_key(), SEARCH, words::SEARCH, None, true, cx)
         .width(SEARCH_WIDTH.min(width / 2.0));
     let mut spacer = view::row(Key::named("barita-rules-bar-spacer")).grow();
@@ -673,15 +655,19 @@ fn toolbar(can_block: bool, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
     let mut bar = view::row(Key::named("barita-rules-bar"))
         .width(width)
         .height(height)
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .children([search, spacer, new]);
     bar.style.align_items = AlignItems::CENTER;
-    (bar, height)
+    bar
 }
 
-fn group_header(group: &Group, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+fn group_header(group: &Group, width: f32, cx: &ViewCx<'_>) -> View {
     let id = id_of(&group.app);
-    let height = LABEL_HEIGHT.max(control::CAPSULE_BUTTON_HEIGHT);
+    let height = cx
+        .theme
+        .metrics
+        .control
+        .max(cx.theme.control.capsule_height);
     let mut spacer = view::row(Key::indexed("barita-rules-head-spacer", id)).grow();
     spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut row = view::row(Key::indexed("barita-rules-head", id))
@@ -701,7 +687,7 @@ fn group_header(group: &Group, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
             cx,
         ));
     row.style.align_items = AlignItems::CENTER;
-    (row, height)
+    row
 }
 
 /// A rule's row: what is rejected with its marks beside it, how, today's attempts and the ×.
@@ -725,7 +711,6 @@ fn rule_row(
         None => words::outside_since(&since),
     };
     let mut marks = Vec::new();
-    let mut marked = 0.0;
     if matches!(
         rule.dest,
         Some(RuleDest::Name {
@@ -733,28 +718,12 @@ fn rule_row(
             ..
         })
     ) {
-        marks.push(chip(
-            part(1),
-            part(2),
-            words::SUBDOMAINS,
-            Role::ControlFill,
-            theme,
-        ));
-        marked += chip_width(words::SUBDOMAINS, theme) + spacing::SM;
+        marks.push(tag(part(1), words::SUBDOMAINS, Role::ControlFill, cx).shrink(0.0));
     }
     if pending {
-        marks.push(tinted_chip(
-            part(3),
-            part(4),
-            words::CHIP_PENDING,
-            Role::ControlFill,
-            Role::Warning,
-            theme,
-        ));
-        marked += chip_width(words::CHIP_PENDING, theme) + spacing::SM;
+        marks.push(tag(part(3), words::CHIP_PENDING, Role::Warning, cx).shrink(0.0));
     }
     let mut trailing = Vec::new();
-    let mut trail = 0.0;
     if !pending {
         let meta = if paused {
             Some(words::IN_PAUSE.to_owned())
@@ -763,24 +732,27 @@ fn rule_row(
         };
         if let Some(meta) = meta {
             let size = theme.type_scale.caption;
-            trail += meta.chars().count() as f32 * size * GLYPH_SHARE + spacing::MD;
-            trailing.push(view::text(
-                part(5),
-                &meta,
-                style(size, Weight::Regular, true, Role::TextFaint),
-            ));
+            trailing.push(
+                view::text(
+                    part(5),
+                    &meta,
+                    style(size, Weight::Regular, true, Role::TextFaint),
+                )
+                .shrink(0.0),
+            );
         }
-        trailing.push(icon_button(
-            remove_key(&rule.id),
-            "x",
-            Label::new(words::REMOVE_RULE),
-            removable,
-            cx,
-        ));
-        trail += control::ICON_BUTTON_SIZE + spacing::MD;
+        trailing.push(
+            icon_button(
+                remove_key(&rule.id),
+                "x",
+                Label::new(words::REMOVE_RULE),
+                removable,
+                cx,
+            )
+            .shrink(0.0),
+        );
     }
-    let inner = width - 2.0 * spacing::CARD_INSET;
-    let room = (inner - 3.0 * spacing::MD - icon::MD - trail).max(1.0);
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let first = style(
         theme.type_scale.row_title,
         Weight::Regular,
@@ -795,52 +767,34 @@ fn rule_row(
     );
     let what = dest_text(rule.dest.as_ref()).unwrap_or_else(|| words::WHOLE_NETWORK.to_owned());
     let mut title = view::row(part(6))
-        .gap(spacing::SM)
-        .child(view::text(
-            part(7),
-            &table::cut_to_width(&what, first.size, (room - marked).max(1.0)),
-            first,
-        ))
+        .gap(theme.spacing.sm)
+        .child(view::text(part(7), &what, first).elide().min_width(0.0))
         .children(marks);
     title.style.align_items = AlignItems::CENTER;
     let mut labels = view::col(part(8))
-        .width(room)
+        .grow()
+        .min_width(0.0)
         .clip()
         .child(title)
-        .child(view::text(
-            part(9),
-            &table::cut_to_width(&sub, second.size, room),
-            second,
-        ));
+        .child(view::text(part(9), &sub, second).elide());
     labels.style.justify_content = JustifyContent::CENTER;
-    let mut spacer = view::row(part(10)).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut row = view::row(row_key(&rule.id))
         .width(inner)
-        .height(TALL_ROW)
-        .gap(spacing::MD)
+        .height(theme.metrics.large_row)
+        .gap(theme.spacing.md)
+        .padding_xy(theme.spacing.md, 0.0)
         .child(view::icon(part(11), "circle-stop", icon::MD).tint(Role::Danger))
         .child(labels)
-        .child(spacer)
         .children(trailing);
     row.style.align_items = AlignItems::CENTER;
-    row.style.padding.left = LengthPercentage::length(spacing::MD);
-    row.style.padding.right = LengthPercentage::length(spacing::MD);
     row
 }
 
-fn empty_card(width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+fn empty_card(width: f32, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
-    let room = (width - 2.0 * spacing::CARD_INSET - 2.0 * spacing::MD).max(1.0);
-    let second = theme.type_scale.row_secondary;
-    let chars = words::EMPTY_TEXT.chars().count() as f32 * second * GLYPH_SHARE;
-    let height = theme.type_scale.row_title * 1.45
-        + (chars / room).ceil().max(1.0) * second * 1.45
-        + 2.0 * spacing::MD;
     let body = view::col(Key::named("barita-rules-empty"))
-        .width(width - 2.0 * spacing::CARD_INSET)
-        .height(height)
-        .padding_xy(spacing::MD, spacing::MD)
+        .width(width - 2.0 * theme.metrics.plate_padding)
+        .padding_xy(theme.spacing.md, theme.spacing.md)
         .child(view::text(
             Key::named("barita-rules-empty-title"),
             words::EMPTY_TITLE,
@@ -855,11 +809,16 @@ fn empty_card(width: f32, cx: &ViewCx<'_>) -> (View, f32) {
             view::text(
                 Key::named("barita-rules-empty-text"),
                 words::EMPTY_TEXT,
-                style(second, Weight::Regular, false, Role::TextLo),
+                style(
+                    theme.type_scale.row_secondary,
+                    Weight::Regular,
+                    false,
+                    Role::TextLo,
+                ),
             )
-            .max_width(room),
+            .wrap(),
         );
-    card_of("barita-rules-empty-card", vec![(body, height)], width, cx)
+    card_of("barita-rules-empty-card", vec![body], width, cx)
 }
 
 fn undone_card(
@@ -868,7 +827,7 @@ fn undone_card(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> (View, f32) {
+) -> View {
     let rows = gone
         .iter()
         .enumerate()
@@ -892,7 +851,7 @@ fn undone_card(
                         enabled,
                     )),
                 },
-                width - 2.0 * spacing::CARD_INSET,
+                width - 2.0 * cx.theme.metrics.plate_padding,
                 cx,
             )
         })
@@ -901,12 +860,12 @@ fn undone_card(
 }
 
 /// «Lo que nunca se bloquea», which folds.
-fn never_header(open: bool, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+fn never_header(open: bool, width: f32, cx: &ViewCx<'_>) -> View {
     let mut spacer = view::row(Key::named("barita-rules-never-spacer")).grow();
     spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut row = view::row(never_key())
         .width(width)
-        .height(LABEL_HEIGHT)
+        .height(cx.theme.metrics.control)
         .radius(cx.theme.radius_md)
         .plate(Plate::Row)
         .interactive()
@@ -926,11 +885,11 @@ fn never_header(open: bool, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
             .tint(Role::TextFaint),
         );
     row.style.align_items = AlignItems::CENTER;
-    row.style.padding.right = LengthPercentage::length(spacing::MD);
-    (row, LABEL_HEIGHT)
+    row.style.padding.right = LengthPercentage::length(cx.theme.spacing.md);
+    row
 }
 
-fn never_card(width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+fn never_card(width: f32, cx: &ViewCx<'_>) -> View {
     let rows = [
         (words::NEVER_SERVICES, words::NEVER_SERVICES_SUB),
         (words::NEVER_ANY, words::NEVER_ANY_SUB),
@@ -947,7 +906,7 @@ fn never_card(width: f32, cx: &ViewCx<'_>) -> (View, f32) {
                 sub,
                 button: None,
             },
-            width - 2.0 * spacing::CARD_INSET,
+            width - 2.0 * cx.theme.metrics.plate_padding,
             cx,
         )
     })

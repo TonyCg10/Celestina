@@ -98,15 +98,15 @@ fn collect_texts(view: &mut View, out: &mut Vec<FoundText>) {
         text,
         style,
         max_width,
+        ..
     } = &view.kind
     {
         let probe = Key::indexed("cut-check", out.len() as u64);
         out.push((probe, view.key, text.clone(), *style, *max_width));
         view.key = probe;
     }
-    for child in &mut view.children {
-        collect_texts(child, out);
-    }
+    let children = view.children.iter_mut();
+    children.for_each(|child| collect_texts(child, out));
 }
 
 #[cfg(test)]

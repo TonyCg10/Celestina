@@ -111,8 +111,8 @@ impl Ui {
 }
 
 fn swatch(colour: &str) -> Option<Rgba> {
-    let Color(r, g, b, a) = Color::hex(colour).ok()?;
-    Some(Rgba { r, g, b, a })
+    let Color(r, g, b, a) = Color::hex(colour).ok()?; // style: allow colour from data
+    Some(Rgba { r, g, b, a }) // style: allow colour from data
 }
 
 fn row(entry: &ProfileEntry) -> MenuItem {

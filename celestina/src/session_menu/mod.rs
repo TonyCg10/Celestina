@@ -21,9 +21,12 @@ mod view;
 
 use std::time::Instant;
 
+use celestina_app::{ControlSurface, SurfaceLook};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_shell::{session::PowerAction, updates::Snapshot};
-use celestina_ui::{fit_end, fit_middle, Interaction, Key, Scroll, Tree, UiEvent, AMBIENT_FRAME};
+use celestina_ui::{
+    fit_end, fit_middle, Highlight, Interaction, Key, Scroll, Tree, UiEvent, AMBIENT_FRAME,
+};
 use celestina_wayland::InputEvent;
 
 pub use view::{
@@ -32,19 +35,19 @@ pub use view::{
     retry_key, row_kind, spinner_key, terminal_key, updates_row_extra, updates_row_key,
     updates_size, view, Filter, RowKind, LIST_CAP,
 };
-use view::{step_size_of, view_with, Cut, Cuts, UpdatesCx};
+use view::{step_size_of, view_over, Cut, Cuts, UpdatesCx};
 
 use crate::{
     command::Verb,
     copy,
-    island::{menu::menu_events, view::text_style},
+    island::{menu::menu_events, text_scale_of, view::text_style},
     launcher::lookup::turned,
 };
 
 /// The menu's width, logical px.
-pub const MENU_W: f32 = 240.0;
+pub const MENU_W: f32 = crate::widths::MENU_SHORT;
 /// The updates step's width, logical px.
-pub const UPDATES_W: f32 = 420.0;
+pub const UPDATES_W: f32 = crate::widths::SHEET_WIDE;
 
 /// Seconds since the Unix epoch; zero before it.
 pub(crate) fn unix_now() -> u64 {
@@ -222,6 +225,12 @@ pub struct SessionCore {
     angle: f32,
     /// The rows' texts cut to their column.
     cuts: Cuts,
+    /// The controls of the step (the back button), built over `tree`.
+    controls: ControlSurface,
+    /// A control moved at the last tick: the view is built once more.
+    settling: bool,
+    /// The highlight the view was last built over.
+    lit: Highlight,
 }
 
 impl std::fmt::Debug for SessionCore {
@@ -251,6 +260,9 @@ impl SessionCore {
             spinning_since: None,
             angle: 0.0,
             cuts: Cuts::default(),
+            controls: ControlSurface::new(),
+            settling: false,
+            lit: Highlight::default(),
         };
         core.apply(now);
         core
@@ -284,8 +296,8 @@ impl SessionCore {
         }
     }
 
-    /// The view of the mode in the state the core holds.
-    fn build(&self) -> celestina_ui::View {
+    /// The view of the mode in the state the core holds, at `now`.
+    fn build(&self, now: Instant) -> celestina_ui::View {
         let cx = UpdatesCx {
             snapshot: &self.updates,
             now_unix: self.now_unix,
@@ -295,7 +307,15 @@ impl SessionCore {
             angle: self.angle,
             cuts: Some(&self.cuts),
         };
-        view_with(&self.theme, self.mode, self.question_h, &cx)
+        let look = SurfaceLook {
+            theme: &self.theme,
+            size: self.size(),
+            text_scale: text_scale_of(&self.theme),
+            reduced_motion: self.reduced,
+        };
+        self.controls.build(&look, &self.tree, now, |controls| {
+            view_over(controls, self.mode, self.question_h, &cx)
+        })
     }
 
     /// Builds the view of the mode and gives it to the tree.
@@ -307,8 +327,9 @@ impl SessionCore {
         );
         self.scroll
             .set_extent(rows as f32 * self.theme.row_height, window);
-        let v = self.build();
+        let v = self.build(now);
         self.tree.apply(v, now);
+        self.lit = self.tree.highlight();
     }
 
     fn show(&mut self, mode: Mode, now: Instant, fit: &mut Fit<'_>) {
@@ -382,10 +403,14 @@ impl SessionCore {
         turned(now.saturating_duration_since(since))
     }
 
-    /// Moves the spinner to `now`; whether the view was built again.
+    /// Moves the spinner and the step's controls to `now`; whether the view
+    /// was built again.
     pub fn tick(&mut self, now: Instant) -> bool {
+        let moving = self.controls.is_animating(now);
+        let lit = moving || self.settling || self.tree.highlight() != self.lit;
+        self.settling = moving;
         let angle = self.angle_at(now);
-        if angle == self.angle {
+        if angle == self.angle && !lit {
             return false;
         }
         self.angle = angle;
@@ -707,7 +732,7 @@ impl SessionCore {
     /// Whether the body's own animations (hover, focus) still run.
     #[must_use]
     pub fn is_animating(&self, now: Instant) -> bool {
-        self.tree.is_animating(now)
+        self.tree.is_animating(now) || self.controls.is_animating(now)
     }
 
     /// The rect of the body's node `key` (tests).
@@ -734,7 +759,7 @@ mod tests {
     use celestina_ui::{ViewKind, BTN_LEFT};
     use celestina_wayland::Modifiers;
 
-    use super::*;
+    use super::{view::view_with, *};
     use crate::island::view::text_style;
     use crate::launcher::lookup::TURN;
 
@@ -1046,6 +1071,92 @@ mod tests {
         v.children.iter().find_map(|c| find(c, key))
     }
 
+    /// The corner radius of the box keyed `key`.
+    fn radius_of(v: &celestina_ui::View, key: Key) -> f32 {
+        let ViewKind::Box { radius, .. } = &find(v, key).expect("a node").kind else {
+            panic!("a box");
+        };
+        *radius
+    }
+
+    #[test]
+    fn menus_follow_roundness() {
+        use celestina_tokens::{Density, Roundness};
+
+        use crate::{
+            island::menu,
+            tray::menu::{entry_key, shell_row, ShellEntry},
+        };
+
+        for roundness in Roundness::ALL {
+            let mut theme = Theme::dark();
+            theme.metrics = celestina_tokens::Metrics::of(Density::Normal, roundness);
+            let row = theme.metrics.radius.row;
+            let list = view_with(
+                &theme,
+                Mode::List,
+                0.0,
+                &UpdatesCx {
+                    snapshot: &waiting(1, 0),
+                    ..UpdatesCx::none()
+                },
+            );
+            for action in SessionAction::ROWS {
+                assert_eq!(radius_of(&list, action.key()), row, "{roundness:?}");
+            }
+            assert_eq!(radius_of(&list, updates_row_key()), row);
+            let card = view(&theme, Mode::Confirm(SessionAction::Reboot), 16.0);
+            assert_eq!(radius_of(&card, confirm_key()), row);
+            assert_eq!(
+                radius_of(&shell_row(&theme, 0, ShellEntry::Hide), entry_key(0)),
+                row
+            );
+            let look = SurfaceLook {
+                theme: &theme,
+                size: menu::menu_size(&theme),
+                text_scale: 1.0,
+                reduced_motion: true,
+            };
+            let tree = Tree::new(true, &theme);
+            let overflow = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+                menu::view(&theme, menu::MenuState::default(), cx)
+            });
+            for key in [menu::reopen_key(), menu::dnd_key(), menu::quit_key()] {
+                assert_eq!(radius_of(&overflow, key), row);
+            }
+        }
+    }
+
+    #[test]
+    fn danger_only_on_the_glyph() {
+        fn roles(v: &celestina_ui::View, out: &mut Vec<Role>) {
+            match &v.kind {
+                ViewKind::Icon { tint, .. } => out.extend(*tint),
+                ViewKind::Text { style, .. } => out.push(style.role),
+                _ => {}
+            }
+            v.children.iter().for_each(|child| roles(child, out));
+        }
+        let of = |glyph_only: bool, action: SessionAction| {
+            let mut theme = Theme::dark();
+            theme.material.danger_glyph_only = glyph_only;
+            let list = view(&theme, Mode::List, 0.0);
+            let mut out = Vec::new();
+            roles(find(&list, action.key()).expect("a row"), &mut out);
+            out
+        };
+        for action in SessionAction::ROWS {
+            let (on, off) = (of(true, action), of(false, action));
+            if action.needs_confirm() {
+                assert_eq!(on, [Role::Danger, Role::TextHi], "{action:?}");
+                assert_eq!(off, [Role::Danger, Role::Danger], "{action:?}");
+            } else {
+                assert_eq!(on, [Role::TextHi, Role::TextHi], "{action:?}");
+                assert_eq!(off, on, "{action:?}");
+            }
+        }
+    }
+
     #[test]
     fn the_confirm_card_uses_the_danger_roles() {
         let theme = Theme::dark();
@@ -1058,7 +1169,7 @@ mod tests {
                 stroke: Some(Role::DangerBorder),
                 stroke_width: 1.0,
                 haze: false,
-                radius: theme.radius_button
+                radius: theme.metrics.radius.row
             }
         );
         let ask = find(card, ask_key()).expect("the question");
@@ -1729,7 +1840,7 @@ mod tests {
     /// Whether the view the core shows has a node `key` (a node that left
     /// stays in the tree while it fades).
     fn has(c: &SessionCore, key: Key) -> bool {
-        find(&c.build(), key).is_some()
+        find(&c.build(Instant::now()), key).is_some()
     }
 
     fn fill_of(v: &celestina_ui::View, key: Key) -> Option<Role> {
@@ -1796,7 +1907,7 @@ mod tests {
         let v = view_with_state(&snapshot, Filter::Flatpak, false, None);
         assert_eq!(
             fill_of(&v, chip_key(Filter::Flatpak)),
-            Some(Role::SurfaceSelected)
+            Some(Role::SelectedWash)
         );
         let ViewKind::Box { stroke, .. } = &find(&v, chip_key(Filter::Flatpak)).expect("chip").kind
         else {

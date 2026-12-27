@@ -2,7 +2,8 @@
 # written in Rust on `celestina-app`. This package is its own workspace root
 # with its own lockfile.
 [workspace]
-members = ["."]
+members = [".", "run"]
+default-members = [".", "run"]
 resolver = "2"
 
 [workspace.package]
@@ -49,8 +50,8 @@ celestina-app = { path = "../celestina/crates/celestina-app", default-features =
 # `GridLayout` (the library's cells) and `corner_inset` (the bar's right end);
 # `celestina-app` already builds this crate, so nothing new joins the graph.
 celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
-# The control centre runs on an overlay layer over the paused game.
-celestina-app-overlay = { path = "../celestina/crates/celestina-app-overlay" }
+# The shared page frame, dialogs, states and selection marks.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 # Pirita's domain: programs, prefixes, runners and launch plans.
 pirita-core = { path = "../celestina-rs/crates/pirita-core" }
 # Pirita's host IO: children, copies, downloads, Wine, winetricks, the sandbox.
@@ -65,14 +66,13 @@ celestina-ui = { path = "../celestina/crates/celestina-ui" }
 celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # XDG folders, atomic replace and the cancellation token the copies share;
 # `activation` is the suite's single-instance name (`celestina-app` already
 # builds it, so nothing new joins the graph).
 celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
-# Melibea's protocol and its socket guard: the watcher subscribes to the
-# suspended list and asks to suspend or resume the game.
-melibea-client = { path = "../celestina-rs/crates/melibea-client" }
+# The watcher, control centre and pad glyphs (`pirita-run`, pirita/run).
+pirita-run = { path = "run" }
 
 [dev-dependencies]
 # The tests' shared measure and lookups (`controls::testing`); on for tests

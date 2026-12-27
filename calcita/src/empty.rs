@@ -14,8 +14,8 @@ use celestina_app::{
     scroll_area, ScrollState, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, spacing, type_scale};
-use celestina_ui::{fit_end, fit_middle, view, Key, View};
+use celestina_tokens::generated::control;
+use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, LengthPercentageAuto};
 
 use crate::{
@@ -25,16 +25,11 @@ use crate::{
 
 /// The glyph of a recent row. Token candidate.
 const ROW_ICON: f32 = 16.0;
-/// A view has no text measure: a glyph is estimated this wide, in ems.
-const GLYPH_EM: f32 = 0.6;
-/// The name keeps at most this share of a row's text room.
+/// A long name takes at most this share of its row; the folder has the rest.
 const NAME_SHARE: f32 = 0.6;
 /// What the page takes around the list (bar, title, lead, verb, label,
 /// gaps), estimated: a low window shows fewer rows.
 const AROUND_LIST: f32 = 300.0;
-const NAME_GLYPH: f32 = GLYPH_EM * type_scale::BODY;
-const FOLDER_GLYPH: f32 = GLYPH_EM * type_scale::CAPTION;
-const ROW_AROUND: f32 = 2.0 * (spacing::CARD_INSET + spacing::SM + spacing::MD) + ROW_ICON;
 
 pub fn bar_key() -> Key {
     Key::named("calcita-empty-bar")
@@ -75,15 +70,15 @@ pub fn bar(cx: &ViewCx<'_>) -> View {
     let name = text(
         "calcita-empty-name",
         copy::APP_NAME,
-        type_scale::BODY,
+        cx.theme.type_scale.body,
         Weight::Semibold,
         Role::TextHi,
     )
     .grow();
     let mut bar = view::row(bar_key())
-        .height(spacing::TOP_BAR_HEIGHT)
-        .padding_xy(spacing::LG, 0.0)
-        .gap(spacing::SM)
+        .height(cx.theme.metrics.title_band)
+        .padding_xy(cx.theme.spacing.lg, 0.0)
+        .gap(cx.theme.spacing.sm)
         .child(name)
         .child(icon_button(
             open_key(),
@@ -93,9 +88,12 @@ pub fn bar(cx: &ViewCx<'_>) -> View {
             cx,
         ));
     bar.style.align_items = AlignItems::CENTER;
-    bar.style.padding.right = taffy::LengthPercentage::length(
-        celestina_app_kit::size::corner_inset(cx.theme.material.radius_window),
-    );
+    bar.style.flex_shrink = 0.0;
+    let end = celestina_app_kit::size::corner_inset(cx.theme.metrics.radius.window);
+    bar.style.padding.right = taffy::LengthPercentage::length(end);
+    // The name stays outside the corner's arc too; a bare text clears it one
+    // px nearer the edge than a button.
+    bar.style.padding.left = taffy::LengthPercentage::length(cx.theme.spacing.lg.max(end - 1.0));
     bar
 }
 
@@ -109,49 +107,32 @@ fn parts(path: &Path) -> (String, String) {
     (name, folder)
 }
 
-fn estimate(text: &str, glyph: f32) -> f32 {
-    text.chars().count() as f32 * glyph
-}
-
-/// The name cut from its end and the folder from its middle to fit `room`.
-fn fitted(name: &str, folder: &str, room: f32) -> (String, String) {
-    let name_room = (room - estimate(folder, FOLDER_GLYPH)).max(room * NAME_SHARE);
-    let name = fit_end(name, name_room, |n| estimate(n, NAME_GLYPH));
-    let left = (room - estimate(&name, NAME_GLYPH)).max(0.0);
-    let folder = fit_middle(folder, left, |f| estimate(f, FOLDER_GLYPH));
-    (name, folder)
-}
-
-fn recent_row(cx: &ViewCx<'_>, at: usize, path: &Path, room: f32) -> View {
+fn recent_row(cx: &ViewCx<'_>, at: usize, path: &Path) -> View {
     let (name, folder) = parts(path);
-    let (name, folder) = fitted(&name, &folder, room);
+    let scale = cx.theme.type_scale;
     let mut folder = view::text(
         Key::named("folder"),
         &folder,
         TextStyle {
-            size: type_scale::CAPTION,
+            size: scale.caption,
             weight: Weight::Mono,
             tabular: false,
             role: Role::TextFaint,
         },
     )
-    .grow();
-    folder.style.min_size.width = LengthPercentageAuto::length(0.0);
+    .elide_middle()
+    .grow()
+    .min_width(0.0);
+    folder.style.flex_basis = taffy::Dimension::length(0.0);
+    let mut name = text("name", &name, scale.body, Weight::Regular, Role::TextHi).elide();
+    name.style.flex_shrink = 0.0;
+    name.style.max_size.width = LengthPercentageAuto::percent(NAME_SHARE);
     let children = vec![
         view::icon(Key::named("icon"), "file-text", ROW_ICON).tint(Role::TextLo),
-        text(
-            "name",
-            &name,
-            type_scale::BODY,
-            Weight::Regular,
-            Role::TextHi,
-        ),
+        name,
         folder,
     ];
-    // The cut is an estimate; the clip keeps a wider face inside.
-    let mut recent = row(recent_key(at), children, RowState::Control, cx)
-        .clip()
-        .grow();
+    let mut recent = row(recent_key(at), children, RowState::Control, cx).grow();
     recent.style.align_items = AlignItems::CENTER;
     // The right button opens the row's menu (as Menu and Shift+F10 do).
     let spec = PointerSpec {
@@ -162,18 +143,18 @@ fn recent_row(cx: &ViewCx<'_>, at: usize, path: &Path, room: f32) -> View {
 }
 
 /// The recents card is as wide as the welcome block, and never wider than the page.
-fn card_width(window_width: f32) -> f32 {
+fn card_width(window_width: f32, inset: f32) -> f32 {
     let block = if window_width >= control::WELCOME_WIDE_FROM {
         control::WELCOME_WIDTH_WIDE
     } else {
         control::WELCOME_WIDTH
     };
-    block.min((window_width - 2.0 * spacing::LG).max(0.0))
+    block.min((window_width - 2.0 * inset).max(0.0))
 }
 
 /// The page: the welcome block and, when there are any, the recents below it.
 pub fn page(cx: &ViewCx<'_>, recents: &[Recent], scroll: &ScrollState) -> View {
-    let width = card_width(cx.size.0);
+    let width = card_width(cx.size.0, cx.theme.spacing.lg);
     let open = button_with_icon(
         page_open_key(),
         "folder-open",
@@ -182,25 +163,27 @@ pub fn page(cx: &ViewCx<'_>, recents: &[Recent], scroll: &ScrollState) -> View {
         true,
         cx,
     );
+    let room = cx.size.1 * (1.0 - control::WELCOME_TOP_RATIO) - AROUND_LIST;
+    // Without room for one row under the welcome block, the whole page
+    // scrolls, and the list shows every row inside it.
+    let low = !recents.is_empty() && room < cx.theme.metrics.window_row;
     let below = (!recents.is_empty()).then(|| {
-        let room = (width - ROW_AROUND).max(0.0);
+        let row_height = cx.theme.metrics.window_row;
         let rows: Vec<View> = recents
             .iter()
             .enumerate()
-            .map(|(at, recent)| recent_row(cx, at, &recent.path, room))
+            .map(|(at, recent)| recent_row(cx, at, &recent.path))
             .collect();
-        let shown = (rows.len() as f32 * spacing::ROW_HEIGHT)
-            .min(cx.size.1 * (1.0 - control::WELCOME_TOP_RATIO) - AROUND_LIST)
-            .max(spacing::ROW_HEIGHT);
-        let list = scroll_area(
-            list_key(),
-            scroll,
-            shown,
-            view::col(Key::named("calcita-recents-rows")).children(rows),
-        );
+        let shown = (rows.len() as f32 * row_height).min(room).max(row_height);
+        let rows = view::col(Key::named("calcita-recents-rows")).children(rows);
+        let list = if low {
+            rows
+        } else {
+            scroll_area(list_key(), scroll, shown, rows)
+        };
         view::col(Key::named("calcita-recents"))
             .width(width)
-            .gap(spacing::XS)
+            .gap(cx.theme.spacing.xs)
             .child(section_label(
                 Key::named("calcita-recents-label"),
                 copy::RECENTS,
@@ -208,8 +191,7 @@ pub fn page(cx: &ViewCx<'_>, recents: &[Recent], scroll: &ScrollState) -> View {
             ))
             .child(card(Key::named("calcita-recents-card"), vec![list], cx))
     });
-    // The page is the drop target: the welcome page is placed inside it.
-    view::col(page_key()).grow().child(welcome(
+    let mut content = welcome(
         cx.theme,
         "calcita",
         cx.size,
@@ -217,5 +199,11 @@ pub fn page(cx: &ViewCx<'_>, recents: &[Recent], scroll: &ScrollState) -> View {
         copy::EMPTY_LEAD,
         vec![open],
         below,
-    ))
+    );
+    if low {
+        let height = (cx.size.1 - cx.theme.metrics.title_band).max(0.0);
+        content = scroll_area(list_key(), scroll, height, content);
+    }
+    // The page is the drop target: the welcome page is placed inside it.
+    view::col(page_key()).grow().child(content)
 }

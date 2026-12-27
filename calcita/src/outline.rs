@@ -8,8 +8,8 @@ use celestina_app::{
     list::{list, ListOutcome, ListState, Rows},
     TickCx, ViewCx,
 };
+use celestina_app_kit::selection::mark;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{spacing, type_scale};
 use celestina_ui::{view, Key, KeyMods, ListKey, View};
 
 use crate::{
@@ -55,6 +55,11 @@ pub fn list_key() -> Key {
 
 pub fn row_key(index: usize) -> Key {
     Key::indexed("calcita-outline-row", index as u64)
+}
+
+/// The wash's leading bar on the current page's row.
+pub fn current_mark_key() -> Key {
+    Key::named("calcita-outline-current")
 }
 
 pub fn empty_key() -> Key {
@@ -131,14 +136,15 @@ fn count(doc: &DocState) -> usize {
 }
 
 fn viewport(doc: &DocState) -> f32 {
-    (doc.viewport().1 - 2.0 * spacing::SM - 2.0 * spacing::CARD_INSET).max(0.0)
+    let metrics = doc.metrics.get();
+    (doc.viewport().1 - 2.0 * metrics.spacing.sm - 2.0 * metrics.plate_padding).max(0.0)
 }
 
 /// A list key on the focused list: the cursor moves.
 pub fn key(doc: &mut DocState, key: ListKey, mods: KeyMods) -> bool {
     let rows = Rows::Uniform {
         count: count(doc),
-        height: spacing::ROW_HEIGHT,
+        height: doc.metrics.get().window_row,
     };
     let height = viewport(doc);
     doc.outline.list.key(key, mods, rows, height) == ListOutcome::Moved
@@ -159,19 +165,20 @@ pub fn follow(doc: &mut DocState, cx: &mut TickCx<'_>) {
     if row != doc.outline.shown_row {
         doc.outline.shown_row = row;
         if let Some(row) = row {
-            let top = row as f32 * spacing::ROW_HEIGHT;
+            let height = doc.metrics.get().window_row;
+            let top = row as f32 * height;
             doc.outline
                 .list
                 .scroll_mut()
-                .scroll_to_show(top, top + spacing::ROW_HEIGHT);
+                .scroll_to_show(top, top + height);
         }
         cx.redraw();
     }
 }
 
-fn title_style(role: Role) -> TextStyle {
+fn title_style(size: f32, role: Role) -> TextStyle {
     TextStyle {
-        size: type_scale::BODY,
+        size,
         weight: Weight::Regular,
         tabular: false,
         role,
@@ -181,6 +188,9 @@ fn title_style(role: Role) -> TextStyle {
 /// The card on the left of the pages: the list, or the empty text.
 pub fn card_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
     let height = viewport(doc);
+    let metrics = cx.theme.metrics;
+    let row_height = metrics.window_row;
+    let body = cx.theme.type_scale.body;
     let current = current_row(doc);
     let items = doc.outline.items.as_deref().unwrap_or_default();
     let content = if items.is_empty() {
@@ -189,11 +199,11 @@ pub fn card_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
         } else {
             ""
         };
-        view::text(empty_key(), text, title_style(Role::TextLo))
+        view::text(empty_key(), text, title_style(body, Role::TextLo))
     } else {
         let rows = Rows::Uniform {
             count: items.len(),
-            height: spacing::ROW_HEIGHT,
+            height: row_height,
         };
         list(list_key(), &doc.outline.list, rows, height, |i| {
             let item = &items[i];
@@ -202,12 +212,17 @@ pub fn card_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
             let title = view::text(
                 Key::indexed("calcita-outline-title", i as u64),
                 &item.title,
-                title_style(if item.page.is_some() {
-                    Role::TextHi
-                } else {
-                    Role::TextLo
-                }),
+                title_style(
+                    body,
+                    if item.page.is_some() {
+                        Role::TextHi
+                    } else {
+                        Role::TextLo
+                    },
+                ),
             )
+            .elide()
+            .min_width(0.0)
             .grow();
             let mut line = row(
                 row_key(i),
@@ -219,15 +234,20 @@ pub fn card_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
                 },
                 cx,
             )
-            .height(spacing::ROW_HEIGHT);
+            .height(row_height);
             if current == Some(i) {
-                line = line.fill(Role::SurfaceSelected);
+                let mut mark = mark(current_mark_key(), metrics.radius.md)
+                    .absolute(0.0, 0.0)
+                    .height(row_height);
+                mark.style.size.width = taffy::Dimension::percent(1.0);
+                line.style.position = taffy::Position::Relative;
+                line = line.fill(Role::SelectedWash).child(mark);
             }
             line
         })
     };
-    card(card_key(), vec![content], cx)
+    canvas::opaque(card(card_key(), vec![content], cx))
         .width(OUTLINE_CARD)
-        .height(height + 2.0 * spacing::CARD_INSET)
-        .absolute(spacing::LG, spacing::SM)
+        .height(height + 2.0 * metrics.plate_padding)
+        .absolute(metrics.spacing.lg, metrics.spacing.sm)
 }

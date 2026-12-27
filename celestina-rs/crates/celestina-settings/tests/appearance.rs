@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use celestina_settings::{
-    load, load_stored, load_stored_strict, path, save, Appearance, SettingsError, TextScale,
+    load, load_stored, load_stored_strict, path, save, Appearance, Density, Roundness,
+    SettingsError, TextScale,
 };
 
 static ENVIRONMENT: Mutex<()> = Mutex::new(());
@@ -65,6 +66,7 @@ fn a_missing_file_answers_the_defaults() {
         Appearance {
             reduced_motion: false,
             text_scale: TextScale::Normal,
+            ..Appearance::default()
         }
     );
 }
@@ -76,14 +78,17 @@ fn both_keys_round_trip() {
         Appearance {
             reduced_motion: true,
             text_scale: TextScale::Larger,
+            ..Appearance::default()
         },
         Appearance {
             reduced_motion: false,
             text_scale: TextScale::Compact,
+            ..Appearance::default()
         },
         Appearance {
             reduced_motion: true,
             text_scale: TextScale::Large,
+            ..Appearance::default()
         },
     ] {
         save(&value).expect("saved");
@@ -91,7 +96,7 @@ fn both_keys_round_trip() {
     }
     assert_eq!(
         read(&home.file()),
-        "reduced_motion = true\ntext_scale = \"large\"\n"
+        "reduced_motion = true\ntext_scale = \"large\"\ndensity = \"normal\"\nroundness = \"current\"\n"
     );
 }
 
@@ -102,11 +107,12 @@ fn an_unknown_key_and_a_comment_survive_a_save() {
     save(&Appearance {
         reduced_motion: true,
         text_scale: TextScale::Large,
+        ..Appearance::default()
     })
     .expect("saved");
     assert_eq!(
         read(&home.file()),
-        "# chosen in Cuprita\naccent = \"teal\"\ntext_scale = \"large\"\nreduced_motion = true\n"
+        "# chosen in Cuprita\naccent = \"teal\"\ntext_scale = \"large\"\nreduced_motion = true\ndensity = \"normal\"\nroundness = \"current\"\n"
     );
 }
 
@@ -130,6 +136,7 @@ fn the_environment_forces_reduced_motion() {
         Appearance {
             reduced_motion: true,
             text_scale: TextScale::Larger,
+            ..Appearance::default()
         }
     );
 }
@@ -144,6 +151,7 @@ fn the_stored_values_ignore_the_environment() {
         Appearance {
             reduced_motion: false,
             text_scale: TextScale::Large,
+            ..Appearance::default()
         }
     );
     assert!(load().reduced_motion);
@@ -159,7 +167,7 @@ fn a_read_modify_save_under_the_override_keeps_the_stored_motion() {
     save(&value).expect("saved");
     assert_eq!(
         read(&home.file()),
-        "reduced_motion = false\ntext_scale = \"larger\"\n"
+        "reduced_motion = false\ntext_scale = \"larger\"\ndensity = \"normal\"\nroundness = \"current\"\n"
     );
 }
 
@@ -187,7 +195,7 @@ fn an_old_wallpaper_tint_key_is_ignored_and_survives_a_save() {
     save(&Appearance::default()).expect("saved");
     assert_eq!(
         read(&home.file()),
-        "wallpaper_tint = false\nreduced_motion = false\ntext_scale = \"normal\"\n"
+        "wallpaper_tint = false\nreduced_motion = false\ntext_scale = \"normal\"\ndensity = \"normal\"\nroundness = \"current\"\n"
     );
 }
 
@@ -202,6 +210,7 @@ fn the_strict_load_reads_a_good_or_missing_file_and_names_a_damaged_one() {
         Some(Appearance {
             reduced_motion: true,
             text_scale: TextScale::Large,
+            ..Appearance::default()
         })
     );
     // Damaged: an error that says where, where `load_stored` says nothing.
@@ -222,4 +231,34 @@ fn the_strict_load_reads_a_good_or_missing_file_and_names_a_damaged_one() {
         load_stored_strict(),
         Err(SettingsError::NotText { .. })
     ));
+}
+
+#[test]
+fn density_and_roundness_round_trip() {
+    let home = Home::new("shape");
+    for density in Density::ALL {
+        for roundness in Roundness::ALL {
+            let value = Appearance {
+                density,
+                roundness,
+                ..Appearance::default()
+            };
+            save(&value).expect("saved");
+            assert_eq!(load(), value);
+        }
+    }
+    assert!(read(&home.file()).contains("density = \"roomy\"\nroundness = \"current\"\n"));
+}
+
+#[test]
+fn an_unknown_density_keeps_the_text_scale() {
+    let home = Home::new("unknown-density");
+    home.write("text_scale = \"large\"\ndensity = \"airy\"\nroundness = 3\n");
+    assert_eq!(
+        load_stored_strict().expect("readable"),
+        Appearance {
+            text_scale: TextScale::Large,
+            ..Appearance::default()
+        }
+    );
 }

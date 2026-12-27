@@ -246,7 +246,7 @@ pub const MENU_CHANGE_ICON: &str = "Cambiar icono…";
 pub const MENU_ICON_COLOR: &str = "Color del icono";
 pub const MENU_PROPERTIES: &str = "Propiedades";
 pub const MENU_RESTORE: &str = "Restaurar";
-pub const MENU_PURGE: &str = "Eliminar permanentemente…";
+pub const MENU_PURGE: &str = "Borrar permanentemente…";
 pub const MENU_NEW_FOLDER: &str = "Nueva carpeta";
 pub const MENU_NEW_FILE: &str = "Nuevo archivo";
 pub const MENU_PASTE: &str = "Pegar";
@@ -404,8 +404,8 @@ pub fn conflict_all(n: usize) -> String {
     format!("Aplicar a los {n} conflictos")
 }
 
-pub const PURGE_TITLE: &str = "¿Eliminar para siempre?";
-pub const PURGE_VERB: &str = "Eliminar";
+pub const PURGE_TITLE: &str = "¿Borrar para siempre?";
+pub const PURGE_VERB: &str = "Borrar";
 
 pub fn purge_body(names: &[String]) -> String {
     match names {
@@ -519,7 +519,7 @@ pub const JOB_COPY: &str = "Copiando…";
 pub const JOB_MOVE: &str = "Moviendo…";
 pub const JOB_TRASH: &str = "Enviando a la papelera…";
 pub const JOB_RESTORE: &str = "Restaurando…";
-pub const JOB_PURGE: &str = "Eliminando…";
+pub const JOB_PURGE: &str = "Borrando…";
 pub const UNDO_RENAME: &str = "Deshacer renombrar";
 pub const UNDO_MOVE: &str = "Deshacer mover";
 pub const UNDO_TRASH: &str = "Deshacer enviar a la papelera";

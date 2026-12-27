@@ -5,9 +5,10 @@
 //! but records the monitor niri has focused without the portal's output
 //! dialog (`RecordFocused()`, SEL-4-A); `--stop` only stops
 //! (`StopRecording()`, or the stop file when no instance answers);
-//! `--pick-output` is the portal's output chooser, answered before any window,
-//! bus or settings work (`picker.rs`). Anything else on the line is
-//! ignored: a path handed to Selenita never triggers anything.
+//! `--pick-output` is the portal's output chooser: a focused recording's
+//! request answers it at once (`picker.rs`), else the binary's chooser window
+//! asks. Anything else on the line is ignored: a path handed to Selenita never
+//! triggers anything.
 
 use std::ffi::OsString;
 use std::fmt;

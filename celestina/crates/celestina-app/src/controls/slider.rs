@@ -1,6 +1,6 @@
 //! The slider (identity direction §5.5, the preview's `.sx`): the fill is
 //! the handle. A capsule 28 px tall that grows to 34 under the pointer or
-//! while dragged, filled in the accent from its left end up to the level,
+//! while dragged, filled in the accent (white 30 % while muted) up to the level,
 //! with a knob at the fill's right end that shows with the pointer, an
 //! optional mark, and an optional glyph inside the left end of the fill that
 //! can be the mute toggle.
@@ -95,7 +95,7 @@ pub struct SliderSpec {
     pub mark: Option<u8>,
     /// The glyph inside the left end of the fill.
     pub glyph: Option<SliderGlyph>,
-    /// `Some` makes the glyph the mute toggle; `Some(true)` turns the fill grey.
+    /// `Some` makes the glyph the mute toggle; `Some(true)` dims the fill.
     pub muted: Option<bool>,
 }
 
@@ -171,10 +171,10 @@ pub fn slider(key: Key, spec: &SliderSpec, enabled: bool, cx: &ViewCx<'_>) -> Vi
     } else {
         f32::from(spec.level.min(spec.max)) / f32::from(spec.max)
     };
-    let fill_role = if spec.muted == Some(true) {
-        Role::TextLo
+    let (fill_role, knob_role) = if spec.muted == Some(true) {
+        (Role::SliderFillMuted, Role::TextHi)
     } else {
-        Role::Accent
+        (Role::Accent, Role::SliderKnob)
     };
     let side = height * mix(KNOB_REST_SCALE, 1.0, grown);
     let inside = (height - side) / 2.0;
@@ -190,7 +190,7 @@ pub fn slider(key: Key, spec: &SliderSpec, enabled: bool, cx: &ViewCx<'_>) -> Vi
                 },
                 radius: side / 2.0,
             },
-            ink: Ink::of(Role::TextHi).alpha(shown),
+            ink: Ink::of(knob_role).alpha(shown),
         }],
     )
     .size(height, height)
@@ -294,13 +294,14 @@ pub fn slider(key: Key, spec: &SliderSpec, enabled: bool, cx: &ViewCx<'_>) -> Vi
     node
 }
 
-/// The strokes of the glyph keyed `key`, muted or not, in the accent's ink:
+/// The strokes of the glyph keyed `key`, in the accent's ink, or in the text's
+/// on the muted fill:
 /// the body first, then the parts that move.
 fn glyph_parts(key: Key, kind: SliderGlyph, muted: bool, cx: &ViewCx<'_>) -> Vec<DrawPart> {
     let inset = (GLYPH_BOX - GLYPH_SIZE) / 2.0;
     let placing = Placing::fitted(GLYPH_SIZE, (inset, inset));
     let width = glyph::STROKE * placing.scale;
-    let ink = Ink::of(Role::AccentInk);
+    let ink = Ink::of(if muted { Role::TextHi } else { Role::AccentInk });
     let line = |path, ink| DrawPart {
         shape: DrawShape::Line { path, width },
         ink,

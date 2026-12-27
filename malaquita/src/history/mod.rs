@@ -4,23 +4,25 @@
 use std::{collections::HashSet, time::Duration};
 
 use celestina_app::{AppCx, TickCx, UiEvent, View, ViewCx};
+use celestina_app_pieces::{row, Cut, Lead, RowSpec};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
-use celestina_ui::{view, Key, Plate};
+use celestina_tokens::generated::icon;
+use celestina_ui::{view, Align, Key};
 use malaquita_core::history::{
     parse_flatpak_history, read, Action, FlatpakChange, Kind, Transaction,
 };
-use taffy::AlignItems;
 
 use crate::{
     copy, exec,
     section::{Load, SectionMessage, SectionView},
     source::Env,
-    widgets::{blank, id_of, style, Scroller, Stack, ROW_HEIGHT, TALL_ROW},
+    widgets::{blank, column, id_of, plate, style, Scroller},
 };
 
 const PACMAN_LOG: &str = "/var/log/pacman.log";
 const LOG_TAIL: u64 = 8 * 1024 * 1024;
+/// The column of a line's verb.
+const WORD_WIDTH: f32 = 96.0;
 const LIMIT: usize = 500;
 /// Package lines an opened row shows.
 const OPEN_LINES: usize = 14;
@@ -210,29 +212,37 @@ impl SectionView for History {
         let Some(entries) = self.load.ready() else {
             return blank(
                 "malaquita-history-loading",
-                "loader-circle",
+                "clock-arrow-up",
+                true,
                 copy::history::LOADING_TITLE,
                 copy::history::LOADING_TEXT,
-                Vec::new(),
-                area,
-                theme,
+                None,
+                cx,
             );
         };
         if entries.is_empty() {
             return blank(
                 "malaquita-history-empty",
                 "clock-arrow-up",
+                false,
                 copy::history::EMPTY_TITLE,
                 copy::history::EMPTY_TEXT,
-                Vec::new(),
-                area,
-                theme,
+                None,
+                cx,
             );
         }
         let width = area.0;
-        let inner = width - 2.0 * spacing::CARD_INSET;
+        let inner = width - 2.0 * theme.metrics.plate_padding;
+        let secondary = |role, tabular| {
+            style(
+                theme.type_scale.row_secondary,
+                Weight::Regular,
+                tabular,
+                role,
+            )
+        };
+        let line_height = theme.metrics.control;
         let mut rows = Vec::new();
-        let mut height = 2.0 * spacing::CARD_INSET;
         for (index, entry) in entries.iter().enumerate() {
             let seed = id_of(&entry.id);
             let open = self.open.contains(&entry.id);
@@ -242,121 +252,87 @@ impl SectionView for History {
                 (_, Kind::Install) => "arrow-down",
                 (_, Kind::Upgrade) => "view-refresh",
             };
-            let mut head = view::row(row_key(index))
-                .width(inner)
-                .height(TALL_ROW)
-                .radius(theme.radius_md)
-                .gap(spacing::MD)
-                .plate(Plate::Row)
-                .interactive()
-                .focusable()
-                .label(copy::history::row_label(&entry.when, &entry.summary, open))
-                .child(
+            let spec = RowSpec {
+                lead: Lead::View(
                     view::icon(
                         Key::indexed("malaquita-history-icon", seed),
                         glyph,
-                        celestina_tokens::generated::icon::MD,
+                        icon::MD,
                     )
                     .tint(Role::TextLo),
-                )
-                .child(
-                    view::col(Key::indexed("malaquita-history-text", seed))
-                        .child(view::text(
-                            Key::indexed("malaquita-history-when", seed),
-                            &entry.when,
-                            style(
-                                theme.type_scale.row_title,
-                                Weight::Regular,
-                                false,
-                                Role::TextHi,
-                            ),
-                        ))
-                        .child(view::text(
-                            Key::indexed("malaquita-history-summary", seed),
-                            &entry.summary,
-                            style(
-                                theme.type_scale.row_secondary,
-                                Weight::Regular,
-                                false,
-                                Role::TextLo,
-                            ),
-                        )),
-                );
-            head.style.align_items = AlignItems::CENTER;
-            head.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
-            rows.push(head);
-            height += TALL_ROW;
-            if open {
-                for (at, (word, name, versions)) in entry.lines.iter().take(OPEN_LINES).enumerate()
-                {
-                    let lseed = id_of(&format!("{}{at}", entry.id));
-                    let mut line = view::row(Key::indexed("malaquita-history-line", lseed))
-                        .width(inner)
-                        .height(ROW_HEIGHT * 0.7)
-                        .gap(spacing::MD);
-                    line.style.align_items = AlignItems::CENTER;
-                    line.style.padding.left = taffy::LengthPercentage::length(spacing::XL);
-                    let small = style(
-                        theme.type_scale.row_secondary,
-                        Weight::Regular,
-                        false,
-                        Role::TextLo,
-                    );
-                    line = line
-                        .child(
-                            view::text(Key::indexed("malaquita-history-word", lseed), word, small)
-                                .width(96.0),
+                ),
+                title: &entry.when,
+                detail: Some(&entry.summary),
+                detail_cut: Cut::End,
+                selected: false,
+                enabled: true,
+                trailing: Vec::new(),
+            };
+            rows.push(
+                row(row_key(index), spec, cx)
+                    .width(inner)
+                    .label(copy::history::row_label(&entry.when, &entry.summary, open)),
+            );
+            if !open {
+                continue;
+            }
+            for (at, (word, name, versions)) in entry.lines.iter().take(OPEN_LINES).enumerate() {
+                let lseed = id_of(&format!("{}{at}", entry.id));
+                let mut line = view::row(Key::indexed("malaquita-history-line", lseed))
+                    .width(inner)
+                    .height(line_height)
+                    .gap(theme.spacing.md)
+                    .align(Align::Center);
+                line.style.padding.left = taffy::LengthPercentage::length(theme.spacing.xl);
+                line = line
+                    .child(
+                        view::text(
+                            Key::indexed("malaquita-history-word", lseed),
+                            word,
+                            secondary(Role::TextLo, false),
                         )
-                        .child(view::text(
+                        .width(WORD_WIDTH)
+                        .shrink(0.0),
+                    )
+                    .child(
+                        view::text(
                             Key::indexed("malaquita-history-name", lseed),
                             name,
-                            style(
-                                theme.type_scale.row_secondary,
-                                Weight::Regular,
-                                false,
-                                Role::TextHi,
-                            ),
-                        ))
-                        .child(view::text(
+                            secondary(Role::TextHi, false),
+                        )
+                        .elide()
+                        .min_width(0.0),
+                    )
+                    .child(
+                        view::text(
                             Key::indexed("malaquita-history-versions", lseed),
                             versions,
-                            style(
-                                theme.type_scale.row_secondary,
-                                Weight::Regular,
-                                true,
-                                Role::TextFaint,
-                            ),
-                        ));
-                    rows.push(line);
-                    height += ROW_HEIGHT * 0.7;
-                }
-                if entry.lines.len() > OPEN_LINES {
-                    rows.push(
-                        view::row(Key::indexed("malaquita-history-rest", seed))
-                            .height(ROW_HEIGHT * 0.7)
-                            .child(view::text(
-                                Key::indexed("malaquita-history-rest-text", seed),
-                                &copy::card::and_more(entry.lines.len() - OPEN_LINES),
-                                style(
-                                    theme.type_scale.row_secondary,
-                                    Weight::Regular,
-                                    false,
-                                    Role::TextFaint,
-                                ),
-                            )),
+                            secondary(Role::TextFaint, true),
+                        )
+                        .elide()
+                        .min_width(0.0),
                     );
-                    height += ROW_HEIGHT * 0.7;
-                }
+                rows.push(line);
+            }
+            if entry.lines.len() > OPEN_LINES {
+                rows.push(
+                    view::row(Key::indexed("malaquita-history-rest", seed))
+                        .height(line_height)
+                        .child(view::text(
+                            Key::indexed("malaquita-history-rest-text", seed),
+                            &copy::card::and_more(entry.lines.len() - OPEN_LINES),
+                            secondary(Role::TextFaint, false),
+                        )),
+                );
             }
         }
-        let mut stack = Stack::new(Key::named("malaquita-history-col"), width);
-        stack.push(
-            celestina_app::controls::card(Key::named("malaquita-history-card"), rows, cx)
-                .width(width),
-            height,
-        );
-        let (content, total) = stack.finish();
-        self.scroller.view(scroll_key(), content, total, area.1)
+        let content = column(Key::named("malaquita-history-col"), width, theme).child(plate(
+            Key::named("malaquita-history-card"),
+            rows,
+            width,
+            cx,
+        ));
+        self.scroller.view(scroll_key(), content, area.1)
     }
 
     fn event(&mut self, ev: &UiEvent, _cx: &mut AppCx<'_>) -> bool {

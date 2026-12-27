@@ -3,11 +3,10 @@
 
 use celestina_app::{
     controls::{button, text_field, ButtonKind},
-    modal::{sized, DialogSize},
     Shortcut, ViewCx,
 };
+use celestina_app_pieces::{dialog, Actions};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, FieldId, Key, View};
 use turmalina_core::{
     action::{Argv, ArgvError, Chord, CHORD_MAX},
@@ -243,14 +242,13 @@ fn table() -> Vec<Entry> {
     entries
 }
 
-pub(crate) fn heading(words: &str, cx: &ViewCx<'_>) -> View {
-    look::text(
-        Key::named("turmalina-dialog-title"),
-        words,
-        cx.theme.type_scale.title,
-        Weight::Regular,
-        Role::TextHi,
-    )
+/// The suite's dialog: `title` over `body` over `buttons`, at the end.
+pub(crate) fn framed(title: &str, body: View, buttons: Vec<View>, cx: &ViewCx<'_>) -> View {
+    let actions = Actions {
+        apart: None,
+        end: buttons,
+    };
+    dialog("turmalina", title, body, actions, cx)
 }
 
 pub(crate) fn detail(words: &str, cx: &ViewCx<'_>) -> View {
@@ -261,48 +259,48 @@ pub(crate) fn detail(words: &str, cx: &ViewCx<'_>) -> View {
         Weight::Regular,
         Role::TextLo,
     )
+    .wrap()
+    .min_width(0.0)
 }
 
-pub(crate) fn buttons(accept_enabled: bool, cx: &ViewCx<'_>) -> View {
-    look::at_end(
-        view::row(Key::named("turmalina-dialog-buttons"))
-            .gap(spacing::SM)
-            .child(button(
-                cancel_key(),
-                copy::CANCEL,
-                ButtonKind::Cancel,
-                true,
-                cx,
-            ))
-            .child(button(
-                accept_key(),
-                copy::ACCEPT,
-                ButtonKind::Main,
-                accept_enabled,
-                cx,
-            )),
-    )
+pub(crate) fn buttons(accept_enabled: bool, cx: &ViewCx<'_>) -> Vec<View> {
+    vec![
+        button(cancel_key(), copy::CANCEL, ButtonKind::Cancel, true, cx),
+        button(
+            accept_key(),
+            copy::ACCEPT,
+            ButtonKind::Main,
+            accept_enabled,
+            cx,
+        ),
+    ]
 }
 
 /// The chord dialog: the keys pressed as caps, or the invitation to press.
-pub fn chord_view(dialog: &ChordDialog, cx: &ViewCx<'_>) -> View {
-    let mut shown = look::middle(view::row(Key::named("turmalina-chord-keys")).gap(spacing::XS));
-    if dialog.keys().is_empty() {
-        shown = shown.child(look::text(
-            Key::named("turmalina-chord-waiting"),
-            copy::CHORD_WAITING,
-            cx.theme.type_scale.body,
-            Weight::Regular,
-            Role::TextLo,
-        ));
+pub fn chord_view(chord: &ChordDialog, cx: &ViewCx<'_>) -> View {
+    let space = cx.theme.spacing;
+    let mut shown =
+        look::middle(view::row(Key::named("turmalina-chord-keys")).gap(space.xs)).wrap_items();
+    if chord.keys().is_empty() {
+        shown = shown.child(
+            look::text(
+                Key::named("turmalina-chord-waiting"),
+                copy::CHORD_WAITING,
+                cx.theme.type_scale.body,
+                Weight::Regular,
+                Role::TextLo,
+            )
+            .wrap()
+            .min_width(0.0),
+        );
     }
-    for (index, key) in dialog.keys().iter().enumerate() {
+    for (index, key) in chord.keys().iter().enumerate() {
         let cap = look::centred(
             view::row(Key::indexed("turmalina-chord-cap", index as u64))
                 .height(look::KEY_CAP)
                 .radius(look::KEY_CAP_RADIUS)
                 .fill(Role::ControlFill)
-                .padding_xy(spacing::MD, 0.0),
+                .padding_xy(space.md, 0.0),
         )
         .child(look::text(
             Key::indexed("turmalina-chord-cap-name", index as u64),
@@ -314,23 +312,21 @@ pub fn chord_view(dialog: &ChordDialog, cx: &ViewCx<'_>) -> View {
         shown = shown.child(cap);
     }
     let body = view::col(Key::named("turmalina-chord-body"))
-        .gap(spacing::MD)
-        .child(heading(copy::CHORD_TITLE, cx))
+        .gap(space.md)
         .child(detail(copy::CHORD_DETAIL, cx))
-        .child(shown)
-        .child(buttons(dialog.chord().is_some(), cx));
-    sized(DialogSize::Base, body)
+        .child(shown);
+    let actions = buttons(chord.chord().is_some(), cx);
+    framed(copy::CHORD_TITLE, body, actions, cx)
 }
 
 /// The command dialog: one field, and what is wrong with the line.
-pub fn command_view(dialog: &CommandDialog, cx: &ViewCx<'_>) -> View {
-    let error = match dialog.argv() {
+pub fn command_view(command: &CommandDialog, cx: &ViewCx<'_>) -> View {
+    let error = match command.argv() {
         Err(ArgvError::Empty) | Ok(_) => None,
         Err(error) => Some(argv_message(&error)),
     };
     let body = view::col(Key::named("turmalina-command-body"))
-        .gap(spacing::MD)
-        .child(heading(copy::COMMAND_TITLE, cx))
+        .gap(cx.theme.spacing.md)
         .child(detail(copy::COMMAND_DETAIL, cx))
         .child(text_field(
             command_field_key(),
@@ -339,7 +335,7 @@ pub fn command_view(dialog: &CommandDialog, cx: &ViewCx<'_>) -> View {
             error,
             true,
             cx,
-        ))
-        .child(buttons(dialog.argv().is_ok(), cx));
-    sized(DialogSize::Base, body)
+        ));
+    let actions = buttons(command.argv().is_ok(), cx);
+    framed(copy::COMMAND_TITLE, body, actions, cx)
 }

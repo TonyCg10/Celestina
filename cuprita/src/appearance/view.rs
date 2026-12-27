@@ -8,8 +8,7 @@
 
 use celestina_app::{
     controls::{
-        button, card, check_capsule, section as controls_section, segmented, spinner, text_field,
-        thumbnail, thumbnail_height, ButtonKind, ImageHandle, ThumbState,
+        check_capsule, segmented, text_field, thumbnail, thumbnail_height, ImageHandle, ThumbState,
     },
     Glide, Key, Rect, View, ViewCx,
 };
@@ -17,33 +16,33 @@ use std::time::Duration;
 
 use celestina_app_kit::grid::GridLayout;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, icon, radius, spacing};
+use celestina_tokens::generated::border;
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
-use taffy::{
-    AlignItems, FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto, Position,
-};
+use taffy::{FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use super::{
-    fit_key, folder_key, grid_retry_key, motion_key, output_key, retry_key, scale_key, tile_key,
+    density_key, fit_key, folder_key, grid_retry_key, motion_key, output_key, retry_key,
+    roundness_key, scale_key, tile_key,
     wallpaper::{Shown, Slot},
-    Page, FITS, FOLDER_FIELD, SCALES,
+    Page, DENSITIES, FITS, FOLDER_FIELD, ROUNDNESSES, SCALES,
 };
-use crate::copy;
+use crate::{
+    cards::{control_row, failure_card, failure_row, line, plain_row, section, title_style},
+    copy,
+};
 
-/// The gap between tiles and the padding of the grid: at least the 3 px a
-/// tile's ring and hairline draw outside its box.
 /// The selection ring fades over this long, as every lighting does.
 const RING_GLIDE: Duration = Duration::from_millis(100);
 
-const GRID_GAP: f32 = spacing::SM;
-
 /// The wallpaper grid: 16:9 tiles that grow with the window to 260 px.
-const WALLPAPERS: GridLayout = GridLayout {
-    min_cell: 176.0,
-    max_cell: 260.0,
-    gap: GRID_GAP,
-    aspect: 16.0 / 9.0,
-};
+fn wallpapers(gap: f32) -> GridLayout {
+    GridLayout {
+        min_cell: 176.0,
+        max_cell: 260.0,
+        gap,
+        aspect: 16.0 / 9.0,
+    }
+}
 
 /// The board's tile: the preview's 132 px, 16:9. Token candidate: none names it.
 const BOARD_TILE_WIDTH: f32 = 132.0;
@@ -56,7 +55,6 @@ const FOLDER_FIELD_MAX_WIDTH: f32 = 420.0;
 /// candidate: none names it.
 const BOARD_NAME_GAP: f32 = 6.0;
 
-/// The gap between the segments' card and the edge: none, the row's padding.
 fn text_style(size: f32, role: Role, weight: Weight) -> TextStyle {
     TextStyle {
         size,
@@ -66,160 +64,18 @@ fn text_style(size: f32, role: Role, weight: Weight) -> TextStyle {
     }
 }
 
-fn title_style(cx: &ViewCx<'_>) -> TextStyle {
-    text_style(cx.theme.type_scale.row_title, Role::TextHi, Weight::Regular)
-}
-
-fn detail_style(cx: &ViewCx<'_>) -> TextStyle {
-    text_style(
-        cx.theme.type_scale.row_secondary,
-        Role::TextLo,
-        Weight::Regular,
-    )
-}
-
-fn hash_of(key: Key) -> u64 {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut hasher = DefaultHasher::new();
-    key.hash(&mut hasher);
-    hasher.finish()
-}
-
-/// A row that holds controls and takes no pointer itself, at least a list
-/// row tall; `separated` draws the divider over it.
-fn plain_row(key: Key, separated: bool, children: Vec<View>, cx: &ViewCx<'_>) -> View {
-    let mut node = view::row(key)
-        .radius(cx.theme.radius_md)
-        .padding_xy(spacing::SM, 0.0)
-        .gap(spacing::MD)
-        .children(children);
-    node.style.align_items = AlignItems::CENTER;
-    node.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    if separated {
-        // The divider is placed against this row's edges.
-        node.style.position = Position::Relative;
-        node = node.child(divider(key));
-    }
-    node
-}
-
-/// The hairline over a row's top edge, inside its side padding.
-fn divider(of: Key) -> View {
-    let mut line = view::draw(
-        Key::indexed("cuprita-appearance-divider", hash_of(of)),
-        vec![DrawPart {
-            shape: DrawShape::Plate { radius: 0.0 },
-            ink: Ink::of(Role::Divider),
-        }],
-    )
-    .height(border::HAIRLINE);
-    line.style.position = Position::Absolute;
-    line.style.inset.left = LengthPercentageAuto::length(spacing::SM);
-    line.style.inset.right = LengthPercentageAuto::length(spacing::SM);
-    line.style.inset.top = LengthPercentageAuto::length(0.0);
-    line
-}
-
-/// A label over a card.
-fn section(index: u64, title: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
-    controls_section(
-        Key::indexed("cuprita-appearance-section", index),
-        title,
-        card(Key::indexed("cuprita-appearance-card", index), rows, cx),
-        cx,
-    )
-}
-
-/// A line inside a card: a spinner and its words, or just words.
-fn line(key: Key, spin: bool, text: &str, cx: &ViewCx<'_>) -> View {
-    let mut node = view::row(key).gap(spacing::SM);
-    node.style.align_items = AlignItems::CENTER;
-    node.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    node.style.justify_content = if spin {
-        JustifyContent::CENTER
-    } else {
-        JustifyContent::FLEX_START
-    };
-    if !spin {
-        node = node.padding_xy(spacing::SM, 0.0);
-    }
-    if spin {
-        node = node.child(
-            spinner(Key::indexed("cuprita-appearance-spinner", hash_of(key)), cx).fades_in(),
-        );
-    }
-    node.child(view::text(
-        Key::indexed("cuprita-appearance-line-text", hash_of(key)),
-        text,
-        text_style(cx.theme.type_scale.row_title, Role::TextLo, Weight::Regular),
-    ))
-}
-
-/// A failure inside a card: its icon, what failed, what it was about, and
-/// a button to try again.
-fn failure_line(key: Key, title: &str, detail: Option<&str>, retry: Key, cx: &ViewCx<'_>) -> View {
-    let mut text = view::col(Key::indexed(
-        "cuprita-appearance-failure-text",
-        hash_of(key),
-    ))
-    .grow();
-    text = text.child(view::text(
-        Key::indexed("cuprita-appearance-failure-title", hash_of(key)),
-        title,
-        title_style(cx),
-    ));
-    if let Some(detail) = detail {
-        text = text.child(view::text(
-            Key::indexed("cuprita-appearance-failure-detail", hash_of(key)),
-            detail,
-            detail_style(cx),
-        ));
-    }
-    let mut node = view::row(key)
-        .gap(spacing::MD)
-        .padding_xy(spacing::SM, 0.0)
-        .children(vec![
-            view::icon(
-                Key::indexed("cuprita-appearance-failure-icon", hash_of(key)),
-                "circle-alert",
-                icon::MD,
-            )
-            .tint(Role::Danger),
-            text,
-            button(retry, copy::RETRY, ButtonKind::Normal, true, cx),
-        ]);
-    node.style.align_items = AlignItems::CENTER;
-    node.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    node
-}
-
-/// A row's title with an optional line of detail under it.
-fn titled(key: Key, title: &str, detail: Option<&str>, cx: &ViewCx<'_>) -> View {
-    let mut node = view::col(key).grow();
-    node = node.child(view::text(
-        Key::indexed("cuprita-appearance-title", hash_of(key)),
-        title,
-        title_style(cx),
-    ));
-    if let Some(detail) = detail {
-        node = node.child(view::text(
-            Key::indexed("cuprita-appearance-detail", hash_of(key)),
-            detail,
-            detail_style(cx),
-        ));
-    }
-    node
-}
-
 /// The wallpaper grid's cell for a band `content` px wide, less the grid's
 /// own padding: its columns and its (width, height).
-fn grid_cells(content: f32) -> (usize, (f32, f32)) {
-    let room = (content - 2.0 * GRID_GAP).max(0.0);
-    (WALLPAPERS.columns(room), WALLPAPERS.cell_size(room))
+fn grid_cells(content: f32, gap: f32) -> (usize, (f32, f32)) {
+    let room = (content - 2.0 * gap).max(0.0);
+    let wallpapers = wallpapers(gap);
+    (wallpapers.columns(room), wallpapers.cell_size(room))
 }
 
 /// The tiles in rows of `columns`, each `tile` wide.
-fn grid(key: Key, tiles: Vec<View>, columns: usize) -> View {
+/// `gap` also pads the grid: at least the 3 px a tile's ring and hairline
+/// draw outside its box.
+fn grid(key: Key, tiles: Vec<View>, columns: usize, gap: f32) -> View {
     let mut rows: Vec<View> = Vec::new();
     let mut current: Vec<View> = Vec::new();
     for tile in tiles {
@@ -229,7 +85,7 @@ fn grid(key: Key, tiles: Vec<View>, columns: usize) -> View {
                 "cuprita-appearance-grid-row",
                 rows.len() as u64,
             ))
-            .gap(GRID_GAP)
+            .gap(gap)
             .children(std::mem::take(&mut current));
             rows.push(row);
         }
@@ -240,14 +96,11 @@ fn grid(key: Key, tiles: Vec<View>, columns: usize) -> View {
                 "cuprita-appearance-grid-row",
                 rows.len() as u64,
             ))
-            .gap(GRID_GAP)
+            .gap(gap)
             .children(current),
         );
     }
-    view::col(key)
-        .gap(GRID_GAP)
-        .padding(GRID_GAP)
-        .children(rows)
+    view::col(key).gap(gap).padding(gap).children(rows)
 }
 
 /// An output of the board: its picture in a 16:9 tile with the accent ring
@@ -259,7 +112,7 @@ fn output_item(
     selected: bool,
     cx: &ViewCx<'_>,
 ) -> View {
-    let round = radius::SM;
+    let round = cx.theme.metrics.radius.sm;
     let ring = 1.0 + border::FOCUS;
     let tile = (BOARD_TILE_WIDTH, thumbnail_height(BOARD_TILE_WIDTH));
     let mut parts = vec![DrawPart {
@@ -343,8 +196,8 @@ fn board(page: &Page, cx: &ViewCx<'_>) -> View {
         })
         .collect();
     let mut node = view::row(Key::named("cuprita-appearance-board"))
-        .gap(spacing::MD)
-        .padding(GRID_GAP)
+        .gap(cx.theme.spacing.md)
+        .padding(cx.theme.spacing.sm)
         .children(items);
     node.style.flex_wrap = FlexWrap::Wrap;
     node
@@ -352,7 +205,8 @@ fn board(page: &Page, cx: &ViewCx<'_>) -> View {
 
 /// The grid's body for what the scan has made of the folder.
 fn grid_body(page: &Page, cx: &ViewCx<'_>) -> View {
-    let (columns, tile) = grid_cells(crate::cards::content_width(cx.size.0));
+    let gap = cx.theme.spacing.sm;
+    let (columns, tile) = grid_cells(crate::cards::content_width(cx.theme, cx.size.0), gap);
     let chosen = page
         .current_output()
         .and_then(|output| page.picture_of(&output));
@@ -377,15 +231,16 @@ fn grid_body(page: &Page, cx: &ViewCx<'_>) -> View {
                 })
                 .collect(),
             columns,
+            gap,
         ),
-        Shown::Failed(_) => failure_line(
+        Shown::Failed(_) => failure_row(
             Key::named("cuprita-appearance-folder-failure"),
             copy::FOLDER_UNREADABLE,
             page.state
                 .folder()
                 .map(|f| f.to_string_lossy().into_owned())
                 .as_deref(),
-            grid_retry_key(),
+            (grid_retry_key(), copy::RETRY),
             cx,
         ),
         Shown::Ready { entries, .. } if entries.iter().all(|e| e.slot == Slot::Failed) => line(
@@ -416,6 +271,7 @@ fn grid_body(page: &Page, cx: &ViewCx<'_>) -> View {
                 Key::named("cuprita-appearance-grid"),
                 tiles,
                 columns,
+                gap,
             ));
             if *truncated {
                 node = node.child(line(
@@ -457,8 +313,8 @@ fn folder_row(page: &Page, enabled: bool, cx: &ViewCx<'_>) -> View {
         cx,
     );
     row.style.justify_content = JustifyContent::SPACE_BETWEEN;
-    row.style.padding.top = LengthPercentage::length(spacing::XS);
-    row.style.padding.bottom = LengthPercentage::length(spacing::XS);
+    row.style.padding.top = LengthPercentage::length(cx.theme.spacing.xs);
+    row.style.padding.bottom = LengthPercentage::length(cx.theme.spacing.xs);
     row
 }
 
@@ -472,18 +328,12 @@ fn fit_row(page: &Page, cx: &ViewCx<'_>) -> View {
                 .position(|mode| *mode == wallpaper.mode)
                 .unwrap_or(0)
         });
-    plain_row(
+    control_row(
         Key::named("cuprita-appearance-fit-row"),
         true,
-        vec![
-            titled(
-                Key::named("cuprita-appearance-fit-text"),
-                copy::FIT,
-                None,
-                cx,
-            ),
-            segmented(fit_key(), &copy::FIT_OPTIONS, current, cx),
-        ],
+        copy::FIT,
+        None,
+        vec![segmented(fit_key(), &copy::FIT_OPTIONS, current, cx)],
         cx,
     )
 }
@@ -499,11 +349,11 @@ fn wallpaper_section(page: &Page, cx: &ViewCx<'_>) -> View {
             ),
             folder_row(page, false, cx),
         ],
-        Some(Err(failure)) => vec![failure_line(
+        Some(Err(failure)) => vec![failure_row(
             Key::named("cuprita-appearance-wallpaper-failure"),
             copy::appearance_failure(&failure),
             None,
-            retry_key(),
+            (retry_key(), copy::RETRY),
             cx,
         )],
         Some(Ok(_)) => {
@@ -526,6 +376,57 @@ fn wallpaper_section(page: &Page, cx: &ViewCx<'_>) -> View {
     section(0, copy::WALLPAPER, rows, cx)
 }
 
+/// A label and its segmented control.
+fn choice_row(
+    key: Key,
+    separated: bool,
+    title: &str,
+    control: Key,
+    options: &[&str],
+    current: usize,
+    cx: &ViewCx<'_>,
+) -> View {
+    let control = segmented(control, options, current, cx);
+    control_row(key, separated, title, None, vec![control], cx)
+}
+
+fn shape_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
+    let appearance = page.state.appearance()?;
+    let density = DENSITIES
+        .iter()
+        .position(|density| *density == appearance.density)
+        .unwrap_or(1);
+    let roundness = ROUNDNESSES
+        .iter()
+        .position(|roundness| *roundness == appearance.roundness)
+        .unwrap_or(2);
+    Some(section(
+        1,
+        copy::SHAPE_AND_SPACE,
+        vec![
+            choice_row(
+                Key::named("cuprita-appearance-density-row"),
+                false,
+                copy::DENSITY,
+                density_key(),
+                &copy::DENSITY_OPTIONS,
+                density,
+                cx,
+            ),
+            choice_row(
+                Key::named("cuprita-appearance-roundness-row"),
+                true,
+                copy::ROUNDNESS,
+                roundness_key(),
+                &copy::ROUNDNESS_OPTIONS,
+                roundness,
+                cx,
+            ),
+        ],
+        cx,
+    ))
+}
+
 fn text_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
     let appearance = page.state.appearance()?;
     let forced = page.state.forced();
@@ -533,43 +434,28 @@ fn text_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
         .iter()
         .position(|scale| *scale == appearance.text_scale)
         .unwrap_or(1);
-    let mut size_row = plain_row(
+    let size_row = choice_row(
         Key::named("cuprita-appearance-scale-row"),
         false,
-        vec![
-            titled(
-                Key::named("cuprita-appearance-scale-text"),
-                copy::TEXT_SIZE,
-                None,
-                cx,
-            ),
-            segmented(scale_key(), &copy::TEXT_SIZE_OPTIONS, current, cx),
-        ],
+        copy::TEXT_SIZE,
+        scale_key(),
+        &copy::TEXT_SIZE_OPTIONS,
+        current,
         cx,
     );
-    // At the window's narrowest the four sizes do not fit beside the label:
-    // the control goes under it instead of leaving the card.
-    size_row.style.flex_wrap = FlexWrap::Wrap;
-    size_row.style.padding.top = LengthPercentage::length(spacing::XS);
-    size_row.style.padding.bottom = LengthPercentage::length(spacing::XS);
-    let motion_row = plain_row(
+    // The environment's setting is on and cannot be turned off here.
+    let motion = check_capsule(
+        motion_key(),
+        forced || appearance.reduced_motion,
+        !forced,
+        cx,
+    );
+    let motion_row = control_row(
         Key::named("cuprita-appearance-motion-row"),
         true,
-        vec![
-            titled(
-                Key::named("cuprita-appearance-motion-text"),
-                copy::REDUCE_MOTION,
-                forced.then_some(copy::MOTION_FORCED),
-                cx,
-            ),
-            // The environment's setting is on and cannot be turned off here.
-            check_capsule(
-                motion_key(),
-                forced || appearance.reduced_motion,
-                !forced,
-                cx,
-            ),
-        ],
+        copy::REDUCE_MOTION,
+        forced.then_some(copy::MOTION_FORCED),
+        vec![motion],
         cx,
     );
     Some(section(
@@ -583,7 +469,6 @@ fn text_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
 /// The page while nothing has been read: each card says so.
 fn loading_page(page: &Page, cx: &ViewCx<'_>) -> Vec<View> {
     vec![
-        wallpaper_section(page, cx),
         section(
             2,
             copy::TEXT_AND_MOTION,
@@ -595,6 +480,7 @@ fn loading_page(page: &Page, cx: &ViewCx<'_>) -> Vec<View> {
             )],
             cx,
         ),
+        wallpaper_section(page, cx),
     ]
 }
 
@@ -602,16 +488,11 @@ fn loading_page(page: &Page, cx: &ViewCx<'_>) -> Vec<View> {
 /// again.
 fn error_page(failure: &super::Failure, cx: &ViewCx<'_>) -> Vec<View> {
     let (title, detail) = copy::appearance_page_failure(failure);
-    vec![section(
-        0,
+    vec![failure_card(
+        title,
+        detail,
         copy::APPEARANCE,
-        vec![failure_line(
-            Key::named("cuprita-appearance-error"),
-            title,
-            Some(detail),
-            retry_key(),
-            cx,
-        )],
+        (retry_key(), copy::RETRY),
         cx,
     )]
 }
@@ -625,8 +506,9 @@ pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
         loading_page(page, cx)
     } else {
         shows_pictures = matches!(page.state.wallpaper(), Some(Ok(_)));
-        let mut sections = vec![wallpaper_section(page, cx)];
+        let mut sections: Vec<View> = shape_section(page, cx).into_iter().collect();
         sections.extend(text_section(page, cx));
+        sections.push(wallpaper_section(page, cx));
         sections
     };
     let cards = crate::cards::page(sections, cx);
@@ -636,11 +518,11 @@ pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
     // The pictures take the room the window gives, not a card column's.
     let band = celestina_app::page::band(
         "cuprita-appearance-wallpapers",
-        crate::cards::content_width(cx.size.0),
+        crate::cards::content_width(cx.theme, cx.size.0),
         grid_body(page, cx),
     );
     view::col(Key::named("cuprita-appearance-page"))
-        .gap(spacing::LG)
+        .gap(cx.theme.spacing.lg)
         .child(cards)
         .child(band)
 }

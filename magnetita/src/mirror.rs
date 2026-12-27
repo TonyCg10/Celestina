@@ -21,7 +21,6 @@ use celestina_app::{
     WindowOptions,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::view;
 use celestina_video::{Player, VideoEvent};
 use magnetita_client::{
@@ -630,7 +629,7 @@ impl App for Mirror {
             let mut column = view::col(Key::named("magnetita-mirror-state"))
                 .size(w, h)
                 .absolute(0.0, 0.0)
-                .gap(spacing::SM);
+                .gap(cx.theme.spacing.sm);
             column.style.align_items = AlignItems::CENTER;
             column.style.justify_content = JustifyContent::CENTER;
             let column = if connecting {
@@ -643,7 +642,7 @@ impl App for Mirror {
         let input = self.input_line().map(|line| {
             let mut bar = view::row(Key::named("magnetita-mirror-input-off"))
                 .width(w)
-                .padding(spacing::SM)
+                .padding(cx.theme.spacing.sm)
                 .fill(Role::MediaScrim)
                 .absolute(0.0, 0.0);
             bar.style.inset.top = taffy::LengthPercentageAuto::auto();
@@ -660,7 +659,7 @@ impl App for Mirror {
                         role: Role::TextHi,
                     },
                 )
-                .max_width((w - 2.0 * spacing::SM).max(0.0)),
+                .max_width((w - 2.0 * cx.theme.spacing.sm).max(0.0)),
             )
         });
         Some(

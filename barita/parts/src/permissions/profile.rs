@@ -9,18 +9,17 @@ use celestina_app::{
     controls::{
         button, button_with_icon, check_capsule, icon_button, text_field, ButtonKind, Label,
     },
-    table::cut_to_width,
     FieldId, ViewCx,
 };
-use celestina_paint::{Role, Theme, Weight};
-use celestina_tokens::generated::{control, icon, size, spacing};
+use celestina_paint::{Role, Weight};
+use celestina_tokens::generated::{icon, size};
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, LengthPercentage, LengthPercentageAuto};
 
 use crate::{
     clock, copy_profiles as words,
     source::Env,
-    widgets::{chip, chip_width, id_of, label, plate, style, GLYPH_SHARE, LABEL_HEIGHT},
+    widgets::{id_of, label, plate, style, tag},
     widgets::{tilde, tilde_under, visible},
 };
 
@@ -43,8 +42,6 @@ const PORTALS: [(PortalKey, &str); 6] = [
 pub(super) const LEAD: f32 = 28.0;
 /// The room over and under the text of a row.
 const PAD: f32 = 6.0;
-/// The share of its size a line of text takes.
-const LINE: f32 = 1.45;
 
 pub fn switch_key(key: &ProfileKey) -> Key {
     Key::indexed("barita-iso-switch", id_of(key.as_str()))
@@ -133,16 +130,6 @@ pub fn icon_id(entry: &str) -> &str {
     entry.strip_suffix(".desktop").unwrap_or(entry)
 }
 
-/// One view of the editor's column and the height it takes.
-pub type Piece = (View, f32);
-
-/// How many lines `text` takes at `size` in `room`.
-pub fn lines(text: &str, size: f32, room: f32) -> f32 {
-    (text.chars().count() as f32 * size * GLYPH_SHARE / room.max(1.0))
-        .ceil()
-        .max(1.0)
-}
-
 fn part(prefix: &'static str, id: u64, n: u64) -> Key {
     Key::indexed(prefix, id.wrapping_mul(16).wrapping_add(n))
 }
@@ -153,6 +140,8 @@ pub(super) struct Spec<'a> {
     pub(super) id: u64,
     pub(super) lead: Option<&'static str>,
     pub(super) title: &'a str,
+    /// The title is a path: two lines at most, cut in the middle.
+    pub(super) path_title: bool,
     pub(super) mono: Option<&'a str>,
     /// An accent line over the text: what Calisto proposes.
     pub(super) note: Option<&'a str>,
@@ -160,19 +149,16 @@ pub(super) struct Spec<'a> {
     pub(super) chip: Option<(&'a str, Role)>,
     pub(super) muted: bool,
     pub(super) trailing: Vec<View>,
-    /// Their widths and the gaps between them.
-    pub(super) trail: f32,
 }
 
-pub(super) fn row(spec: Spec<'_>, width: f32, theme: &Theme) -> Piece {
+pub(super) fn row(spec: Spec<'_>, width: f32, cx: &ViewCx<'_>) -> View {
     const P: &str = "barita-iso-row";
+    let theme = cx.theme;
     let id = spec.id;
     // Names, paths and versions come from images and servers.
     let shown = |text: Option<&str>| text.map(visible);
     let (name, path, note) = (visible(spec.title), shown(spec.mono), shown(spec.note));
     let (said, tagged) = (shown(spec.text), spec.chip.map(|(t, r)| (visible(t), r)));
-    let lead = spec.lead.map_or(0.0, |_| LEAD + spacing::MD);
-    let room = (width - 2.0 * spacing::MD - lead - spec.trail - spacing::MD).max(1.0);
     let title = style(
         theme.type_scale.row_title,
         Weight::Regular,
@@ -195,22 +181,22 @@ pub(super) fn row(spec: Spec<'_>, width: f32, theme: &Theme) -> Piece {
         false,
         Role::TextLo,
     );
-    let chip_room = tagged
-        .as_ref()
-        .map_or(0.0, |(text, _)| chip_width(text, theme) + spacing::SM);
+    let text = view::text(part(P, id, 2), &name, title);
+    let text = if spec.path_title {
+        text.wrap_lines_middle(2)
+    } else {
+        text.wrap()
+    };
     let mut head = view::row(part(P, id, 1))
-        .gap(spacing::SM)
-        .child(view::text(part(P, id, 2), &name, title).max_width((room - chip_room).max(1.0)));
+        .gap(theme.spacing.sm)
+        .child(text.min_width(0.0));
     head.style.align_items = AlignItems::CENTER;
     if let Some((text, role)) = &tagged {
-        let role = *role;
-        head = head.child(chip(part(P, id, 3), part(P, id, 4), text, role, theme));
+        head = head.child(tag(part(P, id, 3), text, *role, cx).shrink(0.0));
     }
-    let mut height = lines(&name, title.size, room - chip_room) * title.size * LINE;
-    let mut column = view::col(part(P, id, 5)).width(room).child(head);
+    let mut column = view::col(part(P, id, 5)).grow().min_width(0.0).child(head);
     if let Some(text) = &path {
-        column = column.child(view::text(part(P, id, 6), text, mono).max_width(room));
-        height += lines(text, mono.size, room) * mono.size * LINE;
+        column = column.child(view::text(part(P, id, 6), text, mono).wrap());
     }
     if let Some(text) = &note {
         let ink = style(
@@ -219,68 +205,48 @@ pub(super) fn row(spec: Spec<'_>, width: f32, theme: &Theme) -> Piece {
             false,
             Role::Accent,
         );
-        column = column.child(view::text(part(P, id, 11), text, ink).max_width(room));
-        height += lines(text, ink.size, room) * ink.size * LINE;
+        column = column.child(view::text(part(P, id, 11), text, ink).wrap());
     }
     if let Some(text) = &said {
-        column = column.child(view::text(part(P, id, 7), text, sub).max_width(room));
-        height += lines(text, sub.size, room) * sub.size * LINE;
+        column = column.child(view::text(part(P, id, 7), text, sub).wrap());
     }
-    let height = (height + 2.0 * PAD).max(size::ROW_HEIGHT_LG);
-    let mut spacer = view::row(part(P, id, 8)).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut node = view::row(part(P, id, 0))
         .width(width)
-        .height(height)
         .radius(theme.radius_md)
-        .gap(spacing::MD);
+        .gap(theme.spacing.md)
+        .padding_xy(theme.spacing.md, PAD);
+    node.style.min_size.height = LengthPercentageAuto::length(theme.metrics.large_row);
     if let Some(name) = spec.lead {
         let mut lead = view::row(part(P, id, 9))
             .size(LEAD, LEAD)
+            .shrink(0.0)
             .child(view::icon(part(P, id, 10), name, icon::SM).tint(Role::TextLo));
         lead.style.align_items = AlignItems::CENTER;
         lead.style.justify_content = taffy::JustifyContent::CENTER;
         node = node.child(lead);
     }
-    let mut node = node.child(column).child(spacer).children(spec.trailing);
+    let trailing = spec.trailing.into_iter().map(|view| view.shrink(0.0));
+    let mut node = node.child(column).children(trailing);
     node.style.align_items = AlignItems::CENTER;
-    node.style.padding.left = LengthPercentage::length(spacing::MD);
-    node.style.padding.right = LengthPercentage::length(spacing::MD);
-    (node, height)
+    node
 }
 
-/// A switch at the end of a row and the room it takes.
-fn switch(key: Key, on: bool, enabled: bool, name: &str, cx: &ViewCx<'_>) -> (Vec<View>, f32) {
-    (
-        vec![check_capsule(key, on, enabled, cx).label(name.to_owned())],
-        control::CHECK_CAPSULE_WIDTH,
-    )
-}
-
-/// The room a text button takes.
-pub(super) fn button_room(text: &str, theme: &Theme) -> f32 {
-    text.chars().count() as f32 * theme.type_scale.body * GLYPH_SHARE + 2.0 * spacing::LG + icon::SM
+/// A switch at the end of a row.
+fn switch(key: Key, on: bool, enabled: bool, name: &str, cx: &ViewCx<'_>) -> Vec<View> {
+    vec![check_capsule(key, on, enabled, cx).label(name.to_owned())]
 }
 
 /// A titled card of rows.
 pub(super) fn section(
     at: u64,
     title: &str,
-    rows: Vec<Piece>,
+    rows: Vec<View>,
     width: f32,
     cx: &ViewCx<'_>,
-) -> [Piece; 2] {
-    let height: f32 = rows.iter().map(|(_, h)| h).sum::<f32>() + 2.0 * spacing::CARD_INSET;
-    let views = rows.into_iter().map(|(view, _)| view).collect();
+) -> [View; 2] {
     [
-        (
-            label(Key::indexed("barita-iso-label", at), title, cx),
-            LABEL_HEIGHT,
-        ),
-        (
-            plate(Key::indexed("barita-iso-card", at), views, width, cx),
-            height,
-        ),
+        label(Key::indexed("barita-iso-label", at), title, cx),
+        plate(Key::indexed("barita-iso-card", at), rows, width, cx),
     ]
 }
 
@@ -291,48 +257,38 @@ pub(super) struct Note<'a> {
     pub(super) ink: Role,
     pub(super) title: Option<&'a str>,
     pub(super) text: &'a str,
-    pub(super) action: Option<Piece>,
+    pub(super) action: Option<View>,
 }
 
-pub(super) fn banner(note: Note<'_>, width: f32, theme: &Theme) -> Piece {
+pub(super) fn banner(note: Note<'_>, width: f32, cx: &ViewCx<'_>) -> View {
+    let theme = cx.theme;
     let k = |n: u64| part("barita-iso-banner", note.at, n);
-    let room = (width - 2.0 * spacing::MD - icon::SM - spacing::SM).max(1.0);
     let body = style(theme.type_scale.body, Weight::Regular, false, Role::TextLo);
     let head = style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi);
-    let mut column = view::col(k(1)).width(room).gap(spacing::XS);
-    let said = visible(note.text);
-    let mut height = lines(&said, body.size, room) * body.size * LINE;
+    let mut column = view::col(k(1)).grow().min_width(0.0).gap(theme.spacing.xs);
     if let Some(title) = note.title.map(visible) {
-        let title = title.as_str();
-        column = column.child(view::text(k(2), title, head).max_width(room));
-        height += lines(title, head.size, room) * head.size * LINE + spacing::XS;
+        column = column.child(view::text(k(2), &title, head).wrap());
     }
-    column = column.child(view::text(k(3), &said, body).max_width(room));
-    if let Some((action, tall)) = note.action {
+    column = column.child(view::text(k(3), &visible(note.text), body).wrap());
+    if let Some(action) = note.action {
         let mut line = view::row(k(5)).child(action);
         line.style.align_items = AlignItems::CENTER;
-        column = column.child(line.height(tall));
-        height += tall + spacing::XS;
+        column = column.child(line);
     }
-    let height = height + 2.0 * spacing::SM;
     let mut node = view::row(k(0))
         .width(width)
-        .height(height)
         .radius(theme.radius_md)
         .fill(Role::ControlFill)
-        .gap(spacing::SM)
+        .gap(theme.spacing.sm)
+        .padding_xy(theme.spacing.md, theme.spacing.sm)
         .child(view::icon(k(4), note.icon, icon::SM).tint(note.ink))
         .child(column);
     node.style.align_items = AlignItems::FLEX_START;
-    node.style.padding.left = LengthPercentage::length(spacing::MD);
-    node.style.padding.right = LengthPercentage::length(spacing::MD);
-    node.style.padding.top = LengthPercentage::length(spacing::SM);
-    node.style.padding.bottom = LengthPercentage::length(spacing::SM);
-    (node, height)
+    node
 }
 
 /// What the person has to know before the sections.
-pub fn banners(item: &ProfileItem, env: &Env, width: f32, theme: &Theme) -> Vec<Piece> {
+pub fn banners(item: &ProfileItem, env: &Env, width: f32, cx: &ViewCx<'_>) -> Vec<View> {
     let panic = env.source.panic_on() == Some(true);
     let mut out = Vec::new();
     let mut add = |at, icon, ink, title, text: &str| {
@@ -344,7 +300,7 @@ pub fn banners(item: &ProfileItem, env: &Env, width: f32, theme: &Theme) -> Vec<
             text,
             action: None,
         };
-        out.push(banner(note, width, theme));
+        out.push(banner(note, width, cx));
     };
     if panic {
         add(0, "circle-alert", Role::Warning, None, words::PANIC_BANNER);
@@ -378,11 +334,10 @@ fn share(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> [Piece; 2] {
-    let theme = cx.theme;
+) -> [View; 2] {
     let on = item.values.network;
     let proposed = image::proposal(app, &ProfileKey::Network, on);
-    let (trailing, trail) = switch(
+    let trailing = switch(
         switch_key(&ProfileKey::Network),
         on,
         enabled,
@@ -402,18 +357,17 @@ fn share(
                 words::NETWORK_OFF
             }),
             trailing,
-            trail,
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     );
-    section(0, words::SHARE, vec![network], outer(width), cx)
+    section(0, words::SHARE, vec![network], outer(width, cx), cx)
 }
 
 /// The card's width over rows `width` wide.
-fn outer(width: f32) -> f32 {
-    width + 2.0 * spacing::CARD_INSET
+fn outer(width: f32, cx: &ViewCx<'_>) -> f32 {
+    width + 2.0 * cx.theme.metrics.plate_padding
 }
 
 fn sockets(
@@ -422,28 +376,25 @@ fn sockets(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> [Piece; 2] {
-    let theme = cx.theme;
+) -> [View; 2] {
     let wayland = row(
         Spec {
             id: 2,
             title: words::WAYLAND,
             mono: Some("sockets=wayland"),
             text: Some(words::WAYLAND_TEXT),
-            trailing: vec![chip(
+            trailing: vec![tag(
                 Key::named("barita-iso-restricted"),
-                Key::named("barita-iso-restricted-text"),
                 words::RESTRICTED,
                 Role::ControlFill,
-                theme,
+                cx,
             )],
-            trail: chip_width(words::RESTRICTED, theme),
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     );
-    let (trailing, trail) = switch(Key::named("barita-iso-x11"), false, false, words::X11, cx);
+    let trailing = switch(Key::named("barita-iso-x11"), false, false, words::X11, cx);
     let x11 = row(
         Spec {
             id: 3,
@@ -452,14 +403,13 @@ fn sockets(
             text: Some(words::X11_TEXT),
             muted: true,
             trailing,
-            trail,
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     );
     let on = item.values.pulseaudio;
-    let (trailing, trail) = switch(
+    let trailing = switch(
         switch_key(&ProfileKey::Pulseaudio),
         on,
         enabled,
@@ -480,17 +430,16 @@ fn sockets(
                 proposed.as_ref().map(|_| image::PROPOSED)
             },
             trailing,
-            trail,
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     );
     section(
         1,
         words::SOCKETS,
         vec![wayland, x11, sound],
-        outer(width),
+        outer(width, cx),
         cx,
     )
 }
@@ -501,10 +450,9 @@ fn devices(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> [Piece; 2] {
-    let theme = cx.theme;
+) -> [View; 2] {
     let proposed = image::proposal(app, &ProfileKey::Dri, item.values.dri);
-    let (trailing, trail) = switch(
+    let trailing = switch(
         switch_key(&ProfileKey::Dri),
         item.values.dri,
         enabled,
@@ -520,13 +468,12 @@ fn devices(
             chip: proposed.as_ref().map(|_| image::PROPOSED),
             text: Some(words::GPU_TEXT),
             trailing,
-            trail,
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     );
-    let (trailing, trail) = switch(
+    let trailing = switch(
         Key::named("barita-iso-other-devices"),
         false,
         false,
@@ -541,13 +488,12 @@ fn devices(
             text: Some(words::OTHER_DEVICES_TEXT),
             muted: true,
             trailing,
-            trail,
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     );
-    section(2, words::DEVICES, vec![gpu, other], outer(width), cx)
+    section(2, words::DEVICES, vec![gpu, other], outer(width, cx), cx)
 }
 
 /// A field with its add button, and the note under it.
@@ -558,29 +504,23 @@ fn add_row(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Piece {
+) -> View {
     let theme = cx.theme;
     let (key, id, placeholder) = field;
-    let inner = width - 2.0 * spacing::MD;
-    let button_width = button_room(words::ADD_BUTTON, theme);
-    let field_width = (inner - button_width - spacing::SM).max(1.0);
     let mut line = view::row(part("barita-iso-add", id.0, 0))
-        .gap(spacing::SM)
-        .child(text_field(key, id, placeholder, None, enabled, cx).width(field_width))
-        .child(button(
-            add,
-            words::ADD_BUTTON,
-            ButtonKind::Normal,
-            enabled,
-            cx,
-        ));
+        .gap(theme.spacing.sm)
+        .child(
+            text_field(key, id, placeholder, None, enabled, cx)
+                .grow()
+                .min_width(0.0),
+        )
+        .child(button(add, words::ADD_BUTTON, ButtonKind::Normal, enabled, cx).shrink(0.0));
     line.style.align_items = AlignItems::CENTER;
     let mut column = view::col(part("barita-iso-add", id.0, 1))
         .width(width)
-        .gap(spacing::XS)
-        .padding_xy(spacing::MD, spacing::SM)
+        .gap(theme.spacing.xs)
+        .padding_xy(theme.spacing.md, theme.spacing.sm)
         .child(line);
-    let mut height = control::FIELD_HEIGHT + 2.0 * spacing::SM;
     if let Some(note) = note {
         let ink = style(
             theme.type_scale.caption,
@@ -588,11 +528,9 @@ fn add_row(
             false,
             Role::TextLo,
         );
-        column =
-            column.child(view::text(part("barita-iso-add", id.0, 2), note, ink).max_width(inner));
-        height += lines(note, ink.size, inner) * ink.size * LINE + spacing::XS;
+        column = column.child(view::text(part("barita-iso-add", id.0, 2), note, ink).wrap());
     }
-    (column.height(height), height)
+    column
 }
 
 fn path_row(
@@ -601,8 +539,7 @@ fn path_row(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Piece {
-    let theme = cx.theme;
+) -> View {
     let shown = words::xdg(&path.path).map_or_else(|| tilde_under(&path.path, home), str::to_owned);
     let mode = if path.mode == PathMode::Ro {
         words::RO
@@ -628,11 +565,10 @@ fn path_row(
             title: &shown,
             mono: Some(&mono),
             trailing: vec![remove],
-            trail: control::ICON_BUTTON_SIZE,
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     )
 }
 
@@ -642,7 +578,7 @@ fn files(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> [Piece; 2] {
+) -> [View; 2] {
     let theme = cx.theme;
     let home = tilde(&item.home);
     let mut rows = vec![row(
@@ -652,23 +588,21 @@ fn files(
             title: words::OWN_HOME,
             mono: Some(&home),
             text: Some(words::OWN_HOME_TEXT),
-            trailing: vec![chip(
+            trailing: vec![tag(
                 Key::named("barita-iso-home-chip"),
-                Key::named("barita-iso-home-chip-text"),
                 words::ALWAYS,
                 Role::ControlFill,
-                theme,
+                cx,
             )],
-            trail: chip_width(words::ALWAYS, theme),
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     )];
     if app.is_some() {
-        rows.push(image::program_row(width, theme));
+        rows.push(image::program_row(width, cx));
     }
-    let (trailing, trail) = switch(
+    let trailing = switch(
         switch_key(&ProfileKey::Look),
         item.values.look,
         enabled,
@@ -683,11 +617,10 @@ fn files(
             mono: Some(words::LOOK_MONO),
             text: Some(words::LOOK_TEXT),
             trailing,
-            trail,
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     ));
     rows.extend(
         item.paths
@@ -702,19 +635,16 @@ fn files(
         width,
         cx,
     ));
-    let inner = width - 2.0 * spacing::MD;
     let note = style(
         theme.type_scale.caption,
         Weight::Regular,
         false,
         Role::TextLo,
     );
-    let height = size::CONTROL_HEIGHT + note.size * LINE + spacing::XS + spacing::SM;
-    let find = view::col(Key::named("barita-iso-find-row"))
+    let mut find = view::col(Key::named("barita-iso-find-row"))
         .width(width)
-        .height(height)
-        .gap(spacing::XS)
-        .padding_xy(spacing::MD, 0.0)
+        .gap(theme.spacing.xs)
+        .padding_xy(theme.spacing.md, 0.0)
         .child(button_with_icon(
             find_key(),
             "search",
@@ -723,17 +653,13 @@ fn files(
             enabled,
             cx,
         ))
-        .child(view::text(
-            Key::named("barita-iso-find-note"),
-            &cut_to_width(words::FIND_NOTE, note.size, inner),
-            note,
-        ));
-    rows.push((find, height));
-    section(3, words::FILES, rows, outer(width), cx)
+        .child(view::text(Key::named("barita-iso-find-note"), words::FIND_NOTE, note).elide());
+    find.style.padding.bottom = LengthPercentage::length(theme.spacing.sm);
+    rows.push(find);
+    section(3, words::FILES, rows, outer(width, cx), cx)
 }
 
-fn portals(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [Piece; 2] {
-    let theme = cx.theme;
+fn portals(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [View; 2] {
     let mut rows = vec![row(
         Spec {
             id: 9,
@@ -741,24 +667,22 @@ fn portals(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [P
             title: words::SETTINGS_PORTAL,
             mono: Some(words::SETTINGS_MONO),
             text: Some(words::SETTINGS_TEXT),
-            trailing: vec![chip(
+            trailing: vec![tag(
                 Key::named("barita-iso-settings-chip"),
-                Key::named("barita-iso-settings-chip-text"),
                 words::ALWAYS,
                 Role::ControlFill,
-                theme,
+                cx,
             )],
-            trail: chip_width(words::ALWAYS, theme),
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     )];
     for (portal, icon_name) in PORTALS {
         let Some((title, text)) = words::portal(portal.as_str()) else {
             continue;
         };
-        let (trailing, trail) = switch(
+        let trailing = switch(
             portal_key(&portal),
             item.portals.contains(&portal),
             enabled,
@@ -774,11 +698,10 @@ fn portals(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [P
                 mono: Some(&mono),
                 text: Some(text),
                 trailing,
-                trail,
                 ..Spec::default()
             },
             width,
-            theme,
+            cx,
         ));
     }
     for (at, (title, why)) in words::NOT_OFFERED.iter().enumerate() {
@@ -792,15 +715,14 @@ fn portals(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [P
                 ..Spec::default()
             },
             width,
-            theme,
+            cx,
         ));
     }
-    section(4, words::PORTALS, rows, outer(width), cx)
+    section(4, words::PORTALS, rows, outer(width, cx), cx)
 }
 
-fn bus(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [Piece; 2] {
-    let theme = cx.theme;
-    let mut rows: Vec<Piece> = item
+fn bus(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [View; 2] {
+    let mut rows: Vec<View> = item
         .bus
         .iter()
         .map(|entry| {
@@ -812,12 +734,11 @@ fn bus(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [Piece
             };
             let id = id_of(&entry.name);
             let trailing = vec![
-                chip(
+                tag(
                     part("barita-iso-bus-chip", id, 0),
-                    part("barita-iso-bus-chip", id, 1),
                     word,
                     Role::ControlFill,
-                    theme,
+                    cx,
                 ),
                 icon_button(
                     bus_key(&entry.name),
@@ -833,11 +754,10 @@ fn bus(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [Piece
                     title: &entry.name,
                     mono: Some(if own { words::BUS_OWN } else { words::BUS_TALK }),
                     trailing,
-                    trail: chip_width(word, theme) + control::ICON_BUTTON_SIZE + spacing::MD,
                     ..Spec::default()
                 },
                 width,
-                theme,
+                cx,
             )
         })
         .collect();
@@ -850,7 +770,7 @@ fn bus(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [Piece
                 ..Spec::default()
             },
             width,
-            theme,
+            cx,
         ));
     }
     rows.push(add_row(
@@ -861,7 +781,7 @@ fn bus(item: &ProfileItem, enabled: bool, width: f32, cx: &ViewCx<'_>) -> [Piece
         width,
         cx,
     ));
-    section(5, words::BUS, rows, outer(width), cx)
+    section(5, words::BUS, rows, outer(width, cx), cx)
 }
 
 fn launcher(
@@ -869,7 +789,7 @@ fn launcher(
     app: Option<&AppimageItem>,
     width: f32,
     cx: &ViewCx<'_>,
-) -> [Piece; 2] {
+) -> [View; 2] {
     let theme = cx.theme;
     let menu = format!("{}.desktop", item.id);
     // A file that could not be read has no command and may name no entry.
@@ -888,11 +808,11 @@ fn launcher(
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     )];
     // An AppImage has no system entry to hide: its entry and icon come from the image.
     match app {
-        Some(app) => rows.extend(image::icon_row(app, width, theme)),
+        Some(app) => rows.extend(image::icon_row(app, width, cx)),
         None if hidden.is_empty() => {}
         None => rows.push(row(
             Spec {
@@ -907,7 +827,7 @@ fn launcher(
                 ..Spec::default()
             },
             width,
-            theme,
+            cx,
         )),
     }
     if let Some(command) = mime_command(item).filter(|_| app.is_none()) {
@@ -927,30 +847,24 @@ fn launcher(
                 title: &title,
                 text: Some(words::MIME_TEXT),
                 trailing: vec![copy_button],
-                trail: button_room(words::COPY, theme),
                 ..Spec::default()
             },
             width,
-            theme,
+            cx,
         ));
-        let inner = width - 2.0 * spacing::MD;
         let ink = style(
             theme.type_scale.caption,
             Weight::Regular,
             true,
             Role::TextHi,
         );
-        let height = lines(&command, ink.size, inner) * ink.size * LINE + 2.0 * spacing::SM;
         let code = view::col(Key::named("barita-iso-mime-code"))
             .width(width)
-            .height(height)
             .radius(theme.radius_md)
             .fill(Role::ControlFill)
-            .padding_xy(spacing::MD, spacing::SM)
-            .child(
-                view::text(Key::named("barita-iso-mime-command"), &command, ink).max_width(inner),
-            );
-        rows.push((code, height));
+            .padding_xy(theme.spacing.md, theme.spacing.sm)
+            .child(view::text(Key::named("barita-iso-mime-command"), &command, ink).wrap());
+        rows.push(code);
     }
     let note = style(
         theme.type_scale.caption,
@@ -958,24 +872,20 @@ fn launcher(
         false,
         Role::TextLo,
     );
-    let inner = width - 2.0 * spacing::MD;
-    let height = lines(words::LAUNCHER_NOTE, note.size, inner) * note.size * LINE + 2.0 * PAD;
-    rows.push((
+    rows.push(
         view::col(Key::named("barita-iso-launcher-note"))
             .width(width)
-            .height(height)
-            .padding_xy(spacing::MD, PAD)
+            .padding_xy(theme.spacing.md, PAD)
             .child(
                 view::text(
                     Key::named("barita-iso-launcher-note-text"),
                     words::LAUNCHER_NOTE,
                     note,
                 )
-                .max_width(inner),
+                .wrap(),
             ),
-        height,
-    ));
-    section(6, words::LAUNCHER, rows, outer(width), cx)
+    );
+    section(6, words::LAUNCHER, rows, outer(width, cx), cx)
 }
 
 /// The editor's column under its header: banners, then the sections. A profile whose file cannot
@@ -987,9 +897,9 @@ pub(super) fn body(
     enabled: bool,
     (shelf, width): (&Shelf, f32),
     cx: &ViewCx<'_>,
-) -> Vec<Piece> {
-    let rows = width - 2.0 * spacing::CARD_INSET;
-    let mut out = banners(item, env, width, cx.theme);
+) -> Vec<View> {
+    let rows = width - 2.0 * cx.theme.metrics.plate_padding;
+    let mut out = banners(item, env, width, cx);
     if let Some(app) = app {
         out.extend(image::banners(app, item, env, width, cx));
         out.extend(image::origin(app, item, env, rows, cx));
@@ -1017,48 +927,45 @@ pub fn header(
     cx: &ViewCx<'_>,
 ) -> View {
     let theme = cx.theme;
-    let back_room = back
-        .as_ref()
-        .map_or(0.0, |_| control::ICON_BUTTON_SIZE + spacing::MD);
-    let button_width = button_room(words::REMOVE_PROFILE, theme);
-    let room = (width - size::GLYPH_TILE - 2.0 * spacing::MD - button_width - back_room).max(1.0);
+    let sub = visible(&app.map_or_else(
+        || {
+            if item.entry.is_empty() {
+                item.id.clone()
+            } else {
+                words::sub_line(&item.id, &item.entry)
+            }
+        },
+        |app| words::appimage_head(&item.id, app.version.as_deref()),
+    ));
     let text = view::col(Key::named("barita-iso-head-text"))
-        .width(room)
+        .grow()
+        .min_width(0.0)
         .clip()
-        .child(view::text(
-            Key::named("barita-iso-head-name"),
-            &cut_to_width(&visible(&item.name), theme.type_scale.body, room),
-            style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi),
-        ))
-        .child(view::text(
-            Key::named("barita-iso-head-sub"),
-            &cut_to_width(
-                &visible(&app.map_or_else(
-                    || {
-                        if item.entry.is_empty() {
-                            item.id.clone()
-                        } else {
-                            words::sub_line(&item.id, &item.entry)
-                        }
-                    },
-                    |app| words::appimage_head(&item.id, app.version.as_deref()),
-                )),
-                theme.type_scale.caption,
-                room,
-            ),
-            style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                false,
-                Role::TextLo,
-            ),
-        ));
-    let mut spacer = view::row(Key::named("barita-iso-head-spacer")).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
+        .child(
+            view::text(
+                Key::named("barita-iso-head-name"),
+                &visible(&item.name),
+                style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi),
+            )
+            .elide(),
+        )
+        .child(
+            view::text(
+                Key::named("barita-iso-head-sub"),
+                &sub,
+                style(
+                    theme.type_scale.caption,
+                    Weight::Regular,
+                    false,
+                    Role::TextLo,
+                ),
+            )
+            .elide(),
+        );
     let mut head = view::row(Key::named("barita-iso-head"))
         .width(width)
         .height(super::editor::HEAD)
-        .gap(spacing::MD);
+        .gap(theme.spacing.md);
     if let Some(back) = back {
         head = head.child(back);
     }
@@ -1070,15 +977,17 @@ pub fn header(
             size::GLYPH_TILE,
         ))
         .child(text)
-        .child(spacer)
-        .child(button_with_icon(
-            remove_key(),
-            "user-trash",
-            words::REMOVE_PROFILE,
-            ButtonKind::Normal,
-            enabled,
-            cx,
-        ));
+        .child(
+            button_with_icon(
+                remove_key(),
+                "user-trash",
+                words::REMOVE_PROFILE,
+                ButtonKind::Normal,
+                enabled,
+                cx,
+            )
+            .shrink(0.0),
+        );
     head.style.align_items = AlignItems::CENTER;
     head
 }

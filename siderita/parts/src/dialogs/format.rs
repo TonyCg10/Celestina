@@ -8,12 +8,11 @@ use celestina_app::{
     FieldId, Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{radius, spacing};
 use celestina_ui::{view, View};
 
 use super::{
-    buttons, cancel_button, cancel_key, column, confirm_button, confirm_key, heading, paragraph,
-    size_es, text_style, Answer, Confirmed, FIELD_LABEL,
+    cancel_button, cancel_key, confirm_button, confirm_key, framed, paragraph, size_es, text_style,
+    Answer, Confirmed, FIELD_LABEL,
 };
 use crate::copy;
 
@@ -264,19 +263,12 @@ impl FormatDialog {
 
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         let size = cx.theme.type_scale.row_secondary;
-        let mut parts = vec![
-            heading(
-                cx,
-                "sid-format-title",
-                &copy::format_title(&self.target.name),
-            ),
-            paragraph(
-                cx,
-                "sid-format-capacity",
-                &copy::format_capacity(&size_es(self.target.capacity)),
-                Role::TextLo,
-            ),
-        ];
+        let mut parts = vec![paragraph(
+            cx,
+            "sid-format-capacity",
+            &copy::format_capacity(&size_es(self.target.capacity)),
+            Role::TextLo,
+        )];
         let rows = FsKind::ALL.iter().enumerate().map(|(i, fs)| {
             let chosen = *fs == self.fs;
             let weight = if chosen {
@@ -285,8 +277,8 @@ impl FormatDialog {
                 Weight::Regular
             };
             let mut row = view::col(fs_key(i))
-                .padding_xy(spacing::MD, spacing::SM)
-                .radius(radius::SM)
+                .padding_xy(cx.theme.spacing.md, cx.theme.spacing.sm)
+                .radius(cx.theme.radius_sm)
                 .interactive()
                 .focusable()
                 .children([
@@ -354,8 +346,11 @@ impl FormatDialog {
             &self.warning(),
             Role::DangerInk,
         ));
-        parts.push(buttons(
-            "sid-format-buttons",
+
+        framed(
+            "sid-format",
+            &copy::format_title(&self.target.name),
+            parts,
             vec![
                 cancel_button(cx, copy::DIALOG_CANCEL),
                 confirm_button(
@@ -365,8 +360,8 @@ impl FormatDialog {
                     self.can_format(),
                 ),
             ],
-        ));
-        column("sid-format", parts)
+            cx,
+        )
     }
 
     fn switch(
@@ -379,7 +374,7 @@ impl FormatDialog {
         on: bool,
         enabled: bool,
     ) -> View {
-        let mut row = view::row(Key::named(name)).gap(spacing::SM);
+        let mut row = view::row(Key::named(name)).gap(cx.theme.spacing.sm);
         row.style.align_items = taffy::AlignItems::CENTER;
         row.children([
             view::text(

@@ -6,7 +6,6 @@ use celestina_app::{
     controls::{button_with_icon, ButtonKind},
     View, ViewCx,
 };
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key};
 
 use crate::{
@@ -14,7 +13,7 @@ use crate::{
     copy,
     source::{self, Env},
     states,
-    widgets::{blank, column_width, hint, line, page_area, plate, Line, Tone},
+    widgets::{blank, column_width, line, note, page_area, plate, Line, Tone},
 };
 
 const NOT_RUNNING: &str = "calistod is not running";
@@ -69,8 +68,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
         return states::board(env, Section::Connections, cx);
     }
     let area = env.source.area(Area::Connections);
-    let size = page_area(cx.size);
-    let theme = cx.theme;
+    let size = page_area(cx);
     let text = copy::connections::calisto_says;
     Some(match stand(&area) {
         Stand::Page => return None,
@@ -95,7 +93,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
                 ),
             ],
             size,
-            theme,
+            cx,
         ),
         Stand::SwitchedOff => blank(
             "barita-conn-state-off",
@@ -108,7 +106,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
                 cx,
             )],
             size,
-            theme,
+            cx,
         ),
         Stand::Refused => blank(
             "barita-conn-state-denied",
@@ -117,7 +115,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
             copy::connections::DENIED_TEXT,
             Vec::new(),
             size,
-            theme,
+            cx,
         ),
         Stand::Loading => states::loading(size, cx),
         Stand::Newer => blank(
@@ -127,7 +125,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
             copy::connections::OLD_TEXT,
             Vec::new(),
             size,
-            theme,
+            cx,
         ),
         Stand::Empty => blank(
             "barita-conn-state-empty",
@@ -136,7 +134,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
             copy::connections::EMPTY_TEXT,
             Vec::new(),
             size,
-            theme,
+            cx,
         ),
         Stand::Error => {
             let reason = area.reason.as_deref().unwrap_or(copy::states::NO_REASON);
@@ -151,29 +149,29 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
                     title: copy::connections::UNREADABLE.to_owned(),
                     sub: Some(text(reason)),
                     trailing: Vec::new(),
-                    trail: 0.0,
                     interactive: false,
                     selected: false,
                 },
-                width - 2.0 * spacing::CARD_INSET,
-                theme,
+                cx,
             );
             view::col(Key::named("barita-conn-state-error-page"))
                 .size(size.0, size.1)
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
                 .child(plate(
                     Key::named("barita-conn-state-error-card"),
                     vec![row],
                     width,
                     cx,
                 ))
-                .child(hint(
-                    Key::named("barita-conn-state-error-hint"),
-                    "info",
-                    copy::connections::STILL_WORKS,
-                    width,
-                    theme,
-                ))
+                .child(
+                    note(
+                        Key::named("barita-conn-state-error-hint"),
+                        "info",
+                        copy::connections::STILL_WORKS,
+                        cx,
+                    )
+                    .width(width),
+                )
         }
     })
 }

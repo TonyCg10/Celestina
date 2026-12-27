@@ -123,7 +123,7 @@ fn card_rect(surface: (f32, f32), card: (f32, f32)) -> Rect {
 
 /// The shape and corner radius `open` of the way from the mark to the card.
 #[must_use]
-pub fn morph(surface: (f32, f32), card: (f32, f32), open: f32) -> (Rect, f32) {
+pub fn morph(surface: (f32, f32), card: (f32, f32), open: f32, corner: f32) -> (Rect, f32) {
     let open = open.clamp(0.0, 1.0);
     let (from, to) = (mark_rect(surface), card_rect(surface, card));
     let between = |a: f32, b: f32| a + (b - a) * open;
@@ -133,7 +133,7 @@ pub fn morph(surface: (f32, f32), card: (f32, f32), open: f32) -> (Rect, f32) {
         w: between(from.w, to.w),
         h: between(from.h, to.h),
     };
-    let radius = between(MARK_H / 2.0, Theme::dark().radius_lg);
+    let radius = between(MARK_H / 2.0, corner);
     (rect, radius.min(rect.w.min(rect.h) / 2.0))
 }
 
@@ -142,8 +142,14 @@ pub fn morph(surface: (f32, f32), card: (f32, f32), open: f32) -> (Rect, f32) {
 /// on a `live` surface (one whose mode has not ended), the pointer on the
 /// corner square and, once it is opening, on the shape.
 #[must_use]
-pub fn regions(look: Look, surface: (f32, f32), card: (f32, f32), live: bool) -> Regions {
-    let (rect, radius) = morph(surface, card, look.open);
+pub fn regions(
+    look: Look,
+    surface: (f32, f32),
+    card: (f32, f32),
+    live: bool,
+    corner_radius: f32,
+) -> Regions {
+    let (rect, radius) = morph(surface, card, look.open, corner_radius);
     let shape = silhouette_slices(rect, radius, SILHOUETTE_STEP);
     let blur = if look.presence >= BLUR_MIN_PRESENCE {
         shape.clone()
@@ -190,8 +196,8 @@ pub trait Measure: FnMut(&str, &TextStyle, Option<f32>) -> (f32, f32) {}
 impl<F: FnMut(&str, &TextStyle, Option<f32>) -> (f32, f32)> Measure for F {}
 
 /// The width of `chips` side by side.
-fn chips_width(chips: &[Chip]) -> f32 {
-    let gaps = chips.len().saturating_sub(1) as f32 * Theme::dark().spacing.xs;
+fn chips_width(chips: &[Chip], gap: f32) -> f32 {
+    let gaps = chips.len().saturating_sub(1) as f32 * gap;
     chips.iter().map(|chip| chip.1).sum::<f32>() + gaps
 }
 
@@ -218,6 +224,7 @@ fn chip(measure: &mut impl Measure, text: String, style: &TextStyle) -> Chip {
 fn fit_keys(
     keys: &[String],
     room: f32,
+    gap: f32,
     style: &TextStyle,
     measure: &mut impl Measure,
 ) -> Vec<Chip> {
@@ -225,17 +232,17 @@ fn fit_keys(
     for key in keys {
         chips.push(chip(measure, key.clone(), style));
         // The rest cannot fit either, however many they are.
-        if chips_width(&chips) > room {
+        if chips_width(&chips, gap) > room {
             break;
         }
     }
-    if chips.len() == keys.len() && chips_width(&chips) <= room {
+    if chips.len() == keys.len() && chips_width(&chips, gap) <= room {
         return chips;
     }
     let mark = chip(measure, ELLIPSIS.to_string(), style);
     while !chips.is_empty() {
         chips.push(mark.clone());
-        if chips_width(&chips) <= room {
+        if chips_width(&chips, gap) <= room {
             return chips;
         }
         chips.truncate(chips.len() - 2);
@@ -245,11 +252,7 @@ fn fit_keys(
         return chips;
     };
     let marked = keys.len() > 1;
-    let beside = if marked {
-        mark.1 + Theme::dark().spacing.xs
-    } else {
-        0.0
-    };
+    let beside = if marked { mark.1 + gap } else { 0.0 };
     let (text, _) = cut(measure, first, style, room - beside - 2.0 * CHIP_PAD);
     chips.push(chip(measure, text, style));
     if marked {
@@ -307,9 +310,13 @@ pub fn card(menu: &Menu, theme: &Theme, surface: (f32, f32), mut measure: impl M
     let chips: Vec<Vec<Chip>> = menu
         .rows
         .iter()
-        .map(|row| fit_keys(&row.keys, keys_max, &styles.chip, measure))
+        .map(|row| fit_keys(&row.keys, keys_max, space.xs, &styles.chip, measure))
         .collect();
-    let key_cell = key_extra + chips.iter().map(|c| chips_width(c)).fold(0.0, f32::max);
+    let key_cell = key_extra
+        + chips
+            .iter()
+            .map(|c| chips_width(c, space.xs))
+            .fold(0.0, f32::max);
 
     // What each part would like, which sizes the card.
     let head_extra = 2.0 * space.md + HEAD_DOT + space.sm;
@@ -497,7 +504,7 @@ pub fn paint(
     if look.presence <= 0.0 {
         return;
     }
-    let (shape, radius) = morph(surface, card, look.open);
+    let (shape, radius) = morph(surface, card, look.open, painter.theme().radius_lg);
     let open = look.open.clamp(0.0, 1.0);
     let between = |a: f32, b: f32| a + (b - a) * open;
     let mark = mark_rect(surface);
@@ -704,24 +711,30 @@ mod tests {
     fn the_shape_goes_from_the_mark_to_the_card() {
         let theme = Theme::dark();
         let margins = |r: Rect| (SURFACE.0 - r.x - r.w, SURFACE.1 - r.y - r.h);
-        let (mark, radius) = morph(SURFACE, CARD, 0.0);
+        let (mark, radius) = morph(SURFACE, CARD, 0.0, Theme::dark().radius_lg);
         assert_eq!((mark.w, mark.h, radius), (44.0, 24.0, 12.0));
         assert_eq!(margins(mark), (12.0, 12.0));
-        let (full, radius) = morph(SURFACE, CARD, 1.0);
+        let (full, radius) = morph(SURFACE, CARD, 1.0, Theme::dark().radius_lg);
         assert_eq!((full.w, full.h), CARD);
         assert_eq!(margins(full), (12.0, 12.0));
         assert_eq!(radius, theme.radius_lg);
-        let (half, radius) = morph(SURFACE, CARD, 0.5);
+        let (half, radius) = morph(SURFACE, CARD, 0.5, Theme::dark().radius_lg);
         assert_eq!((half.w, half.h), (182.0, 112.0));
         assert_eq!(radius, 16.0);
         // A value past either end is the end.
-        assert_eq!(morph(SURFACE, CARD, -1.0), morph(SURFACE, CARD, 0.0));
-        assert_eq!(morph(SURFACE, CARD, 2.0), morph(SURFACE, CARD, 1.0));
+        assert_eq!(
+            morph(SURFACE, CARD, -1.0, Theme::dark().radius_lg),
+            morph(SURFACE, CARD, 0.0, Theme::dark().radius_lg)
+        );
+        assert_eq!(
+            morph(SURFACE, CARD, 2.0, Theme::dark().radius_lg),
+            morph(SURFACE, CARD, 1.0, Theme::dark().radius_lg)
+        );
     }
 
     #[test]
     fn at_rest_the_corner_takes_the_pointer_and_the_mark_is_blurred() {
-        let rest = regions(look(1.0, 0.0), SURFACE, CARD, true);
+        let rest = regions(look(1.0, 0.0), SURFACE, CARD, true, Theme::dark().radius_lg);
         assert_eq!(
             rest.input,
             [Rect {
@@ -731,7 +744,7 @@ mod tests {
                 h: 56.0
             }]
         );
-        let (mark, radius) = morph(SURFACE, CARD, 0.0);
+        let (mark, radius) = morph(SURFACE, CARD, 0.0, Theme::dark().radius_lg);
         assert_eq!(rest.blur, silhouette_slices(mark, radius, SILHOUETTE_STEP));
         let square = corner(SURFACE);
         assert!(square.contains(mark.x, mark.y), "the whole mark opens");
@@ -747,37 +760,61 @@ mod tests {
     #[test]
     fn an_open_card_adds_its_shape_to_the_input_and_is_blurred() {
         let theme = Theme::dark();
-        let (shape, radius) = morph(SURFACE, CARD, 1.0);
+        let (shape, radius) = morph(SURFACE, CARD, 1.0, Theme::dark().radius_lg);
         let slices = silhouette_slices(shape, radius, SILHOUETTE_STEP);
         assert_eq!(radius, theme.radius_lg);
-        let open = regions(look(1.0, 1.0), SURFACE, CARD, true);
+        let open = regions(look(1.0, 1.0), SURFACE, CARD, true, Theme::dark().radius_lg);
         assert_eq!(open.blur, slices);
         assert_eq!(open.input[0], corner(SURFACE));
         assert_eq!(open.input[1..], slices);
         // On its way the shape is the one drawn.
-        let half = regions(look(1.0, 0.5), SURFACE, CARD, true);
-        let (shape, radius) = morph(SURFACE, CARD, 0.5);
+        let half = regions(look(1.0, 0.5), SURFACE, CARD, true, Theme::dark().radius_lg);
+        let (shape, radius) = morph(SURFACE, CARD, 0.5, Theme::dark().radius_lg);
         assert_eq!(half.blur, silhouette_slices(shape, radius, SILHOUETTE_STEP));
     }
 
     #[test]
     fn a_leaving_card_takes_no_pointer_and_is_blurred_while_seen() {
-        let leaving = regions(look(0.5, 1.0), SURFACE, CARD, false);
+        let leaving = regions(
+            look(0.5, 1.0),
+            SURFACE,
+            CARD,
+            false,
+            Theme::dark().radius_lg,
+        );
         assert!(leaving.input.is_empty());
         assert!(!leaving.blur.is_empty());
-        let gone = regions(look(0.0, 1.0), SURFACE, CARD, false);
+        let gone = regions(
+            look(0.0, 1.0),
+            SURFACE,
+            CARD,
+            false,
+            Theme::dark().radius_lg,
+        );
         assert_eq!(gone, Regions::default());
     }
 
     #[test]
     fn a_nearly_clear_card_leaves_the_blur_region() {
         // The compositor's blur cannot fade: under faint glass it is a sharp box.
-        let faint = regions(look(0.34, 1.0), SURFACE, CARD, false);
+        let faint = regions(
+            look(0.34, 1.0),
+            SURFACE,
+            CARD,
+            false,
+            Theme::dark().radius_lg,
+        );
         assert_eq!(faint, Regions::default());
-        let seen = regions(look(0.35, 1.0), SURFACE, CARD, false);
+        let seen = regions(
+            look(0.35, 1.0),
+            SURFACE,
+            CARD,
+            false,
+            Theme::dark().radius_lg,
+        );
         assert!(!seen.blur.is_empty());
         // The pointer's region does not follow the opacity.
-        let appearing = regions(look(0.1, 1.0), SURFACE, CARD, true);
+        let appearing = regions(look(0.1, 1.0), SURFACE, CARD, true, Theme::dark().radius_lg);
         assert!(appearing.blur.is_empty());
         assert!(appearing.input.len() > 1);
     }
@@ -938,17 +975,17 @@ mod tests {
         let style = chip_style(&Theme::dark());
         let mut measure = fake_measure;
         let keys: Vec<String> = (0..20).map(|n| format!("Key{n}")).collect();
-        let fitted = fit_keys(&keys, 302.0, &style, &mut measure);
+        let fitted = fit_keys(&keys, 302.0, 4.0, &style, &mut measure);
         assert!(fitted.len() < keys.len() && fitted.len() > 1);
         assert_eq!(
             fitted.last().map(|chip| chip.0.clone()),
             Some(ELLIPSIS.to_string())
         );
-        assert!(chips_width(&fitted) <= 302.0);
-        let alone = fit_keys(&["w".repeat(100)], 302.0, &style, &mut measure);
+        assert!(chips_width(&fitted, 4.0) <= 302.0);
+        let alone = fit_keys(&["w".repeat(100)], 302.0, 4.0, &style, &mut measure);
         assert_eq!(alone.len(), 1);
-        assert!(alone[0].0.contains(ELLIPSIS) && chips_width(&alone) <= 302.0);
-        let all = fit_keys(&keys[..3], 302.0, &style, &mut measure);
+        assert!(alone[0].0.contains(ELLIPSIS) && chips_width(&alone, 4.0) <= 302.0);
+        let all = fit_keys(&keys[..3], 302.0, 4.0, &style, &mut measure);
         assert_eq!(all.len(), 3);
     }
 }

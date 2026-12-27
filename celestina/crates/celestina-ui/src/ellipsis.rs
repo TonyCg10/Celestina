@@ -14,6 +14,9 @@ use unicode_segmentation::UnicodeSegmentation;
 /// The mark that stands for the cut text.
 pub const ELLIPSIS: char = '\u{2026}';
 
+/// Clusters, the dot included, of the longest extension a cut keeps whole.
+const LONGEST_EXTENSION: usize = 10;
+
 /// `text` whole if `width_of` says it fits `max_width`; else its start and its
 /// end around an ellipsis (about two fifths of what is kept at the end, never
 /// splitting a grapheme cluster), keeping as much as still fits. When not
@@ -27,9 +30,32 @@ pub fn fit_middle(text: &str, max_width: f32, mut width_of: impl FnMut(&str) -> 
     if width_of(text) <= max_width {
         return text.to_owned();
     }
+    cut_middle(text, 0, |s| width_of(s) <= max_width)
+}
+
+/// The longest middle cut of `text` that `fits` and keeps its extension
+/// whole, for a file name that does not fit; the ellipsis alone when none
+/// does.
+pub(crate) fn longest_middle(text: &str, fits: impl FnMut(&str) -> bool) -> String {
+    let extension = match text.rfind('.') {
+        Some(at) if at > 0 => text[at..].graphemes(true).count(),
+        _ => 0,
+    };
+    // A longer "extension" is just the rest of a name with a dot in it.
+    let least = if extension <= LONGEST_EXTENSION {
+        extension
+    } else {
+        0
+    };
+    cut_middle(text, least, fits)
+}
+
+/// The longest middle cut of `text` that `fits`, keeping at least `tail_least`
+/// clusters of its end while it can.
+fn cut_middle(text: &str, tail_least: usize, mut fits_in: impl FnMut(&str) -> bool) -> String {
     let clusters: Vec<&str> = text.graphemes(true).collect();
     let cut = |kept: usize| {
-        let tail = (kept * 2).div_ceil(5);
+        let tail = (kept * 2).div_ceil(5).max(tail_least.min(kept));
         let mut cut = clusters[..kept - tail].concat();
         cut.push(ELLIPSIS);
         cut.push_str(&clusters[clusters.len() - tail..].concat());
@@ -42,7 +68,7 @@ pub fn fit_middle(text: &str, max_width: f32, mut width_of: impl FnMut(&str) -> 
     while wide - fits > 1 {
         let kept = fits + (wide - fits) / 2;
         let candidate = cut(kept);
-        if width_of(&candidate) <= max_width {
+        if fits_in(&candidate) {
             fits = kept;
             best = candidate;
         } else {
@@ -60,6 +86,12 @@ pub fn fit_end(text: &str, max_width: f32, mut width_of: impl FnMut(&str) -> f32
     if width_of(text) <= max_width {
         return text.to_owned();
     }
+    longest_start(text, |s| width_of(s) <= max_width)
+}
+
+/// The longest start of `text` that `fits` with an ellipsis after it, for a
+/// text that does not fit whole; the ellipsis alone when none does.
+pub(crate) fn longest_start(text: &str, mut fits: impl FnMut(&str) -> bool) -> String {
     let ends: Vec<usize> = text
         .grapheme_indices(true)
         .map(|(i, _)| i)
@@ -70,7 +102,7 @@ pub fn fit_end(text: &str, max_width: f32, mut width_of: impl FnMut(&str) -> f32
     let (mut lo, mut hi) = (0, ends.len());
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if width_of(&cut(ends[mid - 1])) <= max_width {
+        if fits(&cut(ends[mid - 1])) {
             lo = mid;
         } else {
             hi = mid - 1;

@@ -20,17 +20,23 @@ use celestina_core::{atomic_file, xdg};
 use celestina_settings::{
     env_forces_reduced_motion, load_stored, load_stored_strict, save,
     shell_file::{self, Mode, Settings, UpdateError, WallpaperSettings},
-    Appearance, SettingsError, TextScale,
+    Appearance, Density, Roundness, SettingsError, TextScale,
 };
 
 use super::{outputs, Failure, Msg};
-use crate::fake::{self, Mode as Backends};
+use crate::{
+    compositor,
+    fake::{self, Mode as Backends},
+};
 
 /// One change of the settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     TextScale(TextScale),
     ReducedMotion(bool),
+    Density(Density),
+    /// Also the compositor's file, which holds the window radius.
+    Roundness(Roundness),
     /// How the pictures are laid onto the outputs.
     Mode(Mode),
     /// The folder the pictures are taken from (absolute).
@@ -48,6 +54,8 @@ impl Change {
         match self {
             Change::TextScale(scale) => appearance.text_scale = *scale,
             Change::ReducedMotion(on) => appearance.reduced_motion = *on,
+            Change::Density(density) => appearance.density = *density,
+            Change::Roundness(roundness) => appearance.roundness = *roundness,
             _ => return false,
         }
         true
@@ -202,7 +210,13 @@ impl Backing for Disk {
         // The file as stored, or no change at all: a file the reader does not
         // accept is not rewritten with defaults in place of what it holds.
         let mut stored = None;
-        if matches!(change, Change::TextScale(_) | Change::ReducedMotion(_)) {
+        if matches!(
+            change,
+            Change::TextScale(_)
+                | Change::ReducedMotion(_)
+                | Change::Density(_)
+                | Change::Roundness(_)
+        ) {
             stored = Some(load_stored_strict().map_err(|error| {
                 eprintln!("cuprita: appearance.toml: {}", chain(&error));
                 match error {
@@ -213,10 +227,17 @@ impl Backing for Disk {
         }
         if let Some(mut appearance) = stored {
             change.on_appearance(&mut appearance);
-            return save(&appearance).map_err(|error| {
+            save(&appearance).map_err(|error| {
                 eprintln!("cuprita: appearance.toml: {}", chain(&error));
                 Failure::AppearanceWrite
-            });
+            })?;
+            if matches!(change, Change::Roundness(_)) {
+                compositor::write().map_err(|error| {
+                    eprintln!("cuprita: celestina-material.kdl: {}", chain(&error));
+                    Failure::Compositor
+                })?;
+            }
+            return Ok(());
         }
         if let Change::Folder(folder) = change {
             check_folder(folder)?;

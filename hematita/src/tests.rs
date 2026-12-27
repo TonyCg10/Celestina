@@ -69,9 +69,8 @@ fn texts_of(view: &View) -> Vec<String> {
 }
 
 fn window(app: &Hematita, width: f32) -> View {
-    let theme = Theme::dark();
-    let page = placeholder_page(app.section(), &theme);
-    app.frame(&theme, (width, 680.0), page, None)
+    let page = placeholder_page(app.section(), &Theme::dark());
+    surface_view((width, 680.0), |cx| app.frame(page, None, None, cx))
 }
 
 /// The script's snapshot with the generation `generation`.
@@ -152,9 +151,10 @@ fn ctrl_1_to_6_select_sections() {
     assert_eq!(Section::from_shortcut(0), None);
     assert_eq!(Section::from_shortcut(7), None);
     let shortcuts = app::shortcuts();
-    assert_eq!(shortcuts.len(), 6);
+    assert_eq!(shortcuts.len(), 7);
+    assert_eq!(shortcuts[6], celestina_app_pieces::search_shortcut(7));
     // Ctrl alone, on the digits 1 to 6.
-    for (index, shortcut) in shortcuts.iter().enumerate() {
+    for (index, shortcut) in shortcuts.iter().take(6).enumerate() {
         assert!(shortcut.ctrl && !shortcut.alt && !shortcut.shift);
         assert_eq!(shortcut.keysym, 0x31 + u32::try_from(index).unwrap_or(0));
     }
@@ -170,7 +170,7 @@ fn width_under_720_shows_the_rail() {
     let tree = laid_out(wide.clone(), (1000.0, 680.0));
     assert_eq!(
         rect_of(&tree, nav::root_key()).w,
-        nav::plate_width(NavMode::List)
+        nav::plate_width(&Theme::dark(), NavMode::List)
     );
     assert!(texts_of(&wide).contains(&"Almacenamiento".to_owned()));
 
@@ -178,7 +178,7 @@ fn width_under_720_shows_the_rail() {
     let tree = laid_out(narrow, (700.0, 680.0));
     assert_eq!(
         rect_of(&tree, nav::root_key()).w,
-        nav::plate_width(NavMode::Rail)
+        nav::plate_width(&Theme::dark(), NavMode::Rail)
     );
     // The rail draws icons only: no title is in its view.
     assert!(texts_of(&nav::view(&Theme::dark(), 700.0, Section::Storage)).is_empty());
@@ -572,7 +572,7 @@ fn fit_view(
                 .unwrap_or_else(|| celestina_ui::view::col(celestina_ui::Key::named("no-dialog")));
             celestina_app::controls::testing::fit::dialog(content, size, theme)
         } else {
-            app.frame(theme, size, page.view(cx), page.status().as_deref())
+            app.frame(page.view(cx), page.search(cx), page.status().as_deref(), cx)
         }
     })
 }
@@ -583,7 +583,7 @@ fn every_page_fits() {
         performance::Performance, processes::tests as processes, section::SectionView,
         sensors::Sensors, services::tests as services,
     };
-    use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
+    use celestina_app_kit::fit::check_fit;
 
     let (storage, _guard) = crate::storage::tests::fit_pages();
     type Fit = (String, Section, Box<dyn SectionView>, bool);
@@ -644,16 +644,64 @@ fn every_page_fits() {
         }
     }
 
+    let min = crate::app::window_options(None, false).min_size;
+    let min = min.map_or((0.0, 0.0), |(w, h)| (w as f32, h as f32));
     for (name, section, page, modal) in &pages {
-        for size in FIT_SIZES {
-            for radius in FIT_RADII {
-                let build = |theme: &Theme, size| fit_view(*section, &**page, theme, size, *modal);
-                assert_eq!(
-                    check_fit(&build, size, radius),
-                    vec![],
-                    "{name} at {size:?} r{radius}"
-                );
-            }
-        }
+        let build = |theme: &Theme, size| fit_view(*section, &**page, theme, size, *modal);
+        assert_eq!(check_fit(&build, min), vec![], "{name}");
+    }
+}
+
+/// The open dialog of `page`, its title among its texts.
+pub(crate) fn title_of(page: &dyn crate::section::SectionView) -> String {
+    let mut shown = Vec::new();
+    let view = surface_view((1000.0, 680.0), |cx| {
+        page.modal(cx)
+            .unwrap_or_else(|| celestina_ui::view::col(celestina_ui::Key::named("no-dialog")))
+    });
+    texts(&view, &mut shown);
+    shown.first().cloned().unwrap_or_default()
+}
+
+/// Storage's two dialogs are checked beside its own tests.
+#[test]
+fn every_dialog_has_a_title() {
+    use crate::{processes::tests as processes, services::tests as services};
+
+    let signal = processes::table_asking();
+    let title = title_of(&signal);
+    assert!(
+        title.starts_with('\u{bf}') && title.ends_with('?'),
+        "{title:?}"
+    );
+    let unit = services::page_asking();
+    let title = title_of(&unit);
+    assert!(
+        title.starts_with('\u{bf}') && title.ends_with('?'),
+        "{title:?}"
+    );
+}
+
+#[test]
+fn the_searching_sections_put_their_field_in_the_title_band() {
+    let mut app = Hematita::new(Mode::Fake);
+    for section in Section::ALL {
+        app.select(section);
+        let view = surface_view((1000.0, 680.0), |cx| app.view(cx));
+        let fields = [
+            "hematita-processes-search",
+            "hematita-applications-search",
+            "hematita-services-search",
+        ];
+        let tree = laid_out(view, (1000.0, 680.0));
+        let found = fields
+            .iter()
+            .filter(|name| tree.node_by_key(celestina_ui::Key::named(name)).is_some())
+            .count();
+        let searches = matches!(
+            section,
+            Section::Processes | Section::Applications | Section::Services
+        );
+        assert_eq!(found, usize::from(searches), "{section:?}");
     }
 }

@@ -63,6 +63,9 @@ impl Pirita {
             }
             self.read_activity();
         }
+        if self.hide_search() {
+            cx.set_field_text(super::SEARCH_FIELD, "");
+        }
         cx.set_fullscreen(true);
         cx.activate();
         cx.focus(console::root_key());
@@ -151,7 +154,7 @@ impl Pirita {
             Some(ConsoleAction::GoToGame(_) | ConsoleAction::Manage) => self.leave_console(cx),
             Some(ConsoleAction::Options(id)) => {
                 self.leave_console(cx);
-                self.go(Page::Program(id));
+                self.go(Page::Program(id), cx);
             }
         }
         cx.redraw();

@@ -13,7 +13,7 @@ use celestina_app::{
 };
 use celestina_core::CancellationToken;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, radius, size, spacing};
+use celestina_tokens::generated::{border, radius};
 use celestina_ui::{view, Key, View};
 use fluorita_core::{
     Axis, BatchOperation, BatchProgress, Canvas, EditCapabilities, EditDocument, EditLimits,
@@ -26,6 +26,8 @@ pub use fluorita_edit::toolbox::{measure_still, Tools};
 
 use crate::{copy, image};
 
+/// What the capsule is taller than the button it holds (the stop).
+const CAPSULE_PAD: f32 = 10.0;
 /// The progress bar's size while a run goes on. Token candidates.
 const BAR: (f32, f32) = (120.0, 4.0);
 /// The divider between the bar's parts. Token candidate.
@@ -392,9 +394,9 @@ pub fn view(look: &Look, cx: &ViewCx<'_>) -> View {
         .stroke(Role::HairlineFloating)
         .stroke_width(border::HAIRLINE)
         .radius(radius::PILL)
-        .height(size::CONTROL_HEIGHT + spacing::SM)
-        .padding_xy(spacing::LG, 0.0)
-        .gap(spacing::SM);
+        .height(cx.theme.metrics.button + CAPSULE_PAD)
+        .padding_xy(cx.theme.spacing.lg, 0.0)
+        .gap(cx.theme.spacing.sm);
     capsule.style.align_items = AlignItems::CENTER;
     capsule = match look.running {
         Some((handled, total)) => {
@@ -460,6 +462,6 @@ pub fn view(look: &Look, cx: &ViewCx<'_>) -> View {
         .child(capsule);
     layer.style.align_items = AlignItems::CENTER;
     layer.style.justify_content = JustifyContent::END;
-    layer.style.padding.bottom = taffy::LengthPercentage::length(size::WINDOW_MARGIN);
+    layer.style.padding.bottom = taffy::LengthPercentage::length(cx.theme.metrics.window_margin);
     layer
 }

@@ -355,7 +355,7 @@ fn the_slider_grows_under_the_pointer_and_shows_its_knob() {
     let (mut bench, _) = bench(volume(75));
     let (ink, side) = knob(&bench);
     assert_eq!(ink.alpha, 0.0, "no knob at rest");
-    assert_eq!(share_of(ink.alpha(1.0), Role::TextHi), 1.0);
+    assert_eq!(share_of(ink.alpha(1.0), Role::SliderKnob), 1.0);
     assert!((side - KNOB_REST_SCALE * control::SLIDER_HEIGHT).abs() < 1e-3);
     let (x, y) = along(&bench, 0.5);
     bench.move_to(x, y);
@@ -465,9 +465,9 @@ fn a_muted_slider_keeps_its_level() {
     set_muted(&mut bench, &spec, true);
     assert_eq!(bench.rect(part(key(), "fill")), before);
     assert_eq!(
-        share_of(fill_ink(&bench), Role::TextLo),
+        share_of(fill_ink(&bench), Role::SliderFillMuted),
         1.0,
-        "the fill turns grey"
+        "the fill dims"
     );
     assert!(events(&bench).is_empty());
     // It still takes a level.
@@ -670,4 +670,14 @@ fn the_capsule_cuts_what_it_holds_to_its_shape() {
     );
     let fill = part(key(), "fill");
     assert!(inside.children.iter().any(|child| child.key == fill));
+}
+
+#[test]
+fn muted_slider_uses_white_thirty() {
+    let (mut bench, spec) = bench(volume(90));
+    set_muted(&mut bench, &spec, true);
+    assert_eq!(fill_ink(&bench), Ink::of(Role::SliderFillMuted));
+    assert_eq!(knob(&bench).0.role, Role::TextHi);
+    let fill = celestina_paint::Theme::dark().color(Role::SliderFillMuted);
+    assert!((fill.3 - 0.3).abs() < 0.01 && fill.0 == fill.2, "{fill:?}");
 }

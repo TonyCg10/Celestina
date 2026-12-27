@@ -1,18 +1,22 @@
-//! The appearance file: `reduced_motion` and `text_scale` in the root table.
+//! The appearance file: `reduced_motion`, `text_scale`, `density` and `roundness` in
+//! the root table.
 //! The `[material]` table is [`crate::material`]'s; an old `wallpaper_tint` key is kept and ignored.
 //!
-//! The file is TOML, but this module reads and rewrites only its two keys in
+//! The file is TOML, but this module reads and rewrites only its own keys in
 //! the root table, line by line. That is what lets [`save`] keep every other
 //! line — an unknown key a later release added, a comment the author wrote —
 //! byte for byte, which a parse-and-serialise round trip through a TOML
 //! library would not. Lines this module does not recognise are kept and
 //! ignored; a known key with a value it cannot read makes the whole file
 //! malformed, and [`load`] then answers the defaults without touching it.
+//! `density` and `roundness` are the exception: an unknown value of either falls
+//! back to that key's default alone.
 
 use std::path::{Path, PathBuf};
 
 use celestina_core::atomic_file;
 use celestina_core::xdg;
+use celestina_tokens::{Density, Roundness};
 
 use crate::SettingsError;
 
@@ -21,11 +25,13 @@ use crate::SettingsError;
 /// existed.
 const REDUCED_MOTION_VARIABLE: &str = "CELESTINA_REDUCED_MOTION";
 
-/// The file is two lines; anything near this is not an appearance file.
+/// The file is a few lines; anything near this is not an appearance file.
 pub(crate) const READ_LIMIT: u64 = 64 * 1024;
 
 const REDUCED_MOTION_KEY: &str = "reduced_motion";
 const TEXT_SCALE_KEY: &str = "text_scale";
+const DENSITY_KEY: &str = "density";
+const ROUNDNESS_KEY: &str = "roundness";
 
 /// How large the suite draws its text, as a factor on the theme's type roles.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -78,6 +84,8 @@ impl TextScale {
 pub struct Appearance {
     pub reduced_motion: bool,
     pub text_scale: TextScale,
+    pub density: Density,
+    pub roundness: Roundness,
 }
 
 /// `$XDG_CONFIG_HOME/celestina/appearance.toml`.
@@ -190,7 +198,7 @@ fn read_file(path: &Path) -> Appearance {
     }
 }
 
-/// Writes the two keys (`reduced_motion` and `text_scale`), atomically, keeping every other line of the file.
+/// Writes the four root keys, atomically, keeping every other line of the file.
 ///
 /// # Errors
 ///
@@ -220,11 +228,13 @@ pub(crate) struct Malformed {
     reason: &'static str,
 }
 
-/// One of the two keys this module owns.
+/// One of the keys this module owns, in the order they are added to a file.
 #[derive(Clone, Copy)]
 pub(crate) enum Known {
     ReducedMotion,
     TextScale,
+    Density,
+    Roundness,
 }
 
 /// What one line of the file is, as far as this module cares.
@@ -354,6 +364,8 @@ pub(crate) fn classify<'a>(lines: &[&'a str]) -> Vec<Line<'a>> {
         match key {
             REDUCED_MOTION_KEY => kinds.push(Line::Known(Known::ReducedMotion, value)),
             TEXT_SCALE_KEY => kinds.push(Line::Known(Known::TextScale, value)),
+            DENSITY_KEY => kinds.push(Line::Known(Known::Density, value)),
+            ROUNDNESS_KEY => kinds.push(Line::Known(Known::Roundness, value)),
             _ => {
                 let trimmed = value.trim_start();
                 for delimiter in ["\"\"\"", "'''"] {
@@ -423,11 +435,38 @@ fn boolean(
     }
 }
 
+/// A density or roundness value; one this release does not know is that key's
+/// default (logged), so it does not take the other keys with it.
+fn choice<T: Default>(
+    raw: &str,
+    line: usize,
+    seen: &mut bool,
+    repeated: &'static str,
+    from_name: fn(&str) -> Option<T>,
+) -> Result<T, Malformed> {
+    if std::mem::replace(seen, true) {
+        return Err(Malformed {
+            line,
+            reason: repeated,
+        });
+    }
+    let named = match scalar(raw) {
+        Scalar::Text(name) => from_name(name),
+        Scalar::Bare(_) => None,
+    };
+    Ok(named.unwrap_or_else(|| {
+        eprintln!("celestina-settings: line {line}: unknown value, using the default");
+        T::default()
+    }))
+}
+
 pub(crate) fn parse(text: &str) -> Result<Appearance, Malformed> {
     let lines: Vec<&str> = text.lines().collect();
     let mut value = Appearance::default();
     let mut seen_motion = false;
     let mut seen_scale = false;
+    let mut seen_density = false;
+    let mut seen_roundness = false;
     for (index, kind) in classify(&lines).into_iter().enumerate() {
         let line = index + 1;
         let (key, raw) = match kind {
@@ -461,6 +500,24 @@ pub(crate) fn parse(text: &str) -> Result<Appearance, Malformed> {
                     reason: "text_scale is not \"compact\", \"normal\", \"large\" or \"larger\"",
                 })?;
             }
+            Known::Density => {
+                value.density = choice(
+                    raw,
+                    line,
+                    &mut seen_density,
+                    "density is repeated",
+                    Density::from_name,
+                )?;
+            }
+            Known::Roundness => {
+                value.roundness = choice(
+                    raw,
+                    line,
+                    &mut seen_roundness,
+                    "roundness is repeated",
+                    Roundness::from_name,
+                )?;
+            }
         }
     }
     Ok(value)
@@ -474,7 +531,7 @@ pub(crate) fn trailing_comment(value: &str) -> &str {
     }
 }
 
-/// `existing` with the two known lines of the root table replaced (a repeat is
+/// `existing` with the known lines of the root table replaced (a repeat is
 /// dropped, a trailing comment kept), and any missing one added at the end of
 /// the root table, before the first real header. The rewritten lines use the
 /// file's own line ending.
@@ -485,7 +542,13 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
         "\n"
     };
     let motion = format!("{REDUCED_MOTION_KEY} = {}", value.reduced_motion);
-    let scale = format!("{TEXT_SCALE_KEY} = \"{}\"", value.text_scale.as_str());
+    // Indexed by `Known`.
+    let lines = [
+        motion,
+        format!("{TEXT_SCALE_KEY} = \"{}\"", value.text_scale.as_str()),
+        format!("{DENSITY_KEY} = \"{}\"", value.density.as_str()),
+        format!("{ROUNDNESS_KEY} = \"{}\"", value.roundness.as_str()),
+    ];
     let pieces: Vec<&str> = existing.split_inclusive('\n').collect();
     let bodies: Vec<&str> = pieces
         .iter()
@@ -495,27 +558,19 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
                 .map_or(*piece, |body| body.strip_suffix('\r').unwrap_or(body))
         })
         .collect();
-    let mut output = String::with_capacity(existing.len() + motion.len() + scale.len() + 8);
-    let mut wrote_motion = false;
-    let mut wrote_scale = false;
+    let mut output = String::with_capacity(existing.len() + 128);
+    let mut written = [false; 4];
     let mut in_root = true;
     for (piece, kind) in pieces.iter().zip(classify(&bodies)) {
         match kind {
             Line::Header if in_root => {
                 in_root = false;
-                append_missing(
-                    &mut output,
-                    eol,
-                    [(wrote_motion, &motion), (wrote_scale, &scale)],
-                );
+                append_missing(&mut output, eol, written, &lines);
             }
             Line::Known(key, raw) if in_root => {
-                let (written, line) = match key {
-                    Known::ReducedMotion => (&mut wrote_motion, &motion),
-                    Known::TextScale => (&mut wrote_scale, &scale),
-                };
-                if !std::mem::replace(written, true) {
-                    output.push_str(line);
+                let slot = key as usize;
+                if !std::mem::replace(&mut written[slot], true) {
+                    output.push_str(&lines[slot]);
                     output.push_str(trailing_comment(raw));
                     output.push_str(eol);
                 }
@@ -526,21 +581,17 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
         output.push_str(piece);
     }
     if in_root {
-        append_missing(
-            &mut output,
-            eol,
-            [(wrote_motion, &motion), (wrote_scale, &scale)],
-        );
+        append_missing(&mut output, eol, written, &lines);
     }
     output
 }
 
 /// Appends each line not yet written, on a line of its own.
-fn append_missing(output: &mut String, eol: &str, lines: [(bool, &String); 2]) {
-    if lines.iter().any(|(written, _)| !written) && !output.is_empty() && !output.ends_with('\n') {
+fn append_missing(output: &mut String, eol: &str, written: [bool; 4], lines: &[String; 4]) {
+    if written.contains(&false) && !output.is_empty() && !output.ends_with('\n') {
         output.push_str(eol);
     }
-    for (written, line) in lines {
+    for (written, line) in written.into_iter().zip(lines) {
         if !written {
             output.push_str(line);
             output.push_str(eol);
@@ -561,6 +612,7 @@ mod tests {
             Appearance {
                 reduced_motion: true,
                 text_scale: TextScale::Large,
+                ..Appearance::default()
             }
         );
     }
@@ -578,11 +630,12 @@ mod tests {
             &Appearance {
                 reduced_motion: true,
                 text_scale: TextScale::Compact,
+                ..Appearance::default()
             },
         );
         assert_eq!(
             text,
-            "# head\nreduced_motion = true\ntext_scale = \"compact\"\n[other]\nx = 1\n"
+            "# head\nreduced_motion = true\ntext_scale = \"compact\"\ndensity = \"normal\"\nroundness = \"current\"\n[other]\nx = 1\n"
         );
     }
 
@@ -593,7 +646,7 @@ mod tests {
             "reduced_motion = true\nreduced_motion = false\n",
             &Appearance::default(),
         );
-        assert_eq!(text, "reduced_motion = false\ntext_scale = \"normal\"\n");
+        assert_eq!(text, "reduced_motion = false\ntext_scale = \"normal\"\ndensity = \"normal\"\nroundness = \"current\"\n");
     }
 
     #[test]
@@ -603,11 +656,12 @@ mod tests {
             &Appearance {
                 reduced_motion: true,
                 text_scale: TextScale::Compact,
+                ..Appearance::default()
             },
         );
         assert_eq!(
             text,
-            "text_scale = \"compact\"  # mine\nreduced_motion = true\n"
+            "text_scale = \"compact\"  # mine\nreduced_motion = true\ndensity = \"normal\"\nroundness = \"current\"\n"
         );
     }
 
@@ -619,7 +673,7 @@ mod tests {
         );
         assert_eq!(
             text,
-            "# head\r\ntext_scale = \"normal\"\r\nreduced_motion = false\r\n"
+            "# head\r\ntext_scale = \"normal\"\r\nreduced_motion = false\r\ndensity = \"normal\"\r\nroundness = \"current\"\r\n"
         );
         assert!(!text.replace("\r\n", "").contains('\n'));
     }
@@ -630,7 +684,7 @@ mod tests {
         let text = rewrite(existing, &Appearance::default());
         assert_eq!(
             text,
-            "paths = [\n  [1, 2],\n  \"x\",\n]\nreduced_motion = false\ntext_scale = \"normal\"\n[other]\nx = 1\n"
+            "paths = [\n  [1, 2],\n  \"x\",\n]\nreduced_motion = false\ntext_scale = \"normal\"\ndensity = \"normal\"\nroundness = \"current\"\n[other]\nx = 1\n"
         );
         let after = "list = [\n  [3],\n]\ntext_scale = \"larger\"\n";
         assert_eq!(parse(after).expect("valid").text_scale, TextScale::Larger);
@@ -656,6 +710,7 @@ mod tests {
             Appearance {
                 reduced_motion: true,
                 text_scale: TextScale::Large,
+                ..Appearance::default()
             }
         );
     }
@@ -676,7 +731,7 @@ mod tests {
         let text = rewrite("wallpaper_tint = false\n", &Appearance::default());
         assert_eq!(
             text,
-            "wallpaper_tint = false\nreduced_motion = false\ntext_scale = \"normal\"\n"
+            "wallpaper_tint = false\nreduced_motion = false\ntext_scale = \"normal\"\ndensity = \"normal\"\nroundness = \"current\"\n"
         );
     }
 }

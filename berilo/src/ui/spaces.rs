@@ -32,9 +32,9 @@ pub fn header(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let who = centred(view::row(Key::named("space-header-plate")))
         .grow()
         .height(SPACE_HEADER)
-        .radius(10.0)
-        .padding_xy(8.0, 0.0)
-        .gap(8.0)
+        .radius(cx.theme.radius_button)
+        .padding_xy(cx.theme.spacing.sm, 0.0)
+        .gap(cx.theme.spacing.sm)
         .child(glyph(Key::named("space-icon"), icon, 18.0, Role::TextLo))
         .child(line(
             Key::named("space-name"),
@@ -84,7 +84,7 @@ fn chip(ui: &Ui, profile: &Profile, id: SpaceId) -> Option<View> {
     let space = profile.space(id)?;
     let key = k_chip(id);
     let plate = if id == ui.space {
-        Some(Role::AccentSoft)
+        Some(Role::SelectedWash)
     } else if ui.hover == Some(key) {
         Some(Role::RowHover)
     } else {
@@ -166,7 +166,7 @@ pub fn overflow_chip(hidden: usize, cx: &ViewCx<'_>) -> View {
     let mut chip = centred(view::row(k_overflow()))
         .height(SPACE_CHIP)
         .radius(SPACE_CHIP / 2.0)
-        .padding_xy(8.0, 0.0)
+        .padding_xy(cx.theme.spacing.sm, 0.0)
         .fill(Role::ControlFill)
         .interactive()
         .focusable();

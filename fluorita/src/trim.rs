@@ -23,7 +23,6 @@ mod view;
 
 /// What the top bar leaves above the film, and the block of clocks, track,
 /// notice and play button under it. Token candidates.
-const SIDE: f32 = celestina_tokens::generated::spacing::LG;
 const BOTTOM: f32 = 168.0;
 const CLOCKS_HEIGHT: f32 = 20.0;
 const PLAY: f32 = 44.0;
@@ -404,6 +403,7 @@ impl Trim {
             Control::SaveBoth => self.save(SaveChoice::Copy),
             Control::Close => self.close_requested(),
             Control::Discard => vec![Ask::Close],
+            Control::Stay => self.dismissed(),
             _ => Vec::new(),
         }
     }

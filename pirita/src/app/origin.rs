@@ -10,8 +10,7 @@ use celestina_app::{
 };
 use celestina_core::atomic_file;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
-use celestina_ui::{view, FieldId, Key, View};
+use celestina_ui::{view, FieldId, Justify, Key, View};
 use pirita_core::catalogue::{
     self, append_source, ChecksumKind, Family, Forge, Glob, Kind, Source, SourceError,
     MAX_USER_TOML,
@@ -169,14 +168,17 @@ pub fn add_source(path: &Path, source: &Source) -> Result<Vec<Source>, &'static 
 pub fn modal(cx: &ViewCx<'_>, state: &Modal) -> View {
     let scale = &cx.theme.type_scale;
     let mut body = view::col(Key::named("pirita-origin-body"))
-        .gap(spacing::MD)
-        .child(ui::text(
-            Key::named("pirita-origin-title"),
-            copy::ORIGIN_TITLE,
-            scale.title,
-            Weight::Semibold,
-            Role::TextHi,
-        ))
+        .gap(cx.theme.spacing.md)
+        .child(
+            ui::text(
+                Key::named("pirita-origin-title"),
+                copy::ORIGIN_TITLE,
+                scale.title,
+                Weight::Semibold,
+                Role::TextHi,
+            )
+            .wrap(),
+        )
         .child(segmented(kind_key(), &KIND_LABELS, state.kind, cx));
     for (key, field, placeholder) in [
         ("pirita-origin-name", NAME_FIELD, copy::ORIGIN_NAME),
@@ -208,7 +210,8 @@ pub fn modal(cx: &ViewCx<'_>, state: &Modal) -> View {
     }
     body = body.child(
         view::row(Key::named("pirita-origin-buttons"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
+            .justify(Justify::End)
             .child(button(
                 cancel_key(),
                 copy::CANCEL,

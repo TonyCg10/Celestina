@@ -17,9 +17,10 @@ berilo-blocker = { path = "../blocker" }
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false }
 celestina-app-kit = { path = "../../celestina/crates/celestina-app-kit" }
+celestina-app-pieces = { path = "../../celestina/crates/celestina-app/pieces" }
 celestina-ui = { path = "../../celestina/crates/celestina-ui" }
 celestina-paint = { path = "../../celestina/crates/celestina-paint" }
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 
 [dev-dependencies]
 celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

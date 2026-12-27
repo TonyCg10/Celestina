@@ -4,6 +4,8 @@ mod blocker;
 mod data;
 mod keys;
 pub mod lists;
+mod marks;
+pub use marks::{current, info_row};
 mod modal;
 mod view;
 pub mod words;

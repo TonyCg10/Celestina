@@ -9,12 +9,22 @@
 #![forbid(unsafe_code)]
 
 use celestina_tokens::{
-    control, material, motion, opacity, radius, spacing, type_scale, type_scale::window, Rgba,
-    Scheme,
+    accent as recipe, control, material, motion, opacity, radius, ref_palette as reference,
+    type_scale, type_scale::window, Density, Metrics, Rgba, Roundness, Scheme,
 };
 
 use crate::color::Color;
+use crate::contrast::{mix, ratio, readable, states, WHITE};
 use crate::shadow::Shadow;
+
+/// How far a hover or press fill is from its rest, as a WCAG ratio.
+const STATE_RATIO: f32 = 1.15;
+/// The floor of a link over the window.
+const TEXT_RATIO: f32 = 4.5;
+/// The floor of a focus ring or a slider knob.
+const GRAPHIC_RATIO: f32 = 3.0;
+/// A muted slider's fill: white at this alpha.
+const MUTED_FILL_ALPHA: f32 = 0.30;
 
 /// A semantic colour role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -142,9 +152,15 @@ pub enum Role {
     /// A plate with no fill of its own under the pointer: a text-only or icon
     /// button, a segment, a navigation row (the scheme's `surface_hover`).
     SurfaceHover,
-    /// The chosen one of a set: a segment, a navigation row (the scheme's
-    /// `surface_selected`).
-    SurfaceSelected,
+    /// The wash behind the chosen one of a set: a row, a segment, a tile.
+    SelectedWash,
+    /// The leading bar of a chosen row and the outline of a chosen tile.
+    SelectedBar,
+    /// A slider's knob over its accent fill; muted, the knob is
+    /// [`Role::TextHi`].
+    SliderKnob,
+    /// A muted slider's fill.
+    SliderFillMuted,
     /// An application window's fill when the compositor cannot blur behind
     /// it (the scheme's `compositor_glass_fallback`).
     CompositorGlassFallback,
@@ -183,7 +199,7 @@ pub enum Role {
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 70] = [
+    pub const ALL: [Role; 73] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -237,7 +253,10 @@ impl Role {
         Role::AccentDisabledInk,
         Role::InputFill,
         Role::SurfaceHover,
-        Role::SurfaceSelected,
+        Role::SelectedWash,
+        Role::SelectedBar,
+        Role::SliderKnob,
+        Role::SliderFillMuted,
         Role::CompositorGlassFallback,
         Role::BadgeAccentFill,
         Role::GlyphAccentBlue,
@@ -398,24 +417,9 @@ pub struct MaterialStyle {
     pub text_hi: [u8; 3],
     pub text_lo: [u8; 3],
     pub text_faint: [u8; 3],
-    pub radius_window: f32,
-    /// Plates and floating surfaces.
-    pub radius_plate: f32,
-    pub radius_row: f32,
-    /// A window's edge to its plates, and the gap between plates.
-    pub inset: f32,
-    pub plate_padding: f32,
-    pub floating_padding: f32,
-    pub control_height: f32,
-    pub floating_row_height: f32,
-    pub window_row_height: f32,
-    pub title_band_height: f32,
     /// What is on: switch, check, slider fill.
     pub accent: [u8; 3],
-    pub focus: [u8; 3],
     pub danger: [u8; 3],
-    /// Multiplies the alpha of the selected fill.
-    pub selected_strength: f32,
     /// Multiplies the alpha of every hover and press fill.
     pub hover_strength: f32,
     /// The hard edge of a plate.
@@ -427,7 +431,7 @@ pub struct MaterialStyle {
 
 impl Default for MaterialStyle {
     fn default() -> MaterialStyle {
-        use material::{colors, ink, layout, plate, rim, shadow};
+        use material::{colors, ink, plate, rim, shadow};
         let rgb = |c: Rgba| [c.r, c.g, c.b];
         MaterialStyle {
             rim: RimStyle {
@@ -468,20 +472,8 @@ impl Default for MaterialStyle {
             text_hi: rgb(celestina_tokens::DARK.text),
             text_lo: rgb(celestina_tokens::DARK.text_muted_floating),
             text_faint: rgb(celestina_tokens::DARK.text_muted_floating),
-            radius_window: radius::WINDOW,
-            radius_plate: radius::LG,
-            radius_row: radius::ROW,
-            inset: layout::INSET,
-            plate_padding: layout::PLATE_PADDING,
-            floating_padding: layout::FLOATING_PADDING,
-            control_height: layout::CONTROL_HEIGHT,
-            floating_row_height: layout::FLOATING_ROW_HEIGHT,
-            window_row_height: layout::WINDOW_ROW_HEIGHT,
-            title_band_height: layout::TITLE_BAND_HEIGHT,
             accent: rgb(colors::ACCENT),
-            focus: rgb(colors::FOCUS),
             danger: rgb(colors::DANGER),
-            selected_strength: 1.0,
             hover_strength: 1.0,
             plate_edge: color_of(plate::EDGE),
             danger_glyph_only: true,
@@ -492,6 +484,8 @@ impl Default for MaterialStyle {
 /// Colours per role and the shape, density, type and motion scalars.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
+    /// The sizes of the density and roundness this theme was built with.
+    pub metrics: Metrics,
     /// The overrides this theme was built with: the rim, the shadows, the
     /// ink and the shape the painter and layout read.
     pub material: MaterialStyle,
@@ -595,9 +589,14 @@ pub struct Theme {
     /// A plate with no fill of its own under the pointer: a text-only or icon
     /// button, a segment, a navigation row (the scheme's `surface_hover`).
     pub surface_hover: Color,
-    /// The chosen one of a set: a segment, a navigation row (the scheme's
-    /// `surface_selected`).
-    pub surface_selected: Color,
+    /// The accent wash behind the chosen one of a set.
+    pub selected_wash: Color,
+    /// The leading bar and outline of the chosen one.
+    pub selected_bar: Color,
+    /// A slider's knob: white on a dark accent, dark on a light one.
+    pub slider_knob: Color,
+    /// A muted slider's fill.
+    pub slider_fill_muted: Color,
     /// An application window's fill when the compositor cannot blur behind
     /// it (the scheme's `compositor_glass_fallback`).
     pub compositor_glass_fallback: Color,
@@ -690,23 +689,19 @@ fn swap_rgb(c: Color, from: [u8; 3], to: [u8; 3]) -> Color {
     }
 }
 
-/// `c`, a step from the base `from`, as the same step from `to`.
-fn shift(c: Color, from: [u8; 3], to: [u8; 3]) -> Color {
-    let step = |c: u8, from: u8, to: u8| {
-        u8::try_from((i16::from(to) + i16::from(c) - i16::from(from)).clamp(0, 255)).unwrap_or(to)
-    };
-    Color(
-        step(c.0, from[0], to[0]),
-        step(c.1, from[1], to[1]),
-        step(c.2, from[2], to[2]),
-        c.3,
-    )
-}
-
 impl Theme {
     /// The theme of `scheme` with `m` laid over it; the scalars not in `m` are
     /// the crate's, the same for every scheme.
     pub fn from_scheme(scheme: &Scheme, m: &MaterialStyle) -> Theme {
+        Theme::build(
+            scheme,
+            m,
+            Metrics::of(Density::default(), Roundness::default()),
+        )
+    }
+
+    fn build(scheme: &Scheme, m: &MaterialStyle, metrics: Metrics) -> Theme {
+        let (space, radii) = (metrics.spacing, metrics.radius);
         let type_base = TypeScale {
             mini: type_scale::MINI,
             caption: type_scale::CAPTION,
@@ -719,6 +714,7 @@ impl Theme {
             display: type_scale::DISPLAY,
         };
         let mut theme = Theme {
+            metrics,
             material: *m,
             canvas: color_of(scheme.canvas),
             card: color_of(scheme.card),
@@ -781,7 +777,10 @@ impl Theme {
             accent_disabled_ink: color_of(scheme.accent_disabled_ink),
             input_fill: color_of(scheme.input_fill),
             surface_hover: color_of(scheme.surface_hover),
-            surface_selected: color_of(scheme.surface_selected),
+            selected_wash: color_of(scheme.accent).with_alpha(recipe::BADGE_OPACITY),
+            selected_bar: color_of(scheme.accent),
+            slider_knob: Color(WHITE[0], WHITE[1], WHITE[2], 1.0),
+            slider_fill_muted: Color(WHITE[0], WHITE[1], WHITE[2], MUTED_FILL_ALPHA),
             compositor_glass_fallback: color_of(scheme.compositor_glass_fallback),
             badge_accent_fill: color_of(scheme.badge_accent_fill),
             glyph_accent_blue: color_of(scheme.glyph_accent_blue),
@@ -796,21 +795,22 @@ impl Theme {
             code_comment: color_of(scheme.code_comment),
             media_scrim_ink: color_of(scheme.media_scrim_ink),
             scrim: color_of(scheme.scrim),
-            radius_lg: m.radius_plate,
-            radius_md: m.radius_row,
-            radius_sm: radius::SM,
-            radius_xs: radius::XS,
-            radius_button: radius::BUTTON,
-            row_height: m.window_row_height,
-            top_bar: m.title_band_height,
+            radius_lg: radii.plate,
+            radius_md: radii.row,
+            radius_sm: radii.sm,
+            radius_xs: radii.xs,
+            // The theme's button is not a capsule at the current roundness.
+            radius_button: radii.button.unwrap_or(radius::BUTTON),
+            row_height: metrics.window_row,
+            top_bar: metrics.title_band,
             spacing: Spacing {
-                xs: spacing::XS,
-                sm: spacing::SM,
-                md: spacing::MD,
-                lg: spacing::LG,
-                xl: spacing::XL,
-                xxl: spacing::XXL,
-                xxxl: spacing::XXXL,
+                xs: space.xs,
+                sm: space.sm,
+                md: space.md,
+                lg: space.lg,
+                xl: space.xl,
+                xxl: space.xxl,
+                xxxl: space.xxxl,
             },
             type_scale: type_base,
             weights: TextWeights {
@@ -851,37 +851,55 @@ impl Theme {
         theme
     }
 
-    /// Lays `m`'s colours over the scheme's: text tones, accent, focus,
-    /// danger, and the strength of the hover and selected fills. With the
-    /// defaults every line is the identity.
+    /// Lays `m`'s colours over the scheme's: text tones, the accent and what
+    /// derives from it, danger, and the strength of the hover fills.
     fn apply(&mut self, scheme: &Scheme, m: &MaterialStyle) {
         let tone = |c: [u8; 3], alpha: f32| Color(c[0], c[1], c[2], alpha);
         self.text_hi = tone(m.text_hi, self.text_hi.3);
         self.text_lo = tone(m.text_lo, self.text_lo.3);
         self.text_faint = tone(m.text_faint, self.text_faint.3);
         let base = |c: Rgba| [c.r, c.g, c.b];
-        let (accent, focus, danger) = (
-            base(scheme.accent),
-            base(scheme.focus_ring),
-            base(scheme.danger),
-        );
-        self.accent = tone(m.accent, self.accent.3);
-        self.accent_hover = shift(self.accent_hover, accent, m.accent);
-        self.accent_pressed = shift(self.accent_pressed, accent, m.accent);
+        let (accent, danger) = (m.accent, base(scheme.danger));
+        self.accent = tone(accent, self.accent.3);
+        // Ink on the accent: the scheme's dark one, or white where that fails.
+        let mut ink = base(scheme.accent_ink);
+        if ratio(ink, accent) < TEXT_RATIO && ratio(WHITE, accent) > ratio(ink, accent) {
+            ink = WHITE;
+        }
+        self.accent_ink = tone(ink, self.accent_ink.3);
+        let (hover, pressed) = states(accent, ink, STATE_RATIO);
+        self.accent_hover = tone(hover, 1.0);
+        self.accent_pressed = tone(pressed, 1.0);
         for c in [
             &mut self.accent_soft,
             &mut self.badge_accent_fill,
             &mut self.accent_disabled_fill,
             &mut self.accent_disabled_ink,
         ] {
-            *c = swap_rgb(*c, accent, m.accent);
+            *c = swap_rgb(*c, base(scheme.accent), accent);
         }
-        self.focus_ring = tone(m.focus, self.focus_ring.3);
-        self.accent_link = swap_rgb(self.accent_link, focus, m.focus);
-        self.accent_soft_border = swap_rgb(self.accent_soft_border, focus, m.focus);
+        // The window's brightest ground: its fallback fill over white.
+        let fallback = self.compositor_glass_fallback;
+        let ground = mix(WHITE, [fallback.0, fallback.1, fallback.2], fallback.3);
+        let lit = mix(accent, base(reference::ACCENT_LIFT), recipe::LINK_MIX);
+        let focus = readable(lit, ground, GRAPHIC_RATIO);
+        self.focus_ring = tone(focus, self.focus_ring.3);
+        self.accent_link = tone(readable(lit, ground, TEXT_RATIO), self.accent_link.3);
+        self.accent_soft_border = tone(focus, self.accent_soft_border.3);
+        self.selected_wash = tone(accent, self.selected_wash.3);
+        self.selected_bar = tone(accent, 1.0);
+        let text = [self.text_hi.0, self.text_hi.1, self.text_hi.2];
+        let knob = [text, WHITE]
+            .into_iter()
+            .find(|c| ratio(*c, accent) >= GRAPHIC_RATIO)
+            .unwrap_or(base(scheme.accent_ink));
+        self.slider_knob = tone(knob, 1.0);
+        if m.danger != danger {
+            let (hover, pressed) = states(m.danger, base(scheme.danger_ink), STATE_RATIO);
+            self.danger_hover = tone(hover, self.danger_hover.3);
+            self.danger_pressed = tone(pressed, self.danger_pressed.3);
+        }
         self.danger = tone(m.danger, self.danger.3);
-        self.danger_hover = shift(self.danger_hover, danger, m.danger);
-        self.danger_pressed = shift(self.danger_pressed, danger, m.danger);
         for c in [
             &mut self.piece_hover,
             &mut self.piece_pressed,
@@ -892,7 +910,6 @@ impl Theme {
         ] {
             *c = strength(*c, m.hover_strength);
         }
-        self.surface_selected = strength(self.surface_selected, m.selected_strength);
     }
 
     /// The dark scheme, the only one Celestina ships until `celestina-settings`
@@ -901,9 +918,16 @@ impl Theme {
         Theme::with_material(&MaterialStyle::default())
     }
 
-    /// The dark scheme with `m` laid over it.
+    /// The dark scheme with `m` laid over it, at the default density and
+    /// roundness.
     pub fn with_material(m: &MaterialStyle) -> Theme {
         Theme::from_scheme(&celestina_tokens::DARK, m)
+    }
+
+    /// The dark scheme with `m` laid over it, sized by `density` and
+    /// `roundness`.
+    pub fn with_look(m: &MaterialStyle, density: Density, roundness: Roundness) -> Theme {
+        Theme::build(&celestina_tokens::DARK, m, Metrics::of(density, roundness))
     }
 
     /// The dark scheme for an application window: the window ladder, the
@@ -911,7 +935,14 @@ impl Theme {
     /// anatomy. A text weight the user set in `m` moves the three weights by
     /// its distance from the default.
     pub fn for_window(m: &MaterialStyle) -> Theme {
-        let mut theme = Theme::with_material(m);
+        Theme::with_material(m).windowed()
+    }
+
+    /// This theme as [`Theme::for_window`] makes it, keeping its material and
+    /// metrics.
+    pub fn windowed(self) -> Theme {
+        let mut theme = self;
+        let m = theme.material;
         let base = TypeScale {
             mini: window::MINI,
             caption: window::CAPTION,
@@ -935,7 +966,7 @@ impl Theme {
         };
         theme.button_text_base = base.body;
         theme.control = ControlMetrics {
-            capsule_height: control::WINDOW_CAPSULE_BUTTON_HEIGHT,
+            capsule_height: theme.metrics.button,
             button_padding: control::WINDOW_BUTTON_PADDING_HORIZONTAL,
             button_text: base.body,
             cancel_plate: true,
@@ -1002,7 +1033,10 @@ impl Theme {
             Role::AccentDisabledInk => self.accent_disabled_ink,
             Role::InputFill => self.input_fill,
             Role::SurfaceHover => self.surface_hover,
-            Role::SurfaceSelected => self.surface_selected,
+            Role::SelectedWash => self.selected_wash,
+            Role::SelectedBar => self.selected_bar,
+            Role::SliderKnob => self.slider_knob,
+            Role::SliderFillMuted => self.slider_fill_muted,
             Role::CompositorGlassFallback => self.compositor_glass_fallback,
             Role::BadgeAccentFill => self.badge_accent_fill,
             Role::GlyphAccentBlue => self.glyph_accent_blue,
@@ -1065,6 +1099,108 @@ mod tests {
         black(s.floating.color, 0.35);
     }
 
+    fn rgb(c: Color) -> [u8; 3] {
+        [c.0, c.1, c.2]
+    }
+
+    fn accented(accent: [u8; 3]) -> Theme {
+        Theme::with_material(&MaterialStyle {
+            accent,
+            ..MaterialStyle::default()
+        })
+    }
+
+    /// Cuprita's swatches, the near-white one and black.
+    fn swatches() -> [[u8; 3]; 7] {
+        use material::colors::{
+            SWATCH_AMBER, SWATCH_BLUE, SWATCH_GREEN, SWATCH_PINK, SWATCH_VIOLET, SWATCH_WHITE,
+        };
+        let [a, b, c, d, e, f] = [
+            SWATCH_BLUE,
+            SWATCH_VIOLET,
+            SWATCH_GREEN,
+            SWATCH_AMBER,
+            SWATCH_PINK,
+            SWATCH_WHITE,
+        ]
+        .map(|c| [c.r, c.g, c.b]);
+        [a, b, c, d, e, f, [0, 0, 0]]
+    }
+
+    #[test]
+    fn theme_reads_every_metric() {
+        for d in Density::ALL {
+            for r in Roundness::ALL {
+                let m = Metrics::of(d, r);
+                let t = Theme::with_look(&MaterialStyle::default(), d, r);
+                assert_eq!(t.metrics, m);
+                let s = t.spacing;
+                assert_eq!(
+                    [s.xs, s.sm, s.md, s.lg, s.xl, s.xxl, s.xxxl],
+                    [
+                        m.spacing.xs,
+                        m.spacing.sm,
+                        m.spacing.md,
+                        m.spacing.lg,
+                        m.spacing.xl,
+                        m.spacing.xxl,
+                        m.spacing.xxxl
+                    ]
+                );
+                assert_eq!((t.row_height, t.top_bar), (m.window_row, m.title_band));
+                assert_eq!(
+                    [t.radius_lg, t.radius_md, t.radius_sm, t.radius_xs],
+                    [m.radius.plate, m.radius.row, m.radius.sm, m.radius.xs]
+                );
+                assert_eq!(t.radius_button, m.radius.button.unwrap_or(radius::BUTTON));
+                assert_eq!(t.clone().windowed().control.capsule_height, m.button);
+            }
+        }
+    }
+
+    #[test]
+    fn hover_is_visible_for_every_swatch() {
+        for accent in swatches() {
+            let t = accented(accent);
+            let ink = rgb(t.accent_ink);
+            for fill in [t.accent_hover, t.accent_pressed] {
+                assert!(ratio(rgb(fill), accent) >= STATE_RATIO, "{accent:?}");
+                assert!(ratio(ink, rgb(fill)) >= TEXT_RATIO, "{accent:?}");
+            }
+            assert!(ratio(ink, accent) >= TEXT_RATIO, "{accent:?}");
+        }
+    }
+
+    #[test]
+    fn focus_follows_the_accent() {
+        let base = Theme::dark();
+        // The default accent keeps the scheme's own focus and link.
+        assert_eq!(base.focus_ring, color_of(celestina_tokens::DARK.focus_ring));
+        assert_eq!(
+            base.accent_link,
+            color_of(celestina_tokens::DARK.accent_link)
+        );
+        for accent in swatches() {
+            let t = accented(accent);
+            let ground = [37, 39, 46];
+            assert!(ratio(rgb(t.focus_ring), ground) >= GRAPHIC_RATIO);
+            assert!(ratio(rgb(t.accent_link), ground) >= TEXT_RATIO);
+            assert_eq!(t.selected_wash.0, accent[0]);
+        }
+        assert_ne!(accented([255, 111, 174]).focus_ring, base.focus_ring);
+    }
+
+    #[test]
+    fn knob_contrasts_with_the_fill() {
+        for accent in swatches() {
+            let t = accented(accent);
+            assert!(
+                ratio(rgb(t.slider_knob), accent) >= GRAPHIC_RATIO,
+                "{accent:?}"
+            );
+        }
+    }
+
     #[test]
     fn the_overshoot_is_the_tokens() {
         assert_eq!(Theme::dark().overshoot, 1.15);
@@ -1120,7 +1256,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 70);
+        assert_eq!(Role::ALL.len(), 73);
     }
 
     #[test]
@@ -1139,6 +1275,13 @@ mod tests {
             (t.motion.fast, t.motion.ceiling),
             (motion::FAST_MS, motion::CEILING_MS)
         );
+        let dim = |c: Rgba, alpha: f32| Rgba { a: alpha, ..c };
+        let white = Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 1.0,
+        };
         // Every role reads the matching field of the scheme, so a swapped
         // assignment fails here and not only in the spot checks above.
         for role in Role::ALL {
@@ -1195,13 +1338,16 @@ mod tests {
                 Role::HairlineControlStrongHover => DARK.hairline_control_strong_hover,
                 Role::DangerHover => DARK.danger_hover,
                 Role::DangerPressed => DARK.danger_pressed,
-                Role::AccentHover => DARK.accent_hover,
-                Role::AccentPressed => DARK.accent_pressed,
+                // Derived from the accent: `hover_is_visible_for_every_swatch`.
+                Role::AccentHover | Role::AccentPressed => continue,
                 Role::AccentDisabledFill => DARK.accent_disabled_fill,
                 Role::AccentDisabledInk => DARK.accent_disabled_ink,
                 Role::InputFill => DARK.input_fill,
                 Role::SurfaceHover => DARK.surface_hover,
-                Role::SurfaceSelected => DARK.surface_selected,
+                Role::SelectedWash => dim(DARK.accent, recipe::BADGE_OPACITY),
+                Role::SelectedBar => DARK.accent,
+                Role::SliderKnob => dim(white, 1.0),
+                Role::SliderFillMuted => dim(white, MUTED_FILL_ALPHA),
                 Role::CompositorGlassFallback => DARK.compositor_glass_fallback,
                 Role::BadgeAccentFill => DARK.badge_accent_fill,
                 Role::GlyphAccentBlue => DARK.glyph_accent_blue,
@@ -1408,6 +1554,12 @@ mod tests {
     #[test]
     fn the_control_roles_of_an_app_window_are_appended_last_and_are_the_tokens() {
         use celestina_tokens::DARK;
+        let white = Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 1.0,
+        };
         let t = Theme::dark();
         let c = |r: celestina_tokens::Rgba| Color(r.r, r.g, r.b, r.a);
         let controls = [
@@ -1438,9 +1590,22 @@ mod tests {
             (Role::InputFill, t.input_fill, DARK.input_fill),
             (Role::SurfaceHover, t.surface_hover, DARK.surface_hover),
             (
-                Role::SurfaceSelected,
-                t.surface_selected,
-                DARK.surface_selected,
+                Role::SelectedWash,
+                t.selected_wash,
+                Rgba {
+                    a: recipe::BADGE_OPACITY,
+                    ..DARK.accent
+                },
+            ),
+            (Role::SelectedBar, t.selected_bar, DARK.accent),
+            (Role::SliderKnob, t.slider_knob, white),
+            (
+                Role::SliderFillMuted,
+                t.slider_fill_muted,
+                Rgba {
+                    a: MUTED_FILL_ALPHA,
+                    ..white
+                },
             ),
             (
                 Role::CompositorGlassFallback,
@@ -1449,10 +1614,13 @@ mod tests {
             ),
         ];
         for (role, field, token) in controls {
-            assert_eq!(t.color(role), c(token), "{role:?}");
+            // The accent states are derived, not the scheme's.
+            if !matches!(role, Role::AccentHover | Role::AccentPressed) {
+                assert_eq!(t.color(role), c(token), "{role:?}");
+            }
             assert_eq!(field, t.color(role), "{role:?}");
         }
-        assert_eq!(Role::ALL[43..55], controls.map(|(role, ..)| role));
+        assert_eq!(Role::ALL[43..58], controls.map(|(role, ..)| role));
         // The strong hairline reads 3:1 on a card; under the pointer it is
         // stronger still.
         assert!(t.hairline_control_strong.3 > t.hairline_control_hover.3);
@@ -1467,7 +1635,7 @@ mod tests {
         let colour = Color(token.r, token.g, token.b, token.a);
         assert_eq!(t.color(Role::BadgeAccentFill), colour);
         assert_eq!(t.badge_accent_fill, colour);
-        assert_eq!(Role::ALL[55], Role::BadgeAccentFill);
+        assert_eq!(Role::ALL[58], Role::BadgeAccentFill);
     }
 
     #[test]
@@ -1486,7 +1654,7 @@ mod tests {
             let colour = Color(token.r, token.g, token.b, token.a);
             assert_eq!(t.color(role), colour, "{role:?}");
         }
-        assert_eq!(Role::ALL[56..62], accents.map(|(role, _)| role));
+        assert_eq!(Role::ALL[59..65], accents.map(|(role, _)| role));
     }
 
     #[test]
@@ -1505,7 +1673,7 @@ mod tests {
                 "{role:?}"
             );
         }
-        assert_eq!(Role::ALL[62..65], surface.map(|(role, _)| role));
+        assert_eq!(Role::ALL[65..68], surface.map(|(role, _)| role));
     }
 
     #[test]
@@ -1527,7 +1695,7 @@ mod tests {
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 70);
+        assert_eq!(Role::ALL.len(), 73);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }
@@ -1544,23 +1712,10 @@ mod tests {
         assert_eq!(style.ink.soft.offset_y, 1.0);
         assert_eq!(style.ink.tight.offset_y, 0.0);
         assert_eq!(style.text_weight, 500);
-        assert_eq!(
-            (
-                style.radius_window,
-                style.radius_plate,
-                style.radius_row,
-                style.inset
-            ),
-            (32.0, 20.0, 12.0, 12.0)
-        );
         assert_eq!(style.plate_edge, Color(255, 255, 255, 0.13));
         let t = Theme::dark();
         assert_eq!((t.radius_lg, t.radius_md), (20.0, 12.0));
         assert_eq!((t.row_height, t.top_bar), (40.0, 48.0));
-        assert_eq!(
-            t.surface_selected, t.surface_hover,
-            "selected is white 10 %"
-        );
     }
 
     #[test]
@@ -1569,8 +1724,6 @@ mod tests {
             accent: [47, 191, 143],
             text_hi: [240, 240, 240],
             hover_strength: 2.0,
-            selected_strength: 0.5,
-            radius_plate: 16.0,
             ..MaterialStyle::default()
         };
         let t = Theme::with_material(&style);
@@ -1578,20 +1731,9 @@ mod tests {
         assert_eq!(t.accent, Color(47, 191, 143, 1.0));
         assert_eq!(t.accent_soft, Color(47, 191, 143, base.accent_soft.3));
         assert_eq!(t.badge_accent_fill.3, base.badge_accent_fill.3);
-        assert_eq!(
-            t.accent_hover,
-            Color(62, 200, 143, 1.0),
-            "the same step from the new base"
-        );
         assert_eq!(t.text_hi, Color(240, 240, 240, 1.0));
         assert_eq!(t.row_hover.3, base.row_hover.3 * 2.0);
         assert_eq!(t.surface_hover.3, base.surface_hover.3 * 2.0);
-        assert_eq!(t.surface_selected.3, base.surface_selected.3 * 0.5);
-        assert_eq!(t.radius_lg, 16.0);
-        assert_eq!(
-            t.focus_ring, base.focus_ring,
-            "the focus ring stays its token"
-        );
         let mut same = t.clone();
         same.material = base.material;
         same.accent = base.accent;

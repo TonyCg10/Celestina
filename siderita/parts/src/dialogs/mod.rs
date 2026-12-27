@@ -10,10 +10,9 @@ use celestina_app::{
     modal::{self, DialogSize},
     FieldId, Key, SecretInput, ViewCx,
 };
+use celestina_app_pieces::{dialog, Actions};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, View};
-use taffy::JustifyContent;
 
 use crate::actions::{DialogOp, Request, WriteOp};
 
@@ -284,6 +283,7 @@ impl Dialog {
             Dialog::Compress(_) => Some(compress::field_key()),
             Dialog::Password(d) => Some(d.field_key()),
             Dialog::Format(_) => Some(format::field_key()),
+            Dialog::Purge(_) => Some(cancel_key()),
             _ => None,
         }
     }
@@ -322,20 +322,6 @@ pub(crate) fn text_style(cx: &ViewCx<'_>, size: f32, weight: Weight, role: Role)
     }
 }
 
-/// The heading of a dialog.
-pub(crate) fn heading(cx: &ViewCx<'_>, name: &'static str, text: &str) -> View {
-    view::text(
-        Key::named(name),
-        text,
-        text_style(
-            cx,
-            cx.theme.type_scale.row_title,
-            Weight::Semibold,
-            Role::TextHi,
-        ),
-    )
-}
-
 /// A muted paragraph under a heading, wrapped to the card.
 pub(crate) fn paragraph(cx: &ViewCx<'_>, name: &'static str, text: &str, role: Role) -> View {
     view::text(
@@ -343,13 +329,6 @@ pub(crate) fn paragraph(cx: &ViewCx<'_>, name: &'static str, text: &str, role: R
         text,
         text_style(cx, cx.theme.type_scale.row_secondary, Weight::Regular, role),
     )
-}
-
-/// The row of buttons, right aligned: cancel first, then the others.
-pub(crate) fn buttons(name: &'static str, items: Vec<View>) -> View {
-    let mut row = view::row(Key::named(name)).gap(spacing::SM).children(items);
-    row.style.justify_content = JustifyContent::FLEX_END;
-    row
 }
 
 pub(crate) fn cancel_button(cx: &ViewCx<'_>, label: &str) -> View {
@@ -360,9 +339,19 @@ pub(crate) fn confirm_button(cx: &ViewCx<'_>, label: &str, kind: ButtonKind, on:
     button(confirm_key(), label, kind, on, cx)
 }
 
-/// The dialog's column: its parts, a medium gap apart.
-pub(crate) fn column(name: &'static str, parts: Vec<View>) -> View {
-    view::col(Key::named(name)).gap(spacing::MD).children(parts)
+/// The shared dialog: `title` over `parts` over the buttons `end`.
+pub(crate) fn framed(
+    prefix: &'static str,
+    title: &str,
+    parts: Vec<View>,
+    end: Vec<View>,
+    cx: &ViewCx<'_>,
+) -> View {
+    let body = view::col(Key::named(prefix))
+        .gap(cx.theme.spacing.md)
+        .children(parts);
+    let actions = Actions { apart: None, end };
+    dialog(prefix, title, body, actions, cx)
 }
 
 /// A size as the dialogs of today write it: one decimal with the Spanish

@@ -8,20 +8,19 @@ use calisto_client::{
 };
 use celestina_app::{
     controls::{button, button_with_icon, icon_button, text_field, ButtonKind, Label},
-    table::cut_to_width,
     FieldId, ViewCx,
 };
-use celestina_paint::{Role, Theme, Weight};
-use celestina_tokens::generated::{control, icon, size, spacing};
-use celestina_ui::{view, Key, View};
+use celestina_paint::{Role, Weight};
+use celestina_tokens::generated::icon;
+use celestina_ui::{view, Justify, Key, View};
 use taffy::{AlignItems, LengthPercentage, LengthPercentageAuto};
 
 use crate::{
     copy,
     source::{self, Env},
     widgets::{
-        card_height, chip, chip_width, column_width, hint, id_of, label, line, note_height,
-        page_area, plate, style, Line, Scroller, Tone, LABEL_HEIGHT, TALL_ROW,
+        column_width, id_of, label, line, note, page_area, plate, style, tag, Line, Measured,
+        Scroller, Tone,
     },
 };
 
@@ -29,10 +28,6 @@ use crate::{
 pub const TYPED: FieldId = FieldId(0x7005);
 /// The header of the sheet: back button, title and the line under it.
 const HEAD: f32 = 56.0;
-/// How wide a glyph is as a share of its type size, to guess where a text ends.
-const GLYPH_SHARE: f32 = 0.58;
-/// The line height every text of the sheet is given, as a share of its size.
-const LINE_SHARE: f32 = 1.45;
 
 pub fn back_key() -> Key {
     Key::named("barita-review-back")
@@ -164,15 +159,6 @@ pub struct Facts {
     pub read_only: bool,
 }
 
-fn body_height(theme: &Theme) -> f32 {
-    theme.type_scale.body * LINE_SHARE
-}
-
-/// What a text of `chars` characters takes at `size`, to put it at the right of a row.
-fn text_width(text: &str, size: f32) -> f32 {
-    text.chars().count() as f32 * size * GLYPH_SHARE
-}
-
 /// The ink of a finding's severity.
 fn tone_of(severity: &WarningSeverity) -> Tone {
     if *severity == WarningSeverity::Serious {
@@ -198,14 +184,8 @@ fn place(warning: &ReviewWarning) -> String {
     }
 }
 
-/// How tall one finding block is: its title, its reason and the text it found.
-fn warn_height(theme: &Theme) -> f32 {
-    2.0 * spacing::SM
-        + theme.type_scale.row_title * LINE_SHARE
-        + 2.0 * theme.type_scale.caption * LINE_SHARE
-}
-
-fn warn_block(warning: &ReviewWarning, at: u64, width: f32, theme: &Theme) -> View {
+fn warn_block(warning: &ReviewWarning, at: u64, width: f32, cx: &ViewCx<'_>) -> View {
+    let theme = cx.theme;
     let k = |n: u64| Key::indexed("barita-review-warn", at.wrapping_mul(16).wrapping_add(n));
     let tone = tone_of(&warning.severity);
     let ink = if tone == Tone::Warn {
@@ -213,7 +193,6 @@ fn warn_block(warning: &ReviewWarning, at: u64, width: f32, theme: &Theme) -> Vi
     } else {
         Role::TextLo
     };
-    let room = (width - 3.0 * spacing::MD - icon::MD).max(0.0);
     let title_style = style(
         theme.type_scale.row_title,
         Weight::Regular,
@@ -233,57 +212,39 @@ fn warn_block(warning: &ReviewWarning, at: u64, width: f32, theme: &Theme) -> Vi
         Role::TextHi,
     );
     let spot = place(warning);
-    let spot_width = if spot.is_empty() {
-        0.0
-    } else {
-        text_width(&spot, small.size) + spacing::MD
-    };
-    let mut head = view::row(k(1))
-        .width(room)
-        .gap(spacing::SM)
-        .child(view::text(
-            k(2),
-            &cut_to_width(
-                copy::reviews::rule_title(&warning.rule),
-                title_style.size,
-                (room - spot_width).max(0.0),
-            ),
-            title_style,
-        ));
+    let mut head = view::row(k(1)).gap(theme.spacing.sm).child(
+        view::text(k(2), copy::reviews::rule_title(&warning.rule), title_style)
+            .elide()
+            .grow()
+            .min_width(0.0),
+    );
     head.style.align_items = AlignItems::CENTER;
-    let mut spacer = view::row(k(3)).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
-    head = head.child(spacer);
     if !spot.is_empty() {
-        head = head.child(view::text(
-            k(4),
-            &cut_to_width(&spot, small.size, spot_width),
-            style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                true,
-                Role::TextLo,
-            ),
-        ));
+        head = head.child(
+            view::text(
+                k(4),
+                &spot,
+                style(
+                    theme.type_scale.caption,
+                    Weight::Regular,
+                    true,
+                    Role::TextLo,
+                ),
+            )
+            .shrink(0.0),
+        );
     }
     let text = view::col(k(5))
-        .width(room)
+        .grow()
+        .min_width(0.0)
         .clip()
         .child(head)
-        .child(view::text(
-            k(6),
-            &cut_to_width(copy::reviews::rule_why(&warning.rule), small.size, room),
-            small,
-        ))
-        .child(view::text(
-            k(7),
-            &cut_to_width(&clean(&warning.text), code.size, room),
-            code,
-        ));
+        .child(view::text(k(6), copy::reviews::rule_why(&warning.rule), small).elide())
+        .child(view::text(k(7), &clean(&warning.text), code).elide());
     let mut node = view::row(k(0))
         .width(width)
-        .height(warn_height(theme))
-        .gap(spacing::MD)
+        .gap(theme.spacing.md)
+        .padding_xy(theme.spacing.md, theme.spacing.sm)
         .clip()
         .child(
             view::icon(
@@ -299,8 +260,6 @@ fn warn_block(warning: &ReviewWarning, at: u64, width: f32, theme: &Theme) -> Vi
         )
         .child(text);
     node.style.align_items = AlignItems::CENTER;
-    node.style.padding.left = LengthPercentage::length(spacing::MD);
-    node.style.padding.right = LengthPercentage::length(spacing::MD);
     node
 }
 
@@ -311,15 +270,21 @@ fn pair(
     left: &str,
     right: &str,
     width: f32,
-    theme: &Theme,
+    cx: &ViewCx<'_>,
 ) -> View {
     let ink = style(
-        theme.type_scale.caption,
+        cx.theme.type_scale.caption,
         Weight::Regular,
         true,
         Role::TextLo,
     );
-    let right_room = text_width(right, ink.size).min(width * 0.6);
+    let value = view::text(
+        Key::indexed("barita-review-pair-value", id),
+        &clean(right),
+        ink,
+    )
+    .elide_middle()
+    .max_width(width * 0.6);
     line(
         "barita-review-pair",
         Line {
@@ -329,33 +294,22 @@ fn pair(
             tone: Tone::Plain,
             title: left.to_owned(),
             sub: None,
-            trailing: vec![view::text(
-                Key::indexed("barita-review-pair-value", id),
-                &cut_to_width(&clean(right), ink.size, right_room),
-                ink,
-            )],
-            trail: right_room,
+            trailing: vec![value],
             interactive: false,
             selected: false,
         },
-        width,
-        theme,
+        cx,
     )
+    .width(width)
 }
 
-fn host_row(host: &ReviewHost, at: u64, width: f32, theme: &Theme) -> View {
+fn host_row(host: &ReviewHost, at: u64, width: f32, cx: &ViewCx<'_>) -> View {
     let (word, role) = if host.new {
         (copy::reviews::HOST_NEW, Role::Warning)
     } else {
         (copy::reviews::HOST_KNOWN, Role::ControlFill)
     };
-    let tag = chip(
-        Key::indexed("barita-review-host-chip", at),
-        Key::indexed("barita-review-host-chip-text", at),
-        word,
-        role,
-        theme,
-    );
+    let chip = tag(Key::indexed("barita-review-host-chip", at), word, role, cx);
     line(
         "barita-review-host",
         Line {
@@ -363,20 +317,15 @@ fn host_row(host: &ReviewHost, at: u64, width: f32, theme: &Theme) -> View {
             icon: "globe",
             badge: None,
             tone: if host.new { Tone::Warn } else { Tone::Plain },
-            title: cut_to_width(
-                &clean(&host.name),
-                theme.type_scale.row_title,
-                (width - 4.0 * spacing::MD - icon::MD - chip_width(word, theme)).max(0.0),
-            ),
+            title: clean(&host.name),
             sub: None,
-            trailing: vec![tag],
-            trail: chip_width(word, theme),
+            trailing: vec![chip],
             interactive: false,
             selected: false,
         },
-        width,
-        theme,
+        cx,
     )
+    .width(width)
 }
 
 /// A note in a card: the line of a banner, with its title, its text and an optional button.
@@ -388,35 +337,35 @@ fn banner(
     action: Option<View>,
     width: f32,
     cx: &ViewCx<'_>,
-) -> (View, f32) {
+) -> View {
     let theme = cx.theme;
-    let inner = width - 2.0 * spacing::CARD_INSET;
+    let inner = width - 2.0 * theme.metrics.plate_padding;
     let k = |n: u64| Key::indexed("barita-review-banner", id.wrapping_mul(8).wrapping_add(n));
     let head_style = style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi);
     let mut head = view::row(k(0))
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(view::icon(k(1), icon_name, icon::MD).tint(Role::Warning));
     head.style.align_items = AlignItems::CENTER;
-    head = head.child(view::text(
-        k(2),
-        &cut_to_width(title, head_style.size, inner - icon::MD - 2.0 * spacing::MD),
-        head_style,
-    ));
-    head.style.padding.left = LengthPercentage::length(spacing::MD);
-    let note = hint(k(3), "info", text, inner, theme);
-    let mut height = 2.0 * spacing::CARD_INSET
-        + body_height(theme)
-        + spacing::SM
-        + note_height(text, inner, theme);
-    let mut rows = vec![head, note];
+    head = head.child(
+        view::text(k(2), title, head_style)
+            .elide()
+            .grow()
+            .min_width(0.0),
+    );
+    head.style.padding.left = LengthPercentage::length(cx.theme.spacing.md);
+    let body = note(k(3), "info", text, cx).width(inner);
+    let mut rows = vec![head, body];
     if let Some(action) = action {
         let mut bar = view::row(k(4)).width(inner).child(action);
-        bar.style.padding.left = LengthPercentage::length(spacing::LG);
+        bar.style.padding.left = LengthPercentage::length(theme.spacing.lg);
         rows.push(bar);
-        height += spacing::SM + size::CONTROL_HEIGHT;
     }
-    let card = plate(k(5), rows, width, cx).gap(spacing::SM);
-    (card, height)
+    plate(k(5), rows, width, cx).gap(theme.spacing.sm)
+}
+
+/// The foot of the sheet, measured to leave the facts the rest.
+pub fn foot_key() -> Key {
+    Key::named("barita-review-foot-col")
 }
 
 /// The sheet, `Standing` and all, in the room beside the side list.
@@ -426,26 +375,26 @@ pub fn view(
     facts: &Facts,
     last_approved: Option<&str>,
     scroll: &Scroller,
+    measured: &Measured,
     cx: &ViewCx<'_>,
 ) -> View {
     let theme = cx.theme;
-    let (full, height) = page_area(cx.size);
+    let (full, height) = page_area(cx);
     let width = column_width(full);
-    let inner = width - 2.0 * spacing::CARD_INSET;
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let review = standing.review();
 
-    let mut blocks: Vec<(View, f32)> = Vec::new();
+    let mut blocks: Vec<View> = Vec::new();
     match standing {
-        Standing::Loading => blocks.push((
-            hint(
+        Standing::Loading => blocks.push(
+            note(
                 Key::named("barita-review-loading"),
                 "loader-circle",
                 copy::reviews::LOADING,
-                width,
-                theme,
-            ),
-            note_height(copy::reviews::LOADING, width, theme),
-        )),
+                cx,
+            )
+            .width(width),
+        ),
         Standing::Gone => blocks.push(banner(
             1,
             "circle-alert",
@@ -486,40 +435,40 @@ pub fn view(
         Standing::Open(_) => {}
     }
     if facts.read_only && review.is_some() {
-        blocks.push((
-            hint(
+        blocks.push(
+            note(
                 Key::named("barita-review-read-only"),
                 "info",
                 copy::reviews::READ_ONLY,
-                width,
-                theme,
-            ),
-            note_height(copy::reviews::READ_ONLY, width, theme),
-        ));
+                cx,
+            )
+            .width(width),
+        );
     }
     if let Some(review) = review {
         blocks.extend(details(review, last_approved, width, inner, cx));
     }
-    let gaps = spacing::SM * blocks.len().saturating_sub(1) as f32;
-    let total = blocks.iter().map(|(_, h)| h).sum::<f32>() + gaps;
     let content = view::col(Key::named("barita-review-content"))
         .width(width)
-        .gap(spacing::SM)
-        .children(blocks.into_iter().map(|(v, _)| v));
+        .gap(cx.theme.spacing.sm)
+        .children(blocks);
 
     let head = head(sheet, review, width, cx);
     let foot = match standing {
         Standing::Loading | Standing::Gone => None,
         _ => review.map(|review| footer(sheet, standing, review, facts, width, cx)),
     };
-    let foot_height = foot.as_ref().map_or(0.0, |(_, h)| *h + spacing::SM);
-    let viewport = (height - HEAD - spacing::SM - foot_height).max(0.0);
+    // Before a layout measured it: a note of two lines and the row of buttons.
+    let foot_height = foot.as_ref().map_or(0.0, |_| {
+        measured.or(2.0 * theme.metrics.large_row) + theme.spacing.sm
+    });
+    let viewport = (height - HEAD - cx.theme.spacing.sm - foot_height).max(0.0);
     let mut page = view::col(Key::named("barita-review-page"))
         .size(width, height)
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(head)
-        .child(scroll.view(scroll_key(), content, total, viewport));
-    if let Some((foot, _)) = foot {
+        .child(scroll.view(scroll_key(), content, viewport));
+    if let Some(foot) = foot {
         page = page.child(foot);
     }
     page
@@ -528,7 +477,6 @@ pub fn view(
 /// The title row: the back button, the package and what is being reviewed.
 fn head(sheet: &Sheet, review: Option<&PendingReview>, width: f32, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
-    let room = (width - control::ICON_BUTTON_SIZE - spacing::MD).max(0.0);
     let sub = review.map_or_else(String::new, |review| {
         let moment = match review.kind {
             PendingKind::Payload => copy::reviews::AFTER_BUILD,
@@ -538,27 +486,34 @@ fn head(sheet: &Sheet, review: Option<&PendingReview>, width: f32, cx: &ViewCx<'
     });
     let title = copy::reviews::sheet_title(&sheet.pkgbase);
     let text = view::col(Key::named("barita-review-head-text"))
-        .width(room)
+        .grow()
+        .min_width(0.0)
         .clip()
-        .child(view::text(
-            Key::named("barita-review-head-title"),
-            &cut_to_width(&title, theme.type_scale.body, room),
-            style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi),
-        ))
-        .child(view::text(
-            Key::named("barita-review-head-sub"),
-            &cut_to_width(&sub, theme.type_scale.caption, room),
-            style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                true,
-                Role::TextLo,
-            ),
-        ));
+        .child(
+            view::text(
+                Key::named("barita-review-head-title"),
+                &title,
+                style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi),
+            )
+            .elide(),
+        )
+        .child(
+            view::text(
+                Key::named("barita-review-head-sub"),
+                &sub,
+                style(
+                    theme.type_scale.caption,
+                    Weight::Regular,
+                    true,
+                    Role::TextLo,
+                ),
+            )
+            .elide(),
+        );
     let mut row = view::row(Key::named("barita-review-head"))
         .width(width)
         .height(HEAD)
-        .gap(spacing::MD)
+        .gap(cx.theme.spacing.md)
         .child(icon_button(
             back_key(),
             "chevron-left",
@@ -578,9 +533,9 @@ fn details(
     width: f32,
     inner: f32,
     cx: &ViewCx<'_>,
-) -> Vec<(View, f32)> {
+) -> Vec<View> {
     let theme = cx.theme;
-    let mut out: Vec<(View, f32)> = Vec::new();
+    let mut out: Vec<View> = Vec::new();
     let mut facts = vec![
         pair(
             0,
@@ -588,7 +543,7 @@ fn details(
             copy::reviews::PACKAGE_BASE,
             &review.pkgbase,
             inner,
-            theme,
+            cx,
         ),
         pair(
             1,
@@ -596,7 +551,7 @@ fn details(
             copy::reviews::VERSION_TO_REVIEW,
             &review.version,
             inner,
-            theme,
+            cx,
         ),
     ];
     if let Some(version) = last_approved {
@@ -606,7 +561,7 @@ fn details(
             copy::reviews::LAST_APPROVED,
             version,
             inner,
-            theme,
+            cx,
         ));
     }
     if let Some(maintainer) = &review.maintainer {
@@ -616,7 +571,7 @@ fn details(
             copy::reviews::MAINTAINER,
             maintainer,
             inner,
-            theme,
+            cx,
         ));
     }
     let moment = match review.kind {
@@ -629,31 +584,24 @@ fn details(
         copy::reviews::REVIEW_MOMENT,
         moment,
         inner,
-        theme,
+        cx,
     ));
-    let count = facts.len();
-    out.push((
-        plate(Key::named("barita-review-facts"), facts, width, cx),
-        card_height(count, spacing::ROW_HEIGHT),
-    ));
+    out.push(plate(Key::named("barita-review-facts"), facts, width, cx));
 
     // The hosts.
-    out.push((
-        label(
-            Key::named("barita-review-hosts-label"),
-            copy::reviews::HOSTS,
-            cx,
-        ),
-        LABEL_HEIGHT,
+    out.push(label(
+        Key::named("barita-review-hosts-label"),
+        copy::reviews::HOSTS,
+        cx,
     ));
     let mut rows: Vec<View> = review
         .hosts
         .iter()
         .enumerate()
-        .map(|(at, host)| host_row(host, at as u64, inner, theme))
+        .map(|(at, host)| host_row(host, at as u64, inner, cx))
         .collect();
     if rows.is_empty() {
-        rows.push(note_row(10, "globe", copy::reviews::NO_HOSTS, inner, theme));
+        rows.push(note_row(10, "globe", copy::reviews::NO_HOSTS, inner, cx));
     }
     if review.hosts_more > 0 {
         rows.push(note_row(
@@ -661,14 +609,10 @@ fn details(
             "globe",
             &copy::reviews::hosts_more(review.hosts_more),
             inner,
-            theme,
+            cx,
         ));
     }
-    let count = rows.len();
-    out.push((
-        plate(Key::named("barita-review-hosts"), rows, width, cx),
-        card_height(count, spacing::ROW_HEIGHT),
-    ));
+    out.push(plate(Key::named("barita-review-hosts"), rows, width, cx));
 
     // The findings, the serious ones first.
     for (title, serious, prefix) in [
@@ -683,60 +627,46 @@ fn details(
         if found.is_empty() {
             continue;
         }
-        out.push((label(Key::named(prefix), title, cx), LABEL_HEIGHT));
-        let one = warn_height(theme);
+        out.push(label(Key::named(prefix), title, cx));
         let mut blocks: Vec<View> = found
             .iter()
             .enumerate()
-            .map(|(at, w)| warn_block(w, id_of(prefix).wrapping_add(at as u64), inner, theme))
+            .map(|(at, w)| warn_block(w, id_of(prefix).wrapping_add(at as u64), inner, cx))
             .collect();
-        let mut total = found.len() as f32 * one;
         if !serious && review.warnings_more > 0 {
             blocks.push(note_row(
                 12,
                 "info",
                 &copy::reviews::warnings_more(review.warnings_more),
                 inner,
-                theme,
-            ));
-            total += spacing::ROW_HEIGHT;
-        }
-        out.push((
-            plate(
-                Key::indexed("barita-review-findings", id_of(prefix)),
-                blocks,
-                width,
                 cx,
-            ),
-            total + 2.0 * spacing::CARD_INSET,
+            ));
+        }
+        out.push(plate(
+            Key::indexed("barita-review-findings", id_of(prefix)),
+            blocks,
+            width,
+            cx,
         ));
     }
     if review.warnings.is_empty() && review.warnings_more > 0 {
-        out.push((
-            hint(
+        out.push(
+            note(
                 Key::named("barita-review-more-hint"),
                 "info",
                 &copy::reviews::warnings_more(review.warnings_more),
-                width,
-                theme,
-            ),
-            note_height(
-                &copy::reviews::warnings_more(review.warnings_more),
-                width,
-                theme,
-            ),
-        ));
+                cx,
+            )
+            .width(width),
+        );
     }
 
     // What a payload review found after the build.
     if !review.payload_kinds.is_empty() {
-        out.push((
-            label(
-                Key::named("barita-review-payload-label"),
-                copy::reviews::PAYLOAD_HEAD,
-                cx,
-            ),
-            LABEL_HEIGHT,
+        out.push(label(
+            Key::named("barita-review-payload-label"),
+            copy::reviews::PAYLOAD_HEAD,
+            cx,
         ));
         let rows: Vec<View> = review
             .payload_kinds
@@ -753,20 +683,15 @@ fn details(
                         title: copy::reviews::payload(kind).to_owned(),
                         sub: Some(copy::reviews::PAYLOAD_SUB.to_owned()),
                         trailing: Vec::new(),
-                        trail: 0.0,
                         interactive: false,
                         selected: false,
                     },
-                    inner,
-                    theme,
+                    cx,
                 )
+                .width(inner)
             })
             .collect();
-        let count = rows.len();
-        out.push((
-            plate(Key::named("barita-review-payload"), rows, width, cx),
-            card_height(count, TALL_ROW),
-        ));
+        out.push(plate(Key::named("barita-review-payload"), rows, width, cx));
     }
 
     // The files.
@@ -785,28 +710,24 @@ fn details(
         true,
         cx,
     );
-    let mut spacer = view::row(Key::named("barita-review-files-spacer")).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut files = view::row(Key::named("barita-review-files"))
         .width(width)
-        .height(size::CONTROL_HEIGHT)
-        .gap(spacing::MD)
-        .child(open)
-        .child(spacer)
-        .child(view::text(
-            Key::named("barita-review-hash"),
-            &cut_to_width(&hash, ink.size, (width * 0.55).max(0.0)),
-            ink,
-        ));
+        .gap(theme.spacing.md)
+        .justify(Justify::Between)
+        .padding_xy(theme.spacing.sm, 0.0)
+        .child(open.shrink(0.0))
+        .child(
+            view::text(Key::named("barita-review-hash"), &hash, ink)
+                .elide_middle()
+                .min_width(0.0),
+        );
     files.style.align_items = AlignItems::CENTER;
-    files.style.padding.left = LengthPercentage::length(spacing::SM);
-    files.style.padding.right = LengthPercentage::length(spacing::SM);
-    out.push((files, size::CONTROL_HEIGHT));
+    out.push(files);
     out
 }
 
 /// A plain line of a card that only says something.
-fn note_row(id: u64, icon_name: &'static str, text: &str, width: f32, theme: &Theme) -> View {
+fn note_row(id: u64, icon_name: &'static str, text: &str, width: f32, cx: &ViewCx<'_>) -> View {
     line(
         "barita-review-note",
         Line {
@@ -817,13 +738,12 @@ fn note_row(id: u64, icon_name: &'static str, text: &str, width: f32, theme: &Th
             title: text.to_owned(),
             sub: None,
             trailing: Vec::new(),
-            trail: 0.0,
             interactive: false,
             selected: false,
         },
-        width,
-        theme,
+        cx,
     )
+    .width(width)
 }
 
 /// The foot of the sheet: what approving does, the typed name, and the two buttons.
@@ -834,7 +754,7 @@ fn footer(
     facts: &Facts,
     width: f32,
     cx: &ViewCx<'_>,
-) -> (View, f32) {
+) -> View {
     let theme = cx.theme;
     let open = matches!(standing, Standing::Open(_));
     let say = if review.needs_terminal() {
@@ -846,17 +766,10 @@ fn footer(
     } else {
         copy::reviews::FOOT_MILD.to_owned()
     };
-    let note = hint(
-        Key::named("barita-review-foot-hint"),
-        "info",
-        &say,
-        width,
-        theme,
-    );
+    let foot_note = note(Key::named("barita-review-foot-hint"), "info", &say, cx).width(width);
     let mut row = view::row(Key::named("barita-review-foot"))
         .width(width)
-        .height(size::CONTROL_HEIGHT)
-        .gap(spacing::SM);
+        .gap(theme.spacing.sm);
     row.style.align_items = AlignItems::CENTER;
     let typing = review.is_serious() && !review.needs_terminal();
     if typing {
@@ -869,7 +782,10 @@ fn footer(
                 open && !facts.busy,
                 cx,
             )
-            .height(control::FIELD_HEIGHT),
+            .height(cx.theme.metrics.field)
+            // The buttons stay whole; a narrow window shortens the field.
+            .shrink(1.0)
+            .min_width(theme.metrics.large_row),
         );
     } else {
         let mut spacer = view::row(Key::named("barita-review-foot-spacer")).grow();
@@ -877,26 +793,30 @@ fn footer(
         row = row.child(spacer);
     }
     let go = open && !facts.busy;
-    row = row.child(button_with_icon(
-        reject_key(),
-        "x",
-        copy::reviews::REJECT,
-        ButtonKind::Normal,
-        go && facts.can_reject,
-        cx,
-    ));
-    row = row.child(button(
-        approve_key(),
-        copy::reviews::APPROVE,
-        ButtonKind::Main,
-        go && facts.can_approve && approvable(review, &sheet.typed),
-        cx,
-    ));
-    let height = note_height(&say, width, theme) + spacing::SM + size::CONTROL_HEIGHT;
-    let col = view::col(Key::named("barita-review-foot-col"))
+    row = row.child(
+        button_with_icon(
+            reject_key(),
+            "x",
+            copy::reviews::REJECT,
+            ButtonKind::Normal,
+            go && facts.can_reject,
+            cx,
+        )
+        .shrink(0.0),
+    );
+    row = row.child(
+        button(
+            approve_key(),
+            copy::reviews::APPROVE,
+            ButtonKind::Main,
+            go && facts.can_approve && approvable(review, &sheet.typed),
+            cx,
+        )
+        .shrink(0.0),
+    );
+    view::col(foot_key())
         .width(width)
-        .gap(spacing::SM)
-        .child(note)
-        .child(row);
-    (col, height)
+        .gap(theme.spacing.sm)
+        .child(foot_note)
+        .child(row)
 }

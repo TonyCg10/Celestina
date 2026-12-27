@@ -2,6 +2,7 @@
 //! its notices and the refresh.
 // language-contract: product-copy
 
+use celestina_ui::{TextFit, View, ViewKind};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use calisto_client::{
@@ -179,13 +180,19 @@ fn a_very_long_path_loses_its_middle_and_keeps_its_name_whole() {
     let view = page(&p, &env, SIZES[0]);
     let label = find(&view, withdraw_key("a")).and_then(|b| b.label.clone());
     assert!(format!("{label:?}").contains(&"carpeta/".repeat(40)));
-    let found = page_texts(&p, &env);
-    assert!(
-        found
-            .iter()
-            .any(|t| t.contains('…') && t.ends_with("/final.pdf")),
-        "{found:#?}"
+    // The whole path reaches the view; the layout cuts its middle at two lines.
+    assert_eq!(
+        fit_of(&view, "/final.pdf"),
+        Some(TextFit::WrapMiddle { max_lines: 2 })
     );
+}
+
+/// The fit of the first text of `view` that ends in `end`.
+fn fit_of(view: &View, end: &str) -> Option<TextFit> {
+    match &view.kind {
+        ViewKind::Text { text, fit, .. } if text.ends_with(end) => Some(*fit),
+        _ => view.children.iter().find_map(|child| fit_of(child, end)),
+    }
 }
 
 #[test]

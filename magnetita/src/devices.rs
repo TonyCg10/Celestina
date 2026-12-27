@@ -8,6 +8,7 @@ use celestina_app::{
     pictures::Loader,
     ImageCx, MenuItem, MenuItemKind, UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{cancel_key, confirm, confirm_key, Confirm};
 use celestina_ui::{Key, ListKey};
 use magnetita_client::{
     devices::{Device, LogEntry, MirrorSnapshot},
@@ -93,6 +94,9 @@ pub struct DropDone {
 fn wrap(msg: Msg) -> Message {
     Message::Page(PageMessage::Devices(msg))
 }
+
+/// The keys of the dialog that asks before a phone is forgotten.
+const ASK: &str = "magnetita-devices-ask";
 
 /// The keys of the page's nodes.
 pub mod keys {
@@ -201,6 +205,8 @@ pub struct DevicesPage {
     /// The connection log; none while it cannot be read.
     log: Option<Vec<LogEntry>>,
     pairing: Option<Pairing>,
+    /// The phone the dialog asks to forget: its id and name.
+    forgetting: Option<(String, String)>,
     /// What the items of the open mirror menu do, by item index.
     menu: Vec<Option<Pick>>,
     /// The app picker, while it is open.
@@ -243,6 +249,7 @@ impl DevicesPage {
             mirror: None,
             log: None,
             pairing: None,
+            forgetting: None,
             menu: Vec::new(),
             picker: None,
             pickers: 0,
@@ -947,9 +954,19 @@ impl Page for DevicesPage {
 
     fn hidden(&mut self) {
         self.visible = false;
+        self.forgetting = None;
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        if let Some((_, name)) = &self.forgetting {
+            let spec = Confirm {
+                title: &copy::ask::forget_title(name),
+                body: Some(copy::ask::FORGET_BODY),
+                verb: copy::ask::FORGET,
+                busy: false,
+            };
+            return Some(confirm(ASK, spec, cx));
+        }
         match &self.picker {
             Some(picker) => Some(picker::dialog(picker, cx)),
             None if self.options => Some(view::options_panel(self, cx)),
@@ -958,7 +975,10 @@ impl Page for DevicesPage {
     }
 
     fn modal_dismissed(&mut self, _cx: &mut dyn Cx) -> bool {
-        self.close_picker() || std::mem::take(&mut self.options) || self.pairing.take().is_some()
+        self.forgetting.take().is_some()
+            || self.close_picker()
+            || std::mem::take(&mut self.options)
+            || self.pairing.take().is_some()
     }
 
     fn images(&mut self, cx: &mut ImageCx<'_>) {
@@ -1030,6 +1050,16 @@ impl DevicesPage {
             self.open_pairing_window();
             return true;
         }
+        if key == cancel_key(ASK) {
+            return self.forgetting.take().is_some();
+        }
+        if key == confirm_key(ASK) {
+            let Some((id, _)) = self.forgetting.take() else {
+                return false;
+            };
+            self.act(Action::Unpair(id));
+            return true;
+        }
         if key == keys::pairing_close() {
             self.pairing = None;
             return true;
@@ -1085,6 +1115,7 @@ impl DevicesPage {
                 continue;
             };
             let id = device.id.clone();
+            let name = device.name.clone();
             let mount = device.mount_path.clone();
             if key == keys::files(index) {
                 self.act(Action::OpenMount(mount));
@@ -1098,7 +1129,7 @@ impl DevicesPage {
                     .after(RING_FOR, move || wrap(Msg::RingDone(number)));
                 self.act(Action::Ring(id));
             } else if key == keys::unpair(index) {
-                self.act(Action::Unpair(id));
+                self.forgetting = Some((id, name));
             } else if key == keys::mirror(index) {
                 if self.mirror_active() {
                     self.act(Action::MirrorStop);

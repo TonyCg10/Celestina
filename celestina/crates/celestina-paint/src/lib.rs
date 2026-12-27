@@ -6,6 +6,7 @@
 mod atlas;
 mod backend;
 mod color;
+mod contrast;
 mod haze;
 mod icon;
 mod lines;

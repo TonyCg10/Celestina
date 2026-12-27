@@ -32,9 +32,8 @@ use std::{
 
 use celestina_app::{
     list::{ListOutcome, ListState, Rows},
-    AppCx, Key, TickCx, UiEvent, View, ViewCx,
+    AppCx, Key, MenuItem, TickCx, UiEvent, View, ViewCx,
 };
-use celestina_tokens::generated::{size, spacing};
 use celestina_ui::{KeyMods, ListKey};
 use hematita_core::usage::{
     tree::{NodeId, Tree},
@@ -54,6 +53,8 @@ use hematita_engine::{
 use crate::{
     actions::Actions,
     app::Message,
+    copy::{self, storage as words},
+    marks,
     section::{SectionMessage, SectionView},
     worker::Workers,
 };
@@ -65,6 +66,7 @@ mod locations;
 pub(crate) mod tests;
 mod view;
 
+use analysis::duplicate_key;
 pub use analysis::{DupRow, Ids};
 
 /// What the page's workers answer.
@@ -209,6 +211,12 @@ pub struct Storage {
     action_done: usize,
     action_total: usize,
     dialog: Option<Dialog>,
+    /// The lists' row heights in the last frame, for the keys.
+    row_heights: Cell<RowHeights>,
+    /// The usage row under the pointer.
+    hovered: Option<Key>,
+    /// The acts of the context menu last opened, in its order.
+    menu: Vec<MenuAct>,
     location_list: ListState,
     folder_list: ListState,
     usage_list: ListState,
@@ -257,6 +265,9 @@ impl Storage {
             action_done: 0,
             action_total: 0,
             dialog: None,
+            row_heights: Cell::new(RowHeights::default()),
+            hovered: None,
+            menu: Vec::new(),
             location_list: ListState::new(),
             folder_list: ListState::new(),
             usage_list: ListState::new(),
@@ -1119,6 +1130,65 @@ impl Storage {
         }
     }
 
+    // ── Context menu ────────────────────────────────────────────────────
+
+    /// A right press on the area keyed `area` (the analysed list or a
+    /// duplicate copy): the cursor goes to the row and its actions come back.
+    /// Open, trash and delete act on the marks, so only a marked row has them.
+    pub fn context(&mut self, area: Key) -> Option<Vec<MenuItem>> {
+        if self.dialog.is_some() || self.mode != Mode::Analysed {
+            return None;
+        }
+        let mut acts = Vec::new();
+        let id = if area == usage_menu_key() {
+            let ids = self.usage_row_of(self.hovered?)?;
+            let at = (0..self.row_count()).find(|&at| self.row_ids(at) == Some(ids))?;
+            self.choose_row(at);
+            let Ids::Node(id) = ids else { return None };
+            if self.session.enterable(id) {
+                acts.push((words::ENTER, MenuAct::Enter(at)));
+            }
+            id
+        } else {
+            let rows = self.duplicate_rows();
+            let at = (0..rows.len()).find(|&at| marks::menu_key(duplicate_key(at)) == area)?;
+            let DupRow::Member { id, .. } = rows.get(at)? else {
+                return None;
+            };
+            self.duplicate_list.set_cursor(Some(at));
+            *id
+        };
+        let marked = self.session.selection().contains(&id);
+        let mark = if marked { words::UNMARK } else { words::MARK };
+        acts.push((mark, MenuAct::Mark(id)));
+        if marked && self.can_act() {
+            acts.push((copy::labels::OPEN, MenuAct::Open));
+            acts.push((copy::labels::TRASH, MenuAct::Trash));
+            acts.push((copy::labels::DELETE, MenuAct::Delete));
+        }
+        self.menu = acts.iter().map(|&(_, act)| act).collect();
+        Some(
+            acts.iter()
+                .map(|&(label, _)| MenuItem {
+                    label: label.to_owned(),
+                    ..MenuItem::default()
+                })
+                .collect(),
+        )
+    }
+
+    /// The item `index` of that menu.
+    pub fn pick(&mut self, index: usize) -> bool {
+        match self.menu.get(index).copied() {
+            Some(MenuAct::Enter(at)) => self.enter_row(at),
+            Some(MenuAct::Mark(id)) => self.toggle_mark(id),
+            Some(MenuAct::Open) => self.open_selected(),
+            Some(MenuAct::Trash) => self.request_trash(),
+            Some(MenuAct::Delete) => self.request_delete(),
+            None => false,
+        }
+    }
+
     // ── Events ──────────────────────────────────────────────────────────
 
     /// Handles `ev` at `now`; what it did.
@@ -1135,6 +1205,14 @@ impl Storage {
             };
         }
         match *ev {
+            // The usage list's rows are the toolkit's: the one under the
+            // pointer is how a right press on the list knows its row.
+            UiEvent::HoverChanged(key, on) => {
+                if self.usage_row_of(key).is_some() {
+                    self.hovered = on.then_some(key);
+                }
+                Handled::No
+            }
             UiEvent::Click(key) => {
                 let double = self.clicks.click(key, now);
                 self.pressed(key, double)
@@ -1201,7 +1279,7 @@ impl Storage {
         if key == locations_key() {
             let rows = Rows::Uniform {
                 count: self.locations.len(),
-                height: size::ROW_HEIGHT_LG,
+                height: self.row_heights.get().location,
             };
             return Handled::of(
                 self.location_list.key(list_key, mods, rows, viewport) == ListOutcome::Moved,
@@ -1214,7 +1292,7 @@ impl Storage {
             }
             let rows = Rows::Uniform {
                 count: self.entries.len(),
-                height: spacing::ROW_HEIGHT,
+                height: self.row_heights.get().window,
             };
             return Handled::of(
                 self.folder_list.key(list_key, mods, rows, viewport) == ListOutcome::Moved,
@@ -1237,7 +1315,7 @@ impl Storage {
                 _ => {
                     let rows = Rows::Uniform {
                         count: self.row_count(),
-                        height: spacing::ROW_HEIGHT,
+                        height: self.row_heights.get().window,
                     };
                     let moved =
                         self.usage_list.key(list_key, mods, rows, viewport) == ListOutcome::Moved;
@@ -1254,7 +1332,7 @@ impl Storage {
             }
             let rows = Rows::Uniform {
                 count: self.duplicate_rows().len(),
-                height: spacing::ROW_HEIGHT,
+                height: self.row_heights.get().duplicate,
             };
             return Handled::of(
                 self.duplicate_list.key(list_key, mods, rows, viewport) == ListOutcome::Moved,
@@ -1549,12 +1627,50 @@ pub fn cancel_scan_key() -> Key {
     Key::named("hematita-storage-cancel-scan")
 }
 
+/// The prefix of the dialog's keys.
+const DIALOG: &str = "hematita-storage";
+
 pub fn confirm_key() -> Key {
-    Key::named("hematita-storage-confirm")
+    celestina_app_pieces::confirm_key(DIALOG)
 }
 
 pub fn cancel_key() -> Key {
-    Key::named("hematita-storage-cancel")
+    celestina_app_pieces::cancel_key(DIALOG)
+}
+
+/// The right-click area over the analysed list.
+pub fn usage_menu_key() -> Key {
+    Key::named("hematita-storage-usage-menu")
+}
+
+/// The row heights of the page's lists.
+#[derive(Clone, Copy, Debug)]
+struct RowHeights {
+    location: f32,
+    /// A folder entry or a usage row.
+    window: f32,
+    duplicate: f32,
+}
+
+impl Default for RowHeights {
+    /// Normal density's, before the first frame says the theme's.
+    fn default() -> RowHeights {
+        RowHeights {
+            location: 52.0,
+            window: 40.0,
+            duplicate: 40.0,
+        }
+    }
+}
+
+/// What an item of a context menu does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuAct {
+    Enter(usize),
+    Mark(NodeId),
+    Open,
+    Trash,
+    Delete,
 }
 
 impl SectionView for Storage {
@@ -1563,6 +1679,14 @@ impl SectionView for Storage {
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) -> bool {
+        if let Some(area) = marks::right_press(&ev) {
+            let Some(items) = self.context(area) else {
+                return false;
+            };
+            cx.focus(self.body_key());
+            cx.open_menu_at_pointer(area, items);
+            return true;
+        }
         match self.handle_event(&ev, Instant::now()) {
             Handled::No => false,
             Handled::Yes => true,
@@ -1601,6 +1725,16 @@ impl SectionView for Storage {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         Storage::tick(self, cx);
+    }
+
+    fn menu_picked(&mut self, _anchor: Key, index: usize, cx: &mut AppCx<'_>) -> bool {
+        let before = self.current;
+        let done = self.pick(index);
+        // Entering a folder leaves the keyboard on the zone's list.
+        if done && before != self.current {
+            cx.focus(self.body_key());
+        }
+        done
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {

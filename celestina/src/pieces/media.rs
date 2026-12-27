@@ -4,6 +4,7 @@
 //! click on the open area opens the Media page; a click on the button, or a
 //! middle click on either, plays or pauses the shown player.
 
+use crate::bar::PART_GAP;
 use celestina_paint::{PixmapId, Role, Weight};
 use celestina_shell::media::now_playing_line;
 use celestina_ui::{view, Key, Plate, View, WaveShape};
@@ -26,9 +27,11 @@ use crate::{
 
 /// The waves' height above the bottom edge.
 const WAVE_AMPLITUDE: f32 = 11.0;
-/// The open area: its corner and size; its ends are round.
-const OPEN_X: f32 = 2.0;
-const OPEN_Y: f32 = 4.0;
+/// The space before the open area, and between it and the button. Both sit
+/// centred in the capsule's height.
+const LEAD: f32 = 2.0;
+const PARTS_GAP: f32 = 6.0;
+/// The open area's size; its ends are round.
 const OPEN_W: f32 = 234.0;
 const OPEN_H: f32 = 32.0;
 /// The space between the cover and the title.
@@ -39,9 +42,7 @@ const ART: f32 = 28.0;
 const ART_ICON: f32 = 16.0;
 /// The title's fixed width.
 const TITLE_W: f32 = 190.0;
-/// The play-pause button: its corner and side; it is round.
-const BUTTON_X: f32 = 242.0;
-const BUTTON_Y: f32 = 4.0;
+/// The play-pause button's side; it is round.
 const BUTTON: f32 = 32.0;
 /// The button's glyph.
 const BUTTON_GLYPH: f32 = 16.0;
@@ -183,7 +184,6 @@ impl Piece for Media {
         .size(TITLE_W, line(size));
         let mut open = centred(view::row(key()))
             .size(OPEN_W, OPEN_H)
-            .absolute(OPEN_X, OPEN_Y)
             .gap(OPEN_GAP)
             .radius(OPEN_H / 2.0)
             .interactive()
@@ -191,11 +191,10 @@ impl Piece for Media {
             .focusable()
             .child(art(now.cover))
             .child(title);
-        open.style.padding.left = LengthPercentage::length(theme.spacing.xs);
+        open.style.padding.left = LengthPercentage::length(PART_GAP);
 
         let mut button = centred(view::row(pause_key()))
             .size(BUTTON, BUTTON)
-            .absolute(BUTTON_X, BUTTON_Y)
             .radius(BUTTON / 2.0)
             .interactive()
             .plate(Plate::Piece)
@@ -210,11 +209,12 @@ impl Piece for Media {
             );
         button.style.justify_content = JustifyContent::CENTER;
 
-        Some(
-            view::row(Key::named("media-now"))
-                .size(NOW_BAR_W, CAPSULE_H)
-                .children([waves, open, button]),
-        )
+        let mut now_bar = centred(view::row(Key::named("media-now")))
+            .size(NOW_BAR_W, CAPSULE_H)
+            .gap(PARTS_GAP)
+            .children([waves, open, button]);
+        now_bar.style.padding.left = LengthPercentage::length(LEAD);
+        Some(now_bar)
     }
 
     /// The play-pause glyph and the bar's line, cut to the subtitle's room.

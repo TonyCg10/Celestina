@@ -3,6 +3,7 @@
 //! its own: a click opens the Clock page, which shows the full reading.
 //! Without a fresh reading the piece is absent.
 
+use crate::bar::PART_GAP;
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, Key, Plate, View};
 
@@ -62,7 +63,7 @@ impl Piece for Weather {
         Some(
             centred(view::row(widget_key()))
                 .padding(HIT_PAD)
-                .gap(cx.theme.spacing.xs)
+                .gap(PART_GAP)
                 .radius(cx.theme.radius_md)
                 .interactive()
                 .plate(Plate::Piece)

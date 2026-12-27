@@ -9,7 +9,6 @@ use celestina_app::{
     Glide, Rect, Shortcut, ViewCx,
 };
 use celestina_paint::Role;
-use celestina_tokens::generated::{radius, spacing};
 use celestina_ui::{view, Key, ListKey, PointerPhase, UiEvent, View};
 
 use crate::{
@@ -287,7 +286,7 @@ pub fn cursor_regions(doc: &DocState) -> Vec<(Rect, CursorShape)> {
 
 /// Above the images: the search hits (`accentSoft`, the current one ringed
 /// in `accent`), the selection (`accent` at 35 %), the hovered link.
-pub fn overlays(doc: &DocState) -> Vec<View> {
+pub fn overlays(doc: &DocState, tip_size: f32) -> Vec<View> {
     let pages = doc.visible_pages();
     let mut out = Vec::new();
     let current = doc.search.current;
@@ -303,7 +302,7 @@ pub fn overlays(doc: &DocState) -> Vec<View> {
             let key = Key::indexed("calcita-hit", ((index as u64) << 8) | (part as u64 & 0xff));
             let mut mark = view::col(key)
                 .fill(Role::AccentSoft)
-                .radius(radius::XS)
+                .radius(doc.metrics.get().radius.xs)
                 .absolute(x, y)
                 .size(w, h);
             if current == Some(index) {
@@ -327,7 +326,7 @@ pub fn overlays(doc: &DocState) -> Vec<View> {
                 .size(w, h),
         );
     }
-    out.extend(links::hover_views(doc));
+    out.extend(links::hover_views(doc, tip_size));
     out.extend(tools::overlays(doc));
     out
 }
@@ -456,16 +455,16 @@ pub fn canvas(doc: &DocState, cx: &ViewCx<'_>) -> View {
     if pose.is_some() {
         return area;
     }
-    area.children(overlays(doc))
+    area.children(overlays(doc, cx.theme.type_scale.row_secondary))
 }
 
 /// The document window's content: the bar (and the edit row while editing)
 /// over the stage, which holds the canvas and, floating over it, the text
-/// box card, the outline card, the search card, the link question and the
-/// question before unsaved changes are left.
+/// box card, the outline card, the search card and the link question.
 pub fn document_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
     let editing = edit::editing(doc);
-    let bars = spacing::TOP_BAR_HEIGHT + if editing { EDIT_ROW } else { 0.0 };
+    doc.metrics.set(cx.theme.metrics);
+    let bars = cx.theme.metrics.title_band + if editing { EDIT_ROW } else { 0.0 };
     let stage_size = (cx.size.0, (cx.size.1 - bars).max(0.0));
     let mut stage = view::col(stage_key()).grow().child(canvas(doc, cx));
     if let Some(card) = note::card_view(doc) {
@@ -481,9 +480,6 @@ pub fn document_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
         stage = stage.child(search::card_view(doc, cx).fades_in());
     }
     if let Some(question) = links::question_view(doc, stage_size, cx) {
-        stage = stage.child(question.fades_in());
-    }
-    if let Some(question) = edit::question_view(doc, stage_size, cx) {
         stage = stage.child(question.fades_in());
     }
     let mut window = view::col(document_key())
@@ -590,4 +586,11 @@ fn react_rest(doc: &mut DocState, ev: &UiEvent) -> bool {
 fn outline_row(doc: &DocState, key: Key) -> Option<usize> {
     let count = doc.outline.items.as_ref()?.len();
     (0..count).find(|&i| outline::row_key(i) == key)
+}
+
+/// `card` over the document: an opaque fill and its hairline, so the page
+/// under it never shows through the words.
+pub fn opaque(mut card: View) -> View {
+    card.glass_plate = false;
+    card.fill(Role::Canvas).stroke(Role::HairlineFloating)
 }

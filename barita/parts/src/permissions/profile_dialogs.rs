@@ -9,25 +9,26 @@ use calisto_client::{
 use celestina_app::{
     controls::{button, check_capsule, text_field, ButtonKind},
     modal::{sized, DialogSize},
-    table::cut_to_width,
     FieldId, ViewCx,
 };
+use celestina_app_pieces::{self as pieces, Actions};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View};
-use taffy::{AlignItems, JustifyContent};
+use taffy::{AlignItems, LengthPercentageAuto};
 
 use crate::{
     copy, copy_profiles as words,
     source::Env,
-    widgets::{id_of, shorten, style, tilde, tilde_under, visible, Scroller, TALL_ROW},
+    widgets::{id_of, shorten, style, tilde, tilde_under, visible, Scroller},
 };
 
-use super::{dialogs, list, profile};
+use super::{dialogs, list};
 
 pub const SEARCH_FIELD: FieldId = FieldId(0x700A);
 /// Where the person types the name that accepts a new key.
 pub const KEY_FIELD: FieldId = FieldId(0x700B);
+/// The lines of the reason a found folder shows at most.
+const WHY_LINES: u16 = 2;
 /// The most the list of candidates shows before it scrolls.
 const LIST_HEIGHT: f32 = 300.0;
 /// The room of the window the dialog needs around its list.
@@ -105,6 +106,11 @@ pub fn expanded(path: &str, home: Option<&str>) -> String {
         _ => path.to_owned(),
     };
     path.trim_end_matches('/').to_owned()
+}
+
+/// The node whose height the scrolled dialogs fit.
+pub fn body_key() -> Key {
+    Key::named("barita-iso-dialog-body")
 }
 
 pub fn list_key() -> Key {
@@ -234,8 +240,6 @@ struct Body<'a, 'b> {
     cx: &'a ViewCx<'b>,
     room: f32,
     views: Vec<View>,
-    /// What the views take, roughly and never short, to scroll them.
-    height: f32,
     zone: &'a crate::clock::Zone,
 }
 
@@ -249,37 +253,35 @@ impl Body<'_, '_> {
         Key::indexed("barita-iso-dialog-part", self.views.len() as u64)
     }
 
-    fn push(&mut self, view: View, height: f32) {
+    fn push(&mut self, view: View) {
         self.views.push(view);
-        self.height += height + spacing::MD;
     }
 
     fn paragraph(&mut self, text: &str, role: Role) {
-        let text = visible(text);
         let ink = style(self.cx.theme.type_scale.body, Weight::Regular, false, role);
-        let height = profile::lines(&text, ink.size, self.room) * ink.size * 1.45;
-        let node = view::text(self.key(), &text, ink).max_width(self.room);
-        self.push(node, height);
+        let node = view::text(self.key(), &visible(text), ink).wrap();
+        self.push(node);
     }
 
     /// A box of the files that change, one line each.
     fn code(&mut self, lines: &[(String, Role)]) {
         let theme = self.cx.theme;
-        let inner = (self.room - 2.0 * spacing::MD).max(0.0);
         let mut code = view::col(self.key())
             .radius(theme.radius_md)
             .fill(Role::ControlFill)
-            .padding(spacing::MD);
+            .padding(theme.spacing.md);
         for (at, (text, role)) in lines.iter().enumerate() {
             let ink: TextStyle = style(theme.type_scale.caption, Weight::Regular, true, *role);
-            code = code.child(view::text(
-                Key::indexed("barita-iso-dialog-line", at as u64),
-                &cut_to_width(&visible(text), ink.size, inner),
-                ink,
-            ));
+            code = code.child(
+                view::text(
+                    Key::indexed("barita-iso-dialog-line", at as u64),
+                    &visible(text),
+                    ink,
+                )
+                .elide_middle(),
+            );
         }
-        let line = theme.type_scale.caption * 1.45;
-        self.push(code, lines.len() as f32 * line + 2.0 * spacing::MD);
+        self.push(code);
     }
 }
 
@@ -292,7 +294,7 @@ fn create_body(
 ) {
     let cx = body.cx;
     body.paragraph(words::CREATE_TEXT, Role::TextLo);
-    body.views.push(
+    body.push(
         text_field(search_key(), SEARCH_FIELD, words::SEARCH, None, true, cx).width(body.room),
     );
     let all = candidates(env, query);
@@ -333,14 +335,15 @@ fn create_body(
             }
         })
         .collect();
-    let viewport = (cx.size.1 - AROUND_LIST).clamp(TALL_ROW, LIST_HEIGHT);
-    let height = rows.len() as f32 * TALL_ROW;
-    let viewport = viewport.min(height);
+    let row_height = cx.theme.metrics.large_row;
+    let height = rows.len() as f32 * row_height;
+    let viewport = (cx.size.1 - AROUND_LIST)
+        .clamp(row_height, LIST_HEIGHT)
+        .min(height);
     let content = view::col(Key::named("barita-iso-candidate-rows"))
         .width(body.room)
         .children(rows);
-    body.views
-        .push(scroll.view(list_key(), content, height, viewport));
+    body.push(scroll.view(list_key(), content, viewport));
 }
 
 fn confirm_body(body: &mut Body<'_, '_>, plan: &Planned) {
@@ -398,9 +401,6 @@ fn find_body(
     body.paragraph(words::FIND_FOUND, Role::TextLo);
     let cx = body.cx;
     let theme = cx.theme;
-    let room =
-        (body.room - celestina_tokens::generated::control::CHECK_CAPSULE_WIDTH - spacing::MD)
-            .max(1.0);
     for (at, folder) in folders.iter().enumerate() {
         let shown = visible(&tilde_under(&folder.path, home));
         let why = words::folder_why(&shown).unwrap_or_else(|| visible(&folder.why));
@@ -418,18 +418,13 @@ fn find_body(
             Role::TextLo,
         );
         let text = view::col(k(1))
-            .width(room)
-            .clip()
-            .child(view::text(
-                k(2),
-                &cut_to_width(&shown, title.size, room),
-                title,
-            ))
-            .child(view::text(k(3), &why, sub).max_width(room));
+            .grow()
+            .min_width(0.0)
+            .child(view::text(k(2), &shown, title).elide_middle())
+            .child(view::text(k(3), &why, sub).wrap_lines(WHY_LINES));
         let mut row = view::row(k(0))
             .width(body.room)
-            .height(TALL_ROW)
-            .gap(spacing::MD)
+            .gap(theme.spacing.md)
             .child(text)
             .child(
                 check_capsule(
@@ -438,10 +433,12 @@ fn find_body(
                     true,
                     cx,
                 )
-                .label(shown.clone()),
+                .label(shown.clone())
+                .shrink(0.0),
             );
+        row.style.min_size.height = LengthPercentageAuto::length(theme.metrics.large_row);
         row.style.align_items = AlignItems::CENTER;
-        body.push(row, TALL_ROW);
+        body.push(row);
     }
     body.paragraph(words::FIND_AFTER, Role::TextLo);
 }
@@ -521,7 +518,7 @@ fn key_body(body: &mut Body<'_, '_>, item: &AppimageItem) {
     let field = text_field(key_field_key(), KEY_FIELD, "", None, true, cx)
         .label(label)
         .width(body.room);
-    body.push(field, celestina_tokens::generated::control::FIELD_HEIGHT);
+    body.push(field);
     body.paragraph(words::KEY_CAVEAT, Role::TextFaint);
 }
 
@@ -534,17 +531,8 @@ pub fn view(modal: &Modal, env: &Env, scroll: &Scroller, cx: &ViewCx<'_>) -> Vie
         cx,
         room,
         views: Vec::new(),
-        height: 0.0,
         zone: &env.zone,
     };
-    let title = style(
-        theme.type_scale.title,
-        Weight::Semibold,
-        false,
-        Role::TextHi,
-    );
-    let heading =
-        view::text(Key::named("barita-iso-dialog-title"), &modal.title(), title).max_width(room);
     match modal {
         Modal::Create { query, picked } => {
             create_body(&mut body, env, query, picked.as_deref(), scroll);
@@ -566,9 +554,7 @@ pub fn view(modal: &Modal, env: &Env, scroll: &Scroller, cx: &ViewCx<'_>) -> Vie
         Modal::Managed { key, .. } => body.paragraph(&words::managed_text(key), Role::TextLo),
         Modal::Key { item, .. } => key_body(&mut body, item),
     }
-    let mut buttons = view::row(Key::named("barita-iso-dialog-buttons")).gap(spacing::SM);
-    buttons.style.justify_content = JustifyContent::FLEX_END;
-    buttons = buttons.child(button(
+    let mut end = vec![button(
         dialogs::cancel_key(),
         if matches!(modal, Modal::Key { .. }) {
             words::KEEP_OLD
@@ -578,28 +564,31 @@ pub fn view(modal: &Modal, env: &Env, scroll: &Scroller, cx: &ViewCx<'_>) -> Vie
         ButtonKind::Cancel,
         true,
         cx,
-    ));
+    )];
     if let Some((label, kind, enabled)) = modal.ok() {
-        buttons = buttons.child(button(dialogs::ok_key(), label, kind, enabled, cx));
+        end.push(button(dialogs::ok_key(), label, kind, enabled, cx));
     }
+    let content = view::col(body_key())
+        .width(room)
+        .gap(theme.spacing.md)
+        .children(body.views);
     // The long dialogs scroll their body so the buttons stay inside the smallest window.
-    let viewport = (cx.size.1 - AROUND_BODY).max(TALL_ROW);
-    let long = matches!(modal, Modal::Key { .. } | Modal::Find { .. });
-    let views = if long && body.height > viewport {
-        let content = view::col(Key::named("barita-iso-dialog-body"))
-            .width(room)
-            .gap(spacing::MD)
-            .children(body.views);
-        vec![scroll.view(list_key(), content, body.height, viewport)]
+    let content = if matches!(modal, Modal::Key { .. } | Modal::Find { .. }) {
+        let most = (cx.size.1 - AROUND_BODY).max(theme.metrics.large_row);
+        scroll.view(list_key(), content, scroll.fitting(most))
     } else {
-        body.views
+        content
     };
-    let column = view::col(Key::named("barita-iso-dialog"))
-        .gap(spacing::MD)
-        .child(heading)
-        .children(views)
-        .child(buttons);
-    sized(size, column)
+    sized(
+        size,
+        pieces::dialog(
+            "barita-iso",
+            &modal.title(),
+            content,
+            Actions { apart: None, end },
+            cx,
+        ),
+    )
 }
 
 /// Whether the dialog's button can be pressed.

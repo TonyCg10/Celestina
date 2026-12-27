@@ -41,7 +41,7 @@ pub const HIGHEST_HEIGHT: f32 = 240.0;
 pub const FALLBACK_ASPECT: f64 = 9.0 / 16.0;
 
 /// The distance from the output's bottom and right edges (`spacing.xxl`).
-pub const MARGIN: f32 = spacing::XXL;
+pub const MARGIN: f32 = spacing::XXL; // style: allow fixed layer placement
 
 /// How long the preview stays with nobody on it. Token candidate: the
 /// approved preview's five seconds.

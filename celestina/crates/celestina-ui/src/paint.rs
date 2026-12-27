@@ -26,7 +26,7 @@ use crate::{
     },
     slider::{self, SliderPaint},
     tree::{intersect, NodeId, Scope, Slot, Tree, Visit},
-    view::{unit, DrawPart, DrawShape, Ink, ShadeAxis, ViewKind},
+    view::{unit, DrawPart, DrawShape, Ink, ShadeAxis, TextFit, ViewKind},
     Key,
 };
 
@@ -225,13 +225,15 @@ impl Tree {
         self.slot(id).map_or(0.0, |s| match &s.kind {
             ViewKind::Box { radius, .. }
             | ViewKind::Picture { radius, .. }
-            | ViewKind::Shade { radius, .. } => *radius,
+            | ViewKind::Shade { radius, .. }
+            | ViewKind::Draw { radius, .. } => *radius,
             _ => 0.0,
         })
     }
 
     /// Whether the node draws anything of its own (a fill, an outline, the
-    /// haze, text, a picture) rather than only holding children.
+    /// haze, text, a picture) rather than only holding children or taking
+    /// the pointer.
     #[must_use]
     pub fn paints(&self, id: NodeId) -> bool {
         self.slot(id).is_some_and(|s| match &s.kind {
@@ -239,6 +241,7 @@ impl Tree {
                 fill, stroke, haze, ..
             } => fill.is_some() || stroke.is_some() || *haze,
             ViewKind::Text { text, .. } => !text.is_empty(),
+            ViewKind::PointerArea(_) => false,
             _ => true,
         })
     }
@@ -280,9 +283,18 @@ impl Tree {
                     text,
                     style,
                     max_width,
+                    fit,
                 } => {
-                    if slot.run.is_none() {
-                        slot.run = Some(painter.text().layout(text, style, *max_width, dpr));
+                    // A hidden text has no box to shape for.
+                    if slot.laid_out && slot.run.is_none() {
+                        let (shown, wrap) = slot.text.painted(text, *fit, *max_width);
+                        let text = painter.text();
+                        slot.run = Some(match fit {
+                            TextFit::WrapMiddle { .. } => {
+                                text.layout_centred(shown, style, wrap, dpr)
+                            }
+                            _ => text.layout(shown, style, wrap, dpr),
+                        });
                     }
                 }
                 ViewKind::Field {
@@ -544,8 +556,7 @@ impl Tree {
                 }
             }
             ViewKind::Text { style, .. } => {
-                let cut = slot.cut.as_ref().map(|(_, run)| run);
-                if let Some(run) = cut.or(slot.run.as_ref()) {
+                if let Some(run) = &slot.run {
                     let (x, y) = text_origin(rect, run.size());
                     painter.glyphs(run, x, y, painter.color(style.role));
                 }

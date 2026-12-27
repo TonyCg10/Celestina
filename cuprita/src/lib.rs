@@ -13,6 +13,7 @@ pub mod appearance;
 pub mod audio;
 pub mod bluetooth;
 pub mod cards;
+mod compositor;
 pub mod copy;
 pub mod fake;
 pub mod material;

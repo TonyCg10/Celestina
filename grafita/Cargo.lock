@@ -302,6 +302,7 @@ dependencies = [
  "celestina-app-kit",
  "celestina-paint",
  "celestina-settings",
+ "celestina-tokens",
  "celestina-ui",
  "celestina-wayland",
  "taffy",
@@ -323,6 +324,18 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "celestina-app-pieces"
+version = "0.1.0"
+dependencies = [
+ "celestina-app",
+ "celestina-app-kit",
+ "celestina-paint",
+ "celestina-tokens",
+ "celestina-ui",
+ "taffy",
 ]
 
 [[package]]
@@ -866,6 +879,7 @@ version = "1.5.0"
 dependencies = [
  "celestina-app",
  "celestina-app-kit",
+ "celestina-app-pieces",
  "celestina-core",
  "celestina-paint",
  "celestina-syntax",
@@ -1766,6 +1780,7 @@ checksum = "3c8480887e8803986d96a7173729565520d4bbb721ad6b7ad6941a22897207aa"
 dependencies = [
  "serde",
  "slotmap",
+ "smallvec",
 ]
 
 [[package]]

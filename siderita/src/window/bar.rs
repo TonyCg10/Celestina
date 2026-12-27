@@ -26,8 +26,8 @@ const PILL_PAD: f32 = 13.0;
 /// A ghost button inside a pill and its inset.
 const GHOST: f32 = 32.0;
 const GHOST_INSET: f32 = 5.0;
-/// A rough glyph width for fitting crumbs.
-const GLYPH_WIDTH: f32 = 7.0;
+/// The width a crumb's name keeps at the least.
+const CRUMB_LEAST: f32 = 40.0;
 
 pub fn path_pill_key() -> Key {
     Key::named("siderita-path-pill")
@@ -157,21 +157,14 @@ pub fn crumbs(location: &Location) -> Vec<String> {
     }
 }
 
-/// The first crumb that fits in `room` when the last is kept.
+/// The first crumb shown in `room` when the last is kept: as many as have
+/// room for their padding, icon and a few letters; longer ones shrink.
 pub fn first_visible(crumbs: &[String], room: f32) -> usize {
-    let width = |c: &String| {
-        c.chars().count() as f32 * GLYPH_WIDTH + 2.0 * CRUMB_PAD + ICON + 2.0 * CHEVRON_GAP
-    };
-    let mut used = 0.0;
-    let mut first = crumbs.len();
-    for (i, crumb) in crumbs.iter().enumerate().rev() {
-        used += width(crumb);
-        if used > room && first < crumbs.len() {
-            break;
-        }
-        first = i;
-    }
-    first
+    let least = 2.0 * CRUMB_PAD + ICON + 2.0 * CHEVRON_GAP + CRUMB_LEAST;
+    crumbs.len()
+        - ((room / least) as usize)
+            .clamp(1, crumbs.len().max(1))
+            .min(crumbs.len())
 }
 
 /// The path pill's field, focused while editing; Enter in it goes there.
@@ -248,20 +241,24 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                 frame
                     .middle(view::row(crumb_key(i)))
                     .height(CRUMB_HEIGHT)
-                    .radius(8.0)
+                    .radius(frame.cx.theme.metrics.radius.sm)
                     .plate(Plate::Control)
                     .interactive()
                     .padding_xy(CRUMB_PAD, 0.0)
-                    .child(view::text(
-                        Key::indexed("siderita-crumb-text", i as u64),
-                        crumb,
-                        TextStyle {
-                            size: small,
-                            weight: Weight::Regular,
-                            tabular: false,
-                            role: if last { Role::TextHi } else { Role::TextLo },
-                        },
-                    )),
+                    .min_width(0.0)
+                    .child(
+                        view::text(
+                            Key::indexed("siderita-crumb-text", i as u64),
+                            crumb,
+                            TextStyle {
+                                size: small,
+                                weight: Weight::Regular,
+                                tabular: false,
+                                role: if last { Role::TextHi } else { Role::TextLo },
+                            },
+                        )
+                        .elide(),
+                    ),
             );
         }
         // After the crumbs, so they start at the left; the empty rest edits.

@@ -18,7 +18,6 @@ use celestina_app::{
     Key, Secret, SecretInput, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, MAX_SECRET_BYTES};
 use taffy::JustifyContent;
 use zeroize::Zeroizing;
@@ -165,7 +164,8 @@ impl Dialog {
                 tabular: false,
                 role: Role::TextHi,
             },
-        );
+        )
+        .wrap();
         let field = secret_text_field(&self.input, copy::PASSWORD_PLACEHOLDER, None, cx);
         let mut hint = view::text(
             Key::named("cuprita-network-password-hint"),
@@ -183,7 +183,7 @@ impl Dialog {
             hint = hint.opacity(0.0);
         }
         let mut buttons = view::row(Key::named("cuprita-network-password-buttons"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children(vec![
                 unfocusable(button(
                     cancel_key(),
@@ -202,7 +202,7 @@ impl Dialog {
             ]);
         buttons.style.justify_content = JustifyContent::FLEX_END;
         view::col(Key::named("cuprita-network-password-dialog"))
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .children(vec![title, field, hint, buttons])
     }
 }

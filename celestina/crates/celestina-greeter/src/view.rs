@@ -53,9 +53,6 @@ const CLOCK_TOP: f32 = 72.0;
 const POWER_BOTTOM: f32 = 72.0;
 /// The most other accounts the selector draws; the card is 424 wide.
 pub const MAX_OTHER_USERS: usize = 8;
-/// The gap between the field's dots: the polkit card's `spacing.xs`, so
-/// twenty dots (236 px) stay clear of the enter button at the field's end.
-const DOT_GAP: f32 = 4.0;
 /// The gap between the lines of the status block.
 const LINE_GAP: f32 = 6.0;
 /// The progress piece shown while greetd checks: width and height.
@@ -360,10 +357,11 @@ fn clock_block(theme: &Theme, width: f32, clock: &ClockText) -> View {
 }
 
 /// The row of dots, one per typed character.
-fn dots(count: usize) -> View {
+/// Their `xs` gap keeps twenty dots clear of the enter button.
+fn dots(theme: &Theme, count: usize) -> View {
     let dot = control::STATUS_INDICATOR_SIZE;
     centred(view::row(Key::named("greeter-dots")))
-        .gap(DOT_GAP)
+        .gap(theme.spacing.xs)
         .children((0..count).map(|i| {
             view::row(Key::indexed("greeter-dot", i as u64))
                 .size(dot, dot)
@@ -397,7 +395,7 @@ fn working(theme: &Theme, word: &str, reduced_motion: bool) -> View {
 
 /// The round enter button at the field's end.
 fn enter_button(theme: &Theme, ready: bool, focused: bool) -> View {
-    let diameter = size::CONTROL_HEIGHT;
+    let diameter = control::TALL_HEIGHT;
     let inset = (size::CONTROL_HEIGHT_XL - diameter) / 2.0;
     let button = centred(view::row(Hit::Enter.key()))
         .size(diameter, diameter)
@@ -442,7 +440,7 @@ fn field(theme: &Theme, scene: &Scene, model: &ScreenModel<'_>) -> View {
     field = match scene.phase {
         Phase::Checking => field.child(working(theme, copy::CHECKING, model.reduced_motion)),
         Phase::Entering => field.child(working(theme, copy::ENTERING, model.reduced_motion)),
-        _ if model.field.dots() > 0 => field.child(dots(model.field.dots())),
+        _ if model.field.dots() > 0 => field.child(dots(theme, model.field.dots())),
         _ => field.child(label(
             "greeter-placeholder",
             copy::FIELD,
@@ -577,7 +575,7 @@ fn capsule(
     armed: bool,
     focused: bool,
 ) -> View {
-    let height = size::CONTROL_HEIGHT;
+    let height = control::TALL_HEIGHT;
     let (fill, ink, weight) = if armed {
         (Role::DangerFill, Role::DangerFillInk, Weight::Semibold)
     } else {
@@ -597,14 +595,17 @@ fn capsule(
     if let Some(lead) = lead {
         capsule = capsule.child(lead);
     }
-    ringed(
-        capsule.child(view::text(
-            Key::named(&format!("{}-label", hit_name(hit))),
-            word,
-            text_style(theme.type_scale.body, weight, false, ink),
-        )),
-        focused,
+    // The widest a name may be before the capsule outgrows the card.
+    let widest =
+        FIELD_W - 2.0 * control::BUTTON_PADDING_HORIZONTAL - AVATAR_SMALL - theme.spacing.sm;
+    let label = view::text(
+        Key::named(&format!("{}-label", hit_name(hit))),
+        word,
+        text_style(theme.type_scale.body, weight, false, ink),
     )
+    .elide()
+    .max_width(widest);
+    ringed(capsule.child(label), focused)
 }
 
 fn hit_name(hit: Hit) -> String {
@@ -729,6 +730,7 @@ fn card_content(theme: &Theme, scene: &Scene, model: &ScreenModel<'_>) -> View {
                             Role::TextHi,
                         ),
                     )
+                    .elide()
                     .max_width(FIELD_W),
                 ),
         );

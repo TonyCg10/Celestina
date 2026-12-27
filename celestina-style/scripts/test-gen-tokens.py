@@ -51,7 +51,6 @@ RECIPES = {
     "codeString": ("ref", "codeString"),
     "codeNumber": ("ref", "codeNumber"),
     "codeKeyword": ("ref", "codeKeyword"),
-    "surfaceSelected": ("white", 0.10),
     "selectionMarquee": ("alpha", "accent", ("accent", "marqueeOpacity")),
     "badgeAccentFill": ("alpha", "accent", ("accent", "badgeOpacity")),
     "accentSoft": ("alpha", "accent", ("accent", "softOpacity")),
@@ -152,6 +151,26 @@ class GenTokensTest(unittest.TestCase):
             self.assertEqual(
                 self.data["scheme"]["dark"][role], resolved(expected), role
             )
+
+    def test_normal_density_is_today(self) -> None:
+        spacing = self.data["spacing"]
+        layout = self.data["material"]["layout"]
+        control = self.data["control"]
+        expected = {
+            key: spacing[key] for key in ("xs", "sm", "md", "lg", "xl", "xxl", "xxxl")
+        }
+        expected |= {
+            "windowRow": spacing["rowHeight"],
+            "floatingRow": layout["floatingRowHeight"],
+            "largeRow": self.data["size"]["rowHeightLg"],
+            "control": control["height"],
+            "button": control["windowCapsuleButtonHeight"],
+            "field": control["fieldHeight"],
+            "titleBand": spacing["topBarHeight"],
+            "windowMargin": layout["inset"],
+            "platePadding": layout["platePadding"],
+        }
+        self.assertEqual(self.data["density"]["normal"], expected)
 
     def test_every_key_needs_its_comment(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

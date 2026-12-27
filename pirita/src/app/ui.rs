@@ -3,8 +3,7 @@
 
 use celestina_app::ViewCx;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, ButtonMask, Key, PointerSpec, View};
 use taffy::{AlignItems, JustifyContent};
 
 use super::covers::{icon_side, Art};
@@ -46,24 +45,47 @@ pub fn title_over_detail_in(
     let scale = &cx.theme.type_scale;
     let mut column = view::col(Key::indexed(&format!("{prefix}-col"), index))
         .grow()
-        .child(text(
-            Key::indexed(&format!("{prefix}-title"), index),
-            title,
-            scale.body,
-            Weight::Regular,
-            Role::TextHi,
-        ));
+        .min_width(0.0)
+        .child(
+            text(
+                Key::indexed(&format!("{prefix}-title"), index),
+                title,
+                scale.body,
+                Weight::Regular,
+                Role::TextHi,
+            )
+            .elide(),
+        );
     if !detail.is_empty() {
-        column = column.child(text(
+        let line = text(
             Key::indexed(&format!("{prefix}-detail"), index),
             detail,
             scale.row_secondary,
             Weight::Regular,
             detail_role,
-        ));
+        );
+        // A path is cut in the middle; prose wraps.
+        column = column.child(if detail.starts_with('/') || detail.starts_with('~') {
+            line.elide_middle()
+        } else {
+            line.wrap()
+        });
     }
-    column.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     column
+}
+
+/// The key of the right-click area around the `index`-th of the `kind`s.
+pub fn menu_key(kind: &str, index: usize) -> Key {
+    Key::indexed(&format!("pirita-menu-{kind}"), index as u64)
+}
+
+/// `node` with a menu on its right click.
+pub fn context(key: Key, node: View) -> View {
+    let spec = PointerSpec {
+        buttons: ButtonMask::RIGHT,
+        ..PointerSpec::default()
+    };
+    view::pointer_area(key, spec).child(node.grow())
 }
 
 /// The small rounded tag of the preview's `.pill`.
@@ -72,7 +94,7 @@ pub fn pill(key: Key, words: &str, cx: &ViewCx<'_>) -> View {
         .height(PILL_HEIGHT)
         .radius(PILL_HEIGHT / 2.0)
         .fill(Role::ControlFill)
-        .padding_xy(spacing::SM, 0.0)
+        .padding_xy(cx.theme.spacing.sm, 0.0)
         .child(text(
             Key::named("pill-text"),
             words,
@@ -137,15 +159,12 @@ pub fn cover(key: Key, size: (f32, f32), corner: f32, picture: Option<Art>) -> V
                     .at_once(),
             )
         }
-        None => node.child(
+        None => node.glass_plate().child(
             view::icon(Key::named("cover-icon"), "gamepad-2", COVER_ICON).tint(Role::TextFaint),
         ),
     };
     node
 }
-
-/// The corner of a cover on a page. Token candidate.
-pub const COVER_CORNER: f32 = radius::MD;
 
 /// The glyph on a cover with no picture. Token candidate.
 pub const COVER_ICON: f32 = 48.0;
@@ -155,20 +174,12 @@ pub fn page_scroll_key() -> Key {
     Key::named("pirita-page-scroll")
 }
 
-/// The width of the area beside the side list, less the window margin. A
-/// scroll area needs it set: its children are all absolute, so it would
-/// otherwise be 0 px wide.
-pub fn pane_width(cx: &ViewCx<'_>) -> f32 {
-    cx.size.0
-        - celestina_app::nav::width(celestina_app::nav::mode(cx.size.0))
-        - celestina_tokens::generated::size::WINDOW_MARGIN
-}
-
-/// The room a page of cards has: right of the line the bar title starts on,
-/// less the window margin ([`celestina_app::page::content_start`]).
+/// The room a page has: right of the line the title starts on, less the
+/// window margin. A scroll area needs it set: its children are all absolute,
+/// so it would otherwise be 0 px wide.
 pub fn content_width(cx: &ViewCx<'_>) -> f32 {
     (cx.size.0
-        - celestina_app::page::content_start(cx.size.0)
-        - celestina_tokens::generated::size::WINDOW_MARGIN)
+        - celestina_app::page::content_start(cx.theme, cx.size.0)
+        - cx.theme.metrics.window_margin)
         .max(0.0)
 }

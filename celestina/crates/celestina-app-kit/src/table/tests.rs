@@ -108,6 +108,7 @@ fn a_cell_is_cut_to_its_width() {
     };
     let long = "x".repeat(200);
     let cell = cell(
+        &Theme::dark(),
         Key::named("c"),
         Key::named("t"),
         &long,
@@ -117,6 +118,11 @@ fn a_cell_is_cut_to_its_width() {
         style,
     );
     let text = cell.children.first().expect("the text");
-    let shown = format!("{:?}", text.kind);
-    assert!(shown.len() < 400, "{shown}");
+    assert!(matches!(
+        &text.kind,
+        celestina_ui::ViewKind::Text {
+            fit: celestina_ui::TextFit::End,
+            ..
+        }
+    ));
 }

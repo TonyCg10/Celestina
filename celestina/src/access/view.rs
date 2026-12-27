@@ -8,16 +8,16 @@
 //! `icon`.
 
 use celestina_app::controls::{button, check_capsule, segment_key, segmented, ButtonKind};
-use celestina_app::{nav, ViewCx};
+use celestina_app::ViewCx;
+use celestina_app_pieces::{dialog, Actions};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::access::{Choice, Identity, Kind, Request};
-use celestina_tokens::generated::{control, spacing};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, View};
-use taffy::{AlignItems, JustifyContent};
 
 use crate::copy;
 use crate::island::view::{centred, text_style};
-use crate::polkit::view::{CARD_W, GLYPH_SIZE};
+use crate::polkit::view::{card_of_dialog, CARD_W, GLYPH_SIZE};
 
 /// The warning glyph beside an unverified or missing name, logical px (spec
 /// §4.3).
@@ -306,21 +306,13 @@ fn choice(theme: &Theme, index: usize, item: &Choice, enabled: bool, cx: &ViewCx
             ..
         } => {
             let label_room = (width - gap) * PICK_LABEL_SHARE;
-            let count = options.len().max(1) as f32;
-            let room = width - gap - label_room;
-            // The card's padding and gaps, then each segment's own padding.
-            let per = (room - 2.0 * spacing::XS - (count - 1.0) * spacing::SM) / count
-                - 2.0 * spacing::MD;
-            let shown: Vec<String> = options
-                .iter()
-                .map(|(_, text)| nav::ellipsize(text, per, body))
-                .collect();
-            let words: Vec<&str> = shown.iter().map(String::as_str).collect();
-            (
-                label.as_str(),
-                segmented(choice_key(index), &words, *selected, cx),
-                label_room,
-            )
+            let words: Vec<&str> = options.iter().map(|(_, text)| text.as_str()).collect();
+            // The segments elide inside the rest of the row.
+            let segments = view::row(Key::named(&format!("access-choice-{index}-pick")))
+                .max_width(width - gap - label_room)
+                .min_width(0.0)
+                .child(segmented(choice_key(index), &words, *selected, cx).min_width(0.0));
+            (label.as_str(), segments, label_room)
         }
     };
     let words = view::col(Key::named(&format!("access-choice-{index}-words")))
@@ -334,7 +326,7 @@ fn choice(theme: &Theme, index: usize, item: &Choice, enabled: bool, cx: &ViewCx
             label_room,
         ));
     centred(view::row(Key::named(&format!("access-choice-{index}-row"))))
-        .height(spacing::ROW_HEIGHT)
+        .height(theme.metrics.window_row)
         .gap(gap)
         .child(words)
         .child(control_view)
@@ -346,27 +338,12 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
     let space = theme.spacing;
     let width = inner_width(theme);
     let request = model.request;
-    let mut column = view::col(card_key())
-        .haze(theme.radius_lg)
-        .width(CARD_W)
-        .padding(space.lg)
-        .gap(space.md);
-    column.style.align_items = AlignItems::STRETCH;
-    let header = centred(view::col(Key::named("access-header")))
-        .gap(space.sm)
-        .child(
-            view::icon(Key::named("access-glyph"), glyph(&request.kind), GLYPH_SIZE)
-                .tint(Role::Accent),
-        )
-        .child(wrapped(
-            Key::named("access-title"),
-            model.title(),
-            theme.type_scale.title,
-            Weight::Semibold,
-            Role::TextHi,
-            width,
-        ));
-    column = column.child(header).child(facts(theme, &request.identity));
+    let header = view::row(Key::named("access-header")).child(
+        view::icon(Key::named("access-glyph"), glyph(&request.kind), GLYPH_SIZE).tint(Role::TextHi),
+    );
+    let mut column = view::col(Key::named("access-body-block"))
+        .gap(space.md)
+        .child(facts(theme, &request.identity));
     if let Some(body) = model.body() {
         column = column.child(wrapped(
             Key::named("access-body"),
@@ -395,24 +372,29 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
             )),
         );
     }
-    let mut buttons = centred(view::row(Key::named("access-buttons"))).gap(space.sm);
-    buttons.style.justify_content = JustifyContent::FLEX_END;
-    column.child(
-        buttons
-            .child(button(
-                deny_key(),
-                copy::ACCESS_DENY,
-                ButtonKind::Cancel,
-                model.asking(),
-                cx,
-            ))
-            .child(button(
-                grant_key(),
-                copy::ACCESS_GRANT,
-                ButtonKind::Main,
-                model.grant_enabled(),
-                cx,
-            )),
+    let deny = button(
+        deny_key(),
+        copy::ACCESS_DENY,
+        ButtonKind::Cancel,
+        model.asking(),
+        cx,
+    );
+    let grant = button(
+        grant_key(),
+        copy::ACCESS_GRANT,
+        ButtonKind::Main,
+        model.grant_enabled(),
+        cx,
+    );
+    let actions = Actions {
+        apart: None,
+        end: vec![deny, grant],
+    };
+    card_of_dialog(
+        theme,
+        card_key(),
+        header,
+        dialog("access", model.title(), column, actions, cx),
     )
 }
 

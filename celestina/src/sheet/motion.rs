@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use celestina_paint::{MotionMs, Rect, Theme};
+use celestina_tokens::generated::motion;
 use celestina_ui::{Easing, Motion, LINEAR, ONE_UI};
 
 use super::drop::{self, DropFrame, Source, CLOSE_MS, MERGE_AT, OPEN_MS};
@@ -28,7 +29,7 @@ const TRAVEL_OLD_END: f32 = 0.3;
 /// logical px.
 const TRAVEL_BLUR_PX: f32 = 8.0;
 /// The fade of an open or a close under reduced motion, ms.
-const REDUCED_MS: u64 = 150;
+const REDUCED_MS: u64 = motion::EXIT_MS as u64;
 /// The fraction of a close at which the piece the window was open on gives
 /// back its pill and its opacity: the drop's merge into the capsule
 /// ([`SheetMotion::merged`]). Under reduced motion the close's first frame.

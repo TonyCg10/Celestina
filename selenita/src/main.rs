@@ -5,13 +5,16 @@
 
 use std::process::ExitCode;
 
-use celestina_app::{activation::Handoff, mode::Mode, run};
+use celestina_app::{activation::Handoff, material_style, mode::Mode, run};
+use celestina_paint::Theme;
+use celestina_settings::material::load_material;
 use selenita::{
     app::{self, Message, Selenita, FAKE_VARIABLE},
     args::Args,
     bus::{self, Inbox},
+    choose,
 };
-use selenita_engine::{capture::Worker, flags::Launch, picker, record};
+use selenita_engine::{capture::Worker, flags::Launch, record};
 
 fn main() -> ExitCode {
     let args = match Args::parse(std::env::args_os().skip(1)) {
@@ -23,10 +26,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    // The portal's output chooser answers before anything else: no window,
-    // no bus name, no settings.
+    // The portal's output chooser comes before anything else: it claims no bus
+    // name, and a focused recording's request answers with no window.
     if args.launch == Launch::PickOutput {
-        picker::run();
+        return choose::run(args.common.exit_after, args.common.metrics);
     }
     // `--stop` never opens a window: it asks the running instance, and with
     // none to answer it touches the stop file the recording worker watches.
@@ -59,7 +62,12 @@ fn main() -> ExitCode {
     if mode == Mode::Fake {
         eprintln!("selenita: {FAKE_VARIABLE}=1, the engine's fakes");
     }
+    // A key binding's region selector runs before any frame: the accent comes
+    // from the stored material, read before the loop starts.
+    let material = material_style(&load_material());
+    let accent = Theme::with_look(&material, Default::default(), Default::default()).accent;
     let app = Selenita::new(mode)
+        .accented(accent)
         .logging_sections(args.common.log_sections)
         .launched(args.launch)
         .publishing(publisher);

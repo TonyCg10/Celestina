@@ -3,6 +3,7 @@
 //! worker; only the newest ticket's answer is kept.
 
 use std::{
+    cell::Cell,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -16,8 +17,7 @@ use celestina_app::{
     wheel_key, TickCx, UiEvent, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Align, Key, View};
 use malaquita_core::{
     aur::{self, AurError, AurRow},
     search::{self, Hit, Scope},
@@ -27,7 +27,7 @@ use crate::{
     copy,
     rows::{hit_row, row_key},
     source::{Library, Source},
-    widgets::{blank, hint, style, TALL_ROW},
+    widgets::{blank, note, plate, style},
 };
 
 pub const ROW: &str = "malaquita-hit";
@@ -128,6 +128,9 @@ pub struct Search {
     apps: usize,
     list: ListState,
     aur_available: bool,
+    /// The row height and the list's viewport of the last frame, for the list's keys.
+    row: Cell<f32>,
+    seen: Cell<f32>,
 }
 
 impl Search {
@@ -151,6 +154,8 @@ impl Search {
             apps: 0,
             list: ListState::new(),
             aur_available,
+            row: Cell::new(0.0),
+            seen: Cell::new(0.0),
         }
     }
 
@@ -359,7 +364,7 @@ impl Search {
     }
 
     /// The wheel, the list's keys, a click on a row or on the switch.
-    pub fn event(&mut self, ev: &UiEvent, viewport: f32) -> Option<Action> {
+    pub fn event(&mut self, ev: &UiEvent) -> Option<Action> {
         match ev {
             UiEvent::Scroll(..) => {
                 if let UiEvent::Scroll(_, _, dy) = ev {
@@ -370,9 +375,9 @@ impl Search {
             UiEvent::Key(key, listkey, mods) if *key == Self::list_key() => {
                 let rows = Rows::Uniform {
                     count: self.shown().len(),
-                    height: TALL_ROW,
+                    height: self.row.get(),
                 };
-                let _: ListOutcome = self.list.key(*listkey, *mods, rows, viewport);
+                let _: ListOutcome = self.list.key(*listkey, *mods, rows, self.seen.get());
                 None
             }
             UiEvent::Activate(key) if *key == Self::list_key() => self
@@ -412,136 +417,122 @@ impl Search {
         wheel_key(Self::list_key())
     }
 
-    /// The viewport the list gets in a page `area_height` tall.
-    pub fn viewport(&self, area_height: f32) -> f32 {
-        let rows = self.shown().len() as f32 * TALL_ROW;
-        let room = (area_height - BAR_HEIGHT - spacing::SM - 2.0 * spacing::CARD_INSET).max(0.0);
-        rows.min(room)
-    }
-
     /// The page for an area `area` px.
     pub fn view(&self, area: (f32, f32), cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         if self.loading {
             return blank(
                 "malaquita-search-loading",
-                "loader-circle",
+                "search",
+                true,
                 copy::search::SEARCHING,
                 copy::search::SEARCHING_TEXT,
-                Vec::new(),
-                area,
-                theme,
+                None,
+                cx,
             );
         }
         let shown = self.shown();
-        let mut page = view::col(Key::named("malaquita-search-page")).gap(spacing::SM);
-        if self.category.is_none() {
-            let selected = usize::from(self.mode == Mode::All);
-            let counts = copy::search::counts(self.apps, self.merged.len() - self.apps);
-            let counts = if self.mode == Mode::All {
-                counts
+        let gap = theme.spacing.sm;
+        let count_style = style(
+            theme.type_scale.row_secondary,
+            Weight::Regular,
+            false,
+            Role::TextLo,
+        );
+        let mut page = view::col(Key::named("malaquita-search-page"))
+            .size(area.0, area.1)
+            .gap(gap);
+        let mut bar = view::row(Key::named("malaquita-search-bar"))
+            .height(BAR_HEIGHT)
+            .gap(theme.spacing.md)
+            .align(Align::Center);
+        let count = if self.category.is_none() {
+            bar = bar.child(segmented(
+                Self::mode_key(),
+                &[copy::search::APPS, copy::search::ALL],
+                usize::from(self.mode == Mode::All),
+                cx,
+            ));
+            if self.mode == Mode::All {
+                copy::search::counts(self.apps, self.merged.len() - self.apps)
             } else {
                 copy::explore::app_count(self.apps)
-            };
-            let mut bar = view::row(Key::named("malaquita-search-bar")).gap(spacing::MD);
-            bar.style.align_items = taffy::AlignItems::CENTER;
-            bar = bar
-                .child(segmented(
-                    Self::mode_key(),
-                    &[copy::search::APPS, copy::search::ALL],
-                    selected,
-                    cx,
-                ))
-                .child(view::text(
-                    Key::named("malaquita-search-count"),
-                    &counts,
-                    style(
-                        theme.type_scale.row_secondary,
-                        Weight::Regular,
-                        false,
-                        Role::TextLo,
-                    ),
-                ));
-            page = page.child(bar.height(BAR_HEIGHT));
+            }
         } else {
-            let count = copy::explore::app_count(shown.len());
-            page = page.child(
-                view::row(Key::named("malaquita-search-bar"))
-                    .height(BAR_HEIGHT)
-                    .child(view::text(
-                        Key::named("malaquita-search-count"),
-                        &count,
-                        style(
-                            theme.type_scale.row_secondary,
-                            Weight::Regular,
-                            false,
-                            Role::TextLo,
-                        ),
-                    )),
-            );
-        }
+            copy::explore::app_count(shown.len())
+        };
+        page = page.child(bar.child(view::text(
+            Key::named("malaquita-search-count"),
+            &count,
+            count_style,
+        )));
         if shown.is_empty() {
             let (title, text) = if self.category.is_some() {
                 (
                     copy::search::NOTHING_CATEGORY.to_owned(),
-                    copy::search::TRY_OTHER.to_owned(),
+                    copy::search::TRY_OTHER,
                 )
             } else {
                 (
                     copy::search::nothing_for(&self.query),
                     if self.mode == Mode::Apps {
-                        copy::search::TRY_ALL.to_owned()
+                        copy::search::TRY_ALL
                     } else {
-                        copy::search::TRY_OTHER.to_owned()
+                        copy::search::TRY_OTHER
                     },
                 )
             };
-            return page
-                .child(blank(
-                    "malaquita-search-empty",
-                    "search",
-                    &title,
-                    &text,
-                    Vec::new(),
-                    (area.0, (area.1 - BAR_HEIGHT - spacing::SM).max(0.0)),
-                    theme,
-                ))
-                .width(area.0);
+            return page.child(blank(
+                "malaquita-search-empty",
+                "search",
+                false,
+                &title,
+                text,
+                None,
+                cx,
+            ));
         }
-        let viewport = self.viewport(area.1);
-        let inner = area.0 - 2.0 * spacing::CARD_INSET;
+        let row = theme.metrics.large_row;
+        let padding = theme.metrics.plate_padding;
+        let room = (area.1 - BAR_HEIGHT - gap - 2.0 * padding).max(0.0);
+        let viewport = (shown.len() as f32 * row).min(room);
+        self.row.set(row);
+        self.seen.set(viewport);
+        let inner = area.0 - 2.0 * padding;
         let body = list(
             Self::list_key(),
             &self.list,
             Rows::Uniform {
                 count: shown.len(),
-                height: TALL_ROW,
+                height: row,
             },
             viewport,
             |at| hit_row(ROW, at, &shown[at], inner, false, cx),
         );
-        page = page.child(
-            celestina_app::controls::card(Key::named("malaquita-search-card"), vec![body], cx)
-                .width(area.0),
-        );
+        page = page.child(plate(
+            Key::named("malaquita-search-card"),
+            vec![body],
+            area.0,
+            cx,
+        ));
         if self.mode == Mode::All && self.category.is_none() {
-            let note = match self.aur {
+            let text = match self.aur {
                 AurState::Hidden => Some(copy::search::NO_PARU),
                 AurState::Failed => Some(copy::search::AUR_FAILED),
                 AurState::Loading => Some(copy::search::AUR_LOADING),
                 AurState::Idle | AurState::Done => None,
             };
-            if let Some(note) = note {
-                page = page.child(hint(
+            if let Some(text) = text {
+                page = page.child(note(
                     Key::named("malaquita-search-note"),
                     "info",
-                    note,
+                    text,
                     area.0,
-                    theme,
+                    cx,
                 ));
             }
         }
-        page.width(area.0)
+        page
     }
 }
 

@@ -9,7 +9,7 @@ use celestina_app::{
     App, AppCx, Sender, UiEvent, View, ViewCx, WindowOptions,
 };
 use celestina_paint::{IconThemes, Role, TextStyle, Weight};
-use celestina_tokens::generated::{size, spacing};
+use celestina_tokens::{Density, Metrics, Roundness};
 use celestina_ui::{view, Key};
 use magnetita_client::send::{
     begin_chosen, failed, first_non_file, plan, run_chosen, wait_chosen, Chooser, Plan, SendRequest,
@@ -115,7 +115,11 @@ pub fn window_options(
     exit_after: Option<Duration>,
     metrics: bool,
 ) -> WindowOptions {
-    let height = FRAME_HEIGHT + devices as f32 * (BUTTON_HEIGHT + spacing::MD);
+    // The window opens before any theme: the default look's gap.
+    let gap = Metrics::of(Density::default(), Roundness::default())
+        .spacing
+        .md;
+    let height = FRAME_HEIGHT + devices as f32 * (BUTTON_HEIGHT + gap);
     let size = (WIDTH, height.ceil() as u32);
     WindowOptions {
         app_id: APP_ID,
@@ -274,7 +278,8 @@ impl SendWindow {
             tabular: false,
             role,
         };
-        let width = (cx.size.0 - 2.0 * size::WINDOW_MARGIN).max(0.0);
+        let margin = cx.theme.metrics.window_margin;
+        let width = (cx.size.0 - 2.0 * margin).max(0.0);
         let names: Vec<String> = self
             .chooser
             .paths
@@ -288,8 +293,8 @@ impl SendWindow {
             .collect();
         let mut page = view::col(Key::named("magnetita-send"))
             .size(cx.size.0, cx.size.1)
-            .padding(size::WINDOW_MARGIN)
-            .gap(spacing::MD)
+            .padding(margin)
+            .gap(cx.theme.spacing.md)
             .child(
                 view::text(
                     Key::named("magnetita-send-title"),
@@ -304,6 +309,7 @@ impl SendWindow {
                     &names.join(", "),
                     style(scale.caption, Weight::Regular, Role::TextLo),
                 )
+                .elide_middle()
                 .max_width(width),
             );
         let busy = self.state != State::Choosing;

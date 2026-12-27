@@ -1,10 +1,11 @@
-//! Board 8D: no device at all; and the window while the daemon is away. Both
-//! are the suite's welcome page.
+//! Board 8D: no device at all, as the suite's welcome page; and the state of
+//! the window while the daemon is away.
 
 use celestina_app::{
     controls::{button_with_icon, ButtonKind},
     ViewCx,
 };
+use celestina_app_pieces::{state, State};
 use celestina_ui::{Key, View};
 
 use crate::{copy, page};
@@ -44,15 +45,14 @@ pub fn view(cx: &ViewCx<'_>) -> View {
     )
 }
 
-/// The daemon does not answer: the same page with nothing to press.
+/// The daemon does not answer: a state with nothing to press.
 pub fn down(cx: &ViewCx<'_>) -> View {
-    celestina_app::page::welcome(
-        cx.theme,
-        "turmalina",
-        cx.size,
-        copy::SERVICE_DOWN,
-        copy::SERVICE_DOWN_DETAIL,
-        Vec::new(),
-        None,
-    )
+    let spec = State {
+        icon: "circle-alert",
+        busy: false,
+        phrase: copy::SERVICE_DOWN,
+        explanation: Some(copy::SERVICE_DOWN_DETAIL),
+        action: None,
+    };
+    state("turmalina", spec, cx)
 }

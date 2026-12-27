@@ -1,7 +1,7 @@
 //! The check's own tests: each fault it names, and a page it passes.
 
 use celestina_paint::{Role, Theme};
-use celestina_tokens::generated::spacing;
+use celestina_tokens::{generated::spacing, Density};
 use celestina_ui::{view, Key, Tree, View};
 
 use super::*;
@@ -11,7 +11,7 @@ fn window(size: (f32, f32)) -> View {
 }
 
 fn faults_of(build: impl Fn(&Theme, (f32, f32)) -> View, radius: f32) -> Vec<FitFault> {
-    check_fit(&build, (720.0, 600.0), radius)
+    check_fit_at(&build, (720.0, 600.0), radius)
 }
 
 #[test]
@@ -172,12 +172,42 @@ fn starts_at_title_reports_a_centred_page() {
             ),
             Instant::now(),
         );
-        tree.layout_measured((width, 600.0), measure);
+        tree.layout_measured((width, 600.0), |text, _, max| measure(1.0, text, max));
         starts_at_title(&tree, Key::named("content"), width)
     };
-    assert_eq!(at(content_start(width)), None);
+    assert_eq!(at(content_start(&Theme::dark(), width)), None);
     assert!(matches!(
-        at(content_start(width) + spacing::LG),
+        at(content_start(&Theme::dark(), width) + spacing::LG),
         Some(FitFault::ContentStart { .. })
     ));
+}
+
+#[test]
+fn fit_reports_an_overflow_at_roomy() {
+    // Wider than the window only once the buttons are the roomy 42 px.
+    let page = |theme: &Theme, size: (f32, f32)| {
+        window(size).child(
+            view::col(Key::named("wide"))
+                .size(theme.metrics.button * 18.0, 40.0)
+                .absolute(0.0, 100.0)
+                .fill(Role::HairlineControl),
+        )
+    };
+    let faults = check_fit(&page, (720.0, 600.0));
+    assert!(!faults.is_empty());
+    for fault in faults {
+        let FitFault::At {
+            size,
+            density,
+            scale,
+            fault,
+            ..
+        } = fault
+        else {
+            panic!("unnamed: {fault:?}");
+        };
+        assert_eq!((size, density), ((720.0, 600.0), Density::Roomy));
+        assert!(FIT_SCALES.contains(&scale));
+        assert!(matches!(*fault, FitFault::OutsideWindow(key, _) if key == Key::named("wide")));
+    }
 }

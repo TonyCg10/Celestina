@@ -2,7 +2,7 @@
 //! table and its sortable header, the empty state, and the formats of sizes
 //! and dates (`siderita-qt-main-window.md` §6, §9).
 
-use celestina_tokens::generated::{opacity, radius, size, spacing};
+use celestina_tokens::generated::{opacity, size};
 use std::{
     cmp::Ordering,
     collections::BTreeSet,
@@ -18,14 +18,18 @@ use celestina_app::{
 use celestina_app_kit::grid::GridLayout;
 use celestina_media::grid::{grid, GridState};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_ui::{fit_end, fit_middle, view, ButtonMask, Plate, PointerSpec};
+use celestina_ui::{view, ButtonMask, Plate, PointerSpec};
 use siderita_core::compare_names;
 use siderita_parts::{selection::Placed, thumbnails::Pictures};
 use taffy::LengthPercentageAuto;
 
+use celestina_app_kit::selection;
+use celestina_app_pieces::{state, tile_selected, State};
+use celestina_ui::{Align, Justify, Track};
+
 use super::{
     icon::entry_icon,
-    layout::{DETAILS_HEIGHT, FOOTER, ROW_HEIGHT},
+    layout::{DETAILS_HEIGHT, FOOTER},
     Frame,
 };
 use crate::copy;
@@ -36,8 +40,6 @@ pub use siderita_model::format::size as format_size;
 
 /// Glyph tile of a row (token candidate: `glyphTile`).
 const TILE: f32 = size::GLYPH_TILE;
-/// Radius of a row's highlight and of the header's cells.
-const ROW_RADIUS: f32 = radius::SM;
 /// Where a row's text starts: tile at 14, gap 12.
 const TEXT_X: f32 = 60.0;
 /// A list row's plate pads its cells this much a side; the column titles'
@@ -47,13 +49,9 @@ const ROW_PLATE_PAD: f32 = 10.0;
 const SIZE_COLUMN: f32 = 92.0;
 const DATE_COLUMN: f32 = 150.0;
 const TYPE_COLUMN: f32 = 96.0;
-const COLUMN_GAP: f32 = spacing::MD;
 /// Opacity of hidden and of cut entries.
 pub const HIDDEN_OPACITY: f32 = opacity::DISABLED;
 pub const CUT_OPACITY: f32 = opacity::UNAVAILABLE_CONTENT;
-/// A rough glyph width, to cut a name before the window's text system
-/// measures it (a view has no measure).
-const GLYPH_WIDTH: f32 = 7.0;
 
 /// A section header's height: `round(10 * scale) + 22` at scale 1 (token
 /// candidate).
@@ -228,11 +226,11 @@ pub fn rename_key() -> Key {
 
 /// The row's name, or its in-place field `width` wide while it is renamed;
 /// the field's hint is the old name.
-fn name_node(entry: &Entry, shown: &str, style: TextStyle, renaming: bool, width: f32) -> View {
+fn name_node(entry: &Entry, style: TextStyle, renaming: bool, width: f32) -> View {
     if renaming {
         view::field(rename_key(), RENAME_FIELD, &entry.name(), style).width(width)
     } else {
-        view::text(Key::named("siderita-row-name"), shown, style)
+        view::text(Key::named("siderita-row-name"), &entry.name(), style).elide_middle()
     }
 }
 
@@ -275,21 +273,15 @@ fn star_badge(diameter: f32, tile: f32, margin: f32) -> View {
     )
 }
 
-fn cut_name(name: &str, room: f32) -> String {
-    fit_middle(name, room, |t| t.chars().count() as f32 * GLYPH_WIDTH)
-}
-
-fn spacer(key: Key) -> View {
-    view::col(key).grow()
-}
-
-/// A text in a column `width` wide, flush right.
-fn right(key: Key, width: f32, text: View) -> View {
-    view::row(key).width(width).child(spacer(key)).child(text)
-}
-
-fn cut_end(text: &str, room: f32) -> String {
-    fit_end(text, room, |t| t.chars().count() as f32 * GLYPH_WIDTH)
+/// The columns of the details table: tile, name, size, date and type.
+fn tracks() -> [Track; 5] {
+    [
+        Track::Px(TILE),
+        Track::Share(1.0),
+        Track::Px(SIZE_COLUMN),
+        Track::Px(DATE_COLUMN),
+        Track::Px(TYPE_COLUMN),
+    ]
 }
 
 /// One row of the list or of the details table.
@@ -310,6 +302,8 @@ pub fn row(frame: &Frame<'_, '_>, entry: &Entry, state: RowState) -> View {
         role: Role::TextLo,
     };
     let room = state.width - TEXT_X - 24.0;
+    let row_height = frame.cx.theme.metrics.large_row;
+    let corner = frame.cx.theme.radius_sm;
     let tile = frame
         .centre(
             view::col(Key::named("siderita-row-tile"))
@@ -329,27 +323,21 @@ pub fn row(frame: &Frame<'_, '_>, entry: &Entry, state: RowState) -> View {
     };
     let mut plate = frame
         .relative(frame.middle(view::row(key)))
-        .radius(ROW_RADIUS)
+        .radius(corner)
         .plate(Plate::Row)
         .interactive()
         .padding_xy(ROW_PLATE_PAD, 0.0)
-        .gap(COLUMN_GAP)
-        .height(ROW_HEIGHT);
+        .gap(frame.cx.theme.spacing.md)
+        .height(row_height);
     if state.selected {
-        plate = plate.fill(Role::BadgeAccentFill).child(
-            view::col(Key::named("siderita-row-mark"))
-                .size(3.0, 18.0)
-                .radius(1.5)
-                .fill(Role::Accent)
-                .absolute(0.0, (ROW_HEIGHT - 18.0) / 2.0),
-        );
+        plate = plate.child(current_mark("siderita-row-mark", corner));
     }
     if state.drop {
         plate = super::card::rim(plate);
     }
     plate = plate.child(tile);
     if state.details {
-        let fixed = SIZE_COLUMN + DATE_COLUMN + TYPE_COLUMN + 3.0 * COLUMN_GAP;
+        let fixed = SIZE_COLUMN + DATE_COLUMN + TYPE_COLUMN + 3.0 * frame.cx.theme.spacing.md;
         let size = if entry.is_folder() {
             copy::NO_SIZE.to_owned()
         } else {
@@ -360,51 +348,44 @@ pub fn row(frame: &Frame<'_, '_>, entry: &Entry, state: RowState) -> View {
             .map(|m| format_date(m, state.utc_offset))
             .unwrap_or_default();
         let cell = |name: &'static str, text: &str| {
-            view::text(Key::named(name), &cut_end(text, DATE_COLUMN), muted)
+            view::text(Key::named(name), text, muted)
+                .elide()
+                .min_width(0.0)
         };
+        plate.style.display = taffy::Display::Grid;
+        let size = view::row(Key::named("siderita-row-size"))
+            .justify(Justify::End)
+            .child(cell("siderita-row-size-text", &size));
         plate = plate
+            .columns(&tracks())
             .child(
                 view::col(Key::named("siderita-row-text"))
-                    .grow()
+                    .min_width(0.0)
                     .child(name_node(
                         entry,
-                        &cut_name(&entry.name(), (room - fixed).max(60.0)),
                         name_style,
                         state.renaming,
                         (room - fixed).max(60.0),
                     )),
             )
-            .child(right(
-                Key::named("siderita-row-size"),
-                SIZE_COLUMN,
-                cell("siderita-row-size-text", &size),
-            ))
-            .child(
-                view::row(Key::named("siderita-row-date"))
-                    .width(DATE_COLUMN)
-                    .child(cell("siderita-row-date-text", &date)),
-            )
-            .child(
-                view::row(Key::named("siderita-row-type"))
-                    .width(TYPE_COLUMN)
-                    .child(cell("siderita-row-type-text", entry.type_label())),
-            );
+            .child(size)
+            .child(cell("siderita-row-date-text", &date))
+            .child(cell("siderita-row-type-text", entry.type_label()));
     } else {
         plate = plate.child(
             view::col(Key::named("siderita-row-text"))
+                .grow()
+                .min_width(0.0)
                 .gap(1.0)
-                .child(name_node(
-                    entry,
-                    &cut_name(&entry.name(), room),
-                    name_style,
-                    state.renaming,
-                    room,
-                ))
-                .child(view::text(
-                    Key::named("siderita-row-sub"),
-                    &cut_end(&entry.subtitle_line(), room),
-                    muted,
-                )),
+                .child(name_node(entry, name_style, state.renaming, room))
+                .child(
+                    view::text(
+                        Key::named("siderita-row-sub"),
+                        &entry.subtitle_line(),
+                        muted,
+                    )
+                    .elide(),
+                ),
         );
     }
     // The slot is the row's 52; the highlight inside is inset 4 each side.
@@ -412,21 +393,33 @@ pub fn row(frame: &Frame<'_, '_>, entry: &Entry, state: RowState) -> View {
     frame
         .relative(view::pointer_area(slot_key(&entry.path), right_button()))
         .padding_xy(super::layout::ROW_SLOT_INSET, 0.0)
-        .height(ROW_HEIGHT)
+        .height(row_height)
         .opacity(look.opacity)
         .child(plate.grow())
+}
+
+/// The accent wash and leading bar of the current row, over its plate.
+pub(super) fn current_mark(name: &str, radius: f32) -> View {
+    let mut mark = selection::mark(Key::named(name), radius)
+        .fill(Role::SelectedWash)
+        .absolute(0.0, 0.0);
+    mark.style.inset.right = LengthPercentageAuto::length(0.0);
+    mark.style.inset.bottom = LengthPercentageAuto::length(0.0);
+    mark
 }
 
 /// The sortable header of the details table.
 pub fn details_header(frame: &Frame<'_, '_>, sort: Sort, rect: Rect) -> View {
     let scale = &frame.cx.theme.type_scale;
-    // The strip is a row's plate: its padding, the tile's room and the same
-    // gaps, so every title starts where its column's cells start.
-    let mut cells = frame
-        .middle(view::row(Key::named("siderita-details-cells")))
-        .gap(COLUMN_GAP)
+    // The strip is a row's plate: the same padding and tracks, so every
+    // title starts where its column's cells start.
+    let mut cells = view::grid(Key::named("siderita-details-cells"))
+        .columns(&tracks())
+        .align(Align::Center)
+        .gap(frame.cx.theme.spacing.md)
         .grow()
-        .child(view::col(Key::named("siderita-details-lead")).width(TILE));
+        .child(view::col(Key::named("siderita-details-lead")));
+    let corner = frame.cx.theme.radius_sm;
     for field in SortField::ALL {
         let active = field == sort.field;
         let style = TextStyle {
@@ -453,19 +446,13 @@ pub fn details_header(frame: &Frame<'_, '_>, sort: Sort, rect: Rect) -> View {
         );
         let cell = frame
             .middle(view::row(header_key(field)))
-            .radius(ROW_RADIUS)
+            .radius(corner)
             .plate(Plate::Control)
             .interactive()
             .height(rect.h);
         let cell = match field {
-            SortField::Name => cell.grow().child(label).child(arrow),
-            SortField::Size => cell
-                .width(SIZE_COLUMN)
-                .child(spacer(Key::indexed("siderita-details-gap", 1)))
-                .child(arrow)
-                .child(label),
-            SortField::Date => cell.width(DATE_COLUMN).child(label).child(arrow),
-            SortField::Type => cell.width(TYPE_COLUMN).child(label).child(arrow),
+            SortField::Size => cell.justify(Justify::End).child(arrow).child(label),
+            _ => cell.child(label).child(arrow),
         };
         cells = cells.child(cell);
     }
@@ -474,7 +461,7 @@ pub fn details_header(frame: &Frame<'_, '_>, sort: Sort, rect: Rect) -> View {
         .size(rect.w, DETAILS_HEIGHT)
         .fill(Role::ControlFill)
         .stroke(Role::Divider)
-        .radius(ROW_RADIUS)
+        .radius(corner)
         .padding_xy(ROW_PLATE_PAD, 0.0)
         .absolute(rect.x, rect.y)
         .child(cells)
@@ -482,37 +469,22 @@ pub fn details_header(frame: &Frame<'_, '_>, sort: Sort, rect: Rect) -> View {
 
 /// The empty state, centred in the card.
 pub fn empty(frame: &Frame<'_, '_>, card: Rect, searching: bool) -> View {
-    let scale = &frame.cx.theme.type_scale;
-    let (title, hint) = if searching {
-        (copy::EMPTY_SEARCH, copy::EMPTY_SEARCH_HINT)
+    let (icon, phrase, hint) = if searching {
+        ("search", copy::EMPTY_SEARCH, copy::EMPTY_SEARCH_HINT)
     } else {
-        (copy::EMPTY_FOLDER, copy::EMPTY_FOLDER_HINT)
+        ("folder", copy::EMPTY_FOLDER, copy::EMPTY_FOLDER_HINT)
     };
-    frame
-        .centre(view::col(Key::named("siderita-empty")))
+    let shown = State {
+        icon,
+        busy: false,
+        phrase,
+        explanation: Some(hint),
+        action: None,
+    };
+    view::col(Key::named("siderita-empty"))
         .size(card.w, card.h)
-        .gap(8.0)
         .absolute(card.x, card.y)
-        .child(view::text(
-            Key::named("siderita-empty-title"),
-            title,
-            TextStyle {
-                size: scale.header_collapsed,
-                weight: Weight::Regular,
-                tabular: false,
-                role: Role::TextHi,
-            },
-        ))
-        .child(view::text(
-            Key::named("siderita-empty-hint"),
-            hint,
-            TextStyle {
-                size: scale.row_secondary,
-                weight: Weight::Regular,
-                tabular: false,
-                role: Role::TextLo,
-            },
-        ))
+        .child(state("siderita-empty", shown, frame.cx))
 }
 
 /// A section's header, its label as the Qt build's: uppercase, small,
@@ -522,7 +494,7 @@ fn section_header(frame: &Frame<'_, '_>, group: Group, index: usize) -> View {
     frame
         .relative(view::row(Key::indexed("siderita-section", index as u64)))
         .height(SECTION_HEIGHT)
-        .padding_xy(14.0, 0.0)
+        .padding_xy(14.0, 0.0) // style: allow off the spacing ladder
         .child(
             view::text(
                 Key::named("siderita-section-label"),
@@ -555,10 +527,10 @@ pub fn list_items(ordered: &[&Entry]) -> Vec<Option<usize>> {
 }
 
 /// The tops of `items`' rows.
-pub fn item_tops(items: &[Option<usize>]) -> Vec<f32> {
+pub fn item_tops(items: &[Option<usize>], row_height: f32) -> Vec<f32> {
     Rows::tops(items.iter().map(|item| match item {
         None => SECTION_HEIGHT,
-        Some(_) => ROW_HEIGHT,
+        Some(_) => row_height,
     }))
 }
 
@@ -574,7 +546,7 @@ pub fn body(
     utc_offset: i64,
 ) -> View {
     let items = list_items(ordered);
-    let mut tops = item_tops(&items);
+    let mut tops = item_tops(&items, frame.cx.theme.metrics.large_row);
     // The footer is a blank row, so the last entry clears the capsule.
     tops.push(tops.last().copied().unwrap_or(0.0) + FOOTER);
     let rows = Rows::Varied(&tops);
@@ -622,8 +594,6 @@ const CELL_GLYPH: f32 = 54.0;
 const CELL_INSET: f32 = 5.0;
 /// The room a name keeps either side inside the cell.
 const CELL_NAME_MARGIN: f32 = 22.0;
-/// A caption glyph's width, for cutting a name into lines.
-const CAPTION_GLYPH: f32 = 6.0;
 /// The side of the pictures asked for a tile: twice the tile, for density.
 pub const THUMB_SIDE: u32 = 144;
 
@@ -660,26 +630,6 @@ pub struct CellState {
     pub thumb: ThumbState,
 }
 
-/// A name in at most two lines of `per` glyphs: the first breaks after a
-/// separator when one is near, the second is cut at the end.
-fn name_lines(name: &str, per: usize) -> (String, Option<String>) {
-    let chars: Vec<char> = name.chars().collect();
-    if chars.len() <= per {
-        return (name.to_owned(), None);
-    }
-    let cut = chars[..per]
-        .iter()
-        .rposition(|c| matches!(c, ' ' | '-' | '_' | '.'))
-        .map(|at| at + 1)
-        .filter(|at| *at > per / 2)
-        .unwrap_or(per);
-    let first: String = chars[..cut].iter().collect();
-    let rest: String = chars[cut..].iter().collect();
-    let room = per as f32 * CAPTION_GLYPH;
-    let rest = fit_end(&rest, room, |t| t.chars().count() as f32 * CAPTION_GLYPH);
-    (first.trim_end().to_owned(), Some(rest))
-}
-
 /// One cell of the grid: a slot that takes the right button around a plate
 /// that takes the left, as a list row does.
 pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, f32)) -> View {
@@ -691,12 +641,12 @@ pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, 
         tabular: false,
         role: Role::TextHi,
     };
-    let room = (size.0 - CELL_NAME_MARGIN).max(CAPTION_GLYPH);
+    let room = (size.0 - CELL_NAME_MARGIN).max(0.0);
     let (tile_side, glyph) = cell_tile(size.0);
     let tile = frame
         .centre(view::col(Key::named("siderita-cell-tile")))
         .size(tile_side, tile_side)
-        .radius(radius::SM)
+        .radius(frame.cx.theme.radius_sm)
         .clip();
     let tile = match state.thumb {
         ThumbState::Ready(handle) => tile.child(
@@ -704,7 +654,7 @@ pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, 
                 Key::named("siderita-cell-picture"),
                 handle.id,
                 handle.size,
-                radius::SM,
+                frame.cx.theme.radius_sm,
             )
             .size(tile_side, tile_side)
             .at_once()
@@ -728,26 +678,22 @@ pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, 
     if state.renaming {
         text = text.child(view::field(rename_key(), RENAME_FIELD, &name, style).width(room));
     } else {
-        let (first, second) = name_lines(&name, (room / CAPTION_GLYPH) as usize);
-        text = text.child(view::text(Key::named("siderita-cell-name"), &first, style));
-        if let Some(second) = second {
-            text = text.child(view::text(
-                Key::named("siderita-cell-name-2"),
-                &second,
-                style,
-            ));
-        }
+        text = text.child(
+            view::text(Key::named("siderita-cell-name"), &name, style)
+                .max_width(room)
+                .wrap_lines_middle(2),
+        );
     }
     let mut plate = frame
         .relative(view::col(entry_key(&entry.path)))
-        .radius(ROW_RADIUS)
+        .radius(frame.cx.theme.radius_sm)
         .plate(Plate::Row)
         .interactive()
-        .padding_xy(0.0, 8.0)
-        .gap(8.0);
+        .padding_xy(0.0, 8.0) // style: allow fixed grid cell geometry
+        .gap(8.0); // style: allow fixed grid cell geometry
     plate.style.align_items = taffy::AlignItems::CENTER;
     if state.selected {
-        plate = plate.fill(Role::BadgeAccentFill).stroke(Role::Divider);
+        plate = tile_selected(plate, frame.cx.theme);
     }
     if state.drop {
         plate = super::card::rim(plate);
@@ -833,9 +779,9 @@ pub fn grid_places(ordered: &[&Entry], width: f32) -> Vec<Placed> {
 }
 
 /// The rectangles of the list's rows in its content, `width` wide.
-pub fn row_places(ordered: &[&Entry], width: f32) -> Vec<Placed> {
+pub fn row_places(ordered: &[&Entry], width: f32, row_height: f32) -> Vec<Placed> {
     let items = list_items(ordered);
-    let tops = item_tops(&items);
+    let tops = item_tops(&items, row_height);
     items
         .iter()
         .enumerate()
@@ -847,7 +793,7 @@ pub fn row_places(ordered: &[&Entry], width: f32) -> Vec<Placed> {
                     x: 0.0,
                     y: *tops.get(at)?,
                     w: width,
-                    h: ROW_HEIGHT,
+                    h: row_height,
                 },
             })
         })
@@ -863,7 +809,7 @@ pub fn band_overlay(band: Rect, offset: f32, viewport: Rect) -> View {
     let y1 = (band.y + band.h - offset).clamp(0.0, viewport.h);
     view::col(Key::named("siderita-band"))
         .size((x1 - x0).max(0.0), (y1 - y0).max(0.0))
-        .radius(3.0)
+        .radius(3.0) // style: allow fixed geometry
         .fill(Role::AccentSoft)
         .stroke(Role::Accent)
         .stroke_width(1.0)

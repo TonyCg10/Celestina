@@ -893,9 +893,7 @@ impl KeyringState {
 /// cannot mark its focus (`field_ring`).
 fn ring_of(focus: Focus, theme: &Theme, field_ring: bool) -> Option<(celestina_ui::Key, f32)> {
     let radius = match focus {
-        Focus::Field1 | Focus::Field2 if field_ring => {
-            celestina_tokens::generated::control::FIELD_RADIUS
-        }
+        Focus::Field1 | Focus::Field2 if field_ring => theme.metrics.radius.field,
         Focus::Field1 | Focus::Field2 => return None,
         Focus::Choice => theme.radius_xs,
         Focus::Continue | Focus::Cancel => theme.radius_button,

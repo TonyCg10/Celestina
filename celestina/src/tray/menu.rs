@@ -111,7 +111,7 @@ pub fn level_at<'a>(tree: &'a MenuTree, path: &[i32]) -> Option<&'a MenuTree> {
 }
 
 /// A menu level's width, logical px.
-pub const MENU_W: f32 = 300.0;
+pub const MENU_W: f32 = crate::widths::MENU_APP;
 /// How much wider than [`MENU_W`] the bar's app menu window may grow for a
 /// label its width cuts; past that the label runs.
 pub const MENU_GROW: f32 = 96.0;
@@ -201,7 +201,7 @@ pub(crate) fn entry_row_labelled(
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
-        .radius(theme.radius_sm)
+        .radius(theme.metrics.radius.row)
         .child(mark)
         .child(if running {
             view::marquee(
@@ -237,7 +237,7 @@ pub(crate) fn shell_row(theme: &Theme, index: usize, entry: ShellEntry) -> View 
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
-        .radius(theme.radius_sm)
+        .radius(theme.metrics.radius.row)
         .child(
             view::icon(Key::indexed("tray-menu-check", at), entry.glyph(), MARK).tint(Role::TextHi),
         )

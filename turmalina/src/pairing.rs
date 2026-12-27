@@ -4,11 +4,10 @@
 use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{button, row, spinner, ButtonKind},
-    modal::{sized, DialogSize},
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 use taffy::LengthPercentageAuto;
 use turmalina_client::contract::{Candidate, PairingState, Side};
@@ -51,7 +50,7 @@ fn cap(index: usize, text: &str, cx: &ViewCx<'_>) -> View {
             .height(look::KEY_CAP)
             .radius(look::KEY_CAP_RADIUS)
             .fill(Role::ControlFill)
-            .padding_xy(spacing::MD, 0.0),
+            .padding_xy(cx.theme.spacing.md, 0.0),
     )
     .child(look::text(
         Key::indexed("turmalina-pair-cap-text", index as u64),
@@ -65,7 +64,7 @@ fn cap(index: usize, text: &str, cx: &ViewCx<'_>) -> View {
 fn searching(cx: &ViewCx<'_>) -> View {
     look::middle(
         view::row(Key::named("turmalina-pair-searching"))
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .child(spinner(Key::named("turmalina-pair-spinner"), cx))
             .child(words(
                 "turmalina-pair-searching-text",
@@ -81,24 +80,30 @@ fn bluetooth(cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
     let mut column = view::col(Key::named("turmalina-pair-bluetooth-col"))
         .grow()
-        .child(words(
-            "turmalina-pair-bluetooth-title",
-            copy::PAIR_IS_BLUETOOTH,
-            Role::TextHi,
-            cx,
-        ))
-        .child(look::text(
-            Key::named("turmalina-pair-bluetooth-detail"),
-            copy::PAIR_VIA_CUPRITA,
-            scale.row_secondary,
-            Weight::Regular,
-            Role::TextLo,
-        ));
+        .child(
+            words(
+                "turmalina-pair-bluetooth-title",
+                copy::PAIR_IS_BLUETOOTH,
+                Role::TextHi,
+                cx,
+            )
+            .wrap(),
+        )
+        .child(
+            look::text(
+                Key::named("turmalina-pair-bluetooth-detail"),
+                copy::PAIR_VIA_CUPRITA,
+                scale.row_secondary,
+                Weight::Regular,
+                Role::TextLo,
+            )
+            .wrap(),
+        );
     // The button keeps its width; the words give way to it and wrap.
     column.style.min_size.width = LengthPercentageAuto::length(0.0);
     look::middle(
         view::row(Key::named("turmalina-pair-bluetooth"))
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .child(
                 view::icon(
                     Key::named("turmalina-pair-bluetooth-icon"),
@@ -130,11 +135,14 @@ fn candidate(index: usize, found: &Candidate, cx: &ViewCx<'_>) -> View {
             .tint(Role::TextHi),
             look::text(
                 Key::indexed("turmalina-pair-candidate-name", index as u64),
-                &look::ellipsize(&found.name, 240.0, cx.theme.type_scale.body),
+                &found.name,
                 cx.theme.type_scale.body,
                 Weight::Regular,
                 Role::TextHi,
-            ),
+            )
+            .elide()
+            .grow()
+            .min_width(0.0),
         ],
         RowState::Control,
         cx,
@@ -149,42 +157,25 @@ fn side_name(side: Side) -> &'static str {
 }
 
 fn caps(parts: Vec<String>, cx: &ViewCx<'_>) -> View {
-    let mut caps = look::middle(view::row(Key::named("turmalina-pair-caps")).gap(spacing::XS));
+    let mut caps =
+        look::middle(view::row(Key::named("turmalina-pair-caps")).gap(cx.theme.spacing.xs))
+            .wrap_items();
     for (index, part) in parts.iter().enumerate() {
         caps = caps.child(cap(index, part, cx));
     }
     caps
 }
 
-fn footer(state: &PairingState, cx: &ViewCx<'_>) -> View {
-    let mut buttons =
-        look::at_end(view::row(Key::named("turmalina-pair-buttons")).gap(spacing::SM));
-    buttons = match state {
-        PairingState::Done { .. } => buttons.child(button(
-            dialogs::cancel_key(),
-            copy::DONE,
-            ButtonKind::Main,
-            true,
-            cx,
-        )),
-        PairingState::Failed { .. } => buttons
-            .child(button(
-                dialogs::cancel_key(),
-                copy::CLOSE,
-                ButtonKind::Cancel,
-                true,
-                cx,
-            ))
-            .child(button(retry_key(), copy::RETRY, ButtonKind::Main, true, cx)),
-        _ => buttons.child(button(
-            dialogs::cancel_key(),
-            copy::CANCEL,
-            ButtonKind::Cancel,
-            true,
-            cx,
-        )),
-    };
-    buttons
+fn footer(state: &PairingState, cx: &ViewCx<'_>) -> Vec<View> {
+    let close = |words, kind| button(dialogs::cancel_key(), words, kind, true, cx);
+    match state {
+        PairingState::Done { .. } => vec![close(copy::DONE, ButtonKind::Main)],
+        PairingState::Failed { .. } => vec![
+            close(copy::CLOSE, ButtonKind::Cancel),
+            button(retry_key(), copy::RETRY, ButtonKind::Main, true, cx),
+        ],
+        _ => vec![close(copy::CANCEL, ButtonKind::Cancel)],
+    }
 }
 
 fn divider() -> View {
@@ -195,9 +186,7 @@ fn divider() -> View {
 
 /// The modal for `state`.
 pub fn view(state: &PairingState, cx: &ViewCx<'_>) -> View {
-    let mut body = view::col(Key::named("turmalina-pair-body"))
-        .gap(spacing::MD)
-        .child(dialogs::heading(copy::PAIR_TITLE, cx));
+    let mut body = view::col(Key::named("turmalina-pair-body")).gap(cx.theme.spacing.md);
     match state {
         PairingState::Idle | PairingState::Searching => {
             body = body
@@ -208,7 +197,7 @@ pub fn view(state: &PairingState, cx: &ViewCx<'_>) -> View {
         }
         PairingState::Found { devices } => {
             body = body.child(dialogs::detail(copy::PAIR_FOUND, cx));
-            let mut list = view::col(Key::named("turmalina-pair-list")).gap(spacing::XS);
+            let mut list = view::col(Key::named("turmalina-pair-list")).gap(cx.theme.spacing.xs);
             for (index, found) in devices.iter().enumerate() {
                 list = list.child(candidate(index, found, cx));
             }
@@ -235,16 +224,18 @@ pub fn view(state: &PairingState, cx: &ViewCx<'_>) -> View {
             body = body.child(dialogs::detail(&copy::pair_done(*slot), cx));
         }
         PairingState::Failed { reason } => {
-            body = body
-                .child(dialogs::detail(copy::PAIR_FAILED, cx))
-                .child(look::text(
+            body = body.child(dialogs::detail(copy::PAIR_FAILED, cx)).child(
+                look::text(
                     Key::named("turmalina-pair-reason"),
                     reason,
                     cx.theme.type_scale.row_secondary,
                     Weight::Regular,
                     Role::TextLo,
-                ));
+                )
+                .wrap()
+                .min_width(0.0),
+            );
         }
     }
-    sized(DialogSize::Base, body.child(footer(state, cx)))
+    dialogs::framed(copy::PAIR_TITLE, body, footer(state, cx), cx)
 }

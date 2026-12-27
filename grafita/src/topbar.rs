@@ -7,13 +7,13 @@ use celestina_app::{
 };
 use celestina_app_kit::size::corner_inset;
 use celestina_paint::Role;
-use celestina_tokens::generated::{border, control, spacing};
+use celestina_tokens::generated::{border, control};
 use celestina_ui::{view, Key, View};
 use taffy::AlignItems;
 
 use crate::{
     copy,
-    tabs::{strip_view, Strip, Tabs, TAB_GAP},
+    tabs::{strip_view, Strip, Tabs},
 };
 
 /// The divider after the plus: 1 by 18. Token candidate.
@@ -78,15 +78,15 @@ impl Bar {
 
 /// How far the bar's ends sit from the window's edge: they clear the corner arc.
 fn inset(theme: &celestina_paint::Theme) -> f32 {
-    corner_inset(theme.material.radius_window)
+    corner_inset(theme.metrics.radius.window)
 }
 
 /// How wide the strip may be in a window `width` px wide whose bar ends sit
-/// `inset` from its edges.
-pub fn strip_room(width: f32, inset: f32) -> f32 {
+/// `inset` from its edges and whose nodes sit `gap` apart.
+pub fn strip_room(width: f32, inset: f32, gap: f32) -> f32 {
     let fixed = BUTTONS * control::ICON_BUTTON_SIZE + border::HAIRLINE;
     let gaps = BUTTONS + 1.0;
-    (width - 2.0 * inset - fixed - gaps * TAB_GAP).max(0.0)
+    (width - 2.0 * inset - fixed - gaps * gap).max(0.0)
 }
 
 /// The icon of an icon button, in `role`.
@@ -101,7 +101,8 @@ fn tinted(mut button: View, role: Role) -> View {
 /// The bar of a window of `cx.size`.
 pub fn view(cx: &ViewCx<'_>, tabs: &Tabs, bar: Bar) -> View {
     let inset = inset(cx.theme);
-    let strip = Strip::of(tabs.list().len(), strip_room(cx.size.0, inset));
+    let gap = cx.theme.spacing.xs;
+    let strip = Strip::of(tabs.list().len(), strip_room(cx.size.0, inset, gap), gap);
     let new_tab = Label::new(copy::NEW_TAB).key(copy::KEY_NEW_TAB);
     let undo = Label::new(copy::UNDO).key(copy::KEY_UNDO);
     let redo = Label::new(copy::REDO).key(copy::KEY_REDO);
@@ -125,9 +126,9 @@ pub fn view(cx: &ViewCx<'_>, tabs: &Tabs, bar: Bar) -> View {
         .size(border::HAIRLINE, DIVIDER_HEIGHT)
         .fill(Role::Divider);
     let mut row = view::row(Key::named("grafita-topbar"))
-        .height(spacing::TOP_BAR_HEIGHT)
+        .height(cx.theme.metrics.title_band)
         .padding_xy(inset, 0.0)
-        .gap(TAB_GAP)
+        .gap(gap)
         .child(strip_view(cx, tabs, &strip))
         .child(icon_button(
             key_of(Action::NewTab),

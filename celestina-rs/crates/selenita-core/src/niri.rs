@@ -81,10 +81,15 @@ pub fn output_of<'a>(window: &Window, workspaces: &'a [Workspace]) -> Option<&'a
         .and_then(|workspace| workspace.output.as_deref())
 }
 
-/// One enabled output: its connector name and its logical rectangle.
+/// One enabled output: its connector name, the monitor on it and its logical
+/// rectangle.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Output {
     pub name: String,
+    /// The monitor's maker and model as niri reads them; empty when it gives
+    /// none.
+    pub make: String,
+    pub model: String,
     pub logical: Geometry,
 }
 
@@ -379,8 +384,17 @@ fn output_from(key: &str, output: &Value) -> Option<Output> {
         .and_then(Value::as_str)
         .unwrap_or(key)
         .to_owned();
+    let text = |key: &str| {
+        output
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
     Some(Output {
         name,
+        make: text("make"),
+        model: text("model"),
         logical: geometry,
     })
 }

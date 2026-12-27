@@ -134,14 +134,14 @@ pub const fn anchoring() -> Anchoring {
 
 /// The space between the output's edge and the outermost capsule.
 #[must_use]
-pub fn edge_margin(theme: &Theme) -> f32 {
-    theme.spacing.lg
+pub fn edge_margin(_theme: &Theme) -> f32 {
+    super::EDGE
 }
 
 /// The least space between two neighbouring capsules.
 #[must_use]
-pub fn min_gap(theme: &Theme) -> f32 {
-    theme.spacing.md
+pub fn min_gap(_theme: &Theme) -> f32 {
+    super::APART
 }
 
 /// `w` if it is a positive finite number, else nothing.

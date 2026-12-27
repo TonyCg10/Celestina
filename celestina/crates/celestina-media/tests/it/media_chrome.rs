@@ -90,3 +90,15 @@ fn filmstrip_marks_the_current_frame() {
         assert_eq!(find(frame, current_ring(*key)).is_some(), i == 2, "{i}");
     }
 }
+
+#[test]
+fn the_current_frame_wears_the_shared_selection() {
+    let strip = filmstrip(&Theme::dark(), Key::named("strip"), &frames(3), 1);
+    let (key, _) = frames(3)[1];
+    let mark = find(&strip, current_ring(key)).expect("the mark");
+    let ViewKind::Draw { parts, .. } = &mark.kind else {
+        panic!("not a drawing")
+    };
+    let roles: Vec<Role> = parts.iter().map(|p| p.ink.role).collect();
+    assert_eq!(roles, [Role::SelectedWash, Role::SelectedBar]);
+}

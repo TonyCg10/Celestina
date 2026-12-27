@@ -11,7 +11,7 @@ use celestina_ui::{view, ButtonMask, PointerSpec, View};
 use super::{
     centred, glyph, k_close, k_tab, line, Effect, Held, MenuAction, Ui, ICON_SIZE, TAB_RADIUS,
 };
-use crate::copy;
+use crate::{copy, prefs_ui::current};
 
 /// Opacity of a sleeping tab's row, tile or pin.
 pub(super) const SLEEPING: f32 = 0.55;
@@ -48,9 +48,7 @@ pub fn tab_row(
     let key = k_tab(id);
     let selected = ui.active == Some(id);
     let hovered = ui.hover == Some(key) || ui.hover == Some(k_close(id));
-    let plate = if selected {
-        Some(Role::AccentSoft)
-    } else if hovered || lifted {
+    let plate = if hovered || lifted {
         Some(Role::RowHover)
     } else {
         None
@@ -58,18 +56,20 @@ pub fn tab_row(
     let mut row = centred(view::row(Key::indexed("tab-plate", id.0)))
         .grow()
         .radius(TAB_RADIUS)
-        .padding_xy(10.0, 0.0)
-        .gap(8.0)
+        .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
+        .gap(cx.theme.spacing.sm)
         .child(super::favicons::tab_icon(
             ui,
             Key::named("tab-icon"),
             tab,
             super::favicons::ROW_FAVICON,
         ));
-    if let Some(role) = plate {
+    if selected {
+        row = current(row, TAB_RADIUS);
+    } else if let Some(role) = plate {
         row = row.fill(role);
     }
-    let room = ui.inner_width() - 20.0 - 2.0 * 8.0 - ICON_SIZE - CLOSE_SIZE;
+    let room = ui.inner_width(cx.theme) - 20.0 - 2.0 * 8.0 - ICON_SIZE - CLOSE_SIZE;
     let ink = if selected { Role::TextHi } else { Role::TextLo };
     let mut title = view::row(Key::named("tab-title")).grow();
     title = title.child(line(

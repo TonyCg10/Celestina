@@ -15,7 +15,6 @@ use celestina_app::{
     AppCx, Key, TickCx, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, EditChange, EditorId, Pos, TextEditor, View};
 use grafita_core::{
     open::Limits,
@@ -472,7 +471,7 @@ impl Embedded {
         };
         let mut body = view::col(Key::named("sid-ed"))
             .size(room.0, room.1)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(view::text(
                 Key::named("sid-ed-name"),
                 &name,
@@ -494,11 +493,11 @@ impl Embedded {
         let page = view::col(Key::named("sid-ed-card"))
             .fill(Role::ControlFill)
             .radius(cx.theme.radius_md)
-            .padding(spacing::MD)
+            .padding(cx.theme.spacing.md)
             .grow()
             .child(text_editor(editor_key(), EDITOR_ID, scale.body, true));
         let (line, column) = self.caret;
-        let mut footer = view::row(Key::named("sid-ed-footer")).gap(spacing::SM);
+        let mut footer = view::row(Key::named("sid-ed-footer")).gap(cx.theme.spacing.sm);
         footer.style.align_items = AlignItems::CENTER;
         let status = view::text(
             Key::named("sid-ed-status"),
@@ -549,10 +548,10 @@ fn prompt(name: &str, room: (f32, f32), cx: &ViewCx<'_>) -> View {
         .fill(Role::GlassTint)
         .radius(cx.theme.radius_lg)
         .padding(cx.theme.spacing.lg)
-        .gap(spacing::LG)
-        .width((room.0 - 24.0).clamp(0.0, 420.0));
+        .gap(cx.theme.spacing.lg)
+        .width((room.0 - 24.0).clamp(0.0, 420.0)); // style: allow fixed geometry
     card.style.align_items = AlignItems::CENTER;
-    let mut buttons = view::row(Key::named("sid-ed-prompt-buttons")).gap(spacing::SM);
+    let mut buttons = view::row(Key::named("sid-ed-prompt-buttons")).gap(cx.theme.spacing.sm);
     buttons.style.justify_content = JustifyContent::CENTER;
     let card = card.children([
         view::text(

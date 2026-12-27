@@ -452,7 +452,7 @@ mod tests {
         key::Key,
         testing::{body, dur, fake_measure, id, system, AVAILABLE},
         tree::Tree,
-        view::{self, View, WaveShape},
+        view::{self, TextFit, View, WaveShape},
         Motion,
     };
 
@@ -944,9 +944,15 @@ mod tests {
     fn a_one_line_text_narrower_than_itself_ends_in_an_ellipsis() {
         let t0 = Instant::now();
         let name = |text: &str, w: f32| view::text(title_key(), text, body()).size(w, 17.0);
+        let painted = |tree: &Tree, text: &str| {
+            let slot = tree.slot(id(tree, title_key())).expect("slot");
+            let (line, wrap) = slot.text.painted(text, TextFit::Natural, None);
+            assert_eq!(wrap, None);
+            line.to_owned()
+        };
         let mut tree = shown(root([name(LONG, 190.0)]), false, t0);
-        let (width, text, drawn) = cut(&tree).expect("a cut line");
-        assert_eq!(width, 190.0);
+        let text = painted(&tree, LONG);
+        let drawn = system().measure(&text, &body(), None, 1.0).0;
         assert!(text.ends_with('\u{2026}'), "{text}");
         assert!(
             LONG.starts_with(text.trim_end_matches('\u{2026}')),
@@ -955,9 +961,9 @@ mod tests {
         assert!(drawn <= 190.0, "{drawn}");
         // Wide enough again, it is whole; a short name is never cut.
         show(&mut tree, root([name(LONG, 400.0)]), t0);
-        assert_eq!(cut(&tree), None);
+        assert_eq!(painted(&tree, LONG), LONG);
         let tree = shown(root([name(SHORT, 190.0)]), false, t0);
-        assert_eq!(cut(&tree), None);
+        assert_eq!(painted(&tree, SHORT), SHORT);
     }
 
     fn assert_rect(got: Rect, want: (f32, f32, f32, f32)) {

@@ -830,6 +830,7 @@ fn a_long_file_name_wraps_and_is_not_cut() {
             text,
             style,
             max_width,
+            ..
         } = &n.kind
         {
             if text == name {

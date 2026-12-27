@@ -17,6 +17,7 @@ use std::{
 };
 
 use celestina_app::{Key, Notice, NoticeKind, SecretInput, UiEvent, View, ViewCx};
+use celestina_app_pieces::{cancel_key, confirm, confirm_key, Confirm};
 use cuprita_core::{
     error::NetworkError,
     model::{JoinFailure, Network as Row, NetworkKind, NetworkSnapshot, NetworkState, Security},
@@ -407,6 +408,16 @@ impl Drop for Link {
     }
 }
 
+/// The prefix of the keys of the dialog that asks before forgetting.
+pub const FORGET_PREFIX: &str = "cuprita-network-forget";
+
+#[derive(Debug)]
+struct Forgetting {
+    id: String,
+    name: String,
+    secured: bool,
+}
+
 /// The Red page of the window.
 pub struct Page {
     state: State,
@@ -414,6 +425,8 @@ pub struct Page {
     workers: Workers,
     link: Option<Link>,
     dialog: Option<Dialog>,
+    /// The saved network whose removal is being asked about.
+    forgetting: Option<Forgetting>,
 }
 
 impl Page {
@@ -425,6 +438,7 @@ impl Page {
             workers,
             link: None,
             dialog: None,
+            forgetting: None,
         }
     }
 
@@ -570,12 +584,28 @@ impl Page {
 
     /// Closes the dialog and wipes what was typed.
     fn cancel(&mut self) -> bool {
+        let asked = self.forgetting.take().is_some();
         match self.dialog.take() {
             Some(mut dialog) => {
                 dialog.wipe();
                 true
             }
-            None => false,
+            None => asked,
+        }
+    }
+
+    /// A press while the removal of a saved network is asked about.
+    fn answer(&mut self, key: Key) -> Outcome {
+        if key == cancel_key(FORGET_PREFIX) {
+            self.cancel();
+            Outcome::Cancelled
+        } else if key == confirm_key(FORGET_PREFIX) {
+            if let Some(asked) = self.forgetting.take() {
+                self.change(Change::Forget(asked.id));
+            }
+            Outcome::Changed
+        } else {
+            Outcome::No
         }
     }
 
@@ -593,6 +623,9 @@ impl Page {
             } else {
                 Outcome::No
             };
+        }
+        if self.forgetting.is_some() {
+            return self.answer(key);
         }
         if key == wifi_key() {
             let on = !self.state.wifi_on();
@@ -612,7 +645,11 @@ impl Page {
         {
             self.primary(&row);
         } else if let Some(row) = self.row_of(key, forget_key) {
-            self.change(Change::Forget(row.id));
+            self.forgetting = Some(Forgetting {
+                secured: row.security != Security::Open,
+                name: row.name,
+                id: row.id,
+            });
         } else if let Some(row) = self.row_of(key, vpn_key) {
             let on = row.state != NetworkState::Connected;
             self.edit(Edit::Vpn(row.id.clone(), on), Change::Vpn(row.id, on));
@@ -710,6 +747,15 @@ impl SectionView for Page {
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        if let Some(asked) = &self.forgetting {
+            let spec = Confirm {
+                title: &copy::forget_title(&asked.name),
+                body: asked.secured.then_some(copy::FORGET_NETWORK_BODY),
+                verb: copy::FORGET,
+                busy: false,
+            };
+            return Some(confirm(FORGET_PREFIX, spec, cx));
+        }
         self.dialog.as_ref().map(|dialog| dialog.view(cx))
     }
 
@@ -722,7 +768,7 @@ impl SectionView for Page {
     }
 
     fn modal_open(&self) -> bool {
-        self.dialog.is_some()
+        self.dialog.is_some() || self.forgetting.is_some()
     }
 
     fn dismiss_modal(&mut self) -> Reaction {

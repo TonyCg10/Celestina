@@ -33,6 +33,7 @@ use celestina::wallpaper::thumbnail::ThumbnailStore;
 use celestina_fake_system::{FakeSystem, Services};
 use celestina_settings::shell_file::{Duty, Settings};
 use celestina_shell::session::PowerAction;
+use celestina_tokens::LockLook;
 use zbus::blocking::connection::Builder;
 use zbus::blocking::Connection;
 use zbus::zvariant::{self, OwnedValue};
@@ -442,6 +443,7 @@ impl World {
             thumbnails: ThumbnailStore::default(),
             utc_offset: Arc::new(|| None),
             reduced_motion: Arc::new(|| false),
+            look: Arc::new(LockLook::default),
         }
     }
 }

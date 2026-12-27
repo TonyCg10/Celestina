@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backdrop;
+pub mod layout;
 pub mod look;
 pub mod surface;
 
@@ -115,6 +116,12 @@ pub trait App: 'static {
     /// default shows none. It is asked for each `Controls` second window
     /// too, with [`ViewCx::window`] naming it.
     fn modal(&self, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
+    /// The node the dialog of [`App::modal`] focuses as it opens; `None`
+    /// (the default), or a key it does not show as focusable, leaves it to
+    /// the first focusable node.
+    fn modal_focus(&self) -> Option<Key> {
         None
     }
     /// Escape, or a click on the scrim outside its card, with a modal open;

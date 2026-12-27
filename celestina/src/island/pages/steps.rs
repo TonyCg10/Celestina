@@ -78,6 +78,10 @@ use crate::{
 /// less the step's own side padding.
 const WRAP_W: f32 = PAGE_SIZE.0 - 64.0;
 /// The tile of a file's row and its glyph.
+/// The room of the label beside a wrapped value.
+const KV_LABEL_ROOM: f32 = 120.0;
+/// Between the lines of the file's name and its size.
+const FILE_LINE_GAP: f32 = 2.0;
 const FILE_TILE: f32 = 36.0;
 const FILE_GLYPH: f32 = 18.0;
 /// The file row's inner padding and the gap between its tile and its text,
@@ -1246,7 +1250,7 @@ fn service_step(theme: &Theme, controls: &ViewCx<'_>, service: ServiceName, uuid
                     Role::TextHi,
                 ),
             )
-            .max_width(WRAP_W - 120.0),
+            .max_width(WRAP_W - KV_LABEL_ROOM),
         );
     let lines = view::col(Key::named("step-head"))
         .child(kv(
@@ -1302,7 +1306,7 @@ fn file_row(theme: &Theme, push: &PushAsk) -> View {
         .tint(Role::AccentLink),
     );
     let text = view::col(Key::named("step-file-text"))
-        .gap(2.0)
+        .gap(FILE_LINE_GAP)
         .child(
             view::text(
                 Key::named("step-file-name"),

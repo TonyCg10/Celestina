@@ -9,8 +9,8 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
-use celestina_ui::{view, Key, View};
+use celestina_tokens::generated::icon;
+use celestina_ui::{view, Justify, Key, View};
 use pirita_core::{check_folder, Folder, FolderRefusal, ProgramId};
 
 use super::ui;
@@ -201,11 +201,11 @@ fn folder_row(
     }
     ui::middle(
         view::row(key)
-            .padding_xy(spacing::SM, 0.0)
-            .gap(spacing::MD)
+            .padding_xy(cx.theme.spacing.sm, 0.0)
+            .gap(cx.theme.spacing.md)
             .children(children),
     )
-    .height(spacing::ROW_HEIGHT.max(0.0))
+    .height(cx.theme.metrics.window_row.max(0.0))
 }
 
 /// The dialog.
@@ -218,14 +218,17 @@ pub fn modal(cx: &ViewCx<'_>, dialog: &Dialog) -> View {
         copy::folders_title_bottle(&dialog.name)
     };
     let mut body = view::col(Key::named("pirita-folders-body"))
-        .gap(spacing::SM)
-        .child(ui::text(
-            Key::named("pirita-folders-title"),
-            &title,
-            scale.title,
-            Weight::Semibold,
-            Role::TextHi,
-        ));
+        .gap(cx.theme.spacing.sm)
+        .child(
+            ui::text(
+                Key::named("pirita-folders-title"),
+                &title,
+                scale.title,
+                Weight::Semibold,
+                Role::TextHi,
+            )
+            .wrap(),
+        );
     let inherits = dialog.inherits();
     if inherits {
         body = body.child(section_label(
@@ -313,7 +316,8 @@ pub fn modal(cx: &ViewCx<'_>, dialog: &Dialog) -> View {
         ))
         .child(
             view::row(Key::named("pirita-folders-buttons"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
+                .justify(Justify::End)
                 .child(button(
                     cancel_key(),
                     copy::CANCEL,

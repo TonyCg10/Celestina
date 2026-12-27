@@ -17,6 +17,7 @@
 
 use cosmic_text::{
     Align, Attrs, Buffer, Color as TextColor, Family, FontSystem, Metrics, Shaping, SwashCache,
+    Weight,
 };
 use tiny_skia::{Color, FillRule, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
 
@@ -47,6 +48,7 @@ pub enum PaintError {
 pub fn color(token: Rgba) -> Color {
     // `a` is in 0..=1; the cast saturates and the value is rounded first.
     let alpha = (token.a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    // style: allow a conversion to the rasteriser's colour
     Color::from_rgba8(token.r, token.g, token.b, alpha)
 }
 
@@ -72,6 +74,7 @@ pub struct Fonts {
     system: FontSystem,
     cache: SwashCache,
     family: String,
+    weight: Weight,
 }
 
 impl Fonts {
@@ -92,7 +95,15 @@ impl Fonts {
             system: FontSystem::new_with_locale_and_db(LOCALE.to_owned(), db),
             cache: SwashCache::new(),
             family,
+            weight: Weight::NORMAL,
         })
+    }
+
+    /// The same fonts setting all text at `weight` of the variable face.
+    #[must_use]
+    pub fn with_weight(mut self, weight: u16) -> Self {
+        self.weight = Weight(weight);
+        self
     }
 
     /// The font database the shaper uses (T-F1 counts its faces).
@@ -111,7 +122,9 @@ impl Fonts {
         let metrics = Metrics::new(size, (size * 1.3).round());
         let mut buffer = Buffer::new(&mut self.system, metrics);
         buffer.set_size(width, None);
-        let attrs = Attrs::new().family(Family::Name(&self.family));
+        let attrs = Attrs::new()
+            .family(Family::Name(&self.family))
+            .weight(self.weight);
         buffer.set_text(text, &attrs, Shaping::Advanced, Some(align));
         buffer.shape_until_scroll(&mut self.system, false);
         buffer
@@ -405,6 +418,32 @@ mod tests {
             narrow.lines >= 2 && narrow.width <= 300.0 + 1.0,
             "{narrow:?}"
         );
+    }
+
+    #[test]
+    fn a_heavier_weight_is_the_same_face_drawn_with_more_ink() {
+        let ink = |weight: u16| {
+            let mut fonts = Fonts::embedded().expect("font").with_weight(weight);
+            let mut pixmap = Pixmap::new(320, 40).expect("pixmap");
+            let style = TextStyle {
+                size: 20.0,
+                ink: DARK.text,
+                align: Align::Left,
+            };
+            let extent = fonts.draw(
+                &mut pixmap,
+                crate::copy::LOCK_FIELD,
+                style,
+                (4.0, 4.0),
+                312.0,
+            );
+            assert_eq!(extent.lines, 1);
+            assert_eq!(fonts.database().len(), 1);
+            let alpha = pixmap.data().as_chunks::<4>().0.iter();
+            alpha.map(|px| u64::from(px[3])).sum::<u64>()
+        };
+        let weights = [400, 500, 600, 700].map(ink);
+        assert!(weights.is_sorted_by(|a, b| a < b), "{weights:?}");
     }
 
     #[test]

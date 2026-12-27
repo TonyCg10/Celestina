@@ -2,15 +2,19 @@
 //! keys, the delay, the destinations, the camera and the outputs, with no
 //! window and no tool.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use celestina_app::controls::{segment_key, Label};
-use celestina_paint::Role;
+use celestina_app::{
+    controls::{segment_key, Label},
+    App, ControlSurface, SurfaceLook,
+};
+use celestina_paint::{Role, Theme};
+use celestina_ui::Tree;
 use selenita_core::TargetKind;
 use selenita_engine::capture::{CaptureError, Report, ScreenOutput};
 
 use crate::{
-    app::{Effect, Message},
+    app::{Effect, Message, Selenita},
     capture::{
         camera_key, copy_key, delay_key, output_key, save_key, target_key, KEY_CAPTURE,
         KEY_CAPTURE_KEYPAD, KEY_REGION, KEY_SCREEN, KEY_WINDOW,
@@ -118,13 +122,13 @@ fn a_window_capture_fixes_the_copy_switch_on() {
     let screen = window(&app);
     let switch = node(&screen, copy_key());
     assert!(switch.interactive);
-    assert_ne!(fill_of(switch), Some(Role::SurfaceSelected));
+    assert_ne!(fill_of(switch), Some(Role::SelectedWash));
 
     app.react_shortcut(KEY_WINDOW);
     assert!(app.capture().copies(), "niri copies a window itself");
     let window_view = window(&app);
     let switch = node(&window_view, copy_key());
-    assert_eq!(fill_of(switch), Some(Role::SurfaceSelected));
+    assert_eq!(fill_of(switch), Some(Role::SelectedWash));
     assert!(!switch.interactive, "fixed: it does not answer a click");
     assert_eq!(
         label_of(switch),
@@ -212,4 +216,31 @@ fn the_outputs_line_shows_only_for_the_screen() {
             fallback: "DP-1".to_owned()
         })
     );
+}
+
+#[test]
+fn slurp_gets_the_accent() {
+    let accent = celestina_paint::Color(0xf7, 0xf8, 0xfc, 1.0);
+    let request_accent = |app: &mut Selenita| {
+        app.react_shortcut(KEY_REGION);
+        captured(&app.react_shortcut(KEY_CAPTURE)).map(|r| r.accent.clone())
+    };
+
+    // A key binding has no frame: the stored look's accent, given at start.
+    let mut launched = app().accented(accent);
+    assert_eq!(request_accent(&mut launched).as_deref(), Some("#f7f8fcff"));
+
+    // A window follows the theme its last frame was drawn with.
+    let mut shown = app();
+    let mut theme = Theme::dark();
+    theme.accent = accent;
+    let seed = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: crate::testing::WIDE,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &seed, Instant::now(), |cx| shown.view(cx));
+    assert_eq!(request_accent(&mut shown).as_deref(), Some("#f7f8fcff"));
 }

@@ -166,6 +166,8 @@ fn shell(cfg: Config) -> ExitCode {
     let wallpaper = Rc::new(OnceCell::new());
     // The wallpaper state's thumbnails, which the session lock's bundle copies.
     let thumbnails = celestina::wallpaper::thumbnail::ThumbnailStore::default();
+    // The look the session lock is started with; the app keeps it current.
+    let lock_look = celestina::lock::look::LookStore::default();
     let energy = Rc::new(OnceCell::new());
     let polkit = Rc::new(OnceCell::new());
     let keyring = Rc::new(OnceCell::new());
@@ -202,7 +204,7 @@ fn shell(cfg: Config) -> ExitCode {
     .with_tray(Rc::clone(&tray))
     .with_wallpaper(Rc::clone(&wallpaper), thumbnails.clone())
     .with_energy(Rc::clone(&energy))
-    .with_lock(Rc::clone(&lock))
+    .with_lock(Rc::clone(&lock), lock_look.clone())
     .with_glance(Rc::clone(&glance))
     .with_places(Rc::clone(&places))
     .with_updates(Rc::clone(&updates))
@@ -379,6 +381,7 @@ fn shell(cfg: Config) -> ExitCode {
             sender.clone(),
             availability,
             thumbnails.clone(),
+            lock_look.clone(),
             compositor.clone(),
         );
         handle.apply(&settings_read);

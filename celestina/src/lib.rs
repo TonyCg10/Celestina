@@ -35,6 +35,8 @@ pub mod peripherals;
 pub mod phone;
 pub mod pieces;
 pub mod polkit;
+#[cfg(test)]
+mod prompt_tests;
 pub mod providers;
 pub mod recording;
 pub mod screenshot;
@@ -47,6 +49,7 @@ pub(crate) mod test_support;
 pub mod tray;
 pub mod unresponsive;
 pub mod wallpaper;
+pub mod widths;
 
 /// `err` and its sources, outermost first, joined by `: `: how the shell
 /// reports a failure on stderr and in the journal.

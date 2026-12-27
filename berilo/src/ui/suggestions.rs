@@ -10,7 +10,7 @@ use celestina_ui::{view, View};
 
 use super::{
     address::{k_suggestion, Search},
-    centred, display_host, floating_card, glyph, line, text_style, POPOVER_PAD,
+    centred, display_host, floating_card, glyph, line, text_style,
 };
 use crate::copy;
 
@@ -277,16 +277,16 @@ pub fn card(
     cx: &ViewCx<'_>,
 ) -> View {
     let mut card = floating_card(view::col(k_card()), cx)
-        .padding(POPOVER_PAD)
+        .padding(cx.theme.metrics.plate_padding)
         .width(width)
         .fades_in()
         .absolute(at.0, at.1);
     for (i, item) in items.iter().enumerate() {
         let mut row = centred(view::row(k_suggestion(i)))
             .height(ROW_HEIGHT)
-            .radius(10.0)
-            .padding_xy(10.0, 0.0)
-            .gap(10.0)
+            .radius(cx.theme.radius_button)
+            .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
+            .gap(10.0) // style: allow off the spacing ladder
             .interactive()
             .child(glyph(
                 Key::named("suggestion-icon"),
@@ -315,7 +315,7 @@ pub fn card(
                     )),
             );
         if i == selected {
-            row = row.fill(Role::AccentSoft);
+            row = crate::prefs_ui::current(row, cx.theme.radius_button);
         }
         card = card.child(row);
     }
@@ -326,8 +326,8 @@ pub fn card(
     )
     .child(
         centred(view::row(Key::named("suggestions-hint")))
-            .height(32.0)
-            .padding_xy(10.0, 0.0)
+            .height(32.0) // style: allow fixed geometry
+            .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
             .child(view::text(
                 Key::named("suggestions-hint-text"),
                 copy::SUGGEST_HINT,

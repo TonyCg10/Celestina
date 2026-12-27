@@ -284,6 +284,12 @@ struct Panel {
     drawn: bool,
 }
 
+/// The greeter's fixed look: it runs before anyone has logged in, so nobody's
+/// density or roundness applies and no settings file is read.
+pub(crate) fn theme() -> Theme {
+    Theme::dark()
+}
+
 /// The greeter's app: the `Shell` the runtime drives.
 pub struct App {
     login: Login,
@@ -329,7 +335,7 @@ impl App {
         let mut app = App {
             login,
             paths,
-            theme: Theme::dark(),
+            theme: theme(),
             fonts: Some(fonts),
             painter: None,
             panels: Vec::new(),

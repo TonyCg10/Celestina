@@ -8,7 +8,7 @@ use celestina_app::{
     AppCx, FieldId, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, radius, spacing};
+use celestina_tokens::generated::{control, radius};
 use celestina_ui::{view, Key};
 use taffy::{AlignItems, LengthPercentageAuto};
 
@@ -16,11 +16,13 @@ use crate::{
     copy,
     source::{self, Env},
     widgets::{
-        cell_key, detail, hint, id_of, list_viewport, page_area, style, table_row, text_cell,
-        view_cell, Grid, GridEvent, GridSpec, FOOT_HEIGHT, TABLE_ROW,
+        cell_key, detail, id_of, list_viewport, note, page_area, style, table_row, text_cell,
+        view_cell, Grid, GridEvent, GridSpec, FOOT_HEIGHT,
     },
 };
 
+/// A row of the table.
+const ROW: f32 = 34.0;
 const PREFIX: &str = "barita-vulns";
 const SEARCH: FieldId = FieldId(0x7001);
 const SEARCH_WIDTH: f32 = 260.0;
@@ -123,6 +125,11 @@ impl Default for Vulnerabilities {
 }
 
 impl Vulnerabilities {
+    /// Forgets the word of the page's search.
+    pub fn clear_search(&mut self) {
+        self.search.clear();
+    }
+
     pub fn new() -> Vulnerabilities {
         Vulnerabilities {
             search: String::new(),
@@ -144,7 +151,7 @@ impl Vulnerabilities {
                 cell: "barita-vulns-head-cell",
             },
             columns: &COLUMNS,
-            row_height: TABLE_ROW,
+            row_height: ROW,
             panel: Key::named("barita-vulns-panel"),
         }
     }
@@ -266,7 +273,7 @@ impl Vulnerabilities {
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let area = env.source.area(Area::Vulnerabilities);
         let all = source::vulnerabilities(&area);
         let rows = self.rows(&all);
@@ -306,21 +313,22 @@ impl Vulnerabilities {
                 .unwrap_or(0),
             cx,
         );
-        let bar_height = control::FIELD_HEIGHT.max(control::ICON_BUTTON_SIZE);
+        let bar_height = cx.theme.metrics.field.max(control::ICON_BUTTON_SIZE);
         let mut bar = view::row(part(3))
             .height(bar_height)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children([search, count, spacer, filter]);
         bar.style.align_items = AlignItems::CENTER;
 
         let spec = self.spec();
-        let inner = width - 2.0 * spacing::CARD_INSET;
+        let inner = width - 2.0 * cx.theme.metrics.plate_padding;
         let empty = if self.filter == Filter::WithFix && self.search.is_empty() {
             copy::vulnerabilities::NOTHING_TO_INSTALL
         } else {
             copy::vulnerabilities::NO_MATCH
         };
-        let viewport = list_viewport(height, bar_height);
+        let above = bar_height + theme.spacing.sm;
+        let viewport = list_viewport(height - above, FOOT_HEIGHT, theme);
         let panel = self.grid.view(
             &spec,
             rows.len(),
@@ -329,7 +337,7 @@ impl Vulnerabilities {
             cx,
             |at, widths| {
                 let Some(item) = rows.get(at) else {
-                    return view::row(part(9)).height(TABLE_ROW);
+                    return view::row(part(9)).height(ROW);
                 };
                 self.row(item, widths, inner, at, cx)
             },
@@ -365,19 +373,19 @@ impl Vulnerabilities {
                     .and_then(|item| crate::clock::parse_iso(&item.data_as_of))
                     .map(|at| env.zone.day_time(at))
                     .unwrap_or_default();
-                hint(
+                note(
                     Key::named("barita-vulns-note"),
                     "info",
                     &copy::vulnerabilities::note(&day_time),
-                    width,
-                    theme,
+                    cx,
                 )
+                .width(width)
             }
         };
         let foot = view::col(part(4)).height(FOOT_HEIGHT).child(foot);
         view::col(Key::named("barita-vulns-page"))
             .size(width, height)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children([bar, panel, foot])
     }
 
@@ -419,7 +427,7 @@ impl Vulnerabilities {
             text_cell(
                 (PREFIX, id, 0),
                 &item.package,
-                (w(0), TABLE_ROW),
+                (w(0), ROW),
                 Align::Start,
                 Role::TextHi,
                 false,
@@ -428,7 +436,7 @@ impl Vulnerabilities {
             text_cell(
                 (PREFIX, id, 1),
                 &item.installed,
-                (w(1), TABLE_ROW),
+                (w(1), ROW),
                 Align::Start,
                 Role::TextLo,
                 true,
@@ -437,7 +445,7 @@ impl Vulnerabilities {
             text_cell(
                 (PREFIX, id, 2),
                 fix.unwrap_or(copy::vulnerabilities::NO_FIX),
-                (w(2), TABLE_ROW),
+                (w(2), ROW),
                 Align::Start,
                 if fix.is_some() {
                     Role::TextHi
@@ -447,11 +455,11 @@ impl Vulnerabilities {
                 fix.is_none(),
                 theme,
             ),
-            view_cell(cell_key(PREFIX, id, 3), w(3), TABLE_ROW, vec![dot, word]),
+            view_cell(cell_key(PREFIX, id, 3), w(3), ROW, vec![dot, word], theme),
             text_cell(
                 (PREFIX, id, 4),
                 &advisory,
-                (w(4), TABLE_ROW),
+                (w(4), ROW),
                 Align::Start,
                 Role::TextLo,
                 true,
@@ -461,7 +469,7 @@ impl Vulnerabilities {
         table_row(
             Self::row_key(item),
             inner,
-            TABLE_ROW,
+            ROW,
             cells,
             self.selected.as_deref() == Some(item.key.as_str()),
             self.grid.list.cursor() == Some(at) && cx.lit(self.spec().list_key).focused,

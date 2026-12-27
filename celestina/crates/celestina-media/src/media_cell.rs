@@ -269,14 +269,14 @@ pub fn media_cell(key: Key, cell: &MediaCell, size: (f32, f32), cx: &ViewCx<'_>)
     if cell.selected {
         over.push(DrawPart {
             shape: DrawShape::Plate { radius: round },
-            ink: Ink::of(Role::AccentSoft),
+            ink: Ink::of(Role::SelectedWash),
         });
         over.push(DrawPart {
             shape: DrawShape::Rim {
                 radius: round,
                 width: border::FOCUS,
             },
-            ink: Ink::of(Role::Accent),
+            ink: Ink::of(Role::SelectedBar),
         });
     }
     if !over.is_empty() {

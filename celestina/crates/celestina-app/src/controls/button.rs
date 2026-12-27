@@ -4,9 +4,9 @@
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, control, icon, opacity, spacing};
+use celestina_tokens::generated::{border, control, icon, opacity};
 use celestina_ui::{view, DrawPart, DrawShape, Key, View};
-use taffy::{AlignItems, JustifyContent};
+use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
 use super::{state_amounts, Label, StateRoles};
 use crate::{Lit, ViewCx};
@@ -113,10 +113,9 @@ fn centred(mut node: View) -> View {
     node
 }
 
-/// A capsule as tall as the theme's `control.capsule_height`.
-///
-/// A label too long for the window is cut by [`nav::ellipsize`](crate::nav::ellipsize),
-/// which estimates each glyph, as a view has no text measure.
+/// A capsule as tall as the theme's `control.capsule_height`, with the
+/// theme's button radius. A label wider than the window ends in an
+/// ellipsis.
 pub fn button(key: Key, label: &str, kind: ButtonKind, enabled: bool, cx: &ViewCx<'_>) -> View {
     capsule(key, None, label, kind, enabled, None, cx)
 }
@@ -162,7 +161,7 @@ fn capsule(
     let look = look(kind, enabled, cx.theme.control.cancel_plate);
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
     let height = cx.theme.control.capsule_height;
-    let round = height / 2.0;
+    let round = cx.theme.metrics.radius.button.unwrap_or(height / 2.0);
     let (hover, press) = state_amounts(cx, key, 0, lit);
     // A button with no plate at rest shows its hover plate as the pointer
     // comes.
@@ -197,22 +196,17 @@ fn capsule(
     }
     let size = cx.theme.control.button_text;
     let pad = cx.theme.control.button_padding;
-    let glyph_room = glyph.map_or(0.0, |_| CAPSULE_ICON + spacing::SM);
-    let shown = crate::nav::ellipsize(
-        label,
-        max_width.unwrap_or(cx.size.0) - 2.0 * pad - glyph_room,
-        size,
-    );
     let text = view::text(
         Key::named("label"),
-        &shown,
+        label,
         TextStyle {
             size,
             weight: Weight::Semibold,
             tabular: false,
             role: look.ink,
         },
-    );
+    )
+    .elide();
     // The padding is the capsule's: a text paints from its node's edge.
     let mut node = centred(view::draw(key, parts))
         .padding_xy(pad, 0.0)
@@ -220,9 +214,12 @@ fn capsule(
         .height(height)
         .ring_outside(border::FOCUS)
         .opacity(look.opacity);
+    // Natural width beside its neighbours; only its widest cuts the label.
+    node.style.flex_shrink = 0.0;
+    node.style.max_size.width = LengthPercentageAuto::length(max_width.unwrap_or(cx.size.0));
     if let Some(glyph) = glyph {
         node = node
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(view::icon(Key::named("icon"), glyph, CAPSULE_ICON).tint(look.ink));
     }
     let mut node = node.child(text);
@@ -247,6 +244,7 @@ pub fn icon_button(
 ) -> View {
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
     let size = control::ICON_BUTTON_SIZE;
+    let round = cx.theme.metrics.radius.button.unwrap_or(size / 2.0);
     let (hover, press) = state_amounts(cx, key, 0, lit);
     let roles = StateRoles {
         rest: Role::SurfaceHover,
@@ -254,11 +252,11 @@ pub fn icon_button(
         pressed: Role::ControlPressed,
     };
     let plate = DrawPart {
-        shape: DrawShape::Plate { radius: size / 2.0 },
+        shape: DrawShape::Plate { radius: round },
         ink: roles.ink((hover, press)).alpha(hover.max(press)),
     };
     let node = centred(view::draw(key, vec![plate]))
-        .radius(size / 2.0)
+        .radius(round)
         .size(size, size)
         .ring_outside(border::FOCUS)
         .opacity(if enabled { 1.0 } else { opacity::DISABLED })

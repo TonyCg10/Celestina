@@ -131,10 +131,16 @@ impl Face {
             return false;
         };
         let inside = at.is_some_and(|(x, y)| {
-            view::regions(dot.look(now), built.size, built.card, true)
-                .input
-                .iter()
-                .any(|rect| rect.contains(x, y))
+            view::regions(
+                dot.look(now),
+                built.size,
+                built.card,
+                true,
+                built.theme.radius_lg,
+            )
+            .input
+            .iter()
+            .any(|rect| rect.contains(x, y))
         });
         let before = (dot.is_open(), dot.due(now).is_some());
         dot.pointer(inside, now);
@@ -255,7 +261,7 @@ impl Face {
                 &mut built.tree,
                 now,
             );
-            regions = view::regions(look, cx.size, built.card, !dot.leaving());
+            regions = view::regions(look, cx.size, built.card, !dot.leaving(), theme.radius_lg);
             if view::blur_waits(look.open, dot.scale(now)) {
                 regions.blur.clear();
             }

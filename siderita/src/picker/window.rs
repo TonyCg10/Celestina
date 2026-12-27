@@ -15,17 +15,21 @@ use celestina_app::{
     FieldId, Glide, Key, MenuItem, MenuItemKind, Rect, ScrollState, TickCx, UiEvent, View, ViewCx,
     WindowId,
 };
+use celestina_app_pieces::{dialog, state, Actions, State};
 use celestina_core::CancellationToken;
 use celestina_media::grid::GridState;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
-use celestina_ui::{fit_end, view, KeyMods, ListKey, Plate};
+use celestina_tokens::Metrics;
+use celestina_ui::{view, KeyMods, ListKey, Plate};
 use siderita_core::ScanResult;
 use siderita_model::search::SearchOutcome;
 use siderita_parts::{
     folder::{self, Folder, Landing, ReadError, TabId},
     message::Message,
-    pick::{Filter, Mode, Request},
+    pick::{
+        choices::{Choosing, Press},
+        Filter, Mode, Picked, Request,
+    },
     thumbnails::{is_poster_kind, media_kind, Pictures, Want},
 };
 
@@ -40,7 +44,7 @@ use crate::{
     window::{
         bar::{self, BarInput, SearchPill},
         card,
-        layout::{search_width, Layout, LayoutInput, PATH_MIN, ROW_GAP},
+        layout::{search_width, Layout, LayoutInput, PATH_MIN},
         root_key,
         side::{self, Section, SideData},
         views::{self, Entry, ViewMode},
@@ -65,8 +69,6 @@ pub const OPEN_SIZE: (u32, u32) = (780, 560);
 pub const MIN_SIZE: (u32, u32) = (520, 380);
 
 /// Gap around the boxes, the side panel's width and the width it shows from
-/// (token candidates).
-const MARGIN: f32 = 12.0;
 const SIDE_WIDTH: f32 = 190.0;
 const SIDE_MIN_WINDOW: f32 = 560.0;
 const PILL: f32 = 42.0;
@@ -135,6 +137,8 @@ pub struct Geometry {
     pub path: Rect,
     pub name: Option<Rect>,
     pub list: Rect,
+    /// The caller's extra controls; no height without them.
+    pub choices: Rect,
     pub bottom: Rect,
 }
 
@@ -152,6 +156,9 @@ pub struct Picker {
     /// `Todos los archivos` first, then the caller's.
     pub filters: Vec<Filter>,
     pub filter: usize,
+    choosing: Choosing,
+    /// The choice whose drop-down is open; `None` when the menu is the filters'.
+    menu_of: Option<usize>,
     pub selected: BTreeSet<PathBuf>,
     anchor: Option<PathBuf>,
     /// The last click on an entry, for its double click.
@@ -170,6 +177,8 @@ pub struct Picker {
     pictures: Pictures,
     pub held: KeyMods,
     size: Cell<(f32, f32)>,
+    /// The theme's metrics as of the last view.
+    metrics: Cell<Metrics>,
     answered: bool,
     pub shown: Shown,
     generation: u64,
@@ -196,9 +205,17 @@ impl Picker {
         Picker::shape_side(&mut side);
         let mut filters = vec![Filter::all()];
         filters.extend(request.filters.iter().cloned());
-        let filter = usize::from(filters.len() > 1);
+        let current = request.current_filter.as_ref();
+        let filter = current
+            .and_then(|current| filters.iter().skip(1).position(|f| f == current))
+            .map_or(usize::from(filters.len() > 1), |at| at + 1);
         let name = if request.mode == Mode::Save {
-            request.current_name.clone()
+            // The file saved again names itself; a name that is not UTF-8
+            // would be saved as another, so the caller's suggestion stays.
+            let own = request.current_file.as_deref().and_then(Path::file_name);
+            own.and_then(|own| own.to_str())
+                .unwrap_or(&request.current_name)
+                .to_owned()
         } else {
             String::new()
         };
@@ -213,6 +230,8 @@ impl Picker {
             mode,
             filters,
             filter,
+            choosing: Choosing::new(request.choices.clone()),
+            menu_of: None,
             selected: BTreeSet::new(),
             anchor: None,
             clicks: celestina_ui::ClickPair::default(),
@@ -228,6 +247,7 @@ impl Picker {
             pictures: Pictures::new(),
             held: KeyMods::default(),
             size: Cell::new((OPEN_SIZE.0 as f32, OPEN_SIZE.1 as f32)),
+            metrics: Cell::new(Metrics::of(Default::default(), Default::default())),
             answered: false,
             shown: Shown::Folder,
             generation: 0,
@@ -272,11 +292,14 @@ impl Picker {
 
     /// Reads the first folder: the one the caller named if it is one, else home.
     pub fn start(&mut self, io: &mut Io, now: Instant) {
-        let first = self
-            .request
-            .current_folder
-            .clone()
-            .filter(|path| path.is_dir())
+        let saved = (self.request.mode == Mode::Save)
+            .then(|| self.request.current_file.as_deref()?.parent())
+            .flatten();
+        let first = [saved, self.request.current_folder.as_deref()]
+            .into_iter()
+            .flatten()
+            .find(|path| path.is_dir())
+            .map(Path::to_path_buf)
             .unwrap_or_else(|| self.home.clone());
         self.go(first, io, now);
     }
@@ -623,6 +646,10 @@ impl Picker {
     fn finish(&mut self) -> Fx {
         let paths = self.answer_paths();
         self.answered = true;
+        self.request.picked.send(Picked {
+            choices: self.choosing.picked(),
+            filter: self.filter.checked_sub(1),
+        });
         self.request.answer.send(Some(paths));
         Fx {
             redraw: true,
@@ -778,7 +805,10 @@ impl Picker {
             self.grid
                 .key(key, layout.columns(area.w), count, area.h, &layout, area.w)
         } else {
-            let tops = views::item_tops(&views::list_items(&self.listed()));
+            let tops = views::item_tops(
+                &views::list_items(&self.listed()),
+                self.metrics.get().large_row,
+            );
             self.list.key(key, mods, Rows::Varied(&tops), area.h)
         };
         if moved == ListOutcome::Unused {
@@ -823,7 +853,13 @@ impl Picker {
                 redraw: self.side_scroll.wheel(*dy),
                 ..Fx::default()
             },
-            UiEvent::Scroll(_, _, dy) => {
+            UiEvent::Scroll(key, _, dy) => {
+                if let Some(redraw) = self.choosing.wheel(*key, *dy) {
+                    return Fx {
+                        redraw,
+                        ..Fx::default()
+                    };
+                }
                 let moved = if self.grid_shown() {
                     self.grid.scroll_mut().wheel(*dy)
                 } else {
@@ -844,6 +880,7 @@ impl Picker {
                 }
             }
             UiEvent::Activate(key) if *key == name_key() => self.accept(),
+            UiEvent::Activate(key) => self.press_choice(*key).unwrap_or_default(),
             UiEvent::Click(key) => self.click(*key, io, now),
             _ => Fx::default(),
         }
@@ -932,7 +969,23 @@ impl Picker {
         }
     }
 
+    fn press_choice(&mut self, key: Key) -> Option<Fx> {
+        Some(match self.choosing.press(key)? {
+            Press::Toggled => Fx::redraw(),
+            Press::Menu(i, items) => {
+                self.menu_of = Some(i);
+                Fx {
+                    menu: Some((key, items)),
+                    ..Fx::default()
+                }
+            }
+        })
+    }
+
     fn click(&mut self, key: Key, io: &mut Io, now: Instant) -> Fx {
+        if let Some(fx) = self.press_choice(key) {
+            return fx;
+        }
         if key == accept_key() {
             return self.accept();
         }
@@ -979,6 +1032,7 @@ impl Picker {
                     ..MenuItem::default()
                 })
                 .collect();
+            self.menu_of = None;
             return Fx {
                 menu: Some((filter_key(), items)),
                 ..Fx::default()
@@ -1069,8 +1123,13 @@ impl Picker {
         }
     }
 
-    /// The item `index` of the filter menu was picked.
+    /// The item `index` of the open menu (the filters' or a choice's) was
+    /// picked.
     pub fn menu_picked(&mut self, index: usize) -> Fx {
+        if let Some(choice) = self.menu_of.take() {
+            self.choosing.picked_option(choice, index);
+            return Fx::redraw();
+        }
         if index >= self.filters.len() {
             return Fx::default();
         }
@@ -1096,6 +1155,7 @@ impl Picker {
             self.list.scroll_mut().follow(views::list_key(), cx);
         }
         self.side_scroll.follow(side::scroll_key(), cx);
+        self.choosing.follow(cx);
     }
 
     // ----- view
@@ -1157,46 +1217,56 @@ impl Picker {
 
     pub fn geometry(&self, size: (f32, f32)) -> Geometry {
         let (w, h) = size;
+        let margin = self.metrics.get().window_margin;
         let side = (w >= SIDE_MIN_WINDOW).then_some(Rect {
-            x: MARGIN,
-            y: MARGIN,
+            x: margin,
+            y: margin,
             w: SIDE_WIDTH,
-            h: (h - 2.0 * MARGIN).max(0.0),
+            h: (h - 2.0 * margin).max(0.0),
         });
-        let x = side.map_or(MARGIN, |s| s.x + s.w + MARGIN);
+        let x = side.map_or(margin, |s| s.x + s.w + margin);
         let card = Rect {
             x,
-            y: MARGIN,
-            w: (w - x - MARGIN).max(0.0),
-            h: (h - 2.0 * MARGIN).max(0.0),
+            y: margin,
+            w: (w - x - margin).max(0.0),
+            h: (h - 2.0 * margin).max(0.0),
         };
         let saving = self.request.mode == Mode::Save;
         let top = if saving { 116.0 } else { 70.0 };
+        // The rows take at most half of what the list would have.
+        let row = self.metrics.get().window_row;
+        let extra = self.choosing.height(row, (card.h - top - 72.0) / 2.0); // style: allow fixed geometry
         Geometry {
             side,
             card,
             path: Rect {
-                x: card.x + MARGIN,
-                y: card.y + MARGIN,
-                w: (card.w - 2.0 * MARGIN).max(0.0),
+                x: card.x + margin,
+                y: card.y + margin,
+                w: (card.w - 2.0 * margin).max(0.0),
                 h: PILL,
             },
             name: saving.then_some(Rect {
-                x: card.x + MARGIN,
-                y: card.y + MARGIN + PILL + 8.0,
-                w: (card.w - 2.0 * MARGIN).max(0.0),
+                x: card.x + margin,
+                y: card.y + margin + PILL + 8.0,
+                w: (card.w - 2.0 * margin).max(0.0),
                 h: NAME_HEIGHT,
             }),
             list: Rect {
                 x: card.x + 10.0,
                 y: card.y + top,
                 w: (card.w - 20.0).max(0.0),
-                h: (card.h - top - 72.0).max(0.0),
+                h: (card.h - top - 72.0 - extra).max(0.0),
+            },
+            choices: Rect {
+                x: card.x + margin,
+                y: card.y + card.h - margin - BOTTOM - extra,
+                w: (card.w - 2.0 * margin).max(0.0),
+                h: extra,
             },
             bottom: Rect {
-                x: card.x + MARGIN,
-                y: card.y + card.h - MARGIN - BOTTOM,
-                w: (card.w - 2.0 * MARGIN).max(0.0),
+                x: card.x + margin,
+                y: card.y + card.h - margin - BOTTOM,
+                w: (card.w - 2.0 * margin).max(0.0),
                 h: BOTTOM,
             },
         }
@@ -1204,9 +1274,11 @@ impl Picker {
 
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         self.size.set(cx.size);
+        self.metrics.set(cx.theme.metrics);
         let geo = self.geometry(cx.size);
         let layout = Layout::new(LayoutInput {
             size: cx.size,
+            metrics: cx.theme.metrics,
             tabs: false,
             context: false,
             details: false,
@@ -1267,7 +1339,7 @@ impl Picker {
             h: bar_rect.h,
         };
         let path_rect = Rect {
-            w: PATH_MIN.max(search_rect.x - ROW_GAP - bar_rect.x),
+            w: PATH_MIN.max(search_rect.x - cx.theme.spacing.sm - bar_rect.x),
             ..bar_rect
         };
         let hint = self
@@ -1291,6 +1363,10 @@ impl Picker {
         if let Some(rect) = geo.name {
             root = root.child(self.name_field(&frame, rect));
         }
+        if !self.choosing.is_empty() {
+            let row = cx.theme.metrics.window_row;
+            root = root.child(self.choosing.view(geo.choices, row, cx));
+        }
         root.child(self.bottom(&frame, geo.bottom))
     }
 
@@ -1299,9 +1375,9 @@ impl Picker {
         frame
             .middle(view::row(Key::named("sidp-name-pill")))
             .size(rect.w, rect.h)
-            .radius(radius::SM)
+            .radius(frame.cx.theme.radius_sm)
             .fill(Role::InputFill)
-            .padding_xy(14.0, 0.0)
+            .padding_xy(14.0, 0.0) // style: allow off the spacing ladder
             .absolute(rect.x, rect.y)
             .child(
                 view::field(
@@ -1315,7 +1391,7 @@ impl Picker {
                         role: Role::TextHi,
                     },
                 )
-                .width((rect.w - 28.0).max(0.0)),
+                .width((rect.w - 28.0).max(0.0)), // style: allow fixed geometry
             )
     }
 
@@ -1337,7 +1413,7 @@ impl Picker {
         let mut row = frame
             .middle(view::row(Key::named("sidp-bottom")))
             .size(rect.w, rect.h)
-            .gap(8.0)
+            .gap(frame.cx.theme.spacing.sm)
             .absolute(rect.x, rect.y)
             .child(
                 frame.button(
@@ -1377,9 +1453,7 @@ impl Picker {
                 ),
             );
         if self.filters.len() > 1 {
-            let label = fit_end(&self.filters[self.filter].name, FILTER_MAX - 36.0, |t| {
-                t.chars().count() as f32 * 7.0
-            });
+            let label = &self.filters[self.filter].name;
             row = row.child(
                 frame
                     .centre(view::row(filter_key()))
@@ -1389,25 +1463,29 @@ impl Picker {
                     .ring_outside(2.0)
                     .label(copy::PICK_FILTER_HELP.to_owned())
                     .fill(Role::ControlFill)
-                    .padding_xy(18.0, 0.0)
+                    .padding_xy(18.0, 0.0) // style: allow off the spacing ladder
                     .interactive()
                     .focusable()
-                    .child(view::text(
-                        Key::named("sidp-filter-text"),
-                        &label,
-                        TextStyle {
-                            size: cx.theme.type_scale.row_secondary,
-                            weight: Weight::Semibold,
-                            tabular: false,
-                            role: Role::TextHi,
-                        },
-                    )),
+                    .child(
+                        view::text(
+                            Key::named("sidp-filter-text"),
+                            label,
+                            TextStyle {
+                                size: cx.theme.type_scale.row_secondary,
+                                weight: Weight::Semibold,
+                                tabular: false,
+                                role: Role::TextHi,
+                            },
+                        )
+                        .max_width(FILTER_MAX - 36.0) // style: allow fixed geometry
+                        .elide(),
+                    ),
             );
         }
         row.child(
             view::row(Key::named("sidp-status"))
                 .grow()
-                .padding_xy(spacing::MD, 0.0)
+                .padding_xy(cx.theme.spacing.md, 0.0)
                 .child(view::text(Key::named("sidp-status-text"), &status, caption)),
         )
         .child(button(
@@ -1428,7 +1506,6 @@ impl Picker {
 
     /// The content when nothing is listed: why.
     fn empty(&self, frame: &Frame<'_, '_>, area: Rect) -> View {
-        let scale = &frame.cx.theme.type_scale;
         let (title, hint): (&str, Option<String>) = if let Some(error) = &self.error {
             (copy::PICK_ERROR_TITLE, Some(error.notice_text()))
         } else if let Some(line) = &self.listing_error {
@@ -1445,55 +1522,39 @@ impl Picker {
         } else {
             (copy::PICK_EMPTY, None)
         };
-        let mut column = frame
-            .centre(view::col(Key::named("sidp-empty")))
+        let failed = self.error.is_some() || self.listing_error.is_some();
+        let shown = State {
+            icon: if failed { "circle-alert" } else { "folder" },
+            busy: !failed && self.loading(),
+            phrase: title,
+            explanation: hint.as_deref(),
+            action: None,
+        };
+        view::col(Key::named("sidp-empty"))
             .size(area.w, area.h)
-            .gap(8.0)
             .absolute(area.x, area.y)
-            .child(
-                view::icon(
-                    Key::named("sidp-empty-icon"),
-                    if self.error.is_some() || self.listing_error.is_some() {
-                        "circle-alert"
-                    } else {
-                        "folder"
-                    },
-                    56.0,
-                )
-                .tint(Role::TextLo),
-            )
-            .child(view::text(
-                Key::named("sidp-empty-title"),
-                title,
-                TextStyle {
-                    size: scale.row_title,
-                    weight: Weight::Semibold,
-                    tabular: false,
-                    role: Role::TextHi,
-                },
-            ));
-        if let Some(hint) = hint {
-            column = column.child(view::text(
-                Key::named("sidp-empty-hint"),
-                &hint,
-                TextStyle {
-                    size: scale.caption,
-                    weight: Weight::Regular,
-                    tabular: false,
-                    role: Role::TextLo,
-                },
-            ));
-        }
-        column
+            .child(state("sidp-empty", shown, frame.cx))
     }
 
     /// The overwrite question, when one is asked.
     pub fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
         let name = self.overwrite.as_deref()?;
-        let scale = &cx.theme.type_scale;
-        let mut actions = view::row(Key::named("sidp-overwrite-buttons"))
-            .gap(spacing::SM)
-            .children([
+        let style = TextStyle {
+            size: cx.theme.type_scale.row_secondary,
+            weight: Weight::Regular,
+            tabular: false,
+            role: Role::TextLo,
+        };
+        let body = view::text(
+            Key::named("sidp-overwrite-body"),
+            &copy::pick_exists_body(name),
+            style,
+        )
+        .wrap()
+        .min_width(0.0);
+        let actions = Actions {
+            apart: None,
+            end: vec![
                 button(
                     overwrite_cancel_key(),
                     copy::DIALOG_CANCEL,
@@ -1508,32 +1569,14 @@ impl Picker {
                     true,
                     cx,
                 ),
-            ]);
-        actions.style.justify_content = taffy::JustifyContent::FLEX_END;
-        Some(
-            view::col(Key::named("sidp-overwrite"))
-                .gap(spacing::MD)
-                .child(view::text(
-                    Key::named("sidp-overwrite-title"),
-                    copy::CONFLICT_TITLE,
-                    TextStyle {
-                        size: scale.row_title,
-                        weight: Weight::Semibold,
-                        tabular: false,
-                        role: Role::TextHi,
-                    },
-                ))
-                .child(view::text(
-                    Key::named("sidp-overwrite-body"),
-                    &copy::pick_exists_body(name),
-                    TextStyle {
-                        size: scale.row_secondary,
-                        weight: Weight::Regular,
-                        tabular: false,
-                        role: Role::TextLo,
-                    },
-                ))
-                .child(actions),
-        )
+            ],
+        };
+        Some(dialog(
+            "sidp-overwrite",
+            copy::CONFLICT_TITLE,
+            body,
+            actions,
+            cx,
+        ))
     }
 }

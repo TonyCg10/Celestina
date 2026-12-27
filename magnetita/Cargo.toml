@@ -46,6 +46,9 @@ path = "src/main.rs"
 # the appearance file itself. With the picture loader (default feature): the
 # media artwork.
 celestina-app = { path = "../celestina/crates/celestina-app" }
+# The suite's shared pieces: the page frame with its search, the empty and
+# error states, the confirmation dialogs and the selected tile.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 # The painter's theme and semantic roles a view is described with.
 celestina-paint = { path = "../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders; the tests lay a view out with it.
@@ -64,7 +67,7 @@ magnetita-client = { path = "../celestina-rs/crates/magnetita-client" }
 magnetita-core = { path = "../celestina-rs/crates/magnetita-core" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # Local day boundaries of the conversation list (the system zone, safe Rust).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Typed errors with their sources, as in the toolkit crates.

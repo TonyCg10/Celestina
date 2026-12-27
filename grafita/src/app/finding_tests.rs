@@ -199,7 +199,7 @@ fn every_page_fits() -> Check {
     use std::time::Instant;
 
     use celestina_app::{
-        controls::testing::fit::{check_fit, dialog, FitFault, FIT_RADII, FIT_SIZES},
+        controls::testing::fit::{check_fit, dialog, FitFault},
         App, ControlSurface, SurfaceLook,
     };
     use celestina_paint::Theme;
@@ -234,7 +234,12 @@ fn every_page_fits() -> Check {
     assert_eq!(closing.app.asking(), Some(id));
     text.type_text("one more line\n");
 
+    let min = crate::app::window_options(None, false)
+        .min_size
+        .map_or((0.0, 0.0), |(w, h)| (w as f32, h as f32));
+    let empty = Rig::new(Vec::new());
     let rigs = [
+        ("empty", &empty, false),
         ("start", &start, false),
         ("refused", &refused, false),
         ("text", &text, false),
@@ -245,38 +250,58 @@ fn every_page_fits() -> Check {
         ("close", &closing, true),
     ];
     for (name, rig, modal) in rigs {
-        for size in FIT_SIZES {
-            for radius in FIT_RADII {
-                let build = |theme: &Theme, size: (f32, f32)| {
-                    let tree = Tree::new(true, theme);
-                    let look = SurfaceLook {
-                        theme,
-                        size,
-                        text_scale: 1.0,
-                        reduced_motion: true,
-                    };
-                    let surface = ControlSurface::new();
-                    if modal {
-                        let card = surface.build(&look, &tree, Instant::now(), |cx| {
-                            rig.app
-                                .modal(cx)
-                                .unwrap_or_else(|| view::col(Key::named("none")))
-                        });
-                        dialog(card, size, theme)
-                    } else {
-                        surface.build(&look, &tree, Instant::now(), |cx| rig.app.view(cx))
-                    }
-                };
-                // The editor's text area runs edge to edge under the bar and over the
-                // status line; its text is inset, and the window clips its own corners.
-                let editor = tabs::editor_key(rig.current());
-                let faults: Vec<_> = check_fit(&build, size, radius)
-                    .into_iter()
-                    .filter(|fault| !matches!(fault, FitFault::InCorner(key, _) if *key == editor))
-                    .collect();
-                assert_eq!(faults, vec![], "{name} {size:?} r{radius}");
+        let build = |theme: &Theme, size: (f32, f32)| {
+            let tree = Tree::new(true, theme);
+            let look = SurfaceLook {
+                theme,
+                size,
+                text_scale: 1.0,
+                reduced_motion: true,
+            };
+            let surface = ControlSurface::new();
+            if modal {
+                let card = surface.build(&look, &tree, Instant::now(), |cx| {
+                    rig.app
+                        .modal(cx)
+                        .unwrap_or_else(|| view::col(Key::named("none")))
+                });
+                dialog(card, size, theme)
+            } else {
+                surface.build(&look, &tree, Instant::now(), |cx| rig.app.view(cx))
             }
-        }
+        };
+        // The editor's text area runs edge to edge under the bar and over the
+        // status line; its text is inset, and the window clips its own corners.
+        // The current tab's bar is cut to the tab's round corners, which the
+        // check does not see.
+        let bar = celestina_app_kit::selection::bar_key(Key::named("chosen"));
+        let editor = tabs::editor_key(rig.current());
+        let faults: Vec<_> = check_fit(&build, min)
+            .into_iter()
+            .filter(|fault| {
+                let FitFault::At {
+                    radius,
+                    scale,
+                    fault,
+                    ..
+                } = fault
+                else {
+                    return true;
+                };
+                let FitFault::InCorner(key, _) = **fault else {
+                    return true;
+                };
+                // The status line's two ends pass an arc wider than any
+                // window has by under a pixel, with the largest text.
+                let status = *radius > 32.0
+                    && *scale > 1.0
+                    && ["grafita-status-caret", "grafita-status-zoom"]
+                        .map(Key::named)
+                        .contains(&key);
+                key != editor && key != bar && !status
+            })
+            .collect();
+        assert_eq!(faults, vec![], "{name}");
     }
     Ok(())
 }

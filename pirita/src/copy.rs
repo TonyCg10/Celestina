@@ -80,7 +80,6 @@ pub const DEPS_BUSY: &str = "Ya hay una instalación en marcha";
 pub const INHERITS_ALL: &str = "Hereda todo";
 pub const NO_DEPS: &str = "Sin dependencias instaladas";
 pub const ALREADY_INSTALLED: &str = "Ya instalada";
-pub const CANCEL: &str = "Cancelar";
 pub const DEPS_SEARCH: &str = "Buscar: vcredist, .NET, DirectX, fuentes…";
 pub const LOADING_VERBS: &str = "Leyendo la lista de winetricks…";
 
@@ -165,6 +164,14 @@ pub const NOTICE_DELETE_FAILED: &str = "No se pudo borrar";
 pub const NOTICE_UPDATE_FAILED: &str = "No se pudo pasar los programas al runner nuevo";
 pub const NOTICE_UPDATE_DONE: &str = "Programas pasados al runner nuevo";
 pub const NOTICE_CATALOGUE_FAILED: &str = "No se pudo leer el catálogo";
+
+pub const DELETE: &str = "Borrar";
+pub const DELETE_BODY: &str = "Se borra su carpeta del disco. No se puede deshacer.";
+
+/// `"¿Borrar soda-11.0-10?"`.
+pub fn delete_question(name: &str) -> String {
+    format!("¿Borrar {name}?")
+}
 
 /// `"Borrar soda-11.0-10"`.
 pub fn delete_runner(id: &str) -> String {
@@ -374,26 +381,6 @@ pub fn installer_name(file: &str) -> String {
     format!("Instalador: {file}")
 }
 
-/// `"41 h"`, `"8 h 20 min"` or `"12 min"`: what the tiles and rows say.
-pub fn duration_short(secs: u64) -> String {
-    let hours = secs / 3600;
-    if hours >= 1 {
-        format!("{hours} h")
-    } else {
-        format!("{} min", (secs / 60).max(1))
-    }
-}
-
-/// `"8 h 20 min"`, the program page's line.
-pub fn duration_long(secs: u64) -> String {
-    let (hours, minutes) = (secs / 3600, secs % 3600 / 60);
-    match (hours, minutes) {
-        (0, m) => format!("{} min", m.max(1)),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m} min"),
-    }
-}
-
 /// When something last happened, `days` ago: `"hoy"`, `"ayer"`, `"hace 3 días"`,
 /// `"hace 2 sem."`, `"hace 1 mes"`.
 pub fn days_ago(days: u64) -> String {
@@ -437,36 +424,8 @@ pub fn verb_detail(verb: &str) -> Option<&'static str> {
     })
 }
 
-// Control centre
-
-pub const CENTRE_PAUSED: &str = "EN PAUSA";
-pub const CENTRE_RESUME: &str = "Seguir";
-pub const CENTRE_TIME: &str = "TIEMPO";
-pub const CENTRE_CLOSE_GAME: &str = "Cerrar el juego";
-pub const CENTRE_GO_TO_PIRITA: &str = "Ir a Pirita";
-pub const CENTRE_HINT_MOVE: &str = "Mover";
-pub const CENTRE_HINT_PICK: &str = "Elegir";
-pub const CENTRE_HINT_RESUME: &str = "Seguir jugando";
-pub const CENTRE_KEY_LEFT: &str = "←";
-pub const CENTRE_KEY_RIGHT: &str = "→";
-pub const CENTRE_KEY_ENTER: &str = "Enter";
-pub const CENTRE_KEY_ESCAPE: &str = "Esc";
-pub const CENTRE_FROZEN_NOTE: &str = "El juego está congelado: no gasta CPU ni GPU";
-
-/// `"¿Cerrar Victoria 3? Lo que no hayas guardado se pierde."`.
-pub fn centre_close_question(name: &str) -> String {
-    format!("¿Cerrar {name}? Lo que no hayas guardado se pierde.")
-}
-
-/// `"Juegos · Proton-CachyOS"`, the line under the game's name.
-pub fn centre_bottle_runner(bottle: &str, runner: &str) -> String {
-    format!("{bottle} · {runner}")
-}
-
-/// `"hoy · 41 h en total"`, the line under today's play time.
-pub fn centre_today_total(total_secs: u64) -> String {
-    format!("hoy · {} en total", duration_short(total_secs))
-}
+// Owned by pirita-run (control-centre words, CANCEL, duration_long): re-exported.
+pub use pirita_run::copy::*;
 
 // Console
 

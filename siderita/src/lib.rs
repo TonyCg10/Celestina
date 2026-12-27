@@ -13,7 +13,6 @@
 
 pub mod activation;
 pub mod app;
-pub mod args;
 pub mod chooser;
 pub mod devicemodel;
 pub mod picker;
@@ -25,6 +24,7 @@ pub use siderita_model::{
     fsformat, icons, localzone, marks, ownicon, pathkey, pendingnav, phones, places, recent,
     search, settings, shell, sorting, suite, trash, usage_session, view_options, volumes,
 };
+pub use siderita_parts::args;
 pub use siderita_parts::{
     dialogs, editor, folder, menus, navigation, ops, phone, pick, quicklook, scan, watch,
 };

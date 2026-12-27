@@ -6,21 +6,20 @@ pub mod vault_page;
 use berilo_core::{import::Browser, permissions::Kind};
 use celestina_app::{
     controls::{card, Label},
-    FieldId, Key, TickCx, ViewCx,
+    FieldId, Key, ScrollState, TickCx, ViewCx,
 };
-use celestina_paint::{Role, Weight};
-use celestina_ui::{view, UiEvent, View};
+use celestina_paint::Role;
+use celestina_ui::{UiEvent, View};
 
 use super::{
     address::{Search, Sources},
-    centred, glyph, text_style,
     window::page_inset,
     Effect, MenuAction, Ui, PROFILE_LINE,
 };
 use crate::{
     copy,
     prefs::{ActionId, DownloadFolder, LiveId, Section, Settings, ShortcutId},
-    prefs_ui::{self, BlockerShown, Event, Extras, Facts, ListData, ListRow, Page},
+    prefs_ui::{self, info_row, BlockerShown, Event, Extras, Facts, ListData, ListRow, Page},
     prompts::{SiteRow, What},
 };
 
@@ -45,6 +44,8 @@ pub struct State {
     pub(crate) email_invalid: bool,
     pub(crate) email_fill: Option<String>,
     pub(crate) packages: PackagesShown,
+    /// The install sheet's body, when it is taller than the sheet.
+    install_scroll: ScrollState,
     data: prefs_ui::DataShown,
     blocker: BlockerShown,
     /// The sites of the profile dark mode is off for.
@@ -68,6 +69,7 @@ impl Default for State {
             email_invalid: false,
             email_fill: None,
             packages: PackagesShown::default(),
+            install_scroll: ScrollState::new(),
             data: prefs_ui::DataShown::default(),
             blocker: BlockerShown::default(),
             dark_sites: Vec::new(),
@@ -85,41 +87,6 @@ fn group(name: &str, label: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
     )];
     children.extend(rows);
     card(Key::named(name), children, cx)
-}
-
-/// A row that shows state and takes no focus: icon, title, line under it, then `end`.
-fn info_row(
-    name: &str,
-    icon: Option<&'static str>,
-    title: &str,
-    sub: Option<&str>,
-    role: Role,
-    end: Vec<View>,
-    cx: &ViewCx<'_>,
-) -> View {
-    let scale = &cx.theme.type_scale;
-    let mut text = view::col(Key::named(&format!("{name}-text")))
-        .grow()
-        .child(view::text(
-            Key::named(&format!("{name}-title")),
-            title,
-            text_style(scale.body, Weight::Regular, role),
-        ));
-    if let Some(sub) = sub {
-        text = text.child(view::text(
-            Key::named(&format!("{name}-sub")),
-            sub,
-            text_style(scale.caption, Weight::Regular, Role::TextLo),
-        ));
-    }
-    let mut row = centred(view::row(Key::named(name)))
-        .padding_xy(8.0, 6.0)
-        .gap(10.0)
-        .height(44.0);
-    if let Some(icon) = icon {
-        row = row.child(glyph(Key::named(&format!("{name}-icon")), icon, 20.0, role));
-    }
-    row.child(text).children(end)
 }
 
 fn permission_list(rows: &[ListRow]) -> ListData {
@@ -264,7 +231,7 @@ pub fn page(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> Option<
     if !ui.settings.open {
         return None;
     }
-    let inset = page_inset(ui);
+    let inset = page_inset(ui, cx.theme);
     let room = (
         (cx.size.0 - ui.sidebar_width() - 2.0 * inset - PROFILE_LINE).max(0.0),
         (cx.size.1 - 2.0 * inset).max(0.0),
@@ -283,7 +250,11 @@ pub fn page(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> Option<
 /// The install sheet, or the page's dialog, drawn over the window by the modal layer.
 pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     if let Some(install) = &ui.settings.packages.install {
-        return Some(packages::install_sheet(install, cx));
+        return Some(packages::install_sheet(
+            install,
+            &ui.settings.install_scroll,
+            cx,
+        ));
     }
     if !ui.settings.open {
         return None;
@@ -460,6 +431,9 @@ impl Ui {
     }
 
     pub fn set_packages(&mut self, shown: PackagesShown) {
+        if shown.install.is_none() {
+            self.settings.install_scroll = ScrollState::new();
+        }
         self.settings.packages = shown;
     }
 
@@ -508,12 +482,20 @@ impl Ui {
 
     /// A vertical wheel turn over `key` on the page.
     pub(crate) fn settings_wheel(&mut self, key: Key, dy: f32) {
-        self.settings.page.wheel(key, dy);
+        if self.settings.packages.install.is_some() {
+            self.settings.install_scroll.wheel(dy);
+        } else {
+            self.settings.page.wheel(key, dy);
+        }
     }
 
     pub(crate) fn follow_settings(&mut self, cx: &mut TickCx<'_>) {
         if self.settings.open {
             self.settings.page.follow(cx);
+            if self.settings.packages.install.is_some() {
+                let scroll = &mut self.settings.install_scroll;
+                scroll.follow(packages::k_install_scroll(), cx);
+            }
         }
     }
 

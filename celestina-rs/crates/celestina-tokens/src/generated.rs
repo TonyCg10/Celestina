@@ -97,8 +97,6 @@ pub struct Scheme {
     pub surface_strong: Rgba,
     /// The pointer lift a ghost control or bar piece shows: white at 10 %, the step the contrast guard enforces.
     pub surface_hover: Rgba,
-    /// The selected wash: white at 10 %; blue means on, never selected.
-    pub surface_selected: Rgba,
     /// A row or cell under the pointer: white at 6.7 %; the ghost-row floor of the composited contrast guard needs more than 5 %.
     pub content_hover: Rgba,
     /// A row or cell under a press: grey, white at 10 %.
@@ -461,12 +459,6 @@ pub const DARK: Scheme = Scheme {
         a: 240.0 / 255.0,
     },
     surface_hover: Rgba {
-        r: 255,
-        g: 255,
-        b: 255,
-        a: 26.0 / 255.0,
-    },
-    surface_selected: Rgba {
         r: 255,
         g: 255,
         b: 255,
@@ -1053,9 +1045,6 @@ pub mod radius {
     /// The window corner the compositor draws; concentricRadius measures inwards from it.
     pub const WINDOW: f32 = 32.0;
 
-    /// The window inset and the gap between a window and its plates.
-    pub const INSET: f32 = 12.0;
-
     /// A row inside a plate or a floating surface.
     pub const ROW: f32 = 12.0;
 
@@ -1185,9 +1174,6 @@ pub mod spacing {
     /// The 3xl step.
     pub const XXXL: f32 = 32.0;
 
-    /// The gap between sibling cards.
-    pub const CARD_GAP: f32 = 12.0;
-
     /// From a card's edge to its rows or tiles.
     pub const CARD_INSET: f32 = 8.0;
 
@@ -1196,6 +1182,183 @@ pub mod spacing {
 
     /// The fixed top bar every application wears.
     pub const TOP_BAR_HEIGHT: f32 = 48.0;
+}
+
+/// What the density setting changes, one table per step (COH-1 §3).
+pub mod density {
+    /// The tight density.
+    pub mod compact {
+        /// The extra-small step.
+        pub const XS: f32 = 2.0;
+
+        /// The small step.
+        pub const SM: f32 = 6.0;
+
+        /// The medium step.
+        pub const MD: f32 = 8.0;
+
+        /// The large step.
+        pub const LG: f32 = 12.0;
+
+        /// The extra-large step.
+        pub const XL: f32 = 16.0;
+
+        /// The 2xl step.
+        pub const XXL: f32 = 18.0;
+
+        /// The 3xl step.
+        pub const XXXL: f32 = 24.0;
+
+        /// A row in a window.
+        pub const WINDOW_ROW: f32 = 32.0;
+
+        /// A row on a floating surface.
+        pub const FLOATING_ROW: f32 = 30.0;
+
+        /// A tall row.
+        pub const LARGE_ROW: f32 = 44.0;
+
+        /// A compact control's height.
+        pub const CONTROL: f32 = 24.0;
+
+        /// A capsule button's height in a window.
+        pub const BUTTON: f32 = 30.0;
+
+        /// A field's height.
+        pub const FIELD: f32 = 30.0;
+
+        /// A window's title band.
+        pub const TITLE_BAND: f32 = 40.0;
+
+        /// A window's edge to its plates, and the gap between plates.
+        pub const WINDOW_MARGIN: f32 = 8.0;
+
+        /// The padding inside a plate.
+        pub const PLATE_PADDING: f32 = 6.0;
+    }
+
+    /// Today's density, equal to [spacing] and [material.layout].
+    pub mod normal {
+        /// The extra-small step.
+        pub const XS: f32 = 4.0;
+
+        /// The small step.
+        pub const SM: f32 = 8.0;
+
+        /// The medium step.
+        pub const MD: f32 = 12.0;
+
+        /// The large step.
+        pub const LG: f32 = 16.0;
+
+        /// The extra-large step.
+        pub const XL: f32 = 20.0;
+
+        /// The 2xl step.
+        pub const XXL: f32 = 24.0;
+
+        /// The 3xl step.
+        pub const XXXL: f32 = 32.0;
+
+        /// A row in a window.
+        pub const WINDOW_ROW: f32 = 40.0;
+
+        /// A row on a floating surface.
+        pub const FLOATING_ROW: f32 = 36.0;
+
+        /// A tall row.
+        pub const LARGE_ROW: f32 = 52.0;
+
+        /// A compact control's height.
+        pub const CONTROL: f32 = 28.0;
+
+        /// A capsule button's height in a window.
+        pub const BUTTON: f32 = 36.0;
+
+        /// A field's height.
+        pub const FIELD: f32 = 34.0;
+
+        /// A window's title band.
+        pub const TITLE_BAND: f32 = 48.0;
+
+        /// A window's edge to its plates, and the gap between plates.
+        pub const WINDOW_MARGIN: f32 = 12.0;
+
+        /// The padding inside a plate.
+        pub const PLATE_PADDING: f32 = 8.0;
+    }
+
+    /// The loose density.
+    pub mod roomy {
+        /// The extra-small step.
+        pub const XS: f32 = 6.0;
+
+        /// The small step.
+        pub const SM: f32 = 12.0;
+
+        /// The medium step.
+        pub const MD: f32 = 16.0;
+
+        /// The large step.
+        pub const LG: f32 = 20.0;
+
+        /// The extra-large step.
+        pub const XL: f32 = 24.0;
+
+        /// The 2xl step.
+        pub const XXL: f32 = 32.0;
+
+        /// The 3xl step.
+        pub const XXXL: f32 = 40.0;
+
+        /// A row in a window.
+        pub const WINDOW_ROW: f32 = 48.0;
+
+        /// A row on a floating surface.
+        pub const FLOATING_ROW: f32 = 44.0;
+
+        /// A tall row.
+        pub const LARGE_ROW: f32 = 60.0;
+
+        /// A compact control's height.
+        pub const CONTROL: f32 = 34.0;
+
+        /// A capsule button's height in a window.
+        pub const BUTTON: f32 = 42.0;
+
+        /// A field's height.
+        pub const FIELD: f32 = 40.0;
+
+        /// A window's title band.
+        pub const TITLE_BAND: f32 = 56.0;
+
+        /// A window's edge to its plates, and the gap between plates.
+        pub const WINDOW_MARGIN: f32 = 16.0;
+
+        /// The padding inside a plate.
+        pub const PLATE_PADDING: f32 = 10.0;
+    }
+}
+
+/// The roundness setting: a factor over the radius ladder (COH-1 §3).
+pub mod roundness {
+    /// The factor of the straight step.
+    pub const STRAIGHT: f32 = 0.3;
+
+    /// The factor of the soft step.
+    pub const SOFT: f32 = 0.65;
+
+    /// The factor of today's shape.
+    pub const CURRENT: f32 = 1.0;
+
+    /// The smallest row radius, whatever the plate's.
+    pub const ROW_FLOOR: f32 = 3.0;
+
+    /// A button's radius before the factor; at factor 1 a button is a full capsule.
+    pub const BUTTON: f32 = 14.0;
+
+    /// A multi-line input area's radius before the factor.
+    pub const INPUT: f32 = 12.0;
 }
 
 /// Motion: durations in ms (DESIGN §6.7), scales and the One UI curves.
@@ -1525,9 +1688,6 @@ pub mod size {
     /// The small control height.
     pub const CONTROL_HEIGHT_SM: f32 = 34.0;
 
-    /// The standard control height.
-    pub const CONTROL_HEIGHT: f32 = 38.0;
-
     /// The large control height.
     pub const CONTROL_HEIGHT_LG: f32 = 42.0;
 
@@ -1558,6 +1718,12 @@ pub mod border {
 
 /// Component anatomy shared by every app.
 pub mod control {
+    /// A compact control's height (a density metric).
+    pub const HEIGHT: f32 = 28.0;
+
+    /// A full-height control: menu rows, notices, dialog buttons.
+    pub const TALL_HEIGHT: f32 = 38.0;
+
     /// A button's horizontal padding.
     pub const BUTTON_PADDING_HORIZONTAL: f32 = 14.0;
 
@@ -1948,26 +2114,14 @@ pub mod material {
         /// The padding inside a plate.
         pub const PLATE_PADDING: f32 = 8.0;
 
-        /// The padding inside a floating surface.
-        pub const FLOATING_PADDING: f32 = 8.0;
-
         /// The inset and the gap between a window's edge and its plates.
         pub const INSET: f32 = 12.0;
 
-        /// A control's height.
-        pub const CONTROL_HEIGHT: f32 = 28.0;
-
         /// A row on a floating surface.
         pub const FLOATING_ROW_HEIGHT: f32 = 36.0;
-
-        /// A row or field in a window.
-        pub const WINDOW_ROW_HEIGHT: f32 = 40.0;
-
-        /// A window's title band.
-        pub const TITLE_BAND_HEIGHT: f32 = 48.0;
     }
 
-    /// The colours the material fixes (accent, focus, danger) and the accent swatches Cuprita offers.
+    /// The colours the material fixes (accent, danger) and the accent swatches Cuprita offers.
     pub mod colors {
         use super::super::Rgba;
 
@@ -1975,14 +2129,6 @@ pub mod material {
         pub const ACCENT: Rgba = Rgba {
             r: 62,
             g: 145,
-            b: 255,
-            a: 1.0,
-        };
-
-        /// The keyboard focus ring.
-        pub const FOCUS: Rgba = Rgba {
-            r: 108,
-            g: 171,
             b: 255,
             a: 1.0,
         };

@@ -9,7 +9,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 use taffy::{JustifyContent, LengthPercentage, LengthPercentageAuto};
 
@@ -49,21 +49,27 @@ fn words(row: &Row<'_>, cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
     let mut column = view::col(indexed("turmalina-row-col", row.part))
         .grow()
-        .child(look::text(
-            indexed("turmalina-row-title", row.part),
-            row.title,
-            row.title_size,
-            Weight::Regular,
-            Role::TextHi,
-        ));
+        .child(
+            look::text(
+                indexed("turmalina-row-title", row.part),
+                row.title,
+                row.title_size,
+                Weight::Regular,
+                Role::TextHi,
+            )
+            .elide(),
+        );
     if !row.detail.is_empty() {
-        column = column.child(look::text(
-            indexed("turmalina-row-detail", row.part),
-            row.detail,
-            scale.row_secondary,
-            Weight::Regular,
-            Role::TextLo,
-        ));
+        column = column.child(
+            look::text(
+                indexed("turmalina-row-detail", row.part),
+                row.detail,
+                scale.row_secondary,
+                Weight::Regular,
+                Role::TextLo,
+            )
+            .wrap(),
+        );
     }
     column.style.min_size.width = LengthPercentageAuto::length(0.0);
     column
@@ -86,14 +92,15 @@ fn own_marks(row: &Row<'_>, cx: &ViewCx<'_>) -> Vec<View> {
     ]
 }
 
-fn frame(row: &Row<'_>, children: Vec<View>) -> View {
+fn frame(row: &Row<'_>, children: Vec<View>, cx: &ViewCx<'_>) -> View {
+    let space = cx.theme.spacing;
     let mut node = look::middle(
         view::row(indexed("turmalina-row", row.part))
-            .padding_xy(spacing::SM, spacing::XS)
-            .gap(spacing::MD)
+            .padding_xy(space.sm, space.xs)
+            .gap(space.md)
             .children(children),
     );
-    node.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
+    node.style.min_size.height = LengthPercentageAuto::length(cx.theme.metrics.window_row);
     if let Some(inset) = row.inset {
         node.style.padding.left = LengthPercentage::length(inset);
     }
@@ -111,7 +118,7 @@ fn children(row: &Row<'_>, end: Vec<View>, cx: &ViewCx<'_>) -> Vec<View> {
 /// A row with a drop-down: its trigger is the part's main key.
 pub fn dropdown(row: &Row<'_>, value: &str, cx: &ViewCx<'_>) -> View {
     let end = vec![select(row.part.key(Node::Main), value, true, cx)];
-    frame(row, children(row, end, cx))
+    frame(row, children(row, end, cx), cx)
 }
 
 /// A row with a slider and its value in the value column.
@@ -135,7 +142,7 @@ pub fn level(
     let mut track =
         view::row(indexed("turmalina-row-slider-box", row.part)).width(look::SLIDER_WIDTH);
     track = track.child(slider(row.part.key(Node::Main), spec, enabled, cx));
-    let node = frame(row, children(row, vec![value, track], cx));
+    let node = frame(row, children(row, vec![value, track], cx), cx);
     if enabled {
         node
     } else {
@@ -165,5 +172,5 @@ pub fn toggle(row: &Row<'_>, on: bool, cx: &ViewCx<'_>) -> View {
 
 /// A row whose end is `end`: swatches, a segmented control, a button.
 pub fn with_end(row: &Row<'_>, end: Vec<View>, cx: &ViewCx<'_>) -> View {
-    frame(row, children(row, end, cx))
+    frame(row, children(row, end, cx), cx)
 }

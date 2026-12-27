@@ -144,8 +144,9 @@ fn the_window_opens_at_1000_by_680_and_never_under_640_by_420() {
     assert_eq!(options.size, (1000, 680));
     assert_eq!(options.min_size, Some((640, 420)));
     assert_eq!(options.app_id, crate::activation::NAME.0);
-    assert_eq!(options.shortcuts.len(), 10);
-    assert_eq!(shortcuts().len(), 10);
+    // Ten sections and Ctrl+F.
+    assert_eq!(options.shortcuts.len(), 11);
+    assert_eq!(shortcuts().len(), 11);
 }
 
 #[test]
@@ -953,4 +954,77 @@ fn every_page_s_undo_notice_has_its_own_id() {
     sorted.sort_unstable();
     sorted.dedup();
     assert_eq!(sorted.len(), ids.len(), "{ids:?}");
+}
+
+/// The faults of `app`'s window, or of its open dialog, at every size the check covers.
+fn faults(app: &Barita, dialog: bool) -> Vec<celestina_app::controls::testing::fit::FitFault> {
+    use celestina_app::controls::testing::fit;
+    let build = |theme: &Theme, size| {
+        let look = SurfaceLook {
+            theme,
+            size,
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        ControlSurface::new().build(&look, &Tree::new(true, theme), Instant::now(), |cx| {
+            if dialog {
+                let content = app.modal(cx).unwrap_or_else(|| unreachable!("a dialog"));
+                fit::dialog(content, size, theme)
+            } else {
+                app.view(cx)
+            }
+        })
+    };
+    fit::check_fit(&build, MINIMUM)
+}
+
+#[test]
+fn every_page_fits() {
+    for section in Section::ALL {
+        let app = on(section, preview());
+        assert_eq!(faults(&app, false), vec![], "{section:?}");
+    }
+    let mut sheet = Barita::new(preview());
+    sheet.open_pkg("it87-dkms-git".to_owned());
+    assert_eq!(faults(&sheet, false), vec![], "review sheet");
+
+    let mut quarantine = Barita::new(preview());
+    quarantine.open_quarantine();
+    let env = preview();
+    let _ = quarantine.antivirus_page().handle(
+        &UiEvent::Click(crate::antivirus::Antivirus::restore_key()),
+        &env,
+    );
+    assert_eq!(faults(&quarantine, true), vec![], "quarantine dialog");
+}
+
+#[test]
+fn ctrl_f_finds_the_search_field_of_the_page_that_shows_one() {
+    assert!(shortcuts().contains(&celestina_app_pieces::search_shortcut(
+        crate::app::SEARCH_SHORTCUT
+    )));
+    let mut app = Barita::new(preview());
+    let shown = |app: &Barita| {
+        let _ = surface_view(WIDE, |cx| app.view(cx));
+        app.search_field()
+    };
+    assert_eq!(shown(&app), None, "Resumen has no search");
+    for section in [
+        Section::Vulnerabilities,
+        Section::Services,
+        Section::Permissions,
+        Section::Blocks,
+    ] {
+        app.select(section);
+        let key = shown(&app);
+        assert!(key.is_some(), "{section:?}");
+        let tree = laid_out(surface_view(WIDE, |cx| app.view(cx)), WIDE);
+        assert!(key.is_some_and(|key| tree.node_by_key(key).is_some()));
+    }
+    // The detail of an application with many destinations has one.
+    app.open_app("flatpak:one.ablaze.floorp".to_owned());
+    let found = shown(&app);
+    assert_eq!(found, Some(crate::connections::detail_search_key()));
+    app.select(Section::Sensors);
+    assert_eq!(shown(&app), None);
 }

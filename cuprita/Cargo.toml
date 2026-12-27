@@ -43,6 +43,9 @@ path = "src/main.rs"
 # The window host of the suite's Rust applications: the `App` contract, the
 # controls, menu, modal and notice.
 celestina-app = { path = "../celestina/crates/celestina-app" }
+# The suite's shared pieces: the list row, the states, the hint, the dialogs
+# and the page frame.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 # `GridLayout`, the wallpaper grid's cell arithmetic.
 celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # Cuprita's domain: the network, Bluetooth and audio traits and their fakes.
@@ -69,7 +72,7 @@ celestina-ui = { path = "../celestina/crates/celestina-ui" }
 celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
 # The Wi-Fi password travels to the worker in a buffer that is zeroed when it

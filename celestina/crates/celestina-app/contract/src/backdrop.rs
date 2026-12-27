@@ -32,7 +32,7 @@ impl Backdrop {
     /// The backdrop of a window of logical `size`: the rim follows
     /// `blur_available`, nothing else does.
     pub fn of(theme: &Theme, blur_available: bool, size: (f32, f32)) -> Backdrop {
-        let round = theme.material.radius_window;
+        let round = theme.metrics.radius.window;
         Backdrop::over(
             Rect::whole(size),
             blur_available,

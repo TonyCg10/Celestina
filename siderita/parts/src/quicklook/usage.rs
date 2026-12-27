@@ -382,7 +382,7 @@ impl Usage {
         let count = self.shown.row_ids.len();
         let rows = Rows::Uniform {
             count,
-            height: spacing::ROW_HEIGHT,
+            height: spacing::ROW_HEIGHT, // style: allow keyboard paging, no theme here
         };
         match self.list.key(key, mods, rows, viewport) {
             ListOutcome::Moved => {
@@ -448,7 +448,9 @@ impl Usage {
         let part = |n: u64| Key::indexed("sid-usage", n);
         let projection = &self.shown;
         let failed = matches!(self.mode, Mode::Failed(_));
-        let mut column = view::col(part(0)).size(size.0, size.1).gap(spacing::SM);
+        let mut column = view::col(part(0))
+            .size(size.0, size.1)
+            .gap(cx.theme.spacing.sm);
         if !failed && !projection.crumbs.is_empty() {
             column = column.child(self.crumbs(projection, cx));
         }
@@ -469,17 +471,19 @@ impl Usage {
             let crumbs = if projection.crumbs.is_empty() {
                 0.0
             } else {
-                CRUMBS_HEIGHT + spacing::SM
+                CRUMBS_HEIGHT + cx.theme.spacing.sm
             };
             let body_h =
-                (size.1 - crumbs - TOTALS_HEIGHT - FOOTER_HEIGHT - 2.0 * spacing::SM).max(0.0);
-            let room = (size.0 - spacing::SM).max(0.0);
+                (size.1 - crumbs - TOTALS_HEIGHT - FOOTER_HEIGHT - 2.0 * cx.theme.spacing.sm)
+                    .max(0.0);
+            let room = (size.0 - cx.theme.spacing.sm).max(0.0);
             let (left, right) = (room * LIST_SHARE, room * (1.0 - LIST_SHARE));
             let empty = match self.mode {
                 Mode::Scanning { .. } => copy::USAGE_CALCULATING,
                 _ => copy::USAGE_EMPTY,
             };
-            self.viewport.set((body_h - 2.0 * spacing::SM).max(0.0));
+            self.viewport
+                .set((body_h - 2.0 * cx.theme.spacing.sm).max(0.0));
             let rows = rows_of(projection);
             let tiles = tiles_of(projection, &rows);
             let list = usage_list(list_key(), &self.list, &rows, (left, body_h), empty, cx);
@@ -493,7 +497,7 @@ impl Usage {
             column = column.child(
                 view::row(part(4))
                     .size(size.0, body_h)
-                    .gap(spacing::SM)
+                    .gap(cx.theme.spacing.sm)
                     .children([list, map]),
             );
             column = column.child(self.footer(size.0, cx));
@@ -504,7 +508,7 @@ impl Usage {
     fn crumbs(&self, projection: &Projection, cx: &ViewCx<'_>) -> View {
         let last = projection.crumbs.len().saturating_sub(1);
         let mut row = view::row(Key::named("sid-usage-crumbs"))
-            .gap(spacing::XS)
+            .gap(cx.theme.spacing.xs)
             .height(CRUMBS_HEIGHT);
         row.style.align_items = AlignItems::CENTER;
         for (depth, name) in projection.crumbs.iter().enumerate() {
@@ -532,7 +536,7 @@ impl Usage {
         let mut row = view::row(Key::named("sid-usage-footer"))
             .width(width)
             .height(FOOTER_HEIGHT)
-            .gap(spacing::SM);
+            .gap(cx.theme.spacing.sm);
         row.style.align_items = AlignItems::CENTER;
         let note = if self.hematita_failed {
             copy::USAGE_HEMATITA_FAILED

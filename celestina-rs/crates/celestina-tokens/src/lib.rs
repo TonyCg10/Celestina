@@ -6,8 +6,12 @@
 #![forbid(unsafe_code)]
 
 pub mod generated;
+mod lock_look;
+mod metrics;
 pub mod tint;
 pub use generated::*;
+pub use lock_look::{LockLook, LOOK_LIMIT, LOOK_VARIABLE, TEXT_STEPS, WEIGHT_RANGE};
+pub use metrics::{Density, Metrics, Radii, Roundness, SpacingScale};
 
 #[cfg(test)]
 mod tests {

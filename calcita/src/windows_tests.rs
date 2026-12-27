@@ -462,9 +462,7 @@ fn closing_with_changes_asks() {
     }
     bench.desk.window = Some(id);
     assert!(!bench.app.react_close_requested(id, &mut bench.desk));
-    let view = bench.view(id);
-    assert!(find(&view, edit::question_key()));
-    assert!(words(&view).iter().any(|w| w == copy::UNSAVED_TITLE));
+    assert!(bench.modal(id).is_some());
     assert!(bench.desk.closed.is_empty());
     // Discarding closes the window.
     bench.event(id, UiEvent::Click(edit::discard_key()));
@@ -474,6 +472,43 @@ fn closing_with_changes_asks() {
     let calm = bench.open(&path);
     bench.ready(calm);
     assert!(bench.app.react_close_requested(calm, &mut bench.desk));
+}
+
+#[test]
+fn the_unsaved_dialog_is_modal() {
+    let scratch = scratch("modal");
+    let path = scratch.copy("three-pages.pdf", "informe.pdf");
+    let mut bench = Bench::new(&dir(&scratch, "spare.pdf"));
+    let id = bench.open(&path);
+    bench.ready(id);
+    let Some(doc) = bench
+        .app
+        .windows_mut()
+        .get_mut(id)
+        .and_then(|w| w.doc_mut())
+    else {
+        unreachable!("the document");
+    };
+    doc.edit.asking = Some(edit::Leave::Close);
+    let Some(dialog) = bench.modal(id) else {
+        unreachable!("the dialog is up");
+    };
+    assert!(find(&dialog, edit::question_key()));
+    assert!(find(&dialog, edit::keep_key()));
+    assert_eq!(bench.app.modal_focus(), Some(edit::keep_key()));
+    let body = celestina_app_pieces::copy::unsaved_body("informe.pdf");
+    assert!(words(&dialog).contains(&body), "{:?}", words(&dialog));
+    // The page under the dialog holds no second copy of it.
+    assert!(!find(&bench.view(id), edit::question_key()));
+    // Escape takes the question back and keeps the edits.
+    bench.desk.window = Some(id);
+    bench
+        .app
+        .windows_mut()
+        .dismissed(id, &mut recents_store(), &mut bench.desk);
+    assert!(bench.modal(id).is_none());
+    assert!(bench.desk.closed.is_empty());
+    assert_eq!(bench.app.modal_focus(), None);
 }
 
 #[test]

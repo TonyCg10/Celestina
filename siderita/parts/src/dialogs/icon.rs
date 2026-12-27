@@ -5,10 +5,9 @@ use std::path::PathBuf;
 
 use celestina_app::{controls::ButtonKind, Key, ViewCx};
 use celestina_paint::Role;
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, View};
 
-use super::{buttons, column, confirm_button, confirm_key, heading, second_key, Answer, Confirmed};
+use super::{confirm_button, confirm_key, framed, second_key, Answer, Confirmed};
 use crate::copy;
 use celestina_app::controls::button;
 
@@ -155,26 +154,22 @@ impl IconDialog {
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         let lines = self.options().len().div_ceil(COLUMNS);
         let grid = view::col(Key::named("sid-icon-grid"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children((0..lines).map(|r| {
                 let last = ((r + 1) * COLUMNS).min(self.options().len());
                 view::row(Key::indexed("sid-icon-line", r as u64))
-                    .gap(spacing::SM)
+                    .gap(cx.theme.spacing.sm)
                     .children((r * COLUMNS..last).map(|i| self.cell(i, cx)))
             }));
-        column(
+        framed(
             "sid-icon",
+            copy::ICON_TITLE,
+            vec![grid],
             vec![
-                heading(cx, "sid-icon-title", copy::ICON_TITLE),
-                grid,
-                buttons(
-                    "sid-icon-buttons",
-                    vec![
-                        button(second_key(), copy::ICON_RESET, ButtonKind::Cancel, true, cx),
-                        confirm_button(cx, copy::DIALOG_CLOSE, ButtonKind::Main, true),
-                    ],
-                ),
+                button(second_key(), copy::ICON_RESET, ButtonKind::Cancel, true, cx),
+                confirm_button(cx, copy::DIALOG_CLOSE, ButtonKind::Main, true),
             ],
+            cx,
         )
     }
 }

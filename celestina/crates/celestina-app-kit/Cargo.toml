@@ -41,7 +41,7 @@ celestina-wayland = { path = "../celestina-wayland" }
 celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 # The layout styles of the top bar and the side list; the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # The typed error of the argument helpers, as in the toolkit crates.
 thiserror = "2"
 # The video context logs a texture the painter refuses, through the

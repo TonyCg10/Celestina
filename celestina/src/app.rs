@@ -70,7 +70,7 @@ use crate::{
         KeyringState,
     },
     launcher::{self, usage::Usage, Launcher, LauncherAction, Switch},
-    lock::{LockHandle, LockMessage},
+    lock::{look::LookStore, LockHandle, LockMessage},
     media::control::{route, MediaControl, Routed, Snapshot as MediaSnapshot},
     message::Message,
     nm_secrets::{
@@ -961,6 +961,8 @@ pub struct App {
     unresponsive: crate::unresponsive::UnresponsiveNotices,
     /// The session lock's side of the shell, set once the loop runs.
     lock: Rc<OnceCell<LockHandle>>,
+    /// The look the lock worker starts the next lock with.
+    lock_look: LookStore,
     /// The glance workers (system monitor, weather), set once the loop runs.
     glance: Rc<OnceCell<GlanceHandle>>,
     /// The place search worker, set once the loop runs.
@@ -1119,6 +1121,7 @@ impl App {
             nm_secrets: NmSecretDuty::new(Rc::new(OnceCell::new())),
             unresponsive: crate::unresponsive::UnresponsiveNotices::new(Rc::new(OnceCell::new())),
             lock: Rc::new(OnceCell::new()),
+            lock_look: LookStore::default(),
             glance: Rc::new(OnceCell::new()),
             places: Rc::new(OnceCell::new()),
             sysmon: None,
@@ -1418,10 +1421,13 @@ impl App {
         self
     }
 
-    /// Takes the slot the session lock's handle is put in once the loop runs.
+    /// Takes the slot the session lock's handle is put in once the loop runs,
+    /// and the store its worker reads the look from, filled from now on.
     #[must_use]
-    pub fn with_lock(mut self, lock: Rc<OnceCell<LockHandle>>) -> App {
+    pub fn with_lock(mut self, lock: Rc<OnceCell<LockHandle>>, look: LookStore) -> App {
+        look.set(&self.appearance, &self.material);
         self.lock = lock;
+        self.lock_look = look;
         self
     }
 
@@ -2344,8 +2350,10 @@ impl App {
     }
 
     fn theme(&self) -> Theme {
-        Theme::with_material(&celestina_app::material_style(&self.material))
-            .scaled(self.appearance.text_scale.factor())
+        celestina_app::theme_of(&Look {
+            appearance: self.appearance,
+            material: self.material.clone(),
+        })
     }
 
     /// The notification state changed: every Island draws it again. The
@@ -6245,6 +6253,7 @@ impl Shell for App {
                 }
                 self.appearance = appearance;
                 self.material = material;
+                self.lock_look.set(&self.appearance, &self.material);
                 let theme = self.theme();
                 let reduced = self.appearance.reduced_motion;
                 if let Some(polkit) = self.polkit.state_mut() {

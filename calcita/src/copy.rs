@@ -81,7 +81,7 @@ pub const UNDO: &str = "Deshacer";
 pub const KEY_UNDO: &str = "Ctrl+Z";
 pub const REDO: &str = "Rehacer";
 pub const KEY_REDO: &str = "Ctrl+Shift+Z";
-pub const DELETE: &str = "Eliminar";
+pub const DELETE: &str = "Borrar";
 pub const KEY_DELETE: &str = "Supr";
 pub const SAVE: &str = "Guardar";
 pub const SAVE_BOTH: &str = "Guardar ambas";
@@ -89,11 +89,6 @@ pub const SAVE_EDITED_ONLY: &str = "Guardar solo la editada";
 pub const DONE: &str = "Listo";
 /// The text box's editor card.
 pub const TEXT_BOX: &str = "Texto del cuadro";
-
-/// The question before leaving edits unsaved.
-pub const UNSAVED_TITLE: &str = "Cambios sin guardar";
-pub const UNSAVED_LEAD: &str = "Este documento tiene cambios sin guardar.";
-pub const DISCARD: &str = "Descartar";
 
 /// What saving says.
 pub const NOTHING_TO_SAVE: &str = "No hay cambios que guardar.";

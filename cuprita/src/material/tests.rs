@@ -25,9 +25,8 @@ use celestina_settings::{
 use celestina_ui::{Key, Tree, UiEvent};
 
 use super::{
-    blur_key, danger_key, keep_concentric, knee_key, link_key, nearest_blur_step,
-    percent_of_default, reset_all_key, reset_key, scaled, set_rim, swatch_key, swatches,
-    target_key, weight_key,
+    blur_key, danger_key, knee_key, nearest_blur_step, percent_of_default, reset_all_key,
+    reset_key, scaled, set_rim, swatch_key, swatches, target_key, weight_key,
     worker::{serve, Backing, Command, Engine, Memory},
     Failure, Group, Knob, Link, Msg, Page, Target, BLUR_STEPS,
 };
@@ -185,10 +184,8 @@ fn a_value_past_its_range_is_clamped() {
     assert!(close(m.contrast.knee_ceiling, range::KNEE_CEILING.max));
     Knob::PlateBrightness.set(&mut m, 0.9, Target::Windows);
     assert!(close(m.plates.brightness, range::PLATE_BRIGHTNESS.max));
-    Knob::WindowRadius.set(&mut m, 1000.0, Target::Windows);
-    assert!(close(m.shapes.window_radius, range::RADIUS.max));
-    Knob::Selected.set(&mut m, -5.0, Target::Windows);
-    assert!(close(m.colors.selected_strength, 0.0));
+    Knob::Hover.set(&mut m, -5.0, Target::Windows);
+    assert!(close(m.colors.hover_strength, 0.0));
     // The page's own state clamps what a slider can send too.
     let mut bench = Bench::new();
     bench.slide(Knob::KneeCeiling, u8::MAX);
@@ -245,70 +242,6 @@ fn plate_blur_is_a_percent_of_the_default_offset() {
     assert_eq!(scaled(&[2.0, 4.0], 50.0), vec![1.0, 2.0]);
 }
 
-#[test]
-fn the_defaults_are_concentric() {
-    let m = Material::default();
-    assert!(close(
-        m.plates.radius,
-        m.shapes.window_radius - m.shapes.inset
-    ));
-    assert!(close(
-        m.shapes.row_radius,
-        m.plates.radius - m.shapes.plate_padding
-    ));
-    let mut same = m.clone();
-    keep_concentric(&mut same, Knob::WindowRadius);
-    assert_eq!(same, m);
-}
-
-#[test]
-fn the_window_radius_moves_the_plate_and_the_row_while_linked() {
-    let mut bench = Bench::new();
-    assert!(bench.page.is_linked());
-    bench.slide(Knob::WindowRadius, 40);
-    let m = bench.shown();
-    assert!(close(m.shapes.window_radius, 40.0));
-    assert!(close(m.plates.radius, 40.0 - m.shapes.inset));
-    assert!(close(
-        m.shapes.row_radius,
-        m.plates.radius - m.shapes.plate_padding
-    ));
-    // The plate radius moves the row's.
-    bench.slide(Knob::PlateRadius, 16);
-    let m = bench.shown();
-    assert!(close(m.shapes.row_radius, 16.0 - m.shapes.plate_padding));
-    // The row's own slider moves nothing else.
-    let plate = m.plates.radius;
-    bench.slide(Knob::RowRadius, 3);
-    assert!(close(bench.shown().plates.radius, plate));
-    assert!(close(bench.shown().shapes.row_radius, 3.0));
-}
-
-#[test]
-fn unlinked_radii_move_alone() {
-    let mut bench = Bench::new();
-    bench.click(link_key());
-    assert!(!bench.page.is_linked());
-    let before = bench.shown();
-    bench.slide(Knob::WindowRadius, 20);
-    let after = bench.shown();
-    assert!(close(after.shapes.window_radius, 20.0));
-    assert_eq!(after.plates.radius, before.plates.radius);
-    assert_eq!(after.shapes.row_radius, before.shapes.row_radius);
-    bench.click(link_key());
-    assert!(bench.page.is_linked());
-}
-
-#[test]
-fn a_radius_never_goes_below_zero() {
-    let mut m = Material::default();
-    m.shapes.window_radius = 4.0;
-    m.shapes.inset = 20.0;
-    keep_concentric(&mut m, Knob::Inset);
-    assert!(close(m.plates.radius, range::RADIUS.min));
-    assert!(close(m.shapes.row_radius, range::RADIUS.min));
-}
-
 /// One value of each group moved off its default.
 fn disturbed(bench: &mut Bench) {
     bench.slide(Knob::Saturation, 3);
@@ -316,8 +249,6 @@ fn disturbed(bench: &mut Bench) {
     bench.click(knee_key());
     bench.slide(Knob::PlateSaturation, 3);
     bench.click(segment_key(&weight_key(), 2));
-    bench.click(link_key());
-    bench.slide(Knob::Inset, 20);
     bench.click(swatch_key(3));
 }
 
@@ -336,7 +267,6 @@ fn each_cards_reset_restores_only_its_group() {
             Group::Contrast => format!("{:?}", m.contrast),
             Group::Plates => format!("{:?}", m.plates),
             Group::Text => format!("{:?}", m.text),
-            Group::Shapes => format!("{:?}", m.shapes),
             Group::Colors => format!("{:?}", m.colors),
         };
         assert_eq!(pick(&after), pick(&defaults), "{group:?}");
@@ -490,7 +420,6 @@ fn the_page_lays_out_every_card_and_control() {
     for key in [
         knee_key(),
         danger_key(),
-        link_key(),
         reset_all_key(),
         weight_key(),
         blur_key(),
@@ -517,8 +446,8 @@ fn the_page_has_no_unlabelled_icon_control() {
     let view = surface.build(&look, &tree, Instant::now(), |cx| bench.page.view(cx));
     let labels = celestina_app::controls::icon_labels(&view);
     assert!(labels.unlabelled.is_empty(), "{:?}", labels.unlabelled);
-    // Seven resets and the radii link.
-    assert_eq!(labels.labelled, 8);
+    // Six resets.
+    assert_eq!(labels.labelled, 6);
 }
 
 #[test]
@@ -675,4 +604,19 @@ fn reset_all_touches_both_targets() {
     assert_ne!(bench.shown().glass, Material::default().glass);
     bench.click(reset_all_key());
     assert_eq!(bench.shown(), Material::default());
+}
+
+#[test]
+fn the_shapes_card_is_gone() {
+    assert_eq!(
+        Group::ALL,
+        [
+            Group::Glass,
+            Group::Refraction,
+            Group::Contrast,
+            Group::Plates,
+            Group::Text,
+            Group::Colors,
+        ]
+    );
 }

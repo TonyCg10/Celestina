@@ -1640,7 +1640,7 @@ fn a_ready_cover_draws_its_picture_and_any_other_state_the_placeholder() {
             super::ui::cover(
                 celestina_ui::Key::named("c"),
                 (149.0, 224.0),
-                super::ui::COVER_CORNER,
+                Theme::dark().metrics.radius.md,
                 picture,
             )
         })
@@ -2355,19 +2355,12 @@ fn cover_without_art_shows_only_the_glyph() -> Result<(), String> {
 }
 
 #[test]
-fn tile_name_elides() -> Result<(), String> {
+fn tile_name_is_cut_to_the_tile() {
     let long = "A game name far too long to fit under its tile";
-    let grid = one_tile_grid(long);
-    let name = node(&grid, celestina_ui::Key::indexed("pirita-tile-name", 0))
-        .ok_or("no tile name in the grid")?;
-    let shown = all_texts(name);
-    assert_eq!(shown.len(), 1);
-    assert!(shown[0].ends_with('\u{2026}'), "{shown:?}");
-    assert!(shown[0].chars().count() < long.chars().count());
-    let short = one_tile_grid("Uno");
-    let found = all_texts(&short);
-    assert!(found.contains(&"Uno".to_owned()), "{found:?}");
-    Ok(())
+    let tree = celestina_app::controls::testing::laid_out(one_tile_grid(long), (900.0, 700.0));
+    let name = rect_of(&tree, celestina_ui::Key::indexed("pirita-tile-name", 0));
+    let tile = rect_of(&tree, library::tile_key(0));
+    assert!(name.w <= tile.w + 0.5, "{name:?} {tile:?}");
 }
 
 fn bottle_page_view(tools_ready: bool, installing: bool) -> View {
@@ -2481,10 +2474,11 @@ fn bar_title_uses_the_shared_title() -> Result<(), String> {
         std::ffi::OsString::new(),
     );
     let view = surface_view((1200.0, 800.0), |cx| window.view(cx));
-    let bar = node(&view, celestina_ui::Key::named("pirita-bar")).ok_or("bar")?;
+    let bar = node(&view, celestina_ui::Key::named("pirita/band")).ok_or("band")?;
     // The shared heading holds the section's name, keyed by its words.
     let heading = node(bar, celestina_ui::Key::named("pirita-heading")).ok_or("shared heading")?;
-    assert_eq!(all_texts(heading), vec![copy::LIBRARY.to_owned()]);
+    let first = all_texts(heading).first().cloned();
+    assert_eq!(first.as_deref(), Some(copy::LIBRARY));
     assert!(!has_node(bar, celestina_ui::Key::named("pirita-bar-title")));
     Ok(())
 }
@@ -2506,7 +2500,7 @@ fn fit_window(page: Page, library: Library) -> super::Pirita {
 fn fit_tree(window: &super::Pirita, size: (f32, f32), radius: f32) -> Tree {
     use celestina_app::App;
     let mut theme = Theme::dark();
-    theme.material.radius_window = radius;
+    theme.metrics.radius.window = radius;
     let seed = Tree::new(true, &theme);
     let look = SurfaceLook {
         theme: &theme,
@@ -2554,7 +2548,7 @@ fn page_is_not_wider_than_the_window() {
         let tree = fit_tree(&window, size, radius);
         let page_end = end(&tree, name);
         assert!(
-            page_end <= size.0 - 16.0 + 0.5,
+            page_end <= size.0 - Theme::dark().metrics.window_margin + 0.5,
             "{page:?}: the page ends at {page_end}"
         );
     }
@@ -2599,7 +2593,7 @@ fn fit_dialog_view(window: &super::Pirita, theme: &Theme, size: (f32, f32)) -> V
     let look = SurfaceLook {
         theme,
         size,
-        text_scale: 1.0,
+        text_scale: scale_of(theme),
         reduced_motion: true,
     };
     let content = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
@@ -2636,7 +2630,7 @@ fn filter_stays_reachable_below_800() {
 
 #[test]
 fn every_page_fits() {
-    use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
+    use celestina_app::controls::testing::fit::{check_fit, FIT_SIZES};
     let slug = BottleSlug::from_name("Juegos");
     // A page of cards or a grid starts on the title's line; the key is its first column.
     let pages: [(&str, Page, Option<celestina_ui::Key>); 7] = [
@@ -2665,32 +2659,13 @@ fn every_page_fits() {
     ];
     for (name, page, start) in &pages {
         let window = fit_page_window(page.clone());
-        for size in FIT_SIZES {
-            for radius in FIT_RADII {
-                let build = |theme: &Theme, size| {
-                    use celestina_app::App;
-                    let tree = Tree::new(true, theme);
-                    let look = SurfaceLook {
-                        theme,
-                        size,
-                        text_scale: 1.0,
-                        reduced_motion: true,
-                    };
-                    ControlSurface::new().build(&look, &tree, Instant::now(), |cx| window.view(cx))
-                };
-                assert_eq!(
-                    check_fit(&build, size, radius),
-                    vec![],
-                    "{name} {size:?} r{radius}"
-                );
-                if let Some(key) = start {
-                    let tree = fit_tree(&window, size, radius);
-                    assert_eq!(
-                        starts_at_title(&tree, *key, size.0),
-                        None,
-                        "{name} {size:?}"
-                    );
-                }
+        let build = |theme: &Theme, size| fit_view(&window, theme, size);
+        assert_eq!(check_fit(&build, min_size()), vec![], "{name}");
+        if let Some(key) = start {
+            for size in FIT_SIZES {
+                let tree = fit_tree(&window, size, 32.0);
+                let off = starts_at_title(&tree, *key, size.0);
+                assert_eq!(off, None, "{name} {size:?}");
             }
         }
     }
@@ -2698,36 +2673,61 @@ fn every_page_fits() {
 
 #[test]
 fn every_page_fits_console() {
-    use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
+    use celestina_app::controls::testing::fit::check_fit;
     let mut window = fit_page_window(Page::Library);
-    window.library = fit_library();
     window.console = Some(crate::console::Console::new(Default::default()));
-    for size in FIT_SIZES {
-        for radius in FIT_RADII {
-            let build = |theme: &Theme, size| {
-                use celestina_app::App;
-                let tree = Tree::new(true, theme);
-                let look = SurfaceLook {
-                    theme,
-                    size,
-                    text_scale: 1.0,
-                    reduced_motion: true,
-                };
-                ControlSurface::new().build(&look, &tree, Instant::now(), |cx| window.view(cx))
-            };
-            assert_eq!(
-                check_fit(&build, size, radius),
-                vec![],
-                "console {size:?} r{radius}"
-            );
-        }
+    let build = |theme: &Theme, size| fit_view(&window, theme, size);
+    assert_eq!(check_fit(&build, min_size()), vec![]);
+}
+
+fn min_size() -> (f32, f32) {
+    let min = super::window_options(None, false)
+        .min_size
+        .unwrap_or_default();
+    (min.0 as f32, min.1 as f32)
+}
+
+/// The text size a fit check's theme was scaled to.
+fn scale_of(theme: &Theme) -> f32 {
+    theme.type_scale.body / Theme::dark().type_scale.body
+}
+
+fn fit_view(window: &super::Pirita, theme: &Theme, size: (f32, f32)) -> View {
+    use celestina_app::App;
+    let tree = Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: scale_of(theme),
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, Instant::now(), |cx| window.view(cx))
+}
+
+#[test]
+fn deleting_a_runner_asks_first() {
+    use super::runners::{delete_key, Doomed, DELETE_PREFIX};
+    use celestina_app_pieces::{cancel_key, confirm_key};
+    let mut window = fit_page_window(Page::Runners);
+    assert!(window.catalogue_pressed(delete_key(0)));
+    let asked = window.catalog.doomed.clone();
+    assert!(matches!(asked, Some(Doomed::Runner(_))), "{asked:?}");
+    let view = fit_dialog_view(&window, &Theme::dark(), (1280.0, 800.0));
+    let found = all_texts(&view);
+    assert!(
+        found.contains(&copy::delete_question("proton-cachyos")),
+        "{found:?}"
+    );
+    for key in [cancel_key(DELETE_PREFIX), confirm_key(DELETE_PREFIX)] {
+        assert!(node_of(&view, key).is_some(), "{key:?}");
     }
 }
 
 #[test]
 fn every_page_fits_dialogs() {
     use super::folders::{Dialog, Target};
-    use celestina_app::controls::testing::fit::{check_fit, FIT_RADII, FIT_SIZES};
+    use super::runners::Doomed;
+    use celestina_app::controls::testing::fit::check_fit;
     let mut deps = fit_page_window(Page::Library);
     let mut modal = DepsModal::new(PathBuf::from("/b/juegos"));
     modal.toggle("vcrun2022");
@@ -2736,6 +2736,8 @@ fn every_page_fits_dialogs() {
     origin_runners.catalog.origin = Some(super::origin::Modal::new(true));
     let mut origin_components = fit_page_window(Page::Components);
     origin_components.catalog.origin = Some(super::origin::Modal::new(false));
+    let mut doomed = fit_page_window(Page::Runners);
+    doomed.catalog.doomed = doomed.runners.first().cloned().map(Doomed::Runner);
     let mut folders = fit_page_window(Page::Library);
     folders.folders = Some(Dialog::new(
         Target::Program(id("p1")),
@@ -2775,6 +2777,7 @@ fn every_page_fits_dialogs() {
         ("origin-runners".to_owned(), &origin_runners),
         ("origin-components".to_owned(), &origin_components),
         ("folders".to_owned(), &folders),
+        ("delete".to_owned(), &doomed),
         ("args".to_owned(), &args),
         ("choose".to_owned(), &choose),
         ("installing".to_owned(), &installing),
@@ -2782,16 +2785,8 @@ fn every_page_fits_dialogs() {
     ];
     all.extend(cover_states.iter().map(|(n, w)| (format!("cover-{n}"), w)));
     for (name, window) in all {
-        for size in FIT_SIZES {
-            for radius in FIT_RADII {
-                let build = |theme: &Theme, size| fit_dialog_view(window, theme, size);
-                assert_eq!(
-                    check_fit(&build, size, radius),
-                    vec![],
-                    "{name} {size:?} r{radius}"
-                );
-            }
-        }
+        let build = |theme: &Theme, size| fit_dialog_view(window, theme, size);
+        assert_eq!(check_fit(&build, min_size()), vec![], "{name}");
     }
 }
 
@@ -2869,7 +2864,9 @@ fn grid_fills_the_row() {
     let window = fit_window(Page::Library, library);
     let size = (1600.0, 900.0);
     let tree = fit_tree(&window, size, 32.0);
-    let content = size.0 - celestina_app::page::content_start(size.0) - 16.0;
+    let theme = Theme::dark();
+    let margin = theme.metrics.window_margin;
+    let content = size.0 - celestina_app::page::content_start(&theme, size.0) - margin;
     let layout = celestina_app_kit::grid::GridLayout {
         min_cell: 160.0,
         max_cell: 220.0,
@@ -2892,7 +2889,7 @@ fn grid_fills_the_row() {
     }
     // The cells are whole pixels (`GridLayout::cell_size` floors): the row
     // falls short by less than one pixel per column.
-    let shortfall = size.0 - 16.0 - end;
+    let shortfall = size.0 - margin - end;
     let columns = layout.columns(content) as f32;
     assert!(
         (0.0..columns).contains(&(shortfall + 0.5)),
@@ -3150,7 +3147,7 @@ fn cover_arrives_without_moving_the_name() {
         super::ui::cover(
             celestina_ui::Key::named("c"),
             (149.0, 224.0),
-            super::ui::COVER_CORNER,
+            Theme::dark().metrics.radius.md,
             handle((149, 224)).map(Art::Cover),
         )
     });
@@ -3333,4 +3330,45 @@ fn each_thumbnail_has_a_name_and_says_when_it_is_picked() {
         label(&window, 1),
         Some(copy::cover_thumb_label(2, 9, false))
     );
+}
+
+#[test]
+fn the_console_follows_the_text_size() {
+    let mut window = fit_page_window(Page::Library);
+    window.console = Some(crate::console::Console::new(Default::default()));
+    let title = |scale: f64| {
+        let theme = Theme::dark().scaled(scale);
+        let view = fit_view(&window, &theme, (1920.0, 1080.0));
+        let node = node_of(&view, celestina_ui::Key::named("console-title"));
+        match node.map(|node| &node.kind) {
+            Some(celestina_ui::ViewKind::Text { style, .. }) => style.size,
+            _ => 0.0,
+        }
+    };
+    let plain = title(1.0);
+    assert!(plain > 0.0);
+    assert!(
+        (title(1.3) - plain * 1.3).abs() < 1.0,
+        "{} {plain}",
+        title(1.3)
+    );
+}
+
+#[test]
+fn a_hidden_search_stops_filtering() {
+    let mut window = super::Pirita::new(
+        None,
+        std::sync::Arc::new(super::state::NoActivity),
+        std::ffi::OsString::new(),
+    );
+    window.search_open = true;
+    window.query = "halo".to_owned();
+    assert!(window.hide_search());
+    assert!(window.query.is_empty());
+    assert!(!window.search_open);
+    // A word typed in the field the wide bar always shows goes too.
+    window.query = "halo".to_owned();
+    assert!(window.hide_search());
+    assert!(window.query.is_empty());
+    assert!(!window.hide_search());
 }

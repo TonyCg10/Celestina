@@ -25,8 +25,8 @@ spelling of `onAccent`); the semantic pairing remains mandatory.
 ## 1. Direction
 
 Celestina uses a clear liquid base, one restrained interactive accent that
-means "on", generously rounded plates and comfortable type under large page
-headers. Surfaces are liquid, with plates for the content of a window (§5.2).
+means "on" or "selected", generously rounded plates and comfortable type under
+large page headers. Surfaces are liquid, with plates for the content of a window (§5.2).
 The rim and the refraction are light; the language has no grain and no colour
 tint on the liquid or the plates.
 
@@ -189,24 +189,53 @@ and its own accepted checkpoint.
 
 ## 5. Visual system
 
-### 5.1 Shape
+### 5.1 Shape, density and roundness
 
-`radiusLg 20` · `radiusMd 12` · `radiusSm 8` · `radiusButton 10` ·
-`radiusInput 12` (multi-line input areas; a single-line search field is a
-pill) · `radiusXs 3` · `radiusPill 9999`. Radius scales
-down with element size. Nested corners are concentric: an outer radius equals
-the inner radius plus the inset between them, so a `radiusLg` card holding
-`radiusMd` rows insets them `spaceCardInset` (12 + 8 = 20) and a `radiusMd`
-tile holding a `radiusSm` thumbnail insets it `spaceXs` (8 + 4 = 12). Text or
-a glyph that touches a corner sits at least `cornerInset(radius)` from it,
+A person picks a density (`Compact`, `Normal`, `Roomy`) and a roundness
+(`Straight`, `Soft`, `Current`). Every app, the shell and the lock read them;
+`Normal` with `Current` is the default. A view takes these metrics from its
+theme (`theme.spacing`, `theme.metrics`), never from the fixed constants.
+Icons, fixed widths, hairlines and switches do not change with density, and
+bar and island capsule geometry never changes (compositor struts). The
+text scale (§5.4) is a separate setting. `scripts/check-style-literals.py`
+refuses literal metrics and colours in the views of UI crates.
+
+| Metric (logical px) | Compact | Normal | Roomy |
+|---|---|---|---|
+| spacing `xs sm md lg xl xxl xxxl` | 2 6 8 12 16 18 24 | 4 8 12 16 20 24 32 | 6 12 16 20 24 32 40 |
+| Window row | 32 | 40 | 48 |
+| Floating row | 30 | 36 | 44 |
+| Large row | 44 | 52 | 60 |
+| Compact control | 24 | 28 | 34 |
+| Button | 30 | 36 | 42 |
+| Field | 30 | 34 | 40 |
+| Title band | 40 | 48 | 56 |
+| Window margin | 8 | 12 | 16 |
+| Plate padding | 6 | 8 | 10 |
+
+Roundness multiplies the radii by `k` (0.3, 0.65, 1.0):
+
+| Radius | Rule | `Straight` | `Soft` | `Current` |
+|---|---|---|---|---|
+| Window | 32k | 9.6 | 20.8 | 32 |
+| Plate and floating surface | 20k | 6 | 13 | 20 |
+| Row (at `Normal`) | the larger of 3 and plate minus plate padding | 3 | 5 | 12 |
+| Field | 10k | 3 | 6.5 | 10 |
+| Button | a capsule at `Current`, else 14k | 4.2 | 9.1 | capsule |
+| `radiusLg`, `Md`, `Sm`, `Xs`, `Input` | 20, 12, 8, 3, 12 times k | | | as listed |
+
+Switches and chips are capsules (`radiusPill`) at every step. `radiusInput` is
+for multi-line input areas. Where a text button may not be a capsule it takes
+`radiusButton` 10.
+
+Radius scales down with element size. Nested corners are concentric: an outer
+radius equals the inner radius plus the inset between them. Text or a glyph
+that touches a corner sits at least `cornerInset(radius)` from it,
 `ceil(0.3 × radius)`, or the arc clips it. Only a focus ring may enter that
-inset, and nothing crosses the panel edge. A radius guard that refused the three violations (an inset below
-`cornerInset`, a non-concentric nested radius, a numeric margin literal inside a
-rounded surface) was retired with the QML on 2026-12-20.
+inset, and nothing crosses the panel edge.
 
-The window corner is 14 (`radius.window`). It is niri's own corner, set in the
-author's compositor configuration outside this repository; the style only
-measures concentric radii inwards from it.
+The compositor cuts the window corner: Cuprita writes the chosen window radius
+into the niri configuration it owns, so windows and their contents agree.
 
 ### 5.2 Liquid, rim, refraction and plates
 
@@ -236,10 +265,8 @@ change in Cuprita.
   one liquid layer and its rows and controls sit straight on it, with no plate.
 - **Ink:** text and glyphs on the liquid carry `0 1px 1.5px` black 34 % and
   `0 0 1px` black 28 %. Plates carry none.
-- **Shape:** window radius 32, window inset and gap 12, plate and floating
-  radius 20, plate and floating padding 8, row radius 12. Heights: 28 control,
-  36 floating row, 40 window row and field, 48 title band. A capsule is half
-  its height.
+- **Shape:** radii, insets and heights follow §5.1. A capsule is half its
+  height.
 - **Without the effect** (`blur_available == false`): opaque
   `compositorGlassFallback`, no rim, no ink.
 
@@ -252,8 +279,6 @@ Control states keep the neutral ladder on a plate or on the liquid:
 | Control pressed | `controlPressed` white 6 % |
 | Row or cell under the pointer | `contentHover` white 6.7 % |
 | Piece or ghost control under the pointer | `surfaceHover` white 10 % |
-| Selected | `surfaceSelected` white 10 % |
-
 Hover is always white; no wallpaper tone enters it. The card level
 (`card`, `hairlineCard`, `hairlineWindow`, `glassTint`, `hairlineFloating`)
 remains in the tokens for in-scene glass and the opaque fallback.
@@ -272,10 +297,25 @@ hairline (below), which would leave an unchecked capsule with no edge; kept
 over `controlPressed` it measures 2.99:1 on the card over a white backdrop,
 under the 3:1 floor. The unit that paints these controls settles it first.
 
+Selection is the accent, not a level:
+
+| What is selected | Treatment |
+|---|---|
+| Row, side-list item, current tab in a list, "active" indicator | `selectedWash` (accent 15 %) and a leading bar `selectedBar`, `selectionIndicatorWidth` (3) wide |
+| Segment | the wash, no bar |
+| Current choice in a menu | the leading bar, accent text and a check |
+| Tile, thumbnail, key | the wash and a 2 px accent outline |
+
+Accent hover and press mix towards white or black, whichever moves away from
+the ink, and hover stands at least 1.15:1 from rest. The focus ring and links
+derive from the accent. A slider knob is dark on a light accent and light
+otherwise, at least 3:1 against the fill; a muted slider fills white 30 % under
+a light knob.
+
 Three things sit on a level without being one. The sidebar and the top bar are
 the window itself, with no fill and no hairline of their own. A row inside a
-card has no hairline; its states are in §7. A selected row or place takes the
-accent wash `surfaceSelected` and no hairline.
+card has no hairline; its states are in §7. A selected row or place takes no
+hairline.
 
 State is a move between levels. The pointer raises a control one step, from
 `controlFill` to `controlHover`, and the hairline strengthens with it. A press
@@ -300,7 +340,7 @@ not as a parallel public styling API. The roles map onto the levels so:
 | `Canvas` | 0 | `canvas` | none |
 | `Panel`, `Grouped`, `Content`, `Tonal` | 1 | `card` | `hairlineCard` |
 | `Elevated` | 2 | `controlFill` | `hairlineControl` |
-| `Selected` | accent wash, not a level | `surfaceSelected` | none |
+| `Selected` | accent wash, not a level | `selectedWash` | none |
 
 `Elevated` keeps `elevatedInk`. `badgeFill` (white 5.5 %) is not mapped to a
 role; it is a quieter plate than level 2 for small count badges and stays as it
@@ -393,15 +433,18 @@ Body and titles use weight 500; hierarchy is by size only, and every text tone i
 with `tnum`, not in the mono face. A component reaches the mono face only
 through `monoFamily`, which falls back to `monospace`.
 
+Text is never cut by a letter count; the painter measures it. Paths and file
+names are cut in the middle, other single lines at their end, and prose wraps.
+
 The text scale is a host-controlled accessibility input like reduced motion:
 `CelestinaTheme.textScale` (default `1.0`) comes from the suite's appearance
 file, `~/.config/celestina/appearance.toml` (`text_scale = "compact" |
 "normal" | "large" | "larger"`, factors 0.9, 1.0, 1.15 and 1.3, owned by
 `celestina-settings`), and each application binds it once from its adapter
 through `CelestinaAppearance`. Those values are the bases above: every `font*`
-role is `Math.round(base * textScale)`. Only the nine type roles scale. Layout
-tokens, `rowHeight`, spacing and radii stay fixed; a row grows only where its
-height already follows its text's implicit height.
+role is `Math.round(base * textScale)`. Only the nine type roles scale. Rows,
+spacing and radii follow density and roundness (§5.1), not the text scale; a
+row grows with it only where its height already follows its text's height.
 
 ### Two ladders
 
@@ -477,7 +520,7 @@ changes that contract.
 | `CelestinaRowHighlight` | The one hover/press/selected/drag fill behind list rows, grid cells and column titles; the host reports states, it paints them and holds no pointer |
 | `CelestinaIcon` | One name/fallback/tone API for Lucide-style UI glyphs |
 | `CelestinaSectionLabel` | Semantic section heading with shared type/spacing, not product navigation state |
-| `CelestinaTreemap` | A folder's children as rectangles laid out by the consumer (0..1 of the field); a `radiusMd` panel whose field is inset `spaceSm` (concentric with `radiusSm` tiles); outer tiles meet the field edges and neighbours stand `spaceSm` apart; a label, padded `spaceSm`, only on tiles wider than 4 and taller than 2 caption sizes; anatomy from `usageTileOpacity`, `surfaceSelected`, `contentHover` and `unavailableContentOpacity`; one Tab stop whose arrows walk tiles in reading order, Enter enters, Backspace asks to go up; Space and Delete stay unaccepted for the host; tone colours, current, marked and dimmed ids come from the consumer; no selection or action semantics of its own |
+| `CelestinaTreemap` | A folder's children as rectangles laid out by the consumer (0..1 of the field); a `radiusMd` panel whose field is inset `spaceSm` (concentric with `radiusSm` tiles); outer tiles meet the field edges and neighbours stand `spaceSm` apart; a label, padded `spaceSm`, only on tiles wider than 4 and taller than 2 caption sizes; anatomy from `usageTileOpacity`, `selectedWash`, `contentHover` and `unavailableContentOpacity`; one Tab stop whose arrows walk tiles in reading order, Enter enters, Backspace asks to go up; Space and Delete stay unaccepted for the host; tone colours, current, marked and dimmed ids come from the consumer; no selection or action semantics of its own |
 | `CelestinaUsageList` | A folder's children as rows with a share bar, size, percentage and optional detail; a `radiusMd` panel whose list is inset `spaceSm` (concentric with `radiusSm` rows); names elide right and the numbers column has one probed width ("8.888,8 GiB", tabular; the size never elides) so every name column matches; anatomy from `rowHeight`, `badgeFill`, `CelestinaRowHighlight` and the type tokens; one Tab stop whose Up/Down move, Enter enters, Backspace asks to go up; Space and Delete stay unaccepted for the host (the focused row is a plain slot, not the button, so no click steals Space); tone colours and marked ids come from the consumer; no selection or action semantics of its own |
 | `CelestinaFocusRing` | Reusable 2 px exterior ring shown for `visualFocus`, never merely for pointer focus |
 | `CelestinaTextField` | Radius-22 search/input anatomy, clear focus/error/disabled states and accessible naming |
@@ -486,7 +529,7 @@ changes that contract.
 | `ListSection` | Grouped-card list anatomy; row data/actions remain with the host |
 | `CelestinaTopBar` | The fixed application bar: `topBarHeight` canvas strip spanning sidebar and content; `leadingData` (navigation), left-aligned eliding `title`/`subtitle` at `fontTitle`/`fontRowSecondary`, `trailingData` of `CelestinaIconButton`s at `iconMd`; `ToolBar` role, no focus of its own; a `CelestinaButton` in `trailingData` fails the style guard |
 | App bar title | In a Rust app window the bar is `topBarHeight` (48) high. The title sits on its left after the side list, or at `windowMargin` plus the brand inset when there is none, at window `title` in the title weight, never upper-cased. An optional `status_line` follows it. The brand name sits above the list at `body`. `topbar::title` builds the heading alone for bars that also carry tools. An app with a list titles the bar with the section's name; an app with documents, with the document's name, or with none when no document is open |
-| `CelestinaSegmentedControl` | Peer destinations in one `radiusButton` plate on `card`, `compSegmentHeight` tall; the current segment wears `surfaceSelected` at `radiusButton − spaceXs`, concentric; icon plus label or `iconOnly`; one Tab stop, Left/Right/Home/End emit `activated(index)`, the host owns `currentIndex`; `PageTabList` of `PageTab`s with `selected` (and `checked`) state, named by their labels |
+| `CelestinaSegmentedControl` | Peer destinations in one `radiusButton` plate on `card`, `compSegmentHeight` tall; the current segment wears `selectedWash`, with no bar, at `radiusButton − spaceXs`, concentric; icon plus label or `iconOnly`; one Tab stop, Left/Right/Home/End emit `activated(index)`, the host owns `currentIndex`; `PageTabList` of `PageTab`s with `selected` (and `checked`) state, named by their labels |
 | `CelestinaInputShield` | Floating surface owns pointer hover/buttons/drag over its own box; wheel deliberately remains available to content unless the host overrides it; a hover-enabled host control opts out of the hover block or reads the shield's own `hovered`; a drag pressed on one of the surface's own text fields keeps the claim and carries that field's selection, a field of the covered content never selects through it |
 | `CelestinaModalLayer` | Scrim, input shielding, focus containment/restoration and modal accessibility floor |
 | `CelestinaFolderIcon` | Filled in-tree folder shape with semantic tone and contrast-safe internal ink |
@@ -509,9 +552,9 @@ checkpoint.
 | Component | Accepted specification |
 |---|---|
 | `CollapsingHeader` | Page-owned 34→21 hierarchy; compact windows start collapsed and scroll owns the transition |
-| `CelestinaDialog` | Centred, `dialogWidth` (360) wide, `radiusLg`, modal scrim, contained/restored focus and explicit primary/cancel semantics. In the app base the window under it is blurred at `modalBlurSigma` (6) beneath the scrim |
+| `CelestinaDialog` | Centred, `dialogWidth` (360) wide, plate radius, padding `lg` and gap `md`, modal scrim, contained/restored focus and explicit primary/cancel semantics. In the app base the window under it is blurred at `modalBlurSigma` (6) beneath the scrim |
 | `Toast` | Brief non-modal status that stays `motion.noticeDuration` (4 s), readable without focus theft and announced when semantically important |
-| Window capsule | In an app window a capsule button is `windowCapsuleButtonHeight` (36) high with `windowButtonPaddingHorizontal` (18) of padding and its label at window `body`. The shell and every system prompt keep the 32 px capsule. States are the shell's: hover, pressed with recoil, disabled, and the filled main and destructive kinds |
+| Window capsule | In an app window a capsule button is the button height of §5.1 (36 at `Normal`) high with `windowButtonPaddingHorizontal` (18) of padding and its label at window `body`. The shell and every system prompt keep the 32 px capsule. States are the shell's: hover, pressed with recoil, disabled, and the filled main and destructive kinds |
 | Section label | Window `mini` in the label weight and tracking, upper-cased, in the faintest ink. It starts `sectionLabelInset` (16) from the card edge and leaves `sectionLabelGapBelow` (8) under it. Sections are `sectionGap` (24) apart. `controls::section` pairs the label with its card |
 | Navigation group label | The same style as the section label, for a group of side-list items. `navGroupLabelAbove` (16) above and `navGroupLabelBelow` (4) below, at the item icon's x; the rail hides it |
 | `Label` | The name of an icon-only control, shown in a floating popup. Only a control that is just an icon has one. The name is an infinitive (`"Reiniciar"`); a power switch says what pressing it will do (`"Apagar Wi-Fi"`). The control's key and, while it is off, the reason follow after " · " in the muted floating text (`"Matar el proceso · elige uno en la lista"`). It shows after the pointer rests 500 ms on the control (`LABEL_DELAY`), at once if another label closed less than 300 ms ago (`LABEL_GRACE`), and at once when keyboard focus lands on the control. It goes at once, without motion, on pointer exit, a press, a key, a scroll, loss of window focus, or a menu or modal opening. One label per window, and it never takes the pointer. Glass level 3 as the menu, 26 high, padding 0 10, `radius.sm`; the name in `type.rowSecondary`, key and reason in `type.caption` muted. One line, at most 320 px (`LABEL_MAX_WIDTH`) with an end ellipsis. It sits 6 px below the control (`LABEL_GAP`), centred, flips above near the output edge and slides sideways to stay on it. It fades in over `motion.fast` with a 2 px settle; under reduced motion it appears whole. These named constants are token candidates. The shell draws no labels: its callers pass a name only as the accessible name |
@@ -520,13 +563,13 @@ The app base's controls take their anatomy from `[control]`.
 
 | Piece | Keys | Size |
 |---|---|---|
-| Capsule button | `capsuleButtonHeight` | 32 high |
+| Capsule button (shell) | `capsuleButtonHeight` | 32 high |
 | Icon button | `iconButtonSize` | 32 across |
 | Icon toggle | `iconToggleSize` | 34 square |
 | Check capsule | `checkCapsuleWidth`, `checkCapsuleHeight` | 44 × 28 |
 | Capsule slider | `sliderHeight`, `sliderHeightHover`, `sliderFillMin` | 28 high, 34 under the pointer, fill never under 30 |
-| Field | `fieldHeight`, `fieldRadius`, `fieldFocusLine` | 34 high, radius 10, focus line 2 |
-| Menu row | `menuRowRadius` | 14, `radius.lg` minus `menuPadding` |
+| Field | `fieldHeight`, `fieldRadius`, `fieldFocusLine` | 34 high and radius 10 at `Normal` and `Current` (§5.1), focus line 2 |
+| Menu row | §5.1 | floating row height and row radius: 36 and 12 at `Normal` and `Current` |
 | Suite sidebar and column | `sidebarWidth`, `sidebarRailWidth`, `sidebarCollapseBelow`, `contentColumnMax`, `contentColumnsFrom`, `contentColumnGap` | 232, rail 56 in windows under 720, column at most 760, two columns from 1180 of content, 24 apart |
 
 The side list is a plate at full window height for every app, 232 wide
@@ -535,10 +578,11 @@ inside the card. An item is an icon, a title cut with an end ellipsis and an
 optional badge; a status row adds short text at its end (warning ink when it
 warns) and may be dimmed while staying selectable. The footer holds one
 capsule button, which becomes its icon button on the rail. Ctrl+1 to Ctrl+9
-and the keyboard order count items only. Items are `rowHeight` (40) high.
+and the keyboard order count items only. Items are a window row high (§5.1).
 
 Siderita keeps its own list on the same metrics: width 232, the plate, the
-group label of `nav::group_label`. Its rows stay 34 high, not 40, and it
+group label of `nav::group_label`. Its rows are the compact control plus 6
+(34 at `Normal`), not a window row, and it
 keeps what the shared list does not do: renaming a row in place with F2,
 wheel scroll that follows focus, several current rows at once, the phone's
 status dot, the count of hidden devices, an icon tone per section, and the
@@ -547,7 +591,8 @@ file chooser, which uses the same panel without the rail.
 Page kinds. A page of settings is `page::cards`: sections in cards, one column
 of at most `contentColumnMax`, or two columns from `contentColumnsFrom` of
 content with the section row counts balanced (ties keep more on the left),
-starting at the bar title's x. An empty window is `page::welcome`: a title, a
+starting at the bar title's x: the window margin plus a plate's padding from
+the side list's edge (20 at `Normal`). An empty window is `page::welcome`: a title, a
 lead, the actions in one row at their own width with the main one first, and
 optional content below, in a block `welcomeWidth` (560) wide, `welcomeWidthWide`
 (640) from `welcomeWideFrom` (1600) of window width, centred, its top at
@@ -569,14 +614,42 @@ arithmetic).
 | Cuprita wallpapers | 176 | 260 | 8 | 16:9, full content width |
 
 The end of a top bar keeps clear of the window's corner arc:
-`corner_inset(radius) = max(WINDOW_MARGIN, round(radius × (1 − 1/√2) + 8))`,
+`corner_inset(radius) = max(16, round(radius × (1 − 1/√2) + 8))`,
 16 at radius 0, 17 at 32, 20 at 40 and 22 at 48. The side list card stays at
-`WINDOW_MARGIN`; its own radius keeps it inside the arc.
+the window margin; its own radius keeps it inside the arc.
 
 A segment's option is `segmentHeight` minus twice `spacing.xs`, 24; it has no
 token of its own. In the app base a destructive button is filled with `danger`
 and written in `dangerInk`, as the main button is filled with the accent; the
-fill is `dangerHover` under the pointer and `dangerPressed` on press.
+fill is `dangerHover` under the pointer and `dangerPressed` on press. With the
+material's "red glyph only" option, a destructive menu item with a glyph keeps a
+white label.
+
+### 6.3 Shared pieces
+
+Apps and the shell compose these from `celestina-app-pieces` instead of
+drawing their own: the window frame (title band, side list, content and the
+search field), the confirmation, unsaved and custom dialogs, the list row, the
+empty, busy and error state, the banner, the chip, the hint and the selected
+tile.
+
+**Dialogs.** A confirmation puts its answers at the right: `"Cancelar"`, then
+the action in danger with its verb. Focus starts on `"Cancelar"` and `Esc`
+answers it. Deleting or forgetting something for good always asks. Unsaved
+changes ask `"¿Guardar los cambios?"` and name the document: `"Descartar"` sits
+alone at the left in danger, `"Cancelar"` and the main `"Guardar"` at the
+right; focus starts on `"Guardar"` and `Esc` answers `"Cancelar"`.
+
+**Verbs.** `"Borrar"` for the person's things, `"Olvidar"` for devices and
+networks, `"Quitar"` for taking out of a list, `"Detener"` to stop (never
+`"Parar"`), `"Actualizar"` for data, `"Comprobar"` for updates and
+`"Recargar"` for web pages only.
+
+**States.** An empty, busy or error state is a 56 px icon tile, a phrase, an
+explanation and at most one action.
+
+**Search.** An app with search puts its field in the title band. When the band
+is too narrow for it, a button takes its place. Ctrl+F opens and focuses it.
 
 ## 7. States and accessibility
 
@@ -585,7 +658,7 @@ and `focusVisible` when those states apply. A press is always seen as a sink —
 the §2 recoil on buttons, `rowRecoilScale` on the plate behind a row or cell —
 together with a change of fill; a control that only lights under the pointer
 and never answers the press is a defect. Disabled uses a dedicated semantic
-token, not arbitrary opacity. Selection uses an accent-derived treatment and
+token, not arbitrary opacity. Selection uses the accent treatment of §5.2 and
 keyboard focus uses the exterior focus ring.
 
 State is a move between levels (§5.2). Interactive things fall in two
@@ -601,13 +674,13 @@ secondary tone at the disabled opacity.
 the card and a hover that does not rise above its rest. **Content** — the
 files, cards and choices in the middle of a window — turns grey under the
 pointer: its hover is white at `contentHover` (6.7 %), its press white at
-`pressedWash` (10 %), and its selection is the white wash `surfaceSelected`
-(white 10 %; a row's badge uses `badgeAccentFill`, accent at 15 %). The
+`pressedWash` (10 %), and its selection is the accent treatment of §5.2. The
 design asked for 5 % on hover; the guard's 1.2:1 floor for a ghost row,
 measured on the composited stack, needs 6.7 %.
 
-Blue means on (a switch, a check, a slider fill) and nothing else. A hover or a press never takes the
-accent, so a grey plate never turns blue on the click.
+The accent means on (a switch, a check, a slider fill) or selected (§5.2), and
+nothing else. A hover or a press never takes the accent, so a grey plate never
+turns blue on the click.
 
 Known inconsistency: in the controls family the hover fill and the press fill
 are the same colour, white 10 % (`surfaceHover` and `pressedWash`), so a ghost

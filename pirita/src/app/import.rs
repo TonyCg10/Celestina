@@ -15,8 +15,8 @@ use celestina_app::{
 };
 use celestina_core::CancellationToken;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
-use celestina_ui::{view, Key, View};
+use celestina_tokens::generated::{control, icon};
+use celestina_ui::{view, Justify, Key, View};
 use pirita_core::{
     import::{
         group_launchers, read_bottle, read_library, read_library_icons, ImportedBottle,
@@ -469,8 +469,8 @@ pub fn cancel_key() -> Key {
 fn note(prefix: &str, index: u64, title: &str, detail: &str, cx: &ViewCx<'_>) -> View {
     ui::middle(
         view::row(Key::indexed(&format!("{prefix}-row"), index))
-            .padding_xy(spacing::SM, spacing::SM)
-            .gap(spacing::MD)
+            .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.sm)
+            .gap(cx.theme.spacing.md)
             .child(
                 view::icon(
                     Key::indexed(&format!("{prefix}-icon"), index),
@@ -540,8 +540,8 @@ pub fn page(
         rows.push(
             ui::middle(
                 view::row(Key::named("pirita-import-none"))
-                    .height(spacing::ROW_HEIGHT)
-                    .padding_xy(spacing::SM, 0.0),
+                    .height(cx.theme.metrics.window_row)
+                    .padding_xy(cx.theme.spacing.sm, 0.0),
             )
             .child(ui::text(
                 Key::named("pirita-import-none-text"),
@@ -622,7 +622,7 @@ pub fn page(
         cx,
     );
     let count = state.selection().len();
-    let mut column = view::col(Key::named("pirita-import-actions")).gap(spacing::MD);
+    let mut column = view::col(Key::named("pirita-import-actions")).gap(cx.theme.spacing.md);
     column.style.margin.top = taffy::LengthPercentageAuto::length(control::SECTION_GAP);
     if let Some(ask) = &state.ask {
         column = column.child(card(
@@ -636,8 +636,9 @@ pub fn page(
                     cx,
                 ),
                 view::row(Key::named("pirita-import-ask-buttons"))
-                    .gap(spacing::SM)
-                    .padding_xy(spacing::SM, spacing::SM)
+                    .gap(cx.theme.spacing.sm)
+                    .justify(Justify::End)
+                    .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.sm)
                     .child(button(
                         cancel_key(),
                         copy::CANCEL,
@@ -664,7 +665,7 @@ pub fn page(
                 Weight::Regular,
                 Role::TextLo,
             )
-            .padding_xy(spacing::SM, 0.0),
+            .padding_xy(cx.theme.spacing.sm, 0.0),
         );
         column = column.child(button(
             cancel_key(),
@@ -676,7 +677,8 @@ pub fn page(
     } else {
         column = column.child(
             view::row(Key::named("pirita-import-buttons"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
+                .justify(Justify::End)
                 .child(button(
                     later_key(),
                     copy::NOT_NOW,
@@ -745,9 +747,9 @@ impl Pirita {
     }
 
     /// A click on the import page; whether `key` was one of its keys.
-    pub(super) fn import_pressed(&mut self, key: Key) -> bool {
+    pub(super) fn import_pressed(&mut self, key: Key, cx: &mut AppCx<'_>) -> bool {
         if key == later_key() {
-            self.go(Page::Library);
+            self.go(Page::Library, cx);
         } else if key == start_key() {
             self.import_start(Mode::Reflink);
         } else if key == copy_key() {
@@ -792,7 +794,7 @@ impl Pirita {
                             Self::notice(cx, copy::NOTICE_IMPORT_DONE, false);
                             self.reload();
                             self.read_runners();
-                            self.go(Page::Library);
+                            self.go(Page::Library, cx);
                         }
                         self.import_scan();
                     }

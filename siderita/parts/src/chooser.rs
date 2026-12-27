@@ -33,6 +33,8 @@ pub type ChooseAnswer = Answered<Option<Choice>>;
 pub struct ChooseRequest {
     pub token: String,
     pub app_id: String,
+    /// `wayland:<handle>` or another window system's word, as given.
+    pub parent_window: String,
     /// Valid, unique ids (no `.desktop`), at most [`MAX_CHOICES`].
     pub choices: Vec<String>,
     pub last_choice: Option<String>,

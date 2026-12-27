@@ -6,6 +6,7 @@
 use std::time::{Duration, Instant};
 
 use celestina_paint::{Rect, TextStyle, Theme};
+use celestina_tokens::{Density, Roundness};
 use celestina_ui::{Key, NodeId, Tree, View};
 
 use crate::page::content_start;
@@ -20,6 +21,9 @@ pub const FIT_SIZES: [(f32, f32); 4] = [
 
 /// The window corner radii every page is checked at.
 pub const FIT_RADII: [f32; 3] = [0.0, 32.0, 48.0];
+
+/// The text scales the minimum size is checked at.
+pub const FIT_SCALES: [f32; 2] = [1.0, 1.3];
 
 /// What a resize pass moves the window by, to prove nothing slides.
 const RESIZE_BY: (f32, f32) = (37.0, 23.0);
@@ -41,14 +45,25 @@ pub enum FitFault {
     DialogOverflow(Key),
     /// A page's content does not start on the title's line.
     ContentStart { key: Key, x: f32, want: f32 },
+    /// What [`check_fit`] found, and at which size, density and text scale;
+    /// `fault` names the node.
+    At {
+        size: (f32, f32),
+        radius: f32,
+        density: Density,
+        scale: f32,
+        fault: Box<FitFault>,
+    },
 }
 
-/// 7 px per char; a text with a `max_width` wraps there, 16 px a line.
-fn measure(text: &str, _: &TextStyle, max_width: Option<f32>) -> (f32, f32) {
-    let wide = 7.0 * text.chars().count() as f32;
+/// 7 px per char at text scale 1; a text with a `max_width` wraps there,
+/// 16 px a line.
+fn measure(scale: f32, text: &str, max_width: Option<f32>) -> (f32, f32) {
+    let wide = 7.0 * scale * text.chars().count() as f32;
+    let line = 16.0 * scale;
     match max_width.filter(|m| *m > 0.0) {
-        Some(m) if wide > m => (m, 16.0 * (wide / m).ceil()),
-        _ => (wide, 16.0),
+        Some(m) if wide > m => (m, line * (wide / m).ceil()),
+        _ => (wide, line),
     }
 }
 
@@ -77,35 +92,75 @@ pub fn inside_rounded(rect: Rect, own: f32, window: (f32, f32), radius: f32) -> 
 
 fn window_theme(radius: f32) -> Theme {
     let mut theme = Theme::dark();
-    theme.material.radius_window = radius;
+    theme.metrics.radius.window = radius;
     theme
 }
 
-fn laid(tree: &mut Tree, view: View, size: (f32, f32), now: Instant) {
+fn laid(tree: &mut Tree, view: View, size: (f32, f32), scale: f32, now: Instant) {
     tree.apply(view, now);
-    tree.layout_measured(size, measure);
+    tree.layout_measured(size, |text, _: &TextStyle, max| measure(scale, text, max));
 }
 
-/// Lays `build` out at `size` in a window rounded by `radius` and returns
-/// what is wrong with it (empty when it fits).
+/// Checks `build` at every size of [`FIT_SIZES`] and radius of [`FIT_RADII`]
+/// at normal density, and at the app's `min_size` in every density and text
+/// scale of [`FIT_SCALES`]. Empty when it fits.
 pub fn check_fit(
+    build: &dyn Fn(&Theme, (f32, f32)) -> View,
+    min_size: (f32, f32),
+) -> Vec<FitFault> {
+    let normal = FIT_SIZES.map(|size| (size, Density::Normal, 1.0));
+    let smallest = Density::ALL
+        .into_iter()
+        .flat_map(|density| FIT_SCALES.map(|scale| (min_size, density, scale)));
+    let mut faults = Vec::new();
+    for (size, density, scale) in normal.into_iter().chain(smallest) {
+        for radius in FIT_RADII {
+            let mut theme = Theme::with_look(&Default::default(), density, Roundness::Current)
+                .windowed()
+                .scaled(f64::from(scale));
+            theme.metrics.radius.window = radius;
+            let found = faults_in(build, &theme, size, radius, scale);
+            faults.extend(found.into_iter().map(|fault| FitFault::At {
+                size,
+                radius,
+                density,
+                scale,
+                fault: Box::new(fault),
+            }));
+        }
+    }
+    faults
+}
+
+/// Lays `build` out at `size` in a window rounded by `radius`, in the default
+/// theme, and returns what is wrong with it (empty when it fits).
+pub fn check_fit_at(
     build: &dyn Fn(&Theme, (f32, f32)) -> View,
     size: (f32, f32),
     radius: f32,
 ) -> Vec<FitFault> {
-    let theme = window_theme(radius);
-    let mut tree = Tree::new(false, &theme);
+    faults_in(build, &window_theme(radius), size, radius, 1.0)
+}
+
+fn faults_in(
+    build: &dyn Fn(&Theme, (f32, f32)) -> View,
+    theme: &Theme,
+    size: (f32, f32),
+    radius: f32,
+    scale: f32,
+) -> Vec<FitFault> {
+    let mut tree = Tree::new(false, theme);
     let t0 = Instant::now();
     let mut faults = Vec::new();
-    laid(&mut tree, build(&theme, size), size, t0);
-    check_geometry(&tree, &theme, size, radius, t0, &mut faults);
+    laid(&mut tree, build(theme, size), size, scale, t0);
+    check_geometry(&tree, theme, size, radius, t0, &mut faults);
 
     // A size change and back: nothing may start a slide.
     let bigger = (size.0 + RESIZE_BY.0, size.1 + RESIZE_BY.1);
     let t1 = t0 + Duration::from_millis(1);
-    laid(&mut tree, build(&theme, bigger), bigger, t1);
+    laid(&mut tree, build(theme, bigger), bigger, scale, t1);
     let t2 = t1 + Duration::from_millis(1);
-    laid(&mut tree, build(&theme, size), size, t2);
+    laid(&mut tree, build(theme, size), size, scale, t2);
     let later = t2 + Duration::from_millis(50);
     for id in tree.paint_order() {
         if tree.offset(id, t2) != (0.0, 0.0) || tree.offset(id, later) != (0.0, 0.0) {
@@ -207,7 +262,8 @@ fn ancestor_keyed(tree: &Tree, id: NodeId, key: Key) -> Option<NodeId> {
 /// `None` when the node keyed `content` starts at the line the bar's title
 /// sits on in a window `width` wide.
 pub fn starts_at_title(tree: &Tree, content: Key, width: f32) -> Option<FitFault> {
-    let want = content_start(width);
+    // The line of the default density, which the app checks run at.
+    let want = content_start(&Theme::dark(), width);
     let id = tree.node_by_key(content)?;
     let x = tree.rect(id).x;
     ((x - want).abs() > EPS).then_some(FitFault::ContentStart {

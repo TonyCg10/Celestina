@@ -6,17 +6,14 @@ use calisto_client::{
 };
 use celestina_app::{controls::text_field, FieldId, ViewCx};
 use celestina_paint::{IconKey, Role, Weight};
-use celestina_tokens::generated::{size, spacing};
+use celestina_tokens::generated::size;
 use celestina_ui::{view, Key, Plate, View, ViewKind};
 use taffy::{AlignItems, LengthPercentage};
 
 use crate::{
     copy, copy_profiles as words,
     source::{self, Env},
-    widgets::{
-        card_height, hint, id_of, label, note_height, plate, shorten, style, visible, LABEL_HEIGHT,
-        TALL_ROW,
-    },
+    widgets::{chosen, id_of, label, note, plate, shorten, style, visible},
 };
 
 pub const SEARCH: FieldId = FieldId(0x7003);
@@ -464,7 +461,6 @@ pub(super) fn row_of(
 ) -> View {
     let theme = cx.theme;
     let seed = key_id(key);
-    let room = (width - 2.0 * spacing::SM - spacing::MD - size::GLYPH_TILE).max(0.0);
     let first = style(
         theme.type_scale.row_title,
         Weight::Regular,
@@ -482,23 +478,30 @@ pub(super) fn row_of(
         },
     );
     let text = view::col(Key::indexed("barita-perm-app-text", seed))
-        .width(room)
+        .grow()
+        .min_width(0.0)
         .clip()
-        .child(view::text(
-            Key::indexed("barita-perm-app-name", seed),
-            &celestina_app::table::cut_to_width(&entry.name, first.size, room),
-            first,
-        ))
-        .child(view::text(
-            Key::indexed("barita-perm-app-sub", seed),
-            &celestina_app::table::cut_to_width(&entry.sub, second.size, room),
-            second,
-        ));
+        .child(
+            view::text(
+                Key::indexed("barita-perm-app-name", seed),
+                &entry.name,
+                first,
+            )
+            .elide(),
+        )
+        .child(
+            view::text(
+                Key::indexed("barita-perm-app-sub", seed),
+                &entry.sub,
+                second,
+            )
+            .elide(),
+        );
     let mut row = view::row(key)
         .width(width)
-        .height(TALL_ROW)
+        .height(theme.metrics.large_row)
         .radius(theme.radius_md)
-        .gap(spacing::MD)
+        .gap(cx.theme.spacing.md)
         .clip()
         .plate(Plate::Row)
         .interactive()
@@ -512,12 +515,9 @@ pub(super) fn row_of(
         ))
         .child(text);
     row.style.align_items = AlignItems::CENTER;
-    row.style.padding.left = LengthPercentage::length(spacing::SM);
-    row.style.padding.right = LengthPercentage::length(spacing::SM);
-    if selected {
-        row = row.fill(Role::SurfaceSelected);
-    }
-    row
+    row.style.padding.left = LengthPercentage::length(cx.theme.spacing.sm);
+    row.style.padding.right = LengthPercentage::length(cx.theme.spacing.sm);
+    chosen(row, selected, theme)
 }
 
 /// The row that opens the dialog to isolate an application.
@@ -533,7 +533,7 @@ fn add_row(width: f32, cx: &ViewCx<'_>) -> View {
     row_of(add_key(), &entry, "plus", None, false, width, cx)
 }
 
-/// The groups of rows and how tall they are together. `searching` hides the row that adds.
+/// The groups of rows. `searching` hides the row that adds.
 pub fn view_rows(
     entries: &[Entry],
     selected: Option<&Target>,
@@ -541,10 +541,9 @@ pub fn view_rows(
     searching: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> (Vec<View>, f32) {
-    let inner = width - 2.0 * spacing::CARD_INSET;
+) -> Vec<View> {
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let mut out = Vec::new();
-    let mut total = 0.0;
     let mut at = 0;
     let isolated = *isolation != Isolation::Hidden;
     // Without profiles the global entry and the applications stay one card.
@@ -568,28 +567,20 @@ pub fn view_rows(
             .iter()
             .filter(|e| group.contains(&e.group))
             .collect();
-        let (note, add) = match isolation {
+        let (note_text, add) = match isolation {
             Isolation::Shown { note, add } if group == [Group::Profile] && !searching => {
                 (note.as_deref(), *add)
             }
             _ => (None, false),
         };
-        if rows.is_empty() && note.is_none() && !add {
+        if rows.is_empty() && note_text.is_none() && !add {
             continue;
         }
         if let Some(title) = title {
             out.push(label(Key::indexed("barita-perm-group", at), title, cx));
-            total += LABEL_HEIGHT + spacing::SM;
         }
-        if let Some(note) = note {
-            out.push(hint(
-                Key::named("barita-iso-note"),
-                "info",
-                note,
-                width,
-                cx.theme,
-            ));
-            total += note_height(note, width, cx.theme) + spacing::SM;
+        if let Some(text) = note_text {
+            out.push(note(Key::named("barita-iso-note"), "info", text, cx).width(width));
         }
         let mut views: Vec<View> = rows
             .iter()
@@ -599,7 +590,6 @@ pub fn view_rows(
             views.push(add_row(inner, cx));
         }
         if !views.is_empty() {
-            total += card_height(views.len(), TALL_ROW) + spacing::SM;
             out.push(plate(
                 Key::indexed("barita-perm-card", at),
                 views,
@@ -609,7 +599,7 @@ pub fn view_rows(
         }
         at += 1;
     }
-    (out, total)
+    out
 }
 
 /// The search box of the list.

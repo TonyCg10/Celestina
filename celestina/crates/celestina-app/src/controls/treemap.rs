@@ -11,8 +11,8 @@
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, opacity, spacing};
-use celestina_ui::{fit_end, view, DrawPart, DrawShape, Ink, Key, View};
+use celestina_tokens::generated::{border, opacity};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
 
 use super::field::part;
 use crate::{Rect, ViewCx};
@@ -78,21 +78,6 @@ pub struct Tile {
     pub remainder: bool,
 }
 
-/// How wide a char of the text is taken to be, in type sizes, when a text is
-/// cut to fit: the proportional sans averages about 0.55 and tabular digits
-/// 0.6, and a view has no text measure. A wide run (capitals) may still
-/// overflow by a little; the owner's box clips nothing.
-const CHAR_EM: f32 = 0.62;
-
-/// `text` cut with an ellipsis to fit `room` px at type size `size`.
-pub(super) fn cut(text: &str, room: f32, size: f32) -> String {
-    fit_end(text, room, |shown| {
-        shown.chars().count() as f32 * size * CHAR_EM
-    })
-}
-
-/// The map's panel padding and the gap between tiles, px.
-const GAP: f32 = spacing::SM;
 /// A label shows when its tile is wider than this many type sizes and taller
 /// than two (the reference's rule).
 const LABEL_WIDE: f32 = 4.0;
@@ -115,7 +100,9 @@ pub fn treemap(
     size: (f32, f32),
     cx: &ViewCx<'_>,
 ) -> View {
-    let field = ((size.0 - 2.0 * GAP).max(0.0), (size.1 - 2.0 * GAP).max(0.0));
+    // The panel's padding and the gap between tiles.
+    let gap = cx.theme.spacing.sm;
+    let field = ((size.0 - 2.0 * gap).max(0.0), (size.1 - 2.0 * gap).max(0.0));
     // The map's one Tab stop: the cursor's tile, or the first tile that can
     // take it when the cursor is off or on the remainder.
     let stop = cursor
@@ -135,18 +122,19 @@ pub fn treemap(
         .fill(Role::Card)
         .glass_plate()
         .radius(cx.theme.radius_lg)
-        .padding(GAP)
+        .padding(gap)
         .size(size.0, size.1)
         .child(inner)
 }
 
 fn tile_view(tile: &Tile, current: bool, stop: bool, field: (f32, f32), cx: &ViewCx<'_>) -> View {
-    let span = (field.0 + GAP, field.1 + GAP);
+    let gap = cx.theme.spacing.sm;
+    let span = (field.0 + gap, field.1 + gap);
     let r = tile.rect;
     let place = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
     let at = (place(r.x) * span.0, place(r.y) * span.1);
-    let (w, h) = ((r.w * span.0 - GAP).max(0.0), (r.h * span.1 - GAP).max(0.0));
-    let round = (cx.theme.radius_lg - GAP).max(0.0);
+    let (w, h) = ((r.w * span.0 - gap).max(0.0), (r.h * span.1 - gap).max(0.0));
+    let round = (cx.theme.radius_lg - gap).max(0.0);
     let lit = if tile.remainder {
         crate::Lit::default()
     } else {
@@ -162,7 +150,7 @@ fn tile_view(tile: &Tile, current: bool, stop: bool, field: (f32, f32), cx: &Vie
         whole(Ink::of(tile.tone.role()).alpha(opacity::USAGE_TILE))
     }];
     if tile.marked || current {
-        parts.push(whole(Ink::of(Role::SurfaceSelected)));
+        parts.push(whole(Ink::of(Role::SelectedWash)));
     }
     if lit.pressed {
         parts.push(whole(Ink::of(Role::RowPressed)));
@@ -200,9 +188,11 @@ fn tile_view(tile: &Tile, current: bool, stop: bool, field: (f32, f32), cx: &Vie
             tabular: false,
             role: Role::TextHi,
         };
-        let label = cut(&tile.label, w - 2.0 * spacing::SM, type_size);
         node = node.child(
-            view::text(part(tile.key, "label"), &label, style).absolute(spacing::SM, spacing::XS),
+            view::text(part(tile.key, "label"), &tile.label, style)
+                .elide_middle()
+                .width((w - 2.0 * gap).max(0.0))
+                .absolute(gap, cx.theme.spacing.xs),
         );
     }
     node

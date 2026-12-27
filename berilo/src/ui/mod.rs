@@ -39,9 +39,9 @@ use berilo_core::{
 };
 use berilo_page::zoom::Step;
 use celestina_app::{Key, MenuItem, Notice, NoticeAction, NoticeKind, ViewCx};
-use celestina_paint::{Role, TextStyle, Weight};
+use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{
-    view, ButtonMask, PointerButton, PointerEvent, PointerPhase, PointerSpec, UiEvent, View,
+    view, ButtonMask, Ink, PointerButton, PointerEvent, PointerPhase, PointerSpec, UiEvent, View,
 };
 
 use crate::prefs::{AfterClose, Density, NewTab, Side};
@@ -78,7 +78,6 @@ pub const BOTTOM_ROW: f32 = 40.0;
 pub const SPACE_CHIP: f32 = 28.0;
 pub const CHIP_GAP: f32 = 4.0;
 pub const PROFILE_LINE: f32 = 3.0;
-pub const POPOVER_RADIUS: f32 = 20.0;
 pub const POPOVER_PAD: f32 = 8.0;
 pub const POPOVER_ROW: f32 = 40.0;
 pub const COMPACT_IN: Duration = Duration::from_millis(250);
@@ -170,10 +169,11 @@ pub fn text_style(size: f32, weight: Weight, role: Role) -> TextStyle {
     }
 }
 
-/// A one-line label cut with an ellipsis for `room` px at `size`.
+/// A one-line label cut with an ellipsis past `room` px.
 pub fn line(key: Key, text: &str, room: f32, size: f32, weight: Weight, role: Role) -> View {
-    let shown = celestina_ui::fit_end(text, room, |s| s.chars().count() as f32 * size * 0.56);
-    view::text(key, &shown, text_style(size, weight, role))
+    view::text(key, text, text_style(size, weight, role))
+        .elide()
+        .max_width(room)
 }
 
 /// What the interface asks of the window; the browser does these because they
@@ -470,8 +470,13 @@ impl Ui {
     }
 
     /// The width the content of the full sidebar has.
-    pub fn inner_width(&self) -> f32 {
-        self.width - 2.0 * SIDE_PAD
+    pub fn inner_width(&self, theme: &Theme) -> f32 {
+        // The full sidebar is a plate: its margin comes out of the width.
+        let margin = match self.mode {
+            SidebarMode::Full => window::page_inset(self, theme),
+            SidebarMode::Rail | SidebarMode::Compact => 0.0,
+        };
+        self.width - margin - 2.0 * SIDE_PAD
     }
 
     /// The width the window keeps for the sidebar: none in compact mode.
@@ -504,7 +509,8 @@ impl Ui {
         if let Some(d) = &self.profile_dialog {
             return (!d.confirm).then(|| d.initial.clone());
         }
-        self.dialog.as_ref().map(|d| d.initial.clone())
+        let dialog = self.dialog.as_ref().filter(|d| d.confirm.is_none());
+        dialog.map(|d| d.initial.clone())
     }
 
     /// The key to focus when `Effect::OpenDialog` opened the delete
@@ -514,6 +520,10 @@ impl Ui {
             .as_ref()
             .filter(|d| d.confirm)
             .map(|_| k_dialog_cancel())
+            .or_else(|| {
+                let dialog = self.dialog.as_ref().filter(|d| d.confirm.is_some());
+                dialog.map(|_| celestina_app_pieces::cancel_key(space_dialog::PREFIX))
+            })
     }
 
     pub fn profile_dialog(&self) -> Option<&ProfileDialog> {
@@ -1125,13 +1135,17 @@ impl Ui {
         }
     }
 
-    /// The last space cannot be deleted.
+    /// Asks before deleting; the last space cannot be deleted.
     pub(crate) fn delete_space(&mut self, id: SpaceId, profile: &Profile) -> Vec<Effect> {
-        if profile.spaces.len() < 2 || profile.space(id).is_none() {
-            return Vec::new();
+        let tabs = profile.space(id).map(|s| s.tabs.len());
+        let dialog = SpaceDialog::edit(profile, id).filter(|_| profile.spaces.len() > 1);
+        match dialog {
+            Some(mut dialog) => {
+                dialog.confirm = tabs;
+                self.open_dialog(Some(dialog))
+            }
+            None => Vec::new(),
         }
-        self.dialog = None;
-        vec![Effect::DeleteSpace(id)]
     }
 
     /// The browser deleted a space: pick another.
@@ -1267,11 +1281,9 @@ pub fn glyph(key: Key, name: &'static str, size: f32, role: Role) -> View {
 }
 
 /// The profile's colour as a paint ink; the accent when it has none.
-pub fn profile_ink(colour: &str) -> celestina_ui::Ink {
-    match celestina_paint::Color::hex(colour) {
-        Ok(c) => celestina_ui::Ink::literal(c),
-        Err(_) => celestina_ui::Ink::of(Role::Accent),
-    }
+pub fn profile_ink(colour: &str) -> Ink {
+    let paint = celestina_paint::Color::hex(colour); // style: allow colour from data
+    paint.map_or(Ink::of(Role::Accent), Ink::literal)
 }
 
 /// A round dot of the profile's colour.

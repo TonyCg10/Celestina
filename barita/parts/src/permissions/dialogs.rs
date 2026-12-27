@@ -4,13 +4,12 @@ use calisto_client::Effect;
 use celestina_app::{
     controls::{button, ButtonKind},
     modal::{sized, DialogSize},
-    table::cut_to_width,
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View};
-use taffy::JustifyContent;
+
+use celestina_app_pieces::{self as pieces, Actions};
 
 use crate::{
     copy,
@@ -264,20 +263,7 @@ pub fn view(dialog: &Dialog, cx: &ViewCx<'_>) -> View {
     };
     let room = (size.width(cx.size.0, theme) - 2.0 * theme.spacing.lg).max(0.0);
     let k = |n: u64| Key::indexed("barita-perm-dialog", n);
-    let mut body = view::col(k(0)).gap(spacing::MD).child(
-        view::text(
-            k(1),
-            dialog.title(),
-            style(
-                theme.type_scale.title,
-                Weight::Semibold,
-                false,
-                Role::TextHi,
-            ),
-        )
-        .max_width(room),
-    );
-    body = body.child(
+    let mut body = view::col(k(0)).gap(theme.spacing.md).child(
         view::text(
             k(2),
             paragraph(dialog),
@@ -287,18 +273,20 @@ pub fn view(dialog: &Dialog, cx: &ViewCx<'_>) -> View {
     );
     let lines = box_lines(dialog);
     if !lines.is_empty() {
-        let inner = (room - 2.0 * spacing::MD).max(0.0);
         let mut code = view::col(k(3))
             .radius(theme.radius_md)
             .fill(Role::ControlFill)
-            .padding(spacing::MD);
+            .padding(theme.spacing.md);
         for (at, (text, role)) in lines.iter().enumerate() {
             let ink = style(theme.type_scale.caption, Weight::Regular, true, *role);
-            code = code.child(view::text(
-                Key::indexed("barita-perm-dialog-line", at as u64),
-                &cut_to_width(text, ink.size, inner),
-                ink,
-            ));
+            code = code.child(
+                view::text(
+                    Key::indexed("barita-perm-dialog-line", at as u64),
+                    text,
+                    ink,
+                )
+                .elide_middle(),
+            );
         }
         body = body.child(code);
     }
@@ -314,10 +302,9 @@ pub fn view(dialog: &Dialog, cx: &ViewCx<'_>) -> View {
         ),
         Dialog::Failed { .. } => (copy::permissions::UNDERSTOOD, ButtonKind::Main, false),
     };
-    let mut buttons = view::row(k(4)).gap(spacing::SM);
-    buttons.style.justify_content = JustifyContent::FLEX_END;
+    let mut end = Vec::new();
     if with_cancel {
-        buttons = buttons.child(button(
+        end.push(button(
             cancel_key(),
             copy::permissions::CANCEL,
             ButtonKind::Cancel,
@@ -325,6 +312,15 @@ pub fn view(dialog: &Dialog, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     }
-    buttons = buttons.child(button(ok_key(), ok_label, ok_kind, true, cx));
-    sized(size, body.child(buttons))
+    end.push(button(ok_key(), ok_label, ok_kind, true, cx));
+    sized(
+        size,
+        pieces::dialog(
+            "barita-perm",
+            dialog.title(),
+            body,
+            Actions { apart: None, end },
+            cx,
+        ),
+    )
 }

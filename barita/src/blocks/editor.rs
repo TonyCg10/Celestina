@@ -8,7 +8,6 @@ use celestina_app::{
     FieldId, MenuItem, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -136,11 +135,11 @@ impl Editor {
         let caption = |id: u64, words: &str| text(id, words, small, Weight::Regular, Role::TextLo);
         let group = |id: u64, label: View, control: View| {
             view::col(k(id))
-                .gap(spacing::XS)
+                .gap(cx.theme.spacing.xs)
                 .child(label)
                 .child(control)
         };
-        let mut body = view::col(k(0)).gap(spacing::SM).child(text(
+        let mut body = view::col(k(0)).gap(cx.theme.spacing.sm).child(text(
             1,
             words::NEW_RULE,
             theme.type_scale.title,
@@ -168,7 +167,7 @@ impl Editor {
             let typed = self.text.trim();
             let named = matches!(classify_destination(typed, false), RuleDest::Name { .. });
             let mut check = view::row(k(11))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
                 .child(check_capsule(
                     subdomains_key(),
                     self.subdomains && named,
@@ -194,7 +193,7 @@ impl Editor {
         }
         let ready = stopped.is_none() && self.ask().is_some();
         let mut buttons = view::row(k(16))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(button(
                 dialog::cancel_key(),
                 words::CANCEL,

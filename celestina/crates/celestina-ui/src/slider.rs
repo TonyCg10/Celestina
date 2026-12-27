@@ -21,8 +21,9 @@
 //!
 //! Paint. The track in the control plate, lifting under the pointer and
 //! sinking while pressed like every control; the fill in the accent up to
-//! the level (in the secondary text role while muted, the level kept); the
-//! handle in the primary text role, drawn at the press scale while pressed.
+//! the level (white 30 % while muted, the level kept); the handle in the
+//! knob role (the primary text while muted), drawn at the press scale while
+//! pressed.
 //! A disabled slider keeps its level, is drawn at the theme's disabled
 //! opacity and takes no input. The slider has no motion of its own (the
 //! level is drawn where it is), so reduced motion has nothing to shorten.
@@ -238,10 +239,10 @@ pub(crate) fn paint(painter: &mut Painter, theme: &Theme, m: &SliderMetrics, p: 
     };
     painter.fill_rounded(track, half, painter.color(track_role));
     let hx = m.x_of(rect, slider.value);
-    let fill_role = if slider.muted {
-        Role::TextLo
+    let (fill_role, handle_role) = if slider.muted {
+        (Role::SliderFillMuted, Role::TextHi)
     } else {
-        Role::Accent
+        (Role::Accent, Role::SliderKnob)
     };
     let fill = Rect {
         w: hx - x0 + half,
@@ -259,7 +260,7 @@ pub(crate) fn paint(painter: &mut Painter, theme: &Theme, m: &SliderMetrics, p: 
         w: d,
         h: d,
     };
-    painter.fill_rounded(handle, d / 2.0, painter.color(Role::TextHi));
+    painter.fill_rounded(handle, d / 2.0, painter.color(handle_role));
     painter.pop_state();
 }
 

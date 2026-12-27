@@ -109,7 +109,7 @@ pub const UNREADABLE: &str = "—";
 
 /// The buttons of the dialog and of the bar.
 pub const CANCEL: &str = "Cancelar";
-pub const TERMINATE: &str = "Terminar";
+pub const TERMINATE: &str = "Detener";
 pub const KILL: &str = "Matar";
 
 /// What the table says when the process list could not be read.
@@ -117,31 +117,39 @@ pub fn unreadable_list(path: &str) -> String {
     format!("No se pudo leer {path}")
 }
 
-/// The question of Terminar's dialog.
-pub fn terminate_question(name: &str, pid: u32, foreign_owner: Option<&str>) -> String {
+/// The title of the dialog that stops a process.
+pub fn terminate_title(name: &str, pid: u32) -> String {
+    format!("¿Detener «{name}» ({pid})?")
+}
+
+/// The consequence of stopping it.
+pub fn terminate_body(foreign_owner: Option<&str>) -> String {
     match foreign_owner {
-        Some(user) => format!(
-            "¿Terminar «{name}» ({pid})? Pertenece a {user} y pedirá autorización; si el proceso termina mientras esperas, la señal podría alcanzar a otro con el mismo PID."
-        ),
-        None => format!(
-            "¿Terminar «{name}» ({pid})? Se le pedirá que se cierre y podrá guardar su trabajo."
-        ),
+        Some(user) => foreign_body(user),
+        None => "Se le pedirá que se cierre y podrá guardar su trabajo.".to_owned(),
     }
 }
 
-/// The question of Matar's dialog (the Qt build's).
-pub fn kill_question(name: &str, pid: u32, foreign_owner: Option<&str>) -> String {
+/// The title of Matar's dialog (the Qt build's question).
+pub fn kill_title(name: &str, pid: u32) -> String {
+    format!("¿Matar «{name}» ({pid})?")
+}
+
+/// The consequence of killing it.
+pub fn kill_body(foreign_owner: Option<&str>) -> String {
     match foreign_owner {
-        Some(user) => format!(
-            "¿Matar «{name}» ({pid})? Pertenece a {user} y pedirá autorización; si el proceso termina mientras esperas, la señal podría alcanzar a otro con el mismo PID."
-        ),
-        None => format!("¿Matar «{name}» ({pid})? El proceso no podrá guardar nada."),
+        Some(user) => foreign_body(user),
+        None => "El proceso no podrá guardar nada.".to_owned(),
     }
+}
+
+fn foreign_body(user: &str) -> String {
+    format!("Pertenece a {user} y pedirá autorización; si el proceso termina mientras esperas, la señal podría alcanzar a otro con el mismo PID.")
 }
 
 /// The standing line about a process that is another user's.
 pub fn foreign_note(pid: u32, user: &str) -> String {
-    format!("El proceso {pid} pertenece a {user}; terminarlo o matarlo pedirá autorización")
+    format!("El proceso {pid} pertenece a {user}; detenerlo o matarlo pedirá autorización")
 }
 
 /// What a signal's outcome says. `verb` is [`TERMINATE`] or [`KILL`].
@@ -307,6 +315,10 @@ pub mod services {
         }
     }
 
+    /// The body of the dialog: which manager the unit belongs to.
+    pub const SYSTEM_UNIT: &str = "Unidad del sistema";
+    pub const USER_UNIT: &str = "Unidad de usuario";
+
     /// The line about the last action. `system` is whether the action was
     /// asked of the system manager, which waits for polkit.
     pub fn done(verb: &str) -> String {
@@ -354,7 +366,11 @@ pub mod storage {
     pub const SCAN_AGAIN: &str = "Volver a escanear";
     pub const OPEN_IN_SIDERITA: &str = "Abrir en Siderita";
     pub const TRASH: &str = "Papelera";
-    pub const DELETE: &str = "Borrar definitivamente";
+    pub const DELETE: &str = "Borrar";
+    pub const ENTER: &str = "Entrar";
+    pub const MARK: &str = "Marcar";
+    pub const UNMARK: &str = "Quitar la marca";
+    pub const READING: &str = "Leyendo la carpeta…";
     pub const DETAILS: &str = "Detalles";
     pub const REFRESH: &str = "Actualizar";
     pub const START_FAILED: &str = "No se pudo iniciar la lectura del disco";
@@ -421,10 +437,14 @@ pub mod storage {
         format!("¿Enviar {count} elementos ({size}) a la papelera?")
     }
 
+    pub const TRASH_BODY: &str = "Se podrán recuperar desde la papelera.";
+
     /// The question before deleting `count` entries for good.
     pub fn delete_question(count: i32, size: &str) -> String {
-        format!("¿Borrar definitivamente {count} elementos ({size})? No se podrán recuperar.")
+        format!("¿Borrar definitivamente {count} elementos ({size})?")
     }
+
+    pub const DELETE_BODY: &str = "No se podrán recuperar.";
 
     /// The verb of an action's outcome line: open, trash or delete.
     pub const OPEN_VERB: &str = "Abrir";
@@ -452,7 +472,7 @@ pub mod labels {
     /// Rendimiento: the cores' switch back to the total.
     pub const SHOW_TOTAL: &str = "Ver el total";
     /// Procesos: the gentle stop.
-    pub const TERMINATE: &str = "Terminar el proceso";
+    pub const TERMINATE: &str = "Detener el proceso";
     /// Procesos: the forced stop.
     pub const KILL: &str = "Matar el proceso";
     /// Why Procesos' controls are off: no row is chosen.

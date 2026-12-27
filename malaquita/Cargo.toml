@@ -45,8 +45,10 @@ path = "src/main.rs"
 # controls, lists, menu, modal and notice. Without the picture loader: the
 # catalog's screenshots stay placeholders until a later chunk draws them.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
-# The top bar's corner inset (`size::corner_inset`) for the bar this window builds itself.
+# The page inset (`page::inset`) the pages measure themselves with.
 celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
+# The shared dialogs, rows, states, chips and page frame.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 # The painter's theme and semantic roles a view is described with.
 celestina-paint = { path = "../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders; the tests lay a view out with it.
@@ -63,7 +65,7 @@ malaquita-core = { path = "../celestina-rs/crates/malaquita-core" }
 malaquita-proto = { path = "../celestina-rs/crates/malaquita-proto" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
 

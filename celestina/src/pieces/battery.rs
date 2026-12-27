@@ -22,6 +22,9 @@ use crate::{
 const BODY: (f32, f32) = (20.0, 11.0);
 /// The space between the body's edge and its fill.
 const INSET: f32 = 1.5;
+/// The drawing's corners: the charge and the body around it.
+const LEVEL_RADIUS: f32 = 2.0;
+const BODY_RADIUS: f32 = 3.0;
 /// At or under this charge, discharging, the battery is drawn red.
 const LOW: u8 = 15;
 
@@ -67,12 +70,12 @@ impl Piece for Battery {
         let role = role(battery);
         let level = view::row(Key::named("battery-level"))
             .fill(role)
-            .radius(2.0)
+            .radius(LEVEL_RADIUS)
             .size(fill_width(battery.percentage()), BODY.1 - 2.0 * INSET);
         let body = centred(view::row(Key::named("battery-body")))
             .size(BODY.0, BODY.1)
             .padding_xy(INSET, 0.0)
-            .radius(3.0)
+            .radius(BODY_RADIUS)
             .fill(Role::ControlFill)
             .child(level);
         let charging = (battery.state() == ChargeState::Charging)

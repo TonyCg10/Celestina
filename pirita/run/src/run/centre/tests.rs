@@ -395,7 +395,7 @@ fn centre_hints_use_the_glyphs() {
 /// The centre covers an output, never a small window: the fit check runs from 1280×720 up, square corners.
 #[test]
 fn centre_fits() {
-    use celestina_app::controls::testing::fit::{check_fit, FIT_SIZES};
+    use celestina_app::controls::testing::fit::{check_fit_at, FIT_SIZES};
     let keys = shown(Some(7));
     let mut pad = shown(Some(7));
     pad.message(Msg::Pad(PadKind::Sony, PadEvent::Nav(Dir::Right)));
@@ -403,10 +403,53 @@ fn centre_fits() {
         for size in FIT_SIZES.into_iter().filter(|s| s.0 >= 1280.0) {
             let build = |theme: &Theme, size| strip_at(model, theme, size);
             assert_eq!(
-                check_fit(&build, size, 0.0),
+                check_fit_at(&build, size, 0.0),
                 vec![],
                 "centre {name} {size:?}"
             );
         }
     }
+}
+
+#[test]
+fn the_centre_reads_the_look() {
+    use celestina_tokens::{Density, Roundness};
+    fn find(view: &View, key: Key) -> Option<&View> {
+        if view.key == key {
+            return Some(view);
+        }
+        view.children.iter().find_map(|child| find(child, key))
+    }
+    let model = shown(Some(7));
+    // The strip's corner and the gap between its cards.
+    let strip = |density, roundness| {
+        let theme = Theme::with_look(&Default::default(), density, roundness);
+        let view = strip_at(&model, &theme, (1920.0, 1080.0));
+        let node = find(&view, Key::named("pirita-centre-strip"));
+        node.map(|node| match node.kind {
+            ViewKind::Box { radius, .. } => (radius, node.style.padding.left),
+            _ => (0.0, node.style.padding.left),
+        })
+    };
+    let normal = strip(Density::Normal, Roundness::Current);
+    let tight = strip(Density::Compact, Roundness::Straight);
+    assert_eq!(normal.map(|found| found.0), Some(super::STRIP_RADIUS));
+    assert!(tight.map(|found| found.0) < normal.map(|found| found.0));
+    assert_ne!(tight.map(|found| found.1), normal.map(|found| found.1));
+}
+
+#[test]
+fn the_focused_card_wears_the_selection() {
+    let view = strip_at(&shown(Some(7)), &Theme::dark(), (1920.0, 1080.0));
+    fn marks(view: &View) -> usize {
+        let own = matches!(
+            view.kind,
+            ViewKind::Box {
+                stroke: Some(celestina_paint::Role::SelectedBar),
+                ..
+            }
+        );
+        usize::from(own) + view.children.iter().map(marks).sum::<usize>()
+    }
+    assert_eq!(marks(&view), 1);
 }

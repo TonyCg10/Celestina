@@ -24,7 +24,8 @@ terminal command.
   the focused button), `R`
   starts or stops the recording, Tab walks the controls, Escape returns the
   focus to the window; on a history row, Up/Down, Home/End, Enter (open in
-  Fluorita) and Delete (move to the trash).
+  Fluorita), Delete (move to the trash, after asking) and Menu or Shift+F10
+  (the row's context menu, as a right click).
 - Every control has a Spanish accessible name for a screen reader.
 
 Selenita is a Rust application on `celestina-app`, installed as `selenita`
@@ -161,21 +162,36 @@ already there; the backend reads it when it starts:
   `$XDG_RUNTIME_DIR/selenita/pick-output` (a private `0700` folder, the
   file `0600`, written atomically: `output=<name>` and `written=<ms since
   the epoch>`), then asks the portal as before.
-- `selenita --pick-output` answers before any window, bus or settings work: a
-  request at most 30 s old is consumed (renamed away, then removed) and
-  answered with `Monitor: <name>`, status 0. With no request, or a stale
-  or broken one (removed), it becomes the previous chooser with the same
-  standard input and output, so its dialog asks exactly as before:
-  `"$HOME/.local/bin/celestina" --pick-output`, or the command line in
-  `SELENITA_FALLBACK_CHOOSER` (run through `/bin/sh -c`).
+- `selenita --pick-output` claims no bus name. A request at most 30 s old is
+  consumed (renamed away, then removed) and answered with `Monitor: <name>`,
+  status 0, with no window. With no request, or a stale or broken one
+  (removed), it opens the chooser window below.
 - A plain start (`R`, the record button, `--record`) writes no request and removes
   any left over before and after the portal is asked, so it always shows
   the dialog. When niri cannot name the focused output, a focused start
   goes on without a request (the dialog asks) and says so on stderr.
 
-Rollback: put the previous line back,
-`chooser_cmd=/home/toni/.local/bin/celestina --pick-output`, and restart
-the backend; `--record-focused` then shows the dialog like `--record`.
+With another command as `chooser_cmd`, `--record-focused` shows that
+chooser's dialog like `--record`.
+
+## Sharing a screen
+
+Any other ScreenCast request (a browser sharing the screen, a plain
+recording) opens Selenita's chooser: a floating window that asks which
+monitor to share, with the monitors laid out as they sit on the desk, each
+with a picture of it, its model and its connector. Arrows choose a monitor by
+position, `Esc` cancels, and the focus starts on `Cancelar`.
+
+- Nothing is preselected, and it asks with a single monitor too.
+- It prints `Monitor: <name>` only after the person chose a monitor, pressed
+  `Compartir` and niri still lists that monitor. Cancel, `Esc`, a closed
+  window, a niri or window error or no outputs print nothing and exit 1,
+  which the backend answers as cancelled. The backend sets the chooser no
+  time limit and, with `chooser_type=simple`, tries no other chooser.
+- The pictures are taken with `grim` before the window maps, into
+  `$XDG_RUNTIME_DIR/selenita/choose-<pid>/` (`0700`), removed before the
+  process ends. A monitor whose picture fails shows a glyph and can still be
+  chosen.
 
 ## Recording
 

@@ -8,7 +8,7 @@ use celestina_app::{
     },
     ViewCx,
 };
-use celestina_tokens::generated::{border, spacing};
+use celestina_tokens::generated::border;
 use celestina_ui::{view, Key, View};
 use turmalina_core::{Brightness, Capability, Device, Resistance, Rgb, SetValue};
 
@@ -135,12 +135,6 @@ fn row<'a>(
     }
 }
 
-fn column(name: &str, rows_in: Vec<View>) -> View {
-    view::col(Key::named(name))
-        .gap(spacing::XS)
-        .children(rows_in)
-}
-
 /// The swatches: the presets, then the current colour when it is none of
 /// them, each pressable.
 fn swatches(rgb: Rgb) -> Vec<View> {
@@ -182,7 +176,7 @@ pub fn light_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
             cx,
         ));
         let swatch_row = view::row(Key::named("turmalina-swatches"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children(end);
         rows_in.push(rows::with_end(
             &row(Part::Custom, None, copy::LIGHT_COLOUR, "", size),
@@ -222,7 +216,11 @@ pub fn light_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     }
-    card(key, vec![column("turmalina-light-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-light-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// What the player number's drop-down shows: its digit, or "Apagado".
@@ -267,7 +265,11 @@ pub fn triggers_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     }
-    card(key, vec![column("turmalina-triggers-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-triggers-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// The vibration plate: the strength and the test.
@@ -306,7 +308,11 @@ pub fn vibration_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     }
-    card(key, vec![column("turmalina-vibration-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-vibration-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// The value `edit` of `part` sets on a gamepad, when it means one.

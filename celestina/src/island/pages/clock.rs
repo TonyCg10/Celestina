@@ -114,7 +114,7 @@ pub fn shown_month(today: Today, offset: i32) -> Option<Month> {
 
 /// The Clock page's width as a capsule sheet, logical px (the approved
 /// preview's).
-const SHEET_W: f32 = 360.0;
+const SHEET_W: f32 = crate::widths::SHEET_PAGE;
 
 /// The width of one day cell on a page of the default width.
 fn cell_width(cx: &PageCx<'_>) -> f32 {
@@ -1164,6 +1164,7 @@ mod tests {
                 text,
                 style,
                 max_width,
+                ..
             } = find(&Clock.view(cx), Key::named("note-text"))
                 .expect("a note")
                 .kind

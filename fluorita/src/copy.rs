@@ -13,7 +13,7 @@ pub const ALL: &str = "Todo";
 pub const ADD_FOLDER: &str = "Añadir carpeta…";
 pub const CHOOSING_FOLDER: &str = "Eligiendo…";
 pub const ADD_FOLDER_TIP: &str = "Elige una carpeta para ver los medios compatibles que contiene";
-pub const REMOVE_FOLDER: &str = "Dejar de mostrar esta carpeta";
+pub const REMOVE_FOLDER: &str = "Quitar de la lista";
 
 /// The search field and the button that opens it in a narrow window.
 pub const SEARCH: &str = "Buscar";

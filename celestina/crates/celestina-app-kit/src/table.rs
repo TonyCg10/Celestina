@@ -4,13 +4,9 @@
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent, LengthPercentage};
-
-/// How wide a glyph is, as a share of its type size, when a text is cut to
-/// its cell: the toolkit's views have no measure.
-const GLYPH_SHARE: f32 = 0.58;
 
 /// How a column takes its width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -153,7 +149,7 @@ pub fn head(
             .height(height)
             .radius(theme.radius_md)
             .plate(Plate::Piece)
-            .gap(spacing::XS)
+            .gap(theme.spacing.xs)
             .clip();
         if column.sortable {
             cell = cell.interactive().focusable();
@@ -164,8 +160,8 @@ pub fn head(
         } else {
             JustifyContent::FLEX_START
         };
-        cell.style.padding.left = LengthPercentage::length(spacing::SM);
-        cell.style.padding.right = LengthPercentage::length(spacing::SM);
+        cell.style.padding.left = LengthPercentage::length(theme.spacing.sm);
+        cell.style.padding.right = LengthPercentage::length(theme.spacing.sm);
         row = row.child(match (column.sortable, end) {
             (false, _) => cell.child(label),
             (true, true) => cell.child(arrow).child(label),
@@ -175,16 +171,11 @@ pub fn head(
     row
 }
 
-/// `text` cut with an ellipsis to fit `room` logical px at type size `size`.
-pub fn cut_to_width(text: &str, size: f32, room: f32) -> String {
-    celestina_ui::fit_end(text, room.max(0.0), |shown| {
-        shown.chars().count() as f32 * size * GLYPH_SHARE
-    })
-}
-
 /// A row's cell `width` by `height` px: `text` cut to it between the cell's
 /// padding, on the side `align` says.
+#[allow(clippy::too_many_arguments)]
 pub fn cell(
+    theme: &Theme,
     key: Key,
     text_key: Key,
     text: &str,
@@ -193,15 +184,14 @@ pub fn cell(
     align: Align,
     style: TextStyle,
 ) -> View {
-    let cut = cut_to_width(text, style.size, width - 2.0 * spacing::SM);
     let mut cell = view::row(key).size(width, height).clip();
     cell.style.align_items = AlignItems::CENTER;
     if align == Align::End {
         cell.style.justify_content = JustifyContent::FLEX_END;
     }
-    cell.style.padding.left = LengthPercentage::length(spacing::SM);
-    cell.style.padding.right = LengthPercentage::length(spacing::SM);
-    cell.child(view::text(text_key, &cut, style))
+    cell.style.padding.left = LengthPercentage::length(theme.spacing.sm);
+    cell.style.padding.right = LengthPercentage::length(theme.spacing.sm);
+    cell.child(view::text(text_key, text, style).elide())
 }
 
 #[cfg(test)]

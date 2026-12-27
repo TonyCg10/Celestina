@@ -26,7 +26,7 @@ pub use view::{divider_key, list_size, menu_key, view};
 use crate::{copy, island::menu::menu_events};
 
 /// The menu's width, logical px.
-pub const MENU_W: f32 = 240.0;
+pub const MENU_W: f32 = crate::widths::MENU_SHORT;
 
 /// What a row asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

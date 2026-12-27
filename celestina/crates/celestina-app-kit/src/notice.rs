@@ -30,13 +30,13 @@
 use std::time::{Duration, Instant};
 
 use celestina_paint::{Painter, Rect, Role, TextStyle, Theme, Weight};
-use celestina_tokens::{border, control, icon, motion::NOTICE_DURATION_MS, size, spacing};
+use celestina_tokens::{border, control, icon, motion::NOTICE_DURATION_MS};
 use celestina_ui::{
-    blur_reach, fit_end, view, DrawPart, DrawShape, Ink, Interaction, Key, Tree, UiEvent, View,
-    SWAP, SWAP_IN, SWAP_SHARPEN,
+    blur_reach, view, DrawPart, DrawShape, Ink, Interaction, Key, Tree, UiEvent, View, SWAP,
+    SWAP_IN, SWAP_SHARPEN,
 };
 use celestina_wayland::InputEvent;
-use taffy::{AlignItems, JustifyContent, LengthPercentage};
+use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 /// The blur the notice sharpens from as it comes and reaches as it goes,
 /// logical px: the shell's menu travel's. No token names it.
@@ -157,7 +157,7 @@ fn action_view(action: &NoticeAction, look: ActionLook, theme: &Theme) -> View {
 }
 
 /// The layer over a window of logical `size`: the capsule centred across and
-/// `WINDOW_MARGIN` above the lower edge, as the preview's
+/// the window margin above the lower edge, as the preview's
 /// `.notice{left:50%;bottom:var(--z-windowMargin);translate:-50% 0;
 /// max-width:calc(100% - 32px)}`. Its height is the control height and its
 /// padding the medium spacing before the icon and the large after the text,
@@ -167,22 +167,8 @@ fn action_view(action: &NoticeAction, look: ActionLook, theme: &Theme) -> View {
 /// window) the capsule sits at that area's lower right corner instead, at
 /// most as wide as it: the notices of a window whose lower edge holds its own
 /// controls, as Siderita's card holds its capsule.
-pub fn notice_root(
-    notice: &Notice,
-    size: (f32, f32),
-    theme: &Theme,
-    per_glyph: Option<f32>,
-    area: Option<Rect>,
-) -> View {
-    notice_root_with(
-        notice,
-        None,
-        ActionLook::default(),
-        size,
-        theme,
-        per_glyph,
-        area,
-    )
+pub fn notice_root(notice: &Notice, size: (f32, f32), theme: &Theme, area: Option<Rect>) -> View {
+    notice_root_with(notice, None, ActionLook::default(), size, theme, area)
 }
 
 /// [`notice_root`] with the action button after the text when `action` is
@@ -194,60 +180,47 @@ fn notice_root_with(
     look: ActionLook,
     size: (f32, f32),
     theme: &Theme,
-    per_glyph: Option<f32>,
     area: Option<Rect>,
 ) -> View {
     let tone = match notice.kind {
         NoticeKind::Error => Role::Danger,
         NoticeKind::Info => Role::AccentLink,
     };
-    let height = size::CONTROL_HEIGHT;
+    let height = control::TALL_HEIGHT;
     let room = match area {
         Some(area) => area.w,
-        None => size.0 - 2.0 * size::WINDOW_MARGIN,
+        None => size.0 - 2.0 * theme.metrics.window_margin,
     };
     let body = theme.type_scale.body;
-    // The button is as wide as its label's glyphs, taken as wide as the type
-    // is tall (more than any is), and its padding and gap.
-    let action_room = action.map_or(0.0, |action| {
-        action.label.chars().count() as f32 * theme.type_scale.row_secondary
-            + 2.0 * ACTION_PADDING
-            + spacing::SM
-    });
     let end_pad = if action.is_some() {
-        spacing::SM
+        theme.spacing.sm
     } else {
-        spacing::LG
-    };
-    let text_room = (room - spacing::MD - end_pad - icon::SM - spacing::SM - action_room).max(0.0);
-    // Until a layout has measured the text there is no cut; then each glyph
-    // is as wide as the whole text measured on average.
-    let shown = match per_glyph {
-        Some(width) => fit_end(&notice.text, text_room, |text| {
-            text.chars().count() as f32 * width
-        }),
-        None => notice.text.clone(),
+        theme.spacing.lg
     };
     let mut capsule = view::row(capsule_key())
         .haze(height / 2.0)
         .height(height)
-        .gap(spacing::SM)
+        .gap(theme.spacing.sm)
         .child(view::icon(icon_key(), notice.icon, icon::SM).tint(tone))
-        .child(view::text(
-            text_key(),
-            &shown,
-            TextStyle {
-                size: body,
-                weight: Weight::Regular,
-                tabular: false,
-                role: Role::TextHi,
-            },
-        ));
+        .child(
+            view::text(
+                text_key(),
+                &notice.text,
+                TextStyle {
+                    size: body,
+                    weight: Weight::Regular,
+                    tabular: false,
+                    role: Role::TextHi,
+                },
+            )
+            .elide(),
+        );
+    capsule.style.max_size.width = LengthPercentageAuto::length(room.max(0.0));
     if let Some(action) = action {
         capsule = capsule.child(action_view(action, look, theme));
     }
     capsule.style.align_items = AlignItems::CENTER;
-    capsule.style.padding.left = LengthPercentage::length(spacing::MD);
+    capsule.style.padding.left = LengthPercentage::length(theme.spacing.md);
     capsule.style.padding.right = LengthPercentage::length(end_pad);
     let mut layer = view::col(layer_key()).size(size.0, size.1).child(capsule);
     layer.style.justify_content = JustifyContent::END;
@@ -261,7 +234,7 @@ fn notice_root_with(
         }
         None => {
             layer.style.align_items = AlignItems::CENTER;
-            layer.style.padding.bottom = LengthPercentage::length(size::WINDOW_MARGIN);
+            layer.style.padding.bottom = LengthPercentage::length(theme.metrics.window_margin);
         }
     }
     layer
@@ -369,8 +342,6 @@ pub struct NoticeLayer {
     /// Tab already took the focus to the action once: the next Tab goes on
     /// through the window's content.
     entered: bool,
-    /// The width of one glyph of the text, measured by the first layout.
-    per_glyph: Option<f32>,
     pub tree: Tree,
 }
 
@@ -386,7 +357,6 @@ impl NoticeLayer {
             capsule_pressed: false,
             return_to: None,
             entered: false,
-            per_glyph: None,
             tree: Tree::new(reduced_motion, theme),
         }
     }
@@ -576,11 +546,6 @@ impl NoticeLayer {
         }
     }
 
-    /// The width of one glyph of the text, once a layout measured it.
-    pub fn per_glyph(&self) -> Option<f32> {
-        self.per_glyph
-    }
-
     /// Applies the layer for a window of logical `size`, in `area` when the
     /// app places its notices ([`notice_root`]).
     pub fn apply(&mut self, size: (f32, f32), theme: &Theme, area: Option<Rect>, now: Instant) {
@@ -590,29 +555,9 @@ impl NoticeLayer {
             self.action_look(),
             size,
             theme,
-            self.per_glyph,
             area,
         );
         self.tree.apply(root, now);
-    }
-
-    /// Reads the text's laid-out width once, as the average width of its
-    /// glyphs. `true` when it did, so the layer has to be applied and laid out
-    /// again with the cut that width allows.
-    pub fn calibrate(&mut self) -> bool {
-        if self.per_glyph.is_some() {
-            return false;
-        }
-        let glyphs = self.notice.text.chars().count();
-        let Some(node) = self.tree.node_by_key(text_key()) else {
-            return false;
-        };
-        let width = self.tree.rect(node).w;
-        if glyphs == 0 || width <= 0.0 {
-            return false;
-        }
-        self.per_glyph = Some(width / glyphs as f32);
-        true
     }
 
     /// The capsule's rect and corner radius once laid out.

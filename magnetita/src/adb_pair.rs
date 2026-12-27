@@ -12,7 +12,7 @@ use celestina_app::{
     UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_tokens::generated::{control, icon};
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::{devices::MirrorSnapshot, pairing as qr_text};
 use taffy::{AlignItems, JustifyContent, Position};
@@ -31,8 +31,6 @@ pub const CODE_DIGITS: usize = 6;
 pub const CODE_FIELD: FieldId = FieldId(0x7201);
 /// How often the daemon is asked for the pair state while the dialog is open.
 const TICK: Duration = Duration::from_secs(1);
-/// The dialog's content width: the card less its padding.
-const CONTENT: f32 = control::DIALOG_WIDTH - 2.0 * spacing::LG;
 /// The QR's side. Token candidate: none names it.
 const QR_SIDE: f32 = 168.0;
 /// A step's number disc.
@@ -412,7 +410,7 @@ fn step(index: usize, text: &str, done: usize, cx: &ViewCx<'_>) -> View {
             },
         ))
     };
-    let mut line = view::row(Key::indexed("magnetita-adb-step", at)).gap(spacing::SM);
+    let mut line = view::row(Key::indexed("magnetita-adb-step", at)).gap(cx.theme.spacing.sm);
     line.style.align_items = AlignItems::FLEX_START;
     line.child(body).child(
         view::text(
@@ -428,7 +426,7 @@ fn step(index: usize, text: &str, done: usize, cx: &ViewCx<'_>) -> View {
                 },
             ),
         )
-        .max_width(CONTENT - STEP_DISC - spacing::SM),
+        .max_width(content(cx) - STEP_DISC - cx.theme.spacing.sm),
     )
 }
 
@@ -479,7 +477,7 @@ fn code_boxes(cx: &ViewCx<'_>, typed: &str) -> View {
 
 /// A status line: `icon` and `text` in `role`.
 fn line(key: &str, lead: View, text: &str, role: Role, cx: &ViewCx<'_>) -> View {
-    centred(view::row(Key::named(key)).gap(spacing::SM))
+    centred(view::row(Key::named(key)).gap(cx.theme.spacing.sm))
         .child(lead)
         .child(
             view::text(
@@ -487,8 +485,13 @@ fn line(key: &str, lead: View, text: &str, role: Role, cx: &ViewCx<'_>) -> View 
                 text,
                 style(cx.theme.type_scale.row_secondary, Weight::Regular, role),
             )
-            .max_width(CONTENT - icon::MD - spacing::SM),
+            .max_width(content(cx) - icon::MD - cx.theme.spacing.sm),
         )
+}
+
+/// The width of the dialog card's content.
+fn content(cx: &ViewCx<'_>) -> f32 {
+    control::DIALOG_WIDTH - 2.0 * cx.theme.spacing.lg
 }
 
 /// The dialog's content, for the window's modal slot.
@@ -512,7 +515,7 @@ pub fn view(handle: &AdbHandle, cx: &ViewCx<'_>) -> View {
             true,
             cx,
         ));
-    let mut dialog = full(view::col(Key::named("magnetita-adb")).gap(spacing::MD))
+    let mut dialog = full(view::col(Key::named("magnetita-adb")).gap(cx.theme.spacing.md))
         .child(header)
         .child(
             view::text(
@@ -520,7 +523,7 @@ pub fn view(handle: &AdbHandle, cx: &ViewCx<'_>) -> View {
                 copy::adb::INTRO,
                 style(scale.row_secondary, Weight::Regular, Role::TextLo),
             )
-            .max_width(CONTENT),
+            .max_width(content(cx)),
         )
         .child(full(segmented(
             keys::tabs(),
@@ -533,12 +536,12 @@ pub fn view(handle: &AdbHandle, cx: &ViewCx<'_>) -> View {
         Tab::Qr => (copy::adb::STEP_QR_TAP, copy::adb::STEP_QR_SCAN),
         Tab::Code => (copy::adb::STEP_CODE_TAP, copy::adb::STEP_CODE_TYPE),
     };
-    let mut steps = full(view::col(Key::named("magnetita-adb-steps")).gap(spacing::SM));
+    let mut steps = full(view::col(Key::named("magnetita-adb-steps")).gap(cx.theme.spacing.sm));
     for (index, text) in [copy::adb::STEP_SETTINGS, second, third].iter().enumerate() {
         steps = steps.child(step(index, text, done, cx));
     }
     dialog = dialog.child(steps);
-    let mut visual = view::col(Key::named("magnetita-adb-visual")).gap(spacing::SM);
+    let mut visual = view::col(Key::named("magnetita-adb-visual")).gap(cx.theme.spacing.sm);
     visual.style.align_items = AlignItems::CENTER;
     visual.style.size.width = taffy::Dimension::percent(1.0);
     match state.tab {
@@ -649,7 +652,7 @@ pub fn view(handle: &AdbHandle, cx: &ViewCx<'_>) -> View {
     if let Some(status) = status {
         dialog = dialog.child(status);
     }
-    let mut buttons = full(view::row(Key::named("magnetita-adb-buttons")).gap(spacing::SM));
+    let mut buttons = full(view::row(Key::named("magnetita-adb-buttons")).gap(cx.theme.spacing.sm));
     buttons.style.justify_content = JustifyContent::FLEX_END;
     buttons = buttons.child(button(
         keys::cancel(),

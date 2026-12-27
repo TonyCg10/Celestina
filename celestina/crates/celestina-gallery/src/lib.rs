@@ -85,7 +85,7 @@ use celestina_media::{
     transport::{transport, TransportLabels, TransportModel, HEIGHT},
 };
 use celestina_paint::{shape::monotone, IconKey, Role, TextStyle, Weight};
-use celestina_tokens::{size::WINDOW_MARGIN, spacing};
+use celestina_tokens::spacing;
 use celestina_ui::{view, DrawPart, DrawShape, Ink, KeyMods, ListKey, PointerEvent, PointerPhase};
 use hematita_core::usage::layout::{squarify, Rect as LayoutRect};
 use taffy::{AlignItems, JustifyContent};
@@ -652,6 +652,7 @@ fn caption(key: Key, text: &str, cx: &ViewCx<'_>) -> View {
 
 /// `children` in a row, centred across it.
 fn line(key: Key, children: Vec<View>) -> View {
+    // style: allow the boards' own layout in a development tool
     let mut line = view::row(key).gap(spacing::LG).children(children);
     line.style.align_items = AlignItems::CENTER;
     line
@@ -660,7 +661,7 @@ fn line(key: Key, children: Vec<View>) -> View {
 /// One control over its caption.
 fn shown(name: &str, n: u64, text: &str, control: View, cx: &ViewCx<'_>) -> View {
     let mut cell = view::col(board_key(name, n))
-        .gap(spacing::XS)
+        .gap(cx.theme.spacing.xs)
         .child(control)
         .child(caption(board_key(&format!("{name}/caption"), n), text, cx));
     cell.style.align_items = AlignItems::START;
@@ -1284,7 +1285,7 @@ impl Gallery {
             ],
         );
         view::col(board_key(name, 2))
-            .gap(spacing::LG)
+            .gap(cx.theme.spacing.lg)
             .child(board)
             .child(second)
     }
@@ -1331,7 +1332,7 @@ impl Gallery {
         let body = list(control_key(name, 0), &self.list, rows, LIST_VIEWPORT, |i| {
             let mut row = view::row(list_row_key(i))
                 .height(LIST_ROW)
-                .padding_xy(spacing::MD, 0.0)
+                .padding_xy(cx.theme.spacing.md, 0.0)
                 .interactive()
                 .child(view::text(
                     Key::indexed("gallery-list-text", i as u64),
@@ -1340,13 +1341,15 @@ impl Gallery {
                 ));
             row.style.align_items = AlignItems::CENTER;
             if cursor == Some(i) {
-                row = row.fill(Role::HairlineControl).radius(spacing::SM);
+                row = row
+                    .fill(Role::HairlineControl)
+                    .radius(cx.theme.metrics.radius.sm);
             }
             row
         });
         let built = format!("{LIST_ROWS} rows; a frame builds only the ones in view");
         let mut board = view::col(board_key(name, 0))
-            .gap(spacing::XS)
+            .gap(cx.theme.spacing.xs)
             .child(body.width(BOARD_WIDTH))
             .child(caption(board_key("list/caption", 0), &built, cx));
         board.style.align_items = AlignItems::START;
@@ -1391,7 +1394,7 @@ impl Gallery {
         );
         let built = format!("{MEDIA_CELLS} cells; a frame builds only the rows in view");
         let mut board = view::col(board_key(name, 0))
-            .gap(spacing::XS)
+            .gap(cx.theme.spacing.xs)
             .child(body.width(MEDIA_VIEWPORT.0))
             .child(caption(board_key("media-grid/caption", 0), &built, cx));
         board.style.align_items = AlignItems::START;
@@ -1459,7 +1462,7 @@ impl Gallery {
         let picture = self.picture.flatten();
         let zoom = ZoomState::default();
         let mut board = view::col(board_key(name, 0))
-            .gap(spacing::XS)
+            .gap(cx.theme.spacing.xs)
             .child(still_stage(
                 key, 0, stage, picture, picture, &zoom, chrome, 1.0,
             ))
@@ -1545,9 +1548,11 @@ impl Gallery {
         }
         let rows = Rows::Uniform {
             count: USAGE_ENTRIES.len(),
+            // style: allow the list keys need the row height and have no theme
             height: spacing::ROW_HEIGHT,
         };
         self.usage
+            // style: allow the same list, without a theme
             .key(list_key, mods, rows, USAGE_LIST.1 - 2.0 * spacing::SM)
             == ListOutcome::Moved
     }
@@ -1621,7 +1626,7 @@ impl App for Gallery {
             .filter(|(_, (name, _))| !self.graph_only || *name == "graph");
         let sections = shown.map(|(index, (name, text))| {
             view::col(section_key(index))
-                .gap(spacing::MD)
+                .gap(cx.theme.spacing.md)
                 .child(view::text(
                     Key::indexed("gallery-label", index as u64),
                     text,
@@ -1630,8 +1635,8 @@ impl App for Gallery {
                 .children(self.section(name, cx))
         });
         let content = view::col(content_key())
-            .padding(WINDOW_MARGIN)
-            .gap(spacing::XXXL)
+            .padding(cx.theme.spacing.lg)
+            .gap(cx.theme.spacing.xxxl)
             .children(sections);
         view::col(Key::named("gallery-root"))
             .size(cx.size.0, cx.size.1)
@@ -1898,7 +1903,7 @@ impl App for Gallery {
             role: Role::TextHi,
         };
         let mut buttons = view::row(Key::named("gallery-dialog/buttons"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(button(
                 dialog_cancel_key(),
                 "Cancel",
@@ -1916,7 +1921,7 @@ impl App for Gallery {
         buttons.style.justify_content = JustifyContent::END;
         Some(
             view::col(Key::named("gallery-dialog"))
-                .gap(spacing::LG)
+                .gap(cx.theme.spacing.lg)
                 .child(view::text(
                     Key::named("gallery-dialog/title"),
                     "Rename device",
@@ -1954,8 +1959,8 @@ impl App for Gallery {
         Some(
             view::col(Key::named("gallery-second"))
                 .size(cx.size.0, cx.size.1)
-                .padding(WINDOW_MARGIN)
-                .gap(spacing::LG)
+                .padding(cx.theme.spacing.lg)
+                .gap(cx.theme.spacing.lg)
                 .child(text_field(
                     second_key(0),
                     SECOND_FIELD,

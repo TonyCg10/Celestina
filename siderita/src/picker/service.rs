@@ -5,12 +5,16 @@
 
 use std::{
     collections::HashMap,
-    ffi::{OsStr, OsString},
-    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use siderita_parts::pick::{filters_from, Answer, Filter, Mode, Request};
+use siderita_parts::pick::{
+    options::{
+        bool_option, choices, compose_save_files, current_file, current_folder, file_names,
+        filtering, label, picked_results, string_option, Options,
+    },
+    Answer, Answered, Mode, Picked, Request,
+};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 use crate::{
@@ -21,7 +25,6 @@ use crate::{
 const RESPONSE_SUCCESS: u32 = 0;
 const RESPONSE_CANCELLED: u32 = 1;
 
-type Options = HashMap<String, OwnedValue>;
 type Reply = (u32, Options);
 
 /// What a method call carries besides the object server.
@@ -58,18 +61,24 @@ impl FileChooser {
             Vec::new()
         };
         let answer = Answer::default();
+        let picked: Answered<Picked> = Answered::default();
+        let filtering = filtering(options);
         let request = Request {
             token: token.clone(),
             mode: call.mode,
             app_id: call.app_id,
             parent_window: call.parent_window,
             title: call.title,
-            accept_label: string_option(options, "accept_label").unwrap_or_default(),
+            accept_label: label(&string_option(options, "accept_label").unwrap_or_default()),
             multiple: bool_option(options, "multiple") && !saving_many,
             directory: bool_option(options, "directory") || saving_many,
             current_folder: current_folder(options),
             current_name: string_option(options, "current_name").unwrap_or_default(),
-            filters: filters(options),
+            filters: filtering.filters,
+            current_filter: filtering.current,
+            choices: choices(options),
+            current_file: current_file(options),
+            picked: picked.clone(),
             answer: answer.clone(),
         };
         let writable = writable(call.mode, options);
@@ -99,6 +108,11 @@ impl FileChooser {
                     return (RESPONSE_CANCELLED, HashMap::new());
                 }
                 let mut results: Options = HashMap::new();
+                picked_results(
+                    &mut results,
+                    picked.peek().unwrap_or_default(),
+                    filtering.wire,
+                );
                 if let Ok(value) = OwnedValue::try_from(Value::from(uris)) {
                     results.insert("uris".to_owned(), value);
                 }
@@ -197,88 +211,4 @@ fn writable(mode: Mode, options: &Options) -> bool {
         Mode::Save | Mode::Saves => true,
         Mode::Open => bool_option(options, "directory") || bool_option(options, "writable"),
     }
-}
-
-fn bool_option(options: &Options, key: &str) -> bool {
-    options
-        .get(key)
-        .and_then(|value| bool::try_from(value).ok())
-        .unwrap_or(false)
-}
-
-fn string_option(options: &Options, key: &str) -> Option<String> {
-    options
-        .get(key)
-        .and_then(|value| String::try_from(value.try_clone().ok()?).ok())
-}
-
-/// A NUL-terminated byte string option, cut at the NUL.
-fn bytes_option(options: &Options, key: &str) -> Option<Vec<u8>> {
-    let value = options.get(key)?;
-    let bytes = Vec::<u8>::try_from(value.try_clone().ok()?).ok()?;
-    Some(bytes.into_iter().take_while(|byte| *byte != 0).collect())
-}
-
-fn current_folder(options: &Options) -> Option<PathBuf> {
-    let bytes = bytes_option(options, "current_folder").filter(|b| !b.is_empty())?;
-    Some(celestina_core::percent::path_from_bytes(&bytes))
-}
-
-fn filters(options: &Options) -> Vec<Filter> {
-    let Some(Ok(value)) = options.get("filters").map(OwnedValue::try_clone) else {
-        return Vec::new();
-    };
-    match Vec::<(String, Vec<(u32, String)>)>::try_from(value) {
-        Ok(list) => filters_from(list),
-        Err(_) => Vec::new(),
-    }
-}
-
-/// The names `SaveFiles` asked for, stripped of any directory.
-fn file_names(options: &Options) -> Vec<OsString> {
-    let Some(Ok(value)) = options.get("files").map(OwnedValue::try_clone) else {
-        return Vec::new();
-    };
-    let Ok(raw) = Vec::<Vec<u8>>::try_from(value) else {
-        return Vec::new();
-    };
-    raw.into_iter()
-        .filter_map(|bytes| {
-            let trimmed: Vec<u8> = bytes.into_iter().take_while(|byte| *byte != 0).collect();
-            let name = celestina_core::percent::path_from_bytes(&trimmed);
-            let name = name.file_name()?.to_os_string();
-            (name != OsStr::new(".") && name != OsStr::new("..")).then_some(name)
-        })
-        .collect()
-}
-
-/// `names` inside `folder`, none over an existing file and no two alike:
-/// a taken name gets ` (2)`, ` (3)` before its extension.
-pub fn compose_save_files(folder: &Path, names: &[OsString]) -> Vec<PathBuf> {
-    let mut taken: Vec<PathBuf> = Vec::with_capacity(names.len());
-    for name in names {
-        let mut candidate = folder.join(name);
-        let mut attempt = 2u32;
-        while taken.contains(&candidate) || std::fs::symlink_metadata(&candidate).is_ok() {
-            candidate = folder.join(numbered(name, attempt));
-            let Some(next) = attempt.checked_add(1) else {
-                break;
-            };
-            attempt = next;
-        }
-        taken.push(candidate);
-    }
-    taken
-}
-
-fn numbered(name: &OsStr, attempt: u32) -> OsString {
-    let as_path = Path::new(name);
-    let stem = as_path.file_stem().unwrap_or(name);
-    let mut out = OsString::from(stem);
-    out.push(format!(" ({attempt})"));
-    if let Some(extension) = as_path.extension() {
-        out.push(".");
-        out.push(extension);
-    }
-    out
 }

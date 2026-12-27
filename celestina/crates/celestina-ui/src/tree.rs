@@ -21,6 +21,7 @@ use crate::{
     field::{Field, FieldId},
     highlight::{glide_lifts, lifts_moving, Highlight, Lift, Plate},
     key::Key,
+    layout::text::TextCache,
     slider::{Slider, SliderMetrics},
     view::ViewKind,
 };
@@ -170,10 +171,11 @@ pub(crate) struct Slot {
     /// built by the paint walk; the title of a `Marquee`, built by the layout
     /// or the paint walk.
     pub run: Option<TextRun>,
-    /// A reduced-motion `Marquee`'s line, or a one-line `Text` laid out
-    /// narrower than itself, cut with an ellipsis, and the width it was cut
-    /// to.
+    /// A reduced-motion `Marquee`'s line cut with an ellipsis, and the width
+    /// it was cut to.
     pub cut: Option<(f32, TextRun)>,
+    /// What a `Text` node measured and what it shows of its text.
+    pub text: TextCache,
     /// The motion of a `Waves` or `Marquee` node.
     pub ambient: Ambient,
     /// The editor of a `Field` node; it outlives every update that keeps

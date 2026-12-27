@@ -47,7 +47,7 @@ pub fn segmented(key: Key, options: &[&str], selected: usize, cx: &ViewCx<'_>) -
             let text = options.get(index).copied().unwrap_or_default();
             segment
                 .padding_xy(space.md, 0.0)
-                .child(view::text(words, text, style))
+                .child(view::text(words, text, style).elide())
         },
     )
 }
@@ -91,7 +91,7 @@ pub(crate) fn selected_key(key: &Key) -> Key {
 fn selected_plate(key: &Key, radius: f32) -> View {
     let mut plate = view::draw(
         selected_key(key),
-        plate(radius, Ink::of(Role::SurfaceSelected)),
+        plate(radius, Ink::of(Role::SelectedWash)),
     )
     .absolute(0.0, 0.0)
     .slides()
@@ -118,7 +118,7 @@ fn card(
         let chosen = index == selected;
         // The chosen segment's plate is its child, which keeps no hover.
         let ink = if chosen {
-            Ink::of(Role::SurfaceSelected).alpha(0.0)
+            Ink::of(Role::SelectedWash).alpha(0.0)
         } else {
             ghost_ink(cx, own, cx.lit(own), Role::RowPressed)
         };

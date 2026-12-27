@@ -12,6 +12,7 @@ use std::{
 };
 
 use celestina_app::{Key, MenuItem, MenuItemKind, Notice, NoticeKind, UiEvent, View, ViewCx};
+use celestina_app_pieces::{cancel_key, confirm, confirm_key, Confirm};
 use cuprita_core::{
     error::BluetoothError,
     model::{BluetoothDevice, BluetoothSnapshot},
@@ -349,6 +350,9 @@ impl Drop for Link {
     }
 }
 
+/// The prefix of the keys of the dialog that asks before forgetting.
+pub const FORGET_PREFIX: &str = "cuprita-bt-forget";
+
 /// The Bluetooth page of the window.
 pub struct Page {
     state: State,
@@ -356,6 +360,8 @@ pub struct Page {
     workers: Workers,
     link: Option<Link>,
     menu: Option<OpenMenu>,
+    /// The address and name of the device whose removal is being asked about.
+    forgetting: Option<(String, String)>,
     /// The node with the keyboard focus inside the device card, as the last
     /// frame saw it: what Menu and Shift+F10 act on.
     focus: Option<Key>,
@@ -370,6 +376,7 @@ impl Page {
             workers,
             link: None,
             menu: None,
+            forgetting: None,
             focus: None,
         }
     }
@@ -487,18 +494,35 @@ impl Page {
         );
     }
 
-    fn forget(&mut self, address: &str) {
-        let name = self
+    /// Asks before forgetting: nothing is sent until the dialog's verb.
+    fn ask_to_forget(&mut self, address: &str) {
+        self.forgetting = self
             .state
             .device(address)
-            .map_or_else(String::new, |d| d.name);
+            .map(|d| (address.to_owned(), d.name));
+    }
+
+    fn forget(&mut self, address: String, name: String) {
         self.change(
-            Some(Edit::Device(address.to_owned())),
-            Change::Forget {
-                address: address.to_owned(),
-                name,
-            },
+            Some(Edit::Device(address.clone())),
+            Change::Forget { address, name },
         );
+    }
+
+    /// A press while the removal of a device is asked about.
+    fn answer(&mut self, key: Key) -> Reaction {
+        if key == cancel_key(FORGET_PREFIX) {
+            self.forgetting = None;
+        } else if key == confirm_key(FORGET_PREFIX) {
+            if let Some((address, name)) = self.forgetting.take() {
+                if !self.state.busy(&address) {
+                    self.forget(address, name);
+                }
+            }
+        } else {
+            return Reaction::No;
+        }
+        Reaction::Yes
     }
 
     /// The button on a device's row: pair, connect or disconnect.
@@ -600,6 +624,9 @@ impl Page {
     }
 
     fn pressed(&mut self, key: Key) -> Reaction {
+        if self.forgetting.is_some() {
+            return self.answer(key);
+        }
         if key == power_key() {
             self.toggle_power();
             return Reaction::Yes;
@@ -643,7 +670,7 @@ impl Page {
             Some(Pick::Pair(address)) => self.pair(&address),
             Some(Pick::Connect(address)) => self.connect(&address),
             Some(Pick::Disconnect(address)) => self.disconnect(&address),
-            Some(Pick::Forget(address)) => self.forget(&address),
+            Some(Pick::Forget(address)) => self.ask_to_forget(&address),
             None => {}
         }
     }
@@ -697,7 +724,34 @@ impl SectionView for Page {
                 eprintln!("cuprita: bluetooth is not fully served: {why:?}");
             }
         }
+        // An error page has nothing left to ask about.
+        if self.state.error.is_some() {
+            self.forgetting = None;
+        }
         notice
+    }
+
+    fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        let (_, name) = self.forgetting.as_ref()?;
+        let spec = Confirm {
+            title: &copy::forget_title(name),
+            body: Some(copy::FORGET_DEVICE_BODY),
+            verb: copy::FORGET,
+            busy: false,
+        };
+        Some(confirm(FORGET_PREFIX, spec, cx))
+    }
+
+    fn modal_open(&self) -> bool {
+        self.forgetting.is_some()
+    }
+
+    fn dismiss_modal(&mut self) -> Reaction {
+        if self.forgetting.take().is_some() {
+            Reaction::Yes
+        } else {
+            Reaction::No
+        }
     }
 
     fn shown(&mut self) {
@@ -712,6 +766,7 @@ impl SectionView for Page {
     /// looks at.
     fn hidden(&mut self) {
         self.focus = None;
+        self.forgetting = None;
         if self.link.is_some() && self.state.discovering() {
             self.change(Some(Edit::Discovering(false)), Change::Discovering(false));
         }

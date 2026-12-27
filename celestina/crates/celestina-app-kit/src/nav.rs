@@ -6,9 +6,11 @@
 //! applications' trees never share a key.
 
 use celestina_paint::{Role, TextStyle, Theme, Weight, LINE_HEIGHT};
-use celestina_tokens::generated::{border, control, icon, opacity, size, spacing};
+use celestina_tokens::generated::{border, control, icon, opacity};
 use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto, Position};
+
+use crate::selection;
 
 /// The gap between two items: the preview's 2 px. Token candidate: none
 /// names it.
@@ -90,10 +92,10 @@ pub const fn width(mode: NavMode) -> f32 {
     }
 }
 
-/// How wide the plate of the list is: [`width`] less the margin between the window's left
-/// edge and the plate, the same 16 px Siderita keeps around its side panel.
-pub const fn plate_width(mode: NavMode) -> f32 {
-    width(mode) - size::WINDOW_MARGIN
+/// How wide the plate of the list is: [`width`] less the window margin between
+/// the window's left edge and the plate.
+pub fn plate_width(theme: &Theme, mode: NavMode) -> f32 {
+    width(mode) - theme.metrics.window_margin
 }
 
 /// The key of the whole list of the application keyed `prefix`.
@@ -172,7 +174,7 @@ pub fn side_list_fitted<S: Section>(
     badge: impl Fn(S) -> u32,
 ) -> View {
     let (entries, at) = entries_of(sections, current, badge);
-    let row = fitted_row(sections.len(), room);
+    let row = fitted_row(theme, sections.len(), room);
     entries_view(theme, prefix, &entries, at, window_width, None, row)
 }
 
@@ -199,12 +201,12 @@ fn entries_of<S: Section>(
 
 /// The height of each of `count` items in a plate `room` px tall: the row
 /// height, or less, down to the badge's, when they would not fit.
-fn fitted_row(count: usize, room: f32) -> f32 {
+fn fitted_row(theme: &Theme, count: usize, room: f32) -> f32 {
     let count = count.max(1) as f32;
-    let free = room - 2.0 * spacing::XS - (count - 1.0) * ITEM_GAP;
+    let free = room - 2.0 * theme.spacing.xs - (count - 1.0) * ITEM_GAP;
     (free / count)
         .floor()
-        .clamp(BADGE_SIZE, spacing::ROW_HEIGHT)
+        .clamp(BADGE_SIZE, theme.metrics.window_row)
 }
 
 /// One line of the list an application builds at run time: an item or the
@@ -288,7 +290,7 @@ pub fn side_list_entries(
         current,
         window_width,
         footer,
-        spacing::ROW_HEIGHT,
+        theme.metrics.window_row,
     )
 }
 
@@ -304,7 +306,7 @@ fn entries_view(
 ) -> View {
     let mode = mode(window_width);
     // The marker's place follows the height of everything above the item.
-    let mut y = spacing::XS;
+    let mut y = theme.spacing.xs;
     let mut marker_y = None;
     let mut ordinal = 0;
     let mut lines = Vec::with_capacity(entries.len());
@@ -356,17 +358,17 @@ fn entries_view(
     // A plate of the window: the host blurs behind it and paints its edge;
     // without the blur it is the card's fill and hairline.
     let mut list = view::col(root_key(prefix))
-        .width(plate_width(mode))
+        .width(plate_width(theme, mode))
         .fill(Role::Card)
         .stroke(Role::HairlineCard)
         .glass_plate()
         .radius(theme.radius_lg)
         .gap(ITEM_GAP)
-        .padding_sides(spacing::XS, spacing::SM, spacing::XS);
+        .padding_sides(theme.spacing.xs, theme.spacing.sm, theme.spacing.xs);
     list.style.position = Position::Relative;
     // The plate sits off the window's left and bottom edges, as Siderita's side panel does.
-    list.style.margin.left = LengthPercentageAuto::length(size::WINDOW_MARGIN);
-    list.style.margin.bottom = LengthPercentageAuto::length(size::WINDOW_MARGIN);
+    list.style.margin.left = LengthPercentageAuto::length(theme.metrics.window_margin);
+    list.style.margin.bottom = LengthPercentageAuto::length(theme.metrics.window_margin);
     if let Some(y) = marker_y {
         list = list.child(marker(theme, prefix, mode, y, row));
     }
@@ -374,10 +376,10 @@ fn entries_view(
     if let Some(mut footer) = footer {
         // A footer wider than the card (a long label at a larger text scale)
         // is cut at the card's inside edge, never drawn past it.
-        footer.style.max_size.width = LengthPercentageAuto::length(footer_room());
+        footer.style.max_size.width = LengthPercentageAuto::length(footer_room(theme));
         footer = footer.clip();
         let mut foot = view::col(Key::named(&format!("{prefix}-nav-footer")))
-            .padding_sides(spacing::SM, 0.0, spacing::SM)
+            .padding_sides(theme.spacing.sm, 0.0, theme.spacing.sm)
             .child(footer);
         foot.style.margin.top = LengthPercentageAuto::auto();
         if mode == NavMode::Rail {
@@ -389,9 +391,9 @@ fn entries_view(
 }
 
 /// The width a footer has inside the list's card: the plate less the card's
-/// side padding. Apps cut a footer label to it with [`ellipsize`].
-pub const fn footer_room() -> f32 {
-    plate_width(NavMode::List) - 2.0 * spacing::SM
+/// side padding. A footer button takes it as its widest.
+pub fn footer_room(theme: &Theme) -> f32 {
+    plate_width(theme, NavMode::List) - 2.0 * theme.spacing.sm
 }
 
 /// The height of a group's label with the space around it.
@@ -415,7 +417,7 @@ pub fn group_label(theme: &Theme, key: &str, text: &str) -> View {
     let mut label = view::row(Key::named(key))
         .height(group_height(theme))
         .child(view::text(Key::named(&format!("{key}-text")), text, style));
-    label.style.padding.left = LengthPercentage::length(spacing::MD);
+    label.style.padding.left = LengthPercentage::length(theme.spacing.md);
     label.style.padding.top = LengthPercentage::length(control::NAV_GROUP_LABEL_ABOVE);
     label.style.padding.bottom = LengthPercentage::length(control::NAV_GROUP_LABEL_BELOW);
     label
@@ -430,11 +432,10 @@ pub fn marker_key(prefix: &str) -> Key {
 /// list, so a new choice slides it to its row instead of lighting the row
 /// where it lands.
 fn marker(theme: &Theme, prefix: &str, mode: NavMode, y: f32, row: f32) -> View {
-    view::col(marker_key(prefix))
-        .absolute(spacing::SM, y)
-        .size(plate_width(mode) - 2.0 * spacing::SM, row)
-        .radius(theme.radius_md)
-        .fill(Role::SurfaceSelected)
+    selection::mark(marker_key(prefix), theme.radius_md)
+        .absolute(theme.spacing.sm, y)
+        .size(plate_width(theme, mode) - 2.0 * theme.spacing.sm, row)
+        .fill(Role::SelectedWash)
         .slides()
 }
 
@@ -468,7 +469,7 @@ fn badge_view(theme: &Theme, prefix: &str, index: usize, count: u32, mode: NavMo
                 .height(BADGE_SIZE)
                 .radius(BADGE_SIZE / 2.0)
                 .fill(Role::Accent)
-                .padding_xy(spacing::SM, 0.0)
+                .padding_xy(theme.spacing.sm, 0.0)
                 .child(view::text(
                     Key::indexed(&format!("{prefix}-nav-badge-text"), index as u64),
                     &shown,
@@ -488,8 +489,8 @@ fn badge_view(theme: &Theme, prefix: &str, index: usize, count: u32, mode: NavMo
                 .absolute(0.0, 0.0);
             dot.style.position = Position::Absolute;
             dot.style.inset.left = LengthPercentageAuto::auto();
-            dot.style.inset.right = LengthPercentageAuto::length(spacing::SM);
-            dot.style.inset.top = LengthPercentageAuto::length(spacing::SM);
+            dot.style.inset.right = LengthPercentageAuto::length(theme.spacing.sm);
+            dot.style.inset.top = LengthPercentageAuto::length(theme.spacing.sm);
             dot
         }
     }
@@ -502,45 +503,6 @@ struct Line<'a> {
     badge: u32,
     detail: Option<Detail<'a>>,
     muted: bool,
-}
-
-/// `text` cut with an ellipsis to one line of `room` px at type `size`. A
-/// view has no text measure: each glyph counts as `0.6 * size` (at least 7
-/// px), wider than the suite's font sets any of them. The one estimate the
-/// apps share.
-pub fn ellipsize(text: &str, room: f32, size: f32) -> String {
-    let glyph = (size * 0.6).max(7.0);
-    celestina_ui::fit_end(text, room.max(glyph), |cut| {
-        cut.chars().count() as f32 * glyph
-    })
-}
-
-/// The room a title has in the list: the plate less the item's insets, the
-/// icon, its gap and the badge, which keeps its place. A view has no text
-/// measure, so a glyph counts as `0.6 * size`, wider than the suite's font
-/// sets any of them.
-fn title_room(theme: &Theme, badge: u32, detail: bool) -> (f32, f32) {
-    let glyph = (theme.type_scale.body * 0.6).max(7.0);
-    let badge_room = if detail {
-        spacing::MD + DETAIL_ROOM
-    } else if badge == 0 {
-        0.0
-    } else {
-        let digits = if badge > BADGE_MAX {
-            3
-        } else {
-            badge.to_string().len()
-        };
-        spacing::MD
-            + (digits as f32 * theme.type_scale.mini * 0.6 + 2.0 * spacing::SM).max(BADGE_SIZE)
-    };
-    let room = plate_width(NavMode::List)
-        - 2.0 * spacing::SM
-        - 2.0 * spacing::MD
-        - icon::MD
-        - spacing::MD
-        - badge_room;
-    (room.max(glyph), glyph)
 }
 
 fn item(
@@ -566,7 +528,7 @@ fn item(
     )
     .tint(if current { Role::AccentLink } else { ink });
     let mut item = view::row(item_key_at(prefix, index))
-        .height(spacing::ROW_HEIGHT)
+        .height(theme.metrics.window_row)
         .radius(theme.radius_md)
         .plate(Plate::Piece)
         .ring_outside(border::FOCUS)
@@ -577,7 +539,7 @@ fn item(
     item.style.position = Position::Relative;
     match mode {
         NavMode::List => {
-            item = item.padding_xy(spacing::MD, 0.0).gap(spacing::MD);
+            item = item.padding_xy(theme.spacing.md, 0.0).gap(theme.spacing.md);
             let style = TextStyle {
                 size: theme.type_scale.body,
                 weight: if current {
@@ -588,14 +550,12 @@ fn item(
                 tabular: false,
                 role: ink,
             };
-            let (room, glyph_width) = title_room(theme, badge, detail.is_some());
-            let shown =
-                celestina_ui::fit_end(title, room, |cut| cut.chars().count() as f32 * glyph_width);
-            item = item.child(view::text(
+            let name = view::text(
                 Key::indexed(&format!("{prefix}-nav-title"), index as u64),
-                &shown,
+                title,
                 style,
-            ));
+            );
+            item = item.child(name.elide());
             if badge > 0 {
                 item = item.child(badge_view(theme, prefix, index, badge, mode));
             }
@@ -646,6 +606,8 @@ fn item(
 
 #[cfg(test)]
 mod tests {
+    use celestina_tokens::generated::spacing;
+
     use super::*;
     use celestina_ui::ViewKind;
 
@@ -706,10 +668,11 @@ mod tests {
             let marker = &view.children[0];
             assert_eq!(marker.key, marker_key("demo"));
             assert!(marker.slides && !marker.interactive);
+            assert_eq!(marker.children[0].key, selection::bar_key(marker.key));
             assert!(matches!(
                 marker.kind,
                 ViewKind::Box {
-                    fill: Some(Role::SurfaceSelected),
+                    fill: Some(Role::SelectedWash),
                     ..
                 }
             ));
@@ -729,14 +692,16 @@ mod tests {
             let mode = mode(width);
             assert_eq!(
                 view.style.margin.left,
-                LengthPercentageAuto::length(size::WINDOW_MARGIN)
+                LengthPercentageAuto::length(Theme::dark().metrics.window_margin)
             );
             assert_eq!(
                 view.style.margin.bottom,
-                LengthPercentageAuto::length(size::WINDOW_MARGIN)
+                LengthPercentageAuto::length(Theme::dark().metrics.window_margin)
             );
             // The margin and the plate fill the list's footprint.
-            assert_eq!(plate_width(mode) + size::WINDOW_MARGIN, self::width(mode));
+            let theme = Theme::dark();
+            let margin = theme.metrics.window_margin;
+            assert_eq!(plate_width(&theme, mode) + margin, self::width(mode));
         }
     }
 
@@ -814,7 +779,7 @@ mod tests {
             tight.children[0].style.inset.top.into_raw().value(),
             spacing::XS + 2.0 * (28.0 + ITEM_GAP)
         );
-        assert_eq!(fitted_row(3, 96.0), 28.0);
+        assert_eq!(fitted_row(&Theme::dark(), 3, 96.0), 28.0);
     }
 
     #[test]
@@ -942,7 +907,7 @@ mod tests {
         let card = rect_of(&tree, root_key("demo"));
         let footer = rect_of(&tree, Key::named("wide-footer"));
         assert!(footer.x + footer.w <= card.x + card.w - spacing::SM + 0.5);
-        assert!(footer.w <= footer_room() + 0.5);
+        assert!(footer.w <= footer_room(&theme) + 0.5);
     }
 
     #[test]
@@ -1012,8 +977,14 @@ mod tests {
         let mut words = Vec::new();
         texts(&view, &mut words);
         assert_eq!(words.len(), 2);
-        assert!(words[0].ends_with('\u{2026}'), "{words:?}");
-        assert!(words[0].len() < "Juegos Secundario de prueba".len());
+        let title = find(&view, Key::indexed("demo-nav-title", 0));
+        assert!(matches!(
+            title.map(|t| &t.kind),
+            Some(ViewKind::Text {
+                fit: celestina_ui::TextFit::End,
+                ..
+            })
+        ));
         assert_eq!(words[1], "7");
         assert!(has(&view, badge_key_at("demo", 0)));
     }
@@ -1044,8 +1015,8 @@ mod tests {
         let root = view::row(Key::named("root")).size(1000.0, body).child(list);
         let tree = laid_out(root, (1000.0, body));
         let plate = rect_of(&tree, root_key("demo"));
-        assert_eq!(plate.h, body - size::WINDOW_MARGIN);
-        assert_eq!(plate.w, plate_width(NavMode::List));
+        assert_eq!(plate.h, body - Theme::dark().metrics.window_margin);
+        assert_eq!(plate.w, plate_width(&Theme::dark(), NavMode::List));
     }
 
     fn find(view: &View, key: Key) -> Option<&View> {

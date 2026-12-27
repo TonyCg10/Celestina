@@ -109,6 +109,7 @@ impl Thumbs {
     pub fn ensure(&self, source: &Path) -> Result<PathBuf, ThumbError> {
         self.ensure_with(source, |path| {
             celestina_image::decode_thumbnail_file(path, LARGE_THUMBNAIL_PIXELS)
+                // style: allow colour from data
                 .map(|decoded| Rgba {
                     rgba: decoded.rgba,
                     size: (decoded.width, decoded.height),

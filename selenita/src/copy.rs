@@ -94,6 +94,14 @@ pub const SHOW_IN_SIDERITA: &str = "Mostrar en Siderita";
 pub const TRASH: &str = "Mover a la papelera";
 pub const KEY_TRASH: &str = "Supr";
 
+/// The question before a capture or a recording goes: its title, what
+/// happens to the file and the verb.
+pub fn delete_title(name: &str) -> String {
+    format!("¿Borrar «{name}»?")
+}
+pub const DELETE_BODY: &str = "Se moverá a la papelera.";
+pub const DELETE: &str = "Borrar";
+
 /// The months of a row's date, short.
 pub const MONTHS: [&str; 12] = [
     "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
@@ -149,3 +157,14 @@ pub const CLOSE_PREVIEW: &str = "Cerrar la vista previa";
 /// The error line when the file could not be handed to Fluorita and the
 /// engine said nothing more (the worker is gone).
 pub const EDIT_FAILED: &str = "No se ha podido abrir Fluorita.";
+
+// The screen share's output chooser. Its `Cancelar` is the shared dialogs'.
+
+/// The chooser's title, also its window's.
+pub const SHARE_TITLE: &str = "¿Compartir pantalla?";
+
+/// What is being asked.
+pub const SHARE_BODY: &str = "Una aplicación quiere ver uno de tus monitores.";
+
+/// The button that shares the chosen monitor.
+pub const SHARE: &str = "Compartir";

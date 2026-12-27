@@ -36,6 +36,7 @@ pub mod portal;
 pub mod qr;
 pub mod scroll;
 pub mod secret;
+pub mod selection;
 pub mod size;
 pub mod table;
 pub mod topbar;

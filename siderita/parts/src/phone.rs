@@ -10,7 +10,7 @@ use celestina_app::{
     Key, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::generated::radius;
 use celestina_ui::{view, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -122,7 +122,7 @@ pub fn view(device: Option<&Device>, cx: &ViewCx<'_>) -> View {
     } else {
         copy::PH_DISCONNECTED
     };
-    let mut status = view::row(Key::named("sid-phone-status")).gap(spacing::SM);
+    let mut status = view::row(Key::named("sid-phone-status")).gap(cx.theme.spacing.sm);
     status.style.align_items = AlignItems::CENTER;
     let status = status.children([
         view::col(Key::named("sid-phone-dot"))
@@ -143,7 +143,7 @@ pub fn view(device: Option<&Device>, cx: &ViewCx<'_>) -> View {
     head.style.justify_content = JustifyContent::SPACE_BETWEEN;
     let head = head.children([
         view::col(Key::named("sid-phone-names"))
-            .gap(spacing::XS)
+            .gap(cx.theme.spacing.xs)
             .children([
                 view::text(
                     Key::named("sid-phone-name"),
@@ -161,10 +161,10 @@ pub fn view(device: Option<&Device>, cx: &ViewCx<'_>) -> View {
         .unwrap_or(copy::PH_NOTHING);
     let artist = media.map_or("", |d| d.media_artist.as_str());
     let share = media.map_or(0.0, progress);
-    let track_width = (width - ARTWORK - 3.0 * spacing::LG).max(0.0);
+    let track_width = (width - ARTWORK - 3.0 * cx.theme.spacing.lg).max(0.0);
     let on = connected && media.is_some();
     let playing = media.is_some_and(|d| d.media_playing);
-    let mut transport = view::row(Key::named("sid-phone-transport")).gap(spacing::SM);
+    let mut transport = view::row(Key::named("sid-phone-transport")).gap(cx.theme.spacing.sm);
     transport.style.justify_content = JustifyContent::CENTER;
     let transport = transport.children([
         icon_button(
@@ -200,7 +200,7 @@ pub fn view(device: Option<&Device>, cx: &ViewCx<'_>) -> View {
         .child(view::icon(Key::named("sid-phone-art-icon"), "music", 34.0).tint(Role::TextHi));
     let info = view::col(Key::named("sid-phone-info"))
         .width(track_width)
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .children([
             view::text(
                 Key::named("sid-phone-title"),
@@ -228,8 +228,8 @@ pub fn view(device: Option<&Device>, cx: &ViewCx<'_>) -> View {
         .size(width, PLATE_HEIGHT)
         .fill(Role::Card)
         .radius(cx.theme.radius_md)
-        .gap(spacing::LG)
-        .padding(spacing::MD);
+        .gap(cx.theme.spacing.lg)
+        .padding(cx.theme.spacing.md);
     plate.style.align_items = AlignItems::CENTER;
     let plate = plate.children([artwork, info]);
     let mut foot = view::row(Key::named("sid-phone-foot")).width(width);
@@ -240,7 +240,7 @@ pub fn view(device: Option<&Device>, cx: &ViewCx<'_>) -> View {
     ]);
     let body = view::col(Key::named("sid-phone"))
         .size(width, height)
-        .gap(spacing::LG)
+        .gap(cx.theme.spacing.lg)
         .children([head, plate, foot]);
     modal::sized(size, body)
 }

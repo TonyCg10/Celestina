@@ -7,7 +7,7 @@ use celestina_app::{
     View, ViewCx,
 };
 use celestina_paint::{Role, Theme};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key};
 use selenita_core::{names::CAPTURES_FOLDER, target::DELAYS, TargetKind};
 use taffy::{AlignItems, FlexWrap, LengthPercentageAuto};
@@ -46,8 +46,8 @@ pub fn divider(name: &'static str) -> View {
 
 fn first_line(capture: &Capture, cx: &ViewCx<'_>) -> View {
     let mut line = view::row(Key::named("selenita-capture-line"))
-        .gap(spacing::MD)
-        .padding_xy(spacing::SM, spacing::SM)
+        .gap(cx.theme.spacing.md)
+        .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.sm)
         .child(targets(capture, cx))
         .child(delay(capture, cx))
         .child(destinations(capture, cx));
@@ -83,7 +83,7 @@ fn delay(capture: &Capture, cx: &ViewCx<'_>) -> View {
         .position(|seconds| *seconds == capture.delay())
         .unwrap_or(0);
     let mut group = view::row(Key::named("selenita-delay-group"))
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(
             view::icon(Key::named("selenita-delay-icon"), DELAY_ICON, icon::SM)
                 .tint(Role::TextLo)
@@ -113,7 +113,7 @@ fn destinations(capture: &Capture, cx: &ViewCx<'_>) -> View {
     let folder = Label::owned(format!("{} {CAPTURES_FOLDER}", copy::SAVE_IN_FOLDER));
     let save_switch = icon_switch(save_key(), SAVE_ICON, folder, capture.saves(), true, cx);
     let mut group = view::row(Key::named("selenita-destinations"))
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(copy_switch)
         .child(save_switch)
         .child(camera(capture, cx));
@@ -144,8 +144,8 @@ fn outputs_line(capture: &Capture, cx: &ViewCx<'_>) -> View {
     let mut names = vec![copy::ALL_OUTPUTS];
     names.extend(capture.outputs().iter().map(String::as_str));
     let mut line = view::row(Key::named("selenita-outputs-line"))
-        .gap(spacing::SM)
-        .padding_xy(spacing::SM, spacing::SM)
+        .gap(cx.theme.spacing.sm)
+        .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.sm)
         .child(
             view::icon(Key::named("selenita-outputs-icon"), OUTPUT_ICON, icon::SM)
                 .tint(Role::TextLo)
@@ -166,7 +166,7 @@ fn outputs_line(capture: &Capture, cx: &ViewCx<'_>) -> View {
 pub fn status(capture: &Capture, theme: &Theme) -> Option<View> {
     let left = capture.seconds_left()?;
     let mut status = view::row(Key::named("selenita-status-delay"))
-        .gap(spacing::XS)
+        .gap(theme.spacing.xs)
         .child(
             view::icon(
                 Key::named("selenita-status-delay-icon"),

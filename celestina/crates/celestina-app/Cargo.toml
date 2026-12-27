@@ -55,7 +55,7 @@ celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 # A tick's `TickCx::rect_of` reads whether the last view hid a node
 # (`View::style` is a `taffy::Style`); the version `celestina-ui` lays out
 # with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # The session connection the file chooser (`celestina-app-kit`'s `portal`)
 # is opened on, from the host (`host/chooser.rs`). Same features as
 # `celestina-core`'s activation, so no new runtime joins the graph.

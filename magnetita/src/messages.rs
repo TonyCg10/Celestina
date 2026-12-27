@@ -8,8 +8,9 @@ use celestina_app::{
     },
     ImageCx, UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{search_button_key, state, State};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, spacing};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::{
     devices::{Conversation, Message},
@@ -19,10 +20,10 @@ use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
 
 use crate::{
     app::{Message as AppMessage, Workers},
-    contacts::{avatar, Arrival, Contacts, ContactsRead, Face, AVATAR},
+    contacts::{avatar, Arrival, Contacts, ContactsRead, Face},
     copy,
     inbox::{self, Clock, Entry, Row, Tab},
-    look::{ellipsize, style, with_icons},
+    look::{menu_item, right_press, style, with_icons, with_menu},
     section::{Cx, Page, PageMessage},
     source::{Action, Link},
 };
@@ -31,14 +32,14 @@ use crate::{
 pub const COMPOSER: FieldId = FieldId(0x7201);
 /// The search field.
 pub const SEARCH: FieldId = FieldId(0x7202);
+/// Between the lines of one row, and between the rows of a list.
+const LINE_GAP: f32 = 2.0;
+/// Between a code and the button that copies it.
+const CODE_GAP: f32 = 10.0;
 /// A conversation row's least height (board `Mensajes-2`). Token candidate.
 const ROW_HEIGHT: f32 = 64.0;
-/// The room a row's time takes at its right. Token candidate.
-const TIME_ROOM: f32 = 52.0;
 /// A bubble's widest share of the thread. Token candidate.
 const BUBBLE_SHARE: f32 = 0.78;
-/// A bubble's corner radius. Token candidate.
-const BUBBLE_RADIUS: f32 = 12.0;
 /// The unread pill's height and least width. Token candidate.
 const PILL: f32 = 18.0;
 
@@ -76,6 +77,9 @@ pub mod keys {
     pub fn search() -> Key {
         Key::named("magnetita-messages-search")
     }
+    pub fn row_menu(index: usize) -> Key {
+        Key::indexed("magnetita-conversation-menu", index as u64)
+    }
     pub fn search_field() -> Key {
         Key::named("magnetita-messages-search-field")
     }
@@ -88,6 +92,11 @@ pub mod keys {
     pub fn send() -> Key {
         Key::named("magnetita-composer-send")
     }
+}
+
+/// Copies the digits only: a form field takes them as they are.
+fn copy_digits(code: &str, cx: &mut dyn Cx) {
+    cx.copy(code.chars().filter(char::is_ascii_digit).collect());
 }
 
 struct Open {
@@ -125,6 +134,9 @@ pub struct MessagesPage {
     /// "Now" and the zone the rows' days and times are read against;
     /// refreshed with every list.
     clock: Clock,
+    /// The open row menu: its anchor, thread and code, held at the right
+    /// press since a new text reorders the rows.
+    menu: Option<(Key, u64, Option<String>)>,
 }
 
 impl MessagesPage {
@@ -145,6 +157,7 @@ impl MessagesPage {
             pinned: false,
             top: false,
             clock: Clock::system(),
+            menu: None,
         }
     }
 
@@ -213,6 +226,26 @@ impl MessagesPage {
             .read(self.device.as_deref(), &self.workers, |read| {
                 wrap(Msg::Contacts(read))
             });
+    }
+
+    /// The list is in front and has conversations to search.
+    fn searchable(&self) -> bool {
+        self.open.is_none() && self.conversations.is_some()
+    }
+
+    /// Copies the code of the row whose button is keyed `key`.
+    fn copy_code(&self, key: Key, cx: &mut dyn Cx) -> bool {
+        let code = self
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(index, _)| keys::copy(*index) == key)
+            .and_then(|(_, row)| row.code.as_deref());
+        let Some(code) = code else {
+            return false;
+        };
+        copy_digits(code, cx);
+        true
     }
 
     fn close_search(&mut self, cx: &mut dyn Cx) -> bool {
@@ -336,88 +369,85 @@ impl MessagesPage {
         } else {
             (Weight::Regular, Role::TextLo)
         };
-        // A view has no text measure: what each line may take is worked out
-        // from the column and cut with an ellipsis.
-        let words_room =
-            crate::app::list_width(cx.size.0) - 2.0 * spacing::SM - AVATAR - spacing::MD;
-        let tag_room = if row_info.tag.is_empty() {
-            0.0
-        } else {
-            ellipsize(&row_info.tag, words_room / 3.0, scale.caption)
-                .chars()
-                .count() as f32
-                * (scale.caption * 0.6).max(7.0)
-                + spacing::SM
-        };
-        let number_room = if row_info.number.is_empty() || row_info.code.is_none() {
-            0.0
-        } else {
-            row_info.number.chars().count() as f32 * (scale.caption * 0.6).max(7.0) + spacing::SM
-        };
-        let title_room =
-            (words_room - TIME_ROOM - tag_room - number_room - 2.0 * spacing::SM).max(0.0);
-        let mut head = view::row(Key::indexed("magnetita-conversation-head", at)).gap(spacing::SM);
+        let mut head =
+            view::row(Key::indexed("magnetita-conversation-head", at)).gap(cx.theme.spacing.sm);
         head.style.align_items = AlignItems::CENTER;
         head.style.size.width = Dimension::percent(1.0);
-        head = head.child(view::text(
-            Key::indexed("magnetita-conversation-name", at),
-            &ellipsize(&row_info.title, title_room, scale.row_title),
-            style(
-                scale.row_title,
-                if unread {
-                    Weight::Semibold
-                } else {
-                    Weight::Regular
-                },
-                Role::TextHi,
-            ),
-        ));
-        if number_room > 0.0 {
-            head = head.child(view::text(
-                Key::indexed("magnetita-conversation-number", at),
-                &row_info.number,
-                style(scale.caption, Weight::Regular, Role::TextLo),
-            ));
+        head = head.child(
+            view::text(
+                Key::indexed("magnetita-conversation-name", at),
+                &row_info.title,
+                style(
+                    scale.row_title,
+                    if unread {
+                        Weight::Semibold
+                    } else {
+                        Weight::Regular
+                    },
+                    Role::TextHi,
+                ),
+            )
+            .elide()
+            .min_width(0.0),
+        );
+        if !row_info.number.is_empty() && row_info.code.is_some() {
+            head = head.child(
+                view::text(
+                    Key::indexed("magnetita-conversation-number", at),
+                    &row_info.number,
+                    style(scale.caption, Weight::Regular, Role::TextLo),
+                )
+                .shrink(0.0),
+            );
         }
         if !row_info.tag.is_empty() {
-            head = head.child(view::text(
-                Key::indexed("magnetita-conversation-tag", at),
-                &ellipsize(&row_info.tag, words_room / 3.0, scale.caption),
-                style(scale.caption, Weight::Regular, Role::TextLo),
-            ));
+            head = head.child(
+                view::text(
+                    Key::indexed("magnetita-conversation-tag", at),
+                    &row_info.tag,
+                    style(scale.caption, Weight::Regular, Role::TextLo),
+                )
+                .elide()
+                .min_width(0.0),
+            );
         }
         let head = head
             .child(view::col(Key::indexed("magnetita-conversation-gap", at)).grow())
-            .child(view::text(
-                Key::indexed("magnetita-conversation-time", at),
-                &inbox::time_label(conversation.timestamp, self.clock),
-                TextStyle {
-                    tabular: true,
-                    ..style(scale.caption, time_weight, time_role)
-                },
-            ));
-        let pill_room = if unread { PILL + spacing::SM } else { 0.0 };
-        let mut foot = view::row(Key::indexed("magnetita-conversation-foot", at)).gap(spacing::SM);
+            .child(
+                view::text(
+                    Key::indexed("magnetita-conversation-time", at),
+                    &inbox::time_label(conversation.timestamp, self.clock),
+                    TextStyle {
+                        tabular: true,
+                        ..style(scale.caption, time_weight, time_role)
+                    },
+                )
+                .shrink(0.0),
+            );
+        let mut foot =
+            view::row(Key::indexed("magnetita-conversation-foot", at)).gap(cx.theme.spacing.sm);
         foot.style.align_items = AlignItems::CENTER;
         foot.style.size.width = Dimension::percent(1.0);
         let mut foot = foot.child(
             view::text(
                 Key::indexed("magnetita-conversation-snippet", at),
-                &ellipsize(&conversation.snippet, words_room - pill_room, scale.caption),
+                &conversation.snippet,
                 style(scale.caption, Weight::Regular, Role::TextLo),
             )
-            .grow(),
+            .elide()
+            .grow()
+            .min_width(0.0),
         );
         if unread {
             foot = foot.child(pill(at, conversation.unread, cx));
         }
         let mut words = view::col(Key::indexed("magnetita-conversation-words", at))
-            .gap(2.0)
+            .gap(LINE_GAP)
             .child(head);
         if let Some(code) = &row_info.code {
             words = words.child(code_line(at, index, code, cx));
         }
-        let words = words.child(foot).grow();
+        let words = words.child(foot).grow().min_width(0.0);
         let mut node = row(
             keys::row(index),
             vec![self.avatar_of(at, row_info, cx), words],
@@ -427,7 +457,7 @@ impl MessagesPage {
         .label(copy_row_label(conversation, row_info));
         node.style.min_size.height = LengthPercentageAuto::length(ROW_HEIGHT);
         node.style.size.width = Dimension::percent(1.0);
-        node
+        with_menu(keys::row_menu(index), node)
     }
 
     /// The contact's photo, else initials; a shield for a code, a hash for
@@ -448,8 +478,9 @@ impl MessagesPage {
     }
 
     fn thread_view(&self, open: &Open, cx: &ViewCx<'_>) -> View {
-        let bubble_width = crate::app::list_width(cx.size.0) * BUBBLE_SHARE - 2.0 * spacing::MD;
-        let mut thread = view::col(Key::named("magnetita-thread")).gap(spacing::XS);
+        let bubble_width =
+            crate::app::list_width(cx.theme, cx.size.0) * BUBBLE_SHARE - 2.0 * cx.theme.spacing.md;
+        let mut thread = view::col(Key::named("magnetita-thread")).gap(cx.theme.spacing.xs);
         thread.style.size.width = Dimension::percent(1.0);
         let mut previous: Option<&Message> = None;
         for (index, message) in open.messages.iter().enumerate() {
@@ -457,7 +488,7 @@ impl MessagesPage {
             previous = Some(message);
         }
         let enabled = !self.draft.trim().is_empty();
-        let mut composer = view::row(Key::named("magnetita-composer-row")).gap(spacing::SM);
+        let mut composer = view::row(Key::named("magnetita-composer-row")).gap(cx.theme.spacing.sm);
         composer.style.align_items = AlignItems::CENTER;
         composer.style.size.width = Dimension::percent(1.0);
         let composer = composer
@@ -479,7 +510,7 @@ impl MessagesPage {
                 enabled,
                 cx,
             ));
-        let mut page = view::col(Key::named("magnetita-thread-page")).gap(spacing::SM);
+        let mut page = view::col(Key::named("magnetita-thread-page")).gap(cx.theme.spacing.sm);
         page.style.size.width = Dimension::percent(1.0);
         page.child(thread).child(composer)
     }
@@ -487,7 +518,7 @@ impl MessagesPage {
     fn thread_head(&self, open: &Open, cx: &ViewCx<'_>) -> View {
         let scale = &cx.theme.type_scale;
         let mut header = view::row(Key::named("magnetita-thread-head"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .height(control::ICON_BUTTON_SIZE);
         header.style.align_items = AlignItems::CENTER;
         header
@@ -498,11 +529,15 @@ impl MessagesPage {
                 true,
                 cx,
             ))
-            .child(view::text(
-                Key::named("magnetita-thread-name"),
-                &open.label,
-                style(scale.row_title, Weight::Semibold, Role::TextHi),
-            ))
+            .child(
+                view::text(
+                    Key::named("magnetita-thread-name"),
+                    &open.label,
+                    style(scale.row_title, Weight::Semibold, Role::TextHi),
+                )
+                .elide()
+                .min_width(0.0),
+            )
     }
 }
 
@@ -517,7 +552,7 @@ fn copy_row_label(conversation: &Conversation, row: &Row) -> String {
 
 /// The code large in tabular figures and the button that copies its digits.
 fn code_line(at: u64, index: usize, code: &str, cx: &ViewCx<'_>) -> View {
-    let mut line = view::row(Key::indexed("magnetita-conversation-code-line", at)).gap(10.0);
+    let mut line = view::row(Key::indexed("magnetita-conversation-code-line", at)).gap(CODE_GAP);
     line.style.align_items = AlignItems::CENTER;
     line.style.size.width = Dimension::percent(1.0);
     line.child(view::text(
@@ -540,6 +575,7 @@ fn code_line(at: u64, index: usize, code: &str, cx: &ViewCx<'_>) -> View {
         Some("copy"),
         None,
         Role::TextHi,
+        cx.theme.spacing.xs,
     ))
 }
 
@@ -548,7 +584,7 @@ fn pill(at: u64, count: u32, cx: &ViewCx<'_>) -> View {
         .height(PILL)
         .radius(PILL / 2.0)
         .fill(Role::Accent)
-        .padding_xy(spacing::SM, 0.0)
+        .padding_xy(cx.theme.spacing.sm, 0.0)
         .child(view::text(
             Key::indexed("magnetita-conversation-pill-text", at),
             &count.to_string(),
@@ -580,9 +616,9 @@ fn bubble(
     };
     let mut body = view::col(Key::indexed("magnetita-bubble", at))
         .fill(fill)
-        .radius(BUBBLE_RADIUS)
-        .padding_xy(spacing::MD, spacing::SM)
-        .gap(2.0);
+        .radius(cx.theme.metrics.radius.row)
+        .padding_xy(cx.theme.spacing.md, cx.theme.spacing.sm)
+        .gap(LINE_GAP);
     let starts_run =
         previous.is_none_or(|p| p.from_me != message.from_me || p.name != message.name);
     if !message.from_me && starts_run && !message.name.is_empty() {
@@ -615,7 +651,7 @@ impl MessagesPage {
         if let Some(open) = &self.open {
             return self.thread_view(open, cx);
         }
-        let mut list = view::col(self.list_key()).gap(2.0);
+        let mut list = view::col(self.list_key()).gap(LINE_GAP);
         list.style.size.width = Dimension::percent(1.0);
         match (&self.device, &self.conversations) {
             (None, _) if self.down => {
@@ -674,58 +710,105 @@ impl Page for MessagesPage {
     }
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
-        crate::app::single(self.list_view(cx), cx.size.0)
+        crate::app::single(cx.theme, self.list_view(cx), cx.size.0)
     }
 
     fn header(&self, cx: &ViewCx<'_>) -> Option<(View, f32)> {
         if let Some(open) = &self.open {
             return Some((self.thread_head(open, cx), control::ICON_BUTTON_SIZE));
         }
-        if !self.searching || self.conversations.is_none() {
+        self.conversations.as_ref()?;
+        let names: Vec<String> = Tab::ALL
+            .iter()
+            .map(|tab| copy::messages::tab(tab.index(), self.unread_in(*tab)))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        // Beside nothing: the segments keep their own width at the start.
+        let tabs = view::row(Key::named("magnetita-messages-bar")).child(segmented(
+            keys::tabs(),
+            &names,
+            self.tab.index(),
+            cx,
+        ));
+        Some((tabs, control::SEGMENT_HEIGHT))
+    }
+
+    fn search(&self, cx: &ViewCx<'_>) -> Option<View> {
+        if !self.searchable() {
             return None;
         }
-        let mut search = view::col(Key::named("magnetita-search-head")).child(text_field(
+        Some(text_field(
             keys::search_field(),
             SEARCH,
             copy::messages::SEARCH_PLACEHOLDER,
             None,
             true,
             cx,
-        ));
-        search.style.size.width = Dimension::percent(1.0);
-        Some((search, control::FIELD_HEIGHT))
+        ))
     }
 
-    fn trailing(&self, cx: &ViewCx<'_>) -> Option<View> {
-        if self.open.is_some() || self.conversations.is_none() {
-            return None;
+    fn search_open(&self) -> bool {
+        self.searching
+    }
+
+    fn find(&mut self, cx: &mut dyn Cx) -> bool {
+        if !self.searchable() {
+            return false;
         }
-        let names: Vec<String> = Tab::ALL
-            .iter()
-            .map(|tab| copy::messages::tab(tab.index(), self.unread_in(*tab)))
-            .collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let mut bar = view::row(Key::named("magnetita-messages-bar")).gap(spacing::SM);
-        bar.style.align_items = AlignItems::CENTER;
-        Some(
-            bar.child(segmented(keys::tabs(), &names, self.tab.index(), cx))
-                .child(icon_button(
-                    keys::search(),
-                    "search",
-                    Label::new(if self.searching {
-                        copy::messages::SEARCH_CLOSE
-                    } else {
-                        copy::messages::SEARCH
-                    }),
-                    true,
-                    cx,
-                )),
-        )
+        self.searching = true;
+        cx.focus(keys::search_field());
+        true
+    }
+
+    fn menu_picked(&mut self, anchor: Key, index: usize, cx: &mut dyn Cx) -> bool {
+        let Some((at, thread, code)) = self.menu.take() else {
+            return false;
+        };
+        if at != anchor {
+            return false;
+        }
+        match index {
+            0 => {
+                let now = self
+                    .conversations
+                    .as_ref()
+                    .and_then(|list| list.iter().position(|c| c.thread == thread));
+                now.is_some_and(|at| self.open_row(at, cx))
+            }
+            _ => code.map(|code| copy_digits(&code, cx)).is_some(),
+        }
     }
 
     fn event(&mut self, ev: &UiEvent, cx: &mut dyn Cx) -> bool {
+        if let Some(anchor) = right_press(ev) {
+            let count = self.conversations.as_ref().map_or(0, Vec::len);
+            let Some(at) = (0..count).find(|at| keys::row_menu(*at) == anchor) else {
+                return false;
+            };
+            let Some(thread) = self
+                .conversations
+                .as_ref()
+                .and_then(|list| list.get(at))
+                .map(|c| c.thread)
+            else {
+                return false;
+            };
+            let code = self.rows.get(at).and_then(|row| row.code.clone());
+            let mut items = vec![menu_item(copy::messages::OPEN, true)];
+            if code.is_some() {
+                items.push(menu_item(copy::messages::COPY, true));
+            }
+            self.menu = Some((anchor, thread, code));
+            cx.open_menu_at_pointer(anchor, items);
+            return true;
+        }
         match ev {
-            UiEvent::Escape if self.open.is_none() && self.searching => self.close_search(cx),
+            UiEvent::Escape
+                if self.open.is_none() && (self.searching || !self.query.is_empty()) =>
+            {
+                self.close_search(cx);
+                true
+            }
             UiEvent::Escape => self.open.is_some() && self.close(cx),
             UiEvent::FieldChanged(id) if *id == COMPOSER => {
                 self.draft = cx.field_text(COMPOSER).unwrap_or_default();
@@ -739,24 +822,10 @@ impl Page for MessagesPage {
                 if *key == keys::back() {
                     return self.close(cx);
                 }
-                if *key == keys::search() {
-                    if self.searching {
-                        return self.close_search(cx);
-                    }
-                    self.searching = true;
-                    cx.focus(keys::search_field());
-                    return true;
+                if *key == search_button_key(crate::app::PREFIX) {
+                    return self.find(cx);
                 }
-                let copying = self
-                    .rows
-                    .iter()
-                    .enumerate()
-                    .find(|(index, _)| keys::copy(*index) == *key)
-                    .and_then(|(_, row)| row.code.clone());
-                if let Some(code) = copying {
-                    // The digits only: a form field takes them as they are.
-                    let digits: String = code.chars().filter(char::is_ascii_digit).collect();
-                    cx.copy(digits);
+                if self.copy_code(*key, cx) {
                     return true;
                 }
                 if let Some(tab) = Tab::ALL
@@ -873,6 +942,7 @@ impl Page for MessagesPage {
             return true;
         }
         self.device = device;
+        self.menu = None;
         self.conversations = None;
         self.rows.clear();
         self.contacts.replace(ContactIndex::default());
@@ -923,12 +993,14 @@ impl Page for MessagesPage {
     }
 }
 
+/// What the page says with no conversations to list.
 fn note(text: &str, cx: &ViewCx<'_>) -> View {
-    let mut note = view::text(
-        Key::named("magnetita-messages-note"),
-        text,
-        style(cx.theme.type_scale.row_title, Weight::Regular, Role::TextLo),
-    );
-    note.style.size.width = Dimension::percent(1.0);
-    note
+    let spec = State {
+        icon: "mail",
+        busy: false,
+        phrase: text,
+        explanation: None,
+        action: None,
+    };
+    state("magnetita-messages", spec, cx)
 }

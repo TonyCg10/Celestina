@@ -7,7 +7,7 @@ use celestina_app::{
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
-use super::{centred, dot, floating_card, text_style, Effect, Ui, POPOVER_PAD, POPOVER_ROW};
+use super::{centred, dot, floating_card, text_style, Effect, Ui};
 use crate::copy;
 
 const WIDTH: f32 = 360.0;
@@ -49,11 +49,11 @@ impl Ui {
 /// The sheet, while a link waits.
 pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     ui.link.first()?;
-    let width = WIDTH - 2.0 * (POPOVER_PAD + 8.0);
+    let width = WIDTH - 2.0 * (cx.theme.metrics.plate_padding + cx.theme.spacing.sm);
     let size = cx.theme.type_scale;
     let mut card = floating_card(view::col(Key::named("link-sheet")), cx)
-        .padding(POPOVER_PAD + 8.0)
-        .gap(8.0)
+        .padding(cx.theme.metrics.plate_padding + cx.theme.spacing.sm)
+        .gap(cx.theme.spacing.sm)
         .width(WIDTH)
         .child(view::text(
             Key::named("link-title"),
@@ -78,10 +78,10 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     for (i, profile) in ui.profiles.iter().enumerate() {
         card = card.child(
             centred(view::row(k_profile(i)))
-                .height(POPOVER_ROW)
-                .radius(10.0)
-                .padding_xy(10.0, 0.0)
-                .gap(10.0)
+                .height(cx.theme.metrics.window_row)
+                .radius(cx.theme.radius_button)
+                .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
+                .gap(10.0) // style: allow off the spacing ladder
                 .interactive()
                 .focusable()
                 .child(dot(Key::named("link-dot"), &profile.colour, 10.0))

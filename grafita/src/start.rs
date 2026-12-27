@@ -1,35 +1,28 @@
-//! The page of a tab with no document: the suite's welcome page with the lead,
+//! The page of a tab with no document: the suite's empty state with the lead,
 //! the two verbs, a refusal when a file was not opened, and the recent
 //! documents below (spec "Pages and states").
 
-use celestina_app::controls::RowState;
 use std::path::{Path, PathBuf};
 
 use celestina_app::{
-    controls::{button_with_icon, card, row, section_label, ButtonKind},
-    page::welcome,
+    controls::{button_with_icon, card, row, section_label, ButtonKind, RowState},
     scroll_area, ScrollState, ViewCx,
 };
+use celestina_app_pieces::{state, State, STATE_TILE};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, spacing, type_scale};
-use celestina_ui::{fit_end, fit_middle, view, Key, View};
-use taffy::{AlignItems, LengthPercentageAuto};
+use celestina_tokens::generated::control;
+use celestina_ui::{view, Align, Justify, Key, View};
 
 use crate::copy;
 
 /// The rows shown before the list scrolls. Token candidate.
 const ROWS_SHOWN: f32 = 8.0;
-/// What the page takes around the list (top bar, title, lead, verbs, label,
-/// gaps, the card's inset), estimated: a low window shows fewer rows.
-const AROUND_LIST: f32 = 250.0;
-/// The icon of a recent row. Token candidate.
+/// The icon of a recent row, and of the page's tile.
 const ROW_ICON: f32 = 16.0;
-/// A view has no text measure: a glyph of the name is estimated this wide,
-/// in ems, and one of the mono folder is exactly this wide.
-const GLYPH_EM: f32 = 0.6;
-/// The name keeps at most this share of a row's text room; the folder
-/// takes the rest.
+/// The most of a row's width the name takes; the folder has the rest.
 const NAME_SHARE: f32 = 0.6;
+/// A line of text against its size, to leave the list its room.
+const LINE: f32 = 1.5;
 
 pub fn open_key() -> Key {
     Key::named("grafita-start-open")
@@ -57,20 +50,16 @@ pub fn recent_of(key: Key, recents: &[PathBuf]) -> Option<&Path> {
         .map(|(_, path)| path.as_path())
 }
 
-fn text(key: &str, words: &str, size: f32, weight: Weight, role: Role) -> View {
-    view::text(
-        Key::named(key),
-        words,
-        TextStyle {
-            size,
-            weight,
-            tabular: false,
-            role,
-        },
-    )
+fn style(size: f32, weight: Weight, role: Role) -> TextStyle {
+    TextStyle {
+        size,
+        weight,
+        tabular: false,
+        role,
+    }
 }
 
-/// The page: the welcome block of the suite, its recents below. `refusal` is
+/// The page: the state with its two verbs, the recents below it. `refusal` is
 /// the core's words for the file that did not open; `scroll` is the list's.
 pub fn view(
     cx: &ViewCx<'_>,
@@ -78,59 +67,79 @@ pub fn view(
     refusal: Option<&str>,
     scroll: &ScrollState,
 ) -> View {
-    let verbs = vec![
-        button_with_icon(
+    let theme = cx.theme;
+    let verbs = view::row(Key::named("grafita-start-actions"))
+        .gap(theme.spacing.sm)
+        .child(button_with_icon(
             open_key(),
             "folder-open",
             copy::OPEN_FILE,
             ButtonKind::Main,
             true,
             cx,
-        ),
-        button_with_icon(
+        ))
+        .child(button_with_icon(
             new_key(),
             "file-plus",
             copy::NEW_DOCUMENT,
             ButtonKind::Normal,
             true,
             cx,
-        ),
-    ];
-    let mut below = view::col(Key::named("grafita-start-below")).gap(spacing::MD);
-    let mut any = false;
-    if let Some(refusal) = refusal {
-        any = true;
-        below = below.child(text(
-            "grafita-start-refusal",
-            refusal,
-            type_scale::BODY,
-            Weight::Regular,
-            Role::Danger,
         ));
+    let mut action = view::col(Key::named("grafita-start-action"))
+        .gap(theme.spacing.sm)
+        .align(Align::Center)
+        .child(verbs);
+    if let Some(refusal) = refusal {
+        action = action.child(
+            view::text(
+                Key::named("grafita-start-refusal"),
+                refusal,
+                style(theme.type_scale.body, Weight::Regular, Role::Danger),
+            )
+            .wrap()
+            .max_width(control::DIALOG_WIDTH),
+        );
     }
-    if !recents.is_empty() {
-        any = true;
-        below = below.child(recent_card(cx, recents, refusal.is_some(), scroll));
+    let width = card_width(cx);
+    let spec = State {
+        icon: "file-text",
+        busy: false,
+        phrase: copy::NO_DOCUMENT,
+        explanation: Some(copy::LEAD),
+        action: Some(action),
+    };
+    let mut block = state("grafita-start", spec, cx).width(width);
+    // The page centres the block and the recents together.
+    block.style.flex_grow = 0.0;
+    let pad = taffy::LengthPercentage::length(theme.spacing.sm);
+    block.style.padding.top = pad;
+    block.style.padding.bottom = pad;
+    let body = body_height(cx);
+    let room = body - around_list(cx, refusal.is_some());
+    // A window too low for one row under the state scrolls as a whole.
+    let whole = !recents.is_empty() && room < theme.metrics.window_row;
+    let below = (!recents.is_empty()).then(|| {
+        let list = (!whole).then_some((room, scroll));
+        recent_card(cx, recents, list)
+    });
+    let page = view::col(Key::named("grafita-start"))
+        .width(cx.size.0)
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .gap(theme.spacing.md)
+        .child(block)
+        .children(below);
+    if whole {
+        scroll_area(list_key(), scroll, body, page)
+    } else {
+        page.height(body)
     }
-    welcome(
-        cx.theme,
-        "grafita-start",
-        cx.size,
-        copy::NO_DOCUMENT,
-        copy::LEAD,
-        verbs,
-        any.then_some(below),
-    )
 }
 
-const NAME_GLYPH: f32 = GLYPH_EM * type_scale::BODY;
-const FOLDER_GLYPH: f32 = GLYPH_EM * type_scale::CAPTION;
-/// What a row takes besides its two texts: the card's inset, the row's
-/// padding, the icon and two gaps.
-const ROW_AROUND: f32 = 2.0 * (spacing::CARD_INSET + spacing::SM + spacing::MD) + ROW_ICON;
-
-fn estimate(text: &str, glyph: f32) -> f32 {
-    text.chars().count() as f32 * glyph
+/// The window under the top bar: the page has no status line.
+fn body_height(cx: &ViewCx<'_>) -> f32 {
+    (cx.size.1 - cx.theme.metrics.title_band).max(0.0)
 }
 
 /// The name and the folder of a recent row.
@@ -144,87 +153,96 @@ fn parts(path: &Path) -> (String, String) {
     (name, folder)
 }
 
-/// The name and the folder of a recent row cut to fit `room`: the name
-/// from its end, and only below `NAME_SHARE` of the room when the folder
-/// needs it; the folder from its middle, so its last folders stay.
-fn fitted(name: &str, folder: &str, room: f32) -> (String, String) {
-    let name_room = (room - estimate(folder, FOLDER_GLYPH)).max(room * NAME_SHARE);
-    let name = fit_end(name, name_room, |n| estimate(n, NAME_GLYPH));
-    let left = (room - estimate(&name, NAME_GLYPH)).max(0.0);
-    let folder = fit_middle(folder, left, |f| estimate(f, FOLDER_GLYPH));
-    (name, folder)
-}
-
-/// As wide as the welcome block, and never wider than the page.
-fn card_width(window_width: f32) -> f32 {
-    let block = if window_width >= control::WELCOME_WIDE_FROM {
+/// As wide as a welcome block, and never wider than the page.
+fn card_width(cx: &ViewCx<'_>) -> f32 {
+    let block = if cx.size.0 >= control::WELCOME_WIDE_FROM {
         control::WELCOME_WIDTH_WIDE
     } else {
         control::WELCOME_WIDTH
     };
-    block.min((window_width - 2.0 * spacing::LG).max(0.0))
+    block.min((cx.size.0 - 2.0 * cx.theme.spacing.lg).max(0.0))
 }
 
-fn recent_card(cx: &ViewCx<'_>, recents: &[PathBuf], refused: bool, scroll: &ScrollState) -> View {
-    let texts: Vec<(String, String)> = recents.iter().map(|path| parts(path)).collect();
-    let width = card_width(cx.size.0);
-    let room = (width - ROW_AROUND).max(0.0);
-    let rows: Vec<View> = texts
+/// What the page takes around the list: the state block, the label, the
+/// card's inset and the margin under it. A low window shows fewer rows.
+fn around_list(cx: &ViewCx<'_>, refused: bool) -> f32 {
+    let theme = cx.theme;
+    let scale = &theme.type_scale;
+    let line = |size: f32| size * LINE * cx.text_scale;
+    let block = STATE_TILE
+        + line(scale.row_title)
+        + line(scale.row_secondary)
+        + theme.metrics.button
+        + 5.0 * theme.spacing.sm;
+    let refusal = if refused {
+        line(scale.body) + theme.spacing.sm
+    } else {
+        0.0
+    };
+    let card = line(scale.mini)
+        + control::SECTION_LABEL_GAP_BELOW
+        + theme.spacing.xs
+        + 2.0 * theme.metrics.plate_padding;
+    block + refusal + theme.spacing.md + card + theme.metrics.window_margin
+}
+
+fn recent_row(cx: &ViewCx<'_>, at: usize, path: &Path) -> View {
+    let scale = &cx.theme.type_scale;
+    let (name, folder) = parts(path);
+    let mut name = view::text(
+        Key::named("name"),
+        &name,
+        style(scale.body, Weight::Regular, Role::TextHi),
+    )
+    .elide_middle()
+    .shrink(0.0)
+    .min_width(0.0);
+    name.style.max_size.width = taffy::LengthPercentageAuto::percent(NAME_SHARE);
+    let folder = view::text(
+        Key::named("folder"),
+        &folder,
+        style(scale.caption, Weight::Mono, Role::TextFaint),
+    )
+    .elide_middle()
+    .grow()
+    .min_width(0.0);
+    let icon = view::icon(Key::named("icon"), "file-text", ROW_ICON)
+        .tint(Role::TextLo)
+        .shrink(0.0);
+    row(
+        recent_key(at),
+        vec![icon, name, folder],
+        RowState::Control,
+        cx,
+    )
+    .clip()
+}
+
+/// The recents under their label. `list` is the room for the rows and their
+/// scroll; without it the card holds every row.
+fn recent_card(cx: &ViewCx<'_>, recents: &[PathBuf], list: Option<(f32, &ScrollState)>) -> View {
+    let rows: Vec<View> = recents
         .iter()
         .enumerate()
-        .map(|(at, (name, folder))| {
-            let (name, folder) = fitted(name, folder, room);
-            let mut children = vec![
-                view::icon(Key::named("icon"), "file-text", ROW_ICON).tint(Role::TextLo),
-                text(
-                    "name",
-                    &name,
-                    type_scale::BODY,
-                    Weight::Regular,
-                    Role::TextHi,
-                ),
-            ];
-            let mut folder = view::text(
-                Key::named("folder"),
-                &folder,
-                TextStyle {
-                    size: type_scale::CAPTION,
-                    weight: Weight::Mono,
-                    tabular: false,
-                    role: Role::TextFaint,
-                },
-            )
-            .grow();
-            folder.style.min_size.width = LengthPercentageAuto::length(0.0);
-            children.push(folder);
-            // The cut is an estimate; the clip keeps a wider face inside.
-            let mut recent = row(recent_key(at), children, RowState::Control, cx).clip();
-            recent.style.align_items = AlignItems::CENTER;
-            recent
-        })
+        .map(|(at, path)| recent_row(cx, at, path))
         .collect();
-    // Eight rows, or what a low window leaves; each row is one list row
-    // tall, and a refusal line takes about one.
-    let around = AROUND_LIST + if refused { spacing::ROW_HEIGHT } else { 0.0 };
-    let shown = (ROWS_SHOWN * spacing::ROW_HEIGHT)
-        .min(cx.size.1 * (1.0 - control::WELCOME_TOP_RATIO) - around)
-        .max(spacing::ROW_HEIGHT);
-    let viewport = shown.min(rows.len() as f32 * spacing::ROW_HEIGHT);
-    let list = scroll_area(
-        list_key(),
-        scroll,
-        viewport,
-        view::col(Key::named("grafita-start-rows")).children(rows),
-    );
+    let row_height = cx.theme.metrics.window_row;
+    let all = rows.len() as f32 * row_height;
+    let mut held = view::col(Key::named("grafita-start-rows")).children(rows);
+    if let Some((room, scroll)) = list {
+        // Eight rows, or what a low window leaves.
+        let viewport = (ROWS_SHOWN * row_height).min(room).min(all);
+        held = scroll_area(list_key(), scroll, viewport, held);
+    }
     view::col(Key::named("grafita-start-recents"))
-        .width(width)
-        .gap(spacing::XS)
+        .width(card_width(cx))
+        .gap(cx.theme.spacing.xs)
         .child(section_label(
             Key::named("grafita-start-recents-label"),
             copy::RECENTS,
             cx,
         ))
-        .child(card(Key::named("grafita-start-card"), vec![list], cx))
+        .child(card(Key::named("grafita-start-card"), vec![held], cx))
 }
 
 #[cfg(test)]
@@ -248,13 +266,6 @@ mod tests {
         let view = window_tests::surface_view(window_tests::WIDE, |cx| {
             super::view(cx, &recents, None, &ScrollState::new())
         });
-        let words = window_tests::words(&view);
-        assert!(
-            words
-                .iter()
-                .any(|w| w.contains('\u{2026}') && w.ends_with("/ui")),
-            "{words:?}"
-        );
         let tree = laid_out(view, window_tests::WIDE);
         let card = rect_of(&tree, Key::named("grafita-start-card"));
         let row = rect_of(&tree, super::recent_key(0));
@@ -278,7 +289,7 @@ mod tests {
     fn the_card_is_the_welcome_block_wide() {
         let short = vec![PathBuf::from("/home/ana/notas.md")];
         let (_, tree) = card_of(&short, window_tests::WIDE);
-        let block = rect_of(&tree, Key::named("grafita-start-welcome"));
+        let block = rect_of(&tree, Key::named("grafita-start/state"));
         let card = rect_of(&tree, Key::named("grafita-start-card"));
         assert_eq!(card.w, block.w);
         let (_, tree) = card_of(&short, (480.0, 640.0));

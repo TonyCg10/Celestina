@@ -9,7 +9,7 @@
 //! a request naming the focused output in [`request_file`] just before it
 //! asks the portal, and the chooser consumes it: a request at most
 //! [`FRESHNESS`] old answers at once, anything else (no request, a stale or
-//! unreadable one) falls back to the previous chooser and its dialog.
+//! unreadable one) opens the chooser's window, where the person picks.
 //!
 //! The request is two `key=value` lines, the output's name and when it was
 //! written in milliseconds since the epoch:

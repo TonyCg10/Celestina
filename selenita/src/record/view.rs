@@ -9,7 +9,7 @@ use celestina_app::{
     Glide, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key};
 use taffy::{AlignItems, LengthPercentageAuto};
 
@@ -49,8 +49,8 @@ pub fn lines(recording: &Recording, cx: &ViewCx<'_>) -> Vec<View> {
 
 fn record_line(recording: &Recording, cx: &ViewCx<'_>) -> View {
     let mut line = view::row(Key::named("selenita-record-line"))
-        .gap(spacing::MD)
-        .padding_xy(spacing::SM, spacing::SM)
+        .gap(cx.theme.spacing.md)
+        .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.sm)
         .child(record_button(recording, cx));
     if let Some(note) = recording.note() {
         line = line.child(note_view(&note, cx));
@@ -93,7 +93,7 @@ fn note_view(note: &Note, cx: &ViewCx<'_>) -> View {
         Note::Finishing => (copy::FINISHING.to_owned(), Role::TextLo, false),
         Note::Missing(element) => (copy::missing(element), Role::TextLo, false),
     };
-    view::text(
+    let note = view::text(
         Key::named("selenita-record-note"),
         &text,
         TextStyle {
@@ -102,7 +102,13 @@ fn note_view(note: &Note, cx: &ViewCx<'_>) -> View {
             tabular,
             role,
         },
-    )
+    );
+    // A clock is one short word; the other notes are sentences.
+    if tabular {
+        note
+    } else {
+        note.wrap().min_width(0.0)
+    }
 }
 
 /// The sound switch, kept at the line's right end; fixed while a recording
@@ -137,9 +143,10 @@ fn last_line(recording: &Recording, cx: &ViewCx<'_>) -> View {
         cx,
     );
     open.style.margin.left = LengthPercentageAuto::auto();
+    let open = open.shrink(0.0);
     let mut line = view::row(Key::named("selenita-last-recording"))
-        .gap(spacing::SM)
-        .padding_xy(spacing::SM, spacing::XS)
+        .gap(cx.theme.spacing.sm)
+        .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.xs)
         .label(copy::last_recording(&name))
         .child(
             view::icon(
@@ -149,16 +156,20 @@ fn last_line(recording: &Recording, cx: &ViewCx<'_>) -> View {
             )
             .tint(Role::TextLo),
         )
-        .child(view::text(
-            Key::named("selenita-last-recording-name"),
-            &name,
-            TextStyle {
-                size: cx.theme.type_scale.row_secondary,
-                weight: Weight::Regular,
-                tabular: false,
-                role: Role::TextHi,
-            },
-        ))
+        .child(
+            view::text(
+                Key::named("selenita-last-recording-name"),
+                &name,
+                TextStyle {
+                    size: cx.theme.type_scale.row_secondary,
+                    weight: Weight::Regular,
+                    tabular: false,
+                    role: Role::TextHi,
+                },
+            )
+            .elide_middle()
+            .min_width(0.0),
+        )
         .child(open);
     line.style.align_items = AlignItems::CENTER;
     line
@@ -190,7 +201,7 @@ pub fn status(recording: &Recording, theme: &Theme) -> Option<View> {
     .size(DOT, DOT)
     .opacity(opacity);
     let mut status = view::row(Key::named("selenita-status-recording"))
-        .gap(spacing::XS)
+        .gap(theme.spacing.xs)
         .child(dot)
         .child(app::status_text(theme, &text));
     status.style.align_items = AlignItems::CENTER;

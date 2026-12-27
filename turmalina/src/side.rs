@@ -119,7 +119,7 @@ fn footer(window_width: f32, cx: &ViewCx<'_>) -> View {
             copy::ADD_DEVICE,
             ButtonKind::Normal,
             true,
-            celestina_app::nav::footer_room(),
+            celestina_app::nav::footer_room(cx.theme),
             cx,
         )
     }

@@ -13,7 +13,7 @@ use celestina_app::{
 use std::time::Duration;
 
 use celestina_paint::Role;
-use celestina_tokens::generated::{icon, opacity, size, spacing};
+use celestina_tokens::generated::{icon, opacity};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use cuprita_core::{
     model::{Network as Row, NetworkKind, NetworkState, Security},
@@ -34,6 +34,8 @@ use crate::{
 /// each. Token candidates: none names them.
 const BAR_WIDTH: f32 = 2.0;
 const BAR_STEP: f32 = 3.75;
+/// The glyph box's own spacing between bars.
+const BAR_GAP: f32 = 4.0;
 const BARS: u8 = 4;
 /// A bar lights and dims over this long.
 const BAR_GLIDE: Duration = Duration::from_millis(200);
@@ -55,7 +57,7 @@ fn leading(row: &Row, cx: &ViewCx<'_>) -> View {
 fn bars(id: u64, lit: u8, cx: &ViewCx<'_>) -> View {
     let mut node = view::row(Key::indexed("cuprita-network-bars", id))
         .size(icon::MD, icon::MD)
-        .gap(spacing::XS);
+        .gap(BAR_GAP);
     node.style.align_items = AlignItems::FLEX_END;
     node.style.justify_content = JustifyContent::CENTER;
     node.style.flex_shrink = 0.0;
@@ -89,16 +91,22 @@ fn words(key: Key, title: &str, second: &str, second_role: Role, cx: &ViewCx<'_>
     let id = hash_of(key);
     let mut second_style = secondary_style(cx);
     second_style.role = second_role;
-    let mut node = view::col(key).grow().child(view::text(
-        Key::indexed("cuprita-network-title", id),
-        title,
-        title_style(cx),
-    ));
-    node = node.child(view::text(
-        Key::indexed("cuprita-network-second", id),
-        second,
-        second_style,
-    ));
+    let mut node = view::col(key).grow().child(
+        view::text(
+            Key::indexed("cuprita-network-title", id),
+            title,
+            title_style(cx),
+        )
+        .elide(),
+    );
+    node = node.child(
+        view::text(
+            Key::indexed("cuprita-network-second", id),
+            second,
+            second_style,
+        )
+        .elide(),
+    );
     node.style.min_size.width = LengthPercentageAuto::length(0.0);
     node
 }
@@ -118,7 +126,7 @@ fn second_line(row: &Row) -> String {
 fn network_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
     let id = hash_of(row_key(&row_data.id));
     let failed = row_data.state == NetworkState::Failed;
-    let mut acts = view::row(Key::indexed("cuprita-network-acts", id)).gap(spacing::XS);
+    let mut acts = view::row(Key::indexed("cuprita-network-acts", id)).gap(cx.theme.spacing.xs);
     acts.style.align_items = AlignItems::CENTER;
     if row_data.state == NetworkState::Connecting {
         acts = acts.child(spinner(Key::indexed("cuprita-network-spin", id), cx).fades_in());
@@ -205,7 +213,7 @@ fn connection_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
         ],
         cx,
     );
-    node.style.min_size.height = LengthPercentageAuto::length(size::ROW_HEIGHT_LG);
+    node.style.min_size.height = LengthPercentageAuto::length(cx.theme.metrics.large_row);
     node
 }
 

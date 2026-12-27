@@ -1,9 +1,12 @@
 //! The small view helpers every page of the window shares: a text style
 //! from size, weight and role, and the row and column layouts they repeat.
 
+use celestina_app::{MenuItem, MenuItemKind, UiEvent};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{icon, spacing};
-use celestina_ui::{view, Key, View, ViewKind};
+use celestina_tokens::generated::icon;
+use celestina_ui::{
+    view, ButtonMask, Key, PointerButton, PointerPhase, PointerSpec, View, ViewKind,
+};
 use taffy::AlignItems;
 
 /// Proportional text of `size`, `weight` and `role`.
@@ -36,6 +39,7 @@ pub fn with_icons(
     lead: Option<&'static str>,
     trail: Option<&'static str>,
     ink: Role,
+    gap: f32,
 ) -> View {
     if let Some(name) = lead {
         node.children.insert(
@@ -46,7 +50,7 @@ pub fn with_icons(
     if let Some(name) = trail {
         node = node.child(view::icon(Key::named("trail-icon"), name, icon::SM).tint(ink));
     }
-    node.gap(spacing::XS)
+    node.gap(gap)
 }
 
 /// The label of a capsule `node` of [`button`] in the tone `role`.
@@ -59,4 +63,34 @@ pub fn inked(mut node: View, role: Role) -> View {
     node
 }
 
-pub use celestina_app::nav::ellipsize;
+/// `node`, a row of a list, taking the right click that opens its menu; its
+/// own controls keep their presses.
+pub fn with_menu(key: Key, node: View) -> View {
+    let spec = PointerSpec {
+        buttons: ButtonMask::RIGHT,
+        ..PointerSpec::default()
+    };
+    full(view::pointer_area(key, spec)).child(node.grow().min_width(0.0))
+}
+
+/// The row a right press landed on.
+pub fn right_press(ev: &UiEvent) -> Option<Key> {
+    match ev {
+        UiEvent::Pointer(key, press)
+            if press.phase == PointerPhase::Press && press.button == Some(PointerButton::Right) =>
+        {
+            Some(*key)
+        }
+        _ => None,
+    }
+}
+
+/// An entry of a row's menu.
+pub fn menu_item(label: &str, enabled: bool) -> MenuItem {
+    MenuItem {
+        label: label.to_owned(),
+        kind: MenuItemKind::Action,
+        enabled,
+        ..MenuItem::default()
+    }
+}

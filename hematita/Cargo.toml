@@ -47,6 +47,9 @@ path = "src/main.rs"
 # file itself, so the window needs no `celestina-settings` of its own.
 # Without the picture loader: Hematita shows no pictures.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# The selection mark, and the shared dialogs, states and page frame.
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 # The painter's theme and semantic roles a view is described with.
 celestina-paint = { path = "../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders; the tests lay a view out with it.
@@ -63,7 +66,7 @@ hematita-core = { path = "../celestina-rs/crates/hematita-core" }
 hematita-engine = { path = "../celestina-rs/crates/hematita-engine" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
 

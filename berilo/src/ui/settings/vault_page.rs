@@ -79,7 +79,7 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
         email_draft: String::new(),
     };
     let shown = ui.settings.vault.as_ref().unwrap_or(&fallback);
-    let mut page = view::col(Key::named("settings-vault")).gap(12.0);
+    let mut page = view::col(Key::named("settings-vault")).gap(cx.theme.spacing.md);
     match shown {
         VaultSettingsShown::NotSetUp { .. } => {
             let error = ui
@@ -115,7 +115,7 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
                     &note,
                     text_style(scale.caption, Weight::Regular, Role::TextFaint),
                 )
-                .max_width(640.0),
+                .max_width(640.0), // style: allow fixed geometry
                 actions(
                     vec![button(
                         k_connect(),
@@ -226,7 +226,7 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
                     copy::SET_VAULT_DISCONNECT_CONFIRM,
                     text_style(scale.row_secondary, Weight::Regular, Role::Danger),
                 )
-                .max_width(640.0),
+                .max_width(640.0), // style: allow fixed geometry
             );
         }
         page = page.child(group(
@@ -241,8 +241,8 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
 
 fn actions(buttons: Vec<View>, end: bool) -> View {
     let mut row = view::row(Key::named("settings-vault-actions"))
-        .gap(8.0)
-        .padding_xy(8.0, 4.0);
+        .gap(8.0) // style: allow fixed geometry, no theme here
+        .padding_xy(8.0, 4.0); // style: allow fixed geometry, no theme here
     if end {
         row = row.child(view::row(Key::named("settings-vault-actions-fill")).grow());
     }

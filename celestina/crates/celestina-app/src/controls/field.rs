@@ -248,7 +248,7 @@ fn covered_field(
     }
     node.kind = ViewKind::Draw {
         parts: Vec::new(),
-        radius: control::FIELD_RADIUS,
+        radius: cx.theme.metrics.radius.field,
     };
     let node = centred(cover(node))
         .padding_xy(control::TEXT_FIELD_PADDING_HORIZONTAL, 0.0)
@@ -292,9 +292,9 @@ fn framed(
     let mut plate = holding(view::row(part(key, "plate")))
         .fill(Role::InputFill)
         .stroke(Role::HairlineControlStrong)
-        .radius(control::FIELD_RADIUS)
+        .radius(cx.theme.metrics.radius.field)
         .clip()
-        .height(control::FIELD_HEIGHT)
+        .height(cx.theme.metrics.field)
         .padding_xy(control::TEXT_FIELD_PADDING_HORIZONTAL, 0.0);
     plate.style.min_size.width = LengthPercentageAuto::length(0.0);
     let plate = plate.children(content).child(line);
@@ -320,7 +320,8 @@ fn framed(
 /// disabled opacity.
 pub fn select(key: Key, value: &str, enabled: bool, cx: &ViewCx<'_>) -> View {
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
-    let radius = control::CAPSULE_BUTTON_HEIGHT / 2.0;
+    let pill = control::CAPSULE_BUTTON_HEIGHT / 2.0;
+    let radius = cx.theme.metrics.radius.button.unwrap_or(pill);
     let (ink, ink_role) = if enabled {
         (ghost_ink(cx, key, lit, Role::ControlPressed), Role::TextHi)
     } else {

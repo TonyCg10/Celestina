@@ -42,20 +42,18 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button_with_icon, icon_button, segment_key, ButtonKind, Label},
-    topbar,
+    controls::{button_with_icon, icon_button, segment_key, text_field, ButtonKind, Label},
     worker::Posts,
     App, AppCx, FileFilter, MenuItem, MenuItemKind, Notice, NoticeKind, ScrollState, Shortcut,
     TickCx, UiEvent, View, ViewCx, WindowOptions,
 };
+use celestina_app_pieces as pieces;
 use celestina_core::CancellationToken;
-use celestina_paint::{IconThemes, Role, Weight};
-use celestina_tokens::generated::{size, spacing};
-use celestina_ui::{view, Key};
+use celestina_paint::IconThemes;
+use celestina_ui::{view, Align, Justify, Key, PointerButton, PointerPhase};
 use pirita_core::{
     catalogue, launch::prefix_env, store, BottleFile, Home, ProgramId, RunnerId, WineVersion,
 };
-use taffy::{AlignItems, LengthPercentage};
 
 use self::{
     add::{Candidate, Choice, Dest},
@@ -212,6 +210,9 @@ enum Pick {
     More(More),
     /// A filter of the library's narrow bar.
     Filter(Filter),
+    Play(ProgramId),
+    Open(ProgramId),
+    Delete(runners::Doomed),
 }
 
 struct OpenMenu {
@@ -241,6 +242,8 @@ pub struct Pirita {
     filter: Filter,
     query: String,
     scroll: ScrollState,
+    /// The search was opened where the band only had room for its button.
+    search_open: bool,
     advanced_open: bool,
     /// The downgrade warning and the program it was raised for.
     warning: Option<(ProgramId, Downgrade)>,
@@ -349,6 +352,7 @@ impl Pirita {
             filter: Filter::All,
             query: String::new(),
             scroll: ScrollState::new(),
+            search_open: false,
             advanced_open: false,
             warning: None,
             deps: None,
@@ -592,20 +596,36 @@ impl Pirita {
         });
     }
 
-    fn go(&mut self, page: Page) {
+    /// Closes the search and forgets the word: a field that is hidden, or
+    /// that comes back empty, must not keep filtering. True when the field's
+    /// text is to be emptied.
+    fn hide_search(&mut self) -> bool {
+        let open = std::mem::take(&mut self.search_open);
+        let typed = !self.query.is_empty();
+        self.query.clear();
+        open || typed
+    }
+
+    fn go(&mut self, page: Page, cx: &mut AppCx<'_>) {
         if self.page != page {
             let before = std::mem::replace(&mut self.page, page);
             self.history.push(before);
             self.history.truncate(32);
         }
         self.scroll = ScrollState::new();
+        if self.hide_search() {
+            cx.set_field_text(SEARCH_FIELD, "");
+        }
         self.advanced_open = false;
         self.warning = None;
     }
 
-    fn back(&mut self) -> bool {
+    fn back(&mut self, cx: &mut AppCx<'_>) -> bool {
         match self.history.pop() {
             Some(page) => {
+                if self.hide_search() {
+                    cx.set_field_text(SEARCH_FIELD, "");
+                }
                 self.page = page;
                 self.scroll = ScrollState::new();
                 self.warning = None;
@@ -765,6 +785,9 @@ impl Pirita {
         cx: &mut AppCx<'_>,
     ) {
         match (pick, program, bottle) {
+            (Pick::Play(id), _, _) => self.play(&id),
+            (Pick::Open(id), _, _) => self.go(Page::Program(id), cx),
+            (Pick::Delete(doomed), _, _) => self.catalog.doomed = Some(doomed),
             (Pick::Runner(runner), Some(id), _) => self.choose_runner(&id, runner),
             (Pick::Frame(limit), Some(id), _) => self.edit_program(&id, Edit::FrameLimit(limit)),
             (Pick::Sync(sync), Some(id), _) => self.edit_program(&id, Edit::Sync(sync)),
@@ -1057,7 +1080,7 @@ impl Pirita {
         }
         let items = nav::side_items(&self.library);
         if let Some(page) = nav::page_of(&items, key) {
-            self.go(page);
+            self.go(page, cx);
             cx.redraw();
             return;
         }
@@ -1077,7 +1100,9 @@ impl Pirita {
             cx.redraw();
             return;
         }
-        if key == library::add_key()
+        if key == pieces::search_button_key(nav::PREFIX) {
+            self.open_search(cx);
+        } else if key == library::add_key()
             || key == library::empty_add_key()
             || key == bottle::add_key()
             || key == nav::add_key()
@@ -1086,14 +1111,14 @@ impl Pirita {
         } else if key == library::console_key() {
             self.enter_console(cx);
         } else if key == library::import_key() {
-            self.go(Page::Import);
+            self.go(Page::Import, cx);
             self.import_scan();
         } else if self.origin_pressed(key, cx)
-            || self.import_pressed(key)
+            || self.import_pressed(key, cx)
             || self.catalogue_pressed(key)
         {
         } else if key == back_key() {
-            self.back();
+            self.back(cx);
         } else if key == program::play_key() || key == program::retry_key() {
             if let Some(id) = self.current_program() {
                 self.play(&id);
@@ -1172,14 +1197,46 @@ impl Pirita {
         .collect()
     }
 
-    fn grid_or_list_pressed(&mut self, key: Key, _cx: &mut AppCx<'_>) -> bool {
+    /// What a right click on `key` offers: the actions its row or tile has.
+    fn context_entries(&self, key: Key) -> Vec<(String, Pick)> {
+        let program = |id: &ProgramId| {
+            vec![
+                (copy::PLAY.to_owned(), Pick::Play(id.clone())),
+                (copy::OPEN_PAGE.to_owned(), Pick::Open(id.clone())),
+            ]
+        };
+        let delete = |doomed| vec![(copy::DELETE.to_owned(), Pick::Delete(doomed))];
+        let at = |kind, len| (0..len).find(|i| ui::menu_key(kind, *i) == key);
+        let shown = self.shown_ids();
+        if let Some(index) = at("tile", shown.len()) {
+            return shown.get(index).map_or_else(Vec::new, program);
+        }
+        if let Page::Bottle(slug) = &self.page {
+            let listed = self.library.programs_of(slug);
+            if let Some(index) = at("program", listed.len()) {
+                let found = listed.get(index);
+                return found.map_or_else(Vec::new, |p| program(&p.program.id));
+            }
+        }
+        if let Some(index) = at("runner", self.runners.len()) {
+            let found = self.runners.get(index).cloned();
+            return found.map_or_else(Vec::new, |r| delete(runners::Doomed::Runner(r)));
+        }
+        if let Some(index) = at("component", self.catalog.installed.len()) {
+            let found = self.catalog.installed.get(index).cloned();
+            return found.map_or_else(Vec::new, |c| delete(runners::Doomed::Component(c)));
+        }
+        Vec::new()
+    }
+
+    fn grid_or_list_pressed(&mut self, key: Key, cx: &mut AppCx<'_>) -> bool {
         match library::tile_of(key, &self.shown_ids()) {
             Some((id, true)) => {
                 self.play(&id);
                 true
             }
             Some((id, false)) => {
-                self.go(Page::Program(id));
+                self.go(Page::Program(id), cx);
                 true
             }
             None => false,
@@ -1204,7 +1261,7 @@ impl Pirita {
             if play {
                 self.play(&id);
             } else {
-                self.go(Page::Program(id));
+                self.go(Page::Program(id), cx);
             }
         } else if key == bottle::runner_key() || key == bottle::runner_select_key() {
             let entries = self.runner_entries();
@@ -1283,6 +1340,14 @@ impl Pirita {
     fn modal_pressed(&mut self, key: Key, cx: &mut AppCx<'_>) -> bool {
         if self.cover_dialog.is_some() {
             return self.cover_pressed(key, cx);
+        }
+        if self.catalog.doomed.is_some() {
+            if key == pieces::confirm_key(runners::DELETE_PREFIX) {
+                self.delete_confirmed();
+            } else if key == pieces::cancel_key(runners::DELETE_PREFIX) {
+                self.catalog.doomed = None;
+            }
+            return true;
         }
         if self.catalog.origin.is_some() {
             self.origin_pressed(key, cx);
@@ -1371,7 +1436,7 @@ impl Pirita {
                     .and_then(|i| candidates.get(i))
                 {
                     self.take_candidate(&dir, &program, candidate);
-                    self.go(Page::Program(program));
+                    self.go(Page::Program(program), cx);
                     return true;
                 }
                 self.add = Some(AddStage::Propose {
@@ -1536,7 +1601,7 @@ impl Pirita {
                 self.install = None;
                 self.install_cancel = None;
             }
-            Message::Added(Ok(added)) => self.added(*added),
+            Message::Added(Ok(added)) => self.added(*added, cx),
             Message::Added(Err(_)) => {
                 self.add = None;
                 Self::notice(cx, copy::NOTICE_ADD_FAILED, true);
@@ -1553,7 +1618,7 @@ impl Pirita {
         }
     }
 
-    fn added(&mut self, added: Added) {
+    fn added(&mut self, added: Added, cx: &mut AppCx<'_>) {
         let dir = added.entry.dir.clone();
         match self.library.entry_mut(&dir) {
             Some(slot) => *slot = added.entry,
@@ -1569,7 +1634,7 @@ impl Pirita {
             });
         } else {
             self.add = None;
-            self.go(Page::Program(added.program));
+            self.go(Page::Program(added.program), cx);
         }
     }
 
@@ -1597,120 +1662,134 @@ impl Pirita {
         }
     }
 
+    fn open_search(&mut self, cx: &mut AppCx<'_>) {
+        self.search_open = true;
+        cx.focus(library::search_key());
+        cx.redraw();
+    }
+
     fn set_filter(&mut self, filter: Filter) {
         self.filter = filter;
         self.scroll = ScrollState::new();
     }
 
     fn viewport(&self, cx: &ViewCx<'_>) -> f32 {
-        (cx.size.1 - spacing::TOP_BAR_HEIGHT - size::WINDOW_MARGIN).max(120.0)
+        let metrics = &cx.theme.metrics;
+        (cx.size.1 - metrics.title_band - metrics.window_margin).max(120.0)
     }
 
-    fn bar(&self, cx: &ViewCx<'_>) -> View {
-        let title = |words: &str| topbar::title(cx.theme, "pirita", words, None);
-        let mut bar = view::row(Key::named("pirita-bar"))
-            .height(spacing::TOP_BAR_HEIGHT)
-            .padding_xy(spacing::MD, 0.0)
-            .gap(spacing::SM);
-        // The shared title brings its own inset after the list; only the
-        // back button of a program page needs the bar's.
-        if !matches!(self.page, Page::Program(_)) {
-            bar.style.padding.left = LengthPercentage::length(0.0);
-        }
-        let spacer = || view::row(Key::named("pirita-bar-spacer")).grow();
-        match &self.page {
+    /// What stands before the page's title (the way back), the title, its
+    /// search field and what follows the title.
+    fn heading(&self, cx: &ViewCx<'_>) -> Heading {
+        let mut leading = None;
+        let mut search = None;
+        let mut controls = Vec::new();
+        let title = match &self.page {
             Page::Library | Page::Loose => {
-                let name = if self.page == Page::Library {
+                search = Some(text_field(
+                    library::search_key(),
+                    SEARCH_FIELD,
+                    copy::SEARCH,
+                    None,
+                    true,
+                    cx,
+                ));
+                let area = cx.size.0 - nav_width(cx.size.0);
+                controls = library::bar_controls(
+                    cx,
+                    self.filter,
+                    area >= library::FILTER_MIN_AREA * cx.text_scale,
+                );
+                if self.page == Page::Library {
                     copy::LIBRARY
                 } else {
                     copy::LOOSE
-                };
-                bar = bar.child(title(name)).child(spacer());
-                for control in library::bar_controls(
-                    cx,
-                    self.filter,
-                    cx.size.0 - nav_width(cx.size.0) >= library::FILTER_MIN_AREA,
-                ) {
-                    bar = bar.child(control);
                 }
             }
             Page::Bottle(slug) => {
-                let name = self.library.bottle(slug).map_or("", |b| b.name());
-                bar = bar
-                    .child(title(name))
-                    .child(spacer())
-                    .child(button_with_icon(
-                        bottle::add_key(),
-                        "plus",
-                        copy::ADD_PROGRAM,
-                        ButtonKind::Normal,
-                        self.data_ready(),
-                        cx,
-                    ))
-                    .child(icon_button(
-                        bottle::more_key(),
-                        "settings",
-                        Label::new(copy::MORE_ACTIONS),
-                        true,
-                        cx,
-                    ));
+                controls.push(button_with_icon(
+                    bottle::add_key(),
+                    "plus",
+                    copy::ADD_PROGRAM,
+                    ButtonKind::Normal,
+                    self.data_ready(),
+                    cx,
+                ));
+                controls.push(icon_button(
+                    bottle::more_key(),
+                    "settings",
+                    Label::new(copy::MORE_ACTIONS),
+                    true,
+                    cx,
+                ));
+                self.library.bottle(slug).map_or("", |b| b.name())
             }
             Page::Program(id) => {
                 let found = self.library.program(id);
                 let place = found.map_or_else(String::new, |p| p.entry.name().to_owned());
-                let name = found.map_or("", |p| p.program.name.as_str());
-                bar = bar
-                    .child(icon_button(
-                        back_key(),
-                        "go-previous",
-                        Label::owned(copy::back_to(&place)),
-                        true,
-                        cx,
-                    ))
-                    .child(title(name));
+                leading = Some(icon_button(
+                    back_key(),
+                    "go-previous",
+                    Label::owned(copy::back_to(&place)),
+                    true,
+                    cx,
+                ));
+                found.map_or("", |p| p.program.name.as_str())
             }
             Page::Runners | Page::Components => {
-                let name = if self.page == Page::Runners {
+                controls.push(button_with_icon(
+                    runners::refresh_key(),
+                    "view-refresh",
+                    copy::REFRESH_VERSIONS,
+                    ButtonKind::Normal,
+                    !self.catalog.fetching,
+                    cx,
+                ));
+                if self.page == Page::Runners {
                     copy::RUNNERS
                 } else {
                     copy::COMPONENTS
-                };
-                bar = bar
-                    .child(title(name))
-                    .child(spacer())
-                    .child(button_with_icon(
-                        runners::refresh_key(),
-                        "view-refresh",
-                        copy::REFRESH_VERSIONS,
-                        ButtonKind::Normal,
-                        !self.catalog.fetching,
-                        cx,
-                    ));
+                }
             }
-            Page::Import => bar = bar.child(title(copy::WELCOME)),
-        }
-        bar.style.align_items = AlignItems::CENTER;
-        bar.style.padding.right = LengthPercentage::length(celestina_app_kit::size::corner_inset(
-            cx.theme.material.radius_window,
-        ));
-        bar
+            Page::Import => copy::WELCOME,
+        };
+        // Without the search field after them, the controls end the title
+        // band: past the default roundness they keep further from the corner.
+        let corner = if search.is_none() {
+            // style: allow the excess over the default radius
+            (cx.theme.metrics.radius.window - celestina_tokens::generated::radius::WINDOW).max(0.0)
+                / 2.0
+        } else {
+            0.0
+        };
+        let trailing = (!controls.is_empty()).then(|| {
+            let mut row = view::row(Key::named("pirita-bar-controls"))
+                .grow()
+                .gap(cx.theme.spacing.sm)
+                .align(Align::Center)
+                .justify(Justify::End)
+                .children(controls);
+            row.style.padding.right = taffy::LengthPercentage::length(corner);
+            row
+        });
+        (leading, title.to_owned(), search, trailing)
     }
 
     fn content(&self, cx: &ViewCx<'_>) -> View {
         let viewport = self.viewport(cx);
         let content_width = ui::content_width(cx);
-        // Every page starts at the bar title's line and keeps to the left.
+        // Every page starts at the title's line and keeps to the left.
         let pane = |inner: View| {
-            let width = ui::pane_width(cx);
-            let mut column = view::col(Key::named("pirita-pane-column")).width(width);
-            column.style.align_items = AlignItems::START;
+            let column = view::col(Key::named("pirita-pane-column"))
+                .width(content_width)
+                .align(Align::Start);
             celestina_app::scroll_area(
                 ui::page_scroll_key(),
                 &self.scroll,
                 viewport,
                 column.child(inner),
             )
-            .width(width)
+            .width(content_width)
         };
         match &self.page {
             Page::Library | Page::Loose => {
@@ -1815,6 +1894,9 @@ impl Pirita {
     }
 }
 
+/// [`Pirita::heading`]'s leading view, title, search field and trailing view.
+type Heading = (Option<View>, String, Option<View>, Option<View>);
+
 fn nav_width(window_width: f32) -> f32 {
     celestina_app::nav::width(celestina_app::nav::mode(window_width))
 }
@@ -1874,33 +1956,24 @@ impl App for Pirita {
         }
         let items = nav::side_items(&self.library);
         let lit = nav::lit_page(&self.page, &self.library);
-        let mut brand = view::row(Key::named("pirita-brand"))
-            .height(spacing::TOP_BAR_HEIGHT)
-            .padding_xy(size::WINDOW_MARGIN + spacing::MD, 0.0)
-            .child(ui::text(
-                Key::named("pirita-brand-name"),
-                copy::APP_NAME,
-                cx.theme.type_scale.body,
-                Weight::Semibold,
-                Role::TextLo,
-            ));
-        brand.style.align_items = AlignItems::CENTER;
-        let side = view::col(Key::named("pirita-side-column"))
-            .width(nav_width(cx.size.0))
-            .child(brand)
-            .child(nav::side_list(cx, &items, &lit, cx.size.0, self.data_ready()).grow());
-        let pane = view::col(Key::named("pirita-pane"))
-            .grow()
-            .padding_sides(0.0, 0.0, size::WINDOW_MARGIN)
-            .child(self.content(cx));
-        let main = view::col(Key::named("pirita-main"))
-            .grow()
-            .child(self.bar(cx))
-            .child(pane);
-        view::row(Key::named("pirita-root"))
-            .size(cx.size.0, cx.size.1)
-            .child(side)
-            .child(main)
+        let (leading, title, search, trailing) = self.heading(cx);
+        let spec = pieces::Frame {
+            brand: Some(copy::APP_NAME),
+            leading,
+            title: &title,
+            search,
+            search_open: self.search_open,
+            trailing,
+            nav: Some(nav::side_list(
+                cx,
+                &items,
+                &lit,
+                cx.size.0,
+                self.data_ready(),
+            )),
+            content: self.content(cx).grow(),
+        };
+        pieces::frame(nav::PREFIX, spec, cx)
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
@@ -1920,6 +1993,33 @@ impl App for Pirita {
                         modal.scroll = ScrollState::new();
                     }
                 }
+                cx.redraw();
+            }
+            UiEvent::Pointer(key, press)
+                if press.phase == PointerPhase::Press
+                    && press.button == Some(PointerButton::Right) =>
+            {
+                let entries = self.context_entries(key);
+                if !entries.is_empty() {
+                    let picks = entries.iter().map(|(label, _)| MenuItem {
+                        label: label.clone(),
+                        enabled: true,
+                        ..MenuItem::default()
+                    });
+                    let items = picks.collect();
+                    self.menu = Some(OpenMenu {
+                        program: None,
+                        bottle: None,
+                        picks: entries.into_iter().map(|(_, pick)| pick).collect(),
+                    });
+                    cx.open_menu_at_pointer(key, items);
+                }
+            }
+            UiEvent::Escape if self.search_open => {
+                if self.hide_search() {
+                    cx.set_field_text(SEARCH_FIELD, "");
+                }
+                self.scroll = ScrollState::new();
                 cx.redraw();
             }
             UiEvent::Scroll(key, _, dy) => {
@@ -1948,14 +2048,14 @@ impl App for Pirita {
             SHORTCUT_ADD if self.data_ready() => {
                 cx.choose_open_filtered(false, add_filter(), TAG_ADD);
             }
-            SHORTCUT_SEARCH if library::is_grid(&self.page) => cx.focus(library::search_key()),
-            SHORTCUT_BACK if self.back() => cx.redraw(),
+            SHORTCUT_SEARCH if library::is_grid(&self.page) => self.open_search(cx),
+            SHORTCUT_BACK if self.back(cx) => cx.redraw(),
             _ => {}
         }
     }
 
     fn navigate(&mut self, forward: bool, cx: &mut AppCx<'_>) {
-        if !forward && self.back() {
+        if !forward && self.back(cx) {
             cx.redraw();
         }
     }
@@ -2037,6 +2137,9 @@ impl App for Pirita {
                 &version,
             ));
         }
+        if let Some(doomed) = &self.catalog.doomed {
+            return Some(runners::delete_modal(cx, doomed));
+        }
         if let Some(state) = &self.catalog.origin {
             return Some(origin::modal(cx, state));
         }
@@ -2060,7 +2163,7 @@ impl App for Pirita {
             cx.redraw();
             return;
         }
-        if self.catalog.origin.take().is_some() {
+        if self.catalog.doomed.take().is_some() || self.catalog.origin.take().is_some() {
             cx.redraw();
             return;
         }

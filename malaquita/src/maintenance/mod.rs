@@ -7,9 +7,9 @@ use celestina_app::{
     controls::{button_with_icon, check_capsule, ButtonKind},
     AppCx, TickCx, UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{row as list_row, Cut, Lead, RowSpec};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, spacing};
-use celestina_ui::{view, Key};
+use celestina_ui::{view, Align, Key};
 use malaquita_core::{
     alpm_read::{AlpmDb, PackageDb},
     cleanup::{parse_journal_usage, size_rows, CleanRow, Disabled, Inputs, RealFs, RowId},
@@ -17,7 +17,6 @@ use malaquita_core::{
     install::HelperState,
     run::flatpak::unused_dry_run,
 };
-use taffy::AlignItems;
 
 use crate::{
     copy,
@@ -26,7 +25,7 @@ use crate::{
     jobs::Job,
     section::{Load, PageRequest, SectionMessage, SectionView},
     source::Env,
-    widgets::{blank, helper_hint, id_of, style, Scroller, Stack, TALL_ROW},
+    widgets::{blank, column, helper_hint, id_of, plate, style, Scroller},
 };
 
 /// User-cache directories shown before «Otras N carpetas».
@@ -296,28 +295,22 @@ impl SectionView for Maintenance {
         let Some(read) = self.data() else {
             return blank(
                 "malaquita-maint-loading",
-                "loader-circle",
+                "eraser",
+                true,
                 copy::maintenance::LOADING_TITLE,
                 copy::maintenance::LOADING_TEXT,
-                Vec::new(),
-                area,
-                theme,
+                None,
+                cx,
             );
         };
         let width = area.0;
-        let inner = width - 2.0 * spacing::CARD_INSET;
-        let mut stack = Stack::new(Key::named("malaquita-maint-col"), width);
+        let inner = width - 2.0 * theme.metrics.plate_padding;
+        let mut content = column(Key::named("malaquita-maint-col"), width, theme);
         if let Some(state) = self.blocked() {
-            if let Some((note, height)) = helper_hint(state, width, theme) {
-                stack.push(note, height);
-            }
+            content = content.children(helper_hint(state, width, cx));
         }
         let total = self.selected_total();
-        let mut bar = view::row(Key::named("malaquita-maint-bar")).gap(spacing::SM);
-        bar.style.align_items = AlignItems::CENTER;
-        let mut text = view::row(Key::named("malaquita-maint-selected")).grow();
-        text.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-        text = text.child(view::text(
+        let text = view::text(
             Key::named("malaquita-maint-selected-text"),
             &copy::maintenance::selected(total),
             style(
@@ -326,78 +319,65 @@ impl SectionView for Maintenance {
                 false,
                 Role::TextHi,
             ),
-        ));
+        )
+        .elide()
+        .grow()
+        .min_width(0.0);
         let blocked = self.blocked().is_some() && Self::chosen_privileged(&read.rows);
-        bar = bar.child(text).child(button_with_icon(
-            clean_key(),
-            "eraser",
-            copy::maintenance::CLEAN,
-            ButtonKind::Main,
-            total > 0 && !blocked,
-            cx,
-        ));
-        stack.push(bar, control::CAPSULE_BUTTON_HEIGHT);
+        content = content.child(
+            view::row(Key::named("malaquita-maint-bar"))
+                .gap(theme.spacing.sm)
+                .align(Align::Center)
+                .child(text)
+                .child(button_with_icon(
+                    clean_key(),
+                    "eraser",
+                    copy::maintenance::CLEAN,
+                    ButtonKind::Main,
+                    total > 0 && !blocked,
+                    cx,
+                )),
+        );
+        let size_style = style(
+            theme.type_scale.row_secondary,
+            Weight::Regular,
+            true,
+            Role::TextLo,
+        );
         let mut rows = Vec::new();
-        let mut height = 2.0 * spacing::CARD_INSET;
         for (index, row) in read.rows.iter().enumerate() {
             let (title, sub) = row_words(row);
             let seed = id_of(&format!("maint{index}"));
             let enabled = row.disabled.is_none() && row.id != RowId::UserCache;
-            let mut line = view::row(Key::indexed("malaquita-maint-line", seed))
-                .width(inner)
-                .height(TALL_ROW)
-                .gap(spacing::MD);
-            line.style.align_items = AlignItems::CENTER;
-            line.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
-            line.style.padding.right = taffy::LengthPercentage::length(spacing::SM);
-            if row.id != RowId::UserCache {
-                line = line
-                    .child(check_capsule(row_key(index), row.selected, enabled, cx).label(title));
-            }
-            let note = match row.disabled {
+            let lead = if row.id == RowId::UserCache {
+                Lead::None
+            } else {
+                Lead::View(check_capsule(row_key(index), row.selected, enabled, cx).label(title))
+            };
+            let detail = match row.disabled {
                 Some(Disabled::BelowThreshold) => copy::maintenance::BELOW.to_owned(),
                 Some(Disabled::CouldNotCompute) => copy::maintenance::COULD_NOT.to_owned(),
                 None => sub,
             };
-            let mut words = view::col(Key::indexed("malaquita-maint-words", seed)).grow();
-            words.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-            words = words
-                .child(view::text(
-                    Key::indexed("malaquita-maint-title", seed),
-                    title,
-                    style(
-                        theme.type_scale.row_title,
-                        Weight::Regular,
-                        false,
-                        Role::TextHi,
-                    ),
-                ))
-                .child(view::text(
-                    Key::indexed("malaquita-maint-sub", seed),
-                    &celestina_app::table::cut_to_width(
-                        &note,
-                        theme.type_scale.row_secondary,
-                        inner - 160.0,
-                    ),
-                    style(
-                        theme.type_scale.row_secondary,
-                        Weight::Regular,
-                        false,
-                        Role::TextLo,
-                    ),
-                ));
-            line = line.child(words).child(view::text(
-                Key::indexed("malaquita-maint-size", seed),
-                &copy::size::binary(row.size),
-                style(
-                    theme.type_scale.row_secondary,
-                    Weight::Regular,
-                    true,
-                    Role::TextLo,
-                ),
-            ));
+            let spec = RowSpec {
+                lead,
+                title,
+                detail: Some(&detail),
+                detail_cut: Cut::Wrap,
+                selected: false,
+                enabled: true,
+                trailing: vec![view::text(
+                    Key::indexed("malaquita-maint-size", seed),
+                    &copy::size::binary(row.size),
+                    size_style,
+                )],
+            };
+            let mut line =
+                list_row(Key::indexed("malaquita-maint-line", seed), spec, cx).width(inner);
+            // Only its checkbox takes input.
+            line.interactive = false;
+            line.focusable = false;
             rows.push(line);
-            height += TALL_ROW;
             if row.id == RowId::UserCache {
                 let shown = if self.dirs_open {
                     row.items.len()
@@ -406,39 +386,42 @@ impl SectionView for Maintenance {
                 };
                 for (at, item) in row.items.iter().take(shown).enumerate() {
                     let dseed = id_of(&format!("dir{at}"));
+                    let path = format!("~/.cache/{}", item.label);
                     let mut dir = view::row(Key::indexed("malaquita-maint-dir-line", dseed))
                         .width(inner)
-                        .height(control::CAPSULE_BUTTON_HEIGHT + spacing::XS)
-                        .gap(spacing::MD);
-                    dir.style.align_items = AlignItems::CENTER;
-                    dir.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
+                        .height(theme.metrics.floating_row)
+                        .gap(theme.spacing.md)
+                        .padding_xy(theme.spacing.sm, 0.0)
+                        .align(Align::Center);
                     dir = dir
                         .child(
                             check_capsule(dir_key(at), item.selected, true, cx)
-                                .label(format!("~/.cache/{}", item.label)),
+                                .label(path.clone())
+                                .shrink(0.0),
                         )
-                        .child(view::text(
-                            Key::indexed("malaquita-maint-dir-name", dseed),
-                            &format!("~/.cache/{}", item.label),
-                            style(
-                                theme.type_scale.row_secondary,
-                                Weight::Regular,
-                                false,
-                                Role::TextHi,
-                            ),
-                        ))
-                        .child(view::text(
-                            Key::indexed("malaquita-maint-dir-size", dseed),
-                            &copy::size::binary(item.size),
-                            style(
-                                theme.type_scale.row_secondary,
-                                Weight::Regular,
-                                true,
-                                Role::TextLo,
-                            ),
-                        ));
+                        .child(
+                            view::text(
+                                Key::indexed("malaquita-maint-dir-name", dseed),
+                                &path,
+                                style(
+                                    theme.type_scale.row_secondary,
+                                    Weight::Regular,
+                                    false,
+                                    Role::TextHi,
+                                ),
+                            )
+                            .elide_middle()
+                            .min_width(0.0),
+                        )
+                        .child(
+                            view::text(
+                                Key::indexed("malaquita-maint-dir-size", dseed),
+                                &copy::size::binary(item.size),
+                                size_style,
+                            )
+                            .shrink(0.0),
+                        );
                     rows.push(dir);
-                    height += control::CAPSULE_BUTTON_HEIGHT + spacing::XS;
                 }
                 if row.items.len() > FIRST_DIRS {
                     rows.push(celestina_app::controls::button(
@@ -451,18 +434,11 @@ impl SectionView for Maintenance {
                         true,
                         cx,
                     ));
-                    height += control::CAPSULE_BUTTON_HEIGHT;
                 }
             }
         }
-        stack.push(
-            celestina_app::controls::card(Key::named("malaquita-maint-card"), rows, cx)
-                .width(width),
-            height,
-        );
-        let (content, total_height) = stack.finish();
-        self.scroller
-            .view(scroll_key(), content, total_height, area.1)
+        content = content.child(plate(Key::named("malaquita-maint-card"), rows, width, cx));
+        self.scroller.view(scroll_key(), content, area.1)
     }
 
     fn event(&mut self, ev: &UiEvent, _cx: &mut AppCx<'_>) -> bool {

@@ -33,7 +33,6 @@ use celestina_app_kit::menu::{
 };
 pub use celestina_app_kit::menu::{MenuIcon, MenuItem, MenuItemKind};
 use celestina_paint::{Painter, Rect, Role, Theme};
-use celestina_tokens::control;
 use celestina_ui::{Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::{
     AnchorEdge, FrameCx, Gravity, InputEvent, Placement, PopupAction, PopupId, PopupShell,
@@ -74,9 +73,9 @@ fn menu_view(items: &[MenuItem], cx: &ViewCx<'_>) -> View {
         let lit = cx.lit(key);
         if item.kind == (MenuItemKind::Choice { current: true }) {
             StateRoles {
-                rest: Role::BadgeAccentFill,
-                hover: Role::SurfaceSelected,
-                pressed: Role::SurfaceSelected,
+                rest: Role::SelectedWash,
+                hover: Role::SurfaceHover,
+                pressed: Role::RowPressed,
             }
             .ink(state_amounts(cx, key, 0, lit))
         } else {
@@ -216,7 +215,7 @@ impl MenuCore {
         let at = self.tree.rect(self.tree.node_by_key(item_key(row))?);
         let anchor = Rect {
             x: 0.0,
-            y: at.y - control::MENU_PADDING,
+            y: at.y - self.theme.metrics.plate_padding,
             w: self.size().0,
             h: at.h,
         };
@@ -258,7 +257,7 @@ impl MenuCore {
 
     /// The logical size of the menu, which its popup takes.
     pub(crate) fn size(&self) -> (f32, f32) {
-        menu_size(&self.items)
+        menu_size(&self.items, &self.theme)
     }
 
     /// The item chosen, once: the host takes it when the popup is gone.

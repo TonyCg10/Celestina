@@ -79,6 +79,7 @@ jobs:
           python3 scripts/test-preflight-budget.py
           python3 scripts/test-build-trees.py
           python3 scripts/test-check-smoke-paths.py
+          python3 scripts/test-check-style-literals.py
           python3 scripts/test-land-text.py
           python3 scripts/test-session-checks.py
           python3 scripts/test-affected-crates.py

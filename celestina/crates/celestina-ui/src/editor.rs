@@ -78,7 +78,8 @@ pub const GUTTER_PAD: f32 = 26.0;
 pub(crate) const GUTTER_GAP: f32 = 14.0;
 /// The text's left inset without a gutter, and its right inset (token
 /// candidate).
-const TEXT_INSET: f32 = 12.0;
+// style: allow a fixed inset; Calcita's note sizer mirrors it
+const TEXT_INSET: f32 = celestina_tokens::generated::material::layout::INSET;
 /// Half a caret blink (1.06 s a cycle).
 pub(crate) const BLINK_HALF: Duration = Duration::from_millis(530);
 /// A second press this soon and this close counts as a double click.

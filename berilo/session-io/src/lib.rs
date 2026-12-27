@@ -147,10 +147,12 @@ fn blank_tab(profile: &mut Profile, near: Option<TabId>) -> Option<TabId> {
     Some(id)
 }
 
-/// The colours a profile saved without one takes, by its place among the
-/// profiles: the approved previews' Personal green and Trabajo blue (token
-/// candidates). The colour draws the dot and the line at the page's edge.
-const PROFILE_COLOURS: [&str; 2] = ["#8ee0b4", "#6cabff"];
+/// The colours a profile can have. A file keeps the chosen one as text.
+pub const COLOURS: [&str; 6] = [
+    "#6cabff", "#8ee0b4", "#f3cf8e", "#f7b27f", "#c4b5fd", "#95a3b3",
+];
+/// Those a profile saved without one takes in turn: green, then blue.
+const PROFILE_COLOURS: [&str; 2] = [COLOURS[1], COLOURS[0]];
 
 /// The colour of a profile saved without one, at `place` among the profiles.
 pub fn fallback_colour(place: usize) -> &'static str {
@@ -530,5 +532,19 @@ mod tests {
         let next = start(&data, "personal", Vec::new(), SPACE, Opening::Resume);
         assert_eq!(next.size, Some((1600, 900)));
         let _ = std::fs::remove_dir_all(&data);
+    }
+    #[test]
+    fn stored_space_colours_still_read() {
+        for colour in ["#8ee0b4", "#f3cf8e", "#123456"] {
+            let mut saved = Profile::new(ProfileId("a".into()), "a");
+            saved.colour = colour.to_owned();
+            let session = Session {
+                profiles: vec![saved],
+                ..Session::default()
+            };
+            let start = from_session(Some(session), "a", Vec::new(), "Home");
+            assert_eq!(start.profile.colour, colour);
+        }
+        assert_eq!(PROFILE_COLOURS, ["#8ee0b4", "#6cabff"]);
     }
 }

@@ -8,19 +8,21 @@ use celestina_app::{
     controls::{button, icon_button, icon_switch, ButtonKind, Label},
     Key, View, ViewCx,
 };
-use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, radius, spacing};
+use celestina_app_kit::size::corner_inset;
+use celestina_app_pieces::{self as pieces, Actions as Buttons, Confirm};
+use celestina_paint::{Role, Theme, Weight};
+use celestina_tokens::generated::{control, radius};
 use celestina_ui::view;
 use hematita_engine::storage_actions::ActionKind;
-use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
+use taffy::{AlignItems, LengthPercentageAuto};
 
 use super::{
     cancel_action_key, cancel_key, confirm_key, delete_key, details_key, duplicates_filter_key,
-    empty_filter_key, open_key, refresh_key, scan_key, trash_key, Mode, Storage,
+    empty_filter_key, open_key, refresh_key, scan_key, trash_key, Mode, Storage, DIALOG,
 };
 use crate::{
     copy::{self, storage as words},
-    processes::table::{cut_to_width, page_area, size_text, text_style},
+    processes::table::{page_area, size_text, text_style},
 };
 
 /// The line under the bar and the status line under the body. Token
@@ -29,8 +31,8 @@ const LINE_HEIGHT: f32 = 20.0;
 
 impl Storage {
     /// The bar's height: an icon button in a capsule's inset.
-    fn bar_height() -> f32 {
-        control::ICON_BUTTON_SIZE + 2.0 * spacing::XS
+    fn bar_height(theme: &Theme) -> f32 {
+        control::ICON_BUTTON_SIZE + 2.0 * theme.spacing.xs
     }
 
     /// What the line under the bar says, and whether it is a failure.
@@ -76,31 +78,38 @@ impl Storage {
 
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(theme, cx.size);
         let part = |n: u64| Key::indexed("hematita-storage-page", n);
         let caption = |role| text_style(theme.type_scale.caption, Weight::Regular, false, role);
 
         let bar = self.bar_view(width, cx);
-        let mut used = Storage::bar_height() + spacing::SM;
+        self.row_heights.set(super::RowHeights {
+            location: theme.metrics.large_row,
+            window: theme.metrics.window_row,
+            duplicate: crate::marks::two_line_row(theme),
+        });
+        let gap = theme.spacing.sm;
+        let mut used = Storage::bar_height(theme) + gap;
         let note = self.note().map(|(text, error)| {
-            used += LINE_HEIGHT + spacing::SM;
+            used += LINE_HEIGHT + gap;
             let style = caption(if error { Role::Danger } else { Role::TextLo });
-            let mut line = view::row(part(1)).height(LINE_HEIGHT).child(view::text(
-                part(2),
-                &cut_to_width(&text, style.size, width),
-                style,
-            ));
+            let words = view::text(part(2), &text, style);
+            let mut line = view::row(part(1))
+                .height(LINE_HEIGHT)
+                .child(words.elide().max_width(width).min_width(0.0));
             line.style.align_items = AlignItems::CENTER;
             line
         });
         let status = self.status_line().map(|text| {
-            used += LINE_HEIGHT + spacing::SM;
+            used += LINE_HEIGHT + gap;
             let style = caption(Role::TextLo);
-            let mut line = view::row(part(3)).height(LINE_HEIGHT).child(view::text(
-                part(4),
-                &cut_to_width(&text, style.size, width),
-                style,
-            ));
+            let words = view::text(part(4), &text, style);
+            // The page's last line: it stops short of the window's corner.
+            let corner = corner_inset(theme.metrics.radius.window) - theme.metrics.window_margin;
+            let room = (width - corner.max(0.0)).max(0.0);
+            let mut line = view::row(part(3))
+                .height(LINE_HEIGHT)
+                .child(words.elide().max_width(room).min_width(0.0));
             line.style.align_items = AlignItems::CENTER;
             line
         });
@@ -113,7 +122,7 @@ impl Storage {
         };
         let mut page = view::col(Key::named("hematita-storage-page"))
             .size(width, height)
-            .gap(spacing::SM)
+            .gap(gap)
             .child(bar);
         if let Some(note) = note {
             page = page.child(note);
@@ -129,12 +138,13 @@ impl Storage {
         let part = |n: u64| Key::indexed("hematita-storage-bar", n);
         let analysed = self.mode == Mode::Analysed;
         let can = self.can_act();
+        let (xs, sm) = (cx.theme.spacing.xs, cx.theme.spacing.sm);
         let capsule = |n: u64, children: Vec<View>| {
             let mut group = view::row(part(n))
                 .fill(Role::ControlFill)
                 .radius(radius::PILL)
-                .padding(spacing::XS)
-                .gap(spacing::XS)
+                .padding(xs)
+                .gap(xs)
                 .children(children);
             group.style.align_items = AlignItems::CENTER;
             group
@@ -211,21 +221,21 @@ impl Storage {
             analysed,
         ));
         let actions = capsule(2, actions);
-        let tail_width = 2.0 * spacing::XS
+        let tail_width = 2.0 * xs
             + 2.0 * control::ICON_BUTTON_SIZE
-            + spacing::XS
-            + 2.0 * spacing::XS
+            + xs
+            + 2.0 * xs
             + 6.0 * control::ICON_BUTTON_SIZE
-            + 5.0 * spacing::XS
+            + 5.0 * xs
             + control::ICON_BUTTON_SIZE
-            + 3.0 * spacing::SM;
+            + 3.0 * sm;
         let crumbs = self.crumbs_view((width - tail_width).max(0.0), cx);
         let mut spacer = view::row(part(3)).grow();
         spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
         let mut bar = view::row(part(0))
             .width(width)
-            .height(Storage::bar_height())
-            .gap(spacing::SM)
+            .height(Storage::bar_height(cx.theme))
+            .gap(sm)
             .children([crumbs, spacer, filters, actions]);
         if !matches!(self.mode, Mode::Analysed | Mode::Scanning) {
             bar = bar.child(icon_button(
@@ -245,42 +255,36 @@ impl Storage {
     pub fn dialog_view(&self, cx: &ViewCx<'_>) -> Option<View> {
         let dialog = self.dialog.as_ref()?;
         let size = size_text(dialog.bytes);
-        let (question, verb, kind) = match dialog.kind {
-            ActionKind::Delete => (
-                words::delete_question(dialog.count, &size),
-                words::DELETE,
-                ButtonKind::Destructive,
-            ),
-            _ => (
-                words::trash_question(dialog.count, &size),
-                words::TRASH,
-                ButtonKind::Main,
-            ),
-        };
-        let room =
-            control::DIALOG_WIDTH.min((cx.size.0 - 2.0 * spacing::LG).max(0.0)) - 2.0 * spacing::LG;
-        let text = view::text(
-            Key::named("hematita-storage-question"),
-            &question,
-            text_style(
-                cx.theme.type_scale.body,
-                Weight::Regular,
-                false,
-                Role::TextHi,
-            ),
+        if dialog.kind == ActionKind::Delete {
+            let title = words::delete_question(dialog.count, &size);
+            let spec = Confirm {
+                title: &title,
+                body: Some(words::DELETE_BODY),
+                verb: words::DELETE,
+                busy: false,
+            };
+            return Some(pieces::confirm(DIALOG, spec, cx));
+        }
+        let title = words::trash_question(dialog.count, &size);
+        let style = text_style(
+            cx.theme.type_scale.body,
+            Weight::Regular,
+            false,
+            Role::TextHi,
+        );
+        let body = view::text(
+            Key::named("hematita-storage-trash-body"),
+            words::TRASH_BODY,
+            style,
         )
-        .max_width(room.max(0.0));
-        let mut buttons = view::row(Key::named("hematita-storage-buttons"))
-            .gap(spacing::SM)
-            .children([
+        .wrap();
+        let buttons = Buttons {
+            apart: None,
+            end: vec![
                 button(cancel_key(), copy::CANCEL, ButtonKind::Cancel, true, cx),
-                button(confirm_key(), verb, kind, true, cx),
-            ]);
-        buttons.style.justify_content = JustifyContent::FLEX_END;
-        Some(
-            view::col(Key::named("hematita-storage-dialog"))
-                .gap(spacing::MD)
-                .children([text, buttons]),
-        )
+                button(confirm_key(), words::TRASH, ButtonKind::Main, true, cx),
+            ],
+        };
+        Some(pieces::dialog(DIALOG, &title, body, buttons, cx))
     }
 }

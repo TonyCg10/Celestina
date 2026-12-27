@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*", "."]
+members = ["crates/*", "crates/celestina-app/pieces", "."]
 resolver = "2"
 
 # The one pin of the `image` crate. It decodes hostile files (the wallpaper, a
@@ -81,6 +81,10 @@ celestina-image = { path = "crates/celestina-image" }
 # switches, sliders, buttons and fields of the Island and the shell's
 # surfaces are drawn with them (plan `2026-12-11-shell-controls-plan.md`).
 celestina-app = { path = "crates/celestina-app" }
+# The suite's one look of a chosen row (the wash and its leading bar) and of a
+# chosen tile (the wash and its outline): the launcher and the overview.
+celestina-app-kit = { path = "crates/celestina-app-kit" }
+celestina-app-pieces = { path = "crates/celestina-app/pieces" }
 # CEL-I-024 (ADR 0029): the network lane writes a Wi-Fi password into a
 # `Zeroizing` buffer for the one client call that joins the network, so the
 # copy is wiped when the call ends. The version `celestina-ui` wipes its
@@ -89,7 +93,7 @@ zeroize = "1"
 # The flex alignment (centring) of the Island's views, set on
 # `celestina_ui::View::style`, which is a `taffy::Style`; the version
 # `celestina-ui` lays out with.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # `org.celestina.Shell1`: the shell serves the command surface and claims
 # `org.celestina.Shell` with `DoNotQueue` (single instance), and the client
 # verbs call it. Blocking API only, on zbus's own async-io thread: no async

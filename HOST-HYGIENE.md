@@ -1244,3 +1244,9 @@ nothing and do no harm. Fluorita's rule (`^Editar — `), the key bindings,
 the `V` binding and the portal's `chooser_cmd` (`selenita --pick-output`,
 which the Rust build answers the same way) stay. Nothing is installed or
 removed on the host by this unit.
+
+Addendum 2026-12-26 (COH-1): `selenita --pick-output` without a fresh request
+no longer runs `celestina --pick-output`; it asks in Selenita's own window.
+`SELENITA_FALLBACK_CHOOSER` is no longer read, so a drop-in of the portal
+backend that sets it (`selenita-fallback.conf`) does nothing and can be
+removed. This unit changes no host setting.

@@ -7,7 +7,6 @@ use celestina_app::{
     page, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::spacing;
 use celestina_ui::{view, View};
 use taffy::AlignItems;
 
@@ -75,9 +74,12 @@ fn ladder(name: &str, cx: &ViewCx<'_>) -> View {
             ))
         });
     view::col(board_key(name, 99))
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .children(rows)
 }
+
+/// The width of the section board.
+const SECTIONS_W: f32 = 420.0;
 
 /// A section label over a card: the page's first one, then one that follows.
 fn sections(name: &str, cx: &ViewCx<'_>) -> View {
@@ -89,7 +91,7 @@ fn sections(name: &str, cx: &ViewCx<'_>) -> View {
         )
     };
     view::col(board_key(name, 0))
-        .width(420.0)
+        .width(SECTIONS_W)
         .child(first_section(
             control_key(name, 0),
             "Networks",
@@ -168,7 +170,7 @@ fn nav_boards(name: &str, cx: &ViewCx<'_>) -> View {
             cx,
         )
     });
-    let mut line = view::row(board_key(name, 90)).gap(spacing::XXXL);
+    let mut line = view::row(board_key(name, 90)).gap(cx.theme.spacing.xxxl);
     line.style.align_items = AlignItems::START;
     line.children(boards)
 }
@@ -252,6 +254,6 @@ fn page_kinds(name: &str, cx: &ViewCx<'_>) -> View {
         cx,
     ));
     view::col(board_key(name, 800))
-        .gap(spacing::XL)
+        .gap(cx.theme.spacing.xl)
         .children(kinds)
 }

@@ -10,8 +10,9 @@ use celestina_app::{
     App, AppCx, ImageCx, Key, RawInput, ScrollState, Sender, Shortcut, TickCx, UiEvent, VideoCx,
     View, ViewCx, WindowId, WindowOptions, DROP_URI_LIST,
 };
+use celestina_app_pieces::{self as pieces, Frame};
 use celestina_paint::{IconThemes, Theme};
-use celestina_tokens::generated::{control, size, spacing};
+use celestina_tokens::generated::control;
 use celestina_ui::view;
 use magnetita_client::lifecycle::{Owned, Reload};
 
@@ -31,12 +32,18 @@ use crate::{
 pub const APP_ID: &str = "org.celestina.Magnetita";
 
 /// The prefix of the keys the toolkit's side list and top bar give their nodes.
-const PREFIX: &str = "magnetita";
+pub(crate) const PREFIX: &str = "magnetita";
 
 /// The size the window opens at, and the smallest it takes. Token
 /// candidates: no token names a window size.
 const OPEN_SIZE: (u32, u32) = (980, 800);
 const MIN_SIZE: (u32, u32) = (420, 480);
+
+/// Ctrl+F: the search of the page shown. The sections take 1 to 4.
+pub const SEARCH_SHORTCUT: u16 = 5;
+
+/// How much faster than the title what follows it gives way.
+const TRAILING_SHRINK: f32 = 100.0;
 
 /// The xkb keysym of the digit zero: the digit keys are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
@@ -79,7 +86,7 @@ pub fn window_options(mirror: bool, exit_after: Option<Duration>, metrics: bool)
     }
 }
 
-/// Ctrl+1 to Ctrl+4, one per section; Ctrl only.
+/// Ctrl+1 to Ctrl+4, one per section, and Ctrl+F for the search; Ctrl only.
 pub fn shortcuts() -> Vec<Shortcut> {
     Section::ALL
         .into_iter()
@@ -90,6 +97,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
             shift: false,
             alt: false,
         })
+        .chain([pieces::search_shortcut(SEARCH_SHORTCUT)])
         .collect()
 }
 
@@ -488,6 +496,11 @@ impl Magnetita {
         }
     }
 
+    /// Ctrl+F: true when the page shown has a search and took it.
+    pub fn find_shortcut(&mut self, id: u16, cx: &mut dyn Cx) -> bool {
+        id == SEARCH_SHORTCUT && self.pages[self.section.index()].find(cx)
+    }
+
     /// Item `index` of the menu opened on `anchor` was chosen.
     pub fn pick(&mut self, anchor: Key, index: usize, cx: &mut dyn Cx) -> bool {
         self.pages[self.section.index()].menu_picked(anchor, index, cx)
@@ -501,96 +514,87 @@ impl Magnetita {
         self.pages[self.section.index()].modal_dismissed(cx)
     }
 
-    /// The whole window for `size`, with `page` as the content of the
-    /// selected section, `header` fixed above it and `trailing` after the
-    /// title in the top bar. The page builds its own cards
+    /// The whole window of `cx.size` in the suite's page frame, with `page` as
+    /// the content of the selected section, `header` fixed above it and
+    /// `trailing` after the title in the top bar. The page builds its own cards
     /// ([`celestina_app::page::cards`]); the header keeps their left line.
     pub fn frame(
         &self,
-        theme: &Theme,
-        size: (f32, f32),
         page: View,
         header: Option<(View, f32)>,
         trailing: Option<View>,
+        cx: &ViewCx<'_>,
     ) -> View {
-        let mode = nav::mode(size.0);
-        let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
-        let main_width = (size.0 - nav::width(mode)).max(0.0);
-        let mut main = view::col(main_key()).size(main_width, body_height);
+        let theme = cx.theme;
+        let (width, height) = cx.size;
+        let body_height = (height - theme.metrics.title_band).max(0.0);
+        let page_width = content_width(theme, width);
+        // The page scrolls down to the window's edge, over the frame's bottom
+        // margin, which the column keeps under its last card instead.
+        let mut main = view::col(main_key())
+            .size(page_width, body_height)
+            .shrink(0.0);
         let mut scrolled = body_height;
-        if let Some((header, height)) = header {
-            let height = height + spacing::CARD_GAP;
-            scrolled = (scrolled - height).max(0.0);
+        if let Some((header, header_height)) = header {
+            let header_height = header_height + theme.spacing.md;
+            scrolled = (scrolled - header_height).max(0.0);
             main = main.child(
                 view::col(Key::named("magnetita-head"))
-                    .width(main_width)
-                    .height(height)
-                    .child(single(header, size.0)),
+                    .width(page_width)
+                    .height(header_height)
+                    .child(single(theme, header, width)),
             );
         }
         // The scroll area lays its content out against the root's width, not
         // its parent's: the width is stated.
-        let wrap = view::col(Key::named("magnetita-column"))
-            .width(main_width)
-            .padding_sides(0.0, 0.0, size::WINDOW_MARGIN)
+        let column = view::col(Key::named("magnetita-column"))
+            .width(page_width)
+            .padding_sides(0.0, 0.0, theme.metrics.window_margin)
             .child(nav::section_page(PREFIX, self.section.index(), page));
-        let main = main.child(scroll_area(scroll_key(), &self.scroll, scrolled, wrap));
-        let side = nav::side_list_with_badges(
-            theme,
-            PREFIX,
-            &Section::ALL,
-            self.section,
-            size.0,
-            |section| self.pages[section.index()].badge(),
-        );
-        let body = view::row(Key::named("magnetita-body"))
-            .height(body_height)
-            .child(side)
-            .child(main);
-        view::col(Key::named("magnetita-root"))
-            .size(size.0, size.1)
-            .child(topbar::top_bar(
+        let shown = &self.pages[self.section.index()];
+        let spec = Frame {
+            brand: Some(copy::APP_NAME),
+            leading: None,
+            title: self.section.title(),
+            search: shown.search(cx),
+            search_open: shown.search_open(),
+            // What follows the title gives way before the title does.
+            trailing: self
+                .bar_trailing(theme, trailing)
+                .map(|view| view.min_width(0.0).shrink(TRAILING_SHRINK)),
+            nav: Some(nav::side_list_with_badges(
                 theme,
                 PREFIX,
-                copy::APP_NAME,
-                self.section.title(),
-                self.bar_trailing(theme, trailing, size.0),
-                size.0,
-            ))
-            .child(body)
+                &Section::ALL,
+                self.section,
+                width,
+                |section| self.pages[section.index()].badge(),
+            )),
+            content: main.child(scroll_area(scroll_key(), &self.scroll, scrolled, column)),
+        };
+        pieces::frame(PREFIX, spec, cx)
     }
 
     /// What follows the title: the service's state when the daemon is not
     /// there, then the page's own control.
-    fn bar_trailing(&self, theme: &Theme, page: Option<View>, window_width: f32) -> Option<View> {
+    fn bar_trailing(&self, theme: &Theme, page: Option<View>) -> Option<View> {
         let status = service_line(&self.link).map(|line| {
-            // The bar shares its width with the title and the page's control.
-            let mode = nav::mode(window_width);
-            let share = if mode == nav::NavMode::Rail {
-                STATUS_SHARE_RAIL
-            } else {
-                STATUS_SHARE
-            };
-            let room = (window_width - nav::width(mode)) * share;
-            let line = nav::ellipsize(&line, room, theme.type_scale.row_secondary);
             topbar::status_line(theme, PREFIX, &line)
+                .elide()
+                .min_width(0.0)
         });
         match (status, page) {
             (Some(status), Some(page)) => Some(
                 view::row(Key::named("magnetita-bar-trailing"))
-                    .gap(spacing::MD)
+                    .gap(theme.spacing.md)
+                    .min_width(0.0)
                     .child(status)
-                    .child(page),
+                    .child(page.shrink(0.0)),
             ),
             (status, page) => status.or(page),
         }
     }
 }
-
-/// The share of the room right of the nav the bar's status line may take, in
-/// the list mode and in the rail (a narrow window also holds the page's control).
-const STATUS_SHARE: f32 = 0.3;
-const STATUS_SHARE_RAIL: f32 = 0.2;
 
 /// What the bar says of the service and the phones: nothing before the first
 /// answer, that the service is not there, or who is connected.
@@ -609,16 +613,17 @@ pub fn service_line(link: &Link) -> Option<String> {
     }
 }
 
-/// The room a page has right of its left edge in a window `window_width`
-/// wide, less the window margin on the right.
-pub fn content_width(window_width: f32) -> f32 {
-    (window_width - page::content_start(window_width) - size::WINDOW_MARGIN).max(0.0)
+/// The room a page has from the content line to the window margin on the
+/// right, in a window `window_width` wide.
+pub fn content_width(theme: &Theme, window_width: f32) -> f32 {
+    let left = page::content_start(theme, window_width);
+    (window_width - left - theme.metrics.window_margin).max(0.0)
 }
 
 /// How wide a card is on a page of several, in a window `window_width` wide:
 /// the column's width, one or two.
-pub fn card_width(window_width: f32) -> f32 {
-    let room = content_width(window_width);
+pub fn card_width(theme: &Theme, window_width: f32) -> f32 {
+    let room = content_width(theme, window_width);
     if room >= control::CONTENT_COLUMNS_FROM {
         ((room - control::CONTENT_COLUMN_GAP) / 2.0).min(control::CONTENT_COLUMN_MAX)
     } else {
@@ -627,13 +632,17 @@ pub fn card_width(window_width: f32) -> f32 {
 }
 
 /// How wide a page that is always one column is (a list, a thread).
-pub fn list_width(window_width: f32) -> f32 {
-    content_width(window_width).min(control::CONTENT_COLUMN_MAX)
+pub fn list_width(theme: &Theme, window_width: f32) -> f32 {
+    content_width(theme, window_width).min(control::CONTENT_COLUMN_MAX)
 }
 
 /// `content` as the only card of its page: one column at every width.
-pub fn single(content: View, window_width: f32) -> View {
-    page::cards("magnetita", content_width(window_width), vec![(content, 1)])
+pub fn single(theme: &Theme, content: View, window_width: f32) -> View {
+    page::cards(
+        "magnetita",
+        content_width(theme, window_width),
+        vec![(content, 1)],
+    )
 }
 
 /// Ticks a thread's end is followed for after it grew.
@@ -664,13 +673,7 @@ impl App for Magnetita {
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
         let page = &self.pages[self.section.index()];
-        self.frame(
-            cx.theme,
-            cx.size,
-            page.view(cx),
-            page.header(cx),
-            page.trailing(cx),
-        )
+        self.frame(page.view(cx), page.header(cx), page.trailing(cx), cx)
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
@@ -730,7 +733,7 @@ impl App for Magnetita {
     }
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
-        if self.shortcut_selects(id, cx) {
+        if self.shortcut_selects(id, cx) || self.find_shortcut(id, cx) {
             cx.redraw();
         }
     }

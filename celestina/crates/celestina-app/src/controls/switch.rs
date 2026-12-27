@@ -36,13 +36,13 @@ pub fn icon_switch(
     // colour under the pointer's wash; on its way it is a plate beneath
     // the icon.
     if lit >= 1.0 {
-        node = node.fill(Role::SurfaceSelected);
+        node = node.fill(Role::SelectedWash);
     } else if lit > 0.0 {
         let plate = view::col(Key::named("plate"))
             .absolute(0.0, 0.0)
             .size(side, side)
             .radius(side / 2.0)
-            .fill(Role::SurfaceSelected)
+            .fill(Role::SelectedWash)
             .at_once()
             .opacity_now(lit);
         node = node.child(plate);

@@ -24,7 +24,6 @@ use std::{
 };
 
 use celestina_paint::{Rect, Role, TextStyle, Theme, Weight};
-use celestina_tokens::radius;
 use celestina_ui::{fit_end, view, Key, Tree, View};
 use celestina_wayland::{
     AnchorEdge, FrameCx, Gravity, InputEvent, Placement, PopupAction, PopupId, PopupShell,
@@ -136,7 +135,7 @@ fn label_view(look: &LabelLook, theme: &Theme) -> View {
         .as_deref()
         .map(|rest| view::text(Key::named("app-label/rest"), rest, rest_style(theme)));
     centred(view::row(label_key()))
-        .haze(radius::SM)
+        .haze(theme.metrics.radius.sm)
         .clip()
         .size(look.size.0, look.size.1)
         .padding_xy(LABEL_PADDING_X, 0.0)
@@ -245,8 +244,10 @@ impl PopupShell for LabelPopup {
         painter.pop_state();
         painter.end();
         if cx.blur_available {
-            cx.ctl
-                .set_blur_region(&glass_blur_region(Rect::whole(cx.size), radius::SM));
+            cx.ctl.set_blur_region(&glass_blur_region(
+                Rect::whole(cx.size),
+                theme.metrics.radius.sm,
+            ));
         }
         if appeared < 1.0 {
             cx.ctl.request_redraw();

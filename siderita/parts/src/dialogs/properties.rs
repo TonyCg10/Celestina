@@ -13,13 +13,9 @@ use celestina_app::{
     Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
-use celestina_ui::{view, View};
+use celestina_ui::{view, Justify, Track, View};
 
-use super::{
-    buttons, column, confirm_button, confirm_key, second_key, size_es, text_style, Answer,
-    Confirmed,
-};
+use super::{confirm_button, confirm_key, second_key, size_es, text_style, Answer, Confirmed};
 use crate::copy;
 use crate::fsformat;
 use crate::icon::entry_icon;
@@ -378,45 +374,51 @@ impl PropertiesDialog {
             ),
         };
         let entry = Entry::new(self.path.clone(), kind);
-        let mut head = view::row(Key::named("sid-props-head")).gap(spacing::MD);
+        let mut head = view::row(Key::named("sid-props-head")).gap(cx.theme.spacing.md);
         head.style.align_items = taffy::AlignItems::CENTER;
         let head = head.children([
             entry_icon(Key::named("sid-props-icon"), &entry, 20.0, cx.theme),
-            view::col(Key::named("sid-props-names")).children([
-                view::text(
-                    Key::named("sid-props-name"),
-                    &name,
-                    text_style(
-                        cx,
-                        cx.theme.type_scale.title,
-                        Weight::Semibold,
-                        Role::TextHi,
-                    ),
-                ),
-                view::text(
-                    Key::named("sid-props-sub"),
-                    &sub,
-                    text_style(
-                        cx,
-                        cx.theme.type_scale.row_secondary,
-                        Weight::Regular,
-                        Role::TextLo,
-                    ),
-                ),
-            ]),
+            view::col(Key::named("sid-props-names"))
+                .grow()
+                .min_width(0.0)
+                .children([
+                    view::text(
+                        Key::named("sid-props-name"),
+                        &name,
+                        text_style(
+                            cx,
+                            cx.theme.type_scale.title,
+                            Weight::Semibold,
+                            Role::TextHi,
+                        ),
+                    )
+                    .elide_middle(),
+                    view::text(
+                        Key::named("sid-props-sub"),
+                        &sub,
+                        text_style(
+                            cx,
+                            cx.theme.type_scale.row_secondary,
+                            Weight::Regular,
+                            Role::TextLo,
+                        ),
+                    )
+                    .elide_middle(),
+                ]),
         ]);
         let rows = self.rows().into_iter().enumerate().map(|(i, row)| {
-            let mut line = view::col(Key::indexed("sid-props-row", i as u64)).gap(spacing::SM);
-            line = line.padding_xy(spacing::MD, spacing::MD);
-            let mut parts = vec![view::row(Key::indexed("sid-props-line", i as u64))
-                .gap(spacing::MD)
+            let mut line =
+                view::col(Key::indexed("sid-props-row", i as u64)).gap(cx.theme.spacing.sm);
+            line = line.padding_xy(cx.theme.spacing.md, cx.theme.spacing.md);
+            let mut parts = vec![view::grid(Key::indexed("sid-props-line", i as u64))
+                .columns(&[Track::Px(120.0), Track::Share(1.0)])
+                .gap(cx.theme.spacing.md)
                 .children([
                     view::text(
                         Key::indexed("sid-props-label", i as u64),
                         row.label,
                         text_style(cx, cx.theme.type_scale.body, Weight::Regular, Role::TextLo),
-                    )
-                    .width(120.0),
+                    ),
                     view::text(
                         Key::indexed("sid-props-value", i as u64),
                         &row.value,
@@ -430,16 +432,17 @@ impl PropertiesDialog {
                             )
                         },
                     )
-                    .grow(),
+                    .wrap()
+                    .min_width(0.0),
                 ])];
             if let Some(used) = row.used {
                 parts.push(
                     view::row(Key::indexed("sid-props-track", i as u64))
-                        .size(280.0, 4.0)
+                        .size(280.0, 4.0) // style: allow fixed geometry
                         .fill(Role::ControlFill)
                         .child(
                             view::row(Key::indexed("sid-props-used", i as u64))
-                                .height(4.0)
+                                .height(4.0) // style: allow fixed geometry
                                 .width(280.0 * used.clamp(0.0, 1.0))
                                 .fill(Role::Accent),
                         ),
@@ -464,7 +467,8 @@ impl PropertiesDialog {
                 let width = (DialogSize::XWide.width(cx.size.0, cx.theme)
                     - 2.0 * cx.theme.spacing.lg)
                     .max(0.0);
-                let height = LARGEST as f32 * spacing::ROW_HEIGHT + 2.0 * spacing::SM;
+                let height =
+                    LARGEST as f32 * cx.theme.metrics.window_row + 2.0 * cx.theme.spacing.sm;
                 parts.push(usage_list(
                     Key::named("sid-props-largest"),
                     &self.state,
@@ -488,8 +492,15 @@ impl PropertiesDialog {
             ButtonKind::Main,
             true,
         ));
-        parts.push(buttons("sid-props-buttons", foot));
-        column("sid-props", parts)
+        let mut actions = view::row(Key::named("sid-props-buttons"))
+            .gap(cx.theme.spacing.sm)
+            .justify(Justify::End)
+            .wrap_items();
+        actions = actions.children(foot);
+        parts.push(actions);
+        view::col(Key::named("sid-props"))
+            .gap(cx.theme.spacing.md)
+            .children(parts)
     }
 }
 

@@ -305,6 +305,8 @@ pub struct WorkspacesBody {
     opening: u64,
     /// The pills' titles are not cut to the pictures shown now.
     uncut: bool,
+    /// The rows' labels have not been given their common column yet.
+    unaligned: bool,
     /// The list's height moved with the card at the last sync: the glass
     /// follows it frame by frame.
     following: bool,
@@ -334,7 +336,7 @@ impl WorkspacesBody {
         tree.apply(workspaces::itemised(theme, view.clone(), &ids), now);
         WorkspacesBody {
             theme: theme.clone(),
-            size: workspaces::list_size(ids.len()),
+            size: workspaces::list_size(theme, ids.len()),
             ids,
             base: view,
             tree,
@@ -350,6 +352,7 @@ impl WorkspacesBody {
             placed: HashSet::new(),
             opening: shots::next_opening(),
             uncut: true,
+            unaligned: true,
             following: false,
             reveal: false,
             held: None,
@@ -362,6 +365,7 @@ impl WorkspacesBody {
     pub fn apply(&mut self, view: View, ids: Vec<u64>, now: Instant) {
         self.base = view;
         self.ids = ids;
+        self.unaligned = true;
         if self
             .open
             .as_ref()
@@ -502,8 +506,8 @@ impl WorkspacesBody {
             .and_then(|ws| self.ids.iter().position(|&id| id == ws));
         self.blurs.set_open(open, self.ids.len(), self.reduced, now);
         let size = match self.card_h(now) {
-            Some(h) => workspaces::list_size_with(self.ids.len(), Some(h)),
-            None => workspaces::list_size(self.ids.len()),
+            Some(h) => workspaces::list_size_with(&self.theme, self.ids.len(), Some(h)),
+            None => workspaces::list_size(&self.theme, self.ids.len()),
         };
         // Only the new card grows: the list keeps the size it had when the
         // row changed and widens no further than the unfolded width (the
@@ -545,13 +549,31 @@ impl WorkspacesBody {
         }
     }
 
-    /// Cuts every pill's title to the room it has with `measure`; whether a
-    /// title changed. With the same windows and theme as the last fit
-    /// nothing is measured.
+    /// Aligns the rows' labels and cuts every pill's title to the room it has
+    /// with `measure`; whether either changed. With the same rows, windows
+    /// and theme as the last fit nothing is measured.
     pub fn fit(&mut self, now: Instant, measure: &mut Measure<'_>) -> bool {
-        if !std::mem::take(&mut self.uncut) {
-            return false;
+        let aligned = std::mem::take(&mut self.unaligned) && self.align(measure);
+        let cut = std::mem::take(&mut self.uncut) && self.cut_titles(measure);
+        if aligned || cut {
+            self.rebuild(now);
         }
+        aligned || cut
+    }
+
+    /// Gives the rows' labels their common column; whether one changed.
+    fn align(&mut self, measure: &mut Measure<'_>) -> bool {
+        let mut base = self.base.clone();
+        workspaces::align_labels(&self.theme, &mut base, &self.ids, &mut |text, style| {
+            measure(text, style, None).0
+        });
+        let changed = base != self.base;
+        self.base = base;
+        changed
+    }
+
+    /// Cuts the open row's titles; whether one changed.
+    fn cut_titles(&mut self, measure: &mut Measure<'_>) -> bool {
         let Some(open) = &self.open else {
             return false;
         };
@@ -586,7 +608,6 @@ impl WorkspacesBody {
         if let Some(open) = self.open.as_mut() {
             open.titles = titles;
         }
-        self.rebuild(now);
         true
     }
 
@@ -600,12 +621,12 @@ impl WorkspacesBody {
         let ws = self.unfolded()?;
         let pos = self.ids.iter().position(|&id| id == ws)?;
         self.reveal = self.unfold.moving(now);
-        let (x, y) = workspaces::item_origin(pos);
+        let (x, y) = workspaces::item_origin(&self.theme, pos);
         Some(Rect {
             x,
             y,
-            w: (self.size.0 - 2.0 * workspaces::ITEM_INSET).max(0.0),
-            h: workspaces::ROW_H + workspaces::CARD_GAP + CARD_H,
+            w: (self.size.0 - 2.0 * self.theme.spacing.sm).max(0.0),
+            h: self.theme.row_height + workspaces::CARD_GAP + CARD_H,
         })
     }
 
@@ -614,9 +635,9 @@ impl WorkspacesBody {
     #[must_use]
     pub fn target_size(&self) -> (f32, f32) {
         if self.unfolded().is_some() {
-            workspaces::list_size_with(self.ids.len(), Some(CARD_H))
+            workspaces::list_size_with(&self.theme, self.ids.len(), Some(CARD_H))
         } else {
-            workspaces::list_size(self.ids.len())
+            workspaces::list_size(&self.theme, self.ids.len())
         }
     }
 
@@ -653,6 +674,7 @@ impl WorkspacesBody {
             return false;
         }
         self.theme = theme.clone();
+        self.unaligned = true;
         self.uncut = true;
         self.tree.set_theme(theme);
         self.rebuild(now);
@@ -2303,7 +2325,7 @@ mod workspaces_tests {
         assert_eq!(body.unfolded(), None);
         assert!(!body.unfold(99, three(), false, now), "not in the list");
         assert_eq!(body.unfolded(), None);
-        assert_eq!(body.size, workspaces::list_size(6));
+        assert_eq!(body.size, workspaces::list_size(&Theme::dark(), 6));
     }
 
     #[test]
@@ -2356,12 +2378,12 @@ mod workspaces_tests {
             // Row 4 is the pressed one: the row under it clears its card.
             let card = body.card_h(t).map_or(0.0, |h| workspaces::CARD_GAP + h);
             assert!(
-                ys[4] - ys[3] >= workspaces::ROW_H + card - 0.5,
+                ys[4] - ys[3] >= Theme::dark().row_height + card - 0.5,
                 "{at} ms: no row is drawn over the new card ({card}): {ys:?}"
             );
             assert!(
                 ys.windows(2)
-                    .all(|w| w[1] - w[0] >= workspaces::ROW_H - 0.5),
+                    .all(|w| w[1] - w[0] >= Theme::dark().row_height - 0.5),
                 "{at} ms: the rows keep their order and room: {ys:?}"
             );
         }
@@ -2417,7 +2439,7 @@ mod workspaces_tests {
         body.sync(&theme, t2 + ms(166), &mut measure);
         assert!(body.size.0 < 780.0, "narrows at once: {:?}", body.size);
         body.sync(&theme, t2 + ms(600), &mut measure);
-        assert_eq!(body.size, workspaces::list_size(6));
+        assert_eq!(body.size, workspaces::list_size(&Theme::dark(), 6));
     }
 
     #[test]
@@ -2446,10 +2468,10 @@ mod workspaces_tests {
         let theme = Theme::dark();
         body.unfold(1, three(), false, t0);
         body.sync(&theme, t0, &mut measure);
-        assert_eq!(body.size, workspaces::list_size(6));
+        assert_eq!(body.size, workspaces::list_size(&Theme::dark(), 6));
         assert_eq!(body.size.0, 240.0);
         body.sync(&theme, t0 + ms(100), &mut measure);
-        assert!(body.size.0 > 240.0 && body.size.1 > workspaces::list_size(6).1);
+        assert!(body.size.0 > 240.0 && body.size.1 > workspaces::list_size(&Theme::dark(), 6).1);
         assert!(body.follows_height(t0 + ms(100)));
         body.sync(&theme, t0 + ms(350), &mut measure);
         assert_eq!(body.size, body.target_size());
@@ -2460,9 +2482,9 @@ mod workspaces_tests {
         let t1 = t0 + ms(600);
         assert!(body.fold(t1));
         assert!(body.is_animating(t1 + ms(10)));
-        assert_eq!(body.target_size(), workspaces::list_size(6));
+        assert_eq!(body.target_size(), workspaces::list_size(&Theme::dark(), 6));
         body.sync(&theme, t1 + ms(400), &mut measure);
-        assert_eq!(body.size, workspaces::list_size(6));
+        assert_eq!(body.size, workspaces::list_size(&Theme::dark(), 6));
         assert!(body.open.is_none());
         assert!(!body.is_animating(t1 + ms(700)));
     }
@@ -2476,7 +2498,7 @@ mod workspaces_tests {
         assert_eq!(body.size, body.target_size());
         assert!(ShotHolder::ready(&body, now));
         assert!(body.fold(now));
-        assert_eq!(body.size, workspaces::list_size(6));
+        assert_eq!(body.size, workspaces::list_size(&Theme::dark(), 6));
         assert!(body.open.is_none());
     }
 
@@ -2521,7 +2543,7 @@ mod workspaces_tests {
         body.apply_unfolded(Vec::new(), now);
         assert_eq!(body.unfolded(), None);
         assert!(body.open.is_none());
-        assert_eq!(body.size, workspaces::list_size(6));
+        assert_eq!(body.size, workspaces::list_size(&Theme::dark(), 6));
     }
 
     #[test]
@@ -2555,7 +2577,7 @@ mod workspaces_tests {
         let t0 = Instant::now();
         let mut body = body_of(false, t0);
         body.unfold(3, three(), false, t0);
-        let want = workspaces::item_origin(2);
+        let want = workspaces::item_origin(&Theme::dark(), 2);
         for at in [0, 100, 349] {
             let r = body.take_reveal(t0 + ms(at)).expect("moving");
             assert_eq!((r.x, r.y, r.h), (want.0, want.1, 40.0 + 4.0 + 330.0));

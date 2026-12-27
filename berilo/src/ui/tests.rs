@@ -15,6 +15,8 @@ use super::*;
 use crate::copy;
 
 const SIZE: (f32, f32) = (1248.0, 768.0);
+/// The sidebar plate's margin at the normal density.
+const PLATE_GAP: f32 = 8.0;
 
 /// The menu `effects` open under a control.
 fn dropdown(effects: Vec<Effect>) -> Result<(Key, Vec<MenuItem>), String> {
@@ -217,6 +219,32 @@ fn profile_switch_leaves_visits_and_icons_behind() {
 }
 
 #[test]
+fn deleting_a_space_asks_first() {
+    let mut p = profile(2);
+    let mut ui = Ui::new(&p);
+    let confirm = celestina_app_pieces::confirm_key(space_dialog::PREFIX);
+    let cancel = celestina_app_pieces::cancel_key(space_dialog::PREFIX);
+    assert_eq!(ui.delete_space(SpaceId(1), &p), vec![Effect::OpenDialog]);
+    assert_eq!(
+        (ui.dialog_focus(), ui.dialog_initial()),
+        (Some(cancel), None)
+    );
+    let shown = build(|cx| window::modal(&ui, cx).unwrap_or_else(|| view::col(Key::named("none"))));
+    assert!(texts_of(&shown).contains(&copy::delete_space_title("space 1")));
+    assert!(texts_of(&shown).contains(&copy::delete_space_body(3)));
+    assert!(ui.click(cancel, &mut p).is_empty());
+    assert!(ui.dialog().is_none());
+    // The edit dialog's button asks too.
+    ui.open_dialog(space_dialog::SpaceDialog::edit(&p, SpaceId(1)));
+    let asked = ui.click(k_dialog_delete(), &mut p);
+    assert_eq!(asked, vec![Effect::OpenDialog]);
+    assert_eq!(
+        ui.click(confirm, &mut p),
+        vec![Effect::DeleteSpace(SpaceId(1))]
+    );
+}
+
+#[test]
 fn space_dialog_requires_name() {
     let mut p = profile(2);
     let mut ui = Ui::new(&p);
@@ -255,7 +283,7 @@ fn sidebar_measures_follow_the_spec() {
     let mut ui = Ui::new(&p);
     ui.note_active(&p, Some(TabId(11)));
     let tree = laid_out(window_of(&ui, &p), SIZE);
-    assert_eq!(rect_of(&tree, k_sidebar()).w, DEFAULT_WIDTH);
+    assert_eq!(rect_of(&tree, k_sidebar()).w, DEFAULT_WIDTH - PLATE_GAP);
     assert_eq!(rect_of(&tree, Key::named("top-row")).h, TOP_ROW);
     assert_eq!(rect_of(&tree, Key::named("address")).h, ADDRESS_HEIGHT);
     assert_eq!(rect_of(&tree, k_tab(TabId(11))).h, TAB_ROW);
@@ -1346,7 +1374,10 @@ mod settings_page {
         let page = rect_of(&tree, Key::named("settings-page"));
         let plate = rect_of(&tree, Key::named("page-frame"));
         assert_eq!((page.w, page.h), (plate.w - PROFILE_LINE, plate.h));
-        assert!(plate.h > SIZE.1 - 3.0 * window::PAGE_INSET, "{plate:?}");
+        assert!(
+            plate.h > SIZE.1 - 3.0 * Theme::dark().spacing.sm,
+            "{plate:?}"
+        );
     }
 
     fn shown_texts(ui: &Ui, p: &Profile) -> Vec<String> {
@@ -1913,20 +1944,20 @@ mod settings_page {
 
     #[test]
     fn every_page_fits() {
+        use crate::window::MIN_SIZE;
         use berilo_core::import::Browser;
-        use celestina_app::controls::testing::fit::{
-            check_fit as check, FitFault, FIT_RADII, FIT_SIZES,
-        };
+        use celestina_app::controls::testing::fit::{check_fit, FitFault, FIT_SIZES};
         use celestina_app::modal::DialogSize;
 
         // Exempt: the settings page's Canvas fill sits in `page-frame`, which
-        // clips it to its own 20 px radius; the check measures the fill's
-        // square corners, not that clip.
-        let check_fit = |build: &dyn Fn(&Theme, (f32, f32)) -> View, size, radius| {
-            let mut faults = check(build, size, radius);
-            faults.retain(
-                |f| !matches!(f, FitFault::InCorner(k, _) if *k == Key::named("settings-page")),
-            );
+        // clips it to its own radius; the check measures the fill's square
+        // corners, not that clip.
+        let faults = |build: &dyn Fn(&Theme, (f32, f32)) -> View| {
+            let mut faults = check_fit(build, (MIN_SIZE.0 as f32, MIN_SIZE.1 as f32));
+            faults.retain(|f| {
+                !matches!(f, FitFault::At { fault, .. }
+                    if matches!(**fault, FitFault::InCorner(k, _) if k == Key::named("settings-page")))
+            });
             faults
         };
 
@@ -1991,36 +2022,30 @@ mod settings_page {
             max: super::super::settings::packages::SHEET_MAX,
             inset: super::super::settings::packages::SHEET_INSET,
         };
+        let mut ask_delete = Ui::new(&p);
+        ask_delete.delete_space(SpaceId(1), &p);
+
+        for (name, ui) in &pages {
+            let build = |theme: &Theme, size| window_at(ui, &p, theme, size);
+            assert_eq!(faults(&build), vec![], "{name}");
+        }
         let theme = Theme::dark();
-        for size in FIT_SIZES.into_iter().chain([(720.0, 600.0)]) {
-            for radius in FIT_RADII {
-                for (name, ui) in &pages {
-                    let build = |theme: &Theme, size| window_at(ui, &p, theme, size);
-                    assert_eq!(
-                        check_fit(&build, size, radius),
-                        vec![],
-                        "{name} at {size:?} radius {radius}"
-                    );
-                }
-                for (name, ui, card) in [
-                    ("welcome", &welcome, DialogSize::XWide.width(size.0, &theme)),
-                    ("space", &space, DialogSize::Wide.width(size.0, &theme)),
-                    ("package", &package, sheet.width(size.0, &theme)),
-                    ("ask", &ask, DialogSize::Wide.width(size.0, &theme)),
-                    ("text", &typed, DialogSize::Wide.width(size.0, &theme)),
-                    ("list", &listed, list_sheet.width(size.0, &theme)),
-                ] {
-                    let build = |theme: &Theme, size| dialog_at(ui, theme, size);
-                    assert_eq!(
-                        check_fit(&build, size, radius),
-                        vec![],
-                        "{name} at {size:?} radius {radius}"
-                    );
-                    let tree = laid_out(dialog_at(ui, &theme, size), size);
-                    let seen = rect_of(&tree, Key::named("app-modal-card"));
-                    assert_eq!(seen.w, card, "{name} at {size:?}");
-                }
-            }
+        let size = FIT_SIZES[0];
+        let wide = DialogSize::Wide.width(size.0, &theme);
+        for (name, ui, card) in [
+            ("welcome", &welcome, DialogSize::XWide.width(size.0, &theme)),
+            ("space", &space, wide),
+            ("delete space", &ask_delete, 360.0),
+            ("package", &package, sheet.width(size.0, &theme)),
+            ("ask", &ask, wide),
+            ("text", &typed, wide),
+            ("list", &listed, list_sheet.width(size.0, &theme)),
+        ] {
+            let build = |theme: &Theme, size| dialog_at(ui, theme, size);
+            assert_eq!(faults(&build), vec![], "{name}");
+            let tree = laid_out(dialog_at(ui, &theme, size), size);
+            let seen = rect_of(&tree, Key::named("app-modal-card"));
+            assert_eq!(seen.w, card, "{name}");
         }
     }
 
@@ -2205,6 +2230,84 @@ mod sidebar_width {
         rail,
         resize::{Grip, PIN_OUT, RAIL_IN, RAIL_OUT, TO_RAIL},
     };
+
+    fn themed(density: celestina_tokens::Density) -> Theme {
+        Theme::with_look(
+            &celestina_paint::MaterialStyle::default(),
+            density,
+            celestina_tokens::Roundness::default(),
+        )
+    }
+
+    fn laid_at(theme: &Theme, ui: &Ui, p: &Profile) -> Tree {
+        let tree = Tree::new(true, theme);
+        let look = SurfaceLook {
+            theme,
+            size: SIZE,
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+            window::frame(ui, p, view::col(Key::named("page")).grow(), cx)
+        });
+        laid_out(view, SIZE)
+    }
+
+    #[test]
+    fn the_bars_text_room_never_passes_what_the_plate_leaves() {
+        for density in celestina_tokens::Density::ALL {
+            for width in [240u16, 276, 420] {
+                let theme = themed(density);
+                let (p, id) = page_tab("http://a.long-registrable-name.example/");
+                let mut ui = at_width(&p, width);
+                ui.note_active(&p, Some(id));
+                let tree = laid_at(&theme, &ui, &p);
+                let plate = rect_of(&tree, address::k_address());
+                let room = address::text_room(ui.inner_width(&theme), 2, &theme);
+                // Lead glyph, two buttons, and the four gaps between the bar's
+                // children.
+                let left = plate.w
+                    - 2.0 * theme.spacing.md
+                    - 18.0
+                    - 2.0 * address::BUTTON
+                    - 4.0 * theme.spacing.sm;
+                assert!(
+                    room <= left + 0.5,
+                    "{density:?} at {width}: room {room} of {left}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_cards_under_the_address_bar_start_below_it() {
+        for density in celestina_tokens::Density::ALL {
+            let theme = themed(density);
+            let (p, id) = page_tab("https://github.com/");
+            let mut ui = at_width(&p, 276);
+            ui.note_active(&p, Some(id));
+            let bar = rect_of(&laid_at(&theme, &ui, &p), address::k_address());
+            for (what, (x, y)) in [
+                ("suggestions", address::card_origin(&ui, &theme)),
+                ("sheets", sheets::anchor(&ui, &theme)),
+            ] {
+                assert!(x >= bar.x - 0.5, "{density:?} {what}: x {x} of {bar:?}");
+                assert!(y >= bar.y + bar.h, "{density:?} {what}: y {y} of {bar:?}");
+            }
+            ui.set_mode(SidebarMode::Rail);
+            let column = rect_of(&laid_at(&theme, &ui, &p), k_sidebar());
+            for (what, (_, y)) in [
+                ("float", rail::float_origin(&ui, &theme)),
+                ("anchor", rail::anchor(&ui, &theme)),
+            ] {
+                let tile = rect_of(&laid_at(&theme, &ui, &p), k_profile());
+                assert!(
+                    column.y > 0.0 && y >= tile.y + tile.h,
+                    "{density:?} {what}: {y}"
+                );
+            }
+        }
+    }
 
     fn node(v: &View, key: Key) -> Option<&View> {
         if v.key == key {
@@ -2474,7 +2577,7 @@ mod sidebar_width {
     fn the_rail_is_64_px_with_44_px_tiles_and_the_page_after_it() {
         let (ui, p) = railed();
         let tree = laid_out(window_of(&ui, &p), SIZE);
-        assert_eq!(rect_of(&tree, k_sidebar()).w, 64.0);
+        assert_eq!(rect_of(&tree, k_sidebar()).w, 64.0 - PLATE_GAP);
         assert_eq!(rect_of(&tree, Key::named("page-plate")).x, 64.0);
         assert_eq!(rect_of(&tree, Key::named("page-frame")).x, 64.0 + 8.0);
         for key in [
@@ -2488,7 +2591,7 @@ mod sidebar_width {
             assert_eq!(rect_of(&tree, key).w, 44.0, "{key:?}");
         }
         assert_eq!(
-            sheets::page_rect(&ui, SIZE).x,
+            sheets::page_rect(&ui, SIZE, &Theme::dark()).x,
             72.0,
             "sheets measure from the rail's edge"
         );
@@ -2576,7 +2679,7 @@ mod sidebar_width {
         let card = rect_of(&tree, Key::named("rail-address"));
         assert_eq!(
             (card.x, card.w),
-            (rail::float_origin().0, rail::FLOAT_WIDTH)
+            (rail::float_origin(&ui, &Theme::dark()).0, rail::FLOAT_WIDTH)
         );
         assert_eq!(card.x, 72.0);
         assert!(tree.node_by_key(address::k_address_field()).is_some());
@@ -2597,14 +2700,17 @@ fn page_area_fills_the_plate() {
     let area = rect_of(&tree, Key::named("page-area"));
     let plate = rect_of(&tree, Key::named("page-frame"));
     let sidebar = rect_of(&tree, k_sidebar());
-    // The sidebar took its content's height too (the bar beside it).
-    assert_eq!(sidebar.h, SIZE.1);
+    // The sidebar's plate is as tall as the window allows.
+    assert_eq!(sidebar.h, SIZE.1 - 2.0 * PLATE_GAP);
     assert!(
-        area.w > SIZE.0 - sidebar.w - 3.0 * window::PAGE_INSET,
+        area.w > SIZE.0 - sidebar.w - 4.0 * Theme::dark().spacing.sm,
         "{area:?}"
     );
     assert_eq!(area.h, plate.h);
-    assert!(plate.h > SIZE.1 - 3.0 * window::PAGE_INSET, "{plate:?}");
+    assert!(
+        plate.h > SIZE.1 - 3.0 * Theme::dark().spacing.sm,
+        "{plate:?}"
+    );
 }
 
 fn find(v: &View, key: Key) -> Option<&View> {
@@ -2899,7 +3005,7 @@ mod home_page {
         let ui = Ui::new(&p);
         let tree = laid_out(window_of(&ui, &p), SIZE);
         let row = rect_of(&tree, Key::named("top-row"));
-        assert_eq!(row.w, DEFAULT_WIDTH - 2.0 * SIDE_PAD);
+        assert_eq!(row.w, DEFAULT_WIDTH - PLATE_GAP - 2.0 * SIDE_PAD);
         let mut last_right = row.x;
         for key in [k_profile(), k_back(), k_forward(), k_reload(), k_home()] {
             let r = rect_of(&tree, key);

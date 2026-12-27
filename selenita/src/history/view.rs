@@ -7,13 +7,17 @@ use celestina_app::{
     list::{list, Rows},
     View, ViewCx,
 };
+use celestina_app_kit::selection;
+use celestina_app_pieces::{state, State};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, control, icon, radius, size, spacing};
-use celestina_ui::{fit_end, view, DrawPart, DrawShape, Ink, Key, Plate};
+use celestina_tokens::generated::{border, icon, size};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, Plate, PointerSpec};
 use chrono::{DateTime, Datelike, Local, Timelike};
 use taffy::{AlignItems, LengthPercentageAuto, Position};
 
-use super::{copy_key, list_key, open_key, row_key, show_key, trash_key, History, Row, ROW_HEIGHT};
+use super::{
+    copy_key, list_key, menu_key, open_key, row_key, show_key, trash_key, History, Row, DIALOG,
+};
 use crate::copy;
 
 /// The tile's size: the preview's 56 by 34. The glyph tile tokens name them.
@@ -27,10 +31,6 @@ const TRASH_ICON: &str = "user-trash";
 const FILM_ICON: &str = "film";
 const EMPTY_ICON: &str = "image";
 
-/// How wide a glyph of a name is, against the type's size. A view has no text
-/// measure: the cut assumes this, a little more than a sans face's mean.
-const GLYPH_WIDTH: f32 = 0.55;
-
 /// The history card for a window `cx.size` wide, whose list may be `room` px
 /// tall: it is as tall as its rows, or `room` and scrolls.
 pub fn card_of(history: &History, cx: &ViewCx<'_>, room: f32) -> View {
@@ -39,13 +39,12 @@ pub fn card_of(history: &History, cx: &ViewCx<'_>, room: f32) -> View {
         return card(key, vec![empty(cx)], cx);
     }
     let count = history.rows.len();
-    let total = ROW_HEIGHT * count as f32;
-    let viewport = total.min(room.max(ROW_HEIGHT));
+    let height = cx.theme.metrics.large_row;
+    history.row_height.set(height);
+    let total = height * count as f32;
+    let viewport = total.min(room.max(height));
     history.viewport.set(viewport);
-    let rows = Rows::Uniform {
-        count,
-        height: ROW_HEIGHT,
-    };
+    let rows = Rows::Uniform { count, height };
     let body = list(list_key(), &history.list, rows, viewport, |at| {
         history.rows.get(at).map_or_else(
             || view::row(Key::named("selenita-history-gap")),
@@ -55,46 +54,23 @@ pub fn card_of(history: &History, cx: &ViewCx<'_>, room: f32) -> View {
     card(key, vec![body], cx)
 }
 
-/// The note in a card of its own height while there is nothing to list.
+/// What the card shows while there is nothing to list.
 fn empty(cx: &ViewCx<'_>) -> View {
-    let mut note = view::row(Key::named("selenita-history-empty"))
-        .gap(spacing::SM)
-        .padding_xy(spacing::SM, spacing::SM)
-        .child(
-            view::icon(
-                Key::named("selenita-history-empty-icon"),
-                EMPTY_ICON,
-                icon::SM,
-            )
-            .tint(Role::TextLo),
-        )
-        .child(view::text(
-            Key::named("selenita-history-empty-text"),
-            copy::NO_CAPTURES,
-            TextStyle {
-                size: cx.theme.type_scale.body,
-                weight: Weight::Regular,
-                tabular: false,
-                role: Role::TextLo,
-            },
-        ));
-    note.style.align_items = AlignItems::CENTER;
-    note
+    let spec = State {
+        icon: EMPTY_ICON,
+        busy: false,
+        phrase: copy::NO_CAPTURES,
+        explanation: None,
+        action: None,
+    };
+    state(DIALOG, spec, cx)
 }
 
 /// The row at place `at`: a divider over it but the first, the tile, the
 /// name and details, and the buttons.
 fn row_view(history: &History, row: &Row, at: usize, cx: &ViewCx<'_>) -> View {
-    let buttons = buttons(row, cx);
-    let button_count = if row.is_recording() { 3.0 } else { 4.0 };
-    let actions = button_count * control::ICON_BUTTON_SIZE + (button_count - 1.0) * spacing::XS;
-    let room = cx.size.0
-        - 2.0 * size::WINDOW_MARGIN
-        - 2.0 * spacing::CARD_INSET
-        - 2.0 * spacing::SM
-        - TILE.0
-        - 2.0 * spacing::MD
-        - actions;
+    let buttons = buttons(row, cx).shrink(0.0);
+    let gaps = &cx.theme.spacing;
     let taken = taken_text(row);
     let details = copy::details(&copy::size(row.entry.size), &taken);
     let name = row
@@ -103,37 +79,44 @@ fn row_view(history: &History, row: &Row, at: usize, cx: &ViewCx<'_>) -> View {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let title = cx.theme.type_scale.row_title;
-    let shown = fit_end(&name, room, |text| {
-        text.chars().count() as f32 * title * GLYPH_WIDTH
-    });
+    let text = |part, text: &str, size, role| {
+        view::text(
+            Key::indexed(part, row.key),
+            text,
+            TextStyle {
+                size,
+                weight: Weight::Regular,
+                tabular: false,
+                role,
+            },
+        )
+    };
     let texts = view::col(Key::indexed("selenita-history-texts", row.key))
-        .child(view::text(
-            Key::indexed("selenita-history-name", row.key),
-            &shown,
-            TextStyle {
-                size: title,
-                weight: Weight::Regular,
-                tabular: false,
-                role: Role::TextHi,
-            },
-        ))
-        .child(view::text(
-            Key::indexed("selenita-history-details", row.key),
-            &details,
-            TextStyle {
-                size: cx.theme.type_scale.row_secondary,
-                weight: Weight::Regular,
-                tabular: false,
-                role: Role::TextLo,
-            },
-        ))
-        .grow();
+        .child(
+            text(
+                "selenita-history-name",
+                &name,
+                cx.theme.type_scale.row_title,
+                Role::TextHi,
+            )
+            .elide_middle(),
+        )
+        .child(
+            text(
+                "selenita-history-details",
+                &details,
+                cx.theme.type_scale.row_secondary,
+                Role::TextLo,
+            )
+            .elide(),
+        )
+        .grow()
+        .min_width(0.0);
     let mut node = view::row(row_key(&row.id))
-        .height(ROW_HEIGHT)
+        .height(cx.theme.metrics.large_row)
         .radius(cx.theme.radius_md)
-        .padding_xy(spacing::SM, 0.0)
-        .gap(spacing::MD)
+        .padding_xy(gaps.sm, 0.0)
+        .gap(gaps.md)
         .plate(Plate::Row)
         .ring_outside(border::FOCUS)
         .interactive()
@@ -143,7 +126,8 @@ fn row_view(history: &History, row: &Row, at: usize, cx: &ViewCx<'_>) -> View {
             &copy::size(row.entry.size),
             &taken,
         ))
-        .child(tile(history, row, cx))
+        .children(mark(history, row, at, cx))
+        .child(tile(history, row, cx).shrink(0.0))
         .child(texts)
         .child(buttons);
     node.style.align_items = AlignItems::CENTER;
@@ -152,11 +136,33 @@ fn row_view(history: &History, row: &Row, at: usize, cx: &ViewCx<'_>) -> View {
         let mut line = view::row(Key::indexed("selenita-history-divider", row.key))
             .height(1.0)
             .fill(Role::Divider)
-            .absolute(spacing::SM, 0.0);
-        line.style.inset.right = LengthPercentageAuto::length(spacing::SM);
+            .absolute(gaps.sm, 0.0);
+        line.style.inset.right = LengthPercentageAuto::length(gaps.sm);
         node = node.child(line);
     }
-    node
+    // The wrapper takes the right press; the list rings it, being the row's
+    // outermost node.
+    let spec = PointerSpec {
+        buttons: celestina_ui::ButtonMask::RIGHT,
+        ..PointerSpec::default()
+    };
+    view::pointer_area(menu_key(&row.id), spec)
+        .radius(cx.theme.radius_md)
+        .ring_outside(border::FOCUS)
+        .child(node.grow().min_width(0.0))
+}
+
+/// The wash and the leading bar of the cursor's row.
+fn mark(history: &History, row: &Row, at: usize, cx: &ViewCx<'_>) -> Option<View> {
+    (history.cursor() == Some(at)).then(|| {
+        let key = Key::indexed("selenita-history-selected", row.key);
+        let mut mark = selection::mark(key, cx.theme.radius_md)
+            .fill(Role::SelectedWash)
+            .absolute(0.0, 0.0);
+        mark.style.inset.right = LengthPercentageAuto::length(0.0);
+        mark.style.inset.bottom = LengthPercentageAuto::length(0.0);
+        mark
+    })
 }
 
 /// The thumbnail of a picture, or the film glyph of a recording. The tile is
@@ -167,12 +173,14 @@ fn tile(history: &History, row: &Row, cx: &ViewCx<'_>) -> View {
         let mut film = view::draw(
             key,
             vec![DrawPart {
-                shape: DrawShape::Plate { radius: radius::SM },
+                shape: DrawShape::Plate {
+                    radius: cx.theme.metrics.radius.sm,
+                },
                 ink: Ink::of(Role::ControlFill),
             }],
         )
         .size(TILE.0, TILE.1)
-        .radius(radius::SM)
+        .radius(cx.theme.metrics.radius.sm)
         .child(view::icon(Key::named("film"), FILM_ICON, icon::MD).tint(Role::TextLo));
         film.style.align_items = AlignItems::CENTER;
         film.style.justify_content = taffy::JustifyContent::CENTER;
@@ -190,7 +198,7 @@ fn tile(history: &History, row: &Row, cx: &ViewCx<'_>) -> View {
 fn buttons(row: &Row, cx: &ViewCx<'_>) -> View {
     let id = &row.id;
     let mut group = view::row(Key::indexed("selenita-history-actions", row.key))
-        .gap(spacing::XS)
+        .gap(cx.theme.spacing.xs)
         .child(icon_button(
             open_key(id),
             OPEN_ICON,

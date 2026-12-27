@@ -6,7 +6,6 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{spacing, type_scale};
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -70,7 +69,7 @@ fn style(size: f32, weight: Weight, role: Role) -> TextStyle {
 /// The whole window: the card centred on it.
 pub fn window_view(failure: Failure, cx: &ViewCx<'_>) -> View {
     let mut buttons = view::row(Key::named("calcita-failure-buttons"))
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(button(
             close_key(),
             copy::CLOSE,
@@ -90,18 +89,18 @@ pub fn window_view(failure: Failure, cx: &ViewCx<'_>) -> View {
         .fill(Role::Card)
         .glass_plate()
         .radius(cx.theme.radius_lg)
-        .padding(spacing::LG)
-        .gap(spacing::MD)
+        .padding(cx.theme.spacing.lg)
+        .gap(cx.theme.spacing.md)
         .width(CARD_WIDTH.min(cx.size.0))
         .child(view::text(
             Key::named("calcita-failure-title"),
             copy::UNREADABLE_TITLE,
-            style(type_scale::TITLE, Weight::Semibold, Role::TextHi),
+            style(cx.theme.type_scale.title, Weight::Semibold, Role::TextHi),
         ))
         .child(view::text(
             Key::named("calcita-failure-cause"),
             failure.cause(),
-            style(type_scale::BODY, Weight::Regular, Role::TextLo),
+            style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo),
         ))
         .child(buttons);
     let mut window = view::col(canvas::document_key())

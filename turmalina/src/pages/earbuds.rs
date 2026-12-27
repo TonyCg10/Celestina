@@ -6,7 +6,6 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, View};
 use turmalina_core::{Capability, Device, EarGestures, EqPreset, NoiseMode, SetValue};
 
@@ -117,12 +116,6 @@ fn plain<'a>(
     }
 }
 
-fn column(name: &str, rows_in: Vec<View>) -> View {
-    view::col(Key::named(name))
-        .gap(spacing::XS)
-        .children(rows_in)
-}
-
 /// "Control de ruido": the modes as one segment, the ambient level (dimmed
 /// unless ambient is chosen) and conversation detection.
 pub fn noise_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
@@ -151,7 +144,8 @@ pub fn noise_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
         ));
         rows_in.push(
             look::middle(
-                view::row(Key::named("turmalina-noise-row")).padding_xy(spacing::SM, spacing::XS),
+                view::row(Key::named("turmalina-noise-row"))
+                    .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.xs),
             )
             .child(control),
         );
@@ -185,7 +179,11 @@ pub fn noise_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
             ));
         }
     }
-    card(key, vec![column("turmalina-noise-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-noise-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// "Sonido": the equaliser's preset.
@@ -208,7 +206,11 @@ pub fn sound_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     }
-    card(key, vec![column("turmalina-sound-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-sound-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// "Gestos en los auriculares": the pinches as read-only values (the daemon
@@ -259,7 +261,7 @@ pub fn gestures_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
     }
     card(
         key,
-        vec![column("turmalina-ear-gestures-rows", rows_in)],
+        vec![look::column("turmalina-ear-gestures-rows", rows_in, cx)],
         cx,
     )
 }
@@ -304,7 +306,11 @@ pub fn other_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     }
-    card(key, vec![column("turmalina-other-rows", rows_in)], cx)
+    card(
+        key,
+        vec![look::column("turmalina-other-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// The value `edit` of `part` sets on earbuds, when it means one.

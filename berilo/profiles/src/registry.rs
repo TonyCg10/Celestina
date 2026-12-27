@@ -6,9 +6,7 @@ use berilo_core::{Profile, ProfileId, Space, SpaceId, Tab, TabId};
 
 use crate::{session_io, valid_profile_id};
 
-pub const COLOURS: [&str; 6] = [
-    "#6cabff", "#8ee0b4", "#f3cf8e", "#f7b27f", "#c4b5fd", "#95a3b3",
-];
+pub use crate::session_io::COLOURS;
 pub const MAX_NAME_CHARS: usize = 60;
 const MAX_ID_BYTES: usize = 32;
 

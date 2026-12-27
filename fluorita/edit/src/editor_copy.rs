@@ -48,11 +48,6 @@ pub const TEXT_PLACEHOLDER: &str = "Escribe aquí";
 pub const TEXT_CANCEL: &str = "Cancelar";
 pub const TEXT_PLACE: &str = "Colocar";
 
-/// The close question.
-pub const UNSAVED_TITLE: &str = "Cambios sin guardar";
-pub const UNSAVED_IMAGE: &str = "Esta imagen tiene cambios sin guardar.";
-pub const DISCARD: &str = "Descartar";
-
 pub const LOSSLESS: &str = "Sin pérdida";
 pub const NEW_IMAGE: &str = "Imagen nueva";
 

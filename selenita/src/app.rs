@@ -16,20 +16,21 @@ use std::{
     time::{Duration, Instant},
 };
 
+use celestina_app::ScrollState;
 use celestina_app::{
     activation::{self, Handoff},
     controls,
     mode::Mode,
     pictures::Loader,
-    topbar, App, AppCx, ImageCx, Key, LayerId, Notice, NoticeKind, TickCx, UiEvent, View, ViewCx,
-    WindowOptions,
+    scroll_area, topbar, App, AppCx, ImageCx, Key, LayerId, Notice, NoticeKind, TickCx, UiEvent,
+    View, ViewCx, WindowOptions,
 };
+use celestina_app_pieces::{self as pieces, Confirm};
 use celestina_core::{
     activation::{Activatable, ActivationError, ActivationName, Owner},
     xdg::{self, PrivateDirError},
 };
-use celestina_paint::{IconThemes, Theme};
-use celestina_tokens::generated::{size, spacing};
+use celestina_paint::{Color, IconThemes, Theme};
 use celestina_ui::view;
 use selenita_core::{record, Entry, TargetKind};
 use selenita_engine::{
@@ -37,6 +38,7 @@ use selenita_engine::{
     flags::Launch,
     record::Report as RecordReport,
 };
+use taffy::LengthPercentage;
 use thiserror::Error;
 
 use crate::{
@@ -66,16 +68,21 @@ pub const PREFIX: &str = "selenita";
 const OPEN_SIZE: (u32, u32) = (560, 620);
 const MIN_SIZE: (u32, u32) = (420, 420);
 
-/// The heights of the tool card's lines, for [`Selenita::history_room`]:
-/// the line's tallest control and its padding. Token candidates: the
-/// controls' own sizes make them.
-const TOOL_LINE: f32 = 50.0;
-const OUTPUT_LINE: f32 = 46.0;
-const RECORD_LINE: f32 = 56.0;
-const LAST_LINE: f32 = 38.0;
+/// What the tool card's lines hold without their padding, for
+/// [`Selenita::history_room`]: each line's tallest control. Token candidates:
+/// the controls' own sizes make them.
+const CAPTURE_CONTENT: f32 = 34.0;
+const OUTPUT_CONTENT: f32 = 30.0;
+const RECORD_CONTENT: f32 = 40.0;
+const LAST_CONTENT: f32 = 30.0;
 const DIVIDER: f32 = 1.0;
 /// The history's label over its card.
 const LABEL_HEIGHT: f32 = 14.0;
+
+/// The page under the title bar, which scrolls in a short window.
+pub fn page_key() -> Key {
+    Key::named("selenita-page")
+}
 
 /// What the sources of the loop send to it: the hand-off, and this launch's
 /// own request.
@@ -127,6 +134,8 @@ pub enum Effect {
     Preview(Ask),
     /// Move the keyboard focus to this node.
     Focus(Key),
+    /// Open the history's context menu at the pointer, or under this node.
+    Menu(Key),
 }
 
 /// How the window opens for `launch`: a key binding's capture or recording
@@ -157,6 +166,7 @@ fn shortcuts() -> Vec<celestina_app::Shortcut> {
     let mut keys = capture::shortcuts();
     keys.push(recording::shortcut());
     keys.push(history::shortcut());
+    keys.extend(history::menu_shortcuts());
     keys
 }
 
@@ -195,6 +205,8 @@ pub struct Selenita {
     record_queue: recording::Queue,
     /// The latest captures and recordings, with their thumbnails.
     history: History,
+    /// The page's scroll.
+    scroll: ScrollState,
     /// The corner preview after a capture or a recording, and its picture's
     /// decoder.
     preview: Preview,
@@ -224,6 +236,7 @@ impl Selenita {
             recording: Recording::default(),
             record_queue: recording::Queue::default(),
             history: History::default(),
+            scroll: ScrollState::new(),
             preview: Preview::default(),
             preview_pictures: Loader::new(1),
             publisher: Publisher::detached(),
@@ -333,6 +346,13 @@ impl Selenita {
     /// Whether the engine's fakes run (`SELENITA_FAKE=1`).
     pub fn is_fake(&self) -> bool {
         self.mode == Mode::Fake
+    }
+
+    /// The window that starts from the stored look's `accent`.
+    #[must_use]
+    pub fn accented(self, accent: Color) -> Selenita {
+        self.capture.set_accent(accent);
+        self
     }
 
     /// What the window does for `msg`.
@@ -448,6 +468,12 @@ impl Selenita {
         let reaction = self.recording.event(ev);
         effects.extend(self.after_record(reaction));
         let reaction = self.history.event(ev);
+        // A wheel the list did not take is the page's.
+        if let (history::Reaction::None, UiEvent::Scroll(_, _, dy)) = (&reaction, ev) {
+            if self.scroll.wheel(*dy) {
+                effects.push(Effect::Redraw);
+            }
+        }
         effects.extend(Self::after_history(reaction));
         effects
     }
@@ -458,7 +484,8 @@ impl Selenita {
             history::Reaction::None => Vec::new(),
             history::Reaction::Changed => vec![Effect::Redraw],
             history::Reaction::Select => vec![Effect::Focus(history::list_key()), Effect::Redraw],
-            history::Reaction::Act(action, id) => vec![Effect::Act(action, id)],
+            history::Reaction::Menu(anchor) => vec![Effect::Menu(anchor), Effect::Redraw],
+            history::Reaction::Act(action, id) => vec![Effect::Act(action, id), Effect::Redraw],
         }
     }
 
@@ -469,6 +496,9 @@ impl Selenita {
     pub fn react_key(&mut self, id: u16, focused: Option<Key>) -> Vec<Effect> {
         if id == history::KEY_TRASH {
             return Self::after_history(self.history.trash(focused));
+        }
+        if matches!(id, history::KEY_MENU | history::KEY_MENU_F10) {
+            return Self::after_history(self.history.menu(focused));
         }
         let enter = matches!(id, capture::KEY_CAPTURE | capture::KEY_CAPTURE_KEYPAD);
         match focused {
@@ -514,6 +544,20 @@ impl Selenita {
     fn say_target(&self, before: TargetKind) {
         if self.log_sections && self.capture.kind() != before {
             eprintln!("selenita: target {}", self.capture.kind());
+        }
+    }
+
+    /// Item `index` of the history's context menu was chosen.
+    pub fn react_menu(&mut self, index: usize) -> Vec<Effect> {
+        Self::after_history(self.history.picked(index))
+    }
+
+    /// Escape with the delete dialog open.
+    pub fn react_dismissed(&mut self) -> Vec<Effect> {
+        if self.history.dismiss() {
+            vec![Effect::Redraw]
+        } else {
+            Vec::new()
         }
     }
 
@@ -606,6 +650,9 @@ impl Selenita {
                     }
                 }
                 Effect::Focus(key) => cx.focus(*key),
+                Effect::Menu(anchor) => {
+                    cx.open_menu_at_pointer(*anchor, self.history.menu_items());
+                }
                 Effect::Preview(ask) => self.apply_preview(ask.clone(), cx),
             }
         }
@@ -672,45 +719,49 @@ impl Selenita {
     /// card's height is estimated from the lines it shows, since a view has
     /// no measure; an estimate too small only gives the list a little less
     /// than it could scroll.
-    fn history_room(&self, height: f32) -> f32 {
-        let mut tools = 2.0 * spacing::CARD_INSET + TOOL_LINE;
+    fn history_room(&self, theme: &Theme, height: f32) -> f32 {
+        let gaps = &theme.spacing;
+        let line = |content: f32| content + 2.0 * gaps.sm;
+        let plate = 2.0 * theme.metrics.plate_padding;
+        let mut tools = plate + line(CAPTURE_CONTENT);
         if self.capture.kind() == TargetKind::Screen {
-            tools += DIVIDER + OUTPUT_LINE;
+            tools += DIVIDER + line(OUTPUT_CONTENT);
         }
-        tools += DIVIDER + RECORD_LINE;
+        tools += DIVIDER + line(RECORD_CONTENT);
         if self.recording.last().is_some() {
-            tools += DIVIDER + LAST_LINE;
+            tools += DIVIDER + LAST_CONTENT + 2.0 * gaps.xs;
         }
-        let label = LABEL_HEIGHT + spacing::CARD_GAP;
-        let card = 2.0 * spacing::CARD_INSET;
+        let label = LABEL_HEIGHT + gaps.md;
         (height
-            - spacing::TOP_BAR_HEIGHT
-            - size::WINDOW_MARGIN
+            - theme.metrics.title_band
+            - theme.metrics.window_margin
             - tools
-            - spacing::CARD_GAP
+            - gaps.md
             - label
-            - card)
+            - plate)
             .max(0.0)
     }
 
-    /// The whole window for `size`: the bar with `status` after the heading,
-    /// then `cards` (the tool card, the history's label and card) in the
-    /// body.
-    pub fn frame(
-        &self,
-        theme: &Theme,
-        size: (f32, f32),
-        status: Option<View>,
-        cards: Vec<View>,
-    ) -> View {
-        let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
-        let body = view::col(Key::named("selenita-body"))
-            .size(size.0, body_height)
-            .padding_sides(0.0, size::WINDOW_MARGIN, size::WINDOW_MARGIN)
-            .gap(spacing::CARD_GAP)
+    /// The whole window: the title bar with `status` after the name, then
+    /// `cards` (the tool card, the history's label and card), from the
+    /// title's x, in a page that scrolls when the window is too short.
+    pub fn frame(&self, status: Option<View>, cards: Vec<View>, cx: &ViewCx<'_>) -> View {
+        let theme = cx.theme;
+        let (width, height) = cx.size;
+        let margin = theme.metrics.window_margin;
+        let inset = theme.metrics.window_margin + theme.metrics.plate_padding;
+        let room = (height - theme.metrics.title_band - margin).max(0.0);
+        let cards = view::col(Key::named("selenita-cards"))
+            .width((width - inset - margin).max(0.0))
+            .gap(theme.spacing.md)
             .children(cards);
+        let mut body = view::col(Key::named("selenita-body"))
+            .size(width, height - theme.metrics.title_band)
+            .child(scroll_area(page_key(), &self.scroll, room, cards));
+        body.style.padding.left = LengthPercentage::length(inset);
+        body.style.padding.right = LengthPercentage::length(margin);
         view::col(Key::named("selenita-root"))
-            .size(size.0, size.1)
+            .size(width, height)
             .child(topbar::title_bar(theme, PREFIX, copy::APP_NAME, status))
             .child(body)
     }
@@ -739,15 +790,19 @@ impl App for Selenita {
     type Message = Message;
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
+        self.capture.set_accent(cx.theme.accent);
         let mut lines = capture_view::lines(&self.capture, cx);
         lines.extend(record_view::lines(&self.recording, cx));
         let tools = controls::card(Key::named("selenita-tools"), lines, cx);
         let label =
             controls::section_label(Key::named("selenita-history-label"), copy::HISTORY, cx);
-        let history = history_view::card_of(&self.history, cx, self.history_room(cx.size.1));
+        let history = {
+            let room = self.history_room(cx.theme, cx.size.1);
+            history_view::card_of(&self.history, cx, room)
+        };
         let status = capture_view::status(&self.capture, cx.theme)
             .or_else(|| record_view::status(&self.recording, cx.theme));
-        self.frame(cx.theme, cx.size, status, vec![tools, label, history])
+        self.frame(status, vec![tools, label, history], cx)
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
@@ -768,6 +823,7 @@ impl App for Selenita {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.history.tick(cx);
+        self.scroll.follow(page_key(), cx);
         // The hold and the motion run out here: only a redraw or the close
         // come from a tick.
         for ask in self.preview.tick(cx.now(), cx.reduced_motion()) {
@@ -798,6 +854,27 @@ impl App for Selenita {
         } else {
             None
         }
+    }
+
+    fn menu_picked(&mut self, _anchor: Key, index: usize, cx: &mut AppCx<'_>) {
+        let effects = self.react_menu(index);
+        self.apply(&effects, cx);
+    }
+
+    fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        let name = self.history.asking()?;
+        let spec = Confirm {
+            title: &copy::delete_title(name),
+            body: Some(copy::DELETE_BODY),
+            verb: copy::DELETE,
+            busy: false,
+        };
+        Some(pieces::confirm(history::DIALOG, spec, cx))
+    }
+
+    fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
+        let effects = self.react_dismissed();
+        self.apply(&effects, cx);
     }
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {

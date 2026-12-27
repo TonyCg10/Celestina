@@ -14,9 +14,10 @@ use std::time::{Duration, Instant};
 use celestina_app::controls::{button, ButtonKind};
 use celestina_app::{App, AppCx, Glide, Key, Sender, TickCx, UiEvent, View, ViewCx};
 use celestina_app_overlay::{run_overlay, OverlaySpec};
+use celestina_app_pieces::tile_selected;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{motion, radius, spacing};
-use celestina_ui::{view, ListKey};
+use celestina_tokens::generated::motion;
+use celestina_ui::{view, Justify, ListKey};
 use taffy::{AlignItems, JustifyContent};
 
 use crate::copy;
@@ -575,6 +576,21 @@ fn centred(mut node: View) -> View {
     node
 }
 
+/// How round the person wants corners, against the strip's own radii.
+fn roundness(cx: &ViewCx<'_>) -> f32 {
+    // style: allow the default radius is the base of the ratio
+    cx.theme.metrics.radius.window / celestina_tokens::generated::radius::WINDOW
+}
+
+/// `card` as drawn while it has the focus: the accent wash and outline.
+fn marked(model: &Model, card: Card, view: View, cx: &ViewCx<'_>) -> View {
+    if model.focus == card {
+        tile_selected(view, cx.theme)
+    } else {
+        view
+    }
+}
+
 fn strip_view(model: &Model, cx: &ViewCx<'_>) -> View {
     let root = view::col(Key::named("pirita-centre-root")).size(cx.size.0, cx.size.1);
     if model.phase != Phase::Shown {
@@ -594,22 +610,34 @@ fn strip_view(model: &Model, cx: &ViewCx<'_>) -> View {
         ENTER_FROM + (1.0 - ENTER_FROM) * travel
     };
     let mut strip = view::row(Key::named("pirita-centre-strip"))
-        .height(STRIP_HEIGHT)
-        .radius(STRIP_RADIUS)
+        .radius(STRIP_RADIUS * roundness(cx))
+        .glass_plate()
         .fill(Role::Card)
         .stroke(Role::Divider)
-        .padding(spacing::XXXL)
-        .gap(spacing::XXL)
+        .padding(cx.theme.spacing.xxxl)
+        .gap(cx.theme.spacing.xxl)
         .children([
-            game_card(model, cx),
+            marked(model, Card::Resume, game_card(model, cx), cx),
             time_card(model, cx),
-            action_card(Card::Close, "power", copy::CENTRE_CLOSE_GAME, cx),
-            action_card(Card::Console, "gamepad-2", copy::CENTRE_GO_TO_PIRITA, cx),
+            marked(
+                model,
+                Card::Close,
+                action_card(Card::Close, "power", copy::CENTRE_CLOSE_GAME, cx),
+                cx,
+            ),
+            marked(
+                model,
+                Card::Console,
+                action_card(Card::Console, "gamepad-2", copy::CENTRE_GO_TO_PIRITA, cx),
+                cx,
+            ),
         ])
         .fades_in()
         .opacity_now(travel)
         .zoom(scale);
     strip.style.align_items = AlignItems::STRETCH;
+    // Larger words make the strip taller.
+    strip.style.min_size.height = taffy::LengthPercentageAuto::length(STRIP_HEIGHT);
     let mut root = root
         .fill(Role::Scrim)
         .padding_sides(0.0, EDGE, EDGE)
@@ -623,7 +651,7 @@ fn game_card(model: &Model, cx: &ViewCx<'_>) -> View {
     let cover = centred(
         view::col(Key::named("pirita-centre-cover"))
             .size(COVER.0, COVER.1)
-            .radius(radius::MD)
+            .radius(cx.theme.metrics.radius.md)
             .fill(Role::Canvas),
     )
     .child(
@@ -639,8 +667,8 @@ fn game_card(model: &Model, cx: &ViewCx<'_>) -> View {
             .height(BUTTON_HEIGHT)
             .radius(BUTTON_HEIGHT / 2.0)
             .fill(Role::Accent)
-            .padding_xy(spacing::XXXL, 0.0)
-            .gap(spacing::MD)
+            .padding_xy(cx.theme.spacing.xxxl, 0.0)
+            .gap(cx.theme.spacing.md)
             .interactive()
             .focusable()
             .children([
@@ -661,11 +689,11 @@ fn game_card(model: &Model, cx: &ViewCx<'_>) -> View {
             ]);
         node.style.align_items = AlignItems::CENTER;
         node.style.align_self = Some(AlignItems::FLEX_START);
-        node.style.margin.top = taffy::LengthPercentageAuto::length(spacing::SM);
+        node.style.margin.top = taffy::LengthPercentageAuto::length(cx.theme.spacing.sm);
         node
     };
     let details = view::col(Key::named("pirita-centre-game-text"))
-        .gap(spacing::XS)
+        .gap(cx.theme.spacing.xs)
         .children([
             text(
                 "pirita-centre-paused",
@@ -694,10 +722,10 @@ fn game_card(model: &Model, cx: &ViewCx<'_>) -> View {
             resume,
         ]);
     let mut card = view::row(Key::named("pirita-centre-game"))
-        .radius(CARD_RADIUS)
+        .radius(CARD_RADIUS * roundness(cx))
         .fill(Role::ControlFill)
-        .padding(spacing::XXL)
-        .gap(spacing::XXL)
+        .padding(cx.theme.spacing.xxl)
+        .gap(cx.theme.spacing.xxl)
         .children([cover, details]);
     card.style.align_items = AlignItems::CENTER;
     card
@@ -706,10 +734,10 @@ fn game_card(model: &Model, cx: &ViewCx<'_>) -> View {
 fn time_card(model: &Model, cx: &ViewCx<'_>) -> View {
     let mut card = view::col(Key::named("pirita-centre-time"))
         .grow()
-        .radius(CARD_RADIUS)
+        .radius(CARD_RADIUS * roundness(cx))
         .fill(Role::ControlFill)
-        .padding(spacing::XXL)
-        .gap(spacing::XS)
+        .padding(cx.theme.spacing.xxl)
+        .gap(cx.theme.spacing.xs)
         .children([
             text(
                 "pirita-centre-time-label",
@@ -744,9 +772,9 @@ fn action_card(card: Card, icon: &'static str, label: &str, cx: &ViewCx<'_>) -> 
     let mut node = centred(
         view::col(card.key())
             .grow()
-            .radius(CARD_RADIUS)
+            .radius(CARD_RADIUS * roundness(cx))
             .fill(Role::ControlFill)
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .interactive()
             .focusable(),
     )
@@ -782,9 +810,9 @@ fn key_name(card: Card) -> &'static str {
 fn hints(model: &Model, cx: &ViewCx<'_>) -> View {
     let cap = |id: &str, label: &str| {
         let mut cap = view::row(Key::named(id))
-            .radius(radius::SM)
+            .radius(cx.theme.metrics.radius.sm)
             .fill(Role::ControlFill)
-            .padding_xy(spacing::MD, spacing::XS);
+            .padding_xy(cx.theme.spacing.md, cx.theme.spacing.xs);
         cap.style.align_items = AlignItems::CENTER;
         cap.child(text(
             &format!("{id}-text"),
@@ -796,7 +824,9 @@ fn hints(model: &Model, cx: &ViewCx<'_>) -> View {
         ))
     };
     let hint = |id: &str, caps: Vec<View>, words: &str| {
-        let mut row = view::row(Key::named(id)).gap(spacing::SM).children(caps);
+        let mut row = view::row(Key::named(id))
+            .gap(cx.theme.spacing.sm)
+            .children(caps);
         row.style.align_items = AlignItems::CENTER;
         row.child(text(
             &format!("{id}-words"),
@@ -811,15 +841,16 @@ fn hints(model: &Model, cx: &ViewCx<'_>) -> View {
     let pad = glyph::pad_of(model.input.device());
     let hint_of = |id: &str, action: Action, keys: Vec<View>, words: &str| match pad {
         Some(kind) => {
-            let mut row = view::row(Key::named(id))
-                .gap(spacing::SM)
-                .child(glyph::glyph_view(
-                    Key::named(&format!("{id}-glyph")),
-                    glyph::glyph(kind, action),
-                    GLYPH_SIZE,
-                    Role::TextHi,
-                    0,
-                ));
+            let mut row =
+                view::row(Key::named(id))
+                    .gap(cx.theme.spacing.sm)
+                    .child(glyph::glyph_view(
+                        Key::named(&format!("{id}-glyph")),
+                        glyph::glyph(kind, action),
+                        GLYPH_SIZE,
+                        Role::TextHi,
+                        0,
+                    ));
             row.style.align_items = AlignItems::CENTER;
             row.child(text(
                 &format!("{id}-words"),
@@ -834,7 +865,7 @@ fn hints(model: &Model, cx: &ViewCx<'_>) -> View {
     };
     let mut row = view::row(Key::named("pirita-centre-hints"))
         .width((cx.size.0 - 2.0 * EDGE).max(0.0))
-        .gap(spacing::XXXL)
+        .gap(cx.theme.spacing.xxxl)
         .absolute(EDGE, EDGE)
         .opacity_now(glyph::bar_opacity(
             cx,
@@ -880,8 +911,8 @@ fn hints(model: &Model, cx: &ViewCx<'_>) -> View {
 fn dialog_view(model: &Model, cx: &ViewCx<'_>) -> Option<View> {
     model.confirm?;
     let room = (celestina_tokens::generated::control::DIALOG_WIDTH
-        .min((cx.size.0 - 2.0 * spacing::LG).max(0.0))
-        - 2.0 * spacing::LG)
+        .min((cx.size.0 - 2.0 * cx.theme.spacing.lg).max(0.0))
+        - 2.0 * cx.theme.spacing.lg)
         .max(0.0);
     let question = view::text(
         Key::named("pirita-centre-question"),
@@ -895,7 +926,8 @@ fn dialog_view(model: &Model, cx: &ViewCx<'_>) -> Option<View> {
     )
     .max_width(room);
     let mut buttons = view::row(Key::named("pirita-centre-buttons"))
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
+        .justify(Justify::End)
         .children([
             button(
                 Confirm::Cancel.key(),
@@ -915,7 +947,7 @@ fn dialog_view(model: &Model, cx: &ViewCx<'_>) -> Option<View> {
     buttons.style.justify_content = JustifyContent::FLEX_END;
     Some(
         view::col(Key::named("pirita-centre-dialog"))
-            .gap(spacing::MD)
+            .gap(cx.theme.spacing.md)
             .children([question, buttons]),
     )
 }

@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use celestina_paint::Role;
-use celestina_tokens::generated::{border, icon, radius};
+use celestina_tokens::generated::{border, icon};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, Motion, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -81,7 +81,7 @@ pub fn thumbnail(
     size: (f32, f32),
     cx: &ViewCx<'_>,
 ) -> View {
-    let round = radius::SM;
+    let round = cx.theme.metrics.radius.sm;
     let ready = matches!(image, ThumbState::Ready(_));
     let lit = if ready { cx.lit(key) } else { Lit::default() };
     let (hover, press) = state_amounts(cx, key, 0, lit);

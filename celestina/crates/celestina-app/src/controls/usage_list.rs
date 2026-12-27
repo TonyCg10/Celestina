@@ -10,7 +10,7 @@ use celestina_tokens::generated::{border, icon, radius, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, Plate, View, ViewKind};
 use taffy::{AlignItems, JustifyContent};
 
-use super::{field::part, treemap::cut, Tone};
+use super::{field::part, Tone};
 use crate::list::{list, ListState, Rows};
 use crate::{Rect, ViewCx};
 
@@ -40,13 +40,12 @@ pub struct UsageRow {
 /// widest size the rows print. Token candidate.
 const NUMBERS_WIDTH: f32 = 120.0;
 /// The bar's height, px.
+// style: allow the share bar's thickness, a drawing
 const BAR_HEIGHT: f32 = spacing::XS;
-/// The list's inset inside its panel.
-const INSET: f32 = spacing::SM;
 /// The folder's rows in a panel `size` (width, height) px, the cursor and
 /// scroll in `state`, or `empty` centred when there are no rows.
 ///
-/// Rows are one `spacing::ROW_HEIGHT` tall and keyed by the product's keys,
+/// Rows are one window row tall and keyed by the product's keys,
 /// so a refresh keeps the cursor, marks and scroll. The list is the one Tab
 /// stop and the cursor row sits on the selected fill; the product feeds the
 /// list its keys ([`ListState::key`]) and clicks.
@@ -75,24 +74,26 @@ pub fn usage_list(
         panel.style.justify_content = JustifyContent::CENTER;
         return panel;
     }
+    // The list's inset inside its panel.
+    let inset = cx.theme.spacing.sm;
     let inner = (
-        (size.0 - 2.0 * INSET).max(0.0),
-        (size.1 - 2.0 * INSET).max(0.0),
+        (size.0 - 2.0 * inset).max(0.0),
+        (size.1 - 2.0 * inset).max(0.0),
     );
     let numbers = NUMBERS_WIDTH * cx.text_scale;
-    let name_room = (inner.0 - 2.0 * spacing::MD - icon::SM - numbers - 2.0 * spacing::MD).max(0.0);
+    let name_room = (inner.0 - 4.0 * cx.theme.spacing.md - icon::SM - numbers).max(0.0);
     let cursor = state.cursor();
     let body = list(
         key,
         state,
         Rows::Uniform {
             count: rows.len(),
-            height: spacing::ROW_HEIGHT,
+            height: cx.theme.metrics.window_row,
         },
         inner.1,
         |i| row_view(&rows[i], cursor == Some(i), name_room, numbers, cx),
     );
-    panel.padding(INSET).child(body)
+    panel.padding(inset).child(body)
 }
 
 fn row_view(row: &UsageRow, current: bool, name_room: f32, numbers: f32, cx: &ViewCx<'_>) -> View {
@@ -158,12 +159,13 @@ fn row_view(row: &UsageRow, current: bool, name_room: f32, numbers: f32, cx: &Vi
     .size(name_room, BAR_HEIGHT);
     let name = view::text(
         part(row.key, "name"),
-        &cut(&row.name, name_room, scale.row_title),
+        &row.name,
         text(scale.row_title, false, Role::TextHi),
-    );
+    )
+    .elide_middle();
     let mut middle = view::col(part(row.key, "main"))
         .width(name_room)
-        .gap(spacing::XS)
+        .gap(cx.theme.spacing.xs)
         .child(name)
         .child(bar);
     middle.style.justify_content = JustifyContent::CENTER;
@@ -180,23 +182,29 @@ fn row_view(row: &UsageRow, current: bool, name_room: f32, numbers: f32, cx: &Vi
     };
     let mut right = view::col(part(row.key, "numbers"))
         .width(numbers)
-        .child(view::text(
-            part(row.key, "size"),
-            &cut(&row.size, numbers, scale.row_secondary),
-            text(scale.row_secondary, true, Role::TextHi),
-        ))
-        .child(view::text(
-            part(row.key, "detail"),
-            &cut(&under, numbers, scale.caption),
-            text(scale.caption, true, Role::TextLo),
-        ));
+        .child(
+            view::text(
+                part(row.key, "size"),
+                &row.size,
+                text(scale.row_secondary, true, Role::TextHi),
+            )
+            .elide(),
+        )
+        .child(
+            view::text(
+                part(row.key, "detail"),
+                &under,
+                text(scale.caption, true, Role::TextLo),
+            )
+            .elide(),
+        );
     right.style.align_items = AlignItems::FLEX_END;
 
     let mut node = view::row(row.key)
-        .radius(radius::SM)
-        .padding_xy(spacing::MD, 0.0)
-        .gap(spacing::MD)
-        .height(spacing::ROW_HEIGHT)
+        .radius(cx.theme.metrics.radius.sm)
+        .padding_xy(cx.theme.spacing.md, 0.0)
+        .gap(cx.theme.spacing.md)
+        .height(cx.theme.metrics.window_row)
         .plate(Plate::Row)
         .ring_outside(border::FOCUS)
         .interactive()
@@ -205,7 +213,7 @@ fn row_view(row: &UsageRow, current: bool, name_room: f32, numbers: f32, cx: &Vi
         .child(right);
     node.style.align_items = AlignItems::CENTER;
     if current || row.marked {
-        node = node.fill(Role::SurfaceSelected);
+        node = node.fill(Role::SelectedWash);
     }
     node
 }

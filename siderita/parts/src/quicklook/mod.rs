@@ -12,7 +12,7 @@ use celestina_app::{
     Key, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -259,7 +259,7 @@ impl QuickLook {
         };
         let mut header = view::row(Key::named("sid-ql-header"))
             .height(HEADER_HEIGHT)
-            .gap(spacing::MD);
+            .gap(cx.theme.spacing.md);
         header.style.align_items = AlignItems::CENTER;
         header = header.children([
             view::icon(Key::indexed("sid-ql-icon", file), glyph, icon::SM).tint(Role::TextLo),
@@ -286,7 +286,7 @@ impl QuickLook {
         }
         let body_size = (
             room.0,
-            (room.1 - HEADER_HEIGHT - HINT_HEIGHT - 2.0 * spacing::SM).max(0.0),
+            (room.1 - HEADER_HEIGHT - HINT_HEIGHT - 2.0 * cx.theme.spacing.sm).max(0.0),
         );
         self.body.set(body_size);
         self.window.set(cx.size);
@@ -326,7 +326,7 @@ impl QuickLook {
         hint.style.align_self = Some(AlignItems::CENTER);
         let sheet = view::col(Key::named("sid-ql"))
             .size(room.0, room.1)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children([header, body, hint]);
         modal::sized(
             DialogSize::Sheet {
@@ -357,7 +357,7 @@ fn file_icon_name_of(path: &Path) -> &'static str {
 fn nothing(size: (f32, f32), cx: &ViewCx<'_>) -> View {
     let mut column = view::col(Key::named("sid-ql-none"))
         .size(size.0, size.1)
-        .gap(spacing::MD)
+        .gap(cx.theme.spacing.md)
         .children([
             view::icon(Key::named("sid-ql-none-icon"), "file", NONE_ICON).tint(Role::TextLo),
             view::text(

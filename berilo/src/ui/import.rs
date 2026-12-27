@@ -107,12 +107,12 @@ impl Ui {
 
 pub fn view(card: &ImportCard, cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
-    let mut rows = view::col(Key::named("import-rows")).gap(8.0);
+    let mut rows = view::col(Key::named("import-rows")).gap(cx.theme.spacing.sm);
     for (i, found) in card.found.iter().enumerate() {
         rows = rows.child(
             centred(view::row(Key::indexed("import-row", i as u64)))
                 .height(ROW_HEIGHT)
-                .padding_xy(14.0, 0.0)
+                .padding_xy(14.0, 0.0) // style: allow off the spacing ladder
                 .radius(ROW_RADIUS)
                 .fill(Role::ControlHover)
                 .child(
@@ -132,7 +132,7 @@ pub fn view(card: &ImportCard, cx: &ViewCx<'_>) -> View {
         );
     }
     let buttons = centred(view::row(Key::named("import-buttons")))
-        .gap(8.0)
+        .gap(cx.theme.spacing.sm)
         .child(view::row(Key::named("import-buttons-fill")).grow())
         .child(button(
             k_import_skip(),
@@ -150,7 +150,7 @@ pub fn view(card: &ImportCard, cx: &ViewCx<'_>) -> View {
         ));
     let inner = (DialogSize::XWide.width(cx.size.0, cx.theme) - 2.0 * cx.theme.spacing.lg).max(0.0);
     let card = view::col(Key::named("import-card"))
-        .gap(12.0)
+        .gap(cx.theme.spacing.md)
         .child(view::text(
             Key::named("import-title"),
             copy::IMPORT_TITLE,

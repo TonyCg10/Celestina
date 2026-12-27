@@ -79,6 +79,13 @@ pub const PAIR: &str = "Emparejar";
 pub const CONNECT: &str = "Conectar";
 pub const DISCONNECT: &str = "Desconectar";
 pub const FORGET: &str = "Olvidar";
+pub const FORGET_DEVICE_BODY: &str = "Habrá que emparejarlo de nuevo.";
+pub const FORGET_NETWORK_BODY: &str = "Habrá que volver a escribir su contraseña.";
+
+/// The question before forgetting a device or a saved network.
+pub fn forget_title(name: &str) -> String {
+    format!("¿Olvidar {name}?")
+}
 pub const MORE_OPTIONS: &str = "Más opciones";
 /// The top bar's words after the title.
 pub const BLUETOOTH_UNAVAILABLE_STATUS: &str = "No disponible";
@@ -183,6 +190,15 @@ pub fn password_title(name: &str) -> String {
 
 pub const WALLPAPER: &str = "Fondo de pantalla";
 pub const TEXT_AND_MOTION: &str = "Texto y movimiento";
+pub const SHAPE_AND_SPACE: &str = "Forma y espacio";
+pub const DENSITY: &str = "Densidad";
+/// The densities, in the order of `Density`.
+pub const DENSITY_OPTIONS: [&str; 3] = ["Compacta", "Normal", "Amplia"];
+pub const ROUNDNESS: &str = "Redondez";
+/// The roundnesses, in the order of `Roundness`.
+pub const ROUNDNESS_OPTIONS: [&str; 3] = ["Recta", "Suave", "Actual"];
+const COMPOSITOR_UNWRITTEN: &str =
+    "No se pudo escribir la configuración del compositor en ~/.config/niri";
 pub const APPEARANCE: &str = "Apariencia";
 pub const READING_APPEARANCE: &str = "Leyendo la apariencia…";
 pub const FIT: &str = "Ajuste";
@@ -223,6 +239,7 @@ pub fn folder_error(error: FolderError) -> &'static str {
 pub fn appearance_failure(failure: &Failure) -> &'static str {
     match failure {
         Failure::AppearanceWrite => "No se pudo guardar la apariencia",
+        Failure::Compositor => COMPOSITOR_UNWRITTEN,
         Failure::AppearanceUnreadable => "El archivo de apariencia está dañado, así que no se toca",
         Failure::ShellUnreadable => {
             "La configuración del shell no se puede leer, así que no se toca"
@@ -264,7 +281,6 @@ pub const fn group_title(group: Group) -> &'static str {
         Group::Contrast => "CONTRASTE",
         Group::Plates => "PLACAS",
         Group::Text => "LETRA",
-        Group::Shapes => "FORMAS",
         Group::Colors => "COLORES",
     }
 }
@@ -278,9 +294,6 @@ pub const fn group_note(group: Group) -> Option<&'static str> {
         Group::Contrast => Some(
             "El techo no sube de 0,42: por encima, el texto bajaría de 4,5:1 sobre un fondo blanco.",
         ),
-        Group::Shapes => {
-            Some("Enlazados: placa = ventana − margen, fila = placa − relleno.")
-        }
         _ => None,
     }
 }
@@ -297,13 +310,7 @@ pub const fn knob_title(knob: Knob) -> &'static str {
         Knob::Thin => "En barras finas",
         Knob::KneeStart => "Empieza en",
         Knob::KneeCeiling => "Techo",
-        Knob::PlateRadius => "Radio",
         Knob::Ink => "Tinta detrás",
-        Knob::WindowRadius => "Radio de ventana",
-        Knob::Inset => "Margen",
-        Knob::PlatePadding => "Relleno de placa",
-        Knob::RowRadius => "Radio de fila",
-        Knob::Selected => "Seleccionado",
         Knob::Hover => "Puntero encima",
     }
 }
@@ -329,9 +336,7 @@ pub fn material_failure(failure: &material::Failure) -> &'static str {
     match failure {
         material::Failure::Write => "No se pudo guardar el material",
         material::Failure::Unreadable => "El archivo de apariencia está dañado, así que no se toca",
-        material::Failure::Compositor => {
-            "No se pudo escribir la configuración del compositor en ~/.config/niri"
-        }
+        material::Failure::Compositor => COMPOSITOR_UNWRITTEN,
         material::Failure::Busy => "Cuprita está ocupada; inténtalo de nuevo",
         material::Failure::Worker => "Cuprita no pudo seguir con esta tarea",
     }
@@ -371,8 +376,4 @@ pub mod labels {
     pub const MORE_OPTIONS: &str = "Más opciones";
     /// A card's reset control.
     pub const RESET: &str = "Restablecer";
-    /// The radii link while the radii follow each other.
-    pub const RADII_LINKED: &str = "Radios enlazados";
-    /// The radii link while they move on their own.
-    pub const RADII_FREE: &str = "Radios sueltos";
 }

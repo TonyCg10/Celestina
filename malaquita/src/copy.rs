@@ -442,7 +442,6 @@ pub mod helper {
 
 /// The dialogs of a removal, a cleanup and closing.
 pub mod dialog {
-    pub const CANCEL: &str = "Cancelar";
     pub const REMOVE: &str = "Quitar";
     pub const REMOVE_LEAD: &str = "Esto es lo que se va:";
     pub const REMOVE_DEPS: &str = "Se quitan también las dependencias que nadie más usa.";
@@ -454,7 +453,6 @@ pub mod dialog {
     pub const CLOSE_TITLE: &str = "Hay una operación en marcha";
     pub const CLOSE_TEXT: &str = "Si cierras la ventana, el asistente termina lo que empezó, pero no verás el resultado aquí. Si aún no empezó a escribir, se cancela.";
     pub const CLOSE: &str = "Cerrar igualmente";
-    pub const KEEP_OPEN: &str = "Seguir aquí";
 
     pub fn remove_title(name: &str) -> String {
         format!("¿Quitar {name}?")
@@ -539,6 +537,7 @@ pub mod question {
 /// Instalados.
 pub mod installed {
     pub const ORPHAN: &str = "Huérfano";
+    pub const OPEN_CARD: &str = "Abrir la ficha";
     pub const LOADING_TITLE: &str = "Leyendo lo instalado";
     pub const LOADING_TEXT: &str = "Paquetes, AUR y Flatpak…";
     pub const FAILED_TITLE: &str = "No se pudo leer lo instalado";
@@ -588,7 +587,7 @@ pub mod updates {
     pub const CHECKING_TITLE: &str = "Comprobando actualizaciones";
     pub const CHECKING_TEXT: &str = "Repositorios, AUR y Flathub…";
     pub const CHECKING_LINE: &str = "Comprobando repositorios, AUR y Flathub…";
-    pub const CHECK_NOW: &str = "Comprobar ahora";
+    pub const CHECK_NOW: &str = "Comprobar";
     pub const IN_TERMINAL: &str = "Actualizar en la terminal";
     pub const ALL: &str = "Actualizar todo";
     pub const UP_TO_DATE_TITLE: &str = "Todo al día";

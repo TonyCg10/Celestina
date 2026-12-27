@@ -69,8 +69,15 @@ impl Siderita {
     pub(super) fn choose_flush(&mut self, cx: &mut AppCx<'_>) {
         for ask in self.choosers.take_asks() {
             match ask {
-                Ask::Open { token, spec } => {
+                Ask::Open {
+                    token,
+                    spec,
+                    parent,
+                } => {
                     let id = cx.open_window(spec);
+                    if let Some(handle) = parent {
+                        cx.set_window_parent(id, &handle);
+                    }
                     self.choosers.bound(&token, id);
                 }
                 Ask::Close(token) => {

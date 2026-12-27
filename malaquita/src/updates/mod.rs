@@ -7,12 +7,12 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button, button_with_icon, icon_button, ButtonKind, Label},
+    controls::{button, button_with_icon, ButtonKind},
     AppCx, TickCx, UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{chip, Tone};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
-use celestina_ui::{view, Key};
+use celestina_ui::{view, Align, Key};
 use celestina_updates::{
     checkupdates_outcome, flatpak_outcome, paru_outcome, Origin, Outcome, Package, Snapshot,
 };
@@ -22,17 +22,13 @@ use malaquita_core::{
     news::{self, NewsItem},
     run::curl::{self, Fetch},
 };
-use taffy::AlignItems;
 
 use crate::{
     copy, exec,
     jobs::{names_of, Job},
     section::{Load, PageRequest, SectionMessage, SectionView},
     source::Env,
-    widgets::{
-        blank, chip, helper_hint, hint, id_of, note_height, style, Scroller, Stack, ROW_HEIGHT,
-        TALL_ROW,
-    },
+    widgets::{blank, column, helper_hint, id_of, note, plate, style, Scroller},
 };
 
 /// Repository rows shown before «Mostrar las N restantes».
@@ -301,44 +297,45 @@ impl Updates {
         }
     }
 
-    fn group_view(&self, origin: Origin, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+    fn group_view(&self, origin: Origin, width: f32, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         let packages = self.packages(origin);
-        let inner = width - 2.0 * spacing::CARD_INSET;
+        let inner = width - 2.0 * theme.metrics.plate_padding;
         let (title, button_label) = copy::updates::group(origin);
         let seed = id_of(title);
+        let secondary = |role| style(theme.type_scale.row_secondary, Weight::Regular, false, role);
         let mut rows = Vec::new();
+        let text = view::col(Key::indexed("malaquita-updates-head-text", seed))
+            .grow()
+            .min_width(0.0)
+            .child(
+                view::text(
+                    Key::indexed("malaquita-updates-title", seed),
+                    title,
+                    style(
+                        theme.type_scale.row_title,
+                        Weight::Semibold,
+                        false,
+                        Role::TextHi,
+                    ),
+                )
+                .elide(),
+            )
+            .child(
+                view::text(
+                    Key::indexed("malaquita-updates-count", seed),
+                    &copy::updates::count(packages.len()),
+                    secondary(Role::TextLo),
+                )
+                .elide(),
+            );
         let mut head = view::row(Key::indexed("malaquita-updates-head", seed))
             .width(inner)
-            .height(TALL_ROW)
-            .gap(spacing::MD);
-        head.style.align_items = AlignItems::CENTER;
-        head.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
-        head.style.padding.right = taffy::LengthPercentage::length(spacing::SM);
-        let mut text = view::col(Key::indexed("malaquita-updates-head-text", seed)).grow();
-        text.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-        text = text
-            .child(view::text(
-                Key::indexed("malaquita-updates-title", seed),
-                title,
-                style(
-                    theme.type_scale.row_title,
-                    Weight::Semibold,
-                    false,
-                    Role::TextHi,
-                ),
-            ))
-            .child(view::text(
-                Key::indexed("malaquita-updates-count", seed),
-                &copy::updates::count(packages.len()),
-                style(
-                    theme.type_scale.row_secondary,
-                    Weight::Regular,
-                    false,
-                    Role::TextLo,
-                ),
-            ));
-        head = head.child(text);
+            .height(theme.metrics.large_row)
+            .gap(theme.spacing.md)
+            .padding_xy(theme.spacing.sm, 0.0)
+            .align(Align::Center)
+            .child(text);
         if !packages.is_empty() {
             let blocked = origin != Origin::Flatpak && self.blocked().is_some();
             head = head.child(button(
@@ -350,23 +347,16 @@ impl Updates {
             ));
         }
         rows.push(head);
-        let mut height = TALL_ROW;
         if packages.is_empty() {
             rows.push(
                 view::row(Key::indexed("malaquita-updates-empty", seed))
-                    .height(ROW_HEIGHT)
+                    .height(theme.metrics.window_row)
                     .child(view::text(
                         Key::indexed("malaquita-updates-empty-text", seed),
                         copy::updates::NOTHING_HERE,
-                        style(
-                            theme.type_scale.row_secondary,
-                            Weight::Regular,
-                            false,
-                            Role::TextFaint,
-                        ),
+                        secondary(Role::TextFaint),
                     )),
             );
-            height += ROW_HEIGHT;
         } else {
             let mut ordered: Vec<&Package> = packages.clone();
             ordered.sort_by_key(|p| {
@@ -382,7 +372,6 @@ impl Updates {
             };
             for (at, package) in ordered.iter().take(limit).enumerate() {
                 rows.push(package_row(at, origin, package, inner, cx));
-                height += ROW_HEIGHT;
             }
             if ordered.len() > limit {
                 rows.push(button(
@@ -392,13 +381,13 @@ impl Updates {
                     true,
                     cx,
                 ));
-                height += control::CAPSULE_BUTTON_HEIGHT;
             }
         }
-        (
-            celestina_app::controls::card(Key::indexed("malaquita-updates-card", seed), rows, cx)
-                .width(width),
-            height + 2.0 * spacing::CARD_INSET,
+        plate(
+            Key::indexed("malaquita-updates-card", seed),
+            rows,
+            width,
+            cx,
         )
     }
 }
@@ -421,33 +410,41 @@ fn package_row(at: usize, origin: Origin, package: &Package, width: f32, cx: &Vi
     );
     let mut row = view::row(Key::indexed("malaquita-updates-row", seed))
         .width(width)
-        .height(ROW_HEIGHT)
-        .gap(spacing::MD);
-    row.style.align_items = AlignItems::CENTER;
-    row.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
-    row.style.padding.right = taffy::LengthPercentage::length(spacing::SM);
+        .height(theme.metrics.window_row)
+        .gap(theme.spacing.md)
+        .padding_xy(theme.spacing.sm, 0.0)
+        .align(Align::Center)
+        .child(
+            view::text(
+                Key::indexed("malaquita-updates-name", seed),
+                &package.name,
+                name,
+            )
+            .elide()
+            .min_width(0.0),
+        );
+    if reboot {
+        row = row.child(
+            chip(
+                Key::indexed("malaquita-updates-reboot", seed),
+                copy::updates::ASKS_REBOOT,
+                Tone::Warn,
+                cx,
+            )
+            .shrink(0.0),
+        );
+    }
     let mut spacer = view::row(Key::indexed("malaquita-updates-spacer", seed)).grow();
     spacer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-    let room = (width * 0.4).max(80.0);
-    row = row.child(view::text(
-        Key::indexed("malaquita-updates-name", seed),
-        &celestina_app::table::cut_to_width(&package.name, name.size, room),
-        name,
-    ));
-    if reboot {
-        row = row.child(chip(
-            Key::indexed("malaquita-updates-reboot", seed),
-            Key::indexed("malaquita-updates-reboot-text", seed),
-            copy::updates::ASKS_REBOOT,
-            Role::Warning,
-            theme,
-        ));
-    }
-    row.child(spacer).child(view::text(
-        Key::indexed("malaquita-updates-versions", seed),
-        &copy::updates::versions(&package.from, &package.to),
-        version,
-    ))
+    row.child(spacer).child(
+        view::text(
+            Key::indexed("malaquita-updates-versions", seed),
+            &copy::updates::versions(&package.from, &package.to),
+            version,
+        )
+        .elide()
+        .min_width(0.0),
+    )
 }
 
 impl SectionView for Updates {
@@ -457,39 +454,33 @@ impl SectionView for Updates {
             Load::Idle | Load::Loading => {
                 return blank(
                     "malaquita-updates-loading",
-                    "loader-circle",
+                    "view-refresh",
+                    true,
                     copy::updates::CHECKING_TITLE,
                     copy::updates::CHECKING_TEXT,
-                    Vec::new(),
-                    area,
-                    theme,
+                    None,
+                    cx,
                 )
             }
-            Load::Failed => return self.failed_view(area, cx),
+            Load::Failed => return self.failed_view(cx),
             Load::Ready(read) => read,
         };
         if read.snapshot.has_error() && read.snapshot.packages.is_empty() {
-            return self.failed_view(area, cx);
+            return self.failed_view(cx);
         }
         let width = area.0;
         let total = read.snapshot.count();
-        let mut stack = Stack::new(Key::named("malaquita-updates-col"), width);
+        let mut content = column(Key::named("malaquita-updates-col"), width, theme);
         if let Some(state) = self.blocked() {
-            if let Some((note, height)) = helper_hint(state, width, theme) {
-                stack.push(note, height);
-            }
+            content = content.children(helper_hint(state, width, cx));
         }
         // The top row: when it was checked, the check button and «Actualizar todo».
-        let mut bar = view::row(Key::named("malaquita-updates-bar")).gap(spacing::SM);
-        bar.style.align_items = AlignItems::CENTER;
         let status = if self.checking {
             copy::updates::CHECKING_LINE.to_owned()
         } else {
             copy::updates::checked(self.read_at.map_or(0, |at| at.elapsed().as_secs() / 60))
         };
-        let mut left = view::row(Key::named("malaquita-updates-status")).grow();
-        left.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-        left = left.child(view::text(
+        let status = view::text(
             Key::named("malaquita-updates-status-text"),
             &status,
             style(
@@ -498,47 +489,47 @@ impl SectionView for Updates {
                 false,
                 Role::TextLo,
             ),
-        ));
-        bar = bar.child(left).child(icon_button(
-            check_key(),
-            "view-refresh",
-            Label::new(copy::updates::CHECK_NOW),
-            !self.checking,
-            cx,
-        ));
-        if self.blocked().is_some() {
-            bar = bar.child(button_with_icon(
-                terminal_key(),
-                "terminal",
-                copy::updates::IN_TERMINAL,
-                ButtonKind::Main,
-                total > 0,
-                cx,
-            ));
+        )
+        .elide()
+        .grow()
+        .min_width(0.0);
+        let (key, glyph, words) = if self.blocked().is_some() {
+            (terminal_key(), "terminal", copy::updates::IN_TERMINAL)
         } else {
-            bar = bar.child(button_with_icon(
-                all_key(),
-                "arrow-down",
-                copy::updates::ALL,
-                ButtonKind::Main,
-                total > 0,
+            (all_key(), "arrow-down", copy::updates::ALL)
+        };
+        content = content.child(
+            view::row(Key::named("malaquita-updates-bar"))
+                .gap(theme.spacing.sm)
+                .align(Align::Center)
+                .child(status)
+                .child(button_with_icon(
+                    check_key(),
+                    "view-refresh",
+                    copy::updates::CHECK_NOW,
+                    ButtonKind::Normal,
+                    !self.checking,
+                    cx,
+                ))
+                .child(button_with_icon(
+                    key,
+                    glyph,
+                    words,
+                    ButtonKind::Main,
+                    total > 0,
+                    cx,
+                )),
+        );
+        if total == 0 && !read.snapshot.has_error() {
+            content = content.child(blank(
+                "malaquita-updates-uptodate",
+                "check",
+                false,
+                copy::updates::UP_TO_DATE_TITLE,
+                copy::updates::UP_TO_DATE_TEXT,
+                None,
                 cx,
             ));
-        }
-        stack.push(bar, control::CAPSULE_BUTTON_HEIGHT);
-        if total == 0 && !read.snapshot.has_error() {
-            stack.push(
-                blank(
-                    "malaquita-updates-uptodate",
-                    "check",
-                    copy::updates::UP_TO_DATE_TITLE,
-                    copy::updates::UP_TO_DATE_TEXT,
-                    Vec::new(),
-                    (area.0, 220.0),
-                    theme,
-                ),
-                220.0,
-            );
         }
         let reboot = self.reboot_packages();
         if !reboot.is_empty() {
@@ -546,78 +537,64 @@ impl SectionView for Updates {
                 .iter()
                 .map(|p| format!("{} {}", p.name, p.to))
                 .collect();
-            let text = copy::updates::reboot_notice(&names);
-            let height = note_height(&text, width, theme);
-            stack.push(
-                hint(
-                    Key::named("malaquita-updates-reboot-note"),
-                    "rotate-cw",
-                    &text,
-                    width,
-                    theme,
-                ),
-                height,
-            );
+            content = content.child(note(
+                Key::named("malaquita-updates-reboot-note"),
+                "rotate-cw",
+                &copy::updates::reboot_notice(&names),
+                width,
+                cx,
+            ));
         }
         if total > 0 {
             for (at, item) in read.news.iter().take(MAX_NEWS).enumerate() {
-                let text = copy::updates::news_line(&item.title);
-                let height = note_height(&text, width, theme).max(control::CAPSULE_BUTTON_HEIGHT);
-                let mut row = view::row(Key::indexed("malaquita-updates-news-row", at as u64))
-                    .gap(spacing::SM);
-                row.style.align_items = AlignItems::CENTER;
-                row = row
-                    .child(hint(
-                        Key::indexed("malaquita-updates-news-text", at as u64),
-                        "info",
-                        &text,
-                        width - 90.0,
-                        theme,
-                    ))
-                    .child(button(
-                        news_key(at),
-                        copy::updates::READ,
-                        ButtonKind::Cancel,
-                        true,
-                        cx,
-                    ));
-                stack.push(row, height);
+                let row = view::row(Key::indexed("malaquita-updates-news-row", at as u64))
+                    .gap(theme.spacing.sm)
+                    .align(Align::Center)
+                    .child(
+                        note(
+                            Key::indexed("malaquita-updates-news-text", at as u64),
+                            "info",
+                            &copy::updates::news_line(&item.title),
+                            width,
+                            cx,
+                        )
+                        .shrink(1.0)
+                        .min_width(0.0),
+                    )
+                    .child(
+                        button(
+                            news_key(at),
+                            copy::updates::READ,
+                            ButtonKind::Cancel,
+                            true,
+                            cx,
+                        )
+                        .shrink(0.0),
+                    );
+                content = content.child(row);
             }
             if read.news_failed {
-                stack.push(
-                    hint(
-                        Key::named("malaquita-updates-news-failed"),
-                        "info",
-                        copy::updates::NEWS_FAILED,
-                        width,
-                        theme,
-                    ),
-                    note_height(copy::updates::NEWS_FAILED, width, theme),
-                );
+                content = content.child(note(
+                    Key::named("malaquita-updates-news-failed"),
+                    "info",
+                    copy::updates::NEWS_FAILED,
+                    width,
+                    cx,
+                ));
             }
             for origin in [Origin::Repo, Origin::Aur, Origin::Flatpak] {
-                let (group, height) = self.group_view(origin, width, cx);
-                stack.push(group, height);
+                content = content.child(self.group_view(origin, width, cx));
             }
-            let note = copy::updates::all_note(
-                read.snapshot.split().repo,
-                read.snapshot.split().flatpak,
-                read.snapshot.split().aur,
-            );
-            stack.push(
-                hint(
-                    Key::named("malaquita-updates-note"),
-                    "info",
-                    &note,
-                    width,
-                    theme,
-                ),
-                note_height(&note, width, theme),
-            );
+            let split = read.snapshot.split();
+            content = content.child(note(
+                Key::named("malaquita-updates-note"),
+                "info",
+                &copy::updates::all_note(split.repo, split.flatpak, split.aur),
+                width,
+                cx,
+            ));
         }
-        let _ = icon::SM;
-        let (content, height) = stack.finish();
-        self.scroller.view(scroll_key(), content, height, area.1)
+        self.scroller.view(scroll_key(), content, area.1)
     }
 
     fn event(&mut self, ev: &UiEvent, _cx: &mut AppCx<'_>) -> bool {
@@ -711,7 +688,7 @@ impl SectionView for Updates {
 }
 
 impl Updates {
-    fn failed_view(&self, area: (f32, f32), cx: &ViewCx<'_>) -> View {
+    fn failed_view(&self, cx: &ViewCx<'_>) -> View {
         let retry = button_with_icon(
             retry_key(),
             "rotate-cw",
@@ -723,11 +700,11 @@ impl Updates {
         blank(
             "malaquita-updates-failed",
             "circle-alert",
+            false,
             copy::updates::FAILED_TITLE,
             copy::updates::FAILED_TEXT,
-            vec![retry],
-            area,
-            cx.theme,
+            Some(retry),
+            cx,
         )
     }
 }

@@ -44,7 +44,7 @@ mod writes;
 
 /// How the window opens, and the smallest it may become.
 const OPEN_SIZE: (u32, u32) = (1120, 720);
-const MIN_SIZE: (u32, u32) = (680, 480);
+pub(crate) const MIN_SIZE: (u32, u32) = (680, 480);
 
 /// How the window opens: the options of its first frame.
 pub fn window_options(

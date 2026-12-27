@@ -6,8 +6,10 @@
 //! The environment is read only here, and only from the allowlist the shell
 //! spawns the lock with: `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` for the
 //! author's pid file, `WAYLAND_SOCKET` as the number of the descriptor the
-//! lock is handed, and `CELESTINA_REDUCED_MOTION`, whose presence alone turns
-//! the prompt's arrival into a cut (no security path reads it). (The toolkit reads
+//! lock is handed, `CELESTINA_REDUCED_MOTION`, whose presence alone turns
+//! the prompt's arrival into a cut, and `CELESTINA_LOOK`, a bounded value of
+//! sizes and an accent whose decoding cannot fail (no security path reads
+//! either). (The toolkit reads
 //! `WAYLAND_DISPLAY` and the launcher marker itself, in its connection guard:
 //! `celestina_wayland::lock::ConnectPolicy`, round 5.) No variable names a
 //! binary, a service or a library.
@@ -19,6 +21,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use celestina_lock_proto::{service_check, LockExit, Service, Status, Verdict};
+use celestina_tokens::LockLook;
 use celestina_wayland::lock::ConnectPolicy;
 
 use crate::app::{run, Run};
@@ -126,6 +129,17 @@ fn reduced_motion_value() -> Option<std::ffi::OsString> {
 /// cosmetic: no security path reads it.
 fn reduced_motion(value: Option<std::ffi::OsString>) -> bool {
     value.is_some()
+}
+
+/// How the prompt looks: what the shell handed over, or the defaults. The raw
+/// value is never logged.
+fn look(value: Option<std::ffi::OsString>) -> LockLook {
+    value.map_or(LockLook::DEFAULT, |raw| LockLook::decode(&raw))
+}
+
+/// The look's value as the process holds it.
+fn look_value() -> Option<std::ffi::OsString> {
+    std::env::var_os("CELESTINA_LOOK")
 }
 
 /// Runs the whole process and returns its exit status.
@@ -255,11 +269,14 @@ fn prepare_and_run_with(
     // Not started here: the writer thread must be created after the loop has
     // blocked the signals the lock ignores (see `Reporter`).
     let reporter = Reporter::new(std::io::stdout());
+    let config = Config::new(launch.rehearsal, service_missing, header.prior_failures)
+        .with_reduced_motion(reduced_motion(reduced_motion_value()))
+        .with_look(look(look_value()));
     Ok(run(Run {
-        config: Config::new(launch.rehearsal, service_missing, header.prior_failures)
-            .with_reduced_motion(reduced_motion(reduced_motion_value())),
+        config,
         attempts: Attempts::new(verifier, Timings::default()),
         presenter: CpuPresenter::with_backdrop(backdrop)
+            .with_look(config.look)
             .with_utc_offset(header.offset_known.then_some(header.utc_offset_s)),
         reporter,
         connect: launch.connect,
@@ -296,6 +313,17 @@ mod tests {
             assert!(reduced_motion(Some(value.into())), "{value:?}");
         }
         assert_eq!(REDUCED_MOTION_VARIABLE, "CELESTINA_REDUCED_MOTION");
+    }
+
+    #[test]
+    fn a_missing_or_damaged_look_is_the_defaults() {
+        assert_eq!(look(None), LockLook::DEFAULT);
+        for value in ["", "1;accent=zz", "nonsense"] {
+            assert_eq!(look(Some(value.into())), LockLook::DEFAULT, "{value:?}");
+        }
+        let heavy = look(Some("1;weight=600".into()));
+        assert_eq!(heavy.weight, 600);
+        assert_eq!(celestina_tokens::LOOK_VARIABLE, "CELESTINA_LOOK");
     }
 
     #[test]

@@ -367,7 +367,8 @@ fn a_row_is_as_wide_as_the_card_so_the_scope_chip_shows() {
     };
     let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| page.view(cx));
     let laid = crate::tests::laid_out(view, (1000.0, 680.0));
-    let (page_width, _) = crate::processes::table::page_area((1000.0, 680.0));
+    let (page_width, _) =
+        crate::processes::table::page_area(&celestina_paint::Theme::dark(), (1000.0, 680.0));
     let row = crate::tests::rect_of(&laid, Services::row_key(Scope::System, "bluetooth.service"));
     assert!(
         row.x + row.w <= page_width,
@@ -388,4 +389,16 @@ pub(crate) fn page_asking() -> Services {
 /// A page with the listing read and nothing selected.
 pub(crate) fn page_loaded() -> Services {
     page().0
+}
+
+#[test]
+fn a_hidden_search_stops_filtering() {
+    use crate::section::SectionView;
+    let (mut page, _) = page();
+    let all = page.shown().len();
+    page.typed("blue", Instant::now());
+    assert!(page.settle(Instant::now() + DEBOUNCE));
+    assert_eq!(page.shown(), ["bluetooth.service"]);
+    assert!(page.clear_search().is_some());
+    assert_eq!(page.shown().len(), all);
 }

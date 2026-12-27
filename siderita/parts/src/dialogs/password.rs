@@ -11,8 +11,7 @@ use celestina_paint::Role;
 use celestina_ui::{Secret, View};
 
 use super::{
-    buttons, cancel_button, cancel_key, column, confirm_button, confirm_key, heading, paragraph,
-    Answer, Confirmed,
+    cancel_button, cancel_key, confirm_button, confirm_key, framed, paragraph, Answer, Confirmed,
 };
 use crate::copy;
 
@@ -107,25 +106,23 @@ impl PasswordDialog {
             (copy::PASSWORD_TITLE, copy::password_needed(&name))
         };
         let error: Option<&str> = None;
-        column(
+        framed(
             "sid-password",
+            title,
             vec![
-                heading(cx, "sid-password-title", title),
                 paragraph(cx, "sid-password-body", &body, Role::TextLo),
                 secret_text_field(&self.input, copy::PASSWORD_PLACEHOLDER, error, cx),
-                buttons(
-                    "sid-password-buttons",
-                    vec![
-                        cancel_button(cx, copy::DIALOG_SKIP),
-                        confirm_button(
-                            cx,
-                            copy::PASSWORD_EXTRACT,
-                            ButtonKind::Main,
-                            self.can_extract(),
-                        ),
-                    ],
+            ],
+            vec![
+                cancel_button(cx, copy::DIALOG_SKIP),
+                confirm_button(
+                    cx,
+                    copy::PASSWORD_EXTRACT,
+                    ButtonKind::Main,
+                    self.can_extract(),
                 ),
             ],
+            cx,
         )
     }
 }

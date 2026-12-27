@@ -229,7 +229,7 @@ fn toggles_follow_their_state() {
         Control::Edit,
     ] {
         let plate = find(&view, bar::plate_key(control)).and_then(fill_of);
-        assert_eq!(plate, Some(Role::SurfaceSelected), "{control:?}");
+        assert_eq!(plate, Some(Role::SelectedWash), "{control:?}");
         let button = find(&view, bar::key(control)).and_then(icon_of);
         assert_eq!(
             button.and_then(|(_, tint)| tint),

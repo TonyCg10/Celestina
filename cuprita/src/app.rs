@@ -6,8 +6,7 @@ use celestina_app::{
     nav, scroll_area, topbar, App, AppCx, ImageCx, Key, Notice, ScrollState, SecretInput, Shortcut,
     TickCx, UiEvent, View, ViewCx,
 };
-use celestina_paint::Theme;
-use celestina_tokens::generated::{size, spacing};
+use celestina_app_pieces::{self as pieces, Frame};
 use celestina_ui::view;
 
 use crate::{
@@ -195,46 +194,40 @@ impl Cuprita {
         }
     }
 
-    /// The whole window for `size`, with `page` as the content of the
-    /// selected section and `status` after the title.
-    pub fn frame(&self, theme: &Theme, size: (f32, f32), page: View, status: Option<&str>) -> View {
-        let mode = nav::mode(size.0);
-        let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
-        let main_width = (size.0 - nav::width(mode)).max(0.0);
-        let main = view::col(Key::named("cuprita-main"))
-            .size(main_width, body_height)
-            .child(scroll_area(
-                scroll_key(),
-                &self.scroll,
-                body_height,
-                // The scroll area lays its content out against the root's width,
-                // not its parent's: the width is stated.
-                view::col(Key::named("cuprita-column"))
-                    .width(main_width)
-                    .padding_sides(0.0, 0.0, size::WINDOW_MARGIN)
-                    .child(nav::section_page(PREFIX, self.section.index(), page)),
-            ));
-        let body = view::row(Key::named("cuprita-body"))
-            .height(body_height)
-            .child(nav::side_list(
+    /// The whole window of `cx.size` in the suite's page frame, with `page`
+    /// as the content of the selected section and `status` after the title.
+    pub fn frame(&self, page: View, status: Option<&str>, cx: &ViewCx<'_>) -> View {
+        let theme = cx.theme;
+        let (width, height) = cx.size;
+        let body_height = (height - theme.metrics.title_band).max(0.0);
+        let page_width = crate::cards::content_width(theme, width);
+        let content = scroll_area(
+            scroll_key(),
+            &self.scroll,
+            (body_height - theme.metrics.window_margin).max(0.0),
+            // The scroll area lays its content out against the root's width,
+            // not its parent's: the width is stated.
+            view::col(Key::named("cuprita-column"))
+                .width(page_width)
+                .child(nav::section_page(PREFIX, self.section.index(), page)),
+        );
+        let spec = Frame {
+            brand: Some(copy::APP_NAME),
+            leading: None,
+            title: self.section.title(),
+            search: None,
+            search_open: false,
+            trailing: status.map(|status| topbar::status_line(theme, PREFIX, status)),
+            nav: Some(nav::side_list(
                 theme,
                 PREFIX,
                 &Section::ALL,
                 self.section,
-                size.0,
-            ))
-            .child(main);
-        view::col(Key::named("cuprita-root"))
-            .size(size.0, size.1)
-            .child(topbar::top_bar(
-                theme,
-                PREFIX,
-                copy::APP_NAME,
-                self.section.title(),
-                status.map(|status| topbar::status_line(theme, PREFIX, status)),
-                size.0,
-            ))
-            .child(body)
+                width,
+            )),
+            content,
+        };
+        pieces::frame(PREFIX, spec, cx)
     }
 
     /// Tells the page of a section just selected that it is shown.
@@ -349,7 +342,7 @@ impl App for Cuprita {
     fn view(&self, cx: &ViewCx<'_>) -> View {
         let page = self.page();
         let status = page.status();
-        self.frame(cx.theme, cx.size, page.view(cx), status.as_deref())
+        self.frame(page.view(cx), status.as_deref(), cx)
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {

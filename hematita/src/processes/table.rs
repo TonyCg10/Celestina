@@ -19,12 +19,13 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button, icon_button, text_field, ButtonKind, Label},
+    controls::{icon_button, text_field, Label},
     list::{list, ListOutcome, ListState, Rows},
-    table, AppCx, FieldId, Key, TickCx, UiEvent, View, ViewCx,
+    table, AppCx, FieldId, Key, MenuItem, TickCx, UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{self as pieces, Confirm};
 use celestina_paint::{IconKey, Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{control, icon, opacity, size, spacing};
+use celestina_tokens::generated::{control, icon, opacity, size};
 use celestina_ui::{view, ListKey, Plate, ViewKind};
 use hematita_core::process_view::{self, Group, ProcessRow, SortField};
 use hematita_engine::{
@@ -36,7 +37,7 @@ use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 use crate::{
     actions::{Actions, Target},
     app::Message,
-    copy,
+    copy, marks,
     section::{SectionMessage, SectionView},
     worker::Workers,
 };
@@ -53,8 +54,6 @@ const HEADER_HEIGHT: f32 = size::CONTROL_HEIGHT_SM;
 /// The line under the bar says what the table has to say; its room is
 /// reserved so the list does not jump when it appears. Token candidate.
 const NOTE_HEIGHT: f32 = 20.0;
-/// The search field's width (the Qt table's 260). Token candidate.
-const SEARCH_WIDTH: f32 = 260.0;
 /// Under this width the read and write columns go (the Qt table's 760).
 /// Token candidate.
 const RATES_FROM_WIDTH: f32 = 760.0;
@@ -123,13 +122,15 @@ const APPLICATION_NAMES: Names = Names {
     page: "hematita-applications-page",
 };
 
-/// The dialog's keys (one dialog at a time, in its own tree).
+/// The prefix of the dialog's keys (one dialog at a time, in its own tree).
+const DIALOG: &str = "hematita-signal";
+
 pub fn confirm_key() -> Key {
-    Key::named("hematita-signal-confirm")
+    pieces::confirm_key(DIALOG)
 }
 
 pub fn cancel_key() -> Key {
-    Key::named("hematita-signal-cancel")
+    pieces::cancel_key(DIALOG)
 }
 
 /// What a worker sends back after a signal.
@@ -227,10 +228,10 @@ struct Columns {
 }
 
 impl Columns {
-    fn of(width: f32) -> Columns {
+    fn of(theme: &Theme, width: f32) -> Columns {
         let rates = width >= RATES_FROM_WIDTH;
         let shown = [true, true, true, true, true, rates, rates];
-        let inner = width - 2.0 * spacing::CARD_INSET;
+        let inner = width - 2.0 * theme.metrics.plate_padding;
         let kept: Vec<usize> = (0..shown.len()).filter(|&at| shown[at]).collect();
         let columns: Vec<table::Column> = kept
             .iter()
@@ -254,28 +255,31 @@ impl Columns {
     }
 }
 
-/// The page's room: what the window leaves beside the side list, under the
-/// top bar and above the margin (the frame's own arithmetic).
-pub fn page_area(window: (f32, f32)) -> (f32, f32) {
-    let width = window.0
-        - celestina_app::nav::width(celestina_app::nav::mode(window.0))
-        - spacing::SM
-        - size::WINDOW_MARGIN;
-    let height = window.1 - spacing::TOP_BAR_HEIGHT - size::WINDOW_MARGIN;
+/// The page's room: what the frame leaves beside the side list, from the
+/// title's line, under the title band and inside the window margin.
+pub fn page_area(theme: &Theme, window: (f32, f32)) -> (f32, f32) {
+    let margin = theme.metrics.window_margin;
+    let width = window.0 - celestina_app::page::content_start(theme, window.0) - margin;
+    let height = window.1 - theme.metrics.title_band - margin;
     (width.max(0.0), height.max(0.0))
 }
 
 /// The list's viewport in a page `height` tall: the page less the bar, the
 /// note, the two gaps, the card's inset, the titles and their rule.
-fn list_viewport(height: f32) -> f32 {
+fn list_viewport(theme: &Theme, height: f32) -> f32 {
     (height
-        - control::ICON_BUTTON_SIZE.max(control::FIELD_HEIGHT)
+        - bar_height(theme)
         - NOTE_HEIGHT
-        - 2.0 * spacing::SM
-        - 2.0 * spacing::CARD_INSET
+        - 2.0 * theme.spacing.sm
+        - 2.0 * theme.metrics.plate_padding
         - HEADER_HEIGHT
         - 1.0)
         .max(0.0)
+}
+
+/// The height of a page's bar: a field or an icon button, the taller.
+pub(crate) fn bar_height(theme: &Theme) -> f32 {
+    control::ICON_BUTTON_SIZE.max(theme.metrics.field)
 }
 
 /// The table of one page.
@@ -944,21 +948,12 @@ impl Table {
     /// The page for a window of `cx.size`.
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
-        let viewport = list_viewport(height);
+        let (width, height) = page_area(theme, cx.size);
+        let viewport = list_viewport(theme, height);
         self.viewport.set(viewport);
-        let columns = Columns::of(width);
+        let columns = Columns::of(theme, width);
         let selected = self.selected.is_some();
 
-        let search = text_field(
-            self.search_key(),
-            self.field,
-            copy::SEARCH_PLACEHOLDER,
-            None,
-            true,
-            cx,
-        )
-        .width(SEARCH_WIDTH);
         let (shown, total) = self.counts();
         let count = view::text(
             Key::indexed(self.names.page, 1),
@@ -989,9 +984,9 @@ impl Table {
             ),
         ]);
         let mut bar = view::row(Key::indexed(self.names.page, 4))
-            .height(control::FIELD_HEIGHT.max(control::ICON_BUTTON_SIZE))
-            .gap(spacing::SM)
-            .children([search, count, spacer, capsule]);
+            .height(bar_height(theme))
+            .gap(theme.spacing.sm)
+            .children([count, spacer, capsule]);
         bar.style.align_items = AlignItems::CENTER;
 
         let note = self.note_view(width, theme);
@@ -1004,26 +999,27 @@ impl Table {
             .fill(Role::Card)
             .glass_plate()
             .radius(cx.theme.radius_lg)
-            .padding(spacing::CARD_INSET)
+            .padding(theme.metrics.plate_padding)
             .children([header, rule, body]);
         view::col(Key::named(self.names.page))
             .size(width, height)
-            .gap(spacing::SM)
+            .gap(theme.spacing.sm)
             .children([bar, note, card])
     }
 
     fn note_view(&self, width: f32, theme: &Theme) -> View {
         let (text, error) = self.note().unwrap_or_default();
         let role = if error { Role::Danger } else { Role::TextLo };
-        let cut = cut_to_width(&text, theme.type_scale.caption, width);
         let mut line = view::row(Key::indexed(self.names.page, 7)).height(NOTE_HEIGHT);
         line.style.align_items = AlignItems::CENTER;
-        if !cut.is_empty() {
-            line = line.child(view::text(
+        if !text.is_empty() {
+            let words = view::text(
                 Key::indexed(self.names.page, 8),
-                &cut,
+                &text,
                 text_style(theme.type_scale.caption, Weight::Regular, false, role),
-            ));
+            );
+            // The line may name a path: its end stays.
+            line = line.child(words.elide_middle().max_width(width).min_width(0.0));
         }
         line
     }
@@ -1072,9 +1068,10 @@ impl Table {
     /// The list in a window of `window` logical px, whose list has the
     /// keyboard focus when `focused`.
     pub fn body(&self, theme: &Theme, window: (f32, f32), focused: bool) -> View {
-        let (width, height) = page_area(window);
-        self.viewport.set(list_viewport(height));
-        self.list_view(&Columns::of(width), list_viewport(height), focused, theme)
+        let (width, height) = page_area(theme, window);
+        let viewport = list_viewport(theme, height);
+        self.viewport.set(viewport);
+        self.list_view(&Columns::of(theme, width), viewport, focused, theme)
     }
 
     fn list_view(&self, columns: &Columns, viewport: f32, focused: bool, theme: &Theme) -> View {
@@ -1091,7 +1088,10 @@ impl Table {
             rows,
             viewport,
             |at| match self.entries.get(at).copied() {
-                Some(Entry::Process(index)) => self.process_row(index, columns, theme),
+                Some(Entry::Process(index)) => {
+                    let row = self.process_row(index, columns, theme);
+                    marks::menu_area(marks::menu_key(row.key), row)
+                }
                 Some(Entry::Group(group)) => {
                     let cursor = focused && self.list.cursor() == Some(at);
                     self.group_row(group, columns, cursor, theme)
@@ -1125,10 +1125,7 @@ impl Table {
             .clip();
         node.style.align_items = AlignItems::CENTER;
         if nested {
-            node.style.padding.left = taffy::LengthPercentage::length(spacing::XXL);
-        }
-        if self.selected == Some(row.pid) {
-            node = node.fill(Role::SurfaceSelected);
+            node.style.padding.left = taffy::LengthPercentage::length(theme.spacing.xxl);
         }
         if !row.actionable {
             node = node.opacity(opacity::MUTED_CONTENT);
@@ -1139,11 +1136,12 @@ impl Table {
             }
             let mut width = columns.widths[at];
             if nested && at == 0 {
-                width = (width - spacing::XXL).max(0.0);
+                width = (width - theme.spacing.xxl).max(0.0);
             }
             let ink = if at == 0 { Role::TextHi } else { Role::TextLo };
             let style = text_style(theme.type_scale.body, Weight::Regular, true, ink);
             node = node.child(table::cell(
+                theme,
                 Key::indexed(self.names.cell, id * 8 + at as u64),
                 Key::indexed(self.names.cell, 4_000_000_000 + id * 8 + at as u64),
                 text,
@@ -1156,6 +1154,9 @@ impl Table {
                 },
                 style,
             ));
+        }
+        if self.selected == Some(row.pid) {
+            node = marks::selected(node, theme);
         }
         node
     }
@@ -1204,7 +1205,8 @@ impl Table {
             .map(|(w, _)| w)
             .sum();
         let room =
-            (lead_width - spacing::SM - icon::SM - size::GLYPH_TILE - 3.0 * spacing::MD).max(0.0);
+            (lead_width - theme.spacing.sm - icon::SM - size::GLYPH_TILE - 3.0 * theme.spacing.md)
+                .max(0.0);
         let title_style = text_style(
             theme.type_scale.row_title,
             Weight::Semibold,
@@ -1225,11 +1227,7 @@ impl Table {
         .clip();
         labels.style.justify_content = JustifyContent::CENTER;
         let labels = labels
-            .child(view::text(
-                part(3),
-                &cut_to_width(name, title_style.size, room),
-                title_style,
-            ))
+            .child(view::text(part(3), name, title_style).elide())
             .child(view::text(
                 part(4),
                 &copy::application_processes(group.member_indices.len()),
@@ -1238,10 +1236,10 @@ impl Table {
         let mut lead = view::row(part(6))
             .width(lead_width)
             .height(GROUP_ROW)
-            .gap(spacing::MD)
+            .gap(theme.spacing.md)
             .children([chevron, glyph, labels]);
         lead.style.align_items = AlignItems::CENTER;
-        lead.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
+        lead.style.padding.left = taffy::LengthPercentage::length(theme.spacing.sm);
         let total_style = text_style(theme.type_scale.body, Weight::Regular, true, Role::TextLo);
         let total = |n: u64, at: usize, text: String| {
             let mut cell = view::row(part(n))
@@ -1249,8 +1247,8 @@ impl Table {
                 .clip();
             cell.style.align_items = AlignItems::CENTER;
             cell.style.justify_content = JustifyContent::FLEX_END;
-            cell.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
-            cell.style.padding.right = taffy::LengthPercentage::length(spacing::SM);
+            cell.style.padding.left = taffy::LengthPercentage::length(theme.spacing.sm);
+            cell.style.padding.right = taffy::LengthPercentage::length(theme.spacing.sm);
             cell.child(view::text(
                 Key::indexed(self.names.cell, 7_000_000_000 + id % 1_000_000 * 8 + n),
                 &text,
@@ -1282,43 +1280,56 @@ impl Table {
         let dialog = self.dialog.as_ref()?;
         let owner = dialog.foreign.then_some(dialog.user.as_str());
         let name = process_view::display_name(&dialog.name);
-        let (question, verb, kind) = match dialog.signal {
+        let (title, body, verb) = match dialog.signal {
             Signal::Terminate => (
-                copy::terminate_question(name, dialog.pid, owner),
+                copy::terminate_title(name, dialog.pid),
+                copy::terminate_body(owner),
                 copy::TERMINATE,
-                ButtonKind::Main,
             ),
             Signal::Kill => (
-                copy::kill_question(name, dialog.pid, owner),
+                copy::kill_title(name, dialog.pid),
+                copy::kill_body(owner),
                 copy::KILL,
-                ButtonKind::Destructive,
             ),
         };
-        let room =
-            control::DIALOG_WIDTH.min((cx.size.0 - 2.0 * spacing::LG).max(0.0)) - 2.0 * spacing::LG;
-        let text = view::text(
-            Key::named("hematita-signal-question"),
-            &question,
-            text_style(
-                cx.theme.type_scale.body,
-                Weight::Regular,
-                false,
-                Role::TextHi,
-            ),
-        )
-        .max_width(room.max(0.0));
-        let mut buttons = view::row(Key::named("hematita-signal-buttons"))
-            .gap(spacing::SM)
-            .children([
-                button(cancel_key(), copy::CANCEL, ButtonKind::Cancel, true, cx),
-                button(confirm_key(), verb, kind, true, cx),
-            ]);
-        buttons.style.justify_content = JustifyContent::FLEX_END;
-        Some(
-            view::col(Key::named("hematita-signal-dialog"))
-                .gap(spacing::MD)
-                .children([text, buttons]),
-        )
+        let spec = Confirm {
+            title: &title,
+            body: Some(&body),
+            verb,
+            busy: false,
+        };
+        Some(pieces::confirm(DIALOG, spec, cx))
+    }
+
+    // ── Context menu ────────────────────────────────────────────────────
+
+    /// A right press on the area keyed `area`: the cursor goes to its process
+    /// and its actions come back. None for any other node.
+    pub fn context(&mut self, area: Key) -> Option<Vec<MenuItem>> {
+        if self.dialog.is_some() {
+            return None;
+        }
+        let at = self.entries.iter().position(|entry| {
+            matches!(entry, Entry::Process(_)) && marks::menu_key(self.entry_key(*entry)) == area
+        })?;
+        self.land(at);
+        let item = |label: &str| MenuItem {
+            label: label.to_owned(),
+            ..MenuItem::default()
+        };
+        Some(vec![
+            item(copy::labels::TERMINATE),
+            item(copy::labels::KILL),
+        ])
+    }
+
+    /// The item `index` of that menu: it asks, as the bar's buttons do.
+    pub fn pick(&mut self, index: usize) -> bool {
+        match index {
+            0 => self.ask(Signal::Terminate),
+            1 => self.ask(Signal::Kill),
+            _ => false,
+        }
     }
 }
 
@@ -1328,6 +1339,14 @@ impl SectionView for Table {
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) -> bool {
+        if let Some(area) = marks::right_press(&ev) {
+            let Some(items) = self.context(area) else {
+                return false;
+            };
+            cx.focus(self.list_key());
+            cx.open_menu_at_pointer(area, items);
+            return true;
+        }
         let handled = self.handle_event(&ev, &|id| cx.field_text(id).map(str::to_owned));
         if handled == Handled::Focus {
             cx.focus(self.list_key());
@@ -1349,6 +1368,31 @@ impl SectionView for Table {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         Table::tick(self, cx);
+    }
+
+    fn search(&self, cx: &ViewCx<'_>) -> Option<View> {
+        Some(text_field(
+            self.search_key(),
+            self.field,
+            copy::SEARCH_PLACEHOLDER,
+            None,
+            true,
+            cx,
+        ))
+    }
+
+    fn search_field_key(&self) -> Option<Key> {
+        Some(self.search_key())
+    }
+
+    fn clear_search(&mut self) -> Option<FieldId> {
+        self.typed("", Instant::now());
+        self.apply_now();
+        Some(self.field)
+    }
+
+    fn menu_picked(&mut self, _anchor: Key, index: usize, _cx: &mut AppCx<'_>) -> bool {
+        self.pick(index)
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
@@ -1381,8 +1425,6 @@ pub(crate) fn text_style(size: f32, weight: Weight, tabular: bool, role: Role) -
         role,
     }
 }
-
-pub(crate) use celestina_app::table::cut_to_width;
 
 /// `7,8 GiB`, as the Qt build's `ByteUnits.size`.
 pub fn size_text(bytes: f64) -> String {

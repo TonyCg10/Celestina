@@ -19,6 +19,8 @@
 //! * [`view`], [`paint`], [`copy`] — the CPU painter (design §4.6.1): the
 //!   prompt over `tiny-skia` and `cosmic-text`, one embedded font, and the
 //!   Spanish copy.
+//! * [`look`] — what the shell's look value does to the prompt's sizes and
+//!   accent; cosmetic, read by the painter only.
 //! * [`reveal`] — the one motion: the first time it is shown the prompt waits
 //!   350 ms for the compositor's crossfade, then rises 6 px and fades in over
 //!   350 ms; at once under reduced motion (CEL-D-041).
@@ -40,6 +42,7 @@ pub mod driver;
 pub mod field;
 pub mod hardening;
 pub mod launch;
+pub mod look;
 pub mod machine;
 pub mod paint;
 pub mod present;

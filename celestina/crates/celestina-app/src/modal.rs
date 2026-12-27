@@ -6,8 +6,8 @@
 //!
 //! The host draws the layer; this module holds what it is built from: the
 //! card around the app's view ([`modal_root`]), the card's size
-//! ([`sized`]; the maths is `celestina_app_kit::dialog`), the first node the
-//! dialog focuses ([`first_focusable`]), the entrance ([`Entrance`]) and
+//! ([`sized`]; the maths is `celestina_app_kit::dialog`, which also picks the
+//! node the dialog opens on), the entrance ([`Entrance`]) and
 //! the exit ([`Exit`]): the app swap's fade and blur.
 //!
 //! The dialog has a tree of its own, as a menu has: the focus cannot leave
@@ -18,8 +18,9 @@
 
 use celestina_paint::Theme;
 use celestina_ui::{view, Key, View};
-use taffy::{AlignItems, Display, JustifyContent};
+use taffy::{AlignItems, JustifyContent};
 
+pub(crate) use celestina_app_kit::dialog::opening_focus;
 pub use celestina_app_kit::dialog::DialogSize;
 pub(crate) use celestina_app_kit::dialog::{Entrance, Exit, Fade};
 
@@ -61,17 +62,4 @@ pub(crate) fn modal_root(content: View, size: (f32, f32), theme: &Theme) -> View
 /// `body` in a card of `size`; the dialogs of today are [`DialogSize::Base`].
 pub fn sized(size: DialogSize, body: View) -> View {
     size.wrap(body)
-}
-
-/// The key of the first focusable node of `view` in the order Tab walks
-/// (depth first, parents before children), outside every subtree whose
-/// display is none.
-pub(crate) fn first_focusable(view: &View) -> Option<Key> {
-    if view.style.display == Display::None {
-        return None;
-    }
-    if view.focusable {
-        return Some(view.key);
-    }
-    view.children.iter().find_map(first_focusable)
 }

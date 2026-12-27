@@ -14,10 +14,13 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use celestina::lock::look::LookStore;
 use celestina::lock::supervisor::{spawn, Config, Supervisor, Suspender};
 use celestina::wallpaper::thumbnail::ThumbnailStore;
 use celestina_lock_proto::{decode, AttemptKind, FileMeta, LockExit, Status, StatusLine};
+use celestina_settings::{Appearance, Material};
 use celestina_shell::lock::{Action, ChildExit, Event, LockPolicy, LockedProof};
+use celestina_tokens::LockLook;
 
 const WAIT: Duration = Duration::from_secs(10);
 const BASH: &str = "/usr/bin/bash";
@@ -84,6 +87,7 @@ impl Rig {
             // No `date` in the tests: the offset is whatever the test says.
             utc_offset: Arc::new(|| None),
             reduced_motion: Arc::new(|| false),
+            look: Arc::new(LockLook::default),
         }
     }
 }
@@ -398,6 +402,7 @@ fn spawn_uses_a_process_group_env_clear_and_the_allowlist() {
     let environ = fs::read_to_string(&out).expect("the child wrote its environment");
     let mut expected = vec![
         "CELESTINA_LOCK_LAUNCHER=shell".to_owned(),
+        format!("CELESTINA_LOOK={}", LockLook::DEFAULT.encode()),
         "MESA_SHADER_CACHE_DISABLE=true".to_owned(),
         "WAYLAND_DISPLAY=wayland-test".to_owned(),
         format!("XDG_RUNTIME_DIR={}", rig.dir.display()),
@@ -416,6 +421,73 @@ fn spawn_uses_a_process_group_env_clear_and_the_allowlist() {
         .rsplit_once(')')
         .and_then(|(_, rest)| rest.split_whitespace().nth(2).map(str::to_owned));
     assert_ne!(own_group.as_deref(), pgid);
+}
+
+/// The look of a child started with `store`, after it asked to lock.
+fn look_handed_over(name: &str, store: LookStore) -> LockLook {
+    let rig = Rig::new(name);
+    let out = rig.file("look");
+    let script = format!(
+        "printf %s \"$CELESTINA_LOOK\" > {}; echo requested; exit 0",
+        out.display()
+    );
+    let mut config = rig.config(&script);
+    config.look = Arc::new(move || store.get());
+    let run = start(config);
+    assert_eq!(run.next(), Event::Pinned(true));
+    run.handle().spawn_child(0, Duration::ZERO).expect("queued");
+    assert_eq!(run.next(), Event::Line(StatusLine::Requested));
+    let raw = fs::read_to_string(&out).expect("the child wrote its look");
+    LockLook::decode(raw.as_ref())
+}
+
+/// Set in the copy of this test binary whose configuration folder holds a
+/// settings file nothing can read.
+const BROKEN_SETTINGS: &str = "CELESTINA_TEST_BROKEN_SETTINGS";
+
+#[test]
+fn a_failed_settings_read_still_locks() {
+    if std::env::var_os(BROKEN_SETTINGS).is_some() {
+        // The real load path, on the file the parent broke.
+        let store = LookStore::default();
+        store.set(
+            &celestina_settings::load(),
+            &celestina_settings::load_material(),
+        );
+        let failed = look_handed_over("look-failed", store);
+        let defaults = LookStore::default();
+        defaults.set(&Appearance::default(), &Material::default());
+        assert_eq!(failed, defaults.get());
+        return;
+    }
+    // Nothing was ever read: the lock starts with its own defaults.
+    let never = look_handed_over("look-never", LookStore::default());
+    assert_eq!(never, LockLook::DEFAULT);
+    // Only a child gets the variable: the person's settings are never read,
+    // and no other test of this binary sees it change.
+    let rig = Rig::bare("broken-settings");
+    let settings = rig.file("celestina");
+    fs::create_dir_all(&settings).expect("a configuration folder");
+    fs::write(
+        settings.join("appearance.toml"),
+        b"text_scale = \"larger\"\n\xff\n",
+    )
+    .expect("a broken file");
+    let child = std::process::Command::new(std::env::current_exe().expect("this binary"))
+        .args([
+            "--exact",
+            "a_failed_settings_read_still_locks",
+            "--nocapture",
+        ])
+        .env("XDG_CONFIG_HOME", &rig.dir)
+        .env(BROKEN_SETTINGS, "1")
+        .output()
+        .expect("the child ran");
+    let out = String::from_utf8_lossy(&child.stdout);
+    let err = String::from_utf8_lossy(&child.stderr);
+    assert!(child.status.success(), "{out}{err}");
+    assert!(out.contains("1 passed"), "{out}");
+    assert!(err.contains("is not UTF-8"), "the file was not read: {err}");
 }
 
 #[test]

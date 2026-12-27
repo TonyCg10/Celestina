@@ -160,10 +160,12 @@ pub enum Control {
     /// The saved page.
     KeepEditing,
     CloseSaved,
+    /// The close question's way back.
+    Stay,
 }
 
 impl Control {
-    const FIXED: [Control; 16] = [
+    const FIXED: [Control; 17] = [
         Control::TurnLeft,
         Control::TurnRight,
         Control::FlipHorizontal,
@@ -180,6 +182,7 @@ impl Control {
         Control::KeepEditing,
         Control::CloseSaved,
         Control::Tool(Tool::None),
+        Control::Stay,
     ];
 
     fn index(self) -> u64 {
@@ -220,6 +223,7 @@ pub struct Look {
 pub fn capsule_width() -> f32 {
     let buttons = 4 + Tool::ALL.len() + 1;
     let groups = 4;
+    // style: allow the capsule's own geometry
     let pad = 2.0 * spacing::MD;
     let gaps = (buttons + SWATCHES.len() + groups) as f32 * GAP;
     pad + buttons as f32 * BUTTON
@@ -349,7 +353,7 @@ pub fn capsule(look: Look, window: (f32, f32), cx: &ViewCx<'_>) -> View {
         .stroke_width(border::HAIRLINE)
         .radius(radius::PILL)
         .height(CAPSULE_HEIGHT)
-        .padding_xy(spacing::MD, 0.0)
+        .padding_xy(cx.theme.spacing.md, 0.0)
         .gap(GAP)
         .child(button(
             Control::TurnLeft,
@@ -411,7 +415,7 @@ pub fn capsule(look: Look, window: (f32, f32), cx: &ViewCx<'_>) -> View {
         .child(row);
     layer.style.align_items = AlignItems::CENTER;
     layer.style.justify_content = taffy::JustifyContent::END;
-    layer.style.padding.bottom = LengthPercentage::length(spacing::LG);
+    layer.style.padding.bottom = LengthPercentage::length(cx.theme.spacing.lg);
     layer
 }
 

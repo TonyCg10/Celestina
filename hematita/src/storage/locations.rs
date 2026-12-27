@@ -7,7 +7,7 @@ use celestina_app::{
     Glide, Key, View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, opacity, radius, size, spacing};
+use celestina_tokens::generated::{icon, opacity, radius};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Plate};
 use hematita_engine::locations::{Location, LocationKind};
 use std::time::Duration;
@@ -16,7 +16,8 @@ use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 use super::{locations_key, Storage};
 use crate::{
     copy::storage as words,
-    processes::table::{cut_to_width, size_text, text_style},
+    marks,
+    processes::table::{size_text, text_style},
 };
 
 /// The width of the fill column, px at text scale 1. Token candidate.
@@ -65,8 +66,8 @@ impl Storage {
     /// The locations in one card, `size` (width, height).
     pub(super) fn locations_view(&self, size: (f32, f32), cx: &ViewCx<'_>) -> View {
         let inner = (
-            (size.0 - 2.0 * spacing::CARD_INSET).max(0.0),
-            (size.1 - 2.0 * spacing::CARD_INSET).max(0.0),
+            (size.0 - 2.0 * cx.theme.metrics.plate_padding).max(0.0),
+            (size.1 - 2.0 * cx.theme.metrics.plate_padding).max(0.0),
         );
         self.viewport.set(inner.1);
         let focused = cx.lit(locations_key()).focused;
@@ -76,14 +77,14 @@ impl Storage {
             &self.location_list,
             Rows::Uniform {
                 count: self.locations.len(),
-                height: size::ROW_HEIGHT_LG,
+                height: cx.theme.metrics.large_row,
             },
             inner.1,
             |at| match self.locations.get(at) {
                 Some(location) => {
                     location_row(at, location, inner.0, focused && cursor == Some(at), cx)
                 }
-                None => view::row(row_key(at)).height(size::ROW_HEIGHT_LG),
+                None => view::row(row_key(at)).height(cx.theme.metrics.large_row),
             },
         );
         view::col(Key::named("hematita-storage-locations-card"))
@@ -91,7 +92,7 @@ impl Storage {
             .fill(Role::Card)
             .glass_plate()
             .radius(cx.theme.radius_lg)
-            .padding(spacing::CARD_INSET)
+            .padding(cx.theme.metrics.plate_padding)
             .child(body)
     }
 }
@@ -100,7 +101,9 @@ fn location_row(at: usize, location: &Location, width: f32, cursor: bool, cx: &V
     let theme = cx.theme;
     let part = |n: u64| Key::indexed("hematita-storage-location-cell", (at as u64) * 8 + n);
     let usage_width = USAGE_WIDTH * cx.text_scale;
-    let room = (width - 2.0 * spacing::MD - icon::SM - usage_width - 2.0 * spacing::MD).max(0.0);
+    let md = theme.spacing.md;
+    let xs = theme.spacing.xs;
+    let room = (width - 2.0 * md - icon::SM - usage_width - 2.0 * md).max(0.0);
     let title = text_style(
         theme.type_scale.row_title,
         Weight::Regular,
@@ -123,7 +126,7 @@ fn location_row(at: usize, location: &Location, width: f32, cursor: bool, cx: &V
                         x: 0.0,
                         y: 0.0,
                         w: room,
-                        h: spacing::XS,
+                        h: xs,
                     },
                     radius: radius::PILL,
                 },
@@ -135,7 +138,7 @@ fn location_row(at: usize, location: &Location, width: f32, cursor: bool, cx: &V
                         x: 0.0,
                         y: 0.0,
                         w: room * fill,
-                        h: spacing::XS,
+                        h: xs,
                     },
                     radius: radius::PILL,
                 },
@@ -143,18 +146,16 @@ fn location_row(at: usize, location: &Location, width: f32, cursor: bool, cx: &V
             },
         ],
     )
-    .size(room, spacing::XS);
-    let mut labels = view::col(part(1)).width(room).gap(spacing::XS).children([
-        view::text(
-            part(2),
-            &cut_to_width(shown_name(location), title.size, room),
-            title,
-        ),
-        view::text(
-            part(3),
-            &cut_to_width(&location.path.to_string_lossy(), caption.size, room),
-            caption,
-        ),
+    .size(room, xs);
+    let mut labels = view::col(part(1)).width(room).gap(xs).children([
+        view::text(part(2), shown_name(location), title)
+            .elide()
+            .max_width(room)
+            .min_width(0.0),
+        view::text(part(3), &location.path.to_string_lossy(), caption)
+            .elide_middle()
+            .max_width(room)
+            .min_width(0.0),
         meter,
     ]);
     labels.style.justify_content = JustifyContent::CENTER;
@@ -170,11 +171,11 @@ fn location_row(at: usize, location: &Location, width: f32, cursor: bool, cx: &V
     spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut node = view::row(row_key(at))
         .width(width)
-        .height(size::ROW_HEIGHT_LG)
+        .height(cx.theme.metrics.large_row)
         .radius(cx.theme.radius_md)
         .plate(Plate::Row)
-        .gap(spacing::MD)
-        .padding_xy(spacing::MD, 0.0)
+        .gap(md)
+        .padding_xy(md, 0.0)
         .interactive()
         .clip()
         .children([
@@ -183,14 +184,17 @@ fn location_row(at: usize, location: &Location, width: f32, cursor: bool, cx: &V
             spacer,
             view::text(
                 part(6),
-                &cut_to_width(&usage, caption.size, usage_width),
+                &usage,
                 text_style(
                     theme.type_scale.caption,
                     Weight::Regular,
                     true,
                     Role::TextLo,
                 ),
-            ),
+            )
+            .elide()
+            .max_width(usage_width)
+            .min_width(0.0),
         ]);
     node.style.align_items = AlignItems::CENTER;
     if !location.readable {
@@ -198,7 +202,7 @@ fn location_row(at: usize, location: &Location, width: f32, cursor: bool, cx: &V
         node = node.opacity(opacity::UNAVAILABLE_CONTENT);
     }
     if cursor {
-        node = node.fill(Role::SurfaceSelected);
+        node = marks::selected(node, theme);
     }
     node
 }

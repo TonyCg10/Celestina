@@ -17,10 +17,10 @@ set -eu
 # its recording state on standard error), and the first one must exit 0 on
 # its own. Outside the nest, with no display, no niri and no bus,
 # `selenita --pick-output` runs as the portal runs its chooser: a fresh
-# request in its runtime folder prints `Monitor: FAKE-1` and is consumed;
-# with none, and with a stale one (removed), the fallback in
-# `SELENITA_FALLBACK_CHOOSER` answers `Monitor: FAKE-2`. No shell runs in this phase, the nest's own bus is the session bus,
-# and it never starts a client whose display is the host's.
+# request in its runtime folder prints `Monitor: FAKE-1` and is consumed
+# (without one the chooser's window asks, which this phase does not drive).
+# No shell runs in this phase, the nest's own bus is the session bus, and it
+# never starts a client whose display is the host's.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only selenita`.
 # smoke-paths: selenita/ celestina-rs/crates/selenita-engine/ celestina/crates/celestina-app/ celestina/crates/celestina-app-kit/
@@ -179,7 +179,6 @@ pick() {
     env -u WAYLAND_DISPLAY -u NIRI_SOCKET \
         XDG_RUNTIME_DIR="$pick_run" \
         DBUS_SESSION_BUS_ADDRESS="unix:path=$pick_run/no-session-bus" \
-        SELENITA_FALLBACK_CHOOSER='echo Monitor: FAKE-2' \
         timeout 5 "$bindir/selenita" --pick-output </dev/null 2>"$work/pick.err"
 }
 printf 'output=FAKE-1\nwritten=%s\n' "$(date +%s%3N)" > "$request"
@@ -187,11 +186,4 @@ answer=$(pick) || fail "--pick-output with a fresh request exited $? ($(cat "$wo
 [ "$answer" = "Monitor: FAKE-1" ] ||
     fail "--pick-output with a fresh request answered '$answer', not 'Monitor: FAKE-1'"
 [ ! -e "$request" ] || fail "--pick-output did not consume the request"
-answer=$(pick) || fail "--pick-output without a request exited $? ($(cat "$work/pick.err"))"
-[ "$answer" = "Monitor: FAKE-2" ] ||
-    fail "--pick-output without a request answered '$answer', not the fallback's"
-printf 'output=FAKE-1\nwritten=1000\n' > "$request"
-answer=$(pick) || fail "--pick-output with a stale request exited $? ($(cat "$work/pick.err"))"
-[ "$answer" = "Monitor: FAKE-2" ] && [ ! -e "$request" ] ||
-    fail "--pick-output with a stale request answered '$answer' or left it"
-echo "smoke: selenita: selenita opened one window with the app id org.celestina.Selenita, the keys 2 and 1 chose the window and screen targets, a second launch exited 0 without a second window, --record started a fake recording in the running instance and --stop ended it, and it exited 0 after --exit-after 30; --pick-output answered a fresh request and fell back otherwise"
+echo "smoke: selenita: selenita opened one window with the app id org.celestina.Selenita, the keys 2 and 1 chose the window and screen targets, a second launch exited 0 without a second window, --record started a fake recording in the running instance and --stop ended it, and it exited 0 after --exit-after 30; --pick-output answered a fresh request"

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use celestina_app::ViewCx;
 use celestina_core::file_uri;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::generated::radius;
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -33,8 +33,10 @@ pub fn hover_view(cx: &ViewCx<'_>) -> View {
     let mut capsule = view::row(Key::named("grafita-drop-capsule"))
         .fill(Role::Card)
         .radius(radius::PILL)
-        .padding_xy(spacing::LG, spacing::SM)
-        .gap(spacing::SM)
+        .padding_xy(cx.theme.spacing.lg, cx.theme.spacing.sm)
+        .gap(cx.theme.spacing.sm)
+        // A plate over the window's content.
+        .frosted()
         .child(view::icon(Key::named("icon"), "files", ICON).tint(Role::Accent))
         .child(view::text(Key::named("text"), copy::DROP_TO_OPEN, style));
     capsule.style.align_items = AlignItems::CENTER;

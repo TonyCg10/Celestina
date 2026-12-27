@@ -4,16 +4,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use calisto_client::{Area, Attribution, Exposure, ListenerItem};
 use celestina_app::{TickCx, UiEvent, View, ViewCx};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key};
 
 use crate::{
     copy,
     source::{self, Env},
-    widgets::{
-        card_height, column_width, hint, id_of, label, line, note_height, page_area, plate,
-        row_key, Line, Scroller, Tone, BLOCK_GAP, LABEL_HEIGHT, TALL_ROW,
-    },
+    widgets::{column_width, id_of, label, line, page_area, plate, row_key, Line, Scroller, Tone},
 };
 
 const PREFIX: &str = "barita-listeners";
@@ -144,24 +141,18 @@ impl Listeners {
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let column = column_width(width);
-        let inner = column - 2.0 * spacing::CARD_INSET;
         let area = env.source.area(Area::Listeners);
         let items = source::listeners(&area);
         let mut content = view::col(Key::named("barita-listeners-content"))
             .width(column)
-            .gap(BLOCK_GAP);
-        let mut total = 0.0;
+            .gap(theme.spacing.sm);
         for (index, (exposure, rows)) in groups(&items).into_iter().enumerate() {
             if rows.is_empty() {
                 continue;
             }
-            let lines: Vec<View> = rows
-                .iter()
-                .map(|group| self.row(group, inner, theme))
-                .collect();
-            total += LABEL_HEIGHT + card_height(rows.len(), TALL_ROW) + 2.0 * BLOCK_GAP;
+            let lines: Vec<View> = rows.iter().map(|group| self.row(group, cx)).collect();
             content = content
                 .child(label(
                     Key::indexed("barita-listeners-label", index as u64),
@@ -176,7 +167,6 @@ impl Listeners {
                 ));
         }
         if items.is_empty() {
-            total += card_height(1, spacing::ROW_HEIGHT) + BLOCK_GAP;
             let none = line(
                 PREFIX,
                 Line {
@@ -187,12 +177,10 @@ impl Listeners {
                     title: copy::listeners::EMPTY.to_owned(),
                     sub: None,
                     trailing: Vec::new(),
-                    trail: 0.0,
                     interactive: false,
                     selected: false,
                 },
-                inner,
-                theme,
+                cx,
             );
             content = content.child(plate(
                 Key::named("barita-listeners-empty"),
@@ -201,24 +189,21 @@ impl Listeners {
                 cx,
             ));
         }
-        let note = if !items.is_empty() && items.iter().all(|i| i.attribution == Attribution::Full)
-        {
-            copy::listeners::HINT_FULL
-        } else {
-            copy::listeners::HINT
-        };
-        total += note_height(note, column, theme);
-        content = content.child(hint(
-            Key::named("barita-listeners-hint"),
-            "info",
-            note,
-            column,
-            theme,
-        ));
-        self.scroll.view(Self::page_key(), content, total, height)
+        let hint_text =
+            if !items.is_empty() && items.iter().all(|i| i.attribution == Attribution::Full) {
+                copy::listeners::HINT_FULL
+            } else {
+                copy::listeners::HINT
+            };
+        content = content.child(
+            crate::widgets::note(Key::named("barita-listeners-hint"), "info", hint_text, cx)
+                .width(column),
+        );
+        self.scroll.view(Self::page_key(), content, height)
     }
 
-    fn row(&self, group: &Group, inner: f32, theme: &celestina_paint::Theme) -> View {
+    fn row(&self, group: &Group, cx: &ViewCx<'_>) -> View {
+        let theme = cx.theme;
         let many = group.ports.len() > 1;
         let open = self.open.contains(&group.id);
         let protos = group.protos.iter().cloned().collect::<Vec<_>>().join(" y ");
@@ -240,7 +225,6 @@ impl Listeners {
             group.ports.first().copied().unwrap_or(0).to_string()
         };
         let mut trailing = Vec::new();
-        let mut trail = 0.0;
         if many {
             trailing.push(
                 view::icon(
@@ -250,10 +234,8 @@ impl Listeners {
                 )
                 .tint(celestina_paint::Role::TextFaint),
             );
-            trail += icon::SM;
         } else if let Some(pid) = group.pid {
             let text = copy::listeners::process(pid);
-            trail += text.chars().count() as f32 * theme.type_scale.caption * 0.58;
             trailing.push(view::text(
                 Key::indexed("barita-listeners-pid", group.id),
                 &text,
@@ -286,12 +268,10 @@ impl Listeners {
                 }),
                 sub: Some(sub),
                 trailing,
-                trail,
                 interactive: many,
                 selected: false,
             },
-            inner,
-            theme,
+            cx,
         )
     }
 }

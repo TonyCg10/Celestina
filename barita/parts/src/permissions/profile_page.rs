@@ -172,6 +172,7 @@ impl Permissions {
     /// Time passes in the dialog's list.
     pub(super) fn tick_iso(&mut self, cx: &mut TickCx<'_>) {
         self.iso.scroll.tick(modals::list_key(), cx);
+        self.iso.scroll.measure(modals::body_key(), cx);
     }
 
     /// The call for folders the last event asked for, for the worker.

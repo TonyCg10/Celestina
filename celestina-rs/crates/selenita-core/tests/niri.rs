@@ -65,6 +65,8 @@ fn the_outputs_read_left_to_right() {
     let outputs = niri::parse_outputs(OUTPUTS).expect("the fixture");
     let names: Vec<_> = outputs.iter().map(|output| output.name.as_str()).collect();
     assert_eq!(names, vec!["HDMI-A-1", "DP-1", "DP-2"]);
+    assert_eq!(outputs[1].make, "LG Electronics");
+    assert_eq!(outputs[1].model, "LG ULTRAGEAR+");
     assert_eq!(
         outputs[1].logical,
         Geometry {

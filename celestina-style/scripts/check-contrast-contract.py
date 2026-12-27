@@ -204,6 +204,65 @@ def surface_stack(
     }
 
 
+def mixed(first: RGBA, second: RGBA, amount: float) -> RGBA:
+    """`first` `amount` of the way to `second`, in whole bytes as the theme mixes."""
+    return tuple(
+        round((a + (b - a) * amount) * 255) / 255 for a, b in zip(first[:3], second[:3])
+    ) + (1.0,)
+
+
+def stepped(start: RGBA, end: RGBA, ok) -> RGBA | None:
+    """The first 2 % step from `start` toward `end` that `ok` accepts."""
+    steps = (mixed(start, end, 0.02 * step) for step in range(51))
+    return next((colour for colour in steps if ok(colour)), None)
+
+
+def swatch_failures(tokens: Tokens) -> list[str]:
+    """The roles `celestina-paint` derives from each accent the person can pick."""
+    failures: list[str] = []
+    white, black = (1.0, 1.0, 1.0, 1.0), (0.0, 0.0, 0.0, 1.0)
+    dark_ink, text = tokens.literal("accentInk"), tokens.literal("text")
+    fallback = composite(tokens.literal("compositorGlassFallback"), white)
+    wash_alpha = tokens.scalar("accentBadgeOpacity")
+    for name in ("Blue", "Violet", "Green", "Amber", "Pink", "White"):
+        accent = tokens.colour(tokens.scalars[f"materialColorsSwatch{name}"])
+        ink = dark_ink
+        if contrast(ink, accent) < 4.5 and contrast(white, accent) > contrast(ink, accent):
+            ink = white
+
+        def require(label: str, foreground: RGBA, background: RGBA, minimum: float) -> None:
+            failure = shortfall(f"swatch/{name.lower()}/{label}", foreground, background, minimum)
+            if failure is not None:
+                failures.append(failure)
+
+        for backdrop_name, backdrop in extremes():
+            card = surface_stack(
+                backdrop,
+                window=tokens.literal("compositorGlassFallback"),
+                card=tokens.literal("card"),
+                control=tokens.literal("controlFill"),
+                floating=tokens.literal("glassTint"),
+            )["card"]
+            wash = composite((*accent[:3], wash_alpha), card)
+            require(f"wash/{backdrop_name}/text", text, wash, 4.5)
+
+        away, toward = (white, black)
+        if relative_luminance(ink) >= relative_luminance(accent):
+            away, toward = black, white
+        end = away if contrast(accent, away) >= 1.15 else toward
+        hover = stepped(accent, end, lambda c: contrast(c, accent) >= 1.15) or end
+        require("hover/rest", hover, accent, 1.15)
+        require("hover/ink", ink, hover, 4.5)
+
+        lit = mixed(accent, tokens.colour(tokens.ref["accentLift"]), tokens.scalar("accentLinkMix"))
+        focus = stepped(lit, white, lambda c: contrast(c, fallback) >= 3.0) or white
+        require("focus", focus, fallback, 3.0)
+
+        knob = next((c for c in (text, white) if contrast(c, accent) >= 3.0), dark_ink)
+        require("knob", knob, accent, 3.0)
+    return failures
+
+
 def check(tokens: Tokens) -> list[str]:
     """Every contrast floor of `tokens`; the failure lines, empty when all hold."""
     failures: list[str] = []
@@ -473,7 +532,7 @@ def check(tokens: Tokens) -> list[str]:
                 composite(surface_hover, painted_card), painted_card, 1.2)
         require(f"ghost row hover/card{on}",
                 composite(content_hover, painted_card), painted_card, 1.2)
-    return failures
+    return failures + swatch_failures(tokens)
 
 
 def main() -> int:

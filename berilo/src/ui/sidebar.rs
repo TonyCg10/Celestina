@@ -5,7 +5,7 @@ use celestina_app::{
     controls::{icon_button, Label},
     Key, ViewCx,
 };
-use celestina_paint::{Role, Weight};
+use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, View};
 
 use super::{
@@ -16,15 +16,15 @@ use super::{
 use crate::copy;
 
 pub const SECTION_GAP: f32 = 8.0;
-/// The profile name's room: what the chip leaves beside four 32 px buttons in the 264 px row.
-const NAME_ROOM: f32 = 78.0;
+/// The profile name's room: what the chip leaves beside four 32 px buttons in the plate's 256 px row.
+const NAME_ROOM: f32 = 70.0;
 
 fn top_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let chip = centred(view::row(k_profile()))
-        .height(32.0)
-        .radius(16.0)
-        .padding_xy(8.0, 0.0)
-        .gap(8.0)
+        .height(32.0) // style: allow fixed geometry
+        .radius(16.0) // style: allow fixed geometry
+        .padding_xy(cx.theme.spacing.sm, 0.0)
+        .gap(cx.theme.spacing.sm)
         .interactive()
         .focusable()
         .child(dot(Key::named("profile-dot"), &profile.colour, 10.0))
@@ -96,8 +96,8 @@ fn tab_list(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         centred(view::row(k_new_tab()))
             .height(ui.tab_row_height())
             .radius(TAB_RADIUS)
-            .padding_xy(10.0, 0.0)
-            .gap(8.0)
+            .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
+            .gap(cx.theme.spacing.sm)
             .interactive()
             .focusable()
             .child(glyph(
@@ -135,8 +135,8 @@ fn empty_space(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         .unwrap_or("");
     let mut col = centred(view::col(Key::named("empty-space")))
         .grow()
-        .gap(6.0)
-        .padding(20.0);
+        .gap(6.0) // style: allow off the spacing ladder
+        .padding(cx.theme.spacing.xl);
     col.style.justify_content = taffy::JustifyContent::CENTER;
     col.child(glyph(
         Key::named("empty-icon"),
@@ -152,7 +152,7 @@ fn empty_space(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     .child(line(
         Key::named("empty-hint"),
         &copy::empty_space_hint(name),
-        ui.inner_width() - 40.0,
+        ui.inner_width(cx.theme) - 40.0,
         cx.theme.type_scale.caption,
         Weight::Regular,
         Role::TextLo,
@@ -171,7 +171,7 @@ pub fn sidebar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     // in from the left, so the top row keeps its full width. A square window
     // keeps the plain padding.
     let mut bottom = spaces::bottom_row(ui, profile, cx);
-    let radius = cx.theme.material.radius_window;
+    let radius = cx.theme.metrics.radius.window;
     if radius > 0.0 {
         let inset = celestina_app_kit::size::corner_inset(radius);
         let corner = taffy::LengthPercentage::length((inset - SIDE_PAD).max(0.0));
@@ -180,7 +180,7 @@ pub fn sidebar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         } else {
             bottom.style.padding.left = corner;
         }
-        col.style.padding.bottom = taffy::LengthPercentage::length(inset.max(SECTION_GAP));
+        col.style.padding.bottom = taffy::LengthPercentage::length(bottom_padding(radius));
     }
     if let Some(pins) = pin_grid(ui, profile, cx) {
         col = col.child(pins);
@@ -188,4 +188,18 @@ pub fn sidebar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     col.child(spaces::header(ui, profile, cx))
         .child(tab_list(ui, profile, cx))
         .child(bottom)
+}
+
+/// The column's padding under the bottom row: clear of the window's corner.
+fn bottom_padding(radius: f32) -> f32 {
+    if radius > 0.0 {
+        celestina_app_kit::size::corner_inset(radius).max(SECTION_GAP)
+    } else {
+        SECTION_GAP
+    }
+}
+
+/// How far the bottom row ends from the window's bottom edge.
+pub(super) fn bottom_lift(ui: &Ui, theme: &Theme) -> f32 {
+    super::window::sidebar_origin(ui, theme) + bottom_padding(theme.metrics.radius.window)
 }

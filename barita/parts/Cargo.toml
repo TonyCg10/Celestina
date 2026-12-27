@@ -22,6 +22,10 @@ test-support = []
 # The window host: the `App` contract, controls, lists, modals, notices, the
 # worker and the shared command line words. No pictures in this window.
 celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false }
+# The suite's shared rows, chips, states, dialogs and page frame.
+celestina-app-pieces = { path = "../../celestina/crates/celestina-app/pieces" }
+# The selection mark of a table row and the page's measures.
+celestina-app-kit = { path = "../../celestina/crates/celestina-app-kit" }
 # The painter's theme and semantic roles the views are described with.
 celestina-paint = { path = "../../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders.
@@ -34,7 +38,7 @@ celestina-core = { path = "../../celestina-rs/crates/celestina-core", features =
 calisto-client = { path = "../../celestina-rs/crates/calisto-client" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 
 [dev-dependencies]
 # The tests' shared measure and lookups (`controls::testing`); on for tests

@@ -14,7 +14,7 @@ use super::{
     safety::{k_dl_action, k_dl_clear, k_dl_folder, k_panel, Panel},
     sheets::anchor,
     sidebar::SECTION_GAP,
-    text_style, Ui, BOTTOM_ROW, POPOVER_PAD,
+    text_style, Ui, BOTTOM_ROW,
 };
 use crate::{
     copy,
@@ -35,7 +35,7 @@ const RING_WIDTH: f32 = 2.0;
 
 fn panel(width: f32, cx: &ViewCx<'_>) -> View {
     floating_card(view::col(k_panel()), cx)
-        .padding(POPOVER_PAD)
+        .padding(cx.theme.metrics.plate_padding)
         .width(width)
         .fades_in()
 }
@@ -93,13 +93,13 @@ fn download_row(row: &Row, cx: &ViewCx<'_>) -> View {
         let filled = fraction(row).unwrap_or(0.0) * DL_BAR_WIDTH;
         text = text.child(
             view::row(Key::named("dl-bar"))
-                .size(DL_BAR_WIDTH, 4.0)
-                .radius(2.0)
+                .size(DL_BAR_WIDTH, 4.0) // style: allow fixed geometry
+                .radius(2.0) // style: allow fixed geometry
                 .fill(Role::ControlFill)
                 .child(
                     view::row(Key::named("dl-bar-fill"))
-                        .size(filled, 4.0)
-                        .radius(2.0)
+                        .size(filled, 4.0) // style: allow fixed geometry
+                        .radius(2.0) // style: allow fixed geometry
                         .fill(Role::Accent),
                 ),
         );
@@ -112,7 +112,7 @@ fn download_row(row: &Row, cx: &ViewCx<'_>) -> View {
         )
         .max_width(DL_TEXT),
     );
-    let mut end = centred(view::row(Key::named("dl-end"))).gap(2.0);
+    let mut end = centred(view::row(Key::named("dl-end"))).gap(2.0); // style: allow off the spacing ladder
     for action in row.actions() {
         let (icon, label) = action_icon(action);
         end = end.child(icon_button(
@@ -125,8 +125,8 @@ fn download_row(row: &Row, cx: &ViewCx<'_>) -> View {
     }
     centred(view::row(Key::indexed("dl-row", u64::from(row.id.0))))
         .height(DL_ROW)
-        .padding_xy(10.0, 0.0)
-        .gap(10.0)
+        .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
+        .gap(10.0) // style: allow off the spacing ladder
         .child(glyph(
             Key::named("dl-icon"),
             file_icon(row),
@@ -138,16 +138,16 @@ fn download_row(row: &Row, cx: &ViewCx<'_>) -> View {
 }
 
 /// The downloads panel, newest first, hanging above the bottom row.
-pub fn downloads(rows: &[Row], x: f32, cx: &ViewCx<'_>) -> View {
+pub fn downloads(rows: &[Row], x: f32, lift: f32, cx: &ViewCx<'_>) -> View {
     let shown: Vec<&Row> = rows.iter().rev().take(DL_MAX_ROWS).collect();
     let body = shown.len().max(1) as f32 * DL_ROW;
-    let height = 2.0 * POPOVER_PAD + DL_HEADER + body;
-    let y = (cx.size.1 - BOTTOM_ROW - 2.0 * SECTION_GAP - height).max(8.0);
+    let height = 2.0 * cx.theme.metrics.plate_padding + DL_HEADER + body;
+    let y = (cx.size.1 - lift - BOTTOM_ROW - SECTION_GAP - height).max(8.0);
     let mut card = panel(DOWNLOADS_WIDTH, cx).absolute(x, y).child(
         centred(view::row(Key::named("dl-head")))
             .height(DL_HEADER)
-            .padding_xy(10.0, 0.0)
-            .gap(6.0)
+            .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
+            .gap(6.0) // style: allow off the spacing ladder
             .child(glyph(
                 Key::named("dl-head-icon"),
                 "arrow-down",
@@ -186,7 +186,7 @@ pub fn downloads(rows: &[Row], x: f32, cx: &ViewCx<'_>) -> View {
         return card.child(
             centred(view::row(Key::named("dl-empty")))
                 .height(DL_ROW)
-                .padding_xy(10.0, 0.0)
+                .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
                 .child(view::text(
                     Key::named("dl-empty-text"),
                     copy::DL_EMPTY,
@@ -269,7 +269,12 @@ pub fn downloads_button(ui: &Ui, beside: bool, cx: &ViewCx<'_>) -> View {
 /// The open panel's view.
 pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     Some(match ui.panel()? {
-        Panel::Downloads => downloads(&ui.safety.rows, anchor(ui).0, cx),
-        Panel::Vault => super::vault::panel(ui.safety.vault.as_ref()?, anchor(ui), cx),
+        Panel::Downloads => downloads(
+            &ui.safety.rows,
+            anchor(ui, cx.theme).0,
+            super::sidebar::bottom_lift(ui, cx.theme),
+            cx,
+        ),
+        Panel::Vault => super::vault::panel(ui.safety.vault.as_ref()?, anchor(ui, cx.theme), cx),
     })
 }

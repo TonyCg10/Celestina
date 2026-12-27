@@ -11,12 +11,16 @@ use celestina_app::{
     controls::{icon_labels, ImageHandle, Label, ThumbState},
     pictures::Loader,
 };
+use celestina_app_pieces::{cancel_key, confirm_key};
 use celestina_paint::PixmapId;
-use celestina_ui::{Key, KeyMods, ListKey, UiEvent};
+use celestina_ui::{Key, KeyMods, ListKey, PointerButton, PointerEvent, PointerPhase, UiEvent};
 use selenita_core::{Entry, EntryKind};
 use selenita_engine::capture::{Action, Report};
 
-use super::{copy_key, list_key, open_key, show_key, trash_key, Pictures, KEY_TRASH};
+use super::{
+    copy_key, list_key, menu_key, open_key, show_key, trash_key, Pictures, DIALOG, KEY_MENU,
+    KEY_TRASH,
+};
 use crate::{
     app::{Effect, Message, Selenita},
     capture::KEY_CAPTURE,
@@ -179,16 +183,84 @@ fn trash_moves_only_the_focused_row() {
     // The cursor on the second row: it alone goes.
     key(&mut app, ListKey::Down);
     key(&mut app, ListKey::Down);
-    let effects = app.react_key(KEY_TRASH, Some(list_key()));
-    assert_eq!(acted(&effects), [(Action::Delete, rows[1].id())]);
+    assert!(acted(&app.react_key(KEY_TRASH, Some(list_key()))).is_empty());
+    assert_eq!(app.history().asking(), Some("b.png"));
+    assert_eq!(confirm(&mut app), [(Action::Delete, rows[1].id())]);
 
     // A row's own button focused: that row goes, whatever the cursor says.
-    let effects = app.react_key(KEY_TRASH, Some(copy_key(&rows[2].id())));
-    assert_eq!(acted(&effects), [(Action::Delete, rows[2].id())]);
+    app.react_key(KEY_TRASH, Some(copy_key(&rows[2].id())));
+    assert_eq!(confirm(&mut app), [(Action::Delete, rows[2].id())]);
 
     // The trash button of a row asks for that row alone.
-    let effects = click(&mut app, trash_key(&rows[0].id()));
-    assert_eq!(acted(&effects), [(Action::Delete, rows[0].id())]);
+    assert!(acted(&click(&mut app, trash_key(&rows[0].id()))).is_empty());
+    assert_eq!(confirm(&mut app), [(Action::Delete, rows[0].id())]);
+}
+
+/// Presses the dialog's dangerous button and answers what it asked for.
+fn confirm(app: &mut Selenita) -> Vec<(Action, String)> {
+    acted(&click(app, confirm_key(DIALOG)))
+}
+
+#[test]
+fn deleting_a_capture_asks_first() {
+    let mut app = app();
+    let shot = picture("a.png", 100);
+    show(&mut app, vec![shot.clone()]);
+    let modal = |app: &Selenita| app.history().asking().map(str::to_owned);
+    assert_eq!(modal(&app), None);
+
+    // Cancel and Escape keep the file.
+    click(&mut app, trash_key(&shot.id()));
+    assert!(acted(&click(&mut app, cancel_key(DIALOG))).is_empty());
+    assert_eq!(modal(&app), None);
+    click(&mut app, trash_key(&shot.id()));
+    assert!(!app.react_dismissed().is_empty());
+    assert!(confirm(&mut app).is_empty());
+
+    // An entry that went meanwhile takes its question with it.
+    click(&mut app, trash_key(&shot.id()));
+    show(&mut app, Vec::new());
+    assert_eq!(modal(&app), None);
+}
+
+#[test]
+fn a_rows_menu_holds_its_own_actions() {
+    let mut app = app();
+    let (shot, video) = (picture("a.png", 200), film("b.mp4", 100));
+    show(&mut app, vec![shot.clone(), video.clone()]);
+    let labels = |app: &Selenita| {
+        app.history()
+            .menu_items()
+            .into_iter()
+            .map(|item| item.label)
+            .collect::<Vec<_>>()
+    };
+
+    let effects = app.react_key(KEY_MENU, Some(open_key(&video.id())));
+    assert!(effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::Menu(_))));
+    assert_eq!(
+        labels(&app),
+        [copy::OPEN_IN_FLUORITA, copy::SHOW_IN_SIDERITA, copy::TRASH]
+    );
+    assert_eq!(
+        acted(&app.react_menu(1)),
+        [(Action::ShowInSiderita, video.id())]
+    );
+
+    let press = PointerEvent {
+        phase: PointerPhase::Press,
+        pos: (0.0, 0.0),
+        button: Some(PointerButton::Right),
+        mods: KeyMods::default(),
+        clicks: 1,
+    };
+    app.react_event(&UiEvent::Pointer(menu_key(&shot.id()), press));
+    assert_eq!(app.history().cursor(), Some(0));
+    assert_eq!(labels(&app).len(), 4);
+    assert!(acted(&app.react_menu(3)).is_empty());
+    assert_eq!(app.history().asking(), Some("a.png"));
 }
 
 #[test]

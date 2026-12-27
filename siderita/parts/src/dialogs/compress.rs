@@ -13,8 +13,8 @@ use celestina_paint::Role;
 use celestina_ui::View;
 
 use super::{
-    buttons, cancel_button, cancel_key, column, confirm_button, confirm_key, heading, paragraph,
-    Answer, Confirmed, FIELD_NAME,
+    cancel_button, cancel_key, confirm_button, confirm_key, framed, paragraph, Answer, Confirmed,
+    FIELD_NAME,
 };
 use crate::copy;
 
@@ -182,14 +182,10 @@ impl CompressDialog {
             ArchiveFormat::Zip => 0,
             ArchiveFormat::TarGz => 1,
         };
-        column(
+        framed(
             "sid-compress",
+            &copy::compress_title(self.count()),
             vec![
-                heading(
-                    cx,
-                    "sid-compress-title",
-                    &copy::compress_title(self.count()),
-                ),
                 text_field(
                     field_key(),
                     FIELD_NAME,
@@ -205,19 +201,17 @@ impl CompressDialog {
                     cx,
                 ),
                 paragraph(cx, "sid-compress-help", self.help(), Role::TextLo),
-                buttons(
-                    "sid-compress-buttons",
-                    vec![
-                        cancel_button(cx, copy::DIALOG_CANCEL),
-                        confirm_button(
-                            cx,
-                            copy::COMPRESS_VERB,
-                            ButtonKind::Main,
-                            !self.name.is_empty(),
-                        ),
-                    ],
+            ],
+            vec![
+                cancel_button(cx, copy::DIALOG_CANCEL),
+                confirm_button(
+                    cx,
+                    copy::COMPRESS_VERB,
+                    ButtonKind::Main,
+                    !self.name.is_empty(),
                 ),
             ],
+            cx,
         )
     }
 }

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use celestina_paint::Theme;
 use celestina_tokens::control;
 use celestina_ui::{view, Key, View, SWAP, SWAP_BLUR, SWAP_IN, SWAP_OUT, SWAP_SHARPEN};
-use taffy::{Dimension, LengthPercentageAuto};
+use taffy::{Dimension, Display, LengthPercentageAuto};
 
 /// Width of [`DialogSize::Wide`], logical px. "token candidate".
 pub const WIDE_WIDTH: f32 = 440.0;
@@ -186,6 +186,27 @@ impl Exit {
             }
         })
     }
+}
+
+/// The node a dialog opens on: `asked` when `view` shows it as focusable,
+/// else the first focusable node in the order Tab walks (depth first, parents
+/// before children), outside every subtree whose display is none.
+pub fn opening_focus(view: &View, asked: Option<Key>) -> Option<Key> {
+    asked
+        .and_then(|key| first_focusable(view, Some(key)))
+        .or_else(|| first_focusable(view, None))
+}
+
+fn first_focusable(view: &View, only: Option<Key>) -> Option<Key> {
+    if view.style.display == Display::None {
+        return None;
+    }
+    if view.focusable && only.is_none_or(|key| key == view.key) {
+        return Some(view.key);
+    }
+    view.children
+        .iter()
+        .find_map(|child| first_focusable(child, only))
 }
 
 #[cfg(test)]

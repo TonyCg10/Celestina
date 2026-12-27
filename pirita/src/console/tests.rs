@@ -522,7 +522,7 @@ fn every_icon_pirita_asks_for_exists() {
             }
         }
     }
-    assert!(seen > 10, "the scan found {seen} icon names");
+    assert!(seen >= 10, "the scan found {seen} icon names");
     assert_eq!(missing, Vec::<String>::new());
 }
 

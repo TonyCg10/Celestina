@@ -315,7 +315,10 @@ in [the handover note](docs/handover.md).
   fade to black after 30 s without input over each output's own wallpaper,
   dimmed and blurred, with the clock and the date; with `duties.wallpaper` off, such as
   while Noctalia owns the wallpaper, the backdrop is black and the clock and
-  the date still show. Install the PAM service and read the recovery
+  the date still show. Its text size, weight, accent, density and roundness are
+  the ones set in Cuprita, handed over when the lock starts (the accent shows
+  on the field's outline and the Caps Lock line, and only when it is not the
+  default one). Install the PAM service and read the recovery
   path first: [Installing the lock's PAM service](#installing-the-locks-pam-service).
   Decisions: [ADR 0022](docs/decisions/0022-session-lock.md); evidence:
   [CEL-2-H-a](docs/evidence/2026-10-22-cel-2-h-a.md).

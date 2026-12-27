@@ -5,7 +5,8 @@ use celestina_paint::Theme;
 use celestina_ui::View;
 
 pub use celestina_app_kit::fit::{
-    check_fit, inside_rounded, starts_at_title, FitFault, FIT_RADII, FIT_SIZES,
+    check_fit, check_fit_at, inside_rounded, starts_at_title, FitFault, FIT_RADII, FIT_SCALES,
+    FIT_SIZES,
 };
 
 /// The modal layer over a window of `size`, as the host builds it: `content`
@@ -25,6 +26,6 @@ mod tests {
         let build = |theme: &Theme, size| {
             dialog(view::col(Key::named("body")).size(900.0, 40.0), size, theme)
         };
-        assert_eq!(check_fit(&build, FIT_SIZES[0], 32.0), vec![]);
+        assert_eq!(check_fit_at(&build, FIT_SIZES[0], 32.0), vec![]);
     }
 }

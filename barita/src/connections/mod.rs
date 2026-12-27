@@ -5,6 +5,7 @@
 mod detail;
 mod list;
 pub(crate) mod network;
+pub(crate) use detail::search_key as detail_search_key;
 pub use network::see_blocks_key;
 pub mod states;
 
@@ -25,7 +26,6 @@ use celestina_app::{
     nav::{self, NavMode},
     wheel_key, AppCx, Notice, NoticeAction, NoticeKind, TickCx, UiEvent, View, ViewCx,
 };
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key};
 
 use crate::{
@@ -39,7 +39,7 @@ use crate::{
     clock::parse_iso,
     copy,
     source::{self, Acted, Env},
-    widgets::{blank, column_width, hint, note_height, page_area, Scroller},
+    widgets::{blank, column_width, note, page_area, Measured, Scroller},
 };
 
 /// `UiEvent::NoticeAction` id of «Deshacer» on this page's notices.
@@ -132,6 +132,11 @@ enum Pane {
     Detail,
 }
 
+/// The key of the line that says Calisto is still learning.
+fn learning_key() -> Key {
+    Key::named("barita-conn-learning")
+}
+
 /// The page's state: its search, the selection and the call it waits for.
 #[derive(Debug, Default)]
 pub struct Connections {
@@ -140,6 +145,8 @@ pub struct Connections {
     pane: Pane,
     list_scroll: Scroller,
     detail_scroll: Scroller,
+    /// The learning line's height, which the panes under it give up.
+    learn_height: Measured,
     inflight: Option<Inflight>,
     undo_id: Option<String>,
     next_tag: u64,
@@ -248,6 +255,7 @@ impl Connections {
     /// The page is left: no destinations are followed.
     pub fn leave(&mut self, env: &Env) {
         self.dialog = None;
+        self.query.clear();
         self.follow(env, None);
     }
 
@@ -507,7 +515,12 @@ impl Connections {
             }
             _ => None,
         };
+        let before = self.selected.clone();
         let handled = self.handle(ev, env, search.as_deref());
+        // Another application starts with an empty search.
+        if self.selected != before {
+            cx.set_field_text(detail::SEARCH, "");
+        }
         if let Some(job) = handled.job {
             let started = env.workers.spawn(move || job.run(), Message::Acted);
             if !matches!(started, Ok(true)) {
@@ -600,6 +613,7 @@ impl Connections {
     pub fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.list_scroll.tick(list::list_key(), cx);
         self.detail_scroll.tick(detail::detail_key(), cx);
+        self.learn_height.take(learning_key(), cx);
     }
 
     /// The line over the page while Calisto still learns what is usual: the latest end, as a day.
@@ -615,7 +629,7 @@ impl Connections {
     /// The page's content, in the room beside the side list.
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
-        let (width, height) = page_area(cx.size);
+        let (width, height) = page_area(cx);
         let items = list::items(env);
         let current = self.current(&items);
         self.follow(env, current.map(|item| item.key.as_str()));
@@ -627,18 +641,19 @@ impl Connections {
                 copy::connections::EMPTY_TEXT,
                 Vec::new(),
                 (width, height),
-                theme,
+                cx,
             );
         };
         let learn = Self::learning_line(env, &items);
-        let learn_height = learn
-            .as_deref()
-            .map_or(0.0, |text| note_height(text, width, theme) + spacing::SM);
+        // Until a layout measures the line, room for it wrapped.
+        let learn_height = learn.as_ref().map_or(0.0, |_| {
+            self.learn_height.or(theme.metrics.large_row) + theme.spacing.sm
+        });
         let height = (height - learn_height).max(0.0);
         let rail = nav::mode(cx.size.0) == NavMode::Rail;
         let body = view::row(Key::named("barita-conn-body"))
             .size(width, height)
-            .gap(spacing::SM);
+            .gap(cx.theme.spacing.sm);
         let body = if rail {
             match self.pane {
                 Pane::Detail => body.child(self.detail_pane(env, current, width, height, true, cx)),
@@ -653,21 +668,15 @@ impl Connections {
             }
         } else {
             let list_width = list::WIDTH.min(width / 2.0);
-            let detail_width = column_width(width - list_width - spacing::SM);
+            let detail_width = column_width(width - list_width - cx.theme.spacing.sm);
             body.child(self.list_pane(&items, Some(current), list_width, height, false, cx))
                 .child(self.detail_pane(env, current, detail_width, height, false, cx))
         };
         let mut page = view::col(Key::named("barita-conn-page"))
             .size(width, height + learn_height)
-            .gap(spacing::SM);
+            .gap(cx.theme.spacing.sm);
         if let Some(text) = learn {
-            page = page.child(hint(
-                Key::named("barita-conn-learning"),
-                "hourglass",
-                &text,
-                width,
-                theme,
-            ));
+            page = page.child(note(learning_key(), "hourglass", &text, cx).width(width));
         }
         page.child(body)
     }
@@ -681,7 +690,7 @@ impl Connections {
         push: bool,
         cx: &ViewCx<'_>,
     ) -> View {
-        let (rows, total) = list::view_rows(
+        let rows = list::view_rows(
             items,
             selected.map(|item| item.key.as_str()),
             push,
@@ -690,14 +699,11 @@ impl Connections {
         );
         let content = view::col(Key::named("barita-conn-list-content"))
             .width(width)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .children(rows);
         view::col(Key::named("barita-conn-left"))
             .width(width)
-            .child(
-                self.list_scroll
-                    .view(list::list_key(), content, total, height),
-            )
+            .child(self.list_scroll.view(list::list_key(), content, height))
     }
 
     fn detail_pane(
@@ -709,7 +715,6 @@ impl Connections {
         narrow: bool,
         cx: &ViewCx<'_>,
     ) -> View {
-        let theme = cx.theme;
         let net = network::Net {
             stopped: blocks::stopped(env),
             busy: blocks::pending(env).is_some(),
@@ -727,30 +732,29 @@ impl Connections {
         let destinations = destinations_of(env, &item.key);
         let back = narrow.then(|| detail::back_button(cx));
         let head = detail::head(item, back, width, cx);
-        let (views, mut total) = detail::body(item, &destinations, &self.query, &facts, width, cx);
+        let views = detail::body(item, &destinations, &self.query, &facts, width, cx);
         let mut content = view::col(Key::named("barita-conn-detail-content"))
             .width(width)
-            .gap(spacing::SM);
+            .gap(cx.theme.spacing.sm);
         if env.source.link() == Link::ReadOnly {
-            content = content.child(hint(
-                Key::named("barita-conn-read-only"),
-                "info",
-                copy::connections::READ_ONLY_LINE,
-                width,
-                theme,
-            ));
-            total += note_height(copy::connections::READ_ONLY_LINE, width, theme) + spacing::SM;
+            content = content.child(
+                note(
+                    Key::named("barita-conn-read-only"),
+                    "info",
+                    copy::connections::READ_ONLY_LINE,
+                    cx,
+                )
+                .width(width),
+            );
         }
-        let viewport = (height - detail::HEAD - spacing::SM).max(0.0);
+        let viewport = (height - detail::HEAD - cx.theme.spacing.sm).max(0.0);
         view::col(Key::named("barita-conn-detail-pane"))
             .width(width)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(head)
-            .child(self.detail_scroll.view(
-                detail::detail_key(),
-                content.children(views),
-                total,
-                viewport,
-            ))
+            .child(
+                self.detail_scroll
+                    .view(detail::detail_key(), content.children(views), viewport),
+            )
     }
 }

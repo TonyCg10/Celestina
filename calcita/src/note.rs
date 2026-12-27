@@ -3,19 +3,16 @@
 
 use calcita_core::annot::Kind;
 use celestina_app::controls::{text_editor, EDITOR_LINE_HEIGHT};
-use celestina_paint::Role;
-use celestina_tokens::generated::{radius, spacing};
-use celestina_ui::{view, View};
+use celestina_paint::{Role, TextStyle, Weight, LINE_HEIGHT};
+use celestina_tokens::generated::material::layout;
+use celestina_ui::{view, Key, View, GUTTER_PAD};
+use taffy::LengthPercentageAuto;
 
 use crate::{
-    copy,
+    canvas, copy,
     doc::DocState,
     edit::{self, card_editor_key, card_key},
 };
-
-/// A glyph's average advance, in ems: the view has no text measure, so lines
-/// are counted from it.
-const GLYPH_EM: f32 = 0.55;
 
 /// The width the card's editor wraps at: the box's displayed width, px.
 pub fn wrap_width(doc: &DocState) -> Option<f32> {
@@ -26,34 +23,33 @@ pub fn wrap_width(doc: &DocState) -> Option<f32> {
     Some(w)
 }
 
-/// The lines `text` takes in `width` px at `font` px: words break at spaces,
-/// a word wider than the line breaks where it must.
-pub fn lines(text: &str, width: f32, font: f32) -> usize {
-    let per_line = ((width / (GLYPH_EM * font.max(1.0))).floor() as usize).max(1);
-    text.split('\n')
-        .map(|paragraph| {
-            let (mut rows, mut used) = (1, 0);
-            for (index, word) in paragraph.split(' ').enumerate() {
-                let len = word.chars().count();
-                let gap = usize::from(index > 0);
-                if used + gap + len <= per_line {
-                    used += gap + len;
-                    continue;
-                }
-                if used > 0 {
-                    rows += 1;
-                }
-                rows += len.saturating_sub(1) / per_line;
-                used = if len == 0 {
-                    0
-                } else {
-                    (len - 1) % per_line + 1
-                };
-            }
-            rows
-        })
-        .sum::<usize>()
-        .max(1)
+/// An invisible copy of the draft that gives the card its height: font and
+/// wrap width scaled by the editor's line height over a text's, so it wraps
+/// where the editor does and each of its lines is as tall as the editor's.
+fn sizer(draft: &str, font: f32, width: f32) -> View {
+    let scale = EDITOR_LINE_HEIGHT / LINE_HEIGHT;
+    // The gutter the editor keeps left and its inset right; a digit of the
+    // line number is under an em.
+    // style: allow the editor's own fixed inset, mirrored
+    let text = (width - GUTTER_PAD - layout::INSET - font).max(font);
+    view::text(
+        sizer_key(),
+        // One line more, to type into.
+        &format!("{draft}\nx"),
+        TextStyle {
+            size: font * scale,
+            weight: Weight::Regular,
+            tabular: false,
+            role: Role::TextHi,
+        },
+    )
+    .wrap()
+    .max_width(text * scale)
+    .opacity(0.0)
+}
+
+pub fn sizer_key() -> Key {
+    Key::named("calcita-edit-card-sizer")
 }
 
 /// The card over the text box being edited: the editor, as wide as the box
@@ -67,22 +63,21 @@ pub fn card_view(doc: &DocState) -> Option<View> {
     let rect = edit::view_rect(doc, &annotation)?;
     let (x, y, w, _) = doc.to_view_rect(card.page, &rect)?;
     let font = size_pt as f32 * doc.scale();
-    let rows = lines(&card.draft, w, font) as f32 + 1.0;
-    let height = font * EDITOR_LINE_HEIGHT * rows + 2.0 * spacing::SM;
+    let metrics = doc.metrics.get();
+    let (xs, sm) = (metrics.spacing.xs, metrics.spacing.sm);
+    let mut editor = text_editor(card_editor_key(), edit::CARD_EDITOR, font, true).absolute(xs, xs);
+    editor.style.inset.right = LengthPercentageAuto::length(xs);
+    editor.style.inset.bottom = LengthPercentageAuto::length(xs);
     Some(
-        view::col(card_key())
-            .fill(Role::Card)
+        canvas::opaque(view::col(card_key()))
             .stroke(Role::Accent)
-            .radius(radius::SM)
-            .padding(spacing::XS)
-            .absolute(x - spacing::XS, y - spacing::XS)
-            .size(w + 2.0 * spacing::XS, height)
+            .radius(metrics.radius.sm)
+            .padding_xy(xs, sm)
+            .absolute(x - xs, y - xs)
+            .width(w + 2.0 * xs)
+            .clip()
             .label(copy::TEXT_BOX)
-            .child(text_editor(
-                card_editor_key(),
-                edit::CARD_EDITOR,
-                font,
-                true,
-            )),
+            .child(sizer(&card.draft, font, w))
+            .child(editor),
     )
 }

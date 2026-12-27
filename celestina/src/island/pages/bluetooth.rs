@@ -47,6 +47,8 @@ const TRANSFER_GLYPH: f32 = 18.0;
 const TRANSFER_ROOM: f32 = TRANSFER_TILE + 2.0 * 10.0 + 8.0;
 /// The wrap width of the transfer row's name: the page less the tile, the
 /// button and the gaps.
+/// Between the transfer's name and its progress.
+const TRANSFER_LINE_GAP: f32 = 2.0;
 const TRANSFER_NAME_W: f32 = PAGE_SIZE.0 - 64.0 - TRANSFER_TILE - 90.0 - 24.0;
 /// The most characters of a file's name the row shows; the capsule's and
 /// the step's own name carry the whole.
@@ -241,7 +243,7 @@ fn transfer_row(theme: &Theme, controls: &ViewCx<'_>, transfer: &TransferState) 
             .tint(Role::AccentLink),
     );
     let text = view::col(Key::named("bt-transfer-text"))
-        .gap(2.0)
+        .gap(TRANSFER_LINE_GAP)
         .child(
             view::text(
                 Key::named("bt-transfer-name"),
@@ -268,7 +270,7 @@ fn transfer_row(theme: &Theme, controls: &ViewCx<'_>, transfer: &TransferState) 
         controls,
     );
     centred(view::row(Key::named("bt-transfer")))
-        .padding_xy(theme.spacing.xs, 4.0)
+        .padding_xy(theme.spacing.xs, theme.spacing.xs)
         .gap(theme.spacing.md)
         .child(tile)
         .child(text)

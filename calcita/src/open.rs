@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use celestina_app::{FileFilter, ViewCx};
 use celestina_core::file_uri;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::generated::radius;
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
-use crate::copy;
+use crate::{canvas, copy};
 
 /// The tag of the chooser the open verbs ask for.
 pub const OPEN_TAG: u32 = 1;
@@ -109,12 +109,12 @@ pub fn hover_view(cx: &ViewCx<'_>) -> View {
         role: Role::TextHi,
     };
     let mut capsule = view::row(Key::named("calcita-drop-capsule"))
-        .fill(Role::Card)
         .radius(radius::PILL)
-        .padding_xy(spacing::LG, spacing::SM)
-        .gap(spacing::SM)
+        .padding_xy(cx.theme.spacing.lg, cx.theme.spacing.sm)
+        .gap(cx.theme.spacing.sm)
         .child(view::icon(Key::named("icon"), "files", ICON).tint(Role::Accent))
         .child(view::text(Key::named("text"), copy::DROP_TO_OPEN, style));
+    capsule = canvas::opaque(capsule);
     capsule.style.align_items = AlignItems::CENTER;
     let mut wash = view::col(hover_key())
         .size(cx.size.0, cx.size.1)

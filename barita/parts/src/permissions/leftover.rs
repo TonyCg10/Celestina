@@ -6,12 +6,12 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 
 use crate::{
     copy,
-    widgets::{label, plate, style, LABEL_HEIGHT, TALL_ROW},
+    widgets::{label, plate, style},
 };
 
 use super::{
@@ -78,11 +78,10 @@ pub fn body(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> (Vec<View>, f32) {
+) -> Vec<View> {
     let theme = cx.theme;
-    let inner = width - 2.0 * spacing::CARD_INSET;
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let mut out = Vec::new();
-    let mut total = 0.0;
     if let Some(item) = item.filter(|item| item.has_override) {
         let lead = view::icon(
             Key::named("barita-perm-leftover-file-icon"),
@@ -100,16 +99,14 @@ pub fn body(
                 sub: copy::permissions::LEFT_FILE_NOTE,
                 note: None,
                 trailing: Vec::new(),
-                trail: 0.0,
             },
             inner,
-            theme,
+            cx,
         )];
         let mut code = view::col(Key::named("barita-perm-leftover-raw"))
             .radius(theme.radius_md)
             .fill(Role::ControlFill)
-            .padding(spacing::SM);
-        let mut lines = 0;
+            .padding(cx.theme.spacing.sm);
         for (at, line) in item
             .raw
             .as_deref()
@@ -118,17 +115,19 @@ pub fn body(
             .filter(|line| !line.trim().is_empty())
             .enumerate()
         {
-            lines += 1;
-            code = code.child(view::text(
-                Key::indexed("barita-perm-leftover-line", at as u64),
-                &celestina_app::table::cut_to_width(line, theme.type_scale.caption, inner),
-                style(
-                    theme.type_scale.caption,
-                    Weight::Regular,
-                    true,
-                    Role::TextLo,
-                ),
-            ));
+            code = code.child(
+                view::text(
+                    Key::indexed("barita-perm-leftover-line", at as u64),
+                    line,
+                    style(
+                        theme.type_scale.caption,
+                        Weight::Regular,
+                        true,
+                        Role::TextLo,
+                    ),
+                )
+                .elide(),
+            );
         }
         out.push(label(
             Key::named("barita-perm-leftover-label"),
@@ -142,12 +141,6 @@ pub fn body(
             width,
             cx,
         ));
-        total += LABEL_HEIGHT
-            + TALL_ROW
-            + lines as f32 * theme.type_scale.caption * 1.45
-            + 2.0 * spacing::SM
-            + 2.0 * spacing::CARD_INSET
-            + 2.0 * spacing::SM;
     }
     let rows = portal_rows(portal);
     if !rows.is_empty() {
@@ -170,17 +163,12 @@ pub fn body(
                             copy::permissions::DENIED
                         },
                         trailing: Vec::new(),
-                        trail: 0.0,
                     },
                     inner,
-                    theme,
+                    cx,
                 )
             })
             .collect();
-        total += LABEL_HEIGHT
-            + rows.len() as f32 * TALL_ROW
-            + 2.0 * spacing::CARD_INSET
-            + 2.0 * spacing::SM;
         out.push(label(
             Key::named("barita-perm-leftover-portal-label"),
             copy::permissions::LEFT_PORTAL,
@@ -211,17 +199,15 @@ pub fn body(
             sub: copy::permissions::LEFT_REMOVE_NOTE,
             note: None,
             trailing: vec![remove],
-            trail: 110.0,
         },
         inner,
-        theme,
+        cx,
     );
-    total += TALL_ROW + 2.0 * spacing::CARD_INSET + spacing::SM;
     out.push(plate(
         Key::named("barita-perm-leftover-ask"),
         vec![ask],
         width,
         cx,
     ));
-    (out, total)
+    out
 }

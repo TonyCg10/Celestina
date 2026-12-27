@@ -114,6 +114,11 @@ pub const NO_OPEN_APPS: &str = "No hay otras aplicaciones abiertas";
 pub fn remove_profile(app: &str) -> String {
     format!("Quitar el perfil de {app}")
 }
+pub fn remove_profile_title(app: &str) -> String {
+    format!("¿Quitar el perfil de {app}?")
+}
+pub const REMOVE_PROFILE_BODY: &str = "Sus ajustes se borran y no se pueden recuperar.";
+pub const REMOVE: &str = "Quitar";
 
 /// A profile row that follows the base, and one that is its own.
 pub const AS_IN_ALL: &str = "Como en todas";
@@ -423,6 +428,7 @@ pub const RECHECK: &str = "Volver a comprobar";
 pub const COLOUR_TITLE: &str = "Otro color";
 pub const COLOUR_HUE: &str = "Tono";
 pub const COLOUR_HEX_PLACEHOLDER: &str = "#rrggbb";
+// style: allow help text with an example colour
 pub const COLOUR_HEX_BAD: &str = "Escribe un color como #3e91ff";
 
 /// Board 8C: adding a device to the Bolt receiver.

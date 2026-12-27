@@ -6,7 +6,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, control, spacing};
+use celestina_tokens::generated::border;
 use celestina_ui::{view, FieldId, Key, Mark, MarkKind, TextEditor, View};
 use grafita_core::Query;
 use taffy::{AlignItems, LengthPercentageAuto, Position};
@@ -17,14 +17,11 @@ pub const PATTERN: FieldId = FieldId(0x6201);
 pub const REPLACEMENT: FieldId = FieldId(0x6202);
 pub const LINE: FieldId = FieldId(0x6203);
 
-/// The find card's width and the go-to-line card's, and the gap above them
-/// under the top bar. Token candidates.
+/// The find card's width and the go-to-line card's, and their inner padding.
+/// Token candidates.
 const FIND_WIDTH: f32 = 360.0;
 const LINE_WIDTH: f32 = 236.0;
-const TOP: f32 = 8.0;
 const PADDING: f32 = 6.0;
-/// The tally's distance from the field's end. Token candidate.
-const TALLY_INSET: f32 = 8.0;
 /// Past this many matches the rest go unmarked.
 const MARK_CAP: usize = 5000;
 
@@ -199,17 +196,17 @@ fn floating(key: Key, rows: Vec<View>, width: f32, room: f32, cx: &ViewCx<'_>) -
         .children(rows)
         .fades_in()
         .padding(PADDING)
-        .gap(spacing::XS)
+        .gap(cx.theme.spacing.xs)
         .width(width.min(room));
     card.style.position = Position::Absolute;
-    card.style.inset.top = LengthPercentageAuto::length(TOP);
-    card.style.inset.right = LengthPercentageAuto::length(spacing::MD);
+    card.style.inset.top = LengthPercentageAuto::length(cx.theme.spacing.sm);
+    card.style.inset.right = LengthPercentageAuto::length(cx.theme.spacing.md);
     card
 }
 
-fn row(name: &'static str, children: Vec<View>) -> View {
+fn row(name: &'static str, children: Vec<View>, cx: &ViewCx<'_>) -> View {
     let mut row = view::row(Key::named(name))
-        .gap(spacing::XS)
+        .gap(cx.theme.spacing.xs)
         .children(children);
     row.style.align_items = AlignItems::CENTER;
     row
@@ -244,10 +241,11 @@ pub fn view(cx: &ViewCx<'_>, find: &Find, tally: Tally) -> View {
         let mut end = row(
             "grafita-find-tally-box",
             vec![view::text(tally_key(), &words, small(cx, role))],
+            cx,
         )
-        .height(control::FIELD_HEIGHT);
+        .height(cx.theme.metrics.field);
         end.style.position = Position::Absolute;
-        end.style.inset.right = LengthPercentageAuto::length(TALLY_INSET);
+        end.style.inset.right = LengthPercentageAuto::length(cx.theme.spacing.sm);
         end.style.inset.top = LengthPercentageAuto::length(0.0);
         end.interactive = false;
         end
@@ -301,6 +299,7 @@ pub fn view(cx: &ViewCx<'_>, find: &Find, tally: Tally) -> View {
                 cx,
             ),
         ],
+        cx,
     );
     let mut rows = vec![first];
     if find.replacing {
@@ -331,13 +330,14 @@ pub fn view(cx: &ViewCx<'_>, find: &Find, tally: Tally) -> View {
                     cx,
                 ),
             ],
+            cx,
         ));
     }
     floating(
         card_key(),
         rows,
         FIND_WIDTH,
-        cx.size.0 - 2.0 * spacing::MD,
+        cx.size.0 - 2.0 * cx.theme.spacing.md,
         cx,
     )
 }
@@ -357,12 +357,13 @@ pub fn line_view(cx: &ViewCx<'_>, find: &Find) -> View {
                 cx,
             ),
         ],
+        cx,
     );
     floating(
         line_card_key(),
         vec![line],
         LINE_WIDTH,
-        cx.size.0 - 2.0 * spacing::MD,
+        cx.size.0 - 2.0 * cx.theme.spacing.md,
         cx,
     )
 }

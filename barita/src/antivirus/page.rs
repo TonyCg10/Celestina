@@ -12,7 +12,7 @@ use crate::{
     copy::{self, antivirus as words},
     source::Env,
     states,
-    widgets::{column_width, page_area, BLOCK_GAP},
+    widgets::{column_width, page_area},
 };
 
 /// What stands where the whole page would: `None` when there is something to do on it. A file that
@@ -27,7 +27,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
 }
 
 pub(super) fn view(page: &Antivirus, env: &Env, cx: &ViewCx<'_>) -> View {
-    let area = page_area(cx.size);
+    let area = page_area(cx);
     let engine = engine(env);
     let down = |area| {
         engine.as_ref().and_then(|engine| match engine.state {
@@ -53,17 +53,14 @@ pub(super) fn view(page: &Antivirus, env: &Env, cx: &ViewCx<'_>) -> View {
         usize::from(page.tab == Tab::Quarantine),
         cx,
     );
-    let mut blocks = vec![(
-        view::row(key("tabs-row", 0)).width(width).child(tabs),
-        control::SEGMENT_HEIGHT,
-    )];
+    let mut blocks = vec![view::row(key("tabs-row", 0)).width(width).child(tabs)];
     // A board inside the column takes what the tabs leave.
-    let room = (area.1 - control::SEGMENT_HEIGHT - BLOCK_GAP).max(0.0);
+    let gap = cx.theme.spacing.sm;
+    let room = (area.1 - control::SEGMENT_HEIGHT - gap).max(0.0);
     let held = |board: View| {
-        let holder = view::col(Key::named("barita-av-tab-board"))
+        view::col(Key::named("barita-av-tab-board"))
             .size(width, room)
-            .child(board);
-        (holder, room)
+            .child(board)
     };
     match page.tab {
         Tab::Scan => match (&engine, down((width, room))) {
@@ -96,11 +93,9 @@ pub(super) fn view(page: &Antivirus, env: &Env, cx: &ViewCx<'_>) -> View {
             blocks.extend(board.map(held));
         }
     }
-    let height = blocks.iter().map(|(_, h)| h + BLOCK_GAP).sum::<f32>();
     let content = view::col(key("content", 0))
         .width(width)
-        .gap(BLOCK_GAP)
-        .children(blocks.into_iter().map(|(view, _)| view).collect::<Vec<_>>());
-    page.scroll
-        .view(Antivirus::page_key(), content, height, area.1)
+        .gap(gap)
+        .children(blocks);
+    page.scroll.view(Antivirus::page_key(), content, area.1)
 }

@@ -17,7 +17,8 @@
 //!   [`notify`] posts the notices, and one `logind` worker (the caffeine
 //!   worker's code, tied to the policy's generation counter) is the only
 //!   thing that suspends.
-//! * [`bundle`] is the sealed memory file the child gets as stdin.
+//! * [`bundle`] is the sealed memory file the child gets as stdin, and
+//!   [`look`] the last appearance it is drawn with.
 //!
 //! **Duty off, nothing runs.** With `duties.lock` off there is no worker and
 //! no inhibitor. Switching it off later stops the workers but never touches a
@@ -39,6 +40,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bundle;
+pub mod look;
 pub mod notify;
 pub mod sleep;
 pub mod supervisor;
@@ -65,6 +67,7 @@ use crate::providers::niri::NiriRequest;
 use crate::providers::{Reaper, Worker};
 use crate::wallpaper::thumbnail::ThumbnailStore;
 
+use self::look::LookStore;
 use self::notify::{NoticeBus, Notifier};
 use self::sleep::Sleep;
 use self::supervisor::{Config, Supervisor, Suspender};
@@ -156,13 +159,15 @@ impl LockHandle {
     /// A handle over the real system. `availability` is told, on the loop,
     /// whenever the lock becomes available or stops being so (the idle
     /// chain's second step follows it). `thumbnails` is where the wallpaper
-    /// state keeps the pictures every lock child is given (CEL-2-H-b).
+    /// state keeps the pictures every lock child is given (CEL-2-H-b), `look`
+    /// where the loop keeps the look it is drawn with.
     /// Nothing runs until [`LockHandle::apply`] finds the duty on.
     #[must_use]
     pub fn new(
         sender: Sender<Message>,
         availability: Box<dyn Fn(bool)>,
         thumbnails: ThumbnailStore,
+        look: LookStore,
         compositor: CompositorQueue,
     ) -> Self {
         Self::with_effects(
@@ -172,6 +177,7 @@ impl LockHandle {
                     availability,
                     generation,
                     thumbnails,
+                    look,
                     compositor,
                 ))
             },
@@ -515,13 +521,14 @@ impl Live {
         availability: Box<dyn Fn(bool)>,
         generation: GenerationReader,
         thumbnails: ThumbnailStore,
+        look: LookStore,
         compositor: CompositorQueue,
     ) -> Self {
         let send: Arc<dyn Fn(Message) -> bool + Send + Sync> =
             Arc::new(move |message| sender.send(message).is_ok());
         // Beside this executable, or nowhere: a lock found through the
         // working directory would be found through the environment.
-        let config = Config::production(thumbnails)
+        let config = Config::production(thumbnails, look)
             .map_err(|err| format!("this executable's path is unknown: {err}"));
         Self::new(Wiring {
             send,

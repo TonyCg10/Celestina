@@ -1,13 +1,16 @@
 //! Form filling and the text box card on the bench, always on copies of the
 //! form fixture in scratch dirs.
 
+use std::time::Instant;
+
 use calcita_core::annot::{
     edit::Edit,
     form::{FieldValue, ReadOnly},
     AnnotError,
 };
+use celestina_paint::Theme;
 use celestina_tokens::generated::spacing;
-use celestina_ui::{UiEvent, ViewKind};
+use celestina_ui::{view, Key, Tree, UiEvent, ViewKind};
 
 use crate::{
     canvas,
@@ -228,6 +231,25 @@ fn fill_joins_the_undo_stack() {
     assert!(doc.edit.revision() > 0);
 }
 
+/// The card's laid-out height, with a text that wraps at seven px a letter.
+fn card_height(doc: &DocState) -> f32 {
+    let Some(card) = note::card_view(doc) else {
+        return 0.0;
+    };
+    let mut tree = Tree::new(false, &Theme::dark());
+    let root = view::col(Key::named("root"))
+        .size(VIEW.0, VIEW.1)
+        .child(card);
+    tree.apply(root, Instant::now());
+    tree.layout_measured(VIEW, |text, _, width| {
+        let full = 7.0 * text.chars().count() as f32;
+        let lines = width.map_or(1.0, |w| (full / w.max(1.0)).ceil().max(1.0));
+        (width.map_or(full, |w| full.min(w)), 18.0 * lines)
+    });
+    tree.node_by_key(edit::card_key())
+        .map_or(0.0, |id| tree.rect(id).h)
+}
+
 #[test]
 fn a_note_wraps_at_the_box_width() {
     let scratch = Scratch::new("note-wrap");
@@ -246,23 +268,14 @@ fn a_note_wraps_at_the_box_width() {
     }));
     let editor = find(&short, edit::card_editor_key());
     assert!(editor.is_some_and(|e| matches!(&e.kind, ViewKind::Editor { style, .. } if style.wrap)));
-    let short_h = card.map_or(0.0, |c| c.style.size.height.value());
+    let short_h = card_height(&doc);
 
     edit::card_typed(
         &mut doc,
-        "a rather long sentence that does not fit on one line of the new text box",
+        &"a rather long sentence that does not fit on one line ".repeat(8),
     );
-    let long = document_view(&doc, VIEW);
-    let long_h = find(&long, edit::card_key()).map_or(0.0, |c| c.style.size.height.value());
+    let long_h = card_height(&doc);
     assert!(long_h > short_h, "{long_h} > {short_h}");
-    // The same words in a wider box take fewer lines.
-    let font = 14.0;
-    assert!(
-        note::lines("aaa bbb ccc ddd", 60.0, font) > note::lines("aaa bbb ccc ddd", 600.0, font)
-    );
-    assert_eq!(note::lines("one\ntwo", 600.0, font), 2);
-    assert_eq!(note::lines("", 600.0, font), 1);
-    assert!(note::lines(&"x".repeat(100), 100.0, font) > 1);
     // The card commits on an outside click.
     let card_id = doc.edit.card.as_ref().map(|c| c.id.clone());
     arm(&mut doc, Tool::Select);

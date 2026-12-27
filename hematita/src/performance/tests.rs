@@ -229,6 +229,7 @@ fn the_graph_keeps_60_samples() {
     };
     let view = surface.build(&look, &tree, Instant::now(), |_| {
         graph::scrolled(
+            &theme,
             graph_key(),
             &page.rows()[0].history,
             Kind::Cpu,
@@ -265,6 +266,7 @@ fn a_graph_with_fewer_than_two_samples_draws_the_plate_only() {
     };
     let view = surface.build(&look, &tree, Instant::now(), |_| {
         graph::scrolled(
+            &theme,
             graph_key(),
             &[0.5],
             Kind::Disk,
@@ -300,6 +302,7 @@ fn trace_extent(shift: f32) -> (f32, f32) {
     let samples: Vec<f32> = (0..60).map(|n| (n % 7) as f32 / 7.0).collect();
     let view = surface.build(&look, &tree, Instant::now(), |_| {
         graph::scrolled(
+            &theme,
             graph_key(),
             &samples,
             Kind::Cpu,

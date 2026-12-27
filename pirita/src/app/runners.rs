@@ -13,9 +13,10 @@ use celestina_app::{
     controls::{button, button_with_icon, card, icon_button, row, section, ButtonKind, Label},
     AppCx, ViewCx,
 };
+use celestina_app_pieces::{confirm, Confirm};
 use celestina_core::CancellationToken;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, spacing};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, View};
 use pirita_core::{
     catalogue::{self, Family, Kind, Offer, Release, Runner, RunnerSource, Source, MAX_JSON_BYTES},
@@ -404,12 +405,40 @@ pub struct Catalog {
     pub offers: Vec<(Offer, String)>,
     pub dismissed: BTreeSet<String>,
     pub installed: Vec<Installed>,
+    /// What the question before a deletion is about, while it is open.
+    pub doomed: Option<Doomed>,
     /// The add-source dialog, while it is open.
     pub origin: Option<super::origin::Modal>,
     /// The user's `catalogue.toml` exists but could not be used.
     pub sources_unreadable: bool,
     /// A source was added: the start's read of the file is older.
     pub sources_saved: bool,
+}
+
+/// What a deletion would take from the disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Doomed {
+    Runner(RunnerInfo),
+    Component(Installed),
+}
+
+/// The prefix of the deletion question's keys.
+pub const DELETE_PREFIX: &str = "pirita-delete";
+
+/// The question before a deletion.
+pub fn delete_modal(cx: &ViewCx<'_>, doomed: &Doomed) -> View {
+    let name = match doomed {
+        Doomed::Runner(info) => &info.id.0,
+        Doomed::Component(item) => &item.tag,
+    };
+    let title = copy::delete_question(name);
+    let spec = Confirm {
+        title: &title,
+        body: Some(copy::DELETE_BODY),
+        verb: copy::DELETE,
+        busy: false,
+    };
+    confirm(DELETE_PREFIX, spec, cx)
 }
 
 /// A component (or winetricks) that is installed.
@@ -632,7 +661,7 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
             continue;
         }
         let buttons = view::row(Key::indexed("pirita-offer-buttons", index as u64))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(button(
                 offer_later_key(index),
                 copy::NOT_NOW,
@@ -696,7 +725,7 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
             } else {
                 Vec::new()
             };
-            plate_line(
+            let line = plate_line(
                 Key::indexed("pirita-runner", index as u64),
                 "pirita-runner",
                 index as u64,
@@ -704,7 +733,12 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
                 &detail,
                 trailing,
                 cx,
-            )
+            );
+            if can_delete(info, data.usage) {
+                ui::context(ui::menu_key("runner", index), line)
+            } else {
+                line
+            }
         })
         .collect();
     let available = available_rows(cx, data.catalog, data.available);
@@ -1052,18 +1086,33 @@ impl Pirita {
                 }
             }
         } else if let Some(index) = (0..self.runners.len()).find(|i| delete_key(*i) == key) {
-            let usage = usage_of(&self.library);
-            if let Some(info) = self.runners.get(index).cloned() {
+            self.catalog.doomed = self.runners.get(index).cloned().map(Doomed::Runner);
+        } else if let Some(index) =
+            (0..self.catalog.installed.len()).find(|i| delete_component_key(*i) == key)
+        {
+            let item = self.catalog.installed.get(index).cloned();
+            self.catalog.doomed = item.map(Doomed::Component);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// The person said yes to the deletion question.
+    pub(super) fn delete_confirmed(&mut self) {
+        let (Some(doomed), Some(dirs)) = (self.catalog.doomed.take(), self.dirs.clone()) else {
+            return;
+        };
+        match doomed {
+            Doomed::Runner(info) => {
+                let usage = usage_of(&self.library);
                 self.spawn("pirita-delete", move |post| {
                     let _ = post(Message::Catalogue(Msg::Deleted(delete_runner(
                         &dirs, &info, &usage,
                     ))));
                 });
             }
-        } else if let Some(index) =
-            (0..self.catalog.installed.len()).find(|i| delete_component_key(*i) == key)
-        {
-            if let Some(item) = self.catalog.installed.get(index).cloned() {
+            Doomed::Component(item) => {
                 let uses = component_usage(&self.library, &item);
                 self.spawn("pirita-delete", move |post| {
                     let _ = post(Message::Catalogue(Msg::Deleted(super::components::delete(
@@ -1071,10 +1120,7 @@ impl Pirita {
                     ))));
                 });
             }
-        } else {
-            return false;
         }
-        true
     }
 
     pub(super) fn catalogue_message(&mut self, msg: Msg, cx: &mut AppCx<'_>) {

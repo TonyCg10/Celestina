@@ -115,7 +115,7 @@ fn every_page_fits() {
     };
     use calcita_core::recent::{Recent, RecentStore};
     use celestina_app::{
-        controls::testing::fit::{check_fit, dialog, FIT_RADII, FIT_SIZES},
+        controls::testing::fit::{check_fit, dialog},
         WindowId,
     };
 
@@ -125,6 +125,7 @@ fn every_page_fits() {
         Failure(Failure),
         Blank,
         Password(PasswordAsk),
+        Unsaved,
     }
 
     let scratch = Scratch::new("fit");
@@ -167,31 +168,39 @@ fn every_page_fits() {
         ("stopped", Face::Failure(Failure::Stopped)),
         ("blank", Face::Blank),
         ("password", Face::Password(PasswordAsk::new(WindowId(1)))),
+        ("unsaved", Face::Unsaved),
     ];
     for (name, face) in &faces {
-        for size in FIT_SIZES {
-            for radius in FIT_RADII {
-                let build = |theme: &Theme, size: (f32, f32)| {
-                    let tree = Tree::new(true, theme);
-                    let look = SurfaceLook {
-                        theme,
-                        size,
-                        text_scale: 1.0,
-                        reduced_motion: true,
-                    };
-                    let surface = ControlSurface::new();
-                    surface.build(&look, &tree, Instant::now(), |cx| match face {
-                        Face::Empty(app) => celestina_app::App::view(app.as_ref(), cx),
-                        Face::Doc(doc) => canvas::document_view(doc, cx),
-                        Face::Failure(failure) => errors::window_view(*failure, cx),
-                        Face::Blank => celestina_ui::view::col(canvas::document_key())
-                            .size(cx.size.0, cx.size.1),
-                        Face::Password(ask) => dialog(ask.view("locked.pdf", cx), cx.size, theme),
-                    })
-                };
-                let faults = check_fit(&build, size, radius);
-                assert_eq!(faults, vec![], "{name} {size:?} r{radius}");
-            }
-        }
+        let build = |theme: &Theme, size: (f32, f32)| {
+            let tree = Tree::new(true, theme);
+            let look = SurfaceLook {
+                theme,
+                size,
+                text_scale: 1.0,
+                reduced_motion: true,
+            };
+            let surface = ControlSurface::new();
+            surface.build(&look, &tree, Instant::now(), |cx| match face {
+                Face::Empty(app) => celestina_app::App::view(app.as_ref(), cx),
+                Face::Doc(doc) => canvas::document_view(doc, cx),
+                Face::Failure(failure) => errors::window_view(*failure, cx),
+                Face::Blank => {
+                    celestina_ui::view::col(canvas::document_key()).size(cx.size.0, cx.size.1)
+                }
+                Face::Password(ask) => dialog(ask.view("locked.pdf", cx), cx.size, theme),
+                Face::Unsaved => dialog(
+                    celestina_app_pieces::unsaved(
+                        "calcita-unsaved",
+                        "un informe con un nombre muy largo de verdad.pdf",
+                        false,
+                        cx,
+                    ),
+                    cx.size,
+                    theme,
+                ),
+            })
+        };
+        let faults = check_fit(&build, (480.0, 320.0));
+        assert_eq!(faults, vec![], "{name}");
     }
 }

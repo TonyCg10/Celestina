@@ -18,6 +18,7 @@ celestina-app-kit = { path = "../../celestina-app-kit", features = ["portal"] }
 celestina-paint = { path = "../../celestina-paint" }
 celestina-ui = { path = "../../celestina-ui" }
 celestina-wayland = { path = "../../celestina-wayland" }
+celestina-tokens = { path = "../../../../celestina-rs/crates/celestina-tokens" }
 celestina-settings = { path = "../../../../celestina-rs/crates/celestina-settings" }
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 tracing = "0.1"

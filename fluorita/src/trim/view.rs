@@ -6,7 +6,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Rect, Role, TextStyle, Weight};
-use celestina_tokens::generated::{icon, radius, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{
     view, ButtonMask, CursorShape, DrawPart, DrawShape, Ink as Wash, Key, PointerSpec, View,
 };
@@ -15,10 +15,15 @@ use taffy::{AlignItems, JustifyContent};
 use super::{
     cancel_key, play_key,
     track::{self, Geometry, DIM, FRAME_BORDER, GRIP, HANDLE, STILLS, TRACK_HEIGHT},
-    track_key, Handle, Trim, BOTTOM, CLOCKS_HEIGHT, PLAY, PROGRESS, SIDE,
+    track_key, Handle, Trim, BOTTOM, CLOCKS_HEIGHT, PLAY, PROGRESS,
 };
 use crate::edit::tools::Control;
 use crate::trim_copy as words;
+
+/// Between the name and the measures in the bar.
+const HEADING_GAP: f32 = 10.0;
+/// The hairline between the bar's groups.
+const BAR_DIVIDER: (f32, f32) = (1.0, 16.0);
 
 impl Trim {
     /// The trim over a window of `cx.size`; `film` is the player's picture.
@@ -28,19 +33,20 @@ impl Trim {
             .size(w, h)
             .fill(Role::Canvas)
             .child(self.bar(cx));
-        let top = spacing::TOP_BAR_HEIGHT;
-        root = root.child(self.film_view(film, (w, h)));
+        let top = cx.theme.metrics.title_band;
+        let side = cx.theme.spacing.lg;
+        root = root.child(self.film_view(film, (w, h), cx));
         let block = h - BOTTOM;
-        let inner = (w - 2.0 * SIDE).max(0.0);
+        let inner = (w - 2.0 * side).max(0.0);
         self.width.set(inner);
-        root = root.child(self.clocks(cx, inner).absolute(SIDE, block.max(top)));
+        root = root.child(self.clocks(cx, inner).absolute(side, block.max(top)));
         root = root.child(
-            self.track_view(inner)
-                .absolute(SIDE, block + CLOCKS_HEIGHT + 8.0),
+            self.track_view(inner, cx.theme.metrics.radius.sm)
+                .absolute(side, block + CLOCKS_HEIGHT + 8.0),
         );
         let notice_y = block + CLOCKS_HEIGHT + 8.0 + TRACK_HEIGHT + 8.0;
-        root = root.child(self.notice_view(cx, inner).absolute(SIDE, notice_y));
-        let bottom = h - spacing::LG - PLAY;
+        root = root.child(self.notice_view(cx, inner).absolute(side, notice_y));
+        let bottom = h - side - PLAY;
         root.child(self.controls_view(cx, (w, bottom)))
     }
 
@@ -52,15 +58,18 @@ impl Trim {
             role,
         };
         let mut title = view::row(Key::named("fluorita-trim-heading"))
-            .gap(10.0)
+            .gap(HEADING_GAP)
             .child(
                 view::text(
                     Key::named("fluorita-trim-title"),
                     &self.name,
                     style(Role::TextHi, cx.theme.type_scale.title, Weight::Semibold),
                 )
-                .max_width((cx.size.0 / 2.0).max(0.0)),
-            );
+                .max_width((cx.size.0 / 2.0).max(0.0))
+                .elide_middle()
+                .min_width(0.0),
+            )
+            .min_width(0.0);
         if !self.length.is_zero() {
             title = title.child(view::text(
                 Key::named("fluorita-trim-measures"),
@@ -73,9 +82,9 @@ impl Trim {
         spacer.style.align_items = AlignItems::CENTER;
         let on = self.is_edited() && !self.saving;
         let mut bar = view::row(Key::named("fluorita-trim-bar"))
-            .height(spacing::TOP_BAR_HEIGHT)
-            .gap(8.0)
-            .padding_xy(SIDE, 0.0)
+            .height(cx.theme.metrics.title_band)
+            .gap(cx.theme.spacing.sm)
+            .padding_xy(cx.theme.spacing.lg, 0.0)
             .child(title)
             .child(spacer)
             .child(button(
@@ -94,7 +103,7 @@ impl Trim {
             ))
             .child(
                 view::col(Key::named("fluorita-trim-bar-divider"))
-                    .size(1.0, 16.0)
+                    .size(BAR_DIVIDER.0, BAR_DIVIDER.1)
                     .fill(Role::Divider),
             )
             .child(icon_button(
@@ -108,15 +117,16 @@ impl Trim {
         bar
     }
 
-    fn film_view(&self, film: Option<ImageHandle>, window: (f32, f32)) -> View {
+    fn film_view(&self, film: Option<ImageHandle>, window: (f32, f32), cx: &ViewCx<'_>) -> View {
+        let (side, top) = (cx.theme.spacing.lg, cx.theme.metrics.title_band);
         let room = (
-            (window.0 - 2.0 * SIDE).max(0.0),
-            (window.1 - spacing::TOP_BAR_HEIGHT - BOTTOM).max(0.0),
+            (window.0 - 2.0 * side).max(0.0),
+            (window.1 - top - BOTTOM).max(0.0),
         );
         let mut stage = view::col(Key::named("fluorita-trim-room"))
             .size(room.0, room.1)
             .clip()
-            .absolute(SIDE, spacing::TOP_BAR_HEIGHT);
+            .absolute(side, top);
         if let Some(film) = film {
             let (fw, fh) = (film.size.0.max(1) as f32, film.size.1.max(1) as f32);
             let fit = (room.0 / fw).min(room.1 / fh);
@@ -158,7 +168,7 @@ impl Trim {
         };
         let group = |name: &'static str, tag: &'static str, caption: &str, text: &str| {
             let mut group = view::row(Key::named(name))
-                .gap(8.0)
+                .gap(cx.theme.spacing.sm)
                 .child(label(tag, caption))
                 .child(value(tag, text));
             group.style.align_items = AlignItems::CENTER;
@@ -185,7 +195,7 @@ impl Trim {
         row
     }
 
-    fn track_view(&self, width: f32) -> View {
+    fn track_view(&self, width: f32, round: f32) -> View {
         let geometry = Geometry::new(width, self.length);
         let mut track = view::col(Key::named("fluorita-trim-track-box")).size(width, TRACK_HEIGHT);
         let backing = view::col(Key::named("fluorita-trim-backing"))
@@ -237,7 +247,7 @@ impl Trim {
                     w: frame.w,
                     h: frame.h,
                 },
-                radius: radius::SM,
+                radius: round,
                 width: FRAME_BORDER,
             },
             ink: Wash::of(Role::Accent),
@@ -252,7 +262,7 @@ impl Trim {
                         w: HANDLE,
                         h: TRACK_HEIGHT,
                     },
-                    radius: radius::SM,
+                    radius: round,
                 },
                 ink: Wash::of(Role::Accent),
             });
@@ -344,7 +354,7 @@ impl Trim {
     fn controls_view(&self, cx: &ViewCx<'_>, at: (f32, f32)) -> View {
         let mut row = view::row(Key::named("fluorita-trim-controls"))
             .size(at.0, PLAY)
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .absolute(0.0, at.1);
         row.style.justify_content = JustifyContent::CENTER;
         row.style.align_items = AlignItems::CENTER;
@@ -408,7 +418,7 @@ impl Trim {
         self.leaving.then(|| {
             crate::edit::unsaved_question(
                 "fluorita-trim-modal",
-                words::UNSAVED_VIDEO,
+                &self.name,
                 [
                     Control::Discard.key(),
                     Control::SaveEdited.key(),

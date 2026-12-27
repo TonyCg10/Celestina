@@ -311,9 +311,9 @@ fn a_foreign_process_shows_the_owner_line_and_asks_through_privilege() {
     let dialog = table.dialog().cloned();
     assert_eq!(dialog.as_ref().map(|d| d.foreign), Some(true));
     assert_eq!(dialog.map(|d| d.user), Some("root".to_owned()));
-    let asked = copy::kill_question("bluetoothd", 2003, Some("root"));
+    let asked = copy::kill_body(Some("root"));
     assert!(
-        asked.contains("root") && asked != copy::kill_question("bluetoothd", 2003, None),
+        asked.contains("root") && asked != copy::kill_body(None),
         "{asked}"
     );
     let job = table.confirm();
@@ -468,4 +468,17 @@ pub(crate) fn table_asking() -> Table {
 /// A table loaded with a few processes.
 pub(crate) fn table_loaded() -> Table {
     loaded().0
+}
+
+#[test]
+fn a_right_press_selects_the_process_and_offers_its_two_signals() {
+    let (mut table, recorder) = loaded();
+    let area = crate::marks::menu_key(table.process_key(2002));
+    let items = table.context(area).unwrap_or_default();
+    let labels: Vec<&str> = items.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(labels, [copy::labels::TERMINATE, copy::labels::KILL]);
+    assert_eq!(table.selected(), Some(2002));
+    assert!(table.pick(1));
+    assert_eq!(table.dialog().map(|d| d.signal), Some(Signal::Kill));
+    assert!(recorder.requests().is_empty(), "the menu only asks");
 }

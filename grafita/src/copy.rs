@@ -71,16 +71,6 @@ pub fn zoom(percent: u32) -> String {
     format!("{percent}\u{a0}%")
 }
 
-/// The dialog of a tab closed with unsaved changes.
-pub const UNSAVED_TITLE: &str = "Cambios sin guardar";
-pub const CANCEL: &str = "Cancelar";
-pub const DISCARD: &str = "Descartar";
-
-/// «NAME» has unsaved changes.
-pub fn unsaved_text(name: &str) -> String {
-    format!("«{name}» tiene cambios sin guardar.")
-}
-
 // Document messages.
 
 /// A path that was offered but is not editable here, after its file name.

@@ -12,13 +12,18 @@ use celestina_paint::{Role, Theme};
 use celestina_tokens::generated::opacity;
 use celestina_ui::{Key, Tree, View, ViewKind};
 use turmalina_client::fake;
-use turmalina_core::{Capability, Connection, Device, DeviceId, Kind, Note};
+use turmalina_core::{
+    Action, Capability, Connection, Control, ControlId, Device, DeviceId, Kind, Note,
+};
 
 use crate::{
-    app::{Turmalina, Workers},
+    app::{window_options, Turmalina, Workers},
     copy,
     page::{self, Group},
-    pages::{empty, generic},
+    pages::{
+        empty, generic,
+        parts::{Node, Part},
+    },
     side,
     source::{source_of, Link, Reading},
 };
@@ -1091,7 +1096,7 @@ fn side_list_is_the_shared_nav() -> Result<(), String> {
     let rail_tree = laid_out(rail.clone(), narrow);
     assert_eq!(
         rect_of(&rail_tree, nav::root_key(side::PREFIX)).w,
-        nav::plate_width(nav::NavMode::Rail)
+        nav::plate_width(&Theme::dark(), nav::NavMode::Rail)
     );
     assert!(find(&rail, nav::item_key_at(side::PREFIX, 0)).is_some());
     assert!(rect_of(&tree, side::add_key()).w > rect_of(&rail_tree, side::add_key()).w);
@@ -1113,7 +1118,7 @@ fn add_device_is_the_nav_footer() {
     );
     assert_eq!(
         plate.w,
-        celestina_app::nav::plate_width(celestina_app::nav::NavMode::List)
+        celestina_app::nav::plate_width(&Theme::dark(), celestina_app::nav::NavMode::List)
     );
 }
 
@@ -1130,17 +1135,15 @@ fn nav_footer_elides() {
     let app = app_with(fake::devices());
     let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| app.window(cx));
     let add = find(&view, side::add_key()).unwrap_or(&view);
-    let shown = texts_of(add);
-    assert!(
-        shown.iter().any(|t| t.ends_with(celestina_ui::ELLIPSIS)),
-        "{shown:?}"
-    );
+    let laid = laid_out(surface_view(WINDOW, |cx| app.window(cx)), WINDOW);
+    let room = celestina_app::nav::footer_room(&theme);
+    assert!(rect_of(&laid, side::add_key()).w <= room + 0.5);
     let name = add.label.as_ref().map(|l| l.as_str().to_owned());
     assert_eq!(name.as_deref(), Some(copy::ADD_DEVICE));
 }
 
 #[test]
-fn unavailable_uses_welcome() {
+fn unavailable_is_a_state() {
     let mut app = app_with(Vec::new());
     app.apply(Reading {
         seq: 2,
@@ -1150,7 +1153,7 @@ fn unavailable_uses_welcome() {
     let shown = texts_of(&view);
     assert!(shown.contains(&copy::SERVICE_DOWN.to_owned()));
     let tree = laid_out(view, WINDOW);
-    assert!(tree.node_by_key(Key::named("turmalina-welcome")).is_some());
+    assert!(tree.node_by_key(Key::named("turmalina/state")).is_some());
 }
 
 /// What `every_page_fits` lays out: the window of an app, or a dialog view
@@ -1183,7 +1186,7 @@ fn every_page_fits() {
     };
     use celestina_app::controls::{
         segment_key,
-        testing::fit::{check_fit, FIT_RADII, FIT_SIZES},
+        testing::fit::{check_fit, starts_at_title, FIT_SIZES},
     };
     use turmalina_client::contract::{Candidate, PairingState, Side};
     use turmalina_core::{KeyName, Rgb};
@@ -1275,13 +1278,107 @@ fn every_page_fits() {
         Fit::Dialog(Box::new(move |cx| colour::view(&colour_dialog, cx))),
     ));
 
+    let min_size = window_options(None, false).min_size.unwrap_or_default();
+    let min_size = (min_size.0 as f32, min_size.1 as f32);
     for (name, fit) in &cases {
-        for size in FIT_SIZES {
-            for radius in FIT_RADII {
-                let build = |theme: &Theme, size| fit_view(fit, theme, size);
-                let faults = check_fit(&build, size, radius);
-                assert_eq!(faults, vec![], "{name} at {size:?} r{radius}");
+        let build = |theme: &Theme, size| fit_view(fit, theme, size);
+        assert_eq!(check_fit(&build, min_size), vec![], "{name}");
+        // A device's page starts on the title's line.
+        if matches!(fit, Fit::Window(_)) {
+            for size in FIT_SIZES {
+                let tree = laid_out(fit_view(fit, &Theme::dark(), size), size);
+                let column = Key::named("turmalina-column");
+                assert_eq!(
+                    starts_at_title(&tree, column, size.0),
+                    None,
+                    "{name} at {size:?}"
+                );
             }
         }
     }
+}
+
+/// The page of a keyboard with the preview's seventeen caps.
+fn top_row_caps(chosen: usize) -> View {
+    let mut keyboard = named("MX Keys S");
+    keyboard.capabilities.push(Capability::Controls {
+        controls: (0..17)
+            .map(|at| Control {
+                id: ControlId(0x100 + at),
+                name: None,
+                gestures: false,
+                binding: Action::Default,
+            })
+            .collect(),
+    });
+    let shown = page::Shown {
+        top_key: chosen,
+        ..page::Shown::default()
+    };
+    surface_view(WINDOW, |cx| page::build_with(&keyboard, &shown, cx))
+}
+
+#[test]
+fn a_selected_key_has_an_outline() {
+    let view = top_row_caps(1);
+    let outline_of = |at: u8| {
+        let key = Part::Cap(at).key(Node::Main);
+        // The selected mark's key, as `pieces::tile_selected` names it.
+        find(&view, Key::named(&format!("{key:?}/chosen")))
+    };
+    assert!(outline_of(1).is_some());
+    assert!(outline_of(0).is_none());
+}
+
+#[test]
+fn icon_keys_have_a_label() {
+    let view = top_row_caps(0);
+    for at in 0..17u8 {
+        let cap = find(&view, Part::Cap(at).key(Node::Main));
+        let label = cap.and_then(|cap| cap.label.as_ref());
+        assert_eq!(
+            label.map(|label| label.as_str()),
+            copy::top_key_name(usize::from(at))
+        );
+    }
+}
+
+#[test]
+fn removing_a_profile_asks_first() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::app::Write;
+    use celestina_app_pieces::{cancel_key, confirm_key};
+    use turmalina_core::AppId;
+
+    let device = named("MX Master 3S");
+    let mut app = app_with(vec![device.clone()]);
+    app.begin(&device.id, &Write::AddProfile(AppId::new("blender")?));
+    let open = |app: &mut Turmalina| {
+        app.on_event(&UiEvent::Click(page::scope_key()));
+        app.take_menu().map(|(_, items)| items).unwrap_or_default()
+    };
+    let pick = |app: &mut Turmalina, label: &str| {
+        let at = open(app).iter().position(|item| item.label == label);
+        at.map(|at| app.picked(at))
+    };
+    let dialog = |app: &Turmalina| surface_view(WINDOW, |cx| app.dialog_view(cx));
+    let kept = |app: &mut Turmalina| open(app).iter().any(|item| item.label == "blender");
+    let remove = copy::remove_profile("blender");
+    pick(&mut app, "blender").ok_or("the profile")?;
+
+    pick(&mut app, &remove).ok_or("the item")?;
+    let view = dialog(&app).ok_or("it asks")?;
+    assert!(texts_of(&view).contains(&copy::remove_profile_title("blender")));
+    let buttons = |key| find(&view, key).is_some();
+    assert!(buttons(cancel_key("remove-profile")) && buttons(confirm_key("remove-profile")));
+    // Removing would take the selector back to the base.
+    let window = surface_view(WINDOW, |cx| app.window(cx));
+    assert!(texts_of(&window).iter().any(|text| text == "blender"));
+
+    app.on_event(&UiEvent::Click(cancel_key("remove-profile")));
+    assert!(dialog(&app).is_none() && kept(&mut app));
+
+    pick(&mut app, &remove).ok_or("the item")?;
+    app.on_event(&UiEvent::Click(confirm_key("remove-profile")));
+    assert!(dialog(&app).is_none() && !kept(&mut app));
+    Ok(())
 }

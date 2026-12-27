@@ -11,7 +11,7 @@ use celestina_ui::{view, View};
 
 pub use berilo_vault_io::shown::{Body, PanelShown, VaultClick};
 
-use super::{centred, floating_card, glyph, text_style, POPOVER_PAD, POPOVER_ROW};
+use super::{address::BUTTON, centred, floating_card, glyph, text_style};
 use crate::copy;
 
 pub const VAULT_WIDTH: f32 = 400.0;
@@ -82,10 +82,10 @@ fn small(key: &'static str, s: &str, role: Role, cx: &ViewCx<'_>) -> View {
 
 fn row(i: usize, name: &str, user: &str, fillable: bool, cx: &ViewCx<'_>) -> View {
     let mut r = centred(view::row(k_row(i)))
-        .height(POPOVER_ROW + 8.0)
-        .radius(10.0)
-        .padding_xy(10.0, 0.0)
-        .gap(10.0)
+        .height(cx.theme.metrics.window_row + cx.theme.spacing.sm)
+        .radius(cx.theme.radius_button)
+        .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
+        .gap(10.0) // style: allow off the spacing ladder
         .child(glyph(
             Key::named("vault-row-icon"),
             "key",
@@ -114,10 +114,11 @@ fn row(i: usize, name: &str, user: &str, fillable: bool, cx: &ViewCx<'_>) -> Vie
                 true,
                 cx,
             )
-            .size(28.0, 28.0),
+            .size(BUTTON, BUTTON),
         )
         .child(
-            icon_button(k_copy(i), "copy", Label::new(copy::VAULT_COPY), true, cx).size(28.0, 28.0),
+            icon_button(k_copy(i), "copy", Label::new(copy::VAULT_COPY), true, cx)
+                .size(BUTTON, BUTTON),
         );
     if fillable {
         r = r.interactive().focusable();
@@ -128,9 +129,9 @@ fn row(i: usize, name: &str, user: &str, fillable: bool, cx: &ViewCx<'_>) -> Vie
 /// The panel's view.
 pub fn panel(shown: &PanelShown, at: (f32, f32), cx: &ViewCx<'_>) -> View {
     let mut head = centred(view::row(Key::named("vault-head")))
-        .height(POPOVER_ROW)
-        .padding_xy(10.0, 0.0)
-        .gap(10.0)
+        .height(cx.theme.metrics.window_row)
+        .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
+        .gap(10.0) // style: allow off the spacing ladder
         .child(glyph(Key::named("vault-icon"), "key", 20.0, Role::TextHi))
         .child(
             view::text(
@@ -147,12 +148,12 @@ pub fn panel(shown: &PanelShown, at: (f32, f32), cx: &ViewCx<'_>) -> View {
     if matches!(shown.body, Body::List) {
         head = head.child(
             icon_button(k_lock(), "lock", Label::new(copy::VAULT_LOCK_NOW), true, cx)
-                .size(28.0, 28.0),
+                .size(BUTTON, BUTTON),
         );
     }
     let mut col = floating_card(view::col(Key::named("vault-panel")), cx)
-        .padding(POPOVER_PAD)
-        .gap(6.0)
+        .padding(cx.theme.metrics.plate_padding)
+        .gap(6.0) // style: allow off the spacing ladder
         .width(VAULT_WIDTH)
         .fades_in()
         .absolute(at.0, at.1)
@@ -271,7 +272,7 @@ pub fn panel(shown: &PanelShown, at: (f32, f32), cx: &ViewCx<'_>) -> View {
 
 /// The key in the address bar: lit while the page shows a login form.
 pub fn key_button(lit: bool, cx: &ViewCx<'_>) -> View {
-    icon_button(k_vault_key(), "key", Label::new(copy::VAULT_KEY), lit, cx).size(28.0, 28.0)
+    icon_button(k_vault_key(), "key", Label::new(copy::VAULT_KEY), lit, cx).size(BUTTON, BUTTON)
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use celestina_app::{
     modal::{sized, DialogSize},
     scroll_area, Key, ViewCx,
 };
+use celestina_app_pieces::{self as pieces, Actions};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
@@ -17,22 +18,13 @@ use crate::{
 /// The list sheet's card, and how much smaller than the window it stays.
 pub const SHEET_MAX: (f32, f32) = (540.0, 560.0);
 pub const SHEET_INSET: (f32, f32) = (64.0, 80.0);
-/// A field of the add form.
-const FIELD_ROW: f32 = 40.0;
-/// The sheet's title, buttons, error line and gaps.
-const SHEET_CHROME: f32 = 160.0;
+/// The sheet's title, error line and gaps, beside its buttons and padding.
+const SHEET_CHROME: f32 = 92.0;
+/// Rows shorter than this and the fields scroll with them.
+const SHEET_ROWS_MIN: f32 = 80.0;
 
 fn inner(size: DialogSize, cx: &ViewCx<'_>) -> f32 {
     (size.width(cx.size.0, cx.theme) - 2.0 * cx.theme.spacing.lg).max(80.0)
-}
-
-fn heading(text: &str, room: f32) -> View {
-    view::text(
-        Key::named("settings-dialog-title"),
-        text,
-        style(17.0, Weight::Semibold, Role::TextHi),
-    )
-    .max_width(room)
 }
 
 fn paragraph(key: &str, text: &str, role: Role, room: f32, cx: &ViewCx<'_>) -> View {
@@ -44,11 +36,9 @@ fn paragraph(key: &str, text: &str, role: Role, room: f32, cx: &ViewCx<'_>) -> V
     .max_width(room)
 }
 
-fn buttons(children: Vec<View>) -> View {
-    view::row(Key::named("settings-dialog-buttons"))
-        .gap(8.0)
-        .child(view::row(Key::named("settings-dialog-fill")).grow())
-        .children(children)
+fn dialog(title: &str, body: View, end: Vec<View>, cx: &ViewCx<'_>) -> View {
+    let actions = Actions { apart: None, end };
+    pieces::dialog("settings", title, body, actions, cx)
 }
 
 fn risk_of(setting: &Setting, at: usize, texts: &Texts) -> Option<&'static str> {
@@ -72,15 +62,13 @@ fn ask_view(ask: &Ask, texts: &Texts, cx: &ViewCx<'_>) -> Option<View> {
     let setting = berilo_settings::setting(ask.id)?;
     let room = inner(DialogSize::Wide, cx);
     let risk = risk_of(setting, Setting::index(&ask.value), texts).unwrap_or("");
-    let body = view::col(Key::named("settings-ask"))
-        .gap(12.0)
-        .child(heading(&question(ask, setting, texts), room))
-        .child(paragraph("settings-ask-risk", risk, Role::TextHi, room, cx))
-        // The safe button first: the dialog's focus starts there.
-        .child(buttons(vec![
-            button(k_keep(), texts.keep, ButtonKind::Normal, true, cx),
-            button(k_change(), texts.change, ButtonKind::Normal, true, cx),
-        ]));
+    // The safe button first: the dialog's focus starts there.
+    let end = vec![
+        button(k_keep(), texts.keep, ButtonKind::Normal, true, cx),
+        button(k_change(), texts.change, ButtonKind::Normal, true, cx),
+    ];
+    let risk = paragraph("settings-ask-risk", risk, Role::TextHi, room, cx);
+    let body = dialog(&question(ask, setting, texts), risk, end, cx);
     Some(sized(DialogSize::Wide, body))
 }
 
@@ -103,8 +91,7 @@ fn entry_view(
     let option = words.options.get(text.option).copied().unwrap_or("");
     let error = entry.refused.then_some(texts.invalid);
     let mut body = view::col(Key::named("settings-entry-dialog"))
-        .gap(12.0)
-        .child(heading(&format!("{}: {option}", words.title), room))
+        .gap(cx.theme.spacing.md)
         .child(text_field(k_entry(), ENTRY, option, error, true, cx));
     if page.entry_lowers(settings) {
         if let Some(risk) = risk_of(setting, text.option, texts) {
@@ -117,10 +104,11 @@ fn entry_view(
             ));
         }
     }
-    let body = body.child(buttons(vec![
+    let end = vec![
         button(k_cancel(), texts.cancel, ButtonKind::Cancel, true, cx),
         button(k_save(), texts.save, ButtonKind::Main, true, cx),
-    ]));
+    ];
+    let body = dialog(&format!("{}: {option}", words.title), body, end, cx);
     Some(sized(DialogSize::Wide, body))
 }
 
@@ -143,7 +131,7 @@ fn sheet_view(
         Some(data) => data.rows.clone(),
         None => lists::rows(sheet.action, settings, texts.engines),
     };
-    let mut list = view::col(Key::named("settings-sheet-rows")).gap(4.0);
+    let mut list = view::col(Key::named("settings-sheet-rows")).gap(cx.theme.spacing.xs);
     for (i, row) in rows.iter().enumerate() {
         let part = |name: &str| Key::indexed(name, i as u64);
         let width = (room - 130.0).max(80.0);
@@ -166,7 +154,9 @@ fn sheet_view(
             );
         }
         text.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-        let mut line = view::row(part("settings-sheet-row")).gap(8.0).child(text);
+        let mut line = view::row(part("settings-sheet-row"))
+            .gap(cx.theme.spacing.sm)
+            .child(text);
         line.style.align_items = taffy::AlignItems::CENTER;
         if row.removable {
             let label = if sheet.action == ActionId::SiteData {
@@ -188,20 +178,14 @@ fn sheet_view(
         ));
     }
     let fields = words.fields.len().min(LIST_FIELDS.len());
-    let height =
-        size.height(cx.size.1).unwrap_or(SHEET_MAX.1) - SHEET_CHROME - fields as f32 * FIELD_ROW;
-    let mut body = view::col(Key::named("settings-sheet"))
-        .gap(10.0)
-        .child(heading(words.title, room))
-        .child(scroll_area(
-            k_list(),
-            &page.list_scroll,
-            height.max(60.0),
-            list,
-        ));
+    let metrics = &cx.theme.metrics;
+    let chrome = SHEET_CHROME + metrics.button + 2.0 * cx.theme.spacing.lg;
+    let field_row = metrics.field + cx.theme.spacing.md;
+    let room = size.height(cx.size.1).unwrap_or(SHEET_MAX.1) - chrome;
+    let mut form = view::col(Key::named("settings-sheet-form")).gap(cx.theme.spacing.md);
     for (i, placeholder) in words.fields.iter().take(fields).enumerate() {
         let error = (sheet.refused && i + 1 == fields).then_some(words.invalid);
-        body = body.child(text_field(
+        form = form.child(text_field(
             k_field(i),
             LIST_FIELDS[i],
             placeholder,
@@ -210,6 +194,19 @@ fn sheet_view(
             cx,
         ));
     }
+    let mut height = room - fields as f32 * field_row;
+    // A window too small for both: the fields scroll with the rows.
+    let scrolls_form = height < SHEET_ROWS_MIN;
+    let mut form = Some(form);
+    if scrolls_form {
+        height = room;
+        list = list.children(form.take());
+    }
+    let height = height.max(SHEET_ROWS_MIN);
+    let body = view::col(Key::named("settings-sheet"))
+        .gap(cx.theme.spacing.md)
+        .child(scroll_area(k_list(), &page.list_scroll, height, list))
+        .children(form.filter(|_| fields > 0));
     let mut end: Vec<View> = data
         .map_or(&[][..], |d| &d.extra)
         .iter()
@@ -239,7 +236,7 @@ fn sheet_view(
             cx,
         ));
     }
-    Some(sized(size, body.child(buttons(end))))
+    Some(sized(size, dialog(words.title, body, end, cx)))
 }
 
 /// The dialog or sheet to show over the window, if one is open.

@@ -1,13 +1,12 @@
 //! The section label, the card and the row (the preview's `.lab`, `.card`
-//! and `.row`).
+//! and `.row`). `celestina-app` re-exports them from `controls`.
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, control, opacity, spacing};
+use celestina_tokens::generated::{border, control, opacity};
 use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, LengthPercentage, LengthPercentageAuto};
 
-use super::field::part;
 use crate::ViewCx;
 
 /// A small upper-case label over a group, in the faintest text, keyed
@@ -52,7 +51,7 @@ pub fn card(key: Key, children: Vec<View>, cx: &ViewCx<'_>) -> View {
         .fill(Role::Card)
         .glass_plate()
         .radius(cx.theme.radius_lg)
-        .padding(spacing::CARD_INSET)
+        .padding(cx.theme.metrics.plate_padding)
         .eases_height()
         .children(children)
 }
@@ -74,13 +73,13 @@ pub enum RowState {
 pub fn row(key: Key, children: Vec<View>, state: RowState, cx: &ViewCx<'_>) -> View {
     let mut row = view::row(key)
         .radius(cx.theme.radius_md)
-        .padding_xy(spacing::SM, 0.0)
-        .gap(spacing::MD)
+        .padding_xy(cx.theme.spacing.sm, 0.0)
+        .gap(cx.theme.spacing.md)
         .plate(Plate::Row)
         .ring_outside(border::FOCUS)
         .children(children);
     row.style.align_items = AlignItems::CENTER;
-    row.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
+    row.style.min_size.height = LengthPercentageAuto::length(cx.theme.metrics.window_row);
     match state {
         RowState::Control => row.interactive().focusable(),
         RowState::Static => row,
@@ -88,5 +87,6 @@ pub fn row(key: Key, children: Vec<View>, state: RowState, cx: &ViewCx<'_>) -> V
     }
 }
 
-#[cfg(test)]
-mod tests;
+fn part(key: Key, name: &str) -> Key {
+    Key::named(&format!("{key:?}/{name}"))
+}

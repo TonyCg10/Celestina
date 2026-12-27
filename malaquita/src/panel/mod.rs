@@ -10,12 +10,12 @@ use celestina_app::{
     controls::{button, button_with_icon, spinner, ButtonKind},
     ViewCx,
 };
+use celestina_paint::Theme;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, radius, spacing};
-use celestina_ui::{view, Key, UiEvent, View};
+use celestina_tokens::generated::{icon, radius};
+use celestina_ui::{view, Align, Justify, Key, UiEvent, View};
 use malaquita_core::run::{Operation, Phase, Question, RunEvent};
 use malaquita_proto::{Answer, Event, Name, Outcome, Stage};
-use taffy::AlignItems;
 
 use self::run::{Control, Decision, RunMsg};
 use crate::{
@@ -25,6 +25,8 @@ use crate::{
     widgets::style,
 };
 
+/// The box of the head's spinner or glyph.
+const LEAD: f32 = 32.0;
 /// Height of the strip with the title, the text and the buttons.
 const HEAD: f32 = 56.0;
 const BAR: f32 = 4.0;
@@ -152,19 +154,12 @@ impl Panel {
     }
 
     /// The panel's height in the window, 0 when empty.
-    pub fn height(&self) -> f32 {
+    pub fn height(&self, theme: &Theme) -> f32 {
+        let gap = theme.spacing.sm;
         match &self.current {
             None => 0.0,
             Some(c) => {
-                2.0 * spacing::SM
-                    + HEAD
-                    + BAR
-                    + spacing::SM
-                    + if c.log_open {
-                        LOG_HEIGHT + spacing::SM
-                    } else {
-                        0.0
-                    }
+                2.0 * gap + HEAD + BAR + gap + if c.log_open { LOG_HEIGHT + gap } else { 0.0 }
             }
         }
     }
@@ -300,7 +295,6 @@ impl Panel {
     pub fn view(&self, width: f32, cx: &ViewCx<'_>) -> Option<View> {
         let current = self.current.as_ref()?;
         let theme = cx.theme;
-        let inner = width - 2.0 * spacing::SM;
         let finished = current.op.outcome().cloned();
         let (glyph, ink) = match &finished {
             None => ("loader-circle", Role::AccentLink),
@@ -309,44 +303,51 @@ impl Panel {
             Some(_) => ("circle-alert", Role::Danger),
         };
         let (title, line) = self.words(current, finished.as_ref());
-        let mut lead = view::row(Key::named("malaquita-panel-lead")).size(32.0, 32.0);
-        lead.style.align_items = AlignItems::CENTER;
-        lead.style.justify_content = taffy::JustifyContent::CENTER;
+        let mut lead = view::row(Key::named("malaquita-panel-lead"))
+            .size(LEAD, LEAD)
+            .shrink(0.0)
+            .align(Align::Center)
+            .justify(Justify::Center);
         lead = if finished.is_none() {
             lead.child(spinner(Key::named("malaquita-panel-spinner"), cx))
         } else {
             lead.child(view::icon(Key::named("malaquita-panel-glyph"), glyph, icon::MD).tint(ink))
         };
-        let mut words = view::col(Key::named("malaquita-panel-words")).grow();
-        words.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-        let room = (inner - 320.0).max(120.0);
-        words = words
-            .child(view::text(
-                Key::named("malaquita-panel-title"),
-                &celestina_app::table::cut_to_width(&title, theme.type_scale.row_title, room),
-                style(
-                    theme.type_scale.row_title,
-                    Weight::Semibold,
-                    false,
-                    Role::TextHi,
-                ),
-            ))
-            .child(view::text(
-                Key::named("malaquita-panel-line"),
-                &celestina_app::table::cut_to_width(&line, theme.type_scale.row_secondary, room),
-                style(
-                    theme.type_scale.row_secondary,
-                    Weight::Regular,
-                    false,
-                    Role::TextLo,
-                ),
-            ));
+        let words = view::col(Key::named("malaquita-panel-words"))
+            .grow()
+            .min_width(0.0)
+            .child(
+                view::text(
+                    Key::named("malaquita-panel-title"),
+                    &title,
+                    style(
+                        theme.type_scale.row_title,
+                        Weight::Semibold,
+                        false,
+                        Role::TextHi,
+                    ),
+                )
+                .elide(),
+            )
+            .child(
+                view::text(
+                    Key::named("malaquita-panel-line"),
+                    &line,
+                    style(
+                        theme.type_scale.row_secondary,
+                        Weight::Regular,
+                        false,
+                        Role::TextLo,
+                    ),
+                )
+                .elide(),
+            );
         let mut head = view::row(Key::named("malaquita-panel-head"))
             .height(HEAD)
-            .gap(spacing::MD)
+            .gap(theme.spacing.md)
+            .align(Align::Center)
             .child(lead)
             .child(words);
-        head.style.align_items = AlignItems::CENTER;
         for control in self.buttons(current, finished.as_ref(), cx) {
             head = head.child(control);
         }
@@ -359,7 +360,7 @@ impl Panel {
             Some(Outcome::Cancelled) | None => Role::Accent,
             Some(_) => Role::Danger,
         };
-        let track_width = inner - 2.0 * spacing::MD;
+        let track_width = width - 2.0 * theme.spacing.md;
         let mut track = view::row(Key::named("malaquita-panel-track"))
             .size(track_width, BAR)
             .radius(radius::PILL)
@@ -377,14 +378,11 @@ impl Panel {
             .radius(theme.radius_lg)
             .fill(Role::Card)
             .glass_plate()
-            .gap(spacing::SM)
+            .gap(theme.spacing.sm)
+            .padding_xy(theme.spacing.md, theme.spacing.sm)
             .label(format!("{title}. {line}"))
             .child(head)
             .child(track);
-        dock.style.padding.left = taffy::LengthPercentage::length(spacing::MD);
-        dock.style.padding.right = taffy::LengthPercentage::length(spacing::MD);
-        dock.style.padding.top = taffy::LengthPercentage::length(spacing::SM);
-        dock.style.padding.bottom = taffy::LengthPercentage::length(spacing::SM);
         if current.log_open {
             let mut log = view::col(Key::named("malaquita-panel-logbox"))
                 .size(track_width, LOG_HEIGHT)
@@ -392,20 +390,19 @@ impl Panel {
                 .label(copy::panel::LOG);
             let skip = current.op.log.len().saturating_sub(LOG_LINES);
             for (at, text) in current.op.log.iter().skip(skip).enumerate() {
-                log = log.child(view::text(
-                    Key::indexed("malaquita-panel-logline", at as u64),
-                    &celestina_app::table::cut_to_width(
+                log = log.child(
+                    view::text(
+                        Key::indexed("malaquita-panel-logline", at as u64),
                         text,
-                        theme.type_scale.caption,
-                        track_width,
-                    ),
-                    style(
-                        theme.type_scale.caption,
-                        Weight::Regular,
-                        true,
-                        Role::TextLo,
-                    ),
-                ));
+                        style(
+                            theme.type_scale.caption,
+                            Weight::Regular,
+                            true,
+                            Role::TextLo,
+                        ),
+                    )
+                    .elide(),
+                );
             }
             dock = dock.child(log);
         }

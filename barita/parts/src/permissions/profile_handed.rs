@@ -12,16 +12,15 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
-use celestina_ui::{view, Key};
+use celestina_ui::{view, Key, View};
 
 use crate::{
     copy_profiles as words,
-    widgets::{id_of, shorten, style, tilde_under, visible, GLYPH_SHARE},
+    widgets::{id_of, shorten, style, tilde_under, visible},
 };
 
 use super::{
-    profile::{button_room, lines, person_home, row, section, Piece, Spec, LEAD},
+    profile::{person_home, row, section, Spec},
     Change, Kind,
 };
 
@@ -241,7 +240,7 @@ impl Shelf {
         enabled: bool,
         width: f32,
         cx: &ViewCx<'_>,
-    ) -> Vec<Piece> {
+    ) -> Vec<View> {
         if self.name.as_deref() != Some(&item.key) {
             return Vec::new();
         }
@@ -256,36 +255,23 @@ impl Shelf {
             }
             Read::Listed(handed) => listed(handed, person_home(item), enabled, width, cx),
         };
-        section(
-            7,
-            words::HANDED,
-            rows,
-            width + 2.0 * spacing::CARD_INSET,
-            cx,
-        )
-        .into()
+        section(7, words::HANDED, rows, width, cx).into()
     }
 }
 
 /// A muted line of the card.
-fn line(id: &'static str, text: &str, width: f32, cx: &ViewCx<'_>) -> Piece {
+fn line(id: &'static str, text: &str, width: f32, cx: &ViewCx<'_>) -> View {
+    let theme = cx.theme;
     let ink = style(
-        cx.theme.type_scale.caption,
+        theme.type_scale.caption,
         Weight::Regular,
         false,
         Role::TextLo,
     );
-    let inner = width - 2.0 * spacing::MD;
-    let height = lines(text, ink.size, inner) * ink.size * 1.45 + 2.0 * spacing::SM;
-    let node = view::col(Key::indexed("barita-iso-handed-line", id_of(id)))
+    view::col(Key::indexed("barita-iso-handed-line", id_of(id)))
         .width(width)
-        .height(height)
-        .padding_xy(spacing::MD, spacing::SM)
-        .child(
-            view::text(Key::indexed("barita-iso-handed-text", id_of(id)), text, ink)
-                .max_width(inner),
-        );
-    (node, height)
+        .padding_xy(theme.spacing.md, theme.spacing.sm)
+        .child(view::text(Key::indexed("barita-iso-handed-text", id_of(id)), text, ink).wrap())
 }
 
 fn listed(
@@ -294,7 +280,7 @@ fn listed(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Vec<Piece> {
+) -> Vec<View> {
     let mut out = vec![line("when", words::HANDED_WHEN, width, cx)];
     out.extend(
         handed
@@ -313,13 +299,12 @@ fn listed(
             enabled,
             cx,
         );
-        let height = celestina_tokens::generated::size::CONTROL_HEIGHT + 2.0 * spacing::SM;
-        let node = view::row(Key::named("barita-iso-handed-all-row"))
-            .width(width)
-            .height(height)
-            .padding_xy(spacing::MD, spacing::SM)
-            .child(all);
-        out.push((node, height));
+        out.push(
+            view::row(Key::named("barita-iso-handed-all-row"))
+                .width(width)
+                .padding_xy(cx.theme.spacing.md, cx.theme.spacing.sm)
+                .child(all),
+        );
     }
     out
 }
@@ -330,15 +315,8 @@ fn document(
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Piece {
-    let theme = cx.theme;
+) -> View {
     let full = visible(&tilde_under(&item.path, home));
-    let trail = button_room(words::WITHDRAW, theme);
-    // The row's icon and gaps beside the text. The row wraps as its neighbours do, so only a
-    // path that would take more than two lines loses its middle.
-    let room = (width - trail - LEAD - 4.0 * spacing::MD).max(1.0);
-    let line_holds = (room / (theme.type_scale.row_title * GLYPH_SHARE)) as usize;
-    let shown = shorten(&full, (2 * line_holds).max(16));
     let folder = item.kind == HandedKind::Folder;
     let mono = if item.missing {
         words::HANDED_GONE.to_owned()
@@ -367,14 +345,14 @@ fn document(
         Spec {
             id: id_of(&item.id),
             lead: Some(if folder { "folder" } else { "file-text" }),
-            title: &shown,
+            title: &full,
+            path_title: true,
             mono: Some(&mono),
             trailing: vec![withdraw],
-            trail,
             ..Spec::default()
         },
         width,
-        theme,
+        cx,
     )
 }
 

@@ -18,18 +18,21 @@ pub struct Tones {
 /// The tones on a light canvas (token candidates): the dark scheme's hues
 /// darkened until they read on white.
 const LIGHT: Tones = Tones {
+    // style: allow colour from data
     directory: Rgba {
         r: 47,
         g: 111,
         b: 214,
         a: 1.0,
     },
+    // style: allow colour from data
     symlink: Rgba {
         r: 124,
         g: 92,
         b: 214,
         a: 1.0,
     },
+    // style: allow colour from data
     file: Rgba {
         r: 91,
         g: 107,
@@ -54,9 +57,14 @@ pub fn tones(theme: &Theme) -> Tones {
     }
 }
 
-/// The icon of `entry`, `size` px square, in the tones of `theme`.
+/// The icon of `entry`, `size` px square, in the tones of `theme`; folders
+/// wear the accent.
 pub fn entry_icon(key: Key, entry: &Entry, size: f32, theme: &Theme) -> View {
-    let tones = tones(theme);
+    let Color(r, g, b, a) = theme.accent;
+    let tones = Tones {
+        directory: Rgba { r, g, b, a }, // style: allow colour from data
+        ..tones(theme)
+    };
     let glyph = match entry.kind {
         EntryKind::Folder => Glyph::Folder {
             tone: tones.directory,
@@ -144,6 +152,16 @@ pub fn file_icon_name(entry: &Entry) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_icons_follow_the_accent() {
+        let entry = Entry::new("/a", EntryKind::Folder);
+        let icon =
+            |theme: &Theme| format!("{:?}", entry_icon(Key::named("i"), &entry, 20.0, theme));
+        let mut pink = Theme::dark();
+        pink.accent = Color(240, 90, 160, 1.0);
+        assert_ne!(icon(&Theme::dark()), icon(&pink));
+    }
 
     #[test]
     fn icon_tones_follow_the_theme() {

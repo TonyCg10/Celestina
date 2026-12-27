@@ -16,8 +16,8 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, spacing};
-use celestina_ui::{view, Key, View};
+use celestina_tokens::generated::icon;
+use celestina_ui::{view, Justify, Key, View};
 use pirita_core::{BottleFile, BottleSlug, Home, Program, ProgramId, ProgramSettings};
 
 use super::{
@@ -439,6 +439,7 @@ fn heading(words: &str, cx: &ViewCx<'_>) -> View {
         Weight::Semibold,
         Role::TextHi,
     )
+    .wrap()
 }
 
 /// The first stage: file, kind and destination.
@@ -469,15 +470,18 @@ pub fn choose_modal(cx: &ViewCx<'_>, choice: &Choice, library: &Library) -> View
         })
         .collect();
     let body = view::col(Key::named("pirita-add-body"))
-        .gap(spacing::MD)
+        .gap(cx.theme.spacing.md)
         .child(heading(copy::ADD_PROGRAM, cx))
-        .child(ui::text(
-            Key::named("pirita-add-file"),
-            &choice.exe.display().to_string(),
-            scale.row_secondary,
-            Weight::Mono,
-            Role::TextLo,
-        ))
+        .child(
+            ui::text(
+                Key::named("pirita-add-file"),
+                &choice.exe.display().to_string(),
+                scale.row_secondary,
+                Weight::Mono,
+                Role::TextLo,
+            )
+            .elide_middle(),
+        )
         .child(segmented(
             kind_key(),
             &[copy::ADD_INSTALLER, copy::ADD_INSTALLED],
@@ -494,7 +498,8 @@ pub fn choose_modal(cx: &ViewCx<'_>, choice: &Choice, library: &Library) -> View
         .child(view::col(Key::named("pirita-add-dests")).children(rows))
         .child(
             view::row(Key::named("pirita-add-buttons"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
+                .justify(Justify::End)
                 .child(button(
                     cancel_key(),
                     copy::CANCEL,
@@ -516,7 +521,7 @@ pub fn choose_modal(cx: &ViewCx<'_>, choice: &Choice, library: &Library) -> View
 /// The installer is running in the prefix.
 pub fn installing_modal(cx: &ViewCx<'_>) -> View {
     let body = view::col(Key::named("pirita-add-body"))
-        .gap(spacing::MD)
+        .gap(cx.theme.spacing.md)
         .child(heading(copy::ADD_INSTALLER_RUNNING, cx))
         .child(ui::text(
             Key::named("pirita-add-hint"),
@@ -527,7 +532,8 @@ pub fn installing_modal(cx: &ViewCx<'_>) -> View {
         ))
         .child(
             view::row(Key::named("pirita-add-buttons"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
+                .justify(Justify::End)
                 .child(button(
                     cancel_key(),
                     copy::CANCEL,
@@ -549,7 +555,7 @@ pub fn installing_modal(cx: &ViewCx<'_>) -> View {
 /// The shortcuts the installer left, to take one as the program's executable.
 pub fn propose_modal(cx: &ViewCx<'_>, candidates: &[Candidate]) -> View {
     let mut body = view::col(Key::named("pirita-add-body"))
-        .gap(spacing::MD)
+        .gap(cx.theme.spacing.md)
         .child(heading(copy::ADD_PROPOSE, cx));
     if candidates.is_empty() {
         body = body.child(ui::text(
@@ -582,7 +588,8 @@ pub fn propose_modal(cx: &ViewCx<'_>, candidates: &[Candidate]) -> View {
         .child(view::col(Key::named("pirita-add-cands")).children(rows))
         .child(
             view::row(Key::named("pirita-add-buttons"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
+                .justify(Justify::End)
                 .child(button(
                     keep_key(),
                     copy::ADD_KEEP_INSTALLER,

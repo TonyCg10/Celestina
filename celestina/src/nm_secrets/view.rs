@@ -6,17 +6,18 @@
 
 use celestina_app::controls::{button, secret_text_field_of_enabled, ButtonKind};
 use celestina_app::ViewCx;
+use celestina_app_pieces::{dialog, Actions};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::nm_secrets::{
     Fact, FactLabel, FactValue, FieldLabel, FieldSpec, Kind, Request, Security,
 };
 use celestina_ui::{view, Key, SecretFieldState, View};
-use taffy::{AlignItems, JustifyContent};
+use taffy::JustifyContent;
 
 use crate::access::view::quote;
 use crate::copy;
 use crate::island::view::{centred, text_style};
-use crate::polkit::view::{CARD_W, GLYPH_SIZE};
+use crate::polkit::view::{card_of_dialog, CARD_W, GLYPH_SIZE};
 
 /// The spinner beside the waiting line, logical px (preview A).
 const SPINNER_SIZE: f32 = 14.0;
@@ -353,31 +354,17 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
     let space = theme.spacing;
     let width = inner_width(theme);
     let request = model.request;
-    let mut column = view::col(card_key())
-        .haze(theme.radius_lg)
-        .width(CARD_W)
-        .padding(space.lg)
-        .gap(space.md);
-    column.style.align_items = AlignItems::STRETCH;
-    let header = centred(view::col(Key::named("nm-secret-header")))
-        .gap(space.sm)
-        .child(
-            view::icon(
-                Key::named("nm-secret-glyph"),
-                glyph(&request.kind),
-                GLYPH_SIZE,
-            )
-            .tint(Role::Accent),
+    let header = view::row(Key::named("nm-secret-header")).child(
+        view::icon(
+            Key::named("nm-secret-glyph"),
+            glyph(&request.kind),
+            GLYPH_SIZE,
         )
-        .child(wrapped(
-            Key::named("nm-secret-title"),
-            model.title(),
-            theme.type_scale.title,
-            Weight::Semibold,
-            Role::TextHi,
-            width,
-        ));
-    column = column.child(header).child(facts(theme, &request.facts));
+        .tint(Role::TextHi),
+    );
+    let mut column = view::col(Key::named("nm-secret-body-block"))
+        .gap(space.md)
+        .child(facts(theme, &request.facts));
     if request.kind == Kind::SimPin {
         column = column.child(wrapped(
             Key::named("nm-secret-body"),
@@ -399,24 +386,29 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
     if let Some(text) = model.status() {
         column = column.child(status(theme, model, text));
     }
-    let mut buttons = centred(view::row(Key::named("nm-secret-buttons"))).gap(space.sm);
-    buttons.style.justify_content = JustifyContent::FLEX_END;
-    column.child(
-        buttons
-            .child(button(
-                cancel_key(),
-                copy::NMS_CANCEL,
-                ButtonKind::Cancel,
-                model.can_cancel(),
-                cx,
-            ))
-            .child(button(
-                main_key(),
-                model.main_label(),
-                ButtonKind::Main,
-                model.ready(),
-                cx,
-            )),
+    let cancel = button(
+        cancel_key(),
+        copy::NMS_CANCEL,
+        ButtonKind::Cancel,
+        model.can_cancel(),
+        cx,
+    );
+    let main = button(
+        main_key(),
+        model.main_label(),
+        ButtonKind::Main,
+        model.ready(),
+        cx,
+    );
+    let actions = Actions {
+        apart: None,
+        end: vec![cancel, main],
+    };
+    card_of_dialog(
+        theme,
+        card_key(),
+        header,
+        dialog("nm-secret", model.title(), column, actions, cx),
     )
 }
 

@@ -216,6 +216,17 @@ check_crate_size() {
     [[ -z $output ]] || printf '%s\n' "$output"
 }
 
+check_style_literals() {
+    # UI crates take metrics and colours from the theme, not from literals
+    # (COH-1). A tree without the guard or the registry has nothing to check.
+    local output
+    [[ -f $script_dir/check-style-literals.py && -f $repo_root/docs/projects.toml ]] || return 0
+    if ! output=$(python3 "$script_dir/check-style-literals.py" --root "$repo_root" 2>&1); then
+        printf '%s\n' "$output" >&2
+        fail "a literal metric or colour in a UI crate (scripts/check-style-literals.py)"
+    fi
+}
+
 check_baseline_history
 check_modularity_debt
 check_activation_contract
@@ -224,6 +235,7 @@ check_production_inputs
 check_smoke_paths
 check_lock_alignment
 check_crate_size
+check_style_literals
 
 if ((failures)); then
     exit 1

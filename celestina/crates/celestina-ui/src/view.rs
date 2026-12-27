@@ -6,8 +6,9 @@ use std::borrow::Cow;
 
 use celestina_paint::{Color, IconKey, PixmapId, Rect, Role, ShapePath, TextStyle};
 use taffy::{
-    prelude::length, Dimension, Display, FlexDirection, LengthPercentage, LengthPercentageAuto,
-    Position,
+    prelude::{auto, fr, length, minmax, repeat},
+    AlignItems, Dimension, Display, FlexDirection, FlexWrap, GridTemplateComponent, JustifyContent,
+    LengthPercentage, LengthPercentageAuto, Position, RepetitionCount,
 };
 
 use crate::{
@@ -55,6 +56,26 @@ impl From<String> for LabelText {
     }
 }
 
+/// How a `Text` takes a width other than its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextFit {
+    /// As wide as the text, or wrapped at the view's `max_width`; its box
+    /// does not shrink below it. Forced narrower, one line ends in an
+    /// ellipsis.
+    #[default]
+    Natural,
+    /// Wrapped at the width the layout gives, down to the longest word; past
+    /// `max_lines` the last line ends in an ellipsis.
+    Wrap { max_lines: Option<u16> },
+    /// A file name under its tile: wrapped with its lines centred, and past
+    /// `max_lines` cut in the middle, keeping the extension.
+    WrapMiddle { max_lines: u16 },
+    /// One line cut at its end, down to no width.
+    End,
+    /// One line cut in its middle (paths, file names), down to no width.
+    Middle,
+}
+
 /// What a node draws.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ViewKind {
@@ -70,11 +91,14 @@ pub enum ViewKind {
         haze: bool,
         radius: f32,
     },
-    /// A run of text, wrapped at `max_width` logical px when given.
+    /// A run of text, no wider than `max_width` logical px when given (a
+    /// `Natural` one wraps there), fitted to its box as `fit` says. What names
+    /// the node reads `text`, never the cut.
     Text {
         text: String,
         style: TextStyle,
         max_width: Option<f32>,
+        fit: TextFit,
     },
     /// An icon fitted in a `size` square; semantic icons take `tint`.
     Icon {
@@ -282,6 +306,59 @@ pub enum WaveShape {
     Progress { fraction: f32 },
 }
 
+/// Where a box puts its children across its main axis ([`View::align`]); in
+/// a grid, up and down their cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+    /// Children with no size of their own take the whole room.
+    Stretch,
+}
+
+/// Where a box puts its children along its main axis ([`View::justify`]); in
+/// a grid, its columns across the box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Justify {
+    Start,
+    Center,
+    End,
+    /// The free room goes between the children, none at the edges.
+    Between,
+}
+
+/// One column of a grid ([`View::columns`]), logical px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Track {
+    Px(f32),
+    /// As wide as its widest content.
+    Auto,
+    /// A share of the room the other tracks leave, in proportion to the
+    /// number, however wide its content is.
+    Share(f32),
+    /// As many equal columns of at least `min` as fit the grid's width, which
+    /// must be definite. CSS allows it beside [`Track::Px`] tracks only.
+    Fill {
+        min: f32,
+    },
+}
+
+impl Track {
+    fn component(self) -> GridTemplateComponent<String> {
+        match self {
+            Track::Px(px) => GridTemplateComponent::Single(length(px)),
+            Track::Auto => GridTemplateComponent::Single(auto()),
+            Track::Share(share) => GridTemplateComponent::Single(minmax(length(0.0), fr(share))),
+            // A track of no width would repeat without end.
+            Track::Fill { min } => repeat(
+                RepetitionCount::AutoFill,
+                vec![minmax(length(min.max(1.0)), fr(1.0))],
+            ),
+        }
+    }
+}
+
 /// One keyed node of a view and its children, in paint order (the last
 /// child on top).
 #[derive(Clone, Debug, PartialEq)]
@@ -445,7 +522,46 @@ impl View {
         self
     }
 
-    /// The wrap width of a `Text`.
+    /// Wraps a `Text` at the width the layout gives it.
+    pub fn wrap(self) -> View {
+        self.fit(TextFit::Wrap { max_lines: None })
+    }
+
+    /// Wraps a `Text` into at most `n` lines, the last ending in an ellipsis
+    /// when there is more.
+    pub fn wrap_lines(self, n: u16) -> View {
+        self.fit(TextFit::Wrap { max_lines: Some(n) })
+    }
+
+    /// Wraps a `Text` into at most `n` centred lines, cut in the middle when
+    /// there is more ([`TextFit::WrapMiddle`]).
+    pub fn wrap_lines_middle(self, n: u16) -> View {
+        self.fit(TextFit::WrapMiddle { max_lines: n })
+    }
+
+    /// Cuts a one-line `Text` at its end to the width the layout gives it.
+    pub fn elide(self) -> View {
+        self.fit(TextFit::End)
+    }
+
+    /// Cuts a one-line `Text` in its middle, keeping both ends.
+    pub fn elide_middle(self) -> View {
+        self.fit(TextFit::Middle)
+    }
+
+    fn fit(mut self, to: TextFit) -> View {
+        if let ViewKind::Text { text, fit, .. } = &mut self.kind {
+            *fit = to;
+            // A one-line cut has no second line to give a break.
+            if matches!(to, TextFit::End | TextFit::Middle) && text.contains(['\n', '\r']) {
+                *text = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
+            }
+        }
+        self
+    }
+
+    /// The wrap width of a `Text`; one that wraps or elides to its box goes
+    /// no wider.
     pub fn max_width(mut self, w: f32) -> View {
         if let ViewKind::Text { max_width, .. } = &mut self.kind {
             *max_width = Some(w);
@@ -499,6 +615,63 @@ impl View {
     /// The space between children, both ways.
     pub fn gap(mut self, g: f32) -> View {
         self.style.gap = length(g);
+        self
+    }
+
+    pub fn align(mut self, a: Align) -> View {
+        self.style.align_items = match a {
+            Align::Start => AlignItems::START,
+            Align::Center => AlignItems::CENTER,
+            Align::End => AlignItems::END,
+            Align::Stretch => AlignItems::STRETCH,
+        };
+        self
+    }
+
+    pub fn justify(mut self, j: Justify) -> View {
+        self.style.justify_content = match j {
+            Justify::Start => JustifyContent::START,
+            Justify::Center => JustifyContent::CENTER,
+            Justify::End => JustifyContent::END,
+            Justify::Between => JustifyContent::SPACE_BETWEEN,
+        };
+        self
+    }
+
+    /// Children that do not fit go on to another line. Not [`View::wrap`],
+    /// which wraps a text.
+    pub fn wrap_items(mut self) -> View {
+        self.style.flex_wrap = FlexWrap::Wrap;
+        self
+    }
+
+    /// The narrowest the layout may make the node; 0.0 lets it go below what
+    /// it holds.
+    pub fn min_width(mut self, px: f32) -> View {
+        self.style.min_size.width = LengthPercentageAuto::length(px);
+        self
+    }
+
+    pub fn margin(mut self, t: f32, r: f32, b: f32, l: f32) -> View {
+        self.style.margin = taffy::Rect {
+            left: LengthPercentageAuto::length(l),
+            right: LengthPercentageAuto::length(r),
+            top: LengthPercentageAuto::length(t),
+            bottom: LengthPercentageAuto::length(b),
+        };
+        self
+    }
+
+    /// How much of a shortage of room the node takes: 1.0 unless set, 0.0 to
+    /// keep its size.
+    pub fn shrink(mut self, factor: f32) -> View {
+        self.style.flex_shrink = factor;
+        self
+    }
+
+    /// A [`grid`]'s columns; rows are added as the children need them.
+    pub fn columns(mut self, tracks: &[Track]) -> View {
+        self.style.grid_template_columns = tracks.iter().map(|t| t.component()).collect();
         self
     }
 
@@ -737,6 +910,19 @@ pub fn row(key: Key) -> View {
     flex_box(key, FlexDirection::Row)
 }
 
+/// A box laying its children out in the cells of [`View::columns`].
+pub fn grid(key: Key) -> View {
+    let mut v = flex_box(key, FlexDirection::Row);
+    v.style.display = Display::Grid;
+    v
+}
+
+/// An empty node that takes the free room, pushing what follows it to the
+/// end.
+pub fn spacer(key: Key) -> View {
+    row(key).grow()
+}
+
 pub fn text(key: Key, s: &str, style: TextStyle) -> View {
     View::new(
         key,
@@ -744,6 +930,7 @@ pub fn text(key: Key, s: &str, style: TextStyle) -> View {
             text: s.to_owned(),
             style,
             max_width: None,
+            fit: TextFit::Natural,
         },
     )
 }
@@ -1108,7 +1295,8 @@ mod tests {
             ViewKind::Text {
                 text: "Isla".into(),
                 style: body(),
-                max_width: Some(100.0)
+                max_width: Some(100.0),
+                fit: TextFit::Natural,
             }
         );
         let i = icon(Key::named("i"), "bell", 16.0).tint(Role::TextLo);

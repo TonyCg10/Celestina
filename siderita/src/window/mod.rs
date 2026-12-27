@@ -32,8 +32,10 @@ use celestina_app::{
     list::{ListOutcome, Rows},
     Glide, Key, MenuItem, ScrollState, TickCx, UiEvent, View, ViewCx,
 };
+use celestina_app_kit::size::corner_inset;
 use celestina_media::grid::GridState;
 use celestina_paint::{Role, TextStyle, Weight};
+use celestina_tokens::Metrics;
 use celestina_ui::{view, KeyMods, ListKey, Plate, PointerButton, PointerEvent, PointerPhase};
 use siderita_parts::{
     selection::{autoscroll, Band, Placed},
@@ -207,6 +209,8 @@ pub struct Window {
     next_tab: TabId,
     /// The size of the last view built, for the keys' page length.
     size: Cell<(f32, f32)>,
+    /// The theme's metrics as of the last view.
+    metrics: Cell<Option<Metrics>>,
     /// The search pill's box waits for the contents to leave before it
     /// shrinks.
     search_hold: bar::SearchHold,
@@ -375,6 +379,7 @@ impl Window {
     fn layout_input(&self, size: (f32, f32)) -> LayoutInput {
         LayoutInput {
             size,
+            metrics: self.metrics(),
             tabs: tabs::visible(self.tabs.len()),
             context: self.context().is_some(),
             details: self.mode == ViewMode::Details && !self.searching(),
@@ -382,6 +387,12 @@ impl Window {
             search_expanded: self.search.expanded,
             search_shown: None,
         }
+    }
+
+    fn metrics(&self) -> Metrics {
+        self.metrics
+            .get()
+            .unwrap_or_else(|| Metrics::of(Default::default(), Default::default()))
     }
 
     /// Where every piece sits at `size`, the search pill at its rest width.
@@ -465,14 +476,19 @@ impl Window {
                 cx.size.0,
             )
         } else {
-            title_bar(cx.theme, "siderita", &title, Some(status))
+            let mut bar = title_bar(cx.theme, "siderita", &title, Some(status));
+            // With no side panel the title starts in the window's corner.
+            let clear = corner_inset(cx.theme.metrics.radius.window);
+            bar.style.padding.left = taffy::LengthPercentage::length(clear);
+            bar
         };
-        bar.size(cx.size.0, layout::TOP_BAR_HEIGHT)
+        bar.size(cx.size.0, cx.theme.metrics.title_band)
             .absolute(0.0, 0.0)
     }
 
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         self.size.set(cx.size);
+        self.metrics.set(Some(cx.theme.metrics));
         let layout = self.frame_layout(cx);
         let frame = Frame::new(cx, &layout);
         let listed = self.listed();
@@ -701,7 +717,8 @@ impl Window {
             self.grid
                 .key(key, layout.columns(area.w), count, seen, &layout, area.w)
         } else {
-            let tops = views::item_tops(&views::list_items(&self.listed()));
+            let tops =
+                views::item_tops(&views::list_items(&self.listed()), self.metrics().large_row);
             self.list.key(key, mods, Rows::Varied(&tops), seen)
         };
         if moved == ListOutcome::Unused {
@@ -741,7 +758,7 @@ impl Window {
         if self.grid_shown() {
             views::grid_places(&listed, width)
         } else {
-            views::row_places(&listed, width)
+            views::row_places(&listed, width, self.metrics().large_row)
         }
     }
 

@@ -3,34 +3,30 @@
 
 use celestina_app::{
     controls::{button_with_icon, ButtonKind},
-    table::cut_to_width,
     UiEvent, ViewCx,
 };
+use celestina_app_pieces::{row as list_row, tile_selected, Cut, Lead, RowSpec, Tone};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, size, spacing};
-use celestina_ui::{view, Key, Plate, View};
+use celestina_tokens::generated::{icon, size};
+use celestina_ui::{view, Align, Justify, Key, Plate, View};
 use malaquita_core::{card::TechnicalCard, search::Origin};
-use taffy::{AlignItems, LengthPercentage};
+use taffy::{LengthPercentage, LengthPercentageAuto};
 
 use crate::{
     copy,
-    rows::{origin_label, origin_role},
+    rows::{origin_label, origin_tone},
     source::OperateKind,
-    widgets::{
-        blank, chip_width, chips, column_width, hint, id_of, label, note_height, plate, style,
-        tile, Stack, LABEL_HEIGHT, TALL_ROW,
-    },
+    widgets::{blank, chips, column, column_width, id_of, label, note, plate, style, tile},
 };
 
 use super::{Action, Calisto, Card, CardPage, Load, OriginFacts};
 
+/// Between a name and its summary.
+const LINE_GAP: f32 = 2.0;
 const HEAD_HEIGHT: f32 = 84.0;
 const OPTION_HEIGHT: f32 = 56.0;
 const SHOT_HEIGHT: f32 = 96.0;
-const FACT_HEIGHT: f32 = 48.0;
 const FIELD_HEIGHT: f32 = 44.0;
-const PERMISSION_LINE: f32 = 28.0;
-const BUTTON_HEIGHT: f32 = 38.0;
 /// The head puts the buttons beside the name from this width.
 const WIDE: f32 = 560.0;
 /// The technical card lists at most this many of a long list's entries.
@@ -99,133 +95,99 @@ impl CardPage {
 
     /// The page for an area `area` px.
     pub fn view(&self, area: (f32, f32), cx: &ViewCx<'_>) -> View {
-        let theme = cx.theme;
+        let missing = || {
+            blank(
+                "malaquita-card-missing",
+                "circle-alert",
+                false,
+                copy::card::MISSING_TITLE,
+                copy::card::MISSING_TEXT,
+                None,
+                cx,
+            )
+        };
         match &self.load {
             Load::Idle | Load::Loading => blank(
                 "malaquita-card-loading",
-                "loader-circle",
+                "package",
+                true,
                 copy::card::LOADING_TITLE,
                 copy::card::LOADING_TEXT,
-                Vec::new(),
-                area,
-                theme,
+                None,
+                cx,
             ),
-            Load::Missing => blank(
-                "malaquita-card-missing",
-                "circle-alert",
-                copy::card::MISSING_TITLE,
-                copy::card::MISSING_TEXT,
-                Vec::new(),
-                area,
-                theme,
-            ),
+            Load::Missing => missing(),
             Load::Ready(card) => {
                 let Some(origin) = self.selected_origin() else {
-                    return blank(
-                        "malaquita-card-missing",
-                        "circle-alert",
-                        copy::card::MISSING_TITLE,
-                        copy::card::MISSING_TEXT,
-                        Vec::new(),
-                        area,
-                        theme,
-                    );
+                    return missing();
                 };
                 let width = column_width(area.0);
-                let (column, height) = self.column(card, origin, width, cx);
-                self.scroller.view(scroll_key(), column, height, area.1)
+                let column = self.column(card, origin, width, cx);
+                self.scroller.view(scroll_key(), column, area.1)
             }
         }
     }
 
-    fn column(
-        &self,
-        card: &Card,
-        origin: &OriginFacts,
-        width: f32,
-        cx: &ViewCx<'_>,
-    ) -> (View, f32) {
-        let theme = cx.theme;
-        let mut stack = Stack::new(Key::named("malaquita-card-col"), width);
+    fn column(&self, card: &Card, origin: &OriginFacts, width: f32, cx: &ViewCx<'_>) -> View {
+        let mut blocks = Vec::new();
         let wide = width >= WIDE;
-        stack.push(head(card, origin, width, wide, cx), HEAD_HEIGHT);
+        let why_note =
+            |key: &'static str, text: &str| note(Key::named(key), "info", text, width, cx);
+        blocks.push(head(card, origin, width, wide, cx));
         if !wide {
-            stack.push(actions(card, origin, cx), BUTTON_HEIGHT);
+            blocks.push(actions(origin, cx));
         }
         if card.origins.len() > 1 {
-            stack.push(
-                label(
-                    Key::named("malaquita-card-where-label"),
-                    copy::card::WHERE,
-                    cx,
-                ),
-                LABEL_HEIGHT,
-            );
-            stack.push(self.selector(card, width, cx), OPTION_HEIGHT);
+            blocks.push(label(
+                Key::named("malaquita-card-where-label"),
+                copy::card::WHERE,
+                cx,
+            ));
+            blocks.push(self.selector(card, width, cx));
             let why = match origin.origin {
                 Origin::Repo { .. } => copy::card::WHY_REPO,
                 Origin::Flathub { .. } => copy::card::WHY_FLATPAK,
                 Origin::Aur => copy::card::WHY_AUR,
             };
-            stack.push(
-                hint(Key::named("malaquita-card-why"), "info", why, width, theme),
-                note_height(why, width, theme),
-            );
+            blocks.push(why_note("malaquita-card-why", why));
         }
         if card.has_card {
-            stack.push(
-                label(
-                    Key::named("malaquita-card-shots-label"),
-                    copy::card::SCREENSHOTS,
-                    cx,
-                ),
-                LABEL_HEIGHT,
-            );
-            stack.push(screenshots(width, cx), SHOT_HEIGHT);
+            blocks.push(label(
+                Key::named("malaquita-card-shots-label"),
+                copy::card::SCREENSHOTS,
+                cx,
+            ));
+            blocks.push(screenshots(width, cx));
         }
-        let (facts_view, facts_height) = facts(card, origin, width, cx);
-        stack.push(facts_view, facts_height);
+        blocks.push(facts(origin, width, cx));
         if !origin.new_deps.is_empty() && !origin.installed {
-            let (view, height) = self.deps(origin, width, cx);
-            stack.push(view, height);
+            blocks.push(self.deps(origin, width, cx));
         }
         if let Some(permissions) = &origin.permissions {
-            let (view, height) = permissions_block(permissions, width, cx);
-            stack.push(view, height);
+            blocks.push(permissions_block(permissions, width, cx));
         }
         if matches!(origin.origin, Origin::Aur) {
-            let (view, height) = aur_block(card, width, cx);
-            stack.push(view, height);
+            blocks.push(aur_block(card, width, cx));
         }
         if let Some(technical) = &card.technical {
-            let (view, height) = technical_block(technical, width, cx);
-            stack.push(view, height);
+            blocks.push(technical_block(technical, width, cx));
         }
         if !card.has_card && !matches!(origin.origin, Origin::Aur) {
-            stack.push(
-                hint(
-                    Key::named("malaquita-card-unseen"),
-                    "info",
-                    copy::card::NO_APP_CARD,
-                    width,
-                    theme,
-                ),
-                note_height(copy::card::NO_APP_CARD, width, theme),
-            );
+            blocks.push(why_note("malaquita-card-unseen", copy::card::NO_APP_CARD));
         }
-        stack.finish()
+        column(Key::named("malaquita-card-col"), width, cx.theme).children(blocks)
     }
 
     /// The origin selector: one radio card per origin; the first says «Recomendado».
     fn selector(&self, card: &Card, width: f32, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         let count = card.origins.len();
-        let cell = (width - (count as f32 - 1.0) * spacing::SM) / count as f32;
-        let mut row = view::row(Key::named("malaquita-card-selector")).gap(spacing::SM);
+        let gap = theme.spacing.sm;
+        let cell = (width - (count as f32 - 1.0) * gap) / count as f32;
+        let mut row = view::row(Key::named("malaquita-card-selector")).gap(gap);
         for (index, origin) in card.origins.iter().enumerate() {
             let chosen = index == self.selected.min(count - 1);
             let seed = id_of(&format!("origin{index}"));
-            let room = (cell - 2.0 * spacing::MD).max(0.0);
             let title = style(
                 theme.type_scale.row_title,
                 Weight::Semibold,
@@ -240,20 +202,23 @@ impl CardPage {
             );
             let name = origin_label(&origin.origin);
             let mut first_line = view::row(Key::indexed("malaquita-card-option-head", seed))
-                .gap(spacing::SM)
-                .child(view::text(
-                    Key::indexed("malaquita-card-option-name", seed),
-                    &name,
-                    title,
-                ));
-            first_line.style.align_items = AlignItems::CENTER;
+                .gap(gap)
+                .align(Align::Center)
+                .child(
+                    view::text(
+                        Key::indexed("malaquita-card-option-name", seed),
+                        &name,
+                        title,
+                    )
+                    .elide()
+                    .min_width(0.0),
+                );
             if index == 0 && count > 1 {
-                first_line = first_line.child(crate::widgets::chip(
+                first_line = first_line.child(celestina_app_pieces::chip(
                     Key::indexed("malaquita-card-option-chip", seed),
-                    Key::indexed("malaquita-card-option-chip-text", seed),
                     copy::chip::RECOMMENDED,
-                    Role::BadgeAccentFill,
-                    theme,
+                    Tone::Info,
+                    cx,
                 ));
             }
             let line = copy::card::option_line(
@@ -263,34 +228,36 @@ impl CardPage {
             );
             let mut option = view::col(origin_key(index))
                 .width(cell)
-                .height(OPTION_HEIGHT)
                 .radius(theme.radius_lg)
-                .fill(if chosen {
-                    Role::SurfaceSelected
-                } else {
-                    Role::Card
-                })
+                .fill(Role::Card)
+                .padding_xy(theme.spacing.md, theme.spacing.xs)
+                .justify(Justify::Center)
                 .clip()
                 .plate(Plate::Row)
                 .interactive()
                 .focusable()
                 .label(copy::card::option_label(&name, chosen))
                 .child(first_line)
-                .child(view::text(
-                    Key::indexed("malaquita-card-option-line", seed),
-                    &cut_to_width(&line, second.size, room),
-                    second,
-                ));
-            option.style.justify_content = taffy::JustifyContent::CENTER;
-            option.style.padding.left = LengthPercentage::length(spacing::MD);
-            option.style.padding.right = LengthPercentage::length(spacing::MD);
-            row = row.child(option);
+                .child(
+                    view::text(
+                        Key::indexed("malaquita-card-option-line", seed),
+                        &line,
+                        second,
+                    )
+                    .elide(),
+                );
+            option.style.min_size.height = LengthPercentageAuto::length(OPTION_HEIGHT);
+            row = row.child(if chosen {
+                tile_selected(option, theme)
+            } else {
+                option
+            });
         }
         row
     }
 
     /// The "new packages" block: the new dependencies, a few or all.
-    fn deps(&self, origin: &OriginFacts, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+    fn deps(&self, origin: &OriginFacts, width: f32, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         let names = if self.deps_open {
             origin.new_deps.join(", ")
@@ -299,15 +266,6 @@ impl CardPage {
             let more = if origin.new_deps.len() > 5 { "…" } else { "" };
             format!("{}{more}", shown.join(", "))
         };
-        let button = copy::card::deps_toggle(self.deps_open);
-        let room = (width - 2.0 * spacing::CARD_INSET - 2.0 * spacing::MD - 120.0).max(0.0);
-        let lines = ((names.chars().count() as f32 * theme.type_scale.row_secondary * 0.58)
-            / room.max(1.0))
-        .ceil()
-        .clamp(1.0, 6.0);
-        let text_height =
-            theme.type_scale.row_title * 1.4 + lines * theme.type_scale.row_secondary * 1.4;
-        let height = text_height.max(TALL_ROW);
         let first = style(
             theme.type_scale.row_title,
             Weight::Regular,
@@ -321,44 +279,39 @@ impl CardPage {
             Role::TextLo,
         );
         let text = view::col(Key::named("malaquita-card-deps-text"))
-            .width(room)
-            .child(view::text(
-                Key::named("malaquita-card-deps-title"),
-                copy::card::DEPS_TITLE,
-                first,
-            ))
+            .grow()
+            .min_width(0.0)
             .child(
-                view::text(Key::named("malaquita-card-deps-names"), &names, second).max_width(room),
-            );
-        let mut spacer = view::row(Key::named("malaquita-card-deps-spacer")).grow();
-        spacer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-        let mut row = view::row(Key::named("malaquita-card-deps-row"))
-            .height(height)
-            .gap(spacing::MD)
+                view::text(
+                    Key::named("malaquita-card-deps-title"),
+                    copy::card::DEPS_TITLE,
+                    first,
+                )
+                .elide(),
+            )
+            .child(view::text(Key::named("malaquita-card-deps-names"), &names, second).wrap());
+        let row = view::row(Key::named("malaquita-card-deps-row"))
+            .gap(theme.spacing.md)
+            .padding_xy(theme.spacing.md, theme.spacing.xs)
+            .align(Align::Center)
             .child(text)
-            .child(spacer)
-            .child(celestina_app::controls::button(
-                deps_key(),
-                button,
-                ButtonKind::Normal,
-                true,
-                cx,
-            ));
-        row.style.align_items = AlignItems::CENTER;
-        row.style.padding.left = LengthPercentage::length(spacing::MD);
-        row.style.padding.right = LengthPercentage::length(spacing::MD);
-        (
-            plate(Key::named("malaquita-card-deps"), vec![row], width, cx),
-            height + 2.0 * spacing::CARD_INSET,
-        )
+            .child(
+                celestina_app::controls::button(
+                    deps_key(),
+                    copy::card::deps_toggle(self.deps_open),
+                    ButtonKind::Normal,
+                    true,
+                    cx,
+                )
+                .shrink(0.0),
+            );
+        plate(Key::named("malaquita-card-deps"), vec![row], width, cx)
     }
 }
 
 fn head(card: &Card, origin: &OriginFacts, width: f32, wide: bool, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let seed = id_of(&card.id);
-    let buttons_room = if wide { 220.0 } else { 0.0 };
-    let room = (width - size::GLYPH_TILE_LG - 2.0 * spacing::LG - buttons_room).max(0.0);
     let name = style(
         theme.type_scale.display,
         Weight::Semibold,
@@ -366,35 +319,32 @@ fn head(card: &Card, origin: &OriginFacts, width: f32, wide: bool, cx: &ViewCx<'
         Role::TextHi,
     );
     let summary = style(theme.type_scale.body, Weight::Regular, false, Role::TextLo);
-    let mut items: Vec<(String, Role)> = card
+    let mut items: Vec<(String, Tone)> = card
         .origins
         .iter()
-        .map(|o| (origin_label(&o.origin), origin_role(&o.origin)))
+        .map(|o| (origin_label(&o.origin), origin_tone(&o.origin)))
         .collect();
     if origin.installed {
-        items.push((copy::chip::INSTALLED.to_owned(), Role::Success));
+        items.push((copy::chip::INSTALLED.to_owned(), Tone::Good));
     }
     let text = view::col(Key::indexed("malaquita-card-head-text", seed))
-        .width(room)
-        .gap(2.0)
-        .clip()
-        .child(view::text(
-            Key::indexed("malaquita-card-name", seed),
-            &cut_to_width(&card.name, name.size, room),
-            name,
-        ))
-        .child(view::text(
-            Key::indexed("malaquita-card-summary", seed),
-            &cut_to_width(&card.summary, summary.size, room),
-            summary,
-        ))
-        .child(chips("malaquita-card-chips", seed, &items, theme));
-    let mut spacer = view::row(Key::indexed("malaquita-card-head-spacer", seed)).grow();
-    spacer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+        .grow()
+        .min_width(0.0)
+        .gap(LINE_GAP)
+        .child(view::text(Key::indexed("malaquita-card-name", seed), &card.name, name).elide())
+        .child(
+            view::text(
+                Key::indexed("malaquita-card-summary", seed),
+                &card.summary,
+                summary,
+            )
+            .elide(),
+        )
+        .child(chips("malaquita-card-chips", seed, &items, cx));
     let mut head = view::row(Key::indexed("malaquita-card-head", seed))
         .width(width)
-        .height(HEAD_HEIGHT)
-        .gap(spacing::LG)
+        .gap(theme.spacing.lg)
+        .align(Align::Center)
         .child(tile(
             Key::indexed("malaquita-card-tile", seed),
             card.icon.as_ref(),
@@ -405,21 +355,20 @@ fn head(card: &Card, origin: &OriginFacts, width: f32, wide: bool, cx: &ViewCx<'
             },
             size::GLYPH_TILE_LG,
         ))
-        .child(text)
-        .child(spacer);
+        .child(text);
     if wide {
-        head = head.child(actions(card, origin, cx));
+        head = head.child(actions(origin, cx).shrink(0.0));
     }
-    head.style.align_items = AlignItems::CENTER;
-    head.style.padding.left = LengthPercentage::length(spacing::SM);
+    head.style.min_size.height = LengthPercentageAuto::length(HEAD_HEIGHT);
+    head.style.padding.left = LengthPercentage::length(theme.spacing.sm);
     head
 }
 
 /// Install or remove, for the origin the selector shows.
-fn actions(card: &Card, origin: &OriginFacts, cx: &ViewCx<'_>) -> View {
-    let _ = card;
-    let mut row = view::row(Key::named("malaquita-card-actions")).gap(spacing::SM);
-    row.style.align_items = AlignItems::CENTER;
+fn actions(origin: &OriginFacts, cx: &ViewCx<'_>) -> View {
+    let row = view::row(Key::named("malaquita-card-actions"))
+        .gap(cx.theme.spacing.sm)
+        .align(Align::Center);
     if origin.installed {
         row.child(button_with_icon(
             remove_key(),
@@ -446,74 +395,84 @@ fn actions(card: &Card, origin: &OriginFacts, cx: &ViewCx<'_>) -> View {
 fn screenshots(width: f32, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let count = if width >= WIDE { 3 } else { 2 };
-    let cell = (width - (count as f32 - 1.0) * spacing::MD) / count as f32;
-    let mut row = view::row(Key::named("malaquita-card-shots")).gap(spacing::MD);
+    let gap = theme.spacing.md;
+    let cell = (width - (count as f32 - 1.0) * gap) / count as f32;
+    let words = style(
+        theme.type_scale.caption,
+        Weight::Regular,
+        false,
+        Role::TextLo,
+    );
+    let mut row = view::row(Key::named("malaquita-card-shots")).gap(gap);
     for at in 0..count {
-        let mut shot = view::col(Key::indexed("malaquita-card-shot", at as u64))
-            .size(cell, SHOT_HEIGHT)
-            .radius(theme.radius_lg)
-            .fill(Role::ControlFill)
-            .gap(spacing::SM)
-            .child(
-                view::icon(
-                    Key::indexed("malaquita-card-shot-icon", at as u64),
-                    "file-image",
-                    icon::MD,
+        row = row.child(
+            view::col(Key::indexed("malaquita-card-shot", at as u64))
+                .size(cell, SHOT_HEIGHT)
+                .radius(theme.radius_lg)
+                .fill(Role::ControlFill)
+                .gap(theme.spacing.sm)
+                .padding_xy(theme.spacing.md, 0.0)
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .child(
+                    view::icon(
+                        Key::indexed("malaquita-card-shot-icon", at as u64),
+                        "file-image",
+                        icon::MD,
+                    )
+                    .tint(Role::TextFaint),
                 )
-                .tint(Role::TextFaint),
-            )
-            .child(view::text(
-                Key::indexed("malaquita-card-shot-text", at as u64),
-                &cut_to_width(
-                    copy::card::NO_SCREENSHOTS,
-                    theme.type_scale.caption,
-                    cell - 2.0 * spacing::MD,
+                .child(
+                    view::text(
+                        Key::indexed("malaquita-card-shot-text", at as u64),
+                        copy::card::NO_SCREENSHOTS,
+                        words,
+                    )
+                    .elide()
+                    .max_width((cell - 2.0 * gap).max(0.0)),
                 ),
-                style(
-                    theme.type_scale.caption,
-                    Weight::Regular,
-                    false,
-                    Role::TextLo,
-                ),
-            ));
-        shot.style.align_items = AlignItems::CENTER;
-        shot.style.justify_content = taffy::JustifyContent::CENTER;
-        row = row.child(shot);
+        );
     }
     row
 }
 
 fn fact_cell(index: usize, name: &str, value: &str, width: f32, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
-    let room = (width - spacing::MD).max(0.0);
+    let caption = style(
+        theme.type_scale.caption,
+        Weight::Regular,
+        false,
+        Role::TextLo,
+    );
+    let strong = style(
+        theme.type_scale.row_title,
+        Weight::Semibold,
+        false,
+        Role::TextHi,
+    );
     view::col(Key::indexed("malaquita-card-fact", index as u64))
         .width(width)
-        .height(FACT_HEIGHT)
-        .clip()
-        .child(view::text(
-            Key::indexed("malaquita-card-fact-name", index as u64),
-            name,
-            style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                false,
-                Role::TextLo,
-            ),
-        ))
-        .child(view::text(
-            Key::indexed("malaquita-card-fact-value", index as u64),
-            &cut_to_width(value, theme.type_scale.row_title, room),
-            style(
-                theme.type_scale.row_title,
-                Weight::Semibold,
-                false,
-                Role::TextHi,
-            ),
-        ))
+        .padding_sides(0.0, 0.0, theme.spacing.xs)
+        .child(
+            view::text(
+                Key::indexed("malaquita-card-fact-name", index as u64),
+                name,
+                caption,
+            )
+            .elide(),
+        )
+        .child(
+            view::text(
+                Key::indexed("malaquita-card-fact-value", index as u64),
+                value,
+                strong,
+            )
+            .wrap_lines(2),
+        )
 }
 
 /// The version, origin, sizes and new dependencies of the selected origin.
-fn facts(card: &Card, origin: &OriginFacts, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+fn facts(origin: &OriginFacts, width: f32, cx: &ViewCx<'_>) -> View {
     let unknown = copy::card::UNKNOWN;
     let deps = if origin.installed {
         copy::card::ALREADY_INSTALLED.to_owned()
@@ -550,8 +509,8 @@ fn facts(card: &Card, origin: &OriginFacts, width: f32, cx: &ViewCx<'_>) -> (Vie
         ),
         (copy::card::NEW_DEPS, deps),
     ];
-    let _ = card;
-    let inner = width - 2.0 * spacing::CARD_INSET - 2.0 * spacing::MD;
+    let theme = cx.theme;
+    let inner = width - 2.0 * theme.metrics.plate_padding - 2.0 * theme.spacing.md;
     let columns = if width >= 640.0 {
         5
     } else if width >= 420.0 {
@@ -560,27 +519,17 @@ fn facts(card: &Card, origin: &OriginFacts, width: f32, cx: &ViewCx<'_>) -> (Vie
         2
     };
     let cell = inner / columns as f32;
-    let mut grid = view::col(Key::named("malaquita-card-facts-grid")).gap(spacing::SM);
-    let mut lines = 0;
+    let mut grid = view::col(Key::named("malaquita-card-facts-grid"))
+        .gap(theme.spacing.sm)
+        .padding_xy(theme.spacing.md, theme.spacing.sm);
     for (line, group) in cells.chunks(columns).enumerate() {
         let mut row = view::row(Key::indexed("malaquita-card-facts-line", line as u64));
         for (offset, (name, value)) in group.iter().enumerate() {
             row = row.child(fact_cell(line * columns + offset, name, value, cell, cx));
         }
         grid = grid.child(row);
-        lines += 1;
     }
-    grid.style.padding.left = LengthPercentage::length(spacing::MD);
-    grid.style.padding.top = LengthPercentage::length(spacing::SM);
-    grid.style.padding.bottom = LengthPercentage::length(spacing::SM);
-    let height = lines as f32 * FACT_HEIGHT
-        + (lines as f32 - 1.0).max(0.0) * spacing::SM
-        + 2.0 * spacing::SM
-        + 2.0 * spacing::CARD_INSET;
-    (
-        plate(Key::named("malaquita-card-facts"), vec![grid], width, cx),
-        height,
-    )
+    plate(Key::named("malaquita-card-facts"), vec![grid], width, cx)
 }
 
 /// The Flatpak permissions of the selected origin as chips and the way to Barita.
@@ -588,46 +537,31 @@ fn permissions_block(
     permissions: &malaquita_core::flatpak::Permissions,
     width: f32,
     cx: &ViewCx<'_>,
-) -> (View, f32) {
+) -> View {
     let theme = cx.theme;
-    let items = copy::card::permission_chips(permissions);
-    let inner = width - 2.0 * spacing::CARD_INSET - 2.0 * spacing::MD;
-    let mut lines: Vec<Vec<(String, Role)>> = vec![Vec::new()];
-    let mut used = 0.0;
-    for (text, broad) in items {
-        let need = chip_width(&text, theme) + spacing::XS;
-        if used + need > inner && !lines.last().is_some_and(Vec::is_empty) {
-            lines.push(Vec::new());
-            used = 0.0;
-        }
-        used += need;
-        let role = if broad {
-            Role::Warning
-        } else {
-            Role::ControlFill
-        };
-        if let Some(line) = lines.last_mut() {
-            line.push((text, role));
-        }
-    }
-    let mut body = view::col(Key::named("malaquita-card-perms-lines")).gap(spacing::XS);
-    for (at, line) in lines.iter().enumerate() {
-        if line.is_empty() {
-            body = body.child(view::text(
-                Key::named("malaquita-card-perms-none"),
-                copy::card::NO_PERMISSIONS,
-                style(
-                    theme.type_scale.row_secondary,
-                    Weight::Regular,
-                    false,
-                    Role::TextLo,
-                ),
-            ));
-        } else {
-            body = body.child(chips("malaquita-card-perms-chips", at as u64, line, theme));
-        }
-    }
-    body.style.padding.left = LengthPercentage::length(spacing::MD);
+    let items: Vec<(String, Tone)> = copy::card::permission_chips(permissions)
+        .into_iter()
+        .map(|(text, broad)| (text, if broad { Tone::Warn } else { Tone::Plain }))
+        .collect();
+    let body = if items.is_empty() {
+        view::text(
+            Key::named("malaquita-card-perms-none"),
+            copy::card::NO_PERMISSIONS,
+            style(
+                theme.type_scale.row_secondary,
+                Weight::Regular,
+                false,
+                Role::TextLo,
+            ),
+        )
+        .wrap()
+    } else {
+        chips("malaquita-card-perms-chips", 0, &items, cx)
+    };
+    let mut lines = view::col(Key::named("malaquita-card-perms-lines"))
+        .padding_xy(theme.spacing.md, 0.0)
+        .child(body);
+    lines.style.padding.bottom = LengthPercentage::length(theme.spacing.sm);
     let title = view::text(
         Key::named("malaquita-card-perms-title"),
         copy::card::PERMISSIONS,
@@ -637,162 +571,107 @@ fn permissions_block(
             false,
             Role::TextHi,
         ),
-    );
-    let mut spacer = view::row(Key::named("malaquita-card-perms-spacer")).grow();
-    spacer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    )
+    .elide()
+    .grow()
+    .min_width(0.0);
     let mut head = view::row(Key::named("malaquita-card-perms-head"))
-        .height(BUTTON_HEIGHT + spacing::SM)
+        .height(theme.metrics.button + theme.spacing.sm)
+        .gap(theme.spacing.md)
+        .align(Align::Center)
         .child(title)
-        .child(spacer)
-        .child(button_with_icon(
-            barita_key(),
-            "shield",
-            copy::card::OPEN_BARITA,
-            ButtonKind::Normal,
-            true,
-            cx,
-        ));
-    head.style.align_items = AlignItems::CENTER;
-    head.style.padding.left = LengthPercentage::length(spacing::MD);
-    head.style.padding.right = LengthPercentage::length(spacing::SM);
-    let height = BUTTON_HEIGHT
-        + spacing::SM
-        + lines.len() as f32 * PERMISSION_LINE
-        + spacing::SM
-        + 2.0 * spacing::CARD_INSET;
-    (
-        plate(
-            Key::named("malaquita-card-perms"),
-            vec![head, body],
-            width,
-            cx,
-        ),
-        height,
+        .child(
+            button_with_icon(
+                barita_key(),
+                "shield",
+                copy::card::OPEN_BARITA,
+                ButtonKind::Normal,
+                true,
+                cx,
+            )
+            .shrink(0.0),
+        );
+    head.style.padding.left = LengthPercentage::length(theme.spacing.md);
+    head.style.padding.right = LengthPercentage::length(theme.spacing.sm);
+    plate(
+        Key::named("malaquita-card-perms"),
+        vec![head, lines],
+        width,
+        cx,
     )
 }
 
 /// Calisto's state and the AUR facts.
-fn aur_block(card: &Card, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
-    let theme = cx.theme;
+fn aur_block(card: &Card, width: f32, cx: &ViewCx<'_>) -> View {
     let (title, sub) = copy::card::calisto(card.calisto.as_ref());
     let tone = match card.calisto {
         Some(Calisto::Approved { .. }) => Role::Success,
         Some(_) => Role::Warning,
         None => Role::TextLo,
     };
-    let inner = width - 2.0 * spacing::CARD_INSET;
-    let mut rows = vec![two_line_row(
-        "malaquita-card-calisto",
-        0,
-        "shield",
-        tone,
-        &title,
-        &sub,
-        inner,
-        theme,
-    )];
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
+    let line = |at: u64, glyph, tone, first: &str, second: &str, cut| {
+        let spec = RowSpec {
+            lead: Lead::View(
+                view::icon(Key::indexed("malaquita-card-aur-icon", at), glyph, icon::MD).tint(tone),
+            ),
+            title: first,
+            detail: Some(second),
+            detail_cut: cut,
+            selected: false,
+            enabled: true,
+            trailing: Vec::new(),
+        };
+        let mut row = list_row(Key::indexed("malaquita-card-aur", at), spec, cx).width(inner);
+        row.interactive = false;
+        row.focusable = false;
+        row
+    };
+    let mut rows = vec![line(0, "shield", tone, &title, &sub, Cut::Wrap)];
     if let Some(info) = &card.aur {
-        let mut facts: Vec<(String, String)> = Vec::new();
+        let mut facts: Vec<(&str, String, Cut)> = Vec::new();
         if let Some(maintainer) = &info.maintainer {
-            facts.push((copy::card::MAINTAINER.to_owned(), maintainer.clone()));
+            facts.push((copy::card::MAINTAINER, maintainer.clone(), Cut::End));
         }
         if let Some(votes) = info.votes {
-            facts.push((copy::card::VOTES.to_owned(), votes.to_string()));
+            facts.push((copy::card::VOTES, votes.to_string(), Cut::End));
         }
         if let Some(date) = &info.out_of_date {
             facts.push((
-                copy::card::OUT_OF_DATE.to_owned(),
+                copy::card::OUT_OF_DATE,
                 copy::card::flagged_on(date),
+                Cut::End,
             ));
         }
         if let Some(url) = &info.url {
-            facts.push((copy::card::PAGE.to_owned(), url.clone()));
+            facts.push((copy::card::PAGE, url.clone(), Cut::Middle));
         }
-        for (at, (name, value)) in facts.iter().enumerate() {
-            rows.push(two_line_row(
-                "malaquita-card-aur",
-                at as u64 + 1,
-                "info",
-                Role::TextLo,
-                name,
-                value,
-                inner,
-                theme,
-            ));
+        for (at, (name, value, cut)) in facts.iter().enumerate() {
+            rows.push(line(at as u64 + 1, "info", Role::TextLo, name, value, *cut));
         }
     }
-    let height = rows.len() as f32 * TALL_ROW + 2.0 * spacing::CARD_INSET;
-    (
-        plate(Key::named("malaquita-card-aur-card"), rows, width, cx),
-        height,
-    )
-}
-
-/// A row of two lines with a leading icon.
-#[allow(clippy::too_many_arguments)]
-fn two_line_row(
-    prefix: &'static str,
-    at: u64,
-    glyph: &'static str,
-    tone: Role,
-    first: &str,
-    second: &str,
-    width: f32,
-    theme: &celestina_paint::Theme,
-) -> View {
-    let room = (width - 3.0 * spacing::MD - icon::MD).max(0.0);
-    let first_style = style(
-        theme.type_scale.row_title,
-        Weight::Regular,
-        false,
-        Role::TextHi,
-    );
-    let second_style = style(
-        theme.type_scale.row_secondary,
-        Weight::Regular,
-        false,
-        Role::TextLo,
-    );
-    let text = view::col(Key::indexed(prefix, at * 8 + 1))
-        .width(room)
-        .clip()
-        .child(view::text(
-            Key::indexed(prefix, at * 8 + 2),
-            &cut_to_width(first, first_style.size, room),
-            first_style,
-        ))
-        .child(view::text(
-            Key::indexed(prefix, at * 8 + 3),
-            &cut_to_width(second, second_style.size, room),
-            second_style,
-        ));
-    let mut row = view::row(Key::indexed(prefix, at * 8))
-        .width(width)
-        .height(TALL_ROW)
-        .gap(spacing::MD)
-        .child(view::icon(Key::indexed(prefix, at * 8 + 4), glyph, icon::MD).tint(tone))
-        .child(text);
-    row.style.align_items = AlignItems::CENTER;
-    row.style.padding.left = LengthPercentage::length(spacing::MD);
-    row
+    plate(Key::named("malaquita-card-aur-card"), rows, width, cx)
 }
 
 /// The technical card of a package with no application card: the fields of `pacman -Si`/`-Qi`.
-fn technical_block(technical: &TechnicalCard, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
-    let theme = cx.theme;
-    let inner = width - 2.0 * spacing::CARD_INSET;
-    let mut fields: Vec<(&str, String)> = Vec::new();
+fn technical_block(technical: &TechnicalCard, width: f32, cx: &ViewCx<'_>) -> View {
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
+    let mut fields: Vec<(&str, String, bool)> = Vec::new();
     if let Some(repo) = &technical.repo {
-        fields.push((copy::card::REPOSITORY, repo.clone()));
+        fields.push((copy::card::REPOSITORY, repo.clone(), false));
     }
     if !technical.licenses.is_empty() {
-        fields.push((copy::card::LICENSES, technical.licenses.join(", ")));
+        fields.push((copy::card::LICENSES, technical.licenses.join(", "), false));
     }
     if let Some(url) = &technical.url {
-        fields.push((copy::card::PAGE, url.clone()));
+        fields.push((copy::card::PAGE, url.clone(), true));
     }
     if let Some(reason) = technical.install_reason {
-        fields.push((copy::card::REASON, copy::card::reason(reason).to_owned()));
+        fields.push((
+            copy::card::REASON,
+            copy::card::reason(reason).to_owned(),
+            false,
+        ));
     }
     let lists: [(&str, &Vec<String>); 4] = [
         (copy::card::DEPENDS, &technical.depends),
@@ -802,24 +681,20 @@ fn technical_block(technical: &TechnicalCard, width: f32, cx: &ViewCx<'_>) -> (V
     ];
     for (name, list) in lists {
         if !list.is_empty() {
-            fields.push((name, listed(list)));
+            fields.push((name, listed(list), false));
         }
     }
     if !technical.files.is_empty() {
-        fields.push((copy::card::FILES, listed(&technical.files)));
+        fields.push((copy::card::FILES, listed(&technical.files), true));
     }
     let rows: Vec<View> = fields
         .iter()
         .enumerate()
-        .map(|(at, (name, value))| field_row(at as u64, name, value, inner, theme))
+        .map(|(at, (name, value, path))| field_row(at as u64, name, value, *path, inner, cx.theme))
         .collect();
-    let height = rows.len() as f32 * FIELD_HEIGHT + 2.0 * spacing::CARD_INSET;
     let mut all = vec![label_row(copy::card::TECHNICAL, cx)];
     all.extend(rows);
-    (
-        plate(Key::named("malaquita-card-technical"), all, width, cx),
-        height + LABEL_HEIGHT,
-    )
+    plate(Key::named("malaquita-card-technical"), all, width, cx)
 }
 
 fn label_row(text: &str, cx: &ViewCx<'_>) -> View {
@@ -837,8 +712,15 @@ fn listed(list: &[String]) -> String {
     }
 }
 
-fn field_row(at: u64, name: &str, value: &str, width: f32, theme: &celestina_paint::Theme) -> View {
-    let room = (width - 2.0 * spacing::MD).max(0.0);
+/// A field's name over its value; a path or an address is cut in the middle.
+fn field_row(
+    at: u64,
+    name: &str,
+    value: &str,
+    path: bool,
+    width: f32,
+    theme: &celestina_paint::Theme,
+) -> View {
     let first = style(
         theme.type_scale.caption,
         Weight::Regular,
@@ -851,21 +733,28 @@ fn field_row(at: u64, name: &str, value: &str, width: f32, theme: &celestina_pai
         false,
         Role::TextHi,
     );
+    let value = view::text(
+        Key::indexed("malaquita-card-field", at * 4 + 2),
+        value,
+        second,
+    );
     let mut row = view::col(Key::indexed("malaquita-card-field", at * 4))
         .width(width)
-        .height(FIELD_HEIGHT)
-        .clip()
-        .child(view::text(
-            Key::indexed("malaquita-card-field", at * 4 + 1),
-            name,
-            first,
-        ))
-        .child(view::text(
-            Key::indexed("malaquita-card-field", at * 4 + 2),
-            &cut_to_width(value, second.size, room),
-            second,
-        ));
-    row.style.justify_content = taffy::JustifyContent::CENTER;
-    row.style.padding.left = LengthPercentage::length(spacing::MD);
+        .padding_xy(theme.spacing.md, 0.0)
+        .justify(Justify::Center)
+        .child(
+            view::text(
+                Key::indexed("malaquita-card-field", at * 4 + 1),
+                name,
+                first,
+            )
+            .elide(),
+        )
+        .child(if path {
+            value.elide_middle()
+        } else {
+            value.elide()
+        });
+    row.style.min_size.height = LengthPercentageAuto::length(FIELD_HEIGHT);
     row
 }

@@ -48,6 +48,12 @@ path = "src/main.rs"
 # file itself, so the window needs no `celestina-settings` of its own.
 # With the picture loader (its default feature): the history's thumbnails.
 celestina-app = { path = "../celestina/crates/celestina-app" }
+# The suite's shared pieces: the page frame, the dialog and the empty state.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
+# The selected row's mark.
+celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
+# The stored material, for the region selector's accent before a first frame.
+celestina-settings = { path = "../celestina-rs/crates/celestina-settings" }
 # The painter's theme and semantic roles a view is described with.
 celestina-paint = { path = "../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders; the tests lay a view out with it.
@@ -64,7 +70,7 @@ selenita-core = { path = "../celestina-rs/crates/selenita-core" }
 selenita-engine = { path = "../celestina-rs/crates/selenita-engine" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # A row's date in the system's zone, as `selenita-core` names the files:
 # the same chrono with its clock, already in the lockfile.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

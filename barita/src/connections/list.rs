@@ -2,19 +2,18 @@
 //! rows in the list beside the detail.
 
 use calisto_client::{AppKind, Area, ConnectionItem};
-use celestina_app::{table::cut_to_width, ViewCx};
+use celestina_app::ViewCx;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, size, spacing};
+use celestina_tokens::generated::{icon, size};
 use celestina_ui::{view, Key, Plate, View};
-use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
+use taffy::{AlignItems, JustifyContent};
 
-use crate::widgets::tinted_chip;
 use crate::{
     clock::parse_iso,
     copy,
     permissions::tile,
     source::{self, Env},
-    widgets::{card_height, chip, chip_width, id_of, label, plate, style, LABEL_HEIGHT, TALL_ROW},
+    widgets::{chosen, id_of, label, plate, style, tag},
 };
 
 /// The key of the bucket of connections whose executable Calisto could not name exactly.
@@ -91,14 +90,7 @@ fn row(item: &ConnectionItem, selected: bool, push: bool, width: f32, cx: &ViewC
     let name = name_of(item);
     let sub = copy::connections::destinations(item.destinations, !item.notify);
     let chip_text = (item.new > 0).then(|| copy::connections::new_chip(item.new));
-    let chip_room = chip_text
-        .as_ref()
-        .map_or(0.0, |text| chip_width(text, theme) + spacing::MD);
     let cut_text = item.cut.is_some().then_some(copy::blocks::CHIP_CUT);
-    let chip_room = chip_room + cut_text.map_or(0.0, |text| chip_width(text, theme) + spacing::MD);
-    let go_room = if push { icon::MD + spacing::MD } else { 0.0 };
-    let room =
-        (width - 2.0 * spacing::SM - spacing::MD - size::GLYPH_TILE - chip_room - go_room).max(0.0);
     let first = style(
         theme.type_scale.row_title,
         Weight::Regular,
@@ -112,31 +104,23 @@ fn row(item: &ConnectionItem, selected: bool, push: bool, width: f32, cx: &ViewC
         Role::TextLo,
     );
     let mut text = view::col(Key::indexed("barita-conn-app-text", seed))
-        .width(room)
+        .grow()
+        .min_width(0.0)
         .clip()
-        .child(view::text(
-            Key::indexed("barita-conn-app-name", seed),
-            &cut_to_width(&name, first.size, room),
-            first,
-        ))
-        .child(view::text(
-            Key::indexed("barita-conn-app-sub", seed),
-            &cut_to_width(&sub, second.size, room),
-            second,
-        ));
+        .child(view::text(Key::indexed("barita-conn-app-name", seed), &name, first).elide())
+        .child(view::text(Key::indexed("barita-conn-app-sub", seed), &sub, second).elide());
     text.style.justify_content = JustifyContent::CENTER;
     let themed = matches!(
         item.app.kind,
         AppKind::Flatpak | AppKind::Desktop | AppKind::Profile
     )
     .then_some(item.app.id.as_str());
-    let mut spacer = view::row(Key::indexed("barita-conn-app-spacer", seed)).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut node = view::row(key)
         .width(width)
-        .height(TALL_ROW)
+        .height(theme.metrics.large_row)
         .radius(theme.radius_md)
-        .gap(spacing::MD)
+        .gap(theme.spacing.md)
+        .padding_xy(theme.spacing.sm, 0.0)
         .clip()
         .plate(Plate::Row)
         .interactive()
@@ -148,26 +132,28 @@ fn row(item: &ConnectionItem, selected: bool, push: bool, width: f32, cx: &ViewC
             copy::connections::icon(&item.app.kind),
             size::GLYPH_TILE,
         ))
-        .child(text)
-        .child(spacer);
+        .child(text);
     if let Some(cut_text) = cut_text {
-        node = node.child(tinted_chip(
-            Key::indexed("barita-conn-app-cut", seed),
-            Key::indexed("barita-conn-app-cut-text", seed),
-            cut_text,
-            Role::DangerFill,
-            Role::DangerFillInk,
-            theme,
-        ));
+        node = node.child(
+            tag(
+                Key::indexed("barita-conn-app-cut", seed),
+                cut_text,
+                Role::DangerFill,
+                cx,
+            )
+            .shrink(0.0),
+        );
     }
     if let Some(chip_text) = &chip_text {
-        node = node.child(chip(
-            Key::indexed("barita-conn-app-chip", seed),
-            Key::indexed("barita-conn-app-chip-text", seed),
-            chip_text,
-            Role::AccentSoft,
-            theme,
-        ));
+        node = node.child(
+            tag(
+                Key::indexed("barita-conn-app-chip", seed),
+                chip_text,
+                Role::AccentSoft,
+                cx,
+            )
+            .shrink(0.0),
+        );
     }
     if push {
         node = node.child(
@@ -180,26 +166,20 @@ fn row(item: &ConnectionItem, selected: bool, push: bool, width: f32, cx: &ViewC
         );
     }
     node.style.align_items = AlignItems::CENTER;
-    node.style.padding.left = LengthPercentage::length(spacing::SM);
-    node.style.padding.right = LengthPercentage::length(spacing::SM);
-    if selected && !push {
-        node = node.fill(Role::SurfaceSelected);
-    }
-    node
+    chosen(node, selected && !push, theme)
 }
 
-/// The groups of rows and how tall they are together. `push` is the narrow window, where a row
-/// leads to the detail page and is never «selected».
+/// The groups of rows. `push` is the narrow window, where a row leads to the detail page and is
+/// never «selected».
 pub fn view_rows(
     items: &[ConnectionItem],
     selected: Option<&str>,
     push: bool,
     width: f32,
     cx: &ViewCx<'_>,
-) -> (Vec<View>, f32) {
-    let inner = width - 2.0 * spacing::CARD_INSET;
+) -> Vec<View> {
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let mut out = Vec::new();
-    let mut total = 0.0;
     for (at, group) in [Group::Apps, Group::Services, Group::Unknown]
         .into_iter()
         .enumerate()
@@ -212,7 +192,6 @@ pub fn view_rows(
         if rows.is_empty() {
             continue;
         }
-        total += LABEL_HEIGHT + card_height(rows.len(), TALL_ROW) + 2.0 * spacing::SM;
         out.push(label(
             Key::indexed("barita-conn-group", at as u64),
             group.title(),
@@ -225,5 +204,5 @@ pub fn view_rows(
             cx,
         ));
     }
-    (out, total)
+    out
 }

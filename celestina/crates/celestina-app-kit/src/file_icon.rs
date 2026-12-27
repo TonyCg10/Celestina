@@ -373,6 +373,7 @@ pub fn backdrop(tone: Rgba) -> Rgba {
 fn ink_on(ground: Rgba, alpha: f32) -> Rgba {
     let (l, c, h) = oklch(ground);
     if l <= icon::EMBLEM_INK_THRESHOLD {
+        // style: allow an OKLCH conversion result, not a chosen colour
         Rgba {
             a: alpha,
             ..icon::SHEET
@@ -458,6 +459,7 @@ pub fn from_oklch(l: f32, c: f32, h: f32, alpha: f32) -> Rgba {
         ch = channels(l, lo, h);
     }
     let [r, g, b] = ch.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    // style: allow an OKLCH conversion result, not a chosen colour
     Rgba { r, g, b, a: alpha }
 }
 

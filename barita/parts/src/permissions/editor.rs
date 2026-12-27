@@ -6,17 +6,16 @@ use calisto_client::{
 };
 use celestina_app::{
     controls::{button_with_icon, check_capsule, icon_button, ButtonKind, Label},
-    table::cut_to_width,
     ViewCx,
 };
-use celestina_paint::{Role, Theme, Weight};
-use celestina_tokens::generated::{control, icon, size, spacing};
+use celestina_paint::{Role, Weight};
+use celestina_tokens::generated::{icon, size};
 use celestina_ui::{view, Key, View};
-use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
+use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
 use crate::{
     copy,
-    widgets::{chip, chip_width, id_of, label, plate, style, LABEL_HEIGHT, TALL_ROW},
+    widgets::{id_of, label, plate, style, tag},
 };
 
 use super::{
@@ -82,15 +81,6 @@ pub enum Row {
     Bus(BusRow),
     Env(EnvRow),
     Portal(PortalRow),
-}
-
-impl Row {
-    fn height(&self) -> f32 {
-        match self {
-            Row::Divider => DIVIDER_ROW,
-            _ => TALL_ROW,
-        }
-    }
 }
 
 /// A titled card of rows.
@@ -424,8 +414,6 @@ pub struct Spec<'a> {
     /// The blue «puesto por ti» that follows the line under the title.
     pub note: Option<&'a str>,
     pub trailing: Vec<View>,
-    /// Their widths and the gaps between them.
-    pub trail: f32,
 }
 
 fn part(prefix: &'static str, id: u64, n: u64) -> Key {
@@ -433,18 +421,10 @@ fn part(prefix: &'static str, id: u64, n: u64) -> Key {
 }
 
 /// A row of a card `width` wide: the optional lead, the title with its chip over the key, what trails.
-pub fn prow(spec: Spec<'_>, width: f32, theme: &Theme) -> View {
+pub fn prow(spec: Spec<'_>, width: f32, cx: &ViewCx<'_>) -> View {
     const P: &str = "barita-perm-row";
     let id = spec.id;
-    let lead_width = if spec.lead.is_some() {
-        icon::SM + spacing::MD
-    } else {
-        0.0
-    };
-    let room = (width - 3.0 * spacing::MD - lead_width - spec.trail - 2.0 * spacing::SM).max(0.0);
-    let chip_room = spec
-        .chip
-        .map_or(0.0, |text| chip_width(text, theme) + spacing::SM);
+    let theme = cx.theme;
     let first = style(
         theme.type_scale.row_title,
         Weight::Regular,
@@ -461,29 +441,16 @@ pub fn prow(spec: Spec<'_>, width: f32, theme: &Theme) -> View {
         true,
         Role::TextLo,
     );
-    let mut head = view::row(part(P, id, 1)).gap(spacing::SM).child(view::text(
-        part(P, id, 2),
-        &cut_to_width(spec.title, first.size, (room - chip_room).max(0.0)),
-        first,
-    ));
+    let mut head = view::row(part(P, id, 1))
+        .gap(theme.spacing.sm)
+        .child(view::text(part(P, id, 2), spec.title, first).elide());
     head.style.align_items = AlignItems::CENTER;
     if let Some(text) = spec.chip {
-        head = head.child(chip(
-            part(P, id, 3),
-            part(P, id, 4),
-            text,
-            Role::Warning,
-            theme,
-        ));
+        head = head.child(tag(part(P, id, 3), text, Role::Warning, cx).shrink(0.0));
     }
-    let note_room = spec.note.map_or(0.0, |text| {
-        text.chars().count() as f32 * theme.type_scale.caption * 0.58 + DOT + 2.0 * spacing::SM
-    });
-    let mut under = view::row(part(P, id, 8)).gap(spacing::SM).child(view::text(
-        part(P, id, 6),
-        &cut_to_width(spec.sub, second.size, (room - note_room).max(0.0)),
-        second,
-    ));
+    let mut under = view::row(part(P, id, 8))
+        .gap(theme.spacing.sm)
+        .child(view::text(part(P, id, 6), spec.sub, second).elide_middle());
     under.style.align_items = AlignItems::CENTER;
     if let Some(text) = spec.note {
         let blue = style(
@@ -496,32 +463,36 @@ pub fn prow(spec: Spec<'_>, width: f32, theme: &Theme) -> View {
             .child(
                 view::row(part(P, id, 9))
                     .size(DOT, DOT)
+                    .shrink(0.0)
                     .radius(DOT / 2.0)
                     .fill(Role::AccentLink),
             )
-            .child(view::text(part(P, id, 10), text, blue));
+            .child(view::text(part(P, id, 10), text, blue).shrink(0.0));
     }
     let mut labels = view::col(part(P, id, 5))
-        .width(room)
+        .grow()
+        .min_width(0.0)
         .clip()
         .child(head)
         .child(under);
     labels.style.justify_content = JustifyContent::CENTER;
-    let mut spacer = view::row(part(P, id, 7)).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut node = view::row(part(P, id, 0))
         .width(width)
-        .height(TALL_ROW)
         .radius(theme.radius_md)
-        .gap(spacing::MD)
+        .gap(theme.spacing.md)
+        .padding_xy(theme.spacing.md, theme.spacing.xs)
         .clip();
+    node.style.min_size.height = LengthPercentageAuto::length(theme.metrics.large_row);
     if let Some(lead) = spec.lead {
-        node = node.child(lead);
+        node = node.child(lead.shrink(0.0));
     }
-    let mut node = node.child(labels).child(spacer).children(spec.trailing);
+    let mut node = node.child(labels).children(
+        spec.trailing
+            .into_iter()
+            .map(|view| view.shrink(0.0))
+            .collect::<Vec<_>>(),
+    );
     node.style.align_items = AlignItems::CENTER;
-    node.style.padding.left = LengthPercentage::length(spacing::MD);
-    node.style.padding.right = LengthPercentage::length(spacing::MD);
     node
 }
 
@@ -534,7 +505,7 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
     match row {
         Row::Divider => view::row(Key::named("barita-perm-other-paths"))
             .height(DIVIDER_ROW)
-            .padding_xy(spacing::MD, 0.0)
+            .padding_xy(cx.theme.spacing.md, 0.0)
             .child(view::text(
                 Key::named("barita-perm-other-paths-text"),
                 copy::permissions::OTHER_PATHS,
@@ -548,7 +519,6 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
         Row::Entry(e) => {
             let id = entry_id(&e.permission, &e.entry);
             let mut trailing = Vec::new();
-            let mut trail = 0.0;
             if e.mine {
                 trailing.push(icon_button(
                     revert_key(&e.permission, &e.entry),
@@ -557,7 +527,6 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
                     enabled,
                     cx,
                 ));
-                trail += control::ICON_BUTTON_SIZE + spacing::MD;
             }
             trailing.push(
                 check_capsule(
@@ -568,7 +537,6 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
                 )
                 .label(e.label.clone()),
             );
-            trail += control::CHECK_CAPSULE_WIDTH;
             let lead = (e.permission == Permission::Filesystems
                 && !vocabulary::is_listed(&e.permission, &e.entry))
             .then(|| glyph(id, if e.on { "folder" } else { "eye-off" }));
@@ -586,27 +554,24 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
                         copy::permissions::YOU_REMOVED
                     }),
                     trailing,
-                    trail,
                 },
                 width,
-                theme,
+                cx,
             )
         }
         Row::Bus(b) => {
             let id = bus_id(&b.bus, &b.name);
             let mut trailing = Vec::new();
-            let mut trail = 0.0;
             let word = copy::permissions::policy_chip(&b.policy);
-            trailing.push(chip(
+            trailing.push(tag(
                 part("barita-perm-policy", id, 0),
-                part("barita-perm-policy", id, 1),
                 &word,
                 if b.broad {
                     Role::Warning
                 } else {
                     Role::ControlFill
                 },
-                theme,
+                cx,
             ));
             trailing.push(icon_button(
                 Key::indexed(DROP, id),
@@ -615,7 +580,6 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
                 enabled && b.mine,
                 cx,
             ));
-            trail += chip_width(&word, theme) + control::ICON_BUTTON_SIZE + spacing::MD;
             prow(
                 Spec {
                     id,
@@ -626,24 +590,20 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
                     sub: &copy::permissions::policy_text(&b.policy),
                     note: b.mine.then_some(copy::permissions::YOU_SET),
                     trailing,
-                    trail,
                 },
                 width,
-                theme,
+                cx,
             )
         }
         Row::Env(e) => {
             let id = env_id(&e.name);
-            let mut trailing = Vec::new();
-            let mut trail = 0.0;
-            trailing.push(icon_button(
+            let trailing = vec![icon_button(
                 Key::indexed(DROP, id),
                 "x",
                 Label::owned(copy::permissions::drop_name(&e.name)),
                 enabled && e.mine,
                 cx,
-            ));
-            trail += control::ICON_BUTTON_SIZE;
+            )];
             let sub = if e.value.is_empty() {
                 copy::permissions::EMPTY_VALUE
             } else {
@@ -659,10 +619,9 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
                     sub,
                     note: e.mine.then_some(copy::permissions::YOU_SET),
                     trailing,
-                    trail,
                 },
                 width,
-                theme,
+                cx,
             )
         }
         Row::Portal(p) => {
@@ -678,7 +637,6 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
                 ),
                 check_capsule(Key::indexed(PORTAL, id), p.on, enabled, cx).label(what.clone()),
             ];
-            let trail = control::ICON_BUTTON_SIZE + control::CHECK_CAPSULE_WIDTH + spacing::MD;
             prow(
                 Spec {
                     id,
@@ -693,35 +651,24 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
                     },
                     note: None,
                     trailing,
-                    trail,
                 },
                 width,
-                theme,
+                cx,
             )
         }
     }
 }
 
-/// The blocks as views, and how tall they are together.
-pub fn blocks_view(
-    blocks: &[Block],
-    enabled: bool,
-    width: f32,
-    cx: &ViewCx<'_>,
-) -> (Vec<View>, f32) {
-    let inner = width - 2.0 * spacing::CARD_INSET;
+/// The blocks as views.
+pub fn blocks_view(blocks: &[Block], enabled: bool, width: f32, cx: &ViewCx<'_>) -> Vec<View> {
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let mut out = Vec::new();
-    let mut total = 0.0;
     for (at, block) in blocks.iter().enumerate() {
         let rows: Vec<View> = block
             .rows
             .iter()
             .map(|row| row_view(row, enabled, inner, cx))
             .collect();
-        total += LABEL_HEIGHT
-            + block.rows.iter().map(Row::height).sum::<f32>()
-            + 2.0 * spacing::CARD_INSET
-            + 2.0 * spacing::SM;
         out.push(label(
             Key::indexed("barita-perm-block-label", at as u64),
             &block.title,
@@ -734,7 +681,7 @@ pub fn blocks_view(
             cx,
         ));
     }
-    (out, total)
+    out
 }
 
 /// The header of an editor: the tile, the name and its line, then what the page puts at the right.
@@ -754,35 +701,35 @@ pub fn header(
         Target::Screencast => (None, "monitor"),
         Target::Profile(_) => (None, "app-window"),
     };
-    let button_room = action.as_ref().map_or(0.0, |_| 160.0);
-    let back_room = back
-        .as_ref()
-        .map_or(0.0, |_| control::ICON_BUTTON_SIZE + spacing::MD);
-    let room = (width - size::GLYPH_TILE - 2.0 * spacing::MD - button_room - back_room).max(0.0);
     let text = view::col(Key::named("barita-perm-head-text"))
-        .width(room)
+        .grow()
+        .min_width(0.0)
         .clip()
-        .child(view::text(
-            Key::named("barita-perm-head-name"),
-            &cut_to_width(name, theme.type_scale.body, room),
-            style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi),
-        ))
-        .child(view::text(
-            Key::named("barita-perm-head-sub"),
-            &cut_to_width(sub, theme.type_scale.caption, room),
-            style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                false,
-                Role::TextLo,
-            ),
-        ));
-    let mut spacer = view::row(Key::named("barita-perm-head-spacer")).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
+        .child(
+            view::text(
+                Key::named("barita-perm-head-name"),
+                name,
+                style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi),
+            )
+            .elide(),
+        )
+        .child(
+            view::text(
+                Key::named("barita-perm-head-sub"),
+                sub,
+                style(
+                    theme.type_scale.caption,
+                    Weight::Regular,
+                    false,
+                    Role::TextLo,
+                ),
+            )
+            .elide_middle(),
+        );
     let mut head = view::row(Key::named("barita-perm-head"))
         .width(width)
         .height(HEAD)
-        .gap(spacing::MD);
+        .gap(theme.spacing.md);
     if let Some(back) = back {
         head = head.child(back);
     }
@@ -793,10 +740,9 @@ pub fn header(
             glyph_name,
             size::GLYPH_TILE,
         ))
-        .child(text)
-        .child(spacer);
+        .child(text);
     if let Some(action) = action {
-        head = head.child(action);
+        head = head.child(action.shrink(0.0));
     }
     head.style.align_items = AlignItems::CENTER;
     head

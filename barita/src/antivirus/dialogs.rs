@@ -11,7 +11,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_tokens::generated::{control, icon};
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -249,7 +249,7 @@ pub(super) fn view(dialog: &Restore, env: &Env, can: bool, cx: &ViewCx<'_>) -> V
     let name = shorten(&dialog.name, NAME_SHOWN);
     let title = words::restore_title(&name, &shorten(&folder(&dialog.from), NAME_SHOWN));
     let mut body = view::col(k(0))
-        .gap(spacing::MD)
+        .gap(cx.theme.spacing.md)
         .child(text(
             1,
             &title,
@@ -267,9 +267,9 @@ pub(super) fn view(dialog: &Restore, env: &Env, can: bool, cx: &ViewCx<'_>) -> V
             room,
         ));
     let note = |id: u64, words: &str, ink: Role| {
-        let width = (room - icon::SM - spacing::SM).max(1.0);
+        let width = (room - icon::SM - cx.theme.spacing.sm).max(1.0);
         let mut row = view::row(k(id))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .child(view::icon(k(id + 1), "circle-alert", icon::SM).tint(ink))
             .child(text(
                 id + 2,
@@ -300,7 +300,7 @@ pub(super) fn view(dialog: &Restore, env: &Env, can: bool, cx: &ViewCx<'_>) -> V
         }
         Answer::Refused(why) => body = body.child(note(20, why, Role::Danger)),
         Answer::Pending(Some(to)) | Answer::Ready(to) => {
-            let inner = (room - 2.0 * spacing::MD).max(0.0);
+            let inner = (room - 2.0 * cx.theme.spacing.md).max(0.0);
             let path = view::text(
                 k(4),
                 &visible(&shorten(&tilde(to), PATH_SHOWN)),
@@ -316,7 +316,7 @@ pub(super) fn view(dialog: &Restore, env: &Env, can: bool, cx: &ViewCx<'_>) -> V
                 view::col(k(5))
                     .radius(theme.radius_md)
                     .fill(Role::ControlFill)
-                    .padding(spacing::MD)
+                    .padding(cx.theme.spacing.md)
                     .child(path),
             );
             if *to != dialog.from {
@@ -324,7 +324,7 @@ pub(super) fn view(dialog: &Restore, env: &Env, can: bool, cx: &ViewCx<'_>) -> V
             }
         }
     }
-    let label_room = (room - control::CHECK_CAPSULE_WIDTH - spacing::MD).max(1.0);
+    let label_room = (room - control::CHECK_CAPSULE_WIDTH - cx.theme.spacing.md).max(1.0);
     let labels = view::col(k(6))
         .width(label_room)
         .child(text(
@@ -344,13 +344,13 @@ pub(super) fn view(dialog: &Restore, env: &Env, can: bool, cx: &ViewCx<'_>) -> V
             label_room,
         ));
     let mut never = view::row(k(9))
-        .gap(spacing::MD)
+        .gap(cx.theme.spacing.md)
         .child(labels)
         .child(check_capsule(never_key(), dialog.allow, true, cx).label(words::NEVER_AGAIN));
     never.style.align_items = AlignItems::CENTER;
     let ready = there && can && matches!(dialog.answer, Answer::Ready(_));
     let mut buttons = view::row(k(40))
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(button(
             cancel_key(),
             words::CANCEL,

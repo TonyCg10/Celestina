@@ -6,12 +6,11 @@ use celestina_app::{
     Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, View};
 
 use super::{
-    buttons, cancel_button, cancel_key, column, confirm_button, confirm_key, heading, paragraph,
-    second_key, text_style, third_key, Answer, Confirmed,
+    cancel_button, cancel_key, confirm_button, confirm_key, framed, paragraph, second_key,
+    text_style, third_key, Answer, Confirmed,
 };
 use crate::copy;
 
@@ -92,17 +91,14 @@ impl ConflictDialog {
     }
 
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
-        let mut parts = vec![
-            heading(cx, "sid-conflict-title", copy::CONFLICT_TITLE),
-            paragraph(
-                cx,
-                "sid-conflict-body",
-                &copy::conflict_body(&self.name, self.remaining - 1),
-                Role::TextLo,
-            ),
-        ];
+        let mut parts = vec![paragraph(
+            cx,
+            "sid-conflict-body",
+            &copy::conflict_body(&self.name, self.remaining - 1),
+            Role::TextLo,
+        )];
         if self.offers_all() {
-            let mut line = view::row(Key::named("sid-conflict-all-row")).gap(spacing::SM);
+            let mut line = view::row(Key::named("sid-conflict-all-row")).gap(cx.theme.spacing.sm);
             line.style.align_items = taffy::AlignItems::CENTER;
             parts.push(line.children([
                 check_capsule(all_key(), self.apply_all, true, cx),
@@ -118,8 +114,11 @@ impl ConflictDialog {
                 ),
             ]));
         }
-        parts.push(buttons(
-            "sid-conflict-buttons",
+
+        framed(
+            "sid-conflict",
+            copy::CONFLICT_TITLE,
+            parts,
             vec![
                 cancel_button(cx, copy::DIALOG_CANCEL),
                 button(third_key(), copy::DIALOG_SKIP, ButtonKind::Normal, true, cx),
@@ -132,7 +131,7 @@ impl ConflictDialog {
                 ),
                 confirm_button(cx, copy::CONFLICT_REPLACE, ButtonKind::Main, true),
             ],
-        ));
-        column("sid-conflict", parts)
+            cx,
+        )
     }
 }

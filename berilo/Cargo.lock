@@ -326,6 +326,7 @@ dependencies = [
  "berilo-vault-io",
  "celestina-app",
  "celestina-app-kit",
+ "celestina-app-pieces",
  "celestina-paint",
  "celestina-tokens",
  "celestina-ui",
@@ -551,6 +552,7 @@ dependencies = [
  "berilo-settings",
  "celestina-app",
  "celestina-app-kit",
+ "celestina-app-pieces",
  "celestina-paint",
  "celestina-ui",
  "taffy",
@@ -754,6 +756,7 @@ dependencies = [
  "celestina-app-kit",
  "celestina-paint",
  "celestina-settings",
+ "celestina-tokens",
  "celestina-ui",
  "celestina-wayland",
  "taffy",
@@ -775,6 +778,18 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "celestina-app-pieces"
+version = "0.1.0"
+dependencies = [
+ "celestina-app",
+ "celestina-app-kit",
+ "celestina-paint",
+ "celestina-tokens",
+ "celestina-ui",
+ "taffy",
 ]
 
 [[package]]
@@ -3004,6 +3019,7 @@ checksum = "31f7bd2d97198df05186f93a3a3c306845f40e8b3c22bf9279cdd7e5cf5fea7d"
 dependencies = [
  "serde",
  "slotmap",
+ "smallvec",
 ]
 
 [[package]]

@@ -8,9 +8,10 @@ use celestina_app::{
     modal::{sized, DialogSize},
     AppCx, FileFilter, ViewCx,
 };
+use celestina_app_pieces::{state, State};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{border, spacing};
-use celestina_ui::{view, FieldId, Key, View};
+use celestina_tokens::generated::border;
+use celestina_ui::{view, FieldId, Justify, Key, View};
 use pirita_core::{CoverOrigin, ProgramId};
 use pirita_io::{
     covers::{self, CoverJob, CoverResult},
@@ -154,8 +155,8 @@ fn thumb_id(program: &ProgramId, grid: u64) -> ProgramId {
 
 fn thumb_width(cx: &ViewCx<'_>) -> f32 {
     let card = DialogSize::XWide.width(cx.size.0, cx.theme);
-    let inner = card - 2.0 * spacing::LG;
-    ((inner - (COLUMNS as f32 - 1.0) * spacing::SM) / COLUMNS as f32)
+    let inner = card - 2.0 * cx.theme.spacing.lg;
+    ((inner - (COLUMNS as f32 - 1.0) * cx.theme.spacing.sm) / COLUMNS as f32)
         .floor()
         .max(1.0)
 }
@@ -163,7 +164,7 @@ fn thumb_width(cx: &ViewCx<'_>) -> f32 {
 /// The rows of thumbnails that fit the window's height, at most the three
 /// the dialog asks for.
 fn rows_fitting(cx: &ViewCx<'_>) -> usize {
-    let row = (thumb_width(cx) * 1.5).floor() + spacing::SM;
+    let row = (thumb_width(cx) * 1.5).floor() + cx.theme.spacing.sm;
     (((cx.size.1 - FRAME_HEIGHT) / row).floor().max(1.0) as usize).min(3)
 }
 
@@ -184,14 +185,14 @@ fn thumb(
     let selected = dialog.chosen == Some(index);
     let mut node = view::col(thumb_key(index))
         .label(copy::cover_thumb_label(index + 1, total, selected))
-        .radius(ui::COVER_CORNER)
+        .radius(cx.theme.metrics.radius.md)
         .ring_outside(border::FOCUS)
         .interactive()
         .focusable()
         .child(ui::cover(
             Key::indexed("pirita-cover-thumb-art", index as u64),
             size,
-            ui::COVER_CORNER,
+            cx.theme.metrics.radius.md,
             picture,
         ));
     if selected {
@@ -200,35 +201,36 @@ fn thumb(
     node
 }
 
-fn message(cx: &ViewCx<'_>, name: &str, title: &str, body: &str) -> View {
-    let scale = &cx.theme.type_scale;
-    let mut column = view::col(Key::named(name)).gap(spacing::XS).child(ui::text(
-        Key::indexed(name, 1),
-        title,
-        scale.body,
-        Weight::Semibold,
-        Role::TextHi,
-    ));
-    if !body.is_empty() {
-        column = column.child(ui::text(
-            Key::indexed(name, 2),
-            body,
-            scale.row_secondary,
-            Weight::Regular,
-            Role::TextLo,
-        ));
-    }
-    column
+fn message(
+    cx: &ViewCx<'_>,
+    name: &'static str,
+    title: &str,
+    body: &str,
+    action: Option<View>,
+) -> View {
+    let spec = State {
+        icon: "circle-alert",
+        busy: false,
+        phrase: title,
+        explanation: (!body.is_empty()).then_some(body),
+        action,
+    };
+    let mut view = state(name, spec, cx);
+    // A card is not a pane: the pane's vertical room would pass a low window.
+    let room = taffy::LengthPercentage::length(cx.theme.spacing.sm);
+    view.style.padding.top = room;
+    view.style.padding.bottom = room;
+    view
 }
 
 fn plates(cx: &ViewCx<'_>) -> View {
     let width = thumb_width(cx);
-    let mut row = view::row(Key::named("pirita-cover-plates")).gap(spacing::SM);
+    let mut row = view::row(Key::named("pirita-cover-plates")).gap(cx.theme.spacing.sm);
     for i in 0..COLUMNS {
         row = row.child(ui::cover(
             Key::indexed("pirita-cover-plate", i as u64),
             (width, (width * 1.5).floor()),
-            ui::COVER_CORNER,
+            cx.theme.metrics.radius.md,
             None,
         ));
     }
@@ -239,10 +241,10 @@ fn body_of(cx: &ViewCx<'_>, dialog: &Dialog, covers: &Covers) -> View {
     let scale = &cx.theme.type_scale;
     match &dialog.stage {
         Stage::Searching => {
-            let mut line = view::row(Key::named("pirita-cover-searching")).gap(spacing::SM);
+            let mut line = view::row(Key::named("pirita-cover-searching")).gap(cx.theme.spacing.sm);
             line.style.align_items = AlignItems::CENTER;
             view::col(Key::named("pirita-cover-state"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
                 .child(
                     line.child(spinner(Key::named("pirita-cover-spinner"), cx))
                         .child(ui::text(
@@ -260,10 +262,11 @@ fn body_of(cx: &ViewCx<'_>, dialog: &Dialog, covers: &Covers) -> View {
             "pirita-cover-none",
             &copy::cover_none_title(&dialog.term),
             copy::COVER_NOT_FOUND_BODY,
+            None,
         ),
         Stage::Choices(grids) => {
             let mut column = view::col(Key::named("pirita-cover-grids"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
                 .child(ui::text(
                     Key::named("pirita-cover-count"),
                     &copy::cover_count(grids.len()),
@@ -274,8 +277,8 @@ fn body_of(cx: &ViewCx<'_>, dialog: &Dialog, covers: &Covers) -> View {
             let shown = grids.iter().take(rows_fitting(cx) * COLUMNS);
             let shown: Vec<&Grid> = shown.collect();
             for (row_at, chunk) in shown.chunks(COLUMNS).enumerate() {
-                let mut row =
-                    view::row(Key::indexed("pirita-cover-row", row_at as u64)).gap(spacing::SM);
+                let mut row = view::row(Key::indexed("pirita-cover-row", row_at as u64))
+                    .gap(cx.theme.spacing.sm);
                 for (i, grid) in chunk.iter().enumerate() {
                     let index = row_at * COLUMNS + i;
                     row = row.child(thumb(cx, dialog, (index, grids.len()), grid, covers));
@@ -289,29 +292,26 @@ fn body_of(cx: &ViewCx<'_>, dialog: &Dialog, covers: &Covers) -> View {
             "pirita-cover-nokey",
             copy::COVER_NO_KEY_TITLE,
             copy::COVER_NO_KEY_BODY,
+            None,
         ),
-        Stage::Offline => message(
-            cx,
-            "pirita-cover-offline",
-            copy::COVER_OFFLINE_TITLE,
-            copy::COVER_OFFLINE_BODY,
-        )
-        .child(
-            view::row(Key::named("pirita-cover-retry-row")).child(button(
-                retry_key(),
-                copy::RETRY,
-                ButtonKind::Normal,
-                true,
+        Stage::Offline => {
+            let retry = button(retry_key(), copy::RETRY, ButtonKind::Normal, true, cx);
+            message(
                 cx,
-            )),
-        ),
+                "pirita-cover-offline",
+                copy::COVER_OFFLINE_TITLE,
+                copy::COVER_OFFLINE_BODY,
+                Some(retry),
+            )
+        }
         Stage::NotFound => message(
             cx,
             "pirita-cover-notfound",
             &copy::cover_none_title(&dialog.term),
             copy::COVER_NOT_FOUND_BODY,
+            None,
         ),
-        Stage::Rejected => message(cx, "pirita-cover-rejected", copy::COVER_REJECTED, ""),
+        Stage::Rejected => message(cx, "pirita-cover-rejected", copy::COVER_REJECTED, "", None),
     }
 }
 
@@ -319,14 +319,17 @@ fn body_of(cx: &ViewCx<'_>, dialog: &Dialog, covers: &Covers) -> View {
 pub fn modal(cx: &ViewCx<'_>, dialog: &Dialog, covers: &Covers) -> View {
     let scale = &cx.theme.type_scale;
     let body = view::col(Key::named("pirita-cover-body"))
-        .gap(spacing::MD)
-        .child(ui::text(
-            Key::named("pirita-cover-title"),
-            &copy::cover_title(&dialog.name),
-            scale.title,
-            Weight::Semibold,
-            Role::TextHi,
-        ))
+        .gap(cx.theme.spacing.md)
+        .child(
+            ui::text(
+                Key::named("pirita-cover-title"),
+                &copy::cover_title(&dialog.name),
+                scale.title,
+                Weight::Semibold,
+                Role::TextHi,
+            )
+            .wrap(),
+        )
         .child(text_field(
             field_key(),
             COVER_FIELD,
@@ -338,7 +341,7 @@ pub fn modal(cx: &ViewCx<'_>, dialog: &Dialog, covers: &Covers) -> View {
         .child(body_of(cx, dialog, covers))
         .child(
             view::row(Key::named("pirita-cover-sources"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
                 .child(button(
                     file_key(),
                     copy::COVER_CHOOSE_FILE,
@@ -356,7 +359,8 @@ pub fn modal(cx: &ViewCx<'_>, dialog: &Dialog, covers: &Covers) -> View {
         )
         .child(
             view::row(Key::named("pirita-cover-buttons"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
+                .justify(Justify::End)
                 .child(button(
                     cancel_key(),
                     copy::CANCEL,

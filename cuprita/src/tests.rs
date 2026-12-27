@@ -1,7 +1,7 @@
 //! The window's layout and navigation, laid out for real with the toolkit's
 //! tree and a fixed-width measure, and the handlers that need no window.
 
-use celestina_app::nav::Section as _;
+use celestina_app::{nav::Section as _, ControlSurface, SurfaceLook, ViewCx};
 use celestina_paint::Theme;
 use celestina_tokens::generated::control;
 use celestina_ui::{UiEvent, View};
@@ -11,6 +11,9 @@ use crate::{
     fake::Mode,
     section::{placeholder_page, Section},
 };
+
+/// The window's smallest size, as `main` asks for it.
+const MIN_SIZE: (f32, f32) = (560.0, 420.0);
 
 /// The toolkit's side list as this application builds it: its key prefix and
 /// its sections, so a test names only the section.
@@ -42,10 +45,22 @@ fn texts_of(view: &View) -> Vec<String> {
     out
 }
 
-fn window(app: &Cuprita, width: f32) -> View {
+/// `build` with the context a frame of `size` gives the window.
+fn built(size: (f32, f32), build: impl FnOnce(&ViewCx<'_>) -> View) -> View {
     let theme = Theme::dark();
-    let page = placeholder_page(app.section(), &theme);
-    app.frame(&theme, (width, 640.0), page, None)
+    let probe = celestina_ui::Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &probe, std::time::Instant::now(), build)
+}
+
+fn window(app: &Cuprita, width: f32) -> View {
+    let page = placeholder_page(app.section(), &Theme::dark());
+    built((width, 640.0), |cx| app.frame(page, None, cx))
 }
 
 #[test]
@@ -111,7 +126,7 @@ fn width_under_720_shows_the_rail_not_the_list() {
     let tree = laid_out(wide.clone(), (880.0, 640.0));
     assert_eq!(
         rect_of(&tree, nav::root_key()).w,
-        nav::plate_width(NavMode::List)
+        nav::plate_width(&Theme::dark(), NavMode::List)
     );
     assert!(texts_of(&wide).contains(&Section::Audio.title().to_owned()));
 
@@ -119,7 +134,7 @@ fn width_under_720_shows_the_rail_not_the_list() {
     let tree = laid_out(narrow.clone(), (622.0, 640.0));
     assert_eq!(
         rect_of(&tree, nav::root_key()).w,
-        nav::plate_width(NavMode::Rail)
+        nav::plate_width(&Theme::dark(), NavMode::Rail)
     );
     // The rail draws icons only: no title is in its view.
     assert!(texts_of(&nav::view(&Theme::dark(), 622.0, Section::Audio)).is_empty());
@@ -128,18 +143,8 @@ fn width_under_720_shows_the_rail_not_the_list() {
 /// A page of `count` equal sections as `cards::page` lays it out in a window
 /// of `width`, inside the frame the window gives it.
 fn cards_in(width: f32, count: usize) -> celestina_ui::Tree {
-    use celestina_app::{ControlSurface, SurfaceLook};
-    let theme = Theme::dark();
-    let surface = ControlSurface::new();
-    let probe = celestina_ui::Tree::new(true, &theme);
-    let look = SurfaceLook {
-        theme: &theme,
-        size: (width, 900.0),
-        text_scale: 1.0,
-        reduced_motion: true,
-    };
     let app = Cuprita::new();
-    let view = surface.build(&look, &probe, std::time::Instant::now(), |cx| {
+    let view = built((width, 900.0), |cx| {
         let sections = (0..count as u64)
             .map(|index| {
                 crate::cards::section(
@@ -154,12 +159,7 @@ fn cards_in(width: f32, count: usize) -> celestina_ui::Tree {
                 )
             })
             .collect();
-        app.frame(
-            &theme,
-            (width, 900.0),
-            crate::cards::page(sections, cx),
-            None,
-        )
+        app.frame(crate::cards::page(sections, cx), None, cx)
     });
     laid_out(view, (width, 900.0))
 }
@@ -171,7 +171,7 @@ fn page_starts_at_the_title_line() {
         let column = rect_of(&tree, celestina_ui::Key::indexed("cuprita-cards-column", 0));
         assert_eq!(
             column.x,
-            celestina_app::page::content_start(width),
+            celestina_app::page::content_start(&Theme::dark(), width),
             "{width}"
         );
     }
@@ -279,7 +279,7 @@ fn the_content_area_never_outgrows_the_window() {
     let app = Cuprita::new();
     for width in [560.0, 622.0, 880.0, 1400.0] {
         let tree = laid_out(window(&app, width), (width, 640.0));
-        let main = rect_of(&tree, celestina_ui::Key::named("cuprita-main"));
+        let main = rect_of(&tree, celestina_ui::Key::named("cuprita/content"));
         let list = nav::width(nav::mode(width));
         assert_eq!(main.x, list, "{width}");
         assert_eq!(main.w, width - list, "{width}");
@@ -338,7 +338,7 @@ fn loaded(section: Section) -> Cuprita {
 
 /// `app`'s window, or its dialog in the modal layer, built for `size`.
 fn fit_view(app: &Cuprita, theme: &Theme, size: (f32, f32), modal: bool) -> View {
-    use celestina_app::{App, ControlSurface, SurfaceLook};
+    use celestina_app::App;
     let seed = celestina_ui::Tree::new(true, theme);
     let look = SurfaceLook {
         theme,
@@ -361,7 +361,7 @@ fn fit_view(app: &Cuprita, theme: &Theme, size: (f32, f32), modal: bool) -> View
 
 #[test]
 fn every_page_fits() {
-    use celestina_app::controls::testing::fit::{check_fit, starts_at_title, FIT_RADII, FIT_SIZES};
+    use celestina_app::controls::testing::fit::{check_fit, starts_at_title, FIT_SIZES};
     let mut windows: Vec<(String, Cuprita, bool)> = Section::ALL
         .into_iter()
         .map(|section| (section.slug().to_owned(), loaded(section), false))
@@ -372,14 +372,16 @@ fn every_page_fits() {
     join.on_event(UiEvent::Click(crate::network::join_key("guest-wifi")));
     windows.push(("network-password".to_owned(), join, true));
 
+    let mut forget = loaded(Section::Network);
+    forget.on_event(UiEvent::Click(crate::network::forget_key("home-wifi")));
+    windows.push(("network-forget".to_owned(), forget, true));
+
     for (name, app, modal) in &windows {
-        for size in FIT_SIZES {
-            for radius in FIT_RADII {
-                let build = |theme: &Theme, size| fit_view(app, theme, size, *modal);
-                let faults = check_fit(&build, size, radius);
-                assert_eq!(faults, vec![], "{name} at {size:?} r{radius}");
-            }
-            if !modal {
+        let build = |theme: &Theme, size| fit_view(app, theme, size, *modal);
+        let faults = check_fit(&build, MIN_SIZE);
+        assert_eq!(faults, vec![], "{name}");
+        if !modal {
+            for size in FIT_SIZES {
                 let tree = laid_out(fit_view(app, &Theme::dark(), size, false), size);
                 let column = celestina_ui::Key::indexed("cuprita-cards-column", 0);
                 assert_eq!(

@@ -2,9 +2,10 @@
 //! Island's output, each with its windows' icons. The Island builds it from
 //! [`crate::island::workspaces::rows_for`] and the model's windows.
 
-use celestina_paint::{IconKey, Role, Theme, Weight};
+use celestina_app_kit::selection;
+use celestina_paint::{IconKey, Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key, Plate, View, ViewKind};
-use taffy::{AlignItems, JustifyContent};
+use taffy::{AlignItems, Dimension, JustifyContent, Position};
 
 use crate::{
     copy,
@@ -12,6 +13,7 @@ use crate::{
         view::{centred, text_style},
         workspaces::{window_order, MissionWindow, Row},
     },
+    notifications::banners::line,
     pieces::workspaces,
     providers::niri::Window,
     sheet::{
@@ -22,12 +24,12 @@ use crate::{
 };
 
 /// The list's width, logical px.
-pub const LIST_W: f32 = 240.0;
+pub const LIST_W: f32 = crate::widths::MENU_SHORT;
 /// The list's width with a row unfolded and its card at full height.
 pub const WIDE_W: f32 = 780.0;
 /// The gap between an unfolded row's header and its card.
 pub const CARD_GAP: f32 = 4.0;
-/// A title pill's height, its side padding, its gap under the picture, the
+/// A title pill's least height, its side padding, its gap under the picture, the
 /// icon in it, and the gap between the icon and the title.
 pub const PILL_H: f32 = 18.0;
 pub const PILL_PAD: f32 = 8.0;
@@ -40,12 +42,6 @@ const PICTURE_ICON: f32 = 24.0;
 /// tile.
 const FOCUS_STROKE_W: f32 = 1.5;
 const FOCUS_RING_OUTSET: f32 = 4.0;
-/// A row's height.
-pub const ROW_H: f32 = 40.0;
-/// The padding around the rows (the session menu's `sm`), and above the
-/// subtitle (its `xs`).
-const PAD: f32 = 8.0;
-const TOP_PAD: f32 = 4.0;
 /// The gap between rows.
 const ROW_GAP: f32 = 2.0;
 /// A row's horizontal padding and the gap between its parts.
@@ -140,30 +136,37 @@ pub fn pill_title_key(window: u64) -> Key {
 /// The list's size for `rows` workspaces, logical px: the subtitle, the
 /// rows, the gap after each of them and the padding.
 #[must_use]
-pub fn list_size(rows: usize) -> (f32, f32) {
+pub fn list_size(theme: &Theme, rows: usize) -> (f32, f32) {
     let n = rows as f32;
-    (LIST_W, TOP_PAD + PAD + SUBTITLE_H + n * ROW_H + n * ROW_GAP)
+    let pads = theme.spacing.xs + theme.spacing.sm;
+    (
+        LIST_W,
+        pads + SUBTITLE_H + n * theme.row_height + n * ROW_GAP,
+    )
 }
 
 /// The top of the item of the row at `pos`, and the item's left edge, in the
 /// list's coordinates: the rows above it carry no card.
 #[must_use]
-pub fn item_origin(pos: usize) -> (f32, f32) {
+pub fn item_origin(theme: &Theme, pos: usize) -> (f32, f32) {
+    let step = theme.row_height + ROW_GAP;
     (
-        PAD,
-        TOP_PAD + SUBTITLE_H + ROW_GAP + pos as f32 * (ROW_H + ROW_GAP),
+        theme.spacing.sm,
+        theme.spacing.xs + SUBTITLE_H + ROW_GAP + pos as f32 * step,
     )
 }
 
-/// How far an item's header and card edges sit inside the list.
-pub const ITEM_INSET: f32 = PAD;
+/// A title pill's height: [`PILL_H`], taller when its line needs it.
+fn pill_h(theme: &Theme) -> f32 {
+    PILL_H.max(line(theme.type_scale.row_secondary))
+}
 
 /// [`list_size`] with a card `card` tall (its box height now) under a row:
 /// the list widens with the card on the card's own spring, so `card` may pass
 /// [`CARD_H`] in the overshoot. Without a card it is [`list_size`].
 #[must_use]
-pub fn list_size_with(rows: usize, card: Option<f32>) -> (f32, f32) {
-    let (w, h) = list_size(rows);
+pub fn list_size_with(theme: &Theme, rows: usize, card: Option<f32>) -> (f32, f32) {
+    let (w, h) = list_size(theme, rows);
     match card {
         Some(card) => (w + (WIDE_W - w) * (card / CARD_H), h + CARD_GAP + card),
         None => (w, h),
@@ -218,7 +221,7 @@ pub fn workspaces_view(
 fn plain_view(theme: &Theme, rows: &[Row], windows: &[Window]) -> View {
     let mut list = view::col(list_key())
         .width(LIST_W)
-        .padding_sides(TOP_PAD, PAD, PAD)
+        .padding_sides(theme.spacing.xs, theme.spacing.sm, theme.spacing.sm)
         .gap(ROW_GAP)
         .child(subtitle(
             theme,
@@ -251,7 +254,7 @@ pub fn itemised(theme: &Theme, list: View, ids: &[u64]) -> View {
 
 fn graft(theme: &Theme, mut list: View, ids: &[u64], open: Option<&Unfolded<'_>>) -> View {
     if let Some(open) = open {
-        list = list.width(list_size_with(ids.len(), Some(open.box_h)).0);
+        list = list.width(list_size_with(theme, ids.len(), Some(open.box_h)).0);
     }
     let children = std::mem::take(&mut list.children);
     for child in children {
@@ -350,7 +353,7 @@ fn tile_view(
             .children([image, over].map(|v| v.size(rect.w, rect.h).absolute(0.0, 0.0).at_once()));
     }
     let mut pill = centred(view::row(pill_key(window.id)))
-        .height(PILL_H)
+        .height(pill_h(theme))
         .padding_xy(PILL_PAD, 0.0)
         .gap(PILL_ICON_GAP)
         .radius(theme.radius_sm)
@@ -385,6 +388,15 @@ fn tile_view(
     tile
 }
 
+/// `row` as the current one of its list: the accent wash and the leading bar.
+pub(super) fn current_row(mut row: View, key: Key, radius: f32) -> View {
+    let mut bar = selection::mark(key, radius).absolute(0.0, 0.0);
+    bar.style.size.width = Dimension::percent(1.0);
+    bar.style.size.height = Dimension::percent(1.0);
+    row.style.position = Position::Relative;
+    row.fill(Role::SelectedWash).child(bar)
+}
+
 fn row_view(theme: &Theme, row: &Row, windows: &[Window]) -> View {
     let label =
         crate::island::pages::activity::truncate_graphemes(&label_of(row), MAX_NAME_GRAPHEMES);
@@ -393,30 +405,26 @@ fn row_view(theme: &Theme, row: &Row, windows: &[Window]) -> View {
     } else {
         Role::TextLo
     };
-    let mut label_view = view::text(
-        Key::indexed("ws-row-label", row.id),
-        &label,
-        text_style(theme.type_scale.body, Weight::Semibold, false, label_role),
-    );
-    // A short label (a number, named or not) takes the fixed column, so the
-    // rows' icons line up; a longer name keeps its own width.
+    let mut label_view = view::text(label_key(row.id), &label, label_style(theme, label_role));
+    // A short label (a number, named or not) takes the fixed column; a longer
+    // name keeps its own width until [`align_labels`] gives all one column.
     if label.chars().count() <= 2 {
         label_view = label_view.width(NUMBER_W);
     } else {
         label_view.style.max_size.width = taffy::LengthPercentageAuto::length(MAX_NAME_W);
     }
     let mut v = centred(view::row(row_key(row.id)))
-        .height(ROW_H)
+        .height(theme.row_height)
         .padding_xy(ROW_PAD_X, 0.0)
         .gap(ROW_INNER_GAP)
         .radius(theme.radius_button)
         .interactive()
         .plate(Plate::Row)
         .focusable();
-    if row.active {
-        v = v.fill(Role::SurfaceSelected);
-    }
     v = v.child(label_view);
+    if row.active {
+        v = current_row(v, Key::indexed("ws-row-mark", row.id), theme.radius_button);
+    }
     let on = window_order(windows, row.id);
     if on.is_empty() {
         return v.child(view::text(
@@ -446,6 +454,46 @@ fn row_view(theme: &Theme, row: &Row, windows: &[Window]) -> View {
         ));
     }
     v.child(icons)
+}
+
+fn label_style(theme: &Theme, role: Role) -> TextStyle {
+    text_style(theme.type_scale.body, Weight::Semibold, false, role)
+}
+
+/// Gives every row's label the width of the widest one, never under the
+/// number column nor over [`MAX_NAME_W`], so the icons line up down the list.
+pub fn align_labels(
+    theme: &Theme,
+    list: &mut View,
+    ids: &[u64],
+    measure: &mut dyn FnMut(&str, &TextStyle) -> f32,
+) {
+    let style = label_style(theme, Role::TextHi);
+    let labels: Vec<Key> = ids.iter().map(|&id| label_key(id)).collect();
+    let column = list
+        .children
+        .iter()
+        .flat_map(|row| &row.children)
+        .filter(|part| labels.contains(&part.key))
+        .filter_map(|part| match &part.kind {
+            ViewKind::Text { text, .. } if text.chars().count() > 2 => {
+                Some(measure(text, &style).ceil())
+            }
+            _ => None,
+        })
+        .fold(NUMBER_W, f32::max);
+    let column = column.min(MAX_NAME_W);
+    for part in list.children.iter_mut().flat_map(|row| &mut row.children) {
+        if labels.contains(&part.key) {
+            part.style.size.width = taffy::Dimension::length(column);
+        }
+    }
+}
+
+/// The label of the row of workspace `id`.
+#[must_use]
+pub fn label_key(id: u64) -> Key {
+    Key::indexed("ws-row-label", id)
 }
 
 /// The name, or the index alone when the workspace has no name.
@@ -582,7 +630,7 @@ mod tests {
         let rect = |k| tree.rect(tree.node_by_key(k).expect("node"));
         let root = rect(list_key());
         assert_eq!(root.w, 240.0);
-        assert_eq!(root.h, list_size(3).1);
+        assert_eq!(root.h, list_size(&Theme::dark(), 3).1);
         let sub = rect(crate::sheet::subtitle::row_key());
         assert_eq!((sub.y, sub.h), (4.0, SUBTITLE_H));
         assert_eq!(rect(row_key(7)).y, sub.y + sub.h + ROW_GAP);
@@ -693,12 +741,14 @@ mod tests {
         assert!(matches!(
             current.kind,
             ViewKind::Box {
-                fill: Some(Role::SurfaceSelected),
+                fill: Some(Role::SelectedWash),
                 stroke: None,
                 radius,
                 ..
             } if radius == theme.radius_button
         ));
+        let mark = find(&current, &Key::indexed("ws-row-mark", 2)).expect("mark");
+        assert!(find(&mark, &selection::bar_key(mark.key)).is_some());
         let label = text_of(&current.children[0]).expect("label");
         assert_eq!(
             (label.0.as_str(), label.1.role, label.1.weight),
@@ -827,7 +877,7 @@ mod tests {
         let card = rect_in(&tree, card_key(1));
         assert_eq!(
             (card.y, card.w, card.h),
-            (header.y + ROW_H + CARD_GAP, 764.0, 330.0)
+            (header.y + Theme::dark().row_height + CARD_GAP, 764.0, 330.0)
         );
         let v = open_view(&three(), 330.0, None, &Shots::new());
         let count = find(&v, &count_key(1)).expect("count");
@@ -861,11 +911,17 @@ mod tests {
 
     #[test]
     fn the_width_follows_the_card() {
-        assert_eq!(list_size_with(6, Some(165.0)).0, 510.0);
-        assert_eq!(list_size_with(6, Some(0.0)).0, 240.0);
-        assert_eq!(list_size_with(6, Some(330.0)), (780.0, 638.0));
-        assert_eq!(list_size_with(6, None), list_size(6));
-        assert!(list_size_with(6, Some(360.0)).0 > 780.0);
+        assert_eq!(list_size_with(&Theme::dark(), 6, Some(165.0)).0, 510.0);
+        assert_eq!(list_size_with(&Theme::dark(), 6, Some(0.0)).0, 240.0);
+        assert_eq!(
+            list_size_with(&Theme::dark(), 6, Some(330.0)),
+            (780.0, 638.0)
+        );
+        assert_eq!(
+            list_size_with(&Theme::dark(), 6, None),
+            list_size(&Theme::dark(), 6)
+        );
+        assert!(list_size_with(&Theme::dark(), 6, Some(360.0)).0 > 780.0);
     }
 
     #[test]
@@ -1062,11 +1118,30 @@ mod tests {
         let tree = laid_out(open_view(&three(), 330.0, None, &Shots::new()));
         // The rows above the open one carry no card; here it is the first.
         let item = rect_in(&tree, item_key(1));
-        assert_eq!((item.x, item.y), item_origin(0));
+        assert_eq!((item.x, item.y), item_origin(&Theme::dark(), 0));
         let tree = laid_out(workspaces_view(&Theme::dark(), &six_rows(), &[], None));
         for pos in 0..6 {
             let row = rect_in(&tree, row_key(pos as u64 + 1));
-            assert_eq!((row.x, row.y), item_origin(pos), "row {pos}");
+            assert_eq!(
+                (row.x, row.y),
+                item_origin(&Theme::dark(), pos),
+                "row {pos}"
+            );
         }
+    }
+
+    #[test]
+    fn a_named_row_gives_every_label_its_column() {
+        let theme = Theme::dark();
+        let rows = [row(1, 1, None, false), row(2, 2, Some("web"), false)];
+        let ids = [1, 2];
+        let width = |v: &View, id| find(v, &label_key(id)).expect("label").style.size.width;
+        let mut list = workspaces_view(&theme, &rows, &[], None);
+        align_labels(&theme, &mut list, &ids, &mut |_, _| 30.4);
+        assert_eq!(width(&list, 1), taffy::Dimension::length(31.0));
+        assert_eq!(width(&list, 2), taffy::Dimension::length(31.0));
+        let mut list = workspaces_view(&theme, &rows, &[], None);
+        align_labels(&theme, &mut list, &ids, &mut |_, _| 300.0);
+        assert_eq!(width(&list, 1), taffy::Dimension::length(MAX_NAME_W));
     }
 }

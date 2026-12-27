@@ -4,21 +4,18 @@
 
 use std::sync::mpsc::Receiver;
 
-use celestina_settings::{
-    load_material, material::range, save_material, write_niri_material, Material, SettingsError,
-};
+use celestina_settings::{load_material, material::range, save_material, Material, SettingsError};
 
-use super::{keep_concentric, Failure, Group, Knob, Msg, Target, BLUR_STEPS};
-use crate::fake::Mode as Backends;
+use super::{Failure, Group, Knob, Msg, Target, BLUR_STEPS};
+use crate::{compositor, fake::Mode as Backends};
 
 /// One change of the material.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
-    /// A slider moved to `value` (its own units); `linked` keeps the radii concentric.
+    /// A slider moved to `value` (its own units).
     Knob {
         knob: Knob,
         value: f32,
-        linked: bool,
         target: Target,
     },
     /// The liquid blur's step `step` (an index of `BLUR_STEPS`) for `target`.
@@ -40,14 +37,8 @@ impl Change {
             Change::Knob {
                 knob,
                 value,
-                linked,
                 target,
-            } => {
-                knob.set(material, *value, *target);
-                if *linked {
-                    keep_concentric(material, *knob);
-                }
-            }
+            } => knob.set(material, *value, *target),
             Change::BlurStep { target, step } => {
                 if let Some((passes, offset)) = BLUR_STEPS.get(*step) {
                     let liquid = target.liquid_mut(material);
@@ -99,15 +90,15 @@ impl Backing for Disk {
         load_material()
     }
 
-    fn sync_compositor(&mut self, material: &Material) {
-        if let Err(error) = write_niri_material(material) {
+    fn sync_compositor(&mut self, _: &Material) {
+        if let Err(error) = compositor::write() {
             eprintln!("cuprita: celestina-material.kdl: {error}");
         }
     }
 
     fn write(&mut self, material: &Material) -> Result<(), Failure> {
         save_material(material).map_err(|error| save_failure(&error))?;
-        write_niri_material(material).map_err(|error| {
+        compositor::write().map_err(|error| {
             eprintln!("cuprita: celestina-material.kdl: {error}");
             Failure::Compositor
         })

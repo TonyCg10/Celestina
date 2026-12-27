@@ -10,7 +10,6 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{spacing, type_scale};
 use celestina_ui::{view, FieldId, Key, View};
 use taffy::AlignItems;
 
@@ -203,7 +202,7 @@ pub fn card_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
         tally_key(),
         &tally,
         TextStyle {
-            size: type_scale::ROW_SECONDARY,
+            size: cx.theme.type_scale.row_secondary,
             weight: Weight::Regular,
             tabular: true,
             role: Role::TextLo,
@@ -211,7 +210,7 @@ pub fn card_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
     );
     let any = !search.hits.is_empty();
     let mut line = view::row(Key::named("calcita-search-row"))
-        .gap(spacing::XS)
+        .gap(cx.theme.spacing.xs)
         .child(field)
         .child(tally)
         .child(icon_button(
@@ -236,8 +235,8 @@ pub fn card_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     line.style.align_items = AlignItems::CENTER;
-    let x = (cx.size.0 - SEARCH_CARD - spacing::LG).max(0.0);
-    card(card_key(), vec![line], cx)
+    let x = (cx.size.0 - SEARCH_CARD - cx.theme.spacing.lg).max(0.0);
+    canvas::opaque(card(card_key(), vec![line], cx))
         .width(SEARCH_CARD)
-        .absolute(x, spacing::SM)
+        .absolute(x, cx.theme.spacing.sm)
 }

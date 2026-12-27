@@ -60,7 +60,7 @@ pub(crate) fn words(view: &View) -> Vec<String> {
 
 /// How far the bar's ends sit from the window's edge in the default theme.
 fn bar_inset() -> f32 {
-    celestina_app_kit::size::corner_inset(Theme::dark().material.radius_window)
+    celestina_app_kit::size::corner_inset(Theme::dark().metrics.radius.window)
 }
 
 fn files(names: &[&str]) -> Vec<PathBuf> {
@@ -165,8 +165,8 @@ fn a_dirty_tab_shows_a_dot_and_x_on_hover() -> Check {
 
 #[test]
 fn tabs_shrink_to_72_and_scroll() -> Check {
-    assert_eq!(Strip::of(2, 600.0).tab_width, 220.0);
-    let crowded = Strip::of(20, 700.0);
+    assert_eq!(Strip::of(2, 600.0, 4.0).tab_width, 220.0);
+    let crowded = Strip::of(20, 700.0, 4.0);
     assert_eq!(crowded.tab_width, 72.0);
     assert!(crowded.content > crowded.viewport && crowded.max_offset() > 0.0);
 
@@ -175,7 +175,7 @@ fn tabs_shrink_to_72_and_scroll() -> Check {
     let size = (700.0, 640.0);
     let tree = laid_out(window(&app, size), size);
     let strip = rect_of(&tree, named("grafita-tabs"));
-    assert_eq!(strip.w, strip_room(700.0, bar_inset()));
+    assert_eq!(strip.w, strip_room(700.0, bar_inset(), 4.0));
     assert_eq!(rect_of(&tree, tab_key(1)).w, 72.0);
     // The last tab is active and was brought into view.
     let last = rect_of(&tree, tab_key(12));
@@ -344,7 +344,7 @@ fn closing_a_dirty_tab_asks() -> Check {
     });
     let shown = words(&dialog);
     for expected in [
-        "Cambios sin guardar",
+        "\u{bf}Guardar los cambios?",
         "\u{ab}a.txt\u{bb} tiene cambios sin guardar.",
         "Cancelar",
         "Descartar",
@@ -576,6 +576,34 @@ fn welcome_has_title_lead_and_two_actions() {
     let open = find(&view, start::open_key());
     let new = find(&view, start::new_key());
     assert!(open.is_some() && new.is_some());
-    assert!(find(&view, named("grafita-start-welcome-title")).is_some());
-    assert!(find(&view, named("grafita-start-welcome-actions")).is_some());
+    assert!(find(&view, named("grafita-start/state")).is_some());
+    assert!(find(&view, named("grafita-start-actions")).is_some());
+}
+
+#[test]
+fn unsaved_answers_keep_their_meaning() {
+    use crate::close::Answer;
+    for (key, answer) in [
+        (close::cancel_key(), Answer::Cancel),
+        (close::discard_key(), Answer::Discard),
+        (close::save_key(), Answer::Save),
+    ] {
+        assert_eq!(Answer::of(key), Some(answer));
+    }
+    let mut app = Grafita::new(files(&["/tmp/a.txt", "/tmp/b.txt"]));
+    assert_eq!(app.modal_focus(), None);
+    app.set_dirty(1, true);
+    app.set_dirty(2, true);
+    app.react_close_requested();
+    assert_eq!(app.modal_focus(), Some(close::save_key()));
+    let dialog = surface_view(WIDE, |cx| {
+        app.modal(cx).unwrap_or_else(|| view::col(named("none")))
+    });
+    for key in [close::cancel_key(), close::discard_key(), close::save_key()] {
+        assert!(find(&dialog, key).is_some(), "{key:?}");
+    }
+    // The next question opens on Save again.
+    let next = app.react_event(&UiEvent::Click(close::discard_key()));
+    assert_eq!(app.asking(), Some(2));
+    assert!(next.contains(&Effect::Focus(close::save_key())));
 }

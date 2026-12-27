@@ -6,16 +6,16 @@ use celestina_app::{
     controls::{button_with_icon, icon_button, ButtonKind, Label},
     ViewCx,
 };
-use celestina_paint::{Role, Theme, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_paint::{Role, Weight};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
-use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto, Position};
+use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
 use super::detail::Facts;
 use crate::{
     clock::parse_iso,
     copy::blocks as words,
-    widgets::{card_height, id_of, plate, style, tinted_chip, visible, GLYPH_SHARE, TALL_ROW},
+    widgets::{id_of, plate, style, tag, visible},
 };
 
 pub fn cut_key() -> Key {
@@ -71,13 +71,13 @@ impl Mark {
         }
     }
 
-    pub fn chip(&self, key: Key, text_key: Key, theme: &Theme) -> View {
-        let (fill, ink) = if self.pending {
-            (Role::ControlFill, Role::Warning)
+    pub fn chip(&self, key: Key, cx: &ViewCx<'_>) -> View {
+        let tone = if self.pending {
+            Role::Warning
         } else {
-            (Role::DangerFill, Role::DangerFillInk)
+            Role::DangerFill
         };
-        tinted_chip(key, text_key, self.word(), fill, ink, theme)
+        tag(key, self.word(), tone, cx)
     }
 }
 
@@ -173,71 +173,59 @@ pub(crate) struct CardRow<'a> {
     pub button: Option<(Key, &'static str, &'static str, bool)>,
 }
 
-pub(crate) fn card_row(spec: CardRow<'_>, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+pub(crate) fn card_row(spec: CardRow<'_>, width: f32, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
     let part = |n: u64| Key::indexed("barita-conn-net", spec.id * 8 + n);
-    let button_room = spec.button.map_or(0.0, |(_, _, label, _)| {
-        label.chars().count() as f32 * theme.control.button_text * 0.6
-            + 2.0 * theme.control.button_padding
-            + icon::MD
-            + spacing::MD
-    });
-    let room = (width - 3.0 * spacing::MD - icon::MD - button_room).max(1.0);
-    let second = theme.type_scale.row_secondary;
-    let chars = spec.sub.chars().count() as f32 * second * GLYPH_SHARE;
-    let lines = (chars / room).ceil().max(1.0);
-    let height = (theme.type_scale.row_title * 1.45 + lines * second * 1.45 + 2.0 * spacing::SM)
-        .max(TALL_ROW);
     let mut text = view::col(part(1))
-        .width(room)
-        .child(view::text(
-            part(2),
-            &spec.title,
-            style(
-                theme.type_scale.row_title,
-                Weight::Regular,
-                false,
-                Role::TextHi,
-            ),
-        ))
+        .grow()
+        .min_width(0.0)
+        .child(
+            view::text(
+                part(2),
+                &spec.title,
+                style(
+                    theme.type_scale.row_title,
+                    Weight::Regular,
+                    false,
+                    Role::TextHi,
+                ),
+            )
+            .wrap(),
+        )
         .child(
             view::text(
                 part(3),
                 spec.sub,
-                style(second, Weight::Regular, false, Role::TextLo),
+                style(
+                    theme.type_scale.row_secondary,
+                    Weight::Regular,
+                    false,
+                    Role::TextLo,
+                ),
             )
-            .max_width(room),
+            .wrap(),
         );
     text.style.justify_content = JustifyContent::CENTER;
-    let mut spacer = view::row(part(4)).grow();
-    spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut row = view::row(part(0))
         .width(width)
-        .height(height)
-        .gap(spacing::MD)
+        .gap(theme.spacing.md)
+        .padding_xy(theme.spacing.md, theme.spacing.sm)
         .child(view::icon(part(5), spec.icon, icon::MD).tint(spec.ink))
-        .child(text)
-        .child(spacer);
+        .child(text);
+    row.style.min_size.height = LengthPercentageAuto::length(theme.metrics.large_row);
     if let Some((key, icon_name, label, enabled)) = spec.button {
-        row = row.child(button_with_icon(
-            key,
-            icon_name,
-            label,
-            ButtonKind::Normal,
-            enabled,
-            cx,
-        ));
+        row = row.child(
+            button_with_icon(key, icon_name, label, ButtonKind::Normal, enabled, cx).shrink(0.0),
+        );
     }
     row.style.align_items = AlignItems::CENTER;
-    row.style.padding.left = LengthPercentage::length(spacing::MD);
-    row.style.padding.right = LengthPercentage::length(spacing::MD);
-    (row, height)
+    row
 }
 
-/// The «Red» card of `app` and how tall it is.
-pub fn card(app: &ConnectionItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>) -> (View, f32) {
+/// The «Red» card of `app`.
+pub fn card(app: &ConnectionItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>) -> View {
     let net = &facts.net;
-    let inner = width - 2.0 * spacing::CARD_INSET;
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let plain = |icon, ink, title: &str, sub| CardRow {
         id: 0,
         icon,
@@ -301,9 +289,7 @@ pub fn card(app: &ConnectionItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>
             )
         }
     };
-    let (row, height) = card_row(first, inner, cx);
-    let mut rows = vec![row];
-    let mut total = height;
+    let mut rows = vec![card_row(first, inner, cx)];
     let blocked = net
         .rules
         .iter()
@@ -311,7 +297,7 @@ pub fn card(app: &ConnectionItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>
         .count();
     if blocked > 0 && app.cut.is_none() {
         let count = u32::try_from(blocked).unwrap_or(u32::MAX);
-        let (row, height) = card_row(
+        rows.push(card_row(
             CardRow {
                 id: 1,
                 icon: "circle-stop",
@@ -322,15 +308,7 @@ pub fn card(app: &ConnectionItem, facts: &Facts<'_>, width: f32, cx: &ViewCx<'_>
             },
             inner,
             cx,
-        );
-        rows.push(row);
-        total += height;
+        ));
     }
-    // What the plate adds around its rows, and the rows' own heights.
-    let extra =
-        card_height(rows.len(), control::FIELD_HEIGHT) - rows.len() as f32 * control::FIELD_HEIGHT;
-    (
-        plate(Key::named("barita-conn-net-card"), rows, width, cx),
-        total + extra,
-    )
+    plate(Key::named("barita-conn-net-card"), rows, width, cx)
 }

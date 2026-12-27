@@ -36,10 +36,7 @@ use crate::{
 
 /// The sheet's width, logical px (the preview's page sheet, `.win.page`
 /// width 360, padding included).
-pub const SHEET_W: f32 = 360.0;
-/// A tall row, logical px: `celestina_tokens::size::ROW_HEIGHT_LG`, which the
-/// theme does not carry (preview `.row.lg`).
-const ROW_HEIGHT_LG: f32 = 52.0;
+pub const SHEET_W: f32 = crate::widths::SHEET_PAGE;
 /// A row's glyph box (`island/pages/rows.rs` `GLYPH`), and its icon, three
 /// quarters of it.
 const GLYPH: f32 = 24.0;
@@ -229,7 +226,7 @@ pub fn list_size(theme: &Theme, devices: usize, notes: usize) -> (f32, f32) {
         theme.spacing.xs
             + SUBTITLE_H
             + theme.spacing.sm
-            + devices as f32 * ROW_HEIGHT_LG
+            + devices as f32 * theme.metrics.large_row
             + notes as f32 * theme.row_height
             + DIVIDER_H
             + 2.0 * theme.spacing.xs
@@ -384,7 +381,7 @@ fn device_row(
         spinner
     });
     let mut device = centred(view::row(row_key(n)))
-        .height(ROW_HEIGHT_LG)
+        .height(theme.metrics.large_row)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)

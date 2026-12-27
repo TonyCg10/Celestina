@@ -23,19 +23,19 @@ use celestina_app::{
     UiEvent, VideoCx, View, ViewCx, WindowOptions, DROP_URI_LIST,
 };
 use celestina_app_kit::window::{SecondWindowSpec, WindowId};
+use celestina_app_pieces::{self as pieces, search_shortcut, Frame};
 use celestina_media::{
     media_cell::{cell_pointer, check_key, CellEvent, GlanceLook},
     transport::{seek_hover, streams_key},
 };
 use celestina_paint::IconThemes;
-use celestina_tokens::generated::{size, spacing};
+use celestina_tokens::{Density, Metrics, Roundness};
 use celestina_ui::PointerPhase;
 use celestina_ui::{view, ListKey};
 use celestina_video::Player;
 use fluorita_core::SourceId;
 use fluorita_core::{MediaKind, PlaybackState};
 use fluorita_engine::{Client, MpvEngine};
-use taffy::LengthPercentage;
 
 use crate::{
     activation,
@@ -93,6 +93,8 @@ const SHORTCUT_UNDO: u16 = 5;
 const SHORTCUT_REDO: u16 = 6;
 const SHORTCUT_SAVE: u16 = 7;
 const SHORTCUT_CLOSE_EDIT: u16 = 8;
+/// Ctrl+F opens and focuses the search.
+const SHORTCUT_SEARCH: u16 = 9;
 
 const EDITOR_KEYS: [(u16, u32, bool); 6] = [
     (SHORTCUT_UNDO, 0x7a, false),
@@ -161,6 +163,7 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
                 shift: false,
                 alt: false,
             },
+            search_shortcut(SHORTCUT_SEARCH),
         ]
         .into_iter()
         .chain(EDITOR_KEYS.map(|(id, keysym, shift)| Shortcut {
@@ -262,6 +265,9 @@ pub struct Fluorita {
     over: Over,
     /// The window's size at its last frame, for the thumbnails' wants.
     viewport: Cell<(f32, f32)>,
+    /// The theme's metrics at the last frame: the layout outside a view
+    /// (keys, wheel, thumbnail wants) uses what was drawn.
+    metrics: Cell<Metrics>,
     /// Device px per logical px, from the last video step.
     scale: f32,
     /// The viewer and player, over the library while open.
@@ -354,6 +360,7 @@ impl Fluorita {
             shown_item_notice: None,
             over: Over::Gallery,
             viewport: Cell::new((OPEN_SIZE.0 as f32, OPEN_SIZE.1 as f32)),
+            metrics: Cell::new(Metrics::of(Density::Normal, Roundness::Current)),
             scale: 1.0,
             stage: None,
             slot,
@@ -632,19 +639,23 @@ impl Fluorita {
 
     /// Where each part lies in a window of `size`.
     pub fn layout(&self, size: (f32, f32)) -> Layout {
+        let metrics = self.metrics.get();
         let mode = nav::mode(size.0);
-        let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
+        let body_height = (size.1 - metrics.title_band).max(0.0);
         let side_width = nav::width(mode);
+        // The frame starts the content on the title's x and ends it the
+        // window margin from the right and bottom edges.
+        let inset = metrics.window_margin + metrics.plate_padding;
         let content = (
-            (size.0 - side_width - spacing::LG - size::WINDOW_MARGIN).max(0.0),
-            (body_height - size::WINDOW_MARGIN).max(0.0),
+            (size.0 - side_width - inset - metrics.window_margin).max(0.0),
+            (body_height - metrics.window_margin).max(0.0),
         );
         let (has_gallery, has_music) = (
             !self.library.gallery().is_empty(),
             !self.library.music().is_empty(),
         );
         let gap = if has_gallery && has_music {
-            spacing::SM
+            metrics.spacing.sm
         } else {
             0.0
         };
@@ -1108,7 +1119,7 @@ impl Fluorita {
         } else if key == music::list_key() {
             if let Some(area) = layout.music {
                 let entries = music::items(self.library.music());
-                let tops = Rows::tops(music::heights(&entries));
+                let tops = Rows::tops(music::heights(&entries, self.metrics.get().large_row));
                 self.library.list.key(
                     listkey,
                     celestina_ui::KeyMods::default(),
@@ -1484,7 +1495,7 @@ impl Fluorita {
                 ))
                 .size(layout.content.0, layout.content.1)
                 .gap(if g.is_some() && m.is_some() {
-                    spacing::SM
+                    cx.theme.spacing.sm
                 } else {
                     0.0
                 });
@@ -1512,23 +1523,20 @@ impl Fluorita {
                 col
             }
         };
-        let mut main = view::col(Key::named("fluorita-main"))
-            .size(cx.size.0 - layout.side_width, layout.body_height)
-            .child(content);
-        // The content starts on the line the bar's title sits on.
-        main.style.padding.left = LengthPercentage::length(spacing::LG);
-        let body = view::row(Key::named("fluorita-body"))
-            .height(layout.body_height)
-            .child(
-                view::col(Key::named("fluorita-side"))
-                    .size(layout.side_width, layout.body_height)
-                    .child(sidebar::view(&self.library, cx).grow()),
-            )
-            .child(main);
+        let bar = topbar::view(&self.library, cx);
+        let spec = Frame {
+            brand: Some(copy::APP_NAME),
+            leading: None,
+            title: self.library.selected_name().unwrap_or(copy::ALL),
+            search: Some(bar.search),
+            search_open: self.search_open,
+            trailing: Some(bar.summary),
+            nav: Some(sidebar::view(&self.library, cx)),
+            content,
+        };
         let mut root = view::col(Key::named("fluorita-root"))
             .size(cx.size.0, cx.size.1)
-            .child(topbar::view(&self.library, self.search_open, cx))
-            .child(body);
+            .child(pieces::frame(sidebar::PREFIX, spec, cx));
         let running = self.batch.handled();
         if self.library.selection_count() > 0 || running.is_some() {
             let chosen = self.library.selected_paths();
@@ -1547,6 +1555,7 @@ impl App for Fluorita {
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
         self.viewport.set(cx.size);
+        self.metrics.set(cx.theme.metrics);
         if let Some(editor) = self.editors.main() {
             return editor.view(cx);
         }
@@ -1880,7 +1889,11 @@ impl App for Fluorita {
             wants.extend(gallery::wants(&self.library, area));
         }
         if let Some(area) = layout.music {
-            wants.extend(music::wants(&self.library, area.1));
+            wants.extend(music::wants(
+                &self.library,
+                area.1,
+                self.metrics.get().large_row,
+            ));
         }
         if let Some(stage) = &self.stage {
             wants.extend(stage.wanted().into_iter().map(|(key, path)| Want {
@@ -1954,6 +1967,17 @@ impl App for Fluorita {
             }
             return;
         }
+        if id == SHORTCUT_SEARCH {
+            let library_shown = self.stage.is_none()
+                && self.editors.main().is_none()
+                && self.trims.main().is_none();
+            if library_shown && cx.window().is_none() {
+                self.search_open = true;
+                cx.focus(topbar::search_field_key());
+                cx.redraw();
+            }
+            return;
+        }
         if id == SHORTCUT_EDIT {
             let editable = self
                 .stage
@@ -1984,6 +2008,12 @@ impl App for Fluorita {
             return trim.modal(cx);
         }
         self.dialog.as_ref().map(|dialog| dialogs::view(dialog, cx))
+    }
+
+    /// The unsaved question opens on its main answer; every other dialog
+    /// does not show this key and keeps its first control.
+    fn modal_focus(&self) -> Option<Key> {
+        Some(EditControl::SaveBoth.key())
     }
 
     fn window_view(&self, id: WindowId, cx: &ViewCx<'_>) -> Option<View> {

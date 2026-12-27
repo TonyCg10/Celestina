@@ -172,6 +172,11 @@ pub trait SectionView {
     /// A worker's message for this section.
     fn message(&mut self, msg: SectionMessage, cx: &mut AppCx<'_>);
 
+    /// The row of the menu opened on `anchor` that was chosen; true when it was the page's.
+    fn menu_picked(&mut self, _anchor: Key, _index: usize) -> bool {
+        false
+    }
+
     /// The side list or a shortcut brought this section to the front: it reads its data
     /// when it has none.
     fn shown(&mut self) {}

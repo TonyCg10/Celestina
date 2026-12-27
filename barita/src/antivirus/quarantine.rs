@@ -12,14 +12,14 @@ use celestina_ui::Key;
 use super::{
     calls::{Handled, Kind, Run},
     entries, exemptions, folder,
-    rows::{action, card_of, facts, note, pill, section, Block, Entry},
+    rows::{action, card_of, facts, note, pill, section, Entry},
     tilde, Antivirus,
 };
 use crate::{
     clock::{self, parse_iso},
     copy::{antivirus as words, states::calisto_says},
     source::Env,
-    widgets::{chip, id_of, style, GLYPH_SHARE},
+    widgets::{id_of, style, tag},
 };
 
 /// The one signature that names ClamAV's test file.
@@ -35,25 +35,18 @@ fn selected<'a>(page: &Antivirus, all: &'a [QuarantineEntry]) -> Option<&'a Quar
 }
 
 /// How long ago `stamp` was, as a view at a row's end.
-pub(super) fn ago_of(env: &Env, name: &str, stamp: &str, cx: &ViewCx<'_>) -> Option<(View, f32)> {
+pub(super) fn ago_of(env: &Env, name: &str, stamp: &str, cx: &ViewCx<'_>) -> Option<View> {
     let ago = clock::ago(env.now(), parse_iso(stamp)?);
     let size = cx.theme.type_scale.caption;
-    let wide = ago.chars().count() as f32 * size * GLYPH_SHARE;
     let view = celestina_ui::view::text(
         super::rows::key(name, 7),
         &ago,
         style(size, Weight::Regular, true, Role::TextFaint),
     );
-    Some((view, wide))
+    Some(view)
 }
 
-fn entry_row(
-    env: &Env,
-    file: &QuarantineEntry,
-    picked: bool,
-    width: f32,
-    cx: &ViewCx<'_>,
-) -> Block {
+fn entry_row(env: &Env, file: &QuarantineEntry, picked: bool, width: f32, cx: &ViewCx<'_>) -> View {
     let name = format!("entry-{}", file.key);
     let dir = folder(&file.from);
     let glyph = match file.state {
@@ -109,7 +102,7 @@ fn file_card(
     file: &QuarantineEntry,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Block {
+) -> View {
     let plain = |text: String| (text, Weight::Regular, Role::TextLo);
     let title = if file.signature == TEST_SIGNATURE {
         format!("{} · {}", file.name, words::TEST_FILE)
@@ -158,7 +151,7 @@ fn file_card(
     facts("file", &lines, button, width, cx)
 }
 
-fn exempt_row(page: &Antivirus, env: &Env, item: &AllowItem, width: f32, cx: &ViewCx<'_>) -> Block {
+fn exempt_row(page: &Antivirus, env: &Env, item: &AllowItem, width: f32, cx: &ViewCx<'_>) -> View {
     let signature = item.parts().map_or("", |(_, signature)| signature);
     let ago = parse_iso(&item.at).map(|at| clock::ago(env.now(), at));
     let name = format!("exempt-{}", id_of(&item.key));
@@ -178,16 +171,10 @@ fn exempt_row(page: &Antivirus, env: &Env, item: &AllowItem, width: f32, cx: &Vi
 }
 
 fn count_chip(name: &str, count: usize, role: Role, cx: &ViewCx<'_>) -> View {
-    chip(
-        super::rows::key(name, 8),
-        super::rows::key(name, 9),
-        &count.to_string(),
-        role,
-        cx.theme,
-    )
+    tag(super::rows::key(name, 8), &count.to_string(), role, cx)
 }
 
-pub(super) fn blocks(page: &Antivirus, env: &Env, width: f32, cx: &ViewCx<'_>) -> Vec<Block> {
+pub(super) fn blocks(page: &Antivirus, env: &Env, width: f32, cx: &ViewCx<'_>) -> Vec<View> {
     let all = entries(env);
     let mut blocks = Vec::new();
     if let Some(picked) = selected(page, &all) {

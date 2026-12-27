@@ -7,8 +7,9 @@ use celestina_app::{
     controls::{button, icon_button, ringing_phone, section_label, text_field, ButtonKind, Label},
     ImageCx, UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{state, State};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::{
     devices::{CallKind, CallLogEntry, LogEntry},
@@ -18,10 +19,10 @@ use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
 
 use crate::{
     app::{Message as AppMessage, Workers},
-    contacts::{avatar, Arrival, Contacts, ContactsRead, Face, AVATAR},
+    contacts::{avatar, Arrival, Contacts, ContactsRead, Face},
     copy,
     inbox::{self, Bucket, Clock},
-    look::{ellipsize, inked, style, with_icons},
+    look::{inked, menu_item, right_press, style, with_icons, with_menu},
     section::{Cx, Page, PageMessage},
     source::{Action, Link},
 };
@@ -31,12 +32,12 @@ pub const NUMBER: FieldId = FieldId(0x7301);
 /// The dial row: as tall as its field or its button, whichever is taller; the
 /// button's height follows the window ladder, so it is read from the theme.
 pub fn dial_height(theme: &celestina_paint::Theme) -> f32 {
-    control::FIELD_HEIGHT.max(theme.control.capsule_height)
+    theme.metrics.field.max(theme.control.capsule_height)
 }
+/// Between the lines of one row, and between the rows of a list.
+const LINE_GAP: f32 = 2.0;
 /// A history row's least height (board `Llamadas`). Token candidate.
 const ROW_HEIGHT: f32 = 60.0;
-/// The room a row's time takes. Token candidate.
-const TIME_ROOM: f32 = 52.0;
 /// The card's one-row layout needs a window this wide, as the call banner's.
 const ONE_ROW_MIN: f32 = 640.0;
 /// Fewest digits a typed number has.
@@ -74,6 +75,11 @@ pub mod keys {
     use std::hash::{DefaultHasher, Hash, Hasher};
 
     use celestina_ui::Key;
+
+    /// The row of history entry `index`, where its menu opens.
+    pub fn row_menu(index: usize) -> Key {
+        Key::indexed("magnetita-call-menu", index as u64)
+    }
 
     /// A row's call button, keyed by the call it shows: a log that grows
     /// between a frame and the click does not move the key to another row.
@@ -177,6 +183,9 @@ pub struct CallsPage {
     /// Missed calls not yet seen, as the daemon counts them.
     missed: u32,
     clock: Clock,
+    /// The open row menu: its anchor and who it calls, held at the right
+    /// press since a new log shifts the rows.
+    menu: Option<(Key, String, String)>,
 }
 
 impl CallsPage {
@@ -196,6 +205,7 @@ impl CallsPage {
             error: None,
             missed: 0,
             clock: Clock::system(),
+            menu: None,
         }
     }
 
@@ -286,6 +296,15 @@ impl CallsPage {
             .map(|(row, entry)| (entry.number.clone(), row.title.clone()))
     }
 
+    /// Who the history row whose menu is keyed `anchor` calls, if it can.
+    fn dial_target(&self, anchor: Key) -> Option<(String, String)> {
+        let calls = self.calls.as_deref()?;
+        let at = (0..calls.len()).find(|at| keys::row_menu(*at) == anchor)?;
+        self.device.as_ref()?;
+        dial_number(&calls[at].number)?;
+        Some((calls[at].number.clone(), self.rows[at].title.clone()))
+    }
+
     fn busy(&self) -> bool {
         self.asking.is_some() || self.dialing.is_some()
     }
@@ -339,12 +358,6 @@ impl CallsPage {
             Bucket::Today | Bucket::Yesterday => inbox::clock_time(entry.start, self.clock),
             _ => inbox::time_label(entry.start, self.clock),
         };
-        let words_room = crate::app::list_width(cx.size.0)
-            - 2.0 * spacing::SM
-            - AVATAR
-            - icon::SM
-            - TIME_ROOM
-            - 4.0 * spacing::MD;
         let photo = info
             .contact_address
             .as_deref()
@@ -356,32 +369,40 @@ impl CallsPage {
             }
             None => Face::Glyph("phone", Role::TextLo),
         };
-        let mut sub = view::row(Key::indexed("magnetita-call-kind", at)).gap(spacing::XS);
+        let mut sub = view::row(Key::indexed("magnetita-call-kind", at)).gap(cx.theme.spacing.xs);
         sub.style.align_items = AlignItems::CENTER;
         let sub = sub
             .child(view::icon(Key::indexed("magnetita-call-glyph", at), glyph, icon::SM).tint(tone))
-            .child(view::text(
-                Key::indexed("magnetita-call-line", at),
-                &ellipsize(&line, words_room, scale.caption),
-                style(scale.caption, Weight::Regular, Role::TextLo),
-            ));
+            .child(
+                view::text(
+                    Key::indexed("magnetita-call-line", at),
+                    &line,
+                    style(scale.caption, Weight::Regular, Role::TextLo),
+                )
+                .elide()
+                .min_width(0.0),
+            );
         let words = view::col(Key::indexed("magnetita-call-words", at))
-            .gap(2.0)
-            .child(view::text(
-                Key::indexed("magnetita-call-name", at),
-                &ellipsize(&info.title, words_room, scale.row_title),
-                style(
-                    scale.row_title,
-                    Weight::Regular,
-                    if missed { Role::Danger } else { Role::TextHi },
-                ),
-            ))
+            .gap(LINE_GAP)
+            .child(
+                view::text(
+                    Key::indexed("magnetita-call-name", at),
+                    &info.title,
+                    style(
+                        scale.row_title,
+                        Weight::Regular,
+                        if missed { Role::Danger } else { Role::TextHi },
+                    ),
+                )
+                .elide(),
+            )
             .child(sub)
-            .grow();
+            .grow()
+            .min_width(0.0);
         let mut node = view::row(Key::indexed("magnetita-call-row", at))
             .radius(cx.theme.radius_md)
-            .padding_xy(spacing::SM, 0.0)
-            .gap(spacing::MD)
+            .padding_xy(cx.theme.spacing.sm, 0.0)
+            .gap(cx.theme.spacing.md)
             .child(avatar(
                 Key::indexed("magnetita-call-avatar", at),
                 at,
@@ -408,13 +429,12 @@ impl CallsPage {
         node.style.align_items = AlignItems::CENTER;
         node.style.size.width = Dimension::percent(1.0);
         node.style.min_size.height = LengthPercentageAuto::length(ROW_HEIGHT);
-        node
+        with_menu(keys::row_menu(index), node)
     }
 
     fn card_view(&self, dialing: &Dialing, cx: &ViewCx<'_>) -> View {
         let scale = &cx.theme.type_scale;
         let one_row = cx.size.0 >= ONE_ROW_MIN;
-        let room = crate::app::list_width(cx.size.0) - 2.0 * spacing::MD - 24.0 - 2.0 * spacing::MD;
         let hang_up = with_icons(
             inked(
                 button(
@@ -429,21 +449,28 @@ impl CallsPage {
             Some("x"),
             None,
             Role::Danger,
+            cx.theme.spacing.xs,
         );
-        let words_room = if one_row { room - 110.0 } else { room };
         let words = view::col(Key::named("magnetita-call-card-words"))
-            .child(view::text(
-                Key::named("magnetita-call-card-caption"),
-                &ellipsize(copy::calls::DIALING, words_room, scale.caption),
-                style(scale.caption, Weight::Regular, Role::TextLo),
-            ))
-            .child(view::text(
-                Key::named("magnetita-call-card-name"),
-                &ellipsize(&dialing.who, words_room, scale.row_title),
-                style(scale.row_title, Weight::Semibold, Role::TextHi),
-            ))
-            .grow();
-        let mut who = view::row(Key::named("magnetita-call-card-who")).gap(spacing::MD);
+            .child(
+                view::text(
+                    Key::named("magnetita-call-card-caption"),
+                    copy::calls::DIALING,
+                    style(scale.caption, Weight::Regular, Role::TextLo),
+                )
+                .elide(),
+            )
+            .child(
+                view::text(
+                    Key::named("magnetita-call-card-name"),
+                    &dialing.who,
+                    style(scale.row_title, Weight::Semibold, Role::TextHi),
+                )
+                .elide(),
+            )
+            .grow()
+            .min_width(0.0);
+        let mut who = view::row(Key::named("magnetita-call-card-who")).gap(cx.theme.spacing.md);
         who.style.align_items = AlignItems::CENTER;
         who.style.size.width = Dimension::percent(1.0);
         let who = who
@@ -458,11 +485,11 @@ impl CallsPage {
         let mut card = view::col(keys::card())
             .fill(Role::AccentSoft)
             .radius(cx.theme.radius_lg)
-            .padding(spacing::MD)
-            .gap(spacing::SM);
+            .padding(cx.theme.spacing.md)
+            .gap(cx.theme.spacing.sm);
         card.style.size.width = Dimension::percent(1.0);
         if one_row {
-            let mut row = view::row(Key::named("magnetita-call-card-row")).gap(spacing::MD);
+            let mut row = view::row(Key::named("magnetita-call-card-row")).gap(cx.theme.spacing.md);
             row.style.align_items = AlignItems::CENTER;
             row.style.size.width = Dimension::percent(1.0);
             card.child(row.child(who.grow()).child(hang_up))
@@ -476,7 +503,7 @@ impl CallsPage {
 
     fn dial_row(&self, cx: &ViewCx<'_>) -> View {
         let mut row = view::row(Key::named("magnetita-call-dial"))
-            .gap(spacing::SM)
+            .gap(cx.theme.spacing.sm)
             .height(dial_height(cx.theme));
         row.style.align_items = AlignItems::CENTER;
         row.style.size.width = Dimension::percent(1.0);
@@ -487,6 +514,7 @@ impl CallsPage {
                 Some("phone-call"),
                 None,
                 Role::AccentInk,
+                cx.theme.spacing.xs,
             ))
     }
 }
@@ -517,19 +545,21 @@ fn dialable(text: &str) -> bool {
         && text.chars().filter(char::is_ascii_digit).count() >= MIN_DIGITS
 }
 
+/// What the page says with no calls to list.
 fn note(text: &str, cx: &ViewCx<'_>) -> View {
-    let mut note = view::text(
-        Key::named("magnetita-calls-note"),
-        text,
-        style(cx.theme.type_scale.row_title, Weight::Regular, Role::TextLo),
-    );
-    note.style.size.width = Dimension::percent(1.0);
-    note
+    let spec = State {
+        icon: "phone-call",
+        busy: false,
+        phrase: text,
+        explanation: None,
+        action: None,
+    };
+    state("magnetita-calls", spec, cx)
 }
 
 impl CallsPage {
     fn list_view(&self, cx: &ViewCx<'_>) -> View {
-        let mut page = view::col(Key::named("magnetita-calls")).gap(spacing::SM);
+        let mut page = view::col(Key::named("magnetita-calls")).gap(cx.theme.spacing.sm);
         page.style.size.width = Dimension::percent(1.0);
         if self.device.is_none() {
             return page.child(note(
@@ -567,7 +597,7 @@ impl CallsPage {
         if calls.is_empty() {
             return page.child(note(copy::calls::EMPTY, cx));
         }
-        let mut list = view::col(Key::named("magnetita-call-history")).gap(2.0);
+        let mut list = view::col(Key::named("magnetita-call-history")).gap(LINE_GAP);
         list.style.size.width = Dimension::percent(1.0);
         let mut last = None;
         let mut shown = 0;
@@ -596,7 +626,23 @@ impl CallsPage {
 
 impl Page for CallsPage {
     fn view(&self, cx: &ViewCx<'_>) -> View {
-        crate::app::single(self.list_view(cx), cx.size.0)
+        crate::app::single(cx.theme, self.list_view(cx), cx.size.0)
+    }
+
+    /// The dial field is also what narrows the history.
+    fn find(&mut self, cx: &mut dyn Cx) -> bool {
+        if self.device.is_none() {
+            return false;
+        }
+        cx.focus(keys::field());
+        true
+    }
+
+    fn menu_picked(&mut self, anchor: Key, _index: usize, _cx: &mut dyn Cx) -> bool {
+        match self.menu.take() {
+            Some((at, number, who)) if at == anchor => self.dial(number, who),
+            _ => false,
+        }
     }
 
     fn header(&self, cx: &ViewCx<'_>) -> Option<(View, f32)> {
@@ -610,6 +656,15 @@ impl Page for CallsPage {
     }
 
     fn event(&mut self, ev: &UiEvent, cx: &mut dyn Cx) -> bool {
+        if let Some(anchor) = right_press(ev) {
+            let Some((number, who)) = self.dial_target(anchor) else {
+                return false;
+            };
+            let item = menu_item(&copy::calls::call_to(&who), !self.busy());
+            self.menu = Some((anchor, number, who));
+            cx.open_menu_at_pointer(anchor, vec![item]);
+            return true;
+        }
         match ev {
             UiEvent::FieldChanged(id) if *id == NUMBER => {
                 self.query = cx.field_text(NUMBER).unwrap_or_default();

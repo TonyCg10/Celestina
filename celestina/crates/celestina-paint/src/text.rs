@@ -11,8 +11,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use cosmic_text::{
-    fontdb, Attrs, Buffer, CacheKey, Cursor, Family, FeatureTag, FontFeatures, FontSystem, Metrics,
-    Shaping, SwashCache, SwashContent, Wrap,
+    fontdb, Align, Attrs, Buffer, CacheKey, Cursor, Family, FeatureTag, FontFeatures, FontSystem,
+    Metrics, Shaping, SwashCache, SwashContent, Wrap,
 };
 
 use crate::atlas::size_px;
@@ -327,6 +327,29 @@ impl TextSystem {
         max_width: Option<f32>,
         dpr: f32,
     ) -> TextRun {
+        self.shape(text, style, max_width, None, dpr)
+    }
+
+    /// [`TextSystem::layout`] with each line centred in `max_width`; its size
+    /// is the same.
+    pub fn layout_centred(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        max_width: Option<f32>,
+        dpr: f32,
+    ) -> TextRun {
+        self.shape(text, style, max_width, Some(Align::Center), dpr)
+    }
+
+    fn shape(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        max_width: Option<f32>,
+        align: Option<Align>,
+        dpr: f32,
+    ) -> TextRun {
         let dpr = if dpr.is_finite() && dpr > 0.0 {
             dpr
         } else {
@@ -345,7 +368,7 @@ impl TextSystem {
         });
         buffer.set_size(width_px, None);
         let attrs = attrs_for(style, &self.family, &self.weights);
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        buffer.set_text(text, &attrs, Shaping::Advanced, align);
         buffer.shape_until_scroll(&mut self.fonts, false);
 
         let mut width: f32 = 0.0;
@@ -501,6 +524,23 @@ mod tests {
     fn a_missing_face_is_a_typed_error() {
         let err = TextSystem::new(&[PathBuf::from("/nonexistent/celestina-fonts")]);
         assert!(matches!(err, Err(TextError::FontMissing { .. })), "{err:?}");
+    }
+
+    #[test]
+    fn centred_lines_keep_the_size_and_move_to_the_middle() {
+        let mut text = system();
+        let s = style(Weight::Regular, false);
+        let start = |run: &TextRun| {
+            run.buffer
+                .layout_runs()
+                .next()
+                .and_then(|line| line.glyphs.first().map(|g| g.x))
+        };
+        let left = text.layout("ab", &s, Some(200.0), 1.0);
+        let centred = text.layout_centred("ab", &s, Some(200.0), 1.0);
+        assert_eq!(left.size(), centred.size());
+        assert_eq!(start(&left), Some(0.0));
+        assert!(start(&centred).is_some_and(|x| x > 80.0));
     }
 
     #[test]

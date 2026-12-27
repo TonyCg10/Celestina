@@ -11,8 +11,8 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{border, control, icon, radius, spacing};
-use celestina_ui::{view, FieldId, Key, View};
+use celestina_tokens::generated::{border, control, icon};
+use celestina_ui::{view, FieldId, Justify, Key, View};
 use pirita_core::{
     downgrade, resolve, BaseSettings, Field, Program, RunnerId, Setting, Sync, Version, WineVersion,
 };
@@ -696,14 +696,17 @@ pub const ARGS_FIELD: FieldId = FieldId(0x5049_5203);
 /// The dialog that edits a program's arguments.
 pub fn args_modal(cx: &ViewCx<'_>) -> View {
     let body = view::col(Key::named("pirita-args-body"))
-        .gap(spacing::MD)
-        .child(ui::text(
-            Key::named("pirita-args-title"),
-            copy::ARGS_TITLE,
-            cx.theme.type_scale.title,
-            Weight::Semibold,
-            Role::TextHi,
-        ))
+        .gap(cx.theme.spacing.md)
+        .child(
+            ui::text(
+                Key::named("pirita-args-title"),
+                copy::ARGS_TITLE,
+                cx.theme.type_scale.title,
+                Weight::Semibold,
+                Role::TextHi,
+            )
+            .wrap(),
+        )
         .child(text_field(
             args_field_key(),
             ARGS_FIELD,
@@ -714,7 +717,8 @@ pub fn args_modal(cx: &ViewCx<'_>) -> View {
         ))
         .child(
             view::row(Key::named("pirita-args-buttons"))
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
+                .justify(Justify::End)
                 .child(button(
                     args_cancel_key(),
                     copy::CANCEL,
@@ -868,7 +872,7 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     };
     let info = view::col(Key::named("pirita-program-info"))
         .grow()
-        .gap(spacing::XS)
+        .gap(cx.theme.spacing.xs)
         .child(ui::text(
             Key::named("pirita-program-name"),
             &program.name,
@@ -885,8 +889,8 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
         ))
         .child(
             view::row(Key::named("pirita-program-actions"))
-                .gap(spacing::SM)
-                .padding_xy(0.0, spacing::SM)
+                .gap(cx.theme.spacing.sm)
+                .padding_xy(0.0, cx.theme.spacing.sm)
                 .child(button_with_icon(
                     play_key(),
                     "media-play-fill",
@@ -912,11 +916,11 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
                 )),
         );
     view::row(Key::named("pirita-program-header"))
-        .gap(spacing::LG)
-        .padding_xy(spacing::SM, spacing::SM)
+        .gap(cx.theme.spacing.lg)
+        .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.sm)
         .child(
             view::col(cover_key())
-                .radius(ui::COVER_CORNER)
+                .radius(cx.theme.metrics.radius.md)
                 .ring_outside(border::FOCUS)
                 .label(copy::CHANGE_COVER)
                 .interactive()
@@ -924,7 +928,7 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
                 .child(ui::cover(
                     Key::named("pirita-program-cover"),
                     COVER_SIZE,
-                    ui::COVER_CORNER,
+                    cx.theme.metrics.radius.md,
                     data.covers.of(program, COVER_SIZE, cx.scale),
                 )),
         )
@@ -939,7 +943,7 @@ fn warning_plate(cx: &ViewCx<'_>, warning: &Downgrade, data: &PageData<'_>) -> V
         data.others,
     );
     let actions = view::row(Key::named("pirita-warn-actions"))
-        .gap(spacing::SM)
+        .gap(cx.theme.spacing.sm)
         .child(celestina_app::controls::button(
             warn_cancel_key(),
             copy::DOWNGRADE_CANCEL,
@@ -956,26 +960,32 @@ fn warning_plate(cx: &ViewCx<'_>, warning: &Downgrade, data: &PageData<'_>) -> V
         ));
     let scale = &cx.theme.type_scale;
     let text = view::col(Key::named("pirita-warn-text"))
-        .gap(spacing::XS)
-        .child(ui::text(
-            Key::named("pirita-warn-title"),
-            &title,
-            scale.body,
-            Weight::Semibold,
-            Role::TextHi,
-        ))
-        .child(ui::text(
-            Key::named("pirita-warn-body"),
-            &body,
-            scale.row_secondary,
-            Weight::Regular,
-            Role::TextLo,
-        ));
+        .gap(cx.theme.spacing.xs)
+        .child(
+            ui::text(
+                Key::named("pirita-warn-title"),
+                &title,
+                scale.body,
+                Weight::Semibold,
+                Role::TextHi,
+            )
+            .wrap(),
+        )
+        .child(
+            ui::text(
+                Key::named("pirita-warn-body"),
+                &body,
+                scale.row_secondary,
+                Weight::Regular,
+                Role::TextLo,
+            )
+            .wrap(),
+        );
     view::row(Key::named("pirita-warn"))
         .fill(Role::DangerFill)
-        .radius(radius::LG)
-        .padding(spacing::MD)
-        .gap(spacing::MD)
+        .radius(cx.theme.metrics.radius.lg)
+        .padding(cx.theme.spacing.md)
+        .gap(cx.theme.spacing.md)
         .child(
             view::icon(Key::named("pirita-warn-icon"), "circle-alert", icon::MD)
                 .tint(Role::Warning),
@@ -989,27 +999,33 @@ fn warning_plate(cx: &ViewCx<'_>, warning: &Downgrade, data: &PageData<'_>) -> V
 fn failure_plate(cx: &ViewCx<'_>, name: &str, failure: crate::run::state::Failure) -> View {
     let scale = &cx.theme.type_scale;
     let text = view::col(Key::named("pirita-sandbox-failed-text"))
-        .gap(spacing::XS)
-        .child(ui::text(
-            Key::named("pirita-sandbox-failed-title"),
-            &copy::sandbox_failed_title(name),
-            scale.body,
-            Weight::Semibold,
-            Role::TextHi,
-        ))
-        .child(ui::text(
-            Key::named("pirita-sandbox-failed-body"),
-            copy::sandbox_failure(failure),
-            scale.row_secondary,
-            Weight::Regular,
-            Role::TextLo,
-        ));
+        .gap(cx.theme.spacing.xs)
+        .child(
+            ui::text(
+                Key::named("pirita-sandbox-failed-title"),
+                &copy::sandbox_failed_title(name),
+                scale.body,
+                Weight::Semibold,
+                Role::TextHi,
+            )
+            .wrap(),
+        )
+        .child(
+            ui::text(
+                Key::named("pirita-sandbox-failed-body"),
+                copy::sandbox_failure(failure),
+                scale.row_secondary,
+                Weight::Regular,
+                Role::TextLo,
+            )
+            .wrap(),
+        );
     ui::middle(
         view::row(Key::named("pirita-sandbox-failed"))
             .fill(Role::DangerFill)
-            .radius(radius::LG)
-            .padding(spacing::MD)
-            .gap(spacing::MD)
+            .radius(cx.theme.metrics.radius.lg)
+            .padding(cx.theme.spacing.md)
+            .gap(cx.theme.spacing.md)
             .child(
                 view::icon(
                     Key::named("pirita-sandbox-failed-icon"),
@@ -1033,27 +1049,33 @@ fn failure_plate(cx: &ViewCx<'_>, name: &str, failure: crate::run::state::Failur
 fn isolation_plate(cx: &ViewCx<'_>, name: &str) -> View {
     let scale = &cx.theme.type_scale;
     let text = view::col(Key::named("pirita-isolation-warn-text"))
-        .gap(spacing::XS)
-        .child(ui::text(
-            Key::named("pirita-isolation-warn-title"),
-            &copy::isolation_off_title(name),
-            scale.body,
-            Weight::Semibold,
-            Role::TextHi,
-        ))
-        .child(ui::text(
-            Key::named("pirita-isolation-warn-body"),
-            copy::ISOLATE_WARNING_BODY,
-            scale.row_secondary,
-            Weight::Regular,
-            Role::TextLo,
-        ));
+        .gap(cx.theme.spacing.xs)
+        .child(
+            ui::text(
+                Key::named("pirita-isolation-warn-title"),
+                &copy::isolation_off_title(name),
+                scale.body,
+                Weight::Semibold,
+                Role::TextHi,
+            )
+            .wrap(),
+        )
+        .child(
+            ui::text(
+                Key::named("pirita-isolation-warn-body"),
+                copy::ISOLATE_WARNING_BODY,
+                scale.row_secondary,
+                Weight::Regular,
+                Role::TextLo,
+            )
+            .wrap(),
+        );
     ui::middle(
         view::row(Key::named("pirita-isolation-warn"))
             .fill(Role::DangerFill)
-            .radius(radius::LG)
-            .padding(spacing::MD)
-            .gap(spacing::MD)
+            .radius(cx.theme.metrics.radius.lg)
+            .padding(cx.theme.spacing.md)
+            .gap(cx.theme.spacing.md)
             .child(
                 view::icon(
                     Key::named("pirita-isolation-warn-icon"),

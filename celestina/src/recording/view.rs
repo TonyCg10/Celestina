@@ -9,6 +9,7 @@
 //! alone. Every button is an icon with a label (the icon labels design's
 //! timing, drawn by the bar under the capsule).
 
+use crate::bar::{PART_GAP, PIECE_GAP};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, Key, View};
 
@@ -70,7 +71,7 @@ fn spinner_key() -> Key {
 #[must_use]
 pub fn capsule(face: &CapsuleFace, cx: &BarCx<'_>) -> View {
     let theme = cx.theme;
-    let row = centred(view::row(Key::named("recording-row"))).gap(theme.spacing.xs);
+    let row = centred(view::row(Key::named("recording-row"))).gap(PART_GAP);
     if face.phase == Phase::Stopping {
         let spinner = view::icon(spinner_key(), "loader-circle", GLYPH)
             .tint(Role::TextHi)
@@ -109,7 +110,7 @@ pub fn capsule(face: &CapsuleFace, cx: &BarCx<'_>) -> View {
         ),
     );
     let time = conn_glyph::tap(theme, key(Button::Time), [dot, time])
-        .padding_xy(theme.spacing.sm, conn_glyph::HIT_PAD)
+        .padding_xy(PIECE_GAP, conn_glyph::HIT_PAD)
         .label(copy::RECORDING_RAISE);
     let glyph = |button: Button, icon: &'static str, role: Role, label: &'static str| {
         let mut node = conn_glyph::tap(

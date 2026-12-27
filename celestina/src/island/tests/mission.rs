@@ -193,7 +193,7 @@ fn count_shown(island: &mut Island) -> String {
 
 /// Every title shown is cut to the room its tile leaves it.
 fn assert_titles_cut(island: &mut Island) {
-    let widths: Vec<f32> = layout(&rows_of(island))
+    let widths: Vec<f32> = layout(&island.theme, &rows_of(island))
         .tiles
         .iter()
         .map(|&(_, width)| width)
@@ -223,14 +223,14 @@ fn a_right_click_on_the_piece_opens_mission_control() {
     assert!(!island.state.is_open(), "no page opened");
     assert_eq!(
         island.sheets.body_size(),
-        Some(layout(&rows_of(&island)).size)
+        Some(layout(&island.theme, &rows_of(&island)).size)
     );
     // Next to the piece, as a window of the start capsule.
     let Some(anchor) = island.sheet_anchor(t) else {
         panic!("no anchor");
     };
     assert_eq!(anchor.edge, Edge::Start);
-    let size = layout(&rows_of(&island)).size;
+    let size = layout(&island.theme, &rows_of(&island)).size;
     assert_eq!(
         shown_rect(&island, t),
         geometry::window(
@@ -339,7 +339,7 @@ fn windows_update_in_place_and_the_last_one_closes_it() {
     step(&mut island, t);
     assert!(island.sheets.is_open());
     let after = island.sheets.body_size();
-    assert_eq!(after, Some(layout(&rows_of(&island)).size));
+    assert_eq!(after, Some(layout(&island.theme, &rows_of(&island)).size));
     assert!(
         after.zip(before).is_some_and(|(a, b)| a.0 > b.0),
         "{before:?} -> {after:?}"
@@ -536,7 +536,7 @@ fn a_waiting_mission_control_opens_with_the_windows_of_that_moment() {
     assert_eq!(island.sheets.kind(), Some(SheetKind::MissionControl));
     assert_eq!(
         island.sheets.body_size(),
-        Some(layout(&rows_of(&island)).size)
+        Some(layout(&island.theme, &rows_of(&island)).size)
     );
     assert!(island.sheets.body_node_rect(tile_key(201)).is_some());
     assert_titles_cut(&mut island);
@@ -584,7 +584,7 @@ fn a_change_the_bars_rows_do_not_show_reaches_the_open_mission_control() {
     assert_eq!(body(&mut island).titles().len(), 2);
     assert_eq!(
         island.sheets.body_size(),
-        Some(layout(&rows_of(&island)).size)
+        Some(layout(&island.theme, &rows_of(&island)).size)
     );
 
     // Only the other output's window is left.

@@ -2,16 +2,22 @@
 //! block of an empty window, and the height of a graph.
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{control, spacing};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, View};
 use taffy::AlignItems;
 
 use crate::nav;
 
+/// How far the bar's title and the page under it sit from the side list's
+/// edge (the window's, with no list): the window margin and a plate's padding.
+pub fn inset(theme: &Theme) -> f32 {
+    theme.metrics.window_margin + theme.metrics.plate_padding
+}
+
 /// The x, in window coordinates, where a page's content starts: after the side
 /// list, on the line the bar title sits on.
-pub fn content_start(window_width: f32) -> f32 {
-    nav::width(nav::mode(window_width)) + spacing::LG
+pub fn content_start(theme: &Theme, window_width: f32) -> f32 {
+    nav::width(nav::mode(window_width)) + inset(theme)
 }
 
 /// The index at which `rows` (a row count per section) splits into a left
@@ -46,12 +52,11 @@ pub fn column_width(content_width: f32, sections: usize) -> f32 {
 /// cards, keeping their order. Under `CONTENT_COLUMNS_FROM` of `content_width`
 /// (the room right of [`content_start`]) they are one column of at most
 /// `CONTENT_COLUMN_MAX`; from it, two columns of at most that, `CONTENT_COLUMN_GAP`
-/// apart, split where the row counts balance. Place the result in the area
-/// that starts at the side list's edge.
+/// apart, split where the row counts balance. It has no inset of its own:
+/// place it on the content line ([`content_start`]), as a page frame does.
 pub fn cards(prefix: &str, content_width: f32, sections: Vec<(View, usize)>) -> View {
     let mut root =
         view::row(Key::named(&format!("{prefix}-cards"))).gap(control::CONTENT_COLUMN_GAP);
-    root.style.padding.left = taffy::LengthPercentage::length(spacing::LG);
     root.style.align_items = AlignItems::START;
     // A column starts at its top: the gap `controls::section` puts above a
     // section is for the one that follows another.
@@ -90,13 +95,11 @@ pub fn cards(prefix: &str, content_width: f32, sections: Vec<(View, usize)>) -> 
         .child(column(1, width, right))
 }
 
-/// `view` as a full-width section of a page: it starts at the content line
-/// ([`content_start`], once placed in the area that starts at the side list's
-/// edge) and is `content_width` wide, with no cap to a card column. For a grid
-/// of pictures that takes the room the window gives.
+/// `view` as a full-width section of a page, `content_width` wide with no cap
+/// to a card column, and no inset of its own (as [`cards`]). For a grid of
+/// pictures that takes the room the window gives.
 pub fn band(prefix: &str, content_width: f32, view: View) -> View {
     let mut root = view::row(Key::named(&format!("{prefix}-band")));
-    root.style.padding.left = taffy::LengthPercentage::length(spacing::LG);
     root.style.align_items = AlignItems::START;
     root.child(
         view::col(Key::named(&format!("{prefix}-band-content")))
@@ -109,7 +112,7 @@ pub fn band(prefix: &str, content_width: f32, view: View) -> View {
 /// `actions` in one row at their own width (the main one first) and `below`
 /// under them. A block of `WELCOME_WIDTH` (`WELCOME_WIDTH_WIDE` from
 /// `WELCOME_WIDE_FROM` of window width) at most, centred in the area it is
-/// placed in and shrinking with it (`spacing::LG` stays free at each side), its top at `WELCOME_TOP_RATIO` of the body's height.
+/// placed in and shrinking with it (`spacing.lg` stays free at each side), its top at `WELCOME_TOP_RATIO` of the body's height.
 pub fn welcome(
     theme: &Theme,
     prefix: &str,
@@ -124,7 +127,7 @@ pub fn welcome(
     } else {
         control::WELCOME_WIDTH
     };
-    let body_height = (window.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
+    let body_height = (window.1 - theme.metrics.title_band).max(0.0);
     let title_style = TextStyle {
         size: theme.type_scale.title,
         weight: Weight::Semibold,
@@ -142,10 +145,11 @@ pub fn welcome(
         Key::named(&format!("{prefix}-welcome-lead")),
         lead,
         lead_style,
-    );
+    )
+    .wrap();
     lead.style.size.width = taffy::Dimension::percent(1.0);
     let mut block = view::col(Key::named(&format!("{prefix}-welcome")))
-        .gap(spacing::MD)
+        .gap(theme.spacing.md)
         .child(view::text(
             Key::named(&format!("{prefix}-welcome-title")),
             title,
@@ -155,21 +159,21 @@ pub fn welcome(
     block.style.size.width = taffy::Dimension::percent(1.0);
     block.style.max_size.width = taffy::LengthPercentageAuto::length(width);
     let mut buttons = view::row(Key::named(&format!("{prefix}-welcome-actions")))
-        .gap(spacing::SM)
+        .gap(theme.spacing.sm)
         .children(actions);
     buttons.style.align_items = AlignItems::CENTER;
     block = block.child(buttons);
     if let Some(below) = below {
         let mut below = below;
-        below.style.margin.top = taffy::LengthPercentageAuto::length(spacing::LG);
+        below.style.margin.top = taffy::LengthPercentageAuto::length(theme.spacing.lg);
         block = block.child(below);
     }
     let mut page = view::col(Key::named(&format!("{prefix}-welcome-page")))
         .grow()
         .child(block);
     page.style.align_items = AlignItems::CENTER;
-    page.style.padding.left = taffy::LengthPercentage::length(spacing::LG);
-    page.style.padding.right = taffy::LengthPercentage::length(spacing::LG);
+    page.style.padding.left = taffy::LengthPercentage::length(theme.spacing.lg);
+    page.style.padding.right = taffy::LengthPercentage::length(theme.spacing.lg);
     page.style.padding.top =
         taffy::LengthPercentage::length(control::WELCOME_TOP_RATIO * body_height);
     page

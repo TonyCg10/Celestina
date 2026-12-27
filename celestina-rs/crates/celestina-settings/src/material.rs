@@ -65,14 +65,6 @@ pub mod range {
         min: 0.0,
         max: token::clamp::KNEE_CEILING,
     };
-    pub const RADIUS: Range = Range {
-        min: 0.0,
-        max: 48.0,
-    };
-    pub const SPACE: Range = Range {
-        min: 0.0,
-        max: 48.0,
-    };
     pub const STRENGTH: Range = Range { min: 0.0, max: 1.0 };
     /// The weights the suite's font ships.
     pub const WEIGHTS: [u16; 3] = [400, 500, 600];
@@ -130,7 +122,6 @@ pub struct Plates {
     pub offset: f32,
     pub saturation: f32,
     pub brightness: f32,
-    pub radius: f32,
 }
 
 /// Text weight (400, 500 or 600) and the two ink alphas behind text on the liquid.
@@ -141,28 +132,18 @@ pub struct Text {
     pub ink_tight_alpha: f32,
 }
 
-/// Radii and spacing.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Shapes {
-    pub window_radius: f32,
-    pub inset: f32,
-    pub plate_padding: f32,
-    pub row_radius: f32,
-}
-
-/// The accent and how selected and hovered rows show.
+/// The accent and how hovered rows show.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Colors {
     pub accent: [u8; 3],
-    pub selected_strength: f32,
     pub hover_strength: f32,
     /// Danger red on the glyph only (true) or on the whole row (false).
     pub danger_glyph_only: bool,
 }
 
 /// Every value of the material. The compositor reads `glass` (liquid part),
-/// `refraction`, `contrast` for windows, `shell` for layer surfaces, and `plates` and
-/// `shapes.window_radius` for both; the apps read the rest.
+/// `refraction`, `contrast` for windows, `shell` for layer surfaces, and `plates` for
+/// both; the apps read the rest.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Material {
     pub glass: Glass,
@@ -171,7 +152,6 @@ pub struct Material {
     pub shell: Liquid,
     pub plates: Plates,
     pub text: Text,
-    pub shapes: Shapes,
     pub colors: Colors,
 }
 
@@ -234,7 +214,6 @@ impl Default for Plates {
             offset: token::plate::OFFSET,
             saturation: token::plate::SATURATION,
             brightness: token::plate::BRIGHTNESS,
-            radius: token::plate::RADIUS,
         }
     }
 }
@@ -249,23 +228,11 @@ impl Default for Text {
     }
 }
 
-impl Default for Shapes {
-    fn default() -> Self {
-        Self {
-            window_radius: celestina_tokens::radius::WINDOW,
-            inset: token::layout::INSET,
-            plate_padding: token::layout::PLATE_PADDING,
-            row_radius: celestina_tokens::radius::MD,
-        }
-    }
-}
-
 impl Default for Colors {
     fn default() -> Self {
         let accent = token::colors::ACCENT;
         Self {
             accent: [accent.r, accent.g, accent.b],
-            selected_strength: celestina_tokens::DARK.surface_selected.a,
             hover_strength: celestina_tokens::DARK.content_hover.a,
             danger_glyph_only: true,
         }
@@ -291,9 +258,6 @@ impl Material {
     }
     pub fn reset_text(&mut self) {
         self.text = Text::default();
-    }
-    pub fn reset_shapes(&mut self) {
-        self.shapes = Shapes::default();
     }
     pub fn reset_colors(&mut self) {
         self.colors = Colors::default();
@@ -466,10 +430,6 @@ const FIELDS: &[(&str, Kind)] = &[
         "plate_brightness",
         Kind::Float(|m| &mut m.plates.brightness, range::PLATE_BRIGHTNESS),
     ),
-    (
-        "plate_radius",
-        Kind::Float(|m| &mut m.plates.radius, range::RADIUS),
-    ),
     ("text_weight", Kind::Weight),
     (
         "ink_soft_alpha",
@@ -479,27 +439,7 @@ const FIELDS: &[(&str, Kind)] = &[
         "ink_tight_alpha",
         Kind::Float(|m| &mut m.text.ink_tight_alpha, range::ALPHA),
     ),
-    (
-        "window_radius",
-        Kind::Float(|m| &mut m.shapes.window_radius, range::RADIUS),
-    ),
-    (
-        "window_inset",
-        Kind::Float(|m| &mut m.shapes.inset, range::SPACE),
-    ),
-    (
-        "plate_padding",
-        Kind::Float(|m| &mut m.shapes.plate_padding, range::SPACE),
-    ),
-    (
-        "row_radius",
-        Kind::Float(|m| &mut m.shapes.row_radius, range::RADIUS),
-    ),
     ("accent", Kind::Accent),
-    (
-        "selected_strength",
-        Kind::Float(|m| &mut m.colors.selected_strength, range::STRENGTH),
-    ),
     (
         "hover_strength",
         Kind::Float(|m| &mut m.colors.hover_strength, range::STRENGTH),
@@ -793,14 +733,14 @@ mod tests {
     #[test]
     fn values_are_clamped_and_bad_ones_are_defaults() {
         let value = read(
-            "[material]\nknee_ceiling = 0.9\nplate_brightness = 0.58\nliquid_passes = 99\nrim_lit_alpha = -1\nliquid_offset = \"x\"\nwindow_radius = nan\ntext_weight = 580\nknee_enabled = 3\n",
+            "[material]\nknee_ceiling = 0.9\nplate_brightness = 0.58\nliquid_passes = 99\nrim_lit_alpha = -1\nliquid_offset = \"x\"\nliquid_saturation = nan\ntext_weight = 580\nknee_enabled = 3\n",
         );
         assert_eq!(value.contrast.knee_ceiling, range::KNEE_CEILING.max);
         assert_eq!(value.plates.brightness, range::PLATE_BRIGHTNESS.max);
         assert_eq!(value.glass.passes, 6.0);
         assert_eq!(value.glass.rim_lit_alpha, 0.0);
         assert_eq!(value.glass.offset, Material::default().glass.offset);
-        assert_eq!(value.shapes.window_radius, 32.0);
+        assert_eq!(value.glass.saturation, Material::default().glass.saturation);
         assert_eq!(value.text.weight, 600);
         assert!(value.contrast.knee_enabled);
     }
@@ -808,16 +748,16 @@ mod tests {
     #[test]
     fn a_repeated_key_is_written_once() {
         let text = rewrite(
-            "[material]\nrow_radius = 1\nrow_radius = 2\n",
+            "[material]\nrim_glow_depth = 1\nrim_glow_depth = 2\n",
             &Material::default(),
         );
-        assert_eq!(text.matches("row_radius").count(), 1);
+        assert_eq!(text.matches("rim_glow_depth").count(), 1);
     }
 
     #[test]
     fn a_group_resets_to_the_defaults() {
         let mut value = Material::default();
-        value.plates.radius = 5.0;
+        value.plates.offset = 5.0;
         value.text.weight = 600;
         value.reset_plates();
         assert_eq!(value.plates, Material::default().plates);
@@ -828,7 +768,7 @@ mod tests {
 
     #[test]
     fn crlf_stays_crlf() {
-        let text = rewrite("[material]\r\nrow_radius = 4\r\n", &Material::default());
+        let text = rewrite("[material]\r\nrim_glow_depth = 4\r\n", &Material::default());
         assert!(!text.replace("\r\n", "").contains('\n'));
     }
 }

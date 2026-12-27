@@ -35,7 +35,10 @@ fn root_key() -> Key {
     Key::named("osd")
 }
 
-/// The card's measures, all from `theme`.
+/// The icon's square: an icon keeps its size in every density.
+const ICON: f32 = 24.0;
+
+/// The card's measures: spacing, row height and type from `theme`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
     /// The card's padding along its length.
@@ -61,7 +64,7 @@ impl Metrics {
     #[must_use]
     pub fn of(theme: &Theme) -> Metrics {
         let padding = theme.spacing.lg;
-        let icon = theme.spacing.xxl;
+        let icon = ICON;
         let gap = theme.spacing.md;
         let track = (5.0 * theme.row_height, theme.linear_track_height);
         let label = 4.0 * theme.type_scale.body;

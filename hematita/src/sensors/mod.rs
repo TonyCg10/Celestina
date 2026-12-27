@@ -21,8 +21,9 @@ use celestina_app::{
     list::{list, ListOutcome, ListState, Rows},
     AppCx, Key, TickCx, UiEvent, View, ViewCx,
 };
+use celestina_app_pieces::{self as pieces, State};
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, spacing};
+use celestina_tokens::generated::control;
 use celestina_ui::view;
 use hematita_core::sensors::ChannelKind;
 use hematita_engine::{
@@ -32,8 +33,8 @@ use hematita_engine::{
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use crate::{
-    copy,
-    processes::table::{cut_to_width, page_area, text_style},
+    copy, marks,
+    processes::table::{page_area, text_style},
     section::{SectionMessage, SectionView},
 };
 
@@ -42,13 +43,11 @@ mod tests;
 
 /// The eyebrow row naming a chip. Token candidate.
 const EYEBROW_HEIGHT: f32 = 28.0;
-/// The room between two cards.
-const CARD_GAP: f32 = spacing::LG;
 /// The window's height before the first frame says its own.
 const FIRST_VIEWPORT: f32 = 400.0;
-/// How wide a glyph is as a share of its type size, for cutting a text to
-/// its cell (the toolkit's views have no measure).
-const VALUE_GLYPH_SHARE: f32 = 0.6;
+/// A row's height, a card's inset and the gap between two cards before the
+/// first frame says the theme's.
+const FIRST_METRICS: (f32, f32, f32) = (40.0, 8.0, 16.0);
 
 /// How hard a channel is working, from the engine's thresholds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,8 +99,8 @@ pub struct Card {
 }
 
 impl Card {
-    fn height(&self) -> f32 {
-        2.0 * spacing::CARD_INSET + EYEBROW_HEIGHT + self.rows.len() as f32 * spacing::ROW_HEIGHT
+    fn height(&self, row: f32, inset: f32) -> f32 {
+        2.0 * inset + EYEBROW_HEIGHT + self.rows.len() as f32 * row
     }
 }
 
@@ -113,7 +112,8 @@ pub struct Sensors {
     /// `chip key/driver/kind/index` → the session's (lowest, highest).
     extremes: HashMap<String, (f64, f64)>,
     list: ListState,
-    tops: Vec<f32>,
+    /// The row, inset and gap of the last frame, for the keys.
+    metrics: Cell<(f32, f32, f32)>,
     viewport: Cell<f32>,
 }
 
@@ -130,7 +130,7 @@ impl Sensors {
             unavailable: None,
             extremes: HashMap::new(),
             list: ListState::new(),
-            tops: vec![0.0],
+            metrics: Cell::new(FIRST_METRICS),
             viewport: Cell::new(FIRST_VIEWPORT),
         }
     }
@@ -271,13 +271,18 @@ impl Sensors {
         }
     }
 
-    /// The cards' heights changed: the prefix sums and the cursor follow, the
-    /// scroll offset stays (a refresh does not take the person's place).
+    /// The cards changed: the cursor follows, the scroll offset stays (a
+    /// refresh does not take the person's place).
     fn relayout(&mut self) {
-        self.tops = Rows::tops(self.cards.iter().map(|card| card.height() + CARD_GAP));
         let last = self.cards.len().checked_sub(1);
         let cursor = self.list.cursor().and_then(|at| last.map(|l| at.min(l)));
         self.list.set_cursor(cursor);
+    }
+
+    /// Where each card starts, and the end of the last.
+    fn tops(&self) -> Vec<f32> {
+        let (row, inset, gap) = self.metrics.get();
+        Rows::tops(self.cards.iter().map(|card| card.height(row, inset) + gap))
     }
 
     // ── Events ──────────────────────────────────────────────────────────
@@ -290,7 +295,8 @@ impl Sensors {
                 true
             }
             UiEvent::Key(key, listkey, mods) if key == self.list_key() => {
-                let rows = Rows::Varied(&self.tops);
+                let tops = self.tops();
+                let rows = Rows::Varied(&tops);
                 self.list.key(listkey, mods, rows, self.viewport.get()) == ListOutcome::Moved
             }
             _ => false,
@@ -300,20 +306,27 @@ impl Sensors {
     // ── View ────────────────────────────────────────────────────────────
 
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
-        let (width, height) = page_area(cx.size);
+        let theme = cx.theme;
+        let (width, height) = page_area(theme, cx.size);
         self.viewport.set(height);
+        self.metrics.set((
+            marks::two_line_row(theme),
+            theme.metrics.plate_padding,
+            theme.spacing.lg,
+        ));
         let page = view::col(Key::named("hematita-sensors-page")).size(width, height);
         if let Some(path) = &self.unavailable {
-            let style = text_style(
-                cx.theme.type_scale.body,
-                Weight::Regular,
-                false,
-                Role::Danger,
-            );
-            let cut = cut_to_width(&copy::sensors::unreadable(path), style.size, width);
-            return page.child(view::text(Key::named("hematita-sensors-note"), &cut, style));
+            let spec = State {
+                icon: "circle-alert",
+                busy: false,
+                phrase: &copy::sensors::unreadable(path),
+                explanation: None,
+                action: None,
+            };
+            return page.child(pieces::state("hematita-sensors", spec, cx));
         }
-        let rows = Rows::Varied(&self.tops);
+        let tops = self.tops();
+        let rows = Rows::Varied(&tops);
         page.child(list(
             self.list_key(),
             &self.list,
@@ -330,18 +343,18 @@ impl Sensors {
         let part = |n: u64| Key::indexed("hematita-sensors-part", card.id * 8 + n);
         let mut eyebrow = section_label(part(0), &card.title, cx).height(EYEBROW_HEIGHT);
         eyebrow.style.align_items = AlignItems::CENTER;
-        let inner = width - 2.0 * spacing::CARD_INSET;
+        let (row_height, inset, gap) = self.metrics.get();
         let mut children = vec![eyebrow];
-        children.extend(card.rows.iter().map(|row| self.row_view(row, inner, cx)));
+        children.extend(card.rows.iter().map(|row| self.row_view(row, cx)));
         let body = card_surface(Key::indexed("hematita-sensors-card", card.id), children, cx);
         let mut entry = view::col(part(1))
             .width(width)
-            .height(card.height() + CARD_GAP);
+            .height(card.height(row_height, inset) + gap);
         entry.style.min_size.width = LengthPercentageAuto::length(0.0);
-        entry.child(body.height(card.height()))
+        entry.child(body.height(card.height(row_height, inset)))
     }
 
-    fn row_view(&self, row: &ChannelRow, inner: f32, cx: &ViewCx<'_>) -> View {
+    fn row_view(&self, row: &ChannelRow, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         let part = |n: u64| Key::indexed("hematita-sensors-cell", row.id * 8 + n);
         let ink = match row.load {
@@ -357,13 +370,6 @@ impl Sensors {
             .radius(control::STATUS_INDICATOR_SIZE / 2.0)
             .fill(ink);
         let value_style = text_style(theme.type_scale.row_title, Weight::Semibold, true, ink);
-        let value_width = row.value.chars().count() as f32 * value_style.size * VALUE_GLYPH_SHARE;
-        let room = (inner
-            - 2.0 * spacing::LG
-            - control::STATUS_INDICATOR_SIZE
-            - value_width
-            - 2.0 * spacing::MD)
-            .max(0.0);
         let title = text_style(
             theme.type_scale.row_title,
             Weight::Regular,
@@ -376,34 +382,20 @@ impl Sensors {
             true,
             Role::TextLo,
         );
-        let mut labels = view::col(part(1)).width(room).clip();
+        let mut labels = view::col(part(1)).grow().min_width(0.0).clip();
         labels.style.justify_content = JustifyContent::CENTER;
         let labels = labels
-            .child(view::text(
-                part(2),
-                &cut_to_width(&row.label, title.size, room),
-                title,
-            ))
-            .child(view::text(
-                part(3),
-                &cut_to_width(&row.detail(), second.size, room),
-                second,
-            ));
-        let mut spacer = view::row(part(4)).grow();
-        spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
+            .child(view::text(part(2), &row.label, title).elide())
+            .child(view::text(part(3), &row.detail(), second).elide());
+        let value = view::text(part(5), &row.value, value_style).shrink(0.0);
         let mut node = view::row(Key::indexed("hematita-sensors-row", row.id))
-            .height(spacing::ROW_HEIGHT)
-            .gap(spacing::MD)
+            .height(marks::two_line_row(theme))
+            .gap(theme.spacing.md)
             .clip()
-            .children([
-                dot,
-                labels,
-                spacer,
-                view::text(part(5), &row.value, value_style),
-            ]);
+            .children([dot, labels, value]);
         node.style.align_items = AlignItems::CENTER;
-        node.style.padding.left = LengthPercentage::length(spacing::LG);
-        node.style.padding.right = LengthPercentage::length(spacing::LG);
+        node.style.padding.left = LengthPercentage::length(theme.spacing.lg);
+        node.style.padding.right = LengthPercentage::length(theme.spacing.lg);
         node
     }
 }

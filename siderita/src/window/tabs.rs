@@ -3,9 +3,11 @@
 use celestina_app::{Key, Rect, View};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::{icon, spacing};
-use celestina_ui::{fit_end, view, Plate};
+use celestina_ui::{view, Plate};
 
-use super::{layout::TAB_HEIGHT, Frame};
+use taffy::Position;
+
+use super::{layout::TAB_HEIGHT, views::current_mark, Frame};
 use crate::{
     copy,
     folder::{Folder, TabId},
@@ -14,11 +16,9 @@ use crate::{
 /// Chip width bounds and the gap between chips.
 const CHIP_MIN: f32 = 110.0;
 const CHIP_MAX: f32 = 200.0;
-const GAP: f32 = spacing::SM;
+const GAP: f32 = spacing::SM; // style: allow fixed tab strip geometry
 const ICON: f32 = icon::SM;
 const CLOSE: f32 = 30.0;
-/// A rough glyph width for the title's cut.
-const GLYPH_WIDTH: f32 = 7.0;
 
 /// One tab: its folder, and a title that is empty until the folder is known.
 #[derive(Debug, Default)]
@@ -79,9 +79,7 @@ pub fn strip(frame: &Frame<'_, '_>, tabs: &[Tab], active: usize, rect: Rect) -> 
         let title = if tab.title.is_empty() {
             copy::TAB_UNKNOWN.to_owned()
         } else {
-            fit_end(&tab.title, width - 70.0, |t| {
-                t.chars().count() as f32 * GLYPH_WIDTH
-            })
+            tab.title.clone()
         };
         let mut chip = frame
             .middle(view::row(tab_key(i)))
@@ -89,8 +87,8 @@ pub fn strip(frame: &Frame<'_, '_>, tabs: &[Tab], active: usize, rect: Rect) -> 
             .haze(TAB_HEIGHT / 2.0)
             .plate(Plate::Row)
             .interactive()
-            .padding_xy(10.0, 0.0)
-            .gap(8.0)
+            .padding_xy(10.0, 0.0) // style: allow off the spacing ladder
+            .gap(frame.cx.theme.spacing.sm)
             .child(
                 view::icon(Key::named("siderita-tab-icon"), "folder", ICON).tint(if current {
                     Role::Accent
@@ -101,20 +99,25 @@ pub fn strip(frame: &Frame<'_, '_>, tabs: &[Tab], active: usize, rect: Rect) -> 
             .child(
                 view::col(Key::named("siderita-tab-title-box"))
                     .grow()
-                    .child(view::text(
-                        Key::named("siderita-tab-title"),
-                        &title,
-                        TextStyle {
-                            size: small,
-                            weight: Weight::Regular,
-                            tabular: false,
-                            role: if current { Role::TextHi } else { Role::TextLo },
-                        },
-                    )),
+                    .min_width(0.0)
+                    .child(
+                        view::text(
+                            Key::named("siderita-tab-title"),
+                            &title,
+                            TextStyle {
+                                size: small,
+                                weight: Weight::Regular,
+                                tabular: false,
+                                role: if current { Role::TextHi } else { Role::TextLo },
+                            },
+                        )
+                        .elide(),
+                    ),
             )
             .child(frame.ghost_button(close_key(i), "x", copy::TAB_CLOSE.to_owned(), CLOSE, false));
         if current {
-            chip = chip.fill(Role::BadgeAccentFill).stroke(Role::DividerStrong);
+            chip.style.position = Position::Relative;
+            chip = chip.child(current_mark("siderita-tab-mark", TAB_HEIGHT / 2.0));
         }
         strip = strip.child(chip);
     }

@@ -182,7 +182,7 @@ pub fn header(frame: &Frame<'_, '_>, context: &Context, rect: Rect) -> View {
         .haze(PILL / 2.0)
         .fill(Role::ControlFill)
         .padding_xy(PILL_PAD, 0.0)
-        .gap(10.0)
+        .gap(10.0) // style: allow off the spacing ladder
         .child(
             view::icon(Key::named("siderita-context-icon"), context.icon, ICON).tint(Role::TextHi),
         )
@@ -200,7 +200,7 @@ pub fn header(frame: &Frame<'_, '_>, context: &Context, rect: Rect) -> View {
         .middle(view::row(context_key()))
         .size(rect.w, rect.h)
         .padding_xy(CONTROLS_INSET, 0.0)
-        .gap(8.0)
+        .gap(8.0) // style: allow fixed capsule geometry
         .fades_in()
         .absolute(rect.x, rect.y)
         .child(pill)
@@ -249,7 +249,7 @@ pub fn drop_capsule(frame: &Frame<'_, '_>, text: &str, card: Rect) -> View {
         .size(SIZE.0, SIZE.1)
         .haze(SIZE.1 / 2.0)
         .fill(Role::ControlFill)
-        .padding_xy(16.0, 0.0)
+        .padding_xy(16.0, 0.0) // style: allow fixed capsule geometry
         .fades_in()
         .absolute(
             card.x + (card.w - SIZE.0) / 2.0,

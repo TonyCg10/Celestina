@@ -13,7 +13,7 @@ use celestina_paint::IconThemes;
 use celestina_ui::{view, EditorId, FieldId, Key, PointerButton, PointerPhase};
 
 use crate::{
-    canvas, copy, empty,
+    canvas, copy, edit, empty,
     errors::Failure,
     open::{self, OpenRequest, OPEN_TAG},
     recents::Recents,
@@ -504,6 +504,10 @@ impl App for Calcita {
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
         self.windows.modal(cx.window()?, cx)
+    }
+
+    fn modal_focus(&self) -> Option<Key> {
+        self.windows.asking_unsaved().then(edit::keep_key)
     }
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {

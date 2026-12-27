@@ -48,6 +48,8 @@ siderita-parts = { path = "parts" }
 # The window host of the suite's Rust applications: the `App` contract, the
 # controls, the drop target, the common arguments and the activation hand-off.
 # With its picture loader (default features): the file grid shows thumbnails.
+# The shared dialog, row, state and tile.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 celestina-app = { path = "../celestina/crates/celestina-app" }
 # `GridLayout`, the icon grid's cell arithmetic.
 celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
@@ -64,7 +66,7 @@ celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["
 celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
 # The folder domain: scans with

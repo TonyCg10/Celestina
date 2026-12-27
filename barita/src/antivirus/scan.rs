@@ -6,11 +6,11 @@ use calisto_client::{
     ActionKind,
 };
 use celestina_app::{
-    controls::{icon_button, Label},
+    controls::{button_with_icon, icon_button, ButtonKind, Label},
     View, ViewCx,
 };
 use celestina_paint::Role;
-use celestina_tokens::generated::{control, icon, spacing};
+use celestina_tokens::generated::icon;
 use celestina_ui::view;
 use taffy::LengthPercentage;
 
@@ -19,18 +19,18 @@ use crate::{
     copy::antivirus as words,
     source::Env,
     states,
-    widgets::{blank, hint, note_height},
+    widgets::{blank, note as hint_line},
 };
 
 use super::{
     days_since, held_daily, job_title, name_of,
     quarantine::ago_of,
-    rows::{action, action_with, card_of, key, note, pill, section, Block, Entry},
+    rows::{action, action_with, card_of, key, note, pill, section, Entry},
     runs, stoppable, takes_scan, tilde, when, Antivirus,
 };
 
 /// The indent of the rows that list what the quick scan reads, past the icon of the row above.
-const INDENT: f32 = icon::MD + spacing::MD;
+const INDENT: f32 = icon::MD;
 const METER_HEIGHT: f32 = 4.0;
 
 /// The board for ClamAV not installed.
@@ -40,16 +40,13 @@ pub(super) fn missing(area: (f32, f32), cx: &ViewCx<'_>) -> View {
         .zip(["barita-av-command-1", "barita-av-command-2"])
         .map(|(command, name)| states::code_line(name, command, cx))
         .collect();
-    extras.push(
-        action_with(
-            Antivirus::copy_key(),
-            "copy",
-            words::COPY_COMMANDS,
-            true,
-            cx,
-        )
-        .0,
-    );
+    extras.push(action_with(
+        Antivirus::copy_key(),
+        "copy",
+        words::COPY_COMMANDS,
+        true,
+        cx,
+    ));
     blank(
         "barita-av-missing",
         "search",
@@ -57,7 +54,7 @@ pub(super) fn missing(area: (f32, f32), cx: &ViewCx<'_>) -> View {
         words::MISSING_TEXT,
         extras,
         area,
-        cx.theme,
+        cx,
     )
 }
 
@@ -74,7 +71,7 @@ pub(super) fn off(area: (f32, f32), cx: &ViewCx<'_>) -> View {
         words::OFF_TEXT,
         extras,
         area,
-        cx.theme,
+        cx,
     )
 }
 
@@ -85,7 +82,7 @@ fn banner(
     engine: &EngineItem,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Option<Block> {
+) -> Option<View> {
     let idle = page.can_scan(env) && takes_scan(engine);
     if engine.state == EngineState::Unavailable {
         let reason = engine
@@ -137,19 +134,17 @@ fn banner(
     }
     if engine.daily.late {
         let text = words::late(days_since(env, engine.daily.last.as_deref()));
-        let height = note_height(&text, width, cx.theme);
-        let button = action(Antivirus::run_now_key(), words::RUN_NOW, idle, cx).0;
-        let button_height = cx.theme.control.capsule_height;
+        let button = action(Antivirus::run_now_key(), words::RUN_NOW, idle, cx);
         let mut block = view::col(key("late", 0))
             .width(width)
-            .gap(spacing::SM)
-            .child(hint(key("late", 1), "hourglass", &text, width, cx.theme));
+            .gap(cx.theme.spacing.sm)
+            .child(hint_line(key("late", 1), "hourglass", &text, cx).width(width));
         block = block.child(
             view::row(key("late", 2))
-                .padding_xy(spacing::LG, 0.0)
+                .padding_xy(cx.theme.spacing.lg, 0.0)
                 .child(button),
         );
-        return Some((block, height + spacing::SM + button_height));
+        return Some(block);
     }
     None
 }
@@ -161,7 +156,7 @@ fn run_card(
     engine: &EngineItem,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Option<Block> {
+) -> Option<View> {
     let free = page.can_scan(env);
     let Some(job) = engine.job.as_ref() else {
         let run = held_daily(env, engine)?;
@@ -183,10 +178,11 @@ fn run_card(
     };
     let mut entry = Entry::new("run".to_owned(), "search", job_title(job), text);
     if stoppable(job) {
-        entry.trailing = vec![action_with(
+        entry.trailing = vec![button_with_icon(
             Antivirus::stop_key(),
             "circle-stop",
             words::STOP,
+            ButtonKind::Destructive,
             free,
             cx,
         )];
@@ -196,7 +192,7 @@ fn run_card(
     let share = job.total.filter(|all| *all > 0).map_or(0.0, |all| {
         (job.done as f64 / all as f64).clamp(0.0, 1.0) as f32
     });
-    let room = width - 2.0 * spacing::CARD_INSET - 2.0 * spacing::MD;
+    let room = width - 2.0 * cx.theme.metrics.plate_padding - 2.0 * cx.theme.spacing.md;
     let fill = view::col(key("meter", 1))
         .size(room * share, METER_HEIGHT)
         .radius(METER_HEIGHT / 2.0)
@@ -207,15 +203,10 @@ fn run_card(
         .fill(Role::ControlFill)
         .child(fill);
     let mut slot = view::row(key("meter", 2))
-        .height(METER_HEIGHT + spacing::SM)
+        .height(METER_HEIGHT + cx.theme.spacing.sm)
         .child(meter);
-    slot.style.padding.left = LengthPercentage::length(spacing::MD);
-    Some(card_of(
-        "running",
-        vec![row, (slot, METER_HEIGHT + spacing::SM)],
-        width,
-        cx,
-    ))
+    slot.style.padding.left = LengthPercentage::length(cx.theme.spacing.md);
+    Some(card_of("running", vec![row, slot], width, cx))
 }
 
 fn now_section(
@@ -224,7 +215,7 @@ fn now_section(
     engine: &EngineItem,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Block {
+) -> View {
     let idle = page.can_scan(env) && takes_scan(engine);
     let mut quick = Entry::new(
         "quick".to_owned(),
@@ -239,15 +230,12 @@ fn now_section(
     };
     quick.trailing = vec![
         action(Antivirus::quick_key(), words::EXAMINE, idle, cx),
-        (
-            icon_button(
-                Antivirus::what_key(),
-                chevron,
-                Label::new(words::WHAT_IT_READS),
-                true,
-                cx,
-            ),
-            control::ICON_BUTTON_SIZE,
+        icon_button(
+            Antivirus::what_key(),
+            chevron,
+            Label::new(words::WHAT_IT_READS),
+            true,
+            cx,
         ),
     ];
     let mut rows = vec![quick.build(width, cx)];
@@ -256,7 +244,7 @@ fn now_section(
         listed.push(("info", words::NOT_READ_TITLE, words::NOT_READ_TEXT));
         for (index, (glyph, title, sub)) in listed.into_iter().enumerate() {
             let mut entry = Entry::new(format!("what-{index}"), glyph, title, sub.to_owned());
-            entry.indent = INDENT;
+            entry.indent = INDENT + cx.theme.spacing.md;
             rows.push(entry.build(width, cx));
         }
     }
@@ -279,7 +267,7 @@ fn folder_row(
     folder: &Watched,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Block {
+) -> View {
     let name = name_of(&folder.path);
     let glyph = match name {
         "Descargas" | "Downloads" => "folder-down",
@@ -301,21 +289,18 @@ fn folder_row(
     }
     if folder.kind == WatchKind::Added {
         let enabled = page.can(env, &ActionKind::ScanPathRemove);
-        entry.trailing.push((
-            icon_button(
-                Antivirus::remove_key(&folder.path),
-                "x",
-                Label::new(words::STOP_WATCHING),
-                enabled,
-                cx,
-            ),
-            control::ICON_BUTTON_SIZE,
+        entry.trailing.push(icon_button(
+            Antivirus::remove_key(&folder.path),
+            "x",
+            Label::new(words::STOP_WATCHING),
+            enabled,
+            cx,
         ));
     }
     entry.build(width, cx)
 }
 
-fn daily_row(env: &Env, engine: &EngineItem, width: f32, cx: &ViewCx<'_>) -> Block {
+fn daily_row(env: &Env, engine: &EngineItem, width: f32, cx: &ViewCx<'_>) -> View {
     let last = engine.daily.last.as_deref();
     let sub = match last.and_then(parse_iso) {
         Some(at) if engine.daily.late => words::daily_pending(&env.zone.day(at)),
@@ -330,8 +315,8 @@ fn watched_section(
     engine: &EngineItem,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Block {
-    let mut rows: Vec<Block> = engine
+) -> View {
+    let mut rows: Vec<View> = engine
         .watched
         .iter()
         .enumerate()
@@ -345,8 +330,7 @@ fn watched_section(
         words::ADD_FOLDER,
         page.can(env, &ActionKind::ScanPathAdd),
         cx,
-    )
-    .0;
+    );
     section(
         "watched",
         words::LABEL_WATCHED,
@@ -358,7 +342,7 @@ fn watched_section(
     )
 }
 
-fn signatures_section(env: &Env, engine: &EngineItem, width: f32, cx: &ViewCx<'_>) -> Block {
+fn signatures_section(env: &Env, engine: &EngineItem, width: f32, cx: &ViewCx<'_>) -> View {
     let signatures = &engine.signatures;
     let fetched = signatures.fetched.as_deref();
     let updated = if engine.old {
@@ -410,7 +394,7 @@ fn history_row(
     run: &ScanRunItem,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Block {
+) -> View {
     let path = run.scope.starts_with('/').then(|| tilde(&run.scope));
     let watched = || {
         let names: Vec<&str> = engine
@@ -479,8 +463,8 @@ fn history_row(
     entry.build(width, cx)
 }
 
-fn history_section(env: &Env, engine: &EngineItem, width: f32, cx: &ViewCx<'_>) -> Block {
-    let mut rows: Vec<Block> = runs(env)
+fn history_section(env: &Env, engine: &EngineItem, width: f32, cx: &ViewCx<'_>) -> View {
+    let mut rows: Vec<View> = runs(env)
         .iter()
         .map(|run| history_row(env, engine, run, width, cx))
         .collect();
@@ -503,7 +487,7 @@ pub(super) fn blocks(
     engine: &EngineItem,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Vec<Block> {
+) -> Vec<View> {
     let mut blocks = Vec::new();
     blocks.extend(banner(page, env, engine, width, cx));
     blocks.extend(run_card(page, env, engine, width, cx));

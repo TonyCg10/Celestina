@@ -30,7 +30,7 @@ use celestina_media::{
     },
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{ambient, spacing, type_scale};
+use celestina_tokens::generated::{ambient, type_scale};
 use celestina_ui::{view, ListKey};
 use fluorita_core::{Continuation, MediaKind, PlaybackRequest, PlaybackState, Stream};
 use fluorita_engine::{Client, SessionSnapshot};
@@ -1283,7 +1283,7 @@ impl Stage {
         if let Some(error) = self.error() {
             let mut block = view::col(Key::named("fluorita-stage-error"))
                 .max_width(STATUS_WIDTH)
-                .gap(spacing::SM)
+                .gap(cx.theme.spacing.sm)
                 .fades_in();
             block.style.align_items = AlignItems::CENTER;
             if !still {
@@ -1313,7 +1313,7 @@ impl Stage {
             )));
         }
         if let Look::Track { cover, title, line } = self.look() {
-            let mut block = view::col(Key::named("fluorita-stage-track")).gap(spacing::SM);
+            let mut block = view::col(Key::named("fluorita-stage-track")).gap(cx.theme.spacing.sm);
             block.style.align_items = AlignItems::CENTER;
             let side = cover.round() as u32;
             block = match poster {
@@ -1406,7 +1406,7 @@ impl Stage {
                     type_scale::CAPTION,
                     Weight::Regular,
                 ),
-                view::row(Key::named("fluorita-stage-left-end")).width(spacing::SM),
+                view::row(Key::named("fluorita-stage-left-end")).width(cx.theme.spacing.sm),
             ],
         );
         let mut verbs = Vec::new();

@@ -2,11 +2,15 @@
 //! dangerous row replaced by its confirmation card, the step that lists the
 //! pending updates (CEL-I-043), and the sizes all three take.
 
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, time::Instant};
 
+use celestina_app::{
+    controls::{icon_button, Label},
+    ControlSurface, SurfaceLook, ViewCx,
+};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::updates::{self, Origin, Package, Snapshot, Split};
-use celestina_ui::{view, Key, Plate, View};
+use celestina_ui::{view, Key, Plate, Tree, View};
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use super::{Mode, SessionAction, MENU_W, UPDATES_W};
@@ -14,7 +18,8 @@ use crate::{
     copy,
     island::{
         state::BASE_SURFACE_H,
-        view::{back_control, button_filled, centred, text_style, BUTTON_H},
+        text_scale_of,
+        view::{button_filled, centred, text_style, BUTTON_H},
     },
     pieces::session,
     sheet::{
@@ -520,8 +525,22 @@ pub fn view(theme: &Theme, mode: Mode, question_h: f32) -> View {
 /// wrapped question's height.
 #[must_use]
 pub fn view_with(theme: &Theme, mode: Mode, question_h: f32, up: &UpdatesCx<'_>) -> View {
+    let look = SurfaceLook {
+        theme,
+        size: (UPDATES_W, 0.0),
+        text_scale: text_scale_of(theme),
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &Tree::new(true, theme), Instant::now(), |cx| {
+        view_over(cx, mode, question_h, up)
+    })
+}
+
+/// [`view_with`] over the controls of the menu's own tree.
+pub(crate) fn view_over(cx: &ViewCx<'_>, mode: Mode, question_h: f32, up: &UpdatesCx<'_>) -> View {
+    let theme = cx.theme;
     if mode == Mode::Updates {
-        return step(theme, up);
+        return step(cx, up);
     }
     let extra = updates_row_extra(theme, up.snapshot);
     let (w, h) = match mode {
@@ -553,20 +572,32 @@ pub fn view_with(theme: &Theme, mode: Mode, question_h: f32, up: &UpdatesCx<'_>)
 }
 
 fn row(theme: &Theme, action: SessionAction) -> View {
+    // A dangerous row is red on its glyph; the label too only with
+    // `danger_glyph_only` off.
+    let glyph = if action.needs_confirm() {
+        Role::Danger
+    } else {
+        Role::TextHi
+    };
+    let label = if theme.material.danger_glyph_only {
+        Role::TextHi
+    } else {
+        glyph
+    };
     centred(view::row(action.key()))
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
-        .radius(theme.radius_button)
+        .radius(theme.metrics.radius.row)
         .interactive()
         .plate(Plate::Row)
         .focusable()
-        .child(view::icon(Key::named("session-icon"), action.icon(), ICON).tint(Role::TextHi))
+        .child(view::icon(Key::named("session-icon"), action.icon(), ICON).tint(glyph))
         .child(
             view::text(
                 Key::named("session-label"),
                 action.label(),
-                text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
+                text_style(theme.type_scale.body, Weight::Regular, false, label),
             )
             .grow(),
         )
@@ -620,7 +651,7 @@ fn confirm(theme: &Theme, action: SessionAction) -> View {
     view::col(confirm_key())
         .fill(Role::DangerFill)
         .stroke(Role::DangerBorder)
-        .radius(theme.radius_button)
+        .radius(theme.metrics.radius.row)
         .padding(theme.spacing.md)
         .gap(theme.spacing.sm)
         .child(question)
@@ -649,7 +680,7 @@ fn updates_row(theme: &Theme, kind: RowKind, active: bool) -> View {
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
-        .radius(theme.radius_button);
+        .radius(theme.metrics.radius.row);
     if active {
         row = row.interactive().plate(Plate::Row).focusable();
     }
@@ -671,7 +702,8 @@ fn updates_row(theme: &Theme, kind: RowKind, active: bool) -> View {
 /// The step: the subtitle with its back control, the error panel when the
 /// last check failed, and while there is a list the label line, the rows in
 /// a clipped window and the footer with the buttons that update.
-fn step(theme: &Theme, up: &UpdatesCx<'_>) -> View {
+fn step(cx: &ViewCx<'_>, up: &UpdatesCx<'_>) -> View {
+    let theme = cx.theme;
     let snapshot = up.snapshot;
     let filter = effective(snapshot, up.filter);
     let shown = shown_rows(snapshot, filter);
@@ -688,7 +720,13 @@ fn step(theme: &Theme, up: &UpdatesCx<'_>) -> View {
     );
     card = card.child(subtitle::led_by(
         theme,
-        back_control(theme, back_key()),
+        icon_button(
+            back_key(),
+            "chevron-left",
+            Label::new(copy::UPDATES_BACK),
+            true,
+            cx,
+        ),
         &title,
         false,
         None,
@@ -767,7 +805,7 @@ fn chip_view(theme: &Theme, split: Split, chip: Filter, pressed: bool) -> View {
         .focusable();
     view.style.flex_shrink = 0.0;
     if pressed {
-        view = view.fill(Role::SurfaceSelected);
+        view = view.fill(Role::SelectedWash);
     }
     view.child(view::text(
         part("label"),
@@ -915,7 +953,7 @@ fn package_row(
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
-        .radius(theme.radius_md)
+        .radius(theme.metrics.radius.row)
         .child(glyph)
         .child(texts);
     if !origin {

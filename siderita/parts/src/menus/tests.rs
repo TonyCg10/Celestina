@@ -204,7 +204,7 @@ fn trash_menu_offers_restore_and_purge() {
     let items = entry(&one, |m| m.trash = true);
     assert_eq!(
         labels(&items),
-        ["Restaurar", "Eliminar permanentemente…", "Propiedades"]
+        ["Restaurar", "Borrar permanentemente…", "Propiedades"]
     );
     assert_eq!(items[1].kind, MenuItemKind::Destructive);
     // Several: no properties, and the whole selection is restored or purged.
@@ -217,7 +217,7 @@ fn trash_menu_offers_restore_and_purge() {
     .flat();
     assert_eq!(
         labels(&flat.items),
-        ["Restaurar", "Eliminar permanentemente…"]
+        ["Restaurar", "Borrar permanentemente…"]
     );
     let target = ActionTarget {
         acting: two.iter().map(|e| e.path.clone()).collect(),

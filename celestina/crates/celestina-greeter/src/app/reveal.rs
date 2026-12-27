@@ -19,6 +19,7 @@
 
 use std::time::{Duration, Instant};
 
+use celestina_tokens::motion;
 use celestina_ui::ONE_UI;
 use celestina_wayland::OutputId;
 
@@ -26,14 +27,14 @@ use celestina_wayland::OutputId;
 pub const REVEAL_MARGIN: Duration = Duration::from_millis(300);
 /// The longest the screen stays black waiting for an output, from the start.
 pub const REVEAL_CAP: Duration = Duration::from_secs(6);
-/// The fade in from black: the motion ladder's `ceiling`.
-pub const REVEAL_IN: Duration = Duration::from_millis(500);
-/// The card's fade out after a login: the motion ladder's `slow`.
-pub const EXIT_CARD: Duration = Duration::from_millis(350);
-/// The whole surface's fade to black after the card's: `slow` again.
-pub const EXIT_BLACK: Duration = Duration::from_millis(350);
-/// The fade back from black when greetd could not start the session: `slow`.
-pub const RETURN_IN: Duration = Duration::from_millis(350);
+/// The fade in from black.
+pub const REVEAL_IN: Duration = Duration::from_millis(motion::CEILING_MS as u64);
+/// The card's fade out after a login.
+pub const EXIT_CARD: Duration = Duration::from_millis(motion::SLOW_MS as u64);
+/// The whole surface's fade to black after the card's.
+pub const EXIT_BLACK: Duration = Duration::from_millis(motion::SLOW_MS as u64);
+/// The fade back from black when greetd could not start the session.
+pub const RETURN_IN: Duration = Duration::from_millis(motion::SLOW_MS as u64);
 
 /// The fade in from black of every output together.
 #[derive(Clone, Debug)]

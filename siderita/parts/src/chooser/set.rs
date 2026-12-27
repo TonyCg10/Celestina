@@ -6,6 +6,8 @@ use std::time::Instant;
 use celestina_app::{Key, SecondWindowSpec, UiEvent, WindowId, WindowInput};
 use siderita_model::copy;
 
+use crate::pick::options::parent_handle;
+
 use super::{
     load::Job,
     window::{self, ChooserWindow},
@@ -18,6 +20,7 @@ pub enum Ask {
     Open {
         token: String,
         spec: SecondWindowSpec,
+        parent: Option<String>,
     },
     Close(String),
 }
@@ -136,6 +139,7 @@ impl Choosers {
         {
             let Pending { request, stale } = self.pending.remove(at);
             let choices = request.choices.clone();
+            let parent = parent_handle(&request.parent_window);
             let mut window = ChooserWindow::open(request, loaded);
             self.asks.push(Ask::Open {
                 token: window.token.clone(),
@@ -145,6 +149,7 @@ impl Choosers {
                     min_size: None,
                     input: WindowInput::Controls,
                 },
+                parent,
             });
             let job = stale.then(|| {
                 window.generation += 1;

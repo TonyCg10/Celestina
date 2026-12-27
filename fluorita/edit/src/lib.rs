@@ -13,10 +13,14 @@ use celestina_app::{
     },
     ViewCx,
 };
+use celestina_app_pieces::{copy as dialog_words, dialog, Actions};
 use celestina_core::CancellationToken;
 use celestina_image::Decoded;
 use celestina_paint::{Rect, Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, size, spacing};
+use celestina_tokens::{
+    generated::{border, spacing},
+    Metrics,
+};
 use celestina_ui::{
     view, ButtonMask, CursorShape, DrawPart, DrawShape, FieldId, Ink as Wash, Key, KeyMods,
     ListKey, PointerEvent, PointerPhase, PointerSpec, View,
@@ -55,11 +59,16 @@ pub const OPEN_SIZE: (u32, u32) = (1280, 800);
 pub const MIN_HEIGHT: u32 = 360;
 /// The room: 16 at the sides, the bar above it and 84 for the capsule and the
 /// caption under it.
+// style: allow sizes the window's least width, before a theme exists
 const SIDE: f32 = spacing::LG;
 const BOTTOM: f32 = 84.0;
 const CAPTION_HEIGHT: f32 = 24.0;
 /// The bar's edge and the gap between its pieces.
 const BAR_GAP: f32 = 8.0;
+/// Between the name and the measures in the bar.
+const HEADING_GAP: f32 = 10.0;
+/// The hairline between the bar's groups.
+const BAR_DIVIDER: (f32, f32) = (1.0, 16.0);
 /// The preview's decode is fitted into this: the saved picture is drawn at
 /// full size from the file, so only the screen's copy is bounded.
 pub const PREVIEW_PX: (u32, u32) = (2560, 1600);
@@ -459,6 +468,7 @@ impl Editor {
             Control::SaveBoth => self.save(SaveChoice::Copy),
             Control::Close => self.request_close(),
             Control::Place | Control::CancelText => Vec::new(),
+            Control::Stay => self.dismissed(),
             Control::Discard => vec![Ask::Close],
             Control::KeepEditing => match &self.page {
                 Some(page) => vec![Ask::Reopen(page.written.clone())],
@@ -846,10 +856,10 @@ impl Editor {
     }
 
     /// The window as the editor lays it out.
-    pub fn room_of(window: (f32, f32)) -> (f32, f32) {
+    pub fn room_of(window: (f32, f32), metrics: &Metrics) -> (f32, f32) {
         (
-            (window.0 - 2.0 * SIDE).max(0.0),
-            (window.1 - spacing::TOP_BAR_HEIGHT - BOTTOM).max(0.0),
+            (window.0 - 2.0 * metrics.spacing.lg).max(0.0),
+            (window.1 - metrics.title_band - BOTTOM).max(0.0),
         )
     }
 
@@ -919,7 +929,7 @@ impl Editor {
     /// The editor over a window of `cx.size`.
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         let (w, h) = cx.size;
-        let room = Editor::room_of((w, h));
+        let room = Editor::room_of((w, h), &cx.theme.metrics);
         self.room.set(room);
         let mut root = view::col(Key::named("fluorita-edit-root"))
             .size(w, h)
@@ -940,9 +950,9 @@ impl Editor {
                 },
             );
             return root
-                .child(centred(Key::named("fluorita-edit-failure-box"), (w, h)).child(note));
+                .child(centred(Key::named("fluorita-edit-failure-box"), (w, h), cx).child(note));
         }
-        root = root.child(self.room_view(room));
+        root = root.child(self.room_view(room, cx));
         if let Some(caption) = self.caption() {
             root = root.child(self.caption_view(&caption, (w, h), cx));
         }
@@ -969,15 +979,18 @@ impl Editor {
             role,
         };
         let mut title = view::row(Key::named("fluorita-edit-heading"))
-            .gap(10.0)
+            .gap(HEADING_GAP)
             .child(
                 view::text(
                     Key::named("fluorita-edit-title"),
                     &self.name,
                     ink(Role::TextHi, cx.theme.type_scale.title),
                 )
-                .max_width((cx.size.0 / 2.0).max(0.0)),
-            );
+                .max_width((cx.size.0 / 2.0).max(0.0))
+                .elide_middle()
+                .min_width(0.0),
+            )
+            .min_width(0.0);
         if let Some((w, h)) = self.canvas() {
             title = title.child(view::text(
                 Key::named("fluorita-edit-measures"),
@@ -997,9 +1010,9 @@ impl Editor {
             .document()
             .map_or((false, false), |d| (d.can_undo(), d.can_redo()));
         let mut bar = view::row(Key::named("fluorita-edit-bar"))
-            .height(spacing::TOP_BAR_HEIGHT)
+            .height(cx.theme.metrics.title_band)
             .gap(BAR_GAP)
-            .padding_xy(SIDE, 0.0)
+            .padding_xy(cx.theme.spacing.lg, 0.0)
             .child(title)
             .child(spacer);
         if self.page.is_none() {
@@ -1067,11 +1080,11 @@ impl Editor {
     }
 
     /// The picture, the marks over it and the pointer area on top.
-    fn room_view(&self, room: (f32, f32)) -> View {
+    fn room_view(&self, room: (f32, f32), cx: &ViewCx<'_>) -> View {
         let mut stage = view::col(Key::named("fluorita-edit-stage"))
             .size(room.0, room.1)
             .clip()
-            .absolute(SIDE, spacing::TOP_BAR_HEIGHT);
+            .absolute(cx.theme.spacing.lg, cx.theme.metrics.title_band);
         if let Some((rect, _)) = self.fit() {
             if let Some(shown) = self.pic.shown {
                 stage = stage.child(
@@ -1169,13 +1182,15 @@ impl Editor {
     /// The result fitted, to drag out, and the two ways on.
     fn page_view(&self, page: &Page, window: (f32, f32), cx: &ViewCx<'_>) -> View {
         let mut col = view::col(Key::named("fluorita-edit-page"))
-            .size(window.0, window.1 - spacing::TOP_BAR_HEIGHT)
-            .gap(spacing::LG);
+            .size(window.0, window.1 - cx.theme.metrics.title_band)
+            .gap(cx.theme.spacing.lg);
         col.style.align_items = AlignItems::CENTER;
         col.style.justify_content = JustifyContent::CENTER;
         if let (Some(shown), Some(base)) = (self.pic.shown, self.pic.base.as_ref()) {
             let width = (window.0 * PAGE_SHARE).max(1.0);
-            let height = (window.1 - spacing::TOP_BAR_HEIGHT - size::WINDOW_MARGIN * 4.0).max(1.0);
+            let height =
+                (window.1 - cx.theme.metrics.title_band - cx.theme.metrics.window_margin * 4.0)
+                    .max(1.0);
             let fit = (width / base.width as f32).min(height / base.height as f32);
             col = col.child(
                 view::picture(result_key(), shown.id, shown.size, cx.theme.radius_md)
@@ -1186,7 +1201,8 @@ impl Editor {
                     .interactive(),
             );
         }
-        let mut buttons = view::row(Key::named("fluorita-edit-page-buttons")).gap(spacing::SM);
+        let mut buttons =
+            view::row(Key::named("fluorita-edit-page-buttons")).gap(cx.theme.spacing.sm);
         buttons = buttons
             .child(button_with_icon(
                 Control::KeepEditing.key(),
@@ -1208,66 +1224,53 @@ impl Editor {
 
     /// The base modal's content: the text dialog, or the close question.
     pub fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
-        let style = |size, weight, role| TextStyle {
-            size,
-            weight,
-            tabular: false,
-            role,
-        };
-        let mut row = view::row(Key::named("fluorita-edit-modal-buttons")).gap(spacing::SM);
-        row.style.justify_content = JustifyContent::FLEX_END;
         if self.ask_text.is_some() {
-            return Some(
-                view::col(Key::named("fluorita-edit-modal"))
-                    .gap(spacing::SM)
-                    .child(view::text(
-                        Key::named("fluorita-edit-modal-title"),
-                        words::TEXT,
-                        style(
-                            cx.theme.type_scale.row_title,
-                            Weight::Semibold,
-                            Role::TextHi,
-                        ),
-                    ))
-                    .child(text_field(
-                        text_field_key(),
-                        TEXT_FIELD,
-                        words::TEXT_PLACEHOLDER,
-                        None,
-                        true,
-                        cx,
-                    ))
-                    .child(
-                        row.child(button(
-                            Control::CancelText.key(),
-                            words::TEXT_CANCEL,
-                            ButtonKind::Cancel,
-                            true,
-                            cx,
-                        ))
-                        .child(button(
-                            Control::Place.key(),
-                            words::TEXT_PLACE,
-                            ButtonKind::Main,
-                            true,
-                            cx,
-                        )),
-                    ),
+            let field = text_field(
+                text_field_key(),
+                TEXT_FIELD,
+                words::TEXT_PLACEHOLDER,
+                None,
+                true,
+                cx,
             );
+            let cancel = button(
+                Control::CancelText.key(),
+                words::TEXT_CANCEL,
+                ButtonKind::Cancel,
+                true,
+                cx,
+            );
+            let put = button(
+                Control::Place.key(),
+                words::TEXT_PLACE,
+                ButtonKind::Main,
+                true,
+                cx,
+            );
+            let actions = Actions {
+                apart: None,
+                end: vec![cancel, put],
+            };
+            return Some(dialog(
+                "fluorita-edit-text",
+                words::TEXT,
+                field,
+                actions,
+                cx,
+            ));
         }
-        if self.leaving {
-            return Some(unsaved_question(
+        self.leaving.then(|| {
+            unsaved_question(
                 "fluorita-edit-modal",
-                words::UNSAVED_IMAGE,
+                &self.name,
                 [
                     Control::Discard.key(),
                     Control::SaveEdited.key(),
                     Control::SaveBoth.key(),
                 ],
                 cx,
-            ));
-        }
-        None
+            )
+        })
     }
 
     /// Whether `key` is the saved result, which drags out.
@@ -1306,12 +1309,12 @@ impl Editor {
 
 fn divider(name: &'static str) -> View {
     view::col(Key::named(name))
-        .size(1.0, 16.0)
+        .size(BAR_DIVIDER.0, BAR_DIVIDER.1)
         .fill(Role::Divider)
 }
 
-fn centred(key: Key, window: (f32, f32)) -> View {
-    let mut node = view::col(key).size(window.0, window.1 - spacing::TOP_BAR_HEIGHT);
+fn centred(key: Key, window: (f32, f32), cx: &ViewCx<'_>) -> View {
+    let mut node = view::col(key).size(window.0, window.1 - cx.theme.metrics.title_band);
     node.style.align_items = AlignItems::CENTER;
     node.style.justify_content = JustifyContent::CENTER;
     node
@@ -1328,50 +1331,42 @@ impl Centre for View {
     }
 }
 
-/// The close question of an editor with changes (image or video): `text`
-/// under the title, then discard, save the edited one, save both, whose
-/// keys `keys` gives in that order.
-pub fn unsaved_question(prefix: &'static str, text: &str, keys: [Key; 3], cx: &ViewCx<'_>) -> View {
-    let style = |size, weight, role| TextStyle {
-        size,
-        weight,
-        tabular: false,
-        role,
-    };
-    let mut row = view::row(Key::indexed(prefix, 0)).gap(spacing::SM);
-    row.style.justify_content = JustifyContent::FLEX_END;
+/// The close question of an editor with changes (image or video) to the file
+/// `name`: discard apart, then cancel and the two saves, whose keys `keys`
+/// gives in that order after discard's.
+pub fn unsaved_question(prefix: &'static str, name: &str, keys: [Key; 3], cx: &ViewCx<'_>) -> View {
     let [discard, edited, both] = keys;
-    view::col(Key::named(prefix))
-        .gap(spacing::SM)
-        .child(view::text(
-            Key::indexed(prefix, 1),
-            words::UNSAVED_TITLE,
-            style(
-                cx.theme.type_scale.row_title,
-                Weight::Semibold,
-                Role::TextHi,
+    let body = view::text(
+        Key::named(&format!("{prefix}/body")),
+        &dialog_words::unsaved_body(name),
+        TextStyle {
+            size: cx.theme.type_scale.body,
+            weight: Weight::Regular,
+            tabular: false,
+            role: Role::TextHi,
+        },
+    )
+    .wrap()
+    .min_width(0.0);
+    let actions = Actions {
+        apart: Some(button(
+            discard,
+            dialog_words::DISCARD,
+            ButtonKind::Destructive,
+            true,
+            cx,
+        )),
+        end: vec![
+            button(
+                Control::Stay.key(),
+                dialog_words::CANCEL,
+                ButtonKind::Cancel,
+                true,
+                cx,
             ),
-        ))
-        .child(view::text(
-            Key::indexed(prefix, 2),
-            text,
-            style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo),
-        ))
-        .child(
-            row.child(button(
-                discard,
-                words::DISCARD,
-                ButtonKind::Destructive,
-                true,
-                cx,
-            ))
-            .child(button(
-                edited,
-                words::SAVE_EDITED,
-                ButtonKind::Normal,
-                true,
-                cx,
-            ))
-            .child(button(both, words::SAVE_BOTH, ButtonKind::Main, true, cx)),
-        )
+            button(edited, words::SAVE_EDITED, ButtonKind::Normal, true, cx),
+            button(both, words::SAVE_BOTH, ButtonKind::Main, true, cx),
+        ],
+    };
+    dialog(prefix, dialog_words::UNSAVED_TITLE, body, actions, cx)
 }

@@ -63,7 +63,7 @@ impl Plate {
 }
 
 /// The focus ring's stroke width.
-pub const FOCUS_WIDTH: f32 = 2.0;
+pub const FOCUS_WIDTH: f32 = celestina_tokens::generated::border::FOCUS;
 /// How far inside the node the ring's outer edge sits.
 pub(crate) const FOCUS_INSET: f32 = 2.0;
 

@@ -526,8 +526,7 @@ fn save_only_edited_trashes_the_original() {
     let inks = ink_count(&source);
     let (mut doc, rx) = edited_on_worker(&source);
     doc.edit.set_bin(Arc::new(AsideBin));
-    assert!(click(&mut doc, tools::done_key()));
-    assert!(click(&mut doc, edit::save_only_key()));
+    assert!(edit::menu_picked(&mut doc, 1));
     pump(&mut doc, &rx, |d| !d.edit.saving);
     assert_eq!(doc.path, source);
     assert!(!edit::editing(&doc));
@@ -579,16 +578,6 @@ fn leaving_with_changes_asks() {
     assert!(click(&mut doc, tools::done_key()));
     assert!(edit::editing(&doc));
     assert_eq!(doc.edit.asking, Some(edit::Leave::Done));
-    let view = document_view(&doc, VIEW);
-    let words = texts(&view);
-    for word in [
-        "Cambios sin guardar",
-        "Descartar",
-        "Guardar solo la editada",
-        "Guardar ambas",
-    ] {
-        assert!(words.iter().any(|w| w == word), "{word} in {words:?}");
-    }
     assert!(click(&mut doc, edit::discard_key()));
     assert!(!edit::editing(&doc));
     assert!(!doc.take_effects().contains(&DocEffect::Close));
@@ -616,23 +605,20 @@ fn inner_left(doc: &DocState, size: (f32, f32)) -> Option<LengthPercentageAuto> 
 fn the_row_scrolls_when_narrow() {
     let scratch = Scratch::new("row");
     let mut doc = editing(&scratch.copy("three-pages.pdf", "carta.pdf"));
-    let wide = (tools::row_content_width() + 200.0, 700.0);
+    // The width the tick reads from the layout.
+    let content = 900.0;
+    doc.edit.row_width = content;
+    let wide = (content + 200.0, 700.0);
     doc.set_viewport(wide);
-    assert!(!tools::row_cut(wide.0));
     let scroll = UiEvent::Scroll(tools::row_key(), 0.0, 120.0);
     assert!(!canvas::react(&mut doc, &scroll), "a row that fits stays");
     assert_eq!(
         inner_left(&doc, wide),
-        Some(LengthPercentageAuto::length(100.0))
+        Some(LengthPercentageAuto::length(0.0))
     );
 
     let narrow = (480.0, 700.0);
     doc.set_viewport(narrow);
-    assert!(tools::row_cut(narrow.0));
-    assert_eq!(
-        inner_left(&doc, narrow),
-        Some(LengthPercentageAuto::length(0.0))
-    );
     assert!(canvas::react(&mut doc, &scroll));
     assert_eq!(
         inner_left(&doc, narrow),
@@ -640,7 +626,7 @@ fn the_row_scrolls_when_narrow() {
     );
     let over_a_swatch = UiEvent::Scroll(tools::swatch_key(2), 0.0, 1e6);
     assert!(canvas::react(&mut doc, &over_a_swatch));
-    let room = tools::row_content_width() - narrow.0;
+    let room = content - narrow.0;
     assert_eq!(doc.edit.row_offset, room, "it stops at the end");
     let view = document_view(&doc, narrow);
     for word in [

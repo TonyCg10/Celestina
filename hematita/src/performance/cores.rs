@@ -1,7 +1,8 @@
 //! The per-core view of the processor: one small graph per core in a grid
 //! that fills the detail, as many columns as the width allows.
 
-use celestina_tokens::generated::{size, spacing};
+use celestina_paint::Theme;
+use celestina_tokens::generated::size;
 use celestina_ui::{view, Key, View};
 use hematita_engine::publish::Kind;
 
@@ -32,11 +33,17 @@ pub fn cell_key(index: usize) -> Key {
 
 /// The grid of `histories` (one series per core) filling `size`, every cell
 /// painted for `load` and run left by its `runs` (a step's fraction each).
-pub fn grid(histories: &[Vec<f32>], runs: &[f32], load: Load, size: (f32, f32)) -> View {
+pub fn grid(
+    theme: &Theme,
+    histories: &[Vec<f32>],
+    runs: &[f32],
+    load: Load,
+    size: (f32, f32),
+) -> View {
     let count = histories.len();
     let cols = columns(size.0, count);
     let rows = count.div_ceil(cols).max(1);
-    let gap = spacing::SM;
+    let gap = theme.spacing.sm;
     let cell_w = ((size.0 - gap * (cols - 1) as f32) / cols as f32).max(0.0);
     let cell_h = ((size.1 - gap * (rows - 1) as f32) / rows as f32).max(0.0);
     let mut grid = view::col(grid_key()).size(size.0, size.1).gap(gap);
@@ -45,6 +52,7 @@ pub fn grid(histories: &[Vec<f32>], runs: &[f32], load: Load, size: (f32, f32)) 
         for (offset, samples) in chunk.iter().enumerate() {
             let index = row * cols + offset;
             line = line.child(graph::scrolled(
+                theme,
                 cell_key(index),
                 samples,
                 Kind::Cpu,

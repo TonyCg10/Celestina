@@ -11,7 +11,9 @@
 //! The list is one Tab stop and its cursor names the focused row: Enter on
 //! the list opens that row in Fluorita and Delete moves it to the trash, as
 //! the Qt row did. Each row's buttons are controls of their own: on one of
-//! them the same keys act on that button's row.
+//! them the same keys act on that button's row. A right press on a row, or
+//! the Menu key, opens its context menu with the same four actions. Nothing
+//! is deleted before the person answers the dialog ([`History::asking`]).
 
 use std::{
     cell::Cell,
@@ -23,11 +25,14 @@ use celestina_app::{
     controls::{ImageHandle, ThumbState},
     list::{ListOutcome, ListState, Rows},
     pictures::Loader,
-    ImageCx, Key, Shortcut, TickCx, UiEvent,
+    ImageCx, Key, MenuItem, Shortcut, TickCx, UiEvent,
 };
-use celestina_ui::{KeyMods, ListKey};
+use celestina_app_pieces::{cancel_key, confirm_key};
+use celestina_ui::{KeyMods, ListKey, PointerButton, PointerPhase};
 use selenita_core::{Entry, EntryKind};
 use selenita_engine::capture::Action;
+
+use crate::copy;
 
 pub mod view;
 
@@ -47,8 +52,19 @@ pub const DECODE_PX: (u32, u32) = (112, 68);
 /// How many thumbnails decode at once: the history shows few and small ones.
 pub const DECODERS: usize = 2;
 
-/// A row's height: the preview's 52 px, in the units of its list.
-pub const ROW_HEIGHT: f32 = celestina_tokens::generated::size::ROW_HEIGHT_LG;
+/// The xkb keysyms of the Menu key and of F10.
+const XKB_KEY_MENU: u32 = 0xff67;
+const XKB_KEY_F10: u32 = 0xffc7;
+
+/// The shortcut ids of the Menu key and of Shift+F10.
+pub const KEY_MENU: u16 = 8;
+pub const KEY_MENU_F10: u16 = 9;
+
+/// The prefix of the delete dialog's keys.
+pub const DIALOG: &str = "selenita";
+
+/// A row's height before the first view says the theme's.
+pub const ROW_HEIGHT: f32 = celestina_tokens::generated::size::ROW_HEIGHT_LG; // style: allow default before a theme exists
 
 /// The keys of the history's nodes.
 pub fn list_key() -> Key {
@@ -84,7 +100,27 @@ pub fn trash_key(id: &str) -> Key {
     Key::indexed("selenita-history-trash", identity(id))
 }
 
-/// Delete, which moves the focused row to the trash.
+/// The area around a row that takes the right press.
+pub fn menu_key(id: &str) -> Key {
+    Key::indexed("selenita-history-menu", identity(id))
+}
+
+/// The Menu key and Shift+F10: the context menu of the focused row.
+pub fn menu_shortcuts() -> [Shortcut; 2] {
+    let plain = |id, keysym, shift| Shortcut {
+        id,
+        keysym,
+        ctrl: false,
+        shift,
+        alt: false,
+    };
+    [
+        plain(KEY_MENU, XKB_KEY_MENU, false),
+        plain(KEY_MENU_F10, XKB_KEY_F10, true),
+    ]
+}
+
+/// Delete, which asks to delete the focused row.
 pub fn shortcut() -> Shortcut {
     Shortcut {
         id: KEY_TRASH,
@@ -105,6 +141,8 @@ pub enum Reaction {
     /// A row was clicked: the cursor is on it and the list takes the focus,
     /// so the keys that follow are the list's.
     Select,
+    /// Open the context menu of a row, hung from this node.
+    Menu(Key),
     /// Ask the engine to do this to the entry with this id.
     Act(Action, String),
 }
@@ -177,7 +215,7 @@ impl Row {
 
     /// Whether `key` is one of this row's nodes: the row itself or a button.
     fn owns(&self, key: Key) -> bool {
-        [row_key, open_key, copy_key, show_key, trash_key]
+        [row_key, open_key, copy_key, show_key, trash_key, menu_key]
             .iter()
             .any(|of| of(&self.id) == key)
     }
@@ -197,6 +235,12 @@ pub struct History {
     release: Vec<ImageHandle>,
     /// The height the last view gave the list, which its keys page by.
     viewport: Cell<f32>,
+    /// The height the last view gave a row.
+    row_height: Cell<f32>,
+    /// The id and file name of the entry the delete dialog asks about.
+    asking: Option<(String, String)>,
+    /// The id of the entry the open context menu belongs to.
+    menu_for: Option<String>,
 }
 
 impl Default for History {
@@ -219,6 +263,9 @@ impl History {
             wake,
             release: Vec::new(),
             viewport: Cell::new(ROW_HEIGHT * 4.0),
+            row_height: Cell::new(ROW_HEIGHT),
+            asking: None,
+            menu_for: None,
         }
     }
 
@@ -280,6 +327,10 @@ impl History {
                     .request(row.key, row.entry.path.clone(), DECODE_PX);
             }
         }
+        let held = |id: &str| self.rows.iter().any(|row| row.id == id);
+        if self.asking.as_ref().is_some_and(|(id, _)| !held(id)) {
+            self.asking = None;
+        }
         let last = self.rows.len().checked_sub(1);
         let cursor = self.list.cursor().zip(last).map(|(at, last)| at.min(last));
         self.list.set_cursor(cursor);
@@ -310,9 +361,111 @@ impl History {
         }
     }
 
+    /// The file name the delete dialog asks about, while it is open.
+    pub fn asking(&self) -> Option<&str> {
+        self.asking.as_ref().map(|(_, name)| name.as_str())
+    }
+
+    /// Escape on the delete dialog; whether it was open.
+    pub fn dismiss(&mut self) -> bool {
+        self.asking.take().is_some()
+    }
+
+    /// Opens the delete dialog for the entry `id`.
+    fn ask(&mut self, id: &str) -> Reaction {
+        let Some(row) = self.rows.iter().find(|row| row.id == id) else {
+            return Reaction::None;
+        };
+        let name = row
+            .entry
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.asking = Some((row.id.clone(), name));
+        Reaction::Changed
+    }
+
+    /// The row `focused` points at: the list's cursor row, or the row of the
+    /// focused button.
+    fn focused_row(&self, focused: Option<Key>) -> Option<&Row> {
+        match focused {
+            Some(key) if key == list_key() => self.at_cursor(),
+            Some(key) => self.rows.iter().find(|row| row.owns(key)),
+            None => None,
+        }
+    }
+
+    /// The Menu key with `focused` holding the keyboard focus.
+    pub fn menu(&mut self, focused: Option<Key>) -> Reaction {
+        let Some(id) = self.focused_row(focused).map(|row| row.id.clone()) else {
+            return Reaction::None;
+        };
+        let anchor = menu_key(&id);
+        self.menu_for = Some(id);
+        Reaction::Menu(anchor)
+    }
+
+    /// The entries of the open context menu: the row's own actions.
+    pub fn menu_items(&self) -> Vec<MenuItem> {
+        self.menu_actions()
+            .into_iter()
+            .map(|(label, _)| MenuItem {
+                label: label.to_owned(),
+                ..MenuItem::default()
+            })
+            .collect()
+    }
+
+    /// The label of each action of the menu's row and the button it stands for.
+    fn menu_actions(&self) -> Vec<(&'static str, Key)> {
+        let row = self
+            .menu_for
+            .as_ref()
+            .and_then(|id| self.rows.iter().find(|row| row.id == *id));
+        let Some(row) = row else {
+            return Vec::new();
+        };
+        let id = &row.id;
+        let mut actions = vec![(copy::OPEN_IN_FLUORITA, open_key(id))];
+        if !row.is_recording() {
+            actions.push((copy::COPY_ENTRY, copy_key(id)));
+        }
+        actions.push((copy::SHOW_IN_SIDERITA, show_key(id)));
+        actions.push((copy::TRASH, trash_key(id)));
+        actions
+    }
+
+    /// Entry `index` of the context menu was chosen.
+    pub fn picked(&mut self, index: usize) -> Reaction {
+        let chosen = self.menu_actions().get(index).map(|(_, key)| *key);
+        self.menu_for = None;
+        chosen.map_or(Reaction::None, |key| self.pressed(key, true))
+    }
+
     /// The reaction to one event of the window.
     pub fn event(&mut self, ev: &UiEvent) -> Reaction {
         match *ev {
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == confirm_key(DIALOG) => self
+                .asking
+                .take()
+                .map_or(Reaction::None, |(id, _)| Reaction::Act(Action::Delete, id)),
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == cancel_key(DIALOG) => {
+                self.dismiss();
+                Reaction::Changed
+            }
+            UiEvent::Pointer(key, ref press)
+                if press.phase == PointerPhase::Press
+                    && press.button == Some(PointerButton::Right) =>
+            {
+                let row = self.rows.iter().position(|row| menu_key(&row.id) == key);
+                let Some(at) = row else {
+                    return Reaction::None;
+                };
+                self.list.set_cursor(Some(at));
+                self.menu_for = self.rows.get(at).map(|row| row.id.clone());
+                Reaction::Menu(key)
+            }
             UiEvent::Activate(key) if key == list_key() => self
                 .at_cursor()
                 .map_or(Reaction::None, |row| act(Action::OpenInFluorita, row)),
@@ -331,16 +484,12 @@ impl History {
         }
     }
 
-    /// The reaction to Delete with `focused` holding the keyboard focus: the
-    /// list's cursor row, or the row of the focused button; nothing when the
-    /// focus is elsewhere.
-    pub fn trash(&self, focused: Option<Key>) -> Reaction {
-        let row = match focused {
-            Some(key) if key == list_key() => self.at_cursor(),
-            Some(key) => self.rows.iter().find(|row| row.owns(key)),
-            None => None,
-        };
-        row.map_or(Reaction::None, |row| act(Action::Delete, row))
+    /// The reaction to Delete with `focused` holding the keyboard focus: ask
+    /// about the list's cursor row, or the row of the focused button; nothing
+    /// when the focus is elsewhere.
+    pub fn trash(&mut self, focused: Option<Key>) -> Reaction {
+        let id = self.focused_row(focused).map(|row| row.id.clone());
+        id.map_or(Reaction::None, |id| self.ask(&id))
     }
 
     fn at_cursor(&self) -> Option<&Row> {
@@ -367,7 +516,8 @@ impl History {
             return act(Action::ShowInSiderita, row);
         }
         if key == trash_key(&row.id) {
-            return act(Action::Delete, row);
+            let id = row.id.clone();
+            return self.ask(&id);
         }
         // The row's open ground: only a click selects it.
         if click {
@@ -381,7 +531,7 @@ impl History {
     fn walked(&mut self, pressed: ListKey, mods: KeyMods) -> Reaction {
         let rows = Rows::Uniform {
             count: self.rows.len(),
-            height: ROW_HEIGHT,
+            height: self.row_height.get(),
         };
         match self.list.key(pressed, mods, rows, self.viewport.get()) {
             ListOutcome::Moved => Reaction::Changed,

@@ -20,14 +20,12 @@ use celestina_app::{
     controls::{button, secret_text_field_of_enabled, ButtonKind},
     ViewCx,
 };
+use celestina_app_pieces::{dialog, Actions};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, Key, SecretFieldState, View};
 use taffy::{AlignItems, JustifyContent};
 
-use crate::{
-    copy,
-    island::view::{centred, text_style},
-};
+use crate::{copy, island::view::text_style};
 
 /// The glyph on the card: the shell's own semantic icon, the closest the
 /// suite's icon set has to a lock (`celestina-style/icons` has no
@@ -300,25 +298,8 @@ pub(crate) mod field_probe {
 #[must_use]
 pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
     let spacing = theme.spacing;
-    let mut column = view::col(card_key())
-        .haze(theme.radius_lg)
-        .width(CARD_W)
-        .padding(spacing.lg)
-        .gap(spacing.md);
-    column.style.align_items = AlignItems::STRETCH;
-    let header = centred(view::col(Key::named("polkit-header")))
-        .gap(spacing.sm)
-        .child(view::icon(Key::named("polkit-glyph"), LOCK_GLYPH, GLYPH_SIZE).tint(Role::Accent))
-        .child(view::text(
-            Key::named("polkit-title"),
-            copy::POLKIT_TITLE,
-            text_style(
-                theme.type_scale.title,
-                Weight::Semibold,
-                false,
-                Role::TextHi,
-            ),
-        ));
+    let header = view::row(Key::named("polkit-header"))
+        .child(view::icon(Key::named("polkit-glyph"), LOCK_GLYPH, GLYPH_SIZE).tint(Role::TextHi));
     let facts = view::col(Key::named("polkit-facts"))
         .gap(spacing.xs)
         .child(label(
@@ -350,8 +331,8 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
         Phase::Asking => model.pam_prompt.unwrap_or(copy::POLKIT_PASSWORD_PROMPT),
         Phase::Checking => copy::POLKIT_CHECKING,
     };
-    let mut column = column
-        .child(header)
+    let mut body = view::col(Key::named("polkit-body"))
+        .gap(spacing.md)
         .child(wrapped(
             theme,
             "polkit-message",
@@ -369,7 +350,7 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
         ))
         .child(field(model, cx));
     if let Some(line) = model.pam_line {
-        column = column.child(wrapped(
+        body = body.child(wrapped(
             theme,
             "polkit-pam-line",
             line,
@@ -377,8 +358,6 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
             Role::TextLo,
         ));
     }
-    let mut buttons = centred(view::row(Key::named("polkit-buttons"))).gap(spacing.sm);
-    buttons.style.justify_content = JustifyContent::FLEX_END;
     let ready = model.phase == Phase::Asking && model.field != SecretFieldState::Empty;
     let mut authenticate = button(
         authenticate_key(),
@@ -390,17 +369,35 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
     // Not ready, it only looks disabled: it takes the click and the focus it
     // always took, and the state sends nothing until something is typed.
     authenticate = authenticate.interactive().focusable();
-    column.child(
-        buttons
-            .child(button(
-                cancel_key(),
-                copy::POLKIT_CANCEL,
-                ButtonKind::Cancel,
-                true,
-                cx,
-            ))
-            .child(authenticate),
+    let cancel = button(
+        cancel_key(),
+        copy::POLKIT_CANCEL,
+        ButtonKind::Cancel,
+        true,
+        cx,
+    );
+    let actions = Actions {
+        apart: None,
+        end: vec![cancel, authenticate],
+    };
+    card_of_dialog(
+        theme,
+        card_key(),
+        header,
+        dialog("polkit-dialog", copy::POLKIT_TITLE, body, actions, cx),
     )
+}
+
+/// The card every credential prompt wears: its glyph over its dialog. The
+/// keyring, NetworkManager and access cards share it.
+pub(crate) fn card_of_dialog(theme: &Theme, key: Key, header: View, dialog: View) -> View {
+    view::col(key)
+        .haze(theme.radius_lg)
+        .width(CARD_W)
+        .padding(theme.spacing.lg)
+        .gap(theme.spacing.sm)
+        .child(header)
+        .child(dialog)
 }
 
 #[cfg(test)]

@@ -11,7 +11,6 @@ use taffy::{AlignItems, JustifyContent};
 
 use super::{
     info::{self, JobRow, RingCentre},
-    layout::INSET,
     Frame,
 };
 
@@ -74,8 +73,9 @@ pub fn jobs_of(pill: Pill, jobs: &[JobRow]) -> &[JobRow] {
 /// drawn last, at the size it is growing to or shrinking from. The pills left
 /// of a growing one slide aside by what it has grown, so none is covered.
 pub fn view(frame: &Frame<'_, '_>, jobs: &[JobRow], open: Option<Pill>, card: Rect) -> Vec<View> {
-    let (left, right) = (card.x + INSET, card.x + card.w - INSET);
-    let bottom = card.y + card.h - INSET;
+    let inset = frame.cx.theme.spacing.md;
+    let (left, right) = (card.x + inset, card.x + card.w - inset);
+    let bottom = card.y + card.h - inset;
     let glide = Glide::standard(MORPH);
     let mut shift = 0.0;
     let mut views: Vec<(bool, View)> = pills(jobs)

@@ -77,6 +77,8 @@ pub trait Cx {
     fn set_field_text(&mut self, id: FieldId, text: &str);
     /// Opens a menu under `anchor`.
     fn open_menu(&mut self, anchor: Key, items: Vec<MenuItem>);
+    /// Opens a row's menu where the right click was.
+    fn open_menu_at_pointer(&mut self, anchor: Key, items: Vec<MenuItem>);
     fn focus(&mut self, key: Key);
     /// Offers `text` to the clipboard; whether the offer was taken.
     fn copy(&mut self, text: String) -> bool;
@@ -94,6 +96,10 @@ impl Cx for AppCx<'_> {
 
     fn open_menu(&mut self, anchor: Key, items: Vec<MenuItem>) {
         AppCx::open_menu(self, anchor, items);
+    }
+
+    fn open_menu_at_pointer(&mut self, anchor: Key, items: Vec<MenuItem>) {
+        AppCx::open_menu_at_pointer(self, anchor, items);
     }
 
     fn focus(&mut self, key: Key) {
@@ -177,6 +183,22 @@ pub trait Page {
     /// head) and its height, if any.
     fn header(&self, _cx: &ViewCx<'_>) -> Option<(View, f32)> {
         None
+    }
+
+    /// The search field the title band holds, if the page has one now.
+    fn search(&self, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
+
+    /// The person opened the search where the band only has room for its
+    /// button.
+    fn search_open(&self) -> bool {
+        false
+    }
+
+    /// Ctrl+F: opens and focuses the page's search; true when it has one.
+    fn find(&mut self, _cx: &mut dyn Cx) -> bool {
+        false
     }
 
     /// The dialog this page shows over the window, if any.

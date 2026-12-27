@@ -68,6 +68,8 @@ path = "src/main.rs"
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
 # `size::corner_inset`: how far a control stays from a rounded window corner.
 celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
+# The dialogs, rows and marks the suite shares.
+celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
 # The view builders and keys the window is described with.
 celestina-ui = { path = "../celestina/crates/celestina-ui" }
 # The icon themes the window paints with.
@@ -78,7 +80,7 @@ celestina-wayland = { path = "../celestina/crates/celestina-wayland" }
 celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` builds against.
-taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # Pidfds for the vault's last-resort lock (7.4) and the peer check of the
 # single-instance socket (7.3); the version the engine already locks.
 rustix = { version = "1", features = ["fs", "process", "net"] }

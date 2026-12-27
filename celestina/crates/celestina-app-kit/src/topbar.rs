@@ -3,11 +3,11 @@
 //! title (a status line, a control) (the approved preview's top bar).
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{size, spacing};
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, LengthPercentage};
 
 use crate::nav::{self, NavMode};
+use crate::page::inset;
 use crate::size::corner_inset;
 
 /// The inset of the application's name (or, with no list, its title) from the
@@ -33,7 +33,8 @@ pub fn top_bar(
     let mut name = view::row(Key::named(&format!("{prefix}-brand"))).width(nav::width(mode));
     name.style.align_items = AlignItems::CENTER;
     if mode == NavMode::List {
-        name.style.padding.left = LengthPercentage::length(size::WINDOW_MARGIN + BRAND_INSET);
+        name.style.padding.left =
+            LengthPercentage::length(theme.metrics.window_margin + BRAND_INSET);
         let style = TextStyle {
             size: theme.type_scale.body,
             weight: Weight::Semibold,
@@ -46,9 +47,9 @@ pub fn top_bar(
             style,
         ));
     }
-    let heading = title_at(theme, prefix, title, trailing, spacing::LG);
+    let heading = title_at(theme, prefix, title, trailing, inset(theme));
     let mut bar = view::row(Key::named(&format!("{prefix}-topbar")))
-        .height(spacing::TOP_BAR_HEIGHT)
+        .height(theme.metrics.title_band)
         .child(name)
         .child(heading);
     bar.style.align_items = AlignItems::CENTER;
@@ -57,18 +58,11 @@ pub fn top_bar(
 }
 
 /// The bar of an application with no side list, keyed `prefix`: `title`
-/// and, when there is one, `trailing`, inset from the window margin as the
-/// preview's title is.
+/// and, when there is one, `trailing`, on the content line.
 pub fn title_bar(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>) -> View {
-    let heading = title_at(
-        theme,
-        prefix,
-        title,
-        trailing,
-        size::WINDOW_MARGIN + BRAND_INSET,
-    );
+    let heading = title_at(theme, prefix, title, trailing, inset(theme));
     let mut bar = view::row(Key::named(&format!("{prefix}-topbar")))
-        .height(spacing::TOP_BAR_HEIGHT)
+        .height(theme.metrics.title_band)
         .child(heading);
     bar.style.align_items = AlignItems::CENTER;
     bar.style.padding.right = corner_end(theme);
@@ -77,16 +71,16 @@ pub fn title_bar(theme: &Theme, prefix: &str, title: &str, trailing: Option<View
 
 /// A bar's right padding: its end clears the window's rounded corner.
 fn corner_end(theme: &Theme) -> LengthPercentage {
-    LengthPercentage::length(corner_inset(theme.material.radius_window))
+    LengthPercentage::length(corner_inset(theme.metrics.radius.window))
 }
 
-/// The heading alone, `spacing::LG` after the side list: `title` at the
+/// The heading alone, [`inset`] after the side list: `title` at the
 /// window ladder's title size and then `trailing`. For an application whose
 /// bar also carries tools (tabs, a search field, actions) and so builds its
 /// own row, which pads its right end by [`corner_inset`]; [`top_bar`] and
 /// [`title_bar`] build theirs with it.
 pub fn title(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>) -> View {
-    title_at(theme, prefix, title, trailing, spacing::LG)
+    title_at(theme, prefix, title, trailing, inset(theme))
 }
 
 /// `title` and what follows it, `left` in from the bar's start.
@@ -99,13 +93,18 @@ fn title_at(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>, le
     };
     let mut heading = view::row(Key::named(&format!("{prefix}-heading")))
         .gap(TITLE_GAP)
-        .child(view::text(
-            // Keyed by its words: a new title fades in while the old one
-            // fades out, as the section's page does.
-            Key::named(&format!("{prefix}-heading-title-{title}")),
-            title,
-            title_style,
-        ));
+        .child(
+            view::text(
+                // Keyed by its words: a new title fades in while the old one
+                // fades out, as the section's page does.
+                Key::named(&format!("{prefix}-heading-title-{title}")),
+                title,
+                title_style,
+            )
+            .elide()
+            .min_width(0.0),
+        )
+        .min_width(0.0);
     heading.style.align_items = AlignItems::CENTER;
     heading.style.padding.left = LengthPercentage::length(left);
     if let Some(trailing) = trailing {
@@ -200,7 +199,7 @@ mod tests {
         let id = tree
             .node_by_key(Key::named("demo-heading-title-Title"))
             .expect("the title is in the bar");
-        assert_eq!(tree.rect(id).x, nav::width(NavMode::List) + spacing::LG);
+        assert_eq!(tree.rect(id).x, nav::width(NavMode::List) + inset(&theme));
         assert_eq!(nav::width(NavMode::List), 232.0);
         match &title(&theme, "demo", "Title", None).children[0].kind {
             ViewKind::Text { text, style, .. } => {
@@ -227,7 +226,7 @@ mod tests {
     /// its right end, in a window `radius` rounded.
     fn bar_with_end(radius: f32, width: f32) -> View {
         let mut theme = Theme::dark();
-        theme.material.radius_window = radius;
+        theme.metrics.radius.window = radius;
         let end = view::col(Key::named("end")).size(32.0, 32.0).radius(16.0);
         title_bar(&theme, "demo", "Title", None)
             .child(view::row(Key::named("space")).grow())
@@ -248,7 +247,12 @@ mod tests {
         laid(48.0, 1280.0, &mut tree, std::time::Instant::now());
         let end = tree.rect(tree.node_by_key(Key::named("end")).expect("the end"));
         assert!(
-            crate::fit::inside_rounded(end, 16.0, (1280.0, spacing::TOP_BAR_HEIGHT), 48.0),
+            crate::fit::inside_rounded(
+                end,
+                16.0,
+                (1280.0, celestina_tokens::generated::spacing::TOP_BAR_HEIGHT),
+                48.0
+            ),
             "{end:?}"
         );
         assert_eq!(1280.0 - (end.x + end.w), crate::size::corner_inset(48.0));
