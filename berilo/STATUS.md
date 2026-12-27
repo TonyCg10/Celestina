@@ -29,6 +29,8 @@
   dropped files; dark mode can dim a page; a link or a selection opens in a glance (BER-15).
   `berilo-copy` holds the product copy and `berilo-web` those states and views. In the icon column a
   top bar holds navigation, address, downloads, settings and the space selector. Not seen on screen.
+- The shield menu offers following the setting beside the dark choices, and Ajustes lists every site
+  with a choice of its own (BER-16). Not seen on screen.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

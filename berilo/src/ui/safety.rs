@@ -294,7 +294,6 @@ impl Ui {
         let site = info.map_or_else(String::new, |i| i.site.clone());
         let global = self.settings.values.blocker;
         let blocking = info.is_some_and(|i| !i.blocking_off);
-        let dark = info.map(|i| i.dark);
         let mut menu = Menu::new();
         menu.inert(MenuItem::section(
             info.map_or(copy::SHIELD_NO_SITE, |i| i.site.as_str()),
@@ -318,15 +317,24 @@ impl Ui {
                 ..item(copy::SHIELD_BLOCKING_OFF, "shield")
             });
         }
+        menu.inert(MenuItem::section(copy::SHIELD_DARK_GROUP));
         for (label, icon, value) in [
-            (copy::SHIELD_DARK, "moon", SiteDark::Dark),
-            (copy::SHIELD_DIMMED, "circle", SiteDark::Dimmed),
-            (copy::SHIELD_ORIGINAL, "sun", SiteDark::Original),
+            (copy::SHIELD_BY_SETTING, "settings", None),
+            (copy::SHIELD_DARK, "moon", Some(SiteDark::Dark)),
+            (copy::SHIELD_DIMMED, "circle", Some(SiteDark::Dimmed)),
+            (copy::SHIELD_ORIGINAL, "sun", Some(SiteDark::Original)),
         ] {
+            let mut row = choice(label, icon, info.is_some_and(|i| i.dark == value));
+            // What following the setting would give; checked, the label needs the room.
+            if value.is_none() {
+                let other = info.filter(|i| i.dark.is_some());
+                row.key = other.map(|i| copy::dark_choice(i.dark_setting).to_owned());
+            }
+            let site = site.clone();
             menu.push(
-                choice(label, icon, dark == Some(value)),
+                row,
                 MenuAction::Dark {
-                    site: site.clone(),
+                    site,
                     choice: value,
                 },
             );

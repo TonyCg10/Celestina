@@ -197,8 +197,10 @@ impl Sheet {
 pub struct ShieldInfo {
     pub site: String,
     pub blocking_off: bool,
-    /// What the site is shown as.
-    pub dark: SiteDark,
+    /// The site's own dark choice; `None` follows the setting.
+    pub dark: Option<SiteDark>,
+    /// What the setting gives a site without a choice.
+    pub dark_setting: SiteDark,
 }
 
 /// A second download from a tab without new input, waiting for a yes.
@@ -466,10 +468,17 @@ impl Guard {
         self.dark.dimmed(view)
     }
 
-    /// The sites dark mode is off for, in order.
-    pub fn dark_sites(&self) -> Vec<String> {
-        let mut sites: Vec<String> = self.dark.off_sites().iter().cloned().collect();
-        sites.sort();
+    /// The sites with a dark choice of their own, by the name shown.
+    pub fn dark_sites(&self) -> Vec<(String, SiteDark)> {
+        let kept = self.dark.sites();
+        let mut sites: Vec<(String, SiteDark)> = [&kept.original, &kept.dimmed, &kept.dark]
+            .into_iter()
+            .flatten()
+            .filter_map(|site| Some((site.clone(), kept.of(site)?)))
+            .collect();
+        sites.sort_by_cached_key(|(site, _)| (site_label(site), site.clone()));
+        // A file edited by hand may hold a site in two sets.
+        sites.dedup();
         sites
     }
 
@@ -1201,7 +1210,8 @@ impl Guard {
         Some(ShieldInfo {
             site: site_label(&key),
             blocking_off: self.shield_off.contains(&key),
-            dark: self.dark.shown(&key),
+            dark: self.dark.sites().of(&key),
+            dark_setting: self.dark.by_setting(),
         })
     }
 
@@ -1248,12 +1258,12 @@ impl Guard {
         }
     }
 
-    /// Keeps `choice` for the site of `view`.
-    pub fn set_dark(&mut self, view: ViewId, choice: SiteDark) -> Vec<Task> {
+    /// Keeps `choice` for the site of `view`; `None` leaves it to the setting.
+    pub fn set_dark(&mut self, view: ViewId, choice: Option<SiteDark>) -> Vec<Task> {
         let Some(key) = self.urls.get(&view).and_then(|u| site_of_url(u)) else {
             return Vec::new();
         };
-        self.set_dark_site(&key, Some(choice))
+        self.set_dark_site(&key, choice)
     }
 
     /// The same for the site `key`; `None` leaves it to the setting.

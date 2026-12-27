@@ -1,0 +1,39 @@
+# BER-16 exact change inventory
+
+Base revision	0f5129ae2a9fd7e9209fd9af4ef064e82a55e3f2
+Pathspec	berilo/Cargo.lock
+Pathspec	berilo/STATUS.md
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/copy/Cargo.toml
+Pathspec	berilo/copy/src/lib.rs
+Pathspec	berilo/dark/src/lib.rs
+Pathspec	berilo/guard/src/lib.rs
+Pathspec	berilo/guard/src/tests.rs
+Pathspec	berilo/src/ui/mod.rs
+Pathspec	berilo/src/ui/safety.rs
+Pathspec	berilo/src/ui/settings/mod.rs
+Pathspec	berilo/src/ui/tests.rs
+Pathspec	docs/evidence/2026-12-27-ber-16.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-16.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-12-27-berilo-dark-per-site-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	9c18c295e11f7547be90079de20869d50fc30128c3baea2f7ff92b07a70ad79b	berilo/Cargo.lock
+2	0	d329fcafaea1b684375455bf55a8e84715d091f4f350bcbc918754f43903df14	berilo/STATUS.md
+10	0	5077c6c81a27fe8ee53e87d41c9880e7433eb6cbd618653c9f18ac39b3cb9e01	berilo/VALIDATION.md
+1	0	2ff78aaf095eae5044709286228e6afed391b190455ab51bb494082679dfd805	berilo/copy/Cargo.toml
+64	3	b442ae7f3a036efb3863841e8cbf7f7fac74af30eea5d5c412d03b2c6ff7537f	berilo/copy/src/lib.rs
+8	13	dafebde5c2d6036d022898405ab8e34b81323f6e7801b02f0d9bf1c08ef1c8fa	berilo/dark/src/lib.rs
+20	10	68e267bbb023d003cf23cddf34c0686cea0e8754aba14118e3f416eb1c535fb3	berilo/guard/src/lib.rs
+62	4	ae050dab9b0b49a5c1d35cce4b5d6ed8cb48b4ef4a50baa4d6e4bdc8ee641ff8	berilo/guard/src/tests.rs
+3	3	30825f7bd3a5da175c07b160e24671b5031a6eeab2d7d54c45a11ff8e86c1db3	berilo/src/ui/mod.rs
+14	6	fad93c82273d6a97f007001efa0844b022efb310e6244efaaedc9ca381f387f3	berilo/src/ui/safety.rs
+6	20	3e5dd374aae0ff2d0b00adb3adc8bef4b3dd2dca9f20ea2ff9478c06837dc051	berilo/src/ui/settings/mod.rs
+23	8	bea8ab8645ce74c0697743bbf9564e978a82d61488ee745e8b78241fd3af4008	berilo/src/ui/tests.rs
+45	0	9e3ceb3303524b02a29abe541dbefdd2527ac82a9ad9d40221514fa191f7ba23	docs/evidence/2026-12-27-ber-16.md
+39	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-16.numstat.tsv
+1	0	026221f895d80fd8dfa03a01d327f253875d7f726e9764c806a649ace4a6e2f7	docs/plans/active/2026-11-25-cel-tracks-docs.md
+34	0	522e4f890d48a9cbe5b919a5656455e3f70d5b7315cf1052b1f3c3fca457dd1d	docs/superpowers/specs/2026-12-27-berilo-dark-per-site-design.md

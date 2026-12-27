@@ -375,6 +375,7 @@ name = "berilo-copy"
 version = "0.1.0"
 dependencies = [
  "berilo-blocker",
+ "berilo-dark",
  "berilo-guard",
  "berilo-settings",
  "berilo-settings-ui",

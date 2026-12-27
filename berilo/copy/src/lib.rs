@@ -5,8 +5,9 @@
 
 #![forbid(unsafe_code)]
 
+use berilo_dark::SiteDark;
 use berilo_settings::{ActionId, SectionWords, Words};
-use berilo_settings_ui::{KeyNames, ListWords, Texts};
+use berilo_settings_ui::{KeyNames, ListData, ListRow, ListWords, Texts};
 
 /// The notice of a full-screen page, after the site's name.
 pub const FULLSCREEN_IS_ON: &str = "está en pantalla completa";
@@ -330,9 +331,38 @@ pub fn download_ask_name(name: &str) -> String {
 
 // The shield panel (preview section 2).
 pub const SHIELD_BLOCKING: &str = "Bloqueo en este sitio";
+pub const SHIELD_DARK_GROUP: &str = "Modo oscuro";
+pub const SHIELD_BY_SETTING: &str = "Según Ajustes";
 pub const SHIELD_DARK: &str = "Oscuro";
 pub const SHIELD_DIMMED: &str = "Atenuado";
 pub const SHIELD_ORIGINAL: &str = "Original";
+
+/// A dark choice as the shield menu and the settings sheet name it.
+pub fn dark_choice(choice: SiteDark) -> &'static str {
+    match choice {
+        SiteDark::Dark => SHIELD_DARK,
+        SiteDark::Dimmed => SHIELD_DIMMED,
+        SiteDark::Original => SHIELD_ORIGINAL,
+    }
+}
+
+/// The settings sheet of the sites with a dark choice of their own.
+pub fn dark_list(sites: &[(String, SiteDark)]) -> ListData {
+    ListData {
+        action: ActionId::DarkSites,
+        rows: sites
+            .iter()
+            .map(|(site, choice)| ListRow {
+                key: site.clone(),
+                // An `http:` site shows its scheme: it is not the `https:` one.
+                title: site.strip_prefix("https://").unwrap_or(site).to_owned(),
+                detail: dark_choice(*choice).to_owned(),
+                removable: true,
+            })
+            .collect(),
+        extra: Vec::new(),
+    }
+}
 pub const SHIELD_BLOCKING_OFF: &str = "Bloqueo apagado en Ajustes"; // derived
 
 pub const BLOCKER_WORDS: berilo_settings_ui::BlockerWords = berilo_settings_ui::BlockerWords {
@@ -544,7 +574,7 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "pin_columns" "Columnas de fijadas" "" ["3", "4", "5"];
     "compact_delay" "La barra compacta aparece tras" "" ["Al momento", "250 ms", "500 ms"];
     "dark" "Modo oscuro" "Solo oscurece las páginas que no traen uno" ["Automático", "Siempre", "Atenuado", "Apagado"];
-    "dark_sites" "Sitios sin modo oscuro" "" ["Editar…"];
+    "dark_sites" "Modo oscuro por sitio" "" ["Editar…"];
     "zoom" "Zoom normal" "Cada sitio recuerda el suyo" ["90 %", "100 %", "110 %", "125 %"];
     "min_font" "Letra mínima" "" ["Ninguna", "12 px", "14 px"];
     "frame_rate" "Fotogramas por segundo" "" ["30", "60", "Los de la pantalla"];
@@ -657,7 +687,7 @@ macro_rules! lists {
 }
 
 const SETTINGS_LISTS: &[ListWords] = lists! {
-    DarkSites "Sitios sin modo oscuro" "Ninguno" [] "";
+    DarkSites "Modo oscuro por sitio" "Ninguno" [] "";
     PermissionSites "Sitios con permisos" "Ninguno" [] "";
     NeverSleep "Sitios que nunca duermen" "Ninguno" ["ejemplo.es"] "Escribe un sitio.";
     Engines "Buscadores y palabras clave" "Ninguno" ["Palabra clave", "Nombre", "https://ejemplo.es/buscar?q={}"] "Revisa la palabra clave y la dirección.";
@@ -960,3 +990,34 @@ pub fn print_saved(name: &str) -> String {
 pub const PRINT_NOT_SAVED: &str = "No se ha podido guardar el PDF";
 /// The chosen download folder could not be used.
 pub const FOLDER_GONE: &str = "La carpeta elegida no está disponible; se usa Descargas";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dark_sheet_says_each_site_and_its_choice() {
+        let sites = [
+            ("https://a.com".to_owned(), SiteDark::Original),
+            ("https://b.com".to_owned(), SiteDark::Dimmed),
+            ("https://c.com".to_owned(), SiteDark::Dark),
+            ("http://c.com".to_owned(), SiteDark::Original),
+        ];
+        let rows = dark_list(&sites).rows;
+        let said: Vec<_> = rows
+            .iter()
+            .map(|r| (r.title.as_str(), r.detail.as_str()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("a.com", SHIELD_ORIGINAL),
+                ("b.com", SHIELD_DIMMED),
+                ("c.com", SHIELD_DARK),
+                ("http://c.com", SHIELD_ORIGINAL)
+            ]
+        );
+        assert!(rows.iter().all(|r| r.removable));
+        assert_eq!(rows[0].key, "https://a.com");
+    }
+}

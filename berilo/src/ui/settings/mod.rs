@@ -48,8 +48,8 @@ pub struct State {
     install_scroll: ScrollState,
     data: prefs_ui::DataShown,
     blocker: BlockerShown,
-    /// The sites of the profile dark mode is off for.
-    dark_sites: Vec<String>,
+    /// The profile's sites with a dark choice of their own.
+    dark_sites: Vec<(String, crate::dark::SiteDark)>,
     /// The profile's stored permissions, and how many sites hold them.
     permission_sites: (Vec<ListRow>, usize),
 }
@@ -138,21 +138,7 @@ fn facts(ui: &Ui, profile: Option<&berilo_core::Profile>) -> Facts {
             profile.is_none_or(|p| !p.settings.packages_off),
         )],
         lists: vec![
-            ListData {
-                action: ActionId::DarkSites,
-                rows: ui
-                    .settings
-                    .dark_sites
-                    .iter()
-                    .map(|site| ListRow {
-                        key: site.clone(),
-                        title: crate::guard::site_label(site),
-                        detail: String::new(),
-                        removable: true,
-                    })
-                    .collect(),
-                extra: Vec::new(),
-            },
+            copy::dark_list(&ui.settings.dark_sites),
             permission_list(&ui.settings.permission_sites.0),
         ],
         ..Facts::default()
@@ -376,14 +362,14 @@ impl Ui {
         self.settings.vault = shown;
     }
 
-    /// The sheet of the sites without dark mode, with what it lists now.
-    pub fn open_dark_sites(&mut self, sites: Vec<String>) -> Vec<Effect> {
+    /// The sheet of the per-site dark choices, with what it lists now.
+    pub fn open_dark_sites(&mut self, sites: Vec<(String, crate::dark::SiteDark)>) -> Vec<Effect> {
         self.settings.dark_sites = sites;
         let events = self.settings.page.open_list(ActionId::DarkSites);
         self.page_events(events)
     }
 
-    pub fn set_dark_sites(&mut self, sites: Vec<String>) {
+    pub fn set_dark_sites(&mut self, sites: Vec<(String, crate::dark::SiteDark)>) {
         self.settings.dark_sites = sites;
     }
 

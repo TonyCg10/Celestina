@@ -234,8 +234,8 @@ pub enum Effect {
     Sheet(crate::guard::SheetId, safety::SheetChoice),
     /// The shield's switch: the blocker is off (true) or on for the site.
     BlockingOff(bool),
-    /// The shield's dark mode switch: off (true) or on for the site.
-    Dark(crate::dark::SiteDark),
+    /// The shield's dark mode choice for the site; `None` follows the setting.
+    Dark(Option<crate::dark::SiteDark>),
     /// The link sheet's answer: open the waiting addresses in this profile.
     OpenLinks(berilo_core::ProfileId),
     DownloadAction(berilo_engine::DownloadId, crate::downloads::Action),
@@ -304,7 +304,7 @@ pub enum MenuAction {
     },
     Dark {
         site: String,
-        choice: crate::dark::SiteDark,
+        choice: Option<crate::dark::SiteDark>,
     },
     /// An option of the menu of the settings row of this id.
     Setting(&'static str, usize),

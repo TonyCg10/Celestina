@@ -137,18 +137,13 @@ impl Dark {
         &self.sites
     }
 
-    /// The sites shown as they are.
-    pub fn off_sites(&self) -> &HashSet<String> {
-        &self.sites.original
-    }
-
-    /// What `site` is shown as: its choice, else what the setting amounts to.
-    pub fn shown(&self, site: &str) -> SiteDark {
-        self.sites.of(site).unwrap_or(match self.mode {
+    /// What a site without a choice of its own is shown as.
+    pub fn by_setting(&self) -> SiteDark {
+        match self.mode {
             Mode::Auto | Mode::Always => SiteDark::Dark,
             Mode::Dimmed => SiteDark::Dimmed,
             Mode::Off => SiteDark::Original,
-        })
+        }
     }
 
     /// Whether Berilo dims the page in `view`. Under [`Mode::Dimmed`] a
@@ -440,12 +435,12 @@ mod tests {
         assert!(fs::create_dir_all(&dir).is_ok());
         let path = dir.join("oscuro.toml");
         let missing = Dark::load(&path);
-        assert!(matches!(missing, Ok(ref d) if d.is_on() && d.off_sites().is_empty()));
+        assert!(matches!(missing, Ok(ref d) if d.is_on() && d.sites().original.is_empty()));
         let d = Dark::new(false, ["https://a.com".to_owned()].into());
         assert!(d.save(&path).is_ok());
         let back = Dark::load(&path);
         assert!(
-            matches!(back, Ok(ref b) if !b.is_on() && b.shown("https://a.com") == SiteDark::Original)
+            matches!(back, Ok(ref b) if !b.is_on() && b.sites().of("https://a.com") == Some(SiteDark::Original))
         );
         let _ = fs::remove_dir_all(&dir);
     }
@@ -490,7 +485,7 @@ mod tests {
         d.set_mode(Mode::Dimmed);
         feed(&mut d, &mut log, url("https://example.com/"));
         assert!(log.contains(&(V, CdpCall::EmulatedColorScheme { dark: true })));
-        assert_eq!(d.shown(SITE), SiteDark::Dimmed);
+        assert_eq!(d.by_setting(), SiteDark::Dimmed);
         assert!(!d.dimmed(V), "unmeasured");
         assert!(!auto_forced(&d.set_page_theme(V, Some(false))));
         assert!(d.dimmed(V));
@@ -510,7 +505,7 @@ mod tests {
         d.set_site(SITE, Some(SiteDark::Dark));
         for mode in [Mode::Dimmed, Mode::Off] {
             d.set_mode(mode);
-            assert_eq!(d.shown(SITE), SiteDark::Dark);
+            assert_eq!(d.sites().of(SITE), Some(SiteDark::Dark));
             assert!(!d.dimmed(V), "{mode:?}");
         }
         assert!(auto_forced(&d.set_site(SITE, Some(SiteDark::Dark))));

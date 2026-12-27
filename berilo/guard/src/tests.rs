@@ -261,14 +261,14 @@ fn dark_switch_sends_calls_and_saves() {
         now,
     );
     at(&mut guard, A, "https://example.com/", now);
-    let tasks = guard.set_dark(A, SiteDark::Original);
+    let tasks = guard.set_dark(A, Some(SiteDark::Original));
     assert!(tasks.contains(&Task::Cdp(A, CdpCall::EmulatedColorScheme { dark: false })));
     assert!(tasks.iter().any(
         |t| matches!(t, Task::SaveDark { on: true, sites } if sites.original.contains("https://example.com"))
     ));
     assert!(guard
         .shield_info(A)
-        .is_some_and(|i| i.dark == SiteDark::Original));
+        .is_some_and(|i| i.dark == Some(SiteDark::Original)));
 }
 
 #[test]
@@ -451,13 +451,48 @@ fn a_listed_dark_site_can_be_taken_off_the_list() {
         now,
     );
     at(&mut guard, A, "https://example.com/", now);
-    guard.set_dark(A, SiteDark::Original);
-    assert_eq!(guard.dark_sites(), ["https://example.com"]);
+    guard.set_dark(A, Some(SiteDark::Original));
+    assert_eq!(
+        guard.dark_sites(),
+        [("https://example.com".to_owned(), SiteDark::Original)]
+    );
     let tasks = guard.set_dark_site("https://example.com", None);
     assert!(guard.dark_sites().is_empty());
     assert!(tasks
         .iter()
         .any(|t| matches!(t, Task::SaveDark { sites, .. } if sites.original.is_empty())));
+}
+
+#[test]
+fn every_dark_choice_is_listed_and_can_go_back_to_the_setting() {
+    let now = Instant::now();
+    let mut guard = Guard::new(now);
+    guard.loaded(
+        Loaded {
+            dark: Some(Dark::new(true, HashSet::new())),
+            ..Loaded::default()
+        },
+        now,
+    );
+    guard.set_dark_site("https://c.com", Some(SiteDark::Dark));
+    guard.set_dark_site("https://a.com", Some(SiteDark::Dimmed));
+    at(&mut guard, A, "https://b.com/", now);
+    guard.set_dark(A, Some(SiteDark::Original));
+    let kept = |site: &str, choice| (format!("https://{site}"), choice);
+    assert_eq!(
+        guard.dark_sites(),
+        [
+            kept("a.com", SiteDark::Dimmed),
+            kept("b.com", SiteDark::Original),
+            kept("c.com", SiteDark::Dark)
+        ]
+    );
+    let info = guard.shield_info(A).map(|i| (i.dark, i.dark_setting));
+    assert_eq!(info, Some((Some(SiteDark::Original), SiteDark::Dark)));
+    guard.set_dark(A, None);
+    let info = guard.shield_info(A).map(|i| (i.dark, i.dark_setting));
+    assert_eq!(info, Some((None, SiteDark::Dark)));
+    assert_eq!(guard.dark_sites().len(), 2);
 }
 
 #[test]
@@ -1047,4 +1082,27 @@ fn a_glances_other_questions_get_their_sheet() {
     at(&mut guard, A, "https://a.example/", now);
     assert!(guard.on_event(&dialog(A, 3), now).is_empty());
     assert!(guard.sheet(A, now).is_some());
+}
+
+#[test]
+fn a_site_written_in_two_dark_lists_is_listed_once() {
+    let now = Instant::now();
+    let mut guard = Guard::new(now);
+    let both: HashSet<String> = ["https://a.com".to_owned()].into();
+    let sites = berilo_dark::Sites {
+        original: both.clone(),
+        dimmed: both,
+        ..berilo_dark::Sites::default()
+    };
+    guard.loaded(
+        Loaded {
+            dark: Some(Dark::with_sites(true, sites)),
+            ..Loaded::default()
+        },
+        now,
+    );
+    assert_eq!(
+        guard.dark_sites(),
+        [("https://a.com".to_owned(), SiteDark::Original)]
+    );
 }

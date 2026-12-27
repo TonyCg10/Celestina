@@ -1018,7 +1018,8 @@ mod safety_tests {
         ui.set_shield(Some(ShieldInfo {
             site: "example.org".into(),
             blocking_off: false,
-            dark: SiteDark::Original,
+            dark: None,
+            dark_setting: SiteDark::Dark,
         }));
         let mut values = ui.settings_values().clone();
         values.blocker = false;
@@ -1027,6 +1028,13 @@ mod safety_tests {
         let (_, items) = dropdown(ui.event(&shield, &mut p))?;
         assert_eq!(labels(&items)[1], copy::SHIELD_BLOCKING_OFF);
         assert!(!items[1].enabled);
+        // A site without a choice of its own: only the setting's row is checked.
+        let checked: Vec<bool> = items[3..7]
+            .iter()
+            .map(|i| i.kind == MenuItemKind::Choice { current: true })
+            .collect();
+        assert_eq!(checked, [true, false, false, false]);
+        assert_eq!(items[3].key, None);
         assert!(ui.menu_picked(1, &mut p).is_empty());
         Ok(())
     }
@@ -1038,7 +1046,8 @@ mod safety_tests {
         let info = |site: &str| ShieldInfo {
             site: site.into(),
             blocking_off: false,
-            dark: SiteDark::Original,
+            dark: Some(SiteDark::Original),
+            dark_setting: SiteDark::Dark,
         };
         ui.set_shield(Some(info("example.org")));
         let shield = UiEvent::Click(crate::ui::address::k_shield());
@@ -1049,25 +1058,31 @@ mod safety_tests {
             [
                 "example.org",
                 copy::SHIELD_BLOCKING,
+                copy::SHIELD_DARK_GROUP,
+                copy::SHIELD_BY_SETTING,
                 copy::SHIELD_DARK,
                 copy::SHIELD_DIMMED,
                 copy::SHIELD_ORIGINAL
             ]
         );
         assert_eq!(items[1].kind, MenuItemKind::Choice { current: true });
-        assert_eq!(items[2].kind, MenuItemKind::Choice { current: false });
-        assert_eq!(items[4].kind, MenuItemKind::Choice { current: true });
+        assert_eq!(items[3].kind, MenuItemKind::Choice { current: false });
+        assert_eq!(items[4].kind, MenuItemKind::Choice { current: false });
+        assert_eq!(items[6].kind, MenuItemKind::Choice { current: true });
+        assert_eq!(items[3].key.as_deref(), Some(copy::SHIELD_DARK));
         assert_eq!(ui.menu_picked(1, &mut p), vec![Effect::BlockingOff(true)]);
         ui.event(&shield, &mut p);
         assert_eq!(
-            ui.menu_picked(3, &mut p),
-            vec![Effect::Dark(SiteDark::Dimmed)]
+            ui.menu_picked(5, &mut p),
+            vec![Effect::Dark(Some(SiteDark::Dimmed))]
         );
+        ui.event(&shield, &mut p);
+        assert_eq!(ui.menu_picked(3, &mut p), vec![Effect::Dark(None)]);
         // An old engine is said here too, and picking the line does nothing.
         ui.set_engine_weeks(Some(7));
         let (_, items) = dropdown(ui.event(&shield, &mut p))?;
-        assert_eq!(labels(&items)[5..], [copy::engine_old(7)]);
-        assert!(ui.menu_picked(5, &mut p).is_empty());
+        assert_eq!(labels(&items)[7..], [copy::engine_old(7)]);
+        assert!(ui.menu_picked(7, &mut p).is_empty());
         // The page moved on under the open menu: the choice is dropped.
         ui.event(&shield, &mut p);
         ui.set_shield(Some(info("other.example")));

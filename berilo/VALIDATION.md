@@ -734,6 +734,16 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
 
+### VAL-BER-16-1 — The per-site dark choices, seen and taken back
+
+- **Status:** pending
+- **Related implementation:** BER-16
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** on a page open the shield and pick `"Atenuado"`; open it again and pick the follow-the-setting row above the three. Pick `"Original"` on one site and `"Oscuro"` on another, then in Ajustes > Apariencia open `"Modo oscuro por sitio"` and press `"Quitar"` on one.
+- **Pass condition:** the check follows the choice and the follow row, while unchecked, ends with what the setting would give and its label is never cut; the page returns to the setting; the sheet lists both sites with their choice and the removed one goes.
+- **Result:** not run
+- **Evidence:** [BER-16](../docs/evidence/2026-12-27-ber-16.md)
+
 ## Closed results
 
 None yet.
