@@ -267,6 +267,13 @@ start it resets any content setting Berilo's file does not hold (`once_grant_doe
 After three refusals of one kind on one site in a visit, that kind is refused silently for the visit; the
 person can set one, or never.
 
+A page's full screen (BER-15) is entered only for the view in front, with real input within those 5 s and
+nothing of Berilo over the page; otherwise it is exited at once. It ends on Escape (taken before the page),
+a tab switch or close, a top-frame navigation to another site, any sheet, dialog, panel, settings page,
+vault prompt or glance, a crash, or the compositor taking the window out of full screen. The notice names the
+committed URL's host (for `blob:`, the origin behind it), subdomains cut and the domain whole, never text of
+the page; a page with no host to name is refused full screen.
+
 Since BER-11 the person sets a default per kind (11, R1–R6). The order is: what this table denies, the
 site's stored decision, the default, the silence after refusals, the prompt. "Block" answers without a
 prompt and is not counted as a refusal of the person. "Always allow" exists only for camera, microphone
@@ -357,6 +364,26 @@ request: a camera already on stays on until its page lets it go; a notification 
   Selectors over 1024 bytes are dropped.
 - Shortener rules and the timer speed-up are house code, reviewed in the repository, never fetched. A
   destination they extract must be `http:` or `https:` and passes the phishing check.
+
+### 5.8 What a page shows and hands over (BER-15)
+
+- Hovered link and tooltip are page text, cut in the engine to 2048 and 1024 characters and never logged.
+  The capsule shows the address through `url_display` (5.2), so look-alikes and `http:` are marked;
+  `javascript:` and `data:` are named, not shown. A tooltip loses control and bidi override characters.
+  Both are drawn inside the page area only.
+- Drag inside a page: the engine takes a drag only while the person holds the left button on that view.
+  What re-enters the same view is a copy without file names or file contents. It ends once: drop, Escape,
+  leaving the view, tab change, navigation, close, crash, a sheet.
+- Files dropped from another application: only `file://` URIs of the drop the person made, at most 256,
+  copy only. While the pointer hovers, the page gets a stand-in path that does not exist. A drop is
+  refused over Berilo's own pages, sheets and a glance, and counts as real input. A drop the page does not
+  take never opens the file: navigation and new-tab requests to `file:` are refused until a navigation the
+  person makes through Berilo. A drop reaches only the document the files were over.
+- Selected text is page data, at most 1024 characters, never logged; it goes to the search engine only on
+  the person's gesture (P3).
+- A glance's view follows the rules of a tab's: camera, microphone, pointer lock and screen share are
+  denied to it, every other request takes the same guard path, and closing it denies what waits.
+- A dimmed page is dimmed by a layer Berilo paints; no page script or style takes part.
 
 ## 6. Page bridge, packages, clipboard, screen share
 

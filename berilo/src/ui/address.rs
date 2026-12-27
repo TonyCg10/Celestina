@@ -103,6 +103,11 @@ impl Address {
         self.editing
     }
 
+    /// The sites the look-alike warning compares with.
+    pub(crate) fn known(&self) -> &KnownSites {
+        &self.known
+    }
+
     /// What the home page counts: the file's visits and this run's.
     pub(super) fn visits(&self) -> (&[HistoryEntry], &[HistoryEntry]) {
         (self.history.entries(), &self.visited)
@@ -484,8 +489,8 @@ fn lead_of(kind: &Kind, excepted: bool) -> &'static str {
 }
 
 /// The width the resting bar leaves its text in a column `inner` px wide.
-fn resting_room(ui: &Ui, inner: f32, theme: &Theme) -> f32 {
-    let buttons = 2 + usize::from(ui.safety.share_active);
+fn resting_room(ui: &Ui, inner: f32, stop: bool, theme: &Theme) -> f32 {
+    let buttons = 2 + usize::from(stop);
     // The recording mark is one more child before the buttons.
     let mark = ui.active.and_then(|tab| ui.recording_icon(tab));
     let mark_px = mark.map_or(0.0, |_| LEAD + theme.spacing.sm);
@@ -503,7 +508,7 @@ struct Resting {
     key: bool,
 }
 
-fn resting(ui: &Ui, shown: &Display, inner: f32, cx: &ViewCx<'_>) -> Resting {
+fn resting(ui: &Ui, shown: &Display, inner: f32, stop: bool, cx: &ViewCx<'_>) -> Resting {
     let size = cx.theme.type_scale.body;
     let excepted = ui.safety.cert_exception;
     let danger = shown.looks_like.is_some() || excepted;
@@ -534,7 +539,7 @@ fn resting(ui: &Ui, shown: &Display, inner: f32, cx: &ViewCx<'_>) -> Resting {
     // What gives way for the site, in this order: the chips' words, the
     // bar's spacing, the vault's key, the subdomains, a port that would leave
     // the site under six letters and, last, the start of the site itself (author, 2026-12-26: always one line).
-    let mut room = resting_room(ui, inner, cx.theme);
+    let mut room = resting_room(ui, inner, stop, cx.theme);
     let words_px: f32 = wanted.iter().map(|(_, t, _)| chip_px(t)).sum();
     let compact = !wanted.is_empty() && room - words_px < need;
     let chips: Vec<View> = wanted
@@ -553,8 +558,8 @@ fn resting(ui: &Ui, shown: &Display, inner: f32, cx: &ViewCx<'_>) -> Resting {
     let mut key = true;
     if tight {
         // Padding and gaps: one gap for each child past the first.
-        let marks = ui.safety.share_active as usize
-            + usize::from(ui.active.and_then(|t| ui.recording_icon(t)).is_some());
+        let marks =
+            usize::from(stop) + usize::from(ui.active.and_then(|t| ui.recording_icon(t)).is_some());
         let gaps = (4 + chips.len() + marks) as f32;
         room += 2.0 * (cx.theme.spacing.md - TIGHT_PAD) + gaps * (gap - TIGHT_GAP);
         if need > room {
@@ -626,31 +631,12 @@ fn shown_page(ui: &Ui, profile: &Profile) -> Option<Display> {
     (!matches!(shown.kind, Kind::Blank | Kind::Srcdoc)).then_some(shown)
 }
 
-/// The glyph that leads the resting bar: the page's lock, its warning, or
-/// the search glass when there is no page.
-pub(super) fn lead_glyph(ui: &Ui, profile: &Profile) -> &'static str {
-    shown_page(ui, profile).map_or("search", |d| lead_of(&d.kind, ui.safety.cert_exception))
-}
-
-/// The site of the active page, for a name; `None` without a page.
-pub(super) fn site_name(ui: &Ui, profile: &Profile) -> Option<String> {
-    let shown = shown_page(ui, profile)?;
-    Some(match shown.kind {
-        Kind::Web { .. } => format!(
-            "{}{}",
-            shown.site,
-            shown.port.map(|p| format!(":{p}")).unwrap_or_default()
-        ),
-        Kind::Other(name) => name,
-        Kind::File => "file".to_owned(),
-        _ => return None,
-    })
-}
-
-/// [`bar`] in a column `inner` px wide; `floating` keeps the trailing
-/// buttons while the field is edited.
-pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating: bool) -> View {
-    let room = resting_room(ui, inner, cx.theme).max(0.0);
+/// [`bar`] `inner` px wide. `framed` is the field of the icon column's top
+/// bar: it keeps the trailing buttons while edited, and the share's stop
+/// stands beside it instead of inside.
+pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: bool) -> View {
+    let stop = ui.safety.share_active && !framed;
+    let room = resting_room(ui, inner, stop, cx.theme).max(0.0);
     let mut plate = centred(view::row(k_address()))
         .height(ADDRESS_HEIGHT)
         .radius(ADDRESS_RADIUS)
@@ -675,10 +661,9 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
                 Role::TextLo,
             ))
             .child(field);
-        // The card beside the rail is the only bar there is: it keeps its key
-        // and shield (D11).
-        return if floating {
-            editing.children(trailing(ui, true, cx))
+        // The top bar's field keeps its key and shield (D11).
+        return if framed {
+            editing.children(trailing(ui, true, false, cx))
         } else {
             editing
         };
@@ -710,7 +695,7 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
     } else {
         match shown_page(ui, profile) {
             Some(shown) => {
-                let shows = resting(ui, &shown, inner, cx);
+                let shows = resting(ui, &shown, inner, stop, cx);
                 if shows.tight {
                     plate = plate.padding_xy(TIGHT_PAD, 0.0).gap(TIGHT_GAP);
                 }
@@ -738,15 +723,15 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
     }
     plate = plate
         .child(view::row(Key::named("address-fill")).grow())
-        .children(trailing(ui, key, cx));
+        .children(trailing(ui, key, stop, cx));
     plate
 }
 
 /// The bar's end: stop sharing while a page shares, the mark of a page that
 /// records, the vault key and the shield.
-fn trailing(ui: &Ui, key: bool, cx: &ViewCx<'_>) -> Vec<View> {
+fn trailing(ui: &Ui, key: bool, stop: bool, cx: &ViewCx<'_>) -> Vec<View> {
     let mut out = Vec::new();
-    if ui.safety.share_active {
+    if stop {
         out.push(share_stop_button(cx));
     }
     if let Some(icon) = ui.active.and_then(|tab| ui.recording_icon(tab)) {
@@ -774,10 +759,11 @@ pub(super) fn shield_button(cx: &ViewCx<'_>) -> View {
     icon_button(k_shield(), "shield", Label::new(copy::BLOCKER), true, cx).size(BUTTON, BUTTON)
 }
 
-/// Where the suggestions card hangs: under the bar, at the column's edge.
-pub fn card_origin(ui: &Ui, theme: &Theme) -> (f32, f32) {
+/// Where the suggestions card hangs in a window `window_w` wide: under the
+/// bar the field is in.
+pub fn card_origin(ui: &Ui, window_w: f32, theme: &Theme) -> (f32, f32) {
     if ui.mode() == SidebarMode::Rail {
-        return super::rail::card_origin(ui, theme);
+        return super::rail::card_origin(ui, window_w);
     }
     let top =
         super::sidebar::SECTION_GAP + super::TOP_ROW + super::sidebar::SECTION_GAP + ADDRESS_HEIGHT;

@@ -13,7 +13,7 @@ use celestina_ui::{UiEvent, View};
 
 use super::{
     address::{Search, Sources},
-    window::page_inset,
+    window::page_margins,
     Effect, MenuAction, Ui, PROFILE_LINE,
 };
 use crate::{
@@ -231,10 +231,10 @@ pub fn page(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> Option<
     if !ui.settings.open {
         return None;
     }
-    let inset = page_inset(ui, cx.theme);
+    let (side, top, bottom) = page_margins(ui, cx.theme);
     let room = (
-        (cx.size.0 - ui.sidebar_width() - 2.0 * inset - PROFILE_LINE).max(0.0),
-        (cx.size.1 - 2.0 * inset).max(0.0),
+        (cx.size.0 - ui.sidebar_width() - 2.0 * side - PROFILE_LINE).max(0.0),
+        (cx.size.1 - top - bottom).max(0.0),
     );
     Some(prefs_ui::view(
         &ui.settings.page,

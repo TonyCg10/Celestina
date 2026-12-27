@@ -654,6 +654,86 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-14](../docs/evidence/2026-12-26-ber-14.md)
 
+### VAL-BER-15-1 — A video takes the screen and Escape gives it back
+
+- **Status:** pending
+- **Related implementation:** BER-15
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** open a YouTube video, press its full screen button, wait, then press Escape. Repeat in a second window.
+- **Pass condition:** the video fills the screen with nothing around it; a capsule at the top names the site for some three seconds; Escape returns to the window with the column or sidebar.
+- **Result:** not run
+- **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
+
+### VAL-BER-15-2 — A hovered link and a tooltip
+
+- **Status:** pending
+- **Related implementation:** BER-15
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** rest the pointer on a link, then on the bottom left corner of the page; rest it on something with a tooltip.
+- **Pass condition:** a capsule at the bottom left shows the address with the domain in bold and moves right when the pointer is where it sits; the tooltip shows under the pointer after half a second and never over the sidebar.
+- **Result:** not run
+- **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
+
+### VAL-BER-15-3 — The icon column's frame
+
+- **Status:** pending
+- **Related implementation:** BER-15
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** switch to the icon column; use every control of the top bar with the pointer and with the keyboard; open the space selector, the shield, the downloads and type in the address.
+- **Pass condition:** a top bar as thick as the column joins it with a curved corner; nothing covers the page; the menu and every panel hang under the bar; the other two sidebar modes look as before.
+- **Result:** not run
+- **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
+
+### VAL-BER-15-4 — The loading line
+
+- **Status:** pending
+- **Related implementation:** BER-15
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** load a slow page in each sidebar mode, and with reduced motion.
+- **Pass condition:** a thin accent line along the top of the page fills and goes when the load ends; with reduced motion it jumps without gliding.
+- **Result:** not run
+- **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
+
+### VAL-BER-15-5 — Dragging inside a page
+
+- **Status:** pending
+- **Related implementation:** BER-15
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** drag a card in Linear or GitHub, drop it, then start another and press Escape.
+- **Pass condition:** the card's picture follows the pointer inside the page, the drop moves the card and Escape leaves it where it was.
+- **Result:** not run
+- **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
+
+### VAL-BER-15-6 — A file from Siderita into a page
+
+- **Status:** pending
+- **Related implementation:** BER-15
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** drag a file from Siderita onto GitHub's attachment box, then onto a page that takes no files, also in full screen and in a second window.
+- **Pass condition:** the box takes the file; where nothing takes it, no tab opens and nothing navigates.
+- **Result:** not run
+- **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
+
+### VAL-BER-15-7 — Glance by link and by selection
+
+- **Status:** pending
+- **Related implementation:** BER-15
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** Alt+click a link; press Escape. Select a word, press Alt+Enter; press F6 and then Enter on the card's open-as-tab button (or click it). Also use the glance search row of the page menu.
+- **Pass condition:** a card opens over the page with the domain in its header, Escape, × and the dimmed surround close it, the button turns it into a tab, and nothing keeps playing after closing.
+- **Result:** not run
+- **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
+
+### VAL-BER-15-8 — A site dimmed from the shield, and the setting
+
+- **Status:** pending
+- **Related implementation:** BER-15
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** on a light page open the shield and pick `"Atenuado"`, then `"Original"`; in Ajustes set `"Modo oscuro"` to `"Atenuado"` and visit a light page and a dark one.
+- **Pass condition:** the page darkens evenly under Berilo's own chrome and returns; with the setting, the light page is dimmed and the dark one keeps its theme.
+- **Result:** not run
+- **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
+
 ## Closed results
 
 None yet.

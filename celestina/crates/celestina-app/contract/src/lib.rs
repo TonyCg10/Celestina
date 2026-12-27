@@ -148,6 +148,17 @@ pub trait App: 'static {
     fn drop_moves(&self) -> bool {
         false
     }
+    /// Whether `UiEvent::DropHover` comes on every motion over the node
+    /// keyed `key`, so [`AppCx::drop_point`] follows the drag inside it; the
+    /// drop is still a copy. The default tells of a change of node only.
+    fn drop_follows(&self, _key: Key) -> bool {
+        false
+    }
+    /// Whether the app's `Controls` second windows take drops too. The
+    /// default leaves them to the main window.
+    fn drop_in_windows(&self) -> bool {
+        false
+    }
     /// A drag the app started ended; `action` is what the drop did (`None`
     /// when cancelled or unnamed). Comes before its `UiEvent::DragEnded`.
     fn drag_finished(&mut self, _action: Option<DropAction>, _cx: &mut AppCx<'_>) {}
@@ -189,6 +200,10 @@ pub trait App: 'static {
     /// The compositor said whether `window` fills the screen (maximised or
     /// fullscreen), so its size is not one the person gave it.
     fn window_expanded(&mut self, _window: Option<WindowId>, _expanded: bool) {}
+
+    /// The compositor's word on whether `window` is in full screen, which
+    /// [`App::window_expanded`] does not tell apart from maximized.
+    fn window_fullscreen(&mut self, _window: Option<WindowId>, _on: bool) {}
     /// The refresh rate of the fastest connected screen, in Hz rounded up,
     /// each time the screens change; `None` when none tells it.
     fn screen_refresh(&mut self, _hz: Option<u32>) {}
@@ -712,6 +727,12 @@ pub enum SurfaceAsk {
     OpenWindow(WindowId, SecondWindowSpec),
     CloseWindow(WindowId),
     WindowTitle(WindowId, String),
+    /// Asks for fullscreen on or off for the second window.
+    WindowFullscreen(WindowId, bool),
+    /// The cursor over a second window's raw areas.
+    WindowCursor(WindowId, CursorShape),
+    /// Focus a node of a second window, unless the focus moved on.
+    WindowRefocus(WindowId, Vec<Key>, Key),
     RaiseWindow(WindowId),
     WindowParent(WindowId, String),
     /// A menu at the pointer of a second window, asked outside its input.
@@ -1018,6 +1039,20 @@ impl AppCx<'_> {
         self.asks.area_cursor = Some(shape);
     }
 
+    /// [`AppCx::set_area_cursor`] for the second window `id`, from a handler
+    /// that does not run for it.
+    pub fn set_window_area_cursor(&mut self, id: WindowId, shape: CursorShape) {
+        self.asks.surfaces.push(SurfaceAsk::WindowCursor(id, shape));
+    }
+
+    /// Moves the focus of the second window `id` to `to` when it is on one of
+    /// `from` or nowhere: the handler need not run for that window.
+    pub fn refocus_window(&mut self, id: WindowId, from: Vec<Key>, to: Key) {
+        self.asks
+            .surfaces
+            .push(SurfaceAsk::WindowRefocus(id, from, to));
+    }
+
     /// Moves the keyboard focus to the focusable node keyed `key`, now when
     /// it is shown, else once the next view shows it.
     pub fn focus(&mut self, key: Key) {
@@ -1193,6 +1228,15 @@ impl AppCx<'_> {
         self.asks
             .surfaces
             .push(SurfaceAsk::WindowTitle(id, title.to_owned()));
+    }
+
+    /// Asks for fullscreen on or off for the second window `id` once the
+    /// handler returns, as [`AppCx::set_fullscreen`] does for the window
+    /// handled now.
+    pub fn set_window_fullscreen(&mut self, id: WindowId, on: bool) {
+        self.asks
+            .surfaces
+            .push(SurfaceAsk::WindowFullscreen(id, on));
     }
 
     /// Asks the compositor to focus the second window `id` once the handler

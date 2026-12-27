@@ -16,6 +16,8 @@ the [plan](../docs/superpowers/plans/2026-12-20-berilo-plan.md).
 | `../celestina-rs/crates/berilo-core` | The pure domain; no window |
 | `engine/` | The seam over the system CEF; the only crate that links it |
 | `src/` | The window, the views and the modules on `celestina-app` |
+| `copy/` | The product copy (Spanish) |
+| `web/` | What a page asks of its window, and the glance: state and views |
 | `pinentry/` | The pinentry rbw asks for the master password |
 | `../celestina-style` | Canonical visual tokens and assets, linked |
 | `org.celestina.Berilo.desktop` | Desktop discovery and the web scheme handlers |

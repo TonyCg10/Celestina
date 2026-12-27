@@ -1,4 +1,5 @@
-//! Dark mode: emulated color scheme, auto dark fallback, house CSS slot, per-site switch.
+//! Dark mode: emulated color scheme, auto dark fallback, house CSS slot, the per-site
+//! choice (dark, dimmed, original) and which pages Berilo dims.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -42,6 +43,60 @@ pub fn house_css(_site: &str) -> Option<&'static str> {
     None
 }
 
+/// The setting for sites without a choice of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Auto,
+    /// Darkens pages that have a dark theme of their own too.
+    Always,
+    /// A page's own dark theme, else Berilo's dim over a light page.
+    Dimmed,
+    Off,
+}
+
+/// How one site is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SiteDark {
+    Dark,
+    /// The page as it is, under Berilo's dim.
+    Dimmed,
+    Original,
+}
+
+/// The sites with a choice of their own, one set per choice.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sites {
+    pub original: HashSet<String>,
+    pub dimmed: HashSet<String>,
+    pub dark: HashSet<String>,
+}
+
+impl Sites {
+    pub fn of(&self, site: &str) -> Option<SiteDark> {
+        if self.original.contains(site) {
+            Some(SiteDark::Original)
+        } else if self.dimmed.contains(site) {
+            Some(SiteDark::Dimmed)
+        } else {
+            self.dark.contains(site).then_some(SiteDark::Dark)
+        }
+    }
+
+    /// `None` leaves the site to the setting.
+    fn set(&mut self, site: &str, choice: Option<SiteDark>) {
+        for list in [&mut self.original, &mut self.dimmed, &mut self.dark] {
+            list.remove(site);
+        }
+        let list = match choice {
+            Some(SiteDark::Original) => &mut self.original,
+            Some(SiteDark::Dimmed) => &mut self.dimmed,
+            Some(SiteDark::Dark) => &mut self.dark,
+            None => return,
+        };
+        list.insert(site.to_owned());
+    }
+}
+
 #[derive(Debug, Default)]
 struct ViewState {
     site: Option<String>,
@@ -52,33 +107,60 @@ struct ViewState {
 
 #[derive(Debug)]
 pub struct Dark {
-    on: bool,
-    /// Darkens pages that have a dark theme of their own too.
-    force: bool,
-    off_sites: HashSet<String>,
+    mode: Mode,
+    sites: Sites,
     views: HashMap<ViewId, ViewState>,
 }
 
 impl Dark {
     pub fn new(on: bool, off_sites: HashSet<String>) -> Self {
+        let sites = Sites {
+            original: off_sites,
+            ..Sites::default()
+        };
+        Self::with_sites(on, sites)
+    }
+
+    pub fn with_sites(on: bool, sites: Sites) -> Self {
         Self {
-            on,
-            force: false,
-            off_sites,
+            mode: if on { Mode::Auto } else { Mode::Off },
+            sites,
             views: HashMap::new(),
         }
     }
 
     pub fn is_on(&self) -> bool {
-        self.on
+        self.mode != Mode::Off
     }
 
-    pub fn site_off(&self, site: &str) -> bool {
-        self.off_sites.contains(site)
+    pub fn sites(&self) -> &Sites {
+        &self.sites
     }
 
+    /// The sites shown as they are.
     pub fn off_sites(&self) -> &HashSet<String> {
-        &self.off_sites
+        &self.sites.original
+    }
+
+    /// What `site` is shown as: its choice, else what the setting amounts to.
+    pub fn shown(&self, site: &str) -> SiteDark {
+        self.sites.of(site).unwrap_or(match self.mode {
+            Mode::Auto | Mode::Always => SiteDark::Dark,
+            Mode::Dimmed => SiteDark::Dimmed,
+            Mode::Off => SiteDark::Original,
+        })
+    }
+
+    /// Whether Berilo dims the page in `view`. Under [`Mode::Dimmed`] a
+    /// site without a choice is dimmed only once measured light.
+    pub fn dimmed(&self, view: ViewId) -> bool {
+        let Some(state) = self.views.get(&view) else {
+            return false;
+        };
+        match state.site.as_deref().and_then(|s| self.sites.of(s)) {
+            Some(choice) => choice == SiteDark::Dimmed,
+            None => self.mode == Mode::Dimmed && state.page_has_dark == Some(false),
+        }
     }
 
     /// Calls to send after `ev`: a new view, a committed URL.
@@ -90,7 +172,12 @@ impl Dark {
             }
             EngineEvent::Url { view, url } => {
                 let site = Url::parse(url).ok().and_then(|u| site_of(&u));
-                self.views.entry(*view).or_default().site = site;
+                let state = self.views.entry(*view).or_default();
+                // Another site's measure says nothing about this page.
+                if state.site != site {
+                    state.page_has_dark = None;
+                }
+                state.site = site;
                 self.apply(*view)
             }
             EngineEvent::Loading { view, .. } if !self.views.contains_key(view) => {
@@ -115,25 +202,16 @@ impl Dark {
         self.apply(view)
     }
 
-    pub fn set_global(&mut self, on: bool) -> Vec<(ViewId, CdpCall)> {
-        self.set_policy(on, self.force)
-    }
-
-    pub fn set_policy(&mut self, on: bool, force: bool) -> Vec<(ViewId, CdpCall)> {
-        if (on, force) == (self.on, self.force) {
+    pub fn set_mode(&mut self, mode: Mode) -> Vec<(ViewId, CdpCall)> {
+        if mode == self.mode {
             return Vec::new();
         }
-        self.on = on;
-        self.force = force;
+        self.mode = mode;
         self.reapply_all()
     }
 
-    pub fn set_site(&mut self, site: &str, off: bool) -> Vec<(ViewId, CdpCall)> {
-        if off {
-            self.off_sites.insert(site.to_owned());
-        } else {
-            self.off_sites.remove(site);
-        }
+    pub fn set_site(&mut self, site: &str, choice: Option<SiteDark>) -> Vec<(ViewId, CdpCall)> {
+        self.sites.set(site, choice);
         self.reapply_all()
     }
 
@@ -147,17 +225,16 @@ impl Dark {
         let Some(state) = self.views.get_mut(&view) else {
             return Vec::new();
         };
-        let site_off = state
-            .site
-            .as_deref()
-            .is_some_and(|s| self.off_sites.contains(s));
-        let dark = self.on && !site_off;
-        let auto = if dark && self.force {
-            Some(true)
-        } else if dark {
-            needs_auto_dark(state.page_has_dark)
-        } else {
-            None
+        let choice = state.site.as_deref().and_then(|s| self.sites.of(s));
+        let dark = match choice {
+            Some(choice) => choice == SiteDark::Dark,
+            None => self.mode != Mode::Off,
+        };
+        let auto = match (self.mode, choice) {
+            _ if !dark => None,
+            (Mode::Always, _) => Some(true),
+            (Mode::Dimmed, None) => None,
+            _ => needs_auto_dark(state.page_has_dark),
         };
         let want = (dark, auto);
         // Navigation can reset emulation, so a view already dark is re-sent.
@@ -196,16 +273,16 @@ impl Dark {
             path: path.to_path_buf(),
             line,
         };
-        let (mut on, mut off_sites) = (true, HashSet::new());
-        let mut in_list = false;
+        let (mut on, mut sites) = (true, Sites::default());
+        let mut list: Option<&mut HashSet<String>> = None;
         for (i, raw) in text.lines().enumerate() {
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            if in_list {
+            if let Some(open) = list.as_deref_mut() {
                 if line == "]" {
-                    in_list = false;
+                    list = None;
                     continue;
                 }
                 let item = line.trim_end_matches(',').trim();
@@ -214,38 +291,52 @@ impl Dark {
                     .and_then(|s| s.strip_suffix('"'))
                     .filter(|s| !s.contains(['"', '\\']))
                     .ok_or_else(|| bad(i + 1))?;
-                off_sites.insert(s.to_owned());
+                open.insert(s.to_owned());
             } else if let Some(v) = line.strip_prefix("on") {
                 on = match v.trim().strip_prefix('=').map(str::trim) {
                     Some("true") => true,
                     Some("false") => false,
                     _ => return Err(bad(i + 1)),
                 };
-            } else if line.strip_prefix("off_sites").map(str::trim) == Some("= [") {
-                in_list = true;
             } else {
-                return Err(bad(i + 1));
+                list = Some(match line.strip_suffix("= [").map(str::trim) {
+                    Some("off_sites") => &mut sites.original,
+                    Some("dim_sites") => &mut sites.dimmed,
+                    Some("dark_sites") => &mut sites.dark,
+                    _ => return Err(bad(i + 1)),
+                });
             }
         }
-        if in_list {
+        if list.is_some() {
             return Err(bad(text.lines().count()));
         }
-        Ok(Self::new(on, off_sites))
+        Ok(Self::with_sites(on, sites))
     }
 
     /// Writes a 0600 temp file beside `path`, syncs it, renames over `path`.
     pub fn save(&self, path: &Path) -> Result<(), DarkError> {
-        let mut sites: Vec<&String> = self
-            .off_sites
-            .iter()
-            .filter(|s| !s.contains(['"', '\\', '\n']))
-            .collect();
-        sites.sort();
-        let mut text = format!("on = {}\noff_sites = [\n", self.on);
-        for s in sites {
-            text.push_str(&format!("  \"{s}\",\n"));
+        let mut text = format!("on = {}\n", self.is_on());
+        // An empty list of the newer choices is left out, so an older
+        // Berilo still reads the file.
+        for (name, list, always) in [
+            ("off_sites", &self.sites.original, true),
+            ("dim_sites", &self.sites.dimmed, false),
+            ("dark_sites", &self.sites.dark, false),
+        ] {
+            if list.is_empty() && !always {
+                continue;
+            }
+            let mut sites: Vec<&String> = list
+                .iter()
+                .filter(|s| !s.contains(['"', '\\', '\n']))
+                .collect();
+            sites.sort();
+            text.push_str(&format!("{name} = [\n"));
+            for s in sites {
+                text.push_str(&format!("  \"{s}\",\n"));
+            }
+            text.push_str("]\n");
         }
-        text.push_str("]\n");
         let io = |p: &Path, source| DarkError::Io {
             path: p.to_path_buf(),
             source,
@@ -337,10 +428,10 @@ mod tests {
             },
         );
         assert!(log.contains(&(V, CdpCall::EmulatedColorScheme { dark: true })));
-        let off = d.set_global(false);
+        let off = d.set_mode(Mode::Off);
         assert!(off.contains(&(V, CdpCall::EmulatedColorScheme { dark: false })));
         feed(&mut d, &mut log, EngineEvent::Closed { view: V });
-        assert!(d.set_global(true).is_empty());
+        assert!(d.set_mode(Mode::Auto).is_empty());
     }
 
     #[test]
@@ -353,7 +444,93 @@ mod tests {
         let d = Dark::new(false, ["https://a.com".to_owned()].into());
         assert!(d.save(&path).is_ok());
         let back = Dark::load(&path);
-        assert!(matches!(back, Ok(ref b) if !b.is_on() && b.site_off("https://a.com")));
+        assert!(
+            matches!(back, Ok(ref b) if !b.is_on() && b.shown("https://a.com") == SiteDark::Original)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    const SITE: &str = "https://example.com";
+
+    fn auto_forced(calls: &[(ViewId, CdpCall)]) -> bool {
+        calls.iter().any(|(_, c)| {
+            matches!(
+                c,
+                CdpCall::AutoDarkMode {
+                    enabled: Some(true)
+                }
+            )
+        })
+    }
+
+    #[test]
+    fn a_dimmed_site_is_the_original_page_under_the_dim() {
+        let mut d = Dark::new(true, HashSet::new());
+        let mut log = Vec::new();
+        feed(&mut d, &mut log, url("https://example.com/"));
+        d.set_page_theme(V, Some(false));
+        assert!(!d.dimmed(V));
+        log = d.set_site(SITE, Some(SiteDark::Dimmed));
+        assert!(log.contains(&(V, CdpCall::EmulatedColorScheme { dark: false })));
+        assert!(!auto_forced(&log));
+        assert!(d.dimmed(V));
+        // The choice wins over every setting.
+        for mode in [Mode::Always, Mode::Off, Mode::Dimmed] {
+            assert!(!auto_forced(&d.set_mode(mode)));
+            assert!(d.dimmed(V), "{mode:?}");
+        }
+        d.set_site(SITE, Some(SiteDark::Original));
+        assert!(!d.dimmed(V));
+    }
+
+    #[test]
+    fn the_dimmed_setting_dims_only_a_page_measured_light() {
+        let mut d = Dark::new(true, HashSet::new());
+        let mut log = Vec::new();
+        d.set_mode(Mode::Dimmed);
+        feed(&mut d, &mut log, url("https://example.com/"));
+        assert!(log.contains(&(V, CdpCall::EmulatedColorScheme { dark: true })));
+        assert_eq!(d.shown(SITE), SiteDark::Dimmed);
+        assert!(!d.dimmed(V), "unmeasured");
+        assert!(!auto_forced(&d.set_page_theme(V, Some(false))));
+        assert!(d.dimmed(V));
+        d.set_page_theme(V, Some(true));
+        assert!(!d.dimmed(V), "its own dark theme");
+        d.set_page_theme(V, Some(false));
+        feed(&mut d, &mut log, url("https://other.org/"));
+        assert!(!d.dimmed(V), "another site is unmeasured");
+    }
+
+    #[test]
+    fn a_dark_choice_wins_over_the_dimmed_and_off_settings() {
+        let mut d = Dark::new(true, HashSet::new());
+        let mut log = Vec::new();
+        feed(&mut d, &mut log, url("https://example.com/"));
+        d.set_page_theme(V, Some(false));
+        d.set_site(SITE, Some(SiteDark::Dark));
+        for mode in [Mode::Dimmed, Mode::Off] {
+            d.set_mode(mode);
+            assert_eq!(d.shown(SITE), SiteDark::Dark);
+            assert!(!d.dimmed(V), "{mode:?}");
+        }
+        assert!(auto_forced(&d.set_site(SITE, Some(SiteDark::Dark))));
+    }
+
+    #[test]
+    fn the_newer_lists_are_written_only_when_used() {
+        let dir = std::env::temp_dir().join(format!("berilo-dim-{}", std::process::id()));
+        assert!(fs::create_dir_all(&dir).is_ok());
+        let path = dir.join("oscuro.toml");
+        assert!(Dark::new(true, HashSet::new()).save(&path).is_ok());
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        assert_eq!(text, "on = true\noff_sites = [\n]\n");
+        let sites = Sites {
+            dimmed: ["https://a.com".to_owned()].into(),
+            dark: ["https://b.com".to_owned()].into(),
+            ..Sites::default()
+        };
+        assert!(Dark::with_sites(true, sites.clone()).save(&path).is_ok());
+        assert!(matches!(Dark::load(&path), Ok(ref d) if *d.sites() == sites));
         let _ = fs::remove_dir_all(&dir);
     }
 }

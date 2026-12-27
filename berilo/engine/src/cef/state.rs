@@ -10,7 +10,7 @@ use std::{
 
 use celestina_wayland::egl::{DmabufPicture, GlHandle};
 
-use super::requests::Held;
+use super::{drag::Drag, requests::Held};
 use crate::seam::{EngineEvent, RequestId, ViewId, ViewSize};
 
 /// A picture of a view's page or popup.
@@ -59,6 +59,13 @@ pub struct Shared {
     /// Hosts a person passed the phishing warning for, per browser.
     pub fetches: super::fetch::Fetches,
     pub flood: crate::bridge::Flood,
+    /// The browser the person holds the left button on: only its page may
+    /// start a drag.
+    pub pressed: Option<i32>,
+    pub drag: Option<Drag>,
+    /// Browsers files were dropped on, until Berilo next navigates them:
+    /// none of them may open a `file:` address.
+    pub dropped: std::collections::HashSet<i32>,
     /// DevTools browsers CEF created, for the engine to adopt.
     pub adopt: Vec<(crate::seam::ViewId, cef::Browser)>,
     /// Bridge messages dropped as malformed or unknown.

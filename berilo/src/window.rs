@@ -69,11 +69,13 @@ pub fn page_key() -> Key {
 }
 
 mod data;
+mod glance;
 mod page_menu;
 mod page_read;
 mod panes;
 mod profiles;
 mod settings_flow;
+mod web;
 mod windows;
 
 /// What reaches the window from other threads.
@@ -242,7 +244,7 @@ pub fn window_options(exit_after: Option<std::time::Duration>, metrics: bool) ->
         metrics,
         icon_themes: celestina_paint::IconThemes::System,
         start_hidden: false,
-        drop_mime: None,
+        drop_mime: Some(celestina_app::DROP_URI_LIST),
     }
 }
 
@@ -633,15 +635,14 @@ impl<E: Host> Browser<E> {
                         next.extend(self.ui.submit_address(&text, alt));
                     }
                     Effect::Navigate(url) => {
+                        self.close_glance(cx);
                         let url = shorteners::cleaned(&url, self.settings.clean_links);
                         match self.active_view() {
                             Some(view) => self.engine.navigate(view, &url),
                             None => next.extend(self.ui.open_url_tab(&mut self.profile, &url)),
                         }
                     }
-                    Effect::OpenGlance(url) => {
-                        let _ = self.tabs.open_glance(&mut self.engine, &url);
-                    }
+                    Effect::OpenGlance(url) => self.open_glance(&url, cx),
                     Effect::Sheet(id, choice) => {
                         let tasks = self.answer_sheet(id, choice, cx);
                         next.extend(self.run_tasks(tasks));
@@ -653,10 +654,10 @@ impl<E: Host> Browser<E> {
                             .unwrap_or_default();
                         next.extend(self.run_tasks(tasks));
                     }
-                    Effect::DarkOff(off) => {
+                    Effect::Dark(choice) => {
                         let tasks = self
                             .active_view()
-                            .map(|v| self.guard.set_dark_off(v, off))
+                            .map(|v| self.guard.set_dark(v, choice))
                             .unwrap_or_default();
                         next.extend(self.run_tasks(tasks));
                     }
@@ -721,6 +722,7 @@ impl<E: Host> Browser<E> {
             self.refill_robbed(cx);
         }
         self.sync_vault_panel();
+        self.reconcile_glance(cx);
         if self.ui.settings_page().is_some() {
             self.ui.set_permission_sites(&self.guard.site_rows());
             self.show_blocker();
@@ -1010,6 +1012,7 @@ impl<E: Host> Browser<E> {
     fn pump_window(&mut self, events: Vec<EngineEvent>, now: Instant, cx: &mut AppCx<'_>) {
         let visible = self.tabs.visible_views();
         self.guard.set_visible(&self.profile_visible_views());
+        self.guard.set_glances(self.glance_views());
         let mut redraw = false;
         let mut tasks = self.guard.expire(now);
         for event in &events {
@@ -1021,7 +1024,13 @@ impl<E: Host> Browser<E> {
             downloads_moved |= matches!(event, EngineEvent::Download { .. });
             redraw |= matches!(
                 event,
-                EngineEvent::Request { .. } | EngineEvent::Download { .. }
+                EngineEvent::Request { .. }
+                    | EngineEvent::Download { .. }
+                    // The measure may dim the page, or stop dimming it.
+                    | EngineEvent::Bridge {
+                        message: berilo_engine::bridge::BridgeMessage::Theme { .. },
+                        ..
+                    }
             );
         }
         for event in events {
@@ -1041,7 +1050,9 @@ impl<E: Host> Browser<E> {
                     };
                     redraw |= visible.contains(&view);
                 }
-                EngineEvent::Cursor { view, cursor } if Some(view) == self.hovered => {
+                EngineEvent::Cursor { view, cursor }
+                    if Some(view) == self.hovered && self.ui.web.drag.view().is_none() =>
+                {
                     cx.set_area_cursor(page_input::cursor_shape(cursor));
                 }
                 EngineEvent::Favicon { view, rgba, size } => {
@@ -1049,9 +1060,12 @@ impl<E: Host> Browser<E> {
                         self.keep_icon(tab, &rgba, size);
                         self.ui.favicons.arrived(tab, rgba, size);
                         redraw = true;
+                    } else if self.tabs.glance().is_some_and(|g| g.view == view) {
+                        self.ui.web.glance.set_icon(view, rgba, size);
                     }
                 }
                 EngineEvent::FaviconGone { view } => {
+                    self.ui.web.glance.forget_icon(view);
                     if let Some(tab) = self.tabs.tab_of(view) {
                         self.ui.favicons.forget(tab);
                         redraw = true;
@@ -1067,19 +1081,64 @@ impl<E: Host> Browser<E> {
                     if self.vault.panel_view() == Some(view) {
                         self.close_vault_panel();
                     }
+                    self.ui.web.hover.forget(view);
+                    self.ui.web.glance.forget(view);
+                    self.ui.web.files.forget(view);
                     redraw = true;
                 }
-                EngineEvent::Url { .. } | EngineEvent::Capturing { .. } => redraw = true,
+                EngineEvent::Fullscreen { view, on } => self.page_fullscreen(view, on, cx),
+                EngineEvent::Status { view, url } => {
+                    self.page_status(view, url.as_deref());
+                    redraw = true;
+                }
+                EngineEvent::Tooltip { view, text } => {
+                    // A view behind has nothing to show, only to take back.
+                    if text.is_none() || self.front_view() == Some(view) {
+                        let (text, now) = (text.as_deref(), Instant::now());
+                        self.ui.web.hover.tooltip(view, text, now);
+                    }
+                    redraw = true;
+                }
+                EngineEvent::DragStarted { view, image } => {
+                    self.page_drag_started(view, image, cx);
+                    redraw = true;
+                }
+                EngineEvent::DragCursor { view, op } => self.page_drag_cursor(view, op, cx),
+                EngineEvent::DragEnded { view } => redraw |= self.page_drag_ended(view, cx),
+                EngineEvent::Url { view, ref url } => {
+                    if self.ui.web.fullscreen.leaves_on_commit(view, url) {
+                        self.leave_fullscreen(cx);
+                    }
+                    redraw = true;
+                }
+                EngineEvent::Crashed { view } => {
+                    self.ui.web.loading.set(view, false);
+                    if self.ui.web.fullscreen.view() == Some(view) {
+                        self.leave_fullscreen(cx);
+                    }
+                    if self.tabs.glance().is_some_and(|g| g.view == view) {
+                        self.close_glance(cx);
+                    }
+                    redraw = true;
+                }
+                EngineEvent::Selection { view, text } => self.ui.web.glance.selected(view, text),
+                EngineEvent::Capturing { .. } => redraw = true,
                 EngineEvent::Loading {
                     view,
+                    loading,
                     can_back,
                     can_forward,
-                    ..
                 } => {
+                    self.ui.web.loading.set(view, loading);
                     self.history.insert(view, (can_back, can_forward));
                     redraw = true;
                 }
+                EngineEvent::Progress { view, value } => {
+                    redraw |= self.ui.web.loading.progress(view, value);
+                }
                 EngineEvent::Closed { view } => {
+                    self.ui.web.loading.set(view, false);
+                    self.ui.web.glance.forget(view);
                     self.history.remove(&view);
                     if self.vault.panel_view() == Some(view) {
                         self.close_vault_panel();
@@ -1127,6 +1186,7 @@ impl<E: Host> Browser<E> {
                 cx.copy_typed(offers);
             }
         }
+        self.reconcile_fullscreen(cx);
         if redraw {
             self.redraw_here(cx);
         }
@@ -1188,9 +1248,11 @@ impl<E: Host> Browser<E> {
                     self.save_file(guard::PROTOCOLS_FILE, move |path| protocols.save(path));
                 }
                 Task::SaveCerts(certs) => self.write_file(move || certs.save()),
-                Task::SaveDark { on, off } => {
+                Task::SaveDark { on, sites } => {
                     self.save_file(guard::DARK_FILE, move |path| {
-                        Dark::new(on, off).save(path).map_err(std::io::Error::other)
+                        Dark::with_sites(on, sites)
+                            .save(path)
+                            .map_err(std::io::Error::other)
                     });
                 }
                 Task::SaveShield(sites) => {
@@ -1252,7 +1314,7 @@ impl<E: Host> Browser<E> {
     }
 
     fn zoom_page(&mut self, step: Step) {
-        if let Some(view) = self.active_view() {
+        if let Some(view) = self.front_view() {
             let tasks = self.guard.zoom(view, step);
             let _no_effects = self.run_tasks(tasks);
         }
@@ -1267,14 +1329,14 @@ impl<E: Host> Browser<E> {
         {
             return;
         }
-        let Some(view) = self.active_view() else {
+        // A glance in front is what gets printed.
+        let Some(view) = self.front_view() else {
             return;
         };
-        let title = self
-            .active
-            .and_then(|id| self.profile.tab(id))
-            .map(|t| t.title.clone())
-            .unwrap_or_default();
+        let tab = self.active.and_then(|id| self.profile.tab(id));
+        let glance = self.tabs.glance().map(|g| &g.title);
+        let title = glance.or(tab.map(|t| &t.title));
+        let title = title.cloned().unwrap_or_default();
         let call = self.engine.cdp(view, CdpCall::PrintToPdf);
         self.print = Some((call, Instant::now(), title));
     }
@@ -2051,8 +2113,10 @@ impl<E: Host> Browser<E> {
         let tasks = self.guard.expire(now);
         let _no_effects = self.run_tasks(tasks);
         let view = self.active_view();
+        // A glance asks with the same sheets as a tab.
+        let front = self.front_view();
         let before = self.ui.sheet().map(|s| s.id);
-        let sheet = view.and_then(|v| self.guard.sheet(v, now));
+        let sheet = front.and_then(|v| self.guard.sheet(v, now));
         let mut changed = self.ui.set_sheet(sheet);
         let after = self.ui.sheet().map(|s| s.id);
         if after != before && after.is_some() {
@@ -2068,7 +2132,7 @@ impl<E: Host> Browser<E> {
             .filter(|id| {
                 self.tabs
                     .view_of(*id)
-                    .is_some_and(|v| Some(v) != view && self.guard.waiting(v))
+                    .is_some_and(|v| Some(v) != front && self.guard.waiting(v))
             })
             .collect();
         changed |= self.ui.set_waiting(waiting);
@@ -2158,7 +2222,18 @@ impl<E: Host> Browser<E> {
             let image = &adopted.image;
             area = area.child(ui::window::popup_picture(image.id, image.size, *rect));
         }
-        area
+        match self.drawn(cx.window) {
+            Some(drawn) => area
+                .children(crate::web::veil::veil(
+                    active.is_some_and(|v| drawn.guard.dimmed(v)),
+                    drawn.ui.web.fullscreen.view().is_some(),
+                    cx.theme,
+                ))
+                .children(drawn.ui.web.load_line(active, cx))
+                .children(drawn.ui.web.hover.views(active, cx.theme))
+                .children(drawn.ui.web.drag.view_over(active)),
+            None => area,
+        }
     }
 }
 
@@ -2294,11 +2369,150 @@ impl<E: Host + 'static> App for Browser<E> {
         }
     }
 
+    fn window_fullscreen(&mut self, window: Option<WindowId>, on: bool) {
+        self.window_filled(window, on);
+    }
+
+    // Which window, and whether something covers its page, is only known to
+    // the event's handler (`page_files`), which refuses there.
+    fn accepts_drop(&self, key: Key) -> bool {
+        key == page_key()
+    }
+
+    fn drop_follows(&self, key: Key) -> bool {
+        key == page_key()
+    }
+
+    fn drop_in_windows(&self) -> bool {
+        true
+    }
+
     fn secret(&mut self, key: Key) -> Option<&mut celestina_app::SecretInput> {
         self.ui.secret_mut(key)
     }
 
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
+        self.message_here(msg, cx);
+        self.reconcile_windows(cx);
+    }
+
+    fn close_requested(&mut self, cx: &mut AppCx<'_>) {
+        // With a second window open the main one hides; a later launch
+        // shows it again.
+        if !self.parked.is_empty() && self.drop_window(None) {
+            self.main_hidden = true;
+            cx.hide_window();
+            return;
+        }
+        self.shut_down(cx);
+    }
+
+    fn shortcuts(&self) -> Option<&[celestina_app::Shortcut]> {
+        Some(&self.keys)
+    }
+
+    fn grab_key(&mut self, keysym: u32, held: Modifiers, cx: &mut AppCx<'_>) -> bool {
+        if !self.enter(cx.window()) {
+            return false;
+        }
+        // Escape leaves full screen before the page sees it (5.3).
+        const XKB_KEY_ESCAPE: u32 = 0xff1b;
+        if keysym == XKB_KEY_ESCAPE && (self.leave_fullscreen(cx) || self.glance_escape(cx)) {
+            return true;
+        }
+        // Caps Lock is no modifier of a shortcut.
+        let held = [held.ctrl, held.shift, held.alt, held.logo];
+        if held == [false; 4] && self.glance_header(keysym, cx) {
+            return true;
+        }
+        let Some(effects) = self.ui.record_key(keysym, held) else {
+            return false;
+        };
+        self.apply(effects, cx);
+        true
+    }
+
+    fn window_activated(&mut self, window: Option<WindowId>, active: bool, _: &mut AppCx<'_>) {
+        // A recording does not outlive its window's focus.
+        if !active && self.enter(window) {
+            self.ui.stop_recording();
+        }
+    }
+
+    fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
+        if let Some(action) = Shortcut::from_id(id) {
+            // Closing closes what is in front.
+            if action == Shortcut::CloseTab && self.tabs.glance().is_some() {
+                return self.close_glance(cx);
+            }
+            let effects = self.ui.shortcut(action, &mut self.profile);
+            self.apply(effects, cx);
+        }
+    }
+
+    fn tick(&mut self, cx: &mut TickCx<'_>) {
+        if !self.enter(cx.window()) {
+            return;
+        }
+        self.tick_here(cx);
+    }
+
+    fn images(&mut self, cx: &mut ImageCx<'_>) {
+        let mut upload = |ui: &mut Ui, profile: &berilo_core::Profile| {
+            let live = |tab| profile.tab(tab).is_some();
+            let mut gone = ui.favicons.upload(live, |rgba, size| cx.upload(rgba, size));
+            gone.extend(
+                ui.favicons
+                    .upload_hosts(profile, |rgba, size| cx.upload(rgba, size)),
+            );
+            gone.extend(ui.web.drag.upload(|rgba, size| cx.upload(rgba, size)));
+            for image in gone {
+                cx.release(image);
+            }
+        };
+        upload(&mut self.ui, &self.profile);
+        for pane in &mut self.parked {
+            let profile = if pane.profile == self.profile.id {
+                Some(&self.profile)
+            } else {
+                self.shelved
+                    .iter()
+                    .find(|s| s.profile.id == pane.profile)
+                    .map(|s| &s.profile)
+            };
+            if let Some(profile) = profile {
+                upload(&mut pane.ui, profile);
+            }
+        }
+    }
+
+    fn video(&mut self, cx: &mut VideoCx<'_>) {
+        if !self.enter(cx.window()) {
+            return;
+        }
+        if let Some(id) = cx.window() {
+            let waker = cx.waker();
+            self.wakers
+                .entry(id)
+                .or_insert_with(|| Box::new(move || waker.wake()));
+        }
+        self.video_here(cx);
+    }
+
+    fn pasted_typed(&mut self, mime: &str, bytes: Vec<u8>, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
+        self.pasted_here(mime, bytes, cx);
+    }
+
+    fn area_input(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
+        self.area_input_here(key, ev, cx);
+    }
+}
+
+impl<E: Host + 'static> Browser<E> {
+    fn message_here(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         match msg {
             Message::Schedule(delay) => {
                 self.engine.schedule(Instant::now(), delay);
@@ -2511,108 +2725,6 @@ impl<E: Host + 'static> App for Browser<E> {
         self.flush_notice(cx);
     }
 
-    fn close_requested(&mut self, cx: &mut AppCx<'_>) {
-        // With a second window open the main one hides; a later launch
-        // shows it again.
-        if !self.parked.is_empty() && self.drop_window(None) {
-            self.main_hidden = true;
-            cx.hide_window();
-            return;
-        }
-        self.shut_down(cx);
-    }
-
-    fn shortcuts(&self) -> Option<&[celestina_app::Shortcut]> {
-        Some(&self.keys)
-    }
-
-    fn grab_key(&mut self, keysym: u32, held: Modifiers, cx: &mut AppCx<'_>) -> bool {
-        if !self.enter(cx.window()) {
-            return false;
-        }
-        let held = [held.ctrl, held.shift, held.alt, held.logo];
-        let Some(effects) = self.ui.record_key(keysym, held) else {
-            return false;
-        };
-        self.apply(effects, cx);
-        true
-    }
-
-    fn window_activated(&mut self, window: Option<WindowId>, active: bool, _: &mut AppCx<'_>) {
-        // A recording does not outlive its window's focus.
-        if !active && self.enter(window) {
-            self.ui.stop_recording();
-        }
-    }
-
-    fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
-        self.enter(cx.window());
-        if let Some(action) = Shortcut::from_id(id) {
-            let effects = self.ui.shortcut(action, &mut self.profile);
-            self.apply(effects, cx);
-        }
-    }
-
-    fn tick(&mut self, cx: &mut TickCx<'_>) {
-        if !self.enter(cx.window()) {
-            return;
-        }
-        self.tick_here(cx);
-    }
-
-    fn images(&mut self, cx: &mut ImageCx<'_>) {
-        let mut upload = |ui: &mut Ui, profile: &berilo_core::Profile| {
-            let live = |tab| profile.tab(tab).is_some();
-            let mut gone = ui.favicons.upload(live, |rgba, size| cx.upload(rgba, size));
-            gone.extend(
-                ui.favicons
-                    .upload_hosts(profile, |rgba, size| cx.upload(rgba, size)),
-            );
-            for image in gone {
-                cx.release(image);
-            }
-        };
-        upload(&mut self.ui, &self.profile);
-        for pane in &mut self.parked {
-            let profile = if pane.profile == self.profile.id {
-                Some(&self.profile)
-            } else {
-                self.shelved
-                    .iter()
-                    .find(|s| s.profile.id == pane.profile)
-                    .map(|s| &s.profile)
-            };
-            if let Some(profile) = profile {
-                upload(&mut pane.ui, profile);
-            }
-        }
-    }
-
-    fn video(&mut self, cx: &mut VideoCx<'_>) {
-        if !self.enter(cx.window()) {
-            return;
-        }
-        if let Some(id) = cx.window() {
-            let waker = cx.waker();
-            self.wakers
-                .entry(id)
-                .or_insert_with(|| Box::new(move || waker.wake()));
-        }
-        self.video_here(cx);
-    }
-
-    fn pasted_typed(&mut self, mime: &str, bytes: Vec<u8>, cx: &mut AppCx<'_>) {
-        self.enter(cx.window());
-        self.pasted_here(mime, bytes, cx);
-    }
-
-    fn area_input(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
-        self.enter(cx.window());
-        self.area_input_here(key, ev, cx);
-    }
-}
-
-impl<E: Host + 'static> Browser<E> {
     fn window_event_here(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         self.flush_dialog(cx);
         self.flush_sheet(cx);
@@ -2622,6 +2734,9 @@ impl<E: Host + 'static> Browser<E> {
             self.settings_fills.retain(|(f, _)| f != field);
         }
         self.flush_settings(cx);
+        if self.page_files(&ev, cx) || self.glance_event(&ev, cx) {
+            return;
+        }
         let effects = self.ui.event(&ev, &mut self.profile);
         self.apply(effects, cx);
     }
@@ -2678,6 +2793,8 @@ impl<E: Host + 'static> Browser<E> {
         }
         if let Some(rect) = cx.rect_of(page_key()) {
             self.ui.page_width = rect.w;
+            self.ui.web.hover.set_area((rect.w, rect.h));
+            self.ui.web.files.set_origin((rect.x, rect.y));
             let starved = rect.w < 2.0 || rect.h < 2.0;
             if starved && !self.page_starved {
                 tracing::warn!(
@@ -2688,6 +2805,21 @@ impl<E: Host + 'static> Browser<E> {
             }
             self.page_starved = starved;
             self.tabs.resize(
+                &mut self.engine,
+                ViewSize {
+                    width: rect.w.max(1.0).round() as u32,
+                    height: rect.h.max(1.0).round() as u32,
+                    scale: cx.scale(),
+                },
+            );
+        }
+        if let Some(rect) = cx.rect_of(crate::web::glance::k_area()) {
+            // The home page has no page area to place the capsule by.
+            if cx.rect_of(page_key()).is_none() {
+                let area = crate::web::glance::page_around((rect.w, rect.h));
+                self.ui.web.hover.set_area(area);
+            }
+            self.tabs.resize_glance(
                 &mut self.engine,
                 ViewSize {
                     width: rect.w.max(1.0).round() as u32,
@@ -2740,17 +2872,25 @@ impl<E: Host + 'static> Browser<E> {
     }
 
     fn area_input_here(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
-        if key != page_key() {
-            return;
-        }
-        if let AreaInput::Pointer { x, .. } = &ev {
-            if self.ui.page_pointer(*x) {
-                cx.redraw();
+        let view = if key == page_key() {
+            if let AreaInput::Pointer { x, .. } = &ev {
+                if self.ui.page_pointer(*x) {
+                    cx.redraw();
+                }
             }
-        }
-        let Some(view) = self.active_view() else {
-            return;
+            self.hover_input(&ev, cx);
+            // No typing reaches the page under a glance, wherever focus is.
+            match ev {
+                AreaInput::Key { .. } | AreaInput::Text { .. } => self.front_view(),
+                _ => self.active_view(),
+            }
+        } else if key == crate::web::glance::k_area() {
+            self.hover_input(&crate::web::glance::in_page(&ev), cx);
+            self.tabs.glance().map(|g| g.view)
+        } else {
+            None
         };
+        let Some(view) = view else { return };
         match &ev {
             AreaInput::Pointer {
                 phase: celestina_app::PointerPhase::Leave,
@@ -2765,6 +2905,9 @@ impl<E: Host + 'static> Browser<E> {
         }
         // A sheet that takes the page's place takes its input too.
         if self.ui.sheet().is_some_and(|s| s.blocks_page()) {
+            return;
+        }
+        if self.glance_gesture(view, &ev, cx) {
             return;
         }
         if let AreaInput::Key {

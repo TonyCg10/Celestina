@@ -90,6 +90,7 @@ struct Runtime {
     windows: Vec<WindowSpec>,
     destroyed: Vec<SurfaceId>,
     redrawn: Vec<SurfaceId>,
+    fullscreens: Vec<(SurfaceId, bool)>,
     titles: Vec<(SurfaceId, String)>,
     raised: Vec<SurfaceId>,
     parents: Vec<(SurfaceId, String)>,
@@ -122,6 +123,9 @@ impl Surfaces for Runtime {
     }
     fn set_surface_title(&mut self, id: SurfaceId, title: &str) {
         self.titles.push((id, title.to_owned()));
+    }
+    fn set_surface_fullscreen(&mut self, id: SurfaceId, on: bool) {
+        self.fullscreens.push((id, on));
     }
     fn raise_surface(&mut self, id: SurfaceId) {
         self.raised.push(id);
@@ -813,7 +817,9 @@ fn raise_and_retitle_reach_the_surface() {
     let mut cx = AppCx::new(&mut fx, &mut host.asks, &mut host.layer.tree, None);
     cx.raise_window(id);
     cx.set_window_title(id, "Documento");
+    cx.set_window_fullscreen(id, true);
     host.apply_surfaces(&mut rt, Instant::now());
+    assert_eq!(rt.fullscreens, vec![(surface, true)]);
     assert_eq!(rt.raised, vec![surface]);
     assert_eq!(rt.titles, vec![(surface, "Documento".to_owned())]);
 }
@@ -866,4 +872,28 @@ fn a_changed_table_and_a_grabbed_key_reach_every_window() {
         2,
         "a grabbed key fires nothing"
     );
+}
+
+#[test]
+fn a_second_windows_focus_moves_only_from_what_its_handler_named() {
+    let (mut host, _log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let mut fx = Runtime::default();
+    let ask = |host: &mut Host<Desk>, from: Vec<Key>| {
+        let mut fx = Runtime::default();
+        AppCx::new(&mut fx, &mut host.asks, &mut host.layer.tree, None).refocus_window(
+            id,
+            from,
+            button(),
+        );
+        host.apply_surfaces(&mut fx, Instant::now());
+    };
+    ask(&mut host, Vec::new());
+    let tree = host.window_tree(surface).expect("the window has a tree");
+    assert_eq!(focused(tree), Some(button()), "nothing had it");
+    assert_eq!(focused(&host.layer.tree), None, "the main window's stays");
+    feed(&mut host, surface, &mut fx, key(XKB_KEY_TAB));
+    let before = host.window_tree(surface).and_then(focused);
+    ask(&mut host, vec![Key::named("elsewhere")]);
+    assert_eq!(host.window_tree(surface).and_then(focused), before);
 }

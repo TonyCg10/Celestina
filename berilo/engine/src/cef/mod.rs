@@ -6,6 +6,7 @@ mod bridge_cef;
 pub mod cdp;
 pub mod client;
 pub mod downloads;
+mod drag;
 pub mod fetch;
 pub mod filters;
 pub mod keys;
@@ -35,7 +36,7 @@ use celestina_wayland::egl::GlHandle;
 
 use crate::policy::Policy;
 use crate::seam::{
-    Answer, Button, CdpCall, DataSession, EditCommand, Engine, EngineError, EngineEvent,
+    Answer, Button, CdpCall, DataSession, DragStep, EditCommand, Engine, EngineError, EngineEvent,
     InputEvent, Mods, RequestId, ViewId, ViewSize,
 };
 
@@ -935,7 +936,65 @@ impl CefEngine {
     fn pointer_flags(&self, mods: Mods) -> u32 {
         keys::modifier_flags(mods) | self.held
     }
+
+    /// The left button is no longer the page's: released, or a drag took it.
+    fn let_go(&mut self) {
+        self.held &= !keys::flags::LEFT_MOUSE;
+        state::with(|s| s.pressed = None);
+    }
+
+    /// Berilo sent `view` somewhere: a drop made before is behind it. Input
+    /// does not end it: a page that stalls in `drop` gets the file request
+    /// sent after the person's next press.
+    fn past_drop(&self, view: ViewId) {
+        if let Some(browser) = self.views.get(&view).map(|v| v.browser_id) {
+            state::with(|s| s.dropped.remove(&browser));
+        }
+    }
+
+    /// Gives the drag `view`'s page has under way what is meant for it; whether
+    /// `event` was taken, and so the page does not get it.
+    fn drag_takes(&mut self, view: ViewId, event: &InputEvent) -> bool {
+        if !drag::of_page(view) {
+            return false;
+        }
+        let step = match *event {
+            InputEvent::PointerMove { x, y, mods } => DragStep::Move { x, y, mods },
+            InputEvent::PointerButton {
+                x,
+                y,
+                button: Button::Left,
+                pressed: false,
+                mods,
+                ..
+            } => DragStep::Drop { x, y, mods },
+            // Its release never came: the drag is over, the press is new.
+            InputEvent::PointerButton {
+                button: Button::Left,
+                pressed: true,
+                ..
+            } => {
+                self.drag(view, DragStep::Cancel);
+                return false;
+            }
+            InputEvent::PointerButton { .. } => return true,
+            InputEvent::Key {
+                keysym: XKB_ESCAPE,
+                pressed: true,
+                ..
+            } => DragStep::Cancel,
+            InputEvent::PointerLeave { .. } => {
+                self.drag(view, DragStep::Cancel);
+                return false;
+            }
+            _ => return false,
+        };
+        self.drag(view, step);
+        true
+    }
 }
+
+const XKB_ESCAPE: u32 = 0xff1b;
 
 impl Engine for CefEngine {
     fn data_session(&mut self, profile_dir: &Path) -> Result<DataSession, EngineError> {
@@ -1029,6 +1088,7 @@ impl Engine for CefEngine {
     }
 
     fn close(&mut self, view: ViewId) {
+        self.drag(view, DragStep::Cancel);
         if let Some(tools) = self.devtools.remove(&view) {
             self.close(tools);
         }
@@ -1043,6 +1103,7 @@ impl Engine for CefEngine {
     }
 
     fn navigate(&mut self, view: ViewId, url: &str) {
+        self.past_drop(view);
         if let Some(waiting) = self.sandbox.pending.get_mut(&view) {
             url.clone_into(&mut waiting.url);
             return;
@@ -1053,18 +1114,21 @@ impl Engine for CefEngine {
     }
 
     fn back(&mut self, view: ViewId) {
+        self.past_drop(view);
         if let Some(live) = self.views.get(&view) {
             live.browser.go_back();
         }
     }
 
     fn forward(&mut self, view: ViewId) {
+        self.past_drop(view);
         if let Some(live) = self.views.get(&view) {
             live.browser.go_forward();
         }
     }
 
     fn reload(&mut self, view: ViewId) {
+        self.past_drop(view);
         if let Some(live) = self.views.get(&view) {
             live.browser.reload();
         }
@@ -1101,6 +1165,9 @@ impl Engine for CefEngine {
     }
 
     fn set_hidden(&mut self, view: ViewId, hidden: bool) {
+        if hidden {
+            self.drag(view, DragStep::Cancel);
+        }
         if let Some(host) = self.host(view) {
             host.was_hidden(c_int::from(hidden));
             host.set_windowless_frame_rate(if hidden {
@@ -1114,13 +1181,48 @@ impl Engine for CefEngine {
         }
     }
 
+    fn exit_fullscreen(&mut self, view: ViewId) {
+        if let Some(host) = self.host(view) {
+            host.exit_fullscreen(1);
+        }
+    }
+
+    fn drag(&mut self, view: ViewId, step: DragStep) {
+        let page = drag::of_page(view);
+        let browser = self.views.get(&view).map(|v| &v.browser);
+        match step {
+            DragStep::Move { x, y, mods } if page => drag::over(view, x, y, mods),
+            DragStep::Drop { x, y, mods } if page => drag::release(view, x, y, mods),
+            DragStep::Move { .. } | DragStep::Drop { .. } => {}
+            DragStep::FilesOver { x, y } => {
+                if let Some(browser) = browser {
+                    drag::files_over(browser, x, y);
+                }
+            }
+            DragStep::Files { paths, x, y } => {
+                if let Some(browser) = browser {
+                    drag::files_drop(browser, &paths, x, y);
+                }
+            }
+            DragStep::Cancel => drag::cancel(view),
+        }
+        // However it ended, the button that carried it is no longer the page's.
+        if page && !drag::active(view) {
+            self.let_go();
+        }
+    }
+
     fn send(&mut self, view: ViewId, event: InputEvent) {
+        if self.drag_takes(view, &event) {
+            return;
+        }
         let Some(host) = self.host(view) else { return };
         match event {
             InputEvent::PointerMove { x, y, mods } => {
                 host.send_mouse_move_event(Some(&Self::mouse(x, y, self.pointer_flags(mods))), 0);
             }
             InputEvent::PointerLeave { mods } => {
+                state::with(|s| s.pressed = None);
                 host.send_mouse_move_event(
                     Some(&Self::mouse(0.0, 0.0, self.pointer_flags(mods))),
                     1,
@@ -1156,6 +1258,10 @@ impl Engine for CefEngine {
                     self.held |= flag;
                 } else {
                     self.held &= !flag;
+                }
+                if button == Button::Left {
+                    let on = self.views.get(&view).filter(|_| pressed);
+                    state::with(|s| s.pressed = on.map(|v| v.browser_id));
                 }
                 host.send_mouse_click_event(
                     Some(&Self::mouse(x, y, self.pointer_flags(mods))),
@@ -1318,6 +1424,7 @@ impl Drop for CefEngine {
         // With every page closed, nothing writes a cookie back.
         self.clear_for_exit();
         state::with(|s| {
+            s.drag = None;
             for (_, mut view) in s.views.drain() {
                 if let Some(mut p) = view.page.gpu.take() {
                     p.destroy();

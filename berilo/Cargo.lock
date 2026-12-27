@@ -305,6 +305,7 @@ version = "0.1.0"
 dependencies = [
  "berilo-blocker",
  "berilo-bridge",
+ "berilo-copy",
  "berilo-core",
  "berilo-dark",
  "berilo-data",
@@ -324,6 +325,7 @@ dependencies = [
  "berilo-share",
  "berilo-tabs",
  "berilo-vault-io",
+ "berilo-web",
  "celestina-app",
  "celestina-app-kit",
  "celestina-app-pieces",
@@ -366,6 +368,17 @@ dependencies = [
  "berilo-engine",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "berilo-copy"
+version = "0.1.0"
+dependencies = [
+ "berilo-blocker",
+ "berilo-guard",
+ "berilo-settings",
+ "berilo-settings-ui",
+ "berilo-vault-io",
 ]
 
 [[package]]
@@ -594,6 +607,22 @@ dependencies = [
  "url",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "berilo-web"
+version = "0.1.0"
+dependencies = [
+ "berilo-copy",
+ "berilo-core",
+ "berilo-engine",
+ "celestina-app",
+ "celestina-app-kit",
+ "celestina-core",
+ "celestina-paint",
+ "celestina-ui",
+ "taffy",
+ "url",
 ]
 
 [[package]]

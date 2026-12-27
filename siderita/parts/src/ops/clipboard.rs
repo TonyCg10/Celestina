@@ -85,16 +85,7 @@ pub fn offers(paths: &[PathBuf], cut: bool) -> Vec<(String, Vec<u8>)> {
     ]
 }
 
-/// The local paths a URI list names: blank lines, `#` comments and URIs
-/// that are not local files are skipped.
-pub fn from_uri_list(bytes: &[u8]) -> Vec<PathBuf> {
-    String::from_utf8_lossy(bytes)
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter_map(|line| file_uri::to_path(line).ok())
-        .collect()
-}
+pub use file_uri::from_uri_list;
 
 /// The files `bytes` of `mime` name and whether they were cut; `None` when
 /// they name none. A plain URI list is a copy.

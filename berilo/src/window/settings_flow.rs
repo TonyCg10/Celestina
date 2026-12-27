@@ -419,7 +419,7 @@ impl<E: Host> Browser<E> {
                 i,
             ) => return self.data_extra(action, i),
             Event::ListRemove(ActionId::DarkSites, site) => {
-                let tasks = self.guard.set_dark_site(&site, false);
+                let tasks = self.guard.set_dark_site(&site, None);
                 self.ui.set_dark_sites(self.guard.dark_sites());
                 return self.run_tasks(tasks);
             }

@@ -72,7 +72,7 @@ fn build(build: impl FnOnce(&ViewCx<'_>) -> View) -> View {
 }
 
 fn window_of(ui: &Ui, profile: &Profile) -> View {
-    build(|cx| window::frame(ui, profile, view::col(Key::named("page")).grow(), cx))
+    build(|cx| window::frame(ui, profile, view::col(Key::named("page")).grow(), None, cx))
 }
 
 fn texts_of(v: &View) -> Vec<String> {
@@ -734,6 +734,7 @@ mod safety_tests {
 
     use super::*;
     use crate::{
+        dark::SiteDark,
         downloads::Row,
         guard::{Sheet, SheetId, SheetKind, ShieldInfo},
         prompts::{PromptId, PromptKind},
@@ -1017,7 +1018,7 @@ mod safety_tests {
         ui.set_shield(Some(ShieldInfo {
             site: "example.org".into(),
             blocking_off: false,
-            dark_off: true,
+            dark: SiteDark::Original,
         }));
         let mut values = ui.settings_values().clone();
         values.blocker = false;
@@ -1037,7 +1038,7 @@ mod safety_tests {
         let info = |site: &str| ShieldInfo {
             site: site.into(),
             blocking_off: false,
-            dark_off: true,
+            dark: SiteDark::Original,
         };
         ui.set_shield(Some(info("example.org")));
         let shield = UiEvent::Click(crate::ui::address::k_shield());
@@ -1045,18 +1046,28 @@ mod safety_tests {
         assert_eq!(anchor, crate::ui::address::k_shield());
         assert_eq!(
             labels(&items),
-            ["example.org", copy::SHIELD_BLOCKING, copy::SHIELD_DARK]
+            [
+                "example.org",
+                copy::SHIELD_BLOCKING,
+                copy::SHIELD_DARK,
+                copy::SHIELD_DIMMED,
+                copy::SHIELD_ORIGINAL
+            ]
         );
         assert_eq!(items[1].kind, MenuItemKind::Choice { current: true });
         assert_eq!(items[2].kind, MenuItemKind::Choice { current: false });
+        assert_eq!(items[4].kind, MenuItemKind::Choice { current: true });
         assert_eq!(ui.menu_picked(1, &mut p), vec![Effect::BlockingOff(true)]);
         ui.event(&shield, &mut p);
-        assert_eq!(ui.menu_picked(2, &mut p), vec![Effect::DarkOff(false)]);
+        assert_eq!(
+            ui.menu_picked(3, &mut p),
+            vec![Effect::Dark(SiteDark::Dimmed)]
+        );
         // An old engine is said here too, and picking the line does nothing.
         ui.set_engine_weeks(Some(7));
         let (_, items) = dropdown(ui.event(&shield, &mut p))?;
-        assert_eq!(labels(&items)[3..], [copy::engine_old(7)]);
-        assert!(ui.menu_picked(3, &mut p).is_empty());
+        assert_eq!(labels(&items)[5..], [copy::engine_old(7)]);
+        assert!(ui.menu_picked(5, &mut p).is_empty());
         // The page moved on under the open menu: the choice is dropped.
         ui.event(&shield, &mut p);
         ui.set_shield(Some(info("other.example")));
@@ -1939,7 +1950,7 @@ mod settings_page {
             reduced_motion: true,
         };
         ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
-            window::frame(ui, p, view::col(Key::named("page")).grow(), cx)
+            window::frame(ui, p, view::col(Key::named("page")).grow(), None, cx)
         })
     }
 
@@ -2253,7 +2264,7 @@ mod sidebar_width {
             reduced_motion: true,
         };
         ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
-            window::frame(ui, p, view::col(Key::named("page")).grow(), cx)
+            window::frame(ui, p, view::col(Key::named("page")).grow(), None, cx)
         })
     }
 
@@ -2292,23 +2303,11 @@ mod sidebar_width {
             ui.note_active(&p, Some(id));
             let bar = rect_of(&laid_at(&theme, &ui, &p), address::k_address());
             for (what, (x, y)) in [
-                ("suggestions", address::card_origin(&ui, &theme)),
-                ("sheets", sheets::anchor(&ui, &theme)),
+                ("suggestions", address::card_origin(&ui, SIZE.0, &theme)),
+                ("sheets", sheets::anchor(&ui, SIZE.0, &theme)),
             ] {
                 assert!(x >= bar.x - 0.5, "{density:?} {what}: x {x} of {bar:?}");
                 assert!(y >= bar.y + bar.h, "{density:?} {what}: y {y} of {bar:?}");
-            }
-            ui.set_mode(SidebarMode::Rail);
-            let column = rect_of(&laid_at(&theme, &ui, &p), k_sidebar());
-            for (what, (_, y)) in [
-                ("float", rail::float_origin(&ui, &theme)),
-                ("anchor", rail::anchor(&ui, &theme)),
-            ] {
-                let tile = rect_of(&laid_at(&theme, &ui, &p), k_profile());
-                assert!(
-                    column.y > 0.0 && y >= tile.y + tile.h,
-                    "{density:?} {what}: {y}"
-                );
             }
         }
     }
@@ -2720,24 +2719,123 @@ mod sidebar_width {
     fn the_rail_is_64_px_with_44_px_tiles_and_the_page_after_it() {
         let (ui, p) = railed();
         let tree = laid_out(window_of(&ui, &p), SIZE);
-        assert_eq!(rect_of(&tree, k_sidebar()).w, 64.0 - PLATE_GAP);
-        assert_eq!(rect_of(&tree, Key::named("page-plate")).x, 64.0);
-        assert_eq!(rect_of(&tree, Key::named("page-frame")).x, 64.0 + 8.0);
-        for key in [
-            k_profile(),
-            address::k_address(),
-            k_pin(TabId(1)),
-            k_tab(TabId(11)),
-            k_new_tab(),
-            k_header(),
-        ] {
+        let column = rect_of(&tree, k_sidebar());
+        assert_eq!(
+            (column.x, column.y, column.w, column.h),
+            (0.0, 0.0, 64.0, SIZE.1)
+        );
+        for key in [k_profile(), k_pin(TabId(1)), k_tab(TabId(11)), k_new_tab()] {
             assert_eq!(rect_of(&tree, key).w, 44.0, "{key:?}");
         }
+        let page = sheets::page_rect(&ui, SIZE, &Theme::dark());
         assert_eq!(
-            sheets::page_rect(&ui, SIZE, &Theme::dark()).x,
-            72.0,
-            "sheets measure from the rail's edge"
+            (page.x, page.y, page.w, page.h),
+            (64.0, 64.0, SIZE.0 - 64.0, SIZE.1 - 64.0),
+            "sheets measure from the frame"
         );
+    }
+
+    #[test]
+    fn the_column_keeps_the_tabs_and_the_bar_holds_the_rest_in_order() -> Result<(), String> {
+        let (mut ui, p) = railed();
+        ui.safety.share_active = true;
+        let view = window_of(&ui, &p);
+        let column = node(&view, k_sidebar()).ok_or("no column")?;
+        let bar = node(&view, Key::named("frame-bar")).ok_or("no bar")?;
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let rect = rect_of(&tree, Key::named("frame-bar"));
+        assert_eq!(
+            (rect.x, rect.y, rect.w, rect.h),
+            (64.0, 0.0, SIZE.0 - 64.0, 64.0)
+        );
+        for key in [k_profile(), k_pin(TabId(1)), k_tab(TabId(11)), k_new_tab()] {
+            assert!(has_key(column, key) && !has_key(bar, key), "{key:?}");
+        }
+        let order = [
+            k_header(),
+            k_back(),
+            k_forward(),
+            k_reload(),
+            k_home(),
+            address::k_address(),
+            address::k_share_stop(),
+            k_downloads(),
+            k_settings(),
+        ];
+        let mut after = rect.x;
+        for key in order {
+            assert!(has_key(bar, key) && !has_key(column, key), "{key:?}");
+            let item = rect_of(&tree, key);
+            assert!(inside(item, rect) && item.x >= after, "{key:?} {item:?}");
+            after = item.x + item.w;
+        }
+        let field = node(bar, address::k_address()).ok_or("no address")?;
+        for key in [vault::k_vault_key(), address::k_shield()] {
+            assert!(has_key(field, key), "{key:?}");
+        }
+        assert!(!has_key(field, address::k_share_stop()));
+        let frame = rect_of(&tree, Key::named("page-frame"));
+        assert_eq!((frame.x, frame.y), (64.0, 64.0));
+        let page = rect_of(&tree, Key::named("page"));
+        assert_eq!(
+            (page.x + page.w, page.y, page.y + page.h),
+            (SIZE.0, 64.0, SIZE.1),
+            "flush under the bar"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_column_on_the_right_mirrors_the_frame() {
+        let (mut ui, p) = railed();
+        ui.set_settings_values(crate::prefs::Settings {
+            sidebar_side: crate::prefs::Side::Right,
+            ..Default::default()
+        });
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        assert_eq!(rect_of(&tree, k_sidebar()).x, SIZE.0 - 64.0);
+        assert_eq!(rect_of(&tree, Key::named("frame-bar")).x, 0.0);
+        let corner = rect_of(&tree, Key::named("frame-corner"));
+        assert_eq!((corner.x, corner.y), (SIZE.0 - 80.0, 64.0));
+        let page = rect_of(&tree, Key::named("page"));
+        assert_eq!((page.x, page.x + page.w), (0.0, SIZE.0 - 64.0 - 3.0));
+        let (x, width) = rail::address_span(&ui, SIZE.0);
+        let field = rect_of(&tree, address::k_address());
+        assert!((field.x - x).abs() <= 1.0 && field.w == width, "{field:?}");
+    }
+
+    #[test]
+    fn cards_hang_under_the_bar() {
+        for sharing in [false, true] {
+            let (mut ui, mut p) = railed();
+            ui.safety.share_active = sharing;
+            let theme = Theme::dark();
+            let tree = laid_out(window_of(&ui, &p), SIZE);
+            let field = rect_of(&tree, address::k_address());
+            let (x, width) = rail::address_span(&ui, SIZE.0);
+            assert!((field.x - x).abs() <= 1.0 && field.w == width, "{field:?}");
+            for (what, (x, y)) in [
+                ("suggestions", address::card_origin(&ui, SIZE.0, &theme)),
+                ("sheets", sheets::anchor(&ui, SIZE.0, &theme)),
+            ] {
+                assert!((x - field.x).abs() <= 1.0 && y == 68.0, "{what}: {x} {y}");
+            }
+            ui.click(k_downloads(), &mut p);
+            let tree = laid_out(window_of(&ui, &p), SIZE);
+            let panel = rect_of(&tree, safety::k_panel());
+            assert_eq!((panel.x + panel.w, panel.y), (SIZE.0 - 8.0, 68.0));
+        }
+    }
+
+    #[test]
+    fn only_the_icon_column_has_the_frame() {
+        for mode in [SidebarMode::Full, SidebarMode::Compact] {
+            let (mut ui, p) = railed();
+            ui.set_mode(mode);
+            let view = window_of(&ui, &p);
+            assert!(!has_key(&view, Key::named("frame-bar")), "{mode:?}");
+            assert!(!has_key(&view, Key::named("frame-corner")), "{mode:?}");
+        }
     }
 
     #[test]
@@ -2803,37 +2901,21 @@ mod sidebar_width {
     }
 
     #[test]
-    fn the_rail_keeps_the_share_stop_and_the_shield_reachable() {
+    fn the_address_is_edited_in_the_top_bar_and_escape_ends_it() -> Result<(), String> {
         let (mut ui, mut p) = railed();
-        ui.safety.share_active = true;
-        let tree = laid_out(window_of(&ui, &p), SIZE);
-        for key in [address::k_share_stop(), address::k_shield()] {
-            assert!(rect_of(&tree, key).w > 0.0, "{key:?}");
-        }
-        // The floating card carries the key and the shield as the bar does.
         ui.click(address::k_address(), &mut p);
         let view = window_of(&ui, &p);
-        let card = node(&view, Key::named("rail-address"));
-        assert!(card.is_some_and(|c| {
-            has_key(c, vault::k_vault_key()) && has_key(c, address::k_shield())
-        }));
-    }
-
-    #[test]
-    fn the_address_floats_beside_the_rail_and_escape_closes_it() {
-        let (mut ui, mut p) = railed();
-        assert!(!has_key(&window_of(&ui, &p), Key::named("rail-address")));
-        ui.click(address::k_address(), &mut p);
-        let tree = laid_out(window_of(&ui, &p), SIZE);
-        let card = rect_of(&tree, Key::named("rail-address"));
-        assert_eq!(
-            (card.x, card.w),
-            (rail::float_origin(&ui, &Theme::dark()).0, rail::FLOAT_WIDTH)
-        );
-        assert_eq!(card.x, 72.0);
-        assert!(tree.node_by_key(address::k_address_field()).is_some());
+        let bar = node(&view, Key::named("frame-bar")).ok_or("no bar")?;
+        for key in [
+            address::k_address_field(),
+            vault::k_vault_key(),
+            address::k_shield(),
+        ] {
+            assert!(has_key(bar, key), "{key:?}");
+        }
         assert!(ui.escape());
-        assert!(!has_key(&window_of(&ui, &p), Key::named("rail-address")));
+        assert!(!has_key(&window_of(&ui, &p), address::k_address_field()));
+        Ok(())
     }
 }
 
@@ -2845,7 +2927,7 @@ fn page_area_fills_the_plate() {
     let p = profile(2);
     let ui = Ui::new(&p);
     let page = view::raw_area(Key::named("page-area")).grow();
-    let tree = laid_out(build(|cx| window::frame(&ui, &p, page, cx)), SIZE);
+    let tree = laid_out(build(|cx| window::frame(&ui, &p, page, None, cx)), SIZE);
     let area = rect_of(&tree, Key::named("page-area"));
     let plate = rect_of(&tree, Key::named("page-frame"));
     let sidebar = rect_of(&tree, k_sidebar());
@@ -3087,8 +3169,11 @@ mod home_page {
         ui.mode = SidebarMode::Rail;
         let rail = window_of(&ui, &p);
         assert!(
-            !has_key(&rail, Key::named("rail-address")),
-            "no floating card"
+            !has_key(
+                find(&rail, Key::named("frame-bar")).ok_or("no bar")?,
+                address::k_address_field()
+            ),
+            "the top bar stays at rest"
         );
         assert!(has_key(&rail, address::k_address_field()));
         Ok(())

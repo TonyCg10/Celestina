@@ -6,7 +6,9 @@ use berilo_engine::{ViewId, ViewSize};
 use celestina_app::{AppCx, SecondWindowSpec, View, ViewCx, WindowId, WindowInput};
 
 use super::{panes::Parked, Browser, Host, MIN_SIZE, OPEN_SIZE};
-use crate::{page_input::PagePointer, prefs::WindowSize, tabs::Lifecycle, ui, ui::Ui};
+use crate::{
+    guard::Guard, page_input::PagePointer, prefs::WindowSize, tabs::Lifecycle, ui, ui::Ui,
+};
 
 /// What a window draws from: its interface, tabs and shown tab, and its
 /// profile.
@@ -15,6 +17,7 @@ pub(super) struct Drawn<'a> {
     pub tabs: &'a Lifecycle,
     pub active: Option<TabId>,
     pub profile: &'a Profile,
+    pub guard: &'a Guard,
 }
 
 impl<E: Host> Browser<E> {
@@ -26,14 +29,17 @@ impl<E: Host> Browser<E> {
                 tabs: &self.tabs,
                 active: self.active,
                 profile: &self.profile,
+                guard: &self.guard,
             });
         }
         let pane = self.parked.iter().find(|p| p.window == window)?;
+        let (profile, guard) = self.drawn_profile_guard(&pane.profile)?;
         Some(Drawn {
             ui: &pane.ui,
             tabs: &pane.tabs,
             active: pane.active,
-            profile: self.drawn_profile(&pane.profile)?,
+            profile,
+            guard,
         })
     }
 
@@ -45,6 +51,7 @@ impl<E: Host> Browser<E> {
             drawn.ui,
             drawn.profile,
             self.page_of(active, cx),
+            self.glance_over(&drawn, cx),
             cx,
         ))
     }
@@ -179,13 +186,17 @@ impl<E: Host> Browser<E> {
     }
 
     fn drawn_profile(&self, id: &ProfileId) -> Option<&Profile> {
+        self.drawn_profile_guard(id).map(|(profile, _)| profile)
+    }
+
+    fn drawn_profile_guard(&self, id: &ProfileId) -> Option<(&Profile, &Guard)> {
         if self.profile.id == *id {
-            return Some(&self.profile);
+            return Some((&self.profile, &self.guard));
         }
         self.shelved
             .iter()
             .find(|s| s.profile.id == *id)
-            .map(|s| &s.profile)
+            .map(|s| (&s.profile, &s.guard))
     }
 
     /// `tab` is taken by the handled window, or left the model: every

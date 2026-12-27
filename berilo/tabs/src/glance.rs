@@ -1,15 +1,21 @@
 //! Glance: a temporary view over the page; Esc closes it, promote makes a tab.
 
 use berilo_core::{Profile, Tab, TabId, TabState};
-use berilo_engine::{Engine, ViewId};
+use berilo_engine::{Engine, ViewId, ViewSize};
 
 use super::{lifecycle::all_tabs, Lifecycle, TabsError};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Glance {
     pub view: ViewId,
+    /// The address asked for, then the top frame's committed one.
     pub url: String,
+    /// `url` is committed, so it may be named to the person.
+    pub committed: bool,
     pub title: String,
+    pub audio: bool,
+    /// The card's, once it has been laid out.
+    size: Option<ViewSize>,
 }
 
 impl Lifecycle {
@@ -28,9 +34,20 @@ impl Lifecycle {
         self.glance = Some(Glance {
             view,
             url: url.to_owned(),
+            committed: false,
             title: String::new(),
+            audio: false,
+            size: None,
         });
         Ok(view)
+    }
+
+    /// Draws the glance at its card's size, not the page area's.
+    pub fn resize_glance<E: Engine>(&mut self, engine: &mut E, size: ViewSize) {
+        if let Some(glance) = self.glance.as_mut().filter(|g| g.size != Some(size)) {
+            glance.size = Some(size);
+            engine.resize(glance.view, size);
+        }
     }
 
     pub fn close_glance<E: Engine>(&mut self, engine: &mut E) {
@@ -61,6 +78,7 @@ impl Lifecycle {
         );
         let mut tab = Tab::new(id, glance.url);
         tab.title = glance.title;
+        tab.audio = glance.audio;
         tab.state = TabState::Live;
         tab.last_active = now;
         if let Some(target) = profile.spaces.get_mut(space) {
@@ -68,6 +86,7 @@ impl Lifecycle {
         }
         self.views.insert(id, glance.view);
         self.by_view.insert(glance.view, id);
+        engine.resize(glance.view, self.size);
         self.show(engine, profile, &[id], now)?;
         Ok(id)
     }

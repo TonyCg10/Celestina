@@ -1,0 +1,29 @@
+# What a page expects (full screen, link target, tooltips, drag): state and views, apart so the browser crate stays under the crate size cap.
+[package]
+name = "berilo-web"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's state and views for what a page expects: full screen, hovered link, tooltips, drag"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+berilo-engine = { path = "../engine" }
+berilo-copy = { path = "../copy" }
+celestina-core = { path = "../../celestina-rs/crates/celestina-core" }
+# Raw area input and the glance header's labelled icon buttons.
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false }
+celestina-app-kit = { path = "../../celestina/crates/celestina-app-kit" }
+celestina-ui = { path = "../../celestina/crates/celestina-ui" }
+celestina-paint = { path = "../../celestina/crates/celestina-paint" }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
+url = "2.5.9"
+
+[dev-dependencies]
+# The control surface and layout a view test builds its views with.
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

@@ -82,6 +82,8 @@ impl Drag {
 pub fn handle_x(ui: &Ui) -> f32 {
     match ui.resize {
         Some(d) if d.grip == Grip::Full => d.start,
+        // Inside the column: the page and the top bar start at its edge.
+        _ if ui.mode() == SidebarMode::Rail => ui.sidebar_width() - HANDLE_WIDTH,
         _ => ui.sidebar_width(),
     }
 }

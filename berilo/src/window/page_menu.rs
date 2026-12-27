@@ -62,6 +62,12 @@ impl<E: Host> Browser<E> {
                     return self.ui.open_url_tab(&mut self.profile, url.as_str());
                 }
             }
+            PageAction::SearchGlance(text) => {
+                let template = self.ui.settings_values().engine_template();
+                if let Some(url) = omnibox::search_url(template, &text) {
+                    return vec![Effect::OpenGlance(url.into())];
+                }
+            }
             PageAction::CopyText(text) => {
                 cx.copy_typed(clipboard::copy_offers(text, String::new(), Vec::new()));
             }

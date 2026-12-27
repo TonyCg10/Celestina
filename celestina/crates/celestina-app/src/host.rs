@@ -154,6 +154,8 @@ pub(crate) trait Surfaces {
     fn redraw_surface(&mut self, id: SurfaceId);
     /// Sets the title of the window `id`; nothing by default.
     fn set_surface_title(&mut self, _id: SurfaceId, _title: &str) {}
+    /// Asks for fullscreen on or off for the window `id`; nothing by default.
+    fn set_surface_fullscreen(&mut self, _id: SurfaceId, _on: bool) {}
     /// Asks the compositor to focus the window `id`; nothing by default.
     fn raise_surface(&mut self, _id: SurfaceId) {}
     /// Makes the window `id` a child of the foreign `handle`; nothing by
@@ -195,6 +197,11 @@ impl Surfaces for RuntimeFx<'_, '_> {
     fn set_surface_title(&mut self, id: SurfaceId, title: &str) {
         if let Some(mut surface) = self.ctl.surface(id) {
             surface.set_title(title);
+        }
+    }
+    fn set_surface_fullscreen(&mut self, id: SurfaceId, on: bool) {
+        if let Some(mut surface) = self.ctl.surface(id) {
+            surface.set_fullscreen(on);
         }
     }
     fn raise_surface(&mut self, id: SurfaceId) {
@@ -740,6 +747,31 @@ impl<A: App> Host<A> {
                 SurfaceAsk::OpenWindow(id, spec) => self.open_second_window(id, spec, ops),
                 SurfaceAsk::CloseWindow(id) => self.close_second_window(id, ops),
                 SurfaceAsk::WindowTitle(id, title) => self.second_window_title(id, &title, ops),
+                SurfaceAsk::WindowFullscreen(id, on) => {
+                    if let Some(surface) = self.second_window_surface(id) {
+                        ops.set_surface_fullscreen(surface, on);
+                    }
+                }
+                SurfaceAsk::WindowCursor(id, shape) => {
+                    if let Some(at) = self.window_at(id) {
+                        self.in_window(at, |host| {
+                            host.asks.area_cursor = Some(shape);
+                            host.apply_area_cursor(ops);
+                        });
+                    }
+                }
+                SurfaceAsk::WindowRefocus(id, from, to) => {
+                    if let Some(at) = self.window_at(id) {
+                        self.in_window(at, |host| {
+                            let tree = &host.layer.tree;
+                            let focused = tree.highlight().focused.map(|id| tree.key_of(id));
+                            if focused.is_none_or(|key| from.contains(&key)) {
+                                host.asks.focus = Some(to);
+                                host.settle(ops);
+                            }
+                        });
+                    }
+                }
                 SurfaceAsk::RaiseWindow(id) => {
                     if let Some(surface) = self.second_window_surface(id) {
                         ops.raise_surface(surface);
@@ -1603,6 +1635,8 @@ impl<A: App> Host<A> {
             InputEvent::WindowState(state) => {
                 self.app
                     .window_expanded(self.asks.window, state.maximized || state.fullscreen);
+                self.app
+                    .window_fullscreen(self.asks.window, state.fullscreen);
                 if state.activated != self.activated {
                     self.activated = state.activated;
                     if !state.activated {
@@ -1734,8 +1768,9 @@ impl<A: App> Host<A> {
             }
             InputEvent::DropMotion { x, y, action } => {
                 let key = self.drop_key_at(x, y, now);
-                if key.is_some() && self.app.drop_moves() {
-                    // Shift may have changed the action: the app hears again.
+                // Shift may have changed the action, or the app follows the
+                // pointer inside the node: it hears again.
+                if key.is_some_and(|key| self.app.drop_moves() || self.app.drop_follows(key)) {
                     self.drop_hover = None;
                 }
                 self.asks.drop = Some(((x, y), action));
@@ -2633,7 +2668,7 @@ impl<A: App> Host<A> {
             return;
         };
         let (now, size, dpr) = (cx.now, cx.size, cx.scale as f32);
-        if self.asks.window.is_none() {
+        if self.asks.window.is_none() || self.app.drop_in_windows() {
             cx.ctl.set_drop_mime(self.drop_mime);
             cx.ctl.set_drop_accepts_moves(self.app.drop_moves());
         }

@@ -24,6 +24,8 @@ members = [
     "vault-io",
     "guard",
     "data",
+    "copy",
+    "web",
 ]
 resolver = "2"
 
@@ -129,6 +131,8 @@ url = "2.5.9"
 # The tab, space and profile model the lifecycle updates.
 berilo-core = { path = "../celestina-rs/crates/berilo-core" }
 berilo-data = { path = "data" }
+berilo-copy = { path = "copy" }
+berilo-web = { path = "web" }
 
 [dev-dependencies]
 # The control surface a view test builds its views through.

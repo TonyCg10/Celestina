@@ -28,11 +28,10 @@ pub const ANCHOR_WIDTH: f32 = 440.0;
 /// Where it hangs in the sidebar plate: under the address bar.
 pub const ANCHOR_AT: (f32, f32) = (SIDE_PAD + 8.0, 108.0);
 
-/// Where the panels and sheets under the address bar hang: beside the rail
-/// when it is the sidebar.
-pub fn anchor(ui: &Ui, theme: &Theme) -> (f32, f32) {
+/// Where the panels and sheets under the address bar hang.
+pub fn anchor(ui: &Ui, window_w: f32, theme: &Theme) -> (f32, f32) {
     if ui.mode() == SidebarMode::Rail {
-        super::rail::anchor(ui, theme)
+        super::rail::anchor(ui, window_w)
     } else {
         let origin = window::sidebar_origin(ui, theme);
         (origin + ANCHOR_AT.0, origin + ANCHOR_AT.1)
@@ -56,17 +55,17 @@ pub struct PageRect {
 }
 
 pub fn page_rect(ui: &Ui, size: (f32, f32), theme: &Theme) -> PageRect {
-    let inset = window::page_inset(ui, theme);
+    let (side, top, bottom) = window::page_margins(ui, theme);
     let x = if ui.right() {
-        inset
+        side
     } else {
-        ui.sidebar_width() + inset
+        ui.sidebar_width() + side
     };
     PageRect {
         x,
-        y: inset,
-        w: (size.0 - ui.sidebar_width() - 2.0 * inset).max(0.0),
-        h: (size.1 - 2.0 * inset).max(0.0),
+        y: top,
+        w: (size.0 - ui.sidebar_width() - 2.0 * side).max(0.0),
+        h: (size.1 - top - bottom).max(0.0),
     }
 }
 
@@ -621,9 +620,9 @@ pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
             kind @ (PromptKind::Permission { .. }
             | PromptKind::ExternalProtocol { .. }
             | PromptKind::Screen),
-        ) => ui.mirrored(anchored(sheet, kind, anchor(ui, cx.theme), cx)),
+        ) => ui.hung(anchored(sheet, kind, anchor(ui, cx.size.0, cx.theme), cx)),
         SheetKind::Prompt(PromptKind::PopupBlocked { .. }) => {
-            ui.mirrored(popup(sheet, anchor(ui, cx.theme), cx))
+            ui.hung(popup(sheet, anchor(ui, cx.size.0, cx.theme), cx))
         }
         SheetKind::Prompt(
             kind @ (PromptKind::Certificate { .. }

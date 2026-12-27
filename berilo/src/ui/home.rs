@@ -8,7 +8,7 @@ use celestina_app::{
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, ListKey, UiEvent, View};
 
-use super::{address, window::page_inset, Effect, Ui, PROFILE_LINE};
+use super::{address, window::page_margins, Effect, Ui, PROFILE_LINE};
 use super::{centred, glyph, line, text_style};
 use crate::copy;
 
@@ -251,13 +251,13 @@ impl Ui {
 
 /// The field's left edge and width in a window `window_w` wide.
 fn field_box(ui: &Ui, window_w: f32, theme: &Theme) -> (f32, f32) {
-    let inset = page_inset(ui, theme);
+    let (side, ..) = page_margins(ui, theme);
     let left = if ui.right() {
-        inset
+        side
     } else {
-        ui.sidebar_width() + inset + PROFILE_LINE
+        ui.sidebar_width() + side + PROFILE_LINE
     };
-    let inner = (window_w - ui.sidebar_width() - PROFILE_LINE - 2.0 * inset).max(0.0);
+    let inner = (window_w - ui.sidebar_width() - PROFILE_LINE - 2.0 * side).max(0.0);
     let width = FIELD_WIDTH.min((inner - 2.0 * SIDE_MARGIN).max(0.0));
     (left + (inner - width) / 2.0, width)
 }
@@ -265,7 +265,7 @@ fn field_box(ui: &Ui, window_w: f32, theme: &Theme) -> (f32, f32) {
 /// Where the suggestions card hangs under the home field, and its width.
 pub fn card_at(ui: &Ui, window_w: f32, theme: &Theme) -> ((f32, f32), f32) {
     let (x, width) = field_box(ui, window_w, theme);
-    let top = page_inset(ui, theme) + TOP + FIELD_HEIGHT + theme.spacing.sm;
+    let top = page_margins(ui, theme).1 + TOP + FIELD_HEIGHT + theme.spacing.sm;
     ((x, top), width)
 }
 

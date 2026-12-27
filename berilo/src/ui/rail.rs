@@ -1,4 +1,4 @@
-//! The 64 px icon column (D9–D12): profile, navigation, address button, pins, tabs, spaces, downloads and settings, and the address card that floats beside it.
+//! The frame of the icon column (D9–D12): the 64 px column with profile, pins, tabs and new tab, the top bar with the space selector, navigation, address, downloads and settings, and where cards hang under it.
 
 use berilo_core::{Profile, TabId, TabState};
 use celestina_app::{
@@ -6,47 +6,107 @@ use celestina_app::{
     Key, ViewCx,
 };
 use celestina_app_pieces::tile_selected;
-use celestina_paint::{Role, Theme};
-use celestina_ui::{view, View};
+use celestina_paint::{Role, ShapePath, Weight};
+use celestina_tokens::control;
+use celestina_ui::{view, DrawPart, DrawShape, Ink, View};
 
 use super::{
-    address, centred, dot, floating_card, glyph, k_back, k_header, k_home, k_new_tab, k_pin,
-    k_profile, k_reload, k_settings, k_tab,
+    address, centred, dot, glyph, k_back, k_forward, k_header, k_home, k_new_tab, k_pin, k_profile,
+    k_reload, k_settings, k_tab, line,
     list::{self, list_row_spec},
-    panels, spaces,
+    panels, sheets, spaces, suggestions,
     tabs::{row_spec, title_of},
-    Held, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS, HANDLE_WIDTH, ICON_SIZE, POPOVER_PAD, RAIL_TILE,
-    RAIL_WIDTH, SPACE_CHIP, TAB_GAP, TAB_RADIUS, TAB_ROW,
+    window, Held, Ui, ADDRESS_HEIGHT, RAIL_TILE, RAIL_WIDTH, TAB_GAP, TAB_RADIUS, TAB_ROW,
 };
 use crate::copy;
 use crate::prefs::ShortcutId;
 
 const PAD_Y: f32 = 8.0;
 const PROFILE_TILE: f32 = 40.0;
-/// The floating address card's width and top.
-pub const FLOAT_WIDTH: f32 = 520.0;
-const FLOAT_TOP: f32 = PAD_Y + PROFILE_TILE + 4.0;
 const BADGE: f32 = 14.0;
 /// A sleeping tile's opacity, as a sleeping row's.
 const SLEEPING: f32 = 0.55;
 
-/// Where the floating address card sits: beside the column, past the handle.
-pub fn float_origin(ui: &Ui, theme: &Theme) -> (f32, f32) {
-    // The column is a plate off the window's top; its side edge is the rail's.
-    let top = super::window::sidebar_origin(ui, theme);
-    (RAIL_WIDTH + HANDLE_WIDTH, top + FLOAT_TOP)
+/// The top bar is as thick as the column.
+pub const BAR_HEIGHT: f32 = RAIL_WIDTH;
+/// The inner curve where the page starts.
+pub const FRAME_CURVE: f32 = 16.0;
+/// The bar's padding at its two ends and the gap between its items (preview).
+const BAR_START: f32 = 6.0;
+const BAR_END: f32 = 10.0;
+const BAR_GAP: f32 = 2.0;
+/// The space selector has one width, so what hangs under the bar is placed
+/// without a layout pass.
+const SPACE_WIDTH: f32 = 140.0;
+const SPACE_ICON: f32 = 18.0;
+const ADDRESS_MAX: f32 = 520.0;
+/// Below the bar and off the window's edge.
+const HUNG_GAP: f32 = 4.0;
+const EDGE: f32 = 8.0;
+
+/// Where the bar starts in a window: after the column, or at the window's
+/// edge when the column is on the right.
+fn bar_left(ui: &Ui) -> f32 {
+    if ui.right() {
+        0.0
+    } else {
+        RAIL_WIDTH
+    }
 }
 
-/// Where the suggestions of the floating address hang.
-pub fn card_origin(ui: &Ui, theme: &Theme) -> (f32, f32) {
-    let (x, y) = float_origin(ui, theme);
-    (x, y + 2.0 * POPOVER_PAD + ADDRESS_HEIGHT + 4.0)
+/// The address field's left edge (in the window) and width: centred between
+/// home and downloads.
+pub fn address_span(ui: &Ui, window_w: f32) -> (f32, f32) {
+    let button = control::ICON_BUTTON_SIZE;
+    let stop = ui.safety.share_active;
+    // Selector, four buttons, two fills, the address, downloads, settings.
+    let items = 10.0 + f32::from(u8::from(stop));
+    let fixed = BAR_START
+        + BAR_END
+        + SPACE_WIDTH
+        + 6.0 * button
+        + if stop { address::BUTTON } else { 0.0 }
+        + (items - 1.0) * BAR_GAP;
+    let room = (window_w - RAIL_WIDTH - fixed).max(0.0);
+    let width = room.min(ADDRESS_MAX);
+    let before = BAR_START + SPACE_WIDTH + 4.0 * button + 6.0 * BAR_GAP;
+    (bar_left(ui) + before + (room - width) / 2.0, width)
 }
 
-/// Where the shield, vault and permission panels hang beside the rail.
-pub fn anchor(ui: &Ui, theme: &Theme) -> (f32, f32) {
-    let top = super::window::sidebar_origin(ui, theme);
-    (RAIL_WIDTH + 8.0, top + FLOAT_TOP)
+/// `x` moved left as far as a card `width` wide needs to stay in the window.
+fn within(x: f32, width: f32, window_w: f32) -> f32 {
+    x.min(window_w - width - EDGE).max(EDGE)
+}
+
+/// Where the suggestions of the bar's field hang.
+pub fn card_origin(ui: &Ui, window_w: f32) -> (f32, f32) {
+    let (x, _) = address_span(ui, window_w);
+    (
+        within(x, suggestions::WIDTH, window_w),
+        BAR_HEIGHT + HUNG_GAP,
+    )
+}
+
+/// Where the vault panel and the permission sheets hang.
+pub fn anchor(ui: &Ui, window_w: f32) -> (f32, f32) {
+    let (x, _) = address_span(ui, window_w);
+    (
+        within(x, sheets::ANCHOR_WIDTH, window_w),
+        BAR_HEIGHT + HUNG_GAP,
+    )
+}
+
+/// Where the downloads panel hangs: under its button, at the bar's end.
+pub fn downloads_origin(ui: &Ui, window_w: f32) -> (f32, f32) {
+    let end = bar_left(ui) + window_w - RAIL_WIDTH;
+    (
+        within(
+            end - panels::DOWNLOADS_WIDTH - EDGE,
+            panels::DOWNLOADS_WIDTH,
+            window_w,
+        ),
+        BAR_HEIGHT + HUNG_GAP,
+    )
 }
 
 fn tile(key: Key, height: f32) -> View {
@@ -55,12 +115,6 @@ fn tile(key: Key, height: f32) -> View {
         .radius(TAB_RADIUS);
     tile.style.justify_content = taffy::JustifyContent::CENTER;
     tile
-}
-
-fn slot(name: &'static str, height: f32, button: View) -> View {
-    let mut slot = centred(view::row(Key::named(name))).size(RAIL_TILE, height);
-    slot.style.justify_content = taffy::JustifyContent::CENTER;
-    slot.child(button)
 }
 
 fn beside(name: &'static str) -> Label {
@@ -160,88 +214,13 @@ fn profile_tile(profile: &Profile) -> View {
         .child(dot(Key::named("profile-dot"), &profile.colour, 12.0))
 }
 
-fn address_tile(ui: &Ui, profile: &Profile) -> View {
-    let label = Label::owned(
-        address::site_name(ui, profile).unwrap_or_else(|| copy::SEARCH_PLACEHOLDER.to_owned()),
-    );
-    tile(address::k_address(), ADDRESS_HEIGHT)
-        .radius(ADDRESS_RADIUS)
-        .fill(Role::ControlFill)
-        .interactive()
-        .focusable()
-        .label(
-            ui.with_key(label, ShortcutId::FocusAddress)
-                .beside()
-                .label_text(true),
-        )
-        .child(glyph(
-            Key::named("address-lead"),
-            address::lead_glyph(ui, profile),
-            18.0,
-            Role::TextLo,
-        ))
-}
-
-fn space_tile(ui: &Ui, profile: &Profile) -> View {
-    let (name, icon) = profile
-        .space(ui.space)
-        .map_or((String::new(), "folder"), |s| {
-            (s.name.clone(), spaces::space_icon(&s.icon))
-        });
-    let height = SPACE_CHIP + 12.0;
-    let plate = tile(Key::named("rail-space-plate"), height).child(glyph(
-        Key::named("rail-space-icon"),
-        icon,
-        ICON_SIZE,
-        Role::TextHi,
-    ));
-    view::pointer_area(k_header(), spaces::header_spec())
-        .size(RAIL_TILE, height)
-        .label(Label::owned(name).beside().label_text(true))
-        .child(plate)
-}
-
 /// The column: 64 px wide, the tiles 44 px.
 pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let mut col = centred(view::col(super::k_sidebar()))
         .width(RAIL_WIDTH)
         .padding_xy(0.0, PAD_Y)
         .gap(TAB_GAP)
-        .child(profile_tile(profile))
-        .child(slot(
-            "rail-back",
-            TAB_ROW,
-            icon_button(
-                k_back(),
-                "chevron-left",
-                beside(copy::BACK),
-                ui.history.0,
-                cx,
-            ),
-        ))
-        .child(slot(
-            "rail-reload",
-            TAB_ROW,
-            icon_button(k_reload(), "view-refresh", beside(copy::RELOAD), true, cx),
-        ))
-        .child(slot(
-            "rail-home",
-            TAB_ROW,
-            icon_button(
-                k_home(),
-                "go-home",
-                ui.with_key(beside(copy::HOME_LABEL), ShortcutId::Home),
-                true,
-                cx,
-            ),
-        ))
-        .child(address_tile(ui, profile))
-        .children(
-            ui.safety
-                .share_active
-                .then(|| slot("rail-share-stop", TAB_ROW, address::share_stop_button(cx))),
-        )
-        .child(slot("rail-shield", TAB_ROW, address::shield_button(cx)));
+        .child(profile_tile(profile));
     for tab in &profile.pinned {
         col = col.children(tab_tile(ui, profile, tab.id, true, false, cx));
     }
@@ -275,35 +254,158 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             16.0,
             Role::TextLo,
         ));
-    col.child(list::viewport(ui, tabs, cx))
-        .child(new_tab)
-        .child(space_tile(ui, profile))
-        .child(slot(
-            "rail-downloads",
-            TAB_ROW,
-            panels::downloads_button(ui, true, cx),
-        ))
-        .child(slot(
-            "rail-settings",
-            TAB_ROW,
-            icon_button(k_settings(), "settings", beside(copy::SETTINGS), true, cx),
-        ))
+    col.child(list::viewport(ui, tabs, cx)).child(new_tab)
 }
 
-/// The address field as a card beside the column (D11), with the key and
-/// the shield; its suggestions hang under it.
-pub fn floating_address(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
-    let (x, y) = float_origin(ui, cx.theme);
-    floating_card(view::col(Key::named("rail-address")), cx)
-        .padding(cx.theme.metrics.plate_padding)
-        .width(FLOAT_WIDTH)
-        .fades_in()
-        .absolute(x, y)
-        .child(address::bar_in(
-            ui,
-            profile,
-            cx,
-            FLOAT_WIDTH - 2.0 * cx.theme.metrics.plate_padding,
-            true,
+/// The space's icon and name; it opens what the sidebar's header opens.
+fn space_selector(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
+    let (name, icon) = profile
+        .space(ui.space)
+        .map_or((String::new(), "folder"), |s| {
+            (s.name.clone(), spaces::space_icon(&s.icon))
+        });
+    let mut plate = centred(view::row(Key::named("frame-space-plate")))
+        .size(SPACE_WIDTH, ADDRESS_HEIGHT)
+        .radius(cx.theme.radius_button)
+        .padding_xy(cx.theme.spacing.sm, 0.0)
+        .gap(cx.theme.spacing.sm)
+        .child(glyph(
+            Key::named("frame-space-icon"),
+            icon,
+            SPACE_ICON,
+            Role::TextHi,
         ))
+        .child(line(
+            Key::named("frame-space-name"),
+            &name,
+            SPACE_WIDTH - 3.0 * cx.theme.spacing.sm - SPACE_ICON,
+            cx.theme.type_scale.row_secondary,
+            Weight::Semibold,
+            Role::TextHi,
+        ));
+    if ui.hover == Some(k_header()) {
+        plate = plate.fill(Role::RowHover);
+    }
+    let mut area = view::pointer_area(k_header(), spaces::header_spec())
+        .size(SPACE_WIDTH, ADDRESS_HEIGHT)
+        .label(name)
+        .child(plate);
+    area.style.flex_shrink = 0.0;
+    area
+}
+
+/// The bar that joins the column over the page.
+fn top_bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
+    let (_, width) = address_span(ui, cx.size.0);
+    let mut field = address::bar_in(ui, profile, cx, width, true).width(width);
+    field.style.flex_shrink = 0.0;
+    let fill = |name| view::row(Key::named(name)).grow();
+    let mut bar = centred(view::row(Key::named("frame-bar")))
+        .height(BAR_HEIGHT)
+        .gap(BAR_GAP)
+        .fill(Role::Card)
+        .child(space_selector(ui, profile, cx))
+        .child(icon_button(
+            k_back(),
+            "chevron-left",
+            Label::new(copy::BACK),
+            ui.history.0,
+            cx,
+        ))
+        .child(icon_button(
+            k_forward(),
+            "chevron-right",
+            Label::new(copy::FORWARD),
+            ui.history.1,
+            cx,
+        ))
+        .child(icon_button(
+            k_reload(),
+            "view-refresh",
+            Label::new(copy::RELOAD),
+            true,
+            cx,
+        ))
+        .child(icon_button(
+            k_home(),
+            "go-home",
+            ui.with_key(Label::new(copy::HOME_LABEL), ShortcutId::Home),
+            true,
+            cx,
+        ))
+        .child(fill("frame-before"))
+        .child(field)
+        .child(fill("frame-after"))
+        .children(
+            ui.safety
+                .share_active
+                .then(|| address::share_stop_button(cx)),
+        )
+        .child(panels::downloads_button(ui, false, cx))
+        .child(icon_button(
+            k_settings(),
+            "settings",
+            Label::new(copy::SETTINGS),
+            true,
+            cx,
+        ));
+    bar.style.padding.left = taffy::LengthPercentage::length(BAR_START);
+    bar.style.padding.right = taffy::LengthPercentage::length(BAR_END);
+    bar.style.flex_shrink = 0.0;
+    bar
+}
+
+/// The concave piece that carries the frame's colour round the page's corner.
+fn corner(right: bool) -> View {
+    // A quarter circle as one cubic.
+    const K: f32 = 0.552_284_8;
+    let r = FRAME_CURVE;
+    let x = |x: f32| if right { r - x } else { x };
+    let mut path = ShapePath::new();
+    path.move_to(x(0.0), 0.0);
+    path.line_to(x(r), 0.0);
+    path.cubic_to(
+        (x(r * (1.0 - K)), 0.0),
+        (x(0.0), r * (1.0 - K)),
+        (x(0.0), r),
+    );
+    path.close();
+    view::draw(
+        Key::named("frame-corner"),
+        vec![DrawPart {
+            shape: DrawShape::Area { path },
+            ink: Ink::of(Role::Card),
+        }],
+    )
+    .size(r, r)
+}
+
+/// What stands beside the column: the bar and the page under it, flush with
+/// the window's edges, curved only where the two bars meet.
+pub fn beside_column(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
+    let right = ui.right();
+    let mut frame = window::page_plate(profile, page, right, FRAME_CURVE);
+    // The plate is rounded and clipped at all four corners, so it runs past
+    // the window by the curve on the three that stay square.
+    let out = taffy::LengthPercentageAuto::length(-FRAME_CURVE);
+    let back = taffy::LengthPercentage::length(FRAME_CURVE);
+    (frame.style.margin.bottom, frame.style.padding.bottom) = (out, back);
+    if right {
+        (frame.style.margin.left, frame.style.padding.left) = (out, back);
+    } else {
+        (frame.style.margin.right, frame.style.padding.right) = (out, back);
+    }
+    frame.style.min_size.height = taffy::LengthPercentageAuto::length(0.0);
+    let at = if right {
+        cx.size.0 - RAIL_WIDTH - FRAME_CURVE
+    } else {
+        0.0
+    };
+    let mut beside = view::col(Key::named("page-plate"))
+        .grow()
+        .child(top_bar(ui, profile, cx))
+        .child(frame)
+        .child(corner(right).absolute(at, BAR_HEIGHT));
+    beside.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    beside
 }

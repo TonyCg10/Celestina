@@ -18,8 +18,16 @@ pub fn event_view(event: &EngineEvent) -> Option<ViewId> {
         | EngineEvent::FaviconGone { view }
         | EngineEvent::Url { view, .. }
         | EngineEvent::Loading { view, .. }
+        | EngineEvent::Progress { view, .. }
         | EngineEvent::Audio { view, .. }
         | EngineEvent::Cursor { view, .. }
+        | EngineEvent::Status { view, .. }
+        | EngineEvent::Tooltip { view, .. }
+        | EngineEvent::Selection { view, .. }
+        | EngineEvent::Fullscreen { view, .. }
+        | EngineEvent::DragStarted { view, .. }
+        | EngineEvent::DragCursor { view, .. }
+        | EngineEvent::DragEnded { view }
         | EngineEvent::Crashed { view }
         | EngineEvent::Cdp { view, .. }
         | EngineEvent::Request { view, .. }

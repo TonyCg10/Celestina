@@ -57,21 +57,27 @@ fn slot(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         sidebar(ui, profile, cx)
     };
     content.style.flex_shrink = 0.0;
-    // A plate of the window, off its outer edges as the page's plate is.
-    let margin = page_inset(ui, cx.theme);
-    let mut content = content
-        .width(ui.sidebar_width() - margin)
-        .fill(Role::Card)
-        .stroke(Role::HairlineCard)
-        .glass_plate()
-        .radius(cx.theme.metrics.radius.plate);
-    let gap = taffy::LengthPercentageAuto::length(margin);
-    (content.style.margin.top, content.style.margin.bottom) = (gap, gap);
-    if ui.right() {
-        content.style.margin.right = gap;
+    let mut content = if ui.mode == SidebarMode::Rail {
+        // One side of the frame: flush with the window and the top bar.
+        content.width(ui.sidebar_width()).fill(Role::Card)
     } else {
-        content.style.margin.left = gap;
-    }
+        // A plate of the window, off its outer edges as the page's plate is.
+        let margin = page_inset(ui, cx.theme);
+        let mut plate = content
+            .width(ui.sidebar_width() - margin)
+            .fill(Role::Card)
+            .stroke(Role::HairlineCard)
+            .glass_plate()
+            .radius(cx.theme.metrics.radius.plate);
+        let gap = taffy::LengthPercentageAuto::length(margin);
+        (plate.style.margin.top, plate.style.margin.bottom) = (gap, gap);
+        if ui.right() {
+            plate.style.margin.right = gap;
+        } else {
+            plate.style.margin.left = gap;
+        }
+        plate
+    };
     if ui.rail_pending() {
         content = content.opacity(resize::PENDING_OPACITY);
     }
@@ -90,6 +96,17 @@ pub fn page_inset(ui: &Ui, theme: &Theme) -> f32 {
     }
 }
 
+/// What the window keeps around the page at its sides, above it and under
+/// it: the icon column's frame has only its top bar.
+pub fn page_margins(ui: &Ui, theme: &Theme) -> (f32, f32, f32) {
+    if ui.mode == SidebarMode::Rail {
+        (0.0, rail::BAR_HEIGHT, 0.0)
+    } else {
+        let inset = page_inset(ui, theme);
+        (inset, inset, inset)
+    }
+}
+
 /// How far the sidebar's content starts from the window's top and side edges.
 pub fn sidebar_origin(ui: &Ui, theme: &Theme) -> f32 {
     if ui.mode == SidebarMode::Compact {
@@ -99,28 +116,50 @@ pub fn sidebar_origin(ui: &Ui, theme: &Theme) -> f32 {
     }
 }
 
-/// The window's view; `page` is the engine's area.
-pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
+/// The window's view; `page` is the engine's area and `glance` the card over
+/// whatever takes the page's place.
+pub fn frame(
+    ui: &Ui,
+    profile: &Profile,
+    page: View,
+    glance: Option<View>,
+    cx: &ViewCx<'_>,
+) -> View {
     let compact = ui.mode == SidebarMode::Compact;
-    let inset = page_inset(ui, cx.theme);
     // A root is laid out at its content's size unless it is given the
     // window's: `grow` means nothing without a parent.
     let mut root = view::row(Key::named("window")).size(cx.size.0, cx.size.1);
+    if ui.web.fullscreen.view().is_some() {
+        // The page alone, edge to edge: nothing covers it but the notice.
+        root = root.child(page);
+        if let Some(host) = ui.web.fullscreen.notice(std::time::Instant::now()) {
+            root = root.child(crate::web::notice::view(host, cx.size.0, cx.theme));
+        }
+        return root;
+    }
     let column = (!compact).then(|| slot(ui, profile, cx));
     let page = super::settings::page(ui, profile, cx)
         .or_else(|| super::home::page(ui, profile, cx))
-        .unwrap_or(page);
+        .unwrap_or(page)
+        .children(glance);
     // The page takes what the sidebar leaves and shrinks below its content.
-    let mut plate = view::col(Key::named("page-plate"))
-        .grow()
-        .padding(inset)
-        .child(page_plate(
-            profile,
-            page,
-            ui.right(),
-            cx.theme.metrics.radius.plate,
-        ));
-    plate.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    let plate = if ui.mode == SidebarMode::Rail {
+        // The frame reaches the window's corners.
+        root = root.radius(cx.theme.metrics.radius.window).clip();
+        rail::beside_column(ui, profile, page, cx)
+    } else {
+        let mut plate = view::col(Key::named("page-plate"))
+            .grow()
+            .padding(page_inset(ui, cx.theme))
+            .child(page_plate(
+                profile,
+                page,
+                ui.right(),
+                cx.theme.metrics.radius.plate,
+            ));
+        plate.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+        plate
+    };
     let mut columns = vec![plate];
     if let Some(column) = column {
         columns.insert(usize::from(ui.right()), column);
@@ -142,14 +181,14 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
             cx,
         )));
     }
-    if ui.mode == SidebarMode::Rail && ui.address.editing && !ui.address.in_page {
-        root = root.child(ui.mirrored(rail::floating_address(ui, profile, cx)));
-    }
     if ui.suggestions_open() {
         let (origin, width) = if ui.address.in_page {
             super::home::card_at(ui, cx.size.0, cx.theme)
         } else {
-            (address::card_origin(ui, cx.theme), suggestions::WIDTH)
+            (
+                address::card_origin(ui, cx.size.0, cx.theme),
+                suggestions::WIDTH,
+            )
         };
         let card = suggestions::card(
             ui.address().items(),
@@ -162,11 +201,11 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
         root = root.child(if ui.address.in_page {
             card
         } else {
-            ui.mirrored(card)
+            ui.hung(card)
         });
     }
     if let Some(panel) = super::panels::overlay(ui, cx) {
-        root = root.child(ui.mirrored(panel));
+        root = root.child(ui.hung(panel));
     }
     if let Some(sheet) = super::sheets::overlay(ui, cx) {
         root = root.child(sheet);

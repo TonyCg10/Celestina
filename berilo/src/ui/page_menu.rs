@@ -30,6 +30,8 @@ pub enum PageAction {
     OpenInProfile(String, ProfileId),
     /// Search this text in a new tab.
     Search(String),
+    /// Search this text in a glance.
+    SearchGlance(String),
     /// Put this text on the clipboard.
     CopyText(String),
     SaveImage(String),
@@ -151,7 +153,12 @@ impl Ui {
             let values = self.settings_values();
             let engine = engine_label(values, &values.engine);
             let label = copy::page_search(&shortened(&under.selection), engine);
-            rows.push(item(&label, "search"), PageAction::Search(under.selection));
+            let text = under.selection;
+            rows.push(item(&label, "search"), PageAction::Search(text.clone()));
+            rows.push(
+                keyed(item(copy::PAGE_SEARCH_GLANCE, "app-window"), "Alt+Enter"),
+                PageAction::SearchGlance(text),
+            );
         }
         if link.is_some() || on_page {
             self.page_rows(&mut rows, on_page, profile);
@@ -349,6 +356,14 @@ mod tests {
         assert_eq!(
             actions[1],
             Some(MenuAction::Page(VIEW, PageAction::Search(text.to_owned())))
+        );
+        assert_eq!(shown[2], copy::PAGE_SEARCH_GLANCE);
+        assert_eq!(
+            actions[2],
+            Some(MenuAction::Page(
+                VIEW,
+                PageAction::SearchGlance(text.to_owned())
+            ))
         );
     }
 

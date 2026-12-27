@@ -39,6 +39,7 @@ pub mod secret;
 pub mod selection;
 pub mod size;
 pub mod table;
+pub mod testing;
 pub mod topbar;
 pub mod video;
 pub mod window;

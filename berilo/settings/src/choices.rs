@@ -49,7 +49,7 @@ choices! {
     Density default Normal { Normal = "normal", Compact = "compact" }
     PinColumns default Four { Three = "3", Four = "4", Five = "5" }
     CompactDelay default Ms250 { None = "0", Ms250 = "250", Ms500 = "500" }
-    DarkMode default Auto { Auto = "auto", Always = "always", Off = "off" }
+    DarkMode default Auto { Auto = "auto", Always = "always", Dimmed = "dimmed", Off = "off" }
     Zoom default P100 { P90 = "90", P100 = "100", P110 = "110", P125 = "125" }
     MinFont default None { None = "0", Px12 = "12", Px14 = "14" }
     FrameRate default Fps60 { Fps30 = "30", Fps60 = "60", Display = "display" }

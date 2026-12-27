@@ -261,12 +261,14 @@ fn dark_switch_sends_calls_and_saves() {
         now,
     );
     at(&mut guard, A, "https://example.com/", now);
-    let tasks = guard.set_dark_off(A, true);
+    let tasks = guard.set_dark(A, SiteDark::Original);
     assert!(tasks.contains(&Task::Cdp(A, CdpCall::EmulatedColorScheme { dark: false })));
     assert!(tasks.iter().any(
-        |t| matches!(t, Task::SaveDark { on: true, off } if off.contains("https://example.com"))
+        |t| matches!(t, Task::SaveDark { on: true, sites } if sites.original.contains("https://example.com"))
     ));
-    assert!(guard.shield_info(A).is_some_and(|i| i.dark_off));
+    assert!(guard
+        .shield_info(A)
+        .is_some_and(|i| i.dark == SiteDark::Original));
 }
 
 #[test]
@@ -449,13 +451,13 @@ fn a_listed_dark_site_can_be_taken_off_the_list() {
         now,
     );
     at(&mut guard, A, "https://example.com/", now);
-    guard.set_dark_off(A, true);
+    guard.set_dark(A, SiteDark::Original);
     assert_eq!(guard.dark_sites(), ["https://example.com"]);
-    let tasks = guard.set_dark_site("https://example.com", false);
+    let tasks = guard.set_dark_site("https://example.com", None);
     assert!(guard.dark_sites().is_empty());
     assert!(tasks
         .iter()
-        .any(|t| matches!(t, Task::SaveDark { off, .. } if off.is_empty())));
+        .any(|t| matches!(t, Task::SaveDark { sites, .. } if sites.original.is_empty())));
 }
 
 #[test]
@@ -1006,4 +1008,43 @@ fn a_blocked_site_gets_no_package_in_its_frames_either() {
         let tasks = guard.on_event(&EngineEvent::FrameReady { view: A, frame }, now);
         assert_eq!(tasks.len() > 1, runs, "{page}");
     }
+}
+
+#[test]
+fn a_glance_gets_no_camera_and_no_share_even_when_the_site_may() {
+    let page = "https://a.example/";
+    let (mut guard, now) = steered(page, |s| s.camera = Permission::Allow);
+    let camera = |id| EngineEvent::Request {
+        view: A,
+        id: RequestId(id),
+        request: Request::Permission {
+            origin: page.to_owned(),
+            kinds: vec![PermissionKind::Camera],
+        },
+    };
+    let allowed = |tasks: Vec<Task>| tasks == vec![Task::Answer(RequestId(1), Answer::Allow)];
+    assert!(allowed(guard.on_event(&camera(1), now)), "a tab gets it");
+    guard.set_glances([A]);
+    assert_eq!(
+        guard.on_event(&camera(2), now),
+        [Task::Answer(RequestId(2), Answer::Deny)]
+    );
+    guard.set_visible(&[A]);
+    guard.input(A, now);
+    let ask = from_frame(page, true, BridgeMessage::DisplayMedia { audio: false });
+    let tasks = guard.on_event(&ask, now);
+    assert!(
+        matches!(tasks[..], [Task::Share(berilo_share::Out::Reject { .. })]),
+        "{tasks:?}"
+    );
+    assert!(guard.sheet(A, now).is_none());
+}
+
+#[test]
+fn a_glances_other_questions_get_their_sheet() {
+    let (mut guard, now) = guard();
+    guard.set_glances([A]);
+    at(&mut guard, A, "https://a.example/", now);
+    assert!(guard.on_event(&dialog(A, 3), now).is_empty());
+    assert!(guard.sheet(A, now).is_some());
 }

@@ -17,6 +17,7 @@ struct Fake {
     open: Vec<(ViewId, String)>,
     hidden: Vec<(ViewId, bool)>,
     reloads: Vec<ViewId>,
+    sized: Vec<(ViewId, u32)>,
     events: Vec<EngineEvent>,
     /// The session folder each view was made in.
     sessions: Vec<PathBuf>,
@@ -48,7 +49,9 @@ impl Engine for Fake {
         self.reloads.push(view);
     }
     fn stop(&mut self, _: ViewId) {}
-    fn resize(&mut self, _: ViewId, _: ViewSize) {}
+    fn resize(&mut self, view: ViewId, size: ViewSize) {
+        self.sized.push((view, size.width));
+    }
     fn set_hidden(&mut self, view: ViewId, hidden: bool) {
         self.hidden.push((view, hidden));
     }
@@ -247,6 +250,39 @@ fn glance_promotes_to_tab() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(life.view_of(id), Some(view));
     assert_eq!(life.shown(), [id]);
     assert_eq!(engine.open.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn a_glance_keeps_its_card_size_until_it_becomes_a_tab() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut life, mut engine, mut profile) = setup(&["https://a.test/"]);
+    life.show(&mut engine, &mut profile, &[TabId(1)], 0)?;
+    let tab = life.view_of(TabId(1)).ok_or("no view")?;
+    let view = life.open_glance(&mut engine, "https://g.test/")?;
+    let size = |width| ViewSize {
+        width,
+        height: 100,
+        scale: 1.0,
+    };
+    life.resize_glance(&mut engine, size(300));
+    life.resize_glance(&mut engine, size(300));
+    life.resize(&mut engine, size(500));
+    assert_eq!(engine.sized, [(view, 300), (tab, 500)]);
+
+    engine.events.push(EngineEvent::Url {
+        view,
+        url: "https://g.test/next".into(),
+    });
+    engine.events.push(EngineEvent::Audio {
+        view,
+        playing: true,
+    });
+    life.pump(&mut engine, &mut profile);
+    assert!(life.glance().is_some_and(|g| g.committed));
+    let id = life.promote_glance(&mut engine, &mut profile, 0, 7)?;
+    assert_eq!(engine.sized.last(), Some(&(view, 500)));
+    let tab = profile.tab(id).ok_or("no tab")?;
+    assert!(tab.audio && tab.url == "https://g.test/next");
     Ok(())
 }
 

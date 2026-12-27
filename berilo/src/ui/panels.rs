@@ -1,6 +1,6 @@
 //! The downloads panel over the sidebar's bottom row, and the downloads button with its progress ring.
 
-use berilo_core::download::Class;
+use berilo_core::{download::Class, SidebarMode};
 use berilo_engine::DownloadState;
 use celestina_app::{
     controls::{icon_button, Label},
@@ -137,12 +137,13 @@ fn download_row(row: &Row, cx: &ViewCx<'_>) -> View {
         .child(end)
 }
 
-/// The downloads panel, newest first, hanging above the bottom row.
-pub fn downloads(rows: &[Row], x: f32, lift: f32, cx: &ViewCx<'_>) -> View {
+/// The downloads panel, newest first: from `top`, or else hanging above the
+/// bottom row, `lift` off the window's end.
+pub fn downloads(rows: &[Row], x: f32, lift: f32, top: Option<f32>, cx: &ViewCx<'_>) -> View {
     let shown: Vec<&Row> = rows.iter().rev().take(DL_MAX_ROWS).collect();
     let body = shown.len().max(1) as f32 * DL_ROW;
     let height = 2.0 * cx.theme.metrics.plate_padding + DL_HEADER + body;
-    let y = (cx.size.1 - lift - BOTTOM_ROW - SECTION_GAP - height).max(8.0);
+    let y = top.unwrap_or_else(|| (cx.size.1 - lift - BOTTOM_ROW - SECTION_GAP - height).max(8.0));
     let mut card = panel(DOWNLOADS_WIDTH, cx).absolute(x, y).child(
         centred(view::row(Key::named("dl-head")))
             .height(DL_HEADER)
@@ -269,12 +270,19 @@ pub fn downloads_button(ui: &Ui, beside: bool, cx: &ViewCx<'_>) -> View {
 /// The open panel's view.
 pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     Some(match ui.panel()? {
-        Panel::Downloads => downloads(
-            &ui.safety.rows,
-            anchor(ui, cx.theme).0,
-            super::sidebar::bottom_lift(ui, cx.theme),
-            cx,
-        ),
-        Panel::Vault => super::vault::panel(ui.safety.vault.as_ref()?, anchor(ui, cx.theme), cx),
+        Panel::Downloads => {
+            let (x, top) = if ui.mode() == SidebarMode::Rail {
+                let (x, y) = super::rail::downloads_origin(ui, cx.size.0);
+                (x, Some(y))
+            } else {
+                (anchor(ui, cx.size.0, cx.theme).0, None)
+            };
+            let lift = super::sidebar::bottom_lift(ui, cx.theme);
+            downloads(&ui.safety.rows, x, lift, top, cx)
+        }
+        Panel::Vault => {
+            let at = anchor(ui, cx.size.0, cx.theme);
+            super::vault::panel(ui.safety.vault.as_ref()?, at, cx)
+        }
     })
 }

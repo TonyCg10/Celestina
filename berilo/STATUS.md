@@ -1,6 +1,6 @@
 # Berilo status
 
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-27
 - **Implementation:** `BER-1` (plan chunks 1–22) on branch `unit/suite/BER-1`;
   evidence [2026-12-20-ber-1.md](../docs/evidence/2026-12-20-ber-1.md).
 - **Author validation:** none yet; nobody has run Berilo. Rows `VAL-BER-1-*` in
@@ -25,6 +25,10 @@
   the home button and Alt+Home take the active tab there (BER-6). Ajustes can
   turn its sites off per profile; notices sit at the lower right and close on
   a press (BER-7).
+- A page can take the screen, shows its hovered link and tooltips, drags inside itself and takes
+  dropped files; dark mode can dim a page; a link or a selection opens in a glance (BER-15).
+  `berilo-copy` holds the product copy and `berilo-web` those states and views. In the icon column a
+  top bar holds navigation, address, downloads, settings and the space selector. Not seen on screen.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

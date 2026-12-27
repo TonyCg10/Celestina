@@ -12,13 +12,14 @@ use std::{
 use berilo_core::{permissions::Permissions, site};
 use berilo_engine::bridge::{BridgeMessage, FormKind, FrameRef};
 use berilo_engine::{
-    Answer, CdpCall, DownloadId, DownloadState, EngineEvent, Request, RequestId, ViewId,
+    Answer, CdpCall, DownloadId, DownloadState, EngineEvent, PermissionKind, Request, RequestId,
+    ViewId,
 };
 use url::Url;
 
 use berilo_blocker::{cosmetic, Blocker};
 use berilo_bridge::{self as bridge, Bridge, Outcome};
-use berilo_dark::Dark;
+use berilo_dark::{Dark, Mode, SiteDark, Sites};
 use berilo_downloads::{self as downloads, Downloads, Finished, Gate, Many, Row};
 use berilo_page::zoom::{self, Step, Zooms};
 use berilo_prompts::{
@@ -102,7 +103,7 @@ pub enum Task {
     SaveCerts(certs::Snapshot),
     SaveDark {
         on: bool,
-        off: HashSet<String>,
+        sites: Sites,
     },
     SaveShield(HashSet<String>),
     /// The sites' own zooms changed: the engine takes them.
@@ -196,7 +197,8 @@ impl Sheet {
 pub struct ShieldInfo {
     pub site: String,
     pub blocking_off: bool,
-    pub dark_off: bool,
+    /// What the site is shown as.
+    pub dark: SiteDark,
 }
 
 /// A second download from a tab without new input, waiting for a yes.
@@ -216,8 +218,7 @@ pub struct Guard {
     prompts: Prompts,
     pub downloads: Downloads,
     dark: Dark,
-    /// Dark mode on, and forced over a page's own dark theme.
-    dark_policy: (bool, bool),
+    dark_mode: Mode,
     /// A middle click on a link shows the tab it opens.
     show_middle_click: bool,
     image_zoom: bool,
@@ -258,6 +259,8 @@ pub struct Guard {
     blocking: Option<berilo_blocker::Config>,
     /// The views on screen now.
     visible: HashSet<ViewId>,
+    /// Views that are a glance: no tab of theirs could show a live indicator.
+    glances: HashSet<ViewId>,
     /// Views whose top frame committed past a certificate error, as the
     /// engine reports it (the pass may come from another tab).
     cert_errors: HashSet<ViewId>,
@@ -291,7 +294,7 @@ impl Guard {
             prompts: Prompts::new(Permissions::default(), now),
             downloads: Downloads::default(),
             dark: Dark::new(true, HashSet::new()),
-            dark_policy: (true, false),
+            dark_mode: Mode::Auto,
             show_middle_click: false,
             image_zoom: true,
             zooms: Zooms::default(),
@@ -321,6 +324,7 @@ impl Guard {
             rules: Rules::default(),
             configured: false,
             visible: HashSet::new(),
+            glances: HashSet::new(),
             cert_errors: HashSet::new(),
             commits: HashMap::new(),
         }
@@ -369,8 +373,7 @@ impl Guard {
         }
         for held in std::mem::take(&mut self.held) {
             let Held::Request(view, id, request) = held;
-            let actions = self.prompts.request(view, id, request, now);
-            tasks.extend(self.tasks_of(actions, now));
+            tasks.extend(self.request(view, id, request, now));
         }
         tasks
     }
@@ -413,10 +416,11 @@ impl Guard {
         self.show_middle_click = values.middle_click == MiddleClick::Show;
         self.image_zoom = values.image_zoom;
         self.packages.set_image_zoom(values.image_zoom);
-        self.dark_policy = match values.dark {
-            DarkMode::Auto => (true, false),
-            DarkMode::Always => (true, true),
-            DarkMode::Off => (false, false),
+        self.dark_mode = match values.dark {
+            DarkMode::Auto => Mode::Auto,
+            DarkMode::Always => Mode::Always,
+            DarkMode::Dimmed => Mode::Dimmed,
+            DarkMode::Off => Mode::Off,
         };
         self.rules = Rules::from(values);
         self.configured = true;
@@ -450,12 +454,16 @@ impl Guard {
     }
 
     fn apply_dark(&mut self) -> Vec<Task> {
-        let (on, force) = self.dark_policy;
         self.dark
-            .set_policy(on, force)
+            .set_mode(self.dark_mode)
             .into_iter()
             .map(|(v, call)| Task::Cdp(v, call))
             .collect()
+    }
+
+    /// Whether Berilo dims the page in `view`.
+    pub fn dimmed(&self, view: ViewId) -> bool {
+        self.dark.dimmed(view)
     }
 
     /// The sites dark mode is off for, in order.
@@ -500,6 +508,25 @@ impl Guard {
             .collect()
     }
 
+    /// A held request, decided as any tab's; a glance gets no camera,
+    /// microphone or pointer lock, which only a tab can show and stop (5.3).
+    fn request(
+        &mut self,
+        view: ViewId,
+        id: RequestId,
+        request: Request,
+        now: Instant,
+    ) -> Vec<Task> {
+        let unshown = |k: &PermissionKind| *k != PermissionKind::Notifications;
+        if self.glances.contains(&view)
+            && matches!(&request, Request::Permission { kinds, .. } if kinds.iter().any(unshown))
+        {
+            return vec![Task::Answer(id, Answer::Deny)];
+        }
+        let actions = self.prompts.request(view, id, request, now);
+        self.tasks_of(actions, now)
+    }
+
     /// What an engine event asks of the window; events the guard does not
     /// follow give nothing.
     pub fn on_event(&mut self, ev: &EngineEvent, now: Instant) -> Vec<Task> {
@@ -509,8 +536,7 @@ impl Guard {
                     self.held.push(Held::Request(*view, *id, request.clone()));
                     return Vec::new();
                 }
-                let actions = self.prompts.request(*view, *id, request.clone(), now);
-                self.tasks_of(actions, now)
+                self.request(*view, *id, request.clone(), now)
             }
             EngineEvent::Url { view, url } => {
                 let changed = site_of_url(url) != self.urls.get(view).and_then(|u| site_of_url(u));
@@ -613,6 +639,11 @@ impl Guard {
         self.prompts.input(view, now);
         self.bridge.input(view, now);
         self.downloads.input(view);
+    }
+
+    /// Whether a page of `view` may take the screen now (5.3).
+    pub fn fullscreen_gesture(&self, view: ViewId, now: Instant) -> bool {
+        self.prompts.fullscreen_gesture(view, now)
     }
 
     /// Refuses what waited too long.
@@ -902,7 +933,8 @@ impl Guard {
             Outcome::DisplayMedia { view, frame } => {
                 let tab = berilo_share::Tab {
                     top_url: self.urls.get(&view).cloned().unwrap_or_default(),
-                    visible: self.visible.contains(&view),
+                    // A glance shares nothing: no tab of it could say so.
+                    visible: self.visible.contains(&view) && !self.glances.contains(&view),
                     input_at: self.bridge.input_at(view),
                 };
                 let outs = self.shares.request(view, &frame, &tab, now);
@@ -941,6 +973,11 @@ impl Guard {
     /// The views on screen now (a share needs its tab visible).
     pub fn set_visible(&mut self, views: &[ViewId]) {
         self.visible = views.iter().copied().collect();
+    }
+
+    /// The views that are a glance now.
+    pub fn set_glances(&mut self, views: impl IntoIterator<Item = ViewId>) {
+        self.glances = views.into_iter().collect();
     }
 
     /// The portal answered for the view's share.
@@ -1164,7 +1201,7 @@ impl Guard {
         Some(ShieldInfo {
             site: site_label(&key),
             blocking_off: self.shield_off.contains(&key),
-            dark_off: self.dark.site_off(&key),
+            dark: self.dark.shown(&key),
         })
     }
 
@@ -1211,26 +1248,26 @@ impl Guard {
         }
     }
 
-    /// Turns dark mode off (or on) for the site of `view`.
-    pub fn set_dark_off(&mut self, view: ViewId, off: bool) -> Vec<Task> {
+    /// Keeps `choice` for the site of `view`.
+    pub fn set_dark(&mut self, view: ViewId, choice: SiteDark) -> Vec<Task> {
         let Some(key) = self.urls.get(&view).and_then(|u| site_of_url(u)) else {
             return Vec::new();
         };
-        self.set_dark_site(&key, off)
+        self.set_dark_site(&key, Some(choice))
     }
 
-    /// Turns dark mode off (or on) for the site `key`, and keeps it.
-    pub fn set_dark_site(&mut self, key: &str, off: bool) -> Vec<Task> {
+    /// The same for the site `key`; `None` leaves it to the setting.
+    pub fn set_dark_site(&mut self, key: &str, choice: Option<SiteDark>) -> Vec<Task> {
         let mut tasks: Vec<Task> = self
             .dark
-            .set_site(key, off)
+            .set_site(key, choice)
             .into_iter()
             .map(|(v, call)| Task::Cdp(v, call))
             .collect();
         if self.save_dark {
             tasks.push(Task::SaveDark {
                 on: self.dark.is_on(),
-                off: self.dark.off_sites().clone(),
+                sites: self.dark.sites().clone(),
             });
         }
         tasks

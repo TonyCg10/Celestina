@@ -9,6 +9,113 @@ use crate::policy::Policy;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ViewId(pub u64);
 
+/// The most characters of a hovered address and of a tooltip taken from a page.
+pub const STATUS_MAX: usize = 2048;
+pub const TOOLTIP_MAX: usize = 1024;
+
+/// `text` cut to `max` characters; `None` when empty.
+pub fn page_text(text: &str, max: usize) -> Option<String> {
+    (!text.is_empty()).then(|| text.chars().take(max).collect())
+}
+
+/// The longest side of a page's drag picture, in its pixels and on screen.
+pub const DRAG_IMAGE_MAX: u32 = 512;
+
+/// The picture a page's drag shows, as straight RGBA.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DragImage {
+    pub rgba: Vec<u8>,
+    /// The size of `rgba`.
+    pub pixels: (u32, u32),
+    /// The size it is drawn at, in logical px.
+    pub size: (u32, u32),
+    /// Where in `size` the pointer holds it.
+    pub hotspot: (i32, i32),
+}
+
+/// `rgba` of `pixels` as a drag picture of logical `size`, both sides of each
+/// bounded to [`DRAG_IMAGE_MAX`]: more pixels are sampled down and a larger
+/// picture is drawn smaller. `None` unless `rgba` holds exactly `pixels`.
+pub fn drag_image(
+    rgba: Vec<u8>,
+    (width, height): (u32, u32),
+    size: (u32, u32),
+    hotspot: (i32, i32),
+) -> Option<DragImage> {
+    let bytes = (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)?;
+    if bytes == 0 || rgba.len() != bytes || size.0 == 0 || size.1 == 0 {
+        return None;
+    }
+    let step = width.max(height).div_ceil(DRAG_IMAGE_MAX) as usize;
+    let pixels = (width.div_ceil(step as u32), height.div_ceil(step as u32));
+    let rgba = if step == 1 {
+        rgba
+    } else {
+        rgba.chunks_exact(width as usize * 4)
+            .step_by(step)
+            .flat_map(|row| row.chunks_exact(4).step_by(step).flatten().copied())
+            .collect()
+    };
+    let shrink = (f64::from(DRAG_IMAGE_MAX) / f64::from(size.0.max(size.1))).min(1.0);
+    let side = |px: u32| ((f64::from(px) * shrink) as u32).max(1);
+    let size = (side(size.0), side(size.1));
+    let held = |at: i32, side: u32| ((f64::from(at) * shrink) as i32).clamp(0, side as i32);
+    Some(DragImage {
+        rgba,
+        pixels,
+        size,
+        hotspot: (held(hotspot.0, size.0), held(hotspot.1, size.1)),
+    })
+}
+
+/// What a drop would do where a page's drag is now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragOp {
+    /// Nothing there takes it.
+    None,
+    Copy,
+    Move,
+    Link,
+}
+
+/// The most files one drop from another app names.
+pub const DRAG_FILES_MAX: usize = 256;
+
+/// A step of a view's drag ([`Engine::drag`]), in the view's logical px: one
+/// the page started (`Move`, `Drop`), or files from another app (`FilesOver`,
+/// `Files`). `Cancel` ends either.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DragStep {
+    /// The pointer moved; outside the view this cancels.
+    Move {
+        x: f32,
+        y: f32,
+        mods: Mods,
+    },
+    /// The button was released; outside the view this cancels.
+    Drop {
+        x: f32,
+        y: f32,
+        mods: Mods,
+    },
+    /// Files are being dragged over the view: the page learns that, and
+    /// nothing about them.
+    FilesOver {
+        x: f32,
+        y: f32,
+    },
+    /// The person dropped `paths`: the page gets them as a copy, at most
+    /// [`DRAG_FILES_MAX`]. Only from a drop the person made.
+    Files {
+        paths: Vec<PathBuf>,
+        x: f32,
+        y: f32,
+    },
+    Cancel,
+}
+
 /// The largest favicon side Berilo takes, in pixels (threat model 4.4).
 pub const FAVICON_MAX: u32 = 256;
 
@@ -232,6 +339,11 @@ pub enum EngineEvent {
         can_back: bool,
         can_forward: bool,
     },
+    /// How much of the page has loaded, 0 to 1.
+    Progress {
+        view: ViewId,
+        value: f32,
+    },
     /// The page started or stopped playing sound.
     Audio {
         view: ViewId,
@@ -240,6 +352,44 @@ pub enum EngineEvent {
     Cursor {
         view: ViewId,
         cursor: Cursor,
+    },
+    /// The address of the link under the pointer or with the keyboard focus;
+    /// `None` once there is none. Page data, at most [`STATUS_MAX`] characters.
+    Status {
+        view: ViewId,
+        url: Option<String>,
+    },
+    /// The page's tooltip for what the pointer is on, or `None`. Page data,
+    /// at most [`TOOLTIP_MAX`] characters.
+    Tooltip {
+        view: ViewId,
+        text: Option<String>,
+    },
+    /// The text now selected in the page, or empty. A click that collapses a
+    /// selection is not always reported. Page data, at
+    /// most [`MENU_TEXT_MAX`] characters; never logged.
+    Selection {
+        view: ViewId,
+        text: String,
+    },
+    /// The person began to drag something of the page. It can be dropped only
+    /// in this view, and ends with [`EngineEvent::DragEnded`].
+    DragStarted {
+        view: ViewId,
+        image: Option<DragImage>,
+    },
+    DragCursor {
+        view: ViewId,
+        op: DragOp,
+    },
+    /// The drag was dropped or cancelled; once per [`EngineEvent::DragStarted`].
+    DragEnded {
+        view: ViewId,
+    },
+    /// The page asked to fill the screen, or stopped (HTML fullscreen).
+    Fullscreen {
+        view: ViewId,
+        on: bool,
     },
     /// The renderer died; the view shows nothing until reloaded.
     Crashed {
@@ -616,6 +766,10 @@ pub trait Engine {
     /// A hidden view draws no frames and its timers slow down.
     fn set_hidden(&mut self, view: ViewId, hidden: bool);
     fn send(&mut self, view: ViewId, event: InputEvent);
+    /// Moves, drops or cancels the drag `view` has under way. While there is
+    /// one, [`Engine::send`] takes pointer moves, the release and Escape for
+    /// it by itself.
+    fn drag(&mut self, _view: ViewId, _step: DragStep) {}
     /// Starts a DevTools call; its result comes as [`EngineEvent::Cdp`] with
     /// the returned number.
     fn cdp(&mut self, view: ViewId, call: CdpCall) -> u32;
@@ -632,6 +786,8 @@ pub trait Engine {
     /// Stops a running download; its `.crdownload` part is removed by the
     /// engine. The default does nothing (engines without downloads).
     fn cancel_download(&mut self, _id: DownloadId) {}
+    /// Takes the view's page out of HTML fullscreen.
+    fn exit_fullscreen(&mut self, _view: ViewId) {}
     /// Runs `command` on the view's focused frame.
     fn edit(&mut self, _view: ViewId, _command: EditCommand) {}
     /// Downloads `url` as the page's own save would; it comes back as a
@@ -646,6 +802,24 @@ pub trait Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drag_picture_is_bounded_in_pixels_and_on_screen() {
+        let px = |w: u32, h: u32| vec![7; (w * h * 4) as usize];
+        let small = drag_image(px(20, 10), (20, 10), (10, 5), (4, 2));
+        assert_eq!(
+            small.map(|i| (i.pixels, i.size, i.hotspot, i.rgba.len())),
+            Some(((20, 10), (10, 5), (4, 2), 800))
+        );
+        let big = drag_image(px(1600, 300), (1600, 300), (800, 150), (400, 900));
+        assert_eq!(
+            big.map(|i| (i.pixels, i.size, i.hotspot, i.rgba.len())),
+            Some(((400, 75), (512, 96), (256, 96), 400 * 75 * 4))
+        );
+        assert!(drag_image(px(2, 2), (2, 3), (2, 2), (0, 0)).is_none());
+        assert!(drag_image(Vec::new(), (0, 0), (1, 1), (0, 0)).is_none());
+        assert!(drag_image(px(2, 2), (2, 2), (0, 2), (0, 0)).is_none());
+    }
 
     #[test]
     fn a_favicon_is_taken_only_within_its_bounds() {

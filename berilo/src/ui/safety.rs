@@ -16,6 +16,7 @@ use super::{
 };
 use crate::{
     copy,
+    dark::SiteDark,
     downloads::{self, Row},
     guard::{Sheet, SheetId, ShieldInfo},
 };
@@ -285,7 +286,7 @@ impl Ui {
         Vec::new()
     }
 
-    /// The shield's menu: the site and its two switches. The blocked count is
+    /// The shield's menu: the site, its blocking switch and how it is darkened. The blocked count is
     /// not shown: the engine does not report one.
     fn shield_menu(&mut self) -> Vec<Effect> {
         self.safety.panel = None;
@@ -293,7 +294,7 @@ impl Ui {
         let site = info.map_or_else(String::new, |i| i.site.clone());
         let global = self.settings.values.blocker;
         let blocking = info.is_some_and(|i| !i.blocking_off);
-        let dark = info.is_some_and(|i| !i.dark_off);
+        let dark = info.map(|i| i.dark);
         let mut menu = Menu::new();
         menu.inert(MenuItem::section(
             info.map_or(copy::SHIELD_NO_SITE, |i| i.site.as_str()),
@@ -317,10 +318,19 @@ impl Ui {
                 ..item(copy::SHIELD_BLOCKING_OFF, "shield")
             });
         }
-        menu.push(
-            choice(copy::SHIELD_DARK, "moon", dark),
-            MenuAction::Dark { site, off: dark },
-        );
+        for (label, icon, value) in [
+            (copy::SHIELD_DARK, "moon", SiteDark::Dark),
+            (copy::SHIELD_DIMMED, "circle", SiteDark::Dimmed),
+            (copy::SHIELD_ORIGINAL, "sun", SiteDark::Original),
+        ] {
+            menu.push(
+                choice(label, icon, dark == Some(value)),
+                MenuAction::Dark {
+                    site: site.clone(),
+                    choice: value,
+                },
+            );
+        }
         if let Some(weeks) = self.settings.engine_weeks {
             menu.inert(MenuItem {
                 enabled: false,

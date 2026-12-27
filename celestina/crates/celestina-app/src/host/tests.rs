@@ -62,6 +62,7 @@ struct Log {
     /// Each `App::secret_changed`, by key.
     secret_changes: Vec<Key>,
     moves: bool,
+    follows: bool,
     typed: Vec<(String, Vec<u8>)>,
     tokens: Vec<(u64, Option<String>)>,
     keys_at_shortcut: Vec<(Option<(u32, Modifiers)>, bool)>,
@@ -189,6 +190,10 @@ impl App for Probe {
 
     fn drop_moves(&self) -> bool {
         self.log.borrow().moves
+    }
+
+    fn drop_follows(&self, key: Key) -> bool {
+        self.log.borrow().follows && key == button()
     }
 
     fn pasted_typed(&mut self, mime: &str, bytes: Vec<u8>, _cx: &mut AppCx<'_>) {
@@ -1266,6 +1271,26 @@ fn hover_follows_the_node_and_clears_on_leave() {
             hover(None)
         ]
     );
+}
+
+#[test]
+fn a_followed_node_hears_every_motion_and_its_point() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    log.borrow_mut().follows = true;
+    lay_out(&mut host);
+    let (x, y) = centre_of(&host, button());
+    let over = |x| InputEvent::DropMotion { x, y, action: None };
+    send(&mut host, &mut fx, over(x));
+    send(&mut host, &mut fx, over(x + 1.0));
+    send(&mut host, &mut fx, InputEvent::DropLeave);
+    let hover = |key| UiEvent::DropHover { key };
+    assert_eq!(
+        drop_events(&log),
+        vec![hover(Some(button())), hover(Some(button())), hover(None)]
+    );
+    let at = |x| Some(((x, y), None));
+    assert_eq!(log.borrow().drop_points, vec![at(x), at(x + 1.0), None]);
 }
 
 #[test]

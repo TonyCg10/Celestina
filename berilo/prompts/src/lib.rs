@@ -519,6 +519,14 @@ impl Prompts {
         self.views.entry(view).or_default().visit.input(ms);
     }
 
+    /// Whether `view` had real input recently enough to take the screen.
+    pub fn fullscreen_gesture(&self, view: ViewId, now: Instant) -> bool {
+        let ms = self.ms(now);
+        self.views
+            .get(&view)
+            .is_some_and(|v| v.visit.fullscreen_gesture(ms))
+    }
+
     /// Whether a tab is on a certificate exception (the vault refuses to
     /// fill and the bar stays red).
     pub fn on_cert_exception(&self, view: ViewId) -> bool {

@@ -79,7 +79,7 @@ impl<E: Host> Browser<E> {
     /// The system gave the selection: to the person's paste first.
     pub(super) fn pasted_here(&mut self, mime: &str, bytes: Vec<u8>, cx: &mut AppCx<'_>) {
         if let Some((view, _)) = self.paste_for.take() {
-            if self.active_view() == Some(view) {
+            if self.front_view() == Some(view) {
                 if let Some(payload) = clipboard::paste_payload(mime, bytes) {
                     self.engine.bridge_send(view, None, "paste", &payload);
                 }

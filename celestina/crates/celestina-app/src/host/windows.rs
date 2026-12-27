@@ -167,6 +167,10 @@ impl<A: App> Host<A> {
         }
     }
 
+    pub(super) fn window_at(&self, id: WindowId) -> Option<usize> {
+        self.windows.iter().position(|window| window.id == id)
+    }
+
     /// The surface of the second window `id`, while it has one.
     pub(super) fn second_window_surface(&self, id: WindowId) -> Option<SurfaceId> {
         self.windows

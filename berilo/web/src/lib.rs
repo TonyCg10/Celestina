@@ -1,0 +1,98 @@
+//! What a page expects and Berilo draws or decides: full screen, the hovered
+//! link's address, page tooltips, the loading line, drags, dropped files, the dim over a page and the glance
+//! card. State and views, without a window.
+
+#![forbid(unsafe_code)]
+
+use std::time::Duration;
+
+use celestina_app::{Glide, Key, ViewCx};
+
+const LINE_TRAVEL: Duration = Duration::from_millis(200);
+
+pub mod drag;
+pub mod files;
+pub mod fullscreen;
+pub mod glance;
+pub mod hover;
+pub mod loading;
+pub mod notice;
+pub mod veil;
+
+/// The web address that stands behind `url`: itself, or the origin a `blob:`
+/// address was made by. `None` for any other scheme.
+fn web_inside(url: &str) -> Option<url::Url> {
+    let url = url::Url::parse(url).ok()?;
+    let url = if url.scheme() == "blob" {
+        url::Url::parse(url.path()).ok()?
+    } else {
+        url
+    };
+    matches!(url.scheme(), "http" | "https").then_some(url)
+}
+
+/// `node` as wide and as tall as what it is put in.
+fn filled(mut node: celestina_ui::View) -> celestina_ui::View {
+    node.style.size.width = taffy::Dimension::percent(1.0);
+    node.style.size.height = taffy::Dimension::percent(1.0);
+    node
+}
+
+/// What one window holds of what its page asked.
+#[derive(Default)]
+pub struct Web {
+    pub fullscreen: fullscreen::Fullscreen,
+    pub hover: hover::Hover,
+    pub loading: loading::Loading,
+    pub drag: drag::Drag,
+    pub files: files::Files,
+    pub glance: glance::Glance,
+}
+
+impl Web {
+    /// How much of the page in `front` has loaded, while there is a line to
+    /// draw: none in full screen, where the page is alone.
+    pub fn loading_line(&self, front: Option<berilo_engine::seam::ViewId>) -> Option<f32> {
+        front
+            .filter(|_| self.fullscreen.view().is_none())
+            .and_then(|view| self.loading.of(view))
+    }
+
+    /// The line of the view in front, travelling to the engine's progress, at
+    /// once under reduced motion.
+    pub fn load_line(
+        &self,
+        front: Option<berilo_engine::seam::ViewId>,
+        cx: &ViewCx<'_>,
+    ) -> Option<celestina_ui::View> {
+        let to = self.loading_line(front)?;
+        // A track of its own for each view: a change of tab does not travel.
+        let key = Key::indexed("load-line", front?.0);
+        let at = cx.glide(key, 0, to, Glide::standard(LINE_TRAVEL));
+        Some(loading::line(at))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use berilo_engine::seam::ViewId;
+
+    use super::*;
+
+    #[test]
+    fn the_line_follows_the_front_view_and_full_screen_hides_it() {
+        let mut web = Web::default();
+        let (a, b) = (ViewId(1), ViewId(2));
+        web.loading.set(a, true);
+        web.loading.progress(a, 0.5);
+        assert_eq!(web.loading_line(Some(a)), Some(0.5));
+        assert_eq!(web.loading_line(Some(b)), None, "another tab in front");
+        assert_eq!(web.loading_line(None), None);
+        assert!(web
+            .fullscreen
+            .enter(a, "https://a.example/", true, Instant::now()));
+        assert_eq!(web.loading_line(Some(a)), None);
+    }
+}

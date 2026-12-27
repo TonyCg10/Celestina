@@ -235,7 +235,7 @@ pub enum Effect {
     /// The shield's switch: the blocker is off (true) or on for the site.
     BlockingOff(bool),
     /// The shield's dark mode switch: off (true) or on for the site.
-    DarkOff(bool),
+    Dark(crate::dark::SiteDark),
     /// The link sheet's answer: open the waiting addresses in this profile.
     OpenLinks(berilo_core::ProfileId),
     DownloadAction(berilo_engine::DownloadId, crate::downloads::Action),
@@ -304,7 +304,7 @@ pub enum MenuAction {
     },
     Dark {
         site: String,
-        off: bool,
+        choice: crate::dark::SiteDark,
     },
     /// An option of the menu of the settings row of this id.
     Setting(&'static str, usize),
@@ -383,6 +383,8 @@ pub struct Ui {
     pub(crate) address: Address,
     pub(crate) home: home::State,
     pub(crate) safety: safety::Safety,
+    /// What the page in front asked of the window.
+    pub web: crate::web::Web,
 }
 
 impl Ui {
@@ -422,7 +424,26 @@ impl Ui {
             address: Address::new(),
             home: home::State::default(),
             safety: safety::Safety::new(),
+            web: crate::web::Web::default(),
         }
+    }
+
+    /// Whether something of Berilo takes the page's place or sits over it.
+    pub fn covers_page(&self, profile: &Profile) -> bool {
+        self.settings.open || self.is_home(profile) || self.over_page()
+    }
+
+    /// Whether something of Berilo sits over the page area's place.
+    pub fn over_page(&self) -> bool {
+        self.settings.packages.install.is_some()
+            || self.sheet().is_some()
+            || self.panel().is_some()
+            || self.dialog.is_some()
+            || self.profile_dialog.is_some()
+            || self.import.is_some()
+            || !self.link.is_empty()
+            || self.safety.dim
+            || self.address.editing
     }
 
     pub fn space(&self) -> SpaceId {
@@ -442,6 +463,16 @@ impl Ui {
             node.style.inset.left = taffy::LengthPercentageAuto::auto();
         }
         node
+    }
+
+    /// [`Ui::mirrored`] for what hangs from a control: the icon column's top
+    /// bar gives places in the window already, whichever side the column is on.
+    pub(crate) fn hung(&self, node: View) -> View {
+        if self.mode == SidebarMode::Rail {
+            node
+        } else {
+            self.mirrored(node)
+        }
     }
 
     /// The height of a tab row at the chosen density.
@@ -1132,7 +1163,7 @@ impl Ui {
             MenuAction::Blocking { site, off } => {
                 self.shield_picked(&site, Effect::BlockingOff(off))
             }
-            MenuAction::Dark { site, off } => self.shield_picked(&site, Effect::DarkOff(off)),
+            MenuAction::Dark { site, choice } => self.shield_picked(&site, Effect::Dark(choice)),
             MenuAction::Page(view, action) => vec![Effect::Page(view, action)],
             MenuAction::Setting(id, index) => self.settings_menu(id, index),
         }

@@ -132,6 +132,18 @@ pub fn to_path(uri: &str) -> Result<PathBuf, FileUriError> {
     Ok(percent::path_from_bytes(&bytes))
 }
 
+/// The local paths a `text/uri-list` names: blank lines, `#` comments and
+/// URIs that are not local files are skipped.
+#[must_use]
+pub fn from_uri_list(bytes: &[u8]) -> Vec<PathBuf> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| to_path(line).ok())
+        .collect()
+}
+
 /// The canonical `file://` URI of an absolute path, or `None` for a relative
 /// one, which names no file until a working directory is chosen.
 ///
@@ -150,7 +162,7 @@ pub fn from_path(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{from_path, to_path, FileUriError};
+    use super::{from_path, from_uri_list, to_path, FileUriError};
     use std::path::{Path, PathBuf};
 
     #[test]
@@ -211,6 +223,15 @@ mod tests {
         assert_eq!(to_path("file:///a%2"), Err(FileUriError::InvalidEscape));
         assert_eq!(to_path("file:///a%zz"), Err(FileUriError::InvalidEscape));
         assert_eq!(to_path("file:///a%41%2f"), Ok(PathBuf::from("/aA/")));
+    }
+
+    #[test]
+    fn a_uri_list_names_only_its_local_files() {
+        let list = b"# a comment\r\nfile:///a%20b\r\n\r\nhttps://c.example/d\r\n/e\r\nfile://other/f\r\n  file://localhost/g  \n";
+        assert_eq!(
+            from_uri_list(list),
+            [PathBuf::from("/a b"), PathBuf::from("/g")]
+        );
     }
 
     #[test]

@@ -1,15 +1,28 @@
 // language-contract: product-copy
 //! The words a person reads in Berilo: the one file of product copy
-//! (Spanish). Every other file is English.
+//! (Spanish). Every other file is English. Its own package: `berilo` stays
+//! under the crate size cap.
+
+#![forbid(unsafe_code)]
 
 use berilo_settings::{ActionId, SectionWords, Words};
 use berilo_settings_ui::{KeyNames, ListWords, Texts};
+
+/// The notice of a full-screen page, after the site's name.
+pub const FULLSCREEN_IS_ON: &str = "está en pantalla completa";
+pub const FULLSCREEN_HOW: &str = "Pulsa Esc para salir";
+/// The link capsule names these addresses instead of showing them.
+pub const LINK_RUNS_CODE: &str = "Ejecuta código de esta página (javascript:)";
+pub const LINK_HOLDS_DATA: &str = "Abre datos escritos en el propio enlace (data:)";
 
 /// The application's name, in the window's title.
 pub const APP_NAME: &str = "Berilo";
 
 /// The glance's button that turns it into a tab of its own.
 pub const GLANCE_OPEN_AS_TAB: &str = "Abrir como pestaña";
+pub const GLANCE_CLOSE: &str = "Cerrar (Esc)";
+/// The page menu's row that searches the selection in a glance.
+pub const PAGE_SEARCH_GLANCE: &str = "Buscar en un vistazo";
 
 /// The page area once the engine stopped because a page ran outside its
 /// sandbox (threat model 4.1).
@@ -317,14 +330,16 @@ pub fn download_ask_name(name: &str) -> String {
 
 // The shield panel (preview section 2).
 pub const SHIELD_BLOCKING: &str = "Bloqueo en este sitio";
-pub const SHIELD_DARK: &str = "Modo oscuro en este sitio";
+pub const SHIELD_DARK: &str = "Oscuro";
+pub const SHIELD_DIMMED: &str = "Atenuado";
+pub const SHIELD_ORIGINAL: &str = "Original";
 pub const SHIELD_BLOCKING_OFF: &str = "Bloqueo apagado en Ajustes"; // derived
 
-pub const BLOCKER_WORDS: crate::prefs_ui::BlockerWords = crate::prefs_ui::BlockerWords {
+pub const BLOCKER_WORDS: berilo_settings_ui::BlockerWords = berilo_settings_ui::BlockerWords {
     count: sites_count,
-    site: crate::guard::site_label,
+    site: berilo_guard::site_label,
     updated: |when| {
-        use crate::blocker::update::When;
+        use berilo_blocker::update::When;
         match when {
             None => "Nunca".to_owned(),
             Some(When::Today(time)) => format!("hoy a las {time}"),
@@ -411,8 +426,8 @@ pub const VAULT_CHANGED: &str = "La página ha cambiado";
 pub const VAULT_NO_ANSWER: &str = "La bóveda no responde";
 pub const VAULT_COPY: &str = "Copiar";
 pub const VAULT_COPIED: &str = "Copiada; se borra en 30 s";
-pub fn vault_copied(rule: crate::prefs::VaultClipboard) -> &'static str {
-    use crate::prefs::VaultClipboard as Rule;
+pub fn vault_copied(rule: berilo_settings::VaultClipboard) -> &'static str {
+    use berilo_settings::VaultClipboard as Rule;
     match rule {
         Rule::Sec10 => "Copiada; se borra en 10 s",
         Rule::Sec30 => VAULT_COPIED,
@@ -528,7 +543,7 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "density" "Densidad" "" ["Normal", "Compacta"];
     "pin_columns" "Columnas de fijadas" "" ["3", "4", "5"];
     "compact_delay" "La barra compacta aparece tras" "" ["Al momento", "250 ms", "500 ms"];
-    "dark" "Modo oscuro" "Solo oscurece las páginas que no traen uno" ["Automático", "Siempre", "Apagado"];
+    "dark" "Modo oscuro" "Solo oscurece las páginas que no traen uno" ["Automático", "Siempre", "Atenuado", "Apagado"];
     "dark_sites" "Sitios sin modo oscuro" "" ["Editar…"];
     "zoom" "Zoom normal" "Cada sitio recuerda el suyo" ["90 %", "100 %", "110 %", "125 %"];
     "min_font" "Letra mínima" "" ["Ninguna", "12 px", "14 px"];
@@ -918,7 +933,7 @@ pub const HOME_EMPTY_TITLE: &str = "Todavía no hay sitios aquí";
 pub const HOME_EMPTY_HINT: &str = "Los que más visites con este perfil aparecerán en Inicio. Las pestañas fijadas no salen, porque ya las tienes en la barra.";
 
 /// The vault panel's copy, as its model takes it.
-pub const VAULT_TEXTS: crate::vault::control::Texts = crate::vault::control::Texts {
+pub const VAULT_TEXTS: berilo_vault_io::control::Texts = berilo_vault_io::control::Texts {
     changed: VAULT_CHANGED,
     no_answer: VAULT_NO_ANSWER,
     copied: VAULT_COPIED,

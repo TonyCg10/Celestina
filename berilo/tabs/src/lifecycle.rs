@@ -123,20 +123,15 @@ impl Lifecycle {
             .collect()
     }
 
-    /// The page area changed size: every live view is drawn at `size` now,
-    /// and views made later start at it.
+    /// The page area changed size: every live tab view is drawn at `size`
+    /// now, and views made later start at it.
     pub fn resize<E: Engine>(&mut self, engine: &mut E, size: ViewSize) {
         if self.size == size {
             return;
         }
         self.size = size;
-        for view in self
-            .views
-            .values()
-            .copied()
-            .chain(self.glance.as_ref().map(|g| g.view))
-        {
-            engine.resize(view, size);
+        for view in self.views.values() {
+            engine.resize(*view, size);
         }
     }
 
@@ -301,8 +296,15 @@ impl Lifecycle {
         };
         if let Some(glance) = self.glance.as_mut().filter(|glance| glance.view == view) {
             match event {
-                EngineEvent::Title { title, .. } => glance.title.clone_from(title),
-                EngineEvent::Url { url, .. } => glance.url.clone_from(url),
+                EngineEvent::Title { title, .. } => {
+                    glance.title.clone_from(title);
+                    clamp_title(&mut glance.title);
+                }
+                EngineEvent::Url { url, .. } => {
+                    glance.url.clone_from(url);
+                    glance.committed = true;
+                }
+                EngineEvent::Audio { playing, .. } => glance.audio = *playing,
                 EngineEvent::Closed { .. } => self.glance = None,
                 _ => {}
             }

@@ -15,8 +15,8 @@ use super::filters::Verdict;
 use super::requests::{self, Held};
 use super::state::{self, Pictures};
 use crate::seam::{
-    CertError, Cursor, EditState, EngineEvent, PageMenu, Request, ResourceVerdict, FAVICON_MAX,
-    MENU_TEXT_MAX,
+    page_text, CertError, Cursor, EditState, EngineEvent, PageMenu, Request, ResourceVerdict,
+    FAVICON_MAX, MENU_TEXT_MAX, STATUS_MAX, TOOLTIP_MAX,
 };
 
 /// A dialog's message, origin and default text are cut to this many
@@ -142,6 +142,36 @@ wrap_render_handler! {
     pub struct Render;
 
     impl RenderHandler {
+        fn start_dragging(
+            &self,
+            browser: Option<&mut Browser>,
+            drag_data: Option<&mut DragData>,
+            allowed_ops: DragOperationsMask,
+            x: c_int,
+            y: c_int,
+        ) -> c_int {
+            let (Some(browser), Some(data)) = (browser, drag_data) else {
+                return 0;
+            };
+            c_int::from(super::drag::start(browser, data, allowed_ops, (x, y)))
+        }
+
+        fn update_drag_cursor(&self, browser: Option<&mut Browser>, operation: DragOperationsMask) {
+            super::drag::update(id(browser), operation);
+        }
+
+        fn on_text_selection_changed(
+            &self,
+            browser: Option<&mut Browser>,
+            selected_text: Option<&CefString>,
+            _selected_range: Option<&Range>,
+        ) {
+            let text = selected_text
+                .and_then(|t| page_text(&t.to_string(), MENU_TEXT_MAX))
+                .unwrap_or_default();
+            state::emit(id(browser), |view| EngineEvent::Selection { view, text });
+        }
+
         fn view_rect(&self, browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
             let Some(rect) = rect else { return };
             let browser = id(browser);
@@ -358,6 +388,30 @@ wrap_display_handler! {
             host.download_image(Some(&url.as_str().into()), 1, FAVICON_REQUEST, 0, Some(&mut callback));
         }
 
+        fn on_loading_progress_change(&self, browser: Option<&mut Browser>, progress: f64) {
+            let value = progress as f32;
+            state::emit(id(browser), |view| EngineEvent::Progress { view, value });
+        }
+
+        fn on_status_message(&self, browser: Option<&mut Browser>, value: Option<&CefString>) {
+            let url = value.and_then(|v| page_text(&v.to_string(), STATUS_MAX));
+            state::emit(id(browser), |view| EngineEvent::Status { view, url });
+        }
+
+        /// Returns 1: Berilo draws the tooltip, not CEF.
+        fn on_tooltip(&self, browser: Option<&mut Browser>, text: Option<&mut CefString>) -> c_int {
+            let text = text.and_then(|t| page_text(&t.to_string(), TOOLTIP_MAX));
+            state::emit(id(browser), |view| EngineEvent::Tooltip { view, text });
+            1
+        }
+
+        fn on_fullscreen_mode_change(&self, browser: Option<&mut Browser>, fullscreen: c_int) {
+            state::emit(id(browser), |view| EngineEvent::Fullscreen {
+                view,
+                on: fullscreen != 0,
+            });
+        }
+
         fn on_media_access_change(&self, browser: Option<&mut Browser>, has_video_access: c_int, has_audio_access: c_int) {
             state::emit(id(browser), |view| EngineEvent::Capturing {
                 view,
@@ -429,6 +483,8 @@ wrap_load_handler! {
             if frame.is_main() == 0 {
                 return;
             }
+            // The dragged document is gone.
+            super::drag::cancel_browser(browser_id);
             let committed = CefString::from(&frame.url()).to_string();
             super::policy::zoom_page(browser, &committed);
             let error = committed_cert_error(browser, &committed);
@@ -533,6 +589,7 @@ wrap_life_span_handler! {
 
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             let browser = id(browser);
+            super::drag::forget(browser);
             requests::deny_all(browser);
             super::filters::forget(browser);
             super::page_rules::forget(browser);
@@ -578,6 +635,9 @@ wrap_request_handler! {
             };
             let url = CefString::from(&request.url()).to_string();
             let browser_id = browser.identifier();
+            if super::drag::opens_dropped(browser_id, &url) {
+                return 1;
+            }
             if frame.is_main() == 0 {
                 // A frame's listed navigation is cancelled without a sheet
                 // (5.5); only the top frame's may be passed.
@@ -626,13 +686,18 @@ wrap_request_handler! {
             target_disposition: WindowOpenDisposition,
             user_gesture: c_int,
         ) -> c_int {
+            let url = target_url.map(CefString::to_string).unwrap_or_default();
+            let browser = id(browser);
+            // Chromium's own answer to an untaken file drop comes here.
+            if super::drag::opens_dropped(browser, &url) {
+                return 1;
+            }
             if target_disposition == WindowOpenDisposition::CURRENT_TAB {
                 return 0;
             }
-            let url = target_url.map(CefString::to_string).unwrap_or_default();
             let gesture = user_gesture != 0;
             let background = target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
-            requests::hold(id(browser), Request::NewWindow { url, gesture, background, popup: false }, Held::Nothing);
+            requests::hold(browser, Request::NewWindow { url, gesture, background, popup: false }, Held::Nothing);
             1
         }
 
@@ -643,7 +708,9 @@ wrap_request_handler! {
             _error_code: c_int,
             _error_string: Option<&CefString>,
         ) {
-            state::emit(id(browser), |view| EngineEvent::Crashed { view });
+            let browser = id(browser);
+            super::drag::cancel_browser(browser);
+            state::emit(browser, |view| EngineEvent::Crashed { view });
         }
 
         fn on_certificate_error(

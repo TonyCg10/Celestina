@@ -23,8 +23,8 @@ use berilo_engine::{
         page_rules::{set_page_scripts, PageScript, PageScripts, PageSource},
         run_subprocess, switches, CefEngine, StartOptions,
     },
-    probe, Answer, CertError, DialogKind, Engine, EngineEvent, PermissionKind, Request, RequestId,
-    ResourceVerdict, ViewId, ViewSize,
+    probe, Answer, CertError, DialogKind, DragImage, DragOp, DragStep, Engine, EngineEvent,
+    PermissionKind, Request, RequestId, ResourceVerdict, ViewId, ViewSize,
 };
 
 #[path = "cef_harness_cases/permissions.rs"]
@@ -561,6 +561,485 @@ fn external_protocol_asks(h: &mut Harness) -> Result<(), String> {
         }
         other => Err(format!("got {other:?}")),
     }
+}
+
+const FULLSCREEN_PAGE: &str = "<body style='margin:0'>\
+    <div style='width:200px;height:60px' onclick='this.requestFullscreen()'>f</div>\
+    <script>document.title = 'ready';</script></body>";
+
+fn fullscreen_event(h: &mut Harness, view: ViewId, on: bool) -> bool {
+    h.spin(Duration::from_secs(5), |_, events| {
+        events.iter().any(|e| {
+            matches!(e, EngineEvent::Fullscreen { view: v, on: got } if *v == view && *got == on)
+        })
+    })
+}
+
+/// A page's full screen is reported, and Berilo can end it.
+fn fullscreen_is_reported_and_left(h: &mut Harness) -> Result<(), String> {
+    let port = serve(FULLSCREEN_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    if title(h, view, "ready", Duration::from_secs(5)).is_none() {
+        return Err("the page did not load".to_owned());
+    }
+    click_at(h, view, 40.0, 30.0);
+    if !fullscreen_event(h, view, true) {
+        return Err("full screen was not reported".to_owned());
+    }
+    h.engine.exit_fullscreen(view);
+    if !fullscreen_event(h, view, false) {
+        return Err("the page stayed in full screen".to_owned());
+    }
+    Ok(())
+}
+
+const HOVER_PAGE: &str = "<body style='margin:0'>\
+    <a href='/destino' style='display:block;width:200px;height:60px'>a</a>\
+    <div title='help' style='width:200px;height:60px'>t</div>\
+    <script>document.title = 'ready';</script></body>";
+
+/// Moves the pointer to `(x, y)` once the page has drawn, and again while
+/// `wanted` has not been reported.
+fn hover_until(
+    h: &mut Harness,
+    view: ViewId,
+    (x, y): (f32, f32),
+    wanted: impl Fn(&EngineEvent) -> bool,
+) -> bool {
+    let start = h.engine.frames(view).0;
+    h.spin(Duration::from_secs(3), |engine, _| {
+        engine.frames(view).0 >= start + 2
+    });
+    let mods = berilo_engine::Mods::default();
+    h.engine.send(view, berilo_engine::InputEvent::Focus(true));
+    h.engine
+        .send(view, berilo_engine::InputEvent::PointerMove { x, y, mods });
+    h.spin(Duration::from_secs(5), |_, events| {
+        events.iter().any(&wanted)
+    })
+}
+
+fn hover_page(h: &mut Harness) -> Result<(u16, ViewId), String> {
+    let port = serve(HOVER_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    if title(h, view, "ready", Duration::from_secs(5)).is_none() {
+        return Err("the page did not load".to_owned());
+    }
+    Ok((port, view))
+}
+
+fn hovering_a_link_reports_its_address(h: &mut Harness) -> Result<(), String> {
+    let (port, view) = hover_page(h)?;
+    let target = format!("http://localhost:{port}/destino");
+    let reported = hover_until(
+        h,
+        view,
+        (40.0, 30.0),
+        |e| matches!(e, EngineEvent::Status { view: v, url: Some(url) } if *v == view && *url == target),
+    );
+    if !reported {
+        return Err("the link's address was not reported".to_owned());
+    }
+    let cleared = hover_until(
+        h,
+        view,
+        (400.0, 300.0),
+        |e| matches!(e, EngineEvent::Status { view: v, url: None } if *v == view),
+    );
+    if !cleared {
+        return Err("the address stayed after leaving the link".to_owned());
+    }
+    Ok(())
+}
+
+fn tooltip_reports_title(h: &mut Harness) -> Result<(), String> {
+    let (_, view) = hover_page(h)?;
+    let reported = hover_until(
+        h,
+        view,
+        (40.0, 90.0),
+        |e| matches!(e, EngineEvent::Tooltip { view: v, text: Some(text) } if *v == view && text == "help"),
+    );
+    if !reported {
+        return Err("the title was not reported".to_owned());
+    }
+    Ok(())
+}
+
+const SELECT_PAGE: &str = "<body style='margin:0'>\
+    <p style='margin:0;height:60px'>palabras elegidas</p>\
+    <input value=texto style='display:block;width:200px;height:60px'>\
+    <input type=password value=secreto123 style='display:block;width:200px;height:60px' \
+        onselect=\"document.title = 'pw:' + this.selectionEnd\">\
+    <script>document.title = 'ready';</script></body>";
+
+/// The first selection of `view` that `wanted` takes.
+fn selection(h: &mut Harness, view: ViewId, wanted: impl Fn(&str) -> bool) -> Option<String> {
+    let mut found = None;
+    h.spin(Duration::from_secs(5), |_, events| {
+        found = events.iter().find_map(|e| match e {
+            EngineEvent::Selection { view: v, text } if *v == view && wanted(text) => {
+                Some(text.clone())
+            }
+            _ => None,
+        });
+        found.is_some()
+    });
+    found
+}
+
+/// The selected text reaches Berilo, is emptied with the selection, is cut at
+/// its bound, and a password field never gives its value.
+fn selection_is_reported(h: &mut Harness) -> Result<(), String> {
+    use berilo_engine::EditCommand;
+    let port = serve(SELECT_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    title(h, view, "ready", Duration::from_secs(5)).ok_or("page not ready")?;
+    click_at(h, view, 40.0, 30.0);
+    h.engine.edit(view, EditCommand::SelectAll);
+    selection(h, view, |t| t.contains("palabras elegidas")).ok_or("no selection")?;
+    click_at(h, view, 40.0, 90.0);
+    h.engine.edit(view, EditCommand::SelectAll);
+    selection(h, view, |t| t == "texto").ok_or("no selection in the field")?;
+    click_at(h, view, 150.0, 90.0);
+    selection(h, view, str::is_empty).ok_or("the selection was not emptied")?;
+
+    click_at(h, view, 40.0, 150.0);
+    h.engine.edit(view, EditCommand::SelectAll);
+    let mut leaked = false;
+    h.spin(Duration::from_secs(2), |_, events| {
+        leaked = events.iter().any(
+            |e| matches!(e, EngineEvent::Selection { text, .. } if text.contains("secreto123")),
+        );
+        leaked
+    });
+    if leaked {
+        return Err("a password was reported".to_owned());
+    }
+    // The field was selected, so the silence says something.
+    title(h, view, "pw:10", Duration::from_secs(1)).ok_or("the password was not selected")?;
+
+    let long: &'static str = Box::leak(
+        format!(
+            "<body style='margin:0'><p style='margin:0'>{}</p>\
+             <script>document.title = 'ready';</script></body>",
+            "a ".repeat(2000)
+        )
+        .into_boxed_str(),
+    );
+    let port = serve(long)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    title(h, view, "ready", Duration::from_secs(5)).ok_or("long page not ready")?;
+    click_at(h, view, 10.0, 10.0);
+    h.engine.edit(view, EditCommand::SelectAll);
+    let cut = selection(h, view, |t| t.len() > 100).ok_or("no long selection")?;
+    match cut.chars().count() {
+        berilo_engine::MENU_TEXT_MAX => Ok(()),
+        n => Err(format!("{n} characters")),
+    }
+}
+
+/// Spins until `wanted`, keeping every event seen in `seen`.
+fn watch(
+    h: &mut Harness,
+    seen: &mut Vec<EngineEvent>,
+    limit: Duration,
+    wanted: impl Fn(&EngineEvent) -> bool,
+) -> bool {
+    let mut fresh = Vec::new();
+    let found = h.spin(limit, |_, events| {
+        fresh = events.to_vec();
+        events.iter().any(&wanted)
+    });
+    seen.append(&mut fresh);
+    found
+}
+
+fn pointer(h: &mut Harness, view: ViewId, x: f32, y: f32) {
+    let mods = berilo_engine::Mods::default();
+    h.engine
+        .send(view, berilo_engine::InputEvent::PointerMove { x, y, mods });
+}
+
+fn button(h: &mut Harness, view: ViewId, x: f32, y: f32, pressed: bool) {
+    h.engine.send(
+        view,
+        berilo_engine::InputEvent::PointerButton {
+            x,
+            y,
+            button: berilo_engine::Button::Left,
+            pressed,
+            clicks: 1,
+            mods: berilo_engine::Mods::default(),
+        },
+    );
+}
+
+/// Presses at (40, 30) and pulls until the page's drag starts; its picture.
+fn pull(
+    h: &mut Harness,
+    view: ViewId,
+    seen: &mut Vec<EngineEvent>,
+) -> Result<Option<DragImage>, String> {
+    let start = h.engine.frames(view).0;
+    h.spin(Duration::from_secs(3), |engine, _| {
+        engine.frames(view).0 >= start + 2
+    });
+    h.engine.send(view, berilo_engine::InputEvent::Focus(true));
+    pointer(h, view, 40.0, 30.0);
+    button(h, view, 40.0, 30.0, true);
+    for step in 1..=10 {
+        pointer(h, view, 40.0 + 8.0 * step as f32, 30.0);
+        let mut image = None;
+        let from = seen.len();
+        if watch(
+            h,
+            seen,
+            Duration::from_millis(500),
+            |e| matches!(e, EngineEvent::DragStarted { view: v, .. } if *v == view),
+        ) {
+            for event in &seen[from..] {
+                if let EngineEvent::DragStarted { image: got, .. } = event {
+                    image = got.clone();
+                }
+            }
+            return Ok(image);
+        }
+    }
+    Err("no drag started".to_owned())
+}
+
+/// Carries the drag over the target until the page says it takes it.
+fn carry(h: &mut Harness, view: ViewId, seen: &mut Vec<EngineEvent>) -> Result<(), String> {
+    for step in 0..10 {
+        pointer(h, view, 40.0 + step as f32, 90.0);
+        if watch(
+            h,
+            seen,
+            Duration::from_millis(500),
+            |e| matches!(e, EngineEvent::DragCursor { view: v, op } if *v == view && *op != DragOp::None),
+        ) {
+            return Ok(());
+        }
+    }
+    Err("the target never took the drag".to_owned())
+}
+
+fn ends(seen: &[EngineEvent], view: ViewId) -> usize {
+    seen.iter()
+        .filter(|e| matches!(e, EngineEvent::DragEnded { view: v } if *v == view))
+        .count()
+}
+
+/// The next `end:` title of `view`, keeping the events that came with it.
+fn end_title(h: &mut Harness, view: ViewId, seen: &mut Vec<EngineEvent>) -> Option<String> {
+    let end = |e: &EngineEvent| matches!(e, EngineEvent::Title { view: v, title } if *v == view && title.starts_with("end:"));
+    watch(h, seen, Duration::from_secs(5), end);
+    watch(h, seen, Duration::from_millis(300), |_| false);
+    seen.iter().rev().find(|e| end(e)).and_then(|e| match e {
+        EngineEvent::Title { title, .. } => Some(title.clone()),
+        _ => None,
+    })
+}
+
+const DRAG_PAGE: &str = "<body style='margin:0'>\
+    <div id=s draggable=true style='width:300px;height:60px'>s</div>\
+    <div id=t style='width:300px;height:60px'>t</div>\
+    <script>let got = '', n = 0;\
+    s.ondragstart = (e) => e.dataTransfer.setData('text/plain', 'carried');\
+    s.ondragend = (e) => { document.title = 'end:' + (e.dataTransfer.dropEffect === 'none' ? 'none' : 'taken') + ':' + got + ':' + ++n; got = ''; };\
+    t.ondragover = (e) => e.preventDefault();\
+    t.ondrop = (e) => { e.preventDefault(); got = e.dataTransfer.getData('text/plain'); };\
+    document.title = 'ready';</script></body>";
+
+/// The page's own drag and drop works, and ends once whether it is dropped,
+/// cancelled, left or its view closed.
+fn dragging_inside_a_page_drops(h: &mut Harness) -> Result<(), String> {
+    let port = serve(DRAG_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    title(h, view, "ready", Duration::from_secs(5)).ok_or("page not ready")?;
+    let mut seen = Vec::new();
+    let image = pull(h, view, &mut seen)?.ok_or("the drag has no picture")?;
+    if image.rgba.len() != (image.pixels.0 * image.pixels.1 * 4) as usize {
+        return Err(format!("picture of {:?}", image.pixels));
+    }
+    carry(h, view, &mut seen)?;
+    button(h, view, 40.0, 90.0, false);
+    match end_title(h, view, &mut seen).as_deref() {
+        Some("end:taken:carried:1") => {}
+        other => return Err(format!("after the drop: {other:?}")),
+    }
+    if ends(&seen, view) != 1 {
+        return Err(format!("the drop ended it {} times", ends(&seen, view)));
+    }
+    type Cancel = fn(&mut Harness, ViewId);
+    let cancels: [(&str, Cancel); 4] = [
+        ("Escape", |h, view| {
+            h.engine.send(
+                view,
+                berilo_engine::InputEvent::Key {
+                    keysym: 0xff1b,
+                    native: 9,
+                    text: None,
+                    mods: berilo_engine::Mods::default(),
+                    pressed: true,
+                    repeat: false,
+                },
+            );
+        }),
+        ("the step", |h, view| h.engine.drag(view, DragStep::Cancel)),
+        ("leaving", |h, view| {
+            let mods = berilo_engine::Mods::default();
+            h.engine
+                .send(view, berilo_engine::InputEvent::PointerLeave { mods });
+        }),
+        ("a release outside", |h, view| {
+            button(h, view, -5.0, 30.0, false)
+        }),
+    ];
+    for (nth, (name, cancel)) in (2..).zip(cancels) {
+        let mut seen = Vec::new();
+        pull(h, view, &mut seen).map_err(|e| format!("before {name}: {e}"))?;
+        cancel(h, view);
+        match end_title(h, view, &mut seen).as_deref() {
+            Some(got) if got == format!("end:none::{nth}") => {}
+            other => return Err(format!("after {name}: {other:?}")),
+        }
+        button(h, view, 40.0, 30.0, false);
+        watch(h, &mut seen, Duration::from_millis(300), |_| false);
+        if ends(&seen, view) != 1 {
+            return Err(format!("{name} ended it {} times", ends(&seen, view)));
+        }
+    }
+    let mut seen = Vec::new();
+    pull(h, view, &mut seen)?;
+    h.engine.close(view);
+    watch(
+        h,
+        &mut seen,
+        Duration::from_secs(3),
+        |e| matches!(e, EngineEvent::Closed { view: v } if *v == view),
+    );
+    match ends(&seen, view) {
+        1 => Ok(()),
+        n => Err(format!("closing ended it {n} times")),
+    }
+}
+
+const DRAG_IMAGE_PAGE: &str = "<body style='margin:0'>\
+    <img id=s width=300 height=60 style='display:block' src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='>\
+    <div id=t style='width:300px;height:60px'>t</div>\
+    <script>\
+    s.ondragstart = (e) => e.dataTransfer.setData('text/uri-list', 'file:///etc/passwd');\
+    t.ondragover = (e) => e.preventDefault();\
+    t.ondrop = (e) => { e.preventDefault(); document.title = 'files:' + e.dataTransfer.files.length; };\
+    s.decode().then(() => { document.title = 'ready'; });</script></body>";
+
+/// What a page drags comes back to it with no file: neither the dragged
+/// image's contents nor a path it names.
+fn page_drag_data_carries_no_files(h: &mut Harness) -> Result<(), String> {
+    let port = serve(DRAG_IMAGE_PAGE)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    title(h, view, "ready", Duration::from_secs(5)).ok_or("page not ready")?;
+    let mut seen = Vec::new();
+    pull(h, view, &mut seen)?;
+    carry(h, view, &mut seen)?;
+    button(h, view, 40.0, 90.0, false);
+    match title(h, view, "files:", Duration::from_secs(5)).as_deref() {
+        Some("files:0") => Ok(()),
+        other => Err(format!("the drop saw {other:?}")),
+    }
+}
+
+const FILE_DROP_PAGE: &str = "<body style='margin:0'>\
+    <div id=t style='width:300px;height:160px'>t</div>\
+    <script>\
+    t.ondragenter = t.ondragover = (e) => { e.preventDefault();\
+      document.title = 'over:' + [...e.dataTransfer.types] + ':' + e.dataTransfer.files.length; };\
+    t.ondragleave = () => { document.title = 'left'; };\
+    t.ondrop = (e) => { e.preventDefault(); const f = e.dataTransfer.files;\
+      f[0].text().then((x) => { document.title = 'got:' + f.length + ':' + f[0].name + ':' + x; }); };\
+    document.title = 'ready';</script></body>";
+
+/// A file of the harness's own folder, to drop.
+fn droppable(h: &Harness) -> Result<PathBuf, String> {
+    let path = h.root.join("nota.txt");
+    fs::write(&path, "hola").map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// A view on `page`, painted once, so a point of it can be hit.
+fn painted(h: &mut Harness, page: &'static str) -> Result<ViewId, String> {
+    let port = serve(page)?;
+    let view = h.view("trabajo", &format!("http://localhost:{port}/"))?;
+    title(h, view, "ready", Duration::from_secs(5)).ok_or("page not ready")?;
+    let start = h.engine.frames(view).0;
+    h.spin(Duration::from_secs(3), |engine, _| {
+        engine.frames(view).0 >= start + 2
+    });
+    Ok(view)
+}
+
+/// Files from another app: hovering tells the page no more than that they are
+/// files; the drop gives it the file as a copy.
+fn dropped_file_reaches_the_page(h: &mut Harness) -> Result<(), String> {
+    let path = droppable(h)?;
+    let view = painted(h, FILE_DROP_PAGE)?;
+    let limit = Duration::from_secs(5);
+    let over = DragStep::FilesOver { x: 40.0, y: 30.0 };
+    h.engine.drag(view, over.clone());
+    match title(h, view, "over:", limit).as_deref() {
+        Some("over:Files:0") => {}
+        other => return Err(format!("while hovering: {other:?}")),
+    }
+    h.engine.drag(view, DragStep::Cancel);
+    title(h, view, "left", limit).ok_or("leaving was not told")?;
+    h.engine.drag(view, over);
+    title(h, view, "over:", limit).ok_or("no second hover")?;
+    let paths = vec![path];
+    h.engine.drag(
+        view,
+        DragStep::Files {
+            paths,
+            x: 40.0,
+            y: 30.0,
+        },
+    );
+    match title(h, view, "got:", limit).as_deref() {
+        Some("got:1:nota.txt:hola") => Ok(()),
+        other => Err(format!("after the drop: {other:?}")),
+    }
+}
+
+const NO_DROP_PAGE: &str =
+    "<body style='margin:0;height:160px'><script>document.title = 'ready';</script></body>";
+
+/// A drop the page does not take leaves it where it was.
+fn untaken_drop_does_not_open_the_file(h: &mut Harness) -> Result<(), String> {
+    let path = droppable(h)?;
+    let view = painted(h, NO_DROP_PAGE)?;
+    let paths = vec![path];
+    h.engine.drag(
+        view,
+        DragStep::Files {
+            paths,
+            x: 40.0,
+            y: 30.0,
+        },
+    );
+    // Chromium asks for it as a new window; a page load would show as `Url`.
+    let opened = |e: &EngineEvent| match e {
+        EngineEvent::Url { url, .. }
+        | EngineEvent::Request {
+            request: Request::NewWindow { url, .. },
+            ..
+        } => url.starts_with("file:"),
+        _ => false,
+    };
+    if watch(h, &mut Vec::new(), Duration::from_secs(3), opened) {
+        return Err("the dropped file was opened".to_owned());
+    }
+    Ok(())
 }
 
 fn fetched(
@@ -2154,6 +2633,29 @@ fn main() -> ExitCode {
             malware_origin_download_stopped,
         ),
         ("external_protocol_asks", external_protocol_asks),
+        (
+            "fullscreen_is_reported_and_left",
+            fullscreen_is_reported_and_left,
+        ),
+        (
+            "hovering_a_link_reports_its_address",
+            hovering_a_link_reports_its_address,
+        ),
+        ("tooltip_reports_title", tooltip_reports_title),
+        ("selection_is_reported", selection_is_reported),
+        ("dragging_inside_a_page_drops", dragging_inside_a_page_drops),
+        (
+            "page_drag_data_carries_no_files",
+            page_drag_data_carries_no_files,
+        ),
+        (
+            "dropped_file_reaches_the_page",
+            dropped_file_reaches_the_page,
+        ),
+        (
+            "untaken_drop_does_not_open_the_file",
+            untaken_drop_does_not_open_the_file,
+        ),
         ("request_blocked_in_engine", request_blocked_in_engine),
         ("phishing_navigation_held", phishing_navigation_held),
         ("list_fetch_capped", list_fetch_capped),
