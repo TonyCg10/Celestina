@@ -592,6 +592,38 @@ fn after_the_close_no_region_of_the_old_window_is_left() {
     );
 }
 
+/// The compositor draws a window's glass as one rounded rect only when its bands mirror each
+/// other left to right; otherwise it cuts the glass where they stop fitting.
+#[test]
+fn a_moving_windows_bands_are_those_of_a_rounded_rect() {
+    let (mut island, t0) = level_island();
+    let mut seen = 0;
+    let mut check = |island: &mut Island, now: Instant, label: &str| {
+        let paths = frame(island, now);
+        let bands = island.blur_bands(now);
+        for (rect, radius) in paths.iter().flat_map(|p| p.windows.clone()) {
+            let own = silhouette::blur(&[(rect, radius)]);
+            let (left, right) = (rect.x.ceil(), (rect.x + rect.w).floor());
+            for b in &own {
+                assert!(bands.contains(b), "{label}: {b:?} is missing");
+                assert_eq!(b.x - left, right - (b.x + b.w), "{label}: {b:?}");
+            }
+            seen += usize::from(rect.x.fract() > 0.05);
+        }
+    };
+    assert!(open_on(&mut island, volume(), t0));
+    for n in (0..=480).step_by(10) {
+        check(&mut island, t0 + ms(n), &format!("open +{n} ms"));
+    }
+    let t = t0 + ms(500);
+    step(&mut island, t);
+    island.close_sheet(t);
+    for n in (0..=410).step_by(10) {
+        check(&mut island, t + ms(n), &format!("close +{n} ms"));
+    }
+    assert!(seen > 5, "premise: windows between two pixels, {seen}");
+}
+
 #[test]
 fn the_region_has_at_most_64_rects_for_a_capsule_a_window_and_a_neck() {
     let (mut island, t0) = level_island();
@@ -600,7 +632,7 @@ fn the_region_has_at_most_64_rects_for_a_capsule_a_window_and_a_neck() {
         let paths = frame(island, now);
         let count: usize = paths
             .iter()
-            .map(|p| celestina_paint::slices_of_path(&p.path, state::SILHOUETTE_STEP).len())
+            .map(|p| celestina_paint::slices_of_path(&p.path).len())
             .sum();
         assert!(count <= 64, "{label}: {count} rects");
         most = most.max(count);

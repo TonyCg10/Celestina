@@ -13,9 +13,7 @@ use celestina_app::{
     controls::{button, ButtonKind},
     ControlSurface, SurfaceLook, ViewCx,
 };
-use celestina_paint::{
-    silhouette_slices, Caster, IconKey, Painter, Rect, Role, Shadow, Theme, Weight, LINE_HEIGHT,
-};
+use celestina_paint::{Caster, IconKey, Painter, Rect, Role, Shadow, Theme, Weight, LINE_HEIGHT};
 use celestina_shell::notifications::{ActionStyle, IconRole, Image, Notification, Origin};
 use celestina_tokens::generated::control;
 use celestina_ui::{view, Interaction, Key, Plate, Tree, UiEvent, View, ViewKind, BTN_LEFT};
@@ -35,12 +33,12 @@ use crate::{
     copy,
     island::clock::{ClockTick, TICK_MARGIN},
     island::{
-        state::SILHOUETTE_STEP,
         text_scale_of,
         view::{centred, text_style},
         BTN_MIDDLE, BTN_RIGHT,
     },
     providers::notifications::NotificationsCommand,
+    sheet::silhouette,
 };
 
 /// The banners' layer-shell namespace.
@@ -291,22 +289,25 @@ pub fn layer_spec(output: OutputId) -> LayerSpec {
     }
 }
 
-/// The blur and input regions of a surface painting `look`: the Island and
-/// the sheets with any glass, as rounded shapes in bands, so a click beside
-/// them reaches what is underneath.
-#[must_use]
-pub fn regions(look: &NoticeLook) -> Vec<Rect> {
-    let (island, radius) = look.island;
-    let mut out = silhouette_slices(island, radius, SILHOUETTE_STEP);
-    for sheet in look.sheets.iter().filter(|s| s.glass > 0.0) {
-        out.extend(silhouette_slices(sheet.rect, sheet.radius, SILHOUETTE_STEP));
-    }
-    out
+/// The shapes a surface painting `look` shows: the Island and the sheets with
+/// any glass.
+fn shapes(look: &NoticeLook) -> Vec<silhouette::Shape> {
+    let sheets = look.sheets.iter().filter(|s| s.glass > 0.0);
+    std::iter::once(look.island)
+        .chain(sheets.map(|s| (s.rect, s.radius)))
+        .collect()
 }
 
-/// The input region of a surface painting `look`: the same shapes as
-/// [`regions`], and none while the level display is the face, which takes
-/// no input (a click goes through to what is underneath).
+/// The blur region of a surface painting `look`: its shapes, never past
+/// their edges.
+#[must_use]
+pub fn blur_region(look: &NoticeLook) -> Vec<Rect> {
+    silhouette::blur(&shapes(look))
+}
+
+/// The input region of a surface painting `look`: its shapes, so a click
+/// beside them reaches what is underneath, and none while the level display
+/// is the face, which takes no input.
 #[must_use]
 pub fn input_regions(look: &NoticeLook) -> Vec<Rect> {
     if look
@@ -316,7 +317,7 @@ pub fn input_regions(look: &NoticeLook) -> Vec<Rect> {
     {
         Vec::new()
     } else {
-        regions(look)
+        silhouette::union(&shapes(look))
     }
 }
 
@@ -1117,8 +1118,7 @@ impl NoticePainter {
         painter.begin(self.size, self.dpr, cx.blur_available);
         self.paint(painter, &look, now);
         painter.end();
-        let region = regions(&look);
-        cx.ctl.set_blur_region(&region);
+        cx.ctl.set_blur_region(&blur_region(&look));
         cx.ctl.set_input_region(&input_regions(&look));
         if self.model.is_animating(now)
             || self.cards.is_animating(now)
@@ -1409,30 +1409,22 @@ mod tests {
         let snap = snapshot(&machine_with(3));
         p.set_toasts(&snap.toasts, t0);
         let look = p.model.look(ms(t0, 2000));
-        let want_island = silhouette_slices(look.island.0, look.island.1, SILHOUETTE_STEP);
-        let region = regions(&look);
-        assert!(region.starts_with(&want_island));
+        let region = blur_region(&look);
         let mut shapes = vec![look.island];
         shapes.extend(look.sheets.iter().map(|s| (s.rect, s.radius)));
         assert_eq!(look.sheets.len(), 2);
-        let want: Vec<Rect> = shapes
-            .iter()
-            .flat_map(|(r, radius)| silhouette_slices(*r, *radius, SILHOUETTE_STEP))
-            .collect();
-        assert_eq!(region, want);
+        assert_eq!(region, silhouette::blur(&shapes));
+        assert_eq!(input_regions(&look), silhouette::union(&shapes));
         // At rest the only shape is the rest Island.
         let calm = painter(false).model.look(t0);
-        assert_eq!(
-            regions(&calm),
-            silhouette_slices(calm.island.0, calm.island.1, SILHOUETTE_STEP)
-        );
+        assert_eq!(blur_region(&calm), silhouette::blur(&[calm.island]));
         // Nothing outside them: every slice is inside the Island or a sheet.
         for slice in &region {
             assert!(
-                shapes.iter().any(|(r, _)| slice.y >= r.y.floor()
-                    && slice.y + slice.h <= (r.y + r.h).ceil()
-                    && slice.x >= r.x.floor()
-                    && slice.x + slice.w <= (r.x + r.w).ceil()),
+                shapes.iter().any(|(r, _)| slice.y >= r.y
+                    && slice.y + slice.h <= r.y + r.h
+                    && slice.x >= r.x
+                    && slice.x + slice.w <= r.x + r.w),
                 "{slice:?}"
             );
         }

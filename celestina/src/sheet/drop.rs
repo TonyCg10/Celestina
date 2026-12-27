@@ -346,24 +346,26 @@ pub fn close_frame(t: f32, from: Rect, from_radius: f32, src: Source) -> DropFra
 /// of its outline ([`liquid::joined`]), the liquid that hangs clear of it,
 /// and per frame its rounded rect when it is drawn. The sources are kept for
 /// the caller's pairing; the liquid already carries its own centre. Without a
-/// capsule it is [`hanging`] alone. Every part is the geometry itself: the
+/// capsule it is [`liquids`] and the windows. Every part is the geometry itself: the
 /// painter puts a path's edge where it puts the tree's rounded rect
 /// (CEL-D-024).
 pub fn shape(capsule: Option<(Rect, f32)>, frames: &[(DropFrame, Source)]) -> ShapePath {
-    let Some((rect, radius)) = capsule else {
-        return hanging(None, frames);
+    let mut path = if let Some((rect, radius)) = capsule {
+        let edge = flat_bottom(rect, radius);
+        let held: Vec<Liquid> = frames
+            .iter()
+            .filter_map(|(frame, _)| frame.liquid)
+            .map(|l| Liquid {
+                edge: Some(edge),
+                ..l
+            })
+            .collect();
+        let mut path = ShapePath::new();
+        liquid::joined(&mut path, rect, radius, &held);
+        path
+    } else {
+        liquids(None, frames)
     };
-    let edge = flat_bottom(rect, radius);
-    let liquids: Vec<Liquid> = frames
-        .iter()
-        .filter_map(|(frame, _)| frame.liquid)
-        .map(|l| Liquid {
-            edge: Some(edge),
-            ..l
-        })
-        .collect();
-    let mut path = ShapePath::new();
-    liquid::joined(&mut path, rect, radius, &liquids);
     for (frame, _) in frames.iter().filter(|(frame, _)| frame.drawn) {
         path.rounded_rect(frame.rect, frame.radius);
     }
@@ -376,13 +378,12 @@ fn flat_bottom(rect: Rect, radius: f32) -> (f32, f32) {
     (rect.x + r, rect.x + rect.w - r)
 }
 
-/// The windows and the liquid of the frames, each a contour of its own. With a
+/// The liquid of the frames, each a contour of its own. With a
 /// capsule, each liquid is held to the capsule's flat bottom (a piece near a
 /// rounded end hangs no top out past the curve) and starts 2 px above the
 /// edge, inside the capsule's glass; without one it starts at the edge, so it
-/// does not overlap the capsule glass the bar's tree paints. What the blur
-/// region adds to the capsule's own.
-pub fn hanging(capsule: Option<(Rect, f32)>, frames: &[(DropFrame, Source)]) -> ShapePath {
+/// does not overlap the capsule glass the bar's tree paints.
+pub fn liquids(capsule: Option<(Rect, f32)>, frames: &[(DropFrame, Source)]) -> ShapePath {
     let edge = capsule.map(|(rect, radius)| flat_bottom(rect, radius));
     let margin = if capsule.is_some() {
         liquid::TOP_MARGIN
@@ -391,9 +392,6 @@ pub fn hanging(capsule: Option<(Rect, f32)>, frames: &[(DropFrame, Source)]) -> 
     };
     let mut path = ShapePath::new();
     for (frame, _) in frames {
-        if frame.drawn {
-            path.rounded_rect(frame.rect, frame.radius);
-        }
         if let Some(l) = &frame.liquid {
             liquid::contour(&mut path, &Liquid { edge, ..*l }, margin);
         }
@@ -704,7 +702,7 @@ mod tests {
                 .get(n)
                 .map(|poly| poly.iter().map(|(_, y)| *y).fold(f32::MAX, f32::min))
         };
-        let behind = hanging(Some((CAPSULE, 20.0)), &[(f, SRC)]);
+        let behind = liquids(Some((CAPSULE, 20.0)), &[(f, SRC)]);
         let top_joined = top(&behind, 0).expect("the liquid");
         assert!(
             (top_joined - (CAPSULE_BOTTOM - 2.0)).abs() < 1e-3,

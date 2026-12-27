@@ -19,7 +19,7 @@ use std::{
 };
 
 use celestina_app::{controls::ToggleGlyph, ControlSurface, SurfaceLook, ViewCx};
-use celestina_paint::{silhouette_slices, Painter, Rect, Role, Theme, Weight};
+use celestina_paint::{Painter, Rect, Role, Theme, Weight};
 use celestina_ui::{view, Interaction, Key, Plate, Tree, UiEvent, View};
 use celestina_wayland::{
     AnchorEdge, FrameCx, Gravity, InputEvent, Placement, PopupAction, PopupShell, SurfaceCtl,
@@ -27,11 +27,11 @@ use celestina_wayland::{
 
 use super::{
     pages::rows::{glyph_slot, GLYPH},
-    state::SILHOUETTE_STEP,
     text_scale_of,
     view::{centred, text_style},
 };
 use crate::copy;
+use crate::sheet::silhouette;
 
 /// The one painter of the process, shared by the app (the Islands) and the
 /// open menu: a popup's frame gets no painter from the runtime. Frames run
@@ -471,9 +471,9 @@ impl PopupShell for Menu {
         painter.begin(cx.size, dpr, cx.blur_available);
         tree.paint(&mut painter, now);
         painter.end();
-        let silhouette = silhouette_slices(Rect::whole(cx.size), radius, SILHOUETTE_STEP);
-        cx.ctl.set_blur_region(&silhouette);
-        cx.ctl.set_input_region(&silhouette);
+        let shape = [(Rect::whole(cx.size), radius)];
+        cx.ctl.set_blur_region(&silhouette::blur(&shape));
+        cx.ctl.set_input_region(&silhouette::union(&shape));
         if tree.is_animating(now) || self.core.controls.is_animating(now) {
             cx.ctl.request_redraw();
         }

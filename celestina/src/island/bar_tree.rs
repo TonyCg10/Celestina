@@ -53,11 +53,11 @@ use crate::{
     bar::{
         cells::cells,
         layout::{place, Placement, ZoneWidths},
-        silhouette::Shape,
         view::{zone_key, ZoneViews, Zones, ZONE_COUNT},
     },
     pieces::{self, Axis, BarControls, BarCx, Gesture, PieceAction, PieceInput},
     recording::view::PIECE_ID as RECORDING_PIECE,
+    sheet::silhouette::Shape,
     tray::scroll_steps,
 };
 

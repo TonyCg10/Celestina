@@ -471,3 +471,13 @@ No suite-level author validation has been closed under this system yet.
 - **Pass condition:** badges line up in each list; the updates summary shows three separate blocks; nothing is clipped
 - **Result:** not run
 - **Evidence:** not yet written
+
+### VAL-LIQ-7 — No dark line around growing glass
+
+- **Status:** pending
+- **Related implementation:** LIQ-7
+- **Requires:** the shell installed from LIQ-7, restarted
+- **Procedure:** over a light wallpaper, open and close a bar menu, the clock, the launcher, the window overview, the volume display, a notice and the keymap corner
+- **Pass condition:** no dark line outside the light edge at any moment, no gap without glass inside it
+- **Result:** not run
+- **Evidence:** not yet written

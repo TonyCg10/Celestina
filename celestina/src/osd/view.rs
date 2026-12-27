@@ -11,17 +11,15 @@
 
 use std::time::Instant;
 
-use celestina_paint::{silhouette_slices, Painter, Rect, Role, Theme, Weight};
+use celestina_paint::{Painter, Rect, Role, Theme, Weight};
 use celestina_shell::osd::{Kind, Shown};
 use celestina_ui::{view, Key, Tree, View};
 use celestina_wayland::FrameCx;
 use taffy::JustifyContent;
 
 use crate::copy;
-use crate::island::{
-    state::SILHOUETTE_STEP,
-    view::{centred, text_style},
-};
+use crate::island::view::{centred, text_style};
+use crate::sheet::silhouette;
 
 /// The card, the root's one child while something is shown.
 #[must_use]
@@ -201,9 +199,7 @@ impl OsdView {
         self.tree
             .node_by_key(card_key())
             .filter(|node| self.tree.effective_opacity(*node, now) > 0.0)
-            .map(|node| {
-                silhouette_slices(self.tree.rect(node), self.theme.radius_lg, SILHOUETTE_STEP)
-            })
+            .map(|node| silhouette::blur(&[(self.tree.rect(node), self.theme.radius_lg)]))
             .unwrap_or_default()
     }
 

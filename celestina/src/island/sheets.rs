@@ -33,6 +33,7 @@ use crate::{
     sheet::{
         drop::{self, DropFrame, Source},
         geometry::{self, Edge, Hit},
+        silhouette::Shape,
         workspaces::{self, workspaces_view},
         Anchor, BodyOutcome, MissionBody, Next, Request, SheetBody, TrayMenuBody, TrayOverflowBody,
         WindowGlass, WorkspacesBody,
@@ -54,9 +55,12 @@ pub(super) struct GlassPath {
     /// does not paint it too; `None` for a window's own glass.
     pub joined: Option<usize>,
     pub path: ShapePath,
-    /// `path` without the capsule it is joined to ([`drop::hanging`]); the
-    /// whole path when it is joined to none.
-    pub hanging: ShapePath,
+    /// The windows in `path`. The blur region cuts them as rounded rects: the
+    /// compositor draws a window whole only when its corners read as arcs, and
+    /// bands taken from the path between two pixels do not.
+    pub windows: Vec<Shape>,
+    /// The drops and necks in `path` ([`drop::liquids`]).
+    pub liquid: ShapePath,
     pub opacity: f32,
 }
 
@@ -65,6 +69,15 @@ pub(super) struct GlassPath {
 /// so a region over glass that is nearly clear shows as a sharp blurred box.
 /// A path joined to its capsule is whole and always in the region.
 pub(super) const BLUR_REGION_MIN_GLASS: f32 = 0.35;
+
+/// The rounded rects of the windows drawn in `frames`.
+fn windows(frames: &[(DropFrame, Source)]) -> Vec<Shape> {
+    frames
+        .iter()
+        .filter(|(frame, _)| frame.drawn)
+        .map(|(frame, _)| (frame.rect, frame.radius))
+        .collect()
+}
 
 /// The Escape key.
 pub(super) const XKB_KEY_ESCAPE: u32 = 0xff1b;
@@ -343,11 +356,12 @@ impl Island {
         for g in &glass {
             if !joins(&g) {
                 if g.frame.glass > 0.0 {
-                    let path = drop::shape(None, &[(g.frame, g.source)]);
+                    let frames = [(g.frame, g.source)];
                     out.push(GlassPath {
                         joined: None,
-                        hanging: path.clone(),
-                        path,
+                        path: drop::shape(None, &frames),
+                        windows: windows(&frames),
+                        liquid: drop::liquids(None, &frames),
                         opacity: g.frame.glass,
                     });
                 }
@@ -372,8 +386,9 @@ impl Island {
             if !path.is_empty() {
                 out.push(GlassPath {
                     joined: Some(g.zone),
-                    hanging: drop::hanging(capsule, &frames),
                     path,
+                    windows: windows(&frames),
+                    liquid: drop::liquids(capsule, &frames),
                     opacity: 1.0,
                 });
             }

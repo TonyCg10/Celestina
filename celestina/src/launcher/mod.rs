@@ -64,7 +64,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use celestina_core::desktop_entry::{DesktopEntry, Locale};
-use celestina_paint::{silhouette_slices, Caster, Painter, PixmapId, Rect, Role, Theme};
+use celestina_paint::{Caster, Painter, PixmapId, Rect, Role, Theme};
 use celestina_ui::{
     fit_end, focus_ring, Interaction, Scroll, Tree, UiEvent, AMBIENT_FRAME, FOCUS_WIDTH, ONE_UI,
 };
@@ -77,7 +77,7 @@ use celestina_ui::scrolling::{self, THUMB_LINGER};
 
 use crate::bubbles::Bubbles;
 use crate::clipboard::thumb::Thumb;
-use crate::island::state::SILHOUETTE_STEP;
+use crate::sheet::silhouette;
 use lookup::Lookup;
 use search::{
     clip::ClipHit,
@@ -1498,7 +1498,7 @@ pub fn regions(size: (f32, f32), theme: &Theme, source: &Source) -> (Vec<Rect>, 
     let card = view::card_rect(size, view::card_size(theme, source));
     (
         vec![Rect::whole(size)],
-        silhouette_slices(card, theme.radius_lg, SILHOUETTE_STEP),
+        silhouette::blur(&[(card, theme.radius_lg)]),
     )
 }
 
@@ -1699,10 +1699,7 @@ mod tests {
         let (input, blur) = regions(surface, &theme, &source);
         assert_eq!(input, [Rect::whole(surface)]);
         let card = view::card_rect(surface, view::card_size(&theme, &source));
-        assert_eq!(
-            blur,
-            silhouette_slices(card, theme.radius_lg, SILHOUETTE_STEP)
-        );
+        assert_eq!(blur, silhouette::blur(&[(card, theme.radius_lg)]));
         assert!(!blur.is_empty());
         assert!(
             blur.iter().all(|r| r.x >= card.x

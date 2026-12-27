@@ -1,4 +1,4 @@
-//! A path of lines and cubics, and the horizontal bands that cover it: the
+//! A path of lines and cubics, and the horizontal bands inside it: the
 //! one shape a capsule's glass, its windows, the neck and the tips are drawn
 //! as (CEL-D-013), and the blur region that follows it.
 #![forbid(unsafe_code)]
@@ -17,9 +17,6 @@ const SLICE_CHORDS: usize = 16;
 
 /// Chords per cubic for `contains`.
 const CONTAINS_CHORDS: usize = 64;
-
-/// Padding of a band's interval before it is rounded outward, in px.
-const PAD: f32 = 0.5;
 
 /// One drawing step of a [`ShapePath`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -266,51 +263,40 @@ fn winding(poly: &[(f32, f32)], x: f32, y: f32) -> i32 {
     wn
 }
 
-/// The band above: where its rects start in the output, where it ends, and
-/// its (left, right) runs.
-type PrevBand = (usize, f32, Vec<(f32, f32)>);
-
-/// The horizontal bands, `step` px tall and pixel-aligned outward, that cover
-/// every painted pixel of `path`. Each band holds one rect per run of its
-/// sub-paths' x-extents (padded 0.5 px); a band equal to the one above it, and
-/// touching it, is merged into it. An empty or non-finite path, or a `step`
-/// of 0 or less, gives nothing.
-pub fn slices_of_path(path: &ShapePath, step: f32) -> Vec<Rect> {
-    if !step.is_finite() || step <= 0.0 {
-        return Vec::new();
-    }
+/// The glass behind `path`: 1 px bands, pixel-aligned inward, that never pass its edge. An edge
+/// moves by fractions of a pixel while a shape grows, and glass past it shows as a dark line. Each
+/// band holds one rect per run of its sub-paths, each of which crosses a row once; a band equal to
+/// the one above it, and touching it, is merged into it. An empty or non-finite path gives nothing.
+pub fn slices_of_path(path: &ShapePath) -> Vec<Rect> {
+    /// Keeps the lines read off the vertices of the band's own edges.
+    const EPS: f32 = 0.01;
     let polys = path.flatten(SLICE_CHORDS);
-    if polys.is_empty()
-        || polys
-            .iter()
-            .flatten()
-            .any(|p| !p.0.is_finite() || !p.1.is_finite())
+    if polys
+        .iter()
+        .flatten()
+        .any(|p| !p.0.is_finite() || !p.1.is_finite())
     {
         return Vec::new();
     }
-    let spans: Vec<(f32, f32)> = polys
-        .iter()
-        .map(|poly| {
-            poly.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| {
-                (lo.min(p.1), hi.max(p.1))
-            })
-        })
-        .collect();
-    let top = spans.iter().fold(f32::MAX, |m, s| m.min(s.0)).floor();
-    let bottom = spans.iter().fold(f32::MIN, |m, s| m.max(s.1)).ceil();
+    let ys = || polys.iter().flatten().map(|p| p.1);
+    let top = ys().fold(f32::MAX, f32::min).ceil();
+    let bottom = ys().fold(f32::MIN, f32::max).floor();
 
     let mut out: Vec<Rect> = Vec::new();
-    let mut prev: Option<PrevBand> = None;
-    let mut ya = top;
-    while ya < bottom {
-        let yb = (ya + step).min(bottom);
+    let mut open: Vec<Rect> = Vec::new();
+    let mut y = top;
+    while y < bottom {
         let mut runs: Vec<(f32, f32)> = Vec::new();
-        for (poly, &(pmin, pmax)) in polys.iter().zip(&spans) {
-            if pmax <= ya || pmin >= yb {
-                continue;
-            }
-            if let Some((lo, hi)) = extent_in_band(poly, ya, yb) {
-                runs.push(((lo - PAD).floor(), (hi + PAD).ceil()));
+        for poly in &polys {
+            let lines = [y + EPS, y + 0.5, y + 1.0 - EPS].map(|line| extent_at(poly, line));
+            let run = lines
+                .into_iter()
+                .reduce(|a, b| Some((a?.0.max(b?.0), a?.1.min(b?.1))))
+                .flatten();
+            if let Some((lo, hi)) = run {
+                if lo.ceil() < hi.floor() {
+                    runs.push((lo.ceil(), hi.floor()));
+                }
             }
         }
         runs.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -321,49 +307,39 @@ pub fn slices_of_path(path: &ShapePath, step: f32) -> Vec<Rect> {
                 _ => merged.push(run),
             }
         }
-        match &prev {
-            Some((start, end, last)) if *end == ya && *last == merged && !merged.is_empty() => {
-                for rect in &mut out[*start..] {
-                    rect.h += yb - ya;
-                }
-                prev = Some((*start, yb, merged));
-            }
-            _ if merged.is_empty() => prev = None,
-            _ => {
-                let start = out.len();
-                out.extend(merged.iter().map(|&(l, r)| Rect {
+        let same = open.len() == merged.len()
+            && open
+                .iter()
+                .zip(&merged)
+                .all(|(r, m)| r.x == m.0 && r.x + r.w == m.1);
+        if same {
+            open.iter_mut().for_each(|r| r.h += 1.0);
+        } else {
+            out.append(&mut open);
+            open = merged
+                .iter()
+                .map(|&(l, r)| Rect {
                     x: l,
-                    y: ya,
+                    y,
                     w: r - l,
-                    h: yb - ya,
-                }));
-                prev = Some((start, yb, merged));
-            }
+                    h: 1.0,
+                })
+                .collect();
         }
-        ya = yb;
+        y += 1.0;
     }
+    out.append(&mut open);
     out
 }
 
-/// Min and max x of the polygon's part inside `ya..=yb`: its vertices there,
-/// and where its edges cross the two lines.
-fn extent_in_band(poly: &[(f32, f32)], ya: f32, yb: f32) -> Option<(f32, f32)> {
+/// Where the line at `y` enters and leaves the polygon, the farthest apart.
+fn extent_at(poly: &[(f32, f32)], y: f32) -> Option<(f32, f32)> {
     let mut ext: Option<(f32, f32)> = None;
-    let mut add = |x: f32| {
-        ext = Some(match ext {
-            None => (x, x),
-            Some((lo, hi)) => (lo.min(x), hi.max(x)),
-        });
-    };
     for (i, &(x0, y0)) in poly.iter().enumerate() {
         let (x1, y1) = poly[(i + 1) % poly.len()];
-        if (ya..=yb).contains(&y0) {
-            add(x0);
-        }
-        for line in [ya, yb] {
-            if (y0 - line) * (y1 - line) < 0.0 {
-                add(x0 + (x1 - x0) * (line - y0) / (y1 - y0));
-            }
+        if (y0 <= y) != (y1 <= y) {
+            let x = x0 + (x1 - x0) * (y - y0) / (y1 - y0);
+            ext = Some(ext.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))));
         }
     }
     ext
@@ -560,104 +536,86 @@ mod tests {
         assert!(!path.contains(140.0, 5.0));
     }
 
+    /// Every corner of every slice is in `path`, and no pixel 2 px or more from
+    /// its edge is left out.
+    fn assert_within(path: &ShapePath, slices: &[Rect], area: Rect, name: &str) {
+        // A hair inwards, so that a slice may end on the edge itself.
+        let e = 0.02;
+        for s in slices {
+            for (x, y) in [
+                (s.x + e, s.y + e),
+                (s.x + s.w - e, s.y + e),
+                (s.x + e, s.y + s.h - e),
+                (s.x + s.w - e, s.y + s.h - e),
+            ] {
+                assert!(path.contains(x, y), "{name}: {s:?} passes the edge");
+            }
+        }
+        for py in area.y as i32..(area.y + area.h) as i32 {
+            for px in area.x as i32..(area.x + area.w) as i32 {
+                let (cx, cy) = (px as f32 + 0.5, py as f32 + 0.5);
+                let deep = [-2.0, 0.0, 2.0].iter().all(|dy| {
+                    [-2.0, 0.0, 2.0]
+                        .iter()
+                        .all(|dx| path.contains(cx + dx, cy + dy))
+                });
+                assert!(!deep || covered(slices, cx, cy), "{name}: {px},{py} missed");
+            }
+        }
+    }
+
     #[test]
-    fn slices_of_a_rounded_rect_cover_like_silhouette_slices() {
+    fn slices_stay_inside_an_edge_between_two_pixels() {
         for (r, name) in [
             (rect(1500.0, 8.0, 400.0, 40.0), "capsule"),
-            (rect(1500.0, 56.0, 320.0, 200.0), "window"),
+            (rect(1500.4, 56.3, 319.7, 200.5), "growing window"),
+            (rect(1783.6, 63.5, 27.3, 26.9), "drop"),
         ] {
-            let path = ShapePath::rounded(r, 20.0);
-            let slices = slices_of_path(&path, 2.0);
-            for py in (r.y.floor() as i32 - 2)..(r.y + r.h).ceil() as i32 + 2 {
-                for px in (r.x.floor() as i32 - 2)..(r.x + r.w).ceil() as i32 + 2 {
-                    let (cx, cy) = (px as f32 + 0.5, py as f32 + 0.5);
-                    if path.contains(cx, cy) {
-                        assert!(covered(&slices, cx, cy), "{name}: pixel {px},{py} missed");
-                    }
-                }
-            }
-            assert!(
-                slices.len() <= 2 * (20.0f32 / 2.0).ceil() as usize + 1,
-                "{name}"
-            );
+            let path = ShapePath::rounded(r, 13.0);
+            let slices = slices_of_path(&path);
+            assert_within(&path, &slices, r, name);
         }
     }
 
     #[test]
-    fn slices_never_miss_a_painted_pixel_and_overshoot_at_most_3_px() {
+    fn slices_stay_inside_a_capsule_its_neck_and_its_window() {
         let mut path = ShapePath::rounded(rect(1500.0, 8.0, 400.0, 40.0), 20.0);
         path.append(&neck_segs());
-        path.rounded_rect(rect(1500.0, 56.0, 320.0, 200.0), 20.0);
-        let slices = slices_of_path(&path, 2.0);
-        let painted = |px: i32, py: i32| path.contains(px as f32 + 0.5, py as f32 + 0.5);
-        for py in 0..270 {
-            for px in 1490..1910 {
-                let (cx, cy) = (px as f32 + 0.5, py as f32 + 0.5);
-                let slice_has = covered(&slices, cx, cy);
-                if painted(px, py) {
-                    assert!(slice_has, "pixel {px},{py} missed");
-                } else if slice_has {
-                    let near = (-3..=3).any(|dy| (-3..=3).any(|dx| painted(px + dx, py + dy)));
-                    assert!(near, "pixel {px},{py} overshoots by more than 3 px");
-                }
-            }
-        }
+        path.rounded_rect(rect(1500.0, 51.0, 320.0, 200.0), 20.0);
+        let slices = slices_of_path(&path);
+        assert_within(&path, &slices, rect(1490.0, 0.0, 420.0, 270.0), "joined");
+        // The waist of the neck joins both.
+        assert!(covered(&slices, 1800.5, 49.5));
     }
 
     #[test]
-    fn slices_cover_a_tip_and_a_detached_drop() {
+    fn a_detached_drop_leaves_the_gap_above_it_free() {
         let mut path = ShapePath::rounded(rect(1500.0, 8.0, 400.0, 40.0), 20.0);
-        // Tip: hanging, half-width 5, height 6, tab 4 above y 48.
-        let (c, a, f, y, h) = (1800.0, 5.0, 4.0, 48.0, 6.0);
-        let e = y + h;
-        path.move_to(c - a - f, y - 2.0);
-        path.line_to(c + a + f, y - 2.0);
-        path.line_to(c + a + f, y);
-        path.cubic_to((c + a, y), (c + 1.2, e - 0.4 * h), (c, e));
-        path.cubic_to((c - 1.2, e - 0.4 * h), (c - a, y), (c - a - f, y));
-        path.close();
         path.rounded_rect(rect(1783.0, 64.0, 34.0, 26.0), 13.0);
-        let slices = slices_of_path(&path, 2.0);
-        for py in 48..53 {
-            for px in 1796..1805 {
-                if path.contains(px as f32 + 0.5, py as f32 + 0.5) {
-                    assert!(covered(&slices, px as f32 + 0.5, py as f32 + 0.5));
-                }
-            }
-        }
+        let slices = slices_of_path(&path);
         assert!(covered(&slices, 1800.5, 70.5));
-        // Away from the tip, between the capsule and the drop, nothing.
-        for py in 56..64 {
-            for px in [1600, 1700, 1760, 1840, 1900] {
-                assert!(
-                    !covered(&slices, px as f32 + 0.5, py as f32 + 0.5),
-                    "{px},{py}"
-                );
-            }
+        for py in 48..64 {
+            assert!(!covered(&slices, 1800.5, py as f32 + 0.5), "{py}");
         }
     }
 
     #[test]
     fn equal_bands_merge_so_a_tall_window_is_few_rects() {
         let path = ShapePath::rounded(rect(1500.0, 56.0, 320.0, 496.0), 20.0);
-        let slices = slices_of_path(&path, 2.0);
-        assert!(slices.len() <= 21, "{} rects", slices.len());
+        let slices = slices_of_path(&path);
+        assert!(slices.len() <= 41, "{} rects", slices.len());
         assert!(slices.iter().any(|s| s.h > 400.0));
     }
 
     #[test]
     fn an_empty_or_broken_path_has_no_slices() {
-        assert!(slices_of_path(&ShapePath::new(), 2.0).is_empty());
+        assert!(slices_of_path(&ShapePath::new()).is_empty());
         let mut broken = ShapePath::new();
         broken.move_to(0.0, 0.0);
         broken.line_to(f32::NAN, 10.0);
         broken.line_to(10.0, 10.0);
         broken.close();
-        assert!(slices_of_path(&broken, 2.0).is_empty());
-        let good = ShapePath::rounded(rect(0.0, 0.0, 40.0, 40.0), 10.0);
-        assert!(slices_of_path(&good, 0.0).is_empty());
-        assert!(slices_of_path(&good, -1.0).is_empty());
-        assert!(slices_of_path(&good, f32::NAN).is_empty());
+        assert!(slices_of_path(&broken).is_empty());
     }
 
     /// The (start, c1, c2, end) of every cubic of an open path.

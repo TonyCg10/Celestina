@@ -2,9 +2,7 @@
 //! [`layout`] places the zone capsules and the Island on the output and is
 //! the one place that knows how the surface is anchored, [`view`] builds one
 //! capsule [`View`](celestina_ui::View) per non-empty zone from the pieces
-//! table, [`cells`] splits a capsule among its pieces for the pointer, and
-//! [`silhouette`] turns the painted capsules into the blur and input
-//! regions.
+//! table, and [`cells`] splits a capsule among its pieces for the pointer.
 //!
 //! Nothing here touches a surface, a painter or the event loop: every
 //! function takes measured widths, a theme or a context and answers with
@@ -21,5 +19,4 @@ pub const PART_GAP: f32 = 4.0;
 
 pub mod cells;
 pub mod layout;
-pub mod silhouette;
 pub mod view;

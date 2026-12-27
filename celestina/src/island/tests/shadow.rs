@@ -76,7 +76,10 @@ fn a_menus_drop_does_not_cast_and_its_capsule_does() {
     // Nothing casts from the window: every caster is a capsule or the
     // Island, whose shapes the regions already hold.
     assert_eq!(rects(&casters), island.shapes(now));
-    assert!(!joined.hanging.segs().is_empty(), "the drop hangs below");
+    assert!(
+        !joined.windows.is_empty() || !joined.liquid.is_empty(),
+        "the drop hangs below"
+    );
 }
 
 #[test]

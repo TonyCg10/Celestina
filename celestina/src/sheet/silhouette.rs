@@ -1,7 +1,6 @@
-//! The bar's blur and input regions: the union of the painted silhouettes,
-//! cut by the same [`silhouette_slices`] the Island's own region uses, so a
-//! region never covers a pixel no capsule paints and no painted pixel is left
-//! without one (spec §6.1).
+//! The blur and input regions of the shell's rounded shapes (bar, Island, launcher, overview,
+//! level display, notices, keymap, menus). Input covers every painted pixel (spec §6.1); glass
+//! stays inside the edge, because past it the shape's own shadow turns it into a dark line.
 
 use celestina_paint::{silhouette_slices, silhouette_slices_within, Rect};
 

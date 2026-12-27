@@ -30,7 +30,7 @@ pub mod view;
 
 use std::{collections::HashMap, time::Instant};
 
-use celestina_paint::{silhouette_slices, Painter, PixmapId, Rect, Role, Theme};
+use celestina_paint::{Painter, PixmapId, Rect, Role, Theme};
 use celestina_shell::thumbnail::Thumb;
 use celestina_ui::{focus_ring, Interaction, Tree, UiEvent, FOCUS_WIDTH};
 use celestina_wayland::{FrameCx, InputEvent, OutputId, SurfaceCtl, SurfaceId};
@@ -40,9 +40,9 @@ pub use view::PreviewPixmap;
 
 use crate::{
     capture::MAX_PREVIEWS,
-    island::state::SILHOUETTE_STEP,
     keymap::describe::AppNames,
     providers::{keybinds::Keybinds, niri::NiriModel},
+    sheet::silhouette,
 };
 
 /// The overview's layer-shell namespace.
@@ -506,7 +506,7 @@ pub fn regions(size: (f32, f32), theme: &Theme) -> (Vec<Rect>, Vec<Rect>) {
     let card = view::card_rect(size, view::card_size(size));
     (
         vec![Rect::whole(size)],
-        silhouette_slices(card, theme.radius_lg, SILHOUETTE_STEP),
+        silhouette::blur(&[(card, theme.radius_lg)]),
     )
 }
 
@@ -783,10 +783,7 @@ mod tests {
         let (input, blur) = regions(surface, &theme);
         assert_eq!(input, [Rect::whole(surface)]);
         let card = view::card_rect(surface, view::card_size(surface));
-        assert_eq!(
-            blur,
-            silhouette_slices(card, theme.radius_lg, SILHOUETTE_STEP)
-        );
+        assert_eq!(blur, silhouette::blur(&[(card, theme.radius_lg)]));
         assert!(blur.iter().all(|r| r.x >= card.x
             && r.y >= card.y
             && r.x + r.w <= card.x + card.w

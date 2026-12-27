@@ -10,9 +10,7 @@
 
 use std::time::Instant;
 
-use celestina_paint::{
-    silhouette_slices, Caster, Color, Painter, Rect, Role, Shadow, TextStyle, Theme, Weight,
-};
+use celestina_paint::{Caster, Color, Painter, Rect, Role, Shadow, TextStyle, Theme, Weight};
 use celestina_ui::{fit_middle, view, Key, Tree, View, ELLIPSIS};
 use taffy::{prelude::length, JustifyContent};
 
@@ -23,10 +21,8 @@ use super::{
 };
 use crate::{
     copy,
-    island::{
-        state::SILHOUETTE_STEP,
-        view::{centred, text_style},
-    },
+    island::view::{centred, text_style},
+    sheet::silhouette,
 };
 
 /// The surface's width.
@@ -150,14 +146,18 @@ pub fn regions(
     corner_radius: f32,
 ) -> Regions {
     let (rect, radius) = morph(surface, card, look.open, corner_radius);
-    let shape = silhouette_slices(rect, radius, SILHOUETTE_STEP);
+    let shape = [(rect, radius)];
     let blur = if look.presence >= BLUR_MIN_PRESENCE {
-        shape.clone()
+        silhouette::blur(&shape)
     } else {
         Vec::new()
     };
     let input = if live {
-        let opening = if look.open > 0.0 { shape } else { Vec::new() };
+        let opening = if look.open > 0.0 {
+            silhouette::union(&shape)
+        } else {
+            Vec::new()
+        };
         std::iter::once(corner(surface)).chain(opening).collect()
     } else {
         Vec::new()
@@ -745,7 +745,7 @@ mod tests {
             }]
         );
         let (mark, radius) = morph(SURFACE, CARD, 0.0, Theme::dark().radius_lg);
-        assert_eq!(rest.blur, silhouette_slices(mark, radius, SILHOUETTE_STEP));
+        assert_eq!(rest.blur, silhouette::blur(&[(mark, radius)]));
         let square = corner(SURFACE);
         assert!(square.contains(mark.x, mark.y), "the whole mark opens");
     }
@@ -761,16 +761,16 @@ mod tests {
     fn an_open_card_adds_its_shape_to_the_input_and_is_blurred() {
         let theme = Theme::dark();
         let (shape, radius) = morph(SURFACE, CARD, 1.0, Theme::dark().radius_lg);
-        let slices = silhouette_slices(shape, radius, SILHOUETTE_STEP);
+        let slices = silhouette::union(&[(shape, radius)]);
         assert_eq!(radius, theme.radius_lg);
         let open = regions(look(1.0, 1.0), SURFACE, CARD, true, Theme::dark().radius_lg);
-        assert_eq!(open.blur, slices);
+        assert_eq!(open.blur, silhouette::blur(&[(shape, radius)]));
         assert_eq!(open.input[0], corner(SURFACE));
         assert_eq!(open.input[1..], slices);
         // On its way the shape is the one drawn.
         let half = regions(look(1.0, 0.5), SURFACE, CARD, true, Theme::dark().radius_lg);
         let (shape, radius) = morph(SURFACE, CARD, 0.5, Theme::dark().radius_lg);
-        assert_eq!(half.blur, silhouette_slices(shape, radius, SILHOUETTE_STEP));
+        assert_eq!(half.blur, silhouette::blur(&[(shape, radius)]));
     }
 
     #[test]

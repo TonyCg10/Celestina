@@ -46,7 +46,6 @@ use celestina_ui::{Interaction, Key, Tree, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{CloseReason, FrameCx, InputEvent, PopupId, PopupShell, SurfaceCtl};
 
 use crate::{
-    bar::silhouette::{self, Shape},
     clipboard::{verbs::ClipboardVerb, ClipboardState},
     command::Verb,
     connectivity::state::ConnectivityState,
@@ -66,7 +65,11 @@ use crate::{
         sysmon::SysReading, weather::WeatherReading,
     },
     session_menu::SessionAction,
-    sheet::{geometry, Measure, Sheets},
+    sheet::{
+        geometry,
+        silhouette::{self, Shape},
+        Measure, Sheets,
+    },
     tray::{
         card::{CardSlot, CardToggle, CardView},
         menu::ShellEntry,
@@ -85,7 +88,7 @@ use pages::{
     HistoryRow, NameOwner, PageCx, PageView,
 };
 use sheets::GlassPath;
-use state::{IslandState, BASE_SURFACE_H, SILHOUETTE_STEP, STRIP_W};
+use state::{IslandState, BASE_SURFACE_H, STRIP_W};
 pub use step_state::CarriedJoin;
 use step_state::StepState;
 use workspaces::{rows_for, Row};
@@ -2067,7 +2070,7 @@ impl Island {
     /// Island's rect, and the bands of what hangs from them (a window, its
     /// drop and its neck, CEL-D-013). A capsule joined to a glass path keeps
     /// the bands it has at rest, so its outline does not change as a menu
-    /// opens (CEL-D-024). Every frame covers every pixel the glass paints.
+    /// opens (CEL-D-024). No frame's glass passes a painted edge.
     /// The one exception is a window whose glass fades under reduced motion:
     /// below [`sheets::BLUR_REGION_MIN_GLASS`] it is out of the region.
     pub(super) fn blur_bands(&self, now: Instant) -> Vec<Rect> {
@@ -2081,7 +2084,8 @@ impl Island {
             if p.joined.is_none() && p.opacity < sheets::BLUR_REGION_MIN_GLASS {
                 continue;
             }
-            bands.extend(slices_of_path(&p.hanging, SILHOUETTE_STEP));
+            bands.extend(silhouette::blur(&p.windows));
+            bands.extend(slices_of_path(&p.liquid));
         }
         bands
     }

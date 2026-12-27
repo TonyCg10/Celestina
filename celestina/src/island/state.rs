@@ -329,7 +329,7 @@ impl IslandState {
     }
 
     /// The rounded rect at `now` in bands of at most [`SILHOUETTE_STEP`]
-    /// px: the blur region, and the input region at rest.
+    /// px: the input region at rest.
     #[must_use]
     pub fn silhouette(&self, now: Instant, surface_w: f32, radius: f32) -> Vec<Rect> {
         silhouette_slices(self.rect(now, surface_w), radius, SILHOUETTE_STEP)

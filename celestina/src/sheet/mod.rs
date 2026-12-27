@@ -20,6 +20,7 @@ pub mod liquid;
 pub mod mission;
 pub mod motion;
 pub mod shots;
+pub mod silhouette;
 pub mod spread;
 pub mod subtitle;
 pub mod tray_menu;
