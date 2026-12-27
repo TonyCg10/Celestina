@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use celestina_app::controls::{button, ButtonKind};
-use celestina_app::{App, AppCx, Glide, Key, LayerOutput, Sender, TickCx, UiEvent, View, ViewCx};
+use celestina_app::{
+    App, AppCx, Glide, Key, LayerOutput, Sender, TickCx, UiEvent, View, ViewCx, WindowId,
+};
 use celestina_app_overlay::{run_overlay, OverlaySpec};
 use celestina_app_pieces::tile_selected;
 use celestina_paint::{Role, TextStyle, Weight};
@@ -497,6 +499,13 @@ impl App for Centre {
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
         strip_view(&self.model, cx)
+    }
+
+    fn window_activated(&mut self, _: Option<WindowId>, on: bool, cx: &mut AppCx<'_>) {
+        // The keyboard comes back with no node focused.
+        if on {
+            cx.focus(self.model.focused_key());
+        }
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {

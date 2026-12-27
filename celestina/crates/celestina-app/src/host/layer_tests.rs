@@ -9,12 +9,12 @@ use celestina_paint::Rect;
 use celestina_settings::Appearance;
 use celestina_ui::{view, Key, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{
-    Anchoring, DropAction, InputEvent, KeyboardInteractivity, LayerSpec as ShellLayerSpec, Margin,
-    OutputId, PopupId, PopupShell, RuntimeError, SurfaceId, WindowSpec,
+    Anchoring, DropAction, InputEvent, KeyboardInteractivity, Layer, LayerSpec as ShellLayerSpec,
+    Margin, OutputId, PopupId, PopupShell, RuntimeError, SurfaceId, WindowSpec,
 };
 
 use super::{Host, Surfaces};
-use crate::app::{App, AppCx, Effects, LayerId, LayerOutput, LayerSpec, TickCx, ViewCx};
+use crate::app::{App, AppCx, Effects, LayerId, LayerOutput, LayerSpec, TickCx, ViewCx, WindowId};
 use crate::controls::testing::{measure, window_options};
 
 const LAYER_SIZE: (f32, f32) = (240.0, 135.0);
@@ -28,6 +28,8 @@ fn badge() -> Key {
 #[derive(Default)]
 struct Probe {
     events: Rc<RefCell<Vec<UiEvent>>>,
+    /// Each time the keyboard came to or left the main surface.
+    activated: Vec<bool>,
     /// What each drag that ended did, in order.
     finished: Rc<RefCell<Vec<Option<DropAction>>>>,
     /// The layer the next tick closes.
@@ -56,6 +58,10 @@ impl App for Probe {
     }
 
     fn shortcut(&mut self, _id: u16, _cx: &mut AppCx<'_>) {}
+
+    fn window_activated(&mut self, _window: Option<WindowId>, on: bool, _cx: &mut AppCx<'_>) {
+        self.activated.push(on);
+    }
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         if let Some(id) = self.close_on_tick.take() {
@@ -531,4 +537,29 @@ fn the_main_layer_goes_on_the_output_the_app_names() {
     });
     assert_eq!(rt.layers[2].0.output, None);
     assert_eq!(rt.windows, 0);
+}
+
+#[test]
+fn a_main_layer_hears_the_keyboard_leave_and_come_back() {
+    let (mut host, _) = host(false);
+    host.main_layer = Some(ShellLayerSpec {
+        output: None,
+        namespace: "test-overlay",
+        layer: Layer::Overlay,
+        anchor: Anchoring::Fill,
+        size: (0, 0),
+        exclusive_zone: -1,
+        keyboard: KeyboardInteractivity::Exclusive,
+    });
+    let mut rt = Runtime::default();
+    let now = Instant::now();
+    host.start(&mut rt, now);
+    let mut fx = Runtime::default();
+    for ev in [
+        InputEvent::FocusLost,
+        InputEvent::FocusEnter { serial: 1, at: now },
+    ] {
+        host.input_event(ev, &mut fx, now);
+    }
+    assert_eq!(host.app.activated, [false, true]);
 }

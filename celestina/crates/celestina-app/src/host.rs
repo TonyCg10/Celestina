@@ -1639,6 +1639,21 @@ impl<A: App> Host<A> {
             InputEvent::FocusEnter { .. } => self.area_window_focus(true, fx),
             _ => {}
         }
+        // A layer as the main surface gets no window configure: its keyboard
+        // coming and going is what tells the app it lost or regained it.
+        let keyboard = match ev {
+            InputEvent::FocusLost => Some(false),
+            InputEvent::FocusEnter { .. } => Some(true),
+            _ => None,
+        };
+        if let Some(on) = keyboard.filter(|_| self.main_layer.is_some()) {
+            self.app.window_activated(
+                None,
+                on,
+                &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal),
+            );
+            fx.redraw();
+        }
         match ev {
             InputEvent::CloseRequested => {
                 // The menu goes with no choice, whatever it had chosen; its

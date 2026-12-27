@@ -21,7 +21,7 @@ use std::{
 
 use celestina_app::{
     args::CommonArgs, worker::Posts, App, AppCx, ImageCx, LayerOutput, Shortcut, TickCx, UiEvent,
-    View, ViewCx,
+    View, ViewCx, WindowId,
 };
 use celestina_app_overlay::{run_overlay, OverlaySpec};
 use pirita_console::{
@@ -673,9 +673,8 @@ impl App for Over {
         if console::keys_or_pointer(&ev) && self.last_input.note(pad::InputDevice::Keys) {
             cx.redraw();
         }
-        // A keyboard that left the layer (the pointer on another monitor)
-        // comes back with no node focused: the root takes it again.
-        if matches!(ev, UiEvent::HoverChanged(_, true) | UiEvent::Click(_)) {
+        // A click may leave no node focused: the root takes the keys again.
+        if matches!(ev, UiEvent::Click(_)) {
             cx.focus(console::root_key());
         }
         let Some(action) = self.console.on_event(&ev, &self.library, &self.activity) else {
@@ -683,6 +682,13 @@ impl App for Over {
         };
         let effect = self.effect(action);
         self.run(effect, cx);
+    }
+
+    fn window_activated(&mut self, _: Option<WindowId>, on: bool, cx: &mut AppCx<'_>) {
+        // The keyboard comes back with no node focused.
+        if on && self.shown && !self.leaving {
+            cx.focus(console::root_key());
+        }
     }
 
     fn message(&mut self, msg: Msg, cx: &mut AppCx<'_>) {

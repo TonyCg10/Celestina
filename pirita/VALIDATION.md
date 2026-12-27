@@ -544,3 +544,15 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the keyboard works at once on the frozen screen and on the strip, the pointer shows and clicks there, and the hint bar changes to whatever was used last
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-45 — The keyboard survives a change of focus
+
+- **Status:** pending
+- **Related implementation:** `PIR-11`
+- **Requires:** a running game and two outputs
+- **Procedure:** freeze the game with PS, move the focus to the other output and back with the
+  keyboard, then use the arrows and Enter without touching the gamepad or mouse; repeat with the
+  `Mod+B` `S` strip
+- **Pass condition:** the keys answer at once
+- **Result:** not run by hand
+- **Evidence:** —

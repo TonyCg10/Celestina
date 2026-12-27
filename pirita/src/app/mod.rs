@@ -2728,10 +2728,14 @@ impl App for Pirita {
         &mut self,
         window: Option<celestina_app::WindowId>,
         activated: bool,
-        _cx: &mut AppCx<'_>,
+        cx: &mut AppCx<'_>,
     ) {
         if window.is_none() {
             self.focused = activated;
+            // The keyboard comes back with no node focused.
+            if activated && self.in_console() {
+                cx.focus(crate::console::root_key());
+            }
         }
         if activated {
             self.read_activity();
