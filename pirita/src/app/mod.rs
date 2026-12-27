@@ -5,15 +5,19 @@
 
 pub mod add;
 pub mod bottle;
+mod bring;
 pub mod components;
 mod console_mode;
 pub mod cover_dialog;
 pub mod cover_host;
 pub mod covers;
 pub mod deps;
+mod entries_dialog;
+mod environments;
 pub mod first_start;
 pub mod folders;
 pub mod import;
+mod jobs;
 pub mod library;
 pub mod nav;
 pub mod origin;
@@ -68,7 +72,12 @@ use self::{
     },
 };
 use crate::copy;
-use pirita_io::{paths::Dirs, sandbox, tools, wine, winetricks};
+use pirita_io::{
+    manage,
+    paths::Dirs,
+    prefix_tool::{self, Tool},
+    sandbox, tools, wine, winetricks,
+};
 
 pub const SHORTCUT_ADD: u16 = 1;
 pub const SHORTCUT_SEARCH: u16 = 2;
@@ -136,6 +145,26 @@ pub enum Message {
         runner: RunnerId,
         wine: Result<WineVersion, String>,
     },
+    BottleWine {
+        dir: PathBuf,
+        runner: RunnerId,
+        wine: Result<WineVersion, String>,
+    },
+    ToolClosed(Result<(), String>),
+    Duplicated(Result<(), String>),
+    Environment(environments::Msg),
+    Bring(bring::Msg),
+    /// A folder job ended: the library it left is shown before its folders
+    /// are let go, so no edit writes over it from an older one.
+    Job {
+        claim: jobs::Claim,
+        library: Library,
+        problems: Vec<String>,
+        then: Box<Message>,
+    },
+    /// Something was asked of a folder that is being changed.
+    Busy,
+    Retired(Result<(), String>),
     Played(ProgramId, Result<(), String>),
     /// An isolated program was not started: `bwrap` is missing.
     NoSandbox(ProgramId),
@@ -205,6 +234,7 @@ enum Pick {
     Runner(RunnerId),
     Frame(u16),
     Sync(pirita_core::Sync),
+    Sharpness(u8),
     Component(RowId, ComponentChoice),
     /// The mode of the N-th own folder of the folders dialog: writable or not.
     FolderMode(usize, bool),
@@ -214,6 +244,10 @@ enum Pick {
     Play(ProgramId),
     Open(ProgramId),
     Delete(runners::Doomed),
+    /// The runner of the new environment.
+    NewRunner(RunnerId),
+    /// The runner a doomed one's programs move to.
+    Replacement(RunnerId),
 }
 
 struct OpenMenu {
@@ -248,6 +282,8 @@ pub struct Pirita {
     advanced_open: bool,
     /// The downgrade warning and the program it was raised for.
     warning: Option<(ProgramId, Downgrade)>,
+    /// The same question on a bottle's page, by its folder.
+    bottle_warning: Option<(PathBuf, Downgrade)>,
     deps: Option<DepsModal>,
     /// The program whose arguments the dialog edits.
     args: Option<ProgramId>,
@@ -255,6 +291,18 @@ pub struct Pirita {
     folders: Option<folders::Dialog>,
     install: Option<InstallProgress>,
     install_cancel: Option<CancellationToken>,
+    /// The Wine tool that is open, and its bottle's folder.
+    open_tool: Option<(PathBuf, Tool)>,
+    /// The variables or overrides dialog, while it is open.
+    entries: Option<entries_dialog::State>,
+    /// The folders workers are changing.
+    jobs: jobs::Jobs,
+    /// The "Traer de Bottles" dialog.
+    bring: Option<bring::State>,
+    /// The new, rename or delete environment dialog.
+    environment: Option<environments::Dialog>,
+    /// The text of its name field.
+    typed_name: String,
     add: Option<AddStage>,
     menu: Option<OpenMenu>,
     exe_for: Option<ProgramId>,
@@ -290,6 +338,23 @@ impl std::fmt::Debug for Pirita {
 }
 
 use pirita_io::watch::session::unix_now as now;
+
+fn entries_table(id: RowId) -> state::Table {
+    if id == RowId::Dll {
+        state::Table::Dll
+    } else {
+        state::Table::Env
+    }
+}
+
+/// A refusal the person can act on is said as it is.
+fn manage_words(error: manage::ManageError) -> String {
+    use manage::ManageError;
+    match error {
+        ManageError::Running(_) | ManageError::WineRunning => copy::NOTICE_CLOSE_FIRST.to_owned(),
+        other => other.to_string(),
+    }
+}
 
 /// The command that starts `pirita --run <id>` in a session of its own.
 pub fn play_argv(setsid: &Path, exe: &Path, id: &ProgramId) -> Vec<OsString> {
@@ -346,11 +411,18 @@ impl Pirita {
             search_open: false,
             advanced_open: false,
             warning: None,
+            bottle_warning: None,
             deps: None,
             args: None,
             folders: None,
             install: None,
             install_cancel: None,
+            open_tool: None,
+            entries: None,
+            environment: None,
+            bring: None,
+            jobs: jobs::Jobs::default(),
+            typed_name: String::new(),
             add: None,
             menu: None,
             exe_for: None,
@@ -551,15 +623,21 @@ impl Pirita {
         }
     }
 
-    fn edit_program(&mut self, id: &ProgramId, edit: Edit) {
+    /// `false` when the program's folder is held and nothing changed.
+    fn edit_program(&mut self, id: &ProgramId, edit: Edit) -> bool {
         let Some(dir) = self.library.program(id).map(|p| p.entry.dir.clone()) else {
-            return;
+            return false;
         };
+        if self.jobs.holds(&dir) {
+            self.say_busy();
+            return false;
+        }
         if let Some(entry) = self.library.entry_mut(&dir) {
             if apply_edit(&mut entry.file, id, edit) {
                 self.save(&dir);
             }
         }
+        true
     }
 
     /// Starts the program in a watcher of its own. An isolated program never
@@ -568,6 +646,11 @@ impl Pirita {
     fn play(&mut self, id: &ProgramId) {
         // A retry: the plate goes, and comes back if the watcher fails again.
         self.activity.clear_failure(id);
+        let found = self.library.program(id);
+        if found.is_some_and(|found| self.jobs.holds(&found.entry.dir)) {
+            self.say_busy();
+            return;
+        }
         let path = self.path.clone();
         let isolated = self.library.program(id).is_some_and(|found| {
             pirita_core::resolve(&found.entry.file.bottle.base, &found.program.settings).isolate
@@ -605,6 +688,7 @@ impl Pirita {
         }
         self.advanced_open = false;
         self.warning = None;
+        self.bottle_warning = None;
     }
 
     fn back(&mut self, cx: &mut AppCx<'_>) -> bool {
@@ -616,6 +700,7 @@ impl Pirita {
                 self.page = page;
                 self.scroll = ScrollState::new();
                 self.warning = None;
+                self.bottle_warning = None;
                 true
             }
             None => false,
@@ -679,6 +764,10 @@ impl Pirita {
     }
 
     fn row_pressed(&mut self, id: RowId, reset: bool, cx: &mut AppCx<'_>) {
+        if matches!(self.page, Page::Bottle(_)) {
+            self.bottle_row_pressed(id, cx);
+            return;
+        }
         let Some(program_id) = self.current_program() else {
             return;
         };
@@ -712,36 +801,7 @@ impl Pirita {
                 }
             }
             Control::Menu(_) => {
-                let entries: Vec<(String, Pick)> = match id {
-                    RowId::Runner => self.runner_entries(),
-                    RowId::FrameLimit => program::FRAME_LIMITS
-                        .iter()
-                        .map(|l| (program::frame_limit_label(*l), Pick::Frame(*l)))
-                        .collect(),
-                    RowId::Sync => program::SYNCS
-                        .iter()
-                        .map(|s| (program::sync_label(*s).to_owned(), Pick::Sync(*s)))
-                        .collect(),
-                    RowId::Dxvk | RowId::Vkd3d => {
-                        let kind = if id == RowId::Dxvk {
-                            catalogue::Kind::Dxvk
-                        } else {
-                            catalogue::Kind::Vkd3d
-                        };
-                        let tags: Vec<String> = self
-                            .catalog
-                            .installed
-                            .iter()
-                            .filter(|item| item.kind == kind)
-                            .map(|item| item.tag.clone())
-                            .collect();
-                        program::component_entries(shared, &tags)
-                            .into_iter()
-                            .map(|(label, choice)| (label, Pick::Component(id, choice)))
-                            .collect()
-                    }
-                    _ => Vec::new(),
-                };
+                let entries = self.row_entries(id, shared);
                 if !entries.is_empty() {
                     self.open_menu(id.select_key(), Some(program_id), None, entries, cx);
                 }
@@ -753,11 +813,87 @@ impl Pirita {
             Control::Button(_) if id == RowId::Folders => {
                 self.open_folders_of_program(&program_id);
             }
+            Control::Button(_) if id == RowId::Env || id == RowId::Dll => {
+                let owner = entries_dialog::Owner::Program(program_id);
+                self.open_entries(owner, entries_table(id), cx);
+            }
             Control::Action(..) if id == RowId::Args => {
                 let current = found.program.args.clone();
                 self.args = Some(program_id);
                 cx.set_field_text(program::ARGS_FIELD, &current);
                 cx.focus(program::args_field_key());
+            }
+            _ => {}
+        }
+        cx.redraw();
+    }
+
+    /// What the drop-down of a setting row lists.
+    fn row_entries(&self, id: RowId, shared: bool) -> Vec<(String, Pick)> {
+        match id {
+            RowId::Runner => self.runner_entries(),
+            RowId::FrameLimit => program::FRAME_LIMITS
+                .iter()
+                .map(|l| (program::frame_limit_label(*l), Pick::Frame(*l)))
+                .collect(),
+            RowId::FsrSharpness => (0..=20)
+                .map(|value: u8| (value.to_string(), Pick::Sharpness(value)))
+                .collect(),
+            RowId::Sync => program::SYNCS
+                .iter()
+                .map(|s| (program::sync_label(*s).to_owned(), Pick::Sync(*s)))
+                .collect(),
+            RowId::Dxvk | RowId::Vkd3d => {
+                let kind = if id == RowId::Dxvk {
+                    catalogue::Kind::Dxvk
+                } else {
+                    catalogue::Kind::Vkd3d
+                };
+                let tags: Vec<String> = self
+                    .catalog
+                    .installed
+                    .iter()
+                    .filter(|item| item.kind == kind)
+                    .map(|item| item.tag.clone())
+                    .collect();
+                program::component_entries(shared, &tags)
+                    .into_iter()
+                    .map(|(label, choice)| (label, Pick::Component(id, choice)))
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A click on a setting row of the bottle's page.
+    fn bottle_row_pressed(&mut self, id: RowId, cx: &mut AppCx<'_>) {
+        let Page::Bottle(slug) = &self.page else {
+            return;
+        };
+        let Some(entry) = self.library.bottle(slug) else {
+            return;
+        };
+        let dir = entry.dir.clone();
+        let base = &entry.file.bottle.base;
+        let row = [Section::Launch, Section::Performance, Section::Advanced]
+            .into_iter()
+            .flat_map(|section| bottle::setting_rows(section, base))
+            .find(|row| row.id == id);
+        match row.map(|row| row.control) {
+            Some(Control::Switch(current)) => {
+                if let Some(edit) = program::toggle_edit(id, current) {
+                    self.bottle_edit(&dir, state::BottleEdit::Set(edit));
+                }
+            }
+            Some(Control::Menu(_)) => {
+                let entries = self.row_entries(id, false);
+                if !entries.is_empty() {
+                    self.open_menu(id.select_key(), None, Some(dir), entries, cx);
+                }
+            }
+            Some(Control::Button(_)) if id == RowId::Env || id == RowId::Dll => {
+                let owner = entries_dialog::Owner::Bottle(dir);
+                self.open_entries(owner, entries_table(id), cx);
             }
             _ => {}
         }
@@ -774,10 +910,20 @@ impl Pirita {
         match (pick, program, bottle) {
             (Pick::Play(id), _, _) => self.play(&id),
             (Pick::Open(id), _, _) => self.go(Page::Program(id), cx),
-            (Pick::Delete(doomed), _, _) => self.catalog.doomed = Some(doomed),
+            (Pick::Delete(doomed), _, _) => self.ask_delete(doomed),
+            (Pick::Replacement(id), _, _) => self.catalog.replacement = Some(id),
+            (Pick::NewRunner(id), _, _) => {
+                if let Some(environments::Dialog::New { runner, .. }) = self.environment.as_mut() {
+                    *runner = Some(id);
+                }
+            }
             (Pick::Runner(runner), Some(id), _) => self.choose_runner(&id, runner),
-            (Pick::Frame(limit), Some(id), _) => self.edit_program(&id, Edit::FrameLimit(limit)),
-            (Pick::Sync(sync), Some(id), _) => self.edit_program(&id, Edit::Sync(sync)),
+            (Pick::Frame(limit), Some(id), _) => {
+                self.edit_program(&id, Edit::FrameLimit(limit));
+            }
+            (Pick::Sync(sync), Some(id), _) => {
+                self.edit_program(&id, Edit::Sync(sync));
+            }
             (Pick::Component(row, choice), Some(id), _) => {
                 if let Some(edit) = choice.edit(row) {
                     self.edit_program(&id, edit);
@@ -786,8 +932,20 @@ impl Pirita {
             (Pick::FolderMode(index, writable), _, _) => self.folder_mode_picked(index, writable),
             (Pick::Filter(filter), _, _) => self.set_filter(filter),
             (Pick::More(more), program, bottle) => self.more_applied(more, program, bottle, cx),
-            (Pick::Runner(runner), None, Some(dir)) => {
-                self.bottle_edit(&dir, state::BottleEdit::Runner(runner));
+            (Pick::Runner(runner), None, Some(dir)) => self.choose_bottle_runner(dir, runner),
+            (Pick::Frame(limit), None, Some(dir)) => {
+                self.bottle_edit(&dir, state::BottleEdit::Set(Edit::FrameLimit(limit)));
+            }
+            (Pick::Sync(sync), None, Some(dir)) => {
+                self.bottle_edit(&dir, state::BottleEdit::Set(Edit::Sync(sync)));
+            }
+            (Pick::Sharpness(value), None, Some(dir)) => {
+                self.bottle_edit(&dir, state::BottleEdit::Set(Edit::FsrSharpness(value)));
+            }
+            (Pick::Component(row, choice), None, Some(dir)) => {
+                if let Some(edit) = choice.edit(row) {
+                    self.bottle_edit(&dir, state::BottleEdit::Set(edit));
+                }
             }
             _ => {}
         }
@@ -829,19 +987,34 @@ impl Pirita {
                     self.open_deps(dir);
                 }
             }
+            More::Duplicate => self.duplicate_bottle(&dir, cx),
+            More::Rename => self.open_rename(&dir, cx),
+            More::FromBottles => self.open_bring(&dir, cx),
+            More::DeleteBottle => self.open_delete_bottle(&dir, cx),
+            More::Remove => {
+                if let Some(id) = program {
+                    self.remove_program(&dir, &id, cx);
+                }
+            }
         }
     }
 
-    fn bottle_edit(&mut self, dir: &Path, edit: state::BottleEdit) {
+    /// `false` when the bottle's folder is held and nothing changed.
+    fn bottle_edit(&mut self, dir: &Path, edit: state::BottleEdit) -> bool {
+        if self.jobs.holds(dir) {
+            self.say_busy();
+            return false;
+        }
         if let Some(entry) = self.library.entry_mut(dir) {
             apply_bottle_edit(&mut entry.file, edit);
             self.save(dir);
         }
+        true
     }
 
     /// Reads the chosen runner's Wine before deciding whether to ask first.
     fn choose_runner(&mut self, program: &ProgramId, runner: RunnerId) {
-        let Some(info) = self.runners.iter().find(|r| r.id == runner).cloned() else {
+        let Some(info) = runners::find(&self.runners, &runner).cloned() else {
             return;
         };
         let program = program.clone();
@@ -854,6 +1027,46 @@ impl Pirita {
         });
     }
 
+    /// As [`Pirita::choose_runner`], for every program of a bottle.
+    fn choose_bottle_runner(&mut self, dir: PathBuf, runner: RunnerId) {
+        let Some(info) = runners::find(&self.runners, &runner).cloned() else {
+            return;
+        };
+        self.spawn("pirita-wine", move |post| {
+            post(Message::BottleWine {
+                dir,
+                runner: info.id.clone(),
+                wine: wine::version(&info.wine).map_err(|e| e.to_string()),
+            });
+        });
+    }
+
+    /// Applies the bottle's new runner, or asks first when it is older than
+    /// the one that last touched its prefix.
+    fn bottle_runner_read(
+        &mut self,
+        dir: PathBuf,
+        runner: RunnerId,
+        wine: Result<WineVersion, String>,
+    ) {
+        let Some(entry) = self.library.entries.iter().find(|e| e.dir == dir) else {
+            return;
+        };
+        let choice = match &wine {
+            Ok(version) => {
+                program::runner_choice(entry.file.bottle.last_wine.as_ref(), &runner, version, true)
+            }
+            Err(_) => RunnerChoice::Apply,
+        };
+        match choice {
+            RunnerChoice::Warn(warning) => self.bottle_warning = Some((dir, warning)),
+            RunnerChoice::Apply => {
+                self.bottle_warning = None;
+                self.bottle_edit(&dir, state::BottleEdit::Runner(runner));
+            }
+        }
+    }
+
     fn make_loose(&mut self, runner: RunnerId, id: &ProgramId) {
         let (Some(dirs), Some(found)) = (self.dirs.clone(), self.library.program(id)) else {
             return;
@@ -861,11 +1074,14 @@ impl Pirita {
         let source = found.entry.clone();
         let id = id.clone();
         self.warning = None;
-        self.spawn("pirita-loose", move |post| {
+        let Some(claim) = self.claim(std::slice::from_ref(&source.dir)) else {
+            return;
+        };
+        self.spawn_job("pirita-loose", claim, move || {
             let result = make_loose(&dirs, &source, &id, &runner, &CancellationToken::new())
                 .map(|_| ())
                 .map_err(|e| e.to_string());
-            post(Message::LooseMade(result));
+            Message::LooseMade(result)
         });
     }
 
@@ -885,18 +1101,18 @@ impl Pirita {
     }
 
     fn start_install(&mut self, dir: &Path, queue: Vec<String>, cx: &mut AppCx<'_>) {
-        // One winetricks at a time, in any bottle.
-        if self.install.is_some() {
+        // One winetricks at a time, in any bottle, and none beside a tool.
+        if self.install.is_some() || self.open_tool.is_some() {
+            return;
+        }
+        if self.jobs.holds(dir) {
+            self.say_busy();
             return;
         }
         let Some(entry) = self.library.entries.iter().find(|e| e.dir == dir) else {
             return;
         };
-        let Some(runner) = self
-            .runners
-            .iter()
-            .find(|r| r.id == entry.file.bottle.base.runner)
-            .cloned()
+        let Some(runner) = runners::find(&self.runners, &entry.file.bottle.base.runner).cloned()
         else {
             Self::notice(cx, copy::NOTICE_DEP_FAILED, true);
             return;
@@ -969,6 +1185,213 @@ impl Pirita {
         }
     }
 
+    /// The list of the open environment, import or entries dialog.
+    fn dialog_scroll(&mut self) -> Option<&mut ScrollState> {
+        if let Some(environments::Dialog::Delete { scroll, .. }) = self.environment.as_mut() {
+            return Some(scroll);
+        }
+        if let Some(state) = self.bring.as_mut() {
+            return Some(&mut state.scroll);
+        }
+        self.entries.as_mut().map(|state| &mut state.scroll)
+    }
+
+    /// The name of a program of `entry` that is running or paused.
+    fn running_in<'a>(&self, entry: &'a Entry) -> Option<&'a str> {
+        let programs = entry.file.programs.iter();
+        programs
+            .filter(|p| self.activity.live_of(&p.id).is_some())
+            .map(|p| p.name.as_str())
+            .next()
+    }
+
+    /// The notice of a failed folder job: its reason when the person can act on it.
+    fn refused(cx: &mut AppCx<'_>, why: &str, otherwise: &'static str) {
+        let words = if why == copy::NOTICE_CLOSE_FIRST {
+            copy::NOTICE_CLOSE_FIRST
+        } else {
+            otherwise
+        };
+        Self::notice(cx, words, true);
+    }
+
+    /// Says that the folder asked about is being changed.
+    fn say_busy(&self) {
+        self.spawn("pirita-busy", |post| {
+            post(Message::Busy);
+        });
+    }
+
+    /// Holds `folders` for a worker; `None`, and the person is told, when one
+    /// of them is busy.
+    fn claim(&self, folders: &[PathBuf]) -> Option<jobs::Claim> {
+        let claim = if folders.iter().any(|dir| self.busy_in(dir)) {
+            None
+        } else {
+            self.jobs.claim(folders)
+        };
+        if claim.is_none() {
+            self.say_busy();
+        }
+        claim
+    }
+
+    /// Runs `work` on a worker that keeps `claim` until the window shows the
+    /// library it left; whether it started.
+    fn spawn_job(
+        &self,
+        name: &str,
+        claim: jobs::Claim,
+        work: impl FnOnce() -> Message + Send + 'static,
+    ) -> bool {
+        let Some(dirs) = self.dirs.clone() else {
+            return false;
+        };
+        self.spawn(name, move |post| {
+            let then = Box::new(work());
+            let (library, problems) = Library::load(&dirs);
+            post(Message::Job {
+                claim,
+                library,
+                problems,
+                then,
+            });
+        })
+    }
+
+    /// The programs of the folder `dir` that are running or paused.
+    fn live_in(&self, dir: &Path) -> Vec<ProgramId> {
+        let entry = self.library.entries.iter().find(|e| e.dir == dir);
+        entry
+            .into_iter()
+            .flat_map(|e| &e.file.programs)
+            .filter(|p| self.activity.live_of(&p.id).is_some())
+            .map(|p| p.id.clone())
+            .collect()
+    }
+
+    /// Whether something is writing in the bottle in `dir`.
+    fn busy_in(&self, dir: &Path) -> bool {
+        self.jobs.holds(dir)
+            || self.install.as_ref().is_some_and(|i| i.dir == dir)
+            || self.open_tool.as_ref().is_some_and(|(open, _)| open == dir)
+            || self
+                .bring
+                .as_ref()
+                .is_some_and(|b| b.dir == dir && matches!(b.step, bring::Step::Working))
+    }
+
+    fn duplicate_bottle(&mut self, dir: &Path, cx: &mut AppCx<'_>) {
+        let (Some(dirs), Some(entry)) = (
+            self.dirs.clone(),
+            self.library.entries.iter().find(|e| e.dir == dir),
+        ) else {
+            return;
+        };
+        let name = copy::copy_name(entry.name());
+        let live = self.live_in(dir);
+        if !live.is_empty() {
+            Self::notice(cx, copy::NOTICE_CLOSE_FIRST, true);
+            return;
+        }
+        let Some(claim) = self.claim(&[dir.to_owned()]) else {
+            return;
+        };
+        let dir = dir.to_owned();
+        self.spawn_job("pirita-duplicate", claim, move || {
+            let result = manage::duplicate(
+                &dirs,
+                &dir,
+                &name,
+                &live,
+                &mut add::new_program_id,
+                &CancellationToken::new(),
+            )
+            .map(|_| ())
+            .map_err(manage_words);
+            Message::Duplicated(result)
+        });
+    }
+
+    /// A program of a bottle leaves its manifest; a loose one retires its
+    /// folder. A running program stays.
+    fn remove_program(&mut self, dir: &Path, id: &ProgramId, cx: &mut AppCx<'_>) {
+        let (Some(dirs), Some(found)) = (self.dirs.clone(), self.library.program(id)) else {
+            return;
+        };
+        if self.activity.live_of(id).is_some() {
+            Self::notice(cx, copy::NOTICE_CLOSE_FIRST, true);
+            return;
+        }
+        if found.entry.is_loose() {
+            let Some(claim) = self.claim(&[dir.to_owned()]) else {
+                return;
+            };
+            let (dir, live) = (dir.to_owned(), self.live_in(dir));
+            self.spawn_job("pirita-retire", claim, move || {
+                Message::Retired(manage::retire(&dirs, &dir, &live).map_err(manage_words))
+            });
+        } else if self.bottle_edit(dir, state::BottleEdit::RemoveProgram(id.clone())) {
+            Self::notice(cx, copy::NOTICE_REMOVED, false);
+        } else {
+            return;
+        }
+        self.back(cx);
+    }
+
+    /// Opens one of Wine's tools on the bottle in `dir`, in its sandbox.
+    fn start_tool(&mut self, dir: &Path, tool: Tool, cx: &mut AppCx<'_>) {
+        if self.open_tool.is_some() || self.install.is_some() {
+            return;
+        }
+        if self.jobs.holds(dir) {
+            self.say_busy();
+            return;
+        }
+        let (Some(entry), Some(dirs)) = (
+            self.library.entries.iter().find(|e| e.dir == dir),
+            self.dirs.clone(),
+        ) else {
+            return;
+        };
+        let base = entry.file.bottle.base.clone();
+        let Some(runner) = runners::find(&self.runners, &base.runner).cloned() else {
+            Self::notice(cx, copy::NOTICE_TOOL_FAILED, true);
+            return;
+        };
+        let host: Vec<(String, String)> = pirita_io::host_env();
+        let layout = runner_layout(&runner);
+        let prefix = entry.prefix();
+        let env = prefix_env(&host, &layout, &prefix).into_vec();
+        self.open_tool = Some((dir.to_owned(), tool));
+        let started = self.spawn("pirita-tool", move |post| {
+            let place = sandbox::Place {
+                runner: &layout.dist,
+                prefix: &prefix,
+                exe: None,
+                cwd: &prefix,
+            };
+            let result = sandbox::from_env(&dirs, host, &base, place, sandbox::Run::Tool)
+                .map_err(|e| e.to_string())
+                .and_then(|sandbox| {
+                    prefix_tool::run(
+                        &sandbox,
+                        &layout,
+                        &prefix,
+                        tool,
+                        &env,
+                        &CancellationToken::new(),
+                    )
+                    .map_err(|e| e.to_string())
+                });
+            post(Message::ToolClosed(result));
+        });
+        if !started {
+            self.open_tool = None;
+            Self::notice(cx, copy::NOTICE_TOOL_FAILED, true);
+        }
+    }
+
     fn confirm_add(&mut self, choice: Choice, cx: &mut AppCx<'_>) {
         let Some(dirs) = self.dirs.clone() else {
             Self::notice(cx, copy::NOTICE_NO_HOME, true);
@@ -983,6 +1406,14 @@ impl Pirita {
             Self::notice(cx, copy::NOTICE_ADD_FAILED, true);
             return;
         }
+        // The add writes the bottle's manifest: nothing else may meanwhile.
+        let claim = match &target {
+            Some(entry) => match self.claim(std::slice::from_ref(&entry.dir)) {
+                Some(claim) => Some(claim),
+                None => return,
+            },
+            None => None,
+        };
         self.add = Some(AddStage::Working);
         let host: Vec<(String, String)> = pirita_io::host_env();
         self.spawn("pirita-add", move |post| {
@@ -1017,6 +1448,8 @@ impl Pirita {
                     before,
                 })
             })();
+            // Released before the message: what it starts must not find it held.
+            drop(claim);
             post(Message::Added(result.map(Box::new)));
         });
     }
@@ -1031,6 +1464,10 @@ impl Pirita {
 
     /// Takes `candidate` as the executable of the installer's program, named for the shortcut.
     fn take_candidate(&mut self, dir: &Path, id: &ProgramId, candidate: &Candidate) {
+        if self.jobs.holds(dir) {
+            self.say_busy();
+            return;
+        }
         if let Some(entry) = self.library.entry_mut(dir) {
             if let Some(program) = entry.file.programs.iter_mut().find(|p| &p.id == id) {
                 program.exe = candidate.exe.clone();
@@ -1061,6 +1498,11 @@ impl Pirita {
             return;
         }
         let items = nav::side_items(&self.library);
+        if nav::is_new_bottle(&items, key) {
+            self.open_new_bottle(cx);
+            cx.redraw();
+            return;
+        }
         if let Some(page) = nav::page_of(&items, key) {
             self.go(page, cx);
             cx.redraw();
@@ -1131,6 +1573,11 @@ impl Pirita {
             }
         } else if key == program::warn_cancel_key() {
             self.warning = None;
+            self.bottle_warning = None;
+        } else if key == bottle::warn_apply_key() {
+            if let Some((dir, warning)) = self.bottle_warning.take() {
+                self.bottle_edit(&dir, state::BottleEdit::Runner(warning.chosen));
+            }
         } else if key == program::warn_loose_key() {
             if let Some((id, warning)) = self.warning.clone() {
                 self.make_loose(warning.chosen, &id);
@@ -1226,22 +1673,6 @@ impl Pirita {
             } else {
                 self.go(Page::Program(id), cx);
             }
-        } else if key == bottle::runner_key() || key == bottle::runner_select_key() {
-            let entries = self.runner_entries();
-            if !entries.is_empty() {
-                self.open_menu(
-                    bottle::runner_select_key(),
-                    None,
-                    Some(entry.dir.clone()),
-                    entries,
-                    cx,
-                );
-            }
-        } else if key == bottle::wayland_key() {
-            self.bottle_edit(
-                &entry.dir,
-                state::BottleEdit::Wayland(!entry.file.bottle.base.wayland),
-            );
         } else if key == bottle::isolate_key() {
             self.bottle_edit(
                 &entry.dir,
@@ -1266,6 +1697,8 @@ impl Pirita {
                 entries,
                 cx,
             );
+        } else if let Some(index) = (0..Tool::ALL.len()).find(|i| bottle::tool_key(*i) == key) {
+            self.start_tool(&entry.dir, Tool::ALL[index], cx);
         } else if key == bottle::deps_button_key() {
             self.open_deps(entry.dir.clone());
         } else if key == bottle::cancel_install_key() {
@@ -1304,8 +1737,19 @@ impl Pirita {
         if self.cover_dialog.is_some() {
             return self.cover_pressed(key, cx);
         }
-        if self.catalog.doomed.is_some() {
-            if key == pieces::confirm_key(runners::DELETE_PREFIX) {
+        if let Some(doomed) = &self.catalog.doomed {
+            if key == runners::replacement_key() {
+                let entries: Vec<(String, Pick)> = match doomed {
+                    runners::Doomed::Runner(info) => self
+                        .runners
+                        .iter()
+                        .filter(|r| r.id != info.id)
+                        .map(|r| (r.id.0.clone(), Pick::Replacement(r.id.clone())))
+                        .collect(),
+                    runners::Doomed::Component(_) => Vec::new(),
+                };
+                self.open_menu(key, None, None, entries, cx);
+            } else if key == pieces::confirm_key(runners::DELETE_PREFIX) {
                 self.delete_confirmed();
             } else if key == pieces::cancel_key(runners::DELETE_PREFIX) {
                 self.catalog.doomed = None;
@@ -1318,6 +1762,18 @@ impl Pirita {
         }
         if self.deps.is_some() {
             return self.deps_pressed(key, cx);
+        }
+        if self.entries.is_some() {
+            self.entries_pressed(key, cx);
+            return true;
+        }
+        if self.bring.is_some() {
+            self.bring_pressed(key);
+            return true;
+        }
+        if self.environment.is_some() {
+            self.environment_pressed(key, cx);
+            return true;
         }
         if self.folders.is_some() {
             return self.folders_pressed(key, cx);
@@ -1529,9 +1985,45 @@ impl Pirita {
                         self.warning = Some((program, warning))
                     }
                     (Some(RunnerChoice::Apply), _) => {
-                        self.edit_program(&program, Edit::Runner(runner))
+                        self.edit_program(&program, Edit::Runner(runner));
                     }
                     (None, _) => {}
+                }
+            }
+            Message::BottleWine { dir, runner, wine } => {
+                self.bottle_runner_read(dir, runner, wine);
+            }
+            Message::Duplicated(result) => {
+                match result {
+                    Ok(()) => Self::notice(cx, copy::NOTICE_DUPLICATED, false),
+                    Err(why) => Self::refused(cx, &why, copy::NOTICE_DUPLICATE_FAILED),
+                }
+                self.reload();
+            }
+            Message::Bring(msg) => self.bring_message(msg),
+            Message::Job {
+                claim,
+                library,
+                problems,
+                then,
+            } => {
+                self.message_handled(Message::Loaded(library, problems), cx);
+                self.message_handled(*then, cx);
+                drop(claim);
+            }
+            Message::Busy => Self::notice(cx, copy::NOTICE_BUSY, true),
+            Message::Environment(msg) => self.environment_message(msg, cx),
+            Message::Retired(result) => {
+                match result {
+                    Ok(()) => Self::notice(cx, copy::NOTICE_REMOVED, false),
+                    Err(why) => Self::refused(cx, &why, copy::NOTICE_REMOVE_FAILED),
+                }
+                self.reload();
+            }
+            Message::ToolClosed(result) => {
+                self.open_tool = None;
+                if result.is_err() {
+                    Self::notice(cx, copy::NOTICE_TOOL_FAILED, true);
                 }
             }
             Message::Played(id, Ok(())) => self.follow_start(id),
@@ -1802,6 +2294,15 @@ impl Pirita {
                             installing: self.install.is_some(),
                             covers: &self.covers,
                             content_width,
+                            open_tool: self
+                                .open_tool
+                                .as_ref()
+                                .map(|(dir, tool)| (dir.as_path(), *tool)),
+                            warning: self
+                                .bottle_warning
+                                .as_ref()
+                                .filter(|(dir, _)| *dir == entry.dir)
+                                .map(|(_, warning)| warning),
                         },
                     ))
                 }
@@ -1833,6 +2334,12 @@ impl Pirita {
                     &runners::RunnersData {
                         runners: &self.runners,
                         usage: &runners::usage_of(&self.library),
+                        copied: &self
+                            .runners
+                            .iter()
+                            .filter(|r| runners::copied(dirs, r))
+                            .map(|r| r.id.clone())
+                            .collect(),
                         catalog: &self.catalog,
                         available: &runners::available(&self.catalog, dirs, true),
                         content_width,
@@ -1956,6 +2463,8 @@ impl App for Pirita {
                 if id == SEARCH_FIELD {
                     self.query = text;
                     self.scroll = ScrollState::new();
+                } else if id == environments::NAME_FIELD {
+                    self.typed_name = text;
                 } else if id == deps::QUERY_FIELD {
                     if let Some(modal) = self.deps.as_mut() {
                         modal.query_text = text;
@@ -1992,6 +2501,12 @@ impl App for Pirita {
                 cx.redraw();
             }
             UiEvent::Scroll(key, _, dy) => {
+                if let Some(scroll) = self.dialog_scroll() {
+                    if scroll.wheel(dy) {
+                        cx.redraw();
+                    }
+                    return;
+                }
                 let moved = match (self.deps.as_mut(), self.add.as_mut()) {
                     (Some(modal), _) if key != ui::page_scroll_key() => modal.scroll.wheel(dy),
                     (_, Some(AddStage::Propose { scroll, .. })) if key == add::list_key() => {
@@ -2038,6 +2553,15 @@ impl App for Pirita {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.scroll.follow(ui::page_scroll_key(), cx);
+        if let Some(state) = self.entries.as_mut() {
+            state.scroll.follow(entries_dialog::list_key(), cx);
+        }
+        if let Some(state) = self.bring.as_mut() {
+            state.scroll.follow(bring::list_key(), cx);
+        }
+        if let Some(environments::Dialog::Delete { scroll, .. }) = self.environment.as_mut() {
+            scroll.follow(environments::list_key(), cx);
+        }
         if let Some(modal) = self.deps.as_mut() {
             modal.scroll.follow(deps::list_key(), cx);
         }
@@ -2113,10 +2637,30 @@ impl App for Pirita {
             ));
         }
         if let Some(doomed) = &self.catalog.doomed {
-            return Some(runners::delete_modal(cx, doomed));
+            let used = match doomed {
+                runners::Doomed::Runner(info) => runners::usage_of(&self.library)
+                    .get(&info.id)
+                    .map(|programs| runners::InUse {
+                        programs: *programs,
+                        to: self.catalog.replacement.as_ref(),
+                    }),
+                runners::Doomed::Component(_) => None,
+            };
+            return Some(runners::delete_modal(cx, doomed, used));
         }
         if let Some(state) = &self.catalog.origin {
             return Some(origin::modal(cx, state));
+        }
+        if let Some(state) = &self.entries {
+            return self
+                .entries_data(state)
+                .map(|data| entries_dialog::modal(cx, state, &data));
+        }
+        if let Some(state) = &self.bring {
+            return Some(bring::modal(cx, state));
+        }
+        if let Some(dialog) = &self.environment {
+            return Some(environments::modal(cx, dialog, &self.typed_name));
         }
         if let Some(dialog) = &self.folders {
             return Some(folders::modal(cx, dialog));
@@ -2141,6 +2685,18 @@ impl App for Pirita {
             return;
         }
         if self.catalog.doomed.take().is_some() || self.catalog.origin.take().is_some() {
+            cx.redraw();
+            return;
+        }
+        // A copy on its way keeps its dialog until it answers.
+        if let Some(state) = &self.bring {
+            if !matches!(state.step, bring::Step::Working) {
+                self.bring = None;
+            }
+            cx.redraw();
+            return;
+        }
+        if self.entries.take().is_some() || self.environment.take().is_some() {
             cx.redraw();
             return;
         }

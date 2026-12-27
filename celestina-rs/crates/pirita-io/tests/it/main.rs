@@ -2,5 +2,7 @@
 //! the sandbox runner, over temporary folders and fake tools; nothing runs a
 //! real Wine, curl, winetricks or bwrap.
 
+mod bottles_sync;
 mod io;
+mod manage;
 mod sandbox;

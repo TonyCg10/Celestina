@@ -24,6 +24,10 @@ Written in Rust on the suite's toolkit. See the
   and DXVK/VKD3D settings a program can inherit from its bottle or override.
   The first start offers to import Bottles' bottles. Pirita copies them, by
   reflink where the filesystem allows, and leaves Bottles' folder as it was.
+- **Environments.** Create, rename, duplicate and delete them; every setting
+  is on the bottle's page, with variables, DLL overrides and Wine's own tools.
+  `"Traer de Bottles"` copies the newer saves of a Bottles bottle after
+  backing up what was there.
 - **Runners and components.** Pirita downloads GE-Proton, Proton-CachyOS,
   DXVK, VKD3D-Proton, dxvk-nvapi and LatencyFleX from their releases and
   checks the published checksums. You can add your own GitHub sources from

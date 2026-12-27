@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use melibea_client::Message;
-use pirita_core::catalogue::{detect, Family, Runner};
+use pirita_core::catalogue::{detect, find_runner, Family, Runner};
 use pirita_core::ids::ProgramId;
 use pirita_core::launch::{
     needs_import, plan, prefix_env, record, Components, Gpu, LaunchCtx, RunnerLayout,
@@ -170,11 +170,10 @@ fn watch(id: &ProgramId) -> Result<(), RunError> {
     let base = file.bottle.base.clone();
     let effective = resolve(&base, &program.settings);
     let wanted = effective.runner.clone();
-    let runner = detect(&dirs.roots(&home, &path_var))
-        .into_iter()
-        .find(|runner| runner.id == wanted)
+    let installed = detect(&dirs.roots(&home, &path_var));
+    let runner = find_runner(&installed, &wanted, |r| (&r.id, r.source))
         .ok_or_else(|| RunError::NoRunner(wanted.0.clone()))?;
-    let runner = layout(&runner);
+    let runner = layout(runner);
     let host_env: Vec<(String, String)> = pirita_io::host_env();
     let ctx = LaunchCtx {
         prefix: prefix_dir.clone(),

@@ -645,6 +645,7 @@ fn the_side_list_and_the_pages_say_their_words() {
         .iter()
         .map(|i| match i {
             SideItem::Group(h) => (*h).to_owned(),
+            SideItem::NewBottle => "+".to_owned(),
             SideItem::Page { title, count, .. } => format!(
                 "{title}{}",
                 count.map_or(String::new(), |c| format!(" {c}"))
@@ -658,6 +659,7 @@ fn the_side_list_and_the_pages_say_their_words() {
             "ENTORNOS",
             "Juegos 2",
             "Sueltos 1",
+            "+",
             "HERRAMIENTAS",
             "Runners",
             "Componentes"
@@ -709,6 +711,8 @@ fn the_side_list_and_the_pages_say_their_words() {
                 installing: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                warning: None,
+                open_tool: None,
             },
         )
     });
@@ -1027,6 +1031,63 @@ fn update_copies_prefixes_before_switch() -> Result<(), Box<dyn std::error::Erro
     Ok(())
 }
 
+/// A bottle on the installed Pirita runner `proton-1`, with `proton-2` beside it.
+fn bottle_on_runner(
+    scratch: &Scratch,
+) -> Result<(Dirs, PathBuf, super::state::RunnerInfo), Box<dyn std::error::Error>> {
+    let dirs = pirita_dirs(scratch);
+    let dir = dirs.bottles.join("juegos");
+    fs::create_dir_all(dir.join(PREFIX))?;
+    fs::write(dir.join(PREFIX).join("save.dat"), "data")?;
+    let mut file = bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]);
+    file.bottle.base.runner = RunnerId("proton-1".to_owned());
+    store::save(&dir.join(MANIFEST), &file)?;
+    let folder = dirs.runners.join("proton-1");
+    fs::create_dir_all(folder.join("bin"))?;
+    let info = super::state::RunnerInfo {
+        id: RunnerId("proton-1".to_owned()),
+        wine: folder.join("bin/wine"),
+        family: pirita_core::catalogue::Family::Proton,
+        dir: folder,
+        source: pirita_core::catalogue::RunnerSource::Pirita,
+        tag: None,
+    };
+    Ok((dirs, dir, info))
+}
+
+#[test]
+fn deleting_a_used_runner_moves_its_programs_first() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("replace")?;
+    let (dirs, dir, info) = bottle_on_runner(&scratch)?;
+    let (library, _) = Library::load_with_home(&dirs, None);
+    let to = RunnerId("proton-2".to_owned());
+    let cancel = CancellationToken::new();
+    super::runners::replace_and_delete(&dirs, &library, &info, &to, "s", &cancel)?;
+    assert!(!info.dir.exists(), "the runner is gone");
+    assert_eq!(store::load(&dir.join(MANIFEST))?.bottle.base.runner, to);
+    assert_eq!(fs::read_dir(&dirs.copies)?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_failed_copy_deletes_nothing() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("replace-blocked")?;
+    let (dirs, dir, info) = bottle_on_runner(&scratch)?;
+    let (library, _) = Library::load_with_home(&dirs, None);
+    fs::create_dir_all(dirs.copies.parent().ok_or("no parent")?)?;
+    fs::write(&dirs.copies, "not a folder")?;
+    let to = RunnerId("proton-2".to_owned());
+    let cancel = CancellationToken::new();
+    let done = super::runners::replace_and_delete(&dirs, &library, &info, &to, "s", &cancel);
+    assert!(done.is_err());
+    assert!(info.dir.is_dir(), "the runner stays");
+    assert_eq!(
+        store::load(&dir.join(MANIFEST))?.bottle.base.runner,
+        info.id
+    );
+    Ok(())
+}
+
 #[test]
 fn update_copies_of_same_named_folders_do_not_collide() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::new("update-same")?;
@@ -1116,6 +1177,7 @@ fn delete_refused_when_used() -> Result<(), Box<dyn std::error::Error>> {
         family: pirita_core::catalogue::Family::Wine,
         dir: folder.clone(),
         source,
+        tag: None,
     };
     let mut usage = BTreeMap::new();
     usage.insert(RunnerId("soda-10".to_owned()), 2usize);
@@ -1415,15 +1477,27 @@ fn more_menus_list_their_actions() {
     let labels = |list: Vec<More>| list.into_iter().map(More::label).collect::<Vec<_>>();
     assert_eq!(
         labels(program::more_of_program(true)),
-        [copy::CHANGE_COVER, copy::OPEN_PREFIX, copy::MAKE_LOOSE]
+        [
+            copy::CHANGE_COVER,
+            copy::OPEN_PREFIX,
+            copy::MAKE_LOOSE,
+            copy::REMOVE_PROGRAM
+        ]
     );
     assert_eq!(
         labels(program::more_of_program(false)),
-        [copy::CHANGE_COVER, copy::OPEN_PREFIX]
+        [copy::CHANGE_COVER, copy::OPEN_PREFIX, copy::REMOVE_PROGRAM]
     );
     assert_eq!(
         labels(program::more_of_bottle()),
-        [copy::OPEN_PREFIX, copy::INSTALL_DEPS]
+        [
+            copy::OPEN_PREFIX,
+            copy::INSTALL_DEPS,
+            copy::BRING_FROM_BOTTLES,
+            copy::RENAME,
+            copy::DUPLICATE,
+            copy::DELETE
+        ]
     );
 }
 
@@ -1501,8 +1575,9 @@ fn width_under_720_shows_the_rail() {
         (0, copy::LIBRARY),
         (1, "Juegos, 1"),
         (2, &format!("{}, 1", copy::LOOSE)),
-        (3, copy::RUNNERS),
-        (4, copy::COMPONENTS),
+        (3, copy::NEW_BOTTLE),
+        (4, copy::RUNNERS),
+        (5, copy::COMPONENTS),
     ] {
         assert_eq!(
             label_in(&narrow, nav::item_key(index)).as_deref(),
@@ -2185,6 +2260,8 @@ fn bottle_folders_say_from_bottles() {
                 installing: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                warning: None,
+                open_tool: None,
             },
         )
     });
@@ -2349,6 +2426,8 @@ fn bottle_page_view(tools_ready: bool, installing: bool) -> View {
                 installing,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                warning: None,
+                open_tool: None,
             },
         )
     })
@@ -2554,6 +2633,7 @@ fn fit_page_window(page: Page) -> super::Pirita {
         family: Family::Wine,
         dir: PathBuf::from("/r/proton"),
         source: RunnerSource::Pirita,
+        tag: None,
     }];
     window.catalog.installed = vec![super::runners::Installed {
         kind: Kind::Dxvk,
@@ -3378,6 +3458,8 @@ fn game_rows_show_a_48_by_72_cover() {
                 installing: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                warning: None,
+                open_tool: None,
             },
         )
     });
@@ -3628,6 +3710,8 @@ fn the_bottle_page_lists_every_program() {
                 installing: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                warning: None,
+                open_tool: None,
             },
         )
     });
@@ -3635,6 +3719,254 @@ fn the_bottle_page_lists_every_program() {
     for n in 0..9 {
         assert!(texts.contains(&format!("Game {n}")), "Game {n}: {texts:?}");
     }
+}
+
+#[test]
+fn every_field_edits_the_bottle() {
+    use super::state::{apply_bottle_edit, BottleEdit};
+    use pirita_core::{Field, Sync, Version};
+    for field in Field::ALL {
+        let edit = match field {
+            Field::Runner => Edit::Runner(RunnerId("other".to_owned())),
+            Field::Dxvk => Edit::Dxvk(Some(Version("dxvk-2".to_owned()))),
+            Field::Vkd3d => Edit::Vkd3d(Some(Version("vkd3d-2".to_owned()))),
+            Field::FrameRateLimit => Edit::FrameLimit(60),
+            Field::FsrSharpness => Edit::FsrSharpness(5),
+            Field::Sync => Edit::Sync(Sync::Ntsync),
+            Field::Gamescope => Edit::Gamescope(true),
+            Field::VirtualDesktop => Edit::VirtualDesktop(true),
+            // These start on in the fixture.
+            Field::Isolate | Field::Network | Field::Mangohud => Edit::Toggle(*field, false),
+            _ => Edit::Toggle(*field, true),
+        };
+        let mut file = bottle_file("Juegos", vec![]);
+        let before = file.bottle.base.clone();
+        apply_bottle_edit(&mut file, BottleEdit::Set(edit));
+        assert_ne!(file.bottle.base, before, "{field:?}");
+    }
+}
+
+#[test]
+fn a_program_with_its_own_value_keeps_it() {
+    use super::state::{apply_bottle_edit, BottleEdit};
+    let mut file = bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]);
+    file.programs[0].settings.frame_rate_limit = Setting::Own(30);
+    apply_bottle_edit(&mut file, BottleEdit::Set(Edit::FrameLimit(60)));
+    let now = pirita_core::resolve(&file.bottle.base, &file.programs[0].settings);
+    assert_eq!(now.frame_rate_limit, 30);
+}
+
+#[test]
+fn removing_leaves_the_others() {
+    use super::state::{apply_bottle_edit, BottleEdit, Table};
+    let mut file = bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]);
+    for name in ["A", "B"] {
+        let set = Edit::SetEntry(Table::Env, name.to_owned(), "1".to_owned());
+        apply_bottle_edit(&mut file, BottleEdit::Set(set));
+    }
+    let id = ProgramId("p1".to_owned());
+    apply_edit(
+        &mut file,
+        &id,
+        Edit::SetEntry(Table::Env, "A".to_owned(), "2".to_owned()),
+    );
+    let remove = Edit::RemoveEntry(Table::Env, "A".to_owned());
+    apply_bottle_edit(&mut file, BottleEdit::Set(remove));
+    assert_eq!(file.bottle.base.env.keys().collect::<Vec<_>>(), ["B"]);
+    assert_eq!(
+        file.programs[0].settings.env["A"], "2",
+        "the program keeps its own"
+    );
+}
+
+#[test]
+fn a_typed_name_is_trimmed_and_bounded() {
+    use super::environments::clean_name;
+    assert_eq!(clean_name("  Juegos  "), "Juegos");
+    assert_eq!(clean_name(&"a".repeat(200)).chars().count(), 64);
+    assert!(clean_name("   ").is_empty());
+}
+
+#[test]
+fn bottles_that_share_no_program_are_all_offered() {
+    use pirita_io::bottles_sync::Source;
+    let id = |text: &str| ProgramId(text.to_owned());
+    let source = |name: &str, program: &str| Source {
+        name: name.to_owned(),
+        dir: Path::new("/bottles").join(name),
+        programs: vec![id(program)],
+    };
+    let sources = || vec![source("Gaming", "a"), source("Office", "b")];
+    let names = |found: Vec<super::bring::Candidate>| -> Vec<String> {
+        found.into_iter().map(|c| c.source.name).collect()
+    };
+    assert_eq!(
+        names(super::bring::candidates(&[id("a")], sources())),
+        ["Gaming"]
+    );
+    assert_eq!(
+        names(super::bring::candidates(&[id("z")], sources())),
+        ["Gaming", "Office"]
+    );
+}
+
+/// Every dialog of the environment and runner management, in each state.
+#[test]
+fn every_management_dialog_fits() {
+    use super::{bring, entries_dialog, environments, runners::Doomed, state::Table};
+    use celestina_app::controls::testing::fit::check_fit;
+    use pirita_io::bottles_sync::{Source, SyncReport};
+
+    let dir = PathBuf::from("/b/juegos");
+    let long = "An environment name far too long to fit on one line of it".to_owned();
+    let candidate = |name: &str, shared| bring::Candidate {
+        source: Source {
+            name: name.to_owned(),
+            dir: PathBuf::from("/bottles").join(name),
+            programs: Vec::new(),
+        },
+        shared,
+    };
+    let mut all: Vec<(String, super::Pirita)> = Vec::new();
+    let mut add = |name: &str, edit: &dyn Fn(&mut super::Pirita)| {
+        let mut window = fit_page_window(Page::Library);
+        edit(&mut window);
+        all.push((name.to_owned(), window));
+    };
+    add("runner-in-use", &|w| {
+        let used = w.runners.iter().find(|r| r.id.0 == "proton-cachyos");
+        w.catalog.doomed = used.or(w.runners.first()).cloned().map(Doomed::Runner);
+        w.catalog.replacement = w.runners.last().map(|r| r.id.clone());
+    });
+    for (name, table) in [("env", Table::Env), ("dll", Table::Dll)] {
+        let owner = dir.clone();
+        add(name, &move |w| {
+            for entry in &mut w.library.entries {
+                let base = &mut entry.file.bottle.base;
+                for n in 0..12 {
+                    let value = "a long value ".repeat(8);
+                    base.env.insert(format!("VARIABLE_{n}"), value.clone());
+                    base.dll_overrides.insert(format!("d3d{n}"), value);
+                }
+            }
+            w.entries = Some(entries_dialog::State {
+                owner: entries_dialog::Owner::Bottle(owner.clone()),
+                table,
+                error: Some(pirita_core::EntryError::NoName),
+                scroll: Default::default(),
+            });
+        });
+    }
+    add("new", &|w| {
+        w.environment = Some(environments::Dialog::New {
+            runner: w.runners.first().map(|r| r.id.clone()),
+            creating: true,
+        });
+    });
+    add("rename", &|w| {
+        w.environment = Some(environments::Dialog::Rename {
+            dir: dir.clone(),
+            name: long.clone(),
+        });
+    });
+    for (name, running) in [("delete", None), ("delete-running", Some(long.clone()))] {
+        add(name, &|w| {
+            w.environment = Some(environments::Dialog::Delete {
+                dir: dir.clone(),
+                name: long.clone(),
+                programs: (0..14).map(|n| format!("{long} {n}")).collect(),
+                size: Some(40_000_000_000),
+                running: running.clone(),
+                scroll: Default::default(),
+            });
+        });
+    }
+    let steps = [
+        ("looking", bring::Step::Looking),
+        ("working", bring::Step::Working),
+        ("failed", bring::Step::Failed(None)),
+        (
+            "done",
+            bring::Step::Done {
+                from: long.clone(),
+                report: SyncReport {
+                    copied: 42,
+                    kept_newer: 3,
+                },
+                backup: PathBuf::from("/home/x/.local/share/pirita/copias/juegos-bottles-1"),
+            },
+        ),
+        (
+            "choose",
+            bring::Step::Choose {
+                candidates: (0..9)
+                    .map(|n| candidate(&format!("{long} {n}"), n))
+                    .collect(),
+                selected: Some(1),
+                warning: Some(long.clone()),
+            },
+        ),
+        (
+            "none",
+            bring::Step::Choose {
+                candidates: Vec::new(),
+                selected: None,
+                warning: None,
+            },
+        ),
+    ];
+    for (name, step) in steps {
+        add(&format!("bring-{name}"), &|w| {
+            w.bring = Some(bring::State {
+                dir: dir.clone(),
+                name: long.clone(),
+                step: step.clone(),
+                scroll: Default::default(),
+            });
+        });
+    }
+    for (name, window) in &all {
+        let build = |theme: &Theme, size| fit_dialog_view(window, theme, size);
+        assert_eq!(check_fit(&build, min_size()), vec![], "{name}");
+    }
+}
+
+#[test]
+fn the_bottle_page_fits_with_its_warning() -> Result<(), Box<dyn std::error::Error>> {
+    use celestina_app::controls::testing::fit::check_fit;
+    let mut window = fit_page_window(Page::Bottle(BottleSlug::from_name("Juegos")));
+    window.bottle_warning = Some((
+        PathBuf::from("/b/juegos"),
+        Downgrade {
+            chosen: RunnerId("wine-ge".to_owned()),
+            chosen_wine: WineVersion::parse("wine-8.0")?,
+            last_wine: WineVersion::parse("wine-10.0")?,
+        },
+    ));
+    let build = |theme: &Theme, size| fit_view(&window, theme, size);
+    assert_eq!(check_fit(&build, min_size()), vec![]);
+    Ok(())
+}
+
+#[test]
+fn a_held_folder_is_not_claimed_twice() {
+    let jobs = super::jobs::Jobs::default();
+    let folders = [PathBuf::from("/b/juegos")];
+    let first = jobs.claim(&folders);
+    assert!(first.is_some() && jobs.holds(&folders[0]));
+    assert!(jobs.claim(&folders).is_none());
+    drop(first);
+    assert!(!jobs.holds(&folders[0]));
+}
+
+#[test]
+fn a_steam_suffix_still_finds_steams_runner() {
+    use pirita_core::catalogue::{find_runner, RunnerSource};
+    let list = [(RunnerId("GE-1".to_owned()), RunnerSource::Steam)];
+    let found =
+        |wanted: &str| find_runner(&list, &RunnerId(wanted.to_owned()), |r| (&r.0, r.1)).is_some();
+    assert!(found("GE-1") && found("GE-1 (Steam)"));
+    assert!(!found("GE-2 (Steam)"));
 }
 
 #[test]

@@ -57,10 +57,13 @@ pub enum RowId {
     Isolate,
     Network,
     Folders,
+    /// Only a bottle's page has these two.
+    FsrSharpness,
+    MangohudOnStart,
 }
 
 impl RowId {
-    pub const ALL: [RowId; 21] = [
+    pub const ALL: [RowId; 23] = [
         RowId::Runner,
         RowId::Wayland,
         RowId::Exe,
@@ -82,6 +85,8 @@ impl RowId {
         RowId::Isolate,
         RowId::Network,
         RowId::Folders,
+        RowId::FsrSharpness,
+        RowId::MangohudOnStart,
     ];
 
     fn index(self) -> u64 {
@@ -148,6 +153,8 @@ impl RowId {
             RowId::VirtualDesktop => Field::VirtualDesktop,
             RowId::Isolate => Field::Isolate,
             RowId::Network => Field::Network,
+            RowId::FsrSharpness => Field::FsrSharpness,
+            RowId::MangohudOnStart => Field::MangohudOnStart,
             RowId::Folders => return Some(Edit::Folders(Vec::new())),
             RowId::Env => return Some(Edit::ClearEnv),
             RowId::Dll => return Some(Edit::ClearDllOverrides),
@@ -279,6 +286,13 @@ pub enum More {
     OpenPrefix,
     MakeLoose,
     InstallDeps,
+    Rename,
+    DeleteBottle,
+    FromBottles,
+    /// The bottle's prefix and programs, copied.
+    Duplicate,
+    /// The program leaves the library; its files stay.
+    Remove,
 }
 
 impl More {
@@ -288,6 +302,11 @@ impl More {
             More::OpenPrefix => copy::OPEN_PREFIX,
             More::MakeLoose => copy::MAKE_LOOSE,
             More::InstallDeps => copy::INSTALL_DEPS,
+            More::Rename => copy::RENAME,
+            More::FromBottles => copy::BRING_FROM_BOTTLES,
+            More::DeleteBottle => copy::DELETE,
+            More::Duplicate => copy::DUPLICATE,
+            More::Remove => copy::REMOVE_PROGRAM,
         }
     }
 }
@@ -298,12 +317,20 @@ pub fn more_of_program(shared: bool) -> Vec<More> {
     if shared {
         out.push(More::MakeLoose);
     }
+    out.push(More::Remove);
     out
 }
 
 /// The menu of a bottle's page.
 pub fn more_of_bottle() -> Vec<More> {
-    vec![More::OpenPrefix, More::InstallDeps]
+    vec![
+        More::OpenPrefix,
+        More::InstallDeps,
+        More::FromBottles,
+        More::Rename,
+        More::Duplicate,
+        More::DeleteBottle,
+    ]
 }
 
 fn sync_name(sync: Sync) -> &'static str {
@@ -557,7 +584,7 @@ pub fn rows(
                     title: copy::ROW_ENV,
                     detail: copy::env_detail(from_bottle, &env_own),
                     own: inherits && !own.env.is_empty(),
-                    control: Control::None,
+                    control: Control::Button(copy::CHANGE),
                 },
                 SettingRow {
                     id: RowId::Dll,
@@ -572,7 +599,7 @@ pub fn rows(
                             .join(", ")
                     },
                     own: inherits && dll_own > 0,
-                    control: Control::None,
+                    control: Control::Button(copy::CHANGE),
                 },
             ]
         }
@@ -594,6 +621,7 @@ pub fn toggle_edit(id: RowId, current: bool) -> Option<Edit> {
         RowId::VirtualDesktop => Edit::VirtualDesktop(value),
         RowId::Isolate => Edit::Toggle(Field::Isolate, value),
         RowId::Network => Edit::Toggle(Field::Network, value),
+        RowId::MangohudOnStart => Edit::Toggle(Field::MangohudOnStart, value),
         _ => return None,
     })
 }
@@ -746,7 +774,7 @@ pub fn warn_loose_key() -> Key {
 /// The cover's size on the page. Token candidate.
 pub const COVER_SIZE: (f32, f32) = (96.0, 144.0);
 
-fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
+pub(super) fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
     let index = row_data.id.index();
     let key = row_data.id.key();
     let interactive = matches!(
@@ -924,13 +952,17 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
         .child(info)
 }
 
-fn warning_plate(cx: &ViewCx<'_>, warning: &Downgrade, data: &PageData<'_>) -> View {
+/// The warning before an older runner touches the prefix of `place`, which
+/// holds `others` programs besides; `second` is what to do instead of leaving it.
+pub(super) fn warning_plate(
+    cx: &ViewCx<'_>,
+    warning: &Downgrade,
+    place: &str,
+    others: usize,
+    second: View,
+) -> View {
     let title = copy::downgrade_title(warning.chosen_wine.text());
-    let body = copy::downgrade_body(
-        warning.last_wine.text(),
-        data.program.entry.name(),
-        data.others,
-    );
+    let body = copy::downgrade_body(warning.last_wine.text(), place, others);
     let actions = view::row(Key::named("pirita-warn-actions"))
         .gap(cx.theme.spacing.sm)
         .child(celestina_app::controls::button(
@@ -940,13 +972,7 @@ fn warning_plate(cx: &ViewCx<'_>, warning: &Downgrade, data: &PageData<'_>) -> V
             true,
             cx,
         ))
-        .child(celestina_app::controls::button(
-            warn_loose_key(),
-            copy::DOWNGRADE_MAKE_LOOSE,
-            ButtonKind::Normal,
-            true,
-            cx,
-        ));
+        .child(second);
     let scale = &cx.theme.type_scale;
     let text = view::col(Key::named("pirita-warn-text"))
         .gap(cx.theme.spacing.xs)
@@ -1159,7 +1185,15 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
         advanced_count,
     ));
     if let Some(warning) = data.warning {
-        sections.push((warning_plate(cx, warning, data), 1));
+        let second = button(
+            warn_loose_key(),
+            copy::DOWNGRADE_MAKE_LOOSE,
+            ButtonKind::Normal,
+            true,
+            cx,
+        );
+        let name = data.program.entry.name();
+        sections.push((warning_plate(cx, warning, name, data.others, second), 1));
     }
     let mut header = celestina_app::page::band(
         "pirita-program-header",

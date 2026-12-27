@@ -3,6 +3,7 @@
 
 mod bottle_yml;
 mod library_yml;
+mod sync;
 
 use std::path::PathBuf;
 use yaml_rust2::parser::{Event, Parser};
@@ -11,6 +12,7 @@ use crate::{Bottle, Program, ProgramId};
 
 pub use bottle_yml::{read_bottle, read_bottle_with};
 pub use library_yml::{read_library, read_library_icons};
+pub use sync::shared;
 
 /// Largest YAML text accepted, in bytes.
 pub const MAX_YAML_BYTES: usize = 2 * 1024 * 1024;

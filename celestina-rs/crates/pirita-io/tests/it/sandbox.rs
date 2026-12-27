@@ -495,3 +495,34 @@ fn winetricks_runs_inside_with_its_cache() -> Result {
     assert!(!args.iter().any(|a| a == "--unshare-net"));
     Ok(())
 }
+
+#[test]
+fn a_tool_runs_inside_the_bottles_sandbox() -> Result {
+    let w = world("tool")?;
+    let sandbox = w.sandbox(&BaseSettings::default(), Run::Tool)?;
+    let layout = pirita_core::launch::RunnerLayout {
+        dist: w.runner.clone(),
+        is_proton: false,
+        wine: w.runner.join("bin/wine"),
+        wineserver: w.runner.join("bin/wineserver"),
+        lib_dirs: Vec::new(),
+    };
+    let command = pirita_io::prefix_tool::command(
+        &sandbox,
+        &layout,
+        &w.prefix,
+        pirita_io::prefix_tool::Tool::Winecfg,
+        &[],
+    )?;
+    assert_eq!(
+        Some(command.get_program()),
+        w.host.bwrap.as_deref().map(Path::as_os_str)
+    );
+    let args: Vec<String> = command
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let wine = w.runner.join("bin/wine").display().to_string();
+    assert_eq!(after_dash(&args), [wine, "winecfg".to_owned()]);
+    Ok(())
+}

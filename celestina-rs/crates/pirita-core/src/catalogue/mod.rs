@@ -7,7 +7,8 @@ mod user;
 
 pub use defaults::{defaults, merge, Source, MAX_USER_TOML};
 pub use inventory::{
-    detect, unused, update_offer, usage, Offer, Roots, Runner, RunnerSource, MAX_ENTRIES_PER_ROOT,
+    detect, find_runner, unused, update_offer, usage, Offer, Roots, Runner, RunnerSource,
+    MAX_ENTRIES_PER_ROOT,
 };
 pub use release::{parse_releases, releases_url, Release, MAX_JSON_BYTES, MAX_RELEASES};
 pub use user::{append_source, merge_checked, validate_source, SourceError};

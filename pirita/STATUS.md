@@ -1,11 +1,8 @@
 # Pirita status
 
-- **Updated:** 2026-12-24
-- **Implementation:** `PIR-1` landed (ed63cd7a). `PIR-2` code complete on
-  `unit/suite/PIR-2`, waiting for its landing: every Wine process runs
-  inside `bwrap`, with the «AISLAMIENTO» block and the folders dialog.
-- **Author validation:** `VAL-PIR-1` to `VAL-PIR-16` pending; nobody has run
-  Pirita against the session yet, so no screen of it has been seen.
+- **Updated:** 2026-12-27
+- **Implementation:** `PIR-1` to `PIR-7`; see the ledger.
+- **Author validation:** `VAL-PIR-1` to `VAL-PIR-32` in `VALIDATION.md`.
 - **Known gaps:** no list view (1B); "Ir al juego" in console mode only
   leaves console mode. Two programs of one bottle running at
   the same time sit in two PID namespaces around one `wineserver`

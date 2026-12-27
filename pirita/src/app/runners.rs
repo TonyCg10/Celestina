@@ -11,26 +11,29 @@ use std::{
 
 use celestina_app::{
     controls::{
-        button, button_with_icon, card, icon_button, row, section, tall_row, ButtonKind, Label,
+        button, button_with_icon, card, icon_button, row, section, select, tall_row, ButtonKind,
+        Label,
     },
     AppCx, ViewCx,
 };
-use celestina_app_pieces::{confirm, Confirm};
+use celestina_app_pieces::{cancel_key, confirm, confirm_key, Confirm};
 use celestina_core::CancellationToken;
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, Key, View};
 use pirita_core::{
+    catalogue::find_runner,
     catalogue::{self, Family, Kind, Offer, Release, Runner, RunnerSource, Source, MAX_JSON_BYTES},
     resolve, store, BaseSettings, Program, RunnerId, Setting,
 };
 
 use super::{
-    state::{Library, RunnerInfo, MANIFEST, PREFIX},
+    state::{unique_dir, Library, RunnerInfo, MANIFEST, PREFIX},
     ui, Message, Pirita,
 };
 use crate::copy;
 use pirita_io::{
-    copy::{real_tree, reflink_tree, CopyError},
+    bottles_sync::{runner_running, wine_running},
+    copy::clone_tree,
     download::{self, DownloadError},
     extract::{self, ExtractError},
     paths::Dirs,
@@ -101,10 +104,100 @@ pub fn component_usage(library: &Library, item: &Installed) -> usize {
         .sum()
 }
 
-/// Whether the person may delete `runner`: nothing uses it and its source is not read-only.
-pub fn can_delete(runner: &RunnerInfo, usage: &BTreeMap<RunnerId, usize>) -> bool {
+/// Steam's and the system's runners are never changed or deleted.
+pub fn removable(runner: &RunnerInfo) -> bool {
     !matches!(runner.source, RunnerSource::Steam | RunnerSource::System)
-        && usage.get(&runner.id).copied().unwrap_or(0) == 0
+}
+
+/// Whether `runner` may be deleted as it is: nothing uses it and its source is not read-only.
+pub fn can_delete(runner: &RunnerInfo, usage: &BTreeMap<RunnerId, usize>) -> bool {
+    removable(runner) && usage.get(&runner.id).copied().unwrap_or(0) == 0
+}
+
+/// Moves every program that uses `runner` to `to`, after copying their
+/// prefixes, then deletes the runner. A failure deletes nothing.
+///
+/// # Errors
+///
+/// The text of the first failure.
+pub fn replace_and_delete(
+    dirs: &Dirs,
+    library: &Library,
+    runner: &RunnerInfo,
+    to: &RunnerId,
+    stamp: &str,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    if !removable(runner) || runner.dir.parent() != Some(dirs.runners.as_path()) || &runner.id == to
+    {
+        return Err(format!("{} cannot be replaced", runner.id.0));
+    }
+    let folders = affected(library, &runner.id);
+    idle(&folders)?;
+    update_runner(dirs, &folders, &runner.id, to, stamp, cancel)?;
+    // What the disk says now decides, not what the window read before.
+    let (fresh, problems) = Library::load_with_home(dirs, None);
+    if !problems.is_empty() {
+        return Err(problems.join("; "));
+    }
+    // A game may have started while the prefixes were copied.
+    idle(&folders)?;
+    delete_runner(dirs, runner, &usage_of(&fresh))
+}
+
+/// The installed runner a manifest means by `id`.
+pub fn find<'a>(runners: &'a [RunnerInfo], id: &RunnerId) -> Option<&'a RunnerInfo> {
+    find_runner(runners, id, |r| (&r.id, r.source))
+}
+
+/// Refuses when Wine runs on the prefix of one of `folders`: the runner it is
+/// using must not vanish under it.
+fn idle(folders: &[PathBuf]) -> Result<(), String> {
+    let running = folders
+        .iter()
+        .any(|dir| wine_running(std::path::Path::new("/proc"), &dir.join(PREFIX)));
+    if running {
+        Err(copy::NOTICE_CLOSE_FIRST.to_owned())
+    } else {
+        Ok(())
+    }
+}
+
+/// Whether Pirita already holds a folder named as `runner`'s.
+pub fn copied(dirs: &Dirs, runner: &RunnerInfo) -> bool {
+    runner
+        .dir
+        .file_name()
+        .is_some_and(|name| dirs.runners.join(name).exists())
+}
+
+/// Copies Steam's `runner` into Pirita's folder, where it can be updated and
+/// deleted. Blocking: a worker runs it.
+///
+/// # Errors
+///
+/// The runner is not Steam's, or the copy failed.
+pub fn copy_steam(
+    dirs: &Dirs,
+    runner: &RunnerInfo,
+    cancel: &CancellationToken,
+) -> Result<PathBuf, String> {
+    if runner.source != RunnerSource::Steam {
+        return Err(format!("{} is not Steam's", runner.id.0));
+    }
+    let name = runner
+        .dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "the runner folder has no name".to_owned())?;
+    fs::create_dir_all(&dirs.runners).map_err(|e| e.to_string())?;
+    let dst = unique_dir(&dirs.runners, name);
+    clone_tree(&runner.dir, &dst, cancel).map_err(|e| e.to_string())?;
+    // Steam's folder may carry its own marker; this copy is Pirita's.
+    let marker = dst.join(SOURCE_FILE);
+    let _ = fs::remove_file(&marker);
+    fs::write(&marker, "Pirita\n").map_err(|e| e.to_string())?;
+    Ok(dst)
 }
 
 /// Deletes `runner`'s folder, which must be a direct child of `dirs.runners`.
@@ -125,6 +218,11 @@ pub fn delete_runner(
             "{} is not in Pirita's runners folder",
             runner.dir.display()
         ));
+    }
+    // Asked of the runner itself: a game may still run it after its manifest
+    // moved to another.
+    if runner_running(std::path::Path::new("/proc"), &runner.dir) {
+        return Err(copy::NOTICE_CLOSE_FIRST.to_owned());
     }
     fs::remove_dir_all(&runner.dir).map_err(|e| e.to_string())
 }
@@ -219,13 +317,7 @@ pub fn update_runner(
             }
             // `dst` did not exist a line ago, so cleanup only removes what we made.
             made.push(dst.clone());
-            match reflink_tree(&src, &dst, &[]) {
-                Err(CopyError::NotReflinkable { .. }) => {
-                    real_tree(&src, &dst, &[], &mut |_| {}, cancel).map(|_| ())
-                }
-                other => other.map(|_| ()),
-            }
-            .map_err(|e| e.to_string())?;
+            clone_tree(&src, &dst, cancel).map_err(|e| e.to_string())?;
         }
         Ok::<(), String>(())
     })();
@@ -408,6 +500,8 @@ pub struct Catalog {
     pub installed: Vec<Installed>,
     /// What the question before a deletion is about, while it is open.
     pub doomed: Option<Doomed>,
+    /// Where the doomed runner's programs go.
+    pub replacement: Option<RunnerId>,
     /// The add-source dialog, while it is open.
     pub origin: Option<super::origin::Modal>,
     /// The user's `catalogue.toml` exists but could not be used.
@@ -426,20 +520,68 @@ pub enum Doomed {
 /// The prefix of the deletion question's keys.
 pub const DELETE_PREFIX: &str = "pirita-delete";
 
-/// The question before a deletion.
-pub fn delete_modal(cx: &ViewCx<'_>, doomed: &Doomed) -> View {
+/// The select of the runner a used one's programs move to.
+pub fn replacement_key() -> Key {
+    Key::named("pirita-delete-replacement")
+}
+
+/// What the question about a runner in use asks besides.
+pub struct InUse<'a> {
+    pub programs: usize,
+    /// `None` when no other runner is installed.
+    pub to: Option<&'a RunnerId>,
+}
+
+/// The question before a deletion. A runner in use asks where its programs go.
+pub fn delete_modal(cx: &ViewCx<'_>, doomed: &Doomed, used: Option<InUse<'_>>) -> View {
     let name = match doomed {
         Doomed::Runner(info) => &info.id.0,
         Doomed::Component(item) => &item.tag,
     };
     let title = copy::delete_question(name);
-    let spec = Confirm {
-        title: &title,
-        body: Some(copy::DELETE_BODY),
-        verb: copy::DELETE,
-        busy: false,
+    let Some(used) = used else {
+        let spec = Confirm {
+            title: &title,
+            body: Some(copy::DELETE_BODY),
+            verb: copy::DELETE,
+            busy: false,
+        };
+        return confirm(DELETE_PREFIX, spec, cx);
     };
-    confirm(DELETE_PREFIX, spec, cx)
+    let words = if used.to.is_some() {
+        copy::runner_in_use(used.programs)
+    } else {
+        copy::runner_without_other(used.programs)
+    };
+    let mut body = vec![ui::line(DELETE_PREFIX, 0, &words, Role::TextHi, cx)];
+    if let Some(to) = used.to {
+        body.push(row(
+            Key::named("pirita-delete-row"),
+            vec![
+                ui::title_over_detail("pirita-delete-to", 0, copy::MOVE_THEM_TO, "", cx),
+                select(replacement_key(), &to.0, true, cx),
+            ],
+            RowState::Static,
+            cx,
+        ));
+    }
+    let buttons = vec![
+        button(
+            cancel_key(DELETE_PREFIX),
+            copy::CANCEL,
+            ButtonKind::Cancel,
+            true,
+            cx,
+        ),
+        button(
+            confirm_key(DELETE_PREFIX),
+            copy::MOVE_AND_DELETE,
+            ButtonKind::Destructive,
+            used.to.is_some(),
+            cx,
+        ),
+    ];
+    ui::dialog(DELETE_PREFIX, &title, body, buttons, cx)
 }
 
 /// A component (or winetricks) that is installed.
@@ -466,6 +608,7 @@ pub enum Msg {
     },
     Switched(Result<usize, String>),
     Deleted(Result<(), String>),
+    Copied(Result<(), String>),
     Components(Vec<Installed>),
     /// The sources at start: the shipped ones plus the user's file.
     Sources {
@@ -529,7 +672,7 @@ pub fn offers(
         .collect();
     let mut out = Vec::new();
     for info in runners {
-        if !matches!(info.source, RunnerSource::Pirita) {
+        if !matches!(info.source, RunnerSource::Pirita | RunnerSource::Bottles) {
             continue;
         }
         let runner: Runner = info.as_runner();
@@ -583,6 +726,9 @@ pub fn offer_go_key(index: usize) -> Key {
 }
 pub fn offer_later_key(index: usize) -> Key {
     Key::indexed("pirita-offer-later", index as u64)
+}
+pub fn copy_steam_key(index: usize) -> Key {
+    Key::indexed("pirita-runner-copy", index as u64)
 }
 pub fn delete_component_key(index: usize) -> Key {
     Key::indexed("pirita-component-delete", index as u64)
@@ -648,6 +794,8 @@ fn error_line(
 pub struct RunnersData<'a> {
     pub runners: &'a [RunnerInfo],
     pub usage: &'a BTreeMap<RunnerId, usize>,
+    /// Steam's runners Pirita already holds a copy of.
+    pub copied: &'a BTreeSet<RunnerId>,
     pub catalog: &'a Catalog,
     pub available: &'a [Available],
     /// The room right of the page's left edge, for [`celestina_app::page::cards`].
@@ -714,11 +862,19 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
             } else {
                 info.id.0.clone()
             };
-            let trailing = if can_delete(info, data.usage) {
+            let trailing = if removable(info) {
                 vec![icon_button(
                     delete_key(index),
                     "user-trash",
                     Label::owned(copy::delete_runner(&info.id.0)),
+                    true,
+                    cx,
+                )]
+            } else if info.source == RunnerSource::Steam && !data.copied.contains(&info.id) {
+                vec![button(
+                    copy_steam_key(index),
+                    copy::COPY_TO_PIRITA,
+                    ButtonKind::Normal,
                     true,
                     cx,
                 )]
@@ -734,7 +890,7 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
                 trailing,
                 cx,
             );
-            if can_delete(info, data.usage) {
+            if removable(info) {
                 ui::context(ui::menu_key("runner", index), line)
             } else {
                 line
@@ -1025,17 +1181,28 @@ impl Pirita {
         });
     }
 
+    fn runner_folders(&self, ids: &[&RunnerId]) -> Vec<PathBuf> {
+        ids.iter()
+            .filter_map(|id| find(&self.runners, id).map(|runner| runner.dir.clone()))
+            .collect()
+    }
+
     fn catalogue_switch(&mut self, offer: Offer) {
         let Some(dirs) = self.dirs.clone() else {
             return;
         };
         let folders = affected(&self.library, &offer.from);
         let (from, to) = (offer.from, RunnerId(offer.to));
-        self.spawn("pirita-switch", move |post| {
+        let mut held = folders.clone();
+        held.extend(self.runner_folders(&[&from, &to]));
+        let Some(claim) = self.claim(&held) else {
+            return;
+        };
+        self.spawn_job("pirita-switch", claim, move || {
             let cancel = CancellationToken::new();
             let stamp = utc_stamp(pirita_io::watch::session::unix_now());
             let result = update_runner(&dirs, &folders, &from, &to, &stamp, &cancel);
-            let _ = post(Message::Catalogue(Msg::Switched(result)));
+            Message::Catalogue(Msg::Switched(result))
         });
     }
 
@@ -1086,16 +1253,45 @@ impl Pirita {
                 }
             }
         } else if let Some(index) = (0..self.runners.len()).find(|i| delete_key(*i) == key) {
-            self.catalog.doomed = self.runners.get(index).cloned().map(Doomed::Runner);
+            if let Some(info) = self.runners.get(index).cloned() {
+                self.ask_delete(Doomed::Runner(info));
+            }
+        } else if let Some(index) = (0..self.runners.len()).find(|i| copy_steam_key(*i) == key) {
+            if let Some(info) = self.runners.get(index).cloned() {
+                // One copy of a runner at a time: two would share the partial folder.
+                if let Some(claim) = self.claim(std::slice::from_ref(&info.dir)) {
+                    self.spawn_job("pirita-copy-runner", claim, move || {
+                        let done = copy_steam(&dirs, &info, &CancellationToken::new()).map(|_| ());
+                        Message::Catalogue(Msg::Copied(done))
+                    });
+                }
+            }
         } else if let Some(index) =
             (0..self.catalog.installed.len()).find(|i| delete_component_key(*i) == key)
         {
-            let item = self.catalog.installed.get(index).cloned();
-            self.catalog.doomed = item.map(Doomed::Component);
+            if let Some(item) = self.catalog.installed.get(index).cloned() {
+                self.ask_delete(Doomed::Component(item));
+            }
         } else {
             return false;
         }
         true
+    }
+
+    /// Opens the deletion question; a runner starts with another to move to,
+    /// one of its own family when there is one.
+    pub(super) fn ask_delete(&mut self, doomed: Doomed) {
+        self.catalog.replacement = match &doomed {
+            Doomed::Runner(info) => {
+                let others = || self.runners.iter().filter(|r| r.id != info.id);
+                others()
+                    .find(|r| r.family == info.family)
+                    .or_else(|| others().next())
+                    .map(|r| r.id.clone())
+            }
+            Doomed::Component(_) => None,
+        };
+        self.catalog.doomed = Some(doomed);
     }
 
     /// The person said yes to the deletion question.
@@ -1105,11 +1301,37 @@ impl Pirita {
         };
         match doomed {
             Doomed::Runner(info) => {
-                let usage = usage_of(&self.library);
-                self.spawn("pirita-delete", move |post| {
-                    let _ = post(Message::Catalogue(Msg::Deleted(delete_runner(
-                        &dirs, &info, &usage,
-                    ))));
+                let library = self.library.clone();
+                let to = self.catalog.replacement.take();
+                let folders = affected(&library, &info.id);
+                if folders.iter().any(|dir| !self.live_in(dir).is_empty()) {
+                    self.spawn("pirita-delete-refused", |post| {
+                        let refused = Err(copy::NOTICE_CLOSE_FIRST.to_owned());
+                        post(Message::Catalogue(Msg::Deleted(refused)));
+                    });
+                    return;
+                }
+                let mut held = folders.clone();
+                held.push(info.dir.clone());
+                held.extend(
+                    to.as_ref()
+                        .map(|to| self.runner_folders(&[to]))
+                        .unwrap_or_default(),
+                );
+                let Some(claim) = self.claim(&held) else {
+                    return;
+                };
+                self.spawn_job("pirita-delete", claim, move || {
+                    let usage = usage_of(&library);
+                    let result = match to {
+                        Some(to) if !can_delete(&info, &usage) => {
+                            let stamp = utc_stamp(pirita_io::watch::session::unix_now());
+                            let cancel = CancellationToken::new();
+                            replace_and_delete(&dirs, &library, &info, &to, &stamp, &cancel)
+                        }
+                        _ => delete_runner(&dirs, &info, &usage),
+                    };
+                    Message::Catalogue(Msg::Deleted(result))
                 });
             }
             Doomed::Component(item) => {
@@ -1224,10 +1446,19 @@ impl Pirita {
             Msg::Deleted(result) => {
                 match result {
                     Ok(()) => {}
-                    Err(_) => Self::notice(cx, copy::NOTICE_DELETE_FAILED, true),
+                    Err(why) => Self::refused(cx, &why, copy::NOTICE_DELETE_FAILED),
                 }
+                // Deleting a used runner also rewrote manifests.
+                self.reload();
                 self.read_runners();
                 self.components_read();
+            }
+            Msg::Copied(result) => {
+                match result {
+                    Ok(()) => Self::notice(cx, copy::NOTICE_RUNNER_COPIED, false),
+                    Err(_) => Self::notice(cx, copy::NOTICE_RUNNER_COPY_FAILED, true),
+                }
+                self.read_runners();
             }
             Msg::Components(list) => self.catalog.installed = list,
         }

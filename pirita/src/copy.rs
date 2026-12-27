@@ -57,6 +57,131 @@ pub const ROW_DXVK: &str = "DXVK";
 pub const ROW_VKD3D: &str = "VKD3D-Proton";
 pub const ROW_NVAPI: &str = "dxvk-nvapi (DLSS)";
 pub const ROW_FSR: &str = "FSR";
+pub const ROW_FSR_SHARPNESS: &str = "Nitidez de FSR";
+pub const ROW_MANGOHUD_ON_START: &str = "MangoHud al empezar";
+pub const ADVANCED_CARD: &str = "AVANZADO";
+pub const TOOLS_CARD: &str = "HERRAMIENTAS";
+pub const DUPLICATE: &str = "Duplicar";
+pub const BRING_FROM_BOTTLES: &str = "Traer de Bottles";
+pub const BRING: &str = "Traer";
+pub const BRING_WHAT: &str = "Copia de Bottles las partidas y ajustes más nuevos. Antes guarda una copia de los de Pirita. No borra nada y no toca el registro.";
+pub const LOOKING_FOR_BOTTLES: &str = "Buscando en Bottles…";
+pub const BRINGING: &str = "Trayendo…";
+pub const NO_BOTTLES_FOUND: &str = "No se ha encontrado ningún entorno de Bottles.";
+pub const NOTICE_BUSY: &str = "Espera: ese entorno se está copiando o borrando.";
+
+/// `"No se ha podido traer todo. Lo que había está en …"`.
+pub fn bring_stopped(backup: &str) -> String {
+    format!("No se ha podido traer todo. Lo que había en Pirita está en {backup}")
+}
+
+pub const BRING_FAILED: &str = "No se ha podido traer nada. Los datos de Pirita no han cambiado.";
+
+/// `"Traer de Bottles a Juegos"`.
+pub fn bring_title(name: &str) -> String {
+    format!("Traer de Bottles a {name}")
+}
+
+/// `"3 programas en común"`.
+pub fn in_common(shared: usize) -> String {
+    match shared {
+        0 => "ninguno en común".to_owned(),
+        1 => "1 programa en común".to_owned(),
+        n => format!("{n} programas en común"),
+    }
+}
+
+/// `"Desde «Gaming» (Bottles): 3 programas en común."`.
+pub fn bring_from(name: &str, shared: usize) -> String {
+    format!("Desde «{name}» (Bottles): {}.", in_common(shared))
+}
+
+pub fn bottles_running(name: &str) -> String {
+    format!("Cierra los programas de Bottles antes: hay Wine en marcha en «{name}».")
+}
+
+/// `"Traído de «Gaming»"`.
+pub fn brought_from(name: &str) -> String {
+    format!("Traído de «{name}»")
+}
+
+pub fn brought(copied: usize, kept_newer: usize) -> String {
+    let copied = match copied {
+        0 => "No había nada más nuevo en Bottles.".to_owned(),
+        1 => "1 archivo copiado.".to_owned(),
+        n => format!("{n} archivos copiados."),
+    };
+    match kept_newer {
+        0 => copied,
+        1 => format!("{copied} 1 era más nuevo en Pirita y se ha quedado."),
+        n => format!("{copied} {n} eran más nuevos en Pirita y se han quedado."),
+    }
+}
+
+pub fn backup_at(path: &str) -> String {
+    format!("Copia de lo que había: {path}")
+}
+
+pub const NEW_BOTTLE: &str = "Nuevo entorno";
+pub const NAME: &str = "Nombre";
+pub const CREATE: &str = "Crear";
+pub const RENAME: &str = "Renombrar";
+pub const CREATING_PREFIX: &str = "Creando el prefijo…";
+pub const NO_RUNNER: &str = "No hay ningún runner instalado";
+pub const DELETE_BOTTLE_FOOTER: &str =
+    "Los juegos instalados fuera del prefijo no se tocan. No se puede deshacer.";
+pub const NOTICE_CREATED: &str = "Entorno creado";
+pub const NOTICE_CREATE_FAILED: &str = "No se pudo crear el entorno";
+pub const NOTICE_BOTTLE_DELETED: &str = "Entorno borrado";
+
+/// `"Renombrar Juegos"`.
+pub fn rename_title(name: &str) -> String {
+    format!("Renombrar {name}")
+}
+
+/// `"¿Borrar «Juegos»?"`.
+pub fn delete_bottle_question(name: &str) -> String {
+    format!("¿Borrar «{name}»?")
+}
+
+/// `"Cierra Elden Ring antes de borrar el entorno."`.
+pub fn close_before_delete(program: &str) -> String {
+    format!("Cierra {program} antes de borrar el entorno.")
+}
+
+/// What deleting an environment of `programs` programs takes from the disk.
+pub fn delete_bottle_body(size: Option<u64>, programs: usize) -> String {
+    let size = size.map_or_else(String::new, |bytes| format!(" ({})", size_text(bytes)));
+    let lead = format!("Se borra su prefijo{size}, con las partidas que tenga dentro");
+    match programs {
+        0 => format!("{lead}."),
+        1 => format!("{lead}, y sale de Pirita su programa:"),
+        n => format!("{lead}, y salen de Pirita sus {n} programas:"),
+    }
+}
+pub const REMOVE_PROGRAM: &str = "Quitar de Pirita";
+pub const NOTICE_DUPLICATED: &str = "Entorno duplicado";
+pub const NOTICE_DUPLICATE_FAILED: &str = "No se pudo duplicar el entorno";
+pub const NOTICE_REMOVED: &str = "Quitado de Pirita; los archivos del juego siguen";
+pub const NOTICE_REMOVE_FAILED: &str = "No se pudo quitar el programa";
+pub const NOTICE_CLOSE_FIRST: &str = "Ciérralo antes: está en marcha";
+
+/// `"Juegos (copia)"`, the name of a duplicated environment.
+pub fn copy_name(name: &str) -> String {
+    format!("{name} (copia)")
+}
+pub const OPEN_TOOL: &str = "Abrir";
+pub const TOOL_OPEN: &str = "Abierto: ciérralo para abrir otro";
+pub const NOTICE_TOOL_FAILED: &str = "No se pudo abrir la herramienta";
+
+/// What each of Wine's tools is for, under its name.
+pub fn tool_detail(program: &str) -> &'static str {
+    match program {
+        "winecfg" => "Versión de Windows, unidades y bibliotecas",
+        "regedit" => "Editor del registro",
+        _ => "Desinstalar programas de Windows",
+    }
+}
 pub const ROW_LATENCYFLEX: &str = "LatencyFleX";
 pub const ROW_SYNC: &str = "Sincronización";
 pub const ROW_VIRTUAL_DESKTOP: &str = "Escritorio virtual";
@@ -68,6 +193,7 @@ pub const FRAME_LIMIT_OFF: &str = "Sin límite";
 pub const BROKEN: &str = "No se encuentra el ejecutable";
 
 pub const DOWNGRADE_CANCEL: &str = "Cancelar";
+pub const DOWNGRADE_APPLY: &str = "Cambiar de todos modos";
 pub const DOWNGRADE_MAKE_LOOSE: &str = "Hacerlo suelto";
 
 pub const PROGRAMS: &str = "PROGRAMAS";
@@ -163,9 +289,34 @@ pub const NOTICE_IMPORT_FAILED: &str = "No se pudo importar";
 pub const NOTICE_DELETE_FAILED: &str = "No se pudo borrar";
 pub const NOTICE_UPDATE_FAILED: &str = "No se pudo pasar los programas al runner nuevo";
 pub const NOTICE_UPDATE_DONE: &str = "Programas pasados al runner nuevo";
+pub const COPY_TO_PIRITA: &str = "Copiar a Pirita";
+pub const NOTICE_RUNNER_COPIED: &str = "Runner copiado a Pirita";
+pub const NOTICE_RUNNER_COPY_FAILED: &str = "No se pudo copiar el runner";
 pub const NOTICE_CATALOGUE_FAILED: &str = "No se pudo leer el catálogo";
 
 pub const DELETE: &str = "Borrar";
+pub const MOVE_THEM_TO: &str = "Pasarlos a";
+pub const MOVE_AND_DELETE: &str = "Pasar y borrar";
+
+fn who_uses(programs: usize) -> String {
+    if programs == 1 {
+        "1 programa lo usa".to_owned()
+    } else {
+        format!("{programs} programas lo usan")
+    }
+}
+
+/// The question's words for a runner that `programs` use.
+pub fn runner_in_use(programs: usize) -> String {
+    let who = who_uses(programs);
+    format!("{who}. Antes de pasarlos, Pirita copia sus prefijos. El borrado no se puede deshacer.")
+}
+
+/// The same with no other runner to move them to.
+pub fn runner_without_other(programs: usize) -> String {
+    let who = who_uses(programs);
+    format!("{who} y no hay otro runner instalado al que pasarlos.")
+}
 pub const DELETE_BODY: &str = "Se borra su carpeta del disco. No se puede deshacer.";
 
 /// `"¿Borrar soda-11.0-10?"`.
@@ -495,6 +646,37 @@ pub const ROW_NETWORK: &str = "Red";
 pub const ROW_FOLDERS_PROGRAM: &str = "Carpetas que ve";
 pub const ROW_FOLDERS_BOTTLE: &str = "Carpetas que ven";
 pub const CHANGE: &str = "Cambiar";
+pub const ENTRY_PLACEHOLDER: &str = "NOMBRE=valor";
+pub const ADD_ENTRY: &str = "Añadir";
+pub const CLOSE: &str = "Cerrar";
+pub const ENTRIES_OWN_ONLY: &str = "Solo las de este programa; las del entorno siguen aplicando.";
+
+/// `"Variables de Juegos"`.
+pub fn env_title(name: &str) -> String {
+    format!("Variables de {name}")
+}
+
+/// `"Overrides de DLL de Juegos"`.
+pub fn dll_title(name: &str) -> String {
+    format!("Overrides de DLL de {name}")
+}
+
+/// `"Quitar DXVK_HUD"`.
+pub fn remove_entry(name: &str) -> String {
+    format!("Quitar {name}")
+}
+
+/// Why a typed entry was not taken.
+pub fn entry_error(error: pirita_core::EntryError) -> &'static str {
+    use pirita_core::EntryError;
+    match error {
+        EntryError::NoEquals => "Falta el «=»: escribe NOMBRE=valor.",
+        EntryError::NoName => "Falta el nombre antes del «=».",
+        EntryError::BadCharacter => "Tiene un carácter que no se puede guardar.",
+        EntryError::TooLong => "Es demasiado largo.",
+        EntryError::TooMany => "Ya hay 64 entradas: quita alguna antes.",
+    }
+}
 pub const ISOLATE_ON_DETAIL: &str = "solo ve su prefijo, el runner y estas carpetas";
 pub const ISOLATE_ON_BOTTLE_DETAIL: &str = "Solo ven su prefijo, el runner y estas carpetas";
 pub const ISOLATE_OFF_DETAIL: &str = "Apagado: ve y puede cambiar toda tu carpeta personal";

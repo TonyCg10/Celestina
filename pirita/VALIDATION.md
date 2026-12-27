@@ -369,3 +369,53 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** eight programs are listed, each launcher has its own row and there is no trailing count of hidden ones; the launcher opens.
 - **Result:** not run by hand
 - **Evidence:** the program missing from the list or the launcher that did not open
+
+## VAL-PIR-28 — Runners: update, copy and delete one in use
+
+- **Status:** pending
+- **Related implementation:** `PIR-7`
+- **Requires:** none
+- **Procedure:** In the runners page, update a runner that came from Bottles, press `"Copiar a Pirita"` on a Steam runner, and delete a runner that programs use.
+- **Pass condition:** the update is offered for the Bottles copy; the Steam copy can be deleted; the deletion asks where the programs go, moves them and they still start with their saves
+- **Result:** not run by hand
+- **Evidence:** the runner, and the program that did not start or lost its save
+
+## VAL-PIR-29 — Every bottle setting, variables and overrides
+
+- **Status:** pending
+- **Related implementation:** `PIR-7`
+- **Requires:** none
+- **Procedure:** On a bottle page change one setting of each card, add and remove one variable and one DLL override there and on a program, and start a program.
+- **Pass condition:** each change is kept after reopening Pirita; the program sees the bottle's entries and its own
+- **Result:** not run by hand
+- **Evidence:** the setting that reverted or did not reach the game
+
+## VAL-PIR-30 — Create, rename, duplicate and delete an environment
+
+- **Status:** pending
+- **Related implementation:** `PIR-7`
+- **Requires:** none
+- **Procedure:** Create an environment from the side list, rename it, duplicate it, then delete the copy; remove one program with `"Quitar de Pirita"`.
+- **Pass condition:** the new one has a working prefix; renaming keeps its programs; the deletion names the programs and size and leaves the original intact; the removed game's files stay
+- **Result:** not run by hand
+- **Evidence:** the action and what was on disk afterwards
+
+## VAL-PIR-31 — Wine's own tools
+
+- **Status:** pending
+- **Related implementation:** `PIR-7`
+- **Requires:** none
+- **Procedure:** Open `winecfg`, `regedit` and `uninstaller` from the `"HERRAMIENTAS"` card of a bottle.
+- **Pass condition:** each opens on that bottle's prefix, only one at a time, and closing it frees the buttons
+- **Result:** not run by hand
+- **Evidence:** the tool that did not open
+
+## VAL-PIR-32 — Traer de Bottles keeps every save
+
+- **Status:** pending
+- **Related implementation:** `PIR-7`
+- **Requires:** none
+- **Procedure:** With Bottles closed, pick `"Traer de Bottles"` on a bottle you still play in Bottles, then start the game in Pirita. Repeat once with a game open in Bottles.
+- **Pass condition:** the newer save appears in Pirita; a save newer in Pirita stays and is counted; the backup folder named in the result holds what there was; with Wine running in Bottles it refuses
+- **Result:** not run by hand
+- **Evidence:** the game, the file and both dates

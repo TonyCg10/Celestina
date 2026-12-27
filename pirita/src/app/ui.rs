@@ -1,10 +1,13 @@
 //! Small view pieces the pages share: texts, the "Propio" pill, centring and
 //! the cover placeholder and text cut to a width.
 
-use celestina_app::ViewCx;
+use celestina_app::{
+    modal::{sized, DialogSize},
+    ViewCx,
+};
 use celestina_app_pieces::estimated_width;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_ui::{view, ButtonMask, Key, PointerSpec, View, ViewKind};
+use celestina_ui::{view, ButtonMask, Justify, Key, PointerSpec, View, ViewKind};
 use taffy::{AlignItems, FlexDirection, JustifyContent};
 
 use super::covers::{icon_draw_side, icon_side, Art};
@@ -213,4 +216,63 @@ pub fn width_bound(view: &View) -> f32 {
 /// What a `tall_row` is tall: never under `large_row`, which holds its two lines.
 pub fn tall_row_height(cx: &ViewCx<'_>) -> f32 {
     cx.theme.metrics.large_row
+}
+
+/// A dialog of the window: its title, the body's views and the buttons at
+/// the bottom right, under the keys of `prefix`.
+pub fn dialog(
+    prefix: &str,
+    title: &str,
+    body: Vec<View>,
+    buttons: Vec<View>,
+    cx: &ViewCx<'_>,
+) -> View {
+    let heading = text(
+        Key::named(&format!("{prefix}-title")),
+        title,
+        cx.theme.type_scale.title,
+        Weight::Semibold,
+        Role::TextHi,
+    )
+    .wrap();
+    let actions = view::row(Key::named(&format!("{prefix}-buttons")))
+        .gap(cx.theme.spacing.sm)
+        .justify(Justify::End)
+        .children(buttons);
+    let column = view::col(Key::named(&format!("{prefix}-body")))
+        .gap(cx.theme.spacing.sm)
+        .child(heading)
+        .children(body)
+        .child(actions);
+    sized(DialogSize::Base, column)
+}
+
+/// A wrapped line of a dialog's body.
+pub fn line(prefix: &str, index: u64, words: &str, role: Role, cx: &ViewCx<'_>) -> View {
+    let size = if role == Role::TextHi {
+        cx.theme.type_scale.body
+    } else {
+        cx.theme.type_scale.row_secondary
+    };
+    text(
+        Key::indexed(&format!("{prefix}-line"), index),
+        words,
+        size,
+        Weight::Regular,
+        role,
+    )
+    .wrap()
+    .min_width(0.0)
+}
+
+/// The height of a dialog's scrolled list: its rows up to `most`, fewer in a
+/// window too low for them and for the `around` rows' worth of the rest of
+/// the dialog. Never under one row.
+pub fn list_height(rows: usize, most: usize, row: f32, around: usize, cx: &ViewCx<'_>) -> f32 {
+    let metrics = &cx.theme.metrics;
+    let rest = around as f32 * metrics.field
+        + 2.0 * cx.theme.type_scale.title * 1.4
+        + 8.0 * cx.theme.spacing.lg;
+    let wanted = rows.min(most) as f32 * row;
+    wanted.min(cx.size.1 - rest).max(row)
 }

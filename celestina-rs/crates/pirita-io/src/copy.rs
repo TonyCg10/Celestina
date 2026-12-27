@@ -67,6 +67,21 @@ pub fn real_tree(
     copy_tree(src, dst, exclude, Mode::Real { progress, cancel })
 }
 
+/// Copies `src` to `dst` by reflink; a folder that cannot share extents is
+/// copied for real.
+///
+/// # Errors
+///
+/// [`CopyError`].
+pub fn clone_tree(src: &Path, dst: &Path, cancel: &CancellationToken) -> Result<(), CopyError> {
+    match reflink_tree(src, dst, &[]) {
+        Err(CopyError::NotReflinkable { .. }) => {
+            real_tree(src, dst, &[], &mut |_| {}, cancel).map(|_| ())
+        }
+        other => other.map(|_| ()),
+    }
+}
+
 fn copy_tree(
     src: &Path,
     dst: &Path,
@@ -198,6 +213,11 @@ fn copy_file(
             }
         }
     }
+    // A save's date says which copy is newer, so it travels with the bytes.
+    let modified = source.metadata().and_then(|data| data.modified());
+    target
+        .set_modified(modified.map_err(io_error(from))?)
+        .map_err(io_error(to))?;
     report.files += 1;
     Ok(())
 }

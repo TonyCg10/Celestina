@@ -41,6 +41,8 @@ pub enum SideItem {
     },
     /// The label over the items after it.
     Group(&'static str),
+    /// "Nuevo entorno": an item that opens a dialog, not a page.
+    NewBottle,
 }
 
 /// The list for `library`: the items in order, group labels included.
@@ -69,6 +71,7 @@ pub fn side_items(library: &Library) -> Vec<SideItem> {
         copy::LOOSE,
         Some(library.loose_programs().len()),
     ));
+    items.push(SideItem::NewBottle);
     items.push(SideItem::Group(copy::TOOLS));
     items.push(page(Page::Runners, "cpu", copy::RUNNERS, None));
     items.push(page(Page::Components, "toolbox", copy::COMPONENTS, None));
@@ -88,6 +91,11 @@ pub fn entries(items: &[SideItem]) -> Vec<NavEntry<'_>> {
                 badge: count.map_or(0, |c| u32::try_from(c).unwrap_or(u32::MAX)),
             },
             SideItem::Group(label) => NavEntry::Group(label),
+            SideItem::NewBottle => NavEntry::Item {
+                icon: "plus",
+                title: copy::NEW_BOTTLE,
+                badge: 0,
+            },
         })
         .collect()
 }
@@ -109,17 +117,29 @@ pub fn item_key(index: usize) -> Key {
     item_key_at(PREFIX, index)
 }
 
+/// The items a person can press, in order; `None` is "Nuevo entorno".
+fn pressable(items: &[SideItem]) -> impl Iterator<Item = Option<&Page>> {
+    items.iter().filter_map(|item| match item {
+        SideItem::Page { page, .. } => Some(Some(page)),
+        SideItem::NewBottle => Some(None),
+        SideItem::Group(_) => None,
+    })
+}
+
 /// The page whose item is keyed `key`.
 pub fn page_of(items: &[SideItem], key: Key) -> Option<Page> {
     let at = item_index_of(PREFIX, &entries(items), key)?;
-    pages(items).nth(at).cloned()
+    pressable(items).nth(at).flatten().cloned()
+}
+
+/// Whether `key` is the "Nuevo entorno" item's.
+pub fn is_new_bottle(items: &[SideItem], key: Key) -> bool {
+    item_index_of(PREFIX, &entries(items), key)
+        .is_some_and(|at| pressable(items).nth(at) == Some(None))
 }
 
 fn pages(items: &[SideItem]) -> impl Iterator<Item = &Page> {
-    items.iter().filter_map(|item| match item {
-        SideItem::Page { page, .. } => Some(page),
-        SideItem::Group(_) => None,
-    })
+    pressable(items).flatten()
 }
 
 /// The next page in the list after (or before) `current`, for Ctrl+Tab style walking.
@@ -148,8 +168,8 @@ pub fn side_list(
     window_width: f32,
     can_add: bool,
 ) -> View {
-    let at = pages(items)
-        .position(|page| page == lit)
+    let at = pressable(items)
+        .position(|page| page == Some(lit))
         .unwrap_or(usize::MAX);
     let footer = if celestina_app::nav::mode(window_width) == NavMode::Rail {
         icon_button(

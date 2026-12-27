@@ -448,7 +448,9 @@ impl super::Pirita {
             return;
         }
         match dialog.target {
-            Target::Program(id) => self.edit_program(&id, super::Edit::Folders(dialog.own)),
+            Target::Program(id) => {
+                self.edit_program(&id, super::Edit::Folders(dialog.own));
+            }
             Target::Bottle(dir) | Target::Loose(dir) => {
                 self.bottle_edit(&dir, super::state::BottleEdit::Folders(dialog.own));
             }

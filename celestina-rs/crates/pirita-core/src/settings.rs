@@ -268,6 +268,47 @@ program_settings! {
     network: bool => Network;
 }
 
+/// Most entries of a variables or overrides table.
+pub const MAX_ENTRIES_IN_TABLE: usize = 64;
+/// Most bytes of one entry, name and value together.
+pub const MAX_ENTRY_BYTES: usize = 4096;
+
+/// Why a typed `NAME=value` is not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryError {
+    NoEquals,
+    NoName,
+    BadCharacter,
+    TooLong,
+    TooMany,
+}
+
+/// Reads `text` as a `NAME=value` to put into `table` (the value may hold `=`).
+///
+/// # Errors
+///
+/// [`EntryError`].
+pub fn parse_entry(
+    table: &BTreeMap<String, String>,
+    text: &str,
+) -> Result<(String, String), EntryError> {
+    let (name, value) = text.split_once('=').ok_or(EntryError::NoEquals)?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(EntryError::NoName);
+    }
+    if text.contains('\0') {
+        return Err(EntryError::BadCharacter);
+    }
+    if name.len() + value.len() > MAX_ENTRY_BYTES {
+        return Err(EntryError::TooLong);
+    }
+    if table.len() >= MAX_ENTRIES_IN_TABLE && !table.contains_key(name) {
+        return Err(EntryError::TooMany);
+    }
+    Ok((name.to_owned(), value.to_owned()))
+}
+
 /// Program values over bottle values; maps merge by key with the program winning.
 pub fn resolve(base: &BaseSettings, own: &ProgramSettings) -> Effective {
     let merge = |a: &BTreeMap<String, String>, b: &BTreeMap<String, String>| {

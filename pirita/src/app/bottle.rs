@@ -2,23 +2,28 @@
 //! Wayland rows, its dependencies and the progress of an install.
 
 use celestina_app::controls::RowState;
-use std::path::PathBuf;
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use celestina_app::{
     controls::{
-        button, card, check_capsule_mark, first_section, icon_button, row, section, select,
-        tall_row, tool_button, ButtonKind, Label,
+        button, card, check_capsule_mark, first_section, icon_button, section, tall_row,
+        tool_button, ButtonKind, Label,
     },
     ViewCx,
 };
 use celestina_paint::Role;
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
+use pirita_core::{BaseSettings, Home, Program, ProgramId, ProgramSettings};
+use pirita_io::prefix_tool::Tool;
 
 use super::{
     covers::Covers,
     deps::verb_of_bottles_name,
-    program::{self, bottle_summary},
+    program::{self, bottle_summary, Control, Downgrade, RowId, Section, SettingRow},
     state::{Entry, ProgramRef},
     ui,
 };
@@ -60,16 +65,9 @@ pub fn program_play_key(index: usize) -> Key {
     Key::indexed("pirita-bottle-play", index as u64)
 }
 
-pub fn runner_select_key() -> Key {
-    Key::named("pirita-bottle-runner-select")
-}
-
-pub fn runner_key() -> Key {
-    Key::named("pirita-bottle-runner")
-}
-
-pub fn wayland_key() -> Key {
-    Key::named("pirita-bottle-wayland")
+/// "Cambiar de todos modos" of the downgrade warning.
+pub fn warn_apply_key() -> Key {
+    Key::named("pirita-bottle-warn-apply")
 }
 
 pub fn isolate_key() -> Key {
@@ -83,6 +81,10 @@ pub fn network_key() -> Key {
 /// The "Cambiar" button of the folders row.
 pub fn folders_key() -> Key {
     Key::named("pirita-bottle-folders")
+}
+
+pub fn tool_key(index: usize) -> Key {
+    Key::indexed("pirita-bottle-tool", index as u64)
 }
 
 pub fn deps_button_key() -> Key {
@@ -115,6 +117,45 @@ pub fn program_of(
             None
         }
     })
+}
+
+/// The "HERRAMIENTAS" rows: each tool with its "Abrir", off while another
+/// tool is open or something installs.
+fn tool_rows(cx: &ViewCx<'_>, data: &BottleData<'_>) -> Vec<View> {
+    let free = data.open_tool.is_none() && !data.installing;
+    let open = data.open_tool.filter(|(dir, _)| *dir == data.entry.dir);
+    Tool::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(index, tool)| {
+            let detail = if open.is_some_and(|(_, t)| t == tool) {
+                copy::TOOL_OPEN
+            } else {
+                copy::tool_detail(tool.program())
+            };
+            tall_row(
+                Key::indexed("pirita-bottle-tool-row", index as u64),
+                vec![
+                    ui::title_over_detail(
+                        "pirita-bottle-tool",
+                        index as u64,
+                        tool.program(),
+                        detail,
+                        cx,
+                    ),
+                    button(
+                        tool_key(index),
+                        copy::OPEN_TOOL,
+                        ButtonKind::Normal,
+                        free,
+                        cx,
+                    ),
+                ],
+                RowState::Static,
+                cx,
+            )
+        })
+        .collect()
 }
 
 /// The names of the installed dependencies as a person reads them.
@@ -277,6 +318,78 @@ fn progress_bar(index: u64, fraction: f32) -> View {
         )
 }
 
+/// The setting cards of a bottle: the program page's rows with the bottle's
+/// own values, so nothing is inherited, plus the two only a bottle has.
+pub fn setting_rows(section: Section, base: &BaseSettings) -> Vec<SettingRow> {
+    let mut rows = program::rows(section, base, &blank_program(), false);
+    rows.retain(|row| !matches!(row.id, RowId::Exe | RowId::Args));
+    let after = |rows: &mut Vec<SettingRow>, id: RowId, new: SettingRow| {
+        if let Some(at) = rows.iter().position(|row| row.id == id) {
+            rows.insert(at + 1, new);
+        }
+    };
+    match section {
+        Section::Performance => after(
+            &mut rows,
+            RowId::Mangohud,
+            SettingRow {
+                id: RowId::MangohudOnStart,
+                title: copy::ROW_MANGOHUD_ON_START,
+                detail: String::new(),
+                own: false,
+                control: Control::Switch(base.mangohud_on_start),
+            },
+        ),
+        Section::Advanced => {
+            after(
+                &mut rows,
+                RowId::Fsr,
+                SettingRow {
+                    id: RowId::FsrSharpness,
+                    title: copy::ROW_FSR_SHARPNESS,
+                    detail: String::new(),
+                    own: false,
+                    control: Control::Menu(base.fsr_sharpness.to_string()),
+                },
+            );
+            for row in &mut rows {
+                match row.id {
+                    RowId::Env => row.detail = entries_text(&base.env),
+                    RowId::Dll => row.detail = entries_text(&base.dll_overrides),
+                    _ => {}
+                }
+            }
+        }
+        Section::Launch | Section::Isolation => {}
+    }
+    rows
+}
+
+fn entries_text(entries: &BTreeMap<String, String>) -> String {
+    if entries.is_empty() {
+        return copy::NONE.to_owned();
+    }
+    let pairs: Vec<String> = entries.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    pairs.join(", ")
+}
+
+/// A program with no setting of its own, for reading a bottle's rows.
+fn blank_program() -> Program {
+    Program {
+        id: ProgramId(String::new()),
+        name: String::new(),
+        exe: PathBuf::new(),
+        cwd: None,
+        args: String::new(),
+        cover: None,
+        cover_origin: None,
+        icon: None,
+        home: Home::Loose,
+        settings: ProgramSettings::default(),
+        broken: false,
+    }
+}
+
 /// What the bottle page draws.
 pub struct BottleData<'a> {
     pub entry: &'a Entry,
@@ -288,6 +401,10 @@ pub struct BottleData<'a> {
     pub covers: &'a Covers,
     /// The room right of the page's left edge, for [`celestina_app::page::cards`].
     pub content_width: f32,
+    /// The tool open in some bottle, by its folder.
+    pub open_tool: Option<(&'a Path, Tool)>,
+    /// The older runner asked for, while the page warns about it.
+    pub warning: Option<&'a Downgrade>,
 }
 
 /// The page of one bottle.
@@ -302,32 +419,15 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
             ui::context(ui::menu_key("program", index), row)
         })
         .collect();
-    let launch = vec![
-        row(
-            runner_key(),
-            vec![
-                ui::title_over_detail("pirita-bottle-runner", 0, copy::ROW_RUNNER, "", cx),
-                select(runner_select_key(), &base.runner.0, true, cx),
-            ],
-            RowState::Control,
-            cx,
-        ),
-        row(
-            wayland_key(),
-            vec![
-                ui::title_over_detail("pirita-bottle-wayland", 0, copy::ROW_WAYLAND, "", cx),
-                check_capsule_mark(
-                    wayland_key(),
-                    Key::named("pirita-bottle-wayland-check"),
-                    base.wayland,
-                    true,
-                    cx,
-                ),
-            ],
-            RowState::Control,
-            cx,
-        ),
-    ];
+    let drawn = |section: Section| -> Vec<View> {
+        setting_rows(section, base)
+            .iter()
+            .map(|r| program::setting_row(cx, r))
+            .collect()
+    };
+    let launch = drawn(Section::Launch);
+    let advanced = drawn(Section::Advanced);
+    let performance = drawn(Section::Performance);
     let titles = installed_titles(data.entry);
     let mut deps = Vec::new();
     if let Some(install) = data.install {
@@ -357,8 +457,13 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
         ));
     }
     deps.push(deps_row(cx, data, &titles));
+    let plate = |key: &str, label: &str, rows: Vec<View>| {
+        let count = rows.len();
+        let card = card(Key::named(&format!("{key}-card")), rows, cx);
+        (section(Key::named(key), label, card, cx), count)
+    };
     let programs_rows = programs.len();
-    let sections = vec![
+    let mut sections = vec![
         (
             first_section(
                 Key::named("pirita-bottle-programs"),
@@ -368,38 +473,34 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
             ),
             programs_rows,
         ),
-        (
-            section(
-                Key::named("pirita-bottle-launch"),
-                copy::LAUNCH,
-                card(Key::named("pirita-bottle-launch-card"), launch, cx),
-                cx,
-            ),
-            2,
+        plate("pirita-bottle-advanced", copy::ADVANCED_CARD, advanced),
+        plate(
+            "pirita-bottle-isolation",
+            copy::ISOLATION,
+            isolation_rows(cx, data.entry),
         ),
-        (
-            section(
-                Key::named("pirita-bottle-isolation"),
-                copy::ISOLATION,
-                card(
-                    Key::named("pirita-bottle-isolation-card"),
-                    isolation_rows(cx, data.entry),
-                    cx,
-                ),
-                cx,
-            ),
-            3,
-        ),
-        (
-            section(
-                Key::named("pirita-bottle-deps"),
-                copy::DEPENDENCIES,
-                card(Key::named("pirita-bottle-deps-card"), deps, cx),
-                cx,
-            ),
-            1 + usize::from(data.install.is_some()),
-        ),
+        plate("pirita-bottle-deps", copy::DEPENDENCIES, deps),
+        plate("pirita-bottle-tools", copy::TOOLS_CARD, tool_rows(cx, data)),
+        plate("pirita-bottle-launch", copy::LAUNCH, launch),
+        plate("pirita-bottle-performance", copy::PERFORMANCE, performance),
     ];
+    if let Some(warning) = data.warning {
+        let apply = button(
+            warn_apply_key(),
+            copy::DOWNGRADE_APPLY,
+            ButtonKind::Normal,
+            true,
+            cx,
+        );
+        let plate = program::warning_plate(
+            cx,
+            warning,
+            data.entry.name(),
+            data.entry.file.programs.len(),
+            apply,
+        );
+        sections.push((plate, 1));
+    }
     celestina_app::page::cards("pirita", data.content_width, sections)
 }
 

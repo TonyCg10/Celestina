@@ -4,14 +4,17 @@
 //! reader (`pad`) and the watcher's host side (`watch`) are here; glyphs and views are not.
 
 pub mod bottles_override;
+pub mod bottles_sync;
 pub mod child;
 pub mod copy;
 pub mod covers;
 pub mod download;
 pub mod extract;
+pub mod manage;
 pub mod pad;
 pub mod paths;
 pub mod prefix;
+pub mod prefix_tool;
 pub mod sandbox;
 pub mod steamgriddb;
 pub mod tools;

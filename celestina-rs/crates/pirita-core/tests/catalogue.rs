@@ -86,6 +86,7 @@ fn runner(id: &str, source: RunnerSource) -> Runner {
         dir: PathBuf::from("/r"),
         wine: PathBuf::from("/r/wine"),
         source,
+        tag: None,
     }
 }
 
@@ -374,4 +375,54 @@ mod user_sources {
         assert!(checked.iter().any(|s| s.name == "Good"));
         Ok(())
     }
+}
+
+#[test]
+fn a_bottles_copy_is_offered_the_newer_release_of_its_tag() {
+    let t = Temp::new();
+    let own = t.0.join("runners");
+    fake_runner(&own, "ge-proton-10", "files/bin/wine");
+    fs::write(own.join("ge-proton-10/source"), "Bottles\n").expect("marker");
+    fs::write(own.join("ge-proton-10/version"), "1719 GE-Proton10-1\n").expect("version");
+    let found = detect(&Roots {
+        pirita_runners: own,
+        ..Roots::default()
+    });
+    assert_eq!(found[0].tag.as_deref(), Some("GE-Proton10-1"));
+    let release = |tag: &str| pirita_core::catalogue::Release {
+        tag: tag.to_owned(),
+        asset_url: String::new(),
+        checksum_url: None,
+        size: 0,
+    };
+    let releases = [release("GE-Proton11-17"), release("GE-Proton10-1")];
+    let offer = update_offer(&found[0], &releases, &[]).expect("offer");
+    assert_eq!(offer.from.0, "ge-proton-10");
+    assert_eq!(offer.to, "GE-Proton11-17");
+}
+
+#[test]
+fn two_runners_never_share_an_id() {
+    let t = Temp::new();
+    let own = t.0.join("runners");
+    let steam = t.0.join("steam");
+    let system = t.0.join("system");
+    for root in [&own, &steam, &system] {
+        fake_runner(root, "GE-Proton11-19", "files/bin/wine");
+    }
+    let found = detect(&Roots {
+        pirita_runners: own,
+        steam_dirs: vec![steam, system],
+        path_dirs: Vec::new(),
+    });
+    let ids: Vec<&str> = found.iter().map(|r| r.id.0.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "GE-Proton11-19",
+            "GE-Proton11-19 (Steam)",
+            "GE-Proton11-19 (Steam) (Steam)"
+        ]
+    );
+    assert_eq!(found[0].source, RunnerSource::Pirita);
 }

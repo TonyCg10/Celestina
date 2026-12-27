@@ -134,3 +134,25 @@ fn isolate_inherits_and_own_wins() {
     assert!(!eff.isolate && eff.network);
     assert!(own.is_own(Field::Isolate) && own.is_own(Field::Network));
 }
+
+#[test]
+fn an_entry_without_a_name_is_refused() {
+    use pirita_core::{parse_entry, EntryError};
+    let table = std::collections::BTreeMap::new();
+    assert_eq!(parse_entry(&table, "=1"), Err(EntryError::NoName));
+    assert_eq!(parse_entry(&table, "  =1"), Err(EntryError::NoName));
+    assert_eq!(parse_entry(&table, "DXVK_HUD"), Err(EntryError::NoEquals));
+    assert_eq!(parse_entry(&table, "A=\0"), Err(EntryError::BadCharacter));
+    assert_eq!(
+        parse_entry(&table, &format!("A={}", "x".repeat(4096))),
+        Err(EntryError::TooLong)
+    );
+    assert_eq!(
+        parse_entry(&table, "A=b=c"),
+        Ok(("A".to_owned(), "b=c".to_owned()))
+    );
+    let full: std::collections::BTreeMap<String, String> =
+        (0..64).map(|n| (format!("V{n}"), String::new())).collect();
+    assert_eq!(parse_entry(&full, "NEW=1"), Err(EntryError::TooMany));
+    assert!(parse_entry(&full, "V0=1").is_ok());
+}

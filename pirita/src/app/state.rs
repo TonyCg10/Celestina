@@ -20,16 +20,13 @@ use pirita_core::{
 use crate::copy;
 use pirita_io::{
     bottles_override,
-    copy::{self as copies, CopyError},
+    copy::{clone_tree, CopyError},
     paths::Dirs,
 };
 
 /// Folders read from each of the two roots; the rest are ignored.
 pub const MAX_ENTRIES: usize = 256;
-/// The manifest's file name inside a bottle or loose folder.
-pub const MANIFEST: &str = "pirita.toml";
-/// The prefix folder inside a bottle or loose folder.
-pub const PREFIX: &str = "prefix";
+pub use pirita_io::manage::{MANIFEST, PREFIX};
 
 /// A bottle's or a loose program's folder and its manifest.
 #[derive(Clone, Debug, PartialEq)]
@@ -190,6 +187,7 @@ pub struct RunnerInfo {
     pub family: Family,
     pub dir: PathBuf,
     pub source: RunnerSource,
+    pub tag: Option<String>,
 }
 
 impl From<&Runner> for RunnerInfo {
@@ -200,6 +198,7 @@ impl From<&Runner> for RunnerInfo {
             family: runner.family,
             dir: runner.dir.clone(),
             source: runner.source,
+            tag: runner.tag.clone(),
         }
     }
 }
@@ -213,6 +212,7 @@ impl RunnerInfo {
             dir: self.dir.clone(),
             wine: self.wine.clone(),
             source: self.source,
+            tag: self.tag.clone(),
         }
     }
 }
@@ -381,6 +381,23 @@ pub fn card_state(activity: &Activity, id: &ProgramId, now: u64) -> Card {
     Card { badge, subtitle }
 }
 
+/// The two `NAME=value` tables of a settings block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Table {
+    Env,
+    Dll,
+}
+
+impl Table {
+    /// The one of the two this names.
+    pub fn of<T>(self, env: T, dll: T) -> T {
+        match self {
+            Table::Env => env,
+            Table::Dll => dll,
+        }
+    }
+}
+
 /// One change a program page asks of a manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Edit {
@@ -390,6 +407,8 @@ pub enum Edit {
     Toggle(Field, bool),
     Runner(RunnerId),
     FrameLimit(u16),
+    /// 0–20, the program's or the bottle's own FSR sharpness.
+    FsrSharpness(u8),
     Sync(Sync),
     Gamescope(bool),
     Exe(PathBuf),
@@ -399,6 +418,9 @@ pub enum Edit {
     Vkd3d(Option<Version>),
     /// A virtual desktop on (the bottle's size, else the default) or off.
     VirtualDesktop(bool),
+    /// One variable or override added or replaced.
+    SetEntry(Table, String, String),
+    RemoveEntry(Table, String),
     /// The program's own variables are dropped; the bottle's stay.
     ClearEnv,
     ClearDllOverrides,
@@ -423,6 +445,7 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
         Edit::Runner(runner) => own.runner = Setting::Own(runner),
         Edit::FrameLimit(limit) => own.frame_rate_limit = Setting::Own(limit),
         Edit::Sync(sync) => own.sync = Setting::Own(sync),
+        Edit::FsrSharpness(value) => own.fsr_sharpness = Setting::Own(value),
         Edit::Gamescope(on) => {
             let mut gamescope = resolve(&base, own).gamescope;
             gamescope.on = on;
@@ -441,6 +464,14 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
                 base.virtual_desktop
                     .unwrap_or(crate::app::program::DEFAULT_VIRTUAL_DESKTOP)
             }));
+        }
+        Edit::SetEntry(table, name, value) => {
+            table
+                .of(&mut own.env, &mut own.dll_overrides)
+                .insert(name, value);
+        }
+        Edit::RemoveEntry(table, name) => {
+            table.of(&mut own.env, &mut own.dll_overrides).remove(&name);
         }
         Edit::ClearEnv => own.env.clear(),
         Edit::ClearDllOverrides => own.dll_overrides.clear(),
@@ -469,8 +500,15 @@ pub enum BottleEdit {
     Network(bool),
     /// The bottle's folders; they no longer come only from Bottles.
     Folders(Vec<Folder>),
+    /// The name a person reads; the folder and slug stay.
+    Rename(String),
+    /// The program leaves the bottle; its files stay.
+    RemoveProgram(ProgramId),
     /// A winetricks verb the bottle now has.
     Installed(String),
+    /// Any other setting, as a program's page asks it; what only a program
+    /// has (executable, arguments, cover, inherit) does nothing.
+    Set(Edit),
 }
 
 /// Applies `edit` to the bottle of `file`.
@@ -486,6 +524,9 @@ pub fn apply_bottle_edit(file: &mut BottleFile, edit: BottleEdit) {
             }
             file.bottle.base.folders = folders;
         }
+        BottleEdit::Set(edit) => set_base(&mut file.bottle.base, edit),
+        BottleEdit::Rename(name) => file.bottle.name = name,
+        BottleEdit::RemoveProgram(id) => file.programs.retain(|p| p.id != id),
         BottleEdit::Installed(verb) => {
             let known = file.bottle.dependencies.iter().any(|d| d.name == verb);
             if !known {
@@ -495,6 +536,54 @@ pub fn apply_bottle_edit(file: &mut BottleFile, edit: BottleEdit) {
                 });
             }
         }
+    }
+}
+
+fn set_base(base: &mut BaseSettings, edit: Edit) {
+    match edit {
+        Edit::Toggle(field, value) => {
+            let slot = match field {
+                Field::Wayland => &mut base.wayland,
+                Field::Nvapi => &mut base.nvapi,
+                Field::Latencyflex => &mut base.latencyflex,
+                Field::Fsr => &mut base.fsr,
+                Field::DiscreteGpu => &mut base.discrete_gpu,
+                Field::Gamemode => &mut base.gamemode,
+                Field::Mangohud => &mut base.mangohud,
+                Field::MangohudOnStart => &mut base.mangohud_on_start,
+                Field::Isolate => &mut base.isolate,
+                Field::Network => &mut base.network,
+                _ => return,
+            };
+            *slot = value;
+        }
+        Edit::Runner(runner) => base.runner = runner,
+        Edit::FrameLimit(limit) => base.frame_rate_limit = limit,
+        Edit::FsrSharpness(value) => base.fsr_sharpness = value,
+        Edit::Sync(sync) => base.sync = sync,
+        Edit::Gamescope(on) => base.gamescope.on = on,
+        Edit::Dxvk(version) => base.dxvk = version,
+        Edit::Vkd3d(version) => base.vkd3d = version,
+        Edit::VirtualDesktop(on) => {
+            base.virtual_desktop = on.then(|| {
+                base.virtual_desktop
+                    .unwrap_or(crate::app::program::DEFAULT_VIRTUAL_DESKTOP)
+            });
+        }
+        Edit::SetEntry(table, name, value) => {
+            table
+                .of(&mut base.env, &mut base.dll_overrides)
+                .insert(name, value);
+        }
+        Edit::RemoveEntry(table, name) => {
+            table
+                .of(&mut base.env, &mut base.dll_overrides)
+                .remove(&name);
+        }
+        Edit::ClearEnv => base.env.clear(),
+        Edit::ClearDllOverrides => base.dll_overrides.clear(),
+        Edit::Folders(folders) => base.folders = folders,
+        Edit::Reset(_) | Edit::Exe(_) | Edit::Args(_) | Edit::BackToIsolated | Edit::Cover(..) => {}
     }
 }
 
@@ -596,7 +685,7 @@ pub fn make_loose(
     fs::create_dir_all(&dirs.loose).map_err(io_at(&dirs.loose))?;
     let dir = unique_dir(&dirs.loose, slug.as_str());
     fs::create_dir(&dir).map_err(io_at(&dir))?;
-    let copied = copy_prefix(&source.prefix(), &dir.join(PREFIX), cancel)
+    let copied = clone_tree(&source.prefix(), &dir.join(PREFIX), cancel)
         .map_err(StateError::from)
         .and_then(|()| store::save(&dir.join(MANIFEST), &file).map_err(StateError::from));
     if let Err(error) = copied {
@@ -638,17 +727,6 @@ fn io_at(path: &Path) -> impl FnOnce(std::io::Error) -> StateError + '_ {
     move |source| StateError::Io {
         path: path.to_owned(),
         source,
-    }
-}
-
-/// By reflink; a folder that cannot share extents is copied for real.
-fn copy_prefix(src: &Path, dst: &Path, cancel: &CancellationToken) -> Result<(), CopyError> {
-    match copies::reflink_tree(src, dst, &[]) {
-        Ok(_) => Ok(()),
-        Err(CopyError::NotReflinkable { .. }) => {
-            copies::real_tree(src, dst, &[], &mut |_| {}, cancel).map(|_| ())
-        }
-        Err(other) => Err(other),
     }
 }
 

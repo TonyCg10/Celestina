@@ -1,7 +1,7 @@
 //! Installed runners on disk, which programs use them, and update offers.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Read,
     path::{Path, PathBuf},
@@ -20,6 +20,8 @@ use super::{Family, Release};
 pub const MAX_ENTRIES_PER_ROOT: usize = 256;
 /// Bytes read from a runner's `source` marker.
 const MARKER_BYTES: u64 = 64;
+/// Bytes read from a runner's `version` file.
+const VERSION_BYTES: u64 = 256;
 /// Wine binary locations inside a runner folder, in order of preference.
 const WINE_PATHS: [&str; 3] = ["files/bin/wine", "dist/bin/wine", "bin/wine"];
 
@@ -39,6 +41,9 @@ pub struct Runner {
     pub dir: PathBuf,
     pub wine: PathBuf,
     pub source: RunnerSource,
+    /// The release tag: the second word of the folder's `version` file. A
+    /// Bottles copy is named differently from the release it holds.
+    pub tag: Option<String>,
 }
 
 impl Runner {
@@ -66,7 +71,43 @@ pub fn detect(roots: &Roots) -> Vec<Runner> {
     if let Some(runner) = system_wine(&roots.path_dirs) {
         out.push(runner);
     }
+    unique_ids(&mut out);
     out
+}
+
+const STEAM_SUFFIX: &str = " (Steam)";
+
+/// Two runners never share an id: a later one (Steam's, after Pirita's own)
+/// gets ` (Steam)`, as often as it takes.
+fn unique_ids(runners: &mut [Runner]) {
+    let mut taken: BTreeSet<RunnerId> = BTreeSet::new();
+    for runner in runners {
+        while taken.contains(&runner.id) {
+            runner.id.0.push_str(STEAM_SUFFIX);
+        }
+        taken.insert(runner.id.clone());
+    }
+}
+
+/// The runner of `runners` that `wanted` names. A Steam runner is called with
+/// ` (Steam)` only while another holds its name, so a manifest written then
+/// still finds it once that other one is gone.
+pub fn find_runner<'a, T>(
+    runners: &'a [T],
+    wanted: &RunnerId,
+    of: impl Fn(&T) -> (&RunnerId, RunnerSource),
+) -> Option<&'a T> {
+    let exact = runners.iter().find(|r| of(r).0 == wanted);
+    exact.or_else(|| {
+        let mut base = wanted.0.as_str();
+        while let Some(shorter) = base.strip_suffix(STEAM_SUFFIX) {
+            base = shorter;
+        }
+        runners.iter().find(|r| {
+            let (id, source) = of(r);
+            base != wanted.0 && source == RunnerSource::Steam && id.0 == base
+        })
+    })
 }
 
 fn scan_root(root: &Path, forced: Option<RunnerSource>) -> Vec<Runner> {
@@ -101,13 +142,22 @@ fn runner_in(dir: PathBuf, forced: Option<RunnerSource>) -> Option<Runner> {
             RunnerSource::Pirita
         }
     });
+    let tag = version_tag(&dir.join("version"));
     Some(Runner {
+        tag,
         id: RunnerId(name),
         family: if proton { Family::Proton } else { Family::Wine },
         dir,
         wine,
         source,
     })
+}
+
+fn version_tag(path: &Path) -> Option<String> {
+    let file = fs::File::open(path).ok()?;
+    let mut text = String::new();
+    file.take(VERSION_BYTES).read_to_string(&mut text).ok()?;
+    text.split_whitespace().nth(1).map(str::to_owned)
 }
 
 fn marker_says_bottles(path: &Path) -> bool {
@@ -127,6 +177,7 @@ fn system_wine(path_dirs: &[PathBuf]) -> Option<Runner> {
             dir: dir.clone(),
             wine,
             source: RunnerSource::System,
+            tag: None,
         })
     })
 }
@@ -161,14 +212,16 @@ pub struct Offer {
     pub programs: Vec<ProgramId>,
 }
 
-/// `releases` are one source's, newest first. The installed runner is recognised by its id being
-/// a release tag; if it is not in the list (too old, renamed) nothing is offered.
+/// `releases` are one source's, newest first. The installed runner is recognised by its id or its
+/// `version` tag being a release tag; if it is not in the list (too old, renamed) nothing is offered.
 pub fn update_offer(
     installed: &Runner,
     releases: &[Release],
     entries: &[(&Program, &BaseSettings)],
 ) -> Option<Offer> {
-    let at = releases.iter().position(|r| r.tag == installed.id.0)?;
+    let at = releases
+        .iter()
+        .position(|r| r.tag == installed.id.0 || Some(&r.tag) == installed.tag.as_ref())?;
     if at == 0 {
         return None;
     }
