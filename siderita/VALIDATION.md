@@ -727,3 +727,13 @@ and is not a Siderita defect.
 - **Pass condition:** (1) the note is a file in that folder. (2) the save is refused or asks for a destination: a file opened alone stays read-only
 - **Result:** not run by hand
 - **Evidence:** the app's message and `flatpak document-info PATH` for the folder
+
+## VAL-SID-APPIMG-1 — A double click opens an AppImage
+
+- **Status:** pending
+- **Related implementation:** `SID-APPIMG-1`
+- **Requires:** `SID-APPIMG-1` landed and deployed, `malaquita` installed, Siderita reopened
+- **Procedure:** double click an `.AppImage` file; press Enter on it; open `"Abrir con…"` on it
+- **Pass condition:** both open Malaquita's install sheet; the chooser lists Malaquita first, marked as the default
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

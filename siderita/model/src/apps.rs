@@ -49,14 +49,35 @@ pub struct Choices {
 /// thread, a FIFO named `x.desktop` froze the window for good.
 pub fn choices_for(path: &Path) -> Option<Choices> {
     let mime = detect_mime(path)?;
-    let apps = apps_for_mime(&mime, &CancellationToken::new()).unwrap_or_default();
-    let default_index =
-        default_app_id(&mime).and_then(|id| apps.iter().position(|app| app.id == id));
+    let mut apps = apps_for_mime(&mime, &CancellationToken::new()).unwrap_or_default();
+    let default = default_app_id(&mime);
+    if let Some(id) = &default {
+        keep_default(&desktop_entry::application_search_dirs(), &mut apps, id);
+    }
+    let default_index = default.and_then(|id| apps.iter().position(|app| app.id == id));
     Some(Choices {
         mime,
         apps,
         default_index,
     })
+}
+
+/// Lists the default application even when its entry is hidden from menus
+/// (`NoDisplay`), as Malaquita's `AppImage` entry is: left out, the chooser
+/// preselects another installer and offers no way back.
+fn keep_default(dirs: &[PathBuf], apps: &mut Vec<DesktopApp>, id: &str) {
+    if apps.iter().any(|app| app.id == id) {
+        return;
+    }
+    if let Some(entry) = desktop_entry::find(dirs, id) {
+        apps.insert(
+            0,
+            DesktopApp {
+                id: entry.id,
+                name: entry.name,
+            },
+        );
+    }
 }
 
 /// The visible applications that declare support for `mime`, sorted by name.
@@ -96,9 +117,32 @@ fn apps_in(
     Ok(apps)
 }
 
-/// Classifies `path`'s MIME type via `xdg-mime query filetype`, the desktop's
+/// shared-mime-info's type for `*.AppImage` files.
+pub const APPIMAGE_MIME: &str = "application/vnd.appimage";
+
+/// Whether `path`'s name makes it an `AppImage`.
+pub fn is_appimage(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("appimage"))
+}
+
+/// Opens an `AppImage` with the application registered for [`APPIMAGE_MIME`], else
+/// with the desktop's default. `xdg-open` alone reads the bytes, takes it for a
+/// plain executable and opens nothing. Blocks: worker threads only.
+pub fn open_appimage(path: &Path) -> Result<(), String> {
+    match default_app_id(APPIMAGE_MIME) {
+        Some(id) => launch_with(&id, path),
+        None => crate::shell::open_with_default(path),
+    }
+}
+
+/// Classifies `path`'s MIME type: by name for an `AppImage`, else via
+/// `xdg-mime query filetype`, the desktop's
 /// own database. Returns `None` if the tool is missing or gives nothing.
 pub fn detect_mime(path: &Path) -> Option<String> {
+    if is_appimage(path) {
+        return Some(APPIMAGE_MIME.to_owned());
+    }
     let output = Command::new("xdg-mime")
         .args(["query", "filetype"])
         .arg(path.as_os_str())
@@ -480,6 +524,38 @@ fn settle(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_default_hidden_from_menus_is_still_offered() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("siderita-default-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(
+            dir.join("hidden.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Hidden\nExec=true %f\nNoDisplay=true\n",
+        )?;
+        let mut apps = Vec::new();
+        super::keep_default(std::slice::from_ref(&dir), &mut apps, "hidden.desktop");
+        super::keep_default(std::slice::from_ref(&dir), &mut apps, "hidden.desktop");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].name, "Hidden");
+        Ok(())
+    }
+
+    #[test]
+    fn an_appimage_is_typed_by_its_name() {
+        use std::path::Path;
+        for name in ["/x/app.AppImage", "/x/app.appimage", "/x/APP.APPIMAGE"] {
+            assert_eq!(
+                super::detect_mime(Path::new(name)).as_deref(),
+                Some(super::APPIMAGE_MIME),
+                "{name}"
+            );
+        }
+        for name in ["/x/app.AppImage.txt", "/x/appimage", "/x/.appimage"] {
+            assert!(!super::is_appimage(Path::new(name)), "{name}");
+        }
+    }
+
     use celestina_core::activation::ActivationError;
     use celestina_core::desktop_entry::{self, DesktopEntry};
     use std::cell::Cell;

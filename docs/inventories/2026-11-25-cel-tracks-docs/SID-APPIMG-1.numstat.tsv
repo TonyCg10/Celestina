@@ -1,0 +1,19 @@
+# SID-APPIMG-1 exact change inventory
+
+Base revision	9239ced495b99c0c4b2908eb87472dea4625b956
+Pathspec	docs/evidence/2026-12-27-sid-appimg-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-APPIMG-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/model/src/actions.rs
+Pathspec	siderita/model/src/apps.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+38	0	ccdbf83aa0ca834365ed391cacafdf79f322f98399fea90f4f35599f608a58a8	docs/evidence/2026-12-27-sid-appimg-1.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-APPIMG-1.numstat.tsv
+1	0	0252fe6c7ac7f6bf80281178baaf3b81ac2dfad91a402373368ed48ca4a064e3	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	e8184f41146543a846079e6c011527ebac4b418e1ae546484d90a03671bc9ca5	siderita/VALIDATION.md
+10	1	3b9f5d707f439541500c82afb3ca066eeda9abcfe6d4c2ba1afeba7e389da0e3	siderita/model/src/actions.rs
+80	4	75ddc8ac3f8f630ae10d1213b54e9775b13bbe1657c94a647b420b88f96fd463	siderita/model/src/apps.rs

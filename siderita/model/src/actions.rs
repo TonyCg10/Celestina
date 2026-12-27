@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use crate::apps::Target;
-use crate::{shell, suite};
+use crate::{apps, shell, suite};
 
 /// What a menu row does, before it knows which entries it acts on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -371,6 +371,15 @@ pub fn run(
     send: impl Fn(&str, PathBuf),
 ) {
     match launch {
+        // Finding its handler runs a process: not on the window loop.
+        Launch::File(path) if apps::is_appimage(&path) => {
+            let worker = std::thread::Builder::new()
+                .name("siderita-open-appimage".to_owned())
+                .spawn(move || report(apps::open_appimage(&path), failed));
+            if let Err(error) = worker {
+                eprintln!("siderita: cannot start the AppImage opener: {error}");
+            }
+        }
         Launch::File(path) => report(shell::open_with_default(&path), failed),
         Launch::In(app, paths) => suite::open(app, paths, failed),
         Launch::Terminal(dir) => report(shell::open_terminal_in(&dir), failed),
