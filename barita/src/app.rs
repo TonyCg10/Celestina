@@ -189,6 +189,9 @@ impl Barita {
         if self.section == Section::Blocks {
             self.rules.leave();
         }
+        if self.section == Section::Permissions {
+            self.permissions.leave();
+        }
         self.section = section;
         if self.log_sections {
             eprintln!("barita: section {}", section.slug());
@@ -624,8 +627,11 @@ impl App for Barita {
                 let env = self.env.clone();
                 self.antivirus.changed(&env, cx);
                 self.blocks.changed(&env, cx);
+                self.permissions.link_changed(&env);
             }
             Message::Found(answer) => self.permissions.found(answer),
+            Message::Handed(answer) => self.permissions.handed(answer),
+            Message::HandedTick(timer) => self.permissions.handed_timer(timer),
             Message::PanicLifted(result) => {
                 self.lifting_panic = false;
                 let feedback = match panic::said(&result) {
@@ -691,7 +697,14 @@ impl App for Barita {
             Section::Summary => self.summary.tick(cx),
             Section::Vulnerabilities => self.vulnerabilities.tick(cx),
             Section::Sensors => self.sensors.tick(cx),
-            Section::Permissions => self.permissions.tick(cx),
+            Section::Permissions => {
+                self.permissions.tick(cx);
+                if !self.services.dialog_open() {
+                    let shown = Permissions::editor_shown(cx);
+                    self.permissions.watch_handed(&self.env, shown);
+                    self.permissions.spawn_handed(&self.env);
+                }
+            }
             Section::Reviews => self.reviews.tick(cx),
             Section::Connections => self.connections.tick(cx),
             Section::Listeners => self.listeners.tick(cx),

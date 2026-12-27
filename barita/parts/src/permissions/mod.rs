@@ -9,12 +9,15 @@ mod list;
 pub mod profile;
 pub mod profile_appimage;
 pub mod profile_dialogs;
+pub mod profile_handed;
 mod profile_page;
 mod screencast;
 mod vocabulary;
 
 #[cfg(test)]
 mod profile_appimage_tests;
+#[cfg(test)]
+mod profile_handed_tests;
 #[cfg(test)]
 mod profile_review_tests;
 #[cfg(test)]
@@ -46,6 +49,7 @@ use crate::{
 pub use dialogs::Dialog;
 pub use list::tile;
 use list::Target;
+pub use profile_handed::{HandedAnswer, HandedJob};
 pub use profile_page::FindJob;
 use profile_page::Isolate;
 
@@ -447,6 +451,7 @@ impl Permissions {
             self.pane = Pane::Editor;
             self.editor_scroll = Scroller::default();
             self.iso.reset_fields();
+            self.iso.shelf.again();
             return Handled {
                 taken: true,
                 job: None,
@@ -606,8 +611,17 @@ impl Permissions {
             return Outcome::Quiet;
         }
         let undo = inflight.change.is_none();
+        let handed = self.settled_handed(inflight.change.as_ref());
         let result = match acted.result {
             Ok(result) => result,
+            // The portal is silent, or the service is stopping with the withdrawal half done.
+            Err(calisto_client::CallError::Service(error))
+                if error.code == calisto_client::ErrorCode::Unavailable && handed.is_some() =>
+            {
+                let text = copy_profiles::handed_partial(handed.as_deref().unwrap_or_default(), 0);
+                self.dialog = Some(dialogs::failed(visible(&text), None));
+                return Outcome::Quiet;
+            }
             Err(error) => {
                 self.dialog = Some(dialogs::failed(
                     calisto_client::copy::call_error(&error),
@@ -627,6 +641,9 @@ impl Permissions {
             ResultStatus::Applied | ResultStatus::Accepted => {
                 self.settled_profile(inflight.change.as_ref(), &result.effects);
                 let text = match inflight.change {
+                    Some(change) if handed.is_some() => {
+                        profile_handed::said(&change.name, &result.effects, &self.iso.shelf.sent)
+                    }
                     Some(change) => change.done,
                     None => copy::drift::UNDONE.to_owned(),
                 };
@@ -637,6 +654,14 @@ impl Permissions {
                 }
             }
             ResultStatus::Already => Outcome::Quiet,
+            ResultStatus::Failed if handed.is_some() && result.reason == Some(Reason::Bus) => {
+                let text = copy_profiles::handed_partial(
+                    handed.as_deref().unwrap_or_default(),
+                    profile_handed::gone(&result.effects),
+                );
+                self.dialog = Some(dialogs::failed(visible(&text), None));
+                Outcome::Quiet
+            }
             _ => {
                 let own = inflight
                     .change
@@ -679,6 +704,12 @@ impl Permissions {
                 cx.show_notice(notice);
             }
         }
+    }
+
+    /// Whether the last frame drew the editor's column.
+    pub fn editor_shown(cx: &TickCx<'_>) -> bool {
+        cx.rect_of(editor::editor_key()).is_some()
+            || cx.rect_of(wheel_key(editor::editor_key())).is_some()
     }
 
     /// Time passes: scrolls glide.
@@ -878,7 +909,14 @@ impl Permissions {
             Page::Profile(item) => {
                 let writable = self.can_isolate(env) && item.error.is_none();
                 let app = profile_appimage::of(env, &item.key);
-                let pieces = profile::body(item, app.as_ref(), env, writable, width, cx);
+                let pieces = profile::body(
+                    item,
+                    app.as_ref(),
+                    env,
+                    writable,
+                    (&self.iso.shelf, width),
+                    cx,
+                );
                 let total = pieces.iter().map(|(_, h)| h + spacing::SM).sum();
                 let views = pieces.into_iter().map(|(view, _)| view).collect();
                 let head =

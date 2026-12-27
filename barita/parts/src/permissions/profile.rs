@@ -24,7 +24,7 @@ use crate::{
     widgets::{tilde, tilde_under, visible},
 };
 
-use super::{list::tile, profile_appimage as image};
+use super::{list::tile, profile_appimage as image, profile_handed::Shelf};
 
 pub const PATH_FIELD: FieldId = FieldId(0x7008);
 pub const BUS_FIELD: FieldId = FieldId(0x7009);
@@ -40,7 +40,7 @@ const PORTALS: [(PortalKey, &str); 6] = [
 ];
 
 /// The room the icon at the left of a row takes.
-const LEAD: f32 = 28.0;
+pub(super) const LEAD: f32 = 28.0;
 /// The room over and under the text of a row.
 const PAD: f32 = 6.0;
 /// The share of its size a line of text takes.
@@ -980,12 +980,12 @@ fn launcher(
 
 /// The editor's column under its header: banners, then the sections. A profile whose file cannot
 /// be read says so and shows only its launcher: nothing else of it is known.
-pub fn body(
+pub(super) fn body(
     item: &ProfileItem,
     app: Option<&AppimageItem>,
     env: &Env,
     enabled: bool,
-    width: f32,
+    (shelf, width): (&Shelf, f32),
     cx: &ViewCx<'_>,
 ) -> Vec<Piece> {
     let rows = width - 2.0 * spacing::CARD_INSET;
@@ -999,6 +999,7 @@ pub fn body(
         out.extend(sockets(item, app, enabled, rows, cx));
         out.extend(devices(item, app, enabled, rows, cx));
         out.extend(files(item, app, enabled, rows, cx));
+        out.extend(shelf.section(item, enabled, rows, cx));
         out.extend(portals(item, enabled, rows, cx));
         out.extend(bus(item, enabled, rows, cx));
     }

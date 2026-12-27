@@ -1,4 +1,4 @@
-//! Calisto wire types (protocol v1 to v9): requests, messages, area items, actions and results.
+//! Calisto wire types (protocol v1 to v10): requests, messages, area items, actions and results.
 //! Own serde types; open enums keep unknown words as `Other` so a newer Calisto never breaks a page.
 
 use std::collections::BTreeMap;
@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 pub use crate::appimages::*;
+pub use crate::handed::*;
 use crate::net::{NetRulesItem, RuleDest};
 pub use crate::profiles::*;
 
@@ -288,6 +289,7 @@ open_enum!(ActionKind {
     AppimageKeyReject => "appimage_key_reject",
     AppimageCancel => "appimage_cancel",
     AppimageDismiss => "appimage_dismiss",
+    HandedWithdraw => "handed_withdraw",
 });
 
 impl ActionKind {
@@ -318,6 +320,7 @@ impl ActionKind {
             | Self::AppimageKeyReject
             | Self::AppimageCancel
             | Self::AppimageDismiss => 9,
+            Self::HandedWithdraw => 10,
             _ => 2,
         }
     }
@@ -1260,6 +1263,11 @@ pub enum Action {
     AppimageDismiss {
         name: String,
     },
+    /// v10: `ids: None` is every document the application holds; written as `null`, never left out.
+    HandedWithdraw {
+        name: String,
+        ids: Option<Vec<String>>,
+    },
 }
 
 /// PROTOCOL-V5 section 2: at most 256 bytes of `[A-Za-z0-9:_.\@-]`, ending in `.service`, `.socket`
@@ -1326,6 +1334,7 @@ impl Action {
             Action::AppimageKeyReject { .. } => ActionKind::AppimageKeyReject,
             Action::AppimageCancel { .. } => ActionKind::AppimageCancel,
             Action::AppimageDismiss { .. } => ActionKind::AppimageDismiss,
+            Action::HandedWithdraw { .. } => ActionKind::HandedWithdraw,
         }
     }
 
@@ -1519,6 +1528,12 @@ pub enum Effect {
         path: String,
         trashed_as: String,
     },
+    /// v10: one document the profile's application no longer reads.
+    Handed {
+        profile: String,
+        path: String,
+        mode: PathMode,
+    },
     /// A target a newer Calisto added.
     #[serde(other)]
     Unknown,
@@ -1638,6 +1653,11 @@ pub enum Message {
     Checked {
         results: Vec<CheckResult>,
     },
+    /// v10: the answer to `handed`.
+    Handed {
+        items: Vec<HandedItem>,
+        more: u32,
+    },
     Error(ProtocolError),
     /// A message type a newer Calisto added.
     #[serde(other)]
@@ -1704,6 +1724,10 @@ pub enum Request {
     /// v9: `name` is written as `null` for all, never left out.
     AppimageCheck {
         name: Option<String>,
+    },
+    /// v10: what the document portal lets a profile's application read; changes nothing.
+    Handed {
+        name: String,
     },
 }
 

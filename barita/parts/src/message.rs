@@ -6,6 +6,7 @@ use celestina_app::nav::Section as NavSection;
 use crate::{
     args::Open,
     copy,
+    permissions::HandedAnswer,
     source::{Acted, Found, NetDone},
 };
 
@@ -184,6 +185,10 @@ pub enum Message {
     PanicLifted(Result<calisto_client::ActionResult, calisto_client::CallError>),
     /// A worker's answer to the search for an application's folders.
     Found(Found),
+    /// A worker's answer to what a profile's application was handed.
+    Handed(HandedAnswer),
+    /// A timer of that list ran out; the number says which.
+    HandedTick(u64),
     /// A worker's answer to a net request (a block, its keep or revert, a removal or a resume).
     Net(NetDone),
     /// A second of the block window went by.

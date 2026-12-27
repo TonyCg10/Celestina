@@ -71,6 +71,53 @@ pub const FIND_NOTE: &str = "Propone; no marca nada sola.";
 pub const RO: &str = "solo lectura";
 pub const RW: &str = "lectura y escritura";
 
+pub const HANDED: &str = "Carpetas y archivos que le has entregado";
+pub const HANDED_WHEN: &str = "Lo que elegiste desde la app al abrir o guardar vale hasta que lo retires. Lo que abriste con ella suele valer hasta que cierres la sesión.";
+pub const HANDED_NONE: &str =
+    "Ninguna. Aparecen aquí cuando eliges un archivo o una carpeta desde la app.";
+pub const HANDED_SILENT: &str = "No se puede leer ahora: el portal de documentos no responde.";
+pub const HANDED_UNREAD: &str = "No se puede leer ahora. Barita lo vuelve a intentar.";
+pub const HANDED_LOADING: &str = "Leyendo lo que le has entregado…";
+pub const HANDED_FILE: &str = "archivo";
+pub const HANDED_FOLDER: &str = "carpeta";
+pub const HANDED_GONE: &str = "ya no existe";
+pub const WITHDRAW: &str = "Retirar";
+pub const WITHDRAW_ALL: &str = "Retirar todas";
+pub const HANDED_STILL_OPEN: &str = ". Lo que tenga abierto sigue hasta cerrarlo.";
+
+pub fn withdraw_item(path: &str) -> String {
+    format!("{WITHDRAW} {path}")
+}
+
+pub fn handed_more(more: u32) -> String {
+    format!("Y {more} más que no caben en la lista.")
+}
+
+pub fn handed_withdrawn_one(name: &str, path: &str) -> String {
+    format!("{name}: ya no ve {path}")
+}
+
+pub fn handed_withdrawn(name: &str, count: usize) -> String {
+    format!("{name}: retiradas las {count} carpetas y archivos")
+}
+
+/// The same, with room after it for [`HANDED_STILL_OPEN`] in the narrowest window.
+pub fn handed_withdrawn_open(name: &str, count: usize) -> String {
+    format!("{name}: retirados {count} accesos")
+}
+
+/// Part of it was not withdrawn. With nothing confirmed, nothing is said to remain either.
+pub fn handed_partial(name: &str, gone: usize) -> String {
+    let done = match gone {
+        0 => {
+            return format!("{name}: no se pudo confirmar la retirada. Mira en la lista qué sigue.")
+        }
+        1 => "se retiró 1".to_owned(),
+        n => format!("se retiraron {n}"),
+    };
+    format!("{name}: {done} y el resto sigue. Puedes volver a intentarlo.")
+}
+
 pub const SETTINGS_PORTAL: &str = "Ajustes del escritorio";
 pub const SETTINGS_MONO: &str = "Settings · solo lectura";
 pub const SETTINGS_TEXT: &str =

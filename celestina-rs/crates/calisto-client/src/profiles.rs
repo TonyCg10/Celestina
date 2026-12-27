@@ -157,7 +157,8 @@ impl Action {
             | Action::ProfilePath { name, .. }
             | Action::ProfilePortal { name, .. }
             | Action::ProfileBus { name, .. }
-            | Action::ProfileRemove { name } => Some(name),
+            | Action::ProfileRemove { name }
+            | Action::HandedWithdraw { name, .. } => Some(name),
             _ => None,
         }
     }

@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use crate::proto::*;
 use crate::{backoff, CalistoConfig, CallError, Client, Link, NEEDS_NEWER};
 
+mod handed;
 mod isolation;
 mod net;
 
@@ -128,6 +129,12 @@ const FIXTURES: &[(&str, &str)] = &[
     ("v9/hello", include_str!("../fixtures/v9/hello.jsonl")),
     ("v9/overview", include_str!("../fixtures/v9/overview.jsonl")),
     ("v9/result", include_str!("../fixtures/v9/result.jsonl")),
+    ("v10/act", include_str!("../fixtures/v10/act.jsonl")),
+    ("v10/errors", include_str!("../fixtures/v10/errors.jsonl")),
+    ("v10/handed", include_str!("../fixtures/v10/handed.jsonl")),
+    ("v10/hello", include_str!("../fixtures/v10/hello.jsonl")),
+    ("v10/journal", include_str!("../fixtures/v10/journal.jsonl")),
+    ("v10/result", include_str!("../fixtures/v10/result.jsonl")),
 ];
 
 /// `connections: null` and an absent `connections` mean the same to the client, which writes
@@ -151,7 +158,7 @@ fn without_null_connections(mut value: Value) -> Value {
     value
 }
 
-const LINES: usize = 49 + 36 + 18 + 14 + 36 + 44 + 107;
+const LINES: usize = 49 + 36 + 18 + 14 + 36 + 44 + 107 + 25;
 
 #[test]
 fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
@@ -193,7 +200,7 @@ fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
             }
         }
     }
-    assert_eq!(lines, LINES, "the v1 to v9 fixtures hold {LINES} lines");
+    assert_eq!(lines, LINES, "the v1 to v10 fixtures hold {LINES} lines");
 }
 
 #[test]

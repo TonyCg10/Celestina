@@ -1,6 +1,6 @@
 # calisto-client
 
-Client for Calisto's local socket protocol (v1 to v9) for Barita and the shell. Own serde types,
+Client for Calisto's local socket protocol (v1 to v10) for Barita and the shell. Own serde types,
 no dependency on Calisto's crates.
 
 - Protocol: `PROTOCOL.md`, `PROTOCOL-V2.md`, `PROTOCOL-V3.md`, `PROTOCOL-V4.md`, `PROTOCOL-V5.md`,
@@ -21,18 +21,22 @@ no dependency on Calisto's crates.
   `appimage_*` actions, status `accepted` with `job`, the `appimage` and `trash` effects and `overview.appimages`.
   `appimage_inspect` and `appimage_check` and their answers are typed but the client has no call for them: Malaquita
   installs and checks updates, not Barita.
-- Fixtures: `proto/fixtures/v8` and `v9` from commit `923a05b` (Calisto 0.10.2); `proto/fixtures/{v1,v2}` copied from Calisto commit `6c7cf48` (Calisto 0.3; equal to those of `e127a0f`),
+- Version 10 is what an isolated application was handed through the document portal: request `handed`, the action
+  `handed_withdraw` (never undoable) and the `handed` effect. `Source::handed(name)` asks for the list; nothing
+  announces a change, so a page asks again. The fake holds the approved preview's three documents for `obsidian`
+  (`preview/handed.jsonl`; `set_handed`, `set_portal_silent`).
+- Fixtures: `proto/fixtures/v10` from commit `f80c689` (Calisto 0.11.0), `v8` and `v9` from commit `923a05b` (Calisto 0.10.2); `proto/fixtures/{v1,v2}` copied from Calisto commit `6c7cf48` (Calisto 0.3; equal to those of `e127a0f`),
   `proto/fixtures/v3` from commit `d22567f`, `proto/fixtures/v4` from commit `b9a8c7a`, `proto/fixtures/v5` from
   commit `b054961` (branch `f6-unit-actions`, to compare before landing) and `proto/fixtures/v7` from commit `7fa76f6`
   (Calisto 0.8.0, `main`) and `proto/fixtures/v6` from commit `0fdbbed` (`main`), into `fixtures/`, byte for byte. A newer Calisto means copying them again and fixing what
   the tests then show.
 - Unknown fields are ignored; unknown enum words are kept as `Other(String)`.
 - `Client::spawn` runs one subscription thread per eight areas with reconnection (250 ms doubling, 10 s cap).
-  Versions are tried 9, then 8 down to 1 (the highest both sides list). Areas newer than the negotiated
+  Versions are tried 10, then 9 down to 1 (the highest both sides list). Areas newer than the negotiated
   version read as `Unavailable` with `reason = NEEDS_NEWER`. `act` and `undo` use one connection per call at
   the negotiated version; a service that only speaks 1 makes the link `ReadOnly`, and an action newer than the
   negotiated version (v3 to a v2 service, v4 to a v3 one, v5 to a v4 one, a `scan`, `scan_stop` or antivirus action
-  below 7, a profile call below 8, an AppImage action below 9) is never sent; a unit action with a name Calisto would refuse, or an antivirus id, hash, signature or path
+  below 7, a profile call below 8, an AppImage action below 9, a `handed` call or withdrawal below 10) is never sent; a unit action with a name Calisto would refuse, or an antivirus id, hash, signature or path
   out of bounds, a profile or AppImage name, path, bus name or digest out of bounds, is `Invalid` before sending. A call is never resent at the same version.
 - `Source::net(&NetRequest)` is one blocking net request, for a worker and never the UI thread; below 6 it is never
   sent, and out-of-bound ids, names and addresses are `Invalid`. The session takes a keep or revert only from the

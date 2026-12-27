@@ -1,0 +1,69 @@
+# BAR-8 exact change inventory
+
+Base revision	09be857230fdf85d5515bceb5d54df5fe32db2e4
+Pathspec	barita/VALIDATION.md
+Pathspec	barita/parts/src/copy_profiles.rs
+Pathspec	barita/parts/src/message.rs
+Pathspec	barita/parts/src/permissions/mod.rs
+Pathspec	barita/parts/src/permissions/profile.rs
+Pathspec	barita/parts/src/permissions/profile_handed.rs
+Pathspec	barita/parts/src/permissions/profile_handed_tests.rs
+Pathspec	barita/parts/src/permissions/profile_page.rs
+Pathspec	barita/src/app.rs
+Pathspec	celestina-rs/crates/calisto-client/README.md
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v10/act.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v10/errors.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v10/handed.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v10/hello.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v10/journal.jsonl
+Pathspec	celestina-rs/crates/calisto-client/fixtures/v10/result.jsonl
+Pathspec	celestina-rs/crates/calisto-client/preview/handed.jsonl
+Pathspec	celestina-rs/crates/calisto-client/src/client.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake/handed.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake/tests.rs
+Pathspec	celestina-rs/crates/calisto-client/src/handed.rs
+Pathspec	celestina-rs/crates/calisto-client/src/lib.rs
+Pathspec	celestina-rs/crates/calisto-client/src/profiles.rs
+Pathspec	celestina-rs/crates/calisto-client/src/proto.rs
+Pathspec	celestina-rs/crates/calisto-client/src/tests.rs
+Pathspec	celestina-rs/crates/calisto-client/src/tests/handed.rs
+Pathspec	celestina-rs/crates/calisto-client/src/tests/net.rs
+Pathspec	docs/evidence/2026-12-26-bar-8.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BAR-8.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+10	0	59a96ba28cd9bb9e92a1e27e1927169ebe72f329d61c556faa0138fd0ba5b9c8	barita/VALIDATION.md
+47	0	224acabb3eb5b781fdafd46b820ee3feef8727d76c6de98a6b86a3f0963fe43b	barita/parts/src/copy_profiles.rs
+5	0	a7fe22ba71a554683b41647fa60c0397ac0297e3c0db17cd53e0e346855bfbde	barita/parts/src/message.rs
+39	1	ec159e2072ca100bd72a60004d7b0d9cfdec097ad693c917d32a8e215e4c83bb	barita/parts/src/permissions/mod.rs
+5	4	e3500b14a9c860d7e1f89ca83eec1a7572ec77d90b333f3d53c78e3842e23376	barita/parts/src/permissions/profile.rs
+415	0	10bb8b386ff2b4227dc03384727b37e519aefbf23fdc89640242d140afb8f8bc	barita/parts/src/permissions/profile_handed.rs
+549	0	a826b17b6b283dada1f0c5d8972807c2e6e1c0a784ea56704334a8f2274e2886	barita/parts/src/permissions/profile_handed_tests.rs
+99	1	82b1b203eec89d9b7fd5d893cc07b73894bb651248c60829485e104faedde900	barita/parts/src/permissions/profile_page.rs
+14	1	2fd34247af515c609b655b334a47e8fbc0bd7aea149a6f7642983bf1eea33c3b	barita/src/app.rs
+8	4	8b82fa2be39e21bd38bb34af1780201f61d8eb4c9aadef449d92d2d0e4f99f89	celestina-rs/crates/calisto-client/README.md
+3	0	3beb6910f7ce1acc550309a3fd0f1fa49fe6a5c3b3f9de8b618e24cee6b551b6	celestina-rs/crates/calisto-client/fixtures/v10/act.jsonl
+6	0	7d56cd08e2e2551d5311a69b1fc0520a914876de99563e002483d86b9fbd8301	celestina-rs/crates/calisto-client/fixtures/v10/errors.jsonl
+5	0	7b03f57cf9f0c2c29dfe70f9425a2bbf2ce117aef2f1ea3763dd1112134ee6d9	celestina-rs/crates/calisto-client/fixtures/v10/handed.jsonl
+3	0	3ec75f14927e20581afab00a2926a00bcf683af4c06f79304325370609752d3d	celestina-rs/crates/calisto-client/fixtures/v10/hello.jsonl
+2	0	cefc557f0e5f837dabd46b4d66f14d279857252049058209bbca77682e0e092d	celestina-rs/crates/calisto-client/fixtures/v10/journal.jsonl
+6	0	8ba3c075e754bd612475f86aa5830dd6560eece05cf2a86a80934efec9eddc57	celestina-rs/crates/calisto-client/fixtures/v10/result.jsonl
+1	0	2cbe7a57d909c17cd5c6f0d7a4f354445212794b7dce82cfccdf583d80b4c460	celestina-rs/crates/calisto-client/preview/handed.jsonl
+56	4	d3d115eefd6be592db23d004bcb25a6b4a2058a502c92a72ee3b89158bca3d48	celestina-rs/crates/calisto-client/src/client.rs
+33	1	24b5221ac640a95f95aecc2f6e0d9c527822419f19e7e5c8c79465be97f08f59	celestina-rs/crates/calisto-client/src/fake.rs
+105	0	a0fd3d709bb1390c83bb9bc52cb12e4eae100b3b8d6883b6256f4f6fb0ba1103	celestina-rs/crates/calisto-client/src/fake/handed.rs
+1	1	9e6846462c4d72f6de748a41d0af02803e280b9850ccb6a61f682444e365a1a2	celestina-rs/crates/calisto-client/src/fake/tests.rs
+43	0	c74fe57b1df57c4bcfda44c631827171f9d23e94eacbcc49e89be18f6ff60d25	celestina-rs/crates/calisto-client/src/handed.rs
+2	1	bce7ae14f7e22c75096a8bf7dc62b89525499b07f828d8921d1f62868bce084d	celestina-rs/crates/calisto-client/src/lib.rs
+2	1	499ce4e7b40e4c63ba9fd94c134205fdb0b674f823323a261f26121a76162068	celestina-rs/crates/calisto-client/src/profiles.rs
+25	1	cb596dc4d50d069821740438d0a6573b291c6d08b29912a0d2f915cd902f360f	celestina-rs/crates/calisto-client/src/proto.rs
+9	2	7f8d0e3a2e453fc72a02eb760f3915675796f0abc86c714762b63e093f5c6b01	celestina-rs/crates/calisto-client/src/tests.rs
+110	0	b81198c97e55ad84977ae17609467eb0e7ea5aaa721c42c2134d7566560f1b0d	celestina-rs/crates/calisto-client/src/tests/handed.rs
+5	5	c97669cfb3301e96e3edc65d18fee13463d9fb2921ae93eb1ef89d57333c5d95	celestina-rs/crates/calisto-client/src/tests/net.rs
+57	0	93b8ba49a47620b4422988eb453a0b8c241a754220483e8efd2907038e9d380e	docs/evidence/2026-12-26-bar-8.md
+69	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BAR-8.numstat.tsv
+1	0	df9edb437d95c1944fc40e19d32d56c2100e3928360f427190cee730cf43be02	docs/plans/active/2026-11-25-cel-tracks-docs.md

@@ -1,6 +1,6 @@
 //! The live client: subscription threads with reconnection, per-area stores, a focused
 //! `destinations` thread, and blocking `act`/`undo` calls (one connection per request, protocol
-//! 9 first, then down to 1, which is read-only). Net requests are in `net`.
+//! 10 first, then down to 1, which is read-only). Net requests are in `net`.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::handed::{valid_handed_id, Handed, MAX_HANDED_IDS};
 use crate::net::{Held, NetRequest, NetResult, NET_IDLE, NET_VERSION, PENDING_KEY};
 use crate::proto::{
     valid_bus_name, valid_entry_name, valid_profile_name, valid_quarantine_id, valid_scan_path,
@@ -24,7 +25,7 @@ use crate::proto::{
 pub const NEEDS_NEWER: &str = "needs Calisto 0.4";
 
 /// The newest protocol version this client speaks.
-const MAX_VERSION: u32 = 9;
+const MAX_VERSION: u32 = 10;
 const MAX_DESTINATION_KEYS: usize = 64;
 const MAX_APP_KEY: usize = 1024;
 const MAX_REASON: usize = 256;
@@ -142,6 +143,14 @@ pub trait Source: Send + Sync {
     fn profile_find(&self, _name: &str) -> Result<Vec<FoundFolder>, CallError> {
         Err(CallError::Invalid("this source has no profiles"))
     }
+    /// What the document portal lets the application of profile `name` read (protocol 10);
+    /// changes nothing.
+    ///
+    /// # Errors
+    /// [`CallError`] when the service gave no list.
+    fn handed(&self, _name: &str) -> Result<Handed, CallError> {
+        Err(CallError::Invalid("this source has no profiles"))
+    }
     /// The isolated profiles, sorted by name; empty while the area is not ready.
     fn profiles(&self) -> Vec<ProfileItem> {
         ready_items(self.area(Area::Profiles), |item| match item {
@@ -229,6 +238,7 @@ pub(crate) fn check_actions(actions: &[Action]) -> Result<(), CallError> {
         check_antivirus(action)?;
         check_profile(action)?;
         check_appimage(action)?;
+        check_handed(action, actions.len())?;
     }
     Ok(())
 }
@@ -328,6 +338,25 @@ fn check_appimage(action: &Action) -> Result<(), CallError> {
     }
 }
 
+/// The bounds of PROTOCOL-V10, checked before anything is sent.
+fn check_handed(action: &Action, batch: usize) -> Result<(), CallError> {
+    let Action::HandedWithdraw { ids, .. } = action else {
+        return Ok(());
+    };
+    if batch != 1 {
+        return Err(CallError::Invalid("handed_withdraw goes alone"));
+    }
+    match ids {
+        Some(ids) if ids.is_empty() || ids.len() > MAX_HANDED_IDS => {
+            Err(CallError::Invalid("handed_withdraw takes one to 256 ids"))
+        }
+        Some(ids) if !ids.iter().all(|id| valid_handed_id(id)) => {
+            Err(CallError::Invalid("not a document id"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The bounds `scan` puts on its path, shared with the fake.
 pub(crate) fn check_scan(what: &ScanWhat) -> Result<(), CallError> {
     match what {
@@ -356,6 +385,7 @@ fn needs_version(request: &Request) -> u32 {
         | Request::NetResume => NET_VERSION,
         Request::ProfileFind { .. } => 8,
         Request::AppimageInspect { .. } | Request::AppimageCheck { .. } => 9,
+        Request::Handed { .. } => 10,
         Request::Act { actions, .. } => actions
             .iter()
             .map(|action| action.kind().min_version())
@@ -738,6 +768,25 @@ impl Client {
         }
     }
 
+    /// One blocking `handed` call on its own connection (protocol 10).
+    ///
+    /// # Errors
+    /// [`CallError`] when no list came back.
+    pub fn handed(&self, name: &str) -> Result<Handed, CallError> {
+        if !valid_profile_name(name) {
+            return Err(BAD_NAME);
+        }
+        let request = Request::Handed {
+            name: name.to_owned(),
+        };
+        match self.call(&request)?.0 {
+            Message::Handed { items, more } => Ok(Handed { items, more }),
+            // The only refusal: there is no profile of that name.
+            Message::Result(_) => Err(CallError::Invalid("no profile of that name")),
+            _ => Err(CallError::Unexpected),
+        }
+    }
+
     fn result(&self, request: &Request) -> Result<ActionResult, CallError> {
         match self.call(request)?.0 {
             Message::Result(result) => Ok(result),
@@ -745,7 +794,7 @@ impl Client {
         }
     }
 
-    /// Tries the version the subscriptions negotiated (9 before the first hello), then lower ones
+    /// Tries the version the subscriptions negotiated (10 before the first hello), then lower ones
     /// the service lists. A rejected version means the service did nothing, so going lower is
     /// not a resend; an action is never sent twice at the same version.
     /// Returns the answer with the connection and version that carried it.
@@ -859,6 +908,9 @@ impl Source for Client {
     }
     fn profile_find(&self, name: &str) -> Result<Vec<FoundFolder>, CallError> {
         Client::profile_find(self, name)
+    }
+    fn handed(&self, name: &str) -> Result<Handed, CallError> {
+        Client::handed(self, name)
     }
     fn focus_destinations(&self, app: Option<&str>) {
         Client::focus_destinations(self, app);
@@ -1067,7 +1119,7 @@ impl Worker {
         }
     }
 
-    /// The newest version both sides speak: 9, then what the service lists below it.
+    /// The newest version both sides speak: 10, then what the service lists below it.
     fn negotiate(&self) -> Result<(u32, Hello), Fail> {
         let mut version = MAX_VERSION;
         loop {

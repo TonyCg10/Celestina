@@ -5,7 +5,7 @@ use calisto_client::{
     Action, ActionKind, ActionResult, AppimageItem, CandidateItem, Effect, Link, PathMode,
     PortalKey, ProfileBusPolicy, ProfileItem, ProfileKey, Reason, ResultStatus, ReviewKind,
 };
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc, thread};
 
 use calisto_client::{CallError, FoundFolder, Source};
 use celestina_app::{AppCx, Fields, Notice, NoticeKind, TickCx, UiEvent, View, ViewCx};
@@ -21,6 +21,7 @@ use crate::{
 use super::{
     dialogs, list, profile, profile_appimage as image,
     profile_dialogs::{self as modals, Found, Modal, Planned},
+    profile_handed::{HandedAnswer, HandedJob, Shelf},
     refusal, Change, Handled, Kind, Pane, Permissions, Target,
 };
 
@@ -65,6 +66,8 @@ pub struct Isolate {
     pub(super) scroll: Scroller,
     /// The call for folders that waits for its worker.
     find: Option<FindJob>,
+    /// What the profile shown was handed.
+    pub(super) shelf: Shelf,
     /// Malaquita could not be started: said at the next frame.
     unopened: bool,
 }
@@ -190,6 +193,92 @@ impl Permissions {
         }
     }
 
+    /// Asks for what the profile shown was handed, while its editor is on screen: when it is
+    /// opened and then when its timer says so. `editor_shown` is whether the last frame drew it,
+    /// which a narrow window showing the list does not.
+    pub fn watch_handed(&mut self, env: &Env, editor_shown: bool) {
+        let Some(Target::Profile(name)) = &self.selected else {
+            return;
+        };
+        let hidden = self.pane == Pane::List && !editor_shown;
+        if hidden || self.dialog.is_some() || self.iso.modal.is_some() || self.inflight.is_some() {
+            return;
+        }
+        if !self.iso.shelf.wants(name)
+            || !matches!(env.source.link(), Link::ReadOnly | Link::Ready)
+            || !env
+                .source
+                .profiles()
+                .iter()
+                .any(|item| item.key == *name && item.error.is_none())
+        {
+            return;
+        }
+        self.iso.shelf.ask(&env.source, name);
+    }
+
+    /// Calisto changed. One that went away may come back newer, even between two frames.
+    pub fn link_changed(&mut self, env: &Env) {
+        if !matches!(env.source.link(), Link::ReadOnly | Link::Ready) {
+            self.iso.shelf.again();
+        }
+    }
+
+    /// The question [`Permissions::watch_handed`] left for a worker.
+    pub fn take_handed(&mut self) -> Option<HandedJob> {
+        self.iso.shelf.take_job()
+    }
+
+    /// The timer the list waits on: its number and how long it sleeps.
+    pub fn take_handed_timer(&mut self) -> Option<(u64, std::time::Duration)> {
+        self.iso.shelf.take_timer()
+    }
+
+    /// Starts the question and the timer that wait; the question first, since one that finds no worker
+    /// sets a timer.
+    pub fn spawn_handed(&mut self, env: &Env) {
+        if let Some(job) = self.take_handed() {
+            let started = env.workers.spawn(move || job.run(), Message::Handed);
+            if !matches!(started, Ok(true)) {
+                self.iso.shelf.unstarted();
+            }
+        }
+        if let Some((timer, after)) = self.take_handed_timer() {
+            // Without its timer the list is read again when the editor is opened again.
+            let _ = env.workers.spawn(
+                move || {
+                    thread::sleep(after);
+                    timer
+                },
+                Message::HandedTick,
+            );
+        }
+    }
+
+    /// The list a worker brought back.
+    pub fn handed(&mut self, answer: HandedAnswer) {
+        self.iso.shelf.answer(answer);
+    }
+
+    /// A timer of the list ran out.
+    pub fn handed_timer(&mut self, timer: u64) {
+        self.iso.shelf.timer(timer);
+    }
+
+    /// The page was left: the list is read again on the way back.
+    pub fn leave(&mut self) {
+        self.iso.shelf.again();
+    }
+
+    /// The name of the profile whose documents `change` withdraws; the list is stale from here.
+    pub(super) fn settled_handed(&mut self, change: Option<&Change>) -> Option<String> {
+        let change = change?;
+        matches!(change.actions.first(), Some(Action::HandedWithdraw { .. })).then(|| {
+            self.iso.shelf.again();
+            change.name.clone()
+        })
+    }
+
     /// The folders a worker brought back, for the dialog that still waits for them.
     pub fn found(&mut self, answer: FoundAnswer) {
         if let Some(Modal::Find {
@@ -281,6 +370,7 @@ impl Permissions {
         self.pane = Pane::Editor;
         self.editor_scroll = Default::default();
         self.iso.reset_fields();
+        self.iso.shelf.again();
     }
 
     pub(super) fn iso_view(&self, env: &Env, cx: &ViewCx<'_>) -> Option<View> {
@@ -585,6 +675,14 @@ impl Permissions {
         }
         if self.open_dialog(key, env, item) {
             return taken(true);
+        }
+        if item.error.is_none() {
+            if let Some(change) = self.iso.shelf.change(key, item) {
+                return Handled {
+                    taken: true,
+                    job: Some(self.start(env, change, false)),
+                };
+            }
         }
         let Some(change) = self.profile_change(key, activated, item) else {
             return taken(false);

@@ -277,12 +277,12 @@ fn hello_versions(server: &Server) -> Vec<u32> {
 }
 
 #[test]
-fn negotiation_starts_at_9_and_jumps_to_the_services_newest() {
+fn negotiation_starts_at_10_and_jumps_to_the_services_newest() {
     for (top, expected) in [
-        (9, vec![9]),
-        (8, vec![9, 8]),
-        (7, vec![9, 7]),
-        (5, vec![9, 5]),
+        (10, vec![10]),
+        (9, vec![10, 9]),
+        (7, vec![10, 7]),
+        (5, vec![10, 5]),
     ] {
         let dir = Dir::new("net-nego");
         let server = capped(&dir, top);

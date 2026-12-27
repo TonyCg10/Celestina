@@ -295,3 +295,13 @@ Rows are run after the author lands `BAR-1`.
 - **Pass condition:** the board matches variant A of the preview of 2026-12-26; the pasted text is `calisto panic --off`; the pages come back by themselves
 - **Result:** run by the author on 2026-12-26 with Calisto 0.10.4
 - **Evidence:** [BAR-7](../docs/evidence/2026-12-26-bar-7.md), "Validation": the author saw the board, copied the command and ran it, and the pages came back; afterwards neither the switch nor the profiles' flag was left and `calistod` was running
+
+## VAL-BAR-28 — What an isolated application was handed
+
+- **Status:** pending
+- **Related implementation:** `BAR-8`
+- **Requires:** the landed `barita` deployed, Calisto 0.11.0 installed and `calisto-session` restarted, an isolated application that opens files
+- **Procedure:** in the application, choose a folder and a file; open its editor in Barita; withdraw the file with the application running; close and open the application and look for the file; press `"Retirar todas"`; look at the section in the smallest window
+- **Pass condition:** the section matches variant A of the preview of 2026-12-26 and names both; the file leaves the list and the application cannot open it again; its notice fits whole; another application that was handed the same file keeps it; `calisto perfil ver` agrees
+- **Result:** pending
+- **Evidence:** pending

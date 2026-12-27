@@ -1,7 +1,7 @@
 //! An in-memory Calisto for previews and tests: fixtures or the approved preview data, with
 //! `act`/`undo` applied to the Flatpak, portal, drift, connection, unit and AUR review items and a
 //! journal that can be undone. Antivirus: `scan`, restore, move, exemptions and watched folders.
-//! Network blocks are in `net`; isolated profiles, panic and `AppImage`s in `profiles`.
+//! Network blocks are in `net`; isolated profiles, panic and `AppImage`s in `profiles`; handed documents in `handed`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::client::{check_actions, check_scan, AreaStore, AreaView, CallError, Link, Source};
+use crate::handed::{Handed, HandedItem};
 use crate::net::{check_net, NetRequest, NetResult};
 use crate::preview;
 use crate::proto::{
@@ -21,6 +22,7 @@ use crate::proto::{
     ReviewState, ScanWhat, SetBy, Warning,
 };
 
+mod handed;
 mod net;
 mod profiles;
 mod scans;
@@ -93,6 +95,9 @@ struct FakeState {
     panic: bool,
     /// What `profile_find` answers, by name.
     folders: BTreeMap<String, Vec<FoundFolder>>,
+    /// What each profile's application was handed.
+    handed: BTreeMap<String, Vec<HandedItem>>,
+    portal_silent: bool,
 }
 
 /// A [`Source`] with no socket. Areas not given data read as `unavailable`.
@@ -195,6 +200,16 @@ impl FakeSource {
         self.lock().outcome = outcome;
     }
 
+    /// What the application of profile `name` has been handed, instead of the preview's.
+    pub fn set_handed(&self, name: &str, items: Vec<HandedItem>) {
+        self.lock().handed.insert(name.to_owned(), items);
+    }
+
+    /// The document portal stops answering (`true`), or answers again.
+    pub fn set_portal_silent(&self, silent: bool) {
+        self.lock().portal_silent = silent;
+    }
+
     /// Files arrive and are looked at (`true`), or that job ends and the waiting scan starts.
     pub fn set_arriving(&self, arriving: bool) {
         self.lock().arrivals(arriving);
@@ -248,6 +263,8 @@ impl FakeSource {
                 net_detail: None,
                 panic: false,
                 folders: BTreeMap::new(),
+                handed: handed::load_documents(include_str!("../preview/handed.jsonl")),
+                portal_silent: false,
             }),
         };
         source.lock().recount_isolation();
@@ -333,6 +350,7 @@ impl Source for FakeSource {
                 ActionKind::AppimageKeyAccept,
                 ActionKind::AppimageKeyReject,
                 ActionKind::AppimageDismiss,
+                ActionKind::HandedWithdraw,
             ];
             if state.unit_actions {
                 kinds.extend([
@@ -387,6 +405,12 @@ impl Source for FakeSource {
         if state.link != Link::Ready {
             return Ok(refusal(Reason::Disabled, dry_run));
         }
+        if actions
+            .iter()
+            .any(|a| matches!(a, Action::HandedWithdraw { .. }))
+        {
+            return state.withdraw(actions, dry_run);
+        }
         if actions.iter().any(|a| a.kind().min_version() >= 8) {
             return Ok(state.act_isolation(actions, dry_run));
         }
@@ -430,6 +454,14 @@ impl Source for FakeSource {
             warnings,
             effects,
         ))
+    }
+
+    fn handed(&self, name: &str) -> Result<Handed, CallError> {
+        let state = self.lock();
+        if !matches!(state.link, Link::ReadOnly | Link::Ready) {
+            return Err(CallError::Unreachable(state.link));
+        }
+        state.handed(name)
     }
 
     fn profile_find(&self, name: &str) -> Result<Vec<FoundFolder>, CallError> {
