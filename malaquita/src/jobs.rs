@@ -1,6 +1,8 @@
 //! What the panel runs: a job is an ordered list of steps (the helper, paru under an AUR
 //! session, Flatpak, the user's own deletions), built from what the person asked for.
 
+use std::path::PathBuf;
+
 use calisto_client::Action as CalistoAction;
 use malaquita_core::{
     cleanup::{CleanRow, RowId},
@@ -32,6 +34,18 @@ pub enum Step {
     CleanUser(Vec<CleanRow>),
     /// One `AppImage` job of Calisto.
     Appimage(CalistoAction),
+    /// Takes back the files handed to the `AppImage` profile; a failure does not stop the job.
+    Withdraw(String),
+    /// A withdrawal that failed, again; not for an `AppImage` installed anew.
+    Rewithdraw(String),
+    /// Moves marked folders to the Trash, each checked again. `gone` names the `AppImage`
+    /// that was removed, which Calisto's area may still list.
+    Trash {
+        paths: Vec<PathBuf>,
+        gone: Option<String>,
+        /// The packages the job removed before.
+        leaving: Vec<String>,
+    },
 }
 
 impl Step {
@@ -48,6 +62,8 @@ impl Step {
             Step::Flatpak { .. } | Step::FlatpakRemove(_) => copy::job::FLATPAK,
             Step::CleanUser(_) => copy::job::USER_FILES,
             Step::Appimage(_) => copy::appimage::LABEL,
+            Step::Withdraw(_) | Step::Rewithdraw(_) => copy::leftovers::STEP_WITHDRAW,
+            Step::Trash { .. } => copy::leftovers::STEP_TRASH,
         }
     }
 }
@@ -204,6 +220,28 @@ impl Job {
     /// One `AppImage` action of Calisto, shown as `title`.
     pub fn appimage(title: String, action: CalistoAction) -> Job {
         plain(title, copy::appimage::LABEL, vec![Step::Appimage(action)])
+    }
+
+    /// Folders of applications already removed, to the Trash.
+    pub fn trash(paths: Vec<PathBuf>) -> Job {
+        plain(
+            copy::leftovers::job_trash(),
+            "",
+            vec![Step::Trash {
+                paths,
+                gone: None,
+                leaving: Vec::new(),
+            }],
+        )
+    }
+
+    /// The permissions of a removed `AppImage` again, after they could not be withdrawn.
+    pub fn withdraw(name: &str, profile: &str) -> Job {
+        plain(
+            copy::leftovers::job_withdraw(),
+            name,
+            vec![Step::Rewithdraw(profile.to_owned())],
+        )
     }
 
     /// The system upgrade: the one operation that refreshes the databases.

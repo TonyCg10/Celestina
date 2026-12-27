@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use crate::proto::*;
 use crate::{backoff, CalistoConfig, CallError, Client, Link, NEEDS_NEWER};
 
+mod footprint;
 mod handed;
 pub(crate) mod isolation;
 mod net;

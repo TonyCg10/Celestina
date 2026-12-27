@@ -1,18 +1,29 @@
 //! The worker side of an operation: the shared control the window uses to answer and cancel,
 //! and the loop that runs a job's steps and reports through messages.
 
+use celestina_core::CancellationToken;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{channel, Receiver, RecvTimeoutError, Sender},
     Arc, Mutex, MutexGuard,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use malaquita_core::run::RunEvent;
+use malaquita_core::{
+    leftovers::{
+        box_home, recheck,
+        trash::{move_all, Report},
+        Identity,
+    },
+    run::RunEvent,
+};
 use malaquita_proto::{Answer, Event, Outcome};
 
 use crate::{
     jobs::{Job, Step},
+    leftovers::{gather, keep_withdrawal, profile_installed, withdraw},
     source::Source,
 };
 
@@ -32,6 +43,12 @@ pub enum RunMsg {
     Step(usize),
     /// Step `n` failed and the job went on without it.
     Failed(usize),
+    /// What a step that moves folders to the Trash did.
+    Trashed(Report),
+    /// The handed files of an `AppImage` were taken back.
+    Withdrawn,
+    /// The handed files of an `AppImage` could not be taken back.
+    WithdrawFailed,
     Event(RunEvent),
 }
 
@@ -47,6 +64,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// dropping it closes the helper's stdin, which cancels the operation before its commit.
 pub struct Control {
     cancelled: AtomicBool,
+    /// The same cancel for a copy to the Trash.
+    token: CancellationToken,
     flags: Mutex<Vec<Arc<AtomicBool>>>,
     answers: Mutex<Option<Sender<Answer>>>,
     decide: Sender<Decision>,
@@ -66,6 +85,7 @@ impl Default for Control {
         let (decide, decisions) = channel();
         Control {
             cancelled: AtomicBool::new(false),
+            token: CancellationToken::new(),
             flags: Mutex::new(Vec::new()),
             answers: Mutex::new(None),
             decide,
@@ -82,11 +102,16 @@ impl Control {
     /// Cancels: kills the running children and closes the helper's stdin.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
+        self.token.cancel();
         for flag in lock(&self.flags).iter() {
             flag.store(true, Ordering::Relaxed);
         }
         lock(&self.answers).take();
         // A worker waiting on a review stop wakes on its own poll.
+    }
+
+    pub fn token(&self) -> &CancellationToken {
+        &self.token
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -149,6 +174,63 @@ impl Control {
     }
 }
 
+/// How old the machine's reading may be when a folder is checked against it.
+const STALE: Duration = Duration::from_secs(3);
+
+/// What the job removed before moving folders.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Removed<'a> {
+    /// The `AppImage`, which Calisto may still list.
+    pub appimage: Option<&'a str>,
+    pub packages: &'a [String],
+}
+
+/// Moves `paths` to the Trash, each checked against the machine as it is now: it is read again
+/// once the reading is `stale`.
+pub(crate) fn trash(
+    source: &dyn Source,
+    calisto: &dyn calisto_client::Source,
+    control: &Control,
+    paths: &[PathBuf],
+    removed: &Removed<'_>,
+    stale: Duration,
+) -> Report {
+    let gone = removed.appimage;
+    let read = || {
+        let mut now = gather(source, calisto);
+        now.world.leaving = removed.packages.iter().cloned().collect();
+        if let Some(gone) = gone {
+            now.world.apps.retain(
+                |app| !matches!(&app.identity, Identity::AppImage { name } if name == gone),
+            );
+            if let Some(boxes) = &mut now.world.boxes {
+                boxes.remove(gone);
+            }
+        }
+        (now, Instant::now())
+    };
+    let (mut now, mut read_at) = read();
+    let disk = source.disk();
+    move_all(
+        paths,
+        &|| control.is_cancelled(),
+        &mut |path| {
+            if read_at.elapsed() >= stale {
+                (now, read_at) = read();
+            }
+            let own = gone.filter(|gone| path == box_home(&now.world.home, gone));
+            // With Calisto silent, only the home of the one just removed is known to be free.
+            if own.is_some() && now.world.boxes.is_none() {
+                let mut world = now.world.clone();
+                world.boxes = Some(BTreeSet::new());
+                return recheck(&world, &*disk, &now.inventory, path);
+            }
+            recheck(&now.world, &*disk, &now.inventory, path)
+        },
+        &mut |path| source.trash(path, control.token()),
+    )
+}
+
 /// Runs the steps of `job` in order through `source`, stopping at the first that does not end
 /// `Done`, and finishes with one `Result` event carrying how the job ended.
 pub fn run_job(
@@ -173,6 +255,37 @@ pub fn run_job(
                 crate::appimage::run::run(calisto, action, control, &mut sink, &mut |pause| {
                     std::thread::sleep(pause)
                 })
+            }
+            Step::Withdraw(profile) => {
+                post(if withdraw(source, calisto, profile) {
+                    RunMsg::Withdrawn
+                } else {
+                    RunMsg::WithdrawFailed
+                });
+                Outcome::Done
+            }
+            Step::Rewithdraw(profile) => {
+                if profile_installed(calisto, profile) {
+                    keep_withdrawal(source, profile, false);
+                } else if !withdraw(source, calisto, profile) {
+                    post(RunMsg::WithdrawFailed);
+                }
+                Outcome::Done
+            }
+            // A removal that did not happen keeps its folders.
+            Step::Trash { .. } if !skipped.is_empty() => break,
+            Step::Trash {
+                paths,
+                gone,
+                leaving,
+            } => {
+                let removed = Removed {
+                    appimage: gone.as_deref(),
+                    packages: leaving,
+                };
+                let report = trash(source, calisto, control, paths, &removed, STALE);
+                post(RunMsg::Trashed(report));
+                Outcome::Done
             }
             _ => source.run_step(step, control, &mut sink),
         };

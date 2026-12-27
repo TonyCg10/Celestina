@@ -444,9 +444,7 @@ pub mod helper {
 /// The dialogs of a removal, a cleanup and closing.
 pub mod dialog {
     pub const REMOVE: &str = "Quitar";
-    pub const REMOVE_LEAD: &str = "Esto es lo que se va:";
     pub const REMOVE_DEPS: &str = "Se quitan también las dependencias que nadie más usa.";
-    pub const REMOVE_FLATPAK_DATA: &str = "Se quita la app. Sus datos en ~/.var se conservan.";
     pub const CLEAN: &str = "Limpiar";
     pub const CLEAN_LEAD: &str = "Esto se borra:";
     pub const CLEAN_PERMANENT: &str = "Lo que está en tu carpeta personal (~/.cache y los clones de paru) se borra para siempre: no va a la papelera.";
@@ -455,10 +453,6 @@ pub mod dialog {
     pub const CLOSE_TEXT: &str = "Si cierras la ventana, el asistente termina lo que empezó, pero no verás el resultado aquí. Si aún no empezó a escribir, se cancela.";
     pub const CLOSE: &str = "Cerrar igualmente";
     pub const CLOSE_APPIMAGE_TEXT: &str = "Si cierras la ventana, Calisto sigue trabajando y no verás el resultado aquí: míralo en Instalados. Lo que esté en cola detrás no se hará.";
-
-    pub fn remove_title(name: &str) -> String {
-        format!("¿Quitar {name}?")
-    }
 
     pub fn remove_dependents(count: usize) -> String {
         if count == 1 {
@@ -1255,18 +1249,6 @@ pub mod appimage {
         format!("{name} no se instaló. {why}")
     }
 
-    pub fn remove_title(name: &str) -> String {
-        format!("¿Quitar {name}?")
-    }
-
-    pub fn remove_body(previous: bool) -> &'static str {
-        if previous {
-            "Se borran el programa instalado, su perfil y la entrada del menú. Los dos archivos .AppImage van a la papelera. Tus notas y ajustes se quedan."
-        } else {
-            "Se borran el programa instalado, su perfil y la entrada del menú. El archivo .AppImage va a la papelera. Tus notas y ajustes se quedan."
-        }
-    }
-
     pub fn remove_job(name: &str) -> String {
         format!("Quitar {name}")
     }
@@ -1280,4 +1262,213 @@ pub mod appimage {
     pub const EXTRACTING: &str = "Extrayendo";
     pub const SCANNING: &str = "Analizando";
     pub const SWITCHING: &str = "Cambiando de versión";
+}
+
+/// The folders an application leaves behind.
+pub mod leftovers {
+    use std::path::Path;
+
+    use malaquita_core::leftovers::{Chip, Evidence, Word};
+
+    pub const EMPTY: &str = "No dejó carpetas en tu casa.";
+    pub const HINT: &str =
+        "Lo marcado va a la papelera y se puede recuperar. El resto se queda donde está.";
+    pub const NOTHING_MARKED: &str = "Nada marcado";
+    pub const CANCEL: &str = "Cancelar";
+    pub const ONLY_APP: &str = "Solo quitar la app";
+    pub const REMOVE_AND_TRASH: &str = "Quitar y mover a la papelera";
+    pub const REMOVE: &str = "Quitar";
+    pub const CHOOSE: &str = "Elige qué se va con la app";
+    pub const REMOVING: &str = "Quitando…";
+    pub const REMOVED: &str = "quitada";
+    pub const REMOVED_WITH_FAILURE: &str = "Quitada, con un fallo";
+    pub const RESTORE: &str = "Restaurar de la papelera";
+    pub const BACK: &str = "Volver";
+    pub const RETRY: &str = "Reintentar";
+    pub const LOADING_TITLE: &str = "Mirando sus carpetas";
+    pub const LOADING_TEXT: &str = "Inventario, paquetes y disco…";
+    pub const HANDED: &str = "Archivos que le entregaste";
+    pub const HANDED_HINT: &str = "Al quitarla deja de poder leerlos. Los archivos no se tocan.";
+    pub const ALSO_GOES: &str = "También se quitan";
+    pub const PROGRAM_GOES: &str =
+        "El programa, su entrada del menú y su perfil se borran; los archivos .AppImage van a la papelera.";
+    pub const DOCUMENTS_CHIP: &str = "Tus documentos";
+    pub const CALISTO_DOWN: &str = "Calisto no responde";
+    pub const CALISTO_DOWN_TEXT: &str =
+        "No se anota lo que crean las apps. Solo ves coincidencias por nombre.";
+    pub const CALISTO_QUIET: &str = "Calisto no está anotando";
+    pub const CALISTO_QUIET_TEXT: &str =
+        "No se anota lo que crean las apps ahora. Ves lo anotado hasta ahora y coincidencias por nombre.";
+    pub const CALISTO_KEPT_TEXT: &str =
+        "No se anota lo que crean las apps. Ves el último inventario guardado y coincidencias por nombre.";
+    pub const HANDED_UNREAD: &str = "No se pudo leer lo que le entregaste";
+    pub const HANDED_UNREAD_TEXT: &str =
+        "Al quitarla se retiran igualmente sus permisos sobre tus archivos.";
+    pub const NOT_REMOVED: &str = "La app no se quitó";
+    pub const NOT_REMOVED_TEXT: &str = "Ya se habían retirado sus permisos sobre tus archivos.";
+    pub const PARTIAL_TEXT: &str =
+        "Algo cambió mientras se movía y sigue en su sitio. Lo demás está en la papelera.";
+    pub const WITHDRAW_FAILED: &str = "No se pudieron retirar sus permisos";
+    pub const WITHDRAW_FAILED_TEXT: &str =
+        "La app ya está quitada. Puedes reintentarlo en Mantenimiento.";
+    pub const SECTION: &str = "Restos de apps quitadas";
+    pub const SECTION_EMPTY: &str = "No hay restos de apps quitadas.";
+    pub const MOVE: &str = "Mover a la papelera";
+    pub const CARD_LABEL: &str = "Lo que ha creado en tu casa";
+    pub const CARD_EMPTY: &str = "No ha creado carpetas que se sepa.";
+    pub const CARD_STARTS_TODAY: &str =
+        "La observación empieza hoy. De momento solo hay coincidencias por nombre.";
+
+    pub fn card_since(day: &str) -> String {
+        format!("Calisto anota esto desde el {day}. Lo anterior sale por nombre.")
+    }
+
+    pub fn remove_title(name: &str) -> String {
+        format!("Quitar {name}")
+    }
+
+    pub fn many_title(count: usize) -> String {
+        format!("Quitar {count} apps")
+    }
+
+    pub fn job_trash() -> String {
+        "Moviendo a la papelera".to_owned()
+    }
+
+    pub fn job_withdraw() -> String {
+        "Retirando permisos".to_owned()
+    }
+
+    pub const STEP_TRASH: &str = "Papelera";
+    pub const STEP_WITHDRAW: &str = "Permisos";
+
+    pub fn folders(count: usize) -> String {
+        if count == 1 {
+            "1 carpeta".to_owned()
+        } else {
+            format!("{count} carpetas")
+        }
+    }
+
+    /// The footer's sum.
+    pub fn sum(count: usize, bytes: u64) -> String {
+        if count == 0 {
+            NOTHING_MARKED.to_owned()
+        } else {
+            format!("{} · {}", folders(count), size(bytes))
+        }
+    }
+
+    /// A size as the rows write it.
+    pub fn size(bytes: u64) -> String {
+        if bytes < 1 << 20 {
+            "< 1 MiB".to_owned()
+        } else {
+            super::size::binary(bytes)
+        }
+    }
+
+    /// «7 jun» from an `2026-06-07T…` time.
+    pub fn day(time: &str) -> String {
+        const MONTHS: [&str; 12] = [
+            "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+        ];
+        let mut parts = time.get(..10).unwrap_or_default().split('-').skip(1);
+        let month = parts
+            .next()
+            .and_then(|m| m.parse::<usize>().ok())
+            .and_then(|m| MONTHS.get(m.checked_sub(1)?));
+        let day = parts.next().and_then(|d| d.parse::<u8>().ok());
+        match (day, month) {
+            (Some(day), Some(month)) => format!("{day} {month}"),
+            _ => time.to_owned(),
+        }
+    }
+
+    pub fn chip(chip: Chip) -> &'static str {
+        match chip {
+            Chip::Observed => "Observado",
+            Chip::Home => "Su casa",
+            Chip::Sandbox => "Sandbox",
+            Chip::ByName => "Por nombre",
+            Chip::Doubtful => "Dudosa",
+            Chip::Shared => "Compartida",
+            Chip::Documents => DOCUMENTS_CHIP,
+        }
+    }
+
+    pub fn reason(evidence: &Evidence) -> String {
+        match evidence {
+            Evidence::Weak(inner) => reason(inner),
+            Evidence::Created { since } => format!("Creada por la app el {}", day(since)),
+            Evidence::Wrote { since } => format!("La app escribe aquí desde el {}", day(since)),
+            Evidence::Home => "Todo lo que escribe queda aquí".to_owned(),
+            Evidence::Sandbox => "Su carpeta de Flatpak".to_owned(),
+            Evidence::Package(name) => format!("Coincide con el paquete «{name}»"),
+            Evidence::FlatpakId(id) => format!("Coincide con la app «{id}»"),
+            Evidence::Similar { exact: false, .. } => "Solo se parece el nombre".to_owned(),
+            Evidence::Similar { word, .. } => match word {
+                Word::Launcher(word) => format!("Coincide con el lanzador «{word}»"),
+                Word::Name(word) => format!("Coincide con el nombre «{word}»"),
+                Word::Window(word) => format!("Coincide con la ventana «{word}»"),
+            },
+            Evidence::Shared(other) => format!("También la escribe o reclama {other}"),
+            Evidence::Documents => "Guardó archivos aquí; no se ofrece".to_owned(),
+        }
+    }
+
+    /// The done state of a package or Flatpak removal.
+    pub fn done(name: &str, moved: usize) -> String {
+        if moved == 0 {
+            format!("{name} se quitó. Sus carpetas siguen en el inventario.")
+        } else {
+            format!("{name} se quitó. {} en la papelera.", folders(moved))
+        }
+    }
+
+    /// The same for an `AppImage`.
+    pub fn done_appimage(name: &str, moved: usize, withdrawn: bool) -> String {
+        let permissions = if withdrawn {
+            ", sin permisos sobre tus archivos"
+        } else {
+            ""
+        };
+        if moved == 0 {
+            format!("{name} se quitó{permissions}. Su casa sigue en el inventario.")
+        } else {
+            format!(
+                "{name} se quitó{permissions}. {} en la papelera.",
+                folders(moved)
+            )
+        }
+    }
+
+    pub fn handed_kind(folder: bool, write: bool) -> &'static str {
+        match (folder, write) {
+            (false, true) => "Archivo · lectura y escritura",
+            (false, false) => "Archivo · solo lectura",
+            (true, true) => "Carpeta · lectura y escritura",
+            (true, false) => "Carpeta · solo lectura",
+        }
+    }
+
+    pub fn move_failed(home: &Path, path: &Path) -> String {
+        format!(
+            "No se pudo mover {} a la papelera",
+            malaquita_core::leftovers::shown(home, path)
+        )
+    }
+
+    pub fn partly_moved(home: &Path, path: &Path) -> String {
+        format!(
+            "Parte de {} sigue en su sitio",
+            malaquita_core::leftovers::shown(home, path)
+        )
+    }
+
+    pub const MOVE_FAILED_TEXT: &str =
+        "La app ya está quitada. La carpeta sigue en su sitio y en el inventario.";
+    pub const RESTORE_FAILED: &str = "No se pudo restaurar de la papelera.";
+    pub const RESTORED: &str = "Restaurado de la papelera.";
+    pub const SECTION_MOVE_FAILED: &str = "La carpeta sigue en su sitio.";
 }

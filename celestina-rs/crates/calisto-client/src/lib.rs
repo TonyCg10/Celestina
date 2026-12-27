@@ -1,4 +1,4 @@
-//! Calisto's local socket protocol (v1 to v11) for Barita and the shell: wire types, a client with
+//! Calisto's local socket protocol (v1 to v12) for Barita and the shell: wire types, a client with
 //! reconnection, and an in-memory source for previews and tests. Calisto stays authoritative;
 //! nothing here holds policy.
 
@@ -8,6 +8,7 @@ pub mod appimages;
 pub mod client;
 pub mod copy;
 pub mod fake;
+pub mod footprint;
 pub mod handed;
 pub mod net;
 mod preview;

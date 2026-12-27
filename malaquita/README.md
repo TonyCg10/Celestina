@@ -19,6 +19,26 @@ Written in Rust on the suite's toolkit. See the
 [design](../docs/superpowers/specs/2026-12-24-malaquita-design.md) and the
 [plan](../docs/superpowers/plans/2026-12-25-malaquita-plan.md).
 
+## What an application leaves behind
+
+Removing an application opens a page, not a dialog: the folders it created or
+is named after, why each one is listed, and its size. Only what is marked goes
+to the Trash, and it can be restored from there. Mantenimiento lists what
+applications already removed left, and the card of an installed one shows what
+it has created. What Calisto observes (protocol 12, Calisto 0.13 or later) is
+the strong evidence; without it only names match, and the page says so.
+
+The rules are prudent on purpose:
+
+- documents, shared folders, the suite's own and folders holding a program on
+  `PATH` are never offered;
+- a folder another installed application writes or claims, or one whose writer
+  cannot be told, is shown and cannot be marked;
+- a match only `pacman.log` or a file name in the autostart, unit, desktop
+  entry or `~/.local/bin` roots supports is never marked;
+- nothing is marked or moved while the package or Flatpak list cannot be read,
+  and each folder is checked again just before it moves.
+
 ## Running
 
 - An AppImage that needs X11 is installed, with an X server of its own, from Calisto 0.12 with

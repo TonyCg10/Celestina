@@ -99,6 +99,7 @@ pub fn calisto_of(mode: Mode, wake: &Wake) -> Arc<dyn Source> {
 
 fn scripted(wake: &Wake) -> Arc<FakeSource> {
     let fake = Arc::new(FakeSource::preview());
+    fake.set_footprint(Some(crate::fake::scripted_footprint()));
     if let Ok(inspected) = serde_json::from_str(SCRIPTED_INSPECTED) {
         fake.set_inspected(SCRIPTED_PATH, Ok(inspected));
     }

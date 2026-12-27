@@ -59,6 +59,43 @@ pub trait PackageDb {
     }
     /// Every installed package, without files and without reverse dependencies.
     fn installed(&self) -> Vec<PkgInfo>;
+    /// Every installed package with its pkgbase and the `.desktop` files it ships, as paths
+    /// relative to `/`.
+    fn package_apps(&self) -> Vec<PackageApps> {
+        self.installed()
+            .into_iter()
+            .map(|info| PackageApps {
+                base: info.name.clone(),
+                desktops: self
+                    .full_info(&info.name)
+                    .map(|full| {
+                        full.files
+                            .into_iter()
+                            .filter(|f| is_desktop_file(f))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                name: info.name,
+                aliases: Vec::new(),
+            })
+            .collect()
+    }
+}
+
+/// An installed package as the leftover rules see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageApps {
+    pub name: String,
+    pub base: String,
+    pub desktops: Vec<String>,
+    /// The package names it replaces or provides.
+    pub aliases: Vec<String>,
+}
+
+/// Whether `path` (relative to `/`) is a desktop entry of an application.
+#[must_use]
+pub fn is_desktop_file(path: &str) -> bool {
+    path.starts_with("usr/share/applications/") && path.ends_with(".desktop")
 }
 
 /// Why the database could not be opened.
@@ -257,6 +294,31 @@ impl PackageDb for AlpmDb {
 
     fn full_info(&self, name: &str) -> Option<PkgInfo> {
         self.build(name, true)
+    }
+
+    fn package_apps(&self) -> Vec<PackageApps> {
+        self.handle
+            .localdb()
+            .pkgs()
+            .iter()
+            .map(|p| PackageApps {
+                name: p.name().to_owned(),
+                base: p.base().unwrap_or_else(|| p.name()).to_owned(),
+                aliases: p
+                    .replaces()
+                    .iter()
+                    .chain(p.provides().iter())
+                    .map(|dep| dep.name().to_owned())
+                    .collect(),
+                desktops: p
+                    .files()
+                    .files()
+                    .iter()
+                    .map(|f| String::from_utf8_lossy(f.name()).into_owned())
+                    .filter(|f| is_desktop_file(f))
+                    .collect(),
+            })
+            .collect()
     }
 
     fn installed(&self) -> Vec<PkgInfo> {

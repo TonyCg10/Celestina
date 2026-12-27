@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 pub use crate::appimages::*;
+pub use crate::footprint::*;
 pub use crate::handed::*;
 use crate::net::{NetRulesItem, RuleDest};
 pub use crate::profiles::*;
@@ -1658,6 +1659,15 @@ pub enum Message {
         items: Vec<HandedItem>,
         more: u32,
     },
+    /// v12: one page of the inventory; `next` is absent on the last.
+    Footprint {
+        observing: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        since: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<u32>,
+        items: Vec<FootprintItem>,
+    },
     Error(ProtocolError),
     /// A message type a newer Calisto added.
     #[serde(other)]
@@ -1728,6 +1738,10 @@ pub enum Request {
     /// v10: what the document portal lets a profile's application read; changes nothing.
     Handed {
         name: String,
+    },
+    /// v12: the footprint inventory from item `from`; changes nothing.
+    Footprint {
+        from: u32,
     },
 }
 

@@ -2,6 +2,7 @@
 //! catalog files, paru, flatpak, curl) and the scripted one of `MALAQUITA_FAKE=1`.
 //! Every method blocks, so the window calls them from a worker.
 
+use celestina_core::CancellationToken;
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -17,6 +18,7 @@ use malaquita_core::{
     catalog::{Catalog, CatalogSources, FlatpakRef},
     flatpak::{self, Permissions},
     install::{self, HelperState},
+    leftovers::{application_dirs, path_commands, store, trash as leftover_trash, Disk, RealDisk},
     run::{
         curl::{self, Fetch},
         RunEvent,
@@ -30,6 +32,7 @@ use crate::{
     history::HistoryRead,
     installed::InstalledData,
     jobs::{installation_of, safe_word, Step},
+    leftovers::Software,
     maintenance::MaintenanceRead,
     panel::{run::Control, steps::Runner},
     updates::UpdatesRead,
@@ -158,11 +161,44 @@ pub trait Source: Send + Sync {
     /// Why `barita` could not start, for the log.
     fn open_in_barita(&self, app_id: &str) -> Result<(), String>;
 
+    /// The installed packages and Flatpak apps with their desktop entries.
+    fn software(&self) -> Software;
+    /// The text of `pacman.log`'s tail.
+    fn removed_log(&self) -> String;
+    fn home(&self) -> PathBuf;
+    /// The programs `PATH` resolves to.
+    fn commands(&self) -> Vec<PathBuf>;
+    /// The folders of desktop entries this session's environment names.
+    fn desktop_dirs(&self) -> Vec<PathBuf>;
+    fn disk(&self) -> Arc<dyn Disk + Send + Sync>;
+    /// Moves one folder to the Trash.
+    ///
+    /// # Errors
+    /// What the Trash answered.
+    fn trash(&self, path: &Path, token: &CancellationToken)
+        -> Result<leftover_trash::Sent, String>;
+    /// Takes a moved folder back.
+    ///
+    /// # Errors
+    /// Why it could not.
+    fn restore(&self, info: &Path) -> Result<(), String>;
+    /// The kept inventory and pending withdrawals.
+    fn kept(&self) -> store::State;
+    /// Changes the kept state as one step.
+    fn keep(&self, change: &dyn Fn(&mut store::State));
+
     /// Opens Barita's permissions of the isolation profile `profile`.
     ///
     /// # Errors
     /// Why Barita did not start.
     fn open_profile(&self, profile: &str) -> Result<(), String>;
+}
+
+/// How much of `pacman.log` is read for removed packages.
+const REMOVED_LOG_TAIL: u64 = 16 * 1024 * 1024;
+
+fn state_file() -> Option<PathBuf> {
+    celestina_core::xdg::state_home().map(|dir| dir.join("malaquita/leftovers.json"))
 }
 
 /// The source `mode` asks for.
@@ -320,6 +356,67 @@ impl Source for System {
 
     fn run_step(&self, step: &Step, control: &Control, sink: &mut dyn FnMut(RunEvent)) -> Outcome {
         self.runner.run(step, control, sink)
+    }
+
+    fn software(&self) -> Software {
+        crate::leftovers::real::software()
+    }
+
+    fn removed_log(&self) -> String {
+        crate::exec::read_tail(Path::new("/var/log/pacman.log"), REMOVED_LOG_TAIL)
+            .unwrap_or_default()
+    }
+
+    fn home(&self) -> PathBuf {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|home| home.is_absolute())
+            .unwrap_or_default()
+    }
+
+    fn commands(&self) -> Vec<PathBuf> {
+        std::env::var_os("PATH")
+            .map(|path| path_commands(&path))
+            .unwrap_or_default()
+    }
+
+    fn disk(&self) -> Arc<dyn Disk + Send + Sync> {
+        Arc::new(RealDisk)
+    }
+
+    fn desktop_dirs(&self) -> Vec<PathBuf> {
+        application_dirs(
+            &self.home(),
+            std::env::var_os("XDG_DATA_HOME").as_deref(),
+            std::env::var_os("XDG_DATA_DIRS").as_deref(),
+        )
+    }
+
+    fn trash(
+        &self,
+        path: &Path,
+        token: &CancellationToken,
+    ) -> Result<leftover_trash::Sent, String> {
+        leftover_trash::to_trash(path, token)
+    }
+
+    fn restore(&self, info: &Path) -> Result<(), String> {
+        leftover_trash::restore(info)
+    }
+
+    fn kept(&self) -> store::State {
+        state_file()
+            .map(|path| store::load(&path))
+            .unwrap_or_default()
+    }
+
+    fn keep(&self, change: &dyn Fn(&mut store::State)) {
+        let Some(path) = state_file() else {
+            return;
+        };
+        if let Err(error) = store::update(&path, change) {
+            eprintln!("malaquita: the leftover state was not saved: {error}");
+        }
     }
 
     fn open_url(&self, url: &str) -> Result<(), String> {

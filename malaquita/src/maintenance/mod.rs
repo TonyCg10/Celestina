@@ -1,7 +1,11 @@
 //! The Mantenimiento page: the six cleanup rows with real sizes and a checkbox, and the
 //! confirmation that lists what goes before anything is removed.
 
-use std::{collections::HashSet, path::PathBuf, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::PathBuf,
+    time::Duration,
+};
 
 use celestina_app::{
     controls::{button_with_icon, check_capsule, ButtonKind},
@@ -15,6 +19,7 @@ use malaquita_core::{
     cleanup::{parse_journal_usage, size_rows, CleanRow, Disabled, Inputs, RealFs, RowId},
     flatpak::{parse_ref_sizes, parse_unused_dry_run, Installation, Ref},
     install::HelperState,
+    leftovers::trash::Report,
     run::flatpak::unused_dry_run,
 };
 
@@ -23,6 +28,8 @@ use crate::{
     dialogs::{CleanConfirm, Dialog},
     exec,
     jobs::Job,
+    leftovers::forget_unlisted,
+    leftovers::section::{read_remains, remains_event, remains_view, Remains, RemainsEvent},
     section::{Load, PageRequest, SectionMessage, SectionView},
     source::Env,
     widgets::{blank, flat_column, helper_hint, id_of, plate, style, Scroller},
@@ -135,6 +142,7 @@ pub fn read_system() -> MaintenanceRead {
 #[derive(Debug)]
 pub enum Msg {
     Read(MaintenanceRead),
+    Remains(Remains),
 }
 
 fn scroll_key() -> Key {
@@ -157,6 +165,11 @@ fn dirs_key() -> Key {
 pub struct Maintenance {
     env: Env,
     load: Load<MaintenanceRead>,
+    remains: Load<Remains>,
+    /// The leftovers the person ticked or unticked, by folder.
+    choices: BTreeMap<PathBuf, bool>,
+    /// What the last move to the Trash said.
+    trash: Report,
     dirs_open: bool,
     helper: Option<HelperState>,
     requests: Vec<PageRequest>,
@@ -202,6 +215,9 @@ impl Maintenance {
         Maintenance {
             env,
             load: Load::Idle,
+            remains: Load::Idle,
+            trash: Report::default(),
+            choices: BTreeMap::new(),
             dirs_open: false,
             helper: None,
             requests: Vec::new(),
@@ -218,6 +234,25 @@ impl Maintenance {
         ) {
             eprintln!("malaquita: no thread for the maintenance rows: {error}");
         }
+    }
+
+    /// The leftovers are read apart: the cleanup rows do not wait for them.
+    fn start_remains(&mut self) {
+        self.remains = Load::Loading;
+        let source = std::sync::Arc::clone(&self.env.source);
+        let calisto = std::sync::Arc::clone(&self.env.calisto);
+        if let Err(error) = self.env.workers.spawn(
+            move || Msg::Remains(read_remains(&*source, &*calisto)),
+            |msg| crate::app::Message::Section(SectionMessage::Maintenance(msg)),
+        ) {
+            eprintln!("malaquita: no thread for the leftovers: {error}");
+        }
+    }
+
+    pub fn read_leftovers(&mut self, mut remains: Remains) {
+        forget_unlisted(&mut self.choices, &remains.rows);
+        remains.keep(&self.choices);
+        self.remains = Load::Ready(remains);
     }
 
     pub fn read(&mut self, read: MaintenanceRead) {
@@ -438,6 +473,9 @@ impl SectionView for Maintenance {
             }
         }
         content = content.child(plate(Key::named("malaquita-maint-card"), rows, width, cx));
+        if let Some(remains) = self.remains.ready() {
+            content = content.children(remains_view(remains, &self.trash, width, cx));
+        }
         self.scroller.view(scroll_key(), content, area.1)
     }
 
@@ -446,6 +484,24 @@ impl SectionView for Maintenance {
             UiEvent::Scroll(..) => self.scroller.event(ev),
             UiEvent::Click(key) | UiEvent::Activate(key) => {
                 let key = *key;
+                if let Load::Ready(remains) = &mut self.remains {
+                    match remains_event(remains, ev) {
+                        Some(RemainsEvent::Run(job)) => {
+                            self.trash = Report::default();
+                            self.requests.push(PageRequest::Run(job));
+                            return true;
+                        }
+                        Some(RemainsEvent::Reload) => {
+                            self.start_remains();
+                            return true;
+                        }
+                        Some(RemainsEvent::Changed(path, marked)) => {
+                            self.choices.insert(path, marked);
+                            return true;
+                        }
+                        None => {}
+                    }
+                }
                 if key == clean_key() {
                     if let Some(dialog) = self.confirmation() {
                         self.requests.push(PageRequest::Confirm(Box::new(dialog)));
@@ -480,8 +536,10 @@ impl SectionView for Maintenance {
     }
 
     fn message(&mut self, msg: SectionMessage, _cx: &mut AppCx<'_>) {
-        if let SectionMessage::Maintenance(Msg::Read(read)) = msg {
-            self.read(read);
+        match msg {
+            SectionMessage::Maintenance(Msg::Read(read)) => self.read(read),
+            SectionMessage::Maintenance(Msg::Remains(remains)) => self.read_leftovers(remains),
+            _ => {}
         }
     }
 
@@ -489,11 +547,24 @@ impl SectionView for Maintenance {
         if matches!(self.load, Load::Idle) {
             self.start();
         }
+        if matches!(self.remains, Load::Idle) {
+            self.start_remains();
+        }
     }
 
     fn invalidate(&mut self) {
         if !matches!(self.load, Load::Loading) {
             self.load = Load::Idle;
+        }
+        if !matches!(self.remains, Load::Loading) {
+            self.remains = Load::Idle;
+        }
+    }
+
+    fn trashed(&mut self, report: &Report) {
+        self.trash = report.clone();
+        for (path, _) in &report.moved {
+            self.choices.remove(path);
         }
     }
 

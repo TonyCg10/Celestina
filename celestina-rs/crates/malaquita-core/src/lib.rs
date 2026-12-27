@@ -8,6 +8,7 @@
 //! - [`aur`] — AUR search and info read from paru's text.
 //! - [`install`] — whether the packaged helper can be trusted.
 //! - [`run`], [`bridge`] — the child processes and the AUR bridge.
+//! - [`leftovers`] — the folders an application leaves and which may go to the Trash.
 
 #![forbid(unsafe_code)]
 
@@ -21,6 +22,7 @@ pub mod cleanup;
 pub mod flatpak;
 pub mod history;
 pub mod install;
+pub mod leftovers;
 pub mod news;
 pub mod run;
 pub mod search;

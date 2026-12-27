@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::client::{check_actions, check_scan, AreaStore, AreaView, CallError, Link, Source};
+use crate::footprint::Footprint;
 use crate::handed::{Handed, HandedItem};
 use crate::net::{check_net, NetRequest, NetResult};
 use crate::preview;
@@ -100,6 +101,8 @@ struct FakeState {
     /// What each profile's application was handed.
     handed: BTreeMap<String, Vec<HandedItem>>,
     portal_silent: bool,
+    /// What `footprint` answers; `None` answers as a service below 12.
+    footprint: Option<Footprint>,
     inspected: BTreeMap<String, Result<Inspected, Reason>>,
     checked: Option<Vec<CheckResult>>,
     check_refusal: Option<Reason>,
@@ -248,6 +251,11 @@ impl FakeSource {
         state.recount_isolation();
     }
 
+    /// What `footprint` answers; `None` answers as a service that does not speak it.
+    pub fn set_footprint(&self, footprint: Option<Footprint>) {
+        self.lock().footprint = footprint;
+    }
+
     /// The document portal stops answering (`true`), or answers again.
     pub fn set_portal_silent(&self, silent: bool) {
         self.lock().portal_silent = silent;
@@ -309,6 +317,11 @@ impl FakeSource {
                 folders: BTreeMap::new(),
                 handed: handed::load_documents(include_str!("../preview/handed.jsonl")),
                 portal_silent: false,
+                footprint: Some(Footprint {
+                    observing: true,
+                    since: None,
+                    items: Vec::new(),
+                }),
                 inspected: BTreeMap::new(),
                 checked: None,
                 check_refusal: None,
@@ -539,6 +552,17 @@ impl Source for FakeSource {
             Some(reason) => Err(reason.clone()),
             None => Ok(state.checked_for(name)),
         })
+    }
+
+    fn footprint(&self) -> Result<Footprint, CallError> {
+        let state = self.lock();
+        if !matches!(state.link, Link::ReadOnly | Link::Ready) {
+            return Err(CallError::Unreachable(state.link));
+        }
+        state
+            .footprint
+            .clone()
+            .ok_or(CallError::Invalid(crate::NEEDS_NEWER))
     }
 
     fn handed(&self, name: &str) -> Result<Handed, CallError> {

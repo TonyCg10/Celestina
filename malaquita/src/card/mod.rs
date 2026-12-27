@@ -12,11 +12,13 @@ use malaquita_core::{
     card::TechnicalCard,
     catalog::{FlatpakRef, Icon},
     flatpak::Permissions,
+    leftovers::Identity,
     search::Origin,
 };
 
 use crate::{
     copy,
+    leftovers::section::Created,
     source::{Library, Operate, OperateKind, Source},
     widgets::Scroller,
 };
@@ -70,6 +72,8 @@ pub struct Card {
     pub technical: Option<TechnicalCard>,
     pub aur: Option<AurInfo>,
     pub calisto: Option<Calisto>,
+    /// What of this application is installed, for the folders it has created.
+    pub installed_as: Vec<Identity>,
 }
 
 /// The answer of a card worker.
@@ -125,6 +129,11 @@ pub fn load(source: &dyn Source, library: Option<&Library>, id: &str) -> Option<
     if let Some(info) = db.full_info(id) {
         let repo = info.repo.clone().unwrap_or_default();
         let origin = repo_origin(&repo, &info, &*db);
+        let installed_as = info
+            .installed
+            .then(|| package_identity(&info.name))
+            .into_iter()
+            .collect();
         return Some(Card {
             id: info.name.clone(),
             name: info.name.clone(),
@@ -135,6 +144,7 @@ pub fn load(source: &dyn Source, library: Option<&Library>, id: &str) -> Option<
             technical: Some(TechnicalCard::from(info)),
             aur: None,
             calisto: None,
+            installed_as,
         });
     }
     let info = source.aur_info(id)?;
@@ -156,6 +166,7 @@ pub fn load(source: &dyn Source, library: Option<&Library>, id: &str) -> Option<
         }],
         technical: None,
         calisto: Some(Calisto::Unreviewed),
+        installed_as: Vec::new(),
         aur: Some(info),
     })
 }
@@ -166,6 +177,7 @@ fn app_card(
     db: &dyn PackageDb,
 ) -> Card {
     let mut origins = Vec::new();
+    let mut installed_as = Vec::new();
     for package in &entry.packages {
         let Some(info) = db.info(package) else {
             continue;
@@ -173,6 +185,9 @@ fn app_card(
         let Some(repo) = info.repo.clone() else {
             continue;
         };
+        if info.installed {
+            installed_as.push(package_identity(&info.name));
+        }
         origins.push(repo_origin(&repo, &info, db));
     }
     let installed_flatpaks = if entry.flatpaks.is_empty() {
@@ -185,6 +200,9 @@ fn app_card(
         let installed = flatpak_app_id(&flatpak.reference).is_some_and(|id| {
             installed_flatpaks.contains(&(id.to_owned(), flatpak.installation.clone()))
         });
+        if let Some(id) = flatpak_app_id(&flatpak.reference).filter(|_| installed) {
+            installed_as.push(Identity::Flatpak { id: id.to_owned() });
+        }
         origins.push(OriginFacts {
             origin: Origin::Flathub {
                 remote: flatpak.remote.clone(),
@@ -211,6 +229,14 @@ fn app_card(
         technical: None,
         aur: None,
         calisto: None,
+        installed_as,
+    }
+}
+
+fn package_identity(name: &str) -> Identity {
+    Identity::Package {
+        name: name.to_owned(),
+        base: name.to_owned(),
     }
 }
 
@@ -249,6 +275,8 @@ pub struct CardPage {
     /// The origin the selector shows; the recommended one (index 0) at first.
     pub selected: usize,
     pub deps_open: bool,
+    /// What the installed application has created, once read.
+    created: Option<Created>,
     scroller: Scroller,
 }
 
@@ -267,6 +295,7 @@ impl CardPage {
             ticket: 0,
             selected: 0,
             deps_open: false,
+            created: None,
             scroller: Scroller::default(),
         }
     }
@@ -278,6 +307,7 @@ impl CardPage {
         self.load = Load::Loading;
         self.selected = 0;
         self.deps_open = false;
+        self.created = None;
         self.scroller.reset();
         self.ticket
     }
@@ -298,6 +328,13 @@ impl CardPage {
             None => Load::Missing,
         };
         true
+    }
+
+    /// The folders of the card `ticket`.
+    pub fn created(&mut self, ticket: u64, created: Created) {
+        if ticket == self.ticket {
+            self.created = Some(created);
+        }
     }
 
     /// The ticket of the card being read.

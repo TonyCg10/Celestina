@@ -18,7 +18,7 @@ use celestina_app::{
 use celestina_app_pieces::{self as pieces, search_button_key, search_shortcut, Frame};
 use celestina_paint::IconThemes;
 use celestina_ui::view;
-use malaquita_core::{install::HelperState, run::RunEvent};
+use malaquita_core::{install::HelperState, leftovers::Identity, run::RunEvent};
 
 use crate::{
     appimage::sheet::{Answer, Calisto as SheetCalisto, Sheet, SheetEvent},
@@ -33,6 +33,10 @@ use crate::{
     explore::{self, Explore, ExploreData},
     installed::plan::removal_plan,
     jobs::{Job, JobError, Step},
+    leftovers::{
+        quit::{self, Listing, Quit, QuitEvent, What},
+        section::{read_created, Created},
+    },
     panel::{
         run::{run_job, RunMsg},
         Panel, PanelAction, Started,
@@ -105,6 +109,8 @@ pub enum Screen {
     Appimage,
     /// The card of one installed `AppImage`.
     Ficha,
+    /// The page that removes an application.
+    Quit,
 }
 
 /// What the workers, the loop's setup and the hand-off send to the window.
@@ -144,6 +150,21 @@ pub enum Message {
     Inspected {
         generation: u64,
         answer: Box<Answer>,
+    },
+    /// The folders the page of `generation` lists.
+    Leftovers {
+        generation: u64,
+        listing: Box<Listing>,
+    },
+    /// What the installed application of the card `ticket` has created.
+    Created { ticket: u64, created: Box<Created> },
+    /// The same for the card of the `AppImage` `name`.
+    FichaCreated { name: String, created: Box<Created> },
+    /// Folders were taken back from the Trash.
+    Restored {
+        generation: u64,
+        infos: Vec<PathBuf>,
+        failed: Option<String>,
     },
     /// Calisto's areas or link changed.
     CalistoChanged,
@@ -231,6 +252,7 @@ pub struct Malaquita {
     panel: Panel,
     sheet: Option<Sheet>,
     ficha: Option<Ficha>,
+    quit: Option<Quit>,
     /// Counts the sheets opened, so a late inspection is not taken for the current file.
     generation: u64,
     /// A page asked for the file dialog; the next handler with the loop's context opens it.
@@ -270,6 +292,7 @@ impl Malaquita {
             panel: Panel::new(),
             sheet: None,
             ficha: None,
+            quit: None,
             generation: 0,
             choose: false,
             dialog: None,
@@ -365,6 +388,7 @@ impl Malaquita {
         self.screen = Screen::Section;
         self.sheet = None;
         self.ficha = None;
+        self.quit = None;
         self.search_open = false;
         self.back.clear();
         self.leave_search();
@@ -423,23 +447,154 @@ impl Malaquita {
             self.back.push(self.screen);
             self.screen = Screen::Ficha;
         }
-        self.ficha = Some(Ficha::new(name));
+        self.ficha = Some(Ficha::new(name.clone()));
+        self.read_ficha_created(name);
     }
 
-    /// Asks before removing the installed `AppImage` `name`.
+    /// Reads what the `AppImage` of the card on screen has created.
+    fn read_ficha_created(&self, name: String) {
+        let source = Arc::clone(&self.env.source);
+        let calisto = Arc::clone(&self.env.calisto);
+        if let Err(error) = self.env.workers.spawn(
+            move || {
+                let targets = [Identity::AppImage { name: name.clone() }];
+                (name, read_created(&*source, &*calisto, &targets))
+            },
+            |(name, created)| Message::FichaCreated {
+                name,
+                created: Box::new(created),
+            },
+        ) {
+            eprintln!("malaquita: no thread for the card's folders: {error}");
+        }
+    }
+
+    /// Opens the page that removes the installed `AppImage` `name`.
     fn confirm_removal(&mut self, name: &str) {
         let Some(item) = ficha::item(&*self.env.calisto, name) else {
             return;
         };
         let job = Job::appimage(
             copy::appimage::remove_job(&item.name),
-            Action::AppimageRemove { name: item.key },
+            Action::AppimageRemove {
+                name: item.key.clone(),
+            },
         );
-        self.dialog = Some(Dialog::RemoveAppimage {
+        self.open_quit(What {
             name: item.name,
-            previous: item.previous.is_some(),
-            job: Box::new(job),
+            targets: vec![Identity::AppImage {
+                name: item.key.clone(),
+            }],
+            job,
+            also: Vec::new(),
+            dependents: 0,
+            freed: 0,
+            appimage: Some((item.key, item.profile)),
         });
+    }
+
+    /// Shows the removal page of `what` and reads what it leaves behind.
+    fn open_quit(&mut self, what: What) {
+        if self.screen != Screen::Quit {
+            self.back.push(self.screen);
+            self.screen = Screen::Quit;
+        }
+        self.generation += 1;
+        self.quit = Some(Quit::new(what, self.generation));
+        self.read_leftovers();
+    }
+
+    fn read_leftovers(&mut self) {
+        let Some(quit) = &self.quit else {
+            return;
+        };
+        let (generation, what) = (quit.generation, quit.what.clone());
+        let source = Arc::clone(&self.env.source);
+        let calisto = Arc::clone(&self.env.calisto);
+        if let Err(error) = self.env.workers.spawn(
+            move || (generation, quit::read(&*source, &*calisto, &what)),
+            |(generation, listing)| Message::Leftovers {
+                generation,
+                listing: Box::new(listing),
+            },
+        ) {
+            eprintln!("malaquita: no thread for the folders: {error}");
+        }
+    }
+
+    pub fn quit(&self) -> Option<&Quit> {
+        self.quit.as_ref()
+    }
+
+    /// Leaves the removal page: a finished removal has nothing to go back to.
+    fn leave_quit(&mut self) {
+        if self.quit.as_ref().is_some_and(Quit::is_done) {
+            let section = self.section;
+            self.select(section);
+        } else {
+            self.go_back();
+        }
+    }
+
+    /// Queues `job` for the removal page, which follows it when it was accepted.
+    fn queue_for_quit(&mut self, job: Job) {
+        let before = self.panel.last_id();
+        if let Some(say) = self.enqueue(job) {
+            self.said = Some(say);
+        }
+        let id = self.panel.last_id();
+        if id != before {
+            if let Some(quit) = &mut self.quit {
+                quit.started(id);
+            }
+        }
+    }
+
+    fn quit_event(&mut self, ev: &UiEvent) -> bool {
+        match self.quit.as_mut().and_then(|quit| quit.event(ev)) {
+            Some(QuitEvent::Back) => self.leave_quit(),
+            Some(QuitEvent::Run(job) | QuitEvent::RetryWithdraw(job)) => self.queue_for_quit(job),
+            Some(QuitEvent::Reload) => {
+                self.generation += 1;
+                if let Some(quit) = &mut self.quit {
+                    quit.reload(self.generation);
+                }
+                self.read_leftovers();
+            }
+            Some(QuitEvent::Restore(infos)) => self.restore(infos),
+            None => {}
+        }
+        matches!(
+            ev,
+            UiEvent::Click(_) | UiEvent::Activate(_) | UiEvent::Scroll(..)
+        )
+    }
+
+    fn restore(&mut self, infos: Vec<PathBuf>) {
+        let Some(generation) = self.quit.as_ref().map(|quit| quit.generation) else {
+            return;
+        };
+        let source = Arc::clone(&self.env.source);
+        if let Err(error) = self.env.workers.spawn(
+            move || {
+                let mut back = Vec::new();
+                let mut failed = None;
+                for info in infos {
+                    match source.restore(&info) {
+                        Ok(()) => back.push(info),
+                        Err(error) => failed = Some(error),
+                    }
+                }
+                (generation, back, failed)
+            },
+            |(generation, infos, failed)| Message::Restored {
+                generation,
+                infos,
+                failed,
+            },
+        ) {
+            eprintln!("malaquita: no thread for the restore: {error}");
+        }
     }
 
     fn ficha_event(&mut self, ev: &UiEvent) -> bool {
@@ -584,6 +739,9 @@ impl Malaquita {
         if self.screen == Screen::Ficha {
             self.ficha = None;
         }
+        if self.screen == Screen::Quit {
+            self.quit = None;
+        }
         self.search_open = false;
         self.screen = screen;
         if screen == Screen::Section {
@@ -710,6 +868,28 @@ impl Malaquita {
             Message::Card,
         ) {
             eprintln!("malaquita: no thread for the card: {error}");
+        }
+    }
+
+    /// Reads what the card's application has created, when it is installed.
+    fn read_created(&self) {
+        let Some(targets) = self.card.card().map(|card| card.installed_as.clone()) else {
+            return;
+        };
+        if targets.is_empty() {
+            return;
+        }
+        let ticket = self.card.ticket();
+        let source = Arc::clone(&self.env.source);
+        let calisto = Arc::clone(&self.env.calisto);
+        if let Err(error) = self.env.workers.spawn(
+            move || (ticket, read_created(&*source, &*calisto, &targets)),
+            |(ticket, created)| Message::Created {
+                ticket,
+                created: Box::new(created),
+            },
+        ) {
+            eprintln!("malaquita: no thread for the card's folders: {error}");
         }
     }
 
@@ -908,8 +1088,21 @@ impl Malaquita {
             .current()
             .filter(|c| c.id == id)
             .map(|c| c.job.title.clone());
+        for msg in &msgs {
+            if let Some(quit) = &mut self.quit {
+                quit.report(id, msg);
+            }
+            if let RunMsg::Trashed(report) = msg {
+                for page in &mut self.pages {
+                    page.trashed(report);
+                }
+            }
+        }
         let applied = self.panel.apply(id, msgs);
         let finished = applied.finished?;
+        if let Some(quit) = &mut self.quit {
+            quit.finished(id, finished == malaquita_proto::Outcome::Done);
+        }
         for page in &mut self.pages {
             page.invalidate();
         }
@@ -1041,6 +1234,7 @@ impl Malaquita {
             Screen::Ficha => self
                 .ficha_item()
                 .map_or_else(|| copy::appimage::LABEL.to_owned(), |item| item.name),
+            Screen::Quit => self.quit.as_ref().map(Quit::title).unwrap_or_default(),
         }
     }
 
@@ -1056,6 +1250,7 @@ impl Malaquita {
                 Some(version) => format!("{} · {version}", copy::appimage::LABEL),
                 None => copy::appimage::LABEL.to_owned(),
             }),
+            Screen::Quit => self.quit.as_ref().map(Quit::status),
             Screen::Card | Screen::Appimage => None,
         };
         text.filter(|text| !text.is_empty())
@@ -1089,6 +1284,7 @@ impl Malaquita {
             Screen::Card => Section::ALL.len() + 1,
             Screen::Appimage => Section::ALL.len() + 2,
             Screen::Ficha => Section::ALL.len() + 3,
+            Screen::Quit => Section::ALL.len() + 4,
         };
         let mut main = view::col(main_key())
             .grow()
@@ -1161,6 +1357,10 @@ impl Malaquita {
             Screen::Ficha => self.ficha.as_ref().map_or_else(
                 || crate::section::placeholder_page(self.section, cx.theme),
                 |f| f.view(area, &*self.env.calisto, cx),
+            ),
+            Screen::Quit => self.quit.as_ref().map_or_else(
+                || crate::section::placeholder_page(self.section, cx.theme),
+                |quit| quit.view(area, cx),
             ),
             Screen::Section => match self.section {
                 Section::Explore => self.explore.view(area, cx),
@@ -1253,6 +1453,7 @@ impl Malaquita {
             },
             Screen::Appimage => self.sheet_event(ev),
             Screen::Ficha => self.ficha_event(ev),
+            Screen::Quit => self.quit_event(ev),
         }
     }
 
@@ -1288,7 +1489,15 @@ impl Malaquita {
                 self.search.aur_found(found);
             }
             Message::Card(loaded) => {
-                self.card.loaded(loaded);
+                if self.card.loaded(loaded) {
+                    self.read_created();
+                }
+            }
+            Message::Created { ticket, created } => self.card.created(ticket, *created),
+            Message::FichaCreated { name, created } => {
+                if let Some(ficha) = self.ficha.as_mut().filter(|f| f.name() == name) {
+                    ficha.created(*created);
+                }
             }
             Message::Operate(request) => self.operate(request),
             Message::Inspected { generation, answer } => {
@@ -1298,7 +1507,31 @@ impl Malaquita {
             }
             Message::CalistoChanged => self.calisto_changed(),
             Message::Resolved(Ok(Resolved::Job(job))) => return self.enqueue(job),
-            Message::Resolved(Ok(Resolved::Plan(plan))) => self.dialog = Some(Dialog::Remove(plan)),
+            Message::Resolved(Ok(Resolved::Plan(plan))) => self.open_quit(What::software(plan)),
+            Message::Leftovers {
+                generation,
+                listing,
+            } => {
+                if let Some(quit) = &mut self.quit {
+                    quit.loaded(generation, *listing);
+                }
+            }
+            Message::Restored {
+                generation,
+                infos,
+                failed,
+            } => {
+                if let Some(quit) = &mut self.quit {
+                    quit.restored(generation, &infos);
+                }
+                return match failed {
+                    None => Say::info(copy::leftovers::RESTORED),
+                    Some(error) => {
+                        eprintln!("malaquita: {error}");
+                        Say::error(copy::leftovers::RESTORE_FAILED)
+                    }
+                };
+            }
             Message::Resolved(Err(error)) => {
                 eprintln!("malaquita: {error}");
                 return Say::error(copy::notice::OPERATION_UNAVAILABLE);
@@ -1390,6 +1623,7 @@ pub(crate) fn resolve(
         (Origin::Flathub { .. }, OperateKind::Remove) => {
             let job = Job::from_operate(request, None).map_err(fail)?;
             Ok(Resolved::Plan(RemoveConfirm {
+                id: request.id.clone(),
                 name: request.name.clone(),
                 flatpak: true,
                 dependents: Vec::new(),
@@ -1523,6 +1757,11 @@ impl App for Malaquita {
             Screen::Ficha => {
                 if let Some(ficha) = &mut self.ficha {
                     ficha.tick(cx);
+                }
+            }
+            Screen::Quit => {
+                if let Some(quit) = &mut self.quit {
+                    quit.tick(cx);
                 }
             }
         }

@@ -2057,6 +2057,8 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "siderita-ops",
+ "thiserror 2.0.20",
 ]
 
 [[package]]

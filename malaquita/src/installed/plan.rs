@@ -92,6 +92,7 @@ pub fn removal_plan(
         .chain(dependents.iter().map(|(n, _)| n.clone()))
         .collect();
     Ok(Some(RemoveConfirm {
+        id: target.name.clone(),
         name: target.name.clone(),
         flatpak: false,
         dependents,

@@ -106,7 +106,9 @@ impl Runner {
     pub fn run(&self, step: &Step, control: &Control, sink: &mut dyn FnMut(RunEvent)) -> Outcome {
         match step {
             // The window runs these against Calisto itself (`panel::run::run_job`).
-            Step::Appimage(_) => Outcome::Refused,
+            Step::Appimage(_) | Step::Withdraw(_) | Step::Rewithdraw(_) | Step::Trash { .. } => {
+                Outcome::Refused
+            }
             Step::Helper(request) => self.helper(request, control, sink),
             Step::Aur { mode, shown } => self.aur(mode, shown, control, sink),
             Step::Flatpak { args } => self.flatpak(args, control, sink),

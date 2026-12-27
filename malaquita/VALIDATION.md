@@ -158,3 +158,58 @@ and installs Calisto's window-approval release.
 - **Pass condition:** the sheet has the «Ventanas» fact «X11 propio» and offers «Instalar»; the application opens
 - **Result:** run by the author on 2026-12-27 with Calisto 0.12.1
 - **Evidence:** passed: LMMS 1.2.2 installed with `"X11 propio"` and opened. Before Calisto 0.12.1 it was not judged as needing X11
+
+## VAL-MAL-15 — Removing an application lists and trashes what it leaves
+
+- **Status:** pending
+- **Related implementation:** `MAL-3`, plan
+  `CODIGO/docs/planes/2026-12-27-malaquita-restos-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.13 or later running
+- **Procedure:** install an application from the repositories, run it once, then remove it from Instalados and press the button that removes and moves to the Trash
+- **Pass condition:** the page lists its folders with a reason and a size before anything happens; only the marked ones are in the Trash and «Restaurar de la papelera» brings them back
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-16 — What is not safe is not offered or not marked
+
+- **Status:** pending
+- **Related implementation:** `MAL-3`, plan
+  `CODIGO/docs/planes/2026-12-27-malaquita-restos-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.13 or later running
+- **Procedure:** remove an application that shares a folder with another installed one, and open the page of one with documents
+- **Pass condition:** shared and document folders have no checkbox to tick; name-only matches come unmarked
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-17 — Leftovers of applications already removed
+
+- **Status:** pending
+- **Related implementation:** `MAL-3`, plan
+  `CODIGO/docs/planes/2026-12-27-malaquita-restos-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.13 or later running
+- **Procedure:** open Mantenimiento after removing an application with «Solo quitar la app»
+- **Pass condition:** its folders appear under `Restos de apps quitadas`; unticking one survives leaving and coming back to the section
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-18 — An AppImage is removed with its permissions and its home
+
+- **Status:** pending
+- **Related implementation:** `MAL-3`, plan
+  `CODIGO/docs/planes/2026-12-27-malaquita-restos-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.13 or later running
+- **Procedure:** give an AppImage a file from the portal, then remove it with its home marked
+- **Pass condition:** the page lists the file and keeps it; its permissions are withdrawn and the home goes to the Trash
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-19 — Without Calisto only names are offered
+
+- **Status:** pending
+- **Related implementation:** `MAL-3`, plan
+  `CODIGO/docs/planes/2026-12-27-malaquita-restos-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.13 or later running
+- **Procedure:** stop Calisto and open the removal page of an installed application
+- **Pass condition:** the page says Calisto does not answer and what it shows instead; nothing observed only by name comes marked without a reason
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

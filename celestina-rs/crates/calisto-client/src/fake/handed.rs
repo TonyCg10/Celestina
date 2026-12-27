@@ -43,7 +43,7 @@ impl FakeState {
     }
 
     pub(super) fn handed(&self, name: &str) -> Result<Handed, CallError> {
-        if !self.has_profile(name) {
+        if !self.has_profile(name) && !self.handed.contains_key(name) {
             return Err(CallError::Invalid("no profile of that name"));
         }
         if self.portal_silent {
@@ -68,7 +68,7 @@ impl FakeState {
         let [Action::HandedWithdraw { name, ids }] = actions else {
             return Ok(refusal(Reason::InvalidTarget, dry_run));
         };
-        if !self.has_profile(name) {
+        if !self.has_profile(name) && !self.handed.contains_key(name) {
             return Ok(refusal(Reason::InvalidTarget, dry_run));
         }
         if self.portal_silent {

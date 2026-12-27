@@ -24,7 +24,6 @@ use crate::{
     appimage::{ficha, run, sheet},
     args::{Args, Open},
     copy::{appimage as words, updates as words_updates},
-    dialogs::Dialog,
     fake::Scripted,
     installed::{Installed, KindFilter, OriginFilter, Sort},
     jobs::{Job, Step},
@@ -416,11 +415,14 @@ fn removal_asks_first_and_cancel_removes_nothing() {
     let (mut app, _) = window();
     app.open_ficha("krita".to_owned());
     click(&mut app, ficha::remove_key());
+    assert_eq!(app.screen(), Screen::Quit);
+    let job = app.quit().expect("the removal page").job(false);
     assert!(matches!(
-        app.dialog(),
-        Some(Dialog::RemoveAppimage { job, previous: false, .. })
-            if matches!(&job.steps[..], [Step::Appimage(Action::AppimageRemove { name })] if name == "krita")
+        &job.steps[..],
+        [Step::Withdraw(_), Step::Appimage(Action::AppimageRemove { name })] if name == "krita"
     ));
+    click(&mut app, crate::leftovers::quit::cancel_key());
+    assert_eq!(app.screen(), Screen::Ficha);
     assert!(app.panel().current().is_none());
 }
 

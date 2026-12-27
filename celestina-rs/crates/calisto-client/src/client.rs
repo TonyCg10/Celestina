@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::footprint::{Footprint, MAX_FOOTPRINT_ITEMS};
 use crate::handed::{valid_handed_id, Handed, MAX_HANDED_IDS};
 use crate::net::{Held, NetRequest, NetResult, NET_IDLE, NET_VERSION, PENDING_KEY};
 use crate::profiles::X11Support;
@@ -27,7 +28,10 @@ use crate::proto::{
 pub const NEEDS_NEWER: &str = "needs Calisto 0.4";
 
 /// The newest protocol version this client speaks.
-const MAX_VERSION: u32 = 11;
+const MAX_VERSION: u32 = 12;
+
+/// The version that carries `footprint`.
+const FOOTPRINT_VERSION: u32 = 12;
 
 /// The version that carries `profile_set x11`.
 const X11_VERSION: u32 = 11;
@@ -155,6 +159,14 @@ pub trait Source: Send + Sync {
     /// [`CallError`] when the service gave no list.
     fn handed(&self, _name: &str) -> Result<Handed, CallError> {
         Err(CallError::Invalid("this source has no profiles"))
+    }
+    /// The whole footprint inventory (protocol 12); changes nothing. A service below 12 is
+    /// [`CallError::Invalid`] with [`NEEDS_NEWER`].
+    ///
+    /// # Errors
+    /// [`CallError`] when the service gave no inventory.
+    fn footprint(&self) -> Result<Footprint, CallError> {
+        Err(CallError::Invalid("this source has no footprint"))
     }
     /// The isolated profiles, sorted by name; empty while the area is not ready.
     fn profiles(&self) -> Vec<ProfileItem> {
@@ -445,6 +457,7 @@ fn needs_version(request: &Request) -> u32 {
         Request::ProfileFind { .. } => 8,
         Request::AppimageInspect { .. } | Request::AppimageCheck { .. } => 9,
         Request::Handed { .. } => 10,
+        Request::Footprint { .. } => FOOTPRINT_VERSION,
         Request::Act { actions, .. } => actions
             .iter()
             .map(|action| match action {
@@ -856,6 +869,53 @@ impl Client {
         }
     }
 
+    /// Every page of the inventory, one blocking call each (protocol 12), bounded at
+    /// [`MAX_FOOTPRINT_ITEMS`].
+    ///
+    /// # Errors
+    /// [`CallError`] when a page did not come back; a service below 12 is
+    /// [`CallError::Invalid`] with [`NEEDS_NEWER`].
+    pub fn footprint(&self) -> Result<Footprint, CallError> {
+        let mut inventory = Footprint::default();
+        let mut from = 0;
+        loop {
+            let message = match self.call(&Request::Footprint { from }) {
+                Ok((message, _, _)) => message,
+                Err(CallError::Incompatible | CallError::ReadOnly)
+                    if self.older_than_footprint() =>
+                {
+                    return Err(CallError::Invalid(NEEDS_NEWER))
+                }
+                Err(error) => return Err(error),
+            };
+            let Message::Footprint {
+                observing,
+                since,
+                next,
+                items,
+            } = message
+            else {
+                return Err(CallError::Unexpected);
+            };
+            inventory.observing = observing;
+            inventory.since = since;
+            inventory.items.extend(items);
+            inventory.items.truncate(MAX_FOOTPRINT_ITEMS);
+            match next {
+                // A page that does not move forward would loop for ever.
+                Some(next) if next > from && inventory.items.len() < MAX_FOOTPRINT_ITEMS => {
+                    from = next;
+                }
+                _ => return Ok(inventory),
+            }
+        }
+    }
+
+    fn older_than_footprint(&self) -> bool {
+        let version = self.shared.state().version;
+        version != 0 && version < FOOTPRINT_VERSION
+    }
+
     /// One blocking `appimage_inspect` call on its own connection (protocol 9).
     ///
     /// # Errors
@@ -904,7 +964,7 @@ impl Client {
         }
     }
 
-    /// Tries the version the subscriptions negotiated (11 before the first hello), then lower ones
+    /// Tries the version the subscriptions negotiated (12 before the first hello), then lower ones
     /// the service lists. A rejected version means the service did nothing, so going lower is
     /// not a resend; an action is never sent twice at the same version.
     /// Returns the answer with the connection and version that carried it.
@@ -1021,6 +1081,9 @@ impl Source for Client {
     }
     fn handed(&self, name: &str) -> Result<Handed, CallError> {
         Client::handed(self, name)
+    }
+    fn footprint(&self) -> Result<Footprint, CallError> {
+        Client::footprint(self)
     }
     fn appimage_inspect(&self, path: &str) -> Result<Result<Inspected, Reason>, CallError> {
         Client::appimage_inspect(self, path)
@@ -1238,7 +1301,7 @@ impl Worker {
         }
     }
 
-    /// The newest version both sides speak: 11, then what the service lists below it.
+    /// The newest version both sides speak: 12, then what the service lists below it.
     fn negotiate(&self) -> Result<(u32, Hello), Fail> {
         let mut version = MAX_VERSION;
         loop {

@@ -14,6 +14,7 @@ use taffy::{LengthPercentage, LengthPercentageAuto};
 
 use crate::{
     copy,
+    leftovers::section::created_view,
     rows::{origin_label, origin_tone},
     source::OperateKind,
     widgets::{blank, chips, column, id_of, label, labelled, note, plate, style, tile},
@@ -194,6 +195,9 @@ impl CardPage {
             .map(|(block, weight)| (block(each), weight))
             .collect();
         page_blocks.push(page::cards("malaquita-card", width, blocks));
+        if let Some(created) = self.created.as_ref().filter(|_| origin.installed) {
+            page_blocks.extend(created_view(created, width, cx));
+        }
         if !card.has_card && !matches!(origin.origin, Origin::Aur) {
             page_blocks.push(note(
                 Key::named("malaquita-card-unseen"),

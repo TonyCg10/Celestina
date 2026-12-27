@@ -137,6 +137,11 @@ impl Panel {
         None
     }
 
+    /// The id of the job queued last.
+    pub fn last_id(&self) -> u64 {
+        self.next_id
+    }
+
     pub fn current(&self) -> Option<&Current> {
         self.current.as_ref()
     }
@@ -190,6 +195,8 @@ impl Panel {
                     }
                 }
                 RunMsg::Failed(at) => current.failed.push(at),
+                // The window keeps these for the page that asked.
+                RunMsg::Trashed(_) | RunMsg::Withdrawn | RunMsg::WithdrawFailed => {}
                 RunMsg::Event(event) => {
                     // Past the switch Calisto no longer cuts the job.
                     if let RunEvent::Appimage {

@@ -27,6 +27,8 @@ const LINE_ROOM: f32 = 1.7;
 /// What a removal confirms.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoveConfirm {
+    /// The Flatpak id or package name asked for.
+    pub id: String,
     pub name: String,
     pub flatpak: bool,
     /// What goes with it, because it needs it: `(name, bytes)`.
@@ -54,18 +56,11 @@ pub struct CleanConfirm {
 /// A dialog the window owns, apart from the question of a running transaction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dialog {
-    Remove(RemoveConfirm),
     Clean(CleanConfirm),
     /// The window is asked to close with an operation running.
     Close,
     /// The same, when the operation is Calisto's: closing does not cancel it.
     CloseAppimage,
-    /// Before removing an installed `AppImage`.
-    RemoveAppimage {
-        name: String,
-        previous: bool,
-        job: Box<Job>,
-    },
 }
 
 /// What a dialog's button asked for.
@@ -112,9 +107,7 @@ impl Dialog {
     /// The job a confirmed dialog runs; none for closing.
     pub fn job(&self) -> Option<&Job> {
         match self {
-            Dialog::Remove(remove) => Some(&remove.job),
             Dialog::Clean(clean) => Some(&clean.job),
-            Dialog::RemoveAppimage { job, .. } => Some(job),
             Dialog::Close | Dialog::CloseAppimage => None,
         }
     }
@@ -122,30 +115,6 @@ impl Dialog {
     /// The dialog, for the window's modal card.
     pub fn view(&self, cx: &ViewCx<'_>) -> View {
         let (title, lead, lines, extras, verb) = match self {
-            Dialog::Remove(remove) => {
-                let mut lines: Vec<(String, u64)> = vec![(remove.name.clone(), 0)];
-                lines.extend(remove.dependents.iter().cloned());
-                lines.extend(remove.deps.iter().cloned());
-                let mut extras = Vec::new();
-                if !remove.dependents.is_empty() {
-                    extras.push(copy::dialog::remove_dependents(remove.dependents.len()));
-                }
-                if !remove.deps.is_empty() {
-                    extras.push(copy::dialog::REMOVE_DEPS.to_owned());
-                }
-                if remove.flatpak {
-                    extras.push(copy::dialog::REMOVE_FLATPAK_DATA.to_owned());
-                } else if remove.freed > 0 {
-                    extras.push(copy::dialog::frees(remove.freed));
-                }
-                (
-                    copy::dialog::remove_title(&remove.name),
-                    copy::dialog::REMOVE_LEAD,
-                    lines,
-                    extras,
-                    copy::dialog::REMOVE,
-                )
-            }
             Dialog::Clean(clean) => {
                 let mut extras = Vec::new();
                 if clean.permanent {
@@ -161,20 +130,6 @@ impl Dialog {
                     extras,
                     copy::dialog::CLEAN,
                 )
-            }
-            Dialog::RemoveAppimage { name, previous, .. } => {
-                let body = view::col(Key::named("malaquita-dialog-body")).child(paragraph(
-                    "malaquita-dialog-lead",
-                    copy::appimage::remove_body(*previous),
-                    cx,
-                ));
-                return pieces::dialog(
-                    PREFIX,
-                    &copy::appimage::remove_title(name),
-                    body,
-                    destructive(copy::appimage::REMOVE, cx),
-                    cx,
-                );
             }
             Dialog::Close | Dialog::CloseAppimage => {
                 let body = if matches!(self, Dialog::Close) {

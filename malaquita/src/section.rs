@@ -4,6 +4,7 @@ use celestina_app::{nav::Section as NavSection, AppCx, TickCx, UiEvent, View, Vi
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key};
 use malaquita_core::install::HelperState;
+use malaquita_core::leftovers::trash::Report;
 
 use crate::{
     copy, dialogs::Dialog, history, installed, jobs::Job, maintenance, source::Operate, updates,
@@ -199,6 +200,9 @@ pub trait SectionView {
 
     /// An operation changed the machine: the data is stale and is read again next time.
     fn invalidate(&mut self) {}
+
+    /// A job moved folders to the Trash.
+    fn trashed(&mut self, _report: &Report) {}
 
     /// The helper's state, read at start.
     fn set_helper(&mut self, _state: &HelperState) {}

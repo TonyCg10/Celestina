@@ -1027,10 +1027,11 @@ fn a_long_reboot_list_is_summarised() {
 }
 
 #[test]
-fn remove_dialog_lists_dependents() {
+fn the_removal_page_lists_dependents() {
     let job = Job::remove("gtk3", "Repositorio extra", &["gtk3".to_owned()]).expect("a plain name");
     let mut app = ready();
     let confirm = dialogs::RemoveConfirm {
+        id: "gtk3".to_owned(),
         name: "gtk3".to_owned(),
         flatpak: false,
         dependents: vec![("gimp".to_owned(), 90 << 20)],
@@ -1039,13 +1040,21 @@ fn remove_dialog_lists_dependents() {
         job,
     };
     app.apply(Message::Resolved(Ok(crate::app::Resolved::Plan(confirm))));
-    let shown = modal_texts(&app);
-    assert_has(&shown, &copy::dialog::remove_title("gtk3"));
+    let env = app.env();
+    let (source, calisto) = (Arc::clone(&env.source), Arc::clone(&env.calisto));
+    let page = app.quit().expect("the removal page");
+    let generation = page.generation;
+    let listing = crate::leftovers::quit::read(&*source, &*calisto, &page.what.clone());
+    app.apply(Message::Leftovers {
+        generation,
+        listing: Box::new(listing),
+    });
+    let shown = window_texts(&app, WIDE);
+    assert_has(&shown, "Quitar gtk3");
     assert_has(&shown, &copy::dialog::remove_dependents(1));
     assert!(shown.iter().any(|t| t == "gimp"), "{shown:#?}");
-    assert_has(&shown, copy::dialog::REMOVE);
-    // Confirming queues the removal.
-    assert!(app.dialog().and_then(Dialog::job).is_some());
+    assert_has(&shown, copy::leftovers::REMOVE_AND_TRASH);
+    assert!(app.panel().current().is_none());
 }
 
 #[test]
@@ -1354,8 +1363,9 @@ const MIN_SIZE: (f32, f32) = (640.0, 420.0);
 
 const LONG: &str = "org.gnome.SomethingWithAVeryLongNameThatNoEstimateWouldKeepInOneRow";
 
-fn long_remove() -> Dialog {
-    Dialog::Remove(dialogs::RemoveConfirm {
+fn long_remove() -> dialogs::RemoveConfirm {
+    dialogs::RemoveConfirm {
+        id: "gtk3".to_owned(),
         name: "gtk3".to_owned(),
         flatpak: false,
         dependents: (0..20)
@@ -1364,7 +1374,7 @@ fn long_remove() -> Dialog {
         deps: vec![("libold".to_owned(), 5 << 20)],
         freed: 120 << 20,
         job: Job::remove("gtk3", "Repositorio extra", &["gtk3".to_owned()]).expect("a plain name"),
-    })
+    }
 }
 
 #[test]
@@ -1392,6 +1402,22 @@ fn every_page_fits() {
     running.enqueue(pending_job("Actualizando Flatpak"));
     windows.push(("panel".to_owned(), running));
 
+    let (mut quitting, scripted, _) = crate::leftovers::tests::window();
+    crate::leftovers::tests::removing(&mut quitting, &scripted, "gimp");
+    windows.push(("quit".to_owned(), quitting));
+
+    let (mut card, from, calisto) = crate::leftovers::tests::window();
+    calisto.set_footprint(Some(crate::fake::scripted_footprint()));
+    show_card(&mut card, &from, "gimp");
+    let targets = card.card().card().expect("read").installed_as.clone();
+    let created =
+        crate::leftovers::section::read_created(from.as_ref(), calisto.as_ref(), &targets);
+    card.apply(Message::Created {
+        ticket: card.card().ticket(),
+        created: Box::new(created),
+    });
+    windows.push(("created".to_owned(), card));
+
     for (name, app) in &windows {
         let build = |theme: &Theme, size| themed(theme, size, |cx| app.view(cx));
         assert_eq!(
@@ -1401,14 +1427,24 @@ fn every_page_fits() {
         );
     }
 
-    let mut maintenance = crate::maintenance::Maintenance::new(env_of(Arc::clone(&source)));
-    maintenance.read(source.maintenance());
+    let calisto = Arc::new(calisto_client::FakeSource::preview());
+    calisto.set_footprint(Some(crate::fake::scripted_footprint()));
+    let maintenance = crate::leftovers::tests::maintenance(&source, &calisto);
+    // The page inside the window's frame: its rows and the leftovers below them.
+    let window = ready_with(Arc::clone(&source));
+    let build = |theme: &Theme, size| {
+        themed(theme, size, |cx| {
+            let area = crate::widgets::page_area(cx.theme, cx.size);
+            window.frame(cx, maintenance.view(area, cx), "Mantenimiento", None)
+        })
+    };
+    assert_eq!(
+        check_fit(&build, MIN_SIZE),
+        Vec::<FitFault>::new(),
+        "leftovers"
+    );
     let clean = maintenance.confirmation().expect("preselected rows");
-    for (name, shown) in [
-        ("remove", long_remove()),
-        ("clean", clean),
-        ("close", Dialog::Close),
-    ] {
+    for (name, shown) in [("clean", clean), ("close", Dialog::Close)] {
         let build =
             |theme: &Theme, size| dialog(themed(theme, size, |cx| shown.view(cx)), size, theme);
         assert_eq!(
@@ -1438,13 +1474,19 @@ fn themed(
 fn no_estimated_widths() {
     let mut app = ready();
     app.apply(Message::Resolved(Ok(crate::app::Resolved::Plan(
-        match long_remove() {
-            Dialog::Remove(remove) => remove,
-            other => panic!("{other:?}"),
-        },
+        long_remove(),
     ))));
     // The view holds every name whole; the painter cuts what does not fit.
-    assert_has(&modal_texts(&app), &format!("{LONG}0"));
+    let env = app.env();
+    let (from, calisto) = (Arc::clone(&env.source), Arc::clone(&env.calisto));
+    let page = app.quit().expect("the removal page");
+    let generation = page.generation;
+    let listing = crate::leftovers::quit::read(&*from, &*calisto, &page.what.clone());
+    app.apply(Message::Leftovers {
+        generation,
+        listing: Box::new(listing),
+    });
+    assert_has(&window_texts(&app, WIDE), &format!("{LONG}0"));
     let source = Arc::new(Scripted::new());
     let mut page = crate::updates::Updates::new(env_of(Arc::clone(&source)));
     let mut read = source.updates();

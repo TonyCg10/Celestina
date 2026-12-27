@@ -24,6 +24,7 @@ pub mod fake;
 pub mod history;
 pub mod installed;
 pub mod jobs;
+pub mod leftovers;
 pub mod maintenance;
 pub mod panel;
 pub mod rows;

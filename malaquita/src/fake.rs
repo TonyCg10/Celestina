@@ -3,10 +3,12 @@
 //! and Flathub, an app only in Flathub, a package with no card, one AUR package) that touches
 //! neither the system nor the network, and records what the window asks of it.
 
+use calisto_client::footprint::{Footprint, FootprintItem, Writer, WriterKind};
+use celestina_core::CancellationToken;
 use std::{
     collections::{HashSet, VecDeque},
-    path::PathBuf,
-    sync::Mutex,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -19,15 +21,17 @@ use malaquita_core::{
     flatpak::{Installation, InstalledApp, Permissions, Ref},
     history::{Action, Change, FlatpakChange, Kind, Transaction},
     install::HelperState,
+    leftovers::{parse_desktop, store, trash::Sent, App, Disk, Identity},
     news::NewsItem,
     run::RunEvent,
 };
-use malaquita_proto::{Event, Outcome, Stage};
+use malaquita_proto::{Event, Outcome, Request, Stage};
 
 use crate::{
     history::HistoryRead,
     installed::InstalledData,
     jobs::Step,
+    leftovers::Software,
     maintenance::MaintenanceRead,
     panel::run::Control,
     source::{FlatpakFacts, Library, Source},
@@ -249,6 +253,16 @@ pub struct Scripted {
     script: Mutex<VecDeque<(Vec<RunEvent>, Outcome)>>,
     steps: Mutex<Vec<Step>>,
     launched: Mutex<Vec<String>>,
+    trashed: Arc<Mutex<Vec<PathBuf>>>,
+    trash_refuses: Mutex<Option<PathBuf>>,
+    trash_partial: Mutex<Option<PathBuf>>,
+    /// The token of the last move.
+    token: Mutex<Option<CancellationToken>>,
+    /// The package someone installs again while the first folder moves.
+    reinstall: Mutex<Option<String>>,
+    kept: Mutex<store::State>,
+    /// Packages a job removed.
+    removed: Mutex<Vec<String>>,
     helper: Mutex<Option<HelperState>>,
     updates: Mutex<Option<UpdatesRead>>,
     flatpak_installed: Mutex<HashSet<(String, String)>>,
@@ -259,6 +273,31 @@ pub struct Scripted {
 impl Scripted {
     pub fn new() -> Scripted {
         Scripted::default()
+    }
+
+    /// The folders moved to the Trash and not taken back.
+    pub fn trashed(&self) -> Vec<PathBuf> {
+        lock(&self.trashed).clone()
+    }
+
+    /// The Trash refuses `path`.
+    pub fn refuse_trash(&self, path: &str) {
+        *lock(&self.trash_refuses) = Some(Path::new(FAKE_HOME).join(path));
+    }
+
+    /// The Trash leaves something of `path` behind.
+    pub fn leave_partial(&self, path: &str) {
+        *lock(&self.trash_partial) = Some(Path::new(FAKE_HOME).join(path));
+    }
+
+    /// `name` is installed again while the next folder moves.
+    pub fn reinstall_on_trash(&self, name: &str) {
+        *lock(&self.reinstall) = Some(name.to_owned());
+    }
+
+    /// The token the last move to the Trash was given.
+    pub fn trash_token(&self) -> Option<CancellationToken> {
+        lock(&self.token).clone()
     }
 
     /// A scripted machine with no `paru`.
@@ -584,6 +623,9 @@ impl Source for Scripted {
             events.into_iter().for_each(&mut *sink);
             return outcome;
         }
+        if let Step::Helper(Request::RemoveDeps(names)) = step {
+            lock(&self.removed).extend(names.iter().map(|name| name.as_str().to_owned()));
+        }
         if self.animated {
             for done in 1..=5u32 {
                 std::thread::sleep(Duration::from_millis(350));
@@ -597,6 +639,67 @@ impl Source for Scripted {
             }
         }
         Outcome::Done
+    }
+
+    fn software(&self) -> Software {
+        let removed = lock(&self.removed);
+        let mut software = scripted_software();
+        software.apps.retain(|app| {
+            !matches!(&app.identity, Identity::Package { name, .. } if removed.contains(name))
+        });
+        software
+    }
+
+    fn removed_log(&self) -> String {
+        concat!(
+            "[2026-12-20T10:00:00+0100] [ALPM] removed zed (0.160.0-1)\n",
+            "[2026-12-20T10:00:01+0100] [ALPM] removed firefox (146.0-1)\n",
+        )
+        .to_owned()
+    }
+
+    fn home(&self) -> PathBuf {
+        PathBuf::from(FAKE_HOME)
+    }
+
+    fn commands(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    fn disk(&self) -> Arc<dyn Disk + Send + Sync> {
+        Arc::new(FakeDisk::new(Arc::clone(&self.trashed)))
+    }
+
+    fn desktop_dirs(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    fn trash(&self, path: &Path, token: &CancellationToken) -> Result<Sent, String> {
+        *lock(&self.token) = Some(token.clone());
+        if lock(&self.trash_refuses).as_deref() == Some(path) {
+            return Err("scripted: the folder is busy".to_owned());
+        }
+        lock(&self.trashed).push(path.to_path_buf());
+        if let Some(name) = lock(&self.reinstall).take() {
+            lock(&self.removed).retain(|other| *other != name);
+        }
+        Ok(Sent {
+            info: path.to_path_buf(),
+            partial: lock(&self.trash_partial).as_deref() == Some(path),
+        })
+    }
+
+    fn restore(&self, info: &Path) -> Result<(), String> {
+        lock(&self.trashed).retain(|p| p != info);
+        Ok(())
+    }
+
+    fn kept(&self) -> store::State {
+        lock(&self.kept).clone()
+    }
+
+    fn keep(&self, change: &dyn Fn(&mut store::State)) {
+        change(&mut lock(&self.kept));
     }
 
     fn open_url(&self, url: &str) -> Result<(), String> {
@@ -622,5 +725,131 @@ impl Source for Scripted {
     fn open_profile(&self, profile: &str) -> Result<(), String> {
         lock(&self.barita).push(format!("calisto:{profile}"));
         Ok(())
+    }
+}
+
+/// The home of the scripted machine; nothing under it is on disk.
+pub const FAKE_HOME: &str = "/home/user";
+
+/// What Calisto has seen on the scripted machine.
+pub fn scripted_footprint() -> Footprint {
+    let item = |rel: &str, package: &str, created: bool| FootprintItem {
+        path: format!("{FAKE_HOME}/{rel}"),
+        writer: Writer {
+            kind: WriterKind::Exe,
+            id: format!("/usr/bin/{package}"),
+        },
+        package: Some(package.to_owned()),
+        created,
+        documents: false,
+        first_seen: "2026-12-07T10:00:00Z".to_owned(),
+        last_seen: "2026-12-26T10:00:00Z".to_owned(),
+    };
+    Footprint {
+        observing: true,
+        since: Some("2026-12-26T00:00:00Z".to_owned()),
+        items: vec![
+            item(".config/zen", "zen-browser", true),
+            item(".cache/zen", "zen-browser", true),
+            item(".config/GIMP", "gimp", false),
+            item(".cache/zed", "zed", true),
+        ],
+    }
+}
+
+/// What is installed on the scripted machine.
+pub fn scripted_software() -> Software {
+    let package = |name: &str, program: &str, display: &str| {
+        let mut app = App::package(name, name);
+        app.display = display.to_owned();
+        app.desktops = vec![parse_desktop(
+            name,
+            &format!("[Desktop Entry]\nName={display}\nExec={program} %U\n"),
+        )];
+        app
+    };
+    let mut spotify = App::flatpak("com.spotify.Client", "Spotify");
+    spotify.desktops = vec![parse_desktop(
+        "com.spotify.Client",
+        "[Desktop Entry]\nName=Spotify\n",
+    )];
+    Software {
+        apps: vec![
+            package("zen-browser", "/opt/zen/zen", "Zen Browser"),
+            package("gimp", "/usr/bin/gimp", "GIMP"),
+            spotify,
+        ],
+        packages_known: true,
+        flatpaks_known: true,
+    }
+}
+
+/// Folders of the scripted home and their sizes.
+const FAKE_FOLDERS: [(&str, u64); 8] = [
+    (".config/zen", 214 << 20),
+    (".cache/zen", 1208 << 20),
+    (".local/share/zen", 61 << 20),
+    (".config/zed", 3 << 20),
+    (".cache/zed", 402 << 20),
+    (".var/app/com.spotify.Client", 388 << 20),
+    (
+        ".local/share/calisto/homes/org.calisto.run.obsidian",
+        96 << 20,
+    ),
+    (".config/GIMP", 12 << 20),
+];
+
+struct FakeDisk {
+    folders: Vec<(PathBuf, u64)>,
+    trashed: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+impl FakeDisk {
+    fn new(trashed: Arc<Mutex<Vec<PathBuf>>>) -> FakeDisk {
+        FakeDisk {
+            folders: FAKE_FOLDERS
+                .iter()
+                .map(|(path, bytes)| (Path::new(FAKE_HOME).join(path), *bytes))
+                .collect(),
+            trashed,
+        }
+    }
+
+    fn there(&self, path: &Path) -> bool {
+        !lock(&self.trashed)
+            .iter()
+            .any(|gone| path.starts_with(gone))
+    }
+}
+
+impl Disk for FakeDisk {
+    fn is_dir(&self, path: &Path) -> bool {
+        self.exists(path)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        self.there(path) && self.folders.iter().any(|(f, _)| f.starts_with(path))
+    }
+
+    fn children(&self, dir: &Path) -> Vec<PathBuf> {
+        let mut children: Vec<PathBuf> = self
+            .folders
+            .iter()
+            .filter(|(f, _)| self.there(f))
+            .filter_map(|(f, _)| f.strip_prefix(dir).ok())
+            .filter_map(|rest| rest.iter().next())
+            .map(|name| dir.join(name))
+            .collect();
+        children.sort();
+        children.dedup();
+        children
+    }
+
+    fn size(&self, path: &Path) -> u64 {
+        self.folders
+            .iter()
+            .filter(|(f, _)| f.starts_with(path))
+            .map(|(_, bytes)| bytes)
+            .sum()
     }
 }

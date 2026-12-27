@@ -15,6 +15,7 @@ use celestina_ui::{view, Align, Justify, Key, View};
 
 use crate::{
     copy::{appimage as words, size::binary},
+    leftovers::section::{created_view, Created},
     widgets::{blank, column, fact, note, plate, tile, Scroller},
 };
 
@@ -58,6 +59,8 @@ pub fn item(calisto: &dyn Source, name: &str) -> Option<AppimageItem> {
 #[derive(Default)]
 pub struct Ficha {
     name: String,
+    /// What it has created in the home, once read.
+    created: Option<Created>,
     scroller: Scroller,
 }
 
@@ -65,12 +68,17 @@ impl Ficha {
     pub fn new(name: String) -> Ficha {
         Ficha {
             name,
+            created: None,
             scroller: Scroller::default(),
         }
     }
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn created(&mut self, created: Created) {
+        self.created = Some(created);
     }
 
     pub fn event(&mut self, ev: &UiEvent, calisto: &dyn Source) -> Option<FichaEvent> {
@@ -130,7 +138,10 @@ impl Ficha {
             .find(|p| p.key == item.profile)
             .map(|p| p.values);
         let width = area.0;
-        let content = card(&item, values.as_ref(), (calisto.x11_support(), width), cx);
+        let mut content = card(&item, values.as_ref(), (calisto.x11_support(), width), cx);
+        if let Some(created) = &self.created {
+            content = content.children(created_view(created, width, cx));
+        }
         self.scroller.view(scroll_key(), content, area.1)
     }
 }

@@ -13,6 +13,10 @@ malaquita-proto = { path = "../malaquita-proto" }
 celestina-updates.workspace = true
 # The AppImage wire types: what Calisto reports and the actions it takes.
 calisto-client = { path = "../calisto-client" }
+# The Trash the file manager uses: a move that never loses an entry.
+siderita-ops = { path = "../siderita-ops" }
+# Typed refusals.
+thiserror = "2"
 # XDG directories, bounded reads, private directories, the socket checks.
 celestina-core.workspace = true
 # Read-only handle on the sync and local databases (libalpm.so.16).
