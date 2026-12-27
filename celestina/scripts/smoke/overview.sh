@@ -10,7 +10,7 @@ set -eu
 # closes. Without kitty the phase is skipped with a notice and exits 0.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only overview`.
-# smoke-paths: celestina/src/overview/ celestina/src/session_menu/ celestina/src/capture/ celestina/src/screenshot/ celestina/src/launcher/ celestina/src/bubbles/ celestina/src/clipboard/ celestina/src/energy/ celestina/src/keymap/ celestina/src/lock/ celestina/src/phone/ celestina/src/shelf/ celestina/src/wallpaper/ celestina/src/tray/
+# smoke-paths: celestina/src/overview/ celestina/src/session_menu/ celestina/src/capture/ celestina/src/screenshot/ celestina/src/launcher/ celestina/src/bubbles/ celestina/src/clipboard/ celestina/src/energy/ celestina/src/keymap/ celestina/src/lock/ celestina/src/phone/ celestina/src/shelf/ celestina/src/wallpaper/ celestina/src/tray/ celestina/src/popup_input.rs
 SMOKE_PHASE=overview
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

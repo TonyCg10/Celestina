@@ -6,16 +6,12 @@ use celestina_ui::AMBIENT_FRAME;
 
 use super::*;
 use crate::{
-    island::{
-        pages::media as media_page,
-        view::{sheet_more_key, PAGE_SHEET_W},
-    },
+    island::{pages::media as media_page, view::PAGE_SHEET_W},
     pieces::SheetKind,
     sheet::geometry,
 };
 
 const ART: &str = "file:///a.png";
-const ENTER_KEY: u32 = 0xff0d;
 
 fn card_key() -> Key {
     Key::named("media-card")
@@ -149,7 +145,6 @@ fn without_a_player_the_window_is_todays_menu() {
         crate::sheet::subtitle::row_key(),
         Key::named("sheet-content"),
         Key::named("note"),
-        sheet_more_key(),
     ] {
         assert!(body_node(&island, key).is_some(), "{key:?}");
     }
@@ -171,7 +166,7 @@ fn without_a_player_the_window_is_todays_menu() {
 }
 
 #[test]
-fn the_cards_buttons_command_the_player_and_the_overflow_button_opens_the_menu() {
+fn the_cards_buttons_command_the_player() {
     let players = [player(1, true, ""), player(2, false, "")];
     let (mut island, _, t) = open(&players);
     for (key, want) in [
@@ -189,39 +184,6 @@ fn the_cards_buttons_command_the_player_and_the_overflow_button_opens_the_menu()
             [IslandAction::Media(want)],
         );
     }
-    let window = shown_rect(&island, t);
-    let button = body_node(&island, sheet_more_key()).expect("the overflow button");
-    let at = node_at(&island, sheet_more_key(), t);
-    let asked = click_at(&mut island, at, BTN_LEFT, t);
-    let [IslandAction::OpenMenu { more, keyboard }] = asked.as_slice() else {
-        panic!("the button did not ask for the menu: {asked:?}");
-    };
-    assert!(!keyboard);
-    assert!(near(
-        *more,
-        Rect {
-            x: window.x + button.x,
-            y: window.y + button.y,
-            ..button
-        }
-    ));
-    // By the keyboard too.
-    let id = body_tree(&mut island)
-        .node_by_key(sheet_more_key())
-        .expect("the overflow button");
-    let mut focused = false;
-    for _ in 0..40 {
-        feed(&mut island, key_event(0xff09), t);
-        if body_tree(&mut island).highlight().focused == Some(id) {
-            focused = true;
-            break;
-        }
-    }
-    assert!(focused, "the focus reaches the overflow button");
-    assert!(matches!(
-        feed(&mut island, key_event(ENTER_KEY), t).as_slice(),
-        [IslandAction::OpenMenu { keyboard: true, .. }]
-    ));
 }
 
 #[test]

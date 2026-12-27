@@ -70,8 +70,8 @@ use celestina_wayland::{
 
 use crate::command::{Target, Verb};
 use crate::error_chain;
-use crate::island::menu::SharedPainter;
 use crate::island::state::{CAPSULE_H, TOP_GAP};
+use crate::popup_input::SharedPainter;
 use crate::providers::settings::{ShellSettings, ShellSettingsError};
 use crate::providers::wallpaper::{WallpaperCommand, WallpaperEvent, WallpaperProvider};
 use crate::wallpaper::decode::Decoded;

@@ -206,6 +206,12 @@ pub trait PageView {
     fn title(&self) -> &str;
     /// The page's content for `cx`.
     fn view(&self, cx: &PageCx<'_>) -> View;
+    /// The round buttons at the right of the page's name (its master switches
+    /// and actions); `None` for a page without any.
+    fn header(&self, cx: &PageCx<'_>) -> Option<View> {
+        let _ = cx;
+        None
+    }
     /// The size the page asks for with `cx`, logical px; the Island clamps
     /// it to the surface.
     fn wants(&self, cx: &PageCx<'_>) -> (f32, f32);
@@ -214,6 +220,11 @@ pub trait PageView {
     /// content is measured.
     fn sheet_width(&self) -> Option<f32> {
         None
+    }
+    /// Whether its sheet, which scrolls, is built with no height bound; on
+    /// the Island page, which does not, the page keeps to the surface.
+    fn sheet_scrolls(&self) -> bool {
+        false
     }
 }
 
@@ -745,10 +756,6 @@ mod tests {
             wants: (420.0, 300.0),
             tree: &[
                 "Key(4062871517857070543) box",
-                " Key(10974953685449066664) box",
-                "  Key(8896934878583967402) box",
-                "   Key(11660445263681636402) drawing",
-                "  Key(5425448682025521546) text \"No molestar\"",
                 " Key(2551833107654166475) box",
                 "  Key(4321480622256717021) box",
                 "   Key(12128004882728413383) text \"Sin notificaciones\"",
@@ -758,17 +765,10 @@ mod tests {
             page: PageId::NOTIFICATIONS,
             fixture: "populated",
             title: "Notificaciones",
-            wants: (420.0, 386.0),
+            wants: (420.0, 302.0),
             tree: &[
                 "Key(4062871517857070543) box",
-                " Key(10974953685449066664) box",
-                "  Key(8896934878583967402) box",
-                "   Key(11660445263681636402) drawing",
-                "  Key(5425448682025521546) text \"No molestar\"",
                 " Key(2551833107654166475) box",
-                "  Key(15487842299666878042) box",
-                "   Key(12985064790912276236) drawing",
-                "    Key(4177085272364376637) text \"Borrar todo\"",
                 "  Key(16452716187036512225) box",
                 "   Key(13453905839215043437) icon",
                 "   Key(888077872929100793) box",
@@ -803,10 +803,6 @@ mod tests {
             wants: (420.0, 300.0),
             tree: &[
                 "Key(4062871517857070543) box",
-                " Key(10974953685449066664) box",
-                "  Key(8896934878583967402) box",
-                "   Key(11660445263681636402) drawing",
-                "  Key(5425448682025521546) text \"No molestar\"",
                 " Key(2551833107654166475) box",
                 "  Key(4321480622256717021) box",
                 "   Key(12128004882728413383) text \"Otro programa atiende las notificaciones: noctalia\"",

@@ -148,7 +148,13 @@ fn clipboard_view(theme: &Theme, confirming: bool) -> View {
     let panel = a_panel(confirming);
     let state = ConnectivityState::default();
     at_rest(theme, |controls| {
-        pages::clipboard::Clipboard.view(&page_cx(controls, theme, &panel, None, &state))
+        let cx = page_cx(controls, theme, &panel, None, &state);
+        let mut shown = pages::clipboard::Clipboard.view(&cx);
+        // The page's actions are its header's buttons.
+        shown
+            .children
+            .splice(0..0, pages::clipboard::Clipboard.header(&cx));
+        shown
     })
 }
 
@@ -215,11 +221,6 @@ fn buttons_have_the_token_height_at_text_scales_1_0_and_1_3() {
                 ),
                 steps::secondary_key(),
             ),
-            // Normal and Cancel, then Main, of the clipboard's toolbar.
-            (clipboard_view(&theme, false), clipboard::pause_key()),
-            (clipboard_view(&theme, false), clipboard::clear_key()),
-            (clipboard_view(&theme, true), clipboard::confirm_key()),
-            (clipboard_view(&theme, true), clipboard::cancel_key()),
             // The place picker: Normal and Destructive.
             (place_view(&theme, Some(&a_reading())), place::back_key()),
             (place_view(&theme, Some(&a_reading())), place::remove_key()),
@@ -271,13 +272,6 @@ fn cancel_is_text_only() {
     let cancel = node(&view, steps::secondary_key());
     assert_eq!(plate(cancel).alpha, 0.0, "no plate until the pointer comes");
     assert!(cancel.interactive && cancel.focusable);
-    // The clipboard's confirmation has the same.
-    let view = clipboard_view(&theme, true);
-    assert_eq!(plate(node(&view, clipboard::cancel_key())).alpha, 0.0);
-    // An ordinary button has its plate at rest.
-    let view = clipboard_view(&theme, false);
-    let pause = plate(node(&view, clipboard::pause_key()));
-    assert_eq!((pause.role, pause.alpha), (Role::ControlFill, 1.0));
 }
 
 #[test]
@@ -421,11 +415,7 @@ fn every_button_keeps_its_key_and_its_action() {
     assert!(island.step.is_none());
     // The keys of the other pages' buttons are the ones the Island maps.
     let view = clipboard_view(&Theme::dark(), true);
-    for key in [
-        clipboard::pause_key(),
-        clipboard::confirm_key(),
-        clipboard::cancel_key(),
-    ] {
+    for key in [clipboard::confirm_key(), clipboard::cancel_key()] {
         let button = node(&view, key);
         assert!(button.interactive && button.focusable, "{key:?}");
     }
@@ -461,11 +451,14 @@ fn a_dim_connect_is_left_out_of_the_tab_order() {
 fn the_clipboard_delete_is_danger_and_after_cancel() {
     let theme = Theme::dark();
     let view = clipboard_view(&theme, true);
-    let bar = node(&view, Key::named("clip-bar"));
+    let bar = node(&view, Key::named("header-bar"));
     let at = |key| bar.children.iter().position(|part| part.key == key);
     assert!(at(clipboard::cancel_key()) < at(clipboard::confirm_key()));
-    assert_eq!(
-        plate(node(&view, clipboard::confirm_key())).role,
-        Role::Danger
-    );
+    assert!(matches!(
+        node(&view, clipboard::confirm_key()).kind,
+        ViewKind::Box {
+            fill: Some(Role::Danger),
+            ..
+        }
+    ));
 }

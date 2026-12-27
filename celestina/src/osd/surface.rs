@@ -52,8 +52,8 @@ use celestina_wayland::{
 
 use super::view::{Metrics, OsdView};
 use super::{OsdRuntime, OsdTick, Suppression, NAMESPACE};
-use crate::island::menu::SharedPainter;
 use crate::notifications::island_notice::Level;
+use crate::popup_input::SharedPainter;
 use crate::providers::audio::{AudioEvent, Device};
 use crate::providers::brightness::BrightnessEvent;
 

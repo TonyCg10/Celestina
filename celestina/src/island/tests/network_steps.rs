@@ -20,7 +20,6 @@ use crate::{
     island::{
         pages::steps::{self, SheetStep, StepFocus},
         step_state::StepState,
-        view::sheet_more_key,
     },
     pieces::SheetKind,
     sheet::subtitle,
@@ -704,9 +703,8 @@ fn the_subtitle_shows_the_back_control_and_the_steps_title() {
                 _ => None,
             })
     };
-    // The list: the piece's face and the overflow button.
+    // The list: the piece's face.
     assert!(island.sheets.body_node_rect(steps::back_key()).is_none());
-    assert!(island.sheets.body_node_rect(sheet_more_key()).is_some());
     click(&mut island, network_page::row_key("neigh"), t);
     // The step: the back control and the network's name, as the preview
     // draws it.

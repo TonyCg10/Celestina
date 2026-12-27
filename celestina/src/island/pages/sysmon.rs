@@ -1,25 +1,26 @@
 //! The System page (CEL-2-K): the processor and the memory as numbers and as
 //! a sparkline of their last [`HISTORY_LEN`] samples, the hottest processor
-//! temperature when a chip reports one, and a row that opens the session's
-//! resource monitor. The page reads the monitor's newest reading, not the
+//! temperature when a chip reports one, and a header button that opens the
+//! session's resource monitor. The page reads the monitor's newest reading, not the
 //! bar's held-back one.
 
 use celestina_paint::{Role, Weight};
 use celestina_shell::glance::Load;
-use celestina_ui::{view, Key, Plate, View};
+use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
 use super::{note_list, PageCx, PageView};
 use crate::{
     copy,
     island::{
+        header::{self, Round},
         state::PAGE_SIZE,
         view::{centred, chrome_height, text_style},
     },
     providers::sysmon::HISTORY_LEN,
 };
 
-/// The desktop id of the resource monitor the row opens: the suite's own
+/// The desktop id of the resource monitor the button opens: the suite's own
 /// (Hematita), which replaced the third-party one the session used to have.
 pub const MONITOR_DESKTOP_ID: &str = "org.celestina.Hematita.desktop";
 
@@ -32,7 +33,7 @@ const LABEL_H: f32 = 18.0;
 /// The temperature row's height.
 const TEMP_H: f32 = 24.0;
 
-/// The row that opens the resource monitor.
+/// The header button that opens the resource monitor.
 #[must_use]
 pub fn open_key() -> Key {
     Key::named("sysmon-open")
@@ -53,6 +54,21 @@ impl PageView for Sysmon {
 
     fn title(&self) -> &str {
         copy::PAGE_SYSMON
+    }
+
+    /// The button that opens the resource monitor; none while there is no
+    /// reading.
+    fn header(&self, cx: &PageCx<'_>) -> Option<View> {
+        cx.sysmon?;
+        header::bar(
+            cx.theme,
+            cx.controls,
+            vec![Round::action(
+                open_key(),
+                copy::SYSMON_OPEN_MONITOR,
+                "monitor",
+            )],
+        )
     }
 
     fn view(&self, cx: &PageCx<'_>) -> View {
@@ -85,7 +101,6 @@ impl PageView for Sysmon {
                 &reading.ram_history,
             ))
             .children(reading.temp_c.map(|degrees| temperature(cx, degrees)))
-            .child(open_row(cx))
     }
 
     fn sheet_width(&self) -> Option<f32> {
@@ -99,7 +114,7 @@ impl PageView for Sysmon {
         };
         let theme = cx.theme;
         let meter = LABEL_H + theme.spacing.xs + SPARK_H;
-        let mut blocks = vec![meter, meter, theme.row_height];
+        let mut blocks = vec![meter, meter];
         if reading.temp_c.is_some() {
             blocks.push(TEMP_H);
         }
@@ -181,28 +196,6 @@ fn temperature(cx: &PageCx<'_>, degrees: i16) -> View {
             &copy::celsius(degrees),
             text_style(theme.type_scale.body, Weight::Regular, true, Role::TextLo),
         ))
-}
-
-/// The row that opens the resource monitor.
-fn open_row(cx: &PageCx<'_>) -> View {
-    let theme = cx.theme;
-    centred(view::row(open_key()))
-        .height(theme.row_height)
-        .padding_xy(theme.spacing.md, 0.0)
-        .gap(theme.spacing.md)
-        .radius(theme.radius_md)
-        .interactive()
-        .plate(Plate::Row)
-        .focusable()
-        .child(view::icon(Key::named("sysmon-open-icon"), "gauge", 20.0).tint(Role::TextHi))
-        .child(
-            view::text(
-                Key::named("sysmon-open-label"),
-                copy::SYSMON_OPEN_MONITOR,
-                text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
-            )
-            .grow(),
-        )
 }
 
 #[cfg(test)]
@@ -385,17 +378,15 @@ mod tests {
     }
 
     #[test]
-    fn the_open_row_is_a_focusable_button() {
+    fn the_header_button_opens_the_monitor() {
         let r = reading(None);
         with(Some(&r), |cx| {
-            let v = Sysmon.view(cx);
-            let row = find(&v, open_key()).expect("the row");
-            assert!(row.interactive && row.focusable);
-            assert_eq!(
-                text_of(&v, Key::named("sysmon-open-label")),
-                Some("Abrir el monitor del sistema".to_owned())
-            );
+            let header = Sysmon.header(cx).expect("header");
+            let button = find(&header, open_key()).expect("the button");
+            assert!(button.interactive && button.focusable && button.label.is_some());
+            assert!(find(&Sysmon.view(cx), open_key()).is_none(), "no row");
         });
+        with(None, |cx| assert!(Sysmon.header(cx).is_none()));
         assert_eq!(MONITOR_DESKTOP_ID, "org.celestina.Hematita.desktop");
     }
 
@@ -438,7 +429,7 @@ mod tests {
             with(Some(&hot), |cx| Sysmon.wants(cx)),
         );
         assert_eq!(a.0, PAGE_SIZE.0);
-        assert!(b.1 > a.1 || a.1 > PAGE_SIZE.1);
+        assert!(a.1 >= PAGE_SIZE.1 && b.1 >= a.1);
         with(Some(&hot), |cx| {
             let mut tree = Tree::new(false, &Theme::dark());
             tree.apply(Sysmon.view(cx), Instant::now());

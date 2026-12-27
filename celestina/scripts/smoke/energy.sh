@@ -11,7 +11,7 @@ set -eu
 # real logind call on a bus the nest does not own.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only energy`.
-# smoke-paths: celestina/src/energy/ celestina/src/capture/ celestina/src/lock/ celestina/src/wallpaper/
+# smoke-paths: celestina/src/energy/ celestina/src/capture/ celestina/src/lock/ celestina/src/wallpaper/ celestina/src/popup_input.rs
 SMOKE_PHASE=energy
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

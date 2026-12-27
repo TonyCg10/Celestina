@@ -1,5 +1,6 @@
-//! The Bluetooth page (CEL-2-F, CEL-I-026, CEL-I-027): the adapter switch,
-//! the section "my devices" (what is paired, connected first, with its
+//! The Bluetooth page (CEL-2-F, CEL-I-026, CEL-I-027): the adapter and
+//! airplane buttons of its header with the line that says what failed, the
+//! section "my devices" (what is paired, connected first, with its
 //! battery when it reports one) and the section "nearby" (what is in range
 //! and not paired, with the word "searching" at its edge while the adapter
 //! looks, and one line under its label while the shell has no pairing
@@ -22,8 +23,8 @@ use celestina_shell::connectivity::{validate, Action, BtIcon, BtRow, BtSection, 
 use celestina_ui::{view, Key, View};
 
 use super::{
-    note_list,
-    rows::{self, apply_status, Aside, Glyph, Item, Line, Trailing},
+    network as network_page, note_list,
+    rows::{self, apply_status, Aside, Glyph, Item, Line, Switch, Trailing},
     steps::{self, StepModel},
     PageCx, PageView,
 };
@@ -34,6 +35,7 @@ use crate::{
     },
     copy,
     island::{
+        header::{self, RoundGlyph},
         state::PAGE_SIZE,
         view::{centred, text_style},
     },
@@ -64,7 +66,7 @@ pub fn cancel_key() -> Key {
 #[derive(Clone, Copy, Debug)]
 pub struct Bluetooth;
 
-/// The adapter switch's row.
+/// The adapter's button.
 #[must_use]
 pub fn power_key() -> Key {
     Key::named("bt-power")
@@ -122,7 +124,6 @@ fn device_line(state: &ConnectivityState, row: &BtRow) -> Line {
         key: row_key(row.address().as_str()),
         tag: format!("bt:{}", row.address().as_str()),
         glyph: Glyph::Icon(icon(row)),
-        toggle: None,
         tint: if row.connected() {
             Role::Accent
         } else {
@@ -146,25 +147,18 @@ fn device_line(state: &ConnectivityState, row: &BtRow) -> Line {
     line
 }
 
-fn power_line(state: &ConnectivityState, section: &BtSection) -> Line {
+/// The adapter's switch.
+fn power_switch(state: &ConnectivityState, section: &BtSection) -> Switch {
     let on = section.powered();
     let asked = Action::SetBluetoothPowered(!on);
     let allowed = validate(&asked, &state.inventory()).is_ok();
-    let mut line = Line {
-        key: power_key(),
-        tag: "bt-power".to_owned(),
-        glyph: Glyph::Icon("bluetooth"),
-        toggle: Some((ToggleGlyph::Bluetooth, on)),
-        tint: if on { Role::Accent } else { Role::TextLo },
-        title: copy::BT_SWITCH.to_owned(),
-        title_role: Role::TextHi,
-        detail: None,
-        trailing: Trailing::Nothing,
-        action: allowed.then_some(asked),
-        note: None,
-    };
-    apply_status(&mut line, state.powered_status());
-    line
+    Switch::new(on, asked, allowed, None, state.powered_status())
+}
+
+/// The airplane switch, while NetworkManager has one to flip.
+fn airplane(state: &ConnectivityState) -> Option<Switch> {
+    let section = state.network().ready().copied()?;
+    Some(network_page::airplane_switch(state, section))
 }
 
 /// The items the page draws for `state` on a surface of `max_size`; `None`
@@ -222,13 +216,10 @@ fn shown(state: &ConnectivityState, theme: &Theme, max_size: (f32, f32)) -> Opti
             );
         }
     }
-    Some(rows::fit(
-        theme,
-        max_size,
-        vec![Item::Row(power_line(state, section))],
-        body,
-        Vec::new(),
-    ))
+    let mut switches = vec![power_switch(state, section)];
+    switches.extend(airplane(state));
+    let top = rows::switch_note(&switches).into_iter().collect();
+    Some(rows::fit(theme, max_size, top, body, Vec::new()))
 }
 
 /// The file that arrives: its name, how much came, and the way to stop it.
@@ -288,6 +279,13 @@ pub fn action_for(
     max_size: (f32, f32),
     key: Key,
 ) -> Option<Action> {
+    let section = state.bluetooth().ready().copied()?;
+    if key == power_key() {
+        return power_switch(state, section).action;
+    }
+    if key == network_page::airplane_key() {
+        return airplane(state)?.action;
+    }
     shown(state, theme, max_size)?
         .iter()
         .find_map(|item| item.action_of(key))
@@ -305,6 +303,22 @@ impl PageView for Bluetooth {
 
     fn title(&self) -> &str {
         copy::PAGE_BLUETOOTH
+    }
+
+    fn header(&self, cx: &PageCx<'_>) -> Option<View> {
+        let section = cx.connectivity.bluetooth().ready().copied()?;
+        let power = power_switch(cx.connectivity, section);
+        let mut buttons = vec![power.button(
+            power_key(),
+            copy::BT_SWITCH,
+            RoundGlyph::Toggle(ToggleGlyph::Bluetooth, power.on),
+        )];
+        buttons.extend(
+            airplane(cx.connectivity)
+                .as_ref()
+                .map(network_page::airplane_button),
+        );
+        header::bar(cx.theme, cx.controls, buttons)
     }
 
     fn view(&self, cx: &PageCx<'_>) -> View {
@@ -470,6 +484,15 @@ mod tests {
         page_with(state, max, None)
     }
 
+    fn head(state: &ConnectivityState) -> View {
+        let (owners, theme) = (NameOwner::default(), Theme::dark());
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Bluetooth
+                .header(&cx(state, &owners, BIG, &theme, None, controls))
+                .expect("header buttons")
+        })
+    }
+
     fn wants_with(
         state: &ConnectivityState,
         max: (f32, f32),
@@ -594,7 +617,6 @@ mod tests {
         let state = preview();
         let v = page(&state, BIG);
         for expected in [
-            copy::BT_SWITCH,
             &copy::BT_SECTION_PAIRED.to_uppercase(),
             "WH-1000XM5",
             "MX Master 3",
@@ -614,9 +636,9 @@ mod tests {
         assert_eq!(count(&copy::battery_percent(80)), 1);
         assert_eq!(count(&copy::battery_percent(55)), 1);
         assert!(!shows(&v, copy::BT_NEARBY_SEARCHING));
-        // The power switch and every device row are live.
-        let mut want = rows_of(&[HEADSET, MOUSE, K380, PIXEL, KEYCHRON, JBL]);
-        want.insert(power_key());
+        // Every device row is live; the power button is in the header.
+        let want = rows_of(&[HEADSET, MOUSE, K380, PIXEL, KEYCHRON, JBL]);
+        assert_eq!(live(&head(&state)), [power_key()].into());
         assert_eq!(live(&v), want);
         let focusable: HashSet<Key> = nodes(&v)
             .into_iter()
@@ -761,12 +783,12 @@ mod tests {
     }
 
     #[test]
-    fn the_adapter_row_leads_with_its_moving_glyph_and_has_no_switch() {
+    fn the_header_power_button_holds_the_moving_glyph_and_the_page_has_no_row() {
         for powered in [false, true] {
-            let v = page(&with(powered, false, devices()), BIG);
-            assert!(find(&v, Key::named("bt-power:glyph")).is_some());
-            assert!(find(&v, Key::named("bt-power:switch")).is_none());
-            assert!(find(&v, Key::named("switch-knob")).is_none());
+            let state = with(powered, false, devices());
+            let glyph = Key::named(&format!("header-glyph:{}", copy::BT_SWITCH));
+            assert!(find(&head(&state), glyph).is_some());
+            assert!(find(&page(&state, BIG), power_key()).is_none());
         }
     }
 
@@ -774,13 +796,12 @@ mod tests {
     fn an_off_adapter_shows_only_its_switch_and_the_reason() {
         let state = with(false, false, devices());
         let v = page(&state, BIG);
-        for expected in [copy::BT_SWITCH, copy::BT_OFF] {
-            assert!(shows(&v, expected), "{expected}: {:?}", texts(&v));
-        }
+        assert!(shows(&v, copy::BT_OFF), "{:?}", texts(&v));
         for gone in ["WH-1000XM5", "Pixel 8"] {
             assert!(!shows(&v, gone), "{gone}");
         }
-        assert_eq!(live(&v), [power_key()].into());
+        assert_eq!(live(&v), [].into());
+        assert_eq!(live(&head(&state)), [power_key()].into());
         assert_eq!(
             act(&state, power_key()),
             Some(Action::SetBluetoothPowered(true))
@@ -944,8 +965,7 @@ mod tests {
         assert_eq!(count, 1, "{said:?}");
         // It is only read: the rows around it are live as before and still
         // open their cards.
-        let mut want = rows_of(&[HEADSET, MOUSE, K380, PIXEL, KEYCHRON, JBL]);
-        want.insert(power_key());
+        let want = rows_of(&[HEADSET, MOUSE, K380, PIXEL, KEYCHRON, JBL]);
         assert_eq!(live(&v), want);
         assert!(nodes(&v).iter().all(|n| n.key != note || !n.focusable));
         assert_eq!(act(&state, note), None);

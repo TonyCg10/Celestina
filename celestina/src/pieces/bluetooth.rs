@@ -2,6 +2,10 @@
 //! and accented while a device is connected. A click opens the Bluetooth
 //! page. Absent while BlueZ or its adapter is.
 
+use crate::{
+    connectivity::state::{ConnectivityState, RowStatus},
+    pieces::connecting,
+};
 use celestina_app::controls::ToggleGlyph;
 use celestina_paint::Role;
 use celestina_shell::connectivity::BtSection;
@@ -27,6 +31,16 @@ fn connected(section: &BtSection) -> usize {
     section.rows().iter().filter(|row| row.connected()).count()
 }
 
+/// Whether the adapter is searching, or a device not yet connected has a
+/// request in flight.
+fn busy(state: &ConnectivityState, section: &BtSection) -> bool {
+    section.discovering()
+        || section
+            .rows()
+            .iter()
+            .any(|row| !row.connected() && state.device_status(row.address()) == RowStatus::Pending)
+}
+
 impl Piece for Bluetooth {
     fn id(&self) -> PieceId {
         PieceId("bluetooth")
@@ -45,10 +59,13 @@ impl Piece for Bluetooth {
             (true, 0, _) => Role::TextHi,
             (true, _, _) => Role::Accent,
         };
-        let pulse = if cx.asking == Some(false) {
-            PULSE_LOW
-        } else {
-            1.0
+        // Searching or connecting pulses the glyph in the accent.
+        let busy = section.powered() && busy(cx.connectivity, section);
+        let role = if busy { Role::Accent } else { role };
+        let pulse = match (cx.asking, cx.controls) {
+            (Some(false), _) => PULSE_LOW,
+            (None, Some(controls)) if busy => connecting::pulse(controls.0),
+            _ => 1.0,
         };
         Some(
             conn_glyph::tap(

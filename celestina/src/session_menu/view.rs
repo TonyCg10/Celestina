@@ -2,6 +2,7 @@
 //! dangerous row replaced by its confirmation card, the step that lists the
 //! pending updates (CEL-I-043), and the sizes all three take.
 
+use crate::sheet::divider;
 use std::{collections::HashMap, ops::Range, time::Instant};
 
 use celestina_app::{
@@ -556,7 +557,7 @@ pub(crate) fn view_over(cx: &ViewCx<'_>, mode: Mode, question_h: f32, up: &Updat
     if let Some(kind) = row_kind(up.snapshot) {
         card = card
             .child(updates_row(theme, kind, mode == Mode::List))
-            .child(divider_keyed(theme, updates_divider_key()));
+            .child(divider::divider(theme, updates_divider_key()));
     }
     for action in SessionAction::ROWS {
         if mode == Mode::Confirm(action) {
@@ -604,15 +605,7 @@ fn row(theme: &Theme, action: SessionAction) -> View {
 }
 
 fn divider(theme: &Theme) -> View {
-    divider_keyed(theme, divider_key())
-}
-
-fn divider_keyed(theme: &Theme, key: Key) -> View {
-    view::col(key).padding_xy(0.0, theme.spacing.xs).child(
-        view::row(Key::named("session-divider-line"))
-            .height(DIVIDER_H)
-            .fill(Role::Divider),
-    )
+    divider::divider(theme, divider_key())
 }
 
 fn confirm(theme: &Theme, action: SessionAction) -> View {

@@ -1,11 +1,12 @@
-//! The Notifications page (design §5.5): the do-not-disturb switch, then
-//! every live notification followed by the last ended ones, each with its
+//! The Notifications page (design §5.5): every live notification followed by
+//! the last ended ones, each with its
 //! icon, summary, two lines of body, arrival time and a close button that
 //! takes it off the list (a live one is closed too), and, while live, the
-//! producer's action buttons; a clear-all button tops the list while it
-//! has any row. While another program holds the
-//! notifications name the page shows only that program's line and the
-//! switch stays disabled: nothing here would be served.
+//! producer's action buttons. Its header holds the do-not-disturb button and,
+//! while the list has any row, the clear-all button (CEL-D-047). While
+//! another program holds the notifications name the page shows only that
+//! program's line and the do-not-disturb button stays disabled: nothing here
+//! would be served.
 
 use celestina_app::{
     controls::{button, ButtonKind, ToggleGlyph},
@@ -13,13 +14,14 @@ use celestina_app::{
 };
 use celestina_paint::{Role, Theme, Weight};
 use celestina_tokens::generated::control;
-use celestina_ui::{view, Key, Plate, View, ViewKind};
+use celestina_ui::{view, Key, View, ViewKind};
 use taffy::{AlignItems, JustifyContent};
 
-use super::{note_list, rows::glyph_slot, HistoryRow, NameOwner, PageCx, PageView};
+use super::{note_list, HistoryRow, NameOwner, PageCx, PageView};
 use crate::{
     copy,
     island::{
+        header::{self, Round, RoundGlyph},
         state::PAGE_SIZE,
         view::{centred, chrome_height, text_style},
         IslandAction,
@@ -36,12 +38,13 @@ const TIME_W: f32 = 72.0;
 /// The glyph inside a row's dismiss button.
 const DISMISS_GLYPH: f32 = 16.0;
 const DISMISS_ICON: &str = "x";
+const CLEAR_ICON: &str = "user-trash";
 
 /// The Notifications page.
 #[derive(Clone, Copy, Debug)]
 pub struct Notifications;
 
-/// The key of the do-not-disturb switch.
+/// The key of the do-not-disturb button.
 #[must_use]
 pub fn switch_key() -> Key {
     Key::named("dnd-switch")
@@ -96,15 +99,27 @@ impl PageView for Notifications {
             ),
             None => entries(theme, cx.controls, shown(cx.history, theme, cx.max_size)),
         };
-        view::col(Key::named("notifications"))
-            .gap(theme.spacing.sm)
-            .child(dnd_switch(
-                theme,
-                cx.controls,
-                cx.do_not_disturb,
-                held.is_none(),
-            ))
-            .child(rows)
+        view::col(Key::named("notifications")).child(rows)
+    }
+
+    fn header(&self, cx: &PageCx<'_>) -> Option<View> {
+        let served = cx.owners.notifications.is_none();
+        let mut buttons = vec![Round {
+            key: switch_key(),
+            name: copy::DO_NOT_DISTURB,
+            glyph: RoundGlyph::Toggle(ToggleGlyph::Bell, cx.do_not_disturb),
+            on: cx.do_not_disturb,
+            danger: false,
+            enabled: served,
+        }];
+        if served && has_clear(shown(cx.history, cx.theme, cx.max_size)) {
+            buttons.push(Round::action(
+                clear_all_key(),
+                copy::NOTIFICATIONS_CLEAR_ALL,
+                CLEAR_ICON,
+            ));
+        }
+        header::bar(cx.theme, cx.controls, buttons)
     }
 
     /// The default size, taller when the rows need it: the page grows with
@@ -114,7 +129,7 @@ impl PageView for Notifications {
             return PAGE_SIZE;
         }
         let rows = shown(cx.history, cx.theme, cx.max_size);
-        let needed = chrome_height(cx.theme) + switch_block(cx.theme) + list_height(cx.theme, rows);
+        let needed = chrome_height(cx.theme) + list_height(cx.theme, rows);
         (PAGE_SIZE.0, PAGE_SIZE.1.max(needed))
     }
 }
@@ -137,7 +152,7 @@ pub fn action_for(
         return Some(IslandAction::ToggleDoNotDisturb);
     }
     let rows = shown(history, theme, max_size);
-    if key == clear_all_key() && has_bar(rows) {
+    if key == clear_all_key() && has_clear(rows) {
         return Some(IslandAction::ClearNotifications);
     }
     for row in rows {
@@ -160,7 +175,7 @@ pub fn action_for(
 }
 
 /// Where the keyboard goes when the close button of row `id` removes it: the
-/// next row's close button, else the previous one's, else the switch. Rows
+/// next row's close button, else the previous one's, else do-not-disturb. Rows
 /// are `shown`, in order.
 #[must_use]
 pub fn focus_after_removal(rows: &[HistoryRow], id: u32) -> Key {
@@ -199,11 +214,6 @@ pub fn spinner_key(id: u32) -> Key {
     Key::indexed("note-spinner", u64::from(id))
 }
 
-/// The switch row and the gap under it.
-fn switch_block(theme: &Theme) -> f32 {
-    theme.row_height + theme.spacing.sm
-}
-
 /// The width the texts of a row may take.
 fn text_width(theme: &Theme) -> f32 {
     PAGE_SIZE.0 - 2.0 * theme.spacing.lg - 2.0 * theme.spacing.md - ICON_SIZE - theme.spacing.md
@@ -222,33 +232,22 @@ fn entry_height(theme: &Theme, row: &HistoryRow) -> f32 {
     (h + 2.0 * theme.spacing.sm).max(theme.row_height)
 }
 
-/// Whether the list has its clear-all bar: with any row, unless a clear-all
+/// Whether the header offers clear-all: with any row, unless a clear-all
 /// is already folding them.
-fn has_bar(rows: &[HistoryRow]) -> bool {
+fn has_clear(rows: &[HistoryRow]) -> bool {
     !rows.is_empty() && rows.iter().all(|r| !r.folding)
 }
 
-/// The clear-all button's row and the gap under it.
-fn clear_all_block(theme: &Theme) -> f32 {
-    control::CAPSULE_BUTTON_HEIGHT + theme.spacing.xs
-}
-
-/// The height of the list of `rows`: the clear-all button when there is
-/// any row, the rows and the gaps between them.
+/// The height of the list of `rows`: the rows and the gaps between them.
 fn list_height(theme: &Theme, rows: &[HistoryRow]) -> f32 {
-    let top = if has_bar(rows) {
-        clear_all_block(theme)
-    } else {
-        0.0
-    };
     let heights: f32 = rows.iter().map(|r| entry_height(theme, r)).sum();
-    top + heights + rows.len().saturating_sub(1) as f32 * theme.spacing.xs
+    heights + rows.len().saturating_sub(1) as f32 * theme.spacing.xs
 }
 
 /// The leading rows that fit a page of `max_size`: the rest are not built,
 /// so nothing invisible can be focused or clicked.
 pub fn shown<'a>(rows: &'a [HistoryRow], theme: &Theme, max_size: (f32, f32)) -> &'a [HistoryRow] {
-    let room = max_size.1 - chrome_height(theme) - switch_block(theme);
+    let room = max_size.1 - chrome_height(theme);
     let fit = (1..=rows.len())
         .take_while(|n| list_height(theme, &rows[..*n]) <= room)
         .last()
@@ -256,61 +255,10 @@ pub fn shown<'a>(rows: &'a [HistoryRow], theme: &Theme, max_size: (f32, f32)) ->
     &rows[..fit]
 }
 
-/// The do-not-disturb row in the state `on` in force, led by the bell that
-/// tips and is struck while it is on; `enabled` while the shell serves the
-/// notifications (a control: focusable, Enter and Space act), else out of
-/// the focus order and hit testing, with the bell dimmed and the faint
-/// roles.
-fn dnd_switch(theme: &Theme, cx: &ViewCx<'_>, on: bool, enabled: bool) -> View {
-    let bell = glyph_slot(
-        Key::named("dnd-glyph-box"),
-        Key::named("dnd-glyph"),
-        (ToggleGlyph::Bell, on),
-        enabled,
-        cx,
-    );
-    let label_role = if enabled {
-        Role::TextHi
-    } else {
-        Role::TextFaint
-    };
-    let mut row = centred(view::row(switch_key()))
-        .height(theme.row_height)
-        .padding_xy(theme.spacing.md, 0.0)
-        .gap(theme.spacing.md)
-        .radius(theme.radius_md)
-        .child(bell)
-        .child(
-            view::text(
-                Key::named("dnd-label"),
-                copy::DO_NOT_DISTURB,
-                text_style(theme.type_scale.body, Weight::Regular, false, label_role),
-            )
-            .grow(),
-        );
-    if enabled {
-        row = row.interactive().plate(Plate::Row).focusable();
-    }
-    row
-}
-
-/// The clear-all button over the list of `rows`, then the rows.
+/// The rows.
 fn entries(theme: &Theme, cx: &ViewCx<'_>, rows: &[HistoryRow]) -> View {
-    let all = has_bar(rows).then(|| {
-        let mut bar =
-            centred(view::row(Key::named("notes-bar"))).height(control::CAPSULE_BUTTON_HEIGHT);
-        bar.style.justify_content = JustifyContent::FLEX_END;
-        bar.child(button(
-            clear_all_key(),
-            copy::NOTIFICATIONS_CLEAR_ALL,
-            ButtonKind::Normal,
-            true,
-            cx,
-        ))
-    });
     view::col(Key::named("notifications-rows"))
         .gap(theme.spacing.xs)
-        .children(all)
         .children(rows.iter().map(|r| entry(theme, cx, r)))
 }
 
@@ -491,6 +439,37 @@ mod tests {
         })
     }
 
+    fn head_with(owners: &NameOwner, history: &[HistoryRow], do_not_disturb: bool) -> View {
+        crate::island::pages::at_rest(&celestina_paint::Theme::dark(), |controls| {
+            Notifications
+                .header(&PageCx {
+                    controls,
+                    content_w: None,
+                    clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                    theme: &celestina_paint::Theme::dark(),
+                    max_size: MAX,
+                    model: None,
+                    output: "DP-1",
+                    owners,
+                    do_not_disturb,
+                    history,
+                    items: &[],
+                    tray_card: None,
+                    sysmon: None,
+                    weather: None,
+                    today: None,
+                    month_offset: 0,
+                    places: None,
+                    utc_offset: 0,
+                    connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                    phone: &celestina_shell::phone::PhoneState::Absent,
+                    media: &crate::island::pages::media::NO_MEDIA,
+                    step: None,
+                })
+                .expect("header buttons")
+        })
+    }
+
     fn page_for(owners: &NameOwner) -> View {
         page_with(owners, &[], MAX)
     }
@@ -572,81 +551,54 @@ mod tests {
             tray: None,
         };
         let v = page_for(&owners);
-        let rows = &v.children[1];
+        let rows = &v.children[0];
         assert_eq!(rows.key, Key::named("notifications-rows"));
         assert_eq!(rows.children.len(), 1, "exactly one row");
         let line = text_of(&rows.children[0].children[0]);
         assert_eq!(line, Some(copy::notifications_owner(owner).as_str()));
         assert!(line.is_some_and(|l| l.contains(owner)));
-        // The switch is there, off the focus order and the hit test.
-        let sw = &v.children[0];
-        assert_eq!(sw.key, switch_key());
+        // The button is there, off the focus order and the hit test.
+        let h = head_with(&owners, &[], false);
+        let sw = find(&h, switch_key()).expect("do not disturb button");
         assert!(!sw.interactive && !sw.focusable, "disabled");
-        assert_eq!(text_of(&sw.children[1]), Some(copy::DO_NOT_DISTURB));
+        assert!(sw.label.is_some());
     }
 
     #[test]
     fn the_owner_line_wins_over_any_rows() {
         let history = [live(1, &["a"]), ended(2)];
         let v = page_with(&held(), &history, MAX);
-        let rows = &v.children[1];
+        let rows = &v.children[0];
         assert_eq!(rows.children.len(), 1, "only the owner line");
         assert!(find(&v, row_key(1)).is_none() && find(&v, clear_all_key()).is_none());
-        assert!(!v.children[0].interactive && !v.children[0].focusable);
+        let h = head_with(&held(), &history, false);
+        let sw = find(&h, switch_key()).expect("do not disturb button");
+        assert!(!sw.interactive && !sw.focusable);
+        assert!(find(&h, clear_all_key()).is_none());
         assert_eq!(wants_in(&held(), &history, (760.0, 2000.0)), PAGE_SIZE);
     }
 
     /// The bell of the do-not-disturb row.
-    fn bell_of(page: &View) -> &View {
-        &page.children[0].children[0].children[0]
+    fn bell_of(header: &View) -> &View {
+        &header.children[0].children[0]
     }
 
     #[test]
     fn the_bell_shows_the_do_not_disturb_setting_in_force_and_is_enabled_only_when_served() {
-        let theme = celestina_paint::Theme::dark();
         let mut seen = Vec::new();
         for owners in [NameOwner::default(), held()] {
             let enabled = owners.notifications.is_none();
             for on in [false, true] {
-                let v = crate::island::pages::at_rest(&theme, |controls| {
-                    Notifications.view(&PageCx {
-                        controls,
-                        content_w: None,
-                        clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-                        theme: &theme,
-                        max_size: MAX,
-                        model: None,
-                        output: "DP-1",
-                        owners: &owners,
-                        do_not_disturb: on,
-                        history: &[],
-                        items: &[],
-                        tray_card: None,
-                        sysmon: None,
-                        weather: None,
-                        today: None,
-                        month_offset: 0,
-                        places: None,
-                        utc_offset: 0,
-                        connectivity: &crate::connectivity::state::ConnectivityState::default(),
-                        phone: &celestina_shell::phone::PhoneState::Absent,
-                        media: &crate::island::pages::media::NO_MEDIA,
-                        step: None,
-                    })
-                });
-                let bell = bell_of(&v);
-                assert_eq!(bell.key, Key::named("dnd-glyph"));
-                let dimmed = bell.opacity < 1.0;
-                assert_eq!(dimmed, !enabled, "on {on}, owners {owners:?}");
-                assert_eq!(v.children[0].children.len(), 2, "a bell and a label");
+                let h = head_with(&owners, &[], on);
+                let button = find(&h, switch_key()).expect("do not disturb button");
+                assert_eq!(button.opacity < 1.0, !enabled, "on {on}, owners {owners:?}");
                 assert!(
-                    find(&v, Key::named("switch-knob")).is_none(),
+                    find(&h, Key::named("switch-knob")).is_none(),
                     "no switch is drawn"
                 );
-                let sw = &v.children[0];
-                assert_eq!((sw.interactive, sw.focusable), (enabled, enabled));
+                assert_eq!((button.interactive, button.focusable), (enabled, enabled));
                 if enabled {
-                    seen.push(bell.kind.clone());
+                    seen.push(bell_of(&h).kind.clone());
                 }
             }
         }
@@ -657,7 +609,7 @@ mod tests {
     #[test]
     fn notifications_page_without_an_owner_and_nothing_to_show_says_so() {
         let v = page_for(&NameOwner::default());
-        let rows = &v.children[1];
+        let rows = &v.children[0];
         assert_eq!(rows.children.len(), 1);
         assert_eq!(
             text_of(&rows.children[0].children[0]),
@@ -669,18 +621,9 @@ mod tests {
     fn the_page_lists_live_then_ended_rows_with_their_texts() {
         let history = [live(7, &[]), live(6, &[]), ended(5), ended(4)];
         let v = page_with(&NameOwner::default(), &history, MAX);
-        let rows = &v.children[1];
+        let rows = &v.children[0];
         let keys: Vec<Key> = rows.children.iter().map(|c| c.key).collect();
-        assert_eq!(
-            keys,
-            [
-                Key::named("notes-bar"),
-                row_key(7),
-                row_key(6),
-                row_key(5),
-                row_key(4)
-            ]
-        );
+        assert_eq!(keys, [row_key(7), row_key(6), row_key(5), row_key(4)]);
         let summary =
             |id: u32| find(&v, Key::indexed("note-summary-text", u64::from(id))).and_then(text_of);
         let body =
@@ -724,24 +667,23 @@ mod tests {
     }
 
     #[test]
-    fn clear_all_bar_shows_with_any_row() {
+    fn the_header_trash_button_shows_with_any_row() {
         for history in [
             vec![live(1, &[])],
             vec![ended(1)],
             vec![live(2, &[]), ended(1)],
         ] {
-            let v = page_with(&NameOwner::default(), &history, MAX);
+            let h = head_with(&NameOwner::default(), &history, false);
             assert!(
-                find(&v, clear_all_key()).is_some_and(|b| b.interactive && b.focusable),
+                find(&h, clear_all_key())
+                    .is_some_and(|b| b.interactive && b.focusable && b.label.is_some()),
                 "{history:?}"
             );
-            let label = find(&v, clear_all_key())
-                .and_then(|b| find(b, Key::named("label")))
-                .and_then(text_of);
-            assert_eq!(label, Some(copy::NOTIFICATIONS_CLEAR_ALL));
+            let v = page_with(&NameOwner::default(), &history, MAX);
+            assert!(find(&v, clear_all_key()).is_none(), "no bar in the body");
         }
-        let v = page_with(&NameOwner::default(), &[], MAX);
-        assert!(find(&v, clear_all_key()).is_none(), "none when empty");
+        let h = head_with(&NameOwner::default(), &[], false);
+        assert!(find(&h, clear_all_key()).is_none(), "none when empty");
     }
 
     #[test]
@@ -891,7 +833,7 @@ mod tests {
         const RETURN: u32 = 0xff0d;
         const SPACE: u32 = 0x20;
         let mut tree = Tree::new(false, &celestina_paint::Theme::dark());
-        tree.apply(page_with(&NameOwner::default(), &[], MAX), Instant::now());
+        tree.apply(head_with(&NameOwner::default(), &[], false), Instant::now());
         tree.layout_measured(MAX, fake_measure);
         let mut input = Interaction::new();
         assert!(input.key(&mut tree, &key_event(TAB)).is_empty());
@@ -903,7 +845,7 @@ mod tests {
         }
         // Disabled, it never takes focus.
         let mut tree = Tree::new(false, &celestina_paint::Theme::dark());
-        tree.apply(page_with(&held(), &[], MAX), Instant::now());
+        tree.apply(head_with(&held(), &[], false), Instant::now());
         tree.layout_measured(MAX, fake_measure);
         let mut input = Interaction::new();
         input.key(&mut tree, &key_event(TAB));
@@ -948,10 +890,7 @@ mod tests {
         let big = (760.0, 3000.0);
         let (w, h) = wants_in(&NameOwner::default(), &rows, big);
         assert_eq!(w, PAGE_SIZE.0);
-        assert_eq!(
-            h,
-            chrome_height(&theme) + switch_block(&theme) + list_height(&theme, &rows)
-        );
+        assert_eq!(h, chrome_height(&theme) + list_height(&theme, &rows));
         assert!(h > PAGE_SIZE.1);
         // A page with one ended row stays at the default.
         let few = wants_in(&NameOwner::default(), &[ended(1)], big);
@@ -964,7 +903,7 @@ mod tests {
         let rows: Vec<HistoryRow> = (1..=30).map(|i| live(i, &["a"])).collect();
         let max = (760.0, 400.0);
         let v = page_with(&NameOwner::default(), &rows, max);
-        let built = v.children[1].children.len() - 1; // minus the bar
+        let built = v.children[0].children.len();
         assert!(built > 0 && built < 30, "built {built}");
         let last = u32::try_from(built).unwrap_or(0);
         assert!(find(&v, row_key(last)).is_some());

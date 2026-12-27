@@ -59,14 +59,11 @@ const ARTWORK_MID: f32 = 0.55;
 const NOTE: f32 = 48.0;
 const NOTE_Y: f32 = 90.0 - NOTE / 2.0;
 const NOTE_ALPHA: f32 = 0.8;
-/// How far the player's chip and the overflow button sit from the card's
-/// corners, and their height.
+/// How far the player's chip sits from the card's corners, and its height.
 const CORNER: f32 = 12.0;
 const CHIP_H: f32 = 28.0;
 const CHIP_PADDING: f32 = 10.0;
 const CHIP_ICON: f32 = 16.0;
-/// The overflow button's width: fixed, so the chip knows its room.
-const MORE_W: f32 = 52.0;
 /// The side inset of the title, the artist and the progress.
 const SIDE: f32 = 20.0;
 const TITLE_Y: f32 = 152.0;
@@ -336,11 +333,11 @@ pub fn action_for(
 }
 
 /// The window of a page opened from the bar while a player is shown: the
-/// card from its top edge, no subtitle row, the overflow button `more` over
-/// its top right corner and, with two or more players, their rows under it.
-/// The size is the window's. `None` without a shown player.
+/// card from its top edge, no subtitle row and, with two or more players,
+/// their rows under it. The size is the window's. `None` without a shown
+/// player.
 #[must_use]
-pub fn sheet(theme: &Theme, cx: &PageCx<'_>, mut more: View) -> Option<(View, (f32, f32))> {
+pub fn sheet(theme: &Theme, cx: &PageCx<'_>) -> Option<(View, (f32, f32))> {
     let state = cx.media;
     let shown = state.shown()?;
     let rows = rows_fit(state, theme, cx.max_size);
@@ -355,17 +352,11 @@ pub fn sheet(theme: &Theme, cx: &PageCx<'_>, mut more: View) -> Option<(View, (f
     } else {
         CARD_H + theme.spacing.sm + list_height(theme, rows) + side
     };
-    more = more.size(MORE_W, CHIP_H);
-    more.style.position = Position::Absolute;
-    more.style.inset.right = LengthPercentageAuto::length(CORNER);
-    more.style.inset.top = LengthPercentageAuto::length(CORNER);
-    more.style.justify_content = JustifyContent::CENTER;
     // The card clips nothing: the window's own rounded corners cut it.
     let root = positioned(view::col(Key::named("page-sheet")))
         .size(SHEET_W, height)
         .child(card(theme, shown, state, SHEET_W, 0.0).absolute(0.0, 0.0))
-        .children(list)
-        .child(more);
+        .children(list);
     Some((root, (SHEET_W, height)))
 }
 
@@ -434,10 +425,10 @@ fn veil(width: f32, radius: f32) -> View {
         .absolute(0.0, 0.0)
 }
 
-/// The note and the player's name on their dark fill, never reaching the
-/// overflow button's place.
+/// The note and the player's name on their dark fill, inside the card's
+/// margins.
 fn chip(theme: &Theme, identity: &str, width: f32) -> View {
-    let most = (width - 2.0 * CORNER - MORE_W - theme.spacing.sm).max(0.0);
+    let most = (width - 2.0 * CORNER).max(0.0);
     let room = (most - 2.0 * CHIP_PADDING - CHIP_ICON - theme.spacing.sm).max(0.0);
     let name = one_line(
         "media-chip-name",
@@ -637,13 +628,7 @@ mod tests {
     use celestina_ui::{ShadeAxis, Tree, ViewKind, WaveShape};
 
     use super::*;
-    use crate::{
-        island::{
-            pages::NameOwner,
-            view::{button_filled, sheet_more_key},
-        },
-        media::cover::BACKDROP_SIZE,
-    };
+    use crate::{island::pages::NameOwner, media::cover::BACKDROP_SIZE};
 
     fn player(n: usize, playing: bool) -> PlayerView {
         PlayerView {
@@ -714,19 +699,9 @@ mod tests {
         with_cx(media, max, |cx| Media.wants(cx))
     }
 
-    /// The media sheet of `media`, with the overflow button its host hands.
+    /// The media sheet of `media`.
     fn sheet_of(media: &MediaState, max: (f32, f32)) -> Option<(View, (f32, f32))> {
-        with_cx(media, max, |cx| {
-            let more = button_filled(
-                cx.theme,
-                sheet_more_key(),
-                "sheet-more-label",
-                copy::MORE,
-                Role::Scrim,
-                Role::TextHi,
-            );
-            sheet(cx.theme, cx, more)
-        })
+        with_cx(media, max, |cx| sheet(cx.theme, cx))
     }
 
     /// `view` laid out with 7 px per char, 16 px tall.
@@ -876,9 +851,6 @@ mod tests {
             (22.0, 18.0, 16.0, 16.0)
         );
         assert_eq!(rect(&tree, named("media-chip-name")).x, 46.0);
-        // The overflow button: 12 from the right and the top, 28 high.
-        let more = rect(&tree, sheet_more_key());
-        assert_eq!((more.x + more.w, more.y, more.h), (408.0, 12.0, 28.0));
         let title = line(theme.type_scale.row_title);
         assert_eq!(
             xywh(&tree, named("media-title")),
@@ -953,8 +925,6 @@ mod tests {
             fill(node(&view, "media-chip")),
             (Some(Role::Scrim), theme.radius_button)
         );
-        let more = find(&view, sheet_more_key()).expect("more");
-        assert_eq!(fill(more), (Some(Role::Scrim), theme.radius_button));
         let style = |v: &View| match &v.kind {
             ViewKind::Text { style, .. } | ViewKind::Marquee { style, .. } => *style,
             _ => panic!("not text"),
@@ -1017,7 +987,7 @@ mod tests {
             ));
         }
         let all = all_texts(&view);
-        for want in ["player 0", "Title 0", "Artist", "0:50", "3:20", copy::MORE] {
+        for want in ["player 0", "Title 0", "Artist", "0:50", "3:20"] {
             assert!(all.iter().any(|t| t == want), "{want}: {all:?}");
         }
         assert!(!all.iter().any(|t| t == "Album"), "the card has no album");
@@ -1077,7 +1047,6 @@ mod tests {
         assert_eq!(xywh(&tree, named("media-card")), (0.0, 0.0, 388.0, 272.0));
         assert_eq!(rect(&tree, named("media-title")).w, 348.0);
         assert_eq!(rect(&tree, named("media-players")).y, 280.0);
-        assert!(find(&view_of(&s, MAX), sheet_more_key()).is_none());
     }
 
     #[test]
@@ -1206,7 +1175,7 @@ mod tests {
     }
 
     #[test]
-    fn long_strings_stay_on_one_line_and_clear_of_the_overflow_button() {
+    fn long_strings_stay_on_one_line_inside_the_card() {
         let mut s = state(1);
         let long = "line one\nline two\u{2028}".repeat(500);
         s.players[0].identity = long.clone();
@@ -1231,10 +1200,8 @@ mod tests {
         assert!(node(&view, "media-chip").clip && node(&view, "media-artist").clip);
         let tree = laid(view.clone());
         let chip = rect(&tree, named("media-chip"));
-        let more = rect(&tree, sheet_more_key());
-        // The card less its two margins, the overflow button and the 8 between.
-        assert_eq!(chip.w, 420.0 - 12.0 - 12.0 - more.w - 8.0);
-        assert!(chip.x + chip.w + 8.0 <= more.x, "{chip:?} {more:?}");
+        // Never wider than the card less its two margins.
+        assert!(chip.w <= 420.0 - 12.0 - 12.0, "{chip:?}");
         let name = rect(&tree, named("media-chip-name"));
         assert!(name.x + name.w <= chip.x + chip.w - 10.0, "{name:?}");
         assert_eq!(name.h, line(Theme::dark().type_scale.body));

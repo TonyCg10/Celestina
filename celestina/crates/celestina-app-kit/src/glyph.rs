@@ -18,7 +18,7 @@ pub const GRID: f32 = 24.0;
 pub const STROKE: f32 = 2.5;
 
 /// The Wi-Fi dot.
-pub const WIFI_DOT: &str = "M12 20h.01";
+pub const WIFI_DOT: &str = "M11.75 20h.5";
 /// The Wi-Fi arcs, from the inside out.
 pub const WIFI_ARCS: [&str; 3] = [
     "M8.5 16.429a5 5 0 0 1 7 0",
@@ -568,5 +568,15 @@ mod tests {
         assert_eq!((path.segs().len(), whole), (2, false));
         assert!(outline("", UNIT).is_empty());
         assert!(outline("L", UNIT).is_empty());
+    }
+
+    #[test]
+    fn the_wifi_dot_is_long_enough_to_be_drawn_at_the_smallest_size() {
+        let path = outline(WIFI_DOT, Placing::fitted(16.0, (0.0, 0.0)));
+        let [Seg::Move(x0, y0), Seg::Line(x1, y1)] = path.segs() else {
+            panic!("the dot is one segment: {:?}", path.segs());
+        };
+        // Well over the painter's 0.01 px tolerance.
+        assert!((x1 - x0).hypot(y1 - y0) > 0.1);
     }
 }

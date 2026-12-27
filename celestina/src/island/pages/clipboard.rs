@@ -1,6 +1,6 @@
 //! The Clipboard page (CEL-2-G design §8): the history's previews newest
-//! first, an image entry as its thumbnail, a pause toggle and a clear action
-//! with a confirmation step. A click or Enter on a row makes the entry the
+//! first, an image entry as its thumbnail; pause and clear (with a
+//! confirmation step) are header buttons. A click or Enter on a row makes the entry the
 //! selection again; Delete on a focused row removes it (the Island turns the
 //! key into [`PageAction`] with [`remove_index`]).
 //!
@@ -15,17 +15,13 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use celestina_app::{
-    controls::{button, ButtonKind},
-    ViewCx,
-};
 use celestina_paint::{PixmapId, Role, Theme, Weight};
 use celestina_shell::clipboard::{MAX_PUBLISHED_ROWS, PREVIEW_UNITS};
-use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, Plate, View};
 use taffy::JustifyContent;
 
 use super::{note_list, tray::Pixmaps, PageCx, PageView};
+use crate::island::header::{self, Round};
 use crate::{
     clipboard::{
         thumb::Thumb,
@@ -43,6 +39,9 @@ use crate::{
 
 /// The most rows the page draws, however tall the surface.
 pub const MAX_ROWS: usize = MAX_PUBLISHED_ROWS;
+/// The row's remove button and its glyph, logical px.
+const REMOVE: f32 = 24.0;
+const REMOVE_GLYPH: f32 = 14.0;
 /// The square an image entry's thumbnail is fitted into, logical px.
 pub const THUMB_BOX: f32 = 40.0;
 
@@ -104,6 +103,9 @@ pub struct ClipboardPanel {
     pub unavailable: bool,
     /// The person asked to clear and has not confirmed yet.
     pub confirming_clear: bool,
+    /// How many new entries have arrived since the shell started, for the
+    /// bar's motion.
+    pub copies: u32,
 }
 
 impl fmt::Debug for ClipboardPanel {
@@ -130,6 +132,7 @@ pub static NO_CLIPBOARD: ClipboardPanel = ClipboardPanel {
     paused: false,
     unavailable: false,
     confirming_clear: false,
+    copies: 0,
 };
 
 /// What the page asks of the Island.
@@ -147,6 +150,13 @@ pub enum PageAction {
 #[must_use]
 pub fn row_key(index: usize) -> Key {
     Key::indexed("clip-row", index as u64)
+}
+
+/// The button at the end of a row that removes its entry. The keyboard
+/// removes with Delete on the row, so it takes no focus.
+#[must_use]
+pub fn remove_key(index: usize) -> Key {
+    Key::indexed("clip-remove", index as u64)
 }
 
 /// The pause / resume button.
@@ -211,13 +221,21 @@ fn row_height(theme: &Theme, row: &ClipboardRow) -> f32 {
     }
 }
 
-/// The toolbar's height and the gap under it.
-fn toolbar_block(theme: &Theme) -> f32 {
-    control::CAPSULE_BUTTON_HEIGHT + theme.spacing.sm
+/// The published rows: what a row's key may name.
+fn published(panel: &ClipboardPanel) -> &[ClipboardRow] {
+    &panel.rows[..panel.rows.len().min(MAX_ROWS)]
 }
 
-/// The line that says how many entries the page does not show, and the gap
-/// above it.
+/// The height of the line that says recording is paused, with its gap.
+fn paused_block(theme: &Theme, panel: &ClipboardPanel) -> f32 {
+    if panel.paused {
+        line(theme.type_scale.caption) + theme.spacing.sm
+    } else {
+        0.0
+    }
+}
+
+/// The line that counts the entries the page leaves out, with its gap.
 fn more_block(theme: &Theme) -> f32 {
     line(theme.type_scale.caption) + theme.spacing.sm
 }
@@ -225,15 +243,14 @@ fn more_block(theme: &Theme) -> f32 {
 /// How many leading rows fit in `room` px.
 fn rows_fitting(panel: &ClipboardPanel, theme: &Theme, room: f32) -> usize {
     let mut used = 0.0;
-    let mut fit = 0;
-    for row in panel.rows.iter().take(MAX_ROWS) {
-        used += row_height(theme, row) + if fit > 0 { theme.spacing.xs } else { 0.0 };
-        if used > room {
-            break;
-        }
-        fit += 1;
-    }
-    fit
+    published(panel)
+        .iter()
+        .enumerate()
+        .take_while(|(i, row)| {
+            used += row_height(theme, row) + if *i > 0 { theme.spacing.xs } else { 0.0 };
+            used <= room
+        })
+        .count()
 }
 
 /// The entries the history holds that the page does not draw.
@@ -241,14 +258,14 @@ fn hidden(panel: &ClipboardPanel, shown: usize) -> usize {
     panel.total.max(panel.rows.len()).saturating_sub(shown)
 }
 
-/// The leading rows that fit a page of `max_size`, at most [`MAX_ROWS`]: the
-/// rest are not built, so nothing invisible can be focused or clicked. When
-/// some entries are left out, room is kept for the line that counts them.
+/// The leading rows a page of `max_size` draws: the rest are not built, so
+/// nothing invisible can be focused or clicked, and room is kept for the line
+/// that counts them. The sheet has no bound and draws every row.
 fn drawn<'a>(panel: &'a ClipboardPanel, theme: &Theme, max_size: (f32, f32)) -> &'a [ClipboardRow] {
-    let room = (max_size.1 - chrome_height(theme) - toolbar_block(theme)).max(0.0);
+    let room = max_size.1 - chrome_height(theme) - paused_block(theme, panel);
     let mut fit = rows_fitting(panel, theme, room);
-    if hidden(panel, fit) > 0 {
-        fit = rows_fitting(panel, theme, (room - more_block(theme)).max(0.0));
+    if fit < published(panel).len() {
+        fit = rows_fitting(panel, theme, room - more_block(theme));
     }
     &panel.rows[..fit]
 }
@@ -261,16 +278,11 @@ fn working(panel: &ClipboardPanel) -> bool {
 /// The index of the entry whose row is `key`, among the rows the page
 /// draws on a page of `max_size`.
 #[must_use]
-pub fn index_of(
-    panel: &ClipboardPanel,
-    theme: &Theme,
-    max_size: (f32, f32),
-    key: Key,
-) -> Option<usize> {
+pub fn index_of(panel: &ClipboardPanel, key: Key) -> Option<usize> {
     if !working(panel) {
         return None;
     }
-    drawn(panel, theme, max_size)
+    published(panel)
         .iter()
         .map(|row| row.index)
         .find(|index| row_key(*index) == key)
@@ -278,13 +290,8 @@ pub fn index_of(
 
 /// What Delete on the focused node `key` removes, if it is a drawn row.
 #[must_use]
-pub fn remove_index(
-    panel: &ClipboardPanel,
-    theme: &Theme,
-    max_size: (f32, f32),
-    key: Key,
-) -> Option<PageAction> {
-    index_of(panel, theme, max_size, key).map(|index| {
+pub fn remove_index(panel: &ClipboardPanel, key: Key) -> Option<PageAction> {
+    index_of(panel, key).map(|index| {
         PageAction::Verb(ClipboardVerb::RemoveShown {
             index,
             snapshot: panel.snapshot,
@@ -294,12 +301,7 @@ pub fn remove_index(
 
 /// What a click or Enter on the node `key` asks for.
 #[must_use]
-pub fn action_for(
-    panel: &ClipboardPanel,
-    theme: &Theme,
-    max_size: (f32, f32),
-    key: Key,
-) -> Option<PageAction> {
+pub fn action_for(panel: &ClipboardPanel, key: Key) -> Option<PageAction> {
     if !working(panel) {
         return None;
     }
@@ -321,7 +323,16 @@ pub fn action_for(
     } else if key == clear_key() && !panel.rows.is_empty() {
         return Some(PageAction::AskClear);
     }
-    index_of(panel, theme, max_size, key).map(|index| {
+    if let Some(row) = published(panel)
+        .iter()
+        .find(|row| remove_key(row.index) == key)
+    {
+        return Some(PageAction::Verb(ClipboardVerb::RemoveShown {
+            index: row.index,
+            snapshot: panel.snapshot,
+        }));
+    }
+    index_of(panel, key).map(|index| {
         PageAction::Verb(ClipboardVerb::SelectShown {
             index,
             snapshot: panel.snapshot,
@@ -335,11 +346,56 @@ pub struct Clipboard;
 
 impl PageView for Clipboard {
     fn icon(&self) -> &'static str {
-        "clipboard-paste"
+        "clipboard"
     }
 
     fn title(&self) -> &str {
         copy::PAGE_CLIPBOARD
+    }
+
+    /// Pause and clear; while clearing is asked, the question with a way
+    /// back and the confirmation.
+    fn header(&self, cx: &PageCx<'_>) -> Option<View> {
+        let panel = cx.clipboard;
+        if !working(panel) {
+            return None;
+        }
+        let theme = cx.theme;
+        if panel.confirming_clear {
+            let confirm = Round {
+                danger: true,
+                ..Round::action(confirm_key(), copy::CLIPBOARD_CLEAR_CONFIRM, "check")
+            };
+            let cancel = Round::action(cancel_key(), copy::CLIPBOARD_CLEAR_CANCEL, "x");
+            let ask = view::text(
+                Key::named("clip-ask"),
+                copy::CLIPBOARD_CLEAR_ASK,
+                text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
+            );
+            return Some(
+                centred(view::row(Key::named("clip-confirm")))
+                    .gap(theme.spacing.sm)
+                    .child(ask)
+                    .children(header::bar(theme, cx.controls, vec![cancel, confirm])),
+            );
+        }
+        let (name, icon) = if panel.paused {
+            (copy::CLIPBOARD_RESUME, "media-play")
+        } else {
+            (copy::CLIPBOARD_PAUSE, "media-pause")
+        };
+        let mut buttons = vec![Round {
+            on: panel.paused,
+            ..Round::action(pause_key(), name, icon)
+        }];
+        if !panel.rows.is_empty() {
+            buttons.push(Round::action(
+                clear_key(),
+                copy::CLIPBOARD_CLEAR,
+                "user-trash",
+            ));
+        }
+        header::bar(theme, cx.controls, buttons)
     }
 
     fn view(&self, cx: &PageCx<'_>) -> View {
@@ -359,129 +415,92 @@ impl PageView for Clipboard {
             return note(copy::CLIPBOARD_UNAVAILABLE);
         }
         let rows = drawn(panel, theme, cx.max_size);
-        let left_out = hidden(panel, rows.len());
+        // Only the bounded page counts what it leaves out.
+        let left_out = if rows.len() < published(panel).len() {
+            hidden(panel, rows.len())
+        } else {
+            0
+        };
         let list = if panel.rows.is_empty() {
             note_list(theme, Key::named("clipboard-rows"), copy::CLIPBOARD_EMPTY)
         } else {
             view::col(Key::named("clipboard-rows"))
                 .gap(theme.spacing.xs)
                 .children(rows.iter().map(|row| entry(theme, row)))
-                .children((left_out > 0).then(|| more_note(theme, left_out)))
+                .children((left_out > 0).then(|| {
+                    view::text(
+                        Key::named("clip-more"),
+                        &copy::clipboard_more(left_out),
+                        text_style(
+                            theme.type_scale.caption,
+                            Weight::Regular,
+                            false,
+                            Role::TextLo,
+                        ),
+                    )
+                }))
         };
+        let paused = panel.paused.then(|| {
+            view::text(
+                Key::named("clip-paused"),
+                copy::CLIPBOARD_PAUSED,
+                text_style(
+                    theme.type_scale.caption,
+                    Weight::Regular,
+                    false,
+                    Role::Accent,
+                ),
+            )
+        });
         view::col(Key::named("clipboard"))
             .gap(theme.spacing.sm)
-            .child(toolbar(theme, cx.controls, panel))
+            .children(paused)
             .child(list)
     }
 
-    /// The default size, taller when the rows need it, up to the surface.
+    fn sheet_scrolls(&self) -> bool {
+        true
+    }
+
+    /// The default size, taller when the rows need it.
     fn wants(&self, cx: &PageCx<'_>) -> (f32, f32) {
         let panel = cx.clipboard;
         if !working(panel) {
             return PAGE_SIZE;
         }
-        let rows = drawn(panel, cx.theme, cx.max_size);
-        let heights: f32 = rows.iter().map(|r| row_height(cx.theme, r)).sum();
-        let gaps = rows.len().saturating_sub(1) as f32 * cx.theme.spacing.xs;
-        let more = if hidden(panel, rows.len()) > 0 {
-            more_block(cx.theme)
+        let theme = cx.theme;
+        let rows = drawn(panel, theme, cx.max_size);
+        let heights: f32 = rows.iter().map(|r| row_height(theme, r)).sum();
+        let gaps = rows.len().saturating_sub(1) as f32 * theme.spacing.xs;
+        let more = if rows.len() < published(panel).len() {
+            more_block(theme)
         } else {
             0.0
         };
-        let needed = chrome_height(cx.theme) + toolbar_block(cx.theme) + heights + gaps + more;
+        let needed = chrome_height(theme) + heights + gaps + more + paused_block(theme, panel);
         (PAGE_SIZE.0, PAGE_SIZE.1.max(needed))
-    }
-}
-
-/// The line that counts the entries the page leaves out.
-fn more_note(theme: &Theme, left_out: usize) -> View {
-    view::text(
-        Key::named("clip-more"),
-        &copy::clipboard_more(left_out),
-        text_style(
-            theme.type_scale.caption,
-            Weight::Regular,
-            false,
-            Role::TextLo,
-        ),
-    )
-}
-
-/// The pause toggle and the clear action (or its confirmation), with the
-/// paused word at the start.
-fn toolbar(theme: &Theme, cx: &ViewCx<'_>, panel: &ClipboardPanel) -> View {
-    let state = panel.paused.then(|| {
-        view::text(
-            Key::named("clip-paused"),
-            copy::CLIPBOARD_PAUSED,
-            text_style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                false,
-                Role::Accent,
-            ),
-        )
-    });
-    let pause_label = if panel.paused {
-        copy::CLIPBOARD_RESUME
-    } else {
-        copy::CLIPBOARD_PAUSE
-    };
-    let mut bar = centred(view::row(Key::named("clip-bar")))
-        .height(control::CAPSULE_BUTTON_HEIGHT)
-        .gap(theme.spacing.sm)
-        .children(state)
-        .child(view::row(Key::named("clip-bar-gap")).grow());
-    bar.style.justify_content = JustifyContent::FLEX_END;
-    bar = bar.child(button(
-        pause_key(),
-        pause_label,
-        ButtonKind::Normal,
-        true,
-        cx,
-    ));
-    if panel.confirming_clear {
-        bar.child(view::text(
-            Key::named("clip-ask"),
-            copy::CLIPBOARD_CLEAR_ASK,
-            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
-        ))
-        .child(button(
-            cancel_key(),
-            copy::CLIPBOARD_CLEAR_CANCEL,
-            ButtonKind::Cancel,
-            true,
-            cx,
-        ))
-        .child(button(
-            confirm_key(),
-            copy::CLIPBOARD_CLEAR_CONFIRM,
-            ButtonKind::Destructive,
-            true,
-            cx,
-        ))
-    } else if panel.rows.is_empty() {
-        bar
-    } else {
-        bar.child(button(
-            clear_key(),
-            copy::CLIPBOARD_CLEAR,
-            ButtonKind::Normal,
-            true,
-            cx,
-        ))
     }
 }
 
 /// The width the text of a row may take.
 fn text_width(theme: &Theme) -> f32 {
-    PAGE_SIZE.0 - 2.0 * theme.spacing.lg - 2.0 * theme.spacing.md
+    PAGE_SIZE.0 - 2.0 * theme.spacing.lg - 3.0 * theme.spacing.md - REMOVE
 }
 
 /// One entry's row.
 fn entry(theme: &Theme, row: &ClipboardRow) -> View {
     let i = row.index as u64;
     let height = row_height(theme, row);
+    let mut cross = centred(view::row(remove_key(row.index)))
+        .size(REMOVE, REMOVE)
+        .radius(REMOVE / 2.0)
+        .interactive()
+        .plate(Plate::Row)
+        .label(copy::CLIPBOARD_REMOVE)
+        .child(
+            view::icon(Key::indexed("clip-remove-glyph", i), "x", REMOVE_GLYPH).tint(Role::TextLo),
+        );
+    cross.style.justify_content = JustifyContent::CENTER;
     let shell = centred(view::row(row_key(row.index)))
         .height(height)
         .padding_xy(theme.spacing.md, 0.0)
@@ -493,20 +512,22 @@ fn entry(theme: &Theme, row: &ClipboardRow) -> View {
     match &row.body {
         RowBody::Text(text) => {
             let size = theme.type_scale.body;
-            shell.child(
-                view::col(Key::indexed("clip-text-box", i))
-                    .height(line(size))
-                    .clip()
-                    .grow()
-                    .child(
-                        view::text(
-                            Key::indexed("clip-text", i),
-                            &bounded(text),
-                            text_style(size, Weight::Regular, false, Role::TextHi),
-                        )
-                        .max_width(text_width(theme)),
-                    ),
-            )
+            shell
+                .child(
+                    view::col(Key::indexed("clip-text-box", i))
+                        .height(line(size))
+                        .clip()
+                        .grow()
+                        .child(
+                            view::text(
+                                Key::indexed("clip-text", i),
+                                &bounded(text),
+                                text_style(size, Weight::Regular, false, Role::TextHi),
+                            )
+                            .max_width(text_width(theme)),
+                        ),
+                )
+                .child(cross)
         }
         RowBody::Image { bytes } => {
             let picture = match row.thumb {
@@ -521,14 +542,17 @@ fn entry(theme: &Theme, row: &ClipboardRow) -> View {
                 .size(THUMB_BOX, THUMB_BOX)
                 .child(picture);
             frame.style.justify_content = JustifyContent::CENTER;
-            shell.child(frame).child(
-                view::text(
-                    Key::indexed("clip-text", i),
-                    &copy::clipboard_image_name(*bytes),
-                    text_style(theme.type_scale.body, Weight::Regular, false, Role::TextLo),
+            shell
+                .child(frame)
+                .child(
+                    view::text(
+                        Key::indexed("clip-text", i),
+                        &copy::clipboard_image_name(*bytes),
+                        text_style(theme.type_scale.body, Weight::Regular, false, Role::TextLo),
+                    )
+                    .grow(),
                 )
-                .grow(),
-            )
+                .child(cross)
         }
     }
 }
@@ -581,6 +605,7 @@ impl Textures {
             paused: state.paused(),
             unavailable: state.unavailable().is_some(),
             confirming_clear,
+            copies: 0,
         }
     }
 
@@ -707,7 +732,12 @@ mod tests {
 
     fn build(panel: &ClipboardPanel, max_size: (f32, f32)) -> View {
         crate::island::pages::at_rest(&Theme::dark(), |controls| {
-            Clipboard.view(&cx(panel, max_size, &Theme::dark(), controls))
+            let theme = Theme::dark();
+            let cx = cx(panel, max_size, &theme, controls);
+            let mut shown = Clipboard.view(&cx);
+            // The header's buttons are part of what the page offers.
+            shown.children.splice(0..0, Clipboard.header(&cx));
+            shown
         })
     }
 
@@ -809,11 +839,18 @@ mod tests {
                 PAGE_SIZE
             );
             assert_eq!(
-                action_for(panel, &Theme::dark(), ROOM, pause_key()),
+                action_for(panel, pause_key()),
                 None,
                 "nothing acts while the page only explains"
             );
         }
+    }
+
+    fn names(v: &View) -> Vec<String> {
+        walk(v)
+            .iter()
+            .filter_map(|n| n.label.as_ref().map(|l| l.as_str().to_owned()))
+            .collect()
     }
 
     #[test]
@@ -821,14 +858,10 @@ mod tests {
         let v = build(&panel(Vec::new()), ROOM);
         let said = texts(&v);
         assert!(said.contains(&copy::CLIPBOARD_EMPTY.to_owned()), "{said:?}");
-        assert!(said.contains(&copy::CLIPBOARD_PAUSE.to_owned()));
+        assert!(names(&v).contains(&copy::CLIPBOARD_PAUSE.to_owned()));
         assert!(find(&v, pause_key()).is_some_and(|n| n.interactive && n.focusable));
         assert!(find(&v, clear_key()).is_none());
-        let theme = Theme::dark();
-        assert_eq!(
-            action_for(&panel(Vec::new()), &theme, ROOM, clear_key()),
-            None
-        );
+        assert_eq!(action_for(&panel(Vec::new()), clear_key()), None);
     }
 
     #[test]
@@ -884,20 +917,21 @@ mod tests {
     #[test]
     fn pausing_changes_the_toggle_and_says_so() {
         let mut p = panel(vec![text_row(0, "x")]);
-        let theme = Theme::dark();
-        let running = texts(&build(&p, ROOM));
-        assert!(running.contains(&copy::CLIPBOARD_PAUSE.to_owned()));
+        let view = build(&p, ROOM);
+        let (running, buttons) = (texts(&view), names(&view));
+        assert!(buttons.contains(&copy::CLIPBOARD_PAUSE.to_owned()));
         assert!(!running.contains(&copy::CLIPBOARD_PAUSED.to_owned()));
         assert_eq!(
-            action_for(&p, &theme, ROOM, pause_key()),
+            action_for(&p, pause_key()),
             Some(PageAction::Verb(ClipboardVerb::Pause))
         );
         p.paused = true;
-        let paused = texts(&build(&p, ROOM));
-        assert!(paused.contains(&copy::CLIPBOARD_RESUME.to_owned()));
+        let view = build(&p, ROOM);
+        let (paused, buttons) = (texts(&view), names(&view));
+        assert!(buttons.contains(&copy::CLIPBOARD_RESUME.to_owned()));
         assert!(paused.contains(&copy::CLIPBOARD_PAUSED.to_owned()));
         assert_eq!(
-            action_for(&p, &theme, ROOM, pause_key()),
+            action_for(&p, pause_key()),
             Some(PageAction::Verb(ClipboardVerb::Resume))
         );
     }
@@ -905,52 +939,66 @@ mod tests {
     // ---- Actions.
 
     #[test]
+    fn a_rows_cross_removes_that_entry_without_selecting_it() {
+        let p = panel(vec![text_row(0, "a"), image_row(1, 1024, None)]);
+        let v = build(&p, ROOM);
+        for index in 0..2 {
+            let cross = find(&v, remove_key(index)).expect("the cross");
+            assert!(cross.interactive && !cross.focusable && cross.label.is_some());
+            assert_eq!(
+                action_for(&p, remove_key(index)),
+                Some(PageAction::Verb(ClipboardVerb::RemoveShown {
+                    index,
+                    snapshot: SNAPSHOT
+                }))
+            );
+        }
+        assert_eq!(action_for(&p, remove_key(2)), None);
+    }
+
+    #[test]
     fn a_row_selects_and_delete_removes_that_entry() {
         let p = panel(vec![text_row(0, "a"), text_row(1, "b")]);
-        let theme = Theme::dark();
         assert_eq!(
-            action_for(&p, &theme, ROOM, row_key(1)),
+            action_for(&p, row_key(1)),
             Some(PageAction::Verb(ClipboardVerb::SelectShown {
                 index: 1,
                 snapshot: SNAPSHOT
             }))
         );
         assert_eq!(
-            remove_index(&p, &theme, ROOM, row_key(0)),
+            remove_index(&p, row_key(0)),
             Some(PageAction::Verb(ClipboardVerb::RemoveShown {
                 index: 0,
                 snapshot: SNAPSHOT
             }))
         );
         // A row that is not drawn, a button and a stranger remove nothing.
-        assert_eq!(remove_index(&p, &theme, ROOM, row_key(2)), None);
-        assert_eq!(remove_index(&p, &theme, ROOM, pause_key()), None);
-        assert_eq!(remove_index(&p, &theme, ROOM, Key::named("close")), None);
-        assert_eq!(action_for(&p, &theme, ROOM, row_key(2)), None);
-        assert_eq!(action_for(&p, &theme, ROOM, Key::named("close")), None);
+        assert_eq!(remove_index(&p, row_key(2)), None);
+        assert_eq!(remove_index(&p, pause_key()), None);
+        assert_eq!(remove_index(&p, Key::named("close")), None);
+        assert_eq!(action_for(&p, row_key(2)), None);
+        assert_eq!(action_for(&p, Key::named("close")), None);
     }
 
     #[test]
     fn clearing_takes_two_steps_and_the_first_sends_no_verb() {
-        let theme = Theme::dark();
         let mut p = panel(vec![text_row(0, "a")]);
         let first = build(&p, ROOM);
         assert!(find(&first, clear_key()).is_some());
         assert!(find(&first, confirm_key()).is_none());
-        assert_eq!(
-            action_for(&p, &theme, ROOM, clear_key()),
-            Some(PageAction::AskClear)
-        );
+        assert_eq!(action_for(&p, clear_key()), Some(PageAction::AskClear));
         // The confirm and cancel keys do nothing before the question.
-        assert_eq!(action_for(&p, &theme, ROOM, confirm_key()), None);
-        assert_eq!(action_for(&p, &theme, ROOM, cancel_key()), None);
+        assert_eq!(action_for(&p, confirm_key()), None);
+        assert_eq!(action_for(&p, cancel_key()), None);
 
         p.confirming_clear = true;
         let second = build(&p, ROOM);
         assert!(find(&second, clear_key()).is_none());
         assert!(find(&second, confirm_key()).is_some_and(|n| n.focusable));
         assert!(find(&second, cancel_key()).is_some_and(|n| n.focusable));
-        let said = texts(&second);
+        let mut said = texts(&second);
+        said.extend(names(&second));
         for want in [
             copy::CLIPBOARD_CLEAR_ASK,
             copy::CLIPBOARD_CLEAR_CONFIRM,
@@ -959,77 +1007,37 @@ mod tests {
             assert!(said.contains(&want.to_owned()), "{said:?}");
         }
         assert_eq!(
-            action_for(&p, &theme, ROOM, confirm_key()),
+            action_for(&p, confirm_key()),
             Some(PageAction::Verb(ClipboardVerb::Clear))
         );
-        assert_eq!(
-            action_for(&p, &theme, ROOM, cancel_key()),
-            Some(PageAction::CancelClear)
-        );
-        assert_eq!(action_for(&p, &theme, ROOM, clear_key()), None);
+        assert_eq!(action_for(&p, cancel_key()), Some(PageAction::CancelClear));
+        assert_eq!(action_for(&p, clear_key()), None);
     }
 
     // ---- Size and bounds.
 
     #[test]
-    fn the_page_draws_only_the_rows_that_fit_and_never_more_than_the_published_bound() {
+    fn the_sheet_draws_every_published_row_and_a_bounded_page_counts_the_rest() {
         let theme = Theme::dark();
         let rows: Vec<ClipboardRow> = (0..80).map(|i| text_row(i, "row")).collect();
         let p = panel(rows);
-        let tall = (760.0, 4000.0);
-        let drawn_tall = drawn(&p, &theme, tall).len();
-        assert_eq!(drawn_tall, MAX_ROWS);
-        let short = drawn(&p, &theme, ROOM).len();
-        assert!(0 < short && short < MAX_ROWS, "{short}");
-        // An undrawn row can be neither focused nor clicked nor removed.
-        let v = build(&p, ROOM);
-        assert!(find(&v, row_key(short - 1)).is_some());
-        assert!(find(&v, row_key(short)).is_none());
-        assert_eq!(action_for(&p, &theme, ROOM, row_key(short)), None);
-        assert_eq!(remove_index(&p, &theme, ROOM, row_key(short)), None);
-        // The page asks for no more than the surface lets it have.
-        let (w, h) = crate::island::pages::at_rest(&Theme::dark(), |controls| {
-            Clipboard.wants(&cx(&p, ROOM, &theme, controls))
-        });
-        assert_eq!(w, PAGE_SIZE.0);
-        assert!(h <= ROOM.1, "{h}");
-        assert_eq!(drawn(&p, &theme, (760.0, 0.0)).len(), 0);
-    }
-
-    #[test]
-    fn rows_that_do_not_fit_are_counted_in_a_line_and_the_page_makes_room_for_it() {
-        let theme = Theme::dark();
-        let rows: Vec<ClipboardRow> = (0..80).map(|i| text_row(i, "row")).collect();
-        let mut p = panel(rows);
-        p.total = 200;
-        let v = build(&p, ROOM);
+        let sheet = (760.0, f32::INFINITY);
+        let v = build(&p, sheet);
+        assert!(find(&v, row_key(MAX_ROWS - 1)).is_some());
+        assert!(find(&v, row_key(MAX_ROWS)).is_none());
+        assert!(find(&v, Key::named("clip-more")).is_none());
+        assert_eq!(action_for(&p, row_key(MAX_ROWS)), None);
+        assert_eq!(remove_index(&p, row_key(MAX_ROWS)), None);
+        // The page that cannot scroll builds only what fits, and says so.
         let shown = drawn(&p, &theme, ROOM).len();
-        let said = texts(&v);
-        assert!(
-            said.contains(&copy::clipboard_more(200 - shown)),
-            "total less rows drawn: {said:?}"
-        );
-        // The line is kept inside the surface: the page asks for no more.
-        let (_, h) = crate::island::pages::at_rest(&Theme::dark(), |controls| {
+        assert!(0 < shown && shown < MAX_ROWS, "{shown}");
+        let v = build(&p, ROOM);
+        assert!(find(&v, row_key(shown)).is_none());
+        assert!(texts(&v).contains(&copy::clipboard_more(80 - shown)));
+        let (_, h) = crate::island::pages::at_rest(&theme, |controls| {
             Clipboard.wants(&cx(&p, ROOM, &theme, controls))
         });
         assert!(h <= ROOM.1, "{h}");
-        // One more row would have fit without the line: it was given up.
-        assert!(
-            shown
-                < rows_fitting(
-                    &p,
-                    &theme,
-                    ROOM.1 - chrome_height(&theme) - toolbar_block(&theme)
-                ) + 1
-        );
-        // Nothing hidden, no line.
-        let all = panel(vec![text_row(0, "a"), text_row(1, "b")]);
-        assert!(find(&build(&all, ROOM), Key::named("clip-more")).is_none());
-        // A page too short for any row still says how many there are.
-        let none = build(&p, (760.0, 10.0));
-        assert!(texts(&none).contains(&copy::clipboard_more(200)));
-        assert!(!texts(&none).contains(&copy::CLIPBOARD_EMPTY.to_owned()));
     }
 
     #[test]

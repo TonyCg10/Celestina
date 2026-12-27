@@ -1,5 +1,6 @@
 //! The Network page (CEL-I-024, assembled by CEL-I-025): the Wi-Fi and
-//! airplane switches, the captive-portal notice while a login page stands in
+//! airplane buttons of its header with the line that says why one is held or
+//! what failed, the captive-portal notice while a login page stands in
 //! the way, the section "connected" (active links and VPNs), the section
 //! "available" (what can be joined, with its scan control), the hidden-network
 //! row and the row that opens the full editor.
@@ -28,27 +29,30 @@ use celestina_ui::{view, Key, View};
 
 use super::{
     note_list,
-    rows::{self, apply_status, Aside, Glyph, Item, Line, Notice, Trailing},
+    rows::{self, apply_status, Aside, Glyph, Item, Line, Notice, Switch, Trailing},
     steps::{self, DetailParts, SheetStep},
     PageCx, PageView,
 };
 use crate::{
     connectivity::state::{ConnectivityState, RowStatus},
     copy,
-    island::state::PAGE_SIZE,
+    island::{
+        header::{self, Round, RoundGlyph},
+        state::PAGE_SIZE,
+    },
 };
 
 /// The Network page.
 #[derive(Clone, Copy, Debug)]
 pub struct Network;
 
-/// The Wi-Fi switch's row.
+/// The Wi-Fi button.
 #[must_use]
 pub fn wifi_key() -> Key {
     Key::named("net-wifi")
 }
 
-/// The airplane-mode switch's row.
+/// The airplane-mode button.
 #[must_use]
 pub fn airplane_key() -> Key {
     Key::named("net-airplane")
@@ -183,7 +187,6 @@ pub(super) fn net_line(state: &ConnectivityState, section: &NetSection, row: &Ne
         key,
         tag: format!("net:{}", row.id().as_str()),
         glyph: glyph(row),
-        toggle: None,
         tint: if row.state() == NetState::Disconnected {
             Role::TextHi
         } else {
@@ -210,52 +213,41 @@ pub(super) fn net_line(state: &ConnectivityState, section: &NetSection, row: &Ne
     line
 }
 
-fn wifi_line(state: &ConnectivityState, section: &NetSection) -> Line {
+/// The Wi-Fi switch of `section`.
+fn wifi_switch(state: &ConnectivityState, section: &NetSection) -> Switch {
     let airplane = section.airplane();
     let on = section.wifi_enabled() && !airplane;
     let blocked = section.wifi_hardware_blocked() && !section.wifi_enabled();
     let asked = Action::SetWifiEnabled(!section.wifi_enabled());
     let allowed = !airplane && validate(&asked, &state.inventory()).is_ok();
-    let detail = if airplane {
+    let why = if airplane {
         Some(copy::NET_AIRPLANE_WIFI)
     } else {
         blocked.then_some(copy::NET_WIFI_BLOCKED)
     };
-    let mut line = Line {
-        key: wifi_key(),
-        tag: "net-wifi".to_owned(),
-        glyph: Glyph::Icon("wifi"),
-        toggle: Some((ToggleGlyph::Wifi, on)),
-        tint: if on { Role::Accent } else { Role::TextLo },
-        title: copy::NET_WIFI.to_owned(),
-        title_role: Role::TextHi,
-        detail: detail.map(str::to_owned),
-        trailing: Trailing::Nothing,
-        action: allowed.then_some(asked),
-        note: None,
-    };
-    apply_status(&mut line, state.wifi_status());
-    line
+    Switch::new(on, asked, allowed, why, state.wifi_status())
 }
 
-fn airplane_line(state: &ConnectivityState, section: &NetSection) -> Line {
+/// The airplane-mode switch of `section`: the Network and Bluetooth headers
+/// both show it.
+pub(super) fn airplane_switch(state: &ConnectivityState, section: &NetSection) -> Switch {
     let on = section.airplane();
-    let asked = Action::SetAirplane(!on);
-    let mut line = Line {
-        key: airplane_key(),
-        tag: "net-airplane".to_owned(),
-        glyph: Glyph::Icon("plane"),
-        toggle: None,
-        tint: if on { Role::Accent } else { Role::TextLo },
-        title: copy::NET_AIRPLANE.to_owned(),
-        title_role: Role::TextHi,
-        detail: None,
-        trailing: Trailing::Capsule { on, enabled: true },
-        action: Some(asked),
-        note: None,
-    };
-    apply_status(&mut line, state.airplane_status());
-    line
+    Switch::new(
+        on,
+        Action::SetAirplane(!on),
+        true,
+        None,
+        state.airplane_status(),
+    )
+}
+
+/// The header button of the airplane switch.
+pub(super) fn airplane_button(switch: &Switch) -> Round {
+    switch.button(
+        airplane_key(),
+        copy::NET_AIRPLANE,
+        RoundGlyph::Icon("plane"),
+    )
 }
 
 /// The notice for a captive portal: only while NetworkManager says so and
@@ -279,7 +271,6 @@ fn hidden_line(state: &ConnectivityState) -> Line {
         key: hidden_key(),
         tag: "net-hidden".to_owned(),
         glyph: Glyph::Icon("plus"),
-        toggle: None,
         tint: Role::TextHi,
         title: copy::NET_HIDDEN.to_owned(),
         title_role: Role::TextHi,
@@ -295,7 +286,6 @@ fn edit_line(state: &ConnectivityState) -> Line {
         key: edit_key(),
         tag: "net-edit".to_owned(),
         glyph: Glyph::Icon("settings"),
-        toggle: None,
         tint: Role::TextHi,
         title: copy::NET_ADVANCED.to_owned(),
         title_role: Role::TextHi,
@@ -330,10 +320,10 @@ fn scan_aside(state: &ConnectivityState, section: &NetSection) -> Aside {
 fn shown(state: &ConnectivityState, theme: &Theme, max_size: (f32, f32)) -> Option<Vec<Item>> {
     let section = state.network().ready().copied()?;
     let off = !section.wifi_enabled() || section.airplane();
-    let mut top = vec![
-        Item::Row(wifi_line(state, section)),
-        Item::Row(airplane_line(state, section)),
-    ];
+    let mut top: Vec<Item> =
+        rows::switch_note(&[wifi_switch(state, section), airplane_switch(state, section)])
+            .into_iter()
+            .collect();
     top.extend(portal_notice(section).map(Item::Notice));
     // The active links and every VPN; a radio that is off hides its networks.
     let in_use = |row: &&NetRow| {
@@ -426,6 +416,12 @@ pub fn action_for(
     {
         return None;
     }
+    if key == wifi_key() {
+        return wifi_switch(state, section).action;
+    }
+    if key == airplane_key() {
+        return airplane_switch(state, section).action;
+    }
     shown(state, theme, max_size)?
         .iter()
         .find_map(|item| item.action_of(key))
@@ -456,6 +452,21 @@ impl PageView for Network {
             None => note_list(cx.theme, Key::named("network-rows"), copy::NET_UNAVAILABLE),
         };
         view::col(Key::named("network")).child(content)
+    }
+
+    fn header(&self, cx: &PageCx<'_>) -> Option<View> {
+        let section = cx.connectivity.network().ready().copied()?;
+        let wifi = wifi_switch(cx.connectivity, section);
+        let airplane = airplane_switch(cx.connectivity, section);
+        let buttons = vec![
+            wifi.button(
+                wifi_key(),
+                copy::NET_WIFI,
+                RoundGlyph::Toggle(ToggleGlyph::Wifi, wifi.on),
+            ),
+            airplane_button(&airplane),
+        ];
+        header::bar(cx.theme, cx.controls, buttons)
     }
 
     /// The default size, taller when the rows need it, up to the surface. A
@@ -545,6 +556,15 @@ mod tests {
 
     fn page(state: &ConnectivityState, max: (f32, f32)) -> View {
         page_with(state, max, None)
+    }
+
+    fn head(state: &ConnectivityState) -> View {
+        let owners = NameOwner::default();
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Network
+                .header(&cx(state, &Theme::dark(), &owners, BIG, None, controls))
+                .expect("header buttons")
+        })
     }
 
     fn wants(state: &ConnectivityState, max: (f32, f32)) -> (f32, f32) {
@@ -680,8 +700,6 @@ mod tests {
         let state = preview();
         let v = page(&state, BIG);
         for expected in [
-            copy::NET_WIFI,
-            copy::NET_AIRPLANE,
             &copy::NET_SECTION_CONNECTED.to_uppercase(),
             &copy::NET_SECTION_AVAILABLE.to_uppercase(),
             "Home5G",
@@ -704,9 +722,8 @@ mod tests {
         assert!(!shows(&v, copy::NET_PORTAL_TITLE));
         assert!(!shows(&v, copy::NET_SEARCHING));
         assert!(texts(&v).iter().any(|t| t.contains("192.168.1.20")));
+        assert_eq!(live(&head(&state)), [wifi_key(), airplane_key()].into());
         let want: HashSet<Key> = [
-            wifi_key(),
-            airplane_key(),
             scan_key(),
             hidden_key(),
             edit_key(),
@@ -730,13 +747,16 @@ mod tests {
     }
 
     #[test]
-    fn wifi_leads_with_its_glyph_and_airplane_ends_with_a_capsule() {
-        let v = page(&preview(), BIG);
-        assert!(find(&v, Key::named("net-wifi:glyph")).is_some());
-        assert!(find(&v, Key::named("net-wifi:switch")).is_none());
-        assert!(find(&v, Key::named("net-wifi:capsule")).is_none());
-        assert!(find(&v, Key::named("net-airplane:capsule")).is_some());
-        assert!(find(&v, Key::named("net-airplane:switch")).is_none());
+    fn wifi_and_airplane_are_header_buttons_and_no_longer_rows() {
+        let state = preview();
+        let (v, h) = (page(&state, BIG), head(&state));
+        for name in [copy::NET_WIFI, copy::NET_AIRPLANE] {
+            assert!(find(&h, Key::named(&format!("header-glyph:{name}"))).is_some());
+        }
+        for key in [wifi_key(), airplane_key()] {
+            assert!(find(&v, key).is_none());
+            assert!(find(&h, key).is_some_and(|n| n.interactive && n.focusable));
+        }
     }
 
     #[test]
@@ -1333,7 +1353,10 @@ mod tests {
             };
             assert!(steps::view(&theme, &state, &model).is_none());
             let v = page_with(&state, BIG, Some(&step));
-            assert!(find(&v, wifi_key()).is_some(), "the page draws its list");
+            assert!(
+                find(&v, row_key("home")).is_some(),
+                "the page draws its list"
+            );
         }
     }
 
@@ -1561,6 +1584,8 @@ mod tests {
                 _ => {}
             }
         }
+        // The header's buttons ask through the same `action_for`.
+        offered.extend([wifi_key(), airplane_key()].map(|key| act(&state, key).expect("action")));
         assert!(offered.len() >= 10);
         for action in offered {
             assert!(validate(&action, &state.inventory()).is_ok(), "{action:?}");

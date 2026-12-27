@@ -8,7 +8,8 @@ use celestina_shell::connectivity::{Connectivity, NetKind, NetSection, NetState}
 use celestina_ui::{Key, View};
 
 use super::{
-    conn_glyph, BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput,
+    conn_glyph::{self, ICON},
+    connecting, BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput,
 };
 use crate::{copy, island::pages::network::Network as Page};
 
@@ -73,6 +74,14 @@ fn glance_of(section: &NetSection) -> Glance {
     }
 }
 
+/// Whether a VPN (`vpn`), or else any other link, is being activated.
+fn starting(section: &NetSection, vpn: bool) -> bool {
+    section
+        .rows()
+        .iter()
+        .any(|row| row.state() == NetState::Connecting && (row.kind() == NetKind::Vpn) == vpn)
+}
+
 /// The icon the glance is drawn with, and the subtitle repeats.
 fn glance_icon(glance: Glance) -> &'static str {
     match glance {
@@ -97,6 +106,7 @@ impl Piece for Network {
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
         let section = cx.connectivity.network().ready().copied()?;
         let glyph = Key::named("network-glyph");
+        let joining = starting(section, false);
         // Wi-Fi's own glyph moves as the radio gains or loses its link; the
         // others are the plain icons.
         let wifi = |on, role| conn_glyph::glyph(cx, glyph, ToggleGlyph::Wifi, on, role);
@@ -108,11 +118,23 @@ impl Piece for Network {
                 conn_glyph::icon(glyph, glance_icon(Glance::Ethernet), Role::TextHi)
             }
             Glance::Vpn => conn_glyph::icon(glyph, glance_icon(Glance::Vpn), Role::TextHi),
-            Glance::Connecting => wifi(true, Role::Accent),
+            Glance::Connecting => match cx.controls {
+                Some(controls) if joining => {
+                    connecting::wifi(glyph, ICON, Role::Accent, controls.0)
+                }
+                _ => wifi(true, Role::Accent),
+            },
             Glance::Idle => wifi(false, Role::TextFaint),
             Glance::WifiOff => {
                 conn_glyph::icon(glyph, glance_icon(Glance::WifiOff), Role::TextFaint)
             }
+        };
+        // A VPN on its way pulses whatever glyph stands for the link.
+        let child = match cx.controls {
+            Some(controls) if starting(section, true) => {
+                child.opacity(connecting::pulse(controls.0))
+            }
+            _ => child,
         };
         Some(conn_glyph::tap(cx.theme, node_key(), [child]))
     }
@@ -496,5 +518,41 @@ mod tests {
             with_state(&globe, |cx| Network.face(cx).map(|f| f.icon)),
             Some("globe")
         );
+    }
+
+    /// The bar piece built with controls, and whether they want another frame.
+    fn moving(row_state: NetState, kind: NetKind, reduced_motion: bool) -> (View, bool) {
+        use celestina_app::{ControlSurface, SurfaceLook};
+        use celestina_ui::Tree;
+        use std::time::Instant;
+
+        let state = state_with(NetSection::new(true, false, [row(kind, row_state, "c")]));
+        let surface = ControlSurface::new();
+        let now = Instant::now();
+        let mut built = None;
+        with_state(&state, |base| {
+            let look = SurfaceLook {
+                theme: base.theme,
+                size: (ICON, ICON),
+                text_scale: 1.0,
+                reduced_motion,
+            };
+            built = surface.build(&look, &Tree::new(true, base.theme), now, |vcx| {
+                Network.bar(&BarCx {
+                    controls: Some(crate::pieces::BarControls(vcx)),
+                    ..*base
+                })
+            });
+        });
+        (built.expect("piece"), surface.is_animating(now))
+    }
+
+    #[test]
+    fn frames_are_asked_only_while_something_connects_and_motion_is_on() {
+        for kind in [NetKind::Wifi, NetKind::Vpn] {
+            assert!(moving(NetState::Connecting, kind, false).1, "{kind:?}");
+            assert!(!moving(NetState::Connecting, kind, true).1, "{kind:?}");
+        }
+        assert!(!moving(NetState::Connected, NetKind::Wifi, false).1);
     }
 }

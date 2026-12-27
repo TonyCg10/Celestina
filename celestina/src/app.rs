@@ -4,9 +4,7 @@
 //! context exists), the last niri model and the appearance, and routes the
 //! workers' messages: the model to every Island, the appearance to the
 //! painter and the trees, a verb to the Island of the focused output. It
-//! also opens the Island's overflow menu and makes the menu's choices:
-//! quit, do-not-disturb (the shell's own settings file) and reopen. It opens
-//! the launcher on its own surface on the output with the keyboard, keeps the
+//! also opens the launcher on its own surface on the output with the keyboard, keeps the
 //! desktop index it searches, starts what it launches, records the launch,
 //! and runs the switches chosen in it. A change to `shell.json` applies live:
 //! the bar's layout is laid out again on the surfaces the Islands have.
@@ -59,7 +57,6 @@ use crate::{
     island::{
         self, clock,
         clock::ClockTick,
-        menu::{self, ChoiceSlot, Menu, MenuChoice, MenuState, SharedPainter},
         mission_shots::{ShotOrder, ShotSettle},
         pages::{tray::TrayList, NameOwner},
         Island, IslandAction, Shared,
@@ -99,6 +96,7 @@ use crate::{
         state::Ctx,
         Notice, PolkitState, PromptHost,
     },
+    popup_input::SharedPainter,
     providers::{
         magnetita::{MagnetitaEvent, MediaKind},
         melibea::{BubbleAction, MelibeaEvent},
@@ -697,16 +695,6 @@ fn portal_page(state: &ConnectivityState) -> Option<&str> {
     section.portal_uri().filter(|uri| behind && !uri.is_empty())
 }
 
-/// What the overflow menu shows: the do-not-disturb setting in force, and
-/// whether another program holds the notifications name (the row is then
-/// disabled and says so).
-fn menu_state(settings: &ShellSettings, owners: &NameOwner) -> MenuState {
-    MenuState {
-        do_not_disturb: settings.current().do_not_disturb,
-        dnd_held: owners.notifications.is_some(),
-    }
-}
-
 /// `owners` with the notifications holder replaced by `holder`; the tray's
 /// is kept.
 fn with_notifications_owner(owners: &NameOwner, holder: Option<&str>) -> NameOwner {
@@ -714,14 +702,6 @@ fn with_notifications_owner(owners: &NameOwner, holder: Option<&str>) -> NameOwn
         notifications: holder.map(str::to_owned),
         tray: owners.tray.clone(),
     }
-}
-
-/// The slot a new menu writes its choice into, emptied first: a choice
-/// left by an earlier menu must never fire on a later, unrelated popup
-/// close.
-fn fresh_choice(slot: &ChoiceSlot) -> ChoiceSlot {
-    slot.set(None);
-    Rc::clone(slot)
 }
 
 /// A tray menu asked for and not yet delivered: the Island whose window
@@ -858,7 +838,7 @@ pub struct App {
     islands: Islands,
     /// The fonts, until the painter takes them on the first frame.
     fonts: Option<TextSystem>,
-    /// The one painter, shared with the open menu.
+    /// The one painter, shared with the popups.
     painter: Option<SharedPainter>,
     appearance: Appearance,
     /// The liquid material the theme is built from, followed live.
@@ -866,8 +846,6 @@ pub struct App {
     /// The shell's own settings (do-not-disturb, the bar's layout and the
     /// duties), kept in step with the file by its follower.
     settings: ShellSettings,
-    /// Where the open menu leaves the row chosen in it.
-    menu_choice: ChoiceSlot,
     model: Option<NiriModel>,
     /// The active binding mode of the author's niri; `None` when there is
     /// none (CEL-D-033).
@@ -1081,7 +1059,6 @@ impl App {
             appearance,
             material: celestina_settings::load_material(),
             settings,
-            menu_choice: ChoiceSlot::default(),
             model: None,
             binding_mode: None,
             keymaps: Keymaps::default(),
@@ -2384,7 +2361,7 @@ impl App {
     fn sync_banners(&mut self, ctl: &mut RuntimeCtl<'_>) {
         let now = std::time::Instant::now();
         let toasts = self.notifications.snapshot().toasts.clone();
-        let showing = !banners::shown(&toasts).is_empty();
+        let showing = !toasts.is_empty();
         let wanted = self
             .islands
             .banner_output(focused_output(self.model.as_ref()));
@@ -2471,8 +2448,9 @@ impl App {
         output: OutputId,
         ctl: &mut RuntimeCtl<'_>,
     ) -> Option<BannerSurface> {
-        let rest = self.islands.island_of(output)?.rest_rect();
-        match ctl.create_layer_surface(banners::layer_spec(output)) {
+        let island = self.islands.island_of(output)?;
+        let (rest, height) = (island.rest_rect(), island.output_height());
+        match ctl.create_layer_surface(banners::layer_spec(output, height)) {
             Ok(surface) => Some(BannerSurface {
                 output,
                 surface,
@@ -3203,9 +3181,7 @@ impl App {
         }
     }
 
-    /// The Island's actions after its input: compositor requests, and the
-    /// overflow menu built here (it needs the shared painter, the settings
-    /// and the choice slot) and handed to the Island to open.
+    /// The Island's actions after its input: compositor requests.
     fn act(
         &mut self,
         actions: Vec<IslandAction>,
@@ -3348,25 +3324,6 @@ impl App {
                 IslandAction::Storage(action) => self.storage_action(&action),
                 IslandAction::Peripherals(PeripheralsAction::OpenTurmalina) => {
                     self.open_turmalina();
-                }
-                IslandAction::OpenMenu { more, keyboard } => {
-                    let Ok(painter) = shared.try_borrow() else {
-                        tracing::warn!("the painter is in use; the menu is not opened");
-                        continue;
-                    };
-                    let theme = painter.theme().clone();
-                    drop(painter);
-                    let menu = Menu::new(
-                        Rc::clone(shared),
-                        &theme,
-                        menu_state(&self.settings, &self.owners),
-                        self.appearance.reduced_motion,
-                        keyboard,
-                        fresh_choice(&self.menu_choice),
-                    );
-                    if let Some(island) = self.islands.get_mut(surface) {
-                        island.open_menu(more, menu::menu_size(&theme), Box::new(menu), ctl);
-                    }
                 }
             }
         }
@@ -3711,29 +3668,6 @@ impl App {
             }
         }
         self.carry_out_openings();
-    }
-
-    /// Makes the overflow menu's choice, once its popup is gone.
-    fn menu_chose(&mut self, choice: MenuChoice, surface: SurfaceId, ctl: &mut SurfaceCtl<'_>) {
-        match choice {
-            MenuChoice::Quit => {
-                tracing::info!("quit chosen in the menu");
-                ctl.stop();
-            }
-            // The setting changes and the notification server hears it.
-            MenuChoice::DoNotDisturb(on) => {
-                if self.set_do_not_disturb(on) {
-                    // The open page shows the switch: draw it again. Other
-                    // outputs' Islands pick it up on their next frame.
-                    ctl.request_redraw();
-                }
-            }
-            MenuChoice::ReopenPage => {
-                if let Some(island) = self.islands.get_mut(surface) {
-                    island.reopen(ctl);
-                }
-            }
-        }
     }
 
     /// Posts a [`Message::SyncCatchers`] when an Island shows (or stopped
@@ -4836,9 +4770,6 @@ impl PromptHost for PolkitHost<'_, '_> {
             if slot.island.anything_open() {
                 slot.island.command(&Verb::IslandClose, &mut surface);
             }
-            // The page's overflow menu is a popup with a grab: it goes too
-            // (N-25). A tray icon's menu is a sheet and closed above.
-            slot.island.close_menu(&mut surface);
         }
         // The overview's panel holds the keyboard exclusively too: the wait
         // for its capture is given up and an open panel is destroyed.
@@ -6149,7 +6080,6 @@ impl Shell for App {
             self.overview_input(&ev, ctl);
             return;
         }
-        let closed = matches!(ev, InputEvent::PopupClosed { .. });
         let claimed = self.prompt_claims_keyboard();
         let (Some(shared), Some(island)) = (self.painter.clone(), self.islands.get_mut(surface))
         else {
@@ -6179,13 +6109,6 @@ impl Shell for App {
         self.settle_level_sheet(surface);
         self.mark_read_if_viewed();
         self.catchers_due();
-        // The menu is gone: a row chosen in it is made now. The Island has
-        // one popup at a time, so the slot is that popup's.
-        if closed {
-            if let Some(choice) = self.menu_choice.take() {
-                self.menu_chose(choice, surface, ctl);
-            }
-        }
         // The input may have closed the menu or sent it to the list.
         self.settle_window_shots();
     }
@@ -7861,33 +7784,6 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_shows_the_setting_and_disables_it_while_the_name_is_held() {
-        let settings = ShellSettings::load_from(None);
-        let free = menu_state(&settings, &NameOwner::default());
-        assert_eq!(
-            free,
-            MenuState {
-                do_not_disturb: false,
-                dnd_held: false
-            }
-        );
-        let held = NameOwner {
-            notifications: Some("org.freedesktop.Notifications is held by :1.42 (noctalia)".into()),
-            tray: None,
-        };
-        assert!(menu_state(&settings, &held).dnd_held);
-        // The tray's holder does not concern do-not-disturb.
-        let tray = NameOwner {
-            notifications: None,
-            tray: Some(crate::tray::NameHolder {
-                unique: ":1.7".into(),
-                comm: None,
-            }),
-        };
-        assert!(!menu_state(&settings, &tray).dnd_held);
-    }
-
-    #[test]
     fn the_notifications_holder_replaces_its_name_and_keeps_the_trays() {
         let tray = crate::tray::NameHolder {
             unique: ":1.7".into(),
@@ -7906,17 +7802,6 @@ mod tests {
         let freed = with_notifications_owner(&owners, None);
         assert_eq!(freed.notifications, None);
         assert_eq!(freed.tray, Some(tray));
-    }
-
-    #[test]
-    fn a_new_menu_starts_from_an_empty_choice_slot() {
-        let slot = ChoiceSlot::default();
-        slot.set(Some(MenuChoice::Quit));
-        let handed = fresh_choice(&slot);
-        assert!(Rc::ptr_eq(&slot, &handed), "the menu writes the app's slot");
-        assert_eq!(slot.take(), None, "the stale quit is gone");
-        handed.set(Some(MenuChoice::ReopenPage));
-        assert_eq!(slot.take(), Some(MenuChoice::ReopenPage));
     }
 
     #[test]

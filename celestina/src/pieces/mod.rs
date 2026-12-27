@@ -55,6 +55,7 @@ pub mod brightness;
 pub mod clipboard;
 pub mod clock;
 pub mod conn_glyph;
+pub mod connecting;
 mod level;
 pub mod media;
 pub mod network;
@@ -314,8 +315,7 @@ pub enum SheetKind {
     Storage,
     /// The peripherals' sheet (TUR-1).
     Peripherals,
-    /// An Island page, with its overflow button: what a bar piece that asked
-    /// for a page opens.
+    /// An Island page: what a bar piece that asked for a page opens.
     Page(PageId),
     /// The workspaces list (CEL-D-005).
     Workspaces,

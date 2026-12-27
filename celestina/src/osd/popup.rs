@@ -28,6 +28,7 @@
 //! close, or when its turn comes), so the worker sees a few writes and the
 //! final level is never lost to the throttle.
 
+use crate::sheet::divider;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -51,7 +52,7 @@ use super::monitor_rows::{
     monitors_card, monitors_size, MonitorFeed, MonitorMirror, SharedMonitors, ASK_HOLD,
 };
 use super::readings::Target;
-use crate::island::menu::SharedPainter;
+use crate::popup_input::SharedPainter;
 use crate::sheet::subtitle::{subtitle, SUBTITLE_H};
 use crate::{
     copy,
@@ -265,13 +266,13 @@ fn children_h(theme: &Theme, kind: Kind, microphone: bool, shape: Shape) -> Vec<
             heights.push(list_h(theme, lists.outputs));
         }
         if microphone {
-            heights.extend([heading_h(theme), SLIDER_H]);
+            heights.extend([divider::height(theme), heading_h(theme), SLIDER_H]);
             if lists.inputs > 0 {
                 heights.push(list_h(theme, lists.inputs));
             }
         }
         if lists.apps {
-            heights.push(list_h(theme, lists.streams));
+            heights.extend([divider::height(theme), list_h(theme, lists.streams)]);
         }
     }
     heights
@@ -342,6 +343,24 @@ pub(super) fn level_slider(
     controls::slider(slider_key(control), &spec, percent.is_some(), cx)
 }
 
+/// The output's and the brightness' slider with its percent at the right: the
+/// subtitle names the sheet, so the body carries the value. With no reading
+/// there is no percent.
+fn valued_slider(theme: &Theme, percent: Option<u8>, slider: View) -> View {
+    let mut row = centred(view::row(Key::named("level-valued")))
+        .height(SLIDER_H)
+        .gap(theme.spacing.md)
+        .child(slider);
+    if let Some(percent) = percent {
+        row = row.child(view::text(
+            Key::named("level-percent"),
+            &copy::osd_percent(percent.min(LEVEL_MAX)),
+            text_style(theme.type_scale.body, Weight::Regular, true, Role::TextHi),
+        ));
+    }
+    row
+}
+
 /// The card for `levels` and `audio`: the body of a capsule sheet, which is
 /// the glass already, so it draws no Haze and pads less above (the row of the
 /// capsule sits over it). `microphone` says whether the
@@ -369,12 +388,16 @@ pub fn card(
             let out = levels.audio.output;
             card = card
                 .child(level_subtitle(theme, kind, levels))
-                .child(level_slider(
-                    Control::Output,
+                .child(valued_slider(
+                    theme,
                     out.map(|l| l.percent),
-                    out.map(|l| l.muted),
-                    Some(SliderGlyph::Volume),
-                    cx,
+                    level_slider(
+                        Control::Output,
+                        out.map(|l| l.percent),
+                        out.map(|l| l.muted),
+                        Some(SliderGlyph::Volume),
+                        cx,
+                    ),
                 ));
             if lists.outputs > 0 {
                 card = card.child(device_list(
@@ -390,6 +413,7 @@ pub fn card(
             if microphone {
                 let input = levels.audio.input;
                 card = card
+                    .child(divider::divider(theme, Key::named("level-divider-input")))
                     .child(heading(
                         theme,
                         "level-heading-input",
@@ -421,18 +445,18 @@ pub fn card(
                 }
             }
             if lists.apps {
-                card = card.child(apps_list(theme, audio, lists.streams, cx));
+                card = card
+                    .child(divider::divider(theme, Key::named("level-divider-apps")))
+                    .child(apps_list(theme, audio, lists.streams, cx));
             }
         }
         Kind::Brightness => {
             card = card
                 .child(level_subtitle(theme, kind, levels))
-                .child(level_slider(
-                    Control::Brightness,
+                .child(valued_slider(
+                    theme,
                     levels.brightness,
-                    None,
-                    None,
-                    cx,
+                    level_slider(Control::Brightness, levels.brightness, None, None, cx),
                 ));
         }
     }
@@ -1630,7 +1654,7 @@ mod tests {
 
     #[test]
     fn the_level_body_has_a_subtitle_and_no_heading_row_for_its_own_level() {
-        use crate::sheet::subtitle::{row_key, text_key, SUBTITLE_H};
+        use crate::sheet::subtitle::{row_key, SUBTITLE_H};
         let theme = Theme::dark();
         let mic = rig_with(
             Kind::Volume,
@@ -1659,26 +1683,25 @@ mod tests {
             theme.spacing.xs + SUBTITLE_H + theme.spacing.sm + SLIDER_H + theme.spacing.md
         );
         assert_eq!(
-            text_in(&shown_card(&single.core), text_key()).as_deref(),
+            text_in(&shown_card(&single.core), Key::named("level-percent")).as_deref(),
             Some(copy::osd_percent(60).as_str())
         );
     }
 
     #[test]
-    fn the_volume_subtitle_shows_the_live_percent() {
-        use crate::sheet::subtitle::text_key;
+    fn the_volume_body_shows_the_live_percent() {
         let mut rig = rig(Kind::Volume, audio(Some((30, false)), None));
-        let shown = |rig: &Rig| text_in(&shown_card(&rig.core), text_key());
+        let shown = |rig: &Rig| text_in(&shown_card(&rig.core), Key::named("level-percent"));
         assert_eq!(shown(&rig).as_deref(), Some(copy::osd_percent(30).as_str()));
         // The volume moves while the sheet is open.
         rig.cell.set(audio(Some((64, false)), None));
         assert!(rig.core.sync(&Theme::dark(), Instant::now(), cut));
         assert_eq!(shown(&rig).as_deref(), Some(copy::osd_percent(64).as_str()));
-        // No reading: the menu's name.
+        // No reading: no percent.
         let none = rig_with(Kind::Volume, audio(None, None), AudioGraph::default());
         assert_eq!(
-            text_in(&shown_card(&none.core), text_key()).as_deref(),
-            Some(copy::PIECE_VOLUME)
+            text_in(&shown_card(&none.core), Key::named("level-percent")),
+            None
         );
     }
 
@@ -2810,7 +2833,7 @@ mod tests {
         assert_eq!((s20.x, s20.w), (s21.x, s21.w));
         assert_eq!((mute(20).x, mute(20).w), (mute(21).x, mute(21).w));
         // The name's column, then the slider to the row's end, where the
-        // output's slider ends too; the glyph sits inside the slider's left.
+        // output's row ends too; the glyph sits inside the slider's left.
         let theme = Theme::dark();
         let name = rect_of(&rig.core, Key::indexed("level-stream-row", 20));
         assert_eq!(
@@ -2819,7 +2842,10 @@ mod tests {
         );
         let out = slider(20);
         let output = rect_of(&rig.core, slider_key(Control::Output));
-        assert_eq!(out.x + out.w, output.x + output.w - theme.spacing.sm);
+        // The output's slider stops short of its percent.
+        assert!(output.x + output.w < out.x + out.w);
+        let valued = rect_of(&rig.core, Key::named("level-valued"));
+        assert_eq!(out.x + out.w, valued.x + valued.w - theme.spacing.sm);
         assert!(mute(20).x >= s20.x && mute(20).x + mute(20).w <= s20.x + s20.w);
     }
 
@@ -3581,8 +3607,8 @@ mod tests {
             assert!(node_in(&view, gone).is_none(), "{gone:?}");
         }
         // The heights hold no mute row: the subtitle, the slider, the
-        // outputs, the microphone's heading and slider, its sources, the
-        // applications.
+        // outputs, a divider, the microphone's heading and slider, its
+        // sources, a divider, the applications.
         let shape = rig.core.shape();
         assert_eq!(
             children_h(&theme, Kind::Volume, true, shape),
@@ -3590,9 +3616,11 @@ mod tests {
                 SUBTITLE_H,
                 SLIDER_H,
                 list_h(&theme, shape.outputs),
+                divider::height(&theme),
                 heading_h(&theme),
                 SLIDER_H,
                 list_h(&theme, shape.inputs),
+                divider::height(&theme),
                 list_h(&theme, shape.streams),
             ]
         );

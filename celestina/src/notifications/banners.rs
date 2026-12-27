@@ -1,5 +1,5 @@
 //! The notices (CEL-D-011): the Island growing into the newest notification,
-//! up to two older ones waiting under it as sheets, on the focused output's
+//! older ones stacked behind it and listed under it on hover, on the focused output's
 //! own `celestina-toasts` layer surface. This file is what that surface
 //! paints and hears: the notification cards (the content of a notice), what
 //! a click on one means, the painter of an [`IslandNotice`]'s look and the
@@ -25,8 +25,8 @@ use taffy::{AlignItems, JustifyContent};
 use super::{
     excerpt,
     island_notice::{
-        FaceKind, Gesture, IslandNotice, Level, NoticeLook, WheelLatch, LEVEL_H, LEVEL_W, NOTICE_H,
-        NOTICE_H_BUTTONS,
+        FaceKind, Gesture, IslandNotice, Level, NoticeLook, SheetLook, WheelLatch, LEVEL_H,
+        LEVEL_W, MORE_H, MORE_W, NOTICE_H, NOTICE_H_BUTTONS,
     },
 };
 use crate::{
@@ -43,16 +43,16 @@ use crate::{
 
 /// The banners' layer-shell namespace.
 pub const NAMESPACE: &str = "celestina-toasts";
-/// The most banners stacked at once.
-pub const MAX_BANNERS: usize = 3;
 /// A notice's width, logical px.
 pub const BANNER_W: f32 = 420.0;
-/// The surface's height: the notice, a burst of sheets fanned under it and
-/// the room a level display and the page's card need.
+/// The surface's least height, before its output's is known: the notice, a
+/// few sheets fanned under it, a level display and the page's card.
 pub const SURFACE_H: u32 = 440;
 /// How far a blurred face's layer reaches past what it paints: three
 /// sigmas of the strongest blur, and the offset.
 const LAYER_REACH: f32 = 24.0;
+/// How far around a card its shadow is painted.
+const SHADOW_REACH: f32 = 64.0;
 /// A blur this weak is drawn plain.
 const BLUR_MIN: f32 = 0.05;
 /// A banner's icon.
@@ -163,13 +163,6 @@ pub enum BannerAction {
     OpenClock,
 }
 
-/// The banners `toasts` (newest first) put on screen: the newest
-/// [`MAX_BANNERS`].
-#[must_use]
-pub fn shown(toasts: &[Notification]) -> &[Notification] {
-    &toasts[..toasts.len().min(MAX_BANNERS)]
-}
-
 /// What a click on node `key` of the stack showing `shown` asks for: the
 /// body runs the default action when offered, only opens the page while the
 /// notice is busy (its work goes on), else opens the page and closes the
@@ -270,31 +263,33 @@ pub fn clock_wait(
 }
 
 /// The surface's layer-shell request on `output`: the output's width (top,
-/// left and right anchors), [`SURFACE_H`] tall, on the Overlay layer so a
+/// left and right anchors), `output_h` tall (never under [`SURFACE_H`]) so
+/// the hovered list reaches as far as the output, on the Overlay layer so a
 /// fullscreen window does not hide it, with no keyboard. Its exclusive zone
 /// is -1: it ignores the panel's zone, so its y 0 is the output's top edge
 /// and the Island it paints sits exactly over the panel's (a zone of 0 would
 /// place it under the bar's 48 px). Its blur and input regions are what it
 /// paints.
 #[must_use]
-pub fn layer_spec(output: OutputId) -> LayerSpec {
+pub fn layer_spec(output: OutputId, output_h: u32) -> LayerSpec {
     LayerSpec {
         output: Some(output),
         namespace: NAMESPACE,
         layer: Layer::Overlay,
         anchor: Anchoring::TopWide,
-        size: (0, SURFACE_H),
+        size: (0, output_h.max(SURFACE_H)),
         exclusive_zone: -1,
         keyboard: KeyboardInteractivity::None,
     }
 }
 
-/// The shapes a surface painting `look` shows: the Island and the sheets with
-/// any glass.
+/// The shapes a surface painting `look` shows: the Island, the sheets with
+/// any glass and the pill.
 fn shapes(look: &NoticeLook) -> Vec<silhouette::Shape> {
     let sheets = look.sheets.iter().filter(|s| s.glass > 0.0);
     std::iter::once(look.island)
         .chain(sheets.map(|s| (s.rect, s.radius)))
+        .chain(look.more.map(|m| (m.rect, MORE_H / 2.0)))
         .collect()
 }
 
@@ -353,7 +348,13 @@ fn notice_icon(n: &Notification) -> (IconKey, Option<Role>) {
 
 /// The cards of `shown`, one under the other at their own places (the
 /// painter moves each to where its face or sheet is).
-fn cards_view(theme: &Theme, shown: &[&Notification], spinner: f32, cx: &ViewCx<'_>) -> View {
+fn cards_view(
+    theme: &Theme,
+    shown: &[&Notification],
+    more: usize,
+    spinner: f32,
+    cx: &ViewCx<'_>,
+) -> View {
     view::col(Key::named("notice-cards"))
         .absolute(0.0, 0.0)
         .width(BANNER_W)
@@ -371,6 +372,25 @@ fn cards_view(theme: &Theme, shown: &[&Notification], spinner: f32, cx: &ViewCx<
                 cx,
             )
         }))
+        .children((more > 0).then(|| more_pill(theme, more)))
+}
+
+/// The key of the pill that counts the notices the list leaves out.
+fn more_key() -> Key {
+    Key::named("notice-more")
+}
+
+/// The pill that says how many notices the list leaves out.
+fn more_pill(theme: &Theme, count: usize) -> View {
+    let mut pill = centred(view::row(more_key()))
+        .size(MORE_W, MORE_H)
+        .child(view::text(
+            Key::named("notice-more-text"),
+            &copy::notifications_more(count),
+            text_style(theme.type_scale.body, Weight::Regular, true, Role::TextHi),
+        ));
+    pill.style.justify_content = JustifyContent::CENTER;
+    pill
 }
 
 /// The page card's height, and with buttons.
@@ -676,6 +696,8 @@ pub struct NoticePainter {
     known: Vec<Notification>,
     /// The ids the cards tree holds, in its order.
     shown: Vec<u32>,
+    /// The count the cards tree's pill says (0 for none).
+    left_out: usize,
     stale: bool,
     size: (f32, f32),
     dpr: f32,
@@ -718,6 +740,7 @@ impl NoticePainter {
             input: Interaction::new(),
             known: Vec::new(),
             shown: Vec::new(),
+            left_out: 0,
             stale: true,
             size: (0.0, SURFACE_H as f32),
             dpr: 1.0,
@@ -764,7 +787,7 @@ impl NoticePainter {
     /// The notifications on screen (`toasts`, newest first); whether
     /// anything changed. The pointer cannot be over notices that are gone.
     pub fn set_toasts(&mut self, toasts: &[Notification], now: Instant) -> bool {
-        for n in shown(toasts) {
+        for n in toasts {
             match self.known.iter_mut().find(|k| k.id == n.id) {
                 Some(k) => *k = n.clone(),
                 None => self.known.push(n.clone()),
@@ -854,6 +877,11 @@ impl NoticePainter {
             self.shown = ids;
             self.stale = true;
         }
+        let left_out = look.more.map_or(0, |m| m.count);
+        if left_out != self.left_out {
+            self.left_out = left_out;
+            self.stale = true;
+        }
         if self.spinning() {
             let angle = self.spinner_at(now);
             if angle != self.spun {
@@ -874,7 +902,7 @@ impl NoticePainter {
                 reduced_motion: self.reduced,
             };
             let view = self.controls.build(&look, &self.cards, now, |cx| {
-                cards_view(&self.theme, &cards, self.spun, cx)
+                cards_view(&self.theme, &cards, self.left_out, self.spun, cx)
             });
             self.cards.apply(view, now);
             self.stale = false;
@@ -993,7 +1021,9 @@ impl NoticePainter {
         let leave = matches!(ev, InputEvent::PointerLeave);
         let was = self.model.holds_timeouts();
         if point.is_some() || leave {
-            self.model.set_hovered(spot.is_some(), now);
+            let on_pill =
+                point.is_some_and(|(x, y)| look.more.is_some_and(|m| m.rect.contains(x, y)));
+            self.model.set_hovered(spot.is_some() || on_pill, now);
         }
         let mut actions = Vec::new();
         // The clock face of the Island (no notice on it): a left click
@@ -1102,6 +1132,7 @@ impl NoticePainter {
         }
         self.size = cx.size;
         self.dpr = cx.scale as f32;
+        self.model.set_room(cx.size.1, now);
         // A button glides: the cards are built again each frame until it
         // lands, and once more at the frame it lands on.
         if self.controls.is_animating(now) || self.settling {
@@ -1132,12 +1163,7 @@ impl NoticePainter {
 
     fn paint(&mut self, painter: &mut Painter, look: &NoticeLook, now: Instant) {
         let island_anchor = self.island_anchor();
-        let (shadow, casters) = shadow_plan(&self.theme, look);
-        if painter.shadow(&shadow, &casters, Rect::whole(self.size)) {
-            for c in &casters {
-                painter.erase_rounded(c.rect, c.radius);
-            }
-        }
+        let shadow = self.theme.shadow.capsule;
         // Everything here lies on the liquid.
         painter.set_ink(true);
         let Self {
@@ -1146,11 +1172,14 @@ impl NoticePainter {
             level,
             ..
         } = self;
-        for sheet in look.sheets.iter().rev() {
-            painter.push_state();
-            painter.opacity(sheet.glass);
-            painter.haze(sheet.rect, sheet.radius);
-            painter.pop_state();
+        // Deepest first. Each card casts its shadow and then clears what is
+        // behind it, so no outline and no shadow shows through its glass.
+        for sheet in painting_order(&look.sheets) {
+            stand(painter, &shadow, (sheet.rect, sheet.radius), sheet.glass);
+            let draw = &mut |p: &mut Painter| {
+                p.haze(sheet.rect, sheet.radius);
+            };
+            layered(painter, sheet.rect, sheet.glass, sheet.blur, draw);
             if sheet.content > 0.0 {
                 painter.push_clip(sheet.rect, sheet.radius);
                 paint_card(
@@ -1164,6 +1193,23 @@ impl NoticePainter {
                 painter.pop_clip();
             }
         }
+        if let Some(more) = look.more {
+            let radius = more.rect.h / 2.0;
+            stand(painter, &shadow, (more.rect, radius), more.opacity);
+            layered(painter, more.rect, more.opacity, 0.0, &mut |p| {
+                p.haze(more.rect, radius);
+            });
+            if let Some(node) = cards.node_by_key(more_key()) {
+                let laid = cards.rect(node);
+                layered(painter, more.rect, more.opacity, 0.0, &mut |p| {
+                    p.push_state();
+                    p.translate(more.rect.x - laid.x, more.rect.y - laid.y);
+                    cards.paint_inside(p, now, node);
+                    p.pop_state();
+                });
+            }
+        }
+        stand(painter, &shadow, look.island, 1.0);
         let (rect, radius) = look.island;
         painter.haze(rect, radius);
         painter.push_clip(rect, radius);
@@ -1200,29 +1246,35 @@ impl NoticePainter {
     }
 }
 
-/// The shadow under `look`'s glass (IDN-4) and what casts it: the Island
-/// and every sheet with glass, each at its glass's opacity. A notice is a
-/// small floating surface stacked under the Island, so it casts the
-/// capsule's shadow, not the floating card's. The glass of every caster is
-/// all the glass the surface paints, so erasing the casters is enough.
-fn shadow_plan(theme: &Theme, look: &NoticeLook) -> (Shadow, Vec<Caster>) {
-    let (rect, radius) = look.island;
-    let mut casters = vec![Caster {
+/// The visible cards in the order to paint them: a leaving one first, since
+/// each card erases what lies under it, then deepest first.
+fn painting_order(sheets: &[SheetLook]) -> impl Iterator<Item = &SheetLook> {
+    let seen = |leaving| {
+        sheets
+            .iter()
+            .rev()
+            .filter(move |s| s.glass > 0.0 && s.leaving == leaving)
+    };
+    seen(true).chain(seen(false))
+}
+
+/// Readies the ground for a card of glass at `weight`: its shadow (IDN-4;
+/// a notice is a small floating surface, so it casts the capsule's, not the
+/// floating card's) and then nothing under the card itself.
+fn stand(painter: &mut Painter, shadow: &Shadow, (rect, radius): (Rect, f32), weight: f32) {
+    let caster = Caster {
         rect,
         radius,
-        weight: 1.0,
-    }];
-    casters.extend(
-        look.sheets
-            .iter()
-            .filter(|s| s.glass > 0.0)
-            .map(|s| Caster {
-                rect: s.rect,
-                radius: s.radius,
-                weight: s.glass,
-            }),
-    );
-    (theme.shadow.capsule, casters)
+        weight,
+    };
+    let around = Rect {
+        x: rect.x - SHADOW_REACH,
+        y: rect.y - SHADOW_REACH,
+        w: rect.w + 2.0 * SHADOW_REACH,
+        h: rect.h + 2.0 * SHADOW_REACH,
+    };
+    painter.shadow(shadow, &[caster], around);
+    painter.erase_rounded(rect, radius);
 }
 
 /// `draw` at `opacity`, through a blur of `blur` px when that is above a
@@ -1354,8 +1406,31 @@ mod tests {
     }
 
     #[test]
-    fn the_surface_spans_the_output_and_is_440_high() {
-        let spec = layer_spec(OutputId(3));
+    fn a_leaving_card_paints_under_the_one_taking_its_place() {
+        let card = |id, leaving| SheetLook {
+            id,
+            rect: Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 10.0,
+                h: 10.0,
+            },
+            radius: 0.0,
+            glass: 1.0,
+            content: 1.0,
+            blur: 0.0,
+            leaving,
+        };
+        // Slot order: the leaving card and the one moving up, then a deeper one.
+        let sheets = [card(1, true), card(2, false), card(3, false)];
+        let order: Vec<u32> = painting_order(&sheets).map(|s| s.id).collect();
+        assert_eq!(order, [1, 3, 2]);
+    }
+
+    #[test]
+    fn the_surface_spans_the_output_and_is_at_least_440_high() {
+        assert_eq!(layer_spec(OutputId(3), 1440).size.1, 1440);
+        let spec = layer_spec(OutputId(3), 0);
         assert_eq!(spec.output, Some(OutputId(3)));
         assert_eq!(spec.namespace, "celestina-toasts");
         assert_eq!(spec.layer, Layer::Overlay);
@@ -1366,40 +1441,6 @@ mod tests {
             "over the panel's zone, not under it"
         );
         assert_eq!(spec.keyboard, KeyboardInteractivity::None);
-    }
-
-    #[test]
-    fn the_notice_and_its_glassy_sheets_cast_the_capsule_shadow() {
-        let t0 = Instant::now();
-        let mut p = painter(false);
-        let snap = snapshot(&machine_with(3));
-        p.set_toasts(&snap.toasts, t0);
-        let theme = Theme::dark();
-        let look = p.model.look(ms(t0, 2000));
-        let (shadow, casters) = shadow_plan(&theme, &look);
-        assert_eq!(shadow, theme.shadow.capsule, "not the floating one");
-        let mut want = vec![Caster {
-            rect: look.island.0,
-            radius: look.island.1,
-            weight: 1.0,
-        }];
-        want.extend(look.sheets.iter().map(|s| Caster {
-            rect: s.rect,
-            radius: s.radius,
-            weight: s.glass,
-        }));
-        assert_eq!(look.sheets.len(), 2);
-        assert_eq!(casters, want);
-        // The layer holds the notice and its sheets, not the whole surface.
-        let surface = Rect::whole(p.size);
-        let layer = shadow.layer(&casters, surface).expect("it casts");
-        assert!(layer.w < surface.w / 2.0, "{layer:?}");
-        // A sheet without glass casts nothing.
-        let mut bare = look.clone();
-        for s in &mut bare.sheets {
-            s.glass = 0.0;
-        }
-        assert_eq!(shadow_plan(&theme, &bare).1.len(), 1);
     }
 
     #[test]
@@ -1443,7 +1484,7 @@ mod tests {
         let snap = snapshot(&machine);
         p.set_toasts(&snap.toasts, t0);
         prepare(&mut p, ms(t0, 2000));
-        for n in shown(&snap.toasts) {
+        for n in &snap.toasts {
             let Some(node) = p.cards.node_by_key(banner_key(n.id)) else {
                 panic!("no card for {}", n.id);
             };
@@ -2044,14 +2085,13 @@ mod tests {
     }
 
     #[test]
-    fn banners_stack_at_most_three_newest_first() {
-        let snap = snapshot(&machine_with(5));
-        let ids: Vec<u32> = shown(&snap.toasts).iter().map(|n| n.id).collect();
-        assert_eq!(ids, vec![5, 4, 3]);
-        let (p, ..) = showing(5);
-        assert_eq!(p.model().toasts().len(), 3);
-        assert!(p.cards.node_by_key(banner_key(2)).is_none());
-        assert!(p.cards.node_by_key(banner_key(5)).is_some());
+    fn every_live_notice_is_kept_and_has_a_card() {
+        let snap = snapshot(&machine_with(8));
+        let ids: Vec<u32> = snap.toasts.iter().map(|n| n.id).collect();
+        assert_eq!(ids, vec![8, 7, 6, 5, 4, 3, 2, 1]);
+        let (p, ..) = showing(8);
+        assert_eq!(p.model().toasts().len(), 8);
+        assert!(p.cards.node_by_key(banner_key(8)).is_some());
     }
 
     #[test]
@@ -2121,7 +2161,7 @@ mod tests {
         // Each banner's dismiss names its own notification.
         let machine = machine_with(3);
         let snap = snapshot(&machine);
-        for n in shown(&snap.toasts) {
+        for n in &snap.toasts {
             assert_eq!(
                 actions_for(&snap.toasts, dismiss_key(n.id)),
                 vec![BannerAction::Send(NotificationsCommand::Close(n.id))]
@@ -2135,7 +2175,7 @@ mod tests {
         machine.set_quiet(true);
         machine.post(&incoming("c", Urgency::Critical, &[]), 5);
         let snap = snapshot(&machine);
-        let ids: Vec<u32> = shown(&snap.toasts).iter().map(|n| n.id).collect();
+        let ids: Vec<u32> = snap.toasts.iter().map(|n| n.id).collect();
         assert_eq!(ids, vec![3], "only the critical one interrupts");
         assert_eq!(snap.live.len(), 3, "the others wait for the page");
         let rows = super::super::history::history_rows(&snap, 0, 0);
@@ -2146,7 +2186,7 @@ mod tests {
             m.set_quiet(true);
             m
         });
-        assert!(shown(&quiet.toasts).is_empty());
+        assert!(quiet.toasts.is_empty());
         let mut painter = painter(false);
         let t0 = Instant::now();
         assert!(!painter.set_toasts(&quiet.toasts, t0));
@@ -2187,7 +2227,7 @@ mod tests {
 
     fn island_card(n: &Notification) -> View {
         let theme = Theme::dark();
-        with_cx(&theme, |cx| cards_view(&theme, &[n], 0.0, cx))
+        with_cx(&theme, |cx| cards_view(&theme, &[n], 0, 0.0, cx))
     }
 
     /// The page card of `n`, built at rest.

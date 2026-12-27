@@ -72,9 +72,6 @@ pub const PAGE_TRAY: &str = "Bandeja";
 /// The label of the button that closes the open page ("Close").
 pub const CLOSE: &str = "Cerrar";
 
-/// The label of the overflow menu button ("More").
-pub const MORE: &str = "Más";
-
 /// The columns of a workspace, after its name ("3 columns"); one is
 /// singular.
 #[must_use]
@@ -126,18 +123,6 @@ pub fn tray_owner(unique: &str, comm: Option<&str>) -> String {
         _ => format!("Otro programa atiende la bandeja: {unique}"),
     }
 }
-
-/// The overflow menu's row that grows the open page again from the capsule
-/// ("Reopen the page").
-pub const MENU_REOPEN_PAGE: &str = "Reabrir la página";
-
-/// The overflow menu's row that ends the shell ("Quit").
-pub const MENU_QUIT: &str = "Salir";
-
-/// Shown in place of the do-not-disturb switch in the overflow menu while
-/// another program holds the notifications name
-/// ("Another program handles it").
-pub const DO_NOT_DISTURB_HELD: &str = "Lo gestiona otro programa";
 
 /// The launcher's field while it is empty
 /// ("Search applications or type /").
@@ -1008,6 +993,9 @@ pub const CLIPBOARD_OFF: &str = "El historial del portapapeles está desactivado
 /// the clipboard ("The clipboard is not available in this session").
 pub const CLIPBOARD_UNAVAILABLE: &str = "El portapapeles no está disponible en esta sesión";
 
+/// The accessible name of the cross on a clipboard row ("Remove").
+pub const CLIPBOARD_REMOVE: &str = "Quitar del historial";
+
 /// The button that stops recording copies ("Pause").
 pub const CLIPBOARD_PAUSE: &str = "Pausar";
 
@@ -1021,7 +1009,7 @@ pub const CLIPBOARD_PAUSED: &str = "En pausa";
 pub const CLIPBOARD_CLEAR: &str = "Vaciar";
 
 /// The question the confirmation step asks ("Clear the history?").
-pub const CLIPBOARD_CLEAR_ASK: &str = "¿Vaciar el historial?";
+pub const CLIPBOARD_CLEAR_ASK: &str = "¿Vaciar?";
 
 /// The button that confirms emptying the history: the action's own verb.
 pub const CLIPBOARD_CLEAR_CONFIRM: &str = CLIPBOARD_CLEAR;
@@ -1029,8 +1017,15 @@ pub const CLIPBOARD_CLEAR_CONFIRM: &str = CLIPBOARD_CLEAR;
 /// The button that gives up emptying the history ("Cancel").
 pub const CLIPBOARD_CLEAR_CANCEL: &str = "Cancelar";
 
-/// The line under the rows that counts the entries the page has no room for
-/// ("12 more").
+/// The pill under the notification list that counts what did not fit
+/// ("4 more").
+#[must_use]
+pub fn notifications_more(left_out: usize) -> String {
+    format!("{left_out} más")
+}
+
+/// The line under the rows that counts the entries the Island page has no
+/// room for ("N more").
 #[must_use]
 pub fn clipboard_more(left_out: usize) -> String {
     format!("{left_out} más")

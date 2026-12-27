@@ -26,7 +26,7 @@ use crate::{
             activity::truncate_title,
             tray::{display_title, row_key, TrayRow},
         },
-        view::{sheet_more_key, text_style},
+        view::text_style,
         workspaces::MissionWindow,
     },
     osd::popup::{LevelCore, Outcome},
@@ -157,20 +157,6 @@ impl PageBody {
         true
     }
 
-    /// The node of `key`, as a body outcome: the overflow button asks for its
-    /// menu, anything else is the page's to read.
-    fn outcome_of(&self, key: Key, keyboard: bool) -> BodyOutcome {
-        if key == sheet_more_key() {
-            if let Some(id) = self.tree.node_by_key(key) {
-                return BodyOutcome::More {
-                    rect: self.tree.rect(id),
-                    keyboard,
-                };
-            }
-        }
-        BodyOutcome::Activate { key, keyboard }
-    }
-
     fn input(&mut self, ev: &InputEvent, now: Instant) -> BodyOutcome {
         let before = self.tree.highlight();
         let events = match ev {
@@ -191,8 +177,18 @@ impl PageBody {
         for event in events {
             match event {
                 UiEvent::Escape => return BodyOutcome::Close,
-                UiEvent::Click(key) => return self.outcome_of(key, false),
-                UiEvent::Activate(key) => return self.outcome_of(key, true),
+                UiEvent::Click(key) => {
+                    return BodyOutcome::Activate {
+                        key,
+                        keyboard: false,
+                    }
+                }
+                UiEvent::Activate(key) => {
+                    return BodyOutcome::Activate {
+                        key,
+                        keyboard: true,
+                    }
+                }
                 UiEvent::HoverChanged(..)
                 | UiEvent::Scroll(..)
                 | UiEvent::FieldChanged(_)
@@ -1513,7 +1509,7 @@ pub enum SheetBody {
     /// The removable devices' sheet (CEL-I-044).
     Storage(Box<StorageCore>),
     Peripherals(Box<PeripheralsCore>),
-    /// An Island page: its content under the subtitle, with the overflow button.
+    /// An Island page: its content under the subtitle.
     Page(Box<PageBody>),
     /// The workspaces list: one row per workspace of the output.
     Workspaces(Box<WorkspacesBody>),
@@ -1562,9 +1558,6 @@ pub enum BodyOutcome {
     FocusWorkspace(u64),
     /// A window's tile was chosen: the sheet closes and the Island posts it.
     FocusWindow(u64),
-    /// The overflow button was chosen: `rect` is the button's, in body
-    /// coordinates until [`super::Sheets::input`] moves it to the surface's.
-    More { rect: Rect, keyboard: bool },
     /// The person chose something in a tray app's menu (CEL-D-016): an
     /// entry, the shell's entry, a submenu to ask the app about, or went
     /// back a level. The Island sends it for the item the body holds. The

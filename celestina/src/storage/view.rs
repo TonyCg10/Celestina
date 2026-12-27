@@ -6,6 +6,7 @@
 //! [`UsageMap`] say; it never reads a disk, and nothing here runs a command:
 //! a choice comes out as a [`StorageAction`] and the loop acts on it.
 
+use crate::sheet::divider;
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -25,11 +26,11 @@ use taffy::{Dimension, JustifyContent, LengthPercentage};
 use crate::{
     copy,
     island::{
-        menu::menu_events,
         text_scale_of,
         view::{centred, text_style},
     },
     launcher::lookup::turned,
+    popup_input::menu_events,
     sheet::subtitle::{subtitle, SUBTITLE_H},
     sheet::Measure,
 };
@@ -43,8 +44,6 @@ const GLYPH: f32 = 24.0;
 const GLYPH_ICON: f32 = GLYPH * 0.75;
 /// The spinner's size, beside the eject button (preview `.row .st svg.i`).
 const SPINNER: f32 = 14.0;
-/// The divider's thickness, logical px (`session_menu/view.rs` `DIVIDER_H`).
-const DIVIDER_H: f32 = 1.0;
 /// The gap under a track, logical px (preview `.track` margin 4px 0 3px; the
 /// 4 above it is `spacing.xs`).
 const TRACK_BELOW: f32 = 3.0;
@@ -228,8 +227,7 @@ pub fn list_size(theme: &Theme, devices: usize, notes: usize) -> (f32, f32) {
             + theme.spacing.sm
             + devices as f32 * theme.metrics.large_row
             + notes as f32 * theme.row_height
-            + DIVIDER_H
-            + 2.0 * theme.spacing.xs
+            + divider::height(theme)
             + theme.row_height
             + theme.spacing.lg,
     )
@@ -290,7 +288,9 @@ fn view(theme: &Theme, rows: &[Row], cuts: &Cuts, angle: f32, cx: &ViewCx<'_>) -
             list = list.child(note_row(theme, n, cuts.note(&text)));
         }
     }
-    list = list.child(divider(theme)).child(open_row(theme));
+    list = list
+        .child(divider::divider(theme, divider_key()))
+        .child(open_row(theme));
     view::col(sheet_key())
         .size(w, h)
         .padding_sides(theme.spacing.xs, theme.spacing.lg, theme.spacing.lg)
@@ -420,16 +420,6 @@ fn note_row(theme: &Theme, n: usize, text: &str) -> View {
         )
         .grow(),
     )
-}
-
-fn divider(theme: &Theme) -> View {
-    view::col(divider_key())
-        .padding_xy(0.0, theme.spacing.xs)
-        .child(
-            view::row(Key::named("storage-divider-line"))
-                .height(DIVIDER_H)
-                .fill(Role::Divider),
-        )
 }
 
 fn open_row(theme: &Theme) -> View {

@@ -7,8 +7,6 @@ pub const MENU_SHORT: f32 = 240.0;
 pub const MENU_LIST: f32 = 280.0;
 /// An app's own tray menu.
 pub const MENU_APP: f32 = 300.0;
-/// The Island page's overflow menu, whose longest row carries an explanation.
-pub const MENU_WIDE: f32 = 316.0;
 
 /// The volume and brightness sheets.
 pub const SHEET_LEVEL: f32 = 320.0;

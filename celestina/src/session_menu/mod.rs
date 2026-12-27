@@ -40,8 +40,9 @@ use view::{step_size_of, view_over, Cut, Cuts, UpdatesCx};
 use crate::{
     command::Verb,
     copy,
-    island::{menu::menu_events, text_scale_of, view::text_style},
+    island::{text_scale_of, view::text_style},
     launcher::lookup::turned,
+    popup_input::menu_events,
 };
 
 /// The menu's width, logical px.
@@ -1084,7 +1085,7 @@ mod tests {
         use celestina_tokens::{Density, Roundness};
 
         use crate::{
-            island::menu,
+            screenshot::{self, CaptureAction},
             tray::menu::{entry_key, shell_row, ShellEntry},
         };
 
@@ -1111,18 +1112,13 @@ mod tests {
                 radius_of(&shell_row(&theme, 0, ShellEntry::Hide), entry_key(0)),
                 row
             );
-            let look = SurfaceLook {
-                theme: &theme,
-                size: menu::menu_size(&theme),
-                text_scale: 1.0,
-                reduced_motion: true,
-            };
-            let tree = Tree::new(true, &theme);
-            let overflow = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
-                menu::view(&theme, menu::MenuState::default(), cx)
-            });
-            for key in [menu::reopen_key(), menu::dnd_key(), menu::quit_key()] {
-                assert_eq!(radius_of(&overflow, key), row);
+            let capture = screenshot::view(&theme, false);
+            for action in CaptureAction::groups(false).into_iter().flatten() {
+                assert_eq!(
+                    radius_of(&capture, action.key()),
+                    theme.radius_button,
+                    "{roundness:?}"
+                );
             }
         }
     }

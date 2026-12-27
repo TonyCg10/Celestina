@@ -18,7 +18,8 @@ icons=(
     app-window:app-window arrow-down:arrow-down arrow-right:arrow-right
     battery-charging:battery-charging binary:binary bookmark-plus:bookmark-plus
     check:check chevron-down:chevron-down chevron-right:chevron-right
-    circle-alert:circle-alert clipboard-paste:clipboard-paste
+    circle-alert:circle-alert clipboard:clipboard
+    clipboard-paste:clipboard-paste
     clock-arrow-up:clock-arrow-up cloud:cloud copy:copy eraser:eraser
     eye:eye eye-off:eye-off file:file
     file-archive:file-archive file-braces:file-braces file-code:file-code

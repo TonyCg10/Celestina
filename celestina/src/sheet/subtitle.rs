@@ -2,10 +2,8 @@
 //! card's window (CEL-D-036): the open piece's icon and text, which show with
 //! the body and leave with the window. The header row is the window's title and
 //! takes no gestures (CEL-D-014): the piece stays in the bar and answers them
-//! itself. The row is built from the piece's [`Face`], so the text is the
-//! face's text, which can differ from the bar view (sysmon's bar shows meters,
-//! its subtitle the figures); a piece without text gives the menu's name
-//! instead.
+//! itself. The row takes the icon of the piece's [`Face`] and names the menu;
+//! a value the piece shows is the body's to draw (CEL-D-047).
 
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, Key, View};
@@ -40,14 +38,13 @@ pub fn text_key() -> Key {
     Key::named("sheet-subtitle-text")
 }
 
-/// The subtitle of `face`: its icon at 22 px, then its text (or `fallback`,
-/// the menu's name, when the piece has none) at `row_title`, semibold, and
-/// the `trailing` view (a page sheet's overflow button) at the right.
+/// The subtitle of `face`: its icon at 22 px, then the piece's `name` (never
+/// a value: the body shows those) at `row_title`, semibold, and the
+/// `trailing` view at the right.
 #[must_use]
-pub fn subtitle(theme: &Theme, face: &Face, fallback: &str, trailing: Option<View>) -> View {
-    let text = face.text.as_deref().unwrap_or(fallback);
+pub fn subtitle(theme: &Theme, face: &Face, name: &str, trailing: Option<View>) -> View {
     let icon = view::icon(icon_key(), face.icon, ICON).tint(Role::TextHi);
-    led_by(theme, icon, text, face.text.is_some(), trailing)
+    led_by(theme, icon, name, false, trailing)
 }
 
 /// A subtitle row led by `lead` (the piece's icon, or an open step's back
@@ -128,7 +125,7 @@ mod tests {
         else {
             panic!("the text node is text");
         };
-        assert_eq!(shown, &copy::osd_percent(20));
+        assert_eq!(shown, copy::PIECE_BRIGHTNESS);
         assert_eq!(style.size, theme.type_scale.row_title);
         assert_eq!(style.size, 15.0);
         assert_eq!(style.weight, Weight::Semibold);
@@ -163,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn a_piece_without_text_shows_the_menu_name() {
+    fn the_subtitle_shows_the_menu_name_never_a_value() {
         let theme = Theme::dark();
         let session = crate::session_menu::view(&theme, crate::session_menu::Mode::List, 0.0);
         assert_eq!(shown(&session), (copy::PIECE_SESSION.to_owned(), "power"));
@@ -172,14 +169,14 @@ mod tests {
             shown(&ws),
             (copy::WORKSPACES_FALLBACK.to_owned(), "view-grid")
         );
-        // With text, the text wins over the name.
+        // A face with a value still shows the name.
         let face = Face {
             icon: "gauge",
             text: Some("CPU 23% · RAM 41%".to_owned()),
         };
         assert_eq!(
             shown(&subtitle(&theme, &face, "Sistema", None)),
-            ("CPU 23% · RAM 41%".to_owned(), "gauge")
+            ("Sistema".to_owned(), "gauge")
         );
     }
 

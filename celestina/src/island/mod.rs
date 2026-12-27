@@ -18,7 +18,7 @@
 pub mod bar_tree;
 pub mod cadence;
 pub mod clock;
-pub mod menu;
+pub mod header;
 pub mod mission_shots;
 pub(crate) mod open_piece;
 mod page_sheets;
@@ -43,7 +43,7 @@ use celestina_shell::{
     connectivity::Action, glance::Today, notifications::Notification, phone::PhoneState,
 };
 use celestina_ui::{Interaction, Key, Tree, UiEvent, View, BTN_LEFT};
-use celestina_wayland::{CloseReason, FrameCx, InputEvent, PopupId, PopupShell, SurfaceCtl};
+use celestina_wayland::{FrameCx, InputEvent, SurfaceCtl};
 
 use crate::{
     clipboard::{verbs::ClipboardVerb, ClipboardState},
@@ -126,13 +126,6 @@ pub enum IslandAction {
     /// The shell's own entry was chosen in `item`'s menu: the app writes
     /// the bar's hidden list.
     TrayShellEntry(ItemId, ShellEntry),
-    /// The overflow button at `more` (a rect of the surface) was chosen,
-    /// from the `keyboard` or the pointer: the app builds the menu and
-    /// hands it to [`Island::open_menu`].
-    OpenMenu {
-        more: Rect,
-        keyboard: bool,
-    },
     /// A row's close or action button on the
     /// Notifications page: the notification server runs the command.
     Notification(NotificationsCommand),
@@ -274,6 +267,20 @@ pub struct Shared<'a> {
     pub peripherals: &'a [crate::peripherals::Peripheral],
     /// What Selenita last published of its recording.
     pub recording: crate::recording::Published,
+}
+
+/// Whether `new` holds an entry just copied: another one is on top of a
+/// history that did not shrink. Not the first history a worker reads (its
+/// snapshot follows none), a removal, a clear or anything while paused.
+fn copied_now(old_on: bool, old: &ClipboardState, new_on: bool, new: &ClipboardState) -> bool {
+    let top = |state: &ClipboardState| state.rows().first().map(|row| row.preview.clone());
+    old_on
+        && new_on
+        && !new.paused()
+        && old.snapshot() != 0
+        && new.total() >= old.total()
+        && top(new).is_some()
+        && top(new) != top(old)
 }
 
 /// Whether the bar's clipboard piece draws something else for `new` than
@@ -464,8 +471,6 @@ pub struct Island {
     page_sheet_stale: bool,
     /// The growth was in flight at the last frame.
     moving: bool,
-    /// The overflow menu, while it is open.
-    menu: Option<PopupId>,
     /// The tray's items as the page shows them.
     tray_rows: Vec<TrayRow>,
     /// The open app's menu as a card under its row on the Tray page, and
@@ -487,6 +492,8 @@ pub struct Island {
     clipboard_on: bool,
     /// What the Clipboard page and piece read, with its thumbnails uploaded.
     clip_panel: clipboard_page::ClipboardPanel,
+    /// How many entries have been copied since the shell started.
+    copies: u32,
     clip_textures: clipboard_page::Textures,
     /// A clear was asked for and awaits its confirmation.
     confirming_clear: bool,
@@ -680,7 +687,6 @@ impl Island {
             stale: true,
             page_sheet_stale: false,
             moving: false,
-            menu: None,
             tray_rows: Vec::new(),
             tray_card: CardSlot::default(),
             tray_card_shown: None,
@@ -690,6 +696,7 @@ impl Island {
             tray_dpr: 1.0,
             clipboard: ClipboardState::default(),
             clipboard_on: false,
+            copies: 0,
             clip_panel: clipboard_page::ClipboardPanel::default(),
             clip_textures: clipboard_page::Textures::default(),
             confirming_clear: false,
@@ -922,6 +929,7 @@ impl Island {
             self.confirming_clear,
             pixmaps,
         );
+        self.clip_panel.copies = self.copies;
     }
 
     /// Gives up a clear that awaits its confirmation (the page closed or was
@@ -949,12 +957,7 @@ impl Island {
         if !self.shows_clipboard_page() {
             return None;
         }
-        let action = clipboard_page::action_for(
-            &self.clip_panel,
-            &self.theme,
-            self.state.max_page_size(),
-            key,
-        )?;
+        let action = clipboard_page::action_for(&self.clip_panel, key)?;
         Some(self.run_clipboard(action))
     }
 
@@ -989,12 +992,7 @@ impl Island {
             let (tree, _) = self.shown_page_input()?;
             tree.key_of(tree.highlight().focused?)
         };
-        let action = clipboard_page::remove_index(
-            &self.clip_panel,
-            &self.theme,
-            self.state.max_page_size(),
-            key,
-        )?;
+        let action = clipboard_page::remove_index(&self.clip_panel, key)?;
         self.run_clipboard(action)
     }
 
@@ -1002,6 +1000,12 @@ impl Island {
     #[must_use]
     pub fn output(&self) -> &str {
         &self.output
+    }
+
+    /// The output's logical height; 0 until it has said it.
+    #[must_use]
+    pub fn output_height(&self) -> u32 {
+        self.output_h
     }
 
     /// The output's logical height (0: unknown, nothing grows).
@@ -1287,8 +1291,15 @@ impl Island {
         if clipboard_on != self.clipboard_on || *clipboard != self.clipboard {
             // The bar's piece reads only whether the duty is on and paused;
             // the rows are the page's, drawn while it is the one shown.
-            let bar_reads =
-                bar_clipboard_changed(self.clipboard_on, &self.clipboard, clipboard_on, clipboard);
+            let copy = copied_now(self.clipboard_on, &self.clipboard, clipboard_on, clipboard);
+            self.copies = self.copies.wrapping_add(u32::from(copy));
+            let bar_reads = copy
+                || bar_clipboard_changed(
+                    self.clipboard_on,
+                    &self.clipboard,
+                    clipboard_on,
+                    clipboard,
+                );
             self.clipboard_on = clipboard_on;
             self.clipboard = clipboard.clone();
             self.rebuild_clipboard(painter);
@@ -1300,10 +1311,6 @@ impl Island {
         }
         if seen {
             self.see_change();
-        }
-        if self.menu.is_some() && self.page_shown().is_none() {
-            // The sheet went by another way than a press: its menu goes too.
-            self.close_menu(&mut cx.ctl);
         }
         self.hold_sysmon(sysmon, now, &mut cx.ctl);
         self.tick_clock(now, &mut cx.ctl);
@@ -1847,7 +1854,7 @@ impl Island {
         }
         // The back control of an open step belongs to the same tree as the
         // page: it is built over the same controls.
-        let (content, back, card_view) = self.with_page_cx(now, |cx| {
+        let (content, back, card_view, buttons) = self.with_page_cx(now, |cx| {
             (
                 self.page_content(page, cx),
                 step_title.is_some().then(|| view::back_icon(cx.controls)),
@@ -1860,6 +1867,7 @@ impl Island {
                         cx.controls,
                     )
                 }),
+                step_title.is_none().then(|| page.header(cx)).flatten(),
             )
         });
         self.page.apply(
@@ -1872,7 +1880,7 @@ impl Island {
                 w,
                 self.state.page_size(),
                 slide,
-                (self.lead, card_view, back),
+                (self.lead, card_view, back, buttons),
             ),
             now,
         );
@@ -2177,9 +2185,6 @@ impl Island {
         painter: &mut Painter,
     ) -> Vec<IslandAction> {
         let now = Instant::now();
-        if self.input_before_layout(&ev, ctl, now) {
-            return Vec::new();
-        }
         if self.stale {
             self.apply_views(now);
         }
@@ -2193,37 +2198,6 @@ impl Island {
         let mut measure =
             |s: &str, st: &TextStyle, w: Option<f32>| painter.text().measure(s, st, w, dpr);
         self.route(ev, ctl, now, &mut measure)
-    }
-
-    /// What input does before anything is laid out: a closed popup, and a
-    /// press while a menu is open. Returns whether the event is spent.
-    fn input_before_layout(
-        &mut self,
-        ev: &InputEvent,
-        ctl: &mut SurfaceCtl<'_>,
-        now: Instant,
-    ) -> bool {
-        match *ev {
-            // Escape closes the page sheet's open menu first; the sheet stays.
-            _ if self.menu_takes_escape(ev) => {
-                self.close_menu(ctl);
-                true
-            }
-            InputEvent::PopupClosed { id, reason } => {
-                if self.menu_closed(id, reason, now) {
-                    self.sync_ctl(ctl, now);
-                    ctl.request_redraw();
-                }
-                true
-            }
-            // The popup's grab still delivers presses on the Island (the
-            // same client): like a native menu, such a press only closes it.
-            InputEvent::PointerPress { .. } if self.menu.is_some() => {
-                self.close_menu(ctl);
-                true
-            }
-            _ => false,
-        }
     }
 
     /// Whether (`x`, `y`) is the bar's: on one of its capsules and not on
@@ -2246,10 +2220,6 @@ impl Island {
         let (mut actions, owes_frame) = self.dispatch_for_frame(ev, now, measure);
         // A page this input opened asks for what its opening asks.
         actions.extend(self.take_pending());
-        // The page or sheet is closing: its menus go with it.
-        if self.page_shown().is_none() {
-            self.close_menu(ctl);
-        }
         if owes_frame {
             self.sync_ctl(ctl, now);
             ctl.request_redraw();
@@ -2642,25 +2612,6 @@ impl Island {
         }
     }
 
-    /// Opens the overflow `menu` of `size` below the overflow button at
-    /// `more` (the rect [`IslandAction::OpenMenu`] carried). The runtime
-    /// grabs with the serial of the press or key that chose the button.
-    /// A second request while one is open is ignored.
-    pub fn open_menu(
-        &mut self,
-        more: Rect,
-        size: (f32, f32),
-        menu: Box<dyn PopupShell>,
-        ctl: &mut SurfaceCtl<'_>,
-    ) {
-        if self.menu.is_some() || self.page_shown().is_none() {
-            return;
-        }
-        let id = ctl.open_popup(menu::placement(more), size, menu);
-        tracing::debug!(output = %self.output, ?more, popup = id.0, "island: menu opened");
-        self.menu = Some(id);
-    }
-
     /// Whether the page lists tray items right now.
     fn on_tray_page(&self) -> bool {
         self.state.is_open() && self.state.shown_page() == PageId::TRAY
@@ -2993,70 +2944,14 @@ impl Island {
         }
     }
 
-    /// Closes the page's overflow menu from the Island's side; the runtime
-    /// still reports `PopupClosed`, which then finds nothing to do. The polkit
-    /// prompt calls it on every Island: a popup with a grab could otherwise
-    /// keep the keyboard from the card (N-25).
-    pub(crate) fn close_menu(&mut self, ctl: &mut SurfaceCtl<'_>) {
-        if let Some(id) = self.menu.take() {
-            ctl.close_popup(id);
-            ctl.request_redraw();
-        }
-    }
-
-    /// Popup `id` is gone. A compositor dismissal is a click outside the
-    /// shell (another window, another output), which for the page is a
-    /// click outside: it closes too; the keyboard's leave that came with it
-    /// went to the popup, so no `FocusLost` would close it otherwise. A
-    /// press on the Island or the menu's own choice or Escape closes only
-    /// the menu. Returns whether the popup was this Island's menu.
-    fn menu_closed(&mut self, id: PopupId, reason: CloseReason, now: Instant) -> bool {
-        if self.menu != Some(id) {
-            return false;
-        }
-        self.menu = None;
-        if reason == CloseReason::Dismissed {
-            if self.state.is_open() {
-                self.close(now);
-            } else if self.sheets.page().is_some() {
-                // A page sheet closes as the page does.
-                self.sheets.drop_queue();
-                self.close_sheet(now);
-            }
-        }
-        true
-    }
-
-    /// The menu's reopen row: the open page shrinks to the capsule at once
-    /// and grows again, its focus and hover gone.
-    pub fn reopen(&mut self, ctl: &mut SurfaceCtl<'_>) {
-        let now = Instant::now();
-        self.reopen_at(now);
-        self.sync_ctl(ctl, now);
-        ctl.request_redraw();
-    }
-
-    fn reopen_at(&mut self, now: Instant) {
-        if self.reopen_sheet(now) {
-            return;
-        }
-        let page = self.state.shown_page();
-        self.close(now);
-        // A single step back to the capsule, whatever the motion setting.
-        self.state.close(now, true);
-        self.open(page, now);
-    }
-
     /// What one of the trees' events does: a click or Enter acts on its
-    /// node, Escape closes. The overflow button remembers whether the
-    /// keyboard chose it, so the menu can start with a focused row.
+    /// node, Escape closes.
     fn on_event(&mut self, event: UiEvent, now: Instant) -> Option<IslandAction> {
-        let (key, keyboard) = match event {
+        let key = match event {
             // A click into the place field puts the caret there; only Enter
             // searches, so the typed name never leaves for a click.
             UiEvent::Click(key) if key == place_page::field_key() => return None,
-            UiEvent::Click(key) => (key, false),
-            UiEvent::Activate(key) => (key, true),
+            UiEvent::Click(key) | UiEvent::Activate(key) => key,
             UiEvent::Escape => {
                 self.close(now);
                 return None;
@@ -3075,10 +2970,7 @@ impl Island {
             | UiEvent::NoticeAction(_)
             | UiEvent::Pointer(..) => return None,
         };
-        match self.activate(key, now)? {
-            IslandAction::OpenMenu { more, .. } => Some(IslandAction::OpenMenu { more, keyboard }),
-            action => Some(action),
-        }
+        self.activate(key, now)
     }
 
     /// Runs an Island verb of `org.celestina.Shell1`; other verbs are not
@@ -3163,7 +3055,6 @@ mod tests {
     use super::*;
     use crate::providers::niri::{Window, Workspace};
     use celestina_shell::audio::Direction;
-    use celestina_wayland::{CloseReason, PopupId};
 
     fn model(output: &str, active: u64) -> NiriModel {
         NiriModel {
@@ -4685,78 +4576,6 @@ mod tests {
         assert_eq!(island.page(), Some(PageId::ACTIVITY), "no optimistic state");
     }
 
-    #[test]
-    fn a_dismissed_menu_closes_the_page_but_an_island_press_does_not() {
-        let t0 = Instant::now();
-        let mut island = Island::new("DP-1", (760.0, 560.0));
-        island.open(PageId::ACTIVITY, t0);
-
-        // Closed from the Island's side (a press on the Island): the page
-        // stays.
-        island.menu = Some(PopupId(1));
-        assert!(island.menu_closed(PopupId(1), CloseReason::Parent, t0));
-        assert!(island.menu.is_none());
-        assert!(island.state.is_open());
-        // Closed by the menu itself (a row chosen, Escape): the page stays.
-        island.menu = Some(PopupId(2));
-        assert!(island.menu_closed(PopupId(2), CloseReason::Shell, t0));
-        assert!(island.state.is_open());
-        // Someone else's popup: ignored.
-        island.menu = Some(PopupId(3));
-        assert!(!island.menu_closed(PopupId(9), CloseReason::Dismissed, t0));
-        assert!(island.state.is_open());
-        // Dismissed by the compositor (a click on another window): the
-        // page closes with it.
-        assert!(island.menu_closed(PopupId(3), CloseReason::Dismissed, t0));
-        assert!(island.menu.is_none());
-        assert!(!island.state.is_open());
-    }
-
-    #[test]
-    fn a_parent_or_shell_close_of_the_menu_leaves_the_page_open() {
-        let t0 = Instant::now();
-        for reason in [CloseReason::Parent, CloseReason::Shell] {
-            let mut island = Island::new("DP-1", (760.0, 560.0));
-            island.open(PageId::NOTIFICATIONS, t0);
-            island.menu = Some(PopupId(4));
-            assert!(island.menu_closed(PopupId(4), reason, t0), "{reason:?}");
-            assert!(island.menu.is_none(), "{reason:?}");
-            assert!(island.state.is_open(), "{reason:?}");
-            assert_eq!(island.page(), Some(PageId::NOTIFICATIONS), "{reason:?}");
-        }
-    }
-
-    #[test]
-    fn the_more_button_asks_for_the_menu_below_itself() {
-        let t0 = Instant::now();
-        let mut island = Island::new("DP-1", (760.0, 560.0));
-        island.open(PageId::ACTIVITY, t0);
-        island.apply_views(t0);
-        island.page.layout_measured(island.size, |s, _, _| {
-            (7.0 * s.chars().count() as f32, 16.0)
-        });
-        let more = island
-            .page
-            .node_by_key(view::more_key())
-            .map(|id| island.page.rect(id));
-        assert!(more.is_some_and(|r| r.w > 0.0));
-        assert_eq!(
-            island.on_event(UiEvent::Click(view::more_key()), t0),
-            more.map(|more| IslandAction::OpenMenu {
-                more,
-                keyboard: false
-            })
-        );
-        // Enter or Space on the button: the menu starts with a focused row.
-        assert_eq!(
-            island.on_event(UiEvent::Activate(view::more_key()), t0),
-            more.map(|more| IslandAction::OpenMenu {
-                more,
-                keyboard: true
-            })
-        );
-    }
-
     /// An open Tray page with `n` items (the first has a menu), laid out.
     fn tray_island(n: usize) -> (Island, Instant) {
         let t0 = Instant::now();
@@ -4856,43 +4675,6 @@ mod tests {
         assert!(island
             .tray_actions(&UiEvent::Click(tray_page::row_key(0)), Instant::now())
             .is_empty());
-    }
-
-    #[test]
-    fn reopening_grows_the_open_page_again_from_the_capsule() {
-        let t0 = Instant::now();
-        let later = t0 + std::time::Duration::from_secs(2);
-        let mut island = Island::new("DP-1", (760.0, 560.0));
-        island.open(PageId::TRAY, t0);
-        assert_eq!(island.state.progress(later), 1.0);
-        island.reopen_at(later);
-        assert_eq!(island.page(), Some(PageId::TRAY));
-        assert_eq!(island.state.progress(later), 0.0, "from the capsule");
-        assert!(island.state.wants_frame(later), "and growing");
-    }
-
-    #[test]
-    fn a_reopened_page_grows_on_one_clock_even_when_it_asks_for_more() {
-        let t0 = Instant::now();
-        let later = t0 + std::time::Duration::from_secs(2);
-        let mut island = Island::new("DP-1", (760.0, 560.0));
-        island.open(PageId::ACTIVITY, t0);
-        // A resize left in flight before the reopen.
-        island.state.request_page_size((480.0, 360.0), later, false);
-        island.reopen_at(later);
-        let frame = later + std::time::Duration::from_millis(16);
-        island.state.request_page_size((500.0, 400.0), frame, false);
-        for ms in [16_u64, 120, 240, 340] {
-            let now = later + std::time::Duration::from_millis(ms);
-            let p = island.state.progress(now);
-            let r = island.state.rect(now, 760.0);
-            let capsule = island.state.rect(later, 760.0).w;
-            assert!(
-                (r.w - (capsule + (500.0 - capsule) * p)).abs() < 0.01,
-                "{ms} ms: {r:?}"
-            );
-            assert!(island.state.wants_frame(now));
-        }
     }
 
     // Connectivity (CEL-2-F).
@@ -5983,6 +5765,38 @@ mod tests {
         assert!(!bar_clipboard_changed(true, &a, true, &b), "rows only");
         a.apply(ClipboardEvent::Paused(true));
         assert!(bar_clipboard_changed(true, &a, true, &b), "pause toggled");
+    }
+
+    #[test]
+    fn only_a_new_top_entry_counts_as_a_copy() {
+        use crate::clipboard::worker::{ClipboardEvent, Preview, Row};
+        let state = |texts: &[&str], snapshot| {
+            let mut state = ClipboardState::default();
+            state.apply(ClipboardEvent::Changed {
+                rows: texts
+                    .iter()
+                    .enumerate()
+                    .map(|(index, text)| Row {
+                        index,
+                        preview: Preview::Text((*text).to_owned()),
+                    })
+                    .collect(),
+                total: texts.len(),
+                snapshot,
+            });
+            state
+        };
+        let old = state(&["a"], 1);
+        let added = state(&["b", "a"], 2);
+        assert!(copied_now(true, &old, true, &added));
+        assert!(!copied_now(true, &added, true, &old), "a removal");
+        assert!(!copied_now(true, &old, true, &old), "nothing new");
+        let none = ClipboardState::default();
+        assert!(!copied_now(true, &none, true, &old), "the first history");
+        assert!(!copied_now(false, &old, true, &added), "the duty just on");
+        let mut paused = added.clone();
+        paused.apply(ClipboardEvent::Paused(true));
+        assert!(!copied_now(true, &old, true, &paused), "paused");
     }
 
     #[test]

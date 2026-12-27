@@ -2,14 +2,14 @@
 //! Island page opens its page as a sheet, and the Island keeps its own pages.
 
 use celestina_ui::ViewKind;
-use celestina_wayland::{AnchorEdge, KeyboardInteractivity};
+use celestina_wayland::KeyboardInteractivity;
 
 use super::*;
 use crate::{
     connectivity::state::sample as connectivity_sample,
     island::{
         pages::{page_view, tabs},
-        view::{page_sheet_size, sheet_more_key, PAGE_SHEET_MIN_W, PAGE_SHEET_W},
+        view::{page_sheet_size, PAGE_SHEET_MIN_W, PAGE_SHEET_W},
     },
     pieces::SheetKind,
 };
@@ -104,12 +104,10 @@ fn a_bar_piece_with_a_page_opens_its_page_as_a_sheet() {
         );
         assert_eq!(island.sheets.body_size().map(|s| s.0), Some(w), "{page:?}");
         assert_eq!(shown_rect(&island, now).w, w, "{page:?}");
-        // The subtitle with the overflow button, and none of the Island
-        // page's chrome.
+        // The subtitle, and none of the Island page's chrome.
         for key in [
             crate::sheet::subtitle::text_key(),
             crate::sheet::subtitle::icon_key(),
-            sheet_more_key(),
         ] {
             assert!(
                 island.sheets.body_node_rect(key).is_some(),
@@ -121,7 +119,6 @@ fn a_bar_piece_with_a_page_opens_its_page_as_a_sheet() {
             Key::named("page-clock"),
             Key::named("tabs"),
             view::close_key(),
-            view::more_key(),
             tabs::tab_key(PageId::ACTIVITY),
         ] {
             assert!(
@@ -223,108 +220,6 @@ fn a_page_sheet_answers_only_for_its_own_page() {
         island.connectivity_action(PageId::BLUETOOTH, network_page::row_key("cafe")),
         None
     );
-}
-
-#[test]
-fn the_more_button_of_a_sheet_asks_for_the_menu_below_itself_in_surface_coordinates() {
-    let (mut island, t0) = new_island();
-    let t = open_page_sheet(&mut island, PageId::NETWORK, t0);
-    let sheet = shown_rect(&island, t);
-    let Some(button) = island.sheets.body_node_rect(sheet_more_key()) else {
-        panic!("no overflow button");
-    };
-    let more = Rect {
-        x: sheet.x + button.x,
-        y: sheet.y + button.y,
-        ..button
-    };
-    let at = node_at(&island, sheet_more_key(), t);
-    let asked = click_at(&mut island, at, BTN_LEFT, t);
-    let [IslandAction::OpenMenu {
-        more: asked,
-        keyboard,
-    }] = asked.as_slice()
-    else {
-        panic!("the button did not ask for the menu");
-    };
-    assert!(!keyboard);
-    assert!(near(*asked, more), "{asked:?} is not {more:?}");
-    assert!(
-        asked.y >= sheet.y,
-        "in the surface's coordinates, not the body's"
-    );
-    // Hung below the button, as the Island page's menu is.
-    let placement = menu::placement(*asked);
-    assert_eq!(placement.anchor, *asked);
-    assert_eq!(placement.anchor_edge, AnchorEdge::BottomLeft);
-    assert!(island.sheets.is_open(), "the sheet stays under its menu");
-    // The keyboard's way asks the same, with the keyboard noted.
-    tab_to(&mut island, sheet_more_key(), t);
-    let asked = feed(&mut island, press_key(ENTER_KEY), t);
-    let [IslandAction::OpenMenu {
-        more: asked,
-        keyboard,
-    }] = asked.as_slice()
-    else {
-        panic!("Enter did not ask for the menu");
-    };
-    assert!(*keyboard);
-    assert!(near(*asked, more));
-}
-
-#[test]
-fn a_dismissed_menu_closes_the_sheet_and_reopen_grows_it_again() {
-    let (mut island, t0) = new_island();
-    let t = open_page_sheet(&mut island, PageId::NETWORK, t0);
-    // A choice or Escape closes only the menu.
-    island.menu = Some(PopupId(1));
-    assert!(island.menu_closed(PopupId(1), CloseReason::Shell, t));
-    assert!(island.sheets.is_open());
-    // The compositor's dismissal is a click outside: the sheet goes too.
-    island.menu = Some(PopupId(2));
-    assert!(island.menu_closed(PopupId(2), CloseReason::Dismissed, t));
-    assert!(!island.sheets.is_open());
-    assert!(island.page_shown().is_none(), "the page's menus go with it");
-
-    // The reopen row: the sheet closes at once and grows again.
-    let (mut island, t0) = new_island();
-    let t = open_page_sheet(&mut island, PageId::NETWORK, t0);
-    island.reopen_at(t);
-    assert_eq!(island.sheets.page(), Some(PageId::NETWORK));
-    assert_eq!(island.sheets.piece(), Some(bell()));
-    assert!(!island.sheets.is_leaving());
-    let capsule = zone(island.sheet_anchor(t).map(|a| a.capsule));
-    let start = shown_rect(&island, t);
-    assert!(
-        start.w <= capsule.w + 1.0 && start.h <= capsule.h + 1.0,
-        "{start:?} grows from {capsule:?}"
-    );
-    let later = t + ms(500);
-    step(&mut island, later);
-    let natural = island.page_content_size(PageId::NETWORK, t0, &mut fake_measure);
-    assert_eq!(
-        shown_rect(&island, later).w,
-        page_sheet_size(&island.theme, natural).0
-    );
-}
-
-#[test]
-fn escape_closes_the_menu_first_and_then_the_sheet() {
-    let (mut island, t0) = new_island();
-    let t = open_page_sheet(&mut island, PageId::NETWORK, t0);
-    assert!(!island.menu_takes_escape(&escape()), "no menu: the sheet's");
-    island.menu = Some(PopupId(1));
-    assert!(island.menu_takes_escape(&escape()), "the menu closes first");
-    assert!(!island.menu_takes_escape(&key_release(0xff1b)));
-    island.menu = None;
-    assert!(feed(&mut island, escape(), t).is_empty());
-    assert!(!island.sheets.is_open(), "Escape closes the sheet");
-    // The Island's own page keeps its Escape.
-    let (mut island, t0) = new_island();
-    island.set_reduced_motion(true);
-    island.open(PageId::NETWORK, t0);
-    island.menu = Some(PopupId(1));
-    assert!(!island.menu_takes_escape(&escape()));
 }
 
 /// A sheet of the Clipboard page over `texts`, settled.
@@ -446,14 +341,9 @@ fn island_open_still_opens_the_island_page_with_its_tabs() {
     assert_eq!(island.sheets.page(), None);
     island.apply_views(t0);
     lay_fake(&mut island, t0);
-    for key in [
-        tabs::tab_key(PageId::ACTIVITY),
-        view::close_key(),
-        view::more_key(),
-    ] {
+    for key in [tabs::tab_key(PageId::ACTIVITY), view::close_key()] {
         assert!(island.page.node_by_key(key).is_some(), "{key:?}");
     }
-    assert!(island.page.node_by_key(sheet_more_key()).is_none());
     // With a sheet open, the verb closes it and the page opens with it.
     island.close_everything(t0);
     island.state.close(t0, true);
@@ -1216,6 +1106,20 @@ fn only_the_new_body_takes_input_during_a_travel() {
     assert!(island.sheets.body_node_rect(cafe).is_none());
     let rect = shown_rect(&island, soon);
     assert!(rect.contains(old_row.0, old_row.1), "inside the window");
+    // A button of the new body acts at once, at its target's coordinates, when
+    // the travelling rect already covers it.
+    let anchor = island.sheet_anchor(soon);
+    let row = anchor
+        .as_ref()
+        .and_then(|a| island.sheets.body_rect(power, a));
+    let Some(row) = row else {
+        panic!("no bluetooth button");
+    };
+    let (x, y) = (row.x + row.w / 2.0, row.y + row.h / 2.0);
+    assert!(shown_rect(&island, soon).contains(x, y), "inside the rect");
+    let off = IslandAction::Connectivity(Action::SetBluetoothPowered(false));
+    assert_eq!(click_at(&mut island, (x, y), BTN_LEFT, soon), [off]);
+    // Where the network body had its row the new body answers, never the old.
     let actions = click_at(&mut island, old_row, BTN_LEFT, soon);
     assert!(
         !actions.contains(&IslandAction::Connectivity(Action::Join(
@@ -1224,19 +1128,6 @@ fn only_the_new_body_takes_input_during_a_travel() {
         "the old body takes no input: {actions:?}"
     );
     assert!(island.sheets.is_open(), "the window stays");
-    // A row of the new body acts at once, at its target's coordinates, when
-    // the travelling rect already covers it.
-    let anchor = island.sheet_anchor(soon);
-    let row = anchor
-        .as_ref()
-        .and_then(|a| island.sheets.body_rect(power, a));
-    let Some(row) = row else {
-        panic!("no bluetooth row");
-    };
-    let (x, y) = (row.x + row.w / 2.0, row.y + row.h / 2.0);
-    assert!(shown_rect(&island, soon).contains(x, y), "inside the rect");
-    let off = IslandAction::Connectivity(Action::SetBluetoothPowered(false));
-    assert_eq!(click_at(&mut island, (x, y), BTN_LEFT, soon), [off]);
     // A press outside the window closes it.
     assert!(click_at(&mut island, (30.0, 400.0), BTN_LEFT, soon).is_empty());
     assert!(!island.sheets.is_open());

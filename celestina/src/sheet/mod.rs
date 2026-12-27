@@ -14,6 +14,7 @@
 //! already borrowed wherever a sheet is drawn or fed.
 
 pub mod body;
+pub mod divider;
 pub mod drop;
 pub mod geometry;
 pub mod liquid;
@@ -1317,18 +1318,7 @@ impl Sheets {
         let Some(o) = self.open.as_mut() else {
             return BodyOutcome::Keep { changed: false };
         };
-        let mut outcome = o.body.input(&translated(ev, dx, dy), now, measure);
-        // The overflow button's rect leaves in the surface's coordinates.
-        if let BodyOutcome::More { rect, keyboard } = outcome {
-            outcome = BodyOutcome::More {
-                rect: Rect {
-                    x: rect.x + dx,
-                    y: rect.y + dy,
-                    ..rect
-                },
-                keyboard,
-            };
-        }
+        let outcome = o.body.input(&translated(ev, dx, dy), now, measure);
         self.retarget(now);
         if focus.is_some_and(|before| before != self.focus_mark()) {
             self.reveal_focus(now);

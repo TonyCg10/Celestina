@@ -36,8 +36,8 @@ pub const WEATHER_ICON: f32 = 16.0;
 /// The page's title row.
 pub const TITLE_ROW_H: f32 = 32.0;
 /// The height of a legacy text button: the title row's and the sites SC4
-/// leaves alone (the session menu, the keyring prompt, a page sheet's
-/// overflow button). The Island's own buttons are
+/// leaves alone (the session menu, the keyring prompt). The Island's own
+/// buttons are
 /// `control::CAPSULE_BUTTON_HEIGHT`.
 pub const BUTTON_H: f32 = 28.0;
 
@@ -51,18 +51,6 @@ pub fn capsule_key() -> Key {
 #[must_use]
 pub fn close_key() -> Key {
     Key::named("close")
-}
-
-/// The page's overflow menu button.
-#[must_use]
-pub fn more_key() -> Key {
-    Key::named("more")
-}
-
-/// The overflow button of a page shown as a capsule sheet.
-#[must_use]
-pub fn sheet_more_key() -> Key {
-    Key::named("sheet-more")
 }
 
 /// The page's title: its view's, from the piece table.
@@ -216,7 +204,7 @@ fn plain_button(theme: &Theme, key: Key, label_key: &str, label: &str) -> View {
 }
 
 /// A legacy text button of [`BUTTON_H`], `fill` behind `ink`: for the sites
-/// SC4 does not move to `controls::button` (the session menu, the keyring prompt, a page sheet's overflow button,
+/// SC4 does not move to `controls::button` (the session menu, the keyring prompt,
 /// the title row's buttons).
 pub(crate) fn button_filled(
     theme: &Theme,
@@ -294,7 +282,7 @@ pub fn chrome_height(theme: &Theme) -> f32 {
 }
 
 /// The page at `size`, centred where the grown Island ends: the title row
-/// (title, the overflow button, close), the page's `content` in a clipped
+/// (title, close), the page's `content` in a clipped
 /// body, and the row of page tabs under it with `open` selected. The title
 /// row also shows `clock` (`HH:MM:SS`) in tabular figures, between the title
 /// and the buttons. `slide`
@@ -320,7 +308,7 @@ pub fn page(
         surface_w,
         size,
         slide,
-        (0.0, None, None),
+        (0.0, None, None, None),
     )
 }
 
@@ -339,7 +327,7 @@ pub fn page_with_card(
     surface_w: f32,
     size: (f32, f32),
     slide: f32,
-    (lead, card, back): (f32, Option<View>, Option<View>),
+    (lead, card, back, buttons): (f32, Option<View>, Option<View>, Option<View>),
 ) -> View {
     let (back, title) = match head {
         PageHead::Page(title) => (None, title),
@@ -372,7 +360,7 @@ pub fn page_with_card(
         .children(back)
         .child(title)
         .child(seconds)
-        .child(plain_button(theme, more_key(), "more-label", copy::MORE))
+        .children(buttons)
         .child(plain_button(theme, close_key(), "close-label", copy::CLOSE));
     let body_w = (size.0 - 2.0 * theme.spacing.lg).max(0.0);
     let body_h = (size.1
@@ -424,8 +412,8 @@ pub fn page_sheet_size(theme: &Theme, content: (f32, f32)) -> (f32, f32) {
 
 /// The body of a page sheet (CEL-D-003, CEL-D-008): the subtitle of the
 /// piece that opened it (`face`, or the page's `title` when the piece has no
-/// text) with the overflow button at its right, then the page's `content` in
-/// a clipped box as tall as `content` (its natural size). No clock, no close button and no tabs: the
+/// text), then the page's `content` in a clipped box as tall as `content`
+/// (its natural size). No clock, no close button and no tabs: the
 /// sheet is closed by the way it was opened, and the Island's tabs stay on
 /// the Island.
 #[must_use]
@@ -435,15 +423,15 @@ pub fn page_sheet(
     title: &str,
     content: View,
     natural: (f32, f32),
+    buttons: Option<View>,
 ) -> View {
-    let more = plain_button(theme, sheet_more_key(), "sheet-more-label", copy::MORE);
-    let header = subtitle(theme, face, title, Some(more));
+    let header = subtitle(theme, face, title, buttons);
     sheet_under(theme, header, content, natural)
 }
 
 /// [`page_sheet`] while the page shows a step (CEL-I-025): the subtitle is
 /// the back control and the step's `title`, as the approved preview draws
-/// it, with no piece face and no overflow button. The row keeps the
+/// it, with no piece face. The row keeps the
 /// subtitle's key, height and text style, so the body under it does not
 /// move.
 #[must_use]
@@ -741,8 +729,6 @@ mod tests {
         assert_eq!((root.x, root.y, root.w, root.h), (170.0, 8.0, 420.0, 300.0));
         let close = rect_of(&tree, close_key());
         assert_eq!(close.x + close.w, root.x + root.w - theme.spacing.lg);
-        let more = rect_of(&tree, more_key());
-        assert!(more.x + more.w <= close.x);
         let body = rect_of(&tree, Key::named("body"));
         let probe = rect_of(&tree, Key::named("probe"));
         assert_eq!((probe.x, probe.y), (body.x, body.y), "content at rest");
@@ -755,10 +741,10 @@ mod tests {
     fn the_title_row_shows_the_seconds_clock_between_the_title_and_the_buttons() {
         let tree = page_at(0.0);
         let clock = rect_of(&tree, Key::named("page-clock"));
-        let more = rect_of(&tree, more_key());
+        let close = rect_of(&tree, close_key());
         let title = rect_of(&tree, Key::named("title"));
         assert!(clock.w >= 7.0 * 8.0, "HH:MM:SS fits");
-        assert!(title.x + title.w <= clock.x && clock.x + clock.w <= more.x);
+        assert!(title.x + title.w <= clock.x && clock.x + clock.w <= close.x);
         let row = rect_of(&tree, Key::named("title-row"));
         assert!(clock.y >= row.y && clock.y + clock.h <= row.y + row.h);
     }
@@ -786,7 +772,7 @@ mod tests {
             icon: "link",
             text: None,
         };
-        let tree = laid_out(page_sheet(&theme, &face, "Red", content(), natural));
+        let tree = laid_out(page_sheet(&theme, &face, "Red", content(), natural, None));
         let (w, h) = page_sheet_size(&theme, natural);
         assert_eq!(w, PAGE_SHEET_W, "wider content stops at the widest");
         let root = rect_of(&tree, Key::named("page-sheet"));
@@ -795,14 +781,6 @@ mod tests {
         assert_eq!(header.h, SUBTITLE_H, "the 32 px header became the subtitle");
         assert_eq!(header.y, theme.spacing.xs);
         assert_eq!(header.x, theme.spacing.lg);
-        let more = rect_of(&tree, sheet_more_key());
-        assert_eq!(
-            more.x + more.w,
-            w - theme.spacing.lg - theme.spacing.xs,
-            "at the right"
-        );
-        let title = rect_of(&tree, crate::sheet::subtitle::text_key());
-        assert!(title.x + title.w <= more.x);
         let body = rect_of(&tree, Key::named("sheet-content"));
         assert_eq!(body.y, header.y + header.h + theme.spacing.sm);
         assert_eq!(
@@ -812,11 +790,10 @@ mod tests {
         assert_eq!(body.y + body.h + theme.spacing.lg, h);
         let probe = rect_of(&tree, Key::named("probe"));
         assert_eq!((probe.x, probe.y), (body.x, body.y));
-        // No clock, no close button, no tabs, no Island overflow button.
+        // No clock, no close button, no tabs.
         for key in [
             Key::named("page-clock"),
             close_key(),
-            more_key(),
             Key::named("tabs"),
             tabs::tab_key(PageId::ACTIVITY),
             Key::named("sheet-title"),
@@ -824,17 +801,16 @@ mod tests {
         ] {
             assert!(tree.node_by_key(key).is_none(), "{key:?}");
         }
-        assert_ne!(sheet_more_key(), more_key());
     }
 
     #[test]
-    fn a_page_sheet_keeps_more_at_the_subtitle_right_and_the_pages_title_without_text() {
+    fn a_page_sheet_names_the_page_when_the_piece_has_no_text() {
         let theme = Theme::dark();
         let face = Face {
             icon: "link",
             text: None,
         };
-        let v = page_sheet(&theme, &face, "Red", content(), (100.0, 100.0));
+        let v = page_sheet(&theme, &face, "Red", content(), (100.0, 100.0), None);
         let sub = &v.children[0];
         assert_eq!(sub.key, crate::sheet::subtitle::row_key());
         let kinds: Vec<Key> = sub.children.iter().map(|c| c.key).collect();
@@ -842,24 +818,23 @@ mod tests {
             kinds,
             [
                 crate::sheet::subtitle::icon_key(),
-                crate::sheet::subtitle::text_key(),
-                sheet_more_key()
+                crate::sheet::subtitle::text_key()
             ]
         );
         let ViewKind::Text { text, .. } = &sub.children[1].kind else {
             panic!("the subtitle's second node is its text");
         };
         assert_eq!(text, "Red");
-        // With text, the piece's text takes the title's place.
+        // A face with a value still shows the title: the body shows values.
         let face = Face {
             icon: "gauge",
             text: Some("CPU 23% · RAM 41%".to_owned()),
         };
-        let v = page_sheet(&theme, &face, "Sistema", content(), (100.0, 100.0));
+        let v = page_sheet(&theme, &face, "Sistema", content(), (100.0, 100.0), None);
         let ViewKind::Text { text, .. } = &v.children[0].children[1].kind else {
             panic!("the subtitle's second node is its text");
         };
-        assert_eq!(text, "CPU 23% · RAM 41%");
+        assert_eq!(text, "Sistema");
     }
 
     #[test]
@@ -870,7 +845,7 @@ mod tests {
             (PageId::TRAY, "system-tray"),
             (PageId::SYSMON, "gauge"),
             (PageId::CLOCK, "calendar"),
-            (PageId::CLIPBOARD, "clipboard-paste"),
+            (PageId::CLIPBOARD, "clipboard"),
             (PageId::NETWORK, "wifi"),
             (PageId::BLUETOOTH, "bluetooth"),
             (PageId::POWER, "zap"),

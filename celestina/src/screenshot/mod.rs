@@ -23,7 +23,7 @@ use celestina_wayland::InputEvent;
 pub use runner::{run, Detached, Runner};
 pub use view::{divider_key, list_size, menu_key, view};
 
-use crate::{copy, island::menu::menu_events};
+use crate::{copy, popup_input::menu_events};
 
 /// The menu's width, logical px.
 pub const MENU_W: f32 = crate::widths::MENU_SHORT;

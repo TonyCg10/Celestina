@@ -1,7 +1,6 @@
 //! Page-backed capsule sheets (CEL-D-003): a bar piece that opened an Island
-//! page opens the page's content under the piece's subtitle (its icon and text,
-//! with the overflow button at its right) in a sheet that grows from its
-//! capsule; the media page of a shown player is its own window instead, with no
+//! page opens the page's content under the piece's subtitle (its icon and
+//! text) in a sheet that grows from its capsule; the media page of a shown player is its own window instead, with no
 //! subtitle (CEL-D-036). The Island keeps its pages for `island open`, its tabs
 //! and the notification paths; a page sheet does not share a container with
 //! them. Both read one [`PageCx`], and what a node of either does is
@@ -10,7 +9,6 @@
 use std::time::{Duration, Instant};
 
 use celestina_app::{ControlSurface, SurfaceLook, ViewCx};
-use celestina_paint::Role;
 use celestina_shell::connectivity::{validate, Action, Failure, Section};
 use celestina_ui::{Interaction, Key, Tree, View};
 use celestina_wayland::{InputEvent, SurfaceCtl};
@@ -26,7 +24,6 @@ use super::{
 };
 use crate::{
     connectivity::{state::RowStatus, AskAgent, PairingAnswer, PairingAsk},
-    copy,
     island::pages::{
         activity, bluetooth as bluetooth_page, clock as clock_page, media as media_page,
         network as network_page, notifications, page_view, phone as phone_page,
@@ -34,6 +31,7 @@ use crate::{
     },
     pieces::{Face, PageId, SheetKind},
     providers::notifications::NotificationsCommand,
+    sheet::subtitle,
     sheet::PageBody,
 };
 
@@ -167,6 +165,13 @@ impl Island {
         }
     }
 
+    fn sheet_face_of(&self, page: PageId) -> Face {
+        Face::of_page(page, None).unwrap_or(Face {
+            icon: "app-window",
+            text: None,
+        })
+    }
+
     /// The face of `piece`, the bar node that opened the sheet of `page`:
     /// what the piece shows, else the page's icon alone (a piece that left
     /// the bar, or one that gives none).
@@ -190,15 +195,30 @@ impl Island {
         if page != PageId::MEDIA {
             return None;
         }
-        let more = view::button_filled(
-            &self.theme,
-            view::sheet_more_key(),
-            "sheet-more-label",
-            copy::MORE,
-            Role::Scrim,
-            Role::TextHi,
-        );
-        media_page::sheet(&self.theme, &self.sheet_cx(page, controls), more)
+        media_page::sheet(&self.theme, &self.sheet_cx(page, controls))
+    }
+
+    /// The width the subtitle of `page`'s sheet takes at its natural size.
+    fn header_width(&self, page: PageId, now: Instant, measure: &mut Measure<'_>) -> f32 {
+        let shown = page_view(page);
+        let row = self.at_rest(|controls| {
+            let buttons = shown.header(&self.sheet_cx(page, controls))?;
+            let face = self.sheet_face_of(page);
+            Some(subtitle::subtitle(
+                &self.theme,
+                &face,
+                shown.title(),
+                Some(buttons),
+            ))
+        });
+        let Some(row) = row else { return 0.0 };
+        let key = row.key;
+        let mut tree = Tree::new(true, &self.theme);
+        tree.apply(row, now);
+        tree.layout_measured((view::PAGE_SHEET_W, 1.0e5), |text, style, width| {
+            measure(text, style, width)
+        });
+        tree.node_by_key(key).map_or(0.0, |id| tree.rect(id).w)
     }
 
     /// The natural size of the content of `page` as a sheet: its view laid
@@ -231,6 +251,8 @@ impl Island {
             let r = tree.rect(id);
             (r.w, r.h)
         });
+        // The header's name and buttons widen a sheet whose rows are narrow.
+        let w = w.max(self.header_width(page, now, measure));
         // A page with a declared width is that wide whatever its rows are.
         (self.declared_content_w(page).unwrap_or(w), h)
     }
@@ -238,11 +260,18 @@ impl Island {
     /// What the pages read as a sheet: the Island's, with the content width
     /// of the sheet a page declares ([`PageView::sheet_width`]).
     fn sheet_cx<'a>(&'a self, page: PageId, controls: &'a ViewCx<'a>) -> PageCx<'a> {
+        let cx = self.page_cx(controls);
+        let max_size = if page_view(page).sheet_scrolls() {
+            (cx.max_size.0, f32::INFINITY)
+        } else {
+            cx.max_size
+        };
         PageCx {
+            max_size,
             content_w: self.declared_content_w(page),
             // The card is the Island page's own.
             tray_card: None,
-            ..self.page_cx(controls)
+            ..cx
         }
     }
 
@@ -270,13 +299,21 @@ impl Island {
         }
         let shown = page_view(page);
         let content_view = shown.view(&self.sheet_cx(page, controls));
+        let buttons = shown.header(&self.sheet_cx(page, controls));
         let body = match self.step_title(page) {
             // A step: the back control and the step's title, as the
-            // approved preview draws it (no face, no overflow button).
+            // approved preview draws it (no face).
             Some(title) => view::page_sheet_step(&self.theme, &title, content_view, content),
             None => {
                 let face = self.sheet_face(piece, page);
-                view::page_sheet(&self.theme, &face, shown.title(), content_view, content)
+                view::page_sheet(
+                    &self.theme,
+                    &face,
+                    shown.title(),
+                    content_view,
+                    content,
+                    buttons,
+                )
             }
         };
         (body, view::page_sheet_size(&self.theme, content))
@@ -395,37 +432,6 @@ impl Island {
         } else if self.sheets.queued_page_sheet() == Some(PageId::PHONE) {
             self.sheets.drop_queue();
         }
-    }
-
-    /// The menu's reopen row, with a page sheet open: it closes at once and
-    /// grows again from its capsule. `false` when no page sheet is open.
-    pub(super) fn reopen_sheet(&mut self, now: Instant) -> bool {
-        let (Some(piece), Some(page)) = (self.sheets.piece(), self.sheets.page()) else {
-            return false;
-        };
-        // It grows again at the size it had: no text is measured here.
-        let Some(content) = self.sheets.page_body_mut().map(|body| body.content()) else {
-            return false;
-        };
-        self.forget_page_state();
-        self.sheets.drop_open(now);
-        self.open_page_sheet_sized(piece, page, content, now);
-        true
-    }
-
-    /// Whether Escape belongs to the overflow menu of a page sheet (it
-    /// closes first, the sheet stays).
-    pub(super) fn menu_takes_escape(&self, ev: &celestina_wayland::InputEvent) -> bool {
-        self.menu.is_some()
-            && self.sheets.page().is_some()
-            && matches!(
-                *ev,
-                celestina_wayland::InputEvent::Key {
-                    keysym: super::sheets::XKB_KEY_ESCAPE,
-                    pressed: true,
-                    ..
-                }
-            )
     }
 
     /// What a click or Enter on the Clock page's place nodes does: `None`
@@ -553,11 +559,6 @@ impl Island {
         } else if key == view::close_key() {
             self.close(now);
             Some(None)
-        } else if key == view::more_key() {
-            Some(self.page.node_by_key(key).map(|id| IslandAction::OpenMenu {
-                more: self.page.rect(id),
-                keyboard: false,
-            }))
         } else {
             let page = tabs::page_of(key)?;
             self.open(page, now);

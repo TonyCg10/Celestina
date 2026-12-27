@@ -47,10 +47,10 @@ use super::popup::{
 use super::readings::{Readings, Target};
 use super::verbs::Workers;
 use super::{OsdRuntime, Suppression};
-use crate::island::{menu::SharedPainter, Island};
 use crate::pieces::{AudioAction, BrightnessAction, Levels};
 use crate::providers::audio::{AudioCommand, Device};
 use crate::providers::brightness::{BrightnessCommand, Change};
+use crate::{island::Island, popup_input::SharedPainter};
 
 /// The id of the brightness piece in a layout.
 const BRIGHTNESS_PIECE: &str = "brightness";

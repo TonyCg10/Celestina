@@ -19,11 +19,11 @@ use super::{connected, offline, Peripheral, PeripheralsAction, LOW};
 use crate::{
     copy,
     island::{
-        menu::menu_events,
         text_scale_of,
         view::{centred, text_style},
     },
     pieces::peripherals::sheet_face,
+    popup_input::menu_events,
     sheet::subtitle::{subtitle, SUBTITLE_H},
 };
 

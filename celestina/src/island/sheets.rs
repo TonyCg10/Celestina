@@ -1387,8 +1387,7 @@ impl Island {
 
     /// What a body asked after an event: Escape in it closes the sheet; a
     /// session choice closes it too and is the one action that comes out; a
-    /// page's node is read as the page reads it, and its overflow button asks
-    /// for the menu.
+    /// page's node is read as the page reads it.
     fn apply_outcome(&mut self, outcome: BodyOutcome, now: Instant) -> Vec<IslandAction> {
         match outcome {
             BodyOutcome::Keep { .. } => Vec::new(),
@@ -1478,12 +1477,6 @@ impl Island {
                 self.page_action(page, key, now).into_iter().collect()
             }
             BodyOutcome::TrayMenu(outcome) => self.tray_menu_outcome(outcome, now),
-            BodyOutcome::More { rect, keyboard } => {
-                vec![IslandAction::OpenMenu {
-                    more: rect,
-                    keyboard,
-                }]
-            }
         }
     }
 }

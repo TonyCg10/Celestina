@@ -1,6 +1,7 @@
 //! The capture menu's view: the subtitle, then the groups of rows with a
 //! divider between two, and the size it takes.
 
+use crate::sheet::divider;
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, Key, Plate, View};
 
@@ -14,9 +15,6 @@ use crate::{
 
 /// A row's icon, logical px.
 const ICON: f32 = 18.0;
-/// The divider's thickness, logical px.
-const DIVIDER_H: f32 = 1.0;
-
 /// The menu card.
 #[must_use]
 pub fn menu_key() -> Key {
@@ -54,7 +52,7 @@ pub fn list_size(theme: &Theme, recording: bool) -> (f32, f32) {
         theme.spacing.xs
             + SUBTITLE_H
             + rows as f32 * theme.row_height
-            + dividers as f32 * (DIVIDER_H + 2.0 * theme.spacing.xs)
+            + dividers as f32 * divider::height(theme)
             + theme.spacing.sm,
     )
 }
@@ -76,7 +74,7 @@ pub fn view(theme: &Theme, recording: bool) -> View {
     ));
     for (n, group) in CaptureAction::groups(recording).into_iter().enumerate() {
         if n > 0 {
-            card = card.child(divider(theme, n));
+            card = card.child(divider::divider(theme, divider_key(n)));
         }
         for action in group {
             card = card.child(row(theme, *action, recording));
@@ -120,14 +118,4 @@ fn row(theme: &Theme, action: CaptureAction, recording: bool) -> View {
                 Role::TextLo,
             ),
         ))
-}
-
-fn divider(theme: &Theme, n: usize) -> View {
-    view::col(divider_key(n))
-        .padding_xy(0.0, theme.spacing.xs)
-        .child(
-            view::row(Key::named("capture-divider-line"))
-                .height(DIVIDER_H)
-                .fill(Role::Divider),
-        )
 }

@@ -35,6 +35,7 @@ pub mod peripherals;
 pub mod phone;
 pub mod pieces;
 pub mod polkit;
+pub mod popup_input;
 #[cfg(test)]
 mod prompt_tests;
 pub mod providers;

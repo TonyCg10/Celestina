@@ -3821,3 +3821,29 @@ None has been run and none is closed by an agent.
   minute alone with caffeine on; the shell's journal holds the hint going back to
   false at the first input
 - **Evidence:** [BAR-4](../docs/evidence/2026-12-25-bar-4.md)
+
+## VAL-CEL-D-047 — Sheet headers, no overflow menu, Wi-Fi motion and the notice stack
+
+- **Status:** pending
+- **Related implementation:** CEL-D-047
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; one output at scale 1
+- **Procedure:** (1) Open the sheets of the network, Bluetooth,
+  notifications, clipboard, system and volume pieces. (2) Look at the Wi-Fi
+  glyph on the scale-1 output, then join a network and connect a Bluetooth
+  device. (3) Send five notices with `notify-send`, hover the card, close the
+  second one from the list, then leave. (4) Copy a text; open the clipboard
+  sheet, remove one row with its cross, press the trash button and cancel,
+  then confirm. (5) Pause the clipboard and copy again.
+- **Pass condition:** (1) no sheet shows the overflow button; each header has its round
+  buttons and the old action is reachable from them; groups are divided by a
+  line; the output and brightness sliders show their percent. (2) The glyph has
+  its dot, and the pieces move while connecting and rest afterwards. (3) At
+  rest the card shows up to three edges behind it; hovering lists the notices
+  and counts the ones that do not fit; closing one leaves no blank card.
+  (4) The bar icon swells into a check once; the sheet scrolls through the
+  history; the cross removes one entry and clearing takes two steps. (5) The
+  icon does not move while paused.
+
+- **Result:** pending
+- **Evidence:** [CEL-D-047](../docs/evidence/2026-12-27-cel-d-047-shell-sheets.md)

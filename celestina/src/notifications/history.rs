@@ -130,6 +130,7 @@ mod tests {
 
     use super::*;
     use crate::{notifications::EXCERPT_CHARS, providers::notifications::snapshot};
+    use celestina_shell::notifications::MAX_VISIBLE;
 
     fn incoming(summary: &str, body: &str) -> Incoming {
         Incoming {
@@ -149,25 +150,30 @@ mod tests {
     #[test]
     fn history_page_lists_live_then_the_last_twenty_ended() {
         let mut machine = Notifications::new();
-        let ids: Vec<u32> = (0..27)
-            .map(|i| machine.post(&incoming(&format!("n{i}"), "body"), i))
+        let ids: Vec<u32> = (0..MAX_VISIBLE + 22)
+            .map(|i| machine.post(&incoming(&format!("n{i}"), "body"), i as u64))
             .collect();
-        // Five stay live; the 22 oldest went to history. Ending three more
-        // leaves two live and 25 ended.
-        for id in &ids[22..25] {
+        // The 22 oldest were pushed to history; end every live one but two,
+        // the newest of them by hand last.
+        let kept = ids.len() - 2;
+        for id in &ids[22..kept] {
             assert!(machine.close(*id, CloseReason::Dismissed).is_some());
         }
         let rows = history_rows(&snapshot(&machine), 0, 0);
         assert_eq!(rows.len(), 2 + PAGE_HISTORY);
         let order: Vec<(u32, bool)> = rows.iter().map(|r| (r.id, r.live)).collect();
-        assert_eq!(order[..2], [(ids[26], true), (ids[25], true)]);
-        // Ended, newest first: the three closed by hand, then the pushed out.
+        assert_eq!(order[..2], [(ids[kept + 1], true), (ids[kept], true)]);
+        // Ended, newest first: those closed by hand.
         let ended: Vec<u32> = rows[2..].iter().map(|r| r.id).collect();
-        let mut want = vec![ids[24], ids[23], ids[22]];
-        want.extend(ids[..22].iter().rev().take(PAGE_HISTORY - 3));
+        let want: Vec<u32> = ids[22..kept]
+            .iter()
+            .rev()
+            .take(PAGE_HISTORY)
+            .copied()
+            .collect();
         assert_eq!(ended, want);
         assert!(rows[2..].iter().all(|r| !r.live));
-        assert_eq!(rows[0].summary, "n26");
+        assert_eq!(rows[0].summary, format!("n{}", ids.len() - 1));
     }
 
     #[test]

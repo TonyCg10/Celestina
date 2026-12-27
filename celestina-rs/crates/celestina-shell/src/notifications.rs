@@ -30,9 +30,10 @@
 
 use crate::bounded::{bounded, MAX_TEXT_UNITS};
 
-/// How many notifications may be shown at once. A stack taller than this is a
-/// wall, and what it hides is the newest thing — the opposite of the point.
-pub const MAX_VISIBLE: usize = 5;
+/// How many notifications may be live at once. The stack shows edges at rest
+/// and, hovered, as many as fit the output and a count of the rest, so this
+/// only bounds memory.
+pub const MAX_VISIBLE: usize = 50;
 /// How many are remembered after they stop being shown. History is a
 /// convenience, not an archive: this shell does not persist it across sessions.
 pub const MAX_HISTORY: usize = 50;
@@ -799,7 +800,7 @@ mod tests {
         shell.expire_timeout = 0;
         let kept = server.post(&shell, 0);
         let mut bus_ids = Vec::new();
-        for n in 0..5 {
+        for n in 0..MAX_VISIBLE {
             bus_ids.push(server.post(&incoming(&format!("bus {n}")), 0));
         }
 

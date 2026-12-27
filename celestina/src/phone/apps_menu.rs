@@ -13,11 +13,9 @@ use celestina_wayland::InputEvent;
 use super::PhoneAction;
 use crate::{
     copy,
-    island::{
-        menu::menu_events,
-        view::{centred, text_style},
-    },
+    island::view::{centred, text_style},
     pieces::Face,
+    popup_input::menu_events,
     sheet::subtitle::{subtitle, SUBTITLE_H},
 };
 

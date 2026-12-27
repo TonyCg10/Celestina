@@ -21,11 +21,18 @@ pub(crate) const NOTICE_H_BUTTONS: f32 = 120.0;
 /// The level display's size.
 pub(crate) const LEVEL_W: f32 = 274.0;
 pub(crate) const LEVEL_H: f32 = 40.0;
-/// A collapsed sheet: how much narrower per slot on each side, its height,
-/// its radius and how far under the Island's bottom per slot.
-const SHEET_INSET: f32 = 12.0;
-const SHEET_H: f32 = 24.0;
-const SHEET_STEP: f32 = 7.0;
+/// How much lower, and narrower in all, each edge at rest is than the card
+/// in front of it.
+const EDGE_STEP: f32 = 12.0;
+const EDGE_NARROW: f32 = 18.0;
+/// The blur and the fade an edge gains per step behind the front card.
+const EDGE_BLUR: f32 = 0.9;
+const EDGE_FADE: f32 = 0.11;
+/// The pill that counts what the list has no room for.
+pub(crate) const MORE_W: f32 = 96.0;
+pub(crate) const MORE_H: f32 = 28.0;
+/// The room left under the list.
+const LIST_MARGIN: f32 = 16.0;
 /// A fanned card's distance from the Island and from the card above.
 const FAN_GAP: f32 = 8.0;
 /// The glass of a sheet.
@@ -38,16 +45,39 @@ const SHEET_RISE: f32 = 10.0;
 const FACE_BLUR: f32 = 4.0;
 const FACE_DY: f32 = 10.0;
 /// Durations, in ms.
-const FACE_OUT_MS: u64 = 160;
+const FACE_OUT_MS: u64 = 120;
 const FACE_IN_MS: u64 = 200;
+/// Never under [`FACE_OUT_MS`]: a face comes in once the one before is gone.
 const FACE_DELAY_MS: u64 = 120;
 const CLOCK_DELAY_MS: u64 = 140;
 const REDUCED_FADE_MS: u64 = 150;
 const SHEET_IN_MS: u64 = 200;
 const SHEET_OUT_MS: u64 = 150;
 const FOLD_GRACE_MS: u64 = 250;
-/// The most notifications shown (the Island's and two sheets).
-const MAX_SHEETS: usize = 2;
+/// How many edges show behind the card at rest.
+const MAX_EDGES: usize = 3;
+
+/// How many notices of `heights` (newest first) a list starting at `top` and
+/// ending by `limit` shows under its first, and how many it leaves to the
+/// pill. The first always shows.
+fn list_fit(heights: &[f32], top: f32, limit: f32) -> (usize, usize) {
+    let under = heights.len().saturating_sub(1);
+    let mut bottom = top + heights.first().copied().unwrap_or(0.0);
+    let ends: Vec<f32> = heights
+        .iter()
+        .skip(1)
+        .map(|h| {
+            bottom += FAN_GAP + h;
+            bottom
+        })
+        .collect();
+    if ends.last().is_none_or(|end| *end <= limit) {
+        return (under, 0);
+    }
+    let room = limit - FAN_GAP - MORE_H;
+    let shown = ends.iter().take_while(|end| **end <= room).count();
+    (shown, under - shown)
+}
 
 /// What the level display shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +117,19 @@ pub struct SheetLook {
     pub glass: f32,
     /// The content's opacity: 0 collapsed, 1 fanned.
     pub content: f32,
+    /// The blur its glass is drawn through, px.
+    pub blur: f32,
+    /// It is fading out: painted under the card that takes its slot.
+    pub leaving: bool,
+}
+
+/// The pill under the list: where, how many notices it stands for, and its
+/// opacity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MoreLook {
+    pub rect: Rect,
+    pub count: usize,
+    pub opacity: f32,
 }
 
 /// What to draw at an instant.
@@ -98,6 +141,8 @@ pub struct NoticeLook {
     pub faces: Vec<Face>,
     /// The sheets, nearest the Island first.
     pub sheets: Vec<SheetLook>,
+    /// The pill under the hovered list, while it leaves notices out.
+    pub more: Option<MoreLook>,
 }
 
 /// A person's gesture on a notice or a sheet.
@@ -208,7 +253,8 @@ impl FaceClock {
         now.saturating_duration_since(self.start) >= self.delay + self.dur
     }
 
-    /// Flies to shown after `delay` (the reduced fade ignores it).
+    /// Flies to shown after `delay`. Under reduced motion the two halves of
+    /// the fade follow each other, out and then in.
     fn enter(&mut self, now: Instant, delay_ms: u64, reduced: bool) {
         let cur = self.value(now);
         if self.to == FaceClock::SHOWN && self.start <= now {
@@ -223,12 +269,16 @@ impl FaceClock {
             from: if cur.0 <= 0.0 { hidden } else { cur },
             to: FaceClock::SHOWN,
             start: now,
-            delay: if reduced {
-                Duration::ZERO
+            delay: ms(if reduced {
+                REDUCED_FADE_MS / 2
             } else {
-                ms(delay_ms)
-            },
-            dur: ms(if reduced { REDUCED_FADE_MS } else { FACE_IN_MS }),
+                delay_ms
+            }),
+            dur: ms(if reduced {
+                REDUCED_FADE_MS / 2
+            } else {
+                FACE_IN_MS
+            }),
             curve: if reduced {
                 Easing::Bezier(LINEAR)
             } else {
@@ -253,7 +303,7 @@ impl FaceClock {
             start: now,
             delay: Duration::ZERO,
             dur: ms(if reduced {
-                REDUCED_FADE_MS
+                REDUCED_FADE_MS / 2
             } else {
                 FACE_OUT_MS
             }),
@@ -342,6 +392,11 @@ pub struct IslandNotice {
     geo: [Animated; 5],
     faces: Vec<(FaceKind, FaceClock)>,
     sheets: Vec<SheetSlot>,
+    /// The height of the surface the list may grow into.
+    room: f32,
+    /// How many notices the hovered list shows under the front, and leaves out.
+    listed: usize,
+    left_out: usize,
 }
 
 /// What `gesture` on notification `target` among `toasts` asks the app to
@@ -391,6 +446,9 @@ impl IslandNotice {
             geo: [Animated::new(0.0); 5],
             faces: vec![(FaceKind::Clock, FaceClock::settled_shown(now))],
             sheets: Vec::new(),
+            room: banners::SURFACE_H as f32,
+            listed: 0,
+            left_out: 0,
         };
         m.jump_geometry();
         m
@@ -409,11 +467,20 @@ impl IslandNotice {
         }
     }
 
-    /// The notifications on screen, newest first; at most three are kept.
-    /// Whether anything about them changed.
+    /// The surface is `height` tall: how far down the hovered list may go.
+    pub fn set_room(&mut self, height: f32, now: Instant) {
+        if height != self.room {
+            self.now = now;
+            self.room = height;
+            self.sync_sheets(now);
+        }
+    }
+
+    /// Takes the notifications on screen, newest first; whether anything
+    /// about them changed.
     pub fn set_toasts(&mut self, toasts: &[Notification], now: Instant) -> bool {
         self.now = now;
-        let new = banners::shown(toasts).to_vec();
+        let new = toasts.to_vec();
         if new == self.toasts {
             return false;
         }
@@ -482,6 +549,7 @@ impl IslandNotice {
             island: (island, self.geo[4].value(now)),
             faces,
             sheets: self.sheet_looks(island, now),
+            more: self.more_look(island, now),
         }
     }
 
@@ -685,12 +753,20 @@ impl IslandNotice {
     }
 
     fn sync_sheets(&mut self, now: Instant) {
+        let heights: Vec<f32> = if self.level.is_some() {
+            Vec::new()
+        } else {
+            self.toasts.iter().map(|n| self.notice_h(n)).collect()
+        };
+        (self.listed, self.left_out) = list_fit(&heights, self.rest.y, self.room - LIST_MARGIN);
+        let under = heights.len().saturating_sub(1);
         let wanted: Vec<(u32, f32)> = self
             .toasts
             .iter()
+            .zip(heights)
             .skip(1)
-            .take(if self.level.is_some() { 0 } else { MAX_SHEETS })
-            .map(|n| (n.id, self.notice_h(n)))
+            .take(self.listed.max(under.min(MAX_EDGES)))
+            .map(|(n, h)| (n.id, h))
             .collect();
         let out = self.sheet_out();
         self.sheets.retain(|s| s.gone.is_none_or(|g| now < g + out));
@@ -749,12 +825,15 @@ impl IslandNotice {
             });
             let fade = enter * leave;
             let pos = s.pos.value(now);
-            let w = NOTICE_W - 2.0 * SHEET_INSET * pos;
+            let depth = pos.min(MAX_EDGES as f32);
+            // At rest: a card the front's size, one step lower and narrower
+            // per step behind, of which only the edge shows.
+            let w = NOTICE_W - EDGE_NARROW * depth;
             let collapsed = Rect {
                 x: cx - w / 2.0,
-                y: bottom + SHEET_STEP * pos - SHEET_H,
+                y: island.y + EDGE_STEP * depth,
                 w,
-                h: SHEET_H,
+                h: island.h,
             };
             let above: f32 = self
                 .sheets
@@ -780,15 +859,45 @@ impl IslandNotice {
                 h: lerp(collapsed.h, fanned.h, fan),
             };
             rect.y -= rise;
+            let at_rest = if s.slot <= MAX_EDGES {
+                1.0 - EDGE_FADE * depth
+            } else {
+                0.0
+            };
+            let listed = if s.slot <= self.listed { 1.0 } else { 0.0 };
             sheets.push(SheetLook {
                 id: s.id,
                 rect,
                 radius: lerp(self.theme.radius_md, self.theme.radius_lg, spread),
-                glass: SHEET_GLASS * fade,
-                content: spread * fade,
+                glass: SHEET_GLASS * lerp(at_rest, listed, spread) * fade,
+                content: spread * listed * fade,
+                blur: EDGE_BLUR * depth * (1.0 - spread),
+                leaving: s.gone.is_some(),
             });
         }
         sheets
+    }
+    fn more_look(&self, island: Rect, now: Instant) -> Option<MoreLook> {
+        let spread = self.fan.value(now).clamp(0.0, 1.0);
+        if self.left_out == 0 || self.level.is_some() || spread <= 0.0 {
+            return None;
+        }
+        let list: f32 = self
+            .sheets
+            .iter()
+            .filter(|s| s.gone.is_none() && s.slot <= self.listed)
+            .map(|s| s.h + FAN_GAP)
+            .sum();
+        Some(MoreLook {
+            rect: Rect {
+                x: island.x + island.w / 2.0 - MORE_W / 2.0,
+                y: island.y + island.h + FAN_GAP + list,
+                w: MORE_W,
+                h: MORE_H,
+            },
+            count: self.left_out,
+            opacity: spread,
+        })
     }
 }
 
@@ -962,29 +1071,24 @@ mod tests {
     }
 
     #[test]
-    fn a_burst_shows_two_sheets_under_the_island() {
+    fn a_burst_shows_three_edges_under_the_island() {
         let t0 = Instant::now();
         let mut m = model();
-        let list = toasts(4, false);
+        let list = toasts(5, false);
+        m.set_room(1080.0, t0);
         assert!(m.set_toasts(&list, t0));
         let look = m.look(ms(t0, 1000));
-        assert_eq!(look.sheets.len(), 2);
-        assert_eq!(look.sheets[0].id, list[1].id);
-        assert_eq!(look.sheets[1].id, list[2].id);
-        assert!(near_rect(look.sheets[0].rect, r(762.0, 79.0, 396.0, 24.0)));
-        assert!(near_rect(look.sheets[1].rect, r(774.0, 86.0, 372.0, 24.0)));
+        let ids: Vec<u32> = look.sheets.iter().map(|s| s.id).collect();
+        assert!(ids.starts_with(&[list[1].id, list[2].id, list[3].id]));
+        assert!(near_rect(look.sheets[0].rect, r(759.0, 20.0, 402.0, 88.0)));
         assert!(look
             .sheets
             .iter()
-            .all(|s| near(s.glass, 0.92) && s.content == 0.0 && s.radius == 12.0));
-        // Three at most: the fourth is not shown.
-        assert!(face(&look, FaceKind::Notice(list[3].id)).is_none());
-        // A sheet comes in from 10 px higher.
-        let first = m.look(t0).sheets;
-        // The Island is still at rest: 48 + 7 - 24, 10 px higher.
-        assert!(near(first[0].rect.y, 21.0) && first[0].glass == 0.0);
+            .all(|s| s.content == 0.0 && s.radius == 12.0));
+        // Three edges at most: the fourth sheet has no glass at rest.
+        assert_eq!(look.sheets[3].glass, 0.0);
         let mid = m.look(ms(t0, 100)).sheets;
-        assert!(mid[0].glass > 0.0 && mid[0].glass < 0.92);
+        assert!(mid[0].glass > 0.0 && mid[0].glass < look.sheets[0].glass);
     }
 
     #[test]
@@ -1010,7 +1114,7 @@ mod tests {
         let folding = m.look(ms(t2, 400)).sheets;
         assert!(folding[0].rect.w < 420.0);
         let folded = m.look(ms(t2, 250 + 350)).sheets;
-        assert!(near_rect(folded[0].rect, r(762.0, 79.0, 396.0, 24.0)));
+        assert!(near_rect(folded[0].rect, r(759.0, 20.0, 402.0, 88.0)));
         assert!(folded[0].content == 0.0);
         // Coming back during the grace keeps it fanned.
         let t3 = ms(t2, 2000);
@@ -1113,19 +1217,22 @@ mod tests {
         m.set_toasts(&list, t0);
         assert!(near_rect(m.look(t0).island.0, r(750.0, 8.0, 420.0, 88.0)));
         let id = list[0].id;
-        let mid = m.look(ms(t0, 75));
-        for f in &mid.faces {
+        // The old face fades out, then the new one in.
+        let out = m.look(ms(t0, 40));
+        for f in &out.faces {
             assert_eq!((f.blur, f.dy), (0.0, 0.0));
         }
-        assert!(face(&mid, FaceKind::Clock).unwrap().opacity < 1.0);
-        assert!(face(&mid, FaceKind::Notice(id)).unwrap().opacity > 0.0);
+        assert!(face(&out, FaceKind::Clock).unwrap().opacity < 1.0);
+        assert_eq!(face(&out, FaceKind::Notice(id)).unwrap().opacity, 0.0);
+        let into = m.look(ms(t0, 110));
+        assert!(face(&into, FaceKind::Notice(id)).unwrap().opacity > 0.0);
         let end = m.look(ms(t0, 150));
         assert_eq!(face(&end, FaceKind::Clock), None);
         assert_eq!(face(&end, FaceKind::Notice(id)).unwrap().opacity, 1.0);
         assert!(!m.is_animating(ms(t0, 150)));
         // Sheets fade, no offset.
         let s = m.look(ms(t0, 75)).sheets;
-        assert!(near(s[0].rect.y, 79.0) && s[0].glass > 0.0 && s[0].glass < 0.92);
+        assert!(near(s[0].rect.y, 20.0) && s[0].glass > 0.0 && s[0].glass < 0.92);
         m.set_toasts(&[], ms(t0, 1000));
         assert!(near_rect(m.look(ms(t0, 1000)).island.0, rest()));
     }
@@ -1224,7 +1331,85 @@ mod tests {
         assert_eq!(back.len(), 2);
         assert!(back.iter().all(|s| s.glass == 0.0 && s.content == 0.0));
         let done = m.look(ms(t2, 1000)).sheets;
-        assert!(near_rect(done[0].rect, r(762.0, 79.0, 396.0, 24.0)));
-        assert!(near(done[0].glass, 0.92));
+        assert!(near_rect(done[0].rect, r(759.0, 20.0, 402.0, 88.0)));
+        assert!(near(done[0].glass, 0.92 * 0.89));
+    }
+
+    #[test]
+    fn the_list_fits_more_notices_the_taller_the_output() {
+        let heights = [88.0_f32; 40];
+        // From the panel's Island at y 8: 88 px cards, 8 px apart.
+        let fit = |output: f32| list_fit(&heights, 8.0, output - LIST_MARGIN);
+        assert_eq!(fit(1080.0), (9, 30));
+        assert_eq!(fit(1440.0), (13, 26));
+        // All of them fit: no pill and no room kept for it.
+        assert_eq!(
+            list_fit(&heights[..3], 8.0, 8.0 + 3.0 * 88.0 + 16.0),
+            (2, 0)
+        );
+        assert_eq!(list_fit(&[], 8.0, 500.0), (0, 0));
+    }
+
+    #[test]
+    fn the_pill_counts_what_the_hovered_list_leaves_out() {
+        let t0 = Instant::now();
+        let mut m = model();
+        let list = toasts(20, false);
+        m.set_room(1080.0, t0);
+        m.set_toasts(&list, t0);
+        let t1 = ms(t0, 1000);
+        assert_eq!(m.look(t1).more, None, "no pill at rest");
+        m.set_hovered(true, t1);
+        let look = m.look(ms(t1, 1000));
+        let shown = look.sheets.iter().filter(|s| s.content > 0.0).count();
+        let more = look.more.expect("pill");
+        assert_eq!((shown, more.count), (9, 10));
+        let last = look.sheets[shown - 1].rect;
+        assert!(near(more.rect.y, last.y + last.h + FAN_GAP));
+        assert!(more.rect.y + more.rect.h <= 1080.0 - LIST_MARGIN);
+    }
+
+    #[test]
+    fn at_rest_only_the_edges_of_three_sheets_show_under_the_front() {
+        let t0 = Instant::now();
+        let mut m = model();
+        m.set_toasts(&toasts(8, false), t0);
+        let look = m.look(ms(t0, 1000));
+        let (front, _) = look.island;
+        let shown: Vec<&SheetLook> = look.sheets.iter().filter(|s| s.glass > 0.0).collect();
+        assert_eq!(shown.len(), 3);
+        for (depth, sheet) in (1u8..).zip(shown) {
+            let depth = f32::from(depth);
+            let below = (sheet.rect.y + sheet.rect.h) - (front.y + front.h);
+            assert!(near(below, 12.0 * depth), "{below}");
+            assert!(near(sheet.rect.w, front.w - 18.0 * depth));
+            assert!(near(sheet.blur, 0.9 * depth));
+            assert!(near(sheet.glass, 0.92 * (1.0 - 0.11 * depth)));
+            assert_eq!(sheet.content, 0.0);
+        }
+    }
+
+    #[test]
+    fn two_faces_are_never_visible_at_once() {
+        for reduced in [false, true] {
+            let t0 = Instant::now();
+            let mut m = IslandNotice::new(&Theme::dark(), reduced);
+            m.set_rest(rest(), t0);
+            let list = toasts(3, false);
+            let check = |m: &IslandNotice, from: u64| {
+                for t in (from..from + 700).step_by(5) {
+                    let look = m.look(ms(t0, t));
+                    let visible = look.faces.iter().filter(|f| f.opacity > 0.0).count();
+                    assert!(visible <= 1, "{t} reduced {reduced}: {:?}", look.faces);
+                }
+            };
+            // In, advance to the next, dismiss the rest.
+            m.set_toasts(&list, t0);
+            check(&m, 0);
+            m.set_toasts(&list[1..], ms(t0, 1000));
+            check(&m, 1000);
+            m.set_toasts(&[], ms(t0, 2000));
+            check(&m, 2000);
+        }
     }
 }
