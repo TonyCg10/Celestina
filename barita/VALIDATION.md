@@ -185,13 +185,15 @@ Rows are run after the author lands `BAR-1`.
 
 ## VAL-BAR-17 — Add and remove a watched folder
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-4`
 - **Requires:** as VAL-BAR-14
 - **Procedure:** press the button that adds a folder, choose a folder in the system's dialog, then remove it with its ×; undo each from its notice
 - **Pass condition:** the folder appears with its count and disappears; each undo puts the list back; `calisto` agrees
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** passed, 2026-12-26, by the author with Calisto 0.9.0: a watched
+  folder was added and removed, with Deshacer after each, and the list was left
+  with the default folders
+- **Evidence:** [BAR-4](../docs/evidence/2026-12-25-bar-4.md), "The author's validation"
 
 ## VAL-BAR-18 — Block a destination and keep it
 
