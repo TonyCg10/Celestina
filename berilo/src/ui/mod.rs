@@ -589,7 +589,10 @@ impl Ui {
     /// The spaces the bottom row shows and how many stay behind "+N".
     pub fn bottom_row(&self, profile: &Profile) -> (Vec<SpaceId>, usize) {
         let order: Vec<SpaceId> = profile.spaces.iter().map(|s| s.id).collect();
-        Session::bottom_row(&order, self.space)
+        // What the chips leave: the margins and the corner (31), a "+NN"
+        // chip, downloads and settings (113).
+        let room = (self.width - 144.0) / (SPACE_CHIP + CHIP_GAP);
+        Session::bottom_row(&order, self.space, room.max(1.0) as usize)
     }
 
     /// The tabs of the active space in the order the sidebar shows them.

@@ -166,9 +166,17 @@ impl Session {
 
     /// The spaces the bottom row shows: the first five, plus `active` when it
     /// is further along, and how many spaces stay hidden.
-    pub fn bottom_row(space_order: &[SpaceId], active: SpaceId) -> (Vec<SpaceId>, usize) {
-        let mut visible: Vec<SpaceId> =
-            space_order.iter().take(BOTTOM_ROW_SLOTS).copied().collect();
+    pub fn bottom_row(
+        space_order: &[SpaceId],
+        active: SpaceId,
+        room: usize,
+    ) -> (Vec<SpaceId>, usize) {
+        let mut slots = BOTTOM_ROW_SLOTS.min(room);
+        // The active chip past the slots takes one of the room's places.
+        if space_order.iter().position(|s| *s == active) >= Some(slots) && slots == room {
+            slots = slots.saturating_sub(1);
+        }
+        let mut visible: Vec<SpaceId> = space_order.iter().take(slots).copied().collect();
         if space_order.contains(&active) && !visible.contains(&active) {
             visible.push(active);
         }
@@ -270,14 +278,16 @@ mod tests {
     #[test]
     fn bottom_row_shows_active_beyond_five() {
         let order: Vec<SpaceId> = (1..=8).map(SpaceId).collect();
-        let (visible, overflow) = Session::bottom_row(&order, SpaceId(7));
+        let (visible, overflow) = Session::bottom_row(&order, SpaceId(7), 6);
         let mut want: Vec<SpaceId> = (1..=5).map(SpaceId).collect();
         want.push(SpaceId(7));
         assert_eq!((visible, overflow), (want, 2));
-        let (visible, overflow) = Session::bottom_row(&order, SpaceId(2));
+        let (visible, overflow) = Session::bottom_row(&order, SpaceId(2), 6);
         assert_eq!((visible.len(), overflow), (5, 3));
-        let (visible, overflow) = Session::bottom_row(&order[..3], SpaceId(1));
+        let (visible, overflow) = Session::bottom_row(&order[..3], SpaceId(1), 6);
         assert_eq!((visible.len(), overflow), (3, 0));
+        let narrow = Session::bottom_row(&order, SpaceId(7), 3);
+        assert_eq!(narrow, (vec![SpaceId(1), SpaceId(2), SpaceId(7)], 5));
     }
 
     fn window(sidebar: SidebarMode) -> Window {

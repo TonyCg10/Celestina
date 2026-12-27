@@ -165,10 +165,10 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
             ui.mirrored(card)
         });
     }
-    if let Some(panel) = super::panels::overlay(ui, profile, cx) {
+    if let Some(panel) = super::panels::overlay(ui, cx) {
         root = root.child(ui.mirrored(panel));
     }
-    if let Some(sheet) = super::sheets::overlay(ui, profile, cx) {
+    if let Some(sheet) = super::sheets::overlay(ui, cx) {
         root = root.child(sheet);
     }
     if ui.safety.dim {

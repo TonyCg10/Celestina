@@ -102,7 +102,7 @@ fn main() -> ExitCode {
     };
     let urls = urls
         .iter()
-        .filter_map(|u| berilo::ui::address::outside_url(u, true))
+        .filter_map(|u| berilo_core::omnibox::outside_url(u, true))
         .collect();
     let opening = match settings.settings.start {
         Start::Resume => Opening::Resume,

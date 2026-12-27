@@ -14,6 +14,7 @@ pub mod profile;
 pub mod secret;
 pub mod session;
 pub mod site;
+pub mod site_width;
 pub mod space;
 pub mod store;
 pub mod tab;

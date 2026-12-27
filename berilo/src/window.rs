@@ -2477,7 +2477,7 @@ impl<E: Host + 'static> App for Browser<E> {
                 self.reopen_main(cx);
                 // Another launch's address: web or `about:blank` only, never
                 // `file:` (threat model 8.2).
-                if let Some(url) = ui::address::outside_url(&url, false) {
+                if let Some(url) = berilo_core::omnibox::outside_url(&url, false) {
                     self.outside_link(shorteners::cleaned(&url, self.settings.clean_links), cx);
                 }
                 cx.activate();

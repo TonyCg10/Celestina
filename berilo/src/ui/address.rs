@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use berilo_core::{
     confusables::KnownSites,
+    site_width,
     url_display::{self, Display, Kind},
     Bookmarks, History, HistoryEntry, Profile, SidebarMode,
 };
@@ -13,7 +14,7 @@ use celestina_app::{
     controls::{icon_button, Label},
     FieldId, Key, ViewCx,
 };
-use celestina_paint::{Role, Theme, Weight, LINE_HEIGHT};
+use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, ListKey, View};
 
 use super::{
@@ -32,19 +33,10 @@ pub(super) const BUTTON: f32 = 28.0;
 /// A character's width as a share of the type size, as `line` estimates it.
 const CHAR_WIDTH: f32 = 0.56;
 
-/// An upper bound of a glyph's advance in ems, for the site: it is never cut,
-/// so the bar takes its second line early rather than late.
-fn em(c: char) -> f32 {
-    match c {
-        'm' | 'w' | 'M' | 'W' => 0.92,
-        'i' | 'j' | 'l' | '.' | '-' | ':' => 0.4,
-        c if !c.is_ascii() => 1.0,
-        c if c.is_ascii_uppercase() => 0.75,
-        _ => 0.62,
-    }
-}
 const CHIP_HEIGHT: f32 = 20.0;
-const TWO_LINE_PAD: f32 = 6.0;
+/// The bar's padding and gap when the site needs the room.
+const TIGHT_PAD: f32 = 8.0;
+const TIGHT_GAP: f32 = 4.0;
 /// Visits kept in memory for suggestions until the next start reads the file.
 const MAX_VISITED: usize = 500;
 
@@ -439,29 +431,6 @@ impl Ui {
     }
 }
 
-/// The address a tab opens for text from outside the window (the command
-/// line, another launch): a web URL or `about:blank` as given, a bare host
-/// read as the bar reads it, and `file:` only when `file_ok` (Berilo's own
-/// command line at start). `None`: nothing opens.
-pub fn outside_url(text: &str, file_ok: bool) -> Option<String> {
-    let text = text.trim();
-    if berilo_core::tab::is_restorable_url(text) {
-        return Some(text.to_owned());
-    }
-    let file = match url::Url::parse(text) {
-        Ok(url) => (url.scheme() == "file").then_some(url),
-        Err(_) if text.starts_with('/') => url::Url::from_file_path(text).ok(),
-        Err(_) => None,
-    };
-    if let Some(file) = file {
-        return file_ok.then(|| file.to_string());
-    }
-    match berilo_core::omnibox::interpret(text) {
-        berilo_core::omnibox::Input::Load { url, .. } => Some(url.to_string()),
-        _ => None,
-    }
-}
-
 fn chip(key: &'static str, text: &str, danger: bool, cx: &ViewCx<'_>) -> View {
     let (fill, ink) = if danger {
         (Role::DangerFill, Role::DangerFillInk)
@@ -514,75 +483,30 @@ fn lead_of(kind: &Kind, excepted: bool) -> &'static str {
     }
 }
 
-fn site_width(shown: &Display, size: f32) -> f32 {
-    let port_chars = shown.port.map_or(0, |p| p.to_string().len() + 1);
-    let site_ems: f32 = shown.site.chars().map(em).sum();
-    (site_ems + (port_chars + 1) as f32 * CHAR_WIDTH) * size
-}
-
 /// The width the resting bar leaves its text in a column `inner` px wide.
 fn resting_room(ui: &Ui, inner: f32, theme: &Theme) -> f32 {
     let buttons = 2 + usize::from(ui.safety.share_active);
     // The recording mark is one more child before the buttons.
     let mark = ui.active.and_then(|tab| ui.recording_icon(tab));
     let mark_px = mark.map_or(0.0, |_| LEAD + theme.spacing.sm);
-    (text_room(inner, buttons, theme) - mark_px).max(0.0)
+    // Negative when the fixed parts alone do not fit: what tightening the bar
+    // gains back starts from there.
+    text_room(inner, buttons, theme) - mark_px
 }
 
-fn second_line_height(theme: &Theme) -> f32 {
-    (theme.type_scale.body * LINE_HEIGHT).round()
+/// The resting content: lead glyph, the site in bold, chips, in one line.
+struct Resting {
+    parts: Vec<View>,
+    /// The bar closes its padding and gaps to make room.
+    tight: bool,
+    /// The vault's key still has its place.
+    key: bool,
 }
 
-/// The height of a bar `inner` px wide whose site does not fit even with the
-/// chips squeezed, so it takes a second line; `None` for one line.
-fn two_lines(ui: &Ui, shown: &Display, inner: f32, theme: &Theme) -> Option<f32> {
-    let excepted = ui.safety.cert_exception;
-    let chips =
-        usize::from(shown.not_secure() || excepted) + usize::from(shown.looks_like.is_some());
-    let gap = theme.spacing.sm;
-    let marks_px = chips as f32 * (CHIP_HEIGHT + gap);
-    if resting_room(ui, inner, theme) - marks_px >= site_width(shown, theme.type_scale.body) {
-        return None;
-    }
-    let mark = ui.active.and_then(|tab| ui.recording_icon(tab));
-    // In the bar's order: lead, chips, fill, share, recording, key, shield.
-    let widths = std::iter::once(LEAD)
-        .chain(std::iter::repeat_n(CHIP_HEIGHT, chips))
-        .chain([0.0])
-        .chain(ui.safety.share_active.then_some(BUTTON))
-        .chain(mark.map(|_| LEAD))
-        .chain([BUTTON, BUTTON]);
-    let (mut rows, mut used) = (1.0, -gap);
-    for width in widths {
-        used += gap + width;
-        if used > inner - 2.0 * theme.spacing.md {
-            (rows, used) = (rows + 1.0, width);
-        }
-    }
-    Some(2.0 * TWO_LINE_PAD + rows * (BUTTON + gap) + second_line_height(theme))
-}
-
-/// The height of the sidebar's bar, which whatever hangs under it starts from.
-pub(super) fn height(ui: &Ui, profile: &Profile, theme: &Theme) -> f32 {
-    let resting = !(ui.address.editing && !ui.address.in_page) && ui.settings_page().is_none();
-    shown_page(ui, profile)
-        .filter(|_| resting)
-        .and_then(|shown| two_lines(ui, &shown, ui.inner_width(theme), theme))
-        .unwrap_or(ADDRESS_HEIGHT)
-}
-
-/// The resting content: lead glyph, the site in bold, chips.
-fn resting(
-    shown: &Display,
-    excepted: bool,
-    room_px: f32,
-    line_px: f32,
-    two_lines: bool,
-    cx: &ViewCx<'_>,
-) -> (Vec<View>, Option<View>) {
+fn resting(ui: &Ui, shown: &Display, inner: f32, cx: &ViewCx<'_>) -> Resting {
     let size = cx.theme.type_scale.body;
+    let excepted = ui.safety.cert_exception;
     let danger = shown.looks_like.is_some() || excepted;
-    let lead = lead_of(&shown.kind, excepted);
     let caption = cx.theme.type_scale.caption;
     let gap = cx.theme.spacing.sm;
     let chip_px = |text: &str| text.chars().count() as f32 * caption * CHAR_WIDTH + 16.0 + gap;
@@ -597,63 +521,69 @@ fn resting(
     if let Some(site) = &shown.looks_like {
         wanted.push(("address-chip-looks-like", copy::looks_like(site), true));
     }
-    // The registrable domain is never cut (rule 1) and the subdomains give
-    // way from the left. Room goes first to the domain: the chips' words
-    // give way to their marks, and when the domain still does not fit beside
-    // the buttons it takes a second line of the bar.
-    let port_chars = shown.port.map_or(0, |p| p.to_string().len() + 1);
-    let site_px = site_width(shown, size);
+    let name = match &shown.kind {
+        Kind::Web { .. } => shown.site.as_str(),
+        Kind::Other(name) => name,
+        Kind::File => "file",
+        Kind::Blob { site } => site.as_deref().unwrap_or("blob"),
+        Kind::Blank | Kind::Srcdoc => "",
+    };
+    let mut port = shown.port.map(|p| format!(":{p}")).unwrap_or_default();
+    let mut port_px = site_width::of(&port, size);
+    let need = site_width::of(name, size) + port_px;
+    // What gives way for the site, in this order: the chips' words, the
+    // bar's spacing, the vault's key, the subdomains, a port that would leave
+    // the site under six letters and, last, the start of the site itself (author, 2026-12-26: always one line).
+    let mut room = resting_room(ui, inner, cx.theme);
     let words_px: f32 = wanted.iter().map(|(_, t, _)| chip_px(t)).sum();
-    let compact = !wanted.is_empty()
-        && if two_lines {
-            room_px < words_px
-        } else {
-            room_px - words_px < site_px
-        };
-    let text_px = if two_lines { line_px } else { room_px };
-    let mut room_px = room_px;
-    let mut chips = Vec::new();
-    for (key, text, danger) in &wanted {
-        if compact {
-            room_px -= CHIP_HEIGHT + gap;
-            chips.push(chip_mark(key, text, *danger, cx));
-        } else {
-            room_px -= chip_px(text);
-            chips.push(chip(key, text, *danger, cx));
+    let compact = !wanted.is_empty() && room - words_px < need;
+    let chips: Vec<View> = wanted
+        .iter()
+        .map(|(key, text, danger)| {
+            if compact {
+                room -= CHIP_HEIGHT + gap;
+                chip_mark(key, text, *danger, cx)
+            } else {
+                room -= chip_px(text);
+                chip(key, text, *danger, cx)
+            }
+        })
+        .collect();
+    let tight = need > room;
+    let mut key = true;
+    if tight {
+        // Padding and gaps: one gap for each child past the first.
+        let marks = ui.safety.share_active as usize
+            + usize::from(ui.active.and_then(|t| ui.recording_icon(t)).is_some());
+        let gaps = (4 + chips.len() + marks) as f32;
+        room += 2.0 * (cx.theme.spacing.md - TIGHT_PAD) + gaps * (gap - TIGHT_GAP);
+        if need > room {
+            key = false;
+            room += BUTTON + TIGHT_GAP;
         }
     }
-    let text_px = if two_lines { text_px } else { room_px };
-    // The site and port are kept whole; the subdomains get what is left.
-    let spare = (text_px - site_px).max(0.0) / (size * CHAR_WIDTH);
-    let room = shown.site.chars().count() + port_chars + spare as usize;
-    let mut out = vec![glyph(
-        Key::named("address-lead"),
-        lead,
-        18.0,
-        if danger { Role::Danger } else { Role::TextLo },
-    )];
-    let (prefix, site, port) = match &shown.kind {
-        Kind::Web { .. } => shown.fitted(room),
-        Kind::Other(name) => (String::new(), name.as_str(), String::new()),
-        Kind::File => (String::new(), "file", String::new()),
-        Kind::Blob { site } => (
-            String::new(),
-            site.as_deref().unwrap_or("blob"),
-            String::new(),
-        ),
-        Kind::Blank | Kind::Srcdoc => (String::new(), "", String::new()),
+    if need > room && room - port_px < 6.0 * size {
+        (port, port_px) = (String::new(), 0.0);
+    }
+    let cut = site_width::tail(name, room - port_px, size);
+    let spare = (room - need).max(0.0) / (size * CHAR_WIDTH);
+    let chars = name.chars().count() + port.chars().count() + spare as usize;
+    let prefix = match shown.kind {
+        Kind::Web { .. } => shown.fitted(chars).0,
+        _ => String::new(),
     };
     let text = |key: &'static str, s: &str, weight| {
         view::text(Key::named(key), s, text_style(size, weight, Role::TextHi))
     };
-    // The site is never elided (rule 1); what still does not fit is cut at
-    // the field's edge, never drawn over the buttons.
     let mut label = centred(view::row(Key::named("address-text"))).clip();
     label.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     if !prefix.is_empty() {
-        label = label.child(text("address-prefix", &prefix, Weight::Regular));
+        // The subdomains give way, whatever the guesses said.
+        let mut before = text("address-prefix", &prefix, Weight::Regular).elide();
+        before.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+        label = label.child(before);
     }
-    let mut site_text = text("address-site", site, Weight::Semibold);
+    let mut site_text = text("address-site", &cut, Weight::Semibold);
     site_text.style.flex_shrink = 0.0;
     label = label.child(site_text);
     if !port.is_empty() {
@@ -661,13 +591,14 @@ fn resting(
         port_text.style.flex_shrink = 0.0;
         label = label.child(port_text);
     }
-    if two_lines {
-        out.extend(chips);
-        return (out, Some(label.width(line_px)));
-    }
-    out.push(label);
-    out.extend(chips);
-    (out, None)
+    let lead = glyph(
+        Key::named("address-lead"),
+        lead_of(&shown.kind, excepted),
+        18.0,
+        if danger { Role::Danger } else { Role::TextLo },
+    );
+    let parts = [lead, label].into_iter().chain(chips).collect();
+    Resting { parts, tight, key }
 }
 
 /// The bar: at rest the site of the active tab (never the path), in
@@ -682,7 +613,7 @@ pub fn bar(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
 pub(super) fn text_room(inner: f32, buttons: usize, theme: &Theme) -> f32 {
     let n = buttons as f32;
     let fixed = 2.0 * theme.spacing.md + LEAD + n * BUTTON + (n + 2.0) * theme.spacing.sm;
-    (inner - fixed).max(0.0)
+    inner - fixed
 }
 
 /// The active page's address as the bar names it; `None` without a page.
@@ -719,7 +650,7 @@ pub(super) fn site_name(ui: &Ui, profile: &Profile) -> Option<String> {
 /// [`bar`] in a column `inner` px wide; `floating` keeps the trailing
 /// buttons while the field is edited.
 pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating: bool) -> View {
-    let room = resting_room(ui, inner, cx.theme);
+    let room = resting_room(ui, inner, cx.theme).max(0.0);
     let mut plate = centred(view::row(k_address()))
         .height(ADDRESS_HEIGHT)
         .radius(ADDRESS_RADIUS)
@@ -747,13 +678,13 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
         // The card beside the rail is the only bar there is: it keeps its key
         // and shield (D11).
         return if floating {
-            editing.children(trailing(ui, cx))
+            editing.children(trailing(ui, true, cx))
         } else {
             editing
         };
     }
     plate = plate.interactive().focusable();
-    let mut second_line = None;
+    let mut key = true;
     if let Some(section) = ui.settings_page() {
         let title = crate::copy::SETTINGS_TEXTS
             .sections
@@ -779,19 +710,12 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
     } else {
         match shown_page(ui, profile) {
             Some(shown) => {
-                let tall = two_lines(ui, &shown, inner, cx.theme);
-                let (parts, second) = resting(
-                    &shown,
-                    ui.safety.cert_exception,
-                    room,
-                    inner - 2.0 * cx.theme.spacing.md,
-                    tall.is_some(),
-                    cx,
-                );
-                for part in parts {
-                    plate = plate.child(part);
+                let shows = resting(ui, &shown, inner, cx);
+                if shows.tight {
+                    plate = plate.padding_xy(TIGHT_PAD, 0.0).gap(TIGHT_GAP);
                 }
-                second_line = second.zip(tall);
+                key = shows.key;
+                plate = plate.children(shows.parts);
             }
             None => {
                 plate = plate
@@ -814,21 +738,13 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
     }
     plate = plate
         .child(view::row(Key::named("address-fill")).grow())
-        .children(trailing(ui, cx));
-    if let Some((label, tall)) = second_line {
-        // The bar grows to two lines: the buttons stay on the first.
-        plate.style.flex_wrap = taffy::FlexWrap::Wrap;
-        plate = plate
-            .height(tall)
-            .padding_xy(cx.theme.spacing.md, TWO_LINE_PAD)
-            .child(label.height(second_line_height(cx.theme)));
-    }
+        .children(trailing(ui, key, cx));
     plate
 }
 
 /// The bar's end: stop sharing while a page shares, the mark of a page that
 /// records, the vault key and the shield.
-fn trailing(ui: &Ui, cx: &ViewCx<'_>) -> Vec<View> {
+fn trailing(ui: &Ui, key: bool, cx: &ViewCx<'_>) -> Vec<View> {
     let mut out = Vec::new();
     if ui.safety.share_active {
         out.push(share_stop_button(cx));
@@ -836,7 +752,7 @@ fn trailing(ui: &Ui, cx: &ViewCx<'_>) -> Vec<View> {
     if let Some(icon) = ui.active.and_then(|tab| ui.recording_icon(tab)) {
         out.push(glyph(k_recording(), icon, LEAD, Role::Accent));
     }
-    out.push(super::vault::key_button(ui.safety.vault_lit, cx));
+    out.extend(key.then(|| super::vault::key_button(ui.safety.vault_lit, cx)));
     out.push(shield_button(cx));
     out
 }
@@ -906,40 +822,6 @@ mod tests {
             assert_eq!(ui.open_url_tab_in(&mut p, SpaceId(1), good).len(), 1);
         }
         assert_eq!(p.spaces[0].tabs.len(), 4);
-    }
-
-    #[test]
-    fn outside_addresses_filtered_by_source() {
-        for bad in [
-            "data:text/html,x",
-            "javascript:alert(1)",
-            "chrome://settings",
-            "fresas",
-        ] {
-            assert_eq!(outside_url(bad, true), None, "{bad}");
-        }
-        assert_eq!(
-            outside_url("file:///home/a/x.html", false),
-            None,
-            "file: from another launch"
-        );
-        assert_eq!(outside_url("/home/a/x.html", false), None);
-        assert_eq!(
-            outside_url("file:///home/a/x.html", true).as_deref(),
-            Some("file:///home/a/x.html")
-        );
-        assert_eq!(
-            outside_url("/home/a/x.html", true).as_deref(),
-            Some("file:///home/a/x.html")
-        );
-        assert_eq!(
-            outside_url("b.example.org/x", false).as_deref(),
-            Some("https://b.example.org/x")
-        );
-        assert_eq!(
-            outside_url("https://a.example/", false).as_deref(),
-            Some("https://a.example/")
-        );
     }
 
     #[test]
@@ -1048,23 +930,5 @@ mod tests {
         assert_eq!(ui.address().selected(), rows - 1);
         ui.address_key(ListKey::Down);
         assert_eq!(ui.address().selected(), 0);
-    }
-}
-
-#[cfg(test)]
-mod width_tests {
-    /// Widths Geist Semibold 13 px really takes; the guess must not fall short.
-    #[test]
-    fn the_site_width_guess_is_never_short_for_wide_glyphs() {
-        for (site, real) in [
-            ("mmmmmmmmmmm.com", 154.0),
-            ("wmwmwmwmwm.com", 138.0),
-            ("wwwwwwwwwwwww.com", 169.0),
-        ] {
-            assert!(
-                site.chars().map(super::em).sum::<f32>() * 13.0 >= real,
-                "{site}"
-            );
-        }
     }
 }

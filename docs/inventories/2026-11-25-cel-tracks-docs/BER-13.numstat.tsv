@@ -1,0 +1,47 @@
+# BER-13 exact change inventory
+
+Base revision	35033be1d85987b7cb8d90997162095823b162ea
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/src/main.rs
+Pathspec	berilo/src/ui/address.rs
+Pathspec	berilo/src/ui/mod.rs
+Pathspec	berilo/src/ui/panels.rs
+Pathspec	berilo/src/ui/rail.rs
+Pathspec	berilo/src/ui/sheets.rs
+Pathspec	berilo/src/ui/spaces.rs
+Pathspec	berilo/src/ui/tests.rs
+Pathspec	berilo/src/ui/window.rs
+Pathspec	berilo/src/window.rs
+Pathspec	celestina-rs/crates/berilo-core/src/lib.rs
+Pathspec	celestina-rs/crates/berilo-core/src/omnibox.rs
+Pathspec	celestina-rs/crates/berilo-core/src/session.rs
+Pathspec	celestina-rs/crates/berilo-core/src/site_width.rs
+Pathspec	celestina-rs/crates/berilo-core/src/url_display.rs
+Pathspec	docs/evidence/2026-12-26-ber-13.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-13.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+12	2	b94a38270831070fcf6e59980cbf1f103d0f87a329bafb923a615958a75d36ad	berilo/VALIDATION.md
+1	1	fda3644f0fe478358854edfc23956bc030591c297cbade3e02864da2e107fe57	berilo/src/main.rs
+89	225	a5d49e7cc15b30ac0a4ae5181c42847bbe397c160daed45ab1864d12fb9c79c1	berilo/src/ui/address.rs
+4	1	acd5aa1a1f367c0b481bcc579f7a72f2ad67b8ca5defc0eee19fb1927691f6eb	berilo/src/ui/mod.rs
+4	7	87416d203f8c6124fa92b8949dee0e5b01be252c6f3b71c8c73ec7ca66d6be68	berilo/src/ui/panels.rs
+1	3	90cace0bae151b8c3f4c291a6464b62607de499b750da4078e6cbd33a8730162	berilo/src/ui/rail.rs
+11	13	23e79c868e19562bc138f3a580c3e8b7d3af7230d02cf406d857f02c63c5a420	berilo/src/ui/sheets.rs
+10	9	b125dbc28888f0ca3e0cb173c5fc8069dca846414eb924c4356e82483c396d85	berilo/src/ui/spaces.rs
+127	32	b5ef06a76446abe1b05bbeefd44908f53a746359829daf6133f04ab2987d1e25	berilo/src/ui/tests.rs
+2	2	4e243bdf97df41c5a20343ea4b96ad6e9f62a1c3d709d5c16bc4a485ba3644ae	berilo/src/ui/window.rs
+1	1	d8633a29e7456039ced56929b12cd73bcf09bfac940313a040bda6654b57e071	berilo/src/window.rs
+1	0	44958ddc50112af18ad36c9b42052a4668b50d5d51069298042debc1b3c33f5c	celestina-rs/crates/berilo-core/src/lib.rs
+57	0	624d25aed1d900a0b18f4d0c9780e582bf844f2a7f866957de8d4c16ffbb5f16	celestina-rs/crates/berilo-core/src/omnibox.rs
+16	6	2d92a4fac55ca9b7b4e64c5d7c307f82058314259664d42a43d85bed77acaa0d	celestina-rs/crates/berilo-core/src/session.rs
+76	0	180aa3842c9088aacf325f5d7b3cfdf6846fc15b2907fc0b494490254a7aa4a7	celestina-rs/crates/berilo-core/src/site_width.rs
+1	1	388c53304040134e10224d23f2cfe3760b17a6c3efc140f4dff5772c19732ba5	celestina-rs/crates/berilo-core/src/url_display.rs
+44	0	bba0e8fee9c98becd1c09e8b69a2b343de0ac4e42ec87a6f36c6b75c9a3168e3	docs/evidence/2026-12-26-ber-13.md
+47	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-13.numstat.tsv
+1	0	a8f4d227d07ac16430282c028db75f83db2a2d0451cc472e53d8e7a492ba4264	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	13754fd44bde87b2788302e4ee1583b7a25212d7f816ea77977be104e1fe9e1f	docs/superpowers/specs/2026-12-20-berilo-threat-model.md

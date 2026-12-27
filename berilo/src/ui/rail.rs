@@ -21,8 +21,6 @@ use super::{
 use crate::copy;
 use crate::prefs::ShortcutId;
 
-/// The column's padding: 10 px at the sides turns 64 into the 44 px tiles.
-const SIDE: f32 = (RAIL_WIDTH - RAIL_TILE) / 2.0;
 const PAD_Y: f32 = 8.0;
 const PROFILE_TILE: f32 = 40.0;
 /// The floating address card's width and top, and the closing × of a tab tile.
@@ -221,7 +219,7 @@ fn space_tile(ui: &Ui, profile: &Profile) -> View {
 pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let mut col = centred(view::col(super::k_sidebar()))
         .width(RAIL_WIDTH)
-        .padding_xy(SIDE, PAD_Y)
+        .padding_xy(0.0, PAD_Y)
         .gap(TAB_GAP)
         .child(profile_tile(profile))
         .child(slot(

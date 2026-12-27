@@ -173,6 +173,29 @@ fn search(template: &str, query: &str) -> Input {
     }
 }
 
+/// The address a tab opens for text from outside the window (the command
+/// line, another launch): a web URL or `about:blank` as given, a bare host
+/// read as the bar reads it, and `file:` only when `file_ok` (Berilo's own
+/// command line at start). `None`: nothing opens.
+pub fn outside_url(text: &str, file_ok: bool) -> Option<String> {
+    let text = text.trim();
+    if crate::tab::is_restorable_url(text) {
+        return Some(text.to_owned());
+    }
+    let file = match url::Url::parse(text) {
+        Ok(url) => (url.scheme() == "file").then_some(url),
+        Err(_) if text.starts_with('/') => url::Url::from_file_path(text).ok(),
+        Err(_) => None,
+    };
+    if let Some(file) = file {
+        return file_ok.then(|| file.to_string());
+    }
+    match interpret(text) {
+        Input::Load { url, .. } => Some(url.to_string()),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,5 +313,39 @@ mod tests {
             assert_eq!(interpret(text), Input::Refused, "{text}");
         }
         assert_eq!(load("about:blank").0, "about:blank");
+    }
+
+    #[test]
+    fn outside_addresses_filtered_by_source() {
+        for bad in [
+            "data:text/html,x",
+            "javascript:alert(1)",
+            "chrome://settings",
+            "fresas",
+        ] {
+            assert_eq!(outside_url(bad, true), None, "{bad}");
+        }
+        assert_eq!(
+            outside_url("file:///home/a/x.html", false),
+            None,
+            "file: from another launch"
+        );
+        assert_eq!(outside_url("/home/a/x.html", false), None);
+        assert_eq!(
+            outside_url("file:///home/a/x.html", true).as_deref(),
+            Some("file:///home/a/x.html")
+        );
+        assert_eq!(
+            outside_url("/home/a/x.html", true).as_deref(),
+            Some("file:///home/a/x.html")
+        );
+        assert_eq!(
+            outside_url("b.example.org/x", false).as_deref(),
+            Some("https://b.example.org/x")
+        );
+        assert_eq!(
+            outside_url("https://a.example/", false).as_deref(),
+            Some("https://a.example/")
+        );
     }
 }

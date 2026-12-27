@@ -98,13 +98,14 @@ fn pointer(phase: PointerPhase, pos: (f32, f32), button: Option<PointerButton>) 
 #[test]
 fn overflow_chip_counts_hidden_spaces() {
     let p = profile(11);
-    let ui = Ui::new(&p);
+    let mut ui = Ui::new(&p);
+    ui.width = 320.0;
     let (visible, hidden) = ui.bottom_row(&p);
     assert_eq!((visible.len(), hidden), (5, 6));
     let view = window_of(&ui, &p);
     assert!(texts_of(&view).contains(&"+6".to_owned()));
     // The active space beyond the first five stays visible, so one fewer hides.
-    let mut ui = Ui::new(&p);
+    ui.width = 420.0;
     ui.switch_space(SpaceId(9), &p);
     assert_eq!(ui.bottom_row(&p).1, 5);
     assert!(texts_of(&window_of(&ui, &p)).contains(&"+5".to_owned()));
@@ -2240,6 +2241,10 @@ mod sidebar_width {
     }
 
     fn laid_at(theme: &Theme, ui: &Ui, p: &Profile) -> Tree {
+        laid_out(view_at(theme, ui, p), SIZE)
+    }
+
+    fn view_at(theme: &Theme, ui: &Ui, p: &Profile) -> View {
         let tree = Tree::new(true, theme);
         let look = SurfaceLook {
             theme,
@@ -2247,10 +2252,9 @@ mod sidebar_width {
             text_scale: 1.0,
             reduced_motion: true,
         };
-        let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+        ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
             window::frame(ui, p, view::col(Key::named("page")).grow(), cx)
-        });
-        laid_out(view, SIZE)
+        })
     }
 
     #[test]
@@ -2289,7 +2293,7 @@ mod sidebar_width {
             let bar = rect_of(&laid_at(&theme, &ui, &p), address::k_address());
             for (what, (x, y)) in [
                 ("suggestions", address::card_origin(&ui, &theme)),
-                ("sheets", sheets::anchor(&ui, &p, &theme)),
+                ("sheets", sheets::anchor(&ui, &theme)),
             ] {
                 assert!(x >= bar.x - 0.5, "{density:?} {what}: x {x} of {bar:?}");
                 assert!(y >= bar.y + bar.h, "{density:?} {what}: y {y} of {bar:?}");
@@ -2310,37 +2314,123 @@ mod sidebar_width {
     }
 
     #[test]
-    fn a_sheet_never_covers_a_bar_of_two_lines() {
+    fn the_bar_stays_one_line_and_keeps_the_sites_end() {
         for density in celestina_tokens::Density::ALL {
-            for (scale, busy) in [0.9, 1.0, 1.15, 1.3]
-                .map(|s| [(s, false), (s, true)])
-                .concat()
-            {
+            for scale in [0.9, 1.0, 1.3] {
                 let theme = themed(density).scaled(scale);
-                let (p, id) = page_tab("http://a.long-registrable-name.example/");
+                let (p, id) = page_tab("http://secure-bank.accounts-check.example/");
                 let mut ui = at_width(&p, 240);
                 ui.note_active(&p, Some(id));
-                ui.set_cert_exception(busy);
-                ui.safety.share_active = busy;
-                ui.set_recording(busy.then_some((id, true)).into_iter().collect());
-                ui.set_sheet(Some(crate::guard::Sheet {
-                    id: crate::guard::SheetId::Prompt(crate::prompts::PromptId(1)),
-                    site: "example".into(),
-                    kind: crate::guard::SheetKind::Prompt(crate::prompts::PromptKind::Screen),
-                    armed: true,
-                }));
-                let what = format!("{density:?} at {scale}, busy {busy}");
+                ui.safety.share_active = true;
+                let what = format!("{density:?} at {scale}");
                 let tree = laid_at(&theme, &ui, &p);
                 let bar = rect_of(&tree, address::k_address());
-                let sheet = rect_of(&tree, crate::ui::safety::k_sheet());
-                assert!(bar.h > ADDRESS_HEIGHT, "{what}: one line, {bar:?}");
-                let gap = sheet.y - bar.y - bar.h;
-                assert!((0.0..=4.5).contains(&gap), "{what}: {sheet:?} on {bar:?}");
-                for key in [address::k_shield(), Key::named("address-site")] {
-                    let r = rect_of(&tree, key);
-                    assert!(r.y + r.h <= bar.y + bar.h, "{what}: {r:?} leaves {bar:?}");
+                assert_eq!(bar.h, ADDRESS_HEIGHT, "{what}");
+                assert!(tree.node_by_key(vault::k_vault_key()).is_none(), "{what}");
+                let shield = rect_of(&tree, address::k_shield());
+                assert!(inside(shield, bar), "{what}: {shield:?} {bar:?}");
+                let shown = texts_of(&view_at(&theme, &ui, &p));
+                assert!(
+                    shown
+                        .iter()
+                        .any(|t| t.starts_with('\u{2026}') && t.ends_with("ample")),
+                    "{what}: {shown:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_settings_button_stays_in_a_narrow_sidebar() {
+        for roundness in celestina_tokens::Roundness::ALL {
+            let theme = Theme::with_look(
+                &celestina_paint::MaterialStyle::default(),
+                celestina_tokens::Density::default(),
+                roundness,
+            );
+            for width in 240u16..=420 {
+                let p = profile(14);
+                let mut ui = at_width(&p, width);
+                ui.space = p.spaces[8].id;
+                let tree = laid_at(&theme, &ui, &p);
+                let (column, button) = (rect_of(&tree, k_sidebar()), rect_of(&tree, k_settings()));
+                assert!(
+                    inside(button, column) && button.w >= 32.0,
+                    "{roundness:?} {width}: {button:?} {column:?}"
+                );
+                assert!(ui.shown_chips(&p).contains(&ui.space), "{width}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_rails_tiles_are_not_cut_by_its_list() {
+        for density in celestina_tokens::Density::ALL {
+            let (ui, p) = railed();
+            let tree = laid_at(&themed(density), &ui, &p);
+            let list = rect_of(&tree, list::k_tab_list());
+            let tile = rect_of(&tree, k_tab(TabId(11)));
+            assert!(
+                tile.x >= list.x && tile.x + tile.w <= list.x + list.w,
+                "{density:?}: {tile:?} in {list:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_sites_end_survives_the_port_and_every_mark() {
+        let measure = |size: f32| move |text: &str| berilo_core::site_width::of(text, size);
+        for density in celestina_tokens::Density::ALL {
+            for scale in [1.0, 1.3] {
+                for url in ["http://example.com/", "http://example.com:65535/"] {
+                    for width in [240u16, 248] {
+                        let theme = themed(density).scaled(scale);
+                        let (p, id) = page_tab(url);
+                        let mut ui = at_width(&p, width);
+                        ui.note_active(&p, Some(id));
+                        ui.safety.share_active = true;
+                        ui.set_recording([(id, true)].into());
+                        let what = format!("{url} {density:?} {scale} {width}");
+                        let size = theme.type_scale.body;
+                        let width_of = measure(size);
+                        let mut tree = Tree::new(true, &theme);
+                        tree.apply(view_at(&theme, &ui, &p), Instant::now());
+                        tree.layout_measured(SIZE, |text, _, _| (width_of(text), 16.0));
+                        let label = rect_of(&tree, Key::named("address-text"));
+                        let site = rect_of(&tree, Key::named("address-site"));
+                        assert!(
+                            site.x + site.w <= label.x + label.w + 0.5,
+                            "{what}: {site:?} cut by {label:?}"
+                        );
+                        let shown = texts_of(&view_at(&theme, &ui, &p));
+                        assert!(
+                            shown.iter().any(|t| t.ends_with("com") && t.len() > 3),
+                            "{what}: {shown:?}"
+                        );
+                    }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_long_subdomain_never_cuts_the_site() {
+        let theme = Theme::dark();
+        for width in [240u16, 276, 420] {
+            let (p, id) = page_tab("http://wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww.evil.com/");
+            let mut ui = at_width(&p, width);
+            ui.note_active(&p, Some(id));
+            let mut tree = Tree::new(true, &theme);
+            tree.apply(window_of(&ui, &p), Instant::now());
+            // Glyphs wider than the bar's guess for the subdomain.
+            let wide = |c| if c == 'w' { 12.0 } else { 5.0 };
+            tree.layout_measured(SIZE, |text, _, _| (text.chars().map(wide).sum(), 16.0));
+            let label = rect_of(&tree, Key::named("address-text"));
+            let site = rect_of(&tree, Key::named("address-site"));
+            assert!(
+                site.x + site.w <= label.x + label.w,
+                "{width}: {site:?} cut by {label:?}"
+            );
         }
     }
 
@@ -2396,7 +2486,6 @@ mod sidebar_width {
         for key in [Key::named("address-text")] {
             if tree.node_by_key(key).is_some() {
                 let r = rect_of(&tree, key);
-                // On a second line the text has the whole width.
                 let beside = r.y < band.1 && r.y + r.h > band.0;
                 assert!(
                     !beside || r.x + r.w <= first + 0.5,
@@ -2658,7 +2747,7 @@ mod sidebar_width {
     }
 
     #[test]
-    fn the_registrable_domain_is_never_cut_and_subdomains_give_way_from_the_left() {
+    fn the_registrable_domain_keeps_its_end_and_subdomains_give_way_from_the_left() {
         let hosts = [
             "http://docs.a-very-long-subdomain-chain.of-many-labels.github.com/",
             "http://github.com/",
@@ -2683,7 +2772,13 @@ mod sidebar_width {
                 let domain = url.trim_start_matches("http://").trim_end_matches('/');
                 let domain: Vec<&str> = domain.rsplitn(3, '.').collect();
                 let registrable = format!("{}.{}", domain[1], domain[0]);
-                assert!(shown.contains(&registrable), "{what}: {shown:?}");
+                // Whole, or cut on the left when it is wider than the bar.
+                let kept = |t: &String| {
+                    *t == registrable
+                        || t.strip_prefix('\u{2026}')
+                            .is_some_and(|end| !end.is_empty() && registrable.ends_with(end))
+                };
+                assert!(shown.iter().any(kept), "{what}: {shown:?}");
             }
         }
     }

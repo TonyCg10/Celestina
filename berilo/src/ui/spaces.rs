@@ -136,7 +136,10 @@ pub fn bottom_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             chips = chips.child(list::floating(Held::Chip(id), (at, 0.0), size, body));
         }
     }
-    row = row.child(chips);
+    // In the odd density or text size the constant misses, the chips are cut,
+    // never the buttons.
+    chips.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    row = row.child(chips.clip());
     row = if hidden > 0 {
         row.child(overflow_chip(hidden, cx))
     } else {
@@ -150,15 +153,13 @@ pub fn bottom_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         add.style.justify_content = taffy::JustifyContent::CENTER;
         row.child(add)
     };
+    let label = Label::new(copy::SETTINGS);
+    let mut settings = icon_button(k_settings(), "settings", label, true, cx);
+    let mut downloads = super::panels::downloads_button(ui, false, cx);
+    (settings.style.flex_shrink, downloads.style.flex_shrink) = (0.0, 0.0);
     row.child(view::row(Key::named("bottom-fill")).grow())
-        .child(super::panels::downloads_button(ui, false, cx))
-        .child(icon_button(
-            k_settings(),
-            "settings",
-            Label::new(copy::SETTINGS),
-            true,
-            cx,
-        ))
+        .child(downloads)
+        .child(settings)
 }
 
 /// The "+N" chip: how many spaces are not in the row.

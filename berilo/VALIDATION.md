@@ -624,15 +624,25 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
 
-### VAL-BER-12-1 — Sheets under a bar of two lines
+### VAL-BER-12-1 — Sheets under the address bar
 
 - **Status:** pending
 - **Related implementation:** BER-12
 - **Requires:** Berilo restarted after the landing
-- **Procedure:** narrow the sidebar, open a page with a long domain so that the bar takes two lines, and open the vault panel from its key; repeat with a site that asks for a permission.
+- **Procedure:** open the vault panel from its key, then visit a site that asks for a permission. BER-13 keeps the bar to one line, so the two-line case no longer exists.
 - **Pass condition:** the panel and the sheet start under the bar and the whole domain stays in sight.
 - **Result:** not run
 - **Evidence:** [BER-12](../docs/evidence/2026-12-26-ber-12.md)
+
+### VAL-BER-13-1 — A narrow sidebar, the icon column and a one-line address
+
+- **Status:** pending
+- **Related implementation:** BER-13
+- **Requires:** Berilo restarted after the landing; more than five spaces
+- **Procedure:** drag the sidebar to its narrowest and open a long domain; then switch to the icon column and move through its tabs with the keyboard.
+- **Pass condition:** downloads and settings stay whole in the bottom row, the rest of the spaces sit behind «+N», and the focus ring of a tab tile shows its four sides. The address stays on one line: a domain that does not fit hides the vault key first, and only then loses its start, behind «…».
+- **Result:** not run
+- **Evidence:** [BER-13](../docs/evidence/2026-12-26-ber-13.md)
 
 ## Closed results
 

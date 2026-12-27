@@ -223,7 +223,7 @@ Display always derives from the top frame's committed URL; the one exception is 
 the bar itself, shown with the loading state and no security mark until it commits.
 
 1. Not focused: host only, the site in bold, subdomains normal; no scheme, path, query, port (unless not
-   default) or user information. When it does not fit, elide on the left; the site is never elided.
+   default) or user information. When it does not fit, elide on the left: the bar stays one line, the subdomains go first and the vault key next, then a port that would leave the site under some six letters, and only then the start of the site, never its end (author, 2026-12-26).
 2. Focused: full URL without user information.
 3. Unicode display of a label only when every character is `a`–`z`, a digit, `-`, one of the letters in
    `"áàâäãéèêëíìîïóòôöõúùûüñç"`, or `"·"` between two `l`. Any other label is shown as punycode with the

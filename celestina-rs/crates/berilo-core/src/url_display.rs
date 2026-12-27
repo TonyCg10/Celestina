@@ -45,7 +45,7 @@ impl Display {
     }
 
     /// The text in `max` characters: subdomains elided on the left with `…`,
-    /// the site never (rule 1). Returns (prefix, site, port suffix).
+    /// the site never here (the bar may cut its start). Returns (prefix, site, port suffix).
     pub fn fitted(&self, max: usize) -> (String, &str, String) {
         let port = self.port.map(|p| format!(":{p}")).unwrap_or_default();
         let room = max.saturating_sub(self.site.chars().count() + port.chars().count());
