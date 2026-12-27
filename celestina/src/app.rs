@@ -74,6 +74,7 @@ use crate::{
         duty::{Change as NmSecretChange, LauncherSlot as NmSecretLauncherSlot, NmSecretDuty},
         NmSecretHost, NmSecretNotice, NmSecretState,
     },
+    notifications::pictures::NoticePictures,
     notifications::NotificationsState,
     osd::{
         control::{self, Controls, Opened, Opening},
@@ -871,6 +872,8 @@ pub struct App {
     index: Vec<DesktopEntry>,
     /// Their names as a binding's row calls them, made once per index.
     app_names: AppNames,
+    /// The notifications' pictures, as textures.
+    notice_pictures: NoticePictures,
     /// The applications launched last, which the ranking lifts.
     usage: Usage,
     /// The loop's own sender, set once the loop runs: the launcher's close
@@ -1070,6 +1073,7 @@ impl App {
             launcher_textures: launcher::TextureBin::default(),
             index: Vec::new(),
             app_names: AppNames::default(),
+            notice_pictures: NoticePictures::default(),
             usage: Usage::default(),
             sender: Rc::new(OnceCell::new()),
             notifications: NotificationsState::new(notifications),
@@ -4865,13 +4869,27 @@ impl App {
         }
     }
 
+    /// Gives the held notices their pictures again; whether any changed.
+    fn redress_notices(&mut self) -> bool {
+        let Some(Ok(mut painter)) = self.painter.as_ref().map(|p| p.try_borrow_mut()) else {
+            return false;
+        };
+        let Some(snapshot) = self.notice_pictures.redress(&self.index, &mut *painter) else {
+            return false;
+        };
+        drop(painter);
+        self.notifications
+            .apply(NotificationsEvent::Snapshot(snapshot))
+            .is_changed()
+    }
+
     /// Posts and withdraws the unresponsive-window notices; a post the shell
     /// cannot serve (another program holds the notification name) is logged.
     fn apply_unresponsive(&mut self, out: Vec<crate::unresponsive::Outgoing>) {
         for outgoing in out {
             match outgoing {
                 crate::unresponsive::Outgoing::Raise(incoming) => {
-                    if !self.raise_notice(incoming) {
+                    if !self.raise_notice(*incoming) {
                         tracing::warn!("an unresponsive window could not be announced");
                     }
                 }
@@ -5689,6 +5707,17 @@ impl Shell for App {
                     self.painter = Some(Rc::new(RefCell::new(painter)));
                     // Media published before the painter existed.
                     self.media_sync();
+                    // So are notices: the surfaces that show them take the
+                    // pictures with their next frame.
+                    if self.redress_notices() {
+                        let toasts = self.notifications.snapshot().toasts.clone();
+                        if let Some(banners) = self.banners.as_mut() {
+                            banners
+                                .notice
+                                .set_toasts(&toasts, std::time::Instant::now());
+                        }
+                        cx.ctl.request_redraw();
+                    }
                 }
                 Err(err) => {
                     // Blank Islands holding their exclusive zones help
@@ -6226,6 +6255,10 @@ impl Shell for App {
                 tracing::info!(entries = entries.len(), "desktop index received");
                 self.index = entries;
                 self.app_names = AppNames::from_entries(&self.index);
+                self.notice_pictures.forget_names();
+                if self.redress_notices() {
+                    self.notifications_changed(ctl);
+                }
                 // A binding mode may be showing its card already.
                 let outcome = self.keymaps.set_app_names(&self.app_names);
                 self.apply_keymap(outcome, ctl);
@@ -6295,7 +6328,15 @@ impl Shell for App {
                     tracing::warn!(%err, "notifications: Barita did not start");
                 }
             }
-            Message::Notifications(event) => {
+            Message::Notifications(mut event) => {
+                if let NotificationsEvent::Snapshot(snapshot) = &mut event {
+                    self.notice_pictures.keep(snapshot);
+                    let painter = self.painter.as_ref().map(|p| p.try_borrow_mut());
+                    if let Some(Ok(mut painter)) = painter {
+                        self.notice_pictures
+                            .dress(snapshot, &self.index, &mut *painter);
+                    }
+                }
                 let applied = self.notifications.apply(event);
                 // `set_owners` keeps the tray's holder.
                 let owners = with_notifications_owner(&self.owners, self.notifications.owner());
@@ -7240,6 +7281,9 @@ mod tests {
             summary: format!("n{id}"),
             body: String::new(),
             image: None,
+            app_icon: None,
+            last_picture: None,
+            desktop_entry: None,
             actions: Vec::new(),
             urgency: celestina_shell::notifications::Urgency::Normal,
             posted_ms: 0,

@@ -1,12 +1,11 @@
 //! The devices' sheet (CEL-I-044): the body of the Storage piece's capsule.
-//! A subtitle, one tall row per mounted device (its glyph, its name and kind
-//! and size, the used-space track, the free space, an eject button), a note
-//! under a row whose eject failed, a divider and the row that opens every
-//! drive in Siderita. The sheet shows what [`StorageState`] and the
+//! A subtitle with the round button that opens every drive in Siderita, one
+//! tall row per mounted device (its glyph, its name and kind and size, the
+//! used-space track, the free space, an eject button) and a note under a row
+//! whose eject failed. The sheet shows what [`StorageState`] and the
 //! [`UsageMap`] say; it never reads a disk, and nothing here runs a command:
 //! a choice comes out as a [`StorageAction`] and the loop acts on it.
 
-use crate::sheet::divider;
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -26,6 +25,7 @@ use taffy::{Dimension, JustifyContent, LengthPercentage};
 use crate::{
     copy,
     island::{
+        header::{self, Round},
         text_scale_of,
         view::{centred, text_style},
     },
@@ -202,13 +202,7 @@ pub fn note_key(n: usize) -> Key {
     Key::indexed("storage-note", n as u64)
 }
 
-/// The divider before the last row.
-#[must_use]
-pub fn divider_key() -> Key {
-    Key::named("storage-divider")
-}
-
-/// The last row, which opens every drive.
+/// The header button that opens every drive.
 #[must_use]
 pub fn open_all_key() -> Key {
     Key::named("storage-open-all")
@@ -216,8 +210,7 @@ pub fn open_all_key() -> Key {
 
 /// The sheet's size for `devices` rows and `notes` failure notes: the body's
 /// padding (`xs` on top, `lg` at the sides and below), the subtitle, the gap
-/// under it (`sm`), the tall rows, the notes, the divider with its margins
-/// (`xs` above and below) and the row that opens every drive.
+/// under it (`sm`), the tall rows and the notes.
 #[must_use]
 pub fn list_size(theme: &Theme, devices: usize, notes: usize) -> (f32, f32) {
     (
@@ -227,8 +220,6 @@ pub fn list_size(theme: &Theme, devices: usize, notes: usize) -> (f32, f32) {
             + theme.spacing.sm
             + devices as f32 * theme.metrics.large_row
             + notes as f32 * theme.row_height
-            + divider::height(theme)
-            + theme.row_height
             + theme.spacing.lg,
     )
 }
@@ -288,9 +279,7 @@ fn view(theme: &Theme, rows: &[Row], cuts: &Cuts, angle: f32, cx: &ViewCx<'_>) -
             list = list.child(note_row(theme, n, cuts.note(&text)));
         }
     }
-    list = list
-        .child(divider::divider(theme, divider_key()))
-        .child(open_row(theme));
+    let open = Round::action(open_all_key(), copy::STORAGE_OPEN_EVERY, "folder-open");
     view::col(sheet_key())
         .size(w, h)
         .padding_sides(theme.spacing.xs, theme.spacing.lg, theme.spacing.lg)
@@ -299,7 +288,7 @@ fn view(theme: &Theme, rows: &[Row], cuts: &Cuts, angle: f32, cx: &ViewCx<'_>) -
             theme,
             &crate::pieces::storage::face(),
             copy::PIECE_STORAGE,
-            None,
+            header::bar(theme, cx, vec![open]),
         ))
         .child(list)
 }
@@ -420,41 +409,6 @@ fn note_row(theme: &Theme, n: usize, text: &str) -> View {
         )
         .grow(),
     )
-}
-
-fn open_row(theme: &Theme) -> View {
-    let texts = view::col(Key::named("storage-open-texts"))
-        .grow()
-        .child(view::text(
-            Key::named("storage-open-title"),
-            copy::STORAGE_OPEN,
-            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
-        ))
-        .child(view::text(
-            Key::named("storage-open-detail"),
-            copy::STORAGE_OPEN_ALL,
-            text_style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                false,
-                Role::TextLo,
-            ),
-        ));
-    centred(view::row(open_all_key()))
-        .height(theme.row_height)
-        .padding_xy(theme.spacing.md, 0.0)
-        .gap(theme.spacing.md)
-        .radius(theme.radius_md)
-        .interactive()
-        .plate(Plate::Row)
-        .focusable()
-        .child(glyph_box(
-            Key::named("storage-open-glyph"),
-            Key::named("storage-open-icon"),
-            "folder-open",
-            Role::TextHi,
-        ))
-        .child(texts)
 }
 
 /// The tone a track takes past [`FULL_SHARE`].
@@ -873,11 +827,11 @@ mod tests {
     }
 
     #[test]
-    fn one_device_has_one_tall_row_a_divider_and_the_open_row() {
+    fn one_device_has_one_tall_row_and_the_opener_is_a_round_header_button() {
         let theme = Theme::dark();
         let one = list_size(&theme, 1, 0);
-        // xs 4 + subtitle 40 + sm 8 + row 52 + divider 1 + 2 xs + row 40 + lg 16.
-        assert_eq!(one, (360.0, 169.0));
+        // xs 4 + subtitle 40 + sm 8 + row 52 + lg 16.
+        assert_eq!(one, (360.0, 120.0));
         assert_eq!(list_size(&theme, 2, 0).1, one.1 + 52.0);
         assert_eq!(list_size(&theme, 1, 1).1, one.1 + 40.0);
         let core = core_of(&["KINGSTON"]);
@@ -885,22 +839,20 @@ mod tests {
         let card = rect_of(&core, sheet_key());
         assert_eq!((card.w, card.h), one);
         assert_eq!(rect_of(&core, row_key(0)).h, 52.0);
-        assert_eq!(rect_of(&core, divider_key()).h, 9.0);
-        assert_eq!(rect_of(&core, open_all_key()).h, 40.0);
-        let (row, divider, open) = (
-            rect_of(&core, row_key(0)),
-            rect_of(&core, divider_key()),
-            rect_of(&core, open_all_key()),
-        );
-        assert_eq!(divider.y, row.y + row.h);
-        assert_eq!(open.y, divider.y + divider.h);
         let subtitle = rect_of(&core, crate::sheet::subtitle::row_key());
+        let open = rect_of(&core, open_all_key());
+        assert_eq!((open.w, open.h), (header::ROUND, header::ROUND));
+        assert!(open.y >= subtitle.y && open.y + open.h <= subtitle.y + subtitle.h);
+        let view = built(&core);
+        let button = find(&view, open_all_key()).expect("the opener");
+        assert_eq!(button.label, Some(copy::STORAGE_OPEN_EVERY.into()));
+        let row = rect_of(&core, row_key(0));
         assert_eq!(
             row.y,
             subtitle.y + subtitle.h + 8.0,
             "sm under the subtitle"
         );
-        assert_eq!(open.y + open.h + 16.0, one.1, "lg below the last row");
+        assert_eq!(row.y + row.h + 16.0, one.1, "lg below the last row");
         let two = core_of(&["KINGSTON", "WD Elements"]);
         assert_eq!(two.size(), list_size(&theme, 2, 0));
         assert_eq!(
@@ -996,15 +948,6 @@ mod tests {
         );
         assert!(title.y + title.h <= track.y && track.y + track.h <= caption.y);
         assert_eq!(track.h, 4.0);
-        // The open row: the title and its detail.
-        assert_eq!(
-            text_of(Key::named("storage-open-title")).0,
-            copy::STORAGE_OPEN
-        );
-        assert_eq!(
-            text_of(Key::named("storage-open-detail")).0,
-            copy::STORAGE_OPEN_ALL
-        );
     }
 
     #[test]

@@ -20,6 +20,7 @@
 //! - [`connectivity`] — what the network, Bluetooth, battery and power-profile
 //!   pieces know, the closed list of actions their pages may ask for, and how
 //!   each is checked and confirmed.
+//! - [`notification_picture`] — the bounded pixels of a notification's picture.
 //! - [`notifications`] — identity, replacement, expiry, actions, capabilities
 //!   and how much history is kept and shown.
 //! - [`launcher`] — which application a person means by part of a name.
@@ -95,6 +96,7 @@ pub mod lock;
 pub mod media;
 pub mod nightlight;
 pub mod nm_secrets;
+pub mod notification_picture;
 pub mod notifications;
 pub mod osd;
 pub mod phone;

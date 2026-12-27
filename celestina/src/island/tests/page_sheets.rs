@@ -118,7 +118,6 @@ fn a_bar_piece_with_a_page_opens_its_page_as_a_sheet() {
             Key::named("title"),
             Key::named("page-clock"),
             Key::named("tabs"),
-            view::close_key(),
             tabs::tab_key(PageId::ACTIVITY),
         ] {
             assert!(
@@ -341,9 +340,8 @@ fn island_open_still_opens_the_island_page_with_its_tabs() {
     assert_eq!(island.sheets.page(), None);
     island.apply_views(t0);
     lay_fake(&mut island, t0);
-    for key in [tabs::tab_key(PageId::ACTIVITY), view::close_key()] {
-        assert!(island.page.node_by_key(key).is_some(), "{key:?}");
-    }
+    let tab = tabs::tab_key(PageId::ACTIVITY);
+    assert!(island.page.node_by_key(tab).is_some());
     // With a sheet open, the verb closes it and the page opens with it.
     island.close_everything(t0);
     island.state.close(t0, true);

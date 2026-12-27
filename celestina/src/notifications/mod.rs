@@ -7,6 +7,7 @@ pub mod banners;
 pub mod handover;
 pub mod history;
 pub mod island_notice;
+pub mod pictures;
 
 use std::{cell::OnceCell, rc::Rc};
 
@@ -245,6 +246,9 @@ mod tests {
             summary: "hello".to_owned(),
             body: String::new(),
             image: None,
+            app_icon: None,
+            last_picture: None,
+            desktop_entry: None,
             actions: Vec::new(),
             urgency: Urgency::Normal,
             posted_ms: 0,
@@ -288,6 +292,9 @@ mod tests {
             summary: "hello".to_owned(),
             body: String::new(),
             image: None,
+            app_icon: None,
+            last_picture: None,
+            desktop_entry: None,
             actions: Vec::new(),
             urgency: Urgency::Normal,
             posted_ms: 0,

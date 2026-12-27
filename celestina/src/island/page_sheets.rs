@@ -550,14 +550,10 @@ impl Island {
         }
     }
 
-    /// The Island's own nodes: the capsule, the close button, the overflow
-    /// button and the tabs. `None` for any other node.
+    /// The Island's own nodes: the capsule and the tabs. `None` for any other node.
     fn activate_chrome(&mut self, key: Key, now: Instant) -> Option<Option<IslandAction>> {
         if key == view::capsule_key() {
             self.open(PageId::CLOCK, now);
-            Some(None)
-        } else if key == view::close_key() {
-            self.close(now);
             Some(None)
         } else {
             let page = tabs::page_of(key)?;

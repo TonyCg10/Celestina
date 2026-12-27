@@ -28,7 +28,11 @@
 //! survive. Time arrives as a millisecond stamp, so every expiry rule is
 //! testable without a clock.
 
-use crate::bounded::{bounded, MAX_TEXT_UNITS};
+use crate::{
+    bounded::{bounded, MAX_TEXT_UNITS},
+    media::cover_url_path,
+    notification_picture::Pixels,
+};
 
 /// How many notifications may be live at once. The stack shows edges at rest
 /// and, hovered, as many as fit the output and a count of the rest, so this
@@ -100,16 +104,22 @@ impl Urgency {
 
 /// Where a notification's picture would come from, once somebody has checked it.
 ///
-/// The specification allows raw pixels in a hint. This core never carries them:
-/// it says which *kind* of reference arrived and keeps a bounded name or path,
-/// leaving the decoding — and the refusal — to the layer that has bytes in its
-/// hands. `None` is the honest answer for anything unrecognized.
+/// The producer's references are a bounded name or path, or pixels the layer
+/// with the bytes in its hands already checked and scaled. `None` is the
+/// honest answer for anything unrecognized. The last two variants are never
+/// read from a producer: the drawing layer answers with them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Image {
     /// A themed icon name, as `app_icon` or the `image-path` hint gives it.
     Name(String),
     /// An absolute path or `file:` URI the producer pointed at.
     Path(String),
+    /// The producer's picture, decoded.
+    Pixels(Pixels),
+    /// The drawing layer's uploaded texture of a picture, by its number.
+    Texture(u32),
+    /// The icon file an installed application's desktop entry names.
+    File(std::path::PathBuf),
 }
 
 impl Image {
@@ -120,12 +130,19 @@ impl Image {
     #[must_use]
     pub fn read(reference: &str) -> Option<Self> {
         let reference = reference.trim();
+        if reference.starts_with("file://") {
+            // Percent-encoding spends up to three characters on a byte.
+            if reference.len() > MAX_ICON_CHARS * 4 {
+                return None;
+            }
+            let path = cover_url_path(reference)?
+                .into_os_string()
+                .into_string()
+                .ok()?;
+            return (path.chars().count() <= MAX_ICON_CHARS).then_some(Self::Path(path));
+        }
         if reference.is_empty() || reference.chars().count() > MAX_ICON_CHARS {
             return None;
-        }
-        if let Some(path) = reference.strip_prefix("file://") {
-            return (!path.is_empty() && path.starts_with('/'))
-                .then(|| Self::Path(path.to_owned()));
         }
         if reference.starts_with('/') {
             return Some(Self::Path(reference.to_owned()));
@@ -212,6 +229,14 @@ pub struct Incoming {
     pub urgency: Urgency,
     /// The `image-path` hint, when there was one.
     pub image: Option<String>,
+    /// The `image-data` pixels, or the decoded `image-path` file.
+    pub picture: Option<Pixels>,
+    /// The decoded `app_icon` file.
+    pub icon_picture: Option<Pixels>,
+    /// The old `icon_data` pixels, the last picture tried.
+    pub last_picture: Option<Pixels>,
+    /// The `desktop-entry` hint.
+    pub desktop_entry: Option<String>,
     /// -1 for the server's default, 0 to stay until dismissed, else
     /// milliseconds.
     pub expire_timeout: i32,
@@ -233,7 +258,15 @@ pub struct Notification {
     pub app_name: String,
     pub summary: String,
     pub body: String,
+    /// The message's picture: the pixels, else the `image-path` hint, else
+    /// `app_icon`.
     pub image: Option<Image>,
+    /// The application's own icon, for when [`Self::image`] cannot be drawn.
+    pub app_icon: Option<Image>,
+    /// The `icon_data` pixels, drawn when neither of the above can be.
+    pub last_picture: Option<Image>,
+    /// The application's desktop entry id, as the producer gave it.
+    pub desktop_entry: Option<String>,
     pub actions: Vec<Action>,
     pub urgency: Urgency,
     pub posted_ms: u64,
@@ -447,16 +480,30 @@ impl Notifications {
             None => self.next_id(),
         };
 
+        let app_icon = incoming
+            .icon_picture
+            .clone()
+            .map(Image::Pixels)
+            .or_else(|| Image::read(&incoming.app_icon));
         let entry = Notification {
             id,
             app_name: bounded(incoming.app_name.trim(), MAX_APP_NAME_CHARS),
             summary: bounded(incoming.summary.trim(), MAX_SUMMARY_CHARS),
             body: bounded(incoming.body.trim(), MAX_BODY_CHARS),
             image: incoming
-                .image
+                .picture
+                .clone()
+                .map(Image::Pixels)
+                .or_else(|| incoming.image.as_deref().and_then(Image::read))
+                .or_else(|| app_icon.clone()),
+            app_icon,
+            last_picture: incoming.last_picture.clone().map(Image::Pixels),
+            desktop_entry: incoming
+                .desktop_entry
                 .as_deref()
-                .and_then(Image::read)
-                .or_else(|| Image::read(&incoming.app_icon)),
+                .map(str::trim)
+                .filter(|id| !id.is_empty() && id.chars().count() <= MAX_ICON_CHARS)
+                .map(str::to_owned),
             actions: read_actions(
                 &incoming.actions,
                 incoming.danger.as_deref().filter(|_| shell),
@@ -1195,6 +1242,22 @@ mod tests {
         assert_eq!(Image::read("../../etc/shadow"), None);
         assert_eq!(Image::read("icons/phone.png"), None);
         assert_eq!(Image::read("file://relative"), None);
+        assert_eq!(
+            Image::read("file:///home/u/Im%C3%A1genes/a%20b.png"),
+            Some(Image::Path("/home/u/Im\u{e1}genes/a b.png".to_owned()))
+        );
+        assert_eq!(
+            Image::read("/tmp/100%25.png"),
+            Some(Image::Path("/tmp/100%25.png".to_owned())),
+            "a plain path is literal"
+        );
+        for refused in [
+            "file:///tmp/a%00.png",
+            "file:///tmp/%2e%2e/a.png",
+            "file:///a%zz",
+        ] {
+            assert_eq!(Image::read(refused), None, "{refused}");
+        }
         assert_eq!(Image::read(""), None);
         assert_eq!(Image::read(&"n".repeat(MAX_ICON_CHARS + 1)), None);
     }

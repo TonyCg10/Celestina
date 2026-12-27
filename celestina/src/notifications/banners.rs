@@ -13,7 +13,9 @@ use celestina_app::{
     controls::{button, ButtonKind},
     ControlSurface, SurfaceLook, ViewCx,
 };
-use celestina_paint::{Caster, IconKey, Painter, Rect, Role, Shadow, Theme, Weight, LINE_HEIGHT};
+use celestina_paint::{
+    Caster, IconKey, Painter, PixmapId, Rect, Role, Shadow, Theme, Weight, LINE_HEIGHT,
+};
 use celestina_shell::notifications::{ActionStyle, IconRole, Image, Notification, Origin};
 use celestina_tokens::generated::control;
 use celestina_ui::{view, Interaction, Key, Plate, Tree, UiEvent, View, ViewKind, BTN_LEFT};
@@ -316,13 +318,18 @@ pub fn input_regions(look: &NoticeLook) -> Vec<Rect> {
     }
 }
 
-/// The icon a banner draws: the themed icon the producer named, else the
-/// semantic bell tinted like secondary text. A path selects the bell too:
+/// The icon a banner draws: the uploaded picture, the desktop entry's file or
+/// the themed name (all chosen by [`super::pictures`]), else the semantic bell
+/// tinted like secondary text. A path still unresolved selects the bell:
 /// nothing here reads a file a producer pointed at.
 pub(crate) fn icon_of(image: Option<&Image>) -> (IconKey, Option<Role>) {
     match image {
         Some(Image::Name(name)) => (IconKey::Theme(name.clone()), None),
-        Some(Image::Path(_)) | None => (IconKey::Semantic(FALLBACK_ICON), Some(Role::TextLo)),
+        Some(Image::Texture(id)) => (IconKey::Pixmap(PixmapId(*id)), None),
+        Some(Image::File(path)) => (IconKey::File(path.clone()), None),
+        Some(Image::Path(_) | Image::Pixels(_)) | None => {
+            (IconKey::Semantic(FALLBACK_ICON), Some(Role::TextLo))
+        }
     }
 }
 
@@ -2414,6 +2421,9 @@ mod tests {
     fn a_shell_notice_icon_is_drawn_in_its_role() {
         let shell = |role| Notification {
             image: Some(Image::Name("hourglass".to_owned())),
+            app_icon: None,
+            last_picture: None,
+            desktop_entry: None,
             origin: Origin::Shell(ShellOrigin {
                 source: NoticeSource::Unresponsive,
                 slot: 1,

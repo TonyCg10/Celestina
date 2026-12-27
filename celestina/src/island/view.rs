@@ -47,12 +47,6 @@ pub fn capsule_key() -> Key {
     Key::named("capsule")
 }
 
-/// The page's close button.
-#[must_use]
-pub fn close_key() -> Key {
-    Key::named("close")
-}
-
 /// The page's title: its view's, from the piece table.
 #[must_use]
 pub fn page_title(page: PageId) -> &'static str {
@@ -189,18 +183,6 @@ pub fn capsule_with(
         .size(surface_w, CAPSULE_H);
     root.style.justify_content = JustifyContent::CENTER;
     root.child(body)
-}
-
-/// A legacy ordinary button: the control fill behind the high ink.
-fn plain_button(theme: &Theme, key: Key, label_key: &str, label: &str) -> View {
-    button_filled(
-        theme,
-        key,
-        label_key,
-        label,
-        Role::ControlFill,
-        Role::TextHi,
-    )
 }
 
 /// A legacy text button of [`BUTTON_H`], `fill` behind `ink`: for the sites
@@ -360,8 +342,7 @@ pub fn page_with_card(
         .children(back)
         .child(title)
         .child(seconds)
-        .children(buttons)
-        .child(plain_button(theme, close_key(), "close-label", copy::CLOSE));
+        .children(buttons);
     let body_w = (size.0 - 2.0 * theme.spacing.lg).max(0.0);
     let body_h = (size.1
         - 2.0 * theme.spacing.lg
@@ -413,7 +394,7 @@ pub fn page_sheet_size(theme: &Theme, content: (f32, f32)) -> (f32, f32) {
 /// The body of a page sheet (CEL-D-003, CEL-D-008): the subtitle of the
 /// piece that opened it (`face`, or the page's `title` when the piece has no
 /// text), then the page's `content` in a clipped box as tall as `content`
-/// (its natural size). No clock, no close button and no tabs: the
+/// (its natural size). No clock and no tabs: the
 /// sheet is closed by the way it was opened, and the Island's tabs stay on
 /// the Island.
 #[must_use]
@@ -727,8 +708,9 @@ mod tests {
         let tree = page_at(0.0);
         let root = rect_of(&tree, Key::named("page-root"));
         assert_eq!((root.x, root.y, root.w, root.h), (170.0, 8.0, 420.0, 300.0));
-        let close = rect_of(&tree, close_key());
-        assert_eq!(close.x + close.w, root.x + root.w - theme.spacing.lg);
+        let clock = rect_of(&tree, Key::named("page-clock"));
+        assert_eq!(clock.x + clock.w, root.x + root.w - theme.spacing.lg);
+        assert!(tree.node_by_key(Key::named("close")).is_none());
         let body = rect_of(&tree, Key::named("body"));
         let probe = rect_of(&tree, Key::named("probe"));
         assert_eq!((probe.x, probe.y), (body.x, body.y), "content at rest");
@@ -741,10 +723,9 @@ mod tests {
     fn the_title_row_shows_the_seconds_clock_between_the_title_and_the_buttons() {
         let tree = page_at(0.0);
         let clock = rect_of(&tree, Key::named("page-clock"));
-        let close = rect_of(&tree, close_key());
         let title = rect_of(&tree, Key::named("title"));
         assert!(clock.w >= 7.0 * 8.0, "HH:MM:SS fits");
-        assert!(title.x + title.w <= clock.x && clock.x + clock.w <= close.x);
+        assert!(title.x + title.w <= clock.x);
         let row = rect_of(&tree, Key::named("title-row"));
         assert!(clock.y >= row.y && clock.y + clock.h <= row.y + row.h);
     }
@@ -758,7 +739,7 @@ mod tests {
         let x = |tree: &Tree, key| rect_of(tree, key).x;
         assert_eq!(x(&left, Key::named("probe")), body.x - body.w);
         assert_eq!(x(&right, Key::named("probe")), body.x + body.w / 2.0);
-        for key in [close_key(), tabs::tab_key(PageId::TRAY), Key::named("body")] {
+        for key in [tabs::tab_key(PageId::TRAY), Key::named("body")] {
             assert_eq!(x(&rest, key), x(&left, key));
         }
     }
@@ -790,10 +771,9 @@ mod tests {
         assert_eq!(body.y + body.h + theme.spacing.lg, h);
         let probe = rect_of(&tree, Key::named("probe"));
         assert_eq!((probe.x, probe.y), (body.x, body.y));
-        // No clock, no close button, no tabs.
+        // No clock and no tabs.
         for key in [
             Key::named("page-clock"),
-            close_key(),
             Key::named("tabs"),
             tabs::tab_key(PageId::ACTIVITY),
             Key::named("sheet-title"),

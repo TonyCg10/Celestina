@@ -139,6 +139,8 @@ pub const TILE_MAX_DECODE_BYTES: u64 = 384 * 1024 * 1024;
 pub const PNG_METADATA_BYTES: u64 = 16 * 1024 * 1024;
 /// Per-row decoder scratch counted in every prediction.
 pub const DECODER_SLACK: u64 = 16 * 1024 * 1024;
+/// The largest file [`decode_icon_file`] reads.
+pub const ICON_MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// The largest wallpaper file accepted, in bytes.
 pub const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
 /// The largest source area [`decode_png_thumbnail`] accepts: 16 MP (a 4K
@@ -590,6 +592,57 @@ fn guarded(
     })
 }
 
+/// Decodes the small picture another program names: the header is checked
+/// against the thumbnail budget ([`THUMBNAIL_MAX_SOURCE_PIXELS`], far under a
+/// wallpaper's) before a pixel is decoded, the file is at most
+/// [`ICON_MAX_FILE_BYTES`], and no external child runs. A picture with an alpha
+/// channel and no EXIF turn keeps its transparency at its own size; any other
+/// is turned upright, scaled to fit `max_side` and opaque.
+///
+/// # Errors
+///
+/// [`DecodeError`]; an animated PNG or WebP is refused.
+pub fn decode_icon_file(path: &Path, max_side: u32) -> Result<Icon, DecodeError> {
+    check_tile((max_side, max_side))?;
+    panic::catch_unwind(AssertUnwindSafe(|| icon_file_unguarded(path, max_side))).unwrap_or_else(
+        |payload| {
+            Err(DecodeError::Panicked {
+                path: path.to_owned(),
+                message: panic_message(payload.as_ref()),
+            })
+        },
+    )
+}
+
+fn icon_file_unguarded(path: &Path, max_side: u32) -> Result<Icon, DecodeError> {
+    let (_, fingerprint) = open_regular(path)?;
+    if fingerprint.bytes > ICON_MAX_FILE_BYTES {
+        return Err(DecodeError::TooLarge {
+            path: path.to_owned(),
+            bytes: fingerprint.bytes,
+        });
+    }
+    let source = read_file(path, Budget::THUMBNAIL, Formats::Stills)?;
+    if matches!(source.channels, 2 | 4) && source.orientation == Orientation::NoTransforms {
+        return Ok(straight_rgba(&source));
+    }
+    let (image_w, image_h) = source.oriented_size();
+    let (width, height) = fit_within(image_w, image_h, max_side);
+    let rgba =
+        render(&source, Placement::whole((width, height)), (width, height)).ok_or_else(|| {
+            DecodeError::OverBudget {
+                path: path.to_owned(),
+                needed: u64::from(width) * u64::from(height) * 4,
+                budget: THUMBNAIL_MAX_DECODE_BYTES,
+            }
+        })?;
+    Ok(Icon {
+        rgba,
+        width,
+        height,
+    })
+}
+
 /// What an in-memory image is called in an error: it has no path.
 const IN_MEMORY: &str = "<in-memory image>";
 
@@ -672,38 +725,15 @@ fn icon_unguarded(path: &Path, bytes: &[u8], max_side: u32) -> Result<Icon, Deco
             height: source.height,
         });
     }
-    let (w, h) = (source.width as usize, source.height as usize);
-    let step = source.channels * if source.wide { 2 } else { 1 };
-    let mut rgba = Vec::with_capacity(w * h * 4);
-    for pixel in source.pixels.chunks_exact(step).take(w * h) {
-        // Wide samples are native-endian: the high byte is the 8-bit value.
-        let sample = |k: usize| {
-            if source.wide {
-                u16::from_ne_bytes([pixel[2 * k], pixel[2 * k + 1]]).to_be_bytes()[0]
-            } else {
-                pixel[k]
-            }
-        };
-        let (rgb, alpha) = match source.channels {
-            1 => ([sample(0); 3], u8::MAX),
-            2 => ([sample(0); 3], sample(1)),
-            3 => ([sample(0), sample(1), sample(2)], u8::MAX),
-            _ => ([sample(0), sample(1), sample(2)], sample(3)),
-        };
-        rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
-    }
-    if rgba.len() != w * h * 4 {
+    let icon = straight_rgba(&source);
+    if icon.rgba.len() != source.width as usize * source.height as usize * 4 {
         return Err(DecodeError::Dimensions {
             path: path.to_owned(),
             width: source.width,
             height: source.height,
         });
     }
-    Ok(Icon {
-        rgba,
-        width: source.width,
-        height: source.height,
-    })
+    Ok(icon)
 }
 
 fn thumbnail_unguarded(path: &Path, bytes: &[u8], max_side: u32) -> Result<Decoded, DecodeError> {
@@ -748,6 +778,35 @@ fn thumbnail_unguarded(path: &Path, bytes: &[u8], max_side: u32) -> Result<Decod
         height,
         source_px: (image_w, image_h),
     })
+}
+
+/// `source`'s samples as straight RGBA8, in its stored orientation.
+fn straight_rgba(source: &Source) -> Icon {
+    let (w, h) = (source.width as usize, source.height as usize);
+    let step = source.channels * if source.wide { 2 } else { 1 };
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for pixel in source.pixels.chunks_exact(step).take(w * h) {
+        // Wide samples are native-endian: the high byte is the 8-bit value.
+        let sample = |k: usize| {
+            if source.wide {
+                u16::from_ne_bytes([pixel[2 * k], pixel[2 * k + 1]]).to_be_bytes()[0]
+            } else {
+                pixel[k]
+            }
+        };
+        let (rgb, alpha) = match source.channels {
+            1 => ([sample(0); 3], u8::MAX),
+            2 => ([sample(0); 3], sample(1)),
+            3 => ([sample(0), sample(1), sample(2)], u8::MAX),
+            _ => ([sample(0), sample(1), sample(2)], sample(3)),
+        };
+        rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
+    }
+    Icon {
+        rgba,
+        width: source.width,
+        height: source.height,
+    }
 }
 
 /// `width` × `height` scaled down to fit a square of `max_side`, each side at

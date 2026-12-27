@@ -71,7 +71,7 @@ const DISMISS: &str = "dismiss";
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outgoing {
     /// Post it, or update the live one of the same origin.
-    Raise(Incoming),
+    Raise(Box<Incoming>),
     /// Withdraw the live notice of this origin.
     Close(ShellOrigin),
 }
@@ -142,7 +142,9 @@ impl UnresponsiveNotices {
         let mut out = Vec::new();
         while let Some(effect) = pending.pop_front() {
             match effect {
-                Effect::Show { key, view } => out.push(Outgoing::Raise(incoming(key, &view))),
+                Effect::Show { key, view } => {
+                    out.push(Outgoing::Raise(Box::new(incoming(key, &view))))
+                }
                 Effect::Withdraw { key } => out.push(Outgoing::Close(origin(key))),
                 Effect::Force { key, pid } => {
                     let sent = self.closer.get().is_some_and(|close| close(key, pid));

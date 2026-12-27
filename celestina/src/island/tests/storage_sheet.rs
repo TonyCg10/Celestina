@@ -168,7 +168,7 @@ fn the_rows_leave_as_actions_and_only_the_openers_close_the_sheet() {
     let r = island
         .sheets
         .body_node_rect(storage_view::open_all_key())
-        .expect("the last row");
+        .expect("the header button");
     let all = (sheet.x + r.x + r.w / 2.0, sheet.y + r.y + r.h / 2.0);
     assert_eq!(
         click_at(&mut island, all, BTN_LEFT, t),

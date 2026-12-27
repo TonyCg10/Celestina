@@ -3847,3 +3847,26 @@ None has been run and none is closed by an agent.
 
 - **Result:** pending
 - **Evidence:** [CEL-D-047](../docs/evidence/2026-12-27-cel-d-047-shell-sheets.md)
+
+## VAL-CEL-D-048 — Notice pictures, no close button, storage header button
+
+- **Status:** pending
+- **Related implementation:** CEL-D-048
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; a removable drive
+- **Procedure:** (1) Run `notify-send -i firefox one`, then
+  `notify-send -a Firefox two`, then `notify-send -i /path/to/a.png three`,
+  then `notify-send four`, then a screenshot taken with niri
+  (its notice names a `file://` path); look at the banners and the history page. Receive a
+  message from an application that sends an avatar, and a phone notice.
+  (2) Open the Island's page, then press Escape; open it again and click
+  outside. (3) Plug in a drive, open the storage sheet and press the round
+  folder button.
+- **Pass condition:** (1) one, two and three draw Firefox's icon, Firefox's
+  icon and the picture; four draws the bell; the screenshot's notice draws the screenshot; the avatar shows in its 32 px
+  slot; the phone notice draws an icon or the bell; nothing flickers when a
+  notice leaves. (2) There is no close button and both gestures close the
+  page. (3) The sheet has no text row at the bottom; the button opens the
+  media directory in Siderita.
+- **Result:** pending
+- **Evidence:** [CEL-D-048](docs/evidence/2026-12-27-cel-d-048-notice-pictures.md)

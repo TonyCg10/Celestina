@@ -13,6 +13,9 @@ fn notice(id: u32, buttons: &[&str]) -> Notification {
         summary: format!("summary {id}"),
         body: "body".to_owned(),
         image: None,
+        app_icon: None,
+        last_picture: None,
+        desktop_entry: None,
         actions: buttons
             .iter()
             .map(|k| NoticeAction {

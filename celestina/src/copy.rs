@@ -69,9 +69,6 @@ pub const PAGE_NOTIFICATIONS: &str = "Notificaciones";
 /// The title of the Tray page.
 pub const PAGE_TRAY: &str = "Bandeja";
 
-/// The label of the button that closes the open page ("Close").
-pub const CLOSE: &str = "Cerrar";
-
 /// The columns of a workspace, after its name ("3 columns"); one is
 /// singular.
 #[must_use]
@@ -2026,9 +2023,10 @@ pub const CAPTURE_RULER: &str = "Regla de pantalla";
 pub const PIECE_STORAGE: &str = "Almacenamiento";
 /// The storage sheet's caption of a drive that is being ejected.
 pub const STORAGE_EJECTING: &str = "Expulsando…";
-/// The storage sheet's last row, and its detail.
+/// The accessible name of the storage sheet's button that opens every drive.
+pub const STORAGE_OPEN_EVERY: &str = "Abrir Siderita con todas las unidades";
+/// A mounted notice's button.
 pub const STORAGE_OPEN: &str = "Abrir";
-pub const STORAGE_OPEN_ALL: &str = "Todas las unidades en Siderita";
 
 /// The Peripherals piece's accessible name, and its sheet's subtitle (TUR-1).
 pub const PIECE_PERIPHERALS: &str = "Periféricos";
@@ -3077,10 +3075,7 @@ mod tests {
                 "No se pudo expulsar KINGSTON"
             );
         }
-        assert_eq!(
-            [STORAGE_EJECTING, STORAGE_OPEN, STORAGE_OPEN_ALL],
-            ["Expulsando…", "Abrir", "Todas las unidades en Siderita"]
-        );
+        assert_eq!([STORAGE_EJECTING, STORAGE_OPEN], ["Expulsando…", "Abrir"]);
     }
 
     /// Every Bluetooth ask string equals the design's text (spec §4.2, §4.4,

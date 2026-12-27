@@ -32,6 +32,7 @@
 //! whenever the state changed: at once after a batch of commands, and at the
 //! next tick after a bus call, so a burst of `Notify` calls is one snapshot.
 
+use super::notification_picture;
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -566,9 +567,7 @@ fn urgency_of(hints: &HashMap<String, OwnedValue>) -> Urgency {
 }
 
 /// Reads the `image-path` hint (or its older `image_path` spelling) as text.
-/// Raw pixel hints (`image-data`, `icon_data`) are ignored: this shell
-/// decodes nothing a stranger sent it. A path too long for the machine to
-/// accept is not copied at all.
+/// A path too long for the machine to accept is not copied at all.
 fn image_of(hints: &HashMap<String, OwnedValue>) -> Option<String> {
     hints
         .get("image-path")
@@ -577,6 +576,15 @@ fn image_of(hints: &HashMap<String, OwnedValue>) -> Option<String> {
         // A char is at most four bytes, so a longer text has more chars than
         // the machine keeps; it would refuse it.
         .filter(|path| path.len() <= MAX_ICON_CHARS * 4)
+        .map(ToOwned::to_owned)
+}
+
+/// Reads the `desktop-entry` hint as text no longer than the machine keeps.
+fn desktop_entry_of(hints: &HashMap<String, OwnedValue>) -> Option<String> {
+    hints
+        .get("desktop-entry")
+        .and_then(|value| <&str>::try_from(value).ok())
+        .filter(|id| id.len() <= MAX_ICON_CHARS * 4)
         .map(ToOwned::to_owned)
 }
 
@@ -678,7 +686,14 @@ impl Server {
         expire_timeout: i32,
     ) -> u32 {
         let route = view_route_of(&hints);
+        // Decoded before the lock, on this thread, never on the loop's.
+        let image = image_of(&hints);
+        let sent = notification_picture::sent(&hints, image.as_deref(), &app_icon);
         let incoming = Incoming {
+            picture: sent.picture,
+            icon_picture: sent.icon_picture,
+            last_picture: sent.last_picture,
+            desktop_entry: desktop_entry_of(&hints),
             app_name,
             replaces_id,
             app_icon,
@@ -686,7 +701,7 @@ impl Server {
             body,
             actions,
             urgency: urgency_of(&hints),
-            image: image_of(&hints),
+            image,
             expire_timeout,
             ..Incoming::default()
         };

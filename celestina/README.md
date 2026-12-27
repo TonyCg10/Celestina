@@ -126,7 +126,7 @@ in [the handover note](docs/handover.md).
   the player plays), the artist, previous, play/pause and next, and waves that
   are also a read-only progress bar between the elapsed time and the length.
   The menu opened from the piece is that card, under the piece, with no
-  subtitle row and the overflow button over it; the Island's page shows the
+  subtitle row over it; the Island's page shows the
   same card with rounded corners. With two or more players a row per player
   follows, as many as fit, and pins it; the pin lasts for the session only.
   With the duty off, the bus unavailable or nothing playing, the page shows one

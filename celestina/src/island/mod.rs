@@ -4430,8 +4430,6 @@ mod tests {
         assert_eq!(island.page(), None);
         island.activate(view::capsule_key(), t0);
         assert_eq!(island.page(), Some(PageId::CLOCK));
-        island.activate(view::close_key(), t0);
-        assert_eq!(island.page(), None);
     }
 
     #[test]
