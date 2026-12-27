@@ -156,5 +156,5 @@ and installs Calisto's window-approval release.
 - **Requires:** the landed and deployed `malaquita`, Calisto 0.12.0 or later running, `xwayland-satellite`
 - **Procedure:** open with Malaquita an AppImage that needs X11, install it and open it from the menu
 - **Pass condition:** the sheet has the «Ventanas» fact «X11 propio» and offers «Instalar»; the application opens
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-27 with Calisto 0.12.1
+- **Evidence:** passed: LMMS 1.2.2 installed with `"X11 propio"` and opened. Before Calisto 0.12.1 it was not judged as needing X11

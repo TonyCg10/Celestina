@@ -735,5 +735,5 @@ and is not a Siderita defect.
 - **Requires:** `SID-APPIMG-1` landed and deployed, `malaquita` installed, Siderita reopened
 - **Procedure:** double click an `.AppImage` file; press Enter on it; open `"Abrir con…"` on it
 - **Pass condition:** both open Malaquita's install sheet; the chooser lists Malaquita first, marked as the default
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-27 with Calisto 0.12.1
+- **Evidence:** passed: a double click opens Malaquita. Not reported: Enter and `"Abrir con…"`
