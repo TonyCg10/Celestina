@@ -1,0 +1,25 @@
+# AND-6-F exact change inventory
+
+Base revision	87bc5591296491650394876ec62f410378d57def
+Pathspec	docs/version-history.tsv
+Pathspec	magnetita-android/VALIDATION.md
+Pathspec	magnetita-android/app/build.gradle.kts
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/media/PhoneMedia.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/media/PlayerChoice.kt
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/media/PlayerChoiceTest.kt
+Pathspec	magnetita-android/docs/evidence/2026-12-27-and-6-f.md
+Pathspec	magnetita-android/docs/inventories/2026-09-13-app-design/AND-6-F.numstat.tsv
+Pathspec	magnetita-android/docs/plans/active/2026-09-13-app-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	28c68d743d9118586e1f81f000b1d1a041260e6fcd7e9e5a8d131166fe009eb1	docs/version-history.tsv
+16	0	39f8b698efafe0de231b23e5b7cdee71f3acf2d048112c233dcbefcad25ff0fd	magnetita-android/VALIDATION.md
+1	1	a35111ba76b8e68568fd0f9e6c223d87e6d9d96351cf60ab2739875826790252	magnetita-android/app/build.gradle.kts
+16	4	406330d6003440b739b653bc620020687e19dcdfdb0e762a79d92c23b6deba86	magnetita-android/app/src/main/java/org/celestina/magnetita/media/PhoneMedia.kt
+17	0	b0f4b11ac5e3abc43c717a36ba7f85af3273679287806bc5cc019629d2b43b01	magnetita-android/app/src/main/java/org/celestina/magnetita/media/PlayerChoice.kt
+34	0	c09c8eef48c9d46edc7758f60a3f7dbffea0aa0ec45df998eff19ba2f1ddbcab	magnetita-android/app/src/test/java/org/celestina/magnetita/media/PlayerChoiceTest.kt
+45	0	1e547e6e31595c7972c176383ebc2bf292a5556b12d117781850e00defe66cbe	magnetita-android/docs/evidence/2026-12-27-and-6-f.md
+25	0	self	magnetita-android/docs/inventories/2026-09-13-app-design/AND-6-F.numstat.tsv
+3	0	307ff06cb15759c29003de1522b5c7053462203a602fe1f2d7d591e35288a2e5	magnetita-android/docs/plans/active/2026-09-13-app-design.md

@@ -397,3 +397,4 @@ turmalina	0.1.0	baseline	TUR-1	Adopt the Turmalina Cargo version as the verified
 barita	0.1.0	baseline	BAR-1-A	Adopt the Barita Cargo version as the verified baseline
 malaquita	0.1.0	baseline	MAL-1-A	Adopt the Malaquita Cargo version as the verified baseline
 celestina	1.86.0	milestone	CEL-D-046	Add the minimize dock: the window dragged into the drop zone shows in the shelf's gap as the compositor docks it there, the column asks for no blur, the shell tells niri the area its thumbnails take, and only a menu over that area takes the column away
+magnetita-android	1.0.4	bug	AND-6-F	Fix which phone player the desktop shows

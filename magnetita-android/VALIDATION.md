@@ -75,3 +75,19 @@ entries specific to the application are added here as its screens land.
 - **Result:** the author reported it working on the S25U on 2026-12-17
 - **Evidence:** [the author's validation record](../magnetita/docs/evidence/2026-12-17-rust-validated.md)
   [the release shrinking record](docs/evidence/2026-12-17-release-shrinking.md)
+
+## VAL-AND-4 — The playing one of two phone players
+
+- **Status:** pending
+- **Related implementation:** `AND-6-F`
+- **Requires:** the release APK of the `AND-6-F` landing on the S25U, the
+  deployed `magnetitad` and two media apps on the phone
+- **Procedure:** play in the first app and pause it; play in the second and
+  look at the desktop's now-playing card; pause and resume from the card;
+  pause the second on the phone; play the first again
+- **Pass condition:** the card shows the second while it plays and its
+  buttons drive it; pausing it leaves it on the card; playing the first
+  moves the card to the first
+- **Result:** not run
+- **Evidence:** pending; the automated half is
+  [the player choice record](docs/evidence/2026-12-27-and-6-f.md)

@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import org.celestina.magnetita.link.LinkService
@@ -18,7 +19,7 @@ import org.celestina.magnetita.notifications.PhoneNotifications
  * access, the same grant the notification listener needs, so this rides on
  * it: no grant, no players, and the device screen already says so.
  *
- * The first active session is the one the desktop's card shows; every
+ * The desktop's card shows one session, the one [PlayerChoice] picks; every
  * change of its metadata or playback state goes out, and a command names
  * the player so a later one still lands on the right session.
  */
@@ -28,6 +29,8 @@ class PhoneMedia(private val context: Context) {
     private var controllers: List<MediaController> = emptyList()
     private val callbacks = HashMap<MediaController, MediaController.Callback>()
     private var lastSent: MediaState? = null
+    // The token, not the controller: Android hands new controller objects on every list.
+    private var shown: MediaSession.Token? = null
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> adopt(list.orEmpty()) }
 
@@ -51,7 +54,9 @@ class PhoneMedia(private val context: Context) {
 
     /** The desktop's button, seek or volume, on the player it names. */
     fun drive(command: MediaCommand) {
-        val controller = controllers.firstOrNull { label(it) == command.player } ?: controllers.firstOrNull() ?: return
+        // Two sessions can share a label: the shown one answers first.
+        val candidates = listOfNotNull(selected()) + controllers
+        val controller = candidates.firstOrNull { label(it) == command.player } ?: candidates.firstOrNull() ?: return
         val transport = controller.transportControls
         when (command.button) {
             0 -> transport.play()
@@ -92,10 +97,17 @@ class PhoneMedia(private val context: Context) {
         }
     }
 
-    /** The first active player's state, or the empty state when none. */
+    /** The chosen player's state, or the empty state when none. */
     fun current(): MediaState {
-        val c = controllers.firstOrNull() ?: return EMPTY
+        val c = selected() ?: return EMPTY
         return snapshot(c)
+    }
+
+    private fun selected(): MediaController? {
+        val previous = controllers.firstOrNull { it.sessionToken == shown }
+        val chosen = PlayerChoice.choose(controllers, previous) { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+        shown = chosen?.sessionToken
+        return chosen
     }
 
     private fun snapshot(c: MediaController): MediaState {
