@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -39,6 +39,92 @@ pub fn focus_own() {
         let pid = std::process::id();
         focus_pid_over(Path::new(&socket), pid, OWN_TRIES, OWN_PAUSE);
     }
+}
+
+/// What niri showed before a game was launched, to tell when its first
+/// window opens.
+#[derive(Debug)]
+pub struct FirstWindow {
+    /// `None` without niri: no window can be seen, so none is waited for.
+    seen: Option<(PathBuf, Vec<u64>)>,
+    /// The process table that names X11's bridge.
+    proc_root: PathBuf,
+}
+
+/// The process X11 windows belong to for niri, whatever game drew them.
+const X11_BRIDGE: &str = "xwayland-satell";
+
+impl FirstWindow {
+    /// The windows already open. Blocks up to half a second.
+    pub fn before() -> FirstWindow {
+        let socket = std::env::var_os("NIRI_SOCKET").map(PathBuf::from);
+        FirstWindow::over(socket.as_deref(), Path::new("/proc"))
+    }
+
+    /// [`before`](FirstWindow::before) with niri at `socket` and the process
+    /// table at `proc_root`.
+    pub fn over(socket: Option<&Path>, proc_root: &Path) -> FirstWindow {
+        let seen = socket.and_then(|socket| {
+            let windows = ask(socket, "Windows", Instant::now() + DEADLINE)?;
+            let ids = windows
+                .as_array()?
+                .iter()
+                .filter_map(|window| window.get("id")?.as_u64())
+                .collect();
+            Some((socket.to_owned(), ids))
+        });
+        FirstWindow {
+            seen,
+            proc_root: proc_root.to_owned(),
+        }
+    }
+
+    /// The first window of the game of the processes `pids`: a new one that
+    /// is theirs, or a new X11 one of a Wine program (niri gives the X11
+    /// bridge's pid for those, not the game's). `None` while there is none;
+    /// `Some(None)` when niri was not there to be asked before the launch, so
+    /// no window is waited for.
+    pub fn first(&self, pids: &[u32]) -> Option<Option<u64>> {
+        let Some((socket, before)) = &self.seen else {
+            return Some(None);
+        };
+        let windows = ask(socket, "Windows", Instant::now() + DEADLINE)?;
+        windows.as_array()?.iter().find_map(|window| {
+            let id = window.get("id")?.as_u64()?;
+            let pid = u32::try_from(window.get("pid")?.as_u64()?).ok()?;
+            let own = pids.contains(&pid) || (wine_app_id(window) && self.is_bridge(pid));
+            (!before.contains(&id) && own).then_some(Some(id))
+        })
+    }
+
+    fn is_bridge(&self, pid: u32) -> bool {
+        std::fs::read_to_string(self.proc_root.join(pid.to_string()).join("comm"))
+            .is_ok_and(|comm| comm.trim_end().starts_with(X11_BRIDGE))
+    }
+}
+
+/// Whether the window's app id is one Wine or Proton gives.
+fn wine_app_id(window: &Value) -> bool {
+    window
+        .get("app_id")
+        .and_then(Value::as_str)
+        .map(str::to_ascii_lowercase)
+        .is_some_and(|id| id.ends_with(".exe") || id.starts_with("steam_") || id == "wine")
+}
+
+/// Makes the output `name` the focused one. niri gives an exclusive layer
+/// the keyboard only on that output, and takes the pointer there with it, so
+/// a layer drawn on another monitor asks for this first. Best effort, as
+/// [`output_of`] blocks.
+pub fn focus_output(name: &str) {
+    if let Some(socket) = std::env::var_os("NIRI_SOCKET") {
+        focus_output_over(Path::new(&socket), name);
+    }
+}
+
+fn focus_output_over(socket: &Path, name: &str) {
+    let action = serde_json::json!({"Action": {"FocusMonitor": {"output": name}}});
+    let _ = reply(socket, &action.to_string(), Instant::now() + DEADLINE);
 }
 
 fn focus_pid_over(socket: &Path, pid: u32, tries: u32, pause: Duration) {
@@ -181,6 +267,60 @@ mod tests {
         std::fs::remove_file(&socket)?;
         assert_eq!(output_over(&socket, 7), None);
         Ok(())
+    }
+
+    #[test]
+    fn focusing_an_output_asks_niri_for_it() -> std::io::Result<()> {
+        let path = std::env::temp_dir().join(format!("pirita-niri-monitor-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        let server = thread::spawn(move || {
+            let mut request = String::new();
+            let (stream, _) = listener.accept()?;
+            BufReader::new(&stream).read_line(&mut request)?;
+            writeln!(&stream, r#"{{"Ok":"Handled"}}"#)?;
+            std::io::Result::Ok(request)
+        });
+        focus_output_over(&path, "DP-1");
+        let request = server.join().unwrap_or_else(|_| Ok(String::new()))?;
+        assert_eq!(
+            request.trim_end(),
+            r#"{"Action":{"FocusMonitor":{"output":"DP-1"}}}"#
+        );
+        std::fs::remove_file(path)
+    }
+
+    #[test]
+    fn a_game_has_a_window_once_a_new_one_is_its_own() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!("pirita-bridge-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("90"))?;
+        std::fs::write(root.join("90/comm"), "xwayland-satell\n")?;
+        let path = root.join("niri");
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        let server = thread::spawn(move || {
+            // Before; a stranger's; the game's own; an X11 Wine window.
+            let replies = [
+                r#"{"Ok":{"Windows":[{"id":1,"pid":90,"app_id":"steam_proton"}]}}"#,
+                r#"{"Ok":{"Windows":[{"id":1,"pid":90,"app_id":"steam_proton"},{"id":2,"pid":7,"app_id":"kitty"},{"id":3,"pid":90,"app_id":"gimp"}]}}"#,
+                r#"{"Ok":{"Windows":[{"id":4,"pid":42,"app_id":"game"}]}}"#,
+                r#"{"Ok":{"Windows":[{"id":5,"pid":90,"app_id":"Game.exe"}]}}"#,
+            ];
+            for reply in replies {
+                let (stream, _) = listener.accept()?;
+                let mut request = String::new();
+                BufReader::new(&stream).read_line(&mut request)?;
+                writeln!(&stream, "{reply}")?;
+            }
+            std::io::Result::Ok(())
+        });
+        let window = FirstWindow::over(Some(&path), &root);
+        assert_eq!(window.first(&[42]), None);
+        assert_eq!(window.first(&[42]), Some(Some(4)));
+        assert_eq!(window.first(&[42]), Some(Some(5)));
+        server.join().unwrap_or(Ok(()))?;
+        assert_eq!(FirstWindow::over(None, &root).first(&[]), Some(None));
+        std::fs::remove_dir_all(root)
     }
 
     #[test]

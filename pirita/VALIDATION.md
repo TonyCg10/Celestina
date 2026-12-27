@@ -494,3 +494,53 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** no cover turns into the gamepad glyph
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-40 — PS shows console mode over the frozen game
+
+- **Status:** pending
+- **Related implementation:** `PIR-10`
+- **Requires:** a gamepad with a Guide button and a game
+- **Procedure:** start a game, press PS; move along the shelf; press PS again; then PS and ○; then PS and ✕ on the frozen game. Repeat with PS twice quickly, and with the game on the second monitor
+- **Pass condition:** the game freezes and stays as the background, darkened, on its own screen; the Pirita window does not come up; PS, ○ and ✕ on it each resume it; one press does one thing
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-41 — Options inside console mode
+
+- **Status:** pending
+- **Related implementation:** `PIR-10`
+- **Requires:** a paused game and a second program
+- **Procedure:** over a paused game open `"Opciones"` with the menu button and go through `"Entorno"`, `"Runner"`, `"Cambiar portada"` and the row that hands off to the window; repeat from the window's console mode
+- **Pass condition:** each level opens inside console mode and ○ goes back one; a runner or cover chosen stays chosen; over the game `"Hacer suelto"` is not offered
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-42 — "Abriendo…" while a game starts
+
+- **Status:** pending
+- **Related implementation:** `PIR-10`
+- **Requires:** one Proton game, and one in Wayland mode if there is one
+- **Procedure:** start it from the window, from console mode and from console mode over another paused game; start one more and press `"Cancelar"` before its window shows
+- **Pass condition:** button and tile say `"Abriendo…"` and turn until the game's window appears, not before and not long after; over a game the layer goes then; `"Cancelar"` closes it
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-43 — A game that does not open says why
+
+- **Status:** pending
+- **Related implementation:** `PIR-10`
+- **Requires:** a program whose executable ends at once, or whose runner was removed
+- **Procedure:** start it from console mode and from its page
+- **Pass condition:** the button returns to `"Jugar"` and the line under it gives the reason the game did not open
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-44 — Keyboard and mouse on console mode and the frozen screen
+
+- **Status:** pending
+- **Related implementation:** `PIR-10`
+- **Requires:** two monitors, keyboard, mouse, gamepad, and a game that captures the mouse
+- **Procedure:** with the pointer on the other monitor, freeze the game with PS; without touching the mouse press the arrows and Escape. Freeze it again and do everything with the mouse alone: move, scroll, open the options, go back one level, resume. Then alternate pad, keyboard and mouse, and repeat from the window's console mode and with `Mod+B` then `S`
+- **Pass condition:** the keyboard works at once on the frozen screen and on the strip, the pointer shows and clicks there, and the hint bar changes to whatever was used last
+- **Result:** not run by hand
+- **Evidence:** —

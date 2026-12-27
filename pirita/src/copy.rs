@@ -14,7 +14,6 @@ pub const COMPONENTS: &str = "Componentes";
 
 pub const SEARCH: &str = "Buscar";
 pub const ADD_PROGRAM: &str = "Añadir programa";
-pub const CONSOLE_MODE: &str = "Modo consola";
 /// The window's button and the tray icon's menu.
 pub const HIDE_TO_BAR: &str = "Ocultar en la barra";
 pub const TRAY_OPEN: &str = "Abrir Pirita";
@@ -29,17 +28,11 @@ pub fn tray_game(name: &str, paused: bool) -> String {
 }
 pub const FILTER: &str = "Filtrar";
 pub const FILTER_ALL: &str = "Todos";
-pub const FILTER_RECENT: &str = "Recientes";
 pub const FILTER_MOST_PLAYED: &str = "Más jugados";
 pub const NO_MATCHES: &str = "Nada coincide con la búsqueda";
-pub const EMPTY_TITLE: &str = "Aún no hay juegos";
 pub const EMPTY_LEAD: &str = "Importa tus entornos de Bottles o añade un programa de Windows.";
 pub const IMPORT_BOTTLES: &str = "Importar de Bottles";
 
-pub const PAUSED: &str = "En pausa";
-pub const PLAYING: &str = "Jugando";
-pub const PLAY: &str = "Jugar";
-pub const NEVER_PLAYED: &str = "sin jugar";
 pub const NOW: &str = "ahora";
 pub const OPEN_FOLDER: &str = "Abrir carpeta";
 pub const MORE_ACTIONS: &str = "Más acciones";
@@ -56,7 +49,6 @@ pub const NONE: &str = "Ninguno";
 pub const CHANGE_EXE: &str = "Cambiar ejecutable";
 pub const EDIT_ARGS: &str = "Editar argumentos";
 
-pub const ROW_RUNNER: &str = "Runner";
 pub const ROW_WAYLAND: &str = "Controlador Wayland";
 pub const ROW_EXE: &str = "Ejecutable";
 pub const ROW_ARGS: &str = "Argumentos";
@@ -203,10 +195,6 @@ pub const ADVANCED_DETAIL: &str =
     "DXVK, VKD3D, NVAPI, FSR, LatencyFleX, sincronización, escritorio virtual, variables, DLL";
 pub const FRAME_LIMIT_OFF: &str = "Sin límite";
 pub const BROKEN: &str = "No se encuentra el ejecutable";
-
-pub const DOWNGRADE_CANCEL: &str = "Cancelar";
-pub const DOWNGRADE_APPLY: &str = "Cambiar de todos modos";
-pub const DOWNGRADE_MAKE_LOOSE: &str = "Hacerlo suelto";
 
 pub const PROGRAMS: &str = "PROGRAMAS";
 pub const DEPENDENCIES: &str = "DEPENDENCIAS";
@@ -443,8 +431,6 @@ pub fn home_bottle(name: &str) -> String {
     format!("Entorno {name}")
 }
 
-pub const HOME_LOOSE: &str = "Suelto";
-
 /// `"El entorno usa Proton-CachyOS 11.0"`.
 pub fn bottle_uses(runner: &str) -> String {
     format!("El entorno usa {runner}")
@@ -512,40 +498,9 @@ pub fn deps_footer(winetricks: &str, runner: &str) -> String {
     format!("Con winetricks {winetricks} y {runner}")
 }
 
-/// The downgrade plate's title: `"Wine del sistema 10.0 es más viejo que el que actualizó el prefijo"`.
-pub fn downgrade_title(chosen: &str) -> String {
-    format!("{chosen} es más viejo que el que actualizó el prefijo")
-}
-
-/// `"Proton-CachyOS 11 tocó Juegos por última vez. Bajar de versión puede romper los otros 6 programas."`.
-pub fn downgrade_body(last: &str, place: &str, others: usize) -> String {
-    match others {
-        0 => format!("{last} tocó {place} por última vez. Bajar de versión puede romper el prefijo."),
-        1 => format!(
-            "{last} tocó {place} por última vez. Bajar de versión puede romper el otro programa."
-        ),
-        n => format!(
-            "{last} tocó {place} por última vez. Bajar de versión puede romper los otros {n} programas."
-        ),
-    }
-}
-
 /// `"Instalador: setup.exe"`, the name of a program added as an installer until a shortcut replaces it.
 pub fn installer_name(file: &str) -> String {
     format!("Instalador: {file}")
-}
-
-/// When something last happened, `days` ago: `"hoy"`, `"ayer"`, `"hace 3 días"`,
-/// `"hace 2 sem."`, `"hace 1 mes"`.
-pub fn days_ago(days: u64) -> String {
-    match days {
-        0 => "hoy".to_owned(),
-        1 => "ayer".to_owned(),
-        2..=6 => format!("hace {days} días"),
-        7..=29 => format!("hace {} sem.", days / 7),
-        30..=59 => "hace 1 mes".to_owned(),
-        _ => format!("hace {} meses", days / 30),
-    }
 }
 
 /// `"Visual C++ 2015–2022"` and the other titles Pirita translates; `None` leaves winetricks' own.
@@ -578,38 +533,11 @@ pub fn verb_detail(verb: &str) -> Option<&'static str> {
     })
 }
 
-// Owned by pirita-run (control-centre words, CANCEL, duration_long): re-exported.
-pub use pirita_run::copy::*;
+pub const DOWNGRADE_APPLY: &str = "Cambiar de todos modos";
 
-// Console
-
-pub const CONSOLE_TAB_GAMES: &str = "Juegos";
-pub const CONSOLE_TAB_BOTTLES: &str = "Entornos";
-pub const CONSOLE_MANAGE: &str = "Gestionar";
-pub const CONSOLE_OPTIONS: &str = "Opciones";
-pub const CONSOLE_GO_TO_GAME: &str = "Ir al juego";
-pub const CONSOLE_CARD_PLAYED: &str = "TIEMPO JUGADO";
-pub const CONSOLE_CARD_PLAYED_NOTE: &str = "sin contar las pausas";
-pub const CONSOLE_CARD_LAST: &str = "ÚLTIMA VEZ";
-pub const CONSOLE_CARD_BOTTLE: &str = "ENTORNO";
-pub const CONSOLE_KEY_MENU: &str = "Menú";
-pub const CONSOLE_EXIT: &str = "Salir del modo consola";
-/// The pad's middle button, on a PlayStation pad and on any other.
-pub const CONSOLE_KEY_PS: &str = "PS";
-pub const CONSOLE_KEY_GUIDE: &str = "Guía";
-
-/// The hint of what Guide does over the console.
-pub fn console_resume(name: &str) -> String {
-    format!("{CENTRE_RESUME} {name}")
-}
-
-/// `"En pausa · Juegos · Proton-CachyOS"`: the game's state when it lives, its bottle and its runner.
-pub fn console_meta(state: Option<&str>, bottle: &str, runner: &str) -> String {
-    match state {
-        Some(state) => format!("{state} · {bottle} · {runner}"),
-        None => format!("{bottle} · {runner}"),
-    }
-}
+// Owned by pirita-console (the console's words and the ones it shares with the
+// window) and, through it, by pirita-run (control-centre words, durations).
+pub use pirita_console::copy::*;
 
 pub const BOTTLE_YML_UNREADABLE: &str = "no se pudo leer bottle.yml";
 
@@ -617,18 +545,11 @@ pub fn unreadable_line(error: &str) -> String {
     format!("No se puede importar: {error}")
 }
 
-/// What a screen reader hears for the console's focused tile: its name and
-/// its place on the shelf.
-pub fn tile_position(name: &str, at: usize, of: usize) -> String {
-    format!("{name}, {at} de {of}")
-}
-
 pub const COMPONENT_OFF: &str = "Apagado";
 pub const ARGS_TITLE: &str = "Argumentos";
 pub const ARGS_PLACEHOLDER: &str = "Argumentos que recibe el programa";
 pub const SAVE: &str = "Guardar";
 pub const OPEN_PREFIX: &str = "Abrir carpeta del prefijo";
-pub const MAKE_LOOSE: &str = "Hacer suelto";
 
 pub const ADD_ORIGIN: &str = "Añadir origen";
 pub const ORIGIN_TITLE: &str = "Añadir origen";
@@ -735,23 +656,28 @@ pub fn own_network_but_bottle(on: bool) -> &'static str {
     }
 }
 
-/// `"No se pudo aislar Endless Legend 2"`: the plate of a program whose
-/// sandbox did not start.
-pub fn sandbox_failed_title(name: &str) -> String {
-    format!("No se pudo aislar {name}")
-}
-
-/// Why the sandbox did not start, under [`sandbox_failed_title`].
-pub fn sandbox_failure(failure: crate::run::state::Failure) -> &'static str {
+/// The title of the plate of a program that did not open: one wording for its
+/// sandbox, another for the program itself.
+pub fn failure_title(name: &str, failure: crate::run::state::Failure) -> String {
     use crate::run::state::Failure as F;
     match failure {
-        F::NoBwrap => "Falta bubblewrap (bwrap), que es el que lo aísla. Instálalo y vuelve a intentarlo. No se ha abierto.",
-        F::Start => "El aislamiento no se pudo preparar, así que no se ha abierto.",
-        F::Bus => "gamemode no pudo conectarse desde el aislamiento. No se ha abierto: apaga gamemode o reinténtalo.",
+        F::NoBwrap | F::Start | F::Bus => format!("No se pudo aislar {name}"),
+        F::NoRunner | F::Launch | F::Ended(_) => format!("{name} no se abrió"),
     }
 }
 
-/// The badge of a tile whose program's sandbox did not start.
+/// Why it did not open, under [`failure_title`].
+pub fn failure_words(failure: crate::run::state::Failure) -> String {
+    use crate::run::state::Failure as F;
+    match failure {
+        F::NoBwrap => "Falta bubblewrap (bwrap), que es el que lo aísla. Instálalo y vuelve a intentarlo. No se ha abierto.".to_owned(),
+        F::Start => "El aislamiento no se pudo preparar, así que no se ha abierto.".to_owned(),
+        F::Bus => "gamemode no pudo conectarse desde el aislamiento. No se ha abierto: apaga gamemode o reinténtalo.".to_owned(),
+        F::NoRunner | F::Launch | F::Ended(_) => pirita_console::copy::not_opened(failure),
+    }
+}
+
+/// The badge of a tile whose program did not start.
 pub const NOT_STARTED: &str = "No arrancó";
 
 /// `"Endless Legend 2 se lanza sin aislamiento"`.
@@ -805,16 +731,6 @@ pub fn folder_refused(path: &std::path::Path, reason: &pirita_core::FolderRefusa
     format!("{}: {}", path.display(), folder_refusal(reason))
 }
 
-/// The program menu's entry, and what pressing the cover opens.
-pub const CHANGE_COVER: &str = "Cambiar portada";
-pub const COVER_SEARCHING: &str = "Buscando en SteamGridDB…";
-pub const COVER_NO_KEY_TITLE: &str = "Sin clave de SteamGridDB";
-pub const COVER_NO_KEY_BODY: &str =
-    "Pon api_key = \"…\" en ~/.config/pirita/steamgriddb.toml para buscar portadas.";
-pub const COVER_OFFLINE_TITLE: &str = "Sin conexión";
-pub const COVER_OFFLINE_BODY: &str = "Las portadas que ya tienes siguen aquí.";
-pub const COVER_NOT_FOUND_BODY: &str = "Prueba con otro nombre.";
-pub const COVER_REJECTED: &str = "SteamGridDB no acepta la clave de steamgriddb.toml";
 pub const COVER_CHOOSE_FILE: &str = "Elegir archivo…";
 pub const COVER_REMOVE: &str = "Quitar portada";
 pub const COVER_USE: &str = "Usar esta";
@@ -827,21 +743,9 @@ pub fn cover_title(name: &str) -> String {
     format!("Portada de \"{name}\"")
 }
 
-/// `"No hay portadas para "term""`.
-pub fn cover_none_title(term: &str) -> String {
-    format!("No hay portadas para \"{term}\"")
-}
-
 /// `"12 portadas de SteamGridDB, de más a menos votada"`.
 pub fn cover_count(count: usize) -> String {
     format!("{count} portadas de SteamGridDB, de más a menos votada")
-}
-
-/// `"Portada 3 de 12"`, with `", seleccionada"` for the one picked: the
-/// toolkit has no state beyond a node's name, so the name carries it.
-pub fn cover_thumb_label(number: usize, total: usize, selected: bool) -> String {
-    let tail = if selected { ", seleccionada" } else { "" };
-    format!("Portada {number} de {total}{tail}")
 }
 
 #[cfg(test)]

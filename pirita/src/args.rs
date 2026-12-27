@@ -1,5 +1,5 @@
-//! The binary's command line: the mode (`--consola`, `--run ID`, or the
-//! window) and the words every application shares (`celestina_app::args`).
+//! The binary's command line: the mode (`--consola`, `--run ID`, `--sobre ID`,
+//! `--programa ID` or the window) and the words every application shares (`celestina_app::args`).
 
 use std::ffi::OsString;
 
@@ -17,7 +17,14 @@ pub enum Mode {
     Console,
     /// Start one program and follow it (`--run ID`).
     Run(ProgramId),
+    /// Console mode on a layer over the paused game (`--sobre ID`).
+    Over(ProgramId),
+    /// The window on one program's page (`--programa ID`).
+    Program(ProgramId),
 }
+
+/// The mode a flag that takes a program id stands for.
+type ModeOf = fn(ProgramId) -> Mode;
 
 /// What the command line asked for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -32,9 +39,9 @@ pub struct Args {
 pub enum ArgsError {
     #[error(transparent)]
     Common(#[from] CommonError),
-    #[error("--run needs a program id")]
-    RunNeedsId,
-    #[error("--consola and --run cannot be combined")]
+    #[error("{0} needs a program id")]
+    NeedsId(&'static str),
+    #[error("only one of --consola, --run, --sobre and --programa at a time")]
     Conflict,
 }
 
@@ -43,44 +50,44 @@ impl Args {
     ///
     /// # Errors
     ///
-    /// [`ArgsError`] for an unknown word, a bad `--exit-after`, a `--run`
-    /// without an id, or `--consola` together with `--run`.
+    /// [`ArgsError`] for an unknown word, a bad `--exit-after`, a mode that
+    /// needs an id and has none, or two modes together.
     pub fn parse<I>(args: I) -> Result<Args, ArgsError>
     where
         I: IntoIterator,
         I::Item: Into<OsString>,
     {
         let mut mode = Mode::Window;
-        let mut wants_id = false;
+        let mut wants: Option<(&'static str, ModeOf)> = None;
         let common = CommonArgs::take_with(&mut args.into_iter().map(Into::into), |word| {
             let Some(text) = word.to_str() else {
                 return Err(ArgsError::Common(CommonError::Unknown(
                     word.to_string_lossy().into_owned(),
                 )));
             };
-            if wants_id {
-                wants_id = false;
-                mode = Mode::Run(ProgramId(text.to_owned()));
+            if let Some((_, make)) = wants.take() {
+                mode = make(ProgramId(text.to_owned()));
                 return Ok(());
             }
-            match text {
-                "--consola" if matches!(mode, Mode::Run(_)) => Err(ArgsError::Conflict),
-                "--consola" => {
+            wants = match text {
+                "--consola" if matches!(mode, Mode::Window | Mode::Console) => {
                     mode = Mode::Console;
-                    Ok(())
+                    None
                 }
-                "--run" if mode == Mode::Console => Err(ArgsError::Conflict),
-                "--run" => {
-                    wants_id = true;
-                    Ok(())
+                "--run" if mode == Mode::Window => Some(("--run", Mode::Run)),
+                "--sobre" if mode == Mode::Window => Some(("--sobre", Mode::Over)),
+                "--programa" if mode == Mode::Window => Some(("--programa", Mode::Program)),
+                "--consola" | "--run" | "--sobre" | "--programa" => {
+                    return Err(ArgsError::Conflict)
                 }
-                other => Err(ArgsError::Common(CommonError::Unknown(other.to_owned()))),
-            }
+                other => return Err(ArgsError::Common(CommonError::Unknown(other.to_owned()))),
+            };
+            Ok(())
         })?;
-        if wants_id {
-            return Err(ArgsError::RunNeedsId);
+        match wants {
+            Some((flag, _)) => Err(ArgsError::NeedsId(flag)),
+            None => Ok(Args { common, mode }),
         }
-        Ok(Args { common, mode })
     }
 }
 
@@ -98,8 +105,20 @@ mod tests {
         assert_eq!(parse(&["--consola"]), Ok(Mode::Console));
         assert_eq!(parse(&["--run", id]), Ok(Mode::Run(ProgramId(id.into()))));
         assert_eq!(parse(&[]), Ok(Mode::Window));
-        assert_eq!(parse(&["--run"]), Err(ArgsError::RunNeedsId));
+        assert_eq!(parse(&["--run"]), Err(ArgsError::NeedsId("--run")));
         assert_eq!(parse(&["--consola", "--run", id]), Err(ArgsError::Conflict));
+    }
+
+    #[test]
+    fn sobre_parses_with_its_id() {
+        let id = ProgramId("abc".into());
+        assert_eq!(parse(&["--sobre", "abc"]), Ok(Mode::Over(id.clone())));
+        assert_eq!(parse(&["--programa", "abc"]), Ok(Mode::Program(id)));
+        assert_eq!(parse(&["--sobre"]), Err(ArgsError::NeedsId("--sobre")));
+        assert_eq!(
+            parse(&["--consola", "--sobre", "abc"]),
+            Err(ArgsError::Conflict)
+        );
     }
 
     #[test]

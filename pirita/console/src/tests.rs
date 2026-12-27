@@ -6,23 +6,20 @@ use std::{collections::BTreeMap, path::PathBuf, time::Instant};
 use celestina_app::{ControlSurface, SurfaceLook, ViewCx};
 use celestina_paint::IconKey;
 use celestina_paint::Theme;
-use celestina_ui::{Tree, View, ViewKind};
+use celestina_ui::{Tree, UiEvent, View, ViewKind};
 use pirita_core::{Bottle, BottleFile, Home, Program, ProgramId};
 
 use super::{
     follow_paused,
     nav::{Clock, Console, Tab, Zone},
-    opens_console, primary_action, secondary_action, shelf,
+    opens_console,
+    panel::{Level, Panel, Row},
+    primary_action, secondary_action, shelf,
     view::{background_key, metrics, row_window, view as console_view},
     ConsoleAction, Follow,
 };
-use crate::{
-    app::{
-        covers::Covers,
-        state::{Activity, Live, PlayTotals},
-    },
-    copy,
-};
+use crate::{copy, covers::Covers};
+use pirita_core::activity::{Activity, Live, PlayTotals};
 use pirita_io::library::{Entry, Library};
 use pirita_io::pad::{Dir, InputDevice, LastInput, PadEvent, PadKind};
 
@@ -509,9 +506,12 @@ fn icon_names(text: &str) -> Vec<String> {
 #[test]
 fn every_icon_pirita_asks_for_exists() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let icons = root.join("../celestina-style/icons");
+    let pirita = root.join("..");
+    let icons = pirita.join("../celestina-style/icons");
     let mut files = Vec::new();
-    rust_files(&root.join("src"), &mut files);
+    for package in ["src", "run/src", "console/src"] {
+        rust_files(&pirita.join(package), &mut files);
+    }
     let mut seen = 0;
     let mut missing = Vec::new();
     for file in files {
@@ -625,7 +625,7 @@ fn hints_show_keys() {
 
 #[test]
 fn hints_follow_the_last_pad() {
-    use crate::pad::glyph::fade_in;
+    use pirita_run::pad::glyph::fade_in;
     let mut input = LastInput::default();
     let mut changes = 0;
     for device in [
@@ -650,7 +650,7 @@ fn hints_follow_the_last_pad() {
 #[test]
 fn pad_icons_exist() {
     let dirs = celestina_paint::default_icon_dirs();
-    for glyph in crate::pad::glyph::ALL {
+    for glyph in pirita_run::pad::glyph::ALL {
         for name in [Some(glyph.plain), glyph.mark].into_iter().flatten() {
             assert!(
                 dirs.iter().any(|d| d.join(format!("{name}.svg")).is_file()),
@@ -733,4 +733,257 @@ fn ps_on_the_focused_window_opens_console_mode_when_no_game_is_live() {
             "the watcher owns PS"
         );
     }
+}
+
+#[test]
+fn over_a_game_the_console_draws_no_background_picture() {
+    let lib = library(&["a", "b"]);
+    let act = activity(&[("a", Live::Paused)], &[]).with_paused_last(Some(id("a")));
+    let mut console = Console::over_game(Clock::default());
+    let pad = LastInput::default();
+    let tree = build_with((2560.0, 1440.0), false, &console, &lib, &act, &pad);
+    assert!(node(&tree, crate::view::veil_key()).is_some());
+    assert!(node(&tree, background_key(0)).is_none());
+    assert!(node(&tree, crate::view::manage_key()).is_none());
+    let mut words = Vec::new();
+    celestina_app::controls::testing::texts(&tree, &mut words);
+    assert!(words.contains(&copy::CENTRE_RESUME.to_owned()), "{words:?}");
+    // Back leaves the layer for the game, not for the window.
+    assert_eq!(
+        console.on_pad(PadEvent::Back, &lib, &act),
+        Some(ConsoleAction::KeepPlaying)
+    );
+}
+
+fn runner(name: &str) -> pirita_core::RunnerId {
+    pirita_core::RunnerId(name.to_owned())
+}
+
+#[test]
+fn close_is_listed_only_for_a_live_game() {
+    let lib = library(&["a"]);
+    let panel = Panel::new(id("a"));
+    let idle = activity(&[], &[]);
+    assert!(!panel.rows(&lib, &idle, &[], false).contains(&Row::Close));
+    let live = activity(&[("a", Live::Paused)], &[]);
+    assert!(panel.rows(&lib, &live, &[], true).contains(&Row::Close));
+}
+
+#[test]
+fn options_by_pad_go_back_one_level() {
+    let lib = library(&["a"]);
+    let idle = activity(&[], &[]);
+    let mut console = Console::new(Clock::default());
+    console.offer_runners(vec![runner("wine-a"), runner("wine-b")]);
+    assert_eq!(
+        console.on_pad(PadEvent::Menu, &lib, &idle),
+        Some(ConsoleAction::Options(id("a")))
+    );
+    // Jugar, Entorno, Runner: two presses down.
+    console.on_pad(PadEvent::Nav(Dir::Down), &lib, &idle);
+    console.on_pad(PadEvent::Nav(Dir::Down), &lib, &idle);
+    console.on_pad(PadEvent::Accept, &lib, &idle);
+    let level = |console: &Console| console.panel().map(|p| (p.level.clone(), p.focus()));
+    assert!(matches!(level(&console), Some((Level::Runners, _))));
+    console.on_pad(PadEvent::Back, &lib, &idle);
+    assert!(matches!(level(&console), Some((Level::Main, 2))));
+    // At the main list Back closes the panel and nothing else.
+    assert_eq!(console.on_pad(PadEvent::Back, &lib, &idle), None);
+    assert!(console.panel().is_none());
+}
+
+#[test]
+fn a_runner_picked_in_the_panel_is_asked_of_the_host() {
+    let lib = library(&["a"]);
+    let idle = activity(&[], &[]);
+    let mut console = Console::new(Clock::default());
+    console.offer_runners(vec![runner("wine-a")]);
+    console.on_pad(PadEvent::Menu, &lib, &idle);
+    console.on_pad(PadEvent::Nav(Dir::Down), &lib, &idle);
+    console.on_pad(PadEvent::Nav(Dir::Down), &lib, &idle);
+    console.on_pad(PadEvent::Accept, &lib, &idle);
+    assert_eq!(
+        console.on_pad(PadEvent::Accept, &lib, &idle),
+        Some(ConsoleAction::ChooseRunner(id("a"), runner("wine-a")))
+    );
+}
+
+#[test]
+fn over_a_game_no_copy_is_offered() {
+    let lib = library(&["a", "b"]);
+    let idle = activity(&[], &[]);
+    let mut panel = Panel::new(id("a"));
+    panel.open(Level::Environment, 0);
+    assert_eq!(panel.rows(&lib, &idle, &[], false), [Row::Here, Row::Loose]);
+    assert_eq!(panel.rows(&lib, &idle, &[], true), [Row::Here]);
+    // Nor while anything of the environment runs.
+    let busy = activity(&[("b", Live::Running)], &[]);
+    assert_eq!(panel.rows(&lib, &busy, &[], false), [Row::Here]);
+}
+
+fn texts(view: &View, found: &mut Vec<String>) {
+    if let ViewKind::Text { text, .. } = &view.kind {
+        found.push(text.clone());
+    }
+    view.children.iter().for_each(|child| texts(child, found));
+}
+
+#[test]
+fn starting_offers_cancel() {
+    let a = id("a");
+    let act = activity(&[("a", Live::Starting)], &[]);
+    assert_eq!(primary_action(&act, &a), ConsoleAction::Wait);
+    assert_eq!(
+        secondary_action(&act, &a),
+        ConsoleAction::CloseGame(a.clone())
+    );
+    let library = library(&["a"]);
+    for mut console in [
+        Console::new(Clock::default()),
+        Console::over_game(Clock::default()),
+    ] {
+        assert_eq!(
+            console.on_pad(PadEvent::Back, &library, &act),
+            Some(ConsoleAction::CloseGame(a.clone()))
+        );
+        let shown = build(true, &console, &library, &act);
+        assert!(!has_key(&shown, super::view::options_key()));
+        let mut found = Vec::new();
+        texts(&shown, &mut found);
+        assert!(found.iter().any(|t| t == copy::STARTING), "{found:?}");
+        assert!(found.iter().any(|t| t == copy::CANCEL), "{found:?}");
+    }
+}
+
+#[test]
+fn reduced_motion_keeps_the_text_still() {
+    let library = library(&["a"]);
+    let act = activity(&[("a", Live::Starting)], &[]);
+    let console = Console::new(Clock::default());
+    let first = build(true, &console, &library, &act);
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    assert_eq!(first, build(true, &console, &library, &act));
+}
+
+/// What each input sends for one intention: a key, a pad button, a click.
+fn every_way(
+    console: &Console,
+    library: &Library,
+    activity: &Activity,
+    keysym: u32,
+    pad: PadEvent,
+    click: celestina_ui::Key,
+) -> Vec<(Option<ConsoleAction>, Console)> {
+    let mut ways = Vec::new();
+    for way in 0..3 {
+        let mut console = console.clone();
+        let action = match way {
+            0 => console.on_key(keysym, library, activity),
+            1 => console.on_pad(pad, library, activity),
+            _ => console.on_click(click, library, activity),
+        };
+        ways.push((action, console));
+    }
+    ways
+}
+
+#[test]
+fn every_action_is_reachable_by_keys_pad_and_mouse() {
+    use super::view::{hint_key, Hint};
+    const RETURN: u32 = 0xff0d;
+    const ESCAPE: u32 = 0xff1b;
+    const MENU: u32 = 0xff67;
+    let library = library(&["a"]);
+    let paused = activity(&[("a", Live::Paused)], &[]);
+    let over = Console::over_game(Clock::default());
+    let window = Console::new(Clock::default());
+    let same = |ways: Vec<(Option<ConsoleAction>, Console)>, expected: Option<ConsoleAction>| {
+        for (action, after) in &ways {
+            assert_eq!(*action, expected);
+            assert_eq!(after.panel(), ways[0].1.panel());
+        }
+    };
+    // Play, resume, leave and go back to the game.
+    let play = Some(ConsoleAction::Play(id("a")));
+    let idle = Activity::default();
+    let click = hint_key(Hint::Accept);
+    same(
+        every_way(&window, &library, &idle, RETURN, PadEvent::Accept, click),
+        play,
+    );
+    let resume = Some(ConsoleAction::Resume(id("a")));
+    let click = super::view::primary_key();
+    same(
+        every_way(&over, &library, &paused, RETURN, PadEvent::Accept, click),
+        resume,
+    );
+    let click = hint_key(Hint::Back);
+    let back = Some(ConsoleAction::KeepPlaying);
+    same(
+        every_way(&over, &library, &paused, ESCAPE, PadEvent::Back, click),
+        back,
+    );
+    let leave = Some(ConsoleAction::Manage);
+    same(
+        every_way(&window, &library, &idle, ESCAPE, PadEvent::Back, click),
+        leave,
+    );
+    // "Cancelar" on a game that is opening.
+    let starting = activity(&[("a", Live::Starting)], &[]);
+    let cancel = Some(ConsoleAction::CloseGame(id("a")));
+    same(
+        every_way(&window, &library, &starting, ESCAPE, PadEvent::Back, click),
+        cancel,
+    );
+    // The panel: opened, then a level back.
+    let options = Some(ConsoleAction::Options(id("a")));
+    let click = hint_key(Hint::Options);
+    same(
+        every_way(&over, &library, &paused, MENU, PadEvent::Menu, click),
+        options,
+    );
+    let mut open = over.clone();
+    open.on_key(MENU, &library, &paused);
+    assert!(open.panel().is_some());
+    let click = super::panel_view::panel_hint_key(Hint::Back);
+    let closed = every_way(&open, &library, &paused, ESCAPE, PadEvent::Back, click);
+    assert!(closed.iter().all(|(_, after)| after.panel().is_none()));
+}
+
+#[test]
+fn the_wheel_moves_the_focus() {
+    let library = library(&["a", "b", "c"]);
+    let act = Activity::default();
+    let ids = ids_of(&library);
+    let mut console = Console::new(Clock::default());
+    let wheel = |dy| UiEvent::Scroll(super::view::tile_key(0), 0.0, dy);
+    console.on_event(&wheel(15.0), &library, &act);
+    assert_eq!(console.focused(&ids), 1);
+    // A touchpad's small steps add up to a move.
+    console.on_event(&wheel(-6.0), &library, &act);
+    console.on_event(&wheel(-6.0), &library, &act);
+    assert_eq!(console.focused(&ids), 1);
+    console.on_event(&wheel(-6.0), &library, &act);
+    assert_eq!(console.focused(&ids), 0);
+}
+
+#[test]
+fn the_hints_follow_the_device_used_last() {
+    use super::keys_or_pointer;
+    let tile = super::view::tile_key(0);
+    assert!(keys_or_pointer(&UiEvent::HoverChanged(tile, true)));
+    assert!(keys_or_pointer(&UiEvent::Click(tile)));
+    assert!(keys_or_pointer(&UiEvent::Escape));
+    assert!(!keys_or_pointer(&UiEvent::HoverChanged(tile, false)));
+    let mut input = LastInput::default();
+    let mut texts_for = |device| {
+        input.note(device);
+        let mut found = Vec::new();
+        texts(&build_input(&input), &mut found);
+        found
+    };
+    let pad = texts_for(InputDevice::Pad(PadKind::Sony));
+    assert!(!pad.iter().any(|t| t == copy::CENTRE_KEY_ENTER), "{pad:?}");
+    let keys = texts_for(InputDevice::Keys);
+    assert!(keys.iter().any(|t| t == copy::CENTRE_KEY_ENTER), "{keys:?}");
 }

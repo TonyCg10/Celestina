@@ -7,10 +7,9 @@ pub mod add;
 pub mod bottle;
 mod bring;
 pub mod components;
-mod console_mode;
+pub(crate) mod console_mode;
 pub mod cover_dialog;
 pub mod cover_host;
-pub mod covers;
 pub mod deps;
 mod entries_dialog;
 mod environments;
@@ -27,6 +26,8 @@ pub mod state;
 mod tray;
 pub mod ui;
 
+pub use pirita_console::covers;
+
 pub use tray::hide_key;
 
 /// How often, and how many times, the window rereads the activity after
@@ -34,6 +35,8 @@ pub use tray::hide_key;
 /// proxy's wait.
 const START_READ_EVERY: Duration = Duration::from_millis(500);
 const START_READS: usize = 12;
+/// The most reads spent on a game that is still opening: ten minutes.
+const OPENING_READS: usize = 1200;
 
 #[cfg(test)]
 mod tests;
@@ -83,6 +86,8 @@ use pirita_io::{
 pub const SHORTCUT_ADD: u16 = 1;
 pub const SHORTCUT_SEARCH: u16 = 2;
 pub const SHORTCUT_BACK: u16 = 3;
+/// The Menu key, console mode's "Opciones".
+pub const SHORTCUT_MENU: u16 = 4;
 const KEY_N: u32 = 'n' as u32;
 const KEY_F: u32 = 'f' as u32;
 const KEY_LEFT: u32 = 0xff51;
@@ -112,6 +117,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         key(SHORTCUT_ADD, KEY_N, true, false),
         key(SHORTCUT_SEARCH, KEY_F, true, false),
         key(SHORTCUT_BACK, KEY_LEFT, false, true),
+        key(SHORTCUT_MENU, pirita_console::nav::KEY_MENU, false, false),
     ]
 }
 
@@ -197,7 +203,9 @@ pub enum Message {
     Shown(bool),
     /// A second `pirita --consola` handed over, or this one starts so.
     EnterConsole,
-    Clock(crate::console::Clock),
+    /// A second `pirita --programa ID` handed over.
+    OpenProgram(ProgramId),
+    Clock(pirita_console::Clock),
     Pad(pirita_io::pad::PadKind, pirita_io::pad::PadEvent),
     /// The picture loader decoded a cover: draw a frame that uploads it.
     CoverReady,
@@ -312,7 +320,7 @@ pub struct Pirita {
     menu: Option<OpenMenu>,
     tray: tray::TrayState,
     exe_for: Option<ProgramId>,
-    console: Option<crate::console::Console>,
+    console: Option<pirita_console::Console>,
     /// The paused game the console waits on.
     awaiting: Option<console_mode::Awaiting>,
     /// The gamepad reader, held while the console shows.
@@ -321,7 +329,7 @@ pub struct Pirita {
     last_input: pirita_io::pad::LastInput,
     /// The main window holds the keyboard focus; the console ignores the pad otherwise.
     focused: bool,
-    clock: crate::console::Clock,
+    clock: pirita_console::Clock,
     start_console: bool,
     home: Option<PathBuf>,
     probe: Option<first_start::Probe>,
@@ -366,15 +374,36 @@ fn manage_words(error: manage::ManageError) -> String {
     }
 }
 
-/// The command that starts `pirita --run <id>` in a session of its own.
-pub fn play_argv(setsid: &Path, exe: &Path, id: &ProgramId) -> Vec<OsString> {
+/// The command that starts `pirita <mode> <id>` in a session of its own.
+pub fn self_argv(setsid: &Path, exe: &Path, mode: &str, id: &ProgramId) -> Vec<OsString> {
     vec![
         setsid.as_os_str().to_owned(),
         OsString::from("--fork"),
         exe.as_os_str().to_owned(),
-        OsString::from("--run"),
+        OsString::from(mode),
         OsString::from(&id.0),
     ]
+}
+
+/// How starting a program went.
+pub enum Launched {
+    /// It is isolated and `bwrap` is missing: it was not started.
+    NoSandbox,
+    Played(Result<(), String>),
+}
+
+/// Starts `id` in a watcher of its own. An isolated program never starts
+/// without `bwrap`: the watcher refuses too, but only its log would say so.
+/// Blocks.
+pub(crate) fn launch(path: &std::ffi::OsStr, id: &ProgramId, isolated: bool) -> Launched {
+    if isolated && tools::which(path, "bwrap").is_none() {
+        return Launched::NoSandbox;
+    }
+    // The last failure is this start's to replace.
+    if let Ok(runtime) = celestina_core::xdg::runtime_dir() {
+        crate::run::state::clear_failure(&runtime, id);
+    }
+    Launched::Played(spawn_self(path, "--run", id))
 }
 
 /// winetricks' newest script under `tools` and its version (the file's suffix).
@@ -442,7 +471,7 @@ impl Pirita {
             pad: None,
             last_input: pirita_io::pad::LastInput::default(),
             focused: true,
-            clock: crate::console::Clock::default(),
+            clock: pirita_console::Clock::default(),
             start_console: false,
             home: None,
             probe: None,
@@ -484,6 +513,15 @@ impl Pirita {
         self.posts.clone()
     }
 
+    /// Opens on the page of `id` (`pirita --programa`); the loaded library
+    /// drops a page whose program is gone.
+    pub fn starting_on(mut self, id: Option<ProgramId>) -> Pirita {
+        if let Some(id) = id {
+            self.page = Page::Program(id);
+        }
+        self
+    }
+
     /// Opens in console mode once the loop runs (`pirita --consola`).
     pub fn starting_in_console(mut self, on: bool) -> Pirita {
         self.start_console = on;
@@ -501,7 +539,7 @@ impl Pirita {
     /// Starts the first reads: bottles, runners and activity.
     pub fn start(&mut self) {
         if let Some(delivery) = self.posts.delivery() {
-            self.covers.connect(delivery);
+            self.covers.connect(delivery, || Message::CoverReady);
         }
         self.reload();
         self.read_runners();
@@ -588,15 +626,35 @@ impl Pirita {
         });
     }
 
-    /// Rereads the activity until the watcher of `id` shows it running or
-    /// failed: a sandbox can fail seconds after the watcher was started.
+    /// The page's "Jugar", which does nothing while the game opens.
+    fn play_unless_opening(&mut self, id: &ProgramId) {
+        if self.activity.live_of(id) != Some(state::Live::Starting) {
+            self.play(id);
+        }
+    }
+
+    /// Rereads the activity until the watcher of `id` shows it past its
+    /// start or failed: a sandbox can fail seconds after the watcher was
+    /// started, and a first prefix takes long.
     fn follow_start(&self, id: ProgramId) {
         let source = Arc::clone(&self.source);
         self.spawn("pirita-start-watch", move |post| {
-            for _ in 0..START_READS {
+            let mut seen = false;
+            for read in 0..OPENING_READS {
                 thread::sleep(START_READ_EVERY);
+                // While it stays opening there is nothing new to read.
+                if seen && source.live().get(&id) == Some(&state::Live::Starting) {
+                    continue;
+                }
                 let activity = source.read();
-                let settled = activity.live_of(&id).is_some() || activity.failure_of(&id).is_some();
+                let live = activity.live_of(&id);
+                // Opened or failed; or a watcher that left nothing to see.
+                let settled = match live {
+                    Some(state::Live::Starting) => false,
+                    Some(_) => true,
+                    None => seen || read >= START_READS || activity.failure_of(&id).is_some(),
+                };
+                seen |= live.is_some();
                 if !post(Message::Activity(activity)) || settled {
                     break;
                 }
@@ -652,9 +710,7 @@ impl Pirita {
         true
     }
 
-    /// Starts the program in a watcher of its own. An isolated program never
-    /// starts without `bwrap`: the watcher refuses too, but only its log would
-    /// say so.
+    /// [`launch`]es the program on a worker.
     fn play(&mut self, id: &ProgramId) {
         // A retry: the plate goes, and comes back if the watcher fails again.
         self.activity.clear_failure(id);
@@ -669,12 +725,10 @@ impl Pirita {
         });
         let id = id.clone();
         self.spawn("pirita-play", move |post| {
-            if isolated && tools::which(&path, "bwrap").is_none() {
-                post(Message::NoSandbox(id));
-                return;
-            }
-            let played = spawn_run(&path, &id);
-            post(Message::Played(id, played));
+            match launch(&path, &id, isolated) {
+                Launched::NoSandbox => post(Message::NoSandbox(id)),
+                Launched::Played(played) => post(Message::Played(id, played)),
+            };
         });
     }
 
@@ -1558,7 +1612,11 @@ impl Pirita {
             self.back(cx);
         } else if key == program::play_key() || key == program::retry_key() {
             if let Some(id) = self.current_program() {
-                self.play(&id);
+                self.play_unless_opening(&id);
+            }
+        } else if key == program::cancel_start_key() {
+            if let Some(id) = self.current_program() {
+                self.ask_watcher(id, crate::run::state::Ask::Close);
             }
         } else if key == program::cover_key() {
             if let Some(id) = self.current_program() {
@@ -1661,7 +1719,12 @@ impl Pirita {
     fn grid_or_list_pressed(&mut self, key: Key, cx: &mut AppCx<'_>) -> bool {
         match library::tile_of(key, &self.shown_ids()) {
             Some((id, true)) => {
-                self.play(&id);
+                // The same button cancels while the game opens.
+                if self.activity.live_of(&id) == Some(state::Live::Starting) {
+                    self.ask_watcher(id, crate::run::state::Ask::Close);
+                } else {
+                    self.play(&id);
+                }
                 true
             }
             Some((id, false)) => {
@@ -1942,6 +2005,19 @@ impl Pirita {
             Message::Preferences(preferences) => self.preferences_read(preferences),
             Message::Shown(ready) => self.window_shown(ready, cx),
             Message::EnterConsole => self.enter_console(cx),
+            Message::OpenProgram(id) => {
+                // The layer over a game may have just changed it on disk.
+                self.reload();
+                if self.in_console() {
+                    self.leave_console(true, cx);
+                }
+                // A launch that hid the console must not bring it back over
+                // the page asked for.
+                let _ = self.tray.visibility.take_console();
+                self.raise(cx);
+                self.go(Page::Program(id), cx);
+                cx.redraw();
+            }
             Message::Clock(clock) => self.console_clock(clock),
             Message::Pad(kind, event) => self.console_pad(kind, event, cx),
             Message::Loaded(library, problems) => {
@@ -1971,6 +2047,11 @@ impl Pirita {
             Message::Catalogue(msg) => self.catalogue_message(msg, cx),
             Message::Activity(mut activity) => {
                 activity.carry_failures(&self.activity);
+                // The layer over a game writes its choices to disk, and its
+                // game resuming is what the window hears of them.
+                if activity.live() != self.activity.live() && self.console.is_none() {
+                    self.reload();
+                }
                 self.activity = activity;
                 self.installer_progress();
                 self.follow_console(cx);
@@ -2002,7 +2083,9 @@ impl Pirita {
                 });
                 match (choice, wine) {
                     (Some(RunnerChoice::Warn(warning)), _) => {
-                        self.warning = Some((program, warning))
+                        if !self.console_warns(&program, &warning) {
+                            self.warning = Some((program, warning));
+                        }
                     }
                     (Some(RunnerChoice::Apply), _) => {
                         self.edit_program(&program, Edit::Runner(runner));
@@ -2047,7 +2130,13 @@ impl Pirita {
                 }
             }
             Message::Played(id, Ok(())) => self.follow_start(id),
-            Message::Played(_, Err(_)) => Self::notice(cx, copy::NOTICE_PLAY_FAILED, true),
+            Message::Played(id, Err(error)) => {
+                eprintln!("pirita: {error}");
+                // On the tile and the page too: console mode shows no notice.
+                self.activity
+                    .set_failure(&id, crate::run::state::Failure::Start);
+                Self::notice(cx, copy::NOTICE_PLAY_FAILED, true);
+            }
             Message::NoSandbox(id) => {
                 self.activity
                     .set_failure(&id, crate::run::state::Failure::NoBwrap);
@@ -2486,12 +2575,13 @@ pub fn add_filter() -> FileFilter {
     }
 }
 
-/// Starts `pirita --run <id>` detached with `setsid`.
-fn spawn_run(path: &std::ffi::OsStr, id: &ProgramId) -> Result<(), String> {
+/// Starts `pirita <mode> <id>` in a session of its own; blocks until it is
+/// started.
+pub(crate) fn spawn_self(path: &std::ffi::OsStr, mode: &str, id: &ProgramId) -> Result<(), String> {
     let setsid =
         tools::which(path, "setsid").ok_or_else(|| "setsid is not installed".to_owned())?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let argv = play_argv(&setsid, &exe, id);
+    let exe = pirita_io::own_exe::own_exe().map_err(|e| e.to_string())?;
+    let argv = self_argv(&setsid, &exe, mode, id);
     let Some((program, args)) = argv.split_first() else {
         return Err("empty command".to_owned());
     };
@@ -2502,7 +2592,11 @@ fn spawn_run(path: &std::ffi::OsStr, id: &ProgramId) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
-    child.wait().map(|_| ()).map_err(|e| e.to_string())
+    let status = child.wait().map_err(|e| e.to_string())?;
+    status
+        .success()
+        .then_some(())
+        .ok_or_else(|| format!("setsid ended with {status}"))
 }
 
 impl App for Pirita {
@@ -2510,7 +2604,7 @@ impl App for Pirita {
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
         if let Some(console) = &self.console {
-            return crate::console::view(
+            return pirita_console::view(
                 cx,
                 console,
                 &self.library,
@@ -2556,6 +2650,9 @@ impl App for Pirita {
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
         if self.in_console() {
+            if id == SHORTCUT_MENU {
+                self.console_menu(cx);
+            }
             return;
         }
         match id {

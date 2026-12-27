@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use melibea_client::{ActionResult, ActionStatus};
+use pirita_core::ids::ProgramId;
+use pirita_io::own_exe::own_exe;
 use pirita_io::watch::guide;
 use pirita_io::watch::melibea::{Client, MelibeaError};
 use pirita_io::watch::output;
@@ -21,6 +23,8 @@ use crate::run::state::{self, Ask, LiveState, Marker};
 
 /// Starts console mode; the flag is set if it ends badly.
 type Opener = Box<dyn Fn(Arc<AtomicBool>) -> std::io::Result<()>>;
+/// [`Opener`] for the layer over one program's paused game.
+type OverOpener = Box<dyn Fn(&ProgramId, Arc<AtomicBool>) -> std::io::Result<()>>;
 
 /// Whether Melibea did what was asked; says why when it did not.
 fn applied(reply: Result<ActionResult, MelibeaError>) -> bool {
@@ -121,7 +125,11 @@ pub struct Bridge {
     pub(super) runtime: Option<PathBuf>,
     presses: guide::Presses,
     was_paused: bool,
+    /// The game has no window yet.
+    starting: bool,
     pub(super) open_console: Opener,
+    /// What a pause asked by Guide shows instead of the strip.
+    pub(super) open_over: OverOpener,
     /// Set when the console that was opened ended badly.
     console_failed: Arc<AtomicBool>,
 }
@@ -147,11 +155,31 @@ impl Bridge {
             runtime: celestina_core::xdg::runtime_dir().ok(),
             presses: guide::Presses::default(),
             was_paused: false,
-            open_console: Box::new(|failed| {
-                actions::open_console(&std::env::current_exe()?, failed)
-            }),
+            starting: false,
+            open_console: Box::new(|failed| actions::open_console(&own_exe()?, failed)),
+            open_over: Box::new(|id, failed| actions::open_over(&own_exe()?, id, failed)),
             console_failed: Arc::default(),
         }
+    }
+
+    /// Whether the game still waits for its first window.
+    pub fn set_starting(&mut self, starting: bool) {
+        self.starting = starting;
+    }
+
+    /// The game's first window, for who has to focus it.
+    pub fn set_window(&mut self, window: Option<u64>) {
+        self.marker.set_window(window);
+    }
+
+    /// Says why the game did not open, in place of its live state.
+    pub fn fail(&mut self, failure: state::Failure) {
+        self.marker.fail(failure);
+    }
+
+    /// Whether someone asked for the game to be closed.
+    pub fn is_closing(&self) -> bool {
+        self.closing
     }
 
     /// A press of Guide, which this watcher answers.
@@ -170,7 +198,7 @@ impl Bridge {
         }
     }
 
-    /// The console opens instead of the strip for a pause Guide asked for,
+    /// Console mode over the game opens instead of the strip for a pause Guide asked for,
     /// by this watcher's press or another's; a console that does not open
     /// leaves the strip.
     fn pause_ui(&mut self, state: PauseState) {
@@ -182,7 +210,8 @@ impl Bridge {
                 .is_some_and(|runtime| guide::claim_console(runtime, SystemTime::now()));
             if guided {
                 self.console_failed.store(false, Ordering::SeqCst);
-                match (self.open_console)(Arc::clone(&self.console_failed)) {
+                let failed = Arc::clone(&self.console_failed);
+                match (self.open_over)(&self.close.program, failed) {
                     Ok(()) => self.publisher.set_quiet(true),
                     Err(error) => eprintln!("pirita: console mode: {error}"),
                 }
@@ -196,7 +225,15 @@ impl Bridge {
     }
 
     pub fn publish(&mut self, state: PauseState, paused: Duration, now: Instant) {
+        // A launcher's first window goes; the frozen one is the game's.
+        if let PauseState::Paused {
+            window_id: Some(id),
+        } = state
+        {
+            self.marker.set_window(Some(id));
+        }
         self.marker.set(match state {
+            PauseState::Running if self.starting => LiveState::Starting,
             PauseState::Running => LiveState::Running,
             PauseState::Paused { window_id } => LiveState::Paused { window_id },
         });
@@ -215,7 +252,12 @@ impl Bridge {
         for msg in messages {
             // Asked here, on the watcher's thread, never on the strip's.
             if let Msg::Paused { window_id } = msg {
-                (self.post)(Msg::Output(window_id.and_then(output::output_of)));
+                let name = window_id.and_then(output::output_of);
+                // Without the focus on its output the strip gets no keyboard.
+                if let Some(name) = &name {
+                    output::focus_output(name);
+                }
+                (self.post)(Msg::Output(name));
             }
             (self.post)(msg);
         }

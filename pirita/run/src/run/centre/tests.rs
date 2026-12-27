@@ -465,6 +465,7 @@ struct Watcher {
     bridge: Bridge,
     posted: Rc<RefCell<Vec<Msg>>>,
     opened: Rc<Cell<u32>>,
+    started: Rc<RefCell<Vec<String>>>,
     failed: Rc<RefCell<Option<Arc<AtomicBool>>>>,
 }
 
@@ -496,7 +497,10 @@ impl Watcher {
         let failed = Rc::new(RefCell::new(None));
         let (count, flag) = (Rc::clone(&opened), Rc::clone(&failed));
         bridge.runtime = Some(scratch.0.clone());
-        bridge.open_console = Box::new(move |given| {
+        let started = Rc::new(RefCell::new(Vec::new()));
+        let names = Rc::clone(&started);
+        bridge.open_over = Box::new(move |id, given| {
+            names.borrow_mut().push(id.0.clone());
             count.set(count.get() + 1);
             *flag.borrow_mut() = Some(given);
             Ok(())
@@ -505,6 +509,7 @@ impl Watcher {
             bridge,
             posted,
             opened,
+            started,
             failed,
         }
     }
@@ -523,13 +528,14 @@ const FROZEN: PauseState = PauseState::Paused { window_id: None };
 const STRIP: Msg = Msg::Paused { window_id: None };
 
 #[test]
-fn a_guide_pause_opens_the_console_without_the_strip() -> Result<(), Box<dyn std::error::Error>> {
+fn a_guide_pause_starts_the_layer_for_that_game() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::new("guided")?;
     let mut game = Watcher::new(&scratch, "a");
     game.publish(PauseState::Running);
     guide::mark_console(&scratch.0)?;
     assert_eq!(game.publish(FROZEN), Vec::new());
     assert_eq!(game.opened.get(), 1);
+    assert_eq!(*game.started.borrow(), ["a"]);
     // The window id learnt later shows no strip either.
     assert_eq!(
         game.publish(PauseState::Paused { window_id: Some(4) }),
@@ -579,7 +585,7 @@ fn a_console_that_does_not_open_leaves_the_strip() -> Result<(), Box<dyn std::er
     assert_eq!(game.publish(FROZEN), vec![STRIP]);
 
     let mut unspawned = Watcher::new(&scratch, "b");
-    unspawned.bridge.open_console = Box::new(|_| Err(std::io::ErrorKind::NotFound.into()));
+    unspawned.bridge.open_over = Box::new(|_, _| Err(std::io::ErrorKind::NotFound.into()));
     guide::mark_console(&scratch.0)?;
     assert_eq!(unspawned.publish(FROZEN), vec![STRIP]);
     Ok(())

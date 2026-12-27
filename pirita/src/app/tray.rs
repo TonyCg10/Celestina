@@ -3,6 +3,7 @@
 
 use std::{
     collections::BTreeMap,
+    collections::BTreeSet,
     sync::{Arc, Mutex, PoisonError},
     thread,
     time::Duration,
@@ -109,12 +110,14 @@ impl Pirita {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone_from(live);
+        // A game still opening shows that here, and can be cancelled: only
+        // its window on screen hides this one, and nothing moves meanwhile.
+        let Some(shown) = shown_games(live) else {
+            return;
+        };
         // An installer runs as a game does; its dialog stays in front.
         let may_hide = self.add.is_none();
-        let asked = self
-            .tray
-            .visibility
-            .games(live.keys().cloned().collect(), may_hide);
+        let asked = self.tray.visibility.games(shown, may_hide);
         let hides_console = asked == Move::Hide && self.in_console();
         self.apply_move(asked, cx);
         if hides_console {
@@ -263,4 +266,15 @@ impl Pirita {
             }
         }
     }
+}
+
+/// The games the window's visibility goes by: those past their start. `None`
+/// while all there is are games still opening.
+pub(super) fn shown_games(live: &BTreeMap<ProgramId, Live>) -> Option<BTreeSet<ProgramId>> {
+    let shown: BTreeSet<ProgramId> = live
+        .iter()
+        .filter(|(_, state)| **state != Live::Starting)
+        .map(|(id, _)| id.clone())
+        .collect();
+    (!shown.is_empty() || live.is_empty()).then_some(shown)
 }

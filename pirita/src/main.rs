@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use celestina_app::{activation::Handoff, run};
 use pirita::{
-    activation,
+    activation::{self, Ask},
     app::{window_options, Message, Pirita},
     args::{Args, Mode},
 };
@@ -13,26 +13,34 @@ use pirita::{
 fn main() -> ExitCode {
     match Args::parse(std::env::args_os().skip(1)) {
         Ok(args) => match args.mode {
-            Mode::Window => window(&args, false),
-            Mode::Console => window(&args, true),
+            Mode::Window => window(&args, Ask::Window),
+            Mode::Console => window(&args, Ask::Console),
+            Mode::Program(ref id) => window(&args, Ask::Program(id.clone())),
             Mode::Run(id) => pirita::run::main(id),
+            Mode::Over(ref id) => pirita::over::main(id.clone(), &args.common),
         },
         Err(problem) => {
             eprintln!(
-                "pirita: {problem}\nusage: pirita [--consola | --run PROGRAM-ID] [--exit-after SECONDS] [--metrics]"
+                "pirita: {problem}\nusage: pirita [--consola | --run ID | --sobre ID | --programa ID] [--exit-after SECONDS] [--metrics]"
             );
             ExitCode::from(2)
         }
     }
 }
 
-fn window(args: &Args, console: bool) -> ExitCode {
+fn window(args: &Args, ask: Ask) -> ExitCode {
     // Claim the name before any window exists: a second launch hands over to
     // the first and exits 0 here.
     let raise: Handoff<Message> = Handoff::new();
-    let owner = activation::claim(&raise, console);
+    let owner = activation::claim(&raise, &ask);
     let options = window_options(args.common.exit_after, args.common.metrics);
-    let app = Pirita::from_env().starting_in_console(console);
+    let page = match &ask {
+        Ask::Program(id) => Some(id.clone()),
+        _ => None,
+    };
+    let app = Pirita::from_env()
+        .starting_in_console(ask == Ask::Console)
+        .starting_on(page);
     let posts = app.posts();
     let outcome = run(app, options, |sender| {
         raise.connect_sender(sender.clone());

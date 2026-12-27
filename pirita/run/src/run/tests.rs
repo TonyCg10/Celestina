@@ -503,8 +503,8 @@ fn close_kills_wineserver_inside_the_sandbox() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
-fn a_failed_start_is_left_for_the_window_once() -> Result<(), Box<dyn std::error::Error>> {
-    use super::state::{read_all, take_failures, write_failure, Failure, LiveState, Marker};
+fn a_failed_start_is_left_for_every_reader() -> Result<(), Box<dyn std::error::Error>> {
+    use super::state::{read_all, read_failures, write_failure, Failure, LiveState, Marker};
     let root = Scratch::new("failed")?;
     let runtime = root.0.join("runtime");
     let proc_root = root.0.join("proc");
@@ -516,20 +516,22 @@ fn a_failed_start_is_left_for_the_window_once() -> Result<(), Box<dyn std::error
     write_failure(&runtime, &a, Failure::NoBwrap);
     write_failure(&runtime, &b, Failure::Start);
     write_failure(&runtime, &c, Failure::Bus);
+    let d = ProgramId("d".into());
+    write_failure(&runtime, &d, Failure::Ended(3));
     // A failure is no live watcher: the program may start again.
     assert!(read_all(&runtime, &proc_root).is_empty());
     assert!(!super::is_live(&runtime, &proc_root, &a));
-    let found = take_failures(&runtime);
+    let found = read_failures(&runtime);
     assert_eq!(found.get(&a), Some(&Failure::NoBwrap));
     assert_eq!(found.get(&b), Some(&Failure::Start));
     assert_eq!(found.get(&c), Some(&Failure::Bus));
-    // Shown once: the files are gone.
-    assert!(take_failures(&runtime).is_empty());
+    // Every reader finds it: the window and the layer both look.
+    assert_eq!(read_failures(&runtime), found);
     // A stale failure is replaced by the next start's live state.
     write_failure(&runtime, &a, Failure::Start);
     let mut marker = Marker::new(Some(&runtime), &a);
     marker.set(LiveState::Running);
-    assert!(take_failures(&runtime).is_empty());
+    assert!(!read_failures(&runtime).contains_key(&a));
     assert!(super::state::live_dir(&runtime).join("a").exists());
     // An id that cannot be a file name is never written.
     write_failure(&runtime, &ProgramId("../x".into()), Failure::Start);
@@ -554,12 +556,15 @@ fn run_errors_name_their_failure() {
         RunError::Bus(SandboxError::Start("no socket".into())).failure(),
         Some(Failure::Bus)
     );
-    assert_eq!(RunError::NoRunner("w".into()).failure(), None);
+    assert_eq!(
+        RunError::NoRunner("w".into()).failure(),
+        Some(Failure::NoRunner)
+    );
 }
 
 #[test]
 fn a_failure_never_replaces_a_live_watcher() -> Result<(), Box<dyn std::error::Error>> {
-    use super::state::{read_all, take_failures, write_failure_in, Failure, LiveState, Marker};
+    use super::state::{read_all, read_failures, write_failure_in, Failure, LiveState, Marker};
     let root = Scratch::new("failed-live")?;
     let runtime = root.0.join("runtime");
     let proc_root = root.0.join("proc");
@@ -579,22 +584,101 @@ fn a_failure_never_replaces_a_live_watcher() -> Result<(), Box<dyn std::error::E
         Some(&LiveState::Running)
     );
     // Reading failures leaves a live state where it was.
-    assert!(take_failures(&runtime).is_empty());
+    assert!(read_failures(&runtime).is_empty());
     assert_eq!(
         read_all(&runtime, &proc_root).get(&id),
         Some(&LiveState::Running)
     );
     drop(marker);
     write_failure_in(&runtime, &proc_root, &id, Failure::Bus);
-    assert_eq!(take_failures(&runtime).get(&id), Some(&Failure::Bus));
-    // Nothing is left behind by the claim.
+    assert_eq!(read_failures(&runtime).get(&id), Some(&Failure::Bus));
+    // A retry forgets it, and only it.
+    super::state::clear_failure(&runtime, &id);
+    assert!(read_failures(&runtime).is_empty());
     assert_eq!(fs::read_dir(super::state::live_dir(&runtime))?.count(), 0);
     Ok(())
 }
 
 #[test]
 fn an_unisolated_spawn_failure_is_no_sandbox_failure() {
-    use super::RunError;
+    use super::{state::Failure, RunError};
     use pirita_io::sandbox::SandboxError;
-    assert_eq!(RunError::Spawn(SandboxError::Empty).failure(), None);
+    assert_eq!(
+        RunError::Spawn(SandboxError::Empty).failure(),
+        Some(Failure::Launch)
+    );
+}
+
+/// A niri that lists no window `lists` times, then one of pid 42.
+fn niri_with_a_late_window(path: &Path, lists: usize) -> std::io::Result<()> {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::os::unix::net::UnixListener::bind(path)?;
+    std::thread::spawn(move || {
+        for (n, stream) in listener.incoming().flatten().enumerate() {
+            let mut request = String::new();
+            if BufReader::new(&stream).read_line(&mut request).is_err() {
+                continue;
+            }
+            let windows = if n < lists {
+                "[]"
+            } else {
+                r#"[{"id":9,"pid":42,"app_id":"game"}]"#
+            };
+            let _ = writeln!(&stream, r#"{{"Ok":{{"Windows":{windows}}}}}"#);
+        }
+    });
+    Ok(())
+}
+
+#[test]
+fn a_game_is_starting_until_it_has_a_window() -> Result<(), Box<dyn std::error::Error>> {
+    use super::Opening;
+    use pirita_io::watch::output::FirstWindow;
+    let root = Scratch::new("opening")?;
+    let socket = root.0.join("niri");
+    // Before the launch, one look with nothing, then the window.
+    niri_with_a_late_window(&socket, 2)?;
+    let start = Instant::now();
+    let mut opening = Opening::new(FirstWindow::over(Some(&socket), &root.0), start);
+    let step = Duration::from_millis(500);
+    // No process of the game yet: nothing to look for.
+    assert_eq!(opening.over(&[], start), None);
+    assert_eq!(opening.over(&[42], start + step), None);
+    assert!(opening.waiting());
+    assert_eq!(opening.over(&[42], start + 2 * step), Some(Some(9)));
+    assert!(!opening.waiting());
+    // A game that never shows one counts as running after a minute.
+    let mut silent = Opening::new(FirstWindow::over(Some(&socket), &root.0), start);
+    assert_eq!(silent.over(&[7], start + step), None);
+    assert_eq!(
+        silent.over(&[7], start + Duration::from_secs(60)),
+        Some(None)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_ends_starting_says_so() -> Result<(), Box<dyn std::error::Error>> {
+    use super::state::{read_all, read_failures, Failure, LiveState, Marker};
+    let root = Scratch::new("ended")?;
+    let runtime = root.0.join("runtime");
+    let proc_root = root.0.join("proc");
+    let id = ProgramId("a".into());
+    let mut marker = Marker::new(Some(&runtime), &id);
+    marker.set(LiveState::Starting);
+    let own = proc_root.join(std::process::id().to_string());
+    fs::create_dir_all(&own)?;
+    fs::write(own.join("cmdline"), "pirita\0--run\0a\0")?;
+    assert_eq!(
+        read_all(&runtime, &proc_root).get(&id),
+        Some(&LiveState::Starting)
+    );
+    // The reason takes the marker's place, survives it, and is there for
+    // every reader.
+    marker.fail(Failure::Ended(3));
+    drop(marker);
+    for _ in 0..2 {
+        assert_eq!(read_failures(&runtime).get(&id), Some(&Failure::Ended(3)));
+    }
+    Ok(())
 }

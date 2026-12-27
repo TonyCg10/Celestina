@@ -668,6 +668,10 @@ pub struct PageData<'a> {
     pub content_width: f32,
 }
 
+pub fn cancel_start_key() -> Key {
+    Key::named("pirita-program-cancel-start")
+}
+
 pub fn play_key() -> Key {
     Key::named("pirita-program-play")
 }
@@ -882,11 +886,57 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     let line = copy::program_line(&place, played.as_ref().map(|(s, w)| (*s, w.as_str())));
     let scale = &cx.theme.type_scale;
     let live = data.activity.live_of(&program.id);
-    let play_label = match live {
-        Some(super::state::Live::Paused) => copy::PAUSED,
-        Some(super::state::Live::Running) => copy::PLAYING,
-        None => copy::PLAY,
-    };
+    let play_label = live.map_or(copy::PLAY, pirita_console::live_words);
+    let starting = live == Some(super::state::Live::Starting);
+    let mut play = button_with_icon(
+        play_key(),
+        "media-play-fill",
+        play_label,
+        ButtonKind::Main,
+        true,
+        cx,
+    );
+    if starting {
+        if let Some(mark) = play.children.first_mut() {
+            *mark = pirita_console::ui::busy_ring(
+                Key::named("pirita-program-opening-ring"),
+                cx,
+                icon::SM,
+                border::FOCUS,
+                Role::AccentInk,
+            );
+        }
+    }
+    let mut actions = view::row(Key::named("pirita-program-actions"))
+        .gap(cx.theme.spacing.sm)
+        .padding_xy(0.0, cx.theme.spacing.sm)
+        .child(play);
+    if starting {
+        actions = actions.child(button_with_icon(
+            cancel_start_key(),
+            "x",
+            copy::CANCEL,
+            ButtonKind::Normal,
+            true,
+            cx,
+        ));
+    }
+    let actions = actions
+        .child(button_with_icon(
+            folder_key(),
+            "folder-open",
+            copy::OPEN_FOLDER,
+            ButtonKind::Normal,
+            true,
+            cx,
+        ))
+        .child(icon_button(
+            more_key(),
+            "settings",
+            Label::new(copy::MORE_ACTIONS),
+            true,
+            cx,
+        ));
     let info = view::col(Key::named("pirita-program-info"))
         .grow()
         .gap(cx.theme.spacing.xs)
@@ -904,34 +954,7 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
             Weight::Regular,
             Role::TextLo,
         ))
-        .child(
-            view::row(Key::named("pirita-program-actions"))
-                .gap(cx.theme.spacing.sm)
-                .padding_xy(0.0, cx.theme.spacing.sm)
-                .child(button_with_icon(
-                    play_key(),
-                    "media-play-fill",
-                    play_label,
-                    ButtonKind::Main,
-                    true,
-                    cx,
-                ))
-                .child(button_with_icon(
-                    folder_key(),
-                    "folder-open",
-                    copy::OPEN_FOLDER,
-                    ButtonKind::Normal,
-                    true,
-                    cx,
-                ))
-                .child(icon_button(
-                    more_key(),
-                    "settings",
-                    Label::new(copy::MORE_ACTIONS),
-                    true,
-                    cx,
-                )),
-        );
+        .child(actions);
     view::row(Key::named("pirita-program-header"))
         .gap(cx.theme.spacing.lg)
         .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.sm)
@@ -1019,7 +1042,7 @@ fn failure_plate(cx: &ViewCx<'_>, name: &str, failure: crate::run::state::Failur
         .child(
             ui::text(
                 Key::named("pirita-sandbox-failed-title"),
-                &copy::sandbox_failed_title(name),
+                &copy::failure_title(name, failure),
                 scale.body,
                 Weight::Semibold,
                 Role::TextHi,
@@ -1029,7 +1052,7 @@ fn failure_plate(cx: &ViewCx<'_>, name: &str, failure: crate::run::state::Failur
         .child(
             ui::text(
                 Key::named("pirita-sandbox-failed-body"),
-                copy::sandbox_failure(failure),
+                &copy::failure_words(failure),
                 scale.row_secondary,
                 Weight::Regular,
                 Role::TextLo,

@@ -2,8 +2,8 @@
 # written in Rust on `celestina-app`. This package is its own workspace root
 # with its own lockfile.
 [workspace]
-members = [".", "run"]
-default-members = [".", "run"]
+members = [".", "console", "run"]
+default-members = [".", "console", "run"]
 resolver = "2"
 
 [workspace.package]
@@ -52,6 +52,8 @@ celestina-app = { path = "../celestina/crates/celestina-app", default-features =
 celestina-app-kit = { path = "../celestina/crates/celestina-app-kit" }
 # The shared page frame, dialogs, states and selection marks.
 celestina-app-pieces = { path = "../celestina/crates/celestina-app/pieces" }
+# The layer over a paused game (`pirita --sobre`) runs on an overlay surface.
+celestina-app-overlay = { path = "../celestina/crates/celestina-app-overlay" }
 # Pirita's domain: programs, prefixes, runners and launch plans.
 pirita-core = { path = "../celestina-rs/crates/pirita-core" }
 # Pirita's host IO: children, copies, downloads, Wine, winetricks, the sandbox.
@@ -73,6 +75,9 @@ taffy = { version = "0.15", default-features = false, features = ["std", "flexbo
 celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
 # The watcher, control centre and pad glyphs (`pirita-run`, pirita/run).
 pirita-run = { path = "run" }
+# Console mode (`pirita-console`, pirita/console), shown by the window and by
+# the layer over a frozen game.
+pirita-console = { path = "console" }
 
 [dev-dependencies]
 # The tests' shared measure and lookups (`controls::testing`); on for tests

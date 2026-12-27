@@ -172,6 +172,7 @@ pub fn tile_of(key: Key, shown: &[ProgramId]) -> Option<(ProgramId, bool)> {
 
 fn badge(index: usize, badge: Badge, cx: &ViewCx<'_>) -> View {
     let (glyph, words, tint) = match badge {
+        Badge::Starting => ("circle", copy::STARTING, Role::TextHi),
         Badge::Paused => ("media-pause", copy::PAUSED, Role::TextHi),
         Badge::Running => ("circle", copy::PLAYING, Role::Success),
         Badge::Failed => ("circle-alert", copy::NOT_STARTED, Role::Warning),
@@ -225,7 +226,19 @@ fn tile(
     if let Some(state) = card.badge {
         cover = cover.child(badge(index, state, cx));
     }
-    if lit.hovered || lit.focused || play.hovered || play.focused {
+    let starting = card.badge == Some(Badge::Starting);
+    if starting {
+        cover = cover.child(
+            view::col(Key::indexed("pirita-tile-opening", index as u64))
+                .size(cover_size.0, cover_size.1)
+                .radius(cx.theme.metrics.radius.md)
+                .stroke(Role::Accent)
+                .stroke_width(border::FOCUS)
+                .absolute(0.0, 0.0),
+        );
+    }
+    // While it opens the button stays, turning, and cancels.
+    if starting || lit.hovered || lit.focused || play.hovered || play.focused {
         let mut button = ui::centred(
             view::col(tile_play_key(index))
                 .size(PLAY_SIZE, PLAY_SIZE)
@@ -236,18 +249,26 @@ fn tile(
                     (cover_size.0 - PLAY_SIZE) / 2.0,
                     (cover_size.1 - PLAY_SIZE) / 2.0,
                 )
-                .label(copy::PLAY)
+                .label(if starting { copy::CANCEL } else { copy::PLAY })
                 .interactive()
                 .focusable(),
         )
-        .child(
+        .child(if starting {
+            pirita_console::ui::busy_ring(
+                Key::indexed("pirita-tile-opening-ring", index as u64),
+                cx,
+                icon::SM,
+                border::FOCUS,
+                Role::Canvas,
+            )
+        } else {
             view::icon(
                 Key::indexed("pirita-tile-play-icon", index as u64),
                 "media-play-fill",
                 icon::SM,
             )
-            .tint(Role::Canvas),
-        );
+            .tint(Role::Canvas)
+        });
         button.style.align_items = taffy::AlignItems::CENTER;
         cover = cover.child(button);
     }

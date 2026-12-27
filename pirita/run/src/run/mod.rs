@@ -29,6 +29,7 @@ use pirita_core::store::{self, BottleFile};
 use pirita_io::pad::{self, PadEvent};
 use pirita_io::paths::Dirs;
 use pirita_io::sandbox::{self, BusProxy, Place, Run, Sandbox, SandboxError};
+use pirita_io::watch::output;
 use pirita_io::watch::{
     guide,
     liveness::{self, Liveness},
@@ -75,20 +76,25 @@ impl RunError {
             Self::Sandbox(SandboxError::MissingBwrap) => Some(state::Failure::NoBwrap),
             Self::Sandbox(_) => Some(state::Failure::Start),
             Self::Bus(_) => Some(state::Failure::Bus),
+            Self::NoRunner(_) => Some(state::Failure::NoRunner),
+            Self::Prepare(_) | Self::Spawn(_) => Some(state::Failure::Launch),
             _ => None,
         }
     }
 }
 
 pub fn main(id: ProgramId) -> ExitCode {
-    match watch(&id) {
+    let mut marker = None;
+    match watch(&id, &mut marker) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("pirita: {error}");
-            if let (Some(failure), Ok(runtime)) =
-                (error.failure(), celestina_core::xdg::runtime_dir())
-            {
-                state::write_failure(&runtime, &id, failure);
+            if let Some(failure) = error.failure() {
+                match (marker.as_mut(), celestina_core::xdg::runtime_dir()) {
+                    (Some(marker), _) => marker.fail(failure),
+                    (None, Ok(runtime)) => state::write_failure(&runtime, &id, failure),
+                    (None, Err(_)) => {}
+                }
             }
             ExitCode::FAILURE
         }
@@ -136,7 +142,8 @@ fn is_live(runtime: &Path, proc_root: &Path, id: &ProgramId) -> bool {
     state::read_all(runtime, proc_root).contains_key(id)
 }
 
-fn watch(id: &ProgramId) -> Result<(), RunError> {
+/// `marked` holds the program's live state until the watcher's loop takes it.
+fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunError> {
     let dirs = Dirs::from_env().ok_or(RunError::NoHome)?;
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -159,6 +166,14 @@ fn watch(id: &ProgramId) -> Result<(), RunError> {
             return Err(RunError::AlreadyRunning(id.0.clone()));
         }
     }
+    // Said from the start: preparing a prefix can take long, and a window
+    // asked to cancel must have someone to ask.
+    let marker = marked.insert(state::Marker::new(
+        celestina_core::xdg::runtime_dir().ok().as_deref(),
+        id,
+    ));
+    marker.drop_asks();
+    marker.set(state::LiveState::Starting);
     let home_dir = toml_path.parent().unwrap_or(Path::new("/")).to_owned();
     let prefix_dir = home_dir.join("prefix");
     let program = file
@@ -232,6 +247,7 @@ fn watch(id: &ProgramId) -> Result<(), RunError> {
             &env,
             &prefix_dir,
             &launch.registry,
+            &mut || !marker.cancel_asked(),
         ) {
             Ok(()) => applied = Some(record(&launch.registry)),
             Err(error) => eprintln!("pirita: registry not applied: {error}"),
@@ -271,6 +287,14 @@ fn watch(id: &ProgramId) -> Result<(), RunError> {
         Some(proxy) => game_sandbox.with_bus(proxy.socket()),
         None => game_sandbox,
     };
+    // "Cancelar" pressed while the prefix was being prepared.
+    if marked
+        .as_ref()
+        .is_some_and(|marker| marker.take(state::Ask::Close))
+    {
+        return Ok(());
+    }
+    let window = output::FirstWindow::before();
     let child = sandbox::start(&game_sandbox, &launch).map_err(|error| {
         if game_sandbox.is_on() {
             RunError::Sandbox(error)
@@ -283,6 +307,9 @@ fn watch(id: &ProgramId) -> Result<(), RunError> {
         .ok()
         .and_then(|sums| sums.get(id).copied())
         .unwrap_or_default();
+    let Some(marker) = marked.take() else {
+        return Ok(());
+    };
     let paused = centre::run(
         child,
         centre::Job {
@@ -303,6 +330,8 @@ fn watch(id: &ProgramId) -> Result<(), RunError> {
             },
             base,
             started,
+            marker,
+            window,
         },
     );
     drop(proxy);
@@ -336,7 +365,12 @@ fn bus_proxy(
 /// Follows the launch until only `wineserver` is left; returns the time it
 /// spent frozen. `bridge` carries the pause state to the control centre and
 /// its commands back.
-fn follow(mut child: Child, token: &str, bridge: &mut centre::Bridge) -> Duration {
+fn follow(
+    mut child: Child,
+    token: &str,
+    bridge: &mut centre::Bridge,
+    window: output::FirstWindow,
+) -> Duration {
     let client = Client::from_env().ok();
     let guide = guide_events();
     let mut subscription: Option<Subscription> = None;
@@ -347,6 +381,8 @@ fn follow(mut child: Child, token: &str, bridge: &mut centre::Bridge) -> Duratio
     // A list change or a resume reads the cgroup again soon, without
     // waiting out the scan period; only the regular scan ends the session.
     let mut quick_scan: Option<Instant> = None;
+    let mut opening = Opening::new(window, Instant::now());
+    bridge.set_starting(true);
     loop {
         if !launcher_done {
             // Reap the launcher; a launcher that exits leaves its game running.
@@ -357,6 +393,13 @@ fn follow(mut child: Child, token: &str, bridge: &mut centre::Bridge) -> Duratio
         tracker.on_scan(scan.frozen, now);
         if liveness.feed(&scan) {
             let paused = tracker.paused(Instant::now());
+            // Before the marker goes: a reader always finds one or the other.
+            if opening.waiting() && !bridge.is_closing() {
+                let secs = opening.since.elapsed().as_secs();
+                bridge.fail(state::Failure::Ended(
+                    u32::try_from(secs).unwrap_or(u32::MAX),
+                ));
+            }
             bridge.ended();
             return paused;
         }
@@ -387,8 +430,53 @@ fn follow(mut child: Child, token: &str, bridge: &mut centre::Bridge) -> Duratio
                 let scan = liveness::scan(Path::new(PROC), Path::new(CGROUP), token);
                 tracker.on_scan(scan.frozen, now);
             }
+            if let Some(window) = opening.over(&scan.alive, now) {
+                bridge.set_window(window);
+                bridge.set_starting(false);
+            }
             bridge.publish(tracker.state(), tracker.paused(now), now);
         }
+    }
+}
+
+/// How often the first window is looked for.
+const WINDOW_EVERY: Duration = Duration::from_millis(500);
+/// A game with no window by then counts as running.
+const WINDOW_LIMIT: Duration = Duration::from_secs(60);
+
+/// The wait for a game's first window.
+pub(crate) struct Opening {
+    window: Option<output::FirstWindow>,
+    since: Instant,
+    next: Instant,
+}
+
+impl Opening {
+    pub(crate) fn new(window: output::FirstWindow, now: Instant) -> Self {
+        Self {
+            window: Some(window),
+            since: now,
+            next: now,
+        }
+    }
+
+    pub(crate) fn waiting(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// The game's window when the wait ends on this call: a window of
+    /// `pids`, or none at the limit.
+    pub(crate) fn over(&mut self, pids: &[u32], now: Instant) -> Option<Option<u64>> {
+        let window = self.window.as_ref()?;
+        if now < self.next {
+            return None;
+        }
+        self.next = now + WINDOW_EVERY;
+        let limit = now.duration_since(self.since) >= WINDOW_LIMIT;
+        let found = (!pids.is_empty()).then(|| window.first(pids)).flatten();
+        let ended = found.or(limit.then_some(None))?;
+        self.window = None;
+        Some(ended)
     }
 }
 

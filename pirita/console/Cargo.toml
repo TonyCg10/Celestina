@@ -1,0 +1,38 @@
+# Console mode: the fullscreen shelf, its navigation, covers and words. Hosted
+# by Pirita's window and by the layer over a frozen game; split out of `pirita`
+# to keep that package under its crate cap.
+[package]
+name = "pirita-console"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Pirita's console mode"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# Views and the bounded picture loader (`pictures`) the covers decode with.
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false, features = ["pictures"] }
+# The painter's theme and roles the views are described with.
+celestina-paint = { path = "../../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders.
+celestina-ui = { path = "../../celestina/crates/celestina-ui" }
+# A node's flex style (`View::style` is a `taffy::Style`), the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
+# Pirita's domain: programs, activity and settings.
+pirita-core = { path = "../../celestina-rs/crates/pirita-core" }
+# The library the shelf lists and the pad events it reads.
+pirita-io = { path = "../../celestina-rs/crates/pirita-io" }
+# Pad glyphs and the control-centre words.
+pirita-run = { path = "../run" }
+
+[dev-dependencies]
+# The tests' shared measure and lookups (`controls::testing`), on for tests only.
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

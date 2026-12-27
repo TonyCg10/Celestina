@@ -1,7 +1,7 @@
 //! "Cambiar portada": the dialog that searches SteamGridDB, shows the grids
 //! and takes one, a file or no cover; and the window's side of the cover worker.
 
-use std::{collections::HashMap, path::PathBuf};
+use std::path::PathBuf;
 
 use celestina_app::{
     controls::{button, spinner, text_field, ButtonKind},
@@ -37,73 +37,7 @@ const COLUMNS: usize = 4;
 /// two rows of buttons, the card's padding and the window's margin.
 const FRAME_HEIGHT: f32 = 270.0;
 
-/// What the dialog shows under its search field.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Stage {
-    Searching,
-    Choices(Vec<Grid>),
-    NoKey,
-    Offline,
-    NotFound,
-    Rejected,
-}
-
-/// The dialog's state.
-#[derive(Clone, Debug)]
-pub struct Dialog {
-    pub program: ProgramId,
-    pub name: String,
-    /// What the last search asked for.
-    pub term: String,
-    pub stage: Stage,
-    /// The index in `Stage::Choices` the person picked.
-    pub chosen: Option<usize>,
-    /// Downloaded thumbnails by grid id.
-    pub thumbs: HashMap<u64, PathBuf>,
-    /// The number of the last search: answers of an older one are dropped.
-    pub seq: u64,
-}
-
-impl Dialog {
-    pub fn new(program: ProgramId, name: &str) -> Dialog {
-        Dialog {
-            program,
-            name: name.to_owned(),
-            term: name.to_owned(),
-            stage: Stage::Searching,
-            chosen: None,
-            thumbs: HashMap::new(),
-            seq: 0,
-        }
-    }
-
-    /// A new search starts: the choices and thumbnails of the last one go.
-    pub fn searching(&mut self, term: &str) {
-        self.term = term.to_owned();
-        self.stage = Stage::Searching;
-        self.chosen = None;
-        self.thumbs.clear();
-        self.seq += 1;
-    }
-
-    /// The grid "Usar esta" would take.
-    pub fn chosen_grid(&self) -> Option<&Grid> {
-        match (&self.stage, self.chosen) {
-            (Stage::Choices(grids), Some(index)) => grids.get(index),
-            _ => None,
-        }
-    }
-
-    /// What a failed search leaves on screen.
-    pub fn failed(&mut self, error: &SgdbError) {
-        self.stage = match error {
-            SgdbError::NoKey => Stage::NoKey,
-            SgdbError::Rejected => Stage::Rejected,
-            SgdbError::NotFound => Stage::NotFound,
-            _ => Stage::Offline,
-        };
-    }
-}
+pub use pirita_console::cover_search::{CoverSearch as Dialog, Stage};
 
 pub fn cancel_key() -> Key {
     Key::named("pirita-cover-cancel")
@@ -399,7 +333,7 @@ impl Pirita {
         self.cover_jobs.clone()
     }
 
-    fn cover_send(&mut self, job: CoverJob) -> bool {
+    pub(super) fn cover_send(&mut self, job: CoverJob) -> bool {
         self.cover_sender()
             .is_some_and(|sender| sender.send(job).is_ok())
     }
@@ -540,53 +474,37 @@ impl Pirita {
             CoverResult::Copied { program, path } => {
                 self.cover_set(&program, path, CoverOrigin::Chosen, true);
             }
-            CoverResult::Choices {
-                program,
-                grids,
-                seq,
-            } => {
-                if let Some(dialog) = self.cover_dialog_of(&program).filter(|d| d.seq == seq) {
-                    dialog.stage = Stage::Choices(grids);
-                    dialog.chosen = None;
-                }
-            }
-            CoverResult::Thumb {
-                program,
-                grid,
-                path,
-                seq,
-            } => {
-                if let Some(dialog) = self.cover_dialog_of(&program).filter(|d| d.seq == seq) {
-                    dialog.thumbs.insert(grid, path);
-                }
-            }
             CoverResult::Missing(_) | CoverResult::Failed { auto: true, .. } => {}
-            CoverResult::Failed { program, error, .. } => {
-                let searching = self
-                    .cover_dialog_of(&program)
-                    .is_some_and(|d| d.stage == Stage::Searching);
-                if searching {
-                    if let Some(dialog) = self.cover_dialog_of(&program) {
-                        dialog.failed(&error);
-                    }
-                } else if self.cover_dialog_of(&program).is_some() {
-                    return true;
-                }
+            ref answer @ (CoverResult::Choices { ref program, .. }
+            | CoverResult::Thumb { ref program, .. }
+            | CoverResult::Failed { ref program, .. }) => {
+                return self
+                    .cover_dialog_of(program)
+                    .is_some_and(|dialog| dialog.take(answer));
             }
         }
         false
     }
 
+    /// The search on screen for `program`: console mode's panel, else the dialog.
     fn cover_dialog_of(&mut self, program: &ProgramId) -> Option<&mut Dialog> {
-        self.cover_dialog
+        let panel = self
+            .console
             .as_mut()
-            .filter(|dialog| &dialog.program == program)
+            .and_then(|console| console.cover_search_mut());
+        panel
+            .into_iter()
+            .chain(self.cover_dialog.as_mut())
+            .find(|dialog| &dialog.program == program)
     }
 
     fn cover_set(&mut self, program: &ProgramId, path: PathBuf, origin: CoverOrigin, close: bool) {
         self.edit_program(program, Edit::Cover(Some(path), origin));
         self.covers.replaced(program);
         if close && self.cover_dialog_of(program).is_some() {
+            if let Some(console) = self.console.as_mut() {
+                console.cover_taken(program, &self.activity);
+            }
             self.cover_close();
         }
     }

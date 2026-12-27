@@ -14,7 +14,9 @@ Written in Rust on the suite's toolkit. See the
 |---|---|
 | `../celestina-rs/crates/pirita-core` | The pure domain; no window |
 | `../celestina-rs/crates/pirita-io` | Host IO: children, copies, downloads, Wine, winetricks, the `bwrap` sandbox, the tray item |
-| `src/` | IO, processes, Wayland, evdev and the views on `celestina-app` |
+| `console/` | Console mode: its navigation, views and words, used by the window and by the layer over a game |
+| `run/` | The watcher of a running game and the pause strip |
+| `src/` | The window, the layer over a game, IO and processes, on `celestina-app` |
 | `../celestina-style` | Canonical visual tokens and assets, linked |
 | `org.celestina.Pirita.desktop` | Desktop discovery and the «Modo consola» action |
 
@@ -54,11 +56,16 @@ Written in Rust on the suite's toolkit. See the
   before starting the game. See the
   [isolation design](../docs/superpowers/specs/2026-12-24-pirita-isolation-design.md).
 - **Pause.** Melibea suspends the focused game. With the gamepad's Guide (PS)
-  button, console mode opens with that game first, marked `"En pausa"`; PS
-  again, or ✕ on it, resumes it. With no game live, PS on the focused window
+  button, console mode is drawn over the frozen game, on its output, with that
+  game first marked `"En pausa"`; PS again, ○, or ✕ on it, resumes it. Another
+  game can be started from there. The pad, the keyboard and the mouse all
+  work there, and the hints follow the one used last. With no game live, PS on the focused window
   opens console mode. With `Mod+B` then `S`, the control centre
   appears over the game, on the game's output, with `"Seguir"`,
   `"Cerrar el juego"` and `"Ir a Pirita"`.
+- **Opening.** From the press until the game has a window, its button and tile
+  say `"Abriendo…"` and `"Cancelar"` closes it. A game with no window after a
+  minute counts as running; one that ends first says why.
 - **Tray.** The window hides once a game it sees start is running, and comes
   back when no game is running or paused. `"Ocultar en la barra"` in the title
   band hides it by hand. While a game is live or the window is hidden, an icon
@@ -69,7 +76,8 @@ Written in Rust on the suite's toolkit. See the
   again opens it. Without a tray the window never hides, and it shows itself
   if the tray goes.
 - **Console mode.** `pirita --consola` shows a full-screen library for the
-  gamepad. A second launch switches the open window to it.
+  gamepad. A second launch switches the open window to it. Its `"Opciones"`
+  panel changes a program's environment, runner and cover without leaving it.
 
 Pirita keeps its data under `~/.local/share/pirita/` and the play sessions in
 `~/.local/state/pirita/sessions.tsv`.

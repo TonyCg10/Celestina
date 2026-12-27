@@ -6,25 +6,10 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_app_pieces::estimated_width;
-use celestina_paint::{Role, TextStyle, Weight};
+use celestina_paint::{Role, Weight};
 use celestina_ui::{view, ButtonMask, Justify, Key, PointerSpec, View, ViewKind};
-use taffy::{AlignItems, FlexDirection, JustifyContent};
-
-use super::covers::{icon_draw_side, icon_side, Art};
-
-/// A text of `size` in `weight` and `role`.
-pub fn text(key: Key, words: &str, size: f32, weight: Weight, role: Role) -> View {
-    view::text(
-        key,
-        words,
-        TextStyle {
-            size,
-            weight,
-            tabular: false,
-            role,
-        },
-    )
-}
+pub use pirita_console::ui::{centred, cover, middle, text};
+use taffy::{AlignItems, FlexDirection};
 
 /// A row's title over its secondary line, as the preview's `.col`.
 pub fn title_over_detail(
@@ -112,64 +97,6 @@ pub fn pill(key: Key, words: &str, cx: &ViewCx<'_>) -> View {
 
 /// The pill's height. Token candidate.
 pub const PILL_HEIGHT: f32 = 20.0;
-
-/// Centres what `node` holds on both axes.
-pub fn centred(mut node: View) -> View {
-    node.style.align_items = AlignItems::CENTER;
-    node.style.justify_content = JustifyContent::CENTER;
-    node
-}
-
-/// `node`'s children aligned to the cross-axis centre.
-pub fn middle(mut node: View) -> View {
-    node.style.align_items = AlignItems::CENTER;
-    node
-}
-
-/// A cover of `width` × `height` with corners of `corner`: `picture` when the
-/// loader has one, else the placeholder plate with only the glyph (the name
-/// is under the tile, not on the plate).
-pub fn cover(key: Key, size: (f32, f32), corner: f32, scale: f32, picture: Option<Art>) -> View {
-    let (width, height) = size;
-    let mut node = view::col(key)
-        .size(width, height)
-        .radius(corner)
-        .fill(Role::Card)
-        .clip();
-    node.style.justify_content = JustifyContent::CENTER;
-    node.style.align_items = AlignItems::CENTER;
-    node = match picture {
-        Some(Art::Cover(handle)) => {
-            return node.child(
-                view::picture(Key::named("cover-picture"), handle.id, handle.size, corner)
-                    .size(width, height)
-                    .at_once()
-                    .absolute(0.0, 0.0),
-            )
-        }
-        Some(Art::Fresh(handle)) => {
-            return node.child(
-                view::picture(Key::named("cover-picture"), handle.id, handle.size, corner)
-                    .size(width, height)
-                    .fades_in()
-                    .absolute(0.0, 0.0),
-            )
-        }
-        Some(Art::Icon(handle)) => {
-            let side = icon_draw_side(size, handle.size, scale);
-            node.child(
-                view::picture(Key::named("cover-exe-icon"), handle.id, handle.size, 0.0)
-                    .size(side, side)
-                    .at_once(),
-            )
-        }
-        None => node.glass_plate().child(
-            view::icon(Key::named("cover-icon"), "gamepad-2", icon_side(size))
-                .tint(Role::TextFaint),
-        ),
-    };
-    node
-}
 
 /// The scroll area every page sits in.
 pub fn page_scroll_key() -> Key {

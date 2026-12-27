@@ -11,19 +11,18 @@ use pirita_io::pad::{LastInput, PadKind};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
 use super::{
-    cover_of,
+    cover_of, live_words,
     nav::{Console, Tab, TopItem, Zone},
     primary_action, shelf, ConsoleAction,
 };
 use crate::{
-    app::{
-        covers::Covers,
-        state::{when, Activity, Live},
-        ui,
-    },
     copy,
-    pad::glyph::{self, Action},
+    covers::Covers,
+    panel_view::{panel_view, PanelData},
+    ui, when,
 };
+use pirita_core::activity::{Activity, Live};
+use pirita_run::pad::glyph::{self, Action};
 
 /// A tile's side in the row. Token candidate.
 const TILE: f32 = 176.0;
@@ -64,6 +63,8 @@ const ART_MIN_HEIGHT: f32 = 300.0;
 const TITLE_FLOOR: f32 = 63.0;
 const HINT_FLOOR: f32 = 17.0;
 const ART_RADIUS: f32 = 28.0;
+/// The veil over a frozen game, from the approved preview.
+const VEIL: f32 = 0.72;
 /// Background blur sigma. Token candidate.
 const BG_BLUR: f32 = 60.0;
 /// The background layer reaches this far past every edge so the blur has no rim.
@@ -95,6 +96,16 @@ const TILE_MOTION: Duration = Duration::from_millis(250);
 const BACKGROUND_MOTION: Duration = Duration::from_millis(350);
 /// A fading layer below this opacity is no longer drawn.
 const GONE: f32 = 0.003;
+/// The pulse of a tile whose game is opening.
+const TILE_PULSE: Duration = Duration::from_millis(1400);
+const TILE_PULSE_GROW: f32 = 0.04;
+/// The line under the buttons: its gap and height, design px.
+const EXTRA_LINE: f32 = 18.0 + TEXT_META * 1.4;
+/// Between two hints' words, and inside a hint that is a button, design px.
+const HINT_APART: f32 = 40.0;
+const HINT_PADDING: f32 = 14.0;
+/// The starting bar, design px.
+const OPENING_BAR: (f32, f32) = (690.0, 8.0);
 
 /// What the console's layout derives from the window size: the scale applied to every
 /// design size, the margin, the top bar's offset, and whether the cards and the art show.
@@ -117,7 +128,8 @@ struct Frame {
     column: f32,
 }
 
-fn layout(size: (f32, f32), text_scale: f32) -> (ConsoleMetrics, Frame) {
+/// `extra` is what the title block holds below its buttons, in design px.
+fn layout(size: (f32, f32), text_scale: f32, extra: f32) -> (ConsoleMetrics, Frame) {
     let (w, h) = size;
     let k = (h / 1440.0).min(w / 2560.0 * 1.25).clamp(0.72, 1.0);
     let margin = (w * 0.0375).clamp(40.0, 96.0).round();
@@ -137,8 +149,8 @@ fn layout(size: (f32, f32), text_scale: f32) -> (ConsoleMetrics, Frame) {
     };
     let cards_top = hints_top - (CARDS_ABOVE_HINTS + CARD.1) * k;
     let cards_width = (3.0 * CARD.0 + 2.0 * 24.0) * k;
-    let cards =
-        cards_top >= body_top + (body_height(text_scale) + SPARE) * k && cards_width <= column;
+    let cards = cards_top >= body_top + (body_height(text_scale) + extra + SPARE) * k
+        && cards_width <= column;
     let metrics = ConsoleMetrics {
         k,
         margin,
@@ -162,7 +174,7 @@ fn body_height(scale: f32) -> f32 {
 }
 
 pub fn metrics(size: (f32, f32)) -> ConsoleMetrics {
-    layout(size, 1.0).0
+    layout(size, 1.0, 0.0).0
 }
 
 pub fn tile_key(index: usize) -> Key {
@@ -179,6 +191,10 @@ pub fn manage_key() -> Key {
 
 pub fn primary_key() -> Key {
     Key::named("console-primary")
+}
+
+pub fn options_key() -> Key {
+    Key::named("console-options")
 }
 
 pub fn secondary_key() -> Key {
@@ -305,6 +321,22 @@ fn background_layer(
         .child(art)
 }
 
+/// What darkens the frozen frame under the console.
+fn veil(size: (f32, f32)) -> View {
+    view::shade(
+        veil_key(),
+        ShadeAxis::Down,
+        vec![(0.0, Role::Canvas, VEIL), (1.0, Role::Canvas, VEIL)],
+        0.0,
+    )
+    .size(size.0, size.1)
+    .absolute(0.0, 0.0)
+}
+
+pub fn veil_key() -> Key {
+    Key::named("console-veil")
+}
+
 /// The two gradients over the background: dark to the left, dark at the bottom.
 fn shades(size: (f32, f32)) -> Vec<View> {
     vec![
@@ -350,6 +382,7 @@ fn home_of(program: &ProgramRef<'_>) -> Home {
 }
 
 fn button(key: Key, glyph: &'static str, words: &str, primary: bool, ringed: bool, k: f32) -> View {
+    let tag = key_tag(key);
     let (fill, ink) = if primary {
         (Role::TextHi, Role::Canvas)
     } else {
@@ -367,21 +400,21 @@ fn button(key: Key, glyph: &'static str, words: &str, primary: bool, ringed: boo
     node = node
         .child(
             view::icon(
-                Key::indexed("console-button-icon", key_tag(primary)),
+                Key::indexed("console-button-icon", tag),
                 glyph,
                 TEXT_BUTTON * k,
             )
             .tint(ink),
         )
         .child(ui::text(
-            Key::indexed("console-button-text", key_tag(primary)),
+            Key::indexed("console-button-text", tag),
             words,
             TEXT_BUTTON * k,
             Weight::Regular,
             ink,
         ));
     if ringed {
-        let ring = Key::indexed("console-button-ring", key_tag(primary));
+        let ring = Key::indexed("console-button-ring", tag);
         node = ringed_by(
             node,
             outline(ring, BUTTON_HEIGHT * k / 2.0, Role::FocusRing, k),
@@ -390,8 +423,14 @@ fn button(key: Key, glyph: &'static str, words: &str, primary: bool, ringed: boo
     node
 }
 
-fn key_tag(primary: bool) -> u64 {
-    u64::from(primary)
+fn key_tag(key: Key) -> u64 {
+    if key == primary_key() {
+        1
+    } else if key == options_key() {
+        2
+    } else {
+        0
+    }
 }
 
 fn top_bar(cx: &ViewCx<'_>, console: &Console, m: &ConsoleMetrics) -> View {
@@ -447,6 +486,9 @@ fn top_bar(cx: &ViewCx<'_>, console: &Console, m: &ConsoleMetrics) -> View {
         Weight::Regular,
         Role::TextHi,
     ));
+    if console.over() {
+        return bar.child(right);
+    }
     let mut manage = view::row(manage_key())
         .height(MANAGE_HEIGHT * k)
         .radius(MANAGE_HEIGHT * k / 2.0)
@@ -478,9 +520,9 @@ fn top_bar(cx: &ViewCx<'_>, console: &Console, m: &ConsoleMetrics) -> View {
 }
 
 fn badge(index: usize, live: Live, k: f32) -> View {
-    let (glyph, words) = match live {
-        Live::Paused => ("media-pause", copy::PAUSED),
-        Live::Running => ("circle", copy::PLAYING),
+    let glyph = match live {
+        Live::Paused => "media-pause",
+        Live::Starting | Live::Running => "circle",
     };
     ui::middle(
         view::row(Key::indexed("console-badge", index as u64))
@@ -501,7 +543,7 @@ fn badge(index: usize, live: Live, k: f32) -> View {
             .child(indexed_text(
                 "console-badge-text",
                 index as u64,
-                words,
+                live_words(live),
                 20.0 * k,
                 Role::TextHi,
             )),
@@ -540,25 +582,41 @@ fn tile(
     if let Some(live) = activity.live_of(&program.program.id) {
         node = node.child(badge(index, live, k));
     }
+    let starting = activity.live_of(&program.program.id) == Some(Live::Starting);
+    if starting {
+        node.style.position = Position::Relative;
+        // The ring breathes outwards; the cover keeps its size and picture.
+        let breath = 1.0 - (2.0 * cx.phase(TILE_PULSE) - 1.0).abs();
+        let grow = TILE_PULSE_GROW * side * breath / 2.0;
+        node = node.child(
+            view::col(Key::indexed("console-tile-opening", index as u64))
+                .size(side + 2.0 * grow, side + 2.0 * grow)
+                .radius(TILE_RADIUS * k + grow)
+                .stroke(Role::Accent)
+                .stroke_width(OUTLINE * k)
+                .absolute(-grow, -grow),
+        );
+    }
     if focused {
         node.style.position = Position::Relative;
-        node = node
-            .child(outline(
+        if !starting {
+            node = node.child(outline(
                 Key::named("console-tile-outline"),
                 TILE_RADIUS * k,
                 Role::TextHi,
                 k,
-            ))
-            .child(
-                indexed_text(
-                    "console-tile-name",
-                    index as u64,
-                    &program.program.name,
-                    TEXT_META * k,
-                    Role::TextHi,
-                )
-                .absolute(0.0, side + 22.0 * k),
-            );
+            ));
+        }
+        node = node.child(
+            indexed_text(
+                "console-tile-name",
+                index as u64,
+                &program.program.name,
+                TEXT_META * k,
+                Role::TextHi,
+            )
+            .absolute(0.0, side + 22.0 * k),
+        );
     }
     node
 }
@@ -664,90 +722,165 @@ fn glyph_hint(index: u64, glyph: glyph::Glyph, words: &str, k: f32) -> View {
     ))
 }
 
-fn hints(
-    cx: &ViewCx<'_>,
-    input: &LastInput,
-    primary_words: &str,
-    paused: Option<&str>,
-    m: &ConsoleMetrics,
-    top: f32,
-) -> View {
+/// A hint that is also a button, for the mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hint {
+    Accept,
+    Options,
+    /// Close the panel, leave console mode, go back to the game or cancel.
+    Back,
+    /// Resume the game paused last.
+    Resume,
+}
+
+impl Hint {
+    pub const ALL: [Hint; 4] = [Hint::Accept, Hint::Options, Hint::Back, Hint::Resume];
+}
+
+pub fn hint_key(hint: Hint) -> Key {
+    Key::indexed("console-hint-button", hint as u64)
+}
+
+/// `node`, a hint's glyph or keys with its words, as the button for `hint`.
+fn pressable(mut node: View, hint: Hint, words: &str, k: f32) -> View {
+    node.key = hint_key(hint);
+    node.height(HINTS_HEIGHT * k)
+        .radius(HINTS_HEIGHT * k / 2.0)
+        .padding_xy(HINT_PADDING * k, 0.0)
+        .interactive()
+        .label(words.to_owned())
+}
+
+/// The empty row of hints along the bottom.
+fn hint_row(cx: &ViewCx<'_>, input: &LastInput, m: &ConsoleMetrics, top: f32) -> View {
     let k = m.k;
     let width = cx.size.0 - 2.0 * m.margin;
     let mut bar = view::row(Key::named("console-hints"))
         .size(width, HINTS_HEIGHT * k)
-        .gap(40.0 * k)
-        .absolute(m.margin, top)
+        .gap((HINT_APART - 2.0 * HINT_PADDING) * k)
+        .absolute(m.margin - HINT_PADDING * k, top)
         .opacity_now(glyph::bar_opacity(
             cx,
             Key::named("console-hints-fade"),
             input,
         ));
     bar.style.align_items = AlignItems::CENTER;
+    bar
+}
+
+/// The hints of a game still opening: there is one thing to do.
+fn cancel_hint(cx: &ViewCx<'_>, input: &LastInput, m: &ConsoleMetrics, top: f32) -> View {
+    let k = m.k;
+    let hint = match glyph::pad_of(input.device()) {
+        Some(kind) => glyph_hint(3, glyph::glyph(kind, Action::Back), copy::CANCEL, k),
+        None => key_hint(3, &[copy::CENTRE_KEY_ESCAPE], copy::CANCEL, k),
+    };
+    hint_row(cx, input, m, top).child(pressable(hint, Hint::Back, copy::CANCEL, k))
+}
+
+fn hints(
+    cx: &ViewCx<'_>,
+    input: &LastInput,
+    primary_words: &str,
+    paused: Option<&str>,
+    over: bool,
+    m: &ConsoleMetrics,
+    top: f32,
+) -> View {
+    let k = m.k;
+    let bar = hint_row(cx, input, m, top);
     match glyph::pad_of(input.device()) {
         Some(kind) => {
-            let bar = bar
+            let mut bar = bar
                 .child(glyph_hint(
                     0,
                     glyph::glyph(kind, Action::Move),
                     copy::CENTRE_HINT_MOVE,
                     k,
                 ))
-                .child(glyph_hint(
-                    1,
-                    glyph::glyph(kind, Action::Accept),
+                .child(pressable(
+                    glyph_hint(1, glyph::glyph(kind, Action::Accept), primary_words, k),
+                    Hint::Accept,
                     primary_words,
                     k,
                 ))
-                .child(glyph_hint(
-                    2,
-                    glyph::glyph(kind, Action::Menu),
+                .child(pressable(
+                    glyph_hint(
+                        2,
+                        glyph::glyph(kind, Action::Menu),
+                        copy::CONSOLE_OPTIONS,
+                        k,
+                    ),
+                    Hint::Options,
                     copy::CONSOLE_OPTIONS,
                     k,
-                ))
-                .child(glyph_hint(
-                    3,
-                    glyph::glyph(kind, Action::Back),
+                ));
+            if !over {
+                bar = bar.child(pressable(
+                    glyph_hint(3, glyph::glyph(kind, Action::Back), copy::CONSOLE_EXIT, k),
+                    Hint::Back,
                     copy::CONSOLE_EXIT,
                     k,
                 ));
+            }
+            let chip = match kind {
+                PadKind::Sony => copy::CONSOLE_KEY_PS,
+                PadKind::Generic => copy::CONSOLE_KEY_GUIDE,
+            };
             match paused {
+                _ if over => bar.child(pressable(
+                    key_hint(4, &[chip], copy::CENTRE_HINT_RESUME, k),
+                    Hint::Back,
+                    copy::CENTRE_HINT_RESUME,
+                    k,
+                )),
                 Some(name) => {
-                    let chip = match kind {
-                        PadKind::Sony => copy::CONSOLE_KEY_PS,
-                        PadKind::Generic => copy::CONSOLE_KEY_GUIDE,
-                    };
-                    bar.child(key_hint(4, &[chip], &copy::console_resume(name), k))
+                    let words = copy::console_resume(name);
+                    let hint = key_hint(4, &[chip], &words, k);
+                    bar.child(pressable(hint, Hint::Resume, &words, k))
                 }
                 None => bar,
             }
         }
-        None => bar
-            .child(key_hint(
+        None => {
+            let back = if over {
+                copy::CENTRE_HINT_RESUME
+            } else {
+                copy::CONSOLE_EXIT
+            };
+            bar.child(key_hint(
                 0,
                 &[copy::CENTRE_KEY_LEFT, copy::CENTRE_KEY_RIGHT],
                 copy::CENTRE_HINT_MOVE,
                 k,
             ))
-            .child(key_hint(1, &[copy::CENTRE_KEY_ENTER], primary_words, k))
-            .child(key_hint(
-                2,
-                &[copy::CONSOLE_KEY_MENU],
+            .child(pressable(
+                key_hint(1, &[copy::CENTRE_KEY_ENTER], primary_words, k),
+                Hint::Accept,
+                primary_words,
+                k,
+            ))
+            .child(pressable(
+                key_hint(2, &[copy::CONSOLE_KEY_MENU], copy::CONSOLE_OPTIONS, k),
+                Hint::Options,
                 copy::CONSOLE_OPTIONS,
                 k,
             ))
-            .child(key_hint(
-                3,
-                &[copy::CENTRE_KEY_ESCAPE],
-                copy::CONSOLE_EXIT,
+            .child(pressable(
+                key_hint(3, &[copy::CENTRE_KEY_ESCAPE], back, k),
+                Hint::Back,
+                back,
                 k,
-            )),
+            ))
+        }
     }
 }
 
-fn primary_words(action: &ConsoleAction) -> &'static str {
+fn primary_words(action: &ConsoleAction, over: bool) -> &'static str {
     match action {
+        ConsoleAction::Resume(_) if over => copy::CENTRE_RESUME,
         ConsoleAction::Resume(_) | ConsoleAction::GoToGame(_) => copy::CONSOLE_GO_TO_GAME,
+        ConsoleAction::Wait => copy::STARTING,
         _ => copy::PLAY,
     }
 }
@@ -791,6 +924,20 @@ pub fn view(
     now: u64,
 ) -> View {
     let mut root = shelf_view(cx, console, library, activity, covers, input, now);
+    if let Some(panel) = console.panel() {
+        let data = PanelData {
+            console,
+            panel,
+            library,
+            activity,
+            covers,
+            input,
+        };
+        if let Some((layer, label)) = panel_view(cx, &data) {
+            // The panel's words name the focused node while it shows.
+            root = root.label(label).child(layer);
+        }
+    }
     scale_texts(&mut root, cx.text_scale);
     root
 }
@@ -805,12 +952,20 @@ fn shelf_view(
     now: u64,
 ) -> View {
     let size = cx.size;
-    let (m, frame) = layout(size, cx.text_scale);
-    let k = m.k;
     let shown = shelf(library, activity, console.tab());
+    // A game opening, or one that did not, says so under its buttons.
+    let ids = shown_ids(&shown);
+    let extra = shown
+        .get(console.focused(&ids))
+        .map(|focused| &focused.program.id)
+        .filter(|id| {
+            activity.live_of(id) == Some(Live::Starting) || activity.failure_of(id).is_some()
+        })
+        .map_or(0.0, |_| EXTRA_LINE);
+    let (m, frame) = layout(size, cx.text_scale, extra);
+    let k = m.k;
     // The root holds the keyboard focus: the arrows reach the window as list
     // keys, and assistive technology hears the focused program's name.
-    let ids = shown_ids(&shown);
     let label = match shown.get(console.focused(&ids)) {
         Some(focused) => copy::tile_position(
             &focused.program.name,
@@ -821,11 +976,17 @@ fn shelf_view(
     };
     let mut root = view::col(root_key())
         .size(size.0, size.1)
-        .fill(Role::Canvas)
         .clip()
         .interactive()
         .focusable()
         .label(label);
+    // Over a game the root has no fill of its own: the frozen frame shows
+    // through the veil.
+    root = if console.over() {
+        root.child(veil(size))
+    } else {
+        root.fill(Role::Canvas)
+    };
     if shown.is_empty() {
         return root.child(empty(cx, k)).child(top_bar(cx, console, &m));
     }
@@ -834,15 +995,17 @@ fn shelf_view(
     let id = &focused.program.id;
     // The focused layer sits under the one that just left, which fades out on top;
     // under reduced motion that layer is not built at all.
-    root = root.child(background_layer(
-        at,
-        focused,
-        size,
-        cx.glide(background_key(at), 0, 1.0, Glide::linear(BACKGROUND_MOTION)),
-        covers,
-        cx.scale,
-    ));
-    if !cx.reduced_motion {
+    if !console.over() {
+        root = root.child(background_layer(
+            at,
+            focused,
+            size,
+            cx.glide(background_key(at), 0, 1.0, Glide::linear(BACKGROUND_MOTION)),
+            covers,
+            cx.scale,
+        ));
+    }
+    if !cx.reduced_motion && !console.over() {
         if let Some(left) = console.previous(&ids) {
             let opacity = cx.glide(
                 background_key(left),
@@ -862,7 +1025,9 @@ fn shelf_view(
             }
         }
     }
-    root = root.children(shades(size));
+    if !console.over() {
+        root = root.children(shades(size));
+    }
     if let Some((w, h)) = m.art {
         root = root.child(
             cover_view(
@@ -888,13 +1053,14 @@ fn shelf_view(
 
     let home = home_of(focused);
     let live = activity.live_of(id);
-    let state_words = live.map(|l| match l {
-        Live::Paused => copy::PAUSED,
-        Live::Running => copy::PLAYING,
-    });
+    let state_words = live.map(live_words);
+    let starting = live == Some(Live::Starting);
+    let failure = activity.failure_of(id);
     let primary = primary_action(activity, id);
-    let primary_label = primary_words(&primary);
-    let secondary_label = if live.is_some() {
+    let primary_label = primary_words(&primary, console.over());
+    let secondary_label = if starting {
+        copy::CANCEL
+    } else if live.is_some() {
         copy::CENTRE_CLOSE_GAME
     } else {
         copy::CONSOLE_OPTIONS
@@ -902,23 +1068,44 @@ fn shelf_view(
     let in_shelf = console.zone() == Zone::Shelf;
     let mut actions = view::row(Key::named("console-actions")).gap(20.0 * k);
     actions.style.align_items = AlignItems::CENTER;
-    actions = actions
-        .child(button(
-            primary_key(),
-            primary_glyph(&primary),
-            primary_label,
-            true,
-            in_shelf,
-            k,
-        ))
-        .child(button(
-            secondary_key(),
-            if live.is_some() { "power" } else { "settings" },
-            secondary_label,
+    let mut first = button(
+        primary_key(),
+        primary_glyph(&primary),
+        primary_label,
+        true,
+        in_shelf,
+        k,
+    );
+    if starting {
+        if let Some(icon) = first.children.first_mut() {
+            *icon = ui::busy_ring(
+                Key::named("console-opening-ring"),
+                cx,
+                TEXT_BUTTON * k,
+                4.0 * k,
+                Role::Canvas,
+            );
+        }
+    }
+    actions = actions.child(first).child(button(
+        secondary_key(),
+        if live.is_some() { "power" } else { "settings" },
+        secondary_label,
+        false,
+        false,
+        k,
+    ));
+    // A live game's second button closes it: the options need one of their own.
+    if live.is_some() && !starting {
+        actions = actions.child(button(
+            options_key(),
+            "settings",
+            copy::CONSOLE_OPTIONS,
             false,
             false,
             k,
         ));
+    }
     let totals = activity.totals_of(id);
     let played = if totals.total_secs == 0 {
         copy::NEVER_PLAYED.to_owned()
@@ -932,7 +1119,7 @@ fn shelf_view(
     let body = view::col(Key::named("console-body"))
         .size(
             BODY_WIDTH.min(frame.column / k) * k,
-            body_height(cx.text_scale) * k,
+            (body_height(cx.text_scale) + extra) * k,
         )
         .gap(18.0 * k)
         .absolute(m.margin, frame.body_top)
@@ -951,6 +1138,22 @@ fn shelf_view(
             Role::TextLo,
         ))
         .child(actions);
+    let body = match failure {
+        _ if starting => body.child(ui::busy_bar(
+            Key::named("console-opening-bar"),
+            cx,
+            OPENING_BAR.0 * k,
+            OPENING_BAR.1 * k,
+        )),
+        Some(failure) => body.child(text(
+            "console-not-opened",
+            &copy::not_opened(failure),
+            TEXT_META * k,
+            Weight::Regular,
+            Role::Warning,
+        )),
+        None => body,
+    };
     root = root.child(body);
     if m.cards {
         let last = match live {
@@ -981,5 +1184,17 @@ fn shelf_view(
         .paused_last()
         .and_then(|id| shown.iter().find(|p| p.program.id == *id))
         .map(|p| p.program.name.as_str());
-    root.child(hints(cx, input, primary_label, paused, &m, frame.hints_top))
+    root.child(if starting {
+        cancel_hint(cx, input, &m, frame.hints_top)
+    } else {
+        hints(
+            cx,
+            input,
+            primary_label,
+            paused,
+            console.over(),
+            &m,
+            frame.hints_top,
+        )
+    })
 }

@@ -23,9 +23,11 @@ use taffy::{AlignItems, JustifyContent};
 
 use crate::copy;
 use crate::pad::glyph::{self, Action};
+use crate::run::state::Marker;
 pub use actions::{day_start, CloseCtx};
 pub use bridge::{Bridge, Publisher};
 use pirita_io::pad::{self, Dir, InputDevice, LastInput, PadEvent, PadKind};
+use pirita_io::watch::output::FirstWindow;
 use pirita_io::watch::session::Totals;
 
 /// The layer-shell namespace the compositor's rules match.
@@ -500,7 +502,11 @@ impl App for Centre {
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         if matches!(
             ev,
-            UiEvent::Key(..) | UiEvent::Escape | UiEvent::Activate(_) | UiEvent::Click(_)
+            UiEvent::Key(..)
+                | UiEvent::Escape
+                | UiEvent::Activate(_)
+                | UiEvent::Click(_)
+                | UiEvent::HoverChanged(_, true)
         ) && self.model.keys_used()
         {
             cx.redraw();
@@ -949,23 +955,21 @@ struct Worker {
     base: Totals,
     started: u64,
     commands: Receiver<Command>,
+    marker: Marker,
+    window: FirstWindow,
 }
 
 impl Worker {
     fn follow(self, post: impl Fn(Msg) -> bool + 'static) -> Duration {
-        let marker = super::state::Marker::new(
-            celestina_core::xdg::runtime_dir().ok().as_deref(),
-            &self.close.program,
-        );
         let mut bridge = Bridge::new(
             Box::new(post),
             self.commands,
             self.close,
             self.base,
             self.started,
-            marker,
+            self.marker,
         );
-        super::follow(self.child, &self.token, &mut bridge)
+        super::follow(self.child, &self.token, &mut bridge, self.window)
     }
 }
 
@@ -976,6 +980,9 @@ pub struct Job {
     pub facts: Facts,
     pub base: Totals,
     pub started: u64,
+    /// Already saying the program is starting.
+    pub marker: Marker,
+    pub window: FirstWindow,
 }
 
 /// Follows `child` with the centre on the main thread and the watcher loop
@@ -991,6 +998,8 @@ pub fn run(child: Child, job: Job) -> Duration {
         base: job.base,
         started: job.started,
         commands: command_rx,
+        marker: job.marker,
+        window: job.window,
     })));
     let spec = OverlaySpec {
         namespace: NAMESPACE,

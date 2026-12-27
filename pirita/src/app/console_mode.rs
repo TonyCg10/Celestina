@@ -4,20 +4,17 @@
 use std::{sync::Arc, thread, time::Duration};
 
 use celestina_app::{AppCx, UiEvent};
-use celestina_ui::ListKey;
 use pirita_core::ProgramId;
+use pirita_io::{covers::CoverJob, library::Library, steamgriddb::SgdbError};
 
-use super::{nav::Page, now, Message, Pirita};
-use crate::{
-    console::{
-        self,
-        nav::{KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_UP},
-        Clock, Console, ConsoleAction, Follow,
-    },
-    run::{
-        centre::day_start,
-        state::{self as live, Ask},
-    },
+use super::{nav::Page, now, program::Downgrade, Message, Pirita};
+use pirita_console::{
+    self as console, clock_at, panel::Warning, Clock, Console, ConsoleAction, Follow,
+};
+
+use crate::run::{
+    centre::day_start,
+    state::{self as live, Ask},
 };
 use pirita_io::pad;
 
@@ -36,28 +33,6 @@ pub(super) struct Awaiting {
     asked: bool,
     /// Dropping it ends the worker that reads for it.
     _reader: Arc<()>,
-}
-
-/// The local time of day at `now`, from the second the day began.
-pub fn clock_at(now: u64, day_start: u64) -> Clock {
-    let since = now.saturating_sub(day_start) % 86_400;
-    Clock {
-        hour: u8::try_from(since / 3600).unwrap_or(0),
-        minute: u8::try_from(since % 3600 / 60).unwrap_or(0),
-    }
-}
-
-/// The console key an event stands for, if any.
-pub fn keysym_of(ev: &UiEvent) -> Option<u32> {
-    match ev {
-        UiEvent::Key(_, ListKey::Left, _) => Some(KEY_LEFT),
-        UiEvent::Key(_, ListKey::Right, _) => Some(KEY_RIGHT),
-        UiEvent::Key(_, ListKey::Up, _) => Some(KEY_UP),
-        UiEvent::Key(_, ListKey::Down, _) => Some(KEY_DOWN),
-        UiEvent::Escape => Some(KEY_ESCAPE),
-        UiEvent::Activate(key) if *key == console::root_key() => Some(KEY_RETURN),
-        _ => None,
-    }
 }
 
 impl Pirita {
@@ -105,6 +80,9 @@ impl Pirita {
     /// Console mode ends; `stay` when the person left it for the window,
     /// which then does not hide again.
     pub(super) fn leave_console(&mut self, stay: bool, cx: &mut AppCx<'_>) {
+        // The layer over a game may have written choices meanwhile: a later
+        // save of this window must not carry what it read before.
+        self.reload();
         self.close_console(cx);
         let asked = self.tray.visibility.left_console(stay);
         self.apply_move(asked, cx);
@@ -187,19 +165,11 @@ impl Pirita {
         let Some(console) = self.console.as_mut() else {
             return false;
         };
-        let keys = matches!(
-            ev,
-            UiEvent::Key(..) | UiEvent::Escape | UiEvent::Click(_) | UiEvent::Activate(_)
-        );
-        if keys && self.last_input.note(pad::InputDevice::Keys) {
+        if console::keys_or_pointer(ev) && self.last_input.note(pad::InputDevice::Keys) {
             cx.redraw();
         }
-        let action = match (keysym_of(ev), ev) {
-            (Some(keysym), _) => console.on_key(keysym, library, activity),
-            (None, UiEvent::Click(key) | UiEvent::Activate(key)) => {
-                console.on_click(*key, library, activity)
-            }
-            _ => return false,
+        let Some(action) = console.on_event(ev, library, activity) else {
+            return false;
         };
         self.console_act(action, cx);
         true
@@ -222,7 +192,13 @@ impl Pirita {
         }
         // A press aimed at a running game must not launch another one; with no
         // game left the pad works even if the compositor kept focus elsewhere.
-        if !self.focused && self.activity.any_live() {
+        if (!self.focused || self.tray.visibility.hidden()) && self.activity.any_live() {
+            return;
+        }
+        // One press, one action: while the layer is up the pad is its own.
+        if self.activity.any_live()
+            && celestina_core::xdg::runtime_dir().is_ok_and(|runtime| crate::over::is_up(&runtime))
+        {
             return;
         }
         if self.last_input.note(pad::InputDevice::Pad(kind)) {
@@ -248,26 +224,119 @@ impl Pirita {
             // of a paused game holds: leaving console mode uncovers it.
             Some(ConsoleAction::GoToGame(_)) => self.leave_console(false, cx),
             Some(ConsoleAction::Manage) => self.leave_console(true, cx),
-            Some(ConsoleAction::Options(id)) => {
+            // Only the layer over a game asks for it.
+            Some(ConsoleAction::KeepPlaying | ConsoleAction::Wait) => {}
+            Some(ConsoleAction::Options(_)) => {
+                let runners = self.runners.iter().map(|r| r.id.clone()).collect();
+                if let Some(console) = self.console.as_mut() {
+                    console.offer_runners(runners);
+                }
+            }
+            Some(ConsoleAction::Window(id)) => {
                 self.leave_console(true, cx);
                 self.go(Page::Program(id), cx);
+            }
+            Some(ConsoleAction::ChooseRunner(id, runner)) => self.choose_runner(&id, runner),
+            Some(ConsoleAction::MakeLoose(id, runner)) => {
+                let base = self
+                    .library
+                    .program(&id)
+                    .filter(|found| !found.entry.is_loose())
+                    .map(|found| found.entry.file.bottle.base.runner.clone());
+                if let Some(base) = base {
+                    self.make_loose(runner.unwrap_or(base), &id);
+                }
+            }
+            Some(ConsoleAction::SearchCover(id)) => self.console_search_cover(&id),
+            Some(ConsoleAction::UseCover(program, grid)) => {
+                self.cover_send(CoverJob::Use { program, grid });
             }
         }
         cx.redraw();
     }
 
-    fn ask_watcher(&self, id: ProgramId, ask: Ask) {
-        self.spawn("pirita-ask", move |_| {
-            let runtime = match celestina_core::xdg::runtime_dir() {
-                Ok(runtime) => runtime,
-                Err(error) => {
-                    eprintln!("pirita: no runtime folder: {error}");
-                    return;
-                }
-            };
-            if let Err(error) = live::request(&runtime, &id, ask) {
-                eprintln!("pirita: cannot reach the game's watcher: {error}");
+    fn console_search_cover(&mut self, id: &ProgramId) {
+        let Some(name) = self.library.program(id).map(|p| p.program.name.clone()) else {
+            return;
+        };
+        let Some(console) = self.console.as_mut() else {
+            return;
+        };
+        let Some(seq) = console.start_cover_search(id, &name) else {
+            return;
+        };
+        let job = CoverJob::Search {
+            program: id.clone(),
+            term: name,
+            seq,
+        };
+        if !self.cover_send(job) {
+            if let Some(search) = self.console.as_mut().and_then(|c| c.cover_search_mut()) {
+                search.failed(&SgdbError::Offline);
             }
-        });
+        }
+    }
+
+    /// The Menu key.
+    pub(super) fn console_menu(&mut self, cx: &mut AppCx<'_>) {
+        if self.last_input.note(pad::InputDevice::Keys) {
+            cx.redraw();
+        }
+        let (library, activity) = (&self.library, &self.activity);
+        if let Some(console) = self.console.as_mut() {
+            let action = console.on_key(console::nav::KEY_MENU, library, activity);
+            self.console_act(action, cx);
+        }
+    }
+
+    /// Shows the downgrade warning in console mode's panel; false when the
+    /// panel is not on this program.
+    pub(super) fn console_warns(&mut self, id: &ProgramId, warning: &Downgrade) -> bool {
+        let Some(warning) = panel_warning(&self.library, id, warning) else {
+            return false;
+        };
+        let Some(console) = self
+            .console
+            .as_mut()
+            .filter(|c| c.panel().is_some_and(|panel| panel.program == *id))
+        else {
+            return false;
+        };
+        console.warn_runner(id, warning);
+        true
+    }
+
+    pub(super) fn ask_watcher(&self, id: ProgramId, ask: Ask) {
+        self.spawn("pirita-ask", move |_| ask_watcher(&id, ask));
+    }
+}
+
+/// What console mode's panel says of `warning`, raised for `id`.
+pub(crate) fn panel_warning(
+    library: &Library,
+    id: &ProgramId,
+    warning: &Downgrade,
+) -> Option<Warning> {
+    let found = library.program(id)?;
+    Some(Warning {
+        runner: warning.chosen.clone(),
+        chosen_wine: warning.chosen_wine.text().to_owned(),
+        last_wine: warning.last_wine.text().to_owned(),
+        place: found.entry.name().to_owned(),
+        others: found.entry.file.programs.len().saturating_sub(1),
+    })
+}
+
+/// Leaves `ask` for the watcher of `id`; blocks, so not for a UI thread.
+pub(crate) fn ask_watcher(id: &ProgramId, ask: Ask) {
+    let runtime = match celestina_core::xdg::runtime_dir() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("pirita: no runtime folder: {error}");
+            return;
+        }
+    };
+    if let Err(error) = live::request(&runtime, id, ask) {
+        eprintln!("pirita: cannot reach the game's watcher: {error}");
     }
 }

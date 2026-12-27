@@ -19,8 +19,6 @@ use celestina_app::{
 };
 use pirita_core::{Program, ProgramId};
 
-use super::Message;
-
 /// What a cover shows: the program's cover, or its executable's icon,
 /// small and centred, when it has no cover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,11 +154,11 @@ impl Covers {
 
     /// Wakes the window when a cover is decoded; `delivery` is one worker's
     /// way into the loop.
-    pub fn connect(&self, delivery: Delivery<Message>) {
+    pub fn connect<M: Send + 'static>(&self, delivery: Delivery<M>, ready: fn() -> M) {
         let delivery = Mutex::new(delivery);
         let wake = Arc::new(move || {
             if let Ok(post) = delivery.lock() {
-                let _ = post(Message::CoverReady);
+                let _ = post(ready());
             }
         });
         let mut inner = self.inner.borrow_mut();

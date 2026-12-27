@@ -5,6 +5,7 @@
 pub mod activation;
 pub mod app;
 pub mod args;
-pub mod console;
 pub mod copy;
+pub mod over;
+pub use pirita_console as console;
 pub use pirita_run::{pad, run};

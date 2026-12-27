@@ -91,6 +91,7 @@ pub fn reg_import(
     env: &[(String, String)],
     prefix: &Path,
     edits: &[RegEdit],
+    keep_going: &mut dyn FnMut() -> bool,
 ) -> Result<(), WineError> {
     let file = prefix.join("pirita-registry.reg");
     fs::write(&file, reg_file(edits)).map_err(|source| WineError::Io {
@@ -114,7 +115,7 @@ pub fn reg_import(
         timeout: REGEDIT_TIMEOUT,
         max_output: 64 * 1024,
     };
-    let result = child::run(command, limits, None, &mut || true);
+    let result = child::run(command, limits, None, keep_going);
     let _ = fs::remove_file(&file);
     let output = result?;
     if output.status.success() {

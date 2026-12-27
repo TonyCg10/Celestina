@@ -1564,16 +1564,31 @@ version = "0.1.0"
 dependencies = [
  "celestina-app",
  "celestina-app-kit",
+ "celestina-app-overlay",
  "celestina-app-pieces",
  "celestina-core",
  "celestina-paint",
  "celestina-tokens",
  "celestina-ui",
+ "pirita-console",
  "pirita-core",
  "pirita-io",
  "pirita-run",
  "taffy",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "pirita-console"
+version = "0.1.0"
+dependencies = [
+ "celestina-app",
+ "celestina-paint",
+ "celestina-ui",
+ "pirita-core",
+ "pirita-io",
+ "pirita-run",
+ "taffy",
 ]
 
 [[package]]

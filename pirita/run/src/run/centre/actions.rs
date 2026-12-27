@@ -1,5 +1,5 @@
 //! What the control centre asks of the watcher off the UI thread: closing the
-//! game, opening console mode, and who else shares the prefix.
+//! game, opening console mode or the layer, and who else shares the prefix.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -120,11 +120,23 @@ pub fn run_id_of(cmdline: &[u8]) -> Option<String> {
     None
 }
 
-/// Starts `pirita --consola` in a group of its own so it outlives this
-/// watcher's signals; the game stays paused. `failed` is set if it ends badly.
+/// Starts `pirita --consola`, the window's console mode; `failed` is set if
+/// it ends badly.
 pub fn open_console(exe: &Path, failed: Arc<AtomicBool>) -> io::Result<()> {
+    start(exe, &["--consola"], failed)
+}
+
+/// Starts `pirita --sobre <id>`, console mode over the paused game; `failed`
+/// is set if it ends badly.
+pub fn open_over(exe: &Path, id: &ProgramId, failed: Arc<AtomicBool>) -> io::Result<()> {
+    start(exe, &["--sobre", &id.0], failed)
+}
+
+/// Starts `pirita` in a group of its own so it outlives this watcher's
+/// signals; the game stays paused.
+fn start(exe: &Path, args: &[&str], failed: Arc<AtomicBool>) -> io::Result<()> {
     let mut child = Command::new(exe)
-        .arg("--consola")
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

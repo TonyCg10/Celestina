@@ -693,9 +693,10 @@ fn the_modals_say_their_words() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn a_play_starts_pirita_in_its_own_session() {
-    let argv = super::play_argv(
+    let argv = super::self_argv(
         Path::new("/usr/bin/setsid"),
         Path::new("/usr/bin/pirita"),
+        "--run",
         &id("abc"),
     );
     let words: Vec<String> = argv
@@ -982,9 +983,9 @@ fn a_second_console_launch_switches_the_window_to_console_mode() {
 
 #[test]
 fn console_clock_and_keys() {
-    use super::console_mode::{clock_at, keysym_of};
     use celestina_app::UiEvent;
     use celestina_ui::{Key, KeyMods, ListKey};
+    use pirita_console::{clock_at, keysym_of};
     let day = 1_700_000_000 - 1_700_000_000 % 86_400;
     assert_eq!(
         clock_at(day + 21 * 3600 + 5 * 60 + 59, day),
@@ -1981,10 +1982,10 @@ fn a_failed_sandbox_shows_its_plate_and_badge_until_the_program_runs() {
     for failure in [Failure::NoBwrap, Failure::Start, Failure::Bus] {
         let activity = Activity::default().with_failures(BTreeMap::from([(p.id.clone(), failure)]));
         let (_, texts) = program_page_with(&file, &p.id, &activity);
-        let title = copy::sandbox_failed_title("Endless Legend 2");
+        let title = copy::failure_title("Endless Legend 2", Failure::Start);
         let at = |words: &str| texts.iter().position(|t| t == words);
         assert!(at(&title).is_some(), "{texts:?}");
-        assert!(at(copy::sandbox_failure(failure)).is_some(), "{texts:?}");
+        assert!(at(&copy::failure_words(failure)).is_some(), "{texts:?}");
         assert!(at(copy::RETRY).is_some(), "{texts:?}");
         // The plate sits above the settings and offers no unisolated run.
         let launch = texts
@@ -1997,7 +1998,7 @@ fn a_failed_sandbox_shows_its_plate_and_badge_until_the_program_runs() {
     }
     // Without a failure there is no plate.
     let (_, texts) = program_page_texts(&file, &p.id);
-    assert!(!texts.contains(&copy::sandbox_failed_title("Endless Legend 2")));
+    assert!(!texts.contains(&copy::failure_title("Endless Legend 2", Failure::Start)));
 }
 
 #[test]
@@ -2449,6 +2450,70 @@ fn the_console_fits_with_a_paused_game_and_a_pad() {
     ));
     let build = |theme: &Theme, size| fit_view(&window, theme, size);
     assert_eq!(check_fit(&build, min_size()), vec![]);
+}
+
+#[test]
+fn the_panel_fits() {
+    use celestina_app::controls::testing::fit::check_fit;
+    use pirita_console::panel::Warning;
+    let mut window = fit_page_window(Page::Library);
+    let id = window.library.programs()[0].program.id.clone();
+    let name = window.library.programs()[0].program.name.clone();
+    window.activity = Activity::new(
+        BTreeMap::new(),
+        BTreeMap::from([(id.clone(), Live::Paused)]),
+    )
+    .with_paused_last(Some(id.clone()));
+    let runners: Vec<pirita_core::RunnerId> = (0..30)
+        .map(|n| pirita_core::RunnerId(format!("Proton-CachyOS 11.0-2026070{n}")))
+        .collect();
+    for pad in [false, true] {
+        for level in ["main", "environment", "runners", "warning", "covers"] {
+            let mut console = crate::console::Console::new(Default::default());
+            console.offer_runners(runners.clone());
+            console.on_key(
+                pirita_console::nav::KEY_MENU,
+                &window.library,
+                &window.activity,
+            );
+            // Rows: Seguir, Cerrar, Entorno, Runner, Cambiar portada, window.
+            let down = match level {
+                "environment" => Some(2),
+                "runners" => Some(3),
+                _ => None,
+            };
+            if let Some(down) = down {
+                for _ in 0..down {
+                    console.on_key(0xff54, &window.library, &window.activity);
+                }
+                console.on_key(0xff0d, &window.library, &window.activity);
+            }
+            if level == "warning" {
+                console.warn_runner(
+                    &id,
+                    Warning {
+                        runner: runners[0].clone(),
+                        chosen_wine: "Wine del sistema 10.0".to_owned(),
+                        last_wine: "Proton-CachyOS 11".to_owned(),
+                        place: "Games".to_owned(),
+                        others: 6,
+                    },
+                );
+            }
+            if level == "covers" {
+                console.start_cover_search(&id, &name);
+            }
+            window.console = Some(console);
+            window.last_input = Default::default();
+            if pad {
+                window.last_input.note(pirita_io::pad::InputDevice::Pad(
+                    pirita_io::pad::PadKind::Sony,
+                ));
+            }
+            let build = |theme: &Theme, size| fit_view(&window, theme, size);
+            assert_eq!(check_fit(&build, min_size()), vec![], "{level}, pad {pad}");
+        }
+    }
 }
 
 fn min_size() -> (f32, f32) {
@@ -3676,4 +3741,22 @@ fn the_tray_menu_names_the_live_games_and_the_button_needs_a_tray() {
     let tree = fit_tree(&window, (1600.0, 800.0), 32.0);
     let button = rect_of(&tree, super::hide_key());
     assert_eq!((button.w, button.h), (button.h, button.w));
+}
+
+#[test]
+fn a_game_still_opening_does_not_hide_the_window() {
+    use super::tray::shown_games;
+    use pirita_core::activity::Live;
+    let live = |states: &[(&str, Live)]| {
+        states
+            .iter()
+            .map(|(name, state)| (ProgramId((*name).to_owned()), *state))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    // Only opening: nothing moves, whatever ran before.
+    assert_eq!(shown_games(&live(&[("a", Live::Starting)])), None);
+    let shown = shown_games(&live(&[("a", Live::Running), ("b", Live::Starting)]));
+    assert_eq!(shown.map(|ids| ids.len()), Some(1));
+    // All ended: the window hears it.
+    assert_eq!(shown_games(&live(&[])), Some(Default::default()));
 }

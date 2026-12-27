@@ -16,6 +16,8 @@ const MAX_CMDLINE: u64 = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveState {
+    /// Launched, with no window yet.
+    Starting,
     Running,
     /// Melibea's id of the suspended window, when the watcher learnt it.
     Paused {
@@ -24,10 +26,15 @@ pub enum LiveState {
 }
 
 impl LiveState {
-    fn line(self) -> String {
+    /// The file's line; `window` is the running game's, when it was seen.
+    fn line(self, window: Option<u64>) -> String {
         let pid = std::process::id();
         match self {
-            Self::Running => format!("running {pid}\n"),
+            Self::Starting => format!("starting {pid}\n"),
+            Self::Running => match window {
+                Some(window) => format!("running {pid} {window}\n"),
+                None => format!("running {pid}\n"),
+            },
             Self::Paused {
                 window_id: Some(id),
             } => format!("paused {pid} {id}\n"),
@@ -36,32 +43,7 @@ impl LiveState {
     }
 }
 
-/// Why an isolated program did not start; the window names it in Spanish.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Failure {
-    /// `bwrap` is not installed.
-    NoBwrap,
-    /// `bwrap` did not start, or ended before the program appeared.
-    Start,
-    /// GameMode's D-Bus proxy did not start.
-    Bus,
-}
-
-impl Failure {
-    fn word(self) -> &'static str {
-        match self {
-            Self::NoBwrap => "bwrap",
-            Self::Start => "start",
-            Self::Bus => "bus",
-        }
-    }
-
-    fn from_word(word: &str) -> Option<Self> {
-        [Self::NoBwrap, Self::Start, Self::Bus]
-            .into_iter()
-            .find(|failure| failure.word() == word)
-    }
-}
+pub use pirita_core::activity::Failure;
 
 /// Leaves `failure` as the state of `id`. It outlives the watcher: the
 /// program's next start overwrites it, or the window removes it once shown
@@ -80,7 +62,7 @@ pub fn write_failure_in(runtime_dir: &Path, proc_root: &Path, id: &ProgramId, fa
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".new");
     let written = fs::create_dir_all(live_dir(runtime_dir))
-        .and_then(|()| fs::write(&temporary, format!("failed {}\n", failure.word())))
+        .and_then(|()| fs::write(&temporary, format!("failed {}\n", failure.words())))
         .and_then(|()| fs::rename(&temporary, &path));
     if let Err(error) = written {
         let _ = fs::remove_file(&temporary);
@@ -88,9 +70,9 @@ pub fn write_failure_in(runtime_dir: &Path, proc_root: &Path, id: &ProgramId, fa
     }
 }
 
-/// Every failure left by a watcher, each file removed once read: the window
-/// keeps showing it until the program starts again.
-pub fn take_failures(runtime_dir: &Path) -> BTreeMap<ProgramId, Failure> {
+/// Every failure left by a watcher. A file stays until the program's next
+/// start ([`clear_failure`]): the window and the layer both read it.
+pub fn read_failures(runtime_dir: &Path) -> BTreeMap<ProgramId, Failure> {
     let mut found = BTreeMap::new();
     let Ok(entries) = fs::read_dir(live_dir(runtime_dir)) else {
         return found;
@@ -106,37 +88,46 @@ pub fn take_failures(runtime_dir: &Path) -> BTreeMap<ProgramId, Failure> {
         if !id.is_file_name() {
             continue;
         }
-        // Only a failure is claimed: a live state is never moved.
-        let failed =
-            read_bounded(&entry.path(), MAX_FILE).is_some_and(|b| b.starts_with(b"failed "));
-        if !failed {
-            continue;
+        if let Some(failure) = failure_in(&entry.path()) {
+            found.insert(id, failure);
         }
-        // Claimed by a rename first, so a start that rewrites the file in
-        // the meantime is never removed: its new file takes the name again.
-        let claimed = live_dir(runtime_dir).join(format!(".taken-{}-{}", std::process::id(), id.0));
-        if fs::rename(entry.path(), &claimed).is_err() {
-            continue;
-        }
-        let failure = read_bounded(&claimed, MAX_FILE).and_then(|bytes| {
-            let text = String::from_utf8_lossy(&bytes);
-            let mut words = text.split_whitespace();
-            (words.next() == Some("failed"))
-                .then(|| words.next().and_then(Failure::from_word))
-                .flatten()
-        });
-        match failure {
-            Some(failure) => {
-                found.insert(id, failure);
-            }
-            // A live state: back under its name, unless a newer one is there.
-            None => {
-                let _ = fs::hard_link(&claimed, entry.path());
-            }
-        }
-        let _ = fs::remove_file(&claimed);
     }
     found
+}
+
+fn failure_in(path: &Path) -> Option<Failure> {
+    let bytes = read_bounded(path, MAX_FILE)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut words = text.split_whitespace();
+    (words.next() == Some("failed"))
+        .then(|| Failure::from_words(words))
+        .flatten()
+}
+
+/// Forgets why `id` did not open, before it is started again. A live
+/// watcher's file is left alone.
+pub fn clear_failure(runtime_dir: &Path, id: &ProgramId) {
+    if !id.is_file_name() {
+        return;
+    }
+    let path = live_dir(runtime_dir).join(&id.0);
+    if failure_in(&path).is_some() {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// The niri window of the game of `id`, as its watcher marked it.
+pub fn window_of(runtime_dir: &Path, id: &ProgramId) -> Option<u64> {
+    if !id.is_file_name() {
+        return None;
+    }
+    let bytes = read_bounded(&live_dir(runtime_dir).join(&id.0), MAX_FILE)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut words = text.split_whitespace();
+    match words.next()? {
+        "running" | "paused" => words.nth(1)?.parse().ok(),
+        _ => None,
+    }
 }
 
 /// What a window can ask the watcher of a game, as the control centre's
@@ -182,6 +173,8 @@ pub struct Marker {
     runtime_dir: Option<PathBuf>,
     id: ProgramId,
     last: Option<LiveState>,
+    /// The game's first window.
+    window: Option<u64>,
 }
 
 impl Marker {
@@ -192,6 +185,7 @@ impl Marker {
             runtime_dir: runtime_dir.map(Path::to_path_buf),
             id: id.clone(),
             last: None,
+            window: None,
         }
     }
 
@@ -201,6 +195,32 @@ impl Marker {
         self.runtime_dir
             .as_ref()
             .is_some_and(|runtime| fs::remove_file(ask_path(runtime, &self.id, ask)).is_ok())
+    }
+
+    /// The game's window, written with the next change of state.
+    pub fn set_window(&mut self, window: Option<u64>) {
+        self.window = window;
+    }
+
+    /// Whether a window asked to cancel, without consuming the request.
+    pub fn cancel_asked(&self) -> bool {
+        self.runtime_dir
+            .as_ref()
+            .is_some_and(|runtime| ask_path(runtime, &self.id, Ask::Close).exists())
+    }
+
+    /// Leaves `failure` in place of the live state; it outlives the watcher.
+    pub fn fail(&mut self, failure: Failure) {
+        if let Some(path) = self.path.take() {
+            replace(&path, &format!("failed {}\n", failure.words()));
+        }
+    }
+
+    /// Removes what an earlier watcher of the same program left unanswered.
+    pub fn drop_asks(&self) {
+        for ask in [Ask::Resume, Ask::Close] {
+            self.take(ask);
+        }
     }
 
     /// The game's state as last published.
@@ -222,18 +242,22 @@ impl Marker {
         let Some(path) = &self.path else {
             return;
         };
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(".new");
-        let text = state.line();
-        let written = path
-            .parent()
-            .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::write(&temporary, text))
-            .and_then(|()| fs::rename(&temporary, path));
-        if let Err(error) = written {
-            let _ = fs::remove_file(&temporary);
-            eprintln!("pirita: live state not written: {error}");
-        }
+        replace(path, &state.line(self.window));
+    }
+}
+
+/// Writes `text` over `path` at once. Best effort.
+fn replace(path: &Path, text: &str) {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".new");
+    let written = path
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(&temporary, text))
+        .and_then(|()| fs::rename(&temporary, path));
+    if let Err(error) = written {
+        let _ = fs::remove_file(&temporary);
+        eprintln!("pirita: live state not written: {error}");
     }
 }
 
@@ -275,6 +299,7 @@ pub fn read_all(runtime_dir: &Path, proc_root: &Path) -> BTreeMap<ProgramId, Liv
             continue;
         };
         let state = match word {
+            Some("starting") => LiveState::Starting,
             Some("running") => LiveState::Running,
             Some("paused") => LiveState::Paused {
                 window_id: words.next().and_then(|id| id.parse().ok()),

@@ -1,21 +1,29 @@
 //! Console mode: the fullscreen 7A shelf (tabs, tile row, focused game, primary action, cards).
-//! Pure state and actions here; it runs nothing, the window acts on [`ConsoleAction`].
+//! Pure state and actions here; it runs nothing, its host acts on [`ConsoleAction`].
+#![forbid(unsafe_code)]
 
-pub(crate) mod nav;
+pub mod copy;
+pub mod cover_search;
+pub mod covers;
+pub mod nav;
+pub mod panel;
+mod panel_view;
 #[cfg(test)]
 mod tests;
+pub mod ui;
 mod view;
 
+use celestina_ui::UiEvent;
 use std::path::Path;
 
-use pirita_core::ProgramId;
+use pirita_core::activity::{Activity, Live};
+use pirita_core::{ProgramId, RunnerId};
 use pirita_io::library::{Library, ProgramRef};
 use pirita_io::pad::PadEvent;
+use pirita_io::steamgriddb::Grid;
 
-pub use nav::{Clock, Console, Tab};
-pub use view::{metrics, root_key, view, ConsoleMetrics};
-
-use crate::app::state::{Activity, Live};
+pub use nav::{clock_at, keysym_of, Clock, Console, Tab};
+pub use view::{metrics, options_key, root_key, veil_key, view, ConsoleMetrics};
 
 /// What a press asks of the window; the console never acts itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,10 +31,22 @@ pub enum ConsoleAction {
     Play(ProgramId),
     Resume(ProgramId),
     GoToGame(ProgramId),
+    /// The options panel opened: the host offers it the runners.
     Options(ProgramId),
+    /// The program's page in the window, from the panel.
+    Window(ProgramId),
+    ChooseRunner(ProgramId, RunnerId),
+    /// A copy of its own, with this runner or else the environment's.
+    MakeLoose(ProgramId, Option<RunnerId>),
+    SearchCover(ProgramId),
+    UseCover(ProgramId, Grid),
     CloseGame(ProgramId),
     /// Leave console mode for the window.
     Manage,
+    /// Over a game: go back to it and take the layer away.
+    KeepPlaying,
+    /// The game is opening: the primary button waits.
+    Wait,
 }
 
 /// What the console does about the paused game it waits on, given the
@@ -63,9 +83,34 @@ pub fn opens_console(event: PadEvent, focused: bool, activity: &Activity) -> boo
     event == PadEvent::Guide && focused && !activity.any_live()
 }
 
+/// Whether an event says the person is on the keyboard or the mouse, whose
+/// hints are the keys'. A pointer moving onto something counts.
+pub fn keys_or_pointer(ev: &UiEvent) -> bool {
+    matches!(
+        ev,
+        UiEvent::Key(..)
+            | UiEvent::Escape
+            | UiEvent::Click(_)
+            | UiEvent::Activate(_)
+            | UiEvent::MiddleClick(_)
+            | UiEvent::Scroll(..)
+            | UiEvent::HoverChanged(_, true)
+    )
+}
+
+/// The words of a live game's state, on tiles, lines and buttons.
+pub fn live_words(live: Live) -> &'static str {
+    match live {
+        Live::Starting => copy::STARTING,
+        Live::Paused => copy::PAUSED,
+        Live::Running => copy::PLAYING,
+    }
+}
+
 /// The primary button's action for a program, from whether its game lives.
 pub fn primary_action(activity: &Activity, id: &ProgramId) -> ConsoleAction {
     match activity.live_of(id) {
+        Some(Live::Starting) => ConsoleAction::Wait,
         Some(Live::Paused) => ConsoleAction::Resume(id.clone()),
         Some(Live::Running) => ConsoleAction::GoToGame(id.clone()),
         None => ConsoleAction::Play(id.clone()),
@@ -130,4 +175,12 @@ pub fn shelf<'a>(library: &'a Library, activity: &Activity, tab: Tab) -> Vec<Pro
 /// big art and the background all ask here.
 pub fn cover_of<'a>(program: &'a ProgramRef<'_>) -> Option<&'a Path> {
     program.program.cover.as_deref()
+}
+
+/// The seconds in a day: the unit `days_ago` counts.
+const DAY: u64 = 86_400;
+
+/// When `last` was, as a person says it, `now` being seconds since the epoch.
+pub fn when(now: u64, last: Option<u64>) -> Option<String> {
+    last.map(|last| copy::days_ago(now.saturating_sub(last) / DAY))
 }

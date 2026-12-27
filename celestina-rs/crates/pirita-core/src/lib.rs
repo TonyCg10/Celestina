@@ -1,6 +1,7 @@
 //! Pirita's domain, free of any window: programs, prefixes, runners, settings
 //! and the bottle file store. Grows chunk by chunk (plan `2026-12-20-pirita-plan.md`).
 
+pub mod activity;
 pub mod bottle;
 pub mod catalogue;
 pub mod edit;
@@ -14,6 +15,7 @@ pub mod settings;
 pub mod store;
 pub mod version;
 
+pub use activity::{Activity, ActivitySource, Failure, Live, NoActivity, PlayTotals};
 pub use bottle::{Bottle, Dependency, DependencySource};
 pub use edit::{apply_bottle_edit, apply_edit, BottleEdit, Edit, Table, DEFAULT_VIRTUAL_DESKTOP};
 pub use ids::{BottleSlug, InvalidSlug, ProgramId};
