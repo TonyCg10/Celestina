@@ -318,5 +318,5 @@ Rows are run after the author lands `BAR-1`.
 - **Pass condition:** the row, the list and the confirm match variant A of the preview of 2026-12-26; each
   application opens with its own X11 and shows no other application's windows; the switch holds from the next
   opening; undo restores it
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-27 with Calisto 0.12.0
+- **Evidence:** passed: Audacity and Decent Sampler isolated; Decent Sampler opens with `"X11 propio"`. Seen: Decent Sampler left on Wayland runs with no window while Barita lists it as open. Not reported: Ryujinx's window, copy and paste, drag and drop, the screen scale, undo, the smallest window and removing a profile
