@@ -55,7 +55,8 @@ Written in Rust on the suite's toolkit. See the
   [isolation design](../docs/superpowers/specs/2026-12-24-pirita-isolation-design.md).
 - **Pause.** Melibea suspends the focused game. With the gamepad's Guide (PS)
   button, console mode opens with that game first, marked `"En pausa"`; PS
-  again, or ✕ on it, resumes it. With `Mod+B` then `S`, the control centre
+  again, or ✕ on it, resumes it. With no game live, PS on the focused window
+  opens console mode. With `Mod+B` then `S`, the control centre
   appears over the game, on the game's output, with `"Seguir"`,
   `"Cerrar el juego"` and `"Ir a Pirita"`.
 - **Tray.** The window hides once a game it sees start is running, and comes

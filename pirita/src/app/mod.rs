@@ -1931,6 +1931,7 @@ impl Pirita {
                 self.start();
                 self.start_clock();
                 self.start_tray();
+                self.start_pad();
                 if self.start_console {
                     self.enter_console(cx);
                 }

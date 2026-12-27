@@ -77,12 +77,8 @@ impl Pirita {
         self.focused = true;
         if self.console.is_none() {
             self.console = Some(Console::new(self.clock));
-            if let Some(delivery) = self.posts.delivery() {
-                self.pad = Some(pad::spawn(move |kind, event| {
-                    delivery(Message::Pad(kind, event))
-                }));
-            }
         }
+        self.start_pad();
         // Entering again shows the paused game again.
         self.awaiting = None;
         self.read_activity();
@@ -92,6 +88,18 @@ impl Pirita {
         cx.set_fullscreen(true);
         cx.focus(console::root_key());
         cx.redraw();
+    }
+
+    /// Reads the gamepad for as long as the window's process lives.
+    pub(super) fn start_pad(&mut self) {
+        if self.pad.is_some() {
+            return;
+        }
+        if let Some(delivery) = self.posts.delivery() {
+            self.pad = Some(pad::spawn(move |kind, event| {
+                delivery(Message::Pad(kind, event))
+            }));
+        }
     }
 
     /// Console mode ends; `stay` when the person left it for the window,
@@ -105,7 +113,6 @@ impl Pirita {
     pub(super) fn close_console(&mut self, cx: &mut AppCx<'_>) {
         self.console = None;
         self.awaiting = None;
-        self.pad = None;
         cx.set_fullscreen(false);
         cx.redraw();
     }
@@ -204,6 +211,15 @@ impl Pirita {
         event: pad::PadEvent,
         cx: &mut AppCx<'_>,
     ) {
+        if !self.in_console() {
+            // A window hidden by hand is never told it lost the focus.
+            let focused = self.focused && !self.tray.visibility.hidden();
+            if console::opens_console(event, focused, &self.activity) {
+                self.last_input.note(pad::InputDevice::Pad(kind));
+                self.enter_console(cx);
+            }
+            return;
+        }
         // A press aimed at a running game must not launch another one; with no
         // game left the pad works even if the compositor kept focus elsewhere.
         if !self.focused && self.activity.any_live() {

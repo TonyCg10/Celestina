@@ -12,7 +12,7 @@ use pirita_core::{Bottle, BottleFile, Home, Program, ProgramId};
 use super::{
     follow_paused,
     nav::{Clock, Console, Tab, Zone},
-    primary_action, secondary_action, shelf,
+    opens_console, primary_action, secondary_action, shelf,
     view::{background_key, metrics, row_window, view as console_view},
     ConsoleAction, Follow,
 };
@@ -715,4 +715,22 @@ fn the_game_paused_last_comes_first_and_resumes_on_accept() {
     assert!(words.contains(&copy::console_resume("c")), "{words:?}");
     assert!(words.contains(&copy::CONSOLE_GO_TO_GAME.to_owned()));
     assert!(words.contains(&copy::PAUSED.to_owned()));
+}
+
+#[test]
+fn ps_on_the_focused_window_opens_console_mode_when_no_game_is_live() {
+    let idle = activity(&[], &[]);
+    assert!(opens_console(PadEvent::Guide, true, &idle));
+    assert!(
+        !opens_console(PadEvent::Guide, false, &idle),
+        "another window has the focus"
+    );
+    assert!(!opens_console(PadEvent::Accept, true, &idle), "only PS");
+    for live in [Live::Running, Live::Paused] {
+        let playing = activity(&[("a", live)], &[]);
+        assert!(
+            !opens_console(PadEvent::Guide, true, &playing),
+            "the watcher owns PS"
+        );
+    }
 }

@@ -473,3 +473,24 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the hints show PlayStation glyphs, and PS still answers
 - **Result:** not run by hand
 - **Evidence:** the hint bar
+
+## VAL-PIR-38 — PS opens console mode from the window
+
+- **Status:** pending
+- **Related implementation:** `PIR-9`
+- **Requires:** a gamepad with a Guide button, no game running
+- **Procedure:** with the Pirita window focused, press PS; then press it with
+  another window focused, and again after `"Ocultar en la barra"`
+- **Pass condition:** only the first press opens console mode
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-39 — Covers stay while sizes change
+
+- **Status:** pending
+- **Related implementation:** `PIR-9`
+- **Requires:** programs with covers
+- **Procedure:** move along console mode's shelf, then resize the Pirita window
+- **Pass condition:** no cover turns into the gamepad glyph
+- **Result:** not run by hand
+- **Evidence:** —

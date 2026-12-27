@@ -60,6 +60,8 @@ const MAX_SIDE: u32 = 2048;
 const GRACE: u64 = 2;
 
 struct Slot {
+    /// The picture at any size: what stands in while a new size decodes.
+    source: u64,
     state: ThumbState,
     seen: u64,
 }
@@ -96,14 +98,34 @@ impl Default for Covers {
     }
 }
 
-fn key_of(id: &ProgramId, version: u32, path: &Path, px: (u32, u32)) -> u64 {
+fn source_of(id: &ProgramId, version: u32, path: &Path) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     id.0.hash(&mut hasher);
     version.hash(&mut hasher);
     // A new file under the same id is a new picture.
     path.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn key_of(source: u64, px: (u32, u32)) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
     px.hash(&mut hasher);
     hasher.finish()
+}
+
+/// The largest picture of `source` already decoded, kept alive by being shown.
+fn stand_in(slots: &mut HashMap<u64, Slot>, source: u64, epoch: u64) -> Option<ImageHandle> {
+    let (slot, handle) = slots
+        .values_mut()
+        .filter(|slot| slot.source == source)
+        .filter_map(|slot| match slot.state {
+            ThumbState::Ready(handle) => Some((slot, handle)),
+            _ => None,
+        })
+        .max_by_key(|(_, handle)| u64::from(handle.size.0) * u64::from(handle.size.1))?;
+    slot.seen = epoch;
+    Some(handle)
 }
 
 fn pixels(logical: (f32, f32), scale: f32) -> (u32, u32) {
@@ -148,8 +170,9 @@ impl Covers {
     }
 
     /// The picture of program `id` at `path`, shown `logical` px big on a
-    /// screen of `scale`; `None` while it decodes or when it cannot, which a
-    /// view draws as the placeholder. Asking starts the decode.
+    /// screen of `scale`. While that size decodes, a size already decoded
+    /// stands in; `None` when there is none, or the file cannot be decoded,
+    /// which a view draws as the placeholder. Asking starts the decode.
     pub fn show(
         &self,
         id: &ProgramId,
@@ -171,18 +194,21 @@ impl Covers {
         let px = pixels(logical, scale);
         let mut inner = self.inner.borrow_mut();
         let version = inner.versions.get(&id.0).copied().unwrap_or(0);
-        let key = key_of(id, version, path, px);
+        let source = source_of(id, version, path);
+        let key = key_of(source, px);
         let epoch = inner.epoch;
         if let Some(slot) = inner.slots.get_mut(&key) {
             slot.seen = epoch;
             return match slot.state {
                 ThumbState::Ready(handle) => Some(handle),
-                ThumbState::Loading | ThumbState::Failed => None,
+                ThumbState::Loading => stand_in(&mut inner.slots, source, epoch),
+                ThumbState::Failed => None,
             };
         }
         inner.slots.insert(
             key,
             Slot {
+                source,
                 state: ThumbState::Loading,
                 seen: epoch,
             },
@@ -193,7 +219,7 @@ impl Covers {
             &mut inner.loader
         };
         loader.request(key, path.to_path_buf(), px);
-        None
+        stand_in(&mut inner.slots, source, epoch)
     }
 
     /// `id`'s file changed (a new cover under the same path): the old picture
@@ -355,6 +381,33 @@ mod tests {
         let shown = covers.show(&id(), &path, (96.0, 144.0), 1.5);
         assert_eq!(shown, handle((144, 216)));
         assert_eq!(uploaded.get(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_size_keeps_showing_the_old_picture_until_it_decodes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let covers = covers(true);
+        let path = PathBuf::from("/art/a.png");
+        covers.show(&id(), &path, (96.0, 144.0), 1.0);
+        settle(&covers, &Cell::new(0))?;
+        // A window being resized asks for a new size on every frame.
+        let mut freed = Vec::new();
+        for width in 97..130 {
+            let shown = covers.show(&id(), &path, (width as f32, 144.0), 1.0);
+            assert!(shown.is_some(), "placeholder at {width}");
+            covers.images_with(|_, size| handle(size), |h| freed.push(h.size));
+        }
+        // A view keeps asking; a size nobody asks for is dropped.
+        let until = Instant::now() + Duration::from_secs(5);
+        while covers.show(&id(), &path, (129.0, 144.0), 1.0) != handle((129, 144)) {
+            assert!(Instant::now() < until, "the last size never decoded");
+            covers.images_with(|_, size| handle(size), |_| {});
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Another file is another picture: it does not borrow the old one.
+        let other = PathBuf::from("/art/b.png");
+        assert_eq!(covers.show(&id(), &other, (96.0, 144.0), 1.0), None);
         Ok(())
     }
 

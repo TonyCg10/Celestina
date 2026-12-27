@@ -10,6 +10,7 @@ use std::path::Path;
 
 use pirita_core::ProgramId;
 use pirita_io::library::{Library, ProgramRef};
+use pirita_io::pad::PadEvent;
 
 pub use nav::{Clock, Console, Tab};
 pub use view::{metrics, root_key, view, ConsoleMetrics};
@@ -54,6 +55,12 @@ pub fn follow_paused(awaiting: Option<&ProgramId>, asked: bool, activity: &Activ
         Some(_) => Follow::Keep,
         None => Follow::Forget,
     }
+}
+
+/// Whether a pad press on the window, console closed, opens console mode: PS
+/// on the focused window with no game live (a live game's watcher owns PS).
+pub fn opens_console(event: PadEvent, focused: bool, activity: &Activity) -> bool {
+    event == PadEvent::Guide && focused && !activity.any_live()
 }
 
 /// The primary button's action for a program, from whether its game lives.
