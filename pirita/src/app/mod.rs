@@ -292,24 +292,14 @@ impl std::fmt::Debug for Pirita {
 use pirita_io::watch::session::unix_now as now;
 
 /// The command that starts `pirita --run <id>` in a session of its own.
-pub fn play_argv(
-    setsid: &Path,
-    exe: &Path,
-    id: &ProgramId,
-    secondary: Option<usize>,
-) -> Vec<OsString> {
-    let mut argv = vec![
+pub fn play_argv(setsid: &Path, exe: &Path, id: &ProgramId) -> Vec<OsString> {
+    vec![
         setsid.as_os_str().to_owned(),
         OsString::from("--fork"),
         exe.as_os_str().to_owned(),
         OsString::from("--run"),
         OsString::from(&id.0),
-    ];
-    if let Some(index) = secondary {
-        argv.push(OsString::from("--secundario"));
-        argv.push(OsString::from(index.to_string()));
-    }
-    argv
+    ]
 }
 
 /// winetricks' newest script under `tools` and its version (the file's suffix).
@@ -572,14 +562,10 @@ impl Pirita {
         }
     }
 
+    /// Starts the program in a watcher of its own. An isolated program never
+    /// starts without `bwrap`: the watcher refuses too, but only its log would
+    /// say so.
     fn play(&mut self, id: &ProgramId) {
-        self.play_secondary(id, None);
-    }
-
-    /// Starts the program, or its `secondary`-th launcher, in a watcher of its own.
-    /// An isolated program never starts without `bwrap`: the watcher refuses
-    /// too, but only its log would say so.
-    fn play_secondary(&mut self, id: &ProgramId, secondary: Option<usize>) {
         // A retry: the plate goes, and comes back if the watcher fails again.
         self.activity.clear_failure(id);
         let path = self.path.clone();
@@ -592,7 +578,7 @@ impl Pirita {
                 post(Message::NoSandbox(id));
                 return;
             }
-            let played = spawn_run(&path, &id, secondary);
+            let played = spawn_run(&path, &id);
             post(Message::Played(id, played));
         });
     }
@@ -836,11 +822,6 @@ impl Pirita {
                     .map(|p| p.entry.file.bottle.base.runner.clone());
                 if let (Some(runner), Some(id)) = (runner, program) {
                     self.make_loose(runner, &id);
-                }
-            }
-            More::OpenSecondary(index) => {
-                if let Some(id) = &program {
-                    self.play_secondary(id, Some(index));
                 }
             }
             More::InstallDeps => {
@@ -1136,22 +1117,9 @@ impl Pirita {
                     .library
                     .program(&id)
                     .is_some_and(|p| !p.entry.is_loose());
-                let launchers = self
-                    .library
-                    .program(&id)
-                    .map(|p| p.program.secondary.clone())
-                    .unwrap_or_default();
-                let entries = program::more_of_program(shared, launchers.len())
+                let entries = program::more_of_program(shared)
                     .into_iter()
-                    .map(|more| match more {
-                        More::OpenSecondary(i) => (
-                            launchers
-                                .get(i)
-                                .map_or_else(String::new, |l| copy::open_secondary(&l.name)),
-                            Pick::More(more),
-                        ),
-                        _ => (more.label().to_owned(), Pick::More(more)),
-                    })
+                    .map(|more| (more.label().to_owned(), Pick::More(more)))
                     .collect();
                 self.open_menu(program::more_key(), Some(id), None, entries, cx);
             }
@@ -1251,13 +1219,7 @@ impl Pirita {
         let Some(entry) = self.library.bottle(&slug).cloned() else {
             return;
         };
-        let listed: Vec<ProgramId> = entry
-            .file
-            .programs
-            .iter()
-            .take(bottle::MAX_LISTED)
-            .map(|p| p.id.clone())
-            .collect();
+        let listed: Vec<ProgramId> = entry.file.programs.iter().map(|p| p.id.clone()).collect();
         if let Some((id, play)) = bottle::program_of(key, &listed) {
             if play {
                 self.play(&id);
@@ -1927,15 +1889,11 @@ pub fn add_filter() -> FileFilter {
 }
 
 /// Starts `pirita --run <id>` detached with `setsid`.
-fn spawn_run(
-    path: &std::ffi::OsStr,
-    id: &ProgramId,
-    secondary: Option<usize>,
-) -> Result<(), String> {
+fn spawn_run(path: &std::ffi::OsStr, id: &ProgramId) -> Result<(), String> {
     let setsid =
         tools::which(path, "setsid").ok_or_else(|| "setsid is not installed".to_owned())?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let argv = play_argv(&setsid, &exe, id, secondary);
+    let argv = play_argv(&setsid, &exe, id);
     let Some((program, args)) = argv.split_first() else {
         return Err("empty command".to_owned());
     };

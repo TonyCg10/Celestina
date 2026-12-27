@@ -95,7 +95,7 @@ pub fn load(path: &Path) -> Result<BottleFile, StoreError> {
         path: path.to_path_buf(),
         source,
     };
-    let value: toml::Value = toml::from_str(&text).map_err(decode)?;
+    let mut value: toml::Value = toml::from_str(&text).map_err(decode)?;
     let found = value.get("schema").and_then(toml::Value::as_integer);
     if found != Some(i64::from(SCHEMA)) {
         return Err(StoreError::UnsupportedSchema { found });
@@ -105,9 +105,44 @@ pub fn load(path: &Path) -> Result<BottleFile, StoreError> {
         .and_then(|b| b.get("base"))
         .and_then(|b| b.get("isolate"))
         .is_none();
+    split_launchers(&mut value);
     let mut file: BottleFile = value.try_into().map_err(decode)?;
     file.isolation_unset = isolation_unset;
     Ok(file)
+}
+
+/// Older imports filed a game's launcher under the game, as `secondary`.
+/// Each one becomes a program of its own, right after it, with the game's
+/// settings and none of its arguments or art.
+fn split_launchers(value: &mut toml::Value) {
+    let Some(programs) = value
+        .get_mut("programs")
+        .and_then(toml::Value::as_array_mut)
+    else {
+        return;
+    };
+    for mut game in std::mem::take(programs) {
+        let launchers = game.as_table_mut().and_then(|t| t.remove("secondary"));
+        let table = game.as_table().cloned();
+        programs.push(game);
+        let (Some(table), Some(toml::Value::Array(launchers))) = (table, launchers) else {
+            continue;
+        };
+        let id = table.get("id").and_then(toml::Value::as_str).unwrap_or("");
+        for (n, launcher) in launchers.iter().enumerate() {
+            let (Some(name), Some(exe)) = (launcher.get("name"), launcher.get("exe")) else {
+                continue;
+            };
+            let mut own = table.clone();
+            for key in ["cwd", "args", "cover", "cover_origin", "icon", "broken"] {
+                own.remove(key);
+            }
+            own.insert("id".into(), format!("{id}-{}", n + 1).into());
+            own.insert("name".into(), name.clone());
+            own.insert("exe".into(), exe.clone());
+            programs.push(toml::Value::Table(own));
+        }
+    }
 }
 
 /// Writes to a temp file beside `path`, syncs it, then renames over `path`.

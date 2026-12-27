@@ -46,8 +46,8 @@ fn juegos_fixture_maps_runner_and_components() {
     );
     assert!(b.bottle.base.wayland && b.bottle.base.mangohud && b.bottle.base.gamemode);
     assert_eq!(b.bottle.base.gamescope.game, (1920, 1080));
-    // removed program skipped; launcher grouped: 4 programs remain
-    assert_eq!(b.programs.len(), 4);
+    // removed program skipped; the launcher counts: 5 programs remain
+    assert_eq!(b.programs.len(), 5);
 }
 
 #[test]
@@ -77,14 +77,11 @@ fn arguments_ignored_when_disabled() {
 }
 
 #[test]
-fn launcher_grouped_under_game() {
+fn a_launcher_is_a_program_of_its_own() {
     let b = juegos();
-    assert!(b.programs.iter().all(|p| p.name != "Victoria 3 Launcher"));
-    let v3 = program(&b, "Victoria 3");
-    assert_eq!(v3.secondary.len(), 1);
-    assert_eq!(v3.secondary[0].name, "Victoria 3 Launcher");
+    let launcher = program(&b, "Victoria 3 Launcher");
     assert_eq!(
-        v3.secondary[0].exe,
+        launcher.exe,
         PathBuf::from("/games/Victoria3/binaries/launcher.exe")
     );
 }

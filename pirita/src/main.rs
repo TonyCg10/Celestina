@@ -15,11 +15,11 @@ fn main() -> ExitCode {
         Ok(args) => match args.mode {
             Mode::Window => window(&args, false),
             Mode::Console => window(&args, true),
-            Mode::Run(id) => pirita::run::main(id, args.secondary),
+            Mode::Run(id) => pirita::run::main(id),
         },
         Err(problem) => {
             eprintln!(
-                "pirita: {problem}\nusage: pirita [--consola | --run PROGRAM-ID [--secundario N]] [--exit-after SECONDS] [--metrics]"
+                "pirita: {problem}\nusage: pirita [--consola | --run PROGRAM-ID] [--exit-after SECONDS] [--metrics]"
             );
             ExitCode::from(2)
         }

@@ -18,10 +18,7 @@ use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{control, icon};
 use celestina_ui::{view, Justify, Key, View};
 use pirita_core::{
-    import::{
-        group_launchers, read_bottle, read_library, read_library_icons, ImportedBottle,
-        MAX_YAML_BYTES,
-    },
+    import::{read_bottle, read_library, read_library_icons, ImportedBottle, MAX_YAML_BYTES},
     store, BottleFile, BottleSlug, Home, ProgramId,
 };
 
@@ -138,7 +135,6 @@ pub fn scan(root: &Path, bottles_dir: &Path) -> Scan {
                 continue;
             }
         };
-        group_launchers(&mut imported.programs);
         // Two bottles can clean to one slug; the second must not vanish.
         let base = imported.bottle.slug.to_string();
         let mut n = 1;

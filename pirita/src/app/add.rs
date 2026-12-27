@@ -269,7 +269,6 @@ pub fn new_program(id: ProgramId, name: &str, exe: PathBuf, home: Home) -> Progr
         cover: None,
         cover_origin: None,
         icon: None,
-        secondary: Vec::new(),
         home,
         settings: ProgramSettings::default(),
         broken: false,

@@ -33,7 +33,6 @@ Written in Rust on the suite's toolkit. See the
 - **Play.** `pirita --run <program-id>` (started by the window) prepares the
   prefix as Bottles does, starts the program, follows it by a token in its
   environment, and records play time without the time it spent paused.
-  `--secundario N` starts the program's Nth launcher instead.
 - **Isolation.** Every Wine process Pirita starts (the game and its
   launchers, installers, prefix creation, registry import, winetricks,
   `wineserver -k`) runs inside `bwrap`. A program sees the system read-only,

@@ -90,7 +90,6 @@ fn program(id: &str, name: &str, home: Home) -> Program {
         cover: None,
         cover_origin: None,
         icon: None,
-        secondary: Vec::new(),
         home,
         settings: Default::default(),
         broken: false,
@@ -785,7 +784,6 @@ fn a_play_starts_pirita_in_its_own_session() {
         Path::new("/usr/bin/setsid"),
         Path::new("/usr/bin/pirita"),
         &id("abc"),
-        None,
     );
     let words: Vec<String> = argv
         .iter()
@@ -801,21 +799,6 @@ fn a_play_starts_pirita_in_its_own_session() {
             "abc"
         ]
     );
-}
-
-#[test]
-fn a_secondary_play_adds_its_index() {
-    let argv = super::play_argv(
-        Path::new("/usr/bin/setsid"),
-        Path::new("/usr/bin/pirita"),
-        &id("abc"),
-        Some(1),
-    );
-    let words: Vec<String> = argv
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(&words[3..], ["--run", "abc", "--secundario", "1"]);
 }
 
 #[test]
@@ -1431,25 +1414,12 @@ fn component_menu_lists_inherit_off_and_each_installed_version() {
 fn more_menus_list_their_actions() {
     let labels = |list: Vec<More>| list.into_iter().map(More::label).collect::<Vec<_>>();
     assert_eq!(
-        labels(program::more_of_program(true, 0)),
+        labels(program::more_of_program(true)),
         [copy::CHANGE_COVER, copy::OPEN_PREFIX, copy::MAKE_LOOSE]
     );
     assert_eq!(
-        labels(program::more_of_program(false, 0)),
+        labels(program::more_of_program(false)),
         [copy::CHANGE_COVER, copy::OPEN_PREFIX]
-    );
-    assert_eq!(
-        program::more_of_program(false, 2),
-        [
-            More::OpenSecondary(0),
-            More::OpenSecondary(1),
-            More::ChangeCover,
-            More::OpenPrefix
-        ]
-    );
-    assert_eq!(
-        copy::open_secondary("Config"),
-        format!("{} Config", copy::OPEN_SECONDARY)
     );
     assert_eq!(
         labels(program::more_of_bottle()),
@@ -3616,4 +3586,40 @@ fn the_dependency_list_keeps_to_the_height_of_its_rows() {
         first.h,
         list.h
     );
+}
+
+#[test]
+fn the_bottle_page_lists_every_program() {
+    let home = Home::Bottle(BottleSlug::from_name("Juegos"));
+    let programs: Vec<Program> = (0..9)
+        .map(|n| program(&format!("p{n}"), &format!("Game {n}"), home.clone()))
+        .collect();
+    let juegos = entry(Path::new("/b/juegos"), bottle_file("Juegos", programs));
+    let refs: Vec<crate::app::state::ProgramRef<'_>> = juegos
+        .file
+        .programs
+        .iter()
+        .map(|program| crate::app::state::ProgramRef {
+            entry: &juegos,
+            program,
+        })
+        .collect();
+    let page = surface_view((1200.0, 1400.0), |cx| {
+        bottle::page(
+            cx,
+            &BottleData {
+                entry: &juegos,
+                programs: &refs,
+                install: None,
+                tools_ready: true,
+                installing: false,
+                covers: &Covers::default(),
+                content_width: 900.0,
+            },
+        )
+    });
+    let texts = all_texts(&page);
+    for n in 0..9 {
+        assert!(texts.contains(&format!("Game {n}")), "Game {n}: {texts:?}");
+    }
 }

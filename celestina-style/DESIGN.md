@@ -608,7 +608,9 @@ from the side list's edge (20 at `Normal`), and ends at the window margin
   width, else it takes a column alone. `page::stack` is one column with the same
   gap.
 - **What fills.** Lists, grids, tables, documents and editors take the content
-  width. Chat bubbles keep their own measure. Text drawn straight on the glass
+  width. A list a person acts on shows every entry and the page scrolls; it
+  never ends in a count of hidden ones (`"y 1 más"`) that cannot be opened.
+  Chat bubbles keep their own measure. Text drawn straight on the glass
   (an editor, a long list, a thread) sits on `controls::card`, so it has a
   plate under it; empty and error states have none.
 - **Start screen.** A window with nothing open is `start` (`celestina-app`

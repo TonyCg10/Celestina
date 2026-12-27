@@ -155,8 +155,6 @@ pub fn read_bottle_with(
             }
         }
     }
-    super::group_launchers(&mut programs);
-
     Ok(ImportedBottle {
         bottle,
         programs,
@@ -424,7 +422,6 @@ fn read_program(
         cover: None,
         cover_origin: None,
         icon: None,
-        secondary: Vec::new(),
         home: Home::Bottle(bottle.slug.clone()),
         settings: s,
         broken,

@@ -267,7 +267,6 @@ fn manifest(
         cover: None,
         cover_origin: None,
         icon: None,
-        secondary: Vec::new(),
         home: pirita_core::Home::Bottle(file.bottle.slug.clone()),
         settings: Default::default(),
         broken: false,

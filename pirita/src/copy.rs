@@ -305,15 +305,6 @@ pub fn env_detail(from_bottle: usize, own: &[String]) -> String {
     }
 }
 
-/// `"Hereda todo · también: Victoria 3 Launcher"` and its variants.
-pub fn inherits_all(secondary: &[String]) -> String {
-    if secondary.is_empty() {
-        INHERITS_ALL.to_owned()
-    } else {
-        format!("{INHERITS_ALL} · también: {}", secondary.join(", "))
-    }
-}
-
 /// `"Propio: runner GE-Proton11-17, MangoHud"`.
 pub fn own_summary(parts: &[String]) -> String {
     format!("Propio: {}", parts.join(", "))
@@ -467,14 +458,6 @@ pub const ARGS_PLACEHOLDER: &str = "Argumentos que recibe el programa";
 pub const SAVE: &str = "Guardar";
 pub const OPEN_PREFIX: &str = "Abrir carpeta del prefijo";
 pub const MAKE_LOOSE: &str = "Hacer suelto";
-
-/// The generic menu label of a launcher entry.
-pub const OPEN_SECONDARY: &str = "Abrir";
-
-/// `"Abrir Configuración"`, the more-actions entry that starts a secondary executable.
-pub fn open_secondary(name: &str) -> String {
-    format!("Abrir {name}")
-}
 
 pub const ADD_ORIGIN: &str = "Añadir origen";
 pub const ORIGIN_TITLE: &str = "Añadir origen";

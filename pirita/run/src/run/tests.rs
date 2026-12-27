@@ -425,46 +425,6 @@ fn a_game_with_a_live_watcher_is_not_started_twice() -> Result<(), Box<dyn std::
     Ok(())
 }
 
-fn program_with_launchers() -> pirita_core::Program {
-    use pirita_core::{Home, Program, ProgramSettings, Secondary};
-    Program {
-        id: ProgramId("main".into()),
-        name: "Game".into(),
-        exe: PathBuf::from("/games/g/game.exe"),
-        cwd: Some(PathBuf::from("/games/g/bin")),
-        args: "-windowed".into(),
-        cover: None,
-        cover_origin: None,
-        icon: None,
-        secondary: vec![Secondary {
-            name: "Config".into(),
-            exe: PathBuf::from("/games/g/tools/config.exe"),
-        }],
-        home: Home::Loose,
-        settings: ProgramSettings::default(),
-        broken: false,
-    }
-}
-
-#[test]
-fn a_secondary_replaces_the_executable_and_its_folder() -> Result<(), Box<dyn std::error::Error>> {
-    let swapped = super::with_secondary(program_with_launchers(), 0)?;
-    assert_eq!(swapped.exe, PathBuf::from("/games/g/tools/config.exe"));
-    assert_eq!(swapped.working_dir(), PathBuf::from("/games/g/tools"));
-    assert_eq!(swapped.id.0, "main");
-    assert!(swapped.args.is_empty(), "a launcher gets no game arguments");
-    Ok(())
-}
-
-#[test]
-fn a_missing_secondary_is_an_error() {
-    let result = super::with_secondary(program_with_launchers(), 1);
-    assert!(matches!(
-        result,
-        Err(super::RunError::NoSecondary { index: 1, .. })
-    ));
-}
-
 #[test]
 fn close_kills_wineserver_inside_the_sandbox() -> Result<(), Box<dyn std::error::Error>> {
     use std::os::unix::fs::PermissionsExt;

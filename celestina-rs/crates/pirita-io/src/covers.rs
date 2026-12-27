@@ -677,7 +677,6 @@ mod tests {
             cover: cover.then(|| PathBuf::from("/art/x.png")),
             cover_origin: origin,
             icon: None,
-            secondary: Vec::new(),
             home: Home::Loose,
             settings: Default::default(),
             broken: false,

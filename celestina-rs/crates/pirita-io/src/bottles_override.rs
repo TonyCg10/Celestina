@@ -27,12 +27,11 @@ pub fn read(home: &Path) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-/// Folders holding each program's executables and its secondaries'.
+/// Folders holding each program's executable.
 pub fn exe_dirs(programs: &[Program]) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for program in programs {
-        let exes = std::iter::once(&program.exe).chain(program.secondary.iter().map(|s| &s.exe));
-        for dir in exes.filter_map(|exe| exe.parent()) {
+        if let Some(dir) = program.exe.parent() {
             if !dirs.iter().any(|d| d == dir) {
                 dirs.push(dir.to_path_buf());
             }

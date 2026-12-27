@@ -25,7 +25,6 @@ use pirita_core::launch::{
 };
 use pirita_core::settings::resolve;
 use pirita_core::store::{self, BottleFile};
-use pirita_core::Program;
 
 use pirita_io::pad::{self, PadEvent};
 use pirita_io::paths::Dirs;
@@ -53,8 +52,6 @@ pub enum RunError {
     NoHome,
     #[error("no program with id {0}")]
     NoProgram(String),
-    #[error("program {program} has no secondary executable {index}")]
-    NoSecondary { program: String, index: usize },
     #[error("{0} is already running")]
     AlreadyRunning(String),
     #[error("runner {0} is not installed")]
@@ -83,8 +80,8 @@ impl RunError {
     }
 }
 
-pub fn main(id: ProgramId, secondary: Option<usize>) -> ExitCode {
-    match watch(&id, secondary) {
+pub fn main(id: ProgramId) -> ExitCode {
+    match watch(&id) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("pirita: {error}");
@@ -134,30 +131,12 @@ pub fn layout(runner: &Runner) -> RunnerLayout {
     }
 }
 
-/// `program` with its `index`-th secondary executable in place of the main
-/// one, and that executable's folder as the working directory; everything
-/// else (arguments, settings, identity) stays the program's.
-pub fn with_secondary(mut program: Program, index: usize) -> Result<Program, RunError> {
-    let Some(secondary) = program.secondary.get(index) else {
-        return Err(RunError::NoSecondary {
-            program: program.id.0.clone(),
-            index,
-        });
-    };
-    let exe = secondary.exe.clone();
-    program.cwd = exe.parent().map(Path::to_path_buf);
-    program.exe = exe;
-    // The game's arguments are the game's: a launcher starts without them.
-    program.args.clear();
-    Ok(program)
-}
-
 /// Whether a live watcher already marked `id`.
 fn is_live(runtime: &Path, proc_root: &Path, id: &ProgramId) -> bool {
     state::read_all(runtime, proc_root).contains_key(id)
 }
 
-fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
+fn watch(id: &ProgramId) -> Result<(), RunError> {
     let dirs = Dirs::from_env().ok_or(RunError::NoHome)?;
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -188,10 +167,6 @@ fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
         .find(|program| program.id == *id)
         .cloned()
         .ok_or_else(|| RunError::NoProgram(id.0.clone()))?;
-    let program = match secondary {
-        Some(index) => with_secondary(program, index)?,
-        None => program,
-    };
     let base = file.bottle.base.clone();
     let effective = resolve(&base, &program.settings);
     let wanted = effective.runner.clone();
@@ -338,10 +313,6 @@ fn watch(id: &ProgramId, secondary: Option<usize>) -> Result<(), RunError> {
         end: session::unix_now(),
         paused_secs: paused.as_secs(),
     };
-    // A launcher's time is not the game's.
-    if secondary.is_some() {
-        return Ok(());
-    }
     if let Err(error) = Ledger::append(&dirs.sessions, &session) {
         eprintln!("pirita: play time not recorded: {error}");
     }

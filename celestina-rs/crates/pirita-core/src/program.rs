@@ -9,13 +9,6 @@ use crate::{
     settings::ProgramSettings,
 };
 
-/// A second executable of the same install (a launcher, a config tool).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Secondary {
-    pub name: String,
-    pub exe: PathBuf,
-}
-
 /// Where a program lives: in a bottle, or loose with its own private prefix.
 /// Stored as `loose` or `bottle:<slug>` (toml 0.5 cannot encode newtype variants).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,8 +76,6 @@ pub struct Program {
     /// The executable's icon from the import, drawn when there is no cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<PathBuf>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub secondary: Vec<Secondary>,
     pub home: Home,
     #[serde(default)]
     pub settings: ProgramSettings,

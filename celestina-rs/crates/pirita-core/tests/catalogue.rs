@@ -63,7 +63,6 @@ fn program(id: &str, runner: Setting<RunnerId>) -> Program {
         cover: None,
         cover_origin: None,
         icon: None,
-        secondary: Vec::new(),
         home: Home::Loose,
         settings: ProgramSettings {
             runner,

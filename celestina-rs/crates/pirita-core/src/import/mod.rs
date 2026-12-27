@@ -2,7 +2,6 @@
 //! Bounded, defensive YAML: bad keys become warnings, never a failed bottle.
 
 mod bottle_yml;
-mod launchers;
 mod library_yml;
 
 use std::path::PathBuf;
@@ -11,7 +10,6 @@ use yaml_rust2::parser::{Event, Parser};
 use crate::{Bottle, Program, ProgramId};
 
 pub use bottle_yml::{read_bottle, read_bottle_with};
-pub use launchers::group_launchers;
 pub use library_yml::{read_library, read_library_icons};
 
 /// Largest YAML text accepted, in bytes.

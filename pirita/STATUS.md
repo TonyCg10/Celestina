@@ -19,5 +19,5 @@
   pure crate `pirita-core` (bottles, programs, inherited settings, Bottles
   import, launch plan, catalogue, the sandbox's folder rules and `bwrap`
   arguments), and `pirita-io` (the host IO and the sandbox runner).
-- Command line: `--consola`, `--run PROGRAM-ID [--secundario N]`,
+- Command line: `--consola`, `--run PROGRAM-ID`,
   `--exit-after`, `--metrics`.

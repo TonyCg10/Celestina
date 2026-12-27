@@ -279,8 +279,6 @@ pub enum More {
     OpenPrefix,
     MakeLoose,
     InstallDeps,
-    /// Starts the program's N-th secondary executable.
-    OpenSecondary(usize),
 }
 
 impl More {
@@ -290,17 +288,13 @@ impl More {
             More::OpenPrefix => copy::OPEN_PREFIX,
             More::MakeLoose => copy::MAKE_LOOSE,
             More::InstallDeps => copy::INSTALL_DEPS,
-            More::OpenSecondary(_) => copy::OPEN_SECONDARY,
         }
     }
 }
 
-/// The menu of a program's page: one launcher entry per secondary
-/// executable first; only a program in a bottle can be made loose.
-pub fn more_of_program(shared: bool, secondaries: usize) -> Vec<More> {
-    let mut out: Vec<More> = (0..secondaries).map(More::OpenSecondary).collect();
-    out.push(More::ChangeCover);
-    out.push(More::OpenPrefix);
+/// The menu of a program's page; only a program in a bottle can be made loose.
+pub fn more_of_program(shared: bool) -> Vec<More> {
+    let mut out = vec![More::ChangeCover, More::OpenPrefix];
     if shared {
         out.push(More::MakeLoose);
     }
@@ -1209,7 +1203,6 @@ fn field_title(field: Field, own: &pirita_core::ProgramSettings) -> String {
 
 /// What a bottle page's row says of `program`: "Hereda todo" or what is own.
 pub fn bottle_summary(program: &Program) -> String {
-    let secondary: Vec<String> = program.secondary.iter().map(|s| s.name.clone()).collect();
     let own = &program.settings;
     let mut parts: Vec<String> = Vec::new();
     for field in Field::ALL {
@@ -1230,7 +1223,7 @@ pub fn bottle_summary(program: &Program) -> String {
         parts.push(copy::ROW_DLL.to_owned());
     }
     if parts.is_empty() {
-        copy::inherits_all(&secondary)
+        copy::INHERITS_ALL.to_owned()
     } else {
         copy::own_summary(&parts)
     }

@@ -11,7 +11,7 @@ use celestina_app::{
     },
     ViewCx,
 };
-use celestina_paint::{Role, Weight};
+use celestina_paint::Role;
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 
@@ -24,8 +24,6 @@ use super::{
 };
 use crate::copy;
 
-/// Programs the page lists before the "and N more" line. Token candidate.
-pub const MAX_LISTED: usize = 6;
 /// A program's thumbnail in a row. Token candidate.
 pub const THUMB: (f32, f32) = (48.0, 72.0);
 /// The progress bar's width. Token candidate.
@@ -295,32 +293,15 @@ pub struct BottleData<'a> {
 /// The page of one bottle.
 pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
     let base = &data.entry.file.bottle.base;
-    let mut programs: Vec<View> = data
+    let programs: Vec<View> = data
         .programs
         .iter()
-        .take(MAX_LISTED)
         .enumerate()
         .map(|(index, program)| {
             let row = program_row(cx, index, program, data.covers);
             ui::context(ui::menu_key("program", index), row)
         })
         .collect();
-    if data.programs.len() > MAX_LISTED {
-        programs.push(
-            ui::middle(
-                view::row(Key::named("pirita-bottle-more"))
-                    .height(cx.theme.metrics.window_row)
-                    .padding_xy(cx.theme.spacing.sm, 0.0),
-            )
-            .child(ui::text(
-                Key::named("pirita-bottle-more-text"),
-                &copy::and_more(data.programs.len() - MAX_LISTED),
-                cx.theme.type_scale.row_secondary,
-                Weight::Regular,
-                Role::TextLo,
-            )),
-        );
-    }
     let launch = vec![
         row(
             runner_key(),

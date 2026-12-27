@@ -38,7 +38,6 @@ fn program(name: &str, home: Home) -> Program {
         cover: None,
         cover_origin: None,
         icon: None,
-        secondary: Vec::new(),
         home,
         settings: Default::default(),
         broken: false,

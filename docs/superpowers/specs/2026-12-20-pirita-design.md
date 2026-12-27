@@ -99,7 +99,7 @@ and loses nothing.
   (winetricks verbs plus Bottles names kept as imported), Windows version, `last_wine` (the
   `wine --version` string of the last runner that started in the prefix).
 - **Program**: id (UUID, kept from Bottles), name, executable path, working directory (default: the
-  executable's folder), arguments, cover path, secondary executables (a launcher), home: `Bottle(slug)`
+  executable's folder), arguments, cover path, home: `Bottle(slug)`
   or `Loose` (own prefix and own `Settings`, every value set).
 - **Settings**: one struct, each field `Setting<T> = Inherit | Own(T)` in a program, plain `T` in a
   bottle or loose program. `resolve(bottle, program) -> Effective`. Fields (Bottles keys in brackets):
@@ -146,8 +146,7 @@ temporary file in the same folder, then rename.
    path, then `~/.local/share/bottles`). If found and Pirita has no bottles, open import (5).
 2. **Import.** Per chosen bottle: reflink-copy the bottle folder to `prefix/` (excluding
    `bottle.yml*`, `grids`, `icons`, `cache`), map `bottle.yml` to `pirita.toml`, copy covers and icons
-   to `art/`. A program named `<X> Launcher` (or `bootstrapper-v2`) whose folder matches another
-   program's becomes that program's secondary executable. Runners and DXVK/VKD3D folders used by a
+   to `art/`. A game's launcher is a program of its own, with its own row. Runners and DXVK/VKD3D folders used by a
    chosen bottle are reflink-copied into Pirita's folders. Nothing under Bottles' data changes. A copy
    that fails leaves no partial bottle behind. **Not on the same btrfs** (builder's call): the reflink
    fails, and the import plate says the real size, checks free space and asks before a real copy, which

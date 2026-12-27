@@ -59,10 +59,6 @@ fn sample() -> BottleFile {
         cover: None,
         cover_origin: None,
         icon: None,
-        secondary: vec![Secondary {
-            name: "Cfg".into(),
-            exe: "/g/cfg.exe".into(),
-        }],
         home: Home::Bottle(file.bottle.slug.clone()),
         settings,
         broken: false,
@@ -76,7 +72,6 @@ fn sample() -> BottleFile {
         cover: Some("/l/c.png".into()),
         cover_origin: Some(CoverOrigin::SteamGridDb { grid: 7 }),
         icon: None,
-        secondary: vec![],
         home: Home::Loose,
         settings: ProgramSettings::default(),
         broken: true,
@@ -262,4 +257,31 @@ fn cover_origin_round_trips() {
         save(&d.file("c.toml"), &f).expect("save");
         assert_eq!(load(&d.file("c.toml")).expect("load"), f);
     }
+}
+
+#[test]
+fn a_launcher_filed_under_its_game_loads_as_a_program() {
+    let d = Dir::new();
+    let mut f = sample();
+    f.programs.truncate(1);
+    save(&d.file("b.toml"), &f).expect("save");
+    let mut text = std::fs::read_to_string(d.file("b.toml")).expect("read");
+    text.push_str(
+        "\n[[programs.secondary]]\nname = \"Game Launcher\"\nexe = \"/g/l/dowser.exe\"\n",
+    );
+    std::fs::write(d.file("b.toml"), text).expect("write");
+    let loaded = load(&d.file("b.toml")).expect("load");
+    let [game, launcher] = loaded.programs.as_slice() else {
+        panic!("two programs: {:?}", loaded.programs);
+    };
+    assert_eq!(game.id.0, "0b0e");
+    assert_eq!(launcher.id.0, "0b0e-1");
+    assert_eq!(launcher.name, "Game Launcher");
+    assert_eq!(launcher.working_dir(), std::path::PathBuf::from("/g/l"));
+    assert!(
+        launcher.args.is_empty(),
+        "the game's arguments stay the game's"
+    );
+    assert_eq!(launcher.settings, game.settings);
+    assert_eq!(launcher.home, game.home);
 }

@@ -60,7 +60,6 @@ fn program() -> Program {
         cover: None,
         cover_origin: None,
         icon: None,
-        secondary: Vec::new(),
         home: Home::Bottle(BottleSlug::from_name("Juegos")),
         settings: ProgramSettings::default(),
         broken: false,

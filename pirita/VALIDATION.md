@@ -15,8 +15,8 @@ author runs Wine, a game or Pirita against the session.
   three bottles; play one game of each from `"Jugar"`; quit each game from
   inside it
 - **Pass condition:** the import opens by itself; each bottle shows its
-  programs and covers; launchers appear as secondary executables of their
-  game; each game starts with the same runner, DXVK and VKD3D it had in
+  programs and covers; each launcher appears as a program of its
+  own; each game starts with the same runner, DXVK and VKD3D it had in
   Bottles; Bottles' folder is unchanged; play time appears after each game
 - **Result:** not run by hand
 - **Evidence:** the bottle, program and what differed from Bottles
@@ -129,15 +129,13 @@ author runs Wine, a game or Pirita against the session.
 - **Requires:** `VAL-PIR-1`
 - **Procedure:** look at the library, a program page, a bottle page and
   console mode; on a program, edit its arguments, choose a DXVK and a VKD3D
-  version, turn the virtual desktop on, then reset each row; open the
-  more-actions menu on a program with a launcher and start the launcher;
-  open the more-actions menu on a bottle; make the window narrower than
+  version, turn the virtual desktop on, then reset each row; open the more-actions menu on a bottle; make the window narrower than
   720 px; on `"Runners"`, add a source from the sources plate; with Orca
   on, move through console mode
 - **Pass condition:** imported covers show in the grid, the program header,
   the bottle list and console mode; a program without a cover shows its
   executable's icon; each edit shows `"Propio"` and the next launch uses it;
-  the launcher starts without the game's arguments; the side list becomes
+  the side list becomes
   an icon rail and every icon has its name; the new source appears in the
   sources plate and in `~/.config/pirita/catalogue.toml`, and its releases
   are listed; Orca reads the focused game and its place, as in "Victoria 3,
@@ -361,3 +359,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** each game opens its window, reaches its menu and stays open until it is closed.
 - **Result:** not run by hand
 - **Evidence:** the program that closed by itself and after how many seconds
+
+## VAL-PIR-27 — A bottle lists every program, launchers included
+
+- **Status:** pending
+- **Related implementation:** `PIR-6`
+- **Requires:** none
+- **Procedure:** Open Pirita, open the bottle `Juegos Local`, scroll to the end of its programs and press `"Jugar"` on `Hearts of Iron IV Launcher`.
+- **Pass condition:** eight programs are listed, each launcher has its own row and there is no trailing count of hidden ones; the launcher opens.
+- **Result:** not run by hand
+- **Evidence:** the program missing from the list or the launcher that did not open
