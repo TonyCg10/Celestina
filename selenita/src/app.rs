@@ -31,6 +31,7 @@ use celestina_core::{
     xdg::{self, PrivateDirError},
 };
 use celestina_paint::{Color, IconThemes, Theme};
+use celestina_tokens::generated::control;
 use celestina_ui::view;
 use selenita_core::{record, Entry, TargetKind};
 use selenita_engine::{
@@ -68,13 +69,8 @@ pub const PREFIX: &str = "selenita";
 const OPEN_SIZE: (u32, u32) = (560, 620);
 const MIN_SIZE: (u32, u32) = (420, 420);
 
-/// What the tool card's lines hold without their padding, for
-/// [`Selenita::history_room`]: each line's tallest control. Token candidates:
-/// the controls' own sizes make them.
-const CAPTURE_CONTENT: f32 = 34.0;
-const OUTPUT_CONTENT: f32 = 30.0;
-const RECORD_CONTENT: f32 = 40.0;
-const LAST_CONTENT: f32 = 30.0;
+/// The tool card's dividers; each line's content is its tallest control, the
+/// round buttons or the theme's capsule (see [`Selenita::history_room`]).
 const DIVIDER: f32 = 1.0;
 /// The history's label over its card.
 const LABEL_HEIGHT: f32 = 14.0;
@@ -722,21 +718,23 @@ impl Selenita {
     fn history_room(&self, theme: &Theme, height: f32) -> f32 {
         let gaps = &theme.spacing;
         let line = |content: f32| content + 2.0 * gaps.sm;
+        let capsule = theme.control.capsule_height;
+        let round = capsule.max(crate::round::ROUND_SIZE);
         let plate = 2.0 * theme.metrics.plate_padding;
-        let mut tools = plate + line(CAPTURE_CONTENT);
+        let mut tools = plate + line(round);
         if self.capture.kind() == TargetKind::Screen {
-            tools += DIVIDER + line(OUTPUT_CONTENT);
+            tools += DIVIDER + line(capsule);
         }
-        tools += DIVIDER + line(RECORD_CONTENT);
+        tools += DIVIDER + line(round);
         if self.recording.last().is_some() {
-            tools += DIVIDER + LAST_CONTENT + 2.0 * gaps.xs;
+            tools += DIVIDER + capsule + 2.0 * gaps.xs;
         }
         let label = LABEL_HEIGHT + gaps.md;
         (height
             - theme.metrics.title_band
             - theme.metrics.window_margin
             - tools
-            - gaps.md
+            - control::SECTION_GAP
             - label
             - plate)
             .max(0.0)
@@ -753,7 +751,7 @@ impl Selenita {
         let room = (height - theme.metrics.title_band - margin).max(0.0);
         let cards = view::col(Key::named("selenita-cards"))
             .width((width - inset - margin).max(0.0))
-            .gap(theme.spacing.md)
+            .gap(control::SECTION_GAP)
             .children(cards);
         let mut body = view::col(Key::named("selenita-body"))
             .size(width, height - theme.metrics.title_band)
@@ -794,15 +792,18 @@ impl App for Selenita {
         let mut lines = capture_view::lines(&self.capture, cx);
         lines.extend(record_view::lines(&self.recording, cx));
         let tools = controls::card(Key::named("selenita-tools"), lines, cx);
-        let label =
-            controls::section_label(Key::named("selenita-history-label"), copy::HISTORY, cx);
         let history = {
             let room = self.history_room(cx.theme, cx.size.1);
-            history_view::card_of(&self.history, cx, room)
+            controls::first_section(
+                Key::named("selenita-history-section"),
+                copy::HISTORY,
+                history_view::card_of(&self.history, cx, room),
+                cx,
+            )
         };
         let status = capture_view::status(&self.capture, cx.theme)
             .or_else(|| record_view::status(&self.recording, cx.theme));
-        self.frame(status, vec![tools, label, history], cx)
+        self.frame(status, vec![tools, history], cx)
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {

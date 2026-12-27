@@ -218,6 +218,7 @@ impl Cuprita {
             search: None,
             search_open: false,
             trailing: status.map(|status| topbar::status_line(theme, PREFIX, status)),
+            trailing_width: 0.0,
             nav: Some(nav::side_list(
                 theme,
                 PREFIX,

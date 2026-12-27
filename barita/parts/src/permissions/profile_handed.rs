@@ -233,6 +233,13 @@ impl Shelf {
         })
     }
 
+    /// Whether [`Shelf::section`] has anything to show for `item`.
+    pub(super) fn shows(&self, item: &ProfileItem) -> bool {
+        self.name.as_deref() == Some(&item.key)
+            && !matches!(&self.read, Read::Unsupported)
+            && (self.slow || !matches!(&self.read, Read::Unread))
+    }
+
     /// The section of the profile `item`; empty while there is nothing to say.
     pub(super) fn section(
         &self,

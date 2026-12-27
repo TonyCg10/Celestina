@@ -2,6 +2,7 @@
 
 use calisto_client::{Area, Exposure, NEEDS_NEWER};
 use celestina_app::{UiEvent, View, ViewCx};
+use celestina_app_kit::page;
 use celestina_paint::Role;
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key};
@@ -12,7 +13,7 @@ use crate::{
     connections::Connections,
     copy,
     source::{self, Env},
-    widgets::{column_width, line, note, page_area, plate, row_key, Line, Scroller, Tone},
+    widgets::{line, note, page_area, plate, row_key, Line, Scroller, Tone},
 };
 
 const PREFIX: &str = "barita-summary";
@@ -230,7 +231,7 @@ impl Summary {
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
         let (width, height) = page_area(cx);
-        let column = column_width(width);
+        let column = width;
         let theme = cx.theme;
         let rows = Self::rows(env);
         let inner = column - 2.0 * theme.metrics.plate_padding;
@@ -267,13 +268,15 @@ impl Summary {
             "eye",
             copy::summary::HINT,
             cx,
-        )
-        .width(column);
-        let content = view::col(Key::named("barita-summary-content"))
-            .width(column)
-            .gap(theme.spacing.sm)
-            .child(plate(Key::named("barita-summary-card"), lines, column, cx))
-            .child(hint);
+        );
+        let content = page::stack(
+            "barita-summary",
+            column,
+            vec![
+                plate(Key::named("barita-summary-card"), lines, column, cx),
+                hint,
+            ],
+        );
         self.scroll.view(Self::page_key(), content, height)
     }
 }

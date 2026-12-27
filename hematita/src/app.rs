@@ -227,6 +227,7 @@ impl Hematita {
             search,
             search_open: self.search_open,
             trailing: status.map(|status| topbar::status_line(theme, PREFIX, status)),
+            trailing_width: 0.0,
             nav: Some(nav::side_list(
                 theme,
                 PREFIX,

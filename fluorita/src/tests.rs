@@ -172,7 +172,7 @@ fn every_page_fits() {
         };
         let start = match *name {
             "pictures" | "both" => Some(crate::gallery::grid_key()),
-            "music" => Some(crate::music::list_key()),
+            "music" => Some(crate::music::area_key()),
             _ => None,
         };
         if let Some(key) = start {

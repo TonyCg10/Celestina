@@ -10,10 +10,10 @@ use celestina_app::{
     controls::{card, section_label},
     scroll_area, ScrollState, TickCx, UiEvent, ViewCx,
 };
-use celestina_app_kit::page::inset;
+use celestina_app_kit::page;
 use celestina_app_pieces::{self as pieces, State, Tone};
 use celestina_paint::{IconKey, Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::control::CONTENT_COLUMN_MAX;
+use celestina_tokens::generated::control::SECTION_GAP;
 use celestina_ui::{view, Align, Justify, Key, View, ViewKind};
 use malaquita_core::catalog::Icon;
 use taffy::LengthPercentage;
@@ -30,21 +30,11 @@ pub fn style(size: f32, weight: Weight, tabular: bool, role: Role) -> TextStyle 
     }
 }
 
-/// The room of a page beside the side list, as the page frame leaves it: from the
-/// title's x to the window margin on the right, under the title band.
+/// The room of a page beside the side list, as the page frame leaves it: the kit's content
+/// width, under the title band.
 pub fn page_area(theme: &Theme, window: (f32, f32)) -> (f32, f32) {
-    let margin = theme.metrics.window_margin;
-    let width = window.0
-        - celestina_app::nav::width(celestina_app::nav::mode(window.0))
-        - inset(theme)
-        - margin;
-    let height = window.1 - theme.metrics.title_band - margin;
-    (width.max(0.0), height.max(0.0))
-}
-
-/// A column page's measure: the content column's widest.
-pub fn column_width(width: f32) -> f32 {
-    width.min(CONTENT_COLUMN_MAX)
+    let height = window.1 - theme.metrics.title_band - theme.metrics.window_margin;
+    (page::content_width(theme, window.0), height.max(0.0))
 }
 
 /// A stable id for an item, to key its nodes.
@@ -81,6 +71,18 @@ pub fn note(key: Key, icon_name: &'static str, text: &str, width: f32, cx: &View
 /// A section label with its room reserved.
 pub fn label(key: Key, text: &str, cx: &ViewCx<'_>) -> View {
     section_label(key, text, cx).height(LABEL_HEIGHT)
+}
+
+/// `body` under its section label, as one block of a [`column`].
+pub fn labelled(key: Key, text: &str, body: View, cx: &ViewCx<'_>) -> View {
+    view::col(key)
+        .gap(cx.theme.spacing.xs)
+        .child(label(
+            Key::indexed("malaquita-labelled", id_of(text)),
+            text,
+            cx,
+        ))
+        .child(body)
 }
 
 /// A card `width` wide around `rows`.
@@ -163,9 +165,17 @@ pub fn blank(
     pieces::state(prefix, spec, cx)
 }
 
-/// The column of a scrolling page: its blocks with the room between them and a margin
-/// at the end.
+/// The column of a page of stacked blocks: `SECTION_GAP` between them, a margin at the end.
 pub fn column(key: Key, width: f32, theme: &Theme) -> View {
+    view::col(key)
+        .width(width)
+        .gap(SECTION_GAP)
+        .padding_sides(0.0, 0.0, theme.spacing.lg)
+}
+
+/// The column of a page of bare lines (notes, buttons, filters) around cards: `spacing.sm`
+/// between them. Stack cards with [`page::stack`] so they keep `SECTION_GAP`.
+pub fn flat_column(key: Key, width: f32, theme: &Theme) -> View {
     view::col(key)
         .width(width)
         .gap(theme.spacing.sm)

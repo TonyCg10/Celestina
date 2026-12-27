@@ -3,14 +3,18 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use calisto_client::{Area, Attribution, Exposure, ListenerItem};
-use celestina_app::{TickCx, UiEvent, View, ViewCx};
+use celestina_app::{
+    controls::{card, section},
+    TickCx, UiEvent, View, ViewCx,
+};
+use celestina_app_kit::page;
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key};
 
 use crate::{
     copy,
     source::{self, Env},
-    widgets::{column_width, id_of, label, line, page_area, plate, row_key, Line, Scroller, Tone},
+    widgets::{id_of, line, note, page_area, row_key, Line, Scroller, Tone},
 };
 
 const PREFIX: &str = "barita-listeners";
@@ -140,31 +144,29 @@ impl Listeners {
     }
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
-        let theme = cx.theme;
         let (width, height) = page_area(cx);
-        let column = column_width(width);
         let area = env.source.area(Area::Listeners);
         let items = source::listeners(&area);
-        let mut content = view::col(Key::named("barita-listeners-content"))
-            .width(column)
-            .gap(theme.spacing.sm);
+        let mut sections = Vec::new();
         for (index, (exposure, rows)) in groups(&items).into_iter().enumerate() {
             if rows.is_empty() {
                 continue;
             }
+            let weight = rows.len() + 1;
             let lines: Vec<View> = rows.iter().map(|group| self.row(group, cx)).collect();
-            content = content
-                .child(label(
-                    Key::indexed("barita-listeners-label", index as u64),
+            sections.push((
+                section(
+                    Key::indexed("barita-listeners-section", index as u64),
                     copy::listeners::heading(&exposure),
+                    card(
+                        Key::indexed("barita-listeners-card", index as u64),
+                        lines,
+                        cx,
+                    ),
                     cx,
-                ))
-                .child(plate(
-                    Key::indexed("barita-listeners-card", index as u64),
-                    lines,
-                    column,
-                    cx,
-                ));
+                ),
+                weight,
+            ));
         }
         if items.is_empty() {
             let none = line(
@@ -182,11 +184,9 @@ impl Listeners {
                 },
                 cx,
             );
-            content = content.child(plate(
-                Key::named("barita-listeners-empty"),
-                vec![none],
-                column,
-                cx,
+            sections.push((
+                card(Key::named("barita-listeners-empty"), vec![none], cx),
+                2,
             ));
         }
         let hint_text =
@@ -195,9 +195,11 @@ impl Listeners {
             } else {
                 copy::listeners::HINT
             };
-        content = content.child(
-            crate::widgets::note(Key::named("barita-listeners-hint"), "info", hint_text, cx)
-                .width(column),
+        let hint = note(Key::named("barita-listeners-hint"), "info", hint_text, cx);
+        let content = page::stack(
+            "barita-listeners",
+            width,
+            vec![page::cards("barita-listeners", width, sections), hint],
         );
         self.scroll.view(Self::page_key(), content, height)
     }

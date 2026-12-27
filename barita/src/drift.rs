@@ -7,11 +7,11 @@ use calisto_client::{
     Action, ActionKind, ActionResult, Area, CallError, DriftItem, ResultStatus, Source,
 };
 use celestina_app::{
-    controls::{button_with_icon, icon_button, ButtonKind, Label},
+    controls::{button_with_icon, card, icon_button, ButtonKind, Label},
     TickCx, UiEvent, View, ViewCx,
 };
+use celestina_app_kit::page;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::control;
 use celestina_ui::{view, Key};
 use taffy::{AlignItems, LengthPercentageAuto};
 
@@ -20,9 +20,7 @@ use crate::{
     clock::{self, parse_iso},
     copy,
     source::{self, Acted, Env},
-    widgets::{
-        blank, column_width, id_of, line, note, page_area, plate, style, Line, Scroller, Tone,
-    },
+    widgets::{blank, id_of, line, note, page_area, style, Line, Scroller, Tone},
 };
 
 const PREFIX: &str = "barita-drift";
@@ -244,7 +242,7 @@ impl Drift {
                 cx,
             );
         }
-        let column = column_width(width);
+        let column = width;
         let now = env.now();
         let can = Self::can_ack(env);
         let part = |n: u64| Key::indexed("barita-drift-bar", n);
@@ -268,7 +266,7 @@ impl Drift {
             can,
             cx,
         );
-        let bar_height = cx.theme.metrics.field.max(control::ICON_BUTTON_SIZE);
+        let bar_height = cx.theme.control.capsule_height;
         let mut bar = view::row(part(3))
             .width(column)
             .height(bar_height)
@@ -320,20 +318,17 @@ impl Drift {
                 )
             })
             .collect();
-        let content = view::col(Key::named("barita-drift-content"))
-            .width(column)
+        let list = view::col(Key::named("barita-drift-list"))
             .gap(theme.spacing.sm)
             .child(bar)
-            .child(plate(Key::named("barita-drift-card"), lines, column, cx))
-            .child(
-                note(
-                    Key::named("barita-drift-hint"),
-                    "info",
-                    copy::drift::HINT,
-                    cx,
-                )
-                .width(column),
-            );
+            .child(card(Key::named("barita-drift-card"), lines, cx));
+        let hint = note(
+            Key::named("barita-drift-hint"),
+            "info",
+            copy::drift::HINT,
+            cx,
+        );
+        let content = page::stack("barita-drift", column, vec![list, hint]);
         self.scroll.view(Self::page_key(), content, height)
     }
 }

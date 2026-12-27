@@ -7,13 +7,13 @@ use std::{
     collections::HashMap,
     hash::{Hash, Hasher},
     path::Path,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use celestina_app::{
     controls::{ImageHandle, ThumbState},
-    pictures::Loader,
+    pictures::{decode_fitted, Loader},
     worker::Delivery,
     ImageCx,
 };
@@ -31,9 +31,20 @@ pub enum Art {
     Icon(ImageHandle),
 }
 
-/// The side of an icon drawn on a cover of `logical` px.
+/// The icon's share of a cover's short side. Token candidate.
+const ICON_SHARE: f32 = 0.66;
+
+/// The side of an icon drawn on a cover of `logical` px: no cap, so it grows
+/// with the cover. The placeholder glyph uses it too.
 pub fn icon_side(logical: (f32, f32)) -> f32 {
-    super::ui::COVER_ICON.min(logical.0.min(logical.1) * 0.75)
+    logical.0.min(logical.1) * ICON_SHARE
+}
+
+/// [`icon_side`], but at most twice the logical size of a source picture of
+/// `source_px` on a screen of `scale`: a small icon is not stretched far.
+pub fn icon_draw_side(logical: (f32, f32), source_px: (u32, u32), scale: f32) -> f32 {
+    let native = source_px.0.min(source_px.1) as f32 / scale.max(1.0);
+    icon_side(logical).min(2.0 * native)
 }
 
 /// How long after it arrives a cover counts as new: the fade (200 ms) and
@@ -55,6 +66,9 @@ struct Slot {
 
 struct Inner {
     loader: Loader,
+    /// Executable icons: decoded at most at their own size, so the draw
+    /// side can cap a small source.
+    icons: Loader,
     slots: HashMap<u64, Slot>,
     release: Vec<ImageHandle>,
     epoch: u64,
@@ -78,7 +92,7 @@ impl std::fmt::Debug for Covers {
 
 impl Default for Covers {
     fn default() -> Self {
-        Covers::with_loader(Loader::new(DECODERS))
+        Covers::with_loaders(Loader::new(DECODERS), Loader::with_decode(1, decode_fitted))
     }
 }
 
@@ -100,9 +114,15 @@ fn pixels(logical: (f32, f32), scale: f32) -> (u32, u32) {
 impl Covers {
     /// Covers decoded by `loader` (the tests' stand-in).
     pub fn with_loader(loader: Loader) -> Covers {
+        Covers::with_loaders(loader, Loader::with_decode(1, decode_fitted))
+    }
+
+    /// [`Covers::with_loader`] with the loader of the icons too.
+    pub fn with_loaders(loader: Loader, icons: Loader) -> Covers {
         Covers {
             inner: RefCell::new(Inner {
                 loader,
+                icons,
                 slots: HashMap::new(),
                 release: Vec::new(),
                 epoch: 0,
@@ -116,11 +136,15 @@ impl Covers {
     /// way into the loop.
     pub fn connect(&self, delivery: Delivery<Message>) {
         let delivery = Mutex::new(delivery);
-        self.inner.borrow_mut().loader.set_wake(move || {
+        let wake = Arc::new(move || {
             if let Ok(post) = delivery.lock() {
                 let _ = post(Message::CoverReady);
             }
         });
+        let mut inner = self.inner.borrow_mut();
+        let again = Arc::clone(&wake);
+        inner.loader.set_wake(move || again());
+        inner.icons.set_wake(move || wake());
     }
 
     /// The picture of program `id` at `path`, shown `logical` px big on a
@@ -132,6 +156,17 @@ impl Covers {
         path: &Path,
         logical: (f32, f32),
         scale: f32,
+    ) -> Option<ImageHandle> {
+        self.load(id, path, logical, scale, false)
+    }
+
+    fn load(
+        &self,
+        id: &ProgramId,
+        path: &Path,
+        logical: (f32, f32),
+        scale: f32,
+        icon: bool,
     ) -> Option<ImageHandle> {
         let px = pixels(logical, scale);
         let mut inner = self.inner.borrow_mut();
@@ -152,7 +187,12 @@ impl Covers {
                 seen: epoch,
             },
         );
-        inner.loader.request(key, path.to_path_buf(), px);
+        let loader = if icon {
+            &mut inner.icons
+        } else {
+            &mut inner.loader
+        };
+        loader.request(key, path.to_path_buf(), px);
         None
     }
 
@@ -187,7 +227,8 @@ impl Covers {
         let side = icon_side(logical);
         // Its own key: an icon and a cover of one size are two pictures.
         let id = ProgramId(format!("{}#icon", program.id.0));
-        self.show(&id, path, (side, side), scale).map(Art::Icon)
+        self.load(&id, path, (side, side), scale, true)
+            .map(Art::Icon)
     }
 
     /// The start of a frame: takes what the loader decoded (`upload` makes a
@@ -201,7 +242,10 @@ impl Covers {
         let mut inner = self.inner.borrow_mut();
         inner.epoch += 1;
         let epoch = inner.epoch;
-        for (key, state) in inner.loader.poll_with(upload) {
+        let mut upload = upload;
+        let mut arrived = inner.loader.poll_with(&mut upload);
+        arrived.extend(inner.icons.poll_with(&mut upload));
+        for (key, state) in arrived {
             match (inner.slots.get_mut(&key), state) {
                 (Some(slot), state) => slot.state = state,
                 (None, ThumbState::Ready(handle)) => release(handle),
@@ -216,6 +260,7 @@ impl Covers {
             .collect();
         for key in stale {
             inner.loader.cancel(key);
+            inner.icons.cancel(key);
             if let Some(Slot {
                 state: ThumbState::Ready(handle),
                 ..
@@ -240,7 +285,10 @@ impl Covers {
 
     /// Whether a cover is still being decoded.
     pub fn decoding(&self) -> bool {
-        self.inner.borrow().loader.pending() > 0
+        {
+            let inner = self.inner.borrow();
+            inner.loader.pending() + inner.icons.pending() > 0
+        }
     }
 }
 
@@ -342,6 +390,75 @@ mod tests {
             covers.images_with(|_, _| None, |h| freed.push(h.size));
         }
         assert_eq!(freed, [(96, 144)]);
+        Ok(())
+    }
+
+    /// A solid RGBA PNG of `side` px: one stored deflate block.
+    fn png(side: u32) -> Vec<u8> {
+        fn crc(bytes: &[u8]) -> u32 {
+            let mut crc = !0u32;
+            for byte in bytes {
+                crc ^= u32::from(*byte);
+                for _ in 0..8 {
+                    crc = (crc >> 1) ^ (0xEDB8_8320 & (!(crc & 1)).wrapping_add(1));
+                }
+            }
+            !crc
+        }
+        fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+            out.extend((data.len() as u32).to_be_bytes());
+            let mut body = kind.to_vec();
+            body.extend(data);
+            out.extend(&body);
+            out.extend(crc(&body).to_be_bytes());
+        }
+        let mut raw = Vec::new();
+        for _ in 0..side {
+            raw.push(0);
+            raw.extend(std::iter::repeat_n([200u8, 100, 50, 255], side as usize).flatten());
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for byte in &raw {
+            a = (a + u32::from(*byte)) % 65521;
+            b = (b + a) % 65521;
+        }
+        let mut z = vec![0x78, 0x01, 0x01];
+        z.extend((raw.len() as u16).to_le_bytes());
+        z.extend((!(raw.len() as u16)).to_le_bytes());
+        z.extend(&raw);
+        z.extend(((b << 16) | a).to_be_bytes());
+        let mut ihdr = Vec::new();
+        ihdr.extend(side.to_be_bytes());
+        ihdr.extend(side.to_be_bytes());
+        ihdr.extend([8, 6, 0, 0, 0]);
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        chunk(&mut out, b"IHDR", &ihdr);
+        chunk(&mut out, b"IDAT", &z);
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    #[test]
+    fn a_small_exe_icon_keeps_its_own_size_and_is_drawn_at_most_twice_it(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("pirita-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("icon.png");
+        std::fs::write(&path, png(32))?;
+        let covers = Covers::default();
+        let side = icon_side((160.0, 240.0));
+        assert!(covers.load(&id(), &path, (side, side), 1.0, true).is_none());
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut shown = None;
+        while shown.is_none() && Instant::now() < until {
+            covers.images_with(|_, size| handle(size), |_| {});
+            shown = covers.load(&id(), &path, (side, side), 1.0, true);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::remove_dir_all(&dir)?;
+        let shown = shown.ok_or("the icon never decoded")?;
+        assert_eq!(shown.size, (32, 32));
+        assert_eq!(icon_draw_side((160.0, 240.0), shown.size, 1.0), 64.0);
         Ok(())
     }
 

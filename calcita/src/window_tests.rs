@@ -499,10 +499,27 @@ fn open_button_is_not_stretched() {
         surface_view(size, |cx| celestina_app::App::view(&app, cx)),
         size,
     );
-    let block = rect_of(&tree, Key::named("calcita-welcome"));
+    let block = rect_of(&tree, Key::named("calcita/state"));
     let open = rect_of(&tree, empty::page_open_key());
     assert!(open.w < block.w, "{open:?} {block:?}");
-    assert!(find(&window(&app), Key::named("calcita-welcome-title")).is_some());
+    assert!(words(&window(&app)).contains(&copy::EMPTY_TITLE.to_owned()));
+}
+
+#[test]
+fn a_recent_row_fills_its_card() {
+    use celestina_app::controls::testing::{laid_out, rect_of};
+    let dir = scratch("fill");
+    let app = app_with(&dir, 3);
+    let size = (900.0, 640.0);
+    let tree = laid_out(
+        surface_view(size, |cx| celestina_app::App::view(&app, cx)),
+        size,
+    );
+    let area = rect_of(&tree, Key::named("calcita-rows"));
+    let row = rect_of(&tree, recent_key(0));
+    assert!(area.w > 0.0, "{area:?}");
+    assert!((row.w - area.w).abs() < 0.5, "{row:?} {area:?}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

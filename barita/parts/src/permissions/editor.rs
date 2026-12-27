@@ -8,6 +8,7 @@ use celestina_app::{
     controls::{button_with_icon, check_capsule, icon_button, ButtonKind, Label},
     ViewCx,
 };
+use celestina_app_kit::page;
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{icon, size};
 use celestina_ui::{view, Key, View};
@@ -661,27 +662,35 @@ fn row_view(row: &Row, enabled: bool, width: f32, cx: &ViewCx<'_>) -> View {
 
 /// The blocks as views.
 pub fn blocks_view(blocks: &[Block], enabled: bool, width: f32, cx: &ViewCx<'_>) -> Vec<View> {
-    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
-    let mut out = Vec::new();
-    for (at, block) in blocks.iter().enumerate() {
-        let rows: Vec<View> = block
-            .rows
-            .iter()
-            .map(|row| row_view(row, enabled, inner, cx))
-            .collect();
-        out.push(label(
-            Key::indexed("barita-perm-block-label", at as u64),
-            &block.title,
-            cx,
-        ));
-        out.push(plate(
-            Key::indexed("barita-perm-block", at as u64),
-            rows,
-            width,
-            cx,
-        ));
-    }
-    out
+    let column = page::column_width(width, blocks.len());
+    let inner = column - 2.0 * cx.theme.metrics.plate_padding;
+    let sections = blocks
+        .iter()
+        .enumerate()
+        .map(|(at, block)| {
+            let rows: Vec<View> = block
+                .rows
+                .iter()
+                .map(|row| row_view(row, enabled, inner, cx))
+                .collect();
+            let weight = rows.len() + 1;
+            let card = plate(
+                Key::indexed("barita-perm-block", at as u64),
+                rows,
+                column,
+                cx,
+            );
+            let section = view::col(Key::indexed("barita-perm-section", at as u64))
+                .child(label(
+                    Key::indexed("barita-perm-block-label", at as u64),
+                    &block.title,
+                    cx,
+                ))
+                .child(card);
+            (section, weight)
+        })
+        .collect();
+    vec![page::cards("barita-perm-blocks", width, sections)]
 }
 
 /// The header of an editor: the tile, the name and its line, then what the page puts at the right.

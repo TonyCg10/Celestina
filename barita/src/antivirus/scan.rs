@@ -9,6 +9,7 @@ use celestina_app::{
     controls::{button_with_icon, icon_button, ButtonKind, Label},
     View, ViewCx,
 };
+use celestina_app_kit::page;
 use celestina_paint::Role;
 use celestina_tokens::generated::icon;
 use celestina_ui::view;
@@ -25,7 +26,7 @@ use crate::{
 use super::{
     days_since, held_daily, job_title, name_of,
     quarantine::ago_of,
-    rows::{action, action_with, card_of, key, note, pill, section, Entry},
+    rows::{action, action_with, card_of, key, note, pill, section, weighed, Entry},
     runs, stoppable, takes_scan, tilde, when, Antivirus,
 };
 
@@ -481,26 +482,31 @@ fn history_section(env: &Env, engine: &EngineItem, width: f32, cx: &ViewCx<'_>) 
     section("history", words::LABEL_HISTORY, None, None, card, width, cx)
 }
 
+/// The scan tab: banner above, the cards in columns, the notes below.
 pub(super) fn blocks(
     page: &Antivirus,
     env: &Env,
     engine: &EngineItem,
     width: f32,
     cx: &ViewCx<'_>,
-) -> Vec<View> {
-    let mut blocks = Vec::new();
-    blocks.extend(banner(page, env, engine, width, cx));
-    blocks.extend(run_card(page, env, engine, width, cx));
-    blocks.push(now_section(page, env, engine, width, cx));
-    blocks.push(watched_section(page, env, engine, width, cx));
+) -> View {
+    let has_run = engine.job.is_some() || held_daily(env, engine).is_some();
+    let column = page::column_width(width, 4 + usize::from(has_run));
+    let mut views: Vec<View> = Vec::new();
+    views.extend(banner(page, env, engine, width, cx));
+    let mut cards: Vec<(View, usize)> = Vec::new();
+    cards.extend(run_card(page, env, engine, column, cx).map(|card| (card, 2)));
+    cards.push(weighed(now_section(page, env, engine, column, cx)));
+    cards.push(weighed(watched_section(page, env, engine, column, cx)));
+    cards.push(weighed(signatures_section(env, engine, column, cx)));
+    cards.push(weighed(history_section(env, engine, column, cx)));
+    views.push(page::cards("barita-av-scan", width, cards));
     if let Some(n) = engine.unwatched.filter(|n| *n > 0) {
-        blocks.push(note("unwatched", "info", &words::unwatched(n), width, cx));
+        views.push(note("unwatched", "info", &words::unwatched(n), width, cx));
     }
     if let Some(n) = engine.dropped.filter(|n| *n > 0) {
-        blocks.push(note("dropped", "info", &words::dropped(n), width, cx));
+        views.push(note("dropped", "info", &words::dropped(n), width, cx));
     }
-    blocks.push(signatures_section(env, engine, width, cx));
-    blocks.push(history_section(env, engine, width, cx));
-    blocks.push(note("closing", "info", words::CLOSING, width, cx));
-    blocks
+    views.push(note("closing", "info", words::CLOSING, width, cx));
+    page::stack("barita-av-scan", width, views)
 }

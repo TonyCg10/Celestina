@@ -39,7 +39,7 @@ use crate::{
     clock::parse_iso,
     copy,
     source::{self, Acted, Env},
-    widgets::{blank, column_width, note, page_area, Measured, Scroller},
+    widgets::{blank, note, page_area, Measured, Scroller},
 };
 
 /// `UiEvent::NoticeAction` id of «Deshacer» on this page's notices.
@@ -657,18 +657,13 @@ impl Connections {
         let body = if rail {
             match self.pane {
                 Pane::Detail => body.child(self.detail_pane(env, current, width, height, true, cx)),
-                Pane::List => body.child(self.list_pane(
-                    &items,
-                    Some(current),
-                    column_width(width),
-                    height,
-                    true,
-                    cx,
-                )),
+                Pane::List => {
+                    body.child(self.list_pane(&items, Some(current), width, height, true, cx))
+                }
             }
         } else {
             let list_width = list::WIDTH.min(width / 2.0);
-            let detail_width = column_width(width - list_width - cx.theme.spacing.sm);
+            let detail_width = width - list_width - cx.theme.spacing.sm;
             body.child(self.list_pane(&items, Some(current), list_width, height, false, cx))
                 .child(self.detail_pane(env, current, detail_width, height, false, cx))
         };
@@ -754,7 +749,7 @@ impl Connections {
             .child(head)
             .child(
                 self.detail_scroll
-                    .view(detail::detail_key(), content.children(views), viewport),
+                    .view(detail::detail_key(), content.child(views), viewport),
             )
     }
 }

@@ -31,7 +31,7 @@ use crate::{
     rows::{origin_label, origin_tone},
     section::{Load, PageRequest, Section, SectionMessage, SectionView},
     source::{Env, Operate, OperateKind},
-    widgets::{blank, chips, column, helper_hint, id_of, note, plate, style, tile, Scroller},
+    widgets::{blank, chips, flat_column, helper_hint, id_of, note, plate, style, tile, Scroller},
 };
 
 /// Rows shown at first and added by each "show more" press.
@@ -629,7 +629,7 @@ impl SectionView for Installed {
             .collect();
         let origin_refs: Vec<&str> = origin_labels.iter().map(String::as_str).collect();
         let kind_refs: Vec<&str> = kind_labels.iter().map(String::as_str).collect();
-        let mut content = column(Key::named("malaquita-installed-col"), width, theme);
+        let mut content = flat_column(Key::named("malaquita-installed-col"), width, theme);
         if let Some(state) = self.blocked() {
             content = content.children(helper_hint(state, width, cx));
         }

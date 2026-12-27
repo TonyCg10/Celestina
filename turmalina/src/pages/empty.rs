@@ -1,11 +1,11 @@
-//! Board 8D: no device at all, as the suite's welcome page; and the state of
+//! Board 8D: no device at all, as the suite's start screen; and the state of
 //! the window while the daemon is away.
 
 use celestina_app::{
     controls::{button_with_icon, ButtonKind},
     ViewCx,
 };
-use celestina_app_pieces::{state, State};
+use celestina_app_pieces::{start, state, Start, State};
 use celestina_ui::{Key, View};
 
 use crate::{copy, page};
@@ -15,15 +15,13 @@ pub fn add_key() -> Key {
     Key::named("turmalina-empty-add")
 }
 
-/// No device: what to do next, as the welcome of an empty window.
+/// No device: what to do next, on the suite's start screen.
 pub fn view(cx: &ViewCx<'_>) -> View {
-    celestina_app::page::welcome(
-        cx.theme,
-        "turmalina",
-        cx.size,
-        copy::EMPTY_TITLE,
-        copy::EMPTY_DETAIL,
-        vec![
+    let spec = Start {
+        icon: "mouse",
+        title: copy::EMPTY_TITLE,
+        lead: Some(copy::EMPTY_DETAIL),
+        actions: vec![
             button_with_icon(
                 add_key(),
                 "plus",
@@ -41,8 +39,10 @@ pub fn view(cx: &ViewCx<'_>) -> View {
                 cx,
             ),
         ],
-        None,
-    )
+        refusal: None,
+        recents: None,
+    };
+    start("turmalina", spec, cx)
 }
 
 /// The daemon does not answer: a state with nothing to press.

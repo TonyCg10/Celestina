@@ -23,7 +23,39 @@ pub fn icon_switch(
     enabled: bool,
     cx: &ViewCx<'_>,
 ) -> View {
-    let side = control::ICON_BUTTON_SIZE;
+    round_switch(key, icon, label, on, enabled, control::ICON_BUTTON_SIZE, cx)
+}
+
+/// An [`icon_switch`] of a bar or a tool row: as tall as the theme's
+/// `control.capsule_height`; on, it keeps the link accent.
+pub fn tool_switch(
+    key: Key,
+    icon: &'static str,
+    label: Label,
+    on: bool,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
+    round_switch(
+        key,
+        icon,
+        label,
+        on,
+        enabled,
+        cx.theme.control.capsule_height,
+        cx,
+    )
+}
+
+fn round_switch(
+    key: Key,
+    icon: &'static str,
+    label: Label,
+    on: bool,
+    enabled: bool,
+    side: f32,
+    cx: &ViewCx<'_>,
+) -> View {
     let fast = Glide::linear(Motion::Fast.duration(&cx.theme.motion));
     let lit = cx.glide(key, SLOT_OWN, amount(on), fast);
     let ink = if on { Role::AccentLink } else { Role::TextLo };

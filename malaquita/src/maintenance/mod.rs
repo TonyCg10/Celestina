@@ -25,7 +25,7 @@ use crate::{
     jobs::Job,
     section::{Load, PageRequest, SectionMessage, SectionView},
     source::Env,
-    widgets::{blank, column, helper_hint, id_of, plate, style, Scroller},
+    widgets::{blank, flat_column, helper_hint, id_of, plate, style, Scroller},
 };
 
 /// User-cache directories shown before «Otras N carpetas».
@@ -305,7 +305,7 @@ impl SectionView for Maintenance {
         };
         let width = area.0;
         let inner = width - 2.0 * theme.metrics.plate_padding;
-        let mut content = column(Key::named("malaquita-maint-col"), width, theme);
+        let mut content = flat_column(Key::named("malaquita-maint-col"), width, theme);
         if let Some(state) = self.blocked() {
             content = content.children(helper_hint(state, width, cx));
         }

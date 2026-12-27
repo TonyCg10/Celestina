@@ -551,3 +551,17 @@ fn a_scan_asked_while_files_arrive_waits_and_says_so() {
     spy.inner.set_arriving(false);
     assert!(!keys(&page(&a, &env, NARROW)).contains(&Antivirus::quick_key()));
 }
+
+#[test]
+fn a_section_action_keeps_the_label_gap_above_its_card() {
+    use celestina_app::controls::testing::{laid_out, rect_of};
+    let env = preview();
+    let a = Antivirus::new();
+    let size = WIDE;
+    let tree = laid_out(page(&a, &env, size), size);
+    let button = rect_of(&tree, Antivirus::add_key());
+    let card = rect_of(&tree, super::rows::key("watched-card", 0));
+    let gap = celestina_tokens::generated::control::SECTION_LABEL_GAP_BELOW;
+    let space = card.y - (button.y + button.h);
+    assert!(space >= gap - 0.5, "{space} px under the button");
+}

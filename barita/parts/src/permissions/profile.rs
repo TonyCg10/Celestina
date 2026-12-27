@@ -11,6 +11,7 @@ use celestina_app::{
     },
     FieldId, ViewCx,
 };
+use celestina_app_kit::page;
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{icon, size};
 use celestina_ui::{view, Key, View};
@@ -877,22 +878,42 @@ pub(super) fn body(
     (shelf, width): (&Shelf, f32),
     cx: &ViewCx<'_>,
 ) -> Vec<View> {
-    let rows = width - 2.0 * cx.theme.metrics.plate_padding;
+    let known = item.error.is_none();
+    let count = usize::from(app.is_some())
+        + if known {
+            6 + usize::from(shelf.shows(item))
+        } else {
+            0
+        }
+        + 1;
+    let column = page::column_width(width, count);
+    let rows = column - 2.0 * cx.theme.metrics.plate_padding;
+    // The banners are not cards: they sit above them, full width.
     let mut out = banners(item, env, width, cx);
+    let mut labelled: Vec<View> = Vec::new();
     if let Some(app) = app {
         out.extend(image::banners(app, item, env, width, cx));
-        out.extend(image::origin(app, item, env, rows, cx));
+        labelled.extend(image::origin(app, item, env, rows, cx));
     }
-    if item.error.is_none() {
-        out.extend(share(item, app, enabled, rows, cx));
-        out.extend(sockets(item, app, env, enabled, rows, cx));
-        out.extend(devices(item, app, enabled, rows, cx));
-        out.extend(files(item, app, enabled, rows, cx));
-        out.extend(shelf.section(item, enabled, rows, cx));
-        out.extend(portals(item, enabled, rows, cx));
-        out.extend(bus(item, enabled, rows, cx));
+    if known {
+        labelled.extend(share(item, app, enabled, rows, cx));
+        labelled.extend(sockets(item, app, env, enabled, rows, cx));
+        labelled.extend(devices(item, app, enabled, rows, cx));
+        labelled.extend(files(item, app, enabled, rows, cx));
+        labelled.extend(shelf.section(item, enabled, rows, cx));
+        labelled.extend(portals(item, enabled, rows, cx));
+        labelled.extend(bus(item, enabled, rows, cx));
     }
-    out.extend(launcher(item, app, rows, cx));
+    labelled.extend(launcher(item, app, rows, cx));
+    // Each section is its label and its card, in that order.
+    let mut sections = Vec::new();
+    let mut views = labelled.into_iter();
+    while let (Some(label), Some(card)) = (views.next(), views.next()) {
+        let weight = card.children.len() + 1;
+        let key = Key::indexed("barita-iso-section", sections.len() as u64);
+        sections.push((view::col(key).children([label, card]), weight));
+    }
+    out.push(page::cards("barita-iso", width, sections));
     out
 }
 

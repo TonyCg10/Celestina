@@ -3,7 +3,9 @@
 use std::time::Instant;
 
 use celestina_app::controls::testing::{self, fit, laid_out, rect_of};
-use celestina_app::controls::{segment_key, segmented, text_field};
+use celestina_app::controls::{
+    button, segment_key, segmented, select, text_field, tool_button, tool_switch, ButtonKind, Label,
+};
 use celestina_app::{ControlSurface, SurfaceLook, ViewCx};
 use celestina_app_kit::dialog::opening_focus;
 use celestina_app_kit::nav::{self, NavEntry};
@@ -262,10 +264,10 @@ fn side_list(theme: &Theme, width: f32) -> View {
 
 /// A frame of an app with a list, a long title, a status and a search.
 fn framed(cx: &ViewCx<'_>, open: bool) -> View {
-    framed_with(cx, open, None)
+    framed_with(cx, open, None, 0.0)
 }
 
-fn framed_with(cx: &ViewCx<'_>, open: bool, leading: Option<View>) -> View {
+fn framed_with(cx: &ViewCx<'_>, open: bool, leading: Option<View>, taken: f32) -> View {
     let field = text_field(search_field(), FieldId(1), "Find", None, true, cx);
     let spec = Frame {
         brand: Some("Demo"),
@@ -278,6 +280,7 @@ fn framed_with(cx: &ViewCx<'_>, open: bool, leading: Option<View>) -> View {
             "12 items",
             style(12.0, Weight::Regular, Role::TextLo),
         )),
+        trailing_width: taken,
         nav: Some(side_list(cx.theme, cx.size.0)),
         content: view::col(Key::named("body"))
             .grow()
@@ -401,7 +404,7 @@ fn a_leading_button_takes_the_line_and_the_title_follows() {
         let size = (width, 600.0);
         let view = built(&theme, size, |cx| {
             let button = view::col(back).size(32.0, 32.0);
-            framed_with(cx, open, Some(button))
+            framed_with(cx, open, Some(button), 0.0)
         });
         let tree = laid_out(view, size);
         let lead = rect_of(&tree, back);
@@ -417,5 +420,153 @@ fn a_leading_button_takes_the_line_and_the_title_follows() {
             rect_of(&tree, Key::named(next)).x >= lead.x + lead.w,
             "{width} {open}"
         );
+    }
+}
+
+/// One bar of every control a bar holds, keyed `bar-<name>`.
+fn bar_of_controls(cx: &ViewCx<'_>) -> View {
+    let name = |n: &str| Key::named(&format!("bar-{n}"));
+    view::row(Key::named("bar"))
+        .gap(cx.theme.spacing.sm)
+        .child(button(name("button"), "Add", ButtonKind::Normal, true, cx))
+        .child(segmented(name("segmented"), &["A", "B"], 0, cx))
+        .child(select(name("select"), "Value", true, cx))
+        .child(tool_button(
+            name("tool"),
+            "plus",
+            Label::new("Add"),
+            true,
+            true,
+            cx,
+        ))
+        .child(tool_switch(
+            name("switch"),
+            "plus",
+            Label::new("On"),
+            true,
+            true,
+            cx,
+        ))
+        .child(text_field(name("field"), FieldId(2), "Find", None, true, cx).width(120.0))
+}
+
+#[test]
+fn bar_controls_share_one_height() {
+    for density in Density::ALL {
+        let theme = theme(density, Roundness::Current, 1.0);
+        let tree = laid_out(built(&theme, WINDOW, bar_of_controls), WINDOW);
+        for part in ["button", "segmented", "select", "field", "tool", "switch"] {
+            let rect = rect_of(&tree, Key::named(&format!("bar-{part}")));
+            assert_eq!(rect.h, theme.metrics.button, "{density:?} {part}");
+        }
+        assert_eq!(
+            rect_of(&tree, Key::named("bar-tool")).w,
+            theme.metrics.button,
+            "{density:?}"
+        );
+    }
+}
+
+#[test]
+fn bar_controls_are_8_apart() {
+    let theme = normal();
+    let tree = laid_out(
+        built(&theme, (1200.0, 600.0), bar_of_controls),
+        (1200.0, 600.0),
+    );
+    let parts = ["button", "segmented", "select", "tool", "switch"];
+    for pair in parts.windows(2) {
+        let before = rect_of(&tree, Key::named(&format!("bar-{}", pair[0])));
+        let after = rect_of(&tree, Key::named(&format!("bar-{}", pair[1])));
+        assert_eq!(
+            after.x - (before.x + before.w),
+            theme.spacing.sm,
+            "{pair:?}"
+        );
+    }
+}
+
+#[test]
+fn shell_controls_keep_their_heights() {
+    for density in Density::ALL {
+        let theme = Theme::with_look(&Default::default(), density, Roundness::Current);
+        let tree = laid_out(built(&theme, WINDOW, bar_of_controls), WINDOW);
+        let capsule = theme.control.capsule_height;
+        for part in ["button", "segmented", "select"] {
+            let rect = rect_of(&tree, Key::named(&format!("bar-{part}")));
+            assert_eq!(rect.h, capsule, "{density:?} {part}");
+        }
+        assert_eq!(
+            rect_of(&tree, Key::named("bar-field")).h,
+            theme.metrics.field,
+            "{density:?}"
+        );
+        if density == Density::Normal {
+            assert_ne!(theme.metrics.field, theme.metrics.button);
+        }
+    }
+}
+
+#[test]
+fn a_tall_row_pads_a_tall_lead() {
+    let theme = normal();
+    let lead = view::col(Key::named("cover")).size(48.0, 72.0);
+    let row = |cx: &ViewCx<'_>| {
+        celestina_app::controls::tall_row(
+            Key::named("r"),
+            vec![lead.clone()],
+            celestina_app::controls::RowState::Static,
+            cx,
+        )
+    };
+    let tree = laid_out(built(&theme, WINDOW, row), WINDOW);
+    assert_eq!(rect_of(&tree, Key::named("r")).h, 72.0 + 2.0 * 6.0);
+}
+
+#[test]
+fn search_folds_before_trailing_controls_cut_the_title() {
+    let theme = normal();
+    let size = (900.0, 600.0);
+    let shown = |taken| {
+        let tree = laid_out(
+            built(&theme, size, |cx| framed_with(cx, false, None, taken)),
+            size,
+        );
+        tree.node_by_key(search_field()).is_some()
+    };
+    assert!(shown(0.0));
+    assert!(!shown(300.0));
+}
+
+#[test]
+fn a_long_title_elides_before_the_controls_after_it_shrink() {
+    let theme = normal();
+    let controls = || {
+        view::row(Key::named("controls"))
+            .gap(8.0)
+            .child(view::col(Key::named("tabs")).size(225.0, 36.0))
+            .child(view::col(Key::named("scope")).size(120.0, 36.0))
+    };
+    for width in [720.0, 800.0] {
+        let size = (width, 600.0);
+        let view = built(&theme, size, |cx| {
+            let spec = Frame {
+                brand: Some("Demo"),
+                leading: None,
+                title: "A section with a rather long title that cannot fit beside them",
+                search: None,
+                search_open: false,
+                trailing: Some(controls()),
+                trailing_width: 353.0,
+                nav: Some(side_list(cx.theme, cx.size.0)),
+                content: view::col(Key::named("body")).grow(),
+            };
+            frame("t", spec, cx)
+        });
+        let tree = laid_out(view, size);
+        assert_eq!(rect_of(&tree, Key::named("tabs")).w, 225.0, "{width}");
+        let scope = rect_of(&tree, Key::named("scope"));
+        assert_eq!(scope.w, 120.0, "{width}");
+        assert!(scope.x + scope.w <= width, "{width}: {scope:?}");
     }
 }

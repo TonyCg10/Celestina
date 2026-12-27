@@ -6,7 +6,7 @@ use calcita_core::{
     zoom::{self, ZoomMode, LADDER},
 };
 use celestina_app::{
-    controls::{icon_button, segmented, text_field, text_field_of, Label},
+    controls::{segmented, text_field, text_field_of, tool_button, Label},
     topbar::title,
     ViewCx,
 };
@@ -186,20 +186,23 @@ fn zoom_capsule(state: &BarState, cx: &ViewCx<'_>) -> View {
         },
     );
     let mut capsule = view::row(Key::named("calcita-bar-zoom"))
+        .height(cx.theme.control.capsule_height)
         .fill(Role::Card)
         .radius(radius::PILL)
-        .child(icon_button(
+        .child(tool_button(
             key(Control::ZoomOut),
             "minus",
             Label::new(copy::ZOOM_OUT).key("Ctrl+-"),
+            false,
             !low,
             cx,
         ))
         .child(value)
-        .child(icon_button(
+        .child(tool_button(
             key(Control::ZoomIn),
             "zoom-in",
             Label::new(copy::ZOOM_IN).key("Ctrl++"),
+            false,
             !high,
             cx,
         ));
@@ -264,10 +267,11 @@ pub fn bar(state: &BarState, cx: &ViewCx<'_>) -> View {
     row = row
         .child(toggled(
             Control::Search,
-            icon_button(
+            tool_button(
                 key(Control::Search),
                 "search",
                 Label::new(copy::SEARCH).key(copy::KEY_SEARCH),
+                true,
                 true,
                 cx,
             ),
@@ -275,10 +279,11 @@ pub fn bar(state: &BarState, cx: &ViewCx<'_>) -> View {
         ))
         .child(toggled(
             Control::Outline,
-            icon_button(
+            tool_button(
                 key(Control::Outline),
                 "view-list",
                 Label::new(copy::OUTLINE).key(copy::KEY_OUTLINE),
+                true,
                 true,
                 cx,
             ),
@@ -286,24 +291,26 @@ pub fn bar(state: &BarState, cx: &ViewCx<'_>) -> View {
         ))
         .child(toggled(
             Control::Dark,
-            icon_button(key(Control::Dark), "sun", dark, !state.editing, cx),
+            tool_button(key(Control::Dark), "sun", dark, true, !state.editing, cx),
             state.dark,
         ))
         .child(toggled(
             Control::Edit,
-            icon_button(
+            tool_button(
                 key(Control::Edit),
                 "pencil",
                 Label::new(copy::EDIT).key(copy::KEY_EDIT),
+                true,
                 true,
                 cx,
             ),
             state.editing,
         ))
-        .child(icon_button(
+        .child(tool_button(
             key(Control::Open),
             "folder-open",
             Label::new(copy::OPEN).key(copy::KEY_OPEN),
+            true,
             true,
             cx,
         ));

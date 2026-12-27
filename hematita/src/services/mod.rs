@@ -19,7 +19,7 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button, icon_button, icon_switch, text_field, ButtonKind, Label},
+    controls::{button, text_field, tool_button, tool_switch, ButtonKind, Label},
     list::{list, ListOutcome, ListState, Rows},
     AppCx, FieldId, Key, MenuItem, TickCx, UiEvent, View, ViewCx,
 };
@@ -635,8 +635,8 @@ impl Services {
         );
         let mut spacer = view::row(part(2)).grow();
         spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
-        let scopes = view::row(part(3)).children([
-            icon_switch(
+        let scopes = view::row(part(3)).gap(theme.spacing.sm).children([
+            tool_switch(
                 Self::system_key(),
                 "monitor",
                 Label::new(copy::labels::SYSTEM_SERVICES),
@@ -644,7 +644,7 @@ impl Services {
                 true,
                 cx,
             ),
-            icon_switch(
+            tool_switch(
                 Self::user_key(),
                 "app-window",
                 Label::new(copy::labels::USER_SERVICES),
@@ -652,7 +652,7 @@ impl Services {
                 true,
                 cx,
             ),
-            icon_switch(
+            tool_switch(
                 Self::services_only_key(),
                 "view-list",
                 Label::new(copy::labels::SERVICES_ONLY),
@@ -662,25 +662,28 @@ impl Services {
             ),
         ]);
         let can = self.can_act();
-        let verbs = view::row(part(4)).children([
-            icon_button(
+        let verbs = view::row(part(4)).gap(theme.spacing.sm).children([
+            tool_button(
                 Self::start_key(),
                 "media-play",
                 Label::new(copy::labels::START).off_because(copy::labels::PICK_SERVICE),
+                true,
                 can,
                 cx,
             ),
-            icon_button(
+            tool_button(
                 Self::stop_key(),
                 "circle-stop",
                 Label::new(copy::labels::STOP).off_because(copy::labels::PICK_SERVICE),
+                true,
                 can,
                 cx,
             ),
-            icon_button(
+            tool_button(
                 Self::restart_key(),
                 "view-refresh",
                 Label::new(copy::labels::RESTART).off_because(copy::labels::PICK_SERVICE),
+                true,
                 can,
                 cx,
             ),

@@ -2,12 +2,12 @@
 //! undo, redo, find and save buttons (spec "Window").
 
 use celestina_app::{
-    controls::{icon_button, Label},
+    controls::{tool_button, Label},
     ViewCx,
 };
 use celestina_app_kit::size::corner_inset;
 use celestina_paint::Role;
-use celestina_tokens::generated::{border, control};
+use celestina_tokens::generated::border;
 use celestina_ui::{view, Key, View};
 use taffy::AlignItems;
 
@@ -82,9 +82,10 @@ fn inset(theme: &celestina_paint::Theme) -> f32 {
 }
 
 /// How wide the strip may be in a window `width` px wide whose bar ends sit
-/// `inset` from its edges and whose nodes sit `gap` apart.
-pub fn strip_room(width: f32, inset: f32, gap: f32) -> f32 {
-    let fixed = BUTTONS * control::ICON_BUTTON_SIZE + border::HAIRLINE;
+/// `inset` from its edges, whose nodes sit `gap` apart and whose buttons are
+/// `button` px round.
+pub fn strip_room(width: f32, inset: f32, gap: f32, button: f32) -> f32 {
+    let fixed = BUTTONS * button + border::HAIRLINE;
     let gaps = BUTTONS + 1.0;
     (width - 2.0 * inset - fixed - gaps * gap).max(0.0)
 }
@@ -101,8 +102,12 @@ fn tinted(mut button: View, role: Role) -> View {
 /// The bar of a window of `cx.size`.
 pub fn view(cx: &ViewCx<'_>, tabs: &Tabs, bar: Bar) -> View {
     let inset = inset(cx.theme);
-    let gap = cx.theme.spacing.xs;
-    let strip = Strip::of(tabs.list().len(), strip_room(cx.size.0, inset, gap), gap);
+    let gap = cx.theme.spacing.sm;
+    let strip = Strip::of(
+        tabs.list().len(),
+        strip_room(cx.size.0, inset, gap, cx.theme.control.capsule_height),
+        gap,
+    );
     let new_tab = Label::new(copy::NEW_TAB).key(copy::KEY_NEW_TAB);
     let undo = Label::new(copy::UNDO).key(copy::KEY_UNDO);
     let redo = Label::new(copy::REDO).key(copy::KEY_REDO);
@@ -130,34 +135,44 @@ pub fn view(cx: &ViewCx<'_>, tabs: &Tabs, bar: Bar) -> View {
         .padding_xy(inset, 0.0)
         .gap(gap)
         .child(strip_view(cx, tabs, &strip))
-        .child(icon_button(
+        .child(tool_button(
             key_of(Action::NewTab),
             "plus",
             new_tab,
+            false,
             true,
             cx,
         ))
         .child(divider)
-        .child(icon_button(
+        .child(tool_button(
             key_of(Action::Undo),
             "undo",
             undo,
+            false,
             bar.can_undo,
             cx,
         ))
-        .child(icon_button(
+        .child(tool_button(
             key_of(Action::Redo),
             "redo",
             redo,
+            false,
             bar.can_redo,
             cx,
         ))
         .child(tinted(
-            icon_button(key_of(Action::Find), "search", find, bar.editing, cx),
+            tool_button(key_of(Action::Find), "search", find, false, bar.editing, cx),
             find_ink,
         ))
         .child(tinted(
-            icon_button(key_of(Action::Save), "save", save, bar.can_save(), cx),
+            tool_button(
+                key_of(Action::Save),
+                "save",
+                save,
+                false,
+                bar.can_save(),
+                cx,
+            ),
             save_ink,
         ));
     row.style.align_items = AlignItems::CENTER;

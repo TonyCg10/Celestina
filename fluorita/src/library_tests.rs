@@ -423,6 +423,28 @@ fn images_and_music_split_two_to_one() {
 }
 
 #[test]
+fn the_music_list_sits_on_a_padded_card_and_its_rows_stay_hittable() {
+    let app = app_with(loaded(&[("/mnt/music", MUSIC)]));
+    let size = (960.0, 640.0);
+    let tree = testing::laid_out(view_of(&app, size), size);
+    let pad = Theme::dark().metrics.plate_padding;
+    let card = testing::rect_of(&tree, music::area_key());
+    let list = testing::rect_of(&tree, music::list_key());
+    assert!(
+        (list.h - music::viewport(card.h, pad)).abs() <= 1.0,
+        "{list:?} {card:?}"
+    );
+    assert!((list.x - card.x - pad).abs() <= 1.0 && (list.y - card.y - pad).abs() <= 1.0);
+    let first = app.library().music()[0].path.clone();
+    let row = testing::rect_of(&tree, track_key(&first));
+    assert!(row.x >= card.x + pad - 1.0 && row.x + row.w <= card.x + card.w - pad + 1.0);
+    assert!(
+        row.y >= list.y - 1.0 && row.y + row.h <= list.y + list.h + 1.0,
+        "{row:?}"
+    );
+}
+
+#[test]
 fn remove_folder_keeps_files() {
     let scratch = crate::test_support::Scratch::new("remove-folder");
     let photo = scratch.write("pictures/keep.png", b"x");

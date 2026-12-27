@@ -5,7 +5,7 @@
 use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
-        button, check_capsule, icon_button, icon_toggle, row, spinner, ButtonKind, Label,
+        button, check_capsule, icon_button, icon_toggle, spinner, tall_row, ButtonKind, Label,
         ToggleGlyph,
     },
     Glide, Key, View, ViewCx,
@@ -13,7 +13,7 @@ use celestina_app::{
 use std::time::Duration;
 
 use celestina_paint::Role;
-use celestina_tokens::generated::{icon, opacity};
+use celestina_tokens::generated::{control, icon, opacity};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use cuprita_core::{
     model::{Network as Row, NetworkKind, NetworkState, Security},
@@ -153,7 +153,7 @@ fn network_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     }
-    row(
+    tall_row(
         row_key(&row_data.id),
         vec![
             leading(row_data, cx),
@@ -214,6 +214,7 @@ fn connection_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
         cx,
     );
     node.style.min_size.height = LengthPercentageAuto::length(cx.theme.metrics.large_row);
+    node = node.padding_xy(cx.theme.spacing.sm, control::TWO_LINE_ROW_PADDING);
     node
 }
 

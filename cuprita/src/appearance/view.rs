@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use celestina_app_kit::grid::GridLayout;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::border;
+use celestina_tokens::generated::{border, control};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use taffy::{FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
@@ -522,7 +522,7 @@ pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
         grid_body(page, cx),
     );
     view::col(Key::named("cuprita-appearance-page"))
-        .gap(cx.theme.spacing.lg)
+        .gap(control::SECTION_GAP)
         .child(cards)
         .child(band)
 }

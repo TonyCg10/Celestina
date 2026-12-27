@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use celestina_app::{
-    controls::{button, icon_button, ringing_phone, section_label, text_field, ButtonKind, Label},
+    controls::{
+        button, card, icon_button, ringing_phone, section_label, text_field, ButtonKind, Label,
+    },
     ImageCx, UiEvent, View, ViewCx,
 };
 use celestina_app_pieces::{state, State};
@@ -620,7 +622,12 @@ impl CallsPage {
         if shown == 0 {
             list = list.child(note(copy::calls::NO_MATCH, cx));
         }
-        page.child(list)
+        // Only a list sits on a plate: a note stands on the glass.
+        if shown > 0 {
+            page.child(card(Key::named("magnetita-call-plate"), vec![list], cx))
+        } else {
+            page.child(list)
+        }
     }
 }
 

@@ -37,7 +37,7 @@ use calisto_client::{
     ProfileItem, ProfileKey, Reason, ResultStatus, Source, Warning, X11Support,
 };
 use celestina_app::{
-    controls::{icon_button, Label},
+    controls::{tool_button, Label},
     nav::{self, NavMode},
     wheel_key, AppCx, Notice, NoticeAction, NoticeKind, TickCx, UiEvent, View, ViewCx,
 };
@@ -47,7 +47,7 @@ use crate::{
     copy, copy_profiles,
     message::{Message, Section},
     source::{Acted, Env},
-    widgets::{blank, column_width, note, page_area, tilde, visible, Scroller},
+    widgets::{blank, note, page_area, tilde, visible, Scroller},
 };
 
 pub use dialogs::Dialog;
@@ -781,18 +781,13 @@ impl Permissions {
                 Pane::Editor => {
                     root.child(self.editor_pane(env, current.as_ref(), width, height, true, cx))
                 }
-                Pane::List => root.child(self.list_pane(
-                    env,
-                    &entries,
-                    current.as_ref(),
-                    column_width(width),
-                    height,
-                    cx,
-                )),
+                Pane::List => {
+                    root.child(self.list_pane(env, &entries, current.as_ref(), width, height, cx))
+                }
             };
         }
         let list_width = list::WIDTH.min(width / 2.0);
-        let editor_width = column_width(width - list_width - cx.theme.spacing.sm);
+        let editor_width = width - list_width - cx.theme.spacing.sm;
         root.child(self.list_pane(env, &entries, current.as_ref(), list_width, height, cx))
             .child(self.editor_pane(env, current.as_ref(), editor_width, height, false, cx))
     }
@@ -866,10 +861,11 @@ impl Permissions {
         let link = env.source.link();
         let enabled = can_change(env) && self.inflight.is_none();
         let back = narrow.then(|| {
-            icon_button(
+            tool_button(
                 editor::back_key(),
                 "chevron-left",
                 Label::new(copy::permissions::BACK),
+                false,
                 true,
                 cx,
             )

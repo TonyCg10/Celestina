@@ -17,9 +17,9 @@ pub fn lines(device: &Device) -> (String, Vec<(String, Role)>) {
 }
 
 /// The device's plates, all at the disabled opacity.
-pub fn body(device: &Device, cx: &ViewCx<'_>) -> Vec<View> {
+pub fn body(device: &Device, cx: &ViewCx<'_>) -> Vec<(View, usize)> {
     page::plates(device, cx, |_| true)
         .into_iter()
-        .map(look::dimmed)
+        .map(|(plate, weight)| (look::dimmed(plate), weight))
         .collect()
 }

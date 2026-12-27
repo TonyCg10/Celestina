@@ -3,7 +3,6 @@
 
 use calisto_client::{proto::EngineState, Area, AreaState, Link};
 use celestina_app::{controls::segmented, View, ViewCx};
-use celestina_tokens::generated::control;
 use celestina_ui::{view, Key};
 
 use super::{engine, keeps_tabs, quarantine, quarantine_readable, rows::key, scan, Antivirus, Tab};
@@ -12,7 +11,7 @@ use crate::{
     copy::{self, antivirus as words},
     source::Env,
     states,
-    widgets::{column_width, page_area},
+    widgets::page_area,
 };
 
 /// What stands where the whole page would: `None` when there is something to do on it. A file that
@@ -45,7 +44,7 @@ pub(super) fn view(page: &Antivirus, env: &Env, cx: &ViewCx<'_>) -> View {
                 .unwrap_or_else(|| states::loading(area, cx));
         }
     }
-    let width = column_width(area.0);
+    let width = area.0;
     let quarantine_tab = words::tab_quarantine(Antivirus::count(env));
     let tabs = segmented(
         Antivirus::tabs_key(),
@@ -56,7 +55,7 @@ pub(super) fn view(page: &Antivirus, env: &Env, cx: &ViewCx<'_>) -> View {
     let mut blocks = vec![view::row(key("tabs-row", 0)).width(width).child(tabs)];
     // A board inside the column takes what the tabs leave.
     let gap = cx.theme.spacing.sm;
-    let room = (area.1 - control::SEGMENT_HEIGHT - gap).max(0.0);
+    let room = (area.1 - cx.theme.control.capsule_height - gap).max(0.0);
     let held = |board: View| {
         view::col(Key::named("barita-av-tab-board"))
             .size(width, room)
@@ -65,7 +64,7 @@ pub(super) fn view(page: &Antivirus, env: &Env, cx: &ViewCx<'_>) -> View {
     match page.tab {
         Tab::Scan => match (&engine, down((width, room))) {
             (_, Some(board)) => blocks.push(held(board)),
-            (Some(engine), None) => blocks.extend(scan::blocks(page, env, engine, width, cx)),
+            (Some(engine), None) => blocks.push(scan::blocks(page, env, engine, width, cx)),
             (None, None) => {
                 let board = states::area_board(
                     env,
@@ -80,7 +79,7 @@ pub(super) fn view(page: &Antivirus, env: &Env, cx: &ViewCx<'_>) -> View {
             }
         },
         Tab::Quarantine if quarantine_readable(env) => {
-            blocks.extend(quarantine::blocks(page, env, width, cx));
+            blocks.push(quarantine::blocks(page, env, width, cx));
         }
         Tab::Quarantine => {
             let board = states::area_board(

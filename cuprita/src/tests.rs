@@ -178,20 +178,31 @@ fn page_starts_at_the_title_line() {
 }
 
 #[test]
-fn cards_are_one_column_below_the_split_and_two_above() {
+fn cards_take_as_many_columns_as_fit() {
+    let theme = Theme::dark();
     let one = cards_in(1000.0, 4);
     assert!(one
         .node_by_key(celestina_ui::Key::indexed("cuprita-cards-column", 1))
         .is_none());
+    let content = crate::cards::content_width(&theme, 1000.0);
     let column = rect_of(&one, celestina_ui::Key::indexed("cuprita-cards-column", 0));
-    assert!(column.w <= control::CONTENT_COLUMN_MAX);
+    assert_eq!(column.w, content);
 
-    let two = cards_in(2560.0, 4);
-    let left = rect_of(&two, celestina_ui::Key::indexed("cuprita-cards-column", 0));
-    let right = rect_of(&two, celestina_ui::Key::indexed("cuprita-cards-column", 1));
-    assert_eq!(left.w, control::CONTENT_COLUMN_MAX);
-    assert_eq!(right.w, control::CONTENT_COLUMN_MAX);
-    assert_eq!(right.x - (left.x + left.w), control::CONTENT_COLUMN_GAP);
+    let many = cards_in(2560.0, 4);
+    let content = crate::cards::content_width(&theme, 2560.0);
+    let width = celestina_app::page::column_width(content, 4);
+    let mut previous: Option<celestina_wayland::Rect> = None;
+    for index in 0..4 {
+        let column = rect_of(
+            &many,
+            celestina_ui::Key::indexed("cuprita-cards-column", index),
+        );
+        assert_eq!(column.w, width);
+        if let Some(left) = previous {
+            assert_eq!(column.x - (left.x + left.w), control::CONTENT_COLUMN_GAP);
+        }
+        previous = Some(column);
+    }
 }
 
 #[test]

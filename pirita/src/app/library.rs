@@ -2,7 +2,7 @@
 //! tiles (cover, badge, hover Jugar) and the bar over them.
 
 use celestina_app::{
-    controls::{button_with_icon, icon_button, segmented, ButtonKind, Label},
+    controls::{button_with_icon, segmented, tool_button, ButtonKind, Label},
     scroll_area, ScrollState, ViewCx,
 };
 use celestina_app_kit::grid::GridLayout;
@@ -215,6 +215,7 @@ fn tile(
         Key::indexed("pirita-tile-cover", index as u64),
         cover_size,
         cx.theme.metrics.radius.md,
+        cx.scale,
         covers.of(program.program, cover_size, cx.scale),
     );
     if let Some(state) = card.badge {
@@ -378,25 +379,28 @@ pub fn bar_controls(cx: &ViewCx<'_>, filter: Filter, with_filter: bool) -> Vec<V
         ));
     }
     if !with_filter {
-        controls.push(icon_button(
+        controls.push(tool_button(
             filter_menu_key(),
             "view-sort-descending",
             Label::new(copy::FILTER),
             true,
+            true,
             cx,
         ));
     }
-    controls.push(icon_button(
+    controls.push(tool_button(
         add_key(),
         "plus",
         Label::new(copy::ADD_PROGRAM),
         true,
+        true,
         cx,
     ));
-    controls.push(icon_button(
+    controls.push(tool_button(
         console_key(),
         "gamepad-2",
         Label::new(copy::CONSOLE_MODE),
+        true,
         true,
         cx,
     ));

@@ -12,7 +12,6 @@ use celestina_app::{
 };
 use celestina_app_pieces::{self as pieces, Frame};
 use celestina_paint::{IconThemes, Theme};
-use celestina_tokens::generated::control;
 use celestina_ui::view;
 use magnetita_client::lifecycle::{Owned, Reload};
 
@@ -41,9 +40,6 @@ const MIN_SIZE: (u32, u32) = (420, 480);
 
 /// Ctrl+F: the search of the page shown. The sections take 1 to 4.
 pub const SEARCH_SHORTCUT: u16 = 5;
-
-/// How much faster than the title what follows it gives way.
-const TRAILING_SHRINK: f32 = 100.0;
 
 /// The xkb keysym of the digit zero: the digit keys are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
@@ -558,10 +554,8 @@ impl Magnetita {
             title: self.section.title(),
             search: shown.search(cx),
             search_open: shown.search_open(),
-            // What follows the title gives way before the title does.
-            trailing: self
-                .bar_trailing(theme, trailing)
-                .map(|view| view.min_width(0.0).shrink(TRAILING_SHRINK)),
+            trailing: self.bar_trailing(theme, trailing),
+            trailing_width: 0.0,
             nav: Some(nav::side_list_with_badges(
                 theme,
                 PREFIX,
@@ -588,6 +582,7 @@ impl Magnetita {
                 view::row(Key::named("magnetita-bar-trailing"))
                     .gap(theme.spacing.md)
                     .min_width(0.0)
+                    .shrink(pieces::TRAILING_SHRINK)
                     .child(status)
                     .child(page.shrink(0.0)),
             ),
@@ -616,27 +611,16 @@ pub fn service_line(link: &Link) -> Option<String> {
 /// The room a page has from the content line to the window margin on the
 /// right, in a window `window_width` wide.
 pub fn content_width(theme: &Theme, window_width: f32) -> f32 {
-    let left = page::content_start(theme, window_width);
-    (window_width - left - theme.metrics.window_margin).max(0.0)
+    page::content_width(theme, window_width)
 }
 
-/// How wide a card is on a page of several, in a window `window_width` wide:
-/// the column's width, one or two.
-pub fn card_width(theme: &Theme, window_width: f32) -> f32 {
-    let room = content_width(theme, window_width);
-    if room >= control::CONTENT_COLUMNS_FROM {
-        ((room - control::CONTENT_COLUMN_GAP) / 2.0).min(control::CONTENT_COLUMN_MAX)
-    } else {
-        room.min(control::CONTENT_COLUMN_MAX)
-    }
+/// How wide a card is on a page of `cards` cards, in a window `window_width`
+/// wide: the width of a column of [`page::cards`].
+pub fn card_width(theme: &Theme, window_width: f32, cards: usize) -> f32 {
+    page::column_width(content_width(theme, window_width), cards)
 }
 
-/// How wide a page that is always one column is (a list, a thread).
-pub fn list_width(theme: &Theme, window_width: f32) -> f32 {
-    content_width(theme, window_width).min(control::CONTENT_COLUMN_MAX)
-}
-
-/// `content` as the only card of its page: one column at every width.
+/// `content` as the only card of its page: the whole content width.
 pub fn single(theme: &Theme, content: View, window_width: f32) -> View {
     page::cards(
         "magnetita",

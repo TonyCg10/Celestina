@@ -320,7 +320,7 @@ fn framed(
 /// disabled opacity.
 pub fn select(key: Key, value: &str, enabled: bool, cx: &ViewCx<'_>) -> View {
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
-    let pill = control::CAPSULE_BUTTON_HEIGHT / 2.0;
+    let pill = cx.theme.control.capsule_height / 2.0;
     let radius = cx.theme.metrics.radius.button.unwrap_or(pill);
     let (ink, ink_role) = if enabled {
         (ghost_ink(cx, key, lit, Role::ControlPressed), Role::TextHi)
@@ -335,7 +335,7 @@ pub fn select(key: Key, value: &str, enabled: bool, cx: &ViewCx<'_>) -> View {
     let chevron = view::icon(part(key, "chevron"), "chevron-down", icon::SM).tint(ink_role);
     let node = centred(view::draw(key, plate(radius, ink)))
         .radius(radius)
-        .height(control::CAPSULE_BUTTON_HEIGHT)
+        .height(cx.theme.control.capsule_height)
         .padding_xy(control::BUTTON_PADDING_HORIZONTAL, 0.0)
         .ring_outside(border::FOCUS)
         .child(label)

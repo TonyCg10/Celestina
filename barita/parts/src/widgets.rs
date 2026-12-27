@@ -60,17 +60,9 @@ pub fn style(size: f32, weight: Weight, tabular: bool, role: Role) -> TextStyle 
 /// The room of a page beside the side list, as the page frame gives it.
 pub fn page_area(cx: &ViewCx<'_>) -> (f32, f32) {
     let theme = cx.theme;
-    let width = cx.size.0
-        - celestina_app::nav::width(celestina_app::nav::mode(cx.size.0))
-        - page::inset(theme)
-        - theme.metrics.window_margin;
+    let width = page::content_width(theme, cx.size.0);
     let height = cx.size.1 - theme.metrics.title_band - theme.metrics.window_margin;
     (width.max(0.0), height.max(0.0))
-}
-
-/// A column page's measure: the content column's widest.
-pub fn column_width(width: f32) -> f32 {
-    width.min(celestina_tokens::generated::control::CONTENT_COLUMN_MAX)
 }
 
 /// A stable id for an item, to key its row.

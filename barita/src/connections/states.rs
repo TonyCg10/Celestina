@@ -13,7 +13,7 @@ use crate::{
     copy,
     source::{self, Env},
     states,
-    widgets::{blank, column_width, line, note, page_area, plate, Line, Tone},
+    widgets::{blank, line, note, page_area, plate, Line, Tone},
 };
 
 const NOT_RUNNING: &str = "calistod is not running";
@@ -138,7 +138,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
         ),
         Stand::Error => {
             let reason = area.reason.as_deref().unwrap_or(copy::states::NO_REASON);
-            let width = column_width(size.0);
+            let width = size.0;
             let row = line(
                 "barita-conn-state-error",
                 Line {
@@ -156,7 +156,7 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
             );
             view::col(Key::named("barita-conn-state-error-page"))
                 .size(size.0, size.1)
-                .gap(cx.theme.spacing.sm)
+                .gap(celestina_tokens::generated::control::SECTION_GAP)
                 .child(plate(
                     Key::named("barita-conn-state-error-card"),
                     vec![row],

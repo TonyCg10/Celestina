@@ -1382,3 +1382,24 @@ fn removing_a_profile_asks_first() -> Result<(), Box<dyn std::error::Error>> {
     assert!(dialog(&app).is_none() && !kept(&mut app));
     Ok(())
 }
+
+#[test]
+fn a_long_device_name_gives_way_before_the_bar_controls() {
+    let mut mouse = named("MX Master 3S");
+    mouse.name = "Logitech G502 HERO Gaming Mouse".to_owned();
+    let mut app = app_with(vec![mouse.clone()]);
+    app.select(mouse.id.clone());
+    let tabs = crate::page::tabs_key();
+    let scope = crate::page::scope_key();
+    let wide = (1600.0, 700.0);
+    let tree = laid_out(surface_view(wide, |cx| app.window(cx)), wide);
+    let (tabs_w, scope_w) = (rect_of(&tree, tabs).w, rect_of(&tree, scope).w);
+    for width in [720.0, 800.0] {
+        let size = (width, 700.0);
+        let tree = laid_out(surface_view(size, |cx| app.window(cx)), size);
+        let (tabs_at, scope_at) = (rect_of(&tree, tabs), rect_of(&tree, scope));
+        assert_eq!(tabs_at.w, tabs_w, "{width}: the tabs keep their width");
+        assert_eq!(scope_at.w, scope_w, "{width}: the selector keeps its width");
+        assert!(scope_at.x + scope_at.w <= width, "{width}: {scope_at:?}");
+    }
+}

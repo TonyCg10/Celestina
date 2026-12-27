@@ -4,7 +4,7 @@
 use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
-        button, button_with_icon, check_capsule_mark, icon_button, row, select, text_field,
+        button, button_with_icon, check_capsule_mark, icon_button, select, tall_row, text_field,
         ButtonKind, Label,
     },
     modal::{sized, DialogSize},
@@ -830,7 +830,7 @@ fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
     } else {
         RowState::Static
     };
-    row(key, children, state, cx)
+    tall_row(key, children, state, cx)
 }
 
 fn plate(key: &str, label: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
@@ -840,12 +840,6 @@ fn plate(key: &str, label: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
         celestina_app::controls::card(Key::named(&format!("{key}-card")), rows, cx),
         cx,
     )
-}
-
-/// `node` as a section of the cards: the gap above it a section has.
-fn spaced(mut node: View) -> View {
-    node.style.margin.top = taffy::LengthPercentageAuto::length(control::SECTION_GAP);
-    node
 }
 
 fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
@@ -929,6 +923,7 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
                     Key::named("pirita-program-cover"),
                     COVER_SIZE,
                     cx.theme.metrics.radius.md,
+                    cx.scale,
                     data.covers.of(program, COVER_SIZE, cx.scale),
                 )),
         )
@@ -1108,7 +1103,7 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     };
     let mut sections: Vec<(View, usize)> = Vec::new();
     if let Some(failure) = data.activity.failure_of(&program.id) {
-        sections.push((spaced(failure_plate(cx, &program.name, failure)), 1));
+        sections.push((failure_plate(cx, &program.name, failure), 1));
     }
     let counted = |section: Section, key: &str, label: &str, sections: &mut Vec<(View, usize)>| {
         let rows = draw(section);
@@ -1128,7 +1123,7 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
         &mut sections,
     );
     if !resolve(base, &program.settings).isolate {
-        sections.push((spaced(isolation_plate(cx, &program.name)), 1));
+        sections.push((isolation_plate(cx, &program.name), 1));
     }
     counted(
         Section::Performance,
@@ -1141,7 +1136,7 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     } else {
         "chevron-down"
     };
-    let fold = row(
+    let fold = tall_row(
         advanced_key(),
         vec![
             ui::title_over_detail(
@@ -1166,19 +1161,15 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     }
     let advanced_count = advanced_rows.len();
     sections.push((
-        spaced(celestina_app::controls::card(
-            Key::named("pirita-advanced-card"),
-            advanced_rows,
-            cx,
-        )),
+        celestina_app::controls::card(Key::named("pirita-advanced-card"), advanced_rows, cx),
         advanced_count,
     ));
     if let Some(warning) = data.warning {
-        sections.push((spaced(warning_plate(cx, warning, data)), 1));
+        sections.push((warning_plate(cx, warning, data), 1));
     }
     let mut header = celestina_app::page::band(
         "pirita-program-header",
-        celestina_app::page::column_width(data.content_width, 2),
+        data.content_width,
         header(cx, data),
     );
     header.style.margin.bottom = taffy::LengthPercentageAuto::length(control::SECTION_GAP);

@@ -2,11 +2,12 @@
 //! the cover placeholder and text cut to a width.
 
 use celestina_app::ViewCx;
+use celestina_app_pieces::estimated_width;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_ui::{view, ButtonMask, Key, PointerSpec, View};
-use taffy::{AlignItems, JustifyContent};
+use celestina_ui::{view, ButtonMask, Key, PointerSpec, View, ViewKind};
+use taffy::{AlignItems, FlexDirection, JustifyContent};
 
-use super::covers::{icon_side, Art};
+use super::covers::{icon_draw_side, icon_side, Art};
 
 /// A text of `size` in `weight` and `role`.
 pub fn text(key: Key, words: &str, size: f32, weight: Weight, role: Role) -> View {
@@ -125,7 +126,7 @@ pub fn middle(mut node: View) -> View {
 /// A cover of `width` × `height` with corners of `corner`: `picture` when the
 /// loader has one, else the placeholder plate with only the glyph (the name
 /// is under the tile, not on the plate).
-pub fn cover(key: Key, size: (f32, f32), corner: f32, picture: Option<Art>) -> View {
+pub fn cover(key: Key, size: (f32, f32), corner: f32, scale: f32, picture: Option<Art>) -> View {
     let (width, height) = size;
     let mut node = view::col(key)
         .size(width, height)
@@ -152,7 +153,7 @@ pub fn cover(key: Key, size: (f32, f32), corner: f32, picture: Option<Art>) -> V
             )
         }
         Some(Art::Icon(handle)) => {
-            let side = icon_side(size);
+            let side = icon_draw_side(size, handle.size, scale);
             node.child(
                 view::picture(Key::named("cover-exe-icon"), handle.id, handle.size, 0.0)
                     .size(side, side)
@@ -160,14 +161,12 @@ pub fn cover(key: Key, size: (f32, f32), corner: f32, picture: Option<Art>) -> V
             )
         }
         None => node.glass_plate().child(
-            view::icon(Key::named("cover-icon"), "gamepad-2", COVER_ICON).tint(Role::TextFaint),
+            view::icon(Key::named("cover-icon"), "gamepad-2", icon_side(size))
+                .tint(Role::TextFaint),
         ),
     };
     node
 }
-
-/// The glyph on a cover with no picture. Token candidate.
-pub const COVER_ICON: f32 = 48.0;
 
 /// The scroll area every page sits in.
 pub fn page_scroll_key() -> Key {
@@ -178,8 +177,40 @@ pub fn page_scroll_key() -> Key {
 /// window margin. A scroll area needs it set: its children are all absolute,
 /// so it would otherwise be 0 px wide.
 pub fn content_width(cx: &ViewCx<'_>) -> f32 {
-    (cx.size.0
-        - celestina_app::page::content_start(cx.theme, cx.size.0)
-        - cx.theme.metrics.window_margin)
-        .max(0.0)
+    celestina_app::page::content_width(cx.theme, cx.size.0)
+}
+
+/// An upper bound of `view`'s width where it sets none: its own when fixed,
+/// else its words at [`estimated_width`], its icons, gaps and padding. A bar
+/// keeps this much for a control sized by its content.
+pub fn width_bound(view: &View) -> f32 {
+    let length = |raw: taffy::CompactLength| {
+        (raw.tag() == taffy::CompactLength::LENGTH_TAG).then(|| raw.value())
+    };
+    if let Some(own) = length(view.style.size.width.into_raw()) {
+        return own;
+    }
+    let inner = match &view.kind {
+        ViewKind::Text { text, style, .. } => estimated_width(text, style.size),
+        ViewKind::Icon { size, .. } => *size,
+        _ => {
+            let widths = view.children.iter().map(width_bound);
+            if matches!(
+                view.style.flex_direction,
+                FlexDirection::Row | FlexDirection::RowReverse
+            ) {
+                let gap = length(view.style.gap.width.into_raw()).unwrap_or(0.0);
+                widths.sum::<f32>() + gap * view.children.len().saturating_sub(1) as f32
+            } else {
+                widths.fold(0.0, f32::max)
+            }
+        }
+    };
+    let pad = |side: taffy::LengthPercentage| length(side.into_raw()).unwrap_or(0.0);
+    inner + pad(view.style.padding.left) + pad(view.style.padding.right)
+}
+
+/// What a `tall_row` is tall: never under `large_row`, which holds its two lines.
+pub fn tall_row_height(cx: &ViewCx<'_>) -> f32 {
+    cx.theme.metrics.large_row
 }

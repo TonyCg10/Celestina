@@ -26,4 +26,6 @@ pub use barita_parts::{
 };
 
 #[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
 mod tests;

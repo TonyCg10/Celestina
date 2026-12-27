@@ -14,9 +14,7 @@ use crate::{
     copy,
     rows::{hit_chips, hit_row, row_key},
     source::Library,
-    widgets::{
-        blank, chips, column, column_width, id_of, label, note, plate, style, tile, Scroller,
-    },
+    widgets::{blank, chips, column, id_of, labelled, note, plate, style, tile, Scroller},
 };
 use featured::{CATEGORIES, FEATURED};
 
@@ -169,30 +167,23 @@ impl Explore {
                 cx,
             );
         };
-        let width = column_width(area.0);
+        let width = area.0;
         let mut col = column(Key::named("malaquita-explore-col"), width, theme);
         if !data.featured.is_empty() {
-            col = col
-                .child(label(
-                    Key::named("malaquita-explore-featured-label"),
-                    copy::explore::FEATURED,
-                    cx,
-                ))
-                .child(featured_block(&data.featured, width, cx));
-        }
-        col = col
-            .child(label(
-                Key::named("malaquita-explore-categories-label"),
-                copy::explore::CATEGORIES,
-                cx,
-            ))
-            .child(category_block(&data.categories, width, cx));
-        if !data.news.is_empty() {
-            col = col.child(label(
-                Key::named("malaquita-explore-news-label"),
-                copy::explore::NEWS,
+            col = col.child(labelled(
+                Key::named("malaquita-explore-featured"),
+                copy::explore::FEATURED,
+                featured_block(&data.featured, width, cx),
                 cx,
             ));
+        }
+        col = col.child(labelled(
+            Key::named("malaquita-explore-categories"),
+            copy::explore::CATEGORIES,
+            category_block(&data.categories, width, cx),
+            cx,
+        ));
+        if !data.news.is_empty() {
             let inner = width - 2.0 * theme.metrics.plate_padding;
             let rows: Vec<View> = data
                 .news
@@ -200,7 +191,12 @@ impl Explore {
                 .enumerate()
                 .map(|(at, hit)| hit_row(NEWS_ROW, at, hit, inner, true, cx))
                 .collect();
-            col = col.child(plate(Key::named("malaquita-explore-news"), rows, width, cx));
+            col = col.child(labelled(
+                Key::named("malaquita-explore-news-section"),
+                copy::explore::NEWS,
+                plate(Key::named("malaquita-explore-news"), rows, width, cx),
+                cx,
+            ));
         }
         col = col.child(note(
             Key::named("malaquita-explore-note"),

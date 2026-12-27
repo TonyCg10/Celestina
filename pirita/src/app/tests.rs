@@ -1641,6 +1641,7 @@ fn a_ready_cover_draws_its_picture_and_any_other_state_the_placeholder() {
                 celestina_ui::Key::named("c"),
                 (149.0, 224.0),
                 Theme::dark().metrics.radius.md,
+                1.0,
                 picture,
             )
         })
@@ -2770,6 +2771,7 @@ fn every_page_fits_dialogs() {
             windows: "C:\\Uno\\Uno.exe".to_owned(),
             exe: PathBuf::from("/p/Uno/Uno.exe"),
         }],
+        scroll: Default::default(),
     });
     let cover_states = cover_dialog_states();
     let mut all: Vec<(String, &super::Pirita)> = vec![
@@ -3148,6 +3150,7 @@ fn cover_arrives_without_moving_the_name() {
             celestina_ui::Key::named("c"),
             (149.0, 224.0),
             Theme::dark().metrics.radius.md,
+            1.0,
             handle((149, 224)).map(Art::Cover),
         )
     });
@@ -3371,4 +3374,246 @@ fn a_hidden_search_stops_filtering() {
     assert!(window.hide_search());
     assert!(window.query.is_empty());
     assert!(!window.hide_search());
+}
+
+#[test]
+fn game_rows_show_a_48_by_72_cover() {
+    let file = bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]);
+    let juegos = entry(Path::new("/b/juegos"), file);
+    let programs = [super::state::ProgramRef {
+        entry: &juegos,
+        program: &juegos.file.programs[0],
+    }];
+    let view = surface_view((1200.0, 1400.0), |cx| {
+        bottle::page(
+            cx,
+            &BottleData {
+                entry: &juegos,
+                programs: &programs,
+                install: None,
+                tools_ready: true,
+                installing: false,
+                covers: &Covers::default(),
+                content_width: 900.0,
+            },
+        )
+    });
+    let tree = celestina_app::controls::testing::laid_out(view, (1200.0, 1400.0));
+    let cover = rect_of(&tree, celestina_ui::Key::indexed("pirita-bottle-thumb", 0));
+    assert_eq!((cover.w, cover.h), (48.0, 72.0));
+    let row = rect_of(&tree, bottle::program_row_key(0));
+    assert_eq!(row.h, 84.0);
+    let play = rect_of(&tree, bottle::program_play_key(0));
+    // The tool button is the bar's height: 36 in a window.
+    let side = Theme::dark().control.capsule_height;
+    assert_eq!((play.w, play.h), (side, side));
+}
+
+#[test]
+fn an_exe_icon_grows_with_its_cover() {
+    use super::covers::{icon_draw_side, icon_side, Art};
+    assert_eq!(icon_side((48.0, 72.0)), 48.0 * 0.66);
+    assert!(icon_side((160.0, 240.0)) > 100.0);
+    assert!(icon_side((220.0, 330.0)) > icon_side((160.0, 240.0)));
+    // A small source is drawn at twice its size at most.
+    assert_eq!(icon_draw_side((220.0, 330.0), (32, 32), 1.0), 64.0);
+    assert_eq!(
+        icon_draw_side((48.0, 72.0), (256, 256), 1.0),
+        icon_side((48.0, 72.0))
+    );
+    let handle = celestina_app::controls::ImageHandle {
+        id: celestina_paint::PixmapId(4),
+        size: (256, 256),
+    };
+    let size = (160.0, 240.0);
+    let draw = |picture| {
+        let view = surface_view((400.0, 400.0), |_| {
+            super::ui::cover(
+                celestina_ui::Key::named("c"),
+                size,
+                Theme::dark().metrics.radius.md,
+                1.0,
+                picture,
+            )
+        });
+        celestina_app::controls::testing::laid_out(view, (400.0, 400.0))
+    };
+    let side = icon_side(size);
+    let icon = rect_of(
+        &draw(Some(Art::Icon(handle))),
+        celestina_ui::Key::named("cover-exe-icon"),
+    );
+    assert!((icon.w - side).abs() < 1.0 && (icon.h - side).abs() < 1.0);
+    let glyph = rect_of(&draw(None), celestina_ui::Key::named("cover-icon"));
+    assert!((glyph.w - side).abs() < 1.0);
+}
+
+#[test]
+fn import_actions_sit_under_the_cards() {
+    let view = surface_view((1200.0, 1400.0), |cx| {
+        super::import::page(cx, &super::import::ImportState::default(), None, 900.0)
+    });
+    let tree = celestina_app::controls::testing::laid_out(view, (1200.0, 1400.0));
+    let cards = rect_of(&tree, celestina_ui::Key::named("pirita-import-cards"));
+    let actions = rect_of(&tree, celestina_ui::Key::named("pirita-import-actions"));
+    assert!(
+        actions.y >= cards.y + cards.h,
+        "{actions:?} under {cards:?}"
+    );
+    assert_eq!(actions.x, cards.x);
+    assert_eq!(actions.w, 900.0);
+}
+
+#[test]
+fn the_title_stays_whole_at_720_by_folding_the_search() -> Result<(), String> {
+    use celestina_app::App;
+    let window = super::Pirita::new(
+        None,
+        std::sync::Arc::new(super::state::NoActivity),
+        std::ffi::OsString::new(),
+    );
+    let size = (720.0, 600.0);
+    let view = surface_view(size, |cx| window.view(cx));
+    assert!(has_node(
+        &view,
+        celestina_app_pieces::search_button_key(nav::PREFIX)
+    ));
+    let tree = celestina_app::controls::testing::laid_out(view, size);
+    let title = celestina_ui::Key::named(&format!("pirita-heading-title-{}", copy::LIBRARY));
+    let rect = rect_of(&tree, title);
+    // The test measure gives 7 px a character.
+    let wanted = 7.0 * copy::LIBRARY.chars().count() as f32;
+    assert!(rect.w + 0.5 >= wanted, "{} < {wanted}", rect.w);
+    Ok(())
+}
+
+fn bottle_page_window(name: &str, programs: Vec<Program>) -> super::Pirita {
+    fit_window(
+        Page::Bottle(BottleSlug::from_name(name)),
+        Library {
+            entries: vec![entry(Path::new("/b/largo"), bottle_file(name, programs))],
+        },
+    )
+}
+
+#[test]
+fn a_long_bottle_name_leaves_the_bar_controls_whole() {
+    let name = "Juegos de estrategia y simulacion antiguos";
+    let window = bottle_page_window(name, vec![program("p1", "Uno", Home::Loose)]);
+    let wide = fit_tree(&window, (1600.0, 800.0), 32.0);
+    let side = Theme::dark().control.capsule_height;
+    let keys = [bottle::add_key(), bottle::more_key()];
+    for width in [720.0, 800.0] {
+        let size = (width, 600.0);
+        let tree = fit_tree(&window, size, 32.0);
+        for key in keys {
+            let rect = rect_of(&tree, key);
+            assert_eq!(rect.w, rect_of(&wide, key).w, "{width}: {key:?}");
+            assert_eq!(rect.h, side, "{width}: {key:?}");
+            assert!(rect.x + rect.w <= width, "{width}: {rect:?}");
+        }
+        let gear = rect_of(&tree, bottle::more_key());
+        assert_eq!(gear.w, side, "{width}: the gear is a circle");
+    }
+}
+
+#[test]
+fn a_long_program_title_leaves_the_cover_and_the_play_button_whole() {
+    let title = "Un titulo larguisimo ".repeat(5);
+    let window = bottle_page_window("Juegos", vec![program("p1", &title, Home::Loose)]);
+    let side = Theme::dark().control.capsule_height;
+    let size = (720.0, 600.0);
+    let tree = fit_tree(&window, size, 32.0);
+    let cover = rect_of(&tree, celestina_ui::Key::indexed("pirita-bottle-thumb", 0));
+    assert_eq!((cover.w, cover.h), bottle::THUMB);
+    let play = rect_of(&tree, bottle::program_play_key(0));
+    assert_eq!((play.w, play.h), (side, side));
+}
+
+#[test]
+fn the_bars_icon_buttons_are_as_tall_as_their_neighbours() {
+    let side = Theme::dark().control.capsule_height;
+    let window = fit_window(Page::Library, fit_library());
+    let tree = fit_tree(&window, (1600.0, 800.0), 32.0);
+    for key in [library::add_key(), library::console_key()] {
+        let rect = rect_of(&tree, key);
+        assert_eq!((rect.w, rect.h), (side, side), "{key:?}");
+    }
+    let tree = fit_tree(&window, (900.0, 800.0), 32.0);
+    let rect = rect_of(&tree, library::filter_menu_key());
+    assert_eq!((rect.w, rect.h), (side, side));
+    let program = fit_window(Page::Program(id("p1")), fit_library());
+    let tree = fit_tree(&program, (1200.0, 800.0), 32.0);
+    let back = rect_of(&tree, super::back_key());
+    assert_eq!((back.w, back.h), (side, side));
+}
+
+#[test]
+fn the_bar_keeps_the_width_its_controls_measure() {
+    let size = (4000.0, 800.0);
+    for with_filter in [true, false] {
+        let controls = surface_view(size, |cx| {
+            celestina_ui::view::row(celestina_ui::Key::named("probe"))
+                .children(library::bar_controls(cx, Filter::All, with_filter))
+        });
+        let keys: Vec<_> = controls.children.iter().map(|c| c.key).collect();
+        let bounds: Vec<f32> = controls
+            .children
+            .iter()
+            .map(super::ui::width_bound)
+            .collect();
+        let tree = celestina_app::controls::testing::laid_out(controls, size);
+        for (key, bound) in keys.into_iter().zip(bounds) {
+            let measured = rect_of(&tree, key).w;
+            assert!(bound + 0.5 >= measured, "{key:?}: {bound} < {measured}");
+        }
+    }
+}
+
+#[test]
+fn many_proposals_scroll_inside_the_smallest_window() {
+    use celestina_app::controls::testing::fit::check_fit;
+    let mut window = fit_page_window(Page::Library);
+    window.add = Some(AddStage::Propose {
+        dir: PathBuf::from("/b/juegos"),
+        program: id("n"),
+        candidates: (0..14)
+            .map(|n| Candidate {
+                lnk: PathBuf::from(format!("/l/{n}.lnk")),
+                name: format!("Programa {n}"),
+                windows: format!("C:\\P{n}\\P{n}.exe"),
+                exe: PathBuf::from(format!("/p/{n}/P.exe")),
+            })
+            .collect(),
+        scroll: Default::default(),
+    });
+    let build = |theme: &Theme, size| fit_dialog_view(&window, theme, size);
+    assert_eq!(check_fit(&build, min_size()), vec![]);
+}
+
+#[test]
+fn the_dependency_list_keeps_to_the_height_of_its_rows() {
+    let size = (1280.0, 4000.0);
+    let mut window = fit_page_window(Page::Library);
+    let mut modal = DepsModal::new(PathBuf::from("/b/juegos"));
+    modal.verbs = Some(
+        (0..12)
+            .map(|n| Verb {
+                name: format!("verbo{n}"),
+                title: format!("Verbo {n}"),
+                category: "dlls".into(),
+            })
+            .collect(),
+    );
+    window.deps = Some(modal);
+    let view = fit_dialog_view(&window, &Theme::dark(), size);
+    let tree = celestina_app::controls::testing::laid_out(view, size);
+    let list = rect_of(&tree, deps::list_key());
+    let first = rect_of(&tree, deps::verb_key(0));
+    assert!(
+        list.h + 0.5 >= 7.0 * first.h,
+        "7 rows of {} fit in {}",
+        first.h,
+        list.h
+    );
 }

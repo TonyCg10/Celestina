@@ -11,9 +11,9 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button, row, segmented, ButtonKind},
+    controls::{button, row, segmented, tall_row, ButtonKind},
     modal::{sized, DialogSize},
-    ViewCx,
+    scroll_area, ScrollState, ViewCx,
 };
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::icon;
@@ -553,7 +553,21 @@ pub fn installing_modal(cx: &ViewCx<'_>) -> View {
 }
 
 /// The shortcuts the installer left, to take one as the program's executable.
-pub fn propose_modal(cx: &ViewCx<'_>, candidates: &[Candidate]) -> View {
+/// The key of the proposals' scrolling list.
+pub fn list_key() -> Key {
+    Key::named("pirita-add-list")
+}
+
+/// The list's viewport: its rows, fewer in a window too low for them and the
+/// rest of the dialog.
+fn list_height(cx: &ViewCx<'_>, rows: usize) -> f32 {
+    let row = ui::tall_row_height(cx);
+    let around =
+        cx.theme.metrics.button + 2.0 * cx.theme.type_scale.title * 1.4 + 8.0 * cx.theme.spacing.lg;
+    (rows as f32 * row).min(cx.size.1 - around).max(row)
+}
+
+pub fn propose_modal(cx: &ViewCx<'_>, candidates: &[Candidate], scroll: &ScrollState) -> View {
     let mut body = view::col(Key::named("pirita-add-body"))
         .gap(cx.theme.spacing.md)
         .child(heading(copy::ADD_PROPOSE, cx));
@@ -570,7 +584,7 @@ pub fn propose_modal(cx: &ViewCx<'_>, candidates: &[Candidate]) -> View {
         .iter()
         .enumerate()
         .map(|(index, c)| {
-            row(
+            tall_row(
                 pick_key(index),
                 vec![ui::title_over_detail(
                     "pirita-add-cand",
@@ -585,7 +599,12 @@ pub fn propose_modal(cx: &ViewCx<'_>, candidates: &[Candidate]) -> View {
         })
         .collect();
     body = body
-        .child(view::col(Key::named("pirita-add-cands")).children(rows))
+        .child(scroll_area(
+            list_key(),
+            scroll,
+            list_height(cx, candidates.len()),
+            view::col(Key::named("pirita-add-cands")).children(rows),
+        ))
         .child(
             view::row(Key::named("pirita-add-buttons"))
                 .gap(cx.theme.spacing.sm)

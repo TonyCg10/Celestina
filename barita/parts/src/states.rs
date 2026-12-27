@@ -155,7 +155,7 @@ const SKELETON: [f32; 5] = [0.62, 0.48, 0.70, 0.40, 0.56];
 
 pub fn loading(area: (f32, f32), cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
-    let width = crate::widgets::column_width(area.0);
+    let width = area.0;
     let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let rows: Vec<View> = SKELETON
         .iter()
@@ -184,7 +184,7 @@ pub fn loading(area: (f32, f32), cx: &ViewCx<'_>) -> View {
         .collect();
     view::col(Key::named("barita-state-loading"))
         .size(area.0, area.1)
-        .gap(cx.theme.spacing.sm)
+        .gap(celestina_tokens::generated::control::SECTION_GAP)
         .child(plate(
             Key::named("barita-state-loading-card"),
             rows,
@@ -204,7 +204,7 @@ pub fn loading(area: (f32, f32), cx: &ViewCx<'_>) -> View {
 
 fn unavailable(title: &str, reason: String, area: (f32, f32), cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
-    let width = crate::widgets::column_width(area.0);
+    let width = area.0;
     let row = line(
         "barita-state-unavailable",
         Line {
@@ -223,7 +223,7 @@ fn unavailable(title: &str, reason: String, area: (f32, f32), cx: &ViewCx<'_>) -
     .width(width - 2.0 * theme.metrics.plate_padding);
     view::col(Key::named("barita-state-unavailable-page"))
         .size(area.0, area.1)
-        .gap(cx.theme.spacing.sm)
+        .gap(celestina_tokens::generated::control::SECTION_GAP)
         .child(plate(
             Key::named("barita-state-unavailable-card"),
             vec![row],

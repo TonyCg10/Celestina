@@ -42,7 +42,7 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button_with_icon, icon_button, segment_key, text_field, ButtonKind, Label},
+    controls::{button_with_icon, segment_key, text_field, tool_button, ButtonKind, Label},
     worker::Posts,
     App, AppCx, FileFilter, MenuItem, MenuItemKind, Notice, NoticeKind, ScrollState, Shortcut,
     TickCx, UiEvent, View, ViewCx, WindowOptions,
@@ -196,6 +196,7 @@ enum AddStage {
         dir: PathBuf,
         program: ProgramId,
         candidates: Vec<Candidate>,
+        scroll: ScrollState,
     },
 }
 
@@ -1427,6 +1428,7 @@ impl Pirita {
                 dir,
                 program,
                 candidates,
+                scroll,
             } => {
                 if key == add::keep_key() {
                     return true;
@@ -1443,6 +1445,7 @@ impl Pirita {
                     dir,
                     program,
                     candidates,
+                    scroll,
                 });
                 false
             }
@@ -1612,6 +1615,7 @@ impl Pirita {
                         dir,
                         program,
                         candidates: list,
+                        scroll: ScrollState::new(),
                     });
                 }
             }
@@ -1715,10 +1719,11 @@ impl Pirita {
                     self.data_ready(),
                     cx,
                 ));
-                controls.push(icon_button(
+                controls.push(tool_button(
                     bottle::more_key(),
                     "settings",
                     Label::new(copy::MORE_ACTIONS),
+                    true,
                     true,
                     cx,
                 ));
@@ -1727,10 +1732,11 @@ impl Pirita {
             Page::Program(id) => {
                 let found = self.library.program(id);
                 let place = found.map_or_else(String::new, |p| p.entry.name().to_owned());
-                leading = Some(icon_button(
+                leading = Some(tool_button(
                     back_key(),
                     "go-previous",
                     Label::owned(copy::back_to(&place)),
+                    false,
                     true,
                     cx,
                 ));
@@ -1762,6 +1768,9 @@ impl Pirita {
         } else {
             0.0
         };
+        // The frame folds the search before these controls cut the title.
+        let width = controls.iter().map(ui::width_bound).sum::<f32>()
+            + cx.theme.spacing.sm * controls.len().saturating_sub(1) as f32;
         let trailing = (!controls.is_empty()).then(|| {
             let mut row = view::row(Key::named("pirita-bar-controls"))
                 .grow()
@@ -1772,7 +1781,7 @@ impl Pirita {
             row.style.padding.right = taffy::LengthPercentage::length(corner);
             row
         });
-        (leading, title.to_owned(), search, trailing)
+        (leading, title.to_owned(), search, trailing, width)
     }
 
     fn content(&self, cx: &ViewCx<'_>) -> View {
@@ -1894,8 +1903,9 @@ impl Pirita {
     }
 }
 
-/// [`Pirita::heading`]'s leading view, title, search field and trailing view.
-type Heading = (Option<View>, String, Option<View>, Option<View>);
+/// [`Pirita::heading`]'s leading view, title, search field, trailing view and
+/// the width of its controls.
+type Heading = (Option<View>, String, Option<View>, Option<View>, f32);
 
 fn nav_width(window_width: f32) -> f32 {
     celestina_app::nav::width(celestina_app::nav::mode(window_width))
@@ -1956,7 +1966,7 @@ impl App for Pirita {
         }
         let items = nav::side_items(&self.library);
         let lit = nav::lit_page(&self.page, &self.library);
-        let (leading, title, search, trailing) = self.heading(cx);
+        let (leading, title, search, trailing, trailing_width) = self.heading(cx);
         let spec = pieces::Frame {
             brand: Some(copy::APP_NAME),
             leading,
@@ -1964,6 +1974,7 @@ impl App for Pirita {
             search,
             search_open: self.search_open,
             trailing,
+            trailing_width,
             nav: Some(nav::side_list(
                 cx,
                 &items,
@@ -2023,8 +2034,11 @@ impl App for Pirita {
                 cx.redraw();
             }
             UiEvent::Scroll(key, _, dy) => {
-                let moved = match self.deps.as_mut() {
-                    Some(modal) if key != ui::page_scroll_key() => modal.scroll.wheel(dy),
+                let moved = match (self.deps.as_mut(), self.add.as_mut()) {
+                    (Some(modal), _) if key != ui::page_scroll_key() => modal.scroll.wheel(dy),
+                    (_, Some(AddStage::Propose { scroll, .. })) if key == add::list_key() => {
+                        scroll.wheel(dy)
+                    }
                     _ => self.scroll.wheel(dy),
                 };
                 if moved {
@@ -2068,6 +2082,9 @@ impl App for Pirita {
         self.scroll.follow(ui::page_scroll_key(), cx);
         if let Some(modal) = self.deps.as_mut() {
             modal.scroll.follow(deps::list_key(), cx);
+        }
+        if let Some(AddStage::Propose { scroll, .. }) = self.add.as_mut() {
+            scroll.follow(add::list_key(), cx);
         }
     }
 
@@ -2152,7 +2169,9 @@ impl App for Pirita {
         match self.add.as_ref()? {
             AddStage::Choose(choice) => Some(add::choose_modal(cx, choice, &self.library)),
             AddStage::Installing { .. } => Some(add::installing_modal(cx)),
-            AddStage::Propose { candidates, .. } => Some(add::propose_modal(cx, candidates)),
+            AddStage::Propose {
+                candidates, scroll, ..
+            } => Some(add::propose_modal(cx, candidates, scroll)),
             AddStage::Working | AddStage::Scanning { .. } => None,
         }
     }

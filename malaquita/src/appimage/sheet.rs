@@ -18,7 +18,7 @@ use malaquita_core::appimage::{install_action, sheet_action, Choices, SheetActio
 
 use crate::{
     copy::{self, appimage as words},
-    widgets::{blank, column, column_width, fact, label, note, plate, style, tile, Scroller},
+    widgets::{blank, column, fact, labelled, note, plate, style, tile, Scroller},
 };
 
 /// The answer of the inspection: what the file is, why Calisto refuses it, or why it could not
@@ -226,7 +226,7 @@ impl Sheet {
     ) -> View {
         let Calisto { panic, busy, x11 } = calisto;
         let theme = cx.theme;
-        let width = column_width(area.0);
+        let width = area.0;
         let inner = width - 2.0 * theme.metrics.plate_padding;
         let file = self
             .path
@@ -311,11 +311,6 @@ impl Sheet {
         }
         let offered = Self::offered(found);
         if action == SheetAction::Install {
-            content = content.child(label(
-                Key::named("malaquita-sheet-permissions-label"),
-                words::PERMISSIONS,
-                cx,
-            ));
             let mut rows: Vec<View> = offered
                 .iter()
                 .enumerate()
@@ -343,10 +338,10 @@ impl Sheet {
             if rows.is_empty() {
                 rows.push(fact(4, "", words::NO_PERMISSIONS, inner, cx));
             }
-            content = content.child(plate(
-                Key::named("malaquita-sheet-permissions"),
-                rows,
-                width,
+            content = content.child(labelled(
+                Key::named("malaquita-sheet-permissions-section"),
+                words::PERMISSIONS,
+                plate(Key::named("malaquita-sheet-permissions"), rows, width, cx),
                 cx,
             ));
         }

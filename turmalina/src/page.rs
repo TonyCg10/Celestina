@@ -4,7 +4,7 @@
 
 use celestina_app::{
     controls::{button, button_with_icon, card, segmented, ButtonKind},
-    ViewCx,
+    page, ViewCx,
 };
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::icon;
@@ -233,16 +233,23 @@ pub fn build_with(device: &Device, shown: &Shown, cx: &ViewCx<'_>) -> View {
             _ => true,
         });
         if solaar {
-            plates.into_iter().map(look::dimmed).collect()
+            plates
+                .into_iter()
+                .map(|(plate, weight)| (look::dimmed(plate), weight))
+                .collect()
         } else {
             plates
         }
     };
-    let mut page = view::col(Key::named("turmalina-page")).gap(cx.theme.spacing.md);
+    let width = page::content_width(cx.theme, cx.size.0);
+    // The note and the head are above the cards, full width.
+    let mut above = Vec::new();
     if solaar {
-        page = page.child(solaar_plate(cx));
+        above.push(solaar_plate(cx));
     }
-    page.child(head(device, cx)).children(body)
+    above.push(head(device, cx));
+    above.push(page::cards("turmalina", width, body));
+    page::stack("turmalina-page", width, above)
 }
 
 /// Board 8B: another program holds the buttons.
@@ -273,7 +280,11 @@ fn solaar_plate(cx: &ViewCx<'_>) -> View {
 }
 
 /// The plates of the groups `device` has and `keep` takes.
-pub fn plates(device: &Device, cx: &ViewCx<'_>, keep: impl Fn(Group) -> bool) -> Vec<View> {
+pub fn plates(
+    device: &Device,
+    cx: &ViewCx<'_>,
+    keep: impl Fn(Group) -> bool,
+) -> Vec<(View, usize)> {
     plates_with(device, &Shown::default(), cx, keep)
 }
 
@@ -283,12 +294,21 @@ pub fn plates_with(
     shown: &Shown,
     cx: &ViewCx<'_>,
     keep: impl Fn(Group) -> bool,
-) -> Vec<View> {
+) -> Vec<(View, usize)> {
     groups(device)
         .into_iter()
         .filter(|group| keep(*group))
-        .map(|group| plate(group, device, shown, cx))
+        .map(|group| (plate(group, device, shown, cx), weight(group)))
         .collect()
+}
+
+/// About how many rows `group`'s plate has: what the columns balance by.
+fn weight(group: Group) -> usize {
+    match group {
+        Group::Buttons => 6,
+        Group::TopRow | Group::EarGestures => 4,
+        _ => 3,
+    }
 }
 
 /// `group`'s plate.

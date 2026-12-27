@@ -10,7 +10,7 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button, card, check_capsule_mark, first_section, row, section, ButtonKind},
+    controls::{button, card, check_capsule_mark, first_section, section, tall_row, ButtonKind},
     AppCx, ViewCx,
 };
 use celestina_core::CancellationToken;
@@ -467,19 +467,19 @@ pub fn cancel_key() -> Key {
 }
 
 fn note(prefix: &str, index: u64, title: &str, detail: &str, cx: &ViewCx<'_>) -> View {
-    ui::middle(
-        view::row(Key::indexed(&format!("{prefix}-row"), index))
-            .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.sm)
-            .gap(cx.theme.spacing.md)
-            .child(
-                view::icon(
-                    Key::indexed(&format!("{prefix}-icon"), index),
-                    "info",
-                    icon::SM,
-                )
-                .tint(Role::TextLo),
+    tall_row(
+        Key::indexed(&format!("{prefix}-row"), index),
+        vec![
+            view::icon(
+                Key::indexed(&format!("{prefix}-icon"), index),
+                "info",
+                icon::SM,
             )
-            .child(ui::title_over_detail(prefix, index, title, detail, cx)),
+            .tint(Role::TextLo),
+            ui::title_over_detail(prefix, index, title, detail, cx),
+        ],
+        RowState::Static,
+        cx,
     )
 }
 
@@ -506,7 +506,7 @@ pub fn page(
                     cand.size,
                 )
             };
-            row(
+            tall_row(
                 pick_key(index),
                 vec![
                     ui::title_over_detail("pirita-import", index as u64, cand.name(), &detail, cx),
@@ -562,7 +562,7 @@ pub fn page(
         .collect();
     let mut found_rows = rows;
     if !names.is_empty() {
-        found_rows.push(row(
+        found_rows.push(tall_row(
             components_key(),
             vec![
                 ui::title_over_detail(
@@ -622,8 +622,9 @@ pub fn page(
         cx,
     );
     let count = state.selection().len();
-    let mut column = view::col(Key::named("pirita-import-actions")).gap(cx.theme.spacing.md);
-    column.style.margin.top = taffy::LengthPercentageAuto::length(control::SECTION_GAP);
+    let mut column = view::col(Key::named("pirita-import-actions"))
+        .width(content_width)
+        .gap(cx.theme.spacing.md);
     if let Some(ask) = &state.ask {
         column = column.child(card(
             Key::named("pirita-import-ask"),
@@ -695,11 +696,14 @@ pub fn page(
                 )),
         );
     }
-    celestina_app::page::cards(
-        "pirita-import",
-        content_width,
-        vec![(found, found_count), (notes, 2), (column, 1)],
-    )
+    view::col(Key::named("pirita-import-page"))
+        .gap(control::SECTION_GAP)
+        .child(celestina_app::page::cards(
+            "pirita-import",
+            content_width,
+            vec![(found, found_count), (notes, 2)],
+        ))
+        .child(column)
 }
 
 impl Pirita {

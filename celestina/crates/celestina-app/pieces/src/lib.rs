@@ -14,14 +14,18 @@ mod dialog;
 mod frame;
 mod marks;
 mod row;
+mod start;
 mod state;
 
 pub use dialog::{
     cancel_key, confirm, confirm_key, dialog, discard_key, save_key, unsaved, Actions, Confirm,
 };
-pub use frame::{frame, search_button_key, search_shortcut, Frame};
+pub use frame::{
+    estimated_width, frame, search_button_key, search_shortcut, Frame, TRAILING_SHRINK,
+};
 pub use marks::{banner, chip, hint, tile_selected, Tone};
 pub use row::{row, Cut, Lead, RowSpec};
+pub use start::{recent_row, start, Recents, Start};
 pub use state::{state, State, STATE_TILE};
 
 use celestina_paint::{Role, TextStyle, Weight};

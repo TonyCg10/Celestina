@@ -10,7 +10,7 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{icon_button, text_field, Label},
+    controls::{text_field, tool_button, Label},
     nav::{self, Section as NavSection},
     topbar, App, AppCx, FieldId, FileFilter, Key, Notice, NoticeKind, Shortcut, TickCx, UiEvent,
     View, ViewCx, WindowOptions,
@@ -1097,10 +1097,11 @@ impl Malaquita {
             main = main.gap(theme.spacing.sm).child(dock);
         }
         let back = (self.screen != Screen::Section).then(|| {
-            icon_button(
+            tool_button(
                 back_key(),
                 "chevron-left",
                 Label::new(copy::bar::BACK),
+                true,
                 true,
                 cx,
             )
@@ -1120,6 +1121,7 @@ impl Malaquita {
             search: Some(field),
             search_open: self.search_open,
             trailing: status.map(|text| topbar::status_line(theme, PREFIX, text)),
+            trailing_width: 0.0,
             nav: Some(nav::side_list_with_badges(
                 theme,
                 PREFIX,

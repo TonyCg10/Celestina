@@ -965,6 +965,8 @@ impl Theme {
             label_tracking_em: window::LABEL_TRACKING_EM,
         };
         theme.button_text_base = base.body;
+        // A window's fields are as tall as its buttons; the shell keeps its own.
+        theme.metrics.field = theme.metrics.button;
         theme.control = ControlMetrics {
             capsule_height: theme.metrics.button,
             button_padding: control::WINDOW_BUTTON_PADDING_HORIZONTAL,
@@ -1154,6 +1156,7 @@ mod tests {
                 );
                 assert_eq!(t.radius_button, m.radius.button.unwrap_or(radius::BUTTON));
                 assert_eq!(t.clone().windowed().control.capsule_height, m.button);
+                assert_eq!(t.clone().windowed().metrics.field, m.button);
             }
         }
     }

@@ -1,4 +1,4 @@
-//! The music list: tracks grouped under their artist, 52 px rows with the
+//! The music list on a card: tracks grouped under their artist, 52 px rows with the
 //! cover, the title over the album, the track number (the equaliser on the
 //! playing row) and the duration.
 
@@ -207,8 +207,16 @@ fn track_row(row: &MusicRow, playing: bool, pictures: &Pictures, cx: &ViewCx<'_>
     line
 }
 
-/// The list in an area of `size`.
+/// The list's viewport in an area `height` tall: the card's padding is
+/// above and below it.
+pub fn viewport(height: f32, plate_padding: f32) -> f32 {
+    (height - 2.0 * plate_padding).max(0.0)
+}
+
+/// The list on a card filling an area of `size`.
 pub fn view(library: &Library, pictures: &Pictures, size: (f32, f32), cx: &ViewCx<'_>) -> View {
+    let padding = cx.theme.metrics.plate_padding;
+    let viewport = viewport(size.1, padding);
     let rows = library.music();
     let entries = items(rows);
     let tops = Rows::tops(heights(&entries, cx.theme.metrics.large_row));
@@ -216,7 +224,7 @@ pub fn view(library: &Library, pictures: &Pictures, size: (f32, f32), cx: &ViewC
         list_key(),
         &library.list,
         Rows::Varied(&tops),
-        size.1,
+        viewport,
         |index| match &entries[index] {
             Item::Header(artist) => {
                 let mut header = view::col(Key::indexed("fluorita-music-header", index as u64))
@@ -236,7 +244,13 @@ pub fn view(library: &Library, pictures: &Pictures, size: (f32, f32), cx: &ViewC
             }
         },
     );
-    view::col(area_key()).size(size.0, size.1).child(body)
+    view::col(area_key())
+        .size(size.0, size.1)
+        .fill(Role::Card)
+        .glass_plate()
+        .radius(cx.theme.radius_lg)
+        .padding(padding)
+        .child(body)
 }
 
 /// The covers the rows in view want, with a screenful of margin: twice the

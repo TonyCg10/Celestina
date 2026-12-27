@@ -10,13 +10,14 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button, button_with_icon, card, icon_button, row, section, ButtonKind, Label},
+    controls::{
+        button, button_with_icon, card, icon_button, row, section, tall_row, ButtonKind, Label,
+    },
     AppCx, ViewCx,
 };
 use celestina_app_pieces::{confirm, Confirm};
 use celestina_core::CancellationToken;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, View};
 use pirita_core::{
     catalogue::{self, Family, Kind, Offer, Release, Runner, RunnerSource, Source, MAX_JSON_BYTES},
@@ -608,7 +609,7 @@ pub fn plate_line(
 ) -> View {
     let mut children = vec![ui::title_over_detail(prefix, index, title, detail, cx)];
     children.extend(trailing);
-    row(key, children, RowState::Static, cx)
+    tall_row(key, children, RowState::Static, cx)
 }
 
 /// [`plate_line`] with the detail in the danger colour, the title's layout
@@ -640,7 +641,7 @@ fn error_line(
         ));
     let mut children = vec![text];
     children.extend(trailing);
-    row(key, children, RowState::Static, cx)
+    tall_row(key, children, RowState::Static, cx)
 }
 
 /// What the runners page needs.
@@ -676,7 +677,7 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
                 true,
                 cx,
             ));
-        let mut offer_card = card(
+        let offer_card = card(
             Key::indexed("pirita-offer-card", index as u64),
             vec![plate_line(
                 Key::indexed("pirita-offer", index as u64),
@@ -689,7 +690,6 @@ pub fn page(cx: &ViewCx<'_>, data: &RunnersData<'_>) -> View {
             )],
             cx,
         );
-        offer_card.style.margin.top = taffy::LengthPercentageAuto::length(control::SECTION_GAP);
         sections.push((offer_card, 1));
     }
     let installed: Vec<View> = data

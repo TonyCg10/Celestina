@@ -13,9 +13,9 @@ use crate::size::corner_inset;
 /// The inset of the application's name (or, with no list, its title) from the
 /// window margin: the preview's 12 px. Token candidate: none names it.
 const BRAND_INSET: f32 = 12.0;
-/// The gap between the title and what follows it: the preview's 10 px. Token
+/// The gap between the title and what follows it: the bar's `sm`. Token
 /// candidate: none names it.
-const TITLE_GAP: f32 = 10.0;
+const TITLE_GAP: f32 = 8.0;
 
 /// The bar of the application keyed `prefix` for a window `window_width`
 /// wide: `brand` over the list (its name, shown while the list has its titles),
@@ -127,6 +127,7 @@ pub fn status_line(theme: &Theme, prefix: &str, status: &str) -> View {
         status,
         style,
     )
+    .elide()
 }
 
 #[cfg(test)]
@@ -162,6 +163,18 @@ mod tests {
             ["Demo", "Title", "Listo"]
         );
         assert_eq!(texts_of(&bar(880.0, None)), ["Demo", "Title"]);
+    }
+
+    #[test]
+    fn the_status_line_ends_in_an_ellipsis_when_it_is_cut() {
+        let status = status_line(&Theme::dark(), "demo", "Listo");
+        assert!(matches!(
+            status.kind,
+            ViewKind::Text {
+                fit: celestina_ui::TextFit::End,
+                ..
+            }
+        ));
     }
 
     #[test]

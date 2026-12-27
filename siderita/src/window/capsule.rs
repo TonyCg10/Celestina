@@ -10,7 +10,6 @@ use celestina_tokens::generated::spacing;
 use celestina_ui::view;
 
 use super::{
-    layout::CAPSULE_SIZE,
     views::{Sort, SortField, ViewMode},
     Frame,
 };
@@ -66,8 +65,8 @@ pub fn capsule(frame: &Frame<'_, '_>, mode: ViewMode, show_hidden: bool, rect: R
     };
     frame
         .middle(view::row(capsule_key()))
-        .size(CAPSULE_SIZE.0, CAPSULE_SIZE.1)
-        .haze(CAPSULE_SIZE.1 / 2.0)
+        .size(rect.w, rect.h)
+        .haze(rect.h / 2.0)
         .fill(Role::ControlFill)
         .padding_xy(4.0, 0.0) // style: allow fixed capsule geometry
         .gap(GAP)

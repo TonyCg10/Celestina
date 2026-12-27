@@ -313,7 +313,7 @@ impl Vulnerabilities {
                 .unwrap_or(0),
             cx,
         );
-        let bar_height = cx.theme.metrics.field.max(control::ICON_BUTTON_SIZE);
+        let bar_height = cx.theme.control.capsule_height;
         let mut bar = view::row(part(3))
             .height(bar_height)
             .gap(cx.theme.spacing.sm)

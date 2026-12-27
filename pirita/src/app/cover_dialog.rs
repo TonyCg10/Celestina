@@ -193,6 +193,7 @@ fn thumb(
             Key::indexed("pirita-cover-thumb-art", index as u64),
             size,
             cx.theme.metrics.radius.md,
+            cx.scale,
             picture,
         ));
     if selected {
@@ -231,6 +232,7 @@ fn plates(cx: &ViewCx<'_>) -> View {
             Key::indexed("pirita-cover-plate", i as u64),
             (width, (width * 1.5).floor()),
             cx.theme.metrics.radius.md,
+            cx.scale,
             None,
         ));
     }

@@ -87,6 +87,16 @@ pub fn row(key: Key, children: Vec<View>, state: RowState, cx: &ViewCx<'_>) -> V
     }
 }
 
+/// A [`row`] for two lines of text: at least `large_row` tall, padded
+/// `control.twoLineRowPadding` above and below so a tall lead (a cover) keeps
+/// room.
+pub fn tall_row(key: Key, children: Vec<View>, state: RowState, cx: &ViewCx<'_>) -> View {
+    let mut node = row(key, children, state, cx)
+        .padding_xy(cx.theme.spacing.sm, control::TWO_LINE_ROW_PADDING);
+    node.style.min_size.height = LengthPercentageAuto::length(cx.theme.metrics.large_row);
+    node
+}
+
 fn part(key: Key, name: &str) -> Key {
     Key::named(&format!("{key:?}/{name}"))
 }

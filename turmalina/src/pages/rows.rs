@@ -4,17 +4,21 @@
 use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
-        check_capsule_mark, icon_button, row as focus_row, select, slider, Label, SliderSpec,
+        check_capsule_mark, icon_button, row as focus_row, select, slider, tall_row, Label,
+        SliderSpec,
     },
     ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::icon;
+use celestina_tokens::generated::{control, icon};
 use celestina_ui::{view, Key, View};
 use taffy::{JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use super::parts::{Node, Part};
 use crate::{copy, look};
+
+/// A fraction of the slider's shrink: the words yield only once it is at its least.
+const WORDS_SHRINK: f32 = 0.01;
 
 /// What a row says of itself.
 pub struct Row<'a> {
@@ -94,13 +98,24 @@ fn own_marks(row: &Row<'_>, cx: &ViewCx<'_>) -> Vec<View> {
 
 fn frame(row: &Row<'_>, children: Vec<View>, cx: &ViewCx<'_>) -> View {
     let space = cx.theme.spacing;
+    let tall = !row.detail.is_empty();
+    let pad = if tall {
+        control::TWO_LINE_ROW_PADDING
+    } else {
+        space.xs
+    };
     let mut node = look::middle(
         view::row(indexed("turmalina-row", row.part))
-            .padding_xy(space.sm, space.xs)
+            .padding_xy(space.sm, pad)
             .gap(space.md)
             .children(children),
     );
-    node.style.min_size.height = LengthPercentageAuto::length(cx.theme.metrics.window_row);
+    let least = if tall {
+        cx.theme.metrics.large_row
+    } else {
+        cx.theme.metrics.window_row
+    };
+    node.style.min_size.height = LengthPercentageAuto::length(least);
     if let Some(inset) = row.inset {
         node.style.padding.left = LengthPercentage::length(inset);
     }
@@ -139,10 +154,18 @@ pub fn level(
         Weight::Regular,
         Role::TextHi,
     ));
-    let mut track =
-        view::row(indexed("turmalina-row-slider-box", row.part)).width(look::SLIDER_WIDTH);
+    // The slider gives up width first, down to its least; the words shrink
+    // only after it has, so a label or a detail never breaks for the track.
+    let mut track = view::row(indexed("turmalina-row-slider-box", row.part))
+        .width(look::SLIDER_WIDTH)
+        .shrink(1.0);
+    track.style.min_size.width = LengthPercentageAuto::length(look::SLIDER_LEAST);
     track = track.child(slider(row.part.key(Node::Main), spec, enabled, cx));
-    let node = frame(row, children(row, vec![value, track], cx), cx);
+    let mut all = lead(row, cx);
+    all.push(words(row, cx).shrink(WORDS_SHRINK));
+    all.extend(own_marks(row, cx));
+    all.extend([value, track]);
+    let node = frame(row, all, cx);
     if enabled {
         node
     } else {
@@ -163,7 +186,11 @@ pub fn toggle(row: &Row<'_>, on: bool, cx: &ViewCx<'_>) -> View {
         true,
         cx,
     ));
-    let mut node = focus_row(key, all, RowState::Control, cx);
+    let mut node = if row.detail.is_empty() {
+        focus_row(key, all, RowState::Control, cx)
+    } else {
+        tall_row(key, all, RowState::Control, cx)
+    };
     if let Some(inset) = row.inset {
         node.style.padding.left = LengthPercentage::length(inset);
     }
@@ -173,4 +200,61 @@ pub fn toggle(row: &Row<'_>, on: bool, cx: &ViewCx<'_>) -> View {
 /// A row whose end is `end`: swatches, a segmented control, a button.
 pub fn with_end(row: &Row<'_>, end: Vec<View>, cx: &ViewCx<'_>) -> View {
     frame(row, children(row, end, cx), cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use celestina_app::controls::testing::{laid_out, rect_of};
+    use celestina_app::{ControlSurface, SurfaceLook};
+    use celestina_paint::Theme;
+    use celestina_ui::Tree;
+    use std::time::Instant;
+
+    /// A slider row in a 480 px column keeps its title and detail whole.
+    #[test]
+    fn slider_row_keeps_its_words_at_column_width() {
+        let theme = Theme::dark();
+        let tree = Tree::new(true, &theme);
+        let size = (480.0, 800.0);
+        let look = SurfaceLook {
+            theme: &theme,
+            size,
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        for (title, detail) in [
+            ("Velocidad", "De 200 a 8000 ppp"),
+            ("Umbral del cambio", ""),
+        ] {
+            let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+                let row = Row {
+                    part: Part::Threshold,
+                    icon: Some("gauge"),
+                    title,
+                    detail,
+                    own: false,
+                    inset: None,
+                    title_size: cx.theme.type_scale.row_title,
+                };
+                let spec = SliderSpec {
+                    level: 3,
+                    max: 10,
+                    mark: None,
+                    glyph: None,
+                    muted: None,
+                };
+                let mut root = view::col(Key::named("probe")).width(456.0);
+                root = root.child(level(&row, "800 ppp", &spec, true, cx));
+                root
+            });
+            let tree = laid_out(view, size);
+            let width = |name: &str| rect_of(&tree, indexed(name, Part::Threshold)).w;
+            assert!(width("turmalina-row-title") >= 7.0 * title.chars().count() as f32);
+            if !detail.is_empty() {
+                assert!(width("turmalina-row-detail") >= 7.0 * detail.chars().count() as f32);
+            }
+            assert!(width("turmalina-row-slider-box") >= look::SLIDER_LEAST);
+        }
+    }
 }

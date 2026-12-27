@@ -1,20 +1,25 @@
 //! The page frame: the title band with its search field over the side list and
 //! the content, which starts on the title's x.
 
-use celestina_app::controls::{icon_button, Label};
+use celestina_app::controls::{tool_button, Label};
 use celestina_app::{Shortcut, ViewCx};
 use celestina_app_kit::nav::{self, NavMode};
 use celestina_app_kit::size::corner_inset;
 use celestina_app_kit::{page, topbar};
 use celestina_paint::{Role, Weight};
 use celestina_tokens::control;
-use celestina_ui::{view, Align, Key, View};
-use taffy::{CompactLength, LengthPercentage};
+use celestina_ui::{view, Align, Key, View, ViewKind};
+use taffy::{CompactLength, LengthPercentage, LengthPercentageAuto};
 
 use crate::{copy, style};
 
 /// The name's inset from the window margin, as the kit's bar has it.
 const BRAND_INSET: f32 = 12.0;
+
+/// How much faster than the title a status text gives way. Controls after the
+/// title never give way: the title elides first. A `trailing` that mixes a
+/// status with controls sets this shrink on itself.
+pub const TRAILING_SHRINK: f32 = 100.0;
 
 /// The search field's width in a wide band, and the least it shows at.
 const SEARCH_WIDTH: f32 = 260.0;
@@ -34,11 +39,23 @@ pub struct Frame<'a> {
     /// The person opened the search where the band only has room for its
     /// button: the field takes the title's place.
     pub search_open: bool,
-    /// What follows the title (a status line, a control).
+    /// What follows the title (a status line, a control). Several controls
+    /// are one row with gap `spacing.sm`.
     pub trailing: Option<View>,
+    /// The width `trailing` keeps beside the title: its controls,
+    /// `n * control.capsule_height + (n - 1) * spacing.sm` for icon buttons,
+    /// [`estimated_width`] for a control sized by its words. A status text
+    /// counts 0: it gives way to the title instead.
+    pub trailing_width: f32,
     /// The side list, as `celestina_app_kit::nav` builds it.
     pub nav: Option<View>,
     pub content: View,
+}
+
+/// An upper bound of `text`'s width at `size`, for a control sized by its
+/// words (a proportional UI face averages under 0.6 em a character).
+pub fn estimated_width(text: &str, size: f32) -> f32 {
+    0.6 * size * text.chars().count() as f32
 }
 
 /// The button that stands for the search field in a narrow band. Its press
@@ -79,7 +96,16 @@ pub fn frame(prefix: &'static str, spec: Frame<'_>, cx: &ViewCx<'_>) -> View {
         length(view.style.size.width.into_raw()).unwrap_or(control::ICON_BUTTON_SIZE)
             + theme.spacing.sm
     });
-    let room = width - side - inset - lead - end - TITLE_ROOM * cx.text_scale - theme.spacing.md;
+    // `sm` is the gap between the title and the field or its button.
+    let room = width
+        - side
+        - inset
+        - lead
+        - end
+        - TITLE_ROOM * cx.text_scale
+        - spec.trailing_width
+        - theme.spacing.md
+        - theme.spacing.sm;
     let collapsed = spec.search.is_some() && room < SEARCH_MIN;
     let open = collapsed && spec.search_open;
 
@@ -115,7 +141,16 @@ pub fn frame(prefix: &'static str, spec: Frame<'_>, cx: &ViewCx<'_>) -> View {
         band = band.child(slot);
     }
     if !open {
-        let mut title = topbar::title(theme, prefix, spec.title, spec.trailing)
+        let trailing = spec.trailing.map(|view| {
+            if matches!(view.kind, ViewKind::Text { .. }) {
+                view.min_width(0.0).shrink(TRAILING_SHRINK)
+            } else if (view.style.flex_shrink - 1.0).abs() < f32::EPSILON {
+                view.shrink(0.0)
+            } else {
+                view
+            }
+        });
+        let mut title = topbar::title(theme, prefix, spec.title, trailing)
             .grow()
             .min_width(0.0)
             .clip();
@@ -129,12 +164,17 @@ pub fn frame(prefix: &'static str, spec: Frame<'_>, cx: &ViewCx<'_>) -> View {
             slot.child(field)
         } else if collapsed {
             let label = Label::new(copy::SEARCH);
-            icon_button(search_button_key(prefix), "search", label, true, cx).shrink(0.0)
+            let mut button =
+                tool_button(search_button_key(prefix), "search", label, true, true, cx).shrink(0.0);
+            button.style.margin.left = LengthPercentageAuto::length(theme.spacing.sm);
+            button
         } else {
-            view::col(part("search"))
+            let mut slot = view::col(part("search"))
                 .width(room.min(SEARCH_WIDTH))
                 .shrink(0.0)
-                .child(field)
+                .child(field);
+            slot.style.margin.left = LengthPercentageAuto::length(theme.spacing.sm);
+            slot
         });
     }
     band.style.padding.right = LengthPercentage::length(end);

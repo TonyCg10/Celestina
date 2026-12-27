@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, Weight};
-use celestina_tokens::{border, control, icon};
+use celestina_tokens::{border, icon};
 use celestina_ui::{view, Ink, Key, View};
 use taffy::{LengthPercentageAuto, Position};
 
@@ -20,7 +20,7 @@ pub fn segment_key(key: &Key, index: usize) -> Key {
     Key::indexed(&format!("{key:?}"), index as u64)
 }
 
-/// A card `SEGMENT_HEIGHT` tall with one segment per `options`, `selected`
+/// A card `control.capsule_height` tall with one segment per `options`, `selected`
 /// being the chosen one (an index past the end chooses none). The app owns
 /// `selected`.
 ///
@@ -139,7 +139,7 @@ fn card(
     view::row(key)
         .fill(Role::Card)
         .radius(cx.theme.radius_button)
-        .height(control::SEGMENT_HEIGHT)
+        .height(cx.theme.control.capsule_height)
         .padding(space.xs)
         .gap(space.sm)
         .children(segments)

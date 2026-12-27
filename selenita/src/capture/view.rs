@@ -3,7 +3,7 @@
 //! line; and the countdown the top bar shows.
 
 use celestina_app::{
-    controls::{icon_switch, segmented, segmented_icons, Label},
+    controls::{segmented, segmented_icons, tool_switch, Label},
     View, ViewCx,
 };
 use celestina_paint::{Role, Theme};
@@ -102,7 +102,7 @@ fn destinations(capture: &Capture, cx: &ViewCx<'_>) -> View {
     } else {
         Label::new(copy::COPY)
     };
-    let copy_switch = icon_switch(
+    let copy_switch = tool_switch(
         copy_key(),
         COPY_ICON,
         copy_label,
@@ -111,7 +111,7 @@ fn destinations(capture: &Capture, cx: &ViewCx<'_>) -> View {
         cx,
     );
     let folder = Label::owned(format!("{} {CAPTURES_FOLDER}", copy::SAVE_IN_FOLDER));
-    let save_switch = icon_switch(save_key(), SAVE_ICON, folder, capture.saves(), true, cx);
+    let save_switch = tool_switch(save_key(), SAVE_ICON, folder, capture.saves(), true, cx);
     let mut group = view::row(Key::named("selenita-destinations"))
         .gap(cx.theme.spacing.sm)
         .child(copy_switch)

@@ -95,7 +95,7 @@ pub fn row(key: Key, spec: RowSpec<'_>, cx: &ViewCx<'_>) -> View {
     node.style.position = Position::Relative;
     if spec.detail.is_some() {
         node.style.min_size.height = LengthPercentageAuto::length(theme.metrics.large_row);
-        node = node.padding_xy(theme.spacing.sm, theme.spacing.xs);
+        node = node.padding_xy(theme.spacing.sm, control::TWO_LINE_ROW_PADDING);
     }
     node
 }

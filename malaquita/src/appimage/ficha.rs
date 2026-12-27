@@ -15,7 +15,7 @@ use celestina_ui::{view, Align, Justify, Key, View};
 
 use crate::{
     copy::{appimage as words, size::binary},
-    widgets::{blank, column, column_width, fact, note, plate, tile, Scroller},
+    widgets::{blank, column, fact, note, plate, tile, Scroller},
 };
 
 /// What a button of the card asks the window for.
@@ -129,7 +129,7 @@ impl Ficha {
             .into_iter()
             .find(|p| p.key == item.profile)
             .map(|p| p.values);
-        let width = column_width(area.0);
+        let width = area.0;
         let content = card(&item, values.as_ref(), (calisto.x11_support(), width), cx);
         self.scroller.view(scroll_key(), content, area.1)
     }

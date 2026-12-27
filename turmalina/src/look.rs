@@ -3,7 +3,7 @@
 
 use celestina_app::ViewCx;
 use celestina_paint::{Color, Rect, Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, icon, opacity};
+use celestina_tokens::generated::{border, control, icon, opacity};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 use turmalina_core::{Connection, Device, Kind, Rgb};
@@ -20,10 +20,11 @@ const SWATCH_RING: f32 = 2.0;
 pub const NESTED_INSET: f32 = 42.0;
 pub const VALUE_COLUMN: f32 = 64.0;
 pub const SLIDER_WIDTH: f32 = 240.0;
-/// The head's battery bar, and the page column the preview centres.
+/// The least a slider row lets its track shrink to.
+pub const SLIDER_LEAST: f32 = 96.0;
+/// The head's battery bar.
 pub const BATTERY_BAR_WIDTH: f32 = 96.0;
 pub const BATTERY_BAR_HEIGHT: f32 = 6.0;
-pub const PAGE_COLUMN: f32 = 720.0;
 
 pub use turmalina_core::device::LOW_BATTERY;
 
@@ -145,7 +146,14 @@ pub fn icon_row(
     }
     column.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     let mut row = view::row(Key::indexed(&format!("{prefix}-row"), index))
-        .padding_xy(space.sm, space.xs)
+        .padding_xy(
+            space.sm,
+            if detail.is_empty() {
+                space.xs
+            } else {
+                control::TWO_LINE_ROW_PADDING
+            },
+        )
         .gap(space.md);
     if let Some(glyph) = glyph {
         row = row.child(
@@ -159,7 +167,12 @@ pub fn icon_row(
     }
     row = row.child(column);
     row.style.align_items = AlignItems::CENTER;
-    row.style.min_size.height = LengthPercentageAuto::length(cx.theme.metrics.window_row);
+    let least = if detail.is_empty() {
+        cx.theme.metrics.window_row
+    } else {
+        cx.theme.metrics.large_row
+    };
+    row.style.min_size.height = LengthPercentageAuto::length(least);
     match end {
         Some(end) => row.child(end),
         None => row,

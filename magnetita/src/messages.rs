@@ -3,14 +3,13 @@
 use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
-        button, icon_button, row, section_label, segment_key, segmented, text_field, ButtonKind,
-        Label,
+        button, card, row, section_label, segment_key, segmented, text_field, tool_button,
+        ButtonKind, Label,
     },
     ImageCx, UiEvent, View, ViewCx,
 };
 use celestina_app_pieces::{search_button_key, state, State};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::control;
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::{
     devices::{Conversation, Message},
@@ -40,6 +39,13 @@ const CODE_GAP: f32 = 10.0;
 const ROW_HEIGHT: f32 = 64.0;
 /// A bubble's widest share of the thread. Token candidate.
 const BUBBLE_SHARE: f32 = 0.78;
+/// The room the bubbles' measure is a share of: the page's old column.
+const BUBBLE_ROOM: f32 = 760.0;
+
+/// The height of the header above the list or the thread: its controls'.
+pub fn header_height(theme: &celestina_paint::Theme) -> f32 {
+    theme.control.capsule_height
+}
 /// The unread pill's height and least width. Token candidate.
 const PILL: f32 = 18.0;
 
@@ -478,8 +484,9 @@ impl MessagesPage {
     }
 
     fn thread_view(&self, open: &Open, cx: &ViewCx<'_>) -> View {
-        let bubble_width =
-            crate::app::list_width(cx.theme, cx.size.0) * BUBBLE_SHARE - 2.0 * cx.theme.spacing.md;
+        let room =
+            crate::app::content_width(cx.theme, cx.size.0) - 2.0 * cx.theme.metrics.plate_padding;
+        let bubble_width = room.clamp(0.0, BUBBLE_ROOM) * BUBBLE_SHARE - 2.0 * cx.theme.spacing.md;
         let mut thread = view::col(Key::named("magnetita-thread")).gap(cx.theme.spacing.xs);
         thread.style.size.width = Dimension::percent(1.0);
         let mut previous: Option<&Message> = None;
@@ -503,29 +510,35 @@ impl MessagesPage {
                 )
                 .grow(),
             )
-            .child(icon_button(
+            .child(tool_button(
                 keys::send(),
                 "corner-down-left",
                 Label::new(copy::messages::SEND),
+                true,
                 enabled,
                 cx,
             ));
         let mut page = view::col(Key::named("magnetita-thread-page")).gap(cx.theme.spacing.sm);
         page.style.size.width = Dimension::percent(1.0);
-        page.child(thread).child(composer)
+        card(
+            Key::named("magnetita-thread-plate"),
+            vec![page.child(thread).child(composer)],
+            cx,
+        )
     }
 
     fn thread_head(&self, open: &Open, cx: &ViewCx<'_>) -> View {
         let scale = &cx.theme.type_scale;
         let mut header = view::row(Key::named("magnetita-thread-head"))
             .gap(cx.theme.spacing.sm)
-            .height(control::ICON_BUTTON_SIZE);
+            .height(header_height(cx.theme));
         header.style.align_items = AlignItems::CENTER;
         header
-            .child(icon_button(
+            .child(tool_button(
                 keys::back(),
                 "chevron-left",
                 Label::new(copy::messages::BACK),
+                false,
                 true,
                 cx,
             ))
@@ -653,6 +666,7 @@ impl MessagesPage {
         }
         let mut list = view::col(self.list_key()).gap(LINE_GAP);
         list.style.size.width = Dimension::percent(1.0);
+        let mut listed = false;
         match (&self.device, &self.conversations) {
             (None, _) if self.down => {
                 list = list.child(note(copy::messages::DOWN, cx));
@@ -678,6 +692,7 @@ impl MessagesPage {
                     };
                     list = list.child(note(empty, cx));
                 }
+                listed = !entries.is_empty();
                 for (at, entry) in entries.into_iter().enumerate() {
                     list = list.child(match entry {
                         Entry::Header(bucket) => section_label(
@@ -696,7 +711,12 @@ impl MessagesPage {
             }
             (Some(_), None) => {}
         }
-        list
+        // Only a list sits on a plate: the notes and states stand on the glass.
+        if listed {
+            card(Key::named("magnetita-conversations-plate"), vec![list], cx)
+        } else {
+            list
+        }
     }
 }
 
@@ -715,7 +735,7 @@ impl Page for MessagesPage {
 
     fn header(&self, cx: &ViewCx<'_>) -> Option<(View, f32)> {
         if let Some(open) = &self.open {
-            return Some((self.thread_head(open, cx), control::ICON_BUTTON_SIZE));
+            return Some((self.thread_head(open, cx), header_height(cx.theme)));
         }
         self.conversations.as_ref()?;
         let names: Vec<String> = Tab::ALL
@@ -730,7 +750,7 @@ impl Page for MessagesPage {
             self.tab.index(),
             cx,
         ));
-        Some((tabs, control::SEGMENT_HEIGHT))
+        Some((tabs, header_height(cx.theme)))
     }
 
     fn search(&self, cx: &ViewCx<'_>) -> Option<View> {

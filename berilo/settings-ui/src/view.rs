@@ -6,7 +6,7 @@ use celestina_app::{
         button, card, check_capsule, icon_button, row, section_label, select, text_field,
         ButtonKind, Label, RowState,
     },
-    scroll_area, Key, ViewCx,
+    page, scroll_area, Key, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::{view, View};
@@ -18,7 +18,6 @@ use crate::{
 
 // Token candidates: the approved preview's measures.
 const LIST_WIDTH: f32 = 168.0;
-const CONTENT_WIDTH: f32 = 680.0;
 const PAGE_TOP: f32 = 28.0;
 const PAGE_GAP: f32 = 16.0;
 const PAGE_BOTTOM: f32 = 28.0;
@@ -268,38 +267,57 @@ fn visible(setting: &Setting, facts: &Facts) -> bool {
     !facts.hidden.contains(&setting.id)
 }
 
+/// The cards of the shown section, each with its row count, and the button
+/// under them (a bare button is no card). `extra` cards will join the columns.
 fn section_cards(
     page: &Page,
     width: f32,
+    extra: usize,
     settings: &Settings,
     texts: &Texts,
     facts: &Facts,
     cx: &ViewCx<'_>,
-) -> Vec<View> {
+) -> (Vec<(View, usize)>, Option<View>) {
     let section = page.section;
     let Some(words) = texts.sections.get(at(section)) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
-    words
+    let groups: Vec<(usize, &str, Vec<usize>)> = words
         .groups
         .iter()
         .enumerate()
-        .filter_map(|(g, label)| {
-            let rows: Vec<View> = ALL
+        .map(|(g, label)| {
+            let rows = ALL
                 .iter()
                 .enumerate()
                 .filter(|(_, s)| s.section == section && s.group == g && visible(s, facts))
-                .map(|(i, s)| setting_row(i, s, None, width, (settings, texts, facts, page), cx))
-                .collect();
-            (!rows.is_empty()).then(|| group(g, label, rows, cx))
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>();
+            (g, *label, rows)
         })
-        .chain(
-            (section == Section::Shortcuts && !settings.shortcuts.is_empty()).then(|| {
-                let all = button(k_reset_all(), texts.reset_all, ButtonKind::Normal, true, cx);
-                view::row(Key::named("settings-reset-row")).child(all)
-            }),
-        )
-        .collect()
+        .filter(|(_, _, rows)| !rows.is_empty())
+        .collect();
+    // A row is as wide as the column its card is in.
+    let row_width = page::column_width(width, groups.len() + extra);
+    let cards = groups
+        .into_iter()
+        .map(|(g, label, rows)| {
+            let weight = rows.len();
+            let rows = rows
+                .into_iter()
+                .map(|i| {
+                    let args = (settings, texts, facts, page);
+                    setting_row(i, &ALL[i], None, row_width, args, cx)
+                })
+                .collect();
+            (group(g, label, rows, cx), weight)
+        })
+        .collect();
+    let reset = (section == Section::Shortcuts && !settings.shortcuts.is_empty()).then(|| {
+        let all = button(k_reset_all(), texts.reset_all, ButtonKind::Normal, true, cx);
+        view::row(Key::named("settings-reset-row")).child(all)
+    });
+    (cards, reset)
 }
 
 /// The rows whose title, note or options hold the search, as [`ALL`] indices.
@@ -343,7 +361,7 @@ fn found_cards(
     texts: &Texts,
     facts: &Facts,
     cx: &ViewCx<'_>,
-) -> Vec<View> {
+) -> View {
     let found = matches(&page.query, settings, texts, facts);
     if found.is_empty() {
         let text = view::text(
@@ -352,13 +370,13 @@ fn found_cards(
             style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo),
         )
         .max_width((width - 48.0).max(80.0)); // style: allow fixed geometry
-        return vec![card(
+        return card(
             Key::named("settings-none-card"),
             vec![view::row(Key::named("settings-none-row"))
                 .padding(cx.theme.spacing.lg)
                 .child(text)],
             cx,
-        )];
+        );
     }
     let rows = found
         .iter()
@@ -375,7 +393,7 @@ fn found_cards(
             )
         })
         .collect();
-    vec![group(RESULTS, &(texts.found)(found.len()), rows, cx)]
+    group(RESULTS, &(texts.found)(found.len()), rows, cx)
 }
 
 fn summary(count: usize, width: f32, texts: &Texts, cx: &ViewCx<'_>) -> View {
@@ -470,7 +488,7 @@ pub fn view(
     cx: &ViewCx<'_>,
 ) -> View {
     let height = (size.1 - PAGE_TOP).max(0.0);
-    let width = (size.0 - LIST_WIDTH - 3.0 * PAGE_GAP).clamp(0.0, CONTENT_WIDTH);
+    let width = (size.0 - LIST_WIDTH - 3.0 * PAGE_GAP).max(0.0);
     let searching = !page.query.is_empty();
     let title = match extras.head {
         Some(head) if !searching => head,
@@ -487,25 +505,29 @@ pub fn view(
             )
         }
     };
-    let mut content =
-        capped(view::col(Key::named("settings-content")), width).gap(cx.theme.spacing.md);
+    // The summary and a bare button go above and below the cards, full width.
+    let mut parts = Vec::new();
     let count = lowered(settings).len();
     if count > 0 {
-        content = content.child(summary(count, width, texts, cx));
+        parts.push(summary(count, width, texts, cx));
     }
-    content = if searching {
-        content.children(found_cards(page, width, settings, texts, facts, cx))
+    if searching {
+        parts.push(found_cards(page, width, settings, texts, facts, cx));
     } else {
-        content
-            .children(section_cards(page, width, settings, texts, facts, cx))
-            .children(extras.cards)
-    };
+        let (mut cards, reset) =
+            section_cards(page, width, extras.cards.len(), settings, texts, facts, cx);
+        // The window's own cards: their rows are worth about three.
+        cards.extend(extras.cards.into_iter().map(|card| (card, 3)));
+        parts.push(page::cards("settings", width, cards));
+        parts.extend(reset);
+    }
+    let content = page::stack("settings", width, parts);
     let (key, scroll) = if searching {
         (k_found(), &page.found)
     } else {
         (k_scroll(page.section), &page.scrolls[at(page.section)])
     };
-    let area = capped(view::col(Key::named("settings-content-area")), width)
+    let area = view::col(Key::named("settings-content-area"))
         .width(width)
         .gap(12.0) // style: allow paired with TITLE_ROW
         .child(title)

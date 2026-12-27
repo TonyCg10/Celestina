@@ -578,3 +578,21 @@ fn a_search_that_hides_the_shown_rule_is_cleared() {
     assert_eq!(page.light("n99", &env), None);
     assert!(!lit(&page, &env, "n1"));
 }
+
+#[test]
+fn a_group_button_keeps_the_label_gap_above_its_card() {
+    let (env, _) = setup();
+    let page = RulesPage::new();
+    let size = WIDE;
+    let tree = laid_out(build(size, |cx| page.view(&env, false, cx)), size);
+    let gap = celestina_tokens::generated::control::SECTION_LABEL_GAP_BELOW;
+    for app in [FLOORP, CLAUDE] {
+        let button = rect_of(&tree, page::see_key(app));
+        let card = rect_of(
+            &tree,
+            Key::indexed("barita-rules-card", crate::widgets::id_of(app)),
+        );
+        let space = card.y - (button.y + button.h);
+        assert!(space >= gap - 0.5, "{app}: {space} px under the button");
+    }
+}

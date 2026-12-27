@@ -1124,7 +1124,7 @@ impl Fluorita {
                     listkey,
                     celestina_ui::KeyMods::default(),
                     Rows::Varied(&tops),
-                    area.1,
+                    music::viewport(area.1, self.metrics.get().plate_padding),
                 );
             }
         } else if listkey == ListKey::Delete {
@@ -1531,6 +1531,7 @@ impl Fluorita {
             search: Some(bar.search),
             search_open: self.search_open,
             trailing: Some(bar.summary),
+            trailing_width: 0.0,
             nav: Some(sidebar::view(&self.library, cx)),
             content,
         };
@@ -1891,7 +1892,7 @@ impl App for Fluorita {
         if let Some(area) = layout.music {
             wants.extend(music::wants(
                 &self.library,
-                area.1,
+                music::viewport(area.1, self.metrics.get().plate_padding),
                 self.metrics.get().large_row,
             ));
         }

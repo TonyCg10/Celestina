@@ -167,8 +167,7 @@ pub fn page(sections: Vec<View>, cx: &ViewCx<'_>) -> View {
 /// The room the page frame gives a page in a window `window_width` wide: from
 /// the title's line to the window margin.
 pub fn content_width(theme: &Theme, window_width: f32) -> f32 {
-    let start = celestina_app::page::content_start(theme, window_width);
-    (window_width - start - theme.metrics.window_margin).max(0.0)
+    celestina_app::page::content_width(theme, window_width)
 }
 
 /// A line inside a card: a spinner and its words, or just words.

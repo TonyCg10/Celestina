@@ -24,7 +24,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use celestina_image::decode_cover_file;
+use celestina_image::{decode_cover_file, decode_fitted_file};
 
 use crate::image::{ImageHandle, ThumbState, Upload};
 
@@ -50,6 +50,17 @@ impl std::fmt::Debug for Decoded {
 /// `None` when the file cannot be read or decoded within its bounds.
 pub fn decode_file(path: &Path, target_px: (u32, u32)) -> Option<Decoded> {
     decode_cover_file(path, target_px)
+        .ok()
+        .map(|decoded| Decoded {
+            size: (decoded.width, decoded.height),
+            rgba: decoded.rgba,
+        })
+}
+
+/// [`decode_file`] that keeps the picture's own size when it is smaller than
+/// `max_px`: it fits the box, never enlarging.
+pub fn decode_fitted(path: &Path, max_px: (u32, u32)) -> Option<Decoded> {
+    decode_fitted_file(path, max_px)
         .ok()
         .map(|decoded| Decoded {
             size: (decoded.width, decoded.height),

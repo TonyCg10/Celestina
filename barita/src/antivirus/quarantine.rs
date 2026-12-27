@@ -6,13 +6,14 @@ use calisto_client::{
     Action, ActionKind,
 };
 use celestina_app::{View, ViewCx};
+use celestina_app_kit::page;
 use celestina_paint::{Role, Weight};
 use celestina_ui::Key;
 
 use super::{
     calls::{Handled, Kind, Run},
     entries, exemptions, folder,
-    rows::{action, card_of, facts, note, pill, section, Entry},
+    rows::{action, card_of, facts, note, pill, section, weighed, Entry},
     tilde, Antivirus,
 };
 use crate::{
@@ -174,25 +175,29 @@ fn count_chip(name: &str, count: usize, role: Role, cx: &ViewCx<'_>) -> View {
     tag(super::rows::key(name, 8), &count.to_string(), role, cx)
 }
 
-pub(super) fn blocks(page: &Antivirus, env: &Env, width: f32, cx: &ViewCx<'_>) -> Vec<View> {
+pub(super) fn blocks(page: &Antivirus, env: &Env, width: f32, cx: &ViewCx<'_>) -> View {
     let all = entries(env);
-    let mut blocks = Vec::new();
-    if let Some(picked) = selected(page, &all) {
-        let rows = all
+    let exempt = exemptions(env);
+    let picked = selected(page, &all);
+    let count = if picked.is_some() { 2 } else { 1 } + usize::from(!exempt.is_empty());
+    let column = page::column_width(width, count);
+    let mut cards: Vec<(View, usize)> = Vec::new();
+    if let Some(picked) = picked {
+        let rows: Vec<View> = all
             .iter()
-            .map(|file| entry_row(env, file, file.key == picked.key, width, cx))
+            .map(|file| entry_row(env, file, file.key == picked.key, column, cx))
             .collect();
         let kept = Antivirus::quarantined(env) as usize;
-        blocks.push(section(
+        cards.push(weighed(section(
             "quarantine",
             words::LABEL_QUARANTINE,
             (kept > 0).then(|| count_chip("quarantine", kept, Role::DangerFill, cx)),
             None,
-            card_of("quarantine-card", rows, width, cx),
-            width,
+            card_of("quarantine-card", rows, column, cx),
+            column,
             cx,
-        ));
-        blocks.push(file_card(page, env, picked, width, cx));
+        )));
+        cards.push((file_card(page, env, picked, column, cx), 3));
     } else {
         let row = Entry::new(
             "quarantine-empty".to_owned(),
@@ -200,33 +205,30 @@ pub(super) fn blocks(page: &Antivirus, env: &Env, width: f32, cx: &ViewCx<'_>) -
             words::NOTHING_IN_QUARANTINE,
             words::QUARANTINE_EMPTY_TEXT.to_owned(),
         )
-        .build(width, cx);
-        blocks.push(card_of("quarantine-card", vec![row], width, cx));
+        .build(column, cx);
+        cards.push((card_of("quarantine-card", vec![row], column, cx), 2));
     }
-    let exempt = exemptions(env);
     if !exempt.is_empty() {
         let rows = exempt
             .iter()
-            .map(|item| exempt_row(page, env, item, width, cx))
+            .map(|item| exempt_row(page, env, item, column, cx))
             .collect();
-        blocks.push(section(
+        cards.push(weighed(section(
             "exempt",
             words::LABEL_EXEMPT,
             Some(count_chip("exempt", exempt.len(), Role::ControlFill, cx)),
             None,
-            card_of("exempt-card", rows, width, cx),
-            width,
+            card_of("exempt-card", rows, column, cx),
+            column,
             cx,
-        ));
+        )));
     }
-    blocks.push(note(
-        "quarantine-hint",
-        "info",
-        words::QUARANTINE_HINT,
+    let hint = note("quarantine-hint", "info", words::QUARANTINE_HINT, width, cx);
+    page::stack(
+        "barita-av-quarantine",
         width,
-        cx,
-    ));
-    blocks
+        vec![page::cards("barita-av-quarantine", width, cards), hint],
+    )
 }
 
 impl Antivirus {

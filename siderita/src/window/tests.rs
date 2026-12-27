@@ -96,7 +96,7 @@ fn the_pills_sit_under_the_fixed_bar() {
     assert_eq!(layout.bar.y - layout.doc.y, 12.0);
     assert_eq!(layout.card.y, layout.doc.y);
     assert_eq!(layout.card.y + layout.card.h, layout.doc.y + layout.doc.h);
-    assert_eq!((layout.bar.h, layout.search_pill.h), (42.0, 42.0));
+    assert_eq!((layout.bar.h, layout.search_pill.h), (36.0, 36.0));
     // The side panel starts under the bar too, and the pills do not move
     // when the list scrolls.
     assert_eq!(layout.side.map(|r| r.y), Some(48.0));
@@ -166,12 +166,12 @@ fn crumbs_start_left() {
 
 #[test]
 fn search_pill_expands_to_its_rule() {
-    assert_eq!(search_width(828.0, false), 42.0);
-    assert_eq!(search_width(828.0, true), 348.0);
-    // 360 caps it; W - 188 wins in a narrow bar; 42 is the floor.
-    assert_eq!(search_width(1000.0, true), 360.0);
-    assert_eq!(search_width(300.0, true), 112.0);
-    assert_eq!(search_width(200.0, true), 42.0);
+    assert_eq!(search_width(828.0, false, 36.0), 36.0);
+    assert_eq!(search_width(828.0, true, 36.0), 348.0);
+    // 360 caps it; W - 188 wins in a narrow bar; the pill's height is the floor.
+    assert_eq!(search_width(1000.0, true, 36.0), 360.0);
+    assert_eq!(search_width(300.0, true, 36.0), 112.0);
+    assert_eq!(search_width(200.0, true, 36.0), 36.0);
     let mut open = input((1120.0, 720.0));
     open.search_expanded = true;
     let layout = Layout::new(open);
@@ -188,7 +188,7 @@ fn search_pill_expands_to_its_rule() {
     // The views: collapsed it holds one button, expanded a field and two.
     let mut window = Window::new();
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
-    assert_eq!(rect_of(&tree, bar::search_pill_key()).w, 42.0);
+    assert_eq!(rect_of(&tree, bar::search_pill_key()).w, 36.0);
     assert!(!has(&tree, Key::named("siderita-search-field")));
     window.handle(&UiEvent::Click(bar::search_button_key()));
     assert!(window.search.expanded);
@@ -327,7 +327,7 @@ fn tabs_show_from_two() {
     assert_eq!(window.tabs.len(), 2);
     let layout = window.layout((1120.0, 720.0));
     assert_eq!(layout.tabs.map(|r| r.h), Some(36.0));
-    assert_eq!(layout.tabs.map(|r| r.y), Some(layout.bar.y + 42.0 + 8.0));
+    assert_eq!(layout.tabs.map(|r| r.y), Some(layout.bar.y + 36.0 + 8.0));
     // The list moves down by 8 + 36.
     assert_eq!(layout.card.y, before);
     assert_eq!(
@@ -758,9 +758,9 @@ fn the_grid_footer_is_the_capsules_room_and_no_more() {
     let (cols, size) = (layout.columns(width), layout.cell_size(width));
     let first = rect_of(&tree, views::slot_key(&PathBuf::from("/tmp/f00")));
     // Only the rows in view are built, so the footer sits after the spacer
-    // that stands for the rows below: content = rows * 132 + 58.
+    // that stands for the rows below: content = rows * 132 + 60.
     let footer = rect_of(&tree, Key::named("siderita-grid-footer"));
-    assert_eq!(footer.h, super::layout::FOOTER);
+    assert_eq!(footer.h, super::layout::footer(36.0));
     assert_eq!(footer.y - first.y, (40usize.div_ceil(cols)) as f32 * size.1);
 }
 
@@ -1131,23 +1131,23 @@ fn fixture_window(location: Location, mode: views::ViewMode, entries: usize) -> 
 }
 
 #[test]
-fn columns_fit_at_roomy() {
-    use celestina_paint::MaterialStyle;
+fn columns_and_the_search_button_fit_at_every_density() {
     use celestina_tokens::{Density, Roundness};
-    let theme = Theme::with_look(
-        &MaterialStyle::default(),
-        Density::Roomy,
-        Roundness::Current,
-    );
     let at = Location::Folder(PathBuf::from("/home/x"));
     let window = fixture_window(at, views::ViewMode::Details, 6);
     let size = (820.0, 600.0);
-    let tree = laid_out(surface(&theme, size, |cx| window.view(cx)), size);
-    let card = rect_of(&tree, card::card_key());
-    let header = rect_of(&tree, views::header_key(SortField::Name));
-    assert!(header.w >= 60.0, "{header:?}");
-    let last = rect_of(&tree, views::header_key(SortField::Type));
-    assert!(last.x + last.w <= card.x + card.w, "{last:?} {card:?}");
+    for density in Density::ALL {
+        let theme = Theme::with_look(&Default::default(), density, Roundness::Current);
+        let tree = laid_out(surface(&theme, size, |cx| window.view(cx)), size);
+        let card = rect_of(&tree, card::card_key());
+        let header = rect_of(&tree, views::header_key(SortField::Name));
+        let last = rect_of(&tree, views::header_key(SortField::Type));
+        assert!(header.w >= 60.0, "{density:?} {header:?}");
+        assert!(last.x + last.w <= card.x + card.w, "{last:?} {card:?}");
+        let pill = rect_of(&tree, bar::search_pill_key());
+        let button = rect_of(&tree, bar::search_button_key());
+        assert!(button.h <= pill.h, "{density:?} {button:?} {pill:?}");
+    }
 }
 
 #[test]

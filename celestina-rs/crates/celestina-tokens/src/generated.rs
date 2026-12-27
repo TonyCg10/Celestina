@@ -1841,11 +1841,8 @@ pub mod control {
     /// The window width under which the sidebar becomes a rail; Cuprita consumes it.
     pub const SIDEBAR_COLLAPSE_BELOW: f32 = 720.0;
 
-    /// The content column's widest measure; Cuprita and Magnetita consume it.
-    pub const CONTENT_COLUMN_MAX: f32 = 760.0;
-
-    /// The content width from which a page lays its cards in two columns.
-    pub const CONTENT_COLUMNS_FROM: f32 = 1180.0;
+    /// The narrowest a card column is laid out; the number of columns follows from it.
+    pub const CONTENT_COLUMN_MIN: f32 = 480.0;
 
     /// The gap between two content columns.
     pub const CONTENT_COLUMN_GAP: f32 = 24.0;
@@ -1865,23 +1862,23 @@ pub mod control {
     /// The gap between two sections.
     pub const SECTION_GAP: f32 = 24.0;
 
+    /// The padding above and below a two-line row, which is at least a large row tall.
+    pub const TWO_LINE_ROW_PADDING: f32 = 6.0;
+
     /// The space above a navigation group label.
     pub const NAV_GROUP_LABEL_ABOVE: f32 = 16.0;
 
     /// The space under a navigation group label.
     pub const NAV_GROUP_LABEL_BELOW: f32 = 4.0;
 
-    /// A welcome page's width.
+    /// A start screen's width.
     pub const WELCOME_WIDTH: f32 = 560.0;
 
-    /// A welcome page's width on a wide window.
+    /// A start screen's width on a wide window.
     pub const WELCOME_WIDTH_WIDE: f32 = 640.0;
 
-    /// The window width from which a welcome page takes its wide width.
+    /// The window width from which a start screen takes its wide width.
     pub const WELCOME_WIDE_FROM: f32 = 1600.0;
-
-    /// A welcome page's top offset as a share of the window height.
-    pub const WELCOME_TOP_RATIO: f32 = 0.22;
 
     /// A graph's height as a share of the window height.
     pub const GRAPH_HEIGHT_RATIO: f32 = 0.28;

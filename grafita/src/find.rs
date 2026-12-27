@@ -194,6 +194,7 @@ fn floating(key: Key, rows: Vec<View>, width: f32, room: f32, cx: &ViewCx<'_>) -
         .stroke_width(border::HAIRLINE)
         .radius(cx.theme.radius_lg)
         .children(rows)
+        .frosted()
         .fades_in()
         .padding(PADDING)
         .gap(cx.theme.spacing.xs)

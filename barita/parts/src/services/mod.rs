@@ -3,7 +3,7 @@
 
 use calisto_client::{ActionKind, Area, Scope, ServiceItem};
 use celestina_app::{
-    controls::{icon_switch, segment_key, segmented, text_field, Label},
+    controls::{segment_key, segmented, text_field, tool_switch, Label},
     table::{Align, Column, HeadKeys, Sort, Width},
     AppCx, FieldId, TickCx, UiEvent, View, ViewCx,
 };
@@ -405,8 +405,8 @@ impl Services {
         .min_width(0.0);
         let mut spacer = view::row(part(2)).grow();
         spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
-        let scopes = view::row(part(3)).children([
-            icon_switch(
+        let scopes = view::row(part(3)).gap(cx.theme.spacing.sm).children([
+            tool_switch(
                 Self::system_key(),
                 "monitor",
                 Label::new(copy::services::SYSTEM_LABEL),
@@ -414,7 +414,7 @@ impl Services {
                 true,
                 cx,
             ),
-            icon_switch(
+            tool_switch(
                 Self::user_key(),
                 "app-window",
                 Label::new(copy::services::USER_LABEL),
@@ -429,7 +429,7 @@ impl Services {
             usize::from(self.all),
             cx,
         );
-        let bar_height = cx.theme.metrics.field.max(control::ICON_BUTTON_SIZE);
+        let bar_height = cx.theme.control.capsule_height;
         let mut bar = view::row(part(4))
             .height(bar_height)
             .gap(cx.theme.spacing.sm)

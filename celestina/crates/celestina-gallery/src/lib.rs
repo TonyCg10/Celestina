@@ -64,9 +64,10 @@ use celestina_app::{
     controls::{
         button, card, check_capsule, icon_button, icon_switch, icon_toggle, pointer_area, row,
         secret_text_field, section_label, segment_key, segmented, segmented_icons, select, slider,
-        slider_mute_key, spinner, text_editor, text_field, thumbnail, thumbnail_height, treemap,
-        usage_list, ButtonKind, ButtonMask, CursorShape, ImageHandle, Label, PointerSpec, RowState,
-        SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone, UsageRow,
+        slider_mute_key, spinner, text_editor, text_field, thumbnail, thumbnail_height,
+        tool_button, treemap, usage_list, ButtonKind, ButtonMask, CursorShape, ImageHandle, Label,
+        PointerSpec, RowState, SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone,
+        UsageRow,
     },
     list::{list, ListOutcome, ListState, Rows},
     run, scroll_area, Anchoring, App, AppCx, FieldId, Glide, ImageCx, Key, LayerId, LayerOutput,
@@ -761,9 +762,19 @@ impl Gallery {
                 })
             })
             .collect(),
-            "icon-button" => vec![states(name, 0, cx, |key, enabled| {
-                icon_button(key, "settings", Label::new("Settings"), enabled, cx)
-            })],
+            // The 32 icon button of lists and the shell, then the 36 tool button of
+            // an app bar: filled beside a text button or field, plain without one.
+            "icon-button" => vec![
+                states(name, 0, cx, |key, enabled| {
+                    icon_button(key, "settings", Label::new("Settings"), enabled, cx)
+                }),
+                states(name, 4, cx, |key, enabled| {
+                    tool_button(key, "settings", Label::new("Settings"), true, enabled, cx)
+                }),
+                states(name, 8, cx, |key, enabled| {
+                    tool_button(key, "settings", Label::new("Settings"), false, enabled, cx)
+                }),
+            ],
             "icon-label" => {
                 // Hover or Tab onto a control to see its label.
                 let cell = |n: u64, text: &str, control: View| shown(name, n, text, control, cx);

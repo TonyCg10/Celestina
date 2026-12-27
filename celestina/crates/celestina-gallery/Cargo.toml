@@ -13,6 +13,8 @@ workspace = true
 [dependencies]
 # The controls, the window host and the list the gallery shows.
 celestina-app = { path = "../celestina-app" }
+# The start screen the page-kinds board shows.
+celestina-app-pieces = { path = "../celestina-app/pieces" }
 # `GridLayout`, the media grid's cell arithmetic.
 celestina-app-kit = { path = "../celestina-app-kit" }
 # Icons, roles and text styles of the boards.

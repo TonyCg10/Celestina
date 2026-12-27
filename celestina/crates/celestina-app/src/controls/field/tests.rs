@@ -128,11 +128,8 @@ fn text_field_has_the_token_size() {
         Bench::new(field_stage(None)),
         Bench::larger(field_stage(None)),
     ] {
-        assert_eq!(bench.rect(field_key()).h, control::FIELD_HEIGHT);
-        assert_eq!(
-            bench.rect(part(field_key(), "plate")).h,
-            control::FIELD_HEIGHT
-        );
+        assert_eq!(bench.rect(field_key()).h, window_height());
+        assert_eq!(bench.rect(part(field_key(), "plate")).h, window_height());
     }
 }
 
@@ -239,7 +236,7 @@ fn text_field_shows_its_error_line_and_keeps_its_height_without_one() {
     assert!(calm.view_of(error_key(field_key())).is_none());
     assert_eq!(line_share(&calm, field_key()), 0.0);
     let calm_frame = calm.rect(part(field_key(), "frame"));
-    assert_eq!(calm_frame.h, control::FIELD_HEIGHT);
+    assert_eq!(calm_frame.h, window_height());
 
     let bad = Bench::new(field_stage(Some("Already taken")));
     let text = bad
@@ -250,7 +247,7 @@ fn text_field_shows_its_error_line_and_keeps_its_height_without_one() {
     assert_eq!(line_share(&bad, field_key()), 1.0);
     assert_eq!(line_role(&bad, field_key()), Some(Role::Danger));
     let plate = bad.rect(part(field_key(), "plate"));
-    assert_eq!(plate.h, control::FIELD_HEIGHT);
+    assert_eq!(plate.h, window_height());
     let below = bad.rect(error_key(field_key()));
     assert!(below.y >= plate.y + plate.h, "{below:?} {plate:?}");
     assert!(bad.rect(part(field_key(), "frame")).h > calm_frame.h);
@@ -259,11 +256,8 @@ fn text_field_shows_its_error_line_and_keeps_its_height_without_one() {
 #[test]
 fn a_secret_text_field_has_the_token_size() {
     for bench in [Bench::new(Lock::new()), Bench::larger(Lock::new())] {
-        assert_eq!(bench.rect(password()).h, control::FIELD_HEIGHT);
-        assert_eq!(
-            bench.rect(part(password(), "plate")).h,
-            control::FIELD_HEIGHT
-        );
+        assert_eq!(bench.rect(password()).h, window_height());
+        assert_eq!(bench.rect(part(password(), "plate")).h, window_height());
     }
 }
 
@@ -319,7 +313,7 @@ fn select_has_the_token_size() {
         Bench::new(select_stage(true, None)),
         Bench::larger(select_stage(true, None)),
     ] {
-        assert_eq!(bench.rect(select_key()).h, control::CAPSULE_BUTTON_HEIGHT);
+        assert_eq!(bench.rect(select_key()).h, window_height());
         // Its chevron is the label's neighbour, not a size of its own.
         assert_eq!(bench.rect(part(select_key(), "chevron")).w, icon::SM);
     }
@@ -415,7 +409,7 @@ fn the_secret_node_covers_its_box() {
     let bench = Bench::new(Lock::new());
     let plate = bench.rect(part(password(), "plate"));
     assert_eq!(bench.rect(password()), plate);
-    assert_eq!((plate.w, plate.h), (240.0, control::FIELD_HEIGHT));
+    assert_eq!((plate.w, plate.h), (240.0, window_height()));
 }
 
 #[test]
@@ -435,7 +429,7 @@ fn secret_text_field_of_shows_the_dots_of_a_state_and_the_placeholder_when_empty
         // The node is the one `secret_field` makes: focusable and keyed.
         let node = bench.view_of(password()).expect("the node is keyed");
         assert!(node.interactive && node.focusable);
-        assert_eq!(bench.rect(password()).h, control::FIELD_HEIGHT);
+        assert_eq!(bench.rect(password()).h, window_height());
         bench.tab();
         assert_eq!(bench.focused(), Some(password()));
         seen
@@ -513,18 +507,15 @@ fn has_field(view: &View) -> bool {
 }
 
 #[test]
-fn text_field_of_is_a_34_px_box_with_or_without_an_error() {
+fn text_field_of_is_a_window_button_tall_box_with_or_without_an_error() {
     for error in [None, Some("Already taken")] {
         for bench in [
             Bench::new(plain_stage("", error, true)),
             Bench::larger(plain_stage("Ada", error, true)),
             Bench::new(plain_stage("Ada", error, false)),
         ] {
-            assert_eq!(bench.rect(plain_key()).h, control::FIELD_HEIGHT);
-            assert_eq!(
-                bench.rect(part(plain_key(), "plate")).h,
-                control::FIELD_HEIGHT
-            );
+            assert_eq!(bench.rect(plain_key()).h, window_height());
+            assert_eq!(bench.rect(part(plain_key(), "plate")).h, window_height());
             assert_eq!(
                 bench.rect(plain_key()),
                 bench.rect(part(plain_key(), "plate"))
@@ -534,7 +525,7 @@ fn text_field_of_is_a_34_px_box_with_or_without_an_error() {
 }
 
 #[test]
-fn a_secret_field_of_enabled_is_a_34_px_box_with_or_without_an_error() {
+fn a_secret_field_of_enabled_is_a_window_button_tall_box_with_or_without_an_error() {
     for error in [None, Some("Wrong password")] {
         for bench in [
             Bench::new(secret_stage(SecretFieldState::Empty, error, true)),
@@ -545,11 +536,8 @@ fn a_secret_field_of_enabled_is_a_34_px_box_with_or_without_an_error() {
             )),
             Bench::new(secret_stage(SecretFieldState::Empty, error, false)),
         ] {
-            assert_eq!(bench.rect(password()).h, control::FIELD_HEIGHT);
-            assert_eq!(
-                bench.rect(part(password(), "plate")).h,
-                control::FIELD_HEIGHT
-            );
+            assert_eq!(bench.rect(password()).h, window_height());
+            assert_eq!(bench.rect(part(password(), "plate")).h, window_height());
         }
     }
 }
@@ -736,4 +724,11 @@ fn no_typed_secret_reaches_the_view_or_any_debug_output() {
             assert_eq!(inside, ["\u{2022}".repeat(CANARY.chars().count())]);
         }
     }
+}
+
+/// A window's field and select are as tall as its buttons.
+fn window_height() -> f32 {
+    celestina_paint::Theme::for_window(&Default::default())
+        .metrics
+        .button
 }

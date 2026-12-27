@@ -16,7 +16,7 @@ use crate::{
     copy,
     rows::{origin_label, origin_tone},
     source::OperateKind,
-    widgets::{blank, chips, column, column_width, id_of, label, note, plate, style, tile},
+    widgets::{blank, chips, column, id_of, label, labelled, note, plate, style, tile},
 };
 
 use super::{Action, Calisto, Card, CardPage, Load, OriginFacts};
@@ -121,7 +121,7 @@ impl CardPage {
                 let Some(origin) = self.selected_origin() else {
                     return missing();
                 };
-                let width = column_width(area.0);
+                let width = area.0;
                 let column = self.column(card, origin, width, cx);
                 self.scroller.view(scroll_key(), column, area.1)
             }
@@ -133,17 +133,23 @@ impl CardPage {
         let wide = width >= WIDE;
         let why_note =
             |key: &'static str, text: &str| note(Key::named(key), "info", text, width, cx);
-        blocks.push(head(card, origin, width, wide, cx));
+        let inner = width - 2.0 * cx.theme.metrics.plate_padding;
+        blocks.push(plate(
+            Key::named("malaquita-card-head-card"),
+            vec![head(card, origin, inner, wide, cx)],
+            width,
+            cx,
+        ));
         if !wide {
             blocks.push(actions(origin, cx));
         }
         if card.origins.len() > 1 {
-            blocks.push(label(
-                Key::named("malaquita-card-where-label"),
+            blocks.push(labelled(
+                Key::named("malaquita-card-where"),
                 copy::card::WHERE,
+                self.selector(card, width, cx),
                 cx,
             ));
-            blocks.push(self.selector(card, width, cx));
             let why = match origin.origin {
                 Origin::Repo { .. } => copy::card::WHY_REPO,
                 Origin::Flathub { .. } => copy::card::WHY_FLATPAK,
@@ -152,12 +158,12 @@ impl CardPage {
             blocks.push(why_note("malaquita-card-why", why));
         }
         if card.has_card {
-            blocks.push(label(
-                Key::named("malaquita-card-shots-label"),
+            blocks.push(labelled(
+                Key::named("malaquita-card-shots-block"),
                 copy::card::SCREENSHOTS,
+                screenshots(width, cx),
                 cx,
             ));
-            blocks.push(screenshots(width, cx));
         }
         blocks.push(facts(origin, width, cx));
         if !origin.new_deps.is_empty() && !origin.installed {
@@ -338,7 +344,7 @@ fn head(card: &Card, origin: &OriginFacts, width: f32, wide: bool, cx: &ViewCx<'
                 &card.summary,
                 summary,
             )
-            .elide(),
+            .wrap(),
         )
         .child(chips("malaquita-card-chips", seed, &items, cx));
     let mut head = view::row(Key::indexed("malaquita-card-head", seed))

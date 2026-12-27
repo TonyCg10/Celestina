@@ -242,18 +242,66 @@ pub fn icon_button(
     enabled: bool,
     cx: &ViewCx<'_>,
 ) -> View {
+    round_icon(
+        key,
+        icon,
+        label,
+        enabled,
+        control::ICON_BUTTON_SIZE,
+        false,
+        cx,
+    )
+}
+
+/// An icon button of a bar or a tool row: a circle as tall as the theme's
+/// `control.capsule_height`, with the control fill at rest when `filled`
+/// (its bar has a text button, field, segmented or select), else a plate
+/// only under the pointer.
+pub fn tool_button(
+    key: Key,
+    icon: &'static str,
+    label: Label,
+    filled: bool,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
+    let side = cx.theme.control.capsule_height;
+    round_icon(key, icon, label, enabled, side, filled, cx)
+}
+
+fn round_icon(
+    key: Key,
+    icon: &'static str,
+    label: Label,
+    enabled: bool,
+    size: f32,
+    filled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
-    let size = control::ICON_BUTTON_SIZE;
     let round = cx.theme.metrics.radius.button.unwrap_or(size / 2.0);
     let (hover, press) = state_amounts(cx, key, 0, lit);
     let roles = StateRoles {
-        rest: Role::SurfaceHover,
-        hover: Role::SurfaceHover,
+        rest: if filled {
+            Role::ControlFill
+        } else {
+            Role::SurfaceHover
+        },
+        hover: if filled {
+            Role::ControlHover
+        } else {
+            Role::SurfaceHover
+        },
         pressed: Role::ControlPressed,
     };
+    let ink = roles.ink((hover, press));
     let plate = DrawPart {
         shape: DrawShape::Plate { radius: round },
-        ink: roles.ink((hover, press)).alpha(hover.max(press)),
+        ink: if filled {
+            ink
+        } else {
+            ink.alpha(hover.max(press))
+        },
     };
     let node = centred(view::draw(key, vec![plate]))
         .radius(round)

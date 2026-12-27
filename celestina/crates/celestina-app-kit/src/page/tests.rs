@@ -1,9 +1,8 @@
-//! Tests of the page kinds: the column split, the welcome block, the graph clamp.
+//! Tests of the page kinds: the column split, the graph clamp.
 
 use std::time::Instant;
 
 use celestina_paint::Theme;
-use celestina_tokens::generated::spacing;
 use celestina_ui::{view, Key, Tree, View};
 use celestina_wayland::Rect;
 
@@ -38,9 +37,8 @@ fn placed(child: View) -> View {
     main
 }
 
-/// The cards in a window `width` wide, placed after the side list as an app does.
-fn page(width: f32, sections: Vec<(&str, usize)>) -> Tree {
-    let content = width - start(width);
+/// Cards alone in a `content`-wide area, at x 0.
+fn laid(content: f32, sections: Vec<(&str, usize)>) -> Tree {
     let cards = cards(
         "demo",
         content,
@@ -49,111 +47,86 @@ fn page(width: f32, sections: Vec<(&str, usize)>) -> Tree {
             .map(|(name, rows)| (section(name), rows))
             .collect(),
     );
-    let main = placed(cards);
-    let root = view::row(Key::named("root"))
-        .size(width, 600.0)
-        .child(view::col(Key::named("nav")).width(nav::width(nav::mode(width))))
-        .child(main);
-    laid_out(root, (width, 600.0))
-}
-
-#[test]
-fn one_column_below_1180() {
-    let width = 1179.0 + start(1179.0);
-    let tree = page(width, vec![("a", 3), ("b", 2)]);
-    let a = rect(&tree, "a");
-    assert!(a.w <= 760.0);
-    assert_eq!(a.x, start(width));
-    assert_eq!(rect(&tree, "b").x, a.x);
-}
-
-#[test]
-fn two_columns_from_1180() {
-    let width = 2320.0 + start(2320.0);
-    let tree = page(width, vec![("a", 3), ("b", 8)]);
-    let (a, b) = (rect(&tree, "a"), rect(&tree, "b"));
-    assert_eq!((a.w, b.w), (760.0, 760.0));
-    assert_eq!(b.x - (a.x + a.w), 24.0);
-    assert_eq!(b.x + b.w - a.x, 1544.0);
-}
-
-#[test]
-fn cards_keep_order_across_the_split() {
-    let width = 2320.0 + start(2320.0);
-    let tree = page(width, vec![("a", 3), ("b", 2), ("c", 8)]);
-    let (a, b, c) = (rect(&tree, "a"), rect(&tree, "b"), rect(&tree, "c"));
-    assert_eq!(a.x, b.x);
-    assert!(b.y > a.y);
-    assert!(c.x > a.x);
-    // Ties go left: 1 + 2 | 2 + 1 puts the middle section on the left.
-    assert_eq!(split_at(&[1, 2, 1]), 2);
-    assert_eq!(split_at(&[3, 2, 8]), 2);
-    assert_eq!(split_at(&[5]), 1);
-}
-
-#[test]
-fn welcome_is_560_at_22_percent() {
-    let theme = Theme::dark();
-    let page = welcome(
-        &theme,
-        "demo",
-        (1200.0, 900.0),
-        "Titulo",
-        "Texto",
-        vec![],
-        None,
-    );
     let root = view::col(Key::named("root"))
-        .size(1200.0, 900.0)
-        .child(view::col(Key::named("top")).height(spacing::TOP_BAR_HEIGHT));
-    let root = root.child(page);
-    let tree = laid_out(root, (1200.0, 900.0));
-    let block = rect(&tree, "demo-welcome");
-    assert_eq!(block.w, 560.0);
-    assert_eq!(block.x, (1200.0 - 560.0) / 2.0);
-    let top = 0.22 * (900.0 - spacing::TOP_BAR_HEIGHT);
-    assert!(
-        (block.y - (spacing::TOP_BAR_HEIGHT + top)).abs() <= 0.5,
-        "y {} top {top}",
-        block.y
-    );
+        .size(content, 600.0)
+        .child(cards);
+    laid_out(root, (content, 600.0))
+}
+
+fn names(n: usize) -> Vec<(&'static str, usize)> {
+    ["a", "b", "c", "d", "e", "f"][..n]
+        .iter()
+        .map(|s| (*s, 1))
+        .collect()
 }
 
 #[test]
-fn welcome_widens_from_1600() {
-    let theme = Theme::dark();
-    let page = welcome(
-        &theme,
-        "demo",
-        (1600.0, 900.0),
-        "Titulo",
-        "Texto",
-        vec![],
-        None,
-    );
+fn columns_follow_the_width() {
+    for (content, columns) in [(456.0, 1), (1016.0, 2), (1670.0, 3), (2300.0, 4)] {
+        let tree = laid(content, names(6));
+        let xs: std::collections::BTreeSet<i32> = ["a", "b", "c", "d", "e", "f"]
+            .iter()
+            .map(|k| rect(&tree, k).x as i32)
+            .collect();
+        assert_eq!(xs.len(), columns, "{content}");
+        assert!(rect(&tree, "a").w >= 456.0 - 0.5, "{content}");
+    }
+}
+
+#[test]
+fn fewer_cards_stretch() {
+    let tree = laid(2300.0, names(2));
+    let (a, b) = (rect(&tree, "a"), rect(&tree, "b"));
+    assert_eq!(a.w, (2300.0 - 24.0) / 2.0);
+    assert_eq!(b.x + b.w, 2300.0);
+}
+
+#[test]
+fn one_card_fills_the_page() {
+    let tree = laid(1700.0, names(1));
+    assert_eq!(rect(&tree, "a").w, 1700.0);
+    assert_eq!(column_width(1700.0, 1), 1700.0);
+}
+
+#[test]
+fn split_keeps_order_and_leaves_no_empty_column() {
+    // Ties go left: 1 + 2 | 2 + 1 puts the middle section on the left.
+    assert_eq!(split(&[1, 2, 1], 2), vec![2, 1]);
+    assert_eq!(split(&[3, 2, 8], 2), vec![2, 1]);
+    assert_eq!(split(&[5], 1), vec![1]);
+    assert_eq!(split(&[9, 1, 1], 3), vec![1, 1, 1]);
+    assert_eq!(split(&[1, 1, 1, 1, 1], 3), vec![2, 2, 1]);
+    let tree = laid(1670.0, vec![("a", 3), ("b", 2), ("c", 8)]);
+    let (a, b, c) = (rect(&tree, "a"), rect(&tree, "b"), rect(&tree, "c"));
+    assert!(a.x < b.x && b.x < c.x);
+}
+
+#[test]
+fn bare_cards_keep_the_section_gap() {
+    let tree = laid(456.0, names(3));
+    let (a, b, c) = (rect(&tree, "a"), rect(&tree, "b"), rect(&tree, "c"));
+    assert_eq!(a.y, 0.0);
+    assert_eq!(b.y - (a.y + a.h), 24.0);
+    assert_eq!(c.y - (b.y + b.h), 24.0);
+    let mut labelled = section("a");
+    labelled.style.margin.top = taffy::LengthPercentageAuto::length(24.0);
+    let stacked = stack("s", 456.0, vec![labelled, section("b")]);
     let tree = laid_out(
         view::col(Key::named("root"))
-            .size(1600.0, 900.0)
-            .child(page),
-        (1600.0, 900.0),
+            .size(456.0, 600.0)
+            .child(stacked),
+        (456.0, 600.0),
     );
-    assert_eq!(rect(&tree, "demo-welcome").w, 640.0);
+    assert_eq!(rect(&tree, "b").y - rect(&tree, "a").y, 74.0);
 }
 
 #[test]
-fn welcome_shrinks_to_a_narrow_area() {
+fn content_width_is_the_room_right_of_the_line() {
     let theme = Theme::dark();
-    let lead = "Un texto largo que no cabe en una sola linea del bloque estrecho";
-    let page = welcome(&theme, "demo", (480.0, 900.0), "Titulo", lead, vec![], None);
-    let tree = laid_out(
-        view::col(Key::named("root")).size(480.0, 900.0).child(page),
-        (480.0, 900.0),
+    assert_eq!(
+        content_width(&theme, 1280.0),
+        1280.0 - content_start(&theme, 1280.0) - theme.metrics.window_margin
     );
-    let block = rect(&tree, "demo-welcome");
-    assert!(block.w <= 480.0 - 2.0 * spacing::LG, "block {}", block.w);
-    assert!(block.x >= spacing::LG - 0.5);
-    let lead = rect(&tree, "demo-welcome-lead");
-    assert!(lead.x + lead.w <= block.x + block.w + 0.5);
 }
 
 #[test]
@@ -177,26 +150,4 @@ fn band_starts_at_the_content_line() {
     assert_eq!(band.x, start(width));
     assert_eq!(band.w, content);
     assert_eq!(rect(&tree, "wall").w, content);
-}
-
-#[test]
-fn welcome_lead_wraps() {
-    let theme = Theme::dark();
-    let page = welcome(
-        &theme,
-        "demo",
-        (900.0, 700.0),
-        "Titulo",
-        "Lead",
-        vec![],
-        None,
-    );
-    let lead = &page.children[0].children[1];
-    assert!(matches!(
-        lead.kind,
-        celestina_ui::ViewKind::Text {
-            fit: celestina_ui::TextFit::Wrap { max_lines: None },
-            ..
-        }
-    ));
 }

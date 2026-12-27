@@ -16,16 +16,15 @@ use crate::copy;
 pub const PATH_FIELD: FieldId = FieldId(0x5344_0001);
 pub const SEARCH_FIELD: FieldId = FieldId(0x5344_0002);
 
-/// Crumb hit box height (pill - 8) and its horizontal padding.
-const CRUMB_HEIGHT: f32 = 34.0;
+/// A crumb's hit box is the pill less this, and its horizontal padding.
+const CRUMB_INSET: f32 = 8.0;
 const CRUMB_PAD: f32 = 6.0;
 const CHEVRON_GAP: f32 = 3.0;
 const ICON: f32 = icon::SM;
 /// The pill's own inner padding.
 const PILL_PAD: f32 = 13.0;
-/// A ghost button inside a pill and its inset.
+/// A ghost button inside a pill; the pill's height sets its inset.
 const GHOST: f32 = 32.0;
-const GHOST_INSET: f32 = 5.0;
 /// The width a crumb's name keeps at the least.
 const CRUMB_LEAST: f32 = 40.0;
 
@@ -240,7 +239,7 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
             path_pill = path_pill.child(
                 frame
                     .middle(view::row(crumb_key(i)))
-                    .height(CRUMB_HEIGHT)
+                    .height(path.h - CRUMB_INSET)
                     .radius(frame.cx.theme.metrics.radius.sm)
                     .plate(Plate::Control)
                     .interactive()
@@ -265,14 +264,15 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
         path_pill = path_pill.child(view::col(Key::named("siderita-path-fill")).grow());
     }
 
-    // Clipped, its contents anchored at the lupa on the right: the pill
-    // grows leftwards over them and they never push it wider.
+    // Clipped, anchored at the lupa: the pill grows leftwards and is never pushed wider.
     let mut search_pill = pill(frame, search_pill_key(), search).clip();
     search_pill.style.justify_content = JustifyContent::FLEX_END;
     let has_text = !input.search.text.is_empty();
+    let ghost = GHOST.min(search.h);
+    let inset = (search.h - ghost) / 2.0;
     if input.search.expanded {
         search_pill = search_pill
-            .padding_xy(GHOST_INSET, 0.0)
+            .padding_xy(inset, 0.0)
             .child(no_shrink(
                 frame
                     .ghost_button(
@@ -284,7 +284,7 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                             copy::SEARCH_CLOSE
                         })
                         .to_owned(),
-                        GHOST,
+                        ghost,
                         false,
                     )
                     .fades_in(),
@@ -318,20 +318,18 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                         copy::SEARCH_CLOSE
                     })
                     .to_owned(),
-                    GHOST,
+                    ghost,
                     false,
                 ),
             ));
     } else {
-        search_pill = search_pill
-            .padding_xy(GHOST_INSET, 0.0)
-            .child(frame.ghost_button(
-                search_button_key(),
-                "search",
-                copy::SEARCH_OPEN.to_owned(),
-                GHOST,
-                false,
-            ));
+        search_pill = search_pill.padding_xy(inset, 0.0).child(frame.ghost_button(
+            search_button_key(),
+            "search",
+            copy::SEARCH_OPEN.to_owned(),
+            ghost,
+            false,
+        ));
     }
     [path_pill, search_pill]
 }

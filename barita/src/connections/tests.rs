@@ -341,6 +341,32 @@ fn floorp_shows_53_destinations_with_3_new_ones_and_how_it_is_recognised() {
 }
 
 #[test]
+fn floorp_keeps_a_gap_under_the_mark_all_button_and_the_search() {
+    use celestina_app::controls::testing::rect_of;
+    let env = preview();
+    let mut c = Connections::new();
+    let size = (1280.0, 800.0);
+    let view = open(&mut c, &env, FLOORP, size);
+    let tree = laid_out(view, size);
+    let button = rect_of(&tree, detail::know_all_key());
+    let new_card = rect_of(&tree, Key::named("barita-conn-new-card"));
+    let label_gap = celestina_tokens::generated::control::SECTION_LABEL_GAP_BELOW;
+    let under_button = new_card.y - (button.y + button.h);
+    assert!(
+        under_button >= label_gap - 0.5,
+        "{under_button} px under the button"
+    );
+    let search = rect_of(&tree, detail::search_key());
+    let today_card = rect_of(&tree, Key::named("barita-conn-today-card"));
+    let under_search = today_card.y - (search.y + search.h);
+    let sm = Theme::dark().spacing.sm;
+    assert!(
+        (under_search - sm).abs() < 0.5,
+        "{under_search} px under the search"
+    );
+}
+
+#[test]
 fn lo_conozco_sends_one_key_and_the_row_moves_to_the_rest() {
     let (env, spy) = spied();
     let mut c = Connections::new();

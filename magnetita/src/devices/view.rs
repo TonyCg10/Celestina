@@ -5,7 +5,7 @@ use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
         button, check_capsule_mark, equalizer, icon_button, ringing_bell, row, segmented,
-        ButtonKind, Label,
+        tool_button, ButtonKind, Label,
     },
     qr::qr as qr_modules,
     Glide, View, ViewCx,
@@ -104,11 +104,24 @@ pub(super) fn page(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     if matches!(page.link, Link::Down(_)) {
         return service_down(cx);
     }
-    // Each card with a weight in rows, so the two columns come out level.
-    let mut cards: Vec<(View, usize)> = Vec::new();
-    if let Some(banner) = banner(page, cx) {
-        cards.push((banner, 1));
+    let width = crate::app::content_width(cx.theme, cx.size.0);
+    // The banner and the notice are not cards: they go above them, full width.
+    let mut above: Vec<View> = Vec::new();
+    above.extend(banner(page, cx));
+    if let Some(notice) = page.notice() {
+        above.push(view::text(
+            keys::notice(),
+            notice,
+            style(
+                cx.theme.type_scale.row_secondary,
+                Weight::Regular,
+                Role::TextLo,
+            ),
+        ));
     }
+    let count = card_count(page);
+    // Each card with a weight in rows, so the columns come out level.
+    let mut cards: Vec<(View, usize)> = Vec::new();
     match &page.link {
         Link::Waiting | Link::Down(_) => {}
         Link::Up(devices) if devices.is_empty() => cards.push((no_phone(cx), 1)),
@@ -118,38 +131,32 @@ pub(super) fn page(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
             }
         }
     }
-    if let Some(notice) = page.notice() {
-        cards.push((
-            view::text(
-                keys::notice(),
-                notice,
-                style(
-                    cx.theme.type_scale.row_secondary,
-                    Weight::Regular,
-                    Role::TextLo,
-                ),
-            ),
-            1,
-        ));
-    }
     if matches!(page.link, Link::Up(_)) {
-        cards.push((media_card(page, cx), 2));
+        cards.push((media_card(page, count, cx), 2));
     }
     cards.push((activity_card(page, cx), 3));
-    celestina_app::page::cards(
-        "magnetita",
-        crate::app::content_width(cx.theme, cx.size.0),
-        cards,
-    )
+    above.push(celestina_app::page::cards("magnetita", width, cards));
+    celestina_app::page::stack("magnetita-devices", width, above)
+}
+
+/// How many cards the page puts in its columns: one per phone (or the empty
+/// card), the media card with a link, the activity card.
+fn card_count(page: &DevicesPage) -> usize {
+    let phones = match &page.link {
+        Link::Waiting | Link::Down(_) => 0,
+        Link::Up(devices) => devices.len().max(1) + 1,
+    };
+    phones + 1
 }
 
 /// The trailing button of the top bar.
 pub(super) fn pair_button(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
     matches!(page.link, Link::Up(_)).then(|| {
-        icon_button(
+        tool_button(
             keys::pair_phone(),
             "link",
             Label::new(copy::devices::PAIR_PHONE),
+            false,
             true,
             cx,
         )
@@ -691,11 +698,11 @@ fn chip(
     chip
 }
 
-fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
+fn media_card(page: &DevicesPage, cards: usize, cx: &ViewCx<'_>) -> View {
     let device = page.media_device();
     let scale = &cx.theme.type_scale;
     let has_media = device.is_some_and(|d| !d.media_player.is_empty());
-    let width = crate::app::card_width(cx.theme, cx.size.0);
+    let width = crate::app::card_width(cx.theme, cx.size.0, cards);
     let inner = (width - 2.0 * MEDIA_SIDE).max(0.0);
     let mut card = full(view::col(Key::named("magnetita-media")))
         .height(MEDIA_HEIGHT)

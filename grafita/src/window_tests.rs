@@ -96,7 +96,10 @@ fn the_top_bar_holds_tabs_then_actions() -> Check {
     );
     let tree = laid_out(view.clone(), WIDE);
     let strip = rect_of(&tree, named("grafita-tabs"));
-    assert_eq!((strip.x, strip.h), (bar_inset(), 32.0));
+    assert_eq!(
+        (strip.x, strip.h),
+        (bar_inset(), Theme::dark().control.capsule_height)
+    );
     assert_eq!(rect_of(&tree, named("grafita-topbar")).h, 48.0);
     assert_eq!(rect_of(&tree, named("grafita-divider")).h, 18.0);
     assert_eq!(rect_of(&tree, named("grafita-divider")).w, 1.0);
@@ -175,7 +178,15 @@ fn tabs_shrink_to_72_and_scroll() -> Check {
     let size = (700.0, 640.0);
     let tree = laid_out(window(&app, size), size);
     let strip = rect_of(&tree, named("grafita-tabs"));
-    assert_eq!(strip.w, strip_room(700.0, bar_inset(), 4.0));
+    assert_eq!(
+        strip.w,
+        strip_room(
+            700.0,
+            bar_inset(),
+            8.0,
+            Theme::dark().control.capsule_height
+        )
+    );
     assert_eq!(rect_of(&tree, tab_key(1)).w, 72.0);
     // The last tab is active and was brought into view.
     let last = rect_of(&tree, tab_key(12));
@@ -606,4 +617,55 @@ fn unsaved_answers_keep_their_meaning() {
     let next = app.react_event(&UiEvent::Click(close::discard_key()));
     assert_eq!(app.asking(), Some(2));
     assert!(next.contains(&Effect::Focus(close::save_key())));
+}
+
+#[test]
+fn the_editor_sits_on_a_plate() {
+    let app = Grafita::new(files(&["/tmp/a.txt"]));
+    let tree = laid_out(window(&app, WIDE), WIDE);
+    let theme = Theme::dark();
+    let plate = rect_of(&tree, crate::app::plate_key());
+    let editor = rect_of(&tree, crate::tabs::editor_key(1));
+    let margin = theme.metrics.window_margin;
+    let pad = theme.metrics.plate_padding;
+    assert_eq!((plate.x, plate.x + plate.w), (margin, WIDE.0 - margin));
+    assert!(
+        (editor.x - (plate.x + pad)).abs() < 0.5 && editor.y >= plate.y + pad - 0.5,
+        "{editor:?} {plate:?}"
+    );
+    assert!(editor.x + editor.w <= plate.x + plate.w - pad + 0.5);
+    // The plate ends above the status line, a margin from the bottom of the page.
+    let status = rect_of(&tree, Key::named("grafita-status"));
+    assert!(
+        plate.y + plate.h + margin <= status.y + 0.5,
+        "{plate:?} {status:?}"
+    );
+}
+
+#[test]
+fn a_tab_switch_keeps_the_editor_node() {
+    let mut app = Grafita::new(files(&["/tmp/a.txt", "/tmp/b.txt"]));
+    let editors = [crate::tabs::editor_key(1), crate::tabs::editor_key(2)];
+    let holds = |app: &Grafita| {
+        let view = window(app, WIDE);
+        let plate = find(&view, crate::app::plate_key()).cloned();
+        editors.map(|key| plate.as_ref().is_some_and(|p| find(p, key).is_some()))
+    };
+    assert_eq!(holds(&app), [true, true]);
+    app.react_event(&UiEvent::Click(tab_key(1)));
+    assert_eq!(holds(&app), [true, true]);
+    app.react_event(&UiEvent::Click(tab_key(2)));
+    assert_eq!(holds(&app), [true, true]);
+    // The new-tab page hides the plate, with its editors still inside.
+    app.react_event(&UiEvent::Click(Key::named("grafita-new-tab")));
+    assert_eq!(holds(&app), [true, true]);
+}
+
+#[test]
+fn strip_room_counts_the_new_buttons() {
+    let (inset, gap) = (17.0, 8.0);
+    let narrow = strip_room(700.0, inset, gap, 36.0);
+    assert_eq!(narrow, 700.0 - 2.0 * inset - 5.0 * 36.0 - 1.0 - 6.0 * gap);
+    assert_eq!(strip_room(700.0, inset, gap, 32.0) - narrow, 5.0 * 4.0);
+    assert_eq!(strip_room(100.0, inset, gap, 36.0), 0.0);
 }

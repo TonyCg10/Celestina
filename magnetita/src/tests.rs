@@ -1741,6 +1741,34 @@ fn a_plugin_row_toggles_on_click() {
     assert!(has_key(&rig.view(), keys::plugin(11)));
 }
 
+#[test]
+fn no_plugin_row_cuts_its_switch_at_any_width() {
+    let rig = opened(Section::Settings);
+    let mut two = false;
+    for width in [720.0_f32, 1000.0, 1280.0, 1600.0, 2560.0] {
+        let view = surface_view((width, 1600.0), |cx| rig.app.view(cx));
+        let tree = laid_out(view, (width, 1600.0));
+        let card = rect_of(&tree, Key::named("magnetita-card-plugins"));
+        for index in 0..12_u64 {
+            let mark = rect_of(&tree, Key::indexed("magnetita-plugin-mark", index));
+            let row = rect_of(&tree, crate::settings::keys::plugin(index as usize));
+            assert!(
+                mark.x + mark.w <= row.x + row.w + 0.5,
+                "{width}: {index} {mark:?} {row:?}"
+            );
+            assert!(
+                row.x + row.w <= card.x + card.w + 0.5,
+                "{width}: {index} {row:?} {card:?}"
+            );
+            assert!(mark.w >= 44.0 - 0.5, "{width}: {index} {mark:?}");
+        }
+        let first = rect_of(&tree, crate::settings::keys::plugin(0));
+        let next = rect_of(&tree, crate::settings::keys::plugin(1));
+        two |= (first.y - next.y).abs() < 1.0;
+    }
+    assert!(two, "no width put two plugins on a line");
+}
+
 /// What the chooser asked of its window.
 #[derive(Default)]
 struct Quit(u32);
@@ -3104,5 +3132,25 @@ fn a_settings_menu_asks_about_the_row_it_was_opened_on() {
     assert!(
         words.contains(&copy::ask::forget_title("Old phone")),
         "{words:?}"
+    );
+}
+
+#[test]
+fn header_height_matches_its_controls() {
+    use crate::messages::{header_height, keys};
+    let theme = Theme::for_window(&celestina_paint::MaterialStyle::default());
+    let size = (1000.0, 800.0);
+    let mut rig = opened(Section::Messages);
+    let tree = laid_out(fit_view(&rig, &theme, size, false), size);
+    let head = rect_of(&tree, Key::named("magnetita-head")).h;
+    assert_eq!(rect_of(&tree, keys::tabs()).h, header_height(&theme));
+    assert_eq!(head, header_height(&theme) + theme.spacing.md);
+    rig.event(UiEvent::Click(keys::row(0)));
+    rig.pump();
+    let tree = laid_out(fit_view(&rig, &theme, size, false), size);
+    assert_eq!(rect_of(&tree, keys::back()).h, header_height(&theme));
+    assert_eq!(
+        rect_of(&tree, Key::named("magnetita-head")).h,
+        header_height(&theme) + theme.spacing.md
     );
 }

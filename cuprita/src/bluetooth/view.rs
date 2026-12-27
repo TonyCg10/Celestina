@@ -6,7 +6,7 @@
 use celestina_app::controls::RowState;
 use celestina_app::{
     controls::{
-        button, card, icon_button, icon_toggle, row, section as controls_section, spinner,
+        button, card, icon_button, icon_toggle, section as controls_section, spinner, tall_row,
         ButtonKind, Label, ToggleGlyph,
     },
     Key, View, ViewCx,
@@ -124,7 +124,7 @@ fn device_row(state: &State, device: &BluetoothDevice, cx: &ViewCx<'_>) -> View 
             cx,
         ));
     }
-    row(row_key(address), children, RowState::Control, cx)
+    tall_row(row_key(address), children, RowState::Control, cx)
 }
 
 /// The card with the adapter's switch and the search.

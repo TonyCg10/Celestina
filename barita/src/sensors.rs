@@ -1,17 +1,19 @@
 //! The sensors page: what uses the microphone, the camera or the screen now.
 
 use calisto_client::{Area, SensorItem, SensorKind};
-use celestina_app::{TickCx, UiEvent, View, ViewCx};
+use celestina_app::{
+    controls::{card, section},
+    TickCx, UiEvent, View, ViewCx,
+};
+use celestina_app_kit::page;
 use celestina_paint::Role;
-use celestina_ui::{view, Key};
+use celestina_ui::Key;
 
 use crate::{
     clock::{self, parse_iso},
     copy,
     source::{self, Env},
-    widgets::{
-        column_width, id_of, label, line, note, page_area, plate, tag, Line, Scroller, Tone,
-    },
+    widgets::{id_of, line, note, page_area, tag, Line, Scroller, Tone},
 };
 
 const PREFIX: &str = "barita-sensors";
@@ -62,16 +64,13 @@ impl Sensors {
     }
 
     pub fn view(&self, env: &Env, cx: &ViewCx<'_>) -> View {
-        let theme = cx.theme;
         let (width, height) = page_area(cx);
-        let column = column_width(width);
+        let column = page::column_width(width, KINDS.len());
         let inner = column - 2.0 * cx.theme.metrics.plate_padding;
         let area = env.source.area(Area::Sensors);
         let items = source::sensors(&area);
         let now = env.now();
-        let mut content = view::col(Key::named("barita-sensors-content"))
-            .width(column)
-            .gap(theme.spacing.sm);
+        let mut sections = Vec::new();
         for (index, kind) in KINDS.iter().enumerate() {
             let used: Vec<&&SensorItem> = items.iter().filter(|item| &item.kind == kind).collect();
             let rows: Vec<View> = if used.is_empty() {
@@ -125,27 +124,27 @@ impl Sensors {
                     })
                     .collect()
             };
-            content = content
-                .child(label(
-                    Key::indexed("barita-sensors-label", index as u64),
+            let weight = rows.len() + 1;
+            sections.push((
+                section(
+                    Key::indexed("barita-sensors-section", index as u64),
                     copy::sensors::heading(kind),
+                    card(Key::indexed("barita-sensors-card", index as u64), rows, cx),
                     cx,
-                ))
-                .child(plate(
-                    Key::indexed("barita-sensors-card", index as u64),
-                    rows,
-                    column,
-                    cx,
-                ));
+                ),
+                weight,
+            ));
         }
-        content = content.child(
-            note(
-                Key::named("barita-sensors-hint"),
-                "info",
-                copy::sensors::HINT,
-                cx,
-            )
-            .width(column),
+        let hint = note(
+            Key::named("barita-sensors-hint"),
+            "info",
+            copy::sensors::HINT,
+            cx,
+        );
+        let content = page::stack(
+            "barita-sensors",
+            width,
+            vec![page::cards("barita-sensors", width, sections), hint],
         );
         self.scroll.view(Self::page_key(), content, height)
     }

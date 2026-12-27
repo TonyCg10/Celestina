@@ -11,8 +11,6 @@ use taffy::{AlignItems, LengthPercentageAuto, Position};
 
 use crate::copy;
 
-/// The height of a tab. Token candidate: none names it.
-pub const TAB_HEIGHT: f32 = 32.0;
 /// The narrowest and the widest a tab gets. Token candidates.
 pub const TAB_MIN_WIDTH: f32 = 72.0;
 pub const TAB_MAX_WIDTH: f32 = 220.0;
@@ -341,7 +339,7 @@ pub fn strip_view(cx: &ViewCx<'_>, tabs: &Tabs, strip: &Strip) -> View {
         inner = inner.child(tab_view(cx, tab, at == tabs.active(), strip.tab_width));
     }
     let mut node = view::row(Key::named("grafita-tabs"))
-        .size(strip.viewport, TAB_HEIGHT)
+        .size(strip.viewport, cx.theme.control.capsule_height)
         .clip()
         .child(inner);
     node.style.position = Position::Relative;
@@ -374,7 +372,7 @@ pub fn tab_node(theme: &Theme, tab: &Tab, current: bool, hovered: bool, width: f
     );
     let icon = if tab.code { "file-code" } else { "file-text" };
     let mut node = centred(view::row(key))
-        .size(width, TAB_HEIGHT)
+        .size(width, theme.control.capsule_height)
         .padding_xy(theme.spacing.sm, 0.0)
         .gap(INNER_GAP)
         .radius(theme.radius_md)
@@ -391,7 +389,7 @@ pub fn tab_node(theme: &Theme, tab: &Tab, current: bool, hovered: bool, width: f
         // Else the bar spans the window, not the tab.
         node.style.position = Position::Relative;
         let mut bar = selection::mark(Key::named("chosen"), theme.radius_md)
-            .size(width, TAB_HEIGHT)
+            .size(width, theme.control.capsule_height)
             .absolute(0.0, 0.0)
             .at_once();
         // It moves with the current tab: a fade would hide a new one.

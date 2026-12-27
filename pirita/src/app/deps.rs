@@ -6,7 +6,7 @@ use celestina_app::controls::RowState;
 use std::{collections::BTreeSet, path::PathBuf};
 
 use celestina_app::{
-    controls::{button, check_capsule_mark, row, text_field, ButtonKind},
+    controls::{button, check_capsule_mark, tall_row, text_field, ButtonKind},
     modal::{sized, DialogSize},
     scroll_area, ScrollState, ViewCx,
 };
@@ -197,7 +197,7 @@ const VISIBLE_ROWS: f32 = 7.0;
 /// and the rest of the card.
 fn list_height(cx: &ViewCx<'_>) -> f32 {
     let metrics = &cx.theme.metrics;
-    let row = metrics.window_row;
+    let row = ui::tall_row_height(cx);
     let around = metrics.field
         + metrics.button
         + 2.0 * cx.theme.type_scale.title * 1.4
@@ -240,7 +240,7 @@ pub fn modal(
                     cx,
                 )
             };
-            row(
+            tall_row(
                 verb_key(index),
                 vec![
                     ui::title_over_detail(

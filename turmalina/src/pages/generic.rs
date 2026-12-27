@@ -14,7 +14,7 @@ pub fn plate_key() -> Key {
 }
 
 /// The one plate: the notice, then maker, connection and identifier.
-pub fn body(device: &Device, cx: &ViewCx<'_>) -> Vec<View> {
+pub fn body(device: &Device, cx: &ViewCx<'_>) -> Vec<(View, usize)> {
     let (maker, detail) = device
         .capabilities
         .iter()
@@ -74,7 +74,7 @@ pub fn body(device: &Device, cx: &ViewCx<'_>) -> Vec<View> {
             cx,
         ));
     }
-    vec![card(plate_key(), children, cx)]
+    vec![(card(plate_key(), children, cx), 3)]
 }
 
 /// A hairline between a plate's rows.

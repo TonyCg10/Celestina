@@ -6,14 +6,16 @@ use celestina_app::{
     nav::{self, NavEntry},
     page, ViewCx,
 };
+use celestina_app_pieces::{start, Start};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::{view, View};
 use taffy::AlignItems;
 
 use super::{board_key, caption, control_key, shown, states};
 
-/// The window widths the card boards lay out for: one column, then two.
-const CARD_WIDTHS: [f32; 2] = [800.0, 1200.0];
+/// The content widths the card boards lay out for: one column to four at
+/// `contentColumnMin` (480) and the 24 gap.
+const CARD_WIDTHS: [f32; 4] = [480.0, 984.0, 1488.0, 1992.0];
 
 /// The widths the graph height is sampled at: under, inside and over its clamp.
 const GRAPH_WIDTHS: [f32; 3] = [400.0, 900.0, 1600.0];
@@ -21,9 +23,9 @@ const GRAPH_WIDTHS: [f32; 3] = [400.0, 900.0, 1600.0];
 /// The window widths of the side-list boards: a list and a rail.
 const NAV_WIDTHS: [f32; 2] = [900.0, 640.0];
 
-/// The heights of a side-list board and the welcome board. No token names them.
+/// The heights of a side-list board and the start board. No token names them.
 const NAV_BOARD_HEIGHT: f32 = 420.0;
-const WELCOME_BOARD: (f32, f32) = (900.0, 360.0);
+const START_BOARD: (f32, f32) = (900.0, 420.0);
 
 /// The views of the section `name`, or `None` when it is not drawn here.
 pub(crate) fn section_views(name: &str, cx: &ViewCx<'_>) -> Option<Vec<View>> {
@@ -175,11 +177,11 @@ fn nav_boards(name: &str, cx: &ViewCx<'_>) -> View {
     line.children(boards)
 }
 
-/// Cards in one and two columns, the welcome block and the graph heights.
+/// Cards in one to four columns, the start screen and the graph heights.
 fn page_kinds(name: &str, cx: &ViewCx<'_>) -> View {
     let mut kinds = Vec::new();
     for (n, width) in CARD_WIDTHS.iter().enumerate() {
-        let sections: Vec<(View, usize)> = (0u64..3)
+        let sections: Vec<(View, usize)> = (0u64..4)
             .map(|i| {
                 let key = 100 * (n as u64 + 1) + i;
                 let count = (i % 2) + 1;
@@ -225,22 +227,38 @@ fn page_kinds(name: &str, cx: &ViewCx<'_>) -> View {
             cx,
         ),
     ];
-    let welcome = page::welcome(
-        cx.theme,
-        "gallery",
-        WELCOME_BOARD,
-        "No document",
-        "Open a file or start a new one.",
-        actions,
-        None,
+    // `start` sizes itself by the window: build it against the board's size.
+    let board = ViewCx {
+        theme: cx.theme,
+        size: START_BOARD,
+        text_scale: cx.text_scale,
+        reduced_motion: cx.reduced_motion,
+        activated: cx.activated,
+        scale: cx.scale,
+        now: cx.now,
+        window: cx.window,
+        lit: cx.lit,
+        motions: cx.motions,
+    };
+    let screen = start(
+        "gallery-start",
+        Start {
+            icon: "file-text",
+            title: "No document",
+            lead: Some("Open a file or start a new one."),
+            actions,
+            refusal: None,
+            recents: None,
+        },
+        &board,
     );
     kinds.push(shown(
         name,
         10,
-        "welcome",
+        "start",
         view::col(board_key(name, 600))
-            .size(WELCOME_BOARD.0, WELCOME_BOARD.1)
-            .child(welcome),
+            .size(START_BOARD.0, START_BOARD.1)
+            .child(screen),
         cx,
     ));
     let heights = GRAPH_WIDTHS

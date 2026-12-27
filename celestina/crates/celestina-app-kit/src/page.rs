@@ -1,7 +1,7 @@
-//! Page kinds of an app window: cards in one or two columns, the welcome
-//! block of an empty window, and the height of a graph.
+//! Page kinds of an app window: cards in as many columns as fit, bands, and
+//! the height of a graph.
 
-use celestina_paint::{Role, TextStyle, Theme, Weight};
+use celestina_paint::Theme;
 use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, View};
 use taffy::AlignItems;
@@ -20,79 +20,83 @@ pub fn content_start(theme: &Theme, window_width: f32) -> f32 {
     nav::width(nav::mode(window_width)) + inset(theme)
 }
 
-/// The index at which `rows` (a row count per section) splits into a left
-/// and a right column with the summed counts closest to equal; of two equally
-/// good splits, the one that keeps more sections on the left.
-fn split_at(rows: &[usize]) -> usize {
-    let total: usize = rows.iter().sum();
-    let mut left = 0;
-    let mut best = (usize::MAX, rows.len());
-    for (index, count) in rows.iter().enumerate().take(rows.len().saturating_sub(1)) {
-        left += count;
-        let apart = left.abs_diff(total - left);
-        if apart <= best.0 {
-            best = (apart, index + 1);
-        }
-    }
-    best.1
+/// The room a page has: from [`content_start`] to the window margin on the
+/// right, in a window `window_width` wide.
+pub fn content_width(theme: &Theme, window_width: f32) -> f32 {
+    (window_width - content_start(theme, window_width) - theme.metrics.window_margin).max(0.0)
 }
 
-/// The width of the first column of [`cards`] for `content_width` and
-/// `sections` sections: two columns from `CONTENT_COLUMNS_FROM` when there are
-/// at least two sections, else one, each at most `CONTENT_COLUMN_MAX`.
+/// How many columns `cards` cards get in `content_width`: as many as keep each
+/// at `CONTENT_COLUMN_MIN` or more, never more than cards, at least one.
+fn columns(content_width: f32, cards: usize) -> usize {
+    let gap = control::CONTENT_COLUMN_GAP;
+    let fit = ((content_width + gap) / (control::CONTENT_COLUMN_MIN + gap)).floor();
+    (fit.max(1.0) as usize).min(cards.max(1))
+}
+
+/// The sizes of `n` contiguous groups of `weights`, in order, whose tallest
+/// group is the smallest; of equal splits, the one with more on the left.
+/// Needs `n <= weights.len()`; no group is empty.
+fn split(weights: &[usize], n: usize) -> Vec<usize> {
+    fn best(weights: &[usize], n: usize) -> (usize, Vec<usize>) {
+        if n == 1 {
+            return (weights.iter().sum(), vec![weights.len()]);
+        }
+        let mut found: Option<(usize, Vec<usize>)> = None;
+        for first in (1..=weights.len() - (n - 1)).rev() {
+            let (rest, mut sizes) = best(&weights[first..], n - 1);
+            let tallest = rest.max(weights[..first].iter().sum());
+            if found.as_ref().is_none_or(|(t, _)| tallest < *t) {
+                sizes.insert(0, first);
+                found = Some((tallest, sizes));
+            }
+        }
+        found.expect("n <= weights.len()")
+    }
+    best(weights, n).1
+}
+
+/// The width of a column of [`cards`] for `content_width` and `sections`
+/// cards: the room less the gaps, shared by as many columns as
+/// `CONTENT_COLUMN_MIN` allows. No maximum: one card fills the page.
 pub fn column_width(content_width: f32, sections: usize) -> f32 {
-    if content_width >= control::CONTENT_COLUMNS_FROM && sections >= 2 {
-        ((content_width - control::CONTENT_COLUMN_GAP) / 2.0).min(control::CONTENT_COLUMN_MAX)
-    } else {
-        content_width.min(control::CONTENT_COLUMN_MAX)
-    }
+    let n = columns(content_width, sections);
+    (content_width - control::CONTENT_COLUMN_GAP * (n - 1) as f32) / n as f32
 }
 
-/// `sections` (each the view of `controls::section` and its row count) as
-/// cards, keeping their order. Under `CONTENT_COLUMNS_FROM` of `content_width`
-/// (the room right of [`content_start`]) they are one column of at most
-/// `CONTENT_COLUMN_MAX`; from it, two columns of at most that, `CONTENT_COLUMN_GAP`
-/// apart, split where the row counts balance. It has no inset of its own:
-/// place it on the content line ([`content_start`]), as a page frame does.
-pub fn cards(prefix: &str, content_width: f32, sections: Vec<(View, usize)>) -> View {
-    let mut root =
-        view::row(Key::named(&format!("{prefix}-cards"))).gap(control::CONTENT_COLUMN_GAP);
-    root.style.align_items = AlignItems::START;
-    // A column starts at its top: the gap `controls::section` puts above a
-    // section is for the one that follows another.
-    let column = |index: usize, width: f32, mut views: Vec<View>| {
-        if let Some(first) = views.first_mut() {
-            first.style.margin.top = taffy::LengthPercentageAuto::length(0.0);
-        }
-        view::col(Key::indexed(
-            &format!("{prefix}-cards-column"),
-            index as u64,
-        ))
+/// `views` as one column `width` wide, `SECTION_GAP` apart. A view's own
+/// top margin (a `controls::section` has one) is zeroed: the gap does it.
+pub fn stack(prefix: &str, width: f32, views: Vec<View>) -> View {
+    let views = views.into_iter().map(|mut v| {
+        v.style.margin.top = taffy::LengthPercentageAuto::length(0.0);
+        v
+    });
+    view::col(Key::named(&format!("{prefix}-stack")))
         .width(width)
+        .gap(control::SECTION_GAP)
         .children(views)
-    };
-    let two = content_width >= control::CONTENT_COLUMNS_FROM && sections.len() >= 2;
+}
+
+/// `sections` (each the view of `controls::section` and its row count, the
+/// weight of the split) as cards, keeping their order, in the columns of
+/// [`column_width`]: the groups balance by weight, contiguous. `SECTION_GAP`
+/// separates stacked cards and columns. It has no inset of its own: place it
+/// on the content line ([`content_start`]), as a page frame does. Only cards
+/// go in: a bare button or note belongs above or below, full width.
+pub fn cards(prefix: &str, content_width: f32, sections: Vec<(View, usize)>) -> View {
+    let mut root = view::row(Key::named(&format!("{prefix}-cards"))).gap(control::SECTION_GAP);
+    root.style.align_items = AlignItems::START;
+    let n = columns(content_width, sections.len());
     let width = column_width(content_width, sections.len());
-    if !two {
-        return root.child(column(
-            0,
-            width,
-            sections.into_iter().map(|(v, _)| v).collect(),
-        ));
+    let weights: Vec<usize> = sections.iter().map(|(_, w)| *w).collect();
+    let mut views = sections.into_iter().map(|(v, _)| v);
+    for (index, size) in split(&weights, n).into_iter().enumerate() {
+        let column: Vec<View> = views.by_ref().take(size).collect();
+        let mut column = stack(&format!("{prefix}-cards-column-{index}"), width, column);
+        column.key = Key::indexed(&format!("{prefix}-cards-column"), index as u64);
+        root = root.child(column);
     }
-    let rows: Vec<usize> = sections.iter().map(|(_, count)| *count).collect();
-    let at = split_at(&rows);
-    let mut left = Vec::new();
-    let mut right = Vec::new();
-    for (index, (section, _)) in sections.into_iter().enumerate() {
-        if index < at {
-            left.push(section);
-        } else {
-            right.push(section);
-        }
-    }
-    root.child(column(0, width, left))
-        .child(column(1, width, right))
+    root
 }
 
 /// `view` as a full-width section of a page, `content_width` wide with no cap
@@ -106,77 +110,6 @@ pub fn band(prefix: &str, content_width: f32, view: View) -> View {
             .width(content_width)
             .child(view),
     )
-}
-
-/// The welcome page of a window with nothing open: `title`, `lead`, the
-/// `actions` in one row at their own width (the main one first) and `below`
-/// under them. A block of `WELCOME_WIDTH` (`WELCOME_WIDTH_WIDE` from
-/// `WELCOME_WIDE_FROM` of window width) at most, centred in the area it is
-/// placed in and shrinking with it (`spacing.lg` stays free at each side), its top at `WELCOME_TOP_RATIO` of the body's height.
-pub fn welcome(
-    theme: &Theme,
-    prefix: &str,
-    window: (f32, f32),
-    title: &str,
-    lead: &str,
-    actions: Vec<View>,
-    below: Option<View>,
-) -> View {
-    let width = if window.0 >= control::WELCOME_WIDE_FROM {
-        control::WELCOME_WIDTH_WIDE
-    } else {
-        control::WELCOME_WIDTH
-    };
-    let body_height = (window.1 - theme.metrics.title_band).max(0.0);
-    let title_style = TextStyle {
-        size: theme.type_scale.title,
-        weight: Weight::Semibold,
-        tabular: false,
-        role: Role::TextHi,
-    };
-    let lead_style = TextStyle {
-        size: theme.type_scale.body,
-        weight: Weight::Regular,
-        tabular: false,
-        role: Role::TextLo,
-    };
-    // The lead takes the block's width and wraps there.
-    let mut lead = view::text(
-        Key::named(&format!("{prefix}-welcome-lead")),
-        lead,
-        lead_style,
-    )
-    .wrap();
-    lead.style.size.width = taffy::Dimension::percent(1.0);
-    let mut block = view::col(Key::named(&format!("{prefix}-welcome")))
-        .gap(theme.spacing.md)
-        .child(view::text(
-            Key::named(&format!("{prefix}-welcome-title")),
-            title,
-            title_style,
-        ))
-        .child(lead);
-    block.style.size.width = taffy::Dimension::percent(1.0);
-    block.style.max_size.width = taffy::LengthPercentageAuto::length(width);
-    let mut buttons = view::row(Key::named(&format!("{prefix}-welcome-actions")))
-        .gap(theme.spacing.sm)
-        .children(actions);
-    buttons.style.align_items = AlignItems::CENTER;
-    block = block.child(buttons);
-    if let Some(below) = below {
-        let mut below = below;
-        below.style.margin.top = taffy::LengthPercentageAuto::length(theme.spacing.lg);
-        block = block.child(below);
-    }
-    let mut page = view::col(Key::named(&format!("{prefix}-welcome-page")))
-        .grow()
-        .child(block);
-    page.style.align_items = AlignItems::CENTER;
-    page.style.padding.left = taffy::LengthPercentage::length(theme.spacing.lg);
-    page.style.padding.right = taffy::LengthPercentage::length(theme.spacing.lg);
-    page.style.padding.top =
-        taffy::LengthPercentage::length(control::WELCOME_TOP_RATIO * body_height);
-    page
 }
 
 /// How high a graph `width` wide is: `GRAPH_HEIGHT_RATIO` of it, kept

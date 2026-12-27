@@ -16,10 +16,11 @@ use celestina_app::{
     App, AppCx, MenuIcon, MenuItem, MenuItemKind, Notice, NoticeKind, ScrollState, Sender, TickCx,
     UiEvent, View, ViewCx, WindowOptions,
 };
-use celestina_app_pieces::{cancel_key, confirm, confirm_key, frame, Confirm, Frame};
+use celestina_app_pieces::{
+    cancel_key, confirm, confirm_key, estimated_width, frame, Confirm, Frame,
+};
 use celestina_paint::IconThemes;
 use celestina_ui::{view, Key};
-use taffy::Dimension;
 use turmalina_client::contract::{PairingState, ProfileField};
 use turmalina_core::{
     profile::{Field, Profile},
@@ -1463,9 +1464,16 @@ impl Turmalina {
         let main_width =
             (size.0 - content_start(cx.theme, size.0) - metrics.window_margin).max(0.0);
         let main_height = (size.1 - metrics.title_band - metrics.window_margin).max(0.0);
+        // The start screen centres in the pane beside the list, not the window.
+        let pane_cx = ViewCx {
+            size: (main_width, main_height + metrics.title_band),
+            ..*cx
+        };
         let (title, content) = match (&self.link, self.current()) {
             (Link::Down(_), _) => (copy::SECTION, Some(empty::down(cx))),
-            (Link::Up(devices), _) if devices.is_empty() => (copy::SECTION, Some(empty::view(cx))),
+            (Link::Up(devices), _) if devices.is_empty() => {
+                (copy::SECTION, Some(empty::view(&pane_cx)))
+            }
             (_, Some(device)) => (device.name.as_str(), None),
             _ => (copy::SECTION, None),
         };
@@ -1483,13 +1491,18 @@ impl Turmalina {
         } else {
             self.selected.as_ref()
         };
+        let extras = self.bar_extras();
+        let trailing_width = extras
+            .as_ref()
+            .map_or(0.0, |extras| bar_end_width(extras, cx));
         let spec = Frame {
             brand: Some(copy::APP_NAME),
             leading: None,
             title,
             search: None,
             search_open: false,
-            trailing: self.bar_extras().map(|extras| bar_end(extras, cx)),
+            trailing: extras.map(|extras| bar_end(extras, cx)),
+            trailing_width,
             nav: Some(side::view(self.devices(), selected, size.0, cx)),
             content: main,
         };
@@ -1514,19 +1527,28 @@ impl Turmalina {
     }
 }
 
-/// The page, in a column of at most the preview's width that starts on the
-/// title's line.
+/// The page, in a column that starts on the title's line.
 fn column(main_width: f32, page: View) -> View {
-    let mut column = view::col(Key::named("turmalina-column")).child(page);
-    column.style.size.width = Dimension::length(main_width.min(look::PAGE_COLUMN));
-    view::col(Key::named("turmalina-column-wrap"))
+    view::col(Key::named("turmalina-column"))
         .width(main_width)
-        .child(column)
+        .child(page)
 }
 
 /// The key of the area the page scrolls in.
 pub fn scroll_key() -> Key {
     Key::named("turmalina-scroll")
+}
+
+/// An upper bound of the width of what [`bar_end`] draws: both tabs, the
+/// selector's words, its chevron and the gap between them.
+fn bar_end_width((_, scope): &(Tab, String), cx: &ViewCx<'_>) -> f32 {
+    let theme = cx.theme;
+    let tab = |words: &str| estimated_width(words, theme.type_scale.body) + 2.0 * theme.spacing.md;
+    let select = estimated_width(scope, theme.type_scale.row_secondary)
+        + 2.0 * celestina_tokens::control::BUTTON_PADDING_HORIZONTAL
+        + celestina_tokens::icon::SM
+        + theme.spacing.sm;
+    tab(copy::TAB_BUTTONS) + tab(copy::TAB_POINTER) + theme.spacing.sm + select
 }
 
 /// A mouse's tabs and profile selector, at the end of the title band.

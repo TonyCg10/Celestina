@@ -19,13 +19,13 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{icon_button, text_field, Label},
+    controls::{text_field, tool_button, Label},
     list::{list, ListOutcome, ListState, Rows},
     table, AppCx, FieldId, Key, MenuItem, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_app_pieces::{self as pieces, Confirm};
 use celestina_paint::{IconKey, Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{control, icon, opacity, size};
+use celestina_tokens::generated::{icon, opacity, size};
 use celestina_ui::{view, ListKey, Plate, ViewKind};
 use hematita_core::process_view::{self, Group, ProcessRow, SortField};
 use hematita_engine::{
@@ -277,9 +277,9 @@ fn list_viewport(theme: &Theme, height: f32) -> f32 {
         .max(0.0)
 }
 
-/// The height of a page's bar: a field or an icon button, the taller.
+/// The height of a page's bar: the tool controls' height.
 pub(crate) fn bar_height(theme: &Theme) -> f32 {
-    control::ICON_BUTTON_SIZE.max(theme.metrics.field)
+    theme.control.capsule_height
 }
 
 /// The table of one page.
@@ -967,22 +967,26 @@ impl Table {
         );
         let mut spacer = view::row(Key::indexed(self.names.page, 2)).grow();
         spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
-        let capsule = view::row(Key::indexed(self.names.page, 3)).children([
-            icon_button(
-                Key::named(self.names.terminate),
-                "circle-stop",
-                Label::new(copy::labels::TERMINATE).off_because(copy::labels::PICK_PROCESS),
-                selected,
-                cx,
-            ),
-            icon_button(
-                Key::named(self.names.kill),
-                "x",
-                Label::new(copy::labels::KILL).off_because(copy::labels::PICK_PROCESS),
-                selected,
-                cx,
-            ),
-        ]);
+        let capsule = view::row(Key::indexed(self.names.page, 3))
+            .gap(theme.spacing.sm)
+            .children([
+                tool_button(
+                    Key::named(self.names.terminate),
+                    "circle-stop",
+                    Label::new(copy::labels::TERMINATE).off_because(copy::labels::PICK_PROCESS),
+                    true,
+                    selected,
+                    cx,
+                ),
+                tool_button(
+                    Key::named(self.names.kill),
+                    "x",
+                    Label::new(copy::labels::KILL).off_because(copy::labels::PICK_PROCESS),
+                    true,
+                    selected,
+                    cx,
+                ),
+            ]);
         let mut bar = view::row(Key::indexed(self.names.page, 4))
             .height(bar_height(theme))
             .gap(theme.spacing.sm)

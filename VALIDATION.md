@@ -388,6 +388,56 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** [COH-1](docs/evidence/2026-12-26-coh-1.md)
 
+### VAL-COH-17 — Wide pages
+
+- **Status:** pending
+- **Related implementation:** COH-2
+- **Requires:** the apps installed from COH-2, reopened
+- **Procedure:** Cuprita, Barita, Malaquita and Berilo settings maximised, then narrow
+- **Pass condition:** columns appear and go; no empty side
+- **Result:** not run
+- **Evidence:** not yet written
+
+### VAL-COH-18 — Card gaps and plates
+
+- **Status:** pending
+- **Related implementation:** COH-2
+- **Requires:** the apps installed from COH-2, reopened
+- **Procedure:** Magnetita with the phone; Pirita import
+- **Pass condition:** same gap between all cards; lists and thread on a plate
+- **Result:** not run
+- **Evidence:** not yet written
+
+### VAL-COH-19 — Start screens
+
+- **Status:** pending
+- **Related implementation:** COH-2
+- **Requires:** the apps installed from COH-2, reopened
+- **Procedure:** Grafita and Calcita with nothing open; Turmalina with no device
+- **Pass condition:** same centred screen; recents open
+- **Result:** not run
+- **Evidence:** not yet written
+
+### VAL-COH-20 — Game rows
+
+- **Status:** pending
+- **Related implementation:** COH-2
+- **Requires:** the apps installed from COH-2, reopened
+- **Procedure:** Pirita bottle and library
+- **Pass condition:** tall rows with cover; large executable icons
+- **Result:** not run
+- **Evidence:** not yet written
+
+### VAL-COH-21 — Title bars
+
+- **Status:** pending
+- **Related implementation:** COH-2
+- **Requires:** the apps installed from COH-2, reopened
+- **Procedure:** title bars of every app
+- **Pass condition:** 8 between controls, one height, clear of the corner
+- **Result:** not run
+- **Evidence:** not yet written
+
 ## Closed results
 
 No suite-level author validation has been closed under this system yet.

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use celestina_app::{
     controls::{
         button, card, check_capsule_mark, first_section, icon_button, row, section, select,
-        ButtonKind, Label,
+        tall_row, tool_button, ButtonKind, Label,
     },
     ViewCx,
 };
@@ -27,7 +27,7 @@ use crate::copy;
 /// Programs the page lists before the "and N more" line. Token candidate.
 pub const MAX_LISTED: usize = 6;
 /// A program's thumbnail in a row. Token candidate.
-pub const THUMB: (f32, f32) = (26.0, 36.0);
+pub const THUMB: (f32, f32) = (48.0, 72.0);
 /// The progress bar's width. Token candidate.
 const BAR_WIDTH: f32 = 160.0;
 const BAR_HEIGHT: f32 = 4.0;
@@ -134,15 +134,17 @@ pub fn installed_titles(entry: &Entry) -> Vec<String> {
 }
 
 fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: &Covers) -> View {
-    row(
+    tall_row(
         program_row_key(index),
         vec![
             ui::cover(
                 Key::indexed("pirita-bottle-thumb", index as u64),
                 THUMB,
                 cx.theme.metrics.radius.md,
+                cx.scale,
                 covers.of(program.program, THUMB, cx.scale),
-            ),
+            )
+            .shrink(0.0),
             ui::title_over_detail(
                 "pirita-bottle-prog",
                 index as u64,
@@ -150,13 +152,15 @@ fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: 
                 &bottle_summary(program.program),
                 cx,
             ),
-            icon_button(
+            tool_button(
                 program_play_key(index),
                 "media-play-fill",
                 Label::new(copy::PLAY),
                 true,
+                true,
                 cx,
-            ),
+            )
+            .shrink(0.0),
         ],
         RowState::Control,
         cx,
@@ -174,7 +178,7 @@ fn isolation_row(
     pressable: bool,
 ) -> View {
     let role = if warn { Role::Warning } else { Role::TextLo };
-    row(
+    tall_row(
         key,
         vec![
             view::icon(
@@ -439,7 +443,7 @@ fn deps_row(cx: &ViewCx<'_>, data: &BottleData<'_>, titles: &[String]) -> View {
     };
     let why = deps_reason(data.tools_ready, data.installing);
     let detail = why.map_or(detail, str::to_owned);
-    row(
+    tall_row(
         Key::named("pirita-bottle-installed"),
         vec![
             ui::title_over_detail("pirita-bottle-installed", 0, &title, &detail, cx),

@@ -7,7 +7,7 @@ use calisto_client::{
     Area, AreaState, PendingKind, PendingReview, ReviewHost, ReviewWarning, WarningSeverity,
 };
 use celestina_app::{
-    controls::{button, button_with_icon, icon_button, text_field, ButtonKind, Label},
+    controls::{button, button_with_icon, text_field, tool_button, ButtonKind, Label},
     FieldId, ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -19,8 +19,7 @@ use crate::{
     copy,
     source::{self, Env},
     widgets::{
-        column_width, id_of, label, line, note, page_area, plate, style, tag, Line, Measured,
-        Scroller, Tone,
+        id_of, label, line, note, page_area, plate, style, tag, Line, Measured, Scroller, Tone,
     },
 };
 
@@ -380,7 +379,7 @@ pub fn view(
 ) -> View {
     let theme = cx.theme;
     let (full, height) = page_area(cx);
-    let width = column_width(full);
+    let width = full;
     let inner = width - 2.0 * cx.theme.metrics.plate_padding;
     let review = standing.review();
 
@@ -514,10 +513,11 @@ fn head(sheet: &Sheet, review: Option<&PendingReview>, width: f32, cx: &ViewCx<'
         .width(width)
         .height(HEAD)
         .gap(cx.theme.spacing.md)
-        .child(icon_button(
+        .child(tool_button(
             back_key(),
             "chevron-left",
             Label::new(copy::reviews::BACK),
+            false,
             true,
             cx,
         ))

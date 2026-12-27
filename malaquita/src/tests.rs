@@ -1514,3 +1514,25 @@ fn updates_check_says_comprobar() {
     page.read(source.updates());
     assert_has(&page_texts(&page), copy::updates::CHECK_NOW);
 }
+
+#[test]
+fn the_title_stays_whole_at_720_beside_a_long_status() {
+    use celestina_app::controls::testing::rect_of;
+    let app = ready();
+    let status = app.status().expect("a loaded Explorar says its counts");
+    let size = (720.0, 600.0);
+    let tree = laid_out(surface_view(size, |cx| app.view(cx)), size);
+    let title = rect_of(
+        &tree,
+        celestina_ui::Key::named(&format!("malaquita-heading-title-{}", app.title())),
+    );
+    // The test measure gives 7 px a character.
+    let wanted = 7.0 * app.title().chars().count() as f32;
+    assert!(title.w + 0.5 >= wanted, "{title:?} < {wanted} ({status})");
+    let heading = rect_of(&tree, celestina_ui::Key::named("malaquita-heading"));
+    let field = rect_of(&tree, crate::app::search_key());
+    assert!(
+        heading.x + heading.w <= field.x + 0.5,
+        "{heading:?} {field:?}"
+    );
+}

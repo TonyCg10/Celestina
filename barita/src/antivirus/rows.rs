@@ -125,9 +125,26 @@ pub(super) fn section(
         .child(view::row(key(name, 3)).grow());
     head.style.align_items = AlignItems::CENTER;
     if let Some(action) = action {
-        head = head.child(action);
+        // The action must not push into the card: keep the label's gap under it.
+        let gap = celestina_tokens::generated::control::SECTION_LABEL_GAP_BELOW;
+        let tall = cx
+            .theme
+            .metrics
+            .control
+            .max(cx.theme.control.capsule_height);
+        head = head.child(action).height(tall + gap);
+        head.style.padding.bottom = taffy::LengthPercentage::length(gap);
     }
     view::col(key(name, 4)).width(width).child(head).child(card)
+}
+
+/// A [`section`] with its weight for `page::cards`: its card's rows and the label.
+pub(super) fn weighed(section: View) -> (View, usize) {
+    let rows = section
+        .children
+        .get(1)
+        .map_or(1, |card| card.children.len());
+    (section, rows + 1)
 }
 
 pub(super) fn action(key: Key, text: &str, enabled: bool, cx: &ViewCx<'_>) -> View {

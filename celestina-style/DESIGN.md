@@ -208,7 +208,8 @@ refuses literal metrics and colours in the views of UI crates.
 | Large row | 44 | 52 | 60 |
 | Compact control | 24 | 28 | 34 |
 | Button | 30 | 36 | 42 |
-| Field | 30 | 34 | 40 |
+| Field (shell, lock, greeter) | 30 | 34 | 40 |
+| Field in an app window (`windowed()`) | 30 | 36 | 42 |
 | Title band | 40 | 48 | 56 |
 | Window margin | 8 | 12 | 16 |
 | Plate padding | 6 | 8 | 10 |
@@ -564,13 +565,15 @@ The app base's controls take their anatomy from `[control]`.
 | Piece | Keys | Size |
 |---|---|---|
 | Capsule button (shell) | `capsuleButtonHeight` | 32 high |
-| Icon button | `iconButtonSize` | 32 across |
+| Icon button | `iconButtonSize` | 32 across; in lists and the shell, no fill at rest |
+| Tool button | `capsuleHeight` | 36 circle (`controls::tool_button`, `tool_switch`) for an icon-only control in an app bar or tool row. Filled with `controlFill` at rest when the same bar or row holds a text button, field, segmented control or select; else no fill. A list row's icon button stays 32 and plain; the game row's play button is a filled 36 |
 | Icon toggle | `iconToggleSize` | 34 square |
 | Check capsule | `checkCapsuleWidth`, `checkCapsuleHeight` | 44 × 28 |
 | Capsule slider | `sliderHeight`, `sliderHeightHover`, `sliderFillMin` | 28 high, 34 under the pointer, fill never under 30 |
-| Field | `fieldHeight`, `fieldRadius`, `fieldFocusLine` | 34 high and radius 10 at `Normal` and `Current` (§5.1), focus line 2 |
+| Field | `fieldHeight`, `fieldRadius`, `fieldFocusLine` | 34 high and radius 10 at `Normal` and `Current` (§5.1), focus line 2. In an app window the field, the segmented control and the select are `metrics.button` high (36), as every bar control |
 | Menu row | §5.1 | floating row height and row radius: 36 and 12 at `Normal` and `Current` |
-| Suite sidebar and column | `sidebarWidth`, `sidebarRailWidth`, `sidebarCollapseBelow`, `contentColumnMax`, `contentColumnsFrom`, `contentColumnGap` | 232, rail 56 in windows under 720, column at most 760, two columns from 1180 of content, 24 apart |
+| Suite sidebar and column | `sidebarWidth`, `sidebarRailWidth`, `sidebarCollapseBelow`, `contentColumnMin`, `contentColumnGap` | 232, rail 56 in windows under 720, columns at least 480 wide, 24 apart |
+| Two-line row | `twoLineRowPadding` | 6 above and below; the row is at least a large row high |
 
 The side list is a plate at full window height for every app, 232 wide
 (rail 56). It holds items, optional group labels, status rows and a footer
@@ -588,17 +591,34 @@ wheel scroll that follows focus, several current rows at once, the phone's
 status dot, the count of hidden devices, an icon tone per section, and the
 file chooser, which uses the same panel without the rail.
 
-Page kinds. A page of settings is `page::cards`: sections in cards, one column
-of at most `contentColumnMax`, or two columns from `contentColumnsFrom` of
-content with the section row counts balanced (ties keep more on the left),
-starting at the bar title's x: the window margin plus a plate's padding from
-the side list's edge (20 at `Normal`). An empty window is `page::welcome`: a title, a
-lead, the actions in one row at their own width with the main one first, and
-optional content below, in a block `welcomeWidth` (560) wide, `welcomeWidthWide`
-(640) from `welcomeWideFrom` (1600) of window width, centred, its top at
-`welcomeTopRatio` (0.22) of the body's height. A graph is `page::graph_height`:
-`graphHeightRatio` (0.28) of its width, kept between `graphHeightMin` (200)
-and `graphHeightMax` (360).
+### Page kinds
+
+Content starts at the bar title's x: the window margin plus a plate's padding
+from the side list's edge (20 at `Normal`), and ends at the window margin
+(`page::content_width`).
+
+- **Cards.** A page of sections is `page::cards`. With `c` cards and content
+  width `w`, `n = min(c, floor((w + 24) / (480 + 24)))`, at least 1, and each
+  column is `(w − 24(n − 1)) / n` wide. There is no maximum: a wide window gets
+  more columns, a page with fewer cards than columns stretches them. Sections
+  keep their order and are split into contiguous columns, the smallest tallest
+  column by weight; a tie keeps more on the left; no column is empty. Cards,
+  labelled or not, and columns are `sectionGap` (24) apart. Only cards go in
+  `cards`; a bare button, note or status line goes above or below it at full
+  width, else it takes a column alone. `page::stack` is one column with the same
+  gap.
+- **What fills.** Lists, grids, tables, documents and editors take the content
+  width. Chat bubbles keep their own measure. Text drawn straight on the glass
+  (an editor, a long list, a thread) sits on `controls::card`, so it has a
+  plate under it; empty and error states have none.
+- **Start screen.** A window with nothing open is `start` (`celestina-app`
+  pieces): a state tile, the title, a lead, the actions in one row, an optional
+  refusal and a recents card, centred in the window. The block is
+  `welcomeWidth` (560) wide, `welcomeWidthWide` (640) from `welcomeWideFrom`
+  (1600) of window width. The recents card shows eight rows, fewer in a low
+  window; when not one row fits, the whole page scrolls.
+- **Graph.** `page::graph_height`: `graphHeightRatio` (0.28) of its width, kept
+  between `graphHeightMin` (200) and `graphHeightMax` (360).
 
 A section's action sits inside its card, at the end of its row, never on the
 label line. What grows with the window is the cell, not the gap: a grid takes
@@ -616,7 +636,9 @@ arithmetic).
 The end of a top bar keeps clear of the window's corner arc:
 `corner_inset(radius) = max(16, round(radius × (1 − 1/√2) + 8))`,
 16 at radius 0, 17 at 32, 20 at 40 and 22 at 48. The side list card stays at
-the window margin; its own radius keeps it inside the arc.
+the window margin; its own radius keeps it inside the arc. Between controls of
+a bar or tool row the gap is `spacing.sm` (8); every control is
+`metrics.button` high (30, 36, 42).
 
 A segment's option is `segmentHeight` minus twice `spacing.xs`, 24; it has no
 token of its own. In the app base a destructive button is filled with `danger`
@@ -647,6 +669,24 @@ networks, `"Quitar"` for taking out of a list, `"Detener"` to stop (never
 
 **States.** An empty, busy or error state is a 56 px icon tile, a phrase, an
 explanation and at most one action.
+
+**Start screen.** `start` builds the empty window (§6.2 "Page kinds"). Its
+recents rows come from `recent_row` (icon, name, folder in mono) or the app's own
+rows at `window_row` height.
+
+**Tall row.** A row with a second line (`tall_row`, `pieces::row` with a
+detail) is at least a large row high with `twoLineRowPadding` (6) above and
+below. A game row is 84 high: a 48×72 cover at the start, the name over its
+detail, a filled play button. A cover without a picture draws its executable's
+icon at 0.66 of the cover's short side, with no cap.
+
+**Plate under text.** An editor, a long list and a thread sit on one
+`controls::card` inside `window_margin` of the window edges; a banner or a find
+card over an editor is `frosted` on top of it.
+
+**Bar.** Title, trailing controls, search and its button are `spacing.sm` apart
+and `metrics.button` high; the end keeps `corner_inset` from the edge. An
+icon-only control is a `tool_button`.
 
 **Search.** An app with search puts its field in the title band. When the band
 is too narrow for it, a button takes its place. Ctrl+F opens and focuses it.

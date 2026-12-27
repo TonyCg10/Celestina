@@ -407,6 +407,7 @@ impl Window {
         let target = layout::search_width(
             rest.bar.w,
             self.search_hold.open_width(self.search.expanded),
+            rest.bar.h,
         );
         let shown = cx.glide(
             bar::search_pill_key(),
@@ -707,10 +708,11 @@ impl Window {
     }
 
     fn list_key(&mut self, key: ListKey, mods: celestina_ui::KeyMods) -> Outcome {
-        let area = self.layout(self.size.get()).list;
-        // The capsule floats over the list's last FOOTER px: a row the keys
+        let layout = self.layout(self.size.get());
+        let area = layout.list;
+        // The capsule floats over the list's last footer px: a row the keys
         // move to is shown above it.
-        let seen = (area.h - layout::FOOTER).max(0.0);
+        let seen = (area.h - layout::footer(layout.capsule.h)).max(0.0);
         let moved = if self.grid_shown() {
             let layout = views::GRID;
             let count = self.listed().len();

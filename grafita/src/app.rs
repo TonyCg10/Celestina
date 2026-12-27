@@ -4,8 +4,9 @@
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use celestina_app::{
-    controls::text_editor, App, AppCx, Key, Notice, NoticeKind, ScrollState, TickCx, UiEvent, View,
-    ViewCx, WindowOptions, DROP_URI_LIST,
+    controls::{card, text_editor},
+    App, AppCx, Key, Notice, NoticeKind, ScrollState, TickCx, UiEvent, View, ViewCx, WindowOptions,
+    DROP_URI_LIST,
 };
 use celestina_paint::IconThemes;
 use celestina_syntax::Grammars;
@@ -536,23 +537,46 @@ impl Grafita {
         effects
     }
 
-    /// The page of the active tab: its text, or the new-tab page. Every
-    /// document tab's editor stays in the tree, hidden behind the others, so
-    /// its text, caret and scroll outlive a switch. Anything that floats over
-    /// the text (the find card, the conflict banner) is added to the page,
-    /// which is a positioning box.
+    /// The page of the active tab: its text on the plate, or the new-tab
+    /// page. Every document tab's editor stays in the tree, hidden behind the
+    /// others, so its text, caret and scroll outlive a switch. Anything that
+    /// floats over the text (the find card, the conflict banner) is added to
+    /// the page, which is a positioning box.
     fn page(&self, cx: &ViewCx<'_>) -> View {
         let current = self.tabs.current().map(|tab| tab.id);
         let font_px = self.settings.font_size() as f32;
         let wrap = self.settings.wrap();
         let mut page = view::col(Key::named("grafita-page")).grow();
         page.style.position = taffy::Position::Relative;
-        for tab in self.tabs.list().iter().filter(|tab| tab.document) {
-            let shown = Some(tab.id) == current;
-            page = page.child(
-                text_editor(tabs::editor_key(tab.id), tab.editor, font_px, wrap).hidden(!shown),
-            );
-        }
+        let editors = self
+            .tabs
+            .list()
+            .iter()
+            .filter(|tab| tab.document)
+            .map(|tab| {
+                let shown = Some(tab.id) == current;
+                text_editor(tabs::editor_key(tab.id), tab.editor, font_px, wrap).hidden(!shown)
+            })
+            .collect();
+        self.over_plate(cx, page.child(self.plate(cx, editors)))
+    }
+
+    /// The plate every tab's editor sits on: one card, hidden with its
+    /// editors while the start page shows, so a switch rebuilds nothing.
+    fn plate(&self, cx: &ViewCx<'_>, editors: Vec<View>) -> View {
+        let margin = taffy::LengthPercentageAuto::length(cx.theme.metrics.window_margin);
+        let mut plate = card(plate_key(), editors, cx)
+            .grow()
+            .hidden(!self.tabs.current().is_some_and(|tab| tab.document));
+        plate.style.margin.left = margin;
+        plate.style.margin.right = margin;
+        plate.style.margin.bottom = margin;
+        plate
+    }
+
+    /// The cards that float over the plate, or the start page, added to
+    /// `page` (a positioning box).
+    fn over_plate(&self, cx: &ViewCx<'_>, mut page: View) -> View {
         match self.tabs.current() {
             Some(tab) if tab.document => {
                 let conflict = self.docs.get(&tab.id).and_then(Document::conflict_text);
@@ -573,6 +597,11 @@ impl Grafita {
             )),
         }
     }
+}
+
+/// The plate the editors sit on.
+pub fn plate_key() -> Key {
+    Key::named("grafita-plate")
 }
 
 impl App for Grafita {
@@ -677,7 +706,9 @@ impl App for Grafita {
         match self.dragging {
             Some(_) => self.tabs.owner_of(key).is_some(),
             // Files from elsewhere land anywhere on the page.
-            None => key == Key::named("grafita-page") || self.is_editor_key(key),
+            None => {
+                key == Key::named("grafita-page") || key == plate_key() || self.is_editor_key(key)
+            }
         }
     }
 

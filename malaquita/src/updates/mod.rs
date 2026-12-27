@@ -31,8 +31,9 @@ use crate::{
     jobs::{names_of, Job, Step},
     section::{Load, PageRequest, SectionMessage, SectionView},
     source::Env,
-    widgets::{blank, column, helper_hint, id_of, note, plate, style, Scroller},
+    widgets::{blank, flat_column, helper_hint, id_of, note, plate, style, Scroller},
 };
+use celestina_app_kit::page;
 
 /// Repository rows shown before «Mostrar las N restantes».
 const FIRST_ROWS: usize = 8;
@@ -705,7 +706,7 @@ impl SectionView for Updates {
         }
         let width = area.0;
         let total = self.pending();
-        let mut content = column(Key::named("malaquita-updates-col"), width, theme);
+        let mut content = flat_column(Key::named("malaquita-updates-col"), width, theme);
         if let Some(state) = self.blocked() {
             content = content.children(helper_hint(state, width, cx));
         }
@@ -867,9 +868,10 @@ impl SectionView for Updates {
                     cx,
                 ));
             }
-            for origin in [Origin::Repo, Origin::Aur, Origin::Flatpak] {
-                content = content.child(self.group_view(origin, width, cx));
-            }
+            let groups = [Origin::Repo, Origin::Aur, Origin::Flatpak]
+                .map(|origin| self.group_view(origin, width, cx))
+                .into();
+            content = content.child(page::stack("malaquita-updates-groups", width, groups));
             let split = read.snapshot.split();
             content = content.child(note(
                 Key::named("malaquita-updates-note"),
@@ -879,7 +881,12 @@ impl SectionView for Updates {
                 cx,
             ));
             if !self.apps.is_empty() {
-                content = content.child(self.appimage_view(width, cx)).child(note(
+                let apps = page::stack(
+                    "malaquita-updates-apps",
+                    width,
+                    vec![self.appimage_view(width, cx)],
+                );
+                content = content.child(apps).child(note(
                     Key::named("malaquita-updates-appimage-note"),
                     "info",
                     copy::updates::APPIMAGE_NOTE,

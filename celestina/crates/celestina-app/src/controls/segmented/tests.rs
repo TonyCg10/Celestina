@@ -2,7 +2,6 @@ use std::{cell::Cell, rc::Rc};
 
 use celestina_paint::{Role, Weight};
 use celestina_settings::Appearance;
-use celestina_tokens::control;
 use celestina_ui::{view, Ink, Key, UiEvent, ViewKind};
 
 use super::{segment_key, segmented, segmented_icons, selected_key};
@@ -55,7 +54,12 @@ fn segment_keys_are_stable_and_apart() {
 #[test]
 fn segmented_has_the_token_size() {
     for bench in [Bench::new(stage(0)), Bench::larger(stage(0))] {
-        assert_eq!(bench.rect(key()).h, control::SEGMENT_HEIGHT);
+        assert_eq!(
+            bench.rect(key()).h,
+            celestina_paint::Theme::for_window(&Default::default())
+                .metrics
+                .button
+        );
         // The segments sit inside the control, side by side, in order.
         let rects: Vec<_> = (0..3).map(|i| bench.rect(segment_key(&key(), i))).collect();
         for pair in rects.windows(2) {
@@ -186,7 +190,12 @@ fn segmented_does_not_animate_under_reduced_motion() {
 #[test]
 fn an_empty_segmented_control_keeps_its_height() {
     let bench = Bench::new(Stage::new(|cx| segmented(key(), &[], 0, cx)));
-    assert_eq!(bench.rect(key()).h, control::SEGMENT_HEIGHT);
+    assert_eq!(
+        bench.rect(key()).h,
+        celestina_paint::Theme::for_window(&Default::default())
+            .metrics
+            .button
+    );
 }
 
 #[test]
@@ -240,7 +249,12 @@ fn icon_segments_carry_their_labels() {
             .expect("a segment");
         assert_eq!(node.label.as_ref().map(|l| l.as_str()), Some(text));
     }
-    assert_eq!(bench.rect(key()).h, control::SEGMENT_HEIGHT);
+    assert_eq!(
+        bench.rect(key()).h,
+        celestina_paint::Theme::for_window(&Default::default())
+            .metrics
+            .button
+    );
     // The chosen icon is in the accent, the others in the normal tone.
     let tint = |index: usize| match &bench
         .view_of(part(segment_key(&key(), index), "icon"))

@@ -339,10 +339,8 @@ fn liquid_card(target: Target, cx: &ViewCx<'_>) -> View {
 fn foot(cx: &ViewCx<'_>) -> View {
     let mut node = view::row(Key::named("cuprita-material-foot"));
     node.style.justify_content = JustifyContent::FLEX_END;
-    // Under the first column, on the page's left line.
-    node.style.size.width = Dimension::length(
-        crate::cards::content_width(cx.theme, cx.size.0).min(control::CONTENT_COLUMN_MAX),
-    );
+    // Under the cards, the page's whole width.
+    node.style.size.width = Dimension::length(crate::cards::content_width(cx.theme, cx.size.0));
     node.style.margin.top = LengthPercentageAuto::length(control::SECTION_GAP);
     node.child(button_with_icon(
         reset_all_key(),

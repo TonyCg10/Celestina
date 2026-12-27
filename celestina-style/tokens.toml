@@ -810,10 +810,8 @@ sidebarWidth = 232
 sidebarRailWidth = 56
 # The window width under which the sidebar becomes a rail; Cuprita consumes it.
 sidebarCollapseBelow = 720
-# The content column's widest measure; Cuprita and Magnetita consume it.
-contentColumnMax = 760
-# The content width from which a page lays its cards in two columns.
-contentColumnsFrom = 1180
+# The narrowest a card column is laid out; the number of columns follows from it.
+contentColumnMin = 480
 # The gap between two content columns.
 contentColumnGap = 24
 # A capsule button's height in an application window.
@@ -826,18 +824,18 @@ sectionLabelInset = 16
 sectionLabelGapBelow = 8
 # The gap between two sections.
 sectionGap = 24
+# The padding above and below a two-line row, which is at least a large row tall.
+twoLineRowPadding = 6
 # The space above a navigation group label.
 navGroupLabelAbove = 16
 # The space under a navigation group label.
 navGroupLabelBelow = 4
-# A welcome page's width.
+# A start screen's width.
 welcomeWidth = 560
-# A welcome page's width on a wide window.
+# A start screen's width on a wide window.
 welcomeWidthWide = 640
-# The window width from which a welcome page takes its wide width.
+# The window width from which a start screen takes its wide width.
 welcomeWideFrom = 1600
-# A welcome page's top offset as a share of the window height.
-welcomeTopRatio = 0.22
 # A graph's height as a share of the window height.
 graphHeightRatio = 0.28
 # A graph's least height.

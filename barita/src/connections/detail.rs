@@ -3,13 +3,16 @@
 
 use calisto_client::{AppKind, BlockWhy, ConnectionItem, DestinationItem, Reach};
 use celestina_app::{
-    controls::{button_with_icon, check_capsule, icon_button, text_field, ButtonKind, Label},
+    controls::{
+        button_with_icon, check_capsule, icon_button, text_field, tool_button, ButtonKind, Label,
+    },
     FieldId, ViewCx,
 };
+use celestina_app_kit::page;
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{control, icon, size};
 use celestina_ui::{view, Key, View};
-use taffy::{AlignItems, JustifyContent, LengthPercentage};
+use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use crate::{
     clock::{self, parse_iso, Zone},
@@ -246,7 +249,8 @@ fn heading(
     let theme = cx.theme;
     let part = |n: u64| Key::indexed("barita-conn-heading", id.wrapping_mul(8).wrapping_add(n));
     let ink = style(theme.type_scale.mini, Weight::Label, false, Role::TextFaint);
-    let height = cx.theme.metrics.field.max(control::ICON_BUTTON_SIZE);
+    let height = cx.theme.control.capsule_height;
+    let has_action = action.is_some();
     let mut row = view::row(part(0))
         .width(width)
         .height(height)
@@ -261,6 +265,13 @@ fn heading(
     }
     row.style.align_items = AlignItems::CENTER;
     row.style.padding.left = LengthPercentage::length(control::SECTION_LABEL_INSET);
+    if has_action {
+        // The button must not push into the card below: the row keeps the
+        // label's gap under it.
+        let gap = control::SECTION_LABEL_GAP_BELOW;
+        row.style.size.height = taffy::Dimension::length(height + gap);
+        row.style.padding.bottom = LengthPercentage::length(gap);
+    }
     row
 }
 
@@ -391,10 +402,11 @@ pub fn head(item: &ConnectionItem, back: Option<View>, width: f32, cx: &ViewCx<'
 
 /// The back button of the narrow detail.
 pub fn back_button(cx: &ViewCx<'_>) -> View {
-    icon_button(
+    tool_button(
         back_key(),
         "chevron-left",
         Label::new(copy::connections::BACK),
+        false,
         true,
         cx,
     )
@@ -406,15 +418,23 @@ pub fn body(
     destinations: &[DestinationItem],
     query: &str,
     facts: &Facts<'_>,
-    width: f32,
+    full: f32,
     cx: &ViewCx<'_>,
-) -> Vec<View> {
-    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
+) -> View {
     let (fresh, rest) = split(destinations, query);
-    let mut out: Vec<View> = vec![
-        heading(5, copy::blocks::NETWORK, None, None, width, cx),
-        network::card(item, facts, width, cx),
-    ];
+    let width = page::column_width(full, 4 + usize::from(!fresh.is_empty()));
+    let inner = width - 2.0 * cx.theme.metrics.plate_padding;
+    let part = |name: &'static str, parts: Vec<View>, rows: usize| {
+        (view::col(Key::named(name)).children(parts), rows + 1)
+    };
+    let mut out: Vec<(View, usize)> = vec![part(
+        "barita-conn-network",
+        vec![
+            heading(5, copy::blocks::NETWORK, None, None, width, cx),
+            network::card(item, facts, width, cx),
+        ],
+        2,
+    )];
     if !fresh.is_empty() {
         let know_all = button_with_icon(
             know_all_key(),
@@ -436,32 +456,34 @@ pub fn body(
             .iter()
             .map(|d| dest_row(item, d, facts, inner, cx))
             .collect();
+        let weight = rows.len();
         let card = plate(Key::named("barita-conn-new-card"), rows, width, cx);
-        out.extend([bar, card]);
+        out.push(part("barita-conn-new", vec![bar, card], weight));
     }
-    out.push(heading(
+    let mut today = vec![heading(
         2,
         copy::connections::TODAY,
         Some((item.destinations.to_string(), Role::ControlFill)),
         None,
         width,
         cx,
-    ));
+    )];
     if item.destinations > SEARCH_OVER {
-        out.push(
-            text_field(
-                search_key(),
-                SEARCH,
-                copy::connections::SEARCH,
-                None,
-                true,
-                cx,
-            )
-            .width(width),
-        );
+        let mut search = text_field(
+            search_key(),
+            SEARCH,
+            copy::connections::SEARCH,
+            None,
+            true,
+            cx,
+        )
+        .width(width);
+        // The bar sits `sm` above its card.
+        search.style.margin.bottom = LengthPercentageAuto::length(cx.theme.spacing.sm);
+        today.push(search);
     }
-    if rest.is_empty() {
-        let none = line(
+    let rows: Vec<View> = if rest.is_empty() {
+        vec![line(
             "barita-conn-none",
             Line {
                 id: 0,
@@ -478,21 +500,15 @@ pub fn body(
                 selected: false,
             },
             cx,
-        );
-        out.push(plate(
-            Key::named("barita-conn-today-card"),
-            vec![none],
-            width,
-            cx,
-        ));
+        )]
     } else {
-        let rows: Vec<View> = rest
-            .iter()
+        rest.iter()
             .map(|d| dest_row(item, d, facts, inner, cx))
-            .collect();
-        out.push(plate(Key::named("barita-conn-today-card"), rows, width, cx));
-    }
-    let bar = heading(3, copy::connections::NOTICES, None, None, width, cx);
+            .collect()
+    };
+    let weight = rows.len();
+    today.push(plate(Key::named("barita-conn-today-card"), rows, width, cx));
+    out.push(part("barita-conn-today", today, weight));
     let notify = line(
         "barita-conn-notify-row",
         Line {
@@ -511,32 +527,38 @@ pub fn body(
         },
         cx,
     );
-    out.extend([
-        bar,
-        plate(
-            Key::named("barita-conn-notify-card"),
-            vec![notify],
-            width,
-            cx,
-        ),
-    ]);
-    out.extend([
-        heading(4, copy::connections::HOW, None, None, width, cx),
-        plate(
-            Key::named("barita-conn-how-card"),
-            recognition(item, cx),
-            width,
-            cx,
-        ),
-    ]);
-    out.push(
-        note(
-            Key::named("barita-conn-hint"),
-            "eye",
-            copy::connections::HINT,
-            cx,
-        )
-        .width(width),
+    out.push(part(
+        "barita-conn-notices",
+        vec![
+            heading(3, copy::connections::NOTICES, None, None, width, cx),
+            plate(
+                Key::named("barita-conn-notify-card"),
+                vec![notify],
+                width,
+                cx,
+            ),
+        ],
+        1,
+    ));
+    let how = recognition(item, cx);
+    let weight = how.len();
+    out.push(part(
+        "barita-conn-how-section",
+        vec![
+            heading(4, copy::connections::HOW, None, None, width, cx),
+            plate(Key::named("barita-conn-how-card"), how, width, cx),
+        ],
+        weight,
+    ));
+    let hint = note(
+        Key::named("barita-conn-hint"),
+        "eye",
+        copy::connections::HINT,
+        cx,
     );
-    out
+    page::stack(
+        "barita-conn-detail",
+        full,
+        vec![page::cards("barita-conn-detail", full, out), hint],
+    )
 }

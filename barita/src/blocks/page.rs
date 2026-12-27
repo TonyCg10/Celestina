@@ -8,11 +8,12 @@ use calisto_client::{
     NEEDS_NEWER,
 };
 use celestina_app::{
-    controls::{button, button_with_icon, icon_button, text_field, ButtonKind, Label},
+    controls::{button, button_with_icon, icon_button, section, text_field, ButtonKind, Label},
     AppCx, FieldId, MenuItem, Notice, NoticeKind, TickCx, UiEvent, View, ViewCx,
 };
+use celestina_app_kit::page;
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon};
+use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, Plate};
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
@@ -29,10 +30,7 @@ use crate::{
     copy::blocks as words,
     source::Env,
     states,
-    widgets::{
-        blank, chosen, column_width, id_of, label, note, page_area, plate, shorten, style, tag,
-        Scroller,
-    },
+    widgets::{blank, chosen, id_of, label, note, page_area, plate, shorten, style, tag, Scroller},
 };
 
 pub const SEARCH: FieldId = FieldId(0x7007);
@@ -51,8 +49,9 @@ pub fn page_key() -> Key {
     Key::named("barita-rules")
 }
 
+/// The key `page::stack` gives the page's column.
 fn content_key() -> Key {
-    Key::named("barita-rules-content")
+    Key::named("barita-rules-stack")
 }
 
 /// The row of rule `id`.
@@ -525,12 +524,17 @@ impl RulesPage {
     /// The page's content, in the room beside the side list.
     pub fn view(&self, env: &Env, busy: bool, cx: &ViewCx<'_>) -> View {
         let (width, height) = page_area(cx);
-        let column = column_width(width);
         let theme = cx.theme;
         let stopped = super::stopped(env);
-        let mut blocks: Vec<View> = Vec::new();
+        let found = groups(env, &self.query);
+        let gone = undone(env);
+        let empty = found.is_empty() && super::rules(env).is_empty();
+        let count = found.len() + usize::from(!gone.is_empty()) + usize::from(empty) + 1;
+        let column = page::column_width(width, count);
+        // The notices, the bar and the hints are not cards: they sit above and below them.
+        let mut above: Vec<View> = Vec::new();
         match env.source.net_detail() {
-            Some(NetDetail::Paused) => blocks.push(notice_card(
+            Some(NetDetail::Paused) => above.push(notice_card(
                 1,
                 words::PAUSED_TITLE,
                 words::PAUSED_TEXT,
@@ -540,33 +544,35 @@ impl RulesPage {
                     words::RESUME,
                     !busy && env.source.link() == Link::Ready,
                 )),
-                column,
+                width,
                 cx,
             )),
-            Some(NetDetail::BadFile) => blocks.push(notice_card(
+            Some(NetDetail::BadFile) => above.push(notice_card(
                 2,
                 words::BAD_FILE_TITLE,
                 words::BAD_FILE_TEXT,
                 None,
-                column,
+                width,
                 cx,
             )),
             _ => {}
         }
-        blocks.push(toolbar(stopped.is_none(), column, cx));
+        above.push(toolbar(stopped.is_none(), width, cx));
 
-        let found = groups(env, &self.query);
-        if found.is_empty() {
-            blocks.push(if super::rules(env).is_empty() {
-                empty_card(column, cx)
-            } else {
-                note(Key::named("barita-rules-none"), "info", words::NO_MATCH, cx).width(column)
-            });
+        let mut sections: Vec<(View, usize)> = Vec::new();
+        if empty {
+            sections.push((empty_card(column, cx), 2));
+        } else if found.is_empty() {
+            above.push(note(
+                Key::named("barita-rules-none"),
+                "info",
+                words::NO_MATCH,
+                cx,
+            ));
         }
         let removable = super::removable(env);
         let paused = env.source.net_detail() == Some(NetDetail::Paused);
         for group in &found {
-            blocks.push(group_header(group, column, cx));
             let rows: Vec<View> = group
                 .rules
                 .iter()
@@ -579,32 +585,41 @@ impl RulesPage {
                     }
                 })
                 .collect();
+            let weight = rows.len() + 1;
             let key = Key::indexed("barita-rules-card", id_of(&group.app));
-            blocks.push(plate(key, rows, column, cx));
+            let section = view::col(Key::indexed("barita-rules-group", id_of(&group.app)))
+                .child(group_header(group, cx))
+                .child(plate(key, rows, column, cx));
+            sections.push((section, weight));
         }
-
-        let gone = undone(env);
         if !gone.is_empty() {
-            blocks.push(label(
-                Key::named("barita-rules-undone"),
-                words::REVERTED,
-                cx,
-            ));
             let enabled = !busy && stopped.is_none();
-            blocks.push(undone_card(env, &gone, enabled, column, cx));
+            let weight = gone.len() + 1;
+            sections.push((
+                section(
+                    Key::named("barita-rules-undone"),
+                    words::REVERTED,
+                    undone_card(env, &gone, enabled, column, cx),
+                    cx,
+                ),
+                weight,
+            ));
         }
-
-        blocks.push(never_header(self.never_open, column, cx));
+        let mut never = view::col(Key::named("barita-rules-never-section"))
+            .child(never_header(self.never_open, cx));
         if self.never_open {
-            blocks.push(never_card(column, cx));
+            never = never.child(never_card(column, cx));
         }
-        blocks
-            .push(note(Key::named("barita-rules-hint"), "terminal", words::HINT, cx).width(column));
+        sections.push((never, if self.never_open { 3 } else { 1 }));
+        above.push(page::cards("barita-rules", width, sections));
+        above.push(note(
+            Key::named("barita-rules-hint"),
+            "terminal",
+            words::HINT,
+            cx,
+        ));
 
-        let content = view::col(content_key())
-            .width(column)
-            .gap(cx.theme.spacing.sm)
-            .children(blocks);
+        let content = page::stack("barita-rules", width, above);
         self.scroll.view(page_key(), content, height)
     }
 }
@@ -639,7 +654,7 @@ fn notice_card(
 
 /// The search and «Nueva regla».
 fn toolbar(can_block: bool, width: f32, cx: &ViewCx<'_>) -> View {
-    let height = cx.theme.metrics.field.max(control::ICON_BUTTON_SIZE);
+    let height = cx.theme.control.capsule_height;
     let search = text_field(search_key(), SEARCH, words::SEARCH, None, true, cx)
         .width(SEARCH_WIDTH.min(width / 2.0));
     let mut spacer = view::row(Key::named("barita-rules-bar-spacer")).grow();
@@ -661,7 +676,7 @@ fn toolbar(can_block: bool, width: f32, cx: &ViewCx<'_>) -> View {
     bar
 }
 
-fn group_header(group: &Group, width: f32, cx: &ViewCx<'_>) -> View {
+fn group_header(group: &Group, cx: &ViewCx<'_>) -> View {
     let id = id_of(&group.app);
     let height = cx
         .theme
@@ -670,9 +685,11 @@ fn group_header(group: &Group, width: f32, cx: &ViewCx<'_>) -> View {
         .max(cx.theme.control.capsule_height);
     let mut spacer = view::row(Key::indexed("barita-rules-head-spacer", id)).grow();
     spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
+    // The button must not push into the card below: the row keeps the label's
+    // gap under it.
+    let gap = celestina_tokens::generated::control::SECTION_LABEL_GAP_BELOW;
     let mut row = view::row(Key::indexed("barita-rules-head", id))
-        .width(width)
-        .height(height)
+        .height(height + gap)
         .child(label(
             Key::indexed("barita-rules-head-name", id),
             &group.name,
@@ -687,6 +704,7 @@ fn group_header(group: &Group, width: f32, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     row.style.align_items = AlignItems::CENTER;
+    row.style.padding.bottom = LengthPercentage::length(gap);
     row
 }
 
@@ -860,11 +878,10 @@ fn undone_card(
 }
 
 /// «Lo que nunca se bloquea», which folds.
-fn never_header(open: bool, width: f32, cx: &ViewCx<'_>) -> View {
+fn never_header(open: bool, cx: &ViewCx<'_>) -> View {
     let mut spacer = view::row(Key::named("barita-rules-never-spacer")).grow();
     spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut row = view::row(never_key())
-        .width(width)
         .height(cx.theme.metrics.control)
         .radius(cx.theme.radius_md)
         .plate(Plate::Row)

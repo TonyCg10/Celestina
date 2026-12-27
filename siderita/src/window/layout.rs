@@ -7,8 +7,6 @@ use celestina_tokens::Metrics;
 
 /// The side panel shows from this window width (token candidate).
 pub const SIDE_MIN_WINDOW: f32 = 820.0;
-/// Path and search pills (token candidate).
-pub const PILL_HEIGHT: f32 = size::CONTROL_HEIGHT_LG;
 /// Tab strip, shown from two tabs (token candidate).
 pub const TAB_HEIGHT: f32 = 36.0;
 /// Context header of search, recent and trash (token candidate).
@@ -17,10 +15,12 @@ pub const CONTEXT_HEIGHT: f32 = 40.0;
 pub const DETAILS_HEIGHT: f32 = 29.0;
 /// A list row's slot pads its plate this much a side.
 pub const ROW_SLOT_INSET: f32 = 4.0;
-/// Room under the list for the capsule (34 + 24).
-pub const FOOTER: f32 = 58.0;
-/// Bottom capsule (token candidate).
-pub const CAPSULE_SIZE: (f32, f32) = (102.0, 34.0);
+/// Room under the list for the capsule: its height and 24.
+pub fn footer(button: f32) -> f32 {
+    button + 24.0
+}
+/// Bottom capsule's width (token candidate).
+pub const CAPSULE_WIDTH: f32 = 102.0;
 /// The search pill's widest (token candidate).
 pub const SEARCH_MAX: f32 = 360.0;
 /// The path pill's narrowest.
@@ -59,14 +59,13 @@ pub struct Layout {
     pub capsule: Rect,
 }
 
-/// The search pill's width: `round(max(42, min(360, W*0.42, W-188)))` for a
-/// top bar `bar_width` wide, 42 while collapsed.
-pub fn search_width(bar_width: f32, expanded: bool) -> f32 {
+/// The search pill's width: `round(max(h, min(360, W*0.42, W-188)))` for a
+/// bar `bar_width` wide and pills `h` tall; `h` while collapsed.
+pub fn search_width(bar_width: f32, expanded: bool, h: f32) -> f32 {
     if !expanded {
-        return PILL_HEIGHT;
+        return h;
     }
-    PILL_HEIGHT
-        .max(SEARCH_MAX.min(bar_width * 0.42).min(bar_width - 188.0))
+    h.max(SEARCH_MAX.min(bar_width * 0.42).min(bar_width - 188.0))
         .round()
 }
 
@@ -77,7 +76,7 @@ impl Layout {
         // The gap round the first-level boxes, between the floating pieces
         // and between stacked rows.
         let (margin, inset_px, row_gap) = (m.window_margin, m.spacing.md, m.spacing.sm);
-        let (top_bar, panel_gap) = (m.title_band, m.spacing.md);
+        let (top_bar, panel_gap, pill) = (m.title_band, m.spacing.md, m.button);
         // The suite's list plate.
         let side_width = control::SIDEBAR_WIDTH - margin;
         let side_visible = w >= SIDE_MIN_WINDOW;
@@ -120,25 +119,25 @@ impl Layout {
             x: doc.x + inset_px,
             y: doc.y + inset_px,
             w: inner_w,
-            h: PILL_HEIGHT,
+            h: pill,
         };
         let search_w = input
             .search_shown
-            .unwrap_or_else(|| search_width(inner_w, input.search_expanded));
+            .unwrap_or_else(|| search_width(inner_w, input.search_expanded, pill));
         let search_pill = Rect {
             x: bar.x + inner_w - search_w,
             y: bar.y,
             w: search_w,
-            h: PILL_HEIGHT,
+            h: pill,
         };
         let path_pill = Rect {
             x: bar.x,
             y: bar.y,
             w: PATH_MIN.max(search_pill.x - row_gap - bar.x),
-            h: PILL_HEIGHT,
+            h: pill,
         };
-        let mut below = bar.y + PILL_HEIGHT;
-        let mut inset = inset_px + PILL_HEIGHT;
+        let mut below = bar.y + pill;
+        let mut inset = inset_px + pill;
         let mut stack = |height: f32| {
             let rect = Rect {
                 x: bar.x,
@@ -183,9 +182,9 @@ impl Layout {
         };
         let capsule = Rect {
             x: card.x + inset_px,
-            y: card.y + card.h - CAPSULE_SIZE.1 - inset_px,
-            w: CAPSULE_SIZE.0,
-            h: CAPSULE_SIZE.1,
+            y: card.y + card.h - pill - inset_px,
+            w: CAPSULE_WIDTH,
+            h: pill,
         };
         Layout {
             side,

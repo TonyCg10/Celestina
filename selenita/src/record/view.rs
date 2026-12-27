@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use celestina_app::{
-    controls::{icon_button, icon_switch, Label},
+    controls::{tool_button, tool_switch, Label},
     Glide, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Theme, Weight};
@@ -116,7 +116,7 @@ fn note_view(note: &Note, cx: &ViewCx<'_>) -> View {
 fn sound(recording: &Recording, cx: &ViewCx<'_>) -> View {
     let on = recording.audio();
     let label = Label::new(copy::SOUND).off_because(copy::SOUND_FIXED);
-    let mut switch = icon_switch(
+    let mut switch = tool_switch(
         sound_key(),
         if on { SOUND_ON_ICON } else { SOUND_OFF_ICON },
         label,
@@ -135,10 +135,11 @@ fn last_line(recording: &Recording, cx: &ViewCx<'_>) -> View {
         .and_then(|entry| entry.path.file_name())
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mut open = icon_button(
+    let mut open = tool_button(
         open_last_key(),
         OPEN_ICON,
         Label::new(copy::OPEN_IN_FLUORITA),
+        true,
         true,
         cx,
     );

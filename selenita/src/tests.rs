@@ -384,3 +384,65 @@ fn every_page_fits() {
         assert_eq!(faults, vec![], "{name}");
     }
 }
+
+#[test]
+fn selenita_history_fits_under_the_tools() {
+    use std::{
+        path::PathBuf,
+        time::{Duration, SystemTime},
+    };
+
+    use celestina_app::controls::testing::{laid_out, rect_of};
+    use celestina_ui::Key;
+    use selenita_core::{Entry, EntryKind};
+    use selenita_engine::{capture::Report as CaptureReport, record::Report as RecordReport};
+
+    use celestina_app::{ControlSurface, SurfaceLook};
+    use celestina_paint::{MaterialStyle, Theme};
+    use celestina_tokens::{Density, Roundness};
+    use celestina_ui::Tree;
+
+    let mut app = crate::testing::app();
+    let entries = (0..40)
+        .map(|i| Entry {
+            path: PathBuf::from(format!("/pictures/captures/shot{i}.png")),
+            kind: EntryKind::Screenshot,
+            taken_at: SystemTime::UNIX_EPOCH + Duration::from_secs(i),
+            size: 1_000,
+        })
+        .collect();
+    app.react(Message::Capture(CaptureReport::History(entries)));
+    app.react(Message::Record(RecordReport::Finished(Entry {
+        path: PathBuf::from("/pictures/captures/film.webm"),
+        kind: EntryKind::Recording,
+        taken_at: SystemTime::UNIX_EPOCH,
+        size: 1,
+    })));
+    let size = (900.0, 620.0);
+    let gap = celestina_tokens::generated::control::SECTION_GAP;
+    for density in Density::ALL {
+        let theme =
+            Theme::with_look(&MaterialStyle::default(), density, Roundness::default()).windowed();
+        let tree = Tree::new(false, &theme);
+        let look = SurfaceLook {
+            theme: &theme,
+            size,
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        let view = ControlSurface::new().build(&look, &tree, std::time::Instant::now(), |cx| {
+            celestina_app::App::view(&app, cx)
+        });
+        let tree = laid_out(view, size);
+        let section = rect_of(&tree, Key::named("selenita-history-section"));
+        let tools = rect_of(&tree, Key::named("selenita-tools"));
+        assert!(
+            (section.y - (tools.y + tools.h) - gap).abs() < 0.5,
+            "{density:?}: gap between the tools and the history: {tools:?} {section:?}"
+        );
+        assert!(
+            section.y + section.h <= size.1 + 0.5,
+            "{density:?}: the history ends inside the window: {section:?}"
+        );
+    }
+}

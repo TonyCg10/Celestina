@@ -1329,6 +1329,7 @@ impl Picker {
             search_width(
                 bar_rect.w,
                 self.search_hold.open_width(self.search.expanded),
+                bar_rect.h,
             ),
             Glide::standard(bar::GLIDE),
         );

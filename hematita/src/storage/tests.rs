@@ -25,9 +25,10 @@ use hematita_engine::{
 
 use super::{
     analysis::{row_key, LIST_SHARE},
-    cancel_scan_key, confirm_key, crumb_key, duplicates_filter_key, empty_filter_key, folder_key,
+    cancel_scan_key, confirm_key, crumb_key, crumb_root_key, delete_key, details_key,
+    duplicates_filter_key, empty_filter_key, folder_key,
     locations::share,
-    map_key, usage_key, DupRow, Handled, Ids, Mode, Msg, Storage,
+    map_key, open_key, scan_key, trash_key, usage_key, DupRow, Handled, Ids, Mode, Msg, Storage,
 };
 use crate::{
     actions::{Actions, Recorder, Request},
@@ -332,6 +333,51 @@ fn scan_shows_progress_and_cancel_stops_it() {
     }
     assert_eq!(page.mode(), Mode::Browsing);
     assert!(recorder.requests().is_empty());
+}
+
+#[test]
+fn the_bar_loses_no_control_at_720() {
+    let scratch = sample("narrow-bar");
+    let (mut page, _, rx) = page();
+    analysed(&mut page, &rx, &scratch.0);
+    let window = (720.0, 600.0);
+    let theme = Theme::dark();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        size: window,
+        ..surface_look(&theme)
+    };
+    let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx| page.view(cx));
+    let mut laid = Tree::new(false, &theme);
+    laid.apply(view, Instant::now());
+    laid.layout_measured(window, measure);
+    let side = theme.control.capsule_height;
+    let keys = [
+        duplicates_filter_key(),
+        empty_filter_key(),
+        scan_key(),
+        open_key(),
+        trash_key(),
+        delete_key(),
+        details_key(),
+    ];
+    let mut edge = f32::MIN;
+    for key in keys {
+        let rect = rect_of(&laid, key);
+        assert!(
+            rect.w >= side - 0.5 && rect.h >= side - 0.5,
+            "{key:?} {rect:?}"
+        );
+        assert!(
+            rect.x >= edge - 0.5,
+            "{key:?} overlaps the one before: {rect:?}"
+        );
+        assert!(rect.x + rect.w <= window.0, "{key:?} is cut: {rect:?}");
+        edge = rect.x + rect.w + theme.spacing.sm;
+    }
+    let root = rect_of(&laid, crumb_root_key());
+    let first = rect_of(&laid, keys[0]);
+    assert!(root.x + root.w <= first.x, "the crumbs overlap the tail");
 }
 
 #[test]

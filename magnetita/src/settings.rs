@@ -354,6 +354,27 @@ impl SettingsPage {
     }
 }
 
+/// Switches a line of the plugins card: two only when each half holds the
+/// longest label, its row padding and gap, and the switch. Text is guessed at
+/// 0.6 of the font size a char, a little over the real mean.
+fn plugins_per_line(inner: f32, cx: &ViewCx<'_>) -> usize {
+    let longest = PLUGINS
+        .iter()
+        .map(|(_, label)| label.chars().count())
+        .max()
+        .unwrap_or(0) as f32;
+    let space = cx.theme.spacing;
+    let half = 2.0 * space.sm
+        + longest * cx.theme.type_scale.row_title * 0.6
+        + space.md
+        + control::CHECK_CAPSULE_WIDTH;
+    if inner >= 2.0 * half + space.sm {
+        2
+    } else {
+        1
+    }
+}
+
 fn note(key: &str, text: &str, cx: &ViewCx<'_>) -> View {
     let mut note = view::text(
         Key::named(key),
@@ -413,8 +434,10 @@ impl Page for SettingsPage {
             cx,
         ));
         let mut plugins = Vec::new();
-        // Two switches a line, one when the window is narrow.
-        let per_line = if cx.size.0 < ADD_ONE_ROW_MIN { 1 } else { 2 };
+        let content = crate::app::content_width(cx.theme, cx.size.0);
+        let inner =
+            celestina_app::page::column_width(content, 4) - 2.0 * cx.theme.metrics.plate_padding;
+        let per_line = plugins_per_line(inner, cx);
         for pair in PLUGINS.chunks(per_line) {
             let mut line = view::row(Key::indexed("magnetita-plugin-line", plugins.len() as u64))
                 .gap(cx.theme.spacing.sm);

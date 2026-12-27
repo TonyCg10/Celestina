@@ -45,9 +45,11 @@ mod toggle;
 mod treemap;
 mod usage_list;
 
-pub use button::{button, button_with_icon, button_within, icon_button, ButtonKind, CAPSULE_ICON};
+pub use button::{
+    button, button_with_icon, button_within, icon_button, tool_button, ButtonKind, CAPSULE_ICON,
+};
 pub use celestina_app_contract::layout::{
-    card, first_section, row, section, section_label, RowState,
+    card, first_section, row, section, section_label, tall_row, RowState,
 };
 pub use celestina_app_kit::animated::{
     equalizer, pulsing_dot, ringing_bell, ringing_phone, EQUALIZER_SIZE,
@@ -62,7 +64,7 @@ pub use pointer_area::{pointer_area, ButtonMask, CursorShape, PointerSpec};
 pub use segmented::{segment_key, segmented, segmented_icons};
 pub use slider::{slider, slider_mute_key, SliderGlyph, SliderSpec};
 pub use spinner::spinner;
-pub use switch::icon_switch;
+pub use switch::{icon_switch, tool_switch};
 pub use thumbnail::{thumbnail, thumbnail_height, ImageHandle, ThumbState};
 pub use toggle::{
     check_capsule, check_capsule_mark, icon_toggle, icon_toggle_glyph, icon_toggle_glyph_in,

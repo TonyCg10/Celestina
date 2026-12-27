@@ -29,7 +29,7 @@ use celestina_ui::{Align, Justify, Track};
 
 use super::{
     icon::entry_icon,
-    layout::{DETAILS_HEIGHT, FOOTER},
+    layout::{footer, DETAILS_HEIGHT},
     Frame,
 };
 use crate::copy;
@@ -548,7 +548,7 @@ pub fn body(
     let items = list_items(ordered);
     let mut tops = item_tops(&items, frame.cx.theme.metrics.large_row);
     // The footer is a blank row, so the last entry clears the capsule.
-    tops.push(tops.last().copied().unwrap_or(0.0) + FOOTER);
+    tops.push(tops.last().copied().unwrap_or(0.0) + footer(frame.cx.theme.metrics.button));
     let rows = Rows::Varied(&tops);
     let view = list(list_key(), state, rows, viewport.h, |i| {
         match items.get(i) {
@@ -578,7 +578,8 @@ pub fn body(
                     utc_offset,
                 },
             ),
-            None => view::col(Key::named("siderita-list-footer")).height(FOOTER),
+            None => view::col(Key::named("siderita-list-footer"))
+                .height(footer(frame.cx.theme.metrics.button)),
         }
     });
     placed(view, viewport)
@@ -751,7 +752,7 @@ pub fn grid_body(
     {
         body.children.push(
             view::col(Key::named("siderita-grid-footer"))
-                .height(FOOTER)
+                .height(footer(frame.cx.theme.metrics.button))
                 .width(viewport.w),
         );
     }
