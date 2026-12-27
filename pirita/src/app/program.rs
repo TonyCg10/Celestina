@@ -788,20 +788,26 @@ pub(super) fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
         children
             .push(view::icon(Key::indexed("pirita-row-glyph", index), glyph, icon::MD).tint(tint));
     }
-    children.push(ui::title_over_detail_in(
+    let mut words = ui::title_over_detail_in(
         "pirita-row",
         index,
         row_data.title,
         &row_data.detail,
         if warn { Role::Warning } else { Role::TextLo },
         cx,
-    ));
+    );
     if row_data.own {
-        children.push(ui::pill(
-            Key::indexed("pirita-row-pill", index),
-            copy::OWN,
-            cx,
-        ));
+        // Under the title, so it lines up whatever the control takes.
+        words = words.child(
+            view::row(Key::indexed("pirita-row-own", index)).child(ui::pill(
+                Key::indexed("pirita-row-pill", index),
+                copy::OWN,
+                cx,
+            )),
+        );
+    }
+    children.push(words);
+    if row_data.own {
         children.push(icon_button(
             row_data.id.reset_key(),
             "rotate-ccw",

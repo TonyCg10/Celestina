@@ -1605,3 +1605,26 @@ fn a_wide_window_splits_the_card_page_and_updates_into_columns() {
     });
     assert!(second(updates, "malaquita-updates"));
 }
+
+#[test]
+fn a_long_package_name_leaves_the_versions_their_room() {
+    let area = (480.0, 900.0);
+    let source = Arc::new(Scripted::new());
+    let mut read = source.updates();
+    let mut long = read.snapshot.packages[0].clone();
+    long.name = "lib32-vulkan-mesa-implicit-layers-and-some-more-words".to_owned();
+    long.origin = celestina_updates::Origin::Repo;
+    read.snapshot.packages.push(long);
+    let mut page = crate::updates::Updates::new(env_of(Arc::clone(&source)));
+    page.read(read);
+    let view = surface_view(area, |cx| {
+        crate::section::SectionView::view(&page, area, cx)
+    });
+    let tree = laid_out(view, area);
+    let key = celestina_ui::Key::indexed(
+        "malaquita-updates-versions",
+        crate::widgets::id_of("Repo0linux"),
+    );
+    let versions = celestina_app::controls::testing::rect_of(&tree, key);
+    assert!(versions.w > 60.0, "versions {versions:?}");
+}

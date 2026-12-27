@@ -1,0 +1,33 @@
+# COH-5 exact change inventory
+
+Base revision	c9324f7bd9de0abd1687138317bf86046c7ddcc6
+Pathspec	AGENTS.md
+Pathspec	VALIDATION.md
+Pathspec	barita/src/antivirus/scan.rs
+Pathspec	barita/src/blocks/page.rs
+Pathspec	docs/evidence/2026-12-27-coh-5.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/COH-5.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-27-aligned-marks-plan.md
+Pathspec	malaquita/src/leftovers/view.rs
+Pathspec	malaquita/src/tests.rs
+Pathspec	malaquita/src/updates/mod.rs
+Pathspec	pirita/src/app/program.rs
+Pathspec	turmalina/src/pages/rows.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	5	65ef2718582ba0038eef64cf3d6d0f4710d67201d51489e036ce00138725bd6c	AGENTS.md
+10	0	ed2f6435f9254144e69d81e029eab3e6230ccf65b1240d5aa69414066a5dc5f3	VALIDATION.md
+10	1	0668dc099152748d6f2bbf335837c5477aeb7a30eee489acfcd3506ea0890867	barita/src/antivirus/scan.rs
+10	1	133015992be088d917e724838341edcb0f9fba265904ee5e54cee12f203cd405	barita/src/blocks/page.rs
+38	0	7a05350b4ad4ba7d9fcb1aedecbb0f3d5c8c5719b7aad3763d4bf2b3ff730c1a	docs/evidence/2026-12-27-coh-5.md
+33	0	self	docs/inventories/2026-11-25-cel-tracks-docs/COH-5.numstat.tsv
+1	0	2242758ae6fb162fb0c8fcc014232f7b405955ac75a8ac1a80aab679514cd8af	docs/plans/active/2026-11-25-cel-tracks-docs.md
+20	0	822298665ab55ec4e431eddef84e69cd3504a13d58dd4ec01c1a5685ec10ab09	docs/superpowers/plans/2026-12-27-aligned-marks-plan.md
+73	43	ce6bc03165ec78d9fac40dbd4b676802cac3ee4bfe2e1153be37c94b3a437fb2	malaquita/src/leftovers/view.rs
+23	0	86837a89dd8394a76d8e2215fc5d800225b87e000d8a441bc19dc80fe9383e8e	malaquita/src/tests.rs
+69	48	d4cd2ace6a79bae5fdfefbd5489d61b2148bdb89d03359a74b47107f8bc12e88	malaquita/src/updates/mod.rs
+13	7	2e7ac92822128cd64b9c082c0ed7f9e14ec0021aadcba6c6ff6cfe7b656863ba	pirita/src/app/program.rs
+18	11	3342574d543ee798ccc15e82f379cd41f3a1e07c30194af81cf602884b9c8055	turmalina/src/pages/rows.rs

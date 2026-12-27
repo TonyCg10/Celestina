@@ -461,3 +461,13 @@ No suite-level author validation has been closed under this system yet.
 - **Pass condition:** nothing reads sharp through the capsule; the place opens in a tab behind; the tab closes
 - **Result:** not run
 - **Evidence:** not yet written
+
+### VAL-COH-24 — Aligned row badges
+
+- **Status:** pending
+- **Related implementation:** COH-5
+- **Requires:** Malaquita, Barita, Turmalina and Pirita installed from COH-5, reopened
+- **Procedure:** open Malaquita's updates and leftovers, Barita's block rules and watched folders, a Turmalina device page and a Pirita program with its own settings, wide and narrow
+- **Pass condition:** badges line up in each list; the updates summary shows three separate blocks; nothing is clipped
+- **Result:** not run
+- **Evidence:** not yet written

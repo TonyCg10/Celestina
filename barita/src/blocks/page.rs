@@ -708,6 +708,9 @@ fn group_header(group: &Group, cx: &ViewCx<'_>) -> View {
     row
 }
 
+/// The share of the card a rule's destination takes when marks follow it.
+const DEST_SHARE: f32 = 0.3;
+
 /// A rule's row: what is rejected with its marks beside it, how, today's attempts and the ×.
 fn rule_row(
     env: &Env,
@@ -784,9 +787,15 @@ fn rule_row(
         Role::TextLo,
     );
     let what = dest_text(rule.dest.as_ref()).unwrap_or_else(|| words::WHOLE_NETWORK.to_owned());
+    let mut what = view::text(part(7), &what, first).elide().min_width(0.0);
+    if !marks.is_empty() {
+        // A width from the card, not from the title line: what trails differs by row.
+        what.style.flex_basis = taffy::Dimension::length(inner * DEST_SHARE);
+        what.style.flex_grow = 0.0;
+    }
     let mut title = view::row(part(6))
         .gap(theme.spacing.sm)
-        .child(view::text(part(7), &what, first).elide().min_width(0.0))
+        .child(what)
         .children(marks);
     title.style.align_items = AlignItems::CENTER;
     let mut labels = view::col(part(8))

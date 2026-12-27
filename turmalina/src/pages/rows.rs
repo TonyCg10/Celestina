@@ -76,24 +76,31 @@ fn words(row: &Row<'_>, cx: &ViewCx<'_>) -> View {
         );
     }
     column.style.min_size.width = LengthPercentageAuto::length(0.0);
+    if row.own {
+        // Under the title, so it lines up whatever the control takes.
+        column = column.child(
+            view::row(indexed("turmalina-row-own", row.part)).child(look::pill(
+                indexed("turmalina-row-pill", row.part),
+                copy::OWN,
+                cx,
+            )),
+        );
+    }
     column
 }
 
-/// The "Propio" pill and the way back to the base.
+/// The way back to the base, on a row with its own value.
 fn own_marks(row: &Row<'_>, cx: &ViewCx<'_>) -> Vec<View> {
     if !row.own {
         return Vec::new();
     }
-    vec![
-        look::pill(indexed("turmalina-row-pill", row.part), copy::OWN, cx),
-        icon_button(
-            row.part.key(Node::Reset),
-            "rotate-ccw",
-            Label::new(copy::BACK_TO_ALL),
-            true,
-            cx,
-        ),
-    ]
+    vec![icon_button(
+        row.part.key(Node::Reset),
+        "rotate-ccw",
+        Label::new(copy::BACK_TO_ALL),
+        true,
+        cx,
+    )]
 }
 
 fn frame(row: &Row<'_>, children: Vec<View>, cx: &ViewCx<'_>) -> View {

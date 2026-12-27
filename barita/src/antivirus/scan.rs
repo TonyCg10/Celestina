@@ -11,7 +11,7 @@ use celestina_app::{
 };
 use celestina_app_kit::page;
 use celestina_paint::Role;
-use celestina_tokens::generated::icon;
+use celestina_tokens::generated::{control, icon};
 use celestina_ui::view;
 use taffy::LengthPercentage;
 
@@ -297,6 +297,15 @@ fn folder_row(
             enabled,
             cx,
         ));
+    } else {
+        // The room of the × the other rows have, so «vigilada» lines up.
+        entry.trailing.push(
+            view::row(celestina_ui::Key::indexed(
+                "barita-scan-no-remove",
+                index as u64,
+            ))
+            .size(control::ICON_BUTTON_SIZE, control::ICON_BUTTON_SIZE),
+        );
     }
     entry.build(width, cx)
 }

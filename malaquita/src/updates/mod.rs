@@ -14,7 +14,7 @@ use celestina_app::{
 };
 use celestina_app_pieces::{chip, row as list_row, Cut, Lead, RowSpec, Tone};
 use celestina_paint::{Role, Weight};
-use celestina_ui::{view, Align, Justify, Key};
+use celestina_ui::{view, Align, Justify, Key, Track};
 use celestina_updates::{
     checkupdates_outcome, flatpak_outcome, paru_outcome, Origin, Outcome, Package, Snapshot,
 };
@@ -51,6 +51,8 @@ fn rule(part: u64) -> View {
 
 /// Repository rows shown before «Mostrar las N restantes».
 const FIRST_ROWS: usize = 8;
+/// The most of a package row its name column takes.
+const NAME_SHARE: f32 = 0.45;
 /// Most news items shown.
 const MAX_NEWS: usize = 3;
 const NEWS_URL: &str = "https://archlinux.org/feeds/news/";
@@ -510,9 +512,12 @@ impl Updates {
             } else {
                 ordered.len()
             };
-            for (at, package) in ordered.iter().take(limit).enumerate() {
-                rows.push(package_row(at, origin, package, inner, cx));
-            }
+            rows.push(package_grid(
+                origin,
+                &ordered[..limit.min(ordered.len())],
+                inner,
+                cx,
+            ));
             if ordered.len() > limit {
                 rows.push(button(
                     more_key(),
@@ -776,10 +781,9 @@ impl Updates {
     }
 }
 
-fn package_row(at: usize, origin: Origin, package: &Package, width: f32, cx: &ViewCx<'_>) -> View {
+/// One group's packages: name, reboot badge and versions in columns, so the badges line up.
+fn package_grid(origin: Origin, packages: &[&Package], width: f32, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
-    let seed = id_of(&format!("{origin:?}{at}{}", package.name));
-    let reboot = origin == Origin::Repo && news::needs_reboot(std::slice::from_ref(&package.name));
     let name = style(
         theme.type_scale.row_title,
         Weight::Regular,
@@ -792,43 +796,61 @@ fn package_row(at: usize, origin: Origin, package: &Package, width: f32, cx: &Vi
         true,
         Role::TextLo,
     );
-    let mut row = view::row(Key::indexed("malaquita-updates-row", seed))
-        .width(width)
-        .height(theme.metrics.window_row)
-        .gap(theme.spacing.md)
-        .padding_xy(theme.spacing.sm, 0.0)
-        .align(Align::Center)
-        .child(
-            view::text(
-                Key::indexed("malaquita-updates-name", seed),
-                &package.name,
-                name,
-            )
-            .elide()
-            .min_width(0.0),
+    let mut grid = view::grid(Key::indexed(
+        "malaquita-updates-grid",
+        id_of(&format!("{origin:?}")),
+    ))
+    .width(width)
+    .padding_xy(theme.spacing.sm, 0.0)
+    .columns(&[Track::Auto, Track::Auto, Track::Share(1.0)]);
+    grid.style.gap.width = taffy::LengthPercentage::length(theme.spacing.md);
+    for (at, package) in packages.iter().enumerate() {
+        let seed = id_of(&format!("{origin:?}{at}{}", package.name));
+        let cell = |part: &'static str| {
+            view::row(Key::indexed(part, seed))
+                .height(theme.metrics.window_row)
+                .min_width(0.0)
+                .align(Align::Center)
+        };
+        // A long name is cut before it takes the versions' room.
+        let mut named = cell("malaquita-updates-row");
+        named.style.max_size.width = taffy::LengthPercentageAuto::length(width * NAME_SHARE);
+        grid = grid.child(
+            named.child(
+                view::text(
+                    Key::indexed("malaquita-updates-name", seed),
+                    &package.name,
+                    name,
+                )
+                .elide()
+                .min_width(0.0),
+            ),
         );
-    if reboot {
-        row = row.child(
-            chip(
-                Key::indexed("malaquita-updates-reboot", seed),
-                copy::updates::ASKS_REBOOT,
-                Tone::Warn,
-                cx,
-            )
-            .shrink(0.0),
+        let mut mark = cell("malaquita-updates-mark");
+        if origin == Origin::Repo && news::needs_reboot(std::slice::from_ref(&package.name)) {
+            mark = mark.child(
+                chip(
+                    Key::indexed("malaquita-updates-reboot", seed),
+                    copy::updates::ASKS_REBOOT,
+                    Tone::Warn,
+                    cx,
+                )
+                .shrink(0.0),
+            );
+        }
+        grid = grid.child(mark).child(
+            cell("malaquita-updates-end").justify(Justify::End).child(
+                view::text(
+                    Key::indexed("malaquita-updates-versions", seed),
+                    &copy::updates::versions(&package.from, &package.to),
+                    version,
+                )
+                .elide()
+                .min_width(0.0),
+            ),
         );
     }
-    let mut spacer = view::row(Key::indexed("malaquita-updates-spacer", seed)).grow();
-    spacer.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-    row.child(spacer).child(
-        view::text(
-            Key::indexed("malaquita-updates-versions", seed),
-            &copy::updates::versions(&package.from, &package.to),
-            version,
-        )
-        .elide()
-        .min_width(0.0),
-    )
+    grid
 }
 
 impl SectionView for Updates {
@@ -859,7 +881,7 @@ impl SectionView for Updates {
             content = content.children(helper_hint(state, width, cx));
         }
         // One card on top: the state, its actions and everything said about the update.
-        let inner = width - 2.0 * theme.metrics.plate_padding;
+        let inner = width - 2.0 * theme.spacing.lg;
         let mut summary = vec![self.summary_head(read, total, inner, cx)];
         summary.extend(self.reboot_block(inner, cx));
         // The other groups' failed check is said even with AppImages to list.
@@ -965,12 +987,11 @@ impl SectionView for Updates {
                 ));
             }
         }
-        content = content.child(plate(
-            Key::named("malaquita-updates-summary"),
-            summary,
-            width,
-            cx,
-        ));
+        content = content.child(
+            plate(Key::named("malaquita-updates-summary"), summary, width, cx)
+                .gap(theme.spacing.md)
+                .padding_xy(theme.spacing.lg, theme.spacing.lg),
+        );
         if total == 0 && !read.snapshot.has_error() {
             content = content.child(blank(
                 "malaquita-updates-uptodate",
