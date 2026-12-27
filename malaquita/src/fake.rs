@@ -618,4 +618,9 @@ impl Source for Scripted {
         lock(&self.barita).push(app_id.to_owned());
         Ok(())
     }
+
+    fn open_profile(&self, profile: &str) -> Result<(), String> {
+        lock(&self.barita).push(format!("calisto:{profile}"));
+        Ok(())
+    }
 }

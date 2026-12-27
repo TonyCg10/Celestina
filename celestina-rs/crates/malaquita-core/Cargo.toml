@@ -11,6 +11,8 @@ description = "Malaquita's domain: catalog, search, package reads, flatpak, hist
 malaquita-proto = { path = "../malaquita-proto" }
 # The pending-updates domain the shell also uses.
 celestina-updates.workspace = true
+# The AppImage wire types: what Calisto reports and the actions it takes.
+calisto-client = { path = "../calisto-client" }
 # XDG directories, bounded reads, private directories, the socket checks.
 celestina-core.workspace = true
 # Read-only handle on the sync and local databases (libalpm.so.16).

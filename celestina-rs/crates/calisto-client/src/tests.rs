@@ -14,7 +14,7 @@ use crate::proto::*;
 use crate::{backoff, CalistoConfig, CallError, Client, Link, NEEDS_NEWER};
 
 mod handed;
-mod isolation;
+pub(crate) mod isolation;
 mod net;
 
 const FIXTURES: &[(&str, &str)] = &[

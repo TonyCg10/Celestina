@@ -1,6 +1,7 @@
 //! What the panel runs: a job is an ordered list of steps (the helper, paru under an AUR
 //! session, Flatpak, the user's own deletions), built from what the person asked for.
 
+use calisto_client::Action as CalistoAction;
 use malaquita_core::{
     cleanup::{CleanRow, RowId},
     flatpak::{Installation, Ref},
@@ -29,6 +30,8 @@ pub enum Step {
     FlatpakRemove(Vec<(Installation, Ref)>),
     /// The user-owned cleanup rows: paru clones and `~/.cache` directories.
     CleanUser(Vec<CleanRow>),
+    /// One `AppImage` job of Calisto.
+    Appimage(CalistoAction),
 }
 
 impl Step {
@@ -44,6 +47,7 @@ impl Step {
             Step::Aur { .. } => copy::job::AUR,
             Step::Flatpak { .. } | Step::FlatpakRemove(_) => copy::job::FLATPAK,
             Step::CleanUser(_) => copy::job::USER_FILES,
+            Step::Appimage(_) => copy::appimage::LABEL,
         }
     }
 }
@@ -197,6 +201,11 @@ impl Job {
         }
     }
 
+    /// One `AppImage` action of Calisto, shown as `title`.
+    pub fn appimage(title: String, action: CalistoAction) -> Job {
+        plain(title, copy::appimage::LABEL, vec![Step::Appimage(action)])
+    }
+
     /// The system upgrade: the one operation that refreshes the databases.
     pub fn upgrade_system(reboot: bool) -> Job {
         let mut job = plain(
@@ -263,6 +272,12 @@ impl Job {
         let mut job = plain(copy::job::UPDATING_ALL.to_owned(), "", steps);
         job.reboot = reboot;
         job
+    }
+
+    /// Updates these `AppImage` programs, one after the other.
+    pub fn appimage_updates(actions: Vec<calisto_client::Action>) -> Job {
+        let steps = actions.into_iter().map(Step::Appimage).collect();
+        plain(copy::updates::APPIMAGE_JOB.to_owned(), "", steps)
     }
 
     /// Removes `names` and the dependencies nothing else uses (`pacman -Rs`).

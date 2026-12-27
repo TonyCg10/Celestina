@@ -2047,6 +2047,7 @@ name = "malaquita-core"
 version = "0.1.0"
 dependencies = [
  "alpm",
+ "calisto-client",
  "celestina-core",
  "celestina-updates",
  "flate2",

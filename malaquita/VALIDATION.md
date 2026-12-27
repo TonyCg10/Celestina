@@ -92,3 +92,58 @@ and installs Calisto's window-approval release.
 - **Pass condition:** Malaquita opens (or rises) on Actualizaciones instead of a terminal; with `malaquita` off the search path the old terminal update still runs
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-9 — An AppImage installs from the file manager
+
+- **Status:** pending
+- **Related implementation:** `MAL-2`, plan
+  `docs/superpowers/plans/2026-12-26-malaquita-appimage-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.11 or later running
+- **Procedure:** double click `Obsidian-1.16.2.AppImage` (samples in `CODIGO/spikes/calisto-f5b/muestras`), check nothing, press «Instalar»
+- **Pass condition:** the sheet opens in Malaquita with no permission checked; the panel shows the phases; Obsidian appears in the menu and opens isolated
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-10 — An AppImage installs from the button
+
+- **Status:** pending
+- **Related implementation:** `MAL-2`, plan
+  `docs/superpowers/plans/2026-12-26-malaquita-appimage-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.11 or later running
+- **Procedure:** in Instalados press «Instalar un AppImage…», pick `krita-5.3.5-x86_64.AppImage`, then install
+- **Pass condition:** the same sheet and the row appears under the «AppImage» filter
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-11 — An AppImage updates and goes back
+
+- **Status:** pending
+- **Related implementation:** `MAL-2`, plan
+  `docs/superpowers/plans/2026-12-26-malaquita-appimage-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.11 or later running
+- **Procedure:** in Actualizaciones update Krita, then «Volver a la anterior» on its card
+- **Pass condition:** the group counts it, the update applies and the previous version returns
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-12 — An AppImage is removed
+
+- **Status:** pending
+- **Related implementation:** `MAL-2`, plan
+  `docs/superpowers/plans/2026-12-26-malaquita-appimage-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.11 or later running
+- **Procedure:** «Quitar» on the card and confirm
+- **Pass condition:** the menu entry and the program go, the `.AppImage` file is in the trash and the profile folder stays
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-13 — A refusal is said
+
+- **Status:** pending
+- **Related implementation:** `MAL-2`, plan
+  `docs/superpowers/plans/2026-12-26-malaquita-appimage-plan.md`
+- **Requires:** the landed and deployed `malaquita` and Calisto 0.11 or later running
+- **Procedure:** stop Calisto, open a file and Actualizaciones
+- **Pass condition:** Malaquita says Calisto does not answer and the other groups stay as they were
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

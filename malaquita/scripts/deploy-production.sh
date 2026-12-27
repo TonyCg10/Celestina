@@ -15,6 +15,12 @@ app_id=org.celestina.Malaquita
 
 production_require_verified "$suite_root" malaquita
 
+# The entry that opens an AppImage file; installed first so the database
+# refresh of the next call covers it.
+production_install_file \
+    "$project_root/$app_id.AppImage.desktop" \
+    "$prefix/share/applications/$app_id.AppImage.desktop" 0644
+
 production_install_xdg_application \
     "$suite_root/celestina/target/release/malaquita" malaquita "$app_id" \
     "$project_root/$app_id.desktop" \

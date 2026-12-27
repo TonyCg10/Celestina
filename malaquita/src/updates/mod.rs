@@ -6,17 +6,20 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use calisto_client::appimages::{AppimageItem, CheckResult, UpdateKind};
+use calisto_client::{Action, Reason};
 use celestina_app::{
     controls::{button, button_with_icon, ButtonKind},
     AppCx, TickCx, UiEvent, View, ViewCx,
 };
-use celestina_app_pieces::{chip, Tone};
+use celestina_app_pieces::{chip, row as list_row, Cut, Lead, RowSpec, Tone};
 use celestina_paint::{Role, Weight};
-use celestina_ui::{view, Align, Key};
+use celestina_ui::{view, Align, Justify, Key};
 use celestina_updates::{
     checkupdates_outcome, flatpak_outcome, paru_outcome, Origin, Outcome, Package, Snapshot,
 };
 use malaquita_core::{
+    appimage::update_actions,
     history,
     install::HelperState,
     news::{self, NewsItem},
@@ -25,7 +28,7 @@ use malaquita_core::{
 
 use crate::{
     copy, exec,
-    jobs::{names_of, Job},
+    jobs::{names_of, Job, Step},
     section::{Load, PageRequest, SectionMessage, SectionView},
     source::Env,
     widgets::{blank, column, helper_hint, id_of, note, plate, style, Scroller},
@@ -57,6 +60,11 @@ pub struct UpdatesRead {
 #[derive(Debug)]
 pub enum Msg {
     Read(UpdatesRead),
+    /// What `appimage_check` answered, or why it did not.
+    Checked(
+        Option<String>,
+        Result<Result<Vec<CheckResult>, Reason>, String>,
+    ),
 }
 
 fn now_unix() -> u64 {
@@ -172,11 +180,23 @@ pub fn terminal_key() -> Key {
 pub fn check_key() -> Key {
     Key::named("malaquita-updates-check")
 }
+pub fn system_retry_key() -> Key {
+    Key::named("malaquita-updates-system-retry-button")
+}
 pub fn retry_key() -> Key {
     Key::named("malaquita-updates-retry")
 }
 pub fn group_key(origin: Origin) -> Key {
     Key::indexed("malaquita-updates-group", origin as u64)
+}
+pub fn appimage_key() -> Key {
+    Key::named("malaquita-updates-appimage")
+}
+pub fn appimage_review_key(index: usize) -> Key {
+    Key::indexed("malaquita-updates-appimage-review", index as u64)
+}
+pub fn appimage_retry_key(index: usize) -> Key {
+    Key::indexed("malaquita-updates-appimage-retry", index as u64)
 }
 fn more_key() -> Key {
     Key::named("malaquita-updates-more")
@@ -196,6 +216,14 @@ pub struct Updates {
     helper: Option<HelperState>,
     requests: Vec<PageRequest>,
     scroller: Scroller,
+    /// Calisto's items, read again when its areas change.
+    apps: Vec<AppimageItem>,
+    /// What the checks answered, one entry per app asked about.
+    checked: Vec<CheckResult>,
+    /// The last check of everything did not answer: it counts for every app without an entry.
+    unanswered: bool,
+    /// Calisto refused the last check: it is turned off there, not broken.
+    refused: Option<Reason>,
 }
 
 /// The page of this section.
@@ -205,7 +233,12 @@ pub fn page(env: &Env) -> Box<dyn SectionView> {
 
 impl Updates {
     pub fn new(env: Env) -> Updates {
+        let apps = crate::appimage::installed(&*env.calisto);
         Updates {
+            apps,
+            checked: Vec::new(),
+            unanswered: false,
+            refused: None,
             env,
             load: Load::Idle,
             checking: false,
@@ -229,6 +262,76 @@ impl Updates {
             |msg| crate::app::Message::Section(SectionMessage::Updates(msg)),
         ) {
             eprintln!("malaquita: no thread for the update check: {error}");
+        }
+        self.check_appimages(None);
+    }
+
+    fn check_appimages(&mut self, name: Option<String>) {
+        let calisto = std::sync::Arc::clone(&self.env.calisto);
+        if let Err(error) = self.env.workers.spawn(
+            move || {
+                let result = calisto
+                    .appimage_check(name.as_deref())
+                    .map_err(|e| calisto_client::copy::call_error(&e));
+                Msg::Checked(name, result)
+            },
+            |msg| crate::app::Message::Section(SectionMessage::Updates(msg)),
+        ) {
+            eprintln!("malaquita: no thread for the AppImage check: {error}");
+        }
+    }
+
+    /// What `appimage_check` answered for `name`, or for every app (`None`). The answer about
+    /// one app says nothing about the others.
+    pub fn checked(
+        &mut self,
+        name: Option<String>,
+        result: Result<Result<Vec<CheckResult>, Reason>, String>,
+    ) {
+        if let Ok(Err(reason)) = &result {
+            if name.is_none() || *reason == Reason::Disabled {
+                self.refused = Some(reason.clone());
+                return;
+            }
+        }
+        self.refused = None;
+        let answer = match result {
+            Ok(Ok(results)) => Ok(results),
+            Ok(Err(reason)) => Err(copy::appimage::refusal(&reason)),
+            Err(error) => Err(error),
+        };
+        match name {
+            None => {
+                self.unanswered = answer.is_err();
+                self.checked = answer.unwrap_or_default();
+            }
+            Some(name) => {
+                let entry = match answer {
+                    Ok(results) => results.into_iter().find(|r| r.name == name),
+                    Err(error) => Some(CheckResult {
+                        name: name.clone(),
+                        available: None,
+                        error: Some(error),
+                    }),
+                };
+                self.checked.retain(|r| r.name != name);
+                self.checked.push(entry.unwrap_or(CheckResult {
+                    name,
+                    available: None,
+                    error: None,
+                }));
+            }
+        }
+    }
+
+    /// Whether the check of `item` failed.
+    fn check_error(&self, item: &AppimageItem) -> bool {
+        match self.checked.iter().find(|r| r.name == item.key) {
+            Some(result) => result.error.is_some(),
+            None => {
+                item.update.error.is_some()
+                    || (self.unanswered && item.update.kind != UpdateKind::None)
+            }
         }
     }
 
@@ -267,6 +370,16 @@ impl Updates {
             .filter(|state| **state != HelperState::Ready)
     }
 
+    /// The updates the `AppImage` group can run now.
+    fn appimage_actions(&self) -> Vec<Action> {
+        update_actions(&self.apps)
+    }
+
+    /// What is pending in all four groups.
+    fn pending(&self) -> usize {
+        self.data().map_or(0, |read| read.snapshot.count()) + self.appimage_actions().len()
+    }
+
     /// «Actualizar todo» as a job.
     pub fn update_all_job(&self) -> Job {
         let aur: Vec<String> = self
@@ -275,11 +388,16 @@ impl Updates {
             .map(|p| p.name.clone())
             .collect();
         let shown = names_of(&aur).unwrap_or_default();
-        Job::update_all(
-            shown,
-            !self.packages(Origin::Flatpak).is_empty(),
-            !self.reboot_packages().is_empty(),
-        )
+        let flatpak = !self.packages(Origin::Flatpak).is_empty();
+        let mut job = Job::update_all(shown, flatpak, !self.reboot_packages().is_empty());
+        // With only AppImages pending there is nothing to ask a password for.
+        let system = self.data().is_some_and(|read| read.snapshot.count() > 0);
+        if !system && !self.appimage_actions().is_empty() {
+            job.steps.clear();
+        }
+        job.steps
+            .extend(self.appimage_actions().into_iter().map(Step::Appimage));
+        job
     }
 
     fn group_job(&self, origin: Origin) -> Job {
@@ -390,6 +508,123 @@ impl Updates {
             cx,
         )
     }
+
+    fn appimage_view(&self, width: f32, cx: &ViewCx<'_>) -> View {
+        let theme = cx.theme;
+        let inner = width - 2.0 * theme.metrics.plate_padding;
+        let actions = self.appimage_actions().len();
+        let head_line = if self.unanswered || self.refused.is_some() {
+            copy::updates::NOT_CHECKED.to_owned()
+        } else {
+            copy::updates::count(actions)
+        };
+        let mut head = vec![list_row(
+            Key::named("malaquita-updates-appimage-head"),
+            RowSpec {
+                lead: Lead::None,
+                title: copy::updates::APPIMAGE,
+                detail: Some(&head_line),
+                detail_cut: Cut::End,
+                selected: false,
+                enabled: true,
+                trailing: Vec::new(),
+            },
+            cx,
+        )];
+        if actions > 0 {
+            head.push(
+                view::row(Key::named("malaquita-updates-appimage-actions"))
+                    .justify(Justify::End)
+                    .child(button(
+                        appimage_key(),
+                        copy::updates::APPIMAGE_UPDATE,
+                        ButtonKind::Normal,
+                        true,
+                        cx,
+                    )),
+            );
+        }
+        let mut rows = head;
+        if let Some(reason) = &self.refused {
+            let why = match reason {
+                Reason::Disabled => copy::updates::CHECK_OFF.to_owned(),
+                other => copy::appimage::refusal(other),
+            };
+            rows.push(note(
+                Key::named("malaquita-updates-appimage-refused"),
+                "info",
+                &why,
+                inner,
+                cx,
+            ));
+        }
+        for (at, item) in self.apps.iter().enumerate() {
+            let host = item.update.r#where.as_deref();
+            let mut trailing = Vec::new();
+            let line = if item.review.is_some() {
+                trailing.push(
+                    button(
+                        appimage_review_key(at),
+                        copy::appimage::REVIEW,
+                        ButtonKind::Main,
+                        true,
+                        cx,
+                    )
+                    .shrink(0.0),
+                );
+                format!(
+                    "{} {}",
+                    copy::appimage::REVIEW_NEEDED,
+                    copy::updates::REVIEW_LINE
+                )
+            } else if let Some(to) = &item.update.available {
+                copy::updates::available(item.version.as_deref(), to, host)
+            } else if self.check_error(item) {
+                trailing.push(
+                    button(
+                        appimage_retry_key(at),
+                        copy::updates::RETRY,
+                        ButtonKind::Normal,
+                        true,
+                        cx,
+                    )
+                    .shrink(0.0),
+                );
+                copy::updates::check_failed(host)
+            } else if let Some(failure) = &item.last_failure {
+                copy::appimage::refusal(&failure.reason)
+            } else {
+                let state = if item.update.kind == UpdateKind::None {
+                    copy::updates::NOT_BY_ITSELF
+                } else {
+                    copy::updates::CURRENT
+                };
+                match &item.version {
+                    Some(version) => format!("{state} · {version}"),
+                    None => state.to_owned(),
+                }
+            };
+            rows.push(list_row(
+                Key::indexed("malaquita-updates-appimage-row", at as u64),
+                RowSpec {
+                    lead: Lead::None,
+                    title: &item.name,
+                    detail: Some(&line),
+                    detail_cut: Cut::Wrap,
+                    selected: false,
+                    enabled: true,
+                    trailing,
+                },
+                cx,
+            ));
+        }
+        plate(
+            Key::named("malaquita-updates-appimage-card"),
+            rows,
+            inner + 2.0 * theme.metrics.plate_padding,
+            cx,
+        )
+    }
 }
 
 fn package_row(at: usize, origin: Origin, package: &Package, width: f32, cx: &ViewCx<'_>) -> View {
@@ -465,11 +700,11 @@ impl SectionView for Updates {
             Load::Failed => return self.failed_view(cx),
             Load::Ready(read) => read,
         };
-        if read.snapshot.has_error() && read.snapshot.packages.is_empty() {
+        if read.snapshot.has_error() && read.snapshot.packages.is_empty() && self.apps.is_empty() {
             return self.failed_view(cx);
         }
         let width = area.0;
-        let total = read.snapshot.count();
+        let total = self.pending();
         let mut content = column(Key::named("malaquita-updates-col"), width, theme);
         if let Some(state) = self.blocked() {
             content = content.children(helper_hint(state, width, cx));
@@ -493,7 +728,9 @@ impl SectionView for Updates {
         .elide()
         .grow()
         .min_width(0.0);
-        let (key, glyph, words) = if self.blocked().is_some() {
+        // The terminal updates the system only: with just AppImages left it has nothing to do.
+        let terminal = self.blocked().is_some() && read.snapshot.count() > 0;
+        let (key, glyph, words) = if terminal {
             (terminal_key(), "terminal", copy::updates::IN_TERMINAL)
         } else {
             (all_key(), "arrow-down", copy::updates::ALL)
@@ -520,6 +757,28 @@ impl SectionView for Updates {
                     cx,
                 )),
         );
+        // The other groups' failed check is said even with AppImages to list.
+        if read.snapshot.has_error() && read.snapshot.packages.is_empty() {
+            content = content
+                .child(note(
+                    Key::named("malaquita-updates-system-failed"),
+                    "circle-alert",
+                    copy::updates::FAILED_TEXT,
+                    width,
+                    cx,
+                ))
+                .child(
+                    view::row(Key::named("malaquita-updates-system-retry"))
+                        .justify(Justify::End)
+                        .child(button(
+                            system_retry_key(),
+                            copy::updates::RETRY,
+                            ButtonKind::Normal,
+                            !self.checking,
+                            cx,
+                        )),
+                );
+        }
         if total == 0 && !read.snapshot.has_error() {
             content = content.child(blank(
                 "malaquita-updates-uptodate",
@@ -545,7 +804,33 @@ impl SectionView for Updates {
                 cx,
             ));
         }
-        if total > 0 {
+        let attention = self
+            .apps
+            .iter()
+            .any(|a| a.review.is_some() || self.check_error(a))
+            || (self.refused.is_some() && !self.apps.is_empty());
+        if let Some(why) = crate::appimage::unavailable(&*self.env.calisto) {
+            content = content
+                .child(note(
+                    Key::named("malaquita-updates-calisto"),
+                    "circle-alert",
+                    why,
+                    width,
+                    cx,
+                ))
+                .child(
+                    view::row(Key::named("malaquita-updates-calisto-actions"))
+                        .justify(Justify::End)
+                        .child(button(
+                            retry_key(),
+                            copy::updates::RETRY,
+                            ButtonKind::Normal,
+                            true,
+                            cx,
+                        )),
+                );
+        }
+        if total > 0 || attention {
             for (at, item) in read.news.iter().take(MAX_NEWS).enumerate() {
                 let row = view::row(Key::indexed("malaquita-updates-news-row", at as u64))
                     .gap(theme.spacing.sm)
@@ -593,6 +878,15 @@ impl SectionView for Updates {
                 width,
                 cx,
             ));
+            if !self.apps.is_empty() {
+                content = content.child(self.appimage_view(width, cx)).child(note(
+                    Key::named("malaquita-updates-appimage-note"),
+                    "info",
+                    copy::updates::APPIMAGE_NOTE,
+                    width,
+                    cx,
+                ));
+            }
         }
         self.scroller.view(scroll_key(), content, area.1)
     }
@@ -602,7 +896,7 @@ impl SectionView for Updates {
             UiEvent::Scroll(..) => self.scroller.event(ev),
             UiEvent::Click(key) | UiEvent::Activate(key) => {
                 let key = *key;
-                if key == check_key() || key == retry_key() {
+                if key == check_key() || key == retry_key() || key == system_retry_key() {
                     if !self.checking {
                         self.start();
                     }
@@ -615,6 +909,23 @@ impl SectionView for Updates {
                 if key == terminal_key() {
                     self.requests.push(PageRequest::TerminalUpdate);
                     return true;
+                }
+                if key == appimage_key() {
+                    let job = Job::appimage_updates(self.appimage_actions());
+                    self.requests.push(PageRequest::Run(job));
+                    return true;
+                }
+                for (at, item) in self.apps.iter().enumerate() {
+                    if key == appimage_review_key(at) {
+                        self.requests
+                            .push(PageRequest::OpenProfile(item.profile.clone()));
+                        return true;
+                    }
+                    if key == appimage_retry_key(at) {
+                        let name = item.key.clone();
+                        self.check_appimages(Some(name));
+                        return true;
+                    }
                 }
                 if key == more_key() {
                     self.expanded = true;
@@ -646,8 +957,10 @@ impl SectionView for Updates {
     }
 
     fn message(&mut self, msg: SectionMessage, _cx: &mut AppCx<'_>) {
-        if let SectionMessage::Updates(Msg::Read(read)) = msg {
-            self.read(read);
+        match msg {
+            SectionMessage::Updates(Msg::Read(read)) => self.read(read),
+            SectionMessage::Updates(Msg::Checked(name, result)) => self.checked(name, result),
+            _ => {}
         }
     }
 
@@ -661,7 +974,17 @@ impl SectionView for Updates {
         self.shown();
     }
 
+    fn calisto_changed(&mut self) {
+        self.apps = crate::appimage::installed(&*self.env.calisto);
+        // A check that found nobody is asked again once Calisto is back.
+        if self.unanswered && crate::appimage::ready(&*self.env.calisto) {
+            self.unanswered = false;
+            self.check_appimages(None);
+        }
+    }
+
     fn invalidate(&mut self) {
+        self.calisto_changed();
         if !matches!(self.load, Load::Loading) && !self.checking {
             self.load = Load::Idle;
             self.expanded = false;
@@ -677,9 +1000,7 @@ impl SectionView for Updates {
     }
 
     fn badge(&self) -> u32 {
-        self.data().map_or(0, |read| {
-            u32::try_from(read.snapshot.count()).unwrap_or(u32::MAX)
-        })
+        u32::try_from(self.pending()).unwrap_or(u32::MAX)
     }
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {

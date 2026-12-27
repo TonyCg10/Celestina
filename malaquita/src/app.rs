@@ -4,6 +4,7 @@
 
 use std::{
     cell::Cell,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -11,8 +12,8 @@ use std::{
 use celestina_app::{
     controls::{icon_button, text_field, Label},
     nav::{self, Section as NavSection},
-    topbar, App, AppCx, FieldId, Key, Notice, NoticeKind, Shortcut, TickCx, UiEvent, View, ViewCx,
-    WindowOptions,
+    topbar, App, AppCx, FieldId, FileFilter, Key, Notice, NoticeKind, Shortcut, TickCx, UiEvent,
+    View, ViewCx, WindowOptions,
 };
 use celestina_app_pieces::{self as pieces, search_button_key, search_shortcut, Frame};
 use celestina_paint::IconThemes;
@@ -20,13 +21,18 @@ use celestina_ui::view;
 use malaquita_core::{install::HelperState, run::RunEvent};
 
 use crate::{
+    appimage::sheet::{Answer, Sheet, SheetEvent},
+    appimage::{
+        self,
+        ficha::{self, Ficha, FichaEvent},
+    },
     args::Open,
     card::{self, CardLoaded, CardPage},
     copy,
     dialogs::{Dialog, DialogAction, RemoveConfirm},
     explore::{self, Explore, ExploreData},
     installed::plan::removal_plan,
-    jobs::{Job, JobError},
+    jobs::{Job, JobError, Step},
     panel::{
         run::{run_job, RunMsg},
         Panel, PanelAction, Started,
@@ -36,6 +42,8 @@ use crate::{
     source::{Env, Library, Operate, OperateKind, Source},
     widgets::page_area,
 };
+use calisto_client::appimages::AppimageItem;
+use calisto_client::{Action, ResultStatus};
 
 /// How long progress lines are held back so a burst is one redraw.
 const POST_EVERY: Duration = Duration::from_millis(60);
@@ -93,6 +101,10 @@ pub enum Screen {
     Search,
     /// An application's or package's card.
     Card,
+    /// The install sheet of an `AppImage` file.
+    Appimage,
+    /// The card of one installed `AppImage`.
+    Ficha,
 }
 
 /// What the workers, the loop's setup and the hand-off send to the window.
@@ -120,13 +132,25 @@ pub enum Message {
     Helper(HelperState),
     /// Barita was asked to open.
     BaritaOpened(Result<(), String>),
+    /// Calisto was asked to forget a failure.
+    Dismissed(Result<(), String>),
     /// The browser or the terminal was asked to open.
     Launched(Result<(), String>),
     /// A worker's message for a page of a later chunk.
     Section(SectionMessage),
     /// A card's button asks for an operation.
     Operate(Operate),
+    /// An inspection worker's answer for the sheet of `generation`.
+    Inspected {
+        generation: u64,
+        answer: Box<Answer>,
+    },
+    /// Calisto's areas or link changed.
+    CalistoChanged,
 }
+
+/// The tag of the file dialog that picks an `AppImage`.
+const CHOOSE_APPIMAGE: u32 = 1;
 
 /// What the load worker brings.
 #[derive(Debug)]
@@ -205,10 +229,18 @@ pub struct Malaquita {
     /// Installed, Updates, Maintenance, History.
     pages: [Box<dyn SectionView>; 4],
     panel: Panel,
+    sheet: Option<Sheet>,
+    ficha: Option<Ficha>,
+    /// Counts the sheets opened, so a late inspection is not taken for the current file.
+    generation: u64,
+    /// A page asked for the file dialog; the next handler with the loop's context opens it.
+    choose: bool,
     /// The confirmation over the window, if any.
     dialog: Option<Dialog>,
     helper: Option<HelperState>,
     log_sections: bool,
+    /// A notice a click raised where only `dispatch` runs.
+    said: Option<Say>,
     /// The text the field has to show once it exists (a `--search` or the clearing).
     field: Option<String>,
     /// The search opened where the bar only has room for its button.
@@ -236,10 +268,15 @@ impl Malaquita {
             ],
             env,
             panel: Panel::new(),
+            sheet: None,
+            ficha: None,
+            generation: 0,
+            choose: false,
             dialog: None,
             helper: None,
             library: None,
             log_sections: false,
+            said: None,
             field: None,
             search_open: false,
             area: Cell::new((0.0, 0.0)),
@@ -273,6 +310,16 @@ impl Malaquita {
 
     pub fn card(&self) -> &CardPage {
         &self.card
+    }
+
+    pub fn sheet(&self) -> Option<&Sheet> {
+        self.sheet.as_ref()
+    }
+
+    /// The generation of the sheet on screen, for a test that answers as the worker would.
+    #[cfg(test)]
+    pub fn generation_for_test(&self) -> u64 {
+        self.generation
     }
 
     /// Moves the results' switch without a click: for the tests' set-up.
@@ -316,6 +363,8 @@ impl Malaquita {
         }
         self.section = section;
         self.screen = Screen::Section;
+        self.sheet = None;
+        self.ficha = None;
         self.search_open = false;
         self.back.clear();
         self.leave_search();
@@ -350,6 +399,174 @@ impl Malaquita {
             self.field = Some(text.clone());
             self.start_search(text.trim().to_owned());
         }
+        if let Some(path) = &open.install {
+            self.open_appimage(path.clone());
+        }
+    }
+
+    /// Shows the sheet of the file at `path`, with nothing checked, and inspects it. A sheet
+    /// already open is replaced; a running job is not touched.
+    pub fn open_appimage(&mut self, path: PathBuf) {
+        if self.screen != Screen::Appimage {
+            self.select(Section::Installed);
+            self.back.push(self.screen);
+            self.screen = Screen::Appimage;
+        }
+        self.generation += 1;
+        self.sheet = Some(Sheet::new(path, self.generation));
+        self.inspect();
+    }
+
+    /// Shows the card of the installed `AppImage` `name`.
+    pub fn open_ficha(&mut self, name: String) {
+        if self.screen != Screen::Ficha {
+            self.back.push(self.screen);
+            self.screen = Screen::Ficha;
+        }
+        self.ficha = Some(Ficha::new(name));
+    }
+
+    /// Asks before removing the installed `AppImage` `name`.
+    fn confirm_removal(&mut self, name: &str) {
+        let Some(item) = ficha::item(&*self.env.calisto, name) else {
+            return;
+        };
+        let job = Job::appimage(
+            copy::appimage::remove_job(&item.name),
+            Action::AppimageRemove { name: item.key },
+        );
+        self.dialog = Some(Dialog::RemoveAppimage {
+            name: item.name,
+            previous: item.previous.is_some(),
+            job: Box::new(job),
+        });
+    }
+
+    fn ficha_event(&mut self, ev: &UiEvent) -> bool {
+        let calisto = Arc::clone(&self.env.calisto);
+        let Some(ficha) = &mut self.ficha else {
+            return false;
+        };
+        let asked = ficha.event(ev, &*calisto);
+        let name = ficha.name().to_owned();
+        match asked {
+            Some(FichaEvent::Rollback) => {
+                if let Some(item) = ficha::item(&*calisto, &name) {
+                    let job = Job::appimage(
+                        copy::appimage::rollback_job(&item.name),
+                        Action::AppimageRollback { name },
+                    );
+                    return self.queue_from_sheet(job);
+                }
+            }
+            Some(FichaEvent::Remove) => self.confirm_removal(&name),
+            Some(FichaEvent::Barita(profile)) => {
+                self.open_profile(profile);
+            }
+            Some(FichaEvent::Dismiss) => self.dismiss(name),
+            None => {}
+        }
+        matches!(
+            ev,
+            UiEvent::Click(_) | UiEvent::Activate(_) | UiEvent::Scroll(..)
+        )
+    }
+
+    /// Forgets an `AppImage`'s last failure; Calisto's area answers.
+    fn dismiss(&mut self, name: String) {
+        let calisto = Arc::clone(&self.env.calisto);
+        if let Err(error) = self.env.workers.spawn(
+            move || {
+                let dismiss = Action::AppimageDismiss { name };
+                match calisto.act(&[dismiss], false) {
+                    Ok(result) => match result.status {
+                        ResultStatus::Applied | ResultStatus::Already => Ok(()),
+                        status => Err(format!("dismissal refused: {status:?}")),
+                    },
+                    Err(error) => Err(calisto_client::copy::call_error(&error)),
+                }
+            },
+            Message::Dismissed,
+        ) {
+            eprintln!("malaquita: no thread for the dismissal: {error}");
+        }
+    }
+
+    fn open_profile(&mut self, profile: String) {
+        let source = Arc::clone(&self.env.source);
+        if let Err(error) = self
+            .env
+            .workers
+            .spawn(move || source.open_profile(&profile), Message::BaritaOpened)
+        {
+            eprintln!("malaquita: no thread for Barita: {error}");
+        }
+    }
+
+    /// Calisto's areas moved: the pages read them again, and a card whose item is gone closes.
+    fn calisto_changed(&mut self) {
+        for page in &mut self.pages {
+            page.calisto_changed();
+        }
+        // An area that is not read says nothing about what was removed.
+        let ready = appimage::ready(&*self.env.calisto);
+        if self.screen == Screen::Ficha && ready && self.ficha_item().is_none() {
+            self.go_back();
+        }
+    }
+
+    /// The installed program the card shows.
+    fn ficha_item(&self) -> Option<AppimageItem> {
+        ficha::item(&*self.env.calisto, self.ficha.as_ref()?.name())
+    }
+
+    fn inspect(&mut self) {
+        let Some(sheet) = &self.sheet else {
+            return;
+        };
+        let path = sheet.path().to_path_buf();
+        let generation = self.generation;
+        let calisto = Arc::clone(&self.env.calisto);
+        if let Err(error) = self.env.workers.spawn(
+            move || (generation, inspect(&*calisto, &path)),
+            |(generation, answer)| Message::Inspected {
+                generation,
+                answer: Box::new(answer),
+            },
+        ) {
+            eprintln!("malaquita: no thread for the inspection: {error}");
+        }
+    }
+
+    fn sheet_event(&mut self, ev: &UiEvent) -> bool {
+        match self.sheet.as_mut().and_then(|sheet| sheet.event(ev)) {
+            Some(SheetEvent::Cancel) => {
+                self.sheet = None;
+                self.go_back();
+            }
+            Some(SheetEvent::Retry) => {
+                if let Some(path) = self.sheet.as_ref().map(|s| s.path().to_path_buf()) {
+                    self.open_appimage(path);
+                }
+            }
+            Some(SheetEvent::Install { title, action }) => {
+                self.sheet = None;
+                self.go_back();
+                return self.queue_from_sheet(Job::appimage(title, action));
+            }
+            None => {}
+        }
+        matches!(
+            ev,
+            UiEvent::Click(_) | UiEvent::Activate(_) | UiEvent::Scroll(..)
+        )
+    }
+
+    fn queue_from_sheet(&mut self, job: Job) -> bool {
+        if let Some(say) = self.enqueue(job) {
+            self.said = Some(say);
+        }
+        true
     }
 
     /// Back one screen: the card to the results, the results to the section.
@@ -360,8 +577,20 @@ impl Malaquita {
         if self.screen == Screen::Search && screen != Screen::Search {
             self.leave_search();
         }
+        if self.screen == Screen::Appimage {
+            self.sheet = None;
+        }
+        if self.screen == Screen::Ficha {
+            self.ficha = None;
+        }
         self.search_open = false;
         self.screen = screen;
+        if screen == Screen::Section {
+            let section = self.section;
+            if let Some(page) = self.other_page_mut(section) {
+                page.shown();
+            }
+        }
         true
     }
 
@@ -500,7 +729,15 @@ impl Malaquita {
     pub fn ask_close(&mut self) -> bool {
         let running = self.panel.running();
         if running {
-            self.dialog = Some(Dialog::Close);
+            let calisto = self
+                .panel
+                .current()
+                .is_some_and(|c| matches!(c.job.steps.get(c.step), Some(Step::Appimage(_))));
+            self.dialog = Some(if calisto {
+                Dialog::CloseAppimage
+            } else {
+                Dialog::Close
+            });
         }
         running
     }
@@ -549,6 +786,7 @@ impl Malaquita {
     /// Runs a started job on a worker, its messages batched.
     fn spawn_run(&mut self, started: Started) {
         let source = Arc::clone(&self.env.source);
+        let calisto = Arc::clone(&self.env.calisto);
         let Started { id, job, control } = started;
         let result = self.env.workers.spawn_stream(move |post| {
             let mut held: Vec<RunMsg> = Vec::new();
@@ -570,7 +808,7 @@ impl Malaquita {
                     *last = Instant::now();
                 }
             };
-            run_job(&*source, &job, &control, &mut |msg| {
+            run_job(&*source, &*calisto, &job, &control, &mut |msg| {
                 send(msg, &mut held, &mut last)
             });
             if !held.is_empty() {
@@ -631,6 +869,26 @@ impl Malaquita {
                         self.launch(move |source| source.open_url(&url));
                         None
                     }
+                    PageRequest::ChooseAppimage => {
+                        self.choose = true;
+                        None
+                    }
+                    PageRequest::OpenAppimage(name) => {
+                        self.open_ficha(name);
+                        None
+                    }
+                    PageRequest::OpenProfile(profile) => {
+                        self.open_profile(profile);
+                        None
+                    }
+                    PageRequest::DismissAppimage(name) => {
+                        self.dismiss(name);
+                        None
+                    }
+                    PageRequest::RemoveAppimage(name) => {
+                        self.confirm_removal(&name);
+                        None
+                    }
                     PageRequest::TerminalUpdate => {
                         self.launch(|source| source.terminal_update());
                         None
@@ -688,7 +946,7 @@ impl Malaquita {
             let dialog = self.dialog.take()?;
             return Some(match (action, dialog) {
                 (DialogAction::Cancel, _) => None,
-                (DialogAction::Confirm, Dialog::Close) => {
+                (DialogAction::Confirm, Dialog::Close | Dialog::CloseAppimage) => {
                     cx.quit();
                     None
                 }
@@ -775,6 +1033,13 @@ impl Malaquita {
             Screen::Section => self.section.title().to_owned(),
             Screen::Search => self.search.title(),
             Screen::Card => self.card.title(),
+            Screen::Appimage => self
+                .sheet
+                .as_ref()
+                .map_or_else(|| copy::appimage::TITLE.to_owned(), Sheet::title),
+            Screen::Ficha => self
+                .ficha_item()
+                .map_or_else(|| copy::appimage::LABEL.to_owned(), |item| item.name),
         }
     }
 
@@ -786,7 +1051,11 @@ impl Malaquita {
                 other => self.other_page(other).and_then(SectionView::status),
             },
             Screen::Search => Some(self.search.status()),
-            Screen::Card => None,
+            Screen::Ficha => self.ficha_item().map(|item| match &item.version {
+                Some(version) => format!("{} · {version}", copy::appimage::LABEL),
+                None => copy::appimage::LABEL.to_owned(),
+            }),
+            Screen::Card | Screen::Appimage => None,
         };
         text.filter(|text| !text.is_empty())
     }
@@ -817,6 +1086,8 @@ impl Malaquita {
             Screen::Section => self.section.index(),
             Screen::Search => Section::ALL.len(),
             Screen::Card => Section::ALL.len() + 1,
+            Screen::Appimage => Section::ALL.len() + 2,
+            Screen::Ficha => Section::ALL.len() + 3,
         };
         let mut main = view::col(main_key())
             .grow()
@@ -871,6 +1142,18 @@ impl Malaquita {
         match self.screen {
             Screen::Search => self.search.view(area, cx),
             Screen::Card => self.card.view(area, cx),
+            Screen::Appimage => self.sheet.as_ref().map_or_else(
+                || crate::section::placeholder_page(self.section, cx.theme),
+                |sheet| {
+                    let calisto = &self.env.calisto;
+                    let busy = calisto.appimages().iter().any(|a| a.job.is_some());
+                    sheet.view(area, calisto.panic_on() == Some(true), busy, cx)
+                },
+            ),
+            Screen::Ficha => self.ficha.as_ref().map_or_else(
+                || crate::section::placeholder_page(self.section, cx.theme),
+                |f| f.view(area, &*self.env.calisto, cx),
+            ),
             Screen::Section => match self.section {
                 Section::Explore => self.explore.view(area, cx),
                 other => self.other_page(other).map_or_else(
@@ -960,6 +1243,8 @@ impl Malaquita {
                     UiEvent::Click(_) | UiEvent::Activate(_) | UiEvent::Scroll(..)
                 ),
             },
+            Screen::Appimage => self.sheet_event(ev),
+            Screen::Ficha => self.ficha_event(ev),
         }
     }
 
@@ -982,7 +1267,10 @@ impl Malaquita {
                 self.check_helper();
                 self.pages[Section::Updates.index() - 1].warm();
             }
-            Message::Activate | Message::BaritaOpened(Ok(())) | Message::Launched(Ok(())) => {}
+            Message::Activate
+            | Message::BaritaOpened(Ok(()))
+            | Message::Launched(Ok(()))
+            | Message::Dismissed(Ok(())) => {}
             Message::Open(open) => self.open(&open),
             Message::Loaded(loaded) => self.loaded(*loaded),
             Message::Found(found) => {
@@ -995,6 +1283,12 @@ impl Malaquita {
                 self.card.loaded(loaded);
             }
             Message::Operate(request) => self.operate(request),
+            Message::Inspected { generation, answer } => {
+                if let Some(sheet) = &mut self.sheet {
+                    sheet.answer(generation, *answer);
+                }
+            }
+            Message::CalistoChanged => self.calisto_changed(),
             Message::Resolved(Ok(Resolved::Job(job))) => return self.enqueue(job),
             Message::Resolved(Ok(Resolved::Plan(plan))) => self.dialog = Some(Dialog::Remove(plan)),
             Message::Resolved(Err(error)) => {
@@ -1012,6 +1306,10 @@ impl Malaquita {
                 eprintln!("malaquita: {error}");
                 return Say::error(copy::notice::BARITA_FAILED);
             }
+            Message::Dismissed(Err(error)) => {
+                eprintln!("malaquita: {error}");
+                return Say::error(copy::notice::DISMISS_FAILED);
+            }
             Message::Launched(Err(error)) => {
                 eprintln!("malaquita: {error}");
                 return Say::error(copy::notice::URL_FAILED);
@@ -1019,6 +1317,33 @@ impl Malaquita {
             Message::Section(_) => {}
         }
         None
+    }
+}
+
+/// What Calisto says of the file, or the words for why it could not be asked.
+pub(crate) fn inspect(calisto: &dyn calisto_client::Source, path: &std::path::Path) -> Answer {
+    use calisto_client::Reason;
+    let Some(text) = path.to_str() else {
+        return Err(copy::appimage::BAD_NAME.to_owned());
+    };
+    match calisto.appimage_inspect(text) {
+        Ok(Err(Reason::NotAppimage | Reason::InvalidTarget)) if !path.exists() => {
+            Err(copy::appimage::MISSING.to_owned())
+        }
+        Ok(answer) => Ok(answer),
+        Err(error) => Err(calisto_client::copy::call_error(&error)),
+    }
+}
+
+impl Malaquita {
+    fn open_chooser(&mut self, cx: &mut AppCx<'_>) {
+        if std::mem::take(&mut self.choose) {
+            let filter = FileFilter {
+                name: copy::appimage::FILTER.to_owned(),
+                globs: vec!["*.AppImage".to_owned(), "*.appimage".to_owned()],
+            };
+            cx.choose_open_filtered(false, filter, CHOOSE_APPIMAGE);
+        }
     }
 }
 
@@ -1130,9 +1455,10 @@ impl App for Malaquita {
             }
             _ => self.dispatch(&ev) || self.page_event(&ev, cx),
         };
-        if let Some(say) = self.drain_requests() {
+        if let Some(say) = self.drain_requests().or_else(|| self.said.take()) {
             tell(cx, &say);
         }
+        self.open_chooser(cx);
         self.sync_field(cx);
         if redraw {
             cx.redraw();
@@ -1181,6 +1507,25 @@ impl App for Malaquita {
             },
             Screen::Search => self.search.tick(cx),
             Screen::Card => self.card.tick(cx),
+            Screen::Appimage => {
+                if let Some(sheet) = &mut self.sheet {
+                    sheet.tick(cx);
+                }
+            }
+            Screen::Ficha => {
+                if let Some(ficha) = &mut self.ficha {
+                    ficha.tick(cx);
+                }
+            }
+        }
+    }
+
+    fn chosen(&mut self, tag: u32, paths: Vec<PathBuf>, cx: &mut AppCx<'_>) {
+        if tag == CHOOSE_APPIMAGE {
+            if let Some(path) = paths.into_iter().next() {
+                self.open_appimage(path);
+                cx.redraw();
+            }
         }
     }
 
@@ -1193,6 +1538,7 @@ impl App for Malaquita {
             if let Some(say) = self.drain_requests() {
                 tell(cx, &say);
             }
+            self.open_chooser(cx);
             cx.redraw();
         }
     }

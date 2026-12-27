@@ -13,6 +13,7 @@
 
 pub mod activation;
 pub mod app;
+pub mod appimage;
 pub mod args;
 pub mod card;
 pub mod copy;

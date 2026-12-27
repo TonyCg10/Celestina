@@ -38,15 +38,22 @@ use crate::{
     worker::Workers,
 };
 
-const WIDE: (f32, f32) = (1000.0, 680.0);
+pub(crate) const WIDE: (f32, f32) = (1000.0, 680.0);
 const MINIMUM: (f32, f32) = (640.0, 420.0);
 
 const FIREFOX: &str = "org.mozilla.firefox.desktop";
 
+use calisto_client::Source as _;
+
 fn env_of(source: Arc<Scripted>) -> Env {
+    env_with(source, Arc::new(calisto_client::FakeSource::preview()))
+}
+
+pub(crate) fn env_with(source: Arc<Scripted>, calisto: Arc<calisto_client::FakeSource>) -> Env {
     Env {
         source,
         workers: Workers::new(),
+        calisto,
     }
 }
 
@@ -96,7 +103,10 @@ fn show_card(app: &mut Malaquita, source: &Scripted, id: &str) {
     }));
 }
 
-fn surface_view(size: (f32, f32), build: impl FnOnce(&celestina_app::ViewCx<'_>) -> View) -> View {
+pub(crate) fn surface_view(
+    size: (f32, f32),
+    build: impl FnOnce(&celestina_app::ViewCx<'_>) -> View,
+) -> View {
     let theme = Theme::dark();
     let tree = Tree::new(true, &theme);
     let look = SurfaceLook {
@@ -110,7 +120,7 @@ fn surface_view(size: (f32, f32), build: impl FnOnce(&celestina_app::ViewCx<'_>)
 
 /// Every text of the window `app` draws at `size`, laid out too, so a layout that cannot be
 /// solved fails here.
-fn window_texts(app: &Malaquita, size: (f32, f32)) -> Vec<String> {
+pub(crate) fn window_texts(app: &Malaquita, size: (f32, f32)) -> Vec<String> {
     let view = surface_view(size, |cx| app.view(cx));
     let mut out = Vec::new();
     texts(&view, &mut out);
@@ -118,17 +128,23 @@ fn window_texts(app: &Malaquita, size: (f32, f32)) -> Vec<String> {
     out
 }
 
-fn has(found: &[String], text: &str) -> bool {
+pub(crate) fn texts_of(view: &View) -> Vec<String> {
+    let mut out = Vec::new();
+    texts(view, &mut out);
+    out
+}
+
+pub(crate) fn has(found: &[String], text: &str) -> bool {
     found.iter().any(|shown| shown == text)
 }
 
 #[track_caller]
-fn assert_has(found: &[String], text: &str) {
+pub(crate) fn assert_has(found: &[String], text: &str) {
     assert!(has(found, text), "no {text:?} in {found:#?}");
 }
 
 #[track_caller]
-fn assert_lacks(found: &[String], text: &str) {
+pub(crate) fn assert_lacks(found: &[String], text: &str) {
     assert!(!has(found, text), "unexpected {text:?} in {found:#?}");
 }
 
@@ -676,6 +692,7 @@ fn a_second_launch_hands_over_its_page_and_search() {
     let open = Open {
         page: Some(Section::Updates),
         search: Some("fire fox".to_owned()),
+        install: None,
     };
     served.open(open.words());
     match rx.try_recv() {
@@ -721,7 +738,7 @@ fn pending_job(title: &str) -> Job {
 }
 
 /// Runs the job on the panel the way its worker would, and delivers what it posted.
-fn play(app: &mut Malaquita, source: &Arc<Scripted>) -> Option<crate::app::Say> {
+pub(crate) fn play(app: &mut Malaquita, source: &Arc<Scripted>) -> Option<crate::app::Say> {
     let (id, job, control) = {
         let current = app.panel().current().expect("a job is on the panel");
         (
@@ -732,7 +749,13 @@ fn play(app: &mut Malaquita, source: &Arc<Scripted>) -> Option<crate::app::Say> 
     };
     let mut msgs = Vec::new();
     let source: &dyn Source = source.as_ref();
-    run_job(source, &job, &control, &mut |msg| msgs.push(msg));
+    run_job(
+        source,
+        &*app.env().calisto.clone(),
+        &job,
+        &control,
+        &mut |msg| msgs.push(msg),
+    );
     app.apply(Message::Run { id, msgs })
 }
 
@@ -1189,6 +1212,7 @@ fn the_hand_off_words_survive_the_bus_encoding() {
         let open = Open {
             page: Some(Section::Installed),
             search: Some(search.to_owned()),
+            install: None,
         };
         // What `call_owner` does to each path, and the owner's decode.
         let carried: Vec<_> = open
@@ -1452,7 +1476,13 @@ fn ctrl_f_opens_the_search_of_a_narrow_bar_and_leaving_closes_it() {
 #[test]
 fn a_right_click_offers_the_actions_of_an_installed_row() {
     let source = Arc::new(Scripted::new());
-    let mut page = crate::installed::Installed::new(env_of(Arc::clone(&source)));
+    // Calisto's rows have their own removal: none here.
+    let calisto = Arc::new(calisto_client::FakeSource::preview());
+    for item in calisto.appimages() {
+        let remove = calisto_client::Action::AppimageRemove { name: item.key };
+        calisto.act(&[remove], false).expect("removed");
+    }
+    let mut page = crate::installed::Installed::new(env_with(Arc::clone(&source), calisto));
     page.loaded(source.installed());
     let items: Vec<String> = page.menu(0).into_iter().map(|item| item.label).collect();
     assert_eq!(items, [copy::installed::OPEN_CARD, copy::dialog::REMOVE]);

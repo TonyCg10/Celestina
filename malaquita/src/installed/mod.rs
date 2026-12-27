@@ -5,6 +5,8 @@ pub mod plan;
 
 use std::{collections::HashSet, time::Duration};
 
+use calisto_client::appimages::{AppimageItem, AppimageScanState};
+use calisto_client::Reason;
 use celestina_app::{
     controls::{icon_button, segment_key, segmented, Label},
     AppCx, MenuItem, MenuItemKind, TickCx, UiEvent, View, ViewCx,
@@ -12,10 +14,14 @@ use celestina_app::{
 use celestina_app_pieces::{row as list_row, Cut, Lead, RowSpec, Tone};
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{control, size};
-use celestina_ui::{view, Align, ButtonMask, Key, PointerButton, PointerPhase, PointerSpec};
+use celestina_ui::{
+    view, Align, ButtonMask, Justify, Key, PointerButton, PointerPhase, PointerSpec,
+};
 use malaquita_core::{
     alpm_read::{AlpmDb, InstallReason, PackageDb, PkgInfo},
+    appimage::is_installed,
     flatpak::{parse_list, InstalledApp},
+    history::epoch,
     install::HelperState,
     search::Origin,
 };
@@ -94,6 +100,10 @@ pub enum RowKind {
         remote: String,
         installation: String,
     },
+    Appimage {
+        review: bool,
+        detected: bool,
+    },
 }
 
 /// One line of the list.
@@ -112,8 +122,9 @@ pub struct Row {
 }
 
 impl Row {
-    pub fn origin(&self) -> Origin {
-        match &self.kind {
+    /// Where a package or a Flatpak app comes from; none for an `AppImage`.
+    pub fn origin(&self) -> Option<Origin> {
+        Some(match &self.kind {
             RowKind::Repo(repo) => Origin::Repo { repo: repo.clone() },
             RowKind::Aur => Origin::Aur,
             RowKind::Flatpak {
@@ -124,18 +135,68 @@ impl Row {
                 installation: installation.clone(),
                 reference: self.id.clone(),
             },
+            RowKind::Appimage { .. } => return None,
+        })
+    }
+
+    /// What the row's trash button asks for.
+    fn remove_request(&self) -> PageRequest {
+        match self.origin() {
+            Some(origin) => PageRequest::Remove(Operate {
+                kind: OperateKind::Remove,
+                id: self.id.clone(),
+                name: self.name.clone(),
+                origin,
+                package: !matches!(self.kind, RowKind::Flatpak { .. }),
+            }),
+            None => PageRequest::RemoveAppimage(self.id.clone()),
         }
     }
 
-    fn remove(&self) -> Operate {
-        Operate {
-            kind: OperateKind::Remove,
-            id: self.id.clone(),
-            name: self.name.clone(),
-            origin: self.origin(),
-            package: !matches!(self.kind, RowKind::Flatpak { .. }),
-        }
+    /// Whether removing it needs the package helper.
+    fn needs_helper(&self) -> bool {
+        matches!(self.kind, RowKind::Repo(_) | RowKind::Aur)
     }
+}
+
+fn failed_installs(items: &[AppimageItem]) -> Vec<(String, String, Reason)> {
+    items
+        .iter()
+        .filter(|item| !is_installed(item) && item.job.is_none())
+        .filter_map(|item| {
+            let failure = item.last_failure.as_ref()?;
+            Some((item.key.clone(), item.name.clone(), failure.reason.clone()))
+        })
+        .collect()
+}
+
+/// The lines of Calisto's `AppImage` area.
+pub fn appimage_rows(items: &[AppimageItem]) -> Vec<Row> {
+    items
+        .iter()
+        .filter(|item| is_installed(item))
+        .map(|item| Row {
+            id: item.key.clone(),
+            name: item.name.clone(),
+            version: item.version.clone().unwrap_or_default(),
+            summary: item.last_failure.as_ref().map_or_else(
+                || copy::appimage::ROW_SUMMARY.to_owned(),
+                |failure| copy::appimage::refusal(&failure.reason),
+            ),
+            kind: RowKind::Appimage {
+                review: item.review.is_some(),
+                detected: item.scan.state == AppimageScanState::Detected,
+            },
+            size: item.file_bytes.saturating_add(item.tree_bytes),
+            explicit: true,
+            orphan: false,
+            installed_at: item
+                .installed_at
+                .as_deref()
+                .and_then(|at| epoch(&at.replace('Z', "+0000")))
+                .unwrap_or(0),
+        })
+        .collect()
 }
 
 /// The lines of `data`.
@@ -182,6 +243,7 @@ pub enum OriginFilter {
     Repo,
     Aur,
     Flatpak,
+    Appimage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,11 +261,24 @@ pub enum Sort {
     Name,
 }
 
-const ORIGINS: [OriginFilter; 4] = [
+impl OriginFilter {
+    fn keeps(self, kind: &RowKind) -> bool {
+        match self {
+            OriginFilter::All => true,
+            OriginFilter::Repo => matches!(kind, RowKind::Repo(_)),
+            OriginFilter::Aur => *kind == RowKind::Aur,
+            OriginFilter::Flatpak => matches!(kind, RowKind::Flatpak { .. }),
+            OriginFilter::Appimage => matches!(kind, RowKind::Appimage { .. }),
+        }
+    }
+}
+
+const ORIGINS: [OriginFilter; 5] = [
     OriginFilter::All,
     OriginFilter::Repo,
     OriginFilter::Aur,
     OriginFilter::Flatpak,
+    OriginFilter::Appimage,
 ];
 const KINDS: [KindFilter; 4] = [
     KindFilter::Explicit,
@@ -221,6 +296,12 @@ fn kind_key() -> Key {
 }
 fn sort_key() -> Key {
     Key::named("malaquita-installed-sort")
+}
+pub fn appimage_button_key() -> Key {
+    Key::named("malaquita-installed-appimage")
+}
+pub fn dismiss_key(index: usize) -> Key {
+    Key::indexed("malaquita-installed-dismiss", index as u64)
 }
 fn more_key() -> Key {
     Key::named("malaquita-installed-more")
@@ -243,6 +324,10 @@ pub fn menu_key(index: usize) -> Key {
 pub struct Installed {
     env: Env,
     load: Load<Vec<Row>>,
+    /// Calisto's rows, read again when its areas change.
+    appimages: Vec<Row>,
+    /// First installs that failed: name, shown name and why. Not installed programs.
+    failed: Vec<(String, String, Reason)>,
     origin: OriginFilter,
     kind: KindFilter,
     sort: Sort,
@@ -262,7 +347,10 @@ pub fn page(env: &Env) -> Box<dyn SectionView> {
 
 impl Installed {
     pub fn new(env: Env) -> Installed {
+        let items = env.calisto.appimages();
         Installed {
+            appimages: appimage_rows(&items),
+            failed: failed_installs(&items),
             env,
             load: Load::Idle,
             origin: OriginFilter::All,
@@ -298,8 +386,13 @@ impl Installed {
         };
     }
 
-    pub fn rows(&self) -> &[Row] {
-        self.load.ready().map_or(&[], Vec::as_slice)
+    /// What the machine says is installed, then Calisto's `AppImage` rows.
+    pub fn rows(&self) -> impl Iterator<Item = &Row> {
+        self.load
+            .ready()
+            .into_iter()
+            .flatten()
+            .chain(&self.appimages)
     }
 
     pub fn set_filters(&mut self, origin: OriginFilter, kind: KindFilter, sort: Sort) {
@@ -313,13 +406,7 @@ impl Installed {
     pub fn visible(&self) -> Vec<&Row> {
         let mut rows: Vec<&Row> = self
             .rows()
-            .iter()
-            .filter(|row| match self.origin {
-                OriginFilter::All => true,
-                OriginFilter::Repo => matches!(row.kind, RowKind::Repo(_)),
-                OriginFilter::Aur => row.kind == RowKind::Aur,
-                OriginFilter::Flatpak => matches!(row.kind, RowKind::Flatpak { .. }),
-            })
+            .filter(|row| self.origin.keeps(&row.kind))
             .filter(|row| match self.kind {
                 KindFilter::All => true,
                 KindFilter::Explicit => row.explicit,
@@ -347,18 +434,10 @@ impl Installed {
             .filter(|state| **state != HelperState::Ready)
     }
 
-    fn counts(&self) -> ([usize; 4], [usize; 4]) {
-        let rows = self.rows();
-        let by_origin = |filter: OriginFilter| {
-            rows.iter()
-                .filter(|row| match filter {
-                    OriginFilter::All => true,
-                    OriginFilter::Repo => matches!(row.kind, RowKind::Repo(_)),
-                    OriginFilter::Aur => row.kind == RowKind::Aur,
-                    OriginFilter::Flatpak => matches!(row.kind, RowKind::Flatpak { .. }),
-                })
-                .count()
-        };
+    fn counts(&self) -> ([usize; 5], [usize; 4]) {
+        let rows: Vec<&Row> = self.rows().collect();
+        let by_origin =
+            |filter: OriginFilter| rows.iter().filter(|row| filter.keeps(&row.kind)).count();
         let by_kind = |filter: KindFilter| {
             rows.iter()
                 .filter(|row| match filter {
@@ -375,7 +454,18 @@ impl Installed {
     fn row_view(&self, index: usize, row: &Row, width: f32, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         let seed = id_of(&format!("installed-{index}"));
-        let mut items = vec![(origin_label(&row.origin()), origin_tone(&row.origin()))];
+        let mut items = match row.origin() {
+            Some(origin) => vec![(origin_label(&origin), origin_tone(&origin))],
+            None => vec![(copy::appimage::LABEL.to_owned(), Tone::Plain)],
+        };
+        if let RowKind::Appimage { review, detected } = row.kind {
+            if review {
+                items.push((copy::appimage::REVIEW_CHIP.to_owned(), Tone::Warn));
+            }
+            if detected {
+                items.push((copy::appimage::DETECTED_CHIP.to_owned(), Tone::Warn));
+            }
+        }
         if row.orphan {
             items.push((copy::installed::ORPHAN.to_owned(), Tone::Warn));
         }
@@ -385,7 +475,7 @@ impl Installed {
         } else {
             &row.summary
         };
-        let glyph = if matches!(row.kind, RowKind::Flatpak { .. }) {
+        let glyph = if matches!(row.kind, RowKind::Flatpak { .. } | RowKind::Appimage { .. }) {
             "app-window"
         } else {
             "package"
@@ -427,7 +517,7 @@ impl Installed {
             let chips = chips("malaquita-installed-chips", seed, &items, cx);
             line_view = line_view.child(chips.shrink(0.0));
         }
-        let blocked = self.blocked().is_some() && !matches!(row.kind, RowKind::Flatpak { .. });
+        let blocked = self.blocked().is_some() && row.needs_helper();
         line_view
             .child(
                 view::text(
@@ -463,6 +553,7 @@ impl Installed {
 
     fn open_request(row: &Row) -> PageRequest {
         match row.kind {
+            RowKind::Appimage { .. } => PageRequest::OpenAppimage(row.id.clone()),
             RowKind::Flatpak { .. } => PageRequest::OpenCard(row.id.clone()),
             _ => PageRequest::OpenPackage(row.id.clone()),
         }
@@ -482,7 +573,7 @@ impl Installed {
         let Some(row) = self.row_at(index) else {
             return Vec::new();
         };
-        let blocked = self.blocked().is_some() && !matches!(row.kind, RowKind::Flatpak { .. });
+        let blocked = self.blocked().is_some() && row.needs_helper();
         let item = |label: &str, enabled| MenuItem {
             label: label.to_owned(),
             kind: MenuItemKind::Action,
@@ -542,6 +633,47 @@ impl SectionView for Installed {
         if let Some(state) = self.blocked() {
             content = content.children(helper_hint(state, width, cx));
         }
+        if let Some(why) = crate::appimage::unavailable(&*self.env.calisto) {
+            content = content.child(note(
+                Key::named("malaquita-installed-calisto"),
+                "circle-alert",
+                why,
+                width,
+                cx,
+            ));
+        }
+        for (at, (_, name, why)) in self.failed.iter().enumerate() {
+            content = content
+                .child(note(
+                    Key::indexed("malaquita-installed-failed-install", at as u64),
+                    "circle-alert",
+                    &copy::appimage::not_installed(name, &copy::appimage::refusal(why)),
+                    width,
+                    cx,
+                ))
+                .child(
+                    view::row(Key::indexed("malaquita-installed-dismiss-row", at as u64))
+                        .justify(Justify::End)
+                        .child(celestina_app::controls::button(
+                            dismiss_key(at),
+                            copy::appimage::CLOSE,
+                            celestina_app::controls::ButtonKind::Cancel,
+                            true,
+                            cx,
+                        )),
+                );
+        }
+        content = content.child(
+            view::row(Key::named("malaquita-installed-actions"))
+                .justify(Justify::End)
+                .child(celestina_app::controls::button(
+                    appimage_button_key(),
+                    copy::appimage::BUTTON,
+                    celestina_app::controls::ButtonKind::Normal,
+                    true,
+                    cx,
+                )),
+        );
         content = content
             .child(segmented(
                 origin_key(),
@@ -654,6 +786,20 @@ impl SectionView for Installed {
                         return true;
                     }
                 }
+                if key == appimage_button_key() {
+                    self.requests.push(PageRequest::ChooseAppimage);
+                    return true;
+                }
+                if let Some((_, (name, ..))) = self
+                    .failed
+                    .iter()
+                    .enumerate()
+                    .find(|(at, _)| key == dismiss_key(*at))
+                {
+                    self.requests
+                        .push(PageRequest::DismissAppimage(name.clone()));
+                    return true;
+                }
                 if key == more_key() {
                     self.shown += CHUNK;
                     return true;
@@ -667,7 +813,7 @@ impl SectionView for Installed {
                         if key == open_key(at) {
                             Some(Self::open_request(row))
                         } else if key == remove_key(at) {
-                            Some(PageRequest::Remove(row.remove()))
+                            Some(row.remove_request())
                         } else {
                             None
                         }
@@ -696,14 +842,13 @@ impl SectionView for Installed {
         };
         let Some(row) = self
             .rows()
-            .iter()
             .find(|row| at == anchor && row.id == id && row.kind == kind)
         else {
             return false;
         };
         let request = match index {
             0 => Self::open_request(row),
-            _ => PageRequest::Remove(row.remove()),
+            _ => row.remove_request(),
         };
         self.requests.push(request);
         true
@@ -715,7 +860,14 @@ impl SectionView for Installed {
         }
     }
 
+    fn calisto_changed(&mut self) {
+        let items = self.env.calisto.appimages();
+        self.appimages = appimage_rows(&items);
+        self.failed = failed_installs(&items);
+    }
+
     fn invalidate(&mut self) {
+        self.calisto_changed();
         if !matches!(self.load, Load::Loading) {
             self.load = Load::Idle;
         }
@@ -735,7 +887,11 @@ impl SectionView for Installed {
             .iter()
             .filter(|r| matches!(r.kind, RowKind::Flatpak { .. }))
             .count();
-        Some(copy::installed::status(rows.len() - flatpaks, flatpaks))
+        Some(copy::installed::status(
+            rows.len() - flatpaks,
+            flatpaks,
+            self.appimages.len(),
+        ))
     }
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {

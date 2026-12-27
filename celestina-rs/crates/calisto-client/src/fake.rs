@@ -15,14 +15,15 @@ use crate::net::{check_net, NetRequest, NetResult};
 use crate::preview;
 use crate::proto::{
     decode_message, valid_profile_name, Action, ActionKind, ActionResult, AppKind, AppRef, Area,
-    AreaState, Bus, BusEntry, BusPolicy, ConnectionItem, ContextEntry, DestinationItem, DriftItem,
-    Effect, EntryMode, EntryState, EnvEntry, FlatpakItem, FoundFolder, Item, JournalItem,
-    JournalState, JournalSummary, Message, NetDetail, Origin, OverviewItem, PendingKind,
-    PendingReview, PermSource, Permission, PermissionItem, Reason, ResultStatus, ReviewItem,
-    ReviewState, ScanWhat, SetBy, Warning,
+    AreaState, Bus, BusEntry, BusPolicy, CheckResult, ConnectionItem, ContextEntry,
+    DestinationItem, DriftItem, Effect, EntryMode, EntryState, EnvEntry, FlatpakItem, FoundFolder,
+    Inspected, Item, JournalItem, JournalState, JournalSummary, Message, NetDetail, Origin,
+    OverviewItem, PendingKind, PendingReview, PermSource, Permission, PermissionItem, Reason,
+    ResultStatus, ReviewItem, ReviewState, ScanWhat, SetBy, Warning,
 };
 
 mod handed;
+mod jobs;
 mod net;
 mod profiles;
 mod scans;
@@ -98,6 +99,10 @@ struct FakeState {
     /// What each profile's application was handed.
     handed: BTreeMap<String, Vec<HandedItem>>,
     portal_silent: bool,
+    inspected: BTreeMap<String, Result<Inspected, Reason>>,
+    checked: Option<Vec<CheckResult>>,
+    check_refusal: Option<Reason>,
+    pending: Option<jobs::PendingJob>,
 }
 
 /// A [`Source`] with no socket. Areas not given data read as `unavailable`.
@@ -200,6 +205,36 @@ impl FakeSource {
         self.lock().outcome = outcome;
     }
 
+    /// What `appimage_inspect` answers for `path`; an unknown path is `not_appimage`.
+    pub fn set_inspected(&self, path: &str, answer: Result<Inspected, Reason>) {
+        self.lock().inspected.insert(path.to_owned(), answer);
+    }
+
+    /// What `appimage_check` answers, instead of the items' `update` fields.
+    pub fn set_checked(&self, results: Vec<CheckResult>) {
+        self.lock().checked = Some(results);
+    }
+
+    /// Makes `appimage_check` refuse, or answer again (`None`).
+    pub fn set_check_refusal(&self, reason: Option<Reason>) {
+        self.lock().check_refusal = reason;
+    }
+
+    /// Moves the running `AppImage` job to its next phase; after `switch` it is done.
+    pub fn advance_job(&self) {
+        self.lock().advance();
+    }
+
+    /// Ends the running `AppImage` job with `last_failure`.
+    pub fn fail_job(&self, reason: Reason) {
+        self.lock().fail(reason);
+    }
+
+    /// Ends the running `AppImage` job with a key review waiting.
+    pub fn review_job(&self) {
+        self.lock().leave_review();
+    }
+
     /// What the application of profile `name` has been handed, instead of the preview's.
     pub fn set_handed(&self, name: &str, items: Vec<HandedItem>) {
         self.lock().handed.insert(name.to_owned(), items);
@@ -265,6 +300,10 @@ impl FakeSource {
                 folders: BTreeMap::new(),
                 handed: handed::load_documents(include_str!("../preview/handed.jsonl")),
                 portal_silent: false,
+                inspected: BTreeMap::new(),
+                checked: None,
+                check_refusal: None,
+                pending: None,
             }),
         };
         source.lock().recount_isolation();
@@ -350,6 +389,9 @@ impl Source for FakeSource {
                 ActionKind::AppimageKeyAccept,
                 ActionKind::AppimageKeyReject,
                 ActionKind::AppimageDismiss,
+                ActionKind::AppimageInstall,
+                ActionKind::AppimageUpdate,
+                ActionKind::AppimageCancel,
                 ActionKind::HandedWithdraw,
             ];
             if state.unit_actions {
@@ -411,6 +453,12 @@ impl Source for FakeSource {
         {
             return state.withdraw(actions, dry_run);
         }
+        if let [action @ (Action::AppimageInstall { .. }
+        | Action::AppimageUpdate { .. }
+        | Action::AppimageCancel { .. })] = actions
+        {
+            return Ok(state.act_job(action, dry_run));
+        }
         if actions.iter().any(|a| a.kind().min_version() >= 8) {
             return Ok(state.act_isolation(actions, dry_run));
         }
@@ -454,6 +502,34 @@ impl Source for FakeSource {
             warnings,
             effects,
         ))
+    }
+
+    fn appimage_inspect(&self, path: &str) -> Result<Result<Inspected, Reason>, CallError> {
+        crate::client::check_appimage_path(path)?;
+        let state = self.lock();
+        if !matches!(state.link, Link::ReadOnly | Link::Ready) {
+            return Err(CallError::Unreachable(state.link));
+        }
+        Ok(state
+            .inspected
+            .get(path)
+            .cloned()
+            .unwrap_or(Err(Reason::NotAppimage)))
+    }
+
+    fn appimage_check(
+        &self,
+        name: Option<&str>,
+    ) -> Result<Result<Vec<CheckResult>, Reason>, CallError> {
+        crate::client::check_appimage_name(name)?;
+        let state = self.lock();
+        if !matches!(state.link, Link::ReadOnly | Link::Ready) {
+            return Err(CallError::Unreachable(state.link));
+        }
+        Ok(match &state.check_refusal {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(state.checked_for(name)),
+        })
     }
 
     fn handed(&self, name: &str) -> Result<Handed, CallError> {

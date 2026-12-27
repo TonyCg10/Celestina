@@ -50,6 +50,8 @@ const SCREENSHOT_SECS: u32 = 20;
 pub struct Env {
     pub source: Arc<dyn Source>,
     pub workers: Workers,
+    /// Calisto, for `AppImage` programs.
+    pub calisto: Arc<dyn calisto_client::Source>,
 }
 
 /// The catalog the window searches, loaded once on a worker.
@@ -155,6 +157,12 @@ pub trait Source: Send + Sync {
     /// # Errors
     /// Why `barita` could not start, for the log.
     fn open_in_barita(&self, app_id: &str) -> Result<(), String>;
+
+    /// Opens Barita's permissions of the isolation profile `profile`.
+    ///
+    /// # Errors
+    /// Why Barita did not start.
+    fn open_profile(&self, profile: &str) -> Result<(), String>;
 }
 
 /// The source `mode` asks for.
@@ -335,6 +343,20 @@ impl Source for System {
     fn open_in_barita(&self, _app_id: &str) -> Result<(), String> {
         launch(Command::new("barita").args(PERMISSIONS_ARGV))
     }
+
+    fn open_profile(&self, profile: &str) -> Result<(), String> {
+        launch(Command::new("barita").args(profile_argv(profile)))
+    }
+}
+
+/// Barita's Permissions page on an isolation profile.
+pub fn profile_argv(profile: &str) -> [String; 4] {
+    [
+        "--page".to_owned(),
+        "permisos".to_owned(),
+        "--app".to_owned(),
+        format!("calisto:{profile}"),
+    ]
 }
 
 /// Barita's Permissions page. Its `--app` opens only the Conexiones page, so the application is

@@ -116,6 +116,34 @@ pub fn tile(key: Key, icon: Option<&Icon>, glyph: &'static str, side: f32) -> Vi
 }
 
 /// A page or block with nothing to list: loading (`busy`), empty or failed.
+/// A label and its value on one card line.
+pub fn fact(at: u64, name: &str, value: &str, width: f32, cx: &ViewCx<'_>) -> View {
+    let theme = cx.theme;
+    let title = style(
+        theme.type_scale.row_secondary,
+        Weight::Semibold,
+        false,
+        Role::TextHi,
+    );
+    let body = style(
+        theme.type_scale.row_secondary,
+        Weight::Regular,
+        false,
+        Role::TextLo,
+    );
+    let mut col = view::col(Key::indexed("malaquita-fact", at))
+        .width(width)
+        .padding_xy(0.0, theme.spacing.xs);
+    if !name.is_empty() {
+        col = col.child(view::text(
+            Key::indexed("malaquita-fact-name", at),
+            name,
+            title,
+        ));
+    }
+    col.child(view::text(Key::indexed("malaquita-fact-value", at), value, body).wrap())
+}
+
 pub fn blank(
     prefix: &'static str,
     icon: &'static str,

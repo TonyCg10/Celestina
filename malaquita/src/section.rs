@@ -137,6 +137,16 @@ pub enum PageRequest {
     OpenPackage(String),
     /// Opens an `https` address in the browser.
     OpenUrl(String),
+    /// Asks the file chooser for an `AppImage`.
+    ChooseAppimage,
+    /// Opens the card of an installed `AppImage`.
+    OpenAppimage(String),
+    /// Opens Barita's permissions of an isolation profile.
+    OpenProfile(String),
+    /// Forgets the last failure of an `AppImage`.
+    DismissAppimage(String),
+    /// Asks before removing an installed `AppImage`.
+    RemoveAppimage(String),
     /// Runs `kitty -e sudo pacman -Syu`.
     TerminalUpdate,
 }
@@ -183,6 +193,9 @@ pub trait SectionView {
 
     /// The window started: a page whose count shows on the side list reads early.
     fn warm(&mut self) {}
+
+    /// Calisto's areas changed.
+    fn calisto_changed(&mut self) {}
 
     /// An operation changed the machine: the data is stale and is read again next time.
     fn invalidate(&mut self) {}

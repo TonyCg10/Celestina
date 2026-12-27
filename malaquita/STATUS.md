@@ -1,6 +1,6 @@
 # Malaquita status
 
-- **Updated:** 2026-12-25
-- **Implementation:** `MAL-1` on `unit/suite/MAL-1`, not landed.
-- **Seen on screen:** nothing; no window of Malaquita has been shown.
-- **Author validation:** VAL-MAL-1 to VAL-MAL-8 pending.
+- **Updated:** 2026-12-26
+- **Implementation:** `MAL-1` landed; `MAL-2` (AppImage) on `unit/suite/MAL-2`, not landed.
+- **Seen on screen:** nothing from `MAL-2`.
+- **Author validation:** VAL-MAL-1 to VAL-MAL-13 pending.

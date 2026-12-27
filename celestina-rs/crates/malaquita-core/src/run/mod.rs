@@ -11,6 +11,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use calisto_client::appimages::JobPhase;
 use malaquita_proto::{Event, Outcome, QuestionKind, Stage};
 
 pub mod curl;
@@ -31,6 +32,12 @@ pub enum RunEvent {
     /// Calisto stopped a build for review: the panel offers "Revisar".
     ReviewStop {
         pkgbase: String,
+    },
+    /// Where Calisto's `AppImage` job stands; `total` is `None` when unknown.
+    Appimage {
+        phase: JobPhase,
+        done: u64,
+        total: Option<u64>,
     },
 }
 
@@ -63,6 +70,8 @@ pub struct Operation {
     pub bytes: u64,
     pub log: VecDeque<String>,
     pub question: Option<Question>,
+    /// The last `AppImage` phase heard, with its own byte counts.
+    pub appimage: Option<(JobPhase, u64, Option<u64>)>,
 }
 
 impl Default for Operation {
@@ -76,6 +85,7 @@ impl Default for Operation {
             bytes: 0,
             log: VecDeque::new(),
             question: None,
+            appimage: None,
         }
     }
 }
@@ -116,7 +126,30 @@ impl Operation {
             }
             RunEvent::Event(Event::Result { outcome }) => self.phase = Phase::Finished(outcome),
             RunEvent::ReviewStop { pkgbase } => self.phase = Phase::InReview { pkgbase },
+            RunEvent::Appimage { phase, done, total } => self.appimage(phase, done, total),
         }
+    }
+
+    /// Keeps the phase for its words and turns it into a place on the bar: a download fills
+    /// most of it, the later phases the rest.
+    fn appimage(&mut self, phase: JobPhase, done: u64, total: Option<u64>) {
+        const DOWNLOAD_SHARE: u64 = 60;
+        let (stage, percent) = match phase {
+            JobPhase::Download => {
+                let fraction = total
+                    .filter(|t| *t > 0)
+                    .map_or(0, |t| done.min(t).saturating_mul(DOWNLOAD_SHARE) / t);
+                (Stage::Download, fraction)
+            }
+            JobPhase::Verify => (Stage::Verify, 65),
+            JobPhase::Extract => (Stage::Install, 70),
+            JobPhase::Scan => (Stage::Install, 85),
+            _ => (Stage::Install, 95),
+        };
+        self.stage = Some(stage);
+        self.done = u32::try_from(percent).unwrap_or(100);
+        self.total = 100;
+        self.appimage = Some((phase, done, total));
     }
 
     /// The person answered the open question.

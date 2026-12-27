@@ -11,7 +11,10 @@ use std::time::Duration;
 use malaquita_core::run::RunEvent;
 use malaquita_proto::{Answer, Event, Outcome};
 
-use crate::{jobs::Job, source::Source};
+use crate::{
+    jobs::{Job, Step},
+    source::Source,
+};
 
 /// What the person decided at a review stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +30,8 @@ pub enum Decision {
 pub enum RunMsg {
     /// Step `n` (0-based) starts.
     Step(usize),
+    /// Step `n` failed and the job went on without it.
+    Failed(usize),
     Event(RunEvent),
 }
 
@@ -148,21 +153,45 @@ impl Control {
 /// `Done`, and finishes with one `Result` event carrying how the job ended.
 pub fn run_job(
     source: &dyn Source,
+    calisto: &dyn calisto_client::Source,
     job: &Job,
     control: &Control,
     post: &mut dyn FnMut(RunMsg),
 ) -> Outcome {
     let mut outcome = Outcome::Done;
+    // An `AppImage` that fails or needs review does not hold the steps after it.
+    let mut skipped: Vec<String> = Vec::new();
     for (at, step) in job.steps.iter().enumerate() {
         if control.is_cancelled() {
             outcome = Outcome::Cancelled;
             break;
         }
         post(RunMsg::Step(at));
-        outcome = source.run_step(step, control, &mut |event| post(RunMsg::Event(event)));
+        let mut sink = |event| post(RunMsg::Event(event));
+        outcome = match step {
+            Step::Appimage(action) => {
+                crate::appimage::run::run(calisto, action, control, &mut sink, &mut |pause| {
+                    std::thread::sleep(pause)
+                })
+            }
+            _ => source.run_step(step, control, &mut sink),
+        };
+        if let (Step::Appimage(action), Outcome::Failed { message }) = (step, &outcome) {
+            skipped.push(match action.appimage_name() {
+                Some(name) if job.steps.len() > 1 => format!("{name}: {message}"),
+                _ => message.clone(),
+            });
+            post(RunMsg::Failed(at));
+            outcome = Outcome::Done;
+        }
         if outcome != Outcome::Done {
             break;
         }
+    }
+    if outcome == Outcome::Done && !skipped.is_empty() {
+        outcome = Outcome::Failed {
+            message: skipped.join(" "),
+        };
     }
     post(RunMsg::Event(RunEvent::Event(Event::Result {
         outcome: outcome.clone(),

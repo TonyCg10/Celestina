@@ -15,9 +15,10 @@ use crate::net::{Held, NetRequest, NetResult, NET_IDLE, NET_VERSION, PENDING_KEY
 use crate::proto::{
     valid_bus_name, valid_entry_name, valid_profile_name, valid_quarantine_id, valid_scan_path,
     valid_sha256, valid_signature, valid_unit_name, Action, ActionKind, ActionResult, AppimageItem,
-    Area, AreaState, CandidateItem, Change, ErrorCode, FoundFolder, Hello, Item, Message, Mode,
-    NetDetail, PathMode, PendingReview, PortalKey, ProfileBusPolicy, ProfileItem, ProfileKey,
-    ProtocolError, Request, ScanWhat, MAX_ACTIONS, MAX_SUBSCRIBE_AREAS,
+    Area, AreaState, CandidateItem, Change, CheckResult, ErrorCode, FoundFolder, Hello, Inspected,
+    Item, Message, Mode, NetDetail, PathMode, PendingReview, PortalKey, ProfileBusPolicy,
+    ProfileItem, ProfileKey, ProtocolError, Reason, Request, ScanWhat, MAX_ACTIONS,
+    MAX_SUBSCRIBE_AREAS,
 };
 
 /// What an area reads as when the service speaks a protocol older than the area (a development
@@ -164,6 +165,26 @@ pub trait Source: Send + Sync {
             Item::Candidate(candidate) => Some(candidate),
             _ => None,
         })
+    }
+    /// What installing the `AppImage` at `path` would do (protocol 9), or why Calisto refuses
+    /// it; changes nothing.
+    ///
+    /// # Errors
+    /// [`CallError`] when the service gave no answer.
+    fn appimage_inspect(&self, _path: &str) -> Result<Result<Inspected, Reason>, CallError> {
+        Err(CallError::Invalid("this source has no AppImages"))
+    }
+    /// Asks for the update information of one `AppImage`, or of all of them (`None`).
+    ///
+    /// The inner `Err` is Calisto's refusal: the check is turned off, or no such app.
+    ///
+    /// # Errors
+    /// [`CallError`] when the service gave no answer.
+    fn appimage_check(
+        &self,
+        _name: Option<&str>,
+    ) -> Result<Result<Vec<CheckResult>, Reason>, CallError> {
+        Err(CallError::Invalid("this source has no AppImages"))
     }
     /// The installed `AppImage`s; empty while the area is not ready.
     fn appimages(&self) -> Vec<AppimageItem> {
@@ -315,10 +336,8 @@ fn check_appimage(action: &Action) -> Result<(), CallError> {
         return Err(BAD_NAME);
     }
     match action {
-        Action::AppimageInstall { path, .. }
-            if !valid_scan_path(path) || !path.starts_with('/') =>
-        {
-            Err(CallError::Invalid("an AppImage path is absolute"))
+        Action::AppimageInstall { path, .. } if check_appimage_path(path).is_err() => {
+            Err(BAD_APPIMAGE_PATH)
         }
         Action::AppimageInstall { sha256, .. } if !valid_sha256(sha256) => {
             Err(CallError::Invalid("not a SHA-256 in lowercase hex"))
@@ -335,6 +354,25 @@ fn check_appimage(action: &Action) -> Result<(), CallError> {
             ))
         }
         _ => Ok(()),
+    }
+}
+
+const BAD_APPIMAGE_PATH: CallError = CallError::Invalid("an AppImage path is absolute");
+
+/// An `AppImage` path Calisto can read: absolute and within the path bounds.
+pub(crate) fn check_appimage_path(path: &str) -> Result<(), CallError> {
+    if valid_scan_path(path) && path.starts_with('/') {
+        Ok(())
+    } else {
+        Err(BAD_APPIMAGE_PATH)
+    }
+}
+
+pub(crate) fn check_appimage_name(name: Option<&str>) -> Result<(), CallError> {
+    if name.is_some_and(|name| !valid_profile_name(name)) {
+        Err(BAD_NAME)
+    } else {
+        Ok(())
     }
 }
 
@@ -413,6 +451,8 @@ pub fn backoff(attempt: u32) -> Duration {
 }
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// Calisto reads an image for up to 600 s; its own command line waits this long.
+const APPIMAGE_CALL_TIMEOUT: Duration = Duration::from_secs(720);
 /// A real `act` or an `undo` can wait on the user's password prompt (5 min) plus the work itself.
 const AUTH_CALL_TIMEOUT: Duration = Duration::from_secs(330);
 
@@ -433,6 +473,8 @@ pub(crate) fn call_timeout(request: &Request) -> Duration {
         {
             KEY_ACCEPT_TIMEOUT
         }
+        // Reading an image and asking every app's host take longer than a snapshot.
+        Request::AppimageInspect { .. } | Request::AppimageCheck { .. } => APPIMAGE_CALL_TIMEOUT,
         Request::Act { dry_run: false, .. }
         | Request::Undo { .. }
         | Request::NetRuleAdd { .. }
@@ -787,6 +829,47 @@ impl Client {
         }
     }
 
+    /// One blocking `appimage_inspect` call on its own connection (protocol 9).
+    ///
+    /// # Errors
+    /// [`CallError`] when no answer came back.
+    pub fn appimage_inspect(&self, path: &str) -> Result<Result<Inspected, Reason>, CallError> {
+        check_appimage_path(path)?;
+        let request = Request::AppimageInspect {
+            path: path.to_owned(),
+        };
+        match self.call(&request)?.0 {
+            Message::Inspected(inspected) => Ok(Ok(*inspected)),
+            Message::Result(ActionResult {
+                reason: Some(reason),
+                ..
+            }) => Ok(Err(reason)),
+            _ => Err(CallError::Unexpected),
+        }
+    }
+
+    /// One blocking `appimage_check` call on its own connection (protocol 9).
+    ///
+    /// # Errors
+    /// [`CallError`] when no answer came back.
+    pub fn appimage_check(
+        &self,
+        name: Option<&str>,
+    ) -> Result<Result<Vec<CheckResult>, Reason>, CallError> {
+        check_appimage_name(name)?;
+        let request = Request::AppimageCheck {
+            name: name.map(str::to_owned),
+        };
+        match self.call(&request)?.0 {
+            Message::Checked { results } => Ok(Ok(results)),
+            Message::Result(ActionResult {
+                reason: Some(reason),
+                ..
+            }) => Ok(Err(reason)),
+            _ => Err(CallError::Unexpected),
+        }
+    }
+
     fn result(&self, request: &Request) -> Result<ActionResult, CallError> {
         match self.call(request)?.0 {
             Message::Result(result) => Ok(result),
@@ -911,6 +994,15 @@ impl Source for Client {
     }
     fn handed(&self, name: &str) -> Result<Handed, CallError> {
         Client::handed(self, name)
+    }
+    fn appimage_inspect(&self, path: &str) -> Result<Result<Inspected, Reason>, CallError> {
+        Client::appimage_inspect(self, path)
+    }
+    fn appimage_check(
+        &self,
+        name: Option<&str>,
+    ) -> Result<Result<Vec<CheckResult>, Reason>, CallError> {
+        Client::appimage_check(self, name)
     }
     fn focus_destinations(&self, app: Option<&str>) {
         Client::focus_destinations(self, app);

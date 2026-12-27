@@ -6,6 +6,7 @@ pub mod steps;
 
 use std::{collections::VecDeque, sync::Arc};
 
+use calisto_client::appimages::JobPhase;
 use celestina_app::{
     controls::{button, button_with_icon, spinner, ButtonKind},
     ViewCx,
@@ -56,6 +57,8 @@ pub struct Current {
     pub id: u64,
     pub job: Job,
     pub step: usize,
+    /// The steps that failed while the job went on: what «Reintentar» runs again.
+    pub failed: Vec<usize>,
     pub op: Operation,
     /// The helper began its transaction: cancelling is refused from here.
     pub committed: bool,
@@ -108,6 +111,7 @@ impl Panel {
             id,
             job: job.clone(),
             step: 0,
+            failed: Vec::new(),
             op: Operation::default(),
             committed: false,
             control: Arc::clone(&control),
@@ -178,8 +182,23 @@ impl Panel {
                     current.op.package.clear();
                     current.op.done = 0;
                     current.op.total = 0;
+                    current.op.appimage = None;
+                    // Each `AppImage` step is a job of its own in Calisto, cancellable anew.
+                    if matches!(current.job.steps.get(at), Some(Step::Appimage(_))) {
+                        current.committed = false;
+                        current.cancelling = false;
+                    }
                 }
+                RunMsg::Failed(at) => current.failed.push(at),
                 RunMsg::Event(event) => {
+                    // Past the switch Calisto no longer cuts the job.
+                    if let RunEvent::Appimage {
+                        phase: JobPhase::Switch,
+                        ..
+                    } = &event
+                    {
+                        current.committed = true;
+                    }
                     if let RunEvent::Event(Event::Progress { stage, .. }) = &event {
                         let helper =
                             matches!(current.job.steps.get(current.step), Some(Step::Helper(_)));
@@ -246,7 +265,14 @@ impl Panel {
         } else if key == close_key() {
             return self.advance().map(PanelAction::Start);
         } else if key == retry_key() {
-            let job = current.job.clone();
+            let mut job = current.job.clone();
+            if !current.failed.is_empty() {
+                job.steps = current
+                    .failed
+                    .iter()
+                    .filter_map(|at| current.job.steps.get(*at).cloned())
+                    .collect();
+            }
             self.current = None;
             return Some(PanelAction::Retry(job));
         } else if key == upgrade_key() {
@@ -411,10 +437,16 @@ impl Panel {
 
     fn words(&self, current: &Current, finished: Option<&Outcome>) -> (String, String) {
         if let Some(outcome) = finished {
-            return copy::panel::outcome(outcome, &current.job.title, current.job.reboot);
+            let (title, mut text) =
+                copy::panel::outcome(outcome, &current.job.title, current.job.reboot);
+            // Only `AppImage` steps are skipped, and they come after the system's.
+            let system_done = !current.failed.is_empty() && current.job.reboot;
+            if system_done && matches!(outcome, Outcome::Failed { .. }) {
+                text = format!("{text} {}", copy::panel::SYSTEM_REBOOT);
+            }
+            return (title, text);
         }
         let op = &current.op;
-        let queued = self.queue.len();
         let line = match &op.phase {
             Phase::InReview { pkgbase } => copy::panel::review_line(pkgbase),
             Phase::Asking => copy::panel::ASKING.to_owned(),
@@ -427,6 +459,10 @@ impl Panel {
                         current.job.steps[current.step].label(),
                     )
                 });
+                if let Some((phase, done, total)) = &op.appimage {
+                    let line = copy::appimage::phase_line(phase_word(phase), *done, *total);
+                    return (self.titled(&current.job.title), line);
+                }
                 copy::panel::running_line(
                     op.stage,
                     &op.package,
@@ -438,12 +474,14 @@ impl Panel {
                 )
             }
         };
-        let title = if queued > 0 {
-            copy::panel::with_queue(&current.job.title, queued)
-        } else {
-            current.job.title.clone()
-        };
-        (title, line)
+        (self.titled(&current.job.title), line)
+    }
+
+    fn titled(&self, title: &str) -> String {
+        match self.queue.len() {
+            0 => title.to_owned(),
+            queued => copy::panel::with_queue(title, queued),
+        }
     }
 
     fn buttons(&self, current: &Current, finished: Option<&Outcome>, cx: &ViewCx<'_>) -> Vec<View> {
@@ -535,6 +573,17 @@ impl Panel {
 pub struct Applied {
     pub finished: Option<Outcome>,
     pub next: Option<Started>,
+}
+
+fn phase_word(phase: &JobPhase) -> &'static str {
+    use copy::appimage as words;
+    match phase {
+        JobPhase::Download => words::DOWNLOADING,
+        JobPhase::Verify => words::VERIFYING,
+        JobPhase::Extract => words::EXTRACTING,
+        JobPhase::Scan => words::SCANNING,
+        _ => words::SWITCHING,
+    }
 }
 
 fn progress_fraction(current: &Current) -> f32 {

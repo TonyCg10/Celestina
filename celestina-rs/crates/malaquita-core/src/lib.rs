@@ -4,6 +4,7 @@
 //!   and what is installed.
 //! - [`flatpak`], [`history`], [`cleanup`], [`news`] — Flatpak text, the
 //!   transaction log, what the system piles up, Arch news.
+//! - [`appimage`] — what Calisto says of `AppImage` programs, as the window's words need it.
 //! - [`aur`] — AUR search and info read from paru's text.
 //! - [`install`] — whether the packaged helper can be trusted.
 //! - [`run`], [`bridge`] — the child processes and the AUR bridge.
@@ -11,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod alpm_read;
+pub mod appimage;
 pub mod aur;
 pub mod bridge;
 pub mod card;

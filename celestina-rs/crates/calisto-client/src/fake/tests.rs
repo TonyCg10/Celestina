@@ -36,7 +36,7 @@ fn the_fixtures_fill_every_area() {
         assert_eq!(view.state, AreaState::Ready, "{area:?}");
         assert!(!view.items.is_empty(), "{area:?}");
     }
-    assert_eq!(source.actions().len(), 32);
+    assert_eq!(source.actions().len(), 35);
 }
 
 #[test]

@@ -191,6 +191,7 @@ pub mod search {
 /// Notices over the window.
 pub mod notice {
     pub const OPERATION_UNAVAILABLE: &str = "No se pudo preparar la operación.";
+    pub const DISMISS_FAILED: &str = "No se pudo cerrar el aviso en Calisto.";
     pub const URL_FAILED: &str = "No se pudo abrir el navegador.";
     pub const REVIEW_FAILED: &str = "No se pudo abrir la revisión en Barita.";
     pub const TERMINAL_FAILED: &str = "No se pudo abrir la terminal.";
@@ -453,6 +454,7 @@ pub mod dialog {
     pub const CLOSE_TITLE: &str = "Hay una operación en marcha";
     pub const CLOSE_TEXT: &str = "Si cierras la ventana, el asistente termina lo que empezó, pero no verás el resultado aquí. Si aún no empezó a escribir, se cancela.";
     pub const CLOSE: &str = "Cerrar igualmente";
+    pub const CLOSE_APPIMAGE_TEXT: &str = "Si cierras la ventana, Calisto sigue trabajando y no verás el resultado aquí: míralo en Instalados. Lo que esté en cola detrás no se hará.";
 
     pub fn remove_title(name: &str) -> String {
         format!("¿Quitar {name}?")
@@ -556,7 +558,7 @@ pub mod installed {
     }
 
     pub fn origin_filter(index: usize, count: usize) -> String {
-        let word = ["Todo", "Repositorios", "AUR", "Flatpak"][index.min(3)];
+        let word = ["Todo", "Repositorios", "AUR", "Flatpak", "AppImage"][index.min(4)];
         format!("{word} {}", super::explore::thousands(count))
     }
 
@@ -569,12 +571,16 @@ pub mod installed {
         format!("Mostrar {next} más de {}", super::explore::thousands(left))
     }
 
-    pub fn status(packages: usize, flatpaks: usize) -> String {
-        format!(
+    pub fn status(packages: usize, flatpaks: usize, appimages: usize) -> String {
+        let mut text = format!(
             "{} paquetes · {} apps de Flatpak",
             super::explore::thousands(packages),
             super::explore::thousands(flatpaks)
-        )
+        );
+        if appimages > 0 {
+            text.push_str(&format!(" · {appimages} AppImage"));
+        }
+        text
     }
 }
 
@@ -583,6 +589,35 @@ pub mod updates {
     use celestina_updates::Origin;
 
     pub const NOTHING_HERE: &str = "Nada que actualizar aquí.";
+    pub const APPIMAGE: &str = "AppImage";
+    pub const APPIMAGE_UPDATE: &str = "Actualizar";
+    pub const APPIMAGE_JOB: &str = "Actualizar AppImage";
+    pub const NOT_CHECKED: &str = "Sin comprobar";
+    pub const NOT_BY_ITSELF: &str = "No se actualiza sola";
+    pub const CURRENT: &str = "Al día";
+    pub const REVIEW_LINE: &str = "Viene firmada con otra clave o sin firma. No se instala.";
+    pub const CHECK_OFF: &str = "La comprobación de AppImage está apagada en Calisto.";
+    pub const CALISTO_OFF: &str = "Calisto está apagado: los AppImage no se muestran.";
+    pub const CALISTO_OLD: &str =
+        "Calisto es de una versión que Malaquita no entiende: los AppImage no se muestran.";
+    pub const CALISTO_DOWN: &str = "Calisto no responde: los AppImage no se pueden comprobar.";
+    pub const APPIMAGE_NOTE: &str =
+        "«Actualizar todo» hace repositorios, AUR, Flatpak y después AppImage.";
+
+    pub fn available(from: Option<&str>, to: &str, host: Option<&str>) -> String {
+        let versions = from.map_or_else(|| to.to_owned(), |f| format!("{f} → {to}"));
+        match host {
+            Some(host) => format!("{versions} · desde {host}"),
+            None => versions,
+        }
+    }
+
+    pub fn check_failed(host: Option<&str>) -> String {
+        match host {
+            Some(host) => format!("No se pudo comprobar en {host}."),
+            None => "No se pudo comprobar.".to_owned(),
+        }
+    }
     pub const ASKS_REBOOT: &str = "Pide reinicio";
     pub const CHECKING_TITLE: &str = "Comprobando actualizaciones";
     pub const CHECKING_TEXT: &str = "Repositorios, AUR y Flathub…";
@@ -850,6 +885,10 @@ pub mod panel {
         parts.join(" · ")
     }
 
+    /// Said after a failure that left the system part done.
+    pub const SYSTEM_REBOOT: &str =
+        "El sistema sí se actualizó: hace falta reiniciar para usar lo nuevo.";
+
     /// The title and the text an outcome shows. `job` is what ran.
     pub fn outcome(outcome: &Outcome, job: &str, reboot: bool) -> (String, String) {
         let (title, text) = match outcome {
@@ -900,4 +939,306 @@ pub mod panel {
         };
         (title, text)
     }
+}
+
+/// `AppImage` programs: the install sheet and what Calisto refuses.
+pub mod appimage {
+    use calisto_client::profiles::ProfileKey;
+    use calisto_client::{Reason, ResultStatus};
+    use malaquita_core::appimage::{Choices, SheetAction};
+
+    pub const LABEL: &str = "AppImage";
+    pub const TITLE: &str = "Instalar un AppImage";
+    pub const BUTTON: &str = "Instalar un AppImage…";
+    pub const FILTER: &str = "AppImage";
+    pub const CLOSE: &str = "Cerrar";
+    pub const READING_TITLE: &str = "Leyendo el archivo…";
+    pub const READING_TEXT: &str = "Calisto lo está mirando. No se ejecuta para instalarlo.";
+    pub const REFUSED_TITLE: &str = "No se puede instalar";
+    pub const FAILED_TITLE: &str = "No se pudo mirar el archivo";
+    pub const MISSING: &str = "El archivo ya no está donde estaba.";
+    pub const BAD_NAME: &str = "La ruta del archivo no se puede leer como texto.";
+    pub const SIZE: &str = "Tamaño";
+    pub const SIGNATURE: &str = "Firma";
+    pub const UPDATES: &str = "Actualiza";
+    pub const ELECTRON: &str = "Electron";
+    pub const ELECTRON_TEXT: &str = "Se abre sin su caja interna; la caja de Calisto la sustituye.";
+    pub const UNSIGNED: &str =
+        "Sin firma: no se sabe quién lo hizo. Instálalo solo si el archivo viene de donde esperas.";
+    pub const PIN_CHANGED: &str =
+        "La firma no es la de la versión instalada. Calisto pedirá tu revisión.";
+    pub const PERMISSIONS: &str = "Permisos (ninguno viene marcado)";
+    pub const NO_PERMISSIONS: &str = "No pide nada. Se abre aislada: sin red, gráfica ni sonido.";
+    pub const PANIC: &str =
+        "Calisto tiene el pánico puesto: las apps aisladas no arrancan en su caja.";
+    pub const BUSY_NOTE: &str = "Calisto está con otro AppImage.";
+    pub const REVIEW_NEEDED: &str = "Calisto necesita tu revisión.";
+    pub const NOT_CONFIRMED: &str =
+        "Calisto no confirmó cómo terminó. Mira Instalados antes de repetirlo.";
+    pub const LOST: &str =
+        "Se perdió la conexión con Calisto. El trabajo puede seguir: mira Instalados antes de repetirlo.";
+
+    pub fn install_title(name: &str) -> String {
+        format!("Instalar {name}")
+    }
+
+    pub fn job_title(name: &str) -> String {
+        format!("Instalando {name}")
+    }
+
+    pub fn head_line(version: Option<&str>, file: &str) -> String {
+        match version {
+            Some(version) => format!("{version} · {file}"),
+            None => file.to_owned(),
+        }
+    }
+
+    pub fn sizes(file: u64, tree: u64) -> String {
+        format!(
+            "{} el archivo · unos {} instalado",
+            super::size::binary(file),
+            super::size::binary(tree)
+        )
+    }
+
+    /// The key's first and last groups are enough to compare two of them.
+    pub fn short_key(fingerprint: &str) -> String {
+        let chars: Vec<char> = fingerprint.chars().collect();
+        if chars.len() <= 12 {
+            return fingerprint.to_owned();
+        }
+        let head: String = chars[..8].iter().collect();
+        let tail: String = chars[chars.len() - 4..].iter().collect();
+        format!("{head}…{tail}")
+    }
+
+    pub fn signed(uid: Option<&str>, fingerprint: Option<&str>) -> String {
+        let who = uid.unwrap_or("clave sin nombre");
+        let key = fingerprint.map(short_key).unwrap_or_default();
+        format!("Firmada · {who} · {key}. Las próximas versiones deben llevar la misma.")
+    }
+
+    pub fn update_line(host: Option<&str>) -> String {
+        match host {
+            Some(host) => format!("Se actualiza desde {host}."),
+            None => "No se actualiza sola. Para actualizar, abre un archivo más nuevo.".to_owned(),
+        }
+    }
+
+    pub fn relation_note(
+        action: SheetAction,
+        installed: Option<&str>,
+        new: Option<&str>,
+    ) -> Option<String> {
+        let old = installed.unwrap_or("la instalada");
+        let new = new.unwrap_or("la nueva");
+        match action {
+            SheetAction::Install => None,
+            SheetAction::Update => Some(format!(
+                "{old} → {new}. Conserva sus permisos y la anterior queda para volver atrás."
+            )),
+            SheetAction::Downgrade => Some(format!(
+                "Es más antigua que la instalada ({old}). Si la instalas, la {old} queda guardada y puedes volver a ella."
+            )),
+            SheetAction::AlreadyInstalled => Some(format!("Ya la tienes ({old}).")),
+            SheetAction::NeedsX11 => Some(
+                "Necesita X11, que la caja de Calisto no ofrece. No se puede instalar.".to_owned(),
+            ),
+        }
+    }
+
+    /// The button's word; none when there is nothing to install.
+    pub fn verb(action: SheetAction, version: Option<&str>) -> Option<String> {
+        match action {
+            SheetAction::Install => Some("Instalar".to_owned()),
+            SheetAction::Update => Some("Actualizar".to_owned()),
+            SheetAction::Downgrade => Some(match version {
+                Some(version) => format!("Instalar la {version}"),
+                None => "Instalar la más antigua".to_owned(),
+            }),
+            SheetAction::AlreadyInstalled | SheetAction::NeedsX11 => None,
+        }
+    }
+
+    pub fn permission(key: &ProfileKey) -> &'static str {
+        match key {
+            ProfileKey::Network => "Red",
+            ProfileKey::Dri => "Gráfica (GPU)",
+            ProfileKey::Pulseaudio => "Sonido",
+            _ => "Otro",
+        }
+    }
+
+    pub fn summary(choices: Choices) -> String {
+        let on: Vec<&str> = [
+            (choices.network, "red"),
+            (choices.dri, "gráfica (GPU)"),
+            (choices.pulseaudio, "sonido"),
+        ]
+        .into_iter()
+        .filter_map(|(on, word)| on.then_some(word))
+        .collect();
+        if on.is_empty() {
+            "Aislada, sin permisos nuevos".to_owned()
+        } else {
+            format!("Con {}", on.join(", "))
+        }
+    }
+
+    /// Why Calisto does not do it, one sentence per reason.
+    pub fn refusal(reason: &Reason) -> String {
+        let text = match reason {
+            Reason::NotAppimage => "El archivo no es un AppImage.",
+            Reason::Type1 => {
+                "Es un AppImage de formato antiguo (tipo 1): Calisto no lo instala."
+            }
+            Reason::WrongArch => {
+                "Es para otro tipo de procesador y no funcionará en este equipo."
+            }
+            Reason::PayloadUnsupported => {
+                "No se puede leer por dentro: el formato no está soportado o el archivo está dañado."
+            }
+            Reason::TooLarge => "El AppImage es demasiado grande.",
+            Reason::BadSignature => "La firma no es válida: no se ha instalado.",
+            Reason::ReviewNeeded => REVIEW_NEEDED,
+            Reason::Detected => "El antivirus encontró una amenaza. No se ha instalado nada.",
+            Reason::NoUpdate => "No hay ninguna versión más nueva que instalar.",
+            Reason::DownloadFailed => "No se pudo descargar la actualización.",
+            Reason::Mismatch => {
+                "La descarga no coincide con lo anunciado. No se ha instalado nada."
+            }
+            Reason::X11Required => "Esta aplicación necesita X11 y no se puede aislar.",
+            Reason::ShellExec => {
+                "Su entrada del menú es una orden de terminal y no se puede aislar."
+            }
+            Reason::FlatpakId => "Ya hay una aplicación Flatpak con ese identificador.",
+            Reason::Exists => "Ya hay una aplicación, un perfil o una entrada del menú con ese nombre.",
+            Reason::Busy => {
+                "Calisto está con otro AppImage. Vuelve a intentarlo cuando termine."
+            }
+            Reason::ChangedSince => "El archivo cambió después de mirarlo. Vuelve a abrirlo.",
+            Reason::Disabled => "Calisto está apagado con su interruptor de seguridad.",
+            Reason::Io => "Calisto no pudo escribir en tu carpeta. No se ha instalado nada.",
+            other => calisto_client::copy::reason(&ResultStatus::Refused, Some(other)),
+        };
+        text.to_owned()
+    }
+
+    /// What the panel says of a running job.
+    pub fn phase_line(word: &str, done: u64, total: Option<u64>) -> String {
+        match total.filter(|_| done > 0) {
+            Some(total) => format!(
+                "{word} · {} de {}",
+                super::size::binary(done),
+                super::size::binary(total)
+            ),
+            None => format!("{word}…"),
+        }
+    }
+
+    pub const REMOVE: &str = "Quitar";
+    pub const REVIEW: &str = "Revisar";
+    pub const ROLLBACK: &str = "Volver a la anterior";
+    pub const CHANGE_IN_BARITA: &str = "Cambiar en Barita";
+    pub const VERSION: &str = "Versión";
+    pub const UNKNOWN_VERSION: &str = "Sin número de versión";
+    pub const PERMISSIONS_HELD: &str = "Permisos";
+    pub const RUNNING: &str = "Abierta: el cambio vale al reabrirla.";
+    pub const UNREAD_TITLE: &str = "Sin noticias de Calisto";
+    pub const GONE_TITLE: &str = "Ya no está instalado";
+    pub const GONE_TEXT: &str = "Calisto ya no tiene este AppImage.";
+    pub const ROW_SUMMARY: &str = "AppImage aislado";
+    pub const DETECTED_CHIP: &str = "Amenaza";
+    pub const REVIEW_CHIP: &str = "Pide revisión";
+
+    pub fn card_head(version: Option<&str>) -> String {
+        version.map_or_else(|| "aislada".to_owned(), |v| format!("{v} · aislada"))
+    }
+
+    pub fn previous(version: Option<&str>, size: &str) -> String {
+        format!(
+            "Anterior: {}, {size} en disco.",
+            version.unwrap_or("sin número")
+        )
+    }
+
+    pub fn detected(detail: Option<&str>) -> String {
+        detail.map_or_else(
+            || "El antivirus encontró una amenaza.".to_owned(),
+            |d| format!("El antivirus encontró una amenaza: {d}."),
+        )
+    }
+
+    pub fn review_note(version: Option<&str>) -> String {
+        format!(
+            "Calisto necesita tu revisión: la versión {} no coincide con la firma anterior.",
+            version.unwrap_or("nueva")
+        )
+    }
+
+    /// What the profile holds, and what it does not.
+    pub fn grants(values: Option<&calisto_client::profiles::ProfileValues>) -> (String, String) {
+        let Some(values) = values else {
+            return (
+                "Sin leer".to_owned(),
+                "Calisto no ha dado el perfil.".to_owned(),
+            );
+        };
+        let all = [
+            ("Red", values.network),
+            ("Gráfica", values.dri),
+            ("Sonido", values.pulseaudio),
+        ];
+        let words = |on: bool| {
+            all.iter()
+                .filter(|(_, held)| *held == on)
+                .map(|(word, _)| *word)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let held = words(true);
+        let off = words(false);
+        (
+            if held.is_empty() {
+                "Ninguno".to_owned()
+            } else {
+                held
+            },
+            if off.is_empty() {
+                "Ninguno apagado.".to_owned()
+            } else {
+                format!("Apagados: {off}.")
+            },
+        )
+    }
+
+    pub fn not_installed(name: &str, why: &str) -> String {
+        format!("{name} no se instaló. {why}")
+    }
+
+    pub fn remove_title(name: &str) -> String {
+        format!("¿Quitar {name}?")
+    }
+
+    pub fn remove_body(previous: bool) -> &'static str {
+        if previous {
+            "Se borran el programa instalado, su perfil y la entrada del menú. Los dos archivos .AppImage van a la papelera. Tus notas y ajustes se quedan."
+        } else {
+            "Se borran el programa instalado, su perfil y la entrada del menú. El archivo .AppImage va a la papelera. Tus notas y ajustes se quedan."
+        }
+    }
+
+    pub fn remove_job(name: &str) -> String {
+        format!("Quitar {name}")
+    }
+
+    pub fn rollback_job(name: &str) -> String {
+        format!("Volver atrás {name}")
+    }
+
+    pub const DOWNLOADING: &str = "Descargando";
+    pub const VERIFYING: &str = "Verificando";
+    pub const EXTRACTING: &str = "Extrayendo";
+    pub const SCANNING: &str = "Analizando";
+    pub const SWITCHING: &str = "Cambiando de versión";
 }

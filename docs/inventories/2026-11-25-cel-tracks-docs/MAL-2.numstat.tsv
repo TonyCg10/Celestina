@@ -1,0 +1,105 @@
+# MAL-2 exact change inventory
+
+Base revision	b097c0ab0f50bd5fc14c5f535aaa5b40f5736487
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/crates/calisto-client/README.md
+Pathspec	celestina-rs/crates/calisto-client/src/client.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake/jobs.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake/profiles_tests.rs
+Pathspec	celestina-rs/crates/calisto-client/src/fake/tests.rs
+Pathspec	celestina-rs/crates/calisto-client/src/tests.rs
+Pathspec	celestina-rs/crates/calisto-client/src/tests/isolation.rs
+Pathspec	celestina-rs/crates/malaquita-core/Cargo.toml
+Pathspec	celestina-rs/crates/malaquita-core/src/appimage.rs
+Pathspec	celestina-rs/crates/malaquita-core/src/lib.rs
+Pathspec	celestina-rs/crates/malaquita-core/src/run/mod.rs
+Pathspec	docs/evidence/2026-12-26-mal-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/MAL-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2026-12-26-malaquita-appimage-plan.md
+Pathspec	docs/superpowers/specs/2026-12-26-malaquita-appimage-design.md
+Pathspec	malaquita/Cargo.lock
+Pathspec	malaquita/Cargo.toml
+Pathspec	malaquita/README.md
+Pathspec	malaquita/ROADMAP.md
+Pathspec	malaquita/STATUS.md
+Pathspec	malaquita/VALIDATION.md
+Pathspec	malaquita/org.celestina.Malaquita.AppImage.desktop
+Pathspec	malaquita/scripts/deploy-production.sh
+Pathspec	malaquita/src/app.rs
+Pathspec	malaquita/src/appimage/ficha.rs
+Pathspec	malaquita/src/appimage/mod.rs
+Pathspec	malaquita/src/appimage/run.rs
+Pathspec	malaquita/src/appimage/sheet.rs
+Pathspec	malaquita/src/appimage/tests.rs
+Pathspec	malaquita/src/args.rs
+Pathspec	malaquita/src/copy.rs
+Pathspec	malaquita/src/dialogs/mod.rs
+Pathspec	malaquita/src/fake.rs
+Pathspec	malaquita/src/installed/mod.rs
+Pathspec	malaquita/src/jobs.rs
+Pathspec	malaquita/src/lib.rs
+Pathspec	malaquita/src/main.rs
+Pathspec	malaquita/src/panel/mod.rs
+Pathspec	malaquita/src/panel/run.rs
+Pathspec	malaquita/src/panel/steps.rs
+Pathspec	malaquita/src/section.rs
+Pathspec	malaquita/src/source.rs
+Pathspec	malaquita/src/tests.rs
+Pathspec	malaquita/src/updates/mod.rs
+Pathspec	malaquita/src/widgets.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	eea4f0cfceeeffac1f497277457aabdceb346a2a715c37c9641fc8ebc9cbf567	celestina-rs/Cargo.lock
+5	4	956b2d44954a547c1ba014c050d199969411a19597b4d044d9a331d7e77e78ed	celestina-rs/crates/calisto-client/README.md
+99	7	245be2024a650e957cd897909111dac669a97aa3c114895b56e0c307bf74209b	celestina-rs/crates/calisto-client/src/client.rs
+81	5	e802fa72f40b06ebc9333cbade0e82e27e3986d41c7d033c222515bb47709be4	celestina-rs/crates/calisto-client/src/fake.rs
+383	0	14534548ba89bf38f9d82382e67a7d088c973b8626d02ead2aa74202b6a854b4	celestina-rs/crates/calisto-client/src/fake/jobs.rs
+193	1	4c4fe6a803a6b3ff36e94343278d1dd53fdf2be90ea80b212838eaadafad9fa1	celestina-rs/crates/calisto-client/src/fake/profiles_tests.rs
+1	1	f7514a5dae22af55290d8b5fc68f297f662bbd35626c98f5d5e1c643a1645d93	celestina-rs/crates/calisto-client/src/fake/tests.rs
+1	1	dd0c46249385482e5688f054db8aa82bcac6cd5dc152f268d472e6af755ab2b3	celestina-rs/crates/calisto-client/src/tests.rs
+97	0	eb892ad45742f4fb5506a3cb40068d775b169d7aafb94e2c4d738f89a2a6ae01	celestina-rs/crates/calisto-client/src/tests/isolation.rs
+2	0	f9a2ca386866e5bec29aa893e0734c98d321e7e8b8d242277c2e45efbf16fb70	celestina-rs/crates/malaquita-core/Cargo.toml
+190	0	77a948ede5c62f0ec8ee1ff8648f4a5f080c274dc1c042f405ee76d3f8f39d6a	celestina-rs/crates/malaquita-core/src/appimage.rs
+2	0	9b57afb656c1c77d20d95b7bb7a1b69e310062b603b99f10666c46500814573a	celestina-rs/crates/malaquita-core/src/lib.rs
+33	0	da6c4b85134c1fbb76131fb14cf4038de368cd572c66c9e79203d5f6921f283f	celestina-rs/crates/malaquita-core/src/run/mod.rs
+81	0	3e4537b40be0bedbc091c9bc56f05ab4856c8ec3dd55a1b5c01158627fed8199	docs/evidence/2026-12-26-mal-2.md
+105	0	self	docs/inventories/2026-11-25-cel-tracks-docs/MAL-2.numstat.tsv
+1	0	9cb7ad46c0bb1c8a455b98153b3a5dac265abf51a9f340d27dbbdd977669f83d	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	2	bc61f6efe63ad2222e41adc4ec557856bbc992ef622855e32bdf2d672d3d653d	docs/projects.toml
+69	0	63c021cc50be8f4af886717479a8382d18f1e35961a269cd17fcd867a88f7c52	docs/superpowers/plans/2026-12-26-malaquita-appimage-plan.md
+56	0	4cfbff04a7d84fad286ee4d2945785d6836198c86d0817dc26b598f21f4ed7d4	docs/superpowers/specs/2026-12-26-malaquita-appimage-design.md
+13	0	5f1db01f792eef247c5f1bf2f718721eb4d086d2401ad7312788b7e070a347e6	malaquita/Cargo.lock
+4	0	5a86e2873320562a604be3adad2d1bbd7ab00bf248cdd5a55c0a6f5379128687	malaquita/Cargo.toml
+3	2	315d93e83604fd1db5bbcbfce79d1486289953fe439782537e6dfcc670b1d230	malaquita/README.md
+4	3	e1c48301590c59c18a349e6f7820f0966d53b83fdce8881bf8709f9fcecc8758	malaquita/ROADMAP.md
+4	4	f585c2483620e4ddef71cd3536926e662d54abbc58df5f5bb90825a5fbebad2e	malaquita/STATUS.md
+55	0	514ff1407b5730b9f1c572dbdce6088ae6d781d758ad1dfccad02f82ee955004	malaquita/VALIDATION.md
+18	0	183e8230bbf1e4ae20490a1d23562302d0d92a4b8a43d87beaab01132ea9db09	malaquita/org.celestina.Malaquita.AppImage.desktop
+6	0	ff9f9f2d44d074aea011176a7f15078dc79eba14e8ea1632f3ccc7bb632ab1aa	malaquita/scripts/deploy-production.sh
+355	9	71ba79d8b6afc4a78523ffe390c2bae0aa7ca2be7b9398ff92aaa8dfc91ebe1e	malaquita/src/app.rs
+301	0	cd6476ddb8c59db664e52bc04f981732f6a23bf3fc6370dbd4b2b740e91aacfb	malaquita/src/appimage/ficha.rs
+123	0	fd9d793d367fbc5a6558a57210dc91a0df1a1637980a40c98f40fbe38db0219f	malaquita/src/appimage/mod.rs
+157	0	af3b8cf2ecfd66851408d341248fc1c9fdb844fac336f835b73356091cf5ba4a	malaquita/src/appimage/run.rs
+412	0	f449ddb1879c026afde93d80faedf71298934dc623cc6c49f88be4abd85703d0	malaquita/src/appimage/sheet.rs
+790	0	f15de8ad7af68fd0a0ee4595e5bef1ddea9ee2f88490b85848d1c28c76931ec5	malaquita/src/appimage/tests.rs
+46	4	1d760ee45195178e16a196980e1fba3be2fc43c6816cb92a0db0e309cf216c6f	malaquita/src/args.rs
+345	4	1419cee2b96617486b625fda33b6a62769ba663b182e2c82d34f32db596dbeff	malaquita/src/copy.rs
+44	17	6172c1f23c69bcfa417a036e2c92720a1ef7d172f6bc5df922aacf364eb340ad	malaquita/src/dialogs/mod.rs
+5	0	9b0e205e94230bf9f054e9b73272aed3e28792a9d82c8dae0ea29963f7d9f87a	malaquita/src/fake.rs
+197	41	215825d27a1f8b7f47a852ac61e899255e52bbda92529fecc08269d1766faf5d	malaquita/src/installed/mod.rs
+15	0	f028b043f2956c25e18f725697b49d6bd143b044f2d6aac3d636f1869451b117	malaquita/src/jobs.rs
+1	0	fcad4a35a730201217c3db4f9d8acd856c929343162f51b968654041c15f57c6	malaquita/src/lib.rs
+5	1	21d71152e0b8a0394ad50cd7f5c180eb6eebb497f8b9937b1cab183862e14e45	malaquita/src/main.rs
+58	9	6312bb17f86a3e3995a4b6ee0d9ff46aba8075c9197a5721d8b06ddc98d1862f	malaquita/src/panel/mod.rs
+31	2	30967c138aa28e60618edb14d94a3f794d3e24f41d3af9ea410908ac21d5b3f4	malaquita/src/panel/run.rs
+2	0	1f1f57ab8c72aeee8abb1599b480135094af05978056707f6e1fdc68266dfeab	malaquita/src/panel/steps.rs
+13	0	9dc4d07d247f00655cff97f121974084a865c6d4fe06066db9b4e11905105dca	malaquita/src/section.rs
+22	0	375ae5f752fae7685332b167137e396f6e6c0e7fb86f349c1357fc93521a81b8	malaquita/src/source.rs
+39	9	3d99612e5d554bdbf62fd6e3b8d8b92f5bddb1f28502c9204fafdc7412a45715	malaquita/src/tests.rs
+339	18	9965b98cdab79027cd6aafd3f848b371d829dac9b92b41be464e4c9e6cfca51a	malaquita/src/updates/mod.rs
+28	0	f38d68bd1ce4fbd613ea8b895b7f3865297ef18d43911cce350b297a41c812e4	malaquita/src/widgets.rs

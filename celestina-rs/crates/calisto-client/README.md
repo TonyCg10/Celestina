@@ -19,8 +19,8 @@ no dependency on Calisto's crates.
   `profile`, `desktop_entry` and `panic` effects and `overview.profiles`. `panic` only writes or removes the profiles
   flag; cutting the network is `calisto panic --off` in a terminal. Version 9 is F5-B, AppImage: area `appimages`, the
   `appimage_*` actions, status `accepted` with `job`, the `appimage` and `trash` effects and `overview.appimages`.
-  `appimage_inspect` and `appimage_check` and their answers are typed but the client has no call for them: Malaquita
-  installs and checks updates, not Barita.
+  `Source::appimage_inspect(path)` (the answer, or Calisto's refusal reason) and `appimage_check(name)` are
+  Malaquita's; a relative path is `Invalid` before sending.
 - Version 10 is what an isolated application was handed through the document portal: request `handed`, the action
   `handed_withdraw` (never undoable) and the `handed` effect. `Source::handed(name)` asks for the list; nothing
   announces a change, so a page asks again. The fake holds the approved preview's three documents for `obsidian`
@@ -62,8 +62,9 @@ no dependency on Calisto's crates.
   `preview/connections.jsonl`, `destinations.jsonl` and `aur_pending.jsonl` are
   synthetic (example.com/example.net names, documentation addresses); `preview/net_rules.jsonl` is synthetic too; `preview/profiles.jsonl`,
   `profile_candidates.jsonl`, `appimages.jsonl` and `found_folders.jsonl` hold the F5 and F5-B previews' examples. The
-  fake creates, edits and removes profiles, moves panic, rolls back, removes and reviews AppImages (it downloads and
-  installs nothing; a rollback answers `accepted` and is journaled), with `set_outcome` for these actions too. The fake runs the whole window (`set_now` and `advance` move its
+  fake creates, edits and removes profiles, moves panic, rolls back, removes and reviews AppImages (it downloads
+  nothing; a rollback answers `accepted` and is journaled; an install or update is a job that `advance_job`,
+  `fail_job` and `review_job` move, after `set_inspected`; `set_checked` overrides the check), with `set_outcome` for these actions too. The fake runs the whole window (`set_now` and `advance` move its
   clock past the 60 s deadline, `set_net_detail` pauses the rules, `set_outcome` injects `denied`, `no_agent`,
   `failed` or a refusal reason once); `preview()` derives the `flatpak` area from the override
   files and the installed-application list.

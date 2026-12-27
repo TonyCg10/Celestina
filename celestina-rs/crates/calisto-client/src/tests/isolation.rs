@@ -28,8 +28,41 @@ fn service(dir: &Dir, newest: u32) -> Server {
                     }],
                 },
             ),
+            Request::AppimageInspect { path } => send(
+                stream,
+                version,
+                &if path.ends_with("good.AppImage") {
+                    Message::Inspected(Box::new(sample_inspected()))
+                } else {
+                    refused(Reason::NotAppimage)
+                },
+            ),
+            Request::AppimageCheck { .. } => send(
+                stream,
+                version,
+                &Message::Checked {
+                    results: vec![CheckResult {
+                        name: "krita".to_owned(),
+                        available: Some("5.2.10".to_owned()),
+                        error: None,
+                    }],
+                },
+            ),
             _ => {}
         }
+    })
+}
+
+fn refused(reason: Reason) -> Message {
+    Message::Result(ActionResult {
+        status: ResultStatus::Refused,
+        dry_run: false,
+        undo_id: None,
+        reason: Some(reason),
+        protected_by: Vec::new(),
+        warnings: Vec::new(),
+        effects: Vec::new(),
+        job: None,
     })
 }
 
@@ -178,4 +211,68 @@ fn the_profile_and_appimage_bounds_answer_invalid_before_anything_is_sent() {
     for action in good {
         assert!(client.act(&[action], false).is_ok());
     }
+}
+
+pub(crate) fn sample_inspected() -> Inspected {
+    serde_json::from_value(
+        serde_json::from_str::<Value>(
+            include_str!("../../fixtures/v9/appimage_inspect.jsonl")
+                .lines()
+                .find(|line| line.contains("\"inspected\""))
+                .expect("an inspected line"),
+        )
+        .expect("json")["message"]
+            .clone(),
+    )
+    .expect("an inspected message")
+}
+
+#[test]
+fn appimage_inspect_and_check_answer_and_refuse() {
+    let dir = Dir::new("v9inspect");
+    let server = service(&dir, 9);
+    let (client, _) = spawn(CalistoConfig::at(dir.socket()), &[]);
+    wait_until("ready", || client.link() == Link::Ready);
+    let good = client.appimage_inspect("/tmp/good.AppImage").expect("call");
+    assert_eq!(good.map(|i| i.name), Ok("krita".to_owned()));
+    let bad = client.appimage_inspect("/tmp/bad.AppImage").expect("call");
+    assert_eq!(bad, Err(Reason::NotAppimage));
+    let checked = client.appimage_check(None).expect("call").expect("allowed");
+    assert_eq!(checked.len(), 1);
+    let before = server.count(|r| matches!(r, Request::AppimageInspect { .. }));
+    assert!(matches!(
+        client.appimage_inspect("relative.AppImage"),
+        Err(CallError::Invalid(_))
+    ));
+    assert!(matches!(
+        client.appimage_check(Some("../x")),
+        Err(CallError::Invalid(_))
+    ));
+    assert_eq!(
+        server.count(|r| matches!(r, Request::AppimageInspect { .. })),
+        before
+    );
+}
+
+#[test]
+fn a_v8_service_is_never_asked_to_inspect() {
+    let dir = Dir::new("v8inspect");
+    let server = service(&dir, 8);
+    let (client, _) = spawn(CalistoConfig::at(dir.socket()), &[]);
+    wait_until("ready", || client.link() == Link::Ready);
+    assert!(matches!(
+        client.appimage_inspect("/tmp/good.AppImage"),
+        Err(CallError::Incompatible)
+    ));
+    assert!(matches!(
+        client.appimage_check(None),
+        Err(CallError::Incompatible)
+    ));
+    assert_eq!(
+        server.count(|r| matches!(
+            r,
+            Request::AppimageInspect { .. } | Request::AppimageCheck { .. }
+        )),
+        0
+    );
 }

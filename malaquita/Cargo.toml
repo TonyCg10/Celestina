@@ -61,6 +61,8 @@ celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["
 celestina-updates = { path = "../celestina-rs/crates/celestina-updates" }
 # Malaquita's domain: catalog, search, package reads, flatpak, AUR text, runners.
 malaquita-core = { path = "../celestina-rs/crates/malaquita-core" }
+# Calisto's local socket: the AppImage area, `appimage_inspect` and its jobs.
+calisto-client = { path = "../celestina-rs/crates/calisto-client" }
 # The helper's wire contract: the operation requests and outcomes the panel shows.
 malaquita-proto = { path = "../celestina-rs/crates/malaquita-proto" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
@@ -68,6 +70,8 @@ malaquita-proto = { path = "../celestina-rs/crates/malaquita-proto" }
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
+# The fake's scripted `appimage_inspect` answer.
+serde_json = "1"
 
 [dev-dependencies]
 # The tests' shared measure and lookups (`controls::testing`); on for tests only.

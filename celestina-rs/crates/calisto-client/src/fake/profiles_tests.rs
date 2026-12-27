@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::proto::{
-    AppimageItem, PathMode, PortalKey, ProfileItem, ProfileKey, ReviewKind, SignatureState, X11Rule,
+    AppimageItem, AppimageJobKind, Grants, Inspected, JobPhase, PathMode, PortalKey, ProfileItem,
+    ProfileKey, ReviewKind, SignatureState, X11Rule,
 };
 
 fn profile(source: &FakeSource, name: &str) -> Option<ProfileItem> {
@@ -290,4 +291,195 @@ fn an_appimage_runs_from_its_tree_on_the_host() {
         assert!(program.ends_with(&format!("/appimages/{}/current/tree/AppRun", app.key)));
         assert!(exec.is_some_and(|e| !e.iter().any(|a| a == "--no-sandbox")));
     }
+}
+
+const PATH: &str = "/home/user/Descargas/Obsidian.AppImage";
+
+fn inspected(name: &str) -> Inspected {
+    let mut inspected = crate::tests::isolation::sample_inspected();
+    inspected.name = name.to_owned();
+    inspected.display = "Obsidian".to_owned();
+    inspected.version = Some("2.0.0".to_owned());
+    inspected.exists = None;
+    inspected
+}
+
+fn install(sha256: &str, replace: bool) -> Action {
+    Action::AppimageInstall {
+        path: PATH.to_owned(),
+        sha256: sha256.to_owned(),
+        replace,
+        grants: Grants {
+            network: true,
+            dri: false,
+            pulseaudio: false,
+        },
+    }
+}
+
+fn staged(name: &str) -> (FakeSource, String) {
+    let source = FakeSource::preview();
+    let info = inspected(name);
+    let sha = info.sha256.clone();
+    source.set_inspected(PATH, Ok(info));
+    (source, sha)
+}
+
+fn finish(source: &FakeSource) {
+    for _ in 0..8 {
+        source.advance_job();
+    }
+}
+
+#[test]
+fn inspect_answers_what_was_set_and_refuses_the_rest() {
+    let (source, _) = staged("nuevo");
+    let found = source.appimage_inspect(PATH).expect("call");
+    assert_eq!(found.map(|i| i.name), Ok("nuevo".to_owned()));
+    assert_eq!(
+        source.appimage_inspect("/x.AppImage").expect("call"),
+        Err(Reason::NotAppimage)
+    );
+    assert!(source.appimage_inspect("x.AppImage").is_err());
+    let down = FakeSource::preview().with_link(Link::Stopped);
+    assert!(matches!(
+        down.appimage_inspect(PATH),
+        Err(CallError::Unreachable(Link::Stopped))
+    ));
+}
+
+#[test]
+fn check_derives_from_the_items_unless_set() {
+    let source = FakeSource::preview();
+    let all = source.appimage_check(None).expect("call").expect("allowed");
+    assert_eq!(all.len(), 5);
+    let one = source
+        .appimage_check(Some("obsidian"))
+        .expect("call")
+        .expect("allowed");
+    assert_eq!(one.len(), 1);
+    source.set_checked(Vec::new());
+    assert!(source
+        .appimage_check(None)
+        .expect("call")
+        .expect("allowed")
+        .is_empty());
+}
+
+#[test]
+fn an_install_walks_the_phases_and_ends_with_a_version() {
+    let (source, sha) = staged("nuevo");
+    let started = one(&source, install(&sha, false));
+    assert_eq!(started.status, ResultStatus::Accepted);
+    assert_eq!(started.job.as_deref(), Some("nuevo"));
+    let mut phases = Vec::new();
+    while let Some(job) = appimage(&source, "nuevo").and_then(|a| a.job) {
+        assert_eq!(job.kind, AppimageJobKind::Install);
+        assert_eq!(appimage(&source, "nuevo").and_then(|a| a.version), None);
+        phases.push(job.phase);
+        source.advance_job();
+    }
+    assert_eq!(
+        phases,
+        [
+            JobPhase::Download,
+            JobPhase::Verify,
+            JobPhase::Extract,
+            JobPhase::Scan,
+            JobPhase::Switch
+        ]
+    );
+    let done = appimage(&source, "nuevo").expect("item");
+    assert_eq!(done.version.as_deref(), Some("2.0.0"));
+    assert!(done.installed_at.is_some() && done.last_failure.is_none());
+    assert!(profile(&source, "nuevo").is_some_and(|p| p.values.network && !p.values.dri));
+}
+
+#[test]
+fn an_install_is_refused_for_a_changed_file_an_existing_name_or_a_busy_job() {
+    let (source, sha) = staged("obsidian");
+    assert_eq!(
+        refused(&source, install(&"b".repeat(64), true)),
+        Some(Reason::ChangedSince)
+    );
+    assert_eq!(refused(&source, install(&sha, false)), Some(Reason::Exists));
+    assert_eq!(
+        one(&source, install(&sha, true)).status,
+        ResultStatus::Accepted
+    );
+    assert_eq!(refused(&source, install(&sha, true)), Some(Reason::Busy));
+    let update = Action::AppimageUpdate {
+        name: "krita".to_owned(),
+    };
+    assert_eq!(refused(&source, update), Some(Reason::Busy));
+}
+
+#[test]
+fn an_update_moves_to_the_available_version() {
+    let source = FakeSource::preview();
+    let update = |name: &str| Action::AppimageUpdate {
+        name: name.to_owned(),
+    };
+    assert_eq!(refused(&source, update("muestra")), Some(Reason::NoUpdate));
+    let waiting = source
+        .appimages()
+        .into_iter()
+        .find(|a| a.update.available.is_some() && a.review.is_none())
+        .expect("an update waits");
+    one(&source, update(&waiting.key));
+    let job = appimage(&source, &waiting.key).and_then(|a| a.job);
+    assert_eq!(job.map(|j| j.kind), Some(AppimageJobKind::Update));
+    finish(&source);
+    let after = appimage(&source, &waiting.key).expect("item");
+    assert_eq!(after.version, waiting.update.available);
+    assert_eq!(after.update.available, None);
+    assert_eq!(after.previous.and_then(|p| p.version), waiting.version);
+}
+
+#[test]
+fn cancel_fail_and_review_end_a_job() {
+    let (source, sha) = staged("nuevo");
+    let cancel = Action::AppimageCancel {
+        name: "nuevo".to_owned(),
+    };
+    one(&source, install(&sha, false));
+    assert_eq!(one(&source, cancel.clone()).status, ResultStatus::Applied);
+    assert!(appimage(&source, "nuevo").is_none());
+    assert!(profile(&source, "nuevo").is_none());
+
+    one(&source, install(&sha, false));
+    for _ in 0..4 {
+        source.advance_job();
+    }
+    assert_eq!(one(&source, cancel).status, ResultStatus::Already);
+    source.fail_job(Reason::Detected);
+    let failed = appimage(&source, "nuevo").expect("item");
+    assert!(failed.job.is_none());
+    assert_eq!(
+        failed.last_failure.map(|f| f.reason),
+        Some(Reason::Detected)
+    );
+    let dismiss = Action::AppimageDismiss {
+        name: "nuevo".to_owned(),
+    };
+    one(&source, dismiss);
+    assert_eq!(
+        appimage(&source, "nuevo").and_then(|a| a.last_failure),
+        None
+    );
+
+    let waiting = source
+        .appimages()
+        .into_iter()
+        .find(|a| a.update.available.is_some() && a.review.is_none())
+        .expect("an update waits");
+    one(
+        &source,
+        Action::AppimageUpdate {
+            name: waiting.key.clone(),
+        },
+    );
+    source.review_job();
+    let item = appimage(&source, &waiting.key).expect("item");
+    assert!(item.job.is_none() && item.review.is_some());
 }

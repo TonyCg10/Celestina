@@ -3,7 +3,8 @@
 The suite's software store and update centre. One window finds and installs
 packages from the official repositories, the AUR and Flathub, shows what is
 installed, updates the whole system with honest progress, and cleans what the
-system piles up. It replaces Shelly and the shell's terminal update.
+system piles up. It replaces Shelly and the shell's terminal update. It is also the door for AppImage files:
+Calisto reads, isolates, updates and removes them; Malaquita asks and shows.
 
 Five pages: Explorar, Instalados, Actualizaciones, Mantenimiento and
 Historial, with the search in the top bar. An application found in several
@@ -20,7 +21,7 @@ Written in Rust on the suite's toolkit. See the
 
 ## Running
 
-- `malaquita [--page <explorar|instalados|actualizaciones|mantenimiento|historial>] [--search TEXT]`.
+- `malaquita [--page <explorar|instalados|actualizaciones|mantenimiento|historial>] [--search TEXT] [--install FILE.AppImage]`.
 - `MALAQUITA_FAKE=1 malaquita` shows every page from sample data and changes
   nothing outside the process.
 

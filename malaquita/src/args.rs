@@ -4,6 +4,7 @@
 
 use std::{
     ffi::OsString,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
 
@@ -23,6 +24,8 @@ pub struct Args {
     pub page: Option<Section>,
     /// `--search <text>`: opens the results for it.
     pub search: Option<String>,
+    /// `--install <path>`: opens the `AppImage` sheet of that file.
+    pub install: Option<PathBuf>,
 }
 
 /// A command line that cannot be run.
@@ -41,6 +44,7 @@ pub enum ArgsError {
 pub struct Open {
     pub page: Option<Section>,
     pub search: Option<String>,
+    pub install: Option<PathBuf>,
 }
 
 impl Open {
@@ -55,6 +59,9 @@ impl Open {
         if let Some(search) = &self.search {
             words.push(Path::new(SEARCH_PREFIX).join(escape(search)));
         }
+        if let Some(path) = &self.install {
+            words.push(Path::new(INSTALL_PREFIX).join(escape_bytes(path.as_os_str().as_bytes())));
+        }
         words
     }
 
@@ -67,6 +74,8 @@ impl Open {
                 open.page = open.page.or_else(|| Section::from_page_word(word));
             } else if let Some(word) = part(path, SEARCH_PREFIX) {
                 open.search = open.search.take().or_else(|| unescape(word));
+            } else if let Some(word) = part(path, INSTALL_PREFIX) {
+                open.install = open.install.take().or_else(|| unescape_path(word));
             }
         }
         open
@@ -75,6 +84,7 @@ impl Open {
 
 const PAGE_PREFIX: &str = "/malaquita-page";
 const SEARCH_PREFIX: &str = "/malaquita-search";
+const INSTALL_PREFIX: &str = "/malaquita-install";
 
 /// The one path part after `prefix`, when the path is exactly that.
 fn part<'a>(path: &'a Path, prefix: &str) -> Option<&'a str> {
@@ -85,9 +95,19 @@ fn part<'a>(path: &'a Path, prefix: &str) -> Option<&'a str> {
 
 /// Percent-encodes `text` so it is one path part: `/` and `.` (which `absolute` would fold) too.
 fn escape(text: &str) -> String {
-    percent::encode(text.as_bytes())
+    escape_bytes(text.as_bytes())
+}
+
+fn escape_bytes(bytes: &[u8]) -> String {
+    percent::encode(bytes)
         .replace('/', "%2F")
         .replace('.', "%2E")
+}
+
+/// A path the hand-off carried; only an absolute one is one.
+fn unescape_path(word: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(OsString::from_vec(percent::decode_strict(word)?));
+    path.is_absolute().then_some(path)
 }
 
 fn unescape(word: &str) -> Option<String> {
@@ -95,8 +115,8 @@ fn unescape(word: &str) -> Option<String> {
 }
 
 impl Args {
-    /// Reads the arguments after the program name. `--page` and `--search` take their value
-    /// as the next word or after `=`.
+    /// Reads the arguments after the program name. `--page`, `--search` and `--install` take
+    /// their value as the next word or after `=`.
     ///
     /// # Errors
     ///
@@ -108,6 +128,7 @@ impl Args {
     {
         let mut page = None;
         let mut search = None;
+        let mut install = None;
         let mut rest: Vec<OsString> = Vec::new();
         let mut words = args.into_iter().map(Into::into);
         while let Some(word) = words.next() {
@@ -141,6 +162,19 @@ impl Args {
                         search = Some(value);
                     }
                 }
+                "--install" => {
+                    let value = match inline {
+                        Some(value) => PathBuf::from(value),
+                        None => words
+                            .next()
+                            .map(PathBuf::from)
+                            .ok_or(ArgsError::NeedsValue("--install"))?,
+                    };
+                    if value.as_os_str().is_empty() {
+                        return Err(ArgsError::NeedsValue("--install"));
+                    }
+                    install = Some(value);
+                }
                 "--exit-after" => {
                     // The common parser reads this one's value itself.
                     rest.push(word);
@@ -156,14 +190,22 @@ impl Args {
             common,
             page,
             search,
+            install,
         })
     }
 
-    /// What the first window shows.
+    /// What the first window shows. The path travels canonical, so a running window in
+    /// another directory reads the same file; one that does not exist travels absolute and
+    /// the sheet says so.
     pub fn open(&self) -> Open {
         Open {
             page: self.page,
             search: self.search.clone(),
+            install: self.install.as_ref().map(|path| {
+                std::fs::canonicalize(path)
+                    .or_else(|_| std::path::absolute(path))
+                    .unwrap_or_else(|_| path.clone())
+            }),
         }
     }
 }

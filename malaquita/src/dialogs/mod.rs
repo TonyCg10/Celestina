@@ -58,6 +58,14 @@ pub enum Dialog {
     Clean(CleanConfirm),
     /// The window is asked to close with an operation running.
     Close,
+    /// The same, when the operation is Calisto's: closing does not cancel it.
+    CloseAppimage,
+    /// Before removing an installed `AppImage`.
+    RemoveAppimage {
+        name: String,
+        previous: bool,
+        job: Box<Job>,
+    },
 }
 
 /// What a dialog's button asked for.
@@ -106,7 +114,8 @@ impl Dialog {
         match self {
             Dialog::Remove(remove) => Some(&remove.job),
             Dialog::Clean(clean) => Some(&clean.job),
-            Dialog::Close => None,
+            Dialog::RemoveAppimage { job, .. } => Some(job),
+            Dialog::Close | Dialog::CloseAppimage => None,
         }
     }
 
@@ -153,10 +162,29 @@ impl Dialog {
                     copy::dialog::CLEAN,
                 )
             }
-            Dialog::Close => {
+            Dialog::RemoveAppimage { name, previous, .. } => {
+                let body = view::col(Key::named("malaquita-dialog-body")).child(paragraph(
+                    "malaquita-dialog-lead",
+                    copy::appimage::remove_body(*previous),
+                    cx,
+                ));
+                return pieces::dialog(
+                    PREFIX,
+                    &copy::appimage::remove_title(name),
+                    body,
+                    destructive(copy::appimage::REMOVE, cx),
+                    cx,
+                );
+            }
+            Dialog::Close | Dialog::CloseAppimage => {
+                let body = if matches!(self, Dialog::Close) {
+                    copy::dialog::CLOSE_TEXT
+                } else {
+                    copy::dialog::CLOSE_APPIMAGE_TEXT
+                };
                 let spec = Confirm {
                     title: copy::dialog::CLOSE_TITLE,
-                    body: Some(copy::dialog::CLOSE_TEXT),
+                    body: Some(body),
                     verb: copy::dialog::CLOSE,
                     busy: false,
                 };
@@ -170,20 +198,19 @@ impl Dialog {
         for (at, text) in extras.iter().enumerate() {
             body = body.child(paragraph(&format!("malaquita-dialog-extra-{at}"), text, cx));
         }
-        let actions = Actions {
-            apart: None,
-            end: vec![
-                button(
-                    cancel_key(),
-                    celestina_app_pieces::copy::CANCEL,
-                    ButtonKind::Cancel,
-                    true,
-                    cx,
-                ),
-                button(confirm_key(), verb, ButtonKind::Destructive, true, cx),
-            ],
-        };
-        pieces::dialog(PREFIX, &title, body, actions, cx)
+        pieces::dialog(PREFIX, &title, body, destructive(verb, cx), cx)
+    }
+}
+
+/// «Cancelar» and the button that removes.
+fn destructive(verb: &str, cx: &ViewCx<'_>) -> Actions {
+    let cancel = celestina_app_pieces::copy::CANCEL;
+    Actions {
+        apart: None,
+        end: vec![
+            button(cancel_key(), cancel, ButtonKind::Cancel, true, cx),
+            button(confirm_key(), verb, ButtonKind::Destructive, true, cx),
+        ],
     }
 }
 
