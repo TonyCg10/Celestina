@@ -276,6 +276,26 @@ fn a_middle_click_on_a_folder_opens_it_in_a_background_tab() -> std::io::Result<
 }
 
 #[test]
+fn a_middle_click_opens_a_sidebar_folder_behind_and_closes_a_tab() {
+    let (mut app, temp) = started();
+    let now = Instant::now();
+    app.window_mut().side.places = vec![crate::window::side::SideRow {
+        label: "sub".into(),
+        icon: "folder",
+        target: Location::Folder(temp.0.join("sub")),
+    }];
+    let place = crate::window::side::row_key(crate::window::side::Section::Places, 0);
+    app.handle(&UiEvent::MiddleClick(place), now);
+    assert_eq!(app.window_mut().tabs.len(), 2);
+    assert_eq!(app.window_mut().active_tab, 0, "the tab opens behind");
+    let second = crate::window::tabs::tab_key(1);
+    app.handle(&UiEvent::MiddleClick(second), now);
+    assert_eq!(app.window_mut().tabs.len(), 1);
+    app.handle(&UiEvent::MiddleClick(crate::window::tabs::tab_key(0)), now);
+    assert_eq!(app.window_mut().tabs.len(), 1, "the last tab stays");
+}
+
+#[test]
 fn ctrl_a_selects_every_entry_but_leaves_a_text_field_its_own() {
     use celestina_app::App;
     let (mut app, temp) = started();

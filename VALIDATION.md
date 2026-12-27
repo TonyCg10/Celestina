@@ -451,3 +451,13 @@ No suite-level author validation has been closed under this system yet.
 - **Pass condition:** cards side by side; one summary card on top of updates; search field and content end on one line; no empty icon tiles; featured cards on plates; Pirita library hover keeps its cover and words inside
 - **Result:** not run
 - **Evidence:** not yet written
+
+### VAL-COH-23 — Floating glass and middle click
+
+- **Status:** pending
+- **Related implementation:** COH-4
+- **Requires:** Siderita and Fluorita installed from COH-4, reopened
+- **Procedure:** in Siderita, look at the floating view capsule over a full folder; middle click a sidebar place and then a tab
+- **Pass condition:** nothing reads sharp through the capsule; the place opens in a tab behind; the tab closes
+- **Result:** not run
+- **Evidence:** not yet written

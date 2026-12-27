@@ -13,7 +13,7 @@ use celestina_app::{
 };
 use celestina_core::CancellationToken;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, radius};
+use celestina_tokens::generated::radius;
 use celestina_ui::{view, Key, View};
 use fluorita_core::{
     Axis, BatchOperation, BatchProgress, Canvas, EditCapabilities, EditDocument, EditLimits,
@@ -390,10 +390,7 @@ pub fn view(look: &Look, cx: &ViewCx<'_>) -> View {
         )
     };
     let mut capsule = view::row(bar_key())
-        .fill(Role::GlassTint)
-        .stroke(Role::HairlineFloating)
-        .stroke_width(border::HAIRLINE)
-        .radius(radius::PILL)
+        .floating_glass(radius::PILL)
         .height(cx.theme.metrics.button + CAPSULE_PAD)
         .padding_xy(cx.theme.spacing.lg, 0.0)
         .gap(cx.theme.spacing.sm);

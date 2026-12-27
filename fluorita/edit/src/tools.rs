@@ -348,10 +348,7 @@ pub fn capsule(look: Look, window: (f32, f32), cx: &ViewCx<'_>) -> View {
         tool_button(control, glyph, turn, label, lit, on, cx)
     };
     let mut row = view::row(Key::named("fluorita-edit-capsule"))
-        .fill(Role::GlassTint)
-        .stroke(Role::HairlineFloating)
-        .stroke_width(border::HAIRLINE)
-        .radius(radius::PILL)
+        .floating_glass(radius::PILL)
         .height(CAPSULE_HEIGHT)
         .padding_xy(cx.theme.spacing.md, 0.0)
         .gap(GAP)

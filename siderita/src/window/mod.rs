@@ -1231,6 +1231,15 @@ impl Window {
         }
     }
 
+    pub fn tab_count(&self) -> usize {
+        self.tabs.len()
+    }
+
+    /// Where the sidebar row keyed `key` leads.
+    pub fn side_target(&self, key: Key) -> Option<Location> {
+        side::target_of(&self.side, key)
+    }
+
     /// Adds a tab after the others and answers its id.
     pub fn add_tab(&mut self) -> TabId {
         let id = self.next_tab;

@@ -179,8 +179,7 @@ pub fn header(frame: &Frame<'_, '_>, context: &Context, rect: Rect) -> View {
     let pill = frame
         .middle(view::row(Key::named("siderita-context-pill")))
         .height(PILL)
-        .haze(PILL / 2.0)
-        .fill(Role::ControlFill)
+        .floating_glass(PILL / 2.0)
         .padding_xy(PILL_PAD, 0.0)
         .gap(10.0) // style: allow off the spacing ladder
         .child(
@@ -247,8 +246,7 @@ pub fn drop_capsule(frame: &Frame<'_, '_>, text: &str, card: Rect) -> View {
     frame
         .middle(view::row(Key::named("siderita-drop-capsule")))
         .size(SIZE.0, SIZE.1)
-        .haze(SIZE.1 / 2.0)
-        .fill(Role::ControlFill)
+        .floating_glass(SIZE.1 / 2.0)
         .padding_xy(16.0, 0.0) // style: allow fixed capsule geometry
         .fades_in()
         .absolute(

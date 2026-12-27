@@ -545,8 +545,7 @@ impl Embedded {
 /// The guarded close: a scrim over the sheet and a card asking.
 fn prompt(name: &str, room: (f32, f32), cx: &ViewCx<'_>) -> View {
     let mut card = view::col(Key::named("sid-ed-prompt-card"))
-        .fill(Role::GlassTint)
-        .radius(cx.theme.radius_lg)
+        .floating_glass(cx.theme.radius_lg)
         .padding(cx.theme.spacing.lg)
         .gap(cx.theme.spacing.lg)
         .width((room.0 - 24.0).clamp(0.0, 420.0)); // style: allow fixed geometry

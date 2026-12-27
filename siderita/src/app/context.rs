@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use celestina_app::{Key, NoticeKind};
+use celestina_app::{Key, NoticeKind, UiEvent};
 
 use super::{Message, Siderita};
 use crate::actions::{self, dispatch, ActionTarget, Launch, Nav, Request, ViewOp};
@@ -17,6 +17,7 @@ use crate::navigation::Go;
 use crate::pathkey;
 use crate::window::menu_target::ContextTarget;
 use crate::window::side::Section;
+use crate::window::tabs;
 use crate::window::Location;
 
 /// A menu on screen: what its rows do and what they act on.
@@ -34,22 +35,41 @@ fn folder_of(location: &Location) -> Option<PathBuf> {
 }
 
 impl Siderita {
-    /// Opens the folder whose row is keyed `key` in a new tab behind the
-    /// active one, as a middle click on it does; `false` for anything else.
+    /// A middle click: a folder of the listing or of the sidebar opens in a
+    /// new tab behind the active one, and a tab closes. `false` for anything
+    /// else.
     pub fn open_in_background(&mut self, key: Key, now: Instant) -> bool {
-        let Some(path) = self
+        if let Some(i) = (0..self.window.tab_count())
+            .find(|i| tabs::tab_key(*i) == key || tabs::close_key(*i) == key)
+        {
+            // The last tab stays, as with its close button.
+            self.handle(&UiEvent::Click(tabs::close_key(i)), now);
+            return true;
+        }
+        let Some(go) = self.folder_at(key) else {
+            return false;
+        };
+        let tab = self.window.add_tab();
+        self.go(tab, go, now);
+        self.effects.redraw = true;
+        true
+    }
+
+    /// Where the folder keyed `key` leads, in the listing or the sidebar.
+    fn folder_at(&self, key: Key) -> Option<Go> {
+        if let Some(entry) = self
             .window
             .listed()
             .into_iter()
             .find(|e| e.is_folder() && crate::window::views::entry_key(&e.path) == key)
-            .map(|e| e.path.clone())
-        else {
-            return false;
-        };
-        let tab = self.window.add_tab();
-        self.go(tab, Go::To(path), now);
-        self.effects.redraw = true;
-        true
+        {
+            return Some(Go::To(entry.path.clone()));
+        }
+        match self.window.side_target(key)? {
+            Location::Folder(path) => Some(Go::To(path)),
+            Location::Home => Some(Go::Home),
+            _ => None,
+        }
     }
 
     /// Opens the menu of what the node keyed `key` is, as a right-click or

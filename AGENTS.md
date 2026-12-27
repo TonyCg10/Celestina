@@ -211,7 +211,8 @@ Mandatory for any new or changed screen. Read
    a page (status, notices) sits in a card, not loose.
 5. An empty window is `start`; a two-line row is tall, its picture readable.
 6. Bar controls share one height, `spacing.sm` apart, and end on the line the
-   page ends on (`page::content_end`).
+   page ends on (`page::content_end`). What floats over content uses
+   `floating_glass`, not a plain fill.
 7. No literal metrics or colours. No empty tile: a picture that cannot load
    draws a glyph. A clickable box pads what it holds: hover fills its rect.
 8. Every page and dialog has a `check_fit` case, added with it. Fix the screen,

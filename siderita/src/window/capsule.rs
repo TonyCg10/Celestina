@@ -66,8 +66,7 @@ pub fn capsule(frame: &Frame<'_, '_>, mode: ViewMode, show_hidden: bool, rect: R
     frame
         .middle(view::row(capsule_key()))
         .size(rect.w, rect.h)
-        .haze(rect.h / 2.0)
-        .fill(Role::ControlFill)
+        .floating_glass(rect.h / 2.0)
         .padding_xy(4.0, 0.0) // style: allow fixed capsule geometry
         .gap(GAP)
         .absolute(rect.x, rect.y)
@@ -266,10 +265,7 @@ pub fn size_card(frame: &Frame<'_, '_>, scales: &SizeScales, capsule: Rect) -> V
     let mut card = frame
         .relative(view::col(card_key()))
         .size(CARD_ROW_WIDTH + 2.0 * CARD_PAD, card_height())
-        .fill(Role::GlassTint)
-        .stroke(Role::HairlineFloating)
-        .radius(cx.theme.radius_lg)
-        .frosted()
+        .floating_glass(cx.theme.radius_lg)
         .fades_in()
         .padding_xy(CARD_PAD, CARD_PAD)
         .gap(CARD_GAP)

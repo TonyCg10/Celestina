@@ -1,0 +1,35 @@
+# COH-4 exact change inventory
+
+Base revision	f328e451fa703cb776359848875c3490aef85bf0
+Pathspec	AGENTS.md
+Pathspec	VALIDATION.md
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	docs/evidence/2026-12-27-coh-4.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/COH-4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	fluorita/edit/src/tools.rs
+Pathspec	fluorita/src/batch.rs
+Pathspec	siderita/parts/src/editor.rs
+Pathspec	siderita/src/app/context.rs
+Pathspec	siderita/src/app/context/tests.rs
+Pathspec	siderita/src/window/capsule.rs
+Pathspec	siderita/src/window/card.rs
+Pathspec	siderita/src/window/mod.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	1	4dcaab4dd1e20e1bbe56df8bac867ca562b0adc3935874022d755efeaf27c78c	AGENTS.md
+10	0	ec556691cecb3793f336040b73c1c925f88335233eefa2966e5f31bd3870a2ec	VALIDATION.md
+10	0	d23d990b99e7bc57df5d735d3412752fc464b0718ebf355d399d0ac84d5180f7	celestina/crates/celestina-ui/src/view.rs
+35	0	12a61a3b5bc87708fa6b70106cec406085f45a893cf1c048cc2a35af99d17fa1	docs/evidence/2026-12-27-coh-4.md
+35	0	self	docs/inventories/2026-11-25-cel-tracks-docs/COH-4.numstat.tsv
+1	0	d065497d844f2ed0bf576752d2e8423c9a6891776ed3a8c08c10b69243e731bf	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	4	60c4d0e80bfc551ce6226d61fd4cb58137381a1cab31bf49cc8f64d9c02a3f1e	fluorita/edit/src/tools.rs
+2	5	56009468d47781a71391e984de052e40bf8d510247c2233f3f3b495ee976c0d6	fluorita/src/batch.rs
+1	2	da520777f9b1fabc1b7c1b2a6caa60dc8c3794f999e6b8f7e95f275d5b872a73	siderita/parts/src/editor.rs
+31	11	4ebddabeacf806f14186f877cf463720b55f5c54c3038244a7a96d13af37a27e	siderita/src/app/context.rs
+20	0	9902a35f99a401be84b5807bacb54a6693d2983179a9ff11671a8126ad4ca208	siderita/src/app/context/tests.rs
+2	6	2dc668c84c67357fc2bd870374eb4feeb21be7fa05f89cd91376b7510a4e7f22	siderita/src/window/capsule.rs
+2	4	fc9e4c4dec2fe68a474414c7f99d88ebed430b02c7ca6aaaab769ec3aa88d915	siderita/src/window/card.rs
+9	0	106401230aff4b59ded27cbf743b83374d84f2cf3a4a3347a15c133348489f8a	siderita/src/window/mod.rs

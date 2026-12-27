@@ -775,6 +775,16 @@ impl View {
         self
     }
 
+    /// The liquid glass of anything that floats over the window's own
+    /// content (a capsule, a pill, a card): [`View::frosted`] with its tint
+    /// and hairline, so what lies under it never reads through its words.
+    pub fn floating_glass(self, radius: f32) -> View {
+        self.fill(Role::GlassTint)
+            .stroke(Role::HairlineFloating)
+            .radius(radius)
+            .frosted()
+    }
+
     /// When a reconciliation shrinks the node, its fill and clip are drawn
     /// from the old height to the new one on the slide's clock, so a card
     /// or a scroll area that loses a row shrinks with the rows that slide
