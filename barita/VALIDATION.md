@@ -286,10 +286,10 @@ Rows are run after the author lands `BAR-1`.
 
 ## VAL-BAR-27 — The way back from the whole panic mode
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-7`
 - **Requires:** the landed `barita` deployed
 - **Procedure:** run `calisto panic` with the password; look at Barita; press `"Copiar orden"`, paste in a terminal and run it
 - **Pass condition:** the board matches variant A of the preview of 2026-12-26; the pasted text is `calisto panic --off`; the pages come back by themselves
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-26 with Calisto 0.10.4
+- **Evidence:** [BAR-7](../docs/evidence/2026-12-26-bar-7.md), "Validation": the author saw the board, copied the command and ran it, and the pages came back; afterwards neither the switch nor the profiles' flag was left and `calistod` was running
