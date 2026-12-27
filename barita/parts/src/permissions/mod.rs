@@ -11,6 +11,7 @@ pub mod profile_appimage;
 pub mod profile_dialogs;
 pub mod profile_handed;
 mod profile_page;
+pub mod profile_windows;
 mod screencast;
 mod vocabulary;
 
@@ -25,13 +26,15 @@ mod profile_review_tests;
 #[cfg(test)]
 mod profile_tests;
 #[cfg(test)]
+mod profile_windows_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
 
 use calisto_client::{
     Action, ActionKind, ActionResult, CandidateItem, Effect, FlatpakItem, Link, PermissionItem,
-    ProfileItem, Reason, ResultStatus, Source, Warning,
+    ProfileItem, ProfileKey, Reason, ResultStatus, Source, Warning, X11Support,
 };
 use celestina_app::{
     controls::{icon_button, Label},
@@ -132,6 +135,8 @@ struct Inflight {
     tag: u64,
     change: Option<Change>,
     plan: Option<Box<CandidateItem>>,
+    /// What Calisto said of the own X server when the call was sent, for the words of its refusal.
+    x11: X11Support,
 }
 
 /// What the page tells the window after a call.
@@ -265,6 +270,22 @@ fn refusal(status: &ResultStatus, reason: Option<&Reason>, own: Option<String>) 
     dialogs::failed(text, Some(detail))
 }
 
+/// Calisto refuses an own X server, asked for a profile or a new one, without the programs for it.
+fn bridge_gone(change: Option<&Change>, result: &ActionResult) -> Option<String> {
+    if result.reason != Some(Reason::X11Required) {
+        return None;
+    }
+    match change?.actions.first()? {
+        Action::ProfileSet {
+            key: ProfileKey::X11,
+            value: true,
+            ..
+        } => Some(copy_profiles::BRIDGE_GONE.to_owned()),
+        Action::ProfileCreate { .. } => Some(copy_profiles::BRIDGE_REFUSAL.to_owned()),
+        _ => None,
+    }
+}
+
 /// A profile's removal stopped by a launcher file someone else wrote over: which one.
 fn edited_by_hand(change: Option<&Change>, result: &ActionResult) -> Option<String> {
     let removing = matches!(change?.actions.first(), Some(Action::ProfileRemove { .. }));
@@ -331,6 +352,7 @@ impl Permissions {
             tag: self.next_tag,
             change: Some(change),
             plan: None,
+            x11: env.source.x11_support(),
         });
         Job {
             source: Arc::clone(&env.source),
@@ -352,6 +374,7 @@ impl Permissions {
             tag: self.next_tag,
             change: None,
             plan: Some(candidate),
+            x11: env.source.x11_support(),
         });
         Job {
             source: Arc::clone(&env.source),
@@ -366,6 +389,7 @@ impl Permissions {
             tag: self.next_tag,
             change: None,
             plan: None,
+            x11: env.source.x11_support(),
         });
         Job {
             source: Arc::clone(&env.source),
@@ -675,7 +699,10 @@ impl Permissions {
                     .and_then(|change| change.actions.first())
                     .and_then(Action::appimage_name)
                     .zip(result.reason.as_ref())
-                    .and_then(|(name, reason)| copy_profiles::appimage_reason(reason, name))
+                    .and_then(|(name, reason)| {
+                        copy_profiles::appimage_reason(reason, name, inflight.x11)
+                    })
+                    .or_else(|| bridge_gone(inflight.change.as_ref(), &result))
                     .or_else(|| edited_by_hand(inflight.change.as_ref(), &result));
                 self.dialog = Some(refusal(&result.status, result.reason.as_ref(), own));
                 Outcome::Quiet

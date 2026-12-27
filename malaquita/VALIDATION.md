@@ -147,3 +147,14 @@ and installs Calisto's window-approval release.
 - **Pass condition:** Malaquita says Calisto does not answer and the other groups stay as they were
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-14 — An AppImage that needs X11
+
+- **Status:** pending
+- **Related implementation:** `BAR-9`, plan of the CALISTO repository
+  `docs/superpowers/plans/2026-12-26-calisto-x11-plan.md`
+- **Requires:** the landed and deployed `malaquita`, Calisto 0.12.0 or later running, `xwayland-satellite`
+- **Procedure:** open with Malaquita an AppImage that needs X11, install it and open it from the menu
+- **Pass condition:** the sheet has the «Ventanas» fact «X11 propio» and offers «Instalar»; the application opens
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

@@ -21,6 +21,8 @@ Written in Rust on the suite's toolkit. See the
 
 ## Running
 
+- An AppImage that needs X11 is installed, with an X server of its own, from Calisto 0.12 with
+  `xwayland-satellite`; otherwise the sheet says what is missing.
 - `malaquita [--page <explorar|instalados|actualizaciones|mantenimiento|historial>] [--search TEXT] [--install FILE.AppImage]`.
 - `MALAQUITA_FAKE=1 malaquita` shows every page from sample data and changes
   nothing outside the process.

@@ -16,6 +16,7 @@ use crate::{backoff, CalistoConfig, CallError, Client, Link, NEEDS_NEWER};
 mod handed;
 pub(crate) mod isolation;
 mod net;
+mod x11;
 
 const FIXTURES: &[(&str, &str)] = &[
     ("v1/drift", include_str!("../fixtures/v1/drift.jsonl")),
@@ -135,6 +136,18 @@ const FIXTURES: &[(&str, &str)] = &[
     ("v10/hello", include_str!("../fixtures/v10/hello.jsonl")),
     ("v10/journal", include_str!("../fixtures/v10/journal.jsonl")),
     ("v10/result", include_str!("../fixtures/v10/result.jsonl")),
+    ("v11/act", include_str!("../fixtures/v11/act.jsonl")),
+    ("v11/errors", include_str!("../fixtures/v11/errors.jsonl")),
+    ("v11/hello", include_str!("../fixtures/v11/hello.jsonl")),
+    (
+        "v11/overview",
+        include_str!("../fixtures/v11/overview.jsonl"),
+    ),
+    (
+        "v11/profiles",
+        include_str!("../fixtures/v11/profiles.jsonl"),
+    ),
+    ("v11/result", include_str!("../fixtures/v11/result.jsonl")),
 ];
 
 /// `connections: null` and an absent `connections` mean the same to the client, which writes
@@ -158,7 +171,7 @@ fn without_null_connections(mut value: Value) -> Value {
     value
 }
 
-const LINES: usize = 49 + 36 + 18 + 14 + 36 + 44 + 107 + 25;
+const LINES: usize = 49 + 36 + 18 + 14 + 36 + 44 + 107 + 25 + 12;
 
 #[test]
 fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
@@ -200,7 +213,7 @@ fn every_fixture_line_parses_and_writes_back_to_the_same_json() {
             }
         }
     }
-    assert_eq!(lines, LINES, "the v1 to v10 fixtures hold {LINES} lines");
+    assert_eq!(lines, LINES, "the v1 to v11 fixtures hold {LINES} lines");
 }
 
 #[test]

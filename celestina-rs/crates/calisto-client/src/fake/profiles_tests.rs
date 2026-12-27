@@ -94,6 +94,7 @@ fn a_created_profile_starts_closed_and_undo_brings_the_candidate_back() {
 #[test]
 fn what_cannot_be_isolated_or_edited_is_refused_with_its_reason() {
     let source = FakeSource::preview();
+    source.set_x11_ready(Some(false));
     assert_eq!(
         refused(&source, create("audacity.desktop")),
         Some(Reason::X11Required)

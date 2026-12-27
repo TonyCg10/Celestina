@@ -9,7 +9,7 @@ use std::sync::{
 
 use calisto_client::{
     Action, ActionKind, ActionResult, Area, AreaView, CallError, Effect, FakeSource, FoundFolder,
-    Item, Link, ProfileItem, Reason, ResultStatus, Source,
+    Item, Link, ProfileItem, Reason, ResultStatus, Source, X11Support,
 };
 use celestina_app::{FieldId, Fields, UiEvent};
 use celestina_ui::Key;
@@ -325,7 +325,7 @@ fn a_review_that_changed_under_the_dialog_sends_nothing() {
     assert_eq!(press(&mut p, &env, dialogs::ok_key()), Outcome::Quiet);
     assert_eq!(acts.load(Ordering::SeqCst), 0);
     let said = dialog_texts(&p, &env);
-    let why = words::appimage_reason(&Reason::Changed, "kdenlive");
+    let why = words::appimage_reason(&Reason::Changed, "kdenlive", X11Support::Ready);
     assert!(why.is_some_and(|text| has(&said, &text)), "{said:?}");
 }
 

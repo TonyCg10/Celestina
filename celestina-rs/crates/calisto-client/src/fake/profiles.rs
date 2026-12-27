@@ -69,6 +69,7 @@ fn new_profile(name: &str, candidate: &CandidateItem) -> ProfileItem {
             pulseaudio: false,
             dri: false,
             look: true,
+            x11: candidate.x11.is_some(),
         },
         paths: Vec::new(),
         portals: vec![PortalKey::FileChooser, PortalKey::Notifications],
@@ -109,6 +110,7 @@ struct Iso {
     candidates: BTreeMap<String, CandidateItem>,
     appimages: BTreeMap<String, AppimageItem>,
     panic: bool,
+    x11_ready: Option<bool>,
 }
 
 fn items<T>(state: &FakeState, area: Area, pick: fn(&Item) -> Option<T>) -> BTreeMap<String, T> {
@@ -151,6 +153,7 @@ impl Iso {
                 _ => None,
             }),
             panic: state.panic,
+            x11_ready: state.x11_ready,
         }
     }
 
@@ -196,12 +199,16 @@ impl Iso {
         match action {
             Action::ProfileCreate { entry } => self.create(entry)?,
             Action::ProfileSet { name, key, value } => {
+                if *key == ProfileKey::X11 && *value && self.x11_ready != Some(true) {
+                    return Err(Reason::X11Required);
+                }
                 let values = &mut self.editable(name)?.values;
                 let slot = match key {
                     ProfileKey::Network => &mut values.network,
                     ProfileKey::Pulseaudio => &mut values.pulseaudio,
                     ProfileKey::Dri => &mut values.dri,
                     ProfileKey::Look => &mut values.look,
+                    ProfileKey::X11 => &mut values.x11,
                     ProfileKey::Other(_) => return Err(Reason::InvalidTarget),
                 };
                 *slot = *value;
@@ -287,7 +294,7 @@ impl Iso {
 
     fn create(&mut self, entry: &str) -> Result<(), Reason> {
         let candidate = self.candidates.get(entry).ok_or(Reason::InvalidTarget)?;
-        if candidate.x11.is_some() {
+        if candidate.x11.is_some() && self.x11_ready != Some(true) {
             return Err(Reason::X11Required);
         }
         if candidate.shell_exec {
@@ -467,6 +474,7 @@ impl FakeState {
                 running: count(now.profiles.values().filter(|p| p.running > 0).count()),
                 panic: now.panic,
                 errors: count(now.profiles.values().filter(|p| p.error.is_some()).count()),
+                x11_ready: now.x11_ready,
             });
         let appimages = self
             .areas

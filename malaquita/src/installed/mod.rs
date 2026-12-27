@@ -6,7 +6,7 @@ pub mod plan;
 use std::{collections::HashSet, time::Duration};
 
 use calisto_client::appimages::{AppimageItem, AppimageScanState};
-use calisto_client::Reason;
+use calisto_client::{Reason, X11Support};
 use celestina_app::{
     controls::{icon_button, segment_key, segmented, Label},
     AppCx, MenuItem, MenuItemKind, TickCx, UiEvent, View, ViewCx,
@@ -171,7 +171,7 @@ fn failed_installs(items: &[AppimageItem]) -> Vec<(String, String, Reason)> {
 }
 
 /// The lines of Calisto's `AppImage` area.
-pub fn appimage_rows(items: &[AppimageItem]) -> Vec<Row> {
+pub fn appimage_rows(items: &[AppimageItem], x11: X11Support) -> Vec<Row> {
     items
         .iter()
         .filter(|item| is_installed(item))
@@ -181,7 +181,7 @@ pub fn appimage_rows(items: &[AppimageItem]) -> Vec<Row> {
             version: item.version.clone().unwrap_or_default(),
             summary: item.last_failure.as_ref().map_or_else(
                 || copy::appimage::ROW_SUMMARY.to_owned(),
-                |failure| copy::appimage::refusal(&failure.reason),
+                |failure| copy::appimage::past_refusal(&failure.reason, x11),
             ),
             kind: RowKind::Appimage {
                 review: item.review.is_some(),
@@ -349,7 +349,7 @@ impl Installed {
     pub fn new(env: Env) -> Installed {
         let items = env.calisto.appimages();
         Installed {
-            appimages: appimage_rows(&items),
+            appimages: appimage_rows(&items, env.calisto.x11_support()),
             failed: failed_installs(&items),
             env,
             load: Load::Idle,
@@ -647,7 +647,10 @@ impl SectionView for Installed {
                 .child(note(
                     Key::indexed("malaquita-installed-failed-install", at as u64),
                     "circle-alert",
-                    &copy::appimage::not_installed(name, &copy::appimage::refusal(why)),
+                    &copy::appimage::not_installed(
+                        name,
+                        &copy::appimage::past_refusal(why, self.env.calisto.x11_support()),
+                    ),
                     width,
                     cx,
                 ))
@@ -862,7 +865,7 @@ impl SectionView for Installed {
 
     fn calisto_changed(&mut self) {
         let items = self.env.calisto.appimages();
-        self.appimages = appimage_rows(&items);
+        self.appimages = appimage_rows(&items, self.env.calisto.x11_support());
         self.failed = failed_installs(&items);
     }
 

@@ -592,7 +592,7 @@ impl Updates {
                 );
                 copy::updates::check_failed(host)
             } else if let Some(failure) = &item.last_failure {
-                copy::appimage::refusal(&failure.reason)
+                copy::appimage::past_refusal(&failure.reason, self.env.calisto.x11_support())
             } else {
                 let state = if item.update.kind == UpdateKind::None {
                     copy::updates::NOT_BY_ITSELF

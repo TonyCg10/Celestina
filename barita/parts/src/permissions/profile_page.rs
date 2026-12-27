@@ -22,7 +22,7 @@ use super::{
     dialogs, list, profile, profile_appimage as image,
     profile_dialogs::{self as modals, Found, Modal, Planned},
     profile_handed::{HandedAnswer, HandedJob, Shelf},
-    refusal, Change, Handled, Kind, Pane, Permissions, Target,
+    profile_windows as windows, refusal, Change, Handled, Kind, Pane, Permissions, Target,
 };
 
 /// A call for the folders of an application, on its way to a worker.
@@ -327,6 +327,8 @@ impl Permissions {
                 let name = result.effects.iter().find_map(created);
                 match name {
                     Some(name) if result.status == ResultStatus::Applied => {
+                        // The confirm scrolls on its own: not from where the list was left.
+                        self.iso.scroll = Scroller::default();
                         self.iso.modal = Some(Modal::Confirm(Box::new(Planned {
                             candidate,
                             name,
@@ -334,7 +336,9 @@ impl Permissions {
                         })));
                     }
                     _ => {
-                        self.dialog = Some(refusal(&result.status, result.reason.as_ref(), None));
+                        let own = (result.reason == Some(Reason::X11Required))
+                            .then(|| words::BRIDGE_REFUSAL.to_owned());
+                        self.dialog = Some(refusal(&result.status, result.reason.as_ref(), own));
                     }
                 }
             }
@@ -480,7 +484,7 @@ impl Permissions {
                 let next = modals::candidates(env, "")
                     .into_iter()
                     .find(|c| Some(&c.entry) == picked.as_ref())
-                    .map(modals::after_pick);
+                    .map(|c| modals::after_pick(c, env.source.x11_support()));
                 return match next {
                     Some(Modal::Checking(candidate)) if free => {
                         self.iso.modal = Some(Modal::Checking(candidate.clone()));
@@ -678,6 +682,12 @@ impl Permissions {
             return taken(true);
         }
         if item.error.is_none() {
+            if let Some(change) = windows::change(key, item, env.source.x11_support()) {
+                return Handled {
+                    taken: true,
+                    job: Some(self.start(env, change, false)),
+                };
+            }
             if let Some(change) = self.iso.shelf.change(key, item) {
                 return Handled {
                     taken: true,
@@ -825,5 +835,5 @@ fn moved(env: &Env, shown: &AppimageItem) -> Option<String> {
         }
         Some(_) => return None,
     };
-    words::appimage_reason(&reason, &shown.key)
+    words::appimage_reason(&reason, &shown.key, env.source.x11_support())
 }

@@ -1,4 +1,4 @@
-//! Calisto's local socket protocol (v1 to v10) for Barita and the shell: wire types, a client with
+//! Calisto's local socket protocol (v1 to v11) for Barita and the shell: wire types, a client with
 //! reconnection, and an in-memory source for previews and tests. Calisto stays authoritative;
 //! nothing here holds policy.
 
@@ -21,6 +21,7 @@ pub use net::{
     classify_destination, NetPendingItem, NetRequest, NetResult, NetRuleItem, NetRulesItem,
     RevertedItem, RuleDest, PENDING_KEY, RESUME_RULE, REVERTED_PREFIX,
 };
+pub use profiles::X11Support;
 pub use proto::*;
 pub use socket::CalistoConfig;
 

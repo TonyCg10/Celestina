@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use calisto_client::appimages::{AppimageItem, JobPhase};
-use calisto_client::{Action, Area, CallError, Link, ResultStatus, Source};
+use calisto_client::{Action, Area, CallError, Link, ResultStatus, Source, X11Support};
 use malaquita_core::run::RunEvent;
 use malaquita_proto::Outcome;
 
@@ -28,11 +28,15 @@ fn find(calisto: &dyn Source, name: &str) -> Option<AppimageItem> {
 
 /// What a job that is over did, told from how the item stood before the request: a failure or
 /// review that was not there, or a program that changed. `None` when nothing shows.
-fn settled(before: Option<&AppimageItem>, now: Option<&AppimageItem>) -> Option<Outcome> {
+fn settled(
+    before: Option<&AppimageItem>,
+    now: Option<&AppimageItem>,
+    x11: X11Support,
+) -> Option<Outcome> {
     let now = now?;
     if let Some(failure) = &now.last_failure {
         if before.and_then(|b| b.last_failure.as_ref()) != Some(failure) {
-            return Some(failed(copy::refusal(&failure.reason)));
+            return Some(failed(copy::past_refusal(&failure.reason, x11)));
         }
     }
     if now.review.is_some() && before.is_none_or(|b| b.review != now.review) {
@@ -129,7 +133,7 @@ pub fn run(
                 if job.phase == JobPhase::Switch {
                     cut = false;
                 }
-            } else if let Some(outcome) = settled(before, item.as_ref()) {
+            } else if let Some(outcome) = settled(before, item.as_ref(), calisto.x11_support()) {
                 return outcome;
             } else if seen || cut {
                 // It ran and left nothing: cancelled, here or elsewhere. A cancelled first

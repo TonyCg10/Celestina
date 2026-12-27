@@ -94,6 +94,7 @@ struct FakeState {
     changes_made: u64,
     net_detail: Option<NetDetail>,
     panic: bool,
+    x11_ready: Option<bool>,
     /// What `profile_find` answers, by name.
     folders: BTreeMap<String, Vec<FoundFolder>>,
     /// What each profile's application was handed.
@@ -240,6 +241,13 @@ impl FakeSource {
         self.lock().handed.insert(name.to_owned(), items);
     }
 
+    /// The programs for an own X server: there, missing, or (`None`) a service below v11.
+    pub fn set_x11_ready(&self, ready: Option<bool>) {
+        let mut state = self.lock();
+        state.x11_ready = ready;
+        state.recount_isolation();
+    }
+
     /// The document portal stops answering (`true`), or answers again.
     pub fn set_portal_silent(&self, silent: bool) {
         self.lock().portal_silent = silent;
@@ -297,6 +305,7 @@ impl FakeSource {
                 changes_made: 0,
                 net_detail: None,
                 panic: false,
+                x11_ready: Some(true),
                 folders: BTreeMap::new(),
                 handed: handed::load_documents(include_str!("../preview/handed.jsonl")),
                 portal_silent: false,

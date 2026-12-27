@@ -2,7 +2,7 @@
 //! Spanish texts of Calisto's isolated profiles (Permisos, its dialogs and the panic strip); the F5
 //! preview's copy.
 
-use calisto_client::{Reason, ResultStatus};
+use calisto_client::{Reason, ResultStatus, X11Support};
 
 use crate::copy::plural;
 
@@ -42,6 +42,25 @@ pub const WAYLAND_TEXT: &str = "Siempre por la conexión restringida: no puede c
 pub const RESTRICTED: &str = "restringida";
 pub const X11: &str = "Ventanas X11";
 pub const X11_TEXT: &str = "No se ofrece: con X11 una app ve y teclea en las demás ventanas X11.";
+/// The one «Ventanas» row, from Calisto 0.12.
+pub const WINDOWS: &str = "Ventanas";
+pub const WINDOWS_WAYLAND: &str = "Wayland";
+pub const WINDOWS_OWN_X11: &str = "X11 propio";
+pub const WINDOWS_WAYLAND_TEXT: &str = "Por la conexión restringida: no puede capturar la pantalla ni leer el teclado de otras ventanas.";
+pub const OWN_X11_TEXT: &str =
+    "Tiene un servidor X11 solo para ella: no ve las demás ventanas ni lo que tecleas en ellas.";
+pub const BRIDGE_GONE: &str = "Falta «xwayland-satellite»: sin él no se abre aislada.";
+
+/// The notice after choosing where the windows go; `open` adds that it takes effect the next time.
+pub fn windows_changed(name: &str, own_x11: bool, open: bool) -> String {
+    let way = if own_x11 { "su propio X11" } else { "Wayland" };
+    let later = if open {
+        " · vale al volver a abrirla"
+    } else {
+        ""
+    };
+    format!("{name}: ventanas por {way}{later}")
+}
 pub const SOUND: &str = "Sonido (también puede usar el micrófono)";
 pub const SOUND_TEXT: &str = "Por el socket de Pulse. La prueba C0 vio que desde ahí se puede grabar: no hay forma de dar solo el altavoz.";
 pub const MIC_CHIP: &str = "micrófono";
@@ -184,12 +203,18 @@ pub const CREATE_TITLE: &str = "Aislar una aplicación";
 pub const CREATE_TEXT: &str = "Elige una del menú. Empieza sin red, sin GPU, sin sonido y sin tus archivos; luego le das lo que necesite.";
 pub const SEARCH: &str = "Buscar";
 pub const NEEDS_X11: &str = "Necesita X11: no se puede aislar";
+pub const HAS_OWN_X11: &str = "Con su propio X11";
+pub const NEEDS_BRIDGE: &str = "Necesita X11: falta xwayland-satellite";
+pub const BRIDGE_REFUSAL: &str = "Necesita X11, y falta el programa que le da uno propio. Instala «xwayland-satellite» y vuelve a intentarlo.";
+pub const SESSION_X11_NEVER: &str = "Calisto no le da nunca el X11 de tu sesión: desde ahí vería las demás ventanas X11 y lo que tecleas en ellas.";
+pub const UNKNOWN_X11: &str =
+    "Necesita X11. Calisto aún no dice si puede darle uno propio; vuelve a intentarlo.";
+pub const OLDER_X11: &str = "Necesita X11. Necesita Calisto 0.12 o posterior.";
+pub const X11_WHY_ENTRY: &str = "lo pide su entrada del menú";
+pub const X11_WHY_NO_WAYLAND: &str = "no sabe hablar Wayland";
 pub const IS_SHELL: &str = "Orden de terminal: no se puede aislar";
 pub const NO_CANDIDATES: &str = "Ninguna aplicación del menú coincide.";
 pub const NEXT: &str = "Siguiente";
-pub const X11_WHY_LOADS: &str = "El programa carga libX11 y ninguna biblioteca Wayland";
-pub const X11_CONSEQUENCE: &str = "Dentro de un perfil, una ventana X11 podría ver y teclear en las demás ventanas X11, y Calisto no puede impedirlo.";
-pub const X11_NEVER: &str = "Calisto no crea un perfil que parezca aislado sin estarlo. Si algún día la app habla Wayland, podrás aislarla.";
 pub const SHELL_TEXT: &str = "Su entrada del menú es una orden de terminal y no se puede aislar.";
 pub const CONFIRM_TEXT: &str =
     "Calisto escribirá esto. Vale desde la próxima vez que la abras desde el menú.";
@@ -347,16 +372,19 @@ pub fn profile_removed(name: &str) -> String {
     format!("Perfil de {name} quitado")
 }
 
-pub fn x11_title(name: &str) -> String {
+pub fn shell_title(name: &str) -> String {
     format!("{name} no se puede aislar")
 }
 
-pub fn x11_forces(word: &str) -> String {
-    format!("Su entrada fuerza X11 ({word})")
+pub fn not_yet_title(name: &str) -> String {
+    format!("{name} no se puede aislar todavía")
 }
 
-pub fn x11_text(why: &str) -> String {
-    format!("{why}. {X11_CONSEQUENCE}")
+/// The note of the confirm of an application that needs X11; `why` is one of the two rules.
+pub fn own_x11_note(why: &str) -> String {
+    format!(
+        "Necesita X11: {why}. Tendrá un servidor X11 solo para ella, sin ver las demás ventanas."
+    )
 }
 
 pub fn confirm_title(name: &str) -> String {
@@ -642,8 +670,8 @@ pub fn job_line(kind: &str, phase: &str, percent: Option<u64>) -> String {
 }
 
 /// Why Calisto refused or failed something of an `AppImage` named `name`, where the client's
-/// words would speak of a package or a setting.
-pub fn appimage_reason(reason: &Reason, name: &str) -> Option<String> {
+/// words would speak of a package or a setting. `x11` is what Calisto says of the own X server now.
+pub fn appimage_reason(reason: &Reason, name: &str, x11: X11Support) -> Option<String> {
     let text = match reason {
         Reason::TypedMismatch => {
             return Some(format!(
@@ -663,7 +691,16 @@ pub fn appimage_reason(reason: &Reason, name: &str) -> Option<String> {
         Reason::NoUpdate => "No hay una versión más nueva que instalar.",
         Reason::TooLarge => "El AppImage es demasiado grande para Calisto. No se instaló.",
         Reason::PayloadUnsupported => "Calisto no sabe leer este AppImage. No se instaló.",
-        Reason::X11Required => "La versión nueva necesita X11 y no se puede aislar. No se instaló.",
+        Reason::X11Required => match x11 {
+            X11Support::BridgeMissing => {
+                "La versión nueva necesita X11 y falta «xwayland-satellite». No se instaló."
+            }
+            // The programs are there now: the failure is from before.
+            X11Support::Ready => "La versión nueva necesita X11 y no se instaló. Vuelve a intentarlo.",
+            X11Support::Older | X11Support::Unknown => {
+                "La versión nueva necesita X11 y no se puede aislar. No se instaló."
+            }
+        },
         _ => return None,
     };
     Some(text.to_owned())

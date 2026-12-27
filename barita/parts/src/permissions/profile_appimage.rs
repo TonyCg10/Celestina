@@ -334,7 +334,7 @@ pub fn origin(
         ));
     }
     if let Some(failure) = &app.last_failure {
-        let text = words::appimage_reason(&failure.reason, &app.key)
+        let text = words::appimage_reason(&failure.reason, &app.key, env.source.x11_support())
             .unwrap_or_else(|| words::failure_detail(failure.detail.as_deref(), &failure.reason));
         rows.push(row(
             Spec {

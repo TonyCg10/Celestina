@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use calisto_client::{
-    AppimageItem, CandidateItem, Effect, FoundFolder, ProfileItem, ReviewKind, X11Rule,
+    AppimageItem, CandidateItem, Effect, FoundFolder, ProfileItem, ReviewKind, X11Rule, X11Support,
 };
 use celestina_app::{
     controls::{button, check_capsule, text_field, ButtonKind},
@@ -22,7 +22,10 @@ use crate::{
     widgets::{id_of, shorten, style, tilde, tilde_under, visible, Scroller},
 };
 
-use super::{dialogs, list};
+use super::{
+    dialogs, list,
+    profile::{banner, Note},
+};
 
 pub const SEARCH_FIELD: FieldId = FieldId(0x700A);
 /// Where the person types the name that accepts a new key.
@@ -133,8 +136,9 @@ pub fn pick_key(path: &str) -> Key {
     Key::indexed("barita-iso-pick", id_of(path))
 }
 
-fn blocked(candidate: &CandidateItem) -> bool {
-    candidate.x11.is_some() || candidate.shell_exec
+/// X11 blocks only when Calisto cannot give the application a server of its own.
+fn blocked(candidate: &CandidateItem, x11: X11Support) -> bool {
+    (candidate.x11.is_some() && x11 != X11Support::Ready) || candidate.shell_exec
 }
 
 /// The candidates matching `query`: the ones that cannot be isolated last.
@@ -150,27 +154,31 @@ pub fn candidates(env: &Env, query: &str) -> Vec<CandidateItem> {
                 || c.entry.to_lowercase().contains(&query)
         })
         .collect();
-    out.sort_by_key(|c| (blocked(c), c.name.to_lowercase()));
+    let ready = env.source.x11_support();
+    out.sort_by_key(|c| (blocked(c, ready), c.name.to_lowercase()));
     out
 }
 
 /// What «Siguiente» leads to: the refusal of an application that cannot be isolated, or the check
 /// that the confirm is built from.
-pub fn after_pick(candidate: CandidateItem) -> Modal {
-    let why = match &candidate.x11 {
-        Some(X11Rule::ExecForces(word)) => Some(words::x11_forces(word)),
-        Some(_) => Some(words::X11_WHY_LOADS.to_owned()),
-        None => None,
-    };
-    if let Some(why) = why {
+pub fn after_pick(candidate: CandidateItem, x11: X11Support) -> Modal {
+    if candidate.x11.is_some() && x11 != X11Support::Ready {
+        let paragraphs = match x11 {
+            X11Support::BridgeMissing | X11Support::Ready => vec![
+                words::BRIDGE_REFUSAL.to_owned(),
+                words::SESSION_X11_NEVER.to_owned(),
+            ],
+            X11Support::Older => vec![words::OLDER_X11.to_owned()],
+            X11Support::Unknown => vec![words::UNKNOWN_X11.to_owned()],
+        };
         return Modal::Refuse {
-            title: words::x11_title(&candidate.name),
-            paragraphs: vec![words::x11_text(&why), words::X11_NEVER.to_owned()],
+            title: words::not_yet_title(&candidate.name),
+            paragraphs,
         };
     }
     if candidate.shell_exec {
         return Modal::Refuse {
-            title: words::x11_title(&candidate.name),
+            title: words::shell_title(&candidate.name),
             paragraphs: vec![words::SHELL_TEXT.to_owned()],
         };
     }
@@ -298,6 +306,7 @@ fn create_body(
         text_field(search_key(), SEARCH_FIELD, words::SEARCH, None, true, cx).width(body.room),
     );
     let all = candidates(env, query);
+    let ready = env.source.x11_support();
     if all.is_empty() {
         body.paragraph(words::NO_CANDIDATES, Role::TextLo);
         return;
@@ -306,7 +315,11 @@ fn create_body(
         .iter()
         .map(|candidate| {
             let sub = if candidate.x11.is_some() {
-                words::NEEDS_X11
+                match ready {
+                    X11Support::Ready => words::HAS_OWN_X11,
+                    X11Support::BridgeMissing => words::NEEDS_BRIDGE,
+                    X11Support::Older | X11Support::Unknown => words::NEEDS_X11,
+                }
             } else if candidate.shell_exec {
                 words::IS_SHELL
             } else {
@@ -318,7 +331,7 @@ fn create_body(
                     target: list::Target::Global,
                     name: visible(&candidate.name),
                     sub: visible(sub),
-                    warn: blocked(candidate),
+                    warn: blocked(candidate, ready),
                     group: list::Group::Profile,
                     icon: None,
                 },
@@ -328,7 +341,7 @@ fn create_body(
                 body.room,
                 cx,
             );
-            if blocked(candidate) {
+            if blocked(candidate, ready) {
                 row.opacity(celestina_tokens::generated::opacity::DISABLED_CONTENT)
             } else {
                 row
@@ -351,6 +364,22 @@ fn confirm_body(body: &mut Body<'_, '_>, plan: &Planned) {
     let id = format!("org.calisto.run.{}", plan.name);
     let menu = format!("/{id}.desktop");
     body.paragraph(words::CONFIRM_TEXT, Role::TextLo);
+    if let Some(rule) = &candidate.x11 {
+        let why = match rule {
+            X11Rule::ExecForces(_) => words::X11_WHY_ENTRY,
+            _ => words::X11_WHY_NO_WAYLAND,
+        };
+        let note = Note {
+            at: 8,
+            icon: "app-window",
+            ink: Role::TextLo,
+            title: None,
+            text: &words::own_x11_note(why),
+            action: None,
+        };
+        let note = banner(note, body.room, body.cx);
+        body.push(note);
+    }
     let mut lines: Vec<(String, Role)> = plan
         .effects
         .iter()
@@ -573,7 +602,10 @@ pub fn view(modal: &Modal, env: &Env, scroll: &Scroller, cx: &ViewCx<'_>) -> Vie
         .gap(theme.spacing.md)
         .children(body.views);
     // The long dialogs scroll their body so the buttons stay inside the smallest window.
-    let content = if matches!(modal, Modal::Key { .. } | Modal::Find { .. }) {
+    let content = if matches!(
+        modal,
+        Modal::Key { .. } | Modal::Find { .. } | Modal::Confirm(_)
+    ) {
         let most = (cx.size.1 - AROUND_BODY).max(theme.metrics.large_row);
         scroll.view(list_key(), content, scroll.fitting(most))
     } else {

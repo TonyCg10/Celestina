@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::handed::{valid_handed_id, Handed, MAX_HANDED_IDS};
 use crate::net::{Held, NetRequest, NetResult, NET_IDLE, NET_VERSION, PENDING_KEY};
+use crate::profiles::X11Support;
 use crate::proto::{
     valid_bus_name, valid_entry_name, valid_profile_name, valid_quarantine_id, valid_scan_path,
     valid_sha256, valid_signature, valid_unit_name, Action, ActionKind, ActionResult, AppimageItem,
@@ -26,7 +27,10 @@ use crate::proto::{
 pub const NEEDS_NEWER: &str = "needs Calisto 0.4";
 
 /// The newest protocol version this client speaks.
-const MAX_VERSION: u32 = 10;
+const MAX_VERSION: u32 = 11;
+
+/// The version that carries `profile_set x11`.
+const X11_VERSION: u32 = 11;
 const MAX_DESTINATION_KEYS: usize = 64;
 const MAX_APP_KEY: usize = 1024;
 const MAX_REASON: usize = 256;
@@ -202,6 +206,23 @@ pub trait Source: Send + Sync {
                 Item::Overview(overview) => overview.profiles.map(|p| p.panic),
                 _ => None,
             })
+    }
+    /// Whether Calisto can give an application an X server of its own.
+    fn x11_support(&self) -> X11Support {
+        let profiles = self
+            .area(Area::Overview)
+            .items
+            .into_iter()
+            .find_map(|item| match item {
+                Item::Overview(overview) => overview.profiles,
+                _ => None,
+            });
+        match profiles.map(|p| p.x11_ready) {
+            Some(Some(true)) => X11Support::Ready,
+            Some(Some(false)) => X11Support::BridgeMissing,
+            Some(None) => X11Support::Older,
+            None => X11Support::Unknown,
+        }
     }
     /// The AUR reviews that wait for the person, sorted by package base. Empty while the area is
     /// not ready: a service older than protocol 4, an area that cannot be read, or no review.
@@ -426,7 +447,13 @@ fn needs_version(request: &Request) -> u32 {
         Request::Handed { .. } => 10,
         Request::Act { actions, .. } => actions
             .iter()
-            .map(|action| action.kind().min_version())
+            .map(|action| match action {
+                Action::ProfileSet {
+                    key: ProfileKey::X11,
+                    ..
+                } => X11_VERSION,
+                other => other.kind().min_version(),
+            })
             .max()
             .unwrap_or(2),
         Request::Undo { .. } => 2,
@@ -877,7 +904,7 @@ impl Client {
         }
     }
 
-    /// Tries the version the subscriptions negotiated (10 before the first hello), then lower ones
+    /// Tries the version the subscriptions negotiated (11 before the first hello), then lower ones
     /// the service lists. A rejected version means the service did nothing, so going lower is
     /// not a resend; an action is never sent twice at the same version.
     /// Returns the answer with the connection and version that carried it.
@@ -1211,7 +1238,7 @@ impl Worker {
         }
     }
 
-    /// The newest version both sides speak: 10, then what the service lists below it.
+    /// The newest version both sides speak: 11, then what the service lists below it.
     fn negotiate(&self) -> Result<(u32, Hello), Fail> {
         let mut version = MAX_VERSION;
         loop {

@@ -317,7 +317,9 @@ fn next(env: &Env, entry: &str) -> Permissions {
 
 #[test]
 fn the_create_dialog_puts_what_cannot_be_isolated_last_and_searches() {
-    let env = preview();
+    let source = FakeSource::preview();
+    source.set_x11_ready(None);
+    let env = env_of(source);
     let mut p = Permissions::new();
     press(&mut p, &env, list::add_key());
     let all = modals::candidates(&env, "");
@@ -341,19 +343,11 @@ fn the_create_dialog_puts_what_cannot_be_isolated_last_and_searches() {
 }
 
 #[test]
-fn x11_and_shell_entries_are_refused_with_the_reason() {
+fn a_shell_entry_is_refused_with_the_reason() {
     let env = preview();
-    let audacity = dialog_texts(&next(&env, "audacity.desktop"), &env);
-    assert!(has(&audacity, &words::x11_title("Audacity")));
-    assert!(has(
-        &audacity,
-        &words::x11_text(&words::x11_forces("GDK_BACKEND=x11"))
-    ));
-    assert!(!has(&audacity, words::ISOLATE));
-    let sampler = dialog_texts(&next(&env, "decent-sampler.desktop"), &env);
-    assert!(has(&sampler, &words::x11_text(words::X11_WHY_LOADS)));
     let shell = dialog_texts(&next(&env, "scrcpy.desktop"), &env);
     assert!(has(&shell, words::SHELL_TEXT));
+    assert!(!has(&shell, words::ISOLATE));
 }
 
 #[test]

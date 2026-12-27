@@ -23,7 +23,9 @@ use crate::{
     widgets::{tilde, tilde_under, visible},
 };
 
-use super::{list::tile, profile_appimage as image, profile_handed::Shelf};
+use super::{
+    list::tile, profile_appimage as image, profile_handed::Shelf, profile_windows as windows,
+};
 
 pub const PATH_FIELD: FieldId = FieldId(0x7008);
 pub const BUS_FIELD: FieldId = FieldId(0x7009);
@@ -148,6 +150,8 @@ pub(super) struct Spec<'a> {
     pub(super) text: Option<&'a str>,
     pub(super) chip: Option<(&'a str, Role)>,
     pub(super) muted: bool,
+    /// A last line in the warning colour.
+    pub(super) warn: Option<&'a str>,
     pub(super) trailing: Vec<View>,
 }
 
@@ -209,6 +213,15 @@ pub(super) fn row(spec: Spec<'_>, width: f32, cx: &ViewCx<'_>) -> View {
     }
     if let Some(text) = &said {
         column = column.child(view::text(part(P, id, 7), text, sub).wrap());
+    }
+    if let Some(text) = spec.warn {
+        let ink = style(
+            theme.type_scale.caption,
+            Weight::Regular,
+            false,
+            Role::Warning,
+        );
+        column = column.child(view::text(part(P, id, 12), text, ink).wrap());
     }
     let mut node = view::row(part(P, id, 0))
         .width(width)
@@ -373,41 +386,12 @@ fn outer(width: f32, cx: &ViewCx<'_>) -> f32 {
 fn sockets(
     item: &ProfileItem,
     app: Option<&AppimageItem>,
+    env: &Env,
     enabled: bool,
     width: f32,
     cx: &ViewCx<'_>,
 ) -> [View; 2] {
-    let wayland = row(
-        Spec {
-            id: 2,
-            title: words::WAYLAND,
-            mono: Some("sockets=wayland"),
-            text: Some(words::WAYLAND_TEXT),
-            trailing: vec![tag(
-                Key::named("barita-iso-restricted"),
-                words::RESTRICTED,
-                Role::ControlFill,
-                cx,
-            )],
-            ..Spec::default()
-        },
-        width,
-        cx,
-    );
-    let trailing = switch(Key::named("barita-iso-x11"), false, false, words::X11, cx);
-    let x11 = row(
-        Spec {
-            id: 3,
-            title: words::X11,
-            mono: Some("sockets=x11"),
-            text: Some(words::X11_TEXT),
-            muted: true,
-            trailing,
-            ..Spec::default()
-        },
-        width,
-        cx,
-    );
+    let mut rows = windows::rows(item, env.source.x11_support(), enabled, width, cx);
     let on = item.values.pulseaudio;
     let trailing = switch(
         switch_key(&ProfileKey::Pulseaudio),
@@ -435,13 +419,8 @@ fn sockets(
         width,
         cx,
     );
-    section(
-        1,
-        words::SOCKETS,
-        vec![wayland, x11, sound],
-        outer(width, cx),
-        cx,
-    )
+    rows.push(sound);
+    section(1, words::SOCKETS, rows, outer(width, cx), cx)
 }
 
 fn devices(
@@ -906,7 +885,7 @@ pub(super) fn body(
     }
     if item.error.is_none() {
         out.extend(share(item, app, enabled, rows, cx));
-        out.extend(sockets(item, app, enabled, rows, cx));
+        out.extend(sockets(item, app, env, enabled, rows, cx));
         out.extend(devices(item, app, enabled, rows, cx));
         out.extend(files(item, app, enabled, rows, cx));
         out.extend(shelf.section(item, enabled, rows, cx));

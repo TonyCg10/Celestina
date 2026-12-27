@@ -58,7 +58,9 @@ notice with Undo and a record in Calisto's journal (`calisto journal`,
 Permissions also lists the applications Calisto runs isolated, and isolates one
 from the menu: the dialog shows the files Calisto's dry run would write. A
 profile's editor sets network, sound, graphics, folders, portals and session-bus
-names; removing a profile keeps its home. An AppImage's profile starts with
+names; removing a profile keeps its home. With Calisto 0.12 an application that needs X11 is
+isolated with an X server of its own, and a profile chooses «Ventanas»: restricted Wayland or that
+server; without `xwayland-satellite` the page says so, and an older Calisto keeps refusing X11. An AppImage's profile starts with
 where it came from (signature, updates, previous version, content, antivirus),
 and a download signed with another key waits for a review; installing, updating
 and removing it belong to Malaquita. While panic mode is on every page says so;

@@ -582,20 +582,45 @@ fn without_calisto_the_other_groups_stay_and_it_is_said() {
     assert_has(&texts_of(&view), words_updates::CALISTO_DOWN);
 }
 
-#[test]
-fn an_image_that_needs_x11_is_said_and_not_offered() {
+/// The sheet of an image that needs X11, with the bridge in `ready`.
+fn x11_sheet(ready: Option<bool>) -> Malaquita {
     let (mut app, calisto) = window();
+    calisto.set_x11_ready(ready);
     let mut found = inspected(None);
     found.x11 = Some(X11Rule::LoadsX11Only);
     calisto.set_inspected(PATH, Ok(found));
     app.open_appimage(PathBuf::from(PATH));
     answer(&mut app, &calisto, PATH);
+    app
+}
+
+#[test]
+fn an_image_that_needs_x11_is_offered_only_with_a_server_of_its_own() {
+    let mut app = x11_sheet(Some(true));
     let texts = window_texts(&app, WIDE);
-    assert_has(&texts, words::CLOSE);
-    assert_lacks(&texts, "Instalar");
-    assert_lacks(&texts, words::PERMISSIONS);
+    assert_has(&texts, words::WINDOWS);
+    assert_has(&texts, words::OWN_X11);
+    assert_has(&texts, "Instalar");
     click(&mut app, sheet::install_key());
-    assert!(app.panel().current().is_none());
+    assert!(matches!(queued(&app), Some(Action::AppimageInstall { .. })));
+
+    for (ready, note) in [
+        (
+            Some(false),
+            "Necesita X11, y falta «xwayland-satellite» para darle uno propio. No se puede instalar.",
+        ),
+        (None, "Necesita X11. Hace falta Calisto 0.12 o posterior."),
+    ] {
+        let mut app = x11_sheet(ready);
+        let texts = window_texts(&app, WIDE);
+        assert_has(&texts, note);
+        assert_has(&texts, words::CLOSE);
+        assert_lacks(&texts, "Instalar");
+        assert_lacks(&texts, words::PERMISSIONS);
+        assert_lacks(&texts, words::WINDOWS);
+        click(&mut app, sheet::install_key());
+        assert!(app.panel().current().is_none(), "{ready:?}");
+    }
 }
 
 #[test]

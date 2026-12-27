@@ -305,3 +305,18 @@ Rows are run after the author lands `BAR-1`.
 - **Pass condition:** the section matches variant A of the preview of 2026-12-26 and names both; the file leaves the list and the application cannot open it again; its notice fits whole; another application that was handed the same file keeps it; `calisto perfil ver` agrees
 - **Result:** run by the author on 2026-12-26 with Calisto 0.11.1 and 0.11.2
 - **Evidence:** [BAR-8](../docs/evidence/2026-12-26-bar-8.md), "Validation". Passed: one file and all of them withdrawn, refused afterwards, kept by the other application, the smallest window. Not tried: a folder, which needs an isolated application that asks for one with the system's chooser
+
+## VAL-BAR-29 — An X server of its own
+
+- **Status:** pending
+- **Related implementation:** `BAR-9`
+- **Requires:** the landed `barita` deployed, Calisto 0.12.0 or later installed and `calisto-session` restarted,
+  `xwayland-satellite` and `Xwayland` installed
+- **Procedure:** isolate Audacity from Permisos and open it from the menu; isolate Decent Sampler and Ryujinx; try
+  menus, resizing, copy and paste, drag and drop and the scale of the real screen; in Audacity's editor switch
+  «Ventanas» to Wayland and back, press «Deshacer», look at the smallest window, and remove the profile
+- **Pass condition:** the row, the list and the confirm match variant A of the preview of 2026-12-26; each
+  application opens with its own X11 and shows no other application's windows; the switch holds from the next
+  opening; undo restores it
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

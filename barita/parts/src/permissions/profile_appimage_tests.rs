@@ -1,7 +1,7 @@
 //! Permisos: tests of what an AppImage adds to its profile's editor, over the preview's data.
 // language-contract: product-copy
 
-use calisto_client::{Action, ProfileKey, Reason};
+use calisto_client::{Action, ProfileKey, Reason, X11Support};
 use celestina_ui::{Key, UiEvent};
 
 use super::{
@@ -243,9 +243,9 @@ fn a_stale_review_is_refused_in_readable_words() {
     assert!(matches!(p.iso_modal(), Some(Modal::Key { .. })));
     assert_eq!(press(&mut p, &env, dialogs::ok_key()), Outcome::Quiet);
     let said = dialog_texts(&p, &env);
-    let words_of = words::appimage_reason(&Reason::NotPending, "kdenlive");
+    let words_of = words::appimage_reason(&Reason::NotPending, "kdenlive", X11Support::Ready);
     assert!(words_of.is_some_and(|text| has(&said, &text)), "{said:?}");
-    let typed_wrong = words::appimage_reason(&Reason::TypedMismatch, "Kdenlive");
+    let typed_wrong = words::appimage_reason(&Reason::TypedMismatch, "Kdenlive", X11Support::Ready);
     assert!(typed_wrong.is_some_and(|t| t.contains("«Kdenlive»") && !t.contains("paquete")));
     assert!(matches!(
         image::of(&env, "kdenlive").map(|app| app.reject_key_action()),

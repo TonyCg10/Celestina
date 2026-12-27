@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use calisto_client::appimages::{Inspected, PinRelation, SignatureState};
 use calisto_client::profiles::ProfileKey;
-use calisto_client::{Action, Reason};
+use calisto_client::{Action, Reason, X11Support};
 use celestina_app::{
     controls::{button, check_capsule, ButtonKind},
     UiEvent, ViewCx,
@@ -55,6 +55,14 @@ pub fn scroll_key() -> Key {
 }
 pub fn permission_key(index: usize) -> Key {
     Key::indexed("malaquita-sheet-permission", index as u64)
+}
+
+/// What Calisto's state changes in the sheet.
+#[derive(Debug, Clone, Copy)]
+pub struct Calisto {
+    pub panic: bool,
+    pub busy: bool,
+    pub x11: X11Support,
 }
 
 /// One file's sheet. A new one starts with every permission off.
@@ -124,7 +132,7 @@ impl Sheet {
             .collect()
     }
 
-    pub fn event(&mut self, ev: &UiEvent) -> Option<SheetEvent> {
+    pub fn event(&mut self, ev: &UiEvent, x11: X11Support) -> Option<SheetEvent> {
         let key = match ev {
             UiEvent::Click(key) | UiEvent::Activate(key) => *key,
             _ => {
@@ -142,7 +150,7 @@ impl Sheet {
             return None;
         };
         if key == install_key() {
-            let action = install_action(self.path.to_str()?, found, self.choices)?;
+            let action = install_action(self.path.to_str()?, found, self.choices, x11)?;
             return Some(SheetEvent::Install {
                 title: words::job_title(&found.display),
                 action,
@@ -163,8 +171,8 @@ impl Sheet {
         self.scroller.tick(scroll_key(), cx);
     }
 
-    /// The sheet for an area `area` px. `panic` and `busy` are Calisto's state.
-    pub fn view(&self, area: (f32, f32), panic: bool, busy: bool, cx: &ViewCx<'_>) -> View {
+    /// The sheet for an area `area` px.
+    pub fn view(&self, area: (f32, f32), calisto: Calisto, cx: &ViewCx<'_>) -> View {
         match &self.state {
             State::Reading => blank(
                 "malaquita-sheet-reading",
@@ -205,7 +213,7 @@ impl Sheet {
                 )),
                 cx,
             ),
-            State::Ready(found) => self.ready(found, area, panic, busy, cx),
+            State::Ready(found) => self.ready(found, area, calisto, cx),
         }
     }
 
@@ -213,10 +221,10 @@ impl Sheet {
         &self,
         found: &Inspected,
         area: (f32, f32),
-        panic: bool,
-        busy: bool,
+        calisto: Calisto,
         cx: &ViewCx<'_>,
     ) -> View {
+        let Calisto { panic, busy, x11 } = calisto;
         let theme = cx.theme;
         let width = column_width(area.0);
         let inner = width - 2.0 * theme.metrics.plate_padding;
@@ -250,9 +258,9 @@ impl Sheet {
             width,
             cx,
         ));
-        let action = sheet_action(found);
+        let action = sheet_action(found, x11);
         let installed = found.exists.as_ref().and_then(|e| e.version.as_deref());
-        if let Some(text) = words::relation_note(action, installed, version) {
+        if let Some(text) = words::relation_note(action, installed, version, x11) {
             content = content.child(note(
                 Key::named("malaquita-sheet-relation"),
                 "info",
@@ -285,6 +293,9 @@ impl Sheet {
                 cx,
             ),
         ];
+        if found.x11.is_some() && action != SheetAction::NeedsX11 {
+            facts.push(fact(5, words::WINDOWS, words::OWN_X11, inner, cx));
+        }
         if found.electron {
             facts.push(fact(3, words::ELECTRON, words::ELECTRON_TEXT, inner, cx));
         }

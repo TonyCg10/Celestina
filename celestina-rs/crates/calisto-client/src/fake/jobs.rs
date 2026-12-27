@@ -85,7 +85,7 @@ fn new_item(info: &Inspected) -> AppimageItem {
     }
 }
 
-fn new_profile(name: &str, grants: Grants) -> ProfileItem {
+fn new_profile(name: &str, grants: Grants, x11: bool) -> ProfileItem {
     let id = format!("org.calisto.run.{name}");
     let applications = format!("{HOME}/.local/share/applications");
     ProfileItem {
@@ -100,6 +100,7 @@ fn new_profile(name: &str, grants: Grants) -> ProfileItem {
             pulseaudio: grants.pulseaudio,
             dri: grants.dri,
             look: true,
+            x11,
         },
         paths: Vec::new(),
         portals: Vec::new(),
@@ -299,6 +300,9 @@ impl FakeState {
         if info.sha256 != sha256 {
             return Err(Reason::ChangedSince);
         }
+        if info.x11.is_some() && self.x11_ready != Some(true) {
+            return Err(Reason::X11Required);
+        }
         let mut item = match self.appimage_item(&info.name) {
             Some(_) if !replace => return Err(Reason::Exists),
             Some(item) => item.clone(),
@@ -307,7 +311,7 @@ impl FakeState {
         let profile = self
             .appimage_item(&info.name)
             .is_none()
-            .then(|| new_profile(&info.name, grants));
+            .then(|| new_profile(&info.name, grants, info.x11.is_some()));
         item.job = Some(running(AppimageJobKind::Install));
         item.last_failure = None;
         item.review = None;

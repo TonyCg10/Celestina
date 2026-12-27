@@ -21,7 +21,7 @@ use celestina_ui::view;
 use malaquita_core::{install::HelperState, run::RunEvent};
 
 use crate::{
-    appimage::sheet::{Answer, Sheet, SheetEvent},
+    appimage::sheet::{Answer, Calisto as SheetCalisto, Sheet, SheetEvent},
     appimage::{
         self,
         ficha::{self, Ficha, FichaEvent},
@@ -539,7 +539,8 @@ impl Malaquita {
     }
 
     fn sheet_event(&mut self, ev: &UiEvent) -> bool {
-        match self.sheet.as_mut().and_then(|sheet| sheet.event(ev)) {
+        let x11 = self.env.calisto.x11_support();
+        match self.sheet.as_mut().and_then(|sheet| sheet.event(ev, x11)) {
             Some(SheetEvent::Cancel) => {
                 self.sheet = None;
                 self.go_back();
@@ -1147,7 +1148,12 @@ impl Malaquita {
                 |sheet| {
                     let calisto = &self.env.calisto;
                     let busy = calisto.appimages().iter().any(|a| a.job.is_some());
-                    sheet.view(area, calisto.panic_on() == Some(true), busy, cx)
+                    let state = SheetCalisto {
+                        panic: calisto.panic_on() == Some(true),
+                        busy,
+                        x11: calisto.x11_support(),
+                    };
+                    sheet.view(area, state, cx)
                 },
             ),
             Screen::Ficha => self.ficha.as_ref().map_or_else(

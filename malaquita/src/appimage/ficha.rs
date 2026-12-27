@@ -4,7 +4,7 @@
 
 use calisto_client::appimages::{AppimageItem, AppimageScanState, SignatureState};
 use calisto_client::profiles::ProfileValues;
-use calisto_client::Source;
+use calisto_client::{Source, X11Support};
 use celestina_app::{
     controls::{button, ButtonKind},
     UiEvent, ViewCx,
@@ -130,7 +130,7 @@ impl Ficha {
             .find(|p| p.key == item.profile)
             .map(|p| p.values);
         let width = column_width(area.0);
-        let content = card(&item, values.as_ref(), width, cx);
+        let content = card(&item, values.as_ref(), (calisto.x11_support(), width), cx);
         self.scroller.view(scroll_key(), content, area.1)
     }
 }
@@ -144,7 +144,12 @@ fn actions(key: &'static str, buttons: Vec<View>, cx: &ViewCx<'_>) -> View {
         .children(buttons)
 }
 
-fn card(item: &AppimageItem, values: Option<&ProfileValues>, width: f32, cx: &ViewCx<'_>) -> View {
+fn card(
+    item: &AppimageItem,
+    values: Option<&ProfileValues>,
+    (x11, width): (X11Support, f32),
+    cx: &ViewCx<'_>,
+) -> View {
     let theme = cx.theme;
     let inner = width - 2.0 * theme.metrics.plate_padding;
     let head = words::card_head(item.version.as_deref());
@@ -214,7 +219,7 @@ fn card(item: &AppimageItem, values: Option<&ProfileValues>, width: f32, cx: &Vi
             .child(note(
                 Key::named("malaquita-ficha-failure"),
                 "circle-alert",
-                &words::refusal(&failure.reason),
+                &words::past_refusal(&failure.reason, x11),
                 width,
                 cx,
             ))

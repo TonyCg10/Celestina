@@ -944,7 +944,7 @@ pub mod panel {
 /// `AppImage` programs: the install sheet and what Calisto refuses.
 pub mod appimage {
     use calisto_client::profiles::ProfileKey;
-    use calisto_client::{Reason, ResultStatus};
+    use calisto_client::{Reason, ResultStatus, X11Support};
     use malaquita_core::appimage::{Choices, SheetAction};
 
     pub const LABEL: &str = "AppImage";
@@ -962,6 +962,9 @@ pub mod appimage {
     pub const SIGNATURE: &str = "Firma";
     pub const UPDATES: &str = "Actualiza";
     pub const ELECTRON: &str = "Electron";
+    pub const WINDOWS: &str = "Ventanas";
+    pub const OWN_X11: &str =
+        "X11 propio. Solo para ella: no ve las demás ventanas ni lo que tecleas en ellas.";
     pub const ELECTRON_TEXT: &str = "Se abre sin su caja interna; la caja de Calisto la sustituye.";
     pub const UNSIGNED: &str =
         "Sin firma: no se sabe quién lo hizo. Instálalo solo si el archivo viene de donde esperas.";
@@ -1029,6 +1032,7 @@ pub mod appimage {
         action: SheetAction,
         installed: Option<&str>,
         new: Option<&str>,
+        x11: X11Support,
     ) -> Option<String> {
         let old = installed.unwrap_or("la instalada");
         let new = new.unwrap_or("la nueva");
@@ -1042,7 +1046,12 @@ pub mod appimage {
             )),
             SheetAction::AlreadyInstalled => Some(format!("Ya la tienes ({old}).")),
             SheetAction::NeedsX11 => Some(
-                "Necesita X11, que la caja de Calisto no ofrece. No se puede instalar.".to_owned(),
+                match x11 {
+                    X11Support::BridgeMissing | X11Support::Ready => "Necesita X11, y falta «xwayland-satellite» para darle uno propio. No se puede instalar.",
+                    X11Support::Older => "Necesita X11. Hace falta Calisto 0.12 o posterior.",
+                    X11Support::Unknown => "Necesita X11. Calisto aún no dice si puede darle uno propio.",
+                }
+                .to_owned(),
             ),
         }
     }
@@ -1085,6 +1094,20 @@ pub mod appimage {
         }
     }
 
+    /// A failure Calisto keeps: it may be older than the programs for an own X server.
+    pub fn past_refusal(reason: &Reason, x11: X11Support) -> String {
+        if *reason != Reason::X11Required {
+            return refusal(reason);
+        }
+        match x11 {
+            X11Support::Ready => "Necesitaba X11 y no se instaló. Vuelve a intentarlo.",
+            X11Support::BridgeMissing => return refusal(reason),
+            X11Support::Older => "Necesita X11. Hace falta Calisto 0.12 o posterior.",
+            X11Support::Unknown => "Necesitaba X11 y no se instaló.",
+        }
+        .to_owned()
+    }
+
     /// Why Calisto does not do it, one sentence per reason.
     pub fn refusal(reason: &Reason) -> String {
         let text = match reason {
@@ -1107,7 +1130,7 @@ pub mod appimage {
             Reason::Mismatch => {
                 "La descarga no coincide con lo anunciado. No se ha instalado nada."
             }
-            Reason::X11Required => "Esta aplicación necesita X11 y no se puede aislar.",
+            Reason::X11Required => "Esta aplicación necesita X11 y falta «xwayland-satellite».",
             Reason::ShellExec => {
                 "Su entrada del menú es una orden de terminal y no se puede aislar."
             }

@@ -3,7 +3,7 @@
 //! does the work; nothing here reads a file.
 
 use calisto_client::appimages::{AppimageItem, Grants, Inspected, VersionRelation};
-use calisto_client::Action;
+use calisto_client::{Action, X11Support};
 
 /// What the sheet offers to do with the inspected file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,14 +13,15 @@ pub enum SheetAction {
     /// An older version than the installed one: offered, with a warning.
     Downgrade,
     AlreadyInstalled,
-    /// Calisto refuses to install a program that needs X11, although it inspects it.
+    /// The program needs X11 and Calisto cannot give it a server of its own.
     NeedsX11,
 }
 
 /// The sheet's action, from how the file relates to the installed program of its name.
+/// A program that needs X11 is installed only with an X server of its own.
 #[must_use]
-pub fn sheet_action(inspected: &Inspected) -> SheetAction {
-    if inspected.x11.is_some() {
+pub fn sheet_action(inspected: &Inspected, x11: X11Support) -> SheetAction {
+    if inspected.x11.is_some() && x11 != X11Support::Ready {
         return SheetAction::NeedsX11;
     }
     match inspected.exists.as_ref().map(|e| &e.relation) {
@@ -53,9 +54,14 @@ impl From<Choices> for Grants {
 /// The install of the file at `path` as it was inspected (its digest travels, so a file changed
 /// since is refused). `None` when there is nothing Calisto would install.
 #[must_use]
-pub fn install_action(path: &str, inspected: &Inspected, choices: Choices) -> Option<Action> {
+pub fn install_action(
+    path: &str,
+    inspected: &Inspected,
+    choices: Choices,
+    x11: X11Support,
+) -> Option<Action> {
     (!matches!(
-        sheet_action(inspected),
+        sheet_action(inspected, x11),
         SheetAction::AlreadyInstalled | SheetAction::NeedsX11
     ))
     .then(|| Action::AppimageInstall {
@@ -89,7 +95,7 @@ pub fn update_actions(items: &[AppimageItem]) -> Vec<Action> {
 mod tests {
     use super::*;
     use calisto_client::appimages::{AppimageJob, AppimageJobKind, InspectInstalled, JobPhase};
-    use calisto_client::{FakeSource, Source};
+    use calisto_client::{FakeSource, Source, X11Rule};
 
     fn inspected(relation: Option<VersionRelation>) -> Inspected {
         let source = FakeSource::preview();
@@ -124,13 +130,21 @@ mod tests {
             (Some(VersionRelation::Older), SheetAction::Downgrade),
             (Some(VersionRelation::Same), SheetAction::AlreadyInstalled),
         ] {
-            assert_eq!(sheet_action(&inspected(relation)), expected);
+            assert_eq!(
+                sheet_action(&inspected(relation), X11Support::Older),
+                expected
+            );
         }
     }
 
     #[test]
     fn an_untouched_sheet_grants_nothing_and_replaces_only_what_exists() {
-        let action = install_action("/a", &inspected(None), Choices::default());
+        let action = install_action(
+            "/a",
+            &inspected(None),
+            Choices::default(),
+            X11Support::Older,
+        );
         assert_eq!(
             action,
             Some(Action::AppimageInstall {
@@ -148,16 +162,45 @@ mod tests {
             network: true,
             ..Choices::default()
         };
-        let newer = install_action("/a", &inspected(Some(VersionRelation::Newer)), choices);
+        let newer = install_action(
+            "/a",
+            &inspected(Some(VersionRelation::Newer)),
+            choices,
+            X11Support::Older,
+        );
         assert!(matches!(
             newer,
             Some(Action::AppimageInstall { replace: true, grants, .. })
                 if grants.network && !grants.dri && !grants.pulseaudio
         ));
         assert_eq!(
-            install_action("/a", &inspected(Some(VersionRelation::Same)), choices),
+            install_action(
+                "/a",
+                &inspected(Some(VersionRelation::Same)),
+                choices,
+                X11Support::Older
+            ),
             None
         );
+    }
+
+    #[test]
+    fn a_program_that_needs_x11_is_installed_only_with_a_server_of_its_own() {
+        let mut needs = inspected(None);
+        needs.x11 = Some(X11Rule::LoadsX11Only);
+        for x11 in [
+            X11Support::Older,
+            X11Support::BridgeMissing,
+            X11Support::Unknown,
+        ] {
+            assert_eq!(sheet_action(&needs, x11), SheetAction::NeedsX11);
+            assert_eq!(install_action("/a", &needs, Choices::default(), x11), None);
+        }
+        assert_eq!(
+            sheet_action(&needs, X11Support::Ready),
+            SheetAction::Install
+        );
+        assert!(install_action("/a", &needs, Choices::default(), X11Support::Ready).is_some());
     }
 
     #[test]

@@ -14,7 +14,7 @@ open_enum!(PortalKey {
     OpenUri => "open-uri",
 });
 open_enum!(PathMode { Ro => "ro", Rw => "rw" });
-open_enum!(ProfileKey { Network => "network", Pulseaudio => "pulseaudio", Dri => "dri", Look => "look" });
+open_enum!(ProfileKey { Network => "network", Pulseaudio => "pulseaudio", Dri => "dri", Look => "look", X11 => "x11" });
 open_enum!(ProfileBusPolicy { Own => "own", Talk => "talk" });
 
 /// A profile or `AppImage` name: `[a-z0-9][a-z0-9-]{0,62}`.
@@ -38,13 +38,16 @@ pub fn valid_bus_name(name: &str) -> bool {
     (1..=255).contains(&name.len()) && !name.contains('\0')
 }
 
-/// The four switches of a profile.
+/// The switches of a profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProfileValues {
     pub network: bool,
     pub pulseaudio: bool,
     pub dri: bool,
     pub look: bool,
+    /// v11: the profile has an X server of its own. Absent on the wire when it does not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub x11: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +149,24 @@ pub struct OverviewProfiles {
     pub running: u32,
     pub panic: bool,
     pub errors: u32,
+    /// v11: whether the programs for an own X server are installed. `None` is a service below
+    /// v11 (or an area that is not ready), never "they are missing".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x11_ready: Option<bool>,
+}
+
+/// Whether Calisto can give an application an X server of its own, from `overview.profiles`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum X11Support {
+    /// It can.
+    Ready,
+    /// Calisto 0.12 or later without the programs for it (`xwayland-satellite`).
+    BridgeMissing,
+    /// The service says nothing of it: a Calisto before 0.12.
+    Older,
+    /// `overview.profiles` is not there: no link, no snapshot yet, or profiles not ready. Says
+    /// nothing about the version or the programs.
+    Unknown,
 }
 
 impl Action {
