@@ -148,6 +148,51 @@ Rows are run after the author lands `TUR-1`.
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
 
+## VAL-TUR-11 — Xbox mode in a Pirita game
+
+- **Status:** pending
+- **Related implementation:** `TUR-3`, design
+  `docs/superpowers/specs/2026-12-27-turmalina-xbox-mode-design.md`
+- **Requires:** the landed `turmalina`, `turmalinad` and `pirita` deployed,
+  Steam closed, the DualSense connected
+- **Procedure:** turn on `"Modo Xbox"` on the gamepad page, then start a game
+  in Pirita; try the four face buttons, both sticks, both triggers, the d-pad
+  and a moment that rumbles. Pirita's bottle still carries `PROTON_USE_SDL=1`
+  from 2026-12-27: if there is no pad or presses are doubled, remove it and
+  try again
+- **Pass condition:** the game sees one Xbox 360 pad, Cross is A and Square is
+  X, triggers are analogue, it rumbles, and no press counts twice
+- **Result:** not run by hand
+- **Evidence:** the game, what it saw, and whether `PROTON_USE_SDL` was set
+
+## VAL-TUR-12 — Xbox mode steps aside for Steam
+
+- **Status:** pending
+- **Related implementation:** `TUR-3`
+- **Requires:** `"Modo Xbox"` on
+- **Procedure:** start a Steam game; run `pgrep -af SteamLaunch`; play a
+  moment, then close the game
+- **Pass condition:** the card reads `"En pausa: hay un juego de Steam abierto"`
+  within a few seconds, the game gets no double input, and the mode comes back
+  after it closes
+- **Result:** not run by hand
+- **Evidence:** the `pgrep` line (the match was written without one) and what
+  differed
+
+## VAL-TUR-13 — Xbox mode around the rest of the session
+
+- **Status:** pending
+- **Related implementation:** `TUR-3`
+- **Requires:** `"Modo Xbox"` on
+- **Procedure:** move the pointer with the touchpad; disconnect the pad while
+  holding a stick, reconnect it; open the gamepad page in both themes; turn the
+  mode off
+- **Pass condition:** the touchpad moves the pointer; nothing stays pressed
+  after the disconnection and the pad works again on return; the card matches
+  the approved preview; off gives the DualSense back to games
+- **Result:** not run by hand
+- **Evidence:** what differed
+
 ## VAL-TUR-FIT-1 — Turmalina fits the new window sizes
 
 - **Status:** pending

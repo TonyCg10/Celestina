@@ -2,6 +2,8 @@
 //! needs, the shared Wine server folder, the command at every Wine call site
 //! and the D-Bus proxy that lets gamemode through.
 
+mod pads;
+
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder};
 use std::io::Read;
@@ -414,7 +416,7 @@ fn devices() -> Vec<PathBuf> {
         nodes.sort();
         found.extend(nodes);
     }
-    found
+    pads::hidden(found, Path::new("/sys"))
 }
 
 /// Whether a launch needs the D-Bus proxy: only an isolated game whose

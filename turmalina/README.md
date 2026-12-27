@@ -18,6 +18,14 @@ Written in Rust on the suite's toolkit. See the
 - **DualSense and DualSense Edge:** light, player lights, mic light,
   trigger resistance, a test rumble. Nothing is written while another
   program (Steam, a game) holds the gamepad.
+- **Xbox mode:** with Steam closed, games see an Xbox 360 pad with rumble,
+  buttons by position (Cross is A, Square is X). It steps aside while a Steam
+  game runs. While it is on, games get no gyro, touchpad or adaptive
+  triggers. Pirita hides the DualSense from its sandbox; outside Pirita
+  (native games, plain Wine) a program that reads the DualSense's `hidraw`
+  node still sees it beside the Xbox pad. One gamepad at a time drives the
+  Xbox pad, and Pirita hides every DualSense while it exists, a second one
+  included.
 - **Galaxy Buds:** batteries, noise control, equaliser, touch and wear
   settings, over the serial link BlueZ hands over.
 - **Everything else:** a row with its name, connection and battery.

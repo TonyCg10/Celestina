@@ -13,7 +13,8 @@ use celestina_tokens::generated::opacity;
 use celestina_ui::{Key, Tree, View, ViewKind};
 use turmalina_client::fake;
 use turmalina_core::{
-    Action, Capability, Connection, Control, ControlId, Device, DeviceId, Kind, Note,
+    Action, Capability, Connection, Control, ControlId, Device, DeviceId, Kind, Note, SetValue,
+    XboxState,
 };
 
 use crate::{
@@ -646,9 +647,9 @@ mod hardware {
 
     use super::*;
     use crate::{
-        app::Message,
+        app::{Edit, Message},
         colour::{self, ColourDialog},
-        dialogs, look,
+        dialogs, look, pages,
         pages::parts::{Node, Part, Slot},
         pairing,
         source::{Fake, Source},
@@ -822,6 +823,54 @@ mod hardware {
         assert!(find(&view, page::plate_key(Group::Sound)).is_none());
         assert!(find(&view, page::plate_key(Group::Other)).is_none());
         assert!(find(&view, main_key(Part::VolumeSwipe)).is_some());
+    }
+
+    fn xbox_pad(state: XboxState) -> Device {
+        let mut pad = named("DualSense");
+        pad.connected = true;
+        for capability in &mut pad.capabilities {
+            if let Capability::XboxMode { state: shown } = capability {
+                *shown = state;
+            }
+        }
+        pad
+    }
+
+    #[test]
+    fn xbox_toggle_sends_the_value() {
+        for (state, wanted) in [
+            (XboxState::Off, true),
+            (XboxState::On, false),
+            (XboxState::PausedForSteam, false),
+        ] {
+            let set = pages::set_of(&xbox_pad(state), Part::XboxMode, &Edit::Toggle);
+            assert_eq!(set, Some(SetValue::XboxMode(wanted)), "{state:?}");
+        }
+    }
+
+    #[test]
+    fn failed_shows_retry() {
+        for state in [XboxState::On, XboxState::Failed] {
+            let pad = xbox_pad(state);
+            let view = surface_view(WINDOW, |cx| page::build(&pad, cx));
+            let failed = state == XboxState::Failed;
+            assert_eq!(find(&view, main_key(Part::XboxRetry)).is_some(), failed);
+            assert_eq!(find(&view, main_key(Part::XboxMode)).is_some(), !failed);
+            assert_eq!(
+                texts_of(&view).contains(&copy::XBOX_FAILED.to_owned()),
+                failed
+            );
+        }
+    }
+
+    #[test]
+    fn busy_pad_keeps_the_switch_live() {
+        let mut pad = xbox_pad(XboxState::On);
+        pad.note = Some(Note::BusyElsewhere);
+        let view = surface_view(WINDOW, |cx| page::build(&pad, cx));
+        let plate = find(&view, page::plate_key(Group::Games));
+        assert_eq!(plate.map(|plate| plate.opacity), Some(1.0));
+        assert!(find(&view, main_key(Part::XboxMode)).is_some());
     }
 
     #[test]
@@ -1205,6 +1254,24 @@ fn every_page_fits() {
                 Fit::Window(Box::new(app)),
             ));
         }
+    }
+    for state in [XboxState::On, XboxState::PausedForSteam, XboxState::Failed] {
+        let mut devices = fake::devices();
+        let mut id = None;
+        for device in &mut devices {
+            for capability in &mut device.capabilities {
+                if let Capability::XboxMode { state: shown } = capability {
+                    *shown = state;
+                    device.connected = true;
+                    id = Some(device.id.clone());
+                }
+            }
+        }
+        let mut app = app_with(devices);
+        if let Some(id) = id {
+            app.select(id);
+        }
+        cases.push((format!("xbox {state:?}"), Fit::Window(Box::new(app))));
     }
     cases.push((
         "no devices".to_owned(),

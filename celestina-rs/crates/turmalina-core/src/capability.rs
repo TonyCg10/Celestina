@@ -99,6 +99,16 @@ pub enum Resistance {
     Strong,
 }
 
+/// What Xbox mode is doing, as the daemon publishes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum XboxState {
+    Off,
+    On,
+    PausedForSteam,
+    Failed,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "capability", rename_all = "snake_case")]
 pub enum Capability {
@@ -182,6 +192,10 @@ pub enum Capability {
         maker: Option<String>,
         detail: Option<String>,
     },
+    /// The pad presented to games as an Xbox 360 one.
+    XboxMode {
+        state: XboxState,
+    },
 }
 
 impl Capability {
@@ -246,6 +260,10 @@ impl Capability {
             (Capability::MicLight { on }, S::MicLight(v)) => *on = *v,
             (Capability::TriggerResistance { preset }, S::TriggerResistance(v)) => *preset = *v,
             (Capability::Vibration { strength }, S::Vibration(v)) => *strength = *v,
+            // The daemon overwrites this with what really happened.
+            (Capability::XboxMode { state }, S::XboxMode(v)) => {
+                *state = if *v { XboxState::On } else { XboxState::Off };
+            }
             (Capability::Controls { controls }, S::Binding { control, action }) => {
                 match controls.iter_mut().find(|c| c.id == *control) {
                     Some(c) => c.binding = action.clone(),
@@ -290,6 +308,7 @@ pub enum SetValue {
     MicLight(bool),
     TriggerResistance(Resistance),
     Vibration(u8),
+    XboxMode(bool),
     /// A control's binding; `field()` is the same for every control, so stored bindings
     /// live in a profile, not in the stored values.
     Binding {
@@ -330,6 +349,7 @@ impl SetValue {
             SetValue::MicLight(_) => "mic_light",
             SetValue::TriggerResistance(_) => "trigger_resistance",
             SetValue::Vibration(_) => "vibration",
+            SetValue::XboxMode(_) => "xbox_mode",
             SetValue::Binding { .. } => "binding",
         }
     }
@@ -433,6 +453,9 @@ mod tests {
                 maker: Some("Logitech".into()),
                 detail: None,
             },
+            Capability::XboxMode {
+                state: XboxState::PausedForSteam,
+            },
         ]
     }
 
@@ -479,6 +502,7 @@ mod tests {
             SetValue::MicLight(true),
             SetValue::TriggerResistance(Resistance::Soft),
             SetValue::Vibration(1),
+            SetValue::XboxMode(true),
             SetValue::Binding {
                 control: ControlId(1),
                 action: Action::Nothing,

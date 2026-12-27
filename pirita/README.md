@@ -49,7 +49,9 @@ Written in Rust on the suite's toolkit. See the
   your other programs. A program in Wayland mode does not.
   `"Aislar el programa"` can be turned
   off for one program, which then runs as you. An isolated program never
-  starts without `bwrap`. See the
+  starts without `bwrap`. While Turmalina's Xbox mode is on, a sandbox does
+  not get the DualSense's own nodes, so a game sees one pad; turn the mode on
+  before starting the game. See the
   [isolation design](../docs/superpowers/specs/2026-12-24-pirita-isolation-design.md).
 - **Pause.** Melibea suspends the focused game (`Mod+B` then `S`, or the
   gamepad's Guide button); the control centre appears over it with

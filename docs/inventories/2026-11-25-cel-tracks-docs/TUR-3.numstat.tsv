@@ -1,0 +1,65 @@
+# TUR-3 exact change inventory
+
+Base revision	db551b453d668434647a0504d16d1894b950b330
+Pathspec	celestina-rs/crates/pirita-io/src/sandbox/mod.rs
+Pathspec	celestina-rs/crates/pirita-io/src/sandbox/pads.rs
+Pathspec	celestina-rs/crates/turmalina-client/src/fake.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/capability.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/lib.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/xbox.rs
+Pathspec	celestina-rs/crates/turmalinad/src/gamepad.rs
+Pathspec	celestina-rs/crates/turmalinad/src/main.rs
+Pathspec	celestina-rs/crates/turmalinad/src/xbox/device.rs
+Pathspec	celestina-rs/crates/turmalinad/src/xbox/mod.rs
+Pathspec	celestina-rs/crates/turmalinad/src/xbox/rumble.rs
+Pathspec	celestina-rs/crates/turmalinad/src/xbox/steam.rs
+Pathspec	docs/evidence/2026-12-27-tur-3.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TUR-3.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-27-turmalina-xbox-mode-plan.md
+Pathspec	docs/superpowers/specs/2026-12-27-turmalina-xbox-mode-design.md
+Pathspec	pirita/README.md
+Pathspec	pirita/VALIDATION.md
+Pathspec	turmalina/README.md
+Pathspec	turmalina/STATUS.md
+Pathspec	turmalina/VALIDATION.md
+Pathspec	turmalina/src/app.rs
+Pathspec	turmalina/src/copy.rs
+Pathspec	turmalina/src/page.rs
+Pathspec	turmalina/src/pages/gamepad.rs
+Pathspec	turmalina/src/pages/parts.rs
+Pathspec	turmalina/src/pages/rows.rs
+Pathspec	turmalina/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	1	db2d9f8fc9caf1718d6276138550453a4738a872fc0535e48a76061e1cacf700	celestina-rs/crates/pirita-io/src/sandbox/mod.rs
+149	0	949722a11961c65a0a7473acaa5b56bd2ef656167bb5ea3f3e00b38e2b624309	celestina-rs/crates/pirita-io/src/sandbox/pads.rs
+4	1	b269267edf51b1f1ad0208152133936004b74b90dae6f21544c5ea218c0640f7	celestina-rs/crates/turmalina-client/src/fake.rs
+24	0	4c98496fc5d1bc20e5c4cdd91fcc7faa1271a5da68fb59e1a925e682c3bfb0a2	celestina-rs/crates/turmalina-core/src/capability.rs
+2	1	56510625b13f2946da6b644e66c3eeec4a979646d617570f331de0a48ad6137b	celestina-rs/crates/turmalina-core/src/lib.rs
+114	0	47f60e04355e6d9f77632f2f1e5f3103c787c06c5865d58bc1057cc676f4332b	celestina-rs/crates/turmalina-core/src/xbox.rs
+183	7	c75e04d53189f98c9edc82e72593231a67f05a8f2224f95fb083f261c12b1932	celestina-rs/crates/turmalinad/src/gamepad.rs
+7	0	521f3fa2186bb350664db74b95b99f9f9039b9ad92e55cb307f2662f8be7d28a	celestina-rs/crates/turmalinad/src/main.rs
+337	0	4d4651c9c585705b2198a6c52fdb5185119a4b29abae3b5bc05639d4f1a974de	celestina-rs/crates/turmalinad/src/xbox/device.rs
+596	0	089b0ed8d9fcda0dd1a39cdb8070047a8016ca3aad85b82e6454ed3fcbd2a137	celestina-rs/crates/turmalinad/src/xbox/mod.rs
+168	0	502afcbdae4aa1de855e8e8f266c6143d03f4f0d4192ff18f6eef49c81f8ee00	celestina-rs/crates/turmalinad/src/xbox/rumble.rs
+73	0	a6bd72d342937deb262be5d85b532aea6226fd50a553d8227073b1d26a87704e	celestina-rs/crates/turmalinad/src/xbox/steam.rs
+85	0	14beb155bd84860e861cd665fe12c8f4d258450523fb0045ab94bfe7491aff33	docs/evidence/2026-12-27-tur-3.md
+65	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TUR-3.numstat.tsv
+1	0	f43e88b58fb97bdb4e699ffd36b2a9aa3bc40f8762703bf10da4b5439b125baa	docs/plans/active/2026-11-25-cel-tracks-docs.md
+100	0	843df8f39f07df74a74fae2575fe62af3dad813ce7b7834bdd97582761f9225f	docs/superpowers/plans/2026-12-27-turmalina-xbox-mode-plan.md
+76	0	50a6b6a1b3b4a0a9ccc0f1b96654842a76b6b1b5d04dc61b98f9c2796825fddd	docs/superpowers/specs/2026-12-27-turmalina-xbox-mode-design.md
+3	1	8cef167fae6b288968a7b0319f3474210b823dfc2369bf1cd16ce505ee90d5b2	pirita/README.md
+14	0	126bc6761c773e4a58a72f74242f8a6b5b1cfa713f711e08eb8e6f821416597a	pirita/VALIDATION.md
+8	0	8ac479faaa84f74c691f82b32f5dbc9d927fe2b181b9ef37ce95209eb1d4b315	turmalina/README.md
+2	0	1a89e700abd135e0cdc3161c70699a09861ea45a4e03f54f510717e976d19e70	turmalina/STATUS.md
+45	0	12a7f7f06643c5e56c2cdef55a5cb157291962658428f0edd0cefac3457c27e2	turmalina/VALIDATION.md
+5	0	a73f30aeb171dc9cd0567ed6ede0509184a721206bf4ddef1c5fbc7301934ce0	turmalina/src/app.rs
+8	0	22841fa92bab38779d176d148a3a500b0fb51aa5922519c8e2d91b10783ad2ee	turmalina/src/copy.rs
+8	1	4e1620ee4b7502f73876894a2b903f35c864720e5a80c77152b17cfa85aa1c20	turmalina/src/page.rs
+73	4	ca4da712baafef8292b13bcca663fffa578b4188305ba5354dc821e9ab0f7653	turmalina/src/pages/gamepad.rs
+6	0	4af645cbfdb96c67ad1f0ad2f281fa61421c6d96f9229ccda2ef91bf3d179838	turmalina/src/pages/parts.rs
+22	5	2610dfe3633370ec2de20f3bdd6303a5aab666c4114f26aff26245d71f639b2f	turmalina/src/pages/rows.rs
+70	3	926343999596d2157b9b710790e8c2a9251ca2f3d53bbe06c9c603f5503c83a6	turmalina/src/tests.rs

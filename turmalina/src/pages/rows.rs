@@ -49,7 +49,7 @@ fn lead(row: &Row<'_>, cx: &ViewCx<'_>) -> Vec<View> {
         .unwrap_or_default()
 }
 
-fn words(row: &Row<'_>, cx: &ViewCx<'_>) -> View {
+fn words(row: &Row<'_>, detail: Role, cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
     let mut column = view::col(indexed("turmalina-row-col", row.part))
         .grow()
@@ -70,7 +70,7 @@ fn words(row: &Row<'_>, cx: &ViewCx<'_>) -> View {
                 row.detail,
                 scale.row_secondary,
                 Weight::Regular,
-                Role::TextLo,
+                detail,
             )
             .wrap(),
         );
@@ -131,7 +131,7 @@ fn frame(row: &Row<'_>, children: Vec<View>, cx: &ViewCx<'_>) -> View {
 
 fn children(row: &Row<'_>, end: Vec<View>, cx: &ViewCx<'_>) -> Vec<View> {
     let mut all = lead(row, cx);
-    all.push(words(row, cx));
+    all.push(words(row, Role::TextLo, cx));
     all.extend(own_marks(row, cx));
     all.extend(end);
     all
@@ -169,7 +169,7 @@ pub fn level(
     track.style.min_size.width = LengthPercentageAuto::length(look::SLIDER_LEAST);
     track = track.child(slider(row.part.key(Node::Main), spec, enabled, cx));
     let mut all = lead(row, cx);
-    all.push(words(row, cx).shrink(WORDS_SHRINK));
+    all.push(words(row, Role::TextLo, cx).shrink(WORDS_SHRINK));
     all.extend(own_marks(row, cx));
     all.extend([value, track]);
     let node = frame(row, all, cx);
@@ -182,9 +182,18 @@ pub fn level(
 
 /// A row that toggles on a click anywhere on it.
 pub fn toggle(row: &Row<'_>, on: bool, cx: &ViewCx<'_>) -> View {
+    toned_toggle(row, on, Role::TextLo, cx)
+}
+
+/// [`toggle`] whose detail says something is wrong.
+pub fn warned_toggle(row: &Row<'_>, on: bool, cx: &ViewCx<'_>) -> View {
+    toned_toggle(row, on, Role::Warning, cx)
+}
+
+fn toned_toggle(row: &Row<'_>, on: bool, detail: Role, cx: &ViewCx<'_>) -> View {
     let key = row.part.key(Node::Main);
     let mut all = lead(row, cx);
-    all.push(words(row, cx));
+    all.push(words(row, detail, cx));
     all.extend(own_marks(row, cx));
     all.push(check_capsule_mark(
         key,
@@ -202,6 +211,14 @@ pub fn toggle(row: &Row<'_>, on: bool, cx: &ViewCx<'_>) -> View {
         node.style.padding.left = LengthPercentage::length(inset);
     }
     node
+}
+
+/// [`with_end`] whose detail says something is wrong.
+pub fn warned_with_end(row: &Row<'_>, end: Vec<View>, cx: &ViewCx<'_>) -> View {
+    let mut all = lead(row, cx);
+    all.push(words(row, Role::Warning, cx));
+    all.extend(end);
+    frame(row, all, cx)
 }
 
 /// A row whose end is `end`: swatches, a segmented control, a button.

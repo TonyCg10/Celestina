@@ -3,7 +3,7 @@
 use turmalina_core::{
     Action, Battery, Brightness, Capability, Cell, CellName, Connection, Control, ControlId,
     Device, DeviceId, EarGestures, EqPreset, Host, Kind, NoiseMode, Note, PinchAction, Resistance,
-    Rgb,
+    Rgb, XboxState,
 };
 
 fn cell(name: CellName, percent: u8) -> Cell {
@@ -210,6 +210,9 @@ fn gamepad() -> Device {
             preset: Resistance::None,
         },
         Capability::Vibration { strength: 70 },
+        Capability::XboxMode {
+            state: XboxState::Off,
+        },
     ];
     device
 }

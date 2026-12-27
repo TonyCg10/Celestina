@@ -94,6 +94,7 @@ pub enum Group {
     Sound,
     EarGestures,
     Other,
+    Games,
     Light,
     Triggers,
     Vibration,
@@ -101,7 +102,7 @@ pub enum Group {
 
 impl Group {
     /// Every group in the page's order.
-    pub const ALL: [Group; 14] = [
+    pub const ALL: [Group; 15] = [
         Group::Buttons,
         Group::Pointer,
         Group::Wheel,
@@ -113,6 +114,7 @@ impl Group {
         Group::Sound,
         Group::EarGestures,
         Group::Other,
+        Group::Games,
         Group::Light,
         Group::Triggers,
         Group::Vibration,
@@ -132,6 +134,7 @@ impl Group {
             Group::Sound => copy::GROUP_SOUND,
             Group::EarGestures => copy::GROUP_EAR_GESTURES,
             Group::Other => copy::GROUP_OTHER,
+            Group::Games => copy::GROUP_GAMES,
             Group::Light => copy::GROUP_LIGHT,
             Group::Triggers => copy::GROUP_TRIGGERS,
             Group::Vibration => copy::GROUP_VIBRATION,
@@ -152,6 +155,7 @@ impl Group {
             Group::Sound => "sound",
             Group::EarGestures => "ear-gestures",
             Group::Other => "other",
+            Group::Games => "games",
             Group::Light => "light",
             Group::Triggers => "triggers",
             Group::Vibration => "vibration",
@@ -176,6 +180,7 @@ impl Group {
             | (Group::Sound, C::Equaliser { .. })
             | (Group::EarGestures, C::EarGestures(_))
             | (Group::Other, C::WearPause { .. } | C::Find { .. })
+            | (Group::Games, C::XboxMode { .. })
             | (Group::Light, C::Light { .. } | C::PlayerNumber { .. } | C::MicLight { .. })
             | (Group::Triggers, C::TriggerResistance { .. })
             | (Group::Vibration, C::Vibration { .. }) => true,
@@ -307,6 +312,7 @@ fn weight(group: Group) -> usize {
     match group {
         Group::Buttons => 6,
         Group::TopRow | Group::EarGestures => 4,
+        Group::Games => 1,
         _ => 3,
     }
 }
@@ -326,6 +332,7 @@ fn plate(group: Group, device: &Device, shown: &Shown, cx: &ViewCx<'_>) -> View 
         Group::Sound => earbuds::sound_plate(device, key, cx),
         Group::EarGestures => earbuds::gestures_plate(device, key, cx),
         Group::Other => earbuds::other_plate(device, key, cx),
+        Group::Games => gamepad::games_plate(device, key, cx),
         Group::Light => gamepad::light_plate(device, key, cx),
         Group::Triggers => gamepad::triggers_plate(device, key, cx),
         Group::Vibration => gamepad::vibration_plate(device, key, cx),

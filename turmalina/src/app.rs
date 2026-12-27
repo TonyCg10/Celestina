@@ -668,7 +668,12 @@ impl Turmalina {
             | Part::VolumeSwipe
             | Part::WearPause
             | Part::MicLight
+            | Part::XboxMode
             | Part::Find => self.edit(part, Edit::Toggle),
+            Part::XboxRetry => {
+                self.workers.spawn(|source| source.recheck(), Message::Done);
+                false
+            }
             Part::Cap(at) => {
                 let changed = self.top_key != usize::from(at);
                 self.top_key = usize::from(at);

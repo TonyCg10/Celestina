@@ -419,3 +419,17 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the newer save appears in Pirita; a save newer in Pirita stays and is counted; the backup folder named in the result holds what there was; with Wine running in Bottles it refuses
 - **Result:** not run by hand
 - **Evidence:** the game, the file and both dates
+
+## VAL-PIR-33 — One pad inside the sandbox in Xbox mode
+
+- **Status:** pending
+- **Related implementation:** `TUR-3`
+- **Requires:** Turmalina's `"Modo Xbox"` on before the game starts, a program
+  with `"Aislar el programa"` on, the DualSense connected (try USB and
+  Bluetooth)
+- **Procedure:** start the game and open its controller settings; then turn the
+  mode off, start it again and look once more
+- **Pass condition:** with the mode on the game lists one Xbox 360 pad and no
+  DualSense; with it off it lists the DualSense as before
+- **Result:** not run by hand
+- **Evidence:** the pads the game listed, and the connection used

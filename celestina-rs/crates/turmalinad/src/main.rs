@@ -33,6 +33,7 @@ mod shutdown;
 mod store;
 #[cfg(test)]
 mod testbus;
+mod xbox;
 
 use daemon::{Daemon, Roots};
 use log::log;
@@ -117,6 +118,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             registry.clone(),
             Arc::clone(&store),
             roots.proc.clone(),
+            Arc::new(xbox::Hub::new(
+                registry.clone(),
+                Arc::new(xbox::Uinput),
+                roots.sys.clone(),
+                roots.proc.clone(),
+            )),
         )),
         Box::new(buds::Buds::new(registry.clone(), system.clone())),
     ];

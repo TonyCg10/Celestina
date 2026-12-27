@@ -96,6 +96,14 @@ pub const GROUP_NOISE: &str = "CONTROL DE RUIDO";
 pub const GROUP_SOUND: &str = "SONIDO";
 pub const GROUP_EAR_GESTURES: &str = "GESTOS EN LOS AURICULARES";
 pub const GROUP_OTHER: &str = "OTROS";
+pub const GROUP_GAMES: &str = "JUEGOS";
+pub const XBOX_MODE: &str = "Modo Xbox";
+pub const XBOX_OFF: &str = "Los juegos ven un mando de Xbox 360";
+pub const XBOX_ON: &str =
+    "Activado · sin giroscopio, panel táctil ni gatillos adaptativos en los juegos";
+pub const XBOX_PAUSED: &str = "En pausa: hay un juego de Steam abierto";
+pub const XBOX_FAILED: &str =
+    "No se puede crear el mando virtual. Revisa el permiso de /dev/uinput.";
 pub const GROUP_LIGHT: &str = "LUZ";
 pub const GROUP_TRIGGERS: &str = "GATILLOS";
 pub const GROUP_VIBRATION: &str = "VIBRACIÓN";

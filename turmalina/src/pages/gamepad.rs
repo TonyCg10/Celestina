@@ -1,16 +1,16 @@
-//! Board 6: the gamepad's light, triggers and vibration. While another
-//! program holds the pad, the three plates are dimmed (see `page`).
+//! Board 6: the gamepad's Xbox mode, light, triggers and vibration. While
+//! another program holds the pad, the plates that write to it are dimmed (see `page`).
 
 use celestina_app::{
     controls::{
-        button_with_icon, card, icon_button, section_label, segmented, ButtonKind, Label,
+        button, button_with_icon, card, icon_button, section_label, segmented, ButtonKind, Label,
         SliderSpec,
     },
     ViewCx,
 };
 use celestina_tokens::generated::border;
 use celestina_ui::{view, Key, View};
-use turmalina_core::{Brightness, Capability, Device, Resistance, Rgb, SetValue};
+use turmalina_core::{Brightness, Capability, Device, Resistance, Rgb, SetValue, XboxState};
 
 use super::{
     parts::{Node, Part, SWATCHES},
@@ -117,6 +117,16 @@ fn strength(device: &Device) -> Option<u8> {
         })
 }
 
+fn xbox(device: &Device) -> Option<XboxState> {
+    device
+        .capabilities
+        .iter()
+        .find_map(|capability| match capability {
+            Capability::XboxMode { state } => Some(*state),
+            _ => None,
+        })
+}
+
 fn row<'a>(
     part: Part,
     icon: Option<&'static str>,
@@ -156,6 +166,63 @@ fn swatches(rgb: Rgb) -> Vec<View> {
                 .ring_outside(border::FOCUS)
         })
         .collect()
+}
+
+/// "Juegos": the pad presented to games as an Xbox 360 one. Never dimmed: it
+/// does not write to the pad's `hidraw` node.
+pub fn games_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
+    let size = cx.theme.type_scale.row_title;
+    let mut rows_in = vec![section_label(
+        Key::named("turmalina-label-games"),
+        copy::GROUP_GAMES,
+        cx,
+    )];
+    let mode = |detail| {
+        row(
+            Part::XboxMode,
+            Some("gamepad-2"),
+            copy::XBOX_MODE,
+            detail,
+            size,
+        )
+    };
+    match xbox(device) {
+        Some(XboxState::Off) => {
+            rows_in.push(rows::toggle(&mode(copy::XBOX_OFF), false, cx));
+        }
+        Some(XboxState::On) => {
+            rows_in.push(rows::toggle(&mode(copy::XBOX_ON), true, cx));
+        }
+        Some(XboxState::PausedForSteam) => {
+            rows_in.push(rows::warned_toggle(&mode(copy::XBOX_PAUSED), true, cx));
+        }
+        Some(XboxState::Failed) => {
+            let retry = button(
+                Part::XboxRetry.key(Node::Main),
+                copy::RECHECK,
+                ButtonKind::Normal,
+                true,
+                cx,
+            );
+            rows_in.push(rows::warned_with_end(
+                &row(
+                    Part::XboxRetry,
+                    Some("circle-alert"),
+                    copy::XBOX_MODE,
+                    copy::XBOX_FAILED,
+                    size,
+                ),
+                vec![retry],
+                cx,
+            ));
+        }
+        None => {}
+    }
+    card(
+        key,
+        vec![look::column("turmalina-games-rows", rows_in, cx)],
+        cx,
+    )
 }
 
 /// "Luz": colour, brightness, player number and the microphone's light.
@@ -318,6 +385,8 @@ pub fn vibration_plate(device: &Device, key: Key, cx: &ViewCx<'_>) -> View {
 /// The value `edit` of `part` sets on a gamepad, when it means one.
 pub fn set(device: &Device, part: Part, edit: &Edit) -> Option<SetValue> {
     match (part, edit) {
+        // Paused and failed keep the mode wanted, so they read as on.
+        (Part::XboxMode, Edit::Toggle) => Some(SetValue::XboxMode(xbox(device)? == XboxState::Off)),
         (Part::Swatch(at), Edit::Choose(_)) => PRESETS
             .get(usize::from(at))
             .copied()

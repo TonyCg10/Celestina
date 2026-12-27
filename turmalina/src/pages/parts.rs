@@ -67,6 +67,9 @@ pub enum Part {
     Brightness,
     PlayerNumber,
     MicLight,
+    /// Xbox mode's switch, and its retry while it failed.
+    XboxMode,
+    XboxRetry,
     Trigger,
     Strength,
     Vibrate,
@@ -122,6 +125,8 @@ impl Part {
             Part::Trigger => 0x2_000f,
             Part::Strength => 0x2_0010,
             Part::Vibrate => 0x2_0011,
+            Part::XboxMode => 0x2_0012,
+            Part::XboxRetry => 0x2_0013,
             Part::Cap(at) => 0x3_0000 | u64::from(at),
             Part::Host(at) => 0x3_0100 | u64::from(at),
             Part::Swatch(at) => 0x3_0200 | u64::from(at),
@@ -192,6 +197,7 @@ pub fn parts(device: &Device) -> Vec<Part> {
             Capability::MicLight { .. } => parts.push(Part::MicLight),
             Capability::TriggerResistance { .. } => parts.push(Part::Trigger),
             Capability::Vibration { .. } => parts.extend([Part::Strength, Part::Vibrate]),
+            Capability::XboxMode { .. } => parts.extend([Part::XboxMode, Part::XboxRetry]),
             _ => {}
         }
     }

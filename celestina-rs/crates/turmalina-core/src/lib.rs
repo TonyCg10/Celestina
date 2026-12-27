@@ -12,6 +12,7 @@ pub mod keys;
 pub mod kind;
 pub mod profile;
 pub mod settings;
+pub mod xbox;
 
 pub use action::{
     Action, Argv, ArgvError, Chord, ChordError, DesktopId, DesktopIdError, DoublePress, Gestures,
@@ -20,7 +21,7 @@ pub use action::{
 pub use bounded::NAME_MAX;
 pub use capability::{
     Battery, Brightness, Capability, Cell, CellName, Control, EarGestures, EqPreset, Host,
-    NoiseMode, PinchAction, Resistance, Rgb, SetValue,
+    NoiseMode, PinchAction, Resistance, Rgb, SetValue, XboxState,
 };
 pub use device::{Connection, Device, Note};
 pub use gesture::{Direction, Press, Recogniser};
