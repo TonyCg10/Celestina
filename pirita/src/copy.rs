@@ -15,6 +15,18 @@ pub const COMPONENTS: &str = "Componentes";
 pub const SEARCH: &str = "Buscar";
 pub const ADD_PROGRAM: &str = "Añadir programa";
 pub const CONSOLE_MODE: &str = "Modo consola";
+/// The window's button and the tray icon's menu.
+pub const HIDE_TO_BAR: &str = "Ocultar en la barra";
+pub const TRAY_OPEN: &str = "Abrir Pirita";
+pub const TRAY_HIDE: &str = "Ocultar ventana";
+pub const TRAY_HIDE_ON_LAUNCH: &str = "Ocultar al abrir un juego";
+pub const TRAY_QUIT: &str = "Salir de Pirita";
+
+/// The icon menu's line of a live game.
+pub fn tray_game(name: &str, paused: bool) -> String {
+    let state = if paused { "en pausa" } else { "jugando" };
+    format!("{name} · {state}")
+}
 pub const FILTER: &str = "Filtrar";
 pub const FILTER_ALL: &str = "Todos";
 pub const FILTER_RECENT: &str = "Recientes";
@@ -582,6 +594,14 @@ pub const CONSOLE_CARD_LAST: &str = "ÚLTIMA VEZ";
 pub const CONSOLE_CARD_BOTTLE: &str = "ENTORNO";
 pub const CONSOLE_KEY_MENU: &str = "Menú";
 pub const CONSOLE_EXIT: &str = "Salir del modo consola";
+/// The pad's middle button, on a PlayStation pad and on any other.
+pub const CONSOLE_KEY_PS: &str = "PS";
+pub const CONSOLE_KEY_GUIDE: &str = "Guía";
+
+/// The hint of what Guide does over the console.
+pub fn console_resume(name: &str) -> String {
+    format!("{CENTRE_RESUME} {name}")
+}
 
 /// `"En pausa · Juegos · Proton-CachyOS"`: the game's state when it lives, its bottle and its runner.
 pub fn console_meta(state: Option<&str>, bottle: &str, runner: &str) -> String {

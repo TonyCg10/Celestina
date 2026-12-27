@@ -21,10 +21,11 @@ use celestina_ui::{view, Justify, Key, View};
 use pirita_core::{BottleFile, BottleSlug, Home, Program, ProgramId, ProgramSettings};
 
 use super::{
-    state::{runner_layout, unique_dir, Entry, Library, RunnerInfo, StateError, MANIFEST, PREFIX},
+    state::{MANIFEST, PREFIX},
     ui,
 };
 use crate::copy;
+use pirita_io::library::{runner_layout, unique_dir, Entry, Library, RunnerInfo, StateError};
 use pirita_io::{paths::Dirs, prefix, sandbox};
 
 /// The most bytes read from a `.lnk`.

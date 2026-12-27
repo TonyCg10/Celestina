@@ -43,9 +43,10 @@ pub enum PadKind {
     Generic,
 }
 
-/// The kind of pad whose USB vendor id is `vendor`.
-pub fn kind_of(vendor: u16) -> PadKind {
-    if vendor == SONY_VENDOR {
+/// The kind of pad whose USB vendor id is `vendor`. Turmalina's virtual pad
+/// claims to be an Xbox one, but the hands are on a DualSense.
+pub fn kind_of(vendor: u16, name: Option<&str>) -> PadKind {
+    if vendor == SONY_VENDOR || name.is_some_and(|name| name.contains("Turmalina")) {
         PadKind::Sony
     } else {
         PadKind::Generic
@@ -278,8 +279,13 @@ mod tests {
 
     #[test]
     fn sony_vendor_is_sony() {
-        assert_eq!(kind_of(0x054c), PadKind::Sony);
-        assert_eq!(kind_of(0x045e), PadKind::Generic);
+        assert_eq!(kind_of(0x054c, None), PadKind::Sony);
+        assert_eq!(kind_of(0x045e, Some("Xbox 360 pad")), PadKind::Generic);
+    }
+
+    #[test]
+    fn turmalinas_pad_keeps_playstation_glyphs() {
+        assert_eq!(kind_of(0x045e, Some("Turmalina Xbox pad")), PadKind::Sony);
     }
 
     #[test]

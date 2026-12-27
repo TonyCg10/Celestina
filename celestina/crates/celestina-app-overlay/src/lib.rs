@@ -4,7 +4,8 @@
 //! The overlay is the host's main surface, so the [`App`] contract is the
 //! window's: view, input, focus, dialog, notice and layers. It starts hidden;
 //! `AppCx::show_window` maps it and `AppCx::hide_window` unmaps it while the
-//! loop and the app's workers go on. Menus and icon labels are not supported
+//! loop and the app's workers go on. `AppCx::set_main_output` names the
+//! output it shows on. Menus and icon labels are not supported
 //! on it (popups need an `xdg_surface` parent); title and fullscreen do
 //! nothing.
 #![forbid(unsafe_code)]
@@ -29,8 +30,8 @@ pub struct OverlaySpec {
 
 impl OverlaySpec {
     /// The overlay layer over every window, anchored to all four edges of the
-    /// output the compositor chooses (the focused one under niri), keyboard
-    /// exclusive, and `-1` so no other surface's exclusive zone moves it.
+    /// output the compositor chooses (the focused one under niri) unless the
+    /// app names one, keyboard exclusive, and `-1` so no other surface's exclusive zone moves it.
     pub fn layer_spec(&self) -> LayerSpec {
         LayerSpec {
             output: None,

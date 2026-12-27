@@ -13,7 +13,7 @@ Written in Rust on the suite's toolkit. See the
 | Area | Responsibility |
 |---|---|
 | `../celestina-rs/crates/pirita-core` | The pure domain; no window |
-| `../celestina-rs/crates/pirita-io` | Host IO: children, copies, downloads, Wine, winetricks, the `bwrap` sandbox |
+| `../celestina-rs/crates/pirita-io` | Host IO: children, copies, downloads, Wine, winetricks, the `bwrap` sandbox, the tray item |
 | `src/` | IO, processes, Wayland, evdev and the views on `celestina-app` |
 | `../celestina-style` | Canonical visual tokens and assets, linked |
 | `org.celestina.Pirita.desktop` | Desktop discovery and the «Modo consola» action |
@@ -53,9 +53,20 @@ Written in Rust on the suite's toolkit. See the
   not get the DualSense's own nodes, so a game sees one pad; turn the mode on
   before starting the game. See the
   [isolation design](../docs/superpowers/specs/2026-12-24-pirita-isolation-design.md).
-- **Pause.** Melibea suspends the focused game (`Mod+B` then `S`, or the
-  gamepad's Guide button); the control centre appears over it with
-  `"Seguir"`, `"Cerrar el juego"` and `"Ir a Pirita"`.
+- **Pause.** Melibea suspends the focused game. With the gamepad's Guide (PS)
+  button, console mode opens with that game first, marked `"En pausa"`; PS
+  again, or ✕ on it, resumes it. With `Mod+B` then `S`, the control centre
+  appears over the game, on the game's output, with `"Seguir"`,
+  `"Cerrar el juego"` and `"Ir a Pirita"`.
+- **Tray.** The window hides once a game it sees start is running, and comes
+  back when no game is running or paused. `"Ocultar en la barra"` in the title
+  band hides it by hand. While a game is live or the window is hidden, an icon
+  in the bar (a StatusNotifierItem) lists the games and offers
+  `"Abrir Pirita"`, `"Ocultar ventana"`, `"Ocultar al abrir un juego"` (on by
+  default, kept in `preferences.toml`) and `"Salir de Pirita"`, which leaves
+  games running. A left click opens or hides the window, as opening Pirita
+  again opens it. Without a tray the window never hides, and it shows itself
+  if the tray goes.
 - **Console mode.** `pirita --consola` shows a full-screen library for the
   gamepad. A second launch switches the open window to it.
 

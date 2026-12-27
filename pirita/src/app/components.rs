@@ -10,12 +10,10 @@ use celestina_app::{
 use celestina_ui::{Key, View};
 use pirita_core::catalogue::Kind;
 
-use super::runners::{
-    available_rows, delete_component_key, install_dir, kind_dir, sources_plate, Available, Catalog,
-    Installed, SOURCE_FILE,
-};
+use super::runners::{available_rows, delete_component_key, sources_plate, Available, Catalog};
 use crate::copy;
 use pirita_io::paths::Dirs;
+use pirita_io::runners::{install_dir, kind_dir, Installed, SOURCE_FILE};
 
 const KINDS: [Kind; 4] = [Kind::Dxvk, Kind::Vkd3d, Kind::Nvapi, Kind::LatencyFlex];
 

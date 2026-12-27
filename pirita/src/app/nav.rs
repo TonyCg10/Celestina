@@ -10,8 +10,8 @@ use celestina_app::{
 use celestina_app_pieces::{state, State};
 use celestina_ui::{Key, View};
 use pirita_core::{BottleSlug, ProgramId};
+use pirita_io::library::Library;
 
-use super::state::Library;
 use crate::copy;
 
 /// The prefix of the list's keys.

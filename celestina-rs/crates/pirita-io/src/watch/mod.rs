@@ -5,6 +5,7 @@ pub mod close;
 pub mod guide;
 pub mod liveness;
 pub mod melibea;
+pub mod output;
 pub mod pause;
 pub mod session;
 

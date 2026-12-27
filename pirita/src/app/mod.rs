@@ -24,7 +24,10 @@ pub mod origin;
 pub mod program;
 pub mod runners;
 pub mod state;
+mod tray;
 pub mod ui;
+
+pub use tray::hide_key;
 
 /// How often, and how many times, the window rereads the activity after
 /// starting a watcher: long enough for `bwrap`'s start watch and the D-Bus
@@ -35,6 +38,7 @@ const START_READS: usize = 12;
 #[cfg(test)]
 mod tests;
 
+use pirita_core::{apply_bottle_edit, apply_edit, BottleEdit, Edit, Table};
 use std::{
     collections::BTreeSet,
     ffi::OsString,
@@ -66,10 +70,7 @@ use self::{
     library::{Filter, GridData, Scope, SEARCH_FIELD},
     nav::Page,
     program::{ComponentChoice, Control, Downgrade, More, PageData, RowId, RunnerChoice, Section},
-    state::{
-        apply_bottle_edit, apply_edit, make_loose, runner_layout, Activity, ActivitySource, Edit,
-        Entry, Library, NoActivity, RunnerInfo,
-    },
+    state::{Activity, ActivitySource, NoActivity},
 };
 use crate::copy;
 use pirita_io::{
@@ -190,6 +191,10 @@ pub enum Message {
     Catalogue(runners::Msg),
     /// A second launch handed over: raise the window.
     Activate,
+    Tray(pirita_io::tray::TrayEvent),
+    Preferences(pirita_io::preferences::Preferences),
+    /// A window shown again: `false` on the first of its two hops.
+    Shown(bool),
     /// A second `pirita --consola` handed over, or this one starts so.
     EnterConsole,
     Clock(crate::console::Clock),
@@ -305,8 +310,11 @@ pub struct Pirita {
     typed_name: String,
     add: Option<AddStage>,
     menu: Option<OpenMenu>,
+    tray: tray::TrayState,
     exe_for: Option<ProgramId>,
     console: Option<crate::console::Console>,
+    /// The paused game the console waits on.
+    awaiting: Option<console_mode::Awaiting>,
     /// The gamepad reader, held while the console shows.
     pad: Option<pirita_io::pad::PadHandle>,
     /// The device the console's hint bar draws glyphs for.
@@ -337,13 +345,15 @@ impl std::fmt::Debug for Pirita {
     }
 }
 
+use pirita_io::library::{keep_run_marks, make_loose, runner_layout, Entry, Library, RunnerInfo};
+use pirita_io::runners::{component_usage, copied, find, usage_of};
 use pirita_io::watch::session::unix_now as now;
 
-fn entries_table(id: RowId) -> state::Table {
+fn entries_table(id: RowId) -> Table {
     if id == RowId::Dll {
-        state::Table::Dll
+        Table::Dll
     } else {
-        state::Table::Env
+        Table::Env
     }
 }
 
@@ -425,8 +435,10 @@ impl Pirita {
             typed_name: String::new(),
             add: None,
             menu: None,
+            tray: tray::TrayState::default(),
             exe_for: None,
             console: None,
+            awaiting: None,
             pad: None,
             last_input: pirita_io::pad::LastInput::default(),
             focused: true,
@@ -609,7 +621,7 @@ impl Pirita {
                 .name("pirita-saver".to_owned())
                 .spawn(move || {
                     for job in receiver {
-                        let file = state::keep_run_marks(&job.path, job.file);
+                        let file = keep_run_marks(&job.path, job.file);
                         let result = store::save(&job.path, &file).map_err(|e| e.to_string());
                         let _ = delivery(Message::Saved(result));
                     }
@@ -882,7 +894,7 @@ impl Pirita {
         match row.map(|row| row.control) {
             Some(Control::Switch(current)) => {
                 if let Some(edit) = program::toggle_edit(id, current) {
-                    self.bottle_edit(&dir, state::BottleEdit::Set(edit));
+                    self.bottle_edit(&dir, BottleEdit::Set(edit));
                 }
             }
             Some(Control::Menu(_)) => {
@@ -934,17 +946,17 @@ impl Pirita {
             (Pick::More(more), program, bottle) => self.more_applied(more, program, bottle, cx),
             (Pick::Runner(runner), None, Some(dir)) => self.choose_bottle_runner(dir, runner),
             (Pick::Frame(limit), None, Some(dir)) => {
-                self.bottle_edit(&dir, state::BottleEdit::Set(Edit::FrameLimit(limit)));
+                self.bottle_edit(&dir, BottleEdit::Set(Edit::FrameLimit(limit)));
             }
             (Pick::Sync(sync), None, Some(dir)) => {
-                self.bottle_edit(&dir, state::BottleEdit::Set(Edit::Sync(sync)));
+                self.bottle_edit(&dir, BottleEdit::Set(Edit::Sync(sync)));
             }
             (Pick::Sharpness(value), None, Some(dir)) => {
-                self.bottle_edit(&dir, state::BottleEdit::Set(Edit::FsrSharpness(value)));
+                self.bottle_edit(&dir, BottleEdit::Set(Edit::FsrSharpness(value)));
             }
             (Pick::Component(row, choice), None, Some(dir)) => {
                 if let Some(edit) = choice.edit(row) {
-                    self.bottle_edit(&dir, state::BottleEdit::Set(edit));
+                    self.bottle_edit(&dir, BottleEdit::Set(edit));
                 }
             }
             _ => {}
@@ -1000,7 +1012,7 @@ impl Pirita {
     }
 
     /// `false` when the bottle's folder is held and nothing changed.
-    fn bottle_edit(&mut self, dir: &Path, edit: state::BottleEdit) -> bool {
+    fn bottle_edit(&mut self, dir: &Path, edit: BottleEdit) -> bool {
         if self.jobs.holds(dir) {
             self.say_busy();
             return false;
@@ -1014,7 +1026,7 @@ impl Pirita {
 
     /// Reads the chosen runner's Wine before deciding whether to ask first.
     fn choose_runner(&mut self, program: &ProgramId, runner: RunnerId) {
-        let Some(info) = runners::find(&self.runners, &runner).cloned() else {
+        let Some(info) = find(&self.runners, &runner).cloned() else {
             return;
         };
         let program = program.clone();
@@ -1029,7 +1041,7 @@ impl Pirita {
 
     /// As [`Pirita::choose_runner`], for every program of a bottle.
     fn choose_bottle_runner(&mut self, dir: PathBuf, runner: RunnerId) {
-        let Some(info) = runners::find(&self.runners, &runner).cloned() else {
+        let Some(info) = find(&self.runners, &runner).cloned() else {
             return;
         };
         self.spawn("pirita-wine", move |post| {
@@ -1062,7 +1074,7 @@ impl Pirita {
             RunnerChoice::Warn(warning) => self.bottle_warning = Some((dir, warning)),
             RunnerChoice::Apply => {
                 self.bottle_warning = None;
-                self.bottle_edit(&dir, state::BottleEdit::Runner(runner));
+                self.bottle_edit(&dir, BottleEdit::Runner(runner));
             }
         }
     }
@@ -1112,8 +1124,7 @@ impl Pirita {
         let Some(entry) = self.library.entries.iter().find(|e| e.dir == dir) else {
             return;
         };
-        let Some(runner) = runners::find(&self.runners, &entry.file.bottle.base.runner).cloned()
-        else {
+        let Some(runner) = find(&self.runners, &entry.file.bottle.base.runner).cloned() else {
             Self::notice(cx, copy::NOTICE_DEP_FAILED, true);
             return;
         };
@@ -1331,7 +1342,7 @@ impl Pirita {
             self.spawn_job("pirita-retire", claim, move || {
                 Message::Retired(manage::retire(&dirs, &dir, &live).map_err(manage_words))
             });
-        } else if self.bottle_edit(dir, state::BottleEdit::RemoveProgram(id.clone())) {
+        } else if self.bottle_edit(dir, BottleEdit::RemoveProgram(id.clone())) {
             Self::notice(cx, copy::NOTICE_REMOVED, false);
         } else {
             return;
@@ -1355,7 +1366,7 @@ impl Pirita {
             return;
         };
         let base = entry.file.bottle.base.clone();
-        let Some(runner) = runners::find(&self.runners, &base.runner).cloned() else {
+        let Some(runner) = find(&self.runners, &base.runner).cloned() else {
             Self::notice(cx, copy::NOTICE_TOOL_FAILED, true);
             return;
         };
@@ -1534,6 +1545,8 @@ impl Pirita {
             cx.choose_open_filtered(false, add_filter(), TAG_ADD);
         } else if key == library::console_key() {
             self.enter_console(cx);
+        } else if key == hide_key() {
+            self.hide_by_person(cx);
         } else if key == library::import_key() {
             self.go(Page::Import, cx);
             self.import_scan();
@@ -1576,7 +1589,7 @@ impl Pirita {
             self.bottle_warning = None;
         } else if key == bottle::warn_apply_key() {
             if let Some((dir, warning)) = self.bottle_warning.take() {
-                self.bottle_edit(&dir, state::BottleEdit::Runner(warning.chosen));
+                self.bottle_edit(&dir, BottleEdit::Runner(warning.chosen));
             }
         } else if key == program::warn_loose_key() {
             if let Some((id, warning)) = self.warning.clone() {
@@ -1676,12 +1689,12 @@ impl Pirita {
         } else if key == bottle::isolate_key() {
             self.bottle_edit(
                 &entry.dir,
-                state::BottleEdit::Isolate(!entry.file.bottle.base.isolate),
+                BottleEdit::Isolate(!entry.file.bottle.base.isolate),
             );
         } else if key == bottle::network_key() {
             self.bottle_edit(
                 &entry.dir,
-                state::BottleEdit::Network(!entry.file.bottle.base.network),
+                BottleEdit::Network(!entry.file.bottle.base.network),
             );
         } else if key == bottle::folders_key() {
             self.open_folders_of_bottle(&entry.dir);
@@ -1917,12 +1930,16 @@ impl Pirita {
             Message::Start => {
                 self.start();
                 self.start_clock();
+                self.start_tray();
                 if self.start_console {
                     self.enter_console(cx);
                 }
             }
             Message::CoverReady => cx.redraw(),
-            Message::Activate => cx.activate(),
+            Message::Activate => self.raise(cx),
+            Message::Tray(event) => self.tray_event(event, cx),
+            Message::Preferences(preferences) => self.preferences_read(preferences),
+            Message::Shown(ready) => self.window_shown(ready, cx),
             Message::EnterConsole => self.enter_console(cx),
             Message::Clock(clock) => self.console_clock(clock),
             Message::Pad(kind, event) => self.console_pad(kind, event, cx),
@@ -1955,6 +1972,8 @@ impl Pirita {
                 activity.carry_failures(&self.activity);
                 self.activity = activity;
                 self.installer_progress();
+                self.follow_console(cx);
+                self.games_changed(cx);
             }
             Message::Saved(Ok(())) => {}
             Message::Saved(Err(_)) => {
@@ -2047,7 +2066,7 @@ impl Pirita {
                     if let Some(install) = self.install.as_mut() {
                         install.done += 1;
                     }
-                    self.bottle_edit(&dir, state::BottleEdit::Installed(verb));
+                    self.bottle_edit(&dir, BottleEdit::Installed(verb));
                 }
                 Err(_) => {
                     let title = copy::verb_title(&verb).unwrap_or(&verb).to_owned();
@@ -2213,6 +2232,7 @@ impl Pirita {
             }
             Page::Import => copy::WELCOME,
         };
+        controls.push(self.hide_button(cx));
         // Without the search field after them, the controls end the title
         // band: past the default roundness they keep further from the corner.
         let corner = if search.is_none() {
@@ -2333,11 +2353,11 @@ impl Pirita {
                     cx,
                     &runners::RunnersData {
                         runners: &self.runners,
-                        usage: &runners::usage_of(&self.library),
+                        usage: &usage_of(&self.library),
                         copied: &self
                             .runners
                             .iter()
-                            .filter(|r| runners::copied(dirs, r))
+                            .filter(|r| copied(dirs, r))
                             .map(|r| r.id.clone())
                             .collect(),
                         catalog: &self.catalog,
@@ -2356,7 +2376,7 @@ impl Pirita {
                         .catalog
                         .installed
                         .iter()
-                        .map(|item| runners::component_usage(&self.library, item))
+                        .map(|item| component_usage(&self.library, item))
                         .collect::<Vec<_>>(),
                     content_width,
                 )),
@@ -2368,6 +2388,76 @@ impl Pirita {
                 self.probe.as_ref(),
                 content_width,
             )),
+        }
+    }
+
+    fn ui_event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
+        if self.console_event(&ev, cx) {
+            return;
+        }
+        match ev {
+            UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(key, cx),
+            UiEvent::FieldChanged(id) => {
+                let text = cx.field_text(id).unwrap_or_default().to_owned();
+                if id == SEARCH_FIELD {
+                    self.query = text;
+                    self.scroll = ScrollState::new();
+                } else if id == environments::NAME_FIELD {
+                    self.typed_name = text;
+                } else if id == deps::QUERY_FIELD {
+                    if let Some(modal) = self.deps.as_mut() {
+                        modal.query_text = text;
+                        modal.scroll = ScrollState::new();
+                    }
+                }
+                cx.redraw();
+            }
+            UiEvent::Pointer(key, press)
+                if press.phase == PointerPhase::Press
+                    && press.button == Some(PointerButton::Right) =>
+            {
+                let entries = self.context_entries(key);
+                if !entries.is_empty() {
+                    let picks = entries.iter().map(|(label, _)| MenuItem {
+                        label: label.clone(),
+                        enabled: true,
+                        ..MenuItem::default()
+                    });
+                    let items = picks.collect();
+                    self.menu = Some(OpenMenu {
+                        program: None,
+                        bottle: None,
+                        picks: entries.into_iter().map(|(_, pick)| pick).collect(),
+                    });
+                    cx.open_menu_at_pointer(key, items);
+                }
+            }
+            UiEvent::Escape if self.search_open => {
+                if self.hide_search() {
+                    cx.set_field_text(SEARCH_FIELD, "");
+                }
+                self.scroll = ScrollState::new();
+                cx.redraw();
+            }
+            UiEvent::Scroll(key, _, dy) => {
+                if let Some(scroll) = self.dialog_scroll() {
+                    if scroll.wheel(dy) {
+                        cx.redraw();
+                    }
+                    return;
+                }
+                let moved = match (self.deps.as_mut(), self.add.as_mut()) {
+                    (Some(modal), _) if key != ui::page_scroll_key() => modal.scroll.wheel(dy),
+                    (_, Some(AddStage::Propose { scroll, .. })) if key == add::list_key() => {
+                        scroll.wheel(dy)
+                    }
+                    _ => self.scroll.wheel(dy),
+                };
+                if moved {
+                    cx.redraw();
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -2453,77 +2543,13 @@ impl App for Pirita {
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
-        if self.console_event(&ev, cx) {
-            return;
-        }
-        match ev {
-            UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(key, cx),
-            UiEvent::FieldChanged(id) => {
-                let text = cx.field_text(id).unwrap_or_default().to_owned();
-                if id == SEARCH_FIELD {
-                    self.query = text;
-                    self.scroll = ScrollState::new();
-                } else if id == environments::NAME_FIELD {
-                    self.typed_name = text;
-                } else if id == deps::QUERY_FIELD {
-                    if let Some(modal) = self.deps.as_mut() {
-                        modal.query_text = text;
-                        modal.scroll = ScrollState::new();
-                    }
-                }
-                cx.redraw();
-            }
-            UiEvent::Pointer(key, press)
-                if press.phase == PointerPhase::Press
-                    && press.button == Some(PointerButton::Right) =>
-            {
-                let entries = self.context_entries(key);
-                if !entries.is_empty() {
-                    let picks = entries.iter().map(|(label, _)| MenuItem {
-                        label: label.clone(),
-                        enabled: true,
-                        ..MenuItem::default()
-                    });
-                    let items = picks.collect();
-                    self.menu = Some(OpenMenu {
-                        program: None,
-                        bottle: None,
-                        picks: entries.into_iter().map(|(_, pick)| pick).collect(),
-                    });
-                    cx.open_menu_at_pointer(key, items);
-                }
-            }
-            UiEvent::Escape if self.search_open => {
-                if self.hide_search() {
-                    cx.set_field_text(SEARCH_FIELD, "");
-                }
-                self.scroll = ScrollState::new();
-                cx.redraw();
-            }
-            UiEvent::Scroll(key, _, dy) => {
-                if let Some(scroll) = self.dialog_scroll() {
-                    if scroll.wheel(dy) {
-                        cx.redraw();
-                    }
-                    return;
-                }
-                let moved = match (self.deps.as_mut(), self.add.as_mut()) {
-                    (Some(modal), _) if key != ui::page_scroll_key() => modal.scroll.wheel(dy),
-                    (_, Some(AddStage::Propose { scroll, .. })) if key == add::list_key() => {
-                        scroll.wheel(dy)
-                    }
-                    _ => self.scroll.wheel(dy),
-                };
-                if moved {
-                    cx.redraw();
-                }
-            }
-            _ => {}
-        }
+        self.ui_event(ev, cx);
+        self.sync_tray();
     }
 
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         self.message_handled(msg, cx);
+        self.sync_tray();
         cx.redraw();
     }
 
@@ -2638,12 +2664,14 @@ impl App for Pirita {
         }
         if let Some(doomed) = &self.catalog.doomed {
             let used = match doomed {
-                runners::Doomed::Runner(info) => runners::usage_of(&self.library)
-                    .get(&info.id)
-                    .map(|programs| runners::InUse {
-                        programs: *programs,
-                        to: self.catalog.replacement.as_ref(),
-                    }),
+                runners::Doomed::Runner(info) => {
+                    usage_of(&self.library)
+                        .get(&info.id)
+                        .map(|programs| runners::InUse {
+                            programs: *programs,
+                            to: self.catalog.replacement.as_ref(),
+                        })
+                }
                 runners::Doomed::Component(_) => None,
             };
             return Some(runners::delete_modal(cx, doomed, used));

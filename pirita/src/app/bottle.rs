@@ -18,13 +18,13 @@ use celestina_paint::Role;
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, View};
 use pirita_core::{BaseSettings, Home, Program, ProgramId, ProgramSettings};
+use pirita_io::library::{Entry, ProgramRef};
 use pirita_io::prefix_tool::Tool;
 
 use super::{
     covers::Covers,
     deps::verb_of_bottles_name,
     program::{self, bottle_summary, Control, Downgrade, RowId, Section, SettingRow},
-    state::{Entry, ProgramRef},
     ui,
 };
 use crate::copy;

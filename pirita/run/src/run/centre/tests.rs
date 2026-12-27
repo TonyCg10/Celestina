@@ -1,24 +1,30 @@
 //! The control centre's state machine, the pause publisher and the helpers
 //! that read `/proc`, without a compositor.
 
+use std::cell::{Cell, RefCell};
 use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Instant;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 use melibea_client::SuspendedWindow;
 use pirita_core::ids::ProgramId;
 
 use super::actions::{others_using_prefix, run_id_of, CloseCtx};
 use super::{
-    Card, Command, Confirm, Effect, Facts, Input, Model, Msg, Phase, Press, Publisher, Side,
+    Bridge, Card, Command, Confirm, Effect, Facts, Input, Model, Msg, Phase, Press, Publisher, Side,
 };
+use crate::run::state::{Ask, LiveState, Marker};
 use celestina_app::{ControlSurface, SurfaceLook};
 use celestina_paint::{IconKey, Theme};
 use celestina_ui::{Key, Tree, View, ViewKind};
 use pirita_io::pad::{Dir, PadEvent, PadKind};
 use pirita_io::paths::Dirs;
+use pirita_io::watch::guide;
 use pirita_io::watch::pause::{PauseState, Tracker};
+use pirita_io::watch::session::Totals;
 
 fn shown(window_id: Option<u64>) -> Model {
     let mut model = Model::new(Facts {
@@ -451,4 +457,180 @@ fn the_focused_card_wears_the_selection() {
         usize::from(own) + view.children.iter().map(marks).sum::<usize>()
     }
     assert_eq!(marks(&view), 1);
+}
+
+/// A watcher's bridge over `scratch`, the messages it posts and how often it
+/// opened the console.
+struct Watcher {
+    bridge: Bridge,
+    posted: Rc<RefCell<Vec<Msg>>>,
+    opened: Rc<Cell<u32>>,
+    failed: Rc<RefCell<Option<Arc<AtomicBool>>>>,
+}
+
+impl Watcher {
+    fn new(scratch: &Scratch, id: &str) -> Self {
+        let posted = Rc::new(RefCell::new(Vec::new()));
+        let log = Rc::clone(&posted);
+        let id = ProgramId(id.into());
+        let ctx = CloseCtx {
+            wineserver: PathBuf::from("/nonexistent/wineserver"),
+            env: Vec::new(),
+            dirs: Dirs::under(&scratch.0.join("data"), &scratch.0.join("state")),
+            home_dir: scratch.0.clone(),
+            program: id.clone(),
+            sandbox: pirita_io::sandbox::Sandbox::off(),
+        };
+        let mut bridge = Bridge::new(
+            Box::new(move |msg| {
+                log.borrow_mut().push(msg);
+                true
+            }),
+            mpsc::channel().1,
+            ctx,
+            Totals::default(),
+            0,
+            Marker::new(Some(&scratch.0), &id),
+        );
+        let opened = Rc::new(Cell::new(0));
+        let failed = Rc::new(RefCell::new(None));
+        let (count, flag) = (Rc::clone(&opened), Rc::clone(&failed));
+        bridge.runtime = Some(scratch.0.clone());
+        bridge.open_console = Box::new(move |given| {
+            count.set(count.get() + 1);
+            *flag.borrow_mut() = Some(given);
+            Ok(())
+        });
+        Self {
+            bridge,
+            posted,
+            opened,
+            failed,
+        }
+    }
+
+    fn publish(&mut self, state: PauseState) -> Vec<Msg> {
+        self.bridge.publish(state, Duration::ZERO, Instant::now());
+        self.posted
+            .borrow_mut()
+            .drain(..)
+            .filter(|msg| !matches!(msg, Msg::Totals { .. } | Msg::Output(_)))
+            .collect()
+    }
+}
+
+const FROZEN: PauseState = PauseState::Paused { window_id: None };
+const STRIP: Msg = Msg::Paused { window_id: None };
+
+#[test]
+fn a_guide_pause_opens_the_console_without_the_strip() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("guided")?;
+    let mut game = Watcher::new(&scratch, "a");
+    game.publish(PauseState::Running);
+    guide::mark_console(&scratch.0)?;
+    assert_eq!(game.publish(FROZEN), Vec::new());
+    assert_eq!(game.opened.get(), 1);
+    // The window id learnt later shows no strip either.
+    assert_eq!(
+        game.publish(PauseState::Paused { window_id: Some(4) }),
+        Vec::new()
+    );
+    // The next pause, by the bind, shows it.
+    game.publish(PauseState::Running);
+    assert_eq!(game.publish(FROZEN), vec![STRIP]);
+    assert_eq!(game.opened.get(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_bind_pause_shows_the_strip() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("bind")?;
+    let mut game = Watcher::new(&scratch, "a");
+    assert_eq!(game.publish(FROZEN), vec![STRIP]);
+    assert_eq!(game.opened.get(), 0);
+    Ok(())
+}
+
+#[test]
+fn only_the_watcher_that_sees_the_freeze_takes_the_guide_pause(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("two")?;
+    let mut first = Watcher::new(&scratch, "a");
+    let mut second = Watcher::new(&scratch, "b");
+    // Marked by the lock's holder, frozen in the other watcher's game.
+    first.publish(PauseState::Running);
+    guide::mark_console(&scratch.0)?;
+    first.publish(PauseState::Running);
+    assert_eq!(second.publish(FROZEN), Vec::new());
+    assert_eq!((first.opened.get(), second.opened.get()), (0, 1));
+    assert_eq!(first.publish(FROZEN), vec![STRIP]);
+    Ok(())
+}
+
+#[test]
+fn a_console_that_does_not_open_leaves_the_strip() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("noconsole")?;
+    let mut game = Watcher::new(&scratch, "a");
+    guide::mark_console(&scratch.0)?;
+    assert_eq!(game.publish(FROZEN), Vec::new());
+    if let Some(flag) = game.failed.borrow().as_ref() {
+        flag.store(true, Ordering::SeqCst);
+    }
+    assert_eq!(game.publish(FROZEN), vec![STRIP]);
+
+    let mut unspawned = Watcher::new(&scratch, "b");
+    unspawned.bridge.open_console = Box::new(|_| Err(std::io::ErrorKind::NotFound.into()));
+    guide::mark_console(&scratch.0)?;
+    assert_eq!(unspawned.publish(FROZEN), vec![STRIP]);
+    Ok(())
+}
+
+#[test]
+fn the_end_of_the_console_tells_a_failure_apart() -> Result<(), Box<dyn std::error::Error>> {
+    for (program, failed) in [("false", true), ("true", false)] {
+        let flag = Arc::new(AtomicBool::new(false));
+        super::actions::open_console(Path::new(program), Arc::clone(&flag))?;
+        // The reaping thread holds the other handle until it has said.
+        let until = Instant::now() + Duration::from_secs(5);
+        while Arc::strong_count(&flag) > 1 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(flag.load(Ordering::SeqCst), failed, "{program}");
+    }
+    Ok(())
+}
+
+#[test]
+fn guide_resumes_the_game_paused_last_of_all_watchers() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("last")?;
+    let proc_root = scratch.0.join("proc");
+    fs::create_dir_all(&proc_root)?;
+    process(&proc_root, std::process::id(), b"pirita\0--run\0a\0")?;
+    let mut older = Marker::new(Some(&scratch.0), &ProgramId("a".into()));
+    let mut newer = Marker::new(Some(&scratch.0), &ProgramId("b".into()));
+    let mut playing = Marker::new(Some(&scratch.0), &ProgramId("c".into()));
+    older.set(LiveState::Paused { window_id: Some(1) });
+    std::thread::sleep(Duration::from_millis(30));
+    newer.set(LiveState::Paused { window_id: Some(2) });
+    std::thread::sleep(Duration::from_millis(30));
+    playing.set(LiveState::Running);
+    super::bridge::resume_last(&scratch.0, &proc_root);
+    assert!(newer.take(Ask::Resume));
+    assert!(!older.take(Ask::Resume));
+    assert!(!playing.take(Ask::Resume));
+    Ok(())
+}
+
+#[test]
+fn an_output_learnt_late_moves_the_shown_strip() {
+    let mut model = shown(None);
+    let named = Msg::Output(Some("DP-2".into()));
+    assert_eq!(model.message(named.clone()), Effect::Move);
+    assert_eq!(model.message(named), Effect::None);
+    assert_eq!(model.message(Msg::Output(None)), Effect::None);
+    let mut hidden = Model::new(Facts::default());
+    assert_eq!(
+        hidden.message(Msg::Output(Some("DP-2".into()))),
+        Effect::None
+    );
 }

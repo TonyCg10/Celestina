@@ -6,6 +6,8 @@ use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use pirita_core::ids::ProgramId;
@@ -119,8 +121,8 @@ pub fn run_id_of(cmdline: &[u8]) -> Option<String> {
 }
 
 /// Starts `pirita --consola` in a group of its own so it outlives this
-/// watcher's signals; the game stays paused.
-pub fn open_console(exe: &Path) -> io::Result<()> {
+/// watcher's signals; the game stays paused. `failed` is set if it ends badly.
+pub fn open_console(exe: &Path, failed: Arc<AtomicBool>) -> io::Result<()> {
     let mut child = Command::new(exe)
         .arg("--consola")
         .stdin(Stdio::null())
@@ -132,7 +134,9 @@ pub fn open_console(exe: &Path) -> io::Result<()> {
         .name("pirita-console".into())
         .spawn(move || {
             // Reaped here so the console does not linger as a zombie.
-            let _ = child.wait();
+            if !child.wait().is_ok_and(|status| status.success()) {
+                failed.store(true, Ordering::SeqCst);
+            }
         })
         .map(|_| ())
 }

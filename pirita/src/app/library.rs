@@ -11,12 +11,13 @@ use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{border, icon};
 use celestina_ui::{view, FieldId, Key, View};
 use pirita_core::ProgramId;
+use pirita_io::library::{Library, ProgramRef};
 use taffy::{FlexWrap, LengthPercentage};
 
 use super::{
     covers::Covers,
     nav::Page,
-    state::{card_state, Activity, Badge, Library, ProgramRef},
+    state::{card_state, Activity, Badge},
     ui,
 };
 use crate::copy;

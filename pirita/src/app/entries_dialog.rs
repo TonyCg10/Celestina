@@ -10,11 +10,9 @@ use celestina_app::{
 use celestina_paint::Role;
 use celestina_ui::{view, FieldId, Key, View};
 use pirita_core::{parse_entry, EntryError, ProgramId};
+use pirita_core::{BottleEdit, Edit, Table};
 
-use super::{
-    state::{BottleEdit, Edit, Table},
-    ui, Pirita,
-};
+use super::{ui, Pirita};
 use crate::copy;
 
 /// The new entry's field: one dialog at a time.

@@ -13,15 +13,13 @@ use celestina_app::{
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{border, control, icon};
 use celestina_ui::{view, FieldId, Justify, Key, View};
+use pirita_core::Edit;
 use pirita_core::{
     downgrade, resolve, BaseSettings, Field, Program, RunnerId, Setting, Sync, Version, WineVersion,
 };
+use pirita_io::library::ProgramRef;
 
-use super::{
-    covers::Covers,
-    state::{Activity, Edit, ProgramRef},
-    ui,
-};
+use super::{covers::Covers, state::Activity, ui};
 use crate::copy;
 
 /// The plates of the page; the last is folded until asked.
@@ -215,9 +213,6 @@ fn version_text(version: &Option<Version>) -> String {
         .as_ref()
         .map_or_else(|| copy::COMPONENT_OFF.to_owned(), |v| v.0.clone())
 }
-
-/// The size a virtual desktop takes when neither the program nor its bottle has one.
-pub const DEFAULT_VIRTUAL_DESKTOP: (u16, u16) = (1280, 720);
 
 /// Most bytes of a program's arguments the window saves.
 pub const MAX_ARGS_BYTES: usize = 4096;

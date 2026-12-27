@@ -9,15 +9,12 @@ use celestina_app::{
 };
 use celestina_paint::Role;
 use celestina_ui::{view, FieldId, Key, View};
+use pirita_core::BottleEdit;
 use pirita_core::{BaseSettings, RunnerId};
+use pirita_io::library::runner_layout;
 use pirita_io::{copy::tree_size, manage, sandbox};
 
-use super::{
-    manage_words,
-    nav::Page,
-    state::{runner_layout, BottleEdit},
-    ui, Message, Pirita,
-};
+use super::{manage_words, nav::Page, ui, Message, Pirita};
 use crate::copy;
 
 /// The name's field, of both the new and the rename dialog.

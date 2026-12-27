@@ -24,9 +24,10 @@ Pirita's constraints; it cannot relax the root or grant authority.
 - `celestina-rs/crates/pirita-io` owns the host IO: bounded children, copies,
   downloads, extraction, Wine, winetricks, the `bwrap` sandbox and the evdev
   gamepad reader (`pad`; its glyphs stay in `pirita`), the cover worker's engine
-  (`covers`) and the watcher's host side (`watch`). It depends
+  (`covers`), the watcher's host side (`watch`) and the tray item with its
+  own private D-Bus connection (`tray`). It depends
   on `pirita-core`, never on `pirita` or a toolkit crate.
-- `src/` owns D-Bus, Wayland, the watcher's processes and the views,
+- `src/` owns the rest of D-Bus, Wayland, the watcher's processes and the views,
   on `celestina-app`.
 - No blocking IO on the UI thread. Processes are started without a shell and
   with an explicit argv.

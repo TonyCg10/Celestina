@@ -178,6 +178,7 @@ fn pause_attributes_new_list_entry() {
     tracker.on_suspended(1, &[window(3)], t0 + Duration::from_secs(62));
     assert_eq!(tracker.state(), PauseState::Paused { window_id: Some(9) });
     tracker.on_scan(false, t0 + Duration::from_secs(70));
+    tracker.on_suspended(3, &[window(7)], t0 + Duration::from_secs(70));
     assert_eq!(tracker.state(), PauseState::Running);
 
     // The list change first, the freeze in the next scan.
@@ -197,7 +198,12 @@ fn pause_without_attribution_still_counts() {
     let t0 = Instant::now();
     let mut tracker = Tracker::new();
     tracker.on_scan(true, t0);
-    tracker.on_suspended(1, &[window(1), window(2)], t0 + Duration::from_secs(1));
+    // A first list with two games says which froze of neither.
+    let other = SuspendedWindow {
+        app_id: "other".into(),
+        ..window(2)
+    };
+    tracker.on_suspended(1, &[window(1), other], t0 + Duration::from_secs(1));
     assert_eq!(tracker.state(), PauseState::Paused { window_id: None });
     tracker.on_scan(false, t0 + Duration::from_secs(30));
     assert_eq!(

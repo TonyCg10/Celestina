@@ -589,6 +589,8 @@ pub(crate) struct Host<A: App> {
     activated: bool,
     /// The main surface is this layer surface, not a window ([`crate::run_on_layer`]).
     pub(crate) main_layer: Option<ShellLayerSpec>,
+    /// The output asked for it.
+    main_output: LayerOutput,
     /// The layer the keys and the pointer reach: the window's content, or
     /// the open dialog's while there is one.
     layer: Layer,
@@ -686,6 +688,7 @@ impl<A: App> Host<A> {
             appearance,
             activated: false,
             main_layer: None,
+            main_output: LayerOutput::Focused,
             asks: Asks::default(),
             menu: None,
             notice: None,
@@ -743,6 +746,7 @@ impl<A: App> Host<A> {
             match ask {
                 SurfaceAsk::ShowWindow => self.show_window(ops),
                 SurfaceAsk::HideWindow => self.hide_window(ops, now),
+                SurfaceAsk::MainOutput(output) => self.set_main_output(&output, ops, now),
                 SurfaceAsk::OpenLayer(id, spec) => self.open_layer(id, spec, ops),
                 SurfaceAsk::OpenWindow(id, spec) => self.open_second_window(id, spec, ops),
                 SurfaceAsk::CloseWindow(id) => self.close_second_window(id, ops),
@@ -830,7 +834,11 @@ impl<A: App> Host<A> {
             return;
         }
         let created = match &self.main_layer {
-            Some(layer) => ops.create_layer(layer.clone(), Margin::default()),
+            Some(layer) => {
+                let mut layer = layer.clone();
+                layer.output = self.output_id(&self.main_output);
+                ops.create_layer(layer, Margin::default())
+            }
             None => ops.create_window(self.spec.clone()),
         };
         match created {
@@ -867,24 +875,43 @@ impl<A: App> Host<A> {
         self.geometry = None;
     }
 
+    /// The output `asked` names; `None` leaves it to the compositor.
+    fn output_id(&self, asked: &LayerOutput) -> Option<OutputId> {
+        let LayerOutput::Named(name) = asked else {
+            return None;
+        };
+        let found = self
+            .outputs
+            .iter()
+            .find(|(_, known, _)| known == name)
+            .map(|(output, ..)| *output);
+        if found.is_none() {
+            tracing::warn!(%name, "layer: no such output; the compositor chooses");
+        }
+        found
+    }
+
+    fn set_main_output(
+        &mut self,
+        output: &LayerOutput,
+        ops: &mut (impl Surfaces + Effects),
+        now: Instant,
+    ) {
+        let moved = self.main_layer.is_some()
+            && self.window.is_some()
+            && self.output_id(&self.main_output) != self.output_id(output);
+        self.main_output = output.clone();
+        if moved {
+            self.hide_window(ops, now);
+            self.show_window(ops);
+        }
+    }
+
     /// Creates the layer `id` on the output `spec` names (the compositor's
     /// choice for an output it does not know), on the top layer, with no
     /// keyboard and no exclusive zone.
     fn open_layer(&mut self, id: LayerId, spec: LayerSpec, ops: &mut impl Surfaces) {
-        let output = match &spec.output {
-            LayerOutput::Focused => None,
-            LayerOutput::Named(name) => {
-                let found = self
-                    .outputs
-                    .iter()
-                    .find(|(_, known, _)| known == name)
-                    .map(|(output, ..)| *output);
-                if found.is_none() {
-                    tracing::warn!(%name, "layer: no such output; the compositor chooses");
-                }
-                found
-            }
-        };
+        let output = self.output_id(&spec.output);
         let shell = ShellLayerSpec {
             output,
             namespace: self.namespace,

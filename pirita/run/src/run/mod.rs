@@ -33,7 +33,7 @@ use pirita_io::watch::{
     guide,
     liveness::{self, Liveness},
     melibea::{self, Client, Subscription},
-    pause::{PauseState, Tracker},
+    pause::Tracker,
     session::{self, Ledger, Session},
     CGROUP, PROC,
 };
@@ -369,19 +369,16 @@ fn follow(mut child: Child, token: &str, bridge: &mut centre::Bridge) -> Duratio
                 thread::sleep(melibea::POLL);
                 false
             };
-            if guide.try_recv().is_ok() {
+            let pressed = guide.try_recv().is_ok();
+            if pressed {
                 if let Some(client) = &client {
-                    let window = match tracker.state() {
-                        PauseState::Paused { window_id } => window_id,
-                        PauseState::Running => None,
-                    };
-                    if let Err(error) = client.send(guide::on_press(window)) {
-                        eprintln!("pirita: Guide: {error}");
-                    }
+                    bridge.guide(client);
                 }
+                // Presses queued until the answer came are that press.
+                while guide.try_recv().is_ok() {}
             }
             let asked = bridge.commands(client.as_ref(), token);
-            if changed || asked {
+            if changed || asked || pressed {
                 quick_scan = Some(Instant::now() + QUICK_SCAN);
             }
             let now = Instant::now();
@@ -423,7 +420,8 @@ fn pump(
         Ok(_) => false,
         Err(_) => {
             *subscription = None;
-            false
+            tracker.unlinked();
+            true
         }
     }
 }

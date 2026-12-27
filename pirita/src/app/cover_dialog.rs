@@ -12,6 +12,7 @@ use celestina_app_pieces::{state, State};
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::border;
 use celestina_ui::{view, FieldId, Justify, Key, View};
+use pirita_core::Edit;
 use pirita_core::{CoverOrigin, ProgramId};
 use pirita_io::{
     covers::{self, CoverJob, CoverResult},
@@ -22,7 +23,6 @@ use taffy::AlignItems;
 use super::{
     cover_host::HostIo,
     covers::{Art, Covers},
-    state::Edit,
     ui, Message, Pirita,
 };
 use crate::copy;

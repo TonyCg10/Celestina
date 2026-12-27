@@ -55,6 +55,7 @@ pub fn open_pad(path: &Path) -> io::Result<Option<Pad>> {
         return Ok(None);
     }
     let vendor = device.input_id().vendor();
+    let kind = kind_of(vendor, device.name());
     device.set_nonblocking(true)?;
     let mapper = Mapper::new(
         axis_range(&device, AbsoluteAxisCode::ABS_X),
@@ -64,7 +65,7 @@ pub fn open_pad(path: &Path) -> io::Result<Option<Pad>> {
         path: path.to_path_buf(),
         device,
         mapper,
-        kind: kind_of(vendor),
+        kind,
     }))
 }
 

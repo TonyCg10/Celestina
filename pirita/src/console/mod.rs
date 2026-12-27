@@ -9,11 +9,12 @@ mod view;
 use std::path::Path;
 
 use pirita_core::ProgramId;
+use pirita_io::library::{Library, ProgramRef};
 
 pub use nav::{Clock, Console, Tab};
 pub use view::{metrics, root_key, view, ConsoleMetrics};
 
-use crate::app::state::{Activity, Library, Live, ProgramRef};
+use crate::app::state::{Activity, Live};
 
 /// What a press asks of the window; the console never acts itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +26,34 @@ pub enum ConsoleAction {
     CloseGame(ProgramId),
     /// Leave console mode for the window.
     Manage,
+}
+
+/// What the console does about the paused game it waits on, given the
+/// activity just read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Follow {
+    /// It runs again: the console leaves.
+    Leave,
+    /// Another game is the one paused last: show it first and wait on it.
+    Show(ProgramId),
+    Keep,
+    /// Nothing paused to wait on.
+    Forget,
+}
+
+/// `asked` says the person asked to resume `awaiting`: until it runs, the
+/// console waits on that one, whichever was paused last.
+pub fn follow_paused(awaiting: Option<&ProgramId>, asked: bool, activity: &Activity) -> Follow {
+    match awaiting.and_then(|id| activity.live_of(id)) {
+        Some(Live::Running) => return Follow::Leave,
+        Some(Live::Paused) if asked => return Follow::Keep,
+        _ => {}
+    }
+    match activity.paused_last() {
+        Some(id) if awaiting != Some(id) => Follow::Show(id.clone()),
+        Some(_) => Follow::Keep,
+        None => Follow::Forget,
+    }
 }
 
 /// The primary button's action for a program, from whether its game lives.
@@ -46,7 +75,8 @@ pub fn secondary_action(activity: &Activity, id: &ProgramId) -> ConsoleAction {
 
 /// The programs a tab lists, in the order the row shows them: by name, by
 /// last session (newest first, never-played left out), or grouped by bottle
-/// (named bottles by name, then the loose programs).
+/// (named bottles by name, then the loose programs). The game paused last
+/// comes before all of them.
 pub fn shelf<'a>(library: &'a Library, activity: &Activity, tab: Tab) -> Vec<ProgramRef<'a>> {
     let by_name = |a: &ProgramRef<'_>, b: &ProgramRef<'_>| {
         a.program
@@ -54,7 +84,7 @@ pub fn shelf<'a>(library: &'a Library, activity: &Activity, tab: Tab) -> Vec<Pro
             .to_lowercase()
             .cmp(&b.program.name.to_lowercase())
     };
-    match tab {
+    let mut shown = match tab {
         Tab::Games => {
             let mut all = library.programs();
             all.sort_by(by_name);
@@ -78,7 +108,15 @@ pub fn shelf<'a>(library: &'a Library, activity: &Activity, tab: Tab) -> Vec<Pro
             all.extend(loose);
             all
         }
+    };
+    if let Some(at) = activity
+        .paused_last()
+        .and_then(|id| shown.iter().position(|p| p.program.id == *id))
+    {
+        let paused = shown.remove(at);
+        shown.insert(0, paused);
     }
+    shown
 }
 
 /// The picture of a program's cover, once a loader can draw it; the row, the

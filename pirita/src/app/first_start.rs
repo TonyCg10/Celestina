@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::state::Library;
+use pirita_io::library::Library;
 use pirita_io::tools;
 
 /// Bottles' data folder under the home: Flatpak first, then native.

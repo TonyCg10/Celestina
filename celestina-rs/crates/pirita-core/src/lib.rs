@@ -3,6 +3,7 @@
 
 pub mod bottle;
 pub mod catalogue;
+pub mod edit;
 pub mod ids;
 pub mod import;
 pub mod launch;
@@ -14,6 +15,7 @@ pub mod store;
 pub mod version;
 
 pub use bottle::{Bottle, Dependency, DependencySource};
+pub use edit::{apply_bottle_edit, apply_edit, BottleEdit, Edit, Table, DEFAULT_VIRTUAL_DESKTOP};
 pub use ids::{BottleSlug, InvalidSlug, ProgramId};
 pub use program::{CoverOrigin, Home, InvalidHome, Program};
 pub use runner::RunnerId;

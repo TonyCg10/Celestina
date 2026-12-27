@@ -722,6 +722,8 @@ pub struct Asks {
 pub enum SurfaceAsk {
     ShowWindow,
     HideWindow,
+    /// The output of the main layer surface.
+    MainOutput(LayerOutput),
     OpenLayer(LayerId, LayerSpec),
     CloseLayer(LayerId),
     OpenWindow(WindowId, SecondWindowSpec),
@@ -1187,6 +1189,13 @@ impl AppCx<'_> {
     /// Only [`AppCx::quit`] ends the loop.
     pub fn hide_window(&mut self) {
         self.asks.surfaces.push(SurfaceAsk::HideWindow);
+    }
+
+    /// Which output the main surface of a layer host (`run_on_layer`) goes
+    /// on, from this handler's [`AppCx::show_window`] on; a surface mapped
+    /// on another output is made again there. A window is not affected.
+    pub fn set_main_output(&mut self, output: LayerOutput) {
+        self.asks.surfaces.push(SurfaceAsk::MainOutput(output));
     }
 
     /// Opens a layer as `spec` says, once the handler returns; its view is

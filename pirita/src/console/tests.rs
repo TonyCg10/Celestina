@@ -10,18 +10,20 @@ use celestina_ui::{Tree, View, ViewKind};
 use pirita_core::{Bottle, BottleFile, Home, Program, ProgramId};
 
 use super::{
+    follow_paused,
     nav::{Clock, Console, Tab, Zone},
     primary_action, secondary_action, shelf,
     view::{background_key, metrics, row_window, view as console_view},
-    ConsoleAction,
+    ConsoleAction, Follow,
 };
 use crate::{
     app::{
         covers::Covers,
-        state::{Activity, Entry, Library, Live, PlayTotals},
+        state::{Activity, Live, PlayTotals},
     },
     copy,
 };
+use pirita_io::library::{Entry, Library};
 use pirita_io::pad::{Dir, InputDevice, LastInput, PadEvent, PadKind};
 
 fn id(text: &str) -> ProgramId {
@@ -288,7 +290,7 @@ fn view_says_the_state_words() {
     let mut out = Vec::new();
     celestina_app::controls::testing::texts(&view, &mut out);
     for words in [
-        copy::CENTRE_RESUME,
+        copy::CONSOLE_GO_TO_GAME,
         copy::CENTRE_CLOSE_GAME,
         copy::CONSOLE_MANAGE,
         "18:42",
@@ -656,4 +658,61 @@ fn pad_icons_exist() {
             );
         }
     }
+}
+
+#[test]
+fn the_console_leaves_when_its_paused_game_resumes() {
+    let paused = activity(&[("b", Live::Paused)], &[]).with_paused_last(Some(id("b")));
+    assert_eq!(follow_paused(None, false, &paused), Follow::Show(id("b")));
+    assert_eq!(follow_paused(Some(&id("b")), false, &paused), Follow::Keep);
+    let running = activity(&[("b", Live::Running)], &[]);
+    assert_eq!(
+        follow_paused(Some(&id("b")), false, &running),
+        Follow::Leave
+    );
+    // Another game started from the console leaves it alone.
+    let other =
+        activity(&[("a", Live::Running), ("b", Live::Paused)], &[]).with_paused_last(Some(id("b")));
+    assert_eq!(follow_paused(Some(&id("b")), false, &other), Follow::Keep);
+    // An older game asked to resume is waited on until it runs.
+    let two =
+        activity(&[("a", Live::Paused), ("b", Live::Paused)], &[]).with_paused_last(Some(id("b")));
+    assert_eq!(follow_paused(Some(&id("a")), true, &two), Follow::Keep);
+    assert_eq!(
+        follow_paused(Some(&id("a")), false, &two),
+        Follow::Show(id("b"))
+    );
+    // A game closed while paused is not waited on.
+    let closed = activity(&[], &[]);
+    assert_eq!(
+        follow_paused(Some(&id("b")), false, &closed),
+        Follow::Forget
+    );
+}
+
+#[test]
+fn the_game_paused_last_comes_first_and_resumes_on_accept() {
+    let lib = library(&["a", "b", "c"]);
+    let act =
+        activity(&[("a", Live::Paused), ("c", Live::Paused)], &[]).with_paused_last(Some(id("c")));
+    let names: Vec<_> = shelf(&lib, &act, Tab::Games)
+        .iter()
+        .map(|p| p.program.name.clone())
+        .collect();
+    assert_eq!(names, ["c", "a", "b"]);
+    let mut console = Console::new(Clock::default());
+    console.on_pad(PadEvent::Nav(Dir::Right), &lib, &act);
+    console.show_first();
+    assert_eq!(
+        console.on_pad(PadEvent::Accept, &lib, &act),
+        Some(ConsoleAction::Resume(id("c")))
+    );
+    let mut pad = LastInput::default();
+    pad.note(InputDevice::Pad(PadKind::Sony));
+    let tree = build_with((2560.0, 1440.0), true, &console, &lib, &act, &pad);
+    let mut words = Vec::new();
+    celestina_app::controls::testing::texts(&tree, &mut words);
+    assert!(words.contains(&copy::console_resume("c")), "{words:?}");
+    assert!(words.contains(&copy::CONSOLE_GO_TO_GAME.to_owned()));
+    assert!(words.contains(&copy::PAUSED.to_owned()));
 }

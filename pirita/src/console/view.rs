@@ -6,7 +6,8 @@ use std::{ops::Range, time::Duration};
 use celestina_app::{Glide, ViewCx};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, Key, ShadeAxis, View, ViewKind};
-use pirita_io::pad::LastInput;
+use pirita_io::library::{Library, ProgramRef};
+use pirita_io::pad::{LastInput, PadKind};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
 use super::{
@@ -17,7 +18,7 @@ use super::{
 use crate::{
     app::{
         covers::Covers,
-        state::{when, Activity, Library, Live, ProgramRef},
+        state::{when, Activity, Live},
         ui,
     },
     copy,
@@ -640,13 +641,8 @@ fn key_hint(index: u64, keys: &[&str], words: &str, k: f32) -> View {
             Role::TextHi,
         )));
     }
-    node.child(indexed_text(
-        "console-hint-text",
-        index,
-        words,
-        hint_text,
-        Role::TextLo,
-    ))
+    node.child(indexed_text("console-hint-text", index, words, hint_text, Role::TextLo).elide())
+        .min_width(0.0)
 }
 
 fn glyph_hint(index: u64, glyph: glyph::Glyph, words: &str, k: f32) -> View {
@@ -672,6 +668,7 @@ fn hints(
     cx: &ViewCx<'_>,
     input: &LastInput,
     primary_words: &str,
+    paused: Option<&str>,
     m: &ConsoleMetrics,
     top: f32,
 ) -> View {
@@ -688,31 +685,43 @@ fn hints(
         ));
     bar.style.align_items = AlignItems::CENTER;
     match glyph::pad_of(input.device()) {
-        Some(kind) => bar
-            .child(glyph_hint(
-                0,
-                glyph::glyph(kind, Action::Move),
-                copy::CENTRE_HINT_MOVE,
-                k,
-            ))
-            .child(glyph_hint(
-                1,
-                glyph::glyph(kind, Action::Accept),
-                primary_words,
-                k,
-            ))
-            .child(glyph_hint(
-                2,
-                glyph::glyph(kind, Action::Menu),
-                copy::CONSOLE_OPTIONS,
-                k,
-            ))
-            .child(glyph_hint(
-                3,
-                glyph::glyph(kind, Action::Back),
-                copy::CONSOLE_EXIT,
-                k,
-            )),
+        Some(kind) => {
+            let bar = bar
+                .child(glyph_hint(
+                    0,
+                    glyph::glyph(kind, Action::Move),
+                    copy::CENTRE_HINT_MOVE,
+                    k,
+                ))
+                .child(glyph_hint(
+                    1,
+                    glyph::glyph(kind, Action::Accept),
+                    primary_words,
+                    k,
+                ))
+                .child(glyph_hint(
+                    2,
+                    glyph::glyph(kind, Action::Menu),
+                    copy::CONSOLE_OPTIONS,
+                    k,
+                ))
+                .child(glyph_hint(
+                    3,
+                    glyph::glyph(kind, Action::Back),
+                    copy::CONSOLE_EXIT,
+                    k,
+                ));
+            match paused {
+                Some(name) => {
+                    let chip = match kind {
+                        PadKind::Sony => copy::CONSOLE_KEY_PS,
+                        PadKind::Generic => copy::CONSOLE_KEY_GUIDE,
+                    };
+                    bar.child(key_hint(4, &[chip], &copy::console_resume(name), k))
+                }
+                None => bar,
+            }
+        }
         None => bar
             .child(key_hint(
                 0,
@@ -738,8 +747,7 @@ fn hints(
 
 fn primary_words(action: &ConsoleAction) -> &'static str {
     match action {
-        ConsoleAction::Resume(_) => copy::CENTRE_RESUME,
-        ConsoleAction::GoToGame(_) => copy::CONSOLE_GO_TO_GAME,
+        ConsoleAction::Resume(_) | ConsoleAction::GoToGame(_) => copy::CONSOLE_GO_TO_GAME,
         _ => copy::PLAY,
     }
 }
@@ -969,5 +977,9 @@ fn shelf_view(
             ));
         root = root.child(cards);
     }
-    root.child(hints(cx, input, primary_label, &m, frame.hints_top))
+    let paused = activity
+        .paused_last()
+        .and_then(|id| shown.iter().find(|p| p.program.id == *id))
+        .map(|p| p.program.name.as_str());
+    root.child(hints(cx, input, primary_label, paused, &m, frame.hints_top))
 }

@@ -433,3 +433,43 @@ author runs Wine, a game or Pirita against the session.
   DualSense; with it off it lists the DualSense as before
 - **Result:** not run by hand
 - **Evidence:** the pads the game listed, and the connection used
+
+## VAL-PIR-34 — PS goes to the games
+
+- **Status:** pending
+- **Related implementation:** `PIR-8`
+- **Requires:** a DualSense, two Pirita games, Melibea running
+- **Procedure:** start one game and press PS; press PS again; press PS, open the other game with ✕, then press PS over it; try PS twice quickly
+- **Pass condition:** the first press freezes the game and opens console mode with it first and `"En pausa"`, with no strip; the second resumes it; over the second game PS pauses that one; a quick double press does not leave it running behind the console
+- **Result:** not run by hand
+- **Evidence:** the games, and what each press showed
+
+## VAL-PIR-35 — The window waits in the bar
+
+- **Status:** pending
+- **Related implementation:** `PIR-8`
+- **Requires:** Celestina's shell with its tray
+- **Procedure:** open a game; click Pirita's icon twice; open its menu; turn off `"Ocultar al abrir un juego"` and open another game; close every game; restart the shell while the window is hidden
+- **Pass condition:** the window hides once the game runs, the icon opens and hides it, the menu lists each game with its state, the preference is kept after quitting, the window returns when no game is live, and it is never left hidden without an icon
+- **Result:** not run by hand
+- **Evidence:** what the menu listed, and after the restart
+
+## VAL-PIR-36 — The strip follows the game's screen
+
+- **Status:** pending
+- **Related implementation:** `PIR-8`
+- **Requires:** two monitors
+- **Procedure:** start a game on one monitor, move the pointer to the other, press `Mod+B` then `S`
+- **Pass condition:** the strip appears on the game's monitor
+- **Result:** not run by hand
+- **Evidence:** the two monitors
+
+## VAL-PIR-37 — PlayStation glyphs on Turmalina's pad
+
+- **Status:** pending
+- **Related implementation:** `PIR-8`
+- **Requires:** Turmalina's `"Modo Xbox"` on
+- **Procedure:** move through console mode with the DualSense
+- **Pass condition:** the hints show PlayStation glyphs, and PS still answers
+- **Result:** not run by hand
+- **Evidence:** the hint bar

@@ -12,8 +12,9 @@ use celestina_paint::Role;
 use celestina_ui::{view, Key, View};
 use pirita_core::{import::shared, ProgramId};
 use pirita_io::bottles_sync::{self, Source, SyncReport};
+use pirita_io::runners::utc_stamp;
 
-use super::{first_start::find_bottles, runners::utc_stamp, ui, Message, Pirita};
+use super::{first_start::find_bottles, ui, Message, Pirita};
 use crate::copy;
 
 const PREFIX: &str = "pirita-bring";

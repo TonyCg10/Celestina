@@ -1,0 +1,219 @@
+//! Which output (monitor) a niri window is on, and focusing a window, through
+//! niri's IPC socket (`$NIRI_SOCKET`), bounded in size and time.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+const DEADLINE: Duration = Duration::from_millis(500);
+/// How often and how long a window that is not yet listed is looked for.
+const OWN_TRIES: u32 = 40;
+const OWN_PAUSE: Duration = Duration::from_millis(100);
+/// The longest reply read, in bytes.
+const MAX_REPLY: u64 = 1024 * 1024;
+
+/// The connector name of the output showing the niri window `window_id`;
+/// `None` (the compositor chooses) without niri or for an unknown window.
+/// Blocks up to half a second: not for a UI thread.
+pub fn output_of(window_id: u64) -> Option<String> {
+    let socket = std::env::var_os("NIRI_SOCKET")?;
+    output_over(Path::new(&socket), window_id)
+}
+
+/// Gives the niri window `window_id` the focus; best effort, as
+/// [`output_of`] blocks.
+pub fn focus(window_id: u64) {
+    if let Some(socket) = std::env::var_os("NIRI_SOCKET") {
+        focus_over(Path::new(&socket), window_id);
+    }
+}
+
+/// Gives this process's window the focus, waiting for niri to list it: niri
+/// opens windows unfocused and only marks urgent an activation without a
+/// serial. Blocks for seconds: not for a UI thread.
+pub fn focus_own() {
+    if let Some(socket) = std::env::var_os("NIRI_SOCKET") {
+        let pid = std::process::id();
+        focus_pid_over(Path::new(&socket), pid, OWN_TRIES, OWN_PAUSE);
+    }
+}
+
+fn focus_pid_over(socket: &Path, pid: u32, tries: u32, pause: Duration) {
+    for attempt in 0..tries {
+        if attempt > 0 {
+            std::thread::sleep(pause);
+        }
+        let window = ask(socket, "Windows", Instant::now() + DEADLINE).and_then(|windows| {
+            windows
+                .as_array()?
+                .iter()
+                .find(|window| window.get("pid").and_then(Value::as_u64) == Some(pid.into()))?
+                .get("id")?
+                .as_u64()
+        });
+        if let Some(id) = window {
+            focus_over(socket, id);
+            return;
+        }
+    }
+}
+
+fn focus_over(socket: &Path, window_id: u64) {
+    let action = format!(r#"{{"Action":{{"FocusWindow":{{"id":{window_id}}}}}}}"#);
+    let _ = reply(socket, &action, Instant::now() + DEADLINE);
+}
+
+fn output_over(socket: &Path, window_id: u64) -> Option<String> {
+    let until = Instant::now() + DEADLINE;
+    let windows = ask(socket, "Windows", until)?;
+    let workspace = entry(&windows, window_id)?.get("workspace_id")?.as_u64()?;
+    let workspaces = ask(socket, "Workspaces", until)?;
+    let output = entry(&workspaces, workspace)?.get("output")?.as_str()?;
+    Some(output.to_owned())
+}
+
+fn entry(list: &Value, id: u64) -> Option<&Value> {
+    list.as_array()?
+        .iter()
+        .find(|entry| entry.get("id").and_then(Value::as_u64) == Some(id))
+}
+
+/// What niri answers `request` with: the value under `Ok.<request>`.
+fn ask(socket: &Path, request: &str, until: Instant) -> Option<Value> {
+    let mut answer = reply(socket, &format!("\"{request}\""), until)?;
+    answer.get_mut("Ok")?.get_mut(request).map(Value::take)
+}
+
+/// niri's answer to the JSON line `request`.
+fn reply(socket: &Path, request: &str, until: Instant) -> Option<Value> {
+    let mut stream = UnixStream::connect(socket).ok()?;
+    stream.set_write_timeout(Some(DEADLINE)).ok()?;
+    stream.write_all(format!("{request}\n").as_bytes()).ok()?;
+    let mut reader = BufReader::new(stream.take(MAX_REPLY));
+    let mut reply = Vec::new();
+    while !reply.ends_with(b"\n") {
+        let left = until.checked_duration_since(Instant::now())?;
+        // A zero timeout is an error, so a spent deadline ends here too.
+        reader
+            .get_ref()
+            .get_ref()
+            .set_read_timeout(Some(left))
+            .ok()?;
+        let chunk = reader.fill_buf().ok()?;
+        if chunk.is_empty() {
+            return None;
+        }
+        let read = chunk.len();
+        reply.extend_from_slice(chunk);
+        reader.consume(read);
+    }
+    serde_json::from_slice(&reply).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixListener;
+    use std::path::PathBuf;
+    use std::thread;
+
+    use super::*;
+
+    const WINDOWS: &str = r#"{"Ok":{"Windows":[{"id":4,"workspace_id":2},{"id":7,"workspace_id":5},{"id":8,"workspace_id":null}]}}"#;
+    const WORKSPACES: &str =
+        r#"{"Ok":{"Workspaces":[{"id":2,"output":"DP-1"},{"id":5,"output":"HDMI-A-1"}]}}"#;
+
+    /// A niri that answers `connections` requests, one a connection.
+    fn niri(name: &str, connections: usize) -> std::io::Result<PathBuf> {
+        let path = std::env::temp_dir().join(format!("pirita-niri-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        thread::spawn(move || {
+            for stream in listener.incoming().take(connections).flatten() {
+                let mut request = String::new();
+                if BufReader::new(&stream).read_line(&mut request).is_err() {
+                    continue;
+                }
+                let reply = match request.trim_end() {
+                    r#""Windows""# => WINDOWS,
+                    r#""Workspaces""# => WORKSPACES,
+                    _ => r#"{"Err":"unknown"}"#,
+                };
+                let _ = writeln!(&stream, "{reply}");
+            }
+        });
+        Ok(path)
+    }
+
+    #[test]
+    fn the_output_of_a_window_is_its_workspaces() -> std::io::Result<()> {
+        let socket = niri("known", 4)?;
+        assert_eq!(output_over(&socket, 7).as_deref(), Some("HDMI-A-1"));
+        assert_eq!(output_over(&socket, 4).as_deref(), Some("DP-1"));
+        std::fs::remove_file(socket)
+    }
+
+    #[test]
+    fn focusing_a_window_asks_niri_for_it() -> std::io::Result<()> {
+        let path = std::env::temp_dir().join(format!("pirita-niri-focus-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        let server = thread::spawn(move || {
+            let mut request = String::new();
+            let (stream, _) = listener.accept()?;
+            BufReader::new(&stream).read_line(&mut request)?;
+            writeln!(&stream, r#"{{"Ok":"Handled"}}"#)?;
+            std::io::Result::Ok(request)
+        });
+        focus_over(&path, 7);
+        let request = server.join().unwrap_or_else(|_| Ok(String::new()))?;
+        assert_eq!(request.trim_end(), r#"{"Action":{"FocusWindow":{"id":7}}}"#);
+        std::fs::remove_file(path)
+    }
+
+    #[test]
+    fn an_unknown_window_leaves_the_choice_to_niri() -> std::io::Result<()> {
+        let socket = niri("unknown", 2)?;
+        assert_eq!(output_over(&socket, 99), None);
+        assert_eq!(output_over(&socket, 8), None);
+        std::fs::remove_file(&socket)?;
+        assert_eq!(output_over(&socket, 7), None);
+        Ok(())
+    }
+
+    #[test]
+    fn our_own_window_is_focused_once_niri_lists_it() -> std::io::Result<()> {
+        let path = std::env::temp_dir().join(format!("pirita-niri-own-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        let server = thread::spawn(move || {
+            let mut asked = Vec::new();
+            let replies = [
+                r#"{"Ok":{"Windows":[{"id":4,"pid":11}]}}"#,
+                r#"{"Ok":{"Windows":[{"id":4,"pid":11},{"id":9,"pid":42}]}}"#,
+                r#"{"Ok":"Handled"}"#,
+            ];
+            for reply in replies {
+                let (stream, _) = listener.accept()?;
+                let mut request = String::new();
+                BufReader::new(&stream).read_line(&mut request)?;
+                writeln!(&stream, "{reply}")?;
+                asked.push(request.trim_end().to_owned());
+            }
+            std::io::Result::Ok(asked)
+        });
+        focus_pid_over(&path, 42, 3, Duration::from_millis(1));
+        let asked = server.join().unwrap_or_else(|_| Ok(Vec::new()))?;
+        assert_eq!(
+            asked,
+            [
+                r#""Windows""#,
+                r#""Windows""#,
+                r#"{"Action":{"FocusWindow":{"id":9}}}"#
+            ]
+        );
+        std::fs::remove_file(path)
+    }
+}

@@ -3,16 +3,17 @@
 //! feeds it [`Msg`]s and reads its [`Command`]s.
 
 mod actions;
+mod bridge;
 #[cfg(test)]
 mod tests;
 
 use std::process::Child;
 use std::sync::mpsc::{self, Receiver, Sender as Commands};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use celestina_app::controls::{button, ButtonKind};
-use celestina_app::{App, AppCx, Glide, Key, Sender, TickCx, UiEvent, View, ViewCx};
+use celestina_app::{App, AppCx, Glide, Key, LayerOutput, Sender, TickCx, UiEvent, View, ViewCx};
 use celestina_app_overlay::{run_overlay, OverlaySpec};
 use celestina_app_pieces::tile_selected;
 use celestina_paint::{Role, TextStyle, Weight};
@@ -23,10 +24,8 @@ use taffy::{AlignItems, JustifyContent};
 use crate::copy;
 use crate::pad::glyph::{self, Action};
 pub use actions::{day_start, CloseCtx};
+pub use bridge::{Bridge, Publisher};
 use pirita_io::pad::{self, Dir, InputDevice, LastInput, PadEvent, PadKind};
-use pirita_io::watch::guide;
-use pirita_io::watch::melibea::Client;
-use pirita_io::watch::pause::PauseState;
 use pirita_io::watch::session::Totals;
 
 /// The layer-shell namespace the compositor's rules match.
@@ -172,6 +171,9 @@ pub enum Command {
 /// What the watcher's thread tells the centre.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Msg {
+    /// The output of the window of the pause that follows; `None` when
+    /// unknown.
+    Output(Option<String>),
     Paused {
         window_id: Option<u64>,
     },
@@ -198,6 +200,8 @@ pub enum Effect {
     Hide,
     Quit,
     Focus(Key),
+    /// The shown strip goes to the output just learnt.
+    Move,
     Run(Command),
 }
 
@@ -224,6 +228,8 @@ pub struct Model {
     facts: Facts,
     phase: Phase,
     window_id: Option<u64>,
+    /// The game's output, where the strip shows.
+    output: Option<String>,
     focus: Card,
     /// The dialog's focused button while it is open.
     confirm: Option<Confirm>,
@@ -242,6 +248,7 @@ impl Model {
             facts,
             phase: Phase::Hidden,
             window_id: None,
+            output: None,
             focus: Card::Resume,
             confirm: None,
             closing: false,
@@ -253,6 +260,15 @@ impl Model {
 
     pub fn message(&mut self, msg: Msg) -> Effect {
         match msg {
+            Msg::Output(output) => {
+                let moved = output.is_some() && output != self.output;
+                self.output = output;
+                if moved && self.phase == Phase::Shown {
+                    Effect::Move
+                } else {
+                    Effect::None
+                }
+            }
             Msg::Paused { window_id } => self.paused(window_id),
             Msg::Resumed => {
                 if self.phase == Phase::Shown {
@@ -395,6 +411,16 @@ impl Model {
         }
     }
 
+    fn layer_output(&self) -> LayerOutput {
+        self.output
+            .clone()
+            .map_or(LayerOutput::Focused, LayerOutput::Named)
+    }
+
+    fn focused_key(&self) -> Key {
+        self.confirm.map_or(self.focus.key(), Confirm::key)
+    }
+
     pub fn phase(&self) -> Phase {
         self.phase
     }
@@ -418,49 +444,6 @@ impl Model {
     }
 }
 
-/// Turns the pause state the watcher reads into the centre's messages.
-#[derive(Debug, Default)]
-pub struct Publisher {
-    shown: bool,
-    window_id: Option<u64>,
-    hide_at: Option<Instant>,
-}
-
-impl Publisher {
-    /// The messages `state` calls for at `now`; `Hide` follows `Resumed`
-    /// after [`HIDE_AFTER`].
-    pub fn update(&mut self, state: PauseState, now: Instant) -> Vec<Msg> {
-        match state {
-            PauseState::Paused { window_id } => {
-                self.hide_at = None;
-                if self.shown && self.window_id == window_id {
-                    return Vec::new();
-                }
-                self.shown = true;
-                self.window_id = window_id;
-                vec![Msg::Paused { window_id }]
-            }
-            PauseState::Running => {
-                if self.shown {
-                    self.shown = false;
-                    self.window_id = None;
-                    self.hide_at = Some(now + HIDE_AFTER);
-                    return vec![Msg::Resumed];
-                }
-                if self.hide_at.is_some_and(|at| now >= at) {
-                    self.hide_at = None;
-                    return vec![Msg::Hide];
-                }
-                Vec::new()
-            }
-        }
-    }
-
-    pub fn is_shown(&self) -> bool {
-        self.shown
-    }
-}
-
 /// The app on the overlay surface.
 pub struct Centre {
     model: Model,
@@ -479,8 +462,14 @@ impl Centre {
         match effect {
             Effect::None => {}
             Effect::Show => {
+                cx.set_main_output(self.model.layer_output());
                 cx.show_window();
                 cx.focus(Card::Resume.key());
+            }
+            // A shown surface that changes output is mapped again.
+            Effect::Move => {
+                cx.set_main_output(self.model.layer_output());
+                cx.focus(self.model.focused_key());
             }
             Effect::Hide => cx.hide_window(),
             Effect::Quit => cx.quit(),
@@ -968,119 +957,15 @@ impl Worker {
             celestina_core::xdg::runtime_dir().ok().as_deref(),
             &self.close.program,
         );
-        let mut bridge = Bridge {
-            post: Box::new(post),
-            commands: self.commands,
-            close: self.close,
-            base: self.base,
-            started: self.started,
-            publisher: Publisher::default(),
-            closing: false,
+        let mut bridge = Bridge::new(
+            Box::new(post),
+            self.commands,
+            self.close,
+            self.base,
+            self.started,
             marker,
-        };
+        );
         super::follow(self.child, &self.token, &mut bridge)
-    }
-}
-
-/// The watcher loop's side of the centre: it publishes the pause state and
-/// carries out the centre's commands.
-pub struct Bridge {
-    post: Box<dyn Fn(Msg) -> bool>,
-    commands: Receiver<Command>,
-    close: CloseCtx,
-    base: Totals,
-    started: u64,
-    publisher: Publisher,
-    closing: bool,
-    /// What the window reads to badge the program; removed with the bridge.
-    marker: super::state::Marker,
-}
-
-impl Bridge {
-    pub fn publish(&mut self, state: PauseState, paused: Duration, now: Instant) {
-        self.marker.set(match state {
-            PauseState::Running => super::state::LiveState::Running,
-            PauseState::Paused { window_id } => super::state::LiveState::Paused { window_id },
-        });
-        let was_shown = self.publisher.is_shown();
-        let messages = self.publisher.update(state, now);
-        if !was_shown && self.publisher.is_shown() {
-            let played = pirita_io::watch::session::unix_now()
-                .saturating_sub(self.started)
-                .saturating_sub(paused.as_secs());
-            (self.post)(Msg::Totals {
-                today: self.base.today.saturating_add(played),
-                total: self.base.total.saturating_add(played),
-            });
-        }
-        for msg in messages {
-            (self.post)(msg);
-        }
-    }
-
-    pub fn ended(&self) {
-        (self.post)(Msg::Ended);
-    }
-
-    /// Carries out what the centre asked since the last call. Returns
-    /// whether the pause state may have changed.
-    pub fn commands(&mut self, client: Option<&Client>, token: &str) -> bool {
-        let mut resumed = false;
-        // The window's console mode asks through files, as the buttons here do.
-        if self.marker.take(super::state::Ask::Resume) {
-            // A game that already runs has nothing to resume.
-            if let PauseState::Paused { window_id } = self.marker.pause_state() {
-                if let Some(client) = client {
-                    if let Err(error) = client.send(melibea_client::Request::Resume { window_id }) {
-                        eprintln!("pirita: resume: {error}");
-                    }
-                }
-                resumed = true;
-            }
-        }
-        if self.marker.take(super::state::Ask::Close) {
-            let state = self.marker.pause_state();
-            self.close_game(client, token, state);
-        }
-        while let Ok(command) = self.commands.try_recv() {
-            match command {
-                Command::Resume { window_id } => {
-                    if let Some(client) = client {
-                        if let Err(error) = client.send(guide::on_press(window_id)) {
-                            eprintln!("pirita: resume: {error}");
-                        }
-                    }
-                    resumed = true;
-                }
-                Command::Close { window_id } => {
-                    self.close_game(client, token, PauseState::Paused { window_id });
-                }
-                Command::Console => match std::env::current_exe() {
-                    Ok(exe) => {
-                        if let Err(error) = actions::open_console(&exe) {
-                            eprintln!("pirita: console mode: {error}");
-                        }
-                    }
-                    Err(error) => eprintln!("pirita: console mode: {error}"),
-                },
-            }
-        }
-        resumed
-    }
-
-    fn close_game(&mut self, client: Option<&Client>, token: &str, state: PauseState) {
-        if self.closing {
-            return;
-        }
-        self.closing = true;
-        let (ctx, client, token) = (self.close.clone(), client.cloned(), token.to_owned());
-        let spawned = std::thread::Builder::new()
-            .name("pirita-close".into())
-            .spawn(move || actions::close_game(&ctx, &token, client.as_ref(), state));
-        if let Err(error) = spawned {
-            eprintln!("pirita: cannot close the game: {error}");
-            self.closing = false;
-        }
     }
 }
 

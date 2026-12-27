@@ -11,6 +11,7 @@ use celestina_app::{
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Justify, Key, View};
+use pirita_core::BottleEdit;
 use pirita_core::{check_folder, Folder, FolderRefusal, ProgramId};
 
 use super::ui;
@@ -452,7 +453,7 @@ impl super::Pirita {
                 self.edit_program(&id, super::Edit::Folders(dialog.own));
             }
             Target::Bottle(dir) | Target::Loose(dir) => {
-                self.bottle_edit(&dir, super::state::BottleEdit::Folders(dialog.own));
+                self.bottle_edit(&dir, BottleEdit::Folders(dialog.own));
             }
         }
     }

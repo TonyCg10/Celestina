@@ -293,6 +293,20 @@ pub fn read_all(runtime_dir: &Path, proc_root: &Path) -> BTreeMap<ProgramId, Liv
     found
 }
 
+/// The program paused last among all watchers: its live file is rewritten
+/// when the state changes, so the newest paused file is the last pause.
+pub fn last_paused(runtime_dir: &Path, proc_root: &Path) -> Option<ProgramId> {
+    read_all(runtime_dir, proc_root)
+        .into_iter()
+        .filter(|(_, state)| matches!(state, LiveState::Paused { .. }))
+        .max_by_key(|(id, _)| {
+            fs::metadata(live_dir(runtime_dir).join(&id.0))
+                .and_then(|meta| meta.modified())
+                .ok()
+        })
+        .map(|(id, _)| id)
+}
+
 fn read_bounded(path: &Path, limit: u64) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     File::open(path)

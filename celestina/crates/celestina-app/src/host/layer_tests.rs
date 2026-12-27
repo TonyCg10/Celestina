@@ -491,3 +491,44 @@ fn a_layer_host_maps_its_layer_instead_of_a_window() {
     });
     assert_eq!((rt.windows, rt.layers.len(), rt.destroyed.len()), (0, 2, 1));
 }
+
+#[test]
+fn the_main_layer_goes_on_the_output_the_app_names() {
+    let (mut host, _) = host(true);
+    host.main_layer = Some(ShellLayerSpec {
+        output: None,
+        namespace: "test-overlay",
+        layer: celestina_wayland::Layer::Overlay,
+        anchor: Anchoring::Fill,
+        size: (0, 0),
+        exclusive_zone: -1,
+        keyboard: KeyboardInteractivity::Exclusive,
+    });
+    host.outputs = vec![
+        (OutputId(1), "DP-1".to_owned(), 60_000),
+        (OutputId(2), "DP-2".to_owned(), 60_000),
+    ];
+    let mut rt = Runtime::default();
+    host.start(&mut rt, Instant::now());
+    let named = |name: &str| LayerOutput::Named(name.to_owned());
+    ask(&mut host, &mut rt, |cx| {
+        cx.set_main_output(named("DP-2"));
+        cx.show_window();
+    });
+    assert_eq!(rt.layers[0].0.output, Some(OutputId(2)));
+    // The same output again keeps the surface.
+    ask(&mut host, &mut rt, |cx| cx.set_main_output(named("DP-2")));
+    assert_eq!((rt.layers.len(), rt.destroyed.len()), (1, 0));
+    // Another one while mapped: a new surface there.
+    ask(&mut host, &mut rt, |cx| cx.set_main_output(named("DP-1")));
+    assert_eq!((rt.layers.len(), rt.destroyed.len()), (2, 1));
+    assert_eq!(rt.layers[1].0.output, Some(OutputId(1)));
+    // Back to the compositor's choice, asked while hidden.
+    ask(&mut host, &mut rt, |cx| {
+        cx.hide_window();
+        cx.set_main_output(LayerOutput::Focused);
+        cx.show_window();
+    });
+    assert_eq!(rt.layers[2].0.output, None);
+    assert_eq!(rt.windows, 0);
+}

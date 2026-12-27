@@ -1601,6 +1601,8 @@ dependencies = [
  "sha2",
  "siderita-archive",
  "thiserror 2.0.21",
+ "toml",
+ "zbus",
 ]
 
 [[package]]

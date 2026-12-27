@@ -1,7 +1,7 @@
 //! The window in console mode: entering and leaving fullscreen, the gamepad
 //! reader while it shows, the clock, and what the console's actions do.
 
-use std::time::Duration;
+use std::{sync::Arc, thread, time::Duration};
 
 use celestina_app::{AppCx, UiEvent};
 use celestina_ui::ListKey;
@@ -12,7 +12,7 @@ use crate::{
     console::{
         self,
         nav::{KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_UP},
-        Clock, Console, ConsoleAction,
+        Clock, Console, ConsoleAction, Follow,
     },
     run::{
         centre::day_start,
@@ -24,6 +24,19 @@ use pirita_io::pad;
 /// How often the clock and the running games are read again while the
 /// console shows.
 const CLOCK_PERIOD: Duration = Duration::from_secs(15);
+
+/// How often the game the console waits on is looked at: it resumes by
+/// Guide or a bind, without a word to the window.
+const PAUSED_PERIOD: Duration = Duration::from_millis(500);
+
+/// The paused game the console waits on.
+pub(super) struct Awaiting {
+    id: ProgramId,
+    /// The person asked to resume it here.
+    asked: bool,
+    /// Dropping it ends the worker that reads for it.
+    _reader: Arc<()>,
+}
 
 /// The local time of day at `now`, from the second the day began.
 pub fn clock_at(now: u64, day_start: u64) -> Clock {
@@ -52,7 +65,15 @@ impl Pirita {
         self.console.is_some()
     }
 
+    /// The person asked for console mode: it also takes the focus.
     pub(super) fn enter_console(&mut self, cx: &mut AppCx<'_>) {
+        self.show_console(cx);
+        self.summon(cx);
+    }
+
+    pub(super) fn show_console(&mut self, cx: &mut AppCx<'_>) {
+        let shown = self.tray.visibility.entered_console();
+        self.apply_move(shown, cx);
         self.focused = true;
         if self.console.is_none() {
             self.console = Some(Console::new(self.clock));
@@ -61,22 +82,77 @@ impl Pirita {
                     delivery(Message::Pad(kind, event))
                 }));
             }
-            self.read_activity();
         }
+        // Entering again shows the paused game again.
+        self.awaiting = None;
+        self.read_activity();
         if self.hide_search() {
             cx.set_field_text(super::SEARCH_FIELD, "");
         }
         cx.set_fullscreen(true);
-        cx.activate();
         cx.focus(console::root_key());
         cx.redraw();
     }
 
-    pub(super) fn leave_console(&mut self, cx: &mut AppCx<'_>) {
+    /// Console mode ends; `stay` when the person left it for the window,
+    /// which then does not hide again.
+    pub(super) fn leave_console(&mut self, stay: bool, cx: &mut AppCx<'_>) {
+        self.close_console(cx);
+        let asked = self.tray.visibility.left_console(stay);
+        self.apply_move(asked, cx);
+    }
+
+    pub(super) fn close_console(&mut self, cx: &mut AppCx<'_>) {
         self.console = None;
+        self.awaiting = None;
         self.pad = None;
         cx.set_fullscreen(false);
         cx.redraw();
+    }
+
+    /// Shows the game paused last, and leaves once it runs again.
+    pub(super) fn follow_console(&mut self, cx: &mut AppCx<'_>) {
+        if !self.in_console() {
+            return;
+        }
+        let awaiting = self.awaiting.as_ref();
+        match console::follow_paused(
+            awaiting.map(|waiting| &waiting.id),
+            awaiting.is_some_and(|waiting| waiting.asked),
+            &self.activity,
+        ) {
+            Follow::Leave => self.leave_console(false, cx),
+            Follow::Show(id) => {
+                if let Some(console) = self.console.as_mut() {
+                    console.show_first();
+                }
+                self.await_resume(id, false);
+                cx.redraw();
+            }
+            Follow::Keep => {}
+            Follow::Forget => self.awaiting = None,
+        }
+    }
+
+    /// Waits on `id`, reading on a worker until it is no longer paused.
+    fn await_resume(&mut self, id: ProgramId, asked: bool) {
+        let reader = Arc::new(());
+        let waiting = Arc::downgrade(&reader);
+        self.awaiting = Some(Awaiting {
+            id: id.clone(),
+            asked,
+            _reader: reader,
+        });
+        let source = Arc::clone(&self.source);
+        self.spawn("pirita-paused", move |post| {
+            while waiting.upgrade().is_some() {
+                thread::sleep(PAUSED_PERIOD);
+                if !source.is_paused(&id) {
+                    post(Message::Activity(source.read()));
+                    return;
+                }
+            }
+        });
     }
 
     /// Starts the worker that posts the time of day; it ends with the loop.
@@ -147,13 +223,17 @@ impl Pirita {
         match action {
             None => {}
             Some(ConsoleAction::Play(id)) => self.play(&id),
-            Some(ConsoleAction::Resume(id)) => self.ask_watcher(id, Ask::Resume),
+            Some(ConsoleAction::Resume(id)) => {
+                self.await_resume(id.clone(), true);
+                self.ask_watcher(id, Ask::Resume);
+            }
             Some(ConsoleAction::CloseGame(id)) => self.ask_watcher(id, Ask::Close),
             // Raising the game's window needs its id, which only the watcher
             // of a paused game holds: leaving console mode uncovers it.
-            Some(ConsoleAction::GoToGame(_) | ConsoleAction::Manage) => self.leave_console(cx),
+            Some(ConsoleAction::GoToGame(_)) => self.leave_console(false, cx),
+            Some(ConsoleAction::Manage) => self.leave_console(true, cx),
             Some(ConsoleAction::Options(id)) => {
-                self.leave_console(cx);
+                self.leave_console(true, cx);
                 self.go(Page::Program(id), cx);
             }
         }

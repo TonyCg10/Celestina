@@ -8,7 +8,8 @@ use super::{
     view::{manage_key, primary_key, secondary_key, tab_key, tile_key},
     ConsoleAction,
 };
-use crate::app::state::{Activity, Library};
+use crate::app::state::Activity;
+use pirita_io::library::Library;
 use pirita_io::pad::{Dir, PadEvent};
 
 pub(crate) const KEY_RETURN: u32 = 0xff0d;
@@ -122,6 +123,15 @@ impl Console {
 
     pub fn set_clock(&mut self, clock: Clock) {
         self.clock = clock;
+    }
+
+    /// Puts the focus on the first tile of `"Juegos"`, where the paused game is.
+    pub fn show_first(&mut self) {
+        self.select_tab(Tab::Games);
+        self.zone = Zone::Shelf;
+        self.focus = 0;
+        self.focus_id = None;
+        self.previous = None;
     }
 
     /// The focused tile's index on the shelf `ids`: where its program is now,
