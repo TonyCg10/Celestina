@@ -1,6 +1,6 @@
 //! The downloads panel over the sidebar's bottom row, and the downloads button with its progress ring.
 
-use berilo_core::download::Class;
+use berilo_core::{download::Class, Profile};
 use berilo_engine::DownloadState;
 use celestina_app::{
     controls::{icon_button, Label},
@@ -267,14 +267,17 @@ pub fn downloads_button(ui: &Ui, beside: bool, cx: &ViewCx<'_>) -> View {
 }
 
 /// The open panel's view.
-pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
+pub fn overlay(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
     Some(match ui.panel()? {
         Panel::Downloads => downloads(
             &ui.safety.rows,
-            anchor(ui, cx.theme).0,
+            anchor(ui, profile, cx.theme).0,
             super::sidebar::bottom_lift(ui, cx.theme),
             cx,
         ),
-        Panel::Vault => super::vault::panel(ui.safety.vault.as_ref()?, anchor(ui, cx.theme), cx),
+        Panel::Vault => {
+            let at = anchor(ui, profile, cx.theme);
+            super::vault::panel(ui.safety.vault.as_ref()?, at, cx)
+        }
     })
 }

@@ -13,7 +13,7 @@ use celestina_app::{
     controls::{icon_button, Label},
     FieldId, Key, ViewCx,
 };
-use celestina_paint::{Role, Theme, Weight};
+use celestina_paint::{Role, Theme, Weight, LINE_HEIGHT};
 use celestina_ui::{view, ListKey, View};
 
 use super::{
@@ -44,6 +44,7 @@ fn em(c: char) -> f32 {
     }
 }
 const CHIP_HEIGHT: f32 = 20.0;
+const TWO_LINE_PAD: f32 = 6.0;
 /// Visits kept in memory for suggestions until the next start reads the file.
 const MAX_VISITED: usize = 500;
 
@@ -513,12 +514,70 @@ fn lead_of(kind: &Kind, excepted: bool) -> &'static str {
     }
 }
 
+fn site_width(shown: &Display, size: f32) -> f32 {
+    let port_chars = shown.port.map_or(0, |p| p.to_string().len() + 1);
+    let site_ems: f32 = shown.site.chars().map(em).sum();
+    (site_ems + (port_chars + 1) as f32 * CHAR_WIDTH) * size
+}
+
+/// The width the resting bar leaves its text in a column `inner` px wide.
+fn resting_room(ui: &Ui, inner: f32, theme: &Theme) -> f32 {
+    let buttons = 2 + usize::from(ui.safety.share_active);
+    // The recording mark is one more child before the buttons.
+    let mark = ui.active.and_then(|tab| ui.recording_icon(tab));
+    let mark_px = mark.map_or(0.0, |_| LEAD + theme.spacing.sm);
+    (text_room(inner, buttons, theme) - mark_px).max(0.0)
+}
+
+fn second_line_height(theme: &Theme) -> f32 {
+    (theme.type_scale.body * LINE_HEIGHT).round()
+}
+
+/// The height of a bar `inner` px wide whose site does not fit even with the
+/// chips squeezed, so it takes a second line; `None` for one line.
+fn two_lines(ui: &Ui, shown: &Display, inner: f32, theme: &Theme) -> Option<f32> {
+    let excepted = ui.safety.cert_exception;
+    let chips =
+        usize::from(shown.not_secure() || excepted) + usize::from(shown.looks_like.is_some());
+    let gap = theme.spacing.sm;
+    let marks_px = chips as f32 * (CHIP_HEIGHT + gap);
+    if resting_room(ui, inner, theme) - marks_px >= site_width(shown, theme.type_scale.body) {
+        return None;
+    }
+    let mark = ui.active.and_then(|tab| ui.recording_icon(tab));
+    // In the bar's order: lead, chips, fill, share, recording, key, shield.
+    let widths = std::iter::once(LEAD)
+        .chain(std::iter::repeat_n(CHIP_HEIGHT, chips))
+        .chain([0.0])
+        .chain(ui.safety.share_active.then_some(BUTTON))
+        .chain(mark.map(|_| LEAD))
+        .chain([BUTTON, BUTTON]);
+    let (mut rows, mut used) = (1.0, -gap);
+    for width in widths {
+        used += gap + width;
+        if used > inner - 2.0 * theme.spacing.md {
+            (rows, used) = (rows + 1.0, width);
+        }
+    }
+    Some(2.0 * TWO_LINE_PAD + rows * (BUTTON + gap) + second_line_height(theme))
+}
+
+/// The height of the sidebar's bar, which whatever hangs under it starts from.
+pub(super) fn height(ui: &Ui, profile: &Profile, theme: &Theme) -> f32 {
+    let resting = !(ui.address.editing && !ui.address.in_page) && ui.settings_page().is_none();
+    shown_page(ui, profile)
+        .filter(|_| resting)
+        .and_then(|shown| two_lines(ui, &shown, ui.inner_width(theme), theme))
+        .unwrap_or(ADDRESS_HEIGHT)
+}
+
 /// The resting content: lead glyph, the site in bold, chips.
 fn resting(
     shown: &Display,
     excepted: bool,
     room_px: f32,
     line_px: f32,
+    two_lines: bool,
     cx: &ViewCx<'_>,
 ) -> (Vec<View>, Option<View>) {
     let size = cx.theme.type_scale.body;
@@ -543,12 +602,8 @@ fn resting(
     // give way to their marks, and when the domain still does not fit beside
     // the buttons it takes a second line of the bar.
     let port_chars = shown.port.map_or(0, |p| p.to_string().len() + 1);
-    let site_ems: f32 = shown.site.chars().map(em).sum();
-    let site_px = (site_ems + (port_chars + 1) as f32 * CHAR_WIDTH) * size;
+    let site_px = site_width(shown, size);
     let words_px: f32 = wanted.iter().map(|(_, t, _)| chip_px(t)).sum();
-    let marks_px = wanted.len() as f32 * (CHIP_HEIGHT + gap);
-    let two_lines =
-        room_px - marks_px < site_px && !matches!(shown.kind, Kind::Blank | Kind::Srcdoc);
     let compact = !wanted.is_empty()
         && if two_lines {
             room_px < words_px
@@ -664,11 +719,7 @@ pub(super) fn site_name(ui: &Ui, profile: &Profile) -> Option<String> {
 /// [`bar`] in a column `inner` px wide; `floating` keeps the trailing
 /// buttons while the field is edited.
 pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating: bool) -> View {
-    let buttons = 2 + usize::from(ui.safety.share_active);
-    // The recording mark is one more child before the buttons.
-    let mark = ui.active.and_then(|tab| ui.recording_icon(tab));
-    let mark_px = mark.map_or(0.0, |_| LEAD + cx.theme.spacing.sm);
-    let room = (text_room(inner, buttons, cx.theme) - mark_px).max(0.0);
+    let room = resting_room(ui, inner, cx.theme);
     let mut plate = centred(view::row(k_address()))
         .height(ADDRESS_HEIGHT)
         .radius(ADDRESS_RADIUS)
@@ -728,17 +779,19 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
     } else {
         match shown_page(ui, profile) {
             Some(shown) => {
+                let tall = two_lines(ui, &shown, inner, cx.theme);
                 let (parts, second) = resting(
                     &shown,
                     ui.safety.cert_exception,
                     room,
                     inner - 2.0 * cx.theme.spacing.md,
+                    tall.is_some(),
                     cx,
                 );
                 for part in parts {
                     plate = plate.child(part);
                 }
-                second_line = second;
+                second_line = second.zip(tall);
             }
             None => {
                 plate = plate
@@ -762,12 +815,13 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, floating:
     plate = plate
         .child(view::row(Key::named("address-fill")).grow())
         .children(trailing(ui, cx));
-    if let Some(label) = second_line {
+    if let Some((label, tall)) = second_line {
         // The bar grows to two lines: the buttons stay on the first.
-        plate.style.size.height = taffy::Dimension::auto();
-        plate.style.min_size.height = taffy::LengthPercentageAuto::length(ADDRESS_HEIGHT);
         plate.style.flex_wrap = taffy::FlexWrap::Wrap;
-        plate = plate.padding_xy(cx.theme.spacing.md, 6.0).child(label); // style: allow off the spacing ladder
+        plate = plate
+            .height(tall)
+            .padding_xy(cx.theme.spacing.md, TWO_LINE_PAD)
+            .child(label.height(second_line_height(cx.theme)));
     }
     plate
 }

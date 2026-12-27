@@ -2,7 +2,7 @@
 //! under the address bar (5A), dialogs and sign-in from the page's top edge,
 //! certificate and phishing interstitials over the page.
 
-use berilo_core::{permissions::Kind, SidebarMode};
+use berilo_core::{permissions::Kind, Profile, SidebarMode};
 use berilo_engine::{CertError, DialogKind};
 use celestina_app::{
     controls::{button, icon_button, secret_text_field_of, text_field, ButtonKind, Label},
@@ -13,9 +13,9 @@ use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, View};
 
 use super::{
-    centred, floating_card, glyph,
+    address, centred, floating_card, glyph,
     safety::{k_password, k_sheet, SheetButton, FIELD_PROMPT, FIELD_USER},
-    text_style, window, Ui, SIDE_PAD,
+    text_style, window, Ui, ADDRESS_HEIGHT, SIDE_PAD,
 };
 use crate::{
     copy,
@@ -25,17 +25,19 @@ use crate::{
 
 /// Width of the sheet under the address bar; token candidate.
 pub const ANCHOR_WIDTH: f32 = 440.0;
-/// Where it hangs in the sidebar plate: under the address bar.
-pub const ANCHOR_AT: (f32, f32) = (SIDE_PAD + 8.0, 108.0);
-
 /// Where the panels and sheets under the address bar hang: beside the rail
 /// when it is the sidebar.
-pub fn anchor(ui: &Ui, theme: &Theme) -> (f32, f32) {
+pub fn anchor(ui: &Ui, profile: &Profile, theme: &Theme) -> (f32, f32) {
     if ui.mode() == SidebarMode::Rail {
         super::rail::anchor(ui, theme)
     } else {
         let origin = window::sidebar_origin(ui, theme);
-        (origin + ANCHOR_AT.0, origin + ANCHOR_AT.1)
+        // As far under the bar as the suggestions card, however tall it is.
+        let grown = address::height(ui, profile, theme) - ADDRESS_HEIGHT;
+        (
+            origin + SIDE_PAD + 8.0,
+            address::card_origin(ui, theme).1 + grown,
+        )
     }
 }
 /// Width of the sheet from the page's top edge; token candidate.
@@ -613,7 +615,7 @@ fn interstitial(
 }
 
 /// The views of the sheet in front, if any, to put at the window's root.
-pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
+pub fn overlay(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
     let sheet = ui.sheet()?;
     let page = page_rect(ui, cx.size, cx.theme);
     Some(match &sheet.kind {
@@ -621,9 +623,9 @@ pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
             kind @ (PromptKind::Permission { .. }
             | PromptKind::ExternalProtocol { .. }
             | PromptKind::Screen),
-        ) => ui.mirrored(anchored(sheet, kind, anchor(ui, cx.theme), cx)),
+        ) => ui.mirrored(anchored(sheet, kind, anchor(ui, profile, cx.theme), cx)),
         SheetKind::Prompt(PromptKind::PopupBlocked { .. }) => {
-            ui.mirrored(popup(sheet, anchor(ui, cx.theme), cx))
+            ui.mirrored(popup(sheet, anchor(ui, profile, cx.theme), cx))
         }
         SheetKind::Prompt(
             kind @ (PromptKind::Certificate { .. }

@@ -624,6 +624,16 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-11](../docs/evidence/2026-12-26-ber-11.md)
 
+### VAL-BER-12-1 — Sheets under a bar of two lines
+
+- **Status:** pending
+- **Related implementation:** BER-12
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** narrow the sidebar, open a page with a long domain so that the bar takes two lines, and open the vault panel from its key; repeat with a site that asks for a permission.
+- **Pass condition:** the panel and the sheet start under the bar and the whole domain stays in sight.
+- **Result:** not run
+- **Evidence:** [BER-12](../docs/evidence/2026-12-26-ber-12.md)
+
 ## Closed results
 
 None yet.

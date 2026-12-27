@@ -2289,7 +2289,7 @@ mod sidebar_width {
             let bar = rect_of(&laid_at(&theme, &ui, &p), address::k_address());
             for (what, (x, y)) in [
                 ("suggestions", address::card_origin(&ui, &theme)),
-                ("sheets", sheets::anchor(&ui, &theme)),
+                ("sheets", sheets::anchor(&ui, &p, &theme)),
             ] {
                 assert!(x >= bar.x - 0.5, "{density:?} {what}: x {x} of {bar:?}");
                 assert!(y >= bar.y + bar.h, "{density:?} {what}: y {y} of {bar:?}");
@@ -2305,6 +2305,41 @@ mod sidebar_width {
                     column.y > 0.0 && y >= tile.y + tile.h,
                     "{density:?} {what}: {y}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_sheet_never_covers_a_bar_of_two_lines() {
+        for density in celestina_tokens::Density::ALL {
+            for (scale, busy) in [0.9, 1.0, 1.15, 1.3]
+                .map(|s| [(s, false), (s, true)])
+                .concat()
+            {
+                let theme = themed(density).scaled(scale);
+                let (p, id) = page_tab("http://a.long-registrable-name.example/");
+                let mut ui = at_width(&p, 240);
+                ui.note_active(&p, Some(id));
+                ui.set_cert_exception(busy);
+                ui.safety.share_active = busy;
+                ui.set_recording(busy.then_some((id, true)).into_iter().collect());
+                ui.set_sheet(Some(crate::guard::Sheet {
+                    id: crate::guard::SheetId::Prompt(crate::prompts::PromptId(1)),
+                    site: "example".into(),
+                    kind: crate::guard::SheetKind::Prompt(crate::prompts::PromptKind::Screen),
+                    armed: true,
+                }));
+                let what = format!("{density:?} at {scale}, busy {busy}");
+                let tree = laid_at(&theme, &ui, &p);
+                let bar = rect_of(&tree, address::k_address());
+                let sheet = rect_of(&tree, crate::ui::safety::k_sheet());
+                assert!(bar.h > ADDRESS_HEIGHT, "{what}: one line, {bar:?}");
+                let gap = sheet.y - bar.y - bar.h;
+                assert!((0.0..=4.5).contains(&gap), "{what}: {sheet:?} on {bar:?}");
+                for key in [address::k_shield(), Key::named("address-site")] {
+                    let r = rect_of(&tree, key);
+                    assert!(r.y + r.h <= bar.y + bar.h, "{what}: {r:?} leaves {bar:?}");
+                }
             }
         }
     }
