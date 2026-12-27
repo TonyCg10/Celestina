@@ -267,7 +267,11 @@ fn each_way_calistod_cannot_block_has_its_board_and_its_commands() {
         for (env, title, command) in [
             (&down, words::DOWN_TITLE, Some(words::DOWN_COMMAND)),
             (&nocap, words::NOCAP_TITLE, Some(words::NOCAP_COMMANDS[0])),
-            (&off, words::SWITCH_TITLE, Some(words::SWITCH_COMMANDS[1])),
+            (
+                &off,
+                words::SWITCH_TITLE,
+                Some(crate::copy::connections::OFF_COMMAND),
+            ),
             (&old, words::OLD_CALISTO, None),
         ] {
             let found = window(env, size);

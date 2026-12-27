@@ -929,8 +929,10 @@ pub mod states {
     pub const COPY_COMMAND: &str = "Copiar orden";
     pub const COPIED: &str = "Orden copiada";
     pub const DISABLED_TITLE: &str = "Calisto está desactivado";
-    pub const DISABLED_TEXT: &str = "El interruptor de emergencia está puesto y ninguna área informa. Para volver a activarlo, borra este archivo:";
-    pub const DISABLED_FILE: &str = "/etc/calisto/disabled";
+    pub const DISABLED_TEXT: &str = "Calisto no hace cambios. Si fue por el modo pánico, tampoco hay bloqueos de red y tus aplicaciones aisladas se abren sin perfil. Para volver a la normalidad, en una terminal:";
+    /// Undoes `calisto panic` whole; removing its file alone leaves the profiles off and calistod
+    /// stopped.
+    pub const PANIC_OFF_COMMAND: &str = "calisto panic --off";
     pub const NEWER_TITLE: &str = "Este Calisto es más nuevo que Barita";
     pub const NEWER_TEXT: &str = "El servicio habla una versión del protocolo que esta Barita no conoce. Actualiza Celestina.";
     pub const LOADING: &str = "Calisto está leyendo esta área…";
@@ -990,8 +992,10 @@ pub mod connections {
     pub const ABSENT_TEXT: &str = "Las conexiones las ve calistod, que corre aparte con permisos del sistema. Las demás áreas de Barita no lo necesitan. Para arrancarlo:";
     pub const SERVICE_COMMAND: &str = "sudo systemctl enable --now calistod";
     pub const OFF_TITLE: &str = "La vista de red está desactivada";
-    pub const OFF_TEXT: &str = "El interruptor de emergencia está puesto: calistod no mira nada. Para volver a activarla, borra este archivo y reinicia el servicio:";
-    pub const OFF_FILE: &str = "/etc/calisto/disabled";
+    pub const OFF_TEXT: &str = "calistod arrancó con el interruptor de emergencia puesto y no mira nada. Para volver a activarla, en una terminal:";
+    /// calistod reads the switch only as it starts. While the switch is on, the window shows the
+    /// board of `calisto panic --off` instead of this one.
+    pub const OFF_COMMAND: &str = "sudo systemctl restart calistod";
     pub const DENIED_TITLE: &str = "Esta sesión no puede ver las conexiones";
     pub const DENIED_TEXT: &str = "Calisto solo las enseña a quien está sentado delante del equipo: una sesión local y activa. Por SSH o con la sesión bloqueada no responde.";
     pub const OLD_TITLE: &str = "Este Calisto no ve las conexiones";
@@ -1984,11 +1988,7 @@ pub mod blocks {
     pub const DOWN_COMMAND: &str = "sudo systemctl start calistod";
     pub const COPY_ORDER: &str = "Copiar orden";
     pub const SWITCH_TITLE: &str = "Interruptor de emergencia puesto";
-    pub const SWITCH_TEXT: &str = "calistod arranca sin mirar y sin bloquear nada. Tus reglas siguen guardadas. Para volver a activarlo, borra este archivo y reinicia el servicio:";
-    pub const SWITCH_COMMANDS: [&str; 2] = [
-        "sudo rm /etc/calisto/disabled",
-        "sudo systemctl restart calistod",
-    ];
+    pub const SWITCH_TEXT: &str = "calistod arrancó con él puesto: no mira ni bloquea nada. Tus reglas siguen guardadas. Para volver a activarlo, en una terminal:";
     pub const NOCAP_TITLE: &str = "calistod no tiene permiso para bloquear";
     pub const NOCAP_TEXT: &str = "El servicio instalado es el de F4: puede mirar pero no tocar la red. Conexiones sigue funcionando. Para poder bloquear, instala el servicio nuevo:";
     pub const NOCAP_COMMANDS: [&str; 2] = [

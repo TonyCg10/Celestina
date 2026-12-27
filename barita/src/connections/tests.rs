@@ -526,6 +526,8 @@ fn each_reason_has_its_board_and_no_list() {
             );
         }
     }
+    let off = board_texts(&stubbed(AreaState::Disabled, None), WIDE);
+    assert!(has(&off, copy::connections::OFF_COMMAND));
     let env = stubbed(
         AreaState::Unavailable,
         Some("kernel 7.4.1 has no function tcp_connect to attach to"),

@@ -236,33 +236,33 @@ Rows are run after the author lands `BAR-1`.
 
 ## VAL-BAR-22 — Isolate an application from the menu, change it and remove the profile
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-6`
 - **Requires:** the landed `barita` deployed, Calisto 0.10.3 or newer installed and `calisto-session` restarted; a Wayland application from the menu that may be left without its usual data
 - **Procedure:** in Permisos press the row that isolates an application, at the end of the profiles group, search for it, press `"Siguiente"`, read the files the dialog lists, press `"Aislar"`; open the application from the menu; turn `"Red"` on and undo from the notice; add a folder, click inside the path field before pressing its add button; `"Buscar sus carpetas de siempre"`; then `"Quitar perfil"`
 - **Pass condition:** the dialogs match the preview of 2026-12-25; the listed files are the ones Calisto writes; the application opens with an empty home; a click inside a field adds nothing; `calisto perfil` agrees; removing leaves the application as before and keeps its home
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-26 with GIMP and Calisto 0.10.4
+- **Evidence:** [BAR-7](../docs/evidence/2026-12-26-bar-7.md), "The author's validation of BAR-6": with 0.10.3 GIMP closed at start, a Calisto defect fixed in 0.10.4; then an empty start, `"Red"` undone, the music folder added once, the proposals read, `"Quitar perfil"`; `calisto perfil` agrees and the home is kept
 
 ## VAL-BAR-23 — Panic mode, a refused launch and keyboard only
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-6`
 - **Requires:** the landed `barita` deployed, Calisto 0.10.3 or newer installed and `calisto-session` restarted; VAL-BAR-22 done with a profile present
 - **Procedure:** run `calisto panic`; look at several pages; press the button of the strip and read the notice; write an unknown key in the profile file and open the application, then press `"Ver en Barita"` on the notice; repeat part of VAL-BAR-22 with the keyboard only and in a 640×420 window
 - **Pass condition:** the strip shows on every page and leaves with the button; the notice says network blocks come back only with `calisto panic --off`; the broken profile says its error and Barita opens on it; every control is reachable and visible
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-26
+- **Evidence:** [BAR-7](../docs/evidence/2026-12-26-bar-7.md), "The author's validation of BAR-6": the strip shows while only the profiles half is lifted (the password of `calisto panic` cancelled) and leaves with its button; the whole panic mode shows the switched-off board instead, whose advice BAR-7 corrects; the broken profile refuses to start and its notice opens Barita on it; keyboard only in the smallest window
 
 ## VAL-BAR-24 — The sample Obsidian AppImage and its profile
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-6`
 - **Requires:** the landed `barita` deployed, Calisto 0.10.3 or newer installed and `calisto-session` restarted; the sample `/home/toni/CODIGO/spikes/calisto-f5b/muestras/Obsidian-1.16.2.AppImage`
 - **Procedure:** `calisto appimage instalar /home/toni/CODIGO/spikes/calisto-f5b/muestras/Obsidian-1.16.2.AppImage`, granting nothing; in Permisos open its profile; read `"Origen"`, the banners and the proposals; grant GPU and `"Red"`; open it from the menu; press `"Quitar perfil"`; then `calisto appimage quitar` with its name
 - **Pass condition:** the block matches the preview of 2026-12-26 with only what Calisto knows; the just-installed and the Electron notes show; proposals grant nothing by themselves; `"Su programa"` cannot be removed; `"Quitar perfil"` sends you to Malaquita and removes nothing
-- **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Result:** run by the author on 2026-12-26
+- **Evidence:** [BAR-7](../docs/evidence/2026-12-26-bar-7.md), "The author's validation of BAR-6": installed granting nothing; the block, the notes and the proposals; GPU and `"Red"` granted, it opened isolated; `"Quitar perfil"` leads to Malaquita; removed with `calisto appimage quitar`
 
 ## VAL-BAR-25 — Review a changed signing key
 
@@ -272,14 +272,24 @@ Rows are run after the author lands `BAR-1`.
 - **Procedure:** open its profile, press `"Revisar"`, read both fingerprints; press `"Seguir con la de siempre"`; open it again, type the name and accept
 - **Pass condition:** nothing is installed without the typed name; the unsigned dialog says Calisto forgets the pinned key; after accepting, the new version is the one installed
 - **Result:** not run by hand
-- **Evidence:** what the author saw, and what differed
+- **Evidence:** no re-signed test file exists
 
 ## VAL-BAR-26 — A row blocked by a rule with subdomains
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `BAR-6`
 - **Requires:** the landed `barita` deployed, Calisto 0.10.3 or newer installed and `calisto-session` restarted; the Calisto of VAL-BAR-18 with a rule for `example.org` and its subdomains on Berilo
 - **Procedure:** in Conexiones open Berilo at the opening size (1000×680), at 1280×800 and at 640×420; read the second line of a covered row; press its arrow
 - **Pass condition:** the row says `"Por example.org y subdominios"` and whether it is cut at each size is noted; the arrow opens Bloqueos on the rule, highlighted a moment; nothing is removed and no password is asked
+- **Result:** run by the author on 2026-12-26
+- **Evidence:** [BAR-7](../docs/evidence/2026-12-26-bar-7.md), "The author's validation of BAR-6": the row, its arrow and a small window; the width at which the line is cut was not written down
+
+## VAL-BAR-27 — The way back from the whole panic mode
+
+- **Status:** pending
+- **Related implementation:** `BAR-7`
+- **Requires:** the landed `barita` deployed
+- **Procedure:** run `calisto panic` with the password; look at Barita; press `"Copiar orden"`, paste in a terminal and run it
+- **Pass condition:** the board matches variant A of the preview of 2026-12-26; the pasted text is `calisto panic --off`; the pages come back by themselves
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed

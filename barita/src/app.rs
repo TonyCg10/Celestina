@@ -443,7 +443,10 @@ impl Barita {
         let env = self.env.clone();
         if let UiEvent::Click(key) | UiEvent::Activate(key) = ev {
             if *key == states::copy_key() {
-                cx.copy(copy::states::STOPPED_COMMAND.to_owned());
+                let Some(command) = states::command(env.source.link()) else {
+                    return true;
+                };
+                cx.copy(command.to_owned());
                 cx.show_notice(Notice {
                     icon: "check",
                     text: copy::states::COPIED.to_owned(),

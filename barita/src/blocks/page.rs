@@ -162,7 +162,10 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
             "power",
             words::SWITCH_TITLE,
             words::SWITCH_TEXT,
-            commands("barita-rules-switch", &words::SWITCH_COMMANDS),
+            commands(
+                "barita-rules-switch",
+                &[crate::copy::connections::OFF_COMMAND],
+            ),
         ),
         _ if reason.contains("CAP_NET_ADMIN") => {
             let mut extras = commands("barita-rules-nocap", &words::NOCAP_COMMANDS);

@@ -450,7 +450,26 @@ fn each_link_state_shows_its_board_and_no_page() {
         &Barita::new(env_of(FakeSource::preview().with_link(Link::Disabled))),
         WIDE,
     );
-    assert_has(&disabled, copy::states::DISABLED_FILE);
+    assert_has(&disabled, copy::states::PANIC_OFF_COMMAND);
+    assert_has(&disabled, copy::states::COPY_COMMAND);
+}
+
+/// The author saw this board after `calisto panic`; it told them to delete a file, which left the
+/// profiles off and calistod stopped.
+#[test]
+fn a_link_that_is_down_shows_the_command_its_button_copies() {
+    for link in [Link::Stopped, Link::Disabled] {
+        let command = crate::states::command(link).expect("a command");
+        for size in [WIDE, MINIMUM] {
+            let app = Barita::new(env_of(FakeSource::preview().with_link(link)));
+            assert_has(&window_texts(&app, size), command);
+        }
+    }
+    assert_eq!(
+        crate::states::command(Link::Disabled),
+        Some("calisto panic --off")
+    );
+    assert_eq!(crate::states::command(Link::Ready), None);
 }
 
 /// A source whose every area is in `state`.

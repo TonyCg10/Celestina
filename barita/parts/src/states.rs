@@ -18,9 +18,36 @@ use crate::{
     widgets::{blank, hint, line, page_area, plate, style, Line, Tone},
 };
 
-/// The key of «Copiar orden», the stopped board's button.
+/// The key of «Copiar orden» on the stopped and the switched-off boards.
 pub fn copy_key() -> Key {
     Key::named("barita-states-copy")
+}
+
+/// The command a board of `link` offers, and «Copiar orden» copies.
+pub fn command(link: Link) -> Option<&'static str> {
+    match link {
+        Link::Stopped => Some(copy::states::STOPPED_COMMAND),
+        Link::Disabled => Some(copy::states::PANIC_OFF_COMMAND),
+        _ => None,
+    }
+}
+
+/// The command of `link` as a line and the button that copies it.
+fn command_parts(link: Link, cx: &ViewCx<'_>) -> Vec<View> {
+    let Some(text) = command(link) else {
+        return Vec::new();
+    };
+    vec![
+        code_line("barita-state-command", text, cx),
+        button_with_icon(
+            copy_key(),
+            "copy",
+            copy::states::COPY_COMMAND,
+            ButtonKind::Normal,
+            true,
+            cx,
+        ),
+    ]
 }
 
 /// What stands where the page would: `None` when Calisto and the area are there to be read.
@@ -37,36 +64,21 @@ pub fn board(env: &Env, section: Section, cx: &ViewCx<'_>) -> Option<View> {
             area_size,
             theme,
         )),
-        Link::Stopped => {
-            let command = code_line("barita-state-command", copy::states::STOPPED_COMMAND, cx);
-            let copy_button = button_with_icon(
-                copy_key(),
-                "copy",
-                copy::states::COPY_COMMAND,
-                ButtonKind::Normal,
-                true,
-                cx,
-            );
-            Some(blank(
-                "barita-state-stopped",
-                "unplug",
-                copy::states::STOPPED_TITLE,
-                copy::states::STOPPED_TEXT,
-                vec![command, copy_button],
-                area_size,
-                theme,
-            ))
-        }
+        Link::Stopped => Some(blank(
+            "barita-state-stopped",
+            "unplug",
+            copy::states::STOPPED_TITLE,
+            copy::states::STOPPED_TEXT,
+            command_parts(Link::Stopped, cx),
+            area_size,
+            theme,
+        )),
         Link::Disabled => Some(blank(
             "barita-state-disabled",
             "power",
             copy::states::DISABLED_TITLE,
             copy::states::DISABLED_TEXT,
-            vec![code_line(
-                "barita-state-file",
-                copy::states::DISABLED_FILE,
-                cx,
-            )],
+            command_parts(Link::Disabled, cx),
             area_size,
             theme,
         )),

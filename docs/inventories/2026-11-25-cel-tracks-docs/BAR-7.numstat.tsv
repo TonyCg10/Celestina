@@ -1,0 +1,31 @@
+# BAR-7 exact change inventory
+
+Base revision	cbf3438fa1c1258cb8d792ae5e8c95ef01200f0e
+Pathspec	barita/VALIDATION.md
+Pathspec	barita/parts/src/copy.rs
+Pathspec	barita/parts/src/states.rs
+Pathspec	barita/src/app.rs
+Pathspec	barita/src/blocks/page.rs
+Pathspec	barita/src/blocks/page_tests.rs
+Pathspec	barita/src/connections/states.rs
+Pathspec	barita/src/connections/tests.rs
+Pathspec	barita/src/tests.rs
+Pathspec	docs/evidence/2026-12-26-bar-7.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BAR-7.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+21	11	12ae9d5dc0c5c8e9063dd6b2134b2ac1f6e140b76a9e9f178460a696db12bbc8	barita/VALIDATION.md
+9	9	90b238443d84bafc0e5f1a4cf4d5f27ef1726b7f145567d5297ba547b16c9733	barita/parts/src/copy.rs
+38	26	a89cf7aaa8dfd7c1ed56eda5338ed8d43f559eeec03f005f4bdd8904d6dd6645	barita/parts/src/states.rs
+4	1	c7429d86b9e3278d6e7b5b6e74d58ff3cee0562d2d76fcb6e3e9d23782b3daeb	barita/src/app.rs
+4	1	ace9de3f1b6efc667d57aa23fe566997f294ad390076a09d86041651d3f0c5fb	barita/src/blocks/page.rs
+5	1	ff9f746c184fc47acf0fdcff8bc8206e4dfef6e6078bc5e8956a50e27362fbc7	barita/src/blocks/page_tests.rs
+2	2	9a4f0fe6d57b9ef4faa8e0d832a457d2ee117bbfae8e8eb0dae580d92eb0d2c2	barita/src/connections/states.rs
+2	0	ddef5bebfeeeaaef679c98e6bececc15d8d62641a0e539267bf8c00e7494d596	barita/src/connections/tests.rs
+20	1	7cb8db0a62d40e17b2e9a97e9737e901a73c57496c0ffc8e6bbb2cab58fc8a53	barita/src/tests.rs
+60	0	67412c8650054fca12d48bceaa20df53ff2beeea7bea16bf38682ed7b0260dcb	docs/evidence/2026-12-26-bar-7.md
+31	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BAR-7.numstat.tsv
+1	0	59a13b9a99b2806c1441f697c6f4edbd7bde095a39be686941c00ee8a6e72579	docs/plans/active/2026-11-25-cel-tracks-docs.md

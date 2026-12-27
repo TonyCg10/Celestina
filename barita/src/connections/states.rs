@@ -103,8 +103,8 @@ pub fn board(env: &Env, cx: &ViewCx<'_>) -> Option<View> {
             copy::connections::OFF_TITLE,
             copy::connections::OFF_TEXT,
             vec![states::code_line(
-                "barita-conn-state-file",
-                copy::connections::OFF_FILE,
+                "barita-conn-state-off-command",
+                copy::connections::OFF_COMMAND,
                 cx,
             )],
             size,
