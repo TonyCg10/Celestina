@@ -386,6 +386,7 @@ fn tile_view(
     }
     let caption = centred(view::row(Key::indexed("mc-caption", window.id)))
         .height(title_h(theme))
+        .padding_xy(TITLE_GAP, 0.0)
         .gap(TITLE_GAP)
         .child(window_icon(
             Key::indexed("mc-caption-icon", window.id),
@@ -694,7 +695,8 @@ impl MissionBody {
             .flat_map(|row| &row.windows)
             .zip(&self.layout.tiles)
             .map(|(window, &(_, width))| {
-                let room = (width - TITLE_ICON - TITLE_GAP).max(0.0);
+                // The caption keeps clear of the tile's hover fill.
+                let room = (width - TITLE_ICON - 3.0 * TITLE_GAP).max(0.0);
                 fit_end(&truncate_title(&window.title), room, |text| {
                     measure(text, &style, None).0
                 })

@@ -197,6 +197,28 @@ evidence says so.
 - Approving a preview does not replace the real-session check in
   `VALIDATION.md`.
 
+## Layout rules
+
+Mandatory for any new or changed screen. Read
+[`DESIGN.md`](celestina-style/DESIGN.md) §6 first.
+
+1. Use the shared pieces (`page::cards`, `stack`, `content_width`, `start`,
+   `tall_row`, `tool_button`, `controls::card`); never copy one into an app.
+2. A wide window has no empty side and no stretched column of cards. No app
+   caps its own page width.
+3. Cards and columns are `sectionGap` apart.
+4. Editors, lists, threads and tiles sit on a plate (`glass_plate`). Text of
+   a page (status, notices) sits in a card, not loose.
+5. An empty window is `start`; a two-line row is tall, its picture readable.
+6. Bar controls share one height, `spacing.sm` apart, and end on the line the
+   page ends on (`page::content_end`).
+7. No literal metrics or colours. No empty tile: a picture that cannot load
+   draws a glyph. A clickable box pads what it holds: hover fills its rect.
+8. Every page and dialog has a `check_fit` case, added with it. Fix the screen,
+   not the check; a test that filters a fault says which and why.
+9. Compare with the approved preview at normal and wide size, or say it was not
+   seen.
+
 ## Documents and two delivery lanes
 
 Each kind of truth has one home

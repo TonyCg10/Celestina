@@ -2,7 +2,7 @@
 
 use celestina_paint::{Role, Theme};
 use celestina_tokens::{generated::spacing, Density};
-use celestina_ui::{view, Key, Tree, View};
+use celestina_ui::{view, Align, Key, Tree, View};
 
 use super::*;
 
@@ -210,4 +210,54 @@ fn fit_reports_an_overflow_at_roomy() {
         assert!(FIT_SCALES.contains(&scale));
         assert!(matches!(*fault, FitFault::OutsideWindow(key, _) if key == Key::named("wide")));
     }
+}
+
+/// A window with `content` under an empty title band, or `band` in it.
+fn framed(theme: &Theme, size: (f32, f32), band: Vec<View>, width: f32) -> View {
+    let mut bar = view::row(Key::named("bar"))
+        .height(theme.metrics.title_band)
+        .align(Align::Center)
+        .padding_xy(theme.metrics.radius.window, 0.0);
+    bar = bar.children(band);
+    let mut page = view::col(Key::named("page"))
+        .size(width, size.1 / 2.0)
+        .fill(Role::Card);
+    page.style.margin.left = taffy::LengthPercentageAuto::length(content_start(theme, size.0));
+    view::col(Key::named("window"))
+        .size(size.0, size.1)
+        .child(bar)
+        .child(page)
+}
+
+fn button(name: &str, height: f32) -> View {
+    view::row(Key::named(name)).size(40.0, height).focusable()
+}
+
+fn found(build: &dyn Fn(&Theme, (f32, f32)) -> View, want: fn(&FitFault) -> bool) -> bool {
+    check_fit_at(build, (1920.0, 1080.0), 32.0).iter().any(want)
+}
+
+#[test]
+fn a_capped_page_leaves_an_empty_side() {
+    let empty = |f: &FitFault| matches!(f, FitFault::EmptySide { .. });
+    assert!(found(&|t, s| framed(t, s, vec![], 760.0), empty));
+    assert!(!found(&|t, s| framed(t, s, vec![], s.0 - 280.0), empty));
+}
+
+#[test]
+fn a_crowded_or_uneven_bar_is_a_fault() {
+    let bar = |f: &FitFault| matches!(f, FitFault::Bar(..));
+    let page = |gap: f32, second: f32| {
+        move |t: &Theme, s: (f32, f32)| {
+            let group = view::row(Key::named("group"))
+                .gap(gap)
+                .align(Align::Center)
+                .child(button("a", 36.0))
+                .child(button("b", second));
+            framed(t, s, vec![group], s.0 - 280.0)
+        }
+    };
+    assert!(found(&page(4.0, 36.0), bar));
+    assert!(found(&page(8.0, 32.0), bar));
+    assert!(!found(&page(8.0, 36.0), bar));
 }

@@ -395,6 +395,12 @@ impl Tree {
         }
     }
 
+    /// Whether the node takes the keyboard focus: a control, to a layout check.
+    #[must_use]
+    pub fn takes_focus(&self, id: NodeId) -> bool {
+        self.slot(id).is_some_and(|s| s.focusable && !s.hover_only)
+    }
+
     /// The hit rect set for the node `key`, if one is.
     #[must_use]
     pub fn hit_rect_of(&self, key: Key) -> Option<Rect> {

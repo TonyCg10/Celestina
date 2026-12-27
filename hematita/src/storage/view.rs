@@ -108,7 +108,8 @@ impl Storage {
             let style = caption(Role::TextLo);
             let words = view::text(part(4), &text, style);
             // The page's last line: it stops short of the window's corner.
-            let corner = corner_inset(theme.metrics.radius.window) - theme.metrics.window_margin;
+            let corner =
+                corner_inset(theme.metrics.radius.window) - celestina_app::page::content_end(theme);
             let room = (width - corner.max(0.0)).max(0.0);
             let mut line = view::row(part(3))
                 .height(LINE_HEIGHT)

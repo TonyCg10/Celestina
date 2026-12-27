@@ -23,7 +23,13 @@ pub fn content_start(theme: &Theme, window_width: f32) -> f32 {
 /// The room a page has: from [`content_start`] to the window margin on the
 /// right, in a window `window_width` wide.
 pub fn content_width(theme: &Theme, window_width: f32) -> f32 {
-    (window_width - content_start(theme, window_width) - theme.metrics.window_margin).max(0.0)
+    (window_width - content_start(theme, window_width) - content_end(theme)).max(0.0)
+}
+
+/// The room between the content's right end and the window's edge: the title
+/// band's, so what ends each of them lines up.
+pub fn content_end(theme: &Theme) -> f32 {
+    crate::size::corner_inset(theme.metrics.radius.window).max(theme.metrics.window_margin)
 }
 
 /// How many columns `cards` cards get in `content_width`: as many as keep each

@@ -125,7 +125,7 @@ fn content_width_is_the_room_right_of_the_line() {
     let theme = Theme::dark();
     assert_eq!(
         content_width(&theme, 1280.0),
-        1280.0 - content_start(&theme, 1280.0) - theme.metrics.window_margin
+        1280.0 - content_start(&theme, 1280.0) - content_end(&theme)
     );
 }
 

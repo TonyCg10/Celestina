@@ -441,3 +441,13 @@ remains historical and remediation is planned as a new unit.
 ## Closed results
 
 No suite-level author validation has been closed under this system yet.
+
+### VAL-COH-22 — Malaquita in a wide window
+
+- **Status:** pending
+- **Related implementation:** COH-3
+- **Requires:** Malaquita installed from COH-3, reopened
+- **Procedure:** open an application's card, Explore and the updates page, maximised and narrow
+- **Pass condition:** cards side by side; one summary card on top of updates; search field and content end on one line; no empty icon tiles; featured cards on plates; Pirita library hover keeps its cover and words inside
+- **Result:** not run
+- **Evidence:** not yet written

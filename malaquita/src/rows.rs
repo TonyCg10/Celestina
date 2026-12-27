@@ -40,6 +40,13 @@ pub fn hit_chips(hit: &Hit) -> Vec<(String, Tone)> {
         .iter()
         .map(|origin| (origin_label(origin), origin_tone(origin)))
         .collect();
+    // Two sources of one kind (two Flatpak remotes' builds) say it once.
+    let mut seen = Vec::new();
+    items.retain(|item| {
+        let new = !seen.contains(&item.0);
+        seen.push(item.0.clone());
+        new
+    });
     if hit.installed {
         items.push((copy::chip::INSTALLED.to_owned(), Tone::Good));
     }

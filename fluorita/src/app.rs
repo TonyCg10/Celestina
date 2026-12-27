@@ -647,7 +647,12 @@ impl Fluorita {
         // window margin from the right and bottom edges.
         let inset = metrics.window_margin + metrics.plate_padding;
         let content = (
-            (size.0 - side_width - inset - metrics.window_margin).max(0.0),
+            (size.0
+                - side_width
+                - inset
+                - celestina_app_kit::size::corner_inset(metrics.radius.window)
+                    .max(metrics.window_margin))
+            .max(0.0),
             (body_height - metrics.window_margin).max(0.0),
         );
         let (has_gallery, has_music) = (

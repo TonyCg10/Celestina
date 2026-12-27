@@ -259,7 +259,7 @@ impl Columns {
 /// title's line, under the title band and inside the window margin.
 pub fn page_area(theme: &Theme, window: (f32, f32)) -> (f32, f32) {
     let margin = theme.metrics.window_margin;
-    let width = window.0 - celestina_app::page::content_start(theme, window.0) - margin;
+    let width = celestina_app::page::content_width(theme, window.0);
     let height = window.1 - theme.metrics.title_band - margin;
     (width.max(0.0), height.max(0.0))
 }

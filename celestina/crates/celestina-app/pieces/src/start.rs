@@ -116,7 +116,7 @@ fn card_width(cx: &ViewCx<'_>) -> f32 {
     } else {
         control::WELCOME_WIDTH
     };
-    block.min((cx.size.0 - 2.0 * cx.theme.spacing.lg).max(0.0))
+    block.min((cx.size.0 - 2.0 * celestina_app::page::content_end(cx.theme)).max(0.0))
 }
 
 /// What the page takes around the list: the state block, the label, the

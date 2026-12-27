@@ -570,3 +570,21 @@ fn a_long_title_elides_before_the_controls_after_it_shrink() {
         assert!(scope.x + scope.w <= width, "{width}: {scope:?}");
     }
 }
+
+#[test]
+fn search_and_content_end_on_one_line() {
+    for density in Density::ALL {
+        for roundness in Roundness::ALL {
+            let theme = theme(density, roundness, 1.0);
+            let size = (1280.0, 600.0);
+            let tree = laid_out(built(&theme, size, |cx| framed(cx, false)), size);
+            let field = rect_of(&tree, Key::named("t/search"));
+            let body = rect_of(&tree, Key::named("first"));
+            assert_eq!(
+                field.x + field.w,
+                body.x + body.w,
+                "{density:?} {roundness:?}"
+            );
+        }
+    }
+}

@@ -31,6 +31,9 @@ pub const GRID: GridLayout = GridLayout {
 };
 /// The gap between the grid's rows. Token candidate.
 const ROW_GAP: f32 = 16.0;
+/// The room a tile's hover fill has around its cover and words: it reaches
+/// into the gaps and the page's margins, so the covers stay on the title's line.
+const TILE_PAD: f32 = GRID.gap / 2.0;
 /// The round Jugar button over a hovered cover. Token candidate.
 const PLAY_SIZE: f32 = 48.0;
 /// The tile's corner. Token candidate.
@@ -249,7 +252,8 @@ fn tile(
     }
     let scale = &cx.theme.type_scale;
     view::col(key)
-        .width(cover_size.0)
+        .width(cover_size.0 + 2.0 * TILE_PAD)
+        .padding(TILE_PAD)
         .gap(cx.theme.spacing.xs)
         .radius(TILE_RADIUS)
         .ring_outside(border::FOCUS)
@@ -345,22 +349,26 @@ pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
             ui::context(ui::menu_key("tile", index), tile)
         })
         .collect();
-    // Room above and below for a tile's focus ring; the sides are the page's.
+    // The tiles' padding and focus ring hang outside the page's content.
+    let out = TILE_PAD + border::FOCUS;
+    let top = (cx.theme.spacing.sm - TILE_PAD).max(border::FOCUS);
     let mut wrap = view::row(grid_key())
-        .padding_sides(cx.theme.spacing.sm, 0.0, cx.theme.spacing.sm)
+        .padding_sides(top, border::FOCUS, top)
         .children(tiles);
     wrap.style.flex_wrap = FlexWrap::Wrap;
     wrap.style.gap = taffy::Size {
-        width: LengthPercentage::length(GRID.gap),
-        height: LengthPercentage::length(ROW_GAP),
+        width: LengthPercentage::length(GRID.gap - 2.0 * TILE_PAD),
+        height: LengthPercentage::length(ROW_GAP - 2.0 * TILE_PAD),
     };
-    scroll_area(
+    let mut area = scroll_area(
         ui::page_scroll_key(),
         data.scroll,
         data.viewport_height,
-        celestina_app::page::band("pirita-library", content, wrap),
+        celestina_app::page::band("pirita-library", content + 2.0 * out, wrap),
     )
-    .width(content)
+    .width(content + 2.0 * out);
+    area.style.margin.left = taffy::LengthPercentageAuto::length(-out);
+    area
 }
 
 /// The library's bar: the filter, the search field and the two icon buttons.

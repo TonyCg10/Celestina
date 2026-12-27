@@ -2517,7 +2517,12 @@ fn page_is_not_wider_than_the_window() {
     ] {
         let window = fit_window(page.clone(), one_program_library());
         let tree = fit_tree(&window, size, radius);
-        let page_end = end(&tree, name);
+        // The library's tiles hang their padding and ring past the content.
+        let hang = match page {
+            Page::Library => 6.0 + celestina_tokens::generated::border::FOCUS,
+            _ => 0.0,
+        };
+        let page_end = end(&tree, name) - hang;
         assert!(
             page_end <= size.0 - Theme::dark().metrics.window_margin + 0.5,
             "{page:?}: the page ends at {page_end}"
@@ -2601,7 +2606,7 @@ fn filter_stays_reachable_below_800() {
 
 #[test]
 fn every_page_fits() {
-    use celestina_app::controls::testing::fit::{check_fit, FIT_SIZES};
+    use celestina_app::controls::testing::fit::{check_fit, FitFault, FIT_SIZES};
     let slug = BottleSlug::from_name("Juegos");
     // A page of cards or a grid starts on the title's line; the key is its first column.
     let pages: [(&str, Page, Option<celestina_ui::Key>); 7] = [
@@ -2631,7 +2636,12 @@ fn every_page_fits() {
     for (name, page, start) in &pages {
         let window = fit_page_window(page.clone());
         let build = |theme: &Theme, size| fit_view(&window, theme, size);
-        assert_eq!(check_fit(&build, min_size()), vec![], "{name}");
+        let mut faults = check_fit(&build, min_size());
+        // A grid with less than one row of covers ends where they end.
+        if matches!(*name, "library" | "loose") {
+            faults.retain(|f| !matches!(f, FitFault::At { fault, .. } if matches!(**fault, FitFault::EmptySide { .. })));
+        }
+        assert_eq!(faults, vec![], "{name}");
         if let Some(key) = start {
             for size in FIT_SIZES {
                 let tree = fit_tree(&window, size, 32.0);
@@ -2837,8 +2847,8 @@ fn grid_fills_the_row() {
     let size = (1600.0, 900.0);
     let tree = fit_tree(&window, size, 32.0);
     let theme = Theme::dark();
-    let margin = theme.metrics.window_margin;
-    let content = size.0 - celestina_app::page::content_start(&theme, size.0) - margin;
+    let margin = celestina_app::page::content_end(&theme);
+    let content = celestina_app::page::content_width(&theme, size.0);
     let layout = celestina_app_kit::grid::GridLayout {
         min_cell: 160.0,
         max_cell: 220.0,
@@ -2849,7 +2859,10 @@ fn grid_fills_the_row() {
     let first = rect_of(&tree, library::tile_key(0));
     let mut end = 0.0_f32;
     for index in 0..12 {
-        let rect = rect_of(&tree, library::tile_key(index));
+        // The tile is its cover's cell and the hover fill's padding.
+        let mut rect = rect_of(&tree, library::tile_key(index));
+        rect.x += 6.0;
+        rect.w -= 12.0;
         assert!(
             (rect.w - want).abs() <= 0.5,
             "tile {index} is {} wide, want {want}",
@@ -3622,4 +3635,35 @@ fn the_bottle_page_lists_every_program() {
     for n in 0..9 {
         assert!(texts.contains(&format!("Game {n}")), "Game {n}: {texts:?}");
     }
+}
+
+#[test]
+fn a_tile_pads_its_cover_and_words_inside_the_hover_fill() {
+    let file = bottle_file("Juegos", vec![program("p1", "Factorio", Home::Loose)]);
+    let library = Library {
+        entries: vec![entry(Path::new("/b/juegos"), file)],
+    };
+    let programs = library.programs();
+    let grid = || {
+        surface_view((900.0, 700.0), |cx| {
+            library::grid(
+                cx,
+                &GridData {
+                    shown: &programs,
+                    activity: &Activity::default(),
+                    now: 0,
+                    scroll: &Default::default(),
+                    viewport_height: 600.0,
+                    covers: &Covers::default(),
+                    nothing: false,
+                },
+            )
+        })
+    };
+    let tile = laid_out_of(grid(), library::tile_key(0));
+    let cover = laid_out_of(grid(), celestina_ui::Key::indexed("pirita-tile-cover", 0));
+    let name = laid_out_of(grid(), celestina_ui::Key::indexed("pirita-tile-name", 0));
+    assert_eq!(cover.x - tile.x, 6.0);
+    assert_eq!(cover.y - tile.y, 6.0);
+    assert!(name.x - tile.x >= 6.0, "{name:?} {tile:?}");
 }

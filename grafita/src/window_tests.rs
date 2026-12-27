@@ -628,7 +628,8 @@ fn the_editor_sits_on_a_plate() {
     let editor = rect_of(&tree, crate::tabs::editor_key(1));
     let margin = theme.metrics.window_margin;
     let pad = theme.metrics.plate_padding;
-    assert_eq!((plate.x, plate.x + plate.w), (margin, WIDE.0 - margin));
+    let end = celestina_app::page::content_end(&theme);
+    assert_eq!((plate.x, plate.x + plate.w), (margin, WIDE.0 - end));
     assert!(
         (editor.x - (plate.x + pad)).abs() < 0.5 && editor.y >= plate.y + pad - 0.5,
         "{editor:?} {plate:?}"

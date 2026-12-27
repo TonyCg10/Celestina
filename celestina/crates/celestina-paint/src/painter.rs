@@ -278,7 +278,7 @@ pub enum IconThemes {
     System,
     /// The suite's own semantic icons only. Nothing is asked of the system:
     /// no settings file is read, no program is run, no XDG icon directory is
-    /// looked at, and an [`IconKey::Theme`] draws nothing. For a process that
+    /// looked at, and an [`IconKey::Theme`] draws the missing-icon glyph. For a process that
     /// must not depend on the user's desktop, such as the login screen.
     SuiteOnly,
 }
@@ -302,6 +302,9 @@ impl IconThemes {
         }
     }
 }
+
+/// Drawn for a theme or file icon that cannot be loaded.
+const MISSING_ICON: &str = "app-window";
 
 /// The one painter of the process.
 pub struct Painter {
@@ -876,6 +879,10 @@ impl Painter {
             }
         };
         let Some((image, w, h)) = cached else {
+            // Another application's icon that cannot be drawn leaves no hole.
+            if matches!(key, IconKey::Theme(_) | IconKey::File(_)) {
+                self.icon(&IconKey::Semantic(MISSING_ICON), rect, Some(tint));
+            }
             return;
         };
         let (lw, lh) = (w as f32 / self.dpr, h as f32 / self.dpr);

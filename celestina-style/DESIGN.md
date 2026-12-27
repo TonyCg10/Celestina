@@ -622,6 +622,10 @@ from the side list's edge (20 at `Normal`), and ends at the window margin
 - **Graph.** `page::graph_height`: `graphHeightRatio` (0.28) of its width, kept
   between `graphHeightMin` (200) and `graphHeightMax` (360).
 
+**Guard.** `check_fit` fails a page that, from 1920 wide, stops short of the
+right side without being centred, and a title band whose controls differ in
+height or are closer than `spacing.sm`.
+
 A section's action sits inside its card, at the end of its row, never on the
 label line. What grows with the window is the cell, not the gap: a grid takes
 as many columns as fit at its minimum cell and then stretches each cell to

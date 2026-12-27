@@ -45,6 +45,12 @@ pub enum FitFault {
     DialogOverflow(Key),
     /// A page's content does not start on the title's line.
     ContentStart { key: Key, x: f32, want: f32 },
+    /// In a wide window the page stops short of the right edge without being
+    /// centred (`DESIGN.md` §6.2 "Page kinds").
+    EmptySide { right: f32, width: f32 },
+    /// Two controls of the title band closer than `spacing.sm`, or of two
+    /// heights (`DESIGN.md` §6.2, the bar).
+    Bar(Key, Key),
     /// What [`check_fit`] found, and at which size, density and text scale;
     /// `fault` names the node.
     At {
@@ -55,6 +61,11 @@ pub enum FitFault {
         fault: Box<FitFault>,
     },
 }
+
+/// The width from which a page must reach the window's right side.
+const WIDE_FROM: f32 = 1920.0;
+/// How short of the edge, or off centre, a wide page may stop.
+const SIDE_SLACK: f32 = 96.0;
 
 /// 7 px per char at text scale 1; a text with a `max_width` wraps there,
 /// 16 px a line.
@@ -154,6 +165,8 @@ fn faults_in(
     let mut faults = Vec::new();
     laid(&mut tree, build(theme, size), size, scale, t0);
     check_geometry(&tree, theme, size, radius, t0, &mut faults);
+    check_wide(&tree, theme, size, t0, &mut faults);
+    check_bar(&tree, theme, t0, &mut faults);
 
     // A size change and back: nothing may start a slide.
     let bigger = (size.0 + RESIZE_BY.0, size.1 + RESIZE_BY.1);
@@ -216,6 +229,72 @@ fn check_geometry(
             {
                 faults.push(FitFault::DialogOverflow(key));
             }
+        }
+    }
+}
+
+/// What is drawn under the title band and right of the content line must
+/// reach the right side of a wide window, or sit centred in it.
+fn check_wide(
+    tree: &Tree,
+    theme: &Theme,
+    size: (f32, f32),
+    now: Instant,
+    faults: &mut Vec<FitFault>,
+) {
+    if size.0 < WIDE_FROM {
+        return;
+    }
+    let start = content_start(theme, size.0);
+    let (mut left, mut right) = (f32::MAX, 0.0_f32);
+    for id in tree.paint_order() {
+        let Some(seen) = tree.visible_rect(id, now) else {
+            continue;
+        };
+        let content = seen.x >= start - EPS && seen.y >= theme.metrics.title_band - EPS;
+        if content && tree.paints(id) {
+            left = left.min(seen.x);
+            right = right.max(seen.x + seen.w);
+        }
+    }
+    // Centred in the page (a start screen), or, well clear of the content
+    // line, in the window (a dialog).
+    let spare = size.0 - right;
+    let in_page = (left - start - spare).abs() <= SIDE_SLACK;
+    let in_window = left > start + SIDE_SLACK && (left - spare).abs() <= SIDE_SLACK;
+    let centred = in_page || in_window;
+    if right > 0.0 && right < size.0 - SIDE_SLACK && !centred {
+        faults.push(FitFault::EmptySide {
+            right,
+            width: size.0,
+        });
+    }
+}
+
+/// The controls of the title band share one height and keep `spacing.sm`
+/// apart. The options of one painted capsule (a segmented) touch and count as
+/// high as the capsule; a bare row of buttons gets no such pass.
+fn check_bar(tree: &Tree, theme: &Theme, now: Instant, faults: &mut Vec<FitFault>) {
+    let mut controls: Vec<(NodeId, Rect)> = tree
+        .paint_order()
+        .into_iter()
+        .filter(|id| tree.takes_focus(*id))
+        .filter_map(|id| tree.visible_rect(id, now).map(|r| (id, r)))
+        .filter(|(_, r)| r.y + r.h <= theme.metrics.title_band + EPS)
+        .collect();
+    controls.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+    let capsule = |id: NodeId| {
+        tree.parent_of(id)
+            .filter(|p| tree.paints(*p) && tree.rect(*p).h <= theme.metrics.button + EPS)
+    };
+    for pair in controls.windows(2) {
+        let ((a, ra), (b, rb)) = (pair[0], pair[1]);
+        let gap = rb.x - (ra.x + ra.w);
+        let grouped = capsule(a).is_some() && capsule(a) == capsule(b);
+        let height = |id: NodeId, own: f32| capsule(id).map_or(own, |p| tree.rect(p).h.max(own));
+        let crowded = gap < theme.spacing.sm - EPS && !grouped;
+        if crowded || (height(a, ra.h) - height(b, rb.h)).abs() > EPS {
+            faults.push(FitFault::Bar(tree.key_of(a), tree.key_of(b)));
         }
     }
 }

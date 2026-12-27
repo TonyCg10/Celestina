@@ -425,7 +425,10 @@ fn plain(part: &str) -> bool {
 fn resolve_icon(raw: RawIcon, icons: &IconBase, origin: Option<&str>) -> Option<Icon> {
     match raw {
         RawIcon::Cached { file, width } => {
-            if !plain(&file) || width == 0 {
+            // The painter reads PNG and SVG only; Arch ships JPEG XL, so the
+            // same app's Flatpak icon or the theme's answers instead.
+            let drawn = file.ends_with(".png") || file.ends_with(".svg");
+            if !drawn || !plain(&file) || width == 0 {
                 return None;
             }
             let mut p = icons.dir.clone();

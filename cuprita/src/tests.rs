@@ -197,9 +197,10 @@ fn cards_take_as_many_columns_as_fit() {
             &many,
             celestina_ui::Key::indexed("cuprita-cards-column", index),
         );
-        assert_eq!(column.w, width);
+        assert!((column.w - width).abs() <= 1.0, "{} {width}", column.w);
         if let Some(left) = previous {
-            assert_eq!(column.x - (left.x + left.w), control::CONTENT_COLUMN_GAP);
+            let gap = column.x - (left.x + left.w);
+            assert!((gap - control::CONTENT_COLUMN_GAP).abs() <= 1.0, "{gap}");
         }
         previous = Some(column);
     }

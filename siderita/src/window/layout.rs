@@ -108,10 +108,12 @@ impl Layout {
         // What keeps the list's square corners out of the window's: 16 px
         // from its edges, whatever the margin.
         let clear = (size::WINDOW_MARGIN - margin).max(0.0); // style: allow 16 px from the edges in every density
+                                                             // The right end the title band's controls share.
+        let end = celestina_app_kit::size::corner_inset(m.radius.window).max(margin);
         let doc = Rect {
             x: doc_x,
             y: top_bar,
-            w: (w - doc_x - margin).max(0.0),
+            w: (w - doc_x - end).max(0.0),
             h: (h - top_bar - margin).max(0.0),
         };
         let inner_w = (doc.w - 2.0 * inset_px).max(0.0);

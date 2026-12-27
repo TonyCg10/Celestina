@@ -4,7 +4,6 @@
 use celestina_app::controls::{tool_button, Label};
 use celestina_app::{Shortcut, ViewCx};
 use celestina_app_kit::nav::{self, NavMode};
-use celestina_app_kit::size::corner_inset;
 use celestina_app_kit::{page, topbar};
 use celestina_paint::{Role, Weight};
 use celestina_tokens::control;
@@ -88,7 +87,7 @@ pub fn frame(prefix: &'static str, spec: Frame<'_>, cx: &ViewCx<'_>) -> View {
         .as_ref()
         .map_or(0.0, |list| outer_width(list, mode));
     let inset = page::inset(theme);
-    let end = corner_inset(theme.metrics.radius.window);
+    let end = page::content_end(theme);
 
     // The field's room is what the title leaves; under its least width, the
     // button takes its place.
@@ -185,7 +184,7 @@ pub fn frame(prefix: &'static str, spec: Frame<'_>, cx: &ViewCx<'_>) -> View {
         .size((width - side).max(0.0), body_height)
         .child(spec.content);
     content.style.padding.left = LengthPercentage::length(inset);
-    content.style.padding.right = LengthPercentage::length(margin);
+    content.style.padding.right = LengthPercentage::length(page::content_end(theme));
     content.style.padding.bottom = LengthPercentage::length(margin);
     let body = view::row(part("body"))
         .height(body_height)

@@ -665,8 +665,24 @@ pub mod updates {
         }
     }
 
-    pub fn reboot_notice(names: &[String]) -> String {
-        format!("Esta actualización pide reiniciar: {}.", names.join(" · "))
+    pub const REBOOT_SHOW: &str = "Ver cuáles";
+    pub const REBOOT_HIDE: &str = "Ocultar";
+
+    pub fn reboot_title(count: usize) -> String {
+        match count {
+            1 => "1 paquete pide reiniciar".to_owned(),
+            n => format!("{n} paquetes piden reiniciar"),
+        }
+    }
+
+    /// The first two names, and how many more there are.
+    pub fn reboot_names(names: &[&str]) -> String {
+        match names {
+            [] => String::new(),
+            [one] => (*one).to_owned(),
+            [first, second] => format!("{first} y {second}"),
+            [first, second, rest @ ..] => format!("{first}, {second} y {} más", rest.len()),
+        }
     }
 
     pub fn news_line(title: &str) -> String {

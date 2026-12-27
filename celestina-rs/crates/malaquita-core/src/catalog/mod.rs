@@ -18,7 +18,7 @@ use index::Source;
 /// The cache file name under the cache directory.
 pub const CACHE_FILE: &str = "catalog-v1.json";
 const MAX_CACHE_BYTES: u64 = 128 * 1024 * 1024;
-const CACHE_FORMAT: u32 = 1;
+const CACHE_FORMAT: u32 = 2;
 
 /// One Flatpak remote's catalog file.
 #[derive(Debug, Clone, PartialEq, Eq)]

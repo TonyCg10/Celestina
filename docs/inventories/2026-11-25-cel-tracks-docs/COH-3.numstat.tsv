@@ -1,0 +1,83 @@
+# COH-3 exact change inventory
+
+Base revision	b5503c456d0cc052a8daaa738105f9861ea38149
+Pathspec	AGENTS.md
+Pathspec	VALIDATION.md
+Pathspec	celestina-rs/crates/malaquita-core/src/catalog/appstream.rs
+Pathspec	celestina-rs/crates/malaquita-core/src/catalog/index.rs
+Pathspec	celestina-rs/crates/malaquita-core/src/catalog/mod.rs
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina/crates/celestina-app-kit/src/fit.rs
+Pathspec	celestina/crates/celestina-app-kit/src/fit/tests.rs
+Pathspec	celestina/crates/celestina-app-kit/src/page.rs
+Pathspec	celestina/crates/celestina-app-kit/src/page/tests.rs
+Pathspec	celestina/crates/celestina-app/pieces/src/frame.rs
+Pathspec	celestina/crates/celestina-app/pieces/src/start.rs
+Pathspec	celestina/crates/celestina-app/pieces/src/tests.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	cuprita/src/tests.rs
+Pathspec	docs/evidence/2026-12-27-coh-3.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/COH-3.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	fluorita/src/app.rs
+Pathspec	fluorita/src/tests.rs
+Pathspec	grafita/src/app.rs
+Pathspec	grafita/src/window_tests.rs
+Pathspec	hematita/src/processes/table.rs
+Pathspec	hematita/src/storage/view.rs
+Pathspec	malaquita/src/card/view.rs
+Pathspec	malaquita/src/copy.rs
+Pathspec	malaquita/src/explore/mod.rs
+Pathspec	malaquita/src/rows.rs
+Pathspec	malaquita/src/tests.rs
+Pathspec	malaquita/src/updates/mod.rs
+Pathspec	pirita/src/app/library.rs
+Pathspec	pirita/src/app/tests.rs
+Pathspec	selenita/src/app.rs
+Pathspec	siderita/src/window/layout.rs
+Pathspec	siderita/src/window/tests.rs
+Pathspec	turmalina/src/app.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+22	0	6e2fa17530360bb2989124086c2ae427ac67de63df0ebc5229e76a90e3a0e65a	AGENTS.md
+10	0	a8007cd766ee97949d28309378b29606602c26cc3b6c7c9cc210ba1b4fb075ba	VALIDATION.md
+4	1	03be01c989dbffd7633c3703d61b992f5d08f387ce2b4df95f2199983423cad9	celestina-rs/crates/malaquita-core/src/catalog/appstream.rs
+6	1	4706f8e4e2fd307586683a3e03d5764290300c403860adb9d7c19ca55353f84b	celestina-rs/crates/malaquita-core/src/catalog/index.rs
+1	1	71869b627366cf6a00c65e969481c89b896d7158a6125c1a71be4fceae2c76b9	celestina-rs/crates/malaquita-core/src/catalog/mod.rs
+4	0	64c2da0aa52913937d1211c692f5b665d1c7aae5adb79fb36766d1f4809b1c9e	celestina-style/DESIGN.md
+79	0	f027a40fc8340a8a08d8731e6bdcdc0dae528ae2894f0273829d97ba5ba784a0	celestina/crates/celestina-app-kit/src/fit.rs
+51	1	21a8fe8c9cf918526fb7e342f9af8bce6edbda6ada50899da476262dbcb0114b	celestina/crates/celestina-app-kit/src/fit/tests.rs
+7	1	5de252a75a5953396b4325b0ecae4fcf36a88c53b3a5c037e6d853a7723a01ab	celestina/crates/celestina-app-kit/src/page.rs
+1	1	9c984e62658f72e08f7dbc35508fa76080045584bf8c5d1aa3cf51fa058e6cdb	celestina/crates/celestina-app-kit/src/page/tests.rs
+2	3	bc3c3fccb6a07424c653025bdb6d6b15b0e721f0aed2c22ab4f055523b6582ea	celestina/crates/celestina-app/pieces/src/frame.rs
+1	1	fd826036fd78653026d589a84437be8a64ffbf0114b6bd917f9b4f6f37bc0142	celestina/crates/celestina-app/pieces/src/start.rs
+18	0	1e9cd8f8506c12af51c98582c5f2911124b5ee804979920f2f6557221389e5f0	celestina/crates/celestina-app/pieces/src/tests.rs
+8	1	70bd2d896c131f310834f71fb7fb63b7357f3570a2c2e662db1116b47f2e0a87	celestina/crates/celestina-paint/src/painter.rs
+6	0	9479e71882efb9afb5d72c2ce2a47cee031d7c42683112c2c2b6468385653f65	celestina/crates/celestina-ui/src/tree.rs
+3	1	4ca74ddd0d9ad0ad6484c845e5d6843480ce22f0d12cbfc2d636f710b7cdec16	celestina/src/sheet/mission.rs
+3	2	eeab106cbab6fdbf8b0a6df86963925ac526078ada1dbc330e10148d4aeac96b	cuprita/src/tests.rs
+52	0	74bf419e02f08bfc8b542856b8c3d1b05823a3664f604c9189bcb63d65826755	docs/evidence/2026-12-27-coh-3.md
+83	0	self	docs/inventories/2026-11-25-cel-tracks-docs/COH-3.numstat.tsv
+1	0	0c574c74e5583af78fe83c867bdaf4c5f6fc37a96eed88061e4e628fa1702280	docs/plans/active/2026-11-25-cel-tracks-docs.md
+6	1	3722d205a3fc6f6ade730b957eca1fc94be304330b47ff8f34d14790d4aecf0e	fluorita/src/app.rs
+9	2	9ce3e89815ca1ee2e290a881098cc5539781438cb770418e5fdacc39be86cf91	fluorita/src/tests.rs
+2	1	1f75da002cb899285ef1dd305315c0f5c486843b0c4c6e6c31512836733384c7	grafita/src/app.rs
+2	1	395934b44bf0652a88c15995c572bb025f851903404103b726501c0c24eda555	grafita/src/window_tests.rs
+1	1	3bdf67f52f309ea8bb70c306068e262609ceb63bcd3b7325e312b365007bd8ef	hematita/src/processes/table.rs
+2	1	f5d3fd6dc1159df6e959b1e78a02d117e200639500302521bab706dcbfead732	hematita/src/storage/view.rs
+50	28	93dd3f4be9197db06db1375cedc90dd7ec45601e42231ef0554a805c16e4c527	malaquita/src/card/view.rs
+18	2	a2e4dcbf6b56a989b8527a963387f9c245cd413384ff1b34c9608d8e46ce6c56	malaquita/src/copy.rs
+2	0	d68f4d6676d04cc4f7dc16d6daaa76c7b0717c477a852feac28743bc3d5633bc	malaquita/src/explore/mod.rs
+7	0	0029fb12ec002b12b75bba0bff7e2601207454bd0f4dc9b3502f918cb2fafc1f	malaquita/src/rows.rs
+33	6	4331798ff161f306b186aa907b9eb0a9d05ca492971c840984e6ddf6f575d35c	malaquita/src/tests.rs
+252	133	e3a79729157d059c2fdb5e89fda8229d26900e7035a076dd945d85b986b541b9	malaquita/src/updates/mod.rs
+16	8	69b7bb4914d38be5fb15873f07e408dcd63cead2cfacf2e56a9968ee22337e6f	pirita/src/app/library.rs
+50	6	b372609a8002569ac88c15394a2cebc491a3242b26e1a992168d1d22b639cb5d	pirita/src/app/tests.rs
+3	2	071b1ef82cf5ac8fc34ccb35a15bc5251d95d840163cd18305e1063b187aa474	selenita/src/app.rs
+3	1	b02e0b9e524b7b9ecd8f9923acc11cf39887725abc7d2e07311ef248a38dcf30	siderita/src/window/layout.rs
+2	2	dbd79492a8d4f739e3cd3be4d10c67948b3f41780ef391285e2ae8baec49a217	siderita/src/window/tests.rs
+1	3	abe538fca9f629802aa3eeea96ecfe601136cb1a0b93c48503b444f654231f93	turmalina/src/app.rs

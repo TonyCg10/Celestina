@@ -3,7 +3,7 @@
 
 use celestina_app::{
     controls::{button_with_icon, ButtonKind},
-    UiEvent, ViewCx,
+    page, UiEvent, ViewCx,
 };
 use celestina_app_pieces::{row as list_row, tile_selected, Cut, Lead, RowSpec, Tone};
 use celestina_paint::{Role, Weight};
@@ -129,59 +129,81 @@ impl CardPage {
     }
 
     fn column(&self, card: &Card, origin: &OriginFacts, width: f32, cx: &ViewCx<'_>) -> View {
-        let mut blocks = Vec::new();
+        let theme = cx.theme;
         let wide = width >= WIDE;
-        let why_note =
-            |key: &'static str, text: &str| note(Key::named(key), "info", text, width, cx);
-        let inner = width - 2.0 * cx.theme.metrics.plate_padding;
-        blocks.push(plate(
+        let inner = width - 2.0 * theme.metrics.plate_padding;
+        let mut page_blocks = vec![plate(
             Key::named("malaquita-card-head-card"),
             vec![head(card, origin, inner, wide, cx)],
             width,
             cx,
-        ));
+        )];
         if !wide {
-            blocks.push(actions(origin, cx));
+            page_blocks.push(actions(origin, cx));
         }
+        // Each card with its weight for the column split, built once its width is known.
+        type Block<'a> = (Box<dyn Fn(f32) -> View + 'a>, usize);
+        let mut blocks: Vec<Block<'_>> = Vec::new();
         if card.origins.len() > 1 {
-            blocks.push(labelled(
-                Key::named("malaquita-card-where"),
-                copy::card::WHERE,
-                self.selector(card, width, cx),
-                cx,
-            ));
             let why = match origin.origin {
                 Origin::Repo { .. } => copy::card::WHY_REPO,
                 Origin::Flathub { .. } => copy::card::WHY_FLATPAK,
                 Origin::Aur => copy::card::WHY_AUR,
             };
-            blocks.push(why_note("malaquita-card-why", why));
+            let block = move |w: f32| {
+                view::col(Key::named("malaquita-card-origin"))
+                    .gap(cx.theme.spacing.sm)
+                    .child(labelled(
+                        Key::named("malaquita-card-where"),
+                        copy::card::WHERE,
+                        self.selector(card, w, cx),
+                        cx,
+                    ))
+                    .child(note(Key::named("malaquita-card-why"), "info", why, w, cx))
+            };
+            blocks.push((Box::new(block), 3));
         }
         if card.has_card {
-            blocks.push(labelled(
-                Key::named("malaquita-card-shots-block"),
-                copy::card::SCREENSHOTS,
-                screenshots(width, cx),
+            let block = move |w: f32| {
+                labelled(
+                    Key::named("malaquita-card-shots-block"),
+                    copy::card::SCREENSHOTS,
+                    screenshots(w, cx),
+                    cx,
+                )
+            };
+            blocks.push((Box::new(block), 3));
+        }
+        blocks.push((Box::new(move |w| facts(origin, w, cx)), 3));
+        if !origin.new_deps.is_empty() && !origin.installed {
+            blocks.push((Box::new(move |w| self.deps(origin, w, cx)), 1));
+        }
+        if let Some(permissions) = &origin.permissions {
+            let block = move |w| permissions_block(permissions, w, cx);
+            blocks.push((Box::new(block), 4));
+        }
+        if matches!(origin.origin, Origin::Aur) {
+            blocks.push((Box::new(move |w| aur_block(card, w, cx)), 4));
+        }
+        if let Some(technical) = &card.technical {
+            blocks.push((Box::new(move |w| technical_block(technical, w, cx)), 3));
+        }
+        let each = page::column_width(width, blocks.len());
+        let blocks = blocks
+            .into_iter()
+            .map(|(block, weight)| (block(each), weight))
+            .collect();
+        page_blocks.push(page::cards("malaquita-card", width, blocks));
+        if !card.has_card && !matches!(origin.origin, Origin::Aur) {
+            page_blocks.push(note(
+                Key::named("malaquita-card-unseen"),
+                "info",
+                copy::card::NO_APP_CARD,
+                width,
                 cx,
             ));
         }
-        blocks.push(facts(origin, width, cx));
-        if !origin.new_deps.is_empty() && !origin.installed {
-            blocks.push(self.deps(origin, width, cx));
-        }
-        if let Some(permissions) = &origin.permissions {
-            blocks.push(permissions_block(permissions, width, cx));
-        }
-        if matches!(origin.origin, Origin::Aur) {
-            blocks.push(aur_block(card, width, cx));
-        }
-        if let Some(technical) = &card.technical {
-            blocks.push(technical_block(technical, width, cx));
-        }
-        if !card.has_card && !matches!(origin.origin, Origin::Aur) {
-            blocks.push(why_note("malaquita-card-unseen", copy::card::NO_APP_CARD));
-        }
-        column(Key::named("malaquita-card-col"), width, cx.theme).children(blocks)
+        column(Key::named("malaquita-card-col"), width, theme).children(page_blocks)
     }
 
     /// The origin selector: one radio card per origin; the first says «Recomendado».

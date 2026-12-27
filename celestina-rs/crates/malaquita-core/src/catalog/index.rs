@@ -95,7 +95,12 @@ impl Index {
                         e.categories.push(k);
                     }
                 }
-                if e.icon.is_none() {
+                // A stock name may be in no theme: a picture on disk wins.
+                let better = matches!(
+                    (&e.icon, &c.icon),
+                    (Some(Icon::Stock(_)), Some(Icon::File(_)))
+                );
+                if e.icon.is_none() || better {
                     e.icon = c.icon;
                 }
                 match &source {

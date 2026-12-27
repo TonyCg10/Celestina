@@ -569,7 +569,8 @@ impl Grafita {
             .grow()
             .hidden(!self.tabs.current().is_some_and(|tab| tab.document));
         plate.style.margin.left = margin;
-        plate.style.margin.right = margin;
+        plate.style.margin.right =
+            taffy::LengthPercentageAuto::length(celestina_app::page::content_end(cx.theme));
         plate.style.margin.bottom = margin;
         plate
     }

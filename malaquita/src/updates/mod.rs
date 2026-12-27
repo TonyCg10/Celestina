@@ -35,6 +35,20 @@ use crate::{
 };
 use celestina_app_kit::page;
 
+/// Below this width the summary's actions go under its words.
+const STACK_BELOW: f32 = 520.0;
+/// A wrapping line of the summary card.
+fn words_line(key: &'static str, text: &str, size: f32, weight: Weight, role: Role) -> View {
+    view::text(Key::named(key), text, style(size, weight, false, role)).wrap()
+}
+
+/// The line between two parts of the summary card.
+fn rule(part: u64) -> View {
+    view::col(Key::indexed("malaquita-updates-rule", part))
+        .height(1.0)
+        .fill(Role::Divider)
+}
+
 /// Repository rows shown before «Mostrar las N restantes».
 const FIRST_ROWS: usize = 8;
 /// Most news items shown.
@@ -199,6 +213,10 @@ pub fn appimage_review_key(index: usize) -> Key {
 pub fn appimage_retry_key(index: usize) -> Key {
     Key::indexed("malaquita-updates-appimage-retry", index as u64)
 }
+pub fn reboot_key() -> Key {
+    Key::named("malaquita-updates-reboot-toggle")
+}
+
 fn more_key() -> Key {
     Key::named("malaquita-updates-more")
 }
@@ -214,6 +232,8 @@ pub struct Updates {
     checking: bool,
     read_at: Option<Instant>,
     expanded: bool,
+    /// Whether the card lists every package that asks for a reboot.
+    reboot_open: bool,
     helper: Option<HelperState>,
     requests: Vec<PageRequest>,
     scroller: Scroller,
@@ -245,6 +265,7 @@ impl Updates {
             checking: false,
             read_at: None,
             expanded: false,
+            reboot_open: false,
             helper: None,
             requests: Vec::new(),
             scroller: Scroller::default(),
@@ -510,6 +531,133 @@ impl Updates {
         )
     }
 
+    /// When it was checked and what there is, with the two actions.
+    fn summary_head(&self, read: &UpdatesRead, total: usize, width: f32, cx: &ViewCx<'_>) -> View {
+        let theme = cx.theme;
+        let title = if total == 0 && read.snapshot.has_error() {
+            copy::updates::NOT_CHECKED.to_owned()
+        } else {
+            copy::updates::count(total)
+        };
+        let status = if self.checking {
+            copy::updates::CHECKING_LINE.to_owned()
+        } else {
+            copy::updates::checked(self.read_at.map_or(0, |at| at.elapsed().as_secs() / 60))
+        };
+        let words = view::col(Key::named("malaquita-updates-status"))
+            .child(words_line(
+                "malaquita-updates-status-title",
+                &title,
+                theme.type_scale.title,
+                Weight::Semibold,
+                Role::TextHi,
+            ))
+            .child(words_line(
+                "malaquita-updates-status-text",
+                &status,
+                theme.type_scale.row_secondary,
+                Weight::Regular,
+                Role::TextLo,
+            ));
+        // The terminal updates the system only: with just AppImages left it has nothing to do.
+        let terminal = self.blocked().is_some() && read.snapshot.count() > 0;
+        let (key, glyph, label) = if terminal {
+            (terminal_key(), "terminal", copy::updates::IN_TERMINAL)
+        } else {
+            (all_key(), "arrow-down", copy::updates::ALL)
+        };
+        let actions = view::row(Key::named("malaquita-updates-actions"))
+            .gap(theme.spacing.sm)
+            .justify(Justify::End)
+            .child(button_with_icon(
+                check_key(),
+                "view-refresh",
+                copy::updates::CHECK_NOW,
+                ButtonKind::Normal,
+                !self.checking,
+                cx,
+            ))
+            .child(button_with_icon(
+                key,
+                glyph,
+                label,
+                ButtonKind::Main,
+                total > 0,
+                cx,
+            ));
+        if width < STACK_BELOW {
+            view::col(Key::named("malaquita-updates-bar"))
+                .width(width)
+                .gap(theme.spacing.sm)
+                .child(words)
+                .child(actions)
+        } else {
+            view::row(Key::named("malaquita-updates-bar"))
+                .width(width)
+                .gap(theme.spacing.sm)
+                .align(Align::Center)
+                .child(words.grow().min_width(0.0))
+                .child(actions)
+        }
+    }
+
+    /// Which packages ask for a reboot: two names, or all of them once opened.
+    fn reboot_block(&self, width: f32, cx: &ViewCx<'_>) -> Vec<View> {
+        let theme = cx.theme;
+        let reboot = self.reboot_packages();
+        if reboot.is_empty() {
+            return Vec::new();
+        }
+        let names: Vec<&str> = reboot.iter().map(|p| p.name.as_str()).collect();
+        let words = view::col(Key::named("malaquita-updates-reboot-words"))
+            .grow()
+            .min_width(0.0)
+            .child(words_line(
+                "malaquita-updates-reboot-title",
+                &copy::updates::reboot_title(names.len()),
+                theme.type_scale.row_title,
+                Weight::Semibold,
+                Role::TextHi,
+            ))
+            .child(words_line(
+                "malaquita-updates-reboot-names",
+                &copy::updates::reboot_names(&names),
+                theme.type_scale.row_secondary,
+                Weight::Regular,
+                Role::TextLo,
+            ));
+        let mut head = view::row(Key::named("malaquita-updates-reboot"))
+            .width(width)
+            .gap(theme.spacing.sm)
+            .align(Align::Center)
+            .child(words);
+        // Two names are already all of them.
+        if reboot.len() > 2 {
+            let label = if self.reboot_open {
+                copy::updates::REBOOT_HIDE
+            } else {
+                copy::updates::REBOOT_SHOW
+            };
+            head =
+                head.child(button(reboot_key(), label, ButtonKind::Normal, true, cx).shrink(0.0));
+        }
+        let mut block = vec![rule(0), head];
+        if self.reboot_open && reboot.len() > 2 {
+            let all: Vec<String> = reboot
+                .iter()
+                .map(|p| format!("{} {}", p.name, p.to))
+                .collect();
+            block.push(note(
+                Key::named("malaquita-updates-reboot-note"),
+                "rotate-cw",
+                &all.join(" · "),
+                width,
+                cx,
+            ));
+        }
+        block
+    }
+
     fn appimage_view(&self, width: f32, cx: &ViewCx<'_>) -> View {
         let theme = cx.theme;
         let inner = width - 2.0 * theme.metrics.plate_padding;
@@ -710,100 +858,30 @@ impl SectionView for Updates {
         if let Some(state) = self.blocked() {
             content = content.children(helper_hint(state, width, cx));
         }
-        // The top row: when it was checked, the check button and «Actualizar todo».
-        let status = if self.checking {
-            copy::updates::CHECKING_LINE.to_owned()
-        } else {
-            copy::updates::checked(self.read_at.map_or(0, |at| at.elapsed().as_secs() / 60))
-        };
-        let status = view::text(
-            Key::named("malaquita-updates-status-text"),
-            &status,
-            style(
-                theme.type_scale.row_secondary,
-                Weight::Regular,
-                false,
-                Role::TextLo,
-            ),
-        )
-        .elide()
-        .grow()
-        .min_width(0.0);
-        // The terminal updates the system only: with just AppImages left it has nothing to do.
-        let terminal = self.blocked().is_some() && read.snapshot.count() > 0;
-        let (key, glyph, words) = if terminal {
-            (terminal_key(), "terminal", copy::updates::IN_TERMINAL)
-        } else {
-            (all_key(), "arrow-down", copy::updates::ALL)
-        };
-        content = content.child(
-            view::row(Key::named("malaquita-updates-bar"))
-                .gap(theme.spacing.sm)
-                .align(Align::Center)
-                .child(status)
-                .child(button_with_icon(
-                    check_key(),
-                    "view-refresh",
-                    copy::updates::CHECK_NOW,
-                    ButtonKind::Normal,
-                    !self.checking,
-                    cx,
-                ))
-                .child(button_with_icon(
-                    key,
-                    glyph,
-                    words,
-                    ButtonKind::Main,
-                    total > 0,
-                    cx,
-                )),
-        );
+        // One card on top: the state, its actions and everything said about the update.
+        let inner = width - 2.0 * theme.metrics.plate_padding;
+        let mut summary = vec![self.summary_head(read, total, inner, cx)];
+        summary.extend(self.reboot_block(inner, cx));
         // The other groups' failed check is said even with AppImages to list.
         if read.snapshot.has_error() && read.snapshot.packages.is_empty() {
-            content = content
-                .child(note(
-                    Key::named("malaquita-updates-system-failed"),
-                    "circle-alert",
-                    copy::updates::FAILED_TEXT,
-                    width,
-                    cx,
-                ))
-                .child(
-                    view::row(Key::named("malaquita-updates-system-retry"))
-                        .justify(Justify::End)
-                        .child(button(
-                            system_retry_key(),
-                            copy::updates::RETRY,
-                            ButtonKind::Normal,
-                            !self.checking,
-                            cx,
-                        )),
-                );
-        }
-        if total == 0 && !read.snapshot.has_error() {
-            content = content.child(blank(
-                "malaquita-updates-uptodate",
-                "check",
-                false,
-                copy::updates::UP_TO_DATE_TITLE,
-                copy::updates::UP_TO_DATE_TEXT,
-                None,
+            summary.push(note(
+                Key::named("malaquita-updates-system-failed"),
+                "circle-alert",
+                copy::updates::FAILED_TEXT,
+                inner,
                 cx,
             ));
-        }
-        let reboot = self.reboot_packages();
-        if !reboot.is_empty() {
-            let names: Vec<String> = reboot
-                .iter()
-                .map(|p| format!("{} {}", p.name, p.to))
-                .collect();
-            content = content.child(note(
-                Key::named("malaquita-updates-reboot-note"),
-                "rotate-cw",
-                &copy::updates::reboot_notice(&names),
-                width,
-                cx,
-            ));
+            summary.push(
+                view::row(Key::named("malaquita-updates-system-retry"))
+                    .justify(Justify::End)
+                    .child(button(
+                        system_retry_key(),
+                        copy::updates::RETRY,
+                        ButtonKind::Normal,
+                        !self.checking,
+                        cx,
+                    )),
+            );
         }
         let attention = self
             .apps
@@ -811,25 +889,24 @@ impl SectionView for Updates {
             .any(|a| a.review.is_some() || self.check_error(a))
             || (self.refused.is_some() && !self.apps.is_empty());
         if let Some(why) = crate::appimage::unavailable(&*self.env.calisto) {
-            content = content
-                .child(note(
-                    Key::named("malaquita-updates-calisto"),
-                    "circle-alert",
-                    why,
-                    width,
-                    cx,
-                ))
-                .child(
-                    view::row(Key::named("malaquita-updates-calisto-actions"))
-                        .justify(Justify::End)
-                        .child(button(
-                            retry_key(),
-                            copy::updates::RETRY,
-                            ButtonKind::Normal,
-                            true,
-                            cx,
-                        )),
-                );
+            summary.push(note(
+                Key::named("malaquita-updates-calisto"),
+                "circle-alert",
+                why,
+                inner,
+                cx,
+            ));
+            summary.push(
+                view::row(Key::named("malaquita-updates-calisto-actions"))
+                    .justify(Justify::End)
+                    .child(button(
+                        retry_key(),
+                        copy::updates::RETRY,
+                        ButtonKind::Normal,
+                        true,
+                        cx,
+                    )),
+            );
         }
         if total > 0 || attention {
             for (at, item) in read.news.iter().take(MAX_NEWS).enumerate() {
@@ -841,7 +918,7 @@ impl SectionView for Updates {
                             Key::indexed("malaquita-updates-news-text", at as u64),
                             "info",
                             &copy::updates::news_line(&item.title),
-                            width,
+                            inner,
                             cx,
                         )
                         .shrink(1.0)
@@ -857,43 +934,80 @@ impl SectionView for Updates {
                         )
                         .shrink(0.0),
                     );
-                content = content.child(row);
+                summary.push(row);
             }
             if read.news_failed {
-                content = content.child(note(
+                summary.push(note(
                     Key::named("malaquita-updates-news-failed"),
                     "info",
                     copy::updates::NEWS_FAILED,
-                    width,
+                    inner,
                     cx,
                 ));
             }
-            let groups = [Origin::Repo, Origin::Aur, Origin::Flatpak]
-                .map(|origin| self.group_view(origin, width, cx))
-                .into();
-            content = content.child(page::stack("malaquita-updates-groups", width, groups));
             let split = read.snapshot.split();
-            content = content.child(note(
-                Key::named("malaquita-updates-note"),
-                "info",
-                &copy::updates::all_note(split.repo, split.flatpak, split.aur),
-                width,
+            let mut lines = vec![copy::updates::all_note(
+                split.repo,
+                split.flatpak,
+                split.aur,
+            )];
+            if !self.apps.is_empty() {
+                lines.push(copy::updates::APPIMAGE_NOTE.to_owned());
+            }
+            summary.push(rule(1));
+            for (at, line) in lines.iter().enumerate() {
+                summary.push(note(
+                    Key::indexed("malaquita-updates-note", at as u64),
+                    "info",
+                    line,
+                    inner,
+                    cx,
+                ));
+            }
+        }
+        content = content.child(plate(
+            Key::named("malaquita-updates-summary"),
+            summary,
+            width,
+            cx,
+        ));
+        if total == 0 && !read.snapshot.has_error() {
+            content = content.child(blank(
+                "malaquita-updates-uptodate",
+                "check",
+                false,
+                copy::updates::UP_TO_DATE_TITLE,
+                copy::updates::UP_TO_DATE_TEXT,
+                None,
                 cx,
             ));
-            if !self.apps.is_empty() {
-                let apps = page::stack(
-                    "malaquita-updates-apps",
-                    width,
-                    vec![self.appimage_view(width, cx)],
-                );
-                content = content.child(apps).child(note(
-                    Key::named("malaquita-updates-appimage-note"),
-                    "info",
-                    copy::updates::APPIMAGE_NOTE,
-                    width,
-                    cx,
-                ));
+        }
+        if total > 0 || attention {
+            // The source cards and the AppImages' one share the page's columns.
+            let apps = usize::from(!self.apps.is_empty());
+            let each = page::column_width(width, 3 + apps);
+            let mut cards: Vec<(View, usize)> = [Origin::Repo, Origin::Aur, Origin::Flatpak]
+                .map(|origin| {
+                    let rows = read
+                        .snapshot
+                        .packages
+                        .iter()
+                        .filter(|p| p.origin == origin)
+                        .count();
+                    // Only the repositories' card folds its rows away.
+                    let shown = if origin == Origin::Repo && !self.expanded {
+                        rows.min(FIRST_ROWS)
+                    } else {
+                        rows
+                    };
+                    (self.group_view(origin, each, cx), 1 + shown)
+                })
+                .into();
+            if apps == 1 {
+                let weight = 1 + self.apps.len();
+                cards.push((self.appimage_view(each, cx), weight));
             }
+            content = content.child(page::cards("malaquita-updates", width, cards));
         }
         self.scroller.view(scroll_key(), content, area.1)
     }
@@ -933,6 +1047,10 @@ impl SectionView for Updates {
                         self.check_appimages(Some(name));
                         return true;
                     }
+                }
+                if key == reboot_key() {
+                    self.reboot_open = !self.reboot_open;
+                    return true;
                 }
                 if key == more_key() {
                     self.expanded = true;
@@ -995,6 +1113,7 @@ impl SectionView for Updates {
         if !matches!(self.load, Load::Loading) && !self.checking {
             self.load = Load::Idle;
             self.expanded = false;
+            self.reboot_open = false;
         }
     }
 

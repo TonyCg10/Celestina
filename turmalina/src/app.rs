@@ -10,7 +10,6 @@ use std::{
 
 use celestina_app::{
     controls::{segment_key, segmented, select},
-    page::content_start,
     scroll_area,
     worker::{spawn_holding, Delivery, Posts},
     App, AppCx, MenuIcon, MenuItem, MenuItemKind, Notice, NoticeKind, ScrollState, Sender, TickCx,
@@ -1461,8 +1460,7 @@ impl Turmalina {
         let size = cx.size;
         let metrics = cx.theme.metrics;
         // What the frame leaves for the content, beside and under it.
-        let main_width =
-            (size.0 - content_start(cx.theme, size.0) - metrics.window_margin).max(0.0);
+        let main_width = celestina_app::page::content_width(cx.theme, size.0);
         let main_height = (size.1 - metrics.title_band - metrics.window_margin).max(0.0);
         // The start screen centres in the pane beside the list, not the window.
         let pane_cx = ViewCx {

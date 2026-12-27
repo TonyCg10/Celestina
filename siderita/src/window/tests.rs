@@ -175,7 +175,7 @@ fn search_pill_expands_to_its_rule() {
     let mut open = input((1120.0, 720.0));
     open.search_expanded = true;
     let layout = Layout::new(open);
-    assert_eq!(layout.search_pill.w, 349.0);
+    assert_eq!(layout.search_pill.w, 347.0);
     assert_eq!(
         layout.search_pill.x + layout.search_pill.w,
         layout.bar.x + layout.bar.w
@@ -193,7 +193,7 @@ fn search_pill_expands_to_its_rule() {
     window.handle(&UiEvent::Click(bar::search_button_key()));
     assert!(window.search.expanded);
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
-    assert_eq!(rect_of(&tree, bar::search_pill_key()).w, 349.0);
+    assert_eq!(rect_of(&tree, bar::search_pill_key()).w, 347.0);
     assert!(has(&tree, Key::named("siderita-search-field")));
     assert!(has(&tree, bar::search_clear_key()));
     // Escape clears nothing here, so the second one folds it.

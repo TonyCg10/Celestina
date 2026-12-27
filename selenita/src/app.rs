@@ -747,17 +747,18 @@ impl Selenita {
         let theme = cx.theme;
         let (width, height) = cx.size;
         let margin = theme.metrics.window_margin;
+        let end = celestina_app::page::content_end(theme);
         let inset = theme.metrics.window_margin + theme.metrics.plate_padding;
         let room = (height - theme.metrics.title_band - margin).max(0.0);
         let cards = view::col(Key::named("selenita-cards"))
-            .width((width - inset - margin).max(0.0))
+            .width((width - inset - end).max(0.0))
             .gap(control::SECTION_GAP)
             .children(cards);
         let mut body = view::col(Key::named("selenita-body"))
             .size(width, height - theme.metrics.title_band)
             .child(scroll_area(page_key(), &self.scroll, room, cards));
         body.style.padding.left = LengthPercentage::length(inset);
-        body.style.padding.right = LengthPercentage::length(margin);
+        body.style.padding.right = LengthPercentage::length(end);
         view::col(Key::named("selenita-root"))
             .size(width, height)
             .child(topbar::title_bar(theme, PREFIX, copy::APP_NAME, status))

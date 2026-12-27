@@ -1003,12 +1003,8 @@ fn updates_group_counts_and_reboot_notice() {
     assert_has(&shown, "AUR");
     assert_has(&shown, "Flatpak");
     assert_has(&shown, &copy::updates::count(1));
-    assert!(
-        shown
-            .iter()
-            .any(|t| t.contains("pide reiniciar") && t.contains("linux")),
-        "{shown:#?}"
-    );
+    assert_has(&shown, &copy::updates::reboot_title(1));
+    assert_has(&shown, &copy::updates::reboot_names(&["linux"]));
     let job = page.update_all_job();
     assert!(job.reboot);
     assert!(matches!(
@@ -1017,6 +1013,17 @@ fn updates_group_counts_and_reboot_notice() {
     ));
     assert!(job.steps.iter().any(|s| matches!(s, Step::Aur { .. })));
     assert!(job.steps.iter().any(|s| matches!(s, Step::Flatpak { .. })));
+}
+
+#[test]
+fn a_long_reboot_list_is_summarised() {
+    let names = ["linux", "systemd", "glibc", "nvidia"];
+    assert_eq!(
+        copy::updates::reboot_names(&names),
+        "linux, systemd y 2 más"
+    );
+    assert_eq!(copy::updates::reboot_names(&names[..2]), "linux y systemd");
+    assert_eq!(copy::updates::reboot_title(4), "4 paquetes piden reiniciar");
 }
 
 #[test]
@@ -1535,4 +1542,24 @@ fn the_title_stays_whole_at_720_beside_a_long_status() {
         heading.x + heading.w <= field.x + 0.5,
         "{heading:?} {field:?}"
     );
+}
+
+#[test]
+fn a_wide_window_splits_the_card_page_and_updates_into_columns() {
+    let area = (2300.0, 1400.0);
+    let second = |view: celestina_ui::View, prefix: &str| {
+        let key = celestina_ui::Key::indexed(&format!("{prefix}-cards-column"), 1);
+        laid_out(view, area).node_by_key(key).is_some()
+    };
+    let source = Arc::new(Scripted::new());
+    let mut app = ready_with(Arc::clone(&source));
+    show_card(&mut app, &source, FIREFOX);
+    let window = surface_view(area, |cx| app.view(cx));
+    assert!(second(window, "malaquita-card"));
+    let mut page = crate::updates::Updates::new(env_of(Arc::clone(&source)));
+    page.read(source.updates());
+    let updates = surface_view(area, |cx| {
+        crate::section::SectionView::view(&page, area, cx)
+    });
+    assert!(second(updates, "malaquita-updates"));
 }
