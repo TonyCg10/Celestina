@@ -2314,6 +2314,25 @@ mod sidebar_width {
     }
 
     #[test]
+    fn a_pages_list_is_drawn_where_the_engine_puts_it_and_never_past_the_page() {
+        let popup = window::popup_picture(
+            celestina_paint::PixmapId(7),
+            (200, 600),
+            (120, -20, 100, 300),
+        );
+        let area = view::raw_area(Key::named("page"))
+            .size(400.0, 200.0)
+            .clip()
+            .child(popup);
+        let tree = laid_out(area, SIZE);
+        let rect = rect_of(&tree, Key::named("page-popup"));
+        assert_eq!(
+            (rect.x, rect.y, rect.w, rect.h),
+            (120.0, -20.0, 100.0, 300.0)
+        );
+    }
+
+    #[test]
     fn the_bar_stays_one_line_and_keeps_the_sites_end() {
         for density in celestina_tokens::Density::ALL {
             for scale in [0.9, 1.0, 1.3] {
@@ -2722,7 +2741,7 @@ mod sidebar_width {
     }
 
     #[test]
-    fn a_rail_tab_asks_for_a_beside_label_and_shows_its_cross_on_hover() {
+    fn a_rail_tab_asks_for_a_beside_label_and_has_no_cross() {
         let (mut ui, p) = railed();
         let tab = k_tab(TabId(12));
         let rest = window_of(&ui, &p);
@@ -2733,7 +2752,7 @@ mod sidebar_width {
             &pointer(PointerPhase::Enter, (5.0, 5.0), None),
             &mut p.clone(),
         );
-        assert!(has_key(&window_of(&ui, &p), k_close(TabId(12))));
+        assert!(!has_key(&window_of(&ui, &p), k_close(TabId(12))));
         // Middle click closes it.
         let effects = ui.pointer(
             tab,

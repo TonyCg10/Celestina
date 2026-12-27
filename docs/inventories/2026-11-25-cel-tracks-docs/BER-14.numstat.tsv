@@ -1,0 +1,25 @@
+# BER-14 exact change inventory
+
+Base revision	9ca4cc2037d14c2a1f56c4ba36de63e1aacfe776
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/src/host.rs
+Pathspec	berilo/src/ui/rail.rs
+Pathspec	berilo/src/ui/tests.rs
+Pathspec	berilo/src/ui/window.rs
+Pathspec	berilo/src/window.rs
+Pathspec	docs/evidence/2026-12-26-ber-14.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-14.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+10	0	32e4dcd4c6ff6ccfeccfc5a8cd7112b1e7f3cd93a9e3756ee8f26ea4e906a0ef	berilo/VALIDATION.md
+5	5	1b0cdeb2c775c99415e9d732204ea7ed9fbc77f5172185367b8eaf20ccb4d444	berilo/src/host.rs
+4	18	920b885846173c9538f22149cadc07dfa5a0e4ff0dc4d5695c4e11e46274671b	berilo/src/ui/rail.rs
+21	2	cc64d807fcc0a8c9ca3309b41a10f0e8dac6a841cd8a222ffeb2ec5cec8d7eb4	berilo/src/ui/tests.rs
+14	0	844a51493c42dc7540754239a6d6244adcbc619c01e6e0af2aa0db182d418e8f	berilo/src/ui/window.rs
+36	11	648ee4fbba57c3309c0ddd4336e5791749fa459722dfe4167c28ad3d6640098f	berilo/src/window.rs
+42	0	8e989d7b80188a706402ab93a2672a05c2d79b3a6360ec8528775b7ac4d9722a	docs/evidence/2026-12-26-ber-14.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-14.numstat.tsv
+1	0	e4b9c196dd3d9ded978b99c646c232f207356fd36cd243f942f810938c58b47a	docs/plans/active/2026-11-25-cel-tracks-docs.md

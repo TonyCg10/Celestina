@@ -16,9 +16,9 @@ pub trait Host: Engine {
     /// The shared context frames are imported on; called once, from the
     /// first frame.
     fn attach_gl(&mut self, gl: &GlHandle);
-    /// A view's page picture: texture, size px and a generation that changes
-    /// when the texture is a new one.
-    fn picture(&self, view: ViewId) -> Option<(NonZeroU32, (u32, u32), u64)>;
+    /// A view's page picture, or its open list's (`popup`): texture, size px
+    /// and a generation that changes when the texture is a new one.
+    fn picture(&self, view: ViewId, popup: bool) -> Option<(NonZeroU32, (u32, u32), u64)>;
     /// CEF asked for work in `delay_ms`.
     fn schedule(&mut self, now: Instant, delay_ms: i64);
     /// Runs CEF's work if due.
@@ -55,8 +55,8 @@ impl Host for CefEngine {
         self.set_gl(gl);
     }
 
-    fn picture(&self, view: ViewId) -> Option<(NonZeroU32, (u32, u32), u64)> {
-        CefEngine::picture(self, view, false)
+    fn picture(&self, view: ViewId, popup: bool) -> Option<(NonZeroU32, (u32, u32), u64)> {
+        CefEngine::picture(self, view, popup)
     }
 
     fn schedule(&mut self, now: Instant, delay_ms: i64) {

@@ -272,7 +272,10 @@ pub struct Browser<E: Host> {
     tabs: Lifecycle,
     profile: Profile,
     active: Option<TabId>,
-    pictures: HashMap<ViewId, Adopted>,
+    /// Each view's page picture and, under `true`, its open list's.
+    pictures: HashMap<(ViewId, bool), Adopted>,
+    /// Where each open list goes in its page.
+    popups: HashMap<ViewId, (i32, i32, u32, u32)>,
     /// Whether each view can go back and forward, from its last load.
     history: HashMap<ViewId, (bool, bool)>,
     /// A page's copy to publish at the next pass with the loop's context.
@@ -432,6 +435,7 @@ impl<E: Host> Browser<E> {
             profile,
             active: None,
             pictures: HashMap::new(),
+            popups: HashMap::new(),
             history: HashMap::new(),
             pending_copy: None,
             policy: None,
@@ -1023,6 +1027,20 @@ impl<E: Host> Browser<E> {
         for event in events {
             match event {
                 EngineEvent::Frame { view, .. } => redraw |= visible.contains(&view),
+                EngineEvent::Popup { view, rect } => {
+                    match rect {
+                        Some(rect) => self.popups.insert(view, rect),
+                        // The next frame releases it; a list opened again
+                        // never takes the old one for its own.
+                        None => {
+                            if let Some(old) = self.pictures.get_mut(&(view, true)) {
+                                old.generation = u64::MAX;
+                            }
+                            self.popups.remove(&view)
+                        }
+                    };
+                    redraw |= visible.contains(&view);
+                }
                 EngineEvent::Cursor { view, cursor } if Some(view) == self.hovered => {
                     cx.set_area_cursor(page_input::cursor_shape(cursor));
                 }
@@ -1067,7 +1085,7 @@ impl<E: Host> Browser<E> {
                         self.close_vault_panel();
                     }
                     // The picture goes at the next frame (`video`).
-                    redraw |= self.pictures.contains_key(&view);
+                    redraw |= self.pictures.contains_key(&(view, false));
                 }
                 // The engine logged the reason.
                 EngineEvent::SandboxFailed { .. } => {
@@ -2109,7 +2127,7 @@ impl<E: Host> Browser<E> {
 
     /// The page area of a window whose tab in front has view `active`.
     fn page_of(&self, active: Option<ViewId>, cx: &ViewCx<'_>) -> View {
-        let mut area = view::raw_area(page_key()).grow();
+        let mut area = view::raw_area(page_key()).grow().clip();
         if self.stopped {
             let mut notice = view::col(Key::named("engine-stopped")).grow();
             notice.style.justify_content = taffy::JustifyContent::CENTER;
@@ -2123,7 +2141,7 @@ impl<E: Host> Browser<E> {
                 ),
             )));
         }
-        if let Some(adopted) = active.and_then(|v| self.pictures.get(&v)) {
+        if let Some(adopted) = active.and_then(|v| self.pictures.get(&(v, false))) {
             area = area.child(
                 view::picture(
                     Key::named("page-picture"),
@@ -2133,6 +2151,12 @@ impl<E: Host> Browser<E> {
                 )
                 .grow(),
             );
+        }
+        let list =
+            active.and_then(|v| Some((self.pictures.get(&(v, true))?, self.popups.get(&v)?)));
+        if let Some((adopted, rect)) = list {
+            let image = &adopted.image;
+            area = area.child(ui::window::popup_picture(image.id, image.size, *rect));
         }
         area
     }
@@ -2683,10 +2707,10 @@ impl<E: Host + 'static> Browser<E> {
         }
         let live = self.tabs.visible_views();
         let anywhere = self.all_visible_views();
-        let gone: Vec<ViewId> = self
+        let gone: Vec<(ViewId, bool)> = self
             .pictures
             .keys()
-            .filter(|v| !anywhere.contains(v))
+            .filter(|(v, list)| !anywhere.contains(v) || *list && !self.popups.contains_key(v))
             .copied()
             .collect();
         for view in gone {
@@ -2694,22 +2718,23 @@ impl<E: Host + 'static> Browser<E> {
                 cx.release(old.image);
             }
         }
-        for view in live {
-            let Some((texture, size, generation)) = self.engine.picture(view) else {
+        for (view, popup) in live.into_iter().flat_map(|v| [(v, false), (v, true)]) {
+            let Some((texture, size, generation)) = self.engine.picture(view, popup) else {
                 continue;
             };
             if self
                 .pictures
-                .get(&view)
+                .get(&(view, popup))
                 .is_some_and(|a| a.generation == generation)
             {
                 continue;
             }
-            if let Some(old) = self.pictures.remove(&view) {
+            if let Some(old) = self.pictures.remove(&(view, popup)) {
                 cx.release(old.image);
             }
             if let Some(image) = cx.adopt(texture, size) {
-                self.pictures.insert(view, Adopted { image, generation });
+                self.pictures
+                    .insert((view, popup), Adopted { image, generation });
             }
         }
     }

@@ -200,3 +200,17 @@ pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     }
     ui.dialog.as_ref().map(|d| space_dialog::view(d, cx))
 }
+
+/// A page's open list (`<select>`, suggestions, date and color pickers): the
+/// engine draws it apart, at `rect` px of the page area, which clips it so
+/// that a page never draws over Berilo's own chrome.
+pub fn popup_picture(
+    id: celestina_paint::PixmapId,
+    size: (u32, u32),
+    rect: (i32, i32, u32, u32),
+) -> View {
+    let (x, y, w, h) = rect;
+    view::picture(Key::named("page-popup"), id, size, 0.0)
+        .size(w as f32, h as f32)
+        .absolute(x as f32, y as f32)
+}

@@ -644,6 +644,16 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-13](../docs/evidence/2026-12-26-ber-13.md)
 
+### VAL-BER-14-1 — No cross on the icon column's tabs, and a page's lists show
+
+- **Status:** pending
+- **Related implementation:** BER-14
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** in the icon column, rest the pointer on a tab; then middle-click it. Open a page with a drop-down list (a birth-date form), open it, scroll it and pick an entry.
+- **Pass condition:** no close button appears over the icon, and the middle click closes the tab. The list shows where it opened, scrolls, and takes the picked entry.
+- **Result:** not run
+- **Evidence:** [BER-14](../docs/evidence/2026-12-26-ber-14.md)
+
 ## Closed results
 
 None yet.

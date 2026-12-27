@@ -10,8 +10,8 @@ use celestina_paint::{Role, Theme};
 use celestina_ui::{view, View};
 
 use super::{
-    address, centred, dot, floating_card, glyph, k_back, k_close, k_header, k_home, k_new_tab,
-    k_pin, k_profile, k_reload, k_settings, k_tab,
+    address, centred, dot, floating_card, glyph, k_back, k_header, k_home, k_new_tab, k_pin,
+    k_profile, k_reload, k_settings, k_tab,
     list::{self, list_row_spec},
     panels, spaces,
     tabs::{row_spec, title_of},
@@ -23,10 +23,9 @@ use crate::prefs::ShortcutId;
 
 const PAD_Y: f32 = 8.0;
 const PROFILE_TILE: f32 = 40.0;
-/// The floating address card's width and top, and the closing × of a tab tile.
+/// The floating address card's width and top.
 pub const FLOAT_WIDTH: f32 = 520.0;
 const FLOAT_TOP: f32 = PAD_Y + PROFILE_TILE + 4.0;
-const CLOSE: f32 = 18.0;
 const BADGE: f32 = 14.0;
 /// A sleeping tile's opacity, as a sleeping row's.
 const SLEEPING: f32 = 0.55;
@@ -78,7 +77,7 @@ fn tab_tile(
 ) -> Option<View> {
     let tab = profile.tab(id)?;
     let key = if pinned { k_pin(id) } else { k_tab(id) };
-    let hovered = ui.hover == Some(key) || ui.hover == Some(k_close(id));
+    let hovered = ui.hover == Some(key);
     let height = if pinned {
         ui.pin_height()
     } else {
@@ -137,19 +136,6 @@ fn tab_tile(
     }
     if tab.state == TabState::Sleeping && ui.active != Some(id) {
         plate = plate.opacity(SLEEPING);
-    }
-    if hovered && !pinned && !lifted {
-        plate = plate.child(
-            icon_button(
-                k_close(id),
-                "x",
-                Label::new(copy::CLOSE_TAB).beside(),
-                true,
-                cx,
-            )
-            .size(CLOSE, CLOSE)
-            .absolute(RAIL_TILE - CLOSE, 0.0),
-        );
     }
     let spec = if pinned { row_spec() } else { list_row_spec() };
     Some(
