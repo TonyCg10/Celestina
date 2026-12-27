@@ -11,8 +11,8 @@ use celestina_ui::{view, View};
 
 pub use berilo_vault_io::shown::{Body, PanelShown, VaultClick};
 
-use super::{address::BUTTON, centred, floating_card, glyph, text_style};
-use crate::copy;
+use crate::kit::{centred, floating_card, glyph, text_style, BUTTON};
+use berilo_copy as copy;
 
 pub const VAULT_WIDTH: f32 = 400.0;
 const MAX_ROWS: usize = 8;

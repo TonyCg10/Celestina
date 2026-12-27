@@ -29,7 +29,7 @@ pub fn header(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         .map_or((String::new(), "folder"), |s| {
             (s.name.clone(), space_icon(&s.icon))
         });
-    let who = centred(view::row(Key::named("space-header-plate")))
+    let mut who = centred(view::row(Key::named("space-header-plate")))
         .grow()
         .height(SPACE_HEADER)
         .radius(cx.theme.radius_button)
@@ -50,6 +50,9 @@ pub fn header(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             14.0,
             Role::TextFaint,
         ));
+    if ui.hover == Some(k_header()) {
+        who = who.fill(Role::RowHover);
+    }
     centred(view::row(Key::named("space-header-row")))
         .height(SPACE_HEADER)
         .child(
@@ -155,7 +158,7 @@ pub fn bottom_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     };
     let label = Label::new(copy::SETTINGS);
     let mut settings = icon_button(k_settings(), "settings", label, true, cx);
-    let mut downloads = super::panels::downloads_button(ui, false, cx);
+    let mut downloads = super::panels::downloads_button(ui, false, None, cx);
     (settings.style.flex_shrink, downloads.style.flex_shrink) = (0.0, 0.0);
     row.child(view::row(Key::named("bottom-fill")).grow())
         .child(downloads)

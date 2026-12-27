@@ -76,6 +76,15 @@ impl Drag {
     }
 }
 
+/// The handle's width: in the column, no wider than what its tiles leave.
+fn handle_width(ui: &Ui) -> f32 {
+    if ui.mode() == SidebarMode::Rail {
+        HANDLE_WIDTH.min(ui.frame().inset())
+    } else {
+        HANDLE_WIDTH
+    }
+}
+
 /// Where the handle sits: the sidebar's right edge. While the full
 /// sidebar is dragged it stays where the press began, so the pointer's
 /// position in it does not move under the drag.
@@ -83,7 +92,7 @@ pub fn handle_x(ui: &Ui) -> f32 {
     match ui.resize {
         Some(d) if d.grip == Grip::Full => d.start,
         // Inside the column: the page and the top bar start at its edge.
-        _ if ui.mode() == SidebarMode::Rail => ui.sidebar_width() - HANDLE_WIDTH,
+        _ if ui.mode() == SidebarMode::Rail => ui.sidebar_width() - handle_width(ui),
         _ => ui.sidebar_width(),
     }
 }
@@ -108,7 +117,7 @@ pub fn handle(ui: &Ui, grip: Grip, x: f32, cx: &ViewCx<'_>) -> View {
         ..PointerSpec::default()
     };
     let mut band = view::pointer_area(key, spec)
-        .size(HANDLE_WIDTH, height)
+        .size(handle_width(ui), height)
         .absolute(x, top);
     band.style.align_items = taffy::AlignItems::CENTER;
     band.style.justify_content = taffy::JustifyContent::CENTER;
@@ -126,7 +135,7 @@ pub fn handle(ui: &Ui, grip: Grip, x: f32, cx: &ViewCx<'_>) -> View {
                 .fill(Role::TextHi)
                 .opacity_now(o)
                 .absolute(
-                    (HANDLE_WIDTH - PILL.0) / 2.0 + live,
+                    (handle_width(ui) - PILL.0) / 2.0 + live,
                     (height - PILL.1) / 2.0,
                 ),
         );

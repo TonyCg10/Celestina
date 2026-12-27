@@ -31,6 +31,9 @@
   top bar holds navigation, address, downloads, settings and the space selector. Not seen on screen.
 - The shield menu offers following the setting beside the dark choices, and Ajustes lists every site
   with a choice of its own (BER-16). Not seen on screen.
+- The icon column's frame has a thickness setting (48, 56 or 64 px), one hover size per thickness,
+  corners concentric with the window, a separator before each block and an order of bar and column
+  the person edits (BER-17). Not seen on screen.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

@@ -100,7 +100,7 @@ pub fn page_inset(ui: &Ui, theme: &Theme) -> f32 {
 /// it: the icon column's frame has only its top bar.
 pub fn page_margins(ui: &Ui, theme: &Theme) -> (f32, f32, f32) {
     if ui.mode == SidebarMode::Rail {
-        (0.0, rail::BAR_HEIGHT, 0.0)
+        (0.0, ui.frame().thickness, 0.0)
     } else {
         let inset = page_inset(ui, theme);
         (inset, inset, inset)

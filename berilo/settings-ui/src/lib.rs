@@ -7,6 +7,7 @@ pub mod lists;
 mod marks;
 pub use marks::{current, info_row};
 mod modal;
+pub mod order;
 mod view;
 pub mod words;
 
@@ -26,6 +27,7 @@ pub use data::{data_facts, import_rows, DataShown, DataWords};
 pub use keys::{KeyNames, Shortcut};
 pub use lists::ListRow;
 pub use modal::{modal, SHEET_INSET, SHEET_MAX};
+pub use order::OrderWords;
 pub use view::{view, Extras};
 pub use words::{ListWords, Texts};
 
@@ -106,6 +108,9 @@ pub struct Page {
     nav: ScrollState,
     found: ScrollState,
     list_scroll: ScrollState,
+    /// The focused node of the list sheet and its place in the content, to
+    /// see a row move under an unchanged focus.
+    focus_at: Option<(Key, f32)>,
     /// The action waiting for its keys.
     recording: Option<ShortcutId>,
     /// Why the last combination for an action was not taken.
@@ -124,6 +129,7 @@ impl Default for Page {
             nav: ScrollState::new(),
             found: ScrollState::new(),
             list_scroll: ScrollState::new(),
+            focus_at: None,
             recording: None,
             refused: None,
             ask: None,
@@ -511,6 +517,10 @@ impl Page {
         if (0..LIST_FIELDS.len()).any(|i| key == k_field(i)) {
             return Some(Vec::new());
         }
+        if action == ActionId::BarOrder {
+            let next = order::click(key, settings)?;
+            return Some(changed((next != *settings).then_some(next)));
+        }
         let data = facts.lists.iter().find(|l| l.action == action);
         if let Some(i) = (0..data.map_or(0, |d| d.extra.len())).find(|i| key == k_extra(*i)) {
             return Some(vec![Event::ListExtra(action, i)]);
@@ -706,6 +716,25 @@ impl Page {
         }
     }
 
+    /// The scroll follows a focus that changes node; a moved row keeps its
+    /// button's key, so its new place is followed here.
+    fn follow_list(&mut self, cx: &mut impl Follow) {
+        // What the laid out rows were translated by.
+        let shown = self.list_scroll.offset();
+        self.list_scroll.follow(k_list(), cx);
+        let now = cx
+            .focused_within(k_list())
+            .zip(cx.rect_of(k_list()))
+            .map(|((key, rect), area)| (key, rect.y - area.y + shown, rect.h));
+        let before = std::mem::replace(&mut self.focus_at, now.map(|(k, top, _)| (k, top)));
+        if let (Some((key, top, h)), Some((was, at))) = (now, before) {
+            if key == was && (top - at).abs() > 0.5 {
+                self.list_scroll.scroll_to_show(top, top + h);
+                cx.redraw();
+            }
+        }
+    }
+
     /// A vertical wheel turn over `key`.
     pub fn wheel(&mut self, key: Key, dy: f32) {
         if self.ask.is_some() || self.entry.is_some() {
@@ -721,7 +750,7 @@ impl Page {
 
     pub fn follow(&mut self, cx: &mut impl Follow) {
         if self.sheet.is_some() {
-            self.list_scroll.follow(k_list(), cx);
+            self.follow_list(cx);
         }
         self.nav.follow(k_nav(), cx);
         let key = if self.query.is_empty() {

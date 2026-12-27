@@ -8,11 +8,9 @@ use celestina_app::{Key, ViewCx};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
-use super::{
-    address::{k_suggestion, Search},
-    centred, display_host, floating_card, glyph, line, text_style,
-};
-use crate::copy;
+use crate::kit::{centred, display_host, floating_card, glyph, line, text_style};
+use berilo_copy as copy;
+use berilo_settings_ui as prefs_ui;
 
 /// Rows any setting can ask for, the search row included.
 pub const MAX_ROWS: usize = 12;
@@ -22,6 +20,54 @@ pub const MAX_QUERY_CHARS: usize = 256;
 pub const WIDTH: f32 = 520.0;
 /// Row height with two lines (preview); token candidate.
 pub const ROW_HEIGHT: f32 = 44.0;
+
+/// What the person's settings let the card list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sources {
+    pub tabs: bool,
+    pub history: bool,
+    pub bookmarks: bool,
+    /// The search engine's own suggestions, asked while typing.
+    pub engine: bool,
+    /// Rows shown at most, the search row included.
+    pub total: usize,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            tabs: true,
+            history: true,
+            bookmarks: true,
+            engine: false,
+            total: 8,
+        }
+    }
+}
+
+/// What bare words and keywords search with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Search {
+    pub sources: Sources,
+    pub keyword: String,
+    pub name: String,
+    pub template: String,
+    /// The person's engines, keyword and template.
+    pub own: Vec<(String, String)>,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        let engine = berilo_core::omnibox::DEFAULT_ENGINE;
+        Self {
+            sources: Sources::default(),
+            keyword: engine.keyword.to_owned(),
+            name: copy::ENGINE_DUCKDUCKGO.to_owned(),
+            template: engine.template.to_owned(),
+            own: Vec::new(),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Suggestion {
@@ -129,7 +175,7 @@ fn bare(url: &str) -> String {
 /// The name of the engine `text` goes to: a keyword's, else the chosen one's.
 fn searched_with(text: &str, search: &Search) -> String {
     let keyword = text.split_once(' ').map_or("", |(k, _)| k);
-    let house = crate::copy::SETTINGS_TEXTS
+    let house = copy::SETTINGS_TEXTS
         .engines
         .iter()
         .find(|(k, _)| *k == keyword);
@@ -264,6 +310,10 @@ pub fn add_engine(items: &mut Vec<Suggestion>, texts: Vec<String>, search: &Sear
     added
 }
 
+pub fn k_suggestion(i: usize) -> Key {
+    Key::indexed("suggestion", i as u64)
+}
+
 pub fn k_card() -> Key {
     Key::named("suggestions")
 }
@@ -315,7 +365,7 @@ pub fn card(
                     )),
             );
         if i == selected {
-            row = crate::prefs_ui::current(row, cx.theme.radius_button);
+            row = prefs_ui::current(row, cx.theme.radius_button);
         }
         card = card.child(row);
     }

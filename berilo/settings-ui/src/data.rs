@@ -78,6 +78,8 @@ fn named(setting: &Setting, settings: &Settings, texts: &Texts) -> String {
 fn changes(now: &Settings, next: &Settings) -> usize {
     let rows = ALL.iter().filter(|s| s.value(now) != s.value(next)).count();
     let lists = [
+        now.bar_order != next.bar_order,
+        now.column_order != next.column_order,
         now.never_sleep != next.never_sleep,
         now.own_engines != next.own_engines,
         now.own_lists != next.own_lists,

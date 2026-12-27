@@ -90,6 +90,11 @@ settings! {
 
     sidebar_side: Side = Side::default(),
     density: Density = Density::default(),
+    bar_thickness: BarThickness = BarThickness::default(),
+    /// Every item once, in the order the bar shows them.
+    bar_order: Vec<BarItem> = BarItem::ALL.to_vec(),
+    /// Every block once, from the top of the column.
+    column_order: Vec<ColumnItem> = ColumnItem::ALL.to_vec(),
     pin_columns: PinColumns = PinColumns::default(),
     compact_delay: CompactDelay = CompactDelay::default(),
     dark: DarkMode = DarkMode::default(),

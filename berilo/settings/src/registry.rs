@@ -65,6 +65,7 @@ pub struct TextId {
 pub enum ActionId {
     DefaultBrowser,
     DarkSites,
+    BarOrder,
     NeverSleep,
     Engines,
     HomeRestore,
@@ -387,6 +388,8 @@ pub static ALL: &[Setting] = &[
     row!(General 2, "printer", choice print: Print),
     row!(Appearance 0, "view-list", choice sidebar_side: Side),
     row!(Appearance 0, "view-details", choice density: Density),
+    row!(Appearance 0, "view-list", choice bar_thickness: BarThickness),
+    row!(Appearance 0, "view-details", action "bar_order" BarOrder),
     row!(Appearance 0, "view-grid", choice pin_columns: PinColumns),
     row!(Appearance 0, "hourglass", choice compact_delay: CompactDelay),
     row!(Appearance 1, "moon", choice dark: DarkMode),

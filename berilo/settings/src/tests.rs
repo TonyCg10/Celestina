@@ -453,3 +453,22 @@ fn a_folder_that_is_never_downloaded_into_is_refused_as_typed() {
     let good = format!("{home}/Documentos");
     assert_eq!(TextRule::Folder.clean(&good), Some(good.clone()));
 }
+
+#[test]
+fn an_order_is_kept_and_a_bad_one_falls_back() {
+    let mut chosen = Settings::default();
+    chosen.bar_order.swap(0, 5);
+    chosen.column_order.reverse();
+    let text = to_text(&chosen).unwrap_or_default();
+    assert_eq!(parse(&text).settings, chosen);
+    for bad in [
+        r#"column_order = ["tabs", "profile"]"#,
+        r#"column_order = ["tabs", "tabs", "pinned", "profile"]"#,
+        r#"column_order = ["tabs", "profile", "pinned", "new-tab", "other"]"#,
+        "column_order = 3",
+    ] {
+        let loaded = parse(bad);
+        assert_eq!(loaded.settings, Settings::default(), "{bad}");
+        assert_eq!(loaded.bad, ["column_order"], "{bad}");
+    }
+}

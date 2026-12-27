@@ -47,6 +47,12 @@ choices! {
     Print default Viewer { Viewer = "viewer", Save = "save" }
     Side default Left { Left = "left", Right = "right" }
     Density default Normal { Normal = "normal", Compact = "compact" }
+    /// What the icon column's top bar holds; its order is `Settings::bar_order`.
+    BarItem default Space { Space = "space", Back = "back", Forward = "forward", Reload = "reload", Home = "home", Address = "address", Downloads = "downloads", Settings = "settings" }
+    /// What the icon column holds; its order is `Settings::column_order`.
+    ColumnItem default Profile { Profile = "profile", Pinned = "pinned", Tabs = "tabs", NewTab = "new-tab" }
+    /// The icon column's top bar and column.
+    BarThickness default Thin { Thin = "thin", Medium = "medium", Wide = "wide" }
     PinColumns default Four { Three = "3", Four = "4", Five = "5" }
     CompactDelay default Ms250 { None = "0", Ms250 = "250", Ms500 = "500" }
     DarkMode default Auto { Auto = "auto", Always = "always", Dimmed = "dimmed", Off = "off" }

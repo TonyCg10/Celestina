@@ -17,19 +17,17 @@ use celestina_app::{
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, ListKey, View};
 
-use super::{
-    centred, glyph,
-    suggestions::{self, Pick, Suggestion},
-    text_style, Effect, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS,
-};
+use super::{centred, glyph, text_style, Effect, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS};
 use crate::copy;
+pub(super) use crate::web::kit::BUTTON;
+use crate::web::suggestions::{self, Pick, Suggestion};
+pub use crate::web::suggestions::{k_suggestion, Search, Sources};
 
 /// The text field the bar edits in.
 pub const FIELD: FieldId = FieldId(0xBE02);
 /// The bar's inner measures: the lead glyph and a trailing button (D13). Its
 /// side padding and gap are the theme's `spacing.md` and `spacing.sm`.
 const LEAD: f32 = 18.0;
-pub(super) const BUTTON: f32 = 28.0;
 /// A character's width as a share of the type size, as `line` estimates it.
 const CHAR_WIDTH: f32 = 0.56;
 
@@ -58,10 +56,6 @@ pub fn k_share_stop() -> Key {
 pub fn k_recording() -> Key {
     Key::named("address-recording")
 }
-pub fn k_suggestion(i: usize) -> Key {
-    Key::indexed("suggestion", i as u64)
-}
-
 pub struct Address {
     pub(crate) editing: bool,
     /// Editing happens in the home page's field, not in the sidebar's bar.
@@ -128,54 +122,6 @@ impl Address {
         self.items.clear();
         self.selected = 0;
         self.remote = Remote::default();
-    }
-}
-
-/// What the person's settings let the card list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Sources {
-    pub tabs: bool,
-    pub history: bool,
-    pub bookmarks: bool,
-    /// The search engine's own suggestions, asked while typing.
-    pub engine: bool,
-    /// Rows shown at most, the search row included.
-    pub total: usize,
-}
-
-impl Default for Sources {
-    fn default() -> Self {
-        Self {
-            tabs: true,
-            history: true,
-            bookmarks: true,
-            engine: false,
-            total: 8,
-        }
-    }
-}
-
-/// What bare words and keywords search with.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Search {
-    pub sources: Sources,
-    pub keyword: String,
-    pub name: String,
-    pub template: String,
-    /// The person's engines, keyword and template.
-    pub own: Vec<(String, String)>,
-}
-
-impl Default for Search {
-    fn default() -> Self {
-        let engine = berilo_core::omnibox::DEFAULT_ENGINE;
-        Self {
-            sources: Sources::default(),
-            keyword: engine.keyword.to_owned(),
-            name: crate::copy::ENGINE_DUCKDUCKGO.to_owned(),
-            template: engine.template.to_owned(),
-            own: Vec::new(),
-        }
     }
 }
 
@@ -637,9 +583,15 @@ fn shown_page(ui: &Ui, profile: &Profile) -> Option<Display> {
 pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: bool) -> View {
     let stop = ui.safety.share_active && !framed;
     let room = resting_room(ui, inner, stop, cx.theme).max(0.0);
+    let (height, radius) = if framed {
+        let frame = ui.frame();
+        (frame.element, frame.radius(cx.theme.metrics.radius.window))
+    } else {
+        (ADDRESS_HEIGHT, ADDRESS_RADIUS)
+    };
     let mut plate = centred(view::row(k_address()))
-        .height(ADDRESS_HEIGHT)
-        .radius(ADDRESS_RADIUS)
+        .height(height)
+        .radius(radius)
         .padding_xy(cx.theme.spacing.md, 0.0)
         .gap(cx.theme.spacing.sm)
         .fill(Role::ControlFill);

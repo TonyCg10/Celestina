@@ -1,5 +1,6 @@
 //! The downloads panel over the sidebar's bottom row, and the downloads button with its progress ring.
 
+use crate::web::frame::wash_ink;
 use berilo_core::{download::Class, SidebarMode};
 use berilo_engine::DownloadState;
 use celestina_app::{
@@ -205,9 +206,8 @@ pub fn downloads(rows: &[Row], x: f32, lift: f32, top: Option<f32>, cx: &ViewCx<
     card
 }
 
-fn arc(fraction: f32) -> ShapePath {
+fn arc(fraction: f32, centre: f32) -> ShapePath {
     let mut path = ShapePath::new();
-    let centre = RING_SIZE / 2.0;
     let steps = ((fraction.clamp(0.0, 1.0) * 60.0).ceil() as usize).max(1);
     for i in 0..=steps {
         let angle = -std::f32::consts::FRAC_PI_2
@@ -226,8 +226,9 @@ fn arc(fraction: f32) -> ShapePath {
 }
 
 /// The downloads button: an icon button, with a progress ring while
-/// something downloads.
-pub fn downloads_button(ui: &Ui, beside: bool, cx: &ViewCx<'_>) -> View {
+/// something downloads. `frame` is the side and corner it takes in the icon
+/// column's bar, where it washes as the buttons beside it.
+pub fn downloads_button(ui: &Ui, beside: bool, frame: Option<(f32, f32)>, cx: &ViewCx<'_>) -> View {
     let mut label = Label::new(copy::DOWNLOADS);
     if beside {
         label = label.beside();
@@ -235,9 +236,11 @@ pub fn downloads_button(ui: &Ui, beside: bool, cx: &ViewCx<'_>) -> View {
     let Some(progress) = ui.download_ring() else {
         return icon_button(k_downloads(), "arrow-down", label, true, cx);
     };
+    let side = frame.map_or(RING_SIZE, |(side, _)| side);
+    let centre = side / 2.0;
     let mut parts = vec![DrawPart {
         shape: DrawShape::Line {
-            path: arc(1.0),
+            path: arc(1.0, centre),
             width: RING_WIDTH,
         },
         ink: Ink::of(Role::ControlFill),
@@ -245,14 +248,22 @@ pub fn downloads_button(ui: &Ui, beside: bool, cx: &ViewCx<'_>) -> View {
     if progress > 0.0 {
         parts.push(DrawPart {
             shape: DrawShape::Line {
-                path: arc(progress),
+                path: arc(progress, centre),
                 width: RING_WIDTH,
             },
             ink: Ink::of(Role::Accent),
         });
     }
+    if let Some((_, radius)) = frame {
+        let lit = cx.lit(k_downloads());
+        let wash = DrawPart {
+            shape: DrawShape::Plate { radius },
+            ink: wash_ink(k_downloads(), lit.hovered || lit.pressed, cx),
+        };
+        parts.insert(0, wash);
+    }
     let mut ring = view::draw(k_downloads(), parts)
-        .size(RING_SIZE, RING_SIZE)
+        .size(side, side)
         .interactive()
         .focusable()
         .label(label.label_text(true))

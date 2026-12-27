@@ -10,7 +10,7 @@ use celestina_app::{wheel_key, Key};
 use celestina_app_kit::scroll::{Follow, ScrollGesture};
 use celestina_paint::Rect;
 
-use crate::{data, view::matches, *};
+use crate::{data, order, view::matches, *};
 
 /// Every row titled by its id; a menu's options named `opcion0`…, and
 /// `dns` with an accented note and a named option.
@@ -45,6 +45,14 @@ fn texts() -> Texts {
         words: words.leak(),
         engines: &[("d", "Pato")],
         lists: &[],
+        order: OrderWords {
+            bar_title: "",
+            column_title: "",
+            bar: &[],
+            column: &[],
+            up: "",
+            down: "",
+        },
         search: "",
         results: "",
         found: |n| n.to_string(),
@@ -268,6 +276,56 @@ fn a_disabled_row_does_nothing() {
     };
     let events = Page::new().click(k_setting("packages"), &Settings::default(), &facts);
     assert_eq!(events, Some(Vec::new()));
+}
+
+/// The sheet's layout: 300 shown of 600, with the focus at `.1` px down.
+struct Focused(Key, f32);
+
+impl Follow for Focused {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn reduced_motion(&self) -> bool {
+        true
+    }
+    fn rect_of(&self, key: Key) -> Option<Rect> {
+        let h = if key == self.0 { 300.0 } else { 600.0 };
+        Some(Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h,
+        })
+    }
+    fn focused_within(&self, _: Key) -> Option<(Key, Rect)> {
+        let rect = Rect {
+            x: 0.0,
+            y: self.1,
+            w: 20.0,
+            h: 20.0,
+        };
+        Some((Key::named("moved"), rect))
+    }
+    fn scroll_gesture(&self) -> ScrollGesture {
+        ScrollGesture::default()
+    }
+    fn redraw(&mut self) {}
+}
+
+#[test]
+fn a_moved_row_stays_in_sight() {
+    let mut page = Page::new();
+    page.open_list(ActionId::BarOrder);
+    let settings = Settings::default();
+    page.follow(&mut Focused(k_list(), 0.0));
+    let key = order::k_move(order::List::Bar, "space", false);
+    page.click(key, &settings, &Facts::default());
+    // The same button, now below what shows.
+    let mut moved = Focused(k_list(), 400.0);
+    page.follow(&mut moved);
+    // The next frame's tick is the one that eases.
+    page.follow(&mut moved);
+    assert_eq!(page.list_scroll.offset(), 120.0);
 }
 
 /// A layout where every area is 500 tall over 2000 of content.
@@ -827,4 +885,27 @@ fn a_changed_row_resets_alone_or_with_all() {
         page.refused,
         Some((ShortcutId::Print, Refused::Taken(ShortcutId::Home)))
     );
+}
+
+#[test]
+fn the_order_sheet_moves_one_step_and_stops_at_the_ends() {
+    use berilo_settings::{BarItem, ColumnItem};
+
+    use crate::order::{click, k_move, List};
+
+    let settings = Settings::default();
+    let down = click(k_move(List::Bar, "space", false), &settings);
+    assert_eq!(
+        down.map(|s| s.bar_order[..2].to_vec()),
+        Some(vec![BarItem::Back, BarItem::Space])
+    );
+    let up = click(k_move(List::Column, "new-tab", true), &settings);
+    assert_eq!(up.map(|s| s.column_order[2]), Some(ColumnItem::NewTab));
+    for key in [
+        k_move(List::Bar, "space", true),
+        k_move(List::Column, "new-tab", false),
+    ] {
+        assert_eq!(click(key, &settings), Some(settings.clone()));
+    }
+    assert_eq!(click(Key::named("other"), &settings), None);
 }

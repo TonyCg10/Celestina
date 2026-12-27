@@ -2731,21 +2731,21 @@ mod sidebar_width {
     }
 
     #[test]
-    fn the_rail_is_64_px_with_44_px_tiles_and_the_page_after_it() {
+    fn the_rail_is_as_wide_as_the_bar_and_the_page_comes_after_both() {
         let (ui, p) = railed();
         let tree = laid_out(window_of(&ui, &p), SIZE);
         let column = rect_of(&tree, k_sidebar());
         assert_eq!(
             (column.x, column.y, column.w, column.h),
-            (0.0, 0.0, 64.0, SIZE.1)
+            (0.0, 0.0, 48.0, SIZE.1)
         );
         for key in [k_profile(), k_pin(TabId(1)), k_tab(TabId(11)), k_new_tab()] {
-            assert_eq!(rect_of(&tree, key).w, 44.0, "{key:?}");
+            assert_eq!(rect_of(&tree, key).w, 36.0, "{key:?}");
         }
         let page = sheets::page_rect(&ui, SIZE, &Theme::dark());
         assert_eq!(
             (page.x, page.y, page.w, page.h),
-            (64.0, 64.0, SIZE.0 - 64.0, SIZE.1 - 64.0),
+            (48.0, 48.0, SIZE.0 - 48.0, SIZE.1 - 48.0),
             "sheets measure from the frame"
         );
     }
@@ -2761,7 +2761,7 @@ mod sidebar_width {
         let rect = rect_of(&tree, Key::named("frame-bar"));
         assert_eq!(
             (rect.x, rect.y, rect.w, rect.h),
-            (64.0, 0.0, SIZE.0 - 64.0, 64.0)
+            (48.0, 0.0, SIZE.0 - 48.0, 48.0)
         );
         for key in [k_profile(), k_pin(TabId(1)), k_tab(TabId(11)), k_new_tab()] {
             assert!(has_key(column, key) && !has_key(bar, key), "{key:?}");
@@ -2790,11 +2790,11 @@ mod sidebar_width {
         }
         assert!(!has_key(field, address::k_share_stop()));
         let frame = rect_of(&tree, Key::named("page-frame"));
-        assert_eq!((frame.x, frame.y), (64.0, 64.0));
+        assert_eq!((frame.x, frame.y), (48.0, 48.0));
         let page = rect_of(&tree, Key::named("page"));
         assert_eq!(
             (page.x + page.w, page.y, page.y + page.h),
-            (SIZE.0, 64.0, SIZE.1),
+            (SIZE.0, 48.0, SIZE.1),
             "flush under the bar"
         );
         Ok(())
@@ -2808,12 +2808,12 @@ mod sidebar_width {
             ..Default::default()
         });
         let tree = laid_out(window_of(&ui, &p), SIZE);
-        assert_eq!(rect_of(&tree, k_sidebar()).x, SIZE.0 - 64.0);
+        assert_eq!(rect_of(&tree, k_sidebar()).x, SIZE.0 - 48.0);
         assert_eq!(rect_of(&tree, Key::named("frame-bar")).x, 0.0);
         let corner = rect_of(&tree, Key::named("frame-corner"));
-        assert_eq!((corner.x, corner.y), (SIZE.0 - 80.0, 64.0));
+        assert_eq!((corner.x, corner.y), (SIZE.0 - 66.0, 48.0));
         let page = rect_of(&tree, Key::named("page"));
-        assert_eq!((page.x, page.x + page.w), (0.0, SIZE.0 - 64.0 - 3.0));
+        assert_eq!((page.x, page.x + page.w), (0.0, SIZE.0 - 48.0 - 3.0));
         let (x, width) = rail::address_span(&ui, SIZE.0);
         let field = rect_of(&tree, address::k_address());
         assert!((field.x - x).abs() <= 1.0 && field.w == width, "{field:?}");
@@ -2833,13 +2833,135 @@ mod sidebar_width {
                 ("suggestions", address::card_origin(&ui, SIZE.0, &theme)),
                 ("sheets", sheets::anchor(&ui, SIZE.0, &theme)),
             ] {
-                assert!((x - field.x).abs() <= 1.0 && y == 68.0, "{what}: {x} {y}");
+                assert!((x - field.x).abs() <= 1.0 && y == 52.0, "{what}: {x} {y}");
             }
             ui.click(k_downloads(), &mut p);
             let tree = laid_out(window_of(&ui, &p), SIZE);
             let panel = rect_of(&tree, safety::k_panel());
-            assert_eq!((panel.x + panel.w, panel.y), (SIZE.0 - 8.0, 68.0));
+            assert_eq!((panel.x + panel.w, panel.y), (SIZE.0 - 8.0, 52.0));
         }
+    }
+
+    #[test]
+    fn the_column_says_where_each_block_starts() {
+        let (ui, p) = railed();
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let top = |key| rect_of(&tree, key).y;
+        let pins = Key::named("pin");
+        let tabs = Key::named("app-window");
+        assert!(top(k_profile()) < top(pins) && top(pins) < top(k_pin(TabId(1))));
+        assert!(top(k_pin(TabId(1))) < top(tabs) && top(tabs) < top(k_tab(TabId(11))));
+        let (mut ui, mut p) = railed();
+        p.pinned.clear();
+        ui.note_active(&p, Some(TabId(11)));
+        let view = window_of(&ui, &p);
+        assert!(!has_key(&view, pins) && has_key(&view, tabs));
+    }
+
+    #[test]
+    fn the_bar_and_the_column_follow_the_chosen_order() {
+        use crate::prefs::{BarItem, ColumnItem, Settings};
+        let (mut ui, mut p) = railed();
+        ui.set_settings_values(Settings {
+            bar_order: vec![
+                BarItem::Downloads,
+                BarItem::Address,
+                BarItem::Settings,
+                BarItem::Home,
+                BarItem::Reload,
+                BarItem::Forward,
+                BarItem::Back,
+                BarItem::Space,
+            ],
+            column_order: vec![
+                ColumnItem::NewTab,
+                ColumnItem::Tabs,
+                ColumnItem::Pinned,
+                ColumnItem::Profile,
+            ],
+            ..Default::default()
+        });
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let x = |key| rect_of(&tree, key).x;
+        assert!(x(k_downloads()) < x(address::k_address()));
+        assert!(x(address::k_address()) < x(k_settings()) && x(k_settings()) < x(k_home()));
+        assert!(x(k_back()) < x(k_header()));
+        let y = |key| rect_of(&tree, key).y;
+        assert!(y(k_new_tab()) < y(k_tab(TabId(11))));
+        assert!(y(k_tab(TabId(11))) < y(k_pin(TabId(1))));
+        assert!(y(k_pin(TabId(1))) < y(k_profile()));
+        let (at, width) = rail::address_span(&ui, SIZE.0);
+        let field = rect_of(&tree, address::k_address());
+        assert!((field.x - at).abs() <= 1.0 && field.w == width, "{field:?}");
+        ui.click(k_downloads(), &mut p);
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let button = rect_of(&tree, k_downloads());
+        assert_eq!(rect_of(&tree, safety::k_panel()).x, button.x);
+    }
+
+    #[test]
+    fn a_hover_wash_is_as_big_as_its_element_and_no_bigger() {
+        let (ui, p) = railed();
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        for (wash, element) in [("wash-tile", k_pin(TabId(1))), ("wash-space", k_header())] {
+            let (wash, element) = (rect_of(&tree, Key::named(wash)), rect_of(&tree, element));
+            assert_eq!(
+                (wash.x, wash.y, wash.w, wash.h),
+                (element.x, element.y, element.w, element.h)
+            );
+        }
+    }
+
+    #[test]
+    fn the_profile_and_new_tab_are_not_lifted_twice() {
+        let (ui, p) = railed();
+        let view = window_of(&ui, &p);
+        for key in [k_profile(), k_new_tab()] {
+            let kind = node(&view, key).map(|v| &v.kind);
+            assert!(matches!(kind, Some(celestina_ui::ViewKind::Draw { .. })));
+        }
+    }
+
+    #[test]
+    fn the_titled_sidebar_header_shows_the_pointer_over_it() {
+        let (mut ui, mut p) = railed();
+        ui.set_mode(SidebarMode::Full);
+        for (phase, over) in [(PointerPhase::Enter, true), (PointerPhase::Leave, false)] {
+            ui.pointer(k_header(), &pointer(phase, (5.0, 5.0), None), &mut p);
+            let view = window_of(&ui, &p);
+            let plate = node(&view, Key::named("space-header-plate"));
+            let filled = plate.is_some_and(|v| {
+                matches!(v.kind, celestina_ui::ViewKind::Box { fill: Some(_), .. })
+            });
+            assert_eq!(filled, over, "{phase:?}");
+        }
+    }
+
+    #[test]
+    fn a_wide_bar_keeps_the_old_thickness_with_44_px_elements() {
+        let (mut ui, p) = railed();
+        ui.set_settings_values(crate::prefs::Settings {
+            bar_thickness: crate::prefs::BarThickness::Wide,
+            ..Default::default()
+        });
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        assert_eq!(rect_of(&tree, k_sidebar()).w, 64.0);
+        assert_eq!(rect_of(&tree, Key::named("frame-bar")).h, 64.0);
+        let elements = [
+            k_profile(),
+            k_pin(TabId(1)),
+            k_tab(TabId(11)),
+            k_new_tab(),
+            k_back(),
+            k_reload(),
+            k_downloads(),
+            k_settings(),
+            address::k_address(),
+        ];
+        for key in elements {
+            assert_eq!(rect_of(&tree, key).h, 44.0, "{key:?}");
+        }
+        assert_eq!(rect_of(&tree, k_header()).h, 44.0);
     }
 
     #[test]
@@ -2850,6 +2972,15 @@ mod sidebar_width {
             let view = window_of(&ui, &p);
             assert!(!has_key(&view, Key::named("frame-bar")), "{mode:?}");
             assert!(!has_key(&view, Key::named("frame-corner")), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_space_selector_shows_the_pointer_over_it() {
+        let (mut ui, mut p) = railed();
+        for (phase, over) in [(PointerPhase::Enter, true), (PointerPhase::Leave, false)] {
+            ui.pointer(k_header(), &pointer(phase, (5.0, 5.0), None), &mut p);
+            assert_eq!(ui.hover == Some(k_header()), over, "{phase:?}");
         }
     }
 

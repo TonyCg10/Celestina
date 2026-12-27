@@ -2,7 +2,7 @@
 
 use berilo_settings::{ActionId, SectionWords, Words};
 
-use crate::keys::KeyNames;
+use crate::{keys::KeyNames, order::OrderWords};
 
 /// The words of one list sheet.
 #[derive(Debug)]
@@ -23,6 +23,7 @@ pub struct Texts {
     /// The house search engines, keyword and name.
     pub engines: &'static [(&'static str, &'static str)],
     pub lists: &'static [ListWords],
+    pub order: OrderWords,
     pub search: &'static str,
     pub results: &'static str,
     pub found: fn(usize) -> String,

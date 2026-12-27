@@ -123,6 +123,33 @@ const TEXTS: &[Texts] = &[
     },
 ];
 const ENGINES_KEY: &str = "own_engines";
+const BAR_ORDER: &str = "bar_order";
+const COLUMN_ORDER: &str = "column_order";
+
+/// Every item once, by its word; anything else is not an order.
+fn read_order<C: Choice + PartialEq>(raw: &Toml) -> Option<Vec<C>> {
+    let words = raw.as_array()?;
+    let order: Vec<C> = words
+        .iter()
+        .filter_map(|w| {
+            C::ALL
+                .iter()
+                .copied()
+                .find(|c| Some(c.word()) == w.as_str())
+        })
+        .collect();
+    let whole = words.len() == C::ALL.len() && C::ALL.iter().all(|c| order.contains(c));
+    whole.then_some(order)
+}
+
+fn order_words<C: Choice>(order: &[C]) -> Toml {
+    Toml::Array(
+        order
+            .iter()
+            .map(|c| Toml::String(c.word().to_owned()))
+            .collect(),
+    )
+}
 const SHORTCUTS_KEY: &str = "shortcuts";
 /// Written even at their factory value: without the key, the start takes the
 /// choice from where older versions kept it.
@@ -149,7 +176,7 @@ fn choice_words(id: &str) -> Option<Vec<&'static str>> {
     }
     words!(
         start: Start, new_tab: NewTab, window_size: WindowSize, external_links: ExternalLinks,
-        print: Print, sidebar_side: Side, density: Density, pin_columns: PinColumns,
+        print: Print, sidebar_side: Side, density: Density, bar_thickness: BarThickness, pin_columns: PinColumns,
         compact_delay: CompactDelay, dark: DarkMode, zoom: Zoom, min_font: MinFont,
         frame_rate: FrameRate, sleep: SleepAfter, after_close: AfterClose,
         middle_click: MiddleClick, suggest_count: SuggestCount, home_count: HomeCount, dns: Dns,
@@ -223,6 +250,16 @@ pub fn parse(text: &str) -> Loaded {
             matches!(raw.as_str(), Some("preguntar" | "descargas")),
         );
     }
+    if let Some(raw) = table.get(BAR_ORDER) {
+        let order = read_order(raw);
+        keep(BAR_ORDER, order.is_some());
+        settings.bar_order = order.unwrap_or_else(|| BarItem::ALL.to_vec());
+    }
+    if let Some(raw) = table.get(COLUMN_ORDER) {
+        let order = read_order(raw);
+        keep(COLUMN_ORDER, order.is_some());
+        settings.column_order = order.unwrap_or_else(|| ColumnItem::ALL.to_vec());
+    }
     for texts in TEXTS {
         let Some(raw) = table.get(texts.key) else {
             continue;
@@ -259,7 +296,14 @@ pub fn parse(text: &str) -> Loaded {
                 Some(Kind::Choice { text: Some(_), .. })
             )
             || TEXTS.iter().any(|t| t.key == key)
-            || [ENGINES_KEY, SHORTCUTS_KEY, OLD_DOWNLOADS].contains(&key.as_str()))
+            || [
+                ENGINES_KEY,
+                SHORTCUTS_KEY,
+                OLD_DOWNLOADS,
+                BAR_ORDER,
+                COLUMN_ORDER,
+            ]
+            .contains(&key.as_str()))
         {
             keep(key, false);
         }
@@ -336,6 +380,12 @@ pub fn to_text(settings: &Settings) -> std::io::Result<String> {
         if let Some(raw) = raw {
             table.insert(row.id.to_owned(), raw);
         }
+    }
+    if settings.bar_order != factory.bar_order {
+        table.insert(BAR_ORDER.to_owned(), order_words(&settings.bar_order));
+    }
+    if settings.column_order != factory.column_order {
+        table.insert(COLUMN_ORDER.to_owned(), order_words(&settings.column_order));
     }
     let mut copy = settings.clone();
     for texts in TEXTS {

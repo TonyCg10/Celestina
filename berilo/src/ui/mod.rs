@@ -20,9 +20,7 @@ pub mod sheets;
 pub mod sidebar;
 pub mod space_dialog;
 pub mod spaces;
-pub mod suggestions;
 pub mod tabs;
-pub mod vault;
 pub mod window;
 
 #[cfg(test)]
@@ -38,15 +36,16 @@ use berilo_core::{
     SIDEBAR_MIN,
 };
 use berilo_page::zoom::Step;
-use celestina_app::{Key, MenuItem, Notice, NoticeAction, NoticeKind, ViewCx};
-use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_ui::{
-    view, ButtonMask, Ink, PointerButton, PointerEvent, PointerPhase, PointerSpec, UiEvent, View,
-};
+use celestina_app::{Key, MenuItem, Notice, NoticeAction, NoticeKind};
+use celestina_paint::{Role, Theme};
+use celestina_ui::{view, Ink, PointerButton, PointerEvent, PointerPhase, UiEvent, View};
 
 use crate::prefs::{AfterClose, Density, NewTab, Side};
 pub use crate::prefs_ui::Shortcut;
 
+pub use crate::web::frame::Frame;
+pub use crate::web::kit::{centred, display_host, floating_card, glyph, line, spread, text_style};
+pub use crate::web::{suggestions, vault_panel as vault};
 use address::Address;
 use profile_dialog::ProfileDialog;
 use profile_menu::{ProfileEntry, ProfileState};
@@ -57,9 +56,7 @@ use space_dialog::SpaceDialog;
 pub const MIN_WIDTH: f32 = SIDEBAR_MIN as f32;
 pub const MAX_WIDTH: f32 = SIDEBAR_MAX as f32;
 pub const DEFAULT_WIDTH: f32 = SIDEBAR_DEFAULT as f32;
-/// The icon column's width, its tiles' width and the drag band's width.
-pub const RAIL_WIDTH: f32 = 64.0;
-pub const RAIL_TILE: f32 = 44.0;
+/// The drag band's width.
 pub const HANDLE_WIDTH: f32 = 8.0;
 /// Padding between the sidebar's edge and its content.
 pub const SIDE_PAD: f32 = 6.0;
@@ -158,22 +155,6 @@ pub fn k_dialog_name() -> Key {
 }
 pub fn k_dialog_profile() -> Key {
     Key::named("dialog-profile")
-}
-
-pub fn text_style(size: f32, weight: Weight, role: Role) -> TextStyle {
-    TextStyle {
-        size,
-        weight,
-        tabular: false,
-        role,
-    }
-}
-
-/// A one-line label cut with an ellipsis past `room` px.
-pub fn line(key: Key, text: &str, room: f32, size: f32, weight: Weight, role: Role) -> View {
-    view::text(key, text, text_style(size, weight, role))
-        .elide()
-        .max_width(room)
 }
 
 /// What the interface asks of the window; the browser does these because they
@@ -477,6 +458,9 @@ impl Ui {
 
     /// The height of a tab row at the chosen density.
     pub fn tab_row_height(&self) -> f32 {
+        if self.mode == SidebarMode::Rail {
+            return self.frame().element;
+        }
         match self.settings.values.density {
             Density::Normal => TAB_ROW,
             Density::Compact => TAB_ROW_COMPACT,
@@ -485,10 +469,18 @@ impl Ui {
 
     /// The height of a pinned tab at the chosen density.
     pub fn pin_height(&self) -> f32 {
+        if self.mode == SidebarMode::Rail {
+            return self.frame().element;
+        }
         match self.settings.values.density {
             Density::Normal => PIN_HEIGHT,
             Density::Compact => PIN_HEIGHT_COMPACT,
         }
+    }
+
+    /// The measures of the icon column's frame at the chosen thickness.
+    pub fn frame(&self) -> Frame {
+        Frame::of(self.settings.values.bar_thickness)
     }
 
     pub fn mode(&self) -> SidebarMode {
@@ -514,7 +506,7 @@ impl Ui {
     pub fn sidebar_width(&self) -> f32 {
         match self.mode {
             SidebarMode::Full => self.width,
-            SidebarMode::Rail => RAIL_WIDTH,
+            SidebarMode::Rail => self.frame().thickness,
             SidebarMode::Compact => 0.0,
         }
     }
@@ -1001,6 +993,8 @@ impl Ui {
                 (PointerPhase::Release, Some(PointerButton::Left)) => {
                     return self.click(key, profile);
                 }
+                // The hover below; a press or a wheel does nothing here.
+                (PointerPhase::Enter | PointerPhase::Move | PointerPhase::Leave, _) => {}
                 _ => return Vec::new(),
             }
         }
@@ -1288,32 +1282,6 @@ impl Ui {
     }
 }
 
-/// A flex box whose children sit on its middle line.
-pub fn centred(mut node: View) -> View {
-    node.style.align_items = taffy::AlignItems::CENTER;
-    node
-}
-
-/// `node` as a card over the window's own content: liquid over what lies
-/// behind it, blurred, and nothing under it gets the pointer.
-pub fn floating_card(node: View, cx: &ViewCx<'_>) -> View {
-    let spec = PointerSpec {
-        buttons: ButtonMask::NONE,
-        ..PointerSpec::default()
-    };
-    node.haze(cx.theme.radius_lg)
-        .frosted()
-        .child(list::spread(view::pointer_area(
-            Key::named("card-catcher"),
-            spec,
-        )))
-}
-
-/// A glyph in `role`'s ink.
-pub fn glyph(key: Key, name: &'static str, size: f32, role: Role) -> View {
-    view::icon(key, name, size).tint(role)
-}
-
 /// The profile's colour as a paint ink; the accent when it has none.
 pub fn profile_ink(colour: &str) -> Ink {
     let paint = celestina_paint::Color::hex(colour); // style: allow colour from data
@@ -1330,11 +1298,4 @@ pub fn dot(key: Key, colour: &str, size: f32) -> View {
         }],
     )
     .size(size, size)
-}
-
-/// What the address bar shows for a tab until the address field exists: the
-/// host of its URL.
-pub fn display_host(url: &str) -> String {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    rest.split(['/', '?', '#']).next().unwrap_or("").to_owned()
 }

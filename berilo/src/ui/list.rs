@@ -7,7 +7,9 @@ use celestina_app::{Glide, Key, TickCx, ViewCx};
 use celestina_app_kit::scroll::WHEEL_STEP;
 use celestina_ui::{view, ButtonMask, Motion, PointerEvent, PointerSpec, View};
 
-use super::{tabs::row_spec, Effect, Held, Press, Ui, CHIP_GAP, DRAG_SLOP, SPACE_CHIP, TAB_GAP};
+use super::{
+    spread, tabs::row_spec, Effect, Held, Press, Ui, CHIP_GAP, DRAG_SLOP, SPACE_CHIP, TAB_GAP,
+};
 
 const CHIP_PITCH: f32 = SPACE_CHIP + CHIP_GAP;
 
@@ -151,14 +153,6 @@ pub(super) fn floating(
     node.style.size.width =
         width.map_or_else(|| taffy::Dimension::percent(1.0), taffy::Dimension::length);
     node.style.justify_content = taffy::JustifyContent::CENTER;
-    node
-}
-
-/// `node` over its whole parent, out of its flow.
-pub(super) fn spread(node: View) -> View {
-    let mut node = node.absolute(0.0, 0.0);
-    node.style.size.width = taffy::Dimension::percent(1.0);
-    node.style.size.height = taffy::Dimension::percent(1.0);
     node
 }
 

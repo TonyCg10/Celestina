@@ -395,6 +395,7 @@ impl<E: Host> Browser<E> {
                 // The page's own effects and sheets never arrive here.
                 ActionId::DefaultBrowser
                 | ActionId::ImportBrowsers
+                | ActionId::BarOrder
                 | ActionId::NeverSleep
                 | ActionId::Engines
                 | ActionId::OwnLists

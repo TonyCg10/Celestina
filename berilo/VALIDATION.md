@@ -744,6 +744,36 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-16](../docs/evidence/2026-12-27-ber-16.md)
 
+### VAL-BER-17-1 — The frame at its three thicknesses
+
+- **Status:** pending
+- **Related implementation:** BER-17
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** restart Berilo in the icon column; in Ajustes > Apariencia set `"Grosor de la barra"` to `"Fina"`, `"Media"` and `"Ancha"`; change Cuprita's roundness.
+- **Pass condition:** the bar and the column are 48, 56 and 64 px; the address field and every button and tile share one size; corners follow the roundness; nothing is clipped, and sheets and panels hang under the bar.
+- **Result:** not run
+- **Evidence:** [BER-17](../docs/evidence/2026-12-27-ber-17.md)
+
+### VAL-BER-17-2 — Hover on every element, and the separators
+
+- **Status:** pending
+- **Related implementation:** BER-17
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** move the pointer over the space selector, each bar button, the profile, a pin, a tab and the new tab tile.
+- **Pass condition:** every one shows the same wash and fades; a line with an icon starts each block of the column, none before the first or before the new tab tile.
+- **Result:** not run
+- **Evidence:** [BER-17](../docs/evidence/2026-12-27-ber-17.md)
+
+### VAL-BER-17-3 — The person's own order
+
+- **Status:** pending
+- **Related implementation:** BER-17
+- **Requires:** Berilo restarted after the landing
+- **Procedure:** in Ajustes > Apariencia open `"Orden de las barras"`, move items of both lists with the pointer and with the keyboard, move the downloads before the address and open its panel; restart Berilo.
+- **Pass condition:** the bar and the column follow at once, the focus stays on the moved row's button, the panel hangs under its button and the order survives the restart.
+- **Result:** not run
+- **Evidence:** [BER-17](../docs/evidence/2026-12-27-ber-17.md)
+
 ## Closed results
 
 None yet.

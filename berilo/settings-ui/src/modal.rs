@@ -12,7 +12,7 @@ use celestina_ui::{view, View};
 
 use crate::{
     k_add, k_cancel, k_change, k_close, k_entry, k_extra, k_field, k_keep, k_list, k_remove,
-    k_save, lists, view::style, Ask, Entry, Facts, Page, Sheet, Texts, ENTRY, LIST_FIELDS,
+    k_save, lists, order, view::style, Ask, Entry, Facts, Page, Sheet, Texts, ENTRY, LIST_FIELDS,
 };
 
 /// The list sheet's card, and how much smaller than the window it stays.
@@ -168,7 +168,11 @@ fn sheet_view(
         }
         list = list.child(line);
     }
-    if rows.is_empty() {
+    let ordering = sheet.action == ActionId::BarOrder;
+    if ordering {
+        list = list.child(order::view(settings, &texts.order, cx));
+    }
+    if rows.is_empty() && !ordering {
         list = list.child(paragraph(
             "settings-sheet-empty",
             words.empty,

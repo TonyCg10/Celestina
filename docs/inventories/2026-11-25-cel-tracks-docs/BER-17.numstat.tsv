@@ -1,0 +1,85 @@
+# BER-17 exact change inventory
+
+Base revision	1fd814257352a2c6308b07f86dbf1dd4a4958a0f
+Pathspec	berilo/Cargo.lock
+Pathspec	berilo/STATUS.md
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/copy/src/lib.rs
+Pathspec	berilo/settings-ui/src/data.rs
+Pathspec	berilo/settings-ui/src/lib.rs
+Pathspec	berilo/settings-ui/src/lists.rs
+Pathspec	berilo/settings-ui/src/modal.rs
+Pathspec	berilo/settings-ui/src/order.rs
+Pathspec	berilo/settings-ui/src/tests.rs
+Pathspec	berilo/settings-ui/src/words.rs
+Pathspec	berilo/settings/src/choices.rs
+Pathspec	berilo/settings/src/file.rs
+Pathspec	berilo/settings/src/lib.rs
+Pathspec	berilo/settings/src/registry.rs
+Pathspec	berilo/settings/src/tests.rs
+Pathspec	berilo/src/ui/address.rs
+Pathspec	berilo/src/ui/list.rs
+Pathspec	berilo/src/ui/mod.rs
+Pathspec	berilo/src/ui/panels.rs
+Pathspec	berilo/src/ui/rail.rs
+Pathspec	berilo/src/ui/resize.rs
+Pathspec	berilo/src/ui/spaces.rs
+Pathspec	berilo/src/ui/suggestions.rs
+Pathspec	berilo/src/ui/tests.rs
+Pathspec	berilo/src/ui/vault.rs
+Pathspec	berilo/src/ui/window.rs
+Pathspec	berilo/src/window/settings_flow.rs
+Pathspec	berilo/web/Cargo.toml
+Pathspec	berilo/web/src/frame.rs
+Pathspec	berilo/web/src/kit.rs
+Pathspec	berilo/web/src/lib.rs
+Pathspec	berilo/web/src/suggestions.rs
+Pathspec	berilo/web/src/vault_panel.rs
+Pathspec	docs/evidence/2026-12-27-ber-17.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-17.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-27-berilo-bar-plan.md
+Pathspec	docs/superpowers/specs/2026-12-27-berilo-bar-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	0	4787278ba7f152a402dcfd5c4e786a735f2b1c04a7bc5569862d9f892b9daaab	berilo/Cargo.lock
+3	0	1593e79754668585947879a8bf37f486ad0c2de03257fe4b1babcea8780187cc	berilo/STATUS.md
+30	0	bbc1ec58f1114fc54153088fb02464dbc4178b95bbfc94c0f67b6ec8fc8e2bad	berilo/VALIDATION.md
+20	0	0b78368fad5e532187f38ddd69dc49dd402637ac460d223e5369e30247941d1a	berilo/copy/src/lib.rs
+2	0	b54557b3807cda0cda74e1685e500033b95eed897353ec8c47bb4735217bf91a	berilo/settings-ui/src/data.rs
+30	1	3de31b3efe3d5b9e3037ac8d693b54fe2147f34d04a8e5e2651a03515ad4835f	berilo/settings-ui/src/lib.rs
+2	1	3db8aa9b719c1628c1520a9974105ae36b5dae22d6b5755d5c9f253683d9720b	berilo/settings-ui/src/lists.rs
+6	2	1df5bc4192d94a3c2a2d82910ccb1b93c26b1a31e4e3beb717892ee9a3d412cd	berilo/settings-ui/src/modal.rs
+140	0	051f7e45a3778eb9c61142ecf3aa482d6fbc583a94b54fadb565da53305e77a7	berilo/settings-ui/src/order.rs
+82	1	4fddb633e07059004cd12837bc1820ba73dfc82c7524b92bb453ddadb93d0303	berilo/settings-ui/src/tests.rs
+2	1	c7b2ed98bc4f2d24f3e53cbe40e98c8e0b7c2339b88657cab54b1b96db6c40bc	berilo/settings-ui/src/words.rs
+6	0	1a0b4b144047fd321ff93e741def7a9a0efd5d753034c42a6c84d397a5fa37fd	berilo/settings/src/choices.rs
+52	2	ebea2afd81e24fb3daa29e43968f8d6bae6811425509c7f1af4016e4e0da9d8a	berilo/settings/src/file.rs
+5	0	dfc0846760d881d7d0764922aab78863969dd840ebb4b1e9de8010239a35f741	berilo/settings/src/lib.rs
+3	0	19451dcddfacbc79dcd5cf02d604785a799338288e013bf590d718930a351d65	berilo/settings/src/registry.rs
+19	0	0cf85037bec49917a80dac952e1bbfcbefd527c36f3c966507c6908ddf0de655	berilo/settings/src/tests.rs
+12	60	7d4bdb613edc3fe08ab08a3ee4d066c1081f51eb077e7d360b4161c8c46dabbb	berilo/src/ui/address.rs
+3	9	a96f24125bf2662e2070b54efe8a983b062d53314f03f07c40d111f655f8fda5	berilo/src/ui/list.rs
+21	60	15f6b1ddd332d4b9f0b42fcb0646a486b960ffd4b3ee0f221ff4df39ac7f565d	berilo/src/ui/mod.rs
+18	7	51482074830f825915000ea5a6a6c3a3d5faa727b6f1e0f5b61007d8ab35fb62	berilo/src/ui/panels.rs
+227	134	8c91c9392081bca84915b365d953a570109d56b428e4208be5e97f17eabb4231	berilo/src/ui/rail.rs
+12	3	e62f1f440bddd365802641ebed5cd05179a0c93c7d707f2eec1964d503a1f46b	berilo/src/ui/resize.rs
+5	2	f61e0603d41f6d437e1672c250a8e8987980e93b456fe2858c37d3e9547b66c8	berilo/src/ui/spaces.rs
+0	413	deleted	berilo/src/ui/suggestions.rs
+143	12	f0d5741db5af684f233276b2f7633cc36a1c188e2ea04bc97d93ca89230d08e9	berilo/src/ui/tests.rs
+0	289	deleted	berilo/src/ui/vault.rs
+1	1	9e71b09905f26385ee8a42016fab71704851164d540dde76072aa23e0a1b810f	berilo/src/ui/window.rs
+1	0	efe061305ab07a0e84a8d8caf86ba725094f721f4e19de1196b73aee8b2192e5	berilo/src/window/settings_flow.rs
+3	0	65f04a0b371173dd3221c58545c07287428b3e17931cbfabcfe332278a6a2031	berilo/web/Cargo.toml
+126	0	5eef3a153942adc21995df8e57c75221d9138e2af12c9587e790d50d54a5c0c2	berilo/web/src/frame.rs
+62	0	72e4c7d367027732fa651f553bae0f8f260cb05351d6ed79ed82be798f47c028	berilo/web/src/kit.rs
+6	1	1daf08b0234a421276eebd304d0292509484a633e45aa385933555930caffb71	berilo/web/src/lib.rs
+463	0	55e719fd70198130bc0b13ff4aad45c49fca3ff0e2acbc2835c72c9f0e07002b	berilo/web/src/suggestions.rs
+289	0	715d727d79b87a380fc133ede636acae6d6eddb5791215978b7d19edbfc3040e	berilo/web/src/vault_panel.rs
+53	0	8c940b21d239e21aae1990ccf65e38407b4333e51e7c524065bb6aab95b6b8a8	docs/evidence/2026-12-27-ber-17.md
+85	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-17.numstat.tsv
+1	0	8cafc1ee71e2c25e045f6d6099d43f0c9966c7c29f7a2946396c28c473e5b746	docs/plans/active/2026-11-25-cel-tracks-docs.md
+30	0	a6b4ddfdc7616b93d3143c625231d8b754247119d1b9aa2e5d97d257a03c3393	docs/superpowers/plans/2026-12-27-berilo-bar-plan.md
+39	0	68ab12a2198bdf7b486b648254c5277bb6502f5fc971f8f2a400a2fc437b8426	docs/superpowers/specs/2026-12-27-berilo-bar-design.md

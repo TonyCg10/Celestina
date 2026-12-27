@@ -17,7 +17,8 @@ pub struct ListRow {
 pub fn owned(action: ActionId) -> bool {
     matches!(
         action,
-        ActionId::NeverSleep
+        ActionId::BarOrder
+            | ActionId::NeverSleep
             | ActionId::Engines
             | ActionId::OwnLists
             | ActionId::OwnRules

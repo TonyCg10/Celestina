@@ -571,6 +571,8 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "print" "Al imprimir" "El PDF se abre en Calcita" ["Abrir en Calcita", "Guardar en Descargas"];
     "sidebar_side" "Lado" "" ["Izquierda", "Derecha"];
     "density" "Densidad" "" ["Normal", "Compacta"];
+    "bar_thickness" "Grosor de la barra" "" ["Fina", "Media", "Ancha"];
+    "bar_order" "Orden de las barras" "" ["Editar…"];
     "pin_columns" "Columnas de fijadas" "" ["3", "4", "5"];
     "compact_delay" "La barra compacta aparece tras" "" ["Al momento", "250 ms", "500 ms"];
     "dark" "Modo oscuro" "Solo oscurece las páginas que no traen uno" ["Automático", "Siempre", "Atenuado", "Apagado"];
@@ -688,6 +690,7 @@ macro_rules! lists {
 
 const SETTINGS_LISTS: &[ListWords] = lists! {
     DarkSites "Modo oscuro por sitio" "Ninguno" [] "";
+    BarOrder "Orden de las barras" "" [] "";
     PermissionSites "Sitios con permisos" "Ninguno" [] "";
     NeverSleep "Sitios que nunca duermen" "Ninguno" ["ejemplo.es"] "Escribe un sitio.";
     Engines "Buscadores y palabras clave" "Ninguno" ["Palabra clave", "Nombre", "https://ejemplo.es/buscar?q={}"] "Revisa la palabra clave y la dirección.";
@@ -711,6 +714,23 @@ pub const SETTINGS_TEXTS: Texts = Texts {
         ("y", ENGINE_YOUTUBE),
     ],
     lists: SETTINGS_LISTS,
+    order: berilo_settings_ui::OrderWords {
+        bar_title: "Barra de arriba",
+        column_title: "Columna lateral",
+        bar: &[
+            "Espacio",
+            "Atrás",
+            "Adelante",
+            "Recargar",
+            "Inicio",
+            "Dirección",
+            "Descargas",
+            "Ajustes",
+        ],
+        column: &["Perfil", "Fijadas", "Pestañas", "Pestaña nueva"],
+        up: "Subir",
+        down: "Bajar",
+    },
     search: "Buscar un ajuste",
     results: "Resultados",
     found: |n| {
