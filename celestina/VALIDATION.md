@@ -3808,7 +3808,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-I-IDLEHINT — The session tells logind it is idle
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** BAR-4 (the idle duty sets logind's `IdleHint`; Calisto's daily scan reads it)
 - **Requires:** the deployed shell after BAR-4 and a restart of the shell by the author; the idle duty on
 - **Procedure:** (1) With caffeine off and the machine in use run `loginctl show-session auto -p IdleHint`.
@@ -3816,5 +3816,8 @@ None has been run and none is closed by an agent.
   20 s, and the shell suspends at 240 s, so no longer wait. (3) Move the pointer and run (1) again. (4) Turn
   caffeine on and repeat (2)
 - **Pass condition:** (1) `no`; (2) `yes`; (3) `no`; (4) `no`
-- **Result:** pending
+- **Result:** passed, 2026-12-26, by the author on the deployed shell: `no` with
+  caffeine off and the machine in use, `yes` after a minute alone, `no` after a
+  minute alone with caffeine on; the shell's journal holds the hint going back to
+  false at the first input
 - **Evidence:** [BAR-4](../docs/evidence/2026-12-25-bar-4.md)
