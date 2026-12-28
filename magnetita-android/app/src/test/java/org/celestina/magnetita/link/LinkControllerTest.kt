@@ -53,6 +53,7 @@ class LinkControllerTest {
         override fun sendStatReply(request: Int, entry: StorageEntry?): Boolean = alive
         override fun sendData(request: Int, bytes: ByteArray, error: String): Boolean = alive
         override fun sendDone(request: Int, ok: Boolean, error: String): Boolean = alive
+        override fun serveStream(root: String, request: StorageRequest): Boolean = alive
         override fun sendMediaState(state: MediaState): Boolean { media += "state:" + state.player; return alive }
         override fun sendMediaCommand(player: String, button: Int?, seekMs: Long?, volume: Int?): Boolean { media += "cmd:$player:$button"; return alive }
         override fun requestMedia(): Boolean { media += "request"; return alive }

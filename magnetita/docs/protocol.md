@@ -61,7 +61,8 @@ handles, keeps the negotiated set per session and gates on it both ways:
 a send of a capability the peer did not offer is refused before it is
 queued, and a received envelope of one is refused and logged, never
 handled. The hello (0) and pairing (14) run outside any capability and
-always pass. An unknown capability in a peer's hello is simply not
+always pass. Every capability is at version 1 except `storage`, at 2.
+An unknown capability in a peer's hello is simply not
 agreed (`MAG-8`, `AUD-1-E`).
 
 Vector: `a4007030656232316232386165373464353463016a4573637269746f72696f02000382820101820902`.
@@ -83,7 +84,7 @@ Vector: `a4007030656232316232386165373464353463016a4573637269746f72696f020003828
 | 10 | sms | 1 conversations `{0 [{0 thread u64, 1 addresses [text], 2 snippet, 3 timestamp_ms, 4 unread u16}]}` (an empty list from the desktop asks for the phone's); 2 thread request `{0 thread, 1 before_ms?, 2 limit u16 in 1..=256}`; 3 thread `{0 thread, 1 [message]}`; 4 send `{0 thread, 1 body non-empty}`; 5 received `{0 thread, 1 message}` |
 | 11 | contacts | 1 request `{0 since_version u64}`; 2 sync `{0 version, 1 [{0 id, 1 version, 2 vcard ≤ 16 KiB}], 2 removed [u64], 3 complete}` |
 | 12 | telephony | 1 event `{0 state u8: ringing, answered, missed, ended; 1 number, 2 name?, 3 timestamp_ms}`; 2 command `{0 action u8: mute, answer, hang up}` |
-| 13 | storage | 1 state `{0 available}` (phone, on session open and grant change); 2 list `{0 request u32, 1 path, 2 offset u32}`; 3 listing `{0 request, 1 [{0 name, 1 dir, 2 size u64, 3 mtime_ms u64}] ≤ 256, 2 more, 3 error}`; 4 stat `{0 request, 1 path}`; 5 stat reply `{0 request, 1 entry?}`; 6 read `{0 request, 1 path, 2 offset u64, 3 len u32 ≤ 1 MiB − 8 KiB}`; 7 data `{0 request, 1 bytes, 2 error}`; 8 write `{0 request, 1 path, 2 offset, 3 bytes ≤ 1 MiB − 8 KiB, 4 truncate}`; 9 done `{0 request, 1 ok, 2 error}`; 10 mkdir `{0 request, 1 path}`; 11 rename `{0 request, 1 from, 2 to}`; 12 delete `{0 request, 1 path}`, a file or an empty directory: a directory with entries is refused with the `done` error `not empty`, which the desktop answers as `ENOTEMPTY`. Paths are relative to the shared root, `/`-separated, no empty, `.` or `..` component; the root is the empty path |
+| 13 | storage | 1 state `{0 available}` (phone, on session open and grant change); 2 list `{0 request u32, 1 path, 2 offset u32}`; 3 listing `{0 request, 1 [{0 name, 1 dir, 2 size u64, 3 mtime_ms u64}] ≤ 256, 2 more, 3 error}`; 4 stat `{0 request, 1 path}`; 5 stat reply `{0 request, 1 entry?}`; 6 read `{0 request, 1 path, 2 offset u64, 3 len u32 ≤ 1 MiB − 8 KiB}`; 7 data `{0 request, 1 bytes, 2 error}`; 8 write `{0 request, 1 path, 2 offset, 3 bytes ≤ 1 MiB − 8 KiB, 4 truncate}`; 9 done `{0 request, 1 ok, 2 error}`; 10 mkdir `{0 request, 1 path}`; 11 rename `{0 request, 1 from, 2 to}`; 12 delete `{0 request, 1 path}`, a file or an empty directory: a directory with entries is refused with the `done` error `not empty`, which the desktop answers as `ENOTEMPTY`; version 2 adds 13 open_read `{0 request, 1 path, 2 offset u64, 3 transfer u32 ≥ 0x8000_0000}` and 14 open_write `{0 request, 1 path, 2 offset, 3 transfer}` (see [Storage streams](#storage-streams)). Paths are relative to the shared root, `/`-separated, no empty, `.` or `..` component; the root is the empty path |
 | 14 | pairing | 1 qr proof `{0 mac 32}`; 2 qr reply `{0 mac 32}`; 3 code exchange `{0 spake2 ≤ 64}`; 4 code confirm `{0 mac 32}` |
 
 An SMS `message` is `{0 id u64, 1 from_me, 2 address, 3 body, 4
@@ -95,6 +96,26 @@ mirror's streams carry fixed transfer ids no share ever uses: video on
 `0xFFFF0001`, audio on `0xFFFF0002`; the video is the encoder's raw Annex B
 output (HEVC or H.264 as `started` says) with its parameter sets first,
 and closing the stream is the picture's end.
+
+## Storage streams
+
+A peer sends `open_read` or `open_write` only when the negotiated `storage`
+version is 2 or more; otherwise it uses `read` and `write`. The file travels
+as raw bytes on one bulk QUIC stream named `transfer`. Storage transfer ids
+start at `0x8000_0000`, apart from `share` transfers, which count from 1.
+`open_read` and `open_write` paths name a file, never the root.
+
+**Read.** The phone opens the stream and writes the file from `offset` to
+its end. An error is answered with `done`. Success has no message: it is the
+stream ending at the end of the file. A failed or short read resets the
+stream. The desktop stops the stream to cancel.
+
+**Write.** `open_write` is answered by `done` twice:
+
+1. `done(ok=true)`: the phone is ready and the desktop may open the stream.
+   `done(ok=false)` here refuses the write (unsupported, busy, permission).
+2. After the desktop has written from `offset` and finished the stream, and
+   the phone has synced the file: the `done` that says how the write ended.
 
 ## Pairing
 

@@ -11,8 +11,6 @@
 //! and removes the forward. Every call that can block runs on the mirror
 //! worker's thread, never on the bus's.
 
-pub(crate) mod proto;
-
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -31,6 +29,7 @@ use rustix::process::Pid;
 use crate::lock::LockOk;
 use crate::runtime::log;
 use crate::subprocess;
+pub(crate) use magnetita_core::scrcpy as proto;
 use proto::{Control, ServerOptions, Target, TouchPhase, VideoEvent, VideoParser};
 
 /// Where the distribution installs the server scrcpy runs on the phone.

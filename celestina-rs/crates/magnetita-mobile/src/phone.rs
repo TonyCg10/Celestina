@@ -34,9 +34,9 @@ use magnetita_proto::{capability, CapabilityVersion, DeviceKind, Envelope, Hello
 /// How long one of the QR's addresses gets before the next is tried.
 const ADDRESS_ATTEMPT: Duration = Duration::from_secs(3);
 
-/// What this build of the phone offers, each at version 1: every capability
-/// it sends or handles (MAG-8). A session uses only what the desktop's hello
-/// also offers.
+/// What this build of the phone offers, each at version 1 but `storage`:
+/// every capability it sends or handles (MAG-8). A session uses only what the
+/// desktop's hello also offers.
 pub fn offered() -> Vec<CapabilityVersion> {
     [
         capability::BATTERY,
@@ -57,7 +57,10 @@ pub fn offered() -> Vec<CapabilityVersion> {
     .into_iter()
     .map(|capability| CapabilityVersion {
         capability,
-        version: 1,
+        version: match capability {
+            capability::STORAGE => magnetita_proto::storage::VERSION,
+            _ => 1,
+        },
     })
     .collect()
 }
@@ -110,6 +113,8 @@ pub struct PhoneSession {
     /// [`Self::next`] waits on this channel, which is cancel-safe.
     control: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<Result<Envelope, LinkError>>>,
     reader: tokio::task::JoinHandle<()>,
+    /// The running storage stream tasks.
+    pub(crate) streams: Mutex<tokio::task::JoinSet<()>>,
 }
 
 impl Drop for PhoneSession {
@@ -191,6 +196,7 @@ impl PhoneSession {
             share,
             control: tokio::sync::Mutex::new(control_rx),
             reader,
+            streams: Mutex::default(),
         }
     }
 }
@@ -321,7 +327,7 @@ impl PhoneSession {
     }
 
     /// Refuses a capability the session did not negotiate.
-    fn gate(&self, capability: u16) -> Result<(), LinkError> {
+    pub(crate) fn gate(&self, capability: u16) -> Result<(), LinkError> {
         if self.negotiated.allows(capability) {
             Ok(())
         } else {
@@ -1029,11 +1035,11 @@ pub fn describe(env: &Envelope) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use magnetita_proto::pair::QrPairing;
 
-    fn scratch(tag: &str) -> PathBuf {
+    pub(crate) fn scratch(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "magnetita-mobile-{tag}-{}-{}",
             std::process::id(),
@@ -1048,7 +1054,7 @@ mod tests {
 
     /// A desktop on loopback that offers what this phone offers, pairs the
     /// phone by QR and then hands its endpoint and session to the test.
-    async fn paired(dir: &Path) -> (Endpoint, Session, PhoneSession) {
+    pub(crate) async fn paired(dir: &Path) -> (Endpoint, Session, PhoneSession) {
         paired_offering(dir, offered()).await
     }
 

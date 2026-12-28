@@ -2,11 +2,20 @@
 //! browses. Every request carries a `request` id the reply echoes; paths are
 //! relative to the root the phone chose to share, `/`-separated, with no
 //! empty, `.` or `..` component. Bytes travel inside the messages (at most
-//! [`MAX_BYTES`] per read or write), so a browse needs no extra stream.
+//! [`MAX_BYTES`] per read or write); from version 2, [`OpenRead`] and
+//! [`OpenWrite`] move a large file on a bulk stream instead.
 
 use crate::bound::{self, MAX_BYTES, MAX_LIST, MAX_TEXT};
 use crate::codec::{self, required, Map};
 use crate::error::DecodeError;
+
+/// The version of `storage` this build speaks; [`OpenRead`] and
+/// [`OpenWrite`] need 2 on both sides.
+pub const VERSION: u16 = 2;
+
+/// The lowest transfer id of a storage stream, so it never meets a `share`
+/// transfer, which counts from 1.
+pub const STREAM_TRANSFER_BASE: u32 = 0x8000_0000;
 
 /// The most bytes one read or write carries: the envelope's body bound
 /// less room for the request id, the path and the map itself.
@@ -124,6 +133,34 @@ pub struct Rename {
 pub struct Delete {
     pub request: u32,
     pub path: String,
+}
+
+/// Desktop → phone: send the file from `offset` to its end on the bulk
+/// stream `transfer`. Kind 13.
+///
+/// A refusal answers [`Done`]; success is the stream ending at the end of
+/// the file, and a failed or short read resets it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenRead {
+    pub request: u32,
+    pub path: String,
+    pub offset: u64,
+    /// At least [`STREAM_TRANSFER_BASE`].
+    pub transfer: u32,
+}
+
+/// Desktop → phone: write the bulk stream `transfer` into the file from
+/// `offset`, creating it. Kind 14.
+///
+/// Answered by two [`Done`]s: the phone is ready for the stream (or refuses),
+/// then the bytes are synced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenWrite {
+    pub request: u32,
+    pub path: String,
+    pub offset: u64,
+    /// At least [`STREAM_TRANSFER_BASE`].
+    pub transfer: u32,
 }
 
 /// A relative path is a list of plain components; the root is empty.
@@ -539,6 +576,79 @@ impl Delete {
     }
 }
 
+fn encode_open(request: u32, path: &str, offset: u64, transfer: u32) -> Vec<u8> {
+    Map::new(4)
+        .u32(0, request)
+        .text(1, path)
+        .u64(2, offset)
+        .u32(3, transfer)
+        .finish()
+}
+
+fn decode_open(body: &[u8], what: &'static str) -> Result<(u32, String, u64, u32), DecodeError> {
+    let (mut request, mut path, mut offset, mut transfer) = (None, None, None, None);
+    codec::read(body, what, |k, d| {
+        match k {
+            0 => request = Some(bound::u32(d, "request")?),
+            1 => path = Some(path_field(d, "path")?),
+            2 => offset = Some(bound::u64(d, "offset")?),
+            3 => transfer = Some(bound::u32(d, "transfer")?),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    })?;
+    let path = required(path, "path")?;
+    if path.is_empty() {
+        return Err(DecodeError::Malformed("open path"));
+    }
+    let transfer = required(transfer, "transfer")?;
+    if transfer < STREAM_TRANSFER_BASE {
+        return Err(DecodeError::Malformed("transfer id"));
+    }
+    Ok((
+        required(request, "request")?,
+        path,
+        offset.unwrap_or(0),
+        transfer,
+    ))
+}
+
+impl OpenRead {
+    pub const KIND: u16 = 13;
+
+    pub fn encode(&self) -> Vec<u8> {
+        encode_open(self.request, &self.path, self.offset, self.transfer)
+    }
+
+    pub fn decode(body: &[u8]) -> Result<Self, DecodeError> {
+        let (request, path, offset, transfer) = decode_open(body, "open read")?;
+        Ok(Self {
+            request,
+            path,
+            offset,
+            transfer,
+        })
+    }
+}
+
+impl OpenWrite {
+    pub const KIND: u16 = 14;
+
+    pub fn encode(&self) -> Vec<u8> {
+        encode_open(self.request, &self.path, self.offset, self.transfer)
+    }
+
+    pub fn decode(body: &[u8]) -> Result<Self, DecodeError> {
+        let (request, path, offset, transfer) = decode_open(body, "open write")?;
+        Ok(Self {
+            request,
+            path,
+            offset,
+            transfer,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -674,5 +784,43 @@ mod tests {
         };
         assert!(full.encode().len() <= MAX_BYTES);
         assert_eq!(Data::decode(&full.encode()).unwrap().bytes.len(), MAX_RANGE);
+    }
+
+    fn open(path: &str, transfer: u32) -> OpenRead {
+        OpenRead {
+            request: 8,
+            path: path.into(),
+            offset: 1 << 33,
+            transfer,
+        }
+    }
+
+    #[test]
+    fn open_read_round_trips() {
+        let read = open("a/b", STREAM_TRANSFER_BASE);
+        assert_eq!(OpenRead::decode(&read.encode()).unwrap(), read);
+        let write = OpenWrite {
+            request: 9,
+            path: "a/b".into(),
+            offset: 0,
+            transfer: STREAM_TRANSFER_BASE + 1,
+        };
+        assert_eq!(OpenWrite::decode(&write.encode()).unwrap(), write);
+    }
+
+    #[test]
+    fn open_read_rejects_a_climbing_path() {
+        for bad in ["../x", "a/../b", "/a", ""] {
+            let body = open(bad, STREAM_TRANSFER_BASE).encode();
+            assert!(OpenRead::decode(&body).is_err(), "{bad}");
+            assert!(OpenWrite::decode(&body).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn open_read_rejects_a_transfer_below_the_base() {
+        let body = open("a", STREAM_TRANSFER_BASE - 1).encode();
+        assert!(OpenRead::decode(&body).is_err());
+        assert!(OpenWrite::decode(&body).is_err());
     }
 }

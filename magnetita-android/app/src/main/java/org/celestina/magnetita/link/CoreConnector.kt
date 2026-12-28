@@ -92,6 +92,14 @@ private class CoreSession(private val inner: MobileSession) : LiveSession {
         runCatching { inner.sendData(request.toUInt(), bytes, error) }.isSuccess
     override fun sendDone(request: Int, ok: Boolean, error: String): Boolean =
         runCatching { inner.sendDone(request.toUInt(), ok, error) }.isSuccess
+    override fun serveStream(root: String, request: StorageRequest): Boolean = runCatching {
+        inner.serveStream(
+            root,
+            request.run {
+                MobileStorageRequest(kind.toUByte(), this.request.toUInt(), path, to, offset.toULong(), len.toUInt(), bytes, truncate, transfer.toUInt())
+            },
+        )
+    }.isSuccess
 
     private fun StorageEntry.toMobile(): MobileEntry = MobileEntry(name, dir, size.toULong(), mtimeMs.toULong())
 
@@ -203,7 +211,7 @@ private fun CoreSignal.toApp(): DesktopSignal = when (this) {
 }
 
 private fun MobileStorageRequest.toApp(): StorageRequest =
-    StorageRequest(kind.toInt(), request.toInt(), path, to, offset.toLong(), len.toInt(), bytes, truncate)
+    StorageRequest(kind.toInt(), request.toInt(), path, to, offset.toLong(), len.toInt(), bytes, truncate, transfer.toInt())
 
 /** The core's reconnection schedule, the desktop link's own numbers. */
 class CoreSchedule : RetrySchedule {

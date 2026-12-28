@@ -390,4 +390,20 @@ mod tests {
         };
         assert_eq!(Hello::decode(&none.encode()).unwrap(), none);
     }
+
+    #[test]
+    fn a_peer_at_storage_1_negotiates_1() {
+        let at = |version| {
+            [CapabilityVersion {
+                capability: capability::STORAGE,
+                version,
+            }]
+        };
+        let ours = at(crate::storage::VERSION);
+        assert_eq!(crate::storage::VERSION, 2);
+        for (local, remote) in [(ours, at(1)), (at(1), ours)] {
+            let agreed = Negotiated::between(&local, &remote);
+            assert_eq!(agreed.version(capability::STORAGE), Some(1));
+        }
+    }
 }

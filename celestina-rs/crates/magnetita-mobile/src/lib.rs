@@ -20,6 +20,7 @@ pub mod pairing;
 pub mod phone;
 pub mod signal;
 pub mod storage;
+mod stream;
 
 pub use phone::{Phone, PhoneSession};
 

@@ -78,6 +78,9 @@ interface LiveSession {
     fun sendData(request: Int, bytes: ByteArray, error: String): Boolean
     fun sendDone(request: Int, ok: Boolean, error: String): Boolean
 
+    /** The core answers an open-read or open-write from the files under `root`, on a stream of its own. */
+    fun serveStream(root: String, request: StorageRequest): Boolean
+
     fun sendMediaState(state: MediaState): Boolean
 
     /** Drives one of the desktop's players. */
@@ -145,10 +148,12 @@ class StorageRequest(
     val len: Int,
     val bytes: ByteArray,
     val truncate: Boolean,
+    /** The bulk stream of an open read or write. */
+    val transfer: Int = 0,
 ) {
     override fun equals(other: Any?): Boolean =
         other is StorageRequest && other.kind == kind && other.request == request && other.path == path &&
-            other.to == to && other.offset == offset && other.len == len && other.bytes.contentEquals(bytes) && other.truncate == truncate
+            other.to == to && other.offset == offset && other.len == len && other.bytes.contentEquals(bytes) && other.truncate == truncate && other.transfer == transfer
 
     override fun hashCode(): Int = request
 
@@ -162,6 +167,8 @@ class StorageRequest(
         const val MKDIR = 4
         const val RENAME = 5
         const val DELETE = 6
+        const val OPEN_READ = 7
+        const val OPEN_WRITE = 8
     }
 }
 

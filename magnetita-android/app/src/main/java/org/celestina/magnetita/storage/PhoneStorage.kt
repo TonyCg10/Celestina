@@ -92,6 +92,8 @@ class PhoneStorage(private val context: Context) {
                     if (!DocumentsContract.deleteDocument(context.contentResolver, uri)) error("not deleted")
                     live.sendDone(request.request, true, "")
                 }
+                // A stream needs a plain file; the desktop falls back to ranges.
+                StorageRequest.OPEN_READ, StorageRequest.OPEN_WRITE -> error("unsupported")
                 else -> error("unknown request")
             }
         }.onFailure { fail(request, live, it.message ?: "failed") }
@@ -144,6 +146,11 @@ class PhoneStorage(private val context: Context) {
                     DeleteRule.refusal(if (file.exists()) entryOf(file) else null) { file.list()?.size }?.let { error(it) }
                     if (!file.delete()) error("not deleted")
                     live.sendDone(request.request, true, "")
+                }
+                StorageRequest.OPEN_READ -> live.serveStream(root.absolutePath, request)
+                StorageRequest.OPEN_WRITE -> {
+                    lastListing = null
+                    live.serveStream(root.absolutePath, request)
                 }
                 else -> error("unknown request")
             }

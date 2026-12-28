@@ -85,6 +85,11 @@ impl Item {
 }
 
 impl Outbox {
+    /// The agreed version of `capability`, `None` when it was not agreed.
+    pub(crate) fn version(&self, capability: u16) -> Option<u16> {
+        self.negotiated.version(capability)
+    }
+
     /// Queues one envelope without waiting. The writer gives it the next
     /// envelope id; `env.id` is ignored.
     pub(crate) fn send(&self, env: Envelope) -> Result<(), Refused> {

@@ -1,0 +1,67 @@
+# MAG-FAST-1 exact change inventory
+
+Base revision	3bd801458a9d196e3ee43f06aeacb751c84c900f
+Pathspec	celestina-rs/crates/magnetita-core/src/lib.rs
+Pathspec	celestina-rs/crates/magnetita-core/src/scrcpy.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/lib.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/mobile.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/phone.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/signal.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/storage.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/stream.rs
+Pathspec	celestina-rs/crates/magnetita-peer/src/main.rs
+Pathspec	celestina-rs/crates/magnetita-proto/src/hello.rs
+Pathspec	celestina-rs/crates/magnetita-proto/src/storage.rs
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/mod.rs
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/storage.rs
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/storage_stream.rs
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/storage_stream_tests.rs
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/writer.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror/adb.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror/adb/proto.rs
+Pathspec	docs/evidence/2026-12-28-mag-fast-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/MAG-FAST-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-28-magnetita-fast-copy-plan.md
+Pathspec	docs/superpowers/specs/2026-12-28-magnetita-fast-copy-design.md
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/link/CoreConnector.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/link/Ports.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/storage/PhoneStorage.kt
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/link/LinkControllerTest.kt
+Pathspec	magnetita/STATUS.md
+Pathspec	magnetita/VALIDATION.md
+Pathspec	magnetita/docs/protocol.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	1	684ed51bf19406f9afd58d634eb968a0d011ecb390c83ddc15410cbff74d7a41	celestina-rs/crates/magnetita-core/src/lib.rs
+630	0	bfa215351dfd48ceb01fd7de53fa84f7fdd316e72315550961ee8d8f1a6ac0ec	celestina-rs/crates/magnetita-core/src/scrcpy.rs
+1	0	d9c0d2149e316754ca16109e7e639496af7a44ac1ed35d3e14d14e518f1af398	celestina-rs/crates/magnetita-mobile/src/lib.rs
+47	3	6e982e56ff8c8784cbcb29f566e46e02dc43217d04dbc6cc9f0a504cc07899d1	celestina-rs/crates/magnetita-mobile/src/mobile.rs
+14	8	f112ca45cd315e661c953e4af0971b3519fdcb6a748331a12f7680e7691b3c05	celestina-rs/crates/magnetita-mobile/src/phone.rs
+15	0	41d390bed8b0be94136b060aa4054ffc3c35011c4f9d23f9a0f94e3873da9ef6	celestina-rs/crates/magnetita-mobile/src/signal.rs
+13	2	a83dd72e4f3c748f84c9317a8ca1fde0519e7ee50edf48002d018feb86f88fe6	celestina-rs/crates/magnetita-mobile/src/storage.rs
+452	0	9997b376fdda0bd704c4c50a6485a8fce79374def40c3c82e6927338df618367	celestina-rs/crates/magnetita-mobile/src/stream.rs
+16	4	eb15f4a23b9908191a8822ce0323b04d021234eeda680a7b53f007bc5184d587	celestina-rs/crates/magnetita-peer/src/main.rs
+16	0	b665d9dc6a1e72676f7af2cdea09d5dc99323feb2ea0fae758dae0ea637592df	celestina-rs/crates/magnetita-proto/src/hello.rs
+149	1	1fc0fa09e607c875c3fd24b8a605ef6da04103e3084d87bd4a6cc30a7c39c358	celestina-rs/crates/magnetita-proto/src/storage.rs
+13	5	aaa58275bb7c2e8751294270e6b79c95c6c3d23e6f07d2f53f003f7be22c55c0	celestina-rs/crates/magnetitad/src/link_wire/mod.rs
+235	16	29ea3bb6a0bb9b3a0e8e5c609b2c11872b25dd2e7f8acee4aeaa9ab9a946fb83	celestina-rs/crates/magnetitad/src/link_wire/storage.rs
+404	0	2cae8f10b40c67462a434dc5cd814b063e9e24d62fbc4e02044c47937c95a7e9	celestina-rs/crates/magnetitad/src/link_wire/storage_stream.rs
+387	0	b7793671367800098f0892bcf83ad5b3795485a14e81564b1d3b7b6dadea88a3	celestina-rs/crates/magnetitad/src/link_wire/storage_stream_tests.rs
+5	0	3ed86fcfefec031fa3a1ba27700da15eaae8066016858df956be0004eca1bcda	celestina-rs/crates/magnetitad/src/link_wire/writer.rs
+1	2	dcc7a60720adc8b103e55220fc9267776f990f0803015c6227824876d037a0ee	celestina-rs/crates/magnetitad/src/mirror/adb.rs
+0	630	deleted	celestina-rs/crates/magnetitad/src/mirror/adb/proto.rs
+50	0	ac1255ef116da0b8f8adca8fc08411b96423b08cb2e2480baaeb52d4dd111f48	docs/evidence/2026-12-28-mag-fast-1.md
+67	0	self	docs/inventories/2026-11-25-cel-tracks-docs/MAG-FAST-1.numstat.tsv
+1	0	271328665587a6bfaac014c3f36eb5c40e6ebdc609e923c7a52f1e89036f9163	docs/plans/active/2026-11-25-cel-tracks-docs.md
+91	0	8301ea1f1d2bb03da278351297337ab0490a55f0151bc599a8072d82a2289f52	docs/superpowers/plans/2026-12-28-magnetita-fast-copy-plan.md
+53	0	f95f2cee899889cffd03c40000f73b300d90711f8027eced1c68df8974f867e8	docs/superpowers/specs/2026-12-28-magnetita-fast-copy-design.md
+9	1	16f88294f8bdc0430dba6c4c46dada344c5af723788ba68a02ba805ebc88210c	magnetita-android/app/src/main/java/org/celestina/magnetita/link/CoreConnector.kt
+8	1	75efcd6759173caf6e9145b80e22244e40ce5204800618a72b801bf4e970a48e	magnetita-android/app/src/main/java/org/celestina/magnetita/link/Ports.kt
+7	0	88c5f50f6a91f308371c14c5dd89d4cd04a2cde2b4c40adb6bb14a6dccb9fccd	magnetita-android/app/src/main/java/org/celestina/magnetita/storage/PhoneStorage.kt
+1	0	d38dfff3360340dbcfb2839909f92e5a4eaa97481086916d50eb7de320115b60	magnetita-android/app/src/test/java/org/celestina/magnetita/link/LinkControllerTest.kt
+5	1	15572a070f2fd48d858a0724da9ba39fec6c8cd9f00eb5219b6511228a294342	magnetita/STATUS.md
+30	0	31185e47364553a49bf70976929bb412bdbf1392929e93f95b183a1a3d3d6dec	magnetita/VALIDATION.md
+23	2	f833499c4bf822d9639f22dfe6d092f93f0d5ad9a3d40449c2e3a98e46361e40	magnetita/docs/protocol.md

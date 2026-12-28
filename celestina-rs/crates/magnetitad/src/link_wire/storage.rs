@@ -15,18 +15,21 @@ use fuser::{
     FileAttr, FileType, Filesystem, FopenFlags, Generation, INodeNo, MountOption, ReplyAttr,
     ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyWrite, Request,
 };
+use magnetita_link::{Expected, SendStream, Transfers};
 use magnetita_proto::capability;
 use magnetita_proto::storage::{
     Data, Delete, Done, Entry, List, Listing, Mkdir, Read, Rename, Stat, StatReply, Write,
+    STREAM_TRANSFER_BASE,
 };
 use magnetita_proto::Envelope;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
+use super::storage_stream::{OpenFile, OpenFiles};
 use super::writer::Outbox;
 use crate::lock::LockOk;
 
 /// How long one request may take before the file system gives up on it.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the kernel, and this side, may trust an attribute, a lookup or
 /// a listing. The phone is one person's, changed from the desktop through
 /// this very mount or from the phone's own hand; a quarter of a minute of
@@ -39,7 +42,7 @@ const TTL: Duration = Duration::from_secs(15);
 /// in one read (1 MiB seen); `read_range` fills those.
 const READ_CHUNK: u32 = magnetita_proto::storage::MAX_RANGE as u32;
 /// Why a request failed without reaching the phone.
-const CLOSED: &str = "link closed";
+pub(crate) const CLOSED: &str = "link closed";
 /// How long a fetched read window stays good for the next kernel read.
 const WINDOW_TTL: Duration = Duration::from_secs(5);
 /// The most entries one directory listing gathers, across its pages. A
@@ -110,20 +113,70 @@ pub(crate) struct StorageClient {
     /// `None` once closed.
     pending: Mutex<Option<HashMap<u32, oneshot::Sender<Envelope>>>>,
     next: AtomicU32,
+    /// The session's bulk streams; `None` where a client has no link.
+    streams: Option<Transfers>,
+    next_stream: AtomicU32,
+    /// True once closed, for the waits on a stream, which no reply ends.
+    closed: watch::Sender<bool>,
 }
 
 impl StorageClient {
+    #[cfg(test)]
     pub(crate) fn new(outbox: Outbox) -> Arc<Self> {
+        Self::build(outbox, None)
+    }
+
+    pub(crate) fn with_streams(outbox: Outbox, streams: Transfers) -> Arc<Self> {
+        Self::build(outbox, Some(streams))
+    }
+
+    fn build(outbox: Outbox, streams: Option<Transfers>) -> Arc<Self> {
         Arc::new(Self {
             outbox,
             pending: Mutex::new(Some(HashMap::new())),
             next: AtomicU32::new(1),
+            streams,
+            next_stream: AtomicU32::new(0),
+            closed: watch::Sender::new(false),
         })
+    }
+
+    /// Whether large files may travel on a stream of their own.
+    pub(crate) fn supports_streams(&self) -> bool {
+        self.streams.is_some() && self.outbox.version(capability::STORAGE) >= Some(2)
+    }
+
+    /// A request id and a storage transfer id for one stream.
+    pub(crate) fn stream_ids(&self) -> (u32, u32) {
+        // Wraps far below the mirror's fixed ids at the top of the range.
+        let n = self.next_stream.fetch_add(1, Ordering::Relaxed) % 0x4000_0000;
+        (self.next_request(), STREAM_TRANSFER_BASE + n)
+    }
+
+    /// Ids for a stream the phone opens, reserved before it is asked for.
+    pub(crate) fn reserve_stream(&self) -> Result<(u32, u32, Expected), String> {
+        let streams = self.streams.as_ref().ok_or(CLOSED)?;
+        let (request, transfer) = self.stream_ids();
+        let expected = streams.expect(transfer).map_err(|e| e.to_string())?;
+        Ok((request, transfer, expected))
+    }
+
+    pub(crate) async fn open_stream(&self, transfer: u32) -> Result<SendStream, String> {
+        let streams = self.streams.as_ref().ok_or(CLOSED)?;
+        streams.open(transfer).await.map_err(|e| e.to_string())
+    }
+
+    /// Resolves once the client is closed.
+    async fn closed(&self) {
+        let mut closed = self.closed.subscribe();
+        // The sender is `self`'s, so the wait cannot lose it.
+        let _ = closed.wait_for(|closed| *closed).await;
     }
 
     /// Fails every request in flight and every later one.
     pub(crate) fn close(&self) {
         self.pending.lock_ok().take();
+        self.closed.send_replace(true);
     }
 
     pub(crate) fn is_closed(&self) -> bool {
@@ -151,7 +204,7 @@ impl StorageClient {
         }
     }
 
-    fn forget_request(&self, request: u32) {
+    pub(crate) fn forget_request(&self, request: u32) {
         if let Some(pending) = self.pending.lock_ok().as_mut() {
             pending.remove(&request);
         }
@@ -161,12 +214,24 @@ impl StorageClient {
         self.next.fetch_add(1, Ordering::Relaxed)
     }
 
-    async fn call(&self, kind: u16, body: Vec<u8>, request: u32) -> Result<Envelope, String> {
+    /// Where the next reply to `request` will arrive.
+    pub(crate) fn register(&self, request: u32) -> Result<oneshot::Receiver<Envelope>, String> {
         let (tx, rx) = oneshot::channel();
         match self.pending.lock_ok().as_mut() {
             Some(pending) => pending.insert(request, tx),
             None => return Err(CLOSED.into()),
         };
+        Ok(rx)
+    }
+
+    /// Queues one request; its reply arrives on the returned channel.
+    pub(crate) fn post(
+        &self,
+        kind: u16,
+        body: Vec<u8>,
+        request: u32,
+    ) -> Result<oneshot::Receiver<Envelope>, String> {
+        let rx = self.register(request)?;
         let env = Envelope {
             capability: capability::STORAGE,
             kind,
@@ -177,6 +242,11 @@ impl StorageClient {
             self.forget_request(request);
             return Err(refused.to_string());
         }
+        Ok(rx)
+    }
+
+    async fn call(&self, kind: u16, body: Vec<u8>, request: u32) -> Result<Envelope, String> {
+        let rx = self.post(kind, body, request)?;
         match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
             Ok(Ok(env)) => Ok(env),
             Ok(Err(_)) => Err(CLOSED.into()),
@@ -454,6 +524,7 @@ pub(crate) struct PhoneFs {
     /// The last window read per file inode: the kernel asks in 128 KiB
     /// pieces, the phone answers in 1 MiB ones.
     windows: Mutex<HashMap<u64, Window>>,
+    files: OpenFiles,
     uid: u32,
     gid: u32,
 }
@@ -467,6 +538,7 @@ impl PhoneFs {
             attrs: Mutex::new(HashMap::new()),
             dirs: Mutex::new(HashMap::new()),
             windows: Mutex::new(HashMap::new()),
+            files: OpenFiles::default(),
             uid: rustix::process::getuid().as_raw(),
             gid: rustix::process::getgid().as_raw(),
         }
@@ -481,7 +553,12 @@ impl PhoneFs {
         if self.client.is_closed() {
             return Err(CLOSED.into());
         }
-        self.handle.block_on(request)
+        self.handle.block_on(async {
+            tokio::select! {
+                () = self.client.closed() => Err(CLOSED.into()),
+                answer = request => answer,
+            }
+        })
     }
 
     fn attr(&self, ino: u64, entry: &Entry) -> FileAttr {
@@ -491,10 +568,13 @@ impl PhoneFs {
         } else {
             (FileType::RegularFile, 0o644, 1)
         };
+        // The kernel shrinks a file to a smaller size it is told, so bytes
+        // still on their way to the phone count.
+        let size = entry.size.max(self.files.streamed_end(ino));
         FileAttr {
             ino: INodeNo(ino),
-            size: entry.size,
-            blocks: entry.size.div_ceil(512),
+            size,
+            blocks: size.div_ceil(512),
             atime: mtime,
             mtime,
             ctime: mtime,
@@ -611,6 +691,64 @@ impl PhoneFs {
             out.extend_from_slice(&more);
         }
         Ok(out)
+    }
+
+    /// Ends every write stream of `ino`, so the phone's copy is what was
+    /// written before something else reads or cuts it.
+    fn settle(&self, ino: u64) -> Result<(), String> {
+        let mut settled = Ok(());
+        let streaming = |file: &Arc<OpenFile>| file.end.load(Ordering::Relaxed) > 0;
+        for file in self.files.of(ino).into_iter().filter(streaming) {
+            settled = settled.and(self.finish_writes(&file));
+        }
+        settled
+    }
+
+    /// What any handle of `ino` read ahead is stale once the file changes.
+    fn drop_reads(&self, ino: u64) {
+        for file in self.files.of(ino) {
+            file.reading.lock_ok().drop_stream();
+        }
+    }
+
+    /// Ends `file`'s write stream and reports how its writes went.
+    fn finish_writes(&self, file: &OpenFile) -> Result<(), String> {
+        let mut writing = file.writing.lock_ok();
+        let streamed = writing.streamed_end() > 0;
+        let finished = self.wait(writing.finish());
+        file.end.store(0, Ordering::Relaxed);
+        if streamed {
+            self.forget_attr(file.ino);
+            self.dirs.lock_ok().clear();
+        }
+        finished
+    }
+
+    /// Answers a flush or an fsync.
+    fn reply_finished(&self, handle: u64, reply: ReplyEmpty) {
+        match self.files.get(handle) {
+            Some(file) => match self.finish_writes(&file) {
+                Ok(()) => reply.ok(),
+                Err(_) => reply.error(fuser::Errno::EIO),
+            },
+            None => reply.ok(),
+        }
+    }
+
+    /// `size` bytes at `offset` on the handle's stream, `None` when a ranged
+    /// read should serve them.
+    fn streamed_read(
+        &self,
+        file: &OpenFile,
+        path: &str,
+        offset: u64,
+        size: u32,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let Some(len) = self.entry_of(file.ino)?.map(|entry| entry.size) else {
+            return Ok(None);
+        };
+        let mut reading = file.reading.lock_ok();
+        self.wait(reading.read(&self.client, path, offset, size, len))
     }
 
     fn path_of(&self, ino: u64) -> Option<String> {
@@ -736,12 +874,16 @@ impl Filesystem for PhoneFs {
             let Some(path) = self.path_of(ino.0) else {
                 return reply.error(fuser::Errno::ENOENT);
             };
+            if self.settle(ino.0).is_err() {
+                return reply.error(fuser::Errno::EIO);
+            }
             if self
                 .wait(self.client.write(&path, size, &[], true))
                 .is_err()
             {
                 return reply.error(fuser::Errno::EIO);
             }
+            self.drop_reads(ino.0);
             self.forget_attr(ino.0);
         }
         match self.entry_of(ino.0) {
@@ -822,11 +964,44 @@ impl Filesystem for PhoneFs {
     fn open(
         &self,
         _req: &Request,
-        _ino: INodeNo,
+        ino: INodeNo,
         _flags: fuser::OpenFlags,
         reply: fuser::ReplyOpen,
     ) {
-        reply.opened(fuser::FileHandle(0), FopenFlags::empty());
+        let handle = self.files.open(ino.0);
+        reply.opened(fuser::FileHandle(handle), FopenFlags::empty());
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn release(
+        &self,
+        _req: &Request,
+        _ino: INodeNo,
+        fh: fuser::FileHandle,
+        _flags: fuser::OpenFlags,
+        _lock_owner: Option<fuser::LockOwner>,
+        _flush: bool,
+        reply: ReplyEmpty,
+    ) {
+        // The kernel ignores what a release answers: `flush` reported it.
+        if let Some(file) = self.files.get(fh.0) {
+            if let Err(why) = self.finish_writes(&file) {
+                crate::runtime::log("storage", &format!("a write did not finish: {why}"));
+            }
+        }
+        self.files.close(fh.0);
+        reply.ok();
+    }
+
+    fn fsync(
+        &self,
+        _req: &Request,
+        _ino: INodeNo,
+        fh: fuser::FileHandle,
+        _datasync: bool,
+        reply: ReplyEmpty,
+    ) {
+        self.reply_finished(fh.0, reply);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -834,7 +1009,7 @@ impl Filesystem for PhoneFs {
         &self,
         _req: &Request,
         ino: INodeNo,
-        _fh: fuser::FileHandle,
+        fh: fuser::FileHandle,
         offset: u64,
         size: u32,
         _flags: fuser::OpenFlags,
@@ -844,7 +1019,18 @@ impl Filesystem for PhoneFs {
         let Some(path) = self.path_of(ino.0) else {
             return reply.error(fuser::Errno::ENOENT);
         };
-        match self.read_range(ino.0, &path, offset, size) {
+        let read = self
+            .settle(ino.0)
+            .and_then(|()| match self.files.get(fh.0) {
+                Some(file) => self.streamed_read(&file, &path, offset, size),
+                None => Ok(None),
+            });
+        let read = match read {
+            Ok(Some(bytes)) => Ok(bytes),
+            Ok(None) => self.read_range(ino.0, &path, offset, size),
+            Err(why) => Err(why),
+        };
+        match read {
             Ok(bytes) => reply.data(&bytes),
             Err(_) => reply.error(fuser::Errno::EIO),
         }
@@ -855,7 +1041,7 @@ impl Filesystem for PhoneFs {
         &self,
         _req: &Request,
         ino: INodeNo,
-        _fh: fuser::FileHandle,
+        fh: fuser::FileHandle,
         offset: u64,
         data: &[u8],
         _write_flags: fuser::WriteFlags,
@@ -866,6 +1052,32 @@ impl Filesystem for PhoneFs {
         let Some(path) = self.path_of(ino.0) else {
             return reply.error(fuser::Errno::ENOENT);
         };
+        self.drop_reads(ino.0);
+        let own = self.files.get(fh.0);
+        // Another handle's bytes still on their way must not land over these.
+        for other in self.files.of(ino.0) {
+            let streaming = other.end.load(Ordering::Relaxed) > 0;
+            if streaming && own.as_ref().is_none_or(|own| !Arc::ptr_eq(own, &other)) {
+                // Its failure stays on its own handle, for its flush.
+                if let Err(why) = self.finish_writes(&other) {
+                    crate::runtime::log("storage", &format!("{path:?}: {why}"));
+                }
+            }
+        }
+        if let Some(file) = own {
+            let mut writing = file.writing.lock_ok();
+            let streamed = self.wait(writing.write(&self.client, &path, offset, data));
+            file.end.store(writing.streamed_end(), Ordering::Relaxed);
+            drop(writing);
+            match streamed {
+                Ok(true) => {
+                    self.forget_attr(ino.0);
+                    return reply.written(data.len() as u32);
+                }
+                Ok(false) => {}
+                Err(_) => return reply.error(fuser::Errno::EIO),
+            }
+        }
         let mut written = 0usize;
         for chunk in data.chunks(READ_CHUNK as usize) {
             if self
@@ -887,11 +1099,11 @@ impl Filesystem for PhoneFs {
         &self,
         _req: &Request,
         _ino: INodeNo,
-        _fh: fuser::FileHandle,
+        fh: fuser::FileHandle,
         _lock_owner: fuser::LockOwner,
         reply: ReplyEmpty,
     ) {
-        reply.ok();
+        self.reply_finished(fh.0, reply);
     }
 
     fn readdir(
@@ -960,6 +1172,13 @@ impl Filesystem for PhoneFs {
             Some(entry) if entry.dir => return reply.error(fuser::Errno::EISDIR),
             Some(entry) if !truncate => entry,
             _ => {
+                let open = self.inodes.lock_ok().by_path.get(&path).copied();
+                if let Some(ino) = open {
+                    if self.settle(ino).is_err() {
+                        return reply.error(fuser::Errno::EIO);
+                    }
+                    self.drop_reads(ino);
+                }
                 if self
                     .wait(self.client.write(&path, 0, &[], truncate))
                     .is_err()
@@ -985,7 +1204,7 @@ impl Filesystem for PhoneFs {
             &TTL,
             &attr,
             Generation(0),
-            fuser::FileHandle(0),
+            fuser::FileHandle(self.files.open(ino)),
             FopenFlags::empty(),
         );
     }

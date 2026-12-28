@@ -7,24 +7,24 @@
 //! `LogUtils`); the tests pin them as byte literals. Everything is big endian.
 
 /// Where the server jar is pushed on the phone.
-pub(crate) const DEVICE_JAR: &str = "/data/local/tmp/magnetita-scrcpy-server.jar";
+pub const DEVICE_JAR: &str = "/data/local/tmp/magnetita-scrcpy-server.jar";
 
 /// The video socket's first byte in forward-tunnel mode: it proves the server
 /// accepted, since adb's forward accepts a TCP connection even with nothing
 /// listening on the phone.
-pub(crate) const DUMMY_BYTE: u8 = 0;
+pub const DUMMY_BYTE: u8 = 0;
 
 /// The server's codec id for H.264 (`"h264"` in ASCII).
-pub(crate) const CODEC_H264: u32 = 0x6832_3634;
+pub const CODEC_H264: u32 = 0x6832_3634;
 
 /// A packet larger than this ends the stream: no encoder output of a phone
 /// screen comes near it, and a broken stream must not make the daemon
 /// allocate without bound.
-pub(crate) const MAX_PACKET: usize = 16 * 1024 * 1024;
+pub const MAX_PACKET: usize = 16 * 1024 * 1024;
 
 /// What the server mirrors.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Target {
+pub enum Target {
     /// The phone's main display.
     Full,
     /// A new virtual display; the app is started on it by a control message
@@ -35,25 +35,25 @@ pub(crate) enum Target {
 
 /// The server's options for one mirror.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ServerOptions {
+pub struct ServerOptions {
     /// 31 bits: the server parses it as hex into a signed int.
-    pub(crate) scid: u32,
-    pub(crate) target: Target,
+    pub scid: u32,
+    pub target: Target,
     /// Longest edge; 0 for native.
-    pub(crate) max_size: u16,
-    pub(crate) max_fps: u8,
-    pub(crate) bit_rate: u32,
+    pub max_size: u16,
+    pub max_fps: u8,
+    pub bit_rate: u32,
 }
 
 /// The abstract socket the server listens on.
-pub(crate) fn socket_name(scid: u32) -> String {
+pub fn socket_name(scid: u32) -> String {
     format!("scrcpy_{:08x}", scid & 0x7fff_ffff)
 }
 
 /// The command `adb shell` runs, as its words. Frame meta stays on: its
 /// session packets carry the picture size, which touches must name exactly
 /// or the server drops them.
-pub(crate) fn server_command(version: &str, options: &ServerOptions) -> Vec<String> {
+pub fn server_command(version: &str, options: &ServerOptions) -> Vec<String> {
     let mut words = vec![
         format!("CLASSPATH={DEVICE_JAR}"),
         "app_process".into(),
@@ -87,7 +87,7 @@ pub(crate) fn server_command(version: &str, options: &ServerOptions) -> Vec<Stri
 }
 
 /// The command that prints the phone's apps and exits.
-pub(crate) fn list_apps_command(version: &str) -> Vec<String> {
+pub fn list_apps_command(version: &str) -> Vec<String> {
     vec![
         format!("CLASSPATH={DEVICE_JAR}"),
         "app_process".into(),
@@ -105,7 +105,7 @@ pub(crate) fn list_apps_command(version: &str) -> Vec<String> {
 
 /// The version `scrcpy --version` names on its first line
 /// (`scrcpy 5.1 <https://…>`): the server refuses any other.
-pub(crate) fn parse_version(output: &str) -> Option<String> {
+pub fn parse_version(output: &str) -> Option<String> {
     let mut words = output.lines().next()?.split_whitespace();
     (words.next()? == "scrcpy")
         .then(|| words.next())
@@ -118,14 +118,14 @@ pub(crate) fn parse_version(output: &str) -> Option<String> {
 }
 
 /// Whether the server's output says its version is not the one asked for.
-pub(crate) fn is_version_mismatch(output: &str) -> bool {
+pub fn is_version_mismatch(output: &str) -> bool {
     output.contains("does not match the client")
 }
 
 /// `(label, package)` from `list_apps=true`'s output: one ` * Name  pkg`
 /// (system) or ` - Name  pkg` (user) line per app; a name of 30 characters
 /// or more puts the package alone on the next line.
-pub(crate) fn parse_app_list(output: &str) -> Vec<(String, String)> {
+pub fn parse_app_list(output: &str) -> Vec<(String, String)> {
     let mut apps = Vec::new();
     let mut pending: Option<String> = None;
     for line in output.lines() {
@@ -159,7 +159,7 @@ pub(crate) fn parse_app_list(output: &str) -> Vec<(String, String)> {
 }
 
 /// An Android package name: dotted words of letters, digits and `_`.
-pub(crate) fn is_package(word: &str) -> bool {
+pub fn is_package(word: &str) -> bool {
     !word.is_empty()
         && word.len() <= 255
         && word.contains('.')
@@ -171,7 +171,7 @@ pub(crate) fn is_package(word: &str) -> bool {
 
 /// Android's `MotionEvent` actions the mirror sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TouchPhase {
+pub enum TouchPhase {
     Down,
     Up,
     Move,
@@ -179,7 +179,7 @@ pub(crate) enum TouchPhase {
 
 /// One control message, client to server.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Control {
+pub enum Control {
     /// `INJECT_KEYCODE`: an Android key code down or up.
     Key { keycode: u32, pressed: bool },
     /// `INJECT_TOUCH_EVENT`, in the pixels of the picture of `size`.
@@ -220,7 +220,7 @@ fn key_action(pressed: bool) -> u8 {
 impl Control {
     /// Whether a full queue may drop it: only moves; a release dropped
     /// would leave a finger or a key held on the phone.
-    pub(crate) fn droppable(&self) -> bool {
+    pub fn droppable(&self) -> bool {
         matches!(
             self,
             Control::Touch {
@@ -230,7 +230,7 @@ impl Control {
         )
     }
 
-    pub(crate) fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(32);
         match self {
             Control::Key { keycode, pressed } => {
@@ -287,7 +287,7 @@ impl Control {
 
 /// What the video socket carries after its dummy byte.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum VideoEvent {
+pub enum VideoEvent {
     /// The codec id, once; `0` disabled, `1` a configuration error.
     Codec(u32),
     /// A capture session began (start, rotation, reset): its picture size.
@@ -302,7 +302,7 @@ pub(crate) enum VideoEvent {
 
 /// Why the video stream cannot be read further.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum VideoError {
+pub enum VideoError {
     PacketTooLarge(usize),
 }
 
@@ -317,7 +317,7 @@ impl std::fmt::Display for VideoError {
 /// Cuts the video socket's bytes (after the dummy byte) into events,
 /// whatever sizes the reads come in.
 #[derive(Default)]
-pub(crate) struct VideoParser {
+pub struct VideoParser {
     buffer: Vec<u8>,
     codec_read: bool,
 }
@@ -327,7 +327,7 @@ const CONFIG_FLAG: u64 = 1 << 62;
 const KEY_FLAG: u64 = 1 << 61;
 
 impl VideoParser {
-    pub(crate) fn push(&mut self, bytes: &[u8]) -> Result<Vec<VideoEvent>, VideoError> {
+    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<VideoEvent>, VideoError> {
         self.buffer.extend_from_slice(bytes);
         let mut events = Vec::new();
         let mut at = 0;

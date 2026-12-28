@@ -76,6 +76,7 @@ pub(crate) mod notifications;
 pub(crate) mod phone;
 pub(crate) mod share;
 pub(crate) mod storage;
+mod storage_stream;
 pub(crate) mod writer;
 
 use crate::lock::LockOk;
@@ -128,9 +129,9 @@ async fn drain(tasks: &mut tokio::task::JoinSet<()>, limit: Duration) -> bool {
     ended
 }
 
-/// What this daemon offers on the own wire today, each at version 1: every
-/// capability it sends or handles. A session uses only what the phone's
-/// hello also offers ([`Negotiated`]).
+/// What this daemon offers on the own wire today, each at version 1 but
+/// `storage`: every capability it sends or handles. A session uses only what
+/// the phone's hello also offers ([`Negotiated`]).
 pub(crate) fn offered() -> Vec<CapabilityVersion> {
     [
         capability::BATTERY,
@@ -151,7 +152,10 @@ pub(crate) fn offered() -> Vec<CapabilityVersion> {
     .into_iter()
     .map(|capability| CapabilityVersion {
         capability,
-        version: 1,
+        version: match capability {
+            capability::STORAGE => magnetita_proto::storage::VERSION,
+            _ => 1,
+        },
     })
     .collect()
 }
@@ -759,7 +763,8 @@ impl Wire {
             outbox.clone(),
             Arc::clone(&self.adapters.notifications.live),
         );
-        let storage_client = storage::StorageClient::new(outbox.clone());
+        let storage_client =
+            storage::StorageClient::with_streams(outbox.clone(), session.transfers());
         // Closes the client and takes it out of the registry however the
         // session ends, cut by the stop's drain included.
         let _registered_client = storage::register(&device_id, &storage_client);
@@ -1506,6 +1511,9 @@ fn envelope(capability: u16, kind: u16, body: Vec<u8>) -> magnetita_proto::Envel
 
 #[cfg(test)]
 mod admission_tests;
+
+#[cfg(test)]
+mod storage_stream_tests;
 
 #[cfg(test)]
 mod session_tests;

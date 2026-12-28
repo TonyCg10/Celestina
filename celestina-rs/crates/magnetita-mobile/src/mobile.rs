@@ -28,7 +28,7 @@ use magnetita_proto::phone::sms::{
 use magnetita_proto::phone::telephony::{
     CallEntry, CallError, CallEvent, CallKind, CallLog, CallState,
 };
-use magnetita_proto::storage::Entry;
+use magnetita_proto::storage::{Entry, OpenRead, OpenWrite};
 
 /// Why a call failed, as Kotlin sees it.
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
@@ -138,8 +138,9 @@ pub struct DesktopEvent {
 }
 
 /// One storage request: `kind` 0 list, 1 stat, 2 read, 3 write, 4 mkdir,
-/// 5 rename (`to` set), 6 delete. `offset` is the first entry for a list and
-/// the byte for a read or write; `len` a list's page size or a read's
+/// 5 rename (`to` set), 6 delete, 7 open read, 8 open write (both answered by
+/// [`MobileSession::serve_stream`], with `transfer` their stream). `offset` is
+/// the first entry for a list and the byte for a read or write; `len` a list's page size or a read's
 /// length; `bytes` the write's. Paths were checked at the wire.
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
 pub struct MobileStorageRequest {
@@ -151,6 +152,7 @@ pub struct MobileStorageRequest {
     pub len: u32,
     pub bytes: Vec<u8>,
     pub truncate: bool,
+    pub transfer: u32,
 }
 
 /// One file or directory as the wire carries it.
@@ -829,6 +831,48 @@ impl MobileSession {
         Ok(self
             .handle
             .block_on(self.inner.send_storage(storage::done(request, ok, &error)))?)
+    }
+
+    /// Serves an open-read or open-write request from the files under `root`
+    /// on a stream of its own; returns once its task has started.
+    pub fn serve_stream(
+        &self,
+        root: String,
+        request: MobileStorageRequest,
+    ) -> Result<(), MobileError> {
+        let root = PathBuf::from(root);
+        let MobileStorageRequest {
+            kind,
+            request,
+            path,
+            offset,
+            transfer,
+            ..
+        } = request;
+        match kind {
+            7 => {
+                let open = OpenRead {
+                    request,
+                    path,
+                    offset,
+                    transfer,
+                };
+                self.handle
+                    .block_on(self.inner.serve_open_read(&root, open))?;
+            }
+            8 => {
+                let open = OpenWrite {
+                    request,
+                    path,
+                    offset,
+                    transfer,
+                };
+                self.handle
+                    .block_on(self.inner.serve_open_write(&root, open))?;
+            }
+            _ => return Err(MobileError::Link("not a stream request".into())),
+        }
+        Ok(())
     }
 
     /// Shares a URL or a snippet with the desktop.

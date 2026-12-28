@@ -449,6 +449,7 @@ fn storage_record(r: StorageRequest) -> MobileStorageRequest {
         len: 0,
         bytes: Vec::new(),
         truncate: false,
+        transfer: 0,
     };
     match r {
         StorageRequest::List(m) => MobileStorageRequest {
@@ -492,6 +493,20 @@ fn storage_record(r: StorageRequest) -> MobileStorageRequest {
         StorageRequest::Delete(m) => MobileStorageRequest {
             kind: 6,
             path: m.path,
+            ..blank
+        },
+        StorageRequest::OpenRead(m) => MobileStorageRequest {
+            kind: 7,
+            path: m.path,
+            offset: m.offset,
+            transfer: m.transfer,
+            ..blank
+        },
+        StorageRequest::OpenWrite(m) => MobileStorageRequest {
+            kind: 8,
+            path: m.path,
+            offset: m.offset,
+            transfer: m.transfer,
             ..blank
         },
     }

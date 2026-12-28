@@ -14,7 +14,9 @@ use std::time::Duration;
 
 use magnetita_link::trust::fingerprint_text;
 use magnetita_link::LinkError;
-use magnetita_peer::{browse, describe, dir_default, signal_of, DesktopSignal, Incoming, Phone};
+use magnetita_peer::{
+    browse, describe, dir_default, signal_of, DesktopSignal, Incoming, Phone, StorageRequest,
+};
 use magnetita_proto::daily::media::MediaState;
 use magnetita_proto::daily::notifications::{Action, NotificationPosted};
 use magnetita_proto::mirror::{Codec, MirrorStarted};
@@ -282,10 +284,20 @@ async fn run(args: &[String]) -> Result<(), LinkError> {
                             }
                         }
                         DesktopSignal::Storage { .. } => {
-                            let request = magnetita_peer::StorageRequest::decode(&env);
+                            let request = StorageRequest::decode(&env);
                             if let (Some(root), Some(request)) = (serving.as_deref(), request) {
-                                let reply = magnetita_peer::storage::serve(root, &request);
-                                session.send_storage(reply).await?;
+                                match request {
+                                    StorageRequest::OpenRead(m) => {
+                                        session.serve_open_read(root, m).await?
+                                    }
+                                    StorageRequest::OpenWrite(m) => {
+                                        session.serve_open_write(root, m).await?
+                                    }
+                                    other => {
+                                        let reply = magnetita_peer::storage::serve(root, &other);
+                                        session.send_storage(reply).await?;
+                                    }
+                                }
                             }
                         }
                         DesktopSignal::Commands { list } => {

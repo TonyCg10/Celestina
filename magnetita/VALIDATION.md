@@ -617,3 +617,33 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 - **Pass condition:** the side list is a full-height card; the bar's status line says the service-unavailable text when it is down and no pill sits at the bottom left; the unavailable page is the centred welcome block; Devices and Settings use one or two columns; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
 - **Result:** not run by hand
 - **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size
+
+## VAL-MAG-FAST-1 — Large copies with the phone
+
+- **Status:** pending
+- **Related implementation:** `MAG-FAST-1`, [evidence](../docs/evidence/2026-12-28-mag-fast-1.md)
+- **Requires:** the deployed daemon, the landed APK, whole-phone sharing, PC and phone on the same access point
+- **Procedure:** copy a 200 MiB file from the phone's mount to the PC and then a 200 MiB file from the PC to the phone, timing both; compare each copy with `cmp`
+- **Pass condition:** each direction runs at 5 MB/s or more and both copies are identical
+- **Result:** not run by hand
+- **Evidence:** the two times and the `cmp` results
+
+## VAL-MAG-FAST-2 — A copy with the phone's screen off
+
+- **Status:** pending
+- **Related implementation:** `MAG-FAST-1`, [evidence](../docs/evidence/2026-12-28-mag-fast-1.md)
+- **Requires:** `VAL-MAG-FAST-1`'s setup
+- **Procedure:** start a 200 MiB copy each way, turn the phone's screen off and wait for the end
+- **Pass condition:** the copy ends whole (`cmp` agrees) or fails with an error; never a short file reported as done
+- **Result:** not run by hand
+- **Evidence:** what each copy reported and the `cmp` results
+
+## VAL-MAG-FAST-3 — Cancel a large copy
+
+- **Status:** pending
+- **Related implementation:** `MAG-FAST-1`, [evidence](../docs/evidence/2026-12-28-mag-fast-1.md)
+- **Requires:** `VAL-MAG-FAST-1`'s setup, Siderita
+- **Procedure:** cancel a copy from the phone halfway in Siderita, then start another
+- **Pass condition:** network use drops within two seconds of the cancel, and the next copy runs at full speed
+- **Result:** not run by hand
+- **Evidence:** what was seen

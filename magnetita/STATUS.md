@@ -1,6 +1,6 @@
 # Magnetita status
 
-- **Updated:** 2026-12-17
+- **Updated:** 2026-12-28
 - **Implementation:** `MAG-D1`, the design of the two applications, is the
   one open checkpoint since 2026-09-13, when the author closed the
   own-protocol program (`MAG-P0` through `MAG-P7`) with `VAL-MAG-11`, `-12`,
@@ -23,6 +23,10 @@
 
 ## Current checkout truth
 
+- `MAG-FAST-1` (suite): from `storage` version 2, a large file of the phone
+  mount is read or written on one bulk stream (`protocol.md`, "Storage
+  streams"); small files, random access, tree sharing and older peers stay on
+  ranged requests. `VAL-MAG-FAST-1` to `-3` are the author's checks.
 - `MAG-RUST-3` (suite): the device card's `"Pantalla completa"` mirrors the
   whole phone over adb when the phone's adb answers (`Mirror1.AdbReady`), with
   no consent on the phone, else over the own link; `"Una app"` mirrors one

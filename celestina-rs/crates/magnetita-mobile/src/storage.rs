@@ -9,8 +9,8 @@ use std::path::{Component, Path, PathBuf};
 use magnetita_proto::bound::MAX_LIST;
 use magnetita_proto::capability;
 use magnetita_proto::storage::{
-    Data, Delete, Done, Entry, List, Listing, Mkdir, Read, Rename, Stat, StatReply, StorageState,
-    Write, ERROR_NOT_EMPTY,
+    Data, Delete, Done, Entry, List, Listing, Mkdir, OpenRead, OpenWrite, Read, Rename, Stat,
+    StatReply, StorageState, Write, ERROR_NOT_EMPTY,
 };
 use magnetita_proto::Envelope;
 
@@ -24,6 +24,10 @@ pub enum StorageRequest {
     Mkdir(Mkdir),
     Rename(Rename),
     Delete(Delete),
+    /// Served by [`crate::PhoneSession::serve_open_read`], never by [`serve`].
+    OpenRead(OpenRead),
+    /// Served by [`crate::PhoneSession::serve_open_write`], never by [`serve`].
+    OpenWrite(OpenWrite),
 }
 
 impl StorageRequest {
@@ -41,6 +45,8 @@ impl StorageRequest {
             Mkdir::KIND => Self::Mkdir(Mkdir::decode(body).ok()?),
             Rename::KIND => Self::Rename(Rename::decode(body).ok()?),
             Delete::KIND => Self::Delete(Delete::decode(body).ok()?),
+            OpenRead::KIND => Self::OpenRead(OpenRead::decode(body).ok()?),
+            OpenWrite::KIND => Self::OpenWrite(OpenWrite::decode(body).ok()?),
             _ => return None,
         })
     }
@@ -54,6 +60,8 @@ impl StorageRequest {
             Self::Mkdir(m) => m.request,
             Self::Rename(m) => m.request,
             Self::Delete(m) => m.request,
+            Self::OpenRead(m) => m.request,
+            Self::OpenWrite(m) => m.request,
         }
     }
 }
@@ -148,6 +156,9 @@ pub fn serve(root: &Path, request: &StorageRequest) -> Envelope {
                 }
                 other => outcome(m.request, other),
             }
+        }
+        StorageRequest::OpenRead(_) | StorageRequest::OpenWrite(_) => {
+            done(request.request(), false, "unsupported")
         }
     }
 }
