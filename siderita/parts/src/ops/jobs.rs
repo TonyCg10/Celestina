@@ -54,6 +54,9 @@ pub(super) struct Job {
     detail: String,
     pub(super) done: usize,
     pub(super) total: usize,
+    /// Bytes the job will write in all, when its worker could add them up.
+    pub(super) bytes_total: Option<u64>,
+    pub(super) bytes_done: u64,
     pub(super) token: CancellationToken,
     /// The folder written into, as a person reads it.
     pub(super) destination: Option<String>,
@@ -71,9 +74,13 @@ impl Job {
             .saturating_sub(self.held + pause.unwrap_or_default())
     }
 
-    /// Entries done of a batch; a lone entry has no fraction to show.
-    fn share(&self) -> Option<f32> {
-        (self.total > 1).then(|| self.done.min(self.total) as f32 / self.total as f32)
+    /// How far the job is: by bytes when its total is known, else by entries
+    /// (a lone entry has no fraction then).
+    pub(super) fn share(&self) -> Option<f32> {
+        match self.bytes_total {
+            Some(total) if total > 0 => Some(self.bytes_done.min(total) as f32 / total as f32),
+            _ => (self.total > 1).then(|| self.done.min(self.total) as f32 / self.total as f32),
+        }
     }
 
     fn row(&self) -> JobRow {
@@ -119,6 +126,8 @@ impl Jobs {
             detail: String::new(),
             done: 0,
             total,
+            bytes_total: None,
+            bytes_done: 0,
             token: token.clone(),
             destination: None,
             started: Instant::now(),
@@ -136,13 +145,28 @@ impl Jobs {
     }
 
     /// How far job `id` got; a late report of an ended job is ignored.
-    pub fn reached(&mut self, id: JobId, done: usize, name: Option<String>, detail: String) {
+    pub fn reached(
+        &mut self,
+        id: JobId,
+        done: usize,
+        bytes: u64,
+        name: Option<String>,
+        detail: String,
+    ) {
         if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
             job.done = done;
+            job.bytes_done = bytes;
             if let Some(name) = name {
                 job.name = name;
             }
             job.detail = detail;
+        }
+    }
+
+    /// Says job `id` writes `bytes` in all, so its percent counts bytes.
+    pub fn sized(&mut self, id: JobId, bytes: u64) {
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
+            job.bytes_total = Some(bytes);
         }
     }
 

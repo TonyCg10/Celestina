@@ -4242,3 +4242,13 @@ None has been run and none is closed by an agent.
 - **Pass condition:** they fade in over a blurred backdrop; a click brings the window back from its thumbnail; a press outside only closes them
 - **Result:** pending
 - **Evidence:** [CEL-I-074](docs/evidence/2026-12-28-cel-i-074-kept-thumbnails.md); never seen on screen
+
+## VAL-CEL-D-052 — Loose activities: capsules, wide menu, copy percent
+
+- **Status:** pending
+- **Related implementation:** CEL-D-052
+- **Requires:** the deployed shell after the landing and a restart of it; Siderita installed; a copy of a few large files to a USB disk; at least two activities dragged out of the Island (a copy and a scan, say)
+- **Procedure:** (1) Drag two activities to the bar. (2) Look at their capsules. (3) Press one. (4) Open the «En vivo» tab on the Island. (5) Copy one large file with Siderita and watch its percent
+- **Pass condition:** (1) Each is its own capsule left of the clock-side end zone, a gap apart, none inside the end zone. (2) A ring and a percent (a time for a command), never the title; the capsule keeps its width as the figures change; a 3 px line shows under it with a percent. (3) A 520 px menu with only that activity, titled by its kind, title and detail whole, the line, the percent, the buttons below at the right; time left stays in the detail. (4) Every activity, same rows. (5) A single file shows a percent that follows the bytes
+- **Result:** pending
+- **Evidence:** [CEL-D-052](../docs/evidence/2026-12-28-cel-d-052-island-loose-activities.md); never seen on screen

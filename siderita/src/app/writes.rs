@@ -524,10 +524,15 @@ impl Siderita {
             OpEvent::Reached {
                 job,
                 done,
+                bytes,
                 name,
                 detail,
             } => {
-                self.ops.jobs.reached(job, done, name, detail);
+                self.ops.jobs.reached(job, done, bytes, name, detail);
+                self.sync_jobs();
+            }
+            OpEvent::Sized { job, bytes } => {
+                self.ops.jobs.sized(job, bytes);
                 self.sync_jobs();
             }
             OpEvent::Password { batch, retry } => self.password_asked(*batch, retry),

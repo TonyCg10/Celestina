@@ -3,12 +3,16 @@
 //! "collision" is an entry meeting itself, and the write of each source with
 //! the strategy decided for it.
 
-use std::path::{Path, PathBuf};
+use std::{
+    cell::Cell,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
 
 use celestina_core::CancellationToken;
 use siderita_ops::{OpError, Progress};
 
-use super::{entry_progress, jobs::JobId, CutSettle, Done, Failure, OpEvent, UndoChange, Work};
+use super::{entry_progress_in, jobs::JobId, CutSettle, Done, Failure, OpEvent, UndoChange, Work};
 use crate::{copy, dialogs::Resolution};
 
 /// How a collision is settled.
@@ -214,11 +218,15 @@ pub fn run(
 ) -> Work {
     Box::new(move |emit| {
         let mut outcome = Outcome::default();
+        if let Some(bytes) = bytes_to_write(&sources, &dest, cut, &strategies, &token) {
+            emit(OpEvent::Sized { job, bytes });
+        }
+        let written = Cell::new(0);
         for (index, source) in sources.iter().enumerate() {
             if token.is_cancelled() {
                 break;
             }
-            let mut progress = entry_progress(emit, job, index, source);
+            let mut progress = entry_progress_in(emit, job, index, source, &written);
             let strategy = strategies
                 .get(index)
                 .copied()
@@ -261,6 +269,52 @@ pub fn run(
             done,
         });
     })
+}
+
+/// The bytes a paste will write, so its percent counts bytes: the content of
+/// every source it copies (a move inside one volume is a rename and writes
+/// none; a source it skips is left out). Folders are walked without following
+/// links. `None` when any entry cannot be read, or the paste is cancelled while
+/// it adds up: the percent then counts entries.
+fn bytes_to_write(
+    sources: &[PathBuf],
+    dest: &Path,
+    cut: bool,
+    strategies: &[ConflictStrategy],
+    token: &CancellationToken,
+) -> Option<u64> {
+    let volume = std::fs::metadata(dest).ok()?.dev();
+    let mut total = 0;
+    for (index, source) in sources.iter().enumerate() {
+        let meta = std::fs::symlink_metadata(source).ok()?;
+        let skipped = strategies.get(index).copied() == Some(ConflictStrategy::Skip)
+            && source
+                .file_name()
+                .is_some_and(|name| std::fs::symlink_metadata(dest.join(name)).is_ok());
+        if skipped || (cut && meta.dev() == volume) {
+            continue;
+        }
+        total += tree_bytes(source, &meta, token)?;
+    }
+    Some(total)
+}
+
+fn tree_bytes(path: &Path, meta: &std::fs::Metadata, token: &CancellationToken) -> Option<u64> {
+    if token.is_cancelled() {
+        return None;
+    }
+    if meta.is_dir() {
+        let mut sum = 0;
+        for entry in std::fs::read_dir(path).ok()? {
+            let child = entry.ok()?.path();
+            sum += tree_bytes(&child, &std::fs::symlink_metadata(&child).ok()?, token)?;
+        }
+        Some(sum)
+    } else if meta.is_file() {
+        Some(meta.len())
+    } else {
+        Some(0)
+    }
 }
 
 /// Pastes one source into `dir`, applying `strategy` when its name is taken.

@@ -4,13 +4,15 @@
 //! the bar's content.
 
 use celestina_paint::{Seg, ShapePath};
-use celestina_settings::shell_file::BarLayout;
+use celestina_settings::{island::IslandSettings, shell_file::BarLayout};
+use celestina_shell::live::{Kind, Place};
 
+use super::super::live::{sources::Privacy, LiveInput};
 use super::*;
 use crate::{
-    bar::view::{MEDIA_ZONE, ZONE_COUNT},
+    bar::view::{LIVE_ZONE, MEDIA_ZONE, ZONE_COUNT},
     island::sheets::GlassPath,
-    pieces::{tray::chevron_key, SheetKind},
+    pieces::{tests_support::live_activity, tray::chevron_key, SheetKind},
     sheet::{
         drop::DropFrame,
         geometry::{self, Hit},
@@ -304,6 +306,46 @@ fn the_media_window_hangs_from_the_media_capsule() {
     island.size.0 = 800.0;
     step(&mut island, now + ms(10));
     assert!(!island.sheets.is_open());
+}
+
+#[test]
+fn a_live_window_hangs_from_the_capsule_of_its_activity() {
+    let (mut island, t0) = level_island();
+    let mut settings = IslandSettings::default();
+    settings.places.set(Kind::Progress, Place::Bar);
+    let activities = [1, 2].map(|id| live_activity(id, Kind::Progress));
+    let input = LiveInput {
+        activities: &activities,
+        files: &[],
+        settings: &settings,
+        privacy: &Privacy::default(),
+        locked: false,
+        due: None,
+    };
+    island.tick_live(&input, t0);
+    island.apply_views(t0);
+    step(&mut island, t0);
+    // The capsules that just appeared have faded in.
+    let t0 = t0 + ms(500);
+    step(&mut island, t0);
+    let second = LIVE_ZONE + 1;
+    assert!(extent(&island, second, t0).is_some(), "premise");
+    let at = centre(bar_rect(&island, crate::pieces::live::key(2)));
+    assert!(click_at(&mut island, at, BTN_LEFT, t0).is_empty());
+    assert_eq!(island.sheets.page(), Some(PageId::LIVE));
+    for n in (0..=500).step_by(10) {
+        let now = t0 + ms(n);
+        let paths = frame(&mut island, now);
+        assert_eq!(paths.len(), 1, "+{n} ms");
+        assert_eq!(paths[0].joined, Some(second), "+{n} ms");
+        for zone in ZONES.filter(|&z| extent(&island, z, now).is_some()) {
+            assert_eq!(
+                glass_count(&island, &paths, zone),
+                1,
+                "+{n} ms: zone {zone}"
+            );
+        }
+    }
 }
 
 #[test]

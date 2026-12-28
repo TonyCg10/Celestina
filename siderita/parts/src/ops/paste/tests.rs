@@ -6,7 +6,7 @@ use std::{fs, path::PathBuf};
 
 use celestina_core::CancellationToken;
 
-use super::{paste_one, plan_paste, ConflictStrategy, Outcome};
+use super::{bytes_to_write, paste_one, plan_paste, ConflictStrategy, Outcome};
 
 /// A scratch folder, removed on drop (also when an assert fails).
 struct Scratch(PathBuf);
@@ -82,4 +82,31 @@ fn replacing_a_folder_that_holds_the_source_is_refused_and_touches_nothing() {
         };
         assert_eq!(outcome.unmoved, expected);
     }
+}
+
+#[test]
+fn a_copy_adds_up_the_bytes_of_folders_and_skipped_sources_count_none() {
+    let folder = scratch("sizing");
+    let token = CancellationToken::new();
+    let (src, dest) = (folder.0.join("src"), folder.0.join("dest"));
+    assert!(fs::create_dir_all(src.join("deep")).is_ok());
+    assert!(fs::create_dir(&dest).is_ok());
+    assert!(fs::write(src.join("a"), [0u8; 10]).is_ok());
+    assert!(fs::write(src.join("deep/b"), [0u8; 5]).is_ok());
+    let single = folder.0.join("single");
+    assert!(fs::write(&single, [0u8; 7]).is_ok());
+    let keep = [ConflictStrategy::KeepBoth, ConflictStrategy::KeepBoth];
+    let both = vec![src.clone(), single.clone()];
+    assert_eq!(bytes_to_write(&both, &dest, false, &keep, &token), Some(22));
+    // A cut inside one volume is a rename: nothing is written.
+    assert_eq!(bytes_to_write(&both, &dest, true, &keep, &token), Some(0));
+    assert!(fs::write(dest.join("single"), b"x").is_ok());
+    let skip = [ConflictStrategy::KeepBoth, ConflictStrategy::Skip];
+    assert_eq!(bytes_to_write(&both, &dest, false, &skip, &token), Some(15));
+    assert_eq!(
+        bytes_to_write(&[folder.0.join("gone")], &dest, false, &keep, &token),
+        None
+    );
+    token.cancel();
+    assert_eq!(bytes_to_write(&both, &dest, false, &keep, &token), None);
 }

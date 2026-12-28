@@ -9,6 +9,7 @@ use super::super::live::{
     view as live_view, LiveInput,
 };
 use super::*;
+use crate::bar::view::LIVE_ZONE;
 use crate::pieces::{
     live as live_piece,
     tests_support::{live_activity, media_player, media_state},
@@ -308,4 +309,34 @@ fn the_bar_keeps_two_and_the_rest_stay() {
     for id in shown {
         assert!(bar_rect(&island, live_piece::key(id)).w > 0.0);
     }
+}
+
+#[test]
+fn a_capsule_taken_off_the_bar_goes_whole_and_leaves_its_neighbour() {
+    let kinds = [Kind::Progress, Kind::Command];
+    let list = [
+        live_activity(1, Kind::Progress),
+        live_activity(2, Kind::Command),
+    ];
+    let (mut island, t) = showing(&list, &settings(&kinds));
+    let zone = |island: &Island, id: u64| {
+        let bar = island.bar.as_ref().expect("a bar");
+        bar.zone_of(live_piece::key(id)).expect("a zone")
+    };
+    assert_eq!(
+        [1, 2].map(|id| zone(&island, id)),
+        [LIVE_ZONE, LIVE_ZONE + 1]
+    );
+    let from = on_bar(&island, 2);
+    lift(&mut island, from, NOWHERE, t);
+    let late = t + Duration::from_secs(1);
+    let opacity = |island: &Island, id: u64| {
+        let bar = island.bar.as_ref().expect("a bar");
+        bar.capsule_opacity(zone(island, id), late)
+    };
+    frame(&mut island, &list, &settings(&kinds), false, t);
+    assert_eq!([1, 2].map(|id| opacity(&island, id)), [1.0, 0.0]);
+    // The one before it ends: it moves up a zone and is still the one lifted.
+    frame(&mut island, &list[1..], &settings(&kinds), false, t);
+    assert_eq!((zone(&island, 2), opacity(&island, 2)), (LIVE_ZONE, 0.0));
 }

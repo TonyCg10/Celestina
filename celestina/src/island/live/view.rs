@@ -376,7 +376,8 @@ fn hairline(name: &str, w: f32, h: f32) -> View {
 
 /// The progress of `activity` around its glyph; a short arc that pulses while
 /// the source gives none.
-fn ring(activity: &Activity, pulse: f32) -> View {
+#[must_use]
+pub fn ring(activity: &Activity, pulse: f32) -> View {
     let share = activity
         .progress
         .map_or(UNKNOWN_SHARE, |p| f32::from(p.min(100)) / 100.0);
@@ -787,7 +788,12 @@ fn tray(files: &[TrayFile], cx: &ViewCx<'_>) -> View {
 
 /// A linear progress `w` px wide.
 pub fn progress_bar(percent: u8, w: f32) -> View {
-    let h = control::LINEAR_TRACK_HEIGHT;
+    progress_line(percent, w, control::LINEAR_TRACK_HEIGHT)
+}
+
+/// [`progress_bar`], `h` px tall.
+#[must_use]
+pub fn progress_line(percent: u8, w: f32, h: f32) -> View {
     view::row(Key::named("live-card-progress"))
         .size(w, h)
         .radius(h / 2.0)

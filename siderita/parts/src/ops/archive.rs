@@ -102,6 +102,7 @@ fn throttled<'a>(
         emit(OpEvent::Reached {
             job,
             done: index,
+            bytes: 0,
             name: None,
             detail: detail(progress.bytes),
         });
@@ -161,6 +162,7 @@ pub fn extract(mut batch: Batch, token: CancellationToken, password: Option<Vec<
             emit(OpEvent::Reached {
                 job: batch.job,
                 done: batch.done,
+                bytes: 0,
                 name: Some(display::display_name(archive)),
                 detail: String::new(),
             });
@@ -232,6 +234,7 @@ pub fn compress(
         emit(OpEvent::Reached {
             job,
             done: 0,
+            bytes: 0,
             name: Some(display::display_name(&destination)),
             detail: String::new(),
         });

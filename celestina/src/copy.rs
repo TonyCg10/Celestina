@@ -2660,10 +2660,19 @@ pub fn live_duration(ms: u64) -> String {
     }
 }
 
+/// What the title of a terminal command that ended begins with.
+const COMMAND_DONE_HEAD: &str = "Terminado: ";
+
 /// The title of a terminal command that ended.
 #[must_use]
 pub fn live_command_done(label: &str) -> String {
-    format!("Terminado: {label}")
+    format!("{COMMAND_DONE_HEAD}{label}")
+}
+
+/// Whether `title` is a [`live_command_done`] one.
+#[must_use]
+pub fn is_live_command_done(title: &str) -> bool {
+    title.starts_with(COMMAND_DONE_HEAD)
 }
 
 /// How it ended and how long it took.
@@ -2814,6 +2823,27 @@ pub const LIVE_EMPTY: &str = "Nada en curso";
 pub const LIVE_IN_ISLAND: &str = "en la Isla";
 pub const LIVE_IN_BAR: &str = "en la barra";
 pub const LIVE_HIDDEN: &str = "oculto";
+
+/// The title of the "En vivo" sheet opened from one activity's capsule: what
+/// kind of thing it is.
+#[must_use]
+pub fn live_kind_title(kind: celestina_shell::live::Kind) -> &'static str {
+    use celestina_shell::live::Kind;
+    match kind {
+        Kind::Call => "Llamada",
+        Kind::Attention => "Aviso",
+        Kind::Recording => "Grabación",
+        Kind::Transfer => "Transferencia",
+        Kind::Scan => "Análisis",
+        Kind::Eject => "Expulsión",
+        Kind::Progress => "En curso",
+        Kind::Command => "Comando",
+        Kind::Restart => "Reinicio",
+        Kind::Files => "Archivos",
+        Kind::Music => "Música",
+        Kind::Windows => "Ventanas",
+    }
+}
 
 /// How many live activities found no side ("+1").
 #[must_use]

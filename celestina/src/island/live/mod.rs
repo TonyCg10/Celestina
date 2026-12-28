@@ -249,6 +249,7 @@ impl Live {
         LivePanel {
             activities: if self.locked { &[] } else { &self.activities },
             places: self.settings.places,
+            only: None,
         }
     }
 

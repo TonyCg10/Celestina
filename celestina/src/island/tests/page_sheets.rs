@@ -897,7 +897,10 @@ fn a_page_window_is_as_wide_as_its_content() {
     let pad = 2.0 * theme.spacing.lg;
     assert_eq!(page_sheet_size(&theme, (100.0, 50.0)).0, PAGE_SHEET_MIN_W);
     assert_eq!(page_sheet_size(&theme, (300.0, 50.0)).0, 300.0 + pad);
-    assert_eq!(page_sheet_size(&theme, (900.0, 50.0)).0, PAGE_SHEET_W);
+    assert_eq!(
+        page_sheet_size(&theme, (900.0, 50.0)).0,
+        crate::widths::SHEET_ACTIVITY
+    );
     assert_eq!(
         page_sheet_size(&theme, (f32::NAN, 50.0)).0,
         PAGE_SHEET_MIN_W

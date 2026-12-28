@@ -488,6 +488,8 @@ pub struct Island {
     /// The open page sheet's body is built again at the frame's next step
     /// ([`Island::refit_page_sheet`]): the views were built again.
     page_sheet_stale: bool,
+    /// The activity whose capsule opened the "En vivo" sheet: it lists only that one.
+    live_only: Option<u64>,
     /// The growth was in flight at the last frame.
     moving: bool,
     /// The tray's items as the page shows them.
@@ -707,6 +709,7 @@ impl Island {
             card_spun: 0.0,
             stale: true,
             page_sheet_stale: false,
+            live_only: None,
             moving: false,
             tray_rows: Vec::new(),
             tray_card: CardSlot::default(),

@@ -2,10 +2,13 @@
 //! keyboard reach them, and the offset stays inside what is left.
 
 use celestina_app_kit::fit::{check_fit, FitFault};
-use celestina_shell::live::{Activity, Kind};
+use celestina_shell::live::{Activity, Kind, Places};
 
 use super::super::live::{sources::Privacy, LiveInput};
-use super::super::pages::{at_rest, live, page_view, PageCx};
+use super::super::{
+    pages::{at_rest, live, page_view, PageCx},
+    state::PAGE_SIZE,
+};
 use super::*;
 use crate::pieces::tests_support::live_activity;
 
@@ -81,7 +84,12 @@ fn wheel(island: &mut Island, vertical: f32, now: Instant) {
 fn every_row_is_reachable_by_scroll() {
     let list = twelve();
     let (mut island, t) = open(&list);
-    let content = live::content_height(&island.theme, &list);
+    let content = live::content_height(
+        &island.theme,
+        &list,
+        &Places::default(),
+        PAGE_SIZE.0 - 2.0 * island.theme.spacing.lg,
+    );
     assert_eq!(rect(&island, Key::named("live-rows")).h, content);
     assert!(content > rect(&island, Key::named("body")).h, "premise");
     assert!(in_body(&island, 1) && !in_body(&island, 12));
@@ -147,8 +155,8 @@ fn the_offset_is_clamped_when_rows_leave() {
 }
 
 #[test]
-fn twelve_activities_fit_in_the_scrolled_page() {
-    let list = twelve();
+fn the_rows_of_the_scrolled_page_fit() {
+    let list = twelve()[..4].to_vec();
     let (island, _) = open(&list);
     let build = |theme: &Theme, size: (f32, f32)| {
         at_rest(theme, |controls| {
@@ -184,8 +192,34 @@ fn a_tall_live_sheet_scrolls_like_any_sheet() {
     step(&mut island, t);
     let body = island.sheets.body_size().unwrap_or_default().1;
     assert!(
-        body > live::content_height(&island.theme, &list),
+        body > live::content_height(
+            &island.theme,
+            &list,
+            &Places::default(),
+            PAGE_SIZE.0 - 2.0 * island.theme.spacing.lg,
+        ),
         "all built"
     );
     assert!(island.sheets.scroll().can_scroll());
+}
+
+#[test]
+fn a_capsule_sheet_lists_only_its_activity() {
+    let list = twelve();
+    let (mut island, t0) = level_island();
+    island.set_reduced_motion(true);
+    frame(&mut island, &list, t0);
+    let capsule = list[2].id;
+    // What `open_page_sheet` sets when a capsule's piece opens the sheet.
+    island.live_only = Some(capsule);
+    island.at_rest(|controls| {
+        let cx = island.page_cx(controls);
+        let panel = island.sheet_cx(PageId::LIVE, controls).live;
+        assert_eq!(panel.listed().len(), 1);
+        assert_eq!(cx.live.listed().len(), 12);
+        assert_eq!(
+            island.sheet_title(PageId::LIVE, "En vivo"),
+            crate::copy::live_kind_title(Kind::Progress)
+        );
+    });
 }

@@ -58,7 +58,7 @@ fn face(job: &Job, now: Instant) -> Face {
     Face {
         summary,
         body,
-        percent: (job.total > 1).then(|| (job.done.min(job.total) * 100 / job.total) as u8),
+        percent: job.share().map(|f| (f * 100.0) as u8),
         actions: vec![
             (key.to_owned(), label.to_owned()),
             (CANCEL.to_owned(), copy::JOB_CANCEL.to_owned()),
@@ -66,14 +66,21 @@ fn face(job: &Job, now: Instant) -> Face {
     }
 }
 
-/// An approximation: the entries left at the pace of the entries done, as if
-/// all weighed the same (a job counts entries, not its total bytes).
+/// An approximation: what is left at the pace of what is done, by bytes when
+/// the job knows its total, else by entries as if all weighed the same.
 fn time_left(job: &Job, now: Instant) -> Option<Duration> {
     let running = job.running(now);
-    if job.total <= 1 || job.done == 0 || job.done >= job.total || running < ENOUGH {
+    if running < ENOUGH {
         return None;
     }
-    Some(running.mul_f64((job.total - job.done) as f64 / job.done as f64))
+    let (done, total) = match job.bytes_total {
+        Some(total) if total > 0 => (job.bytes_done, total),
+        _ => (job.done as u64, job.total as u64),
+    };
+    if total <= 1 || done == 0 || done >= total {
+        return None;
+    }
+    Some(running.mul_f64((total - done) as f64 / done as f64))
 }
 
 /// Where the notices go.
@@ -176,7 +183,7 @@ mod tests {
     #[test]
     fn several_entries_have_a_time_left_after_enough_work() {
         let (mut jobs, id) = started(4);
-        jobs.reached(id, 1, None, String::new());
+        jobs.reached(id, 1, 0, None, String::new());
         jobs.into_folder(id, std::path::Path::new("/media/USB"));
         assert_eq!(only(&jobs, Duration::ZERO).body, "a.raw");
         let face = only(&jobs, Duration::from_secs(40));
@@ -196,6 +203,35 @@ mod tests {
         let (jobs, _) = started(1);
         let face = only(&jobs, Duration::from_secs(60));
         assert_eq!((face.body.as_str(), face.percent), ("a.raw", None));
+    }
+
+    #[test]
+    fn one_file_has_a_percent_by_bytes() {
+        let (mut jobs, id) = started(1);
+        jobs.sized(id, 400);
+        jobs.reached(id, 0, 100, None, String::new());
+        assert_eq!(only(&jobs, Duration::ZERO).percent, Some(25));
+    }
+
+    #[test]
+    fn bytes_add_up_across_entries() {
+        let (mut jobs, id) = started(2);
+        jobs.sized(id, 1000);
+        jobs.reached(id, 1, 750, None, String::new());
+        jobs.into_folder(id, std::path::Path::new("/media/USB"));
+        let face = only(&jobs, Duration::from_secs(30));
+        assert_eq!(face.percent, Some(75));
+        assert_eq!(face.body, copy::live_left("a.raw", Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn no_total_falls_back_to_entries() {
+        let (mut jobs, id) = started(4);
+        jobs.reached(id, 1, 900, None, String::new());
+        assert_eq!(only(&jobs, Duration::ZERO).percent, Some(25));
+        let (mut lone, id) = started(1);
+        lone.reached(id, 0, 900, None, String::new());
+        assert_eq!(only(&lone, Duration::ZERO).percent, None);
     }
 
     #[derive(Default)]

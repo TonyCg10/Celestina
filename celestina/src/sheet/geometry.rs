@@ -5,7 +5,7 @@
 use celestina_paint::Rect;
 
 use crate::{
-    bar::view::{MEDIA_ZONE, PHONE_ZONE, TRANSFER_ZONE},
+    bar::view::{LIVE_ZONE, MEDIA_ZONE, PHONE_ZONE, TRANSFER_ZONE, ZONE_COUNT},
     island::state::{
         BASE_SURFACE_H, CAPSULE_H, LIST_ROOM_SHARE, PAGE_MARGIN, SURFACE_SLACK, TOP_GAP,
     },
@@ -42,13 +42,13 @@ pub enum Edge {
 impl Edge {
     /// The end of the capsule the window of bar zone `zone` opens towards: the
     /// start zone (0) its left end, the end zone (3) its right end, the centre
-    /// zones (1, 2) none; the media zone's window leads its piece.
+    /// zones (1, 2) none; the window of a capsule of one piece leads it.
     #[must_use]
     pub fn of_zone(zone: usize) -> Edge {
         match zone {
             0 => Edge::Start,
             3 => Edge::End,
-            MEDIA_ZONE | PHONE_ZONE | TRANSFER_ZONE => Edge::Lead,
+            MEDIA_ZONE | PHONE_ZONE | TRANSFER_ZONE | LIVE_ZONE..ZONE_COUNT => Edge::Lead,
             _ => Edge::Centre,
         }
     }

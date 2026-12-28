@@ -54,7 +54,10 @@ use crate::{
     bar::{
         cells::cells,
         layout::{place, Placement, ZoneWidths},
-        view::{zone_key, ZoneViews, Zones, MEDIA_ZONE, RECORDING_ZONE, TRANSFER_ZONE, ZONE_COUNT},
+        view::{
+            zone_key, ZoneViews, Zones, LIVE_ZONE, MEDIA_ZONE, RECORDING_ZONE, TRANSFER_ZONE,
+            ZONE_COUNT,
+        },
     },
     pieces::{self, Axis, BarControls, BarCx, Gesture, PieceAction, PieceInput},
     recording::{self, view::PIECE_ID as RECORDING_PIECE},
@@ -348,6 +351,16 @@ impl BarTree {
         self.carried = node;
     }
 
+    /// Where what [`BarTree::live_at`] gave as `node` sits: a live piece's
+    /// whole capsule, else the node itself.
+    #[must_use]
+    pub fn home_rect(&self, node: Key) -> Option<Rect> {
+        match self.zone_of(node) {
+            Some(zone) => self.zone_rect(zone),
+            None => self.node_rect(node),
+        }
+    }
+
     /// The node that shows `activity` on the bar and its rect, when (`x`, `y`)
     /// is on it and on none of its buttons.
     #[must_use]
@@ -360,8 +373,10 @@ impl BarTree {
             ),
             Kind::Transfer => (TRANSFER_ZONE, pieces::transfer::key()),
             kind if pieces::live::draws(kind) => {
+                // By its piece, not its zone: the capsules move up a zone
+                // when one before them goes.
                 let key = pieces::live::key(activity.id);
-                let rect = self.piece_rect(key).filter(|r| r.contains(x, y))?;
+                let rect = self.home_rect(key).filter(|r| r.contains(x, y))?;
                 return Some((key, rect));
             }
             _ => return None,
@@ -540,8 +555,7 @@ impl BarTree {
                 .node_by_key(key)
                 .map_or(0.0, |id| self.measure.rect(id).w)
         };
-        let [start, centre_left, centre_right, end, media, recording, _phone, _transfer] =
-            zone_keys();
+        let [start, centre_left, centre_right, end, media, recording, ..] = zone_keys();
         self.widths = ZoneWidths {
             start: width(&self.views.start, start),
             centre_left: width(&self.views.centre_left, centre_left),
@@ -553,6 +567,7 @@ impl BarTree {
             phone: self.views.phone_w,
             phone_compact: self.views.phone_compact_w,
             transfer: self.views.transfer_w,
+            live: self.views.live_w,
         };
     }
 
@@ -569,6 +584,16 @@ impl BarTree {
             }
             _ => None,
         };
+        let live = self.views.live.iter().zip(placement.live).enumerate();
+        let live = live.filter_map(|(place, (view, rect))| {
+            let r = rect?;
+            let v = view.clone().absolute(r.x, r.y).width(r.w).clip();
+            // Taken off the bar, its glass goes with it.
+            let gone = self
+                .carried
+                .is_some_and(|key| self.views.cells(LIVE_ZONE + place).contains(&key));
+            Some(if gone { v.opacity(0.0) } else { v })
+        });
         let label = self.label_view(placement);
         let phone = if placement.phone_compact {
             &self.views.phone_compact
@@ -584,11 +609,12 @@ impl BarTree {
                 at(&self.views.centre_left, placement.centre_left),
                 at(&self.views.recording, placement.recording),
                 at(&self.views.centre_right, placement.centre_right),
-                at(&self.views.end, placement.end),
-                label,
             ]
             .into_iter()
-            .flatten(),
+            .flatten()
+            .chain(live)
+            .chain(at(&self.views.end, placement.end))
+            .chain(label),
         )
     }
 

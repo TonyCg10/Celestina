@@ -43,7 +43,9 @@ impl Island {
     /// The height of what `page` scrolls.
     fn scroll_content(&self, page: PageId) -> f32 {
         if page == PageId::LIVE {
-            live::content_height(&self.theme, self.live.panel().activities)
+            let panel = self.live.panel();
+            let width = super::state::PAGE_SIZE.0 - 2.0 * self.theme.spacing.lg;
+            live::content_height(&self.theme, panel.activities, &panel.places, width)
         } else if self.owners.notifications.is_none() {
             notifications::content_height(&self.theme, &self.presented)
         } else {

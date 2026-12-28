@@ -1,0 +1,67 @@
+# CEL-D-052 exact change inventory
+
+Base revision	eb8ef1913b2cdc358b56343b2aabcf7a47ccb81f
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/src/bar/layout.rs
+Pathspec	celestina/src/bar/view.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/live/carry.rs
+Pathspec	celestina/src/island/live/mod.rs
+Pathspec	celestina/src/island/live/view.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/page_scroll.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/pages/live.rs
+Pathspec	celestina/src/island/tests/drop.rs
+Pathspec	celestina/src/island/tests/live_carry.rs
+Pathspec	celestina/src/island/tests/live_scroll.rs
+Pathspec	celestina/src/island/tests/page_sheets.rs
+Pathspec	celestina/src/island/view.rs
+Pathspec	celestina/src/pieces/live.rs
+Pathspec	celestina/src/sheet/geometry.rs
+Pathspec	celestina/src/widths.rs
+Pathspec	docs/evidence/2026-12-28-cel-d-052-island-loose-activities.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-D-052.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	siderita/parts/src/ops/archive.rs
+Pathspec	siderita/parts/src/ops/jobs.rs
+Pathspec	siderita/parts/src/ops/live.rs
+Pathspec	siderita/parts/src/ops/mod.rs
+Pathspec	siderita/parts/src/ops/paste.rs
+Pathspec	siderita/parts/src/ops/paste/tests.rs
+Pathspec	siderita/src/app/writes.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+10	0	31712f788aeda710babff6fe981443802d1ba50a185e55005ca9baeb79eed86a	celestina/VALIDATION.md
+96	5	75d7dcfb0a16ea0cbe75b66f16fbccd3cf0805dfa9123d2f39fb1568121048ba	celestina/src/bar/layout.rs
+74	30	7a3077ea2e03f89de8372030064ddb327d3bc7b1099c5ccc51eb4974bc903e1b	celestina/src/bar/view.rs
+31	1	d2d4bcf3ec37d946eaf6e02f6bd39fe19785fcaecfe2b364506edd167b900f83	celestina/src/copy.rs
+33	7	d5e7ce81a4f6826aa0426f5b08fc5078af9599194985c47e1dfdc109d30b69f6	celestina/src/island/bar_tree.rs
+1	1	f08f3fafe18a407add539f640faf16f81bb520a90930f75f93daa8139fbd7616	celestina/src/island/live/carry.rs
+1	0	30b62d24dfb0f18c35e79796df23977fbac77d1207594ff101dfb24cb922c690	celestina/src/island/live/mod.rs
+8	2	56ff5369a7f4d43ad36b66e12c4fcde8ee7fa49bf1bbf6f1b493bc6d25f36ddd	celestina/src/island/live/view.rs
+3	0	eaf22203bbde0c76681e673c2522c6580eb64c53aa42be29895ce40b4995b367	celestina/src/island/mod.rs
+3	1	18f2e35252bcbe93f66202e72d9beeba88f49f0a7d0624825af1da172023a7ff	celestina/src/island/page_scroll.rs
+32	5	c05e51e20badb2444632407d7066da3387e746b0f9a66637915ea0093bacd6fb	celestina/src/island/page_sheets.rs
+157	49	69e04bbde46cd4673f02ce4ece5141beb6efbe83e1f138bebc170f22d86d6d73	celestina/src/island/pages/live.rs
+45	3	724c5d6b03943817c6a6e1d2f259bef828be810e21a47aecc496afcbd616852e	celestina/src/island/tests/drop.rs
+31	0	b4896a16222cc64c7444bf1e0885af5ab5ec93509023470adb31a6b92eee9525	celestina/src/island/tests/live_carry.rs
+40	6	41c00fabcaa99941163db4f5e5ea60c7eafc8c4f38a5aadb56bf70c0ab0fae0e	celestina/src/island/tests/live_scroll.rs
+4	1	6acc4555cc264d5b41a8feced9cb564bf8e261a720d19d78998ed90eacc2ade9	celestina/src/island/tests/page_sheets.rs
+12	2	f6a3616e8c3118c99cd37852b057a8e4ee5fb8d3d6ee9add814638d6cdc819c8	celestina/src/island/view.rs
+198	20	040c3302e23da598fc91cc8597e1f2c5453635b239644754441bf692059fcbbb	celestina/src/pieces/live.rs
+3	3	7089b76e555c7010810e7969eb6f8b4a973911926a3c35313a996485653921e0	celestina/src/sheet/geometry.rs
+3	0	91b0c986ad7e9edbf13436ae6d36d44684378d74d0a15714e96ca08f32d0660e	celestina/src/widths.rs
+48	0	e61f550b2caca9a6c139fdf49ad7ee242fb7484babf78aeea686dcd0d0954172	docs/evidence/2026-12-28-cel-d-052-island-loose-activities.md
+67	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-D-052.numstat.tsv
+1	0	06b1ce63315c0eea643704a7b86f1b92be4492f6c536cc450e89e0e3966152aa	docs/plans/active/2026-11-25-cel-tracks-docs.md
+3	0	d9f75fedb9905eb2177571577b2a82c345174685ebda159ca7db8fa361c9067b	siderita/parts/src/ops/archive.rs
+28	4	63b51610800b50141f7f5c3a3a65b23973087ef8c328c7a362479b0632d3e508	siderita/parts/src/ops/jobs.rs
+42	6	a6816caa7b2e4ea50850688fc3594c3b64b125a326795fdc3b29cf90efe275f5	siderita/parts/src/ops/live.rs
+22	0	e029092feede14fcab0be05e8464b4ee6596a55632f8493dabeefe5403cc6dde	siderita/parts/src/ops/mod.rs
+57	3	ee17f3ce97a86306558609bbabdae3833e772084c2ba02bcaa0a26a6ae13e781	siderita/parts/src/ops/paste.rs
+28	1	85dda770541718b8ac7455849097062d34aa29269691fe581feac326db777ce0	siderita/parts/src/ops/paste/tests.rs
+6	1	a4555841393c7ab0bbee4c9c3f56cc5786d06d7b45f266714fe5092cb3740fcf	siderita/src/app/writes.rs

@@ -10,8 +10,9 @@
 //! with no mark) on the right. The `media` piece is the exception: whichever
 //! zone lists it, it has a capsule of its own, the Now Bar's, in
 //! [`MEDIA_ZONE`] (CEL-D-035). So is the `phone` piece, in [`PHONE_ZONE`]
-//! after it (PHONE-BAR-1), with a compact form the layout falls back to. The
-//! `live` piece is always the first of the end zone (CEL-D-050).
+//! after it (PHONE-BAR-1), with a compact form the layout falls back to. Each
+//! activity of the `live` piece has a capsule too, in the zones from
+//! [`LIVE_ZONE`] on (CEL-D-052).
 
 use std::collections::{hash_map::Entry, HashMap, HashSet};
 
@@ -52,8 +53,12 @@ const PHONE_PIECE: &str = "phone";
 /// after the phone's capsule, never named by the layout.
 pub const TRANSFER_ZONE: usize = 7;
 
+/// The first of the live capsules' zones (CEL-D-052): one per activity the bar
+/// has no other piece for, before the end capsule, never named by the layout.
+pub const LIVE_ZONE: usize = 8;
+
 /// How many zones there are, so how many capsules at most.
-pub const ZONE_COUNT: usize = TRANSFER_ZONE + 1;
+pub const ZONE_COUNT: usize = LIVE_ZONE + pieces::live::MAX_CAPSULES;
 
 /// The media capsule's width, logical px.
 pub const NOW_BAR_W: f32 = 282.0;
@@ -79,6 +84,9 @@ pub struct ZoneViews {
     /// The transfer capsule while a file arrives, with its width.
     pub transfer: Option<View>,
     pub transfer_w: f32,
+    /// The live capsules in order, with their widths.
+    pub live: Vec<View>,
+    pub live_w: [f32; pieces::live::MAX_CAPSULES],
     /// Every key of a piece's view, with the id of the piece that drew it;
     /// a key two pieces draw is the first one's.
     owners: HashMap<Key, String>,
@@ -210,19 +218,26 @@ impl Zones {
                 hit_nodes(&mut cells[TRANSFER_ZONE], &piece);
                 fixed_capsule(cx.theme, TRANSFER_ZONE, pieces::transfer::width(cx), piece)
             });
-        let mut live = pieces::live::Live.bar(cx).inspect(|piece| {
-            let id = pieces::live::PIECE_ID;
-            own(&mut owners, piece, id, &mut clashed);
-            hit_nodes(&mut cells[zone_index("end")], piece);
-            // A layout that names it has it once, where it always goes.
-            seen.insert(id.to_owned());
-        });
+        // A layout that names the live piece adds nothing.
+        seen.insert(pieces::live::PIECE_ID.to_owned());
+        let mut live_w = [0.0; pieces::live::MAX_CAPSULES];
+        let live = pieces::live::Live
+            .bar(cx)
+            .map_or_else(Vec::new, |row| row.children)
+            .into_iter()
+            .zip(cx.live)
+            .zip(live_w.iter_mut().enumerate())
+            .map(|((piece, activity), (place, w))| {
+                let zone = LIVE_ZONE + place;
+                own(&mut owners, &piece, pieces::live::PIECE_ID, &mut clashed);
+                hit_nodes(&mut cells[zone], &piece);
+                *w = pieces::live::width(activity, cx.theme);
+                fixed_capsule(cx.theme, zone, *w, piece)
+            })
+            .collect();
         let media_in_bar = self.in_bar(Kind::Music);
         let mut zone = |name: &str, ids: &[String]| -> Option<View> {
             let mut children = Vec::new();
-            if name == "end" {
-                children.extend(live.take());
-            }
             for id in ids.iter().take(MAX_ZONE_IDS) {
                 if !seen.insert(id.clone()) || (id == MEDIA_PIECE && !media_in_bar) {
                     continue;
@@ -294,6 +309,8 @@ impl Zones {
                 .as_ref()
                 .map_or(0.0, |_| pieces::transfer::width(cx)),
             transfer,
+            live,
+            live_w,
             owners,
             cells,
         }
@@ -354,8 +371,8 @@ fn recording_capsule(theme: &Theme, piece: View) -> View {
 
 /// The key of zone capsule `index` (0 start, 1 centre left, 2 centre right,
 /// 3 end, [`MEDIA_ZONE`] media, [`RECORDING_ZONE`] recording, [`PHONE_ZONE`]
-/// phone): what the
-/// Island finds the capsules by.
+/// phone, [`TRANSFER_ZONE`] transfer, [`LIVE_ZONE`] on live): what the Island
+/// finds the capsules by.
 #[must_use]
 pub fn zone_key(index: u64) -> Key {
     Key::indexed("bar-zone", index)
@@ -778,11 +795,40 @@ mod tests {
     }
 
     #[test]
-    fn the_live_capsules_come_first_in_the_end_zone() {
+    fn each_detached_activity_has_its_own_capsule() {
+        use crate::pieces::{live, tests_support::live_activity};
+
+        let running: Vec<_> = (1..=5)
+            .map(|id| live_activity(id, Kind::Progress))
+            .collect();
+        with_cx(|base| {
+            for count in 0..=running.len() {
+                let cx = BarCx {
+                    live: &running[..count],
+                    ..*base
+                };
+                let z = Zones::new().build_with(&layout(&[], &[], &["a"]), &cx, &fake);
+                // One zone each, up to the cap.
+                assert_eq!(z.live.len(), count.min(live::MAX_CAPSULES));
+                for (place, one) in z.live.iter().enumerate() {
+                    let zone = LIVE_ZONE + place;
+                    let key = live::key(running[place].id);
+                    assert_eq!(one.key, zone_key(zone as u64));
+                    assert_eq!(z.cells(zone), [key]);
+                    assert_eq!(z.owner(key), Some(live::PIECE_ID));
+                    assert_eq!(z.live_w[place], live::width(&running[place], cx.theme));
+                }
+                assert!(z.live_w[z.live.len()..].iter().all(|w| *w == 0.0));
+            }
+        });
+    }
+
+    #[test]
+    fn a_live_capsule_is_never_in_the_end_zone() {
         use crate::pieces::{live, tests_support::live_activity};
 
         let running = [
-            live_activity(1, Kind::Progress),
+            live_activity(1, Kind::Scan),
             live_activity(2, Kind::Command),
         ];
         with_cx(|base| {
@@ -790,20 +836,18 @@ mod tests {
                 live: &running,
                 ..*base
             };
-            let row = Key::named("bar-live-row");
-            // Alone, before the zone's own pieces, and once if it is named.
-            for (named, more) in [
-                (&[][..], &[][..]),
-                (&["a"], &[Key::named("a")]),
-                (&["a", "live"], &[Key::named("a")]),
-            ] {
-                let z = Zones::new().build_with(&layout(&[], &[], named), &cx, &fake);
-                let end = z.end.as_ref().expect("the end capsule");
-                assert_eq!(child_keys(end)[0], row);
-                assert_eq!(child_keys(end)[1..], *more);
-                assert_eq!(z.cells(3)[..2], [live::key(1), live::key(2)]);
-                assert_eq!(z.owner(live::key(1)), Some(live::PIECE_ID));
+            // Not even when the layout names the piece there.
+            for named in [&["live"][..], &["volume", "live"], &["live", "session"]] {
+                let z = Zones::new().build(&layout(&[], &[], named), &cx);
+                assert_eq!(z.live.len(), 2);
+                for zone in 0..LIVE_ZONE {
+                    for one in &running {
+                        assert!(!z.cells(zone).contains(&live::key(one.id)), "{named:?}");
+                    }
+                }
             }
+            let z = Zones::new().build(&layout(&[], &[], &["live"]), &cx);
+            assert!(z.end.is_none());
         });
     }
 

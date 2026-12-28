@@ -8,14 +8,17 @@
 //! nothing, so no capsule ever overlaps its neighbour or leaves the output.
 //! The media capsule follows `start` and never narrows: without room for its
 //! whole width it has no rect. The phone capsule follows it the same way,
-//! in its compact form when only that fits (PHONE-BAR-1).
+//! in its compact form when only that fits (PHONE-BAR-1). The live capsules
+//! end a gap before `end`, at their whole width; the last ones are left out
+//! when they do not all fit (CEL-D-052).
 
 use celestina_paint::{Rect, Theme};
 use celestina_wayland::Anchoring;
 
 use crate::{
-    bar::view::ZONE_COUNT,
+    bar::view::LIVE_ZONE,
     island::state::{CAPSULE_H, TOP_GAP},
+    pieces::live::MAX_CAPSULES,
 };
 
 /// The measured content width of each capsule, in logical px. A zone with
@@ -37,6 +40,8 @@ pub struct ZoneWidths {
     pub phone_compact: f32,
     /// The transfer capsule's width; `0.0` while no file arrives.
     pub transfer: f32,
+    /// The live capsules' widths, in order; `0.0` from the first unused one.
+    pub live: [f32; MAX_CAPSULES],
 }
 
 /// Where each capsule sits. `None` is a zone that draws no capsule.
@@ -56,6 +61,8 @@ pub struct Placement {
     pub phone_compact: bool,
     /// The transfer capsule, after the phone's.
     pub transfer: Option<Rect>,
+    /// The live capsules, left to right, before the end one.
+    pub live: [Option<Rect>; MAX_CAPSULES],
 }
 
 impl Placement {
@@ -64,7 +71,10 @@ impl Placement {
     /// capsule.
     #[must_use]
     pub fn zone(&self, zone: usize) -> Option<Rect> {
-        let zones: [_; ZONE_COUNT] = [
+        if let Some(place) = zone.checked_sub(LIVE_ZONE) {
+            return self.live.get(place).copied().flatten();
+        }
+        let zones: [_; LIVE_ZONE] = [
             self.start,
             self.centre_left,
             self.centre_right,
@@ -89,9 +99,10 @@ impl Placement {
             self.recording,
             Some(self.island),
             self.centre_right,
-            self.end,
         ]
         .into_iter()
+        .chain(self.live)
+        .chain([self.end])
         .flatten()
         .collect()
     }
@@ -238,6 +249,8 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
             .max(0.0);
         capsule(output_w - margin - w, w)
     };
+    let live_right = end.map_or(output_w - margin, |r| r.x - gap);
+    let live = place_live(widths.live, right_edge + gap, live_right, gap);
 
     Placement {
         start,
@@ -250,13 +263,38 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
         phone,
         phone_compact: phone.is_some() && phone_compact,
         transfer,
+        live,
     }
+}
+
+/// The live capsules `gap` apart, the last one ending at `right`: as many as
+/// fit whole from `left`, the first ones kept.
+fn place_live(
+    widths: [f32; MAX_CAPSULES],
+    left: f32,
+    right: f32,
+    gap: f32,
+) -> [Option<Rect>; MAX_CAPSULES] {
+    let widths = widths.map(sane);
+    let span = |kept: usize| widths[..kept].iter().map(|w| w + gap).sum::<f32>() - gap;
+    let used = widths.iter().take_while(|w| **w > 0.0).count();
+    let kept = (1..=used)
+        .rev()
+        .find(|&kept| span(kept) <= right - left)
+        .unwrap_or(0);
+    let mut x = right - span(kept);
+    std::array::from_fn(|place| {
+        let w = widths[place];
+        let rect = (place < kept).then(|| capsule(x, w)).flatten();
+        x += w + gap;
+        rect
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bar::view::NOW_BAR_W;
+    use crate::bar::view::{NOW_BAR_W, ZONE_COUNT};
 
     fn theme() -> Theme {
         Theme::dark()
@@ -274,6 +312,7 @@ mod tests {
             phone: 0.0,
             phone_compact: 0.0,
             transfer: 0.0,
+            live: [0.0; MAX_CAPSULES],
         }
     }
 
@@ -405,6 +444,7 @@ mod tests {
                     phone: 1e9,
                     phone_compact: 1e9,
                     transfer: 1e9,
+                    live: [1e9; MAX_CAPSULES],
                 },
             );
             assert!(p.island.w <= w.max(0.0));
@@ -592,6 +632,57 @@ mod tests {
             },
         );
         assert_eq!(alone.transfer.map(|r| r.x), Some(edge_margin(&t)));
+    }
+
+    #[test]
+    fn the_live_capsules_end_a_gap_before_the_end_one() {
+        let t = theme();
+        let gap = min_gap(&t);
+        let widths = ZoneWidths {
+            live: [90.0, 48.0, 0.0, 0.0],
+            ..widths(150.0, 0.0, 110.0, 300.0)
+        };
+        let p = place(&t, 1920.0, widths);
+        let end = p.end.expect("end");
+        let [Some(first), Some(second), None, None] = p.live else {
+            panic!("two capsules: {:?}", p.live);
+        };
+        assert_eq!((first.w, second.w), (90.0, 48.0));
+        assert_eq!(second.x + second.w, end.x - gap);
+        assert_eq!(first.x + first.w, second.x - gap);
+        assert_eq!(p.zone(LIVE_ZONE), Some(first));
+        assert_eq!(p.zone(LIVE_ZONE + 1), Some(second));
+        assert_eq!(p.rects().last(), Some(&end));
+        // The others are where they are without them.
+        let bare = place(
+            &t,
+            1920.0,
+            ZoneWidths {
+                live: [0.0; 4],
+                ..widths
+            },
+        );
+        assert_eq!(
+            Placement {
+                live: [None; 4],
+                ..p
+            },
+            bare
+        );
+        // Without an end capsule they end at the margin.
+        let alone = place(&t, 1920.0, ZoneWidths { end: 0.0, ..widths });
+        let last = alone.live[1].expect("the second");
+        assert_eq!(last.x + last.w, 1920.0 - edge_margin(&t));
+        // Narrower and narrower, the last leaves first and none overlaps.
+        let mut most = 2;
+        for w in (0..=1920_u16).rev().map(f32::from) {
+            let p = place(&t, w, widths);
+            assert_clear(&p, w, gap);
+            let kept = p.live.iter().flatten().count();
+            assert!(kept <= 2 && (kept == 0 || p.live[0].is_some()), "on {w}");
+            most = most.min(kept);
+        }
+        assert_eq!(most, 0);
     }
 
     fn widths_none() -> ZoneWidths {

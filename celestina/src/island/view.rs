@@ -399,7 +399,8 @@ pub const PAGE_SHEET_MIN_W: f32 = 240.0;
 pub fn page_sheet_size(theme: &Theme, content: (f32, f32)) -> (f32, f32) {
     let sane = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
     (
-        (sane(content.0) + 2.0 * theme.spacing.lg).clamp(PAGE_SHEET_MIN_W, PAGE_SHEET_W),
+        (sane(content.0) + 2.0 * theme.spacing.lg)
+            .clamp(PAGE_SHEET_MIN_W, crate::widths::SHEET_ACTIVITY),
         theme.spacing.xs + SUBTITLE_H + theme.spacing.sm + sane(content.1) + theme.spacing.lg,
     )
 }
@@ -768,7 +769,16 @@ mod tests {
         };
         let tree = laid_out(page_sheet(&theme, &face, "Red", content(), natural, None));
         let (w, h) = page_sheet_size(&theme, natural);
-        assert_eq!(w, PAGE_SHEET_W, "wider content stops at the widest");
+        assert_eq!(
+            w,
+            natural.0 + 2.0 * theme.spacing.lg,
+            "content up to the widest sheet keeps its width"
+        );
+        assert_eq!(
+            page_sheet_size(&theme, (900.0, 10.0)).0,
+            crate::widths::SHEET_ACTIVITY,
+            "wider content stops at the widest"
+        );
         let root = rect_of(&tree, Key::named("page-sheet"));
         assert_eq!((root.x, root.y, root.w, root.h), (0.0, 0.0, w, h));
         let header = rect_of(&tree, crate::sheet::subtitle::row_key());

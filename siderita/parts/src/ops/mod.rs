@@ -15,6 +15,8 @@ pub mod paste;
 pub mod undo;
 
 use std::{
+    borrow::Borrow,
+    cell::Cell,
     collections::VecDeque,
     ffi::OsString,
     io,
@@ -47,9 +49,13 @@ pub enum OpEvent {
     Reached {
         job: JobId,
         done: usize,
+        /// Bytes written so far by the whole job (meaningful with `Sized`).
+        bytes: u64,
         name: Option<String>,
         detail: String,
     },
+    /// Job `job` will write `bytes` bytes in all: its percent counts bytes.
+    Sized { job: JobId, bytes: u64 },
     /// A paste was sorted out before any write: free names, collisions.
     Planned {
         plan: PastePlan,
@@ -338,14 +344,29 @@ pub fn entry_progress<'a>(
     index: usize,
     path: &Path,
 ) -> impl FnMut(Progress) + 'a {
+    entry_progress_in(emit, job, index, path, Cell::new(0))
+}
+
+/// [`entry_progress`] for a job whose entries add up: `tally` holds the bytes
+/// written by the entries before, and by the end of this one the sum with it.
+pub fn entry_progress_in<'a>(
+    emit: &'a dyn Fn(OpEvent),
+    job: JobId,
+    index: usize,
+    path: &Path,
+    tally: impl Borrow<Cell<u64>> + 'a,
+) -> impl FnMut(Progress) + 'a {
+    let before = tally.borrow().get();
     emit(OpEvent::Reached {
         job,
         done: index,
+        bytes: before,
         name: Some(display::display_name(path)),
         detail: String::new(),
     });
     let mut last = Instant::now();
     move |progress: Progress| {
+        tally.borrow().set(before + progress.bytes);
         if last.elapsed() < PROGRESS_EVERY {
             return;
         }
@@ -353,6 +374,7 @@ pub fn entry_progress<'a>(
         emit(OpEvent::Reached {
             job,
             done: index,
+            bytes: tally.borrow().get(),
             name: None,
             detail: copy::copied(&crate::format::size(progress.bytes)),
         });

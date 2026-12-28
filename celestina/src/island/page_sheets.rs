@@ -25,9 +25,10 @@ use super::{
 use crate::{
     connectivity::{state::RowStatus, AskAgent, PairingAnswer, PairingAsk},
     island::pages::{
-        activity, bluetooth as bluetooth_page, clock as clock_page, media as media_page,
-        network as network_page, notifications, page_view, phone as phone_page,
-        place as place_page, power as power_page, sysmon as sysmon_page, HistoryRow,
+        activity, bluetooth as bluetooth_page, clock as clock_page, live::LivePanel,
+        media as media_page, network as network_page, notifications, page_view,
+        phone as phone_page, place as place_page, power as power_page, sysmon as sysmon_page,
+        HistoryRow,
     },
     pieces::{Face, PageId, SheetKind},
     providers::notifications::NotificationsCommand,
@@ -260,7 +261,7 @@ impl Island {
 
     /// What the pages read as a sheet: the Island's, with the content width
     /// of the sheet a page declares ([`PageView::sheet_width`]).
-    fn sheet_cx<'a>(&'a self, page: PageId, controls: &'a ViewCx<'a>) -> PageCx<'a> {
+    pub(super) fn sheet_cx<'a>(&'a self, page: PageId, controls: &'a ViewCx<'a>) -> PageCx<'a> {
         let cx = self.page_cx(controls);
         let max_size = if page_view(page).sheet_scrolls() {
             (cx.max_size.0, f32::INFINITY)
@@ -272,6 +273,10 @@ impl Island {
             content_w: self.declared_content_w(page),
             // The card is the Island page's own.
             tray_card: None,
+            live: LivePanel {
+                only: self.live_only.filter(|_| page == PageId::LIVE),
+                ..cx.live
+            },
             ..cx
         }
     }
@@ -282,6 +287,20 @@ impl Island {
         page_view(page)
             .sheet_width()
             .map(|w| (w - 2.0 * self.theme.spacing.lg).max(0.0))
+    }
+
+    /// The title of `page`'s sheet: the kind of the one activity an "En vivo"
+    /// sheet opened from a capsule lists, else the page's own.
+    pub(super) fn sheet_title<'a>(&self, page: PageId, title: &'a str) -> &'a str {
+        let kind = (page == PageId::LIVE)
+            .then_some(self.live_only)
+            .flatten()
+            .and_then(|id| self.live.panel().activities.iter().find(|a| a.id == id))
+            .map(|a| a.kind);
+        match kind {
+            Some(kind) => crate::copy::live_kind_title(kind),
+            None => title,
+        }
     }
 
     /// The body view and size of `page` as a sheet of `piece`: the page's
@@ -310,7 +329,7 @@ impl Island {
                 view::page_sheet(
                     &self.theme,
                     &face,
-                    shown.title(),
+                    self.sheet_title(page, shown.title()),
                     content_view,
                     content,
                     buttons,
@@ -329,6 +348,13 @@ impl Island {
         now: Instant,
         measure: &mut Measure<'_>,
     ) -> bool {
+        self.live_only = self
+            .live
+            .capsules()
+            .iter()
+            .find(|a| crate::pieces::live::key(a.id) == piece)
+            .map(|a| a.id)
+            .filter(|_| page == PageId::LIVE);
         let content = self.page_content_size(page, now, measure);
         self.open_page_sheet_sized(piece, page, content, now)
     }
@@ -418,6 +444,7 @@ impl Island {
     pub(super) fn page_sheet_ends(&mut self) {
         if self.sheets.page().is_some() {
             self.forget_page_state();
+            self.live_only = None;
         }
     }
 

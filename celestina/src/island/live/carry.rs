@@ -299,7 +299,7 @@ impl Island {
             return;
         }
         let home = match grip.node {
-            Some(node) => self.bar.as_ref().and_then(|bar| bar.node_rect(node)),
+            Some(node) => self.bar.as_ref().and_then(|bar| bar.home_rect(node)),
             None => self.capsule_rect(view::segment_key(grip.id)),
         };
         if let Some(carry) = self.live.carry.as_mut() {
