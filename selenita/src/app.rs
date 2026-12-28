@@ -34,6 +34,7 @@ use celestina_paint::{Color, IconThemes, Theme};
 use celestina_tokens::generated::control;
 use celestina_ui::view;
 use selenita_core::{record, Entry, TargetKind};
+use selenita_engine::record::What;
 use selenita_engine::{
     capture::{Action, Report, Request},
     flags::Launch,
@@ -170,7 +171,11 @@ fn shortcuts() -> Vec<celestina_app::Shortcut> {
 fn asks_for_nothing_to_see(launch: Launch) -> bool {
     matches!(
         launch,
-        Launch::Screenshot(_) | Launch::Record | Launch::RecordFocused
+        Launch::Screenshot(_)
+            | Launch::Record
+            | Launch::RecordFocused
+            | Launch::RecordWindow
+            | Launch::RecordRegion
     )
 }
 
@@ -384,8 +389,10 @@ impl Selenita {
                 self.choose(kind);
                 self.start(true)
             }
-            Launch::Record => self.toggle(false),
-            Launch::RecordFocused => self.toggle(true),
+            Launch::Record => self.toggle(What::Chosen),
+            Launch::RecordFocused => self.toggle(What::Focused),
+            Launch::RecordWindow => self.toggle(What::Window),
+            Launch::RecordRegion => self.toggle(self.capture.record_region()),
             Launch::Window | Launch::Stop | Launch::PickOutput => Vec::new(),
         }
     }
@@ -395,8 +402,10 @@ impl Selenita {
     fn asked(&mut self, request: bus::Request) -> Vec<Effect> {
         match request {
             bus::Request::Capture(kind) => self.launch(Launch::Screenshot(kind)),
-            bus::Request::ToggleRecording => self.toggle(false),
-            bus::Request::RecordFocused => self.toggle(true),
+            bus::Request::ToggleRecording => self.toggle(What::Chosen),
+            bus::Request::RecordFocused => self.toggle(What::Focused),
+            bus::Request::RecordWindow => self.toggle(What::Window),
+            bus::Request::RecordRegion => self.toggle(self.capture.record_region()),
             bus::Request::StopRecording => vec![Effect::Record(Job::Stop)],
             bus::Request::Pause => vec![Effect::Record(Job::Pause)],
             bus::Request::Resume => vec![Effect::Record(Job::Resume)],
@@ -406,10 +415,10 @@ impl Selenita {
     }
 
     /// Starts a recording with the line's choices, or stops the one under
-    /// way; `focused` records the monitor niri has focused. The worker
-    /// decides, and says why when it cannot.
-    fn toggle(&self, focused: bool) -> Vec<Effect> {
-        vec![Effect::Record(Job::Toggle(self.recording.request(focused)))]
+    /// way; `what` says what to record. The worker decides, and says why
+    /// when it cannot.
+    fn toggle(&self, what: What) -> Vec<Effect> {
+        vec![Effect::Record(Job::Toggle(self.recording.request(what)))]
     }
 
     /// What the window does for a report of the recording worker: the line,
@@ -446,7 +455,7 @@ impl Selenita {
         match reaction {
             recording::Reaction::None => Vec::new(),
             recording::Reaction::Changed => vec![Effect::Redraw],
-            recording::Reaction::Toggle => self.toggle(false),
+            recording::Reaction::Toggle => self.toggle(What::Chosen),
             recording::Reaction::OpenLast => self
                 .recording
                 .last()

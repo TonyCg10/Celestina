@@ -6,7 +6,10 @@ use std::{path::PathBuf, time::SystemTime};
 
 use celestina_ui::{DrawShape, Key, View, ViewKind};
 use selenita_core::{record::State, Entry, EntryKind};
-use selenita_engine::{capture::Action, record::Report};
+use selenita_engine::{
+    capture::Action,
+    record::{Report, What},
+};
 
 use super::{clock, open_last_key, record_key, sound_key, Job, KEY_RECORD};
 use crate::{
@@ -55,7 +58,7 @@ fn r_starts_and_stops_a_recording() {
     let mut app = app();
     let effects = app.react_shortcut(KEY_RECORD);
     assert!(
-        toggled(&effects).is_some_and(|request| !request.focused
+        toggled(&effects).is_some_and(|request| request.what == What::Chosen
             && !request.audio
             && request.stem == copy::RECORDING_STEM),
         "R starts a recording of the chosen output, without sound: {effects:?}"
@@ -189,13 +192,14 @@ fn a_finished_recording_joins_the_history_and_names_the_last_line() {
 
 #[test]
 fn a_key_launch_records_without_the_window() {
-    for (launch, focused) in [
-        (selenita_engine::flags::Launch::Record, false),
-        (selenita_engine::flags::Launch::RecordFocused, true),
+    for (launch, what) in [
+        (selenita_engine::flags::Launch::Record, What::Chosen),
+        (selenita_engine::flags::Launch::RecordFocused, What::Focused),
+        (selenita_engine::flags::Launch::RecordWindow, What::Window),
     ] {
         let mut app = app().launched(launch);
         let effects = app.react(Message::Launch(launch));
-        assert!(toggled(&effects).is_some_and(|request| request.focused == focused));
+        assert!(toggled(&effects).is_some_and(|request| request.what == what));
         assert!(!effects
             .iter()
             .any(|effect| matches!(effect, Effect::ShowWindow)));

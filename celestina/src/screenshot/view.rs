@@ -91,7 +91,7 @@ fn row(theme: &Theme, action: CaptureAction, recording: bool) -> View {
     } else {
         Role::TextHi
     };
-    centred(view::row(action.key()))
+    let row = centred(view::row(action.key()))
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
@@ -107,15 +107,20 @@ fn row(theme: &Theme, action: CaptureAction, recording: bool) -> View {
                 text_style(theme.type_scale.body, Weight::Regular, false, ink),
             )
             .grow(),
-        )
-        .child(view::text(
-            hint_key(action),
-            action.hint(),
-            text_style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                false,
-                Role::TextLo,
-            ),
-        ))
+        );
+    // The stop row names no key.
+    let hint = action.hint(recording);
+    if hint.is_empty() {
+        return row;
+    }
+    row.child(view::text(
+        hint_key(action),
+        hint,
+        text_style(
+            theme.type_scale.caption,
+            Weight::Regular,
+            false,
+            Role::TextLo,
+        ),
+    ))
 }

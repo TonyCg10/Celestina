@@ -25,11 +25,14 @@ the terminal: one window with the capture, the recording and the history.
 | SEL-4-B | Pausing a recording by segments from the bar («Pausar»/«Reanudar»), the segments joined by `ffmpeg` into one file at the stop |
 | SEL-RUST-2 (`suite`) | The Rust build `selenita-rust` beside the Qt one, on `selenita-engine`, with the recording state on `Selenita1` and the shell's capsule; the switch is SEL-RUST-3, on the author's word |
 | SEL-RUST-3 (`suite`) | The Rust build becomes the installed `selenita` under `org.celestina.Selenita`; the Qt build is deleted; the shell no longer detects a recording by its window title |
+| SEL-7-A (`suite`) | Recording one window (niri's own window cast) or a dragged area of one monitor, and their rows in the shell's capture menu |
 
 ## Exclusions
 
-- Editing a capture beyond what Fluorita already does, recording one window
-  alone (the portal exposes outputs), OCR, and anything in the halted shell.
+- Editing a capture beyond what Fluorita already does, OCR, and anything in
+  the halted shell.
+- Recording an area that crosses monitors or lies on a rotated one, and a
+  frame on screen around the recorded area.
 - For the preview, everything the
   [capture preview design](../docs/superpowers/specs/2026-10-10-capture-preview-design.md)'s
   §1 lists as out of scope.

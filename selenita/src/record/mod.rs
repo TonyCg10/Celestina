@@ -12,7 +12,7 @@ use std::{cell::OnceCell, rc::Rc};
 
 use celestina_app::{Key, Shortcut, UiEvent};
 use selenita_core::{record::State, Entry};
-use selenita_engine::record::{RecordError, Report, Request, Worker};
+use selenita_engine::record::{RecordError, Report, Request, What, Worker};
 
 use crate::{bus::Snapshot, copy};
 
@@ -216,11 +216,11 @@ impl Recording {
 
     /// The worker's request for a start with the line's choices; `focused`
     /// records the monitor niri has focused, without the portal's dialog.
-    pub fn request(&self, focused: bool) -> Request {
+    pub fn request(&self, what: What) -> Request {
         Request {
             audio: self.audio,
             stem: copy::RECORDING_STEM.to_owned(),
-            focused,
+            what,
         }
     }
 

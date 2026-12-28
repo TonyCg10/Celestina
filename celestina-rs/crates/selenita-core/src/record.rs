@@ -21,6 +21,7 @@
 //! node into the next segment. The state machine has `Paused` for that:
 //! `Recording` and `Paused` go back and forth, and both stop or fail.
 
+use crate::region::MIN_SIDE;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -102,10 +103,64 @@ pub struct Source {
     pub fd: Option<i32>,
 }
 
+/// What of the source's picture goes into the file.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Frame {
+    /// The picture as it comes.
+    #[default]
+    Whole,
+    /// Scaled into a fixed size, with borders: a source that changes size
+    /// (a window) keeps the file's.
+    /// `trim` is cut from each side first (`[left, top, right, bottom]`).
+    Fit { w: u32, h: u32, trim: [u32; 4] },
+    /// Cut by this many pixels from each side (a region of an output).
+    Crop {
+        left: u32,
+        top: u32,
+        right: u32,
+        bottom: u32,
+    },
+}
+
+impl Frame {
+    /// A fitted frame for a source of `size` with `trim` cut off it
+    /// (`[left, top, right, bottom]`): the file is what is left, its sides
+    /// even and never under [`MIN_SIDE`]; a cut that would leave less than
+    /// that is not made.
+    #[must_use]
+    pub fn trimmed(size: (u32, u32), trim: [u32; 4]) -> Frame {
+        let [left, top, right, bottom] = trim;
+        let wide = size.0.saturating_sub(left + right);
+        let high = size.1.saturating_sub(top + bottom);
+        if wide < MIN_SIDE || high < MIN_SIDE {
+            return Frame::Fit {
+                w: size.0.max(MIN_SIDE) & !1,
+                h: size.1.max(MIN_SIDE) & !1,
+                trim: [0; 4],
+            };
+        }
+        // An odd side loses one more pixel, so nothing is scaled.
+        Frame::Fit {
+            w: wide & !1,
+            h: high & !1,
+            trim: [left, top, right + wide % 2, bottom + high % 2],
+        }
+    }
+}
+
+/// The frame rate of the bed under a window's picture.
+const BED_FPS: u32 = 60;
+/// The stream properties that keep a capture on the node it named. Without
+/// them a node that goes away (a closed window) is replaced by the default
+/// video source, which is the webcam.
+pub const PINNED: &str = "props,node.dont-fallback=(string)true,\
+node.dont-reconnect=(string)true,node.dont-move=(string)true";
+
 /// One recording's pipeline.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Pipeline {
     pub source: Source,
+    pub frame: Frame,
     pub encoder: VideoEncoder,
     /// The system's sound as a second branch.
     pub audio: bool,
@@ -130,33 +185,88 @@ impl Pipeline {
             FILESINK_UNBUFFERED.to_owned(),
             format!("location={}", quoted(&self.out)),
         ];
+        // A window sends a picture only when it changes, and nothing at all
+        // once closed: a black live bed under it gives the file its length
+        // and its end, the compositor repeating the window's last picture.
+        // (`keepalive-time` on the source would hold the end of stream for
+        // ever once the node is gone.)
+        let window = match self.frame {
+            Frame::Fit { w, h, .. } => Some((w, h)),
+            _ => None,
+        };
+        if let Some((w, h)) = window {
+            tokens.extend(
+                ["videotestsrc", "is-live=true", "pattern=black", "!"]
+                    .into_iter()
+                    .map(str::to_owned),
+            );
+            tokens.push(format!(
+                "video/x-raw,width={w},height={h},framerate={BED_FPS}/1"
+            ));
+            tokens.extend(
+                ["!", "compositor", "name=frames", "background=black", "!"]
+                    .into_iter()
+                    .map(str::to_owned),
+            );
+            tokens.push(format!("video/x-raw,framerate={BED_FPS}/1"));
+            tokens.push("!".to_owned());
+            self.encoding(&mut tokens);
+        }
         tokens.push("pipewiresrc".to_owned());
         if let Some(fd) = self.source.fd {
             tokens.push(format!("fd={fd}"));
         }
         tokens.push(format!("path={}", self.source.node));
-        tokens.extend(
-            [
-                "do-timestamp=true",
-                "!",
-                "videoconvert",
-                "!",
-                self.encoder.element(),
-            ]
-            .into_iter()
-            .map(str::to_owned),
-        );
-        tokens.extend(
-            self.encoder
-                .settings()
-                .iter()
-                .map(|word| (*word).to_owned()),
-        );
-        tokens.extend(
-            ["!", "h264parse", "!", "queue", "!", "mux."]
-                .into_iter()
-                .map(str::to_owned),
-        );
+        tokens.push("do-timestamp=true".to_owned());
+        if matches!(self.frame, Frame::Fit { .. }) {
+            tokens.push(format!(
+                "stream-properties={PINNED},node.linger=(string)true"
+            ));
+            // A closed window's node goes away: the child stays until the
+            // stop, so it can finish the file.
+        }
+        tokens.push("!".to_owned());
+        if let Frame::Crop {
+            left,
+            top,
+            right,
+            bottom,
+        } = self.frame
+        {
+            tokens.push("videocrop".to_owned());
+            tokens.push(format!("left={left}"));
+            tokens.push(format!("top={top}"));
+            tokens.push(format!("right={right}"));
+            tokens.push(format!("bottom={bottom}"));
+            tokens.push("!".to_owned());
+        }
+        if let Frame::Fit { w, h, trim } = self.frame {
+            if trim != [0; 4] {
+                let [left, top, right, bottom] = trim;
+                tokens.extend([
+                    "videocrop".to_owned(),
+                    format!("left={left}"),
+                    format!("top={top}"),
+                    format!("right={right}"),
+                    format!("bottom={bottom}"),
+                    "!".to_owned(),
+                ]);
+            }
+            tokens.extend(
+                ["videoconvert", "!", "videoscale", "add-borders=true", "!"]
+                    .into_iter()
+                    .map(str::to_owned),
+            );
+            tokens.push(format!(
+                "video/x-raw,width={w},height={h},pixel-aspect-ratio=1/1"
+            ));
+            tokens.push("!".to_owned());
+        }
+        if window.is_some() {
+            tokens.push("frames.".to_owned());
+        } else {
+            self.encoding(&mut tokens);
+        }
         if self.audio {
             // The bed first, so its stereo 48 kHz is the mixer's format and
             // the monitor is converted to it rather than the other way
@@ -199,6 +309,26 @@ impl Pipeline {
             );
         }
         tokens
+    }
+
+    /// From raw video to the muxer: conversion, the encoder and the parser.
+    fn encoding(&self, tokens: &mut Vec<String>) {
+        tokens.extend(
+            ["videoconvert", "!", self.encoder.element()]
+                .into_iter()
+                .map(str::to_owned),
+        );
+        tokens.extend(
+            self.encoder
+                .settings()
+                .iter()
+                .map(|word| (*word).to_owned()),
+        );
+        tokens.extend(
+            ["!", "h264parse", "!", "queue", "!", "mux."]
+                .into_iter()
+                .map(str::to_owned),
+        );
     }
 
     /// The whole argv: the launcher, `-e` (EOS on SIGINT, so the muxer

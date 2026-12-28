@@ -223,7 +223,7 @@ impl Backend for Real {
 }
 
 /// Whether slurp's stderr after status 1 means the person cancelled.
-fn slurp_cancelled(stderr: &str) -> bool {
+pub(crate) fn slurp_cancelled(stderr: &str) -> bool {
     let stderr = stderr.trim();
     stderr.is_empty() || stderr.eq_ignore_ascii_case("selection cancelled")
 }
@@ -269,6 +269,9 @@ impl Backend for Fake {
                 w: 1920,
                 h: 1080,
             },
+            mode: (1920, 1080),
+            scale120: 120,
+            transformed: false,
         }])
     }
 

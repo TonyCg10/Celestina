@@ -1998,7 +1998,9 @@ pub const PIECE_CAPTURE: &str = "Captura";
 pub const CAPTURE_REGION: &str = "Capturar una región";
 pub const CAPTURE_WINDOW: &str = "Capturar la ventana";
 pub const CAPTURE_SCREEN: &str = "Capturar la pantalla";
-pub const CAPTURE_RECORD: &str = "Grabar";
+pub const CAPTURE_RECORD: &str = "Grabar otra pantalla";
+pub const CAPTURE_RECORD_REGION: &str = "Grabar una región";
+pub const CAPTURE_RECORD_WINDOW: &str = "Grabar una ventana";
 /// The record row while a recording is under way.
 pub const CAPTURE_STOP: &str = "Detener la grabación";
 

@@ -16,6 +16,7 @@ pub mod niri;
 pub mod pick;
 pub mod poster;
 pub mod record;
+pub mod region;
 pub mod runner;
 pub mod segments;
 pub mod target;

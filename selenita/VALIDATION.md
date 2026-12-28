@@ -423,3 +423,23 @@ SEL-4-A's bar and SEL-4-B's pause).
   recording starts
 - **Result:** not run
 - **Evidence:** —
+
+## VAL-SEL-WINDOW — Recording one window
+
+- **Status:** pending
+- **Related implementation:** SEL-7-A
+- **Requires:** the deployed Selenita and shell
+- **Procedure:** press `Mod+H` then `N` (or the menu row), click a window, cover it with another, move and resize it, then press the key again; repeat closing the window mid-recording, and once pressing Escape at the picker
+- **Pass condition:** the video holds only that window, with no dark frame around it; the closed window publishes what was recorded; Escape starts nothing and opens nothing
+- **Result:** not run on the installed build
+- **Evidence:** [SEL-7-A](../docs/evidence/2026-12-28-record-window-region.md)
+
+## VAL-SEL-REGION — Recording a dragged area
+
+- **Status:** pending
+- **Related implementation:** SEL-7-A
+- **Requires:** the deployed Selenita and shell
+- **Procedure:** press `Mod+H` then `A` (or the menu row) and drag an area on each monitor, then press the key again; repeat across two monitors, with a click without a drag, and with Escape
+- **Pass condition:** each video shows exactly the dragged area; the two refused cases say why and record nothing; Escape starts nothing
+- **Result:** not run on the installed build
+- **Evidence:** [SEL-7-A](../docs/evidence/2026-12-28-record-window-region.md)

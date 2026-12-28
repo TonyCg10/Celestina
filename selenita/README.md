@@ -69,6 +69,23 @@ every output. When niri cannot say, it takes the window's own choice
 (`"Todas"` or one output) and says so on stderr. Inside the window,
 `"Pantalla"` keeps its output chips, `"Todas"` and each output.
 
+`--record-window` asks niri for a click on a window and records it alone:
+the other windows never enter the file, a move changes nothing, a resize is
+scaled into the first size, and closing or minimizing the window ends the
+recording. The
+transparent margin an app draws around itself is cut. `--record-region` lets
+slurp select an area of one monitor and records that crop of it; an area that
+crosses monitors, lies on a rotated one or is under 128 px a side is refused.
+Escape cancels either, and any record key stops a recording under way. In the
+`tools` mode, `N` and `A`:
+
+```kdl
+N { spawn "selenita" "--record-window"; }
+A { spawn "selenita" "--record-region"; }
+```
+
+On the bus they are `RecordWindow()` and `RecordRegion()`.
+
 `--record` starts a recording (the portal's dialog asks which output) or
 stops the one under way; `--stop` only stops, and when no instance answers
 on the bus it touches `$XDG_RUNTIME_DIR/selenita/stop`, which the recording

@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use selenita_core::names::user_dir_from;
 use selenita_core::names::{recordings_dir_in, RECORDINGS_FOLDER};
 use selenita_core::record::{
-    inspect_argv, quoted, request_stop, stop_file, take_stop_request, Event, Pipeline, Source,
-    State, VideoEncoder, AUDIO_BED, AUDIO_ENCODER, AUDIO_MIXER, FILESINK_UNBUFFERED, INSPECTOR,
-    KEY_INTERVAL, LAUNCHER, MUXER,
+    inspect_argv, quoted, request_stop, stop_file, take_stop_request, Event, Frame, Pipeline,
+    Source, State, VideoEncoder, AUDIO_BED, AUDIO_ENCODER, AUDIO_MIXER, FILESINK_UNBUFFERED,
+    INSPECTOR, KEY_INTERVAL, LAUNCHER, MUXER,
 };
 
 fn pipeline(encoder: VideoEncoder, audio: bool) -> Pipeline {
@@ -15,6 +15,7 @@ fn pipeline(encoder: VideoEncoder, audio: bool) -> Pipeline {
             node: 42,
             fd: Some(0),
         },
+        frame: Frame::Whole,
         encoder,
         audio,
         out: PathBuf::from("/videos/Recording 2026-10-09 14.32.05.mp4"),
@@ -23,6 +24,71 @@ fn pipeline(encoder: VideoEncoder, audio: bool) -> Pipeline {
 
 fn joined(pipeline: &Pipeline) -> String {
     pipeline.description().join(" ")
+}
+
+#[test]
+fn a_fitted_frame_is_scaled_to_a_fixed_size_before_the_encoder() {
+    let mut fitted = pipeline(VideoEncoder::X264, false);
+    fitted.frame = Frame::Fit {
+        w: 800,
+        h: 600,
+        trim: [0; 4],
+    };
+    assert!(joined(&fitted).contains(
+        "videoscale add-borders=true ! video/x-raw,width=800,height=600,pixel-aspect-ratio=1/1 ! frames."
+    ));
+    assert!(!joined(&pipeline(VideoEncoder::X264, false)).contains("videoscale"));
+}
+
+#[test]
+fn a_trimmed_window_is_cut_and_the_file_shrinks_with_it() {
+    let mut trimmed = pipeline(VideoEncoder::X264, false);
+    trimmed.frame = Frame::trimmed((1502, 1008), [16, 10, 16, 30]);
+    assert!(joined(&trimmed).contains("videocrop left=16 top=10 right=16 bottom=30 !"));
+    assert!(joined(&trimmed).contains("width=1470,height=968"));
+    for property in [
+        "node.dont-fallback=(string)true",
+        "node.dont-reconnect=(string)true",
+        "node.dont-move=(string)true",
+        "node.linger=(string)true !",
+    ] {
+        assert!(joined(&trimmed).contains(property), "{property}");
+    }
+    let whole = joined(&trimmed);
+    assert!(whole.contains("compositor name=frames background=black ! video/x-raw,framerate=60/1 ! videoconvert ! x264enc"));
+    assert!(whole.contains("pixel-aspect-ratio=1/1 ! frames."));
+    assert!(!whole.contains("keepalive"));
+    let monitor = joined(&pipeline(VideoEncoder::X264, false));
+    assert!(!monitor.contains("linger") && !monitor.contains("compositor"));
+    assert_eq!(
+        Frame::trimmed((1502, 1008), [16, 10, 15, 29]),
+        Frame::Fit {
+            w: 1470,
+            h: 968,
+            trim: [16, 10, 16, 30]
+        }
+    );
+    assert_eq!(
+        Frame::trimmed((140, 140), [20, 20, 20, 20]),
+        Frame::Fit {
+            w: 140,
+            h: 140,
+            trim: [0; 4]
+        }
+    );
+}
+
+#[test]
+fn a_cropped_frame_is_cut_before_the_encoder() {
+    let mut cropped = pipeline(VideoEncoder::X264, false);
+    cropped.frame = Frame::Crop {
+        left: 10,
+        top: 20,
+        right: 30,
+        bottom: 40,
+    };
+    assert!(joined(&cropped)
+        .contains("videocrop left=10 top=20 right=30 bottom=40 ! videoconvert ! x264enc"));
 }
 
 #[test]

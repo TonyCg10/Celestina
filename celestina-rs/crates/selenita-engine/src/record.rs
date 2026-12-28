@@ -65,14 +65,15 @@ use std::time::{Duration, Instant, SystemTime};
 use celestina_core::{atomic_file, xdg};
 use selenita_core::names::recordings_dir_in;
 use selenita_core::pick;
-use selenita_core::record::{self, take_stop_request, Event, Pipeline, State, VideoEncoder};
+use selenita_core::record::{self, take_stop_request, Event, Frame, Pipeline, State, VideoEncoder};
+use selenita_core::region::RegionError;
 use selenita_core::runner::{Exit, RunError};
 use selenita_core::segments::{self, concat_list, part_name, segment_file, JOIN_MAX};
 use selenita_core::{capture_file_name, videos_dir, Entry, EntryKind, History};
 
 use crate::capture::publish;
 use crate::portal::PortalError;
-use crate::recorder::{make, Probe, Recorder};
+use crate::recorder::{make, Aim, Probe, Recorder};
 
 /// How long the muxer gets to finish the file after the interrupt.
 pub const STOP_DEADLINE: Duration = Duration::from_secs(10);
@@ -109,6 +110,12 @@ pub enum RecordError {
     Write(String),
     /// `mp4mux` (or the launcher) is not installed.
     Missing(String),
+    /// The window could not be cast.
+    Window(String),
+    /// The dragged area cannot be recorded.
+    Region(RegionError),
+    /// The area selector failed.
+    Select(String),
     /// A recording is already under way.
     Busy,
     /// Nothing is recording.
@@ -159,6 +166,17 @@ impl RecordError {
                 "El portal no ha enviado ninguna imagen: la grabación se ha cancelado.".to_owned()
             }
             Self::Write(_) => "No se ha podido guardar la grabación.".to_owned(),
+            Self::Window(_) => "No se ha podido capturar la ventana.".to_owned(),
+            Self::Region(RegionError::SpansOutputs) => {
+                "La zona tiene que estar en un solo monitor.".to_owned()
+            }
+            Self::Region(RegionError::Transformed) => {
+                "No se puede grabar una zona en un monitor girado.".to_owned()
+            }
+            Self::Region(RegionError::TooSmall) => {
+                "La zona es demasiado pequeña para grabar.".to_owned()
+            }
+            Self::Select(_) => "No se ha podido elegir la zona.".to_owned(),
             Self::Busy => "Ya hay una grabación en curso.".to_owned(),
             Self::NotRecording => "No hay ninguna grabación en curso.".to_owned(),
             Self::Discard(_) => "No se ha podido borrar la grabación descartada.".to_owned(),
@@ -214,6 +232,9 @@ impl std::fmt::Display for RecordError {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Self::Window(detail) => write!(formatter, "cannot cast the window: {detail}"),
+            Self::Region(error) => write!(formatter, "cannot record the region: {error:?}"),
+            Self::Select(detail) => write!(formatter, "cannot select a region: {detail}"),
             other => write!(formatter, "{other:?}"),
         }
     }
@@ -226,9 +247,21 @@ pub struct Request {
     pub audio: bool,
     /// Product copy from the window: the file name's stem (the recording word).
     pub stem: String,
-    /// The monitor niri has focused, without the output dialog
-    /// (`--record-focused`).
-    pub focused: bool,
+    pub what: What,
+}
+
+/// What a start records.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum What {
+    /// The monitor the person picks in the output dialog (`--record`).
+    #[default]
+    Chosen,
+    /// The monitor niri has focused, without the dialog (`--record-focused`).
+    Focused,
+    /// The window the person clicks, alone (`--record-window`).
+    Window,
+    /// The area the person drags (`--record-region`), with slurp's colours.
+    Region { accent: String, background: String },
 }
 
 /// What the worker reports to the window's thread.
@@ -483,6 +516,9 @@ pub struct Session {
     /// When the last stop or discard returned: a toggle asked before it was
     /// asked of that recording, not for a new one.
     stopped_at: Option<Instant>,
+    /// When the last start returned: a toggle asked before it was pressed
+    /// while the person was still choosing, not to stop what started.
+    began_at: Option<Instant>,
     /// The whole seconds last told with [`Report::Elapsed`]; `None` once the
     /// recording ended and the zero was told.
     told_seconds: Option<u32>,
@@ -506,6 +542,7 @@ impl Session {
             signal_deadline: SIGNAL_DEADLINE,
             signals: Arc::default(),
             stopped_at: None,
+            began_at: None,
             told_seconds: None,
         }
     }
@@ -651,33 +688,64 @@ impl Session {
         places: &Places,
         request: &Request,
     ) -> Result<(), RecordError> {
+        // The person says first: nothing is opened while they choose.
+        let aimed = match request.what {
+            What::Window | What::Region { .. } => recorder.aim(&request.what)?,
+            What::Chosen | What::Focused => Aim::default(),
+        };
+        let focused = request.what == What::Focused;
         let pick = places.pick_request.as_deref();
         match pick {
             // A request nobody consumed must not answer this start's chooser.
             Some(file) => {
                 remove_unconsumed(file);
-                if request.focused {
+                // A region's offsets belong to one output: a dialog that
+                // could answer another is not a fallback here.
+                if let Some(output) = &aimed.output {
+                    pick::write_request(file, output, SystemTime::now())
+                        .map_err(|error| RecordError::Select(error.to_string()))?;
+                } else if focused {
                     aim(recorder, file);
                 }
             }
-            None if request.focused => eprintln!(
+            None if aimed.output.is_some() => {
+                return Err(RecordError::Select(
+                    "no runtime folder for the pick request".to_owned(),
+                ));
+            }
+            None if focused => eprintln!(
                 "selenita: recording: no runtime folder for a pick request; the chooser's dialog asks"
             ),
             None => {}
         }
-        let prepared = recorder.prepare(pick);
+        let prepared = recorder.prepare(&aimed, pick);
         // The chooser consumed it, or never ran (a backend without
         // Selenita's chooser): either way it goes now.
-        if let Some(file) = pick {
-            remove_unconsumed(file);
-        }
+        let unread = pick.is_some_and(remove_unconsumed);
         let prepared = prepared?;
+        if unread && aimed.output.is_some() {
+            return Err(RecordError::Select(
+                "the chooser did not read the pick request".to_owned(),
+            ));
+        }
         std::fs::create_dir_all(&places.recordings)
             .map_err(|error| RecordError::Write(error.to_string()))?;
         let hidden = hidden_file(&places.recordings);
         let segment = segment_file(&hidden, 1);
+        // A window's file takes the size of its cast, read from the cast.
+        let frame = match aimed.frame {
+            Frame::Fit { .. } => recorder
+                .measure(&prepared.source)
+                .map_or(aimed.frame, |(size, trim)| Frame::trimmed(size, trim)),
+            other => other,
+        };
+        // Nothing is started for a window that closed meanwhile.
+        if recorder.source_gone() {
+            return Err(RecordError::Window("the window closed".to_owned()));
+        }
         let pipeline = Pipeline {
             source: prepared.source,
+            frame,
             encoder: self.encoder,
             audio: request.audio,
             out: segment.clone(),
@@ -1086,10 +1154,24 @@ impl Session {
             self.signals.quitting.store(true, Ordering::SeqCst);
         }
         let discarding = matches!(job, Some(Job::Discard));
+        // A window closed during a pause ends the recording too.
+        if self.state == State::Paused && !discarding && recorder.source_gone() {
+            let outcome = self
+                .stop(recorder, places, tell)
+                .and_then(Finished::into_result);
+            say(outcome.map(|_| ()), tell);
+        }
         if self.state == State::Recording && !discarding {
-            let outcome = match recorder.exited() {
+            let gone = recorder.source_gone();
+            let exit = if gone { None } else { recorder.exited() };
+            let outcome = match exit {
                 Some(exit) => Some(
                     self.ended(exit, places, recorder, tell)
+                        .and_then(Finished::into_result),
+                ),
+                // A closed window ends its recording as a stop does.
+                None if gone => Some(
+                    self.stop(recorder, places, tell)
                         .and_then(Finished::into_result),
                 ),
                 None => self.watch_signal(recorder, places, tell).map(Err),
@@ -1108,6 +1190,10 @@ impl Session {
         };
         let under_way = self.state.is_under_way();
         let outcome = match job {
+            Job::Toggle(_, asked) if self.began_at.is_some_and(|began| asked < began) => {
+                eprintln!("selenita: recording: a toggle asked while one was starting is dropped");
+                Ok(())
+            }
             Job::Toggle(..) | Job::Stop if under_way => self
                 .stop(recorder, places, tell)
                 .and_then(Finished::into_result),
@@ -1122,7 +1208,9 @@ impl Session {
                 None => {
                     // Re-read, so a folder chosen since is honoured.
                     *places = Places::resolve();
-                    self.start(recorder, places, &request, tell)
+                    let started = self.start(recorder, places, &request, tell);
+                    self.began_at = Some(Instant::now());
+                    started
                 }
             },
             // A stop, pause, resume or discard with nothing to act on
@@ -1322,12 +1410,16 @@ fn aim(recorder: &mut dyn Recorder, file: &Path) {
 }
 
 /// Removes a pick request nobody consumed, saying so.
-fn remove_unconsumed(file: &Path) {
+fn remove_unconsumed(file: &Path) -> bool {
     match pick::clear_request(file) {
-        Ok(true) => eprintln!("selenita: recording: an unconsumed pick request was removed"),
+        Ok(true) => {
+            eprintln!("selenita: recording: an unconsumed pick request was removed");
+            return true;
+        }
         Ok(false) => {}
         Err(error) => eprintln!("selenita: recording: {error}"),
     }
+    false
 }
 
 /// The entry joins the history file directly: once the window has quit the
@@ -1482,11 +1574,11 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
-    use super::{Clock, Places, RecordError, Report, Request, Session};
+    use super::{Clock, Job, Places, RecordError, Report, Request, Session, What};
     use crate::recorder::{make, Fake, Probe, Recorder, FAKE_NODE};
     use selenita_core::names::recordings_dir_in;
     use selenita_core::niri::NiriError;
-    use selenita_core::record::{Pipeline, State};
+    use selenita_core::record::{Frame, Pipeline, State};
     use selenita_core::runner::Exit;
     use selenita_core::EntryKind;
     use std::os::fd::OwnedFd;
@@ -1536,7 +1628,7 @@ mod tests {
         Request {
             audio,
             stem: "Recording".to_owned(),
-            focused: false,
+            what: What::Chosen,
         }
     }
 
@@ -1680,6 +1772,7 @@ mod tests {
             }
             fn prepare(
                 &mut self,
+                _aim: &crate::recorder::Aim,
                 _pick: Option<&Path>,
             ) -> Result<crate::recorder::Prepared, RecordError> {
                 Ok(crate::recorder::Prepared {
@@ -1875,6 +1968,7 @@ mod tests {
         }
         fn prepare(
             &mut self,
+            _aim: &crate::recorder::Aim,
             _pick: Option<&Path>,
         ) -> Result<crate::recorder::Prepared, RecordError> {
             if self.cancel {
@@ -1923,6 +2017,187 @@ mod tests {
             &mut |r| heard.push(r),
         );
         assert!(matches!(heard.as_slice(), [Report::Cancelled]));
+    }
+
+    fn window_request() -> Request {
+        Request {
+            what: What::Window,
+            ..request(false)
+        }
+    }
+
+    fn session() -> Session {
+        Session::new(Probe {
+            inspector: true,
+            launcher: true,
+            muxer: true,
+            render_node: false,
+            va_element: false,
+        })
+    }
+
+    #[test]
+    fn a_picked_window_records_at_its_size_and_leaves_no_request() {
+        let scratch = Scratch::new("window");
+        let (mut session, mut fake) = (session(), Fake::default());
+        session
+            .start(&mut fake, &scratch.places(), &window_request(), &mut |_| {})
+            .unwrap();
+        assert_eq!(fake.calls, ["aim", "prepare", "start"]);
+        assert_eq!(
+            fake.started[0].frame,
+            Frame::Fit {
+                w: 800,
+                h: 600,
+                trim: [0; 4]
+            }
+        );
+        assert!(!scratch.pick_request().exists());
+    }
+
+    #[test]
+    fn escape_in_the_picker_is_cancelled_not_failed() {
+        let scratch = Scratch::new("escape");
+        let (mut session, mut fake) = (session(), Fake::default());
+        fake.window = None;
+        let mut heard = Vec::new();
+        let outcome = session.start(&mut fake, &scratch.places(), &window_request(), &mut |r| {
+            heard.push(r);
+        });
+        super::say(outcome, &mut |r| heard.push(r));
+        assert!(matches!(heard.last(), Some(Report::Cancelled)));
+        assert_eq!(fake.calls, ["aim", "abandon"]);
+    }
+
+    #[test]
+    fn a_window_gone_before_the_start_says_so_and_writes_nothing() {
+        let scratch = Scratch::new("gone");
+        let (mut session, mut fake) = (session(), Fake::default());
+        fake.gone = true;
+        let error = session
+            .start(&mut fake, &scratch.places(), &window_request(), &mut |_| {})
+            .unwrap_err();
+        assert_eq!(error.message_es(), "No se ha podido capturar la ventana.");
+        assert!(fake.started.is_empty());
+        assert_eq!(session.state(), State::Idle);
+    }
+
+    #[test]
+    fn a_window_closed_while_starting_records_nothing() {
+        let scratch = Scratch::new("closed-starting");
+        let (mut session, mut fake) = (session(), Fake::default());
+        fake.closes_on_measure = true;
+        let error = session
+            .start(&mut fake, &scratch.places(), &window_request(), &mut |_| {})
+            .unwrap_err();
+        assert_eq!(error.message_es(), "No se ha podido capturar la ventana.");
+        assert!(fake.started.is_empty());
+    }
+
+    #[test]
+    fn a_closed_window_publishes_what_was_recorded() {
+        let scratch = Scratch::new("closed");
+        let (mut session, mut fake) = (session(), Fake::default());
+        let mut places = scratch.places();
+        session
+            .start(&mut fake, &places, &window_request(), &mut |_| {})
+            .unwrap();
+        fake.gone = true;
+        let mut heard = Vec::new();
+        session.turn(&mut fake, &mut places, None, None, &mut |r| heard.push(r));
+        assert!(heard.iter().any(|r| matches!(r, Report::Finished(_))));
+        assert_eq!(session.state(), State::Idle);
+    }
+
+    #[test]
+    fn a_window_closed_during_a_pause_ends_the_recording() {
+        let scratch = Scratch::new("paused-closed");
+        let (mut session, mut fake) = (session(), Fake::default());
+        let mut places = scratch.places();
+        session
+            .start(&mut fake, &places, &window_request(), &mut |_| {})
+            .unwrap();
+        session
+            .pause(&mut fake, &places, &mut |_| {})
+            .expect("paused");
+        fake.gone = true;
+        let mut heard = Vec::new();
+        session.turn(&mut fake, &mut places, None, None, &mut |r| heard.push(r));
+        assert!(heard.iter().any(|r| matches!(r, Report::Finished(_))));
+        assert_eq!(session.state(), State::Idle);
+    }
+
+    #[test]
+    fn a_toggle_asked_while_picking_is_dropped() {
+        let scratch = Scratch::new("picking");
+        let (mut session, mut fake) = (session(), Fake::default());
+        let mut places = scratch.places();
+        let asked = Instant::now();
+        session
+            .start(&mut fake, &places, &window_request(), &mut |_| {})
+            .unwrap();
+        session.began_at = Some(Instant::now());
+        let job = Some(Job::Toggle(window_request(), asked));
+        session.turn(&mut fake, &mut places, None, job, &mut |_| {});
+        assert_eq!(session.state(), State::Recording);
+    }
+
+    fn region_request() -> Request {
+        Request {
+            what: What::Region {
+                accent: "#000000ff".to_owned(),
+                background: "#00000040".to_owned(),
+            },
+            ..request(false)
+        }
+    }
+
+    #[test]
+    fn a_region_asks_the_portal_for_its_output_and_crops() {
+        let scratch = Scratch::new("region");
+        let (mut session, mut fake) = (session(), Fake::default());
+        session
+            .start(&mut fake, &scratch.places(), &region_request(), &mut |_| {})
+            .unwrap();
+        assert_eq!(fake.chosen.as_deref(), Some(crate::recorder::FAKE_OUTPUT));
+        assert_eq!(
+            fake.started[0].frame,
+            Frame::Crop {
+                left: 100,
+                top: 100,
+                right: 1420,
+                bottom: 680
+            }
+        );
+    }
+
+    #[test]
+    fn escape_in_slurp_is_cancelled() {
+        let scratch = Scratch::new("slurp-escape");
+        let (mut session, mut fake) = (session(), Fake::default());
+        fake.region = None;
+        let mut heard = Vec::new();
+        let outcome = session.start(&mut fake, &scratch.places(), &region_request(), &mut |r| {
+            heard.push(r);
+        });
+        super::say(outcome, &mut |r| heard.push(r));
+        assert!(matches!(heard.last(), Some(Report::Cancelled)));
+        assert_eq!(fake.calls, ["aim", "abandon"]);
+    }
+
+    #[test]
+    fn a_click_without_drag_says_too_small() {
+        let scratch = Scratch::new("click");
+        let (mut session, mut fake) = (session(), Fake::default());
+        fake.region = "5,5 1x1".parse().ok();
+        let error = session
+            .start(&mut fake, &scratch.places(), &region_request(), &mut |_| {})
+            .unwrap_err();
+        assert_eq!(
+            error.message_es(),
+            "La zona es demasiado pequeña para grabar."
+        );
+        assert!(fake.started.is_empty());
     }
 
     #[test]
@@ -2006,6 +2281,7 @@ mod tests {
         }
         fn prepare(
             &mut self,
+            _aim: &crate::recorder::Aim,
             _pick: Option<&Path>,
         ) -> Result<crate::recorder::Prepared, RecordError> {
             Ok(crate::recorder::Prepared {
@@ -2168,7 +2444,7 @@ mod tests {
 
     fn focused(audio: bool) -> Request {
         Request {
-            focused: true,
+            what: What::Focused,
             ..request(audio)
         }
     }
@@ -2245,6 +2521,7 @@ mod tests {
             }
             fn prepare(
                 &mut self,
+                _aim: &crate::recorder::Aim,
                 _pick: Option<&Path>,
             ) -> Result<crate::recorder::Prepared, RecordError> {
                 Ok(crate::recorder::Prepared {
@@ -2404,6 +2681,7 @@ mod tests {
             }
             fn prepare(
                 &mut self,
+                _aim: &crate::recorder::Aim,
                 pick: Option<&Path>,
             ) -> Result<crate::recorder::Prepared, RecordError> {
                 assert_eq!(pick, Some(self.pick.as_path()));

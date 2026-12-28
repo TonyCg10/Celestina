@@ -29,6 +29,9 @@ fn output(name: &str, model: &str, x: i32, y: i32, w: u32, h: u32) -> Output {
         make: "HP Inc.".to_owned(),
         model: model.to_owned(),
         logical: Geometry { x, y, w, h },
+        mode: (w, h),
+        scale120: 120,
+        transformed: false,
     }
 }
 

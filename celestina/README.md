@@ -82,7 +82,8 @@ in [the handover note](docs/handover.md).
 
 - The capture piece `screenshot` is in no default zone either: named in
   `bar.end`, it is a camera whose menu runs the commands of the compositor's
-  tools mode (a capture of a region, the window or the screen, a recording
+  tools mode (a capture of a region, the window or the screen, a recording of an area,
+  a window or a monitor
   with Selenita, a colour, a text, the ruler) once the menu has left the
   screen. While Selenita records it stays a camera: the recording capsule
   shows the recording, and the menu has the stop row.

@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn every_action_runs_the_command_of_its_key_binding() {
-        let expected: [(CaptureAction, &[&str]); 8] = [
+        let expected: [(CaptureAction, &[&str]); 10] = [
             (
                 CaptureAction::Region,
                 &["selenita", "--screenshot", "region"],
@@ -73,11 +73,19 @@ mod tests {
                 CaptureAction::Screen,
                 &["selenita", "--screenshot", "screen"],
             ),
-            (CaptureAction::Record, &["selenita", "--record"]),
+            (
+                CaptureAction::RecordRegion,
+                &["selenita", "--record-region"],
+            ),
+            (
+                CaptureAction::RecordWindow,
+                &["selenita", "--record-window"],
+            ),
             (
                 CaptureAction::RecordFocused,
                 &["selenita", "--record-focused"],
             ),
+            (CaptureAction::Record, &["selenita", "--record"]),
             (
                 CaptureAction::PickColor,
                 &[

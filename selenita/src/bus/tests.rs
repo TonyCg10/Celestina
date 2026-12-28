@@ -191,6 +191,14 @@ fn a_key_launch_asks_the_running_instance_for_its_own_request() {
         Some(Request::RecordFocused)
     );
     assert_eq!(
+        Request::of_launch(Launch::RecordWindow),
+        Some(Request::RecordWindow)
+    );
+    assert_eq!(
+        Request::of_launch(Launch::RecordRegion),
+        Some(Request::RecordRegion)
+    );
+    assert_eq!(
         Request::of_launch(Launch::Stop),
         Some(Request::StopRecording)
     );

@@ -17,6 +17,7 @@ use celestina_app::{controls::segment_key, Key, Shortcut, UiEvent};
 use celestina_paint::{Color, Theme};
 use selenita_core::{target::DELAYS, Entry, TargetKind};
 use selenita_engine::capture::{Action, CaptureError, Report, Request, ScreenOutput, Worker};
+use selenita_engine::record::What;
 
 use crate::copy;
 
@@ -373,6 +374,15 @@ impl Capture {
             background: SLURP_BACKGROUND.to_owned(),
             stem: copy::FILE_STEM.to_owned(),
         })
+    }
+
+    /// The area a recording drags out, with the selector's colours.
+    #[must_use]
+    pub fn record_region(&self) -> What {
+        What::Region {
+            accent: slurp_colour(self.accent.get()),
+            background: SLURP_BACKGROUND.to_owned(),
+        }
     }
 
     /// A capture was queued.

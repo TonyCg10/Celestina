@@ -25,7 +25,10 @@
   ScreenCast portal; it keeps the last 100 captures and recordings, shows
   a corner preview after each, pauses and resumes a recording from the
   shell's capsule, and answers niri key bindings and the suite's activation.
-  [The README](README.md) describes all of it. The full account of the
+  [The README](README.md) describes all of it. SEL-7-A adds recording one
+  window (cast by niri itself, its transparent margin cut) and a dragged area
+  of one monitor; the author ran both from the debug build on 2026-12-28.
+  The full account of the
   Qt build's checkout, written when SEL-4 closed, is in
   [the status history](docs/history/status-through-2026-11-25.md).
 

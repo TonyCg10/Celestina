@@ -38,6 +38,10 @@ pub enum CaptureAction {
     Record,
     /// Starts a recording of the focused monitor without asking which.
     RecordFocused,
+    /// Starts a recording of an area the person drags.
+    RecordRegion,
+    /// Starts a recording of a window the person clicks.
+    RecordWindow,
     PickColor,
     /// Copies the text of a region.
     Ocr,
@@ -46,12 +50,14 @@ pub enum CaptureAction {
 
 impl CaptureAction {
     /// Every action, in the menu's order.
-    pub const ALL: [CaptureAction; 8] = [
+    pub const ALL: [CaptureAction; 10] = [
         CaptureAction::Region,
         CaptureAction::Window,
         CaptureAction::Screen,
-        CaptureAction::Record,
+        CaptureAction::RecordRegion,
+        CaptureAction::RecordWindow,
         CaptureAction::RecordFocused,
+        CaptureAction::Record,
         CaptureAction::PickColor,
         CaptureAction::Ocr,
         CaptureAction::Ruler,
@@ -70,7 +76,12 @@ impl CaptureAction {
             if recording {
                 &[CaptureAction::Record]
             } else {
-                &[CaptureAction::Record, CaptureAction::RecordFocused]
+                &[
+                    CaptureAction::RecordRegion,
+                    CaptureAction::RecordWindow,
+                    CaptureAction::RecordFocused,
+                    CaptureAction::Record,
+                ]
             },
             &[
                 CaptureAction::PickColor,
@@ -88,6 +99,8 @@ impl CaptureAction {
             CaptureAction::Window => &["selenita", "--screenshot", "window"],
             CaptureAction::Screen => &["selenita", "--screenshot", "screen"],
             CaptureAction::Record => &["selenita", "--record"],
+            CaptureAction::RecordRegion => &["selenita", "--record-region"],
+            CaptureAction::RecordWindow => &["selenita", "--record-window"],
             CaptureAction::RecordFocused => &["selenita", "--record-focused"],
             CaptureAction::PickColor => &[
                 "sh",
@@ -113,6 +126,8 @@ impl CaptureAction {
             CaptureAction::Record if recording => STOP_ICON,
             CaptureAction::Record => "film",
             CaptureAction::RecordFocused => "video",
+            CaptureAction::RecordRegion => "crop",
+            CaptureAction::RecordWindow => "app-window",
             CaptureAction::PickColor => "pipette",
             CaptureAction::Ocr => "type",
             CaptureAction::Ruler => "ruler",
@@ -129,6 +144,8 @@ impl CaptureAction {
             CaptureAction::Record if recording => copy::CAPTURE_STOP,
             CaptureAction::Record => copy::CAPTURE_RECORD,
             CaptureAction::RecordFocused => copy::CAPTURE_RECORD_SCREEN,
+            CaptureAction::RecordRegion => copy::CAPTURE_RECORD_REGION,
+            CaptureAction::RecordWindow => copy::CAPTURE_RECORD_WINDOW,
             CaptureAction::PickColor => copy::CAPTURE_COLOR,
             CaptureAction::Ocr => copy::CAPTURE_TEXT,
             CaptureAction::Ruler => copy::CAPTURE_RULER,
@@ -137,13 +154,17 @@ impl CaptureAction {
 
     /// The key of the tools mode that does the same, shown at the row's end.
     #[must_use]
-    pub fn hint(self) -> &'static str {
+    pub fn hint(self, recording: bool) -> &'static str {
         match self {
             CaptureAction::Region => "G",
             CaptureAction::Window => "W",
             CaptureAction::Screen => "S",
-            CaptureAction::Record => "R",
-            CaptureAction::RecordFocused => "V",
+            // Any record key stops: the stop row names none.
+            CaptureAction::Record if recording => "",
+            CaptureAction::Record => "V",
+            CaptureAction::RecordFocused => "R",
+            CaptureAction::RecordRegion => "A",
+            CaptureAction::RecordWindow => "N",
             CaptureAction::PickColor => "C",
             CaptureAction::Ocr => "O",
             CaptureAction::Ruler => "M",
@@ -158,6 +179,8 @@ impl CaptureAction {
             CaptureAction::Window => "capture-window",
             CaptureAction::Screen => "capture-screen",
             CaptureAction::Record => "capture-record",
+            CaptureAction::RecordRegion => "capture-record-region",
+            CaptureAction::RecordWindow => "capture-record-window",
             CaptureAction::RecordFocused => "capture-record-focused",
             CaptureAction::PickColor => "capture-colour",
             CaptureAction::Ocr => "capture-text",
@@ -364,12 +387,12 @@ mod tests {
     }
 
     #[test]
-    fn the_list_is_240_by_390_with_the_rows_in_the_preview_order() {
+    fn the_list_is_240_by_470_with_the_rows_in_the_preview_order() {
         let theme = Theme::dark();
         let core = core(false);
-        assert_eq!(core.size(), (240.0, 390.0));
+        assert_eq!(core.size(), (240.0, 470.0));
         let card = rect_of(&core, menu_key());
-        assert_eq!((card.w, card.h), (240.0, 390.0));
+        assert_eq!((card.w, card.h), (240.0, 470.0));
         let subtitle = rect_of(&core, crate::sheet::subtitle::row_key());
         let mut y = subtitle.y + subtitle.h;
         for (n, group) in CaptureAction::groups(false).into_iter().enumerate() {
@@ -384,7 +407,7 @@ mod tests {
                 y += row.h;
             }
         }
-        assert_eq!(y + theme.spacing.sm, 390.0, "the card ends under the ruler");
+        assert_eq!(y + theme.spacing.sm, 470.0, "the card ends under the ruler");
         let all: Vec<CaptureAction> = CaptureAction::groups(false)
             .into_iter()
             .flatten()
@@ -401,6 +424,10 @@ mod tests {
             for action in CaptureAction::groups(recording).into_iter().flatten() {
                 let row = rect_of(&core, action.key());
                 let label = rect_of(&core, view::label_key(*action));
+                if action.hint(recording).is_empty() {
+                    assert!(core.node_rect(view::hint_key(*action)).is_none());
+                    continue;
+                }
                 let hint = rect_of(&core, view::hint_key(*action));
                 let text_w = 7.0 * action.label(recording).chars().count() as f32;
                 assert!(label.w >= text_w, "{action:?}: {} < {text_w}", label.w);
@@ -412,9 +439,8 @@ mod tests {
 
     #[test]
     fn while_recording_the_record_group_is_the_stop_row_alone() {
-        let theme = Theme::dark();
         let core = core(true);
-        assert_eq!(core.size(), (240.0, 390.0 - theme.row_height));
+        assert_eq!(core.size(), (240.0, 350.0));
         assert!(core.node_rect(CaptureAction::RecordFocused.key()).is_none());
         assert_eq!(CaptureAction::Record.label(true), copy::CAPTURE_STOP);
         assert_eq!(CaptureAction::Record.icon(true), "circle-stop");
@@ -425,6 +451,16 @@ mod tests {
             ["selenita", "--record"],
             "the same command starts and stops"
         );
+    }
+
+    #[test]
+    fn the_record_group_offers_each_target_with_its_key() {
+        use CaptureAction::{Record, RecordFocused, RecordRegion, RecordWindow};
+        let group = CaptureAction::groups(false)[1];
+        assert_eq!(group, [RecordRegion, RecordWindow, RecordFocused, Record]);
+        let hints: Vec<_> = group.iter().map(|action| action.hint(false)).collect();
+        assert_eq!(hints, ["A", "N", "R", "V"]);
+        assert_eq!(Record.hint(true), "");
     }
 
     #[test]

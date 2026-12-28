@@ -3,6 +3,7 @@
 //!
 //! The methods only hand requests to the loop: `Capture(s)` takes `screen`,
 //! `window` or `region`; `ToggleRecording()`, `RecordFocused()`,
+//! `RecordWindow()`, `RecordRegion()`,
 //! `StopRecording()`, `Pause()`, `Resume()` and `Discard()` drive the
 //! recording; `Adopt(s key)` hands back a file another application wrote,
 //! whose `pathkey` key goes on to the capture worker, which keeps it only
@@ -44,6 +45,8 @@ pub enum Request {
     Capture(TargetKind),
     ToggleRecording,
     RecordFocused,
+    RecordWindow,
+    RecordRegion,
     StopRecording,
     Pause,
     Resume,
@@ -59,6 +62,8 @@ impl Request {
             Launch::Screenshot(kind) => Some(Request::Capture(kind)),
             Launch::Record => Some(Request::ToggleRecording),
             Launch::RecordFocused => Some(Request::RecordFocused),
+            Launch::RecordWindow => Some(Request::RecordWindow),
+            Launch::RecordRegion => Some(Request::RecordRegion),
             Launch::Stop => Some(Request::StopRecording),
             Launch::Window | Launch::PickOutput => None,
         }
@@ -70,6 +75,8 @@ impl Request {
             Request::Capture(_) => "Capture",
             Request::ToggleRecording => "ToggleRecording",
             Request::RecordFocused => "RecordFocused",
+            Request::RecordWindow => "RecordWindow",
+            Request::RecordRegion => "RecordRegion",
             Request::StopRecording => "StopRecording",
             Request::Pause => "Pause",
             Request::Resume => "Resume",
@@ -176,6 +183,14 @@ impl Selenita1 {
 
     fn record_focused(&self) {
         self.inbox.hand(Request::RecordFocused);
+    }
+
+    fn record_window(&self) {
+        self.inbox.hand(Request::RecordWindow);
+    }
+
+    fn record_region(&self) {
+        self.inbox.hand(Request::RecordRegion);
     }
 
     fn stop_recording(&self) {

@@ -20,6 +20,8 @@ pub const SCREENSHOT: &str = "--screenshot";
 pub const RECORD: &str = "--record";
 pub const STOP: &str = "--stop";
 pub const RECORD_FOCUSED: &str = "--record-focused";
+pub const RECORD_WINDOW: &str = "--record-window";
+pub const RECORD_REGION: &str = "--record-region";
 pub const PICK_OUTPUT: &str = "--pick-output";
 
 /// What a launch was asked to do.
@@ -33,6 +35,12 @@ pub enum Launch {
     Record,
     /// Start a recording of the focused monitor, or stop the one under way.
     RecordFocused,
+    /// Start a recording of a window the person clicks, or stop the one
+    /// under way.
+    RecordWindow,
+    /// Start a recording of an area the person drags, or stop the one under
+    /// way.
+    RecordRegion,
     /// Stop the recording under way, if any.
     Stop,
     /// Answer the portal's output chooser.
@@ -90,6 +98,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Launch, FlagErr
         }
         if arg == RECORD_FOCUSED {
             return Ok(Launch::RecordFocused);
+        }
+        if arg == RECORD_WINDOW {
+            return Ok(Launch::RecordWindow);
+        }
+        if arg == RECORD_REGION {
+            return Ok(Launch::RecordRegion);
         }
         if arg == STOP {
             return Ok(Launch::Stop);
@@ -158,6 +172,8 @@ mod tests {
             parse(args(&["--record-focused", "--record"])),
             Ok(Launch::RecordFocused)
         );
+        assert_eq!(parse(args(&["--record-window"])), Ok(Launch::RecordWindow));
+        assert_eq!(parse(args(&["--record-region"])), Ok(Launch::RecordRegion));
         assert_eq!(parse(args(&["--record=focused"])), Ok(Launch::Window));
         assert_eq!(parse(args(&["/tmp/captura.png"])), Ok(Launch::Window));
         assert_eq!(parse(args(&[])), Ok(Launch::Window));

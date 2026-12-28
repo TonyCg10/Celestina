@@ -1,0 +1,73 @@
+# SEL-7-A exact change inventory
+
+Base revision	9ab9686e70a345aa3841c1be681d5a66387d2825
+Pathspec	celestina-rs/crates/selenita-core/src/lib.rs
+Pathspec	celestina-rs/crates/selenita-core/src/niri.rs
+Pathspec	celestina-rs/crates/selenita-core/src/record.rs
+Pathspec	celestina-rs/crates/selenita-core/src/region.rs
+Pathspec	celestina-rs/crates/selenita-core/tests/record.rs
+Pathspec	celestina-rs/crates/selenita-core/tests/region.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/backend.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/flags.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/lib.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/record.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/recorder.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/window_cast.rs
+Pathspec	celestina/README.md
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/screenshot/mod.rs
+Pathspec	celestina/src/screenshot/runner.rs
+Pathspec	celestina/src/screenshot/view.rs
+Pathspec	docs/evidence/2026-12-28-record-window-region.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SEL-7-A.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-28-selenita-record-window-region-plan.md
+Pathspec	docs/superpowers/specs/2026-12-28-selenita-record-window-region-design.md
+Pathspec	selenita/README.md
+Pathspec	selenita/ROADMAP.md
+Pathspec	selenita/STATUS.md
+Pathspec	selenita/VALIDATION.md
+Pathspec	selenita/src/app.rs
+Pathspec	selenita/src/bus/mod.rs
+Pathspec	selenita/src/bus/tests.rs
+Pathspec	selenita/src/capture/mod.rs
+Pathspec	selenita/src/choose/tests.rs
+Pathspec	selenita/src/record/mod.rs
+Pathspec	selenita/src/record/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	d6b3c217fc2d4c78e74c7462285d5ca5f54a6405242b0eedc40e0697f9ab8876	celestina-rs/crates/selenita-core/src/lib.rs
+57	2	78a108d42c4b8615f4d159fd2783ecd77a88ac86e62ab53d64406fc07cbe839f	celestina-rs/crates/selenita-core/src/niri.rs
+152	22	f66b8def6b5b8c8387299d5097c3584b010b40f3b0012b7961fd94076b124e05	celestina-rs/crates/selenita-core/src/record.rs
+125	0	f4d9c4765760979185f91ac6cbbc03cf12ad37d2d8428e6cbad0b077d246bfe0	celestina-rs/crates/selenita-core/src/region.rs
+69	3	12bb2ed859d9ebce486bcd801f423978a1fe51ea67f0202ae6d2c994f4ae0cbd	celestina-rs/crates/selenita-core/tests/record.rs
+108	0	aa3718734d9efd0cc05cb4147dc3beaef49b71e6ce9b0389e9c482c3fbf66eae	celestina-rs/crates/selenita-core/tests/region.rs
+4	1	18f22acbacb3436dfc287d873ad1305740ef38095af8ede85250af6663f76f41	celestina-rs/crates/selenita-engine/src/backend.rs
+16	0	a58b4d8a626fa46a7b7b0f02b819750212123f7bd164607c6457dac61f9da974	celestina-rs/crates/selenita-engine/src/flags.rs
+3	1	ce72c6e6ce42d3c76ac54a4662da794bc132bbd3430653419895aa5e8bd6516d	celestina-rs/crates/selenita-engine/src/lib.rs
+297	19	85ac9479dfabba84561bbcd4052b6bd564c5ed5281b023f9098718919f29a935	celestina-rs/crates/selenita-engine/src/record.rs
+268	7	2beb83167a72ed2b627e2097d2f2976ea8bf4932144428e00749aa68c00737cd	celestina-rs/crates/selenita-engine/src/recorder.rs
+116	0	788bcd853e8c81d495637e926e01b475b6df396718fcebaab37a7debbeda3908	celestina-rs/crates/selenita-engine/src/window_cast.rs
+2	1	9a760f4e35475d990b291dcb534210c1235bc8fcad6f8ae7b39e22d6da444500	celestina/README.md
+3	1	88a926275ffb518e7769ea88f009122778342c2fa78d3107e2afb9649ec14c5f	celestina/src/copy.rs
+48	12	49e8c45dac9854df712df34bde889efdd3f120c104d30ca7cd7bde6274c2d5eb	celestina/src/screenshot/mod.rs
+10	2	6051b993a432edfb7e4bcc66291bcdc5aa883b72820328c343de6874643dfe4b	celestina/src/screenshot/runner.rs
+17	12	6e152b5646f3f0f1fa88a2b3624b8d729cdd6ddac32f1f0b2c8ff7b1aa3823a0	celestina/src/screenshot/view.rs
+85	0	efeb7a8b783bf2426d66c366dad3531de3312f70ddf8234bcdb01bc686e93540	docs/evidence/2026-12-28-record-window-region.md
+73	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SEL-7-A.numstat.tsv
+1	0	839661b88986a792e97714f28a3499af6257be697b06f647fe5d517bb2afc46f	docs/plans/active/2026-11-25-cel-tracks-docs.md
+211	0	358cbbd2c3c34f67db02fa0a2fe8c54776f2ec71343059d9a9775f2a5f8f7afd	docs/superpowers/plans/2026-12-28-selenita-record-window-region-plan.md
+52	0	abf08c330eb2f628648ce73a3bc81be5b1af718dad7b0d37a3a0e7b796fc284c	docs/superpowers/specs/2026-12-28-selenita-record-window-region-design.md
+17	0	2dc71933c5b02ad5fbaaaf937b99ac7c0e0c47ea7148c93de532b862bb9efdde	selenita/README.md
+5	2	77b1706932537612f40351fe2e9a190f9e00c743b2d18ef602a89f85b30ba01d	selenita/ROADMAP.md
+4	1	187ccb584947bd8f70f5cbc4b9561ba03f59cda3814b54012a5516ad2b346253	selenita/STATUS.md
+20	0	69ec04925e88766f4cd9c52371964283faf571f0f295936020d942c18595090f	selenita/VALIDATION.md
+19	10	b6e1138be89fcfd470696c4d1410ee9a258ddac49367be37534c2eddaf49be4d	selenita/src/app.rs
+15	0	d4b15307a513cdeff75cf0a58df40641a38d886f44ae969b0c62f16e8c68569a	selenita/src/bus/mod.rs
+8	0	56ee9b37093adc5c8723359d4c66cb474f9831a9e9db5f86591e32b3f8b77085	selenita/src/bus/tests.rs
+10	0	63c30bafba4b4b08dd58e58aa8720ed0c20887f2ad6d3c5c0cec87ddd04e6c49	selenita/src/capture/mod.rs
+3	0	b0e28a7e085215b1dbc3a52a7b4d246fbd854dd9bcc71225995a83f10de1a717	selenita/src/choose/tests.rs
+3	3	d1c9d7d848e47ad06b983cc80928fb7516ede147c60a4ec03931d6fefb3190a6	selenita/src/record/mod.rs
+10	6	8c741bd8702d060928811188ca072cccad123836a4b8d81b50c471e3d39921af	selenita/src/record/tests.rs

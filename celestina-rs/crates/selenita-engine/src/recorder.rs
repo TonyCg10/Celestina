@@ -10,21 +10,26 @@
 //! last child, closes the session ([`Recorder::release`]) and, when there
 //! is more than one segment, joins them ([`Recorder::join`]).
 
+use std::ffi::OsString;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use selenita_core::niri::{self, NiriError};
+use selenita_core::niri::{self, NiriError, Output};
 use selenita_core::pick;
 use selenita_core::record::{
-    inspect_argv, Pipeline, Source, VideoEncoder, INSPECTOR, LAUNCHER, MUXER,
+    inspect_argv, Frame, Pipeline, Source, VideoEncoder, INSPECTOR, LAUNCHER, MUXER, PINNED,
 };
 use selenita_core::runner::{self, Exit, RunError, Running};
 use selenita_core::segments::{concat_list, join_argv, join_deadline};
 use selenita_core::tools;
 
+use crate::backend::slurp_cancelled;
 use crate::portal;
-use crate::record::{RecordError, STOP_DEADLINE};
+use crate::record::{RecordError, What, STOP_DEADLINE};
+use crate::window_cast::{self, WindowCast};
+use selenita_core::geometry::Geometry;
+use selenita_core::region::{crop_for, rgba_size, transparent_margins};
 
 /// How long `gst-inspect-1.0` may take per element.
 const PROBE_DEADLINE: Duration = Duration::from_secs(5);
@@ -32,6 +37,9 @@ const PROBE_DEADLINE: Duration = Duration::from_secs(5);
 /// says it never received a buffer: such a child holds the interrupt until
 /// [`STOP_DEADLINE`], and nothing of it would be lost by killing it.
 pub const EOS_GRACE: Duration = Duration::from_secs(1);
+/// The most a child of a closed window gets: its source sends nothing more,
+/// and one that never got a picture would hold the interrupt until the end.
+const GONE_DEADLINE: Duration = Duration::from_secs(3);
 /// How often a finishing child is looked at.
 const FINISH_POLL: Duration = Duration::from_millis(25);
 /// A render node VA-API can use.
@@ -66,6 +74,67 @@ impl Probe {
     }
 }
 
+/// How long the person gets to drag a region.
+const SELECT_DEADLINE: Duration = Duration::from_secs(60);
+/// How long the person gets to click a window.
+const PICK_DEADLINE: Duration = Duration::from_secs(60);
+/// How long one picture of the cast gets.
+const TRIM_DEADLINE: Duration = Duration::from_secs(3);
+/// The smallest side hardware H.264 takes.
+const MIN_SIDE: u32 = 128;
+
+/// What a start records, once the person has said.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Aim {
+    /// The output the portal is to answer with, without its dialog.
+    pub output: Option<String>,
+    /// niri's id of the window to cast alone; `None` asks the portal.
+    pub window: Option<u64>,
+    pub frame: Frame,
+}
+
+/// The side of a file that holds a window `logical` px wide or tall: its
+/// physical pixels, even and at least [`MIN_SIDE`].
+fn side(logical: u32, scale120: u32) -> u32 {
+    let physical = u64::from(logical) * u64::from(scale120) / 120;
+    u32::try_from(physical)
+        .unwrap_or(u32::MAX - 1)
+        .max(MIN_SIDE)
+        & !1
+}
+
+/// The aim that records `region`: the output that holds it, cut down.
+fn region_aim(region: Geometry, outputs: &[Output]) -> Result<Aim, RecordError> {
+    let crop = crop_for(region, outputs).map_err(RecordError::Region)?;
+    Ok(Aim {
+        output: Some(crop.output),
+        window: None,
+        frame: Frame::Crop {
+            left: crop.left,
+            top: crop.top,
+            right: crop.right,
+            bottom: crop.bottom,
+        },
+    })
+}
+
+fn fake_outputs() -> [Output; 1] {
+    [Output {
+        name: FAKE_OUTPUT.to_owned(),
+        make: String::new(),
+        model: String::new(),
+        logical: Geometry {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        },
+        mode: (1920, 1080),
+        scale120: 120,
+        transformed: false,
+    }]
+}
+
 /// The source the recorder prepared, and whatever keeps it open.
 pub struct Prepared {
     pub source: Source,
@@ -82,7 +151,21 @@ pub trait Recorder: Send {
     /// focused start left its request: the real portal's chooser reads it
     /// itself (`selenita --pick-output`); the fake reads it as that chooser
     /// would.
-    fn prepare(&mut self, pick: Option<&Path>) -> Result<Prepared, RecordError>;
+    fn prepare(&mut self, aim: &Aim, pick: Option<&Path>) -> Result<Prepared, RecordError>;
+    /// Asks the person what a window or region start records; may wait for
+    /// them. Every other start needs no question.
+    fn aim(&mut self, _what: &What) -> Result<Aim, RecordError> {
+        Ok(Aim::default())
+    }
+    /// The size of what `prepare` cast and the frame around it to cut off
+    /// (`[left, top, right, bottom]`); `None` when it cannot be read.
+    fn measure(&mut self, _source: &Source) -> Option<((u32, u32), [u32; 4])> {
+        None
+    }
+    /// What was cast is no longer there (the window closed).
+    fn source_gone(&mut self) -> bool {
+        false
+    }
     /// The remote for the next segment, on the session `prepare` opened and
     /// without asking the person again: a fresh one when the first segment
     /// had one, `None` when it had none.
@@ -116,6 +199,7 @@ pub fn make(fake: bool) -> Box<dyn Recorder> {
                 .filter(|dir| !dir.is_empty())
                 .map(PathBuf::from),
             session: None,
+            window: None,
             remote: false,
             child: None,
         })
@@ -125,6 +209,7 @@ pub fn make(fake: bool) -> Box<dyn Recorder> {
 struct Real {
     tools_dir: Option<PathBuf>,
     session: Option<portal::Session>,
+    window: Option<WindowCast>,
     /// The first segment read through the portal's own remote.
     remote: bool,
     child: Option<Running>,
@@ -134,6 +219,38 @@ impl Real {
     fn has_element(&self, element: &str) -> bool {
         let argv = tools::resolve(inspect_argv(element), self.tools_dir.as_deref());
         runner::run(&argv, None, PROBE_DEADLINE).is_ok()
+    }
+}
+
+impl Real {
+    /// The region the person drags with slurp, as a crop of its output.
+    fn aim_region(&mut self, accent: &str, background: &str) -> Result<Aim, RecordError> {
+        let argv = tools::resolve(
+            tools::slurp_argv(accent, background),
+            self.tools_dir.as_deref(),
+        );
+        let failed = |detail: String| RecordError::Select(detail);
+        let output = match runner::run(&argv, None, SELECT_DEADLINE) {
+            Ok(output) => output,
+            Err(runner::RunError::Failed {
+                code: Some(1),
+                stderr,
+                ..
+            }) if slurp_cancelled(&stderr) => {
+                return Err(RecordError::Portal(portal::PortalError::Cancelled));
+            }
+            // Nobody dragged in time: as if they had left.
+            Err(runner::RunError::Deadline(_)) => {
+                return Err(RecordError::Portal(portal::PortalError::Cancelled));
+            }
+            Err(error) => return Err(failed(error.to_string())),
+        };
+        let region = String::from_utf8_lossy(&output.stdout)
+            .parse::<Geometry>()
+            .map_err(|error| failed(error.to_string()))?;
+        let socket = niri::socket().map_err(|error| failed(error.to_string()))?;
+        let outputs = niri::outputs(&socket).map_err(|error| failed(error.to_string()))?;
+        region_aim(region, &outputs)
     }
 }
 
@@ -162,7 +279,84 @@ impl Recorder for Real {
         niri::focused_output(&socket).map(|output| output.name)
     }
 
-    fn prepare(&mut self, _pick: Option<&Path>) -> Result<Prepared, RecordError> {
+    fn aim(&mut self, what: &What) -> Result<Aim, RecordError> {
+        if let What::Region { accent, background } = what {
+            return self.aim_region(accent, background);
+        }
+        let window_error = |error: NiriError| RecordError::Window(error.to_string());
+        let socket = niri::socket().map_err(window_error)?;
+        let Some(window) = niri::ask_window(&socket, PICK_DEADLINE).map_err(window_error)? else {
+            return Err(RecordError::Portal(portal::PortalError::Cancelled));
+        };
+        let workspaces = niri::workspaces(&socket).map_err(window_error)?;
+        let outputs = niri::outputs(&socket).map_err(window_error)?;
+        let scale120 = niri::output_of(&window, &workspaces)
+            .and_then(|name| outputs.iter().find(|output| output.name == name))
+            .map_or(120, |output| output.scale120);
+        Ok(Aim {
+            output: None,
+            window: Some(window.id),
+            frame: Frame::Fit {
+                w: side(window.size.0, scale120),
+                h: side(window.size.1, scale120),
+                trim: [0; 4],
+            },
+        })
+    }
+
+    fn measure(&mut self, source: &Source) -> Option<((u32, u32), [u32; 4])> {
+        // The picture is the person's window: only their private folder.
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
+        let shot = PathBuf::from(runtime).join(format!("selenita-trim-{}", std::process::id()));
+        let argv = [
+            "gst-launch-1.0".to_owned(),
+            "-v".to_owned(),
+            "pipewiresrc".to_owned(),
+            format!("path={}", source.node),
+            format!("stream-properties={PINNED}"),
+            "num-buffers=1".to_owned(),
+            "!".to_owned(),
+            "videoconvert".to_owned(),
+            "!".to_owned(),
+            "video/x-raw,format=RGBA".to_owned(),
+            "!".to_owned(),
+            "filesink".to_owned(),
+            format!("location={}", shot.display()),
+        ];
+        let argv = tools::resolve(
+            argv.into_iter().map(OsString::from).collect(),
+            self.tools_dir.as_deref(),
+        );
+        let taken = runner::run(&argv, None, TRIM_DEADLINE);
+        // Read once and removed.
+        let picture = std::fs::read(&shot);
+        let _ = std::fs::remove_file(&shot);
+        let measured = match (&taken, &picture) {
+            (Ok(output), Ok(picture)) => rgba_size(&String::from_utf8_lossy(&output.stdout))
+                .map(|(w, h)| ((w, h), transparent_margins(picture, w, h))),
+            _ => None,
+        };
+        if measured.is_none() {
+            eprintln!("selenita: recording: the window's picture was not measured");
+        }
+        measured
+    }
+
+    fn source_gone(&mut self) -> bool {
+        self.window.as_ref().is_some_and(WindowCast::gone)
+    }
+
+    fn prepare(&mut self, aim: &Aim, _pick: Option<&Path>) -> Result<Prepared, RecordError> {
+        if let Some(id) = aim.window {
+            let (cast, node) =
+                window_cast::open(id).map_err(|error| RecordError::Window(error.to_string()))?;
+            self.window = Some(cast);
+            eprintln!("selenita: recording: window {id} on node {node}");
+            return Ok(Prepared {
+                source: Source { node, fd: None },
+                fd: None,
+            });
+        }
         let (session, stream) = portal::open_monitor().map_err(RecordError::Portal)?;
         self.session = Some(session);
         self.remote = stream.fd.is_some();
@@ -184,6 +378,13 @@ impl Recorder for Real {
     }
 
     fn reopen(&mut self) -> Result<Option<OwnedFd>, RecordError> {
+        if let Some(window) = &self.window {
+            return if window.gone() {
+                Err(RecordError::Window("the window closed".to_owned()))
+            } else {
+                Ok(None)
+            };
+        }
         let session = self.session.as_ref().ok_or(RecordError::NotRecording)?;
         if !self.remote {
             return Ok(None);
@@ -213,8 +414,14 @@ impl Recorder for Real {
             return Err(RecordError::Tool(error));
         }
         let asked = Instant::now();
+        let deadline = if self.source_gone() {
+            GONE_DEADLINE
+        } else {
+            STOP_DEADLINE
+        };
         loop {
             if let Some(exit) = child.poll() {
+                eprintln!("selenita: recording: finished in {:?}", asked.elapsed());
                 return if exit.code == Some(0) {
                     Ok(())
                 } else {
@@ -225,9 +432,13 @@ impl Recorder for Real {
             let written = std::fs::metadata(out).map_or(0, |meta| meta.len());
             if waited >= EOS_GRACE && written == 0 {
                 let _ = child.kill();
+                eprintln!("selenita: recording: no picture after {waited:?}");
                 return Err(RecordError::NoSignal);
             }
-            if waited >= STOP_DEADLINE {
+            if waited >= deadline {
+                eprintln!(
+                    "selenita: recording: the child was killed after {waited:?} ({written} bytes)"
+                );
                 return Err(RecordError::Exited(child.kill()));
             }
             std::thread::sleep(FINISH_POLL);
@@ -237,6 +448,7 @@ impl Recorder for Real {
     fn release(&mut self) {
         // Closing the session tells the compositor to stop casting.
         self.session = None;
+        self.window = None;
         self.remote = false;
     }
 
@@ -279,6 +491,14 @@ pub struct Fake {
     /// `join`, `abandon`.
     pub calls: Vec<&'static str>,
     pub focused: Option<String>,
+    /// The window the person clicks; `None` is Escape.
+    pub window: Option<u64>,
+    /// The cast window has closed.
+    pub gone: bool,
+    /// The window closes while it is being measured.
+    pub closes_on_measure: bool,
+    /// The region the person drags; `None` is Escape.
+    pub region: Option<Geometry>,
     /// The output the last `prepare` took from a pick request, if any.
     pub chosen: Option<String>,
     /// The portal's session is gone: a resume cannot reopen it.
@@ -307,6 +527,10 @@ impl Default for Fake {
             calls: Vec::new(),
             focused: Some(FAKE_OUTPUT.to_owned()),
             chosen: None,
+            window: Some(FAKE_WINDOW),
+            gone: false,
+            closes_on_measure: false,
+            region: "100,100 400x300".parse().ok(),
             reopen_fails: false,
             join_fails: false,
             writes_at_eos: false,
@@ -318,6 +542,8 @@ impl Default for Fake {
     }
 }
 
+/// The window the fake person clicks.
+pub const FAKE_WINDOW: u64 = 7;
 /// The node the fake portal answers with.
 pub const FAKE_NODE: u32 = 1;
 /// The output the fake niri has focused, as the capture backend's fake.
@@ -339,8 +565,42 @@ impl Recorder for Fake {
         self.focused.clone().ok_or(NiriError::NoFocusedOutput)
     }
 
-    fn prepare(&mut self, pick: Option<&Path>) -> Result<Prepared, RecordError> {
+    fn aim(&mut self, what: &What) -> Result<Aim, RecordError> {
+        self.calls.push("aim");
+        if matches!(what, What::Region { .. }) {
+            let Some(region) = self.region else {
+                return Err(RecordError::Portal(portal::PortalError::Cancelled));
+            };
+            return region_aim(region, &fake_outputs());
+        }
+        let Some(window) = self.window else {
+            return Err(RecordError::Portal(portal::PortalError::Cancelled));
+        };
+        Ok(Aim {
+            output: None,
+            window: Some(window),
+            frame: Frame::Fit {
+                w: 800,
+                h: 600,
+                trim: [0; 4],
+            },
+        })
+    }
+
+    fn source_gone(&mut self) -> bool {
+        self.gone
+    }
+
+    fn measure(&mut self, _source: &Source) -> Option<((u32, u32), [u32; 4])> {
+        self.gone |= self.closes_on_measure;
+        None
+    }
+
+    fn prepare(&mut self, aim: &Aim, pick: Option<&Path>) -> Result<Prepared, RecordError> {
         self.calls.push("prepare");
+        if aim.window.is_some() && self.gone {
+            return Err(RecordError::Window("the window closed".to_owned()));
+        }
         self.chosen = match pick.map(|file| pick::take_request(file, SystemTime::now())) {
             Some(Ok(pick::Taken::Fresh(request))) => Some(request.output().to_owned()),
             _ => None,
@@ -474,6 +734,7 @@ mod tests {
         Real {
             tools_dir: None,
             session: None,
+            window: None,
             remote: false,
             child: Some(runner::start(&argv, None).expect("a child")),
         }

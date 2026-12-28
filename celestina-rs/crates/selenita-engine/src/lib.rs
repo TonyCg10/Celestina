@@ -5,7 +5,8 @@
 //! drives or their fakes ([`backend`]), the corner preview's work and its
 //! hand-off to Fluorita ([`preview`]), the recording worker ([`record`]) with
 //! its recorders ([`recorder`]) and the ScreenCast portal client
-//! ([`portal`]), the output chooser ([`picker`]) and the command line
+//! ([`portal`]), one window's cast ([`window_cast`]), the output chooser
+//! ([`picker`]) and the command line
 //! grammar ([`flags`]). The window sends requests and shows the reports that
 //! come back; it decides no policy of its own.
 //!
@@ -19,3 +20,4 @@ pub mod portal;
 pub mod preview;
 pub mod record;
 pub mod recorder;
+pub mod window_cast;

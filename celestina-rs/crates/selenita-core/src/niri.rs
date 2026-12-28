@@ -91,6 +91,12 @@ pub struct Output {
     pub make: String,
     pub model: String,
     pub logical: Geometry,
+    /// The current mode in physical pixels.
+    pub mode: (u32, u32),
+    /// The logical scale in 120ths, as Wayland counts fractional scales.
+    pub scale120: u32,
+    /// The output is rotated or mirrored.
+    pub transformed: bool,
 }
 
 /// Why niri could not answer.
@@ -281,9 +287,39 @@ fn parse(json: &str) -> Result<Value, NiriError> {
 /// One exchange: the request's name as a JSON string on a line, the reply's
 /// line back, unwrapped to the value under `Ok.<name>`.
 fn request(socket: &Path, name: &str) -> Result<Value, NiriError> {
+    exchange(socket, name, name, TIMEOUT)
+}
+
+/// Asks niri for the window the person clicks; `None` when they press
+/// Escape. niri answers only once they did one or the other.
+///
+/// # Errors
+///
+/// The exchange's failure, the deadline included.
+pub fn ask_window(socket: &Path, deadline: Duration) -> Result<Option<Window>, NiriError> {
+    picked_from(&exchange(socket, "PickWindow", "PickedWindow", deadline)?)
+}
+
+/// The window in the reply to `PickWindow`.
+///
+/// # Errors
+///
+/// [`NiriError::Protocol`] for text that is not that reply.
+pub fn parse_picked_window(json: &str) -> Result<Option<Window>, NiriError> {
+    picked_from(&parse(json)?)
+}
+
+fn picked_from(value: &Value) -> Result<Option<Window>, NiriError> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    window_from(value).map(Some)
+}
+
+fn exchange(socket: &Path, name: &str, reply: &str, wait: Duration) -> Result<Value, NiriError> {
     let io = |error: std::io::Error| NiriError::Io(error.to_string());
     let mut stream = UnixStream::connect(socket).map_err(io)?;
-    stream.set_read_timeout(Some(TIMEOUT)).map_err(io)?;
+    stream.set_read_timeout(Some(wait)).map_err(io)?;
     stream.set_write_timeout(Some(TIMEOUT)).map_err(io)?;
     stream
         .write_all(format!("\"{name}\"\n").as_bytes())
@@ -291,7 +327,7 @@ fn request(socket: &Path, name: &str) -> Result<Value, NiriError> {
     stream.flush().map_err(io)?;
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line).map_err(io)?;
-    unwrap_reply(&line, name)
+    unwrap_reply(&line, reply)
 }
 
 /// The value a reply line carries for the request `name`.
@@ -391,11 +427,30 @@ fn output_from(key: &str, output: &Value) -> Option<Output> {
             .unwrap_or_default()
             .to_owned()
     };
+    let scale = logical.get("scale").and_then(Value::as_f64).unwrap_or(1.0);
+    let scale120 = whole_u32(scale * 120.0)?;
+    let physical = |side: u32| whole_u32(f64::from(side) * scale);
+    let current = output
+        .get("current_mode")
+        .and_then(Value::as_u64)
+        .and_then(|index| output.get("modes")?.get(usize::try_from(index).ok()?));
+    let side = |key: &str| u32::try_from(current?.get(key)?.as_u64()?).ok();
+    let mode = match (side("width"), side("height")) {
+        (Some(w), Some(h)) => (w, h),
+        _ => (physical(geometry.w)?, physical(geometry.h)?),
+    };
+    let transformed = logical
+        .get("transform")
+        .and_then(Value::as_str)
+        .is_some_and(|transform| transform != "Normal");
     Some(Output {
         name,
         make: text("make"),
         model: text("model"),
         logical: geometry,
+        mode,
+        scale120,
+        transformed,
     })
 }
 
