@@ -384,6 +384,13 @@ impl Place {
     }
 }
 
+/// The thumbnails fade in as they open.
+fn entering_tree(reduced: bool, theme: &Theme) -> Tree {
+    let mut tree = Tree::new(reduced, theme);
+    tree.fade_in_first();
+    tree
+}
+
 impl Scrim {
     pub(super) fn new(
         (output, output_name): (OutputId, String),
@@ -408,7 +415,7 @@ impl Scrim {
             windows: Vec::new(),
             proportions: Vec::new(),
             asked: None,
-            tree: Tree::new(reduced, theme),
+            tree: entering_tree(reduced, theme),
             pointer: Interaction::new(),
         }
     }
@@ -462,6 +469,10 @@ impl Scrim {
             cx.ctl.set_layer_size(size);
         }
         let dpr = cx.scale as f32;
+        // A layer surface starts with no blur and no input: both are declared.
+        let whole = [Rect::whole(cx.size)];
+        cx.ctl.set_blur_region(&whole);
+        cx.ctl.set_input_region(&whole);
         painter.begin(cx.size, dpr, cx.blur_available);
         self.tree.layout(cx.size, painter.text(), dpr);
         if let Some(fault) = self.tree.take_fault() {

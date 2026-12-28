@@ -6246,6 +6246,9 @@ impl Shell for App {
                     // Nothing is painted: a transparent buffer maps it.
                     painter.begin(cx.size, cx.scale as f32, false);
                     painter.end();
+                    // Without it a press beside the thumbnails passes through.
+                    cx.ctl
+                        .set_input_region(&[celestina_wayland::Rect::whole(cx.size)]);
                 }
                 _ => cx.ctl.request_redraw(),
             }

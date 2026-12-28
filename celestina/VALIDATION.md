@@ -4232,3 +4232,13 @@ None has been run and none is closed by an agent.
 - **Pass condition:** Three icon buttons: previous month, today, next month
 - **Result:** pending
 - **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-I-074 — The kept-window thumbnails answer the pointer
+
+- **Status:** pending
+- **Related implementation:** CEL-I-074
+- **Requires:** the deployed shell after the landing and a restart of it
+- **Procedure:** Minimize two windows, press the stack in the Island, click one thumbnail; open it again and press outside
+- **Pass condition:** they fade in over a blurred backdrop; a click brings the window back from its thumbnail; a press outside only closes them
+- **Result:** pending
+- **Evidence:** [CEL-I-074](docs/evidence/2026-12-28-cel-i-074-kept-thumbnails.md); never seen on screen

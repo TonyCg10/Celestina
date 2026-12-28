@@ -42,6 +42,8 @@ the shell's constraints; it cannot relax the root or grant authority.
 - The greeter (`crates/celestina-greeter`, `celestina-rs/crates/celestina-greetd`)
   has no `unsafe` and no PAM; its one `Command::new` is `/usr/bin/date +%z` in
   `clock.rs`. It paints with `IconThemes::SuiteOnly`, so no `gsettings` runs.
+- A new layer surface has no input and no blur region, whatever niri's layer
+  rule says: its frame declares both, or presses pass through it.
 
 ## Local verification
 

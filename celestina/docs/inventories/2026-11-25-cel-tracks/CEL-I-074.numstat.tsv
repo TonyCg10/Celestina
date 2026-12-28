@@ -1,0 +1,27 @@
+# CEL-I-074 exact change inventory
+
+Base revision	0334ad1475ddef2dfd09778ad113b5c374c1ef30
+Pathspec	celestina/AGENTS.md
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-28-cel-i-074-kept-thumbnails.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-074.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/shelf/scrim.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	0	fcd63b4402978fbb09659a39d62887f50bdcfea7bb6ff5566bae8ad14cf67341	celestina/AGENTS.md
+1	1	d2e555c0011684c3e232eadbe528498c8ae9f8ed8b9beaffcaa2daa07cbb0814	celestina/Cargo.lock
+1	1	0fa81d32488e0316b7326679d965ab3bbf64ba440438d67c36218e858b1356ca	celestina/Cargo.toml
+10	0	b9bb683a1dfa79173cc29bafd453862bf6530949c072061cfec72b44c0bebec3	celestina/VALIDATION.md
+37	0	b395207bf9ad2bb4b658390f2075644ae4a8f7c9235702893879cbeefab8df7b	celestina/docs/evidence/2026-12-28-cel-i-074-kept-thumbnails.md
+27	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-074.numstat.tsv
+1	0	0b33d5b523a02eda2547a11b4938dbc1fe4fdd0c5f4c3e20a998931f3f7e364d	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+3	0	1378e0cc9fb57de407bbcc1894fe44f4119af35d7524f144938401257da202b6	celestina/src/app.rs
+12	1	411313edb9fe2c21f6fbe9cecfdb30bf9e8a00ce8a16f45c28701d4b7288d8e3	celestina/src/shelf/scrim.rs
+1	0	6801d2417499102bd2d4656c8ecd9322bd847fbbdd8bda0dea74983fd499aaf6	docs/version-history.tsv
