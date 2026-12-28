@@ -44,7 +44,7 @@ use celestina_shell::notifications::{
     CloseReason, IconRole, Incoming, NoticeSource, Origin, ShellOrigin,
 };
 use celestina_shell::unresponsive::{
-    Effect, ForceOutcome, HungKey, NoticeView, Unresponsive, WindowFacts,
+    is_satellite, Effect, ForceOutcome, HungKey, NoticeView, Unresponsive, WindowFacts,
 };
 
 use crate::copy;
@@ -55,7 +55,8 @@ pub use kill::{ForceCloser, FORCE_QUEUE, GRACE, KILL_WAIT, SETTLE};
 
 /// How a force request reaches the worker: `false` when it was refused (the
 /// queue is full or the worker stopped). A closure so a test can stand in.
-pub type CloseFn = Box<dyn Fn(HungKey, i32) -> bool>;
+/// With no pid the worker only waits [`SETTLE`] before answering.
+pub type CloseFn = Box<dyn Fn(HungKey, Option<i32>) -> bool>;
 
 /// The slot the worker's [`CloseFn`] is put in once the loop runs.
 pub type CloserSlot = Rc<OnceCell<CloseFn>>;
@@ -74,6 +75,8 @@ pub enum Outgoing {
     Raise(Box<Incoming>),
     /// Withdraw the live notice of this origin.
     Close(ShellOrigin),
+    /// Ask the compositor to close this window.
+    CloseWindow(u64),
 }
 
 /// The unresponsive-window notices: the pure state, and the way to the
@@ -81,6 +84,8 @@ pub enum Outgoing {
 pub struct UnresponsiveNotices {
     state: Unresponsive,
     closer: CloserSlot,
+    /// Whether a pid is `xwayland-satellite`; a test stands in.
+    satellite: fn(i32) -> bool,
 }
 
 impl UnresponsiveNotices {
@@ -89,12 +94,13 @@ impl UnresponsiveNotices {
         Self {
             state: Unresponsive::default(),
             closer,
+            satellite: pid_is_satellite,
         }
     }
 
     /// The model changed: the notices that follow.
     pub fn follow(&mut self, model: &NiriModel) -> Vec<Outgoing> {
-        let effects = self.state.sync(&facts(model));
+        let effects = self.state.sync(&facts(model, self.satellite));
         self.apply(effects)
     }
 
@@ -147,8 +153,15 @@ impl UnresponsiveNotices {
                 }
                 Effect::Withdraw { key } => out.push(Outgoing::Close(origin(key))),
                 Effect::Force { key, pid } => {
-                    let sent = self.closer.get().is_some_and(|close| close(key, pid));
+                    let sent = self.closer.get().is_some_and(|close| close(key, Some(pid)));
                     if !sent {
+                        pending.extend(self.state.force_finished(key, ForceOutcome::Failed));
+                    }
+                }
+                Effect::Close { key, window } => {
+                    if self.closer.get().is_some_and(|close| close(key, None)) {
+                        out.push(Outgoing::CloseWindow(window));
+                    } else {
                         pending.extend(self.state.force_finished(key, ForceOutcome::Failed));
                     }
                 }
@@ -217,9 +230,14 @@ fn incoming(key: HungKey, view: &NoticeView) -> Incoming {
     }
 }
 
+/// An X11 window's pid is the satellite's.
+fn pid_is_satellite(pid: i32) -> bool {
+    kill::read_comm(pid).is_some_and(|comm| is_satellite(&comm))
+}
+
 /// What the state needs of every window of the model (decision D2 for the
 /// name).
-fn facts(model: &NiriModel) -> Vec<WindowFacts> {
+fn facts(model: &NiriModel, satellite: fn(i32) -> bool) -> Vec<WindowFacts> {
     model
         .windows
         .iter()
@@ -242,6 +260,8 @@ fn facts(model: &NiriModel) -> Vec<WindowFacts> {
                 app_id: window.app_id.clone(),
                 name,
                 unresponsive: window.is_unresponsive,
+                // Only a hung window can be forced: no `/proc` read for the rest.
+                x11: window.is_unresponsive && window.pid.is_some_and(satellite),
             }
         })
         .collect()
@@ -296,7 +316,7 @@ mod tests {
         UnresponsiveNotices::new(Rc::new(OnceCell::new()))
     }
 
-    type Requests = Rc<RefCell<Vec<(HungKey, i32)>>>;
+    type Requests = Rc<RefCell<Vec<(HungKey, Option<i32>)>>>;
 
     /// Notices with a closer that records its requests and takes them.
     fn with_closer() -> (UnresponsiveNotices, Requests) {
@@ -389,7 +409,7 @@ mod tests {
         // Still announced: the force still works.
         let out = notices.chosen(&invoked("force"));
         assert!(raised(&out).busy);
-        assert_eq!(requests.borrow().as_slice(), [(KEY, 4242)]);
+        assert_eq!(requests.borrow().as_slice(), [(KEY, Some(4242))]);
     }
 
     #[test]
@@ -402,7 +422,7 @@ mod tests {
         assert!(notice.actions.is_empty());
         assert_eq!(notice.body, copy::unresponsive_closing("Firefox"));
         assert_eq!(notice.origin, Origin::Shell(notice_origin()));
-        assert_eq!(requests.borrow().as_slice(), [(KEY, 4242)]);
+        assert_eq!(requests.borrow().as_slice(), [(KEY, Some(4242))]);
 
         // The window went with the process: the notice goes.
         assert_eq!(
@@ -419,6 +439,23 @@ mod tests {
         assert_eq!(notice.summary, copy::unresponsive_failed("Firefox"));
         assert_eq!(notice.body, copy::UNRESPONSIVE_FORCE_FAILED_BODY);
         assert_eq!(notice.icon_role, Some(IconRole::Danger));
+    }
+
+    #[test]
+    fn x11_window_is_asked_to_close_and_no_pid_is_signalled() {
+        let (mut notices, requests) = with_closer();
+        notices.satellite = |pid| pid == 900;
+        notices.follow(&model(vec![hung_window(Some(900))]));
+        let key = HungKey::Window(7);
+        let out = notices.chosen(&ShellNoticeEvent::Invoked {
+            origin: origin(key),
+            key: FORCE.to_owned(),
+        });
+        assert!(matches!(
+            out.as_slice(),
+            [Outgoing::Raise(notice), Outgoing::CloseWindow(7)] if notice.busy
+        ));
+        assert_eq!(requests.borrow().as_slice(), [(key, None)]);
     }
 
     #[test]
@@ -483,7 +520,7 @@ mod tests {
                 ..Window::default()
             },
         ];
-        let names: Vec<String> = facts(&model(windows))
+        let names: Vec<String> = facts(&model(windows), |_| false)
             .into_iter()
             .map(|facts| facts.name)
             .collect();

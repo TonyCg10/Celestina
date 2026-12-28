@@ -1,0 +1,31 @@
+# CEL-I-073 exact change inventory
+
+Base revision	e2bee67fe0ce822c57ec7fabb22956a2bbd133d6
+Pathspec	celestina-rs/crates/celestina-shell/src/unresponsive.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-27-cel-i-073-x11-unresponsive.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-073.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/providers/niri.rs
+Pathspec	celestina/src/unresponsive/kill.rs
+Pathspec	celestina/src/unresponsive/mod.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+111	1	3b5ee9eb1cc062fbc6ae831fc4507669204859693c4ecc1f54e291a43aaa5af9	celestina-rs/crates/celestina-shell/src/unresponsive.rs
+1	1	ce6227a87b8ca57246ab761db3dc8021b26c0aab15d67fe3f8e378fa0f8b8165	celestina/Cargo.lock
+1	1	b1555081d0e6e0534985d2a39cdd2549bb7b23d0bd741712be3aa2bf5277439b	celestina/Cargo.toml
+18	0	503cd065b91a06018e0f79abd5e70bc1c6ab5daa5192c5cf9a29bf63ab7be565	celestina/VALIDATION.md
+55	0	3480c8641aca45ad5675516cae1628e0dd14d3f2aa56a0b27822861033623b49	celestina/docs/evidence/2026-12-27-cel-i-073-x11-unresponsive.md
+31	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-073.numstat.tsv
+1	0	ea1baf3641f4259d55c9ff225debb068a6299c0cde6e5ba53b489789b9bcadc3	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+3	0	7e33ff71d12640f38c8b95458175ee6a7e366dd9cb6b6fc1a7d16acd65b95942	celestina/src/app.rs
+3	0	1c68d877e7b2ec6b7e6f6860a790ed65ad26cf52857d9886150cd0f4edfa29a3	celestina/src/providers/niri.rs
+34	9	fe0530bf5870a4c4d9fefbe852137bdd809097587deced0174d6b0b70430b7e0	celestina/src/unresponsive/kill.rs
+46	9	1613856a6f7adcba2fbb696f047525dc7a28938e792d88c1436f24be43003a63	celestina/src/unresponsive/mod.rs
+1	0	40fcb3e846acfd4a270a029fecaca4c5e28041de96045667196cb041c31bb6a7	docs/version-history.tsv

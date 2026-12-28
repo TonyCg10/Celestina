@@ -4897,6 +4897,9 @@ impl App {
                     self.notifications
                         .send(NotificationsCommand::CloseOwn(origin));
                 }
+                crate::unresponsive::Outgoing::CloseWindow(id) => {
+                    self.request(NiriRequest::CloseWindow(id));
+                }
             }
         }
     }

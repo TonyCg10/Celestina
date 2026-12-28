@@ -3870,3 +3870,21 @@ None has been run and none is closed by an agent.
   media directory in Siderita.
 - **Result:** pending
 - **Evidence:** [CEL-D-048](docs/evidence/2026-12-27-cel-d-048-notice-pictures.md)
+
+## VAL-CEL-I-073 — A hung X11 window is announced and only it is closed
+
+- **Status:** pending
+- **Related implementation:** CEL-I-073
+- **Requires:** the deployed shell after the landing; the
+  `xwayland-satellite` of `XWAYLAND-SATELLITE` (branch `melibea`) installed
+  as `~/.local/lib/melibea/xwayland-satellite` (the file name must not
+  change: `niri-force-close` matches it), set as niri's `xwayland-satellite`
+  `path`, and a new login
+- **Procedure:** (1) Open two X11 applications. `kill -STOP <pid of one>`,
+  focus it and wait about 8 s. (2) Press `"Forzar cierre"`. (3) Suspend a
+  game with Melibea, then close it from the minimize shelf
+- **Pass condition:** (1) the notice names only that application. (2) it
+  closes within about 3 s; the other stays and a new X11 application still
+  opens. (3) the game closes by its own request, not cut off
+- **Result:** pending
+- **Evidence:** [CEL-I-073](docs/evidence/2026-12-27-cel-i-073-x11-unresponsive.md)

@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use celestina_shell::unresponsive::{
-    judge, status_uids, ForceOutcome, HungKey, ProcFacts, SelfFacts,
+    is_satellite, judge, status_uids, ForceOutcome, HungKey, ProcFacts, SelfFacts,
 };
 use celestina_wayland::Sender;
 use rustix::event::{poll, PollFd, PollFlags, Timespec};
@@ -130,6 +130,21 @@ fn force_with(pid: i32, me: &SelfFacts, timings: Timings, shutdown: &AtomicBool)
     }
 }
 
+/// The name of `pid`; `comm` holds 15 bytes and a newline.
+pub(super) fn read_comm(pid: i32) -> Option<String> {
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()
+}
+
+/// The wait of a window the compositor was asked to close: nothing is
+/// signalled.
+fn settle(total: Duration, shutdown: &AtomicBool) -> ForceOutcome {
+    if sleep_sliced(total, shutdown) {
+        ForceOutcome::Ended
+    } else {
+        ForceOutcome::Failed
+    }
+}
+
 /// The uids and session of `pid`, read after its pidfd was opened.
 fn proc_facts(pid: Pid) -> Option<ProcFacts> {
     let mut status = String::new();
@@ -141,6 +156,9 @@ fn proc_facts(pid: Pid) -> Option<ProcFacts> {
     Some(ProcFacts {
         uids: status_uids(&status)?,
         sid: getsid(Some(pid)).ok()?.as_raw_pid(),
+        // Unreadable reads as `None`: a process that may be the satellite is
+        // not signalled.
+        satellite: is_satellite(&read_comm(pid.as_raw_pid())?),
     })
 }
 
@@ -201,7 +219,7 @@ fn sleep_sliced(total: Duration, shutdown: &AtomicBool) -> bool {
 /// [`Message::ForceClosed`].
 #[derive(Debug)]
 pub struct ForceCloser {
-    requests: SyncSender<(HungKey, i32)>,
+    requests: SyncSender<(HungKey, Option<i32>)>,
 }
 
 impl ForceCloser {
@@ -224,10 +242,11 @@ impl ForceCloser {
         Ok((Self { requests }, worker))
     }
 
-    /// Asks the worker to end `pid` for `key`; `false` when the queue is full
-    /// or the worker stopped (the loop then answers the key as failed).
+    /// Asks the worker to end `pid` for `key`, or with no pid only to answer
+    /// after [`SETTLE`]; `false` when the queue is full or the worker stopped
+    /// (the loop then answers the key as failed).
     #[must_use]
-    pub fn request(&self, key: HungKey, pid: i32) -> bool {
+    pub fn request(&self, key: HungKey, pid: Option<i32>) -> bool {
         self.requests.try_send((key, pid)).is_ok()
     }
 }
@@ -235,16 +254,22 @@ impl ForceCloser {
 /// The worker's body: one request at a time until shutdown, until every
 /// handle is gone, or until the loop stops listening.
 fn serve(
-    queue: &Receiver<(HungKey, i32)>,
+    queue: &Receiver<(HungKey, Option<i32>)>,
     shutdown: &AtomicBool,
     mut publish: impl FnMut(HungKey, ForceOutcome) -> bool,
 ) {
     while !shutdown.load(Ordering::Acquire) {
         match queue.recv_timeout(SLICE) {
             Ok((key, pid)) => {
-                let socket = std::env::var_os("NIRI_SOCKET");
-                let me = self_facts(socket.as_deref().map(Path::new));
-                if !publish(key, force(pid, &me, shutdown)) {
+                let outcome = match pid {
+                    Some(pid) => {
+                        let socket = std::env::var_os("NIRI_SOCKET");
+                        let me = self_facts(socket.as_deref().map(Path::new));
+                        force(pid, &me, shutdown)
+                    }
+                    None => settle(SETTLE, shutdown),
+                };
+                if !publish(key, outcome) {
                     return;
                 }
             }

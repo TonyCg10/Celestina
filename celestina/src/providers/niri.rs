@@ -282,6 +282,8 @@ impl Default for AppIcons {
 pub enum NiriRequest {
     FocusWorkspace(u64),
     FocusWindow(u64),
+    /// Close one window, as its own close button would (CEL-I-073).
+    CloseWindow(u64),
     /// Send a window to a workspace without focusing it (the session
     /// restore, CEL-I-046).
     MoveWindowToWorkspace {
@@ -332,6 +334,7 @@ impl NiriRequest {
                 reference: WorkspaceReferenceArg::Id(*id),
             }),
             Self::FocusWindow(id) => Some(Action::FocusWindow { id: *id }),
+            Self::CloseWindow(id) => Some(Action::CloseWindow { id: Some(*id) }),
             Self::MoveWindowToWorkspace {
                 window_id,
                 workspace_id,

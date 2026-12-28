@@ -39,6 +39,9 @@ pub struct WindowFacts {
     /// The name the notice shows (the product fills it by decision D2).
     pub name: String,
     pub unresponsive: bool,
+    /// An X11 window: `pid` is then `xwayland-satellite`, which serves every
+    /// X11 application, so it is never signalled.
+    pub x11: bool,
 }
 
 /// What one notice stands for: a usable process, or one window alone.
@@ -96,6 +99,10 @@ pub enum Effect {
     /// Judge `pid` and, if allowed, end it; report with
     /// [`Unresponsive::force_finished`].
     Force { key: HungKey, pid: i32 },
+    /// Ask the compositor to close an X11 window (satellite cuts the client
+    /// off if it stays silent), then report with
+    /// [`Unresponsive::force_finished`] once it had time to go.
+    Close { key: HungKey, window: u64 },
 }
 
 /// How a force the product ran ended.
@@ -119,6 +126,7 @@ pub enum Refusal {
     Compositor,
     CompositorUnknown,
     OtherUser,
+    Satellite,
     OwnSessionLeader,
 }
 
@@ -141,6 +149,15 @@ pub struct ProcFacts {
     pub uids: [u32; 4],
     /// `getsid(pid)`.
     pub sid: i32,
+    /// It is `xwayland-satellite` ([`is_satellite`]).
+    pub satellite: bool,
+}
+
+/// Whether a `/proc/<pid>/comm` names `xwayland-satellite`, which every X11
+/// application reaches the compositor through. `comm` is cut at 15 bytes.
+#[must_use]
+pub fn is_satellite(comm: &str) -> bool {
+    comm.starts_with("xwayland-sat")
 }
 
 /// Whether the shell may end `pid`.
@@ -159,6 +176,8 @@ pub fn judge(pid: i32, proc: &ProcFacts, me: &SelfFacts) -> Result<(), Refusal> 
         Err(Refusal::CompositorUnknown)
     } else if proc.uids.iter().any(|uid| *uid != me.uid) {
         Err(Refusal::OtherUser)
+    } else if proc.satellite {
+        Err(Refusal::Satellite)
     } else if proc.sid == pid && pid == me.own_session {
         Err(Refusal::OwnSessionLeader)
     } else {
@@ -187,6 +206,7 @@ pub fn status_uids(status: &str) -> Option<[u32; 4]> {
 struct Seen<'a> {
     name: &'a str,
     hung: bool,
+    x11: bool,
 }
 
 /// The key of every window, by decision D1: a pid is usable when it is above
@@ -207,7 +227,7 @@ fn keys(windows: &[WindowFacts]) -> Vec<HungKey> {
     }
     windows
         .iter()
-        .map(|facts| match facts.pid {
+        .map(|facts| match facts.pid.filter(|_| !facts.x11) {
             Some(pid) if matches!(apps.get(&pid), Some(Some(_))) => HungKey::Pid(pid),
             _ => HungKey::Window(facts.id),
         })
@@ -227,6 +247,7 @@ enum Phase {
 struct Entry {
     phase: Phase,
     name: String,
+    x11: bool,
 }
 
 /// The notices of hung windows, one per [`HungKey`].
@@ -247,6 +268,7 @@ impl Unresponsive {
                 .or_insert(Seen {
                     name: &facts.name,
                     hung: facts.unresponsive,
+                    x11: facts.x11,
                 });
         }
         let mut effects = Vec::new();
@@ -274,6 +296,7 @@ impl Unresponsive {
                     Entry {
                         phase: Phase::Announced,
                         name,
+                        x11: seen.x11,
                     },
                 );
             }
@@ -312,6 +335,16 @@ impl Unresponsive {
                         view: NoticeView::Forcing { name },
                     },
                     Effect::Force { key, pid },
+                ]
+            }
+            HungKey::Window(window) if entry.x11 => {
+                entry.phase = Phase::Forcing;
+                vec![
+                    Effect::Show {
+                        key,
+                        view: NoticeView::Forcing { name },
+                    },
+                    Effect::Close { key, window },
                 ]
             }
             HungKey::Window(_) => {
@@ -360,7 +393,83 @@ mod tests {
             app_id: Some(app_id.to_owned()),
             name: app_id.to_owned(),
             unresponsive,
+            x11: false,
         }
+    }
+
+    fn x11_window(id: u64, app_id: &str) -> WindowFacts {
+        WindowFacts {
+            x11: true,
+            ..window(id, Some(900), app_id, true)
+        }
+    }
+
+    #[test]
+    fn satellite_is_never_signalled() {
+        assert!(is_satellite("xwayland-satell\n"));
+        assert!(!is_satellite("Xwayland\n"));
+        let me = SelfFacts {
+            uid: 1000,
+            shell: 10,
+            parent: Some(9),
+            compositor: Some(8),
+            own_session: 7,
+        };
+        let proc = ProcFacts {
+            uids: [1000; 4],
+            sid: 5,
+            satellite: true,
+        };
+        assert_eq!(judge(900, &proc, &me), Err(Refusal::Satellite));
+    }
+
+    #[test]
+    fn x11_window_is_closed_through_the_compositor_never_signalled() {
+        // Alone, its pid would pass for a usable process.
+        let mut state = Unresponsive::default();
+        let key = HungKey::Window(7);
+        assert_eq!(
+            state.sync(&[x11_window(7, "hoi4")]),
+            vec![hung(key, "hoi4")]
+        );
+        assert_eq!(
+            state.force(key),
+            vec![forcing(key, "hoi4"), Effect::Close { key, window: 7 }]
+        );
+        assert_eq!(state.sync(&[]), vec![Effect::Withdraw { key }]);
+    }
+
+    #[test]
+    fn x11_windows_of_one_app_keep_their_own_notices() {
+        let mut state = Unresponsive::default();
+        let effects = state.sync(&[x11_window(7, "wine"), x11_window(8, "wine")]);
+        assert_eq!(
+            effects,
+            vec![
+                hung(HungKey::Window(7), "wine"),
+                hung(HungKey::Window(8), "wine")
+            ]
+        );
+    }
+
+    #[test]
+    fn x11_window_still_there_after_the_close_could_not_be_closed() {
+        let mut state = Unresponsive::default();
+        let key = HungKey::Window(7);
+        state.sync(&[x11_window(7, "hoi4")]);
+        state.force(key);
+        assert_eq!(state.sync(&[x11_window(7, "hoi4")]), vec![]);
+        // The close was tried: the text must not say the process is unknown.
+        assert_eq!(
+            state.force_finished(key, ForceOutcome::Ended),
+            vec![Effect::Show {
+                key,
+                view: NoticeView::CouldNotClose {
+                    name: "hoi4".to_owned(),
+                    process_known: true,
+                },
+            }]
+        );
     }
 
     fn hung(key: HungKey, name: &str) -> Effect {
@@ -666,6 +775,7 @@ mod tests {
         ProcFacts {
             uids: [1000; 4],
             sid,
+            satellite: false,
         }
     }
 
