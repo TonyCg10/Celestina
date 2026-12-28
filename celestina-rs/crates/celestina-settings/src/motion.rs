@@ -52,6 +52,28 @@ words!(
     default Fade
 );
 
+words!(
+    /// How much a gesture moves what it touches: the press recoil and the
+    /// bounce, over the token values.
+    Feel { None = "none", Soft = "soft", Normal = "normal", Strong = "strong" }
+    default Normal
+);
+
+impl Feel {
+    /// The factor, in percent of the token value.
+    #[must_use]
+    pub fn percent(self) -> u32 {
+        let factor = match self {
+            Self::None => motion::FEEL_NONE,
+            Self::Soft => motion::FEEL_SOFT,
+            Self::Normal => motion::FEEL_NORMAL,
+            Self::Strong => motion::FEEL_STRONG,
+        };
+        // A token factor is small and never negative.
+        (factor * 100.0).round() as u32
+    }
+}
+
 impl AnimationSpeed {
     /// The duration factor, in percent of the token ladder.
     #[must_use]
@@ -131,6 +153,8 @@ mod tests {
             scroll_edge: ScrollEdgeMode::Shade,
             scroll_edge_height: EdgeHeight::new(40),
             scroll_shade: ShadeStrength::new(60),
+            press: Feel::Strong,
+            bounce: Feel::None,
             ..Appearance::default()
         };
         assert_eq!(parse(&rewrite("", &value)), Ok(value));

@@ -14,7 +14,7 @@ use celestina_app::{
     Glide, Key, Rect, View, ViewCx,
 };
 use celestina_settings::{
-    AnimationSpeed, ContentChange, EdgeHeight, ScrollEdgeMode, ShadeStrength,
+    AnimationSpeed, ContentChange, EdgeHeight, Feel, ScrollEdgeMode, ShadeStrength,
 };
 
 use celestina_app_kit::grid::GridLayout;
@@ -24,9 +24,9 @@ use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use taffy::{FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use super::{
-    content_change_key, density_key, edge_height_key, edge_key, fit_key, folder_key,
-    grid_retry_key, height_level, level, motion_key, output_key, retry_key, roundness_key,
-    scale_key, shade_key, shade_level, speed_key, tile_key,
+    bounce_key, content_change_key, density_key, edge_height_key, edge_key, fit_key, folder_key,
+    grid_retry_key, height_level, level, motion_key, output_key, press_key, retry_key,
+    roundness_key, scale_key, shade_key, shade_level, speed_key, tile_key,
     wallpaper::{Shown, Slot},
     Page, DENSITIES, FITS, FOLDER_FIELD, ROUNDNESSES, SCALES,
 };
@@ -477,10 +477,28 @@ fn text_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
         position(ContentChange::ALL, appearance.content_change),
         cx,
     );
+    let press = choice_row(
+        Key::named("cuprita-appearance-press-row"),
+        true,
+        copy::PRESS_RECOIL,
+        press_key(),
+        &copy::FEEL_OPTIONS,
+        position(Feel::ALL, appearance.press),
+        cx,
+    );
+    let bounce = choice_row(
+        Key::named("cuprita-appearance-bounce-row"),
+        true,
+        copy::BOUNCE,
+        bounce_key(),
+        &copy::FEEL_OPTIONS,
+        position(Feel::ALL, appearance.bounce),
+        cx,
+    );
     Some(section(
         2,
         copy::TEXT_AND_MOTION,
-        vec![size_row, speed, change, motion_row],
+        vec![size_row, speed, change, press, bounce, motion_row],
         cx,
     ))
 }

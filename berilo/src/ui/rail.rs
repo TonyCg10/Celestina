@@ -97,12 +97,15 @@ fn span(ui: &Ui, window_w: f32) -> Span {
     }
 }
 
-/// The address field's left edge (in the window) and width: centred in what
-/// its neighbours leave.
+/// The address field's left edge (in the window) and width: centred on the
+/// bar, so it stands over what the page centres, and moved only as far as the
+/// items beside it need.
 pub fn address_span(ui: &Ui, window_w: f32) -> (f32, f32) {
     let Span { before, room } = span(ui, window_w);
     let width = room.min(ADDRESS_MAX);
-    (bar_left(ui) + before + (room - width) / 2.0, width)
+    let bar = (window_w - ui.frame().thickness).max(0.0);
+    let x = ((bar - width) / 2.0).clamp(before, before + room - width);
+    (bar_left(ui) + x, width)
 }
 
 /// `x` moved left as far as a card `width` wide needs to stay in the window.
@@ -406,11 +409,21 @@ fn bar_item(ui: &Ui, profile: &Profile, item: BarItem, cx: &ViewCx<'_>) -> Vec<V
             true,
         )],
         BarItem::Address => {
-            let (_, width) = address_span(ui, cx.size.0);
+            let (x, width) = address_span(ui, cx.size.0);
+            let Span { before, room } = span(ui, cx.size.0);
+            let lead = x - bar_left(ui) - before;
             let mut field = address::bar_in(ui, profile, cx, width, true).width(width);
             field.style.flex_shrink = 0.0;
-            let fill = |name| view::row(Key::named(name)).grow();
-            let mut views = vec![fill("frame-before"), field, fill("frame-after")];
+            let fill = |name, w: f32| {
+                let mut fill = view::row(Key::named(name)).width(w.max(0.0));
+                fill.style.flex_shrink = 0.0;
+                fill
+            };
+            let mut views = vec![
+                fill("frame-before", lead),
+                field,
+                fill("frame-after", room - width - lead),
+            ];
             views.extend(
                 ui.safety
                     .share_active

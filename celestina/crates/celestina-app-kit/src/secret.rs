@@ -6,8 +6,8 @@
 //!
 //! What reaches the field is what `SecretField::handle` takes: typed
 //! characters and Backspace edit, Enter on a non-empty secret submits and
-//! Escape cancels; a paste, the input method's text, Ctrl+C, Ctrl+X and
-//! Ctrl+A do nothing, and the text such an event carried is wiped. The
+//! Escape cancels; the input method's text, Ctrl+C, Ctrl+X and Ctrl+A do
+//! nothing, a paste only reaches a [`SecretInput::pasting`] field, and the text such an event carried is wiped. The
 //! keyboard leaving the window wipes the secret of the focused field.
 #![forbid(unsafe_code)]
 
@@ -31,6 +31,28 @@ impl SecretInput {
             key,
             secret: Secret::new(),
             field: SecretField::new(),
+        }
+    }
+
+    /// [`SecretInput::new`] that also takes a paste (`SecretField::pasting`).
+    pub fn pasting(key: Key) -> SecretInput {
+        SecretInput {
+            field: SecretField::pasting(),
+            ..SecretInput::new(key)
+        }
+    }
+
+    /// Whether Ctrl+V reaches this field.
+    pub fn takes_paste(&self) -> bool {
+        self.field.takes_paste()
+    }
+
+    /// An empty field of the same kind.
+    fn emptied(&self) -> SecretField {
+        if self.field.takes_paste() {
+            SecretField::pasting()
+        } else {
+            SecretField::new()
         }
     }
 
@@ -67,14 +89,14 @@ impl SecretInput {
     /// Moves the secret out and leaves the field empty, as the prompts move
     /// their answer: the one copy goes to the caller.
     pub fn take(&mut self) -> Secret {
-        self.field = SecretField::new();
+        self.field = self.emptied();
         std::mem::replace(&mut self.secret, Secret::new())
     }
 
     /// Wipes the secret and empties the field.
     pub fn clear(&mut self) {
         self.secret.clear();
-        self.field = SecretField::new();
+        self.field = self.emptied();
     }
 
     /// Applies `ev`, which the field spends: see `SecretField::handle`.

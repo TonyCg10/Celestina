@@ -1462,6 +1462,18 @@ pub mod motion {
     /// The duration factor of the "slow" animation speed.
     pub const SPEED_SLOW: f32 = 1.6;
 
+    /// The press and bounce factor of "none".
+    pub const FEEL_NONE: f32 = 0.0;
+
+    /// The press and bounce factor of "soft".
+    pub const FEEL_SOFT: f32 = 0.5;
+
+    /// The press and bounce factor of the default.
+    pub const FEEL_NORMAL: f32 = 1.0;
+
+    /// The press and bounce factor of "strong".
+    pub const FEEL_STRONG: f32 = 2.0;
+
     /// The press recoil: a control sinks to this scale on press (DESIGN §2).
     pub const PRESS_SCALE: f32 = 0.96;
 

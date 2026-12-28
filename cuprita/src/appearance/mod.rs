@@ -27,8 +27,8 @@ use celestina_app::{
 };
 use celestina_settings::{
     shell_file::{Mode, WallpaperSettings},
-    AnimationSpeed, Appearance, ContentChange, Density, EdgeHeight, Roundness, ScrollEdgeMode,
-    ShadeStrength, TextScale,
+    AnimationSpeed, Appearance, ContentChange, Density, EdgeHeight, Feel, Roundness,
+    ScrollEdgeMode, ShadeStrength, TextScale,
 };
 
 use crate::{
@@ -117,6 +117,14 @@ pub fn speed_key() -> Key {
 
 pub fn content_change_key() -> Key {
     Key::named("cuprita-appearance-content-change")
+}
+
+pub fn press_key() -> Key {
+    Key::named("cuprita-appearance-press")
+}
+
+pub fn bounce_key() -> Key {
+    Key::named("cuprita-appearance-bounce")
 }
 
 pub fn edge_key() -> Key {
@@ -705,6 +713,14 @@ impl Page {
         }
         if let Some(speed) = chosen_segment(key, &speed_key(), AnimationSpeed::ALL) {
             self.change(Change::AnimationSpeed(speed));
+            return Reaction::Yes;
+        }
+        if let Some(feel) = chosen_segment(key, &press_key(), Feel::ALL) {
+            self.change(Change::Press(feel));
+            return Reaction::Yes;
+        }
+        if let Some(feel) = chosen_segment(key, &bounce_key(), Feel::ALL) {
+            self.change(Change::Bounce(feel));
             return Reaction::Yes;
         }
         if let Some(how) = chosen_segment(key, &content_change_key(), ContentChange::ALL) {

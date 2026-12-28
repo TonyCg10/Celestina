@@ -68,6 +68,7 @@ fn unscaled(look: &Look) -> Theme {
             a.animation_speed.percent(),
             a.content_change == ContentChange::Instant,
         )
+        .with_feel(a.press.percent(), a.bounce.percent())
         .with_scroll_edge(
             edge,
             f32::from(a.scroll_edge_height.get()),

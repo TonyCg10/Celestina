@@ -39,7 +39,7 @@ pub use appearance::{
     TextScale,
 };
 pub use material::{load_material, save_material, Material};
-pub use motion::{AnimationSpeed, ContentChange, EdgeHeight, ScrollEdgeMode, ShadeStrength};
+pub use motion::{AnimationSpeed, ContentChange, EdgeHeight, Feel, ScrollEdgeMode, ShadeStrength};
 pub use niri_material::{
     niri_material_path, render_niri_material, write_niri_material, write_niri_material_to,
 };

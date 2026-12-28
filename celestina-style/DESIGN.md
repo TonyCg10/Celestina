@@ -490,6 +490,8 @@ every application live, through the theme (Cuprita, Apariencia):
 |---|---|---|
 | `animation_speed` | `instant`, `fast`, `normal`, `slow`: the ladder and the named tokens at 0, 60, 100 and 160 % | `normal` |
 | `content_change` | `fade`, `instant` | `fade` |
+| `press_recoil` | `none`, `soft`, `normal`, `strong`: the press recoil of controls and rows at 0, 50, 100 and 200 % | `normal` |
+| `bounce` | the same four, over the emphasized overshoot | `normal` |
 | `scroll_edge` | `none`, `fade`, `shade`, `fade_blur` | `fade` |
 | `scroll_edge_height` | 16 to 44 px in steps of 4 | 28 |
 | `scroll_shade` | 20 to 95 % in steps of 5, for `shade` | 80 |

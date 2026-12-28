@@ -2033,6 +2033,12 @@ impl<A: App> Host<A> {
         if self.clipboard_key(&ev, fx) {
             return;
         }
+        // A paste no field takes may be a password whose field lost the
+        // focus while it was read: wiped, not just dropped.
+        if matches!(ev, InputEvent::Paste(_)) && self.layer.tree.highlight().focused.is_none() {
+            discard(ev);
+            return;
+        }
         if let Some(events) = self.layer.surface.key(&ev, &mut self.layer.tree) {
             if !events.is_empty() {
                 self.deliver(events, before, fx);
@@ -2068,6 +2074,19 @@ impl<A: App> Host<A> {
             discard(ev);
             return;
         };
+        let asks_paste = matches!(
+            &ev,
+            InputEvent::Key {
+                keysym: XKB_KEY_LOWER_V | XKB_KEY_UPPER_V,
+                modifiers,
+                pressed: true,
+                ..
+            } if modifiers.ctrl
+        );
+        if asks_paste && input.takes_paste() {
+            // The text comes back as `InputEvent::Paste` to this field.
+            fx.paste();
+        }
         let was_empty = input.is_empty();
         let outcome = input.handle(ev);
         let wiped = !was_empty && input.is_empty();

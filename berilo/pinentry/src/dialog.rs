@@ -1,5 +1,5 @@
 //! The pinentry's window (preview 3, threat model 7.3): one fixed prompt,
-//! the toolkit's password field (no paste, no selection, wiped when the
+//! the toolkit's password field (paste but no selection or copy, wiped when the
 //! keyboard leaves), the vault's email, a Caps Lock mark, Cancel and the
 //! main action. No input for 120 s cancels.
 
@@ -10,7 +10,7 @@ use std::{
 
 use celestina_app::{
     controls::{button, secret_text_field, ButtonKind},
-    App, AppCx, Key, Secret, SecretInput, Sender, UiEvent, View, ViewCx, WindowOptions,
+    App, AppCx, Key, Secret, SecretInput, Sender, UiEvent, View, ViewCx, WindowId, WindowOptions,
 };
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::view;
@@ -61,7 +61,7 @@ impl Dialog {
             prompt,
             email,
             lock_minutes,
-            field: SecretInput::new(k_field()),
+            field: SecretInput::pasting(k_field()),
             answer,
             sender: None,
             generation: 0,
@@ -138,7 +138,8 @@ impl App for Dialog {
             copy::CONTINUE
         };
         let mut col = view::col(Key::named("pin-card"))
-            .grow()
+            // The window's root: nothing above it would stretch it.
+            .size(cx.size.0, cx.size.1)
             .fill(Role::Card)
             .padding(PAD)
             .gap(GAP)
@@ -234,6 +235,14 @@ impl App for Dialog {
 
     fn shortcut(&mut self, _id: u16, _cx: &mut AppCx<'_>) {}
 
+    /// Losing the keyboard drops the focus; coming back with a copied
+    /// password, Ctrl+V must reach the field without a click.
+    fn window_activated(&mut self, _window: Option<WindowId>, activated: bool, cx: &mut AppCx<'_>) {
+        if activated {
+            cx.focus(k_field());
+        }
+    }
+
     fn close_requested(&mut self, cx: &mut AppCx<'_>) {
         self.cancel(cx);
     }
@@ -266,11 +275,11 @@ mod tests {
     }
 
     #[test]
-    fn paste_into_field_ignored() {
+    fn a_paste_fills_the_field() {
         let mut d = Dialog::new(Prompt::default(), "a@b.c".into(), None, Answer::default());
         d.field.type_key(key('x'));
         d.field.type_key(InputEvent::Paste("pasted".into()));
-        assert_eq!(d.field.len(), 1);
+        assert_eq!(d.field.len(), 7);
     }
 
     #[test]

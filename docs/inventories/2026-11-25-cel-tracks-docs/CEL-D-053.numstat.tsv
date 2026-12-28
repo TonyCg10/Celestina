@@ -1,0 +1,59 @@
+# CEL-D-053 exact change inventory
+
+Base revision	a28d84783ebd3471cc1f19e5977c1bd7eeef1a8b
+Pathspec	berilo/copy/src/lib.rs
+Pathspec	berilo/pinentry/src/dialog.rs
+Pathspec	berilo/src/ui/rail.rs
+Pathspec	berilo/src/ui/settings/vault_page.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/appearance.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/motion.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/generated.rs
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/tokens.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-app-kit/src/secret.rs
+Pathspec	celestina/crates/celestina-app/contract/src/look.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/crates/celestina-ui/src/secret.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/tray/card.rs
+Pathspec	cuprita/src/appearance/mod.rs
+Pathspec	cuprita/src/appearance/view.rs
+Pathspec	cuprita/src/appearance/worker.rs
+Pathspec	cuprita/src/copy.rs
+Pathspec	docs/evidence/2026-12-28-cel-d-053-press-feel-and-berilo-fixes.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-D-053.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	e8c3f433218751e54c8b7f91b17f93568063963d4c5877080c29dec37af28dd0	berilo/copy/src/lib.rs
+15	6	fe1c74e8eaa9118df25e2d06838a1b58a925fb607359d3e78f45fac9763e0f28	berilo/pinentry/src/dialog.rs
+19	6	65ff061d5d66301ccc1478fef5eaeac898a5a70d1169798db84ffd6083ecec96	berilo/src/ui/rail.rs
+2	1	6f3ae69bd37a8b8bd7dc0a85a1cafe29ac736fd176f4330a58dcddf73bd365de	berilo/src/ui/settings/vault_page.rs
+36	2	957aa0d9ab7e5f20cd3b09c7a27dc01059f5b9b2279c551f0546d46e829b58a7	celestina-rs/crates/celestina-settings/src/appearance.rs
+1	1	6ff5edfb247b54e060d857c312e2ac9b729d3c8dd228c7cfffd672f8aa737931	celestina-rs/crates/celestina-settings/src/lib.rs
+24	0	ebbc95e747127948cca7d913dedad2649d61d0317e1fdcabd9ca0d5c3fb20358	celestina-rs/crates/celestina-settings/src/motion.rs
+12	0	1d52204e45a4fbc53e851ae4f08f852aabe8a18ba46ec57a9203181f41b7aa69	celestina-rs/crates/celestina-tokens/src/generated.rs
+2	0	9557c343898e713ec293c2991c17dbf26ee28f58ce1d151629d0b593b7fff0e6	celestina-style/DESIGN.md
+8	0	2600f8542550e7ac7a27ed73c16e2c229336d687eae65a6cde4b32f12958d1d0	celestina-style/tokens.toml
+17	0	451798364ac8ef3d401789d6df2e729e44332c45038af9e1e6a0ef9b22577c4f	celestina/VALIDATION.md
+26	4	f3ae35bc64949518726532148d46a77956969b60d29af2a31f86d76f515a5774	celestina/crates/celestina-app-kit/src/secret.rs
+1	0	c308647ea20d4504ae7bd97857843ac5f51582485dd659cb2fd3a39f69b64001	celestina/crates/celestina-app/contract/src/look.rs
+19	0	6e549a7d459bc6c21a4c23374d21636a31f83a3ba7f871f653844fbddfb17408	celestina/crates/celestina-app/src/host.rs
+23	0	582faad6f2b6e57fb0ff06d944d22e00c7a043ad2af2f4ecd8920a1b7d2fc31a	celestina/crates/celestina-paint/src/theme.rs
+35	2	235b93bfc8f5d8c580abe93699cf203833f211893f1de1c587117dd66b0b376f	celestina/crates/celestina-ui/src/secret.rs
+7	1	de62b47326fae0ea91e5e72a3e798e4d49515bbc487ba50a9848438b29070476	celestina/src/sheet/body.rs
+18	9	6687ac0de194a0136904ee314f620da90a41fada08871284154ca8ea9dccdb67	celestina/src/tray/card.rs
+18	2	25912683e5eed6ed873166094319df343aba87dfdbeaf37de64fb1502e6e6262	cuprita/src/appearance/mod.rs
+23	5	13ea6a39a69a8b997f3917c28a2ab0bd230c8709689dbc5d38c34a30ac28483f	cuprita/src/appearance/view.rs
+8	2	e004be2e6c519a111c9aace87e4799813a471cf9de90168f0be40f90f62bd9a1	cuprita/src/appearance/worker.rs
+4	0	67a812f97da5ed172a7a6eb916c9026629a9e62402f0bc519953b0ac2b6db362	cuprita/src/copy.rs
+51	0	5379e9af089fa65e9299088ad4b099a6e796bc38dda82f97f39a481cce312932	docs/evidence/2026-12-28-cel-d-053-press-feel-and-berilo-fixes.md
+59	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-D-053.numstat.tsv
+1	0	7ac2dd7743816c61f1eef6dc89454c77b166bfccf81ad6d110286c15e72ec988	docs/plans/active/2026-11-25-cel-tracks-docs.md
+5	3	fc6b6a12a5385507ac0c1b41e35e2782b9a222ae9878d85952378bced26eb6d7	docs/superpowers/specs/2026-12-20-berilo-threat-model.md

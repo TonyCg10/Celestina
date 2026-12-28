@@ -577,6 +577,14 @@ speedFast = 0.6
 speedNormal = 1.0
 # The duration factor of the "slow" animation speed.
 speedSlow = 1.6
+# The press and bounce factor of "none".
+feelNone = 0.0
+# The press and bounce factor of "soft".
+feelSoft = 0.5
+# The press and bounce factor of the default.
+feelNormal = 1.0
+# The press and bounce factor of "strong".
+feelStrong = 2.0
 # The press recoil: a control sinks to this scale on press (DESIGN §2).
 pressScale = 0.96
 # The smaller recoil of a wide row or cell plate.

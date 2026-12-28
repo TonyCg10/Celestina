@@ -115,7 +115,8 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> View {
                     &note,
                     text_style(scale.caption, Weight::Regular, Role::TextFaint),
                 )
-                .max_width(640.0), // style: allow fixed geometry
+                .max_width(640.0) // style: allow fixed geometry
+                .wrap(),
                 actions(
                     vec![button(
                         k_connect(),

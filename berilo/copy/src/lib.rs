@@ -890,7 +890,7 @@ pub fn engine_old(weeks: u32) -> String {
 }
 
 pub const SET_VAULT_GROUP: &str = "Bitwarden";
-pub const SET_VAULT_EMAIL: &str = "Correo de Bitwarden";
+pub const SET_VAULT_EMAIL: &str = "Correo";
 pub const SET_VAULT_EMAIL_PLACEHOLDER: &str = "nombre@correo.es";
 pub const SET_VAULT_NOTE: &str =
     "Se usa la nube oficial de Bitwarden. La contraseña maestra la pide una ventana de Berilo, nunca la página.";

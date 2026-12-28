@@ -214,6 +214,10 @@ pub const REDUCE_MOTION: &str = "Reducir el movimiento";
 pub const ANIMATION_SPEED: &str = "Velocidad de animación";
 /// The speeds, in the order of `AnimationSpeed`.
 pub const ANIMATION_SPEED_OPTIONS: [&str; 4] = ["Instantánea", "Rápida", "Normal", "Lenta"];
+pub const PRESS_RECOIL: &str = "Hundimiento al pulsar";
+pub const BOUNCE: &str = "Rebote";
+/// The strengths, in the order of `Feel`.
+pub const FEEL_OPTIONS: [&str; 4] = ["Ninguno", "Suave", "Normal", "Marcado"];
 pub const CONTENT_CHANGE: &str = "Cambio de contenido";
 /// The ways content replaces content, in the order of `ContentChange`.
 pub const CONTENT_CHANGE_OPTIONS: [&str; 2] = ["Fundido", "Al instante"];

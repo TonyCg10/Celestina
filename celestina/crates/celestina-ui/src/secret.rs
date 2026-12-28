@@ -242,11 +242,25 @@ pub enum SecretKey {
 pub struct SecretField {
     state: SecretFieldState,
     focused: bool,
+    paste: bool,
 }
 
 impl SecretField {
     pub fn new() -> SecretField {
         SecretField::default()
+    }
+
+    /// A field that also takes a paste, for a prompt whose owner lets a
+    /// password come from the clipboard. Copy and cut stay refused.
+    pub fn pasting() -> SecretField {
+        SecretField {
+            paste: true,
+            ..SecretField::default()
+        }
+    }
+
+    pub fn takes_paste(&self) -> bool {
+        self.paste
     }
 
     pub fn state(&self) -> SecretFieldState {
@@ -260,7 +274,7 @@ impl SecretField {
     /// Applies `ev` to `secret`. Only these edit it: a key press that types
     /// text (no Ctrl, Alt or Logo held) and Backspace. Enter on a non-empty
     /// field submits and Escape cancels, and the keyboard leaving wipes the
-    /// secret. Everything else, paste, copy, cut, select-all, the input
+    /// secret; a [`SecretField::pasting`] one also takes a paste. Everything else, copy, cut, select-all, the input
     /// method's preedit and commit among it, does nothing.
     ///
     /// The event is taken by value so the text it carries, which can be the
@@ -308,7 +322,14 @@ impl SecretField {
                 secret.clear();
                 SecretKey::Ignored
             }
-            // The input method's text and the clipboard's: never accepted.
+            // Typed whole or not at all, without the line break a copied
+            // line ends with.
+            InputEvent::Paste(text) if self.paste => {
+                let outcome = insert(secret, text.trim_end_matches(['\r', '\n']));
+                wipe(Some(text));
+                outcome
+            }
+            // The input method's text and the clipboard's: not accepted.
             InputEvent::Preedit { text, .. }
             | InputEvent::CommitText(text)
             | InputEvent::Paste(text) => {
@@ -370,6 +391,18 @@ mod tests {
         fn bytes(&self) -> &[u8] {
             &self.buf
         }
+    }
+
+    #[test]
+    fn only_a_pasting_field_takes_a_paste() {
+        let paste = || InputEvent::Paste("abc\n".into());
+        let mut secret = Secret::new();
+        let mut plain = SecretField::new();
+        assert_eq!(plain.handle(&mut secret, paste()), SecretKey::Ignored);
+        assert_eq!(secret.chars(), 0);
+        let mut field = SecretField::pasting();
+        assert_eq!(field.handle(&mut secret, paste()), SecretKey::Edited);
+        assert_eq!(secret.chars(), 3);
     }
 
     #[test]

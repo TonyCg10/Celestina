@@ -404,7 +404,13 @@ impl WorkspacesBody {
         let open = OpenRow::new(workspace, windows, None);
         self.placed.extend(open.places.iter().map(|p| p.window));
         self.open = Some(open);
-        self.unfold.open(CARD_H, reduced, &self.theme.motion, now);
+        self.unfold.open(
+            CARD_H,
+            reduced,
+            &self.theme.motion,
+            self.theme.overshoot,
+            now,
+        );
         self.hovered = None;
         self.uncut = true;
         self.reveal = true;

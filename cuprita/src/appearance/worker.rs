@@ -20,8 +20,8 @@ use celestina_core::{atomic_file, xdg};
 use celestina_settings::{
     env_forces_reduced_motion, load_stored, load_stored_strict, save,
     shell_file::{self, Mode, Settings, UpdateError, WallpaperSettings},
-    AnimationSpeed, Appearance, ContentChange, Density, EdgeHeight, Roundness, ScrollEdgeMode,
-    SettingsError, ShadeStrength, TextScale,
+    AnimationSpeed, Appearance, ContentChange, Density, EdgeHeight, Feel, Roundness,
+    ScrollEdgeMode, SettingsError, ShadeStrength, TextScale,
 };
 
 use super::{outputs, Failure, Msg};
@@ -40,6 +40,8 @@ pub enum Change {
     Roundness(Roundness),
     AnimationSpeed(AnimationSpeed),
     ContentChange(ContentChange),
+    Press(Feel),
+    Bounce(Feel),
     ScrollEdge(ScrollEdgeMode),
     EdgeHeight(EdgeHeight),
     ShadeStrength(ShadeStrength),
@@ -64,6 +66,8 @@ impl Change {
             Change::Roundness(roundness) => appearance.roundness = *roundness,
             Change::AnimationSpeed(speed) => appearance.animation_speed = *speed,
             Change::ContentChange(how) => appearance.content_change = *how,
+            Change::Press(feel) => appearance.press = *feel,
+            Change::Bounce(feel) => appearance.bounce = *feel,
             Change::ScrollEdge(mode) => appearance.scroll_edge = *mode,
             Change::EdgeHeight(height) => appearance.scroll_edge_height = *height,
             Change::ShadeStrength(shade) => appearance.scroll_shade = *shade,
@@ -229,6 +233,8 @@ impl Backing for Disk {
                 | Change::Roundness(_)
                 | Change::AnimationSpeed(_)
                 | Change::ContentChange(_)
+                | Change::Press(_)
+                | Change::Bounce(_)
                 | Change::ScrollEdge(_)
                 | Change::EdgeHeight(_)
                 | Change::ShadeStrength(_)

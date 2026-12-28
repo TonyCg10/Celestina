@@ -18,7 +18,9 @@ use celestina_core::atomic_file;
 use celestina_core::xdg;
 use celestina_tokens::{Density, Roundness};
 
-use crate::motion::{AnimationSpeed, ContentChange, EdgeHeight, ScrollEdgeMode, ShadeStrength};
+use crate::motion::{
+    AnimationSpeed, ContentChange, EdgeHeight, Feel, ScrollEdgeMode, ShadeStrength,
+};
 
 use crate::SettingsError;
 
@@ -36,11 +38,13 @@ const DENSITY_KEY: &str = "density";
 const ROUNDNESS_KEY: &str = "roundness";
 const ANIMATION_SPEED_KEY: &str = "animation_speed";
 const CONTENT_CHANGE_KEY: &str = "content_change";
+const PRESS_KEY: &str = "press_recoil";
+const BOUNCE_KEY: &str = "bounce";
 const SCROLL_EDGE_KEY: &str = "scroll_edge";
 const SCROLL_EDGE_HEIGHT_KEY: &str = "scroll_edge_height";
 const SCROLL_SHADE_KEY: &str = "scroll_shade";
 /// How many root keys this module owns.
-const KEYS: usize = 9;
+const KEYS: usize = 11;
 
 /// How large the suite draws its text, as a factor on the theme's type roles.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -100,6 +104,10 @@ pub struct Appearance {
     pub scroll_edge: ScrollEdgeMode,
     pub scroll_edge_height: EdgeHeight,
     pub scroll_shade: ShadeStrength,
+    /// How far a press sinks what it lands on.
+    pub press: Feel,
+    /// How far an emphasised motion overshoots.
+    pub bounce: Feel,
 }
 
 /// `$XDG_CONFIG_HOME/celestina/appearance.toml`.
@@ -254,6 +262,8 @@ pub(crate) enum Known {
     ScrollEdge,
     ScrollEdgeHeight,
     ScrollShade,
+    Press,
+    Bounce,
 }
 
 /// What one line of the file is, as far as this module cares.
@@ -390,6 +400,8 @@ pub(crate) fn classify<'a>(lines: &[&'a str]) -> Vec<Line<'a>> {
             SCROLL_EDGE_KEY => kinds.push(Line::Known(Known::ScrollEdge, value)),
             SCROLL_EDGE_HEIGHT_KEY => kinds.push(Line::Known(Known::ScrollEdgeHeight, value)),
             SCROLL_SHADE_KEY => kinds.push(Line::Known(Known::ScrollShade, value)),
+            PRESS_KEY => kinds.push(Line::Known(Known::Press, value)),
+            BOUNCE_KEY => kinds.push(Line::Known(Known::Bounce, value)),
             _ => {
                 let trimmed = value.trim_start();
                 for delimiter in ["\"\"\"", "'''"] {
@@ -602,6 +614,24 @@ pub(crate) fn parse(text: &str) -> Result<Appearance, Malformed> {
                 )?;
                 value.scroll_edge_height = read.map_or_else(EdgeHeight::default, EdgeHeight::new);
             }
+            Known::Press => {
+                value.press = choice(
+                    raw,
+                    line,
+                    &mut seen[key as usize],
+                    "press_recoil is repeated",
+                    Feel::from_name,
+                )?;
+            }
+            Known::Bounce => {
+                value.bounce = choice(
+                    raw,
+                    line,
+                    &mut seen[key as usize],
+                    "bounce is repeated",
+                    Feel::from_name,
+                )?;
+            }
             Known::ScrollShade => {
                 let read = number(
                     raw,
@@ -655,6 +685,8 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
             value.scroll_edge_height.get()
         ),
         format!("{SCROLL_SHADE_KEY} = {}", value.scroll_shade.get()),
+        format!("{PRESS_KEY} = \"{}\"", value.press.as_str()),
+        format!("{BOUNCE_KEY} = \"{}\"", value.bounce.as_str()),
     ];
     // A newer key at its default is not added to a file that lacks it.
     let skip = [
@@ -667,6 +699,8 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
         value.scroll_edge == ScrollEdgeMode::default(),
         value.scroll_edge_height == EdgeHeight::default(),
         value.scroll_shade == ShadeStrength::default(),
+        value.press == Feel::default(),
+        value.bounce == Feel::default(),
     ];
     let pieces: Vec<&str> = existing.split_inclusive('\n').collect();
     let bodies: Vec<&str> = pieces

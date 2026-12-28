@@ -578,7 +578,9 @@ gesture started. Lighting the key never calls `rbw`.
   F9).
 - Field: its own control. Bytes go straight into a fixed 1024-byte locked buffer, zeroized on exit and
   on cancel. It draws dots, exposes no text to accessibility beyond "password field", and has no reveal,
-  selection, copy, cut, paste, drop, undo or input method. Dead keys and compose work (`"ñ"` and
+  selection, copy, cut, drop, undo or input method. It takes a paste (author's decision, 2026-12-28): the
+  master password then passes through the clipboard, where other applications and the clipboard history
+  can read it; accepted risk. Dead keys and compose work (`"ñ"` and
   accented letters). A
   Caps Lock mark is shown.
 - Window: an `xdg-toplevel` with app id `org.celestina.Berilo.Pinentry`, focused with an activation
@@ -586,7 +588,7 @@ gesture started. Lighting the key never calls `rbw`.
   request is pending, which a page cannot imitate. It shows the vault's email. No input for 120 s
   cancels.
 - Tests: plan's three; add `unexpected_prompt_is_refused`, `rbw_text_never_rendered`,
-  `injected_assuan_line_is_refused`, `second_getpin_refused`, `paste_into_field_ignored`,
+  `injected_assuan_line_is_refused`, `second_getpin_refused`, `a_paste_fills_the_field`,
   `buffer_zeroed_after_reply`.
 
 ### 7.4 Lock
@@ -769,7 +771,7 @@ does not accept such a copy. A file with an error stays as `ajustes.toml.malo` b
 | Chunk 12 (S) | 6.1 and 6.2: process messages from a native function in the main world; the closed set above; "network only to hosts in the manifest" removed; host limit for user packages; file hashes; storage per site |
 | Chunk 14 (S) | 6.3: copy content travels in `copy`; no `navigator.clipboard.read()`; publish only with recent input; fallback order |
 | Chunk 15 (S) | Section 7: command-line interface, own profile, lock table, first-fill record, matching, frame rules, copy, user-started save |
-| Chunk 16 (S) | 7.3: expected-prompt check, fixed strings, own field control, no paste |
+| Chunk 16 (S) | 7.3: expected-prompt check, fixed strings, own field control; paste allowed since 2026-12-28 |
 | Chunk 17 (S) | 8.1 |
 | Chunk 18 | 8.2: scheme filter, cap enforced while decompressing, typed structures |
 | Chunk 19 | Single-instance channel checks the peer's user and carries the pinentry check; URLs filtered as 8.2 |

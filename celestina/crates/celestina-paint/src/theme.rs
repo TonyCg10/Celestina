@@ -1178,6 +1178,18 @@ impl Theme {
         self
     }
 
+    /// This theme with the person's press recoil and bounce, each in percent
+    /// of the token value.
+    #[must_use]
+    pub fn with_feel(mut self, press: u32, bounce: u32) -> Theme {
+        let factor = press as f32 / 100.0;
+        for scale in [&mut self.press_scale, &mut self.row_press_scale] {
+            *scale = 1.0 - (1.0 - *scale) * factor;
+        }
+        self.overshoot *= bounce as f32 / 100.0;
+        self
+    }
+
     /// This theme with the person's scroll edge.
     #[must_use]
     pub fn with_scroll_edge(mut self, mode: EdgeMode, height: f32, shade: f32) -> Theme {
@@ -1334,6 +1346,17 @@ mod tests {
                 "{accent:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_feel_scales_the_recoil_and_the_bounce() {
+        let base = Theme::dark();
+        let none = Theme::dark().with_feel(0, 0);
+        assert_eq!((none.press_scale, none.row_press_scale), (1.0, 1.0));
+        assert_eq!(none.overshoot, 0.0);
+        let strong = Theme::dark().with_feel(200, 100);
+        assert!((1.0 - strong.press_scale - 2.0 * (1.0 - base.press_scale)).abs() < 1e-6);
+        assert_eq!(strong.overshoot, base.overshoot);
     }
 
     #[test]

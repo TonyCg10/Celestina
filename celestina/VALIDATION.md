@@ -4272,3 +4272,20 @@ None has been run and none is closed by an agent.
 - **Pass condition:** (1) Each is its own capsule left of the clock-side end zone, a gap apart, none inside the end zone. (2) A ring and a percent (a time for a command), never the title; the capsule keeps its width as the figures change; a 3 px line shows under it with a percent. (3) A 520 px menu with only that activity, titled by its kind, title and detail whole, the line, the percent, the buttons below at the right; time left stays in the detail. (4) Every activity, same rows. (5) A single file shows a percent that follows the bytes
 - **Result:** pending
 - **Evidence:** [CEL-D-052](../docs/evidence/2026-12-28-cel-d-052-island-loose-activities.md); never seen on screen
+
+## VAL-CEL-D-053 — Press and bounce choices, Berilo's bar, vault window
+
+- **Status:** pending
+- **Related implementation:** CEL-D-053
+- **Requires:** the deployed shell and applications after the landing, a
+  restart of the shell, Berilo restarted
+- **Procedure:** (1) In Cuprita, Apariencia, set «Hundimiento al pulsar» and
+  «Rebote» to each value and press buttons and rows. (2) Open a new Berilo
+  tab. (3) In Berilo's settings, open the vault page; unlock the vault, pasting
+  the password with Ctrl+V.
+- **Pass condition:** (1) the change applies at once, «Ninguno» moves nothing.
+  (2) The top bar's field stands centred over the page's field. (3) The note
+  shows whole, the password window has one surface with no inner box, and
+  the pasted password shows as dots.
+- **Result:** pending
+- **Evidence:** [CEL-D-053](../docs/evidence/2026-12-28-cel-d-053-press-feel-and-berilo-fixes.md); never seen on screen

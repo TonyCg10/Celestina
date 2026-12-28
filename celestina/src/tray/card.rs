@@ -24,7 +24,8 @@ use super::{
 };
 use crate::sheet::translated;
 
-/// The overshoot of the card's unfold spring.
+/// The most the card's unfold spring overshoots: a stronger bounce would run
+/// past the surface's slack.
 const UNFOLD_OVERSHOOT: f32 = 1.15;
 /// The blur of the card's content at the start of the unfold and the end of
 /// the fold, in logical px.
@@ -234,9 +235,16 @@ impl Unfold {
         }
     }
 
-    /// Unfolds from 0 to `to` on `Easing::OutBack(UNFOLD_OVERSHOOT)` over
-    /// the slow step; at once under `reduced` motion.
-    pub(crate) fn open(&mut self, to: f32, reduced: bool, ladder: &MotionMs, now: Instant) {
+    /// Unfolds from 0 to `to` over the slow step, overshooting by `bounce`
+    /// up to [`UNFOLD_OVERSHOOT`]; at once under `reduced` motion.
+    pub(crate) fn open(
+        &mut self,
+        to: f32,
+        reduced: bool,
+        ladder: &MotionMs,
+        bounce: f32,
+        now: Instant,
+    ) {
         self.reduced = reduced;
         self.time = ladder.slow_time();
         self.fold = Fold::Open(now);
@@ -248,7 +256,7 @@ impl Unfold {
                 to,
                 start: now,
                 dur: self.time,
-                ease: Easing::OutBack(UNFOLD_OVERSHOOT),
+                ease: Easing::OutBack(bounce.min(UNFOLD_OVERSHOOT)),
             }
         };
     }
@@ -443,7 +451,8 @@ impl MenuCard {
             self.cap = cap;
             self.wanted = pane.size().1;
             self.pane = Some(pane);
-            self.unfold.open(self.wanted, reduced, &theme.motion, now);
+            self.unfold
+                .open(self.wanted, reduced, &theme.motion, theme.overshoot, now);
             return true;
         }
         if !self.unfold.is_open() {
@@ -1405,7 +1414,7 @@ mod tests {
         let t0 = Instant::now();
         let mut unfold = Unfold::closed();
         assert!(!unfold.is_open() && unfold.gone(t0));
-        unfold.open(330.0, false, &Theme::dark().motion, t0);
+        unfold.open(330.0, false, &Theme::dark().motion, UNFOLD_OVERSHOOT, t0);
         assert!(unfold.is_open() && !unfold.gone(t0));
         assert_eq!(unfold.height(t0), 0.0);
         assert!(unfold.moving(t0 + ms(100)) && !unfold.landed(t0 + ms(100)));
@@ -1439,7 +1448,7 @@ mod tests {
     fn an_unfold_under_reduced_motion_is_at_once() {
         let t0 = Instant::now();
         let mut unfold = Unfold::closed();
-        unfold.open(330.0, true, &Theme::dark().motion, t0);
+        unfold.open(330.0, true, &Theme::dark().motion, UNFOLD_OVERSHOOT, t0);
         assert_eq!(unfold.height(t0), 330.0);
         assert_eq!(unfold.content(t0), (1.0, 0.0));
         assert!(!unfold.moving(t0));
@@ -1457,7 +1466,7 @@ mod tests {
     fn the_overshoot_stays_within_fifty_px() {
         let t0 = Instant::now();
         let mut unfold = Unfold::closed();
-        unfold.open(330.0, false, &Theme::dark().motion, t0);
+        unfold.open(330.0, false, &Theme::dark().motion, UNFOLD_OVERSHOOT, t0);
         let top = (0..=350)
             .step_by(5)
             .map(|n| unfold.height(t0 + ms(n)))
