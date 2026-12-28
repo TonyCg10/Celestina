@@ -29,7 +29,9 @@ An application the author calls finished.
   the author on 2026-12-28
   ([spec](../../superpowers/specs/2026-12-28-magnetita-android-redesign-design.md),
   [preview](https://claude.ai/artifact/63DtgWiMGSydNQEkw9oDPE)).
-- `AND-6-C` — the author's refinements, as they come.
+- `AND-6-C` — MilaHub's look: its screens and frosted glass in Magnetita's
+  blue, approved by the author on 2026-12-28
+  ([spec](../../superpowers/specs/2026-12-28-magnetita-android-milahub-design.md)).
 - `AND-6-D` (P-3) — the audit's consent and data-loss fixes: a pairing
   intent pairs only after a confirmation screen and only with a LAN address,
   desktop keys and global actions need an active mirror stream, a non-empty
@@ -69,7 +71,7 @@ row's automated evidence and Magnetita Android's build and verify entries.
 |---|---|---|---|---|---|---|---|
 | AND-6-A | `magnetita-android:` | done | [inventory](../../inventories/2026-09-13-app-design/AND-6-A.numstat.tsv) | 13 files, +225/-75 | The checkpoint opened; `AND-5` archived | [record](../../evidence/2026-09-13-checkpoint-opened.md) | none |
 | AND-6-B | `magnetita-android:` | done | [inventory](../../inventories/2026-09-13-app-design/AND-6-B.numstat.tsv) | 59 files, +2701/-967 | Redesign the app around four destinations with a home that sends files and the clipboard | [evidence](../../evidence/2026-12-28-and-6-b.md) | `VAL-AND-5` |
-| AND-6-C | `magnetita-android:` | planned | `app/src/main/` | — | The author's refinements | record | none |
+| AND-6-C | `magnetita-android:` | done | [inventory](../../inventories/2026-09-13-app-design/AND-6-C.numstat.tsv) | 30 files, +1035/-316 | Update the Android app to MilaHub's look with frosted glass | [evidence](../../evidence/2026-12-28-and-6-c.md) | `VAL-AND-6` |
 | AND-6-D | `magnetita-android:` | done | [inventory](../../inventories/2026-09-13-app-design/AND-6-D.numstat.tsv) | 25 files, +1312/-48 | Pair from an intent only after a confirmation screen showing id, fingerprint and address, and refuse non-LAN addresses. Gate `MirrorKey`/`MirrorGlobal` on `Streaming`. Answer ENOTEMPTY for non-empty document-tree deletes. Exclude keys and pins from backup and transfer. (P-3: AND-1, AND-6, AND-4 (phone half), AND-8) | [evidence](../../evidence/2026-09-26-pairing-consent.md) | `VAL-AND-1` |
 | AND-6-E | `magnetita-android:` | done | [inventory](../../inventories/2026-09-13-app-design/AND-6-E.numstat.tsv) | 6 files, +101/-1 | Enable R8 and resource shrinking for the release APK, keeping JNA and the generated bindings | [evidence](../../evidence/2026-12-17-release-shrinking.md) | `VAL-AND-3` |
 | AND-6-F | `magnetita-android:` | done | [inventory](../../inventories/2026-09-13-app-design/AND-6-F.numstat.tsv) | 9 files, +158/-5 | Show the desktop the phone player that is playing, not the first of Android's list | [evidence](../../evidence/2026-12-27-and-6-f.md) | `VAL-AND-4` |

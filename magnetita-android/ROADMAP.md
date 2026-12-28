@@ -35,7 +35,7 @@ author calls finished; it pairs with Magnetita's `MAG-D1`.
 |---|---|---|---|---|
 | AND-6-A | done | none | The checkpoint opened; `AND-5` archived | documentation guard |
 | AND-6-B | planned | AND-6-A | The approved redesign: four destinations, home with send actions, dark only | JVM tests, lint |
-| AND-6-C | planned | AND-6-B | The author's refinements, as they come | JVM tests, lint |
+| AND-6-C | active | AND-6-B | MilaHub's look with frosted glass, in Magnetita's blue | JVM tests, lint |
 
 ## Implementation exit
 

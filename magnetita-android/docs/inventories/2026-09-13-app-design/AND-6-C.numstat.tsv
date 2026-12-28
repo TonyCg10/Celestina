@@ -1,0 +1,67 @@
+# AND-6-C exact change inventory
+
+Base revision	0edb0ec57106f4296ef40ad48fbb59810b0a89ce
+Pathspec	docs/version-history.tsv
+Pathspec	magnetita-android/DESIGN.md
+Pathspec	magnetita-android/README.md
+Pathspec	magnetita-android/ROADMAP.md
+Pathspec	magnetita-android/VALIDATION.md
+Pathspec	magnetita-android/app/build.gradle.kts
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/MainActivity.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/BottomTabs.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/Notice.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/OneUi.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/Sheet.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/SheetBackdrop.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/home/HomeState.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/screens/HomeScreen.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/screens/ScriptsScreen.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/screens/SettingsScreen.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/theme/Color.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/theme/Theme.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/theme/Type.kt
+Pathspec	magnetita-android/app/src/main/res/drawable/ic_check.xml
+Pathspec	magnetita-android/app/src/main/res/values/strings.xml
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/ThemeTest.kt
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/ui/components/NoticeStateTest.kt
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/ui/components/SheetBackdropTest.kt
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/ui/home/HomeStateTest.kt
+Pathspec	magnetita-android/docs/evidence/2026-12-28-and-6-c.md
+Pathspec	magnetita-android/docs/inventories/2026-09-13-app-design/AND-6-C.numstat.tsv
+Pathspec	magnetita-android/docs/plans/active/2026-09-13-app-design.md
+Pathspec	magnetita-android/docs/superpowers/plans/2026-12-28-magnetita-android-milahub-plan.md
+Pathspec	magnetita-android/docs/superpowers/specs/2026-12-28-magnetita-android-milahub-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	dd084ec34b7d4708e07b3a65a0e9d0de3ca4d4b4aa612e9c871270fbf032b48f	docs/version-history.tsv
+61	45	b9b928fb11f878b59fb6052dc297393d87c19d420ae3dc63f747678c25f8b98e	magnetita-android/DESIGN.md
+1	1	7a5228b3b4a8c60b76b1fd6948fccf383693faba9a9f4417a74f89a7891226a0	magnetita-android/README.md
+1	1	9483a43ff86a83cecc3cc0795433fc03d8c4d6d06235f1d05ab8f396e46c88e2	magnetita-android/ROADMAP.md
+24	0	23ff2ffde1c58a71c97b6db92ea08db831dd5661b0ebb16771798b221d660ce4	magnetita-android/VALIDATION.md
+1	1	88205e04e309aa981b31e293f38a8e2fe1688f0ce2fcfe8951a67d6014cb3274	magnetita-android/app/build.gradle.kts
+35	6	a796f6049f23baa58e91d0847980eebe4a02fd2397943cbe003028e98277da1b	magnetita-android/app/src/main/java/org/celestina/magnetita/MainActivity.kt
+32	21	433a1aebc7f377e44de8e61ef80357e925035c84d33e3185494f2fc3da329004	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/BottomTabs.kt
+106	0	ba9e209787d34a443aafd5c7a830697d0e5057d22d00ecaddc3be755a021e1eb	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/Notice.kt
+131	42	e42b8fb5c02bc98cd49555efd2abbebc20016026cb33a81c927104f6253de3aa	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/OneUi.kt
+35	4	a292a53715466abcc272bfc278756c4a091a95deaba7f610e3719fef3a05c041	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/Sheet.kt
+57	0	2ee06ff075b83a1f7148441e4ca13cc9b2602536a48a82d0a8cc59fe0a2799b4	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/components/SheetBackdrop.kt
+12	0	1291a9446a6cee0a87908f120ac3817adf72930542047d036d8e7c70617155ea	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/home/HomeState.kt
+112	91	7b09a376af7fd24de2c729165a230c73485dabe5793d3b2930e6360e10e314ed	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/screens/HomeScreen.kt
+55	22	51f259002f56509524ead4d8275032d3786fec2449b15ec9bd4c6037bd7234f0	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/screens/ScriptsScreen.kt
+11	37	2144c3857d35ca186c631049d1840be27e93e1f861fe0ef9c503a719c567badd	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/screens/SettingsScreen.kt
+9	5	2fcc20f997ddf1164b69779b663ef9cdc69b77422a3d1148155280c6de417560	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/theme/Color.kt
+11	11	f9c1705f680c9849f7db1d4b28370e575957c68451cb1ef48846f5490551181c	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/theme/Theme.kt
+14	1	0b3bf9aaa90649c34fe4eb8c501054a85a5abb54b630f6c0a24d46dd6b38190c	magnetita-android/app/src/main/java/org/celestina/magnetita/ui/theme/Type.kt
+0	14	deleted	magnetita-android/app/src/main/res/drawable/ic_check.xml
+14	6	08a4b45aedaf07fe39e365cd5061493dbadfb841e0d3b75403c5f4385f9f232a	magnetita-android/app/src/main/res/values/strings.xml
+9	6	f0dc60309e339f294fe8751b50b7c7242f6dde772020a1942fb4abf3d58beae1	magnetita-android/app/src/test/java/org/celestina/magnetita/ThemeTest.kt
+30	0	029acfcdb965242816b4aad5f28601e67f957b9de4eb3149608a122d041d4125	magnetita-android/app/src/test/java/org/celestina/magnetita/ui/components/NoticeStateTest.kt
+29	0	6ca55cd4f707d4014b768577657f38fcca35fe99eacd8e2444b31b51f7659d23	magnetita-android/app/src/test/java/org/celestina/magnetita/ui/components/SheetBackdropTest.kt
+16	0	f43a80f784d0c9fbac1d02caa44d6cd50acd0ba30b1d737d8c791c64d7644f84	magnetita-android/app/src/test/java/org/celestina/magnetita/ui/home/HomeStateTest.kt
+46	0	eda61502aa9bc26e28d871046d4a30070e06f8a3689b662d104d49f4c46b23e6	magnetita-android/docs/evidence/2026-12-28-and-6-c.md
+67	0	self	magnetita-android/docs/inventories/2026-09-13-app-design/AND-6-C.numstat.tsv
+4	2	bbaddbc290e67480bd983c3596edea0638dd6d7603b68d2b1fb3a1d3430e6f66	magnetita-android/docs/plans/active/2026-09-13-app-design.md
+62	0	1fcfcaa1392eaa673b4bf4c4651965adff7cee844051321eca26edaaf1631fde	magnetita-android/docs/superpowers/plans/2026-12-28-magnetita-android-milahub-plan.md
+49	0	4a72b01966259e07ee651939f01aaa30bb5c7b675accb03ea27b7a4b81664823	magnetita-android/docs/superpowers/specs/2026-12-28-magnetita-android-milahub-design.md

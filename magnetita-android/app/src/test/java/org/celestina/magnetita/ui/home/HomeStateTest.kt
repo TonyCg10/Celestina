@@ -1,6 +1,7 @@
 // What the home shows for a link, a pin and the grants: the pure half of the home screen.
 package org.celestina.magnetita.ui.home
 
+import org.celestina.magnetita.R
 import org.celestina.magnetita.link.LinkState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,5 +78,20 @@ class HomeStateTest {
     @Test
     fun allGrantedHasNoWarning() {
         assertNull(paired(LinkState.Searching).missing)
+    }
+
+    @Test
+    fun status_figure_names_each_state() {
+        assertEquals(
+            listOf(R.string.figure_searching, R.string.figure_connecting, R.string.figure_waiting, R.string.figure_connected),
+            PcStatus.entries.map { it.figure() },
+        )
+    }
+
+    @Test
+    fun sendPillsStackOnANarrowPhoneOrABigFont() {
+        assertTrue(pillsSideBySide(384, 1f))
+        assertFalse(pillsSideBySide(360, 1f))
+        assertFalse(pillsSideBySide(412, 1.3f))
     }
 }

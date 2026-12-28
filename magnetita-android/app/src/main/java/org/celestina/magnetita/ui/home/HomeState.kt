@@ -1,6 +1,7 @@
 // What the home shows, decided from the link, the pin and the grants. Pure.
 package org.celestina.magnetita.ui.home
 
+import org.celestina.magnetita.R
 import org.celestina.magnetita.link.LinkState
 
 /** The grants the phone may be missing, in the order the home reports them. */
@@ -8,6 +9,17 @@ enum class Permission { Notifications, Phone, ScreenControl, Files }
 
 /** Where the link to the paired PC stands. */
 enum class PcStatus { Searching, Connecting, Waiting, Connected }
+
+/** The word the hero shows as its figure for each state of the link. */
+fun PcStatus.figure(): Int = when (this) {
+    PcStatus.Searching -> R.string.figure_searching
+    PcStatus.Connecting -> R.string.figure_connecting
+    PcStatus.Waiting -> R.string.figure_waiting
+    PcStatus.Connected -> R.string.figure_connected
+}
+
+/** The hero's two sends sit side by side only while each pill has room for its words (about 150 dp at the normal font). */
+fun pillsSideBySide(screenWidthDp: Int, fontScale: Float): Boolean = (screenWidthDp - 80) / fontScale >= 300f
 
 sealed interface HomeState {
     /** No desktop yet; `connecting` while a confirmed pairing is being tried. */

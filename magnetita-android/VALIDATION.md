@@ -114,3 +114,27 @@ entries specific to the application are added here as its screens land.
 - **Result:** not run
 - **Evidence:** pending; the automated half is
   [the redesign record](docs/evidence/2026-12-28-and-6-b.md)
+
+## VAL-AND-6 — MilaHub's look on the phone
+
+- **Status:** pending
+- **Related implementation:** `AND-6-C`
+- **Requires:** the release APK of the `AND-6-C` landing installed on the
+  S25U, the deployed `magnetita-daemon`, a script registered on the desktop and
+  something playing there
+- **Procedure:** open each of the four tabs; scroll each to collapse the
+  header and scroll back; in Ajustes tap the round button under the title;
+  send one file and the clipboard and read the notice; open the files sheet
+  in Ajustes and watch the page behind it; pause the desktop's player with a
+  long song name; run a script; repeat Principal and Ajustes at the largest
+  font size; turn the desktop off and look at Principal and Scripts
+- **Pass condition:** every tab matches the approved preview with Magnetita's
+  blue; the tab bar is frosted glass with the page passing under it; the
+  notice is glass and a second one replaces the first; a sheet blurs and
+  shrinks the page and the tab bar and the page is sharp again once it
+  closes; long names end in an ellipsis and push no button; at the largest
+  font the figure and tab labels read and the pills grow; the last card
+  clears the tab bar; with no link the pills and scripts are disabled
+- **Result:** not run
+- **Evidence:** pending; the automated half is
+  [the look record](docs/evidence/2026-12-28-and-6-c.md)

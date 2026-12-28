@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,7 +27,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -36,26 +38,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.celestina.magnetita.R
 import org.celestina.magnetita.link.MediaState
-import org.celestina.magnetita.ui.components.ActionTile
 import org.celestina.magnetita.ui.components.ButtonKind
 import org.celestina.magnetita.ui.components.Chevron
+import org.celestina.magnetita.ui.components.CollapsingPage
 import org.celestina.magnetita.ui.components.Group
-import org.celestina.magnetita.ui.components.HEADER_MAX
-import org.celestina.magnetita.ui.components.Header
+import org.celestina.magnetita.ui.components.HeroCard
+import org.celestina.magnetita.ui.components.ItemCard
+import org.celestina.magnetita.ui.components.PillButton
+import org.celestina.magnetita.ui.components.SectionTitle
 import org.celestina.magnetita.ui.components.IconRow
-import org.celestina.magnetita.ui.components.PILL_CLEARANCE
 import org.celestina.magnetita.ui.components.RoundButton
 import org.celestina.magnetita.ui.components.WideButton
-import org.celestina.magnetita.ui.components.headerProgress
 import org.celestina.magnetita.ui.home.HomeState
 import org.celestina.magnetita.ui.home.PcStatus
 import org.celestina.magnetita.ui.home.Permission
+import org.celestina.magnetita.ui.home.figure
+import org.celestina.magnetita.ui.home.pillsSideBySide
 
-/** The home of a paired phone under the collapsing header. */
+/** The home of a paired phone: the PC's hero with its two sends, then what needs attention. */
 @Composable
 fun HomeScreen(
     state: HomeState.Paired,
     battery: Int,
+    filesShared: Int,
     ringing: Boolean,
     media: MediaState?,
     onSendFile: () -> Unit,
@@ -64,49 +69,35 @@ fun HomeScreen(
     onMedia: (button: Int) -> Unit,
     onPermissions: () -> Unit,
 ) {
-    val scroll = rememberScrollState()
-    val density = LocalDensity.current
-    val progress by remember { derivedStateOf { headerProgress(scroll.value.toFloat(), density) } }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Spacer(Modifier.height(HEADER_MAX - 12.dp))
-            PcCard(state, battery)
-            if (ringing) {
-                Group {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text(stringResource(R.string.ringing_title), style = MaterialTheme.typography.titleMedium)
-                        WideButton(stringResource(R.string.action_stop_ringing), kind = ButtonKind.Danger, onClick = onStopRinging)
-                    }
+    CollapsingPage(subtitle = stringResource(R.string.tab_home)) {
+        SectionTitle(stringResource(R.string.section_pc_title), stringResource(R.string.label_pairing))
+        PcHero(state, battery, filesShared, onSendFile, onSendClipboard)
+        if (ringing) {
+            Group {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(stringResource(R.string.ringing_title), style = MaterialTheme.typography.titleMedium)
+                    WideButton(stringResource(R.string.action_stop_ringing), kind = ButtonKind.Danger, onClick = onStopRinging)
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                ActionTile(R.drawable.ic_share_2, stringResource(R.string.action_send_file), state.canSend, Modifier.weight(1f).fillMaxHeight(), onSendFile)
-                ActionTile(R.drawable.ic_clipboard_paste, stringResource(R.string.action_send_clipboard), state.canSend, Modifier.weight(1f).fillMaxHeight(), onSendClipboard)
-            }
-            if (state.showNetworkHint) {
-                Group {
-                    IconRow(R.drawable.ic_wifi, stringResource(R.string.hint_same_network_title), stringResource(R.string.hint_same_network), last = true)
-                }
-            }
-            // A player left over from a dropped session says nothing true.
-            if (media != null && state.canSend) PlayerCard(media, onMedia)
-            state.missing?.let { missing ->
-                Group {
-                    IconRow(
-                        R.drawable.ic_circle_alert,
-                        stringResource(R.string.permission_missing),
-                        stringResource(R.string.permission_missing_detail, stringResource(missing.label())),
-                        onClick = onPermissions,
-                        last = true,
-                    ) { Chevron() }
-                }
-            }
-            Spacer(Modifier.navigationBarsPadding().height(PILL_CLEARANCE))
         }
-        Header(progress = progress, title = stringResource(R.string.title_home), subtitle = state.pc)
+        if (state.showNetworkHint) {
+            Group {
+                IconRow(R.drawable.ic_wifi, stringResource(R.string.hint_same_network_title), stringResource(R.string.hint_same_network), last = true)
+            }
+        }
+        // A player left over from a dropped session says nothing true.
+        if (media != null && state.canSend) PlayerCard(media, onMedia)
+        state.missing?.let { missing ->
+            Group {
+                IconRow(
+                    R.drawable.ic_circle_alert,
+                    stringResource(R.string.permission_missing),
+                    stringResource(R.string.permission_missing_detail, stringResource(missing.label())),
+                    onClick = onPermissions,
+                    last = true,
+                ) { Chevron() }
+            }
+        }
     }
 }
 
@@ -118,61 +109,91 @@ fun Permission.label(): Int = when (this) {
     Permission.Files -> R.string.label_storage
 }
 
+/** The PC's name, its state as the figure, the phone's battery and shared files, and the two sends. */
 @Composable
-private fun PcCard(state: HomeState.Paired, battery: Int) {
-    val connected = state.status == PcStatus.Connected
-    val detail = when (state.status) {
-        PcStatus.Searching -> stringResource(R.string.state_searching_pc)
-        PcStatus.Connecting -> stringResource(R.string.state_connecting)
-        PcStatus.Waiting -> stringResource(R.string.state_waiting)
-        PcStatus.Connected -> stringResource(R.string.state_connected_battery, battery)
-    }
-    Group {
-        IconRow(
-            R.drawable.ic_monitor,
-            state.pc,
-            detail,
-            last = true,
-            tint = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            trailing = if (connected) {
-                { Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp)) }
-            } else {
-                null
-            },
+private fun PcHero(state: HomeState.Paired, battery: Int, filesShared: Int, onSendFile: () -> Unit, onSendClipboard: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    HeroCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(painterResource(R.drawable.ic_monitor), contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
+            Text(state.pc, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(
+            stringResource(state.status.figure()),
+            style = MaterialTheme.typography.displaySmall,
+            color = colors.onSurface,
+            maxLines = 2,
+            modifier = Modifier.padding(top = 16.dp, bottom = 16.dp),
         )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Fig(
+                stringResource(R.string.label_phone_battery),
+                stringResource(R.string.percent, battery),
+                if (state.canSend) colors.tertiary else colors.onSurface,
+                Modifier.weight(1f),
+            )
+            Fig(stringResource(R.string.label_files_short), stringResource(filesShared), colors.onSurface, Modifier.weight(1f), end = true)
+        }
+        HorizontalDivider(Modifier.padding(vertical = 16.dp), color = colors.outlineVariant)
+        // Side by side only while each pill has room for its words; a narrow phone or a big font stacks them.
+        val sideBySide = LocalConfiguration.current.let { pillsSideBySide(it.screenWidthDp, it.fontScale) }
+        if (sideBySide) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(stringResource(R.string.action_send_file), R.drawable.ic_share_2, state.canSend, Modifier.weight(1f).fillMaxHeight(), onSendFile)
+                PillButton(stringResource(R.string.action_send_clipboard), R.drawable.ic_clipboard_paste, state.canSend, Modifier.weight(1f).fillMaxHeight(), onSendClipboard)
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(stringResource(R.string.action_send_file), R.drawable.ic_share_2, state.canSend, Modifier.fillMaxWidth(), onSendFile)
+                PillButton(stringResource(R.string.action_send_clipboard), R.drawable.ic_clipboard_paste, state.canSend, Modifier.fillMaxWidth(), onSendClipboard)
+            }
+        }
     }
 }
 
-/** What plays on the PC, with play/pause (button 2) and next (button 3). */
+/** A small grey label over a bold value. */
+@Composable
+private fun Fig(label: String, value: String, ink: Color, modifier: Modifier, end: Boolean = false) {
+    Column(modifier, horizontalAlignment = if (end) Alignment.End else Alignment.Start) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** What plays on the PC, with play/pause (button 2) and next (button 3). The names take one line each. */
 @Composable
 private fun PlayerCard(media: MediaState, onMedia: (button: Int) -> Unit) {
     Group {
-        Row(
-            Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                Modifier.size(52.dp).background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.extraSmall),
-                contentAlignment = Alignment.Center,
-            ) { Icon(painterResource(R.drawable.ic_music), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp)) }
-            Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                Text(media.title.ifBlank { media.player }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOf(media.artist, media.album).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { media.player },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        Box(Modifier.padding(8.dp)) {
+            ItemCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(
+                            Modifier.size(52.dp).background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.extraSmall),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(painterResource(R.drawable.ic_music), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp)) }
+                        Column(Modifier.weight(1f)) {
+                            Text(media.title.ifBlank { media.player }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOf(media.artist, media.album).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { media.player },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton(
+                            stringResource(if (media.playing) R.string.action_pause else R.string.action_play),
+                            if (media.playing) R.drawable.ic_media_pause_fill else R.drawable.ic_media_play_fill,
+                            enabled = true,
+                            modifier = Modifier.weight(1f),
+                        ) { onMedia(2) }
+                        RoundButton(R.drawable.ic_media_skip_forward_fill, stringResource(R.string.action_next), enabled = media.canNext) { onMedia(3) }
+                    }
+                }
             }
-            RoundButton(
-                if (media.playing) R.drawable.ic_media_pause_fill else R.drawable.ic_media_play_fill,
-                stringResource(if (media.playing) R.string.action_pause else R.string.action_play),
-                primary = true,
-                size = 48.dp,
-            ) { onMedia(2) }
-            RoundButton(R.drawable.ic_media_skip_forward_fill, stringResource(R.string.action_next), enabled = media.canNext) { onMedia(3) }
         }
     }
 }

@@ -21,26 +21,26 @@ private val DarkScheme = darkColorScheme(
     onError = CanvasDark,
     background = CanvasDark,
     onBackground = InkDark,
-    surface = CardDark,
+    surface = HeroDark,
     onSurface = InkDark,
-    surfaceVariant = InnerDark,
+    surfaceVariant = PillDark,
     onSurfaceVariant = InkMutedDark,
-    surfaceContainerLowest = CardDark,
-    surfaceContainerLow = CardDark,
-    surfaceContainer = CardDark,
-    surfaceContainerHigh = CardDark,
-    surfaceContainerHighest = InnerDark,
+    surfaceContainerLowest = HeroDark,
+    surfaceContainerLow = HeroDark,
+    surfaceContainer = HeroDark,
+    surfaceContainerHigh = HeroDark,
+    surfaceContainerHighest = PillDark,
     outline = InkMutedDark,
-    outlineVariant = InnerDark,
+    outlineVariant = HairlineDark,
 )
 
-// Shapes say what a thing is: 26 for grouped cards, 32 for sheets, 18 for
-// buttons, 14 for small items.
+// Shapes say what a thing is: 28 for hero and settings cards, 32 for sheets,
+// 20 for item cards, 18 for buttons, 14 for small items.
 val MagnetitaShapes = Shapes(
     extraSmall = RoundedCornerShape(14.dp),
     small = RoundedCornerShape(18.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp),
+    large = RoundedCornerShape(28.dp),
     extraLarge = RoundedCornerShape(32.dp),
 )
 

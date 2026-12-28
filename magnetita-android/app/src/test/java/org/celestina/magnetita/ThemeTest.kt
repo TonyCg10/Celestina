@@ -2,8 +2,9 @@ package org.celestina.magnetita
 
 import org.celestina.magnetita.ui.theme.CanvasDark
 import org.celestina.magnetita.ui.theme.SamsungBlueDark
-import org.celestina.magnetita.ui.theme.CardDark
-import org.celestina.magnetita.ui.theme.InnerDark
+import org.celestina.magnetita.ui.theme.HeroDark
+import org.celestina.magnetita.ui.theme.ItemDark
+import org.celestina.magnetita.ui.theme.PillDark
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,13 +16,15 @@ class ThemeTest {
     }
 
     @Test
-    fun cardsAndInnerContainersAreTintedNotGrey() {
-        assertEquals(0xFF0F141CL, argb(CardDark))
-        assertEquals(0xFF1A2230L, argb(InnerDark))
+    fun theAccentIsSamsungBlue() {
+        assertEquals(0xFF4D9FFFL, argb(SamsungBlueDark))
     }
 
     @Test
-    fun theAccentIsSamsungBlue() {
+    fun theme_follows_milahub() {
+        assertEquals(0xFF07080AL, argb(HeroDark))
+        assertEquals(0xFF10141AL, argb(ItemDark))
+        assertEquals(0xFF232323L, argb(PillDark))
         assertEquals(0xFF4D9FFFL, argb(SamsungBlueDark))
     }
 

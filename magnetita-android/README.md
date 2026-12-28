@@ -30,7 +30,7 @@ daemon links, reached through UniFFI.
 | `../celestina-rs/crates/magnetita-mobile` | The phone side of the protocol: identity, pins, pairing, sessions |
 | `app/src/main/java/org/celestina/magnetita/core` | The Kotlin face of that crate: one object per Rust object |
 | `app/src/main/java/org/celestina/magnetita/ui/theme` | Tokens and the theme, per [DESIGN.md](DESIGN.md) |
-| `app/src/main/java/org/celestina/magnetita/ui` | Screens and One UI-style components |
+| `app/src/main/java/org/celestina/magnetita/ui` | Screens and MilaHub-style components |
 | `scripts/build-native.sh` | Cross-compiles the core and generates the bindings for Gradle |
 
 ## Build

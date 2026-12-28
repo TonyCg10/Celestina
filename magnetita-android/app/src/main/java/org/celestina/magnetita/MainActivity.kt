@@ -6,7 +6,6 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -21,6 +20,16 @@ import androidx.compose.ui.Alignment
 import org.celestina.magnetita.ui.components.BottomTabs
 import org.celestina.magnetita.ui.components.Canvas
 import org.celestina.magnetita.ui.components.Destination
+import org.celestina.magnetita.ui.components.LocalSheetBackdrop
+import org.celestina.magnetita.ui.components.NoticeHost
+import org.celestina.magnetita.ui.components.NoticeState
+import org.celestina.magnetita.ui.components.SheetBackdrop
+import org.celestina.magnetita.ui.components.sheetBlur
+import org.celestina.magnetita.ui.components.sheetShrink
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,6 +82,9 @@ import uniffi.magnetita_mobile.PinnedDesktop
 private data class FromCore(val identity: Identity?, val pinned: List<PinnedDesktop>, val failed: Boolean)
 
 class MainActivity : ComponentActivity() {
+    private val notices = NoticeState()
+    private val sheetBackdrop = SheetBackdrop()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -82,6 +94,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) offerPairing(intent)
         setContent {
             MagnetitaTheme {
+                CompositionLocalProvider(LocalSheetBackdrop provides sheetBackdrop) {
                 Canvas {
                     var scanning by remember { mutableStateOf(false) }
                     var page by remember { mutableStateOf(Destination.Home) }
@@ -188,8 +201,11 @@ class MainActivity : ComponentActivity() {
                     } else {
                         BackHandler(enabled = page != Destination.Home) { page = Destination.Home }
                         val haze = remember { HazeState() }
+                        val backdrop = LocalSheetBackdrop.current
                         // The page runs under the pill, which floats on glass.
                         Box(Modifier.fillMaxSize()) {
+                            // An open sheet blurs and shrinks the page; the tab bar shrinks with it.
+                            Box(Modifier.fillMaxSize().sheetBlur(backdrop).sheetShrink(backdrop)) {
                             Box(Modifier.fillMaxSize().hazeSource(haze)) {
                                 if (page == Destination.Settings && tech) {
                                     BackHandler { tech = false }
@@ -241,6 +257,11 @@ class MainActivity : ComponentActivity() {
                                     HomeScreen(
                                         state = home,
                                         battery = readBattery().first,
+                                        filesShared = when {
+                                            wholePhone -> R.string.files_short_whole
+                                            storageShared -> R.string.files_short_folder
+                                            else -> R.string.files_short_none
+                                        },
                                         ringing = ringing,
                                         media = desktopMedia,
                                         onSendFile = { pickFiles.launch(arrayOf("*/*")) },
@@ -251,11 +272,14 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
-                            if (!(page == Destination.Settings && tech)) {
-                                Box(Modifier.align(Alignment.BottomCenter)) { BottomTabs(page, { page = it; tech = false }, haze) }
                             }
+                            if (!(page == Destination.Settings && tech)) {
+                                BottomTabs(page, { page = it; tech = false }, haze, Modifier.align(Alignment.BottomCenter).sheetShrink(backdrop))
+                            }
+                            NoticeHost(notices, haze, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp))
                         }
                     }
+                }
                 }
             }
         }
@@ -287,9 +311,13 @@ class MainActivity : ComponentActivity() {
         val picked = uris.take(MAX_FILES_PER_SEND)
         val files = picked.mapNotNull { describeFile(contentResolver, it) }
         files.forEach { LinkService.send(this, it) }
-        if (files.size < picked.size) toast(getString(R.string.file_unreadable))
-        if (picked.size < uris.size) toast(getString(R.string.files_capped, MAX_FILES_PER_SEND))
-        if (files.isNotEmpty()) toast(resources.getQuantityString(R.plurals.files_offered, files.size, files.size))
+        // One notice says it all: a second one would replace the first.
+        val said = buildList {
+            if (files.size < picked.size) add(getString(R.string.file_unreadable))
+            if (picked.size < uris.size) add(getString(R.string.files_capped, MAX_FILES_PER_SEND))
+            if (files.isNotEmpty()) add(resources.getQuantityString(R.plurals.files_offered, files.size, files.size))
+        }
+        if (said.isNotEmpty()) toast(said.joinToString("\n"))
     }
 
     /** Only the app in front may read the clipboard, which is why this is the activity's. */
@@ -306,7 +334,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    /** In-app notice on glass; the other activities and the service keep the system toast, as they show over other apps. */
+    private fun toast(text: String) = notices.show(text)
 
     private suspend fun readCore(): FromCore = withContext(Dispatchers.IO) {
         runCatching { FromCore(Core.identity(applicationContext), Core.pinned(applicationContext), false) }

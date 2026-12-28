@@ -6,7 +6,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// One UI's scale: a large medium title with tight tracking that collapses to
+// One UI's scale, with MilaHub's section title (headlineMedium) and hero figure (displaySmall): a large medium title with tight tracking that collapses to
 // a bold toolbar title; body 16/24; labels are sentence case, never caps.
 val MagnetitaTypography = Typography(
     displayMedium = TextStyle(
@@ -15,6 +15,19 @@ val MagnetitaTypography = Typography(
         fontSize = 32.sp,
         lineHeight = 38.sp,
         letterSpacing = (-1.5).sp,
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+    ),
+    displaySmall = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 36.sp,
+        lineHeight = 42.sp,
+        letterSpacing = (-1).sp,
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.Default,

@@ -1,35 +1,24 @@
 // Ajustes: what the PC may use (the grants), the person's switches and the paired PC.
 package org.celestina.magnetita.ui.screens
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.celestina.magnetita.R
 import org.celestina.magnetita.ui.components.Chevron
 import org.celestina.magnetita.ui.components.Chip
 import org.celestina.magnetita.ui.components.Group
 import org.celestina.magnetita.ui.components.IconRow
-import org.celestina.magnetita.ui.components.PILL_CLEARANCE
-import org.celestina.magnetita.ui.components.PageTitle
+import org.celestina.magnetita.ui.components.CollapsingPage
+import org.celestina.magnetita.ui.components.RoundButton
 import org.celestina.magnetita.ui.components.Sheet
+import org.celestina.magnetita.ui.components.SheetList
 import org.celestina.magnetita.ui.home.Permission
 
 /**
@@ -48,10 +37,11 @@ fun SettingsScreen(
     onTech: () -> Unit,
 ) {
     var files by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PageTitle(stringResource(R.string.tab_settings))
-        SectionLabel(R.string.section_permissions)
-        Group {
+    CollapsingPage(
+        subtitle = stringResource(R.string.tab_settings),
+        action = { RoundButton(R.drawable.ic_info, stringResource(R.string.title_tech), size = 36.dp, onClick = onTech) },
+    ) {
+        Group(title = stringResource(R.string.section_permissions)) {
             PermissionRow(R.drawable.ic_bell, Permission.Notifications, granted, onGrant)
             PermissionRow(R.drawable.ic_phone, Permission.Phone, granted, onGrant)
             PermissionRow(R.drawable.ic_mouse, Permission.ScreenControl, granted, onGrant, stringResource(R.string.detail_mirror_input))
@@ -70,8 +60,7 @@ fun SettingsScreen(
                 }
             }
         }
-        SectionLabel(R.string.section_options)
-        Group {
+        Group(title = stringResource(R.string.section_options)) {
             IconRow(
                 R.drawable.ic_music,
                 stringResource(R.string.label_media_notifications),
@@ -81,18 +70,13 @@ fun SettingsScreen(
                 checked = mediaNotifications,
             ) { Switch(checked = mediaNotifications, onCheckedChange = null) }
         }
-        SectionLabel(R.string.section_pc)
         if (pc != null) {
-            Group { IconRow(R.drawable.ic_monitor, pc, stringResource(R.string.label_pairing), last = true) }
+            Group(title = stringResource(R.string.section_pc)) { IconRow(R.drawable.ic_monitor, pc, stringResource(R.string.label_pairing), last = true, titleLines = 1) }
         }
-        Group {
-            IconRow(R.drawable.ic_info, stringResource(R.string.title_tech), stringResource(R.string.detail_tech), onClick = onTech, last = true) { Chevron() }
-        }
-        Spacer(Modifier.navigationBarsPadding().height(PILL_CLEARANCE))
     }
     if (files) {
         Sheet(stringResource(R.string.label_storage), onDismiss = { files = false }) {
-            Column {
+            SheetList {
                 IconRow(R.drawable.ic_phone, stringResource(R.string.files_whole), if (wholePhone) stringResource(R.string.chip_on) else null, onClick = {
                     files = false
                     onGrant(Permission.Files)
@@ -111,16 +95,6 @@ fun SettingsScreen(
             }
         }
     }
-}
-
-@Composable
-private fun SectionLabel(text: Int) {
-    Text(
-        stringResource(text),
-        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 34.dp, end = 34.dp, top = 6.dp),
-    )
 }
 
 @Composable
