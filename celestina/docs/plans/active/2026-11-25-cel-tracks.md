@@ -213,6 +213,7 @@ row closes on its own landing with its inventory and evidence.
 | CEL-D-048 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-D-048.numstat.tsv) | 29 files, +1215/-179 | Add the application's picture or icon to notification cards in place of the bell, drop the Island page's close button, and make the storage sheet's opener a round header button (the author's list of 2026-12-27) | [evidence](../../evidence/2026-12-27-cel-d-048-notice-pictures.md) | VAL-CEL-D-048 |
 | CEL-I-073 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-073.numstat.tsv) | 12 files, +305/-21 | Close a hung X11 window from the unresponsive notice through niri, never signalling xwayland-satellite | [evidence](../../evidence/2026-12-27-cel-i-073-x11-unresponsive.md) | VAL-CEL-I-073 |
 | CEL-I-074 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-074.numstat.tsv) | 10 files, +95/-3 | Make the kept-window thumbnails take clicks, blur what is behind them and fade in | [evidence](../../evidence/2026-12-28-cel-i-074-kept-thumbnails.md) | VAL-CEL-I-074 |
+| CEL-I-075 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-075.numstat.tsv) | 4 files, +75/-3 | Run the zsh hook test's interactive shell in its own session so it no longer hangs on a terminal | [evidence](../../evidence/2026-12-28-cel-i-075-zsh-hook-tty.md) | None: a test-only fix |
 
 ## Backlog
 

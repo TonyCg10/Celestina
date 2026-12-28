@@ -1,0 +1,15 @@
+# CEL-I-075 exact change inventory
+
+Base revision	b7ed5c85c34cc54c11df92be8608e913979685cc
+Pathspec	celestina/docs/evidence/2026-12-28-cel-i-075-zsh-hook-tty.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-075.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/tests/zsh_hook.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+41	0	849c6121db7e62ed18ff4a92fd52d6e79fa138036632891b70d90db3f44f521f	celestina/docs/evidence/2026-12-28-cel-i-075-zsh-hook-tty.md
+15	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-075.numstat.tsv
+1	0	d417187eec93f32a0dff20329cc6d730c8e6e839db9de6eb8af7b410196afe77	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+18	3	8934c5c07854f06b79386cb5b12b1098540eac0f0d0a291f16b41ce43e77474f	celestina/tests/zsh_hook.rs

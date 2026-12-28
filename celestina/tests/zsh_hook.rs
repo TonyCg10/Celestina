@@ -109,6 +109,7 @@ fn an_interactive_shell_hands_over_only_labels() {
     let dir = std::env::temp_dir().join(format!("celestina-zsh-hook-{}", std::process::id()));
     fs::create_dir_all(&dir).expect("a directory");
     let said = dir.join("said");
+    let stat = dir.join("stat");
     let fake = dir.join("celestina");
     // One write per call: two of them run at once.
     let script = "#!/bin/sh\nIFS='|'\nprintf '%s|\\n' \"$*\" >>\"$SAID\"\n";
@@ -120,10 +121,14 @@ fn an_interactive_shell_hands_over_only_labels() {
         std::env::var("PATH").unwrap_or_default()
     );
 
-    let mut shell = Command::new("zsh")
-        .args(["-f", "-i"])
+    // A session of its own has no controlling terminal: with one, `zsh -i`
+    // takes the foreground from whoever runs the tests and reads the terminal
+    // instead of the pipe.
+    let mut shell = Command::new("setsid")
+        .args(["--wait", "zsh", "-f", "-i"])
         .env("PATH", path)
         .env("SAID", &said)
+        .env("STAT", &stat)
         .env("HISTFILE", "/dev/null")
         .env("WAYLAND_DISPLAY", "wayland-test")
         .env_remove("SSH_CONNECTION")
@@ -133,7 +138,7 @@ fn an_interactive_shell_hands_over_only_labels() {
         .spawn()
         .expect("zsh runs");
     let script = format!(
-        "big() {{ return 300 }}\nsource '{}'\nTOKEN=secret true -psecret\n true secret\nsecretword123\nfalse\nbig\nexit\n",
+        "print -r -- \"$(</proc/$$/stat)\" >\"$STAT\"\nbig() {{ return 300 }}\nsource '{}'\nTOKEN=secret true -psecret\n true secret\nsecretword123\nfalse\nbig\nexit\n",
         hook().display()
     );
     shell
@@ -151,7 +156,17 @@ fn an_interactive_shell_hands_over_only_labels() {
         std::thread::sleep(Duration::from_millis(50));
         text = fs::read_to_string(&said).unwrap_or_default();
     }
+    let stat = fs::read_to_string(&stat).unwrap_or_default();
     fs::remove_dir_all(&dir).ok();
+
+    // `pid (zsh) state ppid pgrp session …`
+    let fields: Vec<&str> = stat.split_whitespace().collect();
+    assert_eq!(
+        fields.first(),
+        fields.get(5),
+        "the shell leads no session: {stat}"
+    );
+    assert!(!stat.is_empty(), "the shell reported nothing");
 
     assert!(!text.contains("secret"), "{text}");
     let mut starts: Vec<&str> = text
