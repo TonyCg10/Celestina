@@ -1203,7 +1203,7 @@ impl<A: App> Host<A> {
         self.modal = Some(OpenModal {
             beneath,
             opener,
-            entrance: Entrance::new(now),
+            entrance: Entrance::new(now, &self.theme.motion),
         });
     }
 
@@ -1219,8 +1219,13 @@ impl<A: App> Host<A> {
         self.dismiss_menu(false, fx);
         let reduced = self.appearance.reduced_motion;
         let dialog = std::mem::replace(&mut self.layer, open.beneath);
-        self.left_modal =
-            Exit::new(now, open.entrance.at(now, reduced), reduced).map(|exit| (dialog.tree, exit));
+        self.left_modal = Exit::new(
+            now,
+            open.entrance.at(now, reduced),
+            reduced,
+            &self.theme.motion,
+        )
+        .map(|exit| (dialog.tree, exit));
         if let Some(key) = open.opener {
             self.layer.interaction.focus_key(&mut self.layer.tree, key);
         }

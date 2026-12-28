@@ -1148,6 +1148,7 @@ impl Fluorita {
         cell: Option<celestina_app::Rect>,
         now: Instant,
         reduced_motion: bool,
+        ladder: celestina_ui::MotionMs,
     ) -> Vec<Ask> {
         self.stop_glance();
         let gallery = self.library.gallery();
@@ -1185,6 +1186,7 @@ impl Fluorita {
             },
             now,
             reduced_motion,
+            ladder,
         );
         self.stage = Some(stage);
         asks
@@ -1790,7 +1792,7 @@ impl App for Fluorita {
             let cell = cx
                 .rect_of(gallery::cell_key(&path))
                 .or_else(|| cx.rect_of(music::track_key(&path)));
-            let asks = self.open_stage(&path, cell, now, cx.reduced_motion());
+            let asks = self.open_stage(&path, cell, now, cx.reduced_motion(), cx.ladder());
             self.ask(asks);
             cx.redraw();
         }

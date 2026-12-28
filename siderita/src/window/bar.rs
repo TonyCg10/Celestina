@@ -103,12 +103,6 @@ impl SearchPill {
     }
 }
 
-/// How long the search pill's contents take to leave (the toolkit's swap
-/// exit) before its box shrinks.
-const LEAVE: Duration = Duration::from_millis(72);
-/// The width glide of the search pill.
-pub const GLIDE: Duration = Duration::from_millis(240);
-
 /// Keeps the search pill's box wide while its contents leave.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SearchHold {
@@ -120,14 +114,15 @@ pub struct SearchHold {
 impl SearchHold {
     /// Called each tick with whether the pill is `open`; true while the
     /// wait after a close runs, so a frame is due when it ends.
-    pub fn step(&mut self, open: bool, now: Instant) -> bool {
+    /// `leave` is how long the contents take to go.
+    pub fn step(&mut self, open: bool, now: Instant, leave: Duration) -> bool {
         if open != self.seen {
             self.seen = open;
             self.closed_at = (!open).then_some(now);
         }
         self.wide = self
             .closed_at
-            .is_some_and(|at| now.saturating_duration_since(at) < LEAVE);
+            .is_some_and(|at| now.saturating_duration_since(at) < leave);
         self.wide
     }
 

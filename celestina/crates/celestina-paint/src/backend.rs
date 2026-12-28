@@ -10,6 +10,10 @@
 
 use std::ffi::c_void;
 
+mod fade;
+
+pub(crate) use fade::{Band, EdgeBlur};
+use fade::{FadeLayer, StripLayers};
 use femtovg::imgref::Img;
 use femtovg::renderer::OpenGl;
 use femtovg::rgb::FromSlice;
@@ -249,6 +253,13 @@ pub(crate) struct Backend {
     /// Where drawing goes back to after a layer: the window, or the picture
     /// of `begin_picture`.
     base: RenderTarget,
+    /// The layers being drawn into, innermost last.
+    targets: Vec<RenderTarget>,
+    /// The image pairs of soft scroll edges, apart from `blurs` so a layer
+    /// drawn inside an edge never takes the edge's own.
+    fades: Vec<FadeLayer>,
+    /// The blur strips of scroll edges, only for the blurred mode.
+    strips: Vec<StripLayers>,
 }
 
 /// The offscreen images of one layer: the content and its blurred copy, which
@@ -314,6 +325,9 @@ impl Backend {
             blur_failed: Vec::new(),
             retired: Vec::new(),
             base: RenderTarget::Screen,
+            targets: Vec::new(),
+            fades: Vec::new(),
+            strips: Vec::new(),
         })
     }
 
@@ -322,6 +336,14 @@ impl Backend {
         for b in &mut self.blurs {
             b.used = false;
         }
+        for f in &mut self.fades {
+            f.used = false;
+            f.busy = false;
+        }
+        for s in &mut self.strips {
+            s.used = false;
+        }
+        self.targets.clear();
         self.canvas.reset();
         self.canvas.set_size(w, h, 1.0);
         self.canvas.scale(dpr, dpr);
@@ -336,6 +358,15 @@ impl Backend {
         let (kept, unused): (Vec<BlurLayer>, Vec<BlurLayer>) =
             self.blurs.drain(..).partition(|b| b.used);
         self.blurs = kept;
+        let (kept, idle): (Vec<FadeLayer>, Vec<FadeLayer>) =
+            self.fades.drain(..).partition(|f| f.used);
+        self.fades = kept;
+        self.retired.extend(idle.into_iter().map(|f| f.src));
+        let (kept, idle): (Vec<StripLayers>, Vec<StripLayers>) =
+            self.strips.drain(..).partition(|s| s.used);
+        self.strips = kept;
+        self.retired
+            .extend(idle.into_iter().flat_map(|s| [s.src, s.out]));
         // A frame that blurred nothing forgets the sizes that failed, so the
         // next blur tries them again.
         if self.blurs.is_empty() {
@@ -405,6 +436,13 @@ impl Backend {
         Some(l)
     }
 
+    fn note_failed(&mut self, size: (u32, u32)) {
+        if self.blur_failed.len() >= 4 {
+            self.blur_failed.remove(0);
+        }
+        self.blur_failed.push(size);
+    }
+
     /// The offscreen pair for a `w`×`h` px blurred layer, kept while frames
     /// use it. `None` when an image cannot be made (the size is then not
     /// tried again).
@@ -417,10 +455,7 @@ impl Backend {
             return Some(*b);
         }
         let Some(ids) = self.target_images(2, w, h) else {
-            if self.blur_failed.len() >= 4 {
-                self.blur_failed.remove(0);
-            }
-            self.blur_failed.push((w, h));
+            self.note_failed((w, h));
             return None;
         };
         let b = BlurLayer {
@@ -466,20 +501,27 @@ impl Backend {
         origin: (f32, f32),
         dpr: f32,
     ) {
+        self.resume_offscreen(image, origin, dpr);
+        self.canvas
+            .clear_rect(0, 0, w, h, femtovg::Color::rgbaf(0.0, 0.0, 0.0, 0.0));
+    }
+
+    /// [`Self::begin_offscreen`] over what `image` already holds.
+    fn resume_offscreen(&mut self, image: ImageId, origin: (f32, f32), dpr: f32) {
+        self.targets.push(RenderTarget::Image(image));
         self.canvas.set_render_target(RenderTarget::Image(image));
         self.canvas.save();
         self.canvas.reset_transform();
         self.canvas.reset_scissor();
         self.canvas.set_global_alpha(1.0);
-        self.canvas
-            .clear_rect(0, 0, w, h, femtovg::Color::rgbaf(0.0, 0.0, 0.0, 0.0));
         self.canvas.scale(dpr, dpr);
         self.canvas.translate(-origin.0, -origin.1);
     }
 
     fn end_offscreen(&mut self) {
         self.canvas.restore();
-        self.canvas.set_render_target(self.base);
+        self.targets.pop();
+        self.canvas.set_render_target(self.target());
     }
 
     /// Redirects drawing into a new `w`×`h` px picture, cleared, with picture
@@ -509,6 +551,7 @@ impl Backend {
         (w, h): (u32, u32),
     ) -> Result<Vec<u8>, GpuError> {
         self.canvas.restore();
+        self.targets.pop();
         self.flush();
         // The picture's framebuffer is still bound after the flush, which is
         // what femtovg's screenshot reads.
@@ -600,7 +643,7 @@ impl Backend {
             );
         }
         self.canvas.restore();
-        self.canvas.set_render_target(self.base);
+        self.canvas.set_render_target(self.target());
     }
 
     /// Draws the summed row over `rect` (logical px) as it is.

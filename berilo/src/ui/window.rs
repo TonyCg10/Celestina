@@ -9,7 +9,7 @@ use celestina_ui::{view, DrawPart, DrawShape, View};
 
 use super::{
     address, compact, profile_ink, rail, resize, sidebar::sidebar, space_dialog, suggestions, Ui,
-    COMPACT_IN, PROFILE_LINE,
+    PROFILE_LINE,
 };
 
 /// `page` inside its plate: rounded, with the profile's colour as a line on
@@ -37,13 +37,13 @@ pub fn page_plate(profile: &Profile, page: View, right: bool, radius: f32) -> Vi
 }
 
 /// The column the window keeps on the left: the full sidebar or the rail.
-/// Its width glides when the mode changes (250 ms, at once under reduced
+/// Its width glides over the slow step when the mode changes (at once under reduced
 /// motion) and follows the pointer, undelayed, while the handle is dragged.
 fn slot(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let time = if ui.resize.is_some() {
         Duration::ZERO
     } else {
-        COMPACT_IN
+        cx.theme.motion.slow_time()
     };
     let width = cx.glide(
         Key::named("sidebar-slot"),

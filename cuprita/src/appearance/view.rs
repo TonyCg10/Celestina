@@ -8,11 +8,14 @@
 
 use celestina_app::{
     controls::{
-        check_capsule, segmented, text_field, thumbnail, thumbnail_height, ImageHandle, ThumbState,
+        check_capsule, segmented, slider, text_field, thumbnail, thumbnail_height, ImageHandle,
+        SliderSpec, ThumbState,
     },
     Glide, Key, Rect, View, ViewCx,
 };
-use std::time::Duration;
+use celestina_settings::{
+    AnimationSpeed, ContentChange, EdgeHeight, ScrollEdgeMode, ShadeStrength,
+};
 
 use celestina_app_kit::grid::GridLayout;
 use celestina_paint::{Role, TextStyle, Weight};
@@ -21,8 +24,9 @@ use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use taffy::{FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use super::{
-    density_key, fit_key, folder_key, grid_retry_key, motion_key, output_key, retry_key,
-    roundness_key, scale_key, tile_key,
+    content_change_key, density_key, edge_height_key, edge_key, fit_key, folder_key,
+    grid_retry_key, height_level, level, motion_key, output_key, retry_key, roundness_key,
+    scale_key, shade_key, shade_level, speed_key, tile_key,
     wallpaper::{Shown, Slot},
     Page, DENSITIES, FITS, FOLDER_FIELD, ROUNDNESSES, SCALES,
 };
@@ -30,9 +34,6 @@ use crate::{
     cards::{control_row, failure_card, failure_row, line, plain_row, section, title_style},
     copy,
 };
-
-/// The selection ring fades over this long, as every lighting does.
-const RING_GLIDE: Duration = Duration::from_millis(100);
 
 /// The wallpaper grid: 16:9 tiles that grow with the window to 260 px.
 fn wallpapers(gap: f32) -> GridLayout {
@@ -123,7 +124,7 @@ fn output_item(
         output_key(index),
         0,
         if selected { 1.0 } else { 0.0 },
-        Glide::linear(RING_GLIDE),
+        Glide::linear(cx.theme.motion.fast_time()),
     );
     if lit > 0.0 {
         parts.push(DrawPart {
@@ -458,12 +459,111 @@ fn text_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
         vec![motion],
         cx,
     );
+    let speed = choice_row(
+        Key::named("cuprita-appearance-speed-row"),
+        true,
+        copy::ANIMATION_SPEED,
+        speed_key(),
+        &copy::ANIMATION_SPEED_OPTIONS,
+        position(AnimationSpeed::ALL, appearance.animation_speed),
+        cx,
+    );
+    let change = choice_row(
+        Key::named("cuprita-appearance-content-row"),
+        true,
+        copy::CONTENT_CHANGE,
+        content_change_key(),
+        &copy::CONTENT_CHANGE_OPTIONS,
+        position(ContentChange::ALL, appearance.content_change),
+        cx,
+    );
     Some(section(
         2,
         copy::TEXT_AND_MOTION,
-        vec![size_row, motion_row],
+        vec![size_row, speed, change, motion_row],
         cx,
     ))
+}
+
+fn position<T: PartialEq>(all: &[T], chosen: T) -> usize {
+    all.iter().position(|option| *option == chosen).unwrap_or(0)
+}
+
+/// A label, a slider from `min` in `step`s and the value it stands at.
+#[allow(clippy::too_many_arguments)]
+fn px_row(
+    key: Key,
+    title: &str,
+    control: Key,
+    at: u8,
+    steps: u8,
+    value: String,
+    cx: &ViewCx<'_>,
+) -> View {
+    let spec = SliderSpec {
+        level: at,
+        max: steps,
+        mark: None,
+        glyph: None,
+        muted: None,
+    };
+    let text = view::text(
+        Key::indexed(
+            "cuprita-appearance-slider-value",
+            crate::cards::hash_of(key),
+        ),
+        &value,
+        TextStyle {
+            size: cx.theme.type_scale.row_secondary,
+            weight: Weight::Regular,
+            tabular: true,
+            role: Role::TextLo,
+        },
+    );
+    control_row(
+        key,
+        true,
+        title,
+        None,
+        vec![slider(control, &spec, true, cx), text],
+        cx,
+    )
+}
+
+fn scroll_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
+    let appearance = page.state.appearance()?;
+    let mut rows = vec![choice_row(
+        Key::named("cuprita-appearance-edge-row"),
+        false,
+        copy::SCROLL_EDGE,
+        edge_key(),
+        &copy::SCROLL_EDGE_OPTIONS,
+        position(ScrollEdgeMode::ALL, appearance.scroll_edge),
+        cx,
+    )];
+    if appearance.scroll_edge != ScrollEdgeMode::None {
+        rows.push(px_row(
+            Key::named("cuprita-appearance-edge-height-row"),
+            copy::SCROLL_EDGE_HEIGHT,
+            edge_height_key(),
+            height_level(appearance.scroll_edge_height),
+            level(EdgeHeight::MAX, EdgeHeight::MIN, EdgeHeight::STEP),
+            format!("{} px", appearance.scroll_edge_height.get()),
+            cx,
+        ));
+    }
+    if appearance.scroll_edge == ScrollEdgeMode::Shade {
+        rows.push(px_row(
+            Key::named("cuprita-appearance-shade-row"),
+            copy::SCROLL_SHADE,
+            shade_key(),
+            shade_level(appearance.scroll_shade),
+            level(ShadeStrength::MAX, ShadeStrength::MIN, ShadeStrength::STEP),
+            format!("{} %", appearance.scroll_shade.get()),
+            cx,
+        ));
+    }
+    Some(section(3, copy::SCROLLING, rows, cx))
 }
 
 /// The page while nothing has been read: each card says so.
@@ -508,6 +608,7 @@ pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
         shows_pictures = matches!(page.state.wallpaper(), Some(Ok(_)));
         let mut sections: Vec<View> = shape_section(page, cx).into_iter().collect();
         sections.extend(text_section(page, cx));
+        sections.extend(scroll_section(page, cx));
         sections.push(wallpaper_section(page, cx));
         sections
     };

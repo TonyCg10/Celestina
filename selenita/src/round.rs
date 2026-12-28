@@ -3,8 +3,6 @@
 //! left (off, the accent's disabled fill), and the neutral record button of
 //! the recording line, an icon button's circle on the control fill.
 
-use std::time::Duration;
-
 use celestina_app::{controls::Label, Glide, ViewCx};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{
@@ -18,9 +16,6 @@ use taffy::{AlignItems, JustifyContent};
 /// larger than the 32 px icon button and no token names it.
 pub const ROUND_SIZE: f32 = 40.0;
 
-/// A button's hover and press come in and go over this long, as the kit's.
-const WASH: Duration = Duration::from_millis(100);
-
 /// The plate at rest, with the hovered and the pressed fills laid over it at
 /// the amounts that glide to the pointer's state.
 fn washed(
@@ -33,7 +28,7 @@ fn washed(
     cx: &ViewCx<'_>,
 ) -> Vec<DrawPart> {
     let amount = |on: bool| if on { 1.0 } else { 0.0 };
-    let glide = Glide::linear(WASH);
+    let glide = Glide::linear(cx.theme.motion.fast_time());
     let over = cx.glide(key, 0, amount(lit.hovered), glide);
     let down = cx.glide(key, 1, amount(lit.pressed), glide);
     let plate = |ink: Ink| DrawPart {

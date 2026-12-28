@@ -204,6 +204,9 @@ mod tests {
             slow: 900,
             exit: 150,
             ceiling: 500,
+            swap_in: 80,
+            swap_out: 40,
+            percent: 100,
         };
         assert_eq!(Motion::Slow.duration(&ladder), Duration::from_millis(500));
         assert_eq!(Motion::Fast.duration(&ladder), Duration::from_millis(100));
@@ -260,9 +263,9 @@ mod tests {
     #[test]
     fn motion_durations_are_the_theme_ladder() {
         let ladder = celestina_paint::Theme::dark().motion;
-        assert_eq!(Motion::Fast.duration(&ladder), Duration::from_millis(100));
-        assert_eq!(Motion::Normal.duration(&ladder), Duration::from_millis(200));
-        assert_eq!(Motion::Slow.duration(&ladder), Duration::from_millis(350));
-        assert_eq!(Motion::Exit.duration(&ladder), Duration::from_millis(150));
+        assert_eq!(Motion::Fast.duration(&ladder), Duration::from_millis(70));
+        assert_eq!(Motion::Normal.duration(&ladder), Duration::from_millis(120));
+        assert_eq!(Motion::Slow.duration(&ladder), Duration::from_millis(220));
+        assert_eq!(Motion::Exit.duration(&ladder), Duration::from_millis(90));
     }
 }

@@ -182,12 +182,12 @@ fn the_layout_opens_the_drop_to_the_menus_size() {
 #[test]
 fn a_layout_before_the_drop_has_fallen_does_not_stop_it() {
     let (mut island, t0, item) = asked();
-    assert!(island.tray_menu_arrived(&item, menu(2), None, t0 + ms(100)));
-    for n in [150, 239, 300, 459] {
+    assert!(island.tray_menu_arrived(&item, menu(2), None, t0 + ms(63)));
+    for n in [95, 151, 189, 289] {
         step(&mut island, t0 + ms(n));
         assert!(island.sheets.wants_frame(t0 + ms(n)), "{n} ms");
     }
-    let done = t0 + ms(470);
+    let done = t0 + ms(300);
     step(&mut island, done);
     assert!(!island.sheets.wants_frame(done));
     assert!(shown_rect(&island, done).h > 0.0);
@@ -305,13 +305,13 @@ fn a_submenu_asks_about_to_show_and_the_window_follows_its_height() {
     );
     assert!(island.sheets.is_open(), "the window stays");
     // The back row and three entries: the window morphs to them, on the
-    // 200 ms ONE_UI curve, not in a step.
+    // 120 ms ONE_UI curve, not in a step.
     let (root, sub) = (
         16.0 + 2.0 * island.theme.row_height,
         16.0 + 4.0 * island.theme.row_height,
     );
-    step(&mut island, t + ms(50));
-    let mid = shown_rect(&island, t + ms(50)).h;
+    step(&mut island, t + ms(30));
+    let mid = shown_rect(&island, t + ms(30)).h;
     assert!(mid > root && mid < sub, "{mid} between {root} and {sub}");
     let want = root + (sub - root) * celestina_ui::ONE_UI.eval(0.25);
     assert!((mid - want).abs() < 0.01, "{mid} vs {want}");

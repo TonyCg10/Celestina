@@ -1492,7 +1492,7 @@ mod tests {
             vec![UiEvent::Click(row_key(0))]
         );
         assert_eq!(tree.highlight().pressed, None);
-        assert!(tree.is_animating(t1 + Duration::from_millis(300)));
+        assert!(tree.is_animating(t1 + Duration::from_millis(150)));
         assert!(!tree.is_animating(t1 + dur(Motion::Slow)));
         assert_eq!(tree.scale(rows[0], t1 + dur(Motion::Slow)), 1.0);
     }

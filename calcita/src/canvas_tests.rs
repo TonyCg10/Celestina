@@ -654,7 +654,7 @@ fn the_document_view_is_the_bar_over_the_canvas() {
 }
 
 #[test]
-fn a_new_tile_fades_in_over_150_ms_and_the_stand_ins_wait_for_it() {
+fn a_new_tile_fades_in_over_90_ms_and_the_stand_ins_wait_for_it() {
     let mut doc = bench(3);
     doc.set_viewport((800.0, 600.0));
     feed(&mut doc);
@@ -665,10 +665,10 @@ fn a_new_tile_fades_in_over_150_ms_and_the_stand_ins_wait_for_it() {
     assert_eq!(doc.tile_alpha(tile, false), 0.0, "uploaded, not yet drawn");
     assert!(doc.step(t0, false), "the fade asks for frames");
     assert_eq!(doc.tile_alpha(tile, false), 0.0);
-    doc.step(t0 + Duration::from_millis(75), false);
+    doc.step(t0 + Duration::from_millis(45), false);
     let half = doc.tile_alpha(tile, false);
     assert!(half > 0.4 && half < 0.6, "{half}");
-    assert!(!doc.step(t0 + Duration::from_millis(200), false));
+    assert!(!doc.step(t0 + Duration::from_millis(120), false));
     assert_eq!(doc.tile_alpha(tile, false), 1.0);
 }
 

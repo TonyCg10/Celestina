@@ -798,12 +798,12 @@ fn entering_fades_card_then_screen_before_handover() {
     let began = rig.login.entering_since().expect("entering");
     // Nothing reaches greetd yet, and the loop is woken for the handover.
     assert!(sent(&effects).is_empty(), "{effects:?}");
-    let release = began + Duration::from_millis(700);
+    let release = began + Duration::from_millis(440);
     assert!(wakes(&effects).contains(&release), "{effects:?}");
     // The card goes first, then the screen; black when the start leaves.
     assert_eq!(exit_levels(began, began + EXIT_CARD, false), (0.0, 0.0));
     assert_eq!(exit_levels(began, release, false), (0.0, 1.0));
-    rig.later(Duration::from_millis(699));
+    rig.later(Duration::from_millis(439));
     let early = rig.login.feed(Input::Tick, rig.now);
     assert!(sent(&early).is_empty(), "{early:?}");
     // A wake the machine asks for meanwhile never passes the handover.

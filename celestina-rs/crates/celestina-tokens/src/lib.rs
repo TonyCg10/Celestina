@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn scalars_keep_their_units() {
         assert_eq!((radius::LG, radius::MD, radius::SM), (20.0, 12.0, 8.0));
-        assert_eq!((motion::FAST_MS, motion::CEILING_MS), (100, 500));
+        assert_eq!((motion::FAST_MS, motion::CEILING_MS), (70, 320));
         assert_eq!(type_scale::BODY, 13.0);
         assert_eq!(type_scale::scales::LARGER, 1.3);
         assert_eq!(type_scale::WEIGHT_TITLE, 500);

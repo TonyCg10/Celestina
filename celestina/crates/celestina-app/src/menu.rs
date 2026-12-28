@@ -18,14 +18,15 @@
 //!
 //! A menu that closes (a choice, Escape, a press in the window, its parent
 //! closing) leaves as app content swaps out: its surface stays
-//! [`SWAP_OUT`] while what it shows fades and blurs, without the
+//! the swap-out step while what it shows fades and blurs, without the
 //! compositor's blur and deaf to input, then the popup closes itself. Under
 //! reduced motion, and when the compositor dismisses it, it goes at once.
 #![forbid(unsafe_code)]
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
-use celestina_ui::{blur_reach, SWAP_BLUR, SWAP_OUT};
+use celestina_tokens::generated::motion;
+use celestina_ui::{blur_reach, Motion, SWAP_BLUR};
 
 pub(crate) use celestina_app_kit::menu::{glass_blur_region, placement, placement_at};
 use celestina_app_kit::menu::{
@@ -93,14 +94,14 @@ pub(crate) enum MenuOutcome {
     Close,
 }
 
-/// How long after it opens a menu's glass is half faded in (0.45 of the
-/// 240 ms swap, whose fade in runs over 0.2..0.7).
-const BLUR_AFTER: std::time::Duration = std::time::Duration::from_millis(108);
+/// The share of a reveal at which a menu's glass is half faded in (its fade
+/// runs over 0.2..0.7 of it).
+const GLASS_AFTER: f32 = 0.45;
 
 /// A menu's tree: it opens fading in sharpening, as app content swaps.
 fn menu_tree(reduced_motion: bool, theme: &Theme) -> Tree {
     let mut tree = Tree::new(reduced_motion, theme);
-    tree.swap_by_fading();
+    tree.reveal_by_fading();
     tree.fade_in_first();
     tree
 }
@@ -178,7 +179,8 @@ impl MenuCore {
     /// does not leave. Its time is up once the opacity is 0.
     pub(crate) fn exit_at(&self, now: Instant) -> Option<(f32, f32)> {
         let elapsed = now.saturating_duration_since(self.leaving?);
-        let share = (elapsed.as_secs_f32() / SWAP_OUT.as_secs_f32()).min(1.0);
+        let out = self.theme.motion.ms(motion::SWAP_OUT_MS);
+        let share = (elapsed.as_secs_f32() / out.as_secs_f32()).min(1.0);
         Some((1.0 - share, SWAP_BLUR * share))
     }
 
@@ -604,7 +606,14 @@ impl PopupShell for MenuPopup {
         // goes as the menu starts leaving.
         if exit.is_some() {
             cx.ctl.set_blur_region(&[]);
-        } else if cx.blur_available && core.opened.is_some_and(|at| now >= at + BLUR_AFTER) {
+        } else if cx.blur_available
+            && core.opened.is_some_and(|at| {
+                now >= at
+                    + Motion::Normal
+                        .duration(&core.theme.motion)
+                        .mul_f32(GLASS_AFTER)
+            })
+        {
             cx.ctl
                 .set_blur_region(&glass_blur_region(whole, painter.theme().radius_lg));
         }

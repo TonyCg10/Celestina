@@ -241,7 +241,7 @@ fn a_chosen_tile_still_loading_shows_its_ring() {
 }
 
 #[test]
-fn a_new_choice_fades_its_ring_and_badge_in_over_100_ms() {
+fn a_new_choice_fades_its_ring_and_badge_in_over_70_ms() {
     use std::{cell::Cell, rc::Rc};
     let chosen = Rc::new(Cell::new(false));
     let shared = Rc::clone(&chosen);
@@ -251,16 +251,16 @@ fn a_new_choice_fades_its_ring_and_badge_in_over_100_ms() {
     assert!(ring(&bench).is_none());
     chosen.set(true);
     bench.advance(0);
-    bench.advance(50);
+    bench.advance(35);
     let alpha = ring(&bench).expect("the ring on its way").ink.alpha;
     assert!(alpha > 0.0 && alpha < 1.0, "{alpha}");
     let view = bench.view_of(key()).expect("the tile shows");
     let badge = child(view, "badge").expect("the badge on its way").opacity;
     assert!(badge > 0.0 && badge < 1.0, "{badge}");
-    bench.advance(100);
+    bench.advance(70);
     assert_eq!(ring(&bench).expect("the ring").ink.alpha, 1.0);
     chosen.set(false);
     bench.advance(0);
-    bench.advance(100);
+    bench.advance(70);
     assert!(ring(&bench).is_none());
 }

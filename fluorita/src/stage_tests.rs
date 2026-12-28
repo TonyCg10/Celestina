@@ -58,7 +58,7 @@ fn cell() -> Rect {
 }
 
 /// After the grow and the backdrop's fade in.
-const SETTLED: Duration = Duration::from_millis(480);
+const SETTLED: Duration = Duration::from_millis(240);
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
@@ -77,6 +77,7 @@ fn open(items: Vec<Entry>, index: usize, now: Instant) -> (Stage, Vec<Ask>) {
         },
         now,
         false,
+        ladder(),
     );
     let poster = Light {
         rgba: vec![0; 16],
@@ -113,11 +114,11 @@ fn opening_grows_from_the_cell_and_then_the_backdrop_fades_in() {
     let (stage, asks) = open(vec![entry("/m/a.jpg", MediaKind::Image)], 0, now);
 
     assert_eq!(stage.revealed(now).grow, 0.0);
-    assert_eq!(stage.revealed(now + ms(240)).grow, 1.0);
-    assert_eq!(stage.revealed(now + ms(240)).backdrop, 0.0);
+    assert_eq!(stage.revealed(now + ms(120)).grow, 1.0);
+    assert_eq!(stage.revealed(now + ms(120)).backdrop, 0.0);
     assert_eq!(stage.revealed(now + SETTLED).backdrop, 1.0);
     assert!(
-        stage.wake_in(now + ms(100)).is_some(),
+        stage.wake_in(now + ms(50)).is_some(),
         "frames while it moves"
     );
     assert!(
@@ -140,6 +141,7 @@ fn opening_grows_from_the_cell_and_then_the_backdrop_fades_in() {
         },
         now,
         true,
+        ladder(),
     );
     reduced.tick(now + ms(250));
     assert_eq!(
@@ -147,7 +149,7 @@ fn opening_grows_from_the_cell_and_then_the_backdrop_fades_in() {
         1.0,
         "reduced motion: no grow"
     );
-    assert_eq!(reduced.revealed(now + ms(350)).backdrop, 1.0);
+    assert_eq!(reduced.revealed(now + ms(320)).backdrop, 1.0);
 }
 
 #[test]
@@ -160,7 +162,7 @@ fn the_reveal_waits_for_the_first_picture_but_not_for_ever() {
         view: VIEW,
         scale: 1.0,
     };
-    let (mut stage, _) = Stage::open(opening(), now, false);
+    let (mut stage, _) = Stage::open(opening(), now, false, ladder());
     assert_eq!(
         stage.revealed(now + ms(100)).grow,
         0.0,
@@ -183,7 +185,7 @@ fn the_reveal_waits_for_the_first_picture_but_not_for_ever() {
     assert_eq!(stage.revealed(now + ms(100)).grow, 0.0);
     assert!(stage.revealed(now + ms(220)).grow > 0.0);
 
-    let (mut slow, _) = Stage::open(opening(), now, false);
+    let (mut slow, _) = Stage::open(opening(), now, false, ladder());
     slow.tick(now + ms(250));
     assert!(
         slow.revealed(now + ms(370)).grow > 0.0,
@@ -202,15 +204,15 @@ fn escape_takes_the_backdrop_away_and_shrinks_back_to_the_cell() {
 
     assert!(stage.closing());
     assert_eq!(stage.revealed(settled).grow, 1.0);
-    assert_eq!(stage.revealed(settled + ms(150)).backdrop, 0.0);
+    assert_eq!(stage.revealed(settled + ms(90)).backdrop, 0.0);
     assert_eq!(
-        stage.revealed(settled + ms(150)).grow,
+        stage.revealed(settled + ms(90)).grow,
         1.0,
         "the shrink waits"
     );
-    assert_eq!(stage.revealed(settled + ms(390)).grow, 0.0);
-    assert!(stage.tick(settled + ms(389)).is_empty());
-    assert_eq!(stage.tick(settled + ms(390)), vec![Ask::Closed]);
+    assert_eq!(stage.revealed(settled + ms(210)).grow, 0.0);
+    assert!(stage.tick(settled + ms(209)).is_empty());
+    assert_eq!(stage.tick(settled + ms(210)), vec![Ask::Closed]);
 }
 
 #[test]
@@ -229,10 +231,10 @@ fn escape_with_the_cell_out_of_sight_fades_the_picture_where_it_stands() {
 
     stage.escape(settled);
 
-    assert_eq!(stage.revealed(settled + ms(150)).picture, 1.0);
-    let mid = stage.revealed(settled + ms(225));
+    assert_eq!(stage.revealed(settled + ms(90)).picture, 1.0);
+    let mid = stage.revealed(settled + ms(135));
     assert!(mid.picture > 0.0 && mid.picture < 1.0 && mid.grow == 1.0);
-    assert_eq!(stage.tick(settled + ms(300)), vec![Ask::Closed]);
+    assert_eq!(stage.tick(settled + ms(180)), vec![Ask::Closed]);
 }
 
 #[test]
@@ -853,6 +855,7 @@ fn track_opens_with_its_cover() {
         },
         now,
         false,
+        ladder(),
     );
     assert!(
         matches!(narrow.look(), Look::Track { cover, .. } if (cover - 168.0).abs() < 0.01),
@@ -1056,4 +1059,9 @@ fn a_new_zoom_level_glides_and_reduced_motion_zooms_at_once() {
         stage.zoom_level(),
         "reduced motion zooms at once"
     );
+}
+
+/// The default theme's ladder.
+fn ladder() -> celestina_ui::MotionMs {
+    celestina_paint::Theme::dark().motion
 }

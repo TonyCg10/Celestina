@@ -175,6 +175,7 @@ pub struct TextEditor {
     /// First line on screen and how many px of it are scrolled away.
     top: usize,
     top_px: f32,
+    reach: f32,
     scroll_x: f32,
     wheel: (f32, f32),
     reveal: bool,
@@ -256,6 +257,7 @@ impl TextEditor {
             marks: Vec::new(),
             top: 0,
             top_px: 0.0,
+            reach: 0.0,
             scroll_x: 0.0,
             wheel: (0.0, 0.0),
             reveal: false,
@@ -438,6 +440,22 @@ impl TextEditor {
 
     pub(crate) fn lines(&self) -> &TextLines {
         &self.lines
+    }
+
+    /// The px of text hidden above and below the rows on screen, for the
+    /// scroll edge: past a whole line only that there is more is known.
+    pub(crate) fn hidden(&self) -> (f32, f32) {
+        let height = self.size.1;
+        let above = if self.top == 0 { self.top_px } else { height };
+        let row = self.lines.row_height();
+        let below = self.rows.last().map_or(0.0, |last| {
+            if last.line + 1 < self.lines.len() {
+                height
+            } else {
+                (last.y + row - height).max(0.0)
+            }
+        });
+        (above, below)
     }
 
     pub(crate) fn scroll_x(&self) -> f32 {
@@ -950,15 +968,36 @@ impl TextEditor {
         }
     }
 
+    fn rows_below(&mut self, text: &mut TextSystem, line: usize, row: usize, max: f32) -> f32 {
+        let row_h = self.lines.row_height();
+        let mut rows = self.lines.layout(text, line).saturating_sub(row + 1);
+        let mut next = line + 1;
+        while (rows as f32) * row_h < max && next < self.lines.len() {
+            rows += self.lines.layout(text, next);
+            next += 1;
+        }
+        (rows as f32 * row_h).min(max)
+    }
+
+    /// The person's scroll edge, which the caret stays clear of.
+    pub(crate) fn set_reach(&mut self, reach: f32) {
+        self.reach = reach;
+    }
+
     fn reveal_caret(&mut self, text: &mut TextSystem, text_w: f32) {
         let row_h = self.lines.row_height();
         let (cl, cc) = self.cursor;
         self.lines.layout(text, cl);
         let (cx, crow) = self.lines.caret(cl, cc).unwrap_or((0.0, 0));
         let caret_top = crow as f32 * row_h;
-        if cl < self.top || (cl == self.top && caret_top < self.top_px) {
+        // The caret stays clear of the scroll edge, as far as there is text
+        // past it on that side.
+        let margin = self.reach.min(((self.size.1 - row_h) / 2.0).max(0.0));
+        let below = self.rows_below(text, cl, crow, margin);
+        if cl < self.top || (cl == self.top && caret_top < self.top_px + margin) {
             self.top = cl;
             self.top_px = caret_top;
+            self.scroll_by(text, -margin);
         } else {
             let mut y = -self.top_px;
             let mut line = self.top;
@@ -970,10 +1009,15 @@ impl TextEditor {
                 // Far below: start from the caret's line and walk up.
                 self.top = cl;
                 self.top_px = caret_top;
-                self.scroll_by(text, -(self.size.1 - row_h).max(0.0));
+                self.scroll_by(text, -(self.size.1 - row_h - below).max(0.0));
             } else {
-                let bottom = y + caret_top + row_h;
-                if bottom > self.size.1 {
+                let at = y + caret_top;
+                let bottom = at + row_h + below;
+                if at < margin {
+                    self.top = cl;
+                    self.top_px = caret_top;
+                    self.scroll_by(text, -margin);
+                } else if bottom > self.size.1 {
                     self.scroll_by(text, bottom - self.size.1);
                 }
             }
@@ -1014,6 +1058,38 @@ mod tests {
         let mut e = TextEditor::new();
         e.set_text(text);
         e
+    }
+
+    #[test]
+    fn the_caret_stays_clear_of_the_scroll_edge() {
+        let style = EditorStyle {
+            font_px: 13.0,
+            line_height: 1.5,
+            wrap: false,
+            gutter: false,
+        };
+        let mut e = editor(&"a\n".repeat(60));
+        e.set_reach(28.0);
+        let mut text = crate::testing::system();
+        e.prepare(&mut text, (300.0, 200.0), &style, 1.0);
+        let h = e.lines.row_height();
+        let top_of = |e: &TextEditor, line: f32| (line - e.top as f32) * h - e.top_px;
+        for (line, edge) in [(30, "bottom"), (12, "top")] {
+            e.set_cursor((line, 0));
+            e.prepare(&mut text, (300.0, 200.0), &style, 1.0);
+            let y = top_of(&e, line as f32);
+            assert!((27.5..=200.5 - 28.0 - h).contains(&y), "{edge}: {y}");
+        }
+        e.set_cursor((0, 0));
+        e.prepare(&mut text, (300.0, 200.0), &style, 1.0);
+        assert_eq!(top_of(&e, 0.0), 0.0, "the start is a real end");
+        e.set_cursor((60, 0));
+        e.prepare(&mut text, (300.0, 200.0), &style, 1.0);
+        assert_eq!(
+            top_of(&e, 60.0),
+            200.0 - h,
+            "so is the end: no blank past it"
+        );
     }
 
     #[test]

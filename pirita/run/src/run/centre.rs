@@ -605,7 +605,7 @@ fn strip_view(model: &Model, cx: &ViewCx<'_>) -> View {
         Key::named("pirita-centre-enter"),
         0,
         target,
-        Glide::standard(Duration::from_millis(u64::from(motion::SLOW_MS))),
+        Glide::standard(cx.theme.motion.slow_time()),
     );
     // Reduced motion fades only: no scale.
     let scale = if cx.reduced_motion {

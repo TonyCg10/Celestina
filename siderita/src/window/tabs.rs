@@ -117,7 +117,11 @@ pub fn strip(frame: &Frame<'_, '_>, tabs: &[Tab], active: usize, rect: Rect) -> 
             .child(frame.ghost_button(close_key(i), "x", copy::TAB_CLOSE.to_owned(), CLOSE, false));
         if current {
             chip.style.position = Position::Relative;
-            chip = chip.child(current_mark("siderita-tab-mark", TAB_HEIGHT / 2.0));
+            chip = chip.child(
+                current_mark("siderita-tab-mark", TAB_HEIGHT / 2.0)
+                    .slides()
+                    .at_once(),
+            );
         }
         strip = strip.child(chip);
     }

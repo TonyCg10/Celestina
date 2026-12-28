@@ -6,6 +6,7 @@
 use std::time::{Duration, Instant};
 
 use celestina_paint::Rect;
+use celestina_ui::MotionMs;
 use celestina_ui::ONE_UI;
 
 /// Width and height in logical px.
@@ -250,16 +251,6 @@ impl IdleClock {
     }
 }
 
-/// How long the picture takes to grow from its cell, and then the backdrop
-/// to fade in.
-pub const GROW: Duration = Duration::from_millis(240);
-/// The backdrop's fade in, after the grow.
-pub const BACKDROP_IN: Duration = Duration::from_millis(240);
-/// The backdrop's and the chrome's way out, before the shrink.
-pub const BACKDROP_OUT: Duration = Duration::from_millis(150);
-/// A fade that stays under reduced motion: opacity only.
-pub const REDUCED_FADE: Duration = Duration::from_millis(100);
-
 /// What a [`Reveal`] shows at an instant, each 0..=1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shown {
@@ -282,13 +273,17 @@ struct Leaving {
 /// The stage opening and closing: the picture grows from its cell, and only
 /// then the backdrop fades in; closing is the reverse, the backdrop first.
 /// Without a cell the picture and the backdrop fade in together and the
-/// picture fades out where it stands. Reduced motion keeps the fades (100 ms)
-/// and drops the grow.
+/// picture fades out where it stands. Reduced motion keeps the fades (the fast
+/// step) and drops the grow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reveal {
     opened: Instant,
     from_cell: bool,
     reduced: bool,
+    /// The ladder steps it was opened with: the grow, the fade in and out.
+    grow: Duration,
+    fade_in: Duration,
+    fade_out: Duration,
     leaving: Option<Leaving>,
 }
 
@@ -300,11 +295,22 @@ fn ramp(since: Duration, over: Duration) -> f32 {
 }
 
 impl Reveal {
-    pub fn open(now: Instant, from_cell: bool, reduced: bool) -> Reveal {
+    pub fn open(now: Instant, from_cell: bool, reduced: bool, ladder: &MotionMs) -> Reveal {
         Reveal {
             opened: now,
             from_cell: from_cell && !reduced,
             reduced,
+            grow: ladder.normal_time(),
+            fade_in: if reduced {
+                ladder.fast_time()
+            } else {
+                ladder.normal_time()
+            },
+            fade_out: if reduced {
+                ladder.fast_time()
+            } else {
+                ladder.exit_time()
+            },
             leaving: None,
         }
     }
@@ -313,23 +319,7 @@ impl Reveal {
         if self.reduced {
             Duration::ZERO
         } else {
-            GROW
-        }
-    }
-
-    fn fade_in(&self) -> Duration {
-        if self.reduced {
-            REDUCED_FADE
-        } else {
-            BACKDROP_IN
-        }
-    }
-
-    fn fade_out(&self) -> Duration {
-        if self.reduced {
-            REDUCED_FADE
-        } else {
-            BACKDROP_OUT
+            self.grow
         }
     }
 
@@ -345,7 +335,7 @@ impl Reveal {
     pub fn at(&self, now: Instant) -> Shown {
         let Some(leaving) = self.leaving else {
             let since = now.saturating_duration_since(self.opened);
-            let backdrop = ONE_UI.eval(ramp(since.saturating_sub(self.delay()), self.fade_in()));
+            let backdrop = ONE_UI.eval(ramp(since.saturating_sub(self.delay()), self.fade_in));
             let grow = if self.from_cell {
                 ONE_UI.eval(ramp(since, self.grow_time()))
             } else {
@@ -359,7 +349,7 @@ impl Reveal {
         };
         let since = now.saturating_duration_since(leaving.at);
         let from = leaving.from;
-        let first = self.fade_out().mul_f32(from.backdrop);
+        let first = self.fade_out.mul_f32(from.backdrop);
         let backdrop = from.backdrop * (1.0 - ramp(since, first));
         let after = since.saturating_sub(first);
         if leaving.to_cell {
@@ -373,7 +363,7 @@ impl Reveal {
             Shown {
                 grow: from.grow,
                 backdrop,
-                picture: from.picture * (1.0 - ramp(after, self.fade_out())),
+                picture: from.picture * (1.0 - ramp(after, self.fade_out)),
             }
         }
     }
@@ -398,7 +388,7 @@ impl Reveal {
     pub fn settled(&self, now: Instant) -> bool {
         match self.leaving {
             None => {
-                let end = self.delay() + self.fade_in();
+                let end = self.delay() + self.fade_in;
                 now.saturating_duration_since(self.opened) >= end
             }
             Some(_) => self.closed(now),
@@ -410,28 +400,27 @@ impl Reveal {
         let Some(leaving) = self.leaving else {
             return false;
         };
-        let first = self.fade_out().mul_f32(leaving.from.backdrop);
+        let first = self.fade_out.mul_f32(leaving.from.backdrop);
         let tail = if leaving.to_cell {
             self.grow_time()
         } else {
-            self.fade_out()
+            self.fade_out
         };
         now.saturating_duration_since(leaving.at) >= first + tail
     }
 }
 
 /// The position of the stage among its items, a whole number at rest: it
-/// glides to another item over [`SLIDE`] on the standard curve, from where it
+/// glides to another item over the normal step on the standard curve, from where it
 /// is when asked again, never from further than one item away.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slide {
     from: f32,
     to: f32,
     start: Option<Instant>,
+    /// How long the glide under way takes.
+    time: Duration,
 }
-
-/// One slide from item to item.
-pub const SLIDE: Duration = Duration::from_millis(240);
 
 impl Slide {
     pub fn at_rest(index: usize) -> Slide {
@@ -439,6 +428,7 @@ impl Slide {
             from: index as f32,
             to: index as f32,
             start: None,
+            time: Duration::ZERO,
         }
     }
 
@@ -446,7 +436,7 @@ impl Slide {
     pub fn at(&self, now: Instant) -> f32 {
         match self.start {
             Some(start) => {
-                let e = ONE_UI.eval(ramp(now.saturating_duration_since(start), SLIDE));
+                let e = ONE_UI.eval(ramp(now.saturating_duration_since(start), self.time));
                 self.from + (self.to - self.from) * e
             }
             None => self.to,
@@ -454,19 +444,20 @@ impl Slide {
     }
 
     /// Glide to `index`; with `reduced` the position jumps.
-    pub fn go(&mut self, index: usize, now: Instant, reduced: bool) {
+    pub fn go(&mut self, index: usize, now: Instant, reduced: bool, ladder: &MotionMs) {
         let to = index as f32;
         let here = self.at(now).clamp(to - 1.0, to + 1.0);
         *self = Slide {
             from: here,
             to,
             start: (!reduced && here != to).then_some(now),
+            time: ladder.normal_time(),
         };
     }
 
     pub fn moving(&self, now: Instant) -> bool {
         self.start
-            .is_some_and(|start| now.saturating_duration_since(start) < SLIDE)
+            .is_some_and(|start| now.saturating_duration_since(start) < self.time)
     }
 }
 

@@ -10,7 +10,6 @@ use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{icon, opacity, radius};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Plate};
 use hematita_engine::locations::{Location, LocationKind};
-use std::time::Duration;
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
 use super::{locations_key, Storage};
@@ -22,9 +21,6 @@ use crate::{
 
 /// The width of the fill column, px at text scale 1. Token candidate.
 const USAGE_WIDTH: f32 = 160.0;
-
-/// How long the fill takes to reach a new reading.
-const METER_GLIDE: Duration = Duration::from_millis(200);
 
 pub fn row_key(at: usize) -> Key {
     Key::indexed("hematita-storage-location", at as u64)
@@ -116,7 +112,12 @@ fn location_row(at: usize, location: &Location, width: f32, cursor: bool, cx: &V
         false,
         Role::TextLo,
     );
-    let fill = cx.glide(part(0), 0, share(location), Glide::standard(METER_GLIDE));
+    let fill = cx.glide(
+        part(0),
+        0,
+        share(location),
+        Glide::standard(cx.theme.motion.normal_time()),
+    );
     let meter = view::draw(
         part(0),
         vec![

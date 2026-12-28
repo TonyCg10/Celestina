@@ -18,6 +18,8 @@ use celestina_core::atomic_file;
 use celestina_core::xdg;
 use celestina_tokens::{Density, Roundness};
 
+use crate::motion::{AnimationSpeed, ContentChange, EdgeHeight, ScrollEdgeMode, ShadeStrength};
+
 use crate::SettingsError;
 
 /// The variable that forces reduced motion on, whatever the file says: the
@@ -32,6 +34,13 @@ const REDUCED_MOTION_KEY: &str = "reduced_motion";
 const TEXT_SCALE_KEY: &str = "text_scale";
 const DENSITY_KEY: &str = "density";
 const ROUNDNESS_KEY: &str = "roundness";
+const ANIMATION_SPEED_KEY: &str = "animation_speed";
+const CONTENT_CHANGE_KEY: &str = "content_change";
+const SCROLL_EDGE_KEY: &str = "scroll_edge";
+const SCROLL_EDGE_HEIGHT_KEY: &str = "scroll_edge_height";
+const SCROLL_SHADE_KEY: &str = "scroll_shade";
+/// How many root keys this module owns.
+const KEYS: usize = 9;
 
 /// How large the suite draws its text, as a factor on the theme's type roles.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -86,6 +95,11 @@ pub struct Appearance {
     pub text_scale: TextScale,
     pub density: Density,
     pub roundness: Roundness,
+    pub animation_speed: AnimationSpeed,
+    pub content_change: ContentChange,
+    pub scroll_edge: ScrollEdgeMode,
+    pub scroll_edge_height: EdgeHeight,
+    pub scroll_shade: ShadeStrength,
 }
 
 /// `$XDG_CONFIG_HOME/celestina/appearance.toml`.
@@ -198,7 +212,7 @@ fn read_file(path: &Path) -> Appearance {
     }
 }
 
-/// Writes the four root keys, atomically, keeping every other line of the file.
+/// Writes the root keys (a newer one only once it is not the default), atomically, keeping every other line of the file.
 ///
 /// # Errors
 ///
@@ -235,6 +249,11 @@ pub(crate) enum Known {
     TextScale,
     Density,
     Roundness,
+    AnimationSpeed,
+    ContentChange,
+    ScrollEdge,
+    ScrollEdgeHeight,
+    ScrollShade,
 }
 
 /// What one line of the file is, as far as this module cares.
@@ -366,6 +385,11 @@ pub(crate) fn classify<'a>(lines: &[&'a str]) -> Vec<Line<'a>> {
             TEXT_SCALE_KEY => kinds.push(Line::Known(Known::TextScale, value)),
             DENSITY_KEY => kinds.push(Line::Known(Known::Density, value)),
             ROUNDNESS_KEY => kinds.push(Line::Known(Known::Roundness, value)),
+            ANIMATION_SPEED_KEY => kinds.push(Line::Known(Known::AnimationSpeed, value)),
+            CONTENT_CHANGE_KEY => kinds.push(Line::Known(Known::ContentChange, value)),
+            SCROLL_EDGE_KEY => kinds.push(Line::Known(Known::ScrollEdge, value)),
+            SCROLL_EDGE_HEIGHT_KEY => kinds.push(Line::Known(Known::ScrollEdgeHeight, value)),
+            SCROLL_SHADE_KEY => kinds.push(Line::Known(Known::ScrollShade, value)),
             _ => {
                 let trimmed = value.trim_start();
                 for delimiter in ["\"\"\"", "'''"] {
@@ -435,6 +459,29 @@ fn boolean(
     }
 }
 
+/// A whole number; one that is not is the default (logged), as [`choice`].
+fn number(
+    raw: &str,
+    line: usize,
+    seen: &mut bool,
+    repeated: &'static str,
+) -> Result<Option<u16>, Malformed> {
+    if std::mem::replace(seen, true) {
+        return Err(Malformed {
+            line,
+            reason: repeated,
+        });
+    }
+    let value = match scalar(raw) {
+        Scalar::Bare(word) => word.parse().ok(),
+        Scalar::Text(_) => None,
+    };
+    if value.is_none() {
+        eprintln!("celestina-settings: line {line}: unknown value, using the default");
+    }
+    Ok(value)
+}
+
 /// A density or roundness value; one this release does not know is that key's
 /// default (logged), so it does not take the other keys with it.
 fn choice<T: Default>(
@@ -467,6 +514,7 @@ pub(crate) fn parse(text: &str) -> Result<Appearance, Malformed> {
     let mut seen_scale = false;
     let mut seen_density = false;
     let mut seen_roundness = false;
+    let mut seen = [false; KEYS];
     for (index, kind) in classify(&lines).into_iter().enumerate() {
         let line = index + 1;
         let (key, raw) = match kind {
@@ -518,6 +566,51 @@ pub(crate) fn parse(text: &str) -> Result<Appearance, Malformed> {
                     Roundness::from_name,
                 )?;
             }
+            Known::AnimationSpeed => {
+                value.animation_speed = choice(
+                    raw,
+                    line,
+                    &mut seen[key as usize],
+                    "animation_speed is repeated",
+                    AnimationSpeed::from_name,
+                )?;
+            }
+            Known::ContentChange => {
+                value.content_change = choice(
+                    raw,
+                    line,
+                    &mut seen[key as usize],
+                    "content_change is repeated",
+                    ContentChange::from_name,
+                )?;
+            }
+            Known::ScrollEdge => {
+                value.scroll_edge = choice(
+                    raw,
+                    line,
+                    &mut seen[key as usize],
+                    "scroll_edge is repeated",
+                    ScrollEdgeMode::from_name,
+                )?;
+            }
+            Known::ScrollEdgeHeight => {
+                let read = number(
+                    raw,
+                    line,
+                    &mut seen[key as usize],
+                    "scroll_edge_height is repeated",
+                )?;
+                value.scroll_edge_height = read.map_or_else(EdgeHeight::default, EdgeHeight::new);
+            }
+            Known::ScrollShade => {
+                let read = number(
+                    raw,
+                    line,
+                    &mut seen[key as usize],
+                    "scroll_shade is repeated",
+                )?;
+                value.scroll_shade = read.map_or_else(ShadeStrength::default, ShadeStrength::new);
+            }
         }
     }
     Ok(value)
@@ -548,6 +641,32 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
         format!("{TEXT_SCALE_KEY} = \"{}\"", value.text_scale.as_str()),
         format!("{DENSITY_KEY} = \"{}\"", value.density.as_str()),
         format!("{ROUNDNESS_KEY} = \"{}\"", value.roundness.as_str()),
+        format!(
+            "{ANIMATION_SPEED_KEY} = \"{}\"",
+            value.animation_speed.as_str()
+        ),
+        format!(
+            "{CONTENT_CHANGE_KEY} = \"{}\"",
+            value.content_change.as_str()
+        ),
+        format!("{SCROLL_EDGE_KEY} = \"{}\"", value.scroll_edge.as_str()),
+        format!(
+            "{SCROLL_EDGE_HEIGHT_KEY} = {}",
+            value.scroll_edge_height.get()
+        ),
+        format!("{SCROLL_SHADE_KEY} = {}", value.scroll_shade.get()),
+    ];
+    // A newer key at its default is not added to a file that lacks it.
+    let skip = [
+        false,
+        false,
+        false,
+        false,
+        value.animation_speed == AnimationSpeed::default(),
+        value.content_change == ContentChange::default(),
+        value.scroll_edge == ScrollEdgeMode::default(),
+        value.scroll_edge_height == EdgeHeight::default(),
+        value.scroll_shade == ShadeStrength::default(),
     ];
     let pieces: Vec<&str> = existing.split_inclusive('\n').collect();
     let bodies: Vec<&str> = pieces
@@ -559,13 +678,13 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
         })
         .collect();
     let mut output = String::with_capacity(existing.len() + 128);
-    let mut written = [false; 4];
+    let mut written = [false; KEYS];
     let mut in_root = true;
     for (piece, kind) in pieces.iter().zip(classify(&bodies)) {
         match kind {
             Line::Header if in_root => {
                 in_root = false;
-                append_missing(&mut output, eol, written, &lines);
+                append_missing(&mut output, eol, written, &lines, skip);
             }
             Line::Known(key, raw) if in_root => {
                 let slot = key as usize;
@@ -581,21 +700,31 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
         output.push_str(piece);
     }
     if in_root {
-        append_missing(&mut output, eol, written, &lines);
+        append_missing(&mut output, eol, written, &lines, skip);
     }
     output
 }
 
 /// Appends each line not yet written, on a line of its own.
-fn append_missing(output: &mut String, eol: &str, written: [bool; 4], lines: &[String; 4]) {
-    if written.contains(&false) && !output.is_empty() && !output.ends_with('\n') {
+fn append_missing(
+    output: &mut String,
+    eol: &str,
+    written: [bool; KEYS],
+    lines: &[String; KEYS],
+    skip: [bool; KEYS],
+) {
+    let missing: Vec<&String> = lines
+        .iter()
+        .enumerate()
+        .filter(|&(index, _)| !written[index] && !skip[index])
+        .map(|(_, line)| line)
+        .collect();
+    if !missing.is_empty() && !output.is_empty() && !output.ends_with('\n') {
         output.push_str(eol);
     }
-    for (written, line) in written.into_iter().zip(lines) {
-        if !written {
-            output.push_str(line);
-            output.push_str(eol);
-        }
+    for line in missing {
+        output.push_str(line);
+        output.push_str(eol);
     }
 }
 

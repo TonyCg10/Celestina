@@ -512,15 +512,71 @@ input = 12
 # Motion: durations in ms (DESIGN §6.7), scales and the One UI curves.
 [motion]
 # Quick transitions and dialogs.
-fast = 100
+fast = 70
 # The normal transition.
-normal = 200
+normal = 120
 # The expressive transition.
-slow = 350
+slow = 220
 # The universal departure; mirrors the host's closing beat in softclose.h.
-exit = 150
+exit = 90
 # The hard ceiling no transition exceeds.
-ceiling = 500
+ceiling = 320
+# Content that replaces content (a page, a folder): what enters fades in over this.
+swapIn = 80
+# What content replaces fades out over this.
+swapOut = 40
+# A control glyph's stroke or wave fading.
+iconFade = 110
+# A control glyph's body, rune or microphone fading.
+iconSoftFade = 120
+# A control glyph's stroke drawing, tilting or moving.
+iconMove = 180
+# A switched-off mark drawing.
+iconCross = 132
+# A check mark drawing.
+iconCheck = 190
+# The delay of a glyph's nearer part.
+iconDelayShort = 40
+# The delay of a glyph's farther part.
+iconDelay = 48
+# The delay of a glyph's last part.
+iconDelayLong = 60
+# The delay of a mute cross's first stroke.
+iconCrossDelay = 72
+# The delay of a mute cross's second stroke.
+iconCrossDelayLate = 120
+# A shell menu dropping open from its capsule.
+menuOpen = 290
+# A shell menu folding back.
+menuClose = 250
+# A shell menu travelling to another menu's shape.
+menuTravel = 190
+# The blur of a tray card's rows.
+menuRows = 160
+# An Island notice's face leaving.
+noticeFaceOut = 72
+# Its next face's wait, never under the face's way out.
+noticeFaceDelay = 72
+# The wait of the rest of a notice.
+noticeRestDelay = 84
+# The wait of a menu's content behind its frame.
+contentDelay = 66
+# The lock prompt's wait and arrival: the compositor's crossfade at the lock.
+lockReveal = 350
+# Half a turn of the busy spinner: a period, so no speed scales it.
+spinnerPeriod = 500
+# The pointer's grace before the keymap card closes; no speed scales it.
+pointerGrace = 150
+# A wheel notch's glide.
+wheelGlide = 110
+# The duration factor of the "instant" animation speed.
+speedInstant = 0.0
+# The duration factor of the "fast" animation speed.
+speedFast = 0.6
+# The duration factor of the default animation speed.
+speedNormal = 1.0
+# The duration factor of the "slow" animation speed.
+speedSlow = 1.6
 # The press recoil: a control sinks to this scale on press (DESIGN §2).
 pressScale = 0.96
 # The smaller recoil of a wide row or cell plate.
@@ -541,6 +597,27 @@ curveStandard = [0.22, 0.25, 0.0, 1.0]
 curveSineInOut80 = [0.33, 0.0, 0.2, 1.0]
 # The One UI sine in-out 90 curve: bezier control points.
 curveSineInOut90 = [0.33, 0.0, 0.1, 1.0]
+
+# The edge of a scrolled area where content is left to see (DESIGN §5.5).
+[scrollEdge]
+# The default height of the effect, logical px.
+height = 28
+# The shortest height a person can choose.
+minHeight = 16
+# The tallest height a person can choose.
+maxHeight = 44
+# The step of the height control.
+heightStep = 4
+# The default strength of the shade mode, percent of black at the edge.
+shade = 80
+# The weakest shade a person can choose.
+minShade = 20
+# The strongest shade a person can choose.
+maxShade = 95
+# The step of the shade control.
+shadeStep = 5
+# The blur sigma of the fade and blur mode, logical px.
+blur = 5
 
 # Haze, the phone's glass (spec 2026-10-14 §5.3): blur, grain, tint and the
 # two shell material strengths.

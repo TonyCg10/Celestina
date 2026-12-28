@@ -748,11 +748,12 @@ impl Launcher {
     fn reveal_selected(&mut self, now: Instant, jump: bool) -> bool {
         self.sync_extent();
         let (top, height) = view::item_span(&self.theme, &self.state, self.state.selected);
-        let want = scrolling::reveal(
+        let want = scrolling::reveal_clear(
             self.scroll.offset(),
             top,
             height,
             view::AREA_ROWS as f32 * self.theme.row_height,
+            self.theme.scroll_edge.reach(),
         );
         let moved = self.scroll.wheel(want - self.scroll.offset());
         if moved {
@@ -2731,12 +2732,13 @@ mod tests {
         let index = tools(30);
         let mut l = listing(&index);
         let t0 = Instant::now();
-        down(&mut l, 7, &index, t0);
-        assert_eq!(l.state().selected, 7);
-        assert_eq!(l.scroll.offset(), 0.0, "row 7 is in view");
-        down(&mut l, 1, &index, t0);
+        down(&mut l, 6, &index, t0);
+        assert_eq!(l.state().selected, 6);
+        assert_eq!(l.scroll.offset(), 0.0, "row 6 is clear of the edge");
+        down(&mut l, 2, &index, t0);
         assert_eq!(l.state().selected, 8);
-        assert_eq!(l.scroll.offset(), 40.0);
+        let reach = Theme::dark().scroll_edge.reach();
+        assert_eq!(l.scroll.offset(), 40.0 + reach, "clear of the edge");
         assert!(l.thumb_until.is_some());
         let inner = l.tree.node_by_key(view::inner_key()).expect("inner");
         let (laid, drawn) = (l.tree.rect(inner), l.tree.painted_rect(inner, t0));
@@ -2860,8 +2862,9 @@ mod tests {
         wheel_over_row(&mut l, 12, -1000.0, &index, t0);
         down(&mut l, 8, &index, t0);
         assert_eq!(l.state().selected, 8);
-        assert_eq!(l.scroll.offset(), 40.0);
-        wheel_over_row(&mut l, 5, -20.0, &index, t0);
+        let shown = 40.0 + Theme::dark().scroll_edge.reach();
+        assert_eq!(l.scroll.offset(), shown);
+        wheel_over_row(&mut l, 5, 20.0 - shown, &index, t0);
         let cut = l.ring(t0).expect("half of row 8 is in view");
         assert_eq!((cut.y, cut.h), (area.y + area.h - 20.0, 20.0));
     }

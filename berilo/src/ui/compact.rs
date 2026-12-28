@@ -6,26 +6,26 @@ use std::time::Duration;
 use celestina_app::{Glide, Key, ViewCx};
 use celestina_ui::{view, View};
 
-use super::{floating_card, sidebar::sidebar, Ui, COMPACT_OUT};
+use super::{floating_card, sidebar::sidebar, Ui};
 
 pub const OVERLAY_INSET: f32 = 8.0;
 
 /// How long the slide takes: the set delay coming in.
-pub fn slide_time(ui: &Ui) -> Duration {
+pub fn slide_time(ui: &Ui, exit: Duration) -> Duration {
     if ui.compact_open {
         Duration::from_millis(ui.settings.values.compact_delay.number())
     } else {
-        COMPACT_OUT
+        exit
     }
 }
 
 /// How far the overlay is from fully shown, in px (0 shown, the sidebar's
-/// width plus its inset hidden). It slides in over 250 ms and out over
-/// 150 ms; with reduced motion it only appears and fades.
+/// width plus its inset hidden). It slides in over the set delay and out
+/// over the exit step; with reduced motion it only appears and fades.
 pub fn offset(ui: &Ui, cx: &ViewCx<'_>) -> f32 {
     let hidden = ui.width() + OVERLAY_INSET;
     let target = if ui.compact_open { 0.0 } else { -hidden };
-    let time = slide_time(ui);
+    let time = slide_time(ui, cx.theme.motion.exit_time());
     cx.glide(
         Key::named("compact-slide"),
         0,

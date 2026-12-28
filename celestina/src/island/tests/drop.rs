@@ -170,7 +170,7 @@ fn the_capsule_glass_is_painted_once_on_every_frame_of_an_open_and_a_close() {
     let first_free = after.iter().find(|(_, j)| !*j).map(|(n, _)| *n);
     assert_eq!(
         first_free,
-        Some(400),
+        Some(250),
         "the tree takes over as the close ends"
     );
     assert!(!island.sheets.is_shown(close + ms(560)));
@@ -188,10 +188,10 @@ fn the_hand_over_frames_paint_the_glass_once() {
     assert_eq!(glass_count(&island, &first, 3), 1);
     let close = t0 + ms(700);
     island.close_sheet(close);
-    for n in [399, 400, 401] {
+    for n in [249, 250, 251] {
         let paths = frame(&mut island, close + ms(n));
         assert_eq!(glass_count(&island, &paths, 3), 1, "+{n} ms");
-        assert_eq!(paths.len(), usize::from(n < 400), "+{n} ms");
+        assert_eq!(paths.len(), usize::from(n < 250), "+{n} ms");
     }
 }
 
@@ -225,7 +225,7 @@ fn two_capsules_drop_at_once_each_in_its_own_path() {
     let at = centre(bar_rect(&island, bell));
     assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
     assert!(island.sheets.is_leaving(), "the old one closes meanwhile");
-    for n in [10, 60, 150, 250, 350, 399] {
+    for n in [6, 38, 94, 157, 219, 249] {
         let now = t + ms(n);
         let paths = frame(&mut island, now);
         let zones: Vec<_> = paths.iter().filter_map(|p| p.joined).collect();
@@ -251,7 +251,7 @@ fn two_capsules_drop_at_once_each_in_its_own_path() {
             );
         }
     }
-    let after = t + ms(400);
+    let after = t + ms(250);
     let paths = frame(&mut island, after);
     assert_eq!(paths.len(), 1, "the old window has closed");
     assert_eq!(paths[0].joined, Some(bell_zone));
@@ -353,8 +353,8 @@ fn a_reduced_motion_window_is_its_own_path_under_its_glass() {
     let (mut island, t0) = level_island();
     island.set_reduced_motion(true);
     assert!(open_on(&mut island, volume(), t0));
-    // Half way through the 150 ms fade.
-    let now = t0 + ms(75);
+    // Half way through the 90 ms fade.
+    let now = t0 + ms(45);
     let paths = frame(&mut island, now);
     assert_eq!(paths.len(), 1);
     assert_eq!(paths[0].joined, None, "not joined to its capsule");
@@ -372,19 +372,19 @@ fn a_reduced_motion_window_is_its_own_path_under_its_glass() {
     );
     assert_eq!(glass_count(&island, &paths, 3), 1);
     // Faded in: it joins the capsule's path.
-    let paths = frame(&mut island, t0 + ms(150));
+    let paths = frame(&mut island, t0 + ms(90));
     assert_eq!(paths.len(), 1);
     assert_eq!(paths[0].joined, Some(3));
     assert_eq!(glass_count(&island, &paths, 3), 1);
     // Fading out on the close: its own path again, at its glass.
     let close = t0 + ms(400);
     island.close_sheet(close);
-    let paths = frame(&mut island, close + ms(75));
+    let paths = frame(&mut island, close + ms(45));
     assert_eq!(paths.len(), 1);
     assert_eq!(paths[0].joined, None);
     assert!((paths[0].opacity - 0.5).abs() < 0.02);
     assert_eq!(glass_count(&island, &paths, 3), 1);
-    let gone = frame(&mut island, close + ms(150));
+    let gone = frame(&mut island, close + ms(90));
     assert!(gone.is_empty());
     assert_eq!(glass_count(&island, &gone, 3), 1);
 }
@@ -456,7 +456,7 @@ fn a_window_never_fades_with_a_capsule_whose_pieces_are_leaving() {
     // while the capsule fades out. Whatever the capsule does, the window's
     // glass is whole and the capsule's glass is painted once.
     let mut fading = false;
-    for n in (1..=399).step_by(7) {
+    for n in (1..=249).step_by(7) {
         let now = t + ms(n);
         let paths = frame(&mut island, now);
         assert_eq!(paths.len(), 1, "+{n} ms");
@@ -472,7 +472,7 @@ fn a_window_never_fades_with_a_capsule_whose_pieces_are_leaving() {
         assert_eq!(glass_count(&island, &paths, 3), 1, "+{n} ms");
     }
     assert!(fading, "premise: the capsule fades while the window closes");
-    let done = frame(&mut island, t + ms(402));
+    let done = frame(&mut island, t + ms(252));
     assert!(done.is_empty());
     assert_eq!(glass_count(&island, &done, 3), 1);
 }
@@ -596,7 +596,7 @@ fn the_region_keeps_the_window_until_the_capsule_absorbs_it() {
     island.close_sheet(t);
     // No fraction of the glass's opacity drops the window from the region:
     // the drop's pixels stay covered until the sheet is reaped.
-    for n in [1, 100, 200, 300, 399] {
+    for n in [1, 63, 125, 188, 249] {
         let now = t + ms(n);
         let paths = frame(&mut island, now);
         let bands = island.blur_bands(now);
@@ -619,10 +619,10 @@ fn after_the_close_no_region_of_the_old_window_is_left() {
     let (mut island, t) = settled();
     let window = shown_rect(&island, t);
     island.close_sheet(t);
-    let before = t + ms(399);
+    let before = t + ms(249);
     step(&mut island, before);
     assert!(island.sheets.is_shown(before));
-    let after = t + ms(400);
+    let after = t + ms(250);
     let paths = frame(&mut island, after);
     assert!(paths.is_empty(), "no path once the sheet is reaped");
     let bands = island.blur_bands(after);
@@ -724,10 +724,10 @@ fn the_pill_and_the_opacity_return_at_80_percent_of_the_close() {
     assert!(near_f(pill_alpha(&island, t), 1.0), "premise: the pill");
     island.close_sheet(t);
     assert_eq!(island.sheets.held_piece(t), Some(volume()));
-    assert_eq!(island.sheets.held_piece(t + ms(319)), Some(volume()));
-    assert_eq!(island.sheets.held_piece(t + ms(320)), None);
+    assert_eq!(island.sheets.held_piece(t + ms(199)), Some(volume()));
+    assert_eq!(island.sheets.held_piece(t + ms(200)), None);
     // Until the merge the pill stays whole and the piece stays muted.
-    for n in [0, 100, 168, 250, 319] {
+    for n in [0, 63, 105, 157, 199] {
         let now = t + ms(n);
         step(&mut island, now);
         assert_eq!(held(&island), Some(volume()), "+{n} ms");
@@ -737,23 +737,23 @@ fn the_pill_and_the_opacity_return_at_80_percent_of_the_close() {
             "+{n} ms: the piece"
         );
     }
-    // At the merge the pill fades out over 150 ms and the piece goes back
-    // to whole over 200 ms.
-    let merge = t + ms(320);
+    // At the merge the pill fades out over 90 ms and the piece goes back
+    // to whole over 120 ms.
+    let merge = t + ms(200);
     step(&mut island, merge);
     assert_eq!(held(&island), None);
     assert!(near_f(pill_alpha(&island, merge), 1.0), "starts whole");
-    let mid = merge + ms(75);
+    let mid = merge + ms(45);
     step(&mut island, mid);
     let want = 1.0 - celestina_ui::EXIT.eval(0.5);
     assert!(near_f(pill_alpha(&island, mid), want));
-    step(&mut island, merge + ms(150));
+    step(&mut island, merge + ms(90));
     assert!(island
         .bar
         .as_ref()
-        .is_some_and(|b| b.pill(merge + ms(150)).is_empty()));
-    step(&mut island, merge + ms(200));
-    assert_eq!(content_opacity(&island, volume(), merge + ms(200)), 1.0);
+        .is_some_and(|b| b.pill(merge + ms(90)).is_empty()));
+    step(&mut island, merge + ms(120));
+    assert_eq!(content_opacity(&island, volume(), merge + ms(120)), 1.0);
 }
 
 #[test]
@@ -874,7 +874,7 @@ fn a_switch_from_the_bulb_starts_from_the_bulbs_box_without_its_liquid() {
     // radius the bulb shows (a circle) and the liquid goes.
     let (mut island, t0) = level_island();
     assert!(open_on(&mut island, volume(), t0));
-    let now = t0 + ms(100);
+    let now = t0 + ms(63);
     step(&mut island, now);
     let bulb = sheet_frame(&island, now);
     assert!(!bulb.drawn && bulb.liquid.is_some(), "premise: only liquid");
@@ -903,7 +903,7 @@ fn a_switch_from_the_bulb_starts_from_the_bulbs_box_without_its_liquid() {
 fn reopening_during_the_close_travels_from_the_shown_frame() {
     // The gather (a drawn window shrinking), the rise (liquid only) and the
     // absorb, with the pill held, and after the merge with it gone.
-    for n in [20u64, 100, 168, 220, 300, 330, 380] {
+    for n in [13u64, 63, 105, 138, 188, 206, 238] {
         let (mut island, t) = settled();
         island.close_sheet(t);
         let now = t + ms(n);
@@ -983,7 +983,7 @@ fn another_capsule_opens_at_once_while_the_first_drops_back() {
     // starts its drop from the bell's piece.
     assert!(near_r(first[0].frame.rect, before.rect));
     assert!(!first[1].frame.drawn && first[1].frame.liquid.is_some());
-    for n in [50, 150, 300, 399] {
+    for n in [31, 94, 188, 249] {
         let now = t + ms(n);
         let anchor = island.sheet_anchor(now).expect("an anchor");
         let glass = island.sheets.glass(Some(&anchor), island.size, now);
@@ -992,7 +992,7 @@ fn another_capsule_opens_at_once_while_the_first_drops_back() {
         assert!(island.sheets.is_leaving(), "+{n} ms");
     }
     // The old one is reaped at the end of its close; the new one goes on.
-    let done = t + ms(400);
+    let done = t + ms(250);
     step(&mut island, done);
     let anchor = island.sheet_anchor(done).expect("an anchor");
     let glass = island.sheets.glass(Some(&anchor), island.size, done);
@@ -1008,10 +1008,10 @@ fn a_press_on_the_falling_bulb_does_not_reach_the_body() {
     // press there is a press outside, as one on a closing window is.
     let (mut island, t0) = level_island();
     assert!(open_on(&mut island, volume(), t0));
-    let now = t0 + ms(180);
+    let now = t0 + ms(113);
     step(&mut island, now);
     let frame = sheet_frame(&island, now);
-    assert!(!frame.drawn, "premise: only liquid at +180 ms");
+    assert!(!frame.drawn, "premise: only liquid at +113 ms");
     let at = middle(frame.rect);
     assert!(
         matches!(geometry::hit(frame.rect, at.0, at.1), Hit::Body),
@@ -1038,9 +1038,9 @@ fn under_reduced_motion_a_faint_window_leaves_the_blur_region() {
     island.set_reduced_motion(true);
     assert!(open_on(&mut island, volume(), t0));
     let window = |island: &Island, now: Instant| middle(shown_rect(island, now));
-    // 20 ms into the 150 ms fade the glass is 0.13: no region, though the
+    // 12 ms into the 90 ms fade the glass is 0.13: no region, though the
     // window's glass is painted at that opacity.
-    let now = t0 + ms(20);
+    let now = t0 + ms(12);
     let paths = frame(&mut island, now);
     assert_eq!(paths.len(), 1);
     assert_eq!(paths[0].joined, None);
@@ -1049,7 +1049,7 @@ fn under_reduced_motion_a_faint_window_leaves_the_blur_region() {
     assert!(paths[0].path.contains(at.0, at.1), "premise: painted");
     assert!(!covers(&island.blur_bands(now), at));
     // At 0.4 it is back in the region.
-    let now = t0 + ms(60);
+    let now = t0 + ms(36);
     let paths = frame(&mut island, now);
     assert!(paths[0].opacity > 0.35 && paths[0].opacity < 1.0);
     let at = window(&island, now);
@@ -1057,7 +1057,7 @@ fn under_reduced_motion_a_faint_window_leaves_the_blur_region() {
     // Fading out on the close: in the region above 0.35, out below it.
     let close = t0 + ms(400);
     island.close_sheet(close);
-    for (n, in_region) in [(30u64, true), (120, false)] {
+    for (n, in_region) in [(18u64, true), (72, false)] {
         let now = close + ms(n);
         let paths = frame(&mut island, now);
         assert_eq!(paths[0].joined, None, "+{n} ms");
@@ -1068,7 +1068,7 @@ fn under_reduced_motion_a_faint_window_leaves_the_blur_region() {
     // A whole glass is always in the region (outside reduced motion).
     let (mut island, t0) = level_island();
     assert!(open_on(&mut island, volume(), t0));
-    for n in (0..=460).step_by(20) {
+    for n in (0..=290).step_by(20) {
         let now = t0 + ms(n);
         let paths = frame(&mut island, now);
         assert!(paths.iter().all(|p| p.opacity == 1.0), "+{n} ms");
@@ -1099,8 +1099,8 @@ fn a_window_closing_on_another_capsule_holds_its_piece_until_its_merge() {
     assert!(island.sheets.is_leaving(), "premise: the old window closes");
     assert_eq!(island.sheets.held_pieces(t + ms(10)), [bell, volume()]);
     // The old window's pill stays whole and its piece muted until its drop
-    // merges at 320 ms; the new window's are whole from the first frame.
-    for n in [10, 100, 250, 319] {
+    // merges at 200 ms; the new window's are whole from the first frame.
+    for n in [10, 63, 157, 199] {
         let now = t + ms(n);
         step(&mut island, now);
         assert!(
@@ -1116,23 +1116,23 @@ fn a_window_closing_on_another_capsule_holds_its_piece_until_its_merge() {
             "+{n} ms: the new pill"
         );
     }
-    // At its merge it gives them back on the exit fade and the 200 ms return.
-    let merge = t + ms(320);
+    // At its merge it gives them back on the exit fade and the 120 ms return.
+    let merge = t + ms(200);
     step(&mut island, merge);
     assert_eq!(island.sheets.held_pieces(merge), [bell]);
     assert!(near_f(pill_in_zone(&island, 3, merge).unwrap_or(-1.0), 1.0));
-    step(&mut island, merge + ms(75));
+    step(&mut island, merge + ms(45));
     let want = 1.0 - celestina_ui::EXIT.eval(0.5);
     assert!(near_f(
-        pill_in_zone(&island, 3, merge + ms(75)).unwrap_or(-1.0),
+        pill_in_zone(&island, 3, merge + ms(45)).unwrap_or(-1.0),
         want
     ));
-    step(&mut island, merge + ms(150));
-    assert_eq!(pill_in_zone(&island, 3, merge + ms(150)), None);
-    step(&mut island, merge + ms(200));
-    assert_eq!(content_opacity(&island, volume(), merge + ms(200)), 1.0);
+    step(&mut island, merge + ms(90));
+    assert_eq!(pill_in_zone(&island, 3, merge + ms(90)), None);
+    step(&mut island, merge + ms(120));
+    assert_eq!(content_opacity(&island, volume(), merge + ms(120)), 1.0);
     // The new window's piece is held throughout.
-    assert!(near_f(content_opacity(&island, bell, merge + ms(200)), 0.8));
+    assert!(near_f(content_opacity(&island, bell, merge + ms(120)), 0.8));
 }
 
 #[test]

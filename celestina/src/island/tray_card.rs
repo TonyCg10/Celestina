@@ -142,7 +142,8 @@ impl Island {
         }
         let open = self.tray_card.open_row();
         let count = self.tray_drawn();
-        self.tray_card.blur_rows(open, count, self.reduced, now);
+        self.tray_card
+            .blur_rows(open, count, self.reduced, &self.theme.motion, now);
     }
 
     /// The frame's part for the card: drops what is gone, takes in the theme

@@ -686,6 +686,10 @@ fn rows_area(
         view::col(inner_key())
             .size(width, content_height(theme, state))
             .absolute(0.0, 0.0 - scroll.offset)
+            .scroll_edges(
+                scroll.offset,
+                content_height(theme, state) - viewport - scroll.offset,
+            )
             .children(built.map(|i| {
                 let selected = i == state.selected;
                 let (top, _) = item_span(theme, state, i);

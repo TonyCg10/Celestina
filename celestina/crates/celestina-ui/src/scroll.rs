@@ -4,12 +4,17 @@
 //! coast starts with.
 #![forbid(unsafe_code)]
 
-use std::{collections::VecDeque, time::Instant};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
+
+use celestina_tokens::generated::motion;
 
 use crate::curve::ONE_UI;
 
-/// How long a wheel notch glides, in ms.
-pub const GLIDE_MS: f32 = 180.0;
+/// How long a wheel notch glides at the normal animation speed, in ms.
+pub const GLIDE_MS: f32 = motion::WHEEL_GLIDE_MS as f32;
 /// The share of its velocity a coast keeps every [`COAST_FRAME_MS`].
 pub const COAST_DECAY: f32 = 0.95;
 /// The frame the decay is counted in, in ms.
@@ -27,6 +32,9 @@ pub const VELOCITY_WINDOW_MS: f32 = 50.0;
 pub struct Scroll {
     offset: f32,
     max: f32,
+    /// The notch glide at the person's animation speed; `None` is
+    /// [`GLIDE_MS`].
+    glide_ms: Option<f32>,
 }
 
 impl Scroll {
@@ -53,6 +61,16 @@ impl Scroll {
 
     pub fn offset(&self) -> f32 {
         self.offset
+    }
+
+    /// How long a notch glides from now on.
+    pub fn set_glide(&mut self, time: Duration) {
+        self.glide_ms = Some(time.as_secs_f32() * 1000.0);
+    }
+
+    /// The px of content hidden above and below the viewport.
+    pub fn hidden(&self) -> (f32, f32) {
+        (self.offset, (self.max - self.offset).max(0.0))
     }
 
     /// Whether the content is taller than the viewport.
@@ -132,11 +150,12 @@ impl Glide {
                 };
                 let elapsed = now.saturating_duration_since(start).as_secs_f32() * 1000.0;
                 let to = target.offset();
-                if elapsed >= GLIDE_MS {
+                let time = target.glide_ms.unwrap_or(GLIDE_MS);
+                if elapsed >= time {
                     *self = Glide::Rest;
                     return (to, false);
                 }
-                (from + (to - from) * ONE_UI.eval(elapsed / GLIDE_MS), true)
+                (from + (to - from) * ONE_UI.eval(elapsed / time), true)
             }
             Glide::Coast { velocity, last } => {
                 let Some(last) = last else {

@@ -180,15 +180,15 @@ mod tests {
         assert_eq!(ink(&bench), Ink::mixed(ROLES.rest, ROLES.hover, 0.0));
         bench.hover(plate());
         assert!(bench.is_animating());
-        bench.advance(50);
+        bench.advance(35);
         let half = ink(&bench);
         assert_eq!((half.role, half.toward), (ROLES.rest, ROLES.hover));
         assert!((half.mix - 0.5).abs() < 0.05, "{half:?}");
-        bench.advance(60);
+        bench.advance(42);
         assert_eq!(ink(&bench), Ink::mixed(ROLES.rest, ROLES.hover, 1.0));
         assert!(!bench.is_animating());
         bench.press(plate());
-        bench.advance(120);
+        bench.advance(84);
         assert_eq!(ink(&bench), Ink::mixed(ROLES.hover, ROLES.pressed, 1.0));
     }
 

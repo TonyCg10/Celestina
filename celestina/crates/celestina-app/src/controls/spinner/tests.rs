@@ -1,4 +1,5 @@
 use celestina_paint::Seg;
+use celestina_settings::{AnimationSpeed, Appearance};
 use celestina_tokens::{icon, motion};
 use celestina_ui::{DrawShape, Key, ViewKind};
 
@@ -63,7 +64,7 @@ fn first_point(bench: &Bench<Stage>) -> (f32, f32) {
 }
 
 #[test]
-fn spinner_makes_half_a_turn_per_ceiling_step_at_constant_speed() {
+fn spinner_makes_half_a_turn_per_period_at_constant_speed() {
     let mut bench = Bench::new(stage());
     let centre = icon::MD / 2.0;
     let start = first_point(&bench);
@@ -75,7 +76,7 @@ fn spinner_makes_half_a_turn_per_ceiling_step_at_constant_speed() {
     // step it starts again from where the glyph, half a turn on, looks the
     // same.
     for _ in 0..3 {
-        bench.advance(u64::from(motion::CEILING_MS) / 4);
+        bench.advance(u64::from(motion::SPINNER_PERIOD_MS) / 4);
         let now = first_point(&bench);
         let turned = (angle(now) - last).rem_euclid(360.0);
         assert!((turned - 45.0).abs() < 0.5, "{turned}");
@@ -93,4 +94,18 @@ fn spinner_stands_still_under_reduced_motion() {
     bench.advance(300);
     assert_eq!(shapes(&bench), start);
     assert!(!bench.is_animating());
+}
+
+#[test]
+fn spinner_keeps_turning_when_animations_are_instant() {
+    let mut bench = Bench::with(
+        stage(),
+        Appearance {
+            animation_speed: AnimationSpeed::Instant,
+            ..Appearance::default()
+        },
+    );
+    let start = shapes(&bench);
+    bench.advance(u64::from(motion::SPINNER_PERIOD_MS) / 4);
+    assert_ne!(shapes(&bench), start);
 }

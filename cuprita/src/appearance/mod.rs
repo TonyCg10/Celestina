@@ -27,7 +27,8 @@ use celestina_app::{
 };
 use celestina_settings::{
     shell_file::{Mode, WallpaperSettings},
-    Appearance, Density, Roundness, TextScale,
+    AnimationSpeed, Appearance, ContentChange, Density, EdgeHeight, Roundness, ScrollEdgeMode,
+    ShadeStrength, TextScale,
 };
 
 use crate::{
@@ -71,6 +72,29 @@ pub const FITS: [Mode; 4] = [Mode::Fill, Mode::Fit, Mode::Stretch, Mode::Center]
 /// sections take a range each (this one 0x5000).
 pub const FOLDER_FIELD: FieldId = FieldId(0x5001);
 
+/// The slider level of a scroll edge's height, and back.
+pub fn height_level(height: EdgeHeight) -> u8 {
+    level(height.get(), EdgeHeight::MIN, EdgeHeight::STEP)
+}
+
+pub fn height_at(level: u8) -> EdgeHeight {
+    EdgeHeight::new(EdgeHeight::MIN + u16::from(level) * EdgeHeight::STEP)
+}
+
+/// The slider level of a shade's strength, and back.
+pub fn shade_level(shade: ShadeStrength) -> u8 {
+    level(shade.get(), ShadeStrength::MIN, ShadeStrength::STEP)
+}
+
+pub fn shade_at(level: u8) -> ShadeStrength {
+    ShadeStrength::new(ShadeStrength::MIN + u16::from(level) * ShadeStrength::STEP)
+}
+
+/// The level of `value` on a slider from `min` in steps of `step`.
+pub fn level(value: u16, min: u16, step: u16) -> u8 {
+    u8::try_from(value.saturating_sub(min) / step.max(1)).unwrap_or(u8::MAX)
+}
+
 pub fn scale_key() -> Key {
     Key::named("cuprita-appearance-scale")
 }
@@ -85,6 +109,26 @@ pub fn roundness_key() -> Key {
 
 pub fn fit_key() -> Key {
     Key::named("cuprita-appearance-fit")
+}
+
+pub fn speed_key() -> Key {
+    Key::named("cuprita-appearance-speed")
+}
+
+pub fn content_change_key() -> Key {
+    Key::named("cuprita-appearance-content-change")
+}
+
+pub fn edge_key() -> Key {
+    Key::named("cuprita-appearance-edge")
+}
+
+pub fn edge_height_key() -> Key {
+    Key::named("cuprita-appearance-edge-height")
+}
+
+pub fn shade_key() -> Key {
+    Key::named("cuprita-appearance-shade")
 }
 
 pub fn motion_key() -> Key {
@@ -608,8 +652,23 @@ impl Page {
         match ev {
             UiEvent::Activate(key) if *key == folder_key() => self.commit_folder(),
             UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(*key),
+            UiEvent::SliderChanged(key, level) => self.slid(*key, *level),
             _ => Reaction::No,
         }
+    }
+
+    fn slid(&mut self, key: Key, level: u8) -> Reaction {
+        if self.state.appearance().is_none() {
+            return Reaction::No;
+        }
+        if key == edge_height_key() {
+            self.change(Change::EdgeHeight(height_at(level)));
+        } else if key == shade_key() {
+            self.change(Change::ShadeStrength(shade_at(level)));
+        } else {
+            return Reaction::No;
+        }
+        Reaction::Yes
     }
 
     fn pressed(&mut self, key: Key) -> Reaction {
@@ -642,6 +701,18 @@ impl Page {
         }
         if let Some(roundness) = chosen_segment(key, &roundness_key(), &ROUNDNESSES) {
             self.change(Change::Roundness(roundness));
+            return Reaction::Yes;
+        }
+        if let Some(speed) = chosen_segment(key, &speed_key(), AnimationSpeed::ALL) {
+            self.change(Change::AnimationSpeed(speed));
+            return Reaction::Yes;
+        }
+        if let Some(how) = chosen_segment(key, &content_change_key(), ContentChange::ALL) {
+            self.change(Change::ContentChange(how));
+            return Reaction::Yes;
+        }
+        if let Some(mode) = chosen_segment(key, &edge_key(), ScrollEdgeMode::ALL) {
+            self.change(Change::ScrollEdge(mode));
             return Reaction::Yes;
         }
         if let Some(mode) = chosen_segment(key, &fit_key(), &FITS) {

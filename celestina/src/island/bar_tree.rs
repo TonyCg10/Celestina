@@ -1457,17 +1457,17 @@ mod tests {
                 |ms: u64| id.map_or(f32::NAN, |id| bar.tree.painted_rect(id, after(t0, ms)).x);
             assert!((painted(0) - old).abs() < 0.01, "it starts where it was");
             let k = spring_at(cx.theme, 0.5);
-            assert!((painted(175) - (old + (new - old) * k)).abs() < 0.01);
-            assert!((painted(350) - new).abs() < 0.01);
-            assert!(bar.is_animating(after(t0, 349)));
-            assert!(!bar.is_animating(after(t0, 350)), "settled: no more frames");
+            assert!((painted(110) - (old + (new - old) * k)).abs() < 0.01);
+            assert!((painted(220) - new).abs() < 0.01);
+            assert!(bar.is_animating(after(t0, 219)));
+            assert!(!bar.is_animating(after(t0, 220)), "settled: no more frames");
 
             // Showing it again slides back the same way.
             assert!(bar.set_layout(&only(&[], &["tray"])));
             bar.update(&cx, 1920.0, 300.0, after(t0, 400), &mut lay());
             assert!((x_of(&bar) - old).abs() < 0.01);
             assert!(bar.is_animating(after(t0, 500)));
-            assert!(!bar.is_animating(after(t0, 750)));
+            assert!(!bar.is_animating(after(t0, 620)));
         });
     }
 
@@ -1539,12 +1539,12 @@ mod tests {
             // open spring's, not the normal step's.
             assert!((painted(0) - old).abs() < 0.01);
             let k = spring_at(base.theme, 0.5);
-            assert!((painted(175) - (old + (new - old) * k)).abs() < 0.01);
-            assert!((painted(350) - new).abs() < 0.01);
+            assert!((painted(110) - (old + (new - old) * k)).abs() < 0.01);
+            assert!((painted(220) - new).abs() < 0.01);
             let normal = celestina_ui::ONE_UI.eval(0.5);
             assert!((k - normal).abs() > 0.01, "the two curves differ at half");
-            assert!(bar.is_animating(after(t0, 349)));
-            assert!(!bar.is_animating(after(t0, 350)));
+            assert!(bar.is_animating(after(t0, 219)));
+            assert!(!bar.is_animating(after(t0, 220)));
         });
     }
 
@@ -1561,11 +1561,11 @@ mod tests {
             let rest = bar.zone_rect(3);
             let end = rest.unwrap_or(ZERO);
             let new = bar.node_rect(first).map_or(0.0, |r| r.x);
-            for ms in [0, 60, 175, 300] {
+            for ms in [0, 38, 110, 189] {
                 let now = after(t0, ms);
                 // Both edges and the icon go on the open spring: the glass
                 // and the icon in it stay one shape.
-                let k = spring_at(base.theme, ms as f32 / 350.0);
+                let k = spring_at(base.theme, ms as f32 / 220.0);
                 let (left, right) = (
                     whole.x + (end.x - whole.x) * k,
                     whole.x + whole.w + (end.x + end.w - whole.x - whole.w) * k,

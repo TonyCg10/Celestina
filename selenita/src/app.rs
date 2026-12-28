@@ -828,6 +828,7 @@ impl App for Selenita {
         self.scroll.follow(page_key(), cx);
         // The hold and the motion run out here: only a redraw or the close
         // come from a tick.
+        self.preview.set_motion(cx.ladder());
         for ask in self.preview.tick(cx.now(), cx.reduced_motion()) {
             match ask {
                 Ask::Close(Some(id)) => cx.close_layer(id),

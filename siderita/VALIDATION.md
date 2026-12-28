@@ -737,3 +737,13 @@ and is not a Siderita defect.
 - **Pass condition:** both open Malaquita's install sheet; the chooser lists Malaquita first, marked as the default
 - **Result:** run by the author on 2026-12-27 with Calisto 0.12.1
 - **Evidence:** passed: a double click opens Malaquita. Not reported: Enter and `"Abrir con…"`
+
+## VAL-SID-CEL-D-051 — Keys after a selection and middle click on the phone
+
+- **Status:** pending
+- **Related implementation:** `CEL-D-051`
+- **Requires:** `CEL-D-051` landed and deployed, Siderita reopened; a phone mounted by Magnetita
+- **Procedure:** click a place in the side panel, drag a selection over some files and press Delete, then F2 on a single one; repeat from the path bar and in a file picker with a click and Enter; middle click the phone row of the side panel
+- **Pass condition:** the keys act on the selection at once; the phone opens in a tab behind the current one
+- **Result:** pending
+- **Evidence:** [CEL-D-051](../docs/evidence/2026-12-28-cel-d-051-motion-and-scroll-edge.md); never seen on screen

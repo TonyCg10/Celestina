@@ -21,7 +21,7 @@ use celestina_app::{
 use celestina_app::{Anchoring, Margin};
 use celestina_core::{file_uri, pathkey};
 use celestina_tokens::generated::spacing;
-use celestina_ui::SWAP;
+use celestina_ui::MotionMs;
 use selenita_core::EntryKind;
 use selenita_engine::{capture::Report, preview::Preview as Published};
 
@@ -46,9 +46,6 @@ pub const MARGIN: f32 = spacing::XXL; // style: allow fixed layer placement
 /// How long the preview stays with nobody on it. Token candidate: the
 /// approved preview's five seconds.
 pub const HOLD: Duration = Duration::from_secs(5);
-
-/// The exit fades the frame out linearly over this long, as a notice's does.
-pub const LEAVE: Duration = Duration::from_millis(150);
 
 /// What a drag offers: the file, as a copy.
 pub const DRAG_MIME: &str = "text/uri-list";
@@ -164,6 +161,8 @@ pub struct Preview {
     layer: Option<LayerId>,
     output: LayerOutput,
     next_serial: u64,
+    /// The theme's ladder, as the last tick's window gave it.
+    motion: MotionMs,
     /// Handles to give back to the painter at the next [`Preview::images`].
     to_release: Vec<ImageHandle>,
 }
@@ -176,6 +175,7 @@ impl Default for Preview {
             output: LayerOutput::Focused,
             next_serial: 0,
             to_release: Vec::new(),
+            motion: celestina_paint::Theme::dark().motion,
         }
     }
 }
@@ -341,9 +341,15 @@ impl Preview {
         }
     }
 
+    /// Takes the window's duration ladder.
+    pub fn set_motion(&mut self, ladder: MotionMs) {
+        self.motion = ladder;
+    }
+
     /// Advances the motion and the five seconds to `now`; under `reduced`
     /// motion nothing moves: the entry is done and the exit ends at once.
     pub fn tick(&mut self, now: Instant, reduced: bool) -> Vec<Ask> {
+        let ladder = self.motion;
         let Some(current) = &mut self.current else {
             return Vec::new();
         };
@@ -370,7 +376,7 @@ impl Preview {
                 // The frame fades and sharpens in by the tree's own swap
                 // (`View::fades_in`); this only times when it is in.
                 current.progress = 1.0;
-                if fraction(since, SWAP) >= 1.0 {
+                if fraction(since, ladder.normal_time()) >= 1.0 {
                     current.phase = Phase::Shown;
                 }
                 vec![Ask::Redraw]
@@ -384,7 +390,7 @@ impl Preview {
                 }
             }
             Phase::Leaving(since) => {
-                let done = fraction(since, LEAVE);
+                let done = fraction(since, ladder.exit_time());
                 current.progress = 1.0 - done;
                 if done >= 1.0 {
                     if let Some(old) = self.current.take() {

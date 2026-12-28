@@ -26,6 +26,7 @@ mod appearance;
 pub mod island;
 pub mod look;
 pub mod material;
+pub mod motion;
 pub mod niri_material;
 pub mod palette;
 pub mod shell_file;
@@ -38,6 +39,7 @@ pub use appearance::{
     TextScale,
 };
 pub use material::{load_material, save_material, Material};
+pub use motion::{AnimationSpeed, ContentChange, EdgeHeight, ScrollEdgeMode, ShadeStrength};
 pub use niri_material::{
     niri_material_path, render_niri_material, write_niri_material, write_niri_material_to,
 };

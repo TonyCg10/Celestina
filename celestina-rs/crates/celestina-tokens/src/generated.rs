@@ -1364,19 +1364,103 @@ pub mod roundness {
 /// Motion: durations in ms (DESIGN §6.7), scales and the One UI curves.
 pub mod motion {
     /// Quick transitions and dialogs.
-    pub const FAST_MS: u32 = 100;
+    pub const FAST_MS: u32 = 70;
 
     /// The normal transition.
-    pub const NORMAL_MS: u32 = 200;
+    pub const NORMAL_MS: u32 = 120;
 
     /// The expressive transition.
-    pub const SLOW_MS: u32 = 350;
+    pub const SLOW_MS: u32 = 220;
 
     /// The universal departure; mirrors the host's closing beat in softclose.h.
-    pub const EXIT_MS: u32 = 150;
+    pub const EXIT_MS: u32 = 90;
 
     /// The hard ceiling no transition exceeds.
-    pub const CEILING_MS: u32 = 500;
+    pub const CEILING_MS: u32 = 320;
+
+    /// Content that replaces content (a page, a folder): what enters fades in over this.
+    pub const SWAP_IN_MS: u32 = 80;
+
+    /// What content replaces fades out over this.
+    pub const SWAP_OUT_MS: u32 = 40;
+
+    /// A control glyph's stroke or wave fading.
+    pub const ICON_FADE_MS: u32 = 110;
+
+    /// A control glyph's body, rune or microphone fading.
+    pub const ICON_SOFT_FADE_MS: u32 = 120;
+
+    /// A control glyph's stroke drawing, tilting or moving.
+    pub const ICON_MOVE_MS: u32 = 180;
+
+    /// A switched-off mark drawing.
+    pub const ICON_CROSS_MS: u32 = 132;
+
+    /// A check mark drawing.
+    pub const ICON_CHECK_MS: u32 = 190;
+
+    /// The delay of a glyph's nearer part.
+    pub const ICON_DELAY_SHORT_MS: u32 = 40;
+
+    /// The delay of a glyph's farther part.
+    pub const ICON_DELAY_MS: u32 = 48;
+
+    /// The delay of a glyph's last part.
+    pub const ICON_DELAY_LONG_MS: u32 = 60;
+
+    /// The delay of a mute cross's first stroke.
+    pub const ICON_CROSS_DELAY_MS: u32 = 72;
+
+    /// The delay of a mute cross's second stroke.
+    pub const ICON_CROSS_DELAY_LATE_MS: u32 = 120;
+
+    /// A shell menu dropping open from its capsule.
+    pub const MENU_OPEN_MS: u32 = 290;
+
+    /// A shell menu folding back.
+    pub const MENU_CLOSE_MS: u32 = 250;
+
+    /// A shell menu travelling to another menu's shape.
+    pub const MENU_TRAVEL_MS: u32 = 190;
+
+    /// The blur of a tray card's rows.
+    pub const MENU_ROWS_MS: u32 = 160;
+
+    /// An Island notice's face leaving.
+    pub const NOTICE_FACE_OUT_MS: u32 = 72;
+
+    /// Its next face's wait, never under the face's way out.
+    pub const NOTICE_FACE_DELAY_MS: u32 = 72;
+
+    /// The wait of the rest of a notice.
+    pub const NOTICE_REST_DELAY_MS: u32 = 84;
+
+    /// The wait of a menu's content behind its frame.
+    pub const CONTENT_DELAY_MS: u32 = 66;
+
+    /// The lock prompt's wait and arrival: the compositor's crossfade at the lock.
+    pub const LOCK_REVEAL_MS: u32 = 350;
+
+    /// Half a turn of the busy spinner: a period, so no speed scales it.
+    pub const SPINNER_PERIOD_MS: u32 = 500;
+
+    /// The pointer's grace before the keymap card closes; no speed scales it.
+    pub const POINTER_GRACE_MS: u32 = 150;
+
+    /// A wheel notch's glide.
+    pub const WHEEL_GLIDE_MS: u32 = 110;
+
+    /// The duration factor of the "instant" animation speed.
+    pub const SPEED_INSTANT: f32 = 0.0;
+
+    /// The duration factor of the "fast" animation speed.
+    pub const SPEED_FAST: f32 = 0.6;
+
+    /// The duration factor of the default animation speed.
+    pub const SPEED_NORMAL: f32 = 1.0;
+
+    /// The duration factor of the "slow" animation speed.
+    pub const SPEED_SLOW: f32 = 1.6;
 
     /// The press recoil: a control sinks to this scale on press (DESIGN §2).
     pub const PRESS_SCALE: f32 = 0.96;
@@ -1407,6 +1491,36 @@ pub mod motion {
 
     /// The One UI sine in-out 90 curve: bezier control points.
     pub const CURVE_SINE_IN_OUT_90: [f32; 4] = [0.33, 0.0, 0.1, 1.0];
+}
+
+/// The edge of a scrolled area where content is left to see (DESIGN §5.5).
+pub mod scroll_edge {
+    /// The default height of the effect, logical px.
+    pub const HEIGHT: f32 = 28.0;
+
+    /// The shortest height a person can choose.
+    pub const MIN_HEIGHT: f32 = 16.0;
+
+    /// The tallest height a person can choose.
+    pub const MAX_HEIGHT: f32 = 44.0;
+
+    /// The step of the height control.
+    pub const HEIGHT_STEP: f32 = 4.0;
+
+    /// The default strength of the shade mode, percent of black at the edge.
+    pub const SHADE: f32 = 80.0;
+
+    /// The weakest shade a person can choose.
+    pub const MIN_SHADE: f32 = 20.0;
+
+    /// The strongest shade a person can choose.
+    pub const MAX_SHADE: f32 = 95.0;
+
+    /// The step of the shade control.
+    pub const SHADE_STEP: f32 = 5.0;
+
+    /// The blur sigma of the fade and blur mode, logical px.
+    pub const BLUR: f32 = 5.0;
 }
 
 /// Haze, the phone's glass (spec 2026-10-14 §5.3): blur, grain, tint and the

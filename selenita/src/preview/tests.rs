@@ -162,7 +162,7 @@ fn a_click_edits_in_fluorita_and_closes() {
 }
 
 #[test]
-fn the_frame_fades_in_by_the_tree_and_out_over_150_ms_unless_motion_is_reduced() {
+fn the_frame_fades_in_by_the_tree_and_out_over_90_ms_unless_motion_is_reduced() {
     let t0 = Instant::now();
     let mut preview = Preview::default();
     preview.show(picture("/a/b.png", 0.75), t0);
@@ -172,23 +172,23 @@ fn the_frame_fades_in_by_the_tree_and_out_over_150_ms_unless_motion_is_reduced()
     preview.tick(at(t0, 250), false);
     assert!((preview.progress() - 1.0).abs() < f32::EPSILON);
 
-    // The ×: the exit runs 150 ms linearly, then the layer closes.
+    // The ×: the exit runs 90 ms linearly, then the layer closes.
     preview.event(&UiEvent::Click(close_key()), at(t0, 300));
     assert!(!closes(&preview.tick(at(t0, 300), false)));
-    assert!(!closes(&preview.tick(at(t0, 375), false)));
+    assert!(!closes(&preview.tick(at(t0, 345), false)));
     assert!(
         (preview.progress() - 0.5).abs() < 0.02,
         "{}",
         preview.progress()
     );
-    assert!(closes(&preview.tick(at(t0, 460), false)));
+    assert!(closes(&preview.tick(at(t0, 396), false)));
 
-    // The five seconds' own exit runs its 150 ms too, not restarting.
+    // The five seconds' own exit runs its 90 ms too, not restarting.
     let mut timed = Preview::default();
     timed.show(picture("/a/b.png", 0.75), t0);
     timed.tick(at(t0, 5_100), false);
-    assert!(!closes(&timed.tick(at(t0, 5_200), false)));
-    assert!(closes(&timed.tick(at(t0, 5_300), false)));
+    assert!(!closes(&timed.tick(at(t0, 5_160), false)));
+    assert!(closes(&timed.tick(at(t0, 5_200), false)));
 
     // Reduced: in place at once, gone on the next tick.
     let mut preview = Preview::default();
@@ -405,7 +405,7 @@ fn the_frame_leaves_fading_and_blurring_at_once_with_its_clock() {
     assert_eq!((shown.opacity, shown.blur_now), (1.0, None));
     assert!(!shown.opacity_now, "the entry is the tree's");
     preview.event(&UiEvent::Click(close_key()), at(t0, 400));
-    preview.tick(at(t0, 475), false);
+    preview.tick(at(t0, 445), false);
     let leaving = frame_of(&preview);
     assert!(leaving.opacity_now);
     assert!((leaving.opacity - 0.5).abs() < 0.02, "{}", leaving.opacity);

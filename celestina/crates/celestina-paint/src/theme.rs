@@ -8,6 +8,8 @@
 //! here.
 #![forbid(unsafe_code)]
 
+use std::time::Duration;
+
 use celestina_tokens::{
     accent as recipe, control, material, motion, opacity, radius, ref_palette as reference,
     type_scale, type_scale::window, Density, Metrics, Rgba, Roundness, Scheme,
@@ -359,6 +361,93 @@ pub struct MotionMs {
     pub exit: u32,
     /// The hard ceiling no transition exceeds.
     pub ceiling: u32,
+    /// Content that replaces content fades in over this.
+    pub swap_in: u32,
+    /// What it replaces fades out over this.
+    pub swap_out: u32,
+    /// The person's animation speed, as a percent of the token ladder's
+    /// durations; the steps above already have it applied.
+    pub percent: u32,
+}
+
+impl MotionMs {
+    /// `base`, a duration written for the normal speed, at this ladder's.
+    #[must_use]
+    pub fn time(&self, base: Duration) -> Duration {
+        base * self.percent / 100
+    }
+
+    /// The fast step as a duration.
+    #[must_use]
+    pub fn fast_time(&self) -> Duration {
+        self.step(self.fast)
+    }
+
+    /// The normal step as a duration.
+    #[must_use]
+    pub fn normal_time(&self) -> Duration {
+        self.step(self.normal)
+    }
+
+    /// The slow step as a duration.
+    #[must_use]
+    pub fn slow_time(&self) -> Duration {
+        self.step(self.slow)
+    }
+
+    /// The departure step as a duration.
+    #[must_use]
+    pub fn exit_time(&self) -> Duration {
+        self.step(self.exit)
+    }
+
+    /// A step's own milliseconds, under the ceiling.
+    fn step(&self, ms: u32) -> Duration {
+        Duration::from_millis(u64::from(ms.min(self.ceiling)))
+    }
+
+    /// `ms`, as [`MotionMs::time`].
+    #[must_use]
+    pub fn ms(&self, ms: u32) -> Duration {
+        self.time(Duration::from_millis(u64::from(ms)))
+    }
+}
+
+/// What a scrolled area does at an edge with content left to see.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EdgeMode {
+    None,
+    /// The content fades to nothing into what is behind it.
+    #[default]
+    Fade,
+    /// A dark band over the content.
+    Shade,
+    /// The fade, blurring as it goes.
+    FadeBlur,
+}
+
+/// The scroll edge effect (DESIGN.md §5.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollEdge {
+    pub mode: EdgeMode,
+    /// The band's height at the edge, logical px.
+    pub height: f32,
+    /// The shade's opacity at the edge, 0 to 1.
+    pub shade: f32,
+    /// The blur sigma of [`EdgeMode::FadeBlur`], logical px.
+    pub blur: f32,
+}
+
+impl ScrollEdge {
+    /// How far into a scrolled body the edge reaches: what a revealed row
+    /// has to stay clear of.
+    #[must_use]
+    pub fn reach(&self) -> f32 {
+        match self.mode {
+            EdgeMode::None => 0.0,
+            _ => self.height,
+        }
+    }
 }
 
 /// The shadows glass casts, by surface (direction §5.1).
@@ -639,6 +728,7 @@ pub struct Theme {
     /// What a button takes from the theme.
     pub control: ControlMetrics,
     pub motion: MotionMs,
+    pub scroll_edge: ScrollEdge,
     /// The press recoil scale.
     pub press_scale: f32,
     /// The smaller recoil of the plate behind a row (DESIGN §7).
@@ -831,6 +921,15 @@ impl Theme {
                 slow: motion::SLOW_MS,
                 exit: motion::EXIT_MS,
                 ceiling: motion::CEILING_MS,
+                swap_in: motion::SWAP_IN_MS,
+                swap_out: motion::SWAP_OUT_MS,
+                percent: 100,
+            },
+            scroll_edge: ScrollEdge {
+                mode: EdgeMode::Fade,
+                height: celestina_tokens::scroll_edge::HEIGHT,
+                shade: celestina_tokens::scroll_edge::SHADE / 100.0,
+                blur: celestina_tokens::scroll_edge::BLUR,
             },
             press_scale: motion::PRESS_SCALE,
             row_press_scale: motion::ROW_RECOIL_SCALE,
@@ -1055,6 +1154,39 @@ impl Theme {
         }
     }
 
+    /// This theme with every duration at `percent` of the ladder; with
+    /// `swaps_at_once`, replaced content neither fades in nor out.
+    #[must_use]
+    pub fn with_motion(mut self, percent: u32, swaps_at_once: bool) -> Theme {
+        let m = &mut self.motion;
+        m.percent = percent;
+        for step in [
+            &mut m.fast,
+            &mut m.normal,
+            &mut m.slow,
+            &mut m.exit,
+            &mut m.ceiling,
+            &mut m.swap_in,
+            &mut m.swap_out,
+        ] {
+            *step = *step * percent / 100;
+        }
+        if swaps_at_once {
+            m.swap_in = 0;
+            m.swap_out = 0;
+        }
+        self
+    }
+
+    /// This theme with the person's scroll edge.
+    #[must_use]
+    pub fn with_scroll_edge(mut self, mode: EdgeMode, height: f32, shade: f32) -> Theme {
+        self.scroll_edge.mode = mode;
+        self.scroll_edge.height = height;
+        self.scroll_edge.shade = shade;
+        self
+    }
+
     /// This theme at host text scale `text_scale` (DESIGN.md §5.4): every
     /// type role is `round(base × text_scale)` and nothing else changes. A
     /// factor that is not a finite positive number keeps the base ladder.
@@ -1236,9 +1368,9 @@ mod tests {
         assert_eq!((t.row_height, t.top_bar), (40.0, 48.0));
         assert_eq!(
             (t.motion.fast, t.motion.normal, t.motion.slow, t.motion.exit),
-            (100, 200, 350, 150)
+            (70, 120, 220, 90)
         );
-        assert_eq!(t.motion.ceiling, 500);
+        assert_eq!(t.motion.ceiling, 320);
         assert_eq!(t.press_scale, 0.96);
         assert_eq!(t.row_press_scale, 0.985);
         assert_eq!(
@@ -1271,9 +1403,9 @@ mod tests {
         assert_eq!(t.glass_tint, hex("#1c1e25").with_alpha(0.80));
         assert_eq!(
             (t.motion.fast, t.motion.normal, t.motion.slow, t.motion.exit),
-            (100, 200, 350, 150)
+            (70, 120, 220, 90)
         );
-        assert_eq!(t.motion.ceiling, 500);
+        assert_eq!(t.motion.ceiling, 320);
         assert_eq!(
             (t.motion.fast, t.motion.ceiling),
             (motion::FAST_MS, motion::CEILING_MS)

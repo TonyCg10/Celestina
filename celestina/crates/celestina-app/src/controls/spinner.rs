@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, Seg, ShapePath};
-use celestina_tokens::icon;
+use celestina_tokens::{icon, motion};
 use std::time::Duration;
 
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
@@ -48,7 +48,7 @@ fn turned(path: &ShapePath, degrees: f32, (cx, cy): (f32, f32)) -> ShapePath {
 }
 
 /// A busy mark the size of an icon: the refresh glyph, which turns half a
-/// turn every ceiling step of the style's motion, at constant speed, for as
+/// turn every `motion.spinnerPeriod`, whatever the animation speed, for as
 /// long as the view shows it (the glyph looks the same after half a turn,
 /// as the reference's spin ends there and starts again). The window draws
 /// frames while it shows; under reduced motion it stands still. It takes no
@@ -59,7 +59,7 @@ fn turned(path: &ShapePath, degrees: f32, (cx, cy): (f32, f32)) -> ShapePath {
 /// end of every turn.
 pub fn spinner(key: Key, cx: &ViewCx<'_>) -> View {
     let size = icon::MD;
-    let step = Duration::from_millis(u64::from(cx.theme.motion.ceiling));
+    let step = Duration::from_millis(u64::from(motion::SPINNER_PERIOD_MS));
     let degrees = cx.phase(step) * 180.0;
     let centre = (size / 2.0, size / 2.0);
     let placing = Placing::fitted(size, (0.0, 0.0));

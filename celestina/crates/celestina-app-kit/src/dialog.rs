@@ -5,9 +5,11 @@
 
 use std::time::{Duration, Instant};
 
+use celestina_paint::MotionMs;
 use celestina_paint::Theme;
 use celestina_tokens::control;
-use celestina_ui::{view, Key, View, SWAP, SWAP_BLUR, SWAP_IN, SWAP_OUT, SWAP_SHARPEN};
+use celestina_tokens::generated::motion;
+use celestina_ui::{view, Key, Motion, View, SWAP_BLUR, SWAP_IN, SWAP_SHARPEN};
 use taffy::{Dimension, Display, LengthPercentageAuto};
 
 /// Width of [`DialogSize::Wide`], logical px. "token candidate".
@@ -128,17 +130,21 @@ fn share(elapsed: Duration, total: Duration) -> f32 {
     }
 }
 
-/// The layer's entrance, from the instant it opened, as app content swaps
-/// in on one clock ([`SWAP`]): the blurred content, the scrim and the card
+/// The layer's entrance, from the instant it opened, on one clock (the
+/// ladder's normal step): the blurred content, the scrim and the card
 /// fade in over [`SWAP_IN`] and the card sharpens over [`SWAP_SHARPEN`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entrance {
     opened: Instant,
+    time: Duration,
 }
 
 impl Entrance {
-    pub fn new(opened: Instant) -> Entrance {
-        Entrance { opened }
+    pub fn new(opened: Instant, ladder: &MotionMs) -> Entrance {
+        Entrance {
+            opened,
+            time: Motion::Normal.duration(ladder),
+        }
     }
 
     /// The entrance at `now`; fully in under `reduced_motion`.
@@ -146,7 +152,7 @@ impl Entrance {
         if reduced_motion {
             return Fade::IN;
         }
-        let at = share(now.saturating_duration_since(self.opened), SWAP);
+        let at = share(now.saturating_duration_since(self.opened), self.time);
         Fade {
             layer: SWAP_IN.eval(at),
             blur: SWAP_BLUR * (1.0 - SWAP_SHARPEN.eval(at)),
@@ -159,27 +165,34 @@ impl Entrance {
     }
 }
 
-/// The layer's exit, as app content swaps out: from where the entrance was
-/// as it closed, the layer fades linearly over [`SWAP_OUT`] and the card
+/// The layer's exit: from where the entrance was as it closed, the layer
+/// fades linearly over the swap-out step and the card
 /// blurs towards [`SWAP_BLUR`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Exit {
     closed: Instant,
+    time: Duration,
     from: Fade,
 }
 
 impl Exit {
     /// The exit of a layer at `from` as it closed at `closed`; `None` under
     /// `reduced_motion`: the layer goes at once.
-    pub fn new(closed: Instant, from: Fade, reduced_motion: bool) -> Option<Exit> {
-        (!reduced_motion).then_some(Exit { closed, from })
+    pub fn new(
+        closed: Instant,
+        from: Fade,
+        reduced_motion: bool,
+        ladder: &MotionMs,
+    ) -> Option<Exit> {
+        let time = ladder.ms(motion::SWAP_OUT_MS);
+        (!reduced_motion).then_some(Exit { closed, time, from })
     }
 
     /// The exit at `now`; `None` once it is over.
     pub fn at(&self, now: Instant) -> Option<Fade> {
         let elapsed = now.saturating_duration_since(self.closed);
-        (elapsed < SWAP_OUT).then(|| {
-            let at = share(elapsed, SWAP_OUT);
+        (elapsed < self.time).then(|| {
+            let at = share(elapsed, self.time);
             Fade {
                 layer: self.from.layer * (1.0 - at),
                 blur: self.from.blur + (SWAP_BLUR - self.from.blur) * at,
@@ -213,6 +226,10 @@ fn first_focusable(view: &View, only: Option<Key>) -> Option<Key> {
 mod tests {
     use super::*;
     use celestina_tokens::spacing;
+
+    fn ladder() -> MotionMs {
+        celestina_paint::Theme::dark().motion
+    }
 
     const SHEET: DialogSize = DialogSize::Sheet {
         max: (900.0, 640.0),
@@ -268,53 +285,53 @@ mod tests {
     #[test]
     fn the_entrance_is_in_under_reduced_motion() {
         let now = Instant::now();
-        let entrance = Entrance::new(now);
+        let entrance = Entrance::new(now, &ladder());
         assert_eq!(entrance.at(now, true), Fade::IN);
         assert!(entrance.moving(now, false));
         assert!(!entrance.moving(now + Duration::from_secs(5), false));
     }
 
     #[test]
-    fn the_entrance_runs_the_swap_ramps_on_one_240_ms_clock() {
+    fn the_entrance_runs_the_swap_ramps_on_the_normal_step() {
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
-        let entrance = Entrance::new(t0);
+        let entrance = Entrance::new(t0, &ladder());
         let start = entrance.at(t0, false);
         assert_eq!((start.layer, start.blur), (0.0, 8.0));
-        // Nothing shows before 0.2 of the clock (48 ms).
-        assert_eq!(entrance.at(ms(48), false).layer, 0.0);
-        // Half in at 0.45 (108 ms); the card half sharp at 0.5 (120 ms).
-        assert!((entrance.at(ms(108), false).layer - 0.5).abs() < 1e-3);
-        assert!((entrance.at(ms(120), false).blur - 4.0).abs() < 1e-3);
-        // In by 0.7 (168 ms), sharp by 0.8 (192 ms).
-        assert_eq!(entrance.at(ms(168), false).layer, 1.0);
-        assert_eq!(entrance.at(ms(192), false), Fade::IN);
-        assert!(!entrance.moving(ms(240), false));
+        // Nothing shows before 0.2 of the clock (24 ms).
+        assert_eq!(entrance.at(ms(24), false).layer, 0.0);
+        // Half in at 0.45 (54 ms); the card half sharp at 0.5 (60 ms).
+        assert!((entrance.at(ms(54), false).layer - 0.5).abs() < 1e-3);
+        assert!((entrance.at(ms(60), false).blur - 4.0).abs() < 1e-3);
+        // In by 0.7 (84 ms), sharp by 0.8 (96 ms).
+        assert_eq!(entrance.at(ms(84), false).layer, 1.0);
+        assert_eq!(entrance.at(ms(96), false), Fade::IN);
+        assert!(!entrance.moving(ms(120), false));
     }
 
     #[test]
-    fn the_exit_fades_and_blurs_linearly_over_72_ms() {
+    fn the_exit_fades_and_blurs_linearly_over_the_swap_out_step() {
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
-        assert_eq!(Exit::new(t0, Fade::IN, true), None);
-        let exit = Exit::new(t0, Fade::IN, false).expect("an exit");
+        assert_eq!(Exit::new(t0, Fade::IN, true, &ladder()), None);
+        let exit = Exit::new(t0, Fade::IN, false, &ladder()).expect("an exit");
         assert_eq!(exit.at(t0), Some(Fade::IN));
         assert_eq!(
-            exit.at(ms(36)),
+            exit.at(ms(20)),
             Some(Fade {
                 layer: 0.5,
                 blur: 4.0
             })
         );
-        assert_eq!(exit.at(ms(72)), None);
+        assert_eq!(exit.at(ms(40)), None);
         // Closed mid-entrance it leaves from where it was.
         let half = Fade {
             layer: 0.5,
             blur: 6.0,
         };
-        let exit = Exit::new(t0, half, false).expect("an exit");
+        let exit = Exit::new(t0, half, false, &ladder()).expect("an exit");
         assert_eq!(
-            exit.at(ms(36)),
+            exit.at(ms(20)),
             Some(Fade {
                 layer: 0.25,
                 blur: 7.0

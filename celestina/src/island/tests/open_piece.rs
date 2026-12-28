@@ -246,7 +246,7 @@ fn the_header_row_is_shown_through_open_and_close() {
             && island.sheets.body_node_rect(subtitle::text_key()).is_some()
     };
     // Through the whole open, the icon and the text are the body's own.
-    for t in [0, 60, 175, 349, 400] {
+    for t in [0, 38, 110, 219, 250] {
         step(&mut island, t0 + ms(t));
         assert!(shown(&island), "+{t} ms");
     }
@@ -262,7 +262,7 @@ fn the_header_row_is_shown_through_open_and_close() {
     }
     // And through the whole close, until the window has gone.
     island.close_sheet(t);
-    for dt in [0, 30, 70, 150, 259] {
+    for dt in [0, 19, 44, 94, 162] {
         step(&mut island, t + ms(dt));
         assert!(shown(&island), "close +{dt} ms");
     }
@@ -272,24 +272,24 @@ fn the_header_row_is_shown_through_open_and_close() {
 fn closing_gives_back_the_pill_and_opacity_at_the_restore_moment() {
     let (mut island, t) = settled();
     island.close_sheet(t);
-    let restore = t + ms(400).mul_f32(PIECE_RESTORE_AT);
+    let restore = t + ms(250).mul_f32(PIECE_RESTORE_AT);
     let at = |n: u64| restore + ms(n);
     step(&mut island, restore);
     let alpha = |island: &Island, now| bar(island).pill(now).first().map_or(0.0, |p| p.alpha);
     assert!(near(alpha(&island, at(0)), 1.0));
-    step(&mut island, at(75));
-    let mid = alpha(&island, at(75));
+    step(&mut island, at(45));
+    let mid = alpha(&island, at(45));
     assert!(near(mid, 1.0 - celestina_ui::EXIT.eval(0.5)), "{mid}");
-    step(&mut island, at(150));
-    assert!(bar(&island).pill(at(150)).is_empty(), "the pill is gone");
+    step(&mut island, at(90));
+    assert!(bar(&island).pill(at(90)).is_empty(), "the pill is gone");
     assert_eq!(bar(&island).open_piece(), None);
-    // The content is back at full opacity 200 ms later, and nothing runs.
-    step(&mut island, at(100));
-    assert!(bar(&island).content_opacity(volume(), at(100)) < 1.0);
-    step(&mut island, at(200));
-    assert_eq!(bar(&island).content_opacity(volume(), at(200)), 1.0);
-    step(&mut island, at(300));
-    assert!(!bar(&island).is_animating(at(300)));
+    // The content is back at full opacity 120 ms later, and nothing runs.
+    step(&mut island, at(60));
+    assert!(bar(&island).content_opacity(volume(), at(60)) < 1.0);
+    step(&mut island, at(120));
+    assert_eq!(bar(&island).content_opacity(volume(), at(120)), 1.0);
+    step(&mut island, at(180));
+    assert!(!bar(&island).is_animating(at(180)));
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn the_slide_is_followed_only_for_a_moment() {
     step(&mut island, t);
     hide(&mut island, &["b", "c"], t);
     let mut now = t;
-    while now < t + ms(340) {
+    while now < t + ms(210) {
         now += ms(16);
         step(&mut island, now);
     }

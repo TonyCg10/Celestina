@@ -92,6 +92,8 @@ fn focusing_a_child_below_the_viewport_scrolls_it_into_view() {
     let state = Rc::new(RefCell::new(ScrollState::new()));
     let appearance = Appearance {
         reduced_motion: true,
+        // The edge's own margin is pinned by the kit's reveal tests.
+        scroll_edge: celestina_settings::ScrollEdgeMode::None,
         ..Appearance::default()
     };
     let probe = Probe {

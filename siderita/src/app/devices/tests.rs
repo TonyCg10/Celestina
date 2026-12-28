@@ -258,6 +258,15 @@ fn phone_rows_follow_devices1() -> Result<(), Box<dyn std::error::Error>> {
     app.open_phone(1);
     app.pump(now);
     assert_ne!(app.window().location, Location::Folder(mount.clone()));
+    // A middle click on a mounted phone opens its tab behind; on an offline
+    // one, nothing, as the left click.
+    app.handle(&UiEvent::MiddleClick(side::row_key(Section::Phone, 1)), now);
+    assert_eq!(app.window().tab_count(), 1);
+    app.handle(&UiEvent::MiddleClick(side::row_key(Section::Phone, 0)), now);
+    app.pump(now);
+    assert_eq!(app.window().tab_count(), 2);
+    assert_eq!(app.window().active_tab, 0, "the tab opens behind");
+
     app.handle(&UiEvent::Click(side::row_key(Section::Phone, 0)), now);
     app.pump(now);
     assert_eq!(app.window().location, Location::Folder(mount));

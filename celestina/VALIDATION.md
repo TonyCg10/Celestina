@@ -4243,6 +4243,26 @@ None has been run and none is closed by an agent.
 - **Result:** pending
 - **Evidence:** [CEL-I-074](docs/evidence/2026-12-28-cel-i-074-kept-thumbnails.md); never seen on screen
 
+## VAL-CEL-D-051 — Short motion, travelling marks and soft scroll edges
+
+- **Status:** pending
+- **Related implementation:** CEL-D-051
+- **Requires:** the deployed shell and applications after the landing, a
+  restart of the shell, one output at scale 1
+- **Procedure:** (1) In Siderita, change folders, click places of the side
+  panel one after another and switch tabs. (2) Open and close a capsule menu,
+  an application menu and a dialog. (3) Scroll a long folder, a capsule menu,
+  the launcher and a settings page to the middle and to each end. (4) In
+  Cuprita, Apariencia: try the four speeds, «Al instante», the four edges,
+  the height and the shade. (5) Turn on «Reducir el movimiento».
+- **Pass condition:** (1) the content changes at once with a short fade and no
+  blur, and one mark travels to the row or tab chosen. (2) Menus keep their
+  animation, shorter. (3) Content fades only on the side with more to scroll,
+  over the glass, with no hard line; the scroll bar stays whole. (4) Every
+  choice applies without restarting anything. (5) Nothing slides or grows.
+- **Result:** pending
+- **Evidence:** [CEL-D-051](../docs/evidence/2026-12-28-cel-d-051-motion-and-scroll-edge.md); never seen on screen
+
 ## VAL-CEL-D-052 — Loose activities: capsules, wide menu, copy percent
 
 - **Status:** pending

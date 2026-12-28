@@ -262,15 +262,15 @@ mod tests {
     fn exit_fades_the_card_then_the_screen() {
         let t0 = Instant::now();
         assert_eq!(exit_levels(t0, t0, false), (1.0, 0.0));
-        let (card, black) = exit_levels(t0, t0 + ms(175), false);
+        let (card, black) = exit_levels(t0, t0 + ms(110), false);
         assert!(card > 0.0 && card < 1.0, "{card}");
         assert_eq!(black, 0.0);
         assert_eq!(exit_levels(t0, t0 + EXIT_CARD, false), (0.0, 0.0));
-        let (card, black) = exit_levels(t0, t0 + ms(525), false);
+        let (card, black) = exit_levels(t0, t0 + ms(330), false);
         assert_eq!(card, 0.0);
         assert!(black > 0.0 && black < 1.0, "{black}");
-        assert_eq!(exit_levels(t0, t0 + ms(700), false), (0.0, 1.0));
-        assert_eq!(handover(false), ms(700));
+        assert_eq!(exit_levels(t0, t0 + ms(440), false), (0.0, 1.0));
+        assert_eq!(handover(false), ms(440));
     }
 
     /// The frames a surface draws when the compositor never sends a frame
@@ -301,8 +301,8 @@ mod tests {
         let mut seen = Reveal::new(&[A], t0);
         let _ = seen.frame_done(A, t0 + ms(40));
         assert_eq!(seen.next_deadline(t0 + ms(50)), Some(t0 + ms(340)));
-        assert_eq!(seen.next_deadline(t0 + ms(340)), Some(t0 + ms(840)));
-        assert_eq!(seen.next_deadline(t0 + ms(840)), None);
+        assert_eq!(seen.next_deadline(t0 + ms(340)), Some(t0 + ms(660)));
+        assert_eq!(seen.next_deadline(t0 + ms(660)), None);
     }
 
     #[test]
@@ -311,11 +311,11 @@ mod tests {
         // Failed once black: from 1 back to 0 over `slow`.
         let ended = t0 + ms(800);
         assert_eq!(return_level(t0, ended, ended, false), 1.0);
-        let mid = return_level(t0, ended, ended + ms(175), false);
+        let mid = return_level(t0, ended, ended + ms(110), false);
         assert!(mid > 0.0 && mid < 1.0, "{mid}");
         assert_eq!(return_level(t0, ended, ended + RETURN_IN, false), 0.0);
         // Failed halfway to black: from that black, never darker.
-        let ended = t0 + ms(525);
+        let ended = t0 + ms(330);
         let from = exit_levels(t0, ended, false).1;
         assert_eq!(return_level(t0, ended, ended, false), from);
         assert!(return_level(t0, ended, ended + ms(100), false) < from);

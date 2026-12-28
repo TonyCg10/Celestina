@@ -738,7 +738,7 @@ fn the_page_keeps_its_height_while_a_card_unfolds_and_rows_leave_as_the_box_reac
         assert!(island.tray_menu_arrived(&item, menu(entries), None, t));
         let mut last = start;
         let mut ms_in = 0;
-        while ms_in + 16 <= 350 {
+        while ms_in + 16 <= 220 {
             ms_in += 16;
             step(&mut island, t + ms(ms_in));
             let h = island.state.page_size().1;
@@ -759,7 +759,7 @@ fn the_page_keeps_its_height_while_a_card_unfolds_and_rows_leave_as_the_box_reac
         }
         assert!(last > start, "the page grew to the room");
         // The unfold over, the page takes the height its rows and box want.
-        run_frames(&mut island, t + ms(350), t + ms(1200));
+        run_frames(&mut island, t + ms(220), t + ms(1200));
         let wants = island.page_cx_at_rest(|cx| page_view(island.state.shown_page()).wants(cx));
         assert_eq!(
             island.state.page_size().1,

@@ -559,23 +559,23 @@ fn muting_fades_and_shifts_the_waves_then_draws_the_cross_stroke_by_stroke() {
     let (mut bench, spec) = bench(volume(90));
     let rest = lines(&bench);
     set_muted(&mut bench, &spec, true);
-    bench.advance(40);
+    bench.advance(24);
     let now = lines(&bench);
-    assert_eq!(now[1].1.alpha, 1.0, "the near wave waits 60 ms");
+    assert_eq!(now[1].1.alpha, 1.0, "the near wave waits 40 ms");
     assert!(now[2].1.alpha < 1.0, "the far wave fades at once");
     assert!(left(&now[2].0) < left(&rest[2].0), "and moves left");
     assert_eq!(now.len(), 3, "no cross yet");
-    bench.advance(110);
+    bench.advance(66);
     let now = lines(&bench);
     assert!(now[1].1.alpha < 1.0, "the near wave fades");
-    assert_eq!(now.len(), 4, "the first stroke started at 120 ms");
-    bench.advance(80);
+    assert_eq!(now.len(), 4, "the first stroke started at 72 ms");
+    bench.advance(48);
     assert_eq!(
         lines(&bench).len(),
         5,
-        "the second stroke started at 200 ms"
+        "the second stroke started at 120 ms"
     );
-    bench.advance(300);
+    bench.advance(180);
     let done = lines(&bench);
     let scale = GLYPH_SIZE / crate::glyph::GRID;
     for i in [1, 2] {
@@ -593,12 +593,12 @@ fn muting_fades_and_shifts_the_waves_then_draws_the_cross_stroke_by_stroke() {
     assert!(!bench.is_animating());
     // Unmuting takes the cross back at once and brings the far wave late.
     set_muted(&mut bench, &spec, false);
-    bench.advance(40);
+    bench.advance(24);
     let now = lines(&bench);
     assert!(now[1].1.alpha > 0.0, "the near wave comes back at once");
-    assert_eq!(now[2].1.alpha, 0.0, "the far wave waits 80 ms");
+    assert_eq!(now[2].1.alpha, 0.0, "the far wave waits 48 ms");
     assert!(length(&now[3].0) < stroke, "the cross is taken back");
-    bench.advance(400);
+    bench.advance(240);
     assert_eq!(lines(&bench).len(), 3);
     assert!(!bench.is_animating());
 }
@@ -609,11 +609,11 @@ fn a_muted_microphone_dims_and_is_struck_through() {
     let all = lines(&bench);
     assert_eq!(all.len(), 3, "stand, cradle and capsule");
     set_muted(&mut bench, &spec, true);
-    bench.advance(100);
+    bench.advance(60);
     let now = lines(&bench);
     assert_eq!(now.len(), 4, "the slash is on its way");
     assert!((now[0].1.alpha - 0.75).abs() < 0.02, "{:?}", now[0].1);
-    bench.advance(250);
+    bench.advance(150);
     let now = lines(&bench);
     for (_, ink) in &now[..3] {
         assert!((ink.alpha - BODY_MUTED_OPACITY).abs() < 1e-4);

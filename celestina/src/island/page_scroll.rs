@@ -77,13 +77,15 @@ impl Island {
             return content;
         }
         let width = cx.content_width();
+        let (above, below) = self.page_scroll.scroll.hidden();
         view::col(Key::named("page-scroll"))
             .width(width)
             .grow()
             .child(
                 content
                     .width(width)
-                    .absolute(0.0, -self.page_scroll.scroll.offset()),
+                    .absolute(0.0, -self.page_scroll.scroll.offset())
+                    .scroll_edges(above, below),
             )
     }
 
@@ -123,7 +125,7 @@ impl Island {
         }
         let offset = self.page_scroll.scroll.offset();
         rect.y += offset - body.y;
-        let want = crate::sheet::revealed(offset, rect, body.h);
+        let want = crate::sheet::revealed(offset, rect, body.h, self.theme.scroll_edge.reach());
         self.stale |= self.page_scroll.scroll.wheel(want - offset);
     }
 

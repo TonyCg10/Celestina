@@ -699,7 +699,7 @@ mod tests {
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
         let mut tree = Tree::new(false, &Theme::dark());
-        tree.swap_by_fading();
+        tree.reveal_by_fading();
         tree.apply(card([0, 1, 2].map(row_view)), t0);
         tree.layout_measured(AVAILABLE, fake_measure);
         // Row 1 leaves, row 3 enters: row 2 takes row 1's place at once.
@@ -712,10 +712,10 @@ mod tests {
         assert_eq!(tree.offset(id(&tree, row_key(2)), t0), (0.0, 0.0));
         let (alpha, blur) = fades(row_key(1));
         assert_eq!((alpha.value(t0), blur.value(t0)), (1.0, 0.0));
-        assert_eq!((alpha.value(ms(72)), blur.value(ms(72))), (0.0, 8.0));
+        assert_eq!((alpha.value(ms(40)), blur.value(ms(40))), (0.0, 8.0));
         let (alpha, blur) = fades(row_key(3));
-        assert_eq!((alpha.value(ms(48)), blur.value(ms(48))), (0.0, 8.0));
-        assert_eq!((alpha.value(ms(240)), blur.value(ms(240))), (1.0, 0.0));
+        assert_eq!((alpha.value(ms(24)), blur.value(ms(24))), (0.0, 8.0));
+        assert_eq!((alpha.value(ms(120)), blur.value(ms(120))), (1.0, 0.0));
     }
 
     #[test]
@@ -737,7 +737,7 @@ mod tests {
     fn a_tree_that_fades_in_first_opens_fading() {
         let t0 = Instant::now();
         let mut tree = Tree::new(false, &Theme::dark());
-        tree.swap_by_fading();
+        tree.reveal_by_fading();
         tree.fade_in_first();
         tree.apply(card([0].map(row_view)), t0);
         let root = tree
@@ -765,7 +765,7 @@ mod tests {
     fn a_view_that_fades_in_fades_with_nothing_leaving() {
         let t0 = Instant::now();
         let mut tree = Tree::new(false, &Theme::dark());
-        tree.swap_by_fading();
+        tree.reveal_by_fading();
         tree.apply(card([0].map(row_view)), t0);
         tree.apply(card([0, 1].map(|i| row_view(i).fades_in())), t0);
         let card = tree.slot(id(&tree, row_key(1))).unwrap();
@@ -777,15 +777,15 @@ mod tests {
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
         let mut tree = Tree::new(false, &Theme::dark());
-        tree.swap_by_fading();
+        tree.reveal_by_fading();
         tree.apply(card([0, 1].map(|i| row_view(i).fades_in())), t0);
         tree.apply(card([0].map(|i| row_view(i).fades_in())), ms(300));
         let gone = tree.slot(id(&tree, row_key(1))).unwrap();
         assert!(gone.leaving);
         let (alpha, blur) = (gone.opacity, gone.blur);
         assert_eq!((alpha.value(ms(300)), blur.value(ms(300))), (1.0, 0.0));
-        assert_eq!((alpha.value(ms(336)), blur.value(ms(336))), (0.5, 4.0));
-        assert_eq!((alpha.value(ms(372)), blur.value(ms(372))), (0.0, 8.0));
+        assert_eq!((alpha.value(ms(320)), blur.value(ms(320))), (0.5, 4.0));
+        assert_eq!((alpha.value(ms(340)), blur.value(ms(340))), (0.0, 8.0));
     }
 
     #[test]

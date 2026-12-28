@@ -310,6 +310,7 @@ impl Tree {
                 }
                 ViewKind::Editor { style, .. } => {
                     if let Some(editor) = &mut slot.editor {
+                        editor.set_reach(painter.theme().scroll_edge.reach());
                         editor.prepare(painter.text(), (slot.rect.w, slot.rect.h), style, dpr);
                     }
                 }
@@ -327,7 +328,7 @@ impl Tree {
             _ => (0.0, 0.0),
         };
         let visits = self.without(self.walk(scope), hidden);
-        self.paint_visits(painter, now, &theme, &visits, base, None, false);
+        self.paint_visits(painter, now, &theme, &visits, base, None, None, false);
     }
 
     /// Paints `visits` from the slide `base`. A node swapping in or out
@@ -344,6 +345,7 @@ impl Tree {
         visits: &[Visit],
         base: (f32, f32),
         layered: Option<NodeId>,
+        edged: Option<NodeId>,
         frosting: bool,
     ) {
         let mut shifts: Vec<(f32, f32)> = vec![base];
@@ -367,6 +369,25 @@ impl Tree {
                         .position(|v| *v == Visit::Leave(id))
                         .map(|n| i + n);
                     if let (Some(end), Some(slot)) = (end, self.slot(id)) {
+                        if let Some((window, radius, hidden)) = self
+                            .edge_window(slot, now, base)
+                            .filter(|_| edged != Some(id))
+                        {
+                            painter.soft_scroll(window, radius, hidden, &mut |p| {
+                                self.paint_visits(
+                                    p,
+                                    now,
+                                    theme,
+                                    &visits[i..=end],
+                                    base,
+                                    layered,
+                                    Some(id),
+                                    frosting,
+                                );
+                            });
+                            i = end + 1;
+                            continue;
+                        }
                         // A frosted node fades plainly: its frost is a layer
                         // already, and a layer inside a layer draws plainly.
                         if layered != Some(id) && sigma >= MIN_SWAP_BLUR && !slot.frosted {
@@ -379,6 +400,7 @@ impl Tree {
                                     &visits[i..=end],
                                     base,
                                     Some(id),
+                                    edged,
                                     frosting,
                                 );
                             });
@@ -407,6 +429,28 @@ impl Tree {
         }
     }
 
+    /// The window of the scrolled content `slot`, its corner radius and
+    /// what is hidden past it: its own rect when it clips, else the
+    /// parent's, at the parent's slide.
+    fn edge_window(
+        &self,
+        slot: &Slot,
+        now: Instant,
+        base: (f32, f32),
+    ) -> Option<(Rect, f32, (f32, f32))> {
+        let hidden = slot.scroll_edges?;
+        let parent = if slot.clip {
+            slot
+        } else {
+            self.slot(slot.parent?)?
+        };
+        let radius = match parent.kind {
+            ViewKind::Box { radius, .. } => radius,
+            _ => 0.0,
+        };
+        Some((translated(drawn(parent, now), base), radius, hidden))
+    }
+
     /// The window behind the frosted `slot`, at `rect`: everything else in
     /// the tree painted blurred through its rounded rect, over the opaque
     /// glass so the sharp content under it does not show through.
@@ -429,7 +473,7 @@ impl Tree {
         painter.push_clip(rect, radius);
         painter.fill_rounded(rect, radius, painter.color(Role::CompositorGlassFallback));
         painter.blurred(reached, FROST_SIGMA, &mut |p| {
-            self.paint_visits(p, now, theme, &behind, (0.0, 0.0), None, true);
+            self.paint_visits(p, now, theme, &behind, (0.0, 0.0), None, None, true);
         });
         painter.pop_clip();
         painter.pop_state();
@@ -571,7 +615,11 @@ impl Tree {
                         .editor
                         .as_deref()
                         .is_some_and(|e| e.caret_on(now, self.reduced_motion));
-                crate::editor_paint::paint_editor(slot, painter, rect, caret, self.dpr);
+                let hidden = slot.editor.as_deref().map_or((0.0, 0.0), |e| e.hidden());
+                let dpr = self.dpr;
+                painter.soft_scroll(rect, 0.0, hidden, &mut |p| {
+                    crate::editor_paint::paint_editor(slot, p, rect, caret, dpr);
+                });
             }
             ViewKind::Icon { key, tint, .. } => {
                 painter.icon(key, rect, tint.map(|r| painter.color(r)));
@@ -1504,18 +1552,18 @@ mod tests {
         let fill = |tree: &Tree, at| tree.gliding_lift(row, at).and_then(|(fill, _)| fill);
         assert_eq!(fill(&tree, t0), Some(Ink::of(Role::RowHover).alpha(0.0)));
         assert_eq!(
-            fill(&tree, ms(50)),
+            fill(&tree, ms(35)),
             Some(Ink::of(Role::RowHover).alpha(0.5))
         );
-        assert_eq!(fill(&tree, ms(100)), Some(Ink::of(Role::RowHover)));
-        assert!(tree.is_animating(ms(50)));
-        assert!(!tree.is_animating(ms(100)));
+        assert_eq!(fill(&tree, ms(70)), Some(Ink::of(Role::RowHover)));
+        assert!(tree.is_animating(ms(35)));
+        assert!(!tree.is_animating(ms(70)));
         // Leaving, it glides back to transparent.
         let mut input = crate::Interaction::new();
         input.pointer(
             &mut tree,
             &celestina_wayland::InputEvent::PointerMotion { x: 10.0, y: 10.0 },
-            ms(100),
+            ms(70),
         );
         input.pointer(
             &mut tree,
@@ -1523,11 +1571,11 @@ mod tests {
             ms(200),
         );
         assert_eq!(
-            fill(&tree, ms(250)),
+            fill(&tree, ms(235)),
             Some(Ink::of(Role::RowHover).alpha(0.5))
         );
         assert_eq!(
-            fill(&tree, ms(300)),
+            fill(&tree, ms(270)),
             Some(Ink::of(Role::RowHover).alpha(0.0))
         );
     }

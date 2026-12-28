@@ -20,7 +20,8 @@ use celestina_core::{atomic_file, xdg};
 use celestina_settings::{
     env_forces_reduced_motion, load_stored, load_stored_strict, save,
     shell_file::{self, Mode, Settings, UpdateError, WallpaperSettings},
-    Appearance, Density, Roundness, SettingsError, TextScale,
+    AnimationSpeed, Appearance, ContentChange, Density, EdgeHeight, Roundness, ScrollEdgeMode,
+    SettingsError, ShadeStrength, TextScale,
 };
 
 use super::{outputs, Failure, Msg};
@@ -37,6 +38,11 @@ pub enum Change {
     Density(Density),
     /// Also the compositor's file, which holds the window radius.
     Roundness(Roundness),
+    AnimationSpeed(AnimationSpeed),
+    ContentChange(ContentChange),
+    ScrollEdge(ScrollEdgeMode),
+    EdgeHeight(EdgeHeight),
+    ShadeStrength(ShadeStrength),
     /// How the pictures are laid onto the outputs.
     Mode(Mode),
     /// The folder the pictures are taken from (absolute).
@@ -56,6 +62,11 @@ impl Change {
             Change::ReducedMotion(on) => appearance.reduced_motion = *on,
             Change::Density(density) => appearance.density = *density,
             Change::Roundness(roundness) => appearance.roundness = *roundness,
+            Change::AnimationSpeed(speed) => appearance.animation_speed = *speed,
+            Change::ContentChange(how) => appearance.content_change = *how,
+            Change::ScrollEdge(mode) => appearance.scroll_edge = *mode,
+            Change::EdgeHeight(height) => appearance.scroll_edge_height = *height,
+            Change::ShadeStrength(shade) => appearance.scroll_shade = *shade,
             _ => return false,
         }
         true
@@ -216,6 +227,11 @@ impl Backing for Disk {
                 | Change::ReducedMotion(_)
                 | Change::Density(_)
                 | Change::Roundness(_)
+                | Change::AnimationSpeed(_)
+                | Change::ContentChange(_)
+                | Change::ScrollEdge(_)
+                | Change::EdgeHeight(_)
+                | Change::ShadeStrength(_)
         ) {
             stored = Some(load_stored_strict().map_err(|error| {
                 eprintln!("cuprita: appearance.toml: {}", chain(&error));

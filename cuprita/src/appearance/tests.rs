@@ -22,6 +22,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::appearance::{
+    content_change_key, edge_height_key, edge_key, height_at, height_level, shade_at, shade_key,
+    shade_level, speed_key,
+};
 use celestina_app::{
     controls::{ImageHandle, ThumbState},
     pictures::{Decoded, Loader},
@@ -33,6 +37,7 @@ use celestina_settings::{
     shell_file::{Mode as Fit, WallpaperSettings},
     Density, Roundness, TextScale,
 };
+use celestina_settings::{AnimationSpeed, ContentChange, ScrollEdgeMode};
 use celestina_ui::{Interaction, Key, Tree, UiEvent};
 use celestina_wayland::{InputEvent, Modifiers};
 
@@ -1921,4 +1926,29 @@ fn material_save_keeps_the_roundness() {
         fs::read_to_string(file).ok(),
         Some(render_niri_material(&load_material(), Roundness::Soft))
     );
+}
+
+#[test]
+fn the_motion_and_scroll_choices_are_saved() {
+    let mut bench = Bench::disk(Session::new()).load();
+    bench.click(segment_key(&speed_key(), 3));
+    bench.settle();
+    bench.click(segment_key(&content_change_key(), 1));
+    bench.settle();
+    bench.click(segment_key(&edge_key(), 2));
+    bench.settle();
+    bench
+        .page
+        .handle(&UiEvent::SliderChanged(edge_height_key(), 1));
+    bench.settle();
+    bench.page.handle(&UiEvent::SliderChanged(shade_key(), 2));
+    bench.settle();
+    let stored = load_stored();
+    assert_eq!(stored.animation_speed, AnimationSpeed::Slow);
+    assert_eq!(stored.content_change, ContentChange::Instant);
+    assert_eq!(stored.scroll_edge, ScrollEdgeMode::Shade);
+    assert_eq!(stored.scroll_edge_height, height_at(1));
+    assert_eq!(stored.scroll_shade, shade_at(2));
+    assert_eq!(height_level(stored.scroll_edge_height), 1);
+    assert_eq!(shade_level(stored.scroll_shade), 2);
 }

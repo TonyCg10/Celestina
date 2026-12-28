@@ -21,7 +21,7 @@
 //!
 //! It stays for the `noticeDuration` token from the frame it first appears,
 //! and its motion is the suite's swap (fade and blur, nothing moves): it
-//! fades in sharpening where it stands as app content swaps in (240 ms,
+//! fades in sharpening where it stands as a popup does (`motion.normal`,
 //! `celestina_ui::SWAP_IN` and `SWAP_SHARPEN`) and fades out blurring over
 //! `exit` once its time is up. Under
 //! reduced motion it appears at once and goes at once.
@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 use celestina_paint::{Painter, Rect, Role, TextStyle, Theme, Weight};
 use celestina_tokens::{border, control, icon, motion::NOTICE_DURATION_MS};
 use celestina_ui::{
-    blur_reach, view, DrawPart, DrawShape, Ink, Interaction, Key, Tree, UiEvent, View, SWAP,
+    blur_reach, view, DrawPart, DrawShape, Ink, Interaction, Key, Motion, Tree, UiEvent, View,
     SWAP_IN, SWAP_SHARPEN,
 };
 use celestina_wayland::InputEvent;
@@ -585,7 +585,7 @@ impl NoticeLayer {
                 Phase::Gone
             };
         }
-        let rise = SWAP;
+        let rise = Motion::Normal.duration(&theme.motion);
         let fade = Duration::from_millis(u64::from(theme.motion.exit));
         let share = |elapsed: Duration, total: Duration| {
             if total.is_zero() {

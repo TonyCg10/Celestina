@@ -2,8 +2,6 @@
 //! job (a count pill past three); a pressed pill grows into the job card
 //! (approved preview `docs/planes/2026-12-19-siderita-pastillas-tareas/`).
 
-use std::time::Duration;
-
 use celestina_app::{Glide, Key, Rect, View};
 use celestina_paint::Role;
 use celestina_ui::{view, ButtonMask, Plate, PointerSpec};
@@ -20,8 +18,6 @@ const RING: f32 = 35.0;
 const PILL_GAP: f32 = 8.0;
 /// Past this many jobs one pill holds their count.
 const MOST_PILLS: usize = 3;
-/// The pill's growth into the card, the apps' swap clock.
-const MORPH: Duration = Duration::from_millis(240);
 
 /// A pill: one job's, or the count of all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +72,7 @@ pub fn view(frame: &Frame<'_, '_>, jobs: &[JobRow], open: Option<Pill>, card: Re
     let inset = frame.cx.theme.spacing.md;
     let (left, right) = (card.x + inset, card.x + card.w - inset);
     let bottom = card.y + card.h - inset;
-    let glide = Glide::standard(MORPH);
+    let glide = Glide::standard(frame.cx.theme.motion.normal_time());
     let mut shift = 0.0;
     let mut views: Vec<(bool, View)> = pills(jobs)
         .into_iter()

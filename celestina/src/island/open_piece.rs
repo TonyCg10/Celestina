@@ -407,25 +407,25 @@ mod tests {
     }
 
     #[test]
-    fn opening_shows_the_pill_at_once_and_mutes_the_content_in_200_ms() {
+    fn opening_shows_the_pill_at_once_and_mutes_the_content_in_120_ms() {
         let t0 = Instant::now();
         let mut op = model(false);
         op.set(Some((a(), 3)), &[], t0, &live);
         assert_eq!(op.open(), Some(a()));
-        for n in [0, 75, 150] {
+        for n in [0, 45, 90] {
             assert!(near(one(&op, at(t0, n)).alpha, 1.0));
         }
         assert_eq!(op.content(a(), t0), Some(1.0));
-        let mid = op.content(a(), at(t0, 100)).unwrap_or(-1.0);
+        let mid = op.content(a(), at(t0, 60)).unwrap_or(-1.0);
         assert!(near(mid, 1.0 - 0.2 * ONE_UI.eval(0.5)), "{mid}");
-        assert!(near(op.content(a(), at(t0, 200)).unwrap_or(-1.0), 0.8));
-        assert_eq!(op.content(b(), at(t0, 200)), None);
-        for n in [0, 75, 150, 400] {
+        assert!(near(op.content(a(), at(t0, 120)).unwrap_or(-1.0), 0.8));
+        assert_eq!(op.content(b(), at(t0, 120)), None);
+        for n in [0, 45, 90, 240] {
             let look = one(&op, at(t0, n));
             assert_eq!((look.zone, look.piece, look.rect), (3, a(), RA));
         }
-        assert!(op.is_animating(at(t0, 199)));
-        assert!(!op.is_animating(at(t0, 200)));
+        assert!(op.is_animating(at(t0, 119)));
+        assert!(!op.is_animating(at(t0, 120)));
     }
 
     #[test]
@@ -437,18 +437,18 @@ mod tests {
         op.settle(t1, &|_| true);
         op.set(Some((b(), 3)), &[], t1, &live);
         let want = lerp_rect(RA, RB, Easing::OutBack(1.15).eval(0.5));
-        assert!(near_rect(one(&op, at(t1, 175)).rect, want));
-        assert!(near_rect(one(&op, at(t1, 350)).rect, RB));
+        assert!(near_rect(one(&op, at(t1, 110)).rect, want));
+        assert!(near_rect(one(&op, at(t1, 220)).rect, RB));
         assert_eq!(one(&op, t1).rect, RA);
-        for n in [0, 100, 175, 350] {
+        for n in [0, 63, 110, 220] {
             let look = one(&op, at(t1, n));
             assert!(near(look.alpha, 1.0));
             assert_eq!((look.zone, look.piece), (3, b()));
         }
-        assert!(near(op.content(a(), at(t1, 200)).unwrap_or(-1.0), 1.0));
-        assert!(near(op.content(b(), at(t1, 200)).unwrap_or(-1.0), 0.8));
-        assert!(op.is_animating(at(t1, 349)));
-        assert!(!op.is_animating(at(t1, 350)));
+        assert!(near(op.content(a(), at(t1, 120)).unwrap_or(-1.0), 1.0));
+        assert!(near(op.content(b(), at(t1, 120)).unwrap_or(-1.0), 0.8));
+        assert!(op.is_animating(at(t1, 219)));
+        assert!(!op.is_animating(at(t1, 220)));
         // A request for the piece already open slides nothing.
         op.settle(at(t1, 400), &|_| true);
         op.set(Some((b(), 3)), &[], at(t1, 400), &live);
@@ -478,7 +478,7 @@ mod tests {
         op.settle(t1, &|_| true);
         op.set(Some((b(), 3)), &[], t1, &moving);
         width.set(70.0);
-        let end = op.pills(at(t1, 350), &moving);
+        let end = op.pills(at(t1, 220), &moving);
         assert_eq!(end.len(), 1);
         assert!(
             near_rect(end[0].rect, Rect { w: 70.0, ..RB }),
@@ -486,7 +486,7 @@ mod tests {
             end[0]
         );
         // In the middle of it, the target is the live one too.
-        let mid = op.pills(at(t1, 175), &moving)[0].rect;
+        let mid = op.pills(at(t1, 110), &moving)[0].rect;
         let k = Easing::OutBack(1.15).eval(0.5);
         assert!(near_rect(mid, lerp_rect(RA, Rect { w: 70.0, ..RB }, k)));
     }
@@ -499,7 +499,7 @@ mod tests {
         let t1 = at(t0, 1000);
         op.settle(t1, &|_| true);
         op.set(Some((c(), 0)), &[], t1, &live);
-        let pills = op.pills(at(t1, 75), &live);
+        let pills = op.pills(at(t1, 45), &live);
         assert_eq!(pills.len(), 2, "{pills:?}");
         let old = pills.iter().find(|p| p.zone == 3).copied();
         let new = pills.iter().find(|p| p.zone == 0).copied();
@@ -510,16 +510,16 @@ mod tests {
         assert!(near(new.alpha, 1.0));
         assert_eq!((old.piece, old.rect), (a(), RA));
         assert_eq!((new.piece, new.rect), (c(), RC));
-        let later = op.pills(at(t1, 150), &live);
+        let later = op.pills(at(t1, 90), &live);
         assert_eq!(later.len(), 1);
         assert_eq!((later[0].zone, later[0].piece), (0, c()));
         assert!(near(later[0].alpha, 1.0));
-        assert!(near(op.content(a(), at(t1, 200)).unwrap_or(-1.0), 1.0));
-        assert!(near(op.content(c(), at(t1, 200)).unwrap_or(-1.0), 0.8));
+        assert!(near(op.content(a(), at(t1, 120)).unwrap_or(-1.0), 1.0));
+        assert!(near(op.content(c(), at(t1, 120)).unwrap_or(-1.0), 0.8));
     }
 
     #[test]
-    fn closing_fades_the_pill_in_150_ms_and_restores_the_content() {
+    fn closing_fades_the_pill_in_90_ms_and_restores_the_content() {
         let t0 = Instant::now();
         let mut op = model(false);
         op.set(Some((a(), 3)), &[], t0, &live);
@@ -527,16 +527,16 @@ mod tests {
         op.settle(t1, &|_| true);
         op.set(None, &[], t1, &live);
         assert_eq!(op.open(), None);
-        assert!(near(one(&op, at(t1, 75)).alpha, 1.0 - EXIT.eval(0.5)));
-        assert!(op.pills(at(t1, 150), &live).is_empty());
-        let mid = op.content(a(), at(t1, 100)).unwrap_or(-1.0);
+        assert!(near(one(&op, at(t1, 45)).alpha, 1.0 - EXIT.eval(0.5)));
+        assert!(op.pills(at(t1, 90), &live).is_empty());
+        let mid = op.content(a(), at(t1, 60)).unwrap_or(-1.0);
         assert!(near(mid, 0.8 + 0.2 * ONE_UI.eval(0.5)), "{mid}");
-        assert!(near(op.content(a(), at(t1, 200)).unwrap_or(-1.0), 1.0));
-        assert!(op.is_animating(at(t1, 199)));
-        assert!(!op.is_animating(at(t1, 200)));
-        op.settle(at(t1, 200), &|_| true);
-        assert_eq!(op.content(a(), at(t1, 200)), None);
-        assert!(op.pills(at(t1, 200), &live).is_empty());
+        assert!(near(op.content(a(), at(t1, 120)).unwrap_or(-1.0), 1.0));
+        assert!(op.is_animating(at(t1, 119)));
+        assert!(!op.is_animating(at(t1, 120)));
+        op.settle(at(t1, 120), &|_| true);
+        assert_eq!(op.content(a(), at(t1, 120)), None);
+        assert!(op.pills(at(t1, 120), &live).is_empty());
     }
 
     #[test]
@@ -663,7 +663,7 @@ mod tests {
         op.set(Some((c(), 0)), &[(a(), 3)], t1, &live);
         assert_eq!(op.open(), Some(c()));
         assert!(op.holds(a()) && op.holds(c()) && !op.holds(b()));
-        for n in [0, 75, 150, 300, 319] {
+        for n in [0, 45, 90, 189, 199] {
             let now = at(t1, n);
             let old = pill_of_zone(&op, 3, now).expect("a's pill");
             assert_eq!((old.piece, old.rect), (a(), RA), "+{n} ms");
@@ -672,20 +672,20 @@ mod tests {
             let new = pill_of_zone(&op, 0, now).expect("c's pill");
             assert!(near(new.alpha, 1.0) && new.piece == c());
         }
-        // Released at its merge: the existing 150 ms fade and 200 ms return.
-        let t2 = at(t1, 320);
+        // Released at its merge: the existing 90 ms fade and 120 ms return.
+        let t2 = at(t1, 200);
         op.set(Some((c(), 0)), &[], t2, &live);
         assert!(!op.holds(a()));
         assert!(near(
-            pill_of_zone(&op, 3, at(t2, 75)).map_or(-1.0, |p| p.alpha),
+            pill_of_zone(&op, 3, at(t2, 45)).map_or(-1.0, |p| p.alpha),
             1.0 - EXIT.eval(0.5)
         ));
-        assert!(pill_of_zone(&op, 3, at(t2, 150)).is_none());
-        let mid = op.content(a(), at(t2, 100)).unwrap_or(-1.0);
+        assert!(pill_of_zone(&op, 3, at(t2, 90)).is_none());
+        let mid = op.content(a(), at(t2, 60)).unwrap_or(-1.0);
         assert!(near(mid, 0.8 + 0.2 * ONE_UI.eval(0.5)), "{mid}");
-        assert!(near(op.content(a(), at(t2, 200)).unwrap_or(-1.0), 1.0));
+        assert!(near(op.content(a(), at(t2, 120)).unwrap_or(-1.0), 1.0));
         // The open one is untouched throughout.
-        assert!(near(op.content(c(), at(t2, 200)).unwrap_or(-1.0), 0.8));
+        assert!(near(op.content(c(), at(t2, 120)).unwrap_or(-1.0), 0.8));
     }
 
     #[test]

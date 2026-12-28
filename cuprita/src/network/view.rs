@@ -10,7 +10,6 @@ use celestina_app::{
     },
     Glide, Key, View, ViewCx,
 };
-use std::time::Duration;
 
 use celestina_paint::Role;
 use celestina_tokens::generated::{control, icon, opacity};
@@ -37,8 +36,6 @@ const BAR_STEP: f32 = 3.75;
 /// The glyph box's own spacing between bars.
 const BAR_GAP: f32 = 4.0;
 const BARS: u8 = 4;
-/// A bar lights and dims over this long.
-const BAR_GLIDE: Duration = Duration::from_millis(200);
 /// The bars sit this far above the glyph box's lower edge (the preview's
 /// 2.5 px).
 const BARS_LIFT: f32 = 2.5;
@@ -68,7 +65,7 @@ fn bars(id: u64, lit: u8, cx: &ViewCx<'_>) -> View {
             key,
             0,
             if i < lit { 1.0 } else { 0.0 },
-            Glide::linear(BAR_GLIDE),
+            Glide::linear(cx.theme.motion.normal_time()),
         );
         node = node.child(
             view::draw(

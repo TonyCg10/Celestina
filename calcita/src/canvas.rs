@@ -13,7 +13,7 @@ use celestina_ui::{view, Key, ListKey, PointerPhase, UiEvent, View};
 
 use crate::{
     bar::{self, Control},
-    doc::{DocState, Press, FADE},
+    doc::{DocState, Press},
     edit, forms, links, note, outline, paging, search, selection,
     tiles::{self, TileKey},
     tools::{self, EDIT_ROW},
@@ -335,7 +335,12 @@ pub fn overlays(doc: &DocState, tip_size: f32) -> Vec<View> {
 /// tile its plain image under its filtered one at the fade's alpha.
 pub fn canvas(doc: &DocState, cx: &ViewCx<'_>) -> View {
     let target = if doc.dark { 1.0 } else { 0.0 };
-    let amount = cx.glide(canvas_key(), 0, target, Glide::standard(FADE));
+    let amount = cx.glide(
+        canvas_key(),
+        0,
+        target,
+        Glide::standard(cx.theme.motion.normal_time()),
+    );
     let drag_cursor = match doc.press() {
         Some(Press::Pan { .. }) => Some(CursorShape::Grabbing),
         Some(Press::Select) => Some(CursorShape::Text),
@@ -452,6 +457,7 @@ pub fn canvas(doc: &DocState, cx: &ViewCx<'_>) -> View {
             }
         }
     }
+    let area = area.scroll_edges(sy, doc.content_size().1 - sy - vh);
     if pose.is_some() {
         return area;
     }

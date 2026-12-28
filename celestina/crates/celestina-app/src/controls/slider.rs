@@ -18,6 +18,7 @@
 //! `src/style.css` and `src/app.js`); each is a token candidate.
 #![forbid(unsafe_code)]
 
+use celestina_tokens::generated::motion as motion_ms;
 use std::time::Duration;
 
 use celestina_paint::{Rect, Role};
@@ -45,32 +46,9 @@ const GLYPH_BOX: f32 = 26.0;
 const GLYPH_INSET: f32 = 1.0;
 /// The side of the glyph itself, px (the preview's `.ig.in svg`).
 const GLYPH_SIZE: f32 = 16.0;
-/// How long a speaker wave takes to fade, linear (the preview's `.wv`
-/// opacity transition).
-const WAVE_FADE: Duration = Duration::from_millis(180);
-/// How long a speaker wave takes to move, on the standard curve (the
-/// preview's `.wv` transform transition).
-const WAVE_MOVE: Duration = Duration::from_millis(300);
 /// How far a muted speaker's waves move left, grid units (the preview's
 /// `.k-vol.mut .wv` `translateX(-5px)` in the glyph's viewBox).
 const WAVE_SHIFT: f32 = 5.0;
-/// The near wave's wait as the speaker is muted (the preview's
-/// `.k-vol.mut .w1` delay).
-const NEAR_WAVE_MUTE_DELAY: Duration = Duration::from_millis(60);
-/// The far wave's wait as the speaker is unmuted (the preview's
-/// `.k-vol:not(.mut) .w2` delay).
-const FAR_WAVE_UNMUTE_DELAY: Duration = Duration::from_millis(80);
-/// How long a stroke of the speaker's cross or the microphone's slash
-/// takes to be drawn or taken back, on the standard curve (the preview's
-/// `.dr` dash-offset transition).
-const STROKE_DRAW: Duration = Duration::from_millis(300);
-/// The wait of each stroke of the speaker's cross as it is muted (the
-/// preview's `.k-vol.mut .d1` and `.d2` delays); unmuted, both go back at
-/// once.
-const CROSS_DELAYS: [Duration; 2] = [Duration::from_millis(120), Duration::from_millis(200)];
-/// How long the microphone's body takes to dim or light, linear (the
-/// preview's `.bd` opacity transition).
-const BODY_FADE: Duration = Duration::from_millis(200);
 /// The microphone's body opacity while muted (the preview's
 /// `.k-mic.mut .bd`).
 const BODY_MUTED_OPACITY: f32 = 0.5;
@@ -313,34 +291,37 @@ fn glyph_parts(key: Key, kind: SliderGlyph, muted: bool, cx: &ViewCx<'_>) -> Vec
             for (i, data) in (0u8..).zip(glyph::SPEAKER_WAVES) {
                 // Muting, the near wave waits; unmuting, the far one does.
                 let delay = match (muted, i) {
-                    (true, 0) => NEAR_WAVE_MUTE_DELAY,
-                    (false, 1) => FAR_WAVE_UNMUTE_DELAY,
+                    (true, 0) => cx.theme.motion.ms(motion_ms::ICON_DELAY_SHORT_MS),
+                    (false, 1) => cx.theme.motion.ms(motion_ms::ICON_DELAY_MS),
                     _ => Duration::ZERO,
                 };
                 let fade = cx.glide(
                     key,
                     SLOT_WAVE_FADE + i,
                     amount(!muted),
-                    Glide::linear(WAVE_FADE).after(delay),
+                    Glide::linear(cx.theme.motion.ms(motion_ms::ICON_FADE_MS)).after(delay),
                 );
                 let shift = cx.glide(
                     key,
                     SLOT_WAVE_SHIFT + i,
                     if muted { -WAVE_SHIFT } else { 0.0 },
-                    Glide::standard(WAVE_MOVE).after(delay),
+                    Glide::standard(cx.theme.motion.ms(motion_ms::ICON_MOVE_MS)).after(delay),
                 );
                 parts.push(line(
                     glyph::outline(data, placing.shifted(shift, 0.0)),
                     ink.alpha(fade),
                 ));
             }
-            for (i, (stroke, delay)) in (0u8..).zip(glyph::SPEAKER_CROSS.iter().zip(CROSS_DELAYS)) {
+            for (i, (stroke, delay)) in (0u8..).zip(glyph::SPEAKER_CROSS.iter().zip([
+                cx.theme.motion.ms(motion_ms::ICON_CROSS_DELAY_MS),
+                cx.theme.motion.ms(motion_ms::ICON_CROSS_DELAY_LATE_MS),
+            ])) {
                 let delay = if muted { delay } else { Duration::ZERO };
                 let drawn = cx.glide(
                     key,
                     SLOT_CROSS + i,
                     amount(muted),
-                    Glide::standard(STROKE_DRAW).after(delay),
+                    Glide::standard(cx.theme.motion.ms(motion_ms::ICON_MOVE_MS)).after(delay),
                 );
                 if let Some(path) = glyph::drawn(stroke, glyph::SPEAKER_CROSS_DASH, drawn, placing)
                 {
@@ -353,12 +334,17 @@ fn glyph_parts(key: Key, kind: SliderGlyph, muted: bool, cx: &ViewCx<'_>) -> Vec
                 key,
                 SLOT_BODY,
                 if muted { BODY_MUTED_OPACITY } else { 1.0 },
-                Glide::linear(BODY_FADE),
+                Glide::linear(cx.theme.motion.ms(motion_ms::ICON_SOFT_FADE_MS)),
             );
             for data in glyph::MICROPHONE {
                 parts.push(line(glyph::outline(data, placing), ink.alpha(body)));
             }
-            let slash = cx.glide(key, SLOT_SLASH, amount(muted), Glide::standard(STROKE_DRAW));
+            let slash = cx.glide(
+                key,
+                SLOT_SLASH,
+                amount(muted),
+                Glide::standard(cx.theme.motion.ms(motion_ms::ICON_MOVE_MS)),
+            );
             if let Some(path) = glyph::drawn(&glyph::SLASH, glyph::SLASH_DASH, slash, placing) {
                 parts.push(line(path, ink));
             }

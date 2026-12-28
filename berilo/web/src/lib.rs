@@ -5,11 +5,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::time::Duration;
-
 use celestina_app::{Glide, Key, ViewCx};
-
-const LINE_TRAVEL: Duration = Duration::from_millis(200);
 
 pub mod drag;
 pub mod files;
@@ -73,7 +69,7 @@ impl Web {
         let to = self.loading_line(front)?;
         // A track of its own for each view: a change of tab does not travel.
         let key = Key::indexed("load-line", front?.0);
-        let at = cx.glide(key, 0, to, Glide::standard(LINE_TRAVEL));
+        let at = cx.glide(key, 0, to, Glide::standard(cx.theme.motion.normal_time()));
         Some(loading::line(at))
     }
 }

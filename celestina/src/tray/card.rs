@@ -11,7 +11,8 @@
 
 use std::time::{Duration, Instant};
 
-use celestina_paint::{Painter, Rect, Theme};
+use celestina_paint::{MotionMs, Painter, Rect, Theme};
+use celestina_tokens::generated::motion;
 use celestina_ui::{Easing, Key, Tree, ONE_UI};
 
 use celestina_wayland::InputEvent;
@@ -23,10 +24,6 @@ use super::{
 };
 use crate::sheet::translated;
 
-/// The card's unfold and fold last this long.
-const CARD_MS: u64 = 350;
-/// The rows' blur moves for this long.
-const ROW_MS: u64 = 250;
 /// The overshoot of the card's unfold spring.
 const UNFOLD_OVERSHOOT: f32 = 1.15;
 /// The blur of the card's content at the start of the unfold and the end of
@@ -93,13 +90,15 @@ impl RowBlur {
     }
 }
 
-/// How blurred and faded each row of a list is, moving over 250 ms from
-/// where it is.
+/// How blurred and faded each row of a list is, moving over the menu's rows
+/// step from where it is.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RowBlurs {
     from: Vec<RowBlur>,
     to: Vec<RowBlur>,
     start: Option<Instant>,
+    /// How long the move under way takes.
+    time: Duration,
 }
 
 impl RowBlurs {
@@ -110,8 +109,12 @@ impl RowBlurs {
             return to;
         };
         let from = self.from.get(index).copied().unwrap_or(RowBlur::SHARP);
-        let t = now.saturating_duration_since(start).as_secs_f32() / (ROW_MS as f32 / 1000.0);
-        let k = ONE_UI.eval(t);
+        let t = now.saturating_duration_since(start).as_secs_f32() / self.time.as_secs_f32();
+        let k = if self.time.is_zero() {
+            1.0
+        } else {
+            ONE_UI.eval(t)
+        };
         RowBlur {
             sigma: from.sigma + (to.sigma - from.sigma) * k,
             opacity: from.opacity + (to.opacity - from.opacity) * k,
@@ -126,6 +129,7 @@ impl RowBlurs {
         open: Option<usize>,
         count: usize,
         reduced: bool,
+        ladder: &MotionMs,
         now: Instant,
     ) {
         let to: Vec<RowBlur> = (0..count)
@@ -136,6 +140,7 @@ impl RowBlurs {
         }
         self.from = (0..count).map(|i| self.moving(i, now)).collect();
         self.to = to;
+        self.time = ladder.ms(motion::MENU_ROWS_MS);
         self.start = (!reduced).then_some(now);
     }
 
@@ -150,7 +155,7 @@ impl RowBlurs {
     #[must_use]
     pub(crate) fn is_animating(&self, now: Instant) -> bool {
         self.start
-            .is_some_and(|s| now.saturating_duration_since(s) < Duration::from_millis(ROW_MS))
+            .is_some_and(|s| now.saturating_duration_since(s) < self.time)
     }
 }
 
@@ -213,6 +218,8 @@ pub(crate) struct Unfold {
     fold: Fold,
     height: Glide,
     reduced: bool,
+    /// How long an unfold and a fold take.
+    time: Duration,
 }
 
 impl Unfold {
@@ -223,13 +230,15 @@ impl Unfold {
             fold: Fold::Closed,
             height: Glide::at(0.0),
             reduced: false,
+            time: Duration::ZERO,
         }
     }
 
     /// Unfolds from 0 to `to` on `Easing::OutBack(UNFOLD_OVERSHOOT)` over
-    /// 350 ms; at once under `reduced` motion.
-    pub(crate) fn open(&mut self, to: f32, reduced: bool, now: Instant) {
+    /// the slow step; at once under `reduced` motion.
+    pub(crate) fn open(&mut self, to: f32, reduced: bool, ladder: &MotionMs, now: Instant) {
         self.reduced = reduced;
+        self.time = ladder.slow_time();
         self.fold = Fold::Open(now);
         self.height = if reduced {
             Glide::at(to)
@@ -238,7 +247,7 @@ impl Unfold {
                 from: 0.0,
                 to,
                 start: now,
-                dur: Duration::from_millis(CARD_MS),
+                dur: self.time,
                 ease: Easing::OutBack(UNFOLD_OVERSHOOT),
             }
         };
@@ -263,7 +272,7 @@ impl Unfold {
         };
     }
 
-    /// Folds: the height goes to 0 on `ONE_UI` over 350 ms with the content
+    /// Folds: the height goes to 0 on `ONE_UI` over the slow step with the content
     /// blurring out. Under reduced motion, or when not open, at once.
     pub(crate) fn fold(&mut self, now: Instant) {
         match self.fold {
@@ -272,7 +281,7 @@ impl Unfold {
                     from: self.height.value(now),
                     to: 0.0,
                     start: now,
-                    dur: Duration::from_millis(CARD_MS),
+                    dur: self.time,
                     ease: Easing::Bezier(ONE_UI),
                 };
                 self.fold = Fold::Folding(now);
@@ -295,7 +304,10 @@ impl Unfold {
     #[must_use]
     pub(crate) fn content(&self, now: Instant) -> (f32, f32) {
         let t = |start: Instant| {
-            (now.saturating_duration_since(start).as_secs_f32() / (CARD_MS as f32 / 1000.0))
+            if self.time.is_zero() {
+                return 1.0;
+            }
+            (now.saturating_duration_since(start).as_secs_f32() / self.time.as_secs_f32())
                 .clamp(0.0, 1.0)
         };
         match self.fold {
@@ -333,9 +345,7 @@ impl Unfold {
     pub(crate) fn gone(&self, now: Instant) -> bool {
         match self.fold {
             Fold::Closed => true,
-            Fold::Folding(start) => {
-                now.saturating_duration_since(start) >= Duration::from_millis(CARD_MS)
-            }
+            Fold::Folding(start) => now.saturating_duration_since(start) >= self.time,
             Fold::Open(_) => false,
         }
     }
@@ -405,7 +415,7 @@ impl MenuCard {
             unfold: Unfold::closed(),
             wanted: 0.0,
             cap: 0.0,
-            retarget: Duration::from_millis(200),
+            retarget: Duration::ZERO,
         }
     }
 
@@ -433,7 +443,7 @@ impl MenuCard {
             self.cap = cap;
             self.wanted = pane.size().1;
             self.pane = Some(pane);
-            self.unfold.open(self.wanted, reduced, now);
+            self.unfold.open(self.wanted, reduced, &theme.motion, now);
             return true;
         }
         if !self.unfold.is_open() {
@@ -586,7 +596,7 @@ impl MenuCard {
     pub(crate) fn unfolding(&self, now: Instant) -> bool {
         self.unfold
             .since_open(now)
-            .is_some_and(|d| d <= Duration::from_millis(CARD_MS))
+            .is_some_and(|d| d <= self.unfold.time)
     }
 
     /// Whether the app has not answered yet.
@@ -628,7 +638,7 @@ impl MenuCard {
             || self
                 .unfold
                 .since_open(now)
-                .is_some_and(|d| d < Duration::from_millis(CARD_MS));
+                .is_some_and(|d| d < self.unfold.time);
         self.moving(now)
             || content
             || (self.shown()
@@ -933,9 +943,10 @@ impl CardSlot {
         open: Option<usize>,
         count: usize,
         reduced: bool,
+        ladder: &MotionMs,
         now: Instant,
     ) {
-        self.blurs.set_open(open, count, reduced, now);
+        self.blurs.set_open(open, count, reduced, ladder, now);
     }
 
     /// The blur and opacity of the row at place `index` at `now` (tests).
@@ -1104,7 +1115,7 @@ mod tests {
         // Row 1 of 7 open: distances 1, 0, 1, 2, 3, 4, 5.
         let t0 = Instant::now();
         let mut rows = RowBlurs::default();
-        rows.set_open(Some(1), 7, true, t0);
+        rows.set_open(Some(1), 7, true, &Theme::dark().motion, t0);
         let sigmas: Vec<f32> = (0..7).map(|i| rows.look(i, t0).0).collect();
         assert_eq!(sigmas, [0.3, 0.0, 0.3, 1.3, 3.3, 6.0, 6.0]);
         // The opacity follows the distance, not the blur: the last two rows
@@ -1115,32 +1126,32 @@ mod tests {
     }
 
     #[test]
-    fn row_blur_moves_over_250_ms_and_clears_on_fold() {
+    fn row_blur_moves_over_160_ms_and_clears_on_fold() {
         let t0 = Instant::now();
         let mut rows = RowBlurs::default();
-        rows.set_open(Some(0), 3, false, t0);
+        rows.set_open(Some(0), 3, false, &Theme::dark().motion, t0);
         assert_eq!(rows.look(2, t0), (0.0, 1.0), "starts from sharp");
-        assert!(rows.is_animating(t0 + ms(100)));
-        let (sigma, opacity) = rows.look(2, t0 + ms(125));
+        assert!(rows.is_animating(t0 + ms(63)));
+        let (sigma, opacity) = rows.look(2, t0 + ms(80));
         let k = ONE_UI.eval(0.5);
         assert!(near(sigma, 1.3 * k), "{sigma}");
         assert!(near(opacity, 1.0 - 0.145 * k), "{opacity}");
-        assert!(near(rows.look(2, t0 + ms(250)).0, 1.3));
-        assert!(!rows.is_animating(t0 + ms(250)));
+        assert!(near(rows.look(2, t0 + ms(160)).0, 1.3));
+        assert!(!rows.is_animating(t0 + ms(160)));
         // The fold sharpens them from where they are, with the same curve.
         let t1 = t0 + ms(400);
-        rows.set_open(None, 3, false, t1);
+        rows.set_open(None, 3, false, &Theme::dark().motion, t1);
         assert!(near(rows.look(2, t1).0, 1.3));
-        let mid = rows.look(2, t1 + ms(125)).0;
+        let mid = rows.look(2, t1 + ms(80)).0;
         assert!(near(mid, 1.3 * (1.0 - k)), "{mid}");
-        assert!(near(rows.look(2, t1 + ms(250)).0, 0.0));
-        assert!(near(rows.look(2, t1 + ms(250)).1, 1.0));
+        assert!(near(rows.look(2, t1 + ms(160)).0, 0.0));
+        assert!(near(rows.look(2, t1 + ms(160)).1, 1.0));
         // Changing the target mid-way starts from the look it has.
         let mut rows = RowBlurs::default();
-        rows.set_open(Some(0), 3, false, t0);
-        let here = rows.look(2, t0 + ms(125));
-        rows.set_open(None, 3, false, t0 + ms(125));
-        let (sigma, opacity) = rows.look(2, t0 + ms(125));
+        rows.set_open(Some(0), 3, false, &Theme::dark().motion, t0);
+        let here = rows.look(2, t0 + ms(80));
+        rows.set_open(None, 3, false, &Theme::dark().motion, t0 + ms(80));
+        let (sigma, opacity) = rows.look(2, t0 + ms(80));
         assert!(near(sigma, here.0) && near(opacity, here.1));
     }
 
@@ -1151,29 +1162,29 @@ mod tests {
         // 3 rows of 40 and 4 px of padding over and under.
         let want = 3.0 * 40.0 + 8.0;
         let spring = Easing::OutBack(1.15);
-        for n in [0u64, 50, 100, 175, 250, 350] {
-            let t = n as f32 / 350.0;
+        for n in [0u64, 31, 63, 110, 157, 220] {
+            let t = n as f32 / 220.0;
             let h = card.box_height(t0 + ms(n));
             assert!(near(h, want * spring.eval(t)), "{n} ms: {h}");
         }
-        assert!(card.box_height(t0 + ms(250)) > want, "it overshoots");
+        assert!(card.box_height(t0 + ms(157)) > want, "it overshoots");
         let (op0, blur0) = card.content(t0);
         assert_eq!((op0, blur0), (0.0, 12.0));
-        assert_eq!(card.content(t0 + ms(42)).0, 0.0, "opacity 0 up to t = 0.12");
-        assert!(near(card.content(t0 + ms(350)).1, 0.0));
-        assert_eq!(card.content(t0 + ms(350)).0, 1.0);
-        assert_eq!(card.content(t0 + ms(217)).0, 1.0, "full by t = 0.62");
-        assert!(card.content(t0 + ms(100)).0 > 0.0 && card.content(t0 + ms(100)).0 < 1.0);
-        let mid = card.content(t0 + ms(175)).1;
+        assert_eq!(card.content(t0 + ms(26)).0, 0.0, "opacity 0 up to t = 0.12");
+        assert!(near(card.content(t0 + ms(220)).1, 0.0));
+        assert_eq!(card.content(t0 + ms(220)).0, 1.0);
+        assert_eq!(card.content(t0 + ms(137)).0, 1.0, "full by t = 0.62");
+        assert!(card.content(t0 + ms(63)).0 > 0.0 && card.content(t0 + ms(63)).0 < 1.0);
+        let mid = card.content(t0 + ms(110)).1;
         assert!(near(mid, 12.0 * (1.0 - ONE_UI.eval(0.5))), "{mid}");
-        assert!(card.is_animating(t0 + ms(300)));
-        assert!(!card.is_animating(t0 + ms(351)), "at rest asks for nothing");
+        assert!(card.is_animating(t0 + ms(189)));
+        assert!(!card.is_animating(t0 + ms(221)), "at rest asks for nothing");
         assert_eq!(card.content(t0 + ms(900)), (1.0, 0.0));
         assert!(near(card.box_height(t0 + ms(900)), want));
     }
 
     #[test]
-    fn the_card_folds_in_350_ms() {
+    fn the_card_folds_in_220_ms() {
         let t0 = Instant::now();
         let mut card = open_card(3, 260.0, false, t0);
         let t1 = t0 + ms(1000);
@@ -1182,20 +1193,20 @@ mod tests {
         assert!(!card.is_open() && !card.held() && !card.gone(t1));
         assert!(card.pane_mut().is_none(), "a folding card takes no input");
         assert!(card.pane_shown_mut().is_some(), "but it is still drawn");
-        for n in [0u64, 100, 200, 349] {
-            let want = h * (1.0 - ONE_UI.eval(n as f32 / 350.0));
+        for n in [0u64, 63, 126, 219] {
+            let want = h * (1.0 - ONE_UI.eval(n as f32 / 220.0));
             assert!(near(card.box_height(t1 + ms(n)), want), "{n} ms");
         }
-        let (op, blur) = card.content(t1 + ms(105));
+        let (op, blur) = card.content(t1 + ms(66));
         assert!(near(blur, 12.0 * 0.3), "{blur}");
         assert!(near(op, 1.0 - 0.3 / 0.6), "{op}");
         assert!(
-            near(card.content(t1 + ms(210)).0, 0.0),
-            "opacity 0 by 210 ms"
+            near(card.content(t1 + ms(132)).0, 0.0),
+            "opacity 0 by 132 ms"
         );
-        assert!(!card.gone(t1 + ms(349)));
-        assert!(card.gone(t1 + ms(350)));
-        assert!(card.is_animating(t1 + ms(200)));
+        assert!(!card.gone(t1 + ms(219)));
+        assert!(card.gone(t1 + ms(220)));
+        assert!(card.is_animating(t1 + ms(126)));
         // A folding card takes no menu.
         assert!(!card.arrive(
             &Theme::dark(),
@@ -1224,7 +1235,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drill_in_retargets_the_height_on_200_ms() {
+    fn a_drill_in_retargets_the_height_on_120_ms() {
         let t0 = Instant::now();
         let mut card = open_card(1, 260.0, false, t0);
         let t1 = t0 + ms(1000);
@@ -1241,16 +1252,16 @@ mod tests {
         ));
         let want = 4.0 * 40.0 + 8.0;
         assert!(near(card.box_height(t1), before));
-        let mid = card.box_height(t1 + ms(100));
+        let mid = card.box_height(t1 + ms(60));
         assert!(
             near(mid, before + (want - before) * ONE_UI.eval(0.5)),
             "{mid}"
         );
-        assert!(near(card.box_height(t1 + ms(200)), want));
-        assert!(card.moving(t1 + ms(150)));
-        assert!(!card.moving(t1 + ms(201)));
+        assert!(near(card.box_height(t1 + ms(120)), want));
+        assert!(card.moving(t1 + ms(90)));
+        assert!(!card.moving(t1 + ms(121)));
         // Its content does not blur for a drill-in.
-        assert_eq!(card.content(t1 + ms(50)), (1.0, 0.0));
+        assert_eq!(card.content(t1 + ms(30)), (1.0, 0.0));
     }
 
     #[test]
@@ -1394,20 +1405,20 @@ mod tests {
         let t0 = Instant::now();
         let mut unfold = Unfold::closed();
         assert!(!unfold.is_open() && unfold.gone(t0));
-        unfold.open(330.0, false, t0);
+        unfold.open(330.0, false, &Theme::dark().motion, t0);
         assert!(unfold.is_open() && !unfold.gone(t0));
         assert_eq!(unfold.height(t0), 0.0);
         assert!(unfold.moving(t0 + ms(100)) && !unfold.landed(t0 + ms(100)));
         assert!(
-            (100..350)
+            (63..220)
                 .step_by(5)
                 .any(|n| unfold.height(t0 + ms(n)) > 330.0),
             "it overshoots"
         );
-        assert!(near(unfold.height(t0 + ms(350)), 330.0));
+        assert!(near(unfold.height(t0 + ms(220)), 330.0));
         assert_eq!(unfold.content(t0), (0.0, 12.0));
-        assert_eq!(unfold.content(t0 + ms(350)), (1.0, 0.0));
-        assert!(unfold.landed(t0 + ms(351)));
+        assert_eq!(unfold.content(t0 + ms(220)), (1.0, 0.0));
+        assert!(unfold.landed(t0 + ms(221)));
         // A retarget glides on ONE_UI from where it is.
         let t1 = t0 + ms(1000);
         unfold.retarget(200.0, ms(200), t1);
@@ -1417,18 +1428,18 @@ mod tests {
         let t2 = t1 + ms(1000);
         unfold.fold(t2);
         assert!(!unfold.is_open() && !unfold.gone(t2));
-        let mid = unfold.height(t2 + ms(175));
+        let mid = unfold.height(t2 + ms(110));
         assert!(near(mid, 330.0 * (1.0 - ONE_UI.eval(0.5))), "{mid}");
-        assert!(!unfold.gone(t2 + ms(349)));
-        assert!(unfold.gone(t2 + ms(350)));
-        assert_eq!(unfold.height(t2 + ms(350)), 0.0);
+        assert!(!unfold.gone(t2 + ms(219)));
+        assert!(unfold.gone(t2 + ms(220)));
+        assert_eq!(unfold.height(t2 + ms(220)), 0.0);
     }
 
     #[test]
     fn an_unfold_under_reduced_motion_is_at_once() {
         let t0 = Instant::now();
         let mut unfold = Unfold::closed();
-        unfold.open(330.0, true, t0);
+        unfold.open(330.0, true, &Theme::dark().motion, t0);
         assert_eq!(unfold.height(t0), 330.0);
         assert_eq!(unfold.content(t0), (1.0, 0.0));
         assert!(!unfold.moving(t0));
@@ -1446,7 +1457,7 @@ mod tests {
     fn the_overshoot_stays_within_fifty_px() {
         let t0 = Instant::now();
         let mut unfold = Unfold::closed();
-        unfold.open(330.0, false, t0);
+        unfold.open(330.0, false, &Theme::dark().motion, t0);
         let top = (0..=350)
             .step_by(5)
             .map(|n| unfold.height(t0 + ms(n)))

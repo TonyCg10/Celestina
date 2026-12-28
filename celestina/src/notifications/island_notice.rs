@@ -5,8 +5,10 @@
 
 use std::time::{Duration, Instant};
 
+use celestina_paint::MotionMs;
 use celestina_paint::{Rect, Theme};
 use celestina_shell::{notifications::Notification, osd::Kind};
+use celestina_tokens::generated::motion as motion_tokens;
 use celestina_ui::{Animated, Easing, Key, Motion, Reduced, LINEAR, ONE_UI};
 
 use super::banners::{self, BannerAction};
@@ -45,15 +47,6 @@ const SHEET_RISE: f32 = 10.0;
 /// design reuses for the notice's face.
 const FACE_BLUR: f32 = 4.0;
 const FACE_DY: f32 = 10.0;
-/// Durations, in ms.
-const FACE_OUT_MS: u64 = 120;
-const FACE_IN_MS: u64 = 200;
-/// Never under [`FACE_OUT_MS`]: a face comes in once the one before is gone.
-const FACE_DELAY_MS: u64 = 120;
-const REST_DELAY_MS: u64 = 140;
-const REDUCED_FADE_MS: u64 = 150;
-const SHEET_IN_MS: u64 = 200;
-const SHEET_OUT_MS: u64 = 150;
 const FOLD_GRACE_MS: u64 = 250;
 /// How many edges show behind the card at rest.
 const MAX_EDGES: usize = 3;
@@ -292,7 +285,7 @@ impl FaceClock {
 
     /// Flies to shown after `delay`. Under reduced motion the two halves of
     /// the fade follow each other, out and then in.
-    fn enter(&mut self, now: Instant, delay_ms: u64, reduced: bool) {
+    fn enter(&mut self, now: Instant, delay: Duration, reduced: bool, ladder: &MotionMs) {
         let cur = self.value(now);
         if self.to == FaceClock::SHOWN && self.start <= now {
             return;
@@ -306,16 +299,16 @@ impl FaceClock {
             from: if cur.0 <= 0.0 { hidden } else { cur },
             to: FaceClock::SHOWN,
             start: now,
-            delay: ms(if reduced {
-                REDUCED_FADE_MS / 2
+            delay: if reduced {
+                ladder.exit_time() / 2
             } else {
-                delay_ms
-            }),
-            dur: ms(if reduced {
-                REDUCED_FADE_MS / 2
+                delay
+            },
+            dur: if reduced {
+                ladder.exit_time() / 2
             } else {
-                FACE_IN_MS
-            }),
+                ladder.normal_time()
+            },
             curve: if reduced {
                 Easing::Bezier(LINEAR)
             } else {
@@ -325,7 +318,7 @@ impl FaceClock {
     }
 
     /// Flies to hidden.
-    fn leave(&mut self, now: Instant, reduced: bool) {
+    fn leave(&mut self, now: Instant, reduced: bool, ladder: &MotionMs) {
         if self.to.0 == 0.0 {
             return;
         }
@@ -339,11 +332,11 @@ impl FaceClock {
             to: gone,
             start: now,
             delay: Duration::ZERO,
-            dur: ms(if reduced {
-                REDUCED_FADE_MS / 2
+            dur: if reduced {
+                ladder.exit_time() / 2
             } else {
-                FACE_OUT_MS
-            }),
+                ladder.ms(motion_tokens::NOTICE_FACE_OUT_MS)
+            },
             curve: if reduced {
                 Easing::Bezier(LINEAR)
             } else {
@@ -659,19 +652,15 @@ impl IslandNotice {
     }
 
     fn sheet_in(&self) -> Duration {
-        ms(if self.reduced {
-            REDUCED_FADE_MS
+        if self.reduced {
+            self.theme.motion.exit_time()
         } else {
-            SHEET_IN_MS
-        })
+            self.theme.motion.normal_time()
+        }
     }
 
     fn sheet_out(&self) -> Duration {
-        ms(if self.reduced {
-            REDUCED_FADE_MS
-        } else {
-            SHEET_OUT_MS
-        })
+        self.theme.motion.exit_time()
     }
 
     fn shape(&self) -> Shape {
@@ -766,16 +755,17 @@ impl IslandNotice {
             clock.to = (0.0, 0.0, 0.0);
             self.faces.push((wanted, clock));
         }
-        let delay = if wanted == FaceKind::Rest {
-            REST_DELAY_MS
+        let ladder = self.theme.motion;
+        let delay = ladder.ms(if wanted == FaceKind::Rest {
+            motion_tokens::NOTICE_REST_DELAY_MS
         } else {
-            FACE_DELAY_MS
-        };
+            motion_tokens::NOTICE_FACE_DELAY_MS
+        });
         for (kind, clock) in &mut self.faces {
             if *kind == wanted {
-                clock.enter(now, delay, reduced);
+                clock.enter(now, delay, reduced, &ladder);
             } else {
-                clock.leave(now, reduced);
+                clock.leave(now, reduced, &ladder);
             }
         }
         self.faces
@@ -1027,27 +1017,27 @@ mod tests {
         assert!(m.set_toasts(&list, t0));
         assert!(!m.at_rest(t0));
         assert!(near_rect(m.look(t0).island.0, rest()));
-        let end = m.look(ms(t0, 350));
+        let end = m.look(ms(t0, 220));
         assert!(near_rect(end.island.0, r(750.0, 8.0, 420.0, 128.0)));
         assert_eq!(end.island.1, 20.0);
         // The spring overshoots on the way.
-        assert!(m.look(ms(t0, 200)).island.0.w > 420.0);
+        assert!(m.look(ms(t0, 126)).island.0.w > 420.0);
         let id = list[0].id;
-        let at160 = m.look(ms(t0, 160));
-        assert_eq!(face(&at160, FaceKind::Rest).map_or(0.0, |f| f.opacity), 0.0);
+        let at100 = m.look(ms(t0, 100));
+        assert_eq!(face(&at100, FaceKind::Rest).map_or(0.0, |f| f.opacity), 0.0);
         let notice = |t| face(&m.look(ms(t0, t)), FaceKind::Notice(id)).unwrap();
-        assert_eq!(notice(100).opacity, 0.0);
-        assert_eq!(notice(120).opacity, 0.0);
-        assert!(notice(200).opacity > 0.0 && notice(200).opacity < 1.0);
-        assert_eq!(notice(320).opacity, 1.0);
-        assert_eq!((notice(320).blur, notice(320).dy), (0.0, 0.0));
+        assert_eq!(notice(60).opacity, 0.0);
+        assert_eq!(notice(72).opacity, 0.0);
+        assert!(notice(132).opacity > 0.0 && notice(132).opacity < 1.0);
+        assert_eq!(notice(192).opacity, 1.0);
+        assert_eq!((notice(192).blur, notice(192).dy), (0.0, 0.0));
         assert_eq!(notice(0).dy, -10.0);
         assert_eq!(notice(0).blur, 4.0);
         let clock = face(&m.look(ms(t0, 0)), FaceKind::Rest).unwrap();
         assert_eq!((clock.opacity, clock.blur, clock.dy), (1.0, 0.0, 0.0));
-        let gone = face(&m.look(ms(t0, 100)), FaceKind::Rest).unwrap();
+        let gone = face(&m.look(ms(t0, 60)), FaceKind::Rest).unwrap();
         assert!(gone.dy > 0.0 && gone.blur > 0.0 && gone.opacity < 1.0);
-        assert!(!m.is_animating(ms(t0, 351)));
+        assert!(!m.is_animating(ms(t0, 221)));
         assert!(!m.at_rest(ms(t0, 400)));
     }
 
@@ -1105,28 +1095,28 @@ mod tests {
     }
 
     #[test]
-    fn the_last_toast_leaving_shrinks_to_rest_in_300_ms_without_overshoot() {
+    fn the_last_toast_leaving_shrinks_to_rest_in_90_ms_without_overshoot() {
         let t0 = Instant::now();
         let mut m = model();
         m.set_toasts(&toasts(1, false), t0);
         let t1 = ms(t0, 1000);
         assert!(m.set_toasts(&[], t1));
-        for t in (0..=300).step_by(10) {
+        for t in (0..=90).step_by(5) {
             let island = m.look(ms(t1, t)).island.0;
             assert!(island.h >= 40.0 - 0.01 && island.w >= 180.0 - 0.01, "{t}");
         }
-        assert!(near_rect(m.look(ms(t1, 300)).island.0, rest()));
-        // The clock comes back 140 ms after the start.
+        assert!(near_rect(m.look(ms(t1, 90)).island.0, rest()));
+        // The clock comes back 84 ms after the start.
         assert_eq!(
-            face(&m.look(ms(t1, 140)), FaceKind::Rest).unwrap().opacity,
+            face(&m.look(ms(t1, 84)), FaceKind::Rest).unwrap().opacity,
             0.0
         );
         assert_eq!(
-            face(&m.look(ms(t1, 340)), FaceKind::Rest).unwrap().opacity,
+            face(&m.look(ms(t1, 204)), FaceKind::Rest).unwrap().opacity,
             1.0
         );
-        assert!(!m.at_rest(ms(t1, 200)));
-        assert!(m.at_rest(ms(t1, 340)));
+        assert!(!m.at_rest(ms(t1, 120)));
+        assert!(m.at_rest(ms(t1, 204)));
     }
 
     #[test]
@@ -1289,7 +1279,7 @@ mod tests {
     }
 
     #[test]
-    fn reduced_motion_jumps_geometry_and_fades_150_ms() {
+    fn reduced_motion_jumps_geometry_and_fades_90_ms() {
         let t0 = Instant::now();
         let mut m = IslandNotice::new(&Theme::dark(), true);
         m.set_rest(at(rest()), t0);
@@ -1298,20 +1288,20 @@ mod tests {
         assert!(near_rect(m.look(t0).island.0, r(750.0, 8.0, 420.0, 128.0)));
         let id = list[0].id;
         // The old face fades out, then the new one in.
-        let out = m.look(ms(t0, 40));
+        let out = m.look(ms(t0, 24));
         for f in &out.faces {
             assert_eq!((f.blur, f.dy), (0.0, 0.0));
         }
         assert!(face(&out, FaceKind::Rest).unwrap().opacity < 1.0);
         assert_eq!(face(&out, FaceKind::Notice(id)).unwrap().opacity, 0.0);
-        let into = m.look(ms(t0, 110));
+        let into = m.look(ms(t0, 66));
         assert!(face(&into, FaceKind::Notice(id)).unwrap().opacity > 0.0);
-        let end = m.look(ms(t0, 150));
+        let end = m.look(ms(t0, 90));
         assert_eq!(face(&end, FaceKind::Rest), None);
         assert_eq!(face(&end, FaceKind::Notice(id)).unwrap().opacity, 1.0);
-        assert!(!m.is_animating(ms(t0, 150)));
+        assert!(!m.is_animating(ms(t0, 90)));
         // Sheets fade, no offset.
-        let s = m.look(ms(t0, 75)).sheets;
+        let s = m.look(ms(t0, 45)).sheets;
         assert!(near(s[0].rect.y, 20.0) && s[0].glass > 0.0 && s[0].glass < 0.92);
         m.set_toasts(&[], ms(t0, 1000));
         assert!(near_rect(m.look(ms(t0, 1000)).island.0, rest()));
@@ -1327,17 +1317,17 @@ mod tests {
         assert!(!m.at_rest(ms(t0, 5000)));
         let t1 = ms(t0, 5000);
         m.set_toasts(&[], t1);
-        // Sheets fade over 150 ms, the island shrinks 300, the clock is back at 140 + 200.
-        assert!(!m.at_rest(ms(t1, 339)));
-        assert!(m.is_animating(ms(t1, 339)));
-        assert!(m.at_rest(ms(t1, 340)));
-        assert!(m.look(ms(t1, 340)).sheets.is_empty());
-        assert_eq!(m.look(ms(t1, 340)).faces.len(), 1);
+        // Sheets fade over 90 ms, the island shrinks in 90, the clock is back at 84 + 120.
+        assert!(!m.at_rest(ms(t1, 203)));
+        assert!(m.is_animating(ms(t1, 203)));
+        assert!(m.at_rest(ms(t1, 204)));
+        assert!(m.look(ms(t1, 204)).sheets.is_empty());
+        assert_eq!(m.look(ms(t1, 204)).faces.len(), 1);
         // A toast arriving mid-shrink turns it into the grow.
         m.set_toasts(&toasts(1, false), ms(t1, 1000));
-        m.set_toasts(&[], ms(t1, 1050));
-        m.set_toasts(&toasts(1, false), ms(t1, 1150));
-        let h = m.look(ms(t1, 1150)).island.0.h;
+        m.set_toasts(&[], ms(t1, 1030));
+        m.set_toasts(&toasts(1, false), ms(t1, 1090));
+        let h = m.look(ms(t1, 1090)).island.0.h;
         assert!(h > 40.0);
         assert!(near_rect(
             m.look(ms(t1, 1600)).island.0,

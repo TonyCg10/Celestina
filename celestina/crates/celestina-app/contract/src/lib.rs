@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use celestina_app_kit::portal::FileFilter;
 use celestina_paint::{IconThemes, Painter, Rect, Theme};
+use celestina_tokens::generated::motion as motion_tokens;
 use celestina_ui::{Field, FieldId, Key, Tree, UiEvent, View};
 use celestina_wayland::{
     Anchoring, CursorShape, DragActions, DropAction, Margin, Modifiers, Placement, PopupId,
@@ -425,6 +426,11 @@ impl TickCx<'_> {
     /// The person asked for reduced motion.
     pub fn reduced_motion(&self) -> bool {
         self.reduced_motion
+    }
+
+    /// The theme's duration ladder, for what a tick times itself.
+    pub fn ladder(&self) -> celestina_ui::MotionMs {
+        self.tree.ladder()
     }
 
     /// The rectangle the last layout gave the node keyed `key`, in logical
@@ -1488,6 +1494,14 @@ impl Follow for TickCx<'_> {
 
     fn reduced_motion(&self) -> bool {
         TickCx::reduced_motion(self)
+    }
+
+    fn wheel_glide(&self) -> Duration {
+        self.ladder().ms(motion_tokens::WHEEL_GLIDE_MS)
+    }
+
+    fn edge_reach(&self) -> f32 {
+        self.tree.edge_reach()
     }
 
     fn rect_of(&self, key: Key) -> Option<Rect> {

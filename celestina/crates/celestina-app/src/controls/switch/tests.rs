@@ -80,7 +80,7 @@ fn a_disabled_icon_switch_is_dimmed_hover_only_and_carries_its_label() {
 }
 
 #[test]
-fn the_plate_glides_in_and_out_over_100_ms() {
+fn the_plate_glides_in_and_out_over_70_ms() {
     use std::{cell::Cell, rc::Rc};
     let on = Rc::new(Cell::new(false));
     let shared = Rc::clone(&on);
@@ -91,7 +91,7 @@ fn the_plate_glides_in_and_out_over_100_ms() {
     assert_eq!((fill_of(&bench), plate(&bench)), (None, None));
     on.set(true);
     bench.advance(0);
-    bench.advance(50);
+    bench.advance(35);
     let half = plate(&bench).expect("the plate on its way");
     assert!(half > 0.0 && half < 1.0, "{half}");
     assert_eq!(fill_of(&bench), None);
@@ -100,16 +100,16 @@ fn the_plate_glides_in_and_out_over_100_ms() {
         Role::AccentLink,
         "the ink changes at once"
     );
-    bench.advance(100);
+    bench.advance(70);
     assert_eq!(
         (fill_of(&bench), plate(&bench)),
         (Some(Role::SelectedWash), None)
     );
     on.set(false);
     bench.advance(0);
-    bench.advance(50);
+    bench.advance(35);
     assert!(plate(&bench).is_some_and(|o| o > 0.0 && o < 1.0));
-    bench.advance(100);
+    bench.advance(70);
     assert_eq!((fill_of(&bench), plate(&bench)), (None, None));
 }
 

@@ -21,6 +21,7 @@ use celestina_app::{
 };
 use celestina_paint::{MaterialStyle, Role, TextStyle, Theme, Weight, LINE_HEIGHT};
 use celestina_tokens::spacing;
+use celestina_ui::MotionMs;
 use celestina_ui::{view, ClickPair, ListKey, LINEAR, ONE_UI};
 use siderita_model::copy;
 
@@ -32,8 +33,6 @@ pub const LAUNCH_TOKEN_WAIT: Duration = Duration::from_millis(500);
 /// Window width and the tallest it gets, logical px (spec §4.2).
 pub const WIDTH: u32 = 440;
 pub const MAX_HEIGHT: u32 = 560;
-const ENTER: Duration = Duration::from_millis(200);
-const LEAVE: Duration = Duration::from_millis(160);
 /// The list's viewport at seven rows (spec §4.2).
 const LIST_VIEWPORT: f32 = 296.0;
 const ROW_GAP: f32 = 2.0;
@@ -113,6 +112,8 @@ pub struct ChooserWindow {
     scroll: ScrollState,
     waiting: Option<Waiting>,
     reduced_motion: bool,
+    /// The window's duration ladder.
+    motion: MotionMs,
     /// A row's height as of the last view.
     full_row: Cell<f32>,
 }
@@ -198,6 +199,7 @@ impl ChooserWindow {
             scroll: ScrollState::new(),
             waiting: None,
             reduced_motion: false,
+            motion: Theme::dark().motion,
             full_row: Cell::new(spacing::ROW_HEIGHT), // style: allow default before a theme exists
         }
     }
@@ -337,31 +339,34 @@ impl ChooserWindow {
 
     /// Advances the motion and the token wait; true while a frame is due.
     pub fn tick(&mut self, now: Instant) -> bool {
+        let (enter, leave) = (self.motion.normal_time(), self.motion.exit_time());
         self.entering
-            .retain(|_, since| now.saturating_duration_since(*since) < ENTER);
+            .retain(|_, since| now.saturating_duration_since(*since) < enter);
         self.leaving
-            .retain(|gone| now.saturating_duration_since(gone.since) < LEAVE);
+            .retain(|gone| now.saturating_duration_since(gone.since) < leave);
         !self.entering.is_empty() || !self.leaving.is_empty() || self.waiting.is_some()
     }
 
     /// The scroll follows the wheel and the focus.
     pub fn follow(&mut self, cx: &mut TickCx<'_>) {
+        self.motion = cx.ladder();
         self.scroll.follow(list_key(), cx);
     }
 
     /// Height of the slot of row `id` at `now`: 0 entering, a window row at rest.
     pub fn row_height(&self, id: &str, now: Instant) -> f32 {
         let full = self.full_row.get();
-        if self.reduced_motion {
+        if self.reduced_motion || self.motion.exit_time().is_zero() {
             return full;
         }
         if let Some(since) = self.entering.get(id) {
-            let share = now.saturating_duration_since(*since).as_secs_f32() / ENTER.as_secs_f32();
+            let share = now.saturating_duration_since(*since).as_secs_f32()
+                / self.motion.normal_time().as_secs_f32();
             return full * ONE_UI.eval(share);
         }
         if let Some(gone) = self.leaving.iter().find(|gone| gone.row.id == id) {
-            let share =
-                now.saturating_duration_since(gone.since).as_secs_f32() / LEAVE.as_secs_f32();
+            let share = now.saturating_duration_since(gone.since).as_secs_f32()
+                / self.motion.exit_time().as_secs_f32();
             return full * (1.0 - LINEAR.eval(share));
         }
         full

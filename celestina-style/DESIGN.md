@@ -99,8 +99,9 @@ does not claim that a light scheme is implemented.
   Never combine modal dim and a depth shadow on the same surface.
 - Default motion curve: cubic-bezier `(0.22, 0.25, 0, 1)`; expressive variants
   use SineInOut80 `(0.33, 0, 0.2, 1)` or SineInOut90
-  `(0.33, 0, 0.1, 1)`. Durations remain between 100 and 500 ms.
-- Press recoil is approximately 0.96 scale in 100 ms with a 350 ms release.
+  `(0.33, 0, 0.1, 1)`. Durations are steps of the ladder of §5.5.
+- Press recoil is approximately 0.96 scale over the fast step with a release
+  over the slow one.
   Linear timing is reserved for opacity-only changes.
 
 ## 3. Platform contract
@@ -467,9 +468,43 @@ way. The theme test `shell_theme_is_unchanged` pins the shell's values.
 
 ### 5.5 Motion
 
-`easeOneUi` is the default curve. The duration ladder is `motionFast 100`,
-`motionNormal 200`, `motionSlow 350`, with a hard 500 ms ceiling. Recoil applies
-only when it does not compromise pointer precision or content stability.
+`easeOneUi` is the default curve. The duration ladder of `tokens.toml`
+`[motion]` is `fast 70`, `normal 120`, `slow 220` and `exit 90`, with a hard
+320 ms ceiling. No component writes a duration of its own: it takes a step of
+the ladder, or a named token beside it (a control glyph's parts, a shell
+menu's drop, a wheel notch). Debounces, waits, lingers, periods of spinners
+and the life of a notice are not motion and stay with their owner. Recoil
+applies only when it does not compromise pointer precision or content
+stability.
+
+**Content that replaces content** (a folder, a page, a selection mark) fades
+in over `swapIn` (80 ms), starting at once, and out over `swapOut` (40 ms),
+without blur. Menus, dialogs, notices and popups keep their blurred entrance
+and exit on the ladder. A selection mark that moves between rows of one list
+travels (one marker, `slides`); it does not fade row by row.
+
+**The person's choices** live in `appearance.toml` and reach the shell and
+every application live, through the theme (Cuprita, Apariencia):
+
+| Key | Values | Default |
+|---|---|---|
+| `animation_speed` | `instant`, `fast`, `normal`, `slow`: the ladder and the named tokens at 0, 60, 100 and 160 % | `normal` |
+| `content_change` | `fade`, `instant` | `fade` |
+| `scroll_edge` | `none`, `fade`, `shade`, `fade_blur` | `fade` |
+| `scroll_edge_height` | 16 to 44 px in steps of 4 | 28 |
+| `scroll_shade` | 20 to 95 % in steps of 5, for `shade` | 80 |
+
+Reduced motion keeps its own route and works with every speed. The greeter
+and the lock follow the ladder, not these choices.
+
+**Scroll edge.** A scrolled body does not end in a hard cut: where more
+content is hidden past its top or bottom, the content fades into the glass
+over the edge's height (`fade`, alpha on the content, no colour laid over it),
+darkens (`shade`), or fades with a blur of `scrollEdge.blur` (`fade_blur`).
+The band grows with what is hidden, up to the height; with nothing hidden or
+`none` nothing is drawn and nothing is paid. The scroll bar never fades. A
+view marks the content of its scroll with `View::scroll_edges`; a body painted
+by hand uses `Painter::soft_scroll`. Web pages keep their engine's edge.
 
 Hosts inject `CelestinaTheme.reducedMotion` from
 `CELESTINA_REDUCED_MOTION`. Spatial and scale motion becomes instant or is

@@ -7825,7 +7825,7 @@ mod tests {
             slot.island
                 .close_for_test(t + std::time::Duration::from_secs(1));
         }
-        let closing = t + std::time::Duration::from_millis(1100);
+        let closing = t + std::time::Duration::from_millis(1050);
         assert!(!islands.page_open_on(dp), "closed as far as the verb goes");
         assert!(islands.page_out_on(dp, closing), "but still shrinking");
         assert_eq!(islands.pages_out(closing), vec![dp]);
@@ -7844,7 +7844,7 @@ mod tests {
             slot.island
                 .close_for_test(t + std::time::Duration::from_secs(1));
         }
-        let closing = t + std::time::Duration::from_millis(1100);
+        let closing = t + std::time::Duration::from_millis(1050);
         let place = islands.placement(Some(hdmi), closing);
         assert_eq!(place.pages, vec![dp], "still shrinking: still a page");
         assert_eq!(place.notices, Some(hdmi));

@@ -377,6 +377,10 @@ pub struct View {
     pub label: Option<LabelText>,
     /// For a `Box`: its subtree is clipped to its rounded rect.
     pub clip: bool,
+    /// The node is the content of a scrolled body, its parent the window:
+    /// how much of it is hidden above and below, in px
+    /// ([`View::scroll_edges`]).
+    pub scroll_edges: Option<(f32, f32)>,
     /// 0..=1, multiplied into the subtree; changes fade linearly.
     pub opacity: f32,
     /// Degrees clockwise about the node's centre, drawn over its whole
@@ -444,6 +448,7 @@ impl View {
             hover_only: false,
             label: None,
             clip: false,
+            scroll_edges: None,
             opacity: 1.0,
             rotation: 0.0,
             zoom: 1.0,
@@ -708,6 +713,17 @@ impl View {
 
     pub fn clip(mut self) -> View {
         self.clip = true;
+        self
+    }
+
+    /// Marks the node as the content of a scrolled body. The window it
+    /// scrolls in is the node itself when it clips, else its parent. `above`
+    /// and `below` are the px of content
+    /// hidden past each end. It is painted with the person's soft edge
+    /// there.
+    pub fn scroll_edges(mut self, above: f32, below: f32) -> View {
+        let px = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        self.scroll_edges = Some((px(above), px(below)));
         self
     }
 

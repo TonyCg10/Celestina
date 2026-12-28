@@ -157,11 +157,11 @@ mod tests {
         let mut a = Animated::new(0.0);
         a.animate_to(10.0, d(Motion::Fast), LINEAR, t0, FULL);
         assert_eq!(a.value(t0), 0.0);
-        assert!((a.value(ms(t0, 25)) - 2.5).abs() < 1e-3);
-        assert!((a.value(ms(t0, 50)) - 5.0).abs() < 1e-3);
-        assert!(a.is_animating(ms(t0, 99)));
-        assert_eq!(a.value(ms(t0, 100)), 10.0);
-        assert!(!a.is_animating(ms(t0, 100)));
+        assert!((a.value(ms(t0, 17)) - 2.4286).abs() < 1e-3);
+        assert!((a.value(ms(t0, 35)) - 5.0).abs() < 1e-3);
+        assert!(a.is_animating(ms(t0, 69)));
+        assert_eq!(a.value(ms(t0, 70)), 10.0);
+        assert!(!a.is_animating(ms(t0, 70)));
         assert_eq!(a.value(ms(t0, 5000)), 10.0);
     }
 
@@ -171,12 +171,12 @@ mod tests {
         let mut a = Animated::new(0.0);
         a.animate_to(10.0, d(Motion::Fast), LINEAR, t0, FULL);
         // Halfway (5.0) the target changes back to 0: continue from 5.
-        let t1 = ms(t0, 50);
+        let t1 = ms(t0, 35);
         a.animate_to(0.0, d(Motion::Fast), LINEAR, t1, FULL);
         assert!((a.value(t1) - 5.0).abs() < 1e-3);
-        assert!((a.value(ms(t1, 50)) - 2.5).abs() < 1e-3);
-        assert_eq!(a.value(ms(t1, 100)), 0.0);
-        assert!(!a.is_animating(ms(t1, 100)));
+        assert!((a.value(ms(t1, 35)) - 2.5).abs() < 1e-3);
+        assert_eq!(a.value(ms(t1, 70)), 0.0);
+        assert!(!a.is_animating(ms(t1, 70)));
     }
 
     #[test]
@@ -194,9 +194,9 @@ mod tests {
         let mut a = Animated::new(0.0);
         a.animate_to(10.0, d(Motion::Fast), LINEAR, t0, FULL);
         // Re-asked every frame for the same target: the flight continues.
-        a.animate_to(10.0, d(Motion::Fast), LINEAR, ms(t0, 50), FULL);
-        assert!((a.value(ms(t0, 75)) - 7.5).abs() < 1e-3);
-        assert!(!a.is_animating(ms(t0, 100)));
+        a.animate_to(10.0, d(Motion::Fast), LINEAR, ms(t0, 35), FULL);
+        assert!((a.value(ms(t0, 52)) - 7.4286).abs() < 1e-3);
+        assert!(!a.is_animating(ms(t0, 70)));
         // Settled at the target: still at rest.
         a.animate_to(10.0, d(Motion::Slow), LINEAR, ms(t0, 300), FULL);
         assert!(!a.is_animating(ms(t0, 300)));
@@ -239,8 +239,8 @@ mod tests {
         let mut a = Animated::new(0.0);
         a.animate_to(1.0, d(Motion::Normal), LINEAR, t0, Reduced::Opacity);
         assert_eq!(a.value(t0), 0.0);
-        assert!(a.is_animating(ms(t0, 100)));
-        assert!((a.value(ms(t0, 100)) - 0.5).abs() < 1e-3);
+        assert!(a.is_animating(ms(t0, 60)));
+        assert!((a.value(ms(t0, 60)) - 0.5).abs() < 1e-3);
     }
 
     #[test]

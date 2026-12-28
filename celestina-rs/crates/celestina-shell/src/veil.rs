@@ -17,7 +17,8 @@
 
 use std::time::{Duration, Instant};
 
-/// The veil's fade to black: `motion.slow` in `celestina-style/tokens.toml`.
+/// The veil's fade to black, as the compositor draws it: its own time, not a
+/// step of the suite's ladder.
 pub const VEIL_FADE: Duration = Duration::from_millis(350);
 /// The longest wait after asking, whatever the compositor says or does not.
 pub const VEIL_CAP: Duration = Duration::from_millis(600);

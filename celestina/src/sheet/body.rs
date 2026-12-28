@@ -404,7 +404,7 @@ impl WorkspacesBody {
         let open = OpenRow::new(workspace, windows, None);
         self.placed.extend(open.places.iter().map(|p| p.window));
         self.open = Some(open);
-        self.unfold.open(CARD_H, reduced, now);
+        self.unfold.open(CARD_H, reduced, &self.theme.motion, now);
         self.hovered = None;
         self.uncut = true;
         self.reveal = true;
@@ -500,7 +500,8 @@ impl WorkspacesBody {
         let open = self
             .unfolded()
             .and_then(|ws| self.ids.iter().position(|&id| id == ws));
-        self.blurs.set_open(open, self.ids.len(), self.reduced, now);
+        self.blurs
+            .set_open(open, self.ids.len(), self.reduced, &self.theme.motion, now);
         let size = match self.card_h(now) {
             Some(h) => workspaces::list_size_with(&self.theme, self.ids.len(), Some(h)),
             None => workspaces::list_size(&self.theme, self.ids.len()),
@@ -1062,7 +1063,7 @@ impl TrayOverflowBody {
         }
         let open = self.card.open_row().and_then(|row| self.position_of(row));
         self.card
-            .blur_rows(open, self.rows.len(), self.reduced, now);
+            .blur_rows(open, self.rows.len(), self.reduced, &self.theme.motion, now);
         let view = self.card_view(now);
         let last = view.is_some_and(|v| self.rows.last().is_some_and(|(i, _)| *i == v.index));
         self.size = tray_overflow::list_size_with(
@@ -2571,12 +2572,12 @@ mod workspaces_tests {
         let mut body = body_of(false, t0);
         body.unfold(3, three(), false, t0);
         let want = workspaces::item_origin(&Theme::dark(), 2);
-        for at in [0, 100, 349] {
+        for at in [0, 63, 219] {
             let r = body.take_reveal(t0 + ms(at)).expect("moving");
             assert_eq!((r.x, r.y, r.h), (want.0, want.1, 40.0 + 4.0 + 330.0));
         }
-        assert!(body.take_reveal(t0 + ms(400)).is_some(), "once at landing");
-        assert_eq!(body.take_reveal(t0 + ms(450)), None);
+        assert!(body.take_reveal(t0 + ms(250)).is_some(), "once at landing");
+        assert_eq!(body.take_reveal(t0 + ms(282)), None);
         let mut calm = body_of(false, t0);
         assert_eq!(calm.take_reveal(t0), None);
     }
@@ -2588,9 +2589,9 @@ mod workspaces_tests {
         assert!(!ShotHolder::ready(&body, t0));
         assert!(ShotHolder::wishes(&body, 1.5).is_empty());
         body.unfold(1, three(), false, t0);
-        assert!(!ShotHolder::ready(&body, t0 + ms(100)));
-        assert!(!ShotHolder::ready(&body, t0 + ms(350)));
-        assert!(ShotHolder::ready(&body, t0 + ms(400)));
+        assert!(!ShotHolder::ready(&body, t0 + ms(63)));
+        assert!(!ShotHolder::ready(&body, t0 + ms(219)));
+        assert!(ShotHolder::ready(&body, t0 + ms(250)));
         let wishes = ShotHolder::wishes(&body, 1.5);
         let want: Vec<(u64, (u32, u32))> = body
             .places()

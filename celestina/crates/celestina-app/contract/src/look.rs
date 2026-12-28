@@ -1,8 +1,8 @@
 //! The stored material (`appearance.toml` `[material]`) as the paint theme's overrides: the one
 //! mapping the apps and the shell share.
 
-use celestina_paint::{Color, MaterialStyle, Theme};
-use celestina_settings::{look::Look, Material};
+use celestina_paint::{Color, EdgeMode, MaterialStyle, Theme};
+use celestina_settings::{look::Look, ContentChange, Material, ScrollEdgeMode};
 
 /// `stored` as a multiple of the token alpha `base`; the token's own when `base` is zero.
 fn multiple(stored: f32, base: f32) -> f32 {
@@ -57,7 +57,22 @@ pub fn window_theme_of(look: &Look) -> Theme {
 
 fn unscaled(look: &Look) -> Theme {
     let a = &look.appearance;
+    let edge = match a.scroll_edge {
+        ScrollEdgeMode::None => EdgeMode::None,
+        ScrollEdgeMode::Fade => EdgeMode::Fade,
+        ScrollEdgeMode::Shade => EdgeMode::Shade,
+        ScrollEdgeMode::FadeBlur => EdgeMode::FadeBlur,
+    };
     Theme::with_look(&material_style(&look.material), a.density, a.roundness)
+        .with_motion(
+            a.animation_speed.percent(),
+            a.content_change == ContentChange::Instant,
+        )
+        .with_scroll_edge(
+            edge,
+            f32::from(a.scroll_edge_height.get()),
+            f32::from(a.scroll_shade.get()) / 100.0,
+        )
 }
 
 #[cfg(test)]

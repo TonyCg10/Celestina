@@ -27,9 +27,6 @@ const SLOT_WASH: u8 = 8;
 /// The picture and the glance's frame fade in over their own slots.
 const SLOT_PICTURE: u8 = 9;
 const SLOT_GLANCE: u8 = 10;
-/// How long a picture that became ready, or a glance's first frame, takes to
-/// fade in over what the cell showed. Token candidate.
-const ARRIVE: Duration = Duration::from_millis(150);
 /// A full breath of the loading pulse, as the thumbnail's.
 const PULSE_PERIOD: Duration = Duration::from_millis(2_400);
 /// The duration pill: height, distance from the cell's lower left, the gap
@@ -188,7 +185,7 @@ pub fn media_cell(key: Key, cell: &MediaCell, size: (f32, f32), cx: &ViewCx<'_>)
         Glide::linear(Motion::Fast.duration(&cx.theme.motion)),
     );
 
-    let arrive = Glide::linear(ARRIVE);
+    let arrive = Glide::linear(cx.theme.motion.exit_time());
     let ready = matches!(cell.thumb, ThumbState::Ready(_));
     // A cell built ready rests at once; one that becomes ready fades it in.
     let shown = cx.glide(key, SLOT_PICTURE, if ready { 1.0 } else { 0.0 }, arrive);

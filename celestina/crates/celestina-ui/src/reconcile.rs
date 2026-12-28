@@ -7,7 +7,8 @@
 //! its hover, press, focus, recoil and slide carry on. Before matching, every
 //! laid-out node records its rect so `layout` can slide the ones that moved.
 //! An unmatched new view is inserted fading in (0 → its opacity, `Normal`,
-//! linear) unless its parent is new too; on a tree that swaps by fading it
+//! linear) unless its parent is new too; on a tree that swaps by fading it takes the
+//! ladder's swap steps (a popup's reveal blurs too) and
 //! fades only when something leaves in the same apply (or it asks,
 //! [`View::fades_in`]); an unmatched old node is marked
 //! leaving and fades out (`Exit`, linear) out of layout, then is pruned. A
@@ -18,7 +19,7 @@
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use celestina_paint::TextStyle;
@@ -41,19 +42,12 @@ const EMPTY: celestina_paint::Rect = celestina_paint::Rect {
     h: 0.0,
 };
 
-/// A swap's clock and its blur, the shell's menu travel in shape: what
-/// leaves is gone by 0.3 of it, what enters fades in over 0.2..0.7 and
-/// sharpens over 0.2..0.8. 240 ms: apps fade a fifth quicker than the
-/// shell's 300. Public so an app's layers (a dialog, a notice, a menu's
-/// exit) enter and leave as its content swaps.
-pub const SWAP: Duration = Duration::from_millis(240);
-/// What leaves goes linearly over this, blurring to [`SWAP_BLUR`].
-pub const SWAP_OUT: Duration = Duration::from_millis(72);
-/// The blur sigma of a swap's far end, logical px.
+/// The blur sigma of a reveal's far end, logical px: what a popup, a dialog
+/// or a notice sharpens from and blurs out to.
 pub const SWAP_BLUR: f32 = 8.0;
-/// The opacity of what enters over [`SWAP`].
+/// The opacity of what a reveal brings in, over the ladder's normal step.
 pub const SWAP_IN: Easing = Easing::Ramp { from: 0.2, to: 0.7 };
-/// The sharpening of what enters over [`SWAP`].
+/// The sharpening of what a reveal brings in.
 pub const SWAP_SHARPEN: Easing = Easing::Ramp { from: 0.2, to: 0.8 };
 
 impl Tree {
@@ -121,6 +115,7 @@ impl Tree {
             hover_only,
             label,
             clip,
+            scroll_edges,
             opacity,
             rotation,
             zoom,
@@ -142,6 +137,7 @@ impl Tree {
         let normal = self.duration(Motion::Normal);
         let slow = self.duration(Motion::Slow);
         let turn = Easing::OutBack(self.overshoot);
+        let leave_time = self.reveal_out();
         let spatial = self.spatial();
         let reduced = self.reduced_motion;
         let Some(slot) = self.slot_mut(id) else {
@@ -156,7 +152,7 @@ impl Tree {
             Some(px) => slot.blur.set(px),
             None => slot
                 .blur
-                .animate_to(0.0, SWAP_OUT, LINEAR, now, Reduced::Opacity),
+                .animate_to(0.0, leave_time, LINEAR, now, Reduced::Opacity),
         }
         let mut relayout = false;
         if slot.kind != kind {
@@ -189,6 +185,7 @@ impl Tree {
         slot.hover_only = hover_only;
         slot.label = label;
         slot.clip = clip;
+        slot.scroll_edges = scroll_edges;
         slot.still = still;
         slot.slides = slides;
         slot.carries = carries;
@@ -303,6 +300,7 @@ impl Tree {
             hover_only,
             label,
             clip,
+            scroll_edges,
             opacity: target,
             rotation,
             zoom,
@@ -329,12 +327,15 @@ impl Tree {
         let taffy = self.checked("create a node", r)?;
         let mut opacity = Animated::new(if fade { 0.0 } else { target });
         let mut blur = Animated::new(0.0);
-        if fade && self.swaps {
-            opacity.animate_to(target, SWAP, SWAP_IN, now, Reduced::Opacity);
+        if fade && self.swaps && (self.reveals || fades_in) {
+            let time = self.duration(Motion::Normal);
+            opacity.animate_to(target, time, SWAP_IN, now, Reduced::Opacity);
             if !self.reduced_motion && blur_now.is_none() {
                 blur.set(SWAP_BLUR);
-                blur.animate_to(0.0, SWAP, SWAP_SHARPEN, now, Reduced::Opacity);
+                blur.animate_to(0.0, time, SWAP_SHARPEN, now, Reduced::Opacity);
             }
+        } else if fade && self.swaps {
+            opacity.animate_to(target, self.swap_in(), LINEAR, now, Reduced::Opacity);
         } else if fade {
             let normal = self.duration(Motion::Normal);
             opacity.animate_to(target, normal, LINEAR, now, Reduced::Opacity);
@@ -355,6 +356,7 @@ impl Tree {
             hover_only,
             label,
             clip,
+            scroll_edges,
             opacity,
             blur,
             blur_now,
@@ -369,6 +371,7 @@ impl Tree {
             ring_outset,
             ring_on,
             at_once,
+            popped: fades_in,
             plate,
             glass_plate,
             offset_x: Animated::new(0.0),
@@ -441,6 +444,8 @@ impl Tree {
     fn leave(&mut self, id: NodeId, now: Instant) {
         let (exit, cut) = (self.duration(Motion::Exit), self.cut_exits);
         let (swaps, reduced) = (self.swaps, self.reduced_motion);
+        let reveals = self.reveals;
+        let (swap_out, reveal_out) = (self.swap_out(), self.reveal_out());
         self.replaced |= self
             .slot(id)
             .is_some_and(|s| !s.leaving && !s.at_once && !cut);
@@ -454,13 +459,16 @@ impl Tree {
             slot.leaving = true;
             if cut || slot.at_once {
                 slot.opacity.set(0.0);
-            } else if swaps {
+            } else if swaps && (reveals || slot.popped) {
                 slot.opacity
-                    .animate_to(0.0, SWAP_OUT, LINEAR, now, Reduced::Opacity);
+                    .animate_to(0.0, reveal_out, LINEAR, now, Reduced::Opacity);
                 if !reduced && slot.blur_now.is_none() {
                     slot.blur
-                        .animate_to(SWAP_BLUR, SWAP_OUT, LINEAR, now, Reduced::Opacity);
+                        .animate_to(SWAP_BLUR, reveal_out, LINEAR, now, Reduced::Opacity);
                 }
+            } else if swaps {
+                slot.opacity
+                    .animate_to(0.0, swap_out, LINEAR, now, Reduced::Opacity);
             } else {
                 slot.opacity
                     .animate_to(0.0, exit, LINEAR, now, Reduced::Opacity);

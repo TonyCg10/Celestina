@@ -1,5 +1,7 @@
 //! The tab list as the pointer handles it: dragging a row or a space chip, the wheel stepping through tabs, and the list's scroll.
 
+use celestina_app_kit::scroll::Follow;
+use celestina_ui::scrolling::reveal_clear;
 use std::time::Duration;
 
 use berilo_core::{Profile, SidebarMode, TabId};
@@ -35,19 +37,19 @@ pub struct ListScroll {
     pub(crate) offset: f32,
     /// The viewport's height of the last layout.
     height: f32,
+    /// The height of the rows at the last layout.
+    content: f32,
+    /// The scroll edge's reach at the last follow.
+    reach: f32,
     followed: Option<(Option<TabId>, usize, u32)>,
     /// Wheel travel short of a whole step, in notches.
     wheel: f32,
 }
 
 impl ListScroll {
-    /// The least move that shows the row at `top`.
+    /// The least move that shows the row at `top` clear of the scroll edge.
     fn reveal(&mut self, top: f32, row: f32) {
-        if top < self.offset {
-            self.offset = top;
-        } else if top + row > self.offset + self.height {
-            self.offset = top + row - self.height;
-        }
+        self.offset = reveal_clear(self.offset, top, row, self.height, self.reach);
     }
 }
 
@@ -173,7 +175,8 @@ pub(super) fn viewport(ui: &Ui, content: View, cx: &ViewCx<'_>) -> View {
             ..PointerSpec::default()
         },
     ));
-    let mut content = content.absolute(0.0, -offset);
+    let below = ui.list.content - ui.list.height - offset;
+    let mut content = content.absolute(0.0, -offset).scroll_edges(offset, below);
     content.style.inset.right = taffy::LengthPercentageAuto::length(0.0);
     let mut area = view::col(k_tab_list())
         .grow()
@@ -265,6 +268,7 @@ impl Ui {
     /// Keeps the shown tab in view when it, the list or the viewport changed;
     /// true when the scroll moved.
     pub(crate) fn follow_list(&mut self, profile: &Profile, cx: &TickCx<'_>) -> bool {
+        self.list.reach = Follow::edge_reach(cx);
         cx.rect_of(k_tab_list())
             .is_some_and(|rect| self.follow_height(profile, rect.h))
     }
@@ -276,6 +280,7 @@ impl Ui {
         let content = (rows as f32 * self.tab_pitch() - TAB_GAP).max(0.0);
         let before = self.list.offset;
         self.list.height = height;
+        self.list.content = content;
         let now = (self.active, rows, height.round() as u32);
         if self.list.followed != Some(now) && self.press.is_none() {
             self.list.followed = Some(now);

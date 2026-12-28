@@ -199,17 +199,17 @@ fn a_press_on_another_capsule_opens_its_menu_at_once_while_the_old_closes() {
         old_pill,
         "towards the pill its piece had"
     );
-    // The old one gathers as a window until 42 % of its close (168 ms); the
-    // new one has none until 52 % of its open (239 ms): each drop's liquid
+    // The old one gathers as a window until 42 % of its close (105 ms); the
+    // new one has none until 52 % of its open (151 ms): each drop's liquid
     // alone is no window.
-    for (n, want) in [(50, 1), (150, 1), (200, 0), (250, 1)] {
+    for (n, want) in [(31, 1), (94, 1), (126, 0), (160, 1)] {
         let at = t + ms(n);
         step(&mut island, at);
         let got = windows(&island, at);
         assert_eq!(got.len(), want, "+{n} ms");
         assert!(island.sheets.is_leaving(), "+{n} ms: the old one closes");
     }
-    let after = t + ms(400);
+    let after = t + ms(250);
     step(&mut island, after);
     assert!(!island.sheets.is_leaving());
 }
@@ -244,26 +244,26 @@ fn a_switch_on_the_same_capsule_keeps_one_window_that_travels() {
 }
 
 #[test]
-fn the_old_content_is_released_at_90_ms_and_nothing_runs_at_rest() {
+fn the_old_content_is_released_at_57_ms_and_nothing_runs_at_rest() {
     let (mut island, t) = settled();
     let bars = capsules(&island, t).len();
     let core = brightness_core(&island.theme);
     assert!(island.open_level_sheet_at(brightness_key(), core, t));
     step(&mut island, t);
     assert!(island.sheets.is_swapping());
-    let before = t + ms(89);
+    let before = t + ms(56);
     step(&mut island, before);
-    assert!(island.sheets.is_swapping(), "+89 ms");
+    assert!(island.sheets.is_swapping(), "+56 ms");
     assert_eq!(island.shapes(before).len(), bars + 1);
-    let gone = t + ms(90);
+    let gone = t + ms(57);
     step(&mut island, gone);
-    assert!(!island.sheets.is_swapping(), "+90 ms");
+    assert!(!island.sheets.is_swapping(), "+57 ms");
     assert_eq!(island.shapes(gone).len(), bars + 1);
-    let last = t + ms(299);
+    let last = t + ms(189);
     step(&mut island, last);
     assert!(island.sheets.wants_frame(last));
     assert_eq!(island.shapes(last).len(), bars + 1);
-    let rest = t + ms(300);
+    let rest = t + ms(190);
     step(&mut island, rest);
     assert!(!island.sheets.wants_frame(rest));
     assert_eq!(island.shapes(rest).len(), bars + 1);
@@ -275,10 +275,10 @@ fn a_second_switch_during_a_travel_travels_from_the_shape_shown() {
     let volume_rect = shown_rect(&island, t);
     let core = brightness_core(&island.theme);
     assert!(island.open_level_sheet_at(brightness_key(), core, t));
-    let t1 = t + ms(60);
+    let t1 = t + ms(38);
     step(&mut island, t1);
     let shown = shown_rect(&island, t1);
-    let first_old = 1.0 - 60.0 / 90.0;
+    let first_old = 1.0 - 38.0 / 57.0;
     let first = island.sheets.swap_alpha(t1).unwrap_or_default();
     assert!((first - first_old).abs() < 1e-3, "{first}");
     // Back to the volume while the travel runs.
@@ -292,7 +292,7 @@ fn a_second_switch_during_a_travel_travels_from_the_shape_shown() {
     // first old content (1/3), not the new body (0).
     let kept = island.sheets.swap_alpha(t1).unwrap_or_default();
     assert!((kept - first_old).abs() < 1e-3, "{kept}");
-    let end = t1 + ms(300);
+    let end = t1 + ms(190);
     step(&mut island, end);
     assert!(near(shown_rect(&island, end), volume_rect), "its target");
 }
@@ -542,9 +542,9 @@ fn reduced_motion_swaps_at_once() {
 fn no_frame_is_asked_once_a_window_has_closed() {
     let (mut island, t) = settled();
     island.close_sheet(t);
-    step(&mut island, t + ms(399));
-    assert!(island.sheets.wants_frame(t + ms(399)));
-    let done = t + ms(400);
+    step(&mut island, t + ms(249));
+    assert!(island.sheets.wants_frame(t + ms(249)));
+    let done = t + ms(250);
     step(&mut island, done);
     assert!(!island.sheets.is_shown(done));
     assert!(!island.sheets.wants_frame(done + ms(1)));

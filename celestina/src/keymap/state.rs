@@ -17,9 +17,9 @@ use celestina_ui::{Animated, Motion, Reduced, LINEAR, ONE_UI};
 
 /// How long after the pointer leaves the card starts to close; a return
 /// within it cancels the close.
-pub const CLOSE_DELAY: Duration = Duration::from_millis(motion::EXIT_MS as u64);
+pub const CLOSE_DELAY: Duration = Duration::from_millis(motion::POINTER_GRACE_MS as u64);
 /// How long after the morph starts the content starts to fade in.
-pub const CONTENT_DELAY: Duration = Duration::from_millis(110);
+pub const CONTENT_DELAY: Duration = Duration::from_millis(motion::CONTENT_DELAY_MS as u64);
 /// The size a dot starts growing from.
 const APPEAR_SCALE: f32 = 0.4;
 
@@ -220,7 +220,7 @@ impl Dot {
         let from = if self.content.value(now) > 0.0 {
             now
         } else {
-            now + CONTENT_DELAY
+            now + self.ladder.time(CONTENT_DELAY)
         };
         self.content
             .animate_to(1.0, fade, LINEAR, from, Reduced::Opacity);
@@ -251,9 +251,9 @@ mod tests {
         let dot = Dot::new(t0, false);
         assert_eq!(dot.look(t0).presence, 0.0);
         assert!((dot.scale(t0) - 0.4).abs() < 1e-6);
-        assert!(dot.animating(t0 + ms(199)));
-        assert_eq!(dot.look(t0 + ms(200)).presence, 1.0);
-        assert_eq!(dot.scale(t0 + ms(200)), 1.0);
+        assert!(dot.animating(t0 + ms(119)));
+        assert_eq!(dot.look(t0 + ms(120)).presence, 1.0);
+        assert_eq!(dot.scale(t0 + ms(120)), 1.0);
         assert!(!dot.is_open());
     }
 
@@ -264,11 +264,11 @@ mod tests {
         dot.pointer(true, t0 + ms(300));
         assert_eq!(dot.look(t0 + ms(700)).open, 1.0);
         dot.pointer(false, t0 + ms(700));
-        assert_eq!(dot.due(t0 + ms(800)), Some(ms(50)));
-        dot.tick(t0 + ms(800));
-        assert_eq!(dot.look(t0 + ms(800)).open, 1.0, "inside the delay");
-        dot.pointer(true, t0 + ms(820));
-        assert_eq!(dot.due(t0 + ms(820)), None);
+        assert_eq!(dot.due(t0 + ms(760)), Some(CLOSE_DELAY - ms(60)));
+        dot.tick(t0 + ms(760));
+        assert_eq!(dot.look(t0 + ms(760)).open, 1.0, "inside the delay");
+        dot.pointer(true, t0 + ms(780));
+        assert_eq!(dot.due(t0 + ms(780)), None);
         dot.tick(t0 + ms(900));
         assert_eq!(
             dot.look(t0 + ms(1200)).open,
@@ -283,9 +283,9 @@ mod tests {
         let mut dot = open_at(t0);
         dot.pointer(false, t0 + ms(1000));
         // A second report of the same does not put the close off.
-        dot.pointer(false, t0 + ms(1100));
-        assert_eq!(dot.due(t0 + ms(1100)), Some(ms(50)));
-        dot.tick(t0 + ms(1149));
+        dot.pointer(false, t0 + ms(1060));
+        assert_eq!(dot.due(t0 + ms(1060)), Some(CLOSE_DELAY - ms(60)));
+        dot.tick(t0 + ms(1000) + CLOSE_DELAY - ms(1));
         assert!(dot.is_open());
         dot.tick(t0 + CLOSE_DELAY + ms(1000));
         assert!(!dot.is_open());
@@ -298,23 +298,23 @@ mod tests {
         let t0 = Instant::now();
         let dot = open_at(t0);
         let opened = t0 + ms(300);
-        assert!(dot.look(opened + ms(50)).open > 0.0);
-        assert_eq!(dot.look(opened + ms(109)).content, 0.0);
-        assert!(dot.animating(opened + ms(109)), "the wait asks for frames");
-        assert!(dot.look(opened + ms(210)).content > 0.0);
-        assert_eq!(dot.look(opened + CONTENT_DELAY + ms(200)).content, 1.0);
-        assert_eq!(dot.look(opened + ms(350)).open, 1.0);
+        assert!(dot.look(opened + ms(30)).open > 0.0);
+        assert_eq!(dot.look(opened + ms(65)).content, 0.0);
+        assert!(dot.animating(opened + ms(65)), "the wait asks for frames");
+        assert!(dot.look(opened + ms(126)).content > 0.0);
+        assert_eq!(dot.look(opened + CONTENT_DELAY + ms(120)).content, 1.0);
+        assert_eq!(dot.look(opened + ms(220)).open, 1.0);
 
         let mut dot = open_at(t0);
         dot.pointer(false, t0 + ms(1000));
-        let closed = t0 + ms(1150);
+        let closed = t0 + ms(1000) + CLOSE_DELAY;
         dot.tick(closed);
-        let mid = dot.look(closed + ms(50));
+        let mid = dot.look(closed + ms(35));
         assert!(mid.content < 1.0 && mid.content > 0.0, "{mid:?}");
-        let gone = dot.look(closed + ms(100));
+        let gone = dot.look(closed + ms(70));
         assert_eq!(gone.content, 0.0);
         assert!(gone.open > 0.0, "the card is still shrinking: {gone:?}");
-        assert_eq!(dot.look(closed + ms(350)).open, 0.0);
+        assert_eq!(dot.look(closed + ms(220)).open, 0.0);
     }
 
     #[test]
@@ -339,11 +339,11 @@ mod tests {
             let left = t0 + ms(1000);
             dot.leave_mode(left);
             assert!(dot.leaving());
-            assert!(!dot.gone(left + ms(199)));
-            assert!(dot.animating(left + ms(199)));
-            assert!(dot.gone(left + ms(200)));
-            assert_eq!(dot.look(left + ms(200)).presence, 0.0);
-            assert_eq!(dot.scale(left + ms(100)), 1.0, "a leave does not shrink");
+            assert!(!dot.gone(left + ms(119)));
+            assert!(dot.animating(left + ms(119)));
+            assert!(dot.gone(left + ms(120)));
+            assert_eq!(dot.look(left + ms(120)).presence, 0.0);
+            assert_eq!(dot.scale(left + ms(60)), 1.0, "a leave does not shrink");
         }
     }
 
@@ -411,16 +411,16 @@ mod tests {
         let mut dot = Dot::new(t0, true);
         assert_eq!(dot.scale(t0), 1.0);
         assert_eq!(dot.look(t0).presence, 0.0);
-        let half = dot.look(t0 + ms(100)).presence;
+        let half = dot.look(t0 + ms(60)).presence;
         assert!(half > 0.0 && half < 1.0, "{half}");
         dot.pointer(true, t0 + ms(300));
         assert_eq!(dot.look(t0 + ms(300)).open, 1.0);
         assert_eq!(dot.look(t0 + ms(300)).content, 0.0);
-        let fading = dot.look(t0 + ms(510)).content;
+        let fading = dot.look(t0 + ms(426)).content;
         assert!(fading > 0.0 && fading < 1.0, "{fading}");
         dot.pointer(false, t0 + ms(1000));
-        dot.tick(t0 + ms(1150));
-        assert_eq!(dot.look(t0 + ms(1150)).open, 0.0);
+        dot.tick(t0 + ms(1000) + CLOSE_DELAY);
+        assert_eq!(dot.look(t0 + ms(1000) + CLOSE_DELAY).open, 0.0);
     }
 
     #[test]

@@ -8,6 +8,7 @@
 //! (`layout.rs`); the paint walk is `paint.rs`.
 #![forbid(unsafe_code)]
 
+use celestina_tokens::generated::motion as motion_tokens;
 use std::time::{Duration, Instant};
 
 use celestina_paint::{Color, MotionMs, Rect, Role, TextRun, TextWeights, Theme};
@@ -98,6 +99,8 @@ pub(crate) struct Slot {
     /// The view's [`crate::View::label`].
     pub label: Option<crate::view::LabelText>,
     pub clip: bool,
+    /// What is hidden past the window above and below this content.
+    pub(crate) scroll_edges: Option<(f32, f32)>,
     /// The view's opacity; inserted nodes fade in, leaving ones fade out,
     /// unless [`Slot::at_once`].
     pub opacity: Animated,
@@ -129,6 +132,9 @@ pub(crate) struct Slot {
     pub ring_outset: f32,
     /// The view's [`crate::View::ring_on`].
     pub ring_on: Option<Key>,
+    /// Asked to fade in ([`crate::View::fades_in`]): on a swapping tree it
+    /// enters and leaves as a popup does, blurring.
+    pub(crate) popped: bool,
     /// The view's [`crate::View::at_once`]: no fade in or out of its own.
     pub at_once: bool,
     /// The view's [`crate::View::plate`].
@@ -250,6 +256,7 @@ pub struct Tree {
     pub(crate) row_press_scale: f32,
     /// The theme's overshoot, for the easing of a turn.
     pub(crate) overshoot: f32,
+    edge_reach: f32,
     /// The theme's slider anatomy, shared by layout, hit-test and paint.
     pub(crate) slider_metrics: SliderMetrics,
     /// The text weights the shaped text was laid out in.
@@ -278,6 +285,8 @@ pub struct Tree {
     pub(crate) cut_exits: bool,
     /// Changes swap by fading, nothing slides ([`Tree::swap_by_fading`]).
     pub(crate) swaps: bool,
+    /// The swap also blurs ([`Tree::reveal_by_fading`]).
+    pub(crate) reveals: bool,
     /// The first view fades in too ([`Tree::fade_in_first`]).
     pub(crate) fades_first: bool,
     /// What this `apply` inserted fading, shown whole at its end unless
@@ -335,6 +344,7 @@ impl Tree {
             press_scale: theme.press_scale,
             row_press_scale: theme.row_press_scale,
             overshoot: theme.overshoot,
+            edge_reach: theme.scroll_edge.reach(),
             slider_metrics: SliderMetrics::of(theme),
             text_weights: theme.weights,
             fault: None,
@@ -348,6 +358,7 @@ impl Tree {
             hit_painted: false,
             cut_exits: false,
             swaps: false,
+            reveals: false,
             fades_first: false,
             entering: Vec::new(),
             replaced: false,
@@ -362,13 +373,34 @@ impl Tree {
         self.fades_first = true;
     }
 
-    /// From now on content swaps as the shell's menus do when they change
-    /// (`celestina/src/sheet/motion.rs`, the travel): what leaves fades and
-    /// blurs out where it was, what enters fades in sharpening, and nothing
-    /// slides to make room or to take it; a [`Tree::slide_with`] still
-    /// slides. A slide drawn under a fade put both in one place at once.
+    /// From now on content that replaces content crossfades: what leaves
+    /// fades out where it was, what enters fades in, both over the ladder's
+    /// swap steps and with no blur, and nothing slides to make room or to
+    /// take it; a [`Tree::slide_with`] still slides. A slide drawn under a
+    /// fade put both in one place at once.
     pub fn swap_by_fading(&mut self) {
         self.swaps = true;
+    }
+
+    /// As [`Tree::swap_by_fading`] for a popup: what enters also sharpens
+    /// and what leaves blurs, as the shell's menus do when they change.
+    pub fn reveal_by_fading(&mut self) {
+        self.swaps = true;
+        self.reveals = true;
+    }
+
+    pub(crate) fn swap_in(&self) -> Duration {
+        Duration::from_millis(u64::from(self.ladder.swap_in))
+    }
+
+    pub(crate) fn swap_out(&self) -> Duration {
+        Duration::from_millis(u64::from(self.ladder.swap_out))
+    }
+
+    /// A popup's way out: the content swap's, at the person's speed, but
+    /// kept when content changes at once.
+    pub(crate) fn reveal_out(&self) -> Duration {
+        self.ladder.ms(motion_tokens::SWAP_OUT_MS)
     }
 
     /// The box keyed `key` is painted (haze, fill, clip) and reported by
@@ -478,6 +510,12 @@ impl Tree {
         self.cut_exits = true;
     }
 
+    /// The theme's [`celestina_paint::ScrollEdge::reach`].
+    #[must_use]
+    pub fn edge_reach(&self) -> f32 {
+        self.edge_reach
+    }
+
     /// Takes `theme`'s motion ladder and press scale for the animations
     /// started from now on (running ones finish as they were), and its
     /// slider anatomy, re-measuring every slider when it changed, and every
@@ -487,6 +525,7 @@ impl Tree {
         self.press_scale = theme.press_scale;
         self.row_press_scale = theme.row_press_scale;
         self.overshoot = theme.overshoot;
+        self.edge_reach = theme.scroll_edge.reach();
         if theme.weights != self.text_weights {
             self.text_weights = theme.weights;
             self.remeasure_text();
@@ -507,6 +546,12 @@ impl Tree {
             }
             self.dirty = true;
         }
+    }
+
+    /// The theme's duration ladder, for what times its own motion.
+    #[must_use]
+    pub fn ladder(&self) -> MotionMs {
+        self.ladder
     }
 
     /// `motion` on the theme's ladder.

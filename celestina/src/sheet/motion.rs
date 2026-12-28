@@ -21,8 +21,8 @@ enum Kind {
     Travel,
 }
 
-/// The travel's duration.
-pub const TRAVEL_MS: u64 = 300;
+/// The travel's duration at the normal animation speed.
+pub const TRAVEL_MS: u64 = motion::MENU_TRAVEL_MS as u64;
 /// The fraction of a travel by which the content left has gone.
 const TRAVEL_OLD_END: f32 = 0.3;
 /// The blur the content left reaches, and the new one starts from, in
@@ -121,8 +121,16 @@ impl SheetMotion {
         overshoot: f32,
         reduced: bool,
     ) -> SheetMotion {
+        // The instant speed keeps no motion, but an open still has to hold
+        // for its menu: as reduced motion, over one millisecond.
+        let instant = ladder.percent == 0;
+        let reduced = reduced || instant;
         let ceiling = u64::from(ladder.ceiling);
-        let capped = |ms: u64| Duration::from_millis(ms.min(ceiling));
+        let capped = |ms: u64| {
+            ladder
+                .time(Duration::from_millis(ms))
+                .min(Duration::from_millis(ceiling))
+        };
         let (duration, easing) = match kind {
             Kind::Travel => (
                 if reduced {
@@ -137,7 +145,8 @@ impl SheetMotion {
                 Easing::Bezier(LINEAR),
             ),
             Kind::Open => (
-                capped(if reduced { REDUCED_MS } else { OPEN_MS }),
+                capped(if reduced { REDUCED_MS } else { OPEN_MS })
+                    .max(Duration::from_millis(u64::from(instant))),
                 Easing::Bezier(LINEAR),
             ),
         };
@@ -163,7 +172,7 @@ impl SheetMotion {
     }
 
     /// A window dropping out of `pill` (the open piece's rect in the bar):
-    /// the drop of [`drop::open_frame`], 460 ms, or a 150 ms fade under
+    /// the drop of [`drop::open_frame`], or the exit step's fade under
     /// reduced motion.
     pub fn open(pill: Rect, theme: &Theme, now: Instant, reduced: bool) -> SheetMotion {
         SheetMotion::flight(
@@ -600,41 +609,41 @@ mod tests {
     }
 
     #[test]
-    fn opening_is_drop_d1_over_460_ms() {
+    fn opening_is_drop_d1_over_290_ms() {
         let t0 = Instant::now();
         let m = opened(t0);
         let over = Theme::dark().overshoot;
-        for n in [0.0f32, 129.0, 239.0, 300.0, 460.0] {
-            let want = drop::open_frame(n / 460.0, target(), Source::of(pill()), over, 20.0);
+        for n in [0.0f32, 81.0, 151.0, 189.0, 290.0] {
+            let want = drop::open_frame(n / 290.0, target(), Source::of(pill()), over, 20.0);
             assert!(near_frame(frame_of(&m, ms(t0, n)), want), "at {n} ms");
         }
         assert_eq!(frame_of(&m, t0).liquid.map(|l| l.a), Some(3.0));
         assert_eq!(
-            frame_of(&m, ms(t0, 460.0)),
+            frame_of(&m, ms(t0, 290.0)),
             DropFrame::window(target(), 20.0)
         );
         assert_eq!(
             frame_of(&m, ms(t0, 900.0)),
             DropFrame::window(target(), 20.0)
         );
-        assert!(m.wants_frame(ms(t0, 459.0)));
-        assert!(!m.wants_frame(ms(t0, 460.0)));
+        assert!(m.wants_frame(ms(t0, 289.0)));
+        assert!(!m.wants_frame(ms(t0, 290.0)));
     }
 
     #[test]
-    fn closing_is_drop_d1_over_400_ms_from_the_shown_rect() {
+    fn closing_is_drop_d1_over_250_ms_from_the_shown_rect() {
         let t0 = Instant::now();
         let (m, done) = closing(t0);
         assert!(m.is_closing());
-        assert!(!m.closed(ms(done, 399.0)));
-        assert!(m.closed(ms(done, 400.0)));
-        for n in [0.0f32, 100.0, 168.0, 300.0, 399.0] {
-            let want = drop::close_frame(n / 400.0, target(), 20.0, Source::of(pill()));
+        assert!(!m.closed(ms(done, 249.0)));
+        assert!(m.closed(ms(done, 250.0)));
+        for n in [0.0f32, 62.5, 105.0, 187.5, 249.0] {
+            let want = drop::close_frame(n / 250.0, target(), 20.0, Source::of(pill()));
             assert!(near_frame(frame_of(&m, ms(done, n)), want), "at {n} ms");
         }
         assert_eq!(m.start_rect(), target());
-        assert!(!m.wants_frame(ms(done, 400.0)));
-        assert!(m.wants_frame(ms(done, 399.0)));
+        assert!(!m.wants_frame(ms(done, 250.0)));
+        assert!(m.wants_frame(ms(done, 249.0)));
     }
 
     #[test]
@@ -642,7 +651,7 @@ mod tests {
         let t0 = Instant::now();
         let (m, done) = closing(t0);
         let moved = r(pill().x + 100.0, pill().y, pill().w, pill().h);
-        let at = ms(done, 300.0);
+        let at = ms(done, 187.5);
         let a = m.frame(at, target(), pill(), SURFACE);
         let b = m.frame(at, target(), moved, SURFACE);
         assert!(near(b.rect.x - a.rect.x, 100.0), "{a:?} {b:?}");
@@ -651,33 +660,33 @@ mod tests {
     }
 
     #[test]
-    fn merged_turns_true_at_320_ms_of_the_close() {
+    fn merged_turns_true_at_200_ms_of_the_close() {
         let t0 = Instant::now();
         let (m, done) = closing(t0);
         assert!(!m.merged(done));
-        assert!(!m.merged(ms(done, 319.0)));
-        assert!(m.merged(ms(done, 320.0)));
+        assert!(!m.merged(ms(done, 199.0)));
+        assert!(m.merged(ms(done, 200.0)));
         assert!(m.merged(ms(done, 900.0)));
         assert!(!opened(t0).merged(ms(t0, 900.0)));
     }
 
     #[test]
-    fn reduced_motion_fades_in_place_over_150_ms() {
+    fn reduced_motion_fades_in_place_over_90_ms() {
         let t0 = Instant::now();
         let mut m = SheetMotion::open(pill(), &Theme::dark(), t0, true);
         let f = frame_of(&m, t0);
         assert_eq!(f.rect, target());
         assert!(f.drawn && f.liquid.is_none());
         assert!(near(f.glass, 0.0) && near(f.content, 0.0) && f.blur == 0.0);
-        let f = frame_of(&m, ms(t0, 75.0));
+        let f = frame_of(&m, ms(t0, 45.0));
         assert!(near(f.glass, 0.5) && near(f.content, 0.5), "{f:?}");
         assert_eq!(f.rect, target());
         assert_eq!(
-            frame_of(&m, ms(t0, 150.0)),
+            frame_of(&m, ms(t0, 90.0)),
             DropFrame::window(target(), 20.0)
         );
-        assert!(m.wants_frame(ms(t0, 149.0)));
-        assert!(!m.wants_frame(ms(t0, 150.0)));
+        assert!(m.wants_frame(ms(t0, 89.0)));
+        assert!(!m.wants_frame(ms(t0, 90.0)));
         // The close fades out where the window stands.
         let at = ms(t0, 400.0);
         let taller = r(930.0, 56.0, 240.0, 336.0);
@@ -686,21 +695,21 @@ mod tests {
         let f = m.frame(at, target(), pill(), SURFACE);
         assert_eq!(f.rect, taller);
         assert!(near(f.glass, 1.0) && near(f.content, 1.0));
-        let f = m.frame(ms(at, 75.0), target(), pill(), SURFACE);
+        let f = m.frame(ms(at, 45.0), target(), pill(), SURFACE);
         assert!(near(f.glass, 0.5) && near(f.content, 0.5) && f.liquid.is_none());
-        assert!(!m.closed(ms(at, 149.0)));
-        assert!(m.closed(ms(at, 150.0)));
+        assert!(!m.closed(ms(at, 89.0)));
+        assert!(m.closed(ms(at, 90.0)));
     }
 
     #[test]
     fn the_glass_never_fades_outside_reduced_motion() {
         let t0 = Instant::now();
         let m = opened(t0);
-        for n in 0..=460 {
+        for n in 0..=290 {
             assert_eq!(frame_of(&m, ms(t0, n as f32)).glass, 1.0, "open at {n}");
         }
         let (m, done) = closing(t0);
-        for n in 0..=400 {
+        for n in 0..=250 {
             assert_eq!(frame_of(&m, ms(done, n as f32)).glass, 1.0, "close at {n}");
         }
     }
@@ -709,21 +718,21 @@ mod tests {
     fn the_durations_follow_the_ladder_ceiling() {
         let t0 = Instant::now();
         let mut theme = Theme::dark();
-        theme.motion.ceiling = 300;
+        theme.motion.ceiling = 200;
         let mut m = SheetMotion::open(pill(), &theme, t0, false);
-        assert!(m.wants_frame(ms(t0, 299.0)));
-        assert!(!m.wants_frame(ms(t0, 300.0)));
+        assert!(m.wants_frame(ms(t0, 199.0)));
+        assert!(!m.wants_frame(ms(t0, 200.0)));
         assert_eq!(
-            m.frame(ms(t0, 300.0), target(), pill(), SURFACE),
+            m.frame(ms(t0, 200.0), target(), pill(), SURFACE),
             DropFrame::window(target(), 20.0)
         );
         let at = ms(t0, 500.0);
         m.close(target(), 20.0, pill(), at);
-        assert!(!m.closed(ms(at, 299.0)));
-        assert!(m.closed(ms(at, 300.0)));
-        // The merge moment scales with it: 80 % of 300 ms.
-        assert!(!m.merged(ms(at, 239.0)));
-        assert!(m.merged(ms(at, 240.0)));
+        assert!(!m.closed(ms(at, 199.0)));
+        assert!(m.closed(ms(at, 200.0)));
+        // The merge moment scales with it: 80 % of 200 ms.
+        assert!(!m.merged(ms(at, 159.0)));
+        assert!(m.merged(ms(at, 160.0)));
     }
 
     #[test]
@@ -731,13 +740,13 @@ mod tests {
         let t0 = Instant::now();
         let m = opened(t0);
         let tall = r(1500.0, 56.0, 420.0, 496.0);
-        for n in (0..=460).step_by(5) {
+        for n in (0..=290).step_by(5) {
             let got = m.rect(ms(t0, n as f32), tall, pill(), SURFACE);
             assert!(got.y + got.h <= SURFACE.1 && got.y >= 0.0, "{got:?}");
             assert!(got.x >= 0.0 && got.x + got.w <= SURFACE.0, "{got:?}");
         }
         let nan = m.rect(
-            ms(t0, 300.0),
+            ms(t0, 190.0),
             r(f32::NAN, f32::NAN, f32::NAN, f32::NAN),
             pill(),
             SURFACE,
@@ -750,10 +759,10 @@ mod tests {
         let t0 = Instant::now();
         let m = opened(t0);
         assert!(m.wants_frame(t0));
-        assert!(!m.wants_frame(ms(t0, 460.0)));
+        assert!(!m.wants_frame(ms(t0, 290.0)));
         let (m, done) = closing(t0);
         assert!(m.wants_frame(done));
-        assert!(!m.wants_frame(ms(done, 400.0)));
+        assert!(!m.wants_frame(ms(done, 250.0)));
     }
 
     #[test]
@@ -764,8 +773,8 @@ mod tests {
         assert_eq!(m.close_fraction(ms(t0, 900.0)), None);
         let (m, done) = closing(t0);
         assert_eq!(m.close_fraction(done), Some(0.0));
-        assert!(near(m.close_fraction(ms(done, 200.0)).unwrap_or(-1.0), 0.5));
-        assert_eq!(m.close_fraction(ms(done, 400.0)), Some(1.0));
+        assert!(near(m.close_fraction(ms(done, 125.0)).unwrap_or(-1.0), 0.5));
+        assert_eq!(m.close_fraction(ms(done, 250.0)), Some(1.0));
         assert_eq!(m.close_fraction(ms(done, 900.0)), Some(1.0));
     }
 
@@ -789,12 +798,12 @@ mod tests {
         let taller = r(930.0, 56.0, 240.0, 336.0);
         m.resize(target(), done);
         assert_eq!(m.rect(done, taller, pill(), SURFACE), target());
-        let mid = m.rect(ms(done, 100.0), taller, pill(), SURFACE);
+        let mid = m.rect(ms(done, 60.0), taller, pill(), SURFACE);
         let k = ONE_UI.eval(0.5);
         assert!(near(mid.h, 236.0 + 100.0 * k), "{mid:?}");
-        assert_eq!(m.rect(ms(done, 200.0), taller, pill(), SURFACE), taller);
-        assert!(m.wants_frame(ms(done, 100.0)));
-        assert!(!m.wants_frame(ms(done, 200.0)));
+        assert_eq!(m.rect(ms(done, 120.0), taller, pill(), SURFACE), taller);
+        assert!(m.wants_frame(ms(done, 60.0)));
+        assert!(!m.wants_frame(ms(done, 120.0)));
         // The body does not fade for a resize.
         assert!(near(m.content_shown(ms(done, 10.0)).alpha, 1.0));
         assert!(frame_of(&m, ms(done, 10.0)).drawn);
@@ -804,22 +813,22 @@ mod tests {
     fn a_resize_during_a_flight_is_carried_by_the_flight() {
         let t0 = Instant::now();
         let mut m = opened(t0);
-        let during = ms(t0, 100.0);
+        let during = ms(t0, 63.0);
         m.resize(m.rect(during, target(), pill(), SURFACE), during);
-        assert!(m.wants_frame(ms(t0, 459.0)));
+        assert!(m.wants_frame(ms(t0, 289.0)));
         let taller = r(930.0, 56.0, 240.0, 336.0);
-        assert_eq!(m.rect(ms(t0, 460.0), taller, pill(), SURFACE), taller);
-        assert!(!m.wants_frame(ms(t0, 460.0)));
+        assert_eq!(m.rect(ms(t0, 290.0), taller, pill(), SURFACE), taller);
+        assert!(!m.wants_frame(ms(t0, 290.0)));
     }
 
     #[test]
     fn a_window_lands_when_its_open_or_travel_ends_and_never_while_held() {
         let t0 = Instant::now();
         let m = opened(t0);
-        assert!(!m.landed(t0) && !m.landed(ms(t0, 459.0)));
-        assert!(m.landed(ms(t0, 460.0)));
+        assert!(!m.landed(t0) && !m.landed(ms(t0, 289.0)));
+        assert!(m.landed(ms(t0, 290.0)));
         let (m, at) = travelling(t0);
-        assert!(!m.landed(ms(at, 299.0)) && m.landed(ms(at, 300.0)));
+        assert!(!m.landed(ms(at, 189.0)) && m.landed(ms(at, 190.0)));
         let mut held = opened(t0);
         held.hold(t0);
         assert!(!held.landed(ms(t0, 2000.0)));
@@ -855,30 +864,30 @@ mod tests {
     }
 
     #[test]
-    fn a_travel_morphs_the_rect_on_one_ui_in_300_ms() {
+    fn a_travel_morphs_the_rect_on_one_ui_in_190_ms() {
         let t0 = Instant::now();
         let (m, at) = travelling(t0);
         let to = travel_to();
         assert!(near_rect(travel_frame(&m, at).rect, target()));
         assert!(near_rect(
-            travel_frame(&m, ms(at, 150.0)).rect,
+            travel_frame(&m, ms(at, 95.0)).rect,
             lerp_rect(target(), to, ONE_UI.eval(0.5))
         ));
-        assert!(near_rect(travel_frame(&m, ms(at, 300.0)).rect, to));
+        assert!(near_rect(travel_frame(&m, ms(at, 190.0)).rect, to));
         assert_eq!(travel_frame(&m, ms(at, 900.0)).rect, to);
-        for n in [0.0, 75.0, 150.0, 299.0, 300.0] {
+        for n in [0.0, 47.5, 95.0, 189.0, 190.0] {
             let f = travel_frame(&m, ms(at, n));
             assert_eq!(f.radius, 20.0, "radius at {n}");
             assert_eq!(f.glass, 1.0, "glass at {n}");
             assert!(f.drawn && f.liquid.is_none(), "no drop at {n}");
         }
-        assert!(m.wants_frame(ms(at, 299.0)));
-        assert!(!m.wants_frame(ms(at, 300.0)));
+        assert!(m.wants_frame(ms(at, 189.0)));
+        assert!(!m.wants_frame(ms(at, 190.0)));
         assert!(!m.is_closing());
     }
 
     #[test]
-    fn the_old_content_fades_and_blurs_out_by_90_ms() {
+    fn the_old_content_fades_and_blurs_out_by_57_ms() {
         let t0 = Instant::now();
         let (m, at) = travelling(t0);
         let old = |n: f32| m.old_content(ms(at, n));
@@ -887,40 +896,40 @@ mod tests {
             blur: -1.0,
         });
         assert!(near(s.alpha, 1.0) && near(s.blur, 0.0), "{s:?}");
-        let s = old(45.0).unwrap_or(Shown {
+        let s = old(28.5).unwrap_or(Shown {
             alpha: -1.0,
             blur: -1.0,
         });
         assert!(near(s.alpha, 0.5) && near(s.blur, 4.0), "{s:?}");
-        assert!(old(89.0).is_some());
-        assert!(old(90.0).is_none());
+        assert!(old(56.0).is_some());
+        assert!(old(57.0).is_none());
         assert!(old(900.0).is_none());
         // An open at rest has none.
         assert!(opened(t0).old_content(t0).is_none());
     }
 
     #[test]
-    fn the_new_content_fades_in_from_60_ms_and_is_sharp_at_240_ms() {
+    fn the_new_content_fades_in_from_38_ms_and_is_sharp_at_152_ms() {
         let t0 = Instant::now();
         let (m, at) = travelling(t0);
         for (n, a) in [
             (0.0, 0.0),
-            (60.0, 0.0),
-            (90.0, 0.2),
-            (150.0, 0.6),
-            (210.0, 1.0),
+            (38.0, 0.0),
+            (57.0, 0.2),
+            (95.0, 0.6),
+            (133.0, 1.0),
         ] {
             let f = travel_frame(&m, ms(at, n));
             assert!(near(f.content, a), "opacity at {n}");
         }
         for (n, b) in [
             (0.0, 8.0),
-            (60.0, 8.0),
-            (90.0, 6.667),
-            (150.0, 4.0),
-            (210.0, 1.333),
-            (240.0, 0.0),
-            (300.0, 0.0),
+            (38.0, 8.0),
+            (57.0, 6.667),
+            (95.0, 4.0),
+            (133.0, 1.333),
+            (152.0, 0.0),
+            (190.0, 0.0),
         ] {
             assert!(
                 (m.content_blur_px(ms(at, n)) - b).abs() < 2e-3,
@@ -935,7 +944,7 @@ mod tests {
     /// still opening (a radius under 19).
     fn mid_open(t0: Instant) -> (SheetMotion, Instant, DropFrame) {
         let m = opened(t0);
-        let mid = ms(t0, 270.0);
+        let mid = ms(t0, 170.0);
         let shown = frame_of(&m, mid);
         assert!(shown.drawn && shown.radius < 19.0, "premise: {shown:?}");
         (m, mid, shown)
@@ -950,17 +959,17 @@ mod tests {
         assert!(near_rect(first.rect, shown.rect));
         assert!(near(first.radius, shown.radius), "no pop: {first:?}");
         // The radius goes to the theme's large one on the travel's own curve.
-        let halfway = travel_frame(&m, ms(mid, 150.0));
+        let halfway = travel_frame(&m, ms(mid, 95.0));
         let k = ONE_UI.eval(0.5);
         assert!(
             near(halfway.radius, lerp(shown.radius, 20.0, k)),
             "{halfway:?}"
         );
         assert!(near_rect(
-            travel_frame(&m, ms(mid, 300.0)).rect,
+            travel_frame(&m, ms(mid, 190.0)).rect,
             travel_to()
         ));
-        assert_eq!(travel_frame(&m, ms(mid, 300.0)).radius, 20.0);
+        assert_eq!(travel_frame(&m, ms(mid, 190.0)).radius, 20.0);
         assert_eq!(travel_frame(&m, ms(mid, 900.0)).radius, 20.0);
     }
 
@@ -973,7 +982,7 @@ mod tests {
         assert!(near(first.radius, shown.radius), "no pop to 20: {first:?}");
         assert!(near_rect(first.rect, shown.rect));
         // The gather runs from it to the bulb's 12, never through 20.
-        for n in (0..=168).step_by(8) {
+        for n in (0..=105).step_by(5) {
             let f = frame_of(&m, ms(mid, n as f32));
             assert!(
                 f.radius <= shown.radius + 1e-3 && f.radius >= 12.0 - 1e-3,
@@ -989,7 +998,7 @@ mod tests {
     fn a_close_that_cuts_a_reduced_open_short_fades_from_what_is_shown() {
         let t0 = Instant::now();
         let mut m = SheetMotion::open(pill(), &Theme::dark(), t0, true);
-        let at = ms(t0, 75.0);
+        let at = ms(t0, 45.0);
         let shown = frame_of(&m, at);
         assert!(
             near(shown.glass, 0.5) && near(shown.content, 0.5),
@@ -999,16 +1008,16 @@ mod tests {
         // The next frame is what was shown, never whole.
         let f = frame_of(&m, at);
         assert!(near(f.glass, 0.5) && near(f.content, 0.5), "{f:?}");
-        let f = frame_of(&m, ms(at, 75.0));
+        let f = frame_of(&m, ms(at, 45.0));
         assert!(near(f.glass, 0.25) && near(f.content, 0.25), "{f:?}");
-        for n in 0..=150 {
+        for n in 0..=90 {
             let f = frame_of(&m, ms(at, n as f32));
             assert!(
                 f.glass <= 0.5 + 1e-3 && f.content <= 0.5 + 1e-3,
                 "+{n}: {f:?}"
             );
         }
-        let f = frame_of(&m, ms(at, 150.0));
+        let f = frame_of(&m, ms(at, 90.0));
         assert!(near(f.glass, 0.0) && near(f.content, 0.0));
     }
 
@@ -1016,7 +1025,7 @@ mod tests {
     fn a_travel_during_a_close_turns_the_window_back() {
         let t0 = Instant::now();
         let (mut m, done) = closing(t0);
-        let at = ms(done, 200.0);
+        let at = ms(done, 125.0);
         let shown = m.rect(at, target(), pill(), SURFACE);
         let old = m.content_shown(at);
         m.travel(shown, 20.0, old, &Theme::dark(), at);
@@ -1028,15 +1037,15 @@ mod tests {
         assert!(!m.is_closing());
         assert!(!m.closed(ms(at, 900.0)));
         assert!(near_rect(travel_frame(&m, at).rect, shown));
-        assert_eq!(travel_frame(&m, ms(at, 300.0)).glass, 1.0);
+        assert_eq!(travel_frame(&m, ms(at, 190.0)).glass, 1.0);
     }
 
     #[test]
     fn a_close_during_a_travel_fades_from_the_content_shown() {
         let t0 = Instant::now();
         let (mut m, at) = travelling(t0);
-        // +150 ms: the new content shows 0.6 at 4 px.
-        let mid = ms(at, 150.0);
+        // +95 ms: the new content shows 0.6 at 4 px.
+        let mid = ms(at, 95.0);
         let shown = travel_frame(&m, mid).rect;
         m.close(shown, 20.0, pill(), mid);
         assert!(m.is_closing());
@@ -1044,9 +1053,9 @@ mod tests {
         assert!(near(s.alpha, 0.6), "{s:?}");
         assert!(near(s.blur, 4.0), "{s:?}");
         // It fades on the close's own curve, from that start.
-        let f = frame_of(&m, ms(mid, 112.0));
+        let f = frame_of(&m, ms(mid, 70.0));
         assert!(near(f.content, 0.0), "gone by 28 % of the close: {f:?}");
-        assert!(frame_of(&m, ms(mid, 400.0)).blur >= 4.0);
+        assert!(frame_of(&m, ms(mid, 250.0)).blur >= 4.0);
         // From rest a close still starts whole and unblurred.
         let mut rest = opened(t0);
         rest.close(target(), 20.0, pill(), at);
@@ -1069,7 +1078,7 @@ mod tests {
             blur: -1.0,
         });
         assert!(near(s.alpha, 0.4) && near(s.blur, 10.0), "{s:?}");
-        let s = m.old_content(ms(at, 45.0)).unwrap_or(Shown {
+        let s = m.old_content(ms(at, 28.5)).unwrap_or(Shown {
             alpha: -1.0,
             blur: -1.0,
         });
@@ -1080,15 +1089,15 @@ mod tests {
     fn a_resize_during_a_travel_is_carried_by_the_travel() {
         let t0 = Instant::now();
         let (mut m, at) = travelling(t0);
-        let during = ms(at, 100.0);
+        let during = ms(at, 63.0);
         m.resize(travel_frame(&m, during).rect, during);
-        assert!(m.wants_frame(ms(at, 299.0)));
+        assert!(m.wants_frame(ms(at, 189.0)));
         let taller = r(1400.0, 56.0, 360.0, 400.0);
         assert!(near_rect(
-            m.rect(ms(at, 300.0), taller, pill(), SURFACE),
+            m.rect(ms(at, 190.0), taller, pill(), SURFACE),
             taller
         ));
-        assert!(!m.wants_frame(ms(at, 300.0)));
+        assert!(!m.wants_frame(ms(at, 190.0)));
         assert!(!m.wants_frame(ms(at, 500.0)));
     }
 
@@ -1110,7 +1119,7 @@ mod tests {
         let t0 = Instant::now();
         let mut m = opened(t0);
         m.hold(t0);
-        let at = frame_of(&m, ms(t0, 239.2));
+        let at = frame_of(&m, ms(t0, 150.8));
         let over = Theme::dark().overshoot;
         let want = drop::open_frame(
             drop::OPEN_HOLD.next_down(),
@@ -1123,10 +1132,10 @@ mod tests {
         assert!(at.liquid.is_some_and(|l| l.bulb.is_some()));
         assert!(near_frame(frame_of(&m, ms(t0, 900.0)), at));
         assert!(near_frame(frame_of(&m, ms(t0, 5000.0)), at));
-        assert!(m.wants_frame(ms(t0, 100.0)));
-        assert!(!m.is_held(ms(t0, 100.0)));
-        assert!(m.is_held(ms(t0, 240.0)));
-        assert!(!m.wants_frame(ms(t0, 240.0)));
+        assert!(m.wants_frame(ms(t0, 63.0)));
+        assert!(!m.is_held(ms(t0, 63.0)));
+        assert!(m.is_held(ms(t0, 152.0)));
+        assert!(!m.wants_frame(ms(t0, 152.0)));
         assert!(!m.wants_frame(ms(t0, 900.0)));
         let shown = m.content_shown(ms(t0, 900.0));
         let held = drop::open_frame(
@@ -1140,30 +1149,30 @@ mod tests {
     }
 
     #[test]
-    fn a_release_after_the_hold_opens_in_the_remaining_221_ms() {
+    fn a_release_after_the_hold_opens_in_the_remaining_139_ms() {
         let t0 = Instant::now();
         let mut m = opened(t0);
         m.hold(t0);
         let rel = ms(t0, 900.0);
         m.release(rel);
         assert!(!m.is_held(rel));
-        assert!(m.wants_frame(ms(rel, 100.0)));
+        assert!(m.wants_frame(ms(rel, 63.0)));
         let over = Theme::dark().overshoot;
-        for n in [10.0f32, 50.0, 110.0, 160.0, 220.0] {
-            let t = drop::OPEN_HOLD + n / 460.0;
+        for n in [6.0f32, 30.0, 70.0, 100.0, 138.0] {
+            let t = drop::OPEN_HOLD + n / 290.0;
             let want = drop::open_frame(t, target(), Source::of(pill()), over, 20.0);
             assert!(near_frame(frame_of(&m, ms(rel, n)), want), "at {n} ms");
         }
-        assert!(m.wants_frame(ms(rel, 220.0)));
+        assert!(m.wants_frame(ms(rel, 138.0)));
         assert_eq!(
-            frame_of(&m, ms(rel, 221.2)),
+            frame_of(&m, ms(rel, 139.5)),
             DropFrame::window(target(), 20.0)
         );
-        assert!(!m.wants_frame(ms(rel, 222.0)));
+        assert!(!m.wants_frame(ms(rel, 140.0)));
         // Content opacity (t - 0.6) / 0.34 on the resumed clock.
-        let t = drop::OPEN_HOLD + 150.0 / 460.0;
+        let t = drop::OPEN_HOLD + 95.0 / 290.0;
         let want = ((t - 0.6) / 0.34).clamp(0.0, 1.0);
-        assert!(near(m.content_shown(ms(rel, 150.0)).alpha, want));
+        assert!(near(m.content_shown(ms(rel, 95.0)).alpha, want));
     }
 
     #[test]
@@ -1172,8 +1181,8 @@ mod tests {
         let plain = opened(t0);
         let mut m = opened(t0);
         m.hold(t0);
-        m.release(ms(t0, 100.0));
-        assert!(!m.is_held(ms(t0, 300.0)));
+        m.release(ms(t0, 63.0));
+        assert!(!m.is_held(ms(t0, 189.0)));
         let mut n = 0.0;
         while n <= 500.0 {
             let at = ms(t0, n);
@@ -1195,15 +1204,15 @@ mod tests {
         assert!(!m.is_held(at));
         let mut prev = shown.rect.h;
         let mut n = 0.0;
-        while n < 400.0 {
+        while n < 250.0 {
             let f = frame_of(&m, ms(at, n));
             assert!(f.rect.h <= prev + 1e-3, "{n}: {} > {prev}", f.rect.h);
             assert!(f.rect.w <= shown.rect.w + 1e-3, "{n}");
             prev = f.rect.h;
             n += 20.0;
         }
-        assert!(m.wants_frame(ms(at, 399.0)));
-        assert!(m.closed(ms(at, 400.0)));
+        assert!(m.wants_frame(ms(at, 249.0)));
+        assert!(m.closed(ms(at, 250.0)));
     }
 
     #[test]
@@ -1214,8 +1223,8 @@ mod tests {
         assert!(!done.is_held(ms(t0, 1000.0)));
         let (mut c, at) = closing(t0);
         c.hold(ms(at, 10.0));
-        assert!(!c.is_held(ms(at, 300.0)));
-        assert!(!c.wants_frame(ms(at, 400.0)));
+        assert!(!c.is_held(ms(at, 189.0)));
+        assert!(!c.wants_frame(ms(at, 250.0)));
         let mut tr = opened(t0);
         tr.travel(
             target(),
@@ -1228,12 +1237,12 @@ mod tests {
             ms(t0, 900.0),
         );
         tr.hold(ms(t0, 910.0));
-        assert!(!tr.is_held(ms(t0, 1200.0)));
+        assert!(!tr.is_held(ms(t0, 1126.0)));
         let mut r = opened(t0);
         r.release(ms(t0, 10.0));
         assert!(near_frame(
-            frame_of(&r, ms(t0, 200.0)),
-            frame_of(&opened(t0), ms(t0, 200.0))
+            frame_of(&r, ms(t0, 126.0)),
+            frame_of(&opened(t0), ms(t0, 126.0))
         ));
     }
 
@@ -1250,11 +1259,11 @@ mod tests {
         assert!(!m.wants_frame(ms(t0, 900.0)));
         let rel = ms(t0, 900.0);
         m.release(rel);
-        assert!(m.wants_frame(ms(rel, 50.0)));
-        let f = frame_of(&m, ms(rel, 75.0));
+        assert!(m.wants_frame(ms(rel, 30.0)));
+        let f = frame_of(&m, ms(rel, 45.0));
         assert!(near(f.content, 0.5) && near(f.glass, 0.5));
-        let f = frame_of(&m, ms(rel, 150.0));
+        let f = frame_of(&m, ms(rel, 90.0));
         assert!(near(f.content, 1.0) && near(f.glass, 1.0));
-        assert!(!m.wants_frame(ms(rel, 150.0)));
+        assert!(!m.wants_frame(ms(rel, 90.0)));
     }
 }

@@ -91,9 +91,6 @@ const TEXT_KEY: f32 = 22.0;
 const ROW_MAX: usize = 24;
 /// Tiles kept to the left of the focused one.
 const ROW_BEFORE: usize = 4;
-/// Durations of the two motions.
-const TILE_MOTION: Duration = Duration::from_millis(250);
-const BACKGROUND_MOTION: Duration = Duration::from_millis(350);
 /// A fading layer below this opacity is no longer drawn.
 const GONE: f32 = 0.003;
 /// The pulse of a tile whose game is opening.
@@ -564,7 +561,7 @@ fn tile(
         key,
         0,
         k * if focused { TILE_FOCUSED } else { TILE },
-        Glide::standard(TILE_MOTION),
+        Glide::standard(cx.theme.motion.normal_time()),
     );
     let mut node = view::col(key)
         .size(side, side)
@@ -1000,7 +997,12 @@ fn shelf_view(
             at,
             focused,
             size,
-            cx.glide(background_key(at), 0, 1.0, Glide::linear(BACKGROUND_MOTION)),
+            cx.glide(
+                background_key(at),
+                0,
+                1.0,
+                Glide::linear(cx.theme.motion.slow_time()),
+            ),
             covers,
             cx.scale,
         ));
@@ -1011,7 +1013,7 @@ fn shelf_view(
                 background_key(left),
                 0,
                 0.0,
-                Glide::linear(BACKGROUND_MOTION),
+                Glide::linear(cx.theme.motion.slow_time()),
             );
             if opacity > GONE {
                 root = root.child(background_layer(

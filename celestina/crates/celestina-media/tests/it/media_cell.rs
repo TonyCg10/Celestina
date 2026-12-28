@@ -392,7 +392,7 @@ fn opacity_of(view: &View, part: &str) -> Option<f32> {
 }
 
 #[test]
-fn a_picture_that_becomes_ready_fades_in_over_150_ms() {
+fn a_picture_that_becomes_ready_fades_in_over_90_ms() {
     let surface = ControlSurface::new();
     let t0 = Instant::now();
     let ms = |n| t0 + Duration::from_millis(n);
@@ -408,10 +408,10 @@ fn a_picture_that_becomes_ready_fades_in_over_150_ms() {
         opacity_of(&moving_view(&surface, &cell(), ms(10)), "picture"),
         Some(0.0)
     );
-    let half = opacity_of(&moving_view(&surface, &cell(), ms(85)), "picture").unwrap();
+    let half = opacity_of(&moving_view(&surface, &cell(), ms(55)), "picture").unwrap();
     assert!((half - 0.5).abs() < 0.02, "{half}");
     assert_eq!(
-        opacity_of(&moving_view(&surface, &cell(), ms(160)), "picture"),
+        opacity_of(&moving_view(&surface, &cell(), ms(100)), "picture"),
         Some(1.0)
     );
     // A cell built ready shows its picture at once.
@@ -423,7 +423,7 @@ fn a_picture_that_becomes_ready_fades_in_over_150_ms() {
 }
 
 #[test]
-fn a_glance_frame_fades_in_over_150_ms() {
+fn a_glance_frame_fades_in_over_90_ms() {
     let surface = ControlSurface::new();
     let t0 = Instant::now();
     let ms = |n| t0 + Duration::from_millis(n);
@@ -442,10 +442,10 @@ fn a_glance_frame_fades_in_over_150_ms() {
         opacity_of(&moving_view(&surface, &glancing, ms(10)), "glance"),
         Some(0.0)
     );
-    let half = opacity_of(&moving_view(&surface, &glancing, ms(85)), "glance").unwrap();
+    let half = opacity_of(&moving_view(&surface, &glancing, ms(55)), "glance").unwrap();
     assert!((half - 0.5).abs() < 0.02, "{half}");
     assert_eq!(
-        opacity_of(&moving_view(&surface, &glancing, ms(160)), "glance"),
+        opacity_of(&moving_view(&surface, &glancing, ms(100)), "glance"),
         Some(1.0)
     );
 }

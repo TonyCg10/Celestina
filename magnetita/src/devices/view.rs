@@ -42,8 +42,6 @@ const TILE: f32 = 56.0;
 /// The battery ring's side. Token candidate.
 const RING: f32 = 54.0;
 const RING_WIDTH: f32 = 4.0;
-/// The ring runs to a new charge over this long.
-const RING_GLIDE: Duration = Duration::from_millis(200);
 /// The media progress runs to each new position over this long: the
 /// phone reports one a second, so the wave moves on without stopping.
 const PROGRESS_GLIDE: Duration = Duration::from_secs(1);
@@ -600,7 +598,7 @@ fn battery_ring(at: u64, device: &Device, cx: &ViewCx<'_>) -> View {
         Key::indexed("magnetita-card-ring-draw", at),
         0,
         (device.battery as f32 / 100.0).clamp(0.0, 1.0),
-        Glide::standard(RING_GLIDE),
+        Glide::standard(cx.theme.motion.normal_time()),
     );
     let mut parts = vec![DrawPart {
         shape: DrawShape::Line {

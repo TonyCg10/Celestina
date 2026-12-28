@@ -496,8 +496,8 @@ mod tests {
         let mut s = IslandState::new(CAPSULE_W);
         s.open(PageId::ACTIVITY, t0, false);
         assert!(s.wants_frame(t0));
-        assert!(s.wants_frame(ms(t0, 349)));
-        assert!(!s.wants_frame(ms(t0, 350)));
+        assert!(s.wants_frame(ms(t0, 219)));
+        assert!(!s.wants_frame(ms(t0, 220)));
         assert!(!s.wants_frame(ms(t0, 5000)));
         // Asking again at rest changes nothing.
         s.open(PageId::ACTIVITY, ms(t0, 5000), false);
@@ -518,9 +518,9 @@ mod tests {
             PageId::ACTIVITY,
             "still drawn while it fades"
         );
-        assert!(s.wants_frame(ms(t1, 149)));
-        assert!(!s.wants_frame(ms(t1, 150)));
-        let r = s.rect(ms(t1, 150), SURFACE_W);
+        assert!(s.wants_frame(ms(t1, 89)));
+        assert!(!s.wants_frame(ms(t1, 90)));
+        let r = s.rect(ms(t1, 90), SURFACE_W);
         assert_eq!((r.x, r.w, r.h), (280.0, 200.0, 40.0));
     }
 

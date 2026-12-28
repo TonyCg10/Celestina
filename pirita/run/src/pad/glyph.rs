@@ -1,15 +1,10 @@
 //! Pad button glyphs for the hint bars: which icon each action wears on each kind of pad, and the fade between sets.
 
-use std::time::Duration;
-
 use celestina_app::{Glide, ViewCx};
 use celestina_paint::Role;
 use celestina_ui::{view, Key, View};
 
 use pirita_io::pad::{InputDevice, LastInput, PadKind};
-
-/// How long a hint bar takes to change to another device's glyphs.
-pub const FADE: Duration = Duration::from_millis(200);
 
 /// What a hint says a button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +92,11 @@ pub fn fade_in(value: f32, changes: u32) -> f32 {
 
 /// The opacity of the bar named `key`: each change of device starts one fade-in; none under reduced motion.
 pub fn bar_opacity(cx: &ViewCx<'_>, key: Key, last: &LastInput) -> f32 {
-    let value = cx.glide(key, 0, last.changes() as f32, Glide::linear(FADE));
+    let value = cx.glide(
+        key,
+        0,
+        last.changes() as f32,
+        Glide::linear(cx.theme.motion.normal_time()),
+    );
     fade_in(value, last.changes())
 }

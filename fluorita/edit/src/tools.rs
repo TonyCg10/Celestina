@@ -1,8 +1,6 @@
 //! The tool capsule of the editor: its controls, the swatches, and how a drag
 //! with a tool becomes a mark.
 
-use std::time::Duration;
-
 use celestina_app::{controls::Label, Glide, Lit, ViewCx};
 use celestina_paint::{Rect, Role};
 use celestina_tokens::generated::{border, radius, spacing};
@@ -232,9 +230,6 @@ pub fn capsule_width() -> f32 {
         + gaps
 }
 
-/// A tool's wash comes and goes over this long, as the kit's do.
-const WASH_GLIDE: Duration = Duration::from_millis(100);
-
 fn divider(at: u64) -> View {
     view::col(Key::indexed("fluorita-edit-divider", at))
         .size(DIVIDER.0, DIVIDER.1)
@@ -254,7 +249,7 @@ fn tool_button(
     let key = control.key();
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
     let amount = |on: bool| if on { 1.0 } else { 0.0 };
-    let glide = Glide::linear(WASH_GLIDE);
+    let glide = Glide::linear(cx.theme.motion.fast_time());
     let hover = cx.glide(key, 0, amount(lit.hovered), glide);
     let press = cx.glide(key, 1, amount(lit.pressed), glide);
     let plate = |ink: Wash| DrawPart {

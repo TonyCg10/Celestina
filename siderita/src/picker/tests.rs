@@ -367,7 +367,12 @@ fn open_multiple_returns_every_choice() {
 
     // Nothing chosen: nothing to accept.
     assert!(rig.pickers.get(id).is_some_and(|p| !p.can_accept()));
-    rig.click_entry(id, &dir.join("a.txt"), none);
+    let picked = rig.click_entry(id, &dir.join("a.txt"), none);
+    assert_eq!(
+        picked.focus,
+        Some(crate::window::views::list_key()),
+        "the keys follow the click, from the side panel too"
+    );
     rig.click_entry(id, &dir.join("c.txt"), ctrl);
     assert_eq!(
         rig.pickers.get(id).map(|p| p.selected.len()),

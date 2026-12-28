@@ -44,6 +44,7 @@ pub mod view;
 
 pub use ambient::{Clock, AMBIENT_FRAME};
 pub use anim::{Animated, Reduced};
+pub use celestina_paint::MotionMs;
 /// The cursor a [`PointerSpec`] asks for, re-exported so a product needs no
 /// Wayland dependency to build one.
 pub use celestina_wayland::CursorShape;
@@ -64,8 +65,8 @@ pub use pointer::{
     ButtonMask, ClickPair, PointerButton, PointerEvent, PointerPhase, PointerSpec, DOUBLE_CLICK,
     DOUBLE_CLICK_SLOP,
 };
-pub use reconcile::{SWAP, SWAP_BLUR, SWAP_IN, SWAP_OUT, SWAP_SHARPEN};
-pub use scroll::{Glide, Scroll, Velocity};
+pub use reconcile::{SWAP_BLUR, SWAP_IN, SWAP_SHARPEN};
+pub use scroll::{Glide, Scroll, Velocity, GLIDE_MS};
 pub use secret::{
     Secret, SecretField, SecretFieldState, SecretKey, SecretRefused, MAX_SECRET_BYTES,
     MAX_SECRET_DOTS,

@@ -35,6 +35,7 @@ use celestina_app::{
 use celestina_app_kit::size::corner_inset;
 use celestina_media::grid::GridState;
 use celestina_paint::{Role, TextStyle, Weight};
+use celestina_tokens::generated::motion as motion_ms;
 use celestina_tokens::Metrics;
 use celestina_ui::{view, KeyMods, ListKey, Plate, PointerButton, PointerEvent, PointerPhase};
 use siderita_parts::{
@@ -413,7 +414,7 @@ impl Window {
             bar::search_pill_key(),
             0,
             target,
-            Glide::standard(bar::GLIDE),
+            Glide::standard(cx.theme.motion.normal_time()),
         );
         Layout::new(LayoutInput {
             search_shown: Some(shown),
@@ -648,7 +649,8 @@ impl Window {
         if self.search.pending() {
             cx.redraw();
         }
-        if self.search_hold.step(self.search.expanded, cx.now()) {
+        let leave = cx.ladder().ms(motion_ms::SWAP_OUT_MS);
+        if self.search_hold.step(self.search.expanded, cx.now(), leave) {
             cx.redraw();
         }
     }
@@ -782,7 +784,13 @@ impl Window {
                     p.mods.ctrl,
                     self.selected.clone(),
                 ));
-                Outcome::default()
+                // The keys follow the press to the list, wherever they were
+                // (a side row, the path bar), so Supr and F2 act on what the
+                // band selects. A name being edited keeps them.
+                Outcome {
+                    focus_list: self.renaming.is_none(),
+                    ..Outcome::default()
+                }
             }
             PointerPhase::Drag => {
                 self.band_at = p.pos;

@@ -6728,14 +6728,14 @@ mod tests {
         let before = shown_rect(&island, t0);
         let core = volume_core(&island.theme);
         assert!(island.open_level_sheet_at(brightness_key(), core, t0));
-        for t in [0, 10, 60, 120, 200, 259, 260, 400] {
+        for t in [0, 10, 38, 60, 120, 189, 190, 400] {
             let now = t0 + ms(t);
             step(&mut island, now);
             assert!(island.sheets.is_open(), "open at +{t} ms");
             assert!(!island.state.is_open());
-            // One window travels; the old content is held for 90 ms.
+            // One window travels; the old content is held for 57 ms.
             assert!(!island.sheets.is_leaving(), "leaving at +{t} ms");
-            assert_eq!(island.sheets.is_swapping(), t < 90, "swapping at +{t} ms");
+            assert_eq!(island.sheets.is_swapping(), t < 57, "swapping at +{t} ms");
         }
         assert_eq!(island.sheets.piece(), Some(brightness_key()));
         // The rect started from where it was.
@@ -6901,14 +6901,14 @@ mod tests {
         assert!(!island.sheets.is_shown(t));
         assert!(island.sheets.has_queued());
         assert!(island.level_sheet_open(), "queued counts as open");
-        step(&mut island, t + ms(100));
-        assert!(!island.sheets.is_shown(t + ms(100)));
-        step(&mut island, t + ms(160));
+        step(&mut island, t + ms(60));
+        assert!(!island.sheets.is_shown(t + ms(60)));
+        step(&mut island, t + ms(96));
         assert!(
             island.sheets.is_open(),
             "the sheet opens once the page is gone"
         );
-        assert!(island.state.progress(t + ms(160)) <= 0.0);
+        assert!(island.state.progress(t + ms(96)) <= 0.0);
     }
 
     #[test]

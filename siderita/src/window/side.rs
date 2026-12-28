@@ -110,6 +110,15 @@ pub fn target_of(data: &SideData, key: Key) -> Option<Location> {
                 .find(|(i, _)| row_key(Section::Devices, *i) == key)
                 .map(|(_, v)| v.row.target.clone())
         })
+        .or_else(|| {
+            // Only a mounted phone leads somewhere.
+            data.phones
+                .iter()
+                .enumerate()
+                .find(|(i, _)| row_key(Section::Phone, *i) == key)
+                .and_then(|(_, p)| p.mount.clone())
+                .map(Location::Folder)
+        })
 }
 
 pub(super) fn header(
@@ -197,7 +206,8 @@ fn side_row(frame: &Frame<'_, '_>, key: Key, look: RowLook, trailing: Vec<View>)
         .padding_xy(frame.cx.theme.spacing.md, 0.0)
         .gap(10.0); // style: allow off the spacing ladder
     if look.current {
-        plate = plate.child(current_mark("siderita-side-mark", 8.0));
+        // One key for every row: the mark travels to the row chosen.
+        plate = plate.child(current_mark("siderita-side-mark", 8.0).slides().at_once());
     }
     let style = TextStyle {
         size: body,

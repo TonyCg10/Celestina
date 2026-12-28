@@ -885,14 +885,14 @@ fn list(theme: &Theme, up: &UpdatesCx<'_>, filter: Filter, shown: &[usize]) -> V
     let mut inner = view::col(Key::named("session-updates-rows"));
     inner.style.flex_shrink = 0.0;
     inner.style.margin.top = LengthPercentageAuto::length(window.start as f32 * step - up.scroll);
+    let height = list_height(theme, shown.len(), snapshot.has_error());
+    let below = shown.len() as f32 * step - height - up.scroll;
+    let inner = inner.scroll_edges(up.scroll, below);
     let inner = inner.children(shown[window].iter().map(|&i| {
         let cut = up.cuts.and_then(|cuts| cuts.get(i, filter));
         package_row(theme, i, &snapshot.packages[i], filter == Filter::All, cut)
     }));
-    let mut window = view::col(list_key())
-        .height(list_height(theme, shown.len(), snapshot.has_error()))
-        .clip()
-        .child(inner);
+    let mut window = view::col(list_key()).height(height).clip().child(inner);
     window.style.flex_shrink = 0.0;
     window
 }

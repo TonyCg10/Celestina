@@ -353,3 +353,16 @@ fn scroll_area_in_a_centring_parent_is_as_wide_as_it() {
     let id = tree.node_by_key(area()).expect("the area");
     assert_eq!(tree.rect(id).w, 600.0);
 }
+
+#[test]
+fn a_revealed_span_stays_clear_of_the_scroll_edge() {
+    let mut s = state(1000.0, 200.0);
+    s.set_reach(28.0);
+    let now = Instant::now();
+    s.scroll_to_show(300.0, 340.0);
+    s.tick(now, true);
+    assert_eq!(s.offset(), 168.0);
+    s.scroll_to_show(960.0, 1000.0);
+    s.tick(now, true);
+    assert_eq!(s.offset(), 800.0, "the end stays the end");
+}

@@ -19,7 +19,12 @@ use calcita_core::{
 };
 use calcita_render::{OpenError, PageText, Raster};
 use celestina_app::{controls::ImageHandle, TickCx};
-use celestina_tokens::{generated::spacing, Density, Metrics, Roundness};
+use celestina_paint::Theme;
+use celestina_tokens::{
+    generated::{motion as motion_tokens, spacing},
+    Density, Metrics, Roundness,
+};
+use celestina_ui::MotionMs;
 use celestina_ui::{
     EditorId, FieldId, Glide, Key, PointerButton, PointerEvent, PointerPhase, Scroll, ONE_UI,
 };
@@ -47,12 +52,6 @@ pub const FIT_MARGIN: f32 = spacing::XL;
 pub const RING: f32 = 256.0;
 /// A tile that takes longer is dropped and its worker restarted.
 pub const WATCHDOG: Duration = Duration::from_secs(2);
-/// The reading mode's cross-fade.
-pub const FADE: Duration = Duration::from_millis(200);
-/// A zoom step runs over this long, as a wheel notch scrolls.
-pub const ZOOM_GLIDE: Duration = Duration::from_millis(180);
-/// A tile that has just been drawn fades in over this long.
-pub const TILE_FADE: Duration = Duration::from_millis(150);
 /// Touchpad px of Ctrl+scroll that make one zoom step.
 const WHEEL_STEP: f32 = 50.0;
 const MIN_SCALE: f32 = 0.05;
@@ -190,6 +189,8 @@ pub struct DocState {
     pub page_error: Option<&'static str>,
     pub status: Status,
     scale: f32,
+    /// The window's duration ladder.
+    motion: MotionMs,
     /// The scale before the last change, whose tiles stand in meanwhile.
     prev_scale: Option<f32>,
     /// Device pixels per logical pixel; tiles render at `scale * dpr`.
@@ -322,6 +323,7 @@ impl DocState {
             zoom_glides: false,
             zoom_shown: 1.0,
             clock: None,
+            motion: Theme::dark().motion,
             fresh: Vec::new(),
             born: HashMap::new(),
         }
@@ -831,12 +833,15 @@ impl DocState {
     /// Advances the glide and the fade to `now`; whether another frame is due.
     pub fn step(&mut self, now: Instant, reduced: bool) -> bool {
         self.clock = Some(now);
+        let notch = self.motion.ms(motion_tokens::WHEEL_GLIDE_MS);
+        self.x.scroll.set_glide(notch);
+        self.y.scroll.set_glide(notch);
         let mut moving = self.x.step(now, reduced) | self.y.step(now, reduced);
         moving |= self.step_zoom(now, reduced);
         moving |= self.step_tiles(now);
         if self.fade_pending {
             self.fade_pending = false;
-            self.fade_until = Some(now + FADE);
+            self.fade_until = Some(now + self.motion.normal_time());
         }
         self.fading = !reduced && self.fade_until.is_some_and(|until| now < until);
         moving || self.fading
@@ -847,8 +852,9 @@ impl DocState {
             return false;
         };
         let start = *run.start.get_or_insert(now);
-        let done = now.saturating_duration_since(start).as_secs_f32() / ZOOM_GLIDE.as_secs_f32();
-        if reduced || done >= 1.0 {
+        let done = now.saturating_duration_since(start).as_secs_f32()
+            / self.motion.normal_time().as_secs_f32();
+        if reduced || done.is_nan() || done >= 1.0 {
             self.zoom_run = None;
             self.zoom_shown = 1.0;
             return false;
@@ -862,8 +868,9 @@ impl DocState {
         for key in self.fresh.drain(..) {
             self.born.insert(key, now);
         }
+        let fade = self.motion.exit_time();
         self.born
-            .retain(|_, born| now.saturating_duration_since(*born) < TILE_FADE);
+            .retain(|_, born| now.saturating_duration_since(*born) < fade);
         !self.born.is_empty()
     }
 
@@ -874,14 +881,14 @@ impl DocState {
     }
 
     /// How opaque the tile `key` is: a tile just uploaded comes in over
-    /// [`TILE_FADE`].
+    /// the departure step.
     pub fn tile_alpha(&self, key: TileKey, dark: bool) -> f32 {
         if self.fresh.contains(&(key, dark)) {
             return 0.0;
         }
         match (self.born.get(&(key, dark)), self.clock) {
             (Some(born), Some(now)) => (now.saturating_duration_since(*born).as_secs_f32()
-                / TILE_FADE.as_secs_f32())
+                / self.motion.exit_time().as_secs_f32())
             .clamp(0.0, 1.0),
             _ => 1.0,
         }
@@ -1333,6 +1340,7 @@ impl DocState {
             }
         }
         let now = cx.now();
+        self.motion = cx.ladder();
         if self.step(now, cx.reduced_motion()) | self.check_worker(now) {
             cx.redraw();
         }

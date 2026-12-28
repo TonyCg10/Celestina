@@ -101,6 +101,14 @@ pub fn reveal(offset: f32, top: f32, height: f32, viewport: f32) -> f32 {
     }
 }
 
+/// [`reveal`] that also keeps the row `margin` px clear of the viewport's
+/// ends, so a soft scroll edge never covers it. The margin gives way to a
+/// viewport too short for both; the owner's clamp keeps the real ends.
+pub fn reveal_clear(offset: f32, top: f32, height: f32, viewport: f32, margin: f32) -> f32 {
+    let margin = len(margin).min(((len(viewport) - len(height)) / 2.0).max(0.0));
+    reveal(offset, top - margin, height + 2.0 * margin, viewport).max(0.0)
+}
+
 /// The items to build: those in view plus `margin` on each side, clamped to
 /// `0..count`.
 pub fn built(offset: f32, item: f32, viewport: f32, count: usize, margin: usize) -> Range<usize> {
@@ -238,6 +246,23 @@ mod tests {
     #[test]
     fn reveal_scrolls_up_to_show_the_top() {
         assert_eq!(reveal(200.0, 40.0, 40.0, 320.0), 40.0);
+    }
+
+    #[test]
+    fn a_revealed_row_stays_clear_of_both_edges() {
+        assert_eq!(reveal_clear(0.0, 400.0, 40.0, 320.0, 28.0), 148.0);
+        assert_eq!(reveal_clear(200.0, 210.0, 40.0, 320.0, 28.0), 182.0);
+        assert_eq!(
+            reveal_clear(200.0, 10.0, 40.0, 320.0, 28.0),
+            0.0,
+            "the top is real"
+        );
+        assert_eq!(reveal_clear(100.0, 200.0, 40.0, 320.0, 28.0), 100.0);
+        assert_eq!(
+            reveal_clear(0.0, 100.0, 40.0, 40.0, 28.0),
+            100.0,
+            "no room for a margin"
+        );
     }
 
     #[test]

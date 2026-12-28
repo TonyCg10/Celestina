@@ -132,6 +132,10 @@ fn motion_brings_chrome_back() {
     assert!(!clock.visible(start + ms(5500)));
 }
 
+fn ladder() -> celestina_ui::MotionMs {
+    celestina_paint::Theme::dark().motion
+}
+
 const fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
@@ -139,37 +143,37 @@ const fn ms(n: u64) -> Duration {
 #[test]
 fn the_picture_grows_first_and_the_backdrop_fades_in_after() {
     let start = t0();
-    let reveal = Reveal::open(start, true, false);
+    let reveal = Reveal::open(start, true, false, &ladder());
     let at = |t| reveal.at(start + ms(t));
     assert_eq!(at(0).grow, 0.0);
-    assert!(at(120).grow > 0.0 && at(120).grow < 1.0);
-    assert_eq!(at(120).backdrop, 0.0, "the backdrop waits for the grow");
-    assert_eq!(at(240).grow, 1.0);
-    assert!(at(360).backdrop > 0.0 && at(360).backdrop < 1.0);
-    assert_eq!(at(480).backdrop, 1.0);
-    assert!(!reveal.settled(start + ms(479)));
-    assert!(reveal.settled(start + ms(480)));
+    assert!(at(60).grow > 0.0 && at(60).grow < 1.0);
+    assert_eq!(at(60).backdrop, 0.0, "the backdrop waits for the grow");
+    assert_eq!(at(120).grow, 1.0);
+    assert!(at(180).backdrop > 0.0 && at(180).backdrop < 1.0);
+    assert_eq!(at(240).backdrop, 1.0);
+    assert!(!reveal.settled(start + ms(239)));
+    assert!(reveal.settled(start + ms(240)));
 }
 
 #[test]
 fn without_a_cell_the_picture_and_the_backdrop_fade_in_together() {
     let start = t0();
-    let reveal = Reveal::open(start, false, false);
-    let mid = reveal.at(start + ms(120));
+    let reveal = Reveal::open(start, false, false, &ladder());
+    let mid = reveal.at(start + ms(60));
     assert_eq!(mid.grow, 1.0);
     assert!(mid.backdrop > 0.0 && mid.picture == mid.backdrop);
-    assert!(reveal.settled(start + ms(240)));
+    assert!(reveal.settled(start + ms(120)));
 }
 
 #[test]
 fn reduced_motion_drops_the_grow_and_keeps_a_short_fade() {
     let start = t0();
-    let reveal = Reveal::open(start, true, true);
+    let reveal = Reveal::open(start, true, true, &ladder());
     assert_eq!(reveal.at(start).grow, 1.0);
     assert_eq!(reveal.at(start).backdrop, 0.0);
-    assert_eq!(reveal.at(start + ms(100)).backdrop, 1.0);
-    assert!(reveal.settled(start + ms(100)));
-    let half = reveal.at(start + ms(50)).picture;
+    assert_eq!(reveal.at(start + ms(70)).backdrop, 1.0);
+    assert!(reveal.settled(start + ms(70)));
+    let half = reveal.at(start + ms(35)).picture;
     assert!(
         half > 0.0 && half < 1.0,
         "the picture fades, it does not pop"
@@ -177,50 +181,50 @@ fn reduced_motion_drops_the_grow_and_keeps_a_short_fade() {
     let mut closing = reveal;
     closing.close(start + ms(500), true);
     assert_eq!(closing.at(start + ms(500)).grow, 1.0, "no shrink");
-    assert!(closing.at(start + ms(650)).picture < 1.0);
-    assert!(closing.closed(start + ms(700)));
+    assert!(closing.at(start + ms(600)).picture < 1.0);
+    assert!(closing.closed(start + ms(640)));
 }
 
 #[test]
 fn closing_takes_the_backdrop_away_and_then_shrinks_to_the_cell() {
     let start = t0();
-    let mut reveal = Reveal::open(start, true, false);
+    let mut reveal = Reveal::open(start, true, false, &ladder());
     let shut = start + ms(1000);
     reveal.close(shut, true);
     let at = |t| reveal.at(shut + ms(t));
     assert_eq!((at(0).grow, at(0).backdrop), (1.0, 1.0));
-    assert!(at(75).backdrop > 0.0 && at(75).backdrop < 1.0);
-    assert_eq!((at(75).grow, at(149).grow), (1.0, 1.0), "the shrink waits");
-    assert_eq!(at(150).backdrop, 0.0);
-    assert!(at(270).grow < 1.0 && at(270).grow > 0.0);
-    assert_eq!(at(390).grow, 0.0);
-    assert!(!reveal.closed(shut + ms(389)));
-    assert!(reveal.closed(shut + ms(390)));
+    assert!(at(45).backdrop > 0.0 && at(45).backdrop < 1.0);
+    assert_eq!((at(45).grow, at(89).grow), (1.0, 1.0), "the shrink waits");
+    assert_eq!(at(90).backdrop, 0.0);
+    assert!(at(150).grow < 1.0 && at(150).grow > 0.0);
+    assert_eq!(at(210).grow, 0.0);
+    assert!(!reveal.closed(shut + ms(209)));
+    assert!(reveal.closed(shut + ms(210)));
 }
 
 #[test]
 fn closing_without_a_visible_cell_fades_the_picture_where_it_stands() {
     let start = t0();
-    let mut reveal = Reveal::open(start, true, false);
+    let mut reveal = Reveal::open(start, true, false, &ladder());
     let shut = start + ms(1000);
     reveal.close(shut, false);
-    assert_eq!(reveal.at(shut + ms(150)).picture, 1.0);
-    let mid = reveal.at(shut + ms(225));
+    assert_eq!(reveal.at(shut + ms(90)).picture, 1.0);
+    let mid = reveal.at(shut + ms(135));
     assert!(mid.picture > 0.0 && mid.picture < 1.0 && mid.grow == 1.0);
-    assert!(reveal.closed(shut + ms(300)));
-    assert!(!reveal.closed(shut + ms(299)));
+    assert!(reveal.closed(shut + ms(180)));
+    assert!(!reveal.closed(shut + ms(179)));
 }
 
 #[test]
 fn closing_in_the_middle_of_the_grow_turns_back_from_there() {
     let start = t0();
-    let mut reveal = Reveal::open(start, true, false);
-    let here = reveal.at(start + ms(100)).grow;
-    reveal.close(start + ms(100), true);
-    assert_eq!(reveal.at(start + ms(100)).grow, here);
-    assert!(reveal.at(start + ms(150)).grow < here);
-    assert_eq!(reveal.at(start + ms(340)).grow, 0.0);
-    assert!(reveal.closed(start + ms(340)), "no backdrop to wait for");
+    let mut reveal = Reveal::open(start, true, false, &ladder());
+    let here = reveal.at(start + ms(50)).grow;
+    reveal.close(start + ms(50), true);
+    assert_eq!(reveal.at(start + ms(50)).grow, here);
+    assert!(reveal.at(start + ms(75)).grow < here);
+    assert_eq!(reveal.at(start + ms(170)).grow, 0.0);
+    assert!(reveal.closed(start + ms(170)), "no backdrop to wait for");
 }
 
 #[test]
@@ -228,17 +232,17 @@ fn the_slide_glides_one_item_and_never_flies_past_more() {
     let start = t0();
     let mut slide = Slide::at_rest(3);
     assert_eq!(slide.at(start), 3.0);
-    slide.go(4, start, false);
-    let mid = slide.at(start + ms(100));
-    assert!(mid > 3.0 && mid < 4.0 && slide.moving(start + ms(100)));
-    assert_eq!(slide.at(start + ms(240)), 4.0);
-    assert!(!slide.moving(start + ms(240)));
+    slide.go(4, start, false, &ladder());
+    let mid = slide.at(start + ms(50));
+    assert!(mid > 3.0 && mid < 4.0 && slide.moving(start + ms(50)));
+    assert_eq!(slide.at(start + ms(120)), 4.0);
+    assert!(!slide.moving(start + ms(120)));
     // Asked again half way: it turns from where it is.
-    slide.go(5, start + ms(300), false);
+    slide.go(5, start + ms(300), false, &ladder());
     assert_eq!(slide.at(start + ms(300)), 4.0);
-    slide.go(6, start + ms(300), false);
+    slide.go(6, start + ms(300), false, &ladder());
     assert_eq!(slide.at(start + ms(300)), 5.0, "at most one item behind");
-    slide.go(2, start + ms(900), false);
+    slide.go(2, start + ms(900), false, &ladder());
     assert_eq!(slide.at(start + ms(900)), 3.0);
 }
 
@@ -246,7 +250,7 @@ fn the_slide_glides_one_item_and_never_flies_past_more() {
 fn reduced_motion_slides_at_once() {
     let start = t0();
     let mut slide = Slide::at_rest(0);
-    slide.go(1, start, true);
+    slide.go(1, start, true, &ladder());
     assert_eq!(slide.at(start), 1.0);
     assert!(!slide.moving(start));
 }

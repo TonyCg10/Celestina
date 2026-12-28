@@ -633,6 +633,14 @@ fn band_over_the_grid_selects_and_a_plain_click_clears() {
 }
 
 #[test]
+fn a_press_that_starts_a_band_gives_the_keys_to_the_list() {
+    use celestina_ui::PointerPhase::Press;
+    let mut window = grid_window(40);
+    let press = window.handle(&pointer(Press, (1.0, 1.0), false));
+    assert!(press.focus_list, "Supr and F2 act on what the band selects");
+}
+
+#[test]
 fn the_band_scrolls_the_grid_past_the_edge() {
     use celestina_ui::PointerPhase::{Drag, Press};
     let mut window = grid_window(200);
@@ -963,11 +971,19 @@ fn the_search_pill_clips_and_keeps_its_box_while_its_contents_leave() {
     // The box shrinks only once the contents had their 72 ms.
     let t0 = Instant::now();
     let mut hold = bar::SearchHold::default();
-    hold.step(true, t0);
+    hold.step(true, t0, Duration::from_millis(40));
     assert!(hold.open_width(true));
-    assert!(hold.step(false, t0 + Duration::from_millis(1)));
+    assert!(hold.step(
+        false,
+        t0 + Duration::from_millis(1),
+        Duration::from_millis(40)
+    ));
     assert!(hold.open_width(false));
-    assert!(!hold.step(false, t0 + Duration::from_millis(80)));
+    assert!(!hold.step(
+        false,
+        t0 + Duration::from_millis(80),
+        Duration::from_millis(40)
+    ));
     assert!(!hold.open_width(false));
 }
 
@@ -1265,4 +1281,14 @@ fn every_page_fits() {
         };
         assert_eq!(check_fit(&build, min), vec![], "{name} dialog");
     }
+}
+
+#[test]
+fn the_side_mark_is_one_marker_that_travels() {
+    let mut window = Window::new();
+    window.side.bookmarks = vec![side::bookmark_row(std::path::Path::new("/tmp"))];
+    window.location = Location::Folder(PathBuf::from("/tmp"));
+    let view = build((1120.0, 720.0), &window);
+    let mark = find(&view, Key::named("siderita-side-mark"));
+    assert!(mark.is_some_and(|mark| mark.slides && mark.at_once));
 }

@@ -628,12 +628,12 @@ impl MenuPane {
         let Some((top, height)) = self.focus().and_then(|focus| self.span(focus)) else {
             return false;
         };
-        let margin = self.frame.pad_y;
-        let want = scrolling::reveal(
+        let want = scrolling::reveal_clear(
             self.scroll.offset(),
-            top - margin,
-            height + 2.0 * margin,
+            top,
+            height,
             self.size().1,
+            self.frame.pad_y.max(self.theme.scroll_edge.reach()),
         );
         self.scroll.wheel(want - self.scroll.offset())
     }
@@ -1125,7 +1125,28 @@ impl MenuPane {
         let size = self.size();
         let (old_x, x) = self.slide_x(now);
         let offset = self.scroll.offset();
+        let hidden = self.scroll.hidden();
+        painter.soft_scroll(Rect::whole(size), 0.0, hidden, &mut |painter| {
+            self.paint_rows(painter, now, old_x, x, offset);
+        });
         painter.push_clip(Rect::whole(size), 0.0);
+        if let Some(thumb) = self.thumb_rect(now) {
+            let color = painter.color(Role::ControlHover);
+            painter.fill_rounded(thumb, THUMB_RADIUS, color);
+        }
+        painter.pop_clip();
+    }
+
+    /// The levels as they show: the one leaving a slide and the top one.
+    fn paint_rows(
+        &mut self,
+        painter: &mut Painter,
+        now: Instant,
+        old_x: Option<f32>,
+        x: f32,
+        offset: f32,
+    ) {
+        painter.push_clip(Rect::whole(self.size()), 0.0);
         if let (Some(old_x), Some((dir, from))) = (
             old_x,
             self.slide
@@ -1141,10 +1162,6 @@ impl MenuPane {
             }
         }
         paint_level(painter, self.top_mut(), x, offset, now);
-        if let Some(thumb) = self.thumb_rect(now) {
-            let color = painter.color(Role::ControlHover);
-            painter.fill_rounded(thumb, THUMB_RADIUS, color);
-        }
         painter.pop_clip();
     }
 
@@ -1793,30 +1810,30 @@ mod tests {
     }
 
     #[test]
-    fn the_drill_in_slides_200_ms_and_back_reverses() {
+    fn the_drill_in_slides_120_ms_and_back_reverses() {
         let t0 = Instant::now();
         let theme = Theme::dark();
-        assert_eq!(Motion::Normal.duration(&theme.motion), ms(200));
+        assert_eq!(Motion::Normal.duration(&theme.motion), ms(120));
         let mut pane = pane_of(level(), None, t0);
         press(&mut pane, XKB_KEY_UP, t0);
         press(&mut pane, RETURN, t0);
         assert_eq!(pane.depth(), 1);
         let w = 300.0;
         assert_eq!(pane.slide_x(t0), (Some(0.0), w));
-        let half = t0 + ms(100);
+        let half = t0 + ms(60);
         let e = ONE_UI.eval(0.5);
         assert_eq!(pane.slide_x(half), (Some(-w * e), w * (1.0 - e)));
-        assert!(pane.is_animating(t0 + ms(199)));
-        assert_eq!(pane.slide_x(t0 + ms(200)), (None, 0.0), "settled");
-        assert!(!pane.is_animating(t0 + ms(200)));
+        assert!(pane.is_animating(t0 + ms(119)));
+        assert_eq!(pane.slide_x(t0 + ms(120)), (None, 0.0), "settled");
+        assert!(!pane.is_animating(t0 + ms(120)));
         // Back: the sublevel leaves to the right, the parent comes from the left.
         let t1 = t0 + ms(500);
         assert_eq!(press(&mut pane, XKB_KEY_LEFT, t1), MenuOutcome::Back);
         assert_eq!(pane.slide_x(t1), (Some(0.0), -w));
-        assert_eq!(pane.slide_x(t1 + ms(100)), (Some(w * e), -w * (1.0 - e)));
-        assert_eq!(pane.slide_x(t1 + ms(200)), (None, 0.0));
+        assert_eq!(pane.slide_x(t1 + ms(60)), (Some(w * e), -w * (1.0 - e)));
+        assert_eq!(pane.slide_x(t1 + ms(120)), (None, 0.0));
         assert!(pane.is_animating(t1 + ms(1)));
-        assert!(!pane.is_animating(t1 + ms(200)));
+        assert!(!pane.is_animating(t1 + ms(120)));
     }
 
     #[test]

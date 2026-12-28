@@ -10,15 +10,17 @@
 //! its own.
 
 use celestina_paint::{Rect, ShapePath};
+use celestina_tokens::generated::motion;
 use celestina_ui::{CubicBezier, Easing, ONE_UI, SINE_IN_OUT_80};
 
 use super::geometry::CAPSULE_BOTTOM;
 use super::liquid::{self, Bulb, Liquid};
 
-/// The open's length, ms (the caller caps it by the motion ceiling).
-pub const OPEN_MS: u64 = 460;
-/// The close's length, ms.
-pub const CLOSE_MS: u64 = 400;
+/// The open's length at the normal animation speed, ms (the caller caps it
+/// by the motion ceiling).
+pub const OPEN_MS: u64 = motion::MENU_OPEN_MS as u64;
+/// The close's length at the normal animation speed, ms.
+pub const CLOSE_MS: u64 = motion::MENU_CLOSE_MS as u64;
 /// Where in the close the pill and the piece's opacity go back.
 pub const MERGE_AT: f32 = 0.8;
 /// The end of the fall: where `CEL-D-016` holds `t` until its layout arrives.

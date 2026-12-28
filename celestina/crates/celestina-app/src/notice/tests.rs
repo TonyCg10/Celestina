@@ -250,8 +250,8 @@ fn a_notice_appears_without_motion_under_reduced_motion() {
     assert_eq!(bench.notice_look(), Some(Look::REST));
     assert!(!bench.is_animating());
 
-    // With motion it fades in sharpening where it stands over the app
-    // swap's 240 ms and its ramps.
+    // With motion it fades in sharpening where it stands over the normal
+    // step (120 ms) and its ramps.
     let mut bench = Bench::new(Toaster::default());
     bench.click(show_info());
     assert_eq!(
@@ -262,13 +262,13 @@ fn a_notice_appears_without_motion_under_reduced_motion() {
         })
     );
     assert!(bench.is_animating());
-    bench.advance(48);
+    bench.advance(24);
     assert_eq!(bench.notice_look().map(|look| look.opacity), Some(0.0));
-    bench.advance(72);
+    bench.advance(36);
     let look = bench.notice_look().expect("showing");
     assert!((look.opacity - 0.6).abs() < 1e-3, "{look:?}");
     assert!((look.blur - 4.0).abs() < 1e-3, "{look:?}");
-    bench.advance(120);
+    bench.advance(60);
     assert_eq!(bench.notice_look(), Some(Look::REST));
     assert!(!bench.is_animating());
 }

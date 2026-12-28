@@ -3,8 +3,6 @@
 //! and the parts of the running jobs: their rings and the card a job pill
 //! opens into (`pills.rs`).
 
-use std::time::Duration;
-
 use celestina_app::{Glide, Key, Rect};
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
 use celestina_tokens::generated::{control, spacing};
@@ -159,10 +157,6 @@ const BAR_MARGIN: (f32, f32) = (4.0, 2.0);
 /// The menus' separator row.
 const SEPARATOR: f32 = 9.0;
 const ROW_ICON: f32 = 18.0;
-/// The pointer plate's mix, as the suite's menus have it.
-const PLATE_GLIDE: Duration = Duration::from_millis(100);
-/// How a ring's arc and a job's bar follow a new share.
-const SHARE_GLIDE: Duration = Duration::from_millis(200);
 const BAR_HEIGHT: f32 = 4.0;
 /// Line heights of the callout's texts (fixed-advance layout).
 const LINE: f32 = 16.0;
@@ -256,7 +250,14 @@ pub fn ring(
     centre: RingCentre,
 ) -> View {
     let tone = if paused { Role::TextLo } else { Role::Accent };
-    let share = share.map(|share| frame.cx.glide(key, 0, share, Glide::standard(SHARE_GLIDE)));
+    let share = share.map(|share| {
+        frame.cx.glide(
+            key,
+            0,
+            share,
+            Glide::standard(frame.cx.theme.motion.normal_time()),
+        )
+    });
     let parts = vec![
         DrawPart {
             shape: DrawShape::Line {
@@ -353,7 +354,7 @@ fn separator(key: Key, width: f32) -> View {
 fn menu_row(frame: &Frame<'_, '_>, key: Key, icon: &'static str, label: &str) -> View {
     let cx = frame.cx;
     let lit = cx.lit(key);
-    let glide = Glide::linear(PLATE_GLIDE);
+    let glide = Glide::linear(frame.cx.theme.motion.fast_time());
     let amount = |on: bool| if on { 1.0 } else { 0.0 };
     let hover = cx.glide(key, 0, amount(lit.hovered || lit.focused), glide);
     let press = cx.glide(key, 1, amount(lit.pressed), glide);
@@ -424,7 +425,7 @@ pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow]) -> View {
                 Key::indexed("siderita-job-bar", id),
                 0,
                 share.clamp(0.0, 1.0),
-                Glide::standard(SHARE_GLIDE),
+                Glide::standard(frame.cx.theme.motion.normal_time()),
             );
             header = header.child(
                 view::col(Key::indexed("siderita-job-bar-margin", id))

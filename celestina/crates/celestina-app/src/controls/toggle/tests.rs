@@ -287,10 +287,10 @@ fn the_icon_toggle_glyph_turns_from_text_to_the_link_accent() {
         // 2.5 grid units of a 20 px glyph.
         assert!((width - 2.5 * 20.0 / 24.0).abs() < 1e-4, "{width}");
         set(&mut bench, &on, true);
-        bench.advance(100);
+        bench.advance(60);
         let half = lines(&bench)[0].1;
         assert!((half.mix - 0.5).abs() < 0.05, "{glyph:?}: {half:?}");
-        bench.advance(110);
+        bench.advance(66);
         let lit = lines(&bench)[0].1.alpha(1.0);
         assert_eq!(share_of(lit, Role::AccentLink), 1.0, "{glyph:?}");
     }
@@ -321,8 +321,8 @@ fn the_wifi_arcs_rise_from_the_inside_out_when_it_turns_on() {
     let mut bench = Bench::new(icon_stage(ToggleGlyph::Wifi, &on, true));
     let off = arcs(&bench);
     set(&mut bench, &on, true);
-    // Past the middle arc's delay (80 ms), before the outer one's (160 ms).
-    bench.advance(120);
+    // Past the middle arc's delay (48 ms), before the outer one's (96 ms).
+    bench.advance(72);
     let now = arcs(&bench);
     assert!(now[0].0.alpha > off[0].0.alpha, "the inner arc brightens");
     assert!(now[0].1 < off[0].1, "the inner arc rises");
@@ -333,15 +333,15 @@ fn the_wifi_arcs_rise_from_the_inside_out_when_it_turns_on() {
         (outer_off.0.alpha, outer_off.1),
         "the outer arc has not moved yet"
     );
-    // The inner arc's fade (180 ms) is over before its rise (300 ms).
-    bench.advance(80);
+    // The inner arc's fade (110 ms) is over before its rise (180 ms).
+    bench.advance(48);
     let now = arcs(&bench);
     assert_eq!(now[0].0.alpha, 1.0);
     assert!(now[0].1 > on_tops[0], "the inner arc still rises");
     assert!(now[2].0.alpha > off[2].0.alpha, "the outer arc started");
     assert!(bench.is_animating());
     // The outer arc lands 160 + 300 ms after the change.
-    bench.advance(260);
+    bench.advance(156);
     for (i, (ink, top)) in arcs(&bench).iter().enumerate() {
         assert_eq!(ink.alpha, 1.0, "arc {i}");
         assert!((top - on_tops[i]).abs() < 1e-3, "arc {i}");
@@ -376,7 +376,7 @@ fn the_bluetooth_rune_dims_and_its_slash_is_drawn_when_it_turns_off() {
     assert_eq!(all.len(), 1, "on: the rune alone");
     assert_eq!(all[0].1.alpha, 1.0);
     set(&mut bench, &on, false);
-    bench.advance(100);
+    bench.advance(60);
     let all = lines(&bench);
     assert_eq!(all.len(), 2, "the slash is on its way");
     let rune = all[0].1.alpha;
@@ -385,20 +385,20 @@ fn the_bluetooth_rune_dims_and_its_slash_is_drawn_when_it_turns_off() {
     let whole = 18.0 * 2.0_f32.sqrt() * 20.0 / 24.0;
     let part = length(&all[1].0);
     assert!(part > 0.0 && part < whole - 1.0, "{part} of {whole}");
-    bench.advance(100);
+    bench.advance(60);
     assert!((lines(&bench)[0].1.alpha - 0.5).abs() < 1e-4, "dimmed");
     assert!(bench.is_animating(), "the slash is still being drawn");
-    bench.advance(110);
+    bench.advance(66);
     let all = lines(&bench);
     assert!((length(&all[1].0) - whole).abs() < 0.01);
     assert!(!bench.is_animating());
     // Turned on again, the slash is taken back the same way.
     set(&mut bench, &on, true);
-    bench.advance(150);
+    bench.advance(90);
     let all = lines(&bench);
     assert_eq!(all.len(), 2);
     assert!(length(&all[1].0) < whole - 1.0);
-    bench.advance(160);
+    bench.advance(96);
     assert_eq!(lines(&bench).len(), 1, "the slash is gone");
 }
 
@@ -454,14 +454,14 @@ fn check_capsule_reports_hover_and_press() {
         bench.hover(key());
         assert!(bench.is_animating());
         // The fill changes over the normal step.
-        bench.advance(100);
+        bench.advance(60);
         let half = plate(&bench, hover);
         assert!((half - 0.5).abs() < 0.05, "on {value}: {half}");
-        bench.advance(110);
+        bench.advance(66);
         assert_eq!(plate(&bench, hover), 1.0, "on {value}");
         assert_eq!(plate(&bench, rest), 0.0, "on {value}");
         bench.press(key());
-        bench.advance(250);
+        bench.advance(150);
         assert_eq!(plate(&bench, hover), 1.0, "on {value}: held down");
         bench.release(key());
         assert_eq!(clicks(&bench), 1, "on {value}");
@@ -534,15 +534,15 @@ fn the_check_is_drawn_on_the_standard_curve_when_it_turns_on() {
     let mut bench = Bench::new(capsule_stage(&on, true));
     set(&mut bench, &on, true);
     assert!(lines(&bench).is_empty(), "nothing drawn at the change");
-    bench.advance(100);
+    bench.advance(60);
     let early = length(&lines(&bench)[0].0);
     assert!(early > 0.0 && early < whole, "{early}");
-    // The normal step is over, the check's .32 s are not.
-    bench.advance(110);
+    // The normal step is over, the check's 190 ms are not.
+    bench.advance(66);
     assert!(bench.is_animating());
     let later = length(&lines(&bench)[0].0);
     assert!(later > early, "{later} after {early}");
-    bench.advance(120);
+    bench.advance(72);
     assert!((length(&lines(&bench)[0].0) - whole).abs() < 0.01);
     // The fill took the normal step.
     assert_eq!(plate(&bench, Role::Accent), 1.0);
@@ -554,12 +554,12 @@ fn the_check_is_taken_back_at_constant_speed_when_it_turns_off() {
     let on = state(true);
     let mut bench = Bench::new(capsule_stage(&on, true));
     set(&mut bench, &on, false);
-    bench.advance(100);
+    bench.advance(60);
     // Half of the 24 unit dash left: 12 grid units of a 16 px glyph.
     let half = length(&lines(&bench)[0].0);
     assert!((half - 12.0 * 16.0 / 24.0).abs() < 0.3, "{half}");
     assert!(rim(&bench).is_some(), "the hairline comes back");
-    bench.advance(110);
+    bench.advance(66);
     assert!(lines(&bench).is_empty());
     assert_eq!(plate(&bench, Role::ControlFill), 1.0);
     assert_eq!(
@@ -672,20 +672,20 @@ fn the_bell_tips_dims_and_is_struck_when_on() {
     assert!(all.iter().all(|(_, ink, _)| ink.alpha == 1.0));
     let rest = lip(&bench);
     set(&mut bench, &on, true);
-    // The strike waits 100 ms; the body is already tipping and dimming.
-    bench.advance(50);
+    // The strike waits 60 ms; the body is already tipping and dimming.
+    bench.advance(30);
     assert_eq!(lines(&bench).len(), 2, "no strike yet");
     assert!(lip(&bench) > rest, "the lip swings down on the left");
     assert!(lines(&bench)[0].1.alpha < 1.0, "the body dims");
-    bench.advance(100);
+    bench.advance(60);
     let all = lines(&bench);
     assert_eq!(all.len(), 3, "the strike is on its way");
     assert!(length(&all[2].0) > 0.0 && length(&all[2].0) < whole - 1.0);
-    // The opacity is linear over 200 ms: 150 ms in, three quarters of the
+    // The opacity is linear over 120 ms: 90 ms in, three quarters of the
     // way from 1 to .5.
     assert!((all[0].1.alpha - 0.625).abs() < 0.02, "{}", all[0].1.alpha);
     assert_eq!(all[0].1.alpha, all[1].1.alpha, "the clapper goes with it");
-    bench.advance(400);
+    bench.advance(240);
     assert!(!bench.is_animating());
     let all = lines(&bench);
     assert!((all[0].1.alpha - 0.5).abs() < 1e-4);
@@ -699,12 +699,12 @@ fn the_bell_tips_dims_and_is_struck_when_on() {
     );
     // Turned off, the strike goes at once and the bell rights itself.
     set(&mut bench, &on, false);
-    bench.advance(60);
+    bench.advance(36);
     assert!(
         length(&lines(&bench)[2].0) < whole - 1.0,
         "taken back from now"
     );
-    bench.advance(400);
+    bench.advance(240);
     assert_eq!(lines(&bench).len(), 2);
     assert!((lip(&bench) - rest).abs() < 1e-3);
     assert!(!bench.is_animating());
@@ -805,28 +805,28 @@ fn the_speaker_folds_its_waves_then_draws_the_cross() {
     assert!(all.iter().all(|(_, ink, _)| ink.alpha == 1.0));
     let rest: Vec<f32> = all.iter().map(|(path, _, _)| left(path)).collect();
     set(&mut bench, &on, true);
-    // 50 ms in: the far wave folds at once, the near one waits 70 ms; the
-    // first stroke of the cross is drawn at once, the second waits 100 ms.
-    bench.advance(50);
+    // 30 ms in: the far wave folds at once, the near one waits 40 ms; the
+    // first stroke of the cross is drawn at once, the second waits 60 ms.
+    bench.advance(30);
     let all = lines(&bench);
     assert_eq!(all.len(), 4, "the first stroke of the cross is on its way");
     assert_eq!(all[0].1.alpha, 1.0, "the body stays whole");
     assert_eq!(all[1].1.alpha, 1.0, "the near wave has not moved yet");
     assert_eq!(left(&all[1].0), rest[1]);
     let far = all[2].1.alpha;
-    // Linear over 180 ms: 50 ms in, 1 - 50/180.
-    assert!((far - (1.0 - 50.0 / 180.0)).abs() < 0.02, "{far}");
+    // Linear over 110 ms: 30 ms in, 1 - 30/110.
+    assert!((far - (1.0 - 30.0 / 110.0)).abs() < 0.02, "{far}");
     assert!(left(&all[2].0) < rest[2], "the far wave moves left");
     let first = length(&all[3].0);
     assert!(first > 0.0 && first < stroke - 0.5, "{first} of {stroke}");
-    bench.advance(100);
+    bench.advance(60);
     let all = lines(&bench);
     assert_eq!(all.len(), 5, "the second stroke is on its way");
     assert!(all[1].1.alpha < 1.0, "the near wave folds");
     assert!(left(&all[1].0) < rest[1]);
     assert!(length(&all[4].0) < length(&all[3].0), "the second follows");
-    // The near wave lands 70 + 300 ms after the change.
-    bench.advance(230);
+    // The near wave lands 40 + 180 ms after the change.
+    bench.advance(138);
     assert!(!bench.is_animating());
     let all = lines(&bench);
     assert_eq!(all.len(), 5);
@@ -838,10 +838,10 @@ fn the_speaker_folds_its_waves_then_draws_the_cross() {
     for cross in &all[3..] {
         assert!((length(&cross.0) - stroke).abs() < 0.01, "drawn whole");
     }
-    // Unmuted, the near wave comes back at once, the far one 80 ms later,
+    // Unmuted, the near wave comes back at once, the far one 48 ms later,
     // and the cross is taken back at once.
     set(&mut bench, &on, false);
-    bench.advance(50);
+    bench.advance(30);
     let all = lines(&bench);
     assert!(all[1].1.alpha > 0.0, "the near wave comes back");
     assert_eq!(all[2].1.alpha, 0.0, "the far wave waits");
@@ -850,8 +850,8 @@ fn the_speaker_folds_its_waves_then_draws_the_cross() {
     for cross in &all[3..] {
         assert!(length(&cross.0) < stroke - 0.5, "taken back from now");
     }
-    // The far wave lands 80 + 300 ms after the change.
-    bench.advance(340);
+    // The far wave lands 48 + 180 ms after the change.
+    bench.advance(204);
     assert!(!bench.is_animating());
     let all = lines(&bench);
     assert_eq!(all.len(), 3, "the cross is gone");
@@ -870,30 +870,30 @@ fn the_microphone_dims_and_is_struck() {
     assert_eq!(all.len(), 3, "unmuted: stand, cradle and capsule, no slash");
     assert!(all.iter().all(|(_, ink, _)| ink.alpha == 1.0));
     set(&mut bench, &on, true);
-    bench.advance(100);
+    bench.advance(60);
     let all = lines(&bench);
     assert_eq!(all.len(), 4, "the slash is on its way at once");
     for (i, (_, ink, _)) in all.iter().take(3).enumerate() {
-        // Linear over 200 ms: half way to .5.
+        // Linear over 120 ms: half way to .5.
         assert!((ink.alpha - 0.75).abs() < 0.02, "part {i}: {}", ink.alpha);
     }
     assert_eq!(all[3].1.alpha, 1.0, "the slash is not dimmed");
     let part = length(&all[3].0);
     assert!(part > 0.0 && part < whole - 1.0, "{part} of {whole}");
-    bench.advance(110);
+    bench.advance(66);
     assert!((lines(&bench)[0].1.alpha - 0.5).abs() < 1e-4, "dimmed");
     assert!(bench.is_animating(), "the slash is still being drawn");
-    bench.advance(100);
+    bench.advance(60);
     assert!(!bench.is_animating());
     assert!((length(&lines(&bench)[3].0) - whole).abs() < 0.01);
     // Unmuted, the slash is taken back at once and the body brightens.
     set(&mut bench, &on, false);
-    bench.advance(100);
+    bench.advance(60);
     let all = lines(&bench);
     assert_eq!(all.len(), 4);
     assert!(length(&all[3].0) < whole - 1.0);
     assert!(all[0].1.alpha > 0.5 && all[0].1.alpha < 1.0);
-    bench.advance(210);
+    bench.advance(126);
     assert!(!bench.is_animating());
     let all = lines(&bench);
     assert_eq!(all.len(), 3, "the slash is gone");
@@ -986,7 +986,7 @@ fn the_bare_glyph_keeps_its_mixed_ink_and_its_motion() {
         assert_eq!(share_of(ink, Role::TextHi), 1.0, "{glyph:?} off");
         set(&mut mixed, &on, true);
         set(&mut fixed, &fixed_on, true);
-        for (step, mix) in [(50, 0.25), (50, 0.5), (110, 1.0), (300, 1.0)] {
+        for (step, mix) in [(30, 0.25), (30, 0.5), (66, 1.0), (180, 1.0)] {
             mixed.advance(step);
             fixed.advance(step);
             let ink = lines(&mixed)[0].1;
@@ -997,7 +997,7 @@ fn the_bare_glyph_keeps_its_mixed_ink_and_its_motion() {
         }
         assert!(!mixed.is_animating(), "{glyph:?}");
         set(&mut mixed, &on, false);
-        mixed.advance(100);
+        mixed.advance(60);
         let ink = lines(&mixed)[0].1;
         assert!((ink.mix - 0.5).abs() < 0.05, "{glyph:?} back: {ink:?}");
     }

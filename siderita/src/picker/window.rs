@@ -19,6 +19,7 @@ use celestina_app_pieces::{dialog, state, Actions, State};
 use celestina_core::CancellationToken;
 use celestina_media::grid::GridState;
 use celestina_paint::{Role, TextStyle, Weight};
+use celestina_tokens::generated::motion as motion_ms;
 use celestina_tokens::Metrics;
 use celestina_ui::{view, KeyMods, ListKey, Plate};
 use siderita_core::ScanResult;
@@ -1113,7 +1114,11 @@ impl Picker {
                     return self.open_entry(&path, io, now);
                 }
                 self.click_entry(&path, self.held);
-                Fx::redraw()
+                // The keys follow the click from wherever they were.
+                Fx {
+                    focus: Some(views::list_key()),
+                    ..Fx::redraw()
+                }
             }
             None if key == card::card_key() => {
                 self.selected.clear();
@@ -1146,7 +1151,8 @@ impl Picker {
                 self.start_search(query.trim().to_owned(), io);
             }
         }
-        if self.search.pending() || self.search_hold.step(self.search.expanded, cx.now()) {
+        let leave = cx.ladder().ms(motion_ms::SWAP_OUT_MS);
+        if self.search.pending() || self.search_hold.step(self.search.expanded, cx.now(), leave) {
             cx.redraw();
         }
         if self.grid_shown() {
@@ -1331,7 +1337,7 @@ impl Picker {
                 self.search_hold.open_width(self.search.expanded),
                 bar_rect.h,
             ),
-            Glide::standard(bar::GLIDE),
+            Glide::standard(cx.theme.motion.normal_time()),
         );
         let search_rect = Rect {
             x: bar_rect.x + bar_rect.w - search_w,

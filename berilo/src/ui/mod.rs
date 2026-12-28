@@ -26,10 +26,7 @@ pub mod window;
 #[cfg(test)]
 mod tests;
 
-use std::{
-    collections::{HashMap, HashSet},
-    time::Duration,
-};
+use std::collections::{HashMap, HashSet};
 
 use berilo_core::{
     Profile, Session, SidebarLayout, SidebarMode, SpaceId, TabId, SIDEBAR_DEFAULT, SIDEBAR_MAX,
@@ -77,8 +74,6 @@ pub const CHIP_GAP: f32 = 4.0;
 pub const PROFILE_LINE: f32 = 3.0;
 pub const POPOVER_PAD: f32 = 8.0;
 pub const POPOVER_ROW: f32 = 40.0;
-pub const COMPACT_IN: Duration = Duration::from_millis(250);
-pub const COMPACT_OUT: Duration = Duration::from_millis(150);
 /// The pointer this close to the page's left edge shows the compact sidebar.
 pub const EDGE_REVEAL: f32 = 6.0;
 /// Horizontal travel of a two-finger swipe that changes space.

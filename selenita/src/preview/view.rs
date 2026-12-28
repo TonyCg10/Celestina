@@ -11,7 +11,7 @@ use celestina_app::{
     Glide, View, ViewCx,
 };
 use celestina_paint::{Rect, Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{icon, motion, radius, spacing};
+use celestina_tokens::generated::{icon, radius, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, SWAP_BLUR};
 use selenita_core::poster::clock_text;
 use selenita_core::EntryKind;
@@ -209,7 +209,7 @@ fn close_button(preview: &Preview, cx: &ViewCx<'_>, frame_w: f32) -> View {
         Key::named("selenita-preview-close-fade"),
         CLOSE_SLOT,
         target,
-        Glide::linear(std::time::Duration::from_millis(u64::from(motion::FAST_MS))),
+        Glide::linear(cx.theme.motion.fast_time()),
     );
     icon_button(
         close_key(),

@@ -1,7 +1,7 @@
 //! The tabs: their state, their order, the strip that scrolls them and the
 //! view of one tab (spec "Window": 32 high, 72 to 220 wide, dot or x slot).
 
-use std::{cell::Cell, path::PathBuf, time::Duration};
+use std::{cell::Cell, path::PathBuf};
 
 use celestina_app::{controls::Label, Glide, ViewCx};
 use celestina_app_kit::selection;
@@ -81,9 +81,6 @@ pub fn close_key(id: u32) -> Key {
 pub fn editor_key(id: u32) -> Key {
     Key::indexed("grafita-editor", u64::from(id))
 }
-
-/// The strip runs to a new offset over this long, as a wheel notch does.
-const OFFSET_GLIDE: Duration = Duration::from_millis(180);
 
 /// Where the tabs lie in a strip `available` px wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -327,7 +324,7 @@ pub fn strip_view(cx: &ViewCx<'_>, tabs: &Tabs, strip: &Strip) -> View {
         Key::named("grafita-tabs-inner"),
         0,
         tabs.offset_in(strip),
-        Glide::standard(OFFSET_GLIDE),
+        Glide::standard(cx.theme.motion.normal_time()),
     );
     let mut inner = view::row(Key::named("grafita-tabs-inner"))
         .gap(strip.gap)

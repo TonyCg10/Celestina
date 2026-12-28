@@ -375,9 +375,9 @@ fn a_press_on_the_card_of_a_page_still_growing_does_not_close_it() {
     settle(&mut island, late);
     let card = card_of(&island, 7).expect("card");
     let at = (card.x + card.w - 100.0, card.y + card.h - 4.0);
-    // 40 ms into the growth the painted Island is still a sliver, far from
+    // 25 ms into the growth the painted Island is still a sliver, far from
     // the card the page will have.
-    let early = t0 + ms(40);
+    let early = t0 + ms(25);
     assert!(!island.state.rect(early, 1920.0).contains(at.0, at.1));
     feed(&mut island, press(at.0, at.1, BTN_LEFT), early);
     assert!(island.page_open(), "the press was on the page's place");

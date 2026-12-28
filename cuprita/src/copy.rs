@@ -211,6 +211,18 @@ pub const TEXT_SIZE: &str = "Tamaño del texto";
 /// The four text sizes, in the order of `TextScale`.
 pub const TEXT_SIZE_OPTIONS: [&str; 4] = ["Compacto", "Normal", "Grande", "Muy grande"];
 pub const REDUCE_MOTION: &str = "Reducir el movimiento";
+pub const ANIMATION_SPEED: &str = "Velocidad de animación";
+/// The speeds, in the order of `AnimationSpeed`.
+pub const ANIMATION_SPEED_OPTIONS: [&str; 4] = ["Instantánea", "Rápida", "Normal", "Lenta"];
+pub const CONTENT_CHANGE: &str = "Cambio de contenido";
+/// The ways content replaces content, in the order of `ContentChange`.
+pub const CONTENT_CHANGE_OPTIONS: [&str; 2] = ["Fundido", "Al instante"];
+pub const SCROLLING: &str = "Al desplazar";
+pub const SCROLL_EDGE: &str = "Borde del contenido";
+/// The edges of a scrolled body, in the order of `ScrollEdgeMode`.
+pub const SCROLL_EDGE_OPTIONS: [&str; 4] = ["Corte", "Fundido", "Sombra", "Desenfoque"];
+pub const SCROLL_EDGE_HEIGHT: &str = "Altura del borde";
+pub const SCROLL_SHADE: &str = "Intensidad de la sombra";
 pub const MOTION_FORCED: &str = "Forzado por el entorno";
 pub const EMPTY_FOLDER: &str = "La carpeta no tiene imágenes";
 pub const NO_FOLDER: &str = "Escribe la ruta de una carpeta con imágenes";

@@ -797,7 +797,7 @@ fn nothing_is_asked_while_the_menu_is_still_moving() {
     let mut textures = FakeTextures::default();
     let at = centre(bar_rect(&island, piece()));
     assert!(click_at(&mut island, at, BTN_RIGHT, t0).is_empty());
-    for dt in [0, 16, 200, 400] {
+    for dt in [0, 16, 126, 252] {
         shot_frame(&mut island, &mut textures, t0 + ms(dt));
         assert_eq!(orders(&mut island), (vec![], vec![]), "{dt} ms");
     }
@@ -1028,7 +1028,7 @@ fn closing_ends_the_opening_with_no_frame() {
     assert!(!island.wants_shot(opening));
     assert!(textures.released.is_empty() && drawn(&mut island, 101));
     // The close's end is when the texture may go.
-    assert_eq!(due, Some(t + ms(400)));
+    assert_eq!(due, Some(t + ms(250)));
 }
 
 #[test]
@@ -1036,11 +1036,11 @@ fn no_texture_is_returned_while_the_menu_still_closes() {
     let (mut island, mut textures, _, t) = pictured();
     let at = centre(bar_rect(&island, piece()));
     assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
-    for dt in [0, 16, 200, 399] {
+    for dt in [0, 16, 126, 249] {
         let due = settle(&mut island, &mut textures, t + ms(dt));
         assert!(textures.released.is_empty(), "{dt} ms");
         assert!(drawn(&mut island, 101), "{dt} ms");
-        assert_eq!(due, Some(t + ms(400)), "{dt} ms");
+        assert_eq!(due, Some(t + ms(250)), "{dt} ms");
     }
 }
 
@@ -1110,7 +1110,7 @@ fn travelling_to_the_list_ends_it_and_travelling_back_is_a_new_opening() {
     // The list travels into mission control: nothing is asked on the way.
     let at = centre(bar_rect(&island, piece()));
     assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
-    for dt in [0, 16, 200] {
+    for dt in [0, 16, 126] {
         shot_frame(&mut island, &mut textures, t + ms(dt));
         assert_eq!(orders(&mut island), (vec![], vec![]), "{dt} ms");
     }

@@ -332,14 +332,19 @@ pub fn shortcuts(theme: &Theme, state: &OverviewState, body: (f32, f32)) -> View
     let root = view::col(Key::named("overview-shortcuts"));
     let lines = state.shortcut_lines();
     let rows = shortcut_rows(body.1, theme);
-    root.children(
-        lines
-            .iter()
-            .enumerate()
-            .skip(state.scroll_offset())
-            .take(rows)
-            .map(|(i, line)| shortcut_row(theme, i as u64, line)),
-    )
+    let past = |count: usize| count as f32 * theme.row_height;
+    let below = lines.len().saturating_sub(state.scroll_offset() + rows);
+    // Its own window: the rows fade where there are more.
+    root.clip()
+        .scroll_edges(past(state.scroll_offset()), past(below))
+        .children(
+            lines
+                .iter()
+                .enumerate()
+                .skip(state.scroll_offset())
+                .take(rows)
+                .map(|(i, line)| shortcut_row(theme, i as u64, line)),
+        )
 }
 
 fn shortcut_row(theme: &Theme, index: u64, line: &ShortcutLine) -> View {

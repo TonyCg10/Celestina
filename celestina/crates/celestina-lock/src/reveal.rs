@@ -4,7 +4,7 @@
 //! Pure: a time since the start in, a level out. The machine owns the start
 //! and asks for every frame ([`FRAME`]); the view turns a level into pixels.
 //!
-//! The values are the style's: the duration is `motion.slow` and the curve is
+//! The values are the style's: the duration is `motion.lockReveal` and the curve is
 //! `motion.curveStandard` (the toolkit's `ONE_UI`), both read from
 //! `celestina-tokens`. The toolkit itself (`celestina-ui`) is not in this
 //! process's dependency closure (`tests/closure.allow`), so the few lines that
@@ -13,13 +13,14 @@
 
 use std::time::Duration;
 
-use celestina_tokens::motion::{CURVE_STANDARD, SLOW_MS};
+use celestina_tokens::motion::{CURVE_STANDARD, LOCK_REVEAL_MS};
 
-/// How long the prompt takes to arrive: `motion.slow`.
-pub const DURATION: Duration = Duration::from_millis(SLOW_MS as u64);
+/// How long the prompt takes to arrive: `motion.lockReveal`, its own because
+/// it follows the compositor's crossfade and not the ladder.
+pub const DURATION: Duration = Duration::from_millis(LOCK_REVEAL_MS as u64);
 
 /// How long the prompt waits, unseen, before it arrives: the compositor's
-/// crossfade at the lock (Melibea U08, `motion.slow`) runs first, and the
+/// crossfade at the lock (Melibea U08) runs first, and the
 /// prompt rises after it, as the approved preview orders them. Input is live
 /// during the wait.
 pub const HOLD: Duration = DURATION;
@@ -102,10 +103,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_duration_is_the_slow_motion_token() {
+    fn the_duration_is_the_lock_reveal_token() {
         assert_eq!(DURATION, Duration::from_millis(350));
         assert_eq!(RISE_PX, 6.0);
-        assert!(DURATION <= Duration::from_millis(500), "motion.ceiling");
+        assert!(DURATION <= Duration::from_millis(500));
         assert_eq!(HOLD, DURATION, "the wait is the compositor's crossfade");
     }
 

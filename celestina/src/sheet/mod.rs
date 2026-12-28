@@ -80,16 +80,12 @@ const EPS: f32 = 0.01;
 /// ring, which may lie outside it, and a little air.
 pub(super) const REVEAL_MARGIN: f32 = 8.0;
 /// The scroll offset that shows `rect` (in content coordinates) with its
-/// margin in a `viewport` scrolled to `offset`; going up to a rect the
-/// unscrolled viewport shows gives the top.
-pub(crate) fn revealed(offset: f32, rect: Rect, viewport: f32) -> f32 {
-    let want = scrolling::reveal(
-        offset,
-        rect.y - REVEAL_MARGIN,
-        rect.h + 2.0 * REVEAL_MARGIN,
-        viewport,
-    );
-    if want < offset && rect.y + rect.h + REVEAL_MARGIN <= viewport {
+/// margin, at least the scroll edge's `reach`, in a `viewport` scrolled to
+/// `offset`; going up to a rect the unscrolled viewport shows gives the top.
+pub(crate) fn revealed(offset: f32, rect: Rect, viewport: f32, reach: f32) -> f32 {
+    let margin = REVEAL_MARGIN.max(reach);
+    let want = scrolling::reveal_clear(offset, rect.y, rect.h, viewport, margin);
+    if want < offset && rect.y + rect.h + margin <= viewport {
         0.0
     } else {
         want
@@ -206,6 +202,8 @@ struct OldBody {
 struct Leaving {
     body: SheetBody,
     scroll: f32,
+    /// What was hidden past its window's ends, for the edge as it closes.
+    hidden: (f32, f32),
     /// The bar zone whose capsule it hung from.
     zone: usize,
     /// The piece it was open on.
@@ -285,6 +283,8 @@ pub struct Sheets {
     leaving: Vec<Leaving>,
     queued: Option<Next>,
     scroll: Scroll,
+    /// The scroll edge's reach in the theme of the last sync.
+    reach: f32,
     /// The capsule was sliding at the last follow, or the one before: its
     /// changes are the bar's own motion, not a resize to morph to.
     slide_until: Option<Instant>,
@@ -1115,6 +1115,7 @@ impl Sheets {
         self.leaving.push(Leaving {
             body,
             scroll: self.scroll.offset(),
+            hidden: self.scroll.hidden(),
             zone,
             piece,
             motion,
@@ -1432,12 +1433,8 @@ impl Sheets {
             return;
         };
         let (offset, viewport) = (self.scroll.offset(), o.target.h);
-        let want = scrolling::reveal(
-            offset,
-            top - REVEAL_MARGIN,
-            height + 2.0 * REVEAL_MARGIN,
-            viewport,
-        );
+        let margin = REVEAL_MARGIN.max(self.reach);
+        let want = scrolling::reveal_clear(offset, top, height, viewport, margin);
         if self.scroll_by(want - offset, now) {
             self.bump();
         }
@@ -1485,7 +1482,7 @@ impl Sheets {
             return;
         };
         let (offset, viewport) = (self.scroll.offset(), o.target.h);
-        let want = revealed(offset, rect, viewport);
+        let want = revealed(offset, rect, viewport, self.reach);
         if self.scroll_by(want - offset, now) {
             self.bump();
         }
@@ -1548,6 +1545,7 @@ impl Sheets {
     /// body that changed size and drops what has finished. Whether the look
     /// changed. `measure` is the frame's own, in hand for this call only.
     pub fn sync(&mut self, theme: &Theme, now: Instant, measure: &mut Measure<'_>) -> bool {
+        self.reach = theme.scroll_edge.reach();
         self.reap(now);
         let mut changed = false;
         if let Some(o) = self.open.as_mut().filter(|o| !o.motion.is_closing()) {
@@ -1644,7 +1642,9 @@ impl Sheets {
         let thumb = self.thumb_rect(anchor, now);
         for (l, look) in self.leaving.iter_mut().zip(leaving) {
             if let Some(look) = look {
-                paint_look(painter, &look, &mut |p| l.body.paint(p, now));
+                painter.soft_scroll(look.frame.rect, look.frame.radius, l.hidden, &mut |p| {
+                    paint_look(p, &look, &mut |p| l.body.paint(p, now));
+                });
             }
         }
         let Some(look) = open else {
@@ -1668,7 +1668,11 @@ impl Sheets {
                 );
             }
         }
-        paint_look(painter, &look, &mut |p| o.body.paint(p, now));
+        // A closing window keeps its scroll, so its edges stay soft.
+        let hidden = self.scroll.hidden();
+        painter.soft_scroll(frame.rect, frame.radius, hidden, &mut |p| {
+            paint_look(p, &look, &mut |p| o.body.paint(p, now));
+        });
         if let Some(thumb) = thumb {
             painter.push_clip(frame.rect, frame.radius);
             painter.push_state();
@@ -2077,11 +2081,11 @@ mod tests {
         let at = t0 + ms(500);
         assert_eq!(sheets.held_piece(at), Some(piece), "open and settled");
         sheets.close(&anchor, at);
-        // The 400 ms close: held through 319 ms, given back at 320 (80 %).
+        // The 250 ms close: held through 199 ms, given back at 200 (80 %).
         assert_eq!(sheets.held_piece(at), Some(piece));
-        assert_eq!(sheets.held_piece(at + ms(319)), Some(piece));
-        assert_eq!(sheets.held_piece(at + ms(320)), None);
-        assert_eq!(sheets.held_piece(at + ms(400)), None);
+        assert_eq!(sheets.held_piece(at + ms(199)), Some(piece));
+        assert_eq!(sheets.held_piece(at + ms(200)), None);
+        assert_eq!(sheets.held_piece(at + ms(250)), None);
         assert!((motion::PIECE_RESTORE_AT - drop::MERGE_AT).abs() < f32::EPSILON);
     }
 
@@ -2273,19 +2277,19 @@ mod tests {
         };
         let t1 = t0 + ms(600);
         zoned(&mut sheets, 1, bell, &other, t1);
-        // The new window's piece first, then the old one until 320 ms (80 %
-        // of its 400 ms close).
+        // The new window's piece first, then the old one until 200 ms (80 %
+        // of its 250 ms close).
         assert_eq!(sheets.held_pieces(t1), [bell, volume]);
-        assert_eq!(sheets.held_pieces(t1 + ms(319)), [bell, volume]);
-        assert_eq!(sheets.held_pieces(t1 + ms(320)), [bell]);
+        assert_eq!(sheets.held_pieces(t1 + ms(199)), [bell, volume]);
+        assert_eq!(sheets.held_pieces(t1 + ms(200)), [bell]);
         assert_eq!(sheets.held_pieces(t1 + ms(900)), [bell]);
         // The open one is held through its own close up to its merge, and
         // alone it is the same as `held_piece`.
         sheets.close(&other, t1 + ms(100));
         assert_eq!(sheets.held_pieces(t1 + ms(100)), [bell, volume]);
-        assert_eq!(sheets.held_pieces(t1 + ms(330)), [bell]);
-        assert_eq!(sheets.held_piece(t1 + ms(330)), Some(bell));
-        assert!(sheets.held_pieces(t1 + ms(420)).is_empty());
+        assert_eq!(sheets.held_pieces(t1 + ms(210)), [bell]);
+        assert_eq!(sheets.held_piece(t1 + ms(210)), Some(bell));
+        assert!(sheets.held_pieces(t1 + ms(300)).is_empty());
         // A window taken back is open again and held once.
         let (mut sheets, first) = bare_open(volume, t0);
         zoned(&mut sheets, 1, bell, &other, t1);
@@ -2393,7 +2397,7 @@ mod tests {
         let (sheets, anchor) = bare_open(Key::named("volume"), t0);
         // At 70 % of the open the window is drawn, its content is coming in
         // and its blur is going out.
-        let now = t0 + ms(322);
+        let now = t0 + ms(203);
         let frame = sheets.frame(&anchor, now).expect("shown");
         assert!(frame.drawn && frame.content > 0.0 && frame.blur > 0.0);
         let (_, open) = sheets.looks(&anchor, now);
@@ -2411,7 +2415,7 @@ mod tests {
             "the layer holds the body"
         );
         // A liquid-only frame has a clip of the bulb and no content.
-        let early = sheets.looks(&anchor, t0 + ms(100)).1.expect("a look");
+        let early = sheets.looks(&anchor, t0 + ms(63)).1.expect("a look");
         assert!(!early.frame.drawn);
         assert_eq!(early.frame.content, 0.0);
     }
@@ -2425,7 +2429,7 @@ mod tests {
         let target = Sheets::target_of(&anchor, size);
         sheets.close(&anchor, settled);
         let mut sizes = Vec::new();
-        for n in [0, 60, 120, 160] {
+        for n in [0, 38, 75, 100] {
             let look = sheets
                 .looks(&anchor, settled + ms(n))
                 .1

@@ -3,7 +3,7 @@
 //! is taller than the viewport.
 //!
 //! The offset glides to its destination ([`celestina_ui::Glide`]): a wheel
-//! notch eases there over 180 ms and notches during the glide add up; a
+//! notch eases there over the wheel step and notches during the glide add up; a
 //! touchpad's fingers move it directly and, when they lift while moving, it
 //! coasts on and slows down. A reveal (the focus, a search jump) cancels a
 //! coast. The bar is
@@ -24,14 +24,14 @@
 use std::{
     collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{spacing, type_scale};
 use celestina_ui::{
-    scrolling::{reveal, WheelPace},
-    view, Glide, Key, Scroll, Velocity, View,
+    scrolling::{reveal_clear, WheelPace},
+    view, Glide, Key, Scroll, Velocity, View, GLIDE_MS,
 };
 use celestina_wayland::InputEvent;
 use taffy::LengthPercentageAuto;
@@ -83,6 +83,14 @@ pub trait Follow {
     fn now(&self) -> Instant;
     /// The person asked for reduced motion.
     fn reduced_motion(&self) -> bool;
+    /// How long a wheel notch glides at the person's animation speed.
+    fn wheel_glide(&self) -> Duration {
+        Duration::from_secs_f32(GLIDE_MS / 1000.0)
+    }
+    /// How far the person's scroll edge reaches into the area.
+    fn edge_reach(&self) -> f32 {
+        0.0
+    }
     /// The rectangle the last layout gave the node keyed `key`.
     fn rect_of(&self, key: Key) -> Option<Rect>;
     /// The focused node and its rectangle, when it is inside `key`.
@@ -168,6 +176,8 @@ pub struct ScrollState {
     /// The content and viewport heights of the last layout.
     content: f32,
     viewport: f32,
+    /// [`Follow::edge_reach`] as the last follow gave it.
+    reach: f32,
     /// How `shown` moves to `target`.
     glide: Glide,
     /// The wheel moved `target` since the last tick.
@@ -257,10 +267,15 @@ impl ScrollState {
             return;
         }
         let current = self.target.offset();
-        let wanted = reveal(current, top, bottom - top, self.viewport);
+        let wanted = reveal_clear(current, top, bottom - top, self.viewport, self.reach);
         if wanted != current {
             self.reveal(wanted - current);
         }
+    }
+
+    #[cfg(test)]
+    fn set_reach(&mut self, reach: f32) {
+        self.reach = reach;
     }
 
     /// Moves the destination to the end of the content as the last layout
@@ -307,6 +322,7 @@ impl ScrollState {
                 cx.redraw();
             }
         }
+        self.reach = cx.edge_reach();
         match cx.focused_within(key) {
             Some((focused, rect)) => {
                 if self.focused != Some(focused) {
@@ -319,6 +335,7 @@ impl ScrollState {
             }
             None => self.focused = None,
         }
+        self.target.set_glide(cx.wheel_glide());
         self.take_gesture(cx.scroll_gesture());
         if self.tick(cx.now(), cx.reduced_motion()) {
             cx.redraw();
@@ -363,6 +380,7 @@ pub fn scroll_area(key: Key, state: &ScrollState, viewport_height: f32, content:
     let mut translated = view::col(derived(key, CONTENT_PART))
         .absolute(0.0, -state.offset())
         .carries()
+        .scroll_edges(state.offset(), state.max() - state.offset())
         .child(content);
     // Left and right edges both set: the column is as wide as the area.
     translated.style.inset.right = LengthPercentageAuto::length(0.0);

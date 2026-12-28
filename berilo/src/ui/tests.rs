@@ -3934,7 +3934,10 @@ mod behaviour {
         set(&mut ui, |s| s.compact_delay = CompactDelay::None);
         ui.set_mode(SidebarMode::Compact);
         ui.page_pointer(1.0);
-        assert_eq!(compact::slide_time(&ui), Duration::ZERO);
+        assert_eq!(
+            compact::slide_time(&ui, std::time::Duration::ZERO),
+            std::time::Duration::ZERO
+        );
     }
 
     #[test]

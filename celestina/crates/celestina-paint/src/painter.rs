@@ -4,6 +4,8 @@
 //! `src/paint/mod.rs`, plus the theme, the glyph atlas, icons and pixmaps.
 #![forbid(unsafe_code)]
 
+mod soft_scroll;
+
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::PathBuf;

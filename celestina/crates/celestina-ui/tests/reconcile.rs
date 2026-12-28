@@ -158,29 +158,29 @@ fn apply_fades_removed_and_inserted_nodes() {
     let mut tree = applied(&[0, 1, 2], t0);
     let row1 = id(&tree, Key::indexed("row", 1));
 
-    // Removed: still there, fading to 0 over Exit (150 ms).
+    // Removed: still there, fading to 0 over Exit (90 ms).
     tree.apply(rows(&[0, 2]), t0);
     tree.layout_measured(AVAILABLE, measure);
     assert_eq!(tree.node_by_key(Key::indexed("row", 1)), Some(row1));
     assert!(tree.paint_order().contains(&row1));
     assert_eq!(tree.effective_opacity(row1, t0), 1.0);
-    assert!((tree.effective_opacity(row1, ms(t0, 75)) - 0.5).abs() < 1e-3);
-    assert!(tree.is_animating(ms(t0, 100)));
-    assert_eq!(tree.effective_opacity(row1, ms(t0, 150)), 0.0);
+    assert!((tree.effective_opacity(row1, ms(t0, 45)) - 0.5).abs() < 1e-3);
+    assert!(tree.is_animating(ms(t0, 60)));
+    assert_eq!(tree.effective_opacity(row1, ms(t0, 90)), 0.0);
     // Dropped once the fade has settled.
-    tree.apply(rows(&[0, 2]), ms(t0, 150));
+    tree.apply(rows(&[0, 2]), ms(t0, 90));
     assert_eq!(tree.node_by_key(Key::indexed("row", 1)), None);
     assert!(!tree.paint_order().contains(&row1));
 
-    // Inserted: from 0 to 1 over Normal (200 ms).
+    // Inserted: from 0 to 1 over Normal (120 ms).
     let t1 = ms(t0, 300);
     tree.apply(rows(&[0, 2, 5]), t1);
     tree.layout_measured(AVAILABLE, measure);
     let row5 = id(&tree, Key::indexed("row", 5));
     assert_eq!(tree.effective_opacity(row5, t1), 0.0);
-    assert!((tree.effective_opacity(row5, ms(t1, 100)) - 0.5).abs() < 1e-3);
-    assert_eq!(tree.effective_opacity(row5, ms(t1, 200)), 1.0);
-    assert!(!tree.is_animating(ms(t1, 200)));
+    assert!((tree.effective_opacity(row5, ms(t1, 60)) - 0.5).abs() < 1e-3);
+    assert_eq!(tree.effective_opacity(row5, ms(t1, 120)), 1.0);
+    assert!(!tree.is_animating(ms(t1, 120)));
 }
 
 #[test]
@@ -217,11 +217,11 @@ fn a_key_that_returns_while_leaving_is_revived_in_place() {
     let mut tree = applied(&[0, 1, 2], t0);
     let row1 = id(&tree, Key::indexed("row", 1));
     tree.apply(rows(&[0, 2]), t0);
-    tree.apply(rows(&[0, 1, 2]), ms(t0, 75));
+    tree.apply(rows(&[0, 1, 2]), ms(t0, 45));
     tree.layout_measured(AVAILABLE, measure);
     assert_eq!(tree.node_by_key(Key::indexed("row", 1)), Some(row1));
     // It fades back from where it was, not from 0 and not from 1.
-    let now = tree.effective_opacity(row1, ms(t0, 75));
+    let now = tree.effective_opacity(row1, ms(t0, 45));
     assert!((now - 0.5).abs() < 1e-3, "{now}");
     assert_eq!(tree.effective_opacity(row1, ms(t0, 400)), 1.0);
     tree.apply(rows(&[0, 1, 2]), ms(t0, 400));

@@ -15,6 +15,7 @@
 //! `.k-vol` and `.k-mic`); each is a token candidate.
 #![forbid(unsafe_code)]
 
+use celestina_tokens::generated::motion as motion_ms;
 use std::time::Duration;
 
 use celestina_paint::Role;
@@ -28,70 +29,24 @@ use crate::{Glide, Lit, ViewCx};
 /// The corner of the icon toggle's plate under the pointer, px (the
 /// preview's `.ig` `border-radius`).
 const ICON_TOGGLE_RADIUS: f32 = 10.0;
-/// How long a Wi-Fi arc takes to fade, linear (the preview's `.ar`
-/// opacity transition).
-const ARC_FADE: Duration = Duration::from_millis(180);
-/// How long a Wi-Fi arc takes to rise or fall, on the standard curve (the
-/// preview's `.ar` transform transition).
-const ARC_SHIFT: Duration = Duration::from_millis(300);
-/// The wait of each Wi-Fi arc after the one inside it as the glyph turns
-/// on: the middle arc starts this late, the outer one twice as late (the
-/// preview's `.a2` and `.a3` delays, .08 s and .16 s). Turning off they
-/// fall together.
-const ARC_STAGGER: Duration = Duration::from_millis(80);
 /// A Wi-Fi arc's opacity while the glyph is off (the preview's
 /// `.k-wifi[aria-checked=false] .ar`).
 const ARC_OFF_OPACITY: f32 = 0.2;
 /// How far a Wi-Fi arc sits lower while the glyph is off, grid units (the
 /// same rule's `translateY(2px)` in the glyph's viewBox).
 const ARC_DROP: f32 = 2.0;
-/// How long the Bluetooth rune takes to dim or light, linear (the
-/// preview's `.bd` opacity transition).
-const RUNE_FADE: Duration = Duration::from_millis(200);
 /// The Bluetooth rune's opacity while it is off (the preview's
 /// `.k-bt[aria-checked=false] .bd`).
 const RUNE_OFF_OPACITY: f32 = 0.5;
 /// How far the bell tips as it turns on, degrees, counter-clockwise on
 /// screen (the preview's `.k-bell.on .bd` `rotate(-10deg)`).
 const BELL_TILT_DEGREES: f32 = 10.0;
-/// How long the bell takes to tip, on the standard curve (the preview's
-/// `.bd` transform transition).
-const BELL_TILT: Duration = Duration::from_millis(300);
 /// The bell's opacity while it is on (the preview's `.k-bell.on .bd`).
 const BELL_ON_OPACITY: f32 = 0.5;
-/// How long the bell's strike waits after it starts to tip, as it turns
-/// on (the preview's `.k-bell.on .dr` `transition-delay`).
-const BELL_STRIKE_DELAY: Duration = Duration::from_millis(100);
-/// How long the slash takes to be drawn or taken back, on the standard
-/// curve (the preview's `.dr` dash-offset transition).
-const SLASH_DRAW: Duration = Duration::from_millis(300);
-/// How long a speaker wave takes to fade, linear (the shell preview's `.wv`
-/// opacity transition).
-const WAVE_FADE: Duration = Duration::from_millis(180);
-/// How long a speaker wave takes to move, on the standard curve (the shell
-/// preview's `.wv` transform transition).
-const WAVE_MOVE: Duration = Duration::from_millis(300);
 /// How far a speaker wave moves left as the speaker is muted, grid units
 /// (the shell preview's `.k-vol.on .wv` `translateX(-5px)` in the glyph's
 /// viewBox).
 const WAVE_SHIFT: f32 = 5.0;
-/// How long the near wave waits as the speaker is muted (the shell
-/// preview's `.k-vol.on .w1` delay, .07 s); the far one goes at once.
-const NEAR_WAVE_MUTE_DELAY: Duration = Duration::from_millis(70);
-/// How long the far wave waits as the speaker is unmuted (the shell
-/// preview's `.k-vol:not(.on) .w2` delay, .08 s); the near one goes at once.
-const FAR_WAVE_UNMUTE_DELAY: Duration = Duration::from_millis(80);
-/// How long a stroke of the speaker's cross takes to be drawn or taken
-/// back, on the standard curve (the shell preview's `.x` dash-offset
-/// transition).
-const CROSS_DRAW: Duration = Duration::from_millis(220);
-/// How long each stroke of the cross waits as the speaker is muted (the
-/// shell preview's `.k-vol.on .x2` delay, .1 s, and none for `.x1`); taken
-/// back, both go at once.
-const CROSS_MUTE_DELAYS: [Duration; 2] = [Duration::ZERO, Duration::from_millis(100)];
-/// How long the microphone takes to dim or light, linear (the shell
-/// preview's `.bd` opacity transition).
-const MIC_FADE: Duration = Duration::from_millis(200);
 /// The microphone's opacity while it is muted (the shell preview's
 /// `.k-mic.on .bd`).
 const MIC_MUTED_OPACITY: f32 = 0.5;
@@ -100,10 +55,6 @@ const CHECK_SIZE: f32 = 16.0;
 /// The width of the check's stroke, grid units (the preview's `.tk svg`
 /// `stroke-width`).
 const CHECK_STROKE: f32 = 3.0;
-/// How long the check takes to draw itself as the capsule turns on, on the
-/// standard curve (the preview's `ig-d24` animation under `.go`); it is
-/// taken back over the normal step at constant speed.
-const CHECK_DRAW: Duration = Duration::from_millis(320);
 
 /// The gliding values of the icon toggle, after the state's.
 const SLOT_COLOUR: u8 = SLOT_OWN;
@@ -206,7 +157,7 @@ fn glyph_parts(
             for (i, data) in (0u8..).zip(glyph::WIFI_ARCS) {
                 // Turning on, each arc waits for the one inside it.
                 let delay = if on {
-                    ARC_STAGGER * u32::from(i)
+                    cx.theme.motion.ms(motion_ms::ICON_DELAY_MS) * u32::from(i)
                 } else {
                     Duration::ZERO
                 };
@@ -214,13 +165,13 @@ fn glyph_parts(
                     key,
                     SLOT_ARC_FADE + i,
                     if on { 1.0 } else { ARC_OFF_OPACITY },
-                    Glide::linear(ARC_FADE).after(delay),
+                    Glide::linear(cx.theme.motion.ms(motion_ms::ICON_FADE_MS)).after(delay),
                 );
                 let drop = cx.glide(
                     key,
                     SLOT_ARC_SHIFT + i,
                     if on { 0.0 } else { ARC_DROP },
-                    Glide::standard(ARC_SHIFT).after(delay),
+                    Glide::standard(cx.theme.motion.ms(motion_ms::ICON_MOVE_MS)).after(delay),
                 );
                 let path = glyph::outline(data, placing.shifted(0.0, drop));
                 parts.push(line(path, ink.alpha(fade)));
@@ -231,13 +182,18 @@ fn glyph_parts(
                 key,
                 SLOT_RUNE,
                 if on { 1.0 } else { RUNE_OFF_OPACITY },
-                Glide::linear(RUNE_FADE),
+                Glide::linear(cx.theme.motion.ms(motion_ms::ICON_SOFT_FADE_MS)),
             );
             parts.push(line(
                 glyph::outline(glyph::BLUETOOTH, placing),
                 ink.alpha(rune),
             ));
-            let slash = cx.glide(key, SLOT_SLASH, amount(!on), Glide::standard(SLASH_DRAW));
+            let slash = cx.glide(
+                key,
+                SLOT_SLASH,
+                amount(!on),
+                Glide::standard(cx.theme.motion.ms(motion_ms::ICON_MOVE_MS)),
+            );
             if let Some(path) = glyph::drawn(&glyph::SLASH, glyph::SLASH_DASH, slash, placing) {
                 parts.push(line(path, ink));
             }
@@ -247,9 +203,14 @@ fn glyph_parts(
                 key,
                 SLOT_RUNE,
                 if on { BELL_ON_OPACITY } else { 1.0 },
-                Glide::linear(RUNE_FADE),
+                Glide::linear(cx.theme.motion.ms(motion_ms::ICON_SOFT_FADE_MS)),
             );
-            let tilt = cx.glide(key, SLOT_TILT, amount(on), Glide::standard(BELL_TILT));
+            let tilt = cx.glide(
+                key,
+                SLOT_TILT,
+                amount(on),
+                Glide::standard(cx.theme.motion.ms(motion_ms::ICON_MOVE_MS)),
+            );
             let turn = -BELL_TILT_DEGREES.to_radians() * tilt;
             for data in glyph::BELL {
                 let body = glyph::outline(data, placing);
@@ -259,7 +220,7 @@ fn glyph_parts(
             // The strike waits for the tip as it is drawn; taken back it
             // goes at once.
             let delay = if on {
-                BELL_STRIKE_DELAY
+                cx.theme.motion.ms(motion_ms::ICON_DELAY_LONG_MS)
             } else {
                 Duration::ZERO
             };
@@ -267,7 +228,7 @@ fn glyph_parts(
                 key,
                 SLOT_SLASH,
                 amount(on),
-                Glide::standard(SLASH_DRAW).after(delay),
+                Glide::standard(cx.theme.motion.ms(motion_ms::ICON_MOVE_MS)).after(delay),
             );
             if let Some(path) = glyph::drawn(&glyph::SLASH, glyph::SLASH_DASH, strike, placing) {
                 parts.push(line(path, ink));
@@ -278,34 +239,35 @@ fn glyph_parts(
             for (i, data) in (0u8..).zip(glyph::SPEAKER_WAVES) {
                 // Muting, the near wave waits; unmuting, the far one does.
                 let delay = match (on, i) {
-                    (true, 0) => NEAR_WAVE_MUTE_DELAY,
-                    (false, 1) => FAR_WAVE_UNMUTE_DELAY,
+                    (true, 0) => cx.theme.motion.ms(motion_ms::ICON_DELAY_SHORT_MS),
+                    (false, 1) => cx.theme.motion.ms(motion_ms::ICON_DELAY_MS),
                     _ => Duration::ZERO,
                 };
                 let fade = cx.glide(
                     key,
                     SLOT_WAVE_FADE + i,
                     amount(!on),
-                    Glide::linear(WAVE_FADE).after(delay),
+                    Glide::linear(cx.theme.motion.ms(motion_ms::ICON_FADE_MS)).after(delay),
                 );
                 let shift = cx.glide(
                     key,
                     SLOT_WAVE_SHIFT + i,
                     if on { -WAVE_SHIFT } else { 0.0 },
-                    Glide::standard(WAVE_MOVE).after(delay),
+                    Glide::standard(cx.theme.motion.ms(motion_ms::ICON_MOVE_MS)).after(delay),
                 );
                 let path = glyph::outline(data, placing.shifted(shift, 0.0));
                 parts.push(line(path, ink.alpha(fade)));
             }
-            for (i, (stroke, delay)) in
-                (0u8..).zip(glyph::SPEAKER_CROSS.iter().zip(CROSS_MUTE_DELAYS))
-            {
+            for (i, (stroke, delay)) in (0u8..).zip(glyph::SPEAKER_CROSS.iter().zip([
+                Duration::ZERO,
+                cx.theme.motion.ms(motion_ms::ICON_DELAY_LONG_MS),
+            ])) {
                 let delay = if on { delay } else { Duration::ZERO };
                 let drawn = cx.glide(
                     key,
                     SLOT_CROSS + i,
                     amount(on),
-                    Glide::standard(CROSS_DRAW).after(delay),
+                    Glide::standard(cx.theme.motion.ms(motion_ms::ICON_CROSS_MS)).after(delay),
                 );
                 if let Some(path) = glyph::drawn(stroke, glyph::SPEAKER_CROSS_DASH, drawn, placing)
                 {
@@ -318,12 +280,17 @@ fn glyph_parts(
                 key,
                 SLOT_RUNE,
                 if on { MIC_MUTED_OPACITY } else { 1.0 },
-                Glide::linear(MIC_FADE),
+                Glide::linear(cx.theme.motion.ms(motion_ms::ICON_SOFT_FADE_MS)),
             );
             for data in glyph::MICROPHONE {
                 parts.push(line(glyph::outline(data, placing), ink.alpha(body)));
             }
-            let slash = cx.glide(key, SLOT_SLASH, amount(on), Glide::standard(SLASH_DRAW));
+            let slash = cx.glide(
+                key,
+                SLOT_SLASH,
+                amount(on),
+                Glide::standard(cx.theme.motion.ms(motion_ms::ICON_MOVE_MS)),
+            );
             if let Some(path) = glyph::drawn(&glyph::SLASH, glyph::SLASH_DASH, slash, placing) {
                 parts.push(line(path, ink));
             }
@@ -472,7 +439,7 @@ fn capsule_view(lit: Lit, key: Key, on: bool, cx: &ViewCx<'_>) -> View {
         SLOT_CHECK,
         amount(on),
         if on {
-            Glide::standard(CHECK_DRAW)
+            Glide::standard(cx.theme.motion.ms(motion_ms::ICON_CHECK_MS))
         } else {
             normal
         },

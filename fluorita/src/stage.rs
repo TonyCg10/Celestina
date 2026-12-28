@@ -16,7 +16,7 @@ use celestina_app::{
     worker::{Delivery, Posts},
     Glide, Key, Rect, UiEvent, View, ViewCx,
 };
-use celestina_app_kit::media::{IdleClock, Reveal, Shown, Size, Slide, ZoomState, REDUCED_FADE};
+use celestina_app_kit::media::{IdleClock, Reveal, Shown, Size, Slide, ZoomState};
 use celestina_image::{DecodeError, Decoded, MAX_TARGET_DIMENSION, MAX_TARGET_PIXELS};
 use celestina_media::{
     media_chrome::{
@@ -31,6 +31,7 @@ use celestina_media::{
 };
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::{ambient, type_scale};
+use celestina_ui::MotionMs;
 use celestina_ui::{view, ListKey};
 use fluorita_core::{Continuation, MediaKind, PlaybackRequest, PlaybackState, Stream};
 use fluorita_engine::{Client, SessionSnapshot};
@@ -46,8 +47,6 @@ use crate::{
     thumbnails::{Pictures, Thumbs},
 };
 
-/// The sharp picture's fade over the poster, and a film's first frame's.
-const SHARPEN: Duration = Duration::from_millis(150);
 /// How long the stage waits for a picture to grow before it opens anyway.
 const BEGIN_WITHIN: Duration = Duration::from_millis(250);
 /// How long nothing at all shows before the loading word does.
@@ -58,10 +57,6 @@ const CELL_VISIBLE: f32 = 0.4;
 const PREVIEW_REACH: usize = 1;
 /// The chrome's rest before it fades. Token candidate.
 pub const IDLE: Duration = Duration::from_millis(2500);
-/// A new zoom level is reached over this long, as a wheel notch scrolls.
-const ZOOM_GLIDE: Duration = Duration::from_millis(180);
-/// The chrome's fade. Token candidate.
-const FADE: Duration = Duration::from_millis(200);
 /// The largest zoom a decode follows (screen × 4).
 pub const DECODE_FACTOR_MAX: f32 = 4.0;
 /// How near the confirmed position must be to a seek's target for it to be done.
@@ -277,6 +272,8 @@ pub struct Stage {
     /// The reveal starts when the first picture can show (so the grow is
     /// seen), or [`BEGIN_WITHIN`] after the stage opened.
     reveal: Reveal,
+    /// The window's duration ladder.
+    ladder: MotionMs,
     begun: bool,
     opened: Instant,
     from_cell: bool,
@@ -320,8 +317,13 @@ pub struct Stage {
 
 impl Stage {
     /// Opens `opening` at `now`; the asks of its first item.
-    pub fn open(opening: Opening, now: Instant, reduced_motion: bool) -> (Stage, Vec<Ask>) {
-        let reveal = Reveal::open(now, opening.cell.is_some(), reduced_motion);
+    pub fn open(
+        opening: Opening,
+        now: Instant,
+        reduced_motion: bool,
+        ladder: MotionMs,
+    ) -> (Stage, Vec<Ask>) {
+        let reveal = Reveal::open(now, opening.cell.is_some(), reduced_motion, &ladder);
         let index = opening.index.min(opening.items.len().saturating_sub(1));
         let mut idle = IdleClock::new(IDLE);
         idle.poke(now);
@@ -331,6 +333,7 @@ impl Stage {
             view: opening.view,
             scale: opening.scale.max(0.5),
             reveal,
+            ladder,
             begun: false,
             opened: now,
             from_cell: opening.cell.is_some(),
@@ -414,7 +417,7 @@ impl Stage {
     fn begin(&mut self, now: Instant) {
         if !self.begun {
             self.begun = true;
-            self.reveal = Reveal::open(now, self.from_cell, self.reduced);
+            self.reveal = Reveal::open(now, self.from_cell, self.reduced, &self.ladder);
         }
     }
 
@@ -925,12 +928,14 @@ impl Stage {
             Some(held) => {
                 let sharp = held.shown.is_some();
                 self.pictured = held;
-                sharp.then(|| self.now.checked_sub(SHARPEN)).flatten()
+                sharp
+                    .then(|| self.now.checked_sub(self.ladder.normal_time()))
+                    .flatten()
             }
             None => None,
         };
         self.frame_since.set(None);
-        self.slide.go(index, now, self.reduced);
+        self.slide.go(index, now, self.reduced, &self.ladder);
         let mut asks = self.enter();
         if was_timed && !self.current().is_some_and(Entry::timed) {
             asks.insert(0, Ask::Stop);
@@ -1061,9 +1066,9 @@ impl Stage {
     /// How long the sharp picture takes to show over the poster.
     fn sharpen(&self) -> Duration {
         if self.reduced {
-            REDUCED_FADE
+            self.ladder.fast_time()
         } else {
-            SHARPEN
+            self.ladder.normal_time()
         }
     }
 
@@ -1091,7 +1096,7 @@ impl Stage {
             stage_root(),
             0,
             if visible { 1.0 } else { 0.0 },
-            Glide::linear(FADE),
+            Glide::linear(cx.theme.motion.normal_time()),
         );
         let chrome = self.chrome(pictures, cx);
         let zoom = self.shown_zoom(entry, cx);
@@ -1202,6 +1207,9 @@ impl Stage {
         };
         let alpha = |since: Option<Instant>| {
             since.map_or(0.0, |at| {
+                if self.sharpen().is_zero() {
+                    return 1.0;
+                }
                 (now.saturating_duration_since(at).as_secs_f32() / self.sharpen().as_secs_f32())
                     .clamp(0.0, 1.0)
             })
@@ -1241,7 +1249,7 @@ impl Stage {
         let key = Key::indexed("fluorita-stage-zoom-glide", id);
         let level = self.zoom.level;
         let changed = level != self.zoom_seen.replace(level);
-        let moving = Glide::standard(ZOOM_GLIDE);
+        let moving = Glide::standard(cx.theme.motion.normal_time());
         let shown_level = cx.glide(key, 0, level, moving);
         let travel = if changed || shown_level != level {
             moving

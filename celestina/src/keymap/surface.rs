@@ -475,10 +475,10 @@ mod tests {
     fn the_fade_ends_with_nothing_to_draw() {
         let (mut face, world, t0) = shown();
         face.leave_mode(ms(t0, 500));
-        assert!(step(&mut face, world.content(1, false), ms(t0, 600)));
-        assert!(!face.faded(ms(t0, 699)));
-        assert!(!step(&mut face, world.content(1, false), ms(t0, 700)));
-        assert!(face.faded(ms(t0, 700)));
+        assert!(step(&mut face, world.content(1, false), ms(t0, 560)));
+        assert!(!face.faded(ms(t0, 619)));
+        assert!(!step(&mut face, world.content(1, false), ms(t0, 620)));
+        assert!(face.faded(ms(t0, 620)));
     }
 
     #[test]
