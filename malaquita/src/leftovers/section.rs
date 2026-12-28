@@ -210,6 +210,7 @@ pub fn remains_view(remains: &Remains, failed: &Report, width: f32, cx: &ViewCx<
     .min_width(0.0);
     blocks.push(
         view::row(Key::named("malaquita-remains-bar"))
+            .padding_xy(cx.theme.metrics.plate_padding + cx.theme.spacing.sm, 0.0)
             .gap(cx.theme.spacing.sm)
             .align(Align::Center)
             .child(sum)

@@ -213,3 +213,16 @@ and installs Calisto's window-approval release.
 - **Pass condition:** the page says Calisto does not answer and what it shows instead; nothing observed only by name comes marked without a reason
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-MAL-20 — Cards, maintenance margins and installed icons
+
+- **Status:** pending
+- **Related implementation:** `MAL-4`
+- **Requires:** the landed and deployed `malaquita`
+- **Procedure:** open Explorar, Mantenimiento and Instalados.
+- **Pass condition:** the chips of the featured cards keep a margin below; in
+  Mantenimiento the total, the headings, the footer and the folder button line
+  up with the rows; applications in Instalados show their icons.
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+

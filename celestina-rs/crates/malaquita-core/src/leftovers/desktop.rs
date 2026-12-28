@@ -28,6 +28,8 @@ pub struct DesktopEntry {
     pub wm_class: Option<String>,
     /// The program of `Exec`, without its folder.
     pub program: Option<String>,
+    /// `Icon`: a theme name or an absolute path.
+    pub icon: Option<String>,
 }
 
 /// Reads the `[Desktop Entry]` group of the file called `id.desktop`.
@@ -38,6 +40,7 @@ pub fn parse_desktop(id: &str, text: &str) -> DesktopEntry {
         name: None,
         wm_class: None,
         program: None,
+        icon: None,
     };
     let mut main = false;
     for line in text.lines() {
@@ -57,6 +60,7 @@ pub fn parse_desktop(id: &str, text: &str) -> DesktopEntry {
             "Name" => entry.name = Some(value.to_owned()),
             "StartupWMClass" => entry.wm_class = Some(value.to_owned()),
             "Exec" => entry.program = program(value),
+            "Icon" => entry.icon = Some(value.to_owned()),
             _ => {}
         }
     }
@@ -81,11 +85,12 @@ mod tests {
     fn the_main_group_gives_name_class_and_program() {
         let entry = parse_desktop(
             "zen",
-            "[Desktop Entry]\nName=Zen Browser\nStartupWMClass=zen\nExec=env A=1 /opt/zen/zen %u\n[Desktop Action x]\nName=Other\n",
+            "[Desktop Entry]\nName=Zen Browser\nStartupWMClass=zen\nExec=env A=1 /opt/zen/zen %u\nIcon=zen\n[Desktop Action x]\nName=Other\n",
         );
         assert_eq!(entry.name.as_deref(), Some("Zen Browser"));
         assert_eq!(entry.wm_class.as_deref(), Some("zen"));
         assert_eq!(entry.program.as_deref(), Some("zen"));
+        assert_eq!(entry.icon.as_deref(), Some("zen"));
     }
 
     #[test]

@@ -278,6 +278,7 @@ fn featured_card(at: usize, hit: &Hit, width: f32, cx: &ViewCx<'_>) -> View {
     card.style.padding.left = LengthPercentage::length(theme.spacing.md);
     card.style.padding.right = LengthPercentage::length(theme.spacing.md);
     card.style.padding.top = LengthPercentage::length(theme.spacing.md);
+    card.style.padding.bottom = LengthPercentage::length(theme.spacing.md);
     card
 }
 

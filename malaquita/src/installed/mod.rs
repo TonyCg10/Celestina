@@ -3,7 +3,11 @@
 
 pub mod plan;
 
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    time::Duration,
+};
 
 use calisto_client::appimages::{AppimageItem, AppimageScanState};
 use calisto_client::{Reason, X11Support};
@@ -20,9 +24,11 @@ use celestina_ui::{
 use malaquita_core::{
     alpm_read::{AlpmDb, InstallReason, PackageDb, PkgInfo},
     appimage::is_installed,
+    catalog::appstream::Icon,
     flatpak::{parse_list, InstalledApp},
     history::epoch,
     install::HelperState,
+    leftovers::parse_desktop,
     search::Origin,
 };
 
@@ -48,6 +54,8 @@ pub struct InstalledData {
     /// The dependencies nothing needs (`pacman -Qdtq`).
     pub orphans: HashSet<String>,
     pub flatpaks: Vec<InstalledApp>,
+    /// The icon each package's own desktop entry names, by package.
+    pub icons: HashMap<String, Icon>,
 }
 
 /// Reads the real machine; blocks.
@@ -57,6 +65,16 @@ pub struct InstalledData {
 pub fn read_system() -> Result<InstalledData, String> {
     let db = AlpmDb::open().map_err(|error| error.to_string())?;
     let packages = db.installed();
+    let icons = db
+        .package_apps()
+        .into_iter()
+        .filter_map(|apps| {
+            let icon = desktop_icon(&apps.name, &apps.desktops, |path| {
+                std::fs::read_to_string(Path::new("/").join(path)).ok()
+            })?;
+            Some((apps.name, icon))
+        })
+        .collect();
     let orphans = exec::which("pacman")
         .and_then(|pacman| {
             exec::capture(&pacman, &["-Qdtq"], Duration::from_secs(20), 1 << 20).ok()
@@ -83,6 +101,30 @@ pub fn read_system() -> Result<InstalledData, String> {
         packages,
         orphans,
         flatpaks,
+        icons,
+    })
+}
+
+/// The icon of `package`: from the desktop entry called like it, else from the
+/// first of its entries that names one.
+fn desktop_icon(
+    package: &str,
+    desktops: &[String],
+    read: impl Fn(&str) -> Option<String>,
+) -> Option<Icon> {
+    let id = |path: &str| {
+        let file = path.rsplit('/').next().unwrap_or(path);
+        file.strip_suffix(".desktop").unwrap_or(file).to_owned()
+    };
+    let own = desktops.iter().filter(|path| id(path) == package);
+    let others = desktops.iter().filter(|path| id(path) != package);
+    own.chain(others).find_map(|path| {
+        let name = parse_desktop(&id(path), &read(path)?).icon?;
+        Some(if name.starts_with('/') {
+            Icon::File(name.into())
+        } else {
+            Icon::Stock(name)
+        })
     })
 }
 
@@ -119,6 +161,7 @@ pub struct Row {
     pub explicit: bool,
     pub orphan: bool,
     pub installed_at: i64,
+    pub icon: Option<Icon>,
 }
 
 impl Row {
@@ -195,6 +238,7 @@ pub fn appimage_rows(items: &[AppimageItem], x11: X11Support) -> Vec<Row> {
                 .as_deref()
                 .and_then(|at| epoch(&at.replace('Z', "+0000")))
                 .unwrap_or(0),
+            icon: None,
         })
         .collect()
 }
@@ -214,6 +258,7 @@ pub fn rows_of(data: &InstalledData) -> Vec<Row> {
             explicit: info.reason != Some(InstallReason::Dependency),
             orphan: data.orphans.contains(&info.name),
             installed_at: info.install_date.unwrap_or(0),
+            icon: data.icons.get(&info.name).cloned(),
         })
         .collect();
     rows.extend(data.flatpaks.iter().map(|app| Row {
@@ -233,6 +278,8 @@ pub fn rows_of(data: &InstalledData) -> Vec<Row> {
         explicit: true,
         orphan: false,
         installed_at: 0,
+        // A Flatpak exports its icon to the theme under its application id.
+        icon: Some(Icon::Stock(app.id.clone())),
     }));
     rows
 }
@@ -483,7 +530,7 @@ impl Installed {
         let spec = RowSpec {
             lead: Lead::View(tile(
                 Key::indexed("malaquita-installed-tile", seed),
-                None,
+                row.icon.as_ref(),
                 glyph,
                 size::GLYPH_TILE,
             )),
@@ -904,3 +951,30 @@ impl SectionView for Installed {
 
 #[allow(dead_code)]
 const _SECTION: Section = Section::Installed;
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+
+    #[test]
+    fn a_package_shows_the_icon_of_its_own_desktop_entry() {
+        let desktops = vec!["a/extra.desktop".to_owned(), "a/gimp.desktop".to_owned()];
+        let read = |path: &str| {
+            let icon = if path.ends_with("gimp.desktop") {
+                "gimp"
+            } else {
+                "/opt/x.png"
+            };
+            Some(format!("[Desktop Entry]\nIcon={icon}\n"))
+        };
+        assert_eq!(
+            desktop_icon("gimp", &desktops, read),
+            Some(Icon::Stock("gimp".to_owned()))
+        );
+        assert_eq!(
+            desktop_icon("other", &desktops, read),
+            Some(Icon::File("/opt/x.png".into()))
+        );
+        assert_eq!(desktop_icon("gimp", &[], read), None);
+    }
+}

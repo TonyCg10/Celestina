@@ -1,0 +1,27 @@
+# MAL-4 exact change inventory
+
+Base revision	78e7b39815983df8a2345842e9f34ebbf7e67467
+Pathspec	celestina-rs/crates/malaquita-core/src/leftovers/desktop.rs
+Pathspec	docs/evidence/2026-12-28-mal-4.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/MAL-4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	malaquita/VALIDATION.md
+Pathspec	malaquita/src/explore/mod.rs
+Pathspec	malaquita/src/fake.rs
+Pathspec	malaquita/src/installed/mod.rs
+Pathspec	malaquita/src/leftovers/section.rs
+Pathspec	malaquita/src/maintenance/mod.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+6	1	771df61d5207e17d1b3683bed163d784994081f0b0cf2aeff8fa557a5ba26612	celestina-rs/crates/malaquita-core/src/leftovers/desktop.rs
+48	0	7964b660a9b6a394a6bc7da09ff0ec2a8799c3f616bf6dde4e0e44b0552e37c3	docs/evidence/2026-12-28-mal-4.md
+27	0	self	docs/inventories/2026-11-25-cel-tracks-docs/MAL-4.numstat.tsv
+1	0	823a87fa1ea49cf5615cd10f1d3d16042af12323a5215c625a24495006c7ffd8	docs/plans/active/2026-11-25-cel-tracks-docs.md
+13	0	bb86dc9066b191f269fca7196237586e45da11fbb9e440b5964914ac2a745eea	malaquita/VALIDATION.md
+1	0	9b14a43b900995549ed36c8c9cc83585d17c3c6f480682853ce62574e4010209	malaquita/src/explore/mod.rs
+1	0	c40fb5612a8cb106b81195ac0ed492a5b275abda72caa5686e12452d339bebe5	malaquita/src/fake.rs
+76	2	3ec0133ead453a19a926901fa000566b5480b197aa941a4f5ab6b85f4dc2112b	malaquita/src/installed/mod.rs
+1	0	984ed120df6e03226aa3ab9085f6664127117094f4268b16c7306050ee8f899a	malaquita/src/leftovers/section.rs
+17	3	a0968c0e5b736c3bd506342a36e58cf7d4513c57fcc31d8dec064ed78b140333	malaquita/src/maintenance/mod.rs

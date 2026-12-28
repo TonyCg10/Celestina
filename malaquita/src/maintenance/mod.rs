@@ -13,6 +13,7 @@ use celestina_app::{
 };
 use celestina_app_pieces::{row as list_row, Cut, Lead, RowSpec};
 use celestina_paint::{Role, Weight};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Align, Key};
 use malaquita_core::{
     alpm_read::{AlpmDb, PackageDb},
@@ -340,6 +341,8 @@ impl SectionView for Maintenance {
         };
         let width = area.0;
         let inner = width - 2.0 * theme.metrics.plate_padding;
+        // Where a row's content starts inside its card.
+        let row_inset = theme.metrics.plate_padding + theme.spacing.sm;
         let mut content = flat_column(Key::named("malaquita-maint-col"), width, theme);
         if let Some(state) = self.blocked() {
             content = content.children(helper_hint(state, width, cx));
@@ -361,6 +364,7 @@ impl SectionView for Maintenance {
         let blocked = self.blocked().is_some() && Self::chosen_privileged(&read.rows);
         content = content.child(
             view::row(Key::named("malaquita-maint-bar"))
+                .padding_xy(row_inset, 0.0)
                 .gap(theme.spacing.sm)
                 .align(Align::Center)
                 .child(text)
@@ -385,7 +389,11 @@ impl SectionView for Maintenance {
             let seed = id_of(&format!("maint{index}"));
             let enabled = row.disabled.is_none() && row.id != RowId::UserCache;
             let lead = if row.id == RowId::UserCache {
-                Lead::None
+                // Keeps the heading in the column of the titles below.
+                Lead::View(
+                    view::row(Key::indexed("malaquita-maint-nolead", seed))
+                        .width(control::CHECK_CAPSULE_WIDTH),
+                )
             } else {
                 Lead::View(check_capsule(row_key(index), row.selected, enabled, cx).label(title))
             };
@@ -459,7 +467,7 @@ impl SectionView for Maintenance {
                     rows.push(dir);
                 }
                 if row.items.len() > FIRST_DIRS {
-                    rows.push(celestina_app::controls::button(
+                    let more = celestina_app::controls::button(
                         dirs_key(),
                         &copy::maintenance::other_dirs(
                             self.dirs_open,
@@ -468,7 +476,13 @@ impl SectionView for Maintenance {
                         ButtonKind::Cancel,
                         true,
                         cx,
-                    ));
+                    );
+                    rows.push(
+                        view::col(Key::named("malaquita-maint-more"))
+                            .width(inner)
+                            .padding_xy(theme.spacing.sm, 0.0)
+                            .child(more),
+                    );
                 }
             }
         }

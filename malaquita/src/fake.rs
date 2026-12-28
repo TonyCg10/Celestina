@@ -454,6 +454,7 @@ impl Source for Scripted {
         packages.extend([old, ninja]);
         Ok(InstalledData {
             packages,
+            icons: Default::default(),
             orphans: HashSet::from(["libold".to_owned()]),
             flatpaks: vec![InstalledApp {
                 id: "org.mozilla.firefox".to_owned(),
