@@ -6,7 +6,7 @@ use celestina_shell::notifications::{Action as NoticeAction, Notification, Urgen
 use super::*;
 use crate::notifications::banners;
 
-fn notice(id: u32, buttons: &[&str]) -> Notification {
+pub(super) fn notice(id: u32, buttons: &[&str]) -> Notification {
     Notification {
         id,
         app_name: "app".to_owned(),
@@ -25,6 +25,8 @@ fn notice(id: u32, buttons: &[&str]) -> Notification {
             })
             .collect(),
         urgency: Urgency::Normal,
+        progress: None,
+        transient: false,
         posted_ms: 0,
         expires_at_ms: None,
         read: false,

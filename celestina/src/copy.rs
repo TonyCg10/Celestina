@@ -2621,6 +2621,70 @@ pub fn updates_last_try(minutes: u64) -> String {
     }
 }
 
+/// The buttons of a live activity on the Island (CEL-D-049): "Cancel",
+/// "Silence", "Answer", "Hang up", "Hide", "Move to the bar" and "Return to
+/// the Island".
+pub const LIVE_CANCEL: &str = "Cancelar";
+pub const LIVE_MUTE: &str = "Silenciar";
+pub const LIVE_ANSWER: &str = "Responder";
+/// The title of a call whose caller gave neither name nor number.
+pub const LIVE_CALL_UNKNOWN: &str = "Número desconocido";
+
+/// The line under a call, naming the phone.
+#[must_use]
+pub fn live_call(ringing: bool, phone: &str) -> String {
+    let what = if ringing {
+        "Llamada entrante"
+    } else {
+        "En llamada"
+    };
+    if phone.is_empty() {
+        what.to_owned()
+    } else {
+        format!("{what} en {phone}")
+    }
+}
+
+/// The name of the microphone's dot and the title of its row.
+#[must_use]
+pub fn live_mic(who: &str) -> String {
+    if who.is_empty() {
+        "Se está usando el micrófono".to_owned()
+    } else {
+        format!("{who} usa el micrófono")
+    }
+}
+
+pub const LIVE_MIC_MUTED: &str = "Silenciado";
+pub const LIVE_MIC_MUTE: &str = "Silenciar micrófono";
+pub const LIVE_MIC_UNMUTE: &str = "Activar micrófono";
+pub const LIVE_SCREEN: &str = "Se está compartiendo la pantalla";
+pub const LIVE_SCREEN_STOP: &str = "Dejar de compartir";
+/// The minimized windows the Island keeps ("Kept windows").
+pub const LIVE_WINDOWS: &str = "Ventanas guardadas";
+pub const LIVE_HANG_UP: &str = "Colgar";
+pub const LIVE_HIDE: &str = "Ocultar";
+pub const LIVE_TO_BAR: &str = "Pasar a la barra";
+pub const LIVE_TO_ISLAND: &str = "Devolver a la Isla";
+/// The "En vivo" page, its empty note and where a row's activity shows.
+pub const PAGE_LIVE: &str = "En vivo";
+pub const LIVE_EMPTY: &str = "Nada en curso";
+pub const LIVE_IN_ISLAND: &str = "en la Isla";
+pub const LIVE_IN_BAR: &str = "en la barra";
+pub const LIVE_HIDDEN: &str = "oculto";
+
+/// How many live activities found no side ("+1").
+#[must_use]
+pub fn live_more(count: usize) -> String {
+    format!("+{count}")
+}
+
+/// The accessible name of that count ("1 more live").
+#[must_use]
+pub fn live_more_name(count: usize) -> String {
+    format!("{count} más en vivo")
+}
+
 #[cfg(test)]
 mod updates_copy_tests {
     use super::*;

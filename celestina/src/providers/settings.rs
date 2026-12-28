@@ -23,8 +23,8 @@ use std::time::Duration;
 
 use celestina_core::atomic_file::{self, Published};
 use celestina_settings::shell_file::{
-    self, Duties, Energy, LauncherView, Location, Settings, Store, UpdateError, WallpaperSettings,
-    WriteOutcome, MAX_FILE_BYTES,
+    self, Duties, Energy, Kind, LauncherView, Location, Place, Settings, Store, UpdateError,
+    WallpaperSettings, WriteOutcome, MAX_FILE_BYTES,
 };
 use celestina_settings::Follower;
 use celestina_wayland::Sender;
@@ -506,6 +506,16 @@ impl ShellSettings {
     /// As [`ShellSettings::set_do_not_disturb`].
     pub fn set_weather(&mut self, place: Option<Location>) -> Result<bool, ShellSettingsError> {
         self.set_merged(move |settings| settings.weather = place.clone())
+    }
+
+    /// Moves the Island's activities of `kind` to `place`, durably, over the
+    /// file as it is now. Returns whether anything changed.
+    ///
+    /// # Errors
+    ///
+    /// As [`ShellSettings::set_do_not_disturb`].
+    pub fn set_place(&mut self, kind: Kind, place: Place) -> Result<bool, ShellSettingsError> {
+        self.set_merged(move |settings| settings.island.places.set(kind, place))
     }
 
     /// Changes the energy switches, durably, the way do-not-disturb is

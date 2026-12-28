@@ -55,6 +55,8 @@
 //! - [`weather`] — the one request the shell makes, how its answer is read, and
 //!   when a reading stops counting.
 //! - [`glance`] — load levels and today's date for the bar's readings.
+//! - [`live`] — the Island's running activities: what can be done with each
+//!   and how they are laid out beside and below the time.
 //! - [`lock`] — when the shell's own session lock is started, what its
 //!   confirmations mean, and the only way to mint a proof that the session is
 //!   covered before it suspends.
@@ -92,6 +94,7 @@ pub mod keybinds;
 pub mod keyring;
 pub mod launcher;
 pub mod launcher_search;
+pub mod live;
 pub mod lock;
 pub mod media;
 pub mod nightlight;

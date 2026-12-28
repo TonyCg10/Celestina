@@ -57,6 +57,7 @@ pub mod clock;
 pub mod conn_glyph;
 pub mod connecting;
 mod level;
+pub mod live;
 pub mod media;
 pub mod network;
 pub mod notifications;
@@ -130,6 +131,8 @@ impl PieceId {
 pub struct PageId(&'static str);
 
 impl PageId {
+    /// The "En vivo" page: what runs (CEL-D-049).
+    pub const LIVE: PageId = PageId("live");
     /// The Activity page (the Workspaces piece's): workspaces and windows.
     pub const ACTIVITY: PageId = PageId("activity");
     /// The Clipboard page.
@@ -489,6 +492,7 @@ pub trait Piece: Sync {
 
 /// Every piece. The order of those with a page is the tab order.
 pub static PIECES: &[&dyn Piece] = &[
+    &live::Live,
     &workspaces::Workspaces,
     &notifications::Notifications,
     &tray::Tray,
@@ -565,6 +569,7 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "live",
                 "workspaces",
                 "notifications",
                 "tray",
@@ -590,6 +595,7 @@ mod tests {
         assert_eq!(
             PageId::all(),
             [
+                PageId::LIVE,
                 PageId::ACTIVITY,
                 PageId::NOTIFICATIONS,
                 PageId::TRAY,
@@ -758,12 +764,13 @@ mod tests {
 
     #[test]
     fn the_three_pieces_keep_their_names_pages_and_bar_keys() {
-        // The table grew in CEL-2-K: the first three entries are asserted as
-        // they were.
-        let names: Vec<&str> = PIECES.iter().take(3).map(|p| p.name()).collect();
+        // The table grew in CEL-2-K: its three first pieces with a bar widget
+        // are asserted as they were (the live piece has none, CEL-D-049).
+        let names: Vec<&str> = PIECES.iter().skip(1).take(3).map(|p| p.name()).collect();
         assert_eq!(names, ["Espacios de trabajo", "Notificaciones", "Bandeja"]);
         let pages: Vec<Option<&str>> = PIECES
             .iter()
+            .skip(1)
             .take(3)
             .map(|p| p.page().map(|e| e.id.word()))
             .collect();
@@ -1028,7 +1035,9 @@ mod key_tests {
     #[test]
     fn no_two_pieces_of_the_table_draw_the_same_node_key() {
         let everything = tests_support::Everything::new();
-        let (absent, clashes) = everything.with(survey);
+        let (mut absent, clashes) = everything.with(survey);
+        // The live piece has a page and no bar widget (CEL-D-049).
+        absent.retain(|id| *id != "live");
         assert!(
             absent.is_empty(),
             "pieces the fixture draws nothing for: {absent:?}"
@@ -1170,6 +1179,7 @@ pub(crate) mod tests_support {
             charging,
             media: None,
             mirror: Default::default(),
+            call: None,
         })
     }
 

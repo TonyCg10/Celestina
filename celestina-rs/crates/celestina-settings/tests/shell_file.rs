@@ -9,8 +9,8 @@ use std::thread;
 use std::time::Duration;
 
 use celestina_settings::shell_file::{
-    lock_within, update, LockError, Mode, Settings, UpdateError, MAX_FILE_BYTES, MAX_FOLDER_BYTES,
-    MAX_NAME_BYTES, MAX_OUTPUTS,
+    lock_within, update, Kind, LockError, Mode, Place, Settings, UpdateError, MAX_FILE_BYTES,
+    MAX_FOLDER_BYTES, MAX_NAME_BYTES, MAX_OUTPUTS,
 };
 use serde_json::{json, Value};
 
@@ -146,6 +146,30 @@ fn an_unknown_key_survives_a_wallpaper_write() {
     assert_eq!(on_disk["from_a_later_shell"], json!({"deep": [1, 2, 3]}));
     assert_eq!(on_disk["zzz"], json!("last"));
     assert_eq!(on_disk["wallpaper"]["folder"], json!("/pictures"));
+}
+
+#[test]
+fn unknown_keys_survive_a_write() {
+    let scratch = Scratch::new("island");
+    scratch.put(r#"{"mystery":[1],"island":{"future":2,"card_w":"wide","places":{"tv":"bar"}}}"#);
+
+    let updated = update(&scratch.file(), &Settings::default(), &|settings| {
+        settings.island.places.set(Kind::Music, Place::Bar);
+    })
+    .expect("updates");
+
+    assert_eq!(updated.settings.island.places.get(Kind::Music), Place::Bar);
+    assert_eq!(
+        scratch.json(),
+        json!({
+            "mystery": [1],
+            "island": {
+                "future": 2,
+                "card_w": "wide",
+                "places": {"tv": "bar", "music": "bar"},
+            },
+        })
+    );
 }
 
 #[test]

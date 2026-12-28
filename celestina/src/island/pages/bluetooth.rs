@@ -470,6 +470,7 @@ mod tests {
                 detail: crate::island::pages::steps::DetailParts::default(),
                 device: crate::island::pages::steps::DeviceParts::of(state, step),
             }),
+            live: crate::island::pages::live::nothing(),
         }
     }
 

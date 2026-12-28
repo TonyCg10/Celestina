@@ -291,6 +291,7 @@ mod tests {
             charging,
             media,
             mirror: Default::default(),
+            call: None,
         })
     }
 
@@ -321,6 +322,7 @@ mod tests {
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 media: &crate::island::pages::media::NO_MEDIA,
                 step: None,
+                live: crate::island::pages::live::nothing(),
             })
         })
     }
@@ -409,6 +411,7 @@ mod tests {
             charging: false,
             media: Some(m),
             mirror: Default::default(),
+            call: None,
         });
         let v = page_of(&state);
         for s in texts(&v) {

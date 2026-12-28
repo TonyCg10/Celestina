@@ -578,6 +578,7 @@ mod tests {
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
                 step: None,
+                live: crate::island::pages::live::nothing(),
             })
         })
     }
@@ -768,6 +769,7 @@ mod tests {
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
                 step: None,
+                live: crate::island::pages::live::nothing(),
             })
         });
         assert_eq!(wants.0, PAGE_SIZE.0);

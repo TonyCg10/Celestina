@@ -180,6 +180,8 @@ security = [
 # so the map stays whole for a smoke run by hand.
 shared = [
     "celestina/src/app.rs",
+    # The wiring of the kept windows, split out of app.rs.
+    "celestina/src/app/",
     "celestina/src/main.rs",
     "celestina/src/lib.rs",
     "celestina/src/bus.rs",

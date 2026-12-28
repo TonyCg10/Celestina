@@ -109,9 +109,6 @@ pub enum Anchoring {
     /// the output's width and tells it in the configure; the height is the
     /// spec's.
     TopWide,
-    /// Anchored to the left, top and bottom edges: the spec's width; the
-    /// compositor gives it the output's height and tells it in the configure.
-    LeftTall,
     /// Centred on the output, at the spec's size.
     Centred,
     /// Anchored to all four edges: the compositor sizes it to the output
@@ -133,7 +130,6 @@ impl Anchoring {
         match self {
             Anchoring::Top => (Anchor::TOP, size),
             Anchoring::TopWide => (Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, (0, size.1)),
-            Anchoring::LeftTall => (Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT, (size.0, 0)),
             Anchoring::Centred => (Anchor::empty(), size),
             Anchoring::Fill => (Anchor::all(), (0, 0)),
             Anchoring::Bottom => (Anchor::BOTTOM, size),
@@ -145,16 +141,15 @@ impl Anchoring {
 
 /// What a layer surface anchored so sends to `layer.set_size` to become
 /// `size` (logical px), when it last asked for `last`: nothing for a
-/// filling surface (the compositor sizes it), for a height of 0 unless the
-/// height is the output's ([`Anchoring::LeftTall`]), for a width of 0
-/// unless the width is the output's ([`Anchoring::TopWide`]), or when the
+/// filling surface (the compositor sizes it), for a height of 0, for a
+/// width of 0 unless the width is the output's ([`Anchoring::TopWide`]), or when the
 /// request would be the one already sent.
 pub(crate) fn resize_request(
     anchoring: Anchoring,
     size: (u32, u32),
     last: (u32, u32),
 ) -> Option<(u32, u32)> {
-    if anchoring == Anchoring::Fill || (size.1 == 0 && anchoring != Anchoring::LeftTall) {
+    if anchoring == Anchoring::Fill || size.1 == 0 {
         return None;
     }
     if size.0 == 0 && anchoring != Anchoring::TopWide {
@@ -197,8 +192,7 @@ pub struct LayerSpec {
     pub layer: Layer,
     pub anchor: Anchoring,
     /// Logical size; a [`Anchoring::Fill`] surface learns its size from the
-    /// configure instead, a [`Anchoring::TopWide`] one its width, and a
-    /// [`Anchoring::LeftTall`] one its height.
+    /// configure instead, a [`Anchoring::TopWide`] one its width.
     pub size: (u32, u32),
     pub exclusive_zone: i32,
     pub keyboard: KeyboardInteractivity,
@@ -2036,18 +2030,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tall_surface_resizes_by_its_width_only() {
-        assert_eq!(
-            resize_request(Anchoring::LeftTall, (300, 0), (250, 0)),
-            Some((300, 0))
-        );
-        assert_eq!(
-            resize_request(Anchoring::LeftTall, (0, 900), (250, 0)),
-            None
-        );
-    }
-
-    #[test]
     fn a_filling_surface_never_resizes() {
         assert_eq!(resize_request(Anchoring::Fill, (800, 600), (0, 0)), None);
     }
@@ -2057,17 +2039,6 @@ mod tests {
         assert_eq!(
             resize_request(Anchoring::Top, (400, 300), (200, 200)),
             Some((400, 300))
-        );
-    }
-
-    #[test]
-    fn a_tall_surface_spans_the_left_edge_and_asks_only_for_its_width() {
-        let (anchor, size) = Anchoring::LeftTall.request((250, 900));
-        assert_eq!(anchor, Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT);
-        assert_eq!(
-            size,
-            (250, 0),
-            "the compositor gives it the output's height"
         );
     }
 

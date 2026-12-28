@@ -1,4 +1,4 @@
-//! The pre-blurred shadow of a shelf thumbnail: a rounded box, black at
+//! The pre-blurred shadow of a kept window's thumbnail: a rounded box, black at
 //! [`OPACITY`], blurred once on the CPU and kept as one texture per box size.
 //! It holds nothing of any window.
 
@@ -20,7 +20,7 @@ pub const OPACITY: f32 = 0.45;
 /// How many box sizes are kept.
 pub const MAX_SHADOWS: usize = 96;
 /// The longest box side a shadow is made for.
-const MAX_SIDE: u32 = 512;
+const MAX_SIDE: u32 = 640;
 /// The radii of the three box blurs that stand for the Gaussian of [`SIGMA`]:
 /// widths of 21, 21 and 23 texels, a variance of (440 + 440 + 528) / 12, so a
 /// sigma of 10.8. Together they spread 31 texels, inside [`REACH`].
@@ -28,7 +28,7 @@ const RADII: [usize; 3] = [10, 10, 11];
 
 /// The shadow of a rounded box of `size` logical px (one texel per px):
 /// straight RGBA, black, (w + 2 REACH) by (h + 2 REACH). `None` for a zero side
-/// or one above 512. `radius` is used clamped to half the shorter side. The
+/// or one above [`MAX_SIDE`]. `radius` is used clamped to half the shorter side. The
 /// [`Baked`] is a plain width, height and RGBA here: it has no baked border, so
 /// its `content()` means nothing.
 #[must_use]
@@ -82,7 +82,7 @@ pub struct Shadows {
 impl Shadows {
     /// The shadow's texture for a box of `size`, made and uploaded on first
     /// use; when [`MAX_SHADOWS`] are kept the cache is emptied first. A size
-    /// is made with the radius of its first call: the shelf has one. Called
+    /// is made with the radius of its first call: the thumbnails have one. Called
     /// during a frame, so it releases nothing: an emptied cache's textures
     /// wait for [`Shadows::take_retired`].
     pub fn get(
@@ -103,7 +103,7 @@ impl Shadows {
                     %err,
                     width = picture.width,
                     height = picture.height,
-                    "shelf: a shadow could not be uploaded"
+                    "kept windows: a shadow could not be uploaded"
                 );
             })
             .ok();
@@ -202,10 +202,10 @@ mod tests {
         assert_eq!((tiny.width, tiny.height), (67, 67));
         assert_eq!(shadow((0, 5), 8), None);
         assert_eq!(shadow((5, 0), 8), None);
-        assert_eq!(shadow((513, 5), 8), None);
-        assert_eq!(shadow((5, 513), 8), None);
+        assert_eq!(shadow((641, 5), 8), None);
+        assert_eq!(shadow((5, 641), 8), None);
         assert_eq!(shadow((u32::MAX, u32::MAX), u32::MAX), None);
-        assert!(shadow((512, 512), 8).is_some());
+        assert!(shadow((640, 640), 8).is_some());
         assert_eq!(shadow((160, 108), 999), shadow((160, 108), 54));
     }
 

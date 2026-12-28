@@ -548,6 +548,8 @@ fn notice(id: u32) -> celestina_shell::notifications::Notification {
         desktop_entry: None,
         actions: Vec::new(),
         urgency: celestina_shell::notifications::Urgency::Normal,
+        progress: None,
+        transient: false,
         posted_ms: 0,
         expires_at_ms: None,
         read: false,

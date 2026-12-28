@@ -851,6 +851,7 @@ mod tests {
             windows,
             outputs: vec!["DP-1".to_owned()],
             focused_workspace_window: None,
+            casts: Vec::new(),
         }
     }
 

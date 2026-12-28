@@ -1,5 +1,5 @@
-//! The Island growing into a notification, the burst sheets under it, the
-//! level display and the gestures. Pure: every method takes the instant,
+//! The Island growing a notification under its clock, the burst sheets behind
+//! it, the level display and the gestures. Pure: every method takes the instant,
 //! nothing reads a clock and nothing paints. The surface that borrows the
 //! Island asks [`IslandNotice::look`] for what to draw each frame.
 
@@ -10,12 +10,13 @@ use celestina_shell::{notifications::Notification, osd::Kind};
 use celestina_ui::{Animated, Easing, Key, Motion, Reduced, LINEAR, ONE_UI};
 
 use super::banners::{self, BannerAction};
+use crate::island::state::{CAPSULE_H, TOP_GAP};
 use crate::providers::notifications::NotificationsCommand;
 use crate::sheet::motion::lerp;
 
 /// The notice's width.
 const NOTICE_W: f32 = 420.0;
-/// The notice's height, and with a row of buttons.
+/// The notice's height under the clock's line, and with a row of buttons.
 pub(crate) const NOTICE_H: f32 = 88.0;
 pub(crate) const NOTICE_H_BUTTONS: f32 = 120.0;
 /// The level display's size.
@@ -49,7 +50,7 @@ const FACE_OUT_MS: u64 = 120;
 const FACE_IN_MS: u64 = 200;
 /// Never under [`FACE_OUT_MS`]: a face comes in once the one before is gone.
 const FACE_DELAY_MS: u64 = 120;
-const CLOCK_DELAY_MS: u64 = 140;
+const REST_DELAY_MS: u64 = 140;
 const REDUCED_FADE_MS: u64 = 150;
 const SHEET_IN_MS: u64 = 200;
 const SHEET_OUT_MS: u64 = 150;
@@ -87,11 +88,47 @@ pub struct Level {
     pub muted: bool,
 }
 
-/// What sits on the Island's face.
+/// The Island at rest, which a notice grows from and goes back to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rest {
+    /// Its whole rect: the line, and the card of a live activity when one is
+    /// open under it.
+    pub rect: Rect,
+    /// The x of the clock's middle, which never moves: one side of the line
+    /// may reach further than the other.
+    pub centre: f32,
+}
+
+impl Rest {
+    /// The line alone of a resting Island at `rect`: the clock and what is
+    /// beside it.
+    #[must_use]
+    pub fn line(rect: Rect) -> Rect {
+        Rect {
+            h: CAPSULE_H.min(rect.h),
+            ..rect
+        }
+    }
+
+    /// The Island with `w` by `h` under the line: around the clock, no
+    /// narrower than it is at rest on either side.
+    fn over(&self, w: f32, h: f32) -> Rect {
+        let Rect { x, y, w: own, .. } = self.rect;
+        let half = (self.centre - x).max(x + own - self.centre).max(w / 2.0);
+        Rect {
+            x: self.centre - half,
+            y,
+            w: 2.0 * half,
+            h: CAPSULE_H + h,
+        }
+    }
+}
+
+/// What sits under the line of the Island, which always shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FaceKind {
-    /// The time, the date and the weather.
-    Clock,
+    /// What the resting Island has there: a live activity's card, or nothing.
+    Rest,
     /// The notification with this id.
     Notice(u32),
     /// The level display.
@@ -380,7 +417,7 @@ enum Shape {
 pub struct IslandNotice {
     theme: Theme,
     reduced: bool,
-    rest: Rect,
+    rest: Rest,
     /// The latest instant a call carried.
     now: Instant,
     toasts: Vec<Notification>,
@@ -420,11 +457,14 @@ impl IslandNotice {
     #[must_use]
     pub fn new(theme: &Theme, reduced: bool) -> IslandNotice {
         let now = Instant::now();
-        let rest = Rect {
-            x: 0.0,
-            y: 8.0,
-            w: 0.0,
-            h: 40.0,
+        let rest = Rest {
+            rect: Rect {
+                x: 0.0,
+                y: TOP_GAP,
+                w: 0.0,
+                h: CAPSULE_H,
+            },
+            centre: 0.0,
         };
         let mut m = IslandNotice {
             theme: theme.clone(),
@@ -444,7 +484,7 @@ impl IslandNotice {
                 curve: Easing::Bezier(ONE_UI),
             },
             geo: [Animated::new(0.0); 5],
-            faces: vec![(FaceKind::Clock, FaceClock::settled_shown(now))],
+            faces: vec![(FaceKind::Rest, FaceClock::settled_shown(now))],
             sheets: Vec::new(),
             room: banners::SURFACE_H as f32,
             listed: 0,
@@ -454,10 +494,10 @@ impl IslandNotice {
         m
     }
 
-    /// The panel Island's rest rect on this output. At rest the Island
+    /// The panel's resting Island on this output. At rest the Island
     /// follows it at once; while something shows, the flight carries on to
-    /// the notice centred on the new rect.
-    pub fn set_rest(&mut self, rest: Rect, now: Instant) {
+    /// the notice around the new one.
+    pub fn set_rest(&mut self, rest: Rest, now: Instant) {
         self.now = now;
         self.rest = rest;
         if self.shape() == Shape::Rest && !self.moving(now) {
@@ -648,7 +688,7 @@ impl IslandNotice {
         match (self.level, self.toasts.first()) {
             (Some(_), _) => FaceKind::Level,
             (None, Some(n)) => FaceKind::Notice(n.id),
-            (None, None) => FaceKind::Clock,
+            (None, None) => FaceKind::Rest,
         }
     }
 
@@ -658,25 +698,15 @@ impl IslandNotice {
 
     /// The rect and radius the Island flies to.
     fn target(&self) -> (Rect, f32) {
-        let cx = self.rest.x + self.rest.w / 2.0;
-        let radius = self.theme.radius_lg;
-        let (w, h) = match self.shape() {
-            Shape::Rest => return (self.rest, radius),
-            Shape::Level => (LEVEL_W, LEVEL_H),
-            Shape::Notice => (
+        let rect = match self.shape() {
+            Shape::Rest => self.rest.rect,
+            Shape::Level => self.rest.over(LEVEL_W, LEVEL_H),
+            Shape::Notice => self.rest.over(
                 NOTICE_W,
                 self.toasts.first().map_or(NOTICE_H, |n| self.notice_h(n)),
             ),
         };
-        (
-            Rect {
-                x: cx - w / 2.0,
-                y: self.rest.y,
-                w,
-                h,
-            },
-            radius,
-        )
+        (rect, self.theme.radius_lg)
     }
 
     fn island(&self, now: Instant) -> Rect {
@@ -736,8 +766,8 @@ impl IslandNotice {
             clock.to = (0.0, 0.0, 0.0);
             self.faces.push((wanted, clock));
         }
-        let delay = if wanted == FaceKind::Clock {
-            CLOCK_DELAY_MS
+        let delay = if wanted == FaceKind::Rest {
+            REST_DELAY_MS
         } else {
             FACE_DELAY_MS
         };
@@ -758,7 +788,8 @@ impl IslandNotice {
         } else {
             self.toasts.iter().map(|n| self.notice_h(n)).collect()
         };
-        (self.listed, self.left_out) = list_fit(&heights, self.rest.y, self.room - LIST_MARGIN);
+        let top = self.rest.rect.y + CAPSULE_H;
+        (self.listed, self.left_out) = list_fit(&heights, top, self.room - LIST_MARGIN);
         let under = heights.len().saturating_sub(1);
         let wanted: Vec<(u32, f32)> = self
             .toasts
@@ -813,7 +844,9 @@ impl IslandNotice {
         let spread = fan.clamp(0.0, 1.0);
         let (t_in, t_out) = (self.sheet_in(), self.sheet_out());
         let bottom = island.y + island.h;
-        let cx = island.x + island.w / 2.0;
+        let cx = self.rest.centre;
+        // As wide as the Island is with a notice, which its line may widen.
+        let front_w = self.rest.over(NOTICE_W, 0.0).w;
         let mut sheets = Vec::new();
         for s in &self.sheets {
             if s.gone.is_some_and(|g| now >= g + t_out) {
@@ -828,7 +861,7 @@ impl IslandNotice {
             let depth = pos.min(MAX_EDGES as f32);
             // At rest: a card the front's size, one step lower and narrower
             // per step behind, of which only the edge shows.
-            let w = NOTICE_W - EDGE_NARROW * depth;
+            let w = front_w - EDGE_NARROW * depth;
             let collapsed = Rect {
                 x: cx - w / 2.0,
                 y: island.y + EDGE_STEP * depth,
@@ -890,7 +923,7 @@ impl IslandNotice {
             .sum();
         Some(MoreLook {
             rect: Rect {
-                x: island.x + island.w / 2.0 - MORE_W / 2.0,
+                x: self.rest.centre - MORE_W / 2.0,
                 y: island.y + island.h + FAN_GAP + list,
                 w: MORE_W,
                 h: MORE_H,
@@ -923,6 +956,14 @@ mod tests {
 
     fn rest() -> Rect {
         r(870.0, 8.0, 180.0, 40.0)
+    }
+
+    /// The Island at rest at `rect`, the clock in its middle.
+    fn at(rect: Rect) -> Rest {
+        Rest {
+            rect,
+            centre: rect.x + rect.w / 2.0,
+        }
     }
 
     fn ms(t0: Instant, n: u64) -> Instant {
@@ -969,7 +1010,7 @@ mod tests {
 
     fn model() -> IslandNotice {
         let mut m = IslandNotice::new(&Theme::dark(), false);
-        m.set_rest(rest(), Instant::now());
+        m.set_rest(at(rest()), Instant::now());
         m
     }
 
@@ -987,16 +1028,13 @@ mod tests {
         assert!(!m.at_rest(t0));
         assert!(near_rect(m.look(t0).island.0, rest()));
         let end = m.look(ms(t0, 350));
-        assert!(near_rect(end.island.0, r(750.0, 8.0, 420.0, 88.0)));
+        assert!(near_rect(end.island.0, r(750.0, 8.0, 420.0, 128.0)));
         assert_eq!(end.island.1, 20.0);
         // The spring overshoots on the way.
         assert!(m.look(ms(t0, 200)).island.0.w > 420.0);
         let id = list[0].id;
         let at160 = m.look(ms(t0, 160));
-        assert_eq!(
-            face(&at160, FaceKind::Clock).map_or(0.0, |f| f.opacity),
-            0.0
-        );
+        assert_eq!(face(&at160, FaceKind::Rest).map_or(0.0, |f| f.opacity), 0.0);
         let notice = |t| face(&m.look(ms(t0, t)), FaceKind::Notice(id)).unwrap();
         assert_eq!(notice(100).opacity, 0.0);
         assert_eq!(notice(120).opacity, 0.0);
@@ -1005,22 +1043,64 @@ mod tests {
         assert_eq!((notice(320).blur, notice(320).dy), (0.0, 0.0));
         assert_eq!(notice(0).dy, -10.0);
         assert_eq!(notice(0).blur, 4.0);
-        let clock = face(&m.look(ms(t0, 0)), FaceKind::Clock).unwrap();
+        let clock = face(&m.look(ms(t0, 0)), FaceKind::Rest).unwrap();
         assert_eq!((clock.opacity, clock.blur, clock.dy), (1.0, 0.0, 0.0));
-        let gone = face(&m.look(ms(t0, 100)), FaceKind::Clock).unwrap();
+        let gone = face(&m.look(ms(t0, 100)), FaceKind::Rest).unwrap();
         assert!(gone.dy > 0.0 && gone.blur > 0.0 && gone.opacity < 1.0);
         assert!(!m.is_animating(ms(t0, 351)));
         assert!(!m.at_rest(ms(t0, 400)));
     }
 
     #[test]
-    fn buttons_make_the_notice_120_high() {
+    fn notice_keeps_the_clock_row() {
+        // One side of the line reaches further: the clock stays at 960.
+        let sided = Rest {
+            rect: r(870.0, 8.0, 420.0, 40.0),
+            centre: 960.0,
+        };
+        let level = Level {
+            kind: Kind::Volume,
+            percent: 40,
+            muted: false,
+        };
+        for resting in [at(rest()), sided] {
+            for shown in [Some(level), None] {
+                let t0 = Instant::now();
+                let mut m = IslandNotice::new(&Theme::dark(), false);
+                m.set_rest(resting, t0);
+                m.set_toasts(&toasts(3, false), t0);
+                m.set_level(shown, t0);
+                let line = resting.rect;
+                for t in (0..=1_000).step_by(20) {
+                    let look = m.look(ms(t0, t));
+                    let island = look.island.0;
+                    let holds = island.x <= line.x + 0.01
+                        && island.x + island.w >= line.x + line.w - 0.01
+                        && near(island.y, line.y)
+                        && island.h >= CAPSULE_H - 0.01;
+                    assert!(holds, "{t}: {island:?}");
+                }
+                let end = m.look(ms(t0, 1_000));
+                let island = end.island.0;
+                assert!(near(island.x + island.w / 2.0, 960.0));
+                let below = if shown.is_some() { LEVEL_H } else { NOTICE_H };
+                assert!(near(island.h, CAPSULE_H + below));
+                if shown.is_none() {
+                    // The stack is as wide as the Island, one step in.
+                    assert!(near(end.sheets[0].rect.w, island.w - EDGE_NARROW));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn buttons_add_32_to_the_notice() {
         let t0 = Instant::now();
         let mut m = model();
         m.set_toasts(&toasts(1, true), t0);
         assert!(near_rect(
             m.look(ms(t0, 400)).island.0,
-            r(750.0, 8.0, 420.0, 120.0)
+            r(750.0, 8.0, 420.0, 160.0)
         ));
     }
 
@@ -1038,11 +1118,11 @@ mod tests {
         assert!(near_rect(m.look(ms(t1, 300)).island.0, rest()));
         // The clock comes back 140 ms after the start.
         assert_eq!(
-            face(&m.look(ms(t1, 140)), FaceKind::Clock).unwrap().opacity,
+            face(&m.look(ms(t1, 140)), FaceKind::Rest).unwrap().opacity,
             0.0
         );
         assert_eq!(
-            face(&m.look(ms(t1, 340)), FaceKind::Clock).unwrap().opacity,
+            face(&m.look(ms(t1, 340)), FaceKind::Rest).unwrap().opacity,
             1.0
         );
         assert!(!m.at_rest(ms(t1, 200)));
@@ -1080,7 +1160,7 @@ mod tests {
         let look = m.look(ms(t0, 1000));
         let ids: Vec<u32> = look.sheets.iter().map(|s| s.id).collect();
         assert!(ids.starts_with(&[list[1].id, list[2].id, list[3].id]));
-        assert!(near_rect(look.sheets[0].rect, r(759.0, 20.0, 402.0, 88.0)));
+        assert!(near_rect(look.sheets[0].rect, r(759.0, 20.0, 402.0, 128.0)));
         assert!(look
             .sheets
             .iter()
@@ -1101,8 +1181,8 @@ mod tests {
         m.set_hovered(true, t1);
         assert!(m.holds_timeouts());
         let fanned = m.look(ms(t1, 400)).sheets;
-        assert!(near_rect(fanned[0].rect, r(750.0, 104.0, 420.0, 88.0)));
-        assert!(near_rect(fanned[1].rect, r(750.0, 200.0, 420.0, 88.0)));
+        assert!(near_rect(fanned[0].rect, r(750.0, 144.0, 420.0, 88.0)));
+        assert!(near_rect(fanned[1].rect, r(750.0, 240.0, 420.0, 88.0)));
         assert!(fanned.iter().all(|s| s.radius == 20.0 && s.content == 1.0));
         // Leave: nothing moves for 250 ms.
         let t2 = ms(t1, 1000);
@@ -1114,7 +1194,7 @@ mod tests {
         let folding = m.look(ms(t2, 400)).sheets;
         assert!(folding[0].rect.w < 420.0);
         let folded = m.look(ms(t2, 250 + 350)).sheets;
-        assert!(near_rect(folded[0].rect, r(759.0, 20.0, 402.0, 88.0)));
+        assert!(near_rect(folded[0].rect, r(759.0, 20.0, 402.0, 128.0)));
         assert!(folded[0].content == 0.0);
         // Coming back during the grace keeps it fanned.
         let t3 = ms(t2, 2000);
@@ -1139,10 +1219,10 @@ mod tests {
         m.set_level(Some(level), t0);
         assert!(m.holds_timeouts());
         let look = m.look(ms(t0, 400));
-        assert!(near_rect(look.island.0, r(823.0, 8.0, 274.0, 40.0)));
+        assert!(near_rect(look.island.0, r(823.0, 8.0, 274.0, 80.0)));
         assert_eq!(look.island.1, 20.0);
         assert_eq!(face(&look, FaceKind::Level).unwrap().opacity, 1.0);
-        assert_eq!(face(&look, FaceKind::Clock), None);
+        assert_eq!(face(&look, FaceKind::Rest), None);
         assert_eq!(m.level(), Some(level));
         let t1 = ms(t0, 3000);
         m.set_level(None, t1);
@@ -1165,19 +1245,19 @@ mod tests {
         };
         m.set_level(Some(level), t1);
         let looked = m.look(ms(t1, 400));
-        assert!(near_rect(looked.island.0, r(823.0, 8.0, 274.0, 40.0)));
+        assert!(near_rect(looked.island.0, r(823.0, 8.0, 274.0, 80.0)));
         assert_eq!(face(&looked, FaceKind::Notice(list[0].id)), None);
         let t2 = ms(t1, 3000);
         m.set_level(None, t2);
         assert!(!m.holds_timeouts());
         let back = m.look(ms(t2, 400));
-        assert!(near_rect(back.island.0, r(750.0, 8.0, 420.0, 88.0)));
+        assert!(near_rect(back.island.0, r(750.0, 8.0, 420.0, 128.0)));
         assert_eq!(
             face(&back, FaceKind::Notice(list[0].id)).unwrap().opacity,
             1.0
         );
         assert_eq!(face(&back, FaceKind::Level), None);
-        assert_eq!(face(&back, FaceKind::Clock), None);
+        assert_eq!(face(&back, FaceKind::Rest), None);
     }
 
     #[test]
@@ -1212,22 +1292,22 @@ mod tests {
     fn reduced_motion_jumps_geometry_and_fades_150_ms() {
         let t0 = Instant::now();
         let mut m = IslandNotice::new(&Theme::dark(), true);
-        m.set_rest(rest(), t0);
+        m.set_rest(at(rest()), t0);
         let list = toasts(2, false);
         m.set_toasts(&list, t0);
-        assert!(near_rect(m.look(t0).island.0, r(750.0, 8.0, 420.0, 88.0)));
+        assert!(near_rect(m.look(t0).island.0, r(750.0, 8.0, 420.0, 128.0)));
         let id = list[0].id;
         // The old face fades out, then the new one in.
         let out = m.look(ms(t0, 40));
         for f in &out.faces {
             assert_eq!((f.blur, f.dy), (0.0, 0.0));
         }
-        assert!(face(&out, FaceKind::Clock).unwrap().opacity < 1.0);
+        assert!(face(&out, FaceKind::Rest).unwrap().opacity < 1.0);
         assert_eq!(face(&out, FaceKind::Notice(id)).unwrap().opacity, 0.0);
         let into = m.look(ms(t0, 110));
         assert!(face(&into, FaceKind::Notice(id)).unwrap().opacity > 0.0);
         let end = m.look(ms(t0, 150));
-        assert_eq!(face(&end, FaceKind::Clock), None);
+        assert_eq!(face(&end, FaceKind::Rest), None);
         assert_eq!(face(&end, FaceKind::Notice(id)).unwrap().opacity, 1.0);
         assert!(!m.is_animating(ms(t0, 150)));
         // Sheets fade, no offset.
@@ -1261,7 +1341,7 @@ mod tests {
         assert!(h > 40.0);
         assert!(near_rect(
             m.look(ms(t1, 1600)).island.0,
-            r(750.0, 8.0, 420.0, 88.0)
+            r(750.0, 8.0, 420.0, 128.0)
         ));
     }
 
@@ -1269,12 +1349,12 @@ mod tests {
     fn the_rest_rect_can_move_while_at_rest() {
         let t0 = Instant::now();
         let mut m = model();
-        m.set_rest(r(100.0, 8.0, 200.0, 40.0), t0);
+        m.set_rest(at(r(100.0, 8.0, 200.0, 40.0)), t0);
         assert!(near_rect(m.look(t0).island.0, r(100.0, 8.0, 200.0, 40.0)));
         m.set_toasts(&toasts(1, false), t0);
         assert!(near_rect(
             m.look(ms(t0, 400)).island.0,
-            r(-10.0, 8.0, 420.0, 88.0)
+            r(-10.0, 8.0, 420.0, 128.0)
         ));
     }
 
@@ -1283,23 +1363,23 @@ mod tests {
         let t0 = Instant::now();
         let mut m = model();
         m.set_toasts(&toasts(1, false), t0);
-        let settled = r(750.0, 8.0, 420.0, 88.0);
+        let settled = r(750.0, 8.0, 420.0, 128.0);
         assert!(near_rect(m.look(ms(t0, 1000)).island.0, settled));
         // The capsule's width changes a second after the last call: the
         // Island starts to move now, it does not snap.
         let late = ms(t0, 1000);
-        m.set_rest(r(900.0, 8.0, 220.0, 40.0), late);
+        m.set_rest(at(r(900.0, 8.0, 220.0, 40.0)), late);
         assert!(near_rect(m.look(late).island.0, settled));
         assert!(m.is_animating(ms(late, 50)));
         assert!(near_rect(
             m.look(ms(late, 1000)).island.0,
-            r(800.0, 8.0, 420.0, 88.0)
+            r(800.0, 8.0, 420.0, 128.0)
         ));
         // A motion that finished long ago is not reported as running.
         let mut m = model();
         m.set_toasts(&toasts(1, false), t0);
         m.set_toasts(&[], ms(t0, 3000));
-        m.set_rest(r(850.0, 8.0, 220.0, 40.0), ms(t0, 9000));
+        m.set_rest(at(r(850.0, 8.0, 220.0, 40.0)), ms(t0, 9000));
         assert!(!m.is_animating(ms(t0, 9000)));
         assert!(near_rect(
             m.look(ms(t0, 9000)).island.0,
@@ -1331,7 +1411,7 @@ mod tests {
         assert_eq!(back.len(), 2);
         assert!(back.iter().all(|s| s.glass == 0.0 && s.content == 0.0));
         let done = m.look(ms(t2, 1000)).sheets;
-        assert!(near_rect(done[0].rect, r(759.0, 20.0, 402.0, 88.0)));
+        assert!(near_rect(done[0].rect, r(759.0, 20.0, 402.0, 128.0)));
         assert!(near(done[0].glass, 0.92 * 0.89));
     }
 
@@ -1394,7 +1474,7 @@ mod tests {
         for reduced in [false, true] {
             let t0 = Instant::now();
             let mut m = IslandNotice::new(&Theme::dark(), reduced);
-            m.set_rest(rest(), t0);
+            m.set_rest(at(rest()), t0);
             let list = toasts(3, false);
             let check = |m: &IslandNotice, from: u64| {
                 for t in (from..from + 700).step_by(5) {

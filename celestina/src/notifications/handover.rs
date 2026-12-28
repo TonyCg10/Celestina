@@ -121,8 +121,8 @@ impl Handover {
         }
     }
 
-    /// Whether the surface holds, or is about to hold, the capsule: the
-    /// clock face it paints must roll over at the minute.
+    /// Whether the surface holds, or is about to hold, the capsule: what the
+    /// panel changes in it must be drawn there.
     #[must_use]
     pub fn holds(&self) -> bool {
         matches!(

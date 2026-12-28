@@ -1,4 +1,4 @@
-//! The notices (CEL-D-011): the Island growing into the newest notification,
+//! The notices (CEL-D-011): the Island growing the newest notification under its clock,
 //! older ones stacked behind it and listed under it on hover, on the focused output's
 //! own `celestina-toasts` layer surface. This file is what that surface
 //! paints and hears: the notification cards (the content of a notice), what
@@ -17,7 +17,7 @@ use celestina_paint::{
     Caster, IconKey, Painter, PixmapId, Rect, Role, Shadow, Theme, Weight, LINE_HEIGHT,
 };
 use celestina_shell::notifications::{ActionStyle, IconRole, Image, Notification, Origin};
-use celestina_tokens::generated::control;
+use celestina_tokens::generated::{border, control};
 use celestina_ui::{view, Interaction, Key, Plate, Tree, UiEvent, View, ViewKind, BTN_LEFT};
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputId,
@@ -27,14 +27,15 @@ use taffy::{AlignItems, JustifyContent};
 use super::{
     excerpt,
     island_notice::{
-        FaceKind, Gesture, IslandNotice, Level, NoticeLook, SheetLook, WheelLatch, LEVEL_H,
+        FaceKind, Gesture, IslandNotice, Level, NoticeLook, Rest, SheetLook, WheelLatch, LEVEL_H,
         LEVEL_W, MORE_H, MORE_W, NOTICE_H, NOTICE_H_BUTTONS,
     },
 };
 use crate::{
     copy,
-    island::clock::{ClockTick, TICK_MARGIN},
     island::{
+        live::view::card_key as live_card_key,
+        state::CAPSULE_H,
         text_scale_of,
         view::{centred, text_style},
         BTN_MIDDLE, BTN_RIGHT,
@@ -160,9 +161,6 @@ pub enum BannerAction {
     Send(NotificationsCommand),
     /// Open the Notifications page on the Island of the banners' output.
     OpenPage,
-    /// Open the Island's clock page on the banners' output: a click on the
-    /// clock face of the lent Island.
-    OpenClock,
 }
 
 /// What a click on node `key` of the stack showing `shown` asks for: the
@@ -250,20 +248,6 @@ fn content_height(theme: &Theme, with_buttons: bool) -> f32 {
     header + theme.spacing.xs + 2.0 * line(theme.type_scale.body) + buttons
 }
 
-/// The wait to arm for the clock face's next minute, or `None` when the
-/// surface does not hold the capsule (the panel's own face rolls over then).
-/// A margin later than the panel's tick, so the panel's frame has read the
-/// new minute when this one asks for the clock.
-pub fn clock_wait(
-    holds: bool,
-    tick: &mut ClockTick,
-    now: Instant,
-    secs: u64,
-    nanos: u32,
-) -> Option<Duration> {
-    holds.then(|| tick.wait(now, secs, nanos) + TICK_MARGIN)
-}
-
 /// The surface's layer-shell request on `output`: the output's width (top,
 /// left and right anchors), `output_h` tall (never under [`SURFACE_H`]) so
 /// the hovered list reaches as far as the output, on the Overlay layer so a
@@ -303,19 +287,56 @@ pub fn blur_region(look: &NoticeLook) -> Vec<Rect> {
 }
 
 /// The input region of a surface painting `look`: its shapes, so a click
-/// beside them reaches what is underneath, and none while the level display
-/// is the face, which takes no input.
+/// beside them reaches what is underneath, without the resting Island's
+/// `line`, which the panel under this surface answers for; and none while the
+/// level display is the face, which takes no input.
 #[must_use]
-pub fn input_regions(look: &NoticeLook) -> Vec<Rect> {
+pub fn input_regions(look: &NoticeLook, line: Rect) -> Vec<Rect> {
     if look
         .faces
         .first()
         .is_some_and(|f| f.kind == FaceKind::Level)
     {
-        Vec::new()
-    } else {
-        silhouette::union(&shapes(look))
+        return Vec::new();
     }
+    silhouette::union(&shapes(look))
+        .into_iter()
+        .flat_map(|band| around(band, line))
+        .collect()
+}
+
+/// What is left of `band` without `hole`: above, below and beside it.
+fn around(band: Rect, hole: Rect) -> impl Iterator<Item = Rect> {
+    let (right, bottom) = (band.x + band.w, band.y + band.h);
+    let clamp_x = |x: f32| x.clamp(band.x, right);
+    let clamp_y = |y: f32| y.clamp(band.y, bottom);
+    let (left_end, right_start) = (clamp_x(hole.x), clamp_x(hole.x + hole.w));
+    let (top_end, bottom_start) = (clamp_y(hole.y), clamp_y(hole.y + hole.h));
+    let part = |x: f32, y: f32, x_end: f32, y_end: f32| Rect {
+        x,
+        y,
+        w: x_end - x,
+        h: y_end - y,
+    };
+    [
+        part(band.x, band.y, right, top_end),
+        part(band.x, bottom_start, right, bottom),
+        part(band.x, top_end, left_end, bottom_start),
+        part(right_start, top_end, right, bottom_start),
+    ]
+    .into_iter()
+    .filter(|r| r.w > 0.0 && r.h > 0.0)
+}
+
+/// How strong the line between the clock and what this surface puts under it
+/// is: none on an Island with nothing there, and what a live card's own line
+/// leaves while that one (`carded`) shows.
+fn edge_opacity(look: &NoticeLook, carded: bool) -> f32 {
+    if look.island.0.h <= CAPSULE_H + border::HAIRLINE {
+        return 0.0;
+    }
+    let rest = look.faces.iter().find(|f| f.kind == FaceKind::Rest);
+    1.0 - rest.filter(|_| carded).map_or(0.0, |f| f.opacity)
 }
 
 /// The icon a banner draws: the uploaded picture, the desktop entry's file or
@@ -688,13 +709,11 @@ struct Spot {
 pub struct NoticePainter {
     theme: Theme,
     model: IslandNotice,
-    /// The panel's rest rect the Island grows from and shrinks to.
-    rest: Rect,
+    /// The panel's resting Island, which this one grows from and shrinks to.
+    rest: Rest,
     /// The cards of the notifications on screen or still fading, laid out
     /// one under the other.
     cards: Tree,
-    /// The rest Island's face: the panel's own capsule view.
-    clock: Tree,
     /// The level face's tree, built for `level_applied`.
     level: Tree,
     level_applied: Option<Level>,
@@ -710,8 +729,6 @@ pub struct NoticePainter {
     dpr: f32,
     /// The server's clock is held (the last hover command sent).
     held: bool,
-    /// The press of a left click that began on the clock face.
-    clock_down: bool,
     /// The scroll gesture that last closed a notice.
     wheel: WheelLatch,
     /// The notification whose collapsed sheet a left press began on.
@@ -731,7 +748,7 @@ pub struct NoticePainter {
 impl NoticePainter {
     /// An Island at rest on `rest`, in `theme`, under `reduced` motion.
     #[must_use]
-    pub fn new(theme: &Theme, rest: Rect, reduced: bool) -> NoticePainter {
+    pub fn new(theme: &Theme, rest: Rest, reduced: bool) -> NoticePainter {
         let mut model = IslandNotice::new(theme, reduced);
         model.set_rest(rest, Instant::now());
         NoticePainter {
@@ -741,7 +758,6 @@ impl NoticePainter {
             // The cards never slide on their own: the model owns every
             // motion, and the painter puts each card where its face is.
             cards: Tree::new(true, theme),
-            clock: Tree::new(true, theme),
             level: Tree::new(true, theme),
             level_applied: None,
             input: Interaction::new(),
@@ -752,7 +768,6 @@ impl NoticePainter {
             size: (0.0, SURFACE_H as f32),
             dpr: 1.0,
             held: false,
-            clock_down: false,
             wheel: WheelLatch::default(),
             sheet_down: None,
             reduced,
@@ -821,8 +836,8 @@ impl NoticePainter {
         self.model.set_level(level, now);
     }
 
-    /// The panel's rest rect, which the Island follows.
-    pub fn set_rest(&mut self, rest: Rect, now: Instant) {
+    /// The panel's resting Island, which this one follows.
+    pub fn set_rest(&mut self, rest: Rest, now: Instant) {
         if rest != self.rest {
             self.rest = rest;
             self.model.set_rest(rest, now);
@@ -848,11 +863,11 @@ impl NoticePainter {
     }
 
     /// Where a card is painted for the Island's notice: its final rect,
-    /// centred on the rest Island's centre at the Island's top.
+    /// centred on the clock under the Island's line.
     fn island_anchor(&self) -> (f32, f32) {
         (
-            self.rest.x + self.rest.w / 2.0 - BANNER_W / 2.0,
-            self.rest.y,
+            self.rest.centre - BANNER_W / 2.0,
+            self.rest.rect.y + CAPSULE_H,
         )
     }
 
@@ -922,12 +937,7 @@ impl NoticePainter {
             lay(&mut self.level, self.size);
         }
         lay(&mut self.cards, self.size);
-        lay(&mut self.clock, self.size);
-        for (name, tree) in [
-            ("cards", &mut self.cards),
-            ("clock", &mut self.clock),
-            ("level", &mut self.level),
-        ] {
+        for (name, tree) in [("cards", &mut self.cards), ("level", &mut self.level)] {
             if let Some(fault) = tree.take_fault() {
                 tracing::warn!(%fault, name, "notices: layout fault");
             }
@@ -952,7 +962,8 @@ impl NoticePainter {
             return None;
         }
         if let Some(newest) = self.model.toasts().first() {
-            if look.island.0.contains(x, y) {
+            let line = Rest::line(self.rest.rect);
+            if look.island.0.contains(x, y) && !line.contains(x, y) {
                 return Some(Spot {
                     id: newest.id,
                     anchor: self.island_anchor(),
@@ -1033,23 +1044,6 @@ impl NoticePainter {
             self.model.set_hovered(spot.is_some() || on_pill, now);
         }
         let mut actions = Vec::new();
-        // The clock face of the Island (no notice on it): a left click
-        // opens the clock page, as the panel's capsule does.
-        if spot.is_none() && self.model.toasts().is_empty() && !self.model.shows_level() {
-            let inside = point.is_some_and(|(x, y)| look.island.0.contains(x, y));
-            match *ev {
-                InputEvent::PointerPress { button, .. } if button == BTN_LEFT => {
-                    self.clock_down = inside;
-                }
-                InputEvent::PointerRelease { button, .. } if button == BTN_LEFT => {
-                    let down = std::mem::take(&mut self.clock_down);
-                    if down && inside {
-                        actions.push(BannerAction::OpenClock);
-                    }
-                }
-                _ => {}
-            }
-        }
         let events = match (spot, point.is_some() || leave) {
             (Some(s), true) if s.content => {
                 let moved = self.moved_to_cards(ev, s);
@@ -1120,19 +1114,19 @@ impl NoticePainter {
     /// Draws one frame: the sheets, the Island's glass, then the faces
     /// (through a blur while theirs is above a hair), then the regions of
     /// what was painted. A frame follows only while something moves.
-    /// Whether the surface still has something to show.
+    /// `capsule` is the panel's own tree of the Island at `rest`, as it was
+    /// last laid out. Whether the surface still has something to show.
     pub fn frame(
         &mut self,
         cx: &mut FrameCx<'_>,
         painter: &mut Painter,
-        rest: Rect,
-        capsule: View,
+        rest: Rest,
+        capsule: &mut Tree,
     ) -> bool {
         let now = cx.now;
         if painter.theme() != &self.theme {
             self.theme = painter.theme().clone();
             self.cards.set_theme(&self.theme);
-            self.clock.set_theme(&self.theme);
             self.level.set_theme(&self.theme);
             self.level_applied = None;
             self.stale = true;
@@ -1146,7 +1140,6 @@ impl NoticePainter {
             self.stale = true;
         }
         self.set_rest(rest, now);
-        self.clock.apply(capsule, now);
         self.prepare(painter, now);
         // Sampled once the cards are built: a glide that starts with this
         // frame's build is still in flight.
@@ -1154,31 +1147,37 @@ impl NoticePainter {
         self.settling = gliding;
         let look = self.model.look(now);
         painter.begin(self.size, self.dpr, cx.blur_available);
-        self.paint(painter, &look, now);
+        self.paint(painter, &look, capsule, now);
         painter.end();
         cx.ctl.set_blur_region(&blur_region(&look));
-        cx.ctl.set_input_region(&input_regions(&look));
+        let line = Rest::line(self.rest.rect);
+        cx.ctl.set_input_region(&input_regions(&look, line));
         if self.model.is_animating(now)
             || self.cards.is_animating(now)
+            || capsule.is_animating(now)
             || gliding
             || self.spinning()
         {
             cx.ctl.request_redraw();
         }
+        if let Some(wait) = capsule.ambient_wait(now) {
+            cx.ctl.redraw_after(wait);
+        }
         self.wants_surface(now)
     }
 
-    fn paint(&mut self, painter: &mut Painter, look: &NoticeLook, now: Instant) {
+    fn paint(
+        &mut self,
+        painter: &mut Painter,
+        look: &NoticeLook,
+        capsule: &mut Tree,
+        now: Instant,
+    ) {
         let island_anchor = self.island_anchor();
         let shadow = self.theme.shadow.capsule;
         // Everything here lies on the liquid.
         painter.set_ink(true);
-        let Self {
-            cards,
-            clock,
-            level,
-            ..
-        } = self;
+        let Self { cards, level, .. } = self;
         // Deepest first. Each card casts its shadow and then clears what is
         // behind it, so no outline and no shadow shows through its glass.
         for sheet in painting_order(&look.sheets) {
@@ -1220,15 +1219,34 @@ impl NoticePainter {
         let (rect, radius) = look.island;
         painter.haze(rect, radius);
         painter.push_clip(rect, radius);
+        capsule.paint_hiding(painter, now, &[live_card_key()]);
+        let carded = capsule.node_by_key(live_card_key()).is_some();
+        let below = Rect {
+            y: rect.y + CAPSULE_H,
+            h: (rect.h - CAPSULE_H).max(0.0),
+            ..rect
+        };
+        painter.push_state();
+        painter.opacity(edge_opacity(look, carded));
+        let edge = painter.color(Role::Divider);
+        painter.fill_rounded(
+            Rect {
+                h: border::HAIRLINE,
+                ..below
+            },
+            0.0,
+            edge,
+        );
+        painter.pop_state();
         // The wanted face is first in the look and goes on top.
         for face in look.faces.iter().rev() {
-            let shape = (rect, face.opacity, face.blur, face.dy);
+            let shape = (below, face.opacity, face.blur, face.dy);
             match face.kind {
-                FaceKind::Clock => {
-                    layered(painter, rect, face.opacity, face.blur, &mut |p| {
+                FaceKind::Rest => {
+                    layered(painter, below, face.opacity, face.blur, &mut |p| {
                         p.push_state();
                         p.translate(0.0, face.dy);
-                        clock.paint(p, now);
+                        capsule.paint_node(p, now, live_card_key());
                         p.pop_state();
                     });
                 }
@@ -1237,10 +1255,10 @@ impl NoticePainter {
                 }
                 FaceKind::Level => {
                     let (x, y) = (
-                        rect.x + rect.w / 2.0 - LEVEL_W / 2.0,
-                        rect.y + rect.h / 2.0 - LEVEL_H / 2.0 + face.dy,
+                        below.x + below.w / 2.0 - LEVEL_W / 2.0,
+                        below.y + below.h / 2.0 - LEVEL_H / 2.0 + face.dy,
                     );
-                    layered(painter, rect, face.opacity, face.blur, &mut |p| {
+                    layered(painter, below, face.opacity, face.blur, &mut |p| {
                         p.push_state();
                         p.translate(x, y);
                         level.paint(p, now);
@@ -1385,12 +1403,15 @@ mod tests {
     }
 
     /// The panel's Island on a 1920 px output.
-    fn rest() -> Rect {
-        Rect {
-            x: 870.0,
-            y: 8.0,
-            w: 180.0,
-            h: 40.0,
+    fn rest() -> Rest {
+        Rest {
+            rect: Rect {
+                x: 870.0,
+                y: 8.0,
+                w: 180.0,
+                h: 40.0,
+            },
+            centre: 960.0,
         }
     }
 
@@ -1462,7 +1483,6 @@ mod tests {
         shapes.extend(look.sheets.iter().map(|s| (s.rect, s.radius)));
         assert_eq!(look.sheets.len(), 2);
         assert_eq!(region, silhouette::blur(&shapes));
-        assert_eq!(input_regions(&look), silhouette::union(&shapes));
         // At rest the only shape is the rest Island.
         let calm = painter(false).model.look(t0);
         assert_eq!(blur_region(&calm), silhouette::blur(&[calm.island]));
@@ -1476,6 +1496,49 @@ mod tests {
                 "{slice:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_line_of_the_resting_island_is_left_to_the_panel() {
+        let (p, _, now, _) = showing(3);
+        let look = p.model.look(now);
+        let line = rest().rect;
+        let whole = silhouette::union(&shapes(&look));
+        let left = input_regions(&look, line);
+        let covers = |bands: &[Rect], x: f32, y: f32| bands.iter().any(|b| b.contains(x, y));
+        let island = look.island.0;
+        for y in 0..200 {
+            for x in 740..1180 {
+                let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+                let expected = covers(&whole, x, y) && !line.contains(x, y);
+                assert_eq!(covers(&left, x, y), expected, "{x} {y}");
+            }
+        }
+        // The glass beside the line is still the notice's.
+        assert!(covers(&left, island.x + 30.0, line.y + 20.0));
+    }
+
+    #[test]
+    fn one_line_parts_the_clock_from_what_is_under_it() {
+        let t0 = Instant::now();
+        let mut p = painter(false);
+        assert_eq!(edge_opacity(&p.model.look(t0), false), 0.0);
+        let mut carded = rest();
+        carded.rect.h = 120.0;
+        p.set_rest(carded, t0);
+        assert_eq!(edge_opacity(&p.model.look(t0), true), 0.0);
+        p.set_toasts(&snapshot(&machine_with(1)).toasts, t0);
+        let up = p.model.look(ms(t0, 1_000));
+        assert_eq!(
+            (edge_opacity(&up, false), edge_opacity(&up, true)),
+            (1.0, 1.0)
+        );
+        // A live card brings its own: the two never add up.
+        p.set_toasts(&[], ms(t0, 1_000));
+        let mid = p.model.look(ms(t0, 1_170));
+        let rest = mid.faces[0];
+        assert_eq!(rest.kind, FaceKind::Rest);
+        assert_eq!(edge_opacity(&mid, true), 1.0 - rest.opacity);
     }
 
     #[test]
@@ -1503,7 +1566,7 @@ mod tests {
         }
         // The model's Island reaches the same height.
         let look = p.model.look(ms(t0, 2000));
-        assert_eq!(look.island.0.h, banner_height(&theme, true));
+        assert_eq!(look.island.0.h, CAPSULE_H + banner_height(&theme, true));
         assert_eq!(theme.radius_lg, look.island.1);
     }
 
@@ -1881,26 +1944,6 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_face_rolls_over_at_the_minute_only_while_it_holds_the_capsule() {
-        let t0 = Instant::now();
-        let mut tick = ClockTick::default();
-        assert_eq!(clock_wait(false, &mut tick, t0, 30, 0), None);
-        let wait = clock_wait(true, &mut tick, t0, 30, 0);
-        // 30 s to the boundary, then the tick's margin and ours.
-        assert_eq!(
-            wait,
-            Some(Duration::from_secs(30) + TICK_MARGIN + TICK_MARGIN)
-        );
-        // A frame inside the minute asks for the same deadline again.
-        let again = clock_wait(true, &mut tick, ms(t0, 10_000), 40, 0);
-        assert_eq!(
-            again,
-            Some(Duration::from_secs(20) + TICK_MARGIN + TICK_MARGIN),
-            "the armed deadline, less the time passed"
-        );
-    }
-
-    #[test]
     fn a_change_that_shows_nothing_asks_for_no_frame() {
         let t0 = Instant::now();
         let mut p = painter(false);
@@ -1912,49 +1955,6 @@ mod tests {
         // Settled at rest, a change that leaves nothing to show is no frame.
         let calm = painter(false);
         assert!(!calm.needs_frame(true, t0));
-    }
-
-    #[test]
-    fn a_left_click_on_the_clock_face_opens_the_clock_page() {
-        let t0 = Instant::now();
-        let mut p = painter(false);
-        let r = rest();
-        let at = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        // At rest, and in the middle of the shrink, the face is the clock.
-        assert_eq!(
-            click_at(&mut p, at, celestina_ui::BTN_LEFT, t0),
-            vec![BannerAction::OpenClock]
-        );
-        let (mut p, t1, _, _) = showing(1);
-        let gone = ms(t1, 2100);
-        p.set_toasts(&[], gone);
-        let mid = ms(gone, 150);
-        let island = p.model.look(mid).island.0;
-        let inside = (island.x + island.w / 2.0, island.y + island.h / 2.0);
-        assert_eq!(
-            click_at(&mut p, inside, celestina_ui::BTN_LEFT, mid),
-            vec![BannerAction::OpenClock]
-        );
-        // Beside it, or with a press that began elsewhere: nothing.
-        let away = (island.x + island.w + 50.0, inside.1);
-        assert!(click_at(&mut p, away, celestina_ui::BTN_LEFT, mid).is_empty());
-        let press = |x, y| InputEvent::PointerPress {
-            x,
-            y,
-            button: celestina_ui::BTN_LEFT,
-            serial: 1,
-        };
-        let release = |x, y| InputEvent::PointerRelease {
-            x,
-            y,
-            button: celestina_ui::BTN_LEFT,
-            serial: 2,
-        };
-        p.pointer(&press(away.0, away.1), mid);
-        assert!(p
-            .pointer(&release(inside.0, inside.1), mid)
-            .actions
-            .is_empty());
     }
 
     /// The level display is on `showing(n)`'s Island, past its motions; the
@@ -1995,7 +1995,7 @@ mod tests {
             };
             assert!(p.pointer(&wheel, now).actions.is_empty(), "{toasts}");
             // Its glass lets every click through.
-            assert!(input_regions(&p.model.look(now)).is_empty());
+            assert!(input_regions(&p.model.look(now), rest().rect).is_empty());
         }
     }
 
@@ -2006,10 +2006,10 @@ mod tests {
         let back = ms(now, 2000);
         prepare(&mut p, back);
         let look = p.model.look(back);
-        assert!(!input_regions(&look).is_empty());
+        assert!(!input_regions(&look, rest().rect).is_empty());
         let at = (
             look.island.0.x + look.island.0.w / 2.0,
-            look.island.0.y + 30.0,
+            look.island.0.y + CAPSULE_H + 30.0,
         );
         let got = click_at(&mut p, at, BTN_RIGHT, back);
         assert!(got.contains(&BannerAction::Send(NotificationsCommand::Close(1))));
@@ -2108,7 +2108,10 @@ mod tests {
         p.set_toasts(&snapshot(&machine_with(1)).toasts, t0);
         let look = p.model.look(t0);
         assert_eq!(look.island.0.w, BANNER_W);
-        assert_eq!(look.island.0.h, banner_height(&Theme::dark(), false));
+        assert_eq!(
+            look.island.0.h,
+            CAPSULE_H + banner_height(&Theme::dark(), false)
+        );
     }
 
     fn one(actions: &[&str]) -> Notification {
@@ -2376,7 +2379,7 @@ mod tests {
             inside(&p.cards, banner_key(n.id));
             assert_eq!(
                 p.model.look(ms(t0, 2000)).island.0.h,
-                banner_height(&theme, !actions.is_empty())
+                CAPSULE_H + banner_height(&theme, !actions.is_empty())
             );
             // The card in a page.
             let card = with_cx(&theme, |cx| page_card(&theme, n, 400.0, 0.0, cx));
@@ -2489,7 +2492,7 @@ mod tests {
         model.set_toasts(std::slice::from_ref(&n), t0);
         assert_eq!(
             model.look(t0).island.0.h,
-            banner_height(&Theme::dark(), false)
+            CAPSULE_H + banner_height(&Theme::dark(), false)
         );
     }
 

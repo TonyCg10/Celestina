@@ -16,6 +16,7 @@ use std::collections::{hash_map::Entry, HashMap, HashSet};
 
 use celestina_paint::Theme;
 use celestina_settings::shell_file::{BarLayout, MAX_ZONE_IDS};
+use celestina_shell::live::{Kind, Place, Places};
 use celestina_ui::{view, Key, View};
 
 use crate::{
@@ -31,7 +32,7 @@ use crate::{
 pub const ISLAND_MARK: &str = "island";
 
 /// The id of the piece that has a capsule of its own.
-const MEDIA_PIECE: &str = "media";
+pub(crate) const MEDIA_PIECE: &str = "media";
 
 /// The media capsule's zone, as [`zone_key`] numbers them.
 pub const MEDIA_ZONE: usize = 4;
@@ -136,6 +137,9 @@ fn own(owners: &mut HashMap<Key, String>, view: &View, id: &str, clashed: &mut b
 #[derive(Debug, Default)]
 pub struct Zones {
     unknown_logged: HashSet<String>,
+    /// Where each activity shows. `None` until the Island is told: every
+    /// capsule is the bar's.
+    places: Option<Places>,
 }
 
 impl Zones {
@@ -148,6 +152,17 @@ impl Zones {
     /// again.
     pub fn new_generation(&mut self) {
         self.unknown_logged.clear();
+    }
+
+    /// Takes where the activities show (CEL-D-049); whether that changed.
+    pub fn set_places(&mut self, places: Places) -> bool {
+        self.places.replace(places) != Some(places)
+    }
+
+    /// Whether the capsule of the activity `kind` is the bar's to draw.
+    fn in_bar(&self, kind: Kind) -> bool {
+        self.places
+            .is_none_or(|places| places.get(kind) == Place::Bar)
     }
 
     /// The zones of `layout` as views, from the pieces table.
@@ -171,25 +186,34 @@ impl Zones {
         let mut media = None;
         let mut phone = None;
         // The recording capsule first: no layout id can take its keys.
-        let recording = RecordingPiece.bar(cx).map(|piece| {
-            own(&mut owners, &piece, PIECE_ID, &mut clashed);
-            hit_nodes(&mut cells[RECORDING_ZONE], &piece);
-            recording_capsule(cx.theme, piece)
-        });
-        let transfer = pieces::transfer::Transfer.bar(cx).map(|piece| {
-            own(
-                &mut owners,
-                &piece,
-                pieces::transfer::PIECE_ID,
-                &mut clashed,
-            );
-            hit_nodes(&mut cells[TRANSFER_ZONE], &piece);
-            fixed_capsule(cx.theme, TRANSFER_ZONE, pieces::transfer::width(cx), piece)
-        });
+        let recording = self
+            .in_bar(Kind::Recording)
+            .then(|| RecordingPiece.bar(cx))
+            .flatten()
+            .map(|piece| {
+                own(&mut owners, &piece, PIECE_ID, &mut clashed);
+                hit_nodes(&mut cells[RECORDING_ZONE], &piece);
+                recording_capsule(cx.theme, piece)
+            });
+        let transfer = self
+            .in_bar(Kind::Transfer)
+            .then(|| pieces::transfer::Transfer.bar(cx))
+            .flatten()
+            .map(|piece| {
+                own(
+                    &mut owners,
+                    &piece,
+                    pieces::transfer::PIECE_ID,
+                    &mut clashed,
+                );
+                hit_nodes(&mut cells[TRANSFER_ZONE], &piece);
+                fixed_capsule(cx.theme, TRANSFER_ZONE, pieces::transfer::width(cx), piece)
+            });
+        let media_in_bar = self.in_bar(Kind::Music);
         let mut zone = |name: &str, ids: &[String]| -> Option<View> {
             let mut children = Vec::new();
             for id in ids.iter().take(MAX_ZONE_IDS) {
-                if !seen.insert(id.clone()) {
+                if !seen.insert(id.clone()) || (id == MEDIA_PIECE && !media_in_bar) {
                     continue;
                 }
                 match resolve(id) {
@@ -255,7 +279,9 @@ impl Zones {
                 .map_or(0.0, |_| pieces::phone::compact_width(cx)),
             phone_compact,
             phone_w,
-            transfer_w: pieces::transfer::width(cx),
+            transfer_w: transfer
+                .as_ref()
+                .map_or(0.0, |_| pieces::transfer::width(cx)),
             transfer,
             owners,
             cells,
@@ -409,6 +435,57 @@ mod tests {
             assert_eq!(child_keys(&start), [Key::named("a"), Key::named("b")]);
             assert!(matches!(start.kind, ViewKind::Box { haze: true, .. }));
             assert!(z.centre_left.is_none() && z.centre_right.is_none() && z.end.is_none());
+        });
+    }
+
+    #[test]
+    fn bar_capsule_only_when_place_is_bar() {
+        let mut connectivity = crate::connectivity::state::ConnectivityState::default();
+        connectivity.apply(&crate::connectivity::ConnectivityEvent::Transfer(
+            crate::connectivity::TransferState {
+                alias: String::new(),
+                name: "foto.jpg".to_owned(),
+                transferred: 1,
+                size: Some(4),
+            },
+        ));
+        // A media piece stands in for the real one: any box will do.
+        let resolve = |id: &str| {
+            (id == MEDIA_PIECE).then(|| Some(view::row(Key::named("m")).size(10.0, 10.0)))
+        };
+        with_cx(|base| {
+            let cx = BarCx {
+                connectivity: &connectivity,
+                recording: Some(crate::recording::view::CapsuleFace {
+                    phase: crate::recording::Phase::Recording,
+                    elapsed: 1,
+                    armed: false,
+                    spin: 0.0,
+                }),
+                ..*base
+            };
+            let shown = |places: Places| {
+                let mut zones = Zones::new();
+                zones.set_places(places);
+                let z = zones.build_with(&layout(&[MEDIA_PIECE], &[], &[]), &cx, &resolve);
+                (
+                    z.media.is_some(),
+                    z.recording.is_some(),
+                    z.transfer.is_some(),
+                    z.transfer_w > 0.0,
+                )
+            };
+            // Music, the recording and the file default to the Island.
+            assert_eq!(shown(Places::default()), (false, false, false, false));
+            let mut bar = Places::default();
+            for kind in [Kind::Music, Kind::Recording, Kind::Transfer] {
+                bar.set(kind, Place::Bar);
+            }
+            assert_eq!(shown(bar), (true, true, true, true));
+            for kind in [Kind::Music, Kind::Recording, Kind::Transfer] {
+                bar.set(kind, Place::Hidden);
+            }
+            assert_eq!(shown(bar), (false, false, false, false));
         });
     }
 

@@ -3,7 +3,7 @@
 //! [`crate::island::state::IslandState::switch`].
 //!
 //! Each pill shows its page's icon (CEL-D-001; the page's title stays in the
-//! title row above), and the pills share the row equally: nine icons fit
+//! title row above), and the pills share the row equally: ten icons fit
 //! the narrowest 388 px body at any text scale, so no pill ever covers
 //! another or leaves the row.
 
@@ -99,6 +99,7 @@ pub fn tabs(theme: &Theme, open: PageId, width: f32) -> View {
 mod tests {
     use std::time::Instant;
 
+    use celestina_app_kit::fit::FitFault;
     use celestina_paint::TextStyle;
     use celestina_ui::{Tree, ViewKind};
 
@@ -190,9 +191,21 @@ mod tests {
     }
 
     #[test]
-    fn icon_tabs_share_the_row_equally_and_fit_388() {
+    fn ten_tabs_fit_388px() {
         let rects = tab_rects(388.0);
-        assert_eq!(rects.len(), shown_pages().len());
+        assert_eq!(rects.len(), 10);
+        assert_eq!(shown_pages().first(), Some(&PageId::LIVE));
+        let build = |theme: &Theme, size: (f32, f32)| {
+            view::col(Key::named("root"))
+                .size(size.0, size.1)
+                .padding(theme.spacing.xl)
+                .child(tabs(theme, PageId::LIVE, 388.0))
+        };
+        let mut faults = celestina_app_kit::fit::check_fit(&build, (440.0, 560.0));
+        // The pills sit `xs` apart and share the row (design §5.5): they are
+        // tabs, not a window's bar controls.
+        faults.retain(|fault| !matches!(fault, FitFault::At { fault, .. } if matches!(**fault, FitFault::Bar(..))));
+        assert_eq!(faults, vec![]);
         assert!(rects.iter().all(|r| r.h == TABS_H));
         for pair in rects.windows(2) {
             assert!(pair[0].x + pair[0].w <= pair[1].x, "{pair:?}");
@@ -258,24 +271,25 @@ mod tests {
     #[test]
     fn every_page_has_its_indexed_tab_key_and_reads_back() {
         let want = [
-            (PageId::ACTIVITY, Key::indexed("tab", 0)),
-            (PageId::NOTIFICATIONS, Key::indexed("tab", 1)),
-            (PageId::TRAY, Key::indexed("tab", 2)),
-            (PageId::SYSMON, Key::indexed("tab", 3)),
-            (PageId::CLOCK, Key::indexed("tab", 4)),
-            (PageId::CLIPBOARD, Key::indexed("tab", 5)),
-            (PageId::NETWORK, Key::indexed("tab", 6)),
-            (PageId::BLUETOOTH, Key::indexed("tab", 7)),
-            (PageId::POWER, Key::indexed("tab", 8)),
-            (PageId::PHONE, Key::indexed("tab", 9)),
-            (PageId::MEDIA, Key::indexed("tab", 10)),
+            (PageId::LIVE, Key::indexed("tab", 0)),
+            (PageId::ACTIVITY, Key::indexed("tab", 1)),
+            (PageId::NOTIFICATIONS, Key::indexed("tab", 2)),
+            (PageId::TRAY, Key::indexed("tab", 3)),
+            (PageId::SYSMON, Key::indexed("tab", 4)),
+            (PageId::CLOCK, Key::indexed("tab", 5)),
+            (PageId::CLIPBOARD, Key::indexed("tab", 6)),
+            (PageId::NETWORK, Key::indexed("tab", 7)),
+            (PageId::BLUETOOTH, Key::indexed("tab", 8)),
+            (PageId::POWER, Key::indexed("tab", 9)),
+            (PageId::PHONE, Key::indexed("tab", 10)),
+            (PageId::MEDIA, Key::indexed("tab", 11)),
         ];
         for (page, key) in want {
             assert_eq!(tab_key(page), key, "{page:?}");
             assert_eq!(page_of(key), Some(page), "{page:?}");
         }
         for foreign in [
-            Key::indexed("tab", 11),
+            Key::indexed("tab", 12),
             Key::indexed("tab-icon", 0),
             Key::named("tab"),
             Key::named("tabs"),

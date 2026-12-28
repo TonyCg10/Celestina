@@ -23,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 mod appearance;
+pub mod island;
 pub mod look;
 pub mod material;
 pub mod niri_material;

@@ -687,6 +687,7 @@ mod tests {
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 step: None,
+                live: crate::island::pages::live::nothing(),
             })
         })
     }

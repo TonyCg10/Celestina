@@ -8,6 +8,7 @@ pub mod activity;
 pub mod bluetooth;
 pub mod clipboard;
 pub mod clock;
+pub mod live;
 pub mod media;
 pub mod network;
 pub mod notifications;
@@ -161,6 +162,8 @@ pub struct PageCx<'a> {
     pub phone: &'a celestina_shell::phone::PhoneState,
     /// The players and the one shown (CEL-2-D).
     pub media: &'a media::MediaState,
+    /// What runs, for the "En vivo" page (CEL-D-049).
+    pub live: live::LivePanel<'a>,
     /// The step a connectivity page shows instead of its list, as the Island
     /// holds it (which step, the part that has the keyboard, what its
     /// fields show; never the secret); `None` shows the list.
@@ -191,6 +194,7 @@ impl std::fmt::Debug for PageCx<'_> {
             .field("connectivity", &self.connectivity)
             .field("phone", &self.phone)
             .field("media", &self.media)
+            .field("live", &self.live)
             .field("step", &self.step)
             .finish_non_exhaustive()
     }
@@ -352,6 +356,7 @@ pub(crate) fn wants_of(
             connectivity: &ConnectivityState::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
+            live: live::nothing(),
             step: None,
         })
     })
@@ -422,6 +427,7 @@ mod tests {
                 connectivity: &ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
+                live: live::nothing(),
                 step: None,
             })
         });
@@ -671,6 +677,7 @@ mod tests {
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &fixture.media,
                 step: None,
+                live: crate::island::pages::live::nothing(),
             };
             (
                 pv.title().to_owned(),
@@ -950,6 +957,7 @@ mod tests {
         // A page added to the table without a decision escapes both lists
         // and fails here: either pin it above or declare where it is.
         let mut known: Vec<PageId> = ORIGINAL.to_vec();
+        known.insert(0, PageId::LIVE);
         known.extend(LATER);
         assert_eq!(PageId::all().to_vec(), known);
         for page in PINNED_HERE {
@@ -993,13 +1001,16 @@ mod tests {
 
     #[test]
     fn page_order_and_words_are_pinned() {
-        // The original three keep their places; later pages follow them.
-        assert_eq!(PageId::all()[..3], ORIGINAL);
-        assert_eq!(PageId::all()[3..], LATER);
+        // "En vivo" leads (CEL-D-049); the original three keep their order
+        // after it and later pages follow them.
+        assert_eq!(PageId::all()[0], PageId::LIVE);
+        assert_eq!(PageId::all()[1..4], ORIGINAL);
+        assert_eq!(PageId::all()[4..], LATER);
         let words: Vec<&str> = PageId::all().into_iter().map(PageId::word).collect();
         assert_eq!(
             words,
             [
+                "live",
                 "activity",
                 "notifications",
                 "tray",

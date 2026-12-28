@@ -41,7 +41,7 @@ usage: celestina [--exit-after SECONDS] [--metrics] [--no-blur]
        celestina VERB
 
 verbs: island toggle
-       island open activity|notifications|tray|sysmon|clock|clipboard|network|bluetooth|power|phone|media
+       island open live|activity|notifications|tray|sysmon|clock|clipboard|network|bluetooth|power|phone|media
        island close
        launcher toggle
        overview toggle|open|close
@@ -886,12 +886,13 @@ mod tests {
     #[test]
     fn page_words_and_order_are_pinned() {
         let words: Vec<&str> = PageId::all().into_iter().map(PageId::word).collect();
-        // The three pages of 1.0.0 keep their words and places; the glance,
-        // clipboard, connectivity, phone and media pages follow them in table
-        // order.
+        // "En vivo" leads (CEL-D-049); the three pages of 1.0.0 keep their
+        // words and order after it; the glance, clipboard, connectivity, phone
+        // and media pages follow them in table order.
         assert_eq!(
             words,
             [
+                "live",
                 "activity",
                 "notifications",
                 "tray",
@@ -908,6 +909,7 @@ mod tests {
         assert_eq!(
             PageId::all(),
             [
+                PageId::LIVE,
                 PageId::ACTIVITY,
                 PageId::NOTIFICATIONS,
                 PageId::TRAY,
@@ -996,7 +998,7 @@ mod tests {
 
     #[test]
     fn the_usage_text_names_every_page_word() {
-        assert!(USAGE.contains("island open activity|notifications|tray|sysmon|clock|clipboard|network|bluetooth|power|phone|media"));
+        assert!(USAGE.contains("island open live|activity|notifications|tray|sysmon|clock|clipboard|network|bluetooth|power|phone|media"));
     }
 
     #[test]

@@ -237,6 +237,10 @@ pub struct Incoming {
     pub last_picture: Option<Pixels>,
     /// The `desktop-entry` hint.
     pub desktop_entry: Option<String>,
+    /// The `value` hint: how far the work it reports has got.
+    pub progress: Option<i64>,
+    /// The `transient` hint: it is not kept in the history.
+    pub transient: bool,
     /// -1 for the server's default, 0 to stay until dismissed, else
     /// milliseconds.
     pub expire_timeout: i32,
@@ -269,6 +273,10 @@ pub struct Notification {
     pub desktop_entry: Option<String>,
     pub actions: Vec<Action>,
     pub urgency: Urgency,
+    /// Percent, when the producer reports a work in progress.
+    pub progress: Option<u8>,
+    /// Gone for good once it ends: never in the history.
+    pub transient: bool,
     pub posted_ms: u64,
     /// When it stops being shown, or `None` when only a person ends it.
     pub expires_at_ms: Option<u64>,
@@ -452,6 +460,9 @@ impl Notifications {
     }
 
     fn remember(&mut self, entry: Notification) {
+        if entry.transient {
+            return;
+        }
         self.history.insert(0, entry);
         self.history.truncate(MAX_HISTORY);
     }
@@ -509,6 +520,8 @@ impl Notifications {
                 incoming.danger.as_deref().filter(|_| shell),
             ),
             urgency,
+            progress: incoming.progress.map(|value| value.clamp(0, 100) as u8),
+            transient: incoming.transient,
             posted_ms: now_ms,
             expires_at_ms: deadline(incoming, urgency, now_ms),
             // A replacement is news again: a person who already looked has not
@@ -1489,5 +1502,22 @@ mod tests {
             })
         );
         assert!(server.live().is_empty());
+    }
+
+    #[test]
+    fn value_hint_is_clamped() {
+        let mut store = Notifications::default();
+        let mut work = incoming("copy");
+        work.transient = true;
+        let mut id = 0;
+        for (value, percent) in [(-5, 0), (40, 40), (i64::MAX, 100)] {
+            work.progress = Some(value);
+            work.replaces_id = id;
+            id = store.post(&work, 0);
+            assert_eq!(store.live().len(), 1, "replaces_id updates it");
+            assert_eq!(store.live()[0].progress, Some(percent));
+        }
+        store.close(id, CloseReason::Requested);
+        assert!(store.history().is_empty(), "a transient one is not kept");
     }
 }

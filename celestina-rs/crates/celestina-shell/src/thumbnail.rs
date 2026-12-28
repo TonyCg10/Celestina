@@ -17,7 +17,7 @@
 //! Pixels leave as opaque RGBA8 with the longer side at most
 //! [`PREVIEW_MAX_SIDE`]; each output pixel is the mean of the source pixels it
 //! covers (a box filter), so a frame shrunk to a sixth is smooth rather than
-//! aliased. The window picture of the shelf is the one other product, made by
+//! aliased. The picture of a kept window is the one other product, made by
 //! [`bake`]: it keeps the alpha through the same filter, is composited over a
 //! backing colour, rounded, given a hairline and wrapped in a transparent
 //! border; the preview stays opaque. Nothing here logs, stores or keeps

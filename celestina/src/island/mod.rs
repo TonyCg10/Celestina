@@ -19,6 +19,7 @@ pub mod bar_tree;
 pub mod cadence;
 pub mod clock;
 pub mod header;
+pub mod live;
 pub mod mission_shots;
 pub(crate) mod open_piece;
 mod page_sheets;
@@ -49,7 +50,6 @@ use crate::{
     clipboard::{verbs::ClipboardVerb, ClipboardState},
     command::Verb,
     connectivity::state::ConnectivityState,
-    copy,
     media::{cover::Cover, MediaCommand, PlayerView},
     notifications::{
         banners::{self, BannerAction},
@@ -66,7 +66,6 @@ use crate::{
     },
     session_menu::SessionAction,
     sheet::{
-        geometry,
         silhouette::{self, Shape},
         Measure, Sheets,
     },
@@ -204,14 +203,21 @@ pub enum IslandAction {
     PhoneMedia(MediaKind),
     /// The phone capsule or its `"Una app"` menu (PHONE-BAR-1).
     Phone(crate::phone::PhoneAction),
-    /// A Media page button or player row, or the Media piece's button or
-    /// middle click: the media worker runs the command on the shown player.
+    /// A Media button or row, or the Media piece's click: run on the shown player.
     Media(MediaCommand),
     /// A command of the recording capsule, for the Selenita that publishes.
     Recording(crate::recording::Command),
     /// A row of the Storage sheet was chosen (CEL-I-044): eject a drive, or
     /// open one drive or every drive in Siderita. The loop acts on it.
     Storage(crate::storage::view::StorageAction),
+    /// A button of live activity `id`: the app moves its `kind`, or asks its source.
+    Live {
+        id: u64,
+        kind: celestina_shell::live::Kind,
+        action: celestina_shell::live::Action,
+    },
+    KeptWindows,
+    Privacy(live::sources::PrivacyAct),
     /// The peripherals' sheet asked for Turmalina (TUR-1).
     Peripherals(crate::peripherals::PeripheralsAction),
 }
@@ -267,6 +273,8 @@ pub struct Shared<'a> {
     pub peripherals: &'a [crate::peripherals::Peripheral],
     /// What Selenita last published of its recording.
     pub recording: crate::recording::Published,
+    /// The live activities (CEL-D-049).
+    pub live: live::LiveInput<'a>,
 }
 
 /// Whether `new` holds an entry just copied: another one is on top of a
@@ -409,6 +417,8 @@ pub struct Island {
     /// (`Some(on)`), so the tests have a control to watch.
     #[cfg(test)]
     test_glyph: Option<bool>,
+    /// The live activities beside and below the clock.
+    live: live::Live,
     /// The notices surface paints the capsule while this is set.
     lent: bool,
     /// The newest notice the app routed to this Island: it is a card at the
@@ -658,6 +668,7 @@ impl Island {
             text_scale: text_scale_of(&theme),
             #[cfg(test)]
             test_glyph: None,
+            live: live::Live::default(),
             lent: false,
             notice: None,
             lead: 0.0,
@@ -1024,41 +1035,6 @@ impl Island {
         }
     }
 
-    /// The height the Island's surface wants at `now`, logical px: while a
-    /// window is on screen, the largest one asked for since the first came (a
-    /// workspaces list its target's, [`geometry::surface_for`]; a tray window
-    /// the output's, [`geometry::tray_surface`]), kept through a fold, a
-    /// close and a switch, so nothing on it is cut, and never past the output;
-    /// [`BASE_SURFACE_H`] once no window is on screen, and the kept height
-    /// forgotten.
-    pub fn surface_height(&mut self, now: Instant) -> u32 {
-        let base = BASE_SURFACE_H as u32;
-        if !self.sheets.any_on_screen(now) {
-            self.kept_h = None;
-            return base;
-        }
-        let output = self.output_h as f32;
-        let list = self
-            .sheets
-            .workspaces_target_h()
-            .map(|h| geometry::surface_for(h, output) as u32);
-        // The whole output: what a tray window asks, and the most any asks.
-        let ceiling = geometry::tray_surface(output) as u32;
-        let tray = matches!(
-            self.sheets.kind(),
-            Some(SheetKind::TrayMenu | SheetKind::TrayOverflow)
-        )
-        .then_some(ceiling);
-        let kept = self
-            .kept_h
-            .max(list)
-            .max(tray)
-            .unwrap_or(base)
-            .clamp(base, ceiling);
-        self.kept_h = Some(kept);
-        kept
-    }
-
     /// The app `item` arrived in the tray: if the bar hides it, the chevron
     /// peeks it in its turn, at the next layout (CEL-D-034).
     pub fn tray_arrived(&mut self, item: &ItemId) {
@@ -1202,6 +1178,7 @@ impl Island {
             updates_checking,
             peripherals,
             recording,
+            live,
         } = *shared;
         let now = cx.now;
         self.set_reduced_motion(reduced);
@@ -1318,6 +1295,9 @@ impl Island {
             cx.ctl.redraw_after(wait);
         }
         if let Some(wait) = self.tick_asks(now) {
+            cx.ctl.redraw_after(wait);
+        }
+        if let Some(wait) = self.tick_live(&live, now) {
             cx.ctl.redraw_after(wait);
         }
         let dpr = self.dpr;
@@ -1446,7 +1426,7 @@ impl Island {
 
     /// How long until what moves on its own on this surface wants another
     /// frame: the least of what the bar's tree, the open sheet's body and the
-    /// Island's page ask, the last two only while they are painted. `None`
+    /// Island's trees ask, the last ones only while they are painted. `None`
     /// when nothing painted moves, and always under reduced motion. Read
     /// after the frame's layout and paint.
     #[must_use]
@@ -1455,7 +1435,11 @@ impl Island {
         let sheet = self
             .sheet_anchor(now)
             .and_then(|anchor| self.sheets.ambient_wait(&anchor, now));
-        let page_painted = self.paints_capsule(now) && self.state.page_opacity(now) > 0.0;
+        let painted = self.paints_capsule(now);
+        let capsule = (painted && self.state.capsule_opacity(now) > 0.0)
+            .then(|| self.capsule.ambient_wait(now))
+            .flatten();
+        let page_painted = painted && self.state.page_opacity(now) > 0.0;
         let page = page_painted.then(|| self.page.ambient_wait(now)).flatten();
         // A tray card's menu on the page: its cut labels run.
         let card = page_painted
@@ -1466,7 +1450,10 @@ impl Island {
                     .and_then(|pane| pane.tree().ambient_wait(now))
             })
             .flatten();
-        [bar, sheet, page, card].into_iter().flatten().min()
+        [bar, sheet, capsule, page, card]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Reads the wall clock: a new minute may change the text; the minute
@@ -1571,60 +1558,6 @@ impl Island {
             }
             (None, None) => {}
         }
-    }
-
-    /// The capsule's view: the clock, the date and the weather (and the
-    /// workspaces when the bar shows none), as laid out on this surface.
-    /// The notices surface builds the same view, so what it paints for the
-    /// rest Island is what the panel paints.
-    #[must_use]
-    pub fn capsule_view(&self) -> View {
-        let rows = view::capsule_shows_workspaces(self.bar.as_ref().map(BarTree::layout))
-            .then_some(&self.rows[..]);
-        let date = self
-            .today
-            .map(|today| copy::short_date(today.weekday, today.day));
-        // A place without a reading shows nothing here; the Clock page says
-        // why.
-        let degrees = self
-            .weather
-            .as_ref()
-            .and_then(|place| place.current)
-            .map(|now| {
-                (
-                    pieces::weather::condition_icon(now.code, now.daylight),
-                    copy::bar_weather(now.celsius),
-                )
-            });
-        let glance = view::Glance {
-            date: date.as_deref(),
-            weather: degrees.as_ref().map(|(icon, text)| (*icon, text.as_str())),
-        };
-        view::capsule_with(&self.theme, &self.clock, glance, rows, self.size.0)
-    }
-
-    /// The Island's rect with no page open: centred, y 8, 40 high, as wide
-    /// as the capsule.
-    #[must_use]
-    pub fn rest_rect(&self) -> Rect {
-        self.state.rest_rect(self.size.0)
-    }
-
-    /// Lends the capsule to the notices surface (`true`) or takes it back:
-    /// while lent, the Island paints no capsule glass or tree, leaves its
-    /// rect out of its blur and input regions and takes no pointer input
-    /// over it. The bar keeps the width it placed itself around. A page
-    /// that opens is the Island's again.
-    pub fn lend_capsule(&mut self, lent: bool) {
-        if lent && self.state.is_open() {
-            // The page is the Island's: it is not lent while it is out.
-            return;
-        }
-        if lent && !self.lent {
-            // Its hover ends with it.
-            self.capsule_pointer(&InputEvent::PointerLeave, Instant::now());
-        }
-        self.lent = lent;
     }
 
     /// Whether the Bluetooth page is on show here, on the Island or as a
@@ -1759,7 +1692,6 @@ impl Island {
             match action {
                 BannerAction::Send(command) => out.push(IslandAction::Notification(command)),
                 BannerAction::OpenPage => self.open(PageId::NOTIFICATIONS, now),
-                BannerAction::OpenClock => {}
             }
         }
         out
@@ -1772,30 +1704,13 @@ impl Island {
         self.state.is_open() || self.state.progress(now) > 0.0
     }
 
-    /// Whether the capsule is lent out.
-    #[must_use]
-    pub fn capsule_lent(&self) -> bool {
-        self.lent
-    }
-
-    /// Whether the panel paints its capsule at `now`: not while lent at
-    /// rest.
-    fn paints_capsule(&self, now: Instant) -> bool {
-        !(self.lent && !self.state.is_open() && self.state.progress(now) <= 0.0)
-    }
-
     /// Builds both views. The page asks for its size first, so it is laid
     /// out at the size the Island is heading for. While the page slides, the
     /// view is applied every frame with its new offset and the tree's own
     /// slide of moved nodes is off, so the offset is the only motion.
     fn apply_views(&mut self, now: Instant) {
         let w = self.size.0;
-        let capsule = self
-            .capsule_controls
-            .build(&self.control_look(), &self.capsule, now, |_| {
-                self.capsule_view()
-            });
-        self.capsule.apply(capsule, now);
+        self.build_capsule(now);
         let card_before = self.tray_card_shown;
         self.tray_card_shown = self.tray_card_view(now);
         let shown = self.state.shown_page();
@@ -1914,7 +1829,7 @@ impl Island {
     }
 
     /// Lays the trees out (a no-op when nothing changed) and takes the
-    /// capsule's width from its content.
+    /// resting Island's shape from its content.
     fn layout(&mut self, painter: &mut Painter, now: Instant) {
         let dpr = self.dpr;
         self.layout_with(now, &mut |tree: &mut Tree, room: (f32, f32)| {
@@ -1938,13 +1853,9 @@ impl Island {
                 tracing::warn!(output = %self.output, %fault, "island: layout fault");
             }
         }
-        if let Some(id) = self.capsule.node_by_key(view::capsule_key()) {
-            let w = self.capsule.rect(id).w;
-            if w > 0.0 {
-                self.state.set_capsule_w(w);
-            }
-        }
-        let (surface_w, island_w) = (self.size.0, self.state.rect(now, self.size.0).w);
+        self.settle_rest(now, lay);
+        let surface_w = self.size.0;
+        let island_w = self.state.centred_width(now, surface_w);
         let open = self.sheets.held_piece(now);
         let also: Vec<Key> = self
             .sheets
@@ -2000,13 +1911,7 @@ impl Island {
                 })
                 .collect()
         });
-        if self.paints_capsule(now) {
-            out.push(Caster {
-                rect: self.state.rect(now, self.size.0),
-                radius,
-                weight: 1.0 - self.state.progress(now).clamp(0.0, 1.0),
-            });
-        }
+        out.extend(self.own_caster(now));
         out
     }
 
@@ -2112,7 +2017,9 @@ impl Island {
         let shapes = self.shapes(now);
         let open = self.anything_shown(now);
         ctl.set_blur_region(&self.blur_bands(now));
-        ctl.set_input_region(&silhouette::input_region(&shapes, open, self.size));
+        let mut input = silhouette::input_region(&shapes, open, self.size);
+        input.extend(self.lent_input(now));
+        ctl.set_input_region(&input);
         ctl.set_keyboard_interactivity(self.keyboard_interactivity(now));
     }
 
@@ -2142,6 +2049,7 @@ impl Island {
         self.drop_capture();
         // A page asked for supersedes a sheet that waited behind it.
         self.sheets.drop_queue();
+        self.stale |= self.live.let_go();
         if page != self.state.shown_page() {
             self.stale = true;
             self.forget_confirmation();
@@ -2158,7 +2066,7 @@ impl Island {
         self.state.open(page, now, self.reduced);
         // The page grows out of the panel's own capsule: a notices surface
         // that held it yields in this same turn.
-        self.lent = false;
+        self.lend_capsule_at(false, now);
     }
 
     fn close(&mut self, now: Instant) {
@@ -2168,6 +2076,7 @@ impl Island {
             self.page_pointer(&InputEvent::PointerLeave, now);
             self.page_input.key(&mut self.page, &InputEvent::FocusLost);
         }
+        self.stale |= self.live.let_go();
         self.state.close(now, self.reduced);
     }
 
@@ -2224,8 +2133,8 @@ impl Island {
             self.sync_ctl(ctl, now);
             ctl.request_redraw();
         }
-        if let Some(wait) = self.sheets.wait(now) {
-            ctl.redraw_after(wait);
+        for wait in [self.sheets.wait(now), self.live_wait(now)] {
+            wait.into_iter().for_each(|wait| ctl.redraw_after(wait));
         }
         actions
     }
@@ -2423,8 +2332,7 @@ impl Island {
                 Vec::new()
             }
             _ if open => self.page_pointer(&ev, now),
-            // Lent: the notices surface owns the capsule.
-            _ if !self.paints_capsule(now) => Vec::new(),
+            _ if !self.paints_capsule(now) => self.lent_pointer(&ev, now),
             _ => self.capsule_pointer(&ev, now),
         };
         for event in events {
@@ -2459,6 +2367,7 @@ impl Island {
         let before = self.capsule.highlight();
         let events = self.capsule_input.pointer(&mut self.capsule, ev, now);
         self.stale |= self.capsule.highlight() != before;
+        self.live_pointer(ev, now);
         self.capsule_controls.pointer(ev, &self.capsule, events)
     }
 
@@ -2998,7 +2907,7 @@ impl Island {
                 if self.state.is_open() || self.sheets.is_open() {
                     self.close_everything(now);
                 } else {
-                    self.open(self.state.shown_page(), now);
+                    self.open(self.home_page(self.state.shown_page()), now);
                 }
             }
             Verb::IslandOpen(page) => self.open(page, now),
@@ -3053,6 +2962,7 @@ mod tests {
         network as network_page, power as power_page, sysmon as sysmon_page, tabs,
     };
     use super::*;
+    use crate::copy;
     use crate::providers::niri::{Window, Workspace};
     use celestina_shell::audio::Direction;
 
@@ -4850,7 +4760,7 @@ mod tests {
                     places: None,
                     utc_offset: 0,
                     clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-
+                    live: pages::live::nothing(),
                     connectivity: &island.connectivity,
                     phone: &celestina_shell::phone::PhoneState::Absent,
                     media: &crate::island::pages::media::NO_MEDIA,
@@ -7580,6 +7490,7 @@ mod tests {
     mod control_surface;
     mod drop;
     mod lent;
+    mod live;
     mod media_card;
     mod mission;
     mod network_steps;

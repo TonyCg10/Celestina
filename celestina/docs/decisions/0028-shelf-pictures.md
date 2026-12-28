@@ -2,6 +2,9 @@
 
 - **Date:** 2026-11-30
 - **Status:** proposed
+- **Amended by:** [record 0034](0034-kept-windows-live-in-the-island.md): the
+  Island replaces the shelf and shows the pictures flat, in a box of the
+  settings.
 - **Amends:** the last sentence of decision 1 in
   [record 0027](0027-window-capture.md), "No other surface captures a window",
   for the shelf only. Record 0027's "Revisit when" named this case.

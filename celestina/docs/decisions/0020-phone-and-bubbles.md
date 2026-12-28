@@ -1,7 +1,7 @@
 # ADR 0020: Phone and minimised windows: v1 by default, a guard on the socket, one selector
 
 - **Date:** 2026-10-17
-- **Status:** accepted · **Amended:** 2026-11-28
+- **Status:** accepted · **Amended:** 2026-11-28, 2026-12-27
 
 ## Context
 
@@ -119,3 +119,8 @@ D1's protocol rules, D2's socket guard and D3's selector are unchanged.
 Since CEL-D-031 the shelf replaces the corner (ADR 0003, amendment of
 2026-11-29). The rectangle a restore carries is the thumbnail's flat rectangle,
 and a minimize asked through the shell carries the gap's.
+
+Since CEL-D-049 the Island keeps the minimized windows
+([record 0034](0034-kept-windows-live-in-the-island.md)): a restore still
+carries the thumbnail's rectangle, and a minimize asked through the shell
+carries the rectangle of the Island's stack.

@@ -15,6 +15,8 @@ use crate::bounded::bounded;
 pub const MAX_NAME_UNITS: usize = 64;
 /// The longest media title or artist kept, in UTF-16 code units.
 pub const MAX_MEDIA_UNITS: usize = 128;
+/// The longest caller name or number kept, in UTF-16 code units.
+pub const MAX_CALLER_UNITS: usize = 64;
 /// The longest player name kept, in UTF-16 code units.
 pub const MAX_PLAYER_UNITS: usize = 64;
 /// The most rows read from one listing; a bus that returns more is hostile.
@@ -52,6 +54,42 @@ pub struct DeviceRow {
     pub media_can_next: bool,
     /// Whether the player accepts previous.
     pub media_can_previous: bool,
+    /// The daemon's word for the call: empty, `ringing`, `answered` or
+    /// `missed`.
+    pub call_state: String,
+    /// The caller's name, when the phone knows it.
+    pub call_name: String,
+    /// The caller's number.
+    pub call_number: String,
+}
+
+/// How the phone's call stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallState {
+    Ringing,
+    Answered,
+    Missed,
+}
+
+impl CallState {
+    /// The daemon's word; no call for anything else.
+    #[must_use]
+    pub fn from_word(word: &str) -> Option<Self> {
+        match word {
+            "ringing" => Some(Self::Ringing),
+            "answered" => Some(Self::Answered),
+            "missed" => Some(Self::Missed),
+            _ => None,
+        }
+    }
+}
+
+/// The phone's call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    pub state: CallState,
+    /// The name, else the number; bounded, may be empty.
+    pub who: String,
 }
 
 /// What a phone is playing.
@@ -120,6 +158,8 @@ pub struct Phone {
     pub media: Option<Media>,
     /// The screen mirror; the worker reads it after the listing.
     pub mirror: MirrorView,
+    /// The call, while there is one.
+    pub call: Option<Call>,
 }
 
 /// The bar's view of the phone.
@@ -148,7 +188,19 @@ fn reduce_one(row: &DeviceRow) -> Phone {
         can_next: row.media_can_next,
         can_previous: row.media_can_previous,
     });
+    let call = CallState::from_word(&row.call_state).map(|state| {
+        let who = if row.call_name.trim().is_empty() {
+            &row.call_number
+        } else {
+            &row.call_name
+        };
+        Call {
+            state,
+            who: bounded(who.trim(), MAX_CALLER_UNITS),
+        }
+    });
     Phone {
+        call,
         id: row.id.clone(),
         name: bounded(&row.name, MAX_NAME_UNITS),
         battery: clean_battery(row.battery),
@@ -269,6 +321,34 @@ mod tests {
         assert_eq!(media.artist, "artist");
         assert!(media.playing && media.can_pause && media.can_next);
         assert!(!media.can_previous);
+    }
+
+    #[test]
+    fn call_states_map() {
+        let mut r = row("p", "phone", true);
+        r.call_name = "Ana".to_owned();
+        r.call_number = "600".to_owned();
+        for (word, state) in [
+            ("ringing", Some(CallState::Ringing)),
+            ("answered", Some(CallState::Answered)),
+            ("missed", Some(CallState::Missed)),
+            ("ended", None),
+            ("", None),
+            ("Ringing", None),
+        ] {
+            r.call_state = word.to_owned();
+            let call = present(reduce(std::slice::from_ref(&r))).call;
+            assert_eq!(call.as_ref().map(|c| c.state), state, "{word:?}");
+        }
+        r.call_state = "ringing".to_owned();
+        r.call_name = "  ".to_owned();
+        let call = present(reduce(std::slice::from_ref(&r)))
+            .call
+            .expect("a call");
+        assert_eq!(call.who, "600");
+        r.call_name = "n".repeat(100_000);
+        let call = present(reduce(&[r])).call.expect("a call");
+        assert_eq!(call.who.len(), MAX_CALLER_UNITS);
     }
 
     #[test]

@@ -9,11 +9,13 @@
 //! and runs the switches chosen in it. A change to `shell.json` applies live:
 //! the bar's layout is laid out again on the surfaces the Islands have.
 
+mod kept;
+
 use std::{
     cell::{OnceCell, RefCell},
     collections::BTreeSet,
     rc::Rc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use celestina_core::desktop_entry::{DesktopEntry, Locale};
@@ -22,10 +24,10 @@ use celestina_paint::{Painter, PixmapId, Rect, TextSystem, Theme};
 use celestina_settings::look::Look;
 use celestina_settings::shell_file::{BarLayout, Duties, Duty, Location, Settings};
 use celestina_settings::{Appearance, Material};
+use celestina_shell::live;
 use celestina_shell::notifications::{NoticeSource, Notification};
 use celestina_shell::phone::PhoneState;
 use celestina_shell::session::PowerAction;
-use celestina_ui::Reduced;
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputEvent, OutputId,
     OutputInfo, RuntimeCtl, RuntimeError, Sender, Shell, SurfaceCtl, SurfaceId,
@@ -55,8 +57,11 @@ use crate::{
     error_chain,
     glance::{self, GlanceHandle},
     island::{
-        self, clock,
-        clock::ClockTick,
+        self,
+        live::{
+            sources::{self, Ask, Privacy, PrivacyAct, Sources},
+            LiveInput,
+        },
         mission_shots::{ShotOrder, ShotSettle},
         pages::{tray::TrayList, NameOwner},
         Island, IslandAction, Shared,
@@ -68,7 +73,10 @@ use crate::{
     },
     launcher::{self, usage::Usage, Launcher, LauncherAction, Switch},
     lock::{look::LookStore, LockHandle, LockMessage},
-    media::control::{route, MediaControl, Routed, Snapshot as MediaSnapshot},
+    media::{
+        control::{route, MediaControl, Routed, Snapshot as MediaSnapshot},
+        MediaCommand,
+    },
     message::Message,
     nm_secrets::{
         duty::{Change as NmSecretChange, LauncherSlot as NmSecretLauncherSlot, NmSecretDuty},
@@ -99,7 +107,8 @@ use crate::{
     },
     popup_input::SharedPainter,
     providers::{
-        magnetita::{MagnetitaEvent, MediaKind},
+        audio::AudioCommand,
+        magnetita::{CallWord, MagnetitaEvent, MediaKind, PhoneRequest},
         melibea::{BubbleAction, MelibeaEvent},
         niri::{NiriModel, NiriProvider, NiriRequest},
         notifications::{
@@ -115,7 +124,7 @@ use crate::{
         weather::WeatherReading,
     },
     screenshot::{self, CaptureAction, Detached},
-    shelf::{self, Shelves},
+    shelf::Kept,
     storage::{StorageHandle, StorageNews},
     tray::{
         arrivals::Arrivals, menu::ShellEntry, ItemId, MenuTree, TrayCommand, TrayEvent, TrayItem,
@@ -494,16 +503,6 @@ impl Islands {
             .map(|s| s.surface)
     }
 
-    /// The outputs a menu of the bar is open on at `now`, the ones whose
-    /// Island is owed a catcher, and where their menus end.
-    fn menu_outputs(&self, now: Instant) -> Vec<shelf::MenuOn> {
-        self.slots
-            .iter()
-            .filter(|slot| slot.island.wants_catcher(now))
-            .map(|slot| (slot.output, slot.island.shown_rects(now)))
-            .collect()
-    }
-
     fn iter(&self) -> impl Iterator<Item = &Slot> {
         self.slots.iter()
     }
@@ -539,6 +538,13 @@ impl Islands {
             .iter()
             .find(|s| s.output == output)
             .map(|s| &s.island)
+    }
+
+    fn island_of_mut(&mut self, output: OutputId) -> Option<&mut Island> {
+        self.slots
+            .iter_mut()
+            .find(|s| s.output == output)
+            .map(|s| &mut s.island)
     }
 
     /// Lends `output`'s capsule to the notices surface, or takes it back;
@@ -674,8 +680,6 @@ struct BannerSurface {
     surface: SurfaceId,
     notice: NoticePainter,
     handover: Handover,
-    /// The minute deadline of the clock face it paints.
-    clock: ClockTick,
 }
 
 /// The output niri's focused workspace is on.
@@ -897,11 +901,11 @@ pub struct App {
     pages_seen: Vec<OutputId>,
     /// The catchers under the Islands that show something (CEL-D-003).
     catchers: Catchers,
-    /// The shelves of minimized windows, one per output while the bubbles
-    /// duty is on (CEL-D-031).
-    shelves: Shelves,
-    /// The last tile size niri had for each window, which the shelves give a
-    /// minimized one its proportion with.
+    /// The windows kept minimized, and their thumbnails while open
+    /// (CEL-D-049).
+    kept: Kept,
+    /// The last tile size niri had for each window, which gives a minimized
+    /// one its proportion.
     tile_sizes: TileSizes,
     /// Why the run stopped on a failure, for the binary to report.
     fatal: Rc<OnceCell<String>>,
@@ -952,6 +956,16 @@ pub struct App {
     sysmon: Option<SysReading>,
     /// The weather's reading, while its worker runs.
     weather: Option<WeatherReading>,
+    /// The live activities every Island shows (CEL-D-049).
+    live: Vec<celestina_shell::live::Activity>,
+    /// The applications recording an input device, while the audio worker
+    /// runs.
+    captures: Vec<celestina_shell::audio::Capture>,
+    /// The microphone and screen share dots.
+    privacy: Privacy,
+    /// Whether this shell's lock covers the session: the Islands then draw no
+    /// live activity.
+    session_locked: bool,
     /// The updates worker (CEL-I-043), set once the loop runs.
     updates_provider: Rc<OnceCell<UpdatesProvider>>,
     /// The updates worker found no `paru`; until it says so, `paru` is assumed.
@@ -1024,7 +1038,7 @@ pub struct App {
     /// Window-picture textures that wait for the painter to be free.
     dead_textures: Vec<PixmapId>,
     /// The timer that settles the window pictures again, and when it is due:
-    /// a menu holding some has left the screen, or a shelf's thumbnail has
+    /// a menu holding some has left the screen, or a kept window's thumbnail has
     /// faded. A surface that gets no frame would keep them otherwise.
     shot_timer: Option<(Instant, crate::providers::Worker)>,
 }
@@ -1082,7 +1096,7 @@ impl App {
             banners_retiring: Vec::new(),
             pages_seen: Vec::new(),
             catchers: Catchers::default(),
-            shelves: Shelves::default(),
+            kept: Kept::default(),
             tile_sizes: TileSizes::default(),
             fatal,
             refusal_logged: false,
@@ -1107,6 +1121,10 @@ impl App {
             places: Rc::new(OnceCell::new()),
             sysmon: None,
             weather: None,
+            live: Vec::new(),
+            captures: Vec::new(),
+            privacy: Privacy::default(),
+            session_locked: false,
             updates_provider: Rc::new(OnceCell::new()),
             paru_missing: false,
             updates_checking: false,
@@ -1271,6 +1289,167 @@ impl App {
         }
         let now = self.settings.current().clone();
         self.apply_glance(&now, ctl);
+        self.redraw_all(ctl);
+    }
+
+    /// A button of live activity `id`: a move to another place is written to
+    /// `shell.json`, anything else is its source's.
+    fn live_action(&mut self, id: u64, kind: live::Kind, action: live::Action) {
+        match sources::order(kind, action) {
+            Some(Ask::Media(command)) => return self.media_command(command),
+            Some(Ask::Recording(command)) => return self.recording_command(command),
+            Some(Ask::CancelTransfer) => return self.cancel_transfer(),
+            Some(Ask::Call(word)) => return self.phone_call(word),
+            None => {}
+        }
+        let place = match action {
+            live::Action::Hide => live::Place::Hidden,
+            live::Action::ToBar => live::Place::Bar,
+            live::Action::ToIsland => live::Place::Island,
+            _ => {
+                tracing::debug!(id, ?kind, ?action, "live: no source takes this action");
+                return;
+            }
+        };
+        self.post(Message::LivePlace(kind, place));
+    }
+
+    /// What a call's button asked of the phone that has it.
+    fn phone_call(&self, word: CallWord) {
+        let (PhoneState::Present(phone), Some(handle)) = (&self.phone_state, self.phone.get())
+        else {
+            tracing::info!("phone call: no phone is connected; nothing was done");
+            return;
+        };
+        let request = PhoneRequest::Call {
+            device_id: phone.id.clone(),
+            word,
+        };
+        match handle.request(request) {
+            Ok(()) => tracing::info!("phone call {}: asked Magnetita", word.as_str()),
+            Err(why) => tracing::info!("phone call: nothing was done: {why}"),
+        }
+    }
+
+    /// A button on the card of the microphone or screen share dot.
+    fn privacy_action(&mut self, act: PrivacyAct) {
+        match act {
+            PrivacyAct::MuteMic(mute) => {
+                let audio = self
+                    .osds
+                    .runtime()
+                    .get()
+                    .and_then(crate::osd::OsdRuntime::audio);
+                match audio.map(|audio| audio.request(AudioCommand::MuteCaptures(mute))) {
+                    Some(Ok(())) => {}
+                    Some(Err(why)) => tracing::warn!("microphone: not muted: {why:?}"),
+                    None => tracing::info!("microphone: no audio worker; nothing was done"),
+                }
+            }
+            PrivacyAct::StopShare => {
+                let sessions = self.privacy.screen.iter().flat_map(|s| s.sessions.clone());
+                for session_id in sessions.collect::<Vec<_>>() {
+                    let request = NiriRequest::StopCast { session_id };
+                    let Some(niri) = self.niri.get() else {
+                        return;
+                    };
+                    if let Err(Message::NiriRequestRefused(refused)) = niri.request(request) {
+                        self.refused(refused);
+                    }
+                }
+            }
+        }
+    }
+
+    fn media_command(&self, command: MediaCommand) {
+        match self.media.get() {
+            Some(media) => media.command(command),
+            None => tracing::debug!(?command, "no media control: the command is dropped"),
+        }
+    }
+
+    fn recording_command(&self, command: crate::recording::Command) {
+        match self.recording.get() {
+            Some(watch) => {
+                watch.command(command);
+            }
+            None => tracing::debug!(?command, "no recording watcher: the command is dropped"),
+        }
+    }
+
+    /// Reads the sources of the live activities again; the Islands draw again
+    /// when what runs changed.
+    fn refresh_live(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        if self.read_live() {
+            self.redraw_all(ctl);
+        }
+    }
+
+    /// Reads the sources of the live activities; whether what runs changed.
+    fn read_live(&mut self) -> bool {
+        let media = self.media.get().map(MediaControl::snapshot);
+        let player = media
+            .as_ref()
+            .filter(|media| media.on && !media.unavailable)
+            .and_then(|media| {
+                let active = media.active.as_deref()?;
+                media.players.iter().find(|p| p.bus_name == active)
+            });
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64);
+        let next = sources::activities(
+            &Sources {
+                player,
+                recording: self.recording_state,
+                transfer: self.connectivity.transfer(),
+                storage: self.storage_flow.state(),
+                phone: &self.phone_state,
+                notices: &self.notifications.snapshot().live,
+                player_piece: self
+                    .settings
+                    .current()
+                    .bar_layout()
+                    .holds(crate::bar::view::MEDIA_PIECE),
+                kept: self.kept.count(),
+            },
+            &self.live,
+            now_ms,
+        );
+        let casts = self.model.as_ref().map_or(&[][..], |model| &model.casts);
+        let privacy = sources::privacy(&self.captures, casts);
+        let changed = next != self.live || privacy != self.privacy;
+        self.privacy = privacy;
+        self.live = next;
+        changed
+    }
+
+    /// Takes in the notification worker's `event`; whether the notices changed,
+    /// and whether the live activities did (those with progress).
+    fn take_notifications(&mut self, mut event: NotificationsEvent) -> (bool, bool) {
+        if let NotificationsEvent::Snapshot(snapshot) = &mut event {
+            self.notice_pictures.keep(snapshot);
+            let painter = self.painter.as_ref().map(|p| p.try_borrow_mut());
+            if let Some(Ok(mut painter)) = painter {
+                self.notice_pictures
+                    .dress(snapshot, &self.index, &mut *painter);
+            }
+        }
+        let applied = self.notifications.apply(event);
+        // `set_owners` keeps the tray's holder.
+        let owners = with_notifications_owner(&self.owners, self.notifications.owner());
+        let owner_changed = self.set_owners(owners);
+        (applied.is_changed() || owner_changed, self.read_live())
+    }
+
+    fn live_place(&mut self, kind: live::Kind, place: live::Place, ctl: &mut RuntimeCtl<'_>) {
+        match self.settings.set_place(kind, place) {
+            Ok(changed) => tracing::info!(?kind, ?place, changed, "live: place set"),
+            Err(err) => {
+                tracing::warn!(?kind, "live: place not changed: {}", error_chain(&err));
+                return;
+            }
+        }
         self.redraw_all(ctl);
     }
 
@@ -1490,6 +1669,10 @@ impl App {
                 .send(NotificationsCommand::SetQuiet(after.do_not_disturb));
             self.redraw_all(ctl);
         }
+        if let Some(outcome) = self.kept_resettled(&before, &after) {
+            self.apply_kept(outcome, ctl);
+            self.redraw_all(ctl);
+        }
         if before.duties != after.duties || before.energy != after.energy {
             if let Some(handle) = self.energy.get() {
                 handle.apply(&after);
@@ -1544,18 +1727,20 @@ impl App {
         if self.media.get().is_some_and(|media| media.apply(&after)) {
             let draw = self.media_sync();
             Self::redraw_surfaces(ctl, &draw);
+            self.refresh_live(ctl);
         }
     }
 
     /// Brings the phone and bubbles workers to `settings`; a duty that went
     /// off takes its state with it. Only the phone's shows on the bars, which
-    /// are then drawn again; the bubbles' shows on the shelves and in the
+    /// are then drawn again; the bubbles' shows on the Islands and in the
     /// selector.
     fn apply_phone_and_bubbles(&mut self, settings: &Settings, ctl: &mut RuntimeCtl<'_>) {
         let mut changed = false;
         if let Some(handle) = self.phone.get() {
             if handle.apply(settings) && !handle.running() {
                 changed |= phone::reduce(&mut self.phone_state, MagnetitaEvent::Absent);
+                self.refresh_live(ctl);
             }
         }
         if let Some(handle) = self.bubbles.get() {
@@ -1569,7 +1754,7 @@ impl App {
         if changed {
             self.redraw_all(ctl);
         }
-        self.sync_shelves(settings.duties.bubbles == Duty::On, ctl);
+        self.kept_follow(ctl);
     }
 
     /// Brings the storage worker to `settings`; a duty that went off takes the
@@ -1621,7 +1806,10 @@ impl App {
         if effects.shown {
             let shown = self.share_storage();
             match ctl {
-                Some(ctl) => Self::redraw_surfaces(ctl, &shown),
+                Some(ctl) => {
+                    Self::redraw_surfaces(ctl, &shown);
+                    self.refresh_live(ctl);
+                }
                 // A sheet's action runs in its surface's input call, which
                 // reaches only that surface: the loop asks for the other
                 // frames on its next turn.
@@ -1669,112 +1857,8 @@ impl App {
         }
     }
 
-    /// The shelves follow the bubbles duty `on`: one per output while it is
-    /// on, none while it is off; then they show the state in force.
-    fn sync_shelves(&mut self, on: bool, ctl: &mut RuntimeCtl<'_>) {
-        if on {
-            for info in self.outputs.clone() {
-                if self.shelves.has_output(info.id) {
-                    continue;
-                }
-                match ctl.create_layer_surface(shelf::spec(info.id)) {
-                    Ok(surface) => {
-                        let bar_top = self.islands.bar_top(info.id);
-                        self.shelves.add(&info, bar_top, surface);
-                    }
-                    Err(err) => {
-                        tracing::error!(output = %info.name, %err, "no shelf on this output")
-                    }
-                }
-            }
-        } else {
-            let (surfaces, outcome) = self.shelves.take_all();
-            for surface in surfaces {
-                ctl.destroy_surface(surface);
-            }
-            self.apply_shelf(outcome, ctl);
-        }
-        // Always: a shelf made above takes the list and its strip here.
-        self.shelves_follow(ctl);
-    }
-
-    /// The shelves show the projection, the duty, the theme and reduced
-    /// motion in force.
-    fn shelves_follow(&mut self, ctl: &mut RuntimeCtl<'_>) {
-        let on = self.settings.current().duties.bubbles == Duty::On;
-        let outcome = self.ask_shelves(|shelves, cx| shelves.sync(on, cx));
-        self.apply_shelf(outcome, ctl);
-    }
-
-    /// Runs `call` on the shelves with what the app holds now. A closure, so
-    /// that the borrow of the shelves and the ones in [`shelf::Cx`] are seen
-    /// to be of separate fields.
-    fn ask_shelves<T>(&mut self, call: impl FnOnce(&mut Shelves, &shelf::Cx<'_>) -> T) -> T {
-        let theme = self.theme();
-        let cx = shelf::Cx {
-            bubbles: &self.bubbles_state,
-            model: self.model.as_ref(),
-            sizes: &self.tile_sizes,
-            theme: &theme,
-            now: Instant::now(),
-            reduced: Reduced::spatial(self.appearance.reduced_motion),
-        };
-        call(&mut self.shelves, &cx)
-    }
-
-    /// Carries out what the shelves asked for.
-    fn apply_shelf(&mut self, outcome: shelf::Outcome, ctl: &mut RuntimeCtl<'_>) {
-        let redraw = self.carry_out_shelf(outcome);
-        Self::redraw_surfaces(ctl, &redraw);
-    }
-
-    /// Everything the shelves asked for but the frames, in order: the surfaces
-    /// to draw again, which the caller asks for.
-    #[must_use]
-    fn carry_out_shelf(&mut self, outcome: shelf::Outcome) -> Vec<SurfaceId> {
-        // Every field is named: a new one cannot be left out unnoticed.
-        let shelf::Outcome {
-            redraw,
-            requests,
-            areas,
-            wishes,
-            freed,
-            restore,
-            due,
-            drop_generation,
-        } = outcome;
-        // First: the wishes below belong to the generation that follows.
-        if drop_generation {
-            self.shots.drop_shelf();
-        }
-        self.dead_textures.extend(freed);
-        self.free_dead_textures();
-        for request in requests.into_iter().chain(areas) {
-            self.request(request);
-        }
-        if !wishes.is_empty() {
-            match self.sender.get() {
-                Some(sender) => {
-                    let spawner = crate::capture::windows::Live::new(sender.clone());
-                    self.shots.ask_shelf(wishes, &spawner);
-                }
-                None => tracing::debug!(
-                    wishes = wishes.len(),
-                    "shelf: the loop cannot be reached; the boxes stay"
-                ),
-            }
-        }
-        if let Some((window_id, output, rect)) = restore {
-            self.restore_window(window_id, &output, Some(rect));
-        }
-        if let Some(due) = due {
-            self.arm_shot_timer(due);
-        }
-        redraw
-    }
-
     /// Asks for frames where no [`RuntimeCtl`] is at hand to reach every
-    /// surface (a frame, an input: the shelves', the storage sheet's): the
+    /// surface (a frame, an input: the kept windows', the storage sheet's): the
     /// loop does on its next turn.
     fn post_shelf_redraw(&self, surfaces: Vec<SurfaceId>) {
         if !surfaces.is_empty() {
@@ -2006,6 +2090,9 @@ impl App {
             if self.controls.readings.clear() {
                 self.levels_changed(ctl);
             }
+            // The worker that watched the microphone is gone.
+            self.captures.clear();
+            self.refresh_live(ctl);
         }
     }
 
@@ -2087,6 +2174,7 @@ impl App {
         }
         if phone::reduce(&mut self.phone_state, news.event) {
             self.redraw_all(ctl);
+            self.refresh_live(ctl);
         }
     }
 
@@ -2112,13 +2200,13 @@ impl App {
             );
             self.refresh_selector(ctl);
             self.refresh_launcher(ctl);
-            self.shelves_follow(ctl);
+            self.kept_follow(ctl);
         }
     }
 
     /// `bubbles minimize` and `phone media` (`bubbles select` opens a
     /// surface: [`App::select_bubbles`]).
-    fn bubbles_and_phone_verb(&mut self, verb: &Verb, ctl: &mut RuntimeCtl<'_>) {
+    fn bubbles_and_phone_verb(&mut self, verb: &Verb) {
         match verb {
             Verb::BubblesMinimize => {
                 let bubbles = Rc::clone(&self.bubbles);
@@ -2126,18 +2214,11 @@ impl App {
                     tracing::info!("bubbles minimize: no bubbles handle; nothing was done");
                     return;
                 };
-                // The shelf makes its gap first: the request carries where
-                // the window travels to.
-                let (gap, outcome) = self.ask_shelves(|shelves, cx| shelves.minimizing(cx));
-                self.apply_shelf(outcome, ctl);
-                let action = bubbles::minimize_action(self.appearance.reduced_motion, gap);
+                let anchor = self.minimize_anchor();
+                let action = bubbles::minimize_action(self.appearance.reduced_motion, anchor);
                 match handle.request(action) {
                     Ok(id) => tracing::info!(id = id.0, "bubbles minimize: asked Melibea"),
-                    Err(why) => {
-                        tracing::info!("bubbles minimize: nothing was done: {why}");
-                        let outcome = self.ask_shelves(|shelves, cx| shelves.minimize_refused(cx));
-                        self.apply_shelf(outcome, ctl);
-                    }
+                    Err(why) => tracing::info!("bubbles minimize: nothing was done: {why}"),
                 }
             }
             Verb::PhoneMedia(kind) => self.phone_media(*kind),
@@ -2311,6 +2392,7 @@ impl App {
             }
         };
         Self::redraw_surfaces(ctl, &draw);
+        self.refresh_live(ctl);
     }
 
     fn redraw_surfaces(ctl: &mut RuntimeCtl<'_>, surfaces: &[SurfaceId]) {
@@ -2420,10 +2502,12 @@ impl App {
         let Some(banners) = self.banners.as_mut() else {
             return;
         };
-        if let Some(island) = self.islands.island_of(banners.output) {
-            banners.notice.set_rest(island.rest_rect(), now);
-        }
+        // The toasts first: a new surface flies from what its Island shows,
+        // and an empty one would jump to where that is growing to.
         let changed = banners.notice.set_toasts(&toasts, now);
+        if let Some(island) = self.islands.island_of(banners.output) {
+            banners.notice.set_rest(island.rest_for_notices(), now);
+        }
         let hold = banners.notice.take_hold();
         let surface = banners.surface;
         if let Some(command) = hold {
@@ -2453,7 +2537,8 @@ impl App {
         ctl: &mut RuntimeCtl<'_>,
     ) -> Option<BannerSurface> {
         let island = self.islands.island_of(output)?;
-        let (rest, height) = (island.rest_rect(), island.output_height());
+        let rest = island.shown_for_notices(std::time::Instant::now());
+        let height = island.output_height();
         match ctl.create_layer_surface(banners::layer_spec(output, height)) {
             Ok(surface) => Some(BannerSurface {
                 output,
@@ -2465,7 +2550,6 @@ impl App {
                     notice
                 },
                 handover: Handover::new(),
-                clock: ClockTick::default(),
             }),
             Err(err) => {
                 tracing::error!(output = output.0, %err, "no banners on this output");
@@ -2518,7 +2602,7 @@ impl App {
                 continue;
             };
             if let Some(island) = self.islands.island_of(banners.output) {
-                banners.notice.set_rest(island.rest_rect(), now);
+                banners.notice.set_rest(island.rest_for_notices(), now);
             }
             banners.notice.set_level(level, now);
             let hold = banners.notice.take_hold();
@@ -2678,20 +2762,49 @@ impl App {
                     self.notifications.send(command);
                 }
                 BannerAction::OpenPage => self.post(Message::OpenNotificationsPage(output)),
-                BannerAction::OpenClock => self.post(Message::OpenClockPage(output)),
             }
         }
     }
 
-    /// One frame of the notices surface: the Island growing into the
-    /// notice, painted over the panel's rest rect. When it is out, the
+    /// The panel on `surface` drew: a notices surface that holds its Island
+    /// owes a frame when the line or the card of it changed.
+    fn follow_lent_row(&mut self, surface: SurfaceId) {
+        let Some(slot) = self.islands.iter_mut().find(|s| s.surface == surface) else {
+            return;
+        };
+        let (rebuilt, output) = (slot.island.take_rebuilt(), slot.output);
+        let holder = self
+            .banners
+            .as_ref()
+            .filter(|b| rebuilt && b.output == output && b.handover.holds())
+            .map(|b| b.surface);
+        if let Some(notices) = holder {
+            self.post(Message::NoticeRow(notices));
+        }
+    }
+
+    /// The Island the notices surface paints changed: it draws again, unless
+    /// it is back at rest and about to go.
+    fn notice_row(&self, surface: SurfaceId, ctl: &mut RuntimeCtl<'_>) {
+        let now = std::time::Instant::now();
+        let holds = self
+            .banners
+            .as_ref()
+            .is_some_and(|b| b.surface == surface && b.notice.wants_surface(now));
+        if let Some(mut s) = ctl.surface(surface).filter(|_| holds) {
+            s.request_redraw();
+        }
+    }
+
+    /// One frame of the notices surface: the Island growing the notice under
+    /// its line, painted over the panel's. When it is out, the
     /// hand-over of the capsule is posted (the panel lends it on the next
     /// loop turn, not in this frame).
     fn notice_frame(&mut self, cx: &mut FrameCx<'_>) {
         let (Some(shared), Some(banners)) = (self.painter.as_ref(), self.banners.as_mut()) else {
             return;
         };
-        let Some(island) = self.islands.island_of(banners.output) else {
+        let Some(island) = self.islands.island_of_mut(banners.output) else {
             return;
         };
         let Ok(mut painter) = shared.try_borrow_mut() else {
@@ -2699,26 +2812,15 @@ impl App {
             cx.ctl.request_redraw();
             return;
         };
-        let wants =
-            banners
-                .notice
-                .frame(cx, &mut painter, island.rest_rect(), island.capsule_view());
+        let rest = island.rest_for_notices();
+        let wants = banners
+            .notice
+            .frame(cx, &mut painter, rest, island.capsule_tree());
         drop(painter);
         let post = banners.handover.frame(wants).map(|post| match post {
             Post::Lend => Message::NoticeLend(banners.surface),
             Post::Rest => Message::NoticeRest(banners.surface),
         });
-        // The clock face rolls over at the minute while it holds the capsule.
-        let (secs, nanos) = clock::unix_now();
-        if let Some(wait) = banners::clock_wait(
-            banners.handover.holds(),
-            &mut banners.clock,
-            cx.now,
-            secs,
-            nanos,
-        ) {
-            cx.ctl.redraw_after(wait);
-        }
         if let Some(message) = post {
             self.post(message);
         }
@@ -2777,6 +2879,8 @@ impl App {
     /// frame, on the surface it has; an open page stays as it is.
     fn relayout_bar(&mut self, ctl: &mut RuntimeCtl<'_>) {
         self.islands.set_bar(&self.settings.current().bar_layout());
+        // The player goes to the bar only while the layout has its piece.
+        self.read_live();
         self.redraw_all(ctl);
     }
 
@@ -2845,7 +2949,7 @@ impl App {
             }
             Verb::BubblesSelect => self.select_bubbles(ctl),
             Verb::BubblesMinimize | Verb::PhoneMedia(_) => {
-                self.bubbles_and_phone_verb(&verb, ctl);
+                self.bubbles_and_phone_verb(&verb);
             }
             Verb::LauncherToggle => {
                 self.close_overview(ctl);
@@ -3220,21 +3324,14 @@ impl App {
                 }
                 IslandAction::SearchPlace { id, typed } => self.search_place(id, typed),
                 IslandAction::ChoosePlace(place) => self.post(Message::PlaceChosen(place)),
+                IslandAction::Live { id, kind, action } => self.live_action(id, kind, action),
+                IslandAction::Privacy(act) => self.privacy_action(act),
+                IslandAction::KeptWindows => self.post(Message::KeptOpen(surface)),
                 IslandAction::Clipboard(verb) => self.clipboard_verb(&Verb::Clipboard(verb)),
                 IslandAction::PhoneMedia(kind) => self.phone_media(kind),
                 IslandAction::Phone(action) => self.phone_action(action),
-                IslandAction::Media(command) => match self.media.get() {
-                    Some(media) => media.command(command),
-                    None => tracing::debug!(?command, "no media control: the command is dropped"),
-                },
-                IslandAction::Recording(command) => match self.recording.get() {
-                    Some(watch) => {
-                        watch.command(command);
-                    }
-                    None => {
-                        tracing::debug!(?command, "no recording watcher: the command is dropped")
-                    }
-                },
+                IslandAction::Media(command) => self.media_command(command),
+                IslandAction::Recording(command) => self.recording_command(command),
                 IslandAction::Tray(command) => self.tray_command(command),
                 IslandAction::OpenApp(id) => self.open_app(id),
                 IslandAction::Connectivity(action) => {
@@ -3565,6 +3662,7 @@ impl App {
         if !self.connectivity.apply(event) {
             return;
         }
+        self.refresh_live(ctl);
         for surface in self.share_connectivity().unwrap_or_default() {
             if let Some(mut surface) = ctl.surface(surface) {
                 surface.request_redraw();
@@ -3675,24 +3773,21 @@ impl App {
     }
 
     /// Posts a [`Message::SyncCatchers`] when an Island shows (or stopped
-    /// showing) something its catcher does not match, or the shelves have not
-    /// heard of. Every change of what is shown comes with a frame or an input
+    /// showing) something its catcher does not match. Every change of what is shown comes with a frame or an input
     /// call on its surface, which is where this runs.
     fn catchers_due(&self) {
         let now = std::time::Instant::now();
         let due = self
             .islands
             .iter()
-            .any(|slot| slot.island.wants_catcher(now) != self.catchers.has(slot.surface))
-            || self.shelves.menus_differ(&self.islands.menu_outputs(now));
+            .any(|slot| slot.island.wants_catcher(now) != self.catchers.has(slot.surface));
         if due {
             self.post(Message::SyncCatchers);
         }
     }
 
     /// Maps a catcher under every Island that shows something and destroys
-    /// the ones whose Island shows nothing. The shelves hear which outputs
-    /// have a menu in the same turn, so they yield exactly while it is shown.
+    /// the ones whose Island shows nothing.
     fn sync_catchers(&mut self, ctl: &mut RuntimeCtl<'_>) {
         let now = std::time::Instant::now();
         for slot in self.islands.iter() {
@@ -3716,9 +3811,6 @@ impl App {
                 catcher.request_redraw();
             }
         }
-        let menus = self.islands.menu_outputs(now);
-        let outcome = self.ask_shelves(|shelves, cx| shelves.menus(&menus, cx));
-        self.apply_shelf(outcome, ctl);
     }
 
     /// A press on the catcher `pressed`: its Island closes whatever it shows
@@ -4277,9 +4369,9 @@ impl App {
     }
 
     /// The window pictures' part after an input, a message or a frame, which
-    /// needs no frame of the Islands' or the shelves': an opening a menu left
+    /// needs no frame of the Islands' or the thumbnails': an opening a menu left
     /// ends now, the textures of menus and thumbnails that have gone are
-    /// freed, a shelf's waiting window is asked, and what is still leaving
+    /// freed, a kept window that waits is asked, and what is still leaving
     /// with textures arms the timer for when it has gone.
     fn settle_window_shots(&mut self) {
         let settled = self.islands.settle_window_shots(Instant::now());
@@ -4289,9 +4381,9 @@ impl App {
         if let Some(due) = settled.due {
             self.arm_shot_timer(due);
         }
-        let outcome = self.shelves.settle(Instant::now());
-        let redraw = self.carry_out_shelf(outcome);
-        self.post_shelf_redraw(redraw);
+        let outcome = self.ask_kept(|kept, cx| kept.settle(cx));
+        let redraw = self.carry_out_kept(outcome);
+        self.post_shelf_redraw(redraw.into_iter().collect());
     }
 
     /// Posts [`Message::WindowShotsDue`] at `due`, unless a timer already
@@ -4383,18 +4475,18 @@ impl App {
         }
     }
 
-    /// The session locks: the shelf's generation ends, every Island and every
-    /// shelf forgets its window pictures, the textures are freed now (a locked
-    /// surface may get no frame), the openings end, the Islands redraw and the
-    /// shelves list boxes.
+    /// The session locks: the kept windows' generation ends, they and every
+    /// Island forget their window pictures, the textures are freed now (a
+    /// locked surface may get no frame), the openings end, the Islands redraw
+    /// and the thumbnails close.
     fn drop_window_shots(&mut self, ctl: &mut RuntimeCtl<'_>) {
         let freed = drop_all_shots(&mut self.islands, &mut self.shots, Instant::now());
         let changed = !freed.is_empty();
         self.dead_textures.extend(freed);
         self.free_dead_textures();
         // After the generation was dropped above.
-        let outcome = self.shelves.locked();
-        self.apply_shelf(outcome, ctl);
+        let outcome = self.kept.locked();
+        self.apply_kept(outcome, ctl);
         let ended = self.carry_out_shot_orders();
         if changed || ended {
             let targets = self.islands.redraw_targets(None);
@@ -5522,7 +5614,7 @@ impl Shell for App {
                     self.levels_changed(ctl);
                 }
                 self.output_added(&info, ctl);
-                self.sync_shelves(self.settings.current().duties.bubbles == Duty::On, ctl);
+                self.kept_follow(ctl);
                 // A binding mode may be active already.
                 if self.keymaps.output_added(info.id) {
                     self.create_keymap(&info, ctl);
@@ -5559,10 +5651,7 @@ impl Shell for App {
                 if let Some(surface) = self.islands.surface_on(info.id) {
                     Self::redraw_surfaces(ctl, &[surface]);
                 }
-                let bar_top = self.islands.bar_top(info.id);
-                let outcome =
-                    self.ask_shelves(|shelves, cx| shelves.output_changed(&info, bar_top, cx));
-                self.apply_shelf(outcome, ctl);
+                self.kept_under(Some(info.id));
                 // The keymap surface is as tall as its output allows.
                 if let Some(surface) = self.keymaps.surface_on(info.id) {
                     if let Some(mut surface) = ctl.surface(surface) {
@@ -5673,10 +5762,10 @@ impl Shell for App {
                 // Island still exists to say so.
                 self.islands.leave_for_removal(output);
                 self.carry_out_openings();
-                // Its surface went with the output.
-                let outcome = self.shelves.remove_output(output);
-                self.apply_shelf(outcome, ctl);
-                // And its keymap surface.
+                if self.kept.scrim().is_some_and(|open| open.output == output) {
+                    self.close_kept(ctl);
+                }
+                // Its keymap surface went with the output.
                 self.keymaps.remove_output(output);
                 let gone = self.islands.remove_output(output);
                 if self.keyboard.is_some_and(|k| gone.contains(&k)) {
@@ -5924,16 +6013,25 @@ impl Shell for App {
             }
             return;
         }
-        if self.shelves.owns(cx.surface) {
+        if self.kept.scrim().is_some_and(|k| k.catcher == cx.surface) {
             match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
-                Some(Ok(mut painter)) => self.shelves.frame(
-                    cx,
-                    &mut painter,
-                    &self.bubbles_state,
-                    Reduced::spatial(self.appearance.reduced_motion),
-                ),
+                Some(Ok(mut painter)) => {
+                    // Nothing is painted: a transparent buffer maps it.
+                    painter.begin(cx.size, cx.scale as f32, false);
+                    painter.end();
+                }
+                _ => cx.ctl.request_redraw(),
+            }
+            return;
+        }
+        if self.kept.scrim().is_some_and(|k| k.surface == cx.surface) {
+            let painter = self.painter.clone();
+            match painter.as_ref().map(|p| p.try_borrow_mut()) {
+                Some(Ok(mut painter)) => {
+                    self.ask_kept(|kept, with| kept.frame(cx, &mut painter, with));
+                }
                 _ => {
-                    tracing::warn!("the painter is in use; the shelf's frame is skipped");
+                    tracing::warn!("the painter is in use; the thumbnails' frame is skipped");
                     cx.ctl.request_redraw();
                 }
             }
@@ -5994,6 +6092,12 @@ impl Shell for App {
             updates_checking: self.updates_checking,
             peripherals: &self.peripherals,
             recording: self.recording_state,
+            live: LiveInput {
+                activities: &self.live,
+                privacy: &self.privacy,
+                settings: &self.settings.current().island,
+                locked: self.session_locked,
+            },
         };
         island.set_keyboard_claimed(claimed);
         for id in self.dead_textures.drain(..) {
@@ -6018,6 +6122,8 @@ impl Shell for App {
         // had left: the command finds the window that had the focus.
         self.carry_out_captures();
         self.settle_window_shots();
+        self.follow_lent_row(cx.surface);
+        self.kept_under(self.islands.output_of(cx.surface));
         self.watch_pages();
         self.settle_level_sheet(cx.surface);
         // A sheet that opened from the queue in this frame is seen too.
@@ -6078,16 +6184,7 @@ impl Shell for App {
             }
             return;
         }
-        if self.shelves.owns(surface) {
-            // The shelf's pointer never reaches the Island.
-            let outcome = self.ask_shelves(|shelves, cx| shelves.input(surface, &ev, cx));
-            let mut redraw = self.carry_out_shelf(outcome);
-            // This surface's frame is asked for here, the others' by the loop.
-            if let Some(at) = redraw.iter().position(|drawn| *drawn == surface) {
-                redraw.remove(at);
-                ctl.request_redraw();
-            }
-            self.post_shelf_redraw(redraw);
+        if self.kept_input(&ev, ctl) {
             return;
         }
         match ev {
@@ -6153,6 +6250,8 @@ impl Shell for App {
         }
         match msg {
             Message::Niri(model) => {
+                let casts_changed =
+                    self.model.as_ref().map_or(&[][..], |before| &before.casts) != model.casts;
                 let now = Instant::now();
                 for slot in self.islands.iter_mut() {
                     let shows = slot.island.shows_a_change(Some(&model));
@@ -6184,14 +6283,14 @@ impl Shell for App {
                     restore.model(&model);
                 }
                 self.model = Some(model);
+                if casts_changed {
+                    self.refresh_live(ctl);
+                }
                 if let Some(model) = &self.model {
                     let out = self.unresponsive.follow(model);
                     self.apply_unresponsive(out);
                 }
                 self.refresh_launcher(ctl);
-                // A move published before the model knew its window.
-                let outcome = self.ask_shelves(|shelves, cx| shelves.model_changed(cx));
-                self.apply_shelf(outcome, ctl);
                 // The notices follow the focus to another output, a card
                 // as much as the surface.
                 if self.banners.is_some() || self.islands.any_notice() {
@@ -6229,9 +6328,8 @@ impl Shell for App {
                     None => {}
                 }
                 self.redraw_all(ctl);
-                // A new theme or text size draws every shelf that shows
-                // something.
-                self.shelves_follow(ctl);
+                // The thumbnails take the new theme and text size.
+                self.kept_follow(ctl);
                 Self::redraw_surfaces(ctl, &self.keymaps.surfaces());
             }
             Message::NiriRequestRefused(request) => self.refused(request),
@@ -6246,10 +6344,7 @@ impl Shell for App {
                 self.mark_read_if_viewed();
                 self.watch_pages();
             }
-            Message::OpenClockPage(output) => {
-                self.open_page_on(output, PageId::CLOCK, ctl);
-                self.watch_pages();
-            }
+            Message::NoticeRow(surface) => self.notice_row(surface, ctl),
             Message::PagesChanged => self.pages_changed(ctl),
             Message::NoticeLend(surface) => self.notice_lend(surface, ctl),
             Message::NoticeRest(surface) => self.notice_rest(surface, ctl),
@@ -6261,6 +6356,7 @@ impl Shell for App {
                 self.notice_pictures.forget_names();
                 if self.redress_notices() {
                     self.notifications_changed(ctl);
+                    self.refresh_live(ctl);
                 }
                 // A binding mode may be showing its card already.
                 let outcome = self.keymaps.set_app_names(&self.app_names);
@@ -6331,21 +6427,13 @@ impl Shell for App {
                     tracing::warn!(%err, "notifications: Barita did not start");
                 }
             }
-            Message::Notifications(mut event) => {
-                if let NotificationsEvent::Snapshot(snapshot) = &mut event {
-                    self.notice_pictures.keep(snapshot);
-                    let painter = self.painter.as_ref().map(|p| p.try_borrow_mut());
-                    if let Some(Ok(mut painter)) = painter {
-                        self.notice_pictures
-                            .dress(snapshot, &self.index, &mut *painter);
-                    }
-                }
-                let applied = self.notifications.apply(event);
-                // `set_owners` keeps the tray's holder.
-                let owners = with_notifications_owner(&self.owners, self.notifications.owner());
-                let owner_changed = self.set_owners(owners);
-                if applied.is_changed() || owner_changed {
+            Message::Notifications(event) => {
+                let (notices, live) = self.take_notifications(event);
+                if notices {
                     self.notifications_changed(ctl);
+                }
+                if live {
+                    self.redraw_all(ctl);
                 }
             }
             Message::Tray(event) => self.tray_event(event, ctl),
@@ -6511,7 +6599,6 @@ impl Shell for App {
                     _ => None,
                 };
                 if let Some(line) = &line {
-                    let session_open = *line == StatusLine::Unlocked;
                     // Any status line of our lock child: no window picture
                     // stays under a locked session.
                     self.drop_window_shots(ctl);
@@ -6528,12 +6615,6 @@ impl Shell for App {
                             StatusLine::Unlocked => storage.hold_mounts(false),
                             _ => {}
                         }
-                    }
-                    if session_open {
-                        // After the drop: the shelves ask for their pictures
-                        // again.
-                        let outcome = self.ask_shelves(|shelves, cx| shelves.lock_ended(cx));
-                        self.apply_shelf(outcome, ctl);
                     }
                 }
                 let covers = match self.lock.get() {
@@ -6564,6 +6645,10 @@ impl Shell for App {
                     });
                     self.arm_access_timer(ctl);
                     self.bluetooth_lock(locked, ctl);
+                    self.session_locked = locked;
+                    // At the release the pictures are asked again.
+                    self.kept_follow(ctl);
+                    self.redraw_all(ctl);
                     self.nm_secrets_run(ctl, |card, cx, host| {
                         card.set_locked(locked, cx, host);
                     });
@@ -6581,6 +6666,7 @@ impl Shell for App {
                 }
             }
             Message::PlaceChosen(place) => self.place_chosen(place, ctl),
+            Message::LivePlace(kind, place) => self.live_place(kind, place, ctl),
             Message::Clipboard(message) => self.clipboard_event(message, ctl),
             Message::Connectivity(event) => self.connectivity_event(&event, ctl),
             Message::Audio(event) => {
@@ -6600,6 +6686,12 @@ impl Shell for App {
                     &theme,
                 );
                 self.level_orders(ctl);
+            }
+            Message::AudioCaptures(captures) => {
+                if self.levels_live() {
+                    self.captures = captures;
+                    self.refresh_live(ctl);
+                }
             }
             // The volume popup's rows; no piece draws it, and the display
             // never hears of it.
@@ -6653,6 +6745,7 @@ impl Shell for App {
                 if published != self.recording_state {
                     self.recording_state = published;
                     self.redraw_all(ctl);
+                    self.refresh_live(ctl);
                 }
             }
             Message::Captured(reply) => self.overview_captured(reply, ctl),
@@ -6662,12 +6755,12 @@ impl Shell for App {
                     Self::redraw_surfaces(ctl, &[surface]);
                 }
             }
-            // A reply of a dropped generation (a lock, the shelves going
+            // A reply of a dropped generation (a lock, the duty going
             // away) is not read.
             Message::ShelfShot(reply) => {
                 if self.shots.takes_shelf(&reply) {
-                    let outcome = self.ask_shelves(|shelves, cx| shelves.shot(reply, cx));
-                    self.apply_shelf(outcome, ctl);
+                    let outcome = self.kept.shot(reply, Instant::now());
+                    self.apply_kept(outcome, ctl);
                 }
             }
             Message::ShelfRedraw(surfaces) => Self::redraw_surfaces(ctl, &surfaces),
@@ -6694,14 +6787,9 @@ impl Shell for App {
                 let out = self.unresponsive.finished(key, outcome);
                 self.apply_unresponsive(out);
             }
-            // With the duty on or off: niri says it only when it changes.
-            Message::NiriShelf(event) => {
-                let outcome = self.ask_shelves(|shelves, cx| shelves.strip(&event, cx));
-                self.apply_shelf(outcome, ctl);
-            }
-            Message::NiriMove(event) => {
-                let outcome = self.ask_shelves(|shelves, cx| shelves.moved(&event, cx));
-                self.apply_shelf(outcome, ctl);
+            Message::KeptOpen(island) => self.open_kept(island, ctl),
+            Message::KeptClose => {
+                self.close_kept(ctl);
             }
             Message::NiriMode(mode) => {
                 if mode != self.binding_mode {
@@ -6751,7 +6839,7 @@ fn forget_departed(
     }
 }
 
-/// A lock: the shelf's generation ends and every Island forgets its window
+/// A lock: the kept windows' generation ends and every Island forgets its window
 /// pictures; the textures to free.
 pub(crate) fn drop_all_shots(
     islands: &mut Islands,
@@ -6863,6 +6951,67 @@ mod tests {
         assert!(!freezes_session(&Verb::Session(PowerAction::Suspend)));
         assert!(!freezes_session(&Verb::LockAndSuspend));
         assert!(!freezes_session(&Verb::Lock));
+    }
+
+    /// An app over the default settings, with no output and no worker.
+    fn bare_app() -> App {
+        App::new(
+            TextSystem::new(&celestina_paint::default_font_dirs()).expect("the checkout's fonts"),
+            Appearance::default(),
+            ShellSettings::load_from(None),
+            Rc::default(),
+            Rc::default(),
+            Rc::default(),
+            false,
+        )
+    }
+
+    #[test]
+    fn a_notification_with_progress_comes_moves_on_and_leaves_the_island() {
+        let mut app = bare_app();
+        let mut news = |progress: Option<u8>| {
+            let live = progress.map(|percent| celestina_shell::notifications::Notification {
+                progress: Some(percent),
+                ..toast(7)
+            });
+            let event = NotificationsEvent::Snapshot(
+                crate::providers::notifications::NotificationsSnapshot {
+                    live: live.into_iter().collect(),
+                    ..Default::default()
+                },
+            );
+            let (_, changed) = app.take_notifications(event);
+            (changed, app.live.first().map(|a| (a.kind, a.progress)))
+        };
+        let at = |percent| Some((live::Kind::Progress, Some(percent)));
+        assert_eq!(news(Some(10)), (true, at(10)));
+        assert_eq!(news(Some(60)), (true, at(60)));
+        assert_eq!(news(Some(60)), (false, at(60)));
+        assert_eq!(news(None), (true, None));
+    }
+
+    #[test]
+    fn a_change_of_the_island_section_reaches_the_kept_windows() {
+        let mut app = bare_app();
+        app.bubbles_state = Bubbles {
+            windows: vec![celestina_shell::melibea::Window {
+                id: 4,
+                app_id: None,
+                title: None,
+                icon_name: None,
+            }],
+            link: bubbles::Link::Live,
+        };
+        let mut before = Settings::default();
+        before.duties.bubbles = Duty::On;
+        app.settings.adopt(before.clone());
+        app.sync_kept();
+        assert!(app.kept_resettled(&before, &before).is_none());
+        let mut after = before.clone();
+        after.island.windows_thumb_w += 20;
+        app.settings.adopt(after.clone());
+        let outcome = app.kept_resettled(&before, &after).expect("it changed");
+        assert_eq!(outcome.wishes.len(), 1, "a picture of the new size");
     }
 
     #[test]
@@ -7289,6 +7438,8 @@ mod tests {
             desktop_entry: None,
             actions: Vec::new(),
             urgency: celestina_shell::notifications::Urgency::Normal,
+            progress: None,
+            transient: false,
             posted_ms: 0,
             expires_at_ms: None,
             read: false,
@@ -7891,39 +8042,5 @@ mod tests {
         assert!(apply_shell_entry(&mut settings, "steam", ShellEntry::Show).expect("written"));
         assert_eq!(settings.current().bar_layout().tray_hidden, before);
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn the_outputs_with_a_menu_are_the_ones_owed_a_catcher() {
-        let on = |islands: &Islands, now| -> Vec<OutputId> {
-            islands.menu_outputs(now).into_iter().map(|m| m.0).collect()
-        };
-        let mut islands = islands();
-        let t = Instant::now();
-        assert!(islands.menu_outputs(t).is_empty());
-        let hdmi = OutputId(2);
-        if let Some(slot) = islands.slots.iter_mut().find(|s| s.output == hdmi) {
-            slot.island.open_for_test(PageId::CLOCK, t);
-        }
-        assert_eq!(on(&islands, t), vec![hdmi]);
-        // The Island's page counts until its close is asked, as for the
-        // catcher (`Island::wants_catcher` is the one rule).
-        if let Some(slot) = islands.slots.iter_mut().find(|s| s.output == hdmi) {
-            slot.island.close_for_test(t + Duration::from_secs(1));
-        }
-        assert!(islands.menu_outputs(t + Duration::from_secs(3)).is_empty());
-        // Both outputs, in the Islands' order.
-        for slot in islands.slots.iter_mut() {
-            slot.island
-                .open_for_test(PageId::CLOCK, t + Duration::from_secs(3));
-        }
-        let both = on(&islands, t + Duration::from_secs(3));
-        assert_eq!(both, vec![OutputId(1), hdmi]);
-        // A polkit prompt takes the catcher away, and the shelf comes back.
-        if let Some(slot) = islands.slots.iter_mut().find(|s| s.output == hdmi) {
-            slot.island.set_keyboard_claimed(true);
-        }
-        let claimed = on(&islands, t + Duration::from_secs(3));
-        assert_eq!(claimed, vec![OutputId(1)]);
     }
 }

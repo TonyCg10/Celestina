@@ -16,7 +16,6 @@ use celestina_wayland::{OutputId, SurfaceId};
 use crate::command::Verb;
 use crate::launcher::{search::files::FilesNews, Switch};
 use crate::providers::niri::{NiriModel, NiriRequest};
-use crate::providers::niri_move::MoveEvent;
 use crate::providers::notifications::NotificationsEvent;
 
 /// One value a worker hands to the event loop.
@@ -25,12 +24,6 @@ pub enum Message {
     /// The compositor's reduced state, sent whole whenever it changed (at most
     /// once per coalescing window), and empty when the connection is lost.
     Niri(NiriModel),
-    /// An interactive move of the author's niri (a window dragged by the
-    /// pointer), sent at once and never coalesced; `Lost` when the stream
-    /// ended with a move in flight.
-    NiriMove(MoveEvent),
-    /// The occupancy of the shelf's strip on one output, from the author's niri (CEL-D-030).
-    NiriShelf(crate::providers::niri_shelf::ShelfEvent),
     /// The active binding mode, from the author's niri, sent at once; `None`
     /// when there is none, also when the stream ended during one (CEL-D-033).
     NiriMode(Option<String>),
@@ -71,9 +64,10 @@ pub enum Message {
     /// A banner on this output was clicked without a default action: its
     /// Island opens the Notifications page. Sent by the loop to itself.
     OpenNotificationsPage(OutputId),
-    /// The clock face of the lent Island was clicked: the Island of this
-    /// output opens its clock page. Sent by the loop to itself.
-    OpenClockPage(OutputId),
+    /// The panel drew the Island this notices surface holds: the surface
+    /// draws it again. Sent by the loop to itself, as a frame controls only
+    /// its own surface.
+    NoticeRow(SurfaceId),
     /// An Island's page opened or closed: the notices look again (a surface
     /// yields to a page that opened; a card goes back to the surface when its
     /// page closes). Sent by the loop to itself.
@@ -193,6 +187,9 @@ pub enum Message {
     /// The place picked on the Island (or none: the place removed): the
     /// loop writes it to `shell.json` and the weather worker follows.
     PlaceChosen(Option<celestina_settings::shell_file::Location>),
+    /// A live activity's button moved its kind to another place (CEL-D-049):
+    /// the loop writes it to `shell.json`.
+    LivePlace(celestina_shell::live::Kind, celestina_shell::live::Place),
     /// News from the clipboard worker: the latest rows (previews only), the
     /// pause state, a refusal. Tagged with the worker's generation.
     Clipboard(crate::clipboard::ClipboardMessage),
@@ -202,6 +199,8 @@ pub enum Message {
     /// A default audio device's level, from the audio worker; `None` is no
     /// reading, never 0 %.
     Audio(crate::providers::audio::AudioEvent),
+    /// The applications recording an input device, when they change.
+    AudioCaptures(Vec<celestina_shell::audio::Capture>),
     /// The audio graph (devices and playback streams) from the audio worker,
     /// published only while a consumer holds its gate and only when it
     /// changed.
@@ -245,17 +244,22 @@ pub enum Message {
     /// One window's picture for the mini mission control, from the
     /// window-shot worker, tagged with the menu's opening (CEL-D-023).
     WindowShot(crate::capture::windows::ShotReply),
-    /// One baked window picture for the shelf of minimized windows, from the
-    /// window-shot worker, tagged with the shelf's generation (CEL-D-030).
+    /// One baked picture of a minimized window, from the window-shot worker,
+    /// tagged with the kept windows' generation (CEL-D-030).
     ShelfShot(crate::capture::windows::ShelfReply),
     /// A mini mission control holding window pictures has left the screen, or
-    /// a shelf's thumbnail has faded, by now: the pictures are settled again
+    /// a kept window's thumbnail has faded, by now: the pictures are settled again
     /// (CEL-D-023, CEL-D-031), with or without a frame.
     WindowShotsDue,
-    /// Frames asked for during a frame or an input call (the shelves', the
+    /// Frames asked for during a frame or an input call (the kept windows', the
     /// storage sheet's), which reaches only its own surface; the app posts
     /// this to itself.
     ShelfRedraw(Vec<SurfaceId>),
+    /// The stack of the Island on this surface was pressed: the kept windows'
+    /// thumbnails open, or close (CEL-D-049).
+    KeptOpen(SurfaceId),
+    /// The thumbnails close.
+    KeptClose,
     /// The niri config's key bindings, read once as the Shortcuts mode opened,
     /// tagged with the overview's opening (CEL-2-L).
     KeybindsLoaded {

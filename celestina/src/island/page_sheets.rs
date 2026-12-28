@@ -38,7 +38,7 @@ use crate::{
 /// How long the line of a withdrawn step stays before the list returns.
 const WITHDRAWN_FOR: Duration = Duration::from_millis(1500);
 /// Half a period of the Bluetooth piece's pulse while a question is parked.
-const PULSE_HALF: Duration = Duration::from_millis(700);
+pub(super) const PULSE_HALF: Duration = Duration::from_millis(700);
 
 /// The Up and Down arrows, which move the place picker's choice.
 const XKB_KEY_UP: u32 = 0xff52;
@@ -72,6 +72,7 @@ impl Island {
             connectivity: &self.connectivity,
             phone: &self.phone,
             media: &self.media,
+            live: self.live.panel(),
             step: self.shown_step().map(|open| open.model(&self.connectivity)),
         }
     }
@@ -550,10 +551,13 @@ impl Island {
         }
     }
 
-    /// The Island's own nodes: the capsule and the tabs. `None` for any other node.
+    /// The Island's own nodes: the live activities, the capsule and the tabs. `None` for any other node.
     fn activate_chrome(&mut self, key: Key, now: Instant) -> Option<Option<IslandAction>> {
+        if let Some(handled) = self.live_activate(key, now) {
+            return Some(handled);
+        }
         if key == view::capsule_key() {
-            self.open(PageId::CLOCK, now);
+            self.open(self.home_page(PageId::CLOCK), now);
             Some(None)
         } else {
             let page = tabs::page_of(key)?;

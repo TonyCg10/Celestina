@@ -72,8 +72,8 @@ use std::time::{Duration, Instant};
 
 use celestina_shell::bounded::bounded;
 use celestina_shell::phone::{
-    self, DeviceRow, MirrorView, PhoneState, MAX_DEVICES, MAX_MEDIA_UNITS, MAX_NAME_UNITS,
-    MAX_PLAYER_UNITS,
+    self, DeviceRow, MirrorView, PhoneState, MAX_CALLER_UNITS, MAX_DEVICES, MAX_MEDIA_UNITS,
+    MAX_NAME_UNITS, MAX_PLAYER_UNITS,
 };
 use zbus::blocking::connection::Builder;
 use zbus::blocking::{fdo::DBusProxy, Connection, MessageIterator};
@@ -183,6 +183,26 @@ impl MediaKind {
     }
 }
 
+/// What to do with the phone's call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallWord {
+    Mute,
+    Answer,
+    HangUp,
+}
+
+impl CallWord {
+    /// The word `CallAction` takes.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Mute => "Mute",
+            Self::Answer => "Answer",
+            Self::HangUp => "HangUp",
+        }
+    }
+}
+
 /// What the loop asks of the phone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PhoneRequest {
@@ -193,6 +213,8 @@ pub enum PhoneRequest {
     },
     /// Make the device ring.
     Ring { device_id: String },
+    /// Silence, answer or hang up the device's call.
+    Call { device_id: String, word: CallWord },
     /// Start the whole-screen mirror; the daemon picks adb when it answers.
     MirrorStart,
     /// Stop the mirror.
@@ -207,7 +229,9 @@ impl PhoneRequest {
     #[must_use]
     pub fn device_id(&self) -> Option<&str> {
         match self {
-            Self::MediaAction { device_id, .. } | Self::Ring { device_id } => Some(device_id),
+            Self::MediaAction { device_id, .. }
+            | Self::Ring { device_id }
+            | Self::Call { device_id, .. } => Some(device_id),
             Self::MirrorStart | Self::MirrorStop | Self::MirrorFromPhone => None,
         }
     }
@@ -216,6 +240,7 @@ impl PhoneRequest {
         match self {
             Self::MediaAction { .. } => "MediaAction",
             Self::Ring { .. } => "Ring",
+            Self::Call { .. } => "CallAction",
             Self::MirrorStart => "StartLink",
             Self::MirrorStop => "StopLink",
             Self::MirrorFromPhone => "StartLinkFrom",
@@ -769,6 +794,9 @@ pub fn parse_device(dict: &HashMap<String, OwnedValue>) -> Option<DeviceRow> {
         media_can_pause: flag(dict, "mediaCanPause"),
         media_can_next: flag(dict, "mediaCanNext"),
         media_can_previous: flag(dict, "mediaCanPrevious"),
+        call_state: text(dict, "callState", MAX_KIND_UNITS),
+        call_name: text(dict, "callName", MAX_CALLER_UNITS),
+        call_number: text(dict, "callNumber", MAX_CALLER_UNITS),
     })
 }
 
@@ -832,6 +860,13 @@ fn perform(shared: &Shared, request: &PhoneRequest) {
             Some(INTERFACE),
             "Ring",
             &(device_id.as_str(),),
+        ),
+        PhoneRequest::Call { device_id, word } => connection.call_method(
+            Some(SERVICE),
+            OBJECT_PATH,
+            Some(INTERFACE),
+            request.method(),
+            &(device_id.as_str(), word.as_str()),
         ),
         PhoneRequest::MirrorStart | PhoneRequest::MirrorStop => connection.call_method(
             Some(SERVICE),

@@ -544,6 +544,7 @@ mod tests {
                 detail: DetailParts::of(state, step),
                 device: steps::DeviceParts::default(),
             }),
+            live: crate::island::pages::live::nothing(),
         }
     }
 

@@ -27,6 +27,12 @@
 //! `sink-input` event never moves the default levels. The three graph writes
 //! are checked against the last published graph: an id the popup never listed
 //! is refused and no process runs.
+//!
+//! The captures (CEL-D-049), the applications recording an input device, come
+//! from the same `wpctl status`, gate or no gate. A `source-output` event reads
+//! them, and once more after [`Timing::link_settle`]: the event may come before
+//! the stream's link is `[active]`. A failed read keeps the last ones and is
+//! tried again after [`Timing::poll`].
 
 use std::io::{self, BufRead, Read};
 use std::process::{Child, Command, Stdio};
@@ -41,6 +47,8 @@ use celestina_shell::audio::{
     Direction, GraphDevice, GraphStream, CEILING_PERCENT, MAX_EVENT_LINE_BYTES, MAX_GRAPH_STREAMS,
     STEP_PERCENT,
 };
+use celestina_shell::audio::{Capture, MAX_CAPTURES, MAX_CAPTURE_NAME_UNITS};
+use celestina_shell::bounded::bounded;
 use celestina_wayland::Sender;
 use cuprita_core::model::EndpointKind;
 use cuprita_core::wpctl_status::{parse_status, Status};
@@ -114,6 +122,8 @@ pub enum AudioCommand {
     SetStreamVolume { id: u32, percent: u8 },
     /// Flip a listed stream's mute.
     ToggleStreamMute { id: u32 },
+    /// Mute (`true`) or unmute every application recording an input device.
+    MuteCaptures(bool),
 }
 
 /// A device's level, as the worker read it. `None` is "no reading" (no such
@@ -129,6 +139,9 @@ pub struct AudioEvent {
 pub enum Published {
     Level(AudioEvent),
     Graph(AudioGraph),
+    /// The applications recording an input device, read while the worker
+    /// runs, popup or not.
+    Captures(Vec<Capture>),
 }
 
 /// The worker's timings; tests shrink them.
@@ -149,6 +162,8 @@ pub struct Timing {
     /// A burst of events or writes is followed by one graph read, this long
     /// after the last one (never postponed past four times this).
     pub graph_settle: Duration,
+    /// How long after a capture's last event its links are read once more.
+    pub link_settle: Duration,
 }
 
 impl Default for Timing {
@@ -161,6 +176,7 @@ impl Default for Timing {
             backoff_max: Duration::from_secs(30),
             tick: Duration::from_millis(25),
             graph_settle: Duration::from_millis(250),
+            link_settle: Duration::from_millis(500),
         }
     }
 }
@@ -237,6 +253,13 @@ pub trait Environment: Send + 'static {
     /// The tool could not be run or refused.
     fn toggle_node_mute(&mut self, id: u32) -> io::Result<()>;
 
+    /// Mutes or unmutes node `id`, whatever it was.
+    ///
+    /// # Errors
+    ///
+    /// The tool could not be run or refused.
+    fn set_node_mute(&mut self, id: u32, mute: bool) -> io::Result<()>;
+
     /// Starts the `pactl subscribe` child.
     ///
     /// # Errors
@@ -296,6 +319,13 @@ pub fn set_node_volume_args(id: u32, percent: u8) -> Vec<String> {
 #[must_use]
 pub fn toggle_node_mute_args(id: u32) -> Vec<String> {
     vec!["set-mute".to_owned(), id.to_string(), "toggle".to_owned()]
+}
+
+/// `wpctl set-mute <id> 1|0` arguments.
+#[must_use]
+pub fn set_node_mute_args(id: u32, mute: bool) -> Vec<String> {
+    let state = if mute { "1" } else { "0" };
+    vec!["set-mute".to_owned(), id.to_string(), state.to_owned()]
 }
 
 /// `wpctl set-mute ... toggle` arguments.
@@ -491,6 +521,10 @@ impl Environment for System {
         Self::wpctl(&toggle_node_mute_args(id)).map(drop)
     }
 
+    fn set_node_mute(&mut self, id: u32, mute: bool) -> io::Result<()> {
+        Self::wpctl(&set_node_mute_args(id, mute)).map(drop)
+    }
+
     fn spawn_observer(&mut self) -> io::Result<Box<dyn Observer>> {
         let mut child = Command::new("pactl")
             .arg("subscribe")
@@ -657,6 +691,7 @@ pub fn spawn(
         let message = match published {
             Published::Level(event) => Message::Audio(event),
             Published::Graph(graph) => Message::AudioGraph(graph),
+            Published::Captures(captures) => Message::AudioCaptures(captures),
         };
         sender.send(message).is_ok()
     })
@@ -696,6 +731,7 @@ struct Watch {
 #[derive(Default)]
 struct Pending {
     dirty: [bool; 2],
+    captures: bool,
     first: Option<Instant>,
     due: Option<Instant>,
 }
@@ -719,6 +755,11 @@ struct Engine<E, P> {
     /// before the first one and after the gate closes: every write is refused.
     graph: Option<AudioGraph>,
     graph_due: Option<GraphDue>,
+    /// The last captures published; none before the first.
+    captures: Vec<Capture>,
+    /// When the captures are read again without an event: their links may have
+    /// settled, or the last read failed.
+    captures_due: Option<Instant>,
     /// Whether the last read had no usable status (logged on the way in).
     status_unusable: bool,
 }
@@ -790,6 +831,54 @@ impl<E: Environment, P: FnMut(Published) -> bool> Engine<E, P> {
             tracing::warn!(%err, id, what, "audio: the graph write failed");
         }
         self.note_graph(Instant::now());
+    }
+
+    /// The applications recording an input device now, with their mute;
+    /// `None` when `wpctl` did not say.
+    fn read_captures(&mut self) -> Option<Vec<Capture>> {
+        let status = parse_status(&self.environment.status()?);
+        let captures = status
+            .streams
+            .iter()
+            .filter(|stream| status.captures.contains(&stream.id))
+            .take(MAX_CAPTURES)
+            .map(|stream| Capture {
+                id: stream.id,
+                name: bounded(&stream.app_name, MAX_CAPTURE_NAME_UNITS),
+                muted: self
+                    .environment
+                    .read_node(stream.id)
+                    .is_some_and(|level| level.muted),
+            })
+            .collect();
+        Some(captures)
+    }
+
+    /// A capture's event came at `now`: its links are read once more later.
+    fn note_captures(&mut self, now: Instant) {
+        self.captures_due = Some(now + self.timing.link_settle);
+    }
+
+    fn captures_ready(&self) -> bool {
+        self.captures_due.is_some_and(|due| Instant::now() >= due)
+    }
+
+    /// Publishes the captures when they changed; a failed read keeps the last
+    /// ones and is tried again. False: the loop is gone.
+    fn refresh_captures(&mut self) -> bool {
+        if self.captures_ready() {
+            self.captures_due = None;
+        }
+        let Some(captures) = self.read_captures() else {
+            let retry = Instant::now() + self.timing.poll;
+            self.captures_due.get_or_insert(retry);
+            return true;
+        };
+        if captures == self.captures {
+            return true;
+        }
+        self.captures.clone_from(&captures);
+        (self.publish)(Published::Captures(captures))
     }
 
     /// Reads `device` and publishes it when it differs from the last
@@ -871,6 +960,20 @@ impl<E: Environment, P: FnMut(Published) -> bool> Engine<E, P> {
                 });
                 true
             }
+            AudioCommand::MuteCaptures(mute) => {
+                // Read again: the ids are the ones recording now, all of
+                // them, and their mute is set, not flipped.
+                let Some(text) = self.environment.status() else {
+                    tracing::warn!("audio: no status; the captures' mute was not changed");
+                    return self.refresh_captures();
+                };
+                for id in parse_status(&text).captures {
+                    if let Err(err) = self.environment.set_node_mute(id, mute) {
+                        tracing::warn!(%err, id, "audio: capture mute failed");
+                    }
+                }
+                self.refresh_captures()
+            }
         }
     }
 }
@@ -932,6 +1035,7 @@ fn mark(pending: &mut Pending, event: Observed, now: Instant, timing: &Timing) {
         Observed::Sink => pending.dirty[Device::Output.index()] = true,
         Observed::Source => pending.dirty[Device::Input.index()] = true,
         Observed::Server => pending.dirty = [true, true],
+        Observed::Capture => pending.captures = true,
         // A stream moves the graph only (see `Engine::note_graph`), never a
         // default device's level.
         Observed::Stream => return,
@@ -955,6 +1059,8 @@ fn run(
         graph_on: false,
         graph: None,
         graph_due: None,
+        captures: Vec::new(),
+        captures_due: None,
         status_unusable: false,
     };
     let now = Instant::now();
@@ -967,7 +1073,7 @@ fn run(
     let mut pending = Pending::default();
 
     // The baseline: the first reading of both devices.
-    if worker.command(AudioCommand::ReadBoth) {
+    if worker.command(AudioCommand::ReadBoth) && worker.refresh_captures() {
         turns(&mut worker, &mut watch, &mut pending, queue, shutdown);
     }
     if let Some(mut observer) = watch.observer.take() {
@@ -1012,6 +1118,9 @@ fn turns<E: Environment, P: FnMut(Published) -> bool>(
                         if let Some(event) = parse_pactl_event(&line) {
                             let seen = Instant::now();
                             mark(pending, event, seen, &timing);
+                            if event == Observed::Capture {
+                                worker.note_captures(seen);
+                            }
                             worker.note_graph(seen);
                         }
                         wait = Duration::ZERO;
@@ -1038,6 +1147,7 @@ fn turns<E: Environment, P: FnMut(Published) -> bool>(
                         watch.observer = Some(observer);
                         // Whatever changed while it was down.
                         pending.dirty = [true, true];
+                        pending.captures = true;
                         pending.first.get_or_insert(now);
                         pending.due = Some(now);
                         worker.note_graph(now);
@@ -1059,18 +1169,28 @@ fn turns<E: Environment, P: FnMut(Published) -> bool>(
                 if worker.graph_on && !worker.refresh_graph(false) {
                     return;
                 }
+                if !worker.refresh_captures() {
+                    return;
+                }
             }
         }
 
         // A settled burst is one reading per device it touched.
         if pending.due.is_some_and(|due| Instant::now() >= due) {
-            let dirty = pending.dirty;
+            let (dirty, captures) = (pending.dirty, pending.captures);
             *pending = Pending::default();
             for device in Device::ALL {
                 if dirty[device.index()] && !worker.refresh(device, false) {
                     return;
                 }
             }
+            if captures && !worker.refresh_captures() {
+                return;
+            }
+        }
+
+        if worker.captures_ready() && !worker.refresh_captures() {
+            return;
         }
 
         // A settled graph burst is one graph read, apart from the levels.
@@ -1104,6 +1224,7 @@ mod tests {
             backoff_max: Duration::from_millis(40),
             tick: Duration::from_millis(3),
             graph_settle: Duration::from_millis(40),
+            link_settle: Duration::from_millis(60),
         }
     }
 
@@ -1214,6 +1335,16 @@ mod tests {
             self.with(|fake| fake.writes.push(format!("node-mute {id}")));
             Ok(())
         }
+        fn set_node_mute(&mut self, id: u32, mute: bool) -> io::Result<()> {
+            self.with(|fake| {
+                fake.writes.push(format!("node-mute {id} {mute}"));
+                fake.nodes
+                    .iter_mut()
+                    .filter(|(node, _)| *node == id)
+                    .for_each(|(_, level)| level.muted = mute);
+            });
+            Ok(())
+        }
         fn spawn_observer(&mut self) -> io::Result<Box<dyn Observer>> {
             let env = self.clone();
             self.with(|fake| {
@@ -1248,6 +1379,7 @@ mod tests {
             match published {
                 Published::Level(event) => levels.lock().expect("events").push(event),
                 Published::Graph(graph) => shapes.lock().expect("graphs").push(graph),
+                Published::Captures(_) => {}
             }
             true
         })
@@ -1714,6 +1846,8 @@ mod tests {
         assert_eq!(set_node_volume_args(116, 250)[2], "1.00");
         assert_eq!(set_node_volume_args(116, 5)[2], "0.05");
         assert_eq!(toggle_node_mute_args(116), ["set-mute", "116", "toggle"]);
+        assert_eq!(set_node_mute_args(116, true), ["set-mute", "116", "1"]);
+        assert_eq!(set_node_mute_args(116, false), ["set-mute", "116", "0"]);
     }
 
     #[test]
@@ -1736,14 +1870,22 @@ mod tests {
             env.line(line);
         }
         quiet();
-        assert_eq!(env.with(|f| f.status_reads), 0);
+        // The captures: at the start and when the observer comes up.
+        let watched = env.with(|f| f.status_reads);
+        assert!((1..=2).contains(&watched), "{watched}");
         assert!(graphs_of(&graphs).is_empty());
 
         assert_eq!(provider.request(AudioCommand::Graph(true)), Ok(()));
         wait_until("the graph", || !graphs_of(&graphs).is_empty());
         quiet();
-        assert_eq!(env.with(|f| f.status_reads), 1, "one read for the gate");
-        assert_eq!(env.with(|f| f.node_reads.clone()), [116, 150]);
+        assert_eq!(
+            env.with(|f| f.status_reads) - watched,
+            1,
+            "one read for the gate"
+        );
+        // 137 records: its mute is read with the captures.
+        let nodes = env.with(|f| f.node_reads.clone());
+        assert!(nodes.ends_with(&[116, 150]), "{nodes:?}");
         let graph = graphs_of(&graphs).remove(0);
         assert_eq!(
             graph.streams[1].level.map(|l| (l.percent, l.muted)),
@@ -1757,7 +1899,7 @@ mod tests {
         env.line("Event 'change' on sink-input #116");
         quiet();
         worker.join();
-        assert_eq!(env.with(|f| f.status_reads), 1);
+        assert_eq!(env.with(|f| f.status_reads) - watched, 1);
         assert_eq!(graphs_of(&graphs).len(), 1);
     }
 
@@ -1813,6 +1955,100 @@ mod tests {
         assert_eq!(env.with(|f| f.reads), before);
     }
 
+    type Seen = Arc<Mutex<Vec<Vec<Capture>>>>;
+
+    /// The worker over `env`, its observer up; what it says of the captures.
+    fn start_captures(env: &FakeEnv, shutdown: &Arc<AtomicBool>) -> (AudioProvider, Worker, Seen) {
+        env.with(|f| f.spawn_ok.push_back(true));
+        let seen = Seen::default();
+        let sink = Arc::clone(&seen);
+        let (provider, worker) = spawn_with(env.clone(), fast(), shutdown, move |published| {
+            if let Published::Captures(captures) = published {
+                sink.lock().expect("captures").push(captures);
+            }
+            true
+        })
+        .expect("the worker starts");
+        wait_until("the observer", || env.with(|f| f.feed.is_some()));
+        (provider, worker, seen)
+    }
+
+    /// The ids of the last captures published.
+    fn capture_ids(seen: &Seen) -> Option<Vec<u32>> {
+        let seen = seen.lock().expect("captures");
+        Some(seen.last()?.iter().map(|c| c.id).collect())
+    }
+
+    #[test]
+    fn captures_are_read_without_the_graph_and_outlive_a_failed_read() {
+        let env = FakeEnv::default();
+        with_status(&env);
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let (_provider, worker, seen) = start_captures(&env, &shutdown);
+        wait_until("the baseline", || capture_ids(&seen) == Some(vec![137]));
+
+        // `wpctl` fails: nobody is said to have stopped recording.
+        env.with(|f| f.status = None);
+        env.line("Event 'change' on source-output #137");
+        quiet();
+        assert_eq!(seen.lock().expect("captures").len(), 1);
+
+        // It answers again, with no event to ask it: the recording ended.
+        env.with(|f| f.status = Some(status_text().replace("[active]", "[paused]")));
+        wait_until("no capture", || capture_ids(&seen) == Some(Vec::new()));
+        worker.join();
+    }
+
+    #[test]
+    fn a_link_that_goes_active_after_its_event_is_still_seen() {
+        let env = FakeEnv::default();
+        with_status(&env);
+        env.with(|f| f.status = Some(status_text().replace("[active]", "[init]")));
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let (_provider, worker, seen) = start_captures(&env, &shutdown);
+        quiet();
+        let before = env.with(|f| f.status_reads);
+        env.line("Event 'new' on source-output #137");
+        wait_until("the event's read", || env.with(|f| f.status_reads) > before);
+        env.with(|f| f.status = Some(status_text()));
+        wait_until("the capture", || capture_ids(&seen) == Some(vec![137]));
+        quiet();
+        worker.join();
+        assert_eq!(env.with(|f| f.status_reads) - before, 2, "one more, once");
+    }
+
+    #[test]
+    fn every_capture_is_muted_whatever_its_mute_was() {
+        let recorders: String = (0..MAX_CAPTURES as u32 + 2)
+            .map(|n| {
+                let id = 300 + 2 * n;
+                let port = id + 1;
+                format!(
+                    "       {id}. App {n}\n            \
+                     {port}. input_FL        < Brio 100:capture_FL\t[active]\n"
+                )
+            })
+            .collect();
+        let env = FakeEnv::default();
+        // No node has a reading: what their mute was is not known.
+        env.with(|f| f.status = Some(format!("Audio\n └─ Streams:\n{recorders}")));
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let (provider, worker, seen) = start_captures(&env, &shutdown);
+        wait_until("the baseline", || {
+            capture_ids(&seen).is_some_and(|ids| ids.len() == MAX_CAPTURES)
+        });
+        let all = MAX_CAPTURES + 2;
+        for (round, mute) in [(1, true), (2, true), (3, false)] {
+            assert_eq!(provider.request(AudioCommand::MuteCaptures(mute)), Ok(()));
+            wait_until("the writes", || env.with(|f| f.writes.len()) == round * all);
+        }
+        worker.join();
+        let writes = env.with(|f| f.writes.clone());
+        assert_eq!(writes[0], "node-mute 300 true");
+        assert!(writes[..2 * all].iter().all(|w| w.ends_with(" true")));
+        assert!(writes[2 * all..].iter().all(|w| w.ends_with(" false")));
+    }
+
     #[test]
     fn a_write_to_an_unlisted_id_runs_nothing() {
         let env = FakeEnv::default();
@@ -1836,7 +2072,8 @@ mod tests {
         }
         quiet();
         assert!(env.with(|f| f.writes.is_empty()), "before any graph");
-        assert_eq!(env.with(|f| f.status_reads), 0, "a refusal reads nothing");
+        // Only the captures' reads: a refusal reads nothing.
+        assert!(env.with(|f| f.status_reads) <= 2);
 
         assert_eq!(provider.request(AudioCommand::Graph(true)), Ok(()));
         wait_until("the graph", || !graphs_of(&graphs).is_empty());

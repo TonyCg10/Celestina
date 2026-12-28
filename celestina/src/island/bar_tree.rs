@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 use celestina_app::{label_clock::LabelClock, ControlSurface, SurfaceLook};
 use celestina_paint::{Painter, Rect, Role, Theme, Weight};
 use celestina_settings::shell_file::BarLayout;
+use celestina_shell::live::Places;
 use celestina_ui::{
     view, Easing, Held, HeldPlate, Highlight, Interaction, Key, Motion, Tree, TreeError, UiEvent,
     View,
@@ -314,6 +315,14 @@ impl BarTree {
         self.zones.new_generation();
         self.stale = true;
         true
+    }
+
+    /// Puts the places of the live activities in force: a capsule shows only
+    /// while its kind's place is the bar. Returns whether that changed.
+    pub fn set_places(&mut self, places: Places) -> bool {
+        let changed = self.zones.set_places(places);
+        self.stale |= changed;
+        changed
     }
 
     /// Something the pieces read changed: the views are built again.

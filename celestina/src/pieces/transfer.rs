@@ -15,6 +15,7 @@ use crate::{
     connectivity::TransferState,
     copy,
     island::{
+        live::geometry::outline,
         state::CAPSULE_H,
         view::{centred, text_style},
     },
@@ -25,9 +26,8 @@ pub const PIECE_ID: &str = "transfer";
 /// The glyph's size and the ring's, logical px.
 const GLYPH: f32 = 16.0;
 const RING: f32 = 16.0;
-/// The ring's stroke and its radius inside [`RING`].
+/// The ring's stroke.
 const RING_STROKE: f32 = 2.5;
-const RING_RADIUS: f32 = (RING - RING_STROKE) / 2.0;
 /// Space before the glyph and after the ring, and between the parts.
 const PAD: f32 = 12.0;
 const GAP: f32 = 8.0;
@@ -37,8 +37,6 @@ const NAME_W: f32 = 150.0;
 const NAME_CHARS: usize = 24;
 /// The capsule's width: fixed, so the bar places it without measuring.
 pub const WIDTH: f32 = 2.0 * PAD + GLYPH + GAP + NAME_W + GAP + RING;
-/// Segments of a full turn of the ring.
-const TURN_SEGMENTS: f32 = 48.0;
 /// The share of the ring drawn when the size is not known.
 const UNKNOWN_SHARE: f32 = 0.25;
 
@@ -70,23 +68,7 @@ pub fn width(cx: &BarCx<'_>) -> f32 {
 /// A circle (or the first `share` of one, from the top, clockwise) as a
 /// stroked path.
 fn arc(share: f32) -> ShapePath {
-    let mut path = ShapePath::new();
-    let steps = ((TURN_SEGMENTS * share).ceil() as usize).max(1);
-    let centre = RING / 2.0;
-    for i in 0..=steps {
-        let turn = share * i as f32 / steps as f32;
-        let angle = turn * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
-        let (x, y) = (
-            centre + RING_RADIUS * angle.cos(),
-            centre + RING_RADIUS * angle.sin(),
-        );
-        if i == 0 {
-            path.move_to(x, y);
-        } else {
-            path.line_to(x, y);
-        }
-    }
-    path
+    outline(RING, RING, RING_STROKE / 2.0, share)
 }
 
 /// The progress ring: a faint track and the accent arc over it.

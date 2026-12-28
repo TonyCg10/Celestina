@@ -28,6 +28,9 @@ pub struct Status {
     /// Ids of the streams with at least one port line in state `[active]`,
     /// whether playback or recording (the consumer filters by endpoint).
     pub playing: HashSet<u32>,
+    /// Ids of the streams that record from an input device now: a link in
+    /// state `[active]` to anything but a sink's monitor.
+    pub captures: Vec<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -60,6 +63,18 @@ fn volume_suffix(text: &str) -> (&str, Option<(f32, bool)>) {
     let volume = words.next().and_then(|v| v.parse::<f32>().ok());
     let muted = words.any(|w| w == "MUTED");
     (text[..at].trim(), volume.map(|v| (v, muted)))
+}
+
+/// The far end of a linked port's line, `output_FL > Node:port\t[state]`: the
+/// node, whether the stream plays to it, and whether the port is a monitor.
+fn port_target(line: &str) -> Option<(&str, bool, bool)> {
+    let (at, plays) = [(" > ", true), (" < ", false)]
+        .into_iter()
+        .filter_map(|(arrow, plays)| Some((line.find(arrow)?, plays)))
+        .min()?;
+    let port = line[at + 3..].split('\t').next()?.trim();
+    let (node, name) = port.rsplit_once(':')?;
+    Some((node, plays, name.starts_with("monitor")))
 }
 
 /// Parses the `Audio` part of `wpctl status`. Endpoint names are left empty
@@ -140,8 +155,9 @@ pub fn parse_status(text: &str) -> Status {
             }
             Section::Streams => {
                 let column = line.find(". ").unwrap_or(0);
-                let has_arrow = rest.contains(" > ") || rest.contains(" < ");
-                let is_port = has_arrow || stream_column.is_some_and(|c| column > c);
+                // By the column alone: an application may have ` < ` in its
+                // name. The first line is always a stream.
+                let is_port = stream_column.is_some_and(|c| column > c);
                 if is_port {
                     if let Some(stream) = status.streams.last() {
                         status.stream_ports.entry(stream.id).or_default().push(id);
@@ -151,6 +167,11 @@ pub fn parse_status(text: &str) -> Status {
                             .is_some_and(|(_, state)| state.trim() == "[active]");
                         if active {
                             status.playing.insert(stream.id);
+                            let records = port_target(rest)
+                                .is_some_and(|(_, plays, monitor)| !plays && !monitor);
+                            if records && status.captures.last() != Some(&stream.id) {
+                                status.captures.push(stream.id);
+                            }
                         }
                     }
                 }
@@ -168,16 +189,8 @@ pub fn parse_status(text: &str) -> Status {
                 } else if let Some(target) = targets.last_mut() {
                     // A port: `output_FL > Device:playback_FL [state]`.
                     if target.0.is_empty() {
-                        if let Some((arrow, port)) = rest
-                            .split_once(" > ")
-                            .map(|(_, p)| (true, p))
-                            .or_else(|| rest.split_once(" < ").map(|(_, p)| (false, p)))
-                        {
-                            let port = port.split('\t').next().unwrap_or(port).trim();
-                            if let Some((node, port_name)) = port.rsplit_once(':') {
-                                *target =
-                                    (node.to_owned(), arrow, port_name.starts_with("monitor"));
-                            }
+                        if let Some((node, plays, monitor)) = port_target(rest) {
+                            *target = (node.to_owned(), plays, monitor);
                         }
                     }
                 }
@@ -255,6 +268,56 @@ mod tests {
         assert_eq!(parse_volume("Volume: 0.40 [MUTED]\n"), Some((0.4, true)));
         assert_eq!(parse_volume("Volume: 2.00"), Some((1.5, false)));
         assert_eq!(parse_volume("nonsense"), None);
+    }
+
+    #[test]
+    fn monitor_capture_is_not_a_microphone() {
+        let text = r"Audio
+ ├─ Sources:
+ │  *   34. Brio 100 Mono                       [vol: 1.00]
+ └─ Streams:
+       116. Player
+            117. output_FL       > Card:playback_FL\t[active]
+       137. Recorder
+            138. input_FL        < Brio 100:capture_FL\t[active]
+       150. Meter
+            151. input_FL        < Card:monitor_FL\t[active]
+       160. Unlinked
+"
+        .replace("\\t", "\t");
+        assert_eq!(parse_status(&text).captures, [137]);
+    }
+
+    #[test]
+    fn a_capture_needs_an_active_link() {
+        let text = |state: &str| {
+            format!(
+                "Audio\n └─ Streams:\n       137. Recorder\n            \
+                 138. input_FL        < Brio 100:capture_FL\t[{state}]\n"
+            )
+        };
+        assert_eq!(parse_status(&text("active")).captures, [137]);
+        for state in ["paused", "init", "negotiating"] {
+            assert_eq!(parse_status(&text(state)).captures, [0u32; 0], "{state}");
+        }
+        // The microphone may be the second of a stream's links.
+        let both = "Audio\n └─ Streams:\n       137. Mixer\n            \
+                    138. input_FL        < Card:monitor_FL\t[active]\n            \
+                    139. input_FR        < Brio 100:capture_FL\t[active]\n";
+        assert_eq!(parse_status(both).captures, [137]);
+    }
+
+    #[test]
+    fn a_stream_named_like_a_port_is_a_stream() {
+        let text = "Audio\n └─ Streams:\n       116. first < one\n            \
+                    117. output_FL       > Card:playback_FL\t[active]\n       \
+                    137. a > b < c\n            \
+                    138. input_FL        < Odd > name:capture_FL\t[active]\n";
+        let status = parse_status(text);
+        let names: Vec<_> = status.streams.iter().map(|s| s.app_name.as_str()).collect();
+        assert_eq!(names, ["first < one", "a > b < c"]);
+        assert_eq!(status.captures, [137]);
+        assert_eq!(status.stream_ports.get(&137), Some(&vec![138]));
     }
 
     #[test]

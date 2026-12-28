@@ -1,6 +1,6 @@
-//! What the shelf holds of each minimized window's picture: which windows were
+//! What the shell holds of each minimized window's picture: which windows were
 //! asked for, the bytes that wait for the painter, the textures and when they
-//! go. One [`Pictures`] serves every output's shelf, because one painter does.
+//! go. One [`Pictures`] serves every output, because one painter does.
 //!
 //! - A window is **asked** when it enters the list, newest first, while fewer
 //!   than [`MAX_PICTURES`] windows are held. The capture link answers a window
@@ -28,12 +28,10 @@ use std::{
 use celestina_paint::{Painter, PixmapId, Role, Theme};
 use celestina_shell::thumbnail::{BakeStyle, Baked};
 
-use super::{
-    layout::BOX,
-    state::{HOLD, SIZE_HOVER},
-};
 use crate::{capture::windows::ShelfReply, providers::tile_sizes::TileSizes};
 
+/// How long a restore has to take its window out of the list.
+pub const HOLD: Duration = Duration::from_millis(1200);
 /// How many windows are held at once: asked, pictured or fading.
 pub const MAX_PICTURES: usize = 64;
 /// The highest output scale a picture is baked for.
@@ -46,13 +44,6 @@ fn bake_scale(scale: f64) -> f64 {
     } else {
         1.0
     }
-}
-
-/// `length` logical px of a thumbnail at its largest (under the pointer), in
-/// device px at `scale`. [`SIZE_HOVER`] as an `f32` is just under 1.06, so a
-/// whole product, such as 160 at scale 2.5, is not rounded up past itself.
-fn hovered(length: f32, scale: f64) -> f64 {
-    f64::from(length) * f64::from(SIZE_HOVER) * bake_scale(scale)
 }
 
 /// The card as it shows on a window: [`Role::Card`] is translucent, and a
@@ -70,9 +61,9 @@ fn opaque_card(theme: &Theme) -> [u8; 3] {
     ]
 }
 
-/// How the shelf's pictures are finished at output scale `scale`: backing
+/// How the pictures are finished at output scale `scale`: backing
 /// [`opaque_card`], hairline [`Role::DividerStrong`] with its alpha as a byte,
-/// and the small radius at the hovered size. `scale` as [`within`] takes it.
+/// and the small radius. `scale` as [`within`] takes it.
 #[must_use]
 pub fn bake_style(theme: &Theme, scale: f64) -> BakeStyle {
     let line = theme.color(Role::DividerStrong);
@@ -80,17 +71,17 @@ pub fn bake_style(theme: &Theme, scale: f64) -> BakeStyle {
     BakeStyle {
         backing: opaque_card(theme),
         hairline: [line.0, line.1, line.2, alpha],
-        radius: hovered(theme.radius_sm, scale).round() as u32,
+        radius: (f64::from(theme.radius_sm) * bake_scale(scale)).round() as u32,
     }
 }
 
-/// The box a picture must fit at `scale`, in device px: the thumbnail's box at
-/// its hovered size, rounded up. `scale` is used clamped to 1..=4; 1 when not
-/// finite. The caller passes the highest scale among its outputs.
+/// `thumb`, the box of a thumbnail in logical px, in device px at `scale`.
+/// `scale` is used clamped to 1..=4; 1 when not finite. The caller passes the
+/// highest scale among its outputs.
 #[must_use]
-pub fn within(scale: f64) -> (u32, u32) {
-    let side = |length: f32| hovered(length, scale).ceil() as u32;
-    (side(BOX.0), side(BOX.1))
+pub fn within(thumb: (u32, u32), scale: f64) -> (u32, u32) {
+    let side = |length: u32| (f64::from(length) * bake_scale(scale)).ceil() as u32;
+    (side(thumb.0), side(thumb.1))
 }
 
 /// What is held of one window's picture.
@@ -150,7 +141,7 @@ impl Entry {
     }
 }
 
-/// What the shelf holds of each window's picture. `Debug` prints ids and sizes.
+/// What the shell holds of each window's picture. `Debug` prints ids and sizes.
 #[derive(Debug, Default)]
 pub struct Pictures {
     kept: BTreeMap<u64, Entry>,
@@ -230,7 +221,7 @@ impl Pictures {
                         %err,
                         width = picture.width,
                         height = picture.height,
-                        "shelf: a window picture could not be uploaded; its box stays"
+                        "kept windows: a picture could not be uploaded; its box stays"
                     );
                 })
                 .ok();
@@ -353,16 +344,20 @@ impl Pictures {
     }
 }
 
-/// The proportion the shelf uses for `window`: its picture's, else the last
-/// tile size, else [`BOX`].
+/// The proportion `window` shows with: its picture's, else the last tile
+/// size, else the thumbnail's own box.
 #[must_use]
-pub fn proportion(window: u64, pictures: &Pictures, sizes: &TileSizes) -> (f32, f32) {
-    if let Some((width, height)) = pictures.content(window) {
-        return (width as f32, height as f32);
+pub fn proportion(
+    window: u64,
+    pictures: &Pictures,
+    sizes: &TileSizes,
+    thumb: (u32, u32),
+) -> (f32, f32) {
+    match (pictures.content(window), sizes.get(window)) {
+        (Some((w, h)), _) => (w as f32, h as f32),
+        (None, Some((w, h))) => (w as f32, h as f32),
+        (None, None) => (thumb.0 as f32, thumb.1 as f32),
     }
-    sizes
-        .get(window)
-        .map_or(BOX, |(width, height)| (width as f32, height as f32))
 }
 
 #[cfg(test)]
@@ -421,24 +416,25 @@ mod tests {
 
     #[test]
     fn one_bake_is_asked_at_the_highest_scale() {
-        assert_eq!(within(1.0), (170, 115));
-        assert_eq!(within(1.5), (255, 172));
-        assert_eq!(within(2.5), (424, 287));
-        assert_eq!(within(f64::NAN), (170, 115));
-        assert_eq!(within(f64::INFINITY), (170, 115));
-        assert_eq!(within(0.5), within(1.0));
-        assert_eq!(within(9.0), within(4.0));
+        const THUMB: (u32, u32) = (220, 140);
+        assert_eq!(within(THUMB, 1.0), THUMB);
+        assert_eq!(within(THUMB, 1.5), (330, 210));
+        assert_eq!(within((221, 141), 1.5), (332, 212));
+        for odd in [f64::NAN, f64::INFINITY, 0.5] {
+            assert_eq!(within(THUMB, odd), THUMB);
+        }
+        assert_eq!(within(THUMB, 9.0), within(THUMB, 4.0));
         let theme = Theme::dark();
         assert_eq!(
             bake_style(&theme, 1.5),
             BakeStyle {
                 backing: [32, 33, 37],
                 hairline: [255, 255, 255, 36],
-                radius: 13,
+                radius: 12,
             }
         );
         assert_eq!(bake_style(&theme, 1.0).radius, 8);
-        assert_eq!(bake_style(&theme, 2.5).radius, 21);
+        assert_eq!(bake_style(&theme, 2.5).radius, 20);
         assert_eq!(bake_style(&theme, f64::NAN), bake_style(&theme, 1.0));
         assert_eq!(bake_style(&theme, 9.0), bake_style(&theme, 4.0));
     }
@@ -765,7 +761,7 @@ mod tests {
         let t0 = Instant::now();
         let mut pictures = Pictures::default();
         let mut sizes = TileSizes::default();
-        assert_eq!(proportion(7, &pictures, &sizes), (160.0, 108.0));
+        assert_eq!(proportion(7, &pictures, &sizes, (220, 140)), (220.0, 140.0));
         sizes.record(&niri::NiriModel {
             windows: vec![niri::Window {
                 id: 7,
@@ -774,10 +770,13 @@ mod tests {
             }],
             ..Default::default()
         });
-        assert_eq!(proportion(7, &pictures, &sizes), (1256.0, 1360.0));
+        assert_eq!(
+            proportion(7, &pictures, &sizes, (220, 140)),
+            (1256.0, 1360.0)
+        );
         pictures.sync(&[7], t0, FADE);
         assert!(pictures.take(sized(7, 174, 100, 0)));
-        assert_eq!(proportion(7, &pictures, &sizes), (170.0, 96.0));
+        assert_eq!(proportion(7, &pictures, &sizes, (220, 140)), (170.0, 96.0));
     }
 
     #[test]

@@ -120,6 +120,23 @@ pub fn capsule_with(
     rows: Option<&[Row]>,
     surface_w: f32,
 ) -> View {
+    capsule_root(surface_w).child(capsule_body(theme, clock, glance, rows))
+}
+
+/// The line the capsule is in the middle of, on a surface `surface_w` wide.
+#[must_use]
+pub fn capsule_root(surface_w: f32) -> View {
+    let mut root = centred(view::row(Key::named("capsule-root")))
+        .absolute(0.0, TOP_GAP)
+        .size(surface_w, CAPSULE_H);
+    root.style.justify_content = JustifyContent::CENTER;
+    root
+}
+
+/// The capsule itself: the time, the date and the weather of `glance`, then
+/// the workspaces.
+#[must_use]
+pub fn capsule_body(theme: &Theme, clock: &str, glance: Glance<'_>, rows: Option<&[Row]>) -> View {
     let clock_style = text_style(
         theme.type_scale.row_title,
         Weight::Semibold,
@@ -167,7 +184,7 @@ pub fn capsule_with(
             }))
         }
     });
-    let body = centred(view::row(capsule_key()))
+    centred(view::row(capsule_key()))
         .height(CAPSULE_H)
         .padding_xy(CAPSULE_PADDING, 0.0)
         .gap(APART)
@@ -177,12 +194,7 @@ pub fn capsule_with(
         .child(view::text(Key::named("clock"), clock, clock_style))
         .children(date)
         .children(weather)
-        .children(workspaces);
-    let mut root = centred(view::row(Key::named("capsule-root")))
-        .absolute(0.0, TOP_GAP)
-        .size(surface_w, CAPSULE_H);
-    root.style.justify_content = JustifyContent::CENTER;
-    root.child(body)
+        .children(workspaces)
 }
 
 /// A legacy text button of [`BUTTON_H`], `fill` behind `ink`: for the sites
@@ -820,6 +832,7 @@ mod tests {
     #[test]
     fn every_page_icon_has_a_file() {
         let want = [
+            (PageId::LIVE, "radio"),
             (PageId::ACTIVITY, "view-grid"),
             (PageId::NOTIFICATIONS, "bell"),
             (PageId::TRAY, "system-tray"),
@@ -855,6 +868,7 @@ mod tests {
         assert_eq!(
             titles,
             [
+                copy::PAGE_LIVE,
                 copy::PAGE_ACTIVITY,
                 copy::PAGE_NOTIFICATIONS,
                 copy::PAGE_TRAY,

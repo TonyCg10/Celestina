@@ -2353,7 +2353,11 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-031 — Minimized windows live on the shelf
 
-- **Status:** deferred
+- **Status:** obsolete
+- **Note:** since CEL-D-049 minimized windows live in the Island and there is
+  no shelf
+  ([ADR 0034](docs/decisions/0034-kept-windows-live-in-the-island.md));
+  superseded by `VAL-CEL-D-049-9`.
 - **Pass condition:** each numbered step below holds as written.
 - **Related implementation:** CEL-D-031 (a `celestina-shelf` surface on the
   left edge of every output shows the minimized windows as still pictures in
@@ -2404,7 +2408,8 @@ None has been run and none is closed by an agent.
       or takes a click; it returns when the menu closes; other outputs keep
       theirs.
 - **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
-- **Evidence:** none yet; the unit's nest captures are in
+- **Evidence:** [ADR 0034](docs/decisions/0034-kept-windows-live-in-the-island.md);
+  the unit's nest captures are in
   [the evidence record](docs/evidence/2026-11-30-cel-d-031-window-shelf.md)
   Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
@@ -3199,7 +3204,11 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-038 — Notches stand for a hidden shelf
 
-- **Status:** deferred
+- **Status:** obsolete
+- **Note:** since CEL-D-049 minimized windows live in the Island and there is
+  no shelf
+  ([ADR 0034](docs/decisions/0034-kept-windows-live-in-the-island.md));
+  superseded by `VAL-CEL-D-049-9`.
 - **Related implementation:** CEL-D-038 (the concave scale of a hidden
   window shelf becomes notches on the left edge)
 - **Requires:** the deployed shell after the landing of CEL-D-038 and a
@@ -3782,7 +3791,11 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-046 — The dragged window docks into the shelf
 
-- **Status:** pending
+- **Status:** obsolete
+- **Note:** since CEL-D-049 minimized windows live in the Island and there is
+  no shelf
+  ([ADR 0034](docs/decisions/0034-kept-windows-live-in-the-island.md));
+  superseded by `VAL-CEL-D-049-9`.
 - **Related implementation:** CEL-D-046 (no blur band beside the column; the
   column hides only when something covers it; the dragged window docks into
   its thumbnail)
@@ -3870,6 +3883,177 @@ None has been run and none is closed by an agent.
   media directory in Siderita.
 - **Result:** pending
 - **Evidence:** [CEL-D-048](docs/evidence/2026-12-27-cel-d-048-notice-pictures.md)
+
+## VAL-CEL-D-049-1 — The Island at rest and its settings
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; one and then two activities running, on both outputs
+- **Procedure:** (1) Start music and look at the Island for ten seconds; put
+  the pointer over the segment and take it away. (2) Record the screen too,
+  then start a third activity. (3) In `~/.config/celestina/shell.json` set
+  `island.trace` to `dot`, then `none`, and `island.card_w` to 600, without
+  restarting. (4) Lock and unlock with everything running. (5) Turn reduced
+  motion on and repeat (1).
+- **Pass condition:** (1) The card opens under the clock, collapses by itself,
+  and opens again under the pointer; the time, date and weather stay whole and
+  in the middle. (2) One goes on each side, the recording first, and the third
+  is counted. (3) Each change shows at once. (4) The locked screen shows no
+  activity. (5) Nothing slides.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-2 — Music
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; a player that answers to MPRIS, with a very long title
+- **Procedure:** (1) Play, pause and skip from the card. (2) Move it to the
+  bar, then back. (3) Hide it, open the `"En vivo"` page and return it.
+- **Pass condition:** (1) The player obeys and the waves stop while paused; the
+  long title is cut. (2) The bar's capsule shows only while the activity is in
+  the bar. (3) The music never stops, and its row says where it is.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-3 — Recording
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; Selenita installed
+- **Procedure:** (1) Start a recording; pause, resume and stop it from the
+  segment. (2) Start another and press discard once, wait, then twice. (3) Kill
+  Selenita during a recording.
+- **Pass condition:** (1) The dot pulses while it records and the time runs.
+  (2) One press only arms; the second discards. (3) The activity leaves by
+  itself.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-4 — Incoming Bluetooth file
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; a phone paired by Bluetooth
+- **Procedure:** (1) Send a large file and accept it. (2) Send another and
+  cancel it from the card.
+- **Pass condition:** (1) The ring and the percentage advance, and the final
+  notice comes as before. (2) The transfer ends and nothing stays on the
+  Island.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-5 — Disk eject
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; a USB stick with a copy not yet written
+- **Procedure:** Eject it from the storage sheet.
+- **Pass condition:** The Island shows the eject, with no percentage, until the
+  disk can be unplugged, and then the notice.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-6 — Phone call
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; a phone linked with Magnetita
+- **Procedure:** (1) Receive a call from a known number and answer from the
+  card, then hang up. (2) Receive another and silence it. (3) Receive one with
+  the session locked.
+- **Pass condition:** (1) The card shows who calls and stays while it rings;
+  both buttons act on the phone. (2) The phone goes quiet. (3) The locked
+  screen shows no name.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-7 — Microphone and shared screen
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; a browser with a call page
+- **Procedure:** (1) Use the microphone in the page; mute and unmute it from
+  its dot. (2) Share the screen, then stop it from the page.
+- **Pass condition:** (1) The dot shows while the microphone is in use, names
+  the program, and muting silences the page. (2) The dot shows while the screen
+  is shared and goes with it. A share through `xdg-desktop-portal-wlr`, the
+  suite's portal, has no stop button: niri can only stop its own PipeWire casts.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-8 — Generic progress
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; `notify-send`
+- **Procedure:** Run `notify-send -h int:value:30 -r 4242 Copy`, then the same
+  with 70 and 100, then close the notice.
+- **Pass condition:** One activity follows the value and leaves with its
+  notice.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-9 — Saved windows
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; the niri fork with `falloff-from "edges"`, a new session, the change
+  of the [README](README.md#the-kept-windows-in-niris-configuration) in
+  `config.kdl` and a restart of the shell; both outputs
+- **Procedure:** (1) Minimize three windows with the bind, from each output.
+  (2) Click the stack; look at the blur over a busy window. (3) Restore one
+  with a click, close one with a middle click. (4) Open them again and use only
+  `Tab`, the arrows, `Enter`, `Delete` and `Escape`; then press beside the
+  thumbnails, and on the Island. (5) Minimize more than one row of windows and
+  open them. (6) Leave the thumbnails open and lock; then open them on one
+  output and unplug it. (7) Drag a window to the old corner.
+- **Pass condition:** (1) Each window flies to the Island of its output and the
+  stack counts it. (2) The thumbnails and titles show under the Island with no
+  frame, and the blur has no visible edge. (3) The window grows out of its
+  thumbnail; the closed one leaves the list. (4) The focused thumbnail is
+  ringed and every way of closing works. (5) Every row is inside the output.
+  (6) Nothing shows on the locked screen, and no surface is left behind. (7)
+  Nothing happens, and nothing is on the left edge.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-10 — Notices and levels under the clock
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; `notify-send`
+- **Procedure:** (1) Send three notices while music plays. (2) Change the
+  volume with a key. (3) Send one while a card is open.
+- **Pass condition:** (1) They show below the time, which stays whole, with the
+  earlier ones behind. (2) The level shows below too. (3) The notice takes the
+  card's place and gives it back.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
+
+## VAL-CEL-D-049-11 — The `"En vivo"` page
+
+- **Status:** pending
+- **Related implementation:** CEL-D-049
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell; three activities running
+- **Procedure:** (1) Open the Island with something running and then with
+  nothing. (2) On the page, use every button of each row with the keyboard.
+- **Pass condition:** (1) It opens on `"En vivo"` first, and on the usual page
+  after. (2) Every row says where its activity shows, and each button does what
+  its name says.
+- **Result:** pending
+- **Evidence:** none yet; never seen on screen
 
 ## VAL-CEL-I-073 — A hung X11 window is announced and only it is closed
 

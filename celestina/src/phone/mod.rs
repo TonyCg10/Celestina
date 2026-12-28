@@ -241,6 +241,7 @@ mod tests {
             charging: false,
             media: None,
             mirror: Default::default(),
+            call: None,
         })
     }
 

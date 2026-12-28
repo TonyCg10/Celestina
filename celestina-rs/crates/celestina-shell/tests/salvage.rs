@@ -26,7 +26,7 @@ fn settings_round_trips_only_the_shells_own_choices() {
         .collect();
     // CEL-2-B adds the `energy` table, CEL-2-C the `osd` one and CEL-2-E the
     // `wallpaper` one; the `duties` table carries both units' switches (all
-    // default-valued). The `bar` table (CEL-2-A) is written only once chosen,
+    // default-valued), and CEL-D-049 the `island` one. The `bar` table (CEL-2-A) is written only once chosen,
     // and the `duties.bar` switch of that unit is gone since the cutover
     // (CEL-2-M): the bar is always on and the key is never written.
     assert!(value["duties"].get("bar").is_none());
@@ -44,6 +44,7 @@ fn settings_round_trips_only_the_shells_own_choices() {
             "do_not_disturb",
             "duties",
             "energy",
+            "island",
             "osd",
             "schema_version",
             "wallpaper"

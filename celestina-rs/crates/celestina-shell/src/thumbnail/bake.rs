@@ -1,7 +1,7 @@
 //! The baked picture of one window: fitted, opaque over a backing colour,
 //! rounded, hairlined and wrapped in a transparent border.
 //!
-//! The shelf draws a minimized window's picture turned in perspective. The
+//! The Island's kept windows show a minimized window's picture. The
 //! texture it samples is made here, on the capture worker's thread, from the
 //! hostile frame: the frame is validated first, the output size comes from the
 //! fit and never from the announced numbers, and no pixel leaves through a

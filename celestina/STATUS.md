@@ -1,6 +1,6 @@
 # Celestina status
 
-- **Updated:** 2026-12-02
+- **Updated:** 2026-12-27
 - **Version:** the one `celestina/Cargo.toml` carries, set by each landing
 - **Implementation:** CEL-1 (1.0.0) and every unit of the parity program
   CEL-2 are landed on `main`; CEL-2-M (the cutover) closed the program after
@@ -111,12 +111,9 @@
 - **After CEL-2-M-LOCK-POLKIT:** the lock's residual
   (a pre-exec window of microseconds before the signal mask, accepted by the
   author on 2026-10-23, ADR 0022 A5) is a unit of its own.
-- **CEL-D-031:** the shelf of minimized windows replaces the corner of
-  CEL-D-019: a column of still pictures on the left edge of every output. It
-  needs the fork's `U06` and the three blocks of the
-  [README](README.md#the-shelf-in-niris-configuration) in the live
-  configuration; validation `VAL-CEL-D-031`;
-  [evidence](docs/evidence/2026-11-30-cel-d-031-window-shelf.md).
+- **CEL-D-031:** the shelf of minimized windows replaced the corner of
+  CEL-D-019; `CEL-D-049` retired it
+  ([evidence](docs/evidence/2026-11-30-cel-d-031-window-shelf.md)).
 - **CEL-D-032:** a tray app's menu and the hidden-apps window are as tall as
   their content, up to 8 px from the bottom of the output, and scroll only past
   that; the bar's surface takes the output's height while one of them is open.
@@ -174,4 +171,14 @@
   secrets with the polkit card's look and stores none
   ([ADR 0033](docs/decisions/0033-networkmanager-secrets-are-asked-by-the-shells-agent.md);
   `VAL-CEL-I-072` pending; the author hides `nm-applet` after it).
+- **CEL-D-049:** the Island shows what runs beside and below its clock (music,
+  recording, incoming file, eject, call, microphone, screen share,
+  notifications with progress), with the `"En vivo"` page and the `island`
+  section of `shell.json`, and keeps the minimized windows as a numbered stack
+  ([ADR 0034](docs/decisions/0034-kept-windows-live-in-the-island.md)). The
+  left shelf and the corner's drop zone are gone. Its blur needs the fork's
+  `falloff-from "edges"` and
+  [a change in niri's configuration](README.md#the-kept-windows-in-niris-configuration).
+  Never seen on screen; `VAL-CEL-D-049-1` to `-11` pending;
+  [plan](../docs/superpowers/plans/2026-12-27-island-live-v1.md).
 - **Blockers:** none.

@@ -1,12 +1,12 @@
-//! The bubbles duty (CEL-2-J): the minimised windows Melibea keeps, shown on
-//! the shelf of each output ([`crate::shelf`], CEL-D-031) and offered by the
+//! The bubbles duty (CEL-2-J): the minimised windows Melibea keeps, kept in
+//! the Island ([`crate::shelf`], CEL-D-049) and offered by the
 //! `Mod+K` selector. Shipped off (parity design §4.1), on since the cutover (CEL-2-M) unless `shell.json`
 //! says off.
 //!
 //! [`BubblesHandle`] holds the Melibea worker the settings ask for and
 //! nothing else, like [`crate::phone::PhoneHandle`]: `duties.bubbles` on has
 //! the worker, off has none, and [`BubblesHandle::apply`] moves between them
-//! live. The state the shelves and the selector read is [`Bubbles`], kept by
+//! live. The state the Island and the selector read is [`Bubbles`], kept by
 //! the app and updated by [`reduce`]; a duty that is off, and a Melibea that
 //! is absent, refused or lost, all read as no windows. Starting the worker is
 //! behind [`Spawner`] so the rules are tested without a socket.
@@ -213,14 +213,14 @@ impl PendingCloses {
 }
 
 /// The action `bubbles minimize` asks for: the focused window. Reduced motion
-/// asks for no animation; otherwise the window travels to `gap`, the shelf's
-/// gap on its output, when there is one; failing both, no hint.
+/// asks for no animation; otherwise the window travels to `stack`, where
+/// the Island keeps the minimized windows, when there is one; failing both, no hint.
 #[must_use]
-pub fn minimize_action(reduced_motion: bool, gap: Option<BubbleAnchor>) -> BubbleAction {
+pub fn minimize_action(reduced_motion: bool, stack: Option<BubbleAnchor>) -> BubbleAction {
     let transition = if reduced_motion {
         Some(WindowTransition::Disabled)
     } else {
-        gap.map(|anchor| WindowTransition::Anchored { anchor })
+        stack.map(|anchor| WindowTransition::Anchored { anchor })
     };
     BubbleAction::MinimizeFocused { transition }
 }

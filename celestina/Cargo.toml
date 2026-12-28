@@ -52,6 +52,8 @@ path = "src/main.rs"
 # build links it (a feature on this package would change the binary that
 # `cargo test` leaves in target/<profile>).
 [dev-dependencies]
+# `test-support`: the layout check `fit` of the Island's pages.
+celestina-app-kit = { path = "crates/celestina-app-kit", features = ["test-support"] }
 celestina-fake-system = { path = "crates/celestina-fake-system" }
 # `p2p`: a private peer-to-peer connection over a socketpair, which the sleep
 # worker's test (`lock::sleep`, finding I-2 of round 5) uses as a stand-in for

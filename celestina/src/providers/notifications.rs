@@ -557,6 +557,24 @@ fn real_ms(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Reads the `value` hint, whatever integer type the producer used.
+fn progress_of(hints: &HashMap<String, OwnedValue>) -> Option<i64> {
+    let value = hints.get("value")?;
+    i32::try_from(value)
+        .map(i64::from)
+        .or_else(|_| u32::try_from(value).map(i64::from))
+        .or_else(|_| u8::try_from(value).map(i64::from))
+        .or_else(|_| i64::try_from(value))
+        .ok()
+}
+
+/// Reads the `transient` hint: a boolean, or the integer some producers send.
+fn transient_of(hints: &HashMap<String, OwnedValue>) -> bool {
+    hints.get("transient").is_some_and(|value| {
+        bool::try_from(value).unwrap_or_else(|_| i32::try_from(value).is_ok_and(|n| n != 0))
+    })
+}
+
 /// Reads the `urgency` hint. Anything that is not a byte leaves the urgency
 /// normal.
 fn urgency_of(hints: &HashMap<String, OwnedValue>) -> Urgency {
@@ -694,6 +712,8 @@ impl Server {
             icon_picture: sent.icon_picture,
             last_picture: sent.last_picture,
             desktop_entry: desktop_entry_of(&hints),
+            progress: progress_of(&hints),
+            transient: transient_of(&hints),
             app_name,
             replaces_id,
             app_icon,

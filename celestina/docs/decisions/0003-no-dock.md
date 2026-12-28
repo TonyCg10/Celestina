@@ -1,7 +1,7 @@
 # ADR 0003: No dock
 
 - **Date:** 2026-10-14
-- **Status:** accepted · **Amended:** 2026-11-28, 2026-11-29
+- **Status:** accepted · **Amended:** 2026-11-28, 2026-11-29, 2026-12-27
 
 ## Context
 
@@ -52,3 +52,10 @@ only, every output shows the same list, and a click restores a window and does
 nothing else. It has no launcher, no favourites, no running-application list
 and no groups; a click never puts other windows away. The Decision is kept as
 written.
+
+## Amendment (2026-12-27): the windows kept in the Island
+
+CEL-D-049 retires the shelf: minimized windows are a numbered stack in the
+Island ([record 0034](0034-kept-windows-live-in-the-island.md)). The Decision
+is kept as written, and what the amendments above rule out for the shelf
+(launching, pinning, grouping, reordering) stays ruled out for the stack.

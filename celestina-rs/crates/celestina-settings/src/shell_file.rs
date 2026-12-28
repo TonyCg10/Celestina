@@ -64,6 +64,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+pub use crate::island::{IslandSettings, Kind, Place, Places, Trace};
+
 /// Reads any field of a settings file without ever failing the file: a value of
 /// the wrong type or shape is the field's default, so one hand-edit typo cannot
 /// make the shell treat the whole file as unreadable.
@@ -486,6 +488,15 @@ impl Default for BarLayout {
 }
 
 impl BarLayout {
+    /// Whether some zone has the piece `id`.
+    #[must_use]
+    pub fn holds(&self, id: &str) -> bool {
+        [&self.start, &self.centre, &self.end]
+            .into_iter()
+            .flatten()
+            .any(|have| have == id)
+    }
+
     /// Whether hiding `id` would change the list: the id can be listed and is
     /// not listed yet while the list has room.
     #[must_use]
@@ -867,6 +878,8 @@ pub struct Settings {
         skip_serializing_if = "SessionSettings::is_default"
     )]
     pub session: SessionSettings,
+    /// The Island's live activities: places, times and measures.
+    pub island: IslandSettings,
 }
 
 impl Default for Settings {
@@ -882,6 +895,7 @@ impl Default for Settings {
             osd: OsdSettings::default(),
             launcher: LauncherChoice::default(),
             session: SessionSettings::default(),
+            island: IslandSettings::default(),
         }
     }
 }
@@ -1051,6 +1065,7 @@ impl Settings {
             ..place
         });
         self.osd = self.osd.clamped();
+        self.island = self.island.clamped();
         // The whitepoint's own range, so the file and the light never disagree.
         self.energy.night_light_kelvin = self
             .energy
@@ -1221,7 +1236,7 @@ impl Store {
 
 /// The top-level keys of this schema. Every other key of the file belongs to a
 /// newer shell or to the person, and [`update`] leaves it alone.
-const KNOWN_KEYS: [&str; 10] = [
+const KNOWN_KEYS: [&str; 11] = [
     "schema_version",
     "do_not_disturb",
     "bar",
@@ -1232,6 +1247,7 @@ const KNOWN_KEYS: [&str; 10] = [
     "osd",
     "launcher",
     "session",
+    "island",
 ];
 
 /// How long [`update`] waits for the lock before it gives up: long enough for
@@ -1458,7 +1474,8 @@ pub struct Updated {
 /// the last write wins. Only top-level keys are merged: a key unknown to this
 /// schema survives at the top level, but inside a section this schema knows
 /// (`wallpaper`, `osd`, ...) a change that moves the section writes the whole
-/// section as this schema reads it. Someone editing the file by hand does not take the
+/// section as this schema reads it. `island` is the exception: only the keys
+/// the change moved are written inside it. Someone editing the file by hand does not take the
 /// lock, so an edit made between step 2 and step 5 is lost.
 ///
 /// # Errors
@@ -1520,6 +1537,12 @@ fn merged(
             continue;
         }
         match after.get(key) {
+            // The section is tuned by hand: a place chosen on screen must not
+            // rewrite or drop what else the person typed there.
+            Some(value) if key == "island" => {
+                let slot = document.entry(key).or_insert(Value::Null);
+                merge_moved(slot, before.get(key), value);
+            }
             Some(value) => {
                 document.insert(key.to_owned(), value.clone());
             }
@@ -1531,6 +1554,26 @@ fn merged(
     let mut bytes = serde_json::to_vec_pretty(&document)?;
     bytes.push(b'\n');
     Ok(Some(bytes))
+}
+
+/// Writes into `target` the parts of `after` that differ from `before`,
+/// object by object; every other key of `target` keeps its form.
+fn merge_moved(target: &mut Value, before: Option<&Value>, after: &Value) {
+    let Value::Object(after) = after else {
+        *target = after.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = Value::Object(serde_json::Map::new());
+    }
+    if let Value::Object(target) = target {
+        for (key, value) in after {
+            let old = before.and_then(|before| before.get(key));
+            if old != Some(value) {
+                merge_moved(target.entry(key).or_insert(Value::Null), old, value);
+            }
+        }
+    }
 }
 
 /// The top-level keys `settings` writes, with their values.
@@ -1564,6 +1607,40 @@ mod tests {
                 written.contains_key(key),
                 "{key} is not written by a full settings"
             );
+        }
+    }
+
+    #[test]
+    fn island_defaults_when_absent() {
+        let read = Settings::from_bytes(b"{}").expect("reads");
+        assert_eq!(read.island, IslandSettings::default());
+        assert_eq!(read.island.places.get(Kind::Music), Place::Island);
+        assert_eq!(read.island.trace, Trace::Ring);
+        assert_eq!(read.island.announce_ms, 4000);
+        assert_eq!(read.island.scrim_margin, 120);
+    }
+
+    #[test]
+    fn bad_value_falls_back() {
+        let bytes = br#"{"do_not_disturb":true,"island":{
+            "places":{"music":"attic","recording":"hidden","call":"bar"},
+            "trace":"none","announce_ms":"soon","card_w":99999999999,
+            "row_gap":-4,"grow_ms":1.5,"segment_max_w":1}}"#;
+        let read = Settings::from_bytes(bytes).expect("reads");
+        assert!(read.do_not_disturb);
+        let island = read.island;
+        assert_eq!(island.places.get(Kind::Music), Place::Island);
+        assert_eq!(island.places.get(Kind::Recording), Place::Hidden);
+        assert_eq!(island.places.get(Kind::Call), Place::Island);
+        assert_eq!(island.trace, Trace::Off);
+        assert_eq!(island.announce_ms, 4000);
+        assert_eq!(island.card_w, 960);
+        assert_eq!(island.segment_max_w, 60);
+        assert_eq!((island.row_gap, island.grow_ms), (10, 300));
+
+        for text in [r#"{"island":7}"#, r#"{"island":{"places":["bar"]}}"#] {
+            let read = Settings::from_bytes(text.as_bytes()).expect("reads");
+            assert_eq!(read.island, IslandSettings::default(), "{text}");
         }
     }
 

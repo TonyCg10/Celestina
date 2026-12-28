@@ -3,11 +3,12 @@
 //! input regions follow. No painter, no GL. Ported from the spike's
 //! `src/island/state.rs`, with pages, reduced motion and the silhouette.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use celestina_paint::{silhouette_slices, MotionMs, Rect, Theme};
 use celestina_ui::{Animated, Motion, Reduced, EXIT, ONE_UI};
 
+use super::live::geometry::RestShape;
 use crate::pieces::{self, PageId};
 
 /// Capsule height, logical px.
@@ -48,7 +49,12 @@ const FADE_SPLIT: f32 = 0.4;
 pub struct IslandState {
     /// 0 = capsule, 1 = page.
     progress: Animated,
-    capsule_w: f32,
+    /// The Island with no page open: the capsule, or the line and the card of
+    /// the live activities.
+    rest: RestShape,
+    /// 0..1 from `rest_from` to `rest` ([`Self::grow_rest`]).
+    rest_growth: Animated,
+    rest_from: RestShape,
     /// The page shown while open, and the one a toggle reopens.
     page: PageId,
     /// The horizontal offset of the page content in page widths: −1 or +1
@@ -71,9 +77,12 @@ impl IslandState {
     /// The capsule at rest, `capsule_w` wide.
     #[must_use]
     pub fn new(capsule_w: f32) -> Self {
+        let rest = RestShape::centred(capsule_w, CAPSULE_H);
         Self {
             progress: Animated::new(0.0),
-            capsule_w: even_width(capsule_w),
+            rest,
+            rest_growth: Animated::new(1.0),
+            rest_from: rest,
             page: PageId::ACTIVITY,
             slide: Animated::new(0.0),
             request: PAGE_SIZE,
@@ -84,10 +93,41 @@ impl IslandState {
         }
     }
 
-    /// Rounded up to an even number of px so the centred capsule sits on
-    /// whole pixels at rest.
-    pub fn set_capsule_w(&mut self, w: f32) {
-        self.capsule_w = even_width(w);
+    /// The Island at rest is `w` by `h` at once, `w` rounded up to an even
+    /// number of px so it sits on whole pixels. The size it already has, or
+    /// is growing to, changes nothing.
+    pub fn set_capsule_size(&mut self, w: f32, h: f32) {
+        let rest = RestShape::centred(w, h);
+        if rest != self.rest {
+            self.rest = rest;
+            self.rest_growth.set(1.0);
+        }
+    }
+
+    /// The Island at rest grows or shrinks to `rest` over `time` from the
+    /// shape it has at `now` (one step under `reduced`).
+    pub fn grow_rest(&mut self, rest: RestShape, time: Duration, now: Instant, reduced: bool) {
+        if rest == self.rest {
+            return;
+        }
+        self.rest_from = self.shown_rest(now);
+        self.rest = rest;
+        self.rest_growth.set(0.0);
+        self.rest_growth
+            .animate_to(1.0, time, ONE_UI, now, Reduced::spatial(reduced));
+    }
+
+    /// The shape at rest the Island has, or is growing to.
+    #[must_use]
+    pub fn rest(&self) -> RestShape {
+        self.rest
+    }
+
+    /// The shape at rest at `now`.
+    #[must_use]
+    pub fn shown_rest(&self, now: Instant) -> RestShape {
+        self.rest_from
+            .towards(self.rest, self.rest_growth.value(now))
     }
 
     /// The surface's logical size, which bounds [`Self::page_size`].
@@ -270,19 +310,29 @@ impl IslandState {
         self.progress.value(now)
     }
 
-    /// The Island's rect at `now`, centred on a surface `surface_w` wide and
-    /// glued to the same top edge.
+    /// The Island's rect at `now` on a surface `surface_w` wide, glued to the
+    /// same top edge: its shape at rest around the centre, the page centred.
     #[must_use]
     pub fn rect(&self, now: Instant, surface_w: f32) -> Rect {
         let p = self.progress(now);
         let (page_w, page_h) = self.shown_page_size(now);
-        let w = lerp(self.capsule_w, page_w, p);
-        Rect {
-            x: (surface_w - w) / 2.0,
-            y: TOP_GAP,
-            w,
-            h: lerp(CAPSULE_H, page_h, p),
-        }
+        let page = RestShape {
+            left: page_w / 2.0,
+            right: page_w / 2.0,
+            h: page_h,
+        };
+        self.shown_rest(now)
+            .towards(page, p)
+            .rect(surface_w, TOP_GAP)
+    }
+
+    /// The width a centred Island would need to cover this one at `now`: what
+    /// the bar's capsules keep clear of.
+    #[must_use]
+    pub fn centred_width(&self, now: Instant, surface_w: f32) -> f32 {
+        let rect = self.rect(now, surface_w);
+        let centre = surface_w / 2.0;
+        2.0 * (centre - rect.x).max(rect.x + rect.w - centre)
     }
 
     /// The rect the open page ends at on a surface `surface_w` wide: where a
@@ -298,16 +348,11 @@ impl IslandState {
         }
     }
 
-    /// The capsule at rest on a surface `surface_w` wide: where the Island
-    /// is when no page is open, and where a notice grows from.
+    /// The Island at rest on a surface `surface_w` wide: where it is when no
+    /// page is open, and where a notice grows from.
     #[must_use]
     pub fn rest_rect(&self, surface_w: f32) -> Rect {
-        Rect {
-            x: (surface_w - self.capsule_w) / 2.0,
-            y: TOP_GAP,
-            w: self.capsule_w,
-            h: CAPSULE_H,
-        }
+        self.rest.rect(surface_w, TOP_GAP)
     }
 
     #[must_use]
@@ -320,12 +365,14 @@ impl IslandState {
         page_opacity_at(self.progress(now))
     }
 
-    /// Whether the growth, a page slide or a resize is in flight at `now`.
+    /// Whether the growth, at rest or into a page, a page slide or a resize is
+    /// in flight at `now`.
     #[must_use]
     pub fn wants_frame(&self, now: Instant) -> bool {
         self.progress.is_animating(now)
             || self.slide.is_animating(now)
             || self.resize.is_animating(now)
+            || self.rest_growth.is_animating(now)
     }
 
     /// The rounded rect at `now` in bands of at most [`SILHOUETTE_STEP`]
@@ -335,7 +382,8 @@ impl IslandState {
         silhouette_slices(self.rect(now, surface_w), radius, SILHOUETTE_STEP)
     }
 
-    /// The exclusive zone of the Island's surface: the capsule and its gap.
+    /// The exclusive zone of the Island's surface: the capsule and its gap,
+    /// however far it grows, so no window moves for it.
     #[must_use]
     pub fn exclusive_zone(&self) -> i32 {
         (CAPSULE_H + TOP_GAP) as i32
@@ -345,10 +393,6 @@ impl IslandState {
 /// `page`'s place in the tab row, left to right.
 fn tab_index(page: PageId) -> usize {
     pieces::page_index(page).unwrap_or(0)
-}
-
-fn even_width(w: f32) -> f32 {
-    (w / 2.0).ceil() * 2.0
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -502,7 +546,7 @@ mod tests {
     fn a_new_capsule_width_applies_at_rest_and_is_even() {
         let t0 = Instant::now();
         let mut s = IslandState::new(CAPSULE_W);
-        s.set_capsule_w(201.3);
+        s.set_capsule_size(201.3, CAPSULE_H);
         let r = s.rect(t0, SURFACE_W);
         assert_eq!(r.w, 202.0);
         assert_eq!(r.x, 279.0);

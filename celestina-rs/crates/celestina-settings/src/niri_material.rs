@@ -11,7 +11,7 @@ use crate::material::{number, Liquid, Material, Plates};
 use crate::SettingsError;
 
 /// The suite's layer namespaces that carry the material (not lock, greeter,
-/// wallpaper or the shelf, which has its own rule).
+/// wallpaper or the kept windows, which have their own rule).
 const LAYER_NAMESPACES: &str = "^celestina-(panel|panel-menu|panel-child-menu|overlay|toasts|osd|keymap|dense-glass|polkit-prompt|keyring-prompt|nm-secret|access-prompt|overview)$|^pirita-centre$";
 
 /// `$XDG_CONFIG_HOME/niri/celestina-material.kdl`.

@@ -126,6 +126,7 @@ fn page_cx<'a>(
         connectivity: state,
         phone: &celestina_shell::phone::PhoneState::Absent,
         media: &pages::media::NO_MEDIA,
+        live: crate::island::pages::live::nothing(),
         step: None,
     }
 }

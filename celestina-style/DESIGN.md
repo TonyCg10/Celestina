@@ -396,23 +396,18 @@ membrane geometry the Qt shell drew with them (the drop falling from the bar)
 is no longer part of the contract. `silhouettePath` remains in the public API
 as a vector fill for an edge-attached surface, with no stroke.
 
-**Named exception: the shelf of minimized windows.** The shell's surface of
-minimized windows, along the left edge of every output (namespace
-`celestina-shelf`), is the one place where glass is blur only. While its
-column of window thumbnails shows over a window, its only background is a
-band 250 logical px wide and as tall as the output, with no tint, no grain,
-no outline and no lit edge: the compositor's blur alone, full up to 150 px
-from the edge and fading to nothing at 250; the compositor owns that fade.
-Over a free strip there is no band, and where the compositor cannot blur the
-band paints nothing. The resting scale in the bottom-left corner uses the
-ordinary control plate (`controlFill`) over the blur, as it did for the
-corner of minimized windows, and is nearly invisible over light windows; the
-author saw that and accepted it on 2026-11-28. The exception covers this
-surface alone: every other glass surface keeps the recipe above. The author
-approved it on 2026-11-29 with version 2 of the visual organizer preview; it
-replaces the exception of 2026-11-28 for the corner's radial. The surface's
-design is
-`docs/superpowers/specs/2026-11-29-celestina-window-shelf-design.md`.
+**Named exception: the windows kept in the Island.** The shell's surface that
+shows the minimized windows under the Island (namespace
+`celestina-island-scrim`) is the one place where glass is blur only. Behind the
+thumbnails and their titles there is no tint, no outline, no lit edge and no
+frame: the compositor's blur alone, darkened, which fades out over 120 logical
+px from the sides and the bottom and over 48 from the top. The compositor owns
+the blur and that fade; where it cannot blur, nothing is painted behind the
+thumbnails. The exception covers this surface alone: every other glass surface
+keeps the recipe above. The author approved it on 2026-12-27 with the live
+Island preview (blur A); it replaces the exception of 2026-11-29 for the shelf
+of minimized windows. The plan is
+`docs/superpowers/plans/2026-12-27-island-live-v1.md`.
 
 The surface recaptures on its own size change. A movable host explicitly rearms
 on show or position change. Wheel/pointer ownership and lifecycle remain the

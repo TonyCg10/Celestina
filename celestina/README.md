@@ -14,13 +14,32 @@ in [the handover note](docs/handover.md).
 
 ## User contract
 
-- The Island, the launcher, the banners, the tray, the shelf of minimized
-  windows and the keymap dot are the shell's surfaces, with the wallpaper when
-  its duty is on; a
-  notification is the Island itself growing into a notice (older live ones wait
-  as sheets under it), and the Island's page shows the newest one as a card;
-  there is no dock, and the shelf is not one
+- The Island, the launcher, the banners, the tray and the keymap dot are the
+  shell's surfaces, with the wallpaper when its duty is on; a notification
+  grows the Island below its clock, which stays (older live ones wait as sheets
+  under it), and the Island's page shows the newest one as a card; there is no
+  dock, and the windows kept in the Island are not one
   ([ADR 0003](docs/decisions/0003-no-dock.md)).
+- The Island shows what is running (CEL-D-049). The time, the date and the
+  weather never leave. Beside them go up to two activities, in this order: a
+  phone call, a recording, a file coming over Bluetooth, a disk eject, a
+  notification with a progress `value` hint, music, the kept windows. The rest
+  are counted in a `"+1"`.
+  - A new activity opens a card under the clock for a moment and then
+    collapses; the pointer over its segment opens the card again. A call
+    keeps its card open for as long as it rings. What has no
+    side leaves a trace of its progress on the clock.
+  - The microphone in use and a shared screen are dots beside the time: they
+    take no side and nothing hides them. Their card mutes the applications that
+    record, or stops the share when niri can: a PipeWire one, not one through
+    `xdg-desktop-portal-wlr`.
+  - Each activity can be hidden, or moved to the bar when it has a capsule
+    there (music, recording, transfer), and brought back. Hiding never ends
+    it. The `"En vivo"` page lists everything that runs, hidden or not, and is
+    the page the Island opens on while something does.
+  - `island` in `shell.json` holds the places, the trace, the times and the
+    sizes; it is read live, and a bad value is that key's default.
+  - A locked session draws none of it.
 - The wallpaper duty (`duties.wallpaper` in `~/.config/celestina/shell.json`)
   is on unless the file says `off` (since the cutover, CEL-2-M). When it is
   on, the shell paints one still image per output from the folder
@@ -226,38 +245,25 @@ in [the handover note](docs/handover.md).
   and lands in the downloads folder, never over another file. obexd takes one
   agent, so files arrive only while no other program (blueman) holds it.
   Evidence: [BT-1](../docs/evidence/2026-12-25-bt-1.md).
-- Minimized windows live on the shelf: a surface (`celestina-shelf`) along the
-  left edge of every output, present while the bubbles duty is on. It draws
-  while Melibea answers and a window is minimized or on its way in. Every
-  output shows the same list. A fullscreen window covers it.
-  - Each minimized window is a thumbnail: a still picture of the window's last
-    content, turned in perspective, with its icon as a badge. A window without
-    a picture, because its capture was refused or failed or has not come yet,
-    is a plain box with its icon, or its initial.
-  - The column is centred below the bar, the newest window on top, and its
-    order never changes. Five show at full size, the next ones smaller and
-    fainter; the wheel brings the others to the centre.
-  - Over a free strip the column shows with no background. While a window
-    covers the strip it hides, and a small concave scale stays in the
-    bottom-left corner. The pointer entering the scale brings the column out
-    over the window, on a band of the compositor's blur; it stays while the
-    pointer is within 215 px of the edge. The band and that strip start under
-    the bar.
-  - While a menu of the bar is open on an output, that output's shelf is out of
-    the way: no column, no scale, and it takes no click.
-  - A click on a thumbnail restores its window, from that thumbnail.
-  - While a window is dragged, the shelf shows on the output under the pointer
-    with a gap on top. niri minimizes the window if it is released in the drop
-    zone, and it travels to the gap. The shell never minimizes anything
-    because of a drop. A window minimized by the bind lands in the same gap,
-    and the shelf stays 1.2 s.
-  - The shelf takes no keyboard: `celestina bubbles select` and the
-    compositor's restore bind are the keyboard path.
-
-  The pictures, the band and hiding by itself need the niri fork with `U06`
-  and [three blocks in its configuration](#the-shelf-in-niris-configuration).
-  Without them the shelf shows boxes and comes out only from the corner, a drag
-  or a minimize.
+- Minimized windows are kept in the Island
+  ([ADR 0034](docs/decisions/0034-kept-windows-live-in-the-island.md)), while
+  the bubbles duty is on and Melibea answers: a stack of cards beside the clock
+  with how many there are, the same on every output.
+  - A click on the stack, or on its row of the `"En vivo"` page, opens them
+    under the Island: a still picture of each window's last content and its
+    title, the newest first, over a blur with no edge. A window without a
+    picture is a box with its icon, or its initial. They wrap into rows and get
+    smaller until they fit the output.
+  - A click restores a window, from its thumbnail. A middle click or `Delete`
+    closes it. `Tab` and the arrows move between them and `Enter` restores.
+    `Escape`, a press anywhere else, or another surface taking the keyboard
+    closes the thumbnails.
+  - `celestina bubbles minimize` minimizes the focused window, which flies to
+    the stack (to the clock when nothing is kept yet). Dragging a window to a
+    corner no longer minimizes it. `celestina bubbles select` still lists them.
+  - The blur, and the flight, need the niri fork and
+    [its configuration](#the-kept-windows-in-niris-configuration). Without them
+    the thumbnails show over whatever is behind.
 - The keymap dot: while a niri binding mode is active, every output shows a
   small glass capsule with a blue pill at its bottom right (a `celestina-keymap` surface in the
   Overlay layer, so a fullscreen window does not hide it, and so it appears in
@@ -355,7 +361,8 @@ in [the handover note](docs/handover.md).
 | `crates/celestina-paint` | The `Painter` contract over femtovg, the Haze material, text and icons (§5.3) |
 | `crates/celestina-ui` | The node tree, taffy layout, keyed reconciliation, animation, hit-test, focus, the text field (§5.4) |
 | `src/` | The product: Island, launcher, notifications, tray, the bar and its pieces (including sysmon, weather and clock), and the providers on worker threads |
-| `src/shelf/` | The shelf of minimized windows (CEL-D-031): one layer surface per output, its layout and scale geometry, the pictures and their shadow, the state, and its painting |
+| `src/island/live/` | The live activities of the Island (CEL-D-049): their sources, the card and the segments, the shape the Island grows to, and the capsule lent to a notice |
+| `src/shelf/` | The windows kept in the Island (CEL-D-049): their pictures and shadows, and the surface with the thumbnails; `src/app/kept.rs` wires it |
 | `src/sheet/` | The capsule sheets (CEL-D-002): the owner of the open sheet, its pure geometry and clocks, and the bodies a bar capsule grows into (the volume's level card first); the Island wires it in `src/island/sheets.rs` |
 | `src/lock/` | The shell's side of the lock: the supervisor of `celestina-lock`, the logind delay-inhibitor worker, the header-only backdrop bundle and the notices |
 | `crates/celestina-lock` | The lock binary: an `ext-session-lock-v1` client with covers, a CPU painter into `wl_shm`, the password field and the only unlock |
@@ -392,7 +399,7 @@ With a shell running, `celestina <verb>` calls `Command` on
 and exits 0, or 1 when the shell is not running, refuses the verb or does
 not answer within 3 s; an unknown verb exits 2 with the usage. The verbs are
 `island toggle`,
-`island open <activity|notifications|tray|sysmon|clock|clipboard|network|bluetooth|power|phone|media>`,
+`island open <live|activity|notifications|tray|sysmon|clock|clipboard|network|bluetooth|power|phone|media>`,
 `island close`, `launcher toggle`, `notifications toggle`,
 `notifications dismiss-all`, `notifications clear`, `wallpaper set <output|all> <file>`,
 `wallpaper next [output]`, `wallpaper prev [output]`, `wallpaper mode <mode>`,
@@ -453,41 +460,49 @@ way back.
 
 <a id="the-corner-in-niris-configuration"></a>
 
-### The shelf in niri's configuration
+<a id="the-shelf-in-niris-configuration"></a>
 
-The [shelf of minimized windows](#user-contract) needs these three blocks in
-niri's configuration. All three need the niri fork with Melibea's `U06`; a niri
-without it refuses them. The layer rule makes the band the compositor's blur
-alone, full to 150 px from the left edge and gone at 250. `minimize-shelf`
-makes niri tell the shell whether a window covers the strip; without it the
-shelf stays hidden until the corner is touched. With `minimize-drop-zone` niri
-reports a move and minimizes a window released inside the zone, and `anchor` is
-used only when the shell sets no rectangle for the output. Remove the old
-`celestina-corner` rule when you add these lines to the live configuration.
+### The kept windows in niri's configuration
+
+The surface of the [kept windows](#user-contract) paints no background and
+asks for no blur region: this layer rule is its glass. `falloff-from "edges"`
+fades the blur out over `falloff-outer` px from the sides and the bottom, and
+over less from the top; it needs the niri fork, and a niri without it refuses
+the file. `falloff-inner` is ignored but has to be there. `scrim_margin` of
+`shell.json` is how far the surface reaches past the thumbnails: keep it at
+`falloff-outer` or more.
 
 ```kdl
 layer-rule {
-    match namespace="^celestina-shelf$"
+    match namespace="^celestina-island-scrim$"
     background-effect {
+        blur true
         xray false
-        noise 0.0
-        saturation 1.0
-        falloff-from "left"
-        falloff-inner 150
-        falloff-outer 250
+        passes 3
+        offset 3.2
+        brightness 0.7
+        noise 0.01
+        falloff-from "edges"
+        falloff-inner 0
+        falloff-outer 120
     }
 }
-
-minimize-shelf {
-    width 250
-}
-
-minimize-drop-zone {
-    corner "bottom-left"
-    radius 200
-    anchor x=20 y=-759 width=160 height=108
-}
 ```
+
+A bind has to go through the shell for the window to fly to the Island; niri's
+own `minimize-window` knows no destination:
+
+```kdl
+N { spawn "celestina" "bubbles" "minimize"; }
+```
+
+The `celestina-shelf` layer rule, `minimize-shelf` and `minimize-drop-zone` of
+the retired shelf are no longer read by the shell: remove them. Without that,
+a window dropped in the old corner still minimizes, to the rectangle the file
+names.
+
+The order that never leaves a session without a valid configuration: install
+the niri fork, start the session again, change `config.kdl`, restart the shell.
 
 <a id="the-keymap-dot-in-niris-configuration"></a>
 

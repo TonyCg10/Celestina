@@ -1,7 +1,7 @@
 //! The Island's capsule is lent to the notices surface while it shows
-//! (CEL-D-011): the panel paints no capsule glass or tree, leaves the rect
-//! out of its regions and takes no pointer input over it, while the bar's
-//! neighbours keep the width.
+//! (CEL-D-011): the panel paints no capsule glass or tree and leaves the rect
+//! out of its blur, while its line keeps the pointer (CEL-D-049) and the
+//! bar's neighbours keep the width.
 
 use super::*;
 
@@ -35,7 +35,7 @@ fn the_clock_face_is_the_panels_capsule() {
 }
 
 #[test]
-fn a_lent_capsule_leaves_paint_shapes_and_input() {
+fn a_lent_capsule_leaves_paint_and_shapes_but_its_line_answers() {
     let (mut island, t) = bar_island(1920.0);
     let shape = rest_shape(&island);
     assert!(island.shapes(t).contains(&shape), "premise: shown at rest");
@@ -44,22 +44,25 @@ fn a_lent_capsule_leaves_paint_shapes_and_input() {
     island.lend_capsule(true);
     assert!(island.capsule_lent());
     assert!(!island.paints_capsule(t));
-    assert!(!island.shapes(t).contains(&shape), "no blur or input shape");
+    assert!(!island.shapes(t).contains(&shape), "no blur shape");
+    assert_eq!(island.lent_input(t), Some(island.rest_rect()));
 
-    // A click on it reaches nothing: the page stays closed.
+    // Under the line it takes nothing: that is the notice's.
     let (x, y) = centre(island.rest_rect());
-    let mut actions = feed(&mut island, press(x, y, BTN_LEFT), t);
-    actions.extend(feed(&mut island, release(x, y, BTN_LEFT), t));
-    assert!(actions.is_empty());
+    assert!(click_at(&mut island, (x, y + 60.0), BTN_LEFT, t).is_empty());
     assert!(!island.state.is_open());
 
-    // Taken back, it paints and clicks again.
+    // Taken back, it paints again.
     island.lend_capsule(false);
     assert!(island.paints_capsule(t));
     assert!(island.shapes(t).contains(&shape));
-    feed(&mut island, press(x, y, BTN_LEFT), t);
-    feed(&mut island, release(x, y, BTN_LEFT), t);
-    assert!(island.state.is_open(), "the capsule opens the page again");
+    assert_eq!(island.lent_input(t), None);
+
+    // Lent, a click on the clock opens the page, which is the panel's.
+    island.lend_capsule(true);
+    click_at(&mut island, (x, y), BTN_LEFT, t);
+    assert!(island.state.is_open());
+    assert!(!island.capsule_lent());
 }
 
 #[test]

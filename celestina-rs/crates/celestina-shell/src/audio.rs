@@ -65,8 +65,8 @@ pub const STEP_PERCENT: u8 = 5;
 pub const CEILING_PERCENT: u8 = 100;
 
 /// What a `pactl subscribe` line says changed. Only the facilities that move
-/// what the panel shows are typed; every other line (clients, recording
-/// streams, cards, modules) is `None`.
+/// what the panel shows are typed; every other line (clients, cards, modules)
+/// is `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioEvent {
     /// An output device: its level or mute changed, or it came or went.
@@ -76,8 +76,11 @@ pub enum AudioEvent {
     /// The server itself, where the default device changes.
     Server,
     /// A playback stream (`sink-input`): an application started, stopped or
-    /// changed what it plays. Recording streams are not shown.
+    /// changed what it plays.
     Stream,
+    /// A recording stream (`source-output`): an application started, stopped
+    /// or changed what it records.
+    Capture,
 }
 
 /// Reads one `pactl subscribe` line such as `Event 'change' on sink #51`.
@@ -102,6 +105,7 @@ pub fn parse_pactl_event(line: &str) -> Option<AudioEvent> {
         "source" => AudioEvent::Source,
         "server" => AudioEvent::Server,
         "sink-input" => AudioEvent::Stream,
+        "source-output" => AudioEvent::Capture,
         _ => return None,
     };
     match (fields.next(), fields.next()) {
@@ -132,6 +136,19 @@ pub fn stepped(current: u8, direction: Direction, step: u8) -> u8 {
         Direction::Down => current.saturating_sub(step),
         Direction::Up => current.max(current.saturating_add(step).min(CEILING_PERCENT)),
     }
+}
+
+/// The most recording streams kept.
+pub const MAX_CAPTURES: usize = 8;
+/// The longest application name of a capture kept, in UTF-16 code units.
+pub const MAX_CAPTURE_NAME_UNITS: usize = 64;
+
+/// One application recording from an input device (never a monitor).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Capture {
+    pub id: u32,
+    pub name: String,
+    pub muted: bool,
 }
 
 /// The most output devices, input devices and playback streams the popup lists.
@@ -326,7 +343,6 @@ mod tests {
     fn a_line_that_is_not_a_device_event_is_none() {
         for line in [
             "",
-            "Event 'change' on source-output #5",
             "Event 'change' on client #5",
             "Event 'change' on card #5",
             "Event 'explode' on sink #5",
@@ -401,10 +417,17 @@ mod tests {
             Some(AudioEvent::Stream)
         );
         assert_eq!(parse_pactl_event("Event 'change' on sink-input"), None);
-        assert_eq!(
-            parse_pactl_event("Event 'change' on source-output #3"),
-            None
-        );
+    }
+
+    #[test]
+    fn source_output_events_are_read() {
+        for action in ["new", "change", "remove"] {
+            assert_eq!(
+                parse_pactl_event(&format!("Event '{action}' on source-output #3")),
+                Some(AudioEvent::Capture)
+            );
+        }
+        assert_eq!(parse_pactl_event("Event 'new' on source-output"), None);
     }
 
     #[test]

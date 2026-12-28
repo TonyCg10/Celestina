@@ -19,7 +19,6 @@ pub mod shape;
 pub mod soft_edge;
 mod text;
 mod theme;
-mod tilt;
 pub mod wave;
 
 pub use backend::GpuError;
@@ -38,7 +37,6 @@ pub use theme::{
     ControlMetrics, InkStyle, MaterialStyle, MotionMs, RimStyle, Role, Shadows, Spacing,
     TextWeights, Theme, TypeScale,
 };
-pub use tilt::{strip_px, tilt_strips, Strip, Tilt};
 
 /// The directories a style asset `kind` (`fonts`, `icons`) is looked for in,
 /// in order: the `over` environment override, the checkout's

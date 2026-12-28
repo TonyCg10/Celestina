@@ -1,5 +1,5 @@
 //! The last tile size niri had for each window, kept after the window leaves
-//! the model: a minimized window is not in it, and the shelf needs its size to
+//! the model: a minimized window is not in it, and its thumbnail needs its size to
 //! place it again (design 8.2). Pure state, fed from each model the loop
 //! receives.
 

@@ -14,33 +14,27 @@
 //!   Each line is parsed on its own ([`parse_event`]) rather than through
 //!   `niri_ipc::socket::Socket::read_events`, because the author's patched
 //!   niri emits events newer than niri-ipc 26.4.0 (`MinimizedWindowsChanged`,
-//!   the interactive move events, the shelf event, the binding mode event). A
-//!   variant unknown to niri-ipc is first tried as a move event
-//!   ([`parse_move_event`]), then as the shelf event ([`parse_shelf_event`]),
-//!   then as the binding mode event ([`parse_mode_event`]): one that reads is
-//!   published at once as [`StreamNews::Move`], [`StreamNews::Shelf`] or
-//!   [`StreamNews::Mode`], none coalesced nor logged.
-//!   Any other unknown variant, a malformed line of those three included, is logged
+//!   the binding mode event). A variant unknown to niri-ipc is tried as the
+//!   binding mode event ([`parse_mode_event`]): one that reads is published at
+//!   once as [`StreamNews::Mode`], not coalesced nor logged.
+//!   Any other unknown variant, a malformed line of that one included, is logged
 //!   once per name and skipped, and the stream continues. The fork's
 //!   `is_unresponsive` field of a window, which niri-ipc 26.4.0 drops, is read
 //!   from the raw `WindowsChanged` and `WindowOpenedOrChanged` lines
 //!   ([`parse_unresponsive`]), as the fork's other fields are, and marked on
-//!   the model after [`reduce`]. A line that is
+//!   the model after [`reduce`]. The three cast events are read by hand too
+//!   ([`Casts`]), for the fork's cast kinds. A line that is
 //!   complete JSON but does not decode is logged once per name and skipped
 //!   too. Only a closed connection (which is also what a truncated line
 //!   means) or a failure to connect ends the session; the worker then
-//!   publishes [`MoveEvent::Lost`] if a move was in flight,
-//!   [`ShelfEvent::Lost`] if a shelf event was seen, "no mode" if a binding
-//!   mode was active and an empty model, so the Island shows its fallback,
+//!   publishes "no mode" if a binding mode was active and an empty model, so the Island shows its fallback,
 //!   and reconnects after one second.
 //! - **requests** — takes [`NiriRequest`]s from a queue of [`REQUEST_QUEUE`]
 //!   and writes each as one hand-built line over a short-lived socket of its
 //!   own, then reads one bounded reply line ([`exchange`]). A typed request is
-//!   the line `niri_ipc` would write; the drop-anchor and shelf-area actions
-//!   of the author's niri, which niri-ipc 26.4.0 lacks, are written by hand,
-//!   and so are Melibea's veil actions (CEL-D-040). A niri that cannot read
-//!   one of those three families answers once and is not asked for that
-//!   family again ([`ForkActions`]). The answer to `VeilOut` goes back
+//!   the line `niri_ipc` would write; Melibea's veil actions (CEL-D-040),
+//!   which niri-ipc 26.4.0 lacks, are written by hand. A niri that cannot
+//!   read them answers once and is not asked again ([`ForkActions`]). The answer to `VeilOut` goes back
 //!   to the loop as [`Message::VeilAnswered`], within
 //!   [`celestina_shell::veil::VEIL_CAP`] whatever niri does. A full queue
 //!   refuses at once ([`NiriProvider::request`]), never building a backlog.
@@ -59,7 +53,6 @@ use std::time::{Duration, Instant};
 use celestina_core::desktop_entry::{self, DesktopEntry, Locale};
 use celestina_shell::bounded::{bounded, MAX_TEXT_UNITS};
 use celestina_shell::coalesce::Coalescer;
-use celestina_shell::melibea::BubbleAnchor;
 use celestina_shell::veil::VEIL_CAP;
 use celestina_shell::workspace_groups::MAX_NAME_CHARS;
 use celestina_shell::workspace_map::MAX_APP_ID_CHARS;
@@ -69,9 +62,8 @@ use niri_ipc::state::{EventStreamState, EventStreamStatePart};
 use niri_ipc::{Action, Event, Reply, Request, Response, WorkspaceReferenceArg};
 
 use crate::message::Message;
+use crate::providers::niri_casts::Casts;
 use crate::providers::niri_mode::parse_mode_event;
-use crate::providers::niri_move::{parse_move_event, MoveEvent};
-use crate::providers::niri_shelf::{parse_shelf_event, ShelfEvent};
 use crate::providers::niri_unresponsive::{mark_unresponsive, parse_unresponsive, FlagUpdate};
 use crate::providers::Worker;
 
@@ -170,6 +162,17 @@ pub struct NiriModel {
     /// layout state, so it stays while a layer surface holds the keyboard and
     /// no window [`Window::is_focused`]: the keyboard goes back to it.
     pub focused_workspace_window: Option<u64>,
+    /// The screencasts streaming now, by session; empty out of [`reduce`]
+    /// (see [`Casts`]).
+    pub casts: Vec<ScreenCast>,
+}
+
+/// A screencast session that is streaming.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ScreenCast {
+    pub session_id: u64,
+    /// niri can stop it: only a PipeWire one.
+    pub stoppable: bool,
 }
 
 /// How many application ids [`AppIcons`] remembers. A session has tens of
@@ -290,6 +293,10 @@ pub enum NiriRequest {
         window_id: u64,
         workspace_id: u64,
     },
+    /// End a screencast session.
+    StopCast {
+        session_id: u64,
+    },
     /// Turn every monitor off (DPMS); the idle chain's first step.
     PowerOffMonitors,
     /// Leave niri (`session log-out`), with niri's own confirmation prompt
@@ -298,25 +305,6 @@ pub enum NiriRequest {
     /// asked already (CEL-D-040).
     Quit {
         skip_confirmation: bool,
-    },
-    /// The author's niri fork: a window dropped in the minimize zone of the
-    /// anchor's output travels to this rectangle (output-local logical px).
-    SetMinimizeDropAnchor {
-        anchor: BubbleAnchor,
-    },
-    /// The author's niri fork: drops on `output` travel to the configured anchor again.
-    ClearMinimizeDropAnchor {
-        output: String,
-    },
-    /// The author's niri fork: the column of the minimize shelf takes this
-    /// rectangle of `area`'s output, and only what overlaps it covers it.
-    SetMinimizeShelfArea {
-        area: BubbleAnchor,
-    },
-    /// The author's niri fork: `output`'s shelf has no column; its strip
-    /// decides again.
-    ClearMinimizeShelfArea {
-        output: String,
     },
     /// Melibea (U07): fade every output to black and stay black. The answer
     /// is reported as [`Message::VeilAnswered`].
@@ -343,16 +331,14 @@ impl NiriRequest {
                 reference: WorkspaceReferenceArg::Id(*workspace_id),
                 focus: false,
             }),
+            Self::StopCast { session_id } => Some(Action::StopCast {
+                session_id: *session_id,
+            }),
             Self::PowerOffMonitors => Some(Action::PowerOffMonitors {}),
             Self::Quit { skip_confirmation } => Some(Action::Quit {
                 skip_confirmation: *skip_confirmation,
             }),
-            Self::SetMinimizeDropAnchor { .. }
-            | Self::ClearMinimizeDropAnchor { .. }
-            | Self::SetMinimizeShelfArea { .. }
-            | Self::ClearMinimizeShelfArea { .. }
-            | Self::VeilOut
-            | Self::VeilIn => None,
+            Self::VeilOut | Self::VeilIn => None,
         }
     }
 
@@ -360,10 +346,6 @@ impl NiriRequest {
     #[must_use]
     pub fn fork_name(&self) -> Option<&'static str> {
         match self {
-            Self::SetMinimizeDropAnchor { .. } => Some("SetMinimizeDropAnchor"),
-            Self::ClearMinimizeDropAnchor { .. } => Some("ClearMinimizeDropAnchor"),
-            Self::SetMinimizeShelfArea { .. } => Some("SetMinimizeShelfArea"),
-            Self::ClearMinimizeShelfArea { .. } => Some("ClearMinimizeShelfArea"),
             Self::VeilOut => Some(VEIL_OUT),
             Self::VeilIn => Some(VEIL_IN),
             _ => None,
@@ -372,39 +354,11 @@ impl NiriRequest {
 
     /// The request as the one line niri reads, without the newline.
     ///
-    /// The fork's lines are set into fixed text because `serde_json::Value`
-    /// sorts keys; the anchor keeps its field order and the output name is
-    /// escaped by the encoder.
-    ///
     /// # Errors
     ///
     /// The encoder's failure.
     pub fn line(&self) -> serde_json::Result<String> {
         match self {
-            Self::SetMinimizeDropAnchor { anchor } => {
-                let anchor = serde_json::to_string(anchor)?;
-                Ok(format!(
-                    r#"{{"Action":{{"SetMinimizeDropAnchor":{{"anchor":{anchor}}}}}}}"#
-                ))
-            }
-            Self::ClearMinimizeDropAnchor { output } => {
-                let output = serde_json::to_string(output)?;
-                Ok(format!(
-                    r#"{{"Action":{{"ClearMinimizeDropAnchor":{{"output":{output}}}}}}}"#
-                ))
-            }
-            Self::SetMinimizeShelfArea { area } => {
-                let area = serde_json::to_string(area)?;
-                Ok(format!(
-                    r#"{{"Action":{{"SetMinimizeShelfArea":{{"area":{area}}}}}}}"#
-                ))
-            }
-            Self::ClearMinimizeShelfArea { output } => {
-                let output = serde_json::to_string(output)?;
-                Ok(format!(
-                    r#"{{"Action":{{"ClearMinimizeShelfArea":{{"output":{output}}}}}}}"#
-                ))
-            }
             Self::VeilOut => Ok(r#"{"Action":{"VeilOut":{}}}"#.to_owned()),
             Self::VeilIn => Ok(r#"{"Action":{"VeilIn":{}}}"#.to_owned()),
             // The typed ones; `action` is `Some` for each, and a `None` would
@@ -419,68 +373,32 @@ const VEIL_OUT: &str = "VeilOut";
 const VEIL_IN: &str = "VeilIn";
 
 /// What the request worker knows about the fork's actions on this compositor.
-///
-/// The drop-anchor actions and the veil are two families: a Melibea older
-/// than the veil reads the first and not the second, so each family is found
-/// absent on its own.
 #[derive(Debug, Default)]
 pub struct ForkActions {
-    /// niri could not read a drop-anchor action: none is sent again.
+    /// niri could not read a fork action: none is sent again.
     absent: bool,
-    /// niri could not read a veil action: none is sent again.
-    veil_absent: bool,
-    /// niri could not read a shelf-area action: none is sent again.
-    area_absent: bool,
     /// Names whose other refusal was already reported.
     reported: HashSet<&'static str>,
 }
 
 impl ForkActions {
-    /// The compositor answered that it cannot read a drop-anchor action: none
-    /// is sent again.
+    /// The compositor answered that it cannot read a fork action: none is sent
+    /// again.
     #[must_use]
     pub fn absent(&self) -> bool {
         self.absent
     }
 
-    /// Whether the family of the fork action `name` is known to be absent.
-    #[must_use]
-    pub fn absent_for(&self, name: &str) -> bool {
-        if is_veil(name) {
-            self.veil_absent
-        } else if is_area(name) {
-            self.area_absent
-        } else {
-            self.absent
-        }
-    }
-
     /// Records niri's refusal `message` of the fork action `name`; whether to
-    /// log it (the first time its family is found absent, and the first other
+    /// log it (the first time they are found absent, and the first other
     /// refusal of each name).
     pub fn refused(&mut self, name: &'static str, message: &str) -> bool {
         if message.starts_with(UNREADABLE_REQUEST) {
-            let flag = if is_veil(name) {
-                &mut self.veil_absent
-            } else if is_area(name) {
-                &mut self.area_absent
-            } else {
-                &mut self.absent
-            };
-            !std::mem::replace(flag, true)
+            !std::mem::replace(&mut self.absent, true)
         } else {
             self.reported.insert(name)
         }
     }
-}
-
-fn is_veil(name: &str) -> bool {
-    name == VEIL_OUT || name == VEIL_IN
-}
-
-/// A niri with the drop anchors may lack the shelf's area: its own family.
-fn is_area(name: &str) -> bool {
-    name.ends_with("MinimizeShelfArea")
 }
 
 /// What niri's IPC server puts before every request it cannot decode
@@ -690,6 +608,7 @@ pub fn reduce(state: &EventStreamState) -> NiriModel {
             .values()
             .find(|workspace| workspace.is_focused)
             .and_then(|workspace| workspace.active_window_id),
+        casts: Vec::new(),
     }
 }
 
@@ -818,19 +737,6 @@ pub fn check_applicable(state: &EventStreamState, event: &Event) -> Result<(), S
     unknown.map_or(Ok(()), |name| Err(SessionError::UnknownId(name)))
 }
 
-/// The name of a cast event about a stream the state never held: one whose
-/// `CastStartedOrChanged` did not decode (a cast kind newer than niri-ipc
-/// 26.4.0) and was skipped. The shell reads nothing of casts, so the event is
-/// skipped rather than refused by [`check_applicable`].
-fn cast_never_read(state: &EventStreamState, event: &Event) -> Option<&'static str> {
-    match event {
-        Event::CastStopped { stream_id } if !state.casts.casts.contains_key(stream_id) => {
-            Some("CastStopped")
-        }
-        _ => None,
-    }
-}
-
 /// What one bounded read produced.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum LineRead {
@@ -869,8 +775,8 @@ pub(super) fn read_line_bounded(
 
 /// Starts the stream worker and the request worker.
 ///
-/// The stream worker publishes [`Message::Niri`], [`Message::NiriMove`],
-/// [`Message::NiriShelf`] and [`Message::NiriMode`] through `sender`; the returned [`NiriProvider`] queues requests for the
+/// The stream worker publishes [`Message::Niri`] and
+/// [`Message::NiriMode`] through `sender`; the returned [`NiriProvider`] queues requests for the
 /// request worker. When `shutdown` is raised the stream worker stops within a
 /// quarter second and the request worker once its current request (if any)
 /// has returned; the stream worker also stops when the loop stops receiving,
@@ -891,8 +797,6 @@ pub fn spawn(
         let mut publish = |news: StreamNews| {
             let message = match news {
                 StreamNews::Model(model) => Message::Niri(model),
-                StreamNews::Move(event) => Message::NiriMove(event),
-                StreamNews::Shelf(event) => Message::NiriShelf(event),
                 StreamNews::Mode(mode) => Message::NiriMode(mode),
             };
             sender.send(message).is_ok()
@@ -913,13 +817,10 @@ pub fn spawn(
 }
 
 /// What the stream worker hands its sink: the reduced state, coalesced, or
-/// one interactive move event, shelf event or binding mode of the author's
-/// niri, at once.
+/// the binding mode of the author's niri, at once.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StreamNews {
     Model(NiriModel),
-    Move(MoveEvent),
-    Shelf(ShelfEvent),
     /// The active binding mode; `None` when there is none.
     Mode(Option<String>),
 }
@@ -927,10 +828,6 @@ pub enum StreamNews {
 /// What a session had in flight when it ended.
 #[derive(Debug, Default)]
 struct InFlight {
-    /// A move started and has not ended.
-    moving: bool,
-    /// A shelf event was published.
-    shelf: bool,
     /// The last binding mode published was one, not "none".
     mode: bool,
 }
@@ -944,9 +841,7 @@ enum Ended {
 
 /// Runs sessions against the socket at `path` until shutdown or until the
 /// loop is gone, withdrawing the model whenever a session that published one
-/// ends (after [`MoveEvent::Lost`] when it ended mid-move, [`ShelfEvent::Lost`]
-/// when it had published a shelf event and "no mode" when it ended during a
-/// binding mode), and reconnecting after [`RECONNECT_DELAY`].
+/// ends (after "no mode" when it ended during a binding mode), and reconnecting after [`RECONNECT_DELAY`].
 ///
 /// A panic inside a session (a reducer `expect` not caught by
 /// [`check_applicable`]) is caught here and handled as a failed session, so
@@ -985,14 +880,7 @@ fn stream_worker(
                 }
             }
         }
-        // A move in flight cannot end on a stream that is gone, and the last
-        // model is no longer the compositor's state.
-        if in_flight.moving && !publish(StreamNews::Move(MoveEvent::Lost)) {
-            return;
-        }
-        if in_flight.shelf && !publish(StreamNews::Shelf(ShelfEvent::Lost)) {
-            return;
-        }
+        // The last model is no longer the compositor's state.
         if in_flight.mode && !publish(StreamNews::Mode(None)) {
             return;
         }
@@ -1039,10 +927,10 @@ fn millis_since(start: Instant) -> u64 {
 
 /// One connection to the socket at `path`, from the handshake until it ends.
 ///
-/// Every changed model, move event, shelf event and binding mode goes to
+/// Every changed model and binding mode goes to
 /// `publish`, which answers `false` once the loop is gone; `published` records
-/// whether a model went out and `in_flight` what else is owed (a move not
-/// ended, a shelf event seen, a binding mode not left), so the caller can
+/// whether a model went out and `in_flight` what else is owed (a
+/// binding mode not left), so the caller can
 /// withdraw all when the connection is lost.
 fn session(
     path: Option<&Path>,
@@ -1095,10 +983,12 @@ fn session(
     let mut last: Option<NiriModel> = None;
     let mut icons = AppIcons::new();
     let mut unresponsive: HashSet<u64> = HashSet::new();
+    let mut casts = Casts::default();
     loop {
         let owed = dirty && windows_known;
         if owed && coalescer.due(millis_since(start)) {
-            let model = published_model(&state, &mut icons, &mut unresponsive);
+            let mut model = published_model(&state, &mut icons, &mut unresponsive);
+            model.casts = casts.streaming();
             if last.as_ref() != Some(&model) {
                 if !publish(StreamNews::Model(model.clone())) {
                     return Ok(Ended::RuntimeGone);
@@ -1129,17 +1019,15 @@ fn session(
         }
 
         let text = std::str::from_utf8(&line).map_err(|_| SessionError::NotText)?;
+        if let Some(changed) = casts.read(text) {
+            if changed {
+                dirty = true;
+                coalescer.mark();
+            }
+            continue;
+        }
         match parse_event(text) {
             Ok(Some(event)) => {
-                if let Some(name) = cast_never_read(&state, &event) {
-                    // Its start was a cast kind niri-ipc 26.4.0 cannot read
-                    // (the fork's `ExtImageCopyCapture`), skipped above; its
-                    // stop is skipped too, not a reason to reconnect.
-                    if skipped.first(name) {
-                        tracing::info!("niri: skipping the {name} of a cast that never decoded");
-                    }
-                    continue;
-                }
                 check_applicable(&state, &event)?;
                 let window_list = matches!(event, Event::WindowsChanged { .. });
                 match parse_unresponsive(text) {
@@ -1163,17 +1051,7 @@ fn session(
                 }
             }
             Ok(None) => {
-                if let Some(event) = parse_move_event(text) {
-                    in_flight.moving = !matches!(event, MoveEvent::Ended { .. });
-                    if !publish(StreamNews::Move(event)) {
-                        return Ok(Ended::RuntimeGone);
-                    }
-                } else if let Some(event) = parse_shelf_event(text) {
-                    in_flight.shelf = true;
-                    if !publish(StreamNews::Shelf(event)) {
-                        return Ok(Ended::RuntimeGone);
-                    }
-                } else if let Some(mode) = parse_mode_event(text) {
+                if let Some(mode) = parse_mode_event(text) {
                     in_flight.mode = mode.is_some();
                     if !publish(StreamNews::Mode(mode)) {
                         return Ok(Ended::RuntimeGone);
@@ -1321,10 +1199,10 @@ fn exchange(path: &Path, line: &str, limit: Option<Duration>) -> io::Result<Repl
 /// answer, so a silent niri never holds the worker past the shell's own bound.
 fn perform(path: Option<&Path>, request: &NiriRequest, fork: &mut ForkActions) -> bool {
     let fork_name = request.fork_name();
-    if fork_name.is_some_and(|name| fork.absent_for(name)) {
+    if fork_name.is_some() && fork.absent() {
         return false;
     }
-    let limit = fork_name.filter(|name| is_veil(name)).map(|_| VEIL_CAP);
+    let limit = fork_name.map(|_| VEIL_CAP);
     let reply = path
         .ok_or_else(|| {
             // The words niri-ipc's own `Socket::connect` has for it.
@@ -1656,47 +1534,6 @@ mod tests {
                 skip_confirmation: false
             })
         ));
-        let anchor = BubbleAnchor::new("DP-1", 20., 400., 160., 108.).expect("an anchor");
-        assert!(NiriRequest::SetMinimizeDropAnchor { anchor }
-            .action()
-            .is_none());
-        assert!(NiriRequest::ClearMinimizeDropAnchor {
-            output: "DP-1".to_owned()
-        }
-        .action()
-        .is_none());
-    }
-
-    #[test]
-    fn the_drop_anchor_actions_are_written_by_hand() {
-        let anchor = BubbleAnchor::new("DP-1", 20., 400., 160., 108.).expect("an anchor");
-        assert_eq!(
-            NiriRequest::SetMinimizeDropAnchor { anchor }
-                .line()
-                .ok()
-                .as_deref(),
-            Some(
-                r#"{"Action":{"SetMinimizeDropAnchor":{"anchor":{"output":"DP-1","x":20.0,"y":400.0,"width":160.0,"height":108.0}}}}"#
-            )
-        );
-        assert_eq!(
-            NiriRequest::ClearMinimizeDropAnchor {
-                output: "DP-1".to_owned()
-            }
-            .line()
-            .ok()
-            .as_deref(),
-            Some(r#"{"Action":{"ClearMinimizeDropAnchor":{"output":"DP-1"}}}"#)
-        );
-        assert_eq!(
-            NiriRequest::ClearMinimizeDropAnchor {
-                output: "a\"b".to_owned()
-            }
-            .line()
-            .ok()
-            .as_deref(),
-            Some(r#"{"Action":{"ClearMinimizeDropAnchor":{"output":"a\"b"}}}"#)
-        );
     }
 
     #[test]
@@ -1737,63 +1574,27 @@ mod tests {
     fn only_an_unreadable_request_marks_the_fork_absent() {
         let mut fork = ForkActions::default();
         assert!(!fork.absent());
-        assert!(fork.refused(
-            "SetMinimizeDropAnchor",
-            "error parsing request: unknown variant `SetMinimizeDropAnchor`"
-        ));
+        assert!(fork.refused(VEIL_OUT, "error parsing request: unknown variant `VeilOut`"));
         assert!(fork.absent());
-        assert!(!fork.refused("SetMinimizeDropAnchor", "error parsing request: again"));
+        assert!(!fork.refused(VEIL_OUT, "error parsing request: again"));
 
         let mut other = ForkActions::default();
-        assert!(other.refused("SetMinimizeDropAnchor", "no such output"));
+        assert!(other.refused(VEIL_OUT, "no such output"));
         assert!(!other.absent());
-        assert!(!other.refused("SetMinimizeDropAnchor", "no such output"));
-        assert!(other.refused("ClearMinimizeDropAnchor", "no such output"));
-    }
-
-    #[test]
-    fn the_shelf_area_actions_are_written_by_hand() {
-        let area = BubbleAnchor::new("DP-1", 20., 681., 160., 108.).expect("an area");
-        let set = NiriRequest::SetMinimizeShelfArea { area };
-        assert_eq!(
-            set.line().ok().as_deref(),
-            Some(
-                r#"{"Action":{"SetMinimizeShelfArea":{"area":{"output":"DP-1","x":20.0,"y":681.0,"width":160.0,"height":108.0}}}}"#
-            )
-        );
-        let clear = NiriRequest::ClearMinimizeShelfArea {
-            output: "DP-1".to_owned(),
-        };
-        assert_eq!(
-            clear.line().ok().as_deref(),
-            Some(r#"{"Action":{"ClearMinimizeShelfArea":{"output":"DP-1"}}}"#)
-        );
-
-        // A niri without the area still gets the drop anchors.
-        let mut fork = ForkActions::default();
-        assert!(fork.refused(
-            "SetMinimizeShelfArea",
-            "error parsing request: unknown variant `SetMinimizeShelfArea`"
-        ));
-        assert!(fork.absent_for("ClearMinimizeShelfArea"));
-        assert!(!fork.absent_for("SetMinimizeDropAnchor"));
+        assert!(!other.refused(VEIL_OUT, "no such output"));
+        assert!(other.refused(VEIL_IN, "no such output"));
     }
 
     #[test]
     fn a_niri_without_the_fork_is_asked_once() {
         let (path, server) = fake_niri_requests(
             "fork-absent",
-            vec![r#"{"Err":"error parsing request: unknown variant `SetMinimizeDropAnchor`"}"#],
+            vec![r#"{"Err":"error parsing request: unknown variant `VeilOut`"}"#],
         );
         let mut fork = ForkActions::default();
-        let anchor = BubbleAnchor::new("DP-1", 20., 400., 160., 108.).expect("an anchor");
-        let set = NiriRequest::SetMinimizeDropAnchor { anchor };
-        let clear = NiriRequest::ClearMinimizeDropAnchor {
-            output: "DP-1".to_owned(),
-        };
-        perform(Some(&path), &set, &mut fork);
-        perform(Some(&path), &clear, &mut fork);
-        perform(Some(&path), &set, &mut fork);
+        perform(Some(&path), &NiriRequest::VeilOut, &mut fork);
+        perform(Some(&path), &NiriRequest::VeilIn, &mut fork);
+        perform(Some(&path), &NiriRequest::VeilOut, &mut fork);
         assert!(fork.absent());
         assert_eq!(server.join().expect("the fake ends").len(), 1);
 
@@ -1809,12 +1610,9 @@ mod tests {
             vec![r#"{"Err":"no such output"}"#, r#"{"Ok":"Handled"}"#],
         );
         let mut fork = ForkActions::default();
-        let clear = NiriRequest::ClearMinimizeDropAnchor {
-            output: "DP-1".to_owned(),
-        };
-        perform(Some(&path), &clear, &mut fork);
+        perform(Some(&path), &NiriRequest::VeilIn, &mut fork);
         assert!(!fork.absent());
-        perform(Some(&path), &clear, &mut fork);
+        perform(Some(&path), &NiriRequest::VeilIn, &mut fork);
         assert_eq!(server.join().expect("the fake ends").len(), 2);
     }
 
@@ -1850,26 +1648,6 @@ mod tests {
         assert_eq!(server.join().expect("the fake ends").len(), 2);
         // No socket: no.
         assert!(!perform(None, &NiriRequest::VeilOut, &mut fork));
-    }
-
-    #[test]
-    fn a_niri_without_the_veil_still_gets_the_drop_anchors() {
-        // The installed Melibea may predate the veil (U07): its refusal must
-        // not stop the drop-anchor actions it reads.
-        let (path, server) = fake_niri_requests(
-            "veil-absent-anchor-present",
-            vec![
-                r#"{"Err":"error parsing request: unknown variant `VeilIn`"}"#,
-                r#"{"Ok":"Handled"}"#,
-            ],
-        );
-        let mut fork = ForkActions::default();
-        perform(Some(&path), &NiriRequest::VeilIn, &mut fork);
-        let clear = NiriRequest::ClearMinimizeDropAnchor {
-            output: "DP-1".to_owned(),
-        };
-        assert!(perform(Some(&path), &clear, &mut fork));
-        assert_eq!(server.join().expect("the fake ends").len(), 2);
     }
 
     #[test]
@@ -1930,13 +1708,7 @@ mod tests {
             },
             &mut fork,
         );
-        perform(
-            None,
-            &NiriRequest::ClearMinimizeDropAnchor {
-                output: "DP-1".to_owned(),
-            },
-            &mut fork,
-        );
+        perform(None, &NiriRequest::VeilIn, &mut fork);
         assert!(!fork.absent());
     }
 
@@ -2128,22 +1900,14 @@ mod tests {
         (ended, news, skipped, in_flight)
     }
 
-    /// [`run_session_flight`] with the move flag alone.
-    fn run_session_news(
-        path: &Path,
-    ) -> (Result<Ended, SessionError>, Vec<StreamNews>, SkipLog, bool) {
-        let (ended, news, skipped, in_flight) = run_session_flight(path);
-        (ended, news, skipped, in_flight.moving)
-    }
-
-    /// [`run_session_news`] for the models alone.
+    /// [`run_session_flight`] for the models alone.
     fn run_session(path: &Path) -> (Result<Ended, SessionError>, Vec<NiriModel>, SkipLog) {
-        let (ended, news, skipped, _) = run_session_news(path);
+        let (ended, news, skipped, _) = run_session_flight(path);
         let models = news
             .into_iter()
             .filter_map(|item| match item {
                 StreamNews::Model(model) => Some(model),
-                StreamNews::Move(_) | StreamNews::Shelf(_) | StreamNews::Mode(_) => None,
+                StreamNews::Mode(_) => None,
             })
             .collect();
         (ended, models, skipped)
@@ -2233,216 +1997,43 @@ mod tests {
     }
 
     #[test]
-    fn a_cast_of_a_kind_niri_ipc_cannot_read_does_not_end_the_session() {
-        // The fork's portal capture: the start does not decode, so the stop
-        // names a stream the state never held. The session goes on.
-        let start = "{\"CastStartedOrChanged\":{\"cast\":{\"stream_id\":5,\"session_id\":1,\"kind\":\"ExtImageCopyCapture\",\"target\":{\"Output\":{\"name\":\"DP-1\"}},\"is_dynamic_target\":false,\"is_active\":true,\"pid\":null}}}\n";
-        let (path, server) = fake_niri(
-            "cast-kind",
-            vec![
-                workspaces_line(),
-                start.to_owned(),
-                "{\"CastStopped\":{\"stream_id\":5}}\n".to_owned(),
-                "{\"WorkspaceActivated\":{\"id\":2,\"focused\":true}}\n".to_owned(),
-            ],
-            Duration::from_millis(400),
-        );
-
-        let (ended, models, mut skipped) = run_session(&path);
-        server.join().expect("the fake niri ends");
-
-        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
-        assert!(
-            models.last().is_some_and(|m| m.workspaces[1].is_focused),
-            "the event after the cast still applies: {models:?}"
-        );
-        assert!(!skipped.first("CastStopped"));
-    }
-
-    #[test]
-    fn a_session_publishes_move_events_in_order_and_does_not_log_them() {
-        let (path, server) = fake_niri(
-            "moves",
-            vec![
-                "{\"InteractiveMoveStarted\":{\"window\":7,\"output\":\"DP-1\",\"in_zone\":false}}\n"
-                    .to_owned(),
-                "{\"InteractiveMoveChanged\":{\"window\":7,\"output\":\"DP-1\",\"in_zone\":true}}\n"
-                    .to_owned(),
-                "{\"InteractiveMoveEnded\":{\"window\":7,\"minimized\":true}}\n".to_owned(),
-            ],
-            Duration::from_millis(100),
-        );
-
-        let (ended, news, skipped, moving) = run_session_news(&path);
-        server.join().expect("the fake niri ends");
-
-        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
-        assert_eq!(
-            news,
-            vec![
-                StreamNews::Move(MoveEvent::Started {
-                    window: 7,
-                    output: "DP-1".to_owned(),
-                    in_zone: false,
-                }),
-                StreamNews::Move(MoveEvent::Changed {
-                    window: 7,
-                    output: "DP-1".to_owned(),
-                    in_zone: true,
-                }),
-                StreamNews::Move(MoveEvent::Ended {
-                    window: 7,
-                    minimized: true,
-                }),
-            ]
-        );
-        assert!(skipped.is_empty());
-        assert!(!moving);
-    }
-
-    #[test]
-    fn a_hostile_move_line_is_skipped_like_an_unknown_event() {
-        let (path, server) = fake_niri(
-            "hostile-move",
-            vec![
-                "{\"InteractiveMoveStarted\":{\"window\":\"7\",\"output\":\"DP-1\"}}\n".to_owned(),
-                workspaces_line(),
-            ],
-            Duration::from_millis(100),
-        );
-
-        let (ended, news, mut skipped, moving) = run_session_news(&path);
-        server.join().expect("the fake niri ends");
-
-        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
-        assert_eq!(news.len(), 1, "{news:?}");
-        assert!(matches!(news[0], StreamNews::Model(_)));
-        assert!(!skipped.first("InteractiveMoveStarted"));
-        assert!(!moving);
-    }
-
-    #[test]
-    fn a_session_that_ends_mid_move_publishes_lost() {
-        let (path, server) = fake_niri(
-            "lost",
-            vec![
-                workspaces_line(),
-                "{\"InteractiveMoveStarted\":{\"window\":7,\"output\":\"DP-1\",\"in_zone\":false}}\n"
-                    .to_owned(),
-            ],
-            Duration::from_millis(100),
-        );
-
-        let shutdown = AtomicBool::new(false);
-        let mut news = Vec::new();
-        let mut publish = |item: StreamNews| {
-            // The withdrawn model is the last thing the lost session owes.
-            if item == StreamNews::Model(NiriModel::default()) {
-                shutdown.store(true, Ordering::Release);
-            }
-            news.push(item);
-            true
+    fn a_session_shows_the_casts_of_a_kind_niri_ipc_cannot_read() {
+        let cast = |stream: u64, kind: &str| {
+            format!("{{\"stream_id\":{stream},\"session_id\":{stream},\"kind\":\"{kind}\",\"target\":{{\"Output\":{{\"name\":\"DP-1\"}}}},\"is_dynamic_target\":false,\"is_active\":true,\"pid\":null,\"pw_node_id\":null}}")
         };
-        stream_worker(Some(&path), &mut publish, &shutdown);
-        server.join().expect("the fake niri ends");
-
-        assert_eq!(news.len(), 4, "{news:?}");
-        assert!(matches!(&news[0], StreamNews::Model(model) if model.workspaces.len() == 2));
-        assert!(matches!(
-            news[1],
-            StreamNews::Move(MoveEvent::Started { window: 7, .. })
-        ));
-        assert_eq!(news[2], StreamNews::Move(MoveEvent::Lost));
-        assert_eq!(news[3], StreamNews::Model(NiriModel::default()));
-    }
-
-    #[test]
-    fn a_session_publishes_shelf_events_at_once_and_does_not_log_them() {
-        let (path, server) = fake_niri(
-            "shelf",
-            vec![
-                "{\"MinimizeShelfChanged\":{\"output\":\"DP-1\",\"covered\":true}}\n".to_owned(),
-                "{\"MinimizeShelfChanged\":{\"output\":\"DP-2\",\"covered\":false}}\n".to_owned(),
-            ],
-            Duration::from_millis(100),
+        let list = format!(
+            "{{\"CastsChanged\":{{\"casts\":[{},{}]}}}}\n",
+            cast(4, "PipeWire"),
+            cast(5, "ExtImageCopyCapture")
         );
-
-        let (ended, news, skipped, in_flight) = run_session_flight(&path);
-        server.join().expect("the fake niri ends");
-
-        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
-        assert_eq!(
-            news,
-            vec![
-                StreamNews::Shelf(ShelfEvent::MinimizeShelfChanged {
-                    output: "DP-1".to_owned(),
-                    covered: true,
-                }),
-                StreamNews::Shelf(ShelfEvent::MinimizeShelfChanged {
-                    output: "DP-2".to_owned(),
-                    covered: false,
-                }),
-            ]
-        );
-        assert!(skipped.is_empty());
-        assert!(in_flight.shelf);
-        assert!(!in_flight.moving);
-    }
-
-    #[test]
-    fn a_hostile_shelf_line_is_skipped_like_an_unknown_event() {
-        let (path, server) = fake_niri(
-            "hostile-shelf",
-            vec![
-                "{\"MinimizeShelfChanged\":{\"output\":7}}\n".to_owned(),
-                workspaces_line(),
-            ],
-            Duration::from_millis(100),
-        );
-
-        let (ended, news, mut skipped, in_flight) = run_session_flight(&path);
-        server.join().expect("the fake niri ends");
-
-        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
-        assert_eq!(news.len(), 1, "{news:?}");
-        assert!(matches!(news[0], StreamNews::Model(_)));
-        assert!(!skipped.first("MinimizeShelfChanged"));
-        assert!(!in_flight.shelf);
-    }
-
-    #[test]
-    fn a_stream_that_ends_after_a_shelf_event_publishes_lost() {
-        let (path, server) = fake_niri(
-            "shelf-lost",
-            vec![
-                workspaces_line(),
-                "{\"InteractiveMoveStarted\":{\"window\":7,\"output\":\"DP-1\",\"in_zone\":false}}\n"
-                    .to_owned(),
-                "{\"MinimizeShelfChanged\":{\"output\":\"DP-1\",\"covered\":true}}\n".to_owned(),
-            ],
-            Duration::from_millis(100),
-        );
-
-        let shutdown = AtomicBool::new(false);
-        let mut news = Vec::new();
-        let mut publish = |item: StreamNews| {
-            if item == StreamNews::Model(NiriModel::default()) {
-                shutdown.store(true, Ordering::Release);
-            }
-            news.push(item);
-            true
+        let run = |name: &str, after: &[&str]| {
+            let mut lines = vec![workspaces_line(), list.clone()];
+            lines.extend(after.iter().map(|line| (*line).to_owned()));
+            let (path, server) = fake_niri(name, lines, Duration::from_millis(400));
+            let (ended, models, _) = run_session(&path);
+            server.join().expect("the fake niri ends");
+            assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+            models.last().cloned().expect("a model")
         };
-        stream_worker(Some(&path), &mut publish, &shutdown);
-        server.join().expect("the fake niri ends");
-
-        assert_eq!(news.len(), 6, "{news:?}");
-        assert!(matches!(
-            news[2],
-            StreamNews::Shelf(ShelfEvent::MinimizeShelfChanged { covered: true, .. })
-        ));
-        assert_eq!(news[3], StreamNews::Move(MoveEvent::Lost));
-        assert_eq!(news[4], StreamNews::Shelf(ShelfEvent::Lost));
-        assert_eq!(news[5], StreamNews::Model(NiriModel::default()));
+        let shown = run("cast-kind", &[]);
+        assert_eq!(
+            shown.casts,
+            [(4, true), (5, false)].map(|(session_id, stoppable)| ScreenCast {
+                session_id,
+                stoppable
+            })
+        );
+        // Stops apply, one of a stream never announced included.
+        let after = run(
+            "cast-stop",
+            &[
+                "{\"CastStopped\":{\"stream_id\":5}}\n",
+                "{\"CastStopped\":{\"stream_id\":77}}\n",
+                "{\"WorkspaceActivated\":{\"id\":2,\"focused\":true}}\n",
+            ],
+        );
+        assert_eq!(after.casts.len(), 1);
+        assert!(after.workspaces[1].is_focused, "the stream goes on");
     }
 
     fn mode_line(mode: &str) -> String {
@@ -2493,8 +2084,6 @@ mod tests {
         );
         assert!(skipped.is_empty());
         assert!(in_flight.mode);
-        assert!(!in_flight.moving);
-        assert!(!in_flight.shelf);
     }
 
     #[test]
