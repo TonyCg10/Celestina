@@ -8,19 +8,17 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.mlkit.vision.MlKitAnalyzer
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -40,8 +38,8 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import org.celestina.magnetita.R
 import org.celestina.magnetita.link.CorePairing
-import org.celestina.magnetita.ui.components.Canvas
-import org.celestina.magnetita.ui.components.Header
+import org.celestina.magnetita.ui.components.BarTitle
+import org.celestina.magnetita.ui.components.WideButton
 
 /**
  * The QR half of pairing: the camera in a rounded frame, the barcode
@@ -54,39 +52,35 @@ fun ScanScreen(onLink: (String) -> Unit, onBack: () -> Unit) {
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var foreign by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
-    Canvas {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Header(title = stringResource(R.string.title_scan), progress = 1f)
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).aspectRatio(1f),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
-            ) {
-                if (granted) {
-                    Viewfinder { text ->
-                        if (text != null && CorePairing.accepts(text)) onLink(text) else foreign = true
-                    }
-                } else {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stringResource(R.string.scan_no_camera), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(12.dp))
-                            Button(onClick = { ask.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.action_allow_camera)) }
-                        }
-                    }
+    Column(modifier = Modifier.fillMaxSize().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        BarTitle(stringResource(R.string.title_scan), onBack = onBack)
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).aspectRatio(1f),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            if (granted) {
+                Viewfinder { text ->
+                    if (text != null && CorePairing.accepts(text)) onLink(text) else foreign = true
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                ) {
+                    Text(stringResource(R.string.scan_no_camera), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    WideButton(stringResource(R.string.action_allow_camera), icon = R.drawable.ic_camera) { ask.launch(Manifest.permission.CAMERA) }
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                stringResource(if (foreign) R.string.scan_not_magnetita else R.string.scan_hint),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (foreign) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 32.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onBack, modifier = Modifier.padding(horizontal = 20.dp)) { Text(stringResource(R.string.action_back)) }
         }
+        Text(
+            stringResource(if (foreign) R.string.scan_not_magnetita else R.string.scan_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (foreign) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+        )
     }
 }
 

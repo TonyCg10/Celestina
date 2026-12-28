@@ -401,3 +401,4 @@ magnetita-android	1.0.4	bug	AND-6-F	Fix which phone player the desktop shows
 celestina	1.86.1	bug	CEL-D-048	Fix notification cards always drawing a bell, the Island close button and the storage opener text
 celestina	1.86.2	bug	CEL-I-073	Close a hung X11 window from the unresponsive notice
 celestina	1.86.3	bug	CEL-I-074	Make the kept-window thumbnails take clicks, blur and fade in
+magnetita-android	1.1.0	milestone	AND-6-B	Update the Android app with four tabs and a home that sends files and the clipboard

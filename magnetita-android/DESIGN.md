@@ -19,7 +19,8 @@ Five rules, in the order they win:
 
 1. **Black is the canvas.** Background is `#000000`; surfaces are
    near-black tinted toward the accent, never grey. Depth comes from tint
-   and blur, not from shadows or borders.
+   and blur, not from shadows. The app is dark only, whatever the system
+   says.
 2. **One accent, one semantic.** The accent is Samsung blue; it marks what
    is interactive and what is the desktop. The one semantic colour is a
    cool mint for *link alive*; red is reserved for a refusal.
@@ -34,43 +35,49 @@ Five rules, in the order they win:
 
 ## Tokens
 
-Dark is the primary theme; light is designed, not derived.
+One theme, dark. There is no light theme.
 
-| Token | Dark | Light | Role |
-|---|---|---|---|
-| `background` | `#000000` | `#F6F8FC` | the canvas |
-| `surface` | `#06080C` | `#FFFFFF` | cards, sheets, dialogs |
-| `surfaceVariant` | `#0F141C` | `#E7EEF9` | inner containers |
-| `onSurface` | `#FFFFFF` | `#161A21` | text |
-| `onSurfaceVariant` | `#A9B4C4` | `#4B5563` | secondary text |
-| `primary` | `#4D9FFF` | `#0F6BD8` | the accent, the desktop |
-| `onPrimary` | `#001A3D` | `#FFFFFF` | text on the accent |
-| `secondary` | `#9CC7FF` | `#3A7FD9` | quieter accent, links, chips |
-| `tertiary` | `#7CD9C0` | `#1E9C78` | link alive |
-| `error` | `#FF8A8A` | `#C62828` | a refusal |
-| `outlineVariant` | `#1A2230` | `#D5DEEB` | hairlines inside groups |
+| Token | Value | Role |
+|---|---|---|
+| `background` | `#000000` | the canvas |
+| `surface` | `#0F141C` | cards, sheets, the navigation pill |
+| `surfaceVariant`, `outlineVariant` | `#1A2230` | inner containers, hairlines |
+| `onSurface` | `#FFFFFF` | text |
+| `onSurfaceVariant` | `#A9B4C4` | secondary text |
+| `primary` | `#4D9FFF` | the accent, the desktop |
+| `onPrimary` | `#001A3D` | text on the accent |
+| `secondary` | `#9CC7FF` | quieter accent |
+| `tertiary` | `#7CD9C0` | link alive |
+| `error` | `#FF8A8A` | a refusal |
 
-The glow behind a page is `primary` at 35 % alpha in a radial gradient from
-the top-left, the way MilaHub glows pink; it is the only decorative colour.
-Frosted glass (`haze`) is reserved for the floating navigation pill and a
-sheet's scrim.
+One glow lies behind the whole app (header, content and pill): `primary` at
+25 % alpha in a radial gradient from the top-left, 420 dp in radius. It is the
+only decorative colour, and no screen or header paints an opaque background
+over it. Frosted glass (`haze`) is reserved for the navigation pill.
+
+Icons are `celestina-style/icons` (Lucide) as vector drawables, stroke 2.5,
+tinted where used. There is no other icon library.
 
 ## Components
 
-- **Header** — collapsing large title (32 sp → 20 sp), subtitle in the
-  accent, actions on the right, a black gradient under the collapsed
-  toolbar so it stays legible over content.
-- **Group** — a 26 dp card in `surface` holding rows separated by
-  `outlineVariant` hairlines; the device card, the settings groups.
-- **Row** — icon left, title and one-line detail, control right (switch,
-  chevron, value). 56 dp tall.
-- **Pill navigation** — floating, blurred, three destinations at most:
-  Dispositivo, Acciones, Ajustes.
-- **Sheet** — 32 dp radius, `background` colour, 12 dp inset from the
-  edges, no drag handle, a title row and its content; used for pairing and
-  confirmations.
-- **State chip** — a pill in `tertiary` for *conectado*, `surfaceVariant`
-  for *buscando*, `error` for *rechazado*.
+- **Header** — only on Principal: the title large and centred (32 sp),
+  collapsing to 20 sp bold at the toolbar's start with the desktop's name in
+  the accent; a fade from black only while collapsed. The other tabs carry a
+  left-aligned 32 sp title; Trackpad, scan and the technical data a compact
+  toolbar.
+- **Group** — a 26 dp card in `surface` holding rows separated by hairlines.
+- **Row** — icon in an inner square, title and detail, control at the right
+  (chip, switch, chevron, run button). At least 58 dp.
+- **Buttons** — 18 dp radius, at least 52 dp; round icon buttons and every
+  other control keep a 48 dp touch target and a spoken name.
+- **Pill navigation** — floating, blurred, four destinations with icon and
+  label: Principal, Trackpad, Scripts, Ajustes. Hidden while unpaired,
+  pairing, scanning and on the technical data.
+- **Sheet** — 32 dp radius, `surface`, 12 dp inset from the edges, no drag
+  handle, a title and its content. The pairing consent is drawn in the
+  activity's own window, not in a dialog.
+- **State** — the link's state is a line in the desktop's card, with a mint
+  check when alive.
 
 ## Copy
 

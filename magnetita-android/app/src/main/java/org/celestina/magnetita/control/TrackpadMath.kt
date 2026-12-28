@@ -36,6 +36,9 @@ class TrackpadMath(private val gain: Float = 1.6f) {
         const val KEY_RIGHT = 106
         const val KEY_DOWN = 108
 
+        /** What the typing field keeps of `next`, already sent: nothing after Enter or past 200 characters. */
+        fun fieldAfter(next: String): String = if ('\n' in next || next.length > 200) "" else next
+
         /** What a text field change means: appended text, or deletions. */
         fun diff(before: String, after: String): Pair<String, Int> {
             val common = before.commonPrefixWith(after).length

@@ -39,7 +39,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0.4"
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
@@ -98,8 +98,6 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
-    // Every Material icon, in every style, as MilaHub carries them.
-    implementation(libs.androidx.compose.material.icons.extended)
     // The glass of the tab pill: what scrolls beneath it is blurred through it.
     implementation(libs.haze)
     implementation(libs.androidx.compose.ui)

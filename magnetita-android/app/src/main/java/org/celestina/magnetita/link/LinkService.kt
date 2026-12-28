@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.BatteryManager
+import android.widget.Toast
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
@@ -84,6 +85,7 @@ class LinkService : LifecycleService() {
             launch {
                 c.state.collect { s ->
                     _state.value = s
+                    if (s !is LinkState.Connected) _commandResult.value = null
                     update(notification(describe(s)))
                     // The desktop mounts the phone only while a root is shared.
                     if (s is LinkState.Connected) c.send(Outbound.StorageState(storage.available()))
@@ -112,7 +114,7 @@ class LinkService : LifecycleService() {
                         is DesktopSignal.CallLogRequested -> offMain { calls.sendLog(signal.sinceMs) }
                         is DesktopSignal.CallDialRequested -> offMain { calls.dial(signal.number) }
                         is DesktopSignal.Commands -> _commands.value = signal.list
-                        is DesktopSignal.CommandResult -> _commandNote.value = getString(if (signal.ok) R.string.command_ok else R.string.command_failed)
+                        is DesktopSignal.CommandResult -> _commandResult.value = signal.id to signal.ok
                         is DesktopSignal.ShareText -> receiveClipboard(signal.text)
                         is DesktopSignal.MirrorStart -> askMirror(signal.options)
                         DesktopSignal.MirrorStop -> org.celestina.magnetita.mirror.MirrorService.stop(this@LinkService)
@@ -156,6 +158,8 @@ class LinkService : LifecycleService() {
             ACTION_FORGET -> intent.getStringExtra(EXTRA_DEVICE_ID)?.let { id ->
                 lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching { Core.forget(applicationContext, id) }
+                    // The link may sit in a long wait and say nothing: tell the screens the pins moved.
+                    _pinsChanged.value++
                     controller?.disconnect()
                 }
             }
@@ -207,7 +211,6 @@ class LinkService : LifecycleService() {
     private fun receiveClipboard(text: String) {
         clipboardPolicy.received(text)
         runCatching { clipboard.setPrimaryClip(ClipData.newPlainText("Magnetita", text)) }
-        _clipboardNote.value = getString(R.string.clipboard_received)
     }
 
     /**
@@ -219,10 +222,9 @@ class LinkService : LifecycleService() {
         when (clipboardPolicy.offer(value)) {
             ClipboardPolicy.Offer.Send -> {
                 controller?.sendClipboard(value!!)
-                _clipboardNote.value = getString(R.string.clipboard_sent)
             }
             // The wire's rule refuses it; the person sees why nothing went.
-            ClipboardPolicy.Offer.Refused -> _clipboardNote.value = getString(R.string.clipboard_refused)
+            ClipboardPolicy.Offer.Refused -> if (inFront) Toast.makeText(this, R.string.clipboard_refused, Toast.LENGTH_SHORT).show()
             ClipboardPolicy.Offer.Nothing -> {}
         }
     }
@@ -236,17 +238,15 @@ class LinkService : LifecycleService() {
     private fun publishReceived(path: String) {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val saved = runCatching { org.celestina.magnetita.share.Downloads.publish(applicationContext, java.io.File(path)) }.getOrNull()
-            _clipboardNote.value = if (saved != null) getString(R.string.file_received, saved) else getString(R.string.file_failed)
-            if (saved != null) {
-                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                manager.createNotificationChannel(NotificationChannel(FILES_CHANNEL, getString(R.string.channel_files), NotificationManager.IMPORTANCE_DEFAULT))
-                manager.notify(saved.hashCode(), Notification.Builder(this@LinkService, FILES_CHANNEL)
-                    .setContentTitle(getString(R.string.file_received_title))
-                    .setContentText(saved)
-                    .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                    .setAutoCancel(true)
-                    .build())
-            }
+            // A failure is told too: the desktop already counts the file as sent.
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(NotificationChannel(FILES_CHANNEL, getString(R.string.channel_files), NotificationManager.IMPORTANCE_DEFAULT))
+            manager.notify((saved ?: path).hashCode(), Notification.Builder(this@LinkService, FILES_CHANNEL)
+                .setContentTitle(getString(if (saved != null) R.string.file_received_title else R.string.file_failed))
+                .setContentText(saved)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setAutoCancel(true)
+                .build())
         }
     }
 
@@ -315,15 +315,20 @@ class LinkService : LifecycleService() {
             context.startForegroundService(Intent(context, LinkService::class.java).setAction(ACTION_PHONE_GRANTED))
         }
 
-        private val _clipboardNote = MutableStateFlow("")
-
         private val _commands = MutableStateFlow<List<Pair<Int, String>>>(emptyList())
 
         /** The desktop's registered commands, ids and names. */
         val commands: StateFlow<List<Pair<Int, String>>> = _commands.asStateFlow()
 
-        private val _commandNote = MutableStateFlow("")
-        val commandNote: StateFlow<String> = _commandNote.asStateFlow()
+        private val _commandResult = MutableStateFlow<Pair<Int, Boolean>?>(null)
+
+        /** The last answered run, its command's id and whether it went well. */
+        val commandResult: StateFlow<Pair<Int, Boolean>?> = _commandResult.asStateFlow()
+
+        private val _pinsChanged = MutableStateFlow(0)
+
+        /** Bumped after a pin is dropped; screens read the pins again. */
+        val pinsChanged: StateFlow<Int> = _pinsChanged.asStateFlow()
 
         @Volatile private var controllerRef: LinkController? = null
 
@@ -369,9 +374,6 @@ class LinkService : LifecycleService() {
         /** The desktop's player the screen shows, or null when none. */
         val desktopMedia: StateFlow<MediaState?> = _desktopMedia.asStateFlow()
 
-        /** The last clipboard exchange, in the person's words, for the screen. */
-        val clipboardNote: StateFlow<String> = _clipboardNote.asStateFlow()
-
         // Notifications are objects, not intent extras: the listener drops them
         // here and pokes the service, which hands them to the loop in order.
         private const val ACTION_OUTBOUND = "org.celestina.magnetita.OUTBOUND"
@@ -379,6 +381,8 @@ class LinkService : LifecycleService() {
 
         /** Queue anything for the desktop from another component. */
         fun send(context: Context, op: Outbound) {
+            // A new run has no outcome yet.
+            if (op is Outbound.RunCommand) _commandResult.value = null
             pending.addLast(op)
             while (pending.size > 64) pending.pollFirst()
             context.startForegroundService(Intent(context, LinkService::class.java).setAction(ACTION_OUTBOUND))

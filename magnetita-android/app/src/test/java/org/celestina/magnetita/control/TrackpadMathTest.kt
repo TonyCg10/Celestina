@@ -30,4 +30,12 @@ class TrackpadMathTest {
         assertEquals("" to 2, TrackpadMath.diff("hola", "ho"))
         assertEquals("y" to 1, TrackpadMath.diff("hola", "holy"))
     }
+
+    /** A field that kept its lines would grow until the pad is gone. */
+    @Test
+    fun theFieldEmptiesOnEnterAndWhenItGrowsLong() {
+        assertEquals("ls", TrackpadMath.fieldAfter("ls"))
+        assertEquals("", TrackpadMath.fieldAfter("ls\n"))
+        assertEquals("", TrackpadMath.fieldAfter("x".repeat(201)))
+    }
 }

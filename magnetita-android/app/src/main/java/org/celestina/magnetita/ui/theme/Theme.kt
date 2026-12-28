@@ -1,14 +1,15 @@
+// The app's Material theme: dark only, whatever the system says.
 package org.celestina.magnetita.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
+// Every container role is set, so a Material piece (a sheet, a switch) never
+// falls back to the library's grey.
 private val DarkScheme = darkColorScheme(
     primary = SamsungBlueDark,
     onPrimary = OnSamsungBlueDark,
@@ -20,36 +21,23 @@ private val DarkScheme = darkColorScheme(
     onError = CanvasDark,
     background = CanvasDark,
     onBackground = InkDark,
-    surface = SurfaceDark,
+    surface = CardDark,
     onSurface = InkDark,
-    surfaceVariant = SurfaceVariantDark,
+    surfaceVariant = InnerDark,
     onSurfaceVariant = InkMutedDark,
-    outlineVariant = HairlineDark,
+    surfaceContainerLowest = CardDark,
+    surfaceContainerLow = CardDark,
+    surfaceContainer = CardDark,
+    surfaceContainerHigh = CardDark,
+    surfaceContainerHighest = InnerDark,
+    outline = InkMutedDark,
+    outlineVariant = InnerDark,
 )
 
-private val LightScheme = lightColorScheme(
-    primary = SamsungBlueLight,
-    onPrimary = OnSamsungBlueLight,
-    secondary = SoftBlueLight,
-    onSecondary = OnSamsungBlueLight,
-    tertiary = LinkAliveLight,
-    onTertiary = SurfaceLight,
-    error = RefusalLight,
-    onError = SurfaceLight,
-    background = CanvasLight,
-    onBackground = InkLight,
-    surface = SurfaceLight,
-    onSurface = InkLight,
-    surfaceVariant = SurfaceVariantLight,
-    onSurfaceVariant = InkMutedLight,
-    outlineVariant = HairlineLight,
-)
-
-// Shapes say what a thing is: 26 for grouped cards and dialogs, 32 for
-// sheets, 18 for buttons, 12 for small items. Pills are switches, chips and
-// the floating navigation strip only.
+// Shapes say what a thing is: 26 for grouped cards, 32 for sheets, 18 for
+// buttons, 14 for small items.
 val MagnetitaShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
+    extraSmall = RoundedCornerShape(14.dp),
     small = RoundedCornerShape(18.dp),
     medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(26.dp),
@@ -57,14 +45,11 @@ val MagnetitaShapes = Shapes(
 )
 
 @Composable
-fun MagnetitaTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit,
-) {
+fun MagnetitaTheme(content: @Composable () -> Unit) {
     // Dynamic colour is deliberately off: the accent is the product's, not
     // the wallpaper's.
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkScheme else LightScheme,
+        colorScheme = DarkScheme,
         typography = MagnetitaTypography,
         shapes = MagnetitaShapes,
         content = content,

@@ -1,6 +1,6 @@
 # Magnetita Android status
 
-- **Updated:** 2026-09-28
+- **Updated:** 2026-12-28
 - **Implementation:** `AND-6`, the application's design, is the one open
   checkpoint since 2026-09-13, paired with Magnetita's `MAG-D1`: the
   author closed the own-protocol program with `VAL-MAG-15` passed. `AND-5`,
@@ -66,9 +66,14 @@
 - Gradle runs `scripts/build-native.sh` before compiling: it cross-compiles
   `magnetita-mobile` for arm64 with `cargo-ndk` and generates the Kotlin
   bindings with the crate's own `uniffi-bindgen`, both into `app/build/`.
-- The theme carries the One UI tokens of [DESIGN.md](DESIGN.md) in Samsung
-  blue; the first screen shows the device's identity read from the Rust core
-  and the state of the link.
+- The app is dark only and has four destinations, Principal, Trackpad,
+  Scripts and Ajustes, per [DESIGN.md](DESIGN.md) (`AND-6-B`). Principal
+  carries the paired desktop, send file, send clipboard, the desktop's player
+  and the first missing permission; unpaired it offers only the scan. The
+  grants and the media switch live in Ajustes, identifiers and forget in its
+  technical data page. Where this list says "device screen" or "control
+  screen", read those pages. Nothing of it has been seen on a phone yet
+  (`VAL-AND-5`).
 - A foreground service of type `connectedDevice` holds the session: it
   browses `_magnetita._udp` through `NsdManager`, dials only pinned
   desktops, reports the battery, and reconnects on a schedule. A
@@ -77,11 +82,10 @@
   on the consent screen; the identity and the pins are excluded from
   backup and device transfer (`AND-6-D`). On the S25U the session survived screen
   off, an app switch and a Wi-Fi toggle against the live daemon.
-- The device screen shows the desktop, the link, the address and the
-  battery sent; the scan screen reads the desktop's QR with CameraX and
-  ML Kit; the phone rings on find until stopped; forget drops the pin.
-  The production scripts run through the suite's runner. The six-digit
-  code screen waits for the wire.
+- The scan screen reads the desktop's QR with CameraX and ML Kit; the phone
+  rings on find until stopped; forget drops the pin. The production scripts
+  run through the suite's runner. The six-digit code screen waits for the
+  wire.
 - The artifact is the release APK, signed with the author's key when
   `keystore.properties` names it; lint runs in the verification; the
   suite reads the version from Gradle, so the project is versioned at

@@ -91,3 +91,26 @@ entries specific to the application are added here as its screens land.
 - **Result:** not run
 - **Evidence:** pending; the automated half is
   [the player choice record](docs/evidence/2026-12-27-and-6-f.md)
+
+## VAL-AND-5 — The redesigned application on the phone
+
+- **Status:** pending
+- **Related implementation:** `AND-6-B`
+- **Requires:** the release APK of the `AND-6-B` landing installed on the
+  S25U, the deployed `magnetitad`, a script registered on the desktop and
+  something playing there
+- **Procedure:** open each of the four tabs; scroll Principal to collapse the
+  header; send one file and the clipboard; pause the desktop's player and
+  skip; move the pointer, scroll, hold the left click while moving, type with
+  the keyboard up; run a script; grant and revoke one permission; switch the
+  shared files between the whole phone and one folder; open the technical
+  data, forget the desktop and pair again by QR; turn the desktop's daemon
+  off and look at Principal and Scripts; repeat the home and Ajustes at the
+  largest font size
+- **Pass condition:** every screen matches the approved preview; each action
+  reaches the desktop; with no link the tiles and run buttons are disabled
+  and nothing reads "Conectado"; long names wrap or end in an ellipsis and
+  no control shrinks; the pill covers no content
+- **Result:** not run
+- **Evidence:** pending; the automated half is
+  [the redesign record](docs/evidence/2026-12-28-and-6-b.md)

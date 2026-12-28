@@ -1,130 +1,103 @@
+// The floating pill of the four destinations: Principal, Trackpad, Scripts, Ajustes.
 package org.celestina.magnetita.ui.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Phone
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import org.celestina.magnetita.R
 
-/** The three pages: the phone, the control, the settings. */
-private class Tab(val title: Int, val selected: ImageVector, val unselected: ImageVector)
+/** The pages the pill leads to, in its order. */
+enum class Destination(val label: Int, val icon: Int) {
+    Home(R.string.tab_home, R.drawable.ic_monitor),
+    Trackpad(R.string.tab_trackpad, R.drawable.ic_mouse),
+    Scripts(R.string.tab_scripts, R.drawable.ic_terminal),
+    Settings(R.string.tab_settings, R.drawable.ic_settings),
+}
 
-private val TABS = listOf(
-    Tab(R.string.tab_device, Icons.Filled.Phone, Icons.Outlined.Phone),
-    Tab(R.string.tab_control, Icons.Filled.Build, Icons.Outlined.Build),
-    Tab(R.string.tab_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
-)
+/** The room a page leaves under its content so the pill covers nothing. */
+val PILL_CLEARANCE = 100.dp
 
-/**
- * The floating pill of icons at the bottom, the one MilaHub carries: a
- * circle-shaped surface over the page, icons only, the selected one on the
- * accent with a soft indicator.
- */
+/** Icon and label per destination, on frosted glass over the page. */
 @Composable
-fun BottomTabs(selected: Int, onSelect: (Int) -> Unit, haze: HazeState) {
+fun BottomTabs(selected: Destination, onSelect: (Destination) -> Unit, haze: HazeState) {
+    val colors = MaterialTheme.colorScheme
     Box(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 64.dp).padding(bottom = 24.dp).navigationBarsPadding(),
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            // Haze's classic look (its 0.7 defaults): 20 dp of blur, the
-            // background tinted at 70 %, a grain of 0.15.
             modifier = Modifier.clip(CircleShape).hazeEffect(
                 state = haze,
                 style = HazeStyle(
-                    backgroundColor = MaterialTheme.colorScheme.background,
-                    tints = listOf(HazeTint(MaterialTheme.colorScheme.background.copy(alpha = 0.7f))),
+                    backgroundColor = colors.background,
+                    tints = listOf(HazeTint(colors.surface.copy(alpha = 0.85f))),
                     blurRadius = 20.dp,
                     noiseFactor = 0.15f,
                 ),
             ),
             shape = CircleShape,
             color = Color.Transparent,
-            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, colors.outlineVariant),
         ) {
-            NavigationBar(
-                containerColor = Color.Transparent,
-                tonalElevation = 0.dp,
-                modifier = Modifier.height(56.dp),
-                windowInsets = WindowInsets(0, 0, 0, 0),
+            Row(
+                modifier = Modifier.padding(5.dp).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                TABS.forEachIndexed { index, tab ->
-                    val isSelected = selected == index
-                    NavigationBarItem(
-                        icon = {
-                            Icon(
-                                imageVector = if (isSelected) tab.selected else tab.unselected,
-                                contentDescription = stringResource(tab.title),
-                                modifier = Modifier.size(28.dp),
-                            )
-                        },
-                        label = null,
-                        alwaysShowLabel = false,
-                        selected = isSelected,
-                        onClick = { onSelect(index) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        ),
-                    )
+                Destination.entries.forEach { destination ->
+                    val on = destination == selected
+                    val ink = if (on) colors.primary else colors.onSurfaceVariant
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = 72.dp)
+                            .heightIn(min = 56.dp)
+                            .clip(CircleShape)
+                            .background(if (on) colors.primary.copy(alpha = 0.15f) else Color.Transparent)
+                            .selectable(selected = on, role = Role.Tab) { onSelect(destination) }
+                            .padding(horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(painterResource(destination.icon), contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+                        Text(
+                            stringResource(destination.label),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
+                            color = ink,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
     }
-}
-
-/**
- * The glass under the pill: the surface rising from the bottom edge as a
- * blurred gradient, so the page fades into it instead of ending at a line.
- */
-@Composable
-fun GlassVeil(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(110.dp)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-                        MaterialTheme.colorScheme.surface,
-                    ),
-                ),
-            )
-            .blur(8.dp),
-    )
 }
