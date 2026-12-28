@@ -11,8 +11,11 @@ use turmalina_core::{Action, AppId, Capability, ControlId, DeviceId, DeviceSetti
 
 use crate::bus::Backend;
 use crate::focus::Profiles;
+use crate::gamepad;
+use crate::log::log;
 use crate::registry::{Command, Registry};
 use crate::store::Store;
+use crate::xbox::Hub;
 
 /// Roots the daemon reads devices from: `/sys`, `/dev`, `/proc` in
 /// production, a temporary tree in tests.
@@ -37,6 +40,7 @@ pub(crate) struct Daemon {
     pub(crate) registry: Registry,
     pub(crate) store: Arc<Store>,
     pub(crate) profiles: Arc<Profiles>,
+    pub(crate) xbox: Arc<Hub>,
 }
 
 const NOT_YET: &str = "not available for this device";
@@ -47,6 +51,16 @@ impl Daemon {
             .handle(device)
             .ok_or_else(|| NOT_YET.to_owned())?
             .call(command)
+    }
+
+    /// Brings a pad to its effective Xbox mode. When its thread cannot be
+    /// asked, the hub at least lets go of a virtual pad no one wants.
+    fn settle_xbox(&self, device: &DeviceId) {
+        if let Err(error) = self.command(device, Command::XboxLease) {
+            log("xbox", &format!("{device}: {error}"));
+            let stored = gamepad::xbox_stored(&self.store, device);
+            self.xbox.drop_unwanted(device, stored);
+        }
     }
 
     /// Edits a device's settings and sends the device what its effective
@@ -150,7 +164,13 @@ fn fill_base(base: &mut Base, field: &ProfileField, caps: &[Capability]) {
 impl Backend for Daemon {
     fn set(&self, device: &DeviceId, value: SetValue) -> Result<(), String> {
         self.command(device, Command::Set(value.clone()))?;
-        self.keep(device, value)
+        let xbox = matches!(value, SetValue::XboxMode(_));
+        self.keep(device, value)?;
+        // A lease released before the value was stored settled on the old one.
+        if xbox {
+            self.settle_xbox(device);
+        }
+        Ok(())
     }
 
     fn set_binding(
@@ -283,6 +303,37 @@ impl Backend for Daemon {
 
     fn find(&self, device: &DeviceId, on: bool) -> Result<(), String> {
         self.command(device, Command::Find(on))
+    }
+
+    fn lease_xbox(&self, device: &DeviceId, holder: &str, on: bool) -> Result<(), String> {
+        let present = self.registry.device(device).is_some_and(|d| {
+            d.connected
+                && d.capabilities
+                    .iter()
+                    .any(|c| matches!(c, Capability::XboxMode { .. }))
+        });
+        if !present {
+            return Err(NOT_YET.to_owned());
+        }
+        self.xbox.lease(device, holder, on)?;
+        if let Err(error) = self.command(device, Command::XboxLease) {
+            self.xbox.release(device, holder);
+            self.settle_xbox(device);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn release_xbox(&self, device: &DeviceId, holder: &str) {
+        if self.xbox.release(device, holder) {
+            self.settle_xbox(device);
+        }
+    }
+
+    fn holder_gone(&self, holder: &str) {
+        for device in self.xbox.drop_holder(holder) {
+            self.settle_xbox(&device);
+        }
     }
 }
 

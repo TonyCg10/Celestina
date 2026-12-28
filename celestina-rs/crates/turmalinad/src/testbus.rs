@@ -17,6 +17,8 @@ pub(crate) fn pair(
     });
     let client = Builder::authenticated_socket(to_client, guid)?
         .p2p()
+        // A real bus names every caller; a p2p pair does not.
+        .unique_name(":1.7")?
         .build()?;
     let server = server
         .join()

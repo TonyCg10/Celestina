@@ -63,7 +63,8 @@ use celestina_core::CancellationToken;
 use celestina_paint::IconThemes;
 use celestina_ui::{view, Align, Justify, Key, PointerButton, PointerPhase};
 use pirita_core::{
-    catalogue, launch::prefix_env, store, BottleFile, Home, ProgramId, RunnerId, WineVersion,
+    catalogue, launch::prefix_env, store, BaseSettings, BottleFile, Field, Home, ProgramId,
+    ProgramSettings, RunnerId, Setting, WineVersion,
 };
 
 use self::{
@@ -78,7 +79,7 @@ use self::{
 use crate::copy;
 use pirita_io::native::{self, FileKind};
 use pirita_io::{
-    manage,
+    controller, manage,
     paths::Dirs,
     prefix_tool::{self, Tool},
     sandbox, tools, wine, winetricks,
@@ -206,6 +207,8 @@ pub enum Message {
     Catalogue(runners::Msg),
     /// A second launch handed over: raise the window.
     Activate,
+    /// Whether there is a gamepad whose Xbox mode can be leased.
+    PadReady(bool),
     Tray(pirita_io::tray::TrayEvent),
     Preferences(pirita_io::preferences::Preferences),
     /// A window shown again: `false` on the first of its two hops.
@@ -256,6 +259,7 @@ enum Pick {
     Runner(RunnerId),
     Frame(u16),
     Sync(pirita_core::Sync),
+    Controller(program::ControllerEntry),
     Sharpness(u8),
     Component(RowId, ComponentChoice),
     /// The mode of the N-th own folder of the folders dialog: writable or not.
@@ -283,8 +287,26 @@ struct SaveJob {
     file: BottleFile,
 }
 
+/// The "Mando" menu of a page as picks.
+fn controller_picks(
+    shared: bool,
+    base: &BaseSettings,
+    own: &ProgramSettings,
+) -> Vec<(String, Pick)> {
+    let own = match &own.controller {
+        Setting::Own(mode) => Some(*mode),
+        Setting::Inherit => None,
+    };
+    program::controller_entries(shared, base.controller, own)
+        .into_iter()
+        .map(|entry| (entry.label.to_owned(), Pick::Controller(entry)))
+        .collect()
+}
+
 /// The window.
 pub struct Pirita {
+    /// Whether there is a gamepad to lease, as last asked.
+    pad_ready: Option<bool>,
     dirs: Option<Dirs>,
     path: OsString,
     source: Arc<dyn ActivitySource>,
@@ -452,6 +474,7 @@ impl Pirita {
             activity: Activity::default(),
             runners: Vec::new(),
             page: Page::Library,
+            pad_ready: None,
             history: Vec::new(),
             filter: Filter::All,
             query: String::new(),
@@ -596,6 +619,15 @@ impl Pirita {
             .name(name.to_owned())
             .spawn(move || body(&*delivery))
             .is_ok()
+    }
+
+    /// Asks Turmalina off the loop, for the "Mando" rows of a page.
+    fn probe_pad(&self) {
+        if matches!(self.page, Page::Program(_) | Page::Bottle(_)) {
+            self.spawn("pirita-pad-probe", |post| {
+                post(Message::PadReady(controller::available()));
+            });
+        }
     }
 
     fn reload(&self) {
@@ -764,6 +796,7 @@ impl Pirita {
         self.advanced_open = false;
         self.warning = None;
         self.bottle_warning = None;
+        self.probe_pad();
     }
 
     fn back(&mut self, cx: &mut AppCx<'_>) -> bool {
@@ -776,6 +809,7 @@ impl Pirita {
                 self.scroll = ScrollState::new();
                 self.warning = None;
                 self.bottle_warning = None;
+                self.probe_pad();
                 true
             }
             None => false,
@@ -806,7 +840,14 @@ impl Pirita {
             .iter()
             .map(|(label, pick)| MenuItem {
                 label: label.clone(),
+                detail: match pick {
+                    Pick::Controller(entry) => Some(entry.detail.clone()),
+                    _ => None,
+                },
                 kind: match pick {
+                    Pick::Controller(entry) => MenuItemKind::Choice {
+                        current: entry.current,
+                    },
                     Pick::Filter(f) => MenuItemKind::Choice {
                         current: *f == self.filter,
                     },
@@ -821,6 +862,13 @@ impl Pirita {
             bottle,
             picks: entries.into_iter().map(|(_, pick)| pick).collect(),
         });
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|menu| matches!(menu.picks.first(), Some(Pick::Controller(_))))
+        {
+            self.probe_pad();
+        }
         cx.open_menu(anchor, items);
     }
 
@@ -876,7 +924,15 @@ impl Pirita {
                 }
             }
             Control::Menu(_) => {
-                let entries = self.row_entries(id, shared);
+                let entries = if id == RowId::Controller {
+                    controller_picks(
+                        shared && !found.program.native,
+                        &found.entry.file.bottle.base,
+                        &found.program.settings,
+                    )
+                } else {
+                    self.row_entries(id, shared)
+                };
                 if !entries.is_empty() {
                     self.open_menu(id.select_key(), Some(program_id), None, entries, cx);
                 }
@@ -961,7 +1017,11 @@ impl Pirita {
                 }
             }
             Some(Control::Menu(_)) => {
-                let entries = self.row_entries(id, false);
+                let entries = if id == RowId::Controller {
+                    controller_picks(false, base, &ProgramSettings::default())
+                } else {
+                    self.row_entries(id, false)
+                };
                 if !entries.is_empty() {
                     self.open_menu(id.select_key(), None, Some(dir), entries, cx);
                 }
@@ -998,6 +1058,17 @@ impl Pirita {
             }
             (Pick::Sync(sync), Some(id), _) => {
                 self.edit_program(&id, Edit::Sync(sync));
+            }
+            (Pick::Controller(entry), Some(id), _) => {
+                let edit = entry
+                    .choice
+                    .map_or(Edit::Reset(Field::Controller), Edit::Controller);
+                self.edit_program(&id, edit);
+            }
+            (Pick::Controller(entry), None, Some(dir)) => {
+                if let Some(mode) = entry.choice {
+                    self.bottle_edit(&dir, BottleEdit::Set(Edit::Controller(mode)));
+                }
             }
             (Pick::Component(row, choice), Some(id), _) => {
                 if let Some(edit) = choice.edit(row) {
@@ -2087,12 +2158,20 @@ impl Pirita {
                 self.start_clock();
                 self.start_tray();
                 self.start_pad();
+                self.probe_pad();
                 if self.start_console {
                     self.enter_console(cx);
                 }
             }
             Message::CoverReady => cx.redraw(),
-            Message::Activate => self.raise(cx),
+            Message::Activate => {
+                self.probe_pad();
+                self.raise(cx);
+            }
+            Message::PadReady(ready) => {
+                self.pad_ready = Some(ready);
+                cx.redraw();
+            }
             Message::Tray(event) => self.tray_event(event, cx),
             Message::Preferences(preferences) => self.preferences_read(preferences),
             Message::Shown(ready) => self.window_shown(ready, cx),
@@ -2515,6 +2594,7 @@ impl Pirita {
                                 .as_ref()
                                 .filter(|(dir, _)| *dir == entry.dir)
                                 .map(|(_, warning)| warning),
+                            pad_ready: self.pad_ready,
                         },
                     ))
                 }
@@ -2536,6 +2616,7 @@ impl Pirita {
                         others: found.entry.file.programs.len().saturating_sub(1),
                         covers: &self.covers,
                         content_width,
+                        pad_ready: self.pad_ready,
                     },
                 )),
                 None => nav::empty_page(cx, copy::NO_MATCHES),

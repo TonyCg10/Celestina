@@ -30,6 +30,8 @@ pub(crate) enum Command {
     Recheck,
     TestVibration,
     Find(bool),
+    /// A lease on Xbox mode changed: the pad goes to its effective mode.
+    XboxLease,
 }
 
 pub(crate) struct Request {

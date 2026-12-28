@@ -406,6 +406,8 @@ pub struct BottleData<'a> {
     pub open_tool: Option<(&'a Path, Tool)>,
     /// The older runner asked for, while the page warns about it.
     pub warning: Option<&'a Downgrade>,
+    /// Whether there is a gamepad to lease; `None` until asked.
+    pub pad_ready: Option<bool>,
 }
 
 /// The page of one bottle.
@@ -421,8 +423,9 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
         })
         .collect();
     let drawn = |section: Section| -> Vec<View> {
-        setting_rows(section, base)
-            .iter()
+        let mut rows = setting_rows(section, base);
+        program::mark_unavailable(&mut rows, data.pad_ready);
+        rows.iter()
             .map(|r| program::setting_row(cx, r, true))
             .collect()
     };

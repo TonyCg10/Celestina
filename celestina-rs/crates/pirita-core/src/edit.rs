@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use crate::{
-    resolve, BaseSettings, BottleFile, CoverOrigin, Dependency, DependencySource, Field, Folder,
-    ProgramId, ProgramSettings, RunnerId, Setting, Sync, Version,
+    resolve, BaseSettings, BottleFile, ControllerMode, CoverOrigin, Dependency, DependencySource,
+    Field, Folder, ProgramId, ProgramSettings, RunnerId, Setting, Sync, Version,
 };
 
 /// The size a virtual desktop takes when neither the program nor its bottle has one.
@@ -40,6 +40,7 @@ pub enum Edit {
     /// 0–20, the program's or the bottle's own FSR sharpness.
     FsrSharpness(u8),
     Sync(Sync),
+    Controller(ControllerMode),
     Gamescope(bool),
     Exe(PathBuf),
     Args(String),
@@ -75,6 +76,7 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
         Edit::Runner(runner) => own.runner = Setting::Own(runner),
         Edit::FrameLimit(limit) => own.frame_rate_limit = Setting::Own(limit),
         Edit::Sync(sync) => own.sync = Setting::Own(sync),
+        Edit::Controller(mode) => own.controller = Setting::Own(mode),
         Edit::FsrSharpness(value) => own.fsr_sharpness = Setting::Own(value),
         Edit::Gamescope(on) => {
             let mut gamescope = resolve(&base, own).gamescope;
@@ -189,6 +191,7 @@ fn set_base(base: &mut BaseSettings, edit: Edit) {
         Edit::FrameLimit(limit) => base.frame_rate_limit = limit,
         Edit::FsrSharpness(value) => base.fsr_sharpness = value,
         Edit::Sync(sync) => base.sync = sync,
+        Edit::Controller(mode) => base.controller = mode,
         Edit::Gamescope(on) => base.gamescope.on = on,
         Edit::Dxvk(version) => base.dxvk = version,
         Edit::Vkd3d(version) => base.vkd3d = version,

@@ -80,11 +80,21 @@ fn run() -> Result<(), Box<dyn Error>> {
         store: Arc::clone(&store),
         focus: focus::Focus::default(),
     });
+    let roots = Roots::system();
+    let xbox = Arc::new(xbox::Hub::new(
+        registry.clone(),
+        Arc::new(xbox::Uinput),
+        roots.sys.clone(),
+        roots.proc.clone(),
+    ));
     let daemon = Arc::new(Daemon {
         registry: registry.clone(),
         store: Arc::clone(&store),
         profiles: Arc::clone(&profiles),
+        xbox: Arc::clone(&xbox),
     });
+    // Before the name is taken, so no holder can leave unseen.
+    let holders = bus::watch_holders(&session, daemon.clone())?;
     session
         .object_server()
         .at(OBJECT_PATH, bus::Peripherals::new(registry.clone(), daemon))?;
@@ -105,7 +115,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         app_dirs: celestina_core::desktop_entry::application_search_dirs(),
     });
     focus::watch(niri, Arc::clone(&profiles));
-    let roots = Roots::system();
     let drivers: Vec<Box<dyn driver::Driver>> = vec![
         Box::new(logitech::Logitech::new(
             registry.clone(),
@@ -118,18 +127,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             registry.clone(),
             Arc::clone(&store),
             roots.proc.clone(),
-            Arc::new(xbox::Hub::new(
-                registry.clone(),
-                Arc::new(xbox::Uinput),
-                roots.sys.clone(),
-                roots.proc.clone(),
-            )),
+            xbox,
         )),
         Box::new(buds::Buds::new(registry.clone(), system.clone())),
     ];
     let notices = notices::watch(registry.clone(), session.clone());
     let discovery = discover::run::Discovery::start(roots, registry, store, system, drivers);
     log("stop", termination.wait());
+    drop(holders);
     drop(discovery);
     drop(notices);
     drop(session);

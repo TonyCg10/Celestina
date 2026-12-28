@@ -7,6 +7,7 @@ use pirita_core::launch::{plan_native, NativeCtx};
 use pirita_core::program::Program;
 use pirita_core::settings::{resolve, BaseSettings};
 
+use pirita_io::controller;
 use pirita_io::native::{is_executable, read_head, write_opener, NATIVE_HOME};
 use pirita_io::paths::Dirs;
 use pirita_io::sandbox::{self, Place, Run, Sandbox, SandboxError};
@@ -64,6 +65,8 @@ pub(super) fn watch(job: Job<'_>, marked: &mut Option<state::Marker>) -> Result<
         eprintln!("pirita: {warning:?}");
     }
     let host = sandbox::Host::from_env(job.dirs, host_env.clone());
+    // As for a Windows game: before its sandbox, kept until the game ends.
+    let _controller = controller::hold(effective.controller);
     let game_sandbox = if effective.isolate {
         let host = host.as_ref().map_err(|_| SandboxError::NoHost)?;
         game_sandbox(host, job.dirs, &effective, &private, exe, &launch.cwd)?

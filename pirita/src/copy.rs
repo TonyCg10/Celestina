@@ -53,6 +53,27 @@ pub const EDIT_ARGS: &str = "Editar argumentos";
 pub const ROW_WAYLAND: &str = "Controlador Wayland";
 pub const ROW_EXE: &str = "Ejecutable";
 pub const ROW_ARGS: &str = "Argumentos";
+pub const ROW_CONTROLLER: &str = "Mando";
+pub const CONTROLLER_TURMALINA: &str = "Como en Turmalina";
+pub const CONTROLLER_XBOX: &str = "Xbox";
+pub const CONTROLLER_DUALSENSE: &str = "DualSense";
+pub const CONTROLLER_TURMALINA_DETAIL: &str = "No se cambia nada";
+pub const CONTROLLER_XBOX_DETAIL: &str = "El juego ve un mando Xbox 360";
+pub const CONTROLLER_DUALSENSE_DETAIL: &str = "El juego ve el DualSense";
+pub const CONTROLLER_OWN_DETAIL: &str =
+    "Propio · se activa al jugar y vuelve a como estaba al cerrar";
+pub const CONTROLLER_UNAVAILABLE: &str =
+    "No disponible: Turmalina no está en marcha o no hay un DualSense conectado";
+/// Under "Como el entorno": what the environment has now, `name` as the menu says it.
+pub fn controller_inherited(name: &str) -> String {
+    let mut letters = name.chars();
+    match letters.next() {
+        Some(first) if name == CONTROLLER_TURMALINA => {
+            format!("Ahora: {}{}", first.to_lowercase(), letters.as_str())
+        }
+        _ => format!("Ahora: {name}"),
+    }
+}
 pub const ROW_GAMESCOPE: &str = "gamescope";
 pub const ROW_MANGOHUD: &str = "MangoHud";
 pub const ROW_GAMEMODE: &str = "gamemode";

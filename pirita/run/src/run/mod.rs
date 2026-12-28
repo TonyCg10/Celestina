@@ -39,7 +39,7 @@ use pirita_io::watch::{
     session::{self, Ledger, Session},
     CGROUP, PROC,
 };
-use pirita_io::{bottles_override, prefix, tools, wine};
+use pirita_io::{bottles_override, controller, prefix, tools, wine};
 
 /// The pause between two liveness scans.
 pub const SCAN_EVERY: Duration = Duration::from_secs(2);
@@ -243,6 +243,9 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
         cwd: &prefix_dir,
     };
     let tool_sandbox = isolated(tool_place, Run::Tool)?;
+    // Before the game's sandbox, which hides the DualSense only if the virtual
+    // pad is there; kept until this watcher returns.
+    let _controller = controller::hold(effective.controller);
     let game_sandbox = isolated(
         Place {
             runner: Some(&ctx.runner.dist),

@@ -1,0 +1,91 @@
+# PIR-13 exact change inventory
+
+Base revision	bbf4356fa21306be583c1fc472b977d6ba0f2cfb
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/crates/pirita-core/src/edit.rs
+Pathspec	celestina-rs/crates/pirita-core/src/lib.rs
+Pathspec	celestina-rs/crates/pirita-core/src/settings.rs
+Pathspec	celestina-rs/crates/pirita-core/tests/edit.rs
+Pathspec	celestina-rs/crates/pirita-core/tests/settings.rs
+Pathspec	celestina-rs/crates/pirita-io/Cargo.toml
+Pathspec	celestina-rs/crates/pirita-io/src/controller.rs
+Pathspec	celestina-rs/crates/pirita-io/src/lib.rs
+Pathspec	celestina-rs/crates/pirita-io/src/sandbox/mod.rs
+Pathspec	celestina-rs/crates/pirita-io/src/sandbox/pads.rs
+Pathspec	celestina-rs/crates/turmalina-client/src/proxy.rs
+Pathspec	celestina-rs/crates/turmalinad/Cargo.toml
+Pathspec	celestina-rs/crates/turmalinad/src/bus.rs
+Pathspec	celestina-rs/crates/turmalinad/src/daemon.rs
+Pathspec	celestina-rs/crates/turmalinad/src/gamepad.rs
+Pathspec	celestina-rs/crates/turmalinad/src/logitech/receiver.rs
+Pathspec	celestina-rs/crates/turmalinad/src/main.rs
+Pathspec	celestina-rs/crates/turmalinad/src/registry.rs
+Pathspec	celestina-rs/crates/turmalinad/src/testbus.rs
+Pathspec	celestina-rs/crates/turmalinad/src/xbox/lease.rs
+Pathspec	celestina-rs/crates/turmalinad/src/xbox/mod.rs
+Pathspec	celestina/crates/celestina-app-kit/src/menu.rs
+Pathspec	celestina/crates/celestina-app-kit/src/menu/tests.rs
+Pathspec	docs/evidence/2026-12-28-pir-13.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PIR-13.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2026-12-28-pirita-controller-plan.md
+Pathspec	pirita/Cargo.lock
+Pathspec	pirita/README.md
+Pathspec	pirita/STATUS.md
+Pathspec	pirita/VALIDATION.md
+Pathspec	pirita/run/src/run/mod.rs
+Pathspec	pirita/run/src/run/native.rs
+Pathspec	pirita/src/app/bottle.rs
+Pathspec	pirita/src/app/mod.rs
+Pathspec	pirita/src/app/program.rs
+Pathspec	pirita/src/app/tests.rs
+Pathspec	pirita/src/copy.rs
+Pathspec	turmalina/README.md
+Pathspec	turmalina/STATUS.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	0	e528cfaea0591991be5cd847b0ef89a8f6b5f37fe1172af48d3b187b92c8c5ea	celestina-rs/Cargo.lock
+5	2	04a12024bc9ebc50f1a3e1e1bb544032d4d6c22bcc70b20b2fe2deb7955a7de3	celestina-rs/crates/pirita-core/src/edit.rs
+2	2	72fbd3509df4268e4f2e20b12473d47569cfc4f5a4771d997b325574fb22a969	celestina-rs/crates/pirita-core/src/lib.rs
+15	0	b94b738809af33133967d2d2bd84ee3318a82e4ebbc635341fed681b8f98226e	celestina-rs/crates/pirita-core/src/settings.rs
+3	2	57e0b99fe083bb76827be244b4bdc2b9db9ce7ec18bc2054760fb6ac6f084145	celestina-rs/crates/pirita-core/tests/edit.rs
+15	0	0b5cba3b43a8af88f238b4f1ad8312f033cd9cbd8f9ada9ea452f4f78ec73d72	celestina-rs/crates/pirita-core/tests/settings.rs
+8	0	72468f7d49850137d6bfc2dc519fa148e2a36825238401d44c7e18ef24d3b02a	celestina-rs/crates/pirita-io/Cargo.toml
+268	0	90a30da671e15c58d68ef881428c27b9e51ff57c05dacd5e7e38e4f351bfc3ec	celestina-rs/crates/pirita-io/src/controller.rs
+2	1	bb9f54543ef7c5ef5a9604cb330e9a63970a36a6501f6a0ccb86c5cbfbec5f97	celestina-rs/crates/pirita-io/src/lib.rs
+1	0	33f620499f1026fa4c656c61e7e0b28fd3980c9654588bdea501a278572175d9	celestina-rs/crates/pirita-io/src/sandbox/mod.rs
+19	6	f5e36507d175a10bf83a7b6aaa35101be71335abdd0743cd0518f5d36aa1c66a	celestina-rs/crates/pirita-io/src/sandbox/pads.rs
+21	0	05dbc6769db2b8aea1ed82113e7ac3dfdff6a96eca0daab019981f9fa0fc6518	celestina-rs/crates/turmalina-client/src/proxy.rs
+2	1	8ef47eb219d8e5a9d4d1bb63c0477f17f8b70caf50b020229865a31aaa7778b0	celestina-rs/crates/turmalinad/Cargo.toml
+122	0	fff20c804a724816a09a2c78867592f6b9e5971a9575ba0fe6a68e7ba5b020bf	celestina-rs/crates/turmalinad/src/bus.rs
+52	1	193da75f36ff2ea74bac3bec71842a991fe17ac9fbc650504186907a0f95a177	celestina-rs/crates/turmalinad/src/daemon.rs
+87	2	cc2c0fd44f141e568ba2db1f04f3913cea48636fa864eaf6333604161436753b	celestina-rs/crates/turmalinad/src/gamepad.rs
+3	1	8b43e4b5280744c744d3be42f90908f8acfda92f7e8c434e65b303ba8fe26c5f	celestina-rs/crates/turmalinad/src/logitech/receiver.rs
+12	7	6c4df0eaa3fdea0068066773b8c21079d2eda0046996bdb4b5d2922000486184	celestina-rs/crates/turmalinad/src/main.rs
+2	0	4a274315051e266da9d8cdfe299c33c2d8e32da2f403694a307d2527bd2dd5f8	celestina-rs/crates/turmalinad/src/registry.rs
+2	0	37fa74b9fb064ad7790921b265f1d66d2d2f0ea74a69d7d26389bf0b55143ac7	celestina-rs/crates/turmalinad/src/testbus.rs
+125	0	bf695520af24d6153918c4becffcfa1ed4d70a011233112c8b4f9108451d031e	celestina-rs/crates/turmalinad/src/xbox/lease.rs
+43	0	5c7c856deb98c937ce9b8b1b6090851287dd2e5e37faa4efc8ef485e086c7900	celestina-rs/crates/turmalinad/src/xbox/mod.rs
+37	5	1e7484c98d88c3738bcd0f3ce0005ee3e252afc4e92c8c461b3764693a66922a	celestina/crates/celestina-app-kit/src/menu.rs
+23	0	4e0e928c7c51477aca0fabe20324182f1c294bd041f56f46a448a60281097c81	celestina/crates/celestina-app-kit/src/menu/tests.rs
+74	0	2414ee07776f7aca29cbf824b345bda2b0735e91df8763557e7c8c1475069711	docs/evidence/2026-12-28-pir-13.md
+91	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PIR-13.numstat.tsv
+1	0	3447f2152ac3e7e0680b5f30339543c5981bd67a3ac51c0566281ee4bf74e688	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	5640057a4f3e33a06d983da8cc71f4b0897e71590169e30d9fbe7cfe2f91626b	docs/projects.toml
+40	0	64a3568204c37f5610080df1a2f8950ed1a6f10d47d19ccd1ff94e66431b1273	docs/superpowers/plans/2026-12-28-pirita-controller-plan.md
+20	0	3c2abf195eea71804b82b48029c987ac796ff7a798e31346eb96a58a87f9fc72	pirita/Cargo.lock
+8	1	e69f9b3733cf7f198e9ca15778d1d7ebbe146c03244b4295df527843316208c2	pirita/README.md
+4	2	a872bfff5f71728fc99f33e8b70d7dfcd69ebf6b304146a53d7b6148081ff363	pirita/STATUS.md
+50	0	7635c095db7056e1f6407df5b0f46cf197d75600a5c8e2496254300276822cda	pirita/VALIDATION.md
+4	1	418a64efde4147088b718e02fde41a3c5fe7c818204e6e0dc5a5ed02f13d190a	pirita/run/src/run/mod.rs
+3	0	c5fe32694b422efeae062dc76606abf5969d864d0befbd6dce064127ac6724ac	pirita/run/src/run/native.rs
+5	2	f6e2f1995b79274dc1b45c84312f62d6fb09de81c4c8e547c7b32935386a9a41	pirita/src/app/bottle.rs
+86	5	e7c9637ca1e9587149db4ef1e0bf5f49c20c8a5d412bfc94fe9a7e3f5ece7ef5	pirita/src/app/mod.rs
+88	5	75da7a1736ef47eeacd1a48532f46d86885ddb4e26dce9fcd5dc256e6ec33517	pirita/src/app/program.rs
+128	2	284e164b8294a246714c9953f0c5f9d876d06156607434350bd53423a9e089a6	pirita/src/app/tests.rs
+21	0	8f436da28f01de0d7470a83a8f84146b27cd093b98c792a24fe65355dc943e36	pirita/src/copy.rs
+2	1	c97c841dcd4a68ad47f13fc4c26b7ef0316a05b1ae2c41cde5b8a3ddd5e7af3e	turmalina/README.md
+4	0	4f62395cc8fa5ecf0dc42bbea4c9d38900f9339962462938275b4b596cecba44	turmalina/STATUS.md

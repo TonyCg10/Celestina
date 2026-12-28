@@ -606,3 +606,53 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** it sees its folder, the chosen folders and `home` inside its folder as its home, nothing else; without `"Red"` it has no network
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-51 — Xbox mode for a Windows game
+
+- **Status:** pending
+- **Related implementation:** `PIR-13`
+- **Requires:** `turmalinad` restarted, a DualSense connected, Turmalina's Xbox mode off, Steam closed
+- **Procedure:** set `"Mando"` to `"Xbox"` on a Windows game, play it, then close it
+- **Pass condition:** the game shows Xbox buttons and sees one pad; after closing, Turmalina's Xbox mode is off again and Turmalina's stored setting never changed
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-52 — Xbox mode for a Linux program
+
+- **Status:** pending
+- **Related implementation:** `PIR-13`
+- **Requires:** as `VAL-PIR-51`, with a native program
+- **Procedure:** set `"Mando"` to `"Xbox"`, play it, then close it
+- **Pass condition:** the program sees an Xbox pad; after closing the pad is back as before
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-53 — DualSense over Turmalina's Xbox mode
+
+- **Status:** pending
+- **Related implementation:** `PIR-13`
+- **Requires:** `turmalinad` restarted, a DualSense connected, Turmalina's Xbox mode on
+- **Procedure:** set `"Mando"` to `"DualSense"` on a game, play it, then close it
+- **Pass condition:** the game sees the DualSense; after closing, Xbox mode is on again
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-54 — A killed watcher gives the pad back
+
+- **Status:** pending
+- **Related implementation:** `PIR-13`
+- **Requires:** as `VAL-PIR-51`
+- **Procedure:** play a game with `"Mando"` on `"Xbox"`, then kill its `pirita --run` process by pid
+- **Pass condition:** within a second the Xbox mode is back as before
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-55 — Two games with different controller modes
+
+- **Status:** pending
+- **Related implementation:** `PIR-13`
+- **Requires:** as `VAL-PIR-51`, with two games
+- **Procedure:** play one with `"Mando"` on `"Xbox"`, start another on `"DualSense"`, close the second and go back to the first
+- **Pass condition:** the first game still takes the pad; if it needs a restart, record it as a failure
+- **Result:** not run by hand
+- **Evidence:** —

@@ -156,3 +156,18 @@ fn an_entry_without_a_name_is_refused() {
     assert_eq!(parse_entry(&full, "NEW=1"), Err(EntryError::TooMany));
     assert!(parse_entry(&full, "V0=1").is_ok());
 }
+
+#[test]
+fn the_controller_mode_is_inherited_and_old_files_load_unchanged() {
+    let old: ProgramSettings = toml::from_str("").expect("an empty table");
+    assert!(!old.is_own(Field::Controller));
+    let mut base = BaseSettings {
+        controller: ControllerMode::Xbox,
+        ..BaseSettings::default()
+    };
+    assert_eq!(resolve(&base, &old).controller, ControllerMode::Xbox);
+    let own: ProgramSettings = toml::from_str("controller = \"dualsense\"").expect("a mode");
+    assert_eq!(resolve(&base, &own).controller, ControllerMode::DualSense);
+    base = toml::from_str("").expect("an empty table");
+    assert_eq!(base.controller, ControllerMode::Turmalina);
+}

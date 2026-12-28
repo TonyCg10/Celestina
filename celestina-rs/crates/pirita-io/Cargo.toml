@@ -30,6 +30,10 @@ sha2 = "=0.11.0"
 # Pirita's tray item: StatusNotifierItem and dbusmenu, at the suite's locked
 # version and runtime.
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# Leases Turmalina's Xbox mode while a game runs (`controller`): the client
+# of its bus contract, and the device types its snapshot carries.
+turmalina-client = { path = "../turmalina-client" }
+turmalina-core = { path = "../turmalina-core" }
 # `preferences.toml`, at the version `pirita-core` reads manifests with.
 toml = "0.5.11"
 
@@ -37,6 +41,10 @@ toml = "0.5.11"
 serde_json.workspace = true
 # The answers' derive.
 serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+# A p2p pair standing in for Turmalina's bus in the controller tests.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
 
 [lints]
 workspace = true

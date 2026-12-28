@@ -23,6 +23,17 @@ pub enum Sync {
     Ntsync,
 }
 
+/// What Turmalina's Xbox mode does while a program runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ControllerMode {
+    /// Turmalina's own setting: nothing changes.
+    #[default]
+    Turmalina,
+    Xbox,
+    DualSense,
+}
+
 /// Gamescope wrapper options; sizes are `(width, height)`, `0` lets gamescope choose.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -162,6 +173,7 @@ pub struct BaseSettings {
     pub isolate: bool,
     /// Reach the network from the sandbox.
     pub network: bool,
+    pub controller: ControllerMode,
     /// Folders the sandbox shares, besides the prefix.
     pub folders: Vec<Folder>,
     pub env: BTreeMap<String, String>,
@@ -191,6 +203,7 @@ impl Default for BaseSettings {
             virtual_desktop: None,
             isolate: true,
             network: true,
+            controller: ControllerMode::default(),
             folders: Vec::new(),
             env: BTreeMap::new(),
             dll_overrides: BTreeMap::new(),
@@ -266,6 +279,7 @@ program_settings! {
     virtual_desktop: Option<(u16, u16)> => VirtualDesktop, with = "setting_opt_seq";
     isolate: bool => Isolate;
     network: bool => Network;
+    controller: ControllerMode => Controller;
 }
 
 /// Most entries of a variables or overrides table.
@@ -335,6 +349,7 @@ pub fn resolve(base: &BaseSettings, own: &ProgramSettings) -> Effective {
         virtual_desktop: *own.virtual_desktop.pick(&base.virtual_desktop),
         isolate: *own.isolate.pick(&base.isolate),
         network: *own.network.pick(&base.network),
+        controller: *own.controller.pick(&base.controller),
         folders: merge_folders(&base.folders, &own.folders),
         env: merge(&base.env, &own.env),
         dll_overrides: merge(&base.dll_overrides, &own.dll_overrides),

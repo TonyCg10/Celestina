@@ -15,7 +15,8 @@ use celestina_tokens::generated::{border, control, icon};
 use celestina_ui::{view, FieldId, Justify, Key, View};
 use pirita_core::Edit;
 use pirita_core::{
-    downgrade, resolve, BaseSettings, Field, Program, RunnerId, Setting, Sync, Version, WineVersion,
+    downgrade, resolve, BaseSettings, ControllerMode, Field, Program, RunnerId, Setting, Sync,
+    Version, WineVersion,
 };
 use pirita_io::library::ProgramRef;
 
@@ -38,6 +39,7 @@ pub enum RowId {
     Wayland,
     Exe,
     Args,
+    Controller,
     Gamescope,
     Mangohud,
     Gamemode,
@@ -61,11 +63,12 @@ pub enum RowId {
 }
 
 impl RowId {
-    pub const ALL: [RowId; 23] = [
+    pub const ALL: [RowId; 24] = [
         RowId::Runner,
         RowId::Wayland,
         RowId::Exe,
         RowId::Args,
+        RowId::Controller,
         RowId::Gamescope,
         RowId::Mangohud,
         RowId::Gamemode,
@@ -148,6 +151,7 @@ impl RowId {
             RowId::Fsr => Field::Fsr,
             RowId::Latencyflex => Field::Latencyflex,
             RowId::Sync => Field::Sync,
+            RowId::Controller => Field::Controller,
             RowId::VirtualDesktop => Field::VirtualDesktop,
             RowId::Isolate => Field::Isolate,
             RowId::Network => Field::Network,
@@ -358,6 +362,70 @@ pub fn frame_limit_label(limit: u16) -> String {
     }
 }
 
+pub fn controller_label(mode: ControllerMode) -> &'static str {
+    match mode {
+        ControllerMode::Turmalina => copy::CONTROLLER_TURMALINA,
+        ControllerMode::Xbox => copy::CONTROLLER_XBOX,
+        ControllerMode::DualSense => copy::CONTROLLER_DUALSENSE,
+    }
+}
+
+/// An entry of the "Mando" menu; `choice` `None` is "Como el entorno".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ControllerEntry {
+    pub label: &'static str,
+    pub detail: String,
+    pub choice: Option<ControllerMode>,
+    pub current: bool,
+}
+
+/// The "Mando" menu over `base`, with `own` the program's value (`None` while
+/// it inherits). `shared` adds "Como el entorno"; without it `own` is the
+/// value that shows.
+pub fn controller_entries(
+    shared: bool,
+    base: ControllerMode,
+    own: Option<ControllerMode>,
+) -> Vec<ControllerEntry> {
+    let mut out = Vec::new();
+    if shared {
+        out.push(ControllerEntry {
+            label: copy::LIKE_BOTTLE,
+            detail: copy::controller_inherited(controller_label(base)),
+            choice: None,
+            current: own.is_none(),
+        });
+    }
+    let shown = if shared { own } else { own.or(Some(base)) };
+    for (mode, detail) in [
+        (ControllerMode::Turmalina, copy::CONTROLLER_TURMALINA_DETAIL),
+        (ControllerMode::Xbox, copy::CONTROLLER_XBOX_DETAIL),
+        (ControllerMode::DualSense, copy::CONTROLLER_DUALSENSE_DETAIL),
+    ] {
+        out.push(ControllerEntry {
+            label: controller_label(mode),
+            detail: detail.to_owned(),
+            choice: Some(mode),
+            current: shown == Some(mode),
+        });
+    }
+    out
+}
+
+/// Says on the "Mando" row that its mode cannot apply now. `ready` `None`
+/// means not known yet.
+pub fn mark_unavailable(rows: &mut [SettingRow], ready: Option<bool>) {
+    if ready != Some(false) {
+        return;
+    }
+    let unchanged = Control::Menu(copy::CONTROLLER_TURMALINA.to_owned());
+    for row in rows {
+        if row.id == RowId::Controller && row.control != unchanged {
+            row.detail = copy::CONTROLLER_UNAVAILABLE.to_owned();
+        }
+    }
+}
+
 /// The folders a row names: their paths up to three, else their count.
 pub fn folders_summary(folders: &[pirita_core::Folder]) -> String {
     match folders.len() {
@@ -391,7 +459,7 @@ pub fn rows(
 /// Wine's; the network and the folders only matter when it is isolated.
 fn keep_native(rows: &mut Vec<SettingRow>, now: pirita_core::Effective) {
     rows.retain(|row| match row.id {
-        RowId::Exe | RowId::Args | RowId::Gamescope | RowId::Mangohud => true,
+        RowId::Exe | RowId::Args | RowId::Controller | RowId::Gamescope | RowId::Mangohud => true,
         RowId::Gamemode | RowId::Gpu | RowId::Isolate => true,
         RowId::Network | RowId::Folders => now.isolate,
         _ => false,
@@ -459,6 +527,17 @@ fn all_rows(
                 },
                 own: false,
                 control: Control::Action("pencil", copy::EDIT_ARGS),
+            },
+            SettingRow {
+                id: RowId::Controller,
+                title: copy::ROW_CONTROLLER,
+                detail: if owned(Field::Controller) && now.controller != ControllerMode::Turmalina {
+                    copy::CONTROLLER_OWN_DETAIL.to_owned()
+                } else {
+                    plain(owned(Field::Controller), inherits, "")
+                },
+                own: owned(Field::Controller),
+                control: Control::Menu(controller_label(now.controller).to_owned()),
             },
         ],
         Section::Isolation => {
@@ -701,6 +780,8 @@ pub struct PageData<'a> {
     pub covers: &'a Covers,
     /// The room right of the page's left edge, for [`celestina_app::page::cards`].
     pub content_width: f32,
+    /// Whether there is a gamepad to lease; `None` until asked.
+    pub pad_ready: Option<bool>,
 }
 
 pub fn cancel_start_key() -> Key {
@@ -1220,8 +1301,9 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     let shared = !data.program.entry.is_loose();
     let base = &data.program.entry.file.bottle.base;
     let draw = |section: Section| -> Vec<View> {
-        rows(section, base, program, shared)
-            .iter()
+        let mut rows = rows(section, base, program, shared);
+        mark_unavailable(&mut rows, data.pad_ready);
+        rows.iter()
             .map(|r| setting_row(cx, r, !program.native))
             .collect()
     };
@@ -1355,6 +1437,7 @@ fn field_title(field: Field, own: &pirita_core::ProgramSettings) -> String {
         Field::VirtualDesktop => copy::ROW_VIRTUAL_DESKTOP.to_owned(),
         Field::Isolate => copy::ROW_ISOLATE_PROGRAM.to_owned(),
         Field::Network => copy::ROW_NETWORK.to_owned(),
+        Field::Controller => copy::ROW_CONTROLLER.to_owned(),
     }
 }
 

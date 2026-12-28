@@ -3,6 +3,7 @@
 //! Both are let go while a Steam game runs.
 
 mod device;
+mod lease;
 mod rumble;
 mod steam;
 
@@ -22,6 +23,7 @@ use crate::log::log;
 use crate::registry::Registry;
 
 pub(crate) use device::Uinput;
+use lease::Leases;
 use rumble::{Effects, Motor, Unplugged};
 
 /// The longest a turn waits for an event, so a stop or a new node is seen.
@@ -322,6 +324,7 @@ pub(crate) struct Hub {
     sys: PathBuf,
     proc_root: PathBuf,
     running: Mutex<Option<Running>>,
+    leases: Mutex<Leases>,
 }
 
 impl Hub {
@@ -337,7 +340,47 @@ impl Hub {
             sys,
             proc_root,
             running: Mutex::default(),
+            leases: Mutex::default(),
         }
+    }
+
+    /// Records `holder`'s wish for `id`; the pad's thread applies it.
+    pub(crate) fn lease(&self, id: &DeviceId, holder: &str, on: bool) -> Result<(), String> {
+        if self.leases.lock_ok().lease(id, holder, on) {
+            Ok(())
+        } else {
+            Err("too many programs hold Xbox mode".to_owned())
+        }
+    }
+
+    /// Whether `holder` had a lease on `id` to drop.
+    pub(crate) fn release(&self, id: &DeviceId, holder: &str) -> bool {
+        self.leases.lock_ok().release(id, holder)
+    }
+
+    /// Drops everything `holder` had and names the pads to apply again.
+    pub(crate) fn drop_holder(&self, holder: &str) -> Vec<DeviceId> {
+        self.leases.lock_ok().drop_holder(holder)
+    }
+
+    pub(crate) fn leased(&self, id: &DeviceId) -> bool {
+        self.leases.lock_ok().leased(id)
+    }
+
+    /// The mode `id` should be in: the newest lease, else `stored`.
+    pub(crate) fn effective(&self, id: &DeviceId, stored: bool) -> bool {
+        self.leases.lock_ok().effective(id, stored)
+    }
+
+    /// Lets go of the virtual pad `id` owns and no longer wants, when its
+    /// thread could not be asked: the pad is away, busy or its handle gone.
+    pub(crate) fn drop_unwanted(&self, id: &DeviceId, stored: bool) {
+        let mut running = self.running.lock_ok();
+        if self.effective(id, stored) || running.as_ref().is_none_or(|r| r.id != *id) {
+            return;
+        }
+        *running = None;
+        publish(&self.registry, id, XboxState::Off);
     }
 
     /// Turns the mode on or off for the pad at `hidraw`. A second pad is

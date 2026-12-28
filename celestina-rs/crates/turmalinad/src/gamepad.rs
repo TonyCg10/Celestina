@@ -127,6 +127,10 @@ impl Writer {
     pub(crate) fn set(&mut self, value: &SetValue) -> Result<(), String> {
         // Not an output report: another holder of the node does not matter.
         if let SetValue::XboxMode(on) = value {
+            // While leased the value is only stored; it applies on release.
+            if self.xbox.leased(&self.id) {
+                return Ok(());
+            }
             return self.xbox.set(&self.id, *on, &self.node);
         }
         let busy = self.busy();
@@ -208,8 +212,22 @@ impl Writer {
             }
             Command::TestVibration => self.rumble(),
             Command::Find(_) => Err(NOT_HERE.to_owned()),
+            Command::XboxLease => {
+                let stored = xbox_stored(&self.store, &self.id);
+                let on = self.xbox.effective(&self.id, stored);
+                self.xbox.set(&self.id, on, &self.node)
+            }
         }
     }
+}
+
+/// Whether the stored settings ask `id` for Xbox mode.
+pub(crate) fn xbox_stored(store: &Store, id: &DeviceId) -> bool {
+    store.read(|s| {
+        s.devices
+            .get(id)
+            .is_some_and(|d| d.values.contains(&SetValue::XboxMode(true)))
+    })
 }
 
 /// Puts a pad's value into a report; false for values a pad does not take.
@@ -365,10 +383,11 @@ impl Driver for Gamepad {
             }
             let (handle, requests) = Handle::new();
             let id = device.id.clone();
-            let xbox_stored = values(&id).contains(&SetValue::XboxMode(true));
             self.registry.upsert(device, Some(handle));
+            // Asked after the handle is in place, so a release reaches it.
+            let wanted = self.xbox.effective(&id, xbox_stored(&self.store, &id));
             // The row carries the stored wish; the hub publishes what happens.
-            if let Err(e) = self.xbox.set(&id, xbox_stored, &node.path) {
+            if let Err(e) = self.xbox.set(&id, wanted, &node.path) {
                 log("xbox", &e);
             }
             let mut writer = Writer {
@@ -406,7 +425,10 @@ impl Driver for Gamepad {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bus::Backend;
+    use crate::daemon::Daemon;
     use crate::discover::hidraw::tests::Tree;
+    use crate::focus::{Focus, Profiles};
     use crate::logitech::solaar::tests::proc_holding;
     use crate::registry::Changed;
     use std::path::Path;
@@ -551,6 +573,69 @@ mod tests {
         }
         assert_eq!(xbox.owner(), Some(id.clone()));
         assert!(!xbox.waits_for(&id));
+    }
+
+    #[test]
+    fn a_lease_wins_until_it_is_released_or_its_holder_leaves() {
+        let tree = Tree::new("pad-xbox-lease");
+        let node = pad(&tree);
+        let registry = Registry::new(Changed::spawn(None));
+        let store = Arc::new(Store::load(&tree.0.join("devices.toml")));
+        let xbox = hub(&registry, &tree);
+        let mut driver = Gamepad::new(
+            registry.clone(),
+            Arc::clone(&store),
+            tree.0.join("proc"),
+            Arc::clone(&xbox),
+        );
+        let again = node.clone();
+        driver.update(&Found {
+            nodes: vec![node],
+            ..Found::default()
+        });
+        let daemon = Daemon {
+            registry: registry.clone(),
+            store: Arc::clone(&store),
+            profiles: Arc::new(Profiles {
+                registry: registry.clone(),
+                store: Arc::clone(&store),
+                focus: Focus::default(),
+            }),
+            xbox: Arc::clone(&xbox),
+        };
+        let id = DeviceId::usb(VENDOR, 0x0ce6, None);
+        let state = || xbox_state(&registry, &id);
+        assert_eq!(daemon.lease_xbox(&id, ":1.1", true), Ok(()));
+        assert_eq!(state(), Some(XboxState::On));
+        assert!(!xbox_stored(&store, &id), "a lease is never written");
+        assert_eq!(daemon.lease_xbox(&id, ":1.2", false), Ok(()));
+        assert_eq!(state(), Some(XboxState::Off));
+        daemon.holder_gone(":1.2");
+        assert_eq!(state(), Some(XboxState::On));
+        // A value set by hand is stored and waits for the lease to end.
+        assert_eq!(daemon.set(&id, SetValue::XboxMode(false)), Ok(()));
+        assert_eq!(state(), Some(XboxState::On));
+        daemon.release_xbox(&id, ":1.1");
+        assert_eq!(state(), Some(XboxState::Off));
+        // A pad that left still lets go of the virtual pad on release.
+        assert_eq!(daemon.lease_xbox(&id, ":1.1", true), Ok(()));
+        driver.update(&Found::default());
+        assert_eq!(xbox.owner(), Some(id.clone()));
+        daemon.release_xbox(&id, ":1.1");
+        assert_eq!(xbox.owner(), None);
+        assert_eq!(state(), Some(XboxState::Off));
+        assert!(daemon.lease_xbox(&id, ":1.1", true).is_err());
+        // A release that cannot reach the pad's thread still lets go.
+        driver.update(&Found {
+            nodes: vec![again],
+            ..Found::default()
+        });
+        assert_eq!(daemon.lease_xbox(&id, ":1.1", true), Ok(()));
+        let device = registry.device(&id).unwrap_or_else(|| panic!("no pad row"));
+        registry.upsert(device, Some(Handle::new().0));
+        daemon.release_xbox(&id, ":1.1");
+        assert_eq!(xbox.owner(), None);
+        assert_eq!(state(), Some(XboxState::Off));
     }
 
     fn written(path: &Path) -> Vec<u8> {

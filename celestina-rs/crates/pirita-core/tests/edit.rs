@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use pirita_core::{
-    apply_bottle_edit, apply_edit, Bottle, BottleEdit, BottleFile, Edit, Field, Home, Program,
-    ProgramId, RunnerId, Setting, Sync, Table, Version,
+    apply_bottle_edit, apply_edit, Bottle, BottleEdit, BottleFile, ControllerMode, Edit, Field,
+    Home, Program, ProgramId, RunnerId, Setting, Sync, Table, Version,
 };
 
 fn program(id: &str, name: &str, home: Home) -> Program {
@@ -43,6 +43,7 @@ fn every_field_edits_the_bottle() {
             Field::FrameRateLimit => Edit::FrameLimit(60),
             Field::FsrSharpness => Edit::FsrSharpness(5),
             Field::Sync => Edit::Sync(Sync::Ntsync),
+            Field::Controller => Edit::Controller(ControllerMode::Xbox),
             Field::Gamescope => Edit::Gamescope(true),
             Field::VirtualDesktop => Edit::VirtualDesktop(true),
             // These start on in the fixture.

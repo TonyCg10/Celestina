@@ -51,6 +51,8 @@ pub enum MenuIcon {
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuItem {
     pub label: String,
+    /// A second line under the label, which makes the row a tall one.
+    pub detail: Option<String>,
     pub kind: MenuItemKind,
     /// A disabled item is shown dimmed; the keys and the pointer skip it.
     pub enabled: bool,
@@ -67,6 +69,7 @@ impl Default for MenuItem {
     fn default() -> MenuItem {
         MenuItem {
             label: String::new(),
+            detail: None,
             kind: MenuItemKind::Action,
             enabled: true,
             icon: None,
@@ -104,6 +107,7 @@ impl MenuItem {
         match self.kind {
             MenuItemKind::Separator => SEPARATOR_HEIGHT,
             MenuItemKind::Section => SECTION_HEIGHT,
+            _ if self.detail.is_some() => theme.metrics.large_row,
             _ => theme.metrics.floating_row,
         }
     }
@@ -138,6 +142,11 @@ pub fn label_key(row: Key) -> Key {
     part(row, "label")
 }
 
+/// The second line of the row keyed `row`.
+pub fn detail_key(row: Key) -> Key {
+    part(row, "detail")
+}
+
 /// The key hint of the row keyed `row`.
 pub fn hint_key(row: Key) -> Key {
     part(row, "hint")
@@ -157,10 +166,13 @@ pub fn chevron_key(row: Key) -> Key {
 /// height inside the menu's padding.
 pub fn menu_size(items: &[MenuItem], theme: &Theme) -> (f32, f32) {
     let rows: f32 = items.iter().map(|item| item.height(theme)).sum();
-    (
-        control::MENU_WIDTH,
-        rows + 2.0 * theme.metrics.plate_padding,
-    )
+    // A second line is a sentence: it gets a dialog's width.
+    let width = if items.iter().any(|item| item.detail.is_some()) {
+        control::DIALOG_WIDTH
+    } else {
+        control::MENU_WIDTH
+    };
+    (width, rows + 2.0 * theme.metrics.plate_padding)
 }
 
 /// Where a submenu of width `sub_w` opens: beside the menu `parent`, flipped
@@ -359,10 +371,30 @@ fn item_row(
     )
     .grow();
     label.style.min_size.width = LengthPercentageAuto::length(0.0);
+    if let Some(detail) = &item.detail {
+        let mut lines = view::col(part(key, "lines"))
+            .child(view::text(
+                label_key(key),
+                &item.label,
+                text_style(theme.type_scale.body, Weight::Regular, label_tone),
+            ))
+            .child(view::text(
+                detail_key(key),
+                detail,
+                text_style(
+                    theme.type_scale.row_secondary,
+                    Weight::Regular,
+                    Role::TextLo,
+                ),
+            ))
+            .grow();
+        lines.style.min_size.width = LengthPercentageAuto::length(0.0);
+        label = lines;
+    }
     let radius = theme.metrics.radius.row;
     let mut row = view::draw(key, plate_parts(plate, radius))
         .radius(radius)
-        .height(theme.metrics.floating_row)
+        .height(item.height(theme))
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.sm);
     row.style.align_items = AlignItems::CENTER;

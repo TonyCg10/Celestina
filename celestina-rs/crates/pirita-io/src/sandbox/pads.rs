@@ -12,15 +12,13 @@ const VIRTUAL_NAME: &str = "Turmalina";
 const SONY: u16 = 0x054c;
 const DUALSENSE: [u16; 2] = [0x0ce6, 0x0df2];
 const ATTR_MAX: u64 = 4096;
+const ENTRIES_MAX: usize = 1024;
 
 /// `found` without the DualSense's nodes, when the virtual pad is there.
 pub(super) fn hidden(found: Vec<PathBuf>, sys: &Path) -> Vec<PathBuf> {
-    let has_virtual = found.iter().any(|node| {
-        event_device(node, sys).is_some_and(|device| {
-            ids(&device) == Some(VIRTUAL_IDS)
-                && attr(&device.join("name")).is_some_and(|n| n.contains(VIRTUAL_NAME))
-        })
-    });
+    let has_virtual = found
+        .iter()
+        .any(|node| event_device(node, sys).is_some_and(|device| is_virtual(&device)));
     if !has_virtual {
         return found;
     }
@@ -33,6 +31,21 @@ pub(super) fn hidden(found: Vec<PathBuf>, sys: &Path) -> Vec<PathBuf> {
             !ids.is_some_and(|(vendor, product)| vendor == SONY && DUALSENSE.contains(&product))
         })
         .collect()
+}
+
+fn is_virtual(device: &Path) -> bool {
+    ids(device) == Some(VIRTUAL_IDS)
+        && attr(&device.join("name")).is_some_and(|n| n.contains(VIRTUAL_NAME))
+}
+
+/// Whether Turmalina's virtual pad is there, as [`hidden`] would see it.
+pub(crate) fn virtual_present(sys: &Path) -> bool {
+    std::fs::read_dir(sys.join("class/input")).is_ok_and(|entries| {
+        entries.flatten().take(ENTRIES_MAX).any(|entry| {
+            entry.file_name().to_string_lossy().starts_with("event")
+                && is_virtual(&entry.path().join("device"))
+        })
+    })
 }
 
 fn node_name<'a>(node: &'a Path, prefix: &str) -> Option<&'a str> {

@@ -53,13 +53,20 @@ Written in Rust on the suite's toolkit. See the
   off for one program, which then runs as you. An isolated program never
   starts without `bwrap`. While Turmalina's Xbox mode is on, a sandbox does
   not get the DualSense's own nodes, so a game sees one pad; turn the mode on
-  before starting the game. See the
+  before starting the game, or let `"Mando"` do it. See the
   [isolation design](../docs/superpowers/specs/2026-12-24-pirita-isolation-design.md).
 - **Linux programs.** A `.sh`, AppImage or ELF file is added as a loose
   program with a `Linux` badge. It has no prefix or runner, is not isolated
   unless `"Aislar el programa"` is turned on, and a file without execute
   permission gets it only from `"Dar permiso y jugar"`. See the
   [design](../docs/superpowers/specs/2026-12-28-pirita-native-design.md).
+- **Controller.** `"Mando"` in `"Lanzamiento"` (a program's page or its
+  environment's) takes `"Xbox"` or `"DualSense"` while that game runs, without
+  touching Turmalina's own setting; `turmalinad` undoes it when the game ends
+  or its watcher goes away. With two games, the newest wins; a game whose
+  virtual pad a newer one removed may need a restart to see it again. Without
+  isolation a game may still see both pads. Restarting `turmalinad` drops the
+  leases of the games then open.
 - **Pause.** Melibea suspends the focused game. With the gamepad's Guide (PS)
   button, console mode is drawn over the frozen game, on its output, with that
   game first marked `"En pausa"`; PS again, ○, or ✕ on it, resumes it. Another

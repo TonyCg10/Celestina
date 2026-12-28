@@ -18,8 +18,8 @@ use celestina_core::CancellationToken;
 use celestina_paint::Theme;
 use celestina_ui::{Tree, View};
 use pirita_core::{
-    store, Bottle, BottleFile, BottleSlug, Dependency, DependencySource, Field, Home, Program,
-    ProgramId, RunnerId, Setting, Version, WineVersion,
+    store, Bottle, BottleFile, BottleSlug, ControllerMode, Dependency, DependencySource, Field,
+    Home, Program, ProgramId, RunnerId, Setting, Version, WineVersion,
 };
 
 use super::{
@@ -330,6 +330,7 @@ fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
                 others: 0,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                pad_ready: None,
             },
         )
     });
@@ -621,6 +622,7 @@ fn the_side_list_and_the_pages_say_their_words() {
                 installing: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                pad_ready: None,
                 warning: None,
                 open_tool: None,
             },
@@ -1218,6 +1220,7 @@ fn the_program_and_bottle_headers_offer_more_actions() {
                 others: 0,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                pad_ready: None,
             },
         )
     });
@@ -1651,6 +1654,7 @@ fn program_page_with(
                 others: 0,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                pad_ready: None,
             },
         )
     });
@@ -1954,6 +1958,7 @@ fn bottle_folders_say_from_bottles() {
                 installing: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                pad_ready: None,
                 warning: None,
                 open_tool: None,
             },
@@ -2120,6 +2125,7 @@ fn bottle_page_view(tools_ready: bool, installing: bool) -> View {
                 installing,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                pad_ready: None,
                 warning: None,
                 open_tool: None,
             },
@@ -2423,6 +2429,29 @@ fn every_page_fits() {
                 assert_eq!(off, None, "{name} {size:?}");
             }
         }
+    }
+}
+
+/// The longest line the "Mando" row can say, on every page that has the row.
+#[test]
+fn pages_fit_when_the_controller_cannot_apply() {
+    use celestina_app::controls::testing::fit::check_fit;
+    for page in [
+        Page::Program(id("p1")),
+        Page::Bottle(BottleSlug::from_name("Juegos")),
+    ] {
+        let mut window = fit_page_window(page);
+        window.pad_ready = Some(false);
+        for entry in &mut window.library.entries {
+            entry.file.bottle.base.controller = ControllerMode::Xbox;
+        }
+        let build = |theme: &Theme, size| fit_view(&window, theme, size);
+        assert_eq!(check_fit(&build, min_size()), vec![]);
+        assert!(
+            all_texts(&fit_view(&window, &Theme::dark(), (1280.0, 800.0)))
+                .iter()
+                .any(|t| t == copy::CONTROLLER_UNAVAILABLE)
+        );
     }
 }
 
@@ -3234,6 +3263,7 @@ fn game_rows_show_a_48_by_72_cover() {
                 installing: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                pad_ready: None,
                 warning: None,
                 open_tool: None,
             },
@@ -3486,6 +3516,7 @@ fn the_bottle_page_lists_every_program() {
                 installing: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
+                pad_ready: None,
                 warning: None,
                 open_tool: None,
             },
@@ -3900,4 +3931,99 @@ fn native_screens_fit() {
 fn a_native_program_is_kept_out_of_wines_counts() {
     let window = native_window(Page::Library, "/j/run.sh", false);
     assert!(pirita_io::runners::usage_of(&window.library).is_empty());
+}
+
+#[test]
+fn the_controller_menu_inherits_names_the_environment_and_marks_the_current() {
+    let entries = program::controller_entries(true, ControllerMode::Turmalina, None);
+    let shown: Vec<_> = entries
+        .iter()
+        .map(|e| (e.label, e.detail.as_str(), e.current))
+        .collect();
+    assert_eq!(
+        shown,
+        vec![
+            (
+                copy::LIKE_BOTTLE,
+                copy::controller_inherited(copy::CONTROLLER_TURMALINA).as_str(),
+                true
+            ),
+            (
+                copy::CONTROLLER_TURMALINA,
+                copy::CONTROLLER_TURMALINA_DETAIL,
+                false
+            ),
+            (copy::CONTROLLER_XBOX, copy::CONTROLLER_XBOX_DETAIL, false),
+            (
+                copy::CONTROLLER_DUALSENSE,
+                copy::CONTROLLER_DUALSENSE_DETAIL,
+                false
+            ),
+        ]
+    );
+    let own =
+        program::controller_entries(true, ControllerMode::Turmalina, Some(ControllerMode::Xbox));
+    assert_eq!(
+        own.iter()
+            .filter(|e| e.current)
+            .map(|e| e.choice)
+            .collect::<Vec<_>>(),
+        vec![Some(ControllerMode::Xbox)]
+    );
+    // An environment or a loose program has nothing to inherit.
+    let alone = program::controller_entries(false, ControllerMode::DualSense, None);
+    assert_eq!(alone.len(), 3);
+    assert_eq!(
+        alone
+            .iter()
+            .filter(|e| e.current)
+            .map(|e| e.choice)
+            .collect::<Vec<_>>(),
+        vec![Some(ControllerMode::DualSense)]
+    );
+}
+
+#[test]
+fn the_controller_row_says_what_is_own_and_when_it_cannot_apply() {
+    let base = pirita_core::BaseSettings::default();
+    let mut owned = program("a", "a", Home::Bottle(BottleSlug::from_name("Juegos")));
+    owned.settings.controller = Setting::Own(ControllerMode::Xbox);
+    let detail = |rows: &[program::SettingRow]| {
+        rows.iter()
+            .filter(|r| r.id == RowId::Controller)
+            .map(|r| r.detail.clone())
+            .collect::<String>()
+    };
+    let mut rows = program::rows(Section::Launch, &base, &owned, true);
+    let shown: Vec<_> = rows
+        .iter()
+        .filter(|r| r.id == RowId::Controller)
+        .map(|r| (r.title, r.control.clone()))
+        .collect();
+    assert_eq!(
+        shown,
+        vec![(
+            copy::ROW_CONTROLLER,
+            program::Control::Menu(copy::CONTROLLER_XBOX.to_owned())
+        )]
+    );
+    assert_eq!(detail(&rows), copy::CONTROLLER_OWN_DETAIL);
+    program::mark_unavailable(&mut rows, None);
+    program::mark_unavailable(&mut rows, Some(true));
+    assert_eq!(detail(&rows), copy::CONTROLLER_OWN_DETAIL);
+    program::mark_unavailable(&mut rows, Some(false));
+    assert_eq!(detail(&rows), copy::CONTROLLER_UNAVAILABLE);
+    // Nothing to say about a mode that changes nothing.
+    let mut plain = program::rows(
+        Section::Launch,
+        &base,
+        &program("b", "b", Home::Bottle(BottleSlug::from_name("Juegos"))),
+        true,
+    );
+    program::mark_unavailable(&mut plain, Some(false));
+    assert_eq!(detail(&plain), copy::LIKE_BOTTLE);
+    assert_eq!(
+        RowId::Controller.reset_edit(),
+        Some(Edit::Reset(Field::Controller))
+    );
 }

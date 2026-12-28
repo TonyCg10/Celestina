@@ -371,7 +371,9 @@ impl<T: Transport> Session<T> {
                 self.recheck();
                 Ok(())
             }
-            Command::TestVibration | Command::Find(_) => Err(NOT_HERE.to_owned()),
+            Command::TestVibration | Command::Find(_) | Command::XboxLease => {
+                Err(NOT_HERE.to_owned())
+            }
         }
     }
 

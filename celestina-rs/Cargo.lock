@@ -2512,6 +2512,8 @@ dependencies = [
  "siderita-archive",
  "thiserror 2.0.20",
  "toml",
+ "turmalina-client",
+ "turmalina-core",
  "zbus",
 ]
 

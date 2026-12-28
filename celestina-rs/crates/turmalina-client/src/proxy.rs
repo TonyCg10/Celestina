@@ -40,6 +40,8 @@ mod bus {
         fn pair_cancel(&self) -> zbus::Result<()>;
         fn test_vibration(&self, device: &str) -> zbus::Result<()>;
         fn find(&self, device: &str, on: bool) -> zbus::Result<()>;
+        fn lease_xbox(&self, device: &str, on: bool) -> zbus::Result<()>;
+        fn release_xbox(&self, device: &str) -> zbus::Result<()>;
 
         #[zbus(signal)]
         fn changed(&self, device: &str) -> zbus::Result<()>;
@@ -273,6 +275,25 @@ impl Client {
     /// [`ClientError::Bus`] from the call.
     pub fn find(&self, device: &DeviceId, on: bool) -> Result<(), ClientError> {
         Ok(self.proxy.find(device.as_str(), on)?)
+    }
+
+    /// Holds a gamepad's Xbox mode on or off, over the stored value, until
+    /// [`Client::release_xbox`] or until this connection leaves the bus.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::Bus`] from the call.
+    pub fn lease_xbox(&self, device: &DeviceId, on: bool) -> Result<(), ClientError> {
+        Ok(self.proxy.lease_xbox(device.as_str(), on)?)
+    }
+
+    /// Ends this connection's lease on a gamepad.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::Bus`] from the call.
+    pub fn release_xbox(&self, device: &DeviceId) -> Result<(), ClientError> {
+        Ok(self.proxy.release_xbox(device.as_str())?)
     }
 
     /// The `Changed` signals: the id of each device whose state changed.

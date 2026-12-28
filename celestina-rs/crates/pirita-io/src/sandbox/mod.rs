@@ -3,6 +3,7 @@
 //! and the D-Bus proxy that lets gamemode through.
 
 mod pads;
+pub(crate) use pads::virtual_present as virtual_pad_present;
 
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder};

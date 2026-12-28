@@ -246,3 +246,26 @@ fn the_current_choice_is_marked_as_tall_as_its_row() {
     let mark = part(item_key(2), "selected");
     assert_eq!(height(mark), height(item_key(2)));
 }
+
+#[test]
+fn an_item_with_a_detail_is_a_tall_row_with_both_lines() {
+    let theme = Theme::dark();
+    let plain = MenuItem {
+        label: "Xbox".to_owned(),
+        ..MenuItem::default()
+    };
+    let detailed = MenuItem {
+        detail: Some("Second line".to_owned()),
+        ..plain.clone()
+    };
+    let (narrow, one) = menu_size(std::slice::from_ref(&plain), &theme);
+    let (wide, two) = menu_size(std::slice::from_ref(&detailed), &theme);
+    assert_eq!((narrow, wide), (control::MENU_WIDTH, control::DIALOG_WIDTH));
+    assert_eq!(
+        two - one,
+        theme.metrics.large_row - theme.metrics.floating_row
+    );
+    let tree = build(&[detailed]);
+    assert!(find(&tree, detail_key(item_key(0))).is_some());
+    assert!(find(&tree, label_key(item_key(0))).is_some());
+}

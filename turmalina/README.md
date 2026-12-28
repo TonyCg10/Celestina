@@ -25,7 +25,8 @@ Written in Rust on the suite's toolkit. See the
   (native games, plain Wine) a program that reads the DualSense's `hidraw`
   node still sees it beside the Xbox pad. One gamepad at a time drives the
   Xbox pad, and Pirita hides every DualSense while it exists, a second one
-  included.
+  included. A program can lease the mode on or off over the bus for as long as
+  it stays on it (Pirita's per-game `"Mando"`).
 - **Galaxy Buds:** batteries, noise control, equaliser, touch and wear
   settings, over the serial link BlueZ hands over.
 - **Everything else:** a row with its name, connection and battery.

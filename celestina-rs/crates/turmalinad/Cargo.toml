@@ -42,7 +42,8 @@ blocking = "1.7.0"
 [dev-dependencies]
 # The HID++ emulator of the dump fixtures.
 turmalina-hidpp = { path = "../turmalina-hidpp", features = ["testing"] }
-zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
+# `bus-impl`: a test client of a p2p pair takes a unique name, as on a bus.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "bus-impl", "p2p"] }
 
 [lints]
 workspace = true
