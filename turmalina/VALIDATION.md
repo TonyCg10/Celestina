@@ -193,6 +193,17 @@ Rows are run after the author lands `TUR-1`.
 - **Result:** not run by hand
 - **Evidence:** what differed
 
+## VAL-TUR-14 — Receiver devices after a cold boot
+
+- **Status:** pending
+- **Related implementation:** `TUR-3-F`
+- **Requires:** a Bolt receiver with its devices paired, Solaar not installed
+- **Procedure:** power the machine off, start it, open Turmalina
+- **Pass condition:** the receiver's mouse and keyboard are listed as connected
+  and their button bindings work, with no restart of the service
+- **Result:** not run by hand
+- **Evidence:** the service's journal if a device is missing
+
 ## VAL-TUR-FIT-1 — Turmalina fits the new window sizes
 
 - **Status:** pending

@@ -137,9 +137,14 @@ fn receiver_asks_for_slots_with_register_02() {
     assert_eq!(r.ask_for_slots(), [0x10, 0xff, 0x80, 0x02, 0x02, 0, 0]);
     let mut l = Link::new(Emu::new(&[]));
     r.request_slots(&mut l).unwrap();
+    // A receiver that was powered off announces nothing until its wireless
+    // notices are switched on again.
     assert_eq!(
-        l.transport().sent.last().unwrap().as_slice(),
-        r.ask_for_slots().as_slice()
+        l.transport().sent,
+        [
+            vec![0x10, 0xff, 0x80, 0x00, 0x00, 0x09, 0x00],
+            r.ask_for_slots().to_vec()
+        ]
     );
 }
 

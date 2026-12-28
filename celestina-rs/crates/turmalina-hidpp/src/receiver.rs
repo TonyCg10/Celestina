@@ -8,6 +8,13 @@ use crate::transport::Transport;
 /// Fact: Solaar, lib/logitech_receiver/receiver.py notify_devices (register `RECEIVER_CONNECTION`
 /// 0x02, value 0x02).
 const REG_CONNECTION: u8 = 0x02;
+/// HID++ 1.0 notification flags: wireless notices (`0x000100`) and software present
+/// (`0x000800`), high byte first. A receiver forgets them when it loses power, and
+/// without them the slot scan announces nothing.
+/// Facts: Solaar, lib/logitech_receiver/hidpp10_constants.py; Linux
+/// `drivers/hid/hid-logitech-dj.c`, `logi_dj_recv_switch_to_dj_mode`.
+const REG_NOTIFICATIONS: u8 = 0x00;
+const NOTIFY_WIRELESS: [u8; 3] = [0x00, 0x09, 0x00];
 /// Notice sub-ids. Fact: Solaar, lib/logitech_receiver/common.py Notification.
 const NOTICE_UNPAIRED: u8 = 0x40;
 const NOTICE_CONNECTION: u8 = 0x41;
@@ -59,7 +66,9 @@ impl Receiver {
         message::register_write(RECEIVER_SLOT, REG_CONNECTION, [0x02, 0, 0])
     }
 
+    /// Switches the receiver's connection notices on, then asks for one per paired slot.
     pub fn request_slots<T: Transport>(&self, link: &mut Link<T>) -> Result<(), HidppError> {
+        link.write_register(RECEIVER_SLOT, REG_NOTIFICATIONS, NOTIFY_WIRELESS)?;
         link.write_register(RECEIVER_SLOT, REG_CONNECTION, [0x02, 0, 0])
     }
 

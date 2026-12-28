@@ -1,0 +1,19 @@
+# TUR-3-F exact change inventory
+
+Base revision	5c0e2b20a516fcc6d218e0774aeebd8b90587e34
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/receiver.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/tests/hidpp/keyboard.rs
+Pathspec	docs/evidence/2026-12-27-tur-3-f.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TUR-3-F.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	turmalina/VALIDATION.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+9	0	fa5ae460cf4d3d2121f0b961303e336c46828c5630cda84d53be8414417b849b	celestina-rs/crates/turmalina-hidpp/src/receiver.rs
+7	2	25a918942082c24017713baf1097bd8c0f36e2a50462dd88c78cddb0353daef5	celestina-rs/crates/turmalina-hidpp/tests/hidpp/keyboard.rs
+44	0	fc41d8b945a5d1da725df6f1154a7e2082478d2d3a018c68be06debfc4f99281	docs/evidence/2026-12-27-tur-3-f.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TUR-3-F.numstat.tsv
+1	0	5f09f5acf7e8b8016ffbced2bc86794ccf11e99660ae2f7906bfb3988b5a007b	docs/plans/active/2026-11-25-cel-tracks-docs.md
+11	0	8d2eaf598a3d4a88b54614993a499334c246272d8600f95ebaad8b3f393a1634	turmalina/VALIDATION.md
