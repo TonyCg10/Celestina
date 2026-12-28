@@ -3774,6 +3774,9 @@ fn bytes_use_a_decimal_comma() {
     assert_eq!(crate::copy::bytes(1_200_000_000), "1,2 GB");
     assert_eq!(crate::copy::bytes(744_000_000), "744 MB");
     assert_eq!(crate::copy::bytes(212_000), "212 KB");
+    let progress = crate::copy::dl_live_progress;
+    assert_eq!(progress(1_100_000_000, 2_900_000_000), "1,1 de 2,9 GB");
+    assert_eq!(progress(744_000_000, 2_900_000_000), "744 MB de 2,9 GB");
 }
 
 /// BER-10: a press on a panel's own text went to the page under it.

@@ -196,13 +196,15 @@ impl Siderita {
             return;
         }
         let (total, first) = (sources.len(), first_name(&sources));
-        self.start_job(
+        let folder = into.clone();
+        let job = self.start_job(
             JobKind::Extract,
             copy::JOB_EXTRACT,
             first,
             total,
             |job, token| archive::extract(Batch::new(job, sources, into), token, None),
         );
+        self.aim(job, &folder);
     }
 
     /// Packs `sources` into `name` inside `into`.
@@ -230,13 +232,14 @@ impl Siderita {
         };
         let destination = into.join(name);
         let (total, first) = (sources.len(), display::display_name(&destination));
-        self.start_job(
+        let job = self.start_job(
             JobKind::Compress,
             copy::JOB_COMPRESS,
             first,
             total,
             |job, token| archive::compress(job, token, sources, destination, format),
         );
+        self.aim(job, &into);
     }
 
     /// The secret the password dialog holds, as bytes the worker wipes.
@@ -411,12 +414,19 @@ impl Siderita {
         first: String,
         total: usize,
         work: impl FnOnce(JobId, CancellationToken) -> Work,
-    ) {
+    ) -> JobId {
         let (job, token) = self.ops.jobs.start(kind, label, first, total);
         if let Err(error) = self.ops.runner.run(work(job, token.clone()), Some(token)) {
             self.ops.jobs.end(job);
             self.start_failed(&error);
         }
+        self.sync_jobs();
+        job
+    }
+
+    /// Says which folder job `job` writes into.
+    fn aim(&mut self, job: JobId, folder: &Path) {
+        self.ops.jobs.into_folder(job, folder);
         self.sync_jobs();
     }
 
@@ -442,9 +452,11 @@ impl Siderita {
             (JobKind::Copy, copy::JOB_COPY)
         };
         let (total, first) = (sources.len(), first_name(&sources));
-        self.start_job(kind, label, first, total, |job, token| {
+        let folder = dest.clone();
+        let job = self.start_job(kind, label, first, total, |job, token| {
             paste::run(job, token, sources, dest, cut, strategies)
         });
+        self.aim(job, &folder);
     }
 
     /// The conflict dialog's answer for the paste waiting on it.
@@ -520,6 +532,10 @@ impl Siderita {
             }
             OpEvent::Password { batch, retry } => self.password_asked(*batch, retry),
             OpEvent::Unlocked { .. } => self.close_password(),
+            OpEvent::Action { job, key } => {
+                self.ops.jobs.act(job, &key);
+                self.sync_jobs();
+            }
             OpEvent::Planned { plan, dest, cut } => self.paste_planned(plan, dest, cut),
             OpEvent::Finished { job, done } => self.finished(job, done, now),
             OpEvent::Marks(side) => {
@@ -624,6 +640,7 @@ impl Siderita {
 
     fn sync_jobs(&mut self) {
         self.window.jobs = self.ops.jobs.rows();
+        self.ops.publish();
         // The card closes with its job, or when the pills regroup.
         let pills = crate::window::pills::pills(&self.window.jobs);
         if self.window.open_pill.is_some_and(|p| !pills.contains(&p)) {

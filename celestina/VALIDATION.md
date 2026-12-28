@@ -4072,3 +4072,163 @@ None has been run and none is closed by an agent.
   opens. (3) the game closes by its own request, not cut off
 - **Result:** pending
 - **Evidence:** [CEL-I-073](docs/evidence/2026-12-27-cel-i-073-x11-unresponsive.md)
+
+## VAL-CEL-D-050-1 — Drop a window on the Island
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; the fork with `U16` installed and a new login
+- **Procedure:** (1) Drag a window near the Island and drop it on the slot. (2) Drag another and drop it outside
+- **Pass condition:** (1) The slot opens when near, lights when over, and the window flies to the kept icons. (2) It is placed as usual
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-2 — Minimize bind flies to the kept icons
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; windows on each monitor
+- **Procedure:** `Mod+B`, `N` with a focused window on each monitor
+- **Pass condition:** The window flies to that monitor's Island
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-3 — Kept windows icon
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; five windows to minimize
+- **Procedure:** Minimize five windows
+- **Pass condition:** Three overlapping app icons, the last one in front, and `+2`
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-4 — Siderita jobs
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; Siderita restarted
+- **Procedure:** Copy for more than 3 s; pause, resume, cancel. Then a very short copy
+- **Pass condition:** One activity and no banner; the short one never shows
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-5 — Berilo downloads
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; Berilo restarted
+- **Procedure:** Two downloads, one without a size; cancel one; close the tab of the other
+- **Pass condition:** Two rows, the second without a bar; both leave when cancelled or closed
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-6 — Phone transfers
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; magnetitad restarted and the phone linked
+- **Procedure:** Receive and send a video; cancel one
+- **Pass condition:** Progress both ways; the cancelled send stops and the phone says so
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-7 — Malaquita progress
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; Malaquita restarted
+- **Procedure:** Update packages
+- **Pass condition:** Progress without buttons
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-8 — Restart pending
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; a kernel update
+- **Procedure:** Update the kernel, also with `pacman` in a terminal; restart the shell; press the restart button
+- **Pass condition:** `"Reinicia"` appears when pacman ends, survives the shell restart, and the button reboots
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-9 — Antivirus scan
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; Calisto running
+- **Procedure:** Quick scan from Barita; stop it on the Island
+- **Pass condition:** Count, bar and folder name; it stops
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-10 — Camera dot
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; Calisto running
+- **Procedure:** Open the camera in the browser
+- **Pass condition:** A green dot within 10 s and a card naming the app
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-11 — Attention and screen cast
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; the fork with `U16`
+- **Procedure:** An app on another workspace asks for attention; press `"Ir"`. Share the screen through the portal and stop it
+- **Pass condition:** The window is focused; the cast ends
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-12 — Long terminal commands
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; the line in `.zshrc` from the README of the evidence and a new terminal
+- **Procedure:** `sleep 15`, `cargo build --release`, `nvim`, a command with a leading space
+- **Pass condition:** Only the first two show, from 10 s, without their arguments; `"Ir"` focuses their terminal
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-13 — File tray
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; a phone linked and Calisto running
+- **Procedure:** Drop three files on the Island, drag them out to another window, send to the phone, scan, empty
+- **Pass condition:** The originals never move and each button does what it says
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-14 — Activities in the bar and the live page
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; a download and many activities
+- **Procedure:** Drag an activity to the bar and back; restart the shell; scroll `"En vivo"`
+- **Pass condition:** It stays where it was dropped; every row is reachable
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-15 — Notification history scrolls
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; more than 20 notifications
+- **Procedure:** Open the notifications page from the Island and from the bar; scroll; dismiss a row at the bottom; clear all
+- **Pass condition:** All kept notices (50 at most) are reachable and the buttons work after scrolling
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen
+
+## VAL-CEL-D-050-16 — Calendar buttons
+
+- **Status:** pending
+- **Related implementation:** CEL-D-050
+- **Requires:** the deployed shell after the landing and a restart of it; none
+- **Procedure:** Open the calendar and use its three header buttons with pointer and keyboard
+- **Pass condition:** Three icon buttons: previous month, today, next month
+- **Result:** pending
+- **Evidence:** [CEL-D-050](../docs/evidence/2026-12-27-cel-d-050-island-live-v2.md); never seen on screen

@@ -1,7 +1,51 @@
 //! The Island's live activities: what each can be asked to do and which show
 //! beside the time, which below it and what stays as a trace once collapsed.
 
+use celestina_core::live_hint;
 pub use celestina_settings::island::{Kind, Place, Places};
+
+/// An action of the suite's contract that a button draws as a glyph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoticeVerb {
+    Cancel,
+    Pause,
+    Resume,
+}
+
+impl NoticeVerb {
+    /// The verb of a notification's action key; `None` for any other key.
+    #[must_use]
+    pub fn of(key: &str) -> Option<Self> {
+        match key {
+            live_hint::CANCEL => Some(Self::Cancel),
+            live_hint::PAUSE => Some(Self::Pause),
+            live_hint::RESUME => Some(Self::Resume),
+            _ => None,
+        }
+    }
+}
+
+/// A button the source of an activity named itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoticeButton {
+    /// Its words; the accessible name when `verb` gives it a glyph.
+    pub label: String,
+    pub verb: Option<NoticeVerb>,
+}
+
+/// What stands for an activity.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ActivityIcon {
+    /// Its kind's own glyph.
+    #[default]
+    Kind,
+    /// An application's icon, as the `Icon=` of a desktop entry gives it: a
+    /// theme name or an absolute path. Never a path a peer sent.
+    App(String),
+    /// Several applications' icons, the last one in front, and how many more
+    /// there are.
+    Apps(Vec<String>, usize),
+}
 
 /// Something that is running.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +70,20 @@ pub struct Activity {
     /// Its capsule is a bar piece the layout does not have: sent to the bar it
     /// would show nowhere.
     pub no_bar: bool,
+    /// The bar already holds as many as it takes: this one shows on the Island
+    /// although its kind's place is the bar.
+    pub no_room: bool,
+    /// No window can be gone to for it: [`Action::Go`] has nothing to do.
+    pub no_window: bool,
+    /// Nothing of it can go to a phone now: [`Action::ToPhone`] is not offered.
+    pub no_phone: bool,
+    /// Nothing can scan it now: [`Action::Analyze`] is not offered.
+    pub no_scan: bool,
+    /// It was announced before this run: it comes without its card opening.
+    pub quiet: bool,
+    /// What [`Action::Notice`] counts: at most two.
+    pub buttons: Vec<NoticeButton>,
+    pub icon: ActivityIcon,
 }
 
 impl Activity {
@@ -33,7 +91,16 @@ impl Activity {
     /// rings whatever was chosen, so no call is missed for an earlier `Hide`.
     #[must_use]
     pub fn on_island(&self, places: &Places) -> bool {
-        self.ringing || places.get(self.kind) == Place::Island
+        self.ringing || self.shown_at(places) == Place::Island
+    }
+
+    /// Where it shows: its kind's place, or the Island when the bar has no room.
+    #[must_use]
+    pub fn shown_at(&self, places: &Places) -> Place {
+        match places.get(self.kind) {
+            Place::Bar if self.no_room => Place::Island,
+            place => place,
+        }
     }
 
     /// Whether a card under the time tells more of it. The kept windows have
@@ -55,7 +122,11 @@ impl Activity {
             Action::Mute | Action::Answer => self.ringing,
             // A call that rings can be silenced, not put away.
             Action::Hide => !self.ringing,
-            Action::ToBar => !self.no_bar,
+            Action::ToBar => !self.no_bar && !self.no_room,
+            Action::Go => !self.no_window,
+            Action::ToPhone => !self.no_phone,
+            Action::Analyze => !self.no_scan,
+            Action::Notice(index) => usize::from(*index) < self.buttons.len(),
             _ => true,
         });
         list
@@ -75,6 +146,20 @@ pub enum Action {
     Mute,
     Answer,
     HangUp,
+    /// Goes to the window it is about.
+    Go,
+    /// Puts away this one, not its kind.
+    Dismiss,
+    /// Restarts the computer.
+    Restart,
+    /// Sends the files to the phone.
+    ToPhone,
+    /// Scans the files with the antivirus.
+    Analyze,
+    /// Lets go of the files.
+    Empty,
+    /// The button of [`Activity::buttons`] at this index.
+    Notice(u8),
     Hide,
     ToBar,
     ToIsland,
@@ -105,9 +190,15 @@ pub fn actions(kind: Kind, place: Place) -> Vec<Action> {
     let mut list = match kind {
         Kind::Call => vec![Action::Mute, Action::Answer, Action::HangUp],
         Kind::Recording => vec![Action::Pause, Action::Resume, Action::Stop, Action::Discard],
+        Kind::Attention => vec![Action::Go, Action::Dismiss],
         Kind::Transfer => vec![Action::Cancel],
+        Kind::Scan => vec![Action::Stop],
+        Kind::Progress => vec![Action::Notice(0), Action::Notice(1)],
+        Kind::Command => vec![Action::Go],
+        Kind::Restart => vec![Action::Restart],
+        Kind::Files => vec![Action::ToPhone, Action::Analyze, Action::Empty],
         Kind::Music => vec![Action::PlayPause, Action::Next],
-        Kind::Eject | Kind::Progress | Kind::Windows => Vec::new(),
+        Kind::Eject | Kind::Windows => Vec::new(),
     };
     match place {
         Place::Bar if kind.has_capsule() => list.extend([Action::ToIsland, Action::Hide]),
@@ -191,6 +282,13 @@ mod tests {
             armed: false,
             ending: false,
             no_bar: false,
+            no_room: false,
+            no_window: false,
+            no_phone: false,
+            no_scan: false,
+            quiet: false,
+            buttons: Vec::new(),
+            icon: ActivityIcon::Kind,
         }
     }
 
@@ -348,6 +446,19 @@ mod tests {
     }
 
     #[test]
+    fn what_the_bar_has_no_room_for_shows_on_the_island() {
+        let mut places = Places::default();
+        places.set(Kind::Eject, Place::Bar);
+        let mut eject = activity(1, Kind::Eject, 0);
+        assert!(!eject.on_island(&places));
+        eject.no_room = true;
+        assert_eq!(eject.shown_at(&places), Place::Island);
+        assert!(!eject.actions(Place::Island).contains(&Action::ToBar));
+        places.set(Kind::Eject, Place::Hidden);
+        assert!(!eject.on_island(&places));
+    }
+
+    #[test]
     fn ringing_never_collapses() {
         let mut call = wide(1, Kind::Call, None);
         call.ringing = true;
@@ -392,7 +503,7 @@ mod tests {
 
         // Only kinds with a capsule of their own go to the bar.
         assert!(actions(Kind::Music, Place::Island).contains(&Action::ToBar));
-        for kind in [Kind::Call, Kind::Eject, Kind::Progress, Kind::Windows] {
+        for kind in [Kind::Call, Kind::Attention, Kind::Files, Kind::Windows] {
             assert!(!actions(kind, Place::Island).contains(&Action::ToBar));
             assert!(!actions(kind, Place::Hidden).contains(&Action::ToBar));
         }
@@ -400,5 +511,40 @@ mod tests {
             actions(Kind::Transfer, Place::Bar),
             [Action::Cancel, Action::ToIsland, Action::Hide]
         );
+    }
+
+    #[test]
+    fn only_the_contract_keys_are_verbs() {
+        assert_eq!(NoticeVerb::of("cancel"), Some(NoticeVerb::Cancel));
+        assert_eq!(NoticeVerb::of("pause"), Some(NoticeVerb::Pause));
+        assert_eq!(NoticeVerb::of("resume"), Some(NoticeVerb::Resume));
+        assert_eq!(NoticeVerb::of("Cancel"), None);
+        assert_eq!(NoticeVerb::of("open"), None);
+    }
+
+    #[test]
+    fn a_live_notice_has_the_buttons_it_brought() {
+        let mut work = activity(1, Kind::Progress, 0);
+        assert_eq!(work.actions(Place::Hidden)[0], Action::ToIsland);
+        work.buttons.push(NoticeButton {
+            label: "Pause".to_owned(),
+            verb: None,
+        });
+        assert_eq!(
+            work.actions(Place::Island),
+            [Action::Notice(0), Action::ToBar, Action::Hide]
+        );
+    }
+
+    #[test]
+    fn an_unknown_bar_place_falls_back() {
+        let places: Places = serde_json::from_str(
+            r#"{"attention":"bar","files":"bar","progress":"shelf","scan":"bar"}"#,
+        )
+        .expect("reads");
+        for kind in [Kind::Attention, Kind::Files, Kind::Progress] {
+            assert!(activity(1, kind, 0).on_island(&places), "{kind:?}");
+        }
+        assert_eq!(places.get(Kind::Scan), Place::Bar);
     }
 }

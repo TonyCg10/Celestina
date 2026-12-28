@@ -70,6 +70,7 @@ pub fn page_key() -> Key {
 
 mod data;
 mod glance;
+mod live;
 mod page_menu;
 mod page_read;
 mod panes;
@@ -100,6 +101,8 @@ pub enum Message {
     /// A file for a download was reserved (`None`: it could not be).
     /// The `bool`: the chosen folder was not used.
     Reserved(ReserveJob, Option<PathBuf>, bool),
+    /// Cancel was pressed on a download's live notice.
+    LiveCancel(berilo_engine::DownloadId),
     /// A finished download was classified.
     Classified(PathBuf, downloads::Finished),
     /// A worker ended or a timer ran out: look at the sheets again.
@@ -315,6 +318,10 @@ pub struct Browser<E: Host> {
     /// The data directory (downloads never go inside it).
     data: PathBuf,
     sender: Option<Sender<Message>>,
+    /// The downloads' live notices, from the first one on.
+    live: Option<downloads::live::LiveNotice>,
+    /// The view behind each notice of `live`.
+    live_shown: downloads::live::Shown,
     /// A sheet whose text fields still wait for their first text.
     fill: Option<SheetId>,
     wake_pending: bool,
@@ -396,6 +403,8 @@ impl<E: Host> Browser<E> {
             guard: Guard::new(Instant::now()),
             data,
             sender: None,
+            live: None,
+            live_shown: Default::default(),
             fill: None,
             wake_pending: false,
             vault: crate::vault::control::Control::new(&crate::copy::VAULT_TEXTS),
@@ -1019,9 +1028,14 @@ impl<E: Host> Browser<E> {
             self.tabs.apply(&mut self.profile, event);
         }
         let mut downloads_moved = false;
+        let mut notices_moved = false;
         for event in &events {
             tasks.extend(self.guard.on_event(event, now));
             downloads_moved |= matches!(event, EngineEvent::Download { .. });
+            notices_moved |= matches!(
+                event,
+                EngineEvent::Download { .. } | EngineEvent::Closed { .. }
+            );
             redraw |= matches!(
                 event,
                 EngineEvent::Request { .. }
@@ -1032,6 +1046,9 @@ impl<E: Host> Browser<E> {
                         ..
                     }
             );
+        }
+        if notices_moved {
+            self.publish_downloads(&events);
         }
         for event in events {
             match event {
@@ -2600,6 +2617,7 @@ impl<E: Host + 'static> Browser<E> {
                 self.sync_downloads();
                 self.apply(effects, cx);
             }
+            Message::LiveCancel(id) => self.cancel_from_notice(id),
             Message::Classified(path, finished) => {
                 let tasks = self.guard.classified(&path, finished);
                 let _no_effects = self.run_tasks(tasks);

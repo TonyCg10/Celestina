@@ -55,7 +55,7 @@ const FACE_GRAPHEMES: usize = 32;
 pub struct Media;
 
 /// The open area.
-fn key() -> Key {
+pub(crate) fn key() -> Key {
     Key::named("media")
 }
 
@@ -297,6 +297,7 @@ mod tests {
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
             asking: None,
+            live: &[],
         })
     }
 

@@ -14,6 +14,8 @@ use std::{
 use berilo_core::download::{classify, folder_refused, numbered, safe_name, Class};
 use berilo_engine::{DownloadId, DownloadState, ViewId};
 
+pub mod live;
+
 /// Collisions tried before giving up on a name.
 const MAX_ATTEMPTS: u32 = 1000;
 /// Bytes read to recognise an executable by its content.

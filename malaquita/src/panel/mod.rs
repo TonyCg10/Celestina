@@ -1,6 +1,7 @@
 //! The bottom panel of the running operation: the queue (one at a time), the progress, «Ver
 //! registro», the review stop and what each outcome says.
 
+pub mod live;
 pub mod run;
 pub mod steps;
 

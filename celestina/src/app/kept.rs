@@ -7,7 +7,7 @@ use celestina_settings::shell_file::{Duty, Settings};
 use celestina_shell::melibea::BubbleAnchor;
 use celestina_wayland::{InputEvent, Margin, OutputId, RuntimeCtl, SurfaceCtl, SurfaceId};
 
-use super::{focused_output, App};
+use super::{drop_area::on_output, focused_output, App};
 use crate::{
     capture, catcher,
     message::Message,
@@ -25,6 +25,7 @@ impl App {
         let outcome = self.sync_kept();
         self.apply_kept(outcome, ctl);
         self.refresh_live(ctl);
+        self.follow_drop_areas();
     }
 
     pub(super) fn sync_kept(&mut self) -> shelf::Outcome {
@@ -112,13 +113,7 @@ impl App {
         let name = focused_output(self.model.as_ref())?;
         let island = self.islands.iter().find(|s| s.island.output() == name)?;
         let rect = island.island.kept_rect()?;
-        BubbleAnchor::new(
-            name,
-            rect.x.into(),
-            rect.y.into(),
-            rect.w.into(),
-            rect.h.into(),
-        )
+        on_output(name, rect)
     }
 
     /// The thumbnails open under the Island on `island`; again closes them, and

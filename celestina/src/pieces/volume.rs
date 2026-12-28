@@ -158,6 +158,7 @@ mod tests {
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
             asking: None,
+            live: &[],
         })
     }
 

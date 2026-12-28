@@ -25,7 +25,9 @@ pub use backend::GpuError;
 pub use celestina_wayland::Rect;
 pub use color::{Color, ColorError};
 pub use haze::{silhouette_slices, silhouette_slices_within, HazePlan};
-pub use icon::{broad_icon_dir, default_icon_dirs, icon_in_dir, peer_icon_file, IconKey, PixmapId};
+pub use icon::{
+    broad_icon_dir, default_icon_dirs, glyph_rgba, icon_in_dir, peer_icon_file, IconKey, PixmapId,
+};
 pub use lines::{TextLines, GIANT_LINE};
 pub use offscreen::Rgba8Image;
 pub use painter::{AtlasUsage, CutRow, IconThemes, PaintError, Painter};

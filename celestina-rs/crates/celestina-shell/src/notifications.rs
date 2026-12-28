@@ -1,9 +1,8 @@
 // Copied from `celestina-rs/crates/celestina-shell-core/src/notifications.rs`
 // at 7175df087e4f2c7dda33e6ca3dfc05d0e3926ce9, adapted: `bounded` and
 // `MAX_TEXT_UNITS` come from `crate::bounded` (the `snapshot` envelope is not
-// copied), the prose about the Qt host's frame is restated for the in-process
-// shell, and `PAGE_HISTORY` with `Notifications::history_page` is new for the
-// Island's history page.
+// copied), and the prose about the Qt host's frame is restated for the
+// in-process shell.
 
 //! What the session's applications are trying to tell the person, and for how
 //! long.
@@ -33,6 +32,7 @@ use crate::{
     media::cover_url_path,
     notification_picture::Pixels,
 };
+use celestina_core::live_hint;
 
 /// How many notifications may be live at once. The stack shows edges at rest
 /// and, hovered, as many as fit the output and a count of the rest, so this
@@ -41,9 +41,6 @@ pub const MAX_VISIBLE: usize = 50;
 /// How many are remembered after they stop being shown. History is a
 /// convenience, not an archive: this shell does not persist it across sessions.
 pub const MAX_HISTORY: usize = 50;
-/// How many of the remembered ones the history page shows, newest first. The
-/// page is a glance at what just happened, not a scrollback of all fifty.
-pub const PAGE_HISTORY: usize = 20;
 pub const MAX_APP_NAME_CHARS: usize = 64;
 pub const MAX_SUMMARY_CHARS: usize = 120;
 /// A body is free text from another process, so it is bounded by the one
@@ -65,6 +62,15 @@ const DEFAULT_NORMAL_MS: u64 = 10_000;
 /// hour is either broken or helping itself to the session's attention; it gets
 /// a long time, not an unbounded one.
 pub const MAX_TIMEOUT_MS: u64 = 60_000;
+
+/// The buttons a live activity shows.
+pub const MAX_LIVE_BUTTONS: usize = 2;
+pub const MAX_LIVE_LABEL_CHARS: usize = 24;
+/// The action a click on the notice itself stands for; it is no button.
+const DEFAULT_ACTION: &str = "default";
+/// How long a progress that no sender vouches for lasts after its last update,
+/// until [`Notifications::set_progress_idle`] says otherwise.
+const DEFAULT_PROGRESS_IDLE_MS: u64 = 120_000;
 
 /// How much the person is expected to care, as the producer sees it.
 ///
@@ -241,6 +247,15 @@ pub struct Incoming {
     pub progress: Option<i64>,
     /// The `transient` hint: it is not kept in the history.
     pub transient: bool,
+    /// The [`live_hint::HINT`] hint: it is an activity, with a progress or not.
+    pub live: bool,
+    /// The `resident` hint: pressing an action does not close it.
+    pub resident: bool,
+    /// It carries `x-canonical-private-synchronous`: the level of a volume or
+    /// a brightness, whose `value` is no work in progress.
+    pub synchronous: bool,
+    /// The unique bus name that sent it.
+    pub sender: Option<String>,
     /// -1 for the server's default, 0 to stay until dismissed, else
     /// milliseconds.
     pub expire_timeout: i32,
@@ -277,7 +292,19 @@ pub struct Notification {
     pub progress: Option<u8>,
     /// Gone for good once it ends: never in the history.
     pub transient: bool,
+    /// Its producer declared it an activity. See [`Self::is_live`].
+    pub live: bool,
+    /// Pressing one of its actions does not close it.
+    pub resident: bool,
+    /// Its value is a level, not a work in progress.
+    pub synchronous: bool,
+    /// Who declared it an activity: it ends when this name leaves the bus.
+    /// `None` for any other notice.
+    pub sender: Option<String>,
+    /// When it arrived. An update of a live activity keeps it.
     pub posted_ms: u64,
+    /// When its producer last sent it.
+    pub updated_ms: u64,
     /// When it stops being shown, or `None` when only a person ends it.
     pub expires_at_ms: Option<u64>,
     /// Whether the person has seen it since it arrived.
@@ -292,6 +319,28 @@ pub struct Notification {
 }
 
 impl Notification {
+    /// Whether it is an activity, which only the Island shows, instead of a
+    /// message: its producer says so, or it reports an unfinished work. A
+    /// transient or synchronous value is a level, not a work, and a critical
+    /// one ("battery at 5 %") is a message the person must see.
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        self.live
+            || (self.progress.is_some_and(|percent| percent < 100)
+                && self.urgency != Urgency::Critical
+                && !self.transient
+                && !self.synchronous)
+    }
+
+    /// The actions a live activity shows as buttons: the first
+    /// [`MAX_LIVE_BUTTONS`], without the one a click on the notice stands for.
+    pub fn live_buttons(&self) -> impl Iterator<Item = &Action> {
+        self.actions
+            .iter()
+            .filter(|action| !self.busy && action.key != DEFAULT_ACTION)
+            .take(MAX_LIVE_BUTTONS)
+    }
+
     /// Whether this action key is one the producer actually offered. A busy
     /// notice offers none: its work is under way and nothing can be pressed.
     #[must_use]
@@ -300,10 +349,12 @@ impl Notification {
     }
 
     /// Whether eviction at [`MAX_VISIBLE`] should spare it in the first
-    /// pass: critical, or a shell notice that stays until its producer ends
+    /// pass: critical, an activity still running (evicted, nothing would
+    /// bring it back), or a shell notice that stays until its producer ends
     /// it.
     fn is_sticky(&self) -> bool {
         self.urgency == Urgency::Critical
+            || self.is_live()
             || (matches!(self.origin, Origin::Shell(_)) && self.expires_at_ms.is_none())
     }
 }
@@ -385,7 +436,7 @@ impl PausableClock {
 /// session.
 #[must_use]
 pub fn capabilities() -> &'static [&'static str] {
-    &["actions", "body", "icon-static"]
+    &["actions", "body", "icon-static", live_hint::CAPABILITY]
 }
 
 fn read_actions(flat: &[String], danger: Option<&str>) -> Vec<Action> {
@@ -424,12 +475,25 @@ fn deadline(incoming: &Incoming, urgency: Urgency, now_ms: u64) -> Option<u64> {
 ///
 /// Ids are never reused, so an answer about a notification can never land on a
 /// later one that happens to occupy its slot.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Notifications {
     live: Vec<Notification>,
     history: Vec<Notification>,
     last_id: u32,
     quiet: bool,
+    progress_idle_ms: u64,
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self {
+            live: Vec::new(),
+            history: Vec::new(),
+            last_id: 0,
+            quiet: false,
+            progress_idle_ms: DEFAULT_PROGRESS_IDLE_MS,
+        }
+    }
 }
 
 impl Notifications {
@@ -449,6 +513,17 @@ impl Notifications {
         self.quiet = quiet;
     }
 
+    /// How long an activity known only by its `value` lasts after its last
+    /// update. Those already posted get their new deadline at once.
+    pub fn set_progress_idle(&mut self, ms: u64) {
+        self.progress_idle_ms = ms;
+        for entry in &mut self.live {
+            if entry.is_live() && !entry.live {
+                entry.expires_at_ms = Some(entry.updated_ms.saturating_add(ms));
+            }
+        }
+    }
+
     fn next_id(&mut self) -> u32 {
         // Zero is the specification's "no notification", so it is never an id.
         self.last_id = self.last_id.checked_add(1).unwrap_or(1);
@@ -460,7 +535,7 @@ impl Notifications {
     }
 
     fn remember(&mut self, entry: Notification) {
-        if entry.transient {
+        if entry.transient || entry.is_live() {
             return;
         }
         self.history.insert(0, entry);
@@ -496,7 +571,7 @@ impl Notifications {
             .clone()
             .map(Image::Pixels)
             .or_else(|| Image::read(&incoming.app_icon));
-        let entry = Notification {
+        let mut entry = Notification {
             id,
             app_name: bounded(incoming.app_name.trim(), MAX_APP_NAME_CHARS),
             summary: bounded(incoming.summary.trim(), MAX_SUMMARY_CHARS),
@@ -522,7 +597,12 @@ impl Notifications {
             urgency,
             progress: incoming.progress.map(|value| value.clamp(0, 100) as u8),
             transient: incoming.transient,
+            live: incoming.live,
+            resident: incoming.resident,
+            synchronous: incoming.synchronous,
+            sender: incoming.sender.clone().filter(|_| incoming.live),
             posted_ms: now_ms,
+            updated_ms: now_ms,
             expires_at_ms: deadline(incoming, urgency, now_ms),
             // A replacement is news again: a person who already looked has not
             // seen what it just became.
@@ -531,6 +611,19 @@ impl Notifications {
             busy: incoming.busy && shell,
             icon_role: incoming.icon_role.filter(|_| shell),
         };
+        if entry.is_live() {
+            // Its producer ends it by closing it or by leaving the bus. A
+            // progress nobody declared has no sender to watch (`notify-send`
+            // leaves at once), so it ends when its updates do.
+            entry.expires_at_ms =
+                (!entry.live).then(|| now_ms.saturating_add(self.progress_idle_ms));
+            if let Some(known) = replaced
+                .map(|position| &self.live[position])
+                .filter(|known| known.is_live())
+            {
+                entry.posted_ms = known.posted_ms;
+            }
+        }
 
         match replaced {
             Some(position) => self.live[position] = entry,
@@ -617,6 +710,20 @@ impl Notifications {
         Some(Closed { id, reason })
     }
 
+    /// Ends the activities `sender` declared: it left the bus, so nobody will
+    /// update or close them.
+    pub fn close_owner(&mut self, sender: &str) -> Vec<Closed> {
+        let left: Vec<u32> = self
+            .live
+            .iter()
+            .filter(|entry| entry.sender.as_deref() == Some(sender))
+            .map(|entry| entry.id)
+            .collect();
+        left.into_iter()
+            .filter_map(|id| self.close(id, CloseReason::Undefined))
+            .collect()
+    }
+
     /// Ends everything whose deadline has passed, oldest first.
     pub fn expire(&mut self, now_ms: u64) -> Vec<Closed> {
         let due: Vec<u32> = self
@@ -631,10 +738,16 @@ impl Notifications {
             .collect()
     }
 
-    /// Ends every live notification as dismissed, oldest first. Critical ones
-    /// go too: this is the person clearing the stack, not a timeout.
+    /// Ends every notification of the stack as dismissed, oldest first.
+    /// Critical ones go too: this is the person clearing the stack, not a
+    /// timeout. The activities stay: they are not in the stack.
     pub fn dismiss_all(&mut self) -> Vec<Closed> {
-        let ids: Vec<u32> = self.live.iter().map(|entry| entry.id).collect();
+        let ids: Vec<u32> = self
+            .live
+            .iter()
+            .filter(|entry| !entry.is_live())
+            .map(|entry| entry.id)
+            .collect();
         ids.into_iter()
             .filter_map(|id| self.close(id, CloseReason::Dismissed))
             .collect()
@@ -679,18 +792,20 @@ impl Notifications {
         None
     }
 
-    /// What a surface should show, newest last.
+    /// Everything that has not ended, activities included, newest last.
     #[must_use]
     pub fn live(&self) -> &[Notification] {
         &self.live
     }
 
     /// What a surface may show as toasts right now. While quiet, only critical
-    /// notifications interrupt; everything else waits in history.
+    /// notifications interrupt; everything else waits in history. An activity
+    /// is never a toast.
     #[must_use]
     pub fn toasts(&self) -> Vec<&Notification> {
         self.live
             .iter()
+            .filter(|entry| !entry.is_live())
             .filter(|entry| !self.quiet || entry.urgency == Urgency::Critical)
             .collect()
     }
@@ -701,17 +816,13 @@ impl Notifications {
         &self.history
     }
 
-    /// The part of the history the history page shows: the newest
-    /// [`PAGE_HISTORY`] entries, newest first.
-    #[must_use]
-    pub fn history_page(&self) -> &[Notification] {
-        &self.history[..self.history.len().min(PAGE_HISTORY)]
-    }
-
     /// How many the person has not seen — the panel's indicator.
     #[must_use]
     pub fn unread(&self) -> usize {
-        self.live.iter().filter(|entry| !entry.read).count()
+        self.live
+            .iter()
+            .filter(|entry| !entry.read && !entry.is_live())
+            .count()
             + self.history.iter().filter(|entry| !entry.read).count()
     }
 
@@ -1519,5 +1630,141 @@ mod tests {
         }
         store.close(id, CloseReason::Requested);
         assert!(store.history().is_empty(), "a transient one is not kept");
+    }
+
+    fn working(value: i64) -> Incoming {
+        Incoming {
+            progress: Some(value),
+            ..incoming("copy")
+        }
+    }
+
+    fn declared(sender: &str) -> Incoming {
+        Incoming {
+            live: true,
+            sender: Some(sender.to_owned()),
+            ..incoming("copy")
+        }
+    }
+
+    #[test]
+    fn a_live_notice_is_no_toast() {
+        let mut server = Notifications::new();
+        let mut critical = declared(":1.7");
+        critical.urgency = Urgency::Critical;
+        let id = server.post(&critical, 0);
+        server.post(&working(40), 0);
+        assert_eq!(server.live().len(), 2);
+        assert!(server.toasts().is_empty());
+        assert_eq!(server.unread(), 0);
+        assert!(server.dismiss_all().is_empty(), "it is not in the stack");
+
+        server.close(id, CloseReason::Requested);
+        assert!(server.history().is_empty());
+        assert!(capabilities().contains(&live_hint::CAPABILITY));
+    }
+
+    #[test]
+    fn a_live_notice_leaves_with_its_sender() {
+        let mut server = Notifications::new();
+        let one = server.post(&declared(":1.7"), 0);
+        let two = server.post(&declared(":1.8"), 0);
+        let plain = server.post(
+            &Incoming {
+                sender: Some(":1.7".to_owned()),
+                expire_timeout: 0,
+                ..incoming("message")
+            },
+            0,
+        );
+        assert!(server.expire(u64::MAX).is_empty(), "no deadline of its own");
+        assert_eq!(
+            server.close_owner(":1.7"),
+            [Closed {
+                id: one,
+                reason: CloseReason::Undefined
+            }]
+        );
+        let left: Vec<u32> = server.live().iter().map(|entry| entry.id).collect();
+        assert_eq!(left, [two, plain], "a message outlives its sender");
+    }
+
+    #[test]
+    fn a_third_party_progress_expires_when_idle() {
+        let mut server = Notifications::new();
+        let mut work = working(40);
+        // What it asks for does not matter: neither forever nor at once.
+        work.expire_timeout = 0;
+        let id = server.post(&work, 1_000);
+        work.replaces_id = id;
+        work.expire_timeout = 1;
+        server.post(&work, 61_000);
+        let entry = &server.live()[0];
+        assert_eq!((entry.posted_ms, entry.updated_ms), (1_000, 61_000));
+        assert!(server.expire(180_999).is_empty());
+        server.set_progress_idle(30_000);
+        assert!(server.expire(90_999).is_empty());
+        assert_eq!(server.expire(91_000).len(), 1);
+        assert!(server.history().is_empty());
+    }
+
+    #[test]
+    fn a_synchronous_value_is_no_activity() {
+        let mut server = Notifications::new();
+        for (synchronous, transient) in [(true, false), (false, true)] {
+            server.post(
+                &Incoming {
+                    synchronous,
+                    transient,
+                    ..working(40)
+                },
+                0,
+            );
+        }
+        assert!(server.live().iter().all(|entry| !entry.is_live()));
+        assert_eq!(server.toasts().len(), 2);
+        assert_eq!(server.expire(DEFAULT_NORMAL_MS).len(), 2);
+    }
+
+    #[test]
+    fn a_critical_value_is_still_a_banner() {
+        let mut server = Notifications::new();
+        server.post(
+            &Incoming {
+                urgency: Urgency::Critical,
+                ..working(5)
+            },
+            0,
+        );
+        assert!(!server.live()[0].is_live());
+        assert_eq!(server.toasts().len(), 1);
+    }
+
+    #[test]
+    fn a_full_stack_keeps_the_running_work() {
+        let mut server = Notifications::new();
+        let work = server.post(&working(40), 0);
+        for index in 0..MAX_VISIBLE + 5 {
+            server.post(&incoming(&format!("message {index}")), 1);
+        }
+        assert!(server.live().iter().any(|entry| entry.id == work));
+    }
+
+    #[test]
+    fn a_finished_progress_is_a_plain_notice() {
+        let finished = [working(100), incoming("done")];
+        for mut last in finished {
+            let mut server = Notifications::new();
+            let id = server.post(&working(99), 0);
+            last.replaces_id = id;
+            assert_eq!(server.post(&last, 5_000), id);
+            let entry = &server.live()[0];
+            assert!(!entry.is_live() && !entry.read);
+            assert_eq!(entry.posted_ms, 5_000, "a message of now");
+            assert_eq!(server.toasts().len(), 1);
+            assert_eq!(server.unread(), 1);
+            assert_eq!(server.expire(5_000 + DEFAULT_NORMAL_MS).len(), 1);
+            assert_eq!(server.history().len(), 1);
+        }
     }
 }

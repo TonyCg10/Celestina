@@ -14,10 +14,11 @@
 //!   Each line is parsed on its own ([`parse_event`]) rather than through
 //!   `niri_ipc::socket::Socket::read_events`, because the author's patched
 //!   niri emits events newer than niri-ipc 26.4.0 (`MinimizedWindowsChanged`,
-//!   the binding mode event). A variant unknown to niri-ipc is tried as the
+//!   the interactive move events, the binding mode event). A variant unknown
+//!   to niri-ipc is tried as a move event ([`parse_move_event`]), then as the
 //!   binding mode event ([`parse_mode_event`]): one that reads is published at
-//!   once as [`StreamNews::Mode`], not coalesced nor logged.
-//!   Any other unknown variant, a malformed line of that one included, is logged
+//!   once as [`StreamNews::Move`] or [`StreamNews::Mode`], not coalesced nor
+//!   logged. Any other unknown variant, a malformed line of those included, is logged
 //!   once per name and skipped, and the stream continues. The fork's
 //!   `is_unresponsive` field of a window, which niri-ipc 26.4.0 drops, is read
 //!   from the raw `WindowsChanged` and `WindowOpenedOrChanged` lines
@@ -27,14 +28,17 @@
 //!   complete JSON but does not decode is logged once per name and skipped
 //!   too. Only a closed connection (which is also what a truncated line
 //!   means) or a failure to connect ends the session; the worker then
-//!   publishes "no mode" if a binding mode was active and an empty model, so the Island shows its fallback,
+//!   publishes [`MoveEvent::Lost`] if a move was in flight, "no mode" if a binding mode was active and an empty model, so the Island shows its fallback,
 //!   and reconnects after one second.
 //! - **requests** — takes [`NiriRequest`]s from a queue of [`REQUEST_QUEUE`]
 //!   and writes each as one hand-built line over a short-lived socket of its
 //!   own, then reads one bounded reply line ([`exchange`]). A typed request is
-//!   the line `niri_ipc` would write; Melibea's veil actions (CEL-D-040),
-//!   which niri-ipc 26.4.0 lacks, are written by hand. A niri that cannot
-//!   read them answers once and is not asked again ([`ForkActions`]). The answer to `VeilOut` goes back
+//!   the line `niri_ipc` would write; Melibea's veil actions (CEL-D-040) and
+//!   drop area actions (CEL-D-050), which niri-ipc 26.4.0 lacks, are written
+//!   by hand. A niri that cannot read a family of them answers once and is not
+//!   asked again ([`ForkActions`]), about the drop areas until the stream is
+//!   lost. Whether it takes those goes to the loop as
+//!   [`Message::NiriDropAreas`]. The answer to `VeilOut` goes back
 //!   to the loop as [`Message::VeilAnswered`], within
 //!   [`celestina_shell::veil::VEIL_CAP`] whatever niri does. A full queue
 //!   refuses at once ([`NiriProvider::request`]), never building a backlog.
@@ -53,6 +57,7 @@ use std::time::{Duration, Instant};
 use celestina_core::desktop_entry::{self, DesktopEntry, Locale};
 use celestina_shell::bounded::{bounded, MAX_TEXT_UNITS};
 use celestina_shell::coalesce::Coalescer;
+use celestina_shell::melibea::BubbleAnchor;
 use celestina_shell::veil::VEIL_CAP;
 use celestina_shell::workspace_groups::MAX_NAME_CHARS;
 use celestina_shell::workspace_map::MAX_APP_ID_CHARS;
@@ -64,6 +69,7 @@ use niri_ipc::{Action, Event, Reply, Request, Response, WorkspaceReferenceArg};
 use crate::message::Message;
 use crate::providers::niri_casts::Casts;
 use crate::providers::niri_mode::parse_mode_event;
+use crate::providers::niri_move::{parse_move_event, MoveEvent};
 use crate::providers::niri_unresponsive::{mark_unresponsive, parse_unresponsive, FlagUpdate};
 use crate::providers::Worker;
 
@@ -137,6 +143,8 @@ pub struct Window {
     /// pings; `false` out of [`reduce`] (see [`mark_unresponsive`]) and on a
     /// stock niri.
     pub is_unresponsive: bool,
+    /// The window asked for attention and has not been focused since.
+    pub is_urgent: bool,
 }
 
 /// Rounds a compositor pixel value to whole pixels, saturating at the `i32`
@@ -167,12 +175,21 @@ pub struct NiriModel {
     pub casts: Vec<ScreenCast>,
 }
 
+/// Whether niri can stop a screencast, the surest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stoppable {
+    /// niri's own PipeWire screencast.
+    Always,
+    /// An image copy: only a niri that also takes the drop areas stops it.
+    NewNiri,
+    Never,
+}
+
 /// A screencast session that is streaming.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScreenCast {
     pub session_id: u64,
-    /// niri can stop it: only a PipeWire one.
-    pub stoppable: bool,
+    pub stop: Stoppable,
 }
 
 /// How many application ids [`AppIcons`] remembers. A session has tens of
@@ -311,6 +328,17 @@ pub enum NiriRequest {
     VeilOut,
     /// Melibea (U07): the shell is ready, or fade the black veil in now.
     VeilIn,
+    /// Melibea (U16): a window dropped in `area` is minimized and flies to
+    /// `anchor`; a dragged one is near it within `reach` px.
+    SetMinimizeDropArea {
+        area: BubbleAnchor,
+        reach: f64,
+        anchor: Option<BubbleAnchor>,
+    },
+    /// Melibea (U16): `output` takes no drop any more.
+    ClearMinimizeDropArea {
+        output: String,
+    },
 }
 
 impl NiriRequest {
@@ -338,7 +366,10 @@ impl NiriRequest {
             Self::Quit { skip_confirmation } => Some(Action::Quit {
                 skip_confirmation: *skip_confirmation,
             }),
-            Self::VeilOut | Self::VeilIn => None,
+            Self::VeilOut
+            | Self::VeilIn
+            | Self::SetMinimizeDropArea { .. }
+            | Self::ClearMinimizeDropArea { .. } => None,
         }
     }
 
@@ -348,6 +379,8 @@ impl NiriRequest {
         match self {
             Self::VeilOut => Some(VEIL_OUT),
             Self::VeilIn => Some(VEIL_IN),
+            Self::SetMinimizeDropArea { .. } => Some(SET_DROP_AREA),
+            Self::ClearMinimizeDropArea { .. } => Some(CLEAR_DROP_AREA),
             _ => None,
         }
     }
@@ -361,6 +394,27 @@ impl NiriRequest {
         match self {
             Self::VeilOut => Ok(r#"{"Action":{"VeilOut":{}}}"#.to_owned()),
             Self::VeilIn => Ok(r#"{"Action":{"VeilIn":{}}}"#.to_owned()),
+            Self::SetMinimizeDropArea {
+                area,
+                reach,
+                anchor,
+            } => {
+                let area = serde_json::to_string(area)?;
+                let anchor = match anchor {
+                    Some(anchor) => format!(r#","anchor":{}"#, serde_json::to_string(anchor)?),
+                    None => String::new(),
+                };
+                let reach = serde_json::to_string(reach)?;
+                Ok(format!(
+                    r#"{{"Action":{{"{SET_DROP_AREA}":{{"area":{area},"reach":{reach}{anchor}}}}}}}"#
+                ))
+            }
+            Self::ClearMinimizeDropArea { output } => {
+                let output = serde_json::to_string(output)?;
+                Ok(format!(
+                    r#"{{"Action":{{"{CLEAR_DROP_AREA}":{{"output":{output}}}}}}}"#
+                ))
+            }
             // The typed ones; `action` is `Some` for each, and a `None` would
             // encode as JSON `null`, which niri refuses.
             typed => serde_json::to_string(&typed.action().map(Request::Action)),
@@ -371,30 +425,57 @@ impl NiriRequest {
 /// The fork action names of Melibea's veil.
 const VEIL_OUT: &str = "VeilOut";
 const VEIL_IN: &str = "VeilIn";
+/// Those of its drop areas.
+const SET_DROP_AREA: &str = "SetMinimizeDropArea";
+const CLEAR_DROP_AREA: &str = "ClearMinimizeDropArea";
+
+/// Whether the fork action `name` is of the drop areas: a niri with the veil
+/// may lack them, so they are a family of their own.
+fn is_drop_area(name: &str) -> bool {
+    name == SET_DROP_AREA || name == CLEAR_DROP_AREA
+}
 
 /// What the request worker knows about the fork's actions on this compositor.
 #[derive(Debug, Default)]
 pub struct ForkActions {
-    /// niri could not read a fork action: none is sent again.
-    absent: bool,
+    /// niri could not read a veil action: none is sent again.
+    veil_absent: bool,
+    /// niri could not read a drop area action: none is sent again until
+    /// [`ForkActions::reconnected`].
+    area_absent: bool,
     /// Names whose other refusal was already reported.
     reported: HashSet<&'static str>,
 }
 
 impl ForkActions {
-    /// The compositor answered that it cannot read a fork action: none is sent
-    /// again.
+    /// The compositor answered that it cannot read the family of the fork
+    /// action `name`: it is not sent.
     #[must_use]
-    pub fn absent(&self) -> bool {
-        self.absent
+    pub fn absent(&self, name: &str) -> bool {
+        if is_drop_area(name) {
+            self.area_absent
+        } else {
+            self.veil_absent
+        }
+    }
+
+    /// The compositor may be another one now: it is asked about the drop areas
+    /// again.
+    pub fn reconnected(&mut self) {
+        self.area_absent = false;
     }
 
     /// Records niri's refusal `message` of the fork action `name`; whether to
-    /// log it (the first time they are found absent, and the first other
+    /// log it (the first time its family is found absent, and the first other
     /// refusal of each name).
     pub fn refused(&mut self, name: &'static str, message: &str) -> bool {
         if message.starts_with(UNREADABLE_REQUEST) {
-            !std::mem::replace(&mut self.absent, true)
+            let absent = if is_drop_area(name) {
+                &mut self.area_absent
+            } else {
+                &mut self.veil_absent
+            };
+            !std::mem::replace(absent, true)
         } else {
             self.reported.insert(name)
         }
@@ -587,6 +668,7 @@ pub fn reduce(state: &EventStreamState) -> NiriModel {
             pid: window.pid.filter(|pid| *pid > 1),
             app_name: None,
             is_unresponsive: false,
+            is_urgent: window.is_urgent,
         })
         .collect();
     windows.sort_by(|a, b| a.workspace_id.cmp(&b.workspace_id).then(a.id.cmp(&b.id)));
@@ -775,7 +857,7 @@ pub(super) fn read_line_bounded(
 
 /// Starts the stream worker and the request worker.
 ///
-/// The stream worker publishes [`Message::Niri`] and
+/// The stream worker publishes [`Message::Niri`], [`Message::NiriMove`] and
 /// [`Message::NiriMode`] through `sender`; the returned [`NiriProvider`] queues requests for the
 /// request worker. When `shutdown` is raised the stream worker stops within a
 /// quarter second and the request worker once its current request (if any)
@@ -793,10 +875,20 @@ pub fn spawn(
     let path = std::env::var_os(SOCKET_PATH_ENV).map(PathBuf::from);
     let request_path = path.clone();
     let answers = sender.clone();
+    let lost = Arc::new(AtomicBool::new(false));
+    let stream_lost = Arc::clone(&lost);
     let stream = Worker::spawn("niri-stream", shutdown, move || {
         let mut publish = |news: StreamNews| {
             let message = match news {
-                StreamNews::Model(model) => Message::Niri(model),
+                StreamNews::Model(model) => {
+                    if model.outputs.is_empty() {
+                        // The withdrawn model of a lost connection. Raised
+                        // before the loop hears of it and asks again.
+                        stream_lost.store(true, Ordering::Release);
+                    }
+                    Message::Niri(model)
+                }
+                StreamNews::Move(event) => Message::NiriMove(event),
                 StreamNews::Mode(mode) => Message::NiriMode(mode),
             };
             sender.send(message).is_ok()
@@ -806,21 +898,28 @@ pub fn spawn(
     let (requests, queue) = mpsc::sync_channel(REQUEST_QUEUE);
     let request_shutdown = Arc::clone(shutdown);
     let request = Worker::spawn("niri-requests", shutdown, move || {
-        let answer = |handled| {
-            if answers.send(Message::VeilAnswered(handled)).is_err() {
-                tracing::debug!("niri: the loop is gone; the veil's answer is dropped");
+        let answer = |message| {
+            if answers.send(message).is_err() {
+                tracing::debug!("niri: the loop is gone; an answer is dropped");
             }
         };
-        request_worker(request_path.as_deref(), &queue, &request_shutdown, &answer);
+        request_worker(
+            request_path.as_deref(),
+            &queue,
+            &request_shutdown,
+            &lost,
+            &answer,
+        );
     })?;
     Ok((NiriProvider { requests }, stream, request))
 }
 
 /// What the stream worker hands its sink: the reduced state, coalesced, or
-/// the binding mode of the author's niri, at once.
+/// the move events and the binding mode of the author's niri, at once.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StreamNews {
     Model(NiriModel),
+    Move(MoveEvent),
     /// The active binding mode; `None` when there is none.
     Mode(Option<String>),
 }
@@ -828,6 +927,8 @@ pub enum StreamNews {
 /// What a session had in flight when it ended.
 #[derive(Debug, Default)]
 struct InFlight {
+    /// A move started and has not ended.
+    moving: bool,
     /// The last binding mode published was one, not "none".
     mode: bool,
 }
@@ -841,7 +942,8 @@ enum Ended {
 
 /// Runs sessions against the socket at `path` until shutdown or until the
 /// loop is gone, withdrawing the model whenever a session that published one
-/// ends (after "no mode" when it ended during a binding mode), and reconnecting after [`RECONNECT_DELAY`].
+/// ends (after [`MoveEvent::Lost`] when it ended mid-move and "no mode" when
+/// it ended during a binding mode), and reconnecting after [`RECONNECT_DELAY`].
 ///
 /// A panic inside a session (a reducer `expect` not caught by
 /// [`check_applicable`]) is caught here and handled as a failed session, so
@@ -880,7 +982,11 @@ fn stream_worker(
                 }
             }
         }
-        // The last model is no longer the compositor's state.
+        // A move in flight cannot end on a stream that is gone, and the last
+        // model is no longer the compositor's state.
+        if in_flight.moving && !publish(StreamNews::Move(MoveEvent::Lost)) {
+            return;
+        }
         if in_flight.mode && !publish(StreamNews::Mode(None)) {
             return;
         }
@@ -927,9 +1033,9 @@ fn millis_since(start: Instant) -> u64 {
 
 /// One connection to the socket at `path`, from the handshake until it ends.
 ///
-/// Every changed model and binding mode goes to
+/// Every changed model, move event and binding mode goes to
 /// `publish`, which answers `false` once the loop is gone; `published` records
-/// whether a model went out and `in_flight` what else is owed (a
+/// whether a model went out and `in_flight` what else is owed (a move or a
 /// binding mode not left), so the caller can
 /// withdraw all when the connection is lost.
 fn session(
@@ -1051,7 +1157,12 @@ fn session(
                 }
             }
             Ok(None) => {
-                if let Some(mode) = parse_mode_event(text) {
+                if let Some(event) = parse_move_event(text) {
+                    in_flight.moving = !matches!(event, MoveEvent::Ended { .. });
+                    if !publish(StreamNews::Move(event)) {
+                        return Ok(Ended::RuntimeGone);
+                    }
+                } else if let Some(mode) = parse_mode_event(text) {
                     in_flight.mode = mode.is_some();
                     if !publish(StreamNews::Mode(mode)) {
                         return Ok(Ended::RuntimeGone);
@@ -1145,23 +1256,42 @@ fn next_line(
     }
 }
 
-/// Sends each queued request; the answer to a `VeilOut` goes to `answer`.
+/// Sends each queued request; the answer to a `VeilOut`, and whether niri
+/// takes the drop areas, go to `answer`. `lost` is raised when the stream loses
+/// its connection. At shutdown the drop areas still queued to be cleared are,
+/// or a niri that outlives the shell would go on minimizing what is dropped
+/// there.
 fn request_worker(
     path: Option<&Path>,
     queue: &Receiver<NiriRequest>,
     shutdown: &AtomicBool,
-    answer: &dyn Fn(bool),
+    lost: &AtomicBool,
+    answer: &dyn Fn(Message),
 ) {
     let mut fork = ForkActions::default();
     loop {
         if shutdown.load(Ordering::Acquire) {
+            for request in queue.try_iter() {
+                let clears = matches!(request, NiriRequest::ClearMinimizeDropArea { .. });
+                if clears && !perform(path, &request, &mut fork) {
+                    return;
+                }
+            }
             return;
         }
         match queue.recv_timeout(POLL) {
             Ok(request) => {
+                if lost.swap(false, Ordering::AcqRel) {
+                    fork.reconnected();
+                }
                 let handled = perform(path, &request, &mut fork);
-                if request == NiriRequest::VeilOut {
-                    answer(handled);
+                match request.fork_name() {
+                    Some(VEIL_OUT) => answer(Message::VeilAnswered(handled)),
+                    // Another refusal says nothing about the family.
+                    Some(name) if is_drop_area(name) && (handled || fork.absent(name)) => {
+                        answer(Message::NiriDropAreas(handled));
+                    }
+                    _ => {}
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -1195,11 +1325,11 @@ fn exchange(path: &Path, line: &str, limit: Option<Duration>) -> io::Result<Repl
 }
 
 /// Sends one request once over a socket of its own and logs what came back;
-/// whether niri handled it. A veil action waits at most [`VEIL_CAP`] for the
+/// whether niri handled it. A fork action waits at most [`VEIL_CAP`] for the
 /// answer, so a silent niri never holds the worker past the shell's own bound.
 fn perform(path: Option<&Path>, request: &NiriRequest, fork: &mut ForkActions) -> bool {
     let fork_name = request.fork_name();
-    if fork_name.is_some() && fork.absent() {
+    if fork_name.is_some_and(|name| fork.absent(name)) {
         return false;
     }
     let limit = fork_name.map(|_| VEIL_CAP);
@@ -1573,14 +1703,14 @@ mod tests {
     #[test]
     fn only_an_unreadable_request_marks_the_fork_absent() {
         let mut fork = ForkActions::default();
-        assert!(!fork.absent());
+        assert!(!fork.absent(VEIL_OUT));
         assert!(fork.refused(VEIL_OUT, "error parsing request: unknown variant `VeilOut`"));
-        assert!(fork.absent());
+        assert!(fork.absent(VEIL_OUT));
         assert!(!fork.refused(VEIL_OUT, "error parsing request: again"));
 
         let mut other = ForkActions::default();
         assert!(other.refused(VEIL_OUT, "no such output"));
-        assert!(!other.absent());
+        assert!(!other.absent(VEIL_OUT));
         assert!(!other.refused(VEIL_OUT, "no such output"));
         assert!(other.refused(VEIL_IN, "no such output"));
     }
@@ -1595,7 +1725,7 @@ mod tests {
         perform(Some(&path), &NiriRequest::VeilOut, &mut fork);
         perform(Some(&path), &NiriRequest::VeilIn, &mut fork);
         perform(Some(&path), &NiriRequest::VeilOut, &mut fork);
-        assert!(fork.absent());
+        assert!(fork.absent(VEIL_OUT));
         assert_eq!(server.join().expect("the fake ends").len(), 1);
 
         let (path, server) = fake_niri_requests("typed-after", vec![r#"{"Ok":"Handled"}"#]);
@@ -1611,7 +1741,7 @@ mod tests {
         );
         let mut fork = ForkActions::default();
         perform(Some(&path), &NiriRequest::VeilIn, &mut fork);
-        assert!(!fork.absent());
+        assert!(!fork.absent(VEIL_OUT));
         perform(Some(&path), &NiriRequest::VeilIn, &mut fork);
         assert_eq!(server.join().expect("the fake ends").len(), 2);
     }
@@ -1629,6 +1759,116 @@ mod tests {
         );
         assert!(NiriRequest::VeilOut.action().is_none());
         assert!(NiriRequest::VeilIn.action().is_none());
+    }
+
+    fn drop_area(x: f64) -> BubbleAnchor {
+        BubbleAnchor::new("DP-1", x, 0.0, 252.0, 100.0).expect("a rectangle")
+    }
+
+    #[test]
+    fn drop_area_lines_are_exact() {
+        // The lines Melibea U16 reads (`niri-ipc/src/lib.rs` of the fork).
+        let set = |anchor| NiriRequest::SetMinimizeDropArea {
+            area: drop_area(1000.0),
+            reach: 120.0,
+            anchor,
+        };
+        assert_eq!(
+            set(None).line().ok().as_deref(),
+            Some(
+                r#"{"Action":{"SetMinimizeDropArea":{"area":{"output":"DP-1","x":1000.0,"y":0.0,"width":252.0,"height":100.0},"reach":120.0}}}"#
+            )
+        );
+        assert_eq!(
+            set(Some(drop_area(1.0))).line().ok().as_deref(),
+            Some(
+                r#"{"Action":{"SetMinimizeDropArea":{"area":{"output":"DP-1","x":1000.0,"y":0.0,"width":252.0,"height":100.0},"reach":120.0,"anchor":{"output":"DP-1","x":1.0,"y":0.0,"width":252.0,"height":100.0}}}}"#
+            )
+        );
+        let clear = NiriRequest::ClearMinimizeDropArea {
+            output: "DP-1".to_owned(),
+        };
+        assert_eq!(
+            clear.line().ok().as_deref(),
+            Some(r#"{"Action":{"ClearMinimizeDropArea":{"output":"DP-1"}}}"#)
+        );
+        assert!(set(None).action().is_none() && clear.action().is_none());
+    }
+
+    /// Runs the request worker over `requests`, the connection lost before the
+    /// ones at `lost_before`; what it answered.
+    fn answers_to(path: &Path, requests: &[NiriRequest], lost_before: usize) -> Vec<Message> {
+        let (sender, queue) = sync_channel(REQUEST_QUEUE);
+        let (told, answers) = mpsc::channel();
+        let (shutdown, lost) = (AtomicBool::new(false), AtomicBool::new(false));
+        let (shutdown, lost) = (&shutdown, &lost);
+        thread::scope(|scope| {
+            scope.spawn(move || {
+                request_worker(Some(path), &queue, shutdown, lost, &|message| {
+                    told.send(message).expect("the test listens");
+                });
+            });
+            let mut heard = Vec::new();
+            for (at, request) in requests.iter().enumerate() {
+                if at == lost_before {
+                    lost.store(true, Ordering::Release);
+                }
+                sender.send(request.clone()).expect("the worker listens");
+                heard.push(
+                    answers
+                        .recv_timeout(Duration::from_secs(5))
+                        .expect("an answer"),
+                );
+            }
+            drop(sender);
+            heard
+        })
+    }
+
+    #[test]
+    fn an_old_niri_is_asked_once_about_the_drop_area() {
+        let unread = r#"{"Err":"error parsing request: unknown variant `SetMinimizeDropArea`"}"#;
+        let (path, server) =
+            fake_niri_requests("drop-area-old", vec![unread, r#"{"Ok":"Handled"}"#]);
+        let set = |x| NiriRequest::SetMinimizeDropArea {
+            area: drop_area(x),
+            reach: 120.0,
+            anchor: None,
+        };
+        // Refused, not asked, and asked again on the next connection.
+        let heard = answers_to(&path, &[set(1.0), set(2.0), set(3.0)], 2);
+        assert_eq!(heard, [false, false, true].map(Message::NiriDropAreas));
+        let lines = server.join().expect("the fake ends");
+        assert_eq!(
+            lines,
+            [set(1.0), set(3.0)].map(|r| r.line().expect("a line"))
+        );
+    }
+
+    #[test]
+    fn a_refused_drop_area_value_does_not_mark_the_family_absent() {
+        let mut fork = ForkActions::default();
+        fork.refused(SET_DROP_AREA, "reach must be finite");
+        assert!(!fork.absent(SET_DROP_AREA));
+        fork.refused(SET_DROP_AREA, "error parsing request: unknown variant");
+        assert!(fork.absent(CLEAR_DROP_AREA));
+        assert!(!fork.absent(VEIL_IN), "the veil is another family");
+    }
+
+    #[test]
+    fn a_shutdown_clears_the_drop_area_and_nothing_else() {
+        let (path, server) = fake_niri_requests("drop-area-exit", vec![r#"{"Ok":"Handled"}"#]);
+        let clear = NiriRequest::ClearMinimizeDropArea {
+            output: "DP-1".to_owned(),
+        };
+        let (sender, queue) = sync_channel(REQUEST_QUEUE);
+        for request in [NiriRequest::FocusWindow(1), clear.clone()] {
+            sender.send(request).expect("room");
+        }
+        let (shutdown, lost) = (AtomicBool::new(true), AtomicBool::new(false));
+        request_worker(Some(&path), &queue, &shutdown, &lost, &|_| {});
+        let lines = server.join().expect("the fake ends");
+        assert_eq!(lines, [clear.line().expect("a line")]);
     }
 
     #[test]
@@ -1709,7 +1949,7 @@ mod tests {
             &mut fork,
         );
         perform(None, &NiriRequest::VeilIn, &mut fork);
-        assert!(!fork.absent());
+        assert!(!fork.absent(VEIL_OUT));
     }
 
     #[test]
@@ -1907,7 +2147,7 @@ mod tests {
             .into_iter()
             .filter_map(|item| match item {
                 StreamNews::Model(model) => Some(model),
-                StreamNews::Mode(_) => None,
+                StreamNews::Move(_) | StreamNews::Mode(_) => None,
             })
             .collect();
         (ended, models, skipped)
@@ -2018,10 +2258,8 @@ mod tests {
         let shown = run("cast-kind", &[]);
         assert_eq!(
             shown.casts,
-            [(4, true), (5, false)].map(|(session_id, stoppable)| ScreenCast {
-                session_id,
-                stoppable
-            })
+            [(4, Stoppable::Always), (5, Stoppable::NewNiri)]
+                .map(|(session_id, stop)| ScreenCast { session_id, stop })
         );
         // Stops apply, one of a stream never announced included.
         let after = run(
@@ -2084,6 +2322,28 @@ mod tests {
         );
         assert!(skipped.is_empty());
         assert!(in_flight.mode);
+    }
+
+    #[test]
+    fn niri_move_events_are_published_and_a_lost_one_ends() {
+        let news = run_lost_session(
+            "move-lost",
+            vec![
+                workspaces_line(),
+                "{\"InteractiveMoveStarted\":{\"window\":7,\"output\":\"DP-1\",\"in_zone\":false,\"near\":true}}\n"
+                    .to_owned(),
+            ],
+        );
+        assert_eq!(news.len(), 4, "{news:?}");
+        let started = MoveEvent::Started {
+            window: 7,
+            output: "DP-1".to_owned(),
+            in_zone: false,
+            near: true,
+        };
+        assert_eq!(news[1], StreamNews::Move(started));
+        assert_eq!(news[2], StreamNews::Move(MoveEvent::Lost));
+        assert_eq!(news[3], StreamNews::Model(NiriModel::default()));
     }
 
     #[test]

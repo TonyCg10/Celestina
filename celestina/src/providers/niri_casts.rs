@@ -16,13 +16,21 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::niri::{variant_name, ScreenCast};
+use super::niri::{variant_name, ScreenCast, Stoppable};
 
 /// The most streams kept.
 pub const MAX_CASTS: usize = 64;
 
-/// The kind niri can stop: its own PipeWire screencast.
-const STOPPABLE: &str = "PipeWire";
+/// The kinds niri can stop. The first is its own PipeWire screencast; the
+/// image copies came to Melibea's `StopCast` in the same binary as its drop
+/// areas, so the shell offers to stop them only once niri has handled a drop
+/// area request (`app/drop_area.rs`, which sends one on every connection, a
+/// clear while drops are off). An older niri would ignore the stop.
+const STOPPABLE: [&str; 3] = [
+    "PipeWire",
+    "ExtImageCopyCapture",
+    "ExtImageCopyCaptureCursor",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Cast {
@@ -75,7 +83,7 @@ impl Casts {
     pub fn streaming(&self) -> Vec<ScreenCast> {
         let active = self.streams.values().filter(|cast| cast.active);
         let mut list: Vec<ScreenCast> = active.map(|cast| cast.session).collect();
-        list.sort_unstable_by_key(|cast| (cast.session_id, !cast.stoppable));
+        list.sort_unstable_by_key(|cast| (cast.session_id, cast.stop));
         list.dedup_by_key(|cast| cast.session_id);
         list
     }
@@ -86,7 +94,11 @@ fn read_cast(cast: &Value) -> Option<(u64, Cast)> {
     let id = |name: &str| cast.get(name)?.as_u64();
     let session = ScreenCast {
         session_id: id("session_id")?,
-        stoppable: cast.get("kind").and_then(Value::as_str) == Some(STOPPABLE),
+        stop: match cast.get("kind").and_then(Value::as_str) {
+            Some(kind) if kind == STOPPABLE[0] => Stoppable::Always,
+            Some(kind) if STOPPABLE.contains(&kind) => Stoppable::NewNiri,
+            _ => Stoppable::Never,
+        },
     };
     let active = cast.get("is_active").and_then(Value::as_bool) == Some(true);
     Some((id("stream_id")?, Cast { session, active }))
@@ -95,6 +107,7 @@ fn read_cast(cast: &Value) -> Option<(u64, Cast)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::island::live::sources::privacy;
 
     /// A cast as the fork writes it.
     fn cast(stream: u64, session: u64, kind: &str, active: bool) -> String {
@@ -111,9 +124,9 @@ mod tests {
         format!(r#"{{"CastStartedOrChanged":{{"cast":{cast}}}}}"#)
     }
 
-    fn shown(casts: &Casts) -> Vec<(u64, bool)> {
+    fn shown(casts: &Casts) -> Vec<(u64, Stoppable)> {
         let list = casts.streaming();
-        list.iter().map(|c| (c.session_id, c.stoppable)).collect()
+        list.iter().map(|c| (c.session_id, c.stop)).collect()
     }
 
     #[test]
@@ -130,8 +143,14 @@ mod tests {
         assert_eq!(casts.read(&line), Some(true));
         assert_eq!(
             shown(&casts),
-            [(7, true), (9, false), (10, false), (11, false), (12, false)],
-            "all that stream, and only PipeWire can be stopped"
+            [
+                (7, Stoppable::Always),
+                (9, Stoppable::Never),
+                (10, Stoppable::NewNiri),
+                (11, Stoppable::NewNiri),
+                (12, Stoppable::Never)
+            ],
+            "all that stream, each with what can stop it"
         );
         assert_eq!(casts.read(&all(&[])), Some(true));
         assert_eq!(shown(&casts), []);
@@ -145,7 +164,24 @@ mod tests {
             cast(2, 7, "PipeWire", true),
             cast(3, 7, "PipeWire", true),
         ]));
-        assert_eq!(shown(&casts), [(7, true)]);
+        assert_eq!(shown(&casts), [(7, Stoppable::Always)]);
+    }
+
+    #[test]
+    fn an_image_copy_cast_stops_only_on_a_new_niri() {
+        let mut casts = Casts::default();
+        casts.read(&all(&[
+            cast(1, 7, "ExtImageCopyCapture", true),
+            cast(2, 8, "ExtImageCopyCaptureCursor", true),
+            cast(3, 9, "PipeWire", true),
+            cast(4, 10, "WlrScreencopy", true),
+        ]));
+        let offered = |new_niri| {
+            let dots = privacy(&[], &casts.streaming(), Vec::new(), new_niri);
+            dots.screen.expect("the screen is shared").sessions
+        };
+        assert_eq!(offered(false), [9]);
+        assert_eq!(offered(true), [7, 8, 9]);
     }
 
     #[test]
@@ -154,7 +190,7 @@ mod tests {
         let on = started(&cast(5, 1, "ExtImageCopyCapture", true));
         assert_eq!(casts.read(&on), Some(true));
         assert_eq!(casts.read(&on), Some(false), "nothing new");
-        assert_eq!(shown(&casts), [(1, false)]);
+        assert_eq!(shown(&casts), [(1, Stoppable::NewNiri)]);
         let paused = started(&cast(5, 1, "ExtImageCopyCapture", false));
         assert_eq!(casts.read(&paused), Some(true));
         assert_eq!(shown(&casts), []);

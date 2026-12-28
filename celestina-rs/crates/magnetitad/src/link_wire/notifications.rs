@@ -15,6 +15,9 @@ use std::thread;
 use magnetita_proto::daily::notifications::NotificationPosted;
 use zbus::blocking::{Connection, Proxy};
 
+use super::live::Notices;
+use celestina_core::live_hint;
+
 use crate::devices::Command;
 use crate::lock::LockOk;
 use crate::Daemon;
@@ -112,9 +115,18 @@ pub(crate) struct Bridge {
     shown: Mutex<HashMap<(String, String), u32>>,
     /// server id → (device id, phone key), for the server's signals.
     origin: Mutex<HashMap<u32, (String, String)>>,
+    /// The transfers' live notices: the same server, so the same presses.
+    pub(crate) live: Arc<Notices>,
 }
 
 impl Bridge {
+    pub(crate) fn with_live(live: Notices) -> Self {
+        Self {
+            live: Arc::new(live),
+            ..Self::default()
+        }
+    }
+
     /// Shows or replaces one phone notification; the line for the UI log.
     pub(crate) fn posted(
         &self,
@@ -203,6 +215,10 @@ impl Bridge {
     /// person (reason 2), or KDE's `NotificationReplied`.
     pub(crate) fn command_for(&self, signal: ServerSignal) -> Option<(String, Command)> {
         match signal {
+            ServerSignal::Action(server_id, action_key) if action_key == live_hint::CANCEL => {
+                self.live.cancel(server_id);
+                None
+            }
             ServerSignal::Action(server_id, action_key) => {
                 let action: u16 = action_key.parse().ok()?;
                 let (device, key) = self.origin(server_id, false)?;

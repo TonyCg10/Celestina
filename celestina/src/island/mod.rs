@@ -22,6 +22,7 @@ pub mod header;
 pub mod live;
 pub mod mission_shots;
 pub(crate) mod open_piece;
+mod page_scroll;
 mod page_sheets;
 pub mod pages;
 mod sheets;
@@ -98,6 +99,12 @@ use workspaces::{rows_for, Row};
 /// which is moved and never copied.
 #[derive(Debug, PartialEq)]
 pub enum IslandAction {
+    /// The pointer pulled `what` out of the resting Island: the app starts the
+    /// drag from the press of `serial`.
+    Drag {
+        what: live::drag::Dragged,
+        serial: u32,
+    },
     FocusWorkspace(u64),
     FocusWindow(u64),
     /// Enter on the Clock page's place field: the app asks the place search
@@ -464,6 +471,8 @@ pub struct Island {
     connectivity: ConnectivityState,
     /// The page slide the page view was built with.
     applied_slide: f32,
+    /// How far the open page's body is scrolled.
+    page_scroll: page_scroll::PageScroll,
     /// The page's tree takes its next layout's moves as steps: the last
     /// apply moved nodes that must not slide.
     page_steps: bool,
@@ -690,6 +699,7 @@ impl Island {
             cleared: Vec::new(),
             connectivity: ConnectivityState::default(),
             applied_slide: 0.0,
+            page_scroll: page_scroll::PageScroll::default(),
             page_steps: false,
             theme,
             reduced: false,
@@ -869,6 +879,7 @@ impl Island {
             peripherals: &self.peripherals,
             recording: self.recording_face,
             asking: self.asking,
+            live: self.live.capsules(),
             controls: None,
         }
     }
@@ -1350,6 +1361,7 @@ impl Island {
             || self.tray_card_animating(now)
             || self.bar.as_ref().is_some_and(|b| b.is_animating(now))
             || self.sheets.wants_frame(now)
+            || self.live.carry_moves()
     }
 
     /// A control on the capsule or the page glides at `now`: their views are
@@ -1741,6 +1753,7 @@ impl Island {
             self.state.request_page_size(wants, now, self.reduced);
         }
         let slide = self.state.slide(now);
+        let scroll_moved = self.fit_page_scroll();
         // A card that goes at once leaves with no fade, and the rows under
         // a moving card follow it frame by frame.
         let card_left = card_before.filter(CardView::shown).is_some_and(|before| {
@@ -1755,7 +1768,7 @@ impl Island {
         // What moves now moves at once: the tree steps until the layout has
         // started its slides (see [`Island::layout_with`]), or they would
         // start from the old layout, one frame behind.
-        if slide != 0.0 || self.applied_slide != 0.0 || card_left || box_moved {
+        if slide != 0.0 || self.applied_slide != 0.0 || card_left || box_moved || scroll_moved {
             self.page_steps = true;
             self.page.set_steps(true);
         }
@@ -1771,7 +1784,7 @@ impl Island {
         // page: it is built over the same controls.
         let (content, back, card_view, buttons) = self.with_page_cx(now, |cx| {
             (
-                self.page_content(page, cx),
+                self.scrolled(shown, self.page_content(page, cx), cx),
                 step_title.is_some().then(|| view::back_icon(cx.controls)),
                 card.as_ref().map(|n| {
                     banners::page_card(
@@ -1870,7 +1883,10 @@ impl Island {
             self.invalidate_bar();
         }
         self.tick_tray_peek(now);
+        self.lay_carry(now, lay);
+        let carried = self.live.carried_node();
         let fault = self.with_bar(|bar, cx| {
+            bar.set_carried(carried);
             bar.set_open(open, &also, now);
             bar.update(cx, surface_w, island_w, now, lay);
             bar.take_fault()
@@ -1976,6 +1992,7 @@ impl Island {
         // The windows lie on the glass paths.
         painter.set_ink(true);
         self.paint_sheet(painter, now);
+        self.paint_carry(painter, now);
         painter.end();
     }
 
@@ -1992,6 +2009,9 @@ impl Island {
         // it is in the blur region and never in the input region.
         if let Some(label) = self.bar.as_ref().and_then(|bar| bar.label_shape(now)) {
             bands.extend(silhouette::blur(&[label]));
+        }
+        if let Some(carried) = self.carry_shape(now) {
+            bands.extend(silhouette::blur(&[carried]));
         }
         for p in &self.glass_paths(now) {
             if p.joined.is_none() && p.opacity < sheets::BLUR_REGION_MIN_GLASS {
@@ -2061,6 +2081,7 @@ impl Island {
             return;
         }
         self.stale = true;
+        self.page_scroll = page_scroll::PageScroll::default();
         // The capsule's hover ends with it.
         self.capsule_pointer(&InputEvent::PointerLeave, now);
         self.state.open(page, now, self.reduced);
@@ -2154,6 +2175,7 @@ impl Island {
             self.bar.as_ref().map(BarTree::highlight),
             self.state.is_open(),
             self.sheets.revision(),
+            self.live.carried_to(),
         );
         let actions = self.dispatch(ev, now, measure);
         let after = (
@@ -2162,6 +2184,7 @@ impl Island {
             self.bar.as_ref().map(BarTree::highlight),
             self.state.is_open(),
             self.sheets.revision(),
+            self.live.carried_to(),
         );
         let owes_frame = before != after || !actions.is_empty() || self.stale;
         (actions, owes_frame)
@@ -2181,6 +2204,10 @@ impl Island {
         | InputEvent::PointerRelease { x, y, .. } = ev
         {
             self.pointer = (x, y);
+        }
+        // An activity the pointer carries is above everything under it.
+        if let Some(actions) = self.carry_input(&ev, now) {
+            return actions;
         }
         // An open step takes every key before the page or the sheet does,
         // whichever shows it.
@@ -2325,6 +2352,13 @@ impl Island {
                 }
                 Vec::new()
             }
+            InputEvent::Axis {
+                x,
+                y,
+                vertical,
+                notches,
+                ..
+            } if open && self.wheel_page(now, (*x, *y), *vertical, *notches) => Vec::new(),
             // The tray rows' other buttons: the page's pointer handling
             // only knows the left one.
             InputEvent::PointerRelease { x, y, button, .. } if open && *button != BTN_LEFT => {
@@ -2349,6 +2383,7 @@ impl Island {
                 actions.push(action);
             }
         }
+        actions.extend(self.take_dragged());
         actions
     }
 
@@ -2379,6 +2414,9 @@ impl Island {
             Some(events) => events,
             None => self.page_input.key(&mut self.page, ev),
         };
+        if self.page.highlight().focused != before.focused {
+            self.reveal_page_focus();
+        }
         self.stale |= self.page.highlight() != before;
         events
     }
@@ -2935,6 +2973,8 @@ impl Island {
             | Verb::BubblesSelect
             | Verb::BubblesMinimize
             | Verb::PhoneMedia(_)
+            | Verb::LiveCommandStart { .. }
+            | Verb::LiveCommandEnd { .. }
             | Verb::Quit => return false,
         }
         true
@@ -3104,10 +3144,10 @@ mod tests {
         assert!(island.clearing.is_none());
     }
 
-    /// Only the rows the page builds fold, and no row comes back between the
-    /// end of the fold and the worker's empty snapshot.
+    /// Every row folds, the scrolled-out ones too, and no row comes back
+    /// between the end of the fold and the worker's empty snapshot.
     #[test]
-    fn clear_all_folds_the_shown_rows_and_keeps_every_cleared_row_out_until_the_worker_answers() {
+    fn clear_all_folds_every_row_and_keeps_the_cleared_ones_out_until_the_worker_answers() {
         let t0 = Instant::now();
         let row = |id| HistoryRow {
             id,
@@ -3123,12 +3163,12 @@ mod tests {
             Some(IslandAction::ClearNotifications)
         );
         let folding = island.clearing.as_ref().map_or(0, |(_, rows)| rows.len());
-        assert!(folding > 0 && folding < 30, "folds {folding} of 30");
+        assert_eq!(folding, 30, "the whole list, not a screenful");
         assert!(island
             .clearing
             .as_ref()
             .is_some_and(|(_, rows)| rows.iter().all(|r| r.folding)));
-        // The fold ends after the shown rows only.
+        // The fold ends after the last row.
         let end = t0 + CLEAR_STEP * u32::try_from(folding).unwrap_or(0);
         // The worker has not answered: its history still holds the rows.
         assert!(island.presented_at(end).is_empty(), "none comes back");
@@ -7491,10 +7531,13 @@ mod tests {
     mod drop;
     mod lent;
     mod live;
+    mod live_carry;
+    mod live_scroll;
     mod media_card;
     mod mission;
     mod network_steps;
     mod notice_card;
+    mod notifications_scroll;
     mod now_bar;
     mod open_piece;
     mod page_sheets;

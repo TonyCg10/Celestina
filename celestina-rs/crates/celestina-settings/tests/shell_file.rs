@@ -173,6 +173,25 @@ fn unknown_keys_survive_a_write() {
 }
 
 #[test]
+fn an_island_change_writes_only_the_new_key_it_moved() {
+    let scratch = Scratch::new("island-v2");
+    scratch.put(r#"{"island":{"card_w":500}}"#);
+    update(&scratch.file(), &Settings::default(), &|settings| {
+        settings.island.drop_enabled = false;
+        settings.island.places.set(Kind::Command, Place::Bar);
+    })
+    .expect("updates");
+    assert_eq!(
+        scratch.json(),
+        json!({"island": {
+            "card_w": 500,
+            "drop_enabled": false,
+            "places": {"command": "bar"},
+        }})
+    );
+}
+
+#[test]
 fn a_key_the_change_did_not_touch_keeps_its_hand_written_form() {
     let scratch = Scratch::new("untouched");
     scratch.put(r#"{"osd":{"timeout_ms":900,"note":"kept"},"bar":"a typo"}"#);

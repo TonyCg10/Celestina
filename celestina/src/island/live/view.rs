@@ -3,17 +3,22 @@
 //! the action buttons the Island's pages share.
 
 use celestina_app::{
-    controls::{button, icon_button, tool_button, ButtonKind, Label},
+    controls::{button, button_within, icon_button, tool_button, ButtonKind, Label},
     ViewCx,
 };
-use celestina_paint::{Role, Weight};
+use celestina_paint::{IconKey, Role, Theme, Weight};
 use celestina_settings::island::{IslandSettings, Trace};
-use celestina_shell::live::{Action, Activity, Kind, Layout, Place};
+use celestina_shell::live::{Action, Activity, ActivityIcon, Kind, Layout, NoticeVerb, Place};
 use celestina_tokens::generated::{border, control, icon, opacity};
-use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, Plate, View, WaveShape};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, Plate, View, ViewKind, WaveShape};
 use taffy::{JustifyContent, LengthPercentageAuto};
 
-use super::{geometry::outline, sources::Privacy};
+use super::{
+    files::TrayFile,
+    geometry::outline,
+    slot::{self, Slot},
+    sources::Privacy,
+};
 use crate::{
     copy,
     island::{
@@ -26,7 +31,7 @@ use crate::{
 const UNKNOWN_SHARE: f32 = 0.25;
 
 /// What an activity's button asks for, of the ones it can have.
-const ACTIONS: [Action; 13] = [
+const ACTIONS: [Action; 21] = [
     Action::PlayPause,
     Action::Next,
     Action::Pause,
@@ -37,6 +42,14 @@ const ACTIONS: [Action; 13] = [
     Action::Mute,
     Action::Answer,
     Action::HangUp,
+    Action::Go,
+    Action::Dismiss,
+    Action::Restart,
+    Action::ToPhone,
+    Action::Analyze,
+    Action::Empty,
+    Action::Notice(0),
+    Action::Notice(1),
     Action::Hide,
     Action::ToBar,
     Action::ToIsland,
@@ -52,6 +65,18 @@ pub fn segment_key(id: u64) -> Key {
 #[must_use]
 pub fn card_key() -> Key {
     Key::named("live-card")
+}
+
+/// Its first line, by which the tray's files are dragged all at once.
+#[must_use]
+pub fn head_key() -> Key {
+    Key::named("live-card-head")
+}
+
+/// File `id` of the tray, on its card.
+#[must_use]
+pub fn file_key(id: u64) -> Key {
+    Key::indexed("live-file", id)
 }
 
 /// The `+N` of the activities without a side.
@@ -76,6 +101,14 @@ pub fn action_key(id: u64, action: Action) -> Key {
             Action::Mute => "live-mute",
             Action::Answer => "live-answer",
             Action::HangUp => "live-hang-up",
+            Action::Go => "live-go",
+            Action::Dismiss => "live-dismiss",
+            Action::Restart => "live-restart",
+            Action::ToPhone => "live-to-phone",
+            Action::Analyze => "live-analyze",
+            Action::Empty => "live-empty",
+            Action::Notice(0) => "live-notice-first",
+            Action::Notice(_) => "live-notice-second",
             Action::Hide => "live-hide",
             Action::ToBar => "live-to-bar",
             Action::ToIsland => "live-to-island",
@@ -88,6 +121,12 @@ pub fn action_key(id: u64, action: Action) -> Key {
 #[must_use]
 pub fn mic_key() -> Key {
     Key::named("live-mic")
+}
+
+/// The camera's dot.
+#[must_use]
+pub fn camera_key() -> Key {
+    Key::named("live-camera")
 }
 
 /// The screen share's dot.
@@ -118,13 +157,14 @@ pub fn action_of(id: u64, key: Key) -> Option<Action> {
 
 /// What `action` is called on `activity`: its button's accessible name.
 #[must_use]
-pub fn action_name(activity: &Activity, action: Action) -> &'static str {
+pub fn action_name(activity: &Activity, action: Action) -> &str {
     match action {
         Action::PlayPause if activity.paused => copy::MEDIA_PLAY,
         Action::PlayPause => copy::MEDIA_PAUSE,
         Action::Next => copy::MEDIA_NEXT,
         Action::Pause => copy::RECORDING_PAUSE,
         Action::Resume => copy::RECORDING_RESUME,
+        Action::Stop if activity.kind == Kind::Scan => copy::LIVE_STOP,
         Action::Stop => copy::RECORDING_STOP,
         Action::Discard if activity.armed => copy::RECORDING_DISCARD_ARMED,
         Action::Discard => copy::RECORDING_DISCARD,
@@ -132,28 +172,55 @@ pub fn action_name(activity: &Activity, action: Action) -> &'static str {
         Action::Mute => copy::LIVE_MUTE,
         Action::Answer => copy::LIVE_ANSWER,
         Action::HangUp => copy::LIVE_HANG_UP,
+        Action::Go => copy::LIVE_GO,
+        Action::Dismiss => copy::LIVE_DISMISS,
+        Action::Restart => copy::LIVE_RESTART,
+        Action::ToPhone => copy::LIVE_TO_PHONE,
+        Action::Analyze => copy::LIVE_ANALYZE,
+        Action::Empty => copy::LIVE_EMPTY_FILES,
+        Action::Notice(index) => activity
+            .buttons
+            .get(usize::from(index))
+            .map_or("", |button| button.label.as_str()),
         Action::Hide => copy::LIVE_HIDE,
         Action::ToBar => copy::LIVE_TO_BAR,
         Action::ToIsland => copy::LIVE_TO_ISLAND,
     }
 }
 
-fn action_icon(activity: &Activity, action: Action) -> &'static str {
-    match action {
+/// The contract verb of a notification's own button.
+fn verb_of(activity: &Activity, action: Action) -> Option<NoticeVerb> {
+    let Action::Notice(index) = action else {
+        return None;
+    };
+    activity.buttons.get(usize::from(index))?.verb
+}
+
+/// The glyph of `action`; `None` for one its button says in words.
+fn action_icon(activity: &Activity, action: Action) -> Option<&'static str> {
+    Some(match action {
         Action::PlayPause if activity.paused => "media-play",
         Action::PlayPause | Action::Pause => "media-pause",
         Action::Resume => "media-play",
         Action::Next => "media-skip-forward",
         Action::Stop => "circle-stop",
         Action::Discard => "user-trash",
-        Action::Cancel => "x",
+        Action::Cancel | Action::Dismiss => "x",
         Action::Mute => "media-volume-muted",
         Action::Answer => "phone-call",
         Action::HangUp => "phone-missed",
         Action::Hide => "minus",
         Action::ToBar => "external-link",
         Action::ToIsland => "undo",
-    }
+        Action::Notice(_) => match verb_of(activity, action)? {
+            NoticeVerb::Cancel => "x",
+            NoticeVerb::Pause => "media-pause",
+            NoticeVerb::Resume => "media-play",
+        },
+        Action::Go | Action::Restart | Action::ToPhone | Action::Analyze | Action::Empty => {
+            return None
+        }
+    })
 }
 
 /// Whether `action` ends the activity or loses something of it.
@@ -179,18 +246,29 @@ fn inked(mut button: View, action: Action) -> View {
 /// The button of `action` on `activity`, for a card or a row.
 #[must_use]
 pub fn action_button(activity: &Activity, action: Action, cx: &ViewCx<'_>) -> View {
-    let name = action_name(activity, action);
+    let Some(glyph) = action_icon(activity, action) else {
+        // As wide as three round ones at most, so a peer's label leaves room
+        // for the title.
+        return worded(activity, action, 3.0 * cx.theme.control.capsule_height, cx);
+    };
+    let name = action_name(activity, action).to_owned();
     let key = action_key(activity.id, action);
     inked(
-        tool_button(
-            key,
-            action_icon(activity, action),
-            Label::new(name),
-            true,
-            true,
-            cx,
-        ),
+        tool_button(key, glyph, Label::owned(name), true, true, cx),
         action,
+    )
+}
+
+/// The button of `action` in words, no wider than `max_w`.
+fn worded(activity: &Activity, action: Action, max_w: f32, cx: &ViewCx<'_>) -> View {
+    button_within(
+        action_key(activity.id, action),
+        None,
+        action_name(activity, action),
+        ButtonKind::Normal,
+        true,
+        max_w,
+        cx,
     )
 }
 
@@ -199,17 +277,46 @@ pub fn action_button(activity: &Activity, action: Action, cx: &ViewCx<'_>) -> Vi
 pub fn kind_icon(kind: Kind) -> &'static str {
     match kind {
         Kind::Call => "phone",
+        // Its icon is the application's; this one stands in for none.
+        Kind::Attention => "app-window",
         Kind::Recording => "video",
         Kind::Transfer => "bluetooth",
+        Kind::Scan => "shield",
         Kind::Eject => "eject",
         Kind::Progress => "hourglass",
+        Kind::Command => "terminal",
+        Kind::Restart => "rotate-cw",
+        Kind::Files => "files",
         Kind::Music => "music",
         Kind::Windows => "app-window",
     }
 }
 
+/// The icon of `activity`, `size` square: its application's, else its kind's.
+#[must_use]
+pub fn activity_icon(key: Key, activity: &Activity, size: f32) -> View {
+    let app = match &activity.icon {
+        ActivityIcon::App(icon) => IconKey::desktop_icon(icon),
+        ActivityIcon::Apps(icons, _) => icons.last().and_then(|icon| IconKey::desktop_icon(icon)),
+        ActivityIcon::Kind => None,
+    };
+    match app {
+        Some(icon) => View::new(
+            key,
+            ViewKind::Icon {
+                key: icon,
+                tint: None,
+                size,
+            },
+        )
+        .size(size, size),
+        None => view::icon(key, kind_icon(activity.kind), size).tint(Role::TextHi),
+    }
+}
+
 /// The accessible name of a segment: everything its card says, uncut.
-fn name_of(activity: &Activity) -> String {
+#[must_use]
+pub fn name_of(activity: &Activity) -> String {
     let percent = activity.progress.map(copy::osd_percent);
     [
         Some(activity.title.as_str()),
@@ -228,16 +335,22 @@ fn name_of(activity: &Activity) -> String {
 pub struct Shown<'a> {
     pub settings: &'a IslandSettings,
     pub activities: &'a [Activity],
+    /// The files of the tray.
+    pub files: &'a [TrayFile],
     pub layout: Layout,
     /// The dots; none while the session is locked.
     pub privacy: Option<&'a Privacy>,
     /// The card under the line is the dots'.
     pub privacy_open: bool,
+    /// The drop slot, which takes the card's place while it shows.
+    pub slot: Slot,
     /// The bright half of the pulse of what is recording or has no percentage.
     pub bright: bool,
     /// The clock's width and the card's, as the last layout measured them.
     pub clock_w: f32,
     pub card_w: f32,
+    /// The activity the pointer has taken off its side, which keeps its room.
+    pub carried: Option<u64>,
 }
 
 impl Shown<'_> {
@@ -263,7 +376,7 @@ fn hairline(name: &str, w: f32, h: f32) -> View {
 
 /// The progress of `activity` around its glyph; a short arc that pulses while
 /// the source gives none.
-fn ring(shown: &Shown<'_>, activity: &Activity) -> View {
+fn ring(activity: &Activity, pulse: f32) -> View {
     let share = activity
         .progress
         .map_or(UNKNOWN_SHARE, |p| f32::from(p.min(100)) / 100.0);
@@ -272,17 +385,14 @@ fn ring(shown: &Shown<'_>, activity: &Activity) -> View {
         progress_parts(icon::MD, icon::MD, 0.0, share),
     ))
     .size(icon::MD, icon::MD)
-    .child(
-        view::icon(
-            Key::named("live-ring-icon"),
-            kind_icon(activity.kind),
-            icon::MD / 2.0,
-        )
-        .tint(Role::TextHi),
-    );
+    .child(activity_icon(
+        Key::named("live-ring-icon"),
+        activity,
+        icon::MD / 2.0,
+    ));
     ring.style.justify_content = JustifyContent::CENTER;
-    if activity.progress.is_none() {
-        ring = ring.opacity(shown.pulse());
+    if activity.progress.is_none() && !activity.paused {
+        ring = ring.opacity(pulse);
     }
     ring
 }
@@ -305,12 +415,24 @@ fn progress_parts(w: f32, h: f32, inset: f32, share: f32) -> Vec<DrawPart> {
 
 /// What stands before a segment's text.
 fn mark(shown: &Shown<'_>, activity: &Activity) -> View {
+    match &activity.icon {
+        ActivityIcon::Apps(icons, _) if activity.kind == Kind::Windows => {
+            pile(shown.settings, icons)
+        }
+        _ => glyph(activity, shown.pulse()),
+    }
+}
+
+/// What stands for `activity` before its short text, dimmed to `pulse` when it
+/// is one that pulses.
+#[must_use]
+pub fn glyph(activity: &Activity, pulse: f32) -> View {
     match activity.kind {
         Kind::Recording => {
             let (role, opacity) = if activity.paused {
                 (Role::TextLo, 1.0)
             } else {
-                (Role::Danger, shown.pulse())
+                (Role::Danger, pulse)
             };
             view::row(Key::named("live-dot"))
                 .size(
@@ -329,46 +451,83 @@ fn mark(shown: &Shown<'_>, activity: &Activity) -> View {
             },
         )
         .size(icon::MD, icon::SM),
-        Kind::Call => view::icon(Key::named("live-mark"), kind_icon(activity.kind), icon::SM)
-            .tint(Role::TextHi),
-        Kind::Windows => stack(shown.settings, activity),
-        Kind::Transfer | Kind::Eject | Kind::Progress => ring(shown, activity),
+        Kind::Call
+        | Kind::Attention
+        | Kind::Command
+        | Kind::Restart
+        | Kind::Files
+        | Kind::Windows => activity_icon(Key::named("live-mark"), activity, icon::SM),
+        Kind::Transfer | Kind::Scan | Kind::Eject | Kind::Progress => ring(activity, pulse),
     }
 }
 
-/// The cards of the kept windows' stack, the last one in front.
-const STACK_CARDS: u8 = 3;
+/// The corner of a kept window's icon, as the approved preview draws it.
+const PILE_RADIUS: f32 = 6.0;
 
-/// The kept windows: one card behind another, as many as there are windows up
-/// to [`STACK_CARDS`], in the proportion of their thumbnails.
-fn stack(settings: &IslandSettings, activity: &Activity) -> View {
-    let cards = activity.detail.parse::<usize>().unwrap_or(1);
-    let cards = cards.clamp(1, usize::from(STACK_CARDS)) as u8;
-    let step = icon::SM / 9.0;
-    let h = icon::SM / 2.0;
-    let ratio = settings.windows_thumb_w as f32 / settings.windows_thumb_h.max(1) as f32;
-    let w = (h * ratio).clamp(h / 2.0, h * 2.0);
-    let back = f32::from(STACK_CARDS - 1) * step;
-    view::row(Key::named("live-stack"))
-        .size(w + back, h + back)
-        .children((0..cards).map(|n| {
-            // From the one at the back, up and to the right, to the front one.
-            let away = f32::from(cards - 1 - n) * step;
-            view::row(Key::indexed("live-stack-card", u64::from(n)))
-                .size(w, h)
-                .absolute(away, back - away)
-                .radius(step)
-                .fill(Role::Canvas)
-                .stroke(Role::TextHi)
-        }))
+/// The kept windows' icons on their segment.
+#[must_use]
+pub fn pile_key() -> Key {
+    Key::named("live-stack")
+}
+
+/// The icon at `place` of the pile, counted from the oldest shown.
+#[must_use]
+pub fn pile_icon_key(place: usize) -> Key {
+    Key::indexed("live-stack-icon", place as u64)
+}
+
+/// The icons of the kept windows, each one over the next: the last kept is
+/// first and in front. One without an icon gets the window glyph.
+fn pile(settings: &IslandSettings, icons: &[String]) -> View {
+    let size = settings.kept_icon as f32;
+    let step = size - (settings.kept_overlap as f32).min(size);
+    let ring = border::HAIRLINE;
+    let width = size + step * icons.len().saturating_sub(1) as f32;
+    // Painted from the oldest, so the newest covers its neighbour.
+    let tiles = icons.iter().enumerate().map(|(place, name)| {
+        let x = step * (icons.len() - 1 - place) as f32;
+        let key = Key::named("live-stack-art");
+        let art = match IconKey::desktop_icon(name) {
+            Some(icon) => View::new(
+                key,
+                ViewKind::Icon {
+                    key: icon,
+                    tint: None,
+                    size,
+                },
+            ),
+            None => view::icon(key, kind_icon(Kind::Windows), size).tint(Role::TextHi),
+        };
+        let face = view::row(Key::named("live-stack-face"))
+            .size(size, size)
+            .absolute(ring, ring)
+            .radius(PILE_RADIUS)
+            .clip()
+            .child(art.size(size, size));
+        view::row(pile_icon_key(place))
+            .size(size + 2.0 * ring, size + 2.0 * ring)
+            .absolute(x - ring, -ring)
+            .radius(PILE_RADIUS + ring)
+            .fill(Role::Canvas)
+            .child(face)
+    });
+    view::row(pile_key()).size(width, size).children(tiles)
 }
 
 /// The one thing a segment says: the percentage, the recording's time, how
-/// many windows are kept, or the title.
-fn segment_text(activity: &Activity) -> String {
+/// many kept windows its icons leave out, or the title.
+#[must_use]
+pub fn segment_text(activity: &Activity) -> String {
     match (activity.kind, activity.progress) {
-        (Kind::Recording | Kind::Windows, _) => activity.detail.clone(),
-        (Kind::Transfer | Kind::Eject | Kind::Progress, Some(percent)) => {
+        (Kind::Windows, _) => match activity.icon {
+            ActivityIcon::Apps(_, more) if more > 0 => copy::live_more(more),
+            _ => String::new(),
+        },
+        (Kind::Recording, _) => activity.detail.clone(),
+        (Kind::Restart, _) => copy::LIVE_RESTART_SEGMENT.to_owned(),
+        // Its card says who asks in a sentence; the segment only who.
+        (Kind::Attention, _) => copy::live_attention_app(&activity.title).to_owned(),
+        (Kind::Transfer | Kind::Scan | Kind::Eject | Kind::Progress, Some(percent)) => {
             copy::osd_percent(percent.min(100))
         }
         _ => activity.title.clone(),
@@ -388,25 +547,28 @@ fn segment_actions(activity: &Activity) -> Vec<Action> {
 /// `activity` beside the clock, its text cut at `segment_max_w`.
 fn segment(shown: &Shown<'_>, activity: &Activity, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
-    let text = view::text(
-        Key::named("live-text"),
-        &segment_text(activity),
-        text_style(theme.type_scale.body, Weight::Semibold, true, Role::TextHi),
-    )
-    .elide()
-    .min_width(0.0);
-    let buttons = segment_actions(activity).into_iter().map(|action| {
-        inked(
-            icon_button(
-                action_key(activity.id, action),
-                action_icon(activity, action),
-                Label::new(action_name(activity, action)),
-                true,
-                cx,
-            ),
-            action,
+    let said = segment_text(activity);
+    // The count of what the pile leaves out reads as an aside.
+    let ink = if activity.kind == Kind::Windows {
+        Role::TextLo
+    } else {
+        Role::TextHi
+    };
+    let text = (!said.is_empty()).then(|| {
+        view::text(
+            Key::named("live-text"),
+            &said,
+            text_style(theme.type_scale.body, Weight::Semibold, true, ink),
         )
-        .shrink(0.0)
+        .elide()
+        .min_width(0.0)
+    });
+    let buttons = segment_actions(activity).into_iter().filter_map(|action| {
+        let glyph = action_icon(activity, action)?;
+        let name = action_name(activity, action).to_owned();
+        let key = action_key(activity.id, action);
+        let button = icon_button(key, glyph, Label::owned(name), true, cx);
+        Some(inked(button, action).shrink(0.0))
     });
     let mut node = centred(view::row(segment_key(activity.id)))
         .height(CAPSULE_H)
@@ -419,10 +581,43 @@ fn segment(shown: &Shown<'_>, activity: &Activity, cx: &ViewCx<'_>) -> View {
         .plate(Plate::Piece)
         .label(name_of(activity))
         .child(mark(shown, activity).shrink(0.0))
-        .child(text)
+        .children(text)
         .children(buttons);
+    if shown.carried == Some(activity.id) {
+        node = node.opacity(0.0);
+    }
     node.style.max_size.width = LengthPercentageAuto::length(shown.settings.segment_max_w as f32);
     node
+}
+
+/// The node of [`lifted`].
+#[must_use]
+pub fn lifted_key() -> Key {
+    Key::named("live-lifted")
+}
+
+/// `activity` as the pointer carries it: a segment without its buttons, no
+/// wider than `max_w`. Its glass is the caller's.
+#[must_use]
+pub fn lifted(activity: &Activity, max_w: f32, theme: &Theme) -> View {
+    let text = view::text(
+        Key::named("live-text"),
+        &segment_text(activity),
+        text_style(theme.type_scale.body, Weight::Semibold, true, Role::TextHi),
+    )
+    .elide()
+    .min_width(0.0);
+    let capsule = centred(view::row(lifted_key()))
+        .height(CAPSULE_H)
+        .max_width(max_w)
+        .padding_xy(theme.spacing.md, 0.0)
+        .gap(theme.spacing.sm)
+        .absolute(0.0, 0.0)
+        .child(glyph(activity, 1.0).shrink(0.0))
+        .child(text);
+    view::row(Key::named("live-lifted-root"))
+        .size(max_w, CAPSULE_H)
+        .child(capsule)
 }
 
 /// One half of the line. Both halves take the same room whatever they hold,
@@ -475,7 +670,7 @@ fn traced(clock: View, shown: &Shown<'_>) -> View {
 /// what ends it.
 fn card_actions(activity: &Activity) -> Vec<Action> {
     let mut list = activity.actions(Place::Island);
-    list.sort_by_key(|a| ends(*a));
+    list.sort_by_key(|a| ends(*a) || verb_of(activity, *a) == Some(NoticeVerb::Cancel));
     list
 }
 
@@ -497,6 +692,97 @@ fn call_buttons(activity: &Activity, cx: &ViewCx<'_>) -> View {
             cx,
         )
     }))
+}
+
+/// Whether `words`, on buttons in a card's head, leave the title half of a
+/// card `inner_w` wide. By an estimate of their width: the view is built
+/// before anything is measured.
+fn fit_the_head(activity: &Activity, words: &[Action], inner_w: f32, cx: &ViewCx<'_>) -> bool {
+    /// The mean width of a letter, over its size.
+    const LETTER: f32 = 0.6;
+    let control = &cx.theme.control;
+    let wide = words.iter().fold(0.0, |wide, action| {
+        let letters = action_name(activity, *action).chars().count() as f32;
+        wide + letters * control.button_text * LETTER + 2.0 * control.button_padding
+    });
+    wide <= inner_w / 2.0
+}
+
+/// The buttons in words that do not fit a card's head, in a row under it that
+/// shares out its width.
+fn words_row(activity: &Activity, words: &[Action], inner_w: f32, cx: &ViewCx<'_>) -> View {
+    let gap = cx.theme.spacing.sm;
+    let count = words.len().max(1) as f32;
+    let each = ((inner_w - (count - 1.0) * gap) / count).max(0.0);
+    let mut row = centred(view::row(Key::named("live-card-words"))).gap(gap);
+    row.style.justify_content = JustifyContent::FLEX_END;
+    row.children(
+        words
+            .iter()
+            .map(|action| worded(activity, *action, each, cx)),
+    )
+}
+
+/// The tray's tiles, as the approved preview draws them: the glyph's side,
+/// the widest a name gets, and what separates them.
+const FILE_ICON: f32 = 22.0;
+const FILE_W: f32 = 72.0;
+const FILE_GAP: f32 = 16.0;
+/// The most tiles drawn: beyond them the card would outgrow a small output.
+const MAX_TILES: usize = 20;
+
+/// The files of the tray: each one's thumbnail or glyph over its name.
+fn tray(files: &[TrayFile], cx: &ViewCx<'_>) -> View {
+    let caption = |key: &str, text: &str| {
+        view::text(
+            Key::named(key),
+            text,
+            text_style(
+                cx.theme.type_scale.caption,
+                Weight::Regular,
+                true,
+                Role::TextLo,
+            ),
+        )
+        .elide()
+        .min_width(0.0)
+        .max_width(FILE_W)
+    };
+    let tiles = files.iter().take(MAX_TILES).map(|file| {
+        let art = match file.thumb {
+            Some((id, (w, h))) => {
+                let scale = FILE_ICON / w.max(h).max(1) as f32;
+                view::image(Key::named("live-file-art"), id, 1.0)
+                    .size(w as f32 * scale, h as f32 * scale)
+            }
+            None => view::icon(Key::named("live-file-art"), file.glyph(), FILE_ICON)
+                .tint(Role::TextHi)
+                .size(FILE_ICON, FILE_ICON),
+        };
+        let mut frame = centred(view::row(Key::named("live-file-frame")))
+            .size(FILE_ICON, FILE_ICON)
+            .child(art);
+        frame.style.justify_content = JustifyContent::CENTER;
+        centred(view::col(file_key(file.id)))
+            .max_width(FILE_W)
+            .shrink(0.0)
+            .gap(cx.theme.spacing.xs)
+            .opacity(if file.gone { opacity::DISABLED } else { 1.0 })
+            .label(copy::live_file(&file.name, file.gone))
+            .child(frame)
+            .child(caption("live-file-name", &file.name))
+    });
+    let more = files.len().saturating_sub(MAX_TILES);
+    let mut row = centred(view::row(Key::named("live-files")))
+        .gap(FILE_GAP)
+        .wrap_items()
+        .children(tiles)
+        .children((more > 0).then(|| {
+            let more = copy::live_more(more);
+            caption("live-files-more", &more)
+        }));
+    row.style.justify_content = JustifyContent::CENTER;
+    row
 }
 
 /// A linear progress `w` px wide.
@@ -548,19 +834,34 @@ fn card(shown: &Shown<'_>, activity: &Activity, surface_w: f32, cx: &ViewCx<'_>)
     } else {
         card_actions(activity)
     };
-    let head = centred(view::row(Key::named("live-card-head")))
+    let (words, glyphs): (Vec<Action>, Vec<Action>) = buttons
+        .into_iter()
+        .partition(|action| action_icon(activity, *action).is_none());
+    // The narrowest the card gets: its own width is not measured yet when it
+    // opens, and the buttons must not move once it is.
+    let narrow_w = (shown.settings.card_w as f32 - 2.0 * padding).max(0.0);
+    // The tray's go under its files, however few they are.
+    let (in_head, under) =
+        if activity.kind != Kind::Files && fit_the_head(activity, &words, narrow_w, cx) {
+            (words, Vec::new())
+        } else {
+            (Vec::new(), words)
+        };
+    let head = centred(view::row(head_key()))
         .gap(theme.spacing.sm)
-        .child(
-            view::icon(
-                Key::named("live-card-icon"),
-                kind_icon(activity.kind),
-                icon::LG,
-            )
-            .tint(Role::TextHi),
-        )
+        .child(activity_icon(
+            Key::named("live-card-icon"),
+            activity,
+            icon::LG,
+        ))
         .child(texts)
         .children(
-            buttons
+            in_head
+                .iter()
+                .map(|action| worded(activity, *action, narrow_w / 2.0, cx)),
+        )
+        .children(
+            glyphs
                 .into_iter()
                 .map(|action| action_button(activity, action, cx).shrink(0.0)),
         );
@@ -572,11 +873,13 @@ fn card(shown: &Shown<'_>, activity: &Activity, surface_w: f32, cx: &ViewCx<'_>)
             .padding(padding)
             .gap(shown.settings.row_gap as f32)
             .child(head)
+            .children((activity.kind == Kind::Files).then(|| tray(shown.files, cx)))
             .children(
                 activity
                     .progress
                     .map(|percent| progress_bar(percent, inner_w)),
             )
+            .children((!under.is_empty()).then(|| words_row(activity, &under, narrow_w, cx)))
             .children(activity.ringing.then(|| call_buttons(activity, cx))),
     )
 }
@@ -605,6 +908,14 @@ fn dotted(clock: View, privacy: Option<&Privacy>) -> View {
         let glyph = if mic.muted { "mic-off" } else { "mic" };
         dot(mic_key(), glyph, Role::Warning, copy::live_mic(&mic.who))
     });
+    let camera = privacy.camera.first().map(|first| {
+        dot(
+            camera_key(),
+            "camera",
+            Role::Success,
+            copy::live_camera(&first.who),
+        )
+    });
     let screen = privacy.screen.as_ref().map(|_| {
         dot(
             screen_key(),
@@ -613,13 +924,16 @@ fn dotted(clock: View, privacy: Option<&Privacy>) -> View {
             copy::LIVE_SCREEN.to_owned(),
         )
     });
-    mic.into_iter().chain(screen).fold(clock, View::child)
+    mic.into_iter()
+        .chain(camera)
+        .chain(screen)
+        .fold(clock, View::child)
 }
 
 /// The card of the dots: a row for each, with its button in words.
 fn privacy_card(shown: &Shown<'_>, privacy: &Privacy, surface_w: f32, cx: &ViewCx<'_>) -> View {
     let theme = cx.theme;
-    let line = |name: &str, title: &str, detail: &str, control: Option<View>| {
+    let line = |key: Key, title: &str, detail: &str, control: Option<View>| {
         let words = |name: &str, text: &str, size: f32, weight: Weight, role: Role| {
             view::text(Key::named(name), text, text_style(size, weight, true, role))
                 .elide()
@@ -645,7 +959,7 @@ fn privacy_card(shown: &Shown<'_>, privacy: &Privacy, surface_w: f32, cx: &ViewC
                     Role::TextLo,
                 )
             }));
-        centred(view::row(Key::named(name)))
+        centred(view::row(key))
             .gap(theme.spacing.sm)
             .child(texts)
             .children(control.map(|control| control.shrink(0.0)))
@@ -657,7 +971,7 @@ fn privacy_card(shown: &Shown<'_>, privacy: &Privacy, surface_w: f32, cx: &ViewC
             (copy::LIVE_MIC_MUTE, "")
         };
         line(
-            "live-privacy-mic",
+            Key::named("live-privacy-mic"),
             &copy::live_mic(&mic.who),
             detail,
             Some(button(mute_key(), word, ButtonKind::Normal, true, cx)),
@@ -673,7 +987,16 @@ fn privacy_card(shown: &Shown<'_>, privacy: &Privacy, surface_w: f32, cx: &ViewC
                 cx,
             )
         });
-        line("live-privacy-screen", copy::LIVE_SCREEN, "", stop)
+        let key = Key::named("live-privacy-screen");
+        line(key, copy::LIVE_SCREEN, "", stop)
+    });
+    let cameras = privacy.camera.iter().enumerate().map(|(place, camera)| {
+        line(
+            Key::indexed("live-privacy-camera", place as u64),
+            copy::LIVE_CAMERA,
+            &copy::live_camera_detail(&camera.who, &camera.since),
+            None,
+        )
     });
     under_line(
         shown,
@@ -681,7 +1004,7 @@ fn privacy_card(shown: &Shown<'_>, privacy: &Privacy, surface_w: f32, cx: &ViewC
         view::col(Key::named("live-card-privacy"))
             .padding(shown.settings.card_padding as f32)
             .gap(shown.settings.row_gap as f32)
-            .children(mic.into_iter().chain(screen)),
+            .children(mic.into_iter().chain(cameras).chain(screen)),
     )
 }
 
@@ -730,13 +1053,19 @@ pub fn rest(clock: View, shown: &Shown<'_>, surface_w: f32, cx: &ViewCx<'_>) -> 
                 )),
         ]
     });
-    let below = shown
-        .of(shown.layout.below)
-        .map(|a| card(shown, a, surface_w, cx))
-        .or_else(|| {
-            let privacy = shown.privacy.filter(|_| shown.privacy_open)?;
-            Some(privacy_card(shown, privacy, surface_w, cx))
-        });
+    let below = if shown.slot == Slot::Closed {
+        shown
+            .of(shown.layout.below)
+            .map(|a| card(shown, a, surface_w, cx))
+            .or_else(|| {
+                let privacy = shown.privacy.filter(|_| shown.privacy_open)?;
+                Some(privacy_card(shown, privacy, surface_w, cx))
+            })
+    } else {
+        let h = shown.settings.drop_slot_h as f32;
+        let lit = shown.slot == Slot::Lit;
+        Some(slot::view(shown.card_w, h, lit, surface_w, cx))
+    };
     capsule_root(surface_w)
         .child(
             side("live-left", JustifyContent::FLEX_END, gap).children(left.into_iter().flatten()),

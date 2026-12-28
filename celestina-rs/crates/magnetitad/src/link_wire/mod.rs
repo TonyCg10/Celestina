@@ -64,9 +64,11 @@ use crate::devices::{command_channel, Command, DeviceEntry};
 mod admission;
 pub(crate) mod app_icons;
 pub(crate) mod commands;
+pub(crate) mod copy;
 mod desktop_worker;
 pub(crate) mod discovery;
 pub(crate) mod input;
+pub(crate) mod live;
 pub(crate) mod media;
 pub(crate) mod mirror;
 pub(crate) mod mirror_stream;
@@ -243,7 +245,12 @@ pub(crate) fn install(
         Some(connection) => Arc::new(notifications::DbusServer::new(connection.clone())),
         None => Arc::new(notifications::NoServer),
     };
-    let bridge = Arc::new(notifications::Bridge::default());
+    let live = daemon
+        .dbus
+        .clone()
+        .map(|connection| live::Notices::on(live::DbusLive::new(connection)))
+        .unwrap_or_default();
+    let bridge = Arc::new(notifications::Bridge::with_live(live));
     notifications::spawn_signal_watch(Arc::clone(&bridge), Arc::clone(&daemon));
     match open_wire(
         daemon,
@@ -745,12 +752,12 @@ impl Wire {
 
         let shares = share::SessionShare::new(
             Arc::clone(daemon),
-            &device_id,
-            &name,
+            (&device_id, &name),
             session.transfers(),
             Arc::clone(&self.adapters.shares),
             self.adapters.download_dir.clone(),
             outbox.clone(),
+            Arc::clone(&self.adapters.notifications.live),
         );
         let storage_client = storage::StorageClient::new(outbox.clone());
         // Closes the client and takes it out of the registry however the

@@ -1,7 +1,7 @@
 //! The rows the Notifications page lists (design §5.5): the live
-//! notifications, newest first, then the page's share of the ended ones
+//! notifications but the activities, which only the Island shows, newest first, then the ended ones
 //! (the snapshot's `history`, newest first, at most
-//! [`celestina_shell::notifications::PAGE_HISTORY`]). Pure: the page reads
+//! [`celestina_shell::notifications::MAX_HISTORY`]). Pure: the page reads
 //! the rows, the snapshot stays the worker's.
 
 use celestina_shell::{
@@ -36,7 +36,12 @@ pub fn history_rows(
         let posted = snapshot.epoch_unix_ms.saturating_add(n.posted_ms);
         time_label(posted, now_unix_ms, utc_offset)
     };
-    let live = snapshot.live.iter().rev().map(|n| row(n, true, when(n)));
+    let live = snapshot
+        .live
+        .iter()
+        .rev()
+        .filter(|n| !n.is_live())
+        .map(|n| row(n, true, when(n)));
     let ended = snapshot.history.iter().map(|n| row(n, false, when(n)));
     live.chain(ended).collect()
 }
@@ -124,9 +129,7 @@ fn civil(days: i64) -> (i32, u8, u8) {
 
 #[cfg(test)]
 mod tests {
-    use celestina_shell::notifications::{
-        CloseReason, Incoming, Notifications, Urgency, PAGE_HISTORY,
-    };
+    use celestina_shell::notifications::{CloseReason, Incoming, Notifications, Urgency};
 
     use super::*;
     use crate::{notifications::EXCERPT_CHARS, providers::notifications::snapshot};
@@ -148,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn history_page_lists_live_then_the_last_twenty_ended() {
+    fn the_rows_list_live_then_every_kept_ended_one() {
         let mut machine = Notifications::new();
         let ids: Vec<u32> = (0..MAX_VISIBLE + 22)
             .map(|i| machine.post(&incoming(&format!("n{i}"), "body"), i as u64))
@@ -160,20 +163,29 @@ mod tests {
             assert!(machine.close(*id, CloseReason::Dismissed).is_some());
         }
         let rows = history_rows(&snapshot(&machine), 0, 0);
-        assert_eq!(rows.len(), 2 + PAGE_HISTORY);
+        assert_eq!(rows.len(), 2 + machine.history().len());
+        assert!(rows.len() > 22, "more than one screenful is kept");
         let order: Vec<(u32, bool)> = rows.iter().map(|r| (r.id, r.live)).collect();
         assert_eq!(order[..2], [(ids[kept + 1], true), (ids[kept], true)]);
         // Ended, newest first: those closed by hand.
         let ended: Vec<u32> = rows[2..].iter().map(|r| r.id).collect();
-        let want: Vec<u32> = ids[22..kept]
-            .iter()
-            .rev()
-            .take(PAGE_HISTORY)
-            .copied()
-            .collect();
-        assert_eq!(ended, want);
+        let want: Vec<u32> = ids[22..kept].iter().rev().copied().collect();
+        assert_eq!(ended[..want.len()], want);
         assert!(rows[2..].iter().all(|r| !r.live));
         assert_eq!(rows[0].summary, format!("n{}", ids.len() - 1));
+    }
+
+    #[test]
+    fn an_activity_is_no_row_of_the_notifications_page() {
+        let mut machine = Notifications::new();
+        machine.post(
+            &Incoming {
+                progress: Some(40),
+                ..incoming("copy", "")
+            },
+            0,
+        );
+        assert_eq!(history_rows(&snapshot(&machine), 0, 0), []);
     }
 
     #[test]

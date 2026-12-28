@@ -122,6 +122,21 @@ pub(crate) fn semantic_path(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// The glyph `name` in `ink` as straight RGBA, `size` px a side: for what is
+/// not painted here, as the icon of a drag. `None` when it cannot be drawn.
+#[must_use]
+pub fn glyph_rgba(name: &str, size: u32, ink: (u8, u8, u8)) -> Option<Vec<u8>> {
+    let image = semantic_path(&default_icon_dirs(), name)
+        .and_then(|path| rasterise_file(&path, size).ok())
+        .filter(|image| (image.width, image.height) == (size, size))?;
+    let pixels = image.rgba.chunks_exact(4);
+    Some(
+        pixels
+            .flat_map(|pixel| [ink.0, ink.1, ink.2, pixel[3]])
+            .collect(),
+    )
+}
+
 /// Where an icon theme was chosen from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ThemeSource {
@@ -648,6 +663,16 @@ mod tests {
 
     fn checkout_icons() -> Vec<PathBuf> {
         icon_dirs_from(None, None)
+    }
+
+    #[test]
+    fn a_drags_glyph_has_the_ink_everywhere_and_the_icons_shape() {
+        let rgba = glyph_rgba("files", 24, (1, 2, 3)).expect("the checkout's icon");
+        assert_eq!(rgba.len(), 24 * 24 * 4);
+        assert!(rgba.chunks_exact(4).all(|pixel| pixel[..3] == [1, 2, 3]));
+        assert!(rgba.chunks_exact(4).any(|pixel| pixel[3] == 255));
+        assert_eq!(rgba[3], 0, "the corner is empty");
+        assert_eq!(glyph_rgba("no-such-icon", 24, (1, 2, 3)), None);
     }
 
     #[test]

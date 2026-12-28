@@ -417,6 +417,20 @@ pub fn dl_progress(received: u64, total: Option<u64>) -> String {
     }
 }
 
+// A download's live notice on the Island.
+pub const DL_LIVE_NAMELESS: &str = "Descarga";
+pub const DL_LIVE_UNKNOWN_SIZE: &str = "Tamaño desconocido";
+
+/// "1,1 de 2,9 GB": the unit is said once when both share it.
+pub fn dl_live_progress(received: u64, total: u64) -> String {
+    let (done, all) = (bytes(received), bytes(total));
+    let done = match (done.split_once(' '), all.split_once(' ')) {
+        (Some((number, unit)), Some((_, other))) if unit == other => number,
+        _ => &done,
+    };
+    format!("{done} de {all}")
+}
+
 pub fn dl_done(size: u64) -> String {
     format!("Descargado · {}", bytes(size))
 }

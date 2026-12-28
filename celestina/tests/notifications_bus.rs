@@ -21,6 +21,7 @@ use celestina::providers::notifications::{
     spawn_on, Bus, NotificationsCommand, NotificationsEvent, NotificationsSnapshot,
     ShellNoticeEvent, BUS_NAME, INTERFACE, OBJECT_PATH,
 };
+use celestina_core::live_hint;
 use celestina_shell::notifications::{
     capabilities, CloseReason, Incoming, NoticeSource, Origin, ShellOrigin, MAX_ACTIONS,
     MAX_BODY_CHARS,
@@ -438,4 +439,60 @@ fn a_shell_notice_posted_by_command_is_shown_and_never_on_the_bus() {
         Err(RecvTimeoutError::Timeout)
     ));
     worker.join();
+}
+
+#[test]
+fn live_notifications_leave_with_their_sender_on_a_private_bus() {
+    let Some(bus) = PrivateBus::start() else {
+        println!("skipped: dbus-daemon is absent");
+        return;
+    };
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let (events, received) = mpsc::channel();
+    let started = spawn_on(
+        Bus::Address(bus.address.clone()),
+        move |event| events.send(event).is_ok(),
+        &shutdown,
+    );
+    let (provider, worker) = match started {
+        Ok(started) => started,
+        Err(err) => panic!("the provider does not start: {err}"),
+    };
+    assert_eq!(owner_event(&received), None);
+
+    let watcher = bus.connect();
+    let seen = signals(&watcher);
+    let live = HashMap::from([(live_hint::HINT, Value::from(true))]);
+    let actions = [live_hint::CANCEL, "Cancel"].map(str::to_owned);
+    let producer = bus.connect();
+    let id = notify(&producer, "copy", "", &actions, &live, -1);
+    let shown = snapshot_where(&received, |s| !s.live.is_empty());
+    assert!(shown.toasts.is_empty() && shown.live[0].is_live());
+
+    // Its button reaches the producer and leaves it running.
+    let press = NotificationsCommand::Invoke(id, live_hint::CANCEL.to_owned());
+    assert!(provider.send(press).is_ok());
+    assert_eq!(
+        next_signal(&seen),
+        Signal::Action(id, live_hint::CANCEL.to_owned())
+    );
+
+    // The producer dies without closing it.
+    drop(producer);
+    snapshot_where(&received, |s| s.live.is_empty());
+    assert_eq!(
+        next_signal(&seen),
+        Signal::Closed(id, CloseReason::Undefined as u32)
+    );
+
+    // One that is gone as soon as it has sent.
+    let brief = bus.connect();
+    notify(&brief, "brief", "", &[], &live, -1);
+    drop(brief);
+    assert!(matches!(next_signal(&seen), Signal::Closed(..)));
+
+    let asked = Instant::now();
+    shutdown.store(true, Ordering::Release);
+    worker.join_within(DEADLINE);
+    assert!(asked.elapsed() < DEADLINE, "the owners' thread ends too");
 }

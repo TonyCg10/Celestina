@@ -20,6 +20,7 @@ use crate::{
     copy,
     island::{
         clock as wall_clock,
+        header::{round_button, Round},
         state::PAGE_SIZE,
         view::{centred, chrome_height, text_style},
     },
@@ -190,7 +191,7 @@ impl PageView for Clock {
     }
 }
 
-/// The navigation row's height: the buttons'.
+/// The navigation row's height, a little taller than its round buttons.
 const BUTTON_ROW: f32 = control::CAPSULE_BUTTON_HEIGHT;
 
 /// The day to highlight: today's, when the shown month is the current one.
@@ -219,27 +220,14 @@ fn nav(cx: &PageCx<'_>, month: &Month) -> View {
             )
             .grow(),
         )
-        .child(button(
-            previous_key(),
-            copy::CALENDAR_PREVIOUS,
-            ButtonKind::Normal,
-            true,
-            cx.controls,
-        ))
-        .child(button(
-            today_key(),
-            copy::CALENDAR_TODAY,
-            ButtonKind::Normal,
-            true,
-            cx.controls,
-        ))
-        .child(button(
-            next_key(),
-            copy::CALENDAR_NEXT,
-            ButtonKind::Normal,
-            true,
-            cx.controls,
-        ))
+        .children(
+            [
+                (previous_key(), copy::CALENDAR_PREVIOUS, "chevron-left"),
+                (today_key(), copy::CALENDAR_TODAY, "calendar"),
+                (next_key(), copy::CALENDAR_NEXT, "chevron-right"),
+            ]
+            .map(|(key, name, icon)| round_button(cx.controls, Round::action(key, name, icon))),
+        )
 }
 
 /// One cell of the grid: `content` centred in a day's box.
@@ -480,6 +468,7 @@ fn forecast(cx: &PageCx<'_>, days: &[Day]) -> View {
 mod tests {
     use std::time::Instant;
 
+    use celestina_app_kit::fit::{check_fit, FitFault};
     use celestina_paint::{TextStyle, Theme};
     use celestina_ui::{Tree, ViewKind};
 
@@ -742,20 +731,29 @@ mod tests {
     }
 
     #[test]
-    fn the_three_buttons_are_keyed_and_focusable_with_their_labels() {
+    fn the_three_buttons_are_icons_named_and_focusable() {
         with(Some(today(2026, 10, 17)), None, 0, |cx| {
             let v = Clock.view(cx);
-            for (key, label) in [
-                (previous_key(), "Anterior"),
-                (today_key(), "Hoy"),
-                (next_key(), "Siguiente"),
+            for (key, name, icon) in [
+                (previous_key(), "Anterior", "chevron-left"),
+                (today_key(), "Hoy", "calendar"),
+                (next_key(), "Siguiente", "chevron-right"),
             ] {
                 let button = find(&v, key).expect("a button");
                 assert!(button.interactive && button.focusable);
-                let ViewKind::Text { text, .. } = &button.children[0].kind else {
-                    panic!("a label");
-                };
-                assert_eq!(text, label);
+                assert_eq!(
+                    button
+                        .label
+                        .as_ref()
+                        .map(celestina_ui::view::LabelText::as_str),
+                    Some(name)
+                );
+                assert_eq!(button.children.len(), 1, "no text");
+                assert!(matches!(
+                    &button.children[0].kind,
+                    ViewKind::Icon { key, .. }
+                        if *key == celestina_paint::IconKey::Semantic(icon)
+                ));
             }
             assert_eq!(Clock.title(), "Reloj");
         });
@@ -1145,6 +1143,29 @@ mod tests {
                 "{root:?} {full:?}"
             );
         });
+    }
+
+    #[test]
+    fn the_page_fits() {
+        let today = today(2026, 10, 17);
+        let weather = reading_with_forecast();
+        let build = |theme: &Theme, size: (f32, f32)| {
+            with(Some(today), Some(&weather), 0, |cx| {
+                let cx = PageCx { theme, ..*cx };
+                view::col(Key::named("root"))
+                    .size(size.0, size.1)
+                    .padding(theme.spacing.xl)
+                    .child(
+                        view::col(Key::named("page"))
+                            .width(cx.content_width())
+                            .child(Clock.view(&cx)),
+                    )
+            })
+        };
+        let mut faults = check_fit(&build, (440.0, 560.0));
+        // The page is the Island's: the room beside it is the wallpaper.
+        faults.retain(|fault| !matches!(fault, FitFault::At { fault, .. } if matches!(**fault, FitFault::EmptySide { .. })));
+        assert_eq!(faults, vec![]);
     }
 
     #[test]

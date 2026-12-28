@@ -275,6 +275,13 @@ pub fn chrome_height(theme: &Theme) -> f32 {
     2.0 * theme.spacing.lg + TITLE_ROW_H + tabs::TABS_H + 2.0 * theme.spacing.sm
 }
 
+/// The height of the body of a page `height` tall with `lead` px kept at its
+/// top.
+#[must_use]
+pub fn body_height(theme: &Theme, height: f32, lead: f32) -> f32 {
+    (height - chrome_height(theme) - lead).max(0.0)
+}
+
 /// The page at `size`, centred where the grown Island ends: the title row
 /// (title, close), the page's `content` in a clipped
 /// body, and the row of page tabs under it with `open` selected. The title
@@ -356,13 +363,7 @@ pub fn page_with_card(
         .child(seconds)
         .children(buttons);
     let body_w = (size.0 - 2.0 * theme.spacing.lg).max(0.0);
-    let body_h = (size.1
-        - 2.0 * theme.spacing.lg
-        - lead
-        - TITLE_ROW_H
-        - tabs::TABS_H
-        - 2.0 * theme.spacing.sm)
-        .max(0.0);
+    let body_h = body_height(theme, size.1, lead);
     let body = view::col(Key::named("body"))
         .size(body_w, body_h)
         .clip()

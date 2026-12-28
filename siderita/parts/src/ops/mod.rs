@@ -10,6 +10,7 @@ pub mod clipboard;
 pub mod disk;
 pub mod drag;
 pub mod jobs;
+pub mod live;
 pub mod paste;
 pub mod undo;
 
@@ -63,6 +64,9 @@ pub enum OpEvent {
         batch: Box<archive::Batch>,
         retry: bool,
     },
+    /// A button of job `job`'s live notice was pressed; `key` is one of
+    /// [`celestina_core::live_hint`]'s.
+    Action { job: JobId, key: String },
     /// The archive a password was tried on opened.
     Unlocked { job: JobId },
     /// The marks were saved and read again (live only).
@@ -288,11 +292,26 @@ pub struct Ops {
     pub undo: Option<UndoAction>,
     /// The extraction waiting on a password.
     pub parked: Option<archive::Batch>,
+    /// The jobs' live notices, from the first job of a real run on.
+    live: Option<live::Publisher>,
 }
 
 impl Ops {
     pub fn workers(posts: Posts<Message>) -> Ops {
         Ops::on(Runner::Workers(posts, Shutdown::default()))
+    }
+
+    /// Brings the live notices up to the running jobs. Inline runs (tests)
+    /// send none.
+    pub fn publish(&mut self) {
+        if let Runner::Workers(posts, _) = &self.runner {
+            if self.live.is_none() && !self.jobs.jobs.is_empty() {
+                self.live = posts.delivery().map(live::Publisher::spawn);
+            }
+        }
+        if let Some(live) = &mut self.live {
+            live.sync(self.jobs.faces(Instant::now()));
+        }
     }
 
     pub fn inline() -> Ops {
@@ -306,6 +325,7 @@ impl Ops {
             pending_paste: None,
             undo: None,
             parked: None,
+            live: None,
         }
     }
 }

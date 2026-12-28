@@ -1,12 +1,10 @@
 //! The two contracts the salvage adds on top of the copied modules: the
 //! shell's own settings file carries only do-not-disturb, the duties, the
 //! energy switches and the wallpaper, and the notifications history keeps
-//! fifty while its page shows twenty.
+//! the newest fifty.
 
 use celestina_settings::shell_file::{Settings, Store, WriteOutcome, SCHEMA_VERSION};
-use celestina_shell::notifications::{
-    CloseReason, Incoming, Notifications, MAX_HISTORY, PAGE_HISTORY,
-};
+use celestina_shell::notifications::{CloseReason, Incoming, Notifications, MAX_HISTORY};
 
 #[test]
 fn settings_round_trips_only_the_shells_own_choices() {
@@ -73,9 +71,8 @@ fn settings_round_trips_only_the_shells_own_choices() {
 }
 
 #[test]
-fn notifications_history_cap_is_fifty_and_the_page_shows_twenty() {
+fn notifications_history_keeps_the_newest_fifty() {
     assert_eq!(MAX_HISTORY, 50);
-    assert_eq!(PAGE_HISTORY, 20);
 
     let mut server = Notifications::new();
     for index in 0..MAX_HISTORY + 7 {
@@ -91,17 +88,14 @@ fn notifications_history_cap_is_fifty_and_the_page_shows_twenty() {
     }
 
     assert_eq!(server.history().len(), MAX_HISTORY);
-    let page = server.history_page();
-    assert_eq!(page.len(), PAGE_HISTORY);
-    // The page is the newest twenty, newest first.
-    assert_eq!(page[0].summary, format!("notice {}", MAX_HISTORY + 6));
+    // Newest first.
     assert_eq!(
-        page[PAGE_HISTORY - 1].summary,
-        server.history()[PAGE_HISTORY - 1].summary
+        server.history()[0].summary,
+        format!("notice {}", MAX_HISTORY + 6)
     );
 
     server.clear_history();
-    assert!(server.history_page().is_empty());
+    assert!(server.history().is_empty());
 }
 
 #[test]

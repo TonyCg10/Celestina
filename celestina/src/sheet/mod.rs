@@ -79,6 +79,23 @@ const EPS: f32 = 0.01;
 /// The room kept around the node the keyboard brings into view: its focus
 /// ring, which may lie outside it, and a little air.
 pub(super) const REVEAL_MARGIN: f32 = 8.0;
+/// The scroll offset that shows `rect` (in content coordinates) with its
+/// margin in a `viewport` scrolled to `offset`; going up to a rect the
+/// unscrolled viewport shows gives the top.
+pub(crate) fn revealed(offset: f32, rect: Rect, viewport: f32) -> f32 {
+    let want = scrolling::reveal(
+        offset,
+        rect.y - REVEAL_MARGIN,
+        rect.h + 2.0 * REVEAL_MARGIN,
+        viewport,
+    );
+    if want < offset && rect.y + rect.h + REVEAL_MARGIN <= viewport {
+        0.0
+    } else {
+        want
+    }
+}
+
 /// How far a window's scroll bar stays from its top and bottom, clear of the
 /// rounded corners.
 const BAR_END: f32 = 8.0;
@@ -1468,15 +1485,7 @@ impl Sheets {
             return;
         };
         let (offset, viewport) = (self.scroll.offset(), o.target.h);
-        let mut want = scrolling::reveal(
-            offset,
-            rect.y - REVEAL_MARGIN,
-            rect.h + 2.0 * REVEAL_MARGIN,
-            viewport,
-        );
-        if want < offset && rect.y + rect.h + REVEAL_MARGIN <= viewport {
-            want = 0.0;
-        }
+        let want = revealed(offset, rect, viewport);
         if self.scroll_by(want - offset, now) {
             self.bump();
         }

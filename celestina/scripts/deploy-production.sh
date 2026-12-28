@@ -38,4 +38,6 @@ production_install_file "$style/fonts/Geist-Variable.ttf" "$share/fonts/Geist-Va
 for icon in "$style"/icons/*.svg; do
     production_install_file "$icon" "$share/icons/$(basename -- "$icon")" 0644
 done
+# The zsh hook for long commands; the author sources it from ~/.zshrc.
+production_install_file "$project_root/contrib/zsh/celestina-live.zsh" "$share/shell/celestina-live.zsh" 0644
 echo ">> verified Celestina deployed to $prefix; the shell was not started"

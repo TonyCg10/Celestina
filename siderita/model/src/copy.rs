@@ -541,6 +541,42 @@ pub fn jobs_count(n: usize) -> String {
     format!("{n} operaciones")
 }
 
+/// A live notice's summary: `Copiando 214 archivos a USB`, from a job's
+/// label (`Copiando…`).
+pub fn live_summary(label: &str, total: usize, into: Option<&str>) -> String {
+    let verb = label.trim_end_matches('…');
+    let what = live_entries(total);
+    match into {
+        Some(folder) => format!("{verb} {what} a {folder}"),
+        None => format!("{verb} {what}"),
+    }
+}
+
+/// The summary of a send to the Trash, whose verb goes around the count.
+pub fn live_trash(total: usize) -> String {
+    format!("Enviando {} a la papelera", live_entries(total))
+}
+
+fn live_entries(n: usize) -> String {
+    match n {
+        1 => "1 archivo".to_owned(),
+        n => format!("{n} archivos"),
+    }
+}
+
+/// `vacaciones-014.raw · quedan 2 min`, the time rounded up to minutes.
+pub fn live_left(name: &str, left: std::time::Duration) -> String {
+    let secs = left.as_secs();
+    let minutes = secs.div_ceil(60);
+    let time = match (secs, minutes) {
+        (0..=59, _) => "queda menos de 1 min".to_owned(),
+        (_, 1) => "queda 1 min".to_owned(),
+        (_, 2..=59) => format!("quedan {minutes} min"),
+        _ => format!("quedan {} h {} min", minutes / 60, minutes % 60),
+    };
+    format!("{name} · {time}")
+}
+
 /// `12.4 MiB copiados`.
 pub fn copied(size: &str) -> String {
     format!("{size} copiados")

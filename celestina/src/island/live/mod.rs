@@ -2,8 +2,13 @@
 //! and for how long, the pointer over them, and the shape they give the
 //! Island. The app hands the list over with every frame ([`LiveInput`]).
 
+mod carry;
+pub mod commands;
+pub mod drag;
+pub mod files;
 pub mod geometry;
 mod lent;
+pub mod slot;
 pub mod sources;
 pub mod view;
 
@@ -18,7 +23,11 @@ use celestina_ui::{Key, Tree, View};
 use celestina_wayland::InputEvent;
 
 use self::{
+    carry::{Carry, Grip},
+    drag::{Dragged, Press},
+    files::TrayFile,
     geometry::RestShape,
+    slot::Slot,
     sources::{Privacy, PrivacyAct},
 };
 use super::{
@@ -42,10 +51,15 @@ use crate::{
 pub struct LiveInput<'a> {
     /// Everything running, wherever it shows.
     pub activities: &'a [Activity],
+    /// What the card of the file tray shows.
+    pub files: &'a [TrayFile],
     pub settings: &'a IslandSettings,
     pub privacy: &'a Privacy,
     /// The session is locked: nothing of an activity is drawn.
     pub locked: bool,
+    /// When a job that runs now has run long enough to be shown: the app reads
+    /// its sources again in the frame drawn then.
+    pub due: Option<Instant>,
 }
 
 /// What `hovered` holds while the dots' card is open: no activity has this id.
@@ -67,6 +81,7 @@ enum Over {
 #[derive(Debug)]
 pub struct Live {
     activities: Vec<Activity>,
+    files: Vec<TrayFile>,
     settings: IslandSettings,
     privacy: Privacy,
     locked: bool,
@@ -91,12 +106,26 @@ pub struct Live {
     covered: Option<Instant>,
     /// The view was built since the notices surface last asked.
     rebuilt: bool,
+    /// The drop slot asked for ([`Live::slot`] is the one shown).
+    slot: Slot,
+    /// The line alone, as last laid out.
+    line: Option<RestShape>,
+    /// The press that may become a drag, and the drag it became.
+    press: Press<Dragged>,
+    dragged: Option<(Dragged, u32)>,
+    /// The press on an activity that may take it to the bar or back, and the
+    /// activity it took.
+    grip: Press<Grip>,
+    carry: Option<Carry>,
+    /// What the bar's live piece shows.
+    capsules: Vec<Activity>,
 }
 
 impl Default for Live {
     fn default() -> Self {
         Self {
             activities: Vec::new(),
+            files: Vec::new(),
             settings: IslandSettings::default(),
             privacy: Privacy::default(),
             locked: false,
@@ -112,6 +141,13 @@ impl Default for Live {
             grown: false,
             covered: None,
             rebuilt: false,
+            slot: Slot::Closed,
+            line: None,
+            press: Press::default(),
+            dragged: None,
+            grip: Press::default(),
+            carry: None,
+            capsules: Vec::new(),
         }
     }
 }
@@ -122,6 +158,7 @@ impl Live {
     /// takes its card and its hover with it.
     fn take(&mut self, input: &LiveInput<'_>, now: Instant) -> bool {
         if input.activities == self.activities
+            && input.files == self.files
             && *input.settings == self.settings
             && *input.privacy == self.privacy
             && input.locked == self.locked
@@ -131,13 +168,27 @@ impl Live {
         self.settings = *input.settings;
         self.privacy = input.privacy.clone();
         self.locked = input.locked;
+        if self.locked {
+            // What was dragged or pressed when it locked ends there.
+            self.slot = Slot::Closed;
+            self.press = Press::default();
+            self.drop_carry();
+        }
+        if input.files != self.files {
+            self.files = input.files.to_vec();
+        }
         if input.activities != self.activities {
             let known = std::mem::take(&mut self.activities);
             self.activities = input.activities.to_vec();
             let came = self
                 .activities
                 .iter()
-                .filter(|a| a.has_card() && self.on_island(a) && known.iter().all(|k| k.id != a.id))
+                .filter(|a| {
+                    !a.quiet
+                        && a.has_card()
+                        && self.on_island(a)
+                        && known.iter().all(|k| k.id != a.id)
+                })
                 .min_by_key(|a| (a.kind, a.started_ms, a.id));
             if let Some(came) = came {
                 let stays = Duration::from_millis(self.settings.announce_ms.into());
@@ -166,8 +217,31 @@ impl Live {
         if pending {
             self.pending = None;
         }
+        let runs = |id: u64| self.activities.iter().any(|a| a.id == id);
+        if self.carry.as_ref().is_some_and(|c| !runs(c.id())) {
+            self.carry = None;
+        }
         self.arrange();
         true
+    }
+
+    /// What the bar's live piece shows, in order; nothing while locked.
+    fn barred(&self) -> Vec<Activity> {
+        let places = &self.settings.places;
+        let mut list: Vec<Activity> = self
+            .activities
+            .iter()
+            .filter(|a| !self.locked && pieces::live::draws(a.kind))
+            .filter(|a| a.shown_at(places) == Place::Bar)
+            .cloned()
+            .collect();
+        list.sort_by_key(|a| (a.kind, a.started_ms, a.id));
+        list
+    }
+
+    /// The activities the bar's live piece shows.
+    pub(super) fn capsules(&self) -> &[Activity] {
+        &self.capsules
     }
 
     /// What the "En vivo" page lists: nothing while locked.
@@ -182,20 +256,30 @@ impl Live {
         activity.on_island(&self.settings.places)
     }
 
+    fn ringing(&self) -> bool {
+        self.activities.iter().any(|a| a.ringing)
+    }
+
     /// Lays the activities out again; whether that changed where they go. A
-    /// ringing call takes the card's place for as long as it rings.
+    /// ringing call takes the card's place for as long as it rings, and the
+    /// drop slot while it shows.
     fn arrange(&mut self) -> bool {
-        let ringing = self.activities.iter().any(|a| a.ringing);
-        let privacy_open =
-            !self.locked && !ringing && self.hovered == Some(PRIVACY) && self.privacy.any();
+        let slot = self.slot() != Slot::Closed;
+        let privacy_open = !self.locked
+            && !slot
+            && !self.ringing()
+            && self.hovered == Some(PRIVACY)
+            && self.privacy.any();
         let next = if self.locked {
             Layout::default()
         } else {
             layout(
                 &self.activities,
                 &self.settings.places,
-                self.announced.map(|(id, _)| id).filter(|_| !privacy_open),
-                self.hovered,
+                self.announced
+                    .map(|(id, _)| id)
+                    .filter(|_| !privacy_open && !slot),
+                self.hovered.filter(|_| !slot),
             )
         };
         let changed = next != self.layout || privacy_open != self.privacy_open;
@@ -206,7 +290,9 @@ impl Live {
 
     /// Whether anything but the capsule is on the Island.
     fn is_shown(&self) -> bool {
-        self.layout != Layout::default() || (!self.locked && self.privacy.any())
+        self.layout != Layout::default()
+            || (!self.locked && self.privacy.any())
+            || self.slot() != Slot::Closed
     }
 
     /// Whether a card is under the line.
@@ -250,8 +336,15 @@ impl Live {
             .filter_map(|id| self.activities.iter().find(|a| a.id == id))
             .any(|a| match a.kind {
                 Kind::Recording => !a.paused,
+                Kind::Scan => a.progress.is_none() && !a.paused,
                 Kind::Transfer | Kind::Eject | Kind::Progress => a.progress.is_none(),
-                Kind::Call | Kind::Music | Kind::Windows => false,
+                Kind::Call
+                | Kind::Attention
+                | Kind::Command
+                | Kind::Restart
+                | Kind::Files
+                | Kind::Music
+                | Kind::Windows => false,
             })
     }
 
@@ -304,23 +397,30 @@ impl Live {
     }
 
     /// A page opens or closes over the resting Island: the pointer holds
-    /// nothing open there any more. Whether that closed a card.
+    /// nothing open there any more, nor does a drag. Whether that closed a
+    /// card or the slot, or ended the drag of an activity.
     pub(super) fn let_go(&mut self) -> bool {
         self.pending = None;
         self.hovered = None;
-        self.arrange()
+        self.press = Press::default();
+        let slot = std::mem::take(&mut self.slot) != Slot::Closed;
+        let carried = self.drop_carry();
+        self.arrange() || slot || carried
     }
 
     fn shown(&self) -> view::Shown<'_> {
         view::Shown {
             settings: &self.settings,
             activities: &self.activities,
+            files: &self.files,
             layout: self.layout,
             privacy: (!self.locked).then_some(&self.privacy),
             privacy_open: self.privacy_open,
+            slot: self.slot(),
             bright: self.bright,
             clock_w: self.clock_w,
             card_w: self.card_w,
+            carried: self.carried(),
         }
     }
 }
@@ -421,17 +521,64 @@ impl Island {
             input.activities = &armed;
         }
         let took = self.live.take(&input, now);
-        let moved = self.live.tick(now, self.reduced);
+        if took {
+            let capsules = self.live.barred();
+            if capsules != self.live.capsules {
+                self.live.capsules = capsules;
+                self.invalidate_bar();
+            }
+        }
+        let moved = self.live.tick(now, self.reduced) | self.live.settle_carry(now);
         self.stale |= took || moved;
-        self.live_wait(now)
+        let due = input.due.map(|at| at.saturating_duration_since(now));
+        self.live_wait(now).into_iter().chain(due).min()
     }
 
     pub(super) fn live_wait(&self, now: Instant) -> Option<Duration> {
         self.live.wait(now, self.reduced)
     }
 
+    /// Whether the card of the file tray is open.
+    #[must_use]
+    pub fn files_open(&self) -> bool {
+        self.open_files().is_some()
+    }
+
+    /// The activity of the file tray, while its card is open. By the layout:
+    /// what is fading out keeps its nodes.
+    fn open_files(&self) -> Option<&Activity> {
+        let below = self.live.layout.below?;
+        let mut all = self.live.activities.iter();
+        all.find(|a| a.id == below && a.kind == Kind::Files)
+    }
+
+    /// The drag that the last pointer event started, for the app to begin.
+    pub(super) fn take_dragged(&mut self) -> Option<IslandAction> {
+        let (what, serial) = self.live.dragged.take()?;
+        Some(IslandAction::Drag { what, serial })
+    }
+
+    /// What a press at (`x`, `y`) of the resting Island can drag out.
+    fn draggable(&self, x: f32, y: f32) -> Option<Dragged> {
+        let tray = self.open_files()?;
+        let holds = |key: Key| self.capsule_rect(key).is_some_and(|r| r.contains(x, y));
+        if let Some(file) = self.live.files.iter().find(|f| holds(view::file_key(f.id))) {
+            return (!file.gone).then_some(Dragged::File(file.id));
+        }
+        let mut buttons = tray.actions(Place::Island).into_iter();
+        let head =
+            holds(view::head_key()) && !buttons.any(|act| holds(view::action_key(tray.id, act)));
+        head.then_some(Dragged::Files)
+    }
+
     /// The pointer on the resting Island, after its tree took `ev`.
     pub(super) fn live_pointer(&mut self, ev: &InputEvent, now: Instant) {
+        let start = self.live.settings.drag_start_px as f32;
+        let mut press = std::mem::take(&mut self.live.press);
+        if let Some(dragged) = press.pointer(ev, start, |x, y| self.draggable(x, y)) {
+            self.live.dragged = Some(dragged);
+        }
+        self.live.press = press;
         let over = match *ev {
             InputEvent::PointerMotion { x, y }
             | InputEvent::PointerPress { x, y, .. }
@@ -465,7 +612,7 @@ impl Island {
                 Over::Segment(activity.id)
             };
         }
-        if holds(view::mic_key()) || holds(view::screen_key()) {
+        if holds(view::mic_key()) || holds(view::camera_key()) || holds(view::screen_key()) {
             Over::Segment(PRIVACY)
         } else if holds(island_view::capsule_key()) {
             Over::Clock
@@ -481,7 +628,7 @@ impl Island {
     /// a notice has the card's place), the `+N` the Island's page, a button
     /// asks the app. `None` for any other node.
     pub(super) fn live_activate(&mut self, key: Key, now: Instant) -> Option<Option<IslandAction>> {
-        if key == view::mic_key() || key == view::screen_key() {
+        if [view::mic_key(), view::camera_key(), view::screen_key()].contains(&key) {
             self.live.open(PRIVACY);
             self.stale = true;
             return Some(None);
@@ -571,8 +718,9 @@ impl Island {
         };
         let time = Duration::from_millis(self.live.settings.grow_ms.into());
         if !self.live.is_shown() {
+            let rest = RestShape::centred(clock.w, CAPSULE_H);
+            self.live.line = Some(rest);
             if std::mem::take(&mut self.live.grown) {
-                let rest = RestShape::centred(clock.w, CAPSULE_H);
                 self.state.grow_rest(rest, time, now, self.reduced);
             } else {
                 self.state.set_capsule_size(clock.w, CAPSULE_H);
@@ -592,7 +740,11 @@ impl Island {
             .then(|| self.capsule_rect(view::more_key()))
             .flatten();
         let mut rest = RestShape::line(clock, segment(left), last.or_else(|| segment(right)));
-        if below {
+        self.live.line = Some(rest);
+        if self.live.slot() != Slot::Closed {
+            let settings = &self.live.settings;
+            rest = rest.with_slot(settings.drop_slot_w as f32, settings.drop_slot_h as f32);
+        } else if below {
             // While a card is open the Island only widens.
             let held = self.state.rest().reach();
             rest = rest.widened(self.live.settings.card_w as f32, held);
@@ -612,7 +764,7 @@ impl Island {
     }
 
     /// Where the minimized windows are on the resting Island, in its output's
-    /// coordinates: their stack, the `+N` that counts it, or the clock while
+    /// coordinates: their icons, the `+N` that counts them, or the clock while
     /// the Island shows neither. A minimize flies there.
     #[must_use]
     pub fn kept_rect(&self) -> Option<Rect> {
@@ -629,7 +781,7 @@ impl Island {
             .iter()
             .find(|a| a.kind == Kind::Windows && [left, right].contains(&Some(a.id)));
         let key = match stack {
-            Some(stack) => view::segment_key(stack.id),
+            Some(_) => view::pile_key(),
             None if overflow > 0 => view::more_key(),
             None => island_view::capsule_key(),
         };

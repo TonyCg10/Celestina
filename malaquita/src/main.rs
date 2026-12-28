@@ -40,7 +40,9 @@ fn main() -> ExitCode {
         workers: workers.clone(),
         calisto: calisto_of(mode, &wake),
     };
-    let app = Malaquita::new(env).logging_sections(args.common.log_sections);
+    let app = Malaquita::new(env)
+        .logging_sections(args.common.log_sections)
+        .publishing_live();
     let options = window_options(args.common.exit_after, args.common.metrics);
     let outcome = run(app, options, |sender| {
         raise.connect_sender(sender.clone());

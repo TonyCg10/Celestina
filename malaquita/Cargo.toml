@@ -55,8 +55,9 @@ celestina-paint = { path = "../celestina/crates/celestina-paint" }
 celestina-ui = { path = "../celestina/crates/celestina-ui" }
 # The generated style tokens the window's sizes come from.
 celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
-# The single-instance hand-off (`activation`) and XDG directories.
-celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
+# The single-instance hand-off (`activation`), XDG directories and the
+# running job's live notice on the Island.
+celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation", "live-notice"] }
 # The pending-update types the window shares with the shell (`Snapshot`, `Package`).
 celestina-updates = { path = "../celestina-rs/crates/celestina-updates" }
 # Malaquita's domain: catalog, search, package reads, flatpak, AUR text, runners.

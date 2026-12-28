@@ -14,5 +14,7 @@ workspace = true
 [dependencies]
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
+# Live notices of running downloads on the shell's Island.
+celestina-core = { path = "../../celestina-rs/crates/celestina-core", features = ["live-notice"] }
 # `O_NOFOLLOW` for the files downloads are written to (threat model 5.6).
 rustix = { version = "1", features = ["fs"] }

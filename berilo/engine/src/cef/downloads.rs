@@ -33,6 +33,9 @@ fn blocked(url: &str) -> bool {
 pub struct Downloads {
     pub allowed: HashSet<u32>,
     pub denied: HashSet<u32>,
+    /// Admitted and then cancelled by the person: their end is still
+    /// reported, once. A download that was refused reports nothing.
+    stopped: HashSet<u32>,
     pub cancel: std::collections::HashMap<u32, DownloadItemCallback>,
 }
 
@@ -40,7 +43,9 @@ pub struct Downloads {
 /// next update.
 pub fn cancel(id: DownloadId) {
     let callback = state::with(|s| {
-        s.downloads.allowed.remove(&id.0);
+        if s.downloads.allowed.remove(&id.0) {
+            s.downloads.stopped.insert(id.0);
+        }
         s.downloads.denied.insert(id.0);
         s.downloads.cancel.remove(&id.0)
     })
@@ -126,7 +131,24 @@ wrap_download_handler! {
                     }
                 }
                 if finished {
-                    state::with(|s| s.downloads.denied.remove(&id));
+                    let stopped = state::with(|s| {
+                        s.downloads.denied.remove(&id);
+                        s.downloads.stopped.remove(&id)
+                    });
+                    // The row and its notice hear of the end.
+                    if stopped != Some(true) {
+                        return;
+                    }
+                    let state = denied_end(item.is_complete() != 0, || text(item.full_path()));
+                    let received = u64::try_from(item.received_bytes()).unwrap_or(0);
+                    let total = total(item.total_bytes());
+                    state::emit(super::client::id(browser), |view| EngineEvent::Download {
+                        view,
+                        id: DownloadId(id),
+                        received,
+                        total,
+                        state,
+                    });
                 }
                 return;
             }
@@ -160,6 +182,16 @@ wrap_download_handler! {
                 state,
             });
         }
+    }
+}
+
+/// How a denied download ended. One that was whole before the cancel reached
+/// it is `Done`, so it is still classified like any other file.
+fn denied_end(complete: bool, path: impl FnOnce() -> String) -> DownloadState {
+    if complete {
+        DownloadState::Done(path().into())
+    } else {
+        DownloadState::Cancelled
     }
 }
 
@@ -210,5 +242,19 @@ wrap_dialog_handler! {
             requests::hold(super::client::id(browser), request, Held::Files(callback.clone()));
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{denied_end, DownloadState};
+
+    #[test]
+    fn a_denied_download_reports_its_end() {
+        assert_eq!(denied_end(false, String::new), DownloadState::Cancelled);
+        assert_eq!(
+            denied_end(true, || "/tmp/a.iso".to_owned()),
+            DownloadState::Done("/tmp/a.iso".into())
+        );
     }
 }

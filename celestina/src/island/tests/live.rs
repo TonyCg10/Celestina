@@ -3,10 +3,15 @@
 //! is announced and folds, and every button has a name and a key.
 
 use celestina_settings::island::{IslandSettings, Trace};
-use celestina_shell::live::{Action as LiveAction, Activity, Kind, Place};
+use celestina_shell::live::{
+    Action as LiveAction, Activity, ActivityIcon, Kind, NoticeButton, NoticeVerb, Place,
+};
 
 use super::super::live::{
-    sources::{Microphone, Privacy, PrivacyAct, Screen},
+    drag::Dragged,
+    files::Files,
+    slot::{self, Slot},
+    sources::{Camera, Microphone, Privacy, PrivacyAct, Screen},
     view as live_view, LiveInput,
 };
 use super::{notice_card::notice, *};
@@ -31,6 +36,13 @@ fn activity(id: u64, kind: Kind) -> Activity {
         armed: false,
         ending: false,
         no_bar: false,
+        no_room: false,
+        no_window: false,
+        no_phone: false,
+        no_scan: false,
+        quiet: false,
+        buttons: Vec::new(),
+        icon: Default::default(),
     }
 }
 
@@ -70,9 +82,11 @@ fn frame(
 ) -> Option<Duration> {
     let input = LiveInput {
         activities,
+        files: &[],
         settings,
         privacy: &Privacy::default(),
         locked,
+        due: None,
     };
     hand(island, &input, now)
 }
@@ -80,9 +94,11 @@ fn frame(
 fn dots(island: &mut Island, privacy: &Privacy, locked: bool, now: Instant) {
     let input = LiveInput {
         activities: &[],
+        files: &[],
         settings: &IslandSettings::default(),
         privacy,
         locked,
+        due: None,
     };
     hand(island, &input, now);
 }
@@ -138,6 +154,18 @@ fn rest_height_grows_with_a_card() {
     let half = island.state.rect(t + ms(100), W).h;
     assert!(half > rest.h && half < grown.h);
     assert_eq!(island.state.rect(t + ms(300), W), grown);
+}
+
+#[test]
+fn a_restart_announced_before_comes_without_its_card() {
+    let (mut island, t) = weathered();
+    let restart = Activity {
+        quiet: true,
+        ..activity(1, Kind::Restart)
+    };
+    show(&mut island, &[restart], t);
+    assert!(rect_of(&island, live_view::segment_key(1)).is_some());
+    assert!(rect_of(&island, live_view::card_key()).is_none());
 }
 
 #[test]
@@ -335,6 +363,7 @@ fn a_call_that_rings_takes_the_card_the_pointer_or_a_dot_held() {
             who: "Zen".to_owned(),
             muted: false,
         }),
+        camera: Vec::new(),
         screen: None,
     };
     for held in [live_view::segment_key(1), live_view::mic_key()] {
@@ -343,9 +372,11 @@ fn a_call_that_rings_takes_the_card_the_pointer_or_a_dot_held() {
         let with = |island: &mut Island, activities: &[Activity], now| {
             let input = LiveInput {
                 activities,
+                files: &[],
                 settings: &settings,
                 privacy: &privacy,
                 locked: false,
+                due: None,
             };
             hand(island, &input, now);
         };
@@ -442,19 +473,25 @@ fn every_action_has_a_name_and_a_key() {
     island.recording.set(recording_now(), t0);
     let mut now = t0;
     let mut next_id = 1;
-    for kind in [
-        Kind::Call,
-        Kind::Recording,
-        Kind::Transfer,
-        Kind::Eject,
-        Kind::Progress,
-        Kind::Music,
-        Kind::Windows,
-    ] {
+    for kind in Kind::ALL {
         for state in [false, true] {
             let a = Activity {
                 paused: state,
                 ringing: state && kind == Kind::Call,
+                // Short ones fit the card's head, long ones go under it.
+                buttons: [
+                    "Pausar",
+                    if state {
+                        "Cancelar la copia entera"
+                    } else {
+                        "Parar"
+                    },
+                ]
+                .map(|label| NoticeButton {
+                    label: label.to_owned(),
+                    verb: None,
+                })
+                .into(),
                 ..activity(next_id, kind)
             };
             next_id += 1;
@@ -823,6 +860,30 @@ fn hidden_can_come_back() {
 }
 
 #[test]
+fn the_camera_dot_opens_a_row_for_each_application() {
+    let (mut island, t) = weathered();
+    let camera = |who: &str| Camera {
+        who: who.to_owned(),
+        since: "21:09".to_owned(),
+    };
+    let privacy = Privacy {
+        camera: vec![camera("Chromium"), camera("Zen")],
+        ..Privacy::default()
+    };
+    dots(&mut island, &privacy, false, t);
+    assert!(rect_of(&island, live_view::camera_key()).is_some_and(|r| r.w > 0.0));
+    assert_eq!(
+        island.on_event(UiEvent::Activate(live_view::camera_key()), t),
+        None
+    );
+    dots(&mut island, &privacy, false, t + ms(10));
+    for place in 0..2 {
+        let row = Key::indexed("live-privacy-camera", place);
+        assert!(rect_of(&island, row).is_some_and(|r| r.h > 0.0));
+    }
+}
+
+#[test]
 fn the_privacy_dots_open_a_card_with_their_buttons() {
     let (mut island, t) = weathered();
     let centre = clock_centre(&island);
@@ -831,6 +892,7 @@ fn the_privacy_dots_open_a_card_with_their_buttons() {
             who: "Zen".to_owned(),
             muted: false,
         }),
+        camera: Vec::new(),
         screen: Some(Screen { sessions: vec![7] }),
     };
     dots(&mut island, &privacy, false, t);
@@ -885,8 +947,10 @@ fn the_privacy_dots_open_a_card_with_their_buttons() {
 }
 
 fn kept_windows(id: u64, count: usize) -> Activity {
+    let shown = count.min(3);
     Activity {
         detail: count.to_string(),
+        icon: ActivityIcon::Apps(vec!["app".to_owned(); shown], count - shown),
         ..activity(id, Kind::Windows)
     }
 }
@@ -898,8 +962,9 @@ fn anchor_is_the_stack_rect() {
     assert_eq!(island.kept_rect(), clock, "nothing kept yet: the clock");
 
     show(&mut island, &[kept_windows(7, 3)], t);
-    let stack = rect_of(&island, live_view::segment_key(7));
-    assert!(stack.is_some_and(|r| r.w > 0.0) && stack != clock);
+    let segment = rect_of(&island, live_view::segment_key(7)).expect("the segment");
+    let stack = rect_of(&island, live_view::pile_key());
+    assert!(stack.is_some_and(|r| r.w > 0.0 && r.x >= segment.x && r.w < segment.w));
     assert_eq!(island.kept_rect(), stack);
 
     // Without a side, it is one of the `+N`.
@@ -935,4 +1000,346 @@ fn the_stack_opens_the_windows_and_no_card() {
         island.live_activate(super::super::pages::live::open_key(7), later),
         Some(Some(IslandAction::KeptWindows))
     );
+}
+
+/// The node keyed `key` in the resting Island's view.
+fn node_of(island: &Island, key: Key) -> Option<View> {
+    fn find(view: &View, key: Key) -> Option<&View> {
+        if view.key == key {
+            return Some(view);
+        }
+        view.children.iter().find_map(|child| find(child, key))
+    }
+    find(&island.capsule_view(), key).cloned()
+}
+
+#[test]
+fn the_last_kept_is_in_front() {
+    let (mut island, t) = weathered();
+    show(&mut island, &[kept_windows(7, 5)], t);
+    let x = |place| rect_of(&island, live_view::pile_icon_key(place)).map(|r| r.x);
+    assert!(x(2) < x(1) && x(1) < x(0), "the newest is first");
+    let pile = node_of(&island, live_view::pile_key()).expect("the pile");
+    // Painted last, so over the others.
+    let top = pile.children.last().map(|child| child.key);
+    assert_eq!(top, Some(live_view::pile_icon_key(2)));
+    assert_eq!(x(3), None, "the other two are only counted");
+    assert!(node_of(&island, Key::named("live-text")).is_some());
+
+    show(&mut island, &[kept_windows(7, 2)], t + ms(100));
+    assert!(node_of(&island, Key::named("live-text")).is_none());
+}
+
+#[test]
+fn a_window_without_icon_gets_the_glyph() {
+    let (mut island, t) = weathered();
+    let bare = Activity {
+        icon: ActivityIcon::Apps(vec![String::new()], 0),
+        ..kept_windows(7, 1)
+    };
+    show(&mut island, &[bare], t);
+    let art = node_of(&island, Key::named("live-stack-art")).expect("an icon");
+    let glyph = celestina_ui::view::icon(Key::named("live-stack-art"), "app-window", 18.0);
+    let drawn = |node: &View| match &node.kind {
+        celestina_ui::ViewKind::Icon { key, .. } => Some(key.clone()),
+        _ => None,
+    };
+    assert_eq!(drawn(&art), drawn(&glyph));
+}
+
+#[test]
+fn contract_actions_are_glyphs_that_keep_their_names() {
+    let (mut island, t) = weathered();
+    let button = |label: &str, verb| NoticeButton {
+        label: label.to_owned(),
+        verb,
+    };
+    let work = Activity {
+        buttons: vec![
+            button("Cancelar la copia", Some(NoticeVerb::Cancel)),
+            button("Pausar la copia", Some(NoticeVerb::Pause)),
+        ],
+        ..activity(1, Kind::Progress)
+    };
+    show(&mut island, std::slice::from_ref(&work), t);
+    let key = |index| live_view::action_key(1, LiveAction::Notice(index));
+    for (index, glyph, name) in [
+        (0, "x", "Cancelar la copia"),
+        (1, "media-pause", "Pausar la copia"),
+    ] {
+        let node = node_of(&island, key(index)).expect("a button");
+        assert_eq!(node.label.as_ref().map(|l| l.as_str()), Some(name));
+        let glyph = celestina_ui::view::icon(Key::named("g"), glyph, 16.0);
+        let drawn = |node: &View| match &node.kind {
+            celestina_ui::ViewKind::Icon { key, .. } => Some(key.clone()),
+            _ => None,
+        };
+        let inside: Vec<_> = node.children.iter().filter_map(drawn).collect();
+        assert_eq!(inside, drawn(&glyph).into_iter().collect::<Vec<_>>());
+    }
+    // Cancel goes last, as the preview draws the pair.
+    let x = |index| rect_of(&island, key(index)).map(|r| r.x);
+    assert!(x(1) < x(0));
+}
+
+#[test]
+fn a_live_job_that_is_due_wakes_the_island() {
+    let (mut island, t) = weathered();
+    let settings = IslandSettings::default();
+    let input = LiveInput {
+        activities: &[],
+        files: &[],
+        settings: &settings,
+        privacy: &Privacy::default(),
+        locked: false,
+        due: Some(t + ms(3_000)),
+    };
+    assert_eq!(hand(&mut island, &input, t), Some(ms(3_000)));
+    assert_eq!(hand(&mut island, &input, t + ms(2_900)), Some(ms(100)));
+}
+
+#[test]
+fn a_live_job_without_a_percentage_draws_no_bar_and_keeps_its_buttons_inside() {
+    let (mut island, t) = weathered();
+    let long = "x".repeat(24);
+    let work = Activity {
+        buttons: vec![
+            NoticeButton {
+                label: long.clone(),
+                verb: None,
+            },
+            NoticeButton {
+                label: long,
+                verb: None,
+            },
+        ],
+        ..activity(1, Kind::Progress)
+    };
+    show(&mut island, std::slice::from_ref(&work), t);
+    let bar = |island: &Island| rect_of(island, Key::named("live-card-progress"));
+    assert_eq!(bar(&island), None);
+    let card = rect_of(&island, live_view::card_key()).expect("a card");
+    for index in [0, 1] {
+        let key = live_view::action_key(1, LiveAction::Notice(index));
+        let at = rect_of(&island, key).expect("a button");
+        assert!(at.w > 0.0 && at.x >= card.x && at.x + at.w <= card.x + card.w);
+        assert!(at.y + at.h <= card.y + card.h);
+    }
+    let known = Activity {
+        progress: Some(40),
+        ..work
+    };
+    show(&mut island, &[known], t + ms(100));
+    assert!(bar(&island).is_some());
+}
+
+fn slot_rect(island: &Island) -> Option<Rect> {
+    rect_of(island, slot::slot_key())
+}
+
+#[test]
+fn the_told_area_is_the_grown_one() {
+    let (mut island, t) = weathered();
+    let settings = IslandSettings::default();
+    let told = island.drop_area().expect("an area");
+    show(&mut island, &[], t);
+    assert_eq!(island.rest_rect().h, state::CAPSULE_H, "nothing shows yet");
+    assert!(island.set_drop_slot(Slot::Open));
+    show(&mut island, &[], t);
+    let grown = island.rest_rect();
+    assert_eq!((told.x, told.w), (grown.x, grown.w));
+    assert_eq!((told.y, told.h), (0.0, grown.y + grown.h));
+    assert_eq!(island.drop_area(), Some(told), "opening it moves nothing");
+    let slot = slot_rect(&island).expect("the slot");
+    assert!(slot.w >= settings.drop_slot_w as f32);
+    assert_eq!(slot.h, settings.drop_slot_h as f32);
+    assert_eq!(slot.x - grown.x, 6.0);
+    assert_eq!(grown.y + grown.h - (slot.y + slot.h), 6.0);
+
+    // A page has no slot, nor an area.
+    island.open(PageId::ACTIVITY, t);
+    assert_eq!(island.drop_area(), None);
+    assert!(!island.set_drop_slot(Slot::Open));
+}
+
+#[test]
+fn the_slot_lights_when_over_it() {
+    let (mut island, t) = weathered();
+    let zone = island.exclusive_zone();
+    show(&mut island, &[copying(1, 40)], t);
+    assert!(rect_of(&island, live_view::card_key()).is_some(), "premise");
+    let ink = |island: &Island| {
+        let text = node_of(island, Key::named("live-drop-text")).expect("the slot's text");
+        match text.kind {
+            celestina_ui::ViewKind::Text { style, .. } => style.role,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(island.set_drop_slot(Slot::Open));
+    show(&mut island, &[copying(1, 40)], t);
+    assert!(node_of(&island, live_view::card_key()).is_none(), "closed");
+    assert_eq!(ink(&island), celestina_paint::Role::TextLo);
+    assert!(island.set_drop_slot(Slot::Lit));
+    assert!(!island.set_drop_slot(Slot::Lit), "no frame for the same");
+    show(&mut island, &[copying(1, 40)], t);
+    assert_eq!(ink(&island), celestina_paint::Role::TextHi);
+    assert_eq!(island.exclusive_zone(), zone);
+
+    assert!(island.set_drop_slot(Slot::Closed));
+    show(&mut island, &[copying(1, 40)], t + ms(1_000));
+    assert_eq!(island.rest_rect().h, state::CAPSULE_H);
+    assert!(island.state.wants_frame(t + ms(1_000)), "it shrinks back");
+    assert!(node_of(&island, slot::slot_key()).is_none());
+}
+
+#[test]
+fn the_slot_yields_to_a_ringing_call() {
+    let (mut island, t) = weathered();
+    let call = Activity {
+        wide: true,
+        ringing: true,
+        ..activity(1, Kind::Call)
+    };
+    island.set_drop_slot(Slot::Open);
+    show(&mut island, std::slice::from_ref(&call), t);
+    assert!(node_of(&island, slot::slot_key()).is_none());
+    assert!(node_of(&island, live_view::card_key()).is_some());
+    assert_eq!(island.drop_area(), None);
+}
+
+#[test]
+fn a_locked_island_shows_no_slot_and_has_no_drop_area() {
+    let (mut island, t) = weathered();
+    island.set_drop_slot(Slot::Open);
+    frame(&mut island, &[], &IslandSettings::default(), true, t);
+    assert_eq!(island.drop_area(), None);
+    assert!(node_of(&island, slot::slot_key()).is_none());
+}
+
+#[test]
+fn the_minimize_anchor_is_in_output_coordinates() {
+    // The surface spans the output's top edge, so its margin over the Island
+    // is inside the surface's own coordinates.
+    assert_eq!(
+        crate::bar::layout::anchoring(),
+        celestina_wayland::Anchoring::TopWide
+    );
+    let (mut island, t) = weathered();
+    let clock = island.kept_rect().expect("the clock");
+    assert_eq!(clock.y, state::TOP_GAP);
+    assert!((clock.x + clock.w / 2.0 - W / 2.0).abs() < 0.51);
+    show(&mut island, &[kept_windows(7, 3)], t);
+    let (pile, line) = (island.kept_rect().expect("the pile"), island.rest_rect());
+    assert!(pile.x >= line.x && pile.x + pile.w <= line.x + line.w);
+    assert!(pile.y >= state::TOP_GAP && pile.y + pile.h <= state::TOP_GAP + state::CAPSULE_H);
+}
+
+fn show_files(island: &mut Island, files: &Files, now: Instant) {
+    let mut tray = activity(9, Kind::Files);
+    tray.title = "2 archivos".to_owned();
+    let input = LiveInput {
+        activities: &[tray],
+        files: files.list(),
+        settings: &IslandSettings::default(),
+        privacy: &Privacy::default(),
+        locked: false,
+        due: None,
+    };
+    hand(island, &input, now);
+}
+
+#[test]
+fn the_files_card_shows_every_file_over_its_buttons() {
+    let (mut island, t) = weathered();
+    let mut files = Files::default();
+    let long = "a very long name that does not fit its tile at all";
+    let drop: String = (0..30)
+        .map(|n| format!("file:///n/{n}%20{long}.png\n"))
+        .collect();
+    files.keep(drop.replace(' ', "%20").as_bytes(), 30);
+    files.get_mut(1).expect("kept").gone = true;
+    show_files(&mut island, &files, t);
+    show_files(&mut island, &files, t + ms(1_000));
+    assert!(island.files_open());
+    let card = rect_of(&island, live_view::card_key()).expect("the card");
+    let tiles: Vec<Rect> = files
+        .list()
+        .iter()
+        .filter_map(|file| rect_of(&island, live_view::file_key(file.id)))
+        .collect();
+    assert_eq!(tiles.len(), 20, "the rest is a number");
+    let empty = rect_of(&island, live_view::action_key(9, LiveAction::Empty)).expect("a button");
+    for tile in &tiles {
+        assert!(
+            tile.x >= card.x && tile.x + tile.w <= card.x + card.w,
+            "{tile:?}"
+        );
+        assert!(tile.y + tile.h <= empty.y);
+    }
+    assert!(empty.y + empty.h <= card.y + card.h);
+    let gone = node_of(&island, live_view::file_key(1)).expect("the tile");
+    let here = node_of(&island, live_view::file_key(2)).expect("the tile");
+    assert!(gone.opacity < here.opacity);
+}
+
+#[test]
+fn a_file_is_dragged_out_once_the_pointer_has_moved_far_enough() {
+    let (mut island, t) = weathered();
+    let mut files = Files::default();
+    files.keep(b"file:///n/a\nfile:///n/b\n", 20);
+    files.get_mut(2).expect("kept").gone = true;
+    show_files(&mut island, &files, t);
+    let centre = |island: &Island, key: Key| {
+        let r = rect_of(island, key).expect("laid out");
+        (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    };
+    let pull = |island: &mut Island, from: (f32, f32), by: f32| {
+        let press = InputEvent::PointerPress {
+            x: from.0,
+            y: from.1,
+            button: BTN_LEFT,
+            serial: 77,
+        };
+        island.live_pointer(&press, t);
+        let moved = InputEvent::PointerMotion {
+            x: from.0 + by,
+            y: from.1,
+        };
+        island.live_pointer(&moved, t);
+        let first = island.take_dragged();
+        island.live_pointer(&moved, t);
+        assert_eq!(island.take_dragged(), None, "one drag for one press");
+        island.live_pointer(&InputEvent::PointerLeave, t);
+        first
+    };
+    let drag = |what| Some(IslandAction::Drag { what, serial: 77 });
+    let file = centre(&island, live_view::file_key(1));
+    assert_eq!(pull(&mut island, file, 7.0), None);
+    assert_eq!(pull(&mut island, file, 8.0), drag(Dragged::File(1)));
+    let gone = centre(&island, live_view::file_key(2));
+    assert_eq!(pull(&mut island, gone, 8.0), None);
+    let title = centre(&island, Key::named("live-card-title"));
+    assert_eq!(pull(&mut island, title, 8.0), drag(Dragged::Files));
+    let hide = centre(&island, live_view::action_key(9, LiveAction::Hide));
+    assert_eq!(pull(&mut island, hide, 8.0), None, "a button is pressed");
+    // A release forgets the press.
+    let (x, y) = file;
+    for ev in [
+        InputEvent::PointerPress {
+            x,
+            y,
+            button: BTN_LEFT,
+            serial: 78,
+        },
+        InputEvent::PointerRelease {
+            x,
+            y,
+            button: BTN_LEFT,
+            serial: 79,
+        },
+        InputEvent::PointerMotion { x: x + 50.0, y },
+    ] {
+        island.live_pointer(&ev, t);
+    }
+    assert_eq!(island.take_dragged(), None);
 }

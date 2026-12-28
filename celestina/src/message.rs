@@ -16,6 +16,7 @@ use celestina_wayland::{OutputId, SurfaceId};
 use crate::command::Verb;
 use crate::launcher::{search::files::FilesNews, Switch};
 use crate::providers::niri::{NiriModel, NiriRequest};
+use crate::providers::niri_move::MoveEvent;
 use crate::providers::notifications::NotificationsEvent;
 
 /// One value a worker hands to the event loop.
@@ -27,6 +28,11 @@ pub enum Message {
     /// The active binding mode, from the author's niri, sent at once; `None`
     /// when there is none, also when the stream ended during one (CEL-D-033).
     NiriMode(Option<String>),
+    /// A window is dragged, from the author's niri, sent at once (CEL-D-050).
+    NiriMove(MoveEvent),
+    /// Whether niri takes the drop areas: `false` from one that cannot read
+    /// them (CEL-D-050).
+    NiriDropAreas(bool),
     /// The suite's appearance file changed: reduced motion, text scale and
     /// the liquid material.
     /// Boxed: the material is the largest payload any message carries.
@@ -190,6 +196,19 @@ pub enum Message {
     /// A live activity's button moved its kind to another place (CEL-D-049):
     /// the loop writes it to `shell.json`.
     LivePlace(celestina_shell::live::Kind, celestina_shell::live::Place),
+    /// A job has run long enough to be a live activity: the loop reads the
+    /// sources again.
+    LiveDue,
+    /// News from the restart worker (CEL-D-050): what can be offered, or a
+    /// press it checked again.
+    Restart(crate::providers::restart::RestartEvent),
+    /// Calisto's link, scan or sensors changed (CEL-D-050): the loop reads
+    /// them again.
+    Calisto,
+    /// What became of the scan the shell asked Calisto for of this path.
+    ScanAsked(std::path::PathBuf, crate::providers::calisto::Asked),
+    /// What a look at the files of the Island's tray saw (CEL-D-050).
+    Files(crate::providers::file_look::FilesEvent),
     /// News from the clipboard worker: the latest rows (previews only), the
     /// pause state, a refusal. Tagged with the worker's generation.
     Clipboard(crate::clipboard::ClipboardMessage),

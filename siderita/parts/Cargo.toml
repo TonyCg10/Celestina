@@ -28,8 +28,9 @@ celestina-app-kit = { path = "../../celestina/crates/celestina-app-kit" }
 celestina-paint = { path = "../../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders.
 celestina-ui = { path = "../../celestina/crates/celestina-ui" }
-# The path-key codec and the cancellation token the workers use.
-celestina-core = { path = "../../celestina-rs/crates/celestina-core" }
+# The path-key codec, the cancellation token the workers use and the jobs'
+# live notices, sent under the application's bus name.
+celestina-core = { path = "../../celestina-rs/crates/celestina-core", features = ["activation", "live-notice"] }
 # The generated style tokens the parts' sizes come from.
 celestina-tokens = { path = "../../celestina-rs/crates/celestina-tokens" }
 # A node's flex style (`View::style` is a `taffy::Style`).

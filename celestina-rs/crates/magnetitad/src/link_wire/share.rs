@@ -23,6 +23,8 @@ use magnetita_proto::daily::share::{ShareAccept, ShareDone, ShareOffer, ShareRej
 use magnetita_proto::Envelope;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
+use super::copy::Direction;
+use super::live::{Notices, Ticket};
 use super::writer::Outbox;
 use crate::incoming_file;
 use crate::lock::LockOk;
@@ -113,6 +115,7 @@ pub(crate) struct SessionShare {
     store: Arc<ShareStore>,
     download_dir: PathBuf,
     outbox: Outbox,
+    notices: Arc<Notices>,
     next_transfer: AtomicU32,
     outgoing: Mutex<Waiting<Outgoing>>,
     incoming: Mutex<Waiting<Incoming>>,
@@ -121,12 +124,12 @@ pub(crate) struct SessionShare {
 impl SessionShare {
     pub(crate) fn new(
         daemon: Arc<Daemon>,
-        device_id: &str,
-        device_name: &str,
+        (device_id, device_name): (&str, &str),
         transfers: Transfers,
         store: Arc<ShareStore>,
         download_dir: PathBuf,
         outbox: Outbox,
+        notices: Arc<Notices>,
     ) -> Arc<Self> {
         Arc::new(Self {
             daemon,
@@ -136,6 +139,7 @@ impl SessionShare {
             store,
             download_dir,
             outbox,
+            notices,
             next_transfer: AtomicU32::new(1),
             outgoing: Mutex::new(Waiting::default()),
             incoming: Mutex::new(Waiting::default()),
@@ -382,16 +386,33 @@ impl SessionShare {
     }
 
     async fn receive(self: Arc<Self>, transfer: u32, job: Incoming, mut stream: RecvStream) {
-        let complete = match self.pull(&job, &mut stream).await {
-            Ok(complete) => complete,
-            Err(e) => {
-                log(
-                    "link",
-                    &format!("{}: receive {}: {e}", self.device_name, job.name),
-                );
+        let mut notice = self.notices.start(
+            Direction::Receive,
+            &job.name,
+            &self.device_name,
+            job.size,
+            job.offset,
+        );
+        let cancel = notice.cancel_signal();
+        // A cancel drops the stream, which tells the phone to stop sending.
+        let mut cancelled = false;
+        let complete = tokio::select! {
+            () = cancel.notified() => {
+                cancelled = true;
                 false
             }
+            pulled = self.pull(&job, &mut stream, &mut notice) => match pulled {
+                Ok(complete) => complete,
+                Err(e) => {
+                    log(
+                        "link",
+                        &format!("{}: receive {}: {e}", self.device_name, job.name),
+                    );
+                    false
+                }
+            },
         };
+        drop(notice);
         let key = (self.device_id.clone(), job.name.clone(), job.size);
         if complete {
             let published = self
@@ -438,6 +459,13 @@ impl SessionShare {
                     );
                 }
             }
+        } else if cancelled {
+            ui_log(
+                &self.daemon,
+                &self.device_name,
+                &format!("transferencia cancelada: {}", job.name),
+                false,
+            );
         } else {
             ui_log(
                 &self.daemon,
@@ -459,7 +487,12 @@ impl SessionShare {
 
     /// Appends the stream to the partial from `offset`; true when the
     /// announced size was reached.
-    async fn pull(&self, job: &Incoming, stream: &mut RecvStream) -> std::io::Result<bool> {
+    async fn pull(
+        &self,
+        job: &Incoming,
+        stream: &mut RecvStream,
+        notice: &mut Ticket,
+    ) -> std::io::Result<bool> {
         let mut file = tokio::fs::OpenOptions::new()
             .write(true)
             .open(&job.partial)
@@ -478,6 +511,7 @@ impl SessionShare {
             };
             file.write_all(&chunk.bytes).await?;
             written += chunk.bytes.len() as u64;
+            notice.progress(written);
         }
         file.sync_all().await?;
         Ok(written == job.size)
@@ -486,16 +520,28 @@ impl SessionShare {
     fn spawn_send(self: &Arc<Self>, transfer: u32, job: Outgoing, offset: u64) {
         let this = Arc::clone(self);
         tokio::spawn(async move {
-            let complete = match this.push(&job, offset, transfer).await {
-                Ok(()) => true,
-                Err(e) => {
-                    log(
-                        "link",
-                        &format!("{}: send {}: {e}", this.device_name, job.name),
-                    );
-                    false
-                }
+            let mut notice = this.notices.start(
+                Direction::Send,
+                &job.name,
+                &this.device_name,
+                job.size,
+                offset.min(job.size),
+            );
+            let cancel = notice.cancel_signal();
+            let complete = tokio::select! {
+                () = cancel.notified() => false,
+                pushed = this.push(&job, offset, transfer, &mut notice) => match pushed {
+                    Ok(()) => true,
+                    Err(e) => {
+                        log(
+                            "link",
+                            &format!("{}: send {}: {e}", this.device_name, job.name),
+                        );
+                        false
+                    }
+                },
             };
+            drop(notice);
             ui_log(
                 &this.daemon,
                 &this.device_name,
@@ -514,7 +560,13 @@ impl SessionShare {
         });
     }
 
-    async fn push(&self, job: &Outgoing, offset: u64, transfer: u32) -> std::io::Result<()> {
+    async fn push(
+        &self,
+        job: &Outgoing,
+        offset: u64,
+        transfer: u32,
+        notice: &mut Ticket,
+    ) -> std::io::Result<()> {
         let mut file = tokio::fs::File::open(&job.path).await?;
         file.seek(SeekFrom::Start(offset.min(job.size))).await?;
         let mut stream = self
@@ -534,6 +586,7 @@ impl SessionShare {
                 .await
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
             sent += n as u64;
+            notice.progress(sent);
         }
         stream
             .finish()
@@ -549,7 +602,12 @@ impl SessionShare {
 
 #[cfg(test)]
 mod tests {
+    use super::super::live::testing::Recorder;
+    use super::super::live::Throttle;
+    use super::super::tests::{phone, prove, test_adapters, test_daemon};
+    use super::super::{notifications, spawn, Adapters, PairingArm};
     use super::*;
+    use magnetita_link::{DeviceCert, Session};
 
     #[test]
     fn an_offer_left_unanswered_expires_and_gives_its_permit_back() {
@@ -569,5 +627,119 @@ mod tests {
         for _ in 0..4 {
             std::mem::forget(limiter.try_acquire().expect("every permit is back"));
         }
+    }
+
+    #[test]
+    fn progress_is_throttled() {
+        let mut throttle = Throttle::default();
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert!(throttle.due(at(0), 0), "the first one shows");
+        assert!(!throttle.due(at(100), 9), "too soon, whatever changed");
+        assert!(throttle.due(at(250), 9));
+        assert!(!throttle.due(at(600), 9), "same percentage within a second");
+        assert!(throttle.due(at(1250), 9), "the byte count refreshes");
+    }
+
+    fn within(mut done: impl FnMut() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        done()
+    }
+
+    /// A phone uploading 3 of 10 MB, its stream left open, then `act`.
+    fn upload_then(
+        tag: &str,
+        act: impl FnOnce(&tokio::runtime::Runtime, &Session, &notifications::Bridge, &Recorder),
+    ) {
+        let cert = DeviceCert::generate("desktop");
+        let daemon = test_daemon(&cert);
+        let arm = PairingArm::default();
+        let recorder = Recorder::default();
+        let bridge = Arc::new(notifications::Bridge::with_live(Notices::on(
+            recorder.clone(),
+        )));
+        let downloads =
+            std::env::temp_dir().join(format!("magnetita-live-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&downloads);
+        let (wire, addr) = spawn(
+            daemon,
+            cert.clone(),
+            "desktop".into(),
+            arm.clone(),
+            "127.0.0.1:0".parse().unwrap(),
+            false,
+            Adapters {
+                download_dir: downloads.clone(),
+                notifications: Arc::clone(&bridge),
+                ..test_adapters()
+            },
+        )
+        .unwrap();
+        let desktop_fp = magnetita_link::fingerprint_of(&cert.chain().unwrap()[0]);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (phone, phone_fp) = rt.block_on(async { phone(tag) });
+        let uri = arm.arm("desktop", desktop_fp, vec![addr.to_string()]);
+        let (session, _) = rt.block_on(prove(&phone, phone_fp, &uri));
+        let offer = ShareOffer {
+            transfer: 5,
+            name: "VID.mp4".into(),
+            size: 10_000_000,
+            mime: String::new(),
+        };
+        rt.block_on(session.send_message(capability::SHARE, ShareOffer::KIND, offer.encode()))
+            .unwrap();
+        next_share(&rt, &session, ShareAccept::KIND);
+        let _stream = rt.block_on(async {
+            let mut stream = session.open_transfer(5).await.unwrap();
+            stream.write_all(&[1u8; 3_000_000]).await.unwrap();
+            stream
+        });
+        assert!(within(|| !recorder.posted.lock_ok().is_empty()));
+        assert!(recorder.closed.lock_ok().is_empty());
+        act(&rt, &session, &bridge, &recorder);
+        drop(wire);
+        let _ = std::fs::remove_dir_all(&downloads);
+    }
+
+    fn next_share(rt: &tokio::runtime::Runtime, session: &Session, kind: u16) -> Envelope {
+        rt.block_on(async {
+            loop {
+                let env = tokio::time::timeout(Duration::from_secs(5), session.recv())
+                    .await
+                    .expect("a share message in time")
+                    .unwrap();
+                if env.capability == capability::SHARE && env.kind == kind {
+                    break env;
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn cancel_ends_the_transfer_incomplete() {
+        upload_then("cancel", |rt, session, bridge, recorder| {
+            let id = recorder.posted.lock_ok()[0].0;
+            // The id is recorded just after the post returns.
+            assert!(within(|| {
+                let press = notifications::ServerSignal::Action(id, "cancel".into());
+                assert!(bridge.command_for(press).is_none(), "nothing for the phone");
+                !recorder.closed.lock_ok().is_empty()
+            }));
+            let done = next_share(rt, session, ShareDone::KIND);
+            let done = ShareDone::decode(&done.body).unwrap();
+            assert_eq!((done.transfer, done.complete), (5, false));
+            assert_eq!(recorder.closed.lock_ok().as_slice(), [id]);
+        });
+    }
+
+    #[test]
+    fn a_dropped_link_closes_the_notice() {
+        upload_then("dropped", |_, session, _, recorder| {
+            session.close("gone");
+            assert!(within(|| recorder.closed.lock_ok().len() == 1));
+        });
     }
 }

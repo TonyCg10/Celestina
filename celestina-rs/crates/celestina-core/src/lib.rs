@@ -15,8 +15,11 @@
 //!   reader and the one application scan with one shadowing rule.
 //! - [`user_socket`] — the owner, mode and link checks and the bounded line reader for a per-user Unix socket.
 //! - [`image`] — whether untrusted cover art is bounded and plausible.
+//! - [`live_hint`] — the notification hint, capability and action keys of a live activity.
 //! - `activation` (feature `activation`) — one running window per application,
 //!   claimed first and reached over `org.celestina.Application1`.
+//! - `live_notice` (feature `live-notice`) — an application's live
+//!   notifications, sent and followed on a thread of their own.
 //!
 //! Nothing here knows Qt, QML or an application. Every function that touches
 //! the filesystem is blocking and belongs on a worker thread.
@@ -43,6 +46,9 @@ pub mod atomic_file;
 pub mod desktop_entry;
 pub mod file_uri;
 pub mod image;
+pub mod live_hint;
+#[cfg(feature = "live-notice")]
+pub mod live_notice;
 pub mod pathkey;
 pub mod percent;
 pub mod text;

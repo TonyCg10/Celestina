@@ -9,6 +9,8 @@
 //! and runs the switches chosen in it. A change to `shell.json` applies live:
 //! the bar's layout is laid out again on the surfaces the Islands have.
 
+mod drop_area;
+mod files;
 mod kept;
 
 use std::{
@@ -59,7 +61,8 @@ use crate::{
     island::{
         self,
         live::{
-            sources::{self, Ask, Privacy, PrivacyAct, Sources},
+            commands::{Commands, Procfs},
+            sources::{self, Ask, Jobs, Privacy, PrivacyAct, Sources},
             LiveInput,
         },
         mission_shots::{ShotOrder, ShotSettle},
@@ -108,6 +111,8 @@ use crate::{
     popup_input::SharedPainter,
     providers::{
         audio::AudioCommand,
+        calisto::CalistoHandle,
+        file_look::Errand,
         magnetita::{CallWord, MagnetitaEvent, MediaKind, PhoneRequest},
         melibea::{BubbleAction, MelibeaEvent},
         niri::{NiriModel, NiriProvider, NiriRequest},
@@ -115,6 +120,7 @@ use crate::{
             NotificationsCommand, NotificationsEvent, NotificationsProvider, ShellNoticeEvent,
         },
         places::{Answer as PlacesAnswer, PlacesProvider},
+        restart::{Offer as RestartOffer, RestartEvent, RestartProvider},
         session_restore::SessionRestoreHandle,
         settings::ShellSettings,
         sysmon::SysReading,
@@ -193,6 +199,13 @@ enum BarChange {
     /// The bar has another layout: each Island lays it out again on the
     /// surface it has.
     Relayout,
+}
+
+/// The wall clock, in Unix milliseconds.
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
 }
 
 /// Whether `verb` ends the session (a confirmed log out, reboot or power
@@ -958,6 +971,18 @@ pub struct App {
     weather: Option<WeatherReading>,
     /// The live activities every Island shows (CEL-D-049).
     live: Vec<celestina_shell::live::Activity>,
+    /// Since when each live notification runs, and when the next one has run
+    /// long enough to be shown.
+    live_jobs: Jobs,
+    /// The long terminal commands the zsh hook tells of.
+    live_commands: Commands,
+    live_due: Option<std::time::Instant>,
+    /// The restart a new kernel asks for, as its worker last said
+    /// (CEL-D-050); the worker's handle is set once the loop runs.
+    restart_offer: Option<RestartOffer>,
+    restart_provider: Rc<OnceCell<RestartProvider>>,
+    /// Calisto's scan and camera (CEL-D-050), set once the loop runs.
+    calisto: Rc<OnceCell<CalistoHandle>>,
     /// The applications recording an input device, while the audio worker
     /// runs.
     captures: Vec<celestina_shell::audio::Capture>,
@@ -966,6 +991,12 @@ pub struct App {
     /// Whether this shell's lock covers the session: the Islands then draw no
     /// live activity.
     session_locked: bool,
+    /// Where each Island takes a dropped window, as niri was told (CEL-D-050).
+    drop_areas: drop_area::DropAreas,
+    /// The urgent windows whose attention was put away.
+    dismissed: sources::Dismissed,
+    /// The files kept on the Island.
+    file_tray: files::Tray,
     /// The updates worker (CEL-I-043), set once the loop runs.
     updates_provider: Rc<OnceCell<UpdatesProvider>>,
     /// The updates worker found no `paru`; until it says so, `paru` is assumed.
@@ -1122,9 +1153,18 @@ impl App {
             sysmon: None,
             weather: None,
             live: Vec::new(),
+            live_jobs: Jobs::default(),
+            live_commands: Commands::default(),
+            live_due: None,
+            restart_offer: None,
+            restart_provider: Rc::new(OnceCell::new()),
+            calisto: Rc::new(OnceCell::new()),
             captures: Vec::new(),
             privacy: Privacy::default(),
             session_locked: false,
+            drop_areas: drop_area::DropAreas::default(),
+            dismissed: sources::Dismissed::default(),
+            file_tray: files::Tray::default(),
             updates_provider: Rc::new(OnceCell::new()),
             paru_missing: false,
             updates_checking: false,
@@ -1226,11 +1266,36 @@ impl App {
         self
     }
 
+    /// Takes the slot the restart worker is put in once the loop runs.
+    #[must_use]
+    pub fn with_restart(mut self, restart: Rc<OnceCell<RestartProvider>>) -> App {
+        self.restart_provider = restart;
+        self
+    }
+
+    /// Takes the slot the Calisto handle is put in once the loop runs.
+    #[must_use]
+    pub fn with_calisto(mut self, calisto: Rc<OnceCell<CalistoHandle>>) -> App {
+        self.calisto = calisto;
+        self
+    }
+
     /// Takes the slot the updates worker is put in once the loop runs.
     #[must_use]
     pub fn with_updates(mut self, updates: Rc<OnceCell<UpdatesProvider>>) -> App {
         self.updates_provider = updates;
         self
+    }
+
+    fn restart_event(&mut self, event: RestartEvent, ctl: &mut RuntimeCtl<'_>) {
+        match event {
+            RestartEvent::Offer(offer) => {
+                self.restart_offer = offer;
+                self.refresh_live(ctl);
+            }
+            // The session menu's own path: the session snapshot, then logind.
+            RestartEvent::Confirmed => self.command(Verb::Session(PowerAction::Reboot), ctl),
+        }
     }
 
     /// The updates worker published: everything is redrawn when the snapshot
@@ -1295,11 +1360,41 @@ impl App {
     /// A button of live activity `id`: a move to another place is written to
     /// `shell.json`, anything else is its source's.
     fn live_action(&mut self, id: u64, kind: live::Kind, action: live::Action) {
-        match sources::order(kind, action) {
+        if kind == live::Kind::Attention
+            && matches!(action, live::Action::Go | live::Action::Dismiss)
+        {
+            return self.attention_action(id, action);
+        }
+        if kind == live::Kind::Command && action == live::Action::Go {
+            return self.command_go(id);
+        }
+        let notices = &self.notifications.snapshot().live;
+        match sources::order(id, kind, action, notices) {
             Some(Ask::Media(command)) => return self.media_command(command),
             Some(Ask::Recording(command)) => return self.recording_command(command),
             Some(Ask::CancelTransfer) => return self.cancel_transfer(),
             Some(Ask::Call(word)) => return self.phone_call(word),
+            Some(Ask::Restart) => {
+                if let Some(provider) = self.restart_provider.get() {
+                    provider.confirm();
+                }
+                return;
+            }
+            Some(Ask::ToPhone) => return self.files_to_phone(),
+            Some(Ask::Analyze) => return self.look_at_files(Some(Errand::Analyze)),
+            Some(Ask::Empty) => return self.empty_files(),
+            Some(Ask::StopScan) => {
+                self.file_tray.scans.stop();
+                if let Some(calisto) = self.calisto.get() {
+                    calisto.stop_scan();
+                }
+                return;
+            }
+            Some(Ask::Invoke(id, key)) => {
+                self.notifications
+                    .send(NotificationsCommand::Invoke(id, key));
+                return;
+            }
             None => {}
         }
         let place = match action {
@@ -1312,6 +1407,39 @@ impl App {
             }
         };
         self.post(Message::LivePlace(kind, place));
+    }
+
+    /// Goes to the window that asks for attention, or puts it away.
+    fn attention_action(&mut self, id: u64, action: live::Action) {
+        let windows = self.model.as_ref().map_or(&[][..], |model| &model.windows);
+        if action == live::Action::Dismiss {
+            self.dismissed.dismiss(id, windows);
+            self.post(Message::LiveDue);
+            return;
+        }
+        let Some(window) = sources::attended(id, windows) else {
+            tracing::debug!(id, "attention: the window no longer asks");
+            return;
+        };
+        self.go_to_window(window);
+    }
+
+    /// Goes to the window the long command of activity `id` runs in.
+    fn command_go(&mut self, id: u64) {
+        let Some(window) = sources::command_window(id, &self.live_commands, unix_ms()) else {
+            tracing::debug!(id, "command: it has no window to go to");
+            return;
+        };
+        self.go_to_window(window);
+    }
+
+    fn go_to_window(&mut self, window: u64) {
+        // A minimized one comes back the way a kept window does.
+        if self.bubbles_state.windows.iter().any(|w| w.id == window) {
+            self.restore_window(window, "", None);
+        } else {
+            self.request(NiriRequest::FocusWindow(window));
+        }
     }
 
     /// What a call's button asked of the phone that has it.
@@ -1395,33 +1523,87 @@ impl App {
                 let active = media.active.as_deref()?;
                 media.players.iter().find(|p| p.bus_name == active)
             });
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis() as u64);
-        let next = sources::activities(
+        let now_ms = unix_ms();
+        let island = self.settings.current().island;
+        if island.command_enabled {
+            self.live_commands
+                .follow(now_ms, island.command_after_ms.into(), &Procfs);
+        } else {
+            self.live_commands = Commands::default();
+        }
+        let notices = &self.notifications.snapshot().live;
+        let after_ms = self.settings.current().island.progress_after_ms;
+        self.live_jobs.follow(notices, after_ms, now_ms);
+        let next_job = self.live_jobs.next_in(now_ms);
+        self.live_due = [next_job, self.live_commands.next_in(now_ms)]
+            .into_iter()
+            .flatten()
+            .min()
+            .map(|left| std::time::Instant::now() + Duration::from_millis(left));
+        let calisto = self.calisto.get();
+        let scan = calisto
+            .filter(|_| island.scan_enabled)
+            .and_then(|calisto| calisto.scan(self.file_tray.scans.launched()));
+        // Asked only for a tray with something on it: it copies the area.
+        let scans =
+            !self.file_tray.files.is_empty() && calisto.is_some_and(CalistoHandle::takes_scans);
+        let cameras = calisto
+            .filter(|_| island.camera_dot)
+            .map_or_else(Vec::new, CalistoHandle::cameras);
+        let windows = self.model.as_ref().map_or(&[][..], |model| &model.windows);
+        self.dismissed.follow(windows);
+        let mut next = sources::activities(
             &Sources {
                 player,
                 recording: self.recording_state,
                 transfer: self.connectivity.transfer(),
                 storage: self.storage_flow.state(),
                 phone: &self.phone_state,
-                notices: &self.notifications.snapshot().live,
+                restart: self
+                    .restart_offer
+                    .filter(|_| self.settings.current().island.restart_enabled),
+                scan: scan.as_ref(),
+                files: self.file_tray.files.held(scans),
+                commands: &self.live_commands,
+                notices,
+                jobs: &self.live_jobs,
                 player_piece: self
                     .settings
                     .current()
                     .bar_layout()
                     .holds(crate::bar::view::MEDIA_PIECE),
-                kept: self.kept.count(),
+                // The count is the duty's: none while it is off.
+                kept: if self.kept.count() > 0 {
+                    &self.bubbles_state.windows
+                } else {
+                    &[]
+                },
+                kept_max: self.settings.current().island.kept_max as usize,
+                windows: if island.attention_enabled {
+                    windows
+                } else {
+                    &[]
+                },
+                dismissed: &self.dismissed,
             },
             &self.live,
             now_ms,
         );
+        sources::make_room(&mut next, &island);
         let casts = self.model.as_ref().map_or(&[][..], |model| &model.casts);
-        let privacy = sources::privacy(&self.captures, casts);
+        let new_niri = self.drop_areas.accepted();
+        let privacy = sources::privacy(&self.captures, casts, cameras, new_niri);
         let changed = next != self.live || privacy != self.privacy;
         self.privacy = privacy;
         self.live = next;
         changed
+    }
+
+    /// Reads the live activities after the hook spoke, and draws again even
+    /// when nothing shows yet: a frame is what arms the next deadline.
+    fn follow_commands(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        self.read_live();
+        self.redraw_all(ctl);
     }
 
     /// Takes in the notification worker's `event`; whether the notices changed,
@@ -1450,6 +1632,8 @@ impl App {
                 return;
             }
         }
+        // The bar has room for some only.
+        self.read_live();
         self.redraw_all(ctl);
     }
 
@@ -1668,6 +1852,29 @@ impl App {
             self.notifications
                 .send(NotificationsCommand::SetQuiet(after.do_not_disturb));
             self.redraw_all(ctl);
+        }
+        if before.island.progress_idle_ms != after.island.progress_idle_ms {
+            let idle = after.island.progress_idle_ms;
+            self.notifications
+                .send(NotificationsCommand::SetProgressIdle(idle));
+        }
+        if let Some(calisto) = self.calisto.get() {
+            calisto.apply(&after.island);
+        }
+        if before.island.progress_after_ms != after.island.progress_after_ms
+            || before.island.places != after.island.places
+            || before.island.bar_live_max != after.island.bar_live_max
+            || before.island.kept_max != after.island.kept_max
+            || before.island.scan_enabled != after.island.scan_enabled
+            || before.island.camera_dot != after.island.camera_dot
+            || before.island.attention_enabled != after.island.attention_enabled
+            || before.island.command_enabled != after.island.command_enabled
+            || before.island.command_after_ms != after.island.command_after_ms
+        {
+            self.refresh_live(ctl);
+        }
+        if before.island.drop_enabled != after.island.drop_enabled {
+            self.tell_drop_types(ctl);
         }
         if let Some(outcome) = self.kept_resettled(&before, &after) {
             self.apply_kept(outcome, ctl);
@@ -2947,6 +3154,20 @@ impl App {
                     outcome.log();
                 }
             }
+            Verb::LiveCommandStart { token, pid, label } => {
+                if self.settings.current().island.command_enabled {
+                    let windows = self.model.as_ref().map_or(&[][..], |model| &model.windows);
+                    self.live_commands
+                        .start(token, pid, label, unix_ms(), &Procfs, windows);
+                    self.follow_commands(ctl);
+                }
+            }
+            Verb::LiveCommandEnd { token, status } => {
+                let done_ms = self.settings.current().island.command_done_ms;
+                self.live_commands
+                    .end(token, status, unix_ms(), done_ms.into());
+                self.follow_commands(ctl);
+            }
             Verb::BubblesSelect => self.select_bubbles(ctl),
             Verb::BubblesMinimize | Verb::PhoneMedia(_) => {
                 self.bubbles_and_phone_verb(&verb);
@@ -3325,6 +3546,7 @@ impl App {
                 IslandAction::SearchPlace { id, typed } => self.search_place(id, typed),
                 IslandAction::ChoosePlace(place) => self.post(Message::PlaceChosen(place)),
                 IslandAction::Live { id, kind, action } => self.live_action(id, kind, action),
+                IslandAction::Drag { what, serial } => self.drag_out(what, serial, ctl),
                 IslandAction::Privacy(act) => self.privacy_action(act),
                 IslandAction::KeptWindows => self.post(Message::KeptOpen(surface)),
                 IslandAction::Clipboard(verb) => self.clipboard_verb(&Verb::Clipboard(verb)),
@@ -5614,6 +5836,8 @@ impl Shell for App {
                     self.levels_changed(ctl);
                 }
                 self.output_added(&info, ctl);
+                // niri dropped an output's area with the output.
+                self.drop_areas.forget_output(&info.name);
                 self.kept_follow(ctl);
                 // A binding mode may be active already.
                 if self.keymaps.output_added(info.id) {
@@ -5768,6 +5992,9 @@ impl Shell for App {
                 // Its keymap surface went with the output.
                 self.keymaps.remove_output(output);
                 let gone = self.islands.remove_output(output);
+                for surface in &gone {
+                    self.file_tray.own.ended(*surface);
+                }
                 if self.keyboard.is_some_and(|k| gone.contains(&k)) {
                     self.keyboard = None;
                 }
@@ -6064,6 +6291,9 @@ impl Shell for App {
             self.notice_frame(cx);
             return;
         }
+        if self.live_due.is_some_and(|at| at <= cx.now) {
+            self.post(Message::LiveDue);
+        }
         let claimed = self.prompt_claims_keyboard();
         let (Some(shared), Some(island)) =
             (self.painter.as_ref(), self.islands.get_mut(cx.surface))
@@ -6094,9 +6324,11 @@ impl Shell for App {
             recording: self.recording_state,
             live: LiveInput {
                 activities: &self.live,
+                files: self.file_tray.files.list(),
                 privacy: &self.privacy,
                 settings: &self.settings.current().island,
                 locked: self.session_locked,
+                due: self.live_due,
             },
         };
         island.set_keyboard_claimed(claimed);
@@ -6111,6 +6343,8 @@ impl Shell for App {
             self.appearance.reduced_motion,
         );
         drop(painter);
+        cx.ctl.set_drop_mime(self.drop_type());
+        self.watch_files_card();
         if self.veil_in.waiting() {
             self.bar_drawn(cx.surface);
         }
@@ -6124,6 +6358,8 @@ impl Shell for App {
         self.settle_window_shots();
         self.follow_lent_row(cx.surface);
         self.kept_under(self.islands.output_of(cx.surface));
+        // The Island may have another shape at rest, or a page.
+        self.follow_drop_areas();
         self.watch_pages();
         self.settle_level_sheet(cx.surface);
         // A sheet that opened from the queue in this frame is seen too.
@@ -6184,7 +6420,7 @@ impl Shell for App {
             }
             return;
         }
-        if self.kept_input(&ev, ctl) {
+        if self.kept_input(&ev, ctl) || self.drop_input(&ev, ctl) {
             return;
         }
         match ev {
@@ -6252,6 +6488,11 @@ impl Shell for App {
             Message::Niri(model) => {
                 let casts_changed =
                     self.model.as_ref().map_or(&[][..], |before| &before.casts) != model.casts;
+                let before = self
+                    .model
+                    .as_ref()
+                    .map_or(&[][..], |before| &before.windows);
+                let asking_changed = !sources::asking(before).eq(sources::asking(&model.windows));
                 let now = Instant::now();
                 for slot in self.islands.iter_mut() {
                     let shows = slot.island.shows_a_change(Some(&model));
@@ -6283,7 +6524,13 @@ impl Shell for App {
                     restore.model(&model);
                 }
                 self.model = Some(model);
-                if casts_changed {
+                // An empty model is a lost connection: its output list tells
+                // the areas again when niri is back.
+                if self.model.as_ref().is_some_and(|m| m.outputs.is_empty()) {
+                    self.drop_areas.lost();
+                }
+                self.follow_drop_areas();
+                if casts_changed || asking_changed {
                     self.refresh_live(ctl);
                 }
                 if let Some(model) = &self.model {
@@ -6646,6 +6893,9 @@ impl Shell for App {
                     self.arm_access_timer(ctl);
                     self.bluetooth_lock(locked, ctl);
                     self.session_locked = locked;
+                    self.tell_drop_types(ctl);
+                    // niri ignores them while it is locked.
+                    self.retell_drop_areas();
                     // At the release the pictures are asked again.
                     self.kept_follow(ctl);
                     self.redraw_all(ctl);
@@ -6667,6 +6917,15 @@ impl Shell for App {
             }
             Message::PlaceChosen(place) => self.place_chosen(place, ctl),
             Message::LivePlace(kind, place) => self.live_place(kind, place, ctl),
+            // Drawn even when nothing changed: the frame arms the next one.
+            Message::LiveDue => self.follow_commands(ctl),
+            Message::Restart(event) => self.restart_event(event, ctl),
+            Message::Calisto => {
+                self.next_scan();
+                self.refresh_live(ctl);
+            }
+            Message::ScanAsked(path, asked) => self.scan_asked(path, asked, ctl),
+            Message::Files(event) => self.files_event(event, ctl),
             Message::Clipboard(message) => self.clipboard_event(message, ctl),
             Message::Connectivity(event) => self.connectivity_event(&event, ctl),
             Message::Audio(event) => {
@@ -6798,6 +7057,8 @@ impl Shell for App {
                     self.keymaps_follow(ctl);
                 }
             }
+            Message::NiriMove(event) => self.window_dragged(&event, ctl),
+            Message::NiriDropAreas(accepted) => self.drop_areas_answered(accepted, ctl),
             Message::OverviewCaptureTimeout(generation) => {
                 let steps = self.overview.flow.timeout(generation);
                 if !steps.is_empty() {
@@ -6911,6 +7172,7 @@ impl Drop for App {
         // The loop has stopped (the runtime drops the app on its way out,
         // before the workers are told to stop): no tone outlives the shell.
         self.wallpapers.exit();
+        self.clear_drop_areas();
         if !self.metrics {
             return;
         }
@@ -6969,6 +7231,9 @@ mod tests {
     #[test]
     fn a_notification_with_progress_comes_moves_on_and_leaves_the_island() {
         let mut app = bare_app();
+        let mut settings = Settings::default();
+        settings.island.progress_after_ms = 0;
+        app.settings.adopt(settings);
         let mut news = |progress: Option<u8>| {
             let live = progress.map(|percent| celestina_shell::notifications::Notification {
                 progress: Some(percent),
@@ -7012,6 +7277,63 @@ mod tests {
         app.settings.adopt(after.clone());
         let outcome = app.kept_resettled(&before, &after).expect("it changed");
         assert_eq!(outcome.wishes.len(), 1, "a picture of the new size");
+    }
+
+    #[test]
+    fn the_drop_area_is_cleared_when_locked_or_not_wanted() {
+        let mut app = bare_app();
+        let mut settings = Settings::default();
+        settings.duties.bubbles = Duty::On;
+        app.settings.adopt(settings.clone());
+        app.bubbles_state.link = bubbles::Link::Live;
+        app.model = Some(NiriModel {
+            outputs: vec!["DP-1".to_owned()],
+            ..NiriModel::default()
+        });
+        let mut island = Island::new("DP-1", (1920.0, 560.0));
+        island.set_line(200.0);
+        app.islands.add(OutputId(1), SurfaceId(1), island);
+        let (requests, queue) = std::sync::mpsc::sync_channel(32);
+        app.niri
+            .set(NiriProvider { requests })
+            .expect("no provider yet");
+        let sent = || {
+            let names = queue.try_iter().map(|r| r.fork_name().unwrap_or("typed"));
+            names.collect::<Vec<_>>()
+        };
+        const SET: &str = "SetMinimizeDropArea";
+        const CLEAR: &str = "ClearMinimizeDropArea";
+
+        app.follow_drop_areas();
+        app.follow_drop_areas();
+        assert_eq!(sent(), [SET]);
+        app.session_locked = true;
+        app.retell_drop_areas();
+        assert_eq!(sent(), [CLEAR]);
+        app.session_locked = false;
+        app.retell_drop_areas();
+        assert_eq!(sent(), [SET]);
+        app.bubbles_state.link = bubbles::Link::Absent;
+        app.follow_drop_areas();
+        assert_eq!(sent(), [CLEAR]);
+        app.bubbles_state.link = bubbles::Link::Live;
+        app.follow_drop_areas();
+        assert_eq!(sent(), [SET]);
+        settings.island.drop_enabled = false;
+        app.settings.adopt(settings.clone());
+        app.follow_drop_areas();
+        assert_eq!(sent(), [CLEAR]);
+        settings.island.drop_enabled = true;
+        app.settings.adopt(settings);
+        app.follow_drop_areas();
+        // niri gone, and back.
+        let model = app.model.replace(NiriModel::default());
+        app.follow_drop_areas();
+        app.model = model;
+        app.follow_drop_areas();
+        assert_eq!(sent(), [SET, SET]);
+        drop(app);
+        assert_eq!(sent(), [CLEAR], "as the shell leaves");
     }
 
     #[test]
@@ -7440,7 +7762,12 @@ mod tests {
             urgency: celestina_shell::notifications::Urgency::Normal,
             progress: None,
             transient: false,
+            live: false,
+            resident: false,
+            synchronous: false,
+            sender: None,
             posted_ms: 0,
+            updated_ms: 0,
             expires_at_ms: None,
             read: false,
             origin: celestina_shell::notifications::Origin::Bus,

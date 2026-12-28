@@ -38,6 +38,7 @@ use crate::{
         section::{read_created, Created},
     },
     panel::{
+        live::{self, Island, LiveNotice},
         run::{run_job, RunMsg},
         Panel, PanelAction, Started,
     },
@@ -250,6 +251,8 @@ pub struct Malaquita {
     /// Installed, Updates, Maintenance, History.
     pages: [Box<dyn SectionView>; 4],
     panel: Panel,
+    /// The running job on the shell's Island; `None` keeps off the bus.
+    live: Option<LiveNotice>,
     sheet: Option<Sheet>,
     ficha: Option<Ficha>,
     quit: Option<Quit>,
@@ -290,6 +293,7 @@ impl Malaquita {
             ],
             env,
             panel: Panel::new(),
+            live: None,
             sheet: None,
             ficha: None,
             quit: None,
@@ -310,6 +314,12 @@ impl Malaquita {
     #[must_use]
     pub fn logging_sections(mut self, on: bool) -> Malaquita {
         self.log_sections = on;
+        self
+    }
+
+    /// Publishes the running job as a live notice.
+    pub fn publishing_live(mut self) -> Malaquita {
+        self.live = Some(live::client());
         self
     }
 
@@ -1099,6 +1109,12 @@ impl Malaquita {
             }
         }
         let applied = self.panel.apply(id, msgs);
+        if let Some(client) = &self.live {
+            match live::notice(id, self.panel.current()) {
+                Island::Show(face) => client.show(id, face),
+                Island::End => client.end(id),
+            }
+        }
         let finished = applied.finished?;
         if let Some(quit) = &mut self.quit {
             quit.finished(id, finished == malaquita_proto::Outcome::Done);

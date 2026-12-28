@@ -163,6 +163,7 @@ fn shell(cfg: Config) -> ExitCode {
     let own_sender = Rc::new(OnceCell::new());
     let settings = ShellSettings::load();
     let quiet = settings.current().do_not_disturb;
+    let progress_idle = settings.current().island.progress_idle_ms;
     let wallpaper = Rc::new(OnceCell::new());
     // The wallpaper state's thumbnails, which the session lock's bundle copies.
     let thumbnails = celestina::wallpaper::thumbnail::ThumbnailStore::default();
@@ -177,6 +178,8 @@ fn shell(cfg: Config) -> ExitCode {
     let glance = Rc::new(OnceCell::new());
     let places = Rc::new(OnceCell::new());
     let updates = Rc::new(OnceCell::new());
+    let restart = Rc::new(OnceCell::new());
+    let calisto = Rc::new(OnceCell::new());
     let clipboard = Rc::new(OnceCell::new());
     let connectivity = Rc::new(RefCell::new(None));
     let osd = Rc::new(OnceCell::new());
@@ -208,6 +211,8 @@ fn shell(cfg: Config) -> ExitCode {
     .with_glance(Rc::clone(&glance))
     .with_places(Rc::clone(&places))
     .with_updates(Rc::clone(&updates))
+    .with_restart(Rc::clone(&restart))
+    .with_calisto(Rc::clone(&calisto))
     .with_clipboard(Rc::clone(&clipboard))
     .with_connectivity(Rc::clone(&connectivity))
     .with_osd(Rc::clone(&osd))
@@ -419,6 +424,23 @@ fn shell(cfg: Config) -> ExitCode {
                 }
             }
         }
+        // A restart pending after a kernel update (CEL-D-050): read-only.
+        match providers::restart::spawn(sender.clone(), &shutdown) {
+            Ok((provider, worker)) => {
+                // The slot is empty: `setup` runs once.
+                let _ = restart.set(provider);
+                workers.push(worker);
+            }
+            Err(err) => tracing::warn!(%err, "no restart worker; a new kernel is not told"),
+        }
+        // Calisto's scan and camera (CEL-D-050): no client while both are off.
+        let handle = providers::calisto::CalistoHandle::new(
+            calisto_client::CalistoConfig::from_env(),
+            sender.clone(),
+        );
+        handle.apply(&settings_read.island);
+        // The slot is empty: `setup` runs once.
+        let _ = calisto.set(handle);
         // Turmalina's devices (TUR-1): read-only calls to its daemon. A nest
         // forbids it through its variable.
         if providers::turmalina::allowed_in_env() {
@@ -509,15 +531,15 @@ fn shell(cfg: Config) -> ExitCode {
         let _ = own_sender.set(sender.clone());
         match providers::notifications::spawn(sender.clone(), &shutdown) {
             Ok((provider, worker)) => {
-                // The do-not-disturb setting in force at start; the menu
-                // sends its changes. Queued before the worker serves.
-                if provider
-                    .send(NotificationsCommand::SetQuiet(quiet))
-                    .is_err()
-                {
-                    tracing::warn!(
-                        "the notification worker did not take the do-not-disturb setting"
-                    );
+                // The settings in force at start; the app sends their changes.
+                // Queued before the worker serves.
+                for command in [
+                    NotificationsCommand::SetQuiet(quiet),
+                    NotificationsCommand::SetProgressIdle(progress_idle),
+                ] {
+                    if let Err(command) = provider.send(command) {
+                        tracing::warn!(?command, "the notification worker did not take a setting");
+                    }
                 }
                 // The slot is empty: `setup` runs once.
                 let _ = notifications.set(provider);

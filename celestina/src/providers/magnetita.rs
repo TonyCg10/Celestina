@@ -215,6 +215,12 @@ pub enum PhoneRequest {
     Ring { device_id: String },
     /// Silence, answer or hang up the device's call.
     Call { device_id: String, word: CallWord },
+    /// Offer the device these files, by their `file://` URIs. One request for
+    /// all of them: the queue is shorter than a tray.
+    SendFiles {
+        device_id: String,
+        uris: Vec<String>,
+    },
     /// Start the whole-screen mirror; the daemon picks adb when it answers.
     MirrorStart,
     /// Stop the mirror.
@@ -231,7 +237,8 @@ impl PhoneRequest {
         match self {
             Self::MediaAction { device_id, .. }
             | Self::Ring { device_id }
-            | Self::Call { device_id, .. } => Some(device_id),
+            | Self::Call { device_id, .. }
+            | Self::SendFiles { device_id, .. } => Some(device_id),
             Self::MirrorStart | Self::MirrorStop | Self::MirrorFromPhone => None,
         }
     }
@@ -241,6 +248,7 @@ impl PhoneRequest {
             Self::MediaAction { .. } => "MediaAction",
             Self::Ring { .. } => "Ring",
             Self::Call { .. } => "CallAction",
+            Self::SendFiles { .. } => "SendFileUri",
             Self::MirrorStart => "StartLink",
             Self::MirrorStop => "StopLink",
             Self::MirrorFromPhone => "StartLinkFrom",
@@ -868,6 +876,9 @@ fn perform(shared: &Shared, request: &PhoneRequest) {
             request.method(),
             &(device_id.as_str(), word.as_str()),
         ),
+        PhoneRequest::SendFiles { device_id, uris } => {
+            return send_files(shared, &connection, device_id, uris);
+        }
         PhoneRequest::MirrorStart | PhoneRequest::MirrorStop => connection.call_method(
             Some(SERVICE),
             MIRROR_PATH,
@@ -889,6 +900,34 @@ fn perform(shared: &Shared, request: &PhoneRequest) {
     if request.device_id().is_none() {
         shared.reread.store(true, Ordering::Release);
     }
+}
+
+/// One `SendFileUri` for each of `uris`. A file Magnetita refuses does not
+/// keep the next from it; one it does not answer for ends the rest.
+fn send_files(shared: &Shared, connection: &Connection, device_id: &str, uris: &[String]) {
+    let mut sent = 0;
+    for uri in uris {
+        if !shared.running() {
+            break;
+        }
+        let answer = connection.call_method(
+            Some(SERVICE),
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "SendFileUri",
+            &(device_id, uri.as_str()),
+        );
+        match answer {
+            Ok(_) => sent += 1,
+            Err(err) => {
+                tracing::warn!("magnetita: SendFileUri failed: {}", reason(&err));
+                if !matches!(err, zbus::Error::MethodError(..)) {
+                    break;
+                }
+            }
+        }
+    }
+    tracing::info!(sent, asked = uris.len(), "magnetita: files offered");
 }
 
 #[cfg(test)]
@@ -1028,6 +1067,7 @@ mod tests {
         listings: usize,
         media: Vec<(String, String)>,
         rings: Vec<String>,
+        files: Vec<(String, String)>,
         /// `Mirror1`'s `State`, `LinkState` and `AdbReady`.
         mirror: (String, String, bool),
         mirror_calls: Vec<String>,
@@ -1085,6 +1125,15 @@ mod tests {
 
         fn ring(&self, device_id: String) {
             lock(&self.0).rings.push(device_id);
+        }
+
+        /// Refuses a file named `refused`.
+        fn send_file_uri(&self, device_id: String, uri: String) -> zbus::fdo::Result<()> {
+            if uri.ends_with("/refused") {
+                return Err(zbus::fdo::Error::Failed("no".to_owned()));
+            }
+            lock(&self.0).files.push((device_id, uri));
+            Ok(())
         }
     }
 
@@ -1328,6 +1377,18 @@ mod tests {
             let state = lock(&service.state);
             state.media == [("p1".to_owned(), "PlayPause".to_owned())]
                 && state.rings == ["p1".to_owned()]
+        });
+
+        // A file that is refused does not keep the next from the phone.
+        let uris = ["file:///n/a%20b", "file:///n/refused", "file:///n/c"];
+        let files = PhoneRequest::SendFiles {
+            device_id: "p1".to_owned(),
+            uris: uris.map(str::to_owned).to_vec(),
+        };
+        assert_eq!(harness.handle.request(files), Ok(()));
+        eventually("the files reach the service", || {
+            lock(&service.state).files
+                == [uris[0], uris[2]].map(|uri| ("p1".to_owned(), uri.to_owned()))
         });
 
         // The device leaves: its requests are refused from then on.

@@ -16,6 +16,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
+use celestina_core::live_hint;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::Value;
 
@@ -65,6 +66,54 @@ pub fn post_with(
         )
         .ok()?;
     Some(id)
+}
+
+/// `None` when the server does not take live notifications or cannot be
+/// asked; otherwise whether it parses markup in bodies.
+pub fn live_server(connection: &Connection) -> Option<Option<bool>> {
+    let proxy = Proxy::new(connection, SERVICE, OBJECT, INTERFACE).ok()?;
+    let capabilities: Vec<String> = proxy.call("GetCapabilities", &()).ok()?;
+    let has = |name: &str| capabilities.iter().any(|c| c == name);
+    Some(has(live_hint::CAPABILITY).then(|| has("body-markup")))
+}
+
+/// The unique name serving notifications now.
+pub fn owner(connection: &Connection) -> Option<String> {
+    let daemon = zbus::blocking::fdo::DBusProxy::new(connection).ok()?;
+    let service = zbus::names::BusName::try_from(SERVICE).ok()?;
+    daemon.get_name_owner(service).ok().map(|o| o.to_string())
+}
+
+/// Post or replace a live notification with its progress and a cancel button.
+pub fn post_live(
+    connection: &Connection,
+    replaces_id: u32,
+    summary: &str,
+    body: &str,
+    percent: u8,
+) -> Option<u32> {
+    let proxy = Proxy::new(connection, SERVICE, OBJECT, INTERFACE).ok()?;
+    let actions = [live_hint::CANCEL, crate::link_wire::copy::CANCEL];
+    let hints: HashMap<&str, Value> = HashMap::from([
+        (live_hint::HINT, Value::from(true)),
+        ("value", Value::from(i32::from(percent))),
+        ("desktop-entry", Value::from("org.celestina.Magnetita")),
+    ]);
+    proxy
+        .call(
+            "Notify",
+            &(
+                crate::link_wire::copy::APP_NAME,
+                replaces_id,
+                "",
+                summary,
+                body,
+                &actions[..],
+                hints,
+                0i32,
+            ),
+        )
+        .ok()
 }
 
 /// Whether the server interprets markup in a notification's body: the

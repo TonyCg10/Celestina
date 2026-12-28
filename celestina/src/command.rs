@@ -31,6 +31,15 @@ pub const MAX_ARGS: usize = 16;
 /// The longest verb, `wallpaper set <output> <file>`.
 const MAX_VERB_WORDS: usize = 4;
 
+/// The one verb with a word more: `live command-start <token> <pid> <label>`.
+const COMMAND_START_WORDS: usize = 5;
+
+/// The longest command token.
+const MAX_TOKEN_BYTES: usize = 64;
+
+/// The most characters of a command's label.
+pub const MAX_LABEL_CHARS: usize = 64;
+
 /// How much of a rejected command a usage error repeats.
 const MAX_ECHO_CHARS: usize = 64;
 
@@ -54,6 +63,8 @@ verbs: island toggle
        wallpaper prev [OUTPUT]
        wallpaper mode fill|fit|stretch|center
        wallpaper retry
+       live command-start TOKEN PID LABEL
+       live command-end TOKEN STATUS
        caffeine on|off|toggle
        nightlight on|off|toggle
        session reboot|power-off|log-out
@@ -167,6 +178,18 @@ pub enum Verb {
     BubblesMinimize,
     /// `phone media <PlayPause|Next|Previous>`: drive the phone's player.
     PhoneMedia(MediaKind),
+    /// `live command-start <token> <pid> <label>`: the zsh hook says that the
+    /// shell `pid` runs a command. `label` is what the hook kept of the line.
+    LiveCommandStart {
+        token: String,
+        pid: u32,
+        label: String,
+    },
+    /// `live command-end <token> <status>`.
+    LiveCommandEnd {
+        token: String,
+        status: u8,
+    },
     Quit,
 }
 
@@ -222,9 +245,15 @@ impl Verb {
     ///
     /// [`UsageError`] for anything that is not exactly one verb.
     pub fn parse(args: &[String]) -> Result<Verb, UsageError> {
-        if args.len() > MAX_VERB_WORDS {
+        let most = match args {
+            [first, second, ..] if first == "live" && second == "command-start" => {
+                COMMAND_START_WORDS
+            }
+            _ => MAX_VERB_WORDS,
+        };
+        if args.len() > most {
             return Err(UsageError(format!(
-                "a verb has at most {MAX_VERB_WORDS} words, not {}",
+                "a verb has at most {most} words, not {}",
                 args.len()
             )));
         }
@@ -299,6 +328,22 @@ impl Verb {
             ["phone", "media", word] => {
                 Verb::PhoneMedia(phone_media_from_word(word).ok_or_else(|| unknown(&words))?)
             }
+            // A refusal of these repeats none of their words.
+            ["live", "command-start", token, pid, label] => {
+                match (command_token(token), shell_pid(pid), clean_label(label)) {
+                    (Some(token), Some(pid), Some(label)) => {
+                        Verb::LiveCommandStart { token, pid, label }
+                    }
+                    _ => return Err(bad_live_verb()),
+                }
+            }
+            ["live", "command-end", token, status] => {
+                match (command_token(token), status.parse().ok()) {
+                    (Some(token), Some(status)) => Verb::LiveCommandEnd { token, status },
+                    _ => return Err(bad_live_verb()),
+                }
+            }
+            ["live", ..] => return Err(bad_live_verb()),
             ["quit"] => Verb::Quit,
             _ => return Err(unknown(&words)),
         };
@@ -338,6 +383,19 @@ impl Verb {
             Verb::WallpaperMode(mode) => own(vec!["wallpaper", "mode", mode_word(*mode)]),
             Verb::WallpaperRetry => own(vec!["wallpaper", "retry"]),
             Verb::Clipboard(verb) => verb.words(),
+            Verb::LiveCommandStart { token, pid, label } => vec![
+                "live".to_owned(),
+                "command-start".to_owned(),
+                token.clone(),
+                pid.to_string(),
+                label.clone(),
+            ],
+            Verb::LiveCommandEnd { token, status } => vec![
+                "live".to_owned(),
+                "command-end".to_owned(),
+                token.clone(),
+                status.to_string(),
+            ],
             Verb::Volume(verb) => levels::volume_words(*verb),
             Verb::Microphone(verb) => levels::microphone_words(*verb),
             Verb::Brightness { change, output } => {
@@ -375,9 +433,39 @@ impl Verb {
             | Verb::Clipboard(_)
             | Verb::Volume(_)
             | Verb::Microphone(_)
-            | Verb::Brightness { .. } => Vec::new(),
+            | Verb::Brightness { .. }
+            | Verb::LiveCommandStart { .. }
+            | Verb::LiveCommandEnd { .. } => Vec::new(),
         }
     }
+}
+
+/// A command's token: the hook's shell pid and clock, digits and `-`.
+fn command_token(word: &str) -> Option<String> {
+    let fits = (1..=MAX_TOKEN_BYTES).contains(&word.len())
+        && word.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    fits.then(|| word.to_owned())
+}
+
+/// A pid a shell can have.
+fn shell_pid(word: &str) -> Option<u32> {
+    word.parse()
+        .ok()
+        .filter(|pid| (2..=i32::MAX as u32).contains(pid))
+}
+
+/// The label without control characters, cut at [`MAX_LABEL_CHARS`].
+fn clean_label(word: &str) -> Option<String> {
+    let label: String = word
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_LABEL_CHARS)
+        .collect();
+    (!label.trim().is_empty()).then_some(label)
+}
+
+fn bad_live_verb() -> UsageError {
+    UsageError("not a live verb".to_owned())
 }
 
 /// `unknown verb "<words>"`, the words cut to [`MAX_ECHO_CHARS`].
@@ -470,6 +558,41 @@ mod tests {
 
     fn parse(words: &[&str]) -> Result<Mode, UsageError> {
         parse_args(strings(words))
+    }
+
+    #[test]
+    fn a_live_command_verb_round_trips_and_is_bounded() {
+        let start = Verb::LiveCommandStart {
+            token: "41-1700000000123456".to_owned(),
+            pid: 41,
+            label: "cargo build --release".to_owned(),
+        };
+        let end = Verb::LiveCommandEnd {
+            token: "41-1700000000123456".to_owned(),
+            status: 101,
+        };
+        for verb in [start, end] {
+            assert_eq!(Verb::parse(&verb.words()), Ok(verb.clone()), "{verb:?}");
+            assert_eq!(parse_args(verb.words()), Ok(Mode::Client(verb)));
+        }
+
+        let long = format!("a\n\u{1b}{}", "b".repeat(200));
+        match Verb::parse(&strings(&["live", "command-start", "1-2", "41", &long])) {
+            Ok(Verb::LiveCommandStart { label, .. }) => {
+                assert_eq!(label, format!("a{}", "b".repeat(MAX_LABEL_CHARS - 1)));
+            }
+            other => panic!("{other:?}"),
+        }
+        for words in [
+            &["live", "command-start", "1-2", "1", "make"][..],
+            &["live", "command-start", "x y", "41", "make"],
+            &["live", "command-start", "1-2", "41", "\n"],
+            &["live", "command-end", "1-2", "256"],
+            &["live", "user:secret@host"],
+        ] {
+            let refused = Verb::parse(&strings(words)).expect_err("refused");
+            assert_eq!(refused, bad_live_verb(), "{words:?}");
+        }
     }
 
     #[test]

@@ -2625,6 +2625,96 @@ pub fn updates_last_try(minutes: u64) -> String {
 /// "Silence", "Answer", "Hang up", "Hide", "Move to the bar" and "Return to
 /// the Island".
 pub const LIVE_CANCEL: &str = "Cancelar";
+/// "Stop" a scan, "Go" to a window, "Dismiss", "Restart", and what the kept
+/// files can do: "To the phone", "Scan" and "Empty".
+pub const LIVE_STOP: &str = "Parar";
+pub const LIVE_GO: &str = "Ir";
+
+/// What follows the application's name on a window that asks for attention.
+const ATTENTION_TAIL: &str = " pide atención";
+
+/// The application of a window that gives no name.
+pub const LIVE_ATTENTION_SOMEONE: &str = "Una ventana";
+
+/// The title of the card of a window of `app` that asks for attention.
+#[must_use]
+pub fn live_attention(app: &str) -> String {
+    format!("{app}{ATTENTION_TAIL}")
+}
+
+/// The application named in a [`live_attention`] title.
+#[must_use]
+pub fn live_attention_app(title: &str) -> &str {
+    title.strip_suffix(ATTENTION_TAIL).unwrap_or(title)
+}
+pub const LIVE_DISMISS: &str = "Descartar";
+pub const LIVE_RESTART: &str = "Reiniciar";
+/// How long a terminal command has run.
+#[must_use]
+pub fn live_duration(ms: u64) -> String {
+    let seconds = ms / 1000;
+    match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
+        (0, 0, s) => format!("{s} s"),
+        (0, m, s) => format!("{m} min {s} s"),
+        (h, m, _) => format!("{h} h {m} min"),
+    }
+}
+
+/// The title of a terminal command that ended.
+#[must_use]
+pub fn live_command_done(label: &str) -> String {
+    format!("Terminado: {label}")
+}
+
+/// How it ended and how long it took.
+#[must_use]
+pub fn live_command_result(status: u8, took_ms: u64) -> String {
+    let took = live_duration(took_ms);
+    if status == 0 {
+        format!("Bien · {took}")
+    } else {
+        format!("Error {status} · {took}")
+    }
+}
+
+/// A pending restart: what its segment says, and its card's two lines.
+pub const LIVE_RESTART_SEGMENT: &str = "Reinicia";
+pub const LIVE_RESTART_TITLE: &str = "Reinicia para terminar";
+pub const LIVE_RESTART_DETAIL: &str = "Kernel nuevo instalado";
+pub const LIVE_TO_PHONE: &str = "Al móvil";
+pub const LIVE_ANALYZE: &str = "Analizar";
+pub const LIVE_EMPTY_FILES: &str = "Vaciar";
+/// How many files the tray holds.
+#[must_use]
+pub fn live_files(count: usize) -> String {
+    match count {
+        1 => "1 archivo".to_owned(),
+        n => format!("{n} archivos"),
+    }
+}
+
+/// The accessible name of a file of the tray, with whether it is gone.
+#[must_use]
+pub fn live_file(name: &str, gone: bool) -> String {
+    if gone {
+        format!("{name}, ya no está")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The notice of a drop that did not fit the tray whole.
+pub const FILES_NOTICE_APP: &str = "Celestina";
+pub const FILES_FULL_TITLE: &str = "La bandeja está llena";
+
+/// How many files of that drop were left out.
+#[must_use]
+pub fn files_left_out(count: usize) -> String {
+    match count {
+        1 => "1 archivo se ha quedado fuera".to_owned(),
+        n => format!("{n} archivos se han quedado fuera"),
+    }
+}
 pub const LIVE_MUTE: &str = "Silenciar";
 pub const LIVE_ANSWER: &str = "Responder";
 /// The title of a call whose caller gave neither name nor number.
@@ -2655,6 +2745,56 @@ pub fn live_mic(who: &str) -> String {
     }
 }
 
+/// The title of a camera row.
+pub const LIVE_CAMERA: &str = "Cámara en uso";
+
+/// The name of the camera's dot.
+#[must_use]
+pub fn live_camera(who: &str) -> String {
+    format!("{who} usa la cámara")
+}
+
+/// Who has the camera and, when known, since when.
+#[must_use]
+pub fn live_camera_detail(who: &str, since: &str) -> String {
+    if since.is_empty() {
+        who.to_owned()
+    } else {
+        format!("{who} · desde las {since}")
+    }
+}
+
+/// The scan's title, with the name of what is looked at when there is one.
+#[must_use]
+pub fn live_scan_title(name: Option<&str>) -> String {
+    match name {
+        Some(name) => format!("Analizando {name}"),
+        None => "Analizando".to_owned(),
+    }
+}
+
+/// How far the scan is; it counts the files before it knows how many.
+#[must_use]
+pub fn live_scan_detail(done: u64, total: Option<u64>) -> String {
+    match total {
+        Some(total) => format!("{} de {} archivos", thousands(done), thousands(total)),
+        None => "Contando archivos".to_owned(),
+    }
+}
+
+/// `value` with a point every three digits.
+fn thousands(value: u64) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (place, digit) in digits.chars().enumerate() {
+        if place > 0 && (digits.len() - place).is_multiple_of(3) {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
 pub const LIVE_MIC_MUTED: &str = "Silenciado";
 pub const LIVE_MIC_MUTE: &str = "Silenciar micrófono";
 pub const LIVE_MIC_UNMUTE: &str = "Activar micrófono";
@@ -2662,6 +2802,8 @@ pub const LIVE_SCREEN: &str = "Se está compartiendo la pantalla";
 pub const LIVE_SCREEN_STOP: &str = "Dejar de compartir";
 /// The minimized windows the Island keeps ("Kept windows").
 pub const LIVE_WINDOWS: &str = "Ventanas guardadas";
+/// What the slot under the Island says of what is dragged near it.
+pub const LIVE_DROP: &str = "Suelta para guardar";
 pub const LIVE_HANG_UP: &str = "Colgar";
 pub const LIVE_HIDE: &str = "Ocultar";
 pub const LIVE_TO_BAR: &str = "Pasar a la barra";

@@ -11,5 +11,6 @@ production_status "$suite_root" celestina \
     --installed "celestina/target/release/celestina=$prefix/bin/celestina" \
     --installed "celestina/target/release/celestina-lock=$prefix/bin/celestina-lock" \
     --installed "celestina/target/release/celestina-lock-verify=$prefix/bin/celestina-lock-verify" \
-    --installed "celestina/target/release/celestina-greeter=$prefix/bin/celestina-greeter"
+    --installed "celestina/target/release/celestina-greeter=$prefix/bin/celestina-greeter" \
+    --installed "celestina/contrib/zsh/celestina-live.zsh=$prefix/share/celestina/shell/celestina-live.zsh"
 

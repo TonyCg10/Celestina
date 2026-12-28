@@ -1,12 +1,17 @@
 //! Geometry of the Island at rest with live activities: how far it reaches
-//! from the clock's centre, how tall it is, and the progress outline.
+//! from the clock's centre, how tall it is, the progress outline and the dashed
+//! one of the drop slot.
 
 use celestina_paint::{Rect, ShapePath};
 
+use super::slot;
 use crate::island::state::CAPSULE_H;
 
 /// Points a full turn of an [`outline`]'s corners is drawn with.
 const TURN_POINTS: f32 = 48.0;
+/// A dash and the gap after it, px, before they are fitted to the outline.
+const DASH: f32 = 4.0;
+const DASH_GAP: f32 = 3.0;
 
 /// The Island at rest around the centre of its surface, where the clock is:
 /// one side may reach further than the other, so the clock never moves.
@@ -70,6 +75,14 @@ impl RestShape {
             h: (self.h + below.max(0.0)).ceil().min(max_h.max(CAPSULE_H)),
             ..self
         }
+    }
+
+    /// The line with the drop slot under it, `w` by `h` at least, and the
+    /// glass around it.
+    #[must_use]
+    pub fn with_slot(self, w: f32, h: f32) -> Self {
+        self.widened(w + 2.0 * slot::MARGIN, 0.0)
+            .deepened(h + slot::MARGIN, f32::INFINITY)
     }
 
     /// Between `self` and `to`.
@@ -161,6 +174,63 @@ pub fn outline(w: f32, h: f32, inset: f32, share: f32) -> ShapePath {
     path
 }
 
+/// The outline of a rounded rect `w` by `h`, `inset` px inside it, in dashes:
+/// a whole number of them, so the last gap is like the others. Empty when the
+/// rect has no room for it.
+#[must_use]
+pub fn dashes(w: f32, h: f32, inset: f32, radius: f32) -> ShapePath {
+    use std::f32::consts::FRAC_PI_2;
+
+    let mut path = ShapePath::new();
+    let corner = radius.min(w / 2.0).min(h / 2.0);
+    let turn = corner - inset;
+    // Also refuses a NaN.
+    if !(turn > 0.0 && w.is_finite() && h.is_finite()) {
+        return path;
+    }
+    let arc = FRAC_PI_2 * turn;
+    let sides = [w - 2.0 * corner, h - 2.0 * corner];
+    let centres = [
+        (w - corner, corner),
+        (w - corner, h - corner),
+        (corner, h - corner),
+        (corner, corner),
+    ];
+    // Clockwise from the start of the top's straight stretch.
+    let at = |mut d: f32| {
+        for (side, (cx, cy)) in centres.into_iter().enumerate() {
+            let from = (side as f32 - 1.0) * FRAC_PI_2;
+            let (sin, cos) = from.sin_cos();
+            let flat = sides[side % 2];
+            if d <= flat {
+                let left = flat - d;
+                return (cx + turn * cos + left * sin, cy + turn * sin - left * cos);
+            }
+            d -= flat;
+            if d <= arc {
+                let (sin, cos) = (from + d / turn).sin_cos();
+                return (cx + turn * cos, cy + turn * sin);
+            }
+            d -= arc;
+        }
+        (corner, inset)
+    };
+    let whole = 2.0 * (sides[0] + sides[1]) + 4.0 * arc;
+    let count = (whole / (DASH + DASH_GAP)).round().max(1.0);
+    let step = whole / count;
+    let dash = step * DASH / (DASH + DASH_GAP);
+    for i in 0..count as usize {
+        let start = i as f32 * step;
+        let (x, y) = at(start);
+        path.move_to(x, y);
+        for part in [0.5, 1.0] {
+            let (x, y) = at(start + dash * part);
+            path.line_to(x, y);
+        }
+    }
+    path
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +260,22 @@ mod tests {
             outline(20.0, 20.0, 1.0, 0.25).bounds(),
             rect(10.0, 1.0, 9.0, 9.0)
         ));
+    }
+
+    #[test]
+    fn the_drop_slots_dashes_stay_on_its_outline() {
+        let path = dashes(240.0, 56.0, 0.5, 14.0);
+        assert!(close(
+            path.bounds(),
+            Rect {
+                x: 0.5,
+                y: 0.5,
+                w: 239.0,
+                h: 55.0
+            }
+        ));
+        assert!(dashes(0.0, 56.0, 0.5, 14.0).is_empty());
+        assert!(dashes(f32::NAN, 56.0, 0.5, 14.0).is_empty());
     }
 
     #[test]

@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 use celestina_app::{label_clock::LabelClock, ControlSurface, SurfaceLook};
 use celestina_paint::{Painter, Rect, Role, Theme, Weight};
 use celestina_settings::shell_file::BarLayout;
-use celestina_shell::live::Places;
+use celestina_shell::live::{Activity, Kind, Places};
 use celestina_ui::{
     view, Easing, Held, HeldPlate, Highlight, Interaction, Key, Motion, Tree, TreeError, UiEvent,
     View,
@@ -54,10 +54,10 @@ use crate::{
     bar::{
         cells::cells,
         layout::{place, Placement, ZoneWidths},
-        view::{zone_key, ZoneViews, Zones, ZONE_COUNT},
+        view::{zone_key, ZoneViews, Zones, MEDIA_ZONE, RECORDING_ZONE, TRANSFER_ZONE, ZONE_COUNT},
     },
     pieces::{self, Axis, BarControls, BarCx, Gesture, PieceAction, PieceInput},
-    recording::view::PIECE_ID as RECORDING_PIECE,
+    recording::{self, view::PIECE_ID as RECORDING_PIECE},
     sheet::silhouette::Shape,
     tray::scroll_steps,
 };
@@ -189,6 +189,9 @@ pub struct BarTree {
     label: Option<(Key, String)>,
     /// The theme the label is drawn in.
     theme: Theme,
+    /// The capsule or the piece the pointer has taken off the bar, which keeps
+    /// its room.
+    carried: Option<Key>,
 }
 
 /// A capsule on its way from `from` to the rect it was placed at.
@@ -201,6 +204,19 @@ struct Glide {
 /// Whether two capsule rects are one to the eye (0.01 px).
 fn same_extent(a: Rect, b: Rect) -> bool {
     (a.x - b.x).abs() < 0.01 && (a.w - b.w).abs() < 0.01
+}
+
+/// `view` with its node `key` unseen, its room kept.
+fn without(mut view: View, key: Key) -> View {
+    if view.key == key {
+        return view.opacity(0.0);
+    }
+    view.children = view
+        .children
+        .into_iter()
+        .map(|child| without(child, key))
+        .collect();
+    view
 }
 
 /// The painted tree: its hit-test follows the slides of the pieces, so a press
@@ -260,6 +276,7 @@ impl BarTree {
             labels: LabelClock::default(),
             label: None,
             theme: theme.clone(),
+            carried: None,
         }
     }
 
@@ -323,6 +340,40 @@ impl BarTree {
         let changed = self.zones.set_places(places);
         self.stale |= changed;
         changed
+    }
+
+    /// Hides the capsule or the piece `node` while the pointer carries it.
+    pub fn set_carried(&mut self, node: Option<Key>) {
+        self.stale |= self.carried != node;
+        self.carried = node;
+    }
+
+    /// The node that shows `activity` on the bar and its rect, when (`x`, `y`)
+    /// is on it and on none of its buttons.
+    #[must_use]
+    pub fn live_at(&self, activity: &Activity, x: f32, y: f32) -> Option<(Key, Rect)> {
+        let (zone, opens) = match activity.kind {
+            Kind::Music => (MEDIA_ZONE, pieces::media::key()),
+            Kind::Recording => (
+                RECORDING_ZONE,
+                recording::view::key(recording::Button::Time),
+            ),
+            Kind::Transfer => (TRANSFER_ZONE, pieces::transfer::key()),
+            kind if pieces::live::draws(kind) => {
+                let key = pieces::live::key(activity.id);
+                let rect = self.piece_rect(key).filter(|r| r.contains(x, y))?;
+                return Some((key, rect));
+            }
+            _ => return None,
+        };
+        let rect = self.placement?.zone(zone).filter(|r| r.contains(x, y))?;
+        let on_button = self
+            .views
+            .cells(zone)
+            .iter()
+            .filter(|key| **key != opens)
+            .any(|key| self.node_rect(*key).is_some_and(|r| r.contains(x, y)));
+        (!on_button).then_some((zone_key(zone as u64), rect))
     }
 
     /// Something the pieces read changed: the views are built again.
@@ -509,7 +560,13 @@ impl BarTree {
     /// rect and clipped to it.
     fn placed(&self, placement: &Placement, surface_w: f32) -> View {
         let at = |view: &Option<View>, rect: Option<Rect>| match (view, rect) {
-            (Some(v), Some(r)) => Some(v.clone().absolute(r.x, r.y).width(r.w).clip()),
+            (Some(v), Some(r)) => {
+                let v = v.clone().absolute(r.x, r.y).width(r.w).clip();
+                Some(match self.carried {
+                    Some(key) => without(v, key),
+                    None => v,
+                })
+            }
             _ => None,
         };
         let label = self.label_view(placement);
@@ -1060,7 +1117,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        bar::view::{MEDIA_ZONE, NOW_BAR_W},
+        bar::view::NOW_BAR_W,
         island::pages::{tray::TrayRow, NameOwner},
     };
 
@@ -1104,6 +1161,7 @@ mod tests {
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
             asking: None,
+            live: &[],
         })
     }
 

@@ -32,7 +32,7 @@
 //! whenever the state changed: at once after a batch of commands, and at the
 //! next tick after a bus call, so a burst of `Notify` calls is one snapshot.
 
-use super::notification_picture;
+use super::{notification_owners, notification_picture};
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,6 +41,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use celestina_core::live_hint;
 use celestina_shell::bounded::bounded;
 use celestina_shell::notifications::{
     capabilities, CloseReason, Closed, Incoming, Notification, Notifications, Origin,
@@ -49,6 +50,7 @@ use celestina_shell::notifications::{
 use celestina_wayland::Sender;
 use zbus::blocking::{connection::Builder, fdo::DBusProxy, Connection};
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
+use zbus::message::Header;
 use zbus::names::BusName;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::OwnedValue;
@@ -77,6 +79,8 @@ const MAX_COMM_CHARS: usize = 16;
 /// How many bytes of `/proc/<pid>/comm` are read.
 const MAX_COMM_BYTES: u64 = 64;
 
+/// The hint of a level (volume, brightness), whose `value` is no progress.
+const SYNCHRONOUS_HINT: &str = "x-canonical-private-synchronous";
 /// The hint `calisto-session` puts on a notice about one application: its key in Calisto.
 const APP_HINT: &str = "x-calisto-app";
 /// The action of such a notice that opens Barita on that application.
@@ -164,6 +168,9 @@ pub enum NotificationsCommand {
     DismissAll,
     /// Do not disturb on or off.
     SetQuiet(bool),
+    /// How long, in milliseconds, a progress nobody declared an activity
+    /// lasts after its last update.
+    SetProgressIdle(u32),
     /// Empty the list in one step: close what is live (`Dismissed`), then
     /// forget what has ended, so no snapshot shows the half-way state.
     Clear,
@@ -291,6 +298,11 @@ struct Core {
     evicted: Vec<ShellOrigin>,
     /// Where «Ver» leads, for each live bus notice whose hints named a valid place.
     routes: HashMap<u32, ViewRoute>,
+    /// Ends found outside the worker's own thread, owed to the bus.
+    owed: Vec<Signal>,
+    /// Senders of new activities, still to be looked for on the bus: one that
+    /// left before its `Notify` was handled is not announced again.
+    unverified: Vec<String>,
 }
 
 impl Core {
@@ -303,6 +315,8 @@ impl Core {
             epoch_unix_ms: unix_now_ms(),
             evicted: Vec::new(),
             routes: HashMap::new(),
+            owed: Vec::new(),
+            unverified: Vec::new(),
         }
     }
 
@@ -314,7 +328,16 @@ impl Core {
         route: Option<ViewRoute>,
         real_ms: u64,
     ) -> u32 {
+        let known = |core: &Self, name: &str| {
+            let live = core.machine.live();
+            live.iter().any(|n| n.sender.as_deref() == Some(name))
+        };
+        let sender = incoming.sender.as_ref().filter(|_| incoming.live);
+        let new_sender = sender.filter(|name| !known(self, name));
         let id = self.post(incoming, real_ms);
+        if let Some(name) = new_sender {
+            self.unverified.push(name.clone());
+        }
         match route {
             Some(route) => self.routes.insert(id, route),
             None => self.routes.remove(&id),
@@ -382,6 +405,28 @@ impl Core {
         }
     }
 
+    /// `sender` left the bus: the activities it declared end, and the next
+    /// tick says so.
+    fn close_owner(&mut self, sender: &str) {
+        let closed = self.machine.close_owner(sender);
+        self.dirty |= !closed.is_empty();
+        self.owed.extend(closed.into_iter().map(Signal::Closed));
+    }
+
+    /// The senders whose activities began since the last call.
+    fn take_unverified(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.unverified)
+    }
+
+    /// Whether pressing an action of `id` leaves it where it is: an activity
+    /// goes on, and a resident notice asked for it.
+    fn stays(&self, id: u32) -> bool {
+        self.machine
+            .live()
+            .iter()
+            .any(|entry| entry.id == id && (entry.is_live() || entry.resident))
+    }
+
     /// Who posted each live notice, to tell the end of a shell notice from
     /// the end of a bus one once the machine has forgotten the difference.
     fn origins(&self) -> Vec<(u32, Origin)> {
@@ -438,13 +483,14 @@ impl Core {
                     // The producer answers; the bus knows nothing of it.
                     return vec![Signal::Shell(ShellNoticeEvent::Invoked { origin, key })];
                 }
-                let route = if key == VIEW_ACTION {
-                    self.routes.remove(&id)
-                } else {
-                    None
-                };
+                let route = (key == VIEW_ACTION)
+                    .then(|| self.routes.get(&id).cloned())
+                    .flatten();
                 let mut signals = vec![Signal::Action { id, key }];
-                signals.extend(self.close(id, CloseReason::Dismissed).map(Signal::Closed));
+                if !self.stays(id) {
+                    self.routes.remove(&id);
+                    signals.extend(self.close(id, CloseReason::Dismissed).map(Signal::Closed));
+                }
                 signals.extend(route.map(Signal::View));
                 signals
             }
@@ -460,6 +506,11 @@ impl Core {
             NotificationsCommand::SetQuiet(quiet) => {
                 self.dirty |= self.machine.is_quiet() != quiet;
                 self.machine.set_quiet(quiet);
+                Vec::new()
+            }
+            NotificationsCommand::SetProgressIdle(ms) => {
+                self.machine.set_progress_idle(ms.into());
+                self.dirty = true;
                 Vec::new()
             }
             NotificationsCommand::Clear => {
@@ -506,6 +557,7 @@ impl Core {
         let expired = self.machine.expire(now);
         self.dirty |= !expired.is_empty();
         let mut signals = self.take_evicted();
+        signals.append(&mut self.owed);
         signals.extend(
             expired
                 .into_iter()
@@ -529,7 +581,7 @@ pub(crate) fn snapshot(machine: &Notifications) -> NotificationsSnapshot {
     NotificationsSnapshot {
         toasts: machine.toasts().into_iter().rev().cloned().collect(),
         live: machine.live().to_vec(),
-        history: machine.history_page().to_vec(),
+        history: machine.history().to_vec(),
         quiet: machine.is_quiet(),
         unread: machine.unread(),
         epoch_unix_ms: 0,
@@ -568,9 +620,9 @@ fn progress_of(hints: &HashMap<String, OwnedValue>) -> Option<i64> {
         .ok()
 }
 
-/// Reads the `transient` hint: a boolean, or the integer some producers send.
-fn transient_of(hints: &HashMap<String, OwnedValue>) -> bool {
-    hints.get("transient").is_some_and(|value| {
+/// Reads the flag `name`: a boolean, or the integer some producers send.
+fn flag_of(hints: &HashMap<String, OwnedValue>, name: &str) -> bool {
+    hints.get(name).is_some_and(|value| {
         bool::try_from(value).unwrap_or_else(|_| i32::try_from(value).is_ok_and(|n| n != 0))
     })
 }
@@ -702,6 +754,7 @@ impl Server {
         actions: Vec<String>,
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
+        #[zbus(header)] header: Header<'_>,
     ) -> u32 {
         let route = view_route_of(&hints);
         // Decoded before the lock, on this thread, never on the loop's.
@@ -713,7 +766,11 @@ impl Server {
             last_picture: sent.last_picture,
             desktop_entry: desktop_entry_of(&hints),
             progress: progress_of(&hints),
-            transient: transient_of(&hints),
+            transient: flag_of(&hints, "transient"),
+            live: flag_of(&hints, live_hint::HINT),
+            resident: flag_of(&hints, "resident"),
+            synchronous: hints.contains_key(SYNCHRONOUS_HINT),
+            sender: header.sender().map(|name| name.as_str().to_owned()),
             app_name,
             replaces_id,
             app_icon,
@@ -891,11 +948,25 @@ fn run(
             return;
         }
     };
+    let owners = notification_owners::watch(&connection, {
+        let core = Arc::clone(&core);
+        move |gone| lock(&core).close_owner(gone)
+    });
+    if let Err(err) = &owners {
+        tracing::warn!(%err, "live notifications will not end when their sender leaves the bus");
+    }
     if publish(NotificationsEvent::Owner(None)) {
         serve(&connection, &core, started, &mut publish, &queue, shutdown);
     }
     if let Err(err) = connection.release_name(BUS_NAME) {
         tracing::debug!(%err, "releasing {BUS_NAME}");
+    }
+    // The watch holds the connection too: closing it ends its thread.
+    if let Err(err) = connection.close() {
+        tracing::debug!(%err, "closing the notifications connection");
+    }
+    if let Ok(watch) = owners {
+        watch.join_within(Duration::from_secs(1));
     }
 }
 
@@ -939,6 +1010,12 @@ fn serve(
             }
         }
         if Instant::now() >= next_tick {
+            let senders = lock(core).take_unverified();
+            for sender in senders {
+                if !notification_owners::is_on_bus(connection, &sender) {
+                    lock(core).close_owner(&sender);
+                }
+            }
             let signals = lock(core).tick(real_ms(started));
             if !deliver(connection, publish, signals) {
                 return;
@@ -957,7 +1034,7 @@ fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use celestina_shell::notifications::{NoticeSource, MAX_ACTIONS, MAX_BODY_CHARS, PAGE_HISTORY};
+    use celestina_shell::notifications::{NoticeSource, MAX_ACTIONS, MAX_BODY_CHARS, MAX_HISTORY};
     use zbus::zvariant::Value;
 
     fn hint(key: &str, value: Value<'static>) -> HashMap<String, OwnedValue> {
@@ -1058,11 +1135,11 @@ mod tests {
         assert_eq!(quiet.live.len(), 2);
         assert!(quiet.quiet);
 
-        for n in 0..(PAGE_HISTORY + 5) {
+        for n in 0..(MAX_HISTORY + 5) {
             let id = machine.post(&incoming(&format!("n{n}"), Urgency::Normal, 0), 2);
             machine.close(id, CloseReason::Dismissed);
         }
-        assert_eq!(snapshot(&machine).history.len(), PAGE_HISTORY);
+        assert_eq!(snapshot(&machine).history.len(), MAX_HISTORY);
     }
 
     #[test]
@@ -1261,6 +1338,77 @@ mod tests {
             ]
         );
         assert!(core.machine.live().is_empty());
+    }
+
+    #[test]
+    fn invoking_a_live_action_keeps_the_notice() {
+        let pause = |incoming: Incoming| {
+            let mut core = Core::new();
+            let id = core.post(&incoming, 0);
+            let signals = core.command(NotificationsCommand::Invoke(id, "pause".to_owned()), 1);
+            assert_eq!(
+                signals[0],
+                Signal::Action {
+                    id,
+                    key: "pause".to_owned()
+                }
+            );
+            (signals.len(), core.machine.live().len())
+        };
+        let plain = with_action("copy", "pause");
+        assert_eq!(pause(plain.clone()), (2, 0), "a message closes");
+        for stays in [
+            Incoming {
+                live: true,
+                ..plain.clone()
+            },
+            Incoming {
+                progress: Some(40),
+                ..plain.clone()
+            },
+            Incoming {
+                resident: true,
+                ..plain
+            },
+        ] {
+            assert_eq!(pause(stays), (1, 1));
+        }
+    }
+
+    #[test]
+    fn a_sender_that_left_takes_its_activities_at_the_next_tick() {
+        let mut core = Core::new();
+        let declared = Incoming {
+            live: true,
+            sender: Some(":1.7".to_owned()),
+            ..incoming("copy", Urgency::Normal, -1)
+        };
+        let id = core.post_from_bus(&declared, None, 0);
+        assert_eq!(core.take_unverified(), [":1.7"]);
+        let update = Incoming {
+            replaces_id: id,
+            ..declared
+        };
+        assert_eq!(core.post_from_bus(&update, None, 10), id);
+        assert!(core.take_unverified().is_empty(), "known already");
+        let _ = core.take_snapshot();
+        core.close_owner(":1.8");
+        assert!(core.take_snapshot().is_none());
+        core.close_owner(":1.7");
+        assert!(core.take_snapshot().is_some_and(|s| s.live.is_empty()));
+        assert_eq!(core.tick(250), vec![closed(id, CloseReason::Undefined)]);
+        assert!(core.tick(500).is_empty());
+    }
+
+    #[test]
+    fn the_live_hints_are_flags() {
+        assert!(flag_of(
+            &hint(live_hint::HINT, Value::from(true)),
+            live_hint::HINT
+        ));
+        assert!(flag_of(&hint("resident", Value::from(1_i32)), "resident"));
+        assert!(!flag_of(&hint("resident", Value::from("yes")), "resident"));
+        assert!(!flag_of(&HashMap::new(), live_hint::HINT));
     }
 
     fn shell_origin(slot: u64) -> ShellOrigin {

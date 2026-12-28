@@ -848,6 +848,32 @@ pub mod panel {
         format!("Calisto necesita tu revisión de «{pkgbase}»")
     }
 
+    const STARTING: &str = "Esperando la contraseña y empezando…";
+
+    /// The body of the Island's notice: the stage, its package and how far.
+    pub fn live_line(stage: Option<Stage>, package: &str, done: u32, total: u32) -> String {
+        let Some(stage) = stage else {
+            return STARTING.to_owned();
+        };
+        let mut line = stage_word(stage).to_owned();
+        if !package.is_empty() {
+            line.push_str(&format!(" {package}"));
+        }
+        if total > 0 {
+            line.push_str(&format!(" · {done} de {total}"));
+        }
+        line
+    }
+
+    /// The summary of the Island's notice while a system upgrade counts packages.
+    pub fn updating_packages(count: u32) -> String {
+        if count == 1 {
+            "Actualizando 1 paquete".to_owned()
+        } else {
+            format!("Actualizando {count} paquetes")
+        }
+    }
+
     fn stage_word(stage: Stage) -> &'static str {
         match stage {
             Stage::Refresh => "Sincronizando",
@@ -874,7 +900,7 @@ pub mod panel {
             parts.push(format!("Paso {at} de {of}: {label}"));
         }
         match stage {
-            None => parts.push("Esperando la contraseña y empezando…".to_owned()),
+            None => parts.push(STARTING.to_owned()),
             Some(stage) => {
                 let mut line = stage_word(stage).to_owned();
                 if total > 0 {

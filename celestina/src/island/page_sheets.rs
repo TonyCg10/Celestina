@@ -610,13 +610,7 @@ impl Island {
             media_page::action_for(&self.media, &self.theme, self.state.max_page_size(), key)
         {
             Some(action)
-        } else if let Some(action) = notifications::action_for(
-            &self.presented,
-            &self.owners,
-            &self.theme,
-            self.state.max_page_size(),
-            key,
-        ) {
+        } else if let Some(action) = notifications::action_for(&self.presented, &self.owners, key) {
             self.notification_pressed(&action, key, now);
             Some(action)
         } else if let Some(action) = phone_page::action_for(&self.phone, key) {
@@ -638,8 +632,7 @@ impl Island {
     /// forgets them all at once), and a keyboard removal moves the focus to
     /// a row that stays.
     fn notification_pressed(&mut self, action: &IslandAction, key: Key, now: Instant) {
-        let shown =
-            notifications::shown(&self.presented, &self.theme, self.state.max_page_size()).to_vec();
+        let shown = self.presented.clone();
         let keyboard = self.shown_page_input().is_some_and(|(tree, _)| {
             tree.highlight()
                 .focused

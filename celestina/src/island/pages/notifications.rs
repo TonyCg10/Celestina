@@ -97,7 +97,7 @@ impl PageView for Notifications {
                 Key::named("notifications-rows"),
                 copy::NOTIFICATIONS_EMPTY,
             ),
-            None => entries(theme, cx.controls, shown(cx.history, theme, cx.max_size)),
+            None => entries(theme, cx.controls, cx.history),
         };
         view::col(Key::named("notifications")).child(rows)
     }
@@ -112,7 +112,7 @@ impl PageView for Notifications {
             danger: false,
             enabled: served,
         }];
-        if served && has_clear(shown(cx.history, cx.theme, cx.max_size)) {
+        if served && has_clear(cx.history) {
             buttons.push(Round::action(
                 clear_all_key(),
                 copy::NOTIFICATIONS_CLEAR_ALL,
@@ -122,15 +122,14 @@ impl PageView for Notifications {
         header::bar(cx.theme, cx.controls, buttons)
     }
 
-    /// The default size, taller when the rows need it: the page grows with
-    /// them up to the surface.
+    /// The default size, taller when the rows need it, up to the surface;
+    /// what does not fit scrolls.
     fn wants(&self, cx: &PageCx<'_>) -> (f32, f32) {
         if cx.owners.notifications.is_some() {
             return PAGE_SIZE;
         }
-        let rows = shown(cx.history, cx.theme, cx.max_size);
-        let needed = chrome_height(cx.theme) + list_height(cx.theme, rows);
-        (PAGE_SIZE.0, PAGE_SIZE.1.max(needed))
+        let needed = chrome_height(cx.theme) + list_height(cx.theme, cx.history);
+        (PAGE_SIZE.0, needed.min(cx.max_size.1).max(PAGE_SIZE.1))
     }
 }
 
@@ -138,24 +137,17 @@ impl PageView for Notifications {
 /// switch of a page whose name `owners` shows as served, or a button of a
 /// row the page draws.
 #[must_use]
-pub fn action_for(
-    history: &[HistoryRow],
-    owners: &NameOwner,
-    theme: &Theme,
-    max_size: (f32, f32),
-    key: Key,
-) -> Option<IslandAction> {
+pub fn action_for(history: &[HistoryRow], owners: &NameOwner, key: Key) -> Option<IslandAction> {
     if owners.notifications.is_some() {
         return None;
     }
     if key == switch_key() {
         return Some(IslandAction::ToggleDoNotDisturb);
     }
-    let rows = shown(history, theme, max_size);
-    if key == clear_all_key() && has_clear(rows) {
+    if key == clear_all_key() && has_clear(history) {
         return Some(IslandAction::ClearNotifications);
     }
-    for row in rows {
+    for row in history {
         if key == dismiss_key(row.id) {
             return Some(IslandAction::Notification(NotificationsCommand::Remove(
                 row.id,
@@ -176,7 +168,7 @@ pub fn action_for(
 
 /// Where the keyboard goes when the close button of row `id` removes it: the
 /// next row's close button, else the previous one's, else do-not-disturb. Rows
-/// are `shown`, in order.
+/// are the page's, in order.
 #[must_use]
 pub fn focus_after_removal(rows: &[HistoryRow], id: u32) -> Key {
     let at = rows.iter().position(|r| r.id == id);
@@ -190,13 +182,8 @@ pub fn focus_after_removal(rows: &[HistoryRow], id: u32) -> Key {
 /// The accessible name of the page's node `key`: the close button of a row
 /// the page draws (it shows only its icon; the suite has no tooltips).
 #[must_use]
-pub fn button_name(
-    history: &[HistoryRow],
-    theme: &Theme,
-    max_size: (f32, f32),
-    key: Key,
-) -> Option<&'static str> {
-    shown(history, theme, max_size)
+pub fn button_name(history: &[HistoryRow], key: Key) -> Option<&'static str> {
+    history
         .iter()
         .any(|r| key == dismiss_key(r.id))
         .then_some(copy::BANNER_DISMISS)
@@ -244,15 +231,11 @@ fn list_height(theme: &Theme, rows: &[HistoryRow]) -> f32 {
     heights + rows.len().saturating_sub(1) as f32 * theme.spacing.xs
 }
 
-/// The leading rows that fit a page of `max_size`: the rest are not built,
-/// so nothing invisible can be focused or clicked.
-pub fn shown<'a>(rows: &'a [HistoryRow], theme: &Theme, max_size: (f32, f32)) -> &'a [HistoryRow] {
-    let room = max_size.1 - chrome_height(theme);
-    let fit = (1..=rows.len())
-        .take_while(|n| list_height(theme, &rows[..*n]) <= room)
-        .last()
-        .unwrap_or(0);
-    &rows[..fit]
+/// The height of the page's list: what it scrolls when its body is shorter.
+/// The owner and empty lines are one short row, which never scrolls.
+#[must_use]
+pub fn content_height(theme: &Theme, rows: &[HistoryRow]) -> f32 {
+    list_height(theme, rows)
 }
 
 /// The rows.
@@ -521,12 +504,8 @@ mod tests {
             }
         ));
         assert!(find(&tree, spinner_key(5)).is_none());
-        let theme = celestina_paint::Theme::dark();
-        assert_eq!(
-            button_name(&rows, &theme, MAX, spinner_key(4)),
-            Some(copy::BANNER_BUSY)
-        );
-        assert_eq!(button_name(&rows, &theme, MAX, spinner_key(5)), None);
+        assert_eq!(button_name(&rows, spinner_key(4)), Some(copy::BANNER_BUSY));
+        assert_eq!(button_name(&rows, spinner_key(5)), None);
     }
 
     fn ended(id: u32) -> HistoryRow {
@@ -658,14 +637,13 @@ mod tests {
             .and_then(text_of);
         assert_eq!(label, Some("MUTE"));
         assert!(!find(&v, row_key(1)).is_some_and(|r| r.interactive || r.focusable));
-        let theme = celestina_paint::Theme::dark();
         for id in [1, 2] {
             assert_eq!(
-                button_name(&history, &theme, MAX, dismiss_key(id)),
+                button_name(&history, dismiss_key(id)),
                 Some(copy::BANNER_DISMISS)
             );
         }
-        assert_eq!(button_name(&history, &theme, MAX, action_key(2, 0)), None);
+        assert_eq!(button_name(&history, action_key(2, 0)), None);
     }
 
     #[test]
@@ -714,9 +692,8 @@ mod tests {
             find(&v, row_key(1)).is_some(),
             "the rows stay while they fold"
         );
-        let theme = celestina_paint::Theme::dark();
         assert_eq!(
-            action_for(&rows, &NameOwner::default(), &theme, MAX, clear_all_key()),
+            action_for(&rows, &NameOwner::default(), clear_all_key()),
             None
         );
     }
@@ -733,9 +710,8 @@ mod tests {
 
     #[test]
     fn close_on_a_finished_row_sends_remove() {
-        let theme = celestina_paint::Theme::dark();
         let history = [live(2, &["reply"]), ended(1)];
-        let act = |key| action_for(&history, &NameOwner::default(), &theme, MAX, key);
+        let act = |key| action_for(&history, &NameOwner::default(), key);
         let cmd = |c| Some(IslandAction::Notification(c));
         assert_eq!(act(dismiss_key(1)), cmd(NotificationsCommand::Remove(1)));
         assert_eq!(act(dismiss_key(2)), cmd(NotificationsCommand::Remove(2)));
@@ -743,9 +719,8 @@ mod tests {
 
     #[test]
     fn clicks_map_to_the_right_island_action() {
-        let theme = celestina_paint::Theme::dark();
         let history = [live(2, &["reply", "mute"]), ended(1)];
-        let act = |owners: &NameOwner, key| action_for(&history, owners, &theme, MAX, key);
+        let act = |owners: &NameOwner, key| action_for(&history, owners, key);
         let free = NameOwner::default();
         let cmd = |c| Some(IslandAction::Notification(c));
         assert_eq!(
@@ -769,20 +744,13 @@ mod tests {
     #[test]
     fn clear_all_asks_to_clear_the_whole_list() {
         // The app sends the worker one `Clear`; the page asks once.
-        let theme = celestina_paint::Theme::dark();
         let history = [live(2, &[]), ended(1)];
         assert_eq!(
-            action_for(
-                &history,
-                &NameOwner::default(),
-                &theme,
-                MAX,
-                clear_all_key()
-            ),
+            action_for(&history, &NameOwner::default(), clear_all_key()),
             Some(IslandAction::ClearNotifications)
         );
         assert_eq!(
-            action_for(&[], &NameOwner::default(), &theme, MAX, clear_all_key()),
+            action_for(&[], &NameOwner::default(), clear_all_key()),
             None,
             "nothing to clear"
         );
@@ -901,20 +869,12 @@ mod tests {
     }
 
     #[test]
-    fn rows_past_the_surface_are_neither_built_nor_acted_on() {
-        let theme = celestina_paint::Theme::dark();
-        let rows: Vec<HistoryRow> = (1..=30).map(|i| live(i, &["a"])).collect();
+    fn rows_past_the_surface_are_built_and_the_page_keeps_to_it() {
+        let rows: Vec<HistoryRow> = (1..=50).map(|i| live(i, &["a"])).collect();
         let max = (760.0, 400.0);
         let v = page_with(&NameOwner::default(), &rows, max);
-        let built = v.children[0].children.len();
-        assert!(built > 0 && built < 30, "built {built}");
-        let last = u32::try_from(built).unwrap_or(0);
-        assert!(find(&v, row_key(last)).is_some());
-        assert!(find(&v, row_key(last + 1)).is_none());
-        let act = |id| action_for(&rows, &NameOwner::default(), &theme, max, dismiss_key(id));
-        assert!(act(last).is_some());
-        assert_eq!(act(last + 1), None);
-        assert!(wants_in(&NameOwner::default(), &rows, max).1 <= max.1);
+        assert_eq!(v.children[0].children.len(), 50);
+        assert_eq!(wants_in(&NameOwner::default(), &rows, max).1, max.1);
     }
 
     #[test]

@@ -240,6 +240,8 @@ pub struct BarCx<'a> {
     /// A Bluetooth question waits for the Island to be free: `Some(bright)`
     /// makes the Bluetooth piece pulse (steady under reduced motion).
     pub asking: Option<bool>,
+    /// The activities the live piece shows, as many as the bar takes.
+    pub live: &'a [celestina_shell::live::Activity],
     /// The controls of the surface the bar is built on (ADR 0016), for the
     /// pieces whose glyph moves; `None` in a context that draws nothing (a
     /// test), where a glyph is built at rest ([`conn_glyph::glyph`]).
@@ -755,6 +757,7 @@ mod tests {
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
             asking: None,
+            live: &[],
         };
         piece(id)
             .expect("in the table")
@@ -765,7 +768,7 @@ mod tests {
     #[test]
     fn the_three_pieces_keep_their_names_pages_and_bar_keys() {
         // The table grew in CEL-2-K: its three first pieces with a bar widget
-        // are asserted as they were (the live piece has none, CEL-D-049).
+        // are asserted as they were (the live piece, before them, came later).
         let names: Vec<&str> = PIECES.iter().skip(1).take(3).map(|p| p.name()).collect();
         assert_eq!(names, ["Espacios de trabajo", "Notificaciones", "Bandeja"]);
         let pages: Vec<Option<&str>> = PIECES
@@ -959,6 +962,7 @@ mod key_tests {
             assert_eq!(
                 with_face,
                 [
+                    "live",
                     "workspaces",
                     "notifications",
                     "sysmon",
@@ -1035,9 +1039,7 @@ mod key_tests {
     #[test]
     fn no_two_pieces_of_the_table_draw_the_same_node_key() {
         let everything = tests_support::Everything::new();
-        let (mut absent, clashes) = everything.with(survey);
-        // The live piece has a page and no bar widget (CEL-D-049).
-        absent.retain(|id| *id != "live");
+        let (absent, clashes) = everything.with(survey);
         assert!(
             absent.is_empty(),
             "pieces the fixture draws nothing for: {absent:?}"
@@ -1053,6 +1055,7 @@ mod key_tests {
 pub(crate) mod tests_support {
     use celestina_shell::{
         connectivity::{ChargeState, Service},
+        live::{Activity, Kind},
         phone::Phone as Device,
     };
 
@@ -1092,10 +1095,36 @@ pub(crate) mod tests_support {
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
             asking: None,
+            live: &[],
             storage: &NO_STORAGE,
             peripherals: &[],
             controls: None,
         })
+    }
+
+    /// A running activity of `kind` with a title of its own.
+    pub(crate) fn live_activity(id: u64, kind: Kind) -> Activity {
+        Activity {
+            id,
+            kind,
+            title: format!("title {id}"),
+            detail: "detail".to_owned(),
+            progress: None,
+            started_ms: id,
+            wide: false,
+            paused: false,
+            ringing: false,
+            armed: false,
+            ending: false,
+            no_bar: false,
+            no_room: false,
+            no_window: false,
+            no_phone: false,
+            no_scan: false,
+            quiet: false,
+            buttons: Vec::new(),
+            icon: Default::default(),
+        }
     }
 
     /// A device on the removable devices' list, with one volume in `state`.
@@ -1229,6 +1258,7 @@ pub(crate) mod tests_support {
         media: MediaState,
         storage: celestina_shell::storage::StorageState,
         peripherals: Vec<crate::peripherals::Peripheral>,
+        live: Vec<Activity>,
     }
 
     impl Everything {
@@ -1271,6 +1301,13 @@ pub(crate) mod tests_support {
                     charging: false,
                     connected: true,
                 }],
+                live: vec![
+                    Activity {
+                        progress: Some(62),
+                        ..live_activity(1, Kind::Progress)
+                    },
+                    live_activity(2, Kind::Restart),
+                ],
             }
         }
 
@@ -1299,6 +1336,7 @@ pub(crate) mod tests_support {
                     media: &self.media,
                     storage: &self.storage,
                     peripherals: &self.peripherals,
+                    live: &self.live,
                     ..*base
                 })
             })

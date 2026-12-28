@@ -3,9 +3,14 @@
 //! capsule ring and the callout draw. Several run at once; each is paused or
 //! cancelled alone (Qt `controller/jobs.rs`).
 
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
 use celestina_core::CancellationToken;
 
-use crate::copy;
+use crate::{copy, display};
 
 pub type JobId = u64;
 
@@ -38,21 +43,34 @@ impl JobKind {
 }
 
 #[derive(Debug)]
-struct Job {
-    id: JobId,
-    kind: JobKind,
+pub(super) struct Job {
+    pub(super) id: JobId,
+    pub(super) kind: JobKind,
     /// `Copiando…`, or the undo label.
-    label: String,
+    pub(super) label: String,
     /// The entry it reached.
-    name: String,
+    pub(super) name: String,
     /// The throttled byte read-out.
     detail: String,
-    done: usize,
-    total: usize,
-    token: CancellationToken,
+    pub(super) done: usize,
+    pub(super) total: usize,
+    pub(super) token: CancellationToken,
+    /// The folder written into, as a person reads it.
+    pub(super) destination: Option<String>,
+    started: Instant,
+    /// Time spent paused before the pause `held_since` marks.
+    held: Duration,
+    held_since: Option<Instant>,
 }
 
 impl Job {
+    /// How long it has worked until `now`, pauses left out.
+    pub(super) fn running(&self, now: Instant) -> Duration {
+        let pause = self.held_since.map(|at| now.saturating_duration_since(at));
+        now.saturating_duration_since(self.started)
+            .saturating_sub(self.held + pause.unwrap_or_default())
+    }
+
     /// Entries done of a batch; a lone entry has no fraction to show.
     fn share(&self) -> Option<f32> {
         (self.total > 1).then(|| self.done.min(self.total) as f32 / self.total as f32)
@@ -77,7 +95,7 @@ impl Job {
 
 #[derive(Debug, Default)]
 pub struct Jobs {
-    jobs: Vec<Job>,
+    pub(super) jobs: Vec<Job>,
     next: JobId,
 }
 
@@ -102,8 +120,19 @@ impl Jobs {
             done: 0,
             total,
             token: token.clone(),
+            destination: None,
+            started: Instant::now(),
+            held: Duration::ZERO,
+            held_since: None,
         });
         (self.next, token)
+    }
+
+    /// Names the folder job `id` writes into.
+    pub fn into_folder(&mut self, id: JobId, folder: &Path) {
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
+            job.destination = Some(display::display_name(folder));
+        }
     }
 
     /// How far job `id` got; a late report of an ended job is ignored.
@@ -123,11 +152,15 @@ impl Jobs {
 
     /// Holds job `id` or lets it carry on: one button, two faces.
     pub fn toggle_pause(&mut self, id: JobId) {
-        if let Some(job) = self.jobs.iter().find(|j| j.id == id) {
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
             if job.token.is_paused() {
                 job.token.resume();
+                if let Some(at) = job.held_since.take() {
+                    job.held += at.elapsed();
+                }
             } else {
                 job.token.pause();
+                job.held_since = Some(Instant::now());
             }
         }
     }
