@@ -435,7 +435,7 @@ impl Selenita {
                 self.launch_ended = true;
                 effects.extend(self.failed(text));
             }
-            RecordReport::Discarded => self.launch_ended = true,
+            RecordReport::Discarded | RecordReport::Cancelled => self.launch_ended = true,
             _ => {}
         }
         effects

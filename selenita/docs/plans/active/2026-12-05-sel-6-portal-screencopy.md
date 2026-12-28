@@ -54,5 +54,6 @@ patches and the documentation guard passes on the sealed commit.
 |---|---|---|---|---|---|---|---|
 | SEL-6-A | `selenita:` | done | [inventory](../../inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-A.numstat.tsv) | 11 files, +206/-11 | Fix monitor recordings that niri cut with a protocol error: the suite's portal captures a monitor through wlr-screencopy whenever the compositor offers it (the author's report of 2026-12-05) | [evidence](../../evidence/2026-12-05-portal-screencopy.md) | VAL-SEL-SCREENCOPY |
 | SEL-6-B | `selenita:` | done | [inventory](../../inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-B.numstat.tsv) | 5 files, +68/-21 | Close every pending validation row as deferred on the author's word of 2026-12-05: six rows are closed as `deferred` and not run (the author's request of 2026-12-05) | [evidence](../../evidence/2026-12-05-deferred-validations.md) | None |
+| SEL-6-C | `selenita:` | done | [inventory](../../inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-C.numstat.tsv) | 8 files, +100/-6 | Fix the error shown after cancelling the chooser | [evidence](../../evidence/2026-12-28-cancelled-chooser.md) | VAL-SEL-CANCEL |
 
 This plan records intent; it grants no authority.

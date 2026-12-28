@@ -1,0 +1,23 @@
+# SEL-6-C exact change inventory
+
+Base revision	0ec48c02efeb8bfd9802480f9c04671e803e1e12
+Pathspec	celestina-rs/crates/selenita-engine/src/record.rs
+Pathspec	selenita/ROADMAP.md
+Pathspec	selenita/VALIDATION.md
+Pathspec	selenita/docs/evidence/2026-12-28-cancelled-chooser.md
+Pathspec	selenita/docs/inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-C.numstat.tsv
+Pathspec	selenita/docs/plans/active/2026-12-05-sel-6-portal-screencopy.md
+Pathspec	selenita/src/app.rs
+Pathspec	selenita/src/record/mod.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+19	4	f96e6e62b37cef964d4bd608d3214b73f577efdd30826fed80d30940675a8798	celestina-rs/crates/selenita-engine/src/record.rs
+1	0	4c6d8f6a9e89f646e13ffbedce9f78224e804d0a5560304eb6a8b4859a50cdfd	selenita/ROADMAP.md
+12	0	e8073c4f374408eb2ab7994721b0aca41e9f0c08ab70857c7af3b6704e436f7c	selenita/VALIDATION.md
+38	0	fd0d28f021d43f82f49890969912787fdc9b87bb502107c45216c3a3d87c39a4	selenita/docs/evidence/2026-12-28-cancelled-chooser.md
+23	0	self	selenita/docs/inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-C.numstat.tsv
+1	0	0558a1d83ddc7d677d8547a31dff7c3c920022de58336e96ba7709f71c51bdd5	selenita/docs/plans/active/2026-12-05-sel-6-portal-screencopy.md
+1	1	facc70969f90e14e05e1f72f2a243abf1d573731cbb945f5db3df22ace76b990	selenita/src/app.rs
+5	1	6cf516a0206abb4097185e638ca55f19dcea61310f7f85a3a44bcb6a2be09d91	selenita/src/record/mod.rs

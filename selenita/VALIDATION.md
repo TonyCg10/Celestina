@@ -411,3 +411,15 @@ SEL-4-A's bar and SEL-4-B's pause).
   the stop row while recording
 - **Result:** pending
 - **Evidence:** [SEL-RUST-3](../docs/evidence/2026-12-15-sel-rust-3.md)
+
+## VAL-SEL-CANCEL — Cancelling the chooser says nothing
+
+- **Status:** pending
+- **Related implementation:** SEL-6-C
+- **Requires:** the deployed Selenita and the `Mod+H` `V` binding
+- **Procedure:** with Selenita closed, press `Mod+H` then `V` and close the
+  chooser with «Cancelar»; repeat with Escape
+- **Pass condition:** the chooser goes away, no Selenita window opens and no
+  recording starts
+- **Result:** not run
+- **Evidence:** —

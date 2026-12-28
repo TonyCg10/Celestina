@@ -50,6 +50,7 @@ the terminal: one window with the capture, the recording and the history.
 | SEL-5-A | done | SEL-4-B | the status keeps a summary; its account of the checkout moves to the history | [status trim](docs/evidence/2026-11-25-status-trim.md) |
 | SEL-6-A | active | SEL-5-A | the portal captures a monitor through wlr-screencopy (patch 0002) | [portal screencopy](docs/evidence/2026-12-05-portal-screencopy.md) |
 | SEL-6-B | active | SEL-6-A | every pending validation row closed as deferred | [deferred validations](docs/evidence/2026-12-05-deferred-validations.md) |
+| SEL-6-C | active | SEL-6-B | closing the portal's chooser ends the recording launch quietly: no window, no notice | [cancelled chooser](docs/evidence/2026-12-28-cancelled-chooser.md) |
 
 SEL-1 closed on 2026-10-10 at 1.0.2, after the bug units SEL-1-D and SEL-1-E
 and the capture portal of SEL-1-F. The build order, exclusions, exit and

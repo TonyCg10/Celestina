@@ -141,7 +141,6 @@ impl RecordError {
     #[must_use]
     pub fn message_es(&self) -> String {
         match self {
-            Self::Portal(PortalError::Cancelled) => "Grabación cancelada.".to_owned(),
             Self::Portal(PortalError::Timeout(_)) => {
                 "El portal de pantalla no ha respondido a tiempo.".to_owned()
             }
@@ -252,6 +251,8 @@ pub enum Report {
     Finished(Entry),
     /// The recording was discarded: its files are gone, nothing to show.
     Discarded,
+    /// The person closed the portal's chooser: nothing started, nothing to say.
+    Cancelled,
     /// The recording failed, in Spanish.
     Failed(String),
 }
@@ -1150,9 +1151,13 @@ impl Session {
 
 /// Says a turn's failure, or its notice, in the window.
 fn say(outcome: Result<(), RecordError>, tell: &mut dyn FnMut(Report)) {
-    if let Err(error) = outcome {
-        eprintln!("selenita: recording: {error}");
-        tell(Report::Failed(error.message_es()));
+    match outcome {
+        Ok(()) => {}
+        Err(RecordError::Portal(PortalError::Cancelled)) => tell(Report::Cancelled),
+        Err(error) => {
+            eprintln!("selenita: recording: {error}");
+            tell(Report::Failed(error.message_es()));
+        }
     }
 }
 
@@ -1908,6 +1913,16 @@ mod tests {
         ) -> Result<(), RecordError> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_cancelled_chooser_is_not_a_failure() {
+        let mut heard = Vec::new();
+        super::say(
+            Err(RecordError::Portal(crate::portal::PortalError::Cancelled)),
+            &mut |r| heard.push(r),
+        );
+        assert!(matches!(heard.as_slice(), [Report::Cancelled]));
     }
 
     #[test]

@@ -282,7 +282,11 @@ impl Recording {
                 self.last = Some(entry.clone());
                 true
             }
-            Report::Started(_) | Report::Paused(_) | Report::Discarded | Report::Failed(_) => false,
+            Report::Started(_)
+            | Report::Paused(_)
+            | Report::Discarded
+            | Report::Cancelled
+            | Report::Failed(_) => false,
         }
     }
 }
