@@ -53,8 +53,7 @@ impl From<String> for DeleteError {
 /// Programs and bottles by the runner they resolve to.
 pub fn usage_of(library: &Library) -> BTreeMap<RunnerId, usize> {
     let entries: Vec<(&Program, &BaseSettings)> = library
-        .entries
-        .iter()
+        .wine_entries()
         .flat_map(|e| {
             e.file
                 .programs
@@ -64,7 +63,7 @@ pub fn usage_of(library: &Library) -> BTreeMap<RunnerId, usize> {
         .collect();
     let mut counts = catalogue::usage(&entries);
     // A bottle's own runner counts even when no program resolves to it.
-    for entry in &library.entries {
+    for entry in library.wine_entries() {
         let base = &entry.file.bottle.base;
         let used = entry
             .file
@@ -89,8 +88,7 @@ pub fn component_usage(library: &Library, item: &Installed) -> usize {
         Kind::Winetricks | Kind::Runner(_) => false,
     };
     library
-        .entries
-        .iter()
+        .wine_entries()
         .map(|entry| {
             let base = &entry.file.bottle.base;
             let programs = entry
@@ -257,8 +255,7 @@ pub fn utc_stamp(unix: u64) -> String {
 /// The folders (bottle or loose) whose base or a program's own setting names `from`.
 pub fn affected(library: &Library, from: &RunnerId) -> Vec<PathBuf> {
     library
-        .entries
-        .iter()
+        .wine_entries()
         .filter(|e| {
             &e.file.bottle.base.runner == from
                 || e.file

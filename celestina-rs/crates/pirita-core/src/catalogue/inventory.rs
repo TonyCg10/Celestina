@@ -186,7 +186,7 @@ fn system_wine(path_dirs: &[PathBuf]) -> Option<Runner> {
 /// from: its bottle's, or, for a loose program, its own private prefix's.
 pub fn usage(entries: &[(&Program, &BaseSettings)]) -> BTreeMap<RunnerId, usize> {
     let mut counts = BTreeMap::new();
-    for (program, base) in entries {
+    for (program, base) in entries.iter().filter(|(program, _)| !program.native) {
         *counts
             .entry(resolve(base, &program.settings).runner)
             .or_insert(0) += 1;
@@ -227,7 +227,7 @@ pub fn update_offer(
     }
     let programs = entries
         .iter()
-        .filter(|(p, base)| resolve(base, &p.settings).runner == installed.id)
+        .filter(|(p, base)| !p.native && resolve(base, &p.settings).runner == installed.id)
         .map(|(p, _)| p.id.clone())
         .collect();
     Some(Offer {

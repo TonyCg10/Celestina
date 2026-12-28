@@ -367,6 +367,12 @@ struct Home {
 }
 
 fn home_of(program: &ProgramRef<'_>) -> Home {
+    if program.program.native {
+        return Home {
+            bottle: copy::HOME_NATIVE.to_owned(),
+            runner: String::new(),
+        };
+    }
     let bottle = if program.entry.is_loose() {
         copy::HOME_LOOSE.to_owned()
     } else {

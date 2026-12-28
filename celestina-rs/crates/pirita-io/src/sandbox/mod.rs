@@ -15,7 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pirita_core::launch::{HostTools, LaunchPlan};
-use pirita_core::sandbox::{check_folder, wrap, Display, Folder, SandboxSpec};
+use pirita_core::sandbox::{check_folder, wrap, Display, Folder, SandboxSpec, WineBinds};
 use pirita_core::Effective;
 
 use super::paths::Dirs;
@@ -126,11 +126,12 @@ impl Host {
     }
 }
 
-/// Where a Wine call runs: its runner, its prefix and its program's folders.
+/// Where a call runs: its runner (none for a native program), its prefix or
+/// private home, and its program's folders.
 #[derive(Clone, Copy, Debug)]
 pub struct Place<'a> {
     /// The runner's `dist` folder (its `bin/wine` and libraries).
-    pub runner: &'a Path,
+    pub runner: Option<&'a Path>,
     pub prefix: &'a Path,
     pub exe: Option<&'a Path>,
     pub cwd: &'a Path,
@@ -314,13 +315,18 @@ pub fn sandbox(
         home: canonical(&host.home),
         uid: host.uid,
         runtime_dir: host.runtime_dir.clone(),
-        runner: canonical(place.runner),
-        components: canonical(&dirs.components),
+        wine: match place.runner {
+            Some(runner) => Some(WineBinds {
+                runner: canonical(runner),
+                components: canonical(&dirs.components),
+                server_dir: host.private_dir(&format!("wine-{key}"))?,
+            }),
+            None => None,
+        },
         prefix,
         exe_dir,
         folders,
         network: effective.network,
-        wine_server_dir: host.private_dir(&format!("wine-{key}"))?,
         shm_dir: host.private_dir(&format!("shm-{key}"))?,
         display: display(host),
         devices: devices(),

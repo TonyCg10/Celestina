@@ -53,7 +53,8 @@ impl FileFilter {
 pub enum Ask {
     Open {
         multiple: bool,
-        filter: Option<FileFilter>,
+        /// Offered in this order, the first one chosen; empty offers none.
+        filters: Vec<FileFilter>,
     },
     /// One folder instead of files: `OpenFile` with `directory`.
     OpenFolder,
@@ -160,11 +161,12 @@ fn request_path(unique_name: Option<&str>, token: &str) -> String {
 fn options<'a>(ask: &'a Ask, token: &'a str) -> HashMap<&'static str, Value<'a>> {
     let mut options = HashMap::from([("handle_token", Value::from(token))]);
     match ask {
-        Ask::Open { multiple, filter } => {
+        Ask::Open { multiple, filters } => {
             options.insert("multiple", Value::from(*multiple));
-            if let Some(filter) = filter {
-                options.insert("filters", Value::from(vec![filter.wire()]));
-                options.insert("current_filter", Value::from(filter.wire()));
+            if let Some(first) = filters.first() {
+                let all: Vec<_> = filters.iter().map(FileFilter::wire).collect();
+                options.insert("filters", Value::from(all));
+                options.insert("current_filter", Value::from(first.wire()));
             }
         }
         Ask::OpenFolder => {

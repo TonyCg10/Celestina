@@ -69,6 +69,7 @@ fn program(id: &str, runner: Setting<RunnerId>) -> Program {
             ..Default::default()
         },
         broken: false,
+        native: false,
     }
 }
 

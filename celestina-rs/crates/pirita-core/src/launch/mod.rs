@@ -11,6 +11,7 @@
 
 pub mod dlls;
 pub mod env;
+pub mod native;
 pub mod registry;
 pub mod sync;
 pub mod wrap;
@@ -26,6 +27,7 @@ use crate::settings::{resolve, BaseSettings, Effective, Sync, Version};
 
 pub use dlls::{Component, DllInstall};
 pub use env::{prefix_env, Env, INHERITED, TOKEN_VAR};
+pub use native::{plan_native, NativeCtx};
 pub use registry::{needs_import, record, reg_file, RegEdit};
 pub use sync::FileSync;
 pub use wrap::split_words;
@@ -329,14 +331,7 @@ fn rules(e: &Effective, ctx: &LaunchCtx, parts: &mut Parts) {
         env.or_set("VKD3D_FRAME_RATE", n.to_string());
     }
     if e.discrete_gpu {
-        match ctx.gpu {
-            Gpu::Amd | Gpu::Intel => env.or_set("DRI_PRIME", "1"),
-            Gpu::Nvidia => {
-                env.or_set("__NV_PRIME_RENDER_OFFLOAD", "1");
-                env.or_set("__GLX_VENDOR_LIBRARY_NAME", "nvidia");
-                env.or_set("__VK_LAYER_NV_optimus", "NVIDIA_only");
-            }
-        }
+        discrete_gpu(env, ctx.gpu);
     }
     let fsync = |env: &mut Env| {
         env.or_set("WINEFSYNC", "1");
@@ -374,13 +369,7 @@ fn rules(e: &Effective, ctx: &LaunchCtx, parts: &mut Parts) {
     } else {
         registry.push(RegEdit::delete(registry::DRIVERS, "Graphics"));
     }
-    if e.mangohud && !(e.gamescope.on && ctx.tools.gamescope.is_some()) {
-        env.or_set("MANGOHUD", "1");
-        env.or_set("MANGOHUD_DLSYM", "1");
-    }
-    if e.mangohud && !e.mangohud_on_start {
-        env.or_set("MANGOHUD_CONFIG", "read_cfg,no_display");
-    }
+    mangohud(env, e, &ctx.tools);
     match e.virtual_desktop {
         Some((width, height)) => {
             registry.push(RegEdit::set(registry::EXPLORER, "Desktop", "Default"));
@@ -391,6 +380,37 @@ fn rules(e: &Effective, ctx: &LaunchCtx, parts: &mut Parts) {
             ));
         }
         None => registry.push(RegEdit::delete(registry::EXPLORER, "Desktop")),
+    }
+}
+
+/// What [`discrete_gpu`] sets.
+const GPU_VARS: [&str; 4] = [
+    "DRI_PRIME",
+    "__NV_PRIME_RENDER_OFFLOAD",
+    "__GLX_VENDOR_LIBRARY_NAME",
+    "__VK_LAYER_NV_optimus",
+];
+
+/// The variables that move a game to the discrete GPU of `gpu`'s vendor.
+fn discrete_gpu(env: &mut Env, gpu: Gpu) {
+    match gpu {
+        Gpu::Amd | Gpu::Intel => env.or_set("DRI_PRIME", "1"),
+        Gpu::Nvidia => {
+            env.or_set("__NV_PRIME_RENDER_OFFLOAD", "1");
+            env.or_set("__GLX_VENDOR_LIBRARY_NAME", "nvidia");
+            env.or_set("__VK_LAYER_NV_optimus", "NVIDIA_only");
+        }
+    }
+}
+
+/// MangoHud's variables; gamescope draws its own with `--mangoapp`.
+fn mangohud(env: &mut Env, e: &Effective, tools: &HostTools) {
+    if e.mangohud && !(e.gamescope.on && tools.gamescope.is_some()) {
+        env.or_set("MANGOHUD", "1");
+        env.or_set("MANGOHUD_DLSYM", "1");
+    }
+    if e.mangohud && !e.mangohud_on_start {
+        env.or_set("MANGOHUD_CONFIG", "read_cfg,no_display");
     }
 }
 

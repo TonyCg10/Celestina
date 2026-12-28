@@ -82,6 +82,10 @@ pub struct Program {
     /// The executable did not exist when the program was imported.
     #[serde(default)]
     pub broken: bool,
+    /// A Linux program (ELF, script, AppImage): loose, with no prefix and no
+    /// runner, started by `launch::native`.
+    #[serde(default)]
+    pub native: bool,
 }
 
 impl Program {

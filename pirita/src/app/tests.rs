@@ -93,6 +93,7 @@ fn program(id: &str, name: &str, home: Home) -> Program {
         home,
         settings: Default::default(),
         broken: false,
+        native: false,
     }
 }
 
@@ -1169,7 +1170,7 @@ fn component_menu_lists_inherit_off_and_each_installed_version() {
 fn more_menus_list_their_actions() {
     let labels = |list: Vec<More>| list.into_iter().map(More::label).collect::<Vec<_>>();
     assert_eq!(
-        labels(program::more_of_program(true)),
+        labels(program::more_of_program(true, false)),
         [
             copy::CHANGE_COVER,
             copy::OPEN_PREFIX,
@@ -1178,7 +1179,7 @@ fn more_menus_list_their_actions() {
         ]
     );
     assert_eq!(
-        labels(program::more_of_program(false)),
+        labels(program::more_of_program(false, false)),
         [copy::CHANGE_COVER, copy::OPEN_PREFIX, copy::REMOVE_PROGRAM]
     );
     assert_eq!(
@@ -3759,4 +3760,144 @@ fn a_game_still_opening_does_not_hide_the_window() {
     assert_eq!(shown.map(|ids| ids.len()), Some(1));
     // All ended: the window hears it.
     assert_eq!(shown_games(&live(&[])), Some(Default::default()));
+}
+
+// Native Linux programs
+
+fn native_window(page: Page, exe: &str, isolate: bool) -> super::Pirita {
+    let mut run = program("n1", "Minecraft Launcher", Home::Loose);
+    run.native = true;
+    run.exe = PathBuf::from(exe);
+    let mut file = bottle_file("Minecraft Launcher", vec![run]);
+    file.loose = true;
+    file.bottle.base.isolate = isolate;
+    let library = Library {
+        entries: vec![entry(Path::new("/l/minecraft"), file)],
+    };
+    let mut window = fit_page_window(page);
+    window.library = library;
+    window
+}
+
+fn words_of(view: &View, found: &mut Vec<String>) {
+    if let celestina_ui::ViewKind::Text { text, .. } = &view.kind {
+        found.push(text.clone());
+    }
+    view.children
+        .iter()
+        .for_each(|child| words_of(child, found));
+}
+
+fn page_words(window: &super::Pirita) -> Vec<String> {
+    let mut found = Vec::new();
+    words_of(
+        &fit_view(window, &Theme::dark(), (1280.0, 900.0)),
+        &mut found,
+    );
+    found
+}
+
+fn has(words: &[String], wanted: &str) -> bool {
+    words.iter().any(|word| word == wanted)
+}
+
+#[test]
+fn a_native_page_offers_only_what_a_linux_process_uses() {
+    let window = native_window(Page::Program(id("n1")), "/j/run.sh", false);
+    let words = page_words(&window);
+    assert!(words.iter().any(|w| w.starts_with(copy::NATIVE_PROGRAM)));
+    for shown in [
+        copy::ROW_EXE,
+        copy::ROW_ARGS,
+        copy::ROW_GAMESCOPE,
+        copy::ROW_GPU,
+        copy::ROW_ISOLATE_PROGRAM,
+        copy::ISOLATE_OFF_DETAIL,
+    ] {
+        assert!(has(&words, shown), "{shown}");
+    }
+    for hidden in [
+        copy::ROW_RUNNER,
+        copy::ROW_WAYLAND,
+        copy::ROW_FRAME_LIMIT,
+        copy::ROW_NETWORK,
+        copy::ROW_FOLDERS_PROGRAM,
+        copy::ADVANCED,
+        copy::ISOLATE_AGAIN,
+    ] {
+        assert!(!has(&words, hidden), "{hidden}");
+    }
+    let isolated = page_words(&native_window(Page::Program(id("n1")), "/j/run.sh", true));
+    for shown in [
+        copy::ROW_NETWORK,
+        copy::ROW_FOLDERS_PROGRAM,
+        copy::ISOLATE_ON_NATIVE_DETAIL,
+        copy::NO_FOLDERS_NATIVE,
+    ] {
+        assert!(has(&isolated, shown), "{shown}");
+    }
+    assert_eq!(
+        program::more_of_program(false, true),
+        [More::ChangeCover, More::Remove]
+    );
+}
+
+#[test]
+fn a_native_file_is_added_without_a_runner_or_a_place() {
+    let mut window = native_window(Page::Library, "/j/run.sh", false);
+    window.add = Some(AddStage::Choose(Choice::native(
+        PathBuf::from("/j/Juego.AppImage"),
+        pirita_io::native::FileKind::Elf,
+    )));
+    let mut found = Vec::new();
+    words_of(
+        &fit_dialog_view(&window, &Theme::dark(), (1280.0, 900.0)),
+        &mut found,
+    );
+    assert!(has(&found, copy::NATIVE_APPIMAGE) && has(&found, copy::NATIVE_HOW));
+    assert!(!has(&found, copy::ADD_INSTALLER) && !has(&found, copy::ADD_WHERE));
+}
+
+#[test]
+fn native_screens_fit() {
+    use celestina_app::controls::testing::fit::{check_fit, FitFault};
+    let mut windows = Vec::new();
+    for isolate in [false, true] {
+        windows.push(native_window(Page::Program(id("n1")), "/j/run.sh", isolate));
+    }
+    let mut denied = native_window(Page::Program(id("n1")), "/j/run.sh", false);
+    denied
+        .activity
+        .set_failure(&id("n1"), crate::run::state::Failure::NotExecutable);
+    let words = page_words(&denied);
+    assert!(has(&words, copy::NOT_EXECUTABLE));
+    assert!(has(&words, &copy::not_executable_words("run.sh")));
+    windows.push(denied);
+    // The library with its "Linux" badge on a tile.
+    let mut grid = fit_page_window(Page::Library);
+    grid.library.entries[0].file.programs[0].native = true;
+    assert!(has(&page_words(&grid), copy::LINUX_BADGE));
+    windows.push(grid);
+    for window in &windows {
+        let build = |theme: &Theme, size| fit_view(window, theme, size);
+        let mut faults = check_fit(&build, min_size());
+        // A grid with less than one row of covers ends where they end.
+        if window.page == Page::Library {
+            faults.retain(|f| !matches!(f, FitFault::At { fault, .. } if matches!(**fault, FitFault::EmptySide { .. })));
+        }
+        assert_eq!(faults, vec![]);
+    }
+    let mut adding = native_window(Page::Library, "/j/run.sh", false);
+    adding.add = Some(AddStage::Choose(Choice::native(
+        PathBuf::from("/home/toni/Juegos/minecraft/Minecraft Launcher.sh"),
+        pirita_io::native::FileKind::Script,
+    )));
+    let build = |theme: &Theme, size| fit_dialog_view(&adding, theme, size);
+    assert_eq!(check_fit(&build, min_size()), vec![]);
+}
+
+#[test]
+fn a_native_program_is_kept_out_of_wines_counts() {
+    let window = native_window(Page::Library, "/j/run.sh", false);
+    assert!(pirita_io::runners::usage_of(&window.library).is_empty());
 }

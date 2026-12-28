@@ -1,7 +1,7 @@
 //! One test per row of the plan's "Launch mapping" table, on exact strings.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::ids::{BottleSlug, ProgramId};
@@ -63,6 +63,7 @@ fn program() -> Program {
         home: Home::Bottle(BottleSlug::from_name("Juegos")),
         settings: ProgramSettings::default(),
         broken: false,
+        native: false,
     }
 }
 
@@ -493,4 +494,100 @@ fn words_split_like_a_shell() {
         ])
     );
     assert_eq!(split_words("'open"), None);
+}
+
+fn native_ctx() -> NativeCtx {
+    NativeCtx {
+        home: "/data/loose/demo/home".into(),
+        host_env: vec![
+            ("HOME".into(), "/home/u".into()),
+            ("XDG_CONFIG_HOME".into(), "/home/u/.config".into()),
+            ("SECRET_TOKEN".into(), "s".into()),
+            ("DRI_PRIME".into(), "0".into()),
+            ("PATH".into(), "/usr/bin".into()),
+        ],
+        gpu: Gpu::Amd,
+        token: "tok".into(),
+        openers: Some("/data/loose/demo/openers".into()),
+        tools: HostTools::default(),
+    }
+}
+
+fn native_program(exe: &str) -> Program {
+    let mut program = program();
+    program.exe = exe.into();
+    program.cwd = None;
+    program.args = "--windowed 'a b'".into();
+    program.native = true;
+    program.home = Home::Loose;
+    program
+}
+
+fn value<'a>(plan: &'a LaunchPlan, name: &str) -> Option<&'a str> {
+    plan.env
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
+}
+
+#[test]
+fn a_native_program_runs_as_it_is_with_the_host_environment() {
+    let base = BaseSettings {
+        isolate: false,
+        discrete_gpu: true,
+        mangohud: true,
+        ..BaseSettings::default()
+    };
+    let plan = plan_native(
+        &base,
+        &native_program("/games/demo/run.sh"),
+        &native_ctx(),
+        b"#!/b",
+    );
+    assert_eq!(plan.argv, ["/games/demo/run.sh", "--windowed", "a b"]);
+    assert_eq!(plan.cwd, Path::new("/games/demo"));
+    assert_eq!(value(&plan, "HOME"), Some("/home/u"));
+    assert_eq!(value(&plan, "SECRET_TOKEN"), Some("s"));
+    assert_eq!(value(&plan, "DRI_PRIME"), Some("1"));
+    assert_eq!(value(&plan, "MANGOHUD"), Some("1"));
+    assert_eq!(value(&plan, "MANGOHUD_CONFIG"), None);
+    assert_eq!(
+        value(&plan, "PATH"),
+        Some("/data/loose/demo/openers:/usr/bin")
+    );
+    assert_eq!(value(&plan, "PIRITA_RUN"), Some("tok"));
+    assert_eq!(value(&plan, "WINEPREFIX"), None);
+    assert_eq!(value(&plan, "APPIMAGE_EXTRACT_AND_RUN"), None);
+    assert!(plan.dll_installs.is_empty() && plan.registry.is_empty());
+}
+
+#[test]
+fn a_script_without_a_shebang_runs_with_bash_and_an_elf_does_not() {
+    let base = BaseSettings {
+        isolate: false,
+        ..BaseSettings::default()
+    };
+    let script = plan_native(&base, &native_program("/g/a.sh"), &native_ctx(), b"echo");
+    assert_eq!(script.argv[..2], ["bash", "/g/a.sh"]);
+    let elf = plan_native(&base, &native_program("/g/a"), &native_ctx(), b"\x7fELF");
+    assert_eq!(elf.argv[0], "/g/a");
+}
+
+#[test]
+fn an_isolated_native_program_gets_a_private_home_and_a_reduced_environment() {
+    let base = BaseSettings {
+        isolate: true,
+        ..BaseSettings::default()
+    };
+    let plan = plan_native(
+        &base,
+        &native_program("/g/a.AppImage"),
+        &native_ctx(),
+        b"\x7fELF",
+    );
+    assert_eq!(value(&plan, "HOME"), Some("/data/loose/demo/home"));
+    assert_eq!(value(&plan, "XDG_CONFIG_HOME"), None);
+    assert_eq!(value(&plan, "SECRET_TOKEN"), None);
+    assert!(!value(&plan, "PATH").unwrap_or_default().contains("openers"));
+    assert_eq!(value(&plan, "APPIMAGE_EXTRACT_AND_RUN"), Some("1"));
 }

@@ -48,6 +48,7 @@ fn juegos(dirs: &Dirs) -> PathBuf {
         home: Home::Bottle(file.bottle.slug.clone()),
         settings: ProgramSettings::default(),
         broken: false,
+        native: false,
     }];
     store::save(&dir.join(MANIFEST), &file).expect("manifest");
     dir

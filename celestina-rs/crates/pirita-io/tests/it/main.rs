@@ -6,4 +6,5 @@ mod bottles_sync;
 mod io;
 mod library;
 mod manage;
+mod native;
 mod sandbox;

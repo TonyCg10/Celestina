@@ -680,6 +680,7 @@ mod tests {
             home: Home::Loose,
             settings: Default::default(),
             broken: false,
+            native: false,
         }
     }
 

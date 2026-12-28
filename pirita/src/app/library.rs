@@ -176,6 +176,7 @@ fn badge(index: usize, badge: Badge, cx: &ViewCx<'_>) -> View {
         Badge::Paused => ("media-pause", copy::PAUSED, Role::TextHi),
         Badge::Running => ("circle", copy::PLAYING, Role::Success),
         Badge::Failed => ("circle-alert", copy::NOT_STARTED, Role::Warning),
+        Badge::Linux => ("terminal", copy::LINUX_BADGE, Role::TextHi),
     };
     ui::middle(
         view::row(Key::indexed("pirita-tile-badge", index as u64))
@@ -223,7 +224,8 @@ fn tile(
         cx.scale,
         covers.of(program.program, cover_size, cx.scale),
     );
-    if let Some(state) = card.badge {
+    let native = program.program.native.then_some(Badge::Linux);
+    if let Some(state) = card.badge.or(native) {
         cover = cover.child(badge(index, state, cx));
     }
     let starting = card.badge == Some(Badge::Starting);

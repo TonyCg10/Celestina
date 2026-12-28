@@ -26,7 +26,7 @@ use super::{
 };
 use crate::copy;
 use pirita_io::library::{runner_layout, unique_dir, Entry, Library, RunnerInfo, StateError};
-use pirita_io::{paths::Dirs, prefix, sandbox};
+use pirita_io::{native::FileKind, paths::Dirs, prefix, sandbox};
 
 /// The most bytes read from a `.lnk`.
 pub const MAX_LNK_BYTES: u64 = 64 * 1024;
@@ -273,6 +273,7 @@ pub fn new_program(id: ProgramId, name: &str, exe: PathBuf, home: Home) -> Progr
         home,
         settings: ProgramSettings::default(),
         broken: false,
+        native: false,
     }
 }
 
@@ -295,6 +296,8 @@ pub struct Choice {
     pub exe: PathBuf,
     pub installer: bool,
     pub dest: Dest,
+    /// Set for a Linux program: it is loose, and there is nothing to choose.
+    pub native: Option<FileKind>,
 }
 
 impl Choice {
@@ -313,6 +316,17 @@ impl Choice {
             exe,
             installer,
             dest,
+            native: None,
+        }
+    }
+
+    /// A native program of `kind`.
+    pub fn native(exe: PathBuf, kind: FileKind) -> Choice {
+        Choice {
+            exe,
+            installer: false,
+            dest: Dest::Loose,
+            native: Some(kind),
         }
     }
 
@@ -354,7 +368,7 @@ pub fn create_loose(
     let prefix_dir = dir.join(PREFIX);
     let effective = pirita_core::resolve(&pirita_core::BaseSettings::default(), &program.settings);
     let place = sandbox::Place {
-        runner: &layout.dist,
+        runner: Some(&layout.dist),
         prefix: &prefix_dir,
         exe: None,
         cwd: &prefix_dir,
@@ -442,9 +456,20 @@ fn heading(words: &str, cx: &ViewCx<'_>) -> View {
     .wrap()
 }
 
-/// The first stage: file, kind and destination.
-pub fn choose_modal(cx: &ViewCx<'_>, choice: &Choice, library: &Library) -> View {
-    let scale = &cx.theme.type_scale;
+/// What the add dialog calls a native file.
+fn native_words(exe: &Path, kind: FileKind) -> &'static str {
+    let appimage = exe
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("appimage"));
+    match kind {
+        FileKind::Shebang | FileKind::Script => copy::NATIVE_SCRIPT,
+        _ if appimage => copy::NATIVE_APPIMAGE,
+        _ => copy::NATIVE_BINARY,
+    }
+}
+
+/// Where a Windows program goes: installer or not, and its home.
+fn windows_choices(cx: &ViewCx<'_>, choice: &Choice, library: &Library) -> Vec<View> {
     let rows: Vec<View> = dests(library)
         .into_iter()
         .enumerate()
@@ -469,6 +494,46 @@ pub fn choose_modal(cx: &ViewCx<'_>, choice: &Choice, library: &Library) -> View
             row(pick_key(index), children, RowState::Control, cx)
         })
         .collect();
+    vec![
+        segmented(
+            kind_key(),
+            &[copy::ADD_INSTALLER, copy::ADD_INSTALLED],
+            usize::from(!choice.installer),
+            cx,
+        ),
+        ui::text(
+            Key::named("pirita-add-where"),
+            copy::ADD_WHERE,
+            cx.theme.type_scale.mini,
+            Weight::Semibold,
+            Role::TextFaint,
+        ),
+        view::col(Key::named("pirita-add-dests")).children(rows),
+    ]
+}
+
+/// The first stage: the file and, for a Windows one, its kind and destination.
+pub fn choose_modal(cx: &ViewCx<'_>, choice: &Choice, library: &Library) -> View {
+    let scale = &cx.theme.type_scale;
+    let choices = match choice.native {
+        Some(kind) => vec![tall_row(
+            Key::named("pirita-add-native"),
+            vec![
+                view::icon(Key::named("pirita-add-native-icon"), "terminal", icon::MD)
+                    .tint(Role::TextLo),
+                ui::title_over_detail(
+                    "pirita-add-native-words",
+                    0,
+                    native_words(&choice.exe, kind),
+                    copy::NATIVE_HOW,
+                    cx,
+                ),
+            ],
+            RowState::Static,
+            cx,
+        )],
+        None => windows_choices(cx, choice, library),
+    };
     let body = view::col(Key::named("pirita-add-body"))
         .gap(cx.theme.spacing.md)
         .child(heading(copy::ADD_PROGRAM, cx))
@@ -482,20 +547,7 @@ pub fn choose_modal(cx: &ViewCx<'_>, choice: &Choice, library: &Library) -> View
             )
             .elide_middle(),
         )
-        .child(segmented(
-            kind_key(),
-            &[copy::ADD_INSTALLER, copy::ADD_INSTALLED],
-            usize::from(!choice.installer),
-            cx,
-        ))
-        .child(ui::text(
-            Key::named("pirita-add-where"),
-            copy::ADD_WHERE,
-            scale.mini,
-            Weight::Semibold,
-            Role::TextFaint,
-        ))
-        .child(view::col(Key::named("pirita-add-dests")).children(rows))
+        .children(choices)
         .child(
             view::row(Key::named("pirita-add-buttons"))
                 .gap(cx.theme.spacing.sm)

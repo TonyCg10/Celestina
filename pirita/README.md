@@ -1,6 +1,6 @@
 # Pirita
 
-Celestina's centre for Windows games and programs outside Steam: a library,
+Celestina's centre for Windows and Linux games and programs outside Steam: a library,
 prefixes and runners, a console mode for the couch. It replaces Bottles,
 ProtonPlus and a loose winetricks.
 
@@ -55,6 +55,11 @@ Written in Rust on the suite's toolkit. See the
   not get the DualSense's own nodes, so a game sees one pad; turn the mode on
   before starting the game. See the
   [isolation design](../docs/superpowers/specs/2026-12-24-pirita-isolation-design.md).
+- **Linux programs.** A `.sh`, AppImage or ELF file is added as a loose
+  program with a `Linux` badge. It has no prefix or runner, is not isolated
+  unless `"Aislar el programa"` is turned on, and a file without execute
+  permission gets it only from `"Dar permiso y jugar"`. See the
+  [design](../docs/superpowers/specs/2026-12-28-pirita-native-design.md).
 - **Pause.** Melibea suspends the focused game. With the gamepad's Guide (PS)
   button, console mode is drawn over the frozen game, on its output, with that
   game first marked `"En pausa"`; PS again, ○, or ✕ on it, resumes it. Another

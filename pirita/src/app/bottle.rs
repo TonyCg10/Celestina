@@ -387,6 +387,7 @@ fn blank_program() -> Program {
         home: Home::Loose,
         settings: ProgramSettings::default(),
         broken: false,
+        native: false,
     }
 }
 
@@ -422,7 +423,7 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
     let drawn = |section: Section| -> Vec<View> {
         setting_rows(section, base)
             .iter()
-            .map(|r| program::setting_row(cx, r))
+            .map(|r| program::setting_row(cx, r, true))
             .collect()
     };
     let launch = drawn(Section::Launch);

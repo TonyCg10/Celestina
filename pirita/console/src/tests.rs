@@ -40,6 +40,7 @@ fn program(name: &str, home: Home) -> Program {
         home,
         settings: Default::default(),
         broken: false,
+        native: false,
     }
 }
 
@@ -986,4 +987,26 @@ fn the_hints_follow_the_device_used_last() {
     assert!(!pad.iter().any(|t| t == copy::CENTRE_KEY_ENTER), "{pad:?}");
     let keys = texts_for(InputDevice::Keys);
     assert!(keys.iter().any(|t| t == copy::CENTRE_KEY_ENTER), "{keys:?}");
+}
+
+#[test]
+fn a_native_program_offers_no_environment_or_runner() {
+    let mut lib = library(&["a"]);
+    lib.entries[0].file.programs[0].native = true;
+    let idle = activity(&[], &[]);
+    let mut panel = Panel::of(&lib, id("a"));
+    assert_eq!(
+        panel.rows(&lib, &idle, &[], false),
+        [Row::Primary, Row::Cover, Row::Window]
+    );
+    panel.main_at(&Row::Cover, &idle);
+    assert_eq!(panel.focus(), 1);
+    let shown = build(true, &Console::new(Clock::default()), &lib, &idle);
+    let mut found = Vec::new();
+    texts(&shown, &mut found);
+    assert!(
+        found.iter().any(|t| t.contains(copy::HOME_NATIVE)),
+        "{found:?}"
+    );
+    assert!(!found.iter().any(|t| t.ends_with("· ")), "{found:?}");
 }

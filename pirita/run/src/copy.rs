@@ -25,6 +25,9 @@ pub fn centre_close_question(name: &str) -> String {
     format!("¿Cerrar {name}? Lo que no hayas guardado se pierde.")
 }
 
+/// The line under a native program's name.
+pub const CENTRE_NATIVE: &str = "Programa de Linux";
+
 /// `"Juegos · Proton-CachyOS"`, the line under the game's name.
 pub fn centre_bottle_runner(bottle: &str, runner: &str) -> String {
     format!("{bottle} · {runner}")

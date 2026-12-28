@@ -30,7 +30,8 @@ const DATE_LIMITS: Limits = Limits {
 /// What closing the game needs besides the token.
 #[derive(Clone, Debug)]
 pub struct CloseCtx {
-    pub wineserver: std::path::PathBuf,
+    /// `None` for a native program.
+    pub wineserver: Option<std::path::PathBuf>,
     /// The prefix's environment, for `wineserver -k`.
     pub env: Vec<(String, String)>,
     pub dirs: Dirs,
@@ -53,7 +54,7 @@ pub fn close_game(
     let mut host = SystemHost {
         client,
         token,
-        wineserver: &ctx.wineserver,
+        wineserver: ctx.wineserver.as_deref(),
         env: &ctx.env,
         sandbox: &ctx.sandbox,
     };

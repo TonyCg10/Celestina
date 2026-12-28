@@ -47,6 +47,8 @@ pub struct Dialog {
     pub own: Vec<Folder>,
     /// The folder the last add (`copy::FOLDERS_ADD`) refused, and why.
     pub refused: Option<(PathBuf, FolderRefusal)>,
+    /// A Linux program's: it has no prefix or runner to speak of.
+    pub native: bool,
     saved: Vec<Folder>,
 }
 
@@ -66,6 +68,7 @@ impl Dialog {
             saved: own.clone(),
             own,
             refused: None,
+            native: false,
         }
     }
 
@@ -306,7 +309,9 @@ pub fn modal(cx: &ViewCx<'_>, dialog: &Dialog) -> View {
     body = body
         .child(ui::text(
             Key::named("pirita-folders-footer"),
-            if program {
+            if dialog.native {
+                copy::FOLDERS_FOOTER_NATIVE
+            } else if program {
                 copy::FOLDERS_FOOTER
             } else {
                 copy::FOLDERS_FOOTER_BOTTLE
@@ -338,7 +343,8 @@ impl super::Pirita {
             return;
         };
         let bottle = &found.entry.file.bottle;
-        self.folders = Some(if found.entry.is_loose() {
+        let native = found.program.native;
+        let mut dialog = if found.entry.is_loose() {
             Dialog::new(
                 Target::Loose(found.entry.dir.clone()),
                 &found.program.name,
@@ -354,7 +360,9 @@ impl super::Pirita {
                 bottle.base.folders.clone(),
                 found.program.settings.folders.clone(),
             )
-        });
+        };
+        dialog.native = native;
+        self.folders = Some(dialog);
     }
 
     pub(super) fn open_folders_of_bottle(&mut self, dir: &Path) {

@@ -556,3 +556,53 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the keys answer at once
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-46 — A shell script is added and played
+
+- **Status:** pending
+- **Related implementation:** `PIR-12`
+- **Requires:** a `.sh` file with execute permission that opens a window
+- **Procedure:** add it as a program, look at its tile and page, press `"Jugar"`, close it
+- **Pass condition:** the tile shows `Linux`, the page says `"Programa de Linux"` and has no environment or runner; the program opens, its time counts and `"Cerrar"` closes it
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-47 — An AppImage is added and played, also in console mode
+
+- **Status:** pending
+- **Related implementation:** `PIR-12`
+- **Requires:** an `.AppImage` game or program
+- **Procedure:** add it, play it from the window and from console mode, open its options there
+- **Pass condition:** it starts from both, its options show no environment or runner, and `"Abriendo…"` ends when its window shows
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-48 — A file without execute permission
+
+- **Status:** pending
+- **Related implementation:** `PIR-12`
+- **Requires:** a `.sh` or AppImage without `+x`
+- **Procedure:** add it and press `"Jugar"`, look at the file's permissions, then press `"Dar permiso y jugar"`
+- **Pass condition:** a card says the file has no execute permission; the permission changes only on the button, and the program then opens
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-49 — PS freezes a native game
+
+- **Status:** pending
+- **Related implementation:** `PIR-12`
+- **Requires:** the gamepad and a native game, with the new Melibea installed and restarted
+- **Procedure:** play it, press PS, wait, resume
+- **Pass condition:** the game freezes under console mode and resumes; its paused time is not counted
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-50 — A native program isolated
+
+- **Status:** pending
+- **Related implementation:** `PIR-12`
+- **Requires:** a native program inside a folder of its own in the home
+- **Procedure:** turn on `"Aislar el programa"`, play it, make it list the home; then turn `"Red"` off and play again
+- **Pass condition:** it sees its folder, the chosen folders and `home` inside its folder as its home, nothing else; without `"Red"` it has no network
+- **Result:** not run by hand
+- **Evidence:** —

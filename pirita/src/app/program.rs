@@ -307,8 +307,11 @@ impl More {
 }
 
 /// The menu of a program's page; only a program in a bottle can be made loose.
-pub fn more_of_program(shared: bool) -> Vec<More> {
-    let mut out = vec![More::ChangeCover, More::OpenPrefix];
+pub fn more_of_program(shared: bool, native: bool) -> Vec<More> {
+    let mut out = vec![More::ChangeCover];
+    if !native {
+        out.push(More::OpenPrefix);
+    }
     if shared {
         out.push(More::MakeLoose);
     }
@@ -372,6 +375,38 @@ pub fn folders_summary(folders: &[pirita_core::Folder]) -> String {
 /// `base`; `inherits` is false for a loose program, which has no bottle to
 /// say "como" about.
 pub fn rows(
+    section: Section,
+    base: &BaseSettings,
+    program: &Program,
+    inherits: bool,
+) -> Vec<SettingRow> {
+    let mut rows = all_rows(section, base, program, inherits && !program.native);
+    if program.native {
+        keep_native(&mut rows, resolve(base, &program.settings));
+    }
+    rows
+}
+
+/// A native program keeps only what a Linux process can use, and nothing of
+/// Wine's; the network and the folders only matter when it is isolated.
+fn keep_native(rows: &mut Vec<SettingRow>, now: pirita_core::Effective) {
+    rows.retain(|row| match row.id {
+        RowId::Exe | RowId::Args | RowId::Gamescope | RowId::Mangohud => true,
+        RowId::Gamemode | RowId::Gpu | RowId::Isolate => true,
+        RowId::Network | RowId::Folders => now.isolate,
+        _ => false,
+    });
+    // Two of the shared rows speak of a prefix and a runner.
+    for row in rows {
+        if row.id == RowId::Isolate && now.isolate {
+            row.detail = copy::ISOLATE_ON_NATIVE_DETAIL.to_owned();
+        } else if row.id == RowId::Folders && now.folders.is_empty() {
+            row.detail = copy::NO_FOLDERS_NATIVE.to_owned();
+        }
+    }
+}
+
+fn all_rows(
     section: Section,
     base: &BaseSettings,
     program: &Program,
@@ -689,6 +724,11 @@ pub fn cover_key() -> Key {
     Key::named("pirita-program-cover-open")
 }
 
+/// "Dar permiso y jugar" on the card of a file without execute permission.
+pub fn permit_key() -> Key {
+    Key::named("pirita-permit")
+}
+
 /// "Reintentar" on the plate of a program whose sandbox did not start.
 pub fn retry_key() -> Key {
     Key::named("pirita-sandbox-retry")
@@ -773,14 +813,15 @@ pub fn warn_loose_key() -> Key {
 /// The cover's size on the page. Token candidate.
 pub const COVER_SIZE: (f32, f32) = (96.0, 144.0);
 
-pub(super) fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
+pub(super) fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow, warns: bool) -> View {
     let index = row_data.id.index();
     let key = row_data.id.key();
     let interactive = matches!(
         row_data.control,
         Control::Switch(_) | Control::Menu(_) | Control::Action(..) | Control::Button(_)
     );
-    let warn = row_data.id == RowId::Isolate && row_data.control == Control::Switch(false);
+    // A native program is not isolated unless the person says so.
+    let warn = warns && row_data.id == RowId::Isolate && row_data.control == Control::Switch(false);
     let mut children = Vec::new();
     if let Some(glyph) = row_data.id.glyph() {
         let tint = if warn { Role::Warning } else { Role::TextLo };
@@ -871,7 +912,9 @@ fn plate(key: &str, label: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
 
 fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     let program = data.program.program;
-    let place = if data.program.entry.is_loose() {
+    let place = if program.native {
+        copy::NATIVE_PROGRAM.to_owned()
+    } else if data.program.entry.is_loose() {
         copy::HOME_LOOSE.to_owned()
     } else {
         copy::home_bottle(data.program.entry.name())
@@ -1084,6 +1127,43 @@ fn failure_plate(cx: &ViewCx<'_>, name: &str, failure: crate::run::state::Failur
     )
 }
 
+/// The card of a native file without execute permission: the button gives it
+/// and starts the program.
+fn permission_card(cx: &ViewCx<'_>, exe: &std::path::Path) -> View {
+    let file = exe
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let words = ui::title_over_detail(
+        "pirita-permission",
+        0,
+        copy::NOT_EXECUTABLE,
+        &copy::not_executable_words(&file),
+        cx,
+    );
+    let row = tall_row(
+        Key::named("pirita-permission-row"),
+        vec![
+            view::icon(
+                Key::named("pirita-permission-icon"),
+                "circle-alert",
+                icon::MD,
+            )
+            .tint(Role::Warning),
+            words,
+            button(
+                permit_key(),
+                copy::GIVE_PERMISSION_AND_PLAY,
+                ButtonKind::Normal,
+                true,
+                cx,
+            ),
+        ],
+        RowState::Static,
+        cx,
+    );
+    celestina_app::controls::card(Key::named("pirita-permission-card"), vec![row], cx)
+}
+
 /// The fixed plate under the isolation block while the program runs unisolated.
 fn isolation_plate(cx: &ViewCx<'_>, name: &str) -> View {
     let scale = &cx.theme.type_scale;
@@ -1142,12 +1222,16 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     let draw = |section: Section| -> Vec<View> {
         rows(section, base, program, shared)
             .iter()
-            .map(|r| setting_row(cx, r))
+            .map(|r| setting_row(cx, r, !program.native))
             .collect()
     };
     let mut sections: Vec<(View, usize)> = Vec::new();
     if let Some(failure) = data.activity.failure_of(&program.id) {
-        sections.push((failure_plate(cx, &program.name, failure), 1));
+        let card = match failure {
+            crate::run::state::Failure::NotExecutable => permission_card(cx, &program.exe),
+            _ => failure_plate(cx, &program.name, failure),
+        };
+        sections.push((card, 1));
     }
     let counted = |section: Section, key: &str, label: &str, sections: &mut Vec<(View, usize)>| {
         let rows = draw(section);
@@ -1160,54 +1244,69 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
         copy::LAUNCH,
         &mut sections,
     );
+    // A native program has no Advanced block, and performance comes before
+    // the isolation it starts without.
+    if program.native {
+        counted(
+            Section::Performance,
+            "pirita-performance",
+            copy::PERFORMANCE,
+            &mut sections,
+        );
+    }
     counted(
         Section::Isolation,
         "pirita-isolation",
         copy::ISOLATION,
         &mut sections,
     );
-    if !resolve(base, &program.settings).isolate {
-        sections.push((isolation_plate(cx, &program.name), 1));
+    if !program.native {
+        if !resolve(base, &program.settings).isolate {
+            sections.push((isolation_plate(cx, &program.name), 1));
+        }
+        counted(
+            Section::Performance,
+            "pirita-performance",
+            copy::PERFORMANCE,
+            &mut sections,
+        );
     }
-    counted(
-        Section::Performance,
-        "pirita-performance",
-        copy::PERFORMANCE,
-        &mut sections,
-    );
-    let chevron = if data.advanced_open {
-        "chevron-up"
-    } else {
-        "chevron-down"
-    };
-    let fold = tall_row(
-        advanced_key(),
-        vec![
-            ui::title_over_detail(
-                "pirita-advanced",
-                0,
-                copy::ADVANCED,
-                if data.advanced_open {
-                    ""
-                } else {
-                    copy::ADVANCED_DETAIL
-                },
-                cx,
-            ),
-            view::icon(Key::named("pirita-advanced-chevron"), chevron, icon::SM).tint(Role::TextLo),
-        ],
-        RowState::Control,
-        cx,
-    );
-    let mut advanced_rows = vec![fold];
-    if data.advanced_open {
-        advanced_rows.extend(draw(Section::Advanced));
+    if !program.native {
+        let chevron = if data.advanced_open {
+            "chevron-up"
+        } else {
+            "chevron-down"
+        };
+        let fold = tall_row(
+            advanced_key(),
+            vec![
+                ui::title_over_detail(
+                    "pirita-advanced",
+                    0,
+                    copy::ADVANCED,
+                    if data.advanced_open {
+                        ""
+                    } else {
+                        copy::ADVANCED_DETAIL
+                    },
+                    cx,
+                ),
+                view::icon(Key::named("pirita-advanced-chevron"), chevron, icon::SM)
+                    .tint(Role::TextLo),
+            ],
+            RowState::Control,
+            cx,
+        );
+        let mut advanced_rows = vec![fold];
+        if data.advanced_open {
+            advanced_rows.extend(draw(Section::Advanced));
+        }
+        let advanced_count = advanced_rows.len();
+        sections.push((
+            celestina_app::controls::card(Key::named("pirita-advanced-card"), advanced_rows, cx),
+            advanced_count,
+        ));
     }
-    let advanced_count = advanced_rows.len();
-    sections.push((
-        celestina_app::controls::card(Key::named("pirita-advanced-card"), advanced_rows, cx),
-        advanced_count,
-    ));
     if let Some(warning) = data.warning {
         let second = button(
             warn_loose_key(),

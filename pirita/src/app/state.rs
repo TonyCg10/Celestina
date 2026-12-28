@@ -23,6 +23,8 @@ pub enum Badge {
     Running,
     /// Its sandbox did not start.
     Failed,
+    /// A native program with nothing else to say.
+    Linux,
 }
 
 /// What a tile or row says of a program besides its name.

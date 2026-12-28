@@ -19,6 +19,17 @@ pub struct Display {
     pub pulse: Option<PathBuf>,
 }
 
+/// What only a Wine sandbox takes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WineBinds {
+    pub runner: PathBuf,
+    pub components: PathBuf,
+    /// Bound at `/tmp/.wine-<uid>`: one folder per prefix, so one
+    /// `wineserver` serves a prefix whichever sandbox started it and no
+    /// other bottle reaches it.
+    pub server_dir: PathBuf,
+}
+
 /// Everything one sandbox shows. Paths are host paths, already canonical;
 /// the IO side lists only what exists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -26,16 +37,14 @@ pub struct SandboxSpec {
     pub home: PathBuf,
     pub uid: u32,
     pub runtime_dir: PathBuf,
-    pub runner: PathBuf,
-    pub components: PathBuf,
+    /// `None` for a native program.
+    pub wine: Option<WineBinds>,
+    /// The program's writable private folder: a Wine prefix, or a native
+    /// program's home.
     pub prefix: PathBuf,
     pub exe_dir: Option<PathBuf>,
     pub folders: Vec<Folder>,
     pub network: bool,
-    /// Bound at `/tmp/.wine-<uid>`: one folder per prefix, so one
-    /// `wineserver` serves a prefix whichever sandbox started it and no
-    /// other bottle reaches it.
-    pub wine_server_dir: PathBuf,
     /// Bound at `/dev/shm`, one per prefix: esync and fsync share their
     /// objects with the `wineserver` there.
     pub shm_dir: PathBuf,
@@ -118,7 +127,9 @@ pub fn wrap(bwrap: &Path, spec: &SandboxSpec, inner: &[OsString]) -> Vec<OsStrin
     {
         args.pair("--ro-bind", socket, socket);
     }
-    args.pair("--bind", &spec.wine_server_dir, spec.wine_server_inside());
+    if let Some(wine) = &spec.wine {
+        args.pair("--bind", &wine.server_dir, spec.wine_server_inside());
+    }
 
     for (flag, path) in binds(spec) {
         args.pair(flag, path, path);
@@ -146,11 +157,12 @@ pub fn wrap(bwrap: &Path, spec: &SandboxSpec, inner: &[OsString]) -> Vec<OsStrin
 /// The program's own binds, parents before children so a read-only folder
 /// never covers a writable one bound under it.
 fn binds(spec: &SandboxSpec) -> Vec<(&'static str, &Path)> {
-    let mut binds: Vec<(&'static str, &Path)> = vec![
-        ("--ro-bind", &spec.runner),
-        ("--ro-bind", &spec.components),
-        ("--bind", &spec.prefix),
-    ];
+    let mut binds: Vec<(&'static str, &Path)> = Vec::new();
+    if let Some(wine) = &spec.wine {
+        binds.push(("--ro-bind", &wine.runner));
+        binds.push(("--ro-bind", &wine.components));
+    }
+    binds.push(("--bind", &spec.prefix));
     if let Some(dir) = spec
         .exe_dir
         .as_deref()

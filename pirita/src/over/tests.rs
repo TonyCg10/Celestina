@@ -151,6 +151,7 @@ fn picking_a_runner_saves_the_environment() -> Result<(), Box<dyn std::error::Er
         home: Home::Bottle(file.bottle.slug.clone()),
         settings: Default::default(),
         broken: false,
+        native: false,
     }];
     store::save(&manifest, &file)?;
     let wine = RunnerId("wine-b".to_owned());

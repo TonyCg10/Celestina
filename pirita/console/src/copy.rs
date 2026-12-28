@@ -12,6 +12,7 @@ pub const PLAYING: &str = "Jugando";
 pub const PLAY: &str = "Jugar";
 pub const NEVER_PLAYED: &str = "sin jugar";
 pub const HOME_LOOSE: &str = "Suelto";
+pub const HOME_NATIVE: &str = "Programa de Linux";
 /// When something last happened, `days` ago: `"hoy"`, `"ayer"`, `"hace 3 días"`,
 /// `"hace 2 sem."`, `"hace 1 mes"`.
 pub fn days_ago(days: u64) -> String {
@@ -44,10 +45,11 @@ pub fn console_resume(name: &str) -> String {
 }
 /// `"En pausa · Juegos · Proton-CachyOS"`: the game's state when it lives, its bottle and its runner.
 pub fn console_meta(state: Option<&str>, bottle: &str, runner: &str) -> String {
-    match state {
-        Some(state) => format!("{state} · {bottle} · {runner}"),
-        None => format!("{bottle} · {runner}"),
-    }
+    [state.unwrap_or_default(), bottle, runner]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 /// What a screen reader hears for the console's focused tile: its name and
 /// its place on the shelf.
@@ -115,6 +117,7 @@ pub fn not_opened(failure: pirita_core::activity::Failure) -> String {
         F::Bus => "gamemode no pudo conectarse desde el aislamiento.".to_owned(),
         F::NoRunner => "su runner no está instalado.".to_owned(),
         F::Launch => "no se pudo lanzar.".to_owned(),
+        F::NotExecutable => "el archivo no tiene permiso de ejecución.".to_owned(),
         F::Ended(1) => "el juego terminó al segundo de abrirlo.".to_owned(),
         F::Ended(secs) => format!("el juego terminó a los {secs} segundos."),
     };

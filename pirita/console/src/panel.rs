@@ -60,6 +60,8 @@ pub struct Panel {
     pub program: ProgramId,
     pub level: Level,
     focus: usize,
+    /// A native program has no environment or runner rows.
+    native: bool,
 }
 
 /// Whether any program of `found`'s environment is on screen or frozen.
@@ -78,6 +80,7 @@ impl Panel {
             program,
             level: Level::Main,
             focus: 0,
+            native: false,
         }
     }
 
@@ -96,7 +99,10 @@ impl Panel {
                 if activity.live_of(&self.program).is_some() {
                     rows.push(Row::Close);
                 }
-                rows.extend([Row::Environment, Row::Runner, Row::Cover, Row::Window]);
+                if !self.native {
+                    rows.extend([Row::Environment, Row::Runner]);
+                }
+                rows.extend([Row::Cover, Row::Window]);
                 rows
             }
             Level::Runners => runners.iter().cloned().map(Row::Pick).collect(),
@@ -127,6 +133,17 @@ impl Panel {
         self.focus
     }
 
+    /// [`new`](Panel::new) for a program of `library`.
+    pub fn of(library: &Library, program: ProgramId) -> Panel {
+        let native = library
+            .program(&program)
+            .is_some_and(|found| found.program.native);
+        Panel {
+            native,
+            ..Panel::new(program)
+        }
+    }
+
     /// Goes to `level` with the focus on its `focus`-th entry.
     pub fn open(&mut self, level: Level, focus: usize) {
         self.level = level;
@@ -140,6 +157,7 @@ impl Panel {
         let at = match row {
             Row::Environment => base,
             Row::Runner => base + 1,
+            Row::Cover if self.native => base,
             Row::Cover => base + 2,
             _ => 0,
         };

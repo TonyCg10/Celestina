@@ -49,6 +49,8 @@ pub struct FirstWindow {
     seen: Option<(PathBuf, Vec<u64>)>,
     /// The process table that names X11's bridge.
     proc_root: PathBuf,
+    /// The game is a Linux one: any app id of X11's bridge may be its.
+    native: bool,
 }
 
 /// The process X11 windows belong to for niri, whatever game drew them.
@@ -76,12 +78,20 @@ impl FirstWindow {
         FirstWindow {
             seen,
             proc_root: proc_root.to_owned(),
+            native: false,
         }
     }
 
+    /// The wait for a native program, whose X11 windows carry no Wine app id.
+    #[must_use]
+    pub fn native(mut self) -> FirstWindow {
+        self.native = true;
+        self
+    }
+
     /// The first window of the game of the processes `pids`: a new one that
-    /// is theirs, or a new X11 one of a Wine program (niri gives the X11
-    /// bridge's pid for those, not the game's). `None` while there is none;
+    /// is theirs, or a new X11 one of a Wine or native program (niri gives
+    /// the X11 bridge's pid for those, not the game's). `None` while there is none;
     /// `Some(None)` when niri was not there to be asked before the launch, so
     /// no window is waited for.
     pub fn first(&self, pids: &[u32]) -> Option<Option<u64>> {
@@ -92,7 +102,8 @@ impl FirstWindow {
         windows.as_array()?.iter().find_map(|window| {
             let id = window.get("id")?.as_u64()?;
             let pid = u32::try_from(window.get("pid")?.as_u64()?).ok()?;
-            let own = pids.contains(&pid) || (wine_app_id(window) && self.is_bridge(pid));
+            let own = pids.contains(&pid)
+                || ((self.native || wine_app_id(window)) && self.is_bridge(pid));
             (!before.contains(&id) && own).then_some(Some(id))
         })
     }
@@ -320,6 +331,33 @@ mod tests {
         assert_eq!(window.first(&[42]), Some(Some(5)));
         server.join().unwrap_or(Ok(()))?;
         assert_eq!(FirstWindow::over(None, &root).first(&[]), Some(None));
+        std::fs::remove_dir_all(root)
+    }
+
+    #[test]
+    fn a_native_game_takes_any_new_window_of_the_x11_bridge() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!("pirita-native-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("90"))?;
+        std::fs::write(root.join("90/comm"), "xwayland-satell\n")?;
+        let path = root.join("niri");
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        let server = thread::spawn(move || {
+            let replies = [
+                r#"{"Ok":{"Windows":[]}}"#,
+                r#"{"Ok":{"Windows":[{"id":3,"pid":90,"app_id":"gimp"}]}}"#,
+            ];
+            for reply in replies {
+                let (stream, _) = listener.accept()?;
+                let mut request = String::new();
+                BufReader::new(&stream).read_line(&mut request)?;
+                writeln!(&stream, "{reply}")?;
+            }
+            std::io::Result::Ok(())
+        });
+        let window = FirstWindow::over(Some(&path), &root).native();
+        assert_eq!(window.first(&[42]), Some(Some(3)));
+        server.join().unwrap_or(Ok(()))?;
         std::fs::remove_dir_all(root)
     }
 

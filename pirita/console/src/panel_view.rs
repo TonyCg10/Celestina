@@ -345,7 +345,11 @@ pub(crate) fn panel_view(cx: &ViewCx<'_>, data: &PanelData<'_>) -> Option<(View,
         ),
         _ => (
             found.program.name.clone(),
-            format!("{environment} · {}", found.effective().runner.0),
+            if found.program.native {
+                copy::HOME_NATIVE.to_owned()
+            } else {
+                format!("{environment} · {}", found.effective().runner.0)
+            },
         ),
     };
     let warning = matches!(data.panel.level, Level::Warning(_));

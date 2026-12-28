@@ -76,6 +76,7 @@ use self::{
     state::{Activity, ActivitySource, NoActivity},
 };
 use crate::copy;
+use pirita_io::native::{self, FileKind};
 use pirita_io::{
     manage,
     paths::Dirs,
@@ -191,6 +192,14 @@ pub enum Message {
         dir: PathBuf,
     },
     Added(Result<Box<Added>, String>),
+    /// What a picked file is; `exe_for` is the program whose executable it replaces.
+    Identified {
+        path: PathBuf,
+        kind: Option<FileKind>,
+        exe_for: Option<ProgramId>,
+    },
+    /// The execute permission was given, or could not be.
+    Permitted(ProgramId, Result<(), String>),
     Candidates(Vec<Candidate>),
     Probe(first_start::Probe),
     Import(import::Msg),
@@ -874,7 +883,7 @@ impl Pirita {
             }
             Control::Action(..) if id == RowId::Exe => {
                 self.exe_for = Some(program_id);
-                cx.choose_open_filtered(false, add_filter(), TAG_EXE);
+                cx.choose_open_filters(false, add_filters(), TAG_EXE);
             }
             Control::Button(_) if id == RowId::Folders => {
                 self.open_folders_of_program(&program_id);
@@ -1206,7 +1215,7 @@ impl Pirita {
         let dir = dir.to_owned();
         let started = self.spawn("pirita-deps", move |post| {
             let place = sandbox::Place {
-                runner: &layout.dist,
+                runner: Some(&layout.dist),
                 prefix: &prefix,
                 exe: None,
                 cwd: &prefix,
@@ -1431,7 +1440,7 @@ impl Pirita {
         self.open_tool = Some((dir.to_owned(), tool));
         let started = self.spawn("pirita-tool", move |post| {
             let place = sandbox::Place {
-                runner: &layout.dist,
+                runner: Some(&layout.dist),
                 prefix: &prefix,
                 exe: None,
                 cwd: &prefix,
@@ -1462,6 +1471,25 @@ impl Pirita {
             Self::notice(cx, copy::NOTICE_NO_HOME, true);
             return;
         };
+        if choice.native.is_some() {
+            self.add = Some(AddStage::Working);
+            self.spawn("pirita-add", move |post| {
+                let id = add::new_program_id();
+                let program = choice.program(id.clone(), Home::Loose);
+                let result = native::create_native(&dirs, &program)
+                    .map(|entry| {
+                        Box::new(Added {
+                            entry,
+                            program: id,
+                            installer: false,
+                            before: BTreeSet::new(),
+                        })
+                    })
+                    .map_err(|error| error.to_string());
+                post(Message::Added(result));
+            });
+            return;
+        }
         let target = match &choice.dest {
             Dest::Bottle(slug) => self.library.bottle(slug).cloned(),
             Dest::Loose => None,
@@ -1516,6 +1544,67 @@ impl Pirita {
             // Released before the message: what it starts must not find it held.
             drop(claim);
             post(Message::Added(result.map(Box::new)));
+        });
+    }
+
+    /// Reads what the picked file is, on a worker: it says whether Wine or
+    /// Linux runs it.
+    fn identify(&self, path: PathBuf, exe_for: Option<ProgramId>) {
+        self.spawn("pirita-kind", move |post| {
+            let kind = native::file_kind(&path)
+                .map_err(|error| eprintln!("pirita: {}: {error}", path.display()))
+                .ok();
+            post(Message::Identified {
+                path,
+                kind,
+                exe_for,
+            });
+        });
+    }
+
+    /// The picked file, known: the add dialog, or a program's new executable,
+    /// which keeps the program's kind.
+    fn identified(
+        &mut self,
+        path: PathBuf,
+        kind: Option<FileKind>,
+        exe_for: Option<ProgramId>,
+        cx: &mut AppCx<'_>,
+    ) {
+        let kind = kind.filter(|kind| *kind != FileKind::Unknown);
+        match (exe_for, kind) {
+            (None, Some(kind)) if kind.is_native() => {
+                self.add = Some(AddStage::Choose(Choice::native(path, kind)));
+            }
+            (None, Some(_)) => {
+                self.add = Some(AddStage::Choose(Choice::new(path, &self.library)));
+            }
+            (Some(id), Some(kind))
+                if self
+                    .library
+                    .program(&id)
+                    .is_some_and(|found| found.program.native == kind.is_native()) =>
+            {
+                // The last start's failure names the old file.
+                self.activity.clear_failure(&id);
+                if let Ok(runtime) = celestina_core::xdg::runtime_dir() {
+                    crate::run::state::clear_failure(&runtime, &id);
+                }
+                self.edit_program(&id, Edit::Exe(path));
+            }
+            _ => Self::notice(cx, copy::NOT_A_PROGRAM, true),
+        }
+    }
+
+    /// "Dar permiso y jugar": the only place a file's mode changes.
+    fn permit_and_play(&mut self, id: &ProgramId) {
+        let Some(found) = self.library.program(id) else {
+            return;
+        };
+        let (id, exe) = (id.clone(), found.program.exe.clone());
+        self.spawn("pirita-permit", move |post| {
+            let result = native::make_executable(&exe).map_err(|error| error.to_string());
+            post(Message::Permitted(id, result));
         });
     }
 
@@ -1596,7 +1685,7 @@ impl Pirita {
             || key == bottle::add_key()
             || key == nav::add_key()
         {
-            cx.choose_open_filtered(false, add_filter(), TAG_ADD);
+            cx.choose_open_filters(false, add_filters(), TAG_ADD);
         } else if key == library::console_key() {
             self.enter_console(cx);
         } else if key == hide_key() {
@@ -1614,6 +1703,10 @@ impl Pirita {
             if let Some(id) = self.current_program() {
                 self.play_unless_opening(&id);
             }
+        } else if key == program::permit_key() {
+            if let Some(id) = self.current_program() {
+                self.permit_and_play(&id);
+            }
         } else if key == program::cancel_start_key() {
             if let Some(id) = self.current_program() {
                 self.ask_watcher(id, crate::run::state::Ask::Close);
@@ -1626,11 +1719,10 @@ impl Pirita {
             self.open_folder(cx);
         } else if key == program::more_key() {
             if let Some(id) = self.current_program() {
-                let shared = self
-                    .library
-                    .program(&id)
-                    .is_some_and(|p| !p.entry.is_loose());
-                let entries = program::more_of_program(shared)
+                let found = self.library.program(&id);
+                let shared = found.is_some_and(|p| !p.entry.is_loose());
+                let native = found.is_some_and(|p| p.program.native);
+                let entries = program::more_of_program(shared, native)
                     .into_iter()
                     .map(|more| (more.label().to_owned(), Pick::More(more)))
                     .collect();
@@ -2137,6 +2229,16 @@ impl Pirita {
                     .set_failure(&id, crate::run::state::Failure::Start);
                 Self::notice(cx, copy::NOTICE_PLAY_FAILED, true);
             }
+            Message::Identified {
+                path,
+                kind,
+                exe_for,
+            } => self.identified(path, kind, exe_for, cx),
+            Message::Permitted(id, Ok(())) => self.play_unless_opening(&id),
+            Message::Permitted(_, Err(error)) => {
+                eprintln!("pirita: {error}");
+                Self::notice(cx, copy::NOTICE_PLAY_FAILED, true);
+            }
             Message::NoSandbox(id) => {
                 self.activity
                     .set_failure(&id, crate::run::state::Failure::NoBwrap);
@@ -2564,15 +2666,30 @@ pub fn back_key() -> Key {
     Key::named("pirita-back")
 }
 
-/// The chooser's filter for a program or an installer.
-pub fn add_filter() -> FileFilter {
-    FileFilter {
-        name: copy::ADD_EXE_FILTER.to_owned(),
-        globs: ["*.exe", "*.EXE", "*.msi", "*.MSI"]
-            .iter()
-            .map(|g| (*g).to_owned())
-            .collect(),
-    }
+/// The chooser's filters for a program or an installer: the known
+/// extensions, and every file, since a Linux program may have none.
+pub fn add_filters() -> Vec<FileFilter> {
+    let filter = |name: &str, globs: &[&str]| FileFilter {
+        name: name.to_owned(),
+        globs: globs.iter().map(|g| (*g).to_owned()).collect(),
+    };
+    vec![
+        filter(
+            copy::ADD_EXE_FILTER,
+            &[
+                "*.exe",
+                "*.EXE",
+                "*.msi",
+                "*.MSI",
+                "*.sh",
+                "*.SH",
+                "*.AppImage",
+                "*.appimage",
+                "*.APPIMAGE",
+            ],
+        ),
+        filter(copy::ADD_ALL_FILES, &["*"]),
+    ]
 }
 
 /// Starts `pirita <mode> <id>` in a session of its own; blocks until it is
@@ -2657,7 +2774,7 @@ impl App for Pirita {
         }
         match id {
             SHORTCUT_ADD if self.data_ready() => {
-                cx.choose_open_filtered(false, add_filter(), TAG_ADD);
+                cx.choose_open_filters(false, add_filters(), TAG_ADD);
             }
             SHORTCUT_SEARCH if library::is_grid(&self.page) => self.open_search(cx),
             SHORTCUT_BACK if self.back(cx) => cx.redraw(),
@@ -2699,12 +2816,10 @@ impl App for Pirita {
             return;
         };
         match tag {
-            TAG_ADD => {
-                self.add = Some(AddStage::Choose(Choice::new(path, &self.library)));
-            }
+            TAG_ADD => self.identify(path, None),
             TAG_EXE => {
                 if let Some(id) = self.exe_for.take() {
-                    self.edit_program(&id, Edit::Exe(path));
+                    self.identify(path, Some(id));
                 }
             }
             TAG_FOLDER => self.folder_chosen(path),

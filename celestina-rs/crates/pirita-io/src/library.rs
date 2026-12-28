@@ -44,6 +44,11 @@ impl Entry {
         self.file.loose
     }
 
+    /// A native Linux program's folder: no prefix and no runner.
+    pub fn is_native(&self) -> bool {
+        self.is_loose() && self.file.programs.iter().any(|p| p.native)
+    }
+
     pub fn name(&self) -> &str {
         &self.file.bottle.name
     }
@@ -73,6 +78,11 @@ pub struct Library {
 }
 
 impl Library {
+    /// The entries with a prefix, which a runner or a component can serve.
+    pub fn wine_entries(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(|entry| !entry.is_native())
+    }
+
     /// Reads every `pirita.toml` under the bottles and loose roots. A folder
     /// that cannot be read is named in the second value and left out.
     pub fn load(dirs: &Dirs) -> (Library, Vec<String>) {

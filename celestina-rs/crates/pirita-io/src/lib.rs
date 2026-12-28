@@ -13,6 +13,7 @@ pub mod download;
 pub mod extract;
 pub mod library;
 pub mod manage;
+pub mod native;
 pub mod own_exe;
 pub mod pad;
 pub mod paths;

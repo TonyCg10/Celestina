@@ -1112,15 +1112,19 @@ impl AppCx<'_> {
     pub fn choose_open(&mut self, multiple: bool, tag: u32) {
         let ask = portal::Ask::Open {
             multiple,
-            filter: None,
+            filters: Vec::new(),
         };
         self.asks.choose = Some((tag, ask));
     }
 
     /// [`AppCx::choose_open`] with `filter` chosen in the dialog at first.
     pub fn choose_open_filtered(&mut self, multiple: bool, filter: FileFilter, tag: u32) {
-        let filter = Some(filter);
-        self.asks.choose = Some((tag, portal::Ask::Open { multiple, filter }));
+        self.choose_open_filters(multiple, vec![filter], tag);
+    }
+
+    /// [`AppCx::choose_open`] offering `filters`, the first one chosen.
+    pub fn choose_open_filters(&mut self, multiple: bool, filters: Vec<FileFilter>, tag: u32) {
+        self.asks.choose = Some((tag, portal::Ask::Open { multiple, filters }));
     }
 
     /// Opens the system's dialog to choose one folder; the answer reaches

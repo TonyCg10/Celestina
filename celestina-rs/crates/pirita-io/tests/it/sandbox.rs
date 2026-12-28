@@ -110,7 +110,7 @@ fn world(label: &str) -> Result<World> {
 impl World {
     fn place(&self) -> Place<'_> {
         Place {
-            runner: &self.runner,
+            runner: Some(&self.runner),
             prefix: &self.prefix,
             exe: None,
             cwd: &self.prefix,
@@ -524,5 +524,40 @@ fn a_tool_runs_inside_the_bottles_sandbox() -> Result {
         .collect();
     let wine = w.runner.join("bin/wine").display().to_string();
     assert_eq!(after_dash(&args), [wine, "winecfg".to_owned()]);
+    Ok(())
+}
+
+#[test]
+fn a_native_program_sees_its_home_and_folder_and_no_wine() -> Result {
+    let w = world("native")?;
+    let exe = w.games.join("run.sh");
+    let private = w
+        .scratch
+        .dir("home/u/.local/share/pirita/sueltos/run/home")?;
+    let sandbox = sandbox(
+        &w.host,
+        &w.dirs,
+        &BaseSettings::default(),
+        Place {
+            runner: None,
+            prefix: &private,
+            exe: Some(&exe),
+            cwd: &w.games,
+        },
+        Run::Game,
+    )?;
+    let mut child = start(&sandbox, &plan(&["/g/run.sh"], 0, &w.games))?;
+    child.wait()?;
+    let args = w.recorded(&w.record)?;
+    let text = |path: &Path| path.canonicalize().map(|p| p.display().to_string());
+    let (private, games, home) = (text(&private)?, text(&w.games)?, text(&w.host.home)?);
+    assert!(args.windows(3).any(|x| x == ["--bind", &private, &private]));
+    assert!(args.windows(3).any(|x| x == ["--bind", &games, &games]));
+    assert!(args.windows(2).any(|x| x == ["--tmpfs", &home]));
+    assert!(!args
+        .windows(3)
+        .any(|x| x[0].ends_with("bind") && x[1] == home));
+    assert!(!args.iter().any(|a| a.starts_with("/tmp/.wine-")));
+    assert!(!args.contains(&w.runner.display().to_string()));
     Ok(())
 }

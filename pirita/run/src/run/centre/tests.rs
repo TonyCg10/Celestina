@@ -276,6 +276,7 @@ fn manifest(
         home: pirita_core::Home::Bottle(file.bottle.slug.clone()),
         settings: Default::default(),
         broken: false,
+        native: false,
     });
     pirita_core::store::save(&home.join("pirita.toml"), &file)?;
     Ok(home)
@@ -302,7 +303,7 @@ fn others_share_a_bottle_only() -> Result<(), Box<dyn std::error::Error>> {
     let proc_root = scratch.0.join("proc");
     fs::create_dir_all(&proc_root)?;
     let ctx = CloseCtx {
-        wineserver: PathBuf::from("/nonexistent/wineserver"),
+        wineserver: Some(PathBuf::from("/nonexistent/wineserver")),
         env: Vec::new(),
         dirs,
         home_dir: mine,
@@ -475,7 +476,7 @@ impl Watcher {
         let log = Rc::clone(&posted);
         let id = ProgramId(id.into());
         let ctx = CloseCtx {
-            wineserver: PathBuf::from("/nonexistent/wineserver"),
+            wineserver: Some(PathBuf::from("/nonexistent/wineserver")),
             env: Vec::new(),
             dirs: Dirs::under(&scratch.0.join("data"), &scratch.0.join("state")),
             home_dir: scratch.0.clone(),

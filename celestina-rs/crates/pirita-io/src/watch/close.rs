@@ -53,7 +53,8 @@ pub fn close(
 pub struct SystemHost<'a> {
     pub client: Option<&'a super::melibea::Client>,
     pub token: &'a str,
-    pub wineserver: &'a std::path::Path,
+    /// `None` for a native program: there is no prefix to stop.
+    pub wineserver: Option<&'a std::path::Path>,
     /// The prefix's environment (`prefix_env`), for `wineserver -k`.
     pub env: &'a [(String, String)],
     /// `wineserver -k` runs in a sandbox with the game's binds, so it
@@ -105,7 +106,10 @@ impl Host for SystemHost<'_> {
     }
 
     fn kill_wineserver(&mut self) {
-        let inner = [self.wineserver.as_os_str().to_owned(), "-k".into()];
+        let Some(wineserver) = self.wineserver else {
+            return;
+        };
+        let inner = [wineserver.as_os_str().to_owned(), "-k".into()];
         let command = match self
             .sandbox
             .command(&[], &inner, self.env, std::path::Path::new("/"))

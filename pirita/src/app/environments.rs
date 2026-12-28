@@ -278,7 +278,7 @@ impl Pirita {
             let settings = BaseSettings::default();
             let result = manage::create(&dirs, &name, &info.id, &layout, &host, |prefix| {
                 let place = sandbox::Place {
-                    runner: &layout.dist,
+                    runner: Some(&layout.dist),
                     prefix,
                     exe: None,
                     cwd: prefix,

@@ -59,6 +59,7 @@ fn program(id: &str, name: &str, home: Home) -> Program {
         home,
         settings: Default::default(),
         broken: false,
+        native: false,
     }
 }
 

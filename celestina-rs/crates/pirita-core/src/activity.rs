@@ -18,6 +18,8 @@ pub enum Failure {
     NoRunner,
     /// Preparing or spawning it failed.
     Launch,
+    /// A native program's file has no execute permission.
+    NotExecutable,
     /// It ran and ended before showing a window, after these seconds.
     Ended(u32),
 }
@@ -32,6 +34,7 @@ impl Failure {
             Self::Bus => "bus".to_owned(),
             Self::NoRunner => "runner".to_owned(),
             Self::Launch => "launch".to_owned(),
+            Self::NotExecutable => "noexec".to_owned(),
             Self::Ended(secs) => format!("ended {secs}"),
         }
     }
@@ -43,6 +46,7 @@ impl Failure {
             "bus" => Self::Bus,
             "runner" => Self::NoRunner,
             "launch" => Self::Launch,
+            "noexec" => Self::NotExecutable,
             "ended" => Self::Ended(words.next()?.parse().ok()?),
             _ => return None,
         })

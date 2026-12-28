@@ -425,6 +425,7 @@ fn read_program(
         home: Home::Bottle(bottle.slug.clone()),
         settings: s,
         broken,
+        native: false,
     })
 }
 

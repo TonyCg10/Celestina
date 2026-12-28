@@ -468,7 +468,7 @@ fn close_kills_wineserver_inside_the_sandbox() -> Result<(), Box<dyn std::error:
         dbus_proxy: None,
     };
     let place = Place {
-        runner: &runner,
+        runner: Some(&runner),
         prefix: &prefix,
         exe: None,
         cwd: &prefix,
@@ -485,7 +485,7 @@ fn close_kills_wineserver_inside_the_sandbox() -> Result<(), Box<dyn std::error:
     let mut system = close::SystemHost {
         client: None,
         token: TOKEN,
-        wineserver: &wineserver,
+        wineserver: Some(&wineserver),
         env: &env,
         sandbox: &sandbox,
     };
@@ -559,6 +559,14 @@ fn run_errors_name_their_failure() {
     assert_eq!(
         RunError::NoRunner("w".into()).failure(),
         Some(Failure::NoRunner)
+    );
+    assert_eq!(
+        RunError::NotExecutable("/g/run.sh".into()).failure(),
+        Some(Failure::NotExecutable)
+    );
+    assert_eq!(
+        Failure::from_words(Failure::NotExecutable.words().split(' ')),
+        Some(Failure::NotExecutable)
     );
 }
 
@@ -680,5 +688,66 @@ fn a_game_that_ends_starting_says_so() -> Result<(), Box<dyn std::error::Error>>
     for _ in 0..2 {
         assert_eq!(read_failures(&runtime).get(&id), Some(&Failure::Ended(3)));
     }
+    Ok(())
+}
+
+#[test]
+fn a_native_session_ends_when_its_process_exits() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Scratch::new("native-exit")?;
+    let proc_root = root.0.join("proc");
+    process(&proc_root, 200, "factorio", Some(TOKEN), APP_SCOPE)?;
+    let mut liveness = Liveness::default();
+    assert!(!liveness.feed(&scan(&proc_root, &root.0, TOKEN)));
+    fs::remove_dir_all(proc_root.join("200"))?;
+    assert!(!liveness.feed(&scan(&proc_root, &root.0, TOKEN)));
+    assert!(liveness.feed(&scan(&proc_root, &root.0, TOKEN)));
+    Ok(())
+}
+
+#[test]
+fn closing_without_a_wineserver_runs_nothing_more() {
+    let sandbox = pirita_io::sandbox::Sandbox::off();
+    let mut host = close::SystemHost {
+        client: None,
+        token: TOKEN,
+        wineserver: None,
+        env: &[],
+        sandbox: &sandbox,
+    };
+    close::Host::kill_wineserver(&mut host);
+}
+
+#[test]
+fn a_native_file_without_permission_fails_before_starting() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = Scratch::new("noexec")?;
+    let exe = root.0.join("run.sh");
+    fs::write(&exe, "echo")?;
+    let program = pirita_core::Program {
+        id: ProgramId("n".into()),
+        name: "Run".into(),
+        exe: exe.clone(),
+        cwd: None,
+        args: String::new(),
+        cover: None,
+        cover_origin: None,
+        icon: None,
+        home: pirita_core::Home::Loose,
+        settings: pirita_core::ProgramSettings::default(),
+        broken: false,
+        native: true,
+    };
+    let dirs = pirita_io::paths::Dirs::under(&root.0.join("data"), &root.0.join("state"));
+    let mut marked = None;
+    let error = super::native::watch(
+        super::native::Job {
+            dirs: &dirs,
+            home_dir: root.0.clone(),
+            program: &program,
+            base: &pirita_core::BaseSettings::default(),
+        },
+        &mut marked,
+    );
+    assert!(matches!(error, Err(super::RunError::NotExecutable(path)) if path == exe));
     Ok(())
 }

@@ -151,7 +151,7 @@ fn open_returns_local_paths() {
     let (started, posted) = rig.ask(
         Ask::Open {
             multiple: true,
-            filter: None,
+            filters: Vec::new(),
         },
         None,
     );
@@ -184,7 +184,7 @@ fn dismiss_returns_nothing() {
     let (_, posted) = rig.ask(
         Ask::Open {
             multiple: false,
-            filter: None,
+            filters: Vec::new(),
         },
         None,
     );
@@ -235,7 +235,7 @@ fn a_second_request_is_refused() {
     let (first, posted) = rig.ask(
         Ask::Open {
             multiple: false,
-            filter: None,
+            filters: Vec::new(),
         },
         None,
     );
@@ -244,7 +244,7 @@ fn a_second_request_is_refused() {
     let (second, _) = rig.ask(
         Ask::Open {
             multiple: false,
-            filter: None,
+            filters: Vec::new(),
         },
         None,
     );
@@ -264,7 +264,7 @@ fn the_parent_handle_is_sent_when_exported() {
     let (_, posted) = rig.ask(
         Ask::Open {
             multiple: false,
-            filter: None,
+            filters: Vec::new(),
         },
         Some("abc123"),
     );
@@ -278,7 +278,7 @@ fn the_parent_handle_is_sent_when_exported() {
     let (_, posted) = rig.ask(
         Ask::Open {
             multiple: false,
-            filter: None,
+            filters: Vec::new(),
         },
         None,
     );
@@ -303,12 +303,22 @@ fn an_open_filter_is_sent_as_filters_and_current_filter() {
     };
     let ask = Ask::Open {
         multiple: false,
-        filter: Some(filter.clone()),
+        filters: vec![filter.clone()],
     };
     let sent = super::options(&ask, "t");
     let wire = ("PDF".to_owned(), vec![(0u32, "*.pdf".to_owned())]);
     assert_eq!(filter.wire(), wire);
     assert!(sent.contains_key("filters") && sent.contains_key("current_filter"));
+    let two = Ask::Open {
+        multiple: false,
+        filters: vec![filter.clone(), filter.clone()],
+    };
+    assert_eq!(
+        format!("{:?}", super::options(&two, "t")["filters"])
+            .matches(&filter.name)
+            .count(),
+        2
+    );
     assert_eq!(sent["filters"].value_signature().to_string(), "a(sa(us))");
     assert_eq!(
         sent["current_filter"].value_signature().to_string(),
@@ -316,7 +326,7 @@ fn an_open_filter_is_sent_as_filters_and_current_filter() {
     );
     let plain = Ask::Open {
         multiple: false,
-        filter: None,
+        filters: Vec::new(),
     };
     assert!(!super::options(&plain, "t").contains_key("filters"));
 }

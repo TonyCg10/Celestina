@@ -3,15 +3,18 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use pirita_core::sandbox::{wrap, Display, Folder, SandboxSpec};
+use pirita_core::sandbox::{wrap, Display, Folder, SandboxSpec, WineBinds};
 
 fn spec() -> SandboxSpec {
     SandboxSpec {
         home: "/home/u".into(),
         uid: 1000,
         runtime_dir: "/run/user/1000".into(),
-        runner: "/home/u/.local/share/pirita/runners/wine-10".into(),
-        components: "/home/u/.local/share/pirita/components".into(),
+        wine: Some(WineBinds {
+            runner: "/home/u/.local/share/pirita/runners/wine-10".into(),
+            components: "/home/u/.local/share/pirita/components".into(),
+            server_dir: "/run/user/1000/pirita/wine".into(),
+        }),
         prefix: "/home/u/.local/share/pirita/bottles/juegos/prefix".into(),
         exe_dir: Some("/mnt/JUEGOS/Game".into()),
         folders: vec![Folder {
@@ -19,7 +22,6 @@ fn spec() -> SandboxSpec {
             writable: true,
         }],
         network: true,
-        wine_server_dir: "/run/user/1000/pirita/wine".into(),
         shm_dir: "/run/user/1000/pirita/shm".into(),
         display: Display {
             wayland: Some("/run/user/1000/wayland-1".into()),

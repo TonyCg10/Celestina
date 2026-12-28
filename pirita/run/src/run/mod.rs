@@ -3,6 +3,7 @@
 //! answers Guide.
 
 pub mod centre;
+mod native;
 pub mod state;
 
 #[cfg(test)]
@@ -20,10 +21,10 @@ use melibea_client::Message;
 use pirita_core::catalogue::{detect, find_runner, Family, Runner};
 use pirita_core::ids::ProgramId;
 use pirita_core::launch::{
-    needs_import, plan, prefix_env, record, Components, Gpu, LaunchCtx, RunnerLayout,
-    RUNNER_LIB_DIRS,
+    needs_import, plan, prefix_env, record, Components, Gpu, HostTools, LaunchCtx, LaunchPlan,
+    RunnerLayout, RUNNER_LIB_DIRS,
 };
-use pirita_core::settings::resolve;
+use pirita_core::settings::{resolve, Effective};
 use pirita_core::store::{self, BottleFile};
 
 use pirita_io::pad::{self, PadEvent};
@@ -57,6 +58,8 @@ pub enum RunError {
     AlreadyRunning(String),
     #[error("runner {0} is not installed")]
     NoRunner(String),
+    #[error("{0} has no execute permission")]
+    NotExecutable(PathBuf),
     #[error("{0}")]
     Prepare(String),
     #[error(transparent)]
@@ -77,6 +80,7 @@ impl RunError {
             Self::Sandbox(_) => Some(state::Failure::Start),
             Self::Bus(_) => Some(state::Failure::Bus),
             Self::NoRunner(_) => Some(state::Failure::NoRunner),
+            Self::NotExecutable(_) => Some(state::Failure::NotExecutable),
             Self::Prepare(_) | Self::Spawn(_) => Some(state::Failure::Launch),
             _ => None,
         }
@@ -184,6 +188,17 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
         .ok_or_else(|| RunError::NoProgram(id.0.clone()))?;
     let base = file.bottle.base.clone();
     let effective = resolve(&base, &program.settings);
+    if program.native {
+        return native::watch(
+            native::Job {
+                dirs: &dirs,
+                home_dir,
+                program: &program,
+                base: &base,
+            },
+            marked,
+        );
+    }
     let wanted = effective.runner.clone();
     let installed = detect(&dirs.roots(&home, &path_var));
     let runner = find_runner(&installed, &wanted, |r| (&r.id, r.source))
@@ -222,7 +237,7 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
         eprintln!("pirita: {} runs without isolation", id.0);
     }
     let tool_place = Place {
-        runner: &ctx.runner.dist,
+        runner: Some(&ctx.runner.dist),
         prefix: &prefix_dir,
         exe: None,
         cwd: &prefix_dir,
@@ -230,7 +245,7 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
     let tool_sandbox = isolated(tool_place, Run::Tool)?;
     let game_sandbox = isolated(
         Place {
-            runner: &ctx.runner.dist,
+            runner: Some(&ctx.runner.dist),
             prefix: &prefix_dir,
             exe: Some(&program.exe),
             cwd: &launch.cwd,
@@ -274,18 +289,67 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
             Err(error) => eprintln!("pirita: {error}"),
         }
     }
+    play(
+        Play {
+            dirs: &dirs,
+            program: id,
+            name: program.name.clone(),
+            detail: crate::copy::centre_bottle_runner(&file.bottle.name, &wanted.0),
+            close: centre::CloseCtx {
+                wineserver: Some(ctx.runner.wineserver.clone()),
+                env: prefix_env(&host_env, &ctx.runner, &prefix_dir).into_vec(),
+                dirs: dirs.clone(),
+                home_dir: ctx.bottle_dir.clone(),
+                program: id.clone(),
+                sandbox: tool_sandbox,
+            },
+            host: host.as_ref().ok(),
+            host_env: &host_env,
+            effective: &effective,
+            tools: &ctx.tools,
+            sandbox: game_sandbox,
+            launch: &launch,
+            token: ctx.token.clone(),
+            window: output::FirstWindow::before,
+        },
+        marked,
+    )
+}
+
+/// A prepared launch, ready to start and follow.
+struct Play<'a> {
+    dirs: &'a Dirs,
+    program: &'a ProgramId,
+    name: String,
+    /// The control centre's line under the name.
+    detail: String,
+    close: centre::CloseCtx,
+    host: Option<&'a sandbox::Host>,
+    host_env: &'a [(String, String)],
+    effective: &'a Effective,
+    tools: &'a HostTools,
+    sandbox: Sandbox,
+    launch: &'a LaunchPlan,
+    token: String,
+    /// Read just before the start, so the game's window is a new one.
+    window: fn() -> output::FirstWindow,
+}
+
+/// Starts the launch, follows it until it ends and records its play time.
+fn play(job: Play<'_>, marked: &mut Option<state::Marker>) -> Result<(), RunError> {
+    let id = job.program;
     // Only gamemode reaches the session bus, through a filtering proxy that
     // lives as long as this watcher follows the game.
     let proxy = match (
-        &host,
-        sandbox::needs_bus(&effective, &ctx.tools, &game_sandbox),
+        job.host,
+        sandbox::needs_bus(job.effective, job.tools, &job.sandbox),
     ) {
-        (Ok(host), true) => Some(bus_proxy(host, &host_env, &ctx.token)?),
+        (Some(host), true) => Some(bus_proxy(host, job.host_env, &job.token)?),
         _ => None,
     };
     let game_sandbox = match &proxy {
-        Some(proxy) => game_sandbox.with_bus(proxy.socket()),
-        None => game_sandbox,
+        Some(proxy) => job.sandbox.with_bus(proxy.socket()),
+        None => job.sandbox,
     };
     // "Cancelar" pressed while the prefix was being prepared.
     if marked
@@ -294,8 +358,8 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
     {
         return Ok(());
     }
-    let window = output::FirstWindow::before();
-    let child = sandbox::start(&game_sandbox, &launch).map_err(|error| {
+    let window = (job.window)();
+    let child = sandbox::start(&game_sandbox, job.launch).map_err(|error| {
         if game_sandbox.is_on() {
             RunError::Sandbox(error)
         } else {
@@ -303,7 +367,7 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
         }
     })?;
     let started = session::unix_now();
-    let base = session::totals(&dirs.sessions, centre::day_start(started))
+    let base = session::totals(&job.dirs.sessions, centre::day_start(started))
         .ok()
         .and_then(|sums| sums.get(id).copied())
         .unwrap_or_default();
@@ -313,18 +377,11 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
     let paused = centre::run(
         child,
         centre::Job {
-            token: ctx.token.clone(),
-            close: centre::CloseCtx {
-                wineserver: ctx.runner.wineserver.clone(),
-                env: prefix_env(&host_env, &ctx.runner, &prefix_dir).into_vec(),
-                dirs: dirs.clone(),
-                home_dir: ctx.bottle_dir.clone(),
-                program: id.clone(),
-                sandbox: tool_sandbox,
-            },
+            token: job.token,
+            close: job.close,
             facts: centre::Facts {
-                name: program.name.clone(),
-                detail: crate::copy::centre_bottle_runner(&file.bottle.name, &wanted.0),
+                name: job.name,
+                detail: job.detail,
                 today: base.today,
                 total: base.total,
             },
@@ -341,7 +398,7 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
         end: session::unix_now(),
         paused_secs: paused.as_secs(),
     };
-    if let Err(error) = Ledger::append(&dirs.sessions, &session) {
+    if let Err(error) = Ledger::append(&job.dirs.sessions, &session) {
         eprintln!("pirita: play time not recorded: {error}");
     }
     Ok(())

@@ -222,8 +222,8 @@ impl Console {
     }
 
     /// Opens the options of `id`.
-    fn open_panel(&mut self, id: ProgramId) -> ConsoleAction {
-        self.panel = Some(Panel::new(id.clone()));
+    fn open_panel(&mut self, library: &Library, id: ProgramId) -> ConsoleAction {
+        self.panel = Some(Panel::of(library, id.clone()));
         ConsoleAction::Options(id)
     }
 
@@ -496,11 +496,11 @@ impl Console {
             Some(primary_action(activity, id))
         } else if key == secondary_key() {
             match secondary_action(activity, id) {
-                ConsoleAction::Options(id) => Some(self.open_panel(id)),
+                ConsoleAction::Options(id) => Some(self.open_panel(library, id)),
                 other => Some(other),
             }
         } else if key == options_key() {
-            Some(self.open_panel(id.clone()))
+            Some(self.open_panel(library, id.clone()))
         } else {
             None
         }
@@ -556,7 +556,7 @@ impl Console {
             }
             (Input::Back, _) if self.over => Some(ConsoleAction::KeepPlaying),
             (Input::Back, _) => Some(ConsoleAction::Manage),
-            (Input::Menu, _) => focused.cloned().map(|id| self.open_panel(id)),
+            (Input::Menu, _) => focused.cloned().map(|id| self.open_panel(library, id)),
             (Input::Left, Zone::Shelf) => {
                 self.focus_tile(at.saturating_sub(1), &ids);
                 None

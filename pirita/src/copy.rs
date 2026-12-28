@@ -30,7 +30,8 @@ pub const FILTER: &str = "Filtrar";
 pub const FILTER_ALL: &str = "Todos";
 pub const FILTER_MOST_PLAYED: &str = "Más jugados";
 pub const NO_MATCHES: &str = "Nada coincide con la búsqueda";
-pub const EMPTY_LEAD: &str = "Importa tus entornos de Bottles o añade un programa de Windows.";
+pub const EMPTY_LEAD: &str =
+    "Importa tus entornos de Bottles o añade un programa de Windows o de Linux.";
 pub const IMPORT_BOTTLES: &str = "Importar de Bottles";
 
 pub const NOW: &str = "ahora";
@@ -210,7 +211,19 @@ pub const DEPS_SEARCH: &str = "Buscar: vcredist, .NET, DirectX, fuentes…";
 pub const LOADING_VERBS: &str = "Leyendo la lista de winetricks…";
 
 pub const ADD_CHOOSE_FILE: &str = "Elige un instalador o un .exe";
-pub const ADD_EXE_FILTER: &str = "Programas de Windows";
+pub const ADD_EXE_FILTER: &str = "Programas";
+pub const ADD_ALL_FILES: &str = "Todos los archivos";
+/// What a native program is called on its page and in the add dialog.
+pub const NATIVE_PROGRAM: &str = "Programa de Linux";
+pub const NATIVE_SCRIPT: &str = "Programa de Linux · script";
+pub const NATIVE_APPIMAGE: &str = "Programa de Linux · AppImage";
+pub const NATIVE_BINARY: &str = "Programa de Linux · ejecutable";
+pub const NATIVE_HOW: &str = "Se lanza directamente, sin runner de Windows";
+/// A picked file that neither Wine nor Linux would run.
+pub const NOT_A_PROGRAM: &str = "Ese archivo no es un programa";
+/// The badge of a native program's tile.
+pub const LINUX_BADGE: &str = "Linux";
+pub const GIVE_PERMISSION_AND_PLAY: &str = "Dar permiso y jugar";
 pub const ADD_INSTALLER: &str = "Es un instalador";
 pub const ADD_INSTALLED: &str = "Ya está instalado";
 pub const ADD_WHERE: &str = "DÓNDE";
@@ -625,6 +638,8 @@ pub const ISOLATE_OFF_BOTTLE_DETAIL: &str =
     "Apagado: ven y pueden cambiar toda tu carpeta personal";
 pub const NETWORK_BOTTLE_DETAIL: &str = "Los launchers la necesitan";
 pub const NO_FOLDERS: &str = "solo el prefijo y el runner";
+pub const ISOLATE_ON_NATIVE_DETAIL: &str = "solo ve su carpeta y estas carpetas";
+pub const NO_FOLDERS_NATIVE: &str = "solo su carpeta";
 pub const NO_FOLDERS_BOTTLE: &str = "Solo el prefijo y el runner";
 pub const ISOLATE_AGAIN: &str = "Volver a aislarlo";
 pub const ISOLATE_WARNING_BODY: &str = "Puede leer y cambiar todo lo que tú puedes: tu carpeta personal, tus claves, tus otros programas. Apágalo solo para un programa del que te fíes y que no funcione aislado.";
@@ -635,6 +650,8 @@ pub const FOLDERS_ADD: &str = "Añadir carpeta";
 pub const FOLDERS_ONLY_PROGRAM: &str = "SOLO DE ESTE PROGRAMA";
 pub const FOLDERS_FOOTER: &str =
     "El prefijo y el runner siempre están. De tu carpeta personal solo ve lo que añadas aquí.";
+pub const FOLDERS_FOOTER_NATIVE: &str =
+    "Ve lo que añadas aquí y la carpeta del archivo, salvo que sea tu carpeta personal o una oculta.";
 pub const FOLDERS_FOOTER_BOTTLE: &str =
     "El prefijo y el runner siempre están. De tu carpeta personal solo ven lo que añadas aquí.";
 
@@ -663,6 +680,7 @@ pub fn failure_title(name: &str, failure: crate::run::state::Failure) -> String 
     match failure {
         F::NoBwrap | F::Start | F::Bus => format!("No se pudo aislar {name}"),
         F::NoRunner | F::Launch | F::Ended(_) => format!("{name} no se abrió"),
+        F::NotExecutable => NOT_EXECUTABLE.to_owned(),
     }
 }
 
@@ -673,8 +691,18 @@ pub fn failure_words(failure: crate::run::state::Failure) -> String {
         F::NoBwrap => "Falta bubblewrap (bwrap), que es el que lo aísla. Instálalo y vuelve a intentarlo. No se ha abierto.".to_owned(),
         F::Start => "El aislamiento no se pudo preparar, así que no se ha abierto.".to_owned(),
         F::Bus => "gamemode no pudo conectarse desde el aislamiento. No se ha abierto: apaga gamemode o reinténtalo.".to_owned(),
-        F::NoRunner | F::Launch | F::Ended(_) => pirita_console::copy::not_opened(failure),
+        F::NoRunner | F::Launch | F::Ended(_) | F::NotExecutable => {
+            pirita_console::copy::not_opened(failure)
+        }
     }
+}
+
+/// The title of the card of a native file without execute permission.
+pub const NOT_EXECUTABLE: &str = "El archivo no tiene permiso de ejecución";
+
+/// `"Minecraft Launcher.sh no se puede abrir así"`, under [`NOT_EXECUTABLE`].
+pub fn not_executable_words(file: &str) -> String {
+    format!("{file} no se puede abrir así")
 }
 
 /// The badge of a tile whose program did not start.

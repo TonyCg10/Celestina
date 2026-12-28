@@ -62,6 +62,7 @@ fn sample() -> BottleFile {
         home: Home::Bottle(file.bottle.slug.clone()),
         settings,
         broken: false,
+        native: false,
     });
     file.programs.push(Program {
         id: ProgramId("1c1f".into()),
@@ -75,6 +76,7 @@ fn sample() -> BottleFile {
         home: Home::Loose,
         settings: ProgramSettings::default(),
         broken: true,
+        native: false,
     });
     file
 }
@@ -284,4 +286,12 @@ fn a_launcher_filed_under_its_game_loads_as_a_program() {
     );
     assert_eq!(launcher.settings, game.settings);
     assert_eq!(launcher.home, game.home);
+}
+
+#[test]
+fn a_manifest_from_before_native_programs_loads_as_a_windows_one() {
+    let program: Program =
+        toml::from_str("id = \"0b0e\"\nname = \"Game\"\nexe = \"/g/game.exe\"\nhome = \"loose\"\n")
+            .expect("program");
+    assert!(!program.native);
 }
