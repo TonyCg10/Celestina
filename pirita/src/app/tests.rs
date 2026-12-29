@@ -446,41 +446,41 @@ fn lnk(base: &str, suffix: &str) -> Vec<u8> {
 fn lnk_target_parse_bounded() -> Result<(), Box<dyn std::error::Error>> {
     let good = lnk("C:\\Program Files\\Game\\", "game.exe");
     assert_eq!(
-        add::lnk_target(&good).as_deref(),
+        celestina_fileart::lnk::lnk_target(&good).as_deref(),
         Some("C:\\Program Files\\Game\\game.exe")
     );
     // Too short, wrong magic, no LinkInfo, no local path.
-    assert_eq!(add::lnk_target(&good[..30]), None);
+    assert_eq!(celestina_fileart::lnk::lnk_target(&good[..30]), None);
     let mut wrong = good.clone();
     wrong[0] = 0;
-    assert_eq!(add::lnk_target(&wrong), None);
+    assert_eq!(celestina_fileart::lnk::lnk_target(&wrong), None);
     let mut none = good.clone();
     none[0x14] = 0;
-    assert_eq!(add::lnk_target(&none), None);
+    assert_eq!(celestina_fileart::lnk::lnk_target(&none), None);
     let mut remote = good.clone();
     remote[0x4c + 8] = 0;
-    assert_eq!(add::lnk_target(&remote), None);
+    assert_eq!(celestina_fileart::lnk::lnk_target(&remote), None);
     // Offsets that point outside the LinkInfo, and a LinkInfo larger than the file.
     let mut out = good.clone();
     out[0x4c + 16..0x4c + 20].copy_from_slice(&0xffff_fff0u32.to_le_bytes());
-    assert_eq!(add::lnk_target(&out), None);
+    assert_eq!(celestina_fileart::lnk::lnk_target(&out), None);
     let mut big = good.clone();
     big[0x4c..0x4c + 4].copy_from_slice(&0x00ff_ffffu32.to_le_bytes());
-    assert_eq!(add::lnk_target(&big), None);
+    assert_eq!(celestina_fileart::lnk::lnk_target(&big), None);
     // Unterminated strings are refused.
     let mut open = good.clone();
     let last = open.len() - 1;
     open[last] = b'x';
-    assert_eq!(add::lnk_target(&open), None);
+    assert_eq!(celestina_fileart::lnk::lnk_target(&open), None);
     // Over the bound, whatever it holds.
     let mut huge = good;
-    huge.resize(add::MAX_LNK_BYTES as usize + 1, 0);
-    assert_eq!(add::lnk_target(&huge), None);
+    huge.resize(celestina_fileart::lnk::MAX_LNK_BYTES as usize + 1, 0);
+    assert_eq!(celestina_fileart::lnk::lnk_target(&huge), None);
     // The reader stops at the bound too.
     let scratch = Scratch::new("lnk-bound")?;
     let path = scratch.0.join("big.lnk");
     fs::write(&path, &huge)?;
-    assert_eq!(add::read_lnk(&path), None);
+    assert_eq!(celestina_fileart::lnk::read_lnk(&path), None);
     Ok(())
 }
 
@@ -528,9 +528,12 @@ fn new_lnk_listed_after_installer() -> Result<(), Box<dyn std::error::Error>> {
     // Nothing is new when nothing changed.
     assert!(add::new_candidates(&prefix, &add::list_lnks(&prefix)).is_empty());
     // Only the C: drive maps, and only to files that exist.
-    assert_eq!(add::windows_to_host(&prefix, "D:\\x.exe"), None);
     assert_eq!(
-        add::windows_to_host(&prefix, "C:\\Program Files\\Nope.exe"),
+        celestina_fileart::lnk::windows_to_host(&prefix, "D:\\x.exe"),
+        None
+    );
+    assert_eq!(
+        celestina_fileart::lnk::windows_to_host(&prefix, "C:\\Program Files\\Nope.exe"),
         None
     );
     Ok(())

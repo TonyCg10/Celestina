@@ -623,13 +623,50 @@ fn icon_file_unguarded(path: &Path, max_side: u32) -> Result<Icon, DecodeError> 
         });
     }
     let source = read_file(path, Budget::THUMBNAIL, Formats::Stills)?;
+    icon_from(path, &source, max_side)
+}
+
+/// Decodes the PNG, JPEG or WebP in `bytes` (a picture embedded in a document
+/// or a package) with the rules and bounds of [`decode_icon_file`].
+///
+/// # Errors
+///
+/// A [`DecodeError`] naming the first bound or check the bytes failed; lossless
+/// WebP and animations are refused. The error carries no byte of the image.
+pub fn decode_icon_bytes(bytes: &[u8], max_side: u32) -> Result<Icon, DecodeError> {
+    check_tile((max_side, max_side))?;
+    let path = Path::new(IN_MEMORY);
+    panic::catch_unwind(AssertUnwindSafe(|| {
+        if bytes.is_empty() {
+            return Err(DecodeError::Empty {
+                path: path.to_owned(),
+            });
+        }
+        let source = read_source_from(
+            path,
+            io::Cursor::new(bytes),
+            bytes.len() as u64,
+            Formats::Any,
+            Budget::THUMBNAIL,
+        )?;
+        icon_from(path, &source, max_side)
+    }))
+    .unwrap_or_else(|payload| {
+        Err(DecodeError::Panicked {
+            path: path.to_owned(),
+            message: panic_message(payload.as_ref()),
+        })
+    })
+}
+
+fn icon_from(path: &Path, source: &Source, max_side: u32) -> Result<Icon, DecodeError> {
     if matches!(source.channels, 2 | 4) && source.orientation == Orientation::NoTransforms {
-        return Ok(straight_rgba(&source));
+        return Ok(straight_rgba(source));
     }
     let (image_w, image_h) = source.oriented_size();
     let (width, height) = fit_within(image_w, image_h, max_side);
     let rgba =
-        render(&source, Placement::whole((width, height)), (width, height)).ok_or_else(|| {
+        render(source, Placement::whole((width, height)), (width, height)).ok_or_else(|| {
             DecodeError::OverBudget {
                 path: path.to_owned(),
                 needed: u64::from(width) * u64::from(height) * 4,

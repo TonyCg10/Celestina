@@ -26,6 +26,8 @@ celestina-ui = { path = "../../celestina/crates/celestina-ui" }
 # A node's flex style (`View::style` is a `taffy::Style`), the version
 # `celestina-ui` lays out with, already in the lockfile.
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
+# The icon an executable carries, for a program with no cover.
+celestina-fileart = { path = "../../celestina-rs/crates/celestina-fileart" }
 # Pirita's domain: programs, activity and settings.
 pirita-core = { path = "../../celestina-rs/crates/pirita-core" }
 # The library the shelf lists and the pad events it reads.

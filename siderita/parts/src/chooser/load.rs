@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use super::{badge, display_line, Intro, Loaded, Row};
 use celestina_core::desktop_entry::{self, DesktopEntry};
-use siderita_model::{apps, ownicon};
+use celestina_fileart::icons;
+use siderita_model::apps;
 
 /// The launcher the store row looks for.
 const STORE_ID: &str = "org.celestina.Malaquita.desktop";
@@ -48,7 +49,7 @@ pub fn read_in(dirs: &[PathBuf], job: &Job, default_of: impl Fn(&str) -> Option<
             continue;
         };
         if let Some(file) = (!entry.icon.is_empty())
-            .then(|| ownicon::resolve_icon(&entry.icon))
+            .then(|| icons::resolve_icon(&entry.icon))
             .flatten()
         {
             icons.push((id.clone(), file));

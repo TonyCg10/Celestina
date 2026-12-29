@@ -21,8 +21,8 @@ pub mod window;
 
 pub use siderita_model::{
     actions, apps, bookmarks, copy, devices, display, drives, favorites, folder_views, format,
-    fsformat, icons, localzone, marks, ownicon, pathkey, pendingnav, phones, places, recent,
-    search, settings, shell, sorting, suite, trash, usage_session, view_options, volumes,
+    fsformat, icons, localzone, marks, pathkey, pendingnav, phones, places, recent, search,
+    settings, shell, sorting, suite, trash, usage_session, view_options, volumes,
 };
 pub use siderita_parts::args;
 pub use siderita_parts::{

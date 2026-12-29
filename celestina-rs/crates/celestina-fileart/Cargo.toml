@@ -1,0 +1,40 @@
+[package]
+name = "celestina-fileart"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "The picture a file carries about itself: program icons, launchers and shortcuts, read bounded from untrusted files"
+license.workspace = true
+
+[dependencies]
+# `.desktop` entries, the XDG folders and the non-blocking open of regular files.
+celestina-core.workspace = true
+# Decodes the icons found inside hostile files; the suite's one pinned version,
+# with no format beyond the ones those containers hold.
+image = { version = "=0.25.6", default-features = false, features = ["png", "ico"] }
+# The guarded decoder of the PNG, JPEG and WebP pictures documents and
+# packages embed (lossless WebP refused, memory budgeted before a pixel).
+celestina-image = { path = "../../../celestina/crates/celestina-image" }
+# Page 0 of a PDF.
+calcita-render = { path = "../calcita-render" }
+# Icons that exist only as SVG; the version the shell's painter uses, with no
+# text, fonts or raster images.
+resvg = { version = "0.48", default-features = false }
+# ZIP documents and APKs, read by seeking.
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# The three compressions of an AppImage's squashfs, all pure Rust; the image
+# itself is read by `squash.rs`.
+flate2 = "1"
+ruzstd = "0.8"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
+# The resource limits of the drawing child, without `unsafe`.
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
+# Typed errors with their sources.
+thiserror = "2"
+
+[dev-dependencies]
+# Builds the xz squashfs fixtures.
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "encoder"] }
+
+[lints]
+workspace = true

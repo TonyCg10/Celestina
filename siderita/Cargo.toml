@@ -44,6 +44,8 @@ path = "src/main.rs"
 [dependencies]
 # Siderita's host-free model and the window's parts, members of this workspace.
 siderita-model = { path = "model" }
+# `main` answers for the child that draws PDF and SVG.
+celestina-fileart = { path = "../celestina-rs/crates/celestina-fileart" }
 siderita-parts = { path = "parts" }
 # The window host of the suite's Rust applications: the `App` contract, the
 # controls, the drop target, the common arguments and the activation hand-off.

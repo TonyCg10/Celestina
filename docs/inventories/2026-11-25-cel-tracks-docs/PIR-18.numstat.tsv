@@ -1,0 +1,115 @@
+# PIR-18 exact change inventory
+
+Base revision	48f458635f560551b31a51bfab35590ec6d341f7
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-core/src/atomic_file.rs
+Pathspec	celestina-rs/crates/celestina-core/src/desktop_entry.rs
+Pathspec	celestina-rs/crates/celestina-fileart/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-fileart/src/appimage.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/bin/fileart-probe.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/desktop.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/icons.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/lnk.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/pdf.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/pe.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/picture.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/programs.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/squash.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/tests.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/tests/containers.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/worker.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/zipped.rs
+Pathspec	celestina-rs/crates/celestina-fileart/tests/worker.rs
+Pathspec	celestina/crates/celestina-image/src/lib.rs
+Pathspec	docs/evidence/2026-12-29-pir-18.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PIR-18.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2026-12-29-file-art-plan.md
+Pathspec	pirita/Cargo.lock
+Pathspec	pirita/Cargo.toml
+Pathspec	pirita/VALIDATION.md
+Pathspec	pirita/console/Cargo.toml
+Pathspec	pirita/console/src/covers.rs
+Pathspec	pirita/scripts/verify-production.sh
+Pathspec	pirita/src/app/add.rs
+Pathspec	pirita/src/app/tests.rs
+Pathspec	pirita/src/main.rs
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	siderita/Cargo.lock
+Pathspec	siderita/Cargo.toml
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/model/src/lib.rs
+Pathspec	siderita/model/src/ownicon.rs
+Pathspec	siderita/parts/Cargo.toml
+Pathspec	siderita/parts/src/chooser/load.rs
+Pathspec	siderita/parts/src/thumbnails.rs
+Pathspec	siderita/scripts/verify-production.sh
+Pathspec	siderita/src/lib.rs
+Pathspec	siderita/src/main.rs
+Pathspec	siderita/src/picker/rows.rs
+Pathspec	siderita/src/picker/window.rs
+Pathspec	siderita/src/window/mod.rs
+Pathspec	siderita/src/window/tests.rs
+Pathspec	siderita/src/window/views.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+319	20	c479d854cbb90353a561c3b620e1591fb9582b7be4b5bfbb5697dfce592ba5c3	celestina-rs/Cargo.lock
+1	0	ae74d726ccba00956e1b55b356035ba75f8729651355fc09206d70d15a6f602b	celestina-rs/Cargo.toml
+48	4	440f428525374db00fd8df6f8b0dcda417045363074d5df57cf2417f9ac92770	celestina-rs/crates/celestina-core/src/atomic_file.rs
+2	4	881bbc9cdf53a577d1af15d5dfbe60999bdb4303091d89f20747dc537587499a	celestina-rs/crates/celestina-core/src/desktop_entry.rs
+40	0	d8b1a16bb7aa343d3ff1c2433bf989a4856ddb543ed1c7f09437221f7d478cb3	celestina-rs/crates/celestina-fileart/Cargo.toml
+79	0	b09db618046236ab517698fc917fc83806d67803c1be1e53c96edc74719b8794	celestina-rs/crates/celestina-fileart/src/appimage.rs
+21	0	9c9c75d72bfcd6febde38a6e05fe03b0efc0092b44227804b2a1dad6fbca2b39	celestina-rs/crates/celestina-fileart/src/bin/fileart-probe.rs
+25	0	b5e7aaf157898ac3439b56cf39497800dde31f0a9096bd110bad92dee80ac4cd	celestina-rs/crates/celestina-fileart/src/desktop.rs
+206	0	69bd5fed88212dd917a65a770226b618fd9096fa6689685d214092fe0f366828	celestina-rs/crates/celestina-fileart/src/icons.rs
+223	0	480ad60464eab34fee40931f852a9a1a93465ca15086ce762390fcda5af2fe4c	celestina-rs/crates/celestina-fileart/src/lib.rs
+127	0	1dd67a5e2205fbe1c730f10d7111547ba7b49b9eb4d1b674d8935a85716043fe	celestina-rs/crates/celestina-fileart/src/lnk.rs
+49	0	fcae46b9e5ee6cd23550178f331dc28e299fc8419c13b0353447d2eeadffb2eb	celestina-rs/crates/celestina-fileart/src/pdf.rs
+200	0	eb497a52668d6acdc7d8683115439b997b3b3d0aae5c0005b1fc2b6240de788a	celestina-rs/crates/celestina-fileart/src/pe.rs
+207	0	57d5ead9295ed1261a710f208c5246f12708ff3eadb4996b24b6f689e0ce6293	celestina-rs/crates/celestina-fileart/src/picture.rs
+111	0	b4268dc401c9c89872f55f16aef6fff2a7839539d98d854f383fbf7fd7689d1f	celestina-rs/crates/celestina-fileart/src/programs.rs
+385	0	19ead5194699e90cdd203929a9d8d5c98dfb9002102cd8c11f97fa59ee43076c	celestina-rs/crates/celestina-fileart/src/squash.rs
+431	0	ee53c47189df907af03a1d8c7ad8090bce57e3beb253682172f404946a824e23	celestina-rs/crates/celestina-fileart/src/tests.rs
+427	0	2e62c6c89b3a693e20472008ceaf3c4affa02998bae43e62a2a9e3a36fa5424d	celestina-rs/crates/celestina-fileart/src/tests/containers.rs
+163	0	025d7fe58b381ed241878ae705c5ff1dbdb4d9fc4c774583b3751f826db3a499	celestina-rs/crates/celestina-fileart/src/worker.rs
+235	0	a40d56904c1e1b58207a7e4f2ddef0ba7199a64229baf65261fb4227a462ce35	celestina-rs/crates/celestina-fileart/src/zipped.rs
+214	0	95ddb1b88f261998e6097039daad193e55a166a78b8632fcbf31f6ce5c7f2baf	celestina-rs/crates/celestina-fileart/tests/worker.rs
+39	2	efb42906c6f7bf2eab61fd52680ffd6dd29c01db76b2b38ef52d9b1594b4da68	celestina/crates/celestina-image/src/lib.rs
+52	0	d92dc5b84f4f85aaf96a1ffed24762d30a193f777dd4fe0f6f2d1182288910bc	docs/evidence/2026-12-29-pir-18.md
+115	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PIR-18.numstat.tsv
+1	0	3b243bf3ca775f4f55a2cd505432a5c9c049a3336f66b3fde53680063668cdf7	docs/plans/active/2026-11-25-cel-tracks-docs.md
+3	3	19c1df9444c6296bbee57d7661e1509c628fb1163f7edd8a400f3ad4a6a2dc6e	docs/projects.toml
+98	0	9b637ab056e12109bab3a2d72b766996063a4b7a443cea4750de77d721e7693e	docs/superpowers/plans/2026-12-29-file-art-plan.md
+693	9	732196c4e18ae38d2f3891eee936fd2bfeacd4f4ebe1594a6e64382bbff1b327	pirita/Cargo.lock
+2	0	f437c94e4b1c105c6a5f3a35f13dd1c68b7e68bcb428402df5d703f0408c9ad5	pirita/Cargo.toml
+10	0	a29a7f294aebb18cd80444a7cfa12e1b9e48370167c321bcfa1b5f529c108967	pirita/VALIDATION.md
+2	0	a46141f02081bb8237a93fde00b3e06af7453275f3beaaf9601b58e1db83b778	pirita/console/Cargo.toml
+122	11	70fd0761f304e1007831c2d78f7b4676e87501ec6ab369a281c3b466ca9d6886	pirita/console/src/covers.rs
+2	2	a433c5885445aa1b46a7eedbdc7001b543b320d71c7bd78a75b1d39ff5af461a	pirita/scripts/verify-production.sh
+2	118	243b52f4c7078b08afc677f572573ffd6b2184147c794b71cbe1d5ded8181209	pirita/src/app/add.rs
+16	13	8d95d0e8d69c964215d67f2bdab587e3878fc741e5cba53ef5f51b2cfb666977	pirita/src/app/tests.rs
+3	0	b95cab40bf7616f6099ba5e96a0e89f9235a7c9156ce83ad64b7f2af68412f99	pirita/src/main.rs
+15	0	957c7ead16184b362ee27490d2c87b5792ac4c6364811ae39e6121ca373c4c6b	scripts/check-lock-alignment.py
+2	1	3620774ff3adb6eecf21ffff2e3e7959909292b565271f490634ec380dcfc583	scripts/test-lock-alignment.py
+802	16	e61c52d7aaff9ec5dc9645a54127b379459630b8c5b540b76071a622cbbee1f5	siderita/Cargo.lock
+2	0	70756178582107f7d1abcefeb9e02bcfdc2a9f048bbf6cd2d12d5fb8f4d94dc8	siderita/Cargo.toml
+10	0	94e2e5fe5a07903f1a797523c8fa4d8b5486b90881fcc532fbb028ce91c80087	siderita/VALIDATION.md
+0	1	286db2568214b6afe9c9eb1ea793ac57f2962f3db25b7012dd756f360a1de468	siderita/model/src/lib.rs
+0	294	deleted	siderita/model/src/ownicon.rs
+2	0	3d2ae538948edfc49dbc0f5267a17f8c3603f5f50e3a1312efba3e961ebbab13	siderita/parts/Cargo.toml
+3	2	faa3fb6dad572a36e03b227ff29c2fa999f0a428ebbdce71474dbc463736aef2	siderita/parts/src/chooser/load.rs
+84	9	ae9389961f744bb38674d03a317cad5f1e4a217a3fe098780125149477b9b496	siderita/parts/src/thumbnails.rs
+2	2	8e61ceb9178ae99c6ba1570a1de88485ef33acc5f1fcfb82c2551c768af34bf7	siderita/scripts/verify-production.sh
+2	2	fbe1bb8be7d677fcfa6b981bcf92272a6f9ab459956c0e7f771d77e130fc241c	siderita/src/lib.rs
+3	0	0e185ad10b523641063c3e4fc65f3863b8cdd696270d88eaaa2aae0b1c9635bc	siderita/src/main.rs
+1	0	51afc75aa7888c1b4d02f11a2ae52aefba8590a97f16cc51ee29ab0bf806734b	siderita/src/picker/rows.rs
+16	18	e14559702f386b5b76b14f559571e0cf161c0b009b26232a4ee7f4133a1bad42	siderita/src/picker/window.rs
+16	19	0ff3e5abdf044c6210af4c2b418d57757f27cc1a49285d4326fc692053c85202	siderita/src/window/mod.rs
+85	0	8f3c54e746b566d4e6263eae44c40321ed659ccf3688e9986ad9d5db28a3a1b3	siderita/src/window/tests.rs
+104	20	688c8ee00424aa791a0ca0c819162e2e1003d2b58ef7aff1736fce18be2c9c08	siderita/src/window/views.rs

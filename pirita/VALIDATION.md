@@ -726,3 +726,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the first is added to that environment with no dialog and its page opens; the second runs inside that environment and offers what it installed
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-63 — A program shows the icon of its executable
+
+- **Status:** pending
+- **Related implementation:** `PIR-18`
+- **Requires:** a program with no cover
+- **Procedure:** open the library and the program's environment
+- **Pass condition:** the tile shows the icon the executable carries
+- **Result:** not run by hand
+- **Evidence:** —

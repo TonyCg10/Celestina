@@ -40,7 +40,7 @@ use celestina_tokens::Metrics;
 use celestina_ui::{view, KeyMods, ListKey, Plate, PointerButton, PointerEvent, PointerPhase};
 use siderita_parts::{
     selection::{autoscroll, Band, Placed},
-    thumbnails::{Pictures, Want},
+    thumbnails::{has_art, media_kind, Pictures, Want},
 };
 use taffy::{AlignItems, JustifyContent, Position};
 
@@ -563,6 +563,7 @@ impl Window {
                     marks,
                     self.mode,
                     &self.list,
+                    &self.pictures,
                     layout.list,
                     self.utc_offset,
                 )
@@ -847,27 +848,23 @@ impl Window {
         true
     }
 
-    /// The pictures the visible grid cells want, for the app to ask of the
-    /// loader (none outside the grid).
+    /// The pictures the visible cells and rows want, for the app to ask of
+    /// the loader: in the grid, media and files with a picture of their own;
+    /// in a list, the latter only.
     pub fn wants(&self) -> Vec<Want> {
-        if !self.grid_shown() {
-            return Vec::new();
-        }
         let area = self.layout(self.size.get()).list;
-        let layout = views::GRID;
-        let cols = layout.columns(area.w);
-        let (_, row) = layout.cell_size(area.w);
         let listed = self.listed();
-        if listed.is_empty() || row <= 0.0 {
-            return Vec::new();
-        }
-        let offset = self.grid.scroll().offset();
-        let first = ((offset / row).floor() as usize).saturating_sub(1);
-        let last = ((offset + area.h) / row).ceil() as usize + 1;
-        let range = (first * cols).min(listed.len())..(last * cols).min(listed.len());
-        listed[range]
-            .iter()
-            .filter(|e| !e.is_folder() && siderita_parts::thumbnails::media_kind(&e.path).is_some())
+        let grid = self.grid_shown();
+        let offset = if grid {
+            self.grid.scroll().offset()
+        } else {
+            self.list.scroll().offset()
+        };
+        let seen = views::cells_in_view(&listed, grid, area, offset, self.metrics().large_row);
+        seen.into_iter()
+            .map(|at| listed[at])
+            .filter(|e| !e.is_folder())
+            .filter(|e| has_art(&e.path) || (grid && media_kind(&e.path).is_some()))
             .map(|e| Want {
                 key: views::picture_key(&e.path),
                 path: e.path.clone(),

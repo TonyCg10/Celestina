@@ -30,6 +30,10 @@ use fluorita_core::{
 use fluorita_engine::{ArtworkAttempt, ArtworkPass, PendingArtwork};
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
 
+/// By name, the files that carry a picture of their own, and the type tag of
+/// the documents among them.
+pub use celestina_fileart::{handles as has_art, tag as art_tag};
+
 /// How much of an entry is read to find its keys: they sit ahead of the
 /// image data.
 const KEYS_PREFIX_BYTES: u64 = 4 * 1024;
@@ -38,6 +42,8 @@ const DECODERS: usize = 2;
 /// Posters and covers asked for per pass, and the engine's time for one.
 const POSTERS_PER_PASS: usize = 100;
 const POSTER_TIMEOUT: Duration = Duration::from_secs(30);
+/// The most files remembered as having no picture.
+const MAX_MISSES: usize = 8192;
 
 /// Why a thumbnail could not be made.
 #[derive(Debug, thiserror::Error)]
@@ -104,9 +110,12 @@ impl Thumbs {
             .then_some(entry)
     }
 
-    /// The entry of the picture `source`, made first when it is missing or
-    /// stale. A hit decodes nothing.
+    /// The entry of the picture `source` carries or is, made first when it is
+    /// missing or stale. A hit decodes nothing.
     pub fn ensure(&self, source: &Path) -> Result<PathBuf, ThumbError> {
+        if has_art(source) {
+            return self.ensure_with(source, file_art);
+        }
         self.ensure_with(source, |path| {
             celestina_image::decode_thumbnail_file(path, LARGE_THUMBNAIL_PIXELS)
                 // style: allow colour from data
@@ -145,6 +154,50 @@ impl Thumbs {
         publish(&plan, &keyed).map_err(ThumbError::Write)?;
         Ok(plan.final_path)
     }
+}
+
+/// The picture a file carries about itself, at its own size when smaller than
+/// the entry.
+fn file_art(path: &Path) -> Result<Rgba, ThumbError> {
+    let art = celestina_fileart::art(path, LARGE_THUMBNAIL_PIXELS)
+        .map_err(|error| ThumbError::Decode(error.to_string()))?
+        .ok_or_else(|| ThumbError::Decode("no picture inside".to_owned()))?
+        .trimmed();
+    // style: allow colour from data
+    Ok(Rgba {
+        size: (art.side, art.side),
+        rgba: art.rgba,
+    })
+}
+
+/// The files that gave no picture, by path and mtime: a cell built again does
+/// not read them again.
+type Misses = Mutex<HashSet<(PathBuf, SystemTime)>>;
+
+/// The entry to show for `path`, made when the file allows it here.
+fn entry_of(thumbs: &Thumbs, misses: &Misses, path: &Path) -> Option<PathBuf> {
+    if !has_art(path) {
+        return match media_kind(path) {
+            Some(MediaKind::Image) => thumbs.ensure(path).ok(),
+            _ => thumbs.cached(path),
+        };
+    }
+    let seen = (
+        path.to_path_buf(),
+        fs::metadata(path).ok()?.modified().ok()?,
+    );
+    if lock(misses).contains(&seen) {
+        return None;
+    }
+    let entry = thumbs.ensure(path).ok();
+    if entry.is_none() {
+        let mut misses = lock(misses);
+        if misses.len() >= MAX_MISSES {
+            misses.clear();
+        }
+        misses.insert(seen);
+    }
+    entry
 }
 
 fn encode_png(picture: &Rgba) -> Result<Vec<u8>, ThumbError> {
@@ -221,13 +274,9 @@ impl std::fmt::Debug for Pictures {
 
 impl Pictures {
     pub fn new() -> Pictures {
-        Pictures::with_loader(Loader::with_decode(DECODERS, |path, target| {
-            let thumbs = Thumbs::user()?;
-            let entry = match media_kind(path) {
-                Some(MediaKind::Image) => thumbs.ensure(path).ok()?,
-                _ => thumbs.cached(path)?,
-            };
-            decode_file(&entry, target)
+        let misses = Misses::default();
+        Pictures::with_loader(Loader::with_decode(DECODERS, move |path, target| {
+            decode_file(&entry_of(&Thumbs::user()?, &misses, path)?, target)
         }))
     }
 
@@ -278,6 +327,20 @@ impl Pictures {
     /// Uploads what decoded since the last frame; true when anything did.
     pub fn poll(&mut self, cx: &mut ImageCx<'_>) -> bool {
         let done = self.loader.poll(cx);
+        self.settle(done)
+    }
+
+    /// [`Pictures::poll`] over any way of uploading (the tests have no
+    /// window).
+    pub fn poll_with(
+        &mut self,
+        upload: impl FnMut(&[u8], (u32, u32)) -> Option<ImageHandle>,
+    ) -> bool {
+        let done = self.loader.poll_with(upload);
+        self.settle(done)
+    }
+
+    fn settle(&mut self, done: Vec<(u64, ThumbState)>) -> bool {
         let any = !done.is_empty();
         for (key, state) in done {
             self.states.insert(key, state);
@@ -530,6 +593,18 @@ mod tests {
         let inside = scratch.write("cache/large/abc.png", b"x");
         let made = thumbs.ensure_with(&inside, one_pixel);
         assert!(matches!(made, Err(ThumbError::InCache)));
+    }
+
+    #[test]
+    fn a_file_with_no_picture_inside_is_read_once() {
+        let scratch = Scratch::new("misses");
+        let thumbs = Thumbs::at(scratch.0.join("cache"));
+        let source = scratch.write("broken.exe", b"MZ");
+        let misses = Misses::default();
+        assert_eq!(entry_of(&thumbs, &misses, &source), None);
+        assert_eq!(lock(&misses).len(), 1);
+        assert_eq!(entry_of(&thumbs, &misses, &source), None);
+        assert_eq!(lock(&misses).len(), 1);
     }
 
     #[test]

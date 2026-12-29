@@ -72,7 +72,8 @@ class Alignment(unittest.TestCase):
         other = self.write("b", lock(("aes", "0.8.4", REGISTRY), ("serde", "1.0.2", REGISTRY)))
         self.assertEqual(guard.misaligned(base, other, "siderita/Cargo.lock"), [("serde", "1.0.1", "1.0.2")])
         self.assertEqual(guard.misaligned(base, other, "cuprita/Cargo.lock")[0][0], "aes")
-        self.assertEqual(len([k for k in guard.KNOWN if k[0] == "siderita/Cargo.lock"]), 10)
+        # Ten zip crypto rows and the eight of the PDF renderer (file art).
+        self.assertEqual(len([k for k in guard.KNOWN if k[0] == "siderita/Cargo.lock"]), 18)
 
     def test_a_path_package_is_not(self) -> None:
         base = self.write("a", lock(("cuprita", "1.1.0", None)))

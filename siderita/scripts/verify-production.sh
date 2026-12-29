@@ -40,10 +40,10 @@ fi
 if [ -z "$dependent" ]; then
     (cd "$suite_root/celestina-rs" && cargo fmt --all --check)
     (cd "$suite_root/celestina-rs" && cargo clippy --locked \
-        -p celestina-core -p siderita-archive -p siderita-core -p siderita-ops \
+        -p celestina-core -p celestina-fileart -p siderita-archive -p siderita-core -p siderita-ops \
         -p grafita-core -p fluorita-core -p fluorita-engine --all-targets -- -D warnings)
     (cd "$suite_root/celestina-rs" && cargo test --locked \
-        -p celestina-core -p siderita-archive -p siderita-core -p siderita-ops \
+        -p celestina-core -p celestina-fileart -p siderita-archive -p siderita-core -p siderita-ops \
         -p grafita-core -p fluorita-core -p fluorita-engine)
 fi
 

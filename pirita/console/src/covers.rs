@@ -1,6 +1,5 @@
-//! Covers: the pictures of programs the picture loader decodes at the size a
-//! view shows them, the textures they become, and their release when no view
-//! shows them any more.
+//! Covers and program icons (the executable's own): decoded at the size a view
+//! shows them, made into textures, released when no view shows them.
 
 use std::{
     cell::RefCell,
@@ -13,14 +12,14 @@ use std::{
 
 use celestina_app::{
     controls::{ImageHandle, ThumbState},
-    pictures::{decode_fitted, Loader},
+    pictures::{decode_fitted, Decoded, Loader},
     worker::Delivery,
     ImageCx,
 };
 use pirita_core::{Program, ProgramId};
 
-/// What a cover shows: the program's cover, or its executable's icon,
-/// small and centred, when it has no cover.
+/// What a cover shows: the program's cover, or, small and centred, when it has
+/// none, the icon its executable carries, else the imported one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Art {
     Cover(ImageHandle),
@@ -53,6 +52,7 @@ const ARRIVAL: Duration = Duration::from_secs(2);
 const DECODERS: usize = 2;
 /// The largest side of a decoded picture, which the painter accepts.
 const MAX_SIDE: u32 = 2048;
+
 /// Frames a texture outlives the last view that showed it, so a page that is
 /// built twice between two frames does not drop and reload it.
 const GRACE: u64 = 2;
@@ -92,8 +92,23 @@ impl std::fmt::Debug for Covers {
 
 impl Default for Covers {
     fn default() -> Self {
-        Covers::with_loaders(Loader::new(DECODERS), Loader::with_decode(1, decode_fitted))
+        Covers::with_loaders(Loader::new(DECODERS), Loader::with_decode(1, decode_icon))
     }
+}
+
+/// An icon's decode: the picture a file carries about itself, without the
+/// padding, so the draw side sees its real size; a picture file as it is.
+fn decode_icon(path: &Path, max: (u32, u32)) -> Option<Decoded> {
+    if !celestina_fileart::handles(path) {
+        return decode_fitted(path, max);
+    }
+    let art = celestina_fileart::art(path, max.0.min(max.1))
+        .ok()??
+        .trimmed();
+    Some(Decoded {
+        size: (art.side, art.side),
+        rgba: art.rgba,
+    })
 }
 
 fn source_of(id: &ProgramId, version: u32, path: &Path) -> u64 {
@@ -134,7 +149,7 @@ fn pixels(logical: (f32, f32), scale: f32) -> (u32, u32) {
 impl Covers {
     /// Covers decoded by `loader` (the tests' stand-in).
     pub fn with_loader(loader: Loader) -> Covers {
-        Covers::with_loaders(loader, Loader::with_decode(1, decode_fitted))
+        Covers::with_loaders(loader, Loader::with_decode(1, decode_icon))
     }
 
     /// [`Covers::with_loader`] with the loader of the icons too.
@@ -247,12 +262,32 @@ impl Covers {
                 Art::Cover(picture)
             });
         }
-        let path = program.icon.as_deref()?;
         let side = icon_side(logical);
-        // Its own key: an icon and a cover of one size are two pictures.
+        let size = (side, side);
+        // Each file has its own key: an icon and a cover of one size are two
+        // pictures.
+        if celestina_fileart::handles(&program.exe) {
+            let id = ProgramId(format!("{}#exe", program.id.0));
+            let shown = self.load(&id, &program.exe, size, scale, true);
+            // Only an executable that gave nothing leaves it to the import's.
+            if shown.is_some() || !self.failed(&id, &program.exe, size, scale) {
+                return shown.map(Art::Icon);
+            }
+        }
         let id = ProgramId(format!("{}#icon", program.id.0));
-        self.load(&id, path, (side, side), scale, true)
+        self.load(&id, program.icon.as_deref()?, size, scale, true)
             .map(Art::Icon)
+    }
+
+    /// Whether the decode [`Covers::load`] asked for came to nothing.
+    fn failed(&self, id: &ProgramId, path: &Path, logical: (f32, f32), scale: f32) -> bool {
+        let inner = self.inner.borrow();
+        let version = inner.versions.get(&id.0).copied().unwrap_or(0);
+        let key = key_of(source_of(id, version, path), pixels(logical, scale));
+        inner
+            .slots
+            .get(&key)
+            .is_some_and(|slot| matches!(slot.state, ThumbState::Failed))
     }
 
     /// The start of a frame: takes what the loader decoded (`upload` makes a
@@ -510,6 +545,82 @@ mod tests {
         let shown = shown.ok_or("the icon never decoded")?;
         assert_eq!(shown.size, (32, 32));
         assert_eq!(icon_draw_side((160.0, 240.0), shown.size, 1.0), 64.0);
+        Ok(())
+    }
+
+    /// A program with no cover, its executable at `/games/a.exe` and an
+    /// imported icon.
+    fn coverless() -> Program {
+        Program {
+            id: id(),
+            name: "a".to_owned(),
+            exe: PathBuf::from("/games/a.exe"),
+            cwd: None,
+            args: String::new(),
+            cover: None,
+            cover_origin: None,
+            icon: Some(PathBuf::from("/art/a.icon.png")),
+            home: pirita_core::Home::Loose,
+            settings: Default::default(),
+            broken: false,
+            native: false,
+        }
+    }
+
+    /// The icon shown once the loader settles, and the files it was asked for;
+    /// `exe` says whether the executable yields a picture.
+    fn icon_of(exe: bool) -> Result<(Option<Art>, Vec<PathBuf>), Box<dyn std::error::Error>> {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&asked);
+        let icons = Loader::with_decode(1, move |path, _| {
+            if let Ok(mut seen) = seen.lock() {
+                seen.push(path.to_path_buf());
+            }
+            let works = exe || path.extension().is_some_and(|ext| ext == "png");
+            works.then(|| Decoded {
+                rgba: vec![255; 4],
+                size: (1, 1),
+            })
+        });
+        let covers = Covers::with_loaders(Loader::new(1), icons);
+        let program = coverless();
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut shown = covers.of(&program, (160.0, 240.0), 1.0);
+        while shown.is_none() && Instant::now() < until {
+            covers.images_with(|_, size| handle(size), |_| {});
+            shown = covers.of(&program, (160.0, 240.0), 1.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Frames after it settled ask for nothing again.
+        for _ in 0..=GRACE + 1 {
+            covers.images_with(|_, size| handle(size), |_| {});
+            covers.of(&program, (160.0, 240.0), 1.0);
+        }
+        let asked = asked.lock().map_err(|_| "poisoned")?.clone();
+        Ok((shown, asked))
+    }
+
+    #[test]
+    fn a_program_without_cover_shows_the_icon_of_its_executable(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (shown, asked) = icon_of(true)?;
+        assert!(matches!(shown, Some(Art::Icon(_))));
+        assert_eq!(asked, [PathBuf::from("/games/a.exe")]);
+        Ok(())
+    }
+
+    #[test]
+    fn an_executable_with_no_picture_leaves_the_imported_icon(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (shown, asked) = icon_of(false)?;
+        assert!(matches!(shown, Some(Art::Icon(_))));
+        assert_eq!(
+            asked,
+            [
+                PathBuf::from("/games/a.exe"),
+                PathBuf::from("/art/a.icon.png")
+            ]
+        );
         Ok(())
     }
 

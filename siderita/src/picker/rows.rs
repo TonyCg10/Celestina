@@ -90,6 +90,7 @@ pub fn body(frame: &Frame<'_, '_>, body: &Body<'_>, viewport: Rect) -> View {
             marks,
             ViewMode::List,
             body.list,
+            body.pictures,
             viewport,
             0,
         )

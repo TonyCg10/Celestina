@@ -11,6 +11,9 @@ use pirita::{
 };
 
 fn main() -> ExitCode {
+    // A child asked to draw a PDF or SVG does that and exits, before anything
+    // else exists.
+    celestina_fileart::worker::run_if_asked();
     match Args::parse(std::env::args_os().skip(1)) {
         Ok(args) => match args.mode {
             Mode::Window => window(&args, Ask::Window),

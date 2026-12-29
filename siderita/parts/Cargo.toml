@@ -16,6 +16,8 @@ publish = false
 workspace = true
 
 [dependencies]
+# The picture a file carries (program icons) and the icon themes.
+celestina-fileart = { path = "../../celestina-rs/crates/celestina-fileart" }
 # Siderita's host-free model: copy, places, settings, devices and entries.
 siderita-model = { path = "../model" }
 # The window host: the controls, the view context and the workers' delivery.

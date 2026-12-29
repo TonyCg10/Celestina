@@ -547,7 +547,7 @@ impl Error for ReadError {
         target_arch = "powerpc64"
     )
 ))]
-const OPEN_NONBLOCK: i32 = 0o4000;
+const OPEN_NONBLOCK: i32 = 0o4000 | 0o400; // `O_NONBLOCK | O_NOCTTY`
 
 /// Elsewhere only the type check before the open guards against a FIFO.
 #[cfg(not(all(
@@ -605,6 +605,34 @@ pub fn read_bounded(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, ReadErro
     }
 }
 
+/// Opens a regular file to be read by seeking, without waiting for a FIFO
+/// writer; the type is checked on the opened file.
+///
+/// # Errors
+///
+/// [`ReadError::NotRegular`] for anything else, [`ReadError::Io`] for a failed
+/// open or inspection.
+pub fn open_regular(path: &Path) -> Result<fs::File, ReadError> {
+    let failed = |source| ReadError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    // A device or FIFO is refused by name, without opening it; the opened
+    // file is checked again against a swap in between.
+    if !fs::metadata(path).map_err(failed)?.is_file() {
+        return Err(ReadError::NotRegular {
+            path: path.to_path_buf(),
+        });
+    }
+    let file = open_nonblocking(path).map_err(failed)?;
+    if !file.metadata().map_err(failed)?.is_file() {
+        return Err(ReadError::NotRegular {
+            path: path.to_path_buf(),
+        });
+    }
+    Ok(file)
+}
+
 fn open_nonblocking(path: &Path) -> io::Result<fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
@@ -646,9 +674,9 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        land_media, media_mode, open_nonblocking, publish_without_replacing, read_bounded,
-        read_open_file, replace, replace_private, replace_private_with, stage_media, Published,
-        ReadError, WriteError, WriteStep,
+        land_media, media_mode, open_nonblocking, open_regular, publish_without_replacing,
+        read_bounded, read_open_file, replace, replace_private, replace_private_with, stage_media,
+        Published, ReadError, WriteError, WriteStep,
     };
     use crate::scratch::Scratch;
 
@@ -680,6 +708,22 @@ mod tests {
             eprintln!("mkfifo is unavailable; the FIFO case is not exercised");
         }
         made
+    }
+
+    #[test]
+    fn a_fifo_is_refused_without_opening_it() {
+        let scratch = Scratch::new("open-regular-fifo");
+        let fifo = scratch.path().join("pipe");
+        if !mkfifo(&fifo) {
+            return;
+        }
+        assert!(matches!(
+            open_regular(&fifo),
+            Err(ReadError::NotRegular { .. })
+        ));
+        let file = scratch.path().join("file");
+        fs::write(&file, b"x").unwrap();
+        assert!(open_regular(&file).is_ok());
     }
 
     #[test]

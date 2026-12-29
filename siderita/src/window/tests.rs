@@ -1292,3 +1292,88 @@ fn the_side_mark_is_one_marker_that_travels() {
     let mark = find(&view, Key::named("siderita-side-mark"));
     assert!(mark.is_some_and(|mark| mark.slides && mark.at_once));
 }
+
+/// Frames until the pictures of `window`'s wants are ready, over a stand-in
+/// loader.
+fn ready_pictures(window: &mut Window) {
+    use celestina_app::{
+        controls::{ImageHandle, ThumbState},
+        pictures::{Decoded, Loader},
+    };
+    window.pictures =
+        siderita_parts::thumbnails::Pictures::with_loader(Loader::with_decode(1, |_, _| {
+            Some(Decoded {
+                rgba: vec![255; 4],
+                size: (1, 1),
+            })
+        }));
+    let wants = window.wants();
+    window.pictures.sync(&wants);
+    let until = Instant::now() + std::time::Duration::from_secs(5);
+    while wants
+        .iter()
+        .any(|want| matches!(window.pictures.state(want.key), ThumbState::Loading))
+        && Instant::now() < until
+    {
+        window.pictures.poll_with(|_, size| {
+            Some(ImageHandle {
+                id: celestina_paint::PixmapId(7),
+                size,
+            })
+        });
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn art_window(mode: views::ViewMode) -> Window {
+    let mut window = fixture_window(Location::Folder(PathBuf::from("/home/x")), mode, 0);
+    window.entries = ["game.exe", "report.pdf", "photo.png", "notes.txt"]
+        .iter()
+        .map(|name| file(&format!("/home/x/{name}"), 10))
+        .chain([folder("/home/x/bare")])
+        .collect();
+    window.size.set((1120.0, 720.0));
+    window
+}
+
+#[test]
+fn files_with_a_picture_of_their_own_are_wanted_in_grid_and_list() {
+    let names = |window: &Window| {
+        let mut names: Vec<String> = window
+            .wants()
+            .iter()
+            .filter_map(|want| want.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        names(&art_window(views::ViewMode::Grid)),
+        ["game.exe", "photo.png", "report.pdf"]
+    );
+    for mode in [views::ViewMode::List, views::ViewMode::Details] {
+        assert_eq!(names(&art_window(mode)), ["game.exe", "report.pdf"]);
+    }
+}
+
+#[test]
+fn a_document_picture_carries_its_tag_in_the_grid_only() {
+    use celestina_app::controls::testing::{fit::check_fit, texts};
+    let shown = |window: &Window| {
+        let mut out = Vec::new();
+        let view = surface(&Theme::dark(), (1120.0, 720.0), |cx| window.view(cx));
+        texts(&view, &mut out);
+        out
+    };
+    let min = (crate::app::MIN_SIZE.0 as f32, crate::app::MIN_SIZE.1 as f32);
+    for (mode, tags) in [(views::ViewMode::Grid, 1), (views::ViewMode::List, 0)] {
+        let mut window = art_window(mode);
+        assert!(!shown(&window).iter().any(|text| text == "PDF"));
+        ready_pictures(&mut window);
+        let found = shown(&window).iter().filter(|text| *text == "PDF").count();
+        assert_eq!(found, tags, "{mode:?}");
+        let build = |theme: &Theme, size| surface(theme, size, |cx| window.view(cx));
+        assert_eq!(check_fit(&build, min), vec![], "{mode:?}");
+    }
+}

@@ -31,7 +31,7 @@ use siderita_parts::{
         choices::{Choosing, Press},
         Filter, Mode, Picked, Request,
     },
-    thumbnails::{is_poster_kind, media_kind, Pictures, Want},
+    thumbnails::{has_art, is_poster_kind, media_kind, Pictures, Want},
 };
 
 use super::{
@@ -1166,26 +1166,24 @@ impl Picker {
 
     // ----- view
 
-    /// The pictures the visible grid cells want: image files only.
+    /// The pictures the visible cells and rows want: in the grid, images and
+    /// files with a picture of their own; in the list, the latter only.
     pub fn wants(&self) -> Vec<Want> {
-        if !self.grid_shown() {
-            return Vec::new();
-        }
         let area = self.geometry(self.size.get()).list;
-        let layout = views::GRID;
-        let cols = layout.columns(area.w);
-        let (_, row) = layout.cell_size(area.w);
         let listed = self.listed();
-        if listed.is_empty() || row <= 0.0 {
-            return Vec::new();
-        }
-        let offset = self.grid.scroll().offset();
-        let first = ((offset / row).floor() as usize).saturating_sub(1);
-        let last = ((offset + area.h) / row).ceil() as usize + 1;
-        let range = (first * cols).min(listed.len())..(last * cols).min(listed.len());
-        listed[range]
-            .iter()
-            .filter(|e| !e.is_folder() && media_kind(&e.path).is_some() && !is_poster_kind(&e.path))
+        let grid = self.grid_shown();
+        let offset = if grid {
+            self.grid.scroll().offset()
+        } else {
+            self.list.scroll().offset()
+        };
+        let seen = views::cells_in_view(&listed, grid, area, offset, self.metrics.get().large_row);
+        let shown = |path: &Path| {
+            has_art(path) || (grid && media_kind(path).is_some() && !is_poster_kind(path))
+        };
+        seen.into_iter()
+            .map(|at| listed[at])
+            .filter(|e| !e.is_folder() && shown(&e.path))
             .map(|e| Want {
                 key: views::picture_key(&e.path),
                 path: e.path.clone(),

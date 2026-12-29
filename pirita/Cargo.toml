@@ -58,6 +58,8 @@ celestina-app-overlay = { path = "../celestina/crates/celestina-app-overlay" }
 pirita-core = { path = "../celestina-rs/crates/pirita-core" }
 # Pirita's host IO: children, copies, downloads, Wine, winetricks, the sandbox.
 pirita-io = { path = "../celestina-rs/crates/pirita-io" }
+# The bounded `.lnk` reader and its path under a prefix (`app::add`).
+celestina-fileart = { path = "../celestina-rs/crates/celestina-fileart" }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
 # The painter's theme and semantic roles the views are described with.

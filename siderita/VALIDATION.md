@@ -747,3 +747,13 @@ and is not a Siderita defect.
 - **Pass condition:** the keys act on the selection at once; the phone opens in a tab behind the current one
 - **Result:** pending
 - **Evidence:** [CEL-D-051](../docs/evidence/2026-12-28-cel-d-051-motion-and-scroll-edge.md); never seen on screen
+
+## VAL-SID-PIR-18 — Files show their own picture
+
+- **Status:** pending
+- **Related implementation:** `PIR-18`
+- **Requires:** `PIR-18` landed and deployed, Siderita reopened; a folder with a Windows executable, an AppImage, a desktop entry, a PDF, an EPUB, a comic and an ODT
+- **Procedure:** open the folder in grid and in list view, then open the file picker on it from another application
+- **Pass condition:** programs show their icon and documents their first page or cover, with a type tag on documents in the grid; a file with nothing inside keeps its glyph
+- **Result:** pending
+- **Evidence:** [PIR-18](../docs/evidence/2026-12-29-pir-18.md); never seen on screen

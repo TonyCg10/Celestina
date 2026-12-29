@@ -1,8 +1,9 @@
 //! Adding a program: the choice of file and home, a loose program's new
 //! prefix, the new `.lnk` files an installer leaves in the Start Menu (their
-//! targets read from the LinkInfo, bounded) and the modal of each stage.
+//! targets read by `celestina_fileart::lnk`) and the modal of each stage.
 
 use celestina_app::controls::RowState;
+use celestina_fileart::lnk::{read_lnk, windows_to_host};
 use std::{
     collections::BTreeSet,
     fs::{self, File},
@@ -28,97 +29,9 @@ use crate::copy;
 use pirita_io::library::{runner_layout, unique_dir, Entry, Library, RunnerInfo, StateError};
 use pirita_io::{native::FileKind, paths::Dirs, prefix, sandbox};
 
-/// The most bytes read from a `.lnk`.
-pub const MAX_LNK_BYTES: u64 = 64 * 1024;
 /// The deepest folder and the most entries the Start Menu walk visits.
 const MAX_DEPTH: usize = 6;
 const MAX_VISITED: usize = 2048;
-
-const HEADER_SIZE: usize = 0x4c;
-const HAS_ID_LIST: u32 = 1;
-const HAS_LINK_INFO: u32 = 1 << 1;
-const LOCAL_PATH: u32 = 1;
-
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    let end = at.checked_add(4)?;
-    Some(u32::from_le_bytes(bytes.get(at..end)?.try_into().ok()?))
-}
-
-fn u16_at(bytes: &[u8], at: usize) -> Option<usize> {
-    let end = at.checked_add(2)?;
-    Some(usize::from(u16::from_le_bytes(
-        bytes.get(at..end)?.try_into().ok()?,
-    )))
-}
-
-/// A NUL-ended ANSI string of `info` from `at`.
-fn ansi_at(info: &[u8], at: usize) -> Option<String> {
-    let rest = info.get(at..)?;
-    let end = rest.iter().position(|b| *b == 0)?;
-    let raw = &rest[..end];
-    Some(match std::str::from_utf8(raw) {
-        Ok(text) => text.to_owned(),
-        Err(_) => raw.iter().map(|b| char::from(*b)).collect(),
-    })
-}
-
-/// A NUL-ended UTF-16 string of `info` from `at`.
-fn wide_at(info: &[u8], at: usize) -> Option<String> {
-    let rest = info.get(at..)?;
-    let units: Vec<u16> = rest
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .take_while(|unit| *unit != 0)
-        .collect();
-    (units.len() * 2 < rest.len()).then(|| String::from_utf16_lossy(&units))
-}
-
-/// The local path a Windows shortcut points at (its LinkInfo's base path and
-/// suffix); `None` for a shortcut with no local path, a damaged one, or one
-/// over [`MAX_LNK_BYTES`].
-pub fn lnk_target(bytes: &[u8]) -> Option<String> {
-    if bytes.len() as u64 > MAX_LNK_BYTES || u32_at(bytes, 0)? != HEADER_SIZE as u32 {
-        return None;
-    }
-    let flags = u32_at(bytes, 0x14)?;
-    let mut at = HEADER_SIZE;
-    if flags & HAS_ID_LIST != 0 {
-        at = at.checked_add(2)?.checked_add(u16_at(bytes, at)?)?;
-    }
-    if flags & HAS_LINK_INFO == 0 {
-        return None;
-    }
-    let size = usize::try_from(u32_at(bytes, at)?).ok()?;
-    let info = bytes.get(at..at.checked_add(size)?)?;
-    let header = usize::try_from(u32_at(info, 4)?).ok()?;
-    if u32_at(info, 8)? & LOCAL_PATH == 0 {
-        return None;
-    }
-    let base = usize::try_from(u32_at(info, 16)?).ok()?;
-    let suffix = usize::try_from(u32_at(info, 24)?).ok()?;
-    let (base, suffix) = if header >= 0x24 {
-        let base_wide = usize::try_from(u32_at(info, 28)?).ok()?;
-        let suffix_wide = usize::try_from(u32_at(info, 32)?).ok()?;
-        (wide_at(info, base_wide)?, wide_at(info, suffix_wide)?)
-    } else {
-        (ansi_at(info, base)?, ansi_at(info, suffix)?)
-    };
-    let path = format!("{base}{suffix}");
-    (!path.is_empty()).then_some(path)
-}
-
-/// The target of the shortcut file `path`, reading at most [`MAX_LNK_BYTES`] + 1 bytes.
-pub fn read_lnk(path: &Path) -> Option<String> {
-    let mut bytes = Vec::new();
-    File::open(path)
-        .ok()?
-        .take(MAX_LNK_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    lnk_target(&bytes)
-}
 
 /// The Start Menu folders a prefix has: the shared one and each user's.
 pub fn start_menus(prefix: &Path) -> Vec<PathBuf> {
@@ -187,35 +100,6 @@ fn looks_like_uninstaller(name: &str) -> bool {
     ["uninstall", "desinstal", "unins0"]
         .iter()
         .any(|word| name.contains(word))
-}
-
-/// The host file a Windows path of the prefix's `C:` drive names; each part
-/// found by name or, failing that, ignoring case. `None` when it is not there.
-pub fn windows_to_host(prefix: &Path, windows: &str) -> Option<PathBuf> {
-    let rest = windows
-        .get(..2)
-        .filter(|drive| drive.eq_ignore_ascii_case("c:"))
-        .and_then(|_| windows.get(2..))?;
-    let mut path = prefix.join("drive_c");
-    for part in rest.split(['\\', '/']).filter(|part| !part.is_empty()) {
-        let exact = path.join(part);
-        path = if fs::symlink_metadata(&exact).is_ok() {
-            exact
-        } else {
-            fs::read_dir(&path)
-                .ok()?
-                .flatten()
-                .take(4096)
-                .find(|entry| {
-                    entry
-                        .file_name()
-                        .to_string_lossy()
-                        .eq_ignore_ascii_case(part)
-                })
-                .map(|entry| entry.path())?
-        };
-    }
-    path.is_file().then_some(path)
 }
 
 /// The shortcuts of `prefix` that were not in `before`, whose target is an

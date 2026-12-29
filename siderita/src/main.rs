@@ -12,6 +12,9 @@ use siderita::{
 };
 
 fn main() -> ExitCode {
+    // A child asked to draw a PDF or SVG does that and exits, before anything
+    // else exists.
+    celestina_fileart::worker::run_if_asked();
     let args = match Args::parse(std::env::args_os().skip(1)) {
         Ok(args) => args,
         Err(problem) => {

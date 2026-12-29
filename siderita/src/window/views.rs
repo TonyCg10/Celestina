@@ -11,7 +11,7 @@ use std::{
 };
 
 use celestina_app::{
-    controls::ThumbState,
+    controls::{ImageHandle, ThumbState},
     list::{list, ListState, Rows},
     FieldId, Key, Rect, View,
 };
@@ -20,7 +20,10 @@ use celestina_media::grid::{grid, GridState};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::{view, ButtonMask, Plate, PointerSpec};
 use siderita_core::compare_names;
-use siderita_parts::{selection::Placed, thumbnails::Pictures};
+use siderita_parts::{
+    selection::Placed,
+    thumbnails::{art_tag, Pictures},
+};
 use taffy::LengthPercentageAuto;
 
 use celestina_app_kit::selection;
@@ -237,6 +240,8 @@ fn name_node(entry: &Entry, style: TextStyle, renaming: bool, width: f32) -> Vie
 /// What a row needs besides its entry.
 #[derive(Clone, Copy)]
 pub struct RowState {
+    /// The file's own picture, shown in the tile once ready.
+    pub thumb: ThumbState,
     pub selected: bool,
     pub cut: bool,
     pub dim: bool,
@@ -251,6 +256,8 @@ pub struct RowState {
 /// The favourite star's disc in a row and in a grid cell (Qt's 13 and 19).
 const ROW_STAR: f32 = 13.0;
 const CELL_STAR: f32 = 19.0;
+/// The corner of a document's type tag. Token candidate.
+const TAG_RADIUS: f32 = 5.0;
 
 /// The star a favourite wears in the lower right of its `tile`-wide tile,
 /// `margin` in: a dark disc so it reads over a glyph or a photo alike.
@@ -271,6 +278,36 @@ fn star_badge(diameter: f32, tile: f32, margin: f32) -> View {
         )
         .tint(Role::GlyphAccentAmber),
     )
+}
+
+/// A document's type, in an accent capsule in the lower right of its cell's
+/// picture.
+fn type_tag(frame: &Frame<'_, '_>, tag: &str) -> View {
+    let style = TextStyle {
+        // One under the smallest label, so it follows the text scale.
+        size: frame.cx.theme.type_scale.mini - 1.0,
+        weight: Weight::Semibold,
+        tabular: false,
+        role: Role::AccentInk,
+    };
+    let mut plate = view::row(Key::named("siderita-cell-tag"))
+        .radius(TAG_RADIUS)
+        .fill(Role::Accent)
+        .padding_xy(5.0, 2.0) // style: allow fixed grid cell geometry
+        .absolute(0.0, 0.0);
+    plate.style.inset.left = LengthPercentageAuto::auto();
+    plate.style.inset.top = LengthPercentageAuto::auto();
+    plate.style.inset.right = LengthPercentageAuto::length(0.0);
+    plate.style.inset.bottom = LengthPercentageAuto::length(0.0);
+    plate.child(view::text(Key::named("siderita-cell-tag-text"), tag, style))
+}
+
+/// The picture of an entry filling its `side`-wide tile.
+fn tile_picture(key: &str, handle: ImageHandle, side: f32, radius: f32) -> View {
+    view::picture(Key::named(key), handle.id, handle.size, radius)
+        .size(side, side)
+        .at_once()
+        .absolute(0.0, 0.0)
 }
 
 /// The columns of the details table: tile, name, size, date and type.
@@ -304,18 +341,25 @@ pub fn row(frame: &Frame<'_, '_>, entry: &Entry, state: RowState) -> View {
     let room = state.width - TEXT_X - 24.0;
     let row_height = frame.cx.theme.metrics.large_row;
     let corner = frame.cx.theme.radius_sm;
-    let tile = frame
-        .centre(
-            view::col(Key::named("siderita-row-tile"))
-                .size(TILE, TILE)
-                .clip(),
-        )
-        .child(entry_icon(
+    let tile = frame.centre(
+        view::col(Key::named("siderita-row-tile"))
+            .size(TILE, TILE)
+            .clip(),
+    );
+    let tile = match state.thumb {
+        ThumbState::Ready(handle) => tile.child(tile_picture(
+            "siderita-row-picture",
+            handle,
+            TILE,
+            frame.cx.theme.radius_xs,
+        )),
+        _ => tile.child(entry_icon(
             Key::named("siderita-row-icon"),
             entry,
             if entry.is_folder() { TILE } else { 20.0 },
             frame.cx.theme,
-        ));
+        )),
+    };
     let tile = if state.starred {
         tile.child(star_badge(ROW_STAR, TILE, 1.0))
     } else {
@@ -534,6 +578,41 @@ pub fn item_tops(items: &[Option<usize>], row_height: f32) -> Vec<f32> {
     }))
 }
 
+/// The indexes of the entries whose rows are within one row of the `height`
+/// of the list shown at `offset`.
+pub fn rows_in_view(ordered: &[&Entry], row_height: f32, offset: f32, height: f32) -> Vec<usize> {
+    let items = list_items(ordered);
+    let tops = item_tops(&items, row_height);
+    items
+        .iter()
+        .zip(tops)
+        .filter(|(_, top)| *top + 2.0 * row_height > offset && *top < offset + height + row_height)
+        .filter_map(|(item, _)| *item)
+        .collect()
+}
+
+/// The entries whose pictures the view shows now: the grid's cells with a row
+/// of margin, or the list's rows.
+pub fn cells_in_view(
+    listed: &[&Entry],
+    grid: bool,
+    area: Rect,
+    offset: f32,
+    large_row: f32,
+) -> Vec<usize> {
+    if !grid {
+        return rows_in_view(listed, large_row, offset, area.h);
+    }
+    let cols = GRID.columns(area.w);
+    let (_, row) = GRID.cell_size(area.w);
+    if row <= 0.0 {
+        return Vec::new();
+    }
+    let first = ((offset / row).floor() as usize).saturating_sub(1);
+    let last = ((offset + area.h) / row).ceil() as usize + 1;
+    ((first * cols).min(listed.len())..(last * cols).min(listed.len())).collect()
+}
+
 /// The list over `ordered` entries (refs), at `viewport`. Entries that carry
 /// a section (a search's results) come under a header each.
 pub fn body(
@@ -542,6 +621,7 @@ pub fn body(
     marks: RowMarks<'_>,
     mode: ViewMode,
     state: &ListState,
+    pictures: &Pictures,
     viewport: Rect,
     utc_offset: i64,
 ) -> View {
@@ -576,6 +656,7 @@ pub fn body(
                     details: mode == ViewMode::Details,
                     width: viewport.w,
                     utc_offset,
+                    thumb: pictures.state(picture_key(&ordered[*e].path)),
                 },
             ),
             None => view::col(Key::named("siderita-list-footer"))
@@ -649,18 +730,17 @@ pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, 
         .size(tile_side, tile_side)
         .radius(frame.cx.theme.radius_sm)
         .clip();
+    let mut tag = None;
     let tile = match state.thumb {
-        ThumbState::Ready(handle) => tile.child(
-            view::picture(
-                Key::named("siderita-cell-picture"),
-                handle.id,
-                handle.size,
+        ThumbState::Ready(handle) => {
+            tag = art_tag(&entry.path).filter(|_| !entry.is_folder());
+            tile.child(tile_picture(
+                "siderita-cell-picture",
+                handle,
+                tile_side,
                 frame.cx.theme.radius_sm,
-            )
-            .size(tile_side, tile_side)
-            .at_once()
-            .absolute(0.0, 0.0),
-        ),
+            ))
+        }
         _ => tile.child(entry_icon(
             Key::named("siderita-cell-icon"),
             entry,
@@ -672,6 +752,10 @@ pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, 
         tile.child(star_badge(CELL_STAR, tile_side, 2.0))
     } else {
         tile
+    };
+    let tile = match tag {
+        Some(tag) => tile.child(type_tag(frame, tag)),
+        None => tile,
     };
     let name = entry.name();
     let mut text = view::col(Key::named("siderita-cell-text")).width(room);

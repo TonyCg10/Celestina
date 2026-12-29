@@ -34,10 +34,8 @@
 //!
 //! # Adoption
 //!
-//! No consumer calls [`read`], [`scan`] or [`find`] yet (ruling R-A3 keeps the
-//! unit that introduced them purely additive, so [`parse`] and
-//! [`application_dirs`] keep their behaviour). Siderita's `apps::apps_for_mime`
-//! and `ownicon::own_icon` move to them and off the Qt thread in `SID-H1-C`
+//! `celestina-fileart` calls [`read`] and [`scan`]. Siderita's
+//! `apps::apps_for_mime` moves to them in `SID-H1-C`
 //! (P-15), the shell launcher's `scan_entries` in `SURF-1-F` (P-17), and
 //! Hematita's per-id lookup in `HEM-H1-B` (P-18). When the last caller has
 //! moved, [`application_dirs`] and the raw [`parse`] lose their callers.

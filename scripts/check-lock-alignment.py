@@ -74,6 +74,21 @@ KNOWN = {
     ("calcita/Cargo.lock", "zune-jpeg", "0.5.17"),
     ("pirita/Cargo.lock", "nix", "0.29.0"),
     ("pirita/Cargo.lock", "hashbrown", "0.15.5"),
+} | {
+    # Siderita and Pirita draw PDF pages too (`celestina-fileart` over
+    # `calcita-render`, file art plan): the same rows as Calcita.
+    (lock, name, version)
+    for lock in (_SIDERITA, "pirita/Cargo.lock")
+    for name, version in (
+        ("nom", "8.0.0"),
+        ("weezl", "0.2.1"),
+        ("read-fonts", "0.46.0"),
+        ("read-fonts", "0.47.0"),
+        ("skrifa", "0.49.0"),
+        ("skrifa", "0.50.0"),
+        ("zune-core", "0.5.5"),
+        ("zune-jpeg", "0.5.17"),
+    )
 }
 
 
