@@ -117,7 +117,10 @@ impl SecretInput {
 /// look dresses it, drawing `input.state().dots()` dots inside; a click on
 /// it gives it the focus.
 pub fn secret_field(input: &SecretInput) -> View {
-    view::row(input.key()).interactive().focusable()
+    view::row(input.key())
+        .interactive()
+        .focusable()
+        .flat_press()
 }
 
 /// Drops an event that may carry typed text, wiping the text: it goes

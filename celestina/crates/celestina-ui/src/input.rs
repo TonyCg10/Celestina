@@ -991,6 +991,9 @@ fn intersect(a: Rect, b: Rect) -> Rect {
 /// How far node `id` sinks on a press: a row's plate by the theme's smaller
 /// row recoil, anything else by the press scale (DESIGN §7).
 fn press_scale(tree: &Tree, id: NodeId) -> f32 {
+    if tree.slot(id).is_some_and(|slot| slot.flat_press) {
+        return 1.0;
+    }
     match tree.slot(id).map(|slot| slot.plate) {
         Some(Plate::Row) => tree.row_press_scale,
         _ => tree.press_scale,
@@ -1544,6 +1547,23 @@ mod tests {
         assert!(!tree.is_animating(t0));
         ia.pointer(&mut tree, &release(100.0, 30.0), t0);
         assert_eq!(tree.scale(rows[0], t0), 1.0);
+    }
+
+    #[test]
+    fn a_flat_node_does_not_sink_on_a_press() {
+        let t0 = Instant::now();
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(
+            view::row(Key::named("box"))
+                .size(40.0, 20.0)
+                .interactive()
+                .flat_press(),
+            t0,
+        );
+        let Some(id) = tree.node_by_key(Key::named("box")) else {
+            panic!("no node");
+        };
+        assert_eq!(press_scale(&tree, id), 1.0);
     }
 
     #[test]

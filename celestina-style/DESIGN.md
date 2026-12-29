@@ -101,7 +101,8 @@ does not claim that a light scheme is implemented.
   use SineInOut80 `(0.33, 0, 0.2, 1)` or SineInOut90
   `(0.33, 0, 0.1, 1)`. Durations are steps of the ladder of §5.5.
 - Press recoil is approximately 0.96 scale over the fast step with a release
-  over the slow one.
+  over the slow one. An input box does not recoil: it is a place to type,
+  not a button.
   Linear timing is reserved for opacity-only changes.
 
 ## 3. Platform contract

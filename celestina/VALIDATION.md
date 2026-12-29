@@ -4299,3 +4299,14 @@ None has been run and none is closed by an agent.
 - **Pass condition:** each change shows at once, as before
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-CEL-D-054 — Input boxes do not sink
+
+- **Status:** pending
+- **Related implementation:** `CEL-D-054`
+- **Requires:** the landed and deployed shell and applications, restarted
+- **Procedure:** press a password box (an administrator prompt, a Wi-Fi
+  password, the keyring) and Berilo's address bar and home search box.
+- **Pass condition:** none of them shrinks under the press; buttons still do.
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

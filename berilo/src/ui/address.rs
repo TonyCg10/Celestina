@@ -620,7 +620,7 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: b
             editing
         };
     }
-    plate = plate.interactive().focusable();
+    plate = plate.interactive().focusable().flat_press();
     let mut key = true;
     if let Some(section) = ui.settings_page() {
         let title = crate::copy::SETTINGS_TEXTS

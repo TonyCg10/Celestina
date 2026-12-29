@@ -244,7 +244,7 @@ fn covered_field(
     );
     let mut node = view::row(key);
     if enabled {
-        node = node.interactive().focusable();
+        node = node.interactive().focusable().flat_press();
     }
     node.kind = ViewKind::Draw {
         parts: Vec::new(),

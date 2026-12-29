@@ -1,0 +1,33 @@
+# CEL-D-054 exact change inventory
+
+Base revision	f9320fb19e042a0f1e52f6ee38f293cf98ccf707
+Pathspec	berilo/src/ui/address.rs
+Pathspec	berilo/src/ui/home.rs
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-app-kit/src/secret.rs
+Pathspec	celestina/crates/celestina-app/src/controls/field.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	docs/evidence/2026-12-28-cel-d-054-inputs-do-not-sink.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-D-054.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	eee9db20f8d33da857fa1420dee172f7a696213638515082775062e1440763fa	berilo/src/ui/address.rs
+2	1	5ffc0bfc7eb2b5b30cdd19d88a7d5697c2d533f353daa496f92cfdde9ff47066	berilo/src/ui/home.rs
+2	1	9462fbbc90fa7f11692b72a90aa452a8fc4aa5cc0bedeec01ee18ffc3aec5989	celestina-style/DESIGN.md
+11	0	dfc4dea144490d5fce16ac9ac872c26227c42516acbae0e4be59a32e36efebbe	celestina/VALIDATION.md
+4	1	996d6b3e3da5fa905cf039cafe32e30536649690aad5b628a63f259ce122dfed	celestina/crates/celestina-app-kit/src/secret.rs
+1	1	1413fe29c717fa5bab68abdd2e17d3da8d19106a30db8ed04943c810c3dddbb6	celestina/crates/celestina-app/src/controls/field.rs
+20	0	3977024e71ce144d2dcbc7885643a0674be427291fe875dbb54bce157bed7f58	celestina/crates/celestina-ui/src/input.rs
+4	0	7ea38c5aef220c6981aa03f71502131c3b97a3d0bb9cb6a1e7ffec61edaaaef9	celestina/crates/celestina-ui/src/reconcile.rs
+2	0	e28109f6b89425ff87c954efb4214e2a2e0db39de25ca56b9c89c5d0ac449dc5	celestina/crates/celestina-ui/src/tree.rs
+10	0	fc3e61f74d56d420a6d81e88fe27a7d045ed478dd7c273b8c4915ff08cb28d95	celestina/crates/celestina-ui/src/view.rs
+41	0	616bf57ad81cd5a25520761f4597fcf7d77a2fbec45d9eddda72b1f92c21edb2	docs/evidence/2026-12-28-cel-d-054-inputs-do-not-sink.md
+33	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-D-054.numstat.tsv
+1	0	42c5f8125b16e40ca0feeb7a00cf1069a83a9b6d0b04fbadd4810d7bf7f42d5e	docs/plans/active/2026-11-25-cel-tracks-docs.md

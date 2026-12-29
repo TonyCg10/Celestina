@@ -306,7 +306,8 @@ fn search(ui: &Ui, width: f32, cx: &ViewCx<'_>) -> View {
         .fill(fill)
         .stroke(Role::DividerStrong)
         .interactive()
-        .focusable();
+        .focusable()
+        .flat_press();
     plate.child(line(
         Key::named("home-search-text"),
         &placeholder,
