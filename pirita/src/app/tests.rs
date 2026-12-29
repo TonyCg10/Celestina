@@ -4207,3 +4207,14 @@ fn script_cards_and_their_failures_fit() {
         }
     }
 }
+
+#[test]
+fn a_running_game_does_not_take_the_add_dialog_away() {
+    let mut window = fit_page_window(Page::Library);
+    window.add = Some(AddStage::Choose(Choice::new(
+        PathBuf::from("/x/Juego.exe"),
+        &fit_library(),
+    )));
+    window.installer_progress();
+    assert!(matches!(window.add, Some(AddStage::Choose(_))));
+}

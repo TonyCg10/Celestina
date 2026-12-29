@@ -1,0 +1,19 @@
+# PIR-16 exact change inventory
+
+Base revision	9d243c132751b5bbca0cb4924b324b3206f23100
+Pathspec	docs/evidence/2026-12-29-pir-16.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PIR-16.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	pirita/VALIDATION.md
+Pathspec	pirita/src/app/mod.rs
+Pathspec	pirita/src/app/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+41	0	e984cab9b3ef5cfdaae7324753c34771f7d89279a7ccecab18ef04fd5e76491d	docs/evidence/2026-12-29-pir-16.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PIR-16.numstat.tsv
+1	0	d9f2244c684aec3608c630ace3c853325951166075e051685945a22fe9030ae3	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	599297f997fd4f68b6b427c9d5810b9446d69cc2322907b3553ad54c2cc54fc5	pirita/VALIDATION.md
+7	2	7f83117e4301908e06b3bfa1f2fcafb482dceb7cc440a8cc023b5be573f6a350	pirita/src/app/mod.rs
+11	0	d4c248271b2029a3615ca91a79f3d7c1c0ab2d846b2525e0593154fc7c34efc3	pirita/src/app/tests.rs

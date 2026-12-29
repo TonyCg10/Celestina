@@ -2473,7 +2473,10 @@ impl Pirita {
                 Self::notice(cx, copy::NOTICE_ADD_FAILED, true);
             }
             Message::Candidates(list) => {
-                if let Some(AddStage::Scanning { dir, program }) = self.add.take() {
+                let scanning = self
+                    .add
+                    .take_if(|stage| matches!(stage, AddStage::Scanning { .. }));
+                if let Some(AddStage::Scanning { dir, program }) = scanning {
                     self.add = Some(AddStage::Propose {
                         dir,
                         program,
@@ -2512,7 +2515,9 @@ impl Pirita {
             program,
             before,
             was_live,
-        }) = self.add.take()
+        }) = self
+            .add
+            .take_if(|stage| matches!(stage, AddStage::Installing { .. }))
         else {
             return;
         };

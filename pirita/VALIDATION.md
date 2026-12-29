@@ -706,3 +706,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the strip and console mode are absent on the other workspace, which takes the keyboard as usual, and both are back on return with keyboard and pad working
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-61 — Adding a program while a game runs
+
+- **Status:** pending
+- **Related implementation:** `PIR-16`
+- **Requires:** a game running from Pirita
+- **Procedure:** open the add dialog, choose an executable and leave the dialog open for a minute before confirming
+- **Pass condition:** the dialog stays until confirmed or cancelled, and the program appears in the chosen environment
+- **Result:** not run by hand
+- **Evidence:** —
