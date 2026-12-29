@@ -1,0 +1,25 @@
+# PIR-15 exact change inventory
+
+Base revision	31120e47a6766f6ef1c961ba965e59481b974e17
+Pathspec	celestina-rs/crates/pirita-io/src/watch/output.rs
+Pathspec	docs/evidence/2026-12-29-pir-15.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PIR-15.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	pirita/VALIDATION.md
+Pathspec	pirita/run/src/run/centre.rs
+Pathspec	pirita/run/src/run/centre/bridge.rs
+Pathspec	pirita/run/src/run/centre/tests.rs
+Pathspec	pirita/src/over.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+28	2	372ab37261795fa679677a08e03b8a05b7e58dd1cf408110a65e8790d218e427	celestina-rs/crates/pirita-io/src/watch/output.rs
+38	0	e69133c73b50c27827e523e0662a9c669399c9612d5c67289e2512ae225a8b9b	docs/evidence/2026-12-29-pir-15.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PIR-15.numstat.tsv
+1	0	172e0d72a9209f73e11310f9f8f13f17fa429f7a9181fcc5f90f44492ce73156	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	a7eb3995ba783e5da093054e16027d57315fa6c473b00aafd9ac0acbdb581f90	pirita/VALIDATION.md
+17	1	a8b320c917e01ff3569c95c69ece45619c3fb97122df54d7882b8ee7010969d8	pirita/run/src/run/centre.rs
+34	0	c9f870145678d325834a86f37bf4d46232bc66f9b3cdd6ff2c2eed3b7a0b3d32	pirita/run/src/run/centre/bridge.rs
+18	0	e09657fad1d388720c89e2577a390481223d148c301e967db8ce73ddea971359	pirita/run/src/run/centre/tests.rs
+34	3	48e8bf96e6720a7b36b2270f103488537ede2ea6ccd8d9f90fcb472868a59353	pirita/src/over.rs

@@ -185,6 +185,8 @@ pub enum Msg {
     Resumed,
     /// The leave has finished: unmap the surface.
     Hide,
+    /// The game's workspace is no longer the one shown, or is again.
+    Away(bool),
     /// Play time, today and in all, with this session so far.
     Totals {
         today: u64,
@@ -239,6 +241,8 @@ pub struct Model {
     confirm: Option<Confirm>,
     /// "Cerrar el juego" was confirmed: the game is on its way out.
     closing: bool,
+    /// The game's workspace is not the one shown: nothing is drawn or heard.
+    away: bool,
     /// The entrance has started travelling (the second frame after showing).
     entered: bool,
     frames: u8,
@@ -256,6 +260,7 @@ impl Model {
             focus: Card::Resume,
             confirm: None,
             closing: false,
+            away: false,
             entered: false,
             frames: 0,
             input: LastInput::default(),
@@ -275,6 +280,7 @@ impl Model {
             }
             Msg::Paused { window_id } => self.paused(window_id),
             Msg::Resumed => {
+                self.away = false;
                 if self.phase == Phase::Shown {
                     self.phase = Phase::Leaving;
                     self.confirm = None;
@@ -287,6 +293,14 @@ impl Model {
                     return Effect::Hide;
                 }
                 Effect::None
+            }
+            Msg::Away(away) => {
+                self.away = away;
+                match self.phase {
+                    Phase::Shown if away => Effect::Hide,
+                    Phase::Shown => Effect::Show,
+                    _ => Effect::None,
+                }
             }
             Msg::Totals { today, total } => {
                 self.facts.today = today;
@@ -321,9 +335,11 @@ impl Model {
 
     fn paused(&mut self, window_id: Option<u64>) -> Effect {
         self.window_id = window_id;
+        // A strip already up stays as the last look left it.
         if self.phase == Phase::Shown {
             return Effect::None;
         }
+        self.away = false;
         self.phase = Phase::Shown;
         self.focus = Card::Resume;
         self.confirm = None;
@@ -354,7 +370,7 @@ impl Model {
     }
 
     pub fn handle(&mut self, input: Input) -> Effect {
-        if self.phase != Phase::Shown {
+        if self.phase != Phase::Shown || self.away {
             return Effect::None;
         }
         match (input, self.confirm) {

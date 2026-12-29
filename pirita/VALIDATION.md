@@ -696,3 +696,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the console opens and answers the pad at once each time, the paused strip answers it, and the game alone does while it plays
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-60 — The frozen screens stay with their game's workspace
+
+- **Status:** pending
+- **Related implementation:** `PIR-15`
+- **Requires:** a game running and a second workspace
+- **Procedure:** pause the game with `Mod+B S`, switch to another workspace and back; repeat after pausing it with PS
+- **Pass condition:** the strip and console mode are absent on the other workspace, which takes the keyboard as usual, and both are back on return with keyboard and pad working
+- **Result:** not run by hand
+- **Evidence:** —

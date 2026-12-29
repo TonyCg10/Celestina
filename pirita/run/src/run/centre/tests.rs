@@ -641,3 +641,21 @@ fn an_output_learnt_late_moves_the_shown_strip() {
         Effect::None
     );
 }
+
+#[test]
+fn the_strip_is_put_away_while_its_game_is_off_screen() {
+    let mut model = Model::new(Facts::default());
+    let paused = Msg::Paused { window_id: Some(7) };
+    assert_eq!(model.message(paused.clone()), Effect::Show);
+    assert_eq!(model.message(Msg::Away(true)), Effect::Hide);
+    assert_eq!(model.handle(Input::Accept), Effect::None, "unseen, unheard");
+    assert_eq!(model.message(Msg::Away(false)), Effect::Show);
+    assert_eq!(model.phase(), Phase::Shown);
+    assert_eq!(model.message(Msg::Away(true)), Effect::Hide);
+    assert_eq!(model.message(Msg::Resumed), Effect::None);
+    assert_eq!(
+        model.message(Msg::Away(false)),
+        Effect::None,
+        "already leaving"
+    );
+}

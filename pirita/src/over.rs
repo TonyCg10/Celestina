@@ -62,6 +62,9 @@ pub const NAMESPACE: &str = "pirita-over";
 
 /// How often the running games are looked at.
 const POLL: Duration = Duration::from_millis(500);
+/// How often the frozen game's workspace and the running games are looked at
+/// while the layer is up.
+const LOOK: Duration = Duration::from_millis(200);
 /// How often everything is read again, for the clock and the play times.
 const REREAD: Duration = Duration::from_secs(15);
 /// How long a layer that is leaving is waited for before giving up.
@@ -145,6 +148,8 @@ pub enum Msg {
     Pad(PadKind, PadEvent),
     CoverReady,
     Launched(ProgramId, Launched),
+    /// The frozen game's workspace is no longer the one shown, or is again.
+    Away(bool),
     /// The game was asked to go on: nothing more to show.
     Done,
     /// The game asked to go on did not: the watcher's strip takes over.
@@ -191,6 +196,8 @@ pub struct Over {
     pending: u32,
     /// The layer is done; it waits for its last writes.
     leaving: bool,
+    /// The frozen game is off screen: the layer is put away and takes no pad.
+    away: bool,
     /// The one-layer lock, let go as soon as this one is off screen.
     lock: Option<File>,
     /// The programs whose picked cover is still downloading.
@@ -220,6 +227,7 @@ impl Over {
             cancelled: BTreeSet::new(),
             pending: 0,
             leaving: false,
+            away: false,
             lock: None,
             covering: BTreeSet::new(),
             failed: Arc::default(),
@@ -615,7 +623,8 @@ impl Over {
             for problem in problems {
                 eprintln!("pirita: {problem}");
             }
-            let output = frozen_window(&own).and_then(output::output_of);
+            let frozen = frozen_window(&own);
+            let output = frozen.and_then(output::output_of);
             // Without the focus on its output the layer gets no keyboard.
             if let Some(name) = &output {
                 output::focus_output(name);
@@ -632,8 +641,18 @@ impl Over {
                 return;
             }
             let mut read_at = Instant::now();
+            let mut away = false;
             loop {
-                thread::sleep(POLL);
+                thread::sleep(LOOK);
+                // Unknown leaves things as they are.
+                if let Some(shown) = frozen.and_then(output::workspace_shown) {
+                    if away == shown {
+                        away = !shown;
+                        if !post(Msg::Away(away)) {
+                            return;
+                        }
+                    }
+                }
                 let now_live = source.live();
                 if now_live == live && read_at.elapsed() < REREAD {
                     continue;
@@ -729,9 +748,21 @@ impl App for Over {
                 }
             }
             Msg::Clock(clock) => self.console.set_clock(clock),
+            // A layer belongs to the output, not to the game's workspace.
+            Msg::Away(away) => {
+                self.away = away;
+                if self.shown && !self.leaving {
+                    if away {
+                        cx.hide_window();
+                    } else {
+                        cx.show_window();
+                        cx.focus(console::root_key());
+                    }
+                }
+            }
             // Guide is the watcher's: it resumes, and the layer sees it.
             Msg::Pad(kind, event) => {
-                if !self.shown || event == PadEvent::Guide {
+                if !self.shown || self.away || event == PadEvent::Guide {
                     return;
                 }
                 self.last_input.note(pad::InputDevice::Pad(kind));

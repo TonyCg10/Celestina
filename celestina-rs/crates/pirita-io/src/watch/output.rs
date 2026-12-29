@@ -172,6 +172,23 @@ fn output_over(socket: &Path, window_id: u64) -> Option<String> {
     Some(output.to_owned())
 }
 
+/// Whether the workspace of the niri window `window_id` is the one its
+/// output shows. A layer surface belongs to an output, not to a workspace, so
+/// one drawn over a game hides itself while this is false. `None` without
+/// niri or for an unknown window; blocks as [`output_of`].
+pub fn workspace_shown(window_id: u64) -> Option<bool> {
+    let socket = std::env::var_os("NIRI_SOCKET")?;
+    shown_over(Path::new(&socket), window_id)
+}
+
+fn shown_over(socket: &Path, window_id: u64) -> Option<bool> {
+    let until = Instant::now() + DEADLINE;
+    let windows = ask(socket, "Windows", until)?;
+    let workspace = entry(&windows, window_id)?.get("workspace_id")?.as_u64()?;
+    let workspaces = ask(socket, "Workspaces", until)?;
+    entry(&workspaces, workspace)?.get("is_active")?.as_bool()
+}
+
 fn entry(list: &Value, id: u64) -> Option<&Value> {
     list.as_array()?
         .iter()
@@ -219,8 +236,7 @@ mod tests {
     use super::*;
 
     const WINDOWS: &str = r#"{"Ok":{"Windows":[{"id":4,"workspace_id":2},{"id":7,"workspace_id":5},{"id":8,"workspace_id":null}]}}"#;
-    const WORKSPACES: &str =
-        r#"{"Ok":{"Workspaces":[{"id":2,"output":"DP-1"},{"id":5,"output":"HDMI-A-1"}]}}"#;
+    const WORKSPACES: &str = r#"{"Ok":{"Workspaces":[{"id":2,"output":"DP-1","is_active":true},{"id":5,"output":"HDMI-A-1","is_active":false}]}}"#;
 
     /// A niri that answers `connections` requests, one a connection.
     fn niri(name: &str, connections: usize) -> std::io::Result<PathBuf> {
@@ -242,6 +258,16 @@ mod tests {
             }
         });
         Ok(path)
+    }
+
+    #[test]
+    fn a_window_is_shown_while_its_workspace_is_the_active_one() -> std::io::Result<()> {
+        let path = niri("shown", 6)?;
+        assert_eq!(shown_over(&path, 4), Some(true));
+        assert_eq!(shown_over(&path, 7), Some(false));
+        assert_eq!(shown_over(&path, 8), None, "no workspace");
+        assert_eq!(shown_over(&path, 99), None, "no window");
+        Ok(())
     }
 
     #[test]

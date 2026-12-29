@@ -22,6 +22,9 @@ use super::{Command, Msg, HIDE_AFTER};
 use crate::run::state::{self, Ask, LiveState, Marker};
 
 /// Starts console mode; the flag is set if it ends badly.
+/// How often the strip's game is looked for on screen.
+const LOOK_EVERY: Duration = Duration::from_millis(200);
+
 type Opener = Box<dyn Fn(Arc<AtomicBool>) -> std::io::Result<()>>;
 /// [`Opener`] for the layer over one program's paused game.
 type OverOpener = Box<dyn Fn(&ProgramId, Arc<AtomicBool>) -> std::io::Result<()>>;
@@ -118,6 +121,9 @@ pub struct Bridge {
     base: Totals,
     started: u64,
     publisher: Publisher,
+    /// When to look again whether the paused game's workspace is shown.
+    look_at: Option<Instant>,
+    away: bool,
     closing: bool,
     /// What the window reads to badge the program; removed with the bridge.
     marker: Marker,
@@ -150,6 +156,8 @@ impl Bridge {
             base,
             started,
             publisher: Publisher::default(),
+            look_at: None,
+            away: false,
             closing: false,
             marker,
             runtime: celestina_core::xdg::runtime_dir().ok(),
@@ -260,6 +268,32 @@ impl Bridge {
                 (self.post)(Msg::Output(name));
             }
             (self.post)(msg);
+        }
+        self.look(state, now);
+    }
+
+    /// The strip is a layer of the output, so it is put away while the
+    /// paused game's workspace is not the one shown.
+    fn look(&mut self, state: PauseState, now: Instant) {
+        let PauseState::Paused {
+            window_id: Some(id),
+        } = state
+        else {
+            self.look_at = None;
+            self.away = false;
+            return;
+        };
+        if !self.publisher.is_shown() || self.look_at.is_some_and(|at| now < at) {
+            return;
+        }
+        self.look_at = Some(now + LOOK_EVERY);
+        // Unknown leaves things as they are.
+        let Some(shown) = output::workspace_shown(id) else {
+            return;
+        };
+        if self.away == shown {
+            self.away = !shown;
+            (self.post)(Msg::Away(self.away));
         }
     }
 
