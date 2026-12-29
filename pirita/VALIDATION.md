@@ -716,3 +716,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the dialog stays until confirmed or cancelled, and the program appears in the chosen environment
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-62 — Adding and installing from an environment
+
+- **Status:** pending
+- **Related implementation:** `PIR-17`
+- **Requires:** an environment, a Windows executable and an installer
+- **Procedure:** on the environment's page press the add button and pick the executable; go back, press the install button and pick the installer
+- **Pass condition:** the first is added to that environment with no dialog and its page opens; the second runs inside that environment and offers what it installed
+- **Result:** not run by hand
+- **Evidence:** —

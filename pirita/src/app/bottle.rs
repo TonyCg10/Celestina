@@ -99,6 +99,11 @@ pub fn add_key() -> Key {
     Key::named("pirita-bottle-add")
 }
 
+/// The "Instalar" button of the header: an installer run in this bottle.
+pub fn install_program_key() -> Key {
+    Key::named("pirita-bottle-install-program")
+}
+
 pub fn cancel_install_key() -> Key {
     Key::named("pirita-bottle-cancel-install")
 }

@@ -319,6 +319,8 @@ pub struct Pirita {
     dirs: Option<Dirs>,
     path: OsString,
     source: Arc<dyn ActivitySource>,
+    /// The bottle whose page asked for a file, and whether to install it.
+    add_into: Option<(pirita_core::BottleSlug, bool)>,
     posts: Posts<Message>,
     saver: Option<mpsc::Sender<SaveJob>>,
     library: Library,
@@ -487,6 +489,7 @@ impl Pirita {
             dirs,
             path,
             source,
+            add_into: None,
             posts: Posts::new(),
             saver: None,
             library: Library::default(),
@@ -1757,6 +1760,11 @@ impl Pirita {
     ) {
         let kind = kind.filter(|kind| *kind != FileKind::Unknown);
         match (exe_for, kind) {
+            (None, Some(kind)) if self.add_into.is_some() => {
+                if let Some((bottle, installer)) = self.add_into.take() {
+                    self.confirm_add(Choice::here(path, kind, bottle, installer), cx);
+                }
+            }
             (None, Some(kind)) if kind.is_native() => {
                 self.add = Some(AddStage::Choose(Choice::native(path, kind)));
             }
@@ -1866,10 +1874,15 @@ impl Pirita {
             self.open_search(cx);
         } else if key == library::add_key()
             || key == library::empty_add_key()
-            || key == bottle::add_key()
             || key == nav::add_key()
         {
+            self.add_into = None;
             cx.choose_open_filters(false, add_filters(), TAG_ADD);
+        } else if key == bottle::add_key() || key == bottle::install_program_key() {
+            if let Page::Bottle(slug) = &self.page {
+                self.add_into = Some((slug.clone(), key == bottle::install_program_key()));
+                cx.choose_open_filters(false, add_filters(), TAG_ADD);
+            }
         } else if key == library::console_key() {
             self.enter_console(cx);
         } else if key == hide_key() {
@@ -2587,6 +2600,14 @@ impl Pirita {
                     self.data_ready(),
                     cx,
                 ));
+                controls.push(button_with_icon(
+                    bottle::install_program_key(),
+                    "package",
+                    copy::INSTALL,
+                    ButtonKind::Normal,
+                    self.data_ready(),
+                    cx,
+                ));
                 controls.push(tool_button(
                     bottle::more_key(),
                     "settings",
@@ -2981,6 +3002,11 @@ impl App for Pirita {
         }
         match id {
             SHORTCUT_ADD if self.data_ready() => {
+                // As the header's button: a bottle's page needs no question.
+                self.add_into = match &self.page {
+                    Page::Bottle(slug) => Some((slug.clone(), false)),
+                    _ => None,
+                };
                 cx.choose_open_filters(false, add_filters(), TAG_ADD);
             }
             SHORTCUT_SEARCH if library::is_grid(&self.page) => self.open_search(cx),

@@ -301,6 +301,20 @@ pub struct Choice {
 }
 
 impl Choice {
+    /// A file picked from a bottle's page: there is nothing left to ask. A
+    /// Linux program uses no bottle and stays loose.
+    pub fn here(exe: PathBuf, kind: FileKind, bottle: BottleSlug, installer: bool) -> Choice {
+        if kind.is_native() {
+            return Choice::native(exe, kind);
+        }
+        Choice {
+            exe,
+            installer,
+            dest: Dest::Bottle(bottle),
+            native: None,
+        }
+    }
+
     /// A chosen file goes into the first bottle, or loose when there is none.
     pub fn new(exe: PathBuf, library: &Library) -> Choice {
         let dest = library.bottles().first().map_or(Dest::Loose, |bottle| {

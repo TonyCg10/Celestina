@@ -3398,7 +3398,11 @@ fn a_long_bottle_name_leaves_the_bar_controls_whole() {
     let window = bottle_page_window(name, vec![program("p1", "Uno", Home::Loose)]);
     let wide = fit_tree(&window, (1600.0, 800.0), 32.0);
     let side = Theme::dark().control.capsule_height;
-    let keys = [bottle::add_key(), bottle::more_key()];
+    let keys = [
+        bottle::add_key(),
+        bottle::install_program_key(),
+        bottle::more_key(),
+    ];
     for width in [720.0, 800.0] {
         let size = (width, 600.0);
         let tree = fit_tree(&window, size, 32.0);
@@ -4217,4 +4221,22 @@ fn a_running_game_does_not_take_the_add_dialog_away() {
     )));
     window.installer_progress();
     assert!(matches!(window.add, Some(AddStage::Choose(_))));
+}
+
+#[test]
+fn a_file_picked_on_a_bottle_page_goes_there_without_asking() {
+    use pirita_io::native::FileKind;
+    let bottle = fit_library().bottles()[0].file.bottle.slug.clone();
+    for installer in [false, true] {
+        let file = PathBuf::from("/x/Setup.exe");
+        let choice = Choice::here(file, FileKind::Windows, bottle.clone(), installer);
+        assert_eq!(choice.dest, Dest::Bottle(bottle.clone()));
+        assert_eq!(
+            choice.installer, installer,
+            "the button decides, not the name"
+        );
+    }
+    let native = Choice::here(PathBuf::from("/x/a.sh"), FileKind::Script, bottle, false);
+    assert_eq!(native.dest, Dest::Loose);
+    assert!(native.native.is_some());
 }
