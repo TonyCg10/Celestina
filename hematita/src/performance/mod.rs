@@ -185,7 +185,7 @@ impl Performance {
     /// reduced motion or before the first sample.
     fn run(&self, key: Key, cx: &ViewCx<'_>) -> f32 {
         let target = self.advanced as f32;
-        let shown = cx.glide(key, 0, target, Glide::linear(RUN));
+        let shown = cx.glide(key, 0, target, Glide::linear(RUN).paced());
         (target - shown).clamp(0.0, 1.0)
     }
 

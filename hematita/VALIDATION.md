@@ -469,3 +469,13 @@ one is no longer installed: to repeat a row, run `hematita` where it says
 - **Pass condition:** the graph is between 200 and 360 px high at any width; Use, Frequency and Cores are rows of one card in two columns; type follows the window ladder (body 14, title 20) and nothing is cut at text scale larger
 - **Result:** not run by hand
 - **Evidence:** a screenshot of anything that looks cramped, cut or off, with the window size
+
+## VAL-HEM-PERF-1 — The curves at about 30 frames a second
+
+- **Status:** pending
+- **Related implementation:** `PERF-1`
+- **Requires:** none
+- **Procedure:** open Performance and watch the large graph and the small ones for a minute, on the fastest monitor
+- **Pass condition:** the curves run left without visible steps
+- **Result:** not run by hand
+- **Evidence:** —

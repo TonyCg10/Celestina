@@ -99,12 +99,14 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::MatchRule;
 
 use crate::bus_signal::name_owner_change;
-use crate::connectivity::power::{Bus, CALL_TIMEOUT, RETRY_MAX, RETRY_START, TICK};
+use crate::connectivity::power::{Bus, CALL_TIMEOUT, RETRY_MAX, RETRY_START};
 use crate::providers::Worker;
 
 use super::view::UsageMap;
 use super::{StorageCommand, StorageEvent};
 
+/// How late a signal's news, a deadline or the shutdown flag may be seen.
+const TICK: Duration = Duration::from_millis(200);
 /// How often the tree is read with no signal at all.
 pub const SAFETY_POLL: Duration = Duration::from_secs(20);
 /// How long a plugged drive must stay unchanged before it is announced, and

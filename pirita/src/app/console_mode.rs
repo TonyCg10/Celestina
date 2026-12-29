@@ -65,7 +65,8 @@ impl Pirita {
         cx.redraw();
     }
 
-    /// Reads the gamepad for as long as the window's process lives.
+    /// Starts the gamepad's reader, which lives as long as the process;
+    /// [`Pirita::aim_pad`] says when it reads.
     pub(super) fn start_pad(&mut self) {
         if self.pad.is_some() {
             return;
@@ -75,6 +76,19 @@ impl Pirita {
                 delivery(Message::Pad(kind, event))
             }));
         }
+    }
+
+    /// Reads the gamepad only while [`Pirita::console_pad`] would answer it: a
+    /// game being played never pays for a second reader.
+    pub(super) fn aim_pad(&self) {
+        if let Some(pad) = &self.pad {
+            pad.listen(self.wants_pad());
+        }
+    }
+
+    pub(super) fn wants_pad(&self) -> bool {
+        let front = self.focused && !self.tray.visibility.hidden();
+        front || (self.in_console() && !self.activity.any_live())
     }
 
     /// Console mode ends; `stay` when the person left it for the window,

@@ -4,7 +4,9 @@
 //!
 //! One named thread behind the [`Worker`] guard takes [`AudioCommand`]s from a
 //! bounded queue ([`COMMAND_QUEUE`]; the loop gets a logged refusal beyond it
-//! and never waits) and publishes [`AudioEvent`]s as [`Message::Audio`].
+//! and never waits) and publishes [`AudioEvent`]s as [`Message::Audio`]. It
+//! sleeps until its [`Bell`] rings (a command, an observer line), a deadline of
+//! its own or [`Timing::tick`].
 //!
 //! Observing: a `pactl subscribe` child (served by `pipewire-pulse`) says
 //! *that* something changed; `wpctl get-volume` says *what*. Events are
@@ -37,7 +39,7 @@
 use std::io::{self, BufRead, Read};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -157,7 +159,8 @@ pub struct Timing {
     pub backoff_initial: Duration,
     /// The longest wait between respawns.
     pub backoff_max: Duration,
-    /// How long one loop turn waits for news.
+    /// The longest sleep with nothing due: how late the shutdown flag and a
+    /// dropped handle may be seen.
     pub tick: Duration,
     /// A burst of events or writes is followed by one graph read, this long
     /// after the last one (never postponed past four times this).
@@ -174,7 +177,7 @@ impl Default for Timing {
             poll: Duration::from_secs(2),
             backoff_initial: Duration::from_secs(1),
             backoff_max: Duration::from_secs(30),
-            tick: Duration::from_millis(25),
+            tick: Duration::from_millis(500),
             graph_settle: Duration::from_millis(250),
             link_settle: Duration::from_millis(500),
         }
@@ -185,6 +188,23 @@ impl Default for Timing {
 #[must_use]
 pub fn next_backoff(current: Duration, max: Duration) -> Duration {
     current.saturating_mul(2).min(max)
+}
+
+/// Wakes the worker. One ring may wait; more are the same news.
+#[derive(Clone, Debug)]
+pub struct Bell(SyncSender<()>);
+
+impl Bell {
+    fn new() -> (Self, Receiver<()>) {
+        let (ring, rung) = mpsc::sync_channel(1);
+        (Self(ring), rung)
+    }
+
+    /// Rings without waiting; call it after the news can be read.
+    pub fn ring(&self) {
+        // Full: a wake already waits. Disconnected: nobody to wake.
+        let _ = self.0.try_send(());
+    }
 }
 
 /// One read of the observer child.
@@ -200,8 +220,8 @@ pub enum ObserverRead {
 
 /// The running `pactl subscribe` child, or a fake of it.
 pub trait Observer: Send {
-    /// The next line, waiting at most `wait`.
-    fn next(&mut self, wait: Duration) -> ObserverRead;
+    /// The next line already here; never waits.
+    fn next(&mut self) -> ObserverRead;
     /// Kills and reaps the child. Called once before the observer is dropped.
     fn stop(&mut self);
 }
@@ -260,12 +280,13 @@ pub trait Environment: Send + 'static {
     /// The tool could not be run or refused.
     fn set_node_mute(&mut self, id: u32, mute: bool) -> io::Result<()>;
 
-    /// Starts the `pactl subscribe` child.
+    /// Starts the `pactl subscribe` child, which rings `bell` after each line
+    /// and when it ends.
     ///
     /// # Errors
     ///
     /// The child could not be started.
-    fn spawn_observer(&mut self) -> io::Result<Box<dyn Observer>>;
+    fn spawn_observer(&mut self, bell: Bell) -> io::Result<Box<dyn Observer>>;
 }
 
 /// `wpctl get-volume` arguments.
@@ -525,7 +546,7 @@ impl Environment for System {
         Self::wpctl(&set_node_mute_args(id, mute)).map(drop)
     }
 
-    fn spawn_observer(&mut self) -> io::Result<Box<dyn Observer>> {
+    fn spawn_observer(&mut self, bell: Bell) -> io::Result<Box<dyn Observer>> {
         let mut child = Command::new("pactl")
             .arg("subscribe")
             .env("LC_ALL", "C")
@@ -542,7 +563,14 @@ impl Environment for System {
         let reader = thread::Builder::new()
             .name("audio-pactl-lines".to_owned())
             .spawn(move || {
-                pump_lines(io::BufReader::new(stdout), |line| lines.send(line).is_ok());
+                pump_lines(io::BufReader::new(stdout), |line| {
+                    let sent = lines.send(line).is_ok();
+                    bell.ring();
+                    sent
+                });
+                // The queue reads as closed before the last ring.
+                drop(lines);
+                bell.ring();
             });
         match reader {
             Ok(reader) => Ok(Box::new(PactlChild {
@@ -609,14 +637,14 @@ struct PactlChild {
 }
 
 impl Observer for PactlChild {
-    fn next(&mut self, wait: Duration) -> ObserverRead {
+    fn next(&mut self) -> ObserverRead {
         let Some(received) = &self.received else {
             return ObserverRead::Closed;
         };
-        match received.recv_timeout(wait) {
+        match received.try_recv() {
             Ok(line) => ObserverRead::Line(line),
-            Err(RecvTimeoutError::Timeout) => ObserverRead::Pending,
-            Err(RecvTimeoutError::Disconnected) => ObserverRead::Closed,
+            Err(TryRecvError::Empty) => ObserverRead::Pending,
+            Err(TryRecvError::Disconnected) => ObserverRead::Closed,
         }
     }
 
@@ -645,7 +673,18 @@ impl Drop for PactlChild {
 /// The loop's handle on the worker: the bounded command queue.
 #[derive(Debug, Clone)]
 pub struct AudioProvider {
+    // Field order is drop order: the bell rings once the sender is gone.
     commands: SyncSender<AudioCommand>,
+    bell: RingOnDrop,
+}
+
+#[derive(Debug, Clone)]
+struct RingOnDrop(Bell);
+
+impl Drop for RingOnDrop {
+    fn drop(&mut self) {
+        self.0.ring();
+    }
 }
 
 impl AudioProvider {
@@ -657,7 +696,10 @@ impl AudioProvider {
     /// or the worker has stopped. It never blocks.
     pub fn request(&self, command: AudioCommand) -> Result<(), AudioCommand> {
         match self.commands.try_send(command) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                self.bell.0.ring();
+                Ok(())
+            }
             Err(TrySendError::Full(refused)) => {
                 tracing::warn!(?refused, "audio: the command queue is full; refused");
                 Err(refused)
@@ -675,7 +717,8 @@ impl AudioProvider {
 #[cfg(test)]
 pub(crate) fn test_handle() -> (AudioProvider, std::sync::mpsc::Receiver<AudioCommand>) {
     let (commands, queue) = std::sync::mpsc::sync_channel(COMMAND_QUEUE);
-    (AudioProvider { commands }, queue)
+    let bell = RingOnDrop(Bell::new().0);
+    (AudioProvider { commands, bell }, queue)
 }
 
 /// Starts the worker on the real system, publishing into `sender`.
@@ -710,11 +753,16 @@ pub fn spawn_with(
     publish: impl FnMut(Published) -> bool + Send + 'static,
 ) -> io::Result<(AudioProvider, Worker)> {
     let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
+    let (bell, rung) = Bell::new();
+    let provider = AudioProvider {
+        commands,
+        bell: RingOnDrop(bell.clone()),
+    };
     let flag = Arc::clone(shutdown);
     let worker = Worker::spawn("audio", shutdown, move || {
-        run(environment, timing, &queue, &flag, publish);
+        run(environment, timing, &queue, (&bell, &rung), &flag, publish);
     })?;
-    Ok((AudioProvider { commands }, worker))
+    Ok((provider, worker))
 }
 
 /// The observer's state: running, or down with the next respawn due.
@@ -861,6 +909,23 @@ impl<E: Environment, P: FnMut(Published) -> bool> Engine<E, P> {
 
     fn captures_ready(&self) -> bool {
         self.captures_due.is_some_and(|due| Instant::now() >= due)
+    }
+
+    /// How long the worker may sleep: until the first thing due, at most
+    /// [`Timing::tick`].
+    fn sleep_for(&self, watch: &Watch, pending: &Pending) -> Duration {
+        let down = watch.observer.is_none();
+        [
+            pending.due,
+            self.graph_due.map(|graph| graph.due),
+            self.captures_due,
+            down.then_some(watch.respawn_at),
+            down.then_some(watch.poll_at),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|due| due.saturating_duration_since(Instant::now()))
+        .fold(self.timing.tick, Duration::min)
     }
 
     /// Publishes the captures when they changed; a failed read keeps the last
@@ -1048,6 +1113,7 @@ fn run(
     environment: impl Environment,
     timing: Timing,
     queue: &Receiver<AudioCommand>,
+    bell: (&Bell, &Receiver<()>),
     shutdown: &AtomicBool,
     publish: impl FnMut(Published) -> bool,
 ) {
@@ -1074,7 +1140,7 @@ fn run(
 
     // The baseline: the first reading of both devices.
     if worker.command(AudioCommand::ReadBoth) && worker.refresh_captures() {
-        turns(&mut worker, &mut watch, &mut pending, queue, shutdown);
+        turns(&mut worker, &mut watch, &mut pending, queue, bell, shutdown);
     }
     if let Some(mut observer) = watch.observer.take() {
         observer.stop();
@@ -1086,6 +1152,7 @@ fn turns<E: Environment, P: FnMut(Published) -> bool>(
     watch: &mut Watch,
     pending: &mut Pending,
     queue: &Receiver<AudioCommand>,
+    (bell, rung): (&Bell, &Receiver<()>),
     shutdown: &AtomicBool,
 ) {
     let timing = worker.timing;
@@ -1093,6 +1160,8 @@ fn turns<E: Environment, P: FnMut(Published) -> bool>(
         if shutdown.load(Ordering::Acquire) {
             return;
         }
+        // The worker holds a bell itself, so this never reads as closed.
+        let _ = rung.recv_timeout(worker.sleep_for(watch, pending));
 
         // Commands first: a key press never waits behind the observer.
         for _ in 0..COMMAND_QUEUE {
@@ -1109,10 +1178,13 @@ fn turns<E: Environment, P: FnMut(Published) -> bool>(
 
         let now = Instant::now();
         if let Some(observer) = watch.observer.as_mut() {
-            let mut wait = timing.tick;
-            for _ in 0..LINES_PER_TURN {
-                match observer.next(wait) {
+            for read in 1..=LINES_PER_TURN {
+                match observer.next() {
                     ObserverRead::Line(line) => {
+                        if read == LINES_PER_TURN {
+                            // Lines past the bound may have no ring left.
+                            bell.ring();
+                        }
                         // A line from the child proves it works again.
                         watch.backoff = timing.backoff_initial;
                         if let Some(event) = parse_pactl_event(&line) {
@@ -1123,7 +1195,6 @@ fn turns<E: Environment, P: FnMut(Published) -> bool>(
                             }
                             worker.note_graph(seen);
                         }
-                        wait = Duration::ZERO;
                     }
                     ObserverRead::Pending => break,
                     ObserverRead::Closed => {
@@ -1140,9 +1211,8 @@ fn turns<E: Environment, P: FnMut(Published) -> bool>(
                 }
             }
         } else {
-            thread::sleep(timing.tick);
             if now >= watch.respawn_at {
-                match worker.environment.spawn_observer() {
+                match worker.environment.spawn_observer(bell.clone()) {
                     Ok(observer) => {
                         watch.observer = Some(observer);
                         // Whatever changed while it was down.
@@ -1243,7 +1313,16 @@ mod tests {
         /// One entry per spawn attempt; empty means "fail".
         spawn_ok: VecDeque<bool>,
         feed: Option<mpsc::Sender<ObserverRead>>,
+        bell: Option<Bell>,
         stops: usize,
+    }
+
+    impl Fake {
+        fn ring(&self) {
+            if let Some(bell) = &self.bell {
+                bell.ring();
+            }
+        }
     }
 
     #[derive(Clone, Default)]
@@ -1258,11 +1337,15 @@ mod tests {
                 if let Some(feed) = &fake.feed {
                     let _ = feed.send(ObserverRead::Line(text.to_owned()));
                 }
+                fake.ring();
             });
         }
         /// The child dies: the feed is dropped.
         fn kill_child(&self) {
-            self.with(|fake| fake.feed = None);
+            self.with(|fake| {
+                fake.feed = None;
+                fake.ring();
+            });
         }
     }
 
@@ -1272,11 +1355,11 @@ mod tests {
     }
 
     impl Observer for FakeObserver {
-        fn next(&mut self, wait: Duration) -> ObserverRead {
-            match self.lines.recv_timeout(wait) {
+        fn next(&mut self) -> ObserverRead {
+            match self.lines.try_recv() {
                 Ok(read) => read,
-                Err(RecvTimeoutError::Timeout) => ObserverRead::Pending,
-                Err(RecvTimeoutError::Disconnected) => ObserverRead::Closed,
+                Err(TryRecvError::Empty) => ObserverRead::Pending,
+                Err(TryRecvError::Disconnected) => ObserverRead::Closed,
             }
         }
         fn stop(&mut self) {
@@ -1345,13 +1428,14 @@ mod tests {
             });
             Ok(())
         }
-        fn spawn_observer(&mut self) -> io::Result<Box<dyn Observer>> {
+        fn spawn_observer(&mut self, bell: Bell) -> io::Result<Box<dyn Observer>> {
             let env = self.clone();
             self.with(|fake| {
                 fake.spawns.push(Instant::now());
                 if fake.spawn_ok.pop_front().unwrap_or(false) {
                     let (feed, lines) = mpsc::channel();
                     fake.feed = Some(feed);
+                    fake.bell = Some(bell);
                     Ok(Box::new(FakeObserver { env, lines }) as Box<dyn Observer>)
                 } else {
                     Err(io::Error::other("no pactl"))
@@ -1486,7 +1570,10 @@ mod tests {
     #[test]
     fn a_full_queue_refuses_and_never_blocks() {
         let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
-        let provider = AudioProvider { commands };
+        let provider = AudioProvider {
+            commands,
+            bell: RingOnDrop(Bell::new().0),
+        };
         for _ in 0..COMMAND_QUEUE {
             assert_eq!(provider.request(AudioCommand::ReadBoth), Ok(()));
         }
@@ -1574,6 +1661,100 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
         assert!(shutdown.load(Ordering::Acquire));
         assert_eq!(env.with(|f| f.stops), 1);
+    }
+
+    #[test]
+    fn a_command_and_an_observer_line_wake_a_sleeping_worker() {
+        let env = FakeEnv::default();
+        env.with(|f| {
+            f.levels = [level(40), level(70)];
+            f.spawn_ok.push_back(true);
+        });
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let timing = Timing {
+            tick: Duration::from_secs(20),
+            ..fast()
+        };
+        let events: Events = Arc::default();
+        let seen = Arc::clone(&events);
+        let (provider, worker) = spawn_with(env.clone(), timing, &shutdown, move |published| {
+            if let Published::Level(event) = published {
+                seen.lock().expect("events").push(event);
+            }
+            true
+        })
+        .expect("the worker starts");
+        wait_until("the observer", || env.with(|f| f.feed.is_some()));
+        // The respawn's own reading of both devices, then sleep.
+        thread::sleep(Duration::from_millis(200));
+        let idle = env.with(|f| f.reads);
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(env.with(|f| f.reads), idle);
+
+        let set = AudioCommand::SetVolume {
+            device: Device::Output,
+            percent: 15,
+        };
+        assert_eq!(provider.request(set), Ok(()));
+        wait_until("the command", || {
+            snapshot(&events)
+                .last()
+                .is_some_and(|e| e.level == level(15))
+        });
+        env.with(|f| f.levels[1] = level(20));
+        env.line("Event 'change' on source #3");
+        wait_until("the line", || {
+            snapshot(&events)
+                .last()
+                .is_some_and(|e| e.level == level(20))
+        });
+        // The dropped handle wakes the worker, so the join does not sleep out the tick.
+        drop(provider);
+        let started = Instant::now();
+        worker.join();
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_backlog_longer_than_a_turn_is_read_without_another_ring() {
+        let env = FakeEnv::default();
+        env.with(|f| {
+            f.levels = [level(40), level(70)];
+            f.spawn_ok.push_back(true);
+        });
+        let timing = Timing {
+            tick: Duration::from_secs(20),
+            ..fast()
+        };
+        let events: Events = Arc::default();
+        let seen = Arc::clone(&events);
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let (provider, worker) = spawn_with(env.clone(), timing, &shutdown, move |published| {
+            if let Published::Level(event) = published {
+                seen.lock().expect("events").push(event);
+            }
+            true
+        })
+        .expect("the worker starts");
+        wait_until("the observer", || env.with(|f| f.feed.is_some()));
+        thread::sleep(Duration::from_millis(200));
+        env.with(|f| {
+            f.levels[0] = level(20);
+            let feed = f.feed.as_ref().expect("the observer");
+            for _ in 0..LINES_PER_TURN * 2 {
+                let _ = feed.send(ObserverRead::Line("noise".to_owned()));
+            }
+            let change = "Event 'change' on sink #3".to_owned();
+            let _ = feed.send(ObserverRead::Line(change));
+            f.ring();
+        });
+        wait_until("the change behind the noise", || {
+            snapshot(&events)
+                .last()
+                .is_some_and(|e| e.level == level(20))
+        });
+        drop(provider);
+        worker.join();
     }
 
     #[test]

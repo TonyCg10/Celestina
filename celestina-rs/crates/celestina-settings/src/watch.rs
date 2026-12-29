@@ -7,7 +7,7 @@
 //! answers differs from the last one, so a rewrite of the same bytes — or an
 //! unrelated file in `~/.config/celestina` — is silent.
 //!
-//! One debouncer path serves every follower: [`watch_files`] takes the files
+//! One watch path serves every follower: [`watch_files`] takes the files
 //! to watch and a loader, so [`watch`] (the appearance file) and
 //! [`crate::look::follow_look`] (the appearance file and the wallpaper palette)
 //! share it.
@@ -17,17 +17,17 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use notify_debouncer_full::notify::{EventKind, RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
+use notify_debouncer_full::notify::Event;
 
 use crate::appearance::{load, load_from, located};
+use crate::quiet::QuietWatch;
 use crate::{Appearance, SettingsError};
 
 const COALESCE: Duration = Duration::from_millis(300);
 
 /// A running watch. Dropping it stops the watcher and its thread.
 pub struct WatchHandle {
-    _debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+    _watch: QuietWatch,
 }
 
 /// Calls `on_change` on the watcher's thread with the new appearance each time
@@ -104,22 +104,14 @@ where
     }
 
     let mut last = read();
-    let mut debouncer = new_debouncer(COALESCE, None, move |result: DebounceEventResult| {
-        let concerned = match &result {
-            Ok(events) => events.iter().any(|event| {
-                !matches!(event.event.kind, EventKind::Access(_))
-                    && event.event.paths.iter().any(|changed| {
-                        changed
-                            .file_name()
-                            .is_some_and(|name| names.iter().any(|known| known == name))
-                    })
-            }),
-            // Lost events: a file may have changed unseen, so read.
-            Err(_) => true,
-        };
-        if !concerned {
-            return;
-        }
+    let concerns = move |event: &Event| {
+        event.paths.iter().any(|changed| {
+            changed
+                .file_name()
+                .is_some_and(|name| names.iter().any(|known| known == name))
+        })
+    };
+    let mut watch = QuietWatch::new(COALESCE, concerns, move || {
         let next = read();
         if next != last {
             last = next.clone();
@@ -131,7 +123,7 @@ where
         source,
     })?;
     for (index, directory) in usable.into_iter().enumerate() {
-        match debouncer.watch(&directory, RecursiveMode::NonRecursive) {
+        match watch.watch(&directory) {
             Ok(()) => {}
             Err(source) if index == 0 => {
                 return Err(SettingsError::Watch {
@@ -145,9 +137,7 @@ where
             ),
         }
     }
-    Ok(WatchHandle {
-        _debouncer: debouncer,
-    })
+    Ok(WatchHandle { _watch: watch })
 }
 
 /// A running [`follow`]. Dropping it ends the follower's thread, which drops

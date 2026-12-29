@@ -33,7 +33,7 @@ use crate::message::Message;
 /// How often the counters are read.
 pub const INTERVAL: Duration = Duration::from_secs(2);
 /// How often the wait between samples looks at the shutdown flag.
-const POLL: Duration = Duration::from_millis(100);
+const POLL: Duration = Duration::from_millis(500);
 /// How many samples each history keeps, oldest first.
 pub const HISTORY_LEN: usize = 60;
 /// The most `/proc/stat` bytes read (the aggregate line comes first).

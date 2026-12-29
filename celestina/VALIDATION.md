@@ -4289,3 +4289,13 @@ None has been run and none is closed by an agent.
   the pasted password shows as dots.
 - **Result:** pending
 - **Evidence:** [CEL-D-053](../docs/evidence/2026-12-28-cel-d-053-press-feel-and-berilo-fixes.md); never seen on screen
+
+## VAL-CEL-PERF-1 — The shell answers as before with its threads asleep
+
+- **Status:** pending
+- **Related implementation:** `PERF-1`
+- **Requires:** the shell restarted after the landing
+- **Procedure:** turn the volume wheel fast and press mute; copy and paste from the clipboard history; switch night light on and off; change a setting in Cuprita; plug or change the default audio output
+- **Pass condition:** each change shows at once, as before
+- **Result:** not run by hand
+- **Evidence:** —

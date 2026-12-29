@@ -19,8 +19,10 @@
 //! - a full socket (`WouldBlock` on flush) or a wake without a whole message
 //!   (`WouldBlock` on read) is retried on the next pump, bounded by the
 //!   caller's deadline, never treated as a lost connection;
-//! - [`offer`] is the bounded command queue's one refusal rule: full is
-//!   busy, disconnected is gone.
+//! - [`Commands`] is a handle's side of the bounded command queue, with its
+//!   one refusal rule: full is busy, disconnected is gone;
+//! - [`Wake`] is the eventfd that cuts an idle wait short
+//!   ([`Link::pump_woken`]) when a command is queued or a handle dropped.
 //!
 //! What differs per worker stays with the worker: its globals, its own
 //! reasons to stop (passed to [`Link::pump`] and [`Link::sync`] as a check
@@ -29,11 +31,13 @@
 //! The capture worker (`crate::capture`, CEL-2-L) opens its connection
 //! through this same pump, so its flood cap and bounded waits are these.
 
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
+use std::os::fd::OwnedFd;
 use std::sync::mpsc::{SyncSender, TrySendError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rustix::event::{poll, PollFd, PollFlags, Timespec};
+use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use rustix::io::Errno;
 use wayland_client::backend::WaylandError;
 use wayland_client::protocol::{wl_callback, wl_registry};
@@ -45,9 +49,11 @@ pub const COMMAND_QUEUE: usize = 4;
 /// The reason reported when the session offers no connection or not the
 /// globals a duty needs.
 pub const UNAVAILABLE: &str = "unavailable";
-/// How often a worker looks at its queue, its connection and the shutdown
-/// flag.
+/// The step of a bounded wait that nothing wakes: a sync, a sweep, a pipe.
 pub(crate) const POLL: Duration = Duration::from_millis(25);
+/// The longest a worker with nothing to do waits before it looks at its
+/// shutdown flag; commands and compositor events wake it sooner.
+pub(crate) const IDLE: Duration = Duration::from_millis(500);
 /// How long the compositor has to answer one display sync.
 pub(crate) const SYNC_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -78,12 +84,68 @@ pub(crate) trait QueueRefusal {
     const GONE: Self;
 }
 
-/// Offers `command` to a worker's bounded queue without waiting.
-pub(crate) fn offer<T, R: QueueRefusal>(queue: &SyncSender<T>, command: T) -> Result<(), R> {
-    queue.try_send(command).map_err(|error| match error {
-        TrySendError::Full(_) => R::BUSY,
-        TrySendError::Disconnected(_) => R::GONE,
-    })
+/// The descriptor that wakes a worker waiting on its connection.
+#[derive(Clone, Debug)]
+pub(crate) struct Wake(Arc<OwnedFd>);
+
+impl Wake {
+    pub(crate) fn new() -> io::Result<Self> {
+        let fd = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
+        Ok(Self(Arc::new(fd)))
+    }
+
+    fn ring(&self) {
+        // The only refusal is a full counter, which is already awake.
+        let _ = rustix::io::write(&*self.0, &1_u64.to_ne_bytes());
+    }
+
+    /// One read empties the counter, however often it was rung.
+    fn clear(&self) {
+        let mut count = [0_u8; 8];
+        let _ = rustix::io::read(&*self.0, &mut count);
+    }
+}
+
+#[derive(Clone, Debug)]
+struct RingOnDrop(Wake);
+
+impl Drop for RingOnDrop {
+    fn drop(&mut self) {
+        self.0.ring();
+    }
+}
+
+/// A handle's side of a worker's bounded command queue.
+#[derive(Clone, Debug)]
+pub(crate) struct Commands<T> {
+    // Field order is drop order: the worker is woken after the sender is
+    // gone, so it finds the queue disconnected.
+    queue: SyncSender<T>,
+    wake: RingOnDrop,
+}
+
+impl<T> Commands<T> {
+    pub(crate) fn new(queue: SyncSender<T>, wake: &Wake) -> Self {
+        Self {
+            queue,
+            wake: RingOnDrop(wake.clone()),
+        }
+    }
+
+    /// Offers `command` without waiting and wakes the worker.
+    pub(crate) fn offer<R: QueueRefusal>(&self, command: T) -> Result<(), R> {
+        self.queue.try_send(command).map_err(|error| match error {
+            TrySendError::Full(_) => R::BUSY,
+            TrySendError::Disconnected(_) => R::GONE,
+        })?;
+        self.wake();
+        Ok(())
+    }
+
+    /// Wakes the worker without a command, for a flag it has to look at.
+    pub(crate) fn wake(&self) {
+        self.wake.0.ring();
+    }
 }
 
 /// Whether `error` only says "not now": the socket is full, or it woke
@@ -215,19 +277,50 @@ where
         timeout: Duration,
         check: impl Fn(&S) -> Result<(), L>,
     ) -> Result<(), L> {
+        self.pump_woken(timeout, None, check)
+    }
+
+    /// [`Link::pump`] whose wait also ends when `wake` is rung, which this
+    /// empties. It does not wait while events are still to be taken.
+    pub(crate) fn pump_woken<L: From<Lost>>(
+        &mut self,
+        timeout: Duration,
+        wake: Option<&Wake>,
+        check: impl Fn(&S) -> Result<(), L>,
+    ) -> Result<(), L> {
         self.queue
             .dispatch_pending(&mut self.wire)
             .map_err(Lost::Dispatch)?;
         self.flush()?;
         if let Some(guard) = self.queue.prepare_read() {
-            let fd = guard.connection_fd();
-            let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+            let timeout = if wake.is_some() && !self.wire.events.is_empty() {
+                Duration::ZERO
+            } else {
+                timeout
+            };
             let timeout = Timespec::try_from(timeout).unwrap_or(Timespec {
                 tv_sec: 0,
                 tv_nsec: 25_000_000,
             });
-            match poll(&mut fds, Some(&timeout)) {
-                Ok(count) if count > 0 => was_read(guard.read())?,
+            let fd = guard.connection_fd();
+            let socket = PollFd::new(&fd, PollFlags::IN);
+            let (waited, readable) = match wake {
+                Some(wake) => {
+                    let mut fds = [socket, PollFd::new(&*wake.0, PollFlags::IN)];
+                    let waited = poll(&mut fds, Some(&timeout));
+                    if waited.is_ok() && !fds[1].revents().is_empty() {
+                        wake.clear();
+                    }
+                    (waited, !fds[0].revents().is_empty())
+                }
+                None => {
+                    let mut fds = [socket];
+                    let waited = poll(&mut fds, Some(&timeout));
+                    (waited, !fds[0].revents().is_empty())
+                }
+            };
+            match waited {
+                Ok(_) if readable => was_read(guard.read())?,
                 Ok(_) | Err(Errno::INTR) => drop(guard),
                 Err(error) => return Err(Lost::Poll(error).into()),
             }
@@ -265,6 +358,19 @@ where
 }
 
 #[cfg(test)]
+impl<S: 'static, E: 'static> Link<S, E>
+where
+    Wire<S, E>: Dispatch<wl_registry::WlRegistry, ()>,
+{
+    /// A link whose other end is the test, standing in for the compositor.
+    pub(crate) fn test_pair(state: S, limit: usize) -> (Self, std::os::unix::net::UnixStream) {
+        let (client, peer) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        let connection = Connection::from_socket(client).expect("a connection over it");
+        (Self::over(connection, state, limit), peer)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{self, Read, Write};
@@ -292,14 +398,13 @@ mod tests {
     /// A connection whose other end is the test, standing in for the
     /// compositor.
     fn pair() -> (Link<Bare, ()>, UnixStream) {
-        let (client, peer) = UnixStream::pair().expect("a socket pair");
+        let (link, peer) = Link::test_pair(Bare, 8);
         // The stand-in compositor threads read with `read_exact`: a bounded
         // read turns a request that never comes into a failure instead of a
         // test that never ends (round 10).
         peer.set_read_timeout(Some(Duration::from_secs(20)))
             .expect("a read deadline");
-        let connection = Connection::from_socket(client).expect("a connection over it");
-        (Link::over(connection, Bare, 8), peer)
+        (link, peer)
     }
 
     fn io(kind: ErrorKind) -> WaylandError {
@@ -427,9 +532,45 @@ mod tests {
     #[test]
     fn a_full_queue_is_busy_and_a_dropped_one_is_gone() {
         let (queue, worker) = mpsc::sync_channel(1);
-        assert_eq!(offer::<_, Said>(&queue, 1), Ok(()));
-        assert_eq!(offer::<_, Said>(&queue, 2), Err(Said::Busy));
+        let commands = Commands::new(queue, &Wake::new().expect("an eventfd"));
+        assert_eq!(commands.offer::<Said>(1), Ok(()));
+        assert_eq!(commands.offer::<Said>(2), Err(Said::Busy));
         drop(worker);
-        assert_eq!(offer::<_, Said>(&queue, 3), Err(Said::Gone));
+        assert_eq!(commands.offer::<Said>(3), Err(Said::Gone));
+    }
+
+    fn pumped(link: &mut Link<Bare, ()>, wake: &Wake, timeout: Duration) -> Duration {
+        let started = Instant::now();
+        let outcome = link.pump_woken(timeout, Some(wake), no_check);
+        assert!(outcome.is_ok(), "{outcome:?}");
+        started.elapsed()
+    }
+
+    #[test]
+    fn a_command_and_a_dropped_handle_wake_one_wait_each() {
+        let (mut link, peer) = pair();
+        let wake = Wake::new().expect("an eventfd");
+        let (queue, _worker) = mpsc::sync_channel(COMMAND_QUEUE);
+        let commands = Commands::new(queue, &wake);
+        let long = Duration::from_secs(20);
+        let soon = Duration::from_secs(5);
+        let quiet = Duration::from_millis(60);
+
+        assert_eq!(commands.offer::<Said>(1), Ok(()));
+        assert_eq!(commands.offer::<Said>(2), Ok(()));
+        assert!(pumped(&mut link, &wake, long) < soon);
+        assert!(
+            pumped(&mut link, &wake, quiet) >= quiet,
+            "the wake is emptied"
+        );
+
+        let ringer = thread::spawn(move || {
+            thread::sleep(quiet);
+            drop(commands);
+        });
+        assert!(pumped(&mut link, &wake, long) < soon);
+        assert!(ringer.join().is_ok());
+        assert!(pumped(&mut link, &wake, quiet) >= quiet);
+        drop(peer);
     }
 }

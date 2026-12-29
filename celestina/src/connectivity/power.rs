@@ -34,8 +34,9 @@
 //!   sections, profile names over 32 bytes are dropped, the list is scanned
 //!   to 1024 entries, and no error text reaches the journal: a log line
 //!   carries a fixed kind token (`PowerError::kind`).
-//! - Every wait is at most [`TICK`], so the shutdown flag is seen at that
-//!   interval; the longest a call can hold the worker is [`CALL_TIMEOUT`].
+//! - Every wait ends at the next read or deadline due, and after [`TICK`] at
+//!   the latest, so the shutdown flag is seen at that interval; the longest a
+//!   call can hold the worker is [`CALL_TIMEOUT`].
 //!
 //! `PowerEvent` is wrapped by the caller into the loop's message, for
 //! example `|event| sender.send(Message::Connectivity(ConnectivityEvent::Power(event))).is_ok()`.
@@ -68,7 +69,7 @@ pub const RETRY_MAX: Duration = Duration::from_secs(60);
 /// The longest one method call may hold the worker.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 /// The longest the worker sleeps without looking at the shutdown flag.
-pub const TICK: Duration = Duration::from_millis(200);
+pub const TICK: Duration = Duration::from_millis(500);
 /// Commands that may wait for the worker; more are refused.
 pub const COMMAND_QUEUE: usize = 4;
 /// The longest error text kept for the journal.
@@ -586,7 +587,7 @@ fn run(
             return;
         }
         let mut events = Vec::new();
-        match queue.recv_timeout(TICK) {
+        match queue.recv_timeout(sleep_for(&state, Instant::now())) {
             Ok(first) => {
                 let batch: Vec<PowerCommand> = std::iter::once(first)
                     .chain(queue.try_iter().take(COMMAND_QUEUE))
@@ -617,6 +618,19 @@ fn run(
             }
         }
     }
+}
+
+/// How long the worker may sleep before a read or a pending deadline is due.
+fn sleep_for(state: &State, now: Instant) -> Duration {
+    [
+        Some(state.battery.next),
+        Some(state.profiles.next),
+        state.pending.next_deadline(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|at| at.saturating_duration_since(now))
+    .fold(TICK, Duration::min)
 }
 
 /// Reads whatever is due and queues the changes.

@@ -171,9 +171,9 @@ thiserror = "2"
 # `process` feature).
 rustix = { workspace = true, features = ["fs", "event", "net", "process"] }
 # The shell follows its own `shell.json` live (CEL-2-E: the wallpaper duty
-# turns on and off without a restart), with the same debounced directory
-# watch `celestina-settings` uses for the appearance file; the version is the
-# one already in the lockfile through that crate.
+# turns on and off without a restart), with the directory
+# watch `celestina-settings` owns (`QuietWatch`); from here only `notify`'s
+# types are named. The version is the one already in the lockfile.
 notify-debouncer-full = "0.5"
 # CEL-2-B: the energy workers own a Wayland connection of their own (idle
 # notification and gamma control), apart from the Island's runtime, so a

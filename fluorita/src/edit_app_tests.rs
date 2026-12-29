@@ -128,6 +128,29 @@ fn edit_flag_opens_a_floating_window() {
     assert!(spec.size.0 >= least);
 }
 
+/// A film's trim opened with `--edit` once left the process running with no
+/// window after it closed.
+#[test]
+fn closing_the_last_trim_or_editor_of_a_hidden_app_ends_it() {
+    let dir = Scratch::new("ends");
+    let film = dir.write("b.mp4", b"x");
+    let mut app = Fluorita::new(Vec::new(), Some(film.clone()));
+    let mut windows = Windows::default();
+    app.edit_files(std::slice::from_ref(&film), &mut windows);
+    assert!(!app.ends_after(false), "the trim is open");
+    app.trims_mut().window_closed(WindowId(1));
+    let closed = app.trims_mut().take_closed();
+    assert!(app.ends_after(closed));
+
+    let photo = picture(&dir, "a.png", (4, 4));
+    app.edit_files(&[film, photo], &mut windows);
+    app.trims_mut().window_closed(WindowId(2));
+    let closed = app.trims_mut().take_closed();
+    assert!(!app.ends_after(closed), "the photo is still open");
+    app.editors_mut().window_closed(WindowId(3));
+    assert!(app.ends_after(false));
+}
+
 #[test]
 fn the_edit_request_names_a_regular_file() {
     let dir = Scratch::new("target");

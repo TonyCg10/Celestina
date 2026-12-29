@@ -81,7 +81,7 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 /// by then is left to its helper thread and reported unavailable.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often the idle worker looks at the shutdown flag.
-pub const POLL: Duration = Duration::from_millis(100);
+pub const POLL: Duration = Duration::from_millis(500);
 /// The most bytes of a reason (often a bus error's text) that is published.
 pub const MAX_REASON: usize = 240;
 

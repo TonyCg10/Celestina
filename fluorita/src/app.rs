@@ -469,16 +469,23 @@ impl Fluorita {
         if self.trims.take_focus_main() {
             cx.focus(crate::trim::track_key());
         }
-        if self.trims.take_closed() && self.stage.is_none() {
+        let trim_closed = self.trims.take_closed();
+        if trim_closed && self.stage.is_none() {
             self.slot.close_for(Purpose::Stage);
             self.video_picture = None;
         }
-        let closed = self.editors.take_closed();
-        if closed && self.hidden && self.editors.is_empty() && self.trims.is_empty() {
+        if self.ends_after(trim_closed) {
             cx.quit();
         }
         self.flush_notice(cx);
         cx.redraw();
+    }
+
+    /// Whether the app ends: an editor or a trim (`trim_closed`) has just
+    /// closed, none is left and the library is not shown.
+    pub(crate) fn ends_after(&mut self, trim_closed: bool) -> bool {
+        let closed = self.editors.take_closed() || trim_closed;
+        closed && self.hidden && self.editors.is_empty() && self.trims.is_empty()
     }
 
     /// The library window comes back after `--edit` hid it.

@@ -381,10 +381,11 @@ impl<A: App> Host<A> {
         content.tree.paint(painter, now);
         painter.end();
         cx.ctl.set_input_region(&[Rect::whole(size)]);
-        if again || changed || content.is_animating(now) {
+        let unread = changed && !content.paced(now);
+        if again || unread || content.is_animating(now) {
             cx.ctl.request_redraw();
         }
-        if let Some(wait) = content.tree.ambient_wait(now) {
+        if let Some(wait) = content.wait(now) {
             cx.ctl.redraw_after(wait);
         }
     }

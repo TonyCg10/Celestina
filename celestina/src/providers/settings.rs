@@ -26,10 +26,9 @@ use celestina_settings::shell_file::{
     self, Duties, Energy, Kind, LauncherView, Location, Place, Settings, Store, UpdateError,
     WallpaperSettings, WriteOutcome, MAX_FILE_BYTES,
 };
-use celestina_settings::Follower;
+use celestina_settings::{Follower, QuietWatch};
 use celestina_wayland::Sender;
-use notify_debouncer_full::notify::{self, EventKind, RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
+use notify_debouncer_full::notify;
 
 use crate::message::Message;
 
@@ -49,7 +48,7 @@ const FOLLOW_COALESCE: Duration = Duration::from_millis(300);
 
 /// A running follower of `shell.json`; dropping it stops the watch.
 pub struct ShellFollower {
-    _debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+    _watch: QuietWatch,
 }
 
 impl std::fmt::Debug for ShellFollower {
@@ -209,38 +208,28 @@ fn watch_shell(
         deliver,
     }));
     let watched = Arc::clone(&state);
-    let mut debouncer = new_debouncer(FOLLOW_COALESCE, None, move |result: DebounceEventResult| {
-        let concerned = match &result {
-            Ok(events) => events.iter().any(|event| {
-                !matches!(event.event.kind, EventKind::Access(_))
-                    && event
-                        .event
-                        .paths
-                        .iter()
-                        .any(|changed| changed.file_name() == name.as_deref())
-            }),
-            // Lost events: the file may have changed unseen.
-            Err(_) => true,
-        };
-        if concerned {
-            lock(&watched).consider();
-        }
+    let concerns = move |event: &notify::Event| {
+        event
+            .paths
+            .iter()
+            .any(|changed| changed.file_name() == name.as_deref())
+    };
+    let mut watch = QuietWatch::new(FOLLOW_COALESCE, concerns, move || {
+        lock(&watched).consider();
     })
     .map_err(|source| FollowError::Watch {
         path: directory.clone(),
         source,
     })?;
-    debouncer
-        .watch(&directory, RecursiveMode::NonRecursive)
+    watch
+        .watch(&directory)
         .map_err(|source| FollowError::Watch {
             path: directory,
             source,
         })?;
     // What changed between the start's read and the watch.
     lock(&state).consider();
-    Ok(ShellFollower {
-        _debouncer: debouncer,
-    })
+    Ok(ShellFollower { _watch: watch })
 }
 
 /// What a read of `shell.json` found.

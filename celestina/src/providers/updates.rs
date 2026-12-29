@@ -23,7 +23,7 @@
 //!   logged once). `flatpak list` failing only empties the old versions.
 //! - [`UpdatesEvent::Checking`] is published around each check.
 //! - The triggers come through a queue of [`QUEUE`]: the loop's requests and
-//!   a debounced watch on `/var/lib/pacman/local`. A resume is seen by the
+//!   a coalesced watch on `/var/lib/pacman/local`. A resume is seen by the
 //!   wall clock gaining on the monotonic one between two wakes ([`TICK`]
 //!   apart while idle).
 //! - A snapshot is published only when it differs from the last published.
@@ -40,13 +40,12 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use celestina_settings::QuietWatch;
 use celestina_shell::updates::{
     checkupdates_outcome, flatpak_outcome, paru_outcome, resumed, Outcome, Schedule, Snapshot,
     Trigger, DEBOUNCE, RUN_BOUND,
 };
 use celestina_wayland::Sender;
-use notify_debouncer_full::notify::{EventKind, RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
 use rustix::process::{kill_process_group, Pid, Signal};
 
 use super::Worker;
@@ -565,38 +564,29 @@ pub fn spawn_with(
     Ok((UpdatesProvider { triggers }, worker))
 }
 
-/// Watches `dir`; a change once quiet for `debounce` queues
+/// Watches `dir`; `debounce` after a change it queues
 /// [`Trigger::PacmanChanged`]. `None`, logged once, when it cannot be watched:
 /// the other triggers still work.
-fn watch(
-    dir: &Path,
-    debounce: Duration,
-    triggers: SyncSender<Trigger>,
-) -> Option<Debouncer<RecommendedWatcher, RecommendedCache>> {
-    let mut debouncer = match new_debouncer(debounce, None, move |result: DebounceEventResult| {
-        let concerned = match &result {
-            Ok(events) => events
-                .iter()
-                .any(|event| !matches!(event.event.kind, EventKind::Access(_))),
-            // Lost events: anything may have changed.
-            Err(_) => true,
-        };
-        if concerned {
+fn watch(dir: &Path, debounce: Duration, triggers: SyncSender<Trigger>) -> Option<QuietWatch> {
+    let mut watch = match QuietWatch::new(
+        debounce,
+        |_| true,
+        move || {
             // A full queue already holds a check; a gone worker hears nothing.
             let _ = triggers.try_send(Trigger::PacmanChanged);
-        }
-    }) {
-        Ok(debouncer) => debouncer,
+        },
+    ) {
+        Ok(watch) => watch,
         Err(err) => {
             tracing::warn!(%err, "updates: the pacman database is not watched");
             return None;
         }
     };
-    if let Err(err) = debouncer.watch(dir, RecursiveMode::NonRecursive) {
+    if let Err(err) = watch.watch(dir) {
         tracing::warn!(%err, "updates: the pacman database is not watched");
         return None;
     }
-    Some(debouncer)
+    Some(watch)
 }
 
 /// What one check came to.

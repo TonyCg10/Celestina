@@ -23,7 +23,7 @@
 //!   register, count for nothing). It wakes the host with one queued poke
 //!   at a time, so a burst never takes the page's command slots.
 //!
-//! Both look at the shell's shutdown flag at least every [`POLL`]; the host
+//! Both look at the shell's shutdown flag at least every [`IDLE`]; the host
 //! owns the signal worker and joins it before it leaves.
 //!
 //! The bus may drop the connection (dbus-broker drops a peer when the user's
@@ -108,6 +108,9 @@ pub const RECONNECT_MAX: Duration = Duration::from_secs(30);
 pub const STABLE_CONNECTION: Duration = Duration::from_secs(60);
 /// How often a blocked worker looks at the shutdown flag.
 const POLL: Duration = Duration::from_millis(100);
+/// The slice of the waits that only watch the flag: the signal thread and the
+/// wait to reconnect.
+const IDLE: Duration = Duration::from_millis(500);
 
 /// What the host worker receives.
 #[derive(Debug)]
@@ -401,7 +404,7 @@ fn signal_worker(
         if !open {
             return;
         }
-        match woken.recv_timeout(POLL) {
+        match woken.recv_timeout(IDLE) {
             Ok(()) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -572,7 +575,7 @@ fn wait_down(
         if left.is_zero() {
             return true;
         }
-        match queue.recv_timeout(left.min(POLL)) {
+        match queue.recv_timeout(left.min(IDLE)) {
             Ok(Inbox::Command(TrayCommand::OpenMenu(id, _, _))) => {
                 if !publish(TrayEvent::NoMenu(id)) {
                     return false;

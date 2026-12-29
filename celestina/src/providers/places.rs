@@ -25,7 +25,7 @@ use super::Worker;
 use crate::message::Message;
 
 /// How often the worker looks at its queue and the shutdown flag.
-const POLL: Duration = Duration::from_millis(100);
+const POLL: Duration = Duration::from_millis(500);
 /// Searches that may wait for the worker.
 const QUEUE: usize = 4;
 

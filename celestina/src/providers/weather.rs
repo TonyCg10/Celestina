@@ -36,6 +36,8 @@ use crate::message::Message;
 
 /// How often the worker looks at its queue and the shutdown flag.
 const POLL: Duration = Duration::from_millis(100);
+/// How often the worker, waiting for a place, looks at its flag and its clock.
+const IDLE: Duration = Duration::from_millis(500);
 /// How often the decision is revisited, in milliseconds of the worker's
 /// clock. The decision is almost always "keep"; this is only how promptly a
 /// stale reading is noticed and withdrawn.
@@ -412,7 +414,7 @@ fn run(
             return;
         }
         let mut changed = false;
-        match queue.recv_timeout(POLL) {
+        match queue.recv_timeout(IDLE) {
             Ok(first) => {
                 // Only the last of a burst of changes counts.
                 for WeatherCommand::SetLocation(place) in

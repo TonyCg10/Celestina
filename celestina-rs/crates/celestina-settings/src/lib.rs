@@ -29,6 +29,7 @@ pub mod material;
 pub mod motion;
 pub mod niri_material;
 pub mod palette;
+mod quiet;
 pub mod shell_file;
 mod watch;
 
@@ -43,6 +44,7 @@ pub use motion::{AnimationSpeed, ContentChange, EdgeHeight, Feel, ScrollEdgeMode
 pub use niri_material::{
     niri_material_path, render_niri_material, write_niri_material, write_niri_material_to,
 };
+pub use quiet::QuietWatch;
 pub use watch::{follow, watch, Follower, WatchHandle};
 
 use std::error::Error;

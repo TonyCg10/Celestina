@@ -60,15 +60,15 @@
 //! Commands cross into the worker through a queue of
 //! [`COMMAND_QUEUE`](super::wire::COMMAND_QUEUE); the
 //! worker coalesces whatever is waiting to the latest command, also while it
-//! waits to connect again. Every wait is bounded, so
-//! [`crate::providers::Worker::join`] is too.
+//! waits to connect again. A command wakes the idle worker. Every wait is
+//! bounded, so [`crate::providers::Worker::join`] is too.
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
 use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -84,7 +84,10 @@ use wayland_protocols_wlr::gamma_control::v1::client::{
     zwlr_gamma_control_manager_v1 as manager_proto, zwlr_gamma_control_v1 as gamma_proto,
 };
 
-use super::wire::{self, Link, QueueRefusal, Wire, COMMAND_QUEUE, POLL, SYNC_TIMEOUT, UNAVAILABLE};
+use super::wire::{
+    self, Commands, Link, QueueRefusal, Wake, Wire, COMMAND_QUEUE, IDLE, POLL, SYNC_TIMEOUT,
+    UNAVAILABLE,
+};
 use crate::providers::Worker;
 
 /// How many outputs the worker tracks; a session has a handful.
@@ -127,13 +130,13 @@ impl QueueRefusal for NightLightRefused {
 /// The loop's side of the night-light worker.
 #[derive(Clone, Debug)]
 pub struct NightLightHandle {
-    commands: SyncSender<Option<u32>>,
+    commands: Commands<Option<u32>>,
 }
 
 impl NightLightHandle {
     /// Asks for the light at `kelvin` (clamped to the whitepoint's range), or
     /// off with `None`. The outcome arrives later as a [`NightLightEvent`].
-    /// The worker drains the queue every poll, during a sweep and while it
+    /// The worker drains the queue when woken, during a sweep and while it
     /// waits to connect again, so a full queue is a stuck worker.
     ///
     /// # Errors
@@ -141,7 +144,7 @@ impl NightLightHandle {
     /// [`NightLightRefused::Busy`] when the queue is full,
     /// [`NightLightRefused::Gone`] when the worker has stopped.
     pub fn set(&self, kelvin: Option<u32>) -> Result<(), NightLightRefused> {
-        wire::offer(&self.commands, kelvin)
+        self.commands.offer(kelvin)
     }
 }
 
@@ -159,11 +162,13 @@ pub fn spawn(
     publish: impl FnMut(NightLightEvent) -> bool + Send + 'static,
     shutdown: &Arc<AtomicBool>,
 ) -> io::Result<(NightLightHandle, Worker)> {
-    let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
+    let (sender, queue) = mpsc::sync_channel(COMMAND_QUEUE);
+    let wake = Wake::new()?;
+    let commands = Commands::new(sender, &wake);
     let worker_shutdown = Arc::clone(shutdown);
     let worker = Worker::spawn("night-light", shutdown, move || {
         supervise(
-            &mut WaylandTransport::connect,
+            &mut || WaylandTransport::connect(wake.clone()),
             &Monotonic,
             &queue,
             &mut Publisher::new(publish),
@@ -220,6 +225,8 @@ trait Clock: Clone {
     fn now(&self) -> Instant;
     /// Lets `wait` pass.
     fn sleep(&self, wait: Duration);
+    /// Lets `wait` pass, or less when a command is there first.
+    fn command_within<T>(&self, commands: &Receiver<T>, wait: Duration) -> Option<T>;
 }
 
 /// The system's monotonic clock.
@@ -233,6 +240,10 @@ impl Clock for Monotonic {
 
     fn sleep(&self, wait: Duration) {
         thread::sleep(wait);
+    }
+
+    fn command_within<T>(&self, commands: &Receiver<T>, wait: Duration) -> Option<T> {
+        commands.recv_timeout(wait).ok()
     }
 }
 
@@ -649,6 +660,26 @@ impl<T: Transport, C: Clock> Lights<T, C> {
         }
     }
 
+    /// How long the worker may sleep when nothing wakes it: a sweep left over
+    /// is picked up at once, an output with no controller when it is due.
+    fn idle_wait(&self) -> Duration {
+        if !self.plans().is_empty() {
+            return POLL;
+        }
+        if self.target.is_none() {
+            return IDLE;
+        }
+        let now = self.clock.now();
+        self.outputs
+            .values()
+            .filter(|slot| slot.control.is_none())
+            .map(|slot| {
+                slot.retry_at
+                    .map_or(Duration::ZERO, |at| at.saturating_duration_since(now))
+            })
+            .fold(IDLE, Duration::min)
+    }
+
     /// What to report now; `None` while a controller has not answered yet.
     fn status(&self) -> Option<NightLightEvent> {
         let Some(target) = self.target else {
@@ -822,9 +853,11 @@ fn serve<T: Transport, C: Clock, F: FnMut(NightLightEvent) -> bool>(
             standing.ask(kelvin);
             lights.set_target(kelvin.map(Whitepoint::for_temperature));
         }
-        let events = lights
-            .transport
-            .poll(if paced { POLL } else { Duration::ZERO })?;
+        let events = lights.transport.poll(if paced {
+            lights.idle_wait()
+        } else {
+            Duration::ZERO
+        })?;
         lights.handle(events)?;
         let mut pace = |at: Instant| {
             if paced {
@@ -860,7 +893,7 @@ fn idle_unavailable<F: FnMut(NightLightEvent) -> bool>(
     shutdown: &AtomicBool,
 ) {
     while !shutdown.load(Ordering::Acquire) {
-        let event = match commands.recv_timeout(POLL) {
+        let event = match commands.recv_timeout(IDLE) {
             Ok(None) => NightLightEvent::Off,
             Ok(Some(_)) => NightLightEvent::NotApplied(UNAVAILABLE.to_owned()),
             Err(RecvTimeoutError::Timeout) => continue,
@@ -873,7 +906,7 @@ fn idle_unavailable<F: FnMut(NightLightEvent) -> bool>(
 }
 
 /// Waits, after a connection lost for `reason`, until the light is wanted
-/// and `retry_at` has passed, in steps of [`POLL`]. It reports where the
+/// and `retry_at` has passed. It reports where the
 /// light stands, first for the loss and then for every command: off is off,
 /// also when the connection was lost with the light off, and nothing is
 /// connected until the light is asked for again; a warmth is not applied
@@ -914,7 +947,8 @@ fn wait_to_connect<C: Clock, F: FnMut(NightLightEvent) -> bool>(
             if standing.wanted.is_some() {
                 return true;
             }
-            clock.sleep(POLL);
+            // Off, with nothing due: only a command changes that.
+            standing.pending = clock.command_within(commands, IDLE);
         } else {
             clock.sleep(remaining.min(POLL));
         }
@@ -1013,12 +1047,13 @@ fn intact(_: &WaylandState) -> Result<(), Lost> {
 
 struct WaylandTransport {
     link: Link<WaylandState, GammaEvent>,
+    wake: Wake,
 }
 
 impl WaylandTransport {
     /// Opens the worker's own connection and discovers the outputs and the
     /// gamma manager.
-    fn connect() -> Result<(Self, Vec<GammaEvent>), Lost> {
+    fn connect(wake: Wake) -> Result<(Self, Vec<GammaEvent>), Lost> {
         let state = WaylandState {
             manager: None,
             outputs: BTreeMap::new(),
@@ -1026,6 +1061,7 @@ impl WaylandTransport {
         };
         let mut transport = Self {
             link: Link::connect(state, MAX_EVENTS)?,
+            wake,
         };
         let events = transport.sync(Instant::now() + SYNC_TIMEOUT)?;
         if transport.link.wire.state.manager.is_none() {
@@ -1120,7 +1156,7 @@ impl Transport for WaylandTransport {
     }
 
     fn poll(&mut self, timeout: Duration) -> Result<Vec<GammaEvent>, Lost> {
-        self.link.pump(timeout, intact)?;
+        self.link.pump_woken(timeout, Some(&self.wake), intact)?;
         Ok(self.link.wire.take_events())
     }
 }
@@ -1319,6 +1355,12 @@ mod tests {
 
         fn sleep(&self, wait: Duration) {
             self.advance_to(self.now() + wait);
+        }
+
+        fn command_within<T>(&self, commands: &Receiver<T>, wait: Duration) -> Option<T> {
+            // Its mail is posted as its time passes.
+            self.sleep(wait.min(POLL));
+            commands.try_recv().ok()
         }
     }
 
@@ -1652,6 +1694,18 @@ mod tests {
         ));
     }
 
+    /// The worker once slept a whole [`IDLE`] between a command and the
+    /// controllers it needs.
+    #[test]
+    fn switching_on_does_not_sleep_before_the_controllers_are_made() {
+        let mut lights = lights(&THREE);
+        assert_eq!(lights.idle_wait(), IDLE, "off");
+        lights.set_target(Some(warm()));
+        assert_eq!(lights.idle_wait(), Duration::ZERO);
+        reconcile_in_time(&mut lights);
+        assert_eq!(lights.idle_wait(), IDLE, "applied");
+    }
+
     #[test]
     fn the_backoff_starts_at_one_second_and_doubles_to_thirty() {
         let waits: Vec<u64> = (0..8).map(|n| retry_backoff(n).as_secs()).collect();
@@ -1824,7 +1878,9 @@ mod tests {
     #[test]
     fn the_command_queue_holds_four_and_refuses_the_fifth() {
         let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
-        let handle = NightLightHandle { commands };
+        let handle = NightLightHandle {
+            commands: Commands::new(commands, &Wake::new().expect("an eventfd")),
+        };
         for _ in 0..COMMAND_QUEUE {
             assert_eq!(handle.set(Some(2700)), Ok(()));
         }
@@ -1832,6 +1888,35 @@ mod tests {
 
         drop(queue);
         assert_eq!(handle.set(None), Err(NightLightRefused::Gone));
+    }
+
+    #[test]
+    fn a_command_wakes_the_wayland_wait() {
+        let state = WaylandState {
+            manager: None,
+            outputs: BTreeMap::new(),
+            next_generation: 0,
+        };
+        let (link, _peer) = Link::test_pair(state, MAX_EVENTS);
+        let wake = Wake::new().expect("an eventfd");
+        let (commands, _queue) = mpsc::sync_channel(COMMAND_QUEUE);
+        let handle = NightLightHandle {
+            commands: Commands::new(commands, &wake),
+        };
+        let mut transport = WaylandTransport { link, wake };
+        let sender = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            assert_eq!(handle.set(Some(2700)), Ok(()));
+            handle
+        });
+        let started = Instant::now();
+        assert!(transport.poll(Duration::from_secs(20)).is_ok());
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(sender.join().is_ok());
     }
 
     #[test]
@@ -1858,7 +1943,9 @@ mod tests {
     #[test]
     fn the_worker_follows_set_on_and_off_and_restores_on_shutdown() {
         let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
-        let handle = NightLightHandle { commands };
+        let handle = NightLightHandle {
+            commands: Commands::new(commands, &Wake::new().expect("an eventfd")),
+        };
         let (said, events) = mpsc::channel();
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_shutdown = Arc::clone(&shutdown);
@@ -1898,7 +1985,9 @@ mod tests {
     #[test]
     fn the_worker_serves_the_last_command_then_stops_when_every_handle_is_dropped() {
         let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
-        let handle = NightLightHandle { commands };
+        let handle = NightLightHandle {
+            commands: Commands::new(commands, &Wake::new().expect("an eventfd")),
+        };
         handle.set(None).expect("the queue has room");
         handle.set(Some(2700)).expect("the queue has room");
         drop(handle);
@@ -1931,7 +2020,9 @@ mod tests {
     #[test]
     fn without_a_connection_off_is_off_and_on_is_unavailable() {
         let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
-        let handle = NightLightHandle { commands };
+        let handle = NightLightHandle {
+            commands: Commands::new(commands, &Wake::new().expect("an eventfd")),
+        };
         handle.set(Some(2700)).expect("the queue has room");
         handle.set(None).expect("the queue has room");
         drop(handle);
@@ -2487,7 +2578,9 @@ mod tests {
         let started = ticker.now();
         ticker.stop_at(started + RUN);
         let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
-        let handle = NightLightHandle { commands };
+        let handle = NightLightHandle {
+            commands: Commands::new(commands, &Wake::new().expect("an eventfd")),
+        };
         for (after, kelvin) in mail.iter().copied() {
             let handle = handle.clone();
             ticker.at(started + after, move || {
@@ -2867,7 +2960,7 @@ mod tests {
     fn a_connection_lost_while_the_light_is_off_reports_off_and_connects_when_asked() {
         let mut step = 0;
         let told = supervised(
-            vec![Attempt::Dies(40)],
+            vec![Attempt::Dies(4)],
             // Long after the loss and its backoff.
             &[(Duration::from_secs(10), Some(2700))],
             |event, stage| {
@@ -2920,7 +3013,9 @@ mod tests {
             Lost::Wire(wire::Lost::Connect(ConnectError::NoCompositor)),
         ] {
             let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
-            let handle = NightLightHandle { commands };
+            let handle = NightLightHandle {
+                commands: Commands::new(commands, &Wake::new().expect("an eventfd")),
+            };
             handle.set(Some(2700)).expect("the queue has room");
             handle.set(None).expect("the queue has room");
             handle.set(Some(3000)).expect("the queue has room");

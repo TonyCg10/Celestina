@@ -121,8 +121,10 @@ pub const MAX_CHILD_OUTPUT: usize = 64 * 1024;
 /// longer [`REDETECT`](celestina_shell::brightness::REDETECT).
 pub const OUTPUTS_REDETECT_FLOOR: Duration = Duration::from_secs(5);
 
-/// How often an idle DDC worker looks at the shutdown flag.
+/// How often a DDC worker that owes a re-detection, or a reap, looks again.
 const POLL: Duration = Duration::from_millis(100);
+/// How often a DDC worker that owes nothing looks at the shutdown flag.
+const IDLE: Duration = Duration::from_millis(500);
 /// How often a waiting operation (lease or child) looks at its queue, the
 /// shutdown flag and the child.
 const TICK: Duration = Duration::from_millis(20);
@@ -763,7 +765,8 @@ fn run_ddc<E: DdcEnvironment>(
             ddc.held = None;
         }
         if !busy {
-            match queue.recv_timeout(POLL) {
+            let owes = ddc.held.is_some() || ddc.plan.retry || ddc.plan.outputs_changed;
+            match queue.recv_timeout(if owes { POLL } else { IDLE }) {
                 Ok(command) => ddc.plan.absorb(command),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,

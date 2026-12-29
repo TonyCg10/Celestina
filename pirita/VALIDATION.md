@@ -686,3 +686,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the game does not open and the card says it could change the script; moving the script elsewhere fixes it
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-59 — The gamepad after leaving and returning
+
+- **Status:** pending
+- **Related implementation:** `PERF-1`
+- **Requires:** a gamepad connected
+- **Procedure:** press Guide with the window focused; leave the console; focus another window and return; open a game, pause it with Guide and resume
+- **Pass condition:** the console opens and answers the pad at once each time, the paused strip answers it, and the game alone does while it plays
+- **Result:** not run by hand
+- **Evidence:** —

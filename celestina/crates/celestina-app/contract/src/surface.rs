@@ -5,7 +5,10 @@
 //! carries the input a control needs beyond the tree's own: the pointer and
 //! keys of a slider (`ViewCx::slides`) and the arrows of a group
 //! (`ViewCx::neighbours`).
-use std::{cell::Cell, time::Instant};
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
 
 use celestina_paint::Theme;
 use celestina_ui::{Interaction, Key, Tree, UiEvent, BTN_LEFT};
@@ -124,6 +127,17 @@ impl ControlSurface {
     /// A value is in flight, waiting to start, or a phase was read.
     pub fn is_animating(&self, now: Instant) -> bool {
         self.motions.is_animating(now)
+    }
+
+    /// [`ControlSurface::is_animating`] without the paced glides, for an
+    /// owner that also arms [`ControlSurface::paced_wait`].
+    pub fn wants_every_frame(&self, now: Instant) -> bool {
+        self.motions.wants_every_frame(now)
+    }
+
+    /// How long until a paced glide (`Glide::paced`) wants its next frame.
+    pub fn paced_wait(&self, now: Instant) -> Option<Duration> {
+        self.motions.paced_wait(now)
     }
 
     /// The pointer on a slider (`ViewCx::slides`) of `tree` as last laid
@@ -255,3 +269,6 @@ impl ControlSurface {
         Some(vec![UiEvent::SliderChanged(key, level)])
     }
 }
+
+#[cfg(test)]
+mod tests;

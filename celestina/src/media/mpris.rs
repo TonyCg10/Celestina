@@ -46,7 +46,7 @@
 //! read failed or was skipped is read again once its quarantine ends, at
 //! most one such player per [`POLL`]. A command that waited longer
 //! than [`COMMAND_MAX_AGE`] is dropped rather than performed late. The
-//! shutdown flag is looked at between calls and at least every [`POLL`], so
+//! shutdown flag is looked at between calls and at least every [`IDLE`], so
 //! the join is bounded. A bus that is gone or breaks publishes
 //! [`MediaEvent::Unavailable`] and is tried again after [`RETRY`].
 
@@ -110,6 +110,9 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often the worker looks at the shutdown flag, the signals and the
 /// progress of a playing track.
 pub const POLL: Duration = Duration::from_millis(100);
+/// The same look where only the flag is at stake: the signal thread, and the
+/// wait to reconnect.
+const IDLE: Duration = Duration::from_millis(500);
 /// How often the shown player is read whole, as a backstop for a signal
 /// that was lost or never sent.
 pub const RECONCILE: Duration = Duration::from_secs(30);
@@ -276,7 +279,7 @@ fn run<P: FnMut(MediaEvent) -> bool>(
     }
 }
 
-/// Waits [`RETRY`] in [`POLL`] slices, refusing the commands that arrive.
+/// Waits [`RETRY`] in [`IDLE`] slices, refusing the commands that arrive.
 /// `false` when the worker should stop instead.
 fn wait_to_retry(queue: &Receiver<Queued>, shutdown: &AtomicBool) -> bool {
     let until = Instant::now() + RETRY;
@@ -284,7 +287,7 @@ fn wait_to_retry(queue: &Receiver<Queued>, shutdown: &AtomicBool) -> bool {
         if shutdown.load(Ordering::Acquire) {
             return false;
         }
-        match queue.recv_timeout(POLL) {
+        match queue.recv_timeout(IDLE) {
             Ok(queued) => refused(&queued.command, &CommandError::Unavailable),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return false,
@@ -757,7 +760,7 @@ fn signal_worker(
                 Poll::Pending => break,
             }
         }
-        match woken.recv_timeout(POLL) {
+        match woken.recv_timeout(IDLE) {
             Ok(()) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }

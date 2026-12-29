@@ -2957,11 +2957,13 @@ impl App for Pirita {
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         self.ui_event(ev, cx);
         self.sync_tray();
+        self.aim_pad();
     }
 
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         self.message_handled(msg, cx);
         self.sync_tray();
+        self.aim_pad();
         cx.redraw();
     }
 
@@ -3057,6 +3059,7 @@ impl App for Pirita {
                 cx.focus(crate::console::root_key());
             }
         }
+        self.aim_pad();
         if activated {
             self.read_activity();
         }

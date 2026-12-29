@@ -55,8 +55,10 @@
 //!   (removed, expired, evicted, cleared), the source and its data go too.
 //!
 //! Contents never reach a log, an error, a panic or a `Debug`: tracing
-//! carries counts, byte sizes, MIME types and reasons. Every wait is bounded
-//! by [`POLL`] against the shutdown flag, so [`Worker::join`] is too.
+//! carries counts, byte sizes, MIME types and reasons. A command wakes the
+//! idle worker, and every wait is bounded against the shutdown flag
+//! ([`IDLE`] idle, [`POLL`] inside a read or a paste), so [`Worker::join`] is
+//! too.
 
 use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
@@ -66,7 +68,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -84,7 +86,9 @@ use wayland_protocols::ext::data_control::v1::client::{
     ext_data_control_offer_v1 as offer_proto, ext_data_control_source_v1 as source_proto,
 };
 
-use crate::energy::wire::{self, Link, QueueRefusal, Wire, COMMAND_QUEUE, POLL, UNAVAILABLE};
+use crate::energy::wire::{
+    self, Commands, Link, QueueRefusal, Wake, Wire, COMMAND_QUEUE, IDLE, POLL, UNAVAILABLE,
+};
 use crate::providers::Worker;
 
 use super::thumb::{Thumb, Thumbs};
@@ -299,7 +303,7 @@ impl fmt::Debug for Command {
 /// The loop's side of the clipboard worker.
 #[derive(Clone, Debug)]
 pub struct ClipboardHandle {
-    commands: SyncSender<Command>,
+    commands: Commands<Command>,
     stop: Arc<AtomicBool>,
 }
 
@@ -370,15 +374,16 @@ impl ClipboardHandle {
     }
 
     /// Asks the worker to stop: it releases its source and its connection
-    /// within one [`POLL`], a read or a paste under way included. Never
+    /// at once, a read or a paste under way within one [`POLL`]. Never
     /// refused, not even by a full queue, and it does not raise the shell's
     /// shutdown flag, so a duty turned off live stops alone.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Release);
+        self.commands.wake();
     }
 
     fn send(&self, command: Command) -> Result<(), ClipboardRefused> {
-        wire::offer(&self.commands, command)
+        self.commands.offer(command)
     }
 }
 
@@ -404,7 +409,9 @@ pub fn spawn(
     publish: impl FnMut(ClipboardEvent) -> bool + Send + 'static,
     shutdown: &Arc<AtomicBool>,
 ) -> io::Result<(ClipboardHandle, Worker)> {
-    let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
+    let (sender, queue) = mpsc::sync_channel(COMMAND_QUEUE);
+    let wake = Wake::new()?;
+    let commands = Commands::new(sender, &wake);
     let stop = Arc::new(AtomicBool::new(false));
     let flags = Flags {
         shutdown: Arc::clone(shutdown),
@@ -420,7 +427,13 @@ pub fn spawn(
             identity: Identity::new(session_nonce()),
             deadlines: Deadlines::default(),
         };
-        run(connect_with_retry(&flags), parts, &queue, &flags, POLL);
+        run(
+            connect_with_retry(&flags, &wake),
+            parts,
+            &queue,
+            &flags,
+            IDLE,
+        );
     })?;
     Ok((ClipboardHandle { commands, stop }, worker))
 }
@@ -1222,7 +1235,7 @@ where
 /// every command is a no-op.
 fn idle_unavailable(commands: &Receiver<Command>, flags: &Flags) {
     while !flags.raised() {
-        match commands.recv_timeout(POLL) {
+        match commands.recv_timeout(IDLE) {
             Ok(_) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -1339,10 +1352,10 @@ fn intact(state: &WaylandState) -> Result<(), Lost> {
 
 /// Connects, trying again when only the first sync was late (and no stop was
 /// asked meanwhile). Every other loss is final.
-fn connect_with_retry(flags: &Flags) -> Result<WaylandTransport, Lost> {
+fn connect_with_retry(flags: &Flags, wake: &Wake) -> Result<WaylandTransport, Lost> {
     let mut attempt = 1;
     loop {
-        match WaylandTransport::connect() {
+        match WaylandTransport::connect(wake.clone()) {
             Err(Lost::Wire(wire::Lost::Timeout))
                 if attempt < CONNECT_ATTEMPTS && !flags.raised() =>
             {
@@ -1359,12 +1372,13 @@ fn connect_with_retry(flags: &Flags) -> Result<WaylandTransport, Lost> {
 
 struct WaylandTransport {
     link: Link<WaylandState, Signal>,
+    wake: Wake,
 }
 
 impl WaylandTransport {
     /// Opens the worker's own connection, discovers the seat and the
     /// data-control manager, and asks for the seat's data device.
-    fn connect() -> Result<Self, Lost> {
+    fn connect(wake: Wake) -> Result<Self, Lost> {
         let state = WaylandState {
             seat: None,
             manager: None,
@@ -1388,7 +1402,7 @@ impl WaylandTransport {
         };
         state.device = Some(manager.get_data_device(seat, qh, ()));
         link.flush()?;
-        Ok(Self { link })
+        Ok(Self { link, wake })
     }
 }
 
@@ -1435,7 +1449,7 @@ impl Transport for WaylandTransport {
     }
 
     fn poll(&mut self, timeout: Duration) -> Result<Vec<Signal>, Lost> {
-        self.link.pump(timeout, intact)?;
+        self.link.pump_woken(timeout, Some(&self.wake), intact)?;
         Ok(self.link.wire.take_events())
     }
 }
@@ -2892,10 +2906,54 @@ mod tests {
     // --- The worker thread. ---
 
     #[test]
+    fn a_command_and_stop_wake_the_wayland_wait() {
+        let state = WaylandState {
+            seat: None,
+            manager: None,
+            device: None,
+            offers: HashMap::new(),
+            sources: HashMap::new(),
+            next_offer: 0,
+            next_source: 0,
+            gone: false,
+            finished: false,
+        };
+        let (link, _peer) = Link::test_pair(state, MAX_EVENTS);
+        let wake = Wake::new().expect("an eventfd");
+        let (commands, _queue) = mpsc::sync_channel(COMMAND_QUEUE);
+        let handle = ClipboardHandle {
+            commands: Commands::new(commands, &wake),
+            stop: Arc::new(AtomicBool::new(false)),
+        };
+        let mut transport = WaylandTransport { link, wake };
+        for stop in [false, true] {
+            let handle = handle.clone();
+            let sender = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(50));
+                if stop {
+                    handle.stop();
+                } else {
+                    assert_eq!(handle.clear(), Ok(()));
+                }
+                // Kept until the wait is over: dropping it rings too.
+                handle
+            });
+            let started = Instant::now();
+            assert!(transport.poll(Duration::from_secs(20)).is_ok());
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "{:?}",
+                started.elapsed()
+            );
+            assert!(sender.join().is_ok());
+        }
+    }
+
+    #[test]
     fn the_queue_is_bounded_and_a_stopped_worker_is_gone() {
         let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
         let handle = ClipboardHandle {
-            commands,
+            commands: Commands::new(commands, &Wake::new().expect("an eventfd")),
             stop: Arc::new(AtomicBool::new(false)),
         };
         for _ in 0..COMMAND_QUEUE {
@@ -2949,7 +3007,10 @@ mod tests {
             Self {
                 fake,
                 store,
-                handle: ClipboardHandle { commands, stop },
+                handle: ClipboardHandle {
+                    commands: Commands::new(commands, &Wake::new().expect("an eventfd")),
+                    stop,
+                },
                 shutdown,
                 thread: Some(thread),
                 heard,

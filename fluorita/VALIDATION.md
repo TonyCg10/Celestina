@@ -543,3 +543,13 @@ separate corrective implementation unit.
 - **Pass condition:** the cells grow with the window up to 240 and fill each row, the grid starts at the title line, and no bar end is cut by the corner
 - **Result:** not run by hand
 - **Evidence:** a screenshot of what is off, with the window size
+
+## VAL-FLU-PERF-1 — The trim leaves nothing running
+
+- **Status:** pending
+- **Related implementation:** `PERF-1`
+- **Requires:** no Fluorita window open
+- **Procedure:** open a video's trim from Siderita, close it, then run `pgrep -af fluorita`
+- **Pass condition:** no process with `--edit` is left
+- **Result:** not run by hand
+- **Evidence:** —

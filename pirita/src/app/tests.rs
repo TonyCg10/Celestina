@@ -2235,6 +2235,29 @@ fn bar_title_uses_the_shared_title() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn the_gamepad_is_read_only_while_the_window_would_answer_it() {
+    let mut window = super::Pirita::new(
+        None,
+        std::sync::Arc::new(super::state::NoActivity),
+        std::ffi::OsString::new(),
+    );
+    let playing = Activity::new(
+        BTreeMap::new(),
+        BTreeMap::from([(id("ck3"), Live::Running)]),
+    );
+    window.focused = true;
+    assert!(window.wants_pad(), "Guide opens the console");
+    window.focused = false;
+    assert!(!window.wants_pad(), "another window has the keyboard");
+    window.console = Some(crate::console::Console::new(
+        crate::console::Clock::default(),
+    ));
+    assert!(window.wants_pad(), "the console answers without the focus");
+    window.activity = playing;
+    assert!(!window.wants_pad(), "a game being played owns the pad");
+}
+
 fn fit_window(page: Page, library: Library) -> super::Pirita {
     let mut window = super::Pirita::new(
         Some(Dirs::under(

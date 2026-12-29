@@ -41,7 +41,7 @@ pub const INTERFACE: &str = "org.celestina.Shell1";
 /// How long a client waits for the shell's answer.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 /// How often the bus worker looks at the shutdown flag.
-const POLL: Duration = Duration::from_millis(100);
+const POLL: Duration = Duration::from_millis(500);
 
 /// Why the bus could not do what was asked.
 #[derive(Debug, thiserror::Error)]

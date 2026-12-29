@@ -86,6 +86,9 @@ Keeping it small:
   word "unlock" in shell sources outside `#[cfg(test)]`, a `tests.rs` under
   `src/` included; `lock_scripts.rs` and `greeter_scripts.rs` read the
   literal `test --workspace --locked)` in the shell's verify entry.
+- A headless gamescope has no refresh limit: what draws on every frame runs
+  hundreds of times a second there. Count the frames (`attach` lines under
+  `WAYLAND_DEBUG=1`) before quoting a processor share.
 - A test helper that writes state by hand skips the gate production goes
   through. Drive the public entry, or the test passes on a path users never
   take.

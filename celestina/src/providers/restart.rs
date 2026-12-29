@@ -19,10 +19,9 @@ use std::{
 };
 
 use celestina_core::{atomic_file, xdg};
+use celestina_settings::QuietWatch;
 use celestina_shell::updates::resumed;
 use celestina_wayland::Sender;
-use notify_debouncer_full::notify::{EventKind, RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
 
 use super::Worker;
 use crate::message::Message;
@@ -264,35 +263,27 @@ fn spawn_with(
 
 /// Watches `dirs`, not what is below them; `None`, logged, when none can be:
 /// the look at start, the resumes and the presses still happen.
-fn watch<'a>(
-    dirs: impl Iterator<Item = &'a Path>,
-    wakes: SyncSender<Wake>,
-) -> Option<Debouncer<RecommendedWatcher, RecommendedCache>> {
-    let mut debouncer = match new_debouncer(COALESCE, None, move |result: DebounceEventResult| {
-        let concerned = match &result {
-            Ok(events) => events
-                .iter()
-                .any(|event| !matches!(event.event.kind, EventKind::Access(_))),
-            // Lost events: anything may have changed.
-            Err(_) => true,
-        };
-        if concerned {
+fn watch<'a>(dirs: impl Iterator<Item = &'a Path>, wakes: SyncSender<Wake>) -> Option<QuietWatch> {
+    let mut watch = match QuietWatch::new(
+        COALESCE,
+        |_| true,
+        move || {
             // A full queue already holds a look; a gone worker hears nothing.
             let _ = wakes.try_send(Wake::Changed);
-        }
-    }) {
-        Ok(debouncer) => debouncer,
+        },
+    ) {
+        Ok(watch) => watch,
         Err(err) => {
             tracing::warn!(%err, "restart: the kernels are not watched");
             return None;
         }
     };
     for dir in dirs {
-        if let Err(err) = debouncer.watch(dir, RecursiveMode::NonRecursive) {
+        if let Err(err) = watch.watch(dir) {
             tracing::warn!(%err, dir = %dir.display(), "restart: not watched");
         }
     }
-    Some(debouncer)
+    Some(watch)
 }
 
 fn run(

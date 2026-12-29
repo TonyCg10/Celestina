@@ -78,6 +78,8 @@ pub const MIN_BACKOFF: Duration = Duration::from_millis(500);
 pub const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// How often a blocked read or wait looks at the shutdown flag.
 pub const POLL: Duration = Duration::from_millis(100);
+/// How often the idle action thread looks at the flag; nothing expires on it.
+const IDLE: Duration = Duration::from_millis(500);
 /// The longest Melibea may take to answer one action.
 pub const ACTION_TIMEOUT: Duration = Duration::from_secs(2);
 /// The longest an accepted action waits for the projection to show it.
@@ -719,7 +721,7 @@ enum ActionError {
 
 fn run_actions(shared: &Shared, queue: &Receiver<Queued>, path: Option<&Path>, uid: u32) {
     while shared.running() {
-        match queue.recv_timeout(POLL) {
+        match queue.recv_timeout(IDLE) {
             Ok(queued) => perform(shared, queued, path, uid),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,

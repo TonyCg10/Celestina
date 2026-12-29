@@ -25,12 +25,12 @@
 //!   the worker does nothing more until it stops.
 //!
 //! Commands cross into the worker through a queue of
-//! [`COMMAND_QUEUE`](super::wire::COMMAND_QUEUE). Every wait is bounded, so
-//! [`crate::providers::Worker::join`] is too.
+//! [`COMMAND_QUEUE`](super::wire::COMMAND_QUEUE), and each one wakes it.
+//! Every wait is bounded, so [`crate::providers::Worker::join`] is too.
 
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -41,7 +41,9 @@ use wayland_protocols::ext::idle_notify::v1::client::{
     ext_idle_notification_v1 as notification_proto, ext_idle_notifier_v1 as notifier_proto,
 };
 
-use super::wire::{self, Link, QueueRefusal, Wire, COMMAND_QUEUE, POLL, SYNC_TIMEOUT, UNAVAILABLE};
+use super::wire::{
+    self, Commands, Link, QueueRefusal, Wake, Wire, COMMAND_QUEUE, IDLE, SYNC_TIMEOUT, UNAVAILABLE,
+};
 use crate::providers::Worker;
 
 /// How many protocol events one dispatch may carry before the compositor is
@@ -87,7 +89,7 @@ enum Command {
 /// The loop's side of the idle worker.
 #[derive(Clone, Debug)]
 pub struct IdleHandle {
-    commands: SyncSender<Command>,
+    commands: Commands<Command>,
 }
 
 impl IdleHandle {
@@ -129,7 +131,7 @@ impl IdleHandle {
     }
 
     fn send(&self, command: Command) -> Result<(), IdleRefused> {
-        wire::offer(&self.commands, command)
+        self.commands.offer(command)
     }
 }
 
@@ -155,15 +157,17 @@ pub fn spawn(
     hint: impl FnMut(bool) + Send + 'static,
     shutdown: &Arc<AtomicBool>,
 ) -> io::Result<(IdleHandle, Worker)> {
-    let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
+    let (sender, queue) = mpsc::sync_channel(COMMAND_QUEUE);
+    let wake = Wake::new()?;
+    let commands = Commands::new(sender, &wake);
     let worker_shutdown = Arc::clone(shutdown);
     let worker = Worker::spawn("idle", shutdown, move || {
         run(
-            WaylandTransport::connect(),
+            WaylandTransport::connect(wake),
             &queue,
             Sink::new(publish, perform).with_hint(hint),
             &worker_shutdown,
-            POLL,
+            IDLE,
         );
     })?;
     Ok((IdleHandle { commands }, worker))
@@ -432,7 +436,7 @@ fn serve<T: Transport, P: FnMut(IdleEvent) -> bool, F: FnMut(IdleAction)>(
 /// is a no-op.
 fn idle_unavailable(commands: &Receiver<Command>, shutdown: &AtomicBool) {
     while !shutdown.load(Ordering::Acquire) {
-        match commands.recv_timeout(POLL) {
+        match commands.recv_timeout(IDLE) {
             Ok(_) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -503,12 +507,13 @@ fn intact(state: &WaylandState) -> Result<(), Lost> {
 
 struct WaylandTransport {
     link: Link<WaylandState, Signal>,
+    wake: Wake,
 }
 
 impl WaylandTransport {
     /// Opens the worker's own connection and discovers the seat and the
     /// idle notifier.
-    fn connect() -> Result<Self, Lost> {
+    fn connect(wake: Wake) -> Result<Self, Lost> {
         let state = WaylandState {
             seat: None,
             notifier: None,
@@ -524,7 +529,7 @@ impl WaylandTransport {
         if link.wire.state.notifier.is_none() {
             return Err(Lost::NoNotifier);
         }
-        Ok(Self { link })
+        Ok(Self { link, wake })
     }
 }
 
@@ -566,7 +571,7 @@ impl Transport for WaylandTransport {
     }
 
     fn poll(&mut self, timeout: Duration) -> Result<Vec<Signal>, Lost> {
-        self.link.pump(timeout, intact)?;
+        self.link.pump_woken(timeout, Some(&self.wake), intact)?;
         Ok(self.link.wire.take_events())
     }
 }
@@ -846,9 +851,39 @@ mod tests {
     }
 
     #[test]
+    fn a_command_wakes_the_wayland_wait() {
+        let state = WaylandState {
+            seat: None,
+            notifier: None,
+            notifications: Vec::new(),
+            generation: 0,
+            gone: false,
+        };
+        let (link, _peer) = Link::test_pair(state, MAX_EVENTS);
+        let wake = Wake::new().expect("an eventfd");
+        let (commands, _queue) = mpsc::sync_channel(COMMAND_QUEUE);
+        let handle = IdleHandle {
+            commands: Commands::new(commands, &wake),
+        };
+        let mut transport = WaylandTransport { link, wake };
+        let sender = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            assert_eq!(handle.set_caffeine(true), Ok(()));
+            handle
+        });
+        let started = Instant::now();
+        assert!(transport.poll(secs(20)).is_ok());
+        assert!(started.elapsed() < secs(5), "{:?}", started.elapsed());
+        assert!(sender.join().is_ok());
+    }
+
+    #[test]
     fn the_queue_is_bounded_and_a_stopped_worker_is_gone() {
         let (commands, queue) = mpsc::sync_channel(COMMAND_QUEUE);
-        let handle = IdleHandle { commands };
+        let wake = Wake::new().expect("an eventfd");
+        let handle = IdleHandle {
+            commands: Commands::new(commands, &wake),
+        };
         for _ in 0..COMMAND_QUEUE {
             assert_eq!(handle.set_caffeine(true), Ok(()));
         }
@@ -903,7 +938,9 @@ mod tests {
             });
             Self {
                 fake,
-                handle: IdleHandle { commands },
+                handle: IdleHandle {
+                    commands: Commands::new(commands, &Wake::new().expect("an eventfd")),
+                },
                 shutdown,
                 thread: Some(thread),
                 events,

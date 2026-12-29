@@ -62,7 +62,7 @@ pub const MAX_RAW_ENTRIES: usize = 8192;
 /// How long the compositor may take to read or answer one `Layers` request.
 pub const LAYERS_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often an idle worker looks at the shutdown flag.
-const POLL: Duration = Duration::from_millis(100);
+const POLL: Duration = Duration::from_millis(500);
 
 /// What the loop asks of the worker.
 #[derive(Clone, Debug, PartialEq)]

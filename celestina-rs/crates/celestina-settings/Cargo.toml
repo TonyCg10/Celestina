@@ -16,7 +16,8 @@ celestina-tokens = { path = "../celestina-tokens" }
 # (Siderita's folder view and Fluorita's library use this version, Magnetita
 # carries it through fluorita-engine), so it is no second way to watch a file;
 # Grafita, Hematita and Cuprita gain it with this crate. Directory watching
-# with coalescing is what an atomic replace needs, and std offers neither.
+# is what an atomic replace needs, and std does not offer it. Only its `notify`
+# is used (`quiet`): the debouncer itself wakes 13 times a second.
 notify-debouncer-full = "0.5"
 
 # `shell_file`'s writers' lock is `flock(2)` on a sibling file: `rustix` is its

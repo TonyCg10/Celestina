@@ -1031,8 +1031,17 @@ pub fn run(child: Child, job: Job) -> Duration {
                 let Some(worker) = take(&for_thread) else {
                     return;
                 };
-                let _pad = start_pad(sender.clone());
-                let paused = worker.follow(move |msg| sender.send(msg).is_ok());
+                let pad = start_pad(sender.clone());
+                pad.listen(false);
+                let paused = worker.follow(move |msg| {
+                    // The strip takes the pad only while the game is paused under it.
+                    match &msg {
+                        Msg::Paused { .. } => pad.listen(true),
+                        Msg::Resumed | Msg::Ended => pad.listen(false),
+                        _ => {}
+                    }
+                    sender.send(msg).is_ok()
+                });
                 // The main thread may have stopped waiting.
                 let _ = result_tx.send(paused);
             });

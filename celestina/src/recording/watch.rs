@@ -55,7 +55,7 @@ const ACTIVATION_INTERFACE: &str = "org.celestina.Application1";
 /// The longest one call to Selenita may take.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often a blocked wait looks at the shutdown flag.
-const POLL: Duration = Duration::from_millis(100);
+const POLL: Duration = Duration::from_millis(500);
 /// The bus must be quiet this long before a burst of wake-ups is read.
 const COALESCE: Duration = Duration::from_millis(30);
 /// A burst that never goes quiet is read after this long anyway.

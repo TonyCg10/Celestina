@@ -487,8 +487,27 @@ impl Layer {
         changed
     }
 
+    /// Whether it moves on every frame; what moves slower is in
+    /// [`Layer::wait`].
     fn is_animating(&self, now: Instant) -> bool {
-        self.tree.is_animating(now) || self.surface.is_animating(now)
+        self.tree.is_animating(now) || self.surface.wants_every_frame(now)
+    }
+
+    /// Whether a paced glide is in flight. It changes the view at every frame
+    /// and brings the next one itself, soon enough for the tick to read the
+    /// new layout, so that change asks for no frame of its own.
+    fn paced(&self, now: Instant) -> bool {
+        self.surface.paced_wait(now).is_some()
+    }
+
+    /// How long until what moves on its own, or a paced glide, wants another
+    /// frame.
+    fn wait(&self, now: Instant) -> Option<std::time::Duration> {
+        self.tree
+            .ambient_wait(now)
+            .into_iter()
+            .chain(self.surface.paced_wait(now))
+            .min()
     }
 }
 
@@ -1265,7 +1284,14 @@ impl<A: App> Host<A> {
         }
         let moved = self.geometry.replace((size, scale)) != Some((size, scale));
         let rescaled = std::mem::take(&mut self.rescaled);
-        again || changed || moved || rescaled
+        let unread = changed && !self.content_layers().any(|layer| layer.paced(now));
+        again || unread || moved || rescaled
+    }
+
+    /// The window's content and, under an open dialog, both.
+    fn content_layers(&self) -> impl Iterator<Item = &Layer> {
+        let beneath = self.modal.as_ref().map(|open| &open.beneath);
+        std::iter::once(&self.layer).chain(beneath)
     }
 
     /// [`Host::prepare`] at scale 1 with `measure` instead of the painter's
@@ -2624,10 +2650,11 @@ impl<A: App> Host<A> {
                 .set_blur_region(&glass_blur_region(whole, self.theme.radius_lg));
         }
         cx.ctl.set_input_region(&[whole]);
-        if again || changed || layer.content.is_animating(now) {
+        let unread = changed && !layer.content.paced(now);
+        if again || unread || layer.content.is_animating(now) {
             cx.ctl.request_redraw();
         }
-        if let Some(wait) = layer.content.tree.ambient_wait(now) {
+        if let Some(wait) = layer.content.wait(now) {
             cx.ctl.redraw_after(wait);
         }
     }
@@ -2775,10 +2802,9 @@ impl<A: App> Host<A> {
         if again || self.is_animating(now) {
             cx.ctl.request_redraw();
         }
-        let beneath = self.modal.as_ref().map(|open| &open.beneath.tree);
-        let wait = std::iter::once(&self.layer.tree)
-            .chain(beneath)
-            .filter_map(|tree| tree.ambient_wait(now))
+        let wait = self
+            .content_layers()
+            .filter_map(|layer| layer.wait(now))
             .chain(self.notice_wait(now))
             .chain(self.labels.clock.wait(now))
             .min();

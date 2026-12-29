@@ -18,6 +18,11 @@ use std::{
 
 use celestina_ui::{Easing, Highlight, Key, Tree, LINEAR, ONE_UI};
 
+/// The time a window waits after a frame to draw a paced glide's next one. A
+/// frame asked for lands on the monitor's next refresh, so this sits under
+/// two refreshes at 60 Hz: about 30 frames a second on any monitor.
+pub const PACED_FRAME: Duration = Duration::from_millis(25);
+
 /// How a value travels to a new target.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Glide {
@@ -26,6 +31,8 @@ pub struct Glide {
     /// How long the value keeps still before it starts.
     pub delay: Duration,
     pub easing: Easing,
+    /// The travel asks for a frame every [`PACED_FRAME`], not every refresh.
+    pub paced: bool,
 }
 
 impl Glide {
@@ -35,6 +42,7 @@ impl Glide {
             duration,
             delay: Duration::ZERO,
             easing: LINEAR.into(),
+            paced: false,
         }
     }
 
@@ -44,12 +52,20 @@ impl Glide {
             duration,
             delay: Duration::ZERO,
             easing: ONE_UI.into(),
+            paced: false,
         }
     }
 
     /// The same travel, started `delay` later.
     pub fn after(mut self, delay: Duration) -> Glide {
         self.delay = delay;
+        self
+    }
+
+    /// The same travel at [`PACED_FRAME`]: for a slow one that never ends,
+    /// whose step between two refreshes is under a pixel.
+    pub fn paced(mut self) -> Glide {
+        self.paced = true;
         self
     }
 }
@@ -142,6 +158,7 @@ struct Track {
     start: Instant,
     duration: Duration,
     easing: Easing,
+    paced: bool,
     /// The view of this frame asked for it.
     seen: bool,
 }
@@ -203,6 +220,27 @@ impl Motions {
         self.turning.get() || self.tracks.borrow().values().any(|t| t.in_flight(now))
     }
 
+    /// [`Motions::is_animating`] without the paced glides, which
+    /// [`Motions::paced_wait`] times.
+    pub fn wants_every_frame(&self, now: Instant) -> bool {
+        self.turning.get()
+            || self
+                .tracks
+                .borrow()
+                .values()
+                .any(|t| !t.paced && t.in_flight(now))
+    }
+
+    /// How long until a paced glide in flight wants its next frame; `None`
+    /// with none in flight.
+    pub fn paced_wait(&self, now: Instant) -> Option<Duration> {
+        self.tracks
+            .borrow()
+            .values()
+            .any(|t| t.paced && t.in_flight(now))
+            .then_some(PACED_FRAME)
+    }
+
     /// The value of `slot` of the control keyed `key` at `now`, on its way
     /// to `target`. The first time it is asked for it rests at `target`;
     /// a new target starts a travel from where it is. `reduced` makes it
@@ -222,6 +260,7 @@ impl Motions {
             start: now,
             duration: Duration::ZERO,
             easing: glide.easing,
+            paced: glide.paced,
             seen: true,
         });
         track.seen = true;
@@ -231,6 +270,7 @@ impl Motions {
             track.start = now + glide.delay;
             track.duration = glide.duration;
             track.easing = glide.easing;
+            track.paced = glide.paced;
         }
         if !track.from.is_finite() {
             track.from = track.to;
@@ -320,6 +360,27 @@ mod tests {
         assert!((back - 0.5).abs() < 1e-3, "{back}");
         assert_eq!(motions.glide(SLOT, 0.0, glide, t0 + ms(150), false), 0.0);
         assert!(!motions.is_animating(t0 + ms(150)));
+    }
+
+    #[test]
+    fn a_paced_travel_moves_without_asking_for_every_frame() {
+        let motions = Motions::default();
+        let t0 = Instant::now();
+        let glide = Glide::linear(ms(100)).paced();
+        motions.glide(SLOT, 0.0, glide, t0, false);
+        assert_eq!(motions.paced_wait(t0), None, "at rest");
+        motions.glide(SLOT, 1.0, glide, t0, false);
+        let half = motions.glide(SLOT, 1.0, glide, t0 + ms(50), false);
+        assert!((half - 0.5).abs() < 1e-3, "{half}");
+        assert!(motions.is_animating(t0 + ms(50)));
+        assert!(!motions.wants_every_frame(t0 + ms(50)));
+        assert_eq!(motions.paced_wait(t0 + ms(50)), Some(PACED_FRAME));
+        assert_eq!(motions.paced_wait(t0 + ms(100)), None, "landed");
+        // Beside a glide that is not paced, every frame is asked for again.
+        let other = (Key::STALE, 1);
+        motions.glide(other, 0.0, Glide::linear(ms(100)), t0, false);
+        motions.glide(other, 1.0, Glide::linear(ms(100)), t0, false);
+        assert!(motions.wants_every_frame(t0 + ms(50)));
     }
 
     #[test]

@@ -2,7 +2,11 @@
 //! view is laid out with a fixed-advance measure and the window's effects
 //! are recorded.
 
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use celestina_paint::{Rect, Role, TextStyle, Weight};
 use celestina_settings::{Appearance, Material, TextScale};
@@ -84,6 +88,8 @@ struct Log {
     menu_at_pointer: bool,
     /// Each `App::menu_picked`, by index.
     picks: Vec<usize>,
+    /// Where a paced glide takes the width of a row, if the view has one.
+    paced_to: Option<f32>,
 }
 
 /// A focusable row the view shows only while `Log::show_late` is set.
@@ -123,6 +129,11 @@ impl App for Probe {
         };
         let show_late = self.log.borrow().show_late;
         let late_row = show_late.then(|| view::row(late()).size(100.0, 40.0).focusable());
+        let paced_row = self.log.borrow().paced_to.map(|to| {
+            let run = celestina_app_kit::motion::Glide::linear(Duration::from_secs(1)).paced();
+            let key = Key::named("paced");
+            view::row(key).size(cx.glide(key, 0, to, run), 4.0)
+        });
         view::col(Key::named("root"))
             .size(cx.size.0, cx.size.1)
             .child(
@@ -134,6 +145,7 @@ impl App for Probe {
             .child(view::field(Key::named("field"), FIELD, "", style).width(200.0))
             .child(secret_field(&self.secret).size(100.0, 40.0))
             .children(late_row)
+            .children(paced_row)
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
@@ -1032,6 +1044,27 @@ fn the_first_frame_asks_for_one_more_so_a_tick_sees_its_layout() {
     );
     assert!(lay_out(&mut host), "the first layout is new");
     assert!(!lay_out(&mut host), "exactly one more");
+}
+
+/// Hematita's curve moved at every refresh of the monitor: a changed view
+/// asked for the next frame even when the glide did not.
+#[test]
+fn a_paced_glide_draws_at_its_own_rate_and_settles_once_it_lands() {
+    use celestina_app_kit::motion::PACED_FRAME;
+    let (mut host, log) = host();
+    let t0 = Instant::now();
+    let mut frame = |ms: u64| {
+        let now = t0 + Duration::from_millis(ms);
+        let again = host.lay_out_measured(SIZE, now, &mut Recorder::default(), measure);
+        (again || host.is_animating(now), host.layer.wait(now))
+    };
+    log.borrow_mut().paced_to = Some(0.0);
+    assert_eq!(frame(0), (true, None), "the row is new");
+    log.borrow_mut().paced_to = Some(100.0);
+    assert_eq!(frame(10), (false, Some(PACED_FRAME)));
+    assert_eq!(frame(500), (false, Some(PACED_FRAME)));
+    assert_eq!(frame(1010), (true, None), "landed: the tick reads it once");
+    assert_eq!(frame(1026), (false, None));
 }
 
 #[test]

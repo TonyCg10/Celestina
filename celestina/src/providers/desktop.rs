@@ -28,9 +28,8 @@ use celestina_core::{
     desktop_entry::{self, DesktopEntry, ScanCancelled},
     CancellationToken,
 };
+use celestina_settings::QuietWatch;
 use celestina_wayland::Sender;
-use notify_debouncer_full::notify::{EventKind, RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
 
 use super::Worker;
 use crate::message::Message;
@@ -120,7 +119,7 @@ pub fn spawn(sender: Sender<Message>, shutdown: &Arc<AtomicBool>) -> io::Result<
 /// watcher.
 struct Watch {
     changes: Receiver<()>,
-    _debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+    _watch: QuietWatch,
 }
 
 /// Watches each of `dirs` that exists (inotify cannot watch one that does
@@ -129,29 +128,21 @@ struct Watch {
 /// could be watched: the index then follows the periodic rescan alone.
 fn watch(dirs: &[PathBuf], coalesce: Duration) -> Option<Watch> {
     let (sender, changes) = mpsc::channel();
-    let mut debouncer = match new_debouncer(coalesce, None, move |result: DebounceEventResult| {
-        let concerned = match &result {
-            Ok(events) => events
-                .iter()
-                .any(|event| !matches!(event.event.kind, EventKind::Access(_))),
-            // Lost events: anything may have changed.
-            Err(_) => true,
-        };
-        if concerned {
+    let mut watch = match QuietWatch::new(
+        coalesce,
+        |_| true,
+        move || {
             // The worker may be gone: nothing to tell then.
             let _ = sender.send(());
-        }
-    }) {
-        Ok(debouncer) => debouncer,
+        },
+    ) {
+        Ok(watch) => watch,
         Err(err) => {
             tracing::warn!(%err, "desktop index: the directories are not watched");
             return None;
         }
     };
-    let watched = dirs
-        .iter()
-        .filter(|dir| debouncer.watch(dir, RecursiveMode::NonRecursive).is_ok())
-        .count();
+    let watched = dirs.iter().filter(|dir| watch.watch(dir).is_ok()).count();
     if watched == 0 {
         tracing::warn!("desktop index: no application directory could be watched");
         return None;
@@ -159,7 +150,7 @@ fn watch(dirs: &[PathBuf], coalesce: Duration) -> Option<Watch> {
     tracing::debug!(directories = watched, "desktop index: watching");
     Some(Watch {
         changes,
-        _debouncer: debouncer,
+        _watch: watch,
     })
 }
 

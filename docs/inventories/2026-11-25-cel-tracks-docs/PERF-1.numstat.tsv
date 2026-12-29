@@ -1,0 +1,111 @@
+# PERF-1 exact change inventory
+
+Base revision	6ac70d31eb6911d6d522442c065662e5186ca22b
+Pathspec	celestina-rs/crates/celestina-settings/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-settings/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/quiet.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/watch.rs
+Pathspec	celestina-rs/crates/pirita-io/src/pad/mod.rs
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-app-kit/src/motion.rs
+Pathspec	celestina/crates/celestina-app/contract/src/surface.rs
+Pathspec	celestina/crates/celestina-app/contract/src/surface/tests.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/windows.rs
+Pathspec	celestina/crates/celestina-app/src/surface/tests.rs
+Pathspec	celestina/src/bus.rs
+Pathspec	celestina/src/clipboard/worker.rs
+Pathspec	celestina/src/connectivity/power.rs
+Pathspec	celestina/src/energy/idle.rs
+Pathspec	celestina/src/energy/logind.rs
+Pathspec	celestina/src/energy/nightlight.rs
+Pathspec	celestina/src/energy/wire.rs
+Pathspec	celestina/src/media/mpris.rs
+Pathspec	celestina/src/providers/audio.rs
+Pathspec	celestina/src/providers/brightness.rs
+Pathspec	celestina/src/providers/desktop.rs
+Pathspec	celestina/src/providers/magnetita.rs
+Pathspec	celestina/src/providers/melibea.rs
+Pathspec	celestina/src/providers/places.rs
+Pathspec	celestina/src/providers/restart.rs
+Pathspec	celestina/src/providers/settings.rs
+Pathspec	celestina/src/providers/sysmon.rs
+Pathspec	celestina/src/providers/tray.rs
+Pathspec	celestina/src/providers/updates.rs
+Pathspec	celestina/src/providers/wallpaper.rs
+Pathspec	celestina/src/providers/weather.rs
+Pathspec	celestina/src/recording/watch.rs
+Pathspec	celestina/src/storage/worker.rs
+Pathspec	docs/evidence/2026-12-28-perf-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PERF-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/traps.md
+Pathspec	docs/superpowers/plans/2026-12-28-suite-idle-cost-plan.md
+Pathspec	fluorita/VALIDATION.md
+Pathspec	fluorita/src/app.rs
+Pathspec	fluorita/src/edit_app_tests.rs
+Pathspec	hematita/VALIDATION.md
+Pathspec	hematita/src/performance/mod.rs
+Pathspec	pirita/VALIDATION.md
+Pathspec	pirita/run/src/run/centre.rs
+Pathspec	pirita/src/app/console_mode.rs
+Pathspec	pirita/src/app/mod.rs
+Pathspec	pirita/src/app/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	1	d628e66a9cb4519ee3796f44e6393c9ccec668a9213b9100cf35d84e207e8cd0	celestina-rs/crates/celestina-settings/Cargo.toml
+2	0	626ff27a6a1f95b2a11aa7ea35546a79a7b15d6d5d17776d4058fa3da626f24f	celestina-rs/crates/celestina-settings/src/lib.rs
+174	0	82a8c2095695c8b755b0a36b1b12d6f156045278957d84bde2a71064e0c1db81	celestina-rs/crates/celestina-settings/src/quiet.rs
+14	24	b619a8ca2ad36ab79e737a58494d4abcccb9d4a5749cee701625f2807ae28a2b	celestina-rs/crates/celestina-settings/src/watch.rs
+61	10	ff7019e328e82a1a7e542491d94c57a95f3179bf11506998c93b5ab1bc942401	celestina-rs/crates/pirita-io/src/pad/mod.rs
+3	3	f076473206ddea5df2745b7c2a9632f73119d46f137431c537457946d4e5fc15	celestina/Cargo.toml
+10	0	2b517da65461032ae0d09c6ebdaa54e2ac581eae567a3af0ef7fe628151cfc3f	celestina/VALIDATION.md
+61	0	30f9e9a716f7eb165e9b27bc33ed2c70f9f01f7f3435071c3f39b28ed90c40ca	celestina/crates/celestina-app-kit/src/motion.rs
+18	1	264eff32c6e374b5b977fa90f103fb4ea7cd12506c0bc0e7c44abcc85b3a5299	celestina/crates/celestina-app/contract/src/surface.rs
+302	0	80ebef91e8472a0a5a5c13a452c19d9cf18a23361156ef851273c9b904b60e27	celestina/crates/celestina-app/contract/src/surface/tests.rs
+34	8	67c27fcbc6bfa907acf5267ab8974f6a343923f619d9c91cc3d733c0762ba2fb	celestina/crates/celestina-app/src/host.rs
+34	1	fe0ffa30e5906d2a5e9e68fbe1accd7b7d75fd788d575282c93749be8de2b98e	celestina/crates/celestina-app/src/host/tests.rs
+3	2	aac6efa35e249f166efc5c216c2e616ad98d3dba65aa3a561a448a00360ca945	celestina/crates/celestina-app/src/host/windows.rs
+8	278	394cac8f1b32ce0a9b73163c7fef5694017eb46c34c43bfc9de3571b5c9d2640	celestina/crates/celestina-app/src/surface/tests.rs
+1	1	88595c85c92d958dbd37cf80faf15d8b6001c5d66512681a44958b51f115ab1a	celestina/src/bus.rs
+78	17	2dfc2566ad08018048f8ab21edf26388f6a038a7c1670f8ba431ed5efe3044d9	celestina/src/clipboard/worker.rs
+18	4	5183e87fed7e170ccedd532ce7ad7ce060ec065153b10aba16a8ac97bac6a0f3	celestina/src/connectivity/power.rs
+52	15	63fa731538d4ec13f639442576118eab81c4a08f02dd510064ae9cc6dcdc70f7	celestina/src/energy/idle.rs
+1	1	0e2667ce4a737fb7412a1323632ce40843acd8d56df733b062285f91584e0b0a	celestina/src/energy/logind.rs
+119	24	40d5ba43775c1fa4dea20adf9a42165202a8f50ac12fc865ac32e77c4a87f2a6	celestina/src/energy/nightlight.rs
+163	22	c74fd2c92ca78ad621fff61211a70bdc9fdfb895f86c631060c9a0d4b4930edb	celestina/src/energy/wire.rs
+7	4	deb82e7a236b815899917ae1d09e1e47a0c02edffddf11bcefdec6fb6de8b925	celestina/src/media/mpris.rs
+213	32	535c09fa4e2dd545d3dcf5217f035a5f485022db677c8f37415690fd7fd36c8c	celestina/src/providers/audio.rs
+5	2	056b2c2e0b91907dab5ef597c191746289fd2d6603fee3842837d18ab742c1cc	celestina/src/providers/brightness.rs
+11	20	0c93f5685114b2cb1e385fac444b81691ca2f6da2e54e7bc5e7bae4593874d5e	celestina/src/providers/desktop.rs
+7	4	f837585665345b73f0b98b8e50f304a16634d8dd06574de1fb5ddd84dd67c605	celestina/src/providers/magnetita.rs
+3	1	fd7c8c246b395817a22c7df14fbb6e9ecdc3a9806a5ffc3897b52f244147f769	celestina/src/providers/melibea.rs
+1	1	7d6a39b2fa7389cd1e8261cb34fc62f30d7baa2e84379e421ec52d06113c2b06	celestina/src/providers/places.rs
+11	20	2a62bb86dd7aa11435cee7962d18ee52844f66a68d880f7f06d85d877ba3b26c	celestina/src/providers/restart.rs
+14	25	8c504e3dea6112bd9a84ff36d6bf344ae39e69531f4a5bc8500cc7a5ffaedc52	celestina/src/providers/settings.rs
+1	1	de15d910c9f066852aa45149a98dc092805dea16123ea237b6d465093ec30519	celestina/src/providers/sysmon.rs
+6	3	6585d1337eac1e3e9886811bf34a3a6b0ebcefc9b01289130a0ed29f39914619	celestina/src/providers/tray.rs
+13	23	7940ee3eb28a4c0864d0946b1d187909bb4516c2cb82d6e4a148ee8beb33398f	celestina/src/providers/updates.rs
+1	1	f583b3adcdcce6340d0257ae850ad6207378aca7d0785196299776292b98db3c	celestina/src/providers/wallpaper.rs
+3	1	045f1549bf36bc6174f6aca5aad13dea36122443d6307ce342b233fdee48b86d	celestina/src/providers/weather.rs
+1	1	15c40dcc59d1214c0a4dd0a5301e670086090a1ed6105cf043f54cbd5c8145f4	celestina/src/recording/watch.rs
+3	1	352095daacef455c8cbea677656714ffc731b1175fbc0ffe4d583d301f9e5f61	celestina/src/storage/worker.rs
+61	0	fd3946fd76c4faf0bc1c33b1521d8d3ce08dea33e1a356e979e723498037cc87	docs/evidence/2026-12-28-perf-1.md
+111	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PERF-1.numstat.tsv
+1	0	ca42a68ce0cbce765c35ae30edb0aa38e180932f6aff3a1d6901581ce1cac77e	docs/plans/active/2026-11-25-cel-tracks-docs.md
+3	0	e115f4944979a19ea189f54f6ed5305618e10fa1d0fb39ab3a11c864d0a1d6c0	docs/standards/traps.md
+22	0	a64596b5f5ae841235a5a14b50f426bd0bbd481becb658a64dad5986802417b1	docs/superpowers/plans/2026-12-28-suite-idle-cost-plan.md
+10	0	3a7b5273677e6e779be0e5c2ae2da9f986420dd2f7a3ba0087cf9f88e72eeeb7	fluorita/VALIDATION.md
+10	3	a94bcbed41d0a556101bd8b1b9cdc6382c46320f24baf29fcc8f60860033e939	fluorita/src/app.rs
+23	0	325a27b7218a731a270fb9345be08a84bd55ae396b6bd07b04fbbe9c786d8932	fluorita/src/edit_app_tests.rs
+10	0	9298ce28e29b6e56665d50bd4d050e1aa22d866da587d4bb519991ea1fa09867	hematita/VALIDATION.md
+1	1	590e4179ee1332c9a72198de73049038bccea797b9ab5b033039d842f3d45ed6	hematita/src/performance/mod.rs
+10	0	58e95d6e4e83d5e610aba128ed993d34b7bef0fae9328209400d8fa31d51c67b	pirita/VALIDATION.md
+11	2	35d6f94b1f78dd88e2f6ef8458da0720952acfbc15e5640fe920f672e97204cc	pirita/run/src/run/centre.rs
+15	1	add3a9a48cb771a13c6213ff2004378b1dd0a099e4c5293bcfd4385b52cdc6e3	pirita/src/app/console_mode.rs
+3	0	49ba9e60733515dcecf266c315a7715fa8fcd3495041185cbb9ab79d29c123f3	pirita/src/app/mod.rs
+23	0	4b0727fc01dd56b3c8837dc4ee67870c123df597ec2024042c4378e9db6be48e	pirita/src/app/tests.rs

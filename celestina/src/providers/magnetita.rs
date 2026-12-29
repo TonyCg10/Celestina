@@ -49,7 +49,7 @@
 //! **Absent is a state, not an error.** No owner of the name means
 //! [`MagnetitaEvent::Absent`]; so does an unreachable bus or a failing call.
 //! While the state is not healthy the session reads again after a backoff of
-//! [`MIN_BACKOFF`] doubling to [`MAX_BACKOFF`], in [`POLL`] slices that look at
+//! [`MIN_BACKOFF`] doubling to [`MAX_BACKOFF`], in [`IDLE`] slices that look at
 //! the shutdown flag; the owner change brings it back at once when the name
 //! appears. Each change of state writes one journal line; a repeated attempt
 //! writes none.
@@ -104,6 +104,9 @@ pub const MIN_BACKOFF: Duration = Duration::from_millis(500);
 pub const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// How often a blocked wait looks at the shutdown flag.
 pub const POLL: Duration = Duration::from_millis(100);
+/// The slice of the waits that only watch the flag: backoffs and the action
+/// queue.
+const IDLE: Duration = Duration::from_millis(500);
 /// The bus must be quiet this long before a burst of wake-ups is read.
 pub const COALESCE: Duration = Duration::from_millis(50);
 /// A burst that never goes quiet is read after this long anyway.
@@ -369,7 +372,7 @@ impl Shared {
         !self.shutdown.load(Ordering::Acquire) && !self.stopped.load(Ordering::Acquire)
     }
 
-    /// Waits `delay` in [`POLL`] slices.
+    /// Waits `delay` in [`IDLE`] slices.
     fn pause(&self, delay: Duration) {
         let until = Instant::now() + delay;
         while self.running() {
@@ -377,7 +380,7 @@ impl Shared {
             if now >= until {
                 break;
             }
-            thread::sleep(POLL.min(until - now));
+            thread::sleep(IDLE.min(until - now));
         }
     }
 }
@@ -831,7 +834,7 @@ fn flag(dict: &HashMap<String, OwnedValue>, key: &str) -> bool {
 
 fn run_actions(shared: &Shared, queue: &Receiver<PhoneRequest>) {
     while shared.running() {
-        match queue.recv_timeout(POLL) {
+        match queue.recv_timeout(IDLE) {
             Ok(request) => perform(shared, &request),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,

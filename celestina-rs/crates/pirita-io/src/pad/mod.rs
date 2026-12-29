@@ -103,15 +103,38 @@ const MAX_WAIT: Duration = Duration::from_millis(250);
 const OPEN_RETRY: Duration = Duration::from_millis(100);
 const OPEN_ATTEMPTS: u32 = 10;
 
+/// What the handle tells the reader thread.
+struct Ask {
+    stop: AtomicBool,
+    listen: AtomicBool,
+}
+
 /// Owns the reader thread; dropping it stops and joins the thread.
 pub struct PadHandle {
-    stop: Arc<AtomicBool>,
+    ask: Arc<Ask>,
     thread: Option<JoinHandle<()>>,
+}
+
+impl PadHandle {
+    /// Whether the pads are read. While they are not, their nodes are closed and the thread
+    /// sleeps: a DualSense reports some 250 times a second even when nobody touches it.
+    pub fn listen(&self, on: bool) {
+        if self.ask.listen.swap(on, Ordering::AcqRel) != on {
+            self.wake();
+        }
+    }
+
+    fn wake(&self) {
+        if let Some(thread) = &self.thread {
+            thread.thread().unpark();
+        }
+    }
 }
 
 impl Drop for PadHandle {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.ask.stop.store(true, Ordering::Release);
+        self.wake();
         if let Some(thread) = self.thread.take() {
             // A panicked reader has nothing left to clean up.
             let _ = thread.join();
@@ -119,16 +142,30 @@ impl Drop for PadHandle {
     }
 }
 
-/// Starts the reader. `post` returns false once its receiver is gone, which ends the thread.
+/// Starts the reader, listening. `post` returns false once its receiver is gone, which ends the thread.
 /// If the thread cannot start, the handle is inert: no gamepad navigation.
 pub fn spawn(post: impl Fn(PadKind, PadEvent) -> bool + Send + 'static) -> PadHandle {
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&stop);
+    let ask = Arc::new(Ask {
+        stop: AtomicBool::new(false),
+        listen: AtomicBool::new(true),
+    });
+    let asked = Arc::clone(&ask);
     let thread = std::thread::Builder::new()
         .name("pirita-pad".into())
-        .spawn(move || run(&flag, &post))
+        .spawn(move || {
+            while !asked.stop.load(Ordering::Acquire) {
+                if !asked.listen.load(Ordering::Acquire) {
+                    std::thread::park();
+                } else if !read_while(
+                    || !asked.stop.load(Ordering::Acquire) && asked.listen.load(Ordering::Acquire),
+                    &post,
+                ) {
+                    return;
+                }
+            }
+        })
         .ok();
-    PadHandle { stop, thread }
+    PadHandle { ask, thread }
 }
 
 struct Pending {
@@ -137,7 +174,8 @@ struct Pending {
     left: u32,
 }
 
-fn run(stop: &AtomicBool, post: &dyn Fn(PadKind, PadEvent) -> bool) {
+/// Opens every pad and reads them while `wanted`; false once `post`'s receiver is gone.
+fn read_while(wanted: impl Fn() -> bool, post: &dyn Fn(PadKind, PadEvent) -> bool) -> bool {
     let dir = PathBuf::from(INPUT_DIR);
     let watch = Watch::new(&dir).ok();
     let mut pads: Vec<Pad> = Vec::new();
@@ -148,7 +186,7 @@ fn run(stop: &AtomicBool, post: &dyn Fn(PadKind, PadEvent) -> bool) {
     }
     let mut pending: Vec<Pending> = Vec::new();
 
-    while !stop.load(Ordering::Acquire) {
+    while wanted() {
         let now = Instant::now();
         let mut wait = MAX_WAIT;
         let deadlines = pads
@@ -227,10 +265,11 @@ fn run(stop: &AtomicBool, post: &dyn Fn(PadKind, PadEvent) -> bool) {
         }
         for (kind, event) in out {
             if !post(kind, event) {
-                return;
+                return false;
             }
         }
     }
+    true
 }
 
 struct Ready {
@@ -276,6 +315,18 @@ fn wait_ready(pads: &[Pad], watch: Option<&Watch>, wait: Duration) -> Ready {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reader_told_not_to_listen_sleeps_and_still_stops() {
+        let pad = spawn(|_, _| true);
+        pad.listen(false);
+        pad.listen(true);
+        pad.listen(false);
+        std::thread::sleep(MAX_WAIT + Duration::from_millis(50));
+        let start = Instant::now();
+        drop(pad);
+        assert!(start.elapsed() < MAX_WAIT, "a parked reader is woken");
+    }
 
     #[test]
     fn sony_vendor_is_sony() {
