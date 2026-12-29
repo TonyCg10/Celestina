@@ -46,6 +46,8 @@ fn every_field_edits_the_bottle() {
             Field::Controller => Edit::Controller(ControllerMode::Xbox),
             Field::Gamescope => Edit::Gamescope(true),
             Field::VirtualDesktop => Edit::VirtualDesktop(true),
+            Field::PreScript => Edit::PreScript(Some("/s/a.sh".into())),
+            Field::PostScript => Edit::PostScript(Some("/s/b.sh".into())),
             // These start on in the fixture.
             Field::Isolate | Field::Network | Field::Mangohud => Edit::Toggle(*field, false),
             _ => Edit::Toggle(*field, true),

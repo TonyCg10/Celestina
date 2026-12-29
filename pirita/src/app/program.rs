@@ -15,10 +15,11 @@ use celestina_tokens::generated::{border, control, icon};
 use celestina_ui::{view, FieldId, Justify, Key, View};
 use pirita_core::Edit;
 use pirita_core::{
-    downgrade, resolve, BaseSettings, ControllerMode, Field, Program, RunnerId, Setting, Sync,
-    Version, WineVersion,
+    downgrade, resolve, BaseSettings, ControllerMode, Field, Program, RunnerId, ScriptMoment,
+    Setting, Sync, Version, WineVersion,
 };
 use pirita_io::library::ProgramRef;
+use std::path::PathBuf;
 
 use super::{covers::Covers, state::Activity, ui};
 use crate::copy;
@@ -27,6 +28,7 @@ use crate::copy;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Launch,
+    Scripts,
     Isolation,
     Performance,
     Advanced,
@@ -39,6 +41,8 @@ pub enum RowId {
     Wayland,
     Exe,
     Args,
+    PreScript,
+    PostScript,
     Controller,
     Gamescope,
     Mangohud,
@@ -63,11 +67,13 @@ pub enum RowId {
 }
 
 impl RowId {
-    pub const ALL: [RowId; 24] = [
+    pub const ALL: [RowId; 26] = [
         RowId::Runner,
         RowId::Wayland,
         RowId::Exe,
         RowId::Args,
+        RowId::PreScript,
+        RowId::PostScript,
         RowId::Controller,
         RowId::Gamescope,
         RowId::Mangohud,
@@ -118,6 +124,25 @@ impl RowId {
         Key::indexed("pirita-row-action", self.index())
     }
 
+    /// The "Quitar" button of a file row.
+    pub fn remove_key(self) -> Key {
+        Key::indexed("pirita-row-remove", self.index())
+    }
+
+    /// The row whose "Quitar" button is `key`.
+    pub fn removed_by(key: Key) -> Option<RowId> {
+        RowId::ALL.into_iter().find(|id| id.remove_key() == key)
+    }
+
+    /// The script a script row names.
+    pub fn script(self) -> Option<ScriptMoment> {
+        match self {
+            RowId::PreScript => Some(ScriptMoment::Before),
+            RowId::PostScript => Some(ScriptMoment::After),
+            _ => None,
+        }
+    }
+
     pub fn reset_key(self) -> Key {
         Key::indexed("pirita-row-reset", self.index())
     }
@@ -157,6 +182,8 @@ impl RowId {
             RowId::Network => Field::Network,
             RowId::FsrSharpness => Field::FsrSharpness,
             RowId::MangohudOnStart => Field::MangohudOnStart,
+            RowId::PreScript => Field::PreScript,
+            RowId::PostScript => Field::PostScript,
             RowId::Folders => return Some(Edit::Folders(Vec::new())),
             RowId::Env => return Some(Edit::ClearEnv),
             RowId::Dll => return Some(Edit::ClearDllOverrides),
@@ -178,6 +205,8 @@ pub enum Control {
     Action(&'static str, &'static str),
     /// A text button (`Cambiar`).
     Button(&'static str),
+    /// "Elegir archivo", with "Quitar" before it when there is a file.
+    File(bool),
     None,
 }
 
@@ -461,6 +490,7 @@ fn keep_native(rows: &mut Vec<SettingRow>, now: pirita_core::Effective) {
     rows.retain(|row| match row.id {
         RowId::Exe | RowId::Args | RowId::Controller | RowId::Gamescope | RowId::Mangohud => true,
         RowId::Gamemode | RowId::Gpu | RowId::Isolate => true,
+        RowId::PreScript | RowId::PostScript => true,
         RowId::Network | RowId::Folders => now.isolate,
         _ => false,
     });
@@ -490,7 +520,33 @@ fn all_rows(
         own: owned(field),
         control: Control::Switch(value),
     };
+    let script = |id, title, field: Field, file: &Option<PathBuf>| {
+        let value = file
+            .as_ref()
+            .map_or_else(|| copy::NONE.to_owned(), |path| path.display().to_string());
+        SettingRow {
+            id,
+            title,
+            detail: plain(owned(field), inherits, &value),
+            own: owned(field),
+            control: Control::File(file.is_some()),
+        }
+    };
     match section {
+        Section::Scripts => vec![
+            script(
+                RowId::PreScript,
+                copy::ROW_PRE_SCRIPT,
+                Field::PreScript,
+                &now.pre_script,
+            ),
+            script(
+                RowId::PostScript,
+                copy::ROW_POST_SCRIPT,
+                Field::PostScript,
+                &now.post_script,
+            ),
+        ],
         Section::Launch => vec![
             SettingRow {
                 id: RowId::Runner,
@@ -972,6 +1028,26 @@ pub(super) fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow, warns: bool) -
             true,
             cx,
         )),
+        Control::File(has) => {
+            if *has {
+                children.push(button_with_icon(
+                    row_data.id.remove_key(),
+                    "x",
+                    copy::REMOVE_SCRIPT,
+                    ButtonKind::Cancel,
+                    true,
+                    cx,
+                ));
+            }
+            children.push(button_with_icon(
+                row_data.id.action_key(),
+                "folder-open",
+                copy::CHOOSE_FILE,
+                ButtonKind::Normal,
+                true,
+                cx,
+            ));
+        }
         Control::None => {}
     }
     let state = if interactive {
@@ -1157,9 +1233,49 @@ pub(super) fn warning_plate(
         .child(actions)
 }
 
-/// The plate over the page while the program's sandbox did not start. It
-/// offers only a retry, never an unisolated run.
-fn failure_plate(cx: &ViewCx<'_>, name: &str, failure: crate::run::state::Failure) -> View {
+/// "Jugar sin el script", on the plate of a before script that failed.
+pub fn skip_script_key() -> Key {
+    Key::named("pirita-skip-script")
+}
+
+/// The file name of the script of `moment`, as a failure names it.
+fn script_file(effective: &pirita_core::Effective, moment: ScriptMoment) -> String {
+    let path = match moment {
+        ScriptMoment::Before => &effective.pre_script,
+        ScriptMoment::After => &effective.post_script,
+    };
+    path.as_deref()
+        .and_then(std::path::Path::file_name)
+        .map_or_else(
+            || copy::THE_SCRIPT.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+}
+
+/// The plate over the page while the program did not start, which offers only
+/// a retry (never an unisolated run) or, for its before script, a start
+/// without it; and the notice of an after script that failed, with nothing to
+/// press: the game did open.
+fn failure_plate(
+    cx: &ViewCx<'_>,
+    name: &str,
+    effective: &pirita_core::Effective,
+    failure: crate::run::state::Failure,
+) -> View {
+    use crate::run::state::Failure;
+    let body = match failure {
+        Failure::Script(moment, _) => {
+            copy::script_failure_words(&script_file(effective, moment), failure)
+        }
+        _ => copy::failure_words(failure),
+    };
+    let action = match failure {
+        Failure::Script(ScriptMoment::Before, _) => {
+            Some((skip_script_key(), copy::PLAY_WITHOUT_SCRIPT))
+        }
+        Failure::Script(ScriptMoment::After, _) => None,
+        _ => Some((retry_key(), copy::RETRY)),
+    };
     let scale = &cx.theme.type_scale;
     let text = view::col(Key::named("pirita-sandbox-failed-text"))
         .gap(cx.theme.spacing.xs)
@@ -1176,36 +1292,31 @@ fn failure_plate(cx: &ViewCx<'_>, name: &str, failure: crate::run::state::Failur
         .child(
             ui::text(
                 Key::named("pirita-sandbox-failed-body"),
-                &copy::failure_words(failure),
+                &body,
                 scale.row_secondary,
                 Weight::Regular,
                 Role::TextLo,
             )
             .wrap(),
         );
-    ui::middle(
-        view::row(Key::named("pirita-sandbox-failed"))
-            .fill(Role::DangerFill)
-            .radius(cx.theme.metrics.radius.lg)
-            .padding(cx.theme.spacing.md)
-            .gap(cx.theme.spacing.md)
-            .child(
-                view::icon(
-                    Key::named("pirita-sandbox-failed-icon"),
-                    "circle-alert",
-                    icon::MD,
-                )
-                .tint(Role::Warning),
+    let mut plate = view::row(Key::named("pirita-sandbox-failed"))
+        .fill(Role::DangerFill)
+        .radius(cx.theme.metrics.radius.lg)
+        .padding(cx.theme.spacing.md)
+        .gap(cx.theme.spacing.md)
+        .child(
+            view::icon(
+                Key::named("pirita-sandbox-failed-icon"),
+                "circle-alert",
+                icon::MD,
             )
-            .child(text.grow())
-            .child(button(
-                retry_key(),
-                copy::RETRY,
-                ButtonKind::Normal,
-                true,
-                cx,
-            )),
-    )
+            .tint(Role::Warning),
+        )
+        .child(text.grow());
+    if let Some((key, label)) = action {
+        plate = plate.child(button(key, label, ButtonKind::Normal, true, cx));
+    }
+    ui::middle(plate)
 }
 
 /// The card of a native file without execute permission: the button gives it
@@ -1311,7 +1422,12 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     if let Some(failure) = data.activity.failure_of(&program.id) {
         let card = match failure {
             crate::run::state::Failure::NotExecutable => permission_card(cx, &program.exe),
-            _ => failure_plate(cx, &program.name, failure),
+            _ => failure_plate(
+                cx,
+                &program.name,
+                &resolve(base, &program.settings),
+                failure,
+            ),
         };
         sections.push((card, 1));
     }
@@ -1324,6 +1440,12 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
         Section::Launch,
         "pirita-launch",
         copy::LAUNCH,
+        &mut sections,
+    );
+    counted(
+        Section::Scripts,
+        "pirita-scripts",
+        copy::SCRIPTS_CARD,
         &mut sections,
     );
     // A native program has no Advanced block, and performance comes before
@@ -1438,6 +1560,8 @@ fn field_title(field: Field, own: &pirita_core::ProgramSettings) -> String {
         Field::Isolate => copy::ROW_ISOLATE_PROGRAM.to_owned(),
         Field::Network => copy::ROW_NETWORK.to_owned(),
         Field::Controller => copy::ROW_CONTROLLER.to_owned(),
+        Field::PreScript => copy::ROW_PRE_SCRIPT.to_owned(),
+        Field::PostScript => copy::ROW_POST_SCRIPT.to_owned(),
     }
 }
 

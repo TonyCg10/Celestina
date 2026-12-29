@@ -171,3 +171,21 @@ fn the_controller_mode_is_inherited_and_old_files_load_unchanged() {
     base = toml::from_str("").expect("an empty table");
     assert_eq!(base.controller, ControllerMode::Turmalina);
 }
+
+#[test]
+fn scripts_are_inherited_owned_or_removed() {
+    let base = BaseSettings {
+        pre_script: Some("/s/base.sh".into()),
+        post_script: Some("/s/after.sh".into()),
+        ..BaseSettings::default()
+    };
+    let mut own = ProgramSettings::default();
+    assert_eq!(resolve(&base, &own).pre_script, base.pre_script);
+    own.pre_script = Setting::Own(None);
+    own.post_script = Setting::Own(Some("/s/own.sh".into()));
+    let effective = resolve(&base, &own);
+    assert_eq!(effective.pre_script, None);
+    assert_eq!(effective.post_script, Some("/s/own.sh".into()));
+    own.reset(Field::PreScript);
+    assert_eq!(resolve(&base, &own).pre_script, base.pre_script);
+}

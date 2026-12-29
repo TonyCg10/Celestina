@@ -11,6 +11,7 @@ use pirita_core::ProgramId;
 use crate::copy;
 
 pub use pirita_console::when;
+use pirita_core::activity::Failure;
 pub use pirita_core::activity::{Activity, ActivitySource, Live, NoActivity, PlayTotals};
 
 pub use pirita_io::manage::{MANIFEST, PREFIX};
@@ -45,7 +46,12 @@ pub fn card_state(activity: &Activity, id: &ProgramId, now: u64) -> Card {
             Live::Running => Badge::Running,
             Live::Paused => Badge::Paused,
         })
-        .or_else(|| activity.failure_of(id).map(|_| Badge::Failed));
+        .or_else(|| {
+            activity
+                .failure_of(id)
+                .filter(|failure| failure.kept_shut())
+                .map(|_| Badge::Failed)
+        });
     let subtitle = if totals.total_secs == 0 && live.is_none() {
         copy::NEVER_PLAYED.to_owned()
     } else {
@@ -85,11 +91,7 @@ impl ActivitySource for RunActivity {
             })
             .collect();
         let live = self.live();
-        let failures = self
-            .runtime_dir
-            .as_deref()
-            .map(crate::run::state::read_failures)
-            .unwrap_or_default();
+        let failures = self.failures();
         let paused_last = self
             .runtime_dir
             .as_deref()
@@ -97,6 +99,13 @@ impl ActivitySource for RunActivity {
         Activity::new(totals, live)
             .with_failures(failures)
             .with_paused_last(paused_last)
+    }
+
+    fn failures(&self) -> BTreeMap<ProgramId, Failure> {
+        self.runtime_dir
+            .as_deref()
+            .map(crate::run::state::read_failures)
+            .unwrap_or_default()
     }
 
     fn live(&self) -> BTreeMap<ProgramId, Live> {

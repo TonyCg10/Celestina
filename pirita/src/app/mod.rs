@@ -41,7 +41,7 @@ const OPENING_READS: usize = 1200;
 #[cfg(test)]
 mod tests;
 
-use pirita_core::{apply_bottle_edit, apply_edit, BottleEdit, Edit, Table};
+use pirita_core::{apply_bottle_edit, apply_edit, BottleEdit, Edit, ScriptMoment, Table};
 use std::{
     collections::BTreeSet,
     ffi::OsString,
@@ -99,6 +99,8 @@ pub const TAG_ADD: u32 = 1;
 pub const TAG_EXE: u32 = 2;
 /// A file whose folder the folders dialog adds.
 pub const TAG_FOLDER: u32 = 3;
+/// A before or after script (`cover_dialog::TAG_COVER` is 4).
+pub const TAG_SCRIPT: u32 = 5;
 
 /// The window's size and its smallest. Token candidates.
 const OPEN_SIZE: (u32, u32) = (1200, 740);
@@ -282,6 +284,13 @@ struct OpenMenu {
     picks: Vec<Pick>,
 }
 
+/// Whose script the open chooser is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ScriptOwner {
+    Program(ProgramId),
+    Bottle(PathBuf),
+}
+
 struct SaveJob {
     path: PathBuf,
     file: BottleFile,
@@ -351,6 +360,7 @@ pub struct Pirita {
     menu: Option<OpenMenu>,
     tray: tray::TrayState,
     exe_for: Option<ProgramId>,
+    script_for: Option<(ScriptOwner, ScriptMoment)>,
     console: Option<pirita_console::Console>,
     /// The paused game the console waits on.
     awaiting: Option<console_mode::Awaiting>,
@@ -425,14 +435,24 @@ pub enum Launched {
 
 /// Starts `id` in a watcher of its own. An isolated program never starts
 /// without `bwrap`: the watcher refuses too, but only its log would say so.
+/// `skip_before_script` is "Jugar sin el script", for this start only.
 /// Blocks.
-pub(crate) fn launch(path: &std::ffi::OsStr, id: &ProgramId, isolated: bool) -> Launched {
+pub(crate) fn launch(
+    path: &std::ffi::OsStr,
+    id: &ProgramId,
+    isolated: bool,
+    skip_before_script: bool,
+) -> Launched {
     if isolated && tools::which(path, "bwrap").is_none() {
         return Launched::NoSandbox;
     }
     // The last failure is this start's to replace.
     if let Ok(runtime) = celestina_core::xdg::runtime_dir() {
         crate::run::state::clear_failure(&runtime, id);
+        let skip = crate::run::state::set_skip_before_script(&runtime, id, skip_before_script);
+        if let Err(error) = skip {
+            return Launched::Played(Err(error.to_string()));
+        }
     }
     Launched::Played(spawn_self(path, "--run", id))
 }
@@ -498,6 +518,7 @@ impl Pirita {
             menu: None,
             tray: tray::TrayState::default(),
             exe_for: None,
+            script_for: None,
             console: None,
             awaiting: None,
             pad: None,
@@ -751,8 +772,19 @@ impl Pirita {
         true
     }
 
+    /// The page's "Jugar sin el script", for this start only.
+    fn play_without_script(&mut self, id: &ProgramId) {
+        if self.activity.live_of(id) != Some(state::Live::Starting) {
+            self.start_game(id, true);
+        }
+    }
+
     /// [`launch`]es the program on a worker.
     fn play(&mut self, id: &ProgramId) {
+        self.start_game(id, false);
+    }
+
+    fn start_game(&mut self, id: &ProgramId, skip_before_script: bool) {
         // A retry: the plate goes, and comes back if the watcher fails again.
         self.activity.clear_failure(id);
         let found = self.library.program(id);
@@ -766,7 +798,7 @@ impl Pirita {
         });
         let id = id.clone();
         self.spawn("pirita-play", move |post| {
-            match launch(&path, &id, isolated) {
+            match launch(&path, &id, isolated, skip_before_script) {
                 Launched::NoSandbox => post(Message::NoSandbox(id)),
                 Launched::Played(played) => post(Message::Played(id, played)),
             };
@@ -907,6 +939,7 @@ impl Pirita {
         let shared = !found.entry.is_loose();
         let all: Vec<program::SettingRow> = [
             Section::Launch,
+            Section::Scripts,
             Section::Isolation,
             Section::Performance,
             Section::Advanced,
@@ -940,6 +973,11 @@ impl Pirita {
             Control::Action(..) if id == RowId::Exe => {
                 self.exe_for = Some(program_id);
                 cx.choose_open_filters(false, add_filters(), TAG_EXE);
+            }
+            Control::File(_) => {
+                if let Some(moment) = id.script() {
+                    self.choose_script(ScriptOwner::Program(program_id), moment, cx);
+                }
             }
             Control::Button(_) if id == RowId::Folders => {
                 self.open_folders_of_program(&program_id);
@@ -1006,10 +1044,15 @@ impl Pirita {
         };
         let dir = entry.dir.clone();
         let base = &entry.file.bottle.base;
-        let row = [Section::Launch, Section::Performance, Section::Advanced]
-            .into_iter()
-            .flat_map(|section| bottle::setting_rows(section, base))
-            .find(|row| row.id == id);
+        let row = [
+            Section::Launch,
+            Section::Scripts,
+            Section::Performance,
+            Section::Advanced,
+        ]
+        .into_iter()
+        .flat_map(|section| bottle::setting_rows(section, base))
+        .find(|row| row.id == id);
         match row.map(|row| row.control) {
             Some(Control::Switch(current)) => {
                 if let Some(edit) = program::toggle_edit(id, current) {
@@ -1026,6 +1069,11 @@ impl Pirita {
                     self.open_menu(id.select_key(), None, Some(dir), entries, cx);
                 }
             }
+            Some(Control::File(_)) => {
+                if let Some(moment) = id.script() {
+                    self.choose_script(ScriptOwner::Bottle(dir), moment, cx);
+                }
+            }
             Some(Control::Button(_)) if id == RowId::Env || id == RowId::Dll => {
                 let owner = entries_dialog::Owner::Bottle(dir);
                 self.open_entries(owner, entries_table(id), cx);
@@ -1033,6 +1081,71 @@ impl Pirita {
             _ => {}
         }
         cx.redraw();
+    }
+
+    fn choose_script(&mut self, owner: ScriptOwner, moment: ScriptMoment, cx: &mut AppCx<'_>) {
+        self.script_for = Some((owner, moment));
+        let all = FileFilter {
+            name: copy::ADD_ALL_FILES.to_owned(),
+            globs: vec!["*".to_owned()],
+        };
+        cx.choose_open_filters(false, vec![all], TAG_SCRIPT);
+    }
+
+    /// The "Quitar" of a script row, on the page that shows.
+    fn remove_script(&mut self, moment: ScriptMoment) {
+        let owner = match &self.page {
+            Page::Program(id) => Some(ScriptOwner::Program(id.clone())),
+            Page::Bottle(slug) => self
+                .library
+                .bottle(slug)
+                .map(|entry| ScriptOwner::Bottle(entry.dir.clone())),
+            _ => None,
+        };
+        if let Some(owner) = owner {
+            self.set_script(owner, moment, None);
+        }
+    }
+
+    /// Sets a script, or none. A script failure shown for the old one goes.
+    fn set_script(&mut self, owner: ScriptOwner, moment: ScriptMoment, path: Option<PathBuf>) {
+        let edit = match moment {
+            ScriptMoment::Before => Edit::PreScript(path),
+            ScriptMoment::After => Edit::PostScript(path),
+        };
+        let changed: Vec<ProgramId> = match owner {
+            ScriptOwner::Program(id) => {
+                if !self.edit_program(&id, edit) {
+                    return;
+                }
+                vec![id]
+            }
+            ScriptOwner::Bottle(dir) => {
+                if !self.bottle_edit(&dir, BottleEdit::Set(edit)) {
+                    return;
+                }
+                self.library
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.dir == dir)
+                    .flat_map(|entry| entry.file.programs.iter().map(|p| p.id.clone()))
+                    .collect()
+            }
+        };
+        for id in changed {
+            self.forget_script_failure(&id);
+        }
+    }
+
+    fn forget_script_failure(&mut self, id: &ProgramId) {
+        let failure = self.activity.failure_of(id);
+        if !matches!(failure, Some(crate::run::state::Failure::Script(..))) {
+            return;
+        }
+        self.activity.clear_failure(id);
+        if let Ok(runtime) = celestina_core::xdg::runtime_dir() {
+            crate::run::state::clear_failure(&runtime, id);
+        }
     }
 
     fn pick_applied(
@@ -1774,6 +1887,12 @@ impl Pirita {
             if let Some(id) = self.current_program() {
                 self.play_unless_opening(&id);
             }
+        } else if key == program::skip_script_key() {
+            if let Some(id) = self.current_program() {
+                self.play_without_script(&id);
+            }
+        } else if let Some(moment) = RowId::removed_by(key).and_then(RowId::script) {
+            self.remove_script(moment);
         } else if key == program::permit_key() {
             if let Some(id) = self.current_program() {
                 self.permit_and_play(&id);
@@ -2904,6 +3023,11 @@ impl App for Pirita {
                 }
             }
             TAG_FOLDER => self.folder_chosen(path),
+            TAG_SCRIPT => {
+                if let Some((owner, moment)) = self.script_for.take() {
+                    self.set_script(owner, moment, Some(path));
+                }
+            }
             cover_dialog::TAG_COVER => self.cover_file_chosen(path),
             _ => {}
         }

@@ -170,6 +170,8 @@ pub enum Effect {
     /// Ask the game to go on and take the layer away.
     Resume(ProgramId),
     Play(ProgramId),
+    /// As `Play`, without the before script.
+    PlayWithoutScript(ProgramId),
     /// The window on the program's page; the game stays frozen.
     Open(ProgramId),
     Runner(ProgramId, RunnerId),
@@ -245,6 +247,12 @@ impl Over {
                 self.started.insert(id.clone());
                 self.cancelled.remove(&id);
                 Effect::Play(id)
+            }
+            Some(ConsoleAction::PlayWithoutScript(id)) => {
+                self.activity.clear_failure(&id);
+                self.started.insert(id.clone());
+                self.cancelled.remove(&id);
+                Effect::PlayWithoutScript(id)
             }
             Some(ConsoleAction::Resume(id)) => {
                 self.started.insert(id.clone());
@@ -358,7 +366,8 @@ impl Over {
                     cx.quit();
                 }
             }
-            Effect::Play(id) => self.play(id),
+            Effect::Play(id) => self.play(id, false),
+            Effect::PlayWithoutScript(id) => self.play(id, true),
             Effect::Open(id) => {
                 let path = self.path.clone();
                 let started = self.spawn_checked("pirita-page", move |post| {
@@ -545,13 +554,13 @@ impl Over {
         }
     }
 
-    fn play(&self, id: ProgramId) {
+    fn play(&self, id: ProgramId, skip_before_script: bool) {
         let isolated = self.library.program(&id).is_some_and(|found| {
             pirita_core::resolve(&found.entry.file.bottle.base, &found.program.settings).isolate
         });
         let (path, source) = (self.path.clone(), Arc::clone(&self.source));
         self.spawn("pirita-play", move |post| {
-            let launched = launch(&path, &id, isolated);
+            let launched = launch(&path, &id, isolated, skip_before_script);
             post(Msg::Launched(id, launched));
             // A sandbox can fail seconds after the watcher was started.
             for _ in 0..START_READS {

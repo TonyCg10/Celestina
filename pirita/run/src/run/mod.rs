@@ -4,6 +4,7 @@
 
 pub mod centre;
 mod native;
+mod scripts;
 pub mod state;
 
 #[cfg(test)]
@@ -26,6 +27,7 @@ use pirita_core::launch::{
 };
 use pirita_core::settings::{resolve, Effective};
 use pirita_core::store::{self, BottleFile};
+use pirita_core::{ScriptFault, ScriptMoment};
 
 use pirita_io::pad::{self, PadEvent};
 use pirita_io::paths::Dirs;
@@ -39,7 +41,7 @@ use pirita_io::watch::{
     session::{self, Ledger, Session},
     CGROUP, PROC,
 };
-use pirita_io::{bottles_override, controller, prefix, tools, wine};
+use pirita_io::{bottles_override, controller, prefix, script, tools, wine};
 
 /// The pause between two liveness scans.
 pub const SCAN_EVERY: Duration = Duration::from_secs(2);
@@ -62,6 +64,8 @@ pub enum RunError {
     NotExecutable(PathBuf),
     #[error("{0}")]
     Prepare(String),
+    #[error("the before script did not let the game start: {0:?}")]
+    Script(ScriptFault),
     #[error(transparent)]
     Sandbox(#[from] SandboxError),
     #[error("gamemode's D-Bus proxy did not start: {0}")]
@@ -82,6 +86,7 @@ impl RunError {
             Self::NoRunner(_) => Some(state::Failure::NoRunner),
             Self::NotExecutable(_) => Some(state::Failure::NotExecutable),
             Self::Prepare(_) | Self::Spawn(_) => Some(state::Failure::Launch),
+            Self::Script(fault) => Some(state::Failure::Script(ScriptMoment::Before, *fault)),
             _ => None,
         }
     }
@@ -165,6 +170,9 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
             &dirs.data(),
         );
     }
+    // Read first, so a start that fails below does not leave it for another.
+    let skip_before = celestina_core::xdg::runtime_dir()
+        .is_ok_and(|runtime| state::take_skip_before_script(&runtime, id));
     if let Ok(runtime) = celestina_core::xdg::runtime_dir() {
         if is_live(&runtime, Path::new(PROC), id) {
             return Err(RunError::AlreadyRunning(id.0.clone()));
@@ -188,6 +196,22 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
         .ok_or_else(|| RunError::NoProgram(id.0.clone()))?;
     let base = file.bottle.base.clone();
     let effective = resolve(&base, &program.settings);
+    // Ahead of the preparation: it may mount the disk the game is on.
+    let scripts = scripts::Scripts::new(&dirs, &home, &program, &effective);
+    // The last run's after script may still be undoing what the before one does.
+    if let Ok(runtime) = celestina_core::xdg::runtime_dir() {
+        let cancelled = &mut || marker.cancel_asked();
+        if state::lock_scripts(&runtime, id, script::LIMIT, cancelled).is_none() {
+            return Ok(());
+        }
+    }
+    if !skip_before {
+        match scripts.before(&mut || marker.cancel_asked()) {
+            script::Outcome::Done | script::Outcome::StillRunning => {}
+            script::Outcome::Cancelled => return Ok(()),
+            script::Outcome::Failed(fault) => return Err(RunError::Script(fault)),
+        }
+    }
     if program.native {
         return native::watch(
             native::Job {
@@ -195,6 +219,7 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
                 home_dir,
                 program: &program,
                 base: &base,
+                scripts,
             },
             marked,
         );
@@ -245,7 +270,7 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
     let tool_sandbox = isolated(tool_place, Run::Tool)?;
     // Before the game's sandbox, which hides the DualSense only if the virtual
     // pad is there; kept until this watcher returns.
-    let _controller = controller::hold(effective.controller);
+    let controller = controller::hold(effective.controller);
     let game_sandbox = isolated(
         Place {
             runner: Some(&ctx.runner.dist),
@@ -314,6 +339,8 @@ fn watch(id: &ProgramId, marked: &mut Option<state::Marker>) -> Result<(), RunEr
             launch: &launch,
             token: ctx.token.clone(),
             window: output::FirstWindow::before,
+            controller,
+            scripts,
         },
         marked,
     )
@@ -336,6 +363,9 @@ struct Play<'a> {
     token: String,
     /// Read just before the start, so the game's window is a new one.
     window: fn() -> output::FirstWindow,
+    /// Given back when the game ends, before the after script.
+    controller: Option<controller::Hold>,
+    scripts: scripts::Scripts,
 }
 
 /// Starts the launch, follows it until it ends and records its play time.
@@ -403,6 +433,20 @@ fn play(job: Play<'_>, marked: &mut Option<state::Marker>) -> Result<(), RunErro
     };
     if let Err(error) = Ledger::append(&job.dirs.sessions, &session) {
         eprintln!("pirita: play time not recorded: {error}");
+    }
+    drop(job.controller);
+    let runtime = celestina_core::xdg::runtime_dir().ok();
+    let _running = runtime
+        .as_deref()
+        .and_then(|runtime| state::lock_scripts(runtime, id, script::LIMIT, &mut || false));
+    if let Some(fault) = job.scripts.after() {
+        if let Ok(runtime) = celestina_core::xdg::runtime_dir() {
+            // Why the game did not open says more than its after script.
+            if !state::read_failures(&runtime).contains_key(id) {
+                let failure = state::Failure::Script(ScriptMoment::After, fault);
+                state::write_failure(&runtime, id, failure);
+            }
+        }
     }
     Ok(())
 }

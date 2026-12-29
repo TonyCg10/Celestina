@@ -8,3 +8,4 @@ mod library;
 mod manage;
 mod native;
 mod sandbox;
+mod script;

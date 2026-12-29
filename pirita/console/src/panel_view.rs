@@ -107,6 +107,7 @@ fn row_words(data: &PanelData<'_>, found: &ProgramRef<'_>, row: &Row) -> (String
             };
             (words.to_owned(), String::new())
         }
+        Row::WithScript => (copy::PLAY.to_owned(), String::new()),
         Row::Close => (copy::CENTRE_CLOSE_GAME.to_owned(), String::new()),
         Row::Environment => (
             copy::PANEL_ENVIRONMENT.to_owned(),

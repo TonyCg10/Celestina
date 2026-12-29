@@ -656,3 +656,33 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the first game still takes the pad; if it needs a restart, record it as a failure
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-56 — Scripts before and after a game
+
+- **Status:** pending
+- **Related implementation:** `PIR-14`
+- **Requires:** a game and two `.sh` files of yours that append a line to a log
+- **Procedure:** choose them as `"Antes de jugar"` and `"Al cerrar"`, play, then close the game; do it with a Windows game and with a native one
+- **Pass condition:** the first line is written before the game opens and the second after it closes, also after `"Cerrar el juego"`
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-57 — A before script that fails
+
+- **Status:** pending
+- **Related implementation:** `PIR-14`
+- **Requires:** as `VAL-PIR-56`, with a script that runs `exit 1`
+- **Procedure:** play; read the card; press `"Jugar sin el script"`; repeat from console mode with the gamepad
+- **Pass condition:** the game does not open and the card names the script and the code; the button opens it that once
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-PIR-58 — A script an isolated game could change
+
+- **Status:** pending
+- **Related implementation:** `PIR-14`
+- **Requires:** an isolated game
+- **Procedure:** choose a script inside the game's folder and play
+- **Pass condition:** the game does not open and the card says it could change the script; moving the script elsewhere fixes it
+- **Result:** not run by hand
+- **Evidence:** —

@@ -23,6 +23,7 @@ pub mod prefix;
 pub mod prefix_tool;
 pub mod runners;
 pub mod sandbox;
+pub mod script;
 pub mod steamgriddb;
 pub mod tools;
 pub mod tray;

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use pirita_core::ids::ProgramId;
 
@@ -13,6 +14,7 @@ use pirita_core::ids::ProgramId;
 pub const MAX_ENTRIES: usize = 256;
 const MAX_FILE: u64 = 64;
 const MAX_CMDLINE: u64 = 4096;
+const LOCK_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveState {
@@ -158,6 +160,71 @@ pub fn request(runtime_dir: &Path, id: &ProgramId, ask: Ask) -> std::io::Result<
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
     fs::write(ask_path(runtime_dir, id, ask), b"")
+}
+
+/// Locks `id` while its after script runs, so a new start does not overlap it;
+/// `None` when `cancelled` says so. A wait past `limit` goes on unlocked.
+pub fn lock_scripts(
+    runtime_dir: &Path,
+    id: &ProgramId,
+    limit: Duration,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> Option<Option<File>> {
+    if !id.is_file_name() {
+        return Some(None);
+    }
+    let dir = live_dir(runtime_dir);
+    let file = fs::create_dir_all(&dir).and_then(|()| {
+        File::options()
+            .append(true)
+            .create(true)
+            .open(dir.join(format!("{}.scripts.lock", id.0)))
+    });
+    let Ok(file) = file else {
+        return Some(None);
+    };
+    let start = Instant::now();
+    while file.try_lock().is_err() {
+        if cancelled() {
+            return None;
+        }
+        if start.elapsed() >= limit {
+            return Some(None);
+        }
+        std::thread::sleep(LOCK_POLL);
+    }
+    Some(Some(file))
+}
+
+/// The empty file that makes the next watcher of `id` skip its before script.
+fn skip_path(runtime_dir: &Path, id: &ProgramId) -> PathBuf {
+    live_dir(runtime_dir).join(format!("{}.skip-script", id.0))
+}
+
+/// Says whether the next start of `id` runs without its before script; a
+/// request left by a start that never ran is replaced.
+pub fn set_skip_before_script(
+    runtime_dir: &Path,
+    id: &ProgramId,
+    skip: bool,
+) -> std::io::Result<()> {
+    if !id.is_file_name() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let path = skip_path(runtime_dir, id);
+    if skip {
+        fs::create_dir_all(live_dir(runtime_dir))?;
+        return fs::write(path, b"");
+    }
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Whether this start skips the before script; the request is consumed.
+pub fn take_skip_before_script(runtime_dir: &Path, id: &ProgramId) -> bool {
+    id.is_file_name() && fs::remove_file(skip_path(runtime_dir, id)).is_ok()
 }
 
 /// `$XDG_RUNTIME_DIR/pirita/live`.

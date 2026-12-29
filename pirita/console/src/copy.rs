@@ -63,6 +63,8 @@ pub const PANEL_ENVIRONMENT: &str = "Entorno";
 pub const PANEL_WINDOW: &str = "Más ajustes en la ventana";
 pub const PANEL_BACK: &str = "Volver";
 pub const PANEL_RETRY: &str = "Reintentar";
+/// A start that skips the before script that failed.
+pub const PLAY_WITHOUT_SCRIPT: &str = "Jugar sin el script";
 
 /// The program menu's entry, and what pressing the cover opens.
 pub const CHANGE_COVER: &str = "Cambiar portada";
@@ -109,9 +111,19 @@ pub const DOWNGRADE_MAKE_LOOSE: &str = "Hacerlo suelto";
 pub const STARTING: &str = "Abriendo…";
 
 /// Why the game did not open: `"No se abrió: el juego terminó a los 3 segundos."`.
+/// An after script's failure is only a notice: the game did open.
 pub fn not_opened(failure: pirita_core::activity::Failure) -> String {
-    use pirita_core::activity::Failure as F;
+    use pirita_core::activity::{Failure as F, ScriptFault, ScriptMoment};
     let why = match failure {
+        F::Script(ScriptMoment::After, ScriptFault::Writable) => {
+            return "El juego podría cambiar el script de al cerrar; muévelo fuera de sus carpetas."
+                .to_owned()
+        }
+        F::Script(_, ScriptFault::Writable) => {
+            "el juego podría cambiar este script; muévelo fuera de sus carpetas.".to_owned()
+        }
+        F::Script(ScriptMoment::After, _) => return "El script de al cerrar falló.".to_owned(),
+        F::Script(ScriptMoment::Before, _) => "el script de antes falló.".to_owned(),
         F::NoBwrap => "falta bubblewrap (bwrap).".to_owned(),
         F::Start => "no se pudo preparar el aislamiento.".to_owned(),
         F::Bus => "gamemode no pudo conectarse desde el aislamiento.".to_owned(),

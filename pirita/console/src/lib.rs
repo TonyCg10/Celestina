@@ -16,7 +16,7 @@ mod view;
 use celestina_ui::UiEvent;
 use std::path::Path;
 
-use pirita_core::activity::{Activity, Live};
+use pirita_core::activity::{Activity, Failure, Live, ScriptMoment};
 use pirita_core::{ProgramId, RunnerId};
 use pirita_io::library::{Library, ProgramRef};
 use pirita_io::pad::PadEvent;
@@ -29,6 +29,8 @@ pub use view::{metrics, options_key, root_key, veil_key, view, ConsoleMetrics};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConsoleAction {
     Play(ProgramId),
+    /// A start that skips the before script that just failed.
+    PlayWithoutScript(ProgramId),
     Resume(ProgramId),
     GoToGame(ProgramId),
     /// The options panel opened: the host offers it the runners.
@@ -113,8 +115,17 @@ pub fn primary_action(activity: &Activity, id: &ProgramId) -> ConsoleAction {
         Some(Live::Starting) => ConsoleAction::Wait,
         Some(Live::Paused) => ConsoleAction::Resume(id.clone()),
         Some(Live::Running) => ConsoleAction::GoToGame(id.clone()),
+        None if before_script_failed(activity, id) => ConsoleAction::PlayWithoutScript(id.clone()),
         None => ConsoleAction::Play(id.clone()),
     }
+}
+
+/// Whether the last start of `id` was stopped by its before script.
+pub fn before_script_failed(activity: &Activity, id: &ProgramId) -> bool {
+    matches!(
+        activity.failure_of(id),
+        Some(Failure::Script(ScriptMoment::Before, _))
+    )
 }
 
 /// The secondary button's action: close a living game, else its options.

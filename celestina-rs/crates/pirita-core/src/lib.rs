@@ -15,7 +15,9 @@ pub mod settings;
 pub mod store;
 pub mod version;
 
-pub use activity::{Activity, ActivitySource, Failure, Live, NoActivity, PlayTotals};
+pub use activity::{
+    Activity, ActivitySource, Failure, Live, NoActivity, PlayTotals, ScriptFault, ScriptMoment,
+};
 pub use bottle::{Bottle, Dependency, DependencySource};
 pub use edit::{apply_bottle_edit, apply_edit, BottleEdit, Edit, Table, DEFAULT_VIRTUAL_DESKTOP};
 pub use ids::{BottleSlug, InvalidSlug, ProgramId};

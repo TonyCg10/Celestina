@@ -1,8 +1,8 @@
 # Pirita status
 
 - **Updated:** 2026-12-28
-- **Implementation:** `PIR-1` to `PIR-13`; see the ledger.
-- **Author validation:** `VAL-PIR-1` to `VAL-PIR-55` in `VALIDATION.md`.
+- **Implementation:** `PIR-1` to `PIR-14`; see the ledger.
+- **Author validation:** `VAL-PIR-1` to `VAL-PIR-58` in `VALIDATION.md`.
 - **Known gaps:** no list view (1B); "Ir al juego" in console mode, for a
   running (not paused) game, only leaves console mode. Two programs of one bottle running at
   the same time sit in two PID namespaces around one `wineserver`
@@ -27,5 +27,7 @@
   or runner and isolation off by default. Not seen on screen: no smoke ran.
 - `PIR-13`: `"Mando"` chooses Turmalina's Xbox mode per program or environment; the watcher
   leases it from `turmalinad` for as long as the game runs. Not seen on screen: no smoke ran.
+- `PIR-14`: a script before playing and after closing, per program or environment, run outside
+  the sandbox and refused when an isolated game could change it. Not seen on screen: no smoke ran.
 - Command line: `--consola`, `--sobre PROGRAM-ID`, `--programa PROGRAM-ID`, `--run PROGRAM-ID`,
   `--exit-after`, `--metrics`.

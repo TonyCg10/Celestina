@@ -1,0 +1,91 @@
+# PIR-14 exact change inventory
+
+Base revision	6a58c590a3b527c3f998e62ab3d1472c280494b4
+Pathspec	celestina-rs/crates/pirita-core/src/activity.rs
+Pathspec	celestina-rs/crates/pirita-core/src/edit.rs
+Pathspec	celestina-rs/crates/pirita-core/src/lib.rs
+Pathspec	celestina-rs/crates/pirita-core/src/settings.rs
+Pathspec	celestina-rs/crates/pirita-core/tests/edit.rs
+Pathspec	celestina-rs/crates/pirita-core/tests/settings.rs
+Pathspec	celestina-rs/crates/pirita-core/tests/store.rs
+Pathspec	celestina-rs/crates/pirita-io/src/child.rs
+Pathspec	celestina-rs/crates/pirita-io/src/lib.rs
+Pathspec	celestina-rs/crates/pirita-io/src/sandbox/mod.rs
+Pathspec	celestina-rs/crates/pirita-io/src/script.rs
+Pathspec	celestina-rs/crates/pirita-io/tests/it/main.rs
+Pathspec	celestina-rs/crates/pirita-io/tests/it/sandbox.rs
+Pathspec	celestina-rs/crates/pirita-io/tests/it/script.rs
+Pathspec	docs/evidence/2026-12-28-pir-14.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PIR-14.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-28-pirita-scripts-plan.md
+Pathspec	pirita/README.md
+Pathspec	pirita/STATUS.md
+Pathspec	pirita/VALIDATION.md
+Pathspec	pirita/console/src/copy.rs
+Pathspec	pirita/console/src/lib.rs
+Pathspec	pirita/console/src/nav.rs
+Pathspec	pirita/console/src/panel.rs
+Pathspec	pirita/console/src/panel_view.rs
+Pathspec	pirita/console/src/tests.rs
+Pathspec	pirita/console/src/view.rs
+Pathspec	pirita/run/src/run/mod.rs
+Pathspec	pirita/run/src/run/native.rs
+Pathspec	pirita/run/src/run/scripts.rs
+Pathspec	pirita/run/src/run/state.rs
+Pathspec	pirita/run/src/run/tests.rs
+Pathspec	pirita/src/app/bottle.rs
+Pathspec	pirita/src/app/console_mode.rs
+Pathspec	pirita/src/app/mod.rs
+Pathspec	pirita/src/app/program.rs
+Pathspec	pirita/src/app/state.rs
+Pathspec	pirita/src/app/tests.rs
+Pathspec	pirita/src/app/tray.rs
+Pathspec	pirita/src/copy.rs
+Pathspec	pirita/src/over.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+67	2	0e8d89e26585d11dd28a3162c74c6389fa6a6329ca34635d5c38852d00be53e2	celestina-rs/crates/pirita-core/src/activity.rs
+8	0	fea9433d2ba8c279d766a433299a814304b3c44c92f661e0185ab9244e030cad	celestina-rs/crates/pirita-core/src/edit.rs
+3	1	3c16c05e62661e04e715c6d1faa2a6d06b836f1316ba767e44f4e7846e7f437a	celestina-rs/crates/pirita-core/src/lib.rs
+13	0	03c7732a0d881c4cd4cfc88a36d2664667d9a755652b0a23966f17794fa093ea	celestina-rs/crates/pirita-core/src/settings.rs
+2	0	68ed1cc1c95a7a7dcc85db0469e3eb0527d2d26f382e413524d62af496381597	celestina-rs/crates/pirita-core/tests/edit.rs
+18	0	c5e910deace546839e6d4b0c401e1368d6faa4198763f9cf828f1de68250e58f	celestina-rs/crates/pirita-core/tests/settings.rs
+4	0	b246bfbd58b52e9c9ea675cf4288de8f386c4889bed6b2b9f0f1bfde970366a6	celestina-rs/crates/pirita-core/tests/store.rs
+2	2	ded973d3a831ce1f232ec514889a8692ca22884662620b4a94047815b2240903	celestina-rs/crates/pirita-io/src/child.rs
+1	0	a42b1c8b914609f5fd01ccabacf819e47a5dcf505cb3ad9d46ca5cd4341a1fe2	celestina-rs/crates/pirita-io/src/lib.rs
+16	0	6250dd3dce7bc007be937fa3c1da6a448190ac6cd812fc77a8ac4137d188fbea	celestina-rs/crates/pirita-io/src/sandbox/mod.rs
+346	0	ded87cb075b55f906d55e2e7523544e7420bb2244d328a3a7ad8db25d533931c	celestina-rs/crates/pirita-io/src/script.rs
+1	0	d39f1a033f3d2dead69f16d8a68c5eb66bab9c20f54bf57ff8864880c3ff714a	celestina-rs/crates/pirita-io/tests/it/main.rs
+27	0	0d88e6733e79b1216fc0c8ad341efc1fc16ec867e0366890b40c3d5beafab8a0	celestina-rs/crates/pirita-io/tests/it/sandbox.rs
+244	0	d7a113a9a8dbc0f6fe228a84c14324813d70e50799b57c40968925291f99ce5f	celestina-rs/crates/pirita-io/tests/it/script.rs
+72	0	b7fbe5b7f3ba124078807ea1681c944ae878f65cd1f05f4264214a2231bc939e	docs/evidence/2026-12-28-pir-14.md
+91	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PIR-14.numstat.tsv
+1	0	64c8510157aff5475925152bbe75c052eb17ffc89ae2807d48cab9ae85d7cc25	docs/plans/active/2026-11-25-cel-tracks-docs.md
+39	0	d56be3a59e53c13611c0eea197bee8ebcd630e368c63b9543cc420ae911e0ced	docs/superpowers/plans/2026-12-28-pirita-scripts-plan.md
+12	0	91b43d75bcc8b4f609799f8a32841767679f3ec70327e58cb317b080e5f503f9	pirita/README.md
+4	2	119a29768612e6edb2130ac3688f922faf2471a2fd9cc05f224974ff9da21d53	pirita/STATUS.md
+30	0	5e668ee50f94d95d76608bcd9a7c202f9bf1b559d647a15a63cc3ddf85d7ab93	pirita/VALIDATION.md
+13	1	937fa689834538ed8c05447a4de044ede38cc4ec83209dbffedc88dd6f0bf271	pirita/console/src/copy.rs
+12	1	b0c7536c44fa9cf785e45db755667ffdcdf25aaeec65666fe71aa7ad766e385d	pirita/console/src/lib.rs
+1	0	8439e29abee868641196f761f63302a18cd3b22e78e9b1e193305529d60a7e27	pirita/console/src/nav.rs
+16	12	055956fdc3936592849daa03f00aa9954db8ca85c74a75c5bd7bbde5059525c9	pirita/console/src/panel.rs
+1	0	e566da60bf30e0755be56bfac03988721fa4106b13369f3a024a46f3ef26dc02	pirita/console/src/panel_view.rs
+30	0	3a4fbaa3a6f0d275cf62f31cfc19391b0e09737da65cbb375777e9ee8c8bbd4b	pirita/console/src/tests.rs
+1	0	2858944f40fd0a3db3f9a5110b24313c3422953b4e8479cf480e69363000053f	pirita/console/src/view.rs
+46	2	f5e92bc08b5236a6d50768ebf136395277d153f24649190f1013656fb2f9032a	pirita/run/src/run/mod.rs
+5	2	813633a503bb924a2a63cd98dd837d88bd562acd20417a6695ba7ed42dab244f	pirita/run/src/run/native.rs
+116	0	cbec756fb943bde7a2d67125b95f88bb0da51a4be5e9ace1e553f3195bd63f7c	pirita/run/src/run/scripts.rs
+67	0	70d1d0eb19284e99ca535b23290f1c24177a884473b04fdb8bfdc486c0c5be6e	pirita/run/src/run/state.rs
+100	0	954f8a2155b7fe196ca3857e24f8e47068a39b437fbc0eebbcb1f87cc8807d82	pirita/run/src/run/tests.rs
+3	1	6a456f67a22c3768e8094277e22e6225501d59df18e0b0ce7140f0831fb7032c	pirita/src/app/bottle.rs
+1	0	876a94b720a1586ee220d7ada0b5a9daedcf6a6691a219b74e2cc1999de88a4e	pirita/src/app/console_mode.rs
+131	7	a5c15c9d5c03a66eeb81125872912195f4abbb34c0ccc4345ce00cc4f1dd8a2a	pirita/src/app/mod.rs
+154	30	4fb0ef75fbe3176022d5dd5603c13ada381e9af3f084eeb373be291317fbda5a	pirita/src/app/program.rs
+15	6	ee7e521d5d31b901aedbddae822ce82d35d042d476aecac092758c094a1134fd	pirita/src/app/state.rs
+160	3	7f4ef55673178a53dfa4c1aeeb053604f3b8c65a20dd23879a34d8490403574d	pirita/src/app/tests.rs
+28	7	69df724fee05dd515f72d67e6d16908c3a89a5364a5a116cf66b6698031f05da	pirita/src/app/tray.rs
+33	0	80f82abd8f4b287f6605282ae904821727b998775b8d0def072edf2ed546e2e4	pirita/src/copy.rs
+12	3	8ede8668ec263f957f7d865d971dff40df53f64da226ee35ae446e4325fcb26c	pirita/src/over.rs

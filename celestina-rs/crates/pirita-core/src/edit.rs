@@ -41,6 +41,10 @@ pub enum Edit {
     FsrSharpness(u8),
     Sync(Sync),
     Controller(ControllerMode),
+    /// The script run before playing (`None`: no script), as an own value.
+    PreScript(Option<PathBuf>),
+    /// The script run after closing, likewise.
+    PostScript(Option<PathBuf>),
     Gamescope(bool),
     Exe(PathBuf),
     Args(String),
@@ -77,6 +81,8 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
         Edit::FrameLimit(limit) => own.frame_rate_limit = Setting::Own(limit),
         Edit::Sync(sync) => own.sync = Setting::Own(sync),
         Edit::Controller(mode) => own.controller = Setting::Own(mode),
+        Edit::PreScript(script) => own.pre_script = Setting::Own(script),
+        Edit::PostScript(script) => own.post_script = Setting::Own(script),
         Edit::FsrSharpness(value) => own.fsr_sharpness = Setting::Own(value),
         Edit::Gamescope(on) => {
             let mut gamescope = resolve(&base, own).gamescope;
@@ -192,6 +198,8 @@ fn set_base(base: &mut BaseSettings, edit: Edit) {
         Edit::FsrSharpness(value) => base.fsr_sharpness = value,
         Edit::Sync(sync) => base.sync = sync,
         Edit::Controller(mode) => base.controller = mode,
+        Edit::PreScript(script) => base.pre_script = script,
+        Edit::PostScript(script) => base.post_script = script,
         Edit::Gamescope(on) => base.gamescope.on = on,
         Edit::Dxvk(version) => base.dxvk = version,
         Edit::Vkd3d(version) => base.vkd3d = version,

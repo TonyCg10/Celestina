@@ -14,7 +14,10 @@ use celestina_app::{
     AppCx, ViewCx,
 };
 use celestina_ui::{Key, View};
-use pirita_core::ProgramId;
+use pirita_core::{
+    activity::{ActivitySource, Failure},
+    ProgramId,
+};
 use pirita_io::{
     preferences::{self, Preferences},
     tray::{
@@ -85,12 +88,16 @@ impl Pirita {
         }
         let source = Arc::clone(&self.source);
         let seen = Arc::clone(&self.tray.seen);
-        self.spawn("pirita-live", move |post| loop {
-            thread::sleep(LIVE_PERIOD);
-            let live = source.live();
-            let changed = *seen.lock().unwrap_or_else(PoisonError::into_inner) != live;
-            if changed && !post(Message::Activity(source.read())) {
-                return;
+        self.spawn("pirita-live", move |post| {
+            let mut failed = BTreeMap::new();
+            loop {
+                thread::sleep(LIVE_PERIOD);
+                let seen = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                if unseen(source.as_ref(), &seen, &mut failed)
+                    && !post(Message::Activity(source.read()))
+                {
+                    return;
+                }
             }
         });
     }
@@ -266,6 +273,20 @@ impl Pirita {
             }
         }
     }
+}
+
+/// Whether the window has something to read: the games are not those it
+/// `seen`, or a failure appeared or went. An after script's is written once
+/// its game is no longer live.
+pub(super) fn unseen(
+    source: &dyn ActivitySource,
+    seen: &BTreeMap<ProgramId, Live>,
+    failed: &mut BTreeMap<ProgramId, Failure>,
+) -> bool {
+    let failures = source.failures();
+    let news = *failed != failures;
+    *failed = failures;
+    news || source.live() != *seen
 }
 
 /// The games the window's visibility goes by: those past their start. `None`

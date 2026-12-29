@@ -884,6 +884,7 @@ fn primary_words(action: &ConsoleAction, over: bool) -> &'static str {
         ConsoleAction::Resume(_) if over => copy::CENTRE_RESUME,
         ConsoleAction::Resume(_) | ConsoleAction::GoToGame(_) => copy::CONSOLE_GO_TO_GAME,
         ConsoleAction::Wait => copy::STARTING,
+        ConsoleAction::PlayWithoutScript(_) => copy::PLAY_WITHOUT_SCRIPT,
         _ => copy::PLAY,
     }
 }

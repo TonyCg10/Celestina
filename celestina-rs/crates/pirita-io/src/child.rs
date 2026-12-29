@@ -115,7 +115,7 @@ pub fn run(
     })
 }
 
-fn spawn(command: &mut Command, program: &Path) -> Result<Child, ChildError> {
+pub(crate) fn spawn(command: &mut Command, program: &Path) -> Result<Child, ChildError> {
     let mut tries = 0;
     loop {
         match command.spawn() {
@@ -134,7 +134,7 @@ fn spawn(command: &mut Command, program: &Path) -> Result<Child, ChildError> {
 }
 
 /// Kills the child's whole group, then reaps the child.
-fn stop(child: &mut Child) {
+pub(crate) fn stop(child: &mut Child) {
     let group = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
     if let Some(group) = group {
         // Best effort: the group may already be gone.

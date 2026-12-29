@@ -360,7 +360,7 @@ pub fn setting_rows(section: Section, base: &BaseSettings) -> Vec<SettingRow> {
                 }
             }
         }
-        Section::Launch | Section::Isolation => {}
+        Section::Launch | Section::Scripts | Section::Isolation => {}
     }
     rows
 }
@@ -430,6 +430,7 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
             .collect()
     };
     let launch = drawn(Section::Launch);
+    let scripts = drawn(Section::Scripts);
     let advanced = drawn(Section::Advanced);
     let performance = drawn(Section::Performance);
     let titles = installed_titles(data.entry);
@@ -486,6 +487,7 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
         plate("pirita-bottle-deps", copy::DEPENDENCIES, deps),
         plate("pirita-bottle-tools", copy::TOOLS_CARD, tool_rows(cx, data)),
         plate("pirita-bottle-launch", copy::LAUNCH, launch),
+        plate("pirita-bottle-scripts", copy::SCRIPTS_CARD, scripts),
         plate("pirita-bottle-performance", copy::PERFORMANCE, performance),
     ];
     if let Some(warning) = data.warning {

@@ -67,6 +67,18 @@ Written in Rust on the suite's toolkit. See the
   virtual pad a newer one removed may need a restart to see it again. Without
   isolation a game may still see both pads. Restarting `turmalinad` drops the
   leases of the games then open.
+- **Scripts.** `"Antes de jugar"` and `"Al cerrar"` (a program's page or its
+  environment's) run a file of the person's, outside the sandbox, with
+  `PIRITA_PROGRAM` and `PIRITA_FOLDER` set; output is discarded. The game waits
+  up to 60 s for the first and does not open if it fails;
+  `"Jugar sin el script"` skips it once. A failure of the second only leaves a
+  notice, and one still running after 60 s is left to finish. A new start
+  waits for it. A script that an isolated game of the library could write, or
+  ever could (every folder a sandbox bound writable is recorded in
+  `~/.local/state/pirita/writable-folders`), is refused: move it out. That guard
+  does not see a hard link to the script inside a game folder, an interpreter
+  or a sourced file there, or a shared folder's submount reached by another
+  path.
 - **Pause.** Melibea suspends the focused game. With the gamepad's Guide (PS)
   button, console mode is drawn over the frozen game, on its output, with that
   game first marked `"En pausa"`; PS again, ○, or ✕ on it, resumes it. Another

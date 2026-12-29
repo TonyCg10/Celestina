@@ -36,6 +36,8 @@ fn sample() -> BottleFile {
     bottle.base.virtual_desktop = Some((1920, 1080));
     bottle.base.env.insert("DXVK_HUD".into(), "fps".into());
     bottle.base.gamescope.on = true;
+    bottle.base.pre_script = Some("/s/mount.sh".into());
+    bottle.base.post_script = Some("/s/umount.sh".into());
     bottle.base.gamescope.game = (1280, 720);
     bottle.last_wine = Some(WineVersion::parse("wine-10.0-20260425 (CachyOS)").expect("v"));
     bottle.dependencies.push(Dependency {
@@ -45,6 +47,8 @@ fn sample() -> BottleFile {
     let mut file = BottleFile::new(bottle);
     let mut settings = ProgramSettings {
         wayland: Setting::Own(true),
+        pre_script: Setting::Own(None),
+        post_script: Setting::Own(Some("/s/own.sh".into())),
         dxvk: Setting::Own(None),
         virtual_desktop: Setting::Own(Some((800, 600))),
         ..ProgramSettings::default()

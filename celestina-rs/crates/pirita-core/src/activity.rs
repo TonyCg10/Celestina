@@ -5,6 +5,28 @@ use std::collections::BTreeMap;
 
 use crate::ids::ProgramId;
 
+/// Which of a program's two scripts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptMoment {
+    Before,
+    After,
+}
+
+/// What went wrong with a script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptFault {
+    /// It ended with this code, not zero.
+    Exit(i32),
+    /// A signal ended it.
+    Signal,
+    /// It could not be started.
+    Spawn,
+    /// It ran past the wait and was stopped.
+    TimedOut,
+    /// Refused: the isolated game could change it.
+    Writable,
+}
+
 /// Why a program did not start; the window names it in Spanish.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -22,11 +44,19 @@ pub enum Failure {
     NotExecutable,
     /// It ran and ended before showing a window, after these seconds.
     Ended(u32),
+    /// A script failed. Only [`ScriptMoment::Before`] keeps the game from
+    /// starting; `After` is a notice.
+    Script(ScriptMoment, ScriptFault),
 }
 
 impl Failure {
-    /// What the state file holds: a word, and for [`Failure::Ended`] the
-    /// seconds.
+    /// Whether the game never opened: an after script's failure is a notice.
+    pub fn kept_shut(self) -> bool {
+        !matches!(self, Self::Script(ScriptMoment::After, _))
+    }
+
+    /// What the state file holds: a word, and what [`Failure::Ended`] and
+    /// [`Failure::Script`] carry.
     pub fn words(self) -> String {
         match self {
             Self::NoBwrap => "bwrap".to_owned(),
@@ -36,6 +66,20 @@ impl Failure {
             Self::Launch => "launch".to_owned(),
             Self::NotExecutable => "noexec".to_owned(),
             Self::Ended(secs) => format!("ended {secs}"),
+            Self::Script(moment, fault) => {
+                let moment = match moment {
+                    ScriptMoment::Before => "before",
+                    ScriptMoment::After => "after",
+                };
+                let fault = match fault {
+                    ScriptFault::Exit(code) => format!("exit {code}"),
+                    ScriptFault::Signal => "signal".to_owned(),
+                    ScriptFault::Spawn => "spawn".to_owned(),
+                    ScriptFault::TimedOut => "timeout".to_owned(),
+                    ScriptFault::Writable => "writable".to_owned(),
+                };
+                format!("script {moment} {fault}")
+            }
         }
     }
 
@@ -48,6 +92,22 @@ impl Failure {
             "launch" => Self::Launch,
             "noexec" => Self::NotExecutable,
             "ended" => Self::Ended(words.next()?.parse().ok()?),
+            "script" => {
+                let moment = match words.next()? {
+                    "before" => ScriptMoment::Before,
+                    "after" => ScriptMoment::After,
+                    _ => return None,
+                };
+                let fault = match words.next()? {
+                    "exit" => ScriptFault::Exit(words.next()?.parse().ok()?),
+                    "signal" => ScriptFault::Signal,
+                    "spawn" => ScriptFault::Spawn,
+                    "timeout" => ScriptFault::TimedOut,
+                    "writable" => ScriptFault::Writable,
+                    _ => return None,
+                };
+                Self::Script(moment, fault)
+            }
             _ => return None,
         })
     }
@@ -153,6 +213,11 @@ impl Activity {
 /// for running games. Read on a worker.
 pub trait ActivitySource: Send + std::marker::Sync {
     fn read(&self) -> Activity;
+
+    /// The failures left now, without reading the rest.
+    fn failures(&self) -> BTreeMap<ProgramId, Failure> {
+        self.read().failures
+    }
 
     /// The games running or paused now, without reading the rest.
     fn live(&self) -> BTreeMap<ProgramId, Live> {

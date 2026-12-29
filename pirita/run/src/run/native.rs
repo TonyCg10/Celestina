@@ -14,7 +14,7 @@ use pirita_io::sandbox::{self, Place, Run, Sandbox, SandboxError};
 use pirita_io::tools;
 use pirita_io::watch::output;
 
-use super::{centre, gpu, play, state, token, Play, RunError};
+use super::{centre, gpu, play, scripts, state, token, Play, RunError};
 
 /// The folder of the program's `xdg-open` wrapper.
 const OPENERS: &str = "openers";
@@ -26,6 +26,7 @@ pub(super) struct Job<'a> {
     pub home_dir: PathBuf,
     pub program: &'a Program,
     pub base: &'a BaseSettings,
+    pub scripts: scripts::Scripts,
 }
 
 pub(super) fn watch(job: Job<'_>, marked: &mut Option<state::Marker>) -> Result<(), RunError> {
@@ -66,7 +67,7 @@ pub(super) fn watch(job: Job<'_>, marked: &mut Option<state::Marker>) -> Result<
     }
     let host = sandbox::Host::from_env(job.dirs, host_env.clone());
     // As for a Windows game: before its sandbox, kept until the game ends.
-    let _controller = controller::hold(effective.controller);
+    let controller = controller::hold(effective.controller);
     let game_sandbox = if effective.isolate {
         let host = host.as_ref().map_err(|_| SandboxError::NoHost)?;
         game_sandbox(host, job.dirs, &effective, &private, exe, &launch.cwd)?
@@ -96,6 +97,8 @@ pub(super) fn watch(job: Job<'_>, marked: &mut Option<state::Marker>) -> Result<
             launch: &launch,
             token: ctx.token.clone(),
             window: || output::FirstWindow::before().native(),
+            controller,
+            scripts: job.scripts,
         },
         marked,
     )

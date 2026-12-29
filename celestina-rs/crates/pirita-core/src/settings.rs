@@ -1,6 +1,7 @@
 //! Per-bottle base settings, per-program overrides (inherit or own) and their resolution.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -174,6 +175,12 @@ pub struct BaseSettings {
     /// Reach the network from the sandbox.
     pub network: bool,
     pub controller: ControllerMode,
+    /// Run before the game, outside the sandbox.
+    #[serde(with = "opt_seq")]
+    pub pre_script: Option<PathBuf>,
+    /// Run once the game has ended, outside the sandbox.
+    #[serde(with = "opt_seq")]
+    pub post_script: Option<PathBuf>,
     /// Folders the sandbox shares, besides the prefix.
     pub folders: Vec<Folder>,
     pub env: BTreeMap<String, String>,
@@ -204,6 +211,8 @@ impl Default for BaseSettings {
             isolate: true,
             network: true,
             controller: ControllerMode::default(),
+            pre_script: None,
+            post_script: None,
             folders: Vec::new(),
             env: BTreeMap::new(),
             dll_overrides: BTreeMap::new(),
@@ -280,6 +289,8 @@ program_settings! {
     isolate: bool => Isolate;
     network: bool => Network;
     controller: ControllerMode => Controller;
+    pre_script: Option<PathBuf> => PreScript, with = "setting_opt_seq";
+    post_script: Option<PathBuf> => PostScript, with = "setting_opt_seq";
 }
 
 /// Most entries of a variables or overrides table.
@@ -350,6 +361,8 @@ pub fn resolve(base: &BaseSettings, own: &ProgramSettings) -> Effective {
         isolate: *own.isolate.pick(&base.isolate),
         network: *own.network.pick(&base.network),
         controller: *own.controller.pick(&base.controller),
+        pre_script: own.pre_script.pick(&base.pre_script).clone(),
+        post_script: own.post_script.pick(&base.post_script).clone(),
         folders: merge_folders(&base.folders, &own.folders),
         env: merge(&base.env, &own.env),
         dll_overrides: merge(&base.dll_overrides, &own.dll_overrides),

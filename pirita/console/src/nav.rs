@@ -276,6 +276,7 @@ impl Console {
             action,
             Some(
                 ConsoleAction::Play(_)
+                    | ConsoleAction::PlayWithoutScript(_)
                     | ConsoleAction::Resume(_)
                     | ConsoleAction::GoToGame(_)
                     | ConsoleAction::CloseGame(_)

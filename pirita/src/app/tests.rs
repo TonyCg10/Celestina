@@ -19,7 +19,7 @@ use celestina_paint::Theme;
 use celestina_ui::{Tree, View};
 use pirita_core::{
     store, Bottle, BottleFile, BottleSlug, ControllerMode, Dependency, DependencySource, Field,
-    Home, Program, ProgramId, RunnerId, Setting, Version, WineVersion,
+    Home, Program, ProgramId, RunnerId, ScriptFault, ScriptMoment, Setting, Version, WineVersion,
 };
 
 use super::{
@@ -29,8 +29,10 @@ use super::{
     deps::{self, DepsModal},
     library::{self, Filter, GridData, Scope},
     nav::{self, Page, SideItem},
-    program::{self, ComponentChoice, Downgrade, More, PageData, RowId, RunnerChoice, Section},
-    state::{card_state, Activity, Badge, Live, PlayTotals, MANIFEST, PREFIX},
+    program::{
+        self, ComponentChoice, Control, Downgrade, More, PageData, RowId, RunnerChoice, Section,
+    },
+    state::{card_state, Activity, ActivitySource, Badge, Live, PlayTotals, MANIFEST, PREFIX},
     AddStage,
 };
 use crate::copy;
@@ -4026,4 +4028,159 @@ fn the_controller_row_says_what_is_own_and_when_it_cannot_apply() {
         RowId::Controller.reset_edit(),
         Some(Edit::Reset(Field::Controller))
     );
+}
+
+fn script_bottle() -> (BottleFile, Program) {
+    let p = program(
+        "el2",
+        "Endless Legend 2",
+        Home::Bottle(BottleSlug::from_name("juegos")),
+    );
+    let mut file = bottle_file("Juegos", vec![p.clone()]);
+    file.bottle.base.pre_script = Some(PathBuf::from("/home/toni/Scripts/montar-disco.sh"));
+    (file, p)
+}
+
+#[test]
+fn script_rows_show_the_path_or_none_and_reset_to_the_bottle() {
+    let (mut file, mut p) = script_bottle();
+    let base = file.bottle.base.clone();
+    let rows = program::rows(Section::Scripts, &base, &p, true);
+    assert_eq!(
+        rows[0].detail,
+        format!("{} · /home/toni/Scripts/montar-disco.sh", copy::LIKE_BOTTLE)
+    );
+    assert_eq!(rows[0].control, Control::File(true));
+    assert_eq!(
+        rows[1].detail,
+        format!("{} · {}", copy::LIKE_BOTTLE, copy::NONE)
+    );
+    assert_eq!(rows[1].control, Control::File(false));
+    let bottle_rows = bottle::setting_rows(Section::Scripts, &base);
+    assert_eq!(bottle_rows[1].detail, copy::NONE);
+
+    // "Quitar" on the program: its own, none, though the bottle has one.
+    p.settings.pre_script = Setting::Own(None);
+    let rows = program::rows(Section::Scripts, &base, &p, true);
+    assert!(rows[0].own);
+    assert_eq!(rows[0].control, Control::File(false));
+    assert_eq!(rows[0].detail, format!("{} · {}", copy::OWN, copy::NONE));
+    file.programs = vec![p.clone()];
+    let reset = RowId::PreScript.reset_edit();
+    assert_eq!(reset, Some(Edit::Reset(Field::PreScript)));
+    assert!(apply_edit(&mut file, &p.id, Edit::Reset(Field::PreScript)));
+    let back = file.programs[0].clone();
+    assert_eq!(
+        program::rows(Section::Scripts, &base, &back, true)[0].control,
+        Control::File(true)
+    );
+
+    let (page, words) = program_page_texts(&file, &p.id);
+    for shown in [
+        copy::SCRIPTS_CARD,
+        copy::ROW_PRE_SCRIPT,
+        copy::ROW_POST_SCRIPT,
+        copy::CHOOSE_FILE,
+        copy::REMOVE_SCRIPT,
+    ] {
+        assert!(
+            words.iter().any(|w| w.eq_ignore_ascii_case(shown)),
+            "{shown}: {words:?}"
+        );
+    }
+    assert!(has_node(&page, RowId::PreScript.remove_key()));
+    assert!(!has_node(&page, RowId::PostScript.remove_key()));
+    assert_eq!(
+        RowId::removed_by(RowId::PreScript.remove_key()),
+        Some(RowId::PreScript)
+    );
+}
+
+#[test]
+fn the_failure_card_offers_what_its_moment_allows() {
+    use crate::run::state::Failure;
+    let (file, p) = script_bottle();
+    let shown = |failure| {
+        let activity = Activity::default().with_failures(BTreeMap::from([(p.id.clone(), failure)]));
+        let (page, words) = program_page_with(&file, &p.id, &activity);
+        let badge = card_state(&activity, &p.id, 0).badge;
+        (page, words, badge)
+    };
+    for fault in [ScriptFault::Exit(1), ScriptFault::Writable] {
+        let failure = Failure::Script(ScriptMoment::Before, fault);
+        let (page, words, badge) = shown(failure);
+        assert!(words.contains(&copy::failure_title("Endless Legend 2", failure)));
+        assert!(words.contains(&copy::script_failure_words("montar-disco.sh", failure)));
+        assert!(has_node(&page, program::skip_script_key()));
+        assert!(!has_node(&page, program::retry_key()));
+        assert_eq!(badge, Some(Badge::Failed));
+    }
+    for fault in [ScriptFault::Exit(1), ScriptFault::Writable] {
+        let failure = Failure::Script(ScriptMoment::After, fault);
+        let (page, words, badge) = shown(failure);
+        assert!(words.contains(&copy::failure_title("Endless Legend 2", failure)));
+        assert!(!has_node(&page, program::skip_script_key()));
+        assert!(!has_node(&page, program::retry_key()));
+        assert_eq!(badge, None);
+        let said = pirita_console::copy::not_opened(failure);
+        assert!(!said.starts_with("No se"), "{said}");
+    }
+}
+
+#[test]
+fn the_watch_hears_an_after_script_that_fails_once_the_game_is_over() {
+    use crate::run::state::Failure;
+    struct Left(Activity);
+    impl ActivitySource for Left {
+        fn read(&self) -> Activity {
+            self.0.clone()
+        }
+    }
+    let seen = BTreeMap::new();
+    let mut failed = BTreeMap::new();
+    let quiet = Left(Activity::default());
+    assert!(!super::tray::unseen(&quiet, &seen, &mut failed));
+    let failure = Failure::Script(ScriptMoment::After, ScriptFault::Exit(1));
+    let left = Left(Activity::default().with_failures(BTreeMap::from([(id("el2"), failure)])));
+    assert!(super::tray::unseen(&left, &seen, &mut failed));
+    assert!(!super::tray::unseen(&left, &seen, &mut failed));
+}
+
+#[test]
+fn script_cards_and_their_failures_fit() {
+    use celestina_app::controls::testing::fit::check_fit;
+    let long = PathBuf::from(
+        "/home/toni/Scripts/juegos de siempre/con una carpeta larga/montar-el-disco-externo.sh",
+    );
+    let failures = [
+        None,
+        Some((ScriptMoment::Before, ScriptFault::Exit(1))),
+        Some((ScriptMoment::Before, ScriptFault::Writable)),
+        Some((ScriptMoment::After, ScriptFault::TimedOut)),
+    ];
+    for page in [
+        Page::Program(id("p1")),
+        Page::Bottle(BottleSlug::from_name("Juegos")),
+    ] {
+        for failure in failures {
+            let mut window = fit_page_window(page.clone());
+            for entry in &mut window.library.entries {
+                entry.file.bottle.base.pre_script = Some(long.clone());
+                entry.file.bottle.base.post_script = Some(long.clone());
+                for program in &mut entry.file.programs {
+                    program.settings.post_script = Setting::Own(Some(long.clone()));
+                }
+            }
+            if let Some((moment, fault)) = failure {
+                let failure = crate::run::state::Failure::Script(moment, fault);
+                window.activity.set_failure(&id("p1"), failure);
+            }
+            let build = |theme: &Theme, size| fit_view(&window, theme, size);
+            assert_eq!(
+                check_fit(&build, min_size()),
+                vec![],
+                "{page:?} {failure:?}"
+            );
+        }
+    }
 }

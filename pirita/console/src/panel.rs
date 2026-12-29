@@ -2,15 +2,13 @@
 //! press asks of the host. Pure state; the host writes and searches.
 
 use celestina_ui::Key;
-use pirita_core::{
-    activity::{Activity, Live},
-    ProgramId, RunnerId,
-};
+use pirita_core::{activity::Activity, ProgramId, RunnerId};
 use pirita_io::library::{Library, ProgramRef};
 
 use crate::{
+    before_script_failed,
     cover_search::{CoverSearch, Stage},
-    ConsoleAction,
+    primary_action, ConsoleAction,
 };
 
 /// The cover grid's columns.
@@ -40,6 +38,8 @@ pub enum Level {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
     Primary,
+    /// "Jugar" with the script, while the primary entry skips it.
+    WithScript,
     Close,
     Environment,
     Runner,
@@ -96,6 +96,9 @@ impl Panel {
         match &self.level {
             Level::Main => {
                 let mut rows = vec![Row::Primary];
+                if self.offers_script(activity) {
+                    rows.push(Row::WithScript);
+                }
                 if activity.live_of(&self.program).is_some() {
                     rows.push(Row::Close);
                 }
@@ -119,6 +122,11 @@ impl Panel {
             }
             Level::Cover(_) => Vec::new(),
         }
+    }
+
+    /// Whether the primary entry skips a before script that failed.
+    fn offers_script(&self, activity: &Activity) -> bool {
+        activity.live_of(&self.program).is_none() && before_script_failed(activity, &self.program)
     }
 
     /// "Hacer suelto", for a program of a shared environment with nothing
@@ -153,7 +161,7 @@ impl Panel {
     /// Back to the main list, on the row `row` came from.
     pub fn main_at(&mut self, row: &Row, activity: &Activity) {
         let live = activity.live_of(&self.program).is_some();
-        let base = 1 + usize::from(live);
+        let base = 1 + usize::from(live) + usize::from(self.offers_script(activity));
         let at = match row {
             Row::Environment => base,
             Row::Runner => base + 1,
@@ -227,12 +235,8 @@ impl Panel {
             .into_iter()
             .nth(self.focus)?;
         match row {
-            Row::Primary => Some(match activity.live_of(&id) {
-                Some(Live::Starting) => ConsoleAction::Wait,
-                Some(Live::Paused) => ConsoleAction::Resume(id),
-                Some(Live::Running) => ConsoleAction::GoToGame(id),
-                None => ConsoleAction::Play(id),
-            }),
+            Row::Primary => Some(primary_action(activity, &id)),
+            Row::WithScript => Some(ConsoleAction::Play(id)),
             Row::Close => Some(ConsoleAction::CloseGame(id)),
             Row::Environment => {
                 self.open(Level::Environment, 0);

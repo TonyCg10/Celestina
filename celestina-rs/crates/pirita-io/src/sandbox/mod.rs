@@ -20,6 +20,7 @@ use pirita_core::sandbox::{check_folder, wrap, Display, Folder, SandboxSpec, Win
 use pirita_core::Effective;
 
 use super::paths::Dirs;
+use super::script;
 use super::tools;
 
 /// Devices every sandbox gets, when present.
@@ -312,6 +313,21 @@ pub fn sandbox(
     extra_ro.retain(|path| path.exists());
     // One Wine server per prefix: sandboxes of different bottles never meet.
     let key = path_key(&prefix);
+    let writable: Vec<&Path> = [Some(prefix.as_path()), exe_dir.as_deref()]
+        .into_iter()
+        .flatten()
+        .chain(
+            folders
+                .iter()
+                .filter(|folder| folder.writable)
+                .map(|folder| folder.path.as_path()),
+        )
+        .collect();
+    // What a game may write, scripts may not come from (`script`).
+    script::record_writable(dirs, &writable).map_err(|source| SandboxError::Io {
+        path: dirs.sessions.clone(),
+        source,
+    })?;
     let spec = SandboxSpec {
         home: canonical(&host.home),
         uid: host.uid,

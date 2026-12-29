@@ -2,6 +2,8 @@
 //! The words a person reads in Pirita: the one file of product copy
 //! (Spanish). Every other file is English.
 
+use pirita_core::{ScriptFault, ScriptMoment};
+
 /// The application's name, in the window's title.
 pub const APP_NAME: &str = "Pirita";
 
@@ -699,6 +701,9 @@ pub fn own_network_but_bottle(on: bool) -> &'static str {
 pub fn failure_title(name: &str, failure: crate::run::state::Failure) -> String {
     use crate::run::state::Failure as F;
     match failure {
+        F::Script(_, ScriptFault::Writable) => SCRIPT_WRITABLE.to_owned(),
+        F::Script(ScriptMoment::Before, _) => BEFORE_SCRIPT_FAILED.to_owned(),
+        F::Script(ScriptMoment::After, _) => AFTER_SCRIPT_FAILED.to_owned(),
         F::NoBwrap | F::Start | F::Bus => format!("No se pudo aislar {name}"),
         F::NoRunner | F::Launch | F::Ended(_) => format!("{name} no se abrió"),
         F::NotExecutable => NOT_EXECUTABLE.to_owned(),
@@ -712,9 +717,37 @@ pub fn failure_words(failure: crate::run::state::Failure) -> String {
         F::NoBwrap => "Falta bubblewrap (bwrap), que es el que lo aísla. Instálalo y vuelve a intentarlo. No se ha abierto.".to_owned(),
         F::Start => "El aislamiento no se pudo preparar, así que no se ha abierto.".to_owned(),
         F::Bus => "gamemode no pudo conectarse desde el aislamiento. No se ha abierto: apaga gamemode o reinténtalo.".to_owned(),
+        F::Script(..) => script_failure_words(THE_SCRIPT, failure),
         F::NoRunner | F::Launch | F::Ended(_) | F::NotExecutable => {
             pirita_console::copy::not_opened(failure)
         }
+    }
+}
+
+pub const SCRIPTS_CARD: &str = "Scripts · corren fuera del aislamiento";
+pub const CHOOSE_FILE: &str = "Elegir archivo";
+pub const REMOVE_SCRIPT: &str = "Quitar";
+/// Stands for the file's name when the settings no longer name one.
+pub const THE_SCRIPT: &str = "El script";
+pub const ROW_PRE_SCRIPT: &str = "Antes de jugar";
+pub const ROW_POST_SCRIPT: &str = "Al cerrar";
+pub const BEFORE_SCRIPT_FAILED: &str = "No se abrió el juego: el script de antes falló";
+pub const AFTER_SCRIPT_FAILED: &str = "El script de al cerrar falló";
+pub const SCRIPT_WRITABLE: &str =
+    "El juego podría cambiar este script; muévelo fuera de sus carpetas";
+
+/// `"montar-disco.sh terminó con el código 1"`, under the script's title.
+/// Empty for a failure that is not a script's.
+pub fn script_failure_words(file: &str, failure: crate::run::state::Failure) -> String {
+    let crate::run::state::Failure::Script(_, fault) = failure else {
+        return String::new();
+    };
+    match fault {
+        ScriptFault::Exit(code) => format!("{file} terminó con el código {code}"),
+        ScriptFault::Signal => format!("{file} se detuvo antes de terminar"),
+        ScriptFault::Spawn => format!("{file} no se pudo ejecutar"),
+        ScriptFault::TimedOut => format!("{file} tardó más de 60 segundos y se detuvo"),
+        ScriptFault::Writable => format!("{file} está donde el juego puede escribir"),
     }
 }
 

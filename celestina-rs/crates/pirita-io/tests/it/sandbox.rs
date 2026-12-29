@@ -15,6 +15,7 @@ use pirita_io::paths::Dirs;
 use pirita_io::sandbox::{
     needs_bus, sandbox, start, BusProxy, Host, Place, Run, Sandbox, SandboxError,
 };
+use pirita_io::script::{writable_by_game, writable_places};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -559,5 +560,31 @@ fn a_native_program_sees_its_home_and_folder_and_no_wine() -> Result {
         .any(|x| x[0].ends_with("bind") && x[1] == home));
     assert!(!args.iter().any(|a| a.starts_with("/tmp/.wine-")));
     assert!(!args.contains(&w.runner.display().to_string()));
+    Ok(())
+}
+
+#[test]
+fn a_folder_once_bound_writable_stays_refused_to_scripts() -> Result {
+    let w = world("record")?;
+    let shared = w.scratch.dir("mnt/shared")?;
+    let settings = BaseSettings {
+        folders: vec![Folder {
+            path: shared.clone(),
+            writable: true,
+        }],
+        ..BaseSettings::default()
+    };
+    let script = shared.join("before.sh");
+    let empty = Dirs::under(&w.host.home.join("other"), &w.host.home.join("other"));
+    let refused =
+        |dirs: &Dirs| writable_by_game(&script, &writable_places(dirs, &w.host.home, None));
+    assert!(!refused(&w.dirs));
+    w.sandbox(&settings, Run::Game)?;
+    // No program or environment names the folder: only the record does.
+    assert!(refused(&w.dirs));
+    assert!(!refused(&empty));
+    // An unreadable record refuses everything.
+    fs::create_dir_all(empty.sessions.with_file_name("writable-folders"))?;
+    assert!(refused(&empty));
     Ok(())
 }

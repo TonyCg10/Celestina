@@ -215,6 +215,7 @@ impl Pirita {
         match action {
             None => {}
             Some(ConsoleAction::Play(id)) => self.play(&id),
+            Some(ConsoleAction::PlayWithoutScript(id)) => self.play_without_script(&id),
             Some(ConsoleAction::Resume(id)) => {
                 self.await_resume(id.clone(), true);
                 self.ask_watcher(id, Ask::Resume);

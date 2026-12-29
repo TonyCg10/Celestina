@@ -745,9 +745,109 @@ fn a_native_file_without_permission_fails_before_starting() -> Result<(), Box<dy
             home_dir: root.0.clone(),
             program: &program,
             base: &pirita_core::BaseSettings::default(),
+            scripts: super::scripts::Scripts::new(
+                &dirs,
+                &root.0,
+                &program,
+                &pirita_core::BaseSettings::default(),
+            ),
         },
         &mut marked,
     );
     assert!(matches!(error, Err(super::RunError::NotExecutable(path)) if path == exe));
     Ok(())
+}
+
+fn scripted(exe: PathBuf) -> pirita_core::Program {
+    pirita_core::Program {
+        id: ProgramId("n".into()),
+        name: "Run".into(),
+        exe,
+        cwd: None,
+        args: String::new(),
+        cover: None,
+        cover_origin: None,
+        icon: None,
+        home: pirita_core::Home::Loose,
+        settings: pirita_core::ProgramSettings::default(),
+        broken: false,
+        native: true,
+    }
+}
+
+#[test]
+fn the_after_script_runs_and_reports_its_code() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Scratch::new("after")?;
+    let script = root.0.join("after.sh");
+    fs::write(&script, "echo \"$PIRITA_PROGRAM\" > ran\nexit 4\n")?;
+    let effective = pirita_core::BaseSettings {
+        post_script: Some(script),
+        ..pirita_core::BaseSettings::default()
+    };
+    let dirs = pirita_io::paths::Dirs::under(&root.0.join("data"), &root.0.join("state"));
+    let program = scripted(root.0.join("game/run"));
+    let scripts = super::scripts::Scripts::new(&dirs, &root.0, &program, &effective);
+    assert!(!root.0.join("ran").exists());
+    assert_eq!(scripts.after(), Some(pirita_core::ScriptFault::Exit(4)));
+    assert_eq!(fs::read_to_string(root.0.join("ran"))?, "Run\n");
+    Ok(())
+}
+
+#[test]
+fn a_script_in_the_prefix_at_the_start_never_runs() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Scratch::new("refused")?;
+    let dirs = pirita_io::paths::Dirs::under(&root.0.join("data"), &root.0.join("state"));
+    let inside = dirs.data().join("sueltos/n/prefix/x.sh");
+    fs::create_dir_all(inside.parent().ok_or("no parent")?)?;
+    fs::write(&inside, "touch ran\n")?;
+    let effective = pirita_core::BaseSettings {
+        pre_script: Some(inside.clone()),
+        post_script: Some(inside.clone()),
+        ..pirita_core::BaseSettings::default()
+    };
+    let program = scripted(root.0.join("game/run"));
+    let scripts = super::scripts::Scripts::new(&dirs, &root.0, &program, &effective);
+    let refused = pirita_core::ScriptFault::Writable;
+    assert_eq!(
+        scripts.before(&mut || false),
+        pirita_io::script::Outcome::Failed(refused)
+    );
+    assert_eq!(scripts.after(), Some(refused));
+    assert!(!inside.with_file_name("ran").exists());
+    Ok(())
+}
+
+#[test]
+fn skipping_the_before_script_lasts_one_start() -> Result<(), Box<dyn std::error::Error>> {
+    use super::state::{set_skip_before_script, take_skip_before_script};
+    let root = Scratch::new("skip")?;
+    let id = ProgramId("n".into());
+    set_skip_before_script(&root.0, &id, true)?;
+    assert!(take_skip_before_script(&root.0, &id));
+    assert!(!take_skip_before_script(&root.0, &id));
+    set_skip_before_script(&root.0, &id, true)?;
+    set_skip_before_script(&root.0, &id, false)?;
+    assert!(!take_skip_before_script(&root.0, &id));
+    set_skip_before_script(&root.0, &id, false)?;
+    Ok(())
+}
+
+#[test]
+fn a_script_failure_survives_the_state_file() {
+    use pirita_core::{ScriptFault, ScriptMoment};
+    for moment in [ScriptMoment::Before, ScriptMoment::After] {
+        for fault in [
+            ScriptFault::Exit(-1),
+            ScriptFault::Signal,
+            ScriptFault::Spawn,
+            ScriptFault::TimedOut,
+            ScriptFault::Writable,
+        ] {
+            let failure = super::state::Failure::Script(moment, fault);
+            assert_eq!(
+                super::state::Failure::from_words(failure.words().split(' ')),
+                Some(failure)
+            );
+        }
+    }
 }

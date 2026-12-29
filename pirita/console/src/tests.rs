@@ -1010,3 +1010,33 @@ fn a_native_program_offers_no_environment_or_runner() {
     );
     assert!(!found.iter().any(|t| t.ends_with("· ")), "{found:?}");
 }
+
+#[test]
+fn a_failed_before_script_offers_a_start_without_it() {
+    use pirita_core::activity::{Failure, ScriptFault, ScriptMoment};
+    let lib = library(&["a"]);
+    let mut act = activity(&[], &[]);
+    act.set_failure(
+        &id("a"),
+        Failure::Script(ScriptMoment::Before, ScriptFault::Exit(1)),
+    );
+    let skip = Some(ConsoleAction::PlayWithoutScript(id("a")));
+    let mut console = Console::new(Clock::default());
+    assert_eq!(console.on_pad(PadEvent::Accept, &lib, &act), skip);
+    assert_eq!(console.on_key(super::nav::KEY_RETURN, &lib, &act), skip);
+    // The panel still has a start with the script, below the one without it.
+    console.on_key(super::nav::KEY_MENU, &lib, &act);
+    assert_eq!(console.on_pad(PadEvent::Accept, &lib, &act), skip);
+    console.on_key(super::nav::KEY_MENU, &lib, &act);
+    console.on_pad(PadEvent::Nav(Dir::Down), &lib, &act);
+    assert_eq!(
+        console.on_pad(PadEvent::Accept, &lib, &act),
+        Some(ConsoleAction::Play(id("a")))
+    );
+    // An after script's failure leaves "Jugar" as it was.
+    act.set_failure(
+        &id("a"),
+        Failure::Script(ScriptMoment::After, ScriptFault::Writable),
+    );
+    assert_eq!(primary_action(&act, &id("a")), ConsoleAction::Play(id("a")));
+}
