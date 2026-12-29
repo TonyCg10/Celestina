@@ -36,6 +36,8 @@ pub trait Host: Engine {
         max: usize,
         timeout: std::time::Duration,
     ) -> berilo_engine::FetchId;
+    /// Starts a vault site icon's fetch.
+    fn fetch_icon(&mut self, url: &str) -> berilo_engine::FetchId;
     /// One screen-share frame (RGBA) to a frame; false when dropped.
     fn share_frame(
         &mut self,
@@ -78,6 +80,10 @@ impl Host for CefEngine {
         timeout: std::time::Duration,
     ) -> berilo_engine::FetchId {
         CefEngine::fetch(self, url, max, timeout)
+    }
+
+    fn fetch_icon(&mut self, url: &str) -> berilo_engine::FetchId {
+        CefEngine::fetch_icon(self, url)
     }
 
     fn clear_cert_exceptions(&mut self) {

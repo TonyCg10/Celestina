@@ -175,6 +175,12 @@ settings! {
     vault_clipboard: VaultClipboard = VaultClipboard::default(),
     vault_sync: VaultSync = VaultSync::default(),
     vault_server: VaultServer = VaultServer::default(),
+    /// The vault menu asks for each site's icon, so whoever serves them sees
+    /// the domains of the accounts.
+    vault_icons: bool = true,
+    /// The own password is kept only in the agent's memory, so Berilo asks the
+    /// master password once per start.
+    vault_master_on_start: bool = false,
     vault_url: String = String::new(),
 
     /// Combinations that differ from the factory's; `None` turns one off.

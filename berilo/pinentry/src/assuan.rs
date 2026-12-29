@@ -4,11 +4,14 @@
 
 use std::io::{self, Write};
 
-use crate::prompt::{attempt, Kind, Prompt};
+use crate::prompt::{Fault, Kind, Prompt};
 
 pub const MAX_LINE: usize = 1000;
 pub const MAX_COMMANDS: usize = 16;
 pub const ERR_CANCELLED: &str = "ERR 83886179 Operation cancelled\n";
+/// `GPG_ERR_NOT_CONFIRMED`, what a stock pinentry answers for its third
+/// button: here, the person wants the master password instead.
+pub const ERR_USE_MASTER: &str = "ERR 83886194 Not confirmed\n";
 pub const ERR_UNKNOWN: &str = "ERR 536871187 Unknown IPC command\n";
 
 /// What to do with one line.
@@ -47,8 +50,7 @@ impl Session {
                 Step::Reply("OK\n")
             }
             "SETERROR" => {
-                self.prompt.attempt = attempt(arg);
-                self.prompt.failed = true;
+                self.prompt.fault = Some(Fault::of(arg));
                 Step::Reply("OK\n")
             }
             "SETTITLE" | "SETDESC" | "SETOK" | "SETCANCEL" | "OPTION" => Step::Reply("OK\n"),

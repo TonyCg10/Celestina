@@ -118,7 +118,6 @@ pub struct Safety {
     pub(crate) password: SecretInput,
     /// The page reported a login form: the key is lit.
     pub(crate) vault_lit: bool,
-    pub(crate) vault: Option<super::vault::PanelShown>,
     /// A vault prompt is pending: the whole window is dimmed (7.3).
     pub(crate) dim: bool,
     /// Tabs sharing the screen, and whether the shown one does.
@@ -144,7 +143,6 @@ impl Safety {
             cert_exception: false,
             password: SecretInput::new(k_password()),
             vault_lit: false,
-            vault: None,
             dim: false,
         }
     }
@@ -227,22 +225,69 @@ impl Ui {
 
     /// The password field of the authentication sheet.
     pub fn secret_mut(&mut self, key: Key) -> Option<&mut SecretInput> {
-        (key == k_password()).then_some(&mut self.safety.password)
+        if key == k_password() {
+            return Some(&mut self.safety.password);
+        }
+        self.web.vault.secret_mut(key)
     }
 
-    /// The vault's key, panel and dimming as the window's model has them.
+    /// The vault's key, menu and dimming as the window's model has them.
     pub fn set_vault(
         &mut self,
         lit: bool,
-        shown: Option<super::vault::PanelShown>,
+        shown: Option<super::vault::MenuShown>,
         dim: bool,
     ) -> bool {
-        let changed =
-            self.safety.vault_lit != lit || self.safety.vault != shown || self.safety.dim != dim;
+        let menu = self.web.vault.set(shown);
+        let changed = menu || self.safety.vault_lit != lit || self.safety.dim != dim;
         self.safety.vault_lit = lit;
-        self.safety.vault = shown;
         self.safety.dim = dim;
         changed
+    }
+
+    /// Puts the vault menu up, in place of any other panel.
+    pub fn open_vault(&mut self) {
+        self.safety.panel = Some(Panel::Vault);
+    }
+
+    /// The vault menu is what Escape closes now.
+    pub(crate) fn vault_in_front(&self) -> bool {
+        self.safety.panel == Some(Panel::Vault)
+            && !self.address.editing
+            && self.link.is_empty()
+            && self.import.is_none()
+    }
+
+    /// The vault asks its question over the window.
+    pub fn vault_asking(&self) -> bool {
+        self.safety.panel == Some(Panel::Vault) && self.web.vault.asking()
+    }
+
+    /// The button the vault's question opens on.
+    pub fn vault_question_focus(&self) -> Option<Key> {
+        self.vault_asking().then(|| self.web.vault.modal_focus())?
+    }
+
+    /// A code on show counts its seconds down.
+    pub fn vault_counts(&self) -> bool {
+        matches!(
+            self.web.vault.shown().map(|s| &s.page),
+            Some(super::vault::Page::Detail(detail)) if detail.totp_left.is_some()
+        )
+    }
+
+    /// The drop-down of the vault's filters and folders.
+    fn vault_choices(&mut self, pick: super::vault::Pick) -> Vec<Effect> {
+        let mut menu = Menu::new();
+        for (label, chosen, click) in self.web.vault.choices(pick) {
+            let row = MenuItem {
+                label,
+                kind: MenuItemKind::Choice { current: chosen },
+                ..MenuItem::default()
+            };
+            menu.push(row, MenuAction::Vault(click));
+        }
+        self.dropdown(pick.anchor(), menu)
     }
 
     /// The tabs sharing the screen; `active`: the shown tab is one.
@@ -382,11 +427,10 @@ impl Ui {
         if key == super::address::k_share_stop() {
             return Some(vec![Effect::StopShare]);
         }
-        if let Some(click) = super::vault::click_of(key) {
-            if click == super::vault::VaultClick::Toggle {
-                self.toggle_panel(Panel::Vault);
-            }
-            return Some(vec![Effect::Vault(click)]);
+        match self.web.vault.click_of(key) {
+            Some(super::vault::VaultClick::Choose(pick)) => return Some(self.vault_choices(pick)),
+            Some(click) => return Some(vec![Effect::Vault(click)]),
+            None => {}
         }
         if key == k_downloads() {
             return Some(self.toggle_panel(Panel::Downloads));

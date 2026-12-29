@@ -327,6 +327,7 @@ dependencies = [
  "berilo-vault-io",
  "berilo-web",
  "celestina-app",
+ "celestina-app-contract",
  "celestina-app-kit",
  "celestina-app-pieces",
  "celestina-paint",
@@ -595,6 +596,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "berilo-vault-harness"
+version = "0.1.0"
+dependencies = [
+ "berilo",
+ "berilo-engine",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "berilo-vault-io"
 version = "0.1.0"
 dependencies = [
@@ -623,11 +634,14 @@ dependencies = [
  "berilo-vault-io",
  "celestina-app",
  "celestina-app-kit",
+ "celestina-app-pieces",
  "celestina-core",
  "celestina-paint",
+ "celestina-tokens",
  "celestina-ui",
  "taffy",
  "url",
+ "zeroize",
 ]
 
 [[package]]

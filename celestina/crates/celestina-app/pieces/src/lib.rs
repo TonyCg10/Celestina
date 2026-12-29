@@ -1,7 +1,7 @@
 //! Shared pieces of the suite's applications and shell (COH-1 C2): the
 //! confirmation and unsaved-changes dialogs, the list row, the empty, busy and
 //! error state, the banner, the chip, the hint, the selected tile and the page
-//! frame with its search bar. Each is
+//! frame with its search bar, and the multi-line field. Each is
 //! a function that returns a [`View`](celestina_ui::View) sized by the
 //! theme's density and roundness.
 //!
@@ -9,6 +9,7 @@
 //! every other word comes from the caller.
 #![forbid(unsafe_code)]
 
+mod area;
 pub mod copy;
 mod dialog;
 mod frame;
@@ -17,6 +18,7 @@ mod row;
 mod start;
 mod state;
 
+pub use area::text_area;
 pub use dialog::{
     cancel_key, confirm, confirm_key, dialog, discard_key, save_key, unsaved, Actions, Confirm,
 };

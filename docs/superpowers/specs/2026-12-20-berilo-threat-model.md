@@ -5,6 +5,9 @@ Date 2026-12-20. Step B of [`2026-12-20-berilo-plan.md`](../plans/2026-12-20-ber
 high reasoning. **Status: approved by the author on 2026-12-20, with the recommended answer to D1–D6
 and the new dependencies.** Amended by BER-11 (2026-12-25): the person sets most of these values;
 section 11 lists every one that lowers a protection, and wins over the text of 4.2, 5, 6.3, 7 and 8.
+Amended by BER-19 (2026-12-28, design
+[`2026-12-28-berilo-vault-menu-design.md`](2026-12-28-berilo-vault-menu-design.md)): the vault menu
+manages every item type, adds an own password and fetches site icons; 4.4 and 7 carry the changes.
 
 Inputs: the spec and the plan; engine study §12–§14 and the spike report with its probes
 (`/home/toni/CODIGO/docs/estudios/2026-12-20-navegador-motores.md`,
@@ -79,8 +82,8 @@ Terms used below:
 | T2 | Tampered or malicious package | Read and change the sites it runs on and send that anywhere those pages can reach | Explicit hosts, permission sheet, no update without a click, file hashes pinned at install, no remote install trigger, never on Bitwarden's sites (6.2) | A package the person approved betrays those hosts |
 | T3 | Hostile list or import file | Malformed or huge input to parsers in the unsandboxed process; rules that inject script or style; rules that unblock | Size, line, count and time caps; typed parsing; only bundled scriptlets, no `trusted-` ones; style injection limited; phishing engine apart from the blocker (5.7, 8) | A list that blocks too much, or stops blocking, until the next update |
 | T4 | Another process of the same user | Read and write Berilo's files, `rbw`'s config and socket, start programs, set the environment of a later launch | No debugging port or pipe (4.2); no secret in arguments, environment, files or logs; pinentry only when Berilo asked (7.3); config checked before unlock (7.2); vault locked when not in use (7.4) | **Not defended in full.** While the vault is unlocked it can ask the agent for any item (audit F6). It can replace a file Berilo trusts between check and use. With `ptrace_scope` 0 it can read memory |
-| T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions, history and the icon cache (`iconos.bin`, up to 512 visited hosts; neither is written with history off) of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF |
-| T6 | Compromised Bitwarden server | Serve any ciphertext, keys and KDF parameters; see sync times and the address | MAC required and KDF floor in the suite's `rbw` build (D1); first-fill confirmation (D2); fill never without a click; nothing named by vault data is ever fetched (7.5) | Items the server invents (audit F4) and swapped fields (F5) reach the panel; a person who confirms a first fill on the wrong host loses that password |
+| T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; `own.json` (7.8) holds the vault keys sealed under the own password; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions, history and the icon cache (`iconos.bin`, up to 512 visited hosts; neither is written with history off) of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF, and `own.json` at the cost of the own password, with no limit on tries |
+| T6 | Compromised Bitwarden server | Serve any ciphertext, keys and KDF parameters; see sync times and the address | MAC required and KDF floor in the suite's `rbw` build (D1); first-fill confirmation (D2); fill never without a click; the only fetch named by vault data is a site icon (7.9) | Items the server invents (audit F4) and swapped fields (F5) reach the panel; a person who confirms a first fill on the wrong host loses that password |
 | T7 | CEF or `rbw` API change | Change a default, a handler's meaning or an output format under Berilo | Exact version gates for both (4.1, 7.1); unknown permission type, message, switch result or output shape fails closed; the security tests run in every battery (10) | A behaviour change no test observes |
 
 ## 4. Engine
@@ -124,9 +127,10 @@ Set in `OnBeforeCommandLineProcessing` for the browser process. Every name below
 | `disable-features=OptimizationHints,MediaRouter,DialMediaRouteProvider,Translate,SegmentationPlatform,HistoryEmbeddings,Prerender2,PushMessaging` | Services that fetch or load without the person asking |
 | `disable-features=…,NetworkTimeServiceQuerying,PreconnectToSearch,LoadingPredictorPrefetch,LoadingPredictorUseOptimizationGuide,AimEnabled,AimServerEligibilityEnabled,AimServerRequestOnStartupEnabled,TranslateRankerQuery,TranslateRankerEnforcement` (same switch) | Found by `idle_makes_no_network_request` on CEF 158: `clients2.google.com/time`, `www.google.com/async/folae` (AI Mode eligibility) and the translate ranker model on `www.gstatic.com`, all from an idle `about:blank` |
 
-No proxy switch: the `proxy` preference is `direct` by default, written to the global manager and to each
+No proxy switch: the `proxy` preference is `direct` by default, written to the global manager, to the
+global request context (the fetches of no page: filter lists, site icons, search suggestions) and to each
 profile before its first load, and then ignores the environment's proxy variables; they are read only when
-the person picks the system's proxy (11, P4; `proxy_follows_the_policy`).
+the person picks the system's proxy (11, P4; `proxy_follows_the_policy`, `fetches_follow_the_proxy`).
 
 Preferences set on each profile's request context. Every name exists as a string in the same library; a
 name this CEF refuses is a start failure (`prefs_all_accepted`). Measured on CEF 158: a few live in the
@@ -186,6 +190,10 @@ the CEF package. That is the price of the anti-goal "no background services" and
 - The main process never decodes an image, font or media file that a page supplied. Favicons and "copy
   image" come from `CefBrowserHost::DownloadImage` as bitmaps (favicons capped at 256×256) and are
   re-encoded by Berilo.
+- A vault site icon (7.9) is a network image too: the main process does not decode it. Its bytes go as a
+  `data:` URL to `DownloadImage` on a hidden `about:blank` view of the global context, which belongs to
+  no profile, so no page shares its renderer. The view is created at the first icon, probed by the
+  sandbox probe (4.1) and closed on exit or a probe failure.
 - `DmabufFrame` from the GPU process: at most 4 planes, size 1 to 16384 per side, format one of `AR24`,
   `XR24`, `AB24`, `XB24`; anything else is dropped.
 
@@ -491,7 +499,7 @@ Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; 
 - Ends on: `display-stop`, any committed navigation of the top frame, tab close or sleep, renderer
   crash, the indicator's stop button, session lock, Berilo's exit. Ending closes the portal session and
   leaves no child process.
-- While any share is active the vault panel shows a one-time code as dots (fill and copy still work).
+- While any share is active the vault menu shows no secret, the one-time code included (fill and copy still work; 7.5).
 - Tests: plan's six; add `display_media_always_prompts`, `session_lock_ends_capture`,
   `cross_site_frame_cannot_share`.
 
@@ -514,18 +522,33 @@ would make Berilo parse `rbw`'s cache file.
 | Call | When | Output cap | Timeout |
 |---|---|---|---|
 | `--version` | Start of the vault module; must print `rbw 1.15.0` | 64 B | 2 s |
+| `suite` | First opening of the menu or of the vault settings; `berilo-2` enables the rows below | 64 B | 2 s |
 | `config show`, `config set <key> <value>` | Setup; before every unlock (7.2) | 4 KiB | 2 s |
 | `unlocked` | Before any call below; never starts the agent | — | 2 s |
 | `register`, `login` | Setup, from settings | — | 300 s |
 | `unlock` | Only from the native unlock gesture | — | 120 s |
-| `sync` | After unlock; from the panel | — | 30 s |
-| `list --raw` | Each time the panel opens | 16 MiB | 20 s |
+| `sync` | After unlock; from the menu | — | 30 s |
+| `list --raw` | Before a fill or a code; the menu's list with an older `rbw` | 16 MiB | 20 s |
+| `item list` | Each time the menu opens or reloads | 16 MiB | 20 s |
+| `item meta <uuid>`, `item folders` | An item or a form opens | 64 KiB | 20 s |
+| `item get <uuid> <field>`, `item history <uuid> <n>` | `"Mostrar"`, copy, an item's non-secret rows, an edit | 64 KiB | 120 s |
+| `item save` | `"Guardar"`; the request as JSON on standard input, 256 KiB at most. A creation that times out may be on the server: the form says to check the list first | 4 KiB | 90 s |
+| `item trash <uuid>`, `item restore <uuid>` | The person's click | — | 30 s |
+| `generate` | The generator | 4 KiB | 5 s |
+| `own status` | A locked menu; the vault settings page | 64 B | 20 s |
+| `own set [--memory]` | Settings, with the vault open | — | 300 s |
+| `own remove` | Settings | — | 30 s |
+| `unlock --own` | Only from the native unlock gesture, when an own password is set | — | 300 s |
 | `get <uuid> --field password` | One fill or one copy | 4 KiB | 5 s |
 | `code <uuid>` | One code | 64 B | 5 s |
-| `add <name> <user> --uri <origin>` | Save new; password on standard input | — | 30 s |
 | `lock`, `stop-agent`, `purge` | 7.4; "disconnect the vault" | — | 5 s |
 
-No other command. A timeout kills the child Berilo started. Any output that does not parse as expected
+No other command. The `item`, `suite`, `own` and `unlock --own` commands are the suite's patches 0003 and
+0004; a stock `rbw` answers `suite` with an error and the menu then shows logins only, with
+`"Actualiza la bóveda para gestionarla"`. Secrets go on standard input and output only; argv carries ids
+and field names. No `item` command unlocks or asks to unlock, and none calls `DELETE /ciphers`. An edit
+is a read-modify-write of the server's JSON that replaces only the keys in `changes`; a stale revision
+is refused and nothing is written. Stock `rbw edit` and `add` are not called. A timeout kills the child Berilo started. Any output that does not parse as expected
 is a failure of that call, shown as `"La bóveda no responde"`; nothing is guessed. A version other than
 the audited one disables the vault with a notice and leaves the browser working.
 
@@ -547,7 +570,7 @@ gesture started. Lighting the key never calls `rbw`.
   connected to; it is only ever compared with the settings.
 - A server change moves nothing, whatever way it arrives (the page, an imported copy, the factory
   reset, "restore all", an edited file). While the settings and the account's record differ, the vault
-  is locked, its panel is empty, and the worker refuses every job but the disconnect: no prompt, no
+  is locked, its menu is empty, and the worker refuses every job but the disconnect: no prompt, no
   configuration, no call to either server. Disconnecting takes its own two clicks and purges the old
   server's copy. Naming the old server again needs no disconnect.
 - Before every unlock Berilo reads `config show` and refuses, with a notice and a reset button, when the
@@ -562,7 +585,8 @@ gesture started. Lighting the key never calls `rbw`.
 - First act: `setrlimit(RLIMIT_CORE, 0)`, `prctl(PR_SET_DUMPABLE, 0)`, lock the password buffer. It
   reads no file, writes no log and prints nothing but the protocol.
 - Expected prompt: every `rbw` call gets a fresh random nonce in `PINENTRY_USER_DATA`. Berilo marks a
-  nonce as allowed to prompt only for `unlock`, `register`, `login`, `get` and `code`, only inside a
+  nonce as allowed to prompt only for `unlock`, `register`, `login`, `get`, `code`, `item get`,
+  `item history`, `own set` and `unlock --own`, only inside a
   flow a native gesture started, and only while that child process runs. `berilo-pinentry` asks the
   running Berilo over its single-instance channel, with a check of the peer's user, whether its nonce
   is allowed. No Berilo, no nonce, a spent nonce or a "no": it answers cancel and shows no window.
@@ -570,12 +594,17 @@ gesture started. Lighting the key never calls `rbw`.
   socket, audit F12); that nonce is spent by then, so no dialog appears.
 - Assuan: greeting `OK`; `SETTITLE`, `SETPROMPT`, `SETDESC`, `SETERROR`, `SETOK`, `SETCANCEL`, `OPTION`
   answer `OK`; `GETPIN` shows the dialog and answers `D <data>` then `OK`, or `ERR 83886179` on cancel;
-  `BYE` answers `OK` and exits; anything else `ERR 536871187`. Input lines over 1000 bytes and more than
+  `BYE` answers `OK` and exits; on the own password's prompt, the button
+  `"Usar la contraseña maestra"` answers `ERR 83886194`, which `rbw` reports as `use-master`; anything else `ERR 536871187`. Input lines over 1000 bytes and more than
   16 commands end the process. One `GETPIN` per process. In `D`, `%`, CR and LF are percent-encoded.
 - Text from `rbw` is never drawn. Prompt and description select one of a fixed set of Spanish strings
   (master password, API key id, API key secret, each two-factor provider); `(attempt N/3)` in the error
-  selects `"Contraseña incorrecta (intento N de 3)"`; anything unknown selects a generic line (audit
+  selects `"Contraseña incorrecta (intento N de 3)"` (`N/5` for the own password); anything unknown selects a generic line (audit
   F9).
+- The own password's prompts (unlock, new, repeat) are further fixed strings. The creation prompt says
+  that whoever copies the vault's files can try passwords without limit.
+- `use-master`, `own-gone` and "no own password" end the `unlock --own` call; Berilo then starts
+  `rbw unlock` itself, a new call with a new nonce, inside the same gesture. A nonce is never reused.
 - Field: its own control. Bytes go straight into a fixed 1024-byte locked buffer, zeroized on exit and
   on cancel. It draws dots, exposes no text to accessibility beyond "password field", and has no reveal,
   selection, copy, cut, drop, undo or input method. It takes a paste (author's decision, 2026-12-28): the
@@ -597,10 +626,10 @@ The vault is locked (`rbw lock`) on each of:
 
 | Event | Source |
 |---|---|
-| Inactivity | `rbw-agent`'s own `lock_timeout`; and Berilo's idle timer (`ext-idle-notify-v1`) with the same value, since the agent's timer restarts on any client's request |
+| Inactivity | `rbw-agent`'s own `lock_timeout`, which each request that uses the keys restarts. Berilo asks the vault's state that long after the last such answer, then each minute while it is still open, and wipes the menu once it is locked. Idleness of the session is not watched |
 | Session lock | logind `LockedHint` becoming true (D4, chunk 22) or the session's `Lock` signal |
 | Sleep | logind `PrepareForSleep(true)` |
-| The person | `"Bloquear"` in the panel |
+| The person | `"Bloquear ahora"` in the menu or the settings |
 | Berilo starts | Always: a vault left open by a crash is locked |
 | Last window closes, Berilo exits | `stop-agent` |
 
@@ -610,28 +639,41 @@ If `lock` fails or times out Berilo runs `stop-agent`. If that fails too, it end
 the pidfd. It never signals a pid it derived any other way. A forged lock signal can only lock.
 
 Since BER-11 the person can turn off the session-lock and the sleep rows (11, V1, V2). Start, exit,
-inactivity (60 minutes at most) and the panel's button cannot be turned off.
+inactivity (60 minutes at most) and the menu's button cannot be turned off.
 
-Locked state: the panel offers `"Desbloquear…"` and nothing else; no item name is shown.
+A session lock, a sleep and `"Bloquear ahora"` wipe the menu at once, before `rbw lock` has run; an answer
+to something asked earlier brings nothing back.
 
-### 7.5 Panel, matching and fill
+`lock` keeps a memory-only own password (7.8); `stop-agent` loses it.
+
+Locked state: the menu offers `"Desbloquear…"` and nothing else; no item name is shown. A lock drops an
+open form, its typed values included, and says so.
+
+### 7.5 Menu, matching and fill
 
 Opening: click on the key or its keys, Ctrl+Shift+L from the factory and
-changeable in Ajustes. Neither the chosen keys nor Ctrl+Shift+L is sent to the page. The panel is native (3A),
-shows names and user names, never a password.
+changeable in Ajustes. Neither the chosen keys nor Ctrl+Shift+L is sent to the page. The menu is native
+and hangs under the key: list of every item type, detail, create and edit (login, note, card, identity),
+generator and trash. No page or bridge message reaches it. It shows names and user names; a secret field
+is dots until `"Mostrar"`, which shows that one field for 30 s at most and no longer than the menu is open
+and the vault unlocked. While the screen is shared (6.4) nothing is revealed, what was shown is hidden
+and the one-time code is not read. Notes in an open form, in clear otherwise, turn to dots and leave the
+editor; the edit is kept. A share Berilo did not start is not detected. A secret typed in the menu goes into a
+locked, zeroized field like the pinentry's (notes: the toolkit's editor, not zeroized). Trash asks first,
+default `"Cancelar"`; there is no permanent delete.
 
 Target frame: the frame that reported the focused login form, taken from CEF. Fill is possible only when
 all hold:
 
 1. The frame's committed URL is `https:` (or `http:` on `localhost` or a loopback address).
 2. The frame is the top frame, or its site equals the top frame's. A form in a cross-site frame gets the
-   panel's `"Este formulario es de <a> dentro de <b>"` and no fill.
+   menu's `"Este formulario es de <a> dentro de <b>"` and no fill.
 3. No certificate exception is active for the tab.
 4. The tab is not a DevTools view.
 
 Matching an item to the frame, on ASCII lower-case hosts after IDNA; never on Unicode:
 
-- Only items of type login. An item URI is parsed with `url`; `http:` and `https:` count as the same
+- Only items of type login are offered to a fill. An item URI is parsed with `url`; `http:` and `https:` count as the same
   host; a URI without a scheme is read as a host; other schemes are ignored.
 - Offered: items with a URI whose site equals the frame's; under the exact host setting, whose whole host
   does, and another host of the same site is then another site for the first fill. IP hosts and non-default ports must match
@@ -648,7 +690,7 @@ Fill, on the click:
 
 1. `rbw list --raw` again; the item id must still be listed (audit F11).
 2. Re-read the frame: same frame identifier, same committed origin, no navigation committed since the
-   panel opened. Otherwise stop with `"La página ha cambiado"`.
+   menu opened. Otherwise stop with `"La página ha cambiado"`.
 3. `rbw get <uuid> --field password` into the locked buffer.
 4. One `fill` process message to that frame with the user name and the password. The renderer-side
    handler sets them in the reported fields, only fields that are visible, and never a field marked
@@ -656,7 +698,7 @@ Fill, on the click:
 5. Zeroize the buffer. The password was in Berilo for one call.
 
 Never: a fill at load, on focus or from a bridge message; a fill of more than one item; a fetch of
-anything named by vault data (no icons from item URIs); a vault string in a log.
+anything named by vault data other than a site icon (7.9); a vault string in a log.
 
 Copy (D5): `"Copiar"` on a row puts the password or code on the system selection with the hint
 `x-kde-passwordManagerHint=secret`, never on the primary selection, and clears it after 30 s (setting: 10 s,
@@ -671,12 +713,13 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
 ### 7.6 One-time codes, saving, offline
 
 - Code: a second request on the item. `rbw code <uuid>`; filled into a reported one-time-code field of
-  the same frame under the rules of 7.5, or shown in the panel with copy. The seed never leaves `rbw`.
-- Save new: started by the person from the panel (`"Guardar cuenta nueva…"`), never by a page event. A
-  native form with name, user and password; `"Tomar de la página"` sends `read-form` to the target frame
-  and accepts one `form-values` within 2 s. Then `rbw add`, password on standard input. Name, user and
-  origin are visible in the process list for the length of that call; the password is not.
-- Offline: `rbw` works from its encrypted cache; a failed `sync` shows the preview's offline state.
+  the same frame under the rules of 7.5 (first-fill line and recheck included), or shown in the item's
+  detail with copy. The seed leaves `rbw` only when the person writes a new one in the form; it is
+  never read back.
+- Save and edit: started by the person in the menu, never by a page event. `item save` on standard input;
+  nothing of the item is in the process list. `"Tomar de la página"` puts the target frame's origin in
+  the item's address and reads nothing from the page.
+- Offline: `rbw` works from its encrypted cache; a failed `sync` leaves the menu read and copy only.
 - Master password reprompt set on an item in Bitwarden is enforced by the agent and shows the pinentry
   inside the fill flow.
 
@@ -686,8 +729,8 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
   through `rustix`, wrapped in `zeroize::Zeroizing`, never reallocated, with no `Debug`, `Display` or
   `Clone`. Used for the password, the code, a copied value and the pinentry field. `mlock` failing is an
   error, not a warning.
-- The item list (names, user names, URIs) is held while the panel is open, in a zeroized buffer, and
-  dropped when it closes. Not locked: it can exceed the lock limit (8 MiB here).
+- The item list (names, user names, URIs, trashed ones included) is held while the menu is open, in a
+  zeroized buffer, and dropped when it closes. Not locked: it can exceed the lock limit (8 MiB here).
 - Unavoidable copies, stated: Chromium's own message buffers and the page's field hold the password
   after a fill; `rbw` holds decrypted fields in plain strings (audit F8).
 - `RLIMIT_CORE` 0 for the whole tree (4.1). `PR_SET_DUMPABLE` 0 on the main process is tried in chunk 3
@@ -695,11 +738,50 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
   settings show a warning.
 - Disk: nothing from the vault but `vistos.toml` and `rbw`'s own encrypted cache. This machine swaps to
   zram only.
+- The menu holds what it has read (items, folders, revealed values) in zeroizing buffers until it closes
+  or the vault locks. Not locked: a save request and a note exceed the 4 KiB secret type. The toolkit's
+  plain text fields, its notes editor and the drawn text of a revealed value are not zeroized.
 - Cryptography in Berilo: none for the vault. `sha2` for package hashes, `zeroize` for buffers, the
   kernel's random source for nonces. No other crypto crate.
 - The suite's `rbw` build (D1) runs `rbw`'s own tests plus, in Berilo's harness against Vaultwarden:
   unlock and decrypt with a PBKDF2 account and an Argon2id account, `macless_cipherstring_rejected`,
-  `weak_kdf_refused_at_login`.
+  `weak_kdf_refused_at_login`, the `item` commands and the own password.
+
+### 7.8 Own password
+
+A second way to unlock, at least 8 characters, set from Ajustes with the vault open. `own set` asks the
+master password again; both are typed in `berilo-pinentry` and Berilo sees neither.
+
+- The agent writes `$XDG_CACHE_HOME/rbw-berilo/own.json` (0600): account, Argon2id parameters (64 MiB,
+  3, 4), salt, the user and organisation keys as a MAC'd cipherstring, the count of tries and a SHA-256
+  of `protected_key`. A file with other parameters counts as none.
+- Five wrong tries delete it; the count is written before the try, and no try is made if it cannot be
+  written. It is also deleted on disconnect, purge, and when a sync finds another `protected_key`
+  (master password or key changed).
+- `"Pedir la maestra al abrir Berilo"` (default off): the blob lives only in the agent's memory and
+  `lock` keeps it; `stop-agent` (Berilo exits) loses it. Turning it on runs `own remove` when the own
+  password is on disk, and so does a start with it on; until that is done the unlock asks the master.
+  Ajustes says it was removed and has to be created again, or that it could not be removed. Turning it off
+  moves nothing.
+- Items with master password reprompt still ask the master password.
+- **Accepted risk:** whoever copies `own.json` can guess without limit; the five tries only stop the
+  dialog. Argon2id and the 8-character floor set the cost. A master password changed elsewhere leaves
+  the old file opening the old local copy until a sync.
+
+### 7.9 Site icons
+
+`https://icons.bitwarden.net/<host>/icon.png`, or `<server>/icons/<host>/icon.png` for an own server.
+Setting `"Mostrar los iconos de los sitios"`, default on.
+
+- Only for item URIs that are `https` or scheme-less, a DNS name under a known public suffix: no IP,
+  localhost, `.local`, `.lan`, `.internal`, `.home.arpa` or `.onion`.
+- Only for rows on screen, with the vault open. A GET with no cookies and no credentials, cache
+  disabled, redirects only within the same origin, 64 KiB, 10 s, decoded as 4.4 says.
+- Memory only, never on disk. Dropped when the status leaves open, at a disconnect, a server change or
+  the setting turned off; the agent's own idle lock is noticed as 7.4 says.
+- The fetch follows the person's proxy (11, P4), also after it changes (`fetches_follow_the_proxy`), and
+  the DNS choice, which is set for the whole browser (read, not measured for a fetch).
+- **Accepted risk:** the icon service learns the vault's domains.
 
 ## 8. DevTools, files and logs
 

@@ -1,12 +1,12 @@
 # Berilo status
 
-- **Updated:** 2026-12-27
+- **Updated:** 2026-12-28
 - **Implementation:** `BER-1` (plan chunks 1–22) on branch `unit/suite/BER-1`;
   evidence [2026-12-20-ber-1.md](../docs/evidence/2026-12-20-ber-1.md).
 - **Author validation:** none yet; nobody has run Berilo. Rows `VAL-BER-1-*` in
   [VALIDATION.md](VALIDATION.md).
 - **Known gaps:** the evidence's Limits: file upload and HTTP auth, DevTools,
-  `mlock`, vault search and save, package storage and link install, split view
+  `mlock`, package storage and link install, split view
   control, fullscreen notice.
 
 ## Current checkout truth
@@ -34,6 +34,12 @@
 - The icon column's frame has a thickness setting (48, 56 or 64 px), one hover size per thickness,
   corners concentric with the window, a separator before each block and an order of bar and column
   the person edits (BER-17). Not seen on screen.
+- The key button opens the vault menu (BER-19): every item type, detail, create and edit,
+  generator, trash, site icons and a one-time code fill. The vault page of the settings creates an own password
+  (with a setting to ask the master password at each start). It needs the suite's `rbw` with
+  patches `0003` and `0004`, and `berilo-pinentry` updated in `/usr/bin/` by hand. Not seen on
+  screen, not run against Bitwarden's cloud. Also: the reload button turns while a page loads and
+  the icon column's separators are plain lines.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

@@ -1,0 +1,29 @@
+# Berilo's vault harness in a package of its own, so its cases do not count against the browser crate's size cap.
+[package]
+name = "berilo-vault-harness"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's vault against a local Vaultwarden and the suite's rbw build"
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = "1"
+url = "2.5.9"
+berilo = { path = ".." }
+berilo-engine = { path = "../engine" }
+
+[features]
+# The harness target (`tests/vault_harness.rs`); adds no code.
+vault-harness = []
+
+# Needs a local Vaultwarden and the suite's rbw build: run on demand
+# (berilo/AGENTS.md, "Security harness").
+[[test]]
+name = "vault_harness"
+harness = false
+required-features = ["vault-harness"]

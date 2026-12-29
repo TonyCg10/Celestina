@@ -1381,8 +1381,8 @@ mod settings_page {
     use crate::prefs::{Dns, Section, Settings, SleepAfter, VaultServer};
     use crate::prefs_ui::{self, Event};
     use settings::{
-        AddedLine, InstallShown, PackageRow, PackagesShown, PermLine, UpdateShown, VaultOff,
-        VaultSettingsShown,
+        AddedLine, InstallShown, OwnShown, PackageRow, PackagesShown, PermLine, UpdateShown,
+        VaultOff, VaultSettingsShown,
     };
 
     fn opened() -> (Ui, Profile) {
@@ -1413,7 +1413,10 @@ mod settings_page {
 
     fn goes_to(ui: &mut Ui, p: &mut Profile, section: Section) {
         let at = Section::ALL.iter().position(|s| *s == section).unwrap_or(0);
-        assert!(ui.click(prefs_ui::k_tab(at), p).is_empty());
+        let effects = ui.click(prefs_ui::k_tab(at), p);
+        // The vault page asks what own password there is as it comes up.
+        let asked = section == Section::Vault && effects == [Effect::VaultAskOwn];
+        assert!(asked || effects.is_empty(), "{effects:?}");
         assert_eq!(ui.settings_page(), Some(section));
     }
 
@@ -1707,6 +1710,7 @@ mod settings_page {
         );
         ui.set_vault_settings(Some(VaultSettingsShown::Connected {
             email: "ana@ejemplo.es".into(),
+            own: None,
         }));
         has_all(
             &shown_texts(&ui, &p),
@@ -1741,11 +1745,76 @@ mod settings_page {
     }
 
     #[test]
+    fn the_own_password_row_offers_what_can_be_done() {
+        use berilo_vault_io::{control::OwnNotice, items::OwnKind, rbw::Failure};
+
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Vault);
+        let shown = |kind, open| {
+            Some(VaultSettingsShown::Connected {
+                email: "ana@ejemplo.es".into(),
+                own: Some(OwnShown {
+                    kind,
+                    open,
+                    busy: false,
+                    notice: None,
+                }),
+            })
+        };
+        ui.set_vault_settings(shown(OwnKind::None, true));
+        let texts = shown_texts(&ui, &p);
+        has_all(
+            &texts,
+            &[
+                "DESBLOQUEO",
+                copy::SET_VAULT_OWN,
+                copy::SET_VAULT_OWN_CREATE,
+                "Pedir la maestra al abrir Berilo",
+            ],
+        );
+        assert!(!texts.contains(&copy::SET_VAULT_OWN_REMOVE.to_owned()));
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-vault-own-set"),
+            vec![Effect::VaultOwnSet]
+        );
+        ui.set_vault_settings(shown(OwnKind::Disk, false));
+        has_all(
+            &shown_texts(&ui, &p),
+            &[
+                copy::SET_VAULT_OWN_CHANGE,
+                copy::SET_VAULT_OWN_REMOVE,
+                copy::SET_VAULT_OWN_LOCKED,
+            ],
+        );
+        assert!(click(&mut ui, &mut p, "settings-vault-own-set").is_empty());
+        assert_eq!(
+            click(&mut ui, &mut p, "settings-vault-own-remove"),
+            vec![Effect::VaultOwnRemove]
+        );
+        for (notice, line) in [
+            (OwnNotice::Dropped, copy::SET_VAULT_OWN_DROPPED),
+            (
+                OwnNotice::NotSet(Failure::OwnTooShort),
+                copy::vault_own_not_set(Failure::OwnTooShort),
+            ),
+            (OwnNotice::NotRemoved, copy::SET_VAULT_OWN_NOT_REMOVED),
+        ] {
+            let mut told = shown(OwnKind::None, true);
+            if let Some(VaultSettingsShown::Connected { own: Some(own), .. }) = &mut told {
+                own.notice = Some(notice);
+            }
+            assert!(ui.set_vault_settings(told));
+            has_all(&shown_texts(&ui, &p), &[line]);
+        }
+    }
+
+    #[test]
     fn disconnect_needs_two_clicks() {
         let (mut ui, mut p) = opened();
         goes_to(&mut ui, &mut p, Section::Vault);
         ui.set_vault_settings(Some(VaultSettingsShown::Connected {
             email: "ana@ejemplo.es".into(),
+            own: None,
         }));
         assert!(click(&mut ui, &mut p, "settings-vault-disconnect").is_empty());
         assert!(shown_texts(&ui, &p).contains(&copy::SET_VAULT_DISCONNECT_CONFIRM.to_owned()));
@@ -1770,6 +1839,7 @@ mod settings_page {
         goes_to(&mut ui, &mut p, Section::Vault);
         ui.set_vault_settings(Some(VaultSettingsShown::Connected {
             email: "ana@ejemplo.es".into(),
+            own: None,
         }));
         assert!(click(&mut ui, &mut p, "settings-vault-disconnect").is_empty());
         // An imported copy changes the server between the two clicks.
@@ -1806,11 +1876,52 @@ mod settings_page {
         );
         ui.set_vault_settings(Some(VaultSettingsShown::Connected {
             email: "ana@ejemplo.es".into(),
+            own: None,
         }));
         assert_eq!(
             click(&mut ui, &mut p, "settings-vault-lock-now"),
             vec![Effect::VaultLockNow]
         );
+    }
+
+    #[test]
+    fn the_vault_menu_hangs_over_the_window_and_asks_to_close() {
+        use super::super::vault::{MenuShown, Page, Screen, VaultClick};
+
+        let mut p = profile(2);
+        let mut ui = Ui::new(&p);
+        ui.open_vault();
+        ui.set_vault(
+            true,
+            Some(MenuShown {
+                screen: Screen::Locked,
+                page: Page::Locked,
+                site: "banco.example".into(),
+                busy: false,
+                offline: false,
+                managed: true,
+                writable: false,
+                notice: None,
+                ask: None,
+            }),
+            false,
+        );
+        let size = (1280.0, 600.0);
+        let theme = Theme::dark().windowed();
+        let tree =
+            celestina_app::controls::testing::laid_out(window_at(&ui, &p, &theme, size), size);
+        let menu = celestina_app::controls::testing::rect_of(&tree, safety::k_panel());
+        assert!(menu.w > 0.0 && menu.x + menu.w <= size.0 && menu.y + menu.h <= size.1);
+        assert_eq!(
+            ui.event(&UiEvent::Escape, &mut p),
+            vec![Effect::Vault(VaultClick::Close)],
+            "the window decides: a changed form asks first"
+        );
+        assert_eq!(
+            ui.shortcut(Shortcut::Vault, &mut p),
+            vec![Effect::Vault(VaultClick::Toggle)]
+        );
+        assert!(!ui.vault_asking());
     }
 
     #[test]
@@ -2843,12 +2954,26 @@ mod sidebar_width {
     }
 
     #[test]
+    fn the_reload_glyph_turns_while_its_reload_runs() {
+        let (mut ui, p) = railed();
+        ui.note_active(&p, Some(TabId(11)));
+        let spin = Key::named("reload-spin");
+        assert!(!has_key(&window_of(&ui, &p), spin));
+        ui.web
+            .loading
+            .reload(11, berilo_engine::ViewId(1), Instant::now());
+        assert!(has_key(&window_of(&ui, &p), spin));
+        ui.note_active(&p, Some(TabId(1)));
+        assert!(!has_key(&window_of(&ui, &p), spin), "another tab in front");
+    }
+
+    #[test]
     fn the_column_says_where_each_block_starts() {
         let (ui, p) = railed();
         let tree = laid_out(window_of(&ui, &p), SIZE);
         let top = |key| rect_of(&tree, key).y;
-        let pins = Key::named("pin");
-        let tabs = Key::named("app-window");
+        let pins = Key::named("rail-line-pinned");
+        let tabs = Key::named("rail-line-tabs");
         assert!(top(k_profile()) < top(pins) && top(pins) < top(k_pin(TabId(1))));
         assert!(top(k_pin(TabId(1))) < top(tabs) && top(tabs) < top(k_tab(TabId(11))));
         let (mut ui, mut p) = railed();

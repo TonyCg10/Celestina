@@ -1,6 +1,6 @@
 //! What a page expects and Berilo draws or decides: full screen, the hovered
 //! link's address, page tooltips, the loading line, drags, dropped files, the dim over a page and the glance
-//! card, plus the cards that hang from the bar (suggestions, vault panel) and
+//! card, plus the cards that hang from the bar (suggestions, vault menu) and
 //! their view helpers. State and views, without a window.
 
 #![forbid(unsafe_code)]
@@ -16,8 +16,10 @@ pub mod hover;
 pub mod kit;
 pub mod loading;
 pub mod notice;
+pub mod secret_field;
 pub mod suggestions;
-pub mod vault_panel;
+pub mod vault_menu;
+pub mod vault_page;
 pub mod veil;
 
 /// The web address that stands behind `url`: itself, or the origin a `blob:`
@@ -48,6 +50,7 @@ pub struct Web {
     pub drag: drag::Drag,
     pub files: files::Files,
     pub glance: glance::Glance,
+    pub vault: vault_menu::State,
 }
 
 impl Web {

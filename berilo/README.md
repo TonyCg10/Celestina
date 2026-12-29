@@ -7,7 +7,9 @@ through rbw.
 Written in Rust on the suite's toolkit. See the
 [design](../docs/superpowers/specs/2026-12-20-berilo-design.md), the
 [threat model](../docs/superpowers/specs/2026-12-20-berilo-threat-model.md) and
-the [plan](../docs/superpowers/plans/2026-12-20-berilo-plan.md).
+the [plan](../docs/superpowers/plans/2026-12-20-berilo-plan.md). The vault menu under
+the key button has its own
+[design](../docs/superpowers/specs/2026-12-28-berilo-vault-menu-design.md).
 
 ## Architecture
 
@@ -18,7 +20,9 @@ the [plan](../docs/superpowers/plans/2026-12-20-berilo-plan.md).
 | `src/` | The window, the views and the modules on `celestina-app` |
 | `copy/` | The product copy (Spanish) |
 | `web/` | What a page asks of its window, and the glance: state and views |
-| `pinentry/` | The pinentry rbw asks for the master password |
+| `vault-io/` | The calls to `rbw` and the vault menu's model |
+| `pinentry/` | The pinentry rbw asks for the master password and the own password |
+| `rbw/` | The suite's `rbw` build and its patches |
 | `../celestina-style` | Canonical visual tokens and assets, linked |
 | `org.celestina.Berilo.desktop` | Desktop discovery and the web scheme handlers |
 

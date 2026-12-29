@@ -8,6 +8,7 @@ Berilo's constraints; it cannot relax the root or grant authority.
 - [README.md](README.md), [STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md), and
   [VALIDATION.md](VALIDATION.md)
 - [The design](../docs/superpowers/specs/2026-12-20-berilo-design.md),
+  [the vault menu](../docs/superpowers/specs/2026-12-28-berilo-vault-menu-design.md),
   [the threat model](../docs/superpowers/specs/2026-12-20-berilo-threat-model.md)
   and [the plan](../docs/superpowers/plans/2026-12-20-berilo-plan.md)
 - [Production artifacts](../docs/contracts/production-artifacts.md)
@@ -55,14 +56,19 @@ author may hold the package with `IgnorePkg` until it lands.
 ## The suite's `rbw`
 
 `berilo/rbw/build.sh <out>` clones `rbw` 1.15.0, checks the audited commit,
-applies `patches/` (MAC required; KDF floor), copies `berilo/rbw/Cargo.lock`,
+applies `patches/` in order (`0001` MAC required, `0002` KDF floor, `0003` item
+commands, `0004` own password), copies `berilo/rbw/Cargo.lock`,
 runs `rbw`'s own tests and builds without default features. The author
 installs the result with
 `sudo install -Dm755 <out>/rbw <out>/rbw-agent -t /usr/lib/berilo/`.
 Refreshing it: update `Cargo.lock` in a clone with the patches applied
 (`cargo update`), read RustSec, rebuild, run the vault harness, land the new
 lockfile. A new `rbw` version is a new audit first (threat model D1);
-`vault::rbw::version_ok` names the one Berilo accepts.
+`vault::rbw::version_ok` names the one Berilo accepts, and `rbw suite` must print
+`vault::items::SUITE` for the menu to manage items. The pinentry Berilo's `rbw`
+runs is `/usr/bin/berilo-pinentry`, which `deploy-production.sh` does not update:
+after a change to `pinentry/`, `sudo install -Dm755
+celestina/target/release/berilo-pinentry /usr/bin/berilo-pinentry`.
 
 ## Local verification
 
@@ -71,7 +77,8 @@ lockfile. A new `rbw` version is a new audit first (threat model D1);
 - `berilo/scripts/status-production.sh`
 - `berilo/scripts/security-harness.sh`: the CEF harness
   (`cargo test -p berilo-engine --features harness --test cef_harness`) and
-  the vault harness (`BERILO_TEST_RBW_DIR=/usr/lib/berilo cargo test -p berilo
+  the vault harness, a package of its own in `vault-harness/`
+  (`BERILO_TEST_RBW_DIR=/usr/lib/berilo cargo test -p berilo-vault-harness
   --features vault-harness --test vault_harness`, local `vaultwarden`).
   `verify-production.sh` runs it; it fails when the `rbw` build or
   `vaultwarden` is missing. Filter one CEF case by naming it after `--`.

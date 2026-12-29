@@ -26,6 +26,8 @@ pub struct Rules {
     pub on_sleep: bool,
     pub on_session: bool,
     pub fill: FillRules,
+    /// The menu asks for the sites' icons.
+    pub icons: bool,
     /// `None` leaves a copied secret in the clipboard.
     pub clear_after: Option<Duration>,
     pub terms: Terms,
@@ -40,6 +42,7 @@ impl From<&Settings> for Rules {
                 confirm: values.vault_confirm,
                 matching: values.vault_match,
             },
+            icons: values.vault_icons,
             clear_after: values.vault_clipboard.secs().map(Duration::from_secs),
             terms: Terms {
                 lock_minutes: values.vault_lock.number().clamp(1, 60),

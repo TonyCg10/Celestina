@@ -12,8 +12,9 @@ use celestina_app::Sender;
 use super::{
     control::{Done, Job},
     fill::{Seen, SEEN_FILE},
+    items::{self, ItemJob},
+    menu::{Off, Status},
     nonces::Nonces,
-    panel::{Off, Status},
     rbw::{Call, Env, Expected, Failure, Paths, Rbw},
     rules::{valid_server, Terms},
 };
@@ -217,6 +218,16 @@ impl Worker {
         |call: &Call| self.prompting(|rbw, nonce| rbw.run(call, nonce))
     }
 
+    /// One of the menu's calls; only those that need no vault run without an
+    /// account.
+    fn items(&self, job: &ItemJob) -> Result<items::ItemAnswer, Failure> {
+        let account = match &self.expected {
+            None if job.needs_account() => return Err(Failure::NotLoggedIn),
+            expected => expected.as_ref(),
+        };
+        items::run(&self.rbw, account, &self.terms, &self.prompt(), job)
+    }
+
     /// The settings page's answer: the saved account and the state now.
     fn account(&mut self, failure: Option<Failure>) -> Done {
         self.expected = read_account(&self.data);
@@ -246,8 +257,16 @@ impl Worker {
                         result: refused,
                     })
                 }
-                Job::Code { .. } => return Some(Done::Code(refused)),
+                Job::Code { view, item, target } => {
+                    return Some(Done::Code {
+                        view,
+                        item,
+                        target,
+                        result: refused,
+                    })
+                }
                 Job::Copy { .. } => return Some(Done::Copy(refused)),
+                Job::Items(job) => return Some(Done::Items(job, Err(Failure::Locked))),
                 _ => {}
             }
         }
@@ -278,7 +297,15 @@ impl Worker {
                     result,
                 }
             }
-            Job::Code { item } => Done::Code(super::code(&self.rbw, &item, &self.prompt())),
+            Job::Code { view, item, target } => {
+                let result = super::code(&self.rbw, &item, &self.prompt());
+                Done::Code {
+                    view,
+                    item,
+                    target,
+                    result,
+                }
+            }
             Job::Copy { item } => Done::Copy(super::password(&self.rbw, &item, &self.prompt())),
             Job::Lock => Done::Locked(super::lock(&self.rbw, self.runtime.as_deref())),
             Job::Connect {
@@ -312,6 +339,10 @@ impl Worker {
                     None => Some(Failure::NotLoggedIn),
                 };
                 self.account(failure)
+            }
+            Job::Items(job) => {
+                let result = self.items(&job);
+                Done::Items(job, result)
             }
             Job::SaveSeen(seen) => {
                 let _ = seen.save(&self.data.join(SEEN_FILE));
@@ -676,7 +707,18 @@ mod tests {
             for job in [
                 Job::Unlock,
                 Job::List,
-                Job::Code { item: item.clone() },
+                Job::Code {
+                    view: berilo_engine::ViewId(1),
+                    item: item.clone(),
+                    target: crate::fill::Target {
+                        frame_id: "f".into(),
+                        frame_url: "https://bank.example/".into(),
+                        top_url: "https://bank.example/".into(),
+                        commits: 1,
+                        cert_exception: false,
+                        devtools: false,
+                    },
+                },
                 Job::Copy { item },
                 Job::Configure { lock_minutes: 15 },
                 Job::Status,
@@ -706,6 +748,32 @@ mod tests {
             });
             assert_eq!(b.config("base_url").as_deref(), to);
         }
+    }
+
+    #[test]
+    fn the_menus_jobs_answer_with_what_was_asked() {
+        let mut b = Bench::new("menu");
+        let list = Job::Items(ItemJob::List);
+        assert!(matches!(
+            b.worker.run(list.clone()),
+            Some(Done::Items(ItemJob::List, Err(Failure::NotLoggedIn)))
+        ));
+        assert!(matches!(
+            b.worker.run(Job::Items(ItemJob::Suite)),
+            Some(Done::Items(ItemJob::Suite, Ok(_)))
+        ));
+        let mut b = Bench::connected("menu-moved", None);
+        assert!(matches!(
+            b.worker.run(list.clone()),
+            Some(Done::Items(ItemJob::List, Ok(_)))
+        ));
+        b.account(Job::Rules(terms(Some(OWN))));
+        let _ = b.calls();
+        assert!(matches!(
+            b.worker.run(list),
+            Some(Done::Items(ItemJob::List, Err(Failure::Locked)))
+        ));
+        assert_eq!(b.calls(), Vec::<String>::new());
     }
 
     #[test]

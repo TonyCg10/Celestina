@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The suite's rbw build for Berilo's vault (threat model D1): the audited
-# rbw 1.15.0 commit, a refreshed lockfile and two patches (MAC required,
-# KDF floor), without the clipboard feature.
+# rbw 1.15.0 commit, a refreshed lockfile and the patches (MAC required, KDF
+# floor, item commands, own password), without the clipboard feature.
 #
 #   berilo/rbw/build.sh <out-dir>          build into <out-dir>/{rbw,rbw-agent}
 #   sudo install -Dm755 <out-dir>/rbw <out-dir>/rbw-agent -t /usr/lib/berilo/

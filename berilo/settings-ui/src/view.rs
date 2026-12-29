@@ -38,6 +38,8 @@ pub struct Extras {
     pub head: Option<View>,
     /// Cards after the registry's.
     pub cards: Vec<View>,
+    /// Rows drawn above the registry's in the card of that group.
+    pub rows: Vec<(usize, View)>,
 }
 
 pub(crate) fn style(size: f32, weight: Weight, role: Role) -> TextStyle {
@@ -268,11 +270,12 @@ fn visible(setting: &Setting, facts: &Facts) -> bool {
 }
 
 /// The cards of the shown section, each with its row count, and the button
-/// under them (a bare button is no card). `extra` cards will join the columns.
+/// under them (a bare button is no card). `extra` cards will join the columns,
+/// and `over` rows head the card of their group.
 fn section_cards(
     page: &Page,
     width: f32,
-    extra: usize,
+    (extra, mut over): (usize, Vec<(usize, View)>),
     settings: &Settings,
     texts: &Texts,
     facts: &Facts,
@@ -302,15 +305,17 @@ fn section_cards(
     let cards = groups
         .into_iter()
         .map(|(g, label, rows)| {
-            let weight = rows.len();
-            let rows = rows
+            let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut over)
                 .into_iter()
-                .map(|i| {
-                    let args = (settings, texts, facts, page);
-                    setting_row(i, &ALL[i], None, row_width, args, cx)
-                })
-                .collect();
-            (group(g, label, rows, cx), weight)
+                .partition(|(at, _)| *at == g);
+            over = rest;
+            let mut all: Vec<View> = mine.into_iter().map(|(_, row)| row).collect();
+            all.extend(rows.into_iter().map(|i| {
+                let args = (settings, texts, facts, page);
+                setting_row(i, &ALL[i], None, row_width, args, cx)
+            }));
+            let weight = all.len();
+            (group(g, label, all, cx), weight)
         })
         .collect();
     let reset = (section == Section::Shortcuts && !settings.shortcuts.is_empty()).then(|| {
@@ -514,8 +519,15 @@ pub fn view(
     if searching {
         parts.push(found_cards(page, width, settings, texts, facts, cx));
     } else {
-        let (mut cards, reset) =
-            section_cards(page, width, extras.cards.len(), settings, texts, facts, cx);
+        let (mut cards, reset) = section_cards(
+            page,
+            width,
+            (extras.cards.len(), extras.rows),
+            settings,
+            texts,
+            facts,
+            cx,
+        );
         // The window's own cards: their rows are worth about three.
         cards.extend(extras.cards.into_iter().map(|card| (card, 3)));
         parts.push(page::cards("settings", width, cards));

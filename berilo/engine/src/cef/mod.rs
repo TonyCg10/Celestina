@@ -348,6 +348,8 @@ pub struct CefEngine {
     /// Pointer buttons held, as CEF's event flags.
     held: u32,
     sandbox: Sandbox,
+    /// Decodes the vault's site icons ([`CefEngine::fetch_icon`]).
+    decoder: Option<Browser>,
 }
 
 /// The sandbox probe as the engine runs it (4.1 step 6): one hidden view on
@@ -596,6 +598,7 @@ impl CefEngine {
                 blank,
                 pending: HashMap::new(),
             },
+            decoder: None,
         })
     }
 
@@ -641,6 +644,9 @@ impl CefEngine {
         }
         tracing::error!(%reason, "the sandbox probe failed; every view closes");
         self.sandbox.failed = Some(reason.clone());
+        if let Some(host) = self.decoder.take().and_then(|b| b.host()) {
+            host.close_browser(1);
+        }
         // Waiting views have no browser to report their close.
         for view in std::mem::take(&mut self.sandbox.pending).into_keys() {
             state::with(|s| s.events.push(EngineEvent::Closed { view }));
@@ -843,6 +849,40 @@ impl CefEngine {
         timeout: std::time::Duration,
     ) -> crate::seam::FetchId {
         fetch::start(url, max, timeout)
+    }
+
+    /// Fetches a vault item's site icon like [`CefEngine::fetch`], but with
+    /// redirects of its own origin only and at most 64 KiB, and has a
+    /// renderer decode it. The answer comes as `EngineEvent::Icon`; nothing
+    /// of it is written to disk.
+    pub fn fetch_icon(&mut self, url: &str) -> crate::seam::FetchId {
+        let decoder = self.icon_decoder();
+        fetch::icon(url, decoder)
+    }
+
+    /// The hidden blank view whose renderer decodes the site icons, made at
+    /// the first one. It is of no profile, so no page shares its process and
+    /// none can read which sites the vault holds. None until the sandbox is
+    /// proven.
+    fn icon_decoder(&mut self) -> Option<BrowserHost> {
+        if !self.sandbox_proven() {
+            return None;
+        }
+        if self.decoder.is_none() {
+            self.decoder = browser_host_create_browser_sync(
+                Some(&window_info(self.cpu_frames)),
+                Some(&mut client::new_client(0)),
+                Some(&"about:blank".into()),
+                Some(&browser_settings(self.policy.frame_rate)),
+                None,
+                None,
+            );
+            if let Some(host) = self.decoder.as_ref().and_then(Browser::host) {
+                host.was_hidden(1);
+            }
+            spawn_probe(self.sandbox.sender.clone(), false);
+        }
+        self.decoder.as_ref().and_then(Browser::host)
     }
 
     /// Berilo's malware check for downloads (5.6); set once.
@@ -1410,6 +1450,9 @@ impl Engine for CefEngine {
 impl Drop for CefEngine {
     fn drop(&mut self) {
         if let Some(host) = self.sandbox.blank.take().and_then(|b| b.host()) {
+            host.close_browser(1);
+        }
+        if let Some(host) = self.decoder.take().and_then(|b| b.host()) {
             host.close_browser(1);
         }
         for (_, live) in self.views.drain() {

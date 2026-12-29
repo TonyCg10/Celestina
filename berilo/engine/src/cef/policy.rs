@@ -127,12 +127,19 @@ fn with_proxy(policy: &Policy, set: impl FnOnce(Pref) -> bool) -> Result<(), Eng
         .ok_or_else(|| EngineError::Preference("proxy".to_owned()))
 }
 
-/// The resolver and the proxy of the browser itself.
+/// The resolver and the proxy of the browser itself, and the proxy of the
+/// global request context, which the fetches of no page use
+/// ([`super::fetch`]): it takes nothing from the global manager and would
+/// follow the environment's proxy.
 pub(super) fn apply_global(policy: &Policy) -> Result<(), EngineError> {
     let refused = |name: &str| EngineError::Preference(name.to_owned());
     let global = preference_manager_get_global().ok_or_else(|| refused("proxy"))?;
     with_proxy(policy, |pref| {
         set_preference(&global, &"proxy".into(), pref)
+    })?;
+    let context = request_context_get_global_context().ok_or_else(|| refused("proxy"))?;
+    with_proxy(policy, |pref| {
+        set_preference(&context, &"proxy".into(), pref)
     })?;
     let (mode, templates) = match policy.dns.template() {
         // "automatic" sends the first loads through the system resolver

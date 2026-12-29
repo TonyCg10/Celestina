@@ -27,6 +27,8 @@ use berilo_engine::{
     PermissionKind, Request, RequestId, ResourceVerdict, ViewId, ViewSize,
 };
 
+#[path = "cef_harness_cases/icons.rs"]
+mod icons;
 #[path = "cef_harness_cases/permissions.rs"]
 mod permissions;
 #[path = "cef_harness_cases/policy.rs"]
@@ -2659,6 +2661,10 @@ fn main() -> ExitCode {
         ("request_blocked_in_engine", request_blocked_in_engine),
         ("phishing_navigation_held", phishing_navigation_held),
         ("list_fetch_capped", list_fetch_capped),
+        (
+            "site_icons_are_fetched_bare_and_bounded",
+            icons::site_icons_are_fetched_bare_and_bounded,
+        ),
         ("bridge_reports_login_form", bridge_reports_login_form),
         ("bridge_sender_is_cef_frame", bridge_sender_is_cef_frame),
         ("notification_through_bridge", notification_through_bridge),
@@ -2712,6 +2718,7 @@ fn main() -> ExitCode {
             policy::zoom_follows_the_policy_and_the_site,
         ),
         ("proxy_follows_the_policy", policy::proxy_follows_the_policy),
+        ("fetches_follow_the_proxy", policy::fetches_follow_the_proxy),
         (
             "third_party_cookies_follow_the_policy",
             policy::third_party_cookies_follow_the_policy,

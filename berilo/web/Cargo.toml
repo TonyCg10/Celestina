@@ -22,10 +22,16 @@ celestina-core = { path = "../../celestina-rs/crates/celestina-core" }
 # Raw area input and the glance header's labelled icon buttons.
 celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false }
 celestina-app-kit = { path = "../../celestina/crates/celestina-app-kit" }
+# The vault menu's confirmation and unsaved-changes dialogs.
+celestina-app-pieces = { path = "../../celestina/crates/celestina-app/pieces" }
 celestina-ui = { path = "../../celestina/crates/celestina-ui" }
 celestina-paint = { path = "../../celestina/crates/celestina-paint" }
+# The spinner's period, which the reload button turns at.
+celestina-tokens = { path = "../../celestina-rs/crates/celestina-tokens" }
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
 url = "2.5.9"
+# The vault menu's buffers.
+zeroize = "1"
 
 [dev-dependencies]
 # The control surface and layout a view test builds its views with.

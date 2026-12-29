@@ -5,7 +5,7 @@
 use std::{
     io::{Read, Write},
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -13,12 +13,20 @@ use std::{
 
 use zeroize::Zeroizing;
 
-use super::secret::Secret;
+use super::{
+    items::{Field, GenSpec},
+    secret::Secret,
+};
 
 /// The audited release; any other disables the vault.
 pub const VERSION_LINE: &str = "rbw 1.15.0";
 pub const PROFILE: &str = "berilo";
 const STDERR_CAP: usize = 4096;
+/// What `item save`, `trash` and `restore` print on stderr when the server has
+/// the change and the local copy does not.
+const NOT_SYNCED: &[u8] = b"written, but not synced";
+/// The most `item save` takes on standard input.
+pub const SAVE_CAP: usize = 256 << 10;
 const POLL: Duration = Duration::from_millis(10);
 /// After the child exited, how long its output may still take to drain. A
 /// pipe some other process kept open (the agent it started) ends the wait.
@@ -43,7 +51,7 @@ impl Paths {
     }
 }
 
-/// One allowed call (the table of 7.1); nothing else can be run.
+/// One allowed call (7.1 and the vault menu's); nothing else can be run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
     Version,
@@ -66,6 +74,24 @@ pub enum Call {
     Lock,
     StopAgent,
     Purge,
+    Suite,
+    ItemList,
+    ItemMeta(String),
+    ItemGet(String, Field),
+    /// The old password at this index, 0 the latest.
+    ItemHistory(String, u32),
+    /// The request goes on standard input.
+    ItemSave,
+    ItemTrash(String),
+    ItemRestore(String),
+    ItemFolders,
+    Generate(GenSpec),
+    OwnSet {
+        memory: bool,
+    },
+    OwnRemove,
+    OwnStatus,
+    UnlockOwn,
 }
 
 impl Call {
@@ -106,6 +132,21 @@ impl Call {
             Self::Lock => s(&["lock"]),
             Self::StopAgent => s(&["stop-agent"]),
             Self::Purge => s(&["purge"]),
+            Self::Suite => s(&["suite"]),
+            Self::ItemList => s(&["item", "list"]),
+            Self::ItemMeta(id) => s(&["item", "meta", "--", id]),
+            Self::ItemGet(id, field) => s(&["item", "get", "--", id, &field.name()]),
+            Self::ItemHistory(id, n) => s(&["item", "history", "--", id, &n.to_string()]),
+            Self::ItemSave => s(&["item", "save"]),
+            Self::ItemTrash(id) => s(&["item", "trash", "--", id]),
+            Self::ItemRestore(id) => s(&["item", "restore", "--", id]),
+            Self::ItemFolders => s(&["item", "folders"]),
+            Self::Generate(spec) => spec.args(),
+            Self::OwnSet { memory: false } => s(&["own", "set"]),
+            Self::OwnSet { memory: true } => s(&["own", "set", "--memory"]),
+            Self::OwnRemove => s(&["own", "remove"]),
+            Self::OwnStatus => s(&["own", "status"]),
+            Self::UnlockOwn => s(&["unlock", "--own"]),
         }
     }
 
@@ -119,6 +160,13 @@ impl Call {
             // Allocated whole for each list and wiped on drop: kept near a
             // large vault's output, not far above it.
             Self::List => 4 << 20,
+            Self::ItemList => 16 << 20,
+            // Notes are the long field.
+            Self::ItemGet(..) | Self::ItemHistory(..) | Self::ItemMeta(_) | Self::ItemFolders => {
+                64 << 10
+            }
+            Self::Generate(_) | Self::ItemSave => 4096,
+            Self::Suite | Self::OwnStatus => 64,
             _ => 0,
         }
     }
@@ -129,12 +177,30 @@ impl Call {
             | Self::ConfigShow
             | Self::ConfigSet(..)
             | Self::ConfigUnset(_)
-            | Self::Unlocked => 2,
-            Self::Register | Self::Login => 300,
-            Self::Unlock => 120,
-            Self::Sync | Self::Add { .. } => 30,
-            Self::List => 20,
-            Self::Password(_) | Self::Code(_) | Self::Lock | Self::StopAgent | Self::Purge => 5,
+            | Self::Unlocked
+            | Self::Suite => 2,
+            // The own password's calls show several dialogs each.
+            Self::Register | Self::Login | Self::OwnSet { .. } | Self::UnlockOwn => 300,
+            Self::Unlock | Self::ItemGet(..) | Self::ItemHistory(..) => 120,
+            // A read, a write and a sync; killed after the write, the save is
+            // told as failed.
+            Self::ItemSave => 90,
+            Self::Sync
+            | Self::Add { .. }
+            | Self::ItemTrash(_)
+            | Self::ItemRestore(_)
+            | Self::OwnRemove => 30,
+            Self::List
+            | Self::ItemList
+            | Self::ItemMeta(_)
+            | Self::ItemFolders
+            | Self::OwnStatus => 20,
+            Self::Password(_)
+            | Self::Code(_)
+            | Self::Lock
+            | Self::StopAgent
+            | Self::Purge
+            | Self::Generate(_) => 5,
         })
     }
 
@@ -142,7 +208,15 @@ impl Call {
     pub fn may_prompt(&self) -> bool {
         matches!(
             self,
-            Self::Unlock | Self::Register | Self::Login | Self::Password(_) | Self::Code(_)
+            Self::Unlock
+                | Self::Register
+                | Self::Login
+                | Self::Password(_)
+                | Self::Code(_)
+                | Self::ItemGet(..)
+                | Self::ItemHistory(..)
+                | Self::OwnSet { .. }
+                | Self::UnlockOwn
         )
     }
 }
@@ -163,15 +237,45 @@ pub enum Failure {
     Offline,
     WeakKdf,
     BadData,
+    /// The person chose the master password in the own password's dialog: a
+    /// plain `unlock` follows.
+    UseMaster,
+    /// The fifth wrong try deleted the own password.
+    OwnGone,
+    /// No own password is set for this account.
+    NoOwn,
+    OwnTooShort,
+    OwnMismatch,
+    /// The item changed elsewhere since it was read; nothing was written.
+    Changed,
+    /// The server answered an error: the change was not made.
+    Refused,
     Other,
 }
 
 impl Failure {
     fn classify(stderr: &[u8]) -> Self {
         let text = String::from_utf8_lossy(stderr).to_ascii_lowercase();
-        if text.contains("pinentry cancelled") {
+        if text.contains("use-master") {
+            Self::UseMaster
+        } else if text.contains("own-gone") {
+            Self::OwnGone
+        } else if text.contains("no own password is set") {
+            Self::NoOwn
+        } else if text.contains("own password too short") {
+            Self::OwnTooShort
+        } else if text.contains("own passwords do not match") {
+            Self::OwnMismatch
+        } else if text.contains("bad request:") {
+            Self::BadData
+        } else if text.contains("rbw item save:") && text.contains("changed") {
+            Self::Changed
+        } else if text.contains("pinentry cancelled") {
             Self::Cancelled
-        } else if text.contains("incorrect password") || text.contains("invalid password") {
+        } else if text.contains("incorrect password")
+            || text.contains("invalid password")
+            || text.contains("password is incorrect")
+        {
             Self::WrongPassword
         } else if text.contains("not logged in") || text.contains("has not yet been registered") {
             Self::NotLoggedIn
@@ -185,6 +289,8 @@ impl Failure {
             .contains("failed to log in to bitwarden instance: api request returned error: 400")
         {
             Self::Rejected
+        } else if text.contains("api request returned error:") {
+            Self::Refused
         } else if text.contains("error making api request")
             || text.contains("dns")
             || text.contains("connect")
@@ -258,20 +364,34 @@ impl Rbw {
 
     /// Runs `call`; its standard output, capped, on success.
     pub fn run(&self, call: &Call, nonce: &str) -> Result<Zeroizing<Vec<u8>>, Failure> {
-        self.run_with(call, nonce, None)
+        self.run_with(call, nonce, None).map(|ran| ran.stdout)
     }
 
     /// `rbw add`: the password goes on standard input only.
     pub fn add(&self, call: &Call, nonce: &str, password: &Secret) -> Result<(), Failure> {
-        self.run_with(call, nonce, Some(password)).map(|_| ())
+        let input = Input {
+            bytes: password.as_bytes(),
+            line: true,
+        };
+        self.run_with(call, nonce, Some(input)).map(|_| ())
+    }
+
+    /// A call that changes an item on the server, with `input` on standard
+    /// input only; more than [`SAVE_CAP`] of it is refused before any run.
+    pub fn write(&self, call: &Call, input: Option<&[u8]>) -> Result<Written, Failure> {
+        if input.is_some_and(|bytes| bytes.len() > SAVE_CAP) {
+            return Err(Failure::TooBig);
+        }
+        let input = input.map(|bytes| Input { bytes, line: false });
+        self.run_with(call, "", input)
     }
 
     fn run_with(
         &self,
         call: &Call,
         nonce: &str,
-        input: Option<&Secret>,
-    ) -> Result<Zeroizing<Vec<u8>>, Failure> {
+        input: Option<Input<'_>>,
+    ) -> Result<Written, Failure> {
         let mut cmd = self.command(call, nonce);
         cmd.stdin(if input.is_some() {
             Stdio::piped()
@@ -279,41 +399,95 @@ impl Rbw {
             Stdio::null()
         });
         let mut child = cmd.spawn().map_err(|_| Failure::Spawn)?;
-        if let (Some(secret), Some(mut stdin)) = (input, child.stdin.take()) {
-            let wrote = stdin
-                .write_all(secret.as_bytes())
-                .and_then(|()| stdin.write_all(b"\n"));
-            drop(stdin);
-            if wrote.is_err() {
-                end(&mut child);
-                return Err(Failure::Other);
-            }
-        }
         let cap = call.cap();
         let out = child.stdout.take().map(|s| reader(s, cap));
         let err = child.stderr.take().map(|s| reader(s, STDERR_CAP));
-        let deadline = Instant::now() + call.timeout();
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
-                _ => {
-                    end(&mut child);
-                    return Err(Failure::Timeout);
+        let pipe = child.stdin.take();
+        // Written beside the wait: a child that stops reading must still meet
+        // the timeout, and killing it ends the write.
+        let (status, wrote) = thread::scope(|scope| {
+            let writer = match input.zip(pipe) {
+                Some((input, pipe)) => {
+                    let spawned = thread::Builder::new()
+                        .name("berilo-rbw-in".to_owned())
+                        .spawn_scoped(scope, move || input.write(pipe));
+                    if spawned.is_err() {
+                        end(&mut child);
+                        return (Err(Failure::Other), false);
+                    }
+                    spawned.ok()
                 }
-            }
-        };
+                None => None,
+            };
+            let status = wait(&mut child, call.timeout());
+            let wrote = writer.is_none_or(|w| w.join().unwrap_or(false));
+            (status, wrote)
+        });
+        let status = status?;
         let drained = Instant::now() + DRAIN;
         let drain = |rx: mpsc::Receiver<Captured>| {
             rx.recv_timeout(drained.saturating_duration_since(Instant::now()))
                 .unwrap_or(Err(Failure::Timeout))
         };
         let stdout = out.map_or_else(|| Ok(Zeroizing::new(Vec::new())), drain);
-        let stderr = err.map(drain).and_then(Result::ok).unwrap_or_default();
-        if !status.success() {
-            return Err(Failure::classify(&stderr));
+        let stderr = err.map_or_else(|| Err(Failure::Other), drain);
+        // The reader hung up at the cap, which may also fail the child.
+        if matches!(stdout, Err(Failure::TooBig)) {
+            return Err(Failure::TooBig);
         }
-        stdout
+        if !status.success() {
+            return Err(Failure::classify(&stderr.unwrap_or_default()));
+        }
+        if !wrote {
+            return Err(Failure::Other);
+        }
+        // Warnings that could not be read count as not synced.
+        let synced = stderr.is_ok_and(|e| !e.windows(NOT_SYNCED.len()).any(|w| w == NOT_SYNCED));
+        Ok(Written {
+            stdout: stdout?,
+            synced,
+        })
+    }
+}
+
+/// A successful write: what it printed, and whether the local copy has it.
+pub struct Written {
+    pub stdout: Zeroizing<Vec<u8>>,
+    pub synced: bool,
+}
+
+/// What a call reads on standard input, borrowed: never copied.
+#[derive(Clone, Copy)]
+struct Input<'a> {
+    bytes: &'a [u8],
+    line: bool,
+}
+
+impl Input<'_> {
+    fn write(self, mut pipe: impl Write) -> bool {
+        pipe.write_all(self.bytes)
+            .and_then(|()| {
+                if self.line {
+                    pipe.write_all(b"\n")
+                } else {
+                    Ok(())
+                }
+            })
+            .is_ok()
+    }
+}
+
+fn wait(child: &mut Child, timeout: Duration) -> Result<ExitStatus, Failure> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
+            _ => {
+                end(child);
+                return Err(Failure::Timeout);
+            }
+        }
     }
 }
 
@@ -553,6 +727,12 @@ mod tests {
             Failure::classify(b"rbw list: failed to decrypt: invalid mac"),
             Failure::BadData
         );
+    }
+
+    #[test]
+    fn a_save_gets_the_time_of_its_read_write_and_sync() {
+        let sync = Call::Sync.timeout();
+        assert_eq!(Call::ItemSave.timeout(), 3 * sync);
     }
 
     #[test]

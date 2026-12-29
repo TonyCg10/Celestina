@@ -1,10 +1,10 @@
 //! Berilo's Bitwarden vault through the suite's `rbw` (threat model 7):
-//! calls, matching, fill checks, the panel's model and what locks it.
+//! calls, matching, fill checks, the menu's model and what locks it.
 
 use std::path::Path;
 
 use crate::{
-    panel::{Off, Status},
+    menu::{Off, Status},
     rbw::{self, Call, Expected, Failure, Item, Rbw},
     rules::Terms,
     secret::Secret,
@@ -202,8 +202,14 @@ mod tests {
             include_str!("ops.rs"),
             include_str!("rbw.rs"),
             include_str!("fill.rs"),
-            include_str!("panel.rs"),
+            include_str!("menu/mod.rs"),
+            include_str!("menu/list.rs"),
+            include_str!("menu/detail.rs"),
+            include_str!("menu/form.rs"),
+            include_str!("menu/trash.rs"),
+            include_str!("menu/generator.rs"),
             include_str!("control.rs"),
+            include_str!("items.rs"),
             include_str!("worker.rs"),
             include_str!("matching.rs"),
             include_str!("lock.rs"),

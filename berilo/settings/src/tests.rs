@@ -472,3 +472,29 @@ fn an_order_is_kept_and_a_bad_one_falls_back() {
         assert_eq!(loaded.bad, ["column_order"], "{bad}");
     }
 }
+
+#[test]
+fn the_vault_icons_are_on_until_switched_off_and_stay_so() {
+    assert!(Settings::default().vault_icons);
+    let settings = Settings {
+        vault_icons: false,
+        ..Settings::default()
+    };
+    let text = to_text(&settings).unwrap_or_default();
+    let loaded = parse(&text);
+    assert!(loaded.bad.is_empty(), "{text}");
+    assert!(!loaded.settings.vault_icons, "{text}");
+}
+
+#[test]
+fn the_master_on_start_is_off_until_switched_on_and_stays_so() {
+    assert!(!Settings::default().vault_master_on_start);
+    let settings = Settings {
+        vault_master_on_start: true,
+        ..Settings::default()
+    };
+    let text = to_text(&settings).unwrap_or_default();
+    let loaded = parse(&text);
+    assert!(loaded.bad.is_empty(), "{text}");
+    assert!(loaded.settings.vault_master_on_start, "{text}");
+}

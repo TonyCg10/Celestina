@@ -18,12 +18,12 @@ use crate::{
     prefs_ui::{self, Event},
     ui::{
         settings::{
-            AddedLine, InstallShown, PackageRow, PermLine, UpdateShown, VaultOff,
+            AddedLine, InstallShown, OwnShown, PackageRow, PermLine, UpdateShown, VaultOff,
             VaultSettingsShown,
         },
         Effect,
     },
-    vault::panel::{Off, Status},
+    vault::menu::{Off, Status},
 };
 
 /// `App::chosen` tags of the two package dialogs.
@@ -333,8 +333,14 @@ impl<E: Host> Browser<E> {
             (Status::Off(Off::Version), _) => VaultSettingsShown::Off(VaultOff::Version),
             (Status::Off(Off::Config), _) => VaultSettingsShown::Off(VaultOff::Config),
             (Status::Off(Off::Server), _) => VaultSettingsShown::Off(VaultOff::Server),
-            (_, Some(email)) => VaultSettingsShown::Connected {
+            (status, Some(email)) => VaultSettingsShown::Connected {
                 email: email.clone(),
+                own: self.vault.managed().then(|| OwnShown {
+                    kind: self.vault.own(),
+                    open: status == Status::Open,
+                    busy: account.working,
+                    notice: self.vault.own_notice(),
+                }),
             },
             (_, None) => VaultSettingsShown::NotSetUp {
                 email_draft: String::new(),
@@ -445,6 +451,9 @@ impl<E: Host> Browser<E> {
             Effect::VaultConnect(email) => self.vault.connect(email),
             Effect::VaultLockNow => self.vault.lock_now(),
             Effect::VaultDisconnect => self.vault.disconnect(),
+            Effect::VaultAskOwn => self.vault.ask_own_for_settings(),
+            Effect::VaultOwnSet => self.vault.own_set(),
+            Effect::VaultOwnRemove => self.vault.own_remove(),
             Effect::VaultReset => self.vault.configure(None),
             Effect::PackageInstallFile => {
                 let filter = FileFilter {

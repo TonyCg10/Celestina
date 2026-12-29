@@ -3,8 +3,41 @@
 cfg="$HOME/cfg"
 /usr/bin/mkdir -p "$cfg"
 echo "$*" >> "$HOME/calls"
+# `fail` holds what one of the menu's calls says as it fails, `warn` a write that did not sync, `big` an output past any cap.
+case "$1 $2" in
+"item "* | "own "* | "unlock --own")
+    [ "$1 $2" = "item save" ] && /usr/bin/cat > "$HOME/stdin"
+    [ -e "$HOME/fail" ] && { /usr/bin/cat "$HOME/fail" >&2; exit 1; }
+    [ -e "$HOME/big" ] && { /usr/bin/head -c 17000000 /dev/zero; exit 0; }
+    ;;
+esac
+case "$1 $2" in
+"item save" | "item trash" | "item restore")
+    [ -e "$HOME/warn" ] && echo "WARN: written, but not synced" >&2
+    ;;
+esac
 case "$1" in
 --version) echo "rbw 1.15.0" ;;
+suite)
+    [ -e "$HOME/old" ] && { echo "error: unrecognized subcommand 'suite'; a similar one: 'unlocked'" >&2; exit 2; }
+    echo "berilo-2"
+    ;;
+item)
+    id=0b5f7c4e-1a2b-4c3d-8e9f-001122334455
+    case "$2" in
+    list)
+        printf '[{"id":"%s","type":"SSH Key","name":"k","user":null,"uris":[],"folder":null,"favorite":false,"deleted":null},' "$id"
+        printf '{"id":"%s","type":"Login","name":"Banco","user":"toni","uris":["https://banco.example"],"folder":"Casa","favorite":true,"deleted":"2026-12-01T00:00:00Z"},' "$id"
+        echo '{"id":"--help","type":"Note","name":"x","user":null,"uris":[],"folder":null,"favorite":false,"deleted":null}]'
+        ;;
+    meta) echo '{"revision":"r1","fields":["name","password"],"custom":[{"name":"pin","hidden":true}],"history":1,"edited":"2026-12-01T00:00:00Z"}' ;;
+    get | history) printf 'two\nlines\n\n' ;;
+    save) printf '{"id":"%s"}\n' "$id" ;;
+    folders) echo '["Casa","Trabajo"]' ;;
+    esac
+    ;;
+generate) echo "aB3-generated" ;;
+own) [ "$2" = status ] && echo disk ;;
 config)
     case "$2" in
     set) printf %s "$4" > "$cfg/$3"; /usr/bin/rm -f "$HOME/open" ;;

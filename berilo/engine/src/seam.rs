@@ -424,6 +424,12 @@ pub enum EngineEvent {
         id: FetchId,
         result: Result<Vec<u8>, FetchError>,
     },
+    /// A site icon asked with `fetch_icon` ended: its RGBA pixels within the
+    /// favicon bounds, or `None`.
+    Icon {
+        id: FetchId,
+        picture: Option<(Vec<u8>, (u32, u32))>,
+    },
     /// A page bridge message (a hint; see `bridge`), from the frame CEF
     /// attributes it to.
     Bridge {

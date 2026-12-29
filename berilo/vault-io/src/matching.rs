@@ -66,10 +66,9 @@ pub fn item_url(uri: &str) -> Option<Url> {
     matches!(url.scheme(), "http" | "https").then_some(url)
 }
 
-/// Whether `item` has a URI of the frame's site, by the frame key's rule.
-pub fn offered(item: &Item, frame: &Key) -> bool {
-    item.uris
-        .iter()
+/// Whether one of an item's URIs is of the frame's site, by the frame key's rule.
+pub fn offered(uris: &[String], frame: &Key) -> bool {
+    uris.iter()
         .filter_map(|u| item_url(u))
         .filter_map(|u| key_by(&u, frame.matching))
         .any(|k| &k == frame)
@@ -85,22 +84,9 @@ pub fn for_frame_by<'a>(items: &'a [Item], frame: &Url, matching: VaultMatch) ->
     let Some(frame) = key_by(frame, matching) else {
         return Vec::new();
     };
-    items.iter().filter(|item| offered(item, &frame)).collect()
-}
-
-/// Search over every item, by name, user or URI, case ignored.
-pub fn search<'a>(items: &'a [Item], query: &str) -> Vec<&'a Item> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return Vec::new();
-    }
     items
         .iter()
-        .filter(|i| {
-            i.name.to_lowercase().contains(&q)
-                || i.user.to_lowercase().contains(&q)
-                || i.uris.iter().any(|u| u.to_lowercase().contains(&q))
-        })
+        .filter(|item| offered(&item.uris, &frame))
         .collect()
 }
 
@@ -219,19 +205,5 @@ mod tests {
             assert_eq!(rows("http://192.168.1.1:8080/x"), 1);
             assert_eq!(rows("http://192.168.1.1/"), 0);
         }
-    }
-
-    #[test]
-    fn search_covers_every_item() {
-        let items = [
-            item(&["https://a.example"]),
-            Item {
-                name: "Banco".into(),
-                ..item(&[])
-            },
-        ];
-        assert_eq!(search(&items, "banco").len(), 1);
-        assert_eq!(search(&items, "a.example").len(), 1);
-        assert!(search(&items, "  ").is_empty());
     }
 }

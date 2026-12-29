@@ -58,7 +58,12 @@ fn turned(path: &ShapePath, degrees: f32, (cx, cy): (f32, f32)) -> ShapePath {
 /// rotation, which runs each change on a spring and would wind back at the
 /// end of every turn.
 pub fn spinner(key: Key, cx: &ViewCx<'_>) -> View {
-    let size = icon::MD;
+    spinner_of(key, icon::MD, Role::TextLo, cx)
+}
+
+/// The spinner at another size and tint, for a button whose own glyph turns
+/// while its work runs.
+pub fn spinner_of(key: Key, size: f32, role: Role, cx: &ViewCx<'_>) -> View {
     let step = Duration::from_millis(u64::from(motion::SPINNER_PERIOD_MS));
     let degrees = cx.phase(step) * 180.0;
     let centre = (size / 2.0, size / 2.0);
@@ -68,7 +73,7 @@ pub fn spinner(key: Key, cx: &ViewCx<'_>) -> View {
             path: turned(&outline(data, placing), degrees, centre),
             width: STROKE * placing.scale,
         },
-        ink: Ink::of(Role::TextLo),
+        ink: Ink::of(role),
     });
     view::draw(key, parts.collect()).size(size, size)
 }

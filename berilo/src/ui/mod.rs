@@ -42,7 +42,7 @@ pub use crate::prefs_ui::Shortcut;
 
 pub use crate::web::frame::Frame;
 pub use crate::web::kit::{centred, display_host, floating_card, glyph, line, spread, text_style};
-pub use crate::web::{suggestions, vault_panel as vault};
+pub use crate::web::{suggestions, vault_menu as vault};
 use address::Address;
 use profile_dialog::ProfileDialog;
 use profile_menu::{ProfileEntry, ProfileState};
@@ -219,7 +219,7 @@ pub enum Effect {
     DownloadsFolder,
     /// Drop the finished rows of the list.
     DownloadsClear,
-    /// A click in the vault panel or on its key; the vault's keys toggle it.
+    /// A click in the vault menu or on its key.
     Vault(vault::VaultClick),
     /// The sharing indicator was clicked: the shown tab's share ends.
     StopShare,
@@ -241,6 +241,10 @@ pub enum Effect {
     VaultConnect(String),
     VaultLockNow,
     VaultDisconnect,
+    /// The vault page came up: what own password is there.
+    VaultAskOwn,
+    VaultOwnSet,
+    VaultOwnRemove,
     VaultReset,
     /// Pick a package file; the parent opens the chooser.
     PackageInstallFile,
@@ -258,6 +262,8 @@ pub enum Effect {
 /// What a menu item does, by its index in the opened menu.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuAction {
+    /// A row of the vault menu's drop-downs.
+    Vault(vault::MenuClick),
     CloseTab(TabId),
     SleepTab(TabId),
     Duplicate(TabId),
@@ -849,10 +855,7 @@ impl Ui {
             Shortcut::SleepSpace => self.sleep_space(),
             Shortcut::NewSpace => self.open_dialog(SpaceDialog::create(profile)),
             Shortcut::FocusAddress => self.begin_address(profile),
-            Shortcut::Vault => {
-                self.toggle_panel(safety::Panel::Vault);
-                vec![Effect::Vault(vault::VaultClick::Toggle)]
-            }
+            Shortcut::Vault => vec![Effect::Vault(vault::VaultClick::Toggle)],
             Shortcut::Print => vec![Effect::Print],
             Shortcut::ZoomIn => vec![Effect::Zoom(Step::In)],
             Shortcut::ZoomOut => vec![Effect::Zoom(Step::Out)],
@@ -1155,6 +1158,7 @@ impl Ui {
             MenuAction::Dark { site, choice } => self.shield_picked(&site, Effect::Dark(choice)),
             MenuAction::Page(view, action) => vec![Effect::Page(view, action)],
             MenuAction::Setting(id, index) => self.settings_menu(id, index),
+            MenuAction::Vault(click) => vec![Effect::Vault(vault::VaultClick::Menu(click))],
         }
     }
 
@@ -1230,6 +1234,14 @@ impl Ui {
             }
             UiEvent::NoticeAction(UNDO_SLEEP) => self.undo_sleep(),
             UiEvent::NoticeAction(UNDO_HIDE) => self.unhide(profile),
+            // Enter in a field of the vault's form saves it.
+            UiEvent::Activate(key) if self.web.vault.enter(*key).is_some() => self
+                .web
+                .vault
+                .enter(*key)
+                .map(|click| Effect::Vault(vault::VaultClick::Menu(click)))
+                .into_iter()
+                .collect(),
             // A press in a dialog's name field only places the caret; Enter submits.
             UiEvent::Click(key) if *key == k_dialog_name() => Vec::new(),
             UiEvent::Click(key) | UiEvent::Activate(key) => self.click(*key, profile),
@@ -1268,6 +1280,9 @@ impl Ui {
                 }
                 if let Some(effects) = self.escape_sheet() {
                     return effects;
+                }
+                if self.vault_in_front() {
+                    return vec![Effect::Vault(vault::VaultClick::Close)];
                 }
                 self.escape();
                 Vec::new()

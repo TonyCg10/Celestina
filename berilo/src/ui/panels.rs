@@ -291,9 +291,7 @@ pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
             let lift = super::sidebar::bottom_lift(ui, cx.theme);
             downloads(&ui.safety.rows, x, lift, top, cx)
         }
-        Panel::Vault => {
-            let at = anchor(ui, cx.size.0, cx.theme);
-            super::vault::panel(ui.safety.vault.as_ref()?, at, cx)
-        }
+        // Placed under its key, not with the other panels.
+        Panel::Vault => return None,
     })
 }

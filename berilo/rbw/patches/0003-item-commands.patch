@@ -1,0 +1,1881 @@
+diff --git a/src/actions.rs b/src/actions.rs
+index 79d304d..f1a2901 100644
+--- a/src/actions.rs
++++ b/src/actions.rs
+@@ -143,6 +143,7 @@ pub async fn sync(
+         String,
+         std::collections::HashMap<String, String>,
+         Vec<crate::db::Entry>,
++        crate::suite::Suite,
+     ),
+ )> {
+     with_exchange_refresh_token_async(
+@@ -163,6 +164,7 @@ async fn sync_once(
+     String,
+     std::collections::HashMap<String, String>,
+     Vec<crate::db::Entry>,
++    crate::suite::Suite,
+ )> {
+     let (client, _) = api_client_async().await?;
+     client.sync(access_token).await
+@@ -262,6 +264,17 @@ fn remove_once(access_token: &str, id: &str) -> Result<()> {
+     Ok(())
+ }
+ 
++pub fn item(
++    access_token: &str,
++    refresh_token: &str,
++    call: &crate::api::ItemCall<'_>,
++) -> Result<(Option<String>, serde_json::Value)> {
++    with_exchange_refresh_token(access_token, refresh_token, |access_token| {
++        let (client, _) = api_client()?;
++        client.item(access_token, call)
++    })
++}
++
+ pub fn list_folders(
+     access_token: &str,
+     refresh_token: &str,
+diff --git a/src/api.rs b/src/api.rs
+index a817fb2..544aec8 100644
+--- a/src/api.rs
++++ b/src/api.rs
+@@ -389,7 +389,7 @@ struct SendEmailLoginReq {
+ #[derive(serde::Deserialize, Debug)]
+ struct SyncRes {
+     #[serde(rename = "Ciphers", alias = "ciphers")]
+-    ciphers: Vec<SyncResCipher>,
++    ciphers: Vec<serde_json::Value>,
+     #[serde(rename = "Profile", alias = "profile")]
+     profile: SyncResProfile,
+     #[serde(rename = "Folders", alias = "folders")]
+@@ -816,6 +816,16 @@ const BITWARDEN_CLIENT: &str = "cli";
+ // DeviceType.LinuxDesktop, as per Bitwarden API device types.
+ const DEVICE_TYPE: u8 = 8;
+ 
++/// Suite patch: the calls of `rbw item`. None deletes an item for good.
++#[derive(Debug)]
++pub enum ItemCall<'a> {
++    Get(&'a str),
++    Create(&'a serde_json::Value),
++    Update(&'a str, &'a serde_json::Value),
++    Trash(&'a str),
++    Restore(&'a str),
++}
++
+ #[derive(Debug)]
+ pub struct Client {
+     base_url: String,
+@@ -1153,6 +1163,7 @@ impl Client {
+         String,
+         std::collections::HashMap<String, String>,
+         Vec<crate::db::Entry>,
++        crate::suite::Suite,
+     )> {
+         let client = self.reqwest_client().await?;
+         let res = client
+@@ -1170,8 +1181,26 @@ impl Client {
+                 let ciphers = sync_res
+                     .ciphers
+                     .iter()
+-                    .filter_map(|cipher| cipher.to_entry(&folders))
+-                    .collect();
++                    .map(|raw| {
++                        serde_path_to_error::deserialize(raw)
++                            .map(|cipher: SyncResCipher| {
++                                cipher.to_entry(&folders)
++                            })
++                            .map_err(|source| Error::Json { source })
++                    })
++                    .filter_map(Result::transpose)
++                    .collect::<Result<_>>()?;
++                let suite = crate::suite::Suite {
++                    items: sync_res
++                        .ciphers
++                        .iter()
++                        .filter_map(crate::suite::keep)
++                        .collect(),
++                    folders: folders
++                        .into_iter()
++                        .map(|folder| (folder.id, folder.name))
++                        .collect(),
++                };
+                 let org_keys = sync_res
+                     .profile
+                     .organizations
+@@ -1183,6 +1212,7 @@ impl Client {
+                     sync_res.profile.private_key,
+                     org_keys,
+                     ciphers,
++                    suite,
+                 ))
+             }
+             reqwest::StatusCode::UNAUTHORIZED => {
+@@ -1467,6 +1497,48 @@ impl Client {
+         }
+     }
+ 
++    /// The item as the server answers it; null for the trash calls.
++    pub fn item(
++        &self,
++        access_token: &str,
++        call: &ItemCall<'_>,
++    ) -> Result<serde_json::Value> {
++        let client = reqwest::blocking::Client::new();
++        let url = |path: &str| self.api_url(&format!("/ciphers{path}"));
++        let req = match call {
++            ItemCall::Get(id) => client.get(url(&format!("/{id}"))),
++            ItemCall::Create(body) => client.post(url("")).json(body),
++            ItemCall::Update(id, body) => {
++                client.put(url(&format!("/{id}"))).json(body)
++            }
++            ItemCall::Trash(id) => client.put(url(&format!("/{id}/delete"))),
++            ItemCall::Restore(id) => {
++                client.put(url(&format!("/{id}/restore")))
++            }
++        };
++        let res = req
++            .header("Authorization", format!("Bearer {access_token}"))
++            // as in sync; the servers refuse to change an item with a
++            // passkey or a key of its own from an older client
++            .header("Bitwarden-Client-Version", "2024.12.0")
++            .send()
++            .map_err(|source| Error::Reqwest { source })?;
++        match res.status() {
++            reqwest::StatusCode::OK => match call {
++                ItemCall::Trash(_) | ItemCall::Restore(_) => {
++                    Ok(serde_json::Value::Null)
++                }
++                _ => res.json_with_path(),
++            },
++            reqwest::StatusCode::UNAUTHORIZED => {
++                Err(Error::RequestUnauthorized)
++            }
++            _ => Err(Error::RequestFailed {
++                status: res.status().as_u16(),
++            }),
++        }
++    }
++
+     pub fn remove(&self, access_token: &str, id: &str) -> Result<()> {
+         let client = reqwest::blocking::Client::new();
+         let res = client
+diff --git a/src/bin/rbw-agent/actions.rs b/src/bin/rbw-agent/actions.rs
+index 9ddd2ad..a37ac4a 100644
+--- a/src/bin/rbw-agent/actions.rs
++++ b/src/bin/rbw-agent/actions.rs
+@@ -509,6 +509,12 @@ pub async fn sync(
+     sock: Option<&mut crate::sock::Sock>,
+     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+ ) -> anyhow::Result<()> {
++    // Suite patch: one at a time. The server announces every item saved, so a
++    // sync of the agent's own runs beside the client's, and the older answer
++    // must not be the last one written.
++    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
++    let _one = ONE.lock().await;
++
+     let mut db = load_db().await?;
+ 
+     let access_token = if let Some(access_token) = &db.access_token {
+@@ -523,11 +529,20 @@ pub async fn sync(
+     };
+     let (
+         access_token,
+-        (protected_key, protected_private_key, protected_org_keys, entries),
++        (
++            protected_key,
++            protected_private_key,
++            protected_org_keys,
++            entries,
++            suite,
++        ),
+     ) = rbw::actions::sync(&access_token, &refresh_token)
+         .await
+         .context("failed to sync database from server")?;
+-    state.lock().await.set_master_password_reprompt(&entries);
++    state
++        .lock()
++        .await
++        .set_master_password_reprompt(&entries, Some(&suite));
+     if let Some(access_token) = access_token {
+         db.access_token = Some(access_token);
+     }
+@@ -535,6 +550,7 @@ pub async fn sync(
+     db.protected_private_key = Some(protected_private_key);
+     db.protected_org_keys = protected_org_keys;
+     db.entries = entries;
++    db.suite = Some(suite);
+     save_db(&db).await?;
+ 
+     if let Err(e) = subscribe_to_notifications(state.clone()).await {
+@@ -548,6 +564,19 @@ pub async fn sync(
+     Ok(())
+ }
+ 
++fn item_key(
++    keys: &rbw::locked::Keys,
++    entry_key: &str,
++) -> anyhow::Result<rbw::locked::Keys> {
++    let key_cipherstring = rbw::cipherstring::CipherString::new(entry_key)
++        .context("failed to parse individual item encryption key")?;
++    Ok(rbw::locked::Keys::new(
++        key_cipherstring
++            .decrypt_locked_symmetric(keys)
++            .context("failed to decrypt individual item encryption key")?,
++    ))
++}
++
+ async fn decrypt_cipher(
+     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+     environment: &rbw::protocol::Environment,
+@@ -558,25 +587,14 @@ async fn decrypt_cipher(
+     let mut state = state.lock().await;
+     if !state.master_password_reprompt_initialized() {
+         let db = load_db().await?;
+-        state.set_master_password_reprompt(&db.entries);
++        state.set_master_password_reprompt(&db.entries, db.suite.as_ref());
+     }
+     let Some(keys) = state.key(org_id) else {
+         return Err(anyhow::anyhow!(
+             "failed to find decryption keys in in-memory state"
+         ));
+     };
+-    let entry_key = if let Some(entry_key) = entry_key {
+-        let key_cipherstring =
+-            rbw::cipherstring::CipherString::new(entry_key)
+-                .context("failed to parse individual item encryption key")?;
+-        Some(rbw::locked::Keys::new(
+-            key_cipherstring.decrypt_locked_symmetric(keys).context(
+-                "failed to decrypt individual item encryption key",
+-            )?,
+-        ))
+-    } else {
+-        None
+-    };
++    let entry_key = entry_key.map(|key| item_key(keys, key)).transpose()?;
+ 
+     let mut sha256 = sha2::Sha256::new();
+     sha256.update(cipherstring);
+@@ -692,6 +710,7 @@ pub async fn encrypt(
+     sock: &mut crate::sock::Sock,
+     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+     plaintext: &str,
++    entry_key: Option<&str>,
+     org_id: Option<&str>,
+ ) -> anyhow::Result<()> {
+     let state = state.lock().await;
+@@ -700,8 +719,9 @@ pub async fn encrypt(
+             "failed to find encryption keys in in-memory state"
+         ));
+     };
++    let entry_key = entry_key.map(|key| item_key(keys, key)).transpose()?;
+     let cipherstring = rbw::cipherstring::CipherString::encrypt_symmetric(
+-        keys,
++        entry_key.as_ref().unwrap_or(keys),
+         plaintext.as_bytes(),
+     )
+     .context("failed to encrypt plaintext secret")?;
+@@ -799,13 +819,13 @@ async fn load_db() -> anyhow::Result<rbw::db::Db> {
+ 
+ async fn save_db(db: &rbw::db::Db) -> anyhow::Result<()> {
+     let config = rbw::config::Config::load_async().await?;
+-    if let Some(email) = &config.email {
+-        db.save_async(&config.server_name(), email)
+-            .await
+-            .map_err(anyhow::Error::new)
+-    } else {
+-        Err(anyhow::anyhow!("failed to find email address in config"))
+-    }
++    config.email.as_ref().map_or_else(
++        || Err(anyhow::anyhow!("failed to find email address in config")),
++        |email| {
++            db.save(&config.server_name(), email)
++                .map_err(anyhow::Error::new)
++        },
++    )
+ }
+ 
+ async fn config_base_url() -> anyhow::Result<String> {
+diff --git a/src/bin/rbw-agent/agent.rs b/src/bin/rbw-agent/agent.rs
+index 1691ed5..aac7de5 100644
+--- a/src/bin/rbw-agent/agent.rs
++++ b/src/bin/rbw-agent/agent.rs
+@@ -162,11 +162,16 @@ async fn handle_request(
+             .await?;
+             true
+         }
+-        rbw::protocol::Action::Encrypt { plaintext, org_id } => {
++        rbw::protocol::Action::Encrypt {
++            plaintext,
++            entry_key,
++            org_id,
++        } => {
+             crate::actions::encrypt(
+                 sock,
+                 state.clone(),
+                 plaintext,
++                entry_key.as_deref(),
+                 org_id.as_deref(),
+             )
+             .await?;
+diff --git a/src/bin/rbw-agent/sock.rs b/src/bin/rbw-agent/sock.rs
+index cfbaa55..e007585 100644
+--- a/src/bin/rbw-agent/sock.rs
++++ b/src/bin/rbw-agent/sock.rs
+@@ -41,7 +41,8 @@ impl Sock {
+             .await
+             .context("failed to read message from socket")?;
+         Ok(serde_json::from_str(&line)
+-            .map_err(|e| format!("failed to parse message '{line}': {e}")))
++            // Suite patch: the line may hold a secret
++            .map_err(|_| "failed to parse message".to_string()))
+     }
+ }
+ 
+diff --git a/src/bin/rbw-agent/state.rs b/src/bin/rbw-agent/state.rs
+index 15ba565..13ec503 100644
+--- a/src/bin/rbw-agent/state.rs
++++ b/src/bin/rbw-agent/state.rs
+@@ -77,6 +77,7 @@ impl State {
+     pub fn set_master_password_reprompt(
+         &mut self,
+         entries: &[rbw::db::Entry],
++        suite: Option<&rbw::suite::Suite>,
+     ) {
+         self.master_password_reprompt.clear();
+ 
+@@ -126,6 +127,10 @@ impl State {
+             }
+         }
+ 
++        for secret in suite.iter().flat_map(|s| s.reprompt_secrets()) {
++            insert(Some(secret));
++        }
++
+         self.master_password_reprompt_initialized = true;
+     }
+ 
+diff --git a/src/bin/rbw/actions.rs b/src/bin/rbw/actions.rs
+index a0a34e8..9fa26e3 100644
+--- a/src/bin/rbw/actions.rs
++++ b/src/bin/rbw/actions.rs
+@@ -108,12 +108,21 @@ pub fn decrypt(
+ pub fn encrypt(
+     plaintext: &str,
+     org_id: Option<&str>,
++) -> anyhow::Result<String> {
++    encrypt_with(plaintext, None, org_id)
++}
++
++pub fn encrypt_with(
++    plaintext: &str,
++    entry_key: Option<&str>,
++    org_id: Option<&str>,
+ ) -> anyhow::Result<String> {
+     let mut sock = connect()?;
+     sock.send(&rbw::protocol::Request::new(
+         get_environment(),
+         rbw::protocol::Action::Encrypt {
+             plaintext: plaintext.to_string(),
++            entry_key: entry_key.map(std::string::ToString::to_string),
+             org_id: org_id.map(std::string::ToString::to_string),
+         },
+     ))?;
+diff --git a/src/bin/rbw/commands.rs b/src/bin/rbw/commands.rs
+index bddf0ef..e7a896d 100644
+--- a/src/bin/rbw/commands.rs
++++ b/src/bin/rbw/commands.rs
+@@ -1954,7 +1954,7 @@ pub fn stop_agent() -> anyhow::Result<()> {
+     Ok(())
+ }
+ 
+-fn ensure_agent() -> anyhow::Result<()> {
++pub fn ensure_agent() -> anyhow::Result<()> {
+     check_config()?;
+     if matches!(check_agent_version(), Ok(())) {
+         return Ok(());
+@@ -2647,7 +2647,7 @@ fn parse_editor(contents: &str) -> (Option<String>, Option<String>) {
+     (password, notes)
+ }
+ 
+-fn load_db() -> anyhow::Result<rbw::db::Db> {
++pub fn load_db() -> anyhow::Result<rbw::db::Db> {
+     let config = rbw::config::Config::load()?;
+     config.email.as_ref().map_or_else(
+         || Err(anyhow::anyhow!("failed to find email address in config")),
+@@ -2658,7 +2658,7 @@ fn load_db() -> anyhow::Result<rbw::db::Db> {
+     )
+ }
+ 
+-fn save_db(db: &rbw::db::Db) -> anyhow::Result<()> {
++pub fn save_db(db: &rbw::db::Db) -> anyhow::Result<()> {
+     let config = rbw::config::Config::load()?;
+     config.email.as_ref().map_or_else(
+         || Err(anyhow::anyhow!("failed to find email address in config")),
+@@ -2783,7 +2783,7 @@ fn generate_totp_algorithm_type(
+     }
+ }
+ 
+-fn generate_totp(secret: &str) -> anyhow::Result<String> {
++pub fn generate_totp(secret: &str) -> anyhow::Result<String> {
+     let totp_params = parse_totp_secret(secret)?;
+     let alg = totp_params.algorithm.as_str();
+ 
+diff --git a/src/bin/rbw/item.rs b/src/bin/rbw/item.rs
+new file mode 100644
+index 0000000..8734663
+--- /dev/null
++++ b/src/bin/rbw/item.rs
+@@ -0,0 +1,410 @@
++//! Suite patch: `rbw item`, whole items for Berilo's vault menu. Requests and
++//! secrets go over standard input and output only. None of these commands
++//! unlocks the vault: a locked one is an error. Nothing here deletes an item
++//! for good, it only moves it to the trash.
++
++use std::io::Read as _;
++
++use anyhow::Context as _;
++use rbw::api::ItemCall;
++use rbw::suite::{list, text, Suite};
++use serde_json::{json, Map, Value};
++
++use crate::item_edit::{bad, Keys as _};
++
++const MAX_REQUEST: usize = 1024 * 1024;
++
++#[derive(serde::Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Request {
++    id: Option<String>,
++    #[serde(rename = "type")]
++    kind: String,
++    revision: Option<String>,
++    changes: Map<String, Value>,
++}
++
++/// The keys an item's own values are encrypted with.
++struct Keys {
++    entry: Option<String>,
++    org: Option<String>,
++}
++
++impl Keys {
++    fn of(raw: &Value) -> Self {
++        let owned = |key| text(raw, key).map(ToString::to_string);
++        Self {
++            entry: owned("key"),
++            org: owned("organizationId"),
++        }
++    }
++}
++
++impl crate::item_edit::Keys for Keys {
++    fn encrypt(&self, plaintext: &str) -> anyhow::Result<String> {
++        crate::actions::encrypt_with(
++            plaintext,
++            self.entry.as_deref(),
++            self.org.as_deref(),
++        )
++    }
++
++    fn decrypt(&self, cipherstring: &str) -> anyhow::Result<String> {
++        crate::actions::decrypt(
++            cipherstring,
++            self.entry.as_deref(),
++            self.org.as_deref(),
++        )
++    }
++}
++
++pub fn list_all() -> anyhow::Result<()> {
++    let suite = open()?;
++    let folders = folders_of(&suite.folders)?;
++    let mut items = suite
++        .items
++        .iter()
++        .map(|raw| {
++            let keys = Keys::of(raw);
++            let name = keys.decrypt(text(raw, "name").unwrap_or_default())?;
++            let uris: Vec<_> = rbw::suite::uris(raw)
++                .filter_map(|uri| readable("uri", keys.decrypt(uri)))
++                .collect();
++            let folder = folders
++                .iter()
++                .find(|(id, _)| Some(id.as_str()) == text(raw, "folderId"))
++                .map(|(_, name)| name);
++            let row = json!({
++                "id": raw["id"],
++                "type": rbw::suite::kind(raw).map(|kind| kind.name),
++                "name": name,
++                "user": user(raw, &keys),
++                "uris": uris,
++                "folder": folder,
++                "favorite": raw["favorite"] == true,
++                "deleted": raw["deletedDate"],
++            });
++            Ok((name, row))
++        })
++        .collect::<anyhow::Result<Vec<_>>>()?;
++    items.sort_by(|a, b| a.0.cmp(&b.0));
++    let rows: Vec<_> = items.into_iter().map(|(_, row)| row).collect();
++    print_json(&rows.into());
++
++    Ok(())
++}
++
++/// The second line of a row: a login's user name, a card's brand and last
++/// digits. The number of a card that asks for the master password stays out.
++fn user(raw: &Value, keys: &Keys) -> Option<String> {
++    let read = |field| {
++        rbw::suite::cipherstring(raw, field)
++            .and_then(|value| readable(field, keys.decrypt(value)))
++    };
++    match rbw::suite::kind(raw)?.name {
++        "Login" => read("username"),
++        "Card" => {
++            let number = if rbw::suite::reprompts(raw) {
++                None
++            } else {
++                read("number")
++            };
++            let last = number.and_then(|number| {
++                let digits: Vec<_> =
++                    number.chars().filter(char::is_ascii_digit).collect();
++                let start = digits.len().checked_sub(4).filter(|n| *n > 0)?;
++                Some(format!(
++                    "*{}",
++                    digits[start..].iter().collect::<String>()
++                ))
++            });
++            let parts: Vec<_> =
++                read("brand").into_iter().chain(last).collect();
++            (!parts.is_empty()).then(|| parts.join(", "))
++        }
++        _ => None,
++    }
++}
++
++pub fn meta(id: uuid::Uuid) -> anyhow::Result<()> {
++    let suite = open()?;
++    let raw = find(&suite, id)?;
++    let keys = Keys::of(raw);
++    let custom = list(raw, "fields")
++        .iter()
++        .map(|field| {
++            Ok(json!({
++                "name": text(field, "name")
++                    .map(|name| keys.decrypt(name))
++                    .transpose()?
++                    .unwrap_or_default(),
++                "hidden": field["type"] == rbw::suite::FIELD_HIDDEN,
++            }))
++        })
++        .collect::<anyhow::Result<Vec<_>>>()?;
++    print_json(&json!({
++        "revision": raw["revisionDate"],
++        "fields": rbw::suite::present(raw),
++        "custom": custom,
++        "history": list(raw, "passwordHistory").len(),
++        "edited": raw["revisionDate"],
++    }));
++
++    Ok(())
++}
++
++pub fn get(id: uuid::Uuid, field: &str) -> anyhow::Result<()> {
++    let suite = open()?;
++    let raw = find(&suite, id)?;
++    let keys = Keys::of(raw);
++    if field == "uris" {
++        for uri in rbw::suite::uris(raw) {
++            println!("{}", keys.decrypt(uri)?);
++        }
++        return Ok(());
++    }
++    let value = rbw::suite::cipherstring(raw, field)
++        .context("the item has no such field")?;
++    let value = keys.decrypt(value)?;
++    if field == "totp" {
++        // the code, as `rbw get` does: the seed stays here
++        println!("{}", crate::commands::generate_totp(&value)?);
++    } else {
++        println!("{value}");
++    }
++
++    Ok(())
++}
++
++pub fn history(id: uuid::Uuid, n: usize) -> anyhow::Result<()> {
++    let suite = open()?;
++    let raw = find(&suite, id)?;
++    let keys = Keys::of(raw);
++    let old = list(raw, "passwordHistory")
++        .get(n)
++        .and_then(|entry| text(entry, "password"))
++        .context("the item has no such old password")?;
++    if rbw::suite::reprompts(raw) {
++        // the agent does not guard old passwords, so ask for one it does
++        for field in ["password", "totp"] {
++            if let Some(value) = rbw::suite::cipherstring(raw, field) {
++                keys.decrypt(value)?;
++                break;
++            }
++        }
++    }
++    println!("{}", keys.decrypt(old)?);
++
++    Ok(())
++}
++
++pub fn folders() -> anyhow::Result<()> {
++    let mut names: Vec<_> = folders_of(&open()?.folders)?
++        .into_iter()
++        .map(|(_, name)| name)
++        .collect();
++    names.sort();
++    print_json(&names.into());
++
++    Ok(())
++}
++
++pub fn trash(id: uuid::Uuid) -> anyhow::Result<()> {
++    relocate(&ItemCall::Trash(&id.to_string()))
++}
++
++pub fn restore(id: uuid::Uuid) -> anyhow::Result<()> {
++    relocate(&ItemCall::Restore(&id.to_string()))
++}
++
++fn relocate(call: &ItemCall) -> anyhow::Result<()> {
++    open()?;
++    server(|token, refresh| rbw::actions::item(token, refresh, call))?;
++    sync_written();
++
++    Ok(())
++}
++
++pub fn save() -> anyhow::Result<()> {
++    // read before anything can fail, so whoever writes is never cut off
++    let request = read_request()?;
++    open()?;
++
++    let kind = rbw::suite::KINDS
++        .iter()
++        .find(|kind| kind.name == request.kind)
++        .ok_or_else(|| bad("unknown type"))?;
++    let id = request
++        .id
++        .as_deref()
++        .map(uuid::Uuid::parse_str)
++        .transpose()
++        .map_err(|_| bad("id"))?
++        .map(|id| id.to_string());
++    let (mut body, keys) = if let Some(id) = &id {
++        let revision = request
++            .revision
++            .as_deref()
++            .ok_or_else(|| bad("no revision"))?;
++        let raw = fetch(id)?;
++        if raw["revisionDate"] != revision {
++            anyhow::bail!("changed");
++        }
++        if rbw::suite::kind(&raw) != Some(kind) {
++            return Err(bad("not the type of the item"));
++        }
++        if raw["deletedDate"].is_string() {
++            return Err(bad("the item is in the trash"));
++        }
++        (crate::item_edit::unchanged(&raw), Keys::of(&raw))
++    } else {
++        if kind.name == "SSH Key" {
++            return Err(bad("this type cannot be created"));
++        }
++        let keys = Keys {
++            entry: None,
++            org: None,
++        };
++        (crate::item_edit::blank(kind), keys)
++    };
++    let now = humantime::format_rfc3339_millis(std::time::SystemTime::now())
++        .to_string();
++    crate::item_edit::apply(&mut body, kind, &request.changes, &keys, &now)?;
++    // last, once nothing else can refuse the request
++    if let Some(folder) = request.changes.get("folder") {
++        body["folderId"] = crate::item_edit::optional(folder)?
++            .map(folder_id)
++            .transpose()?
++            .into();
++    }
++
++    let call = id
++        .as_deref()
++        .map_or(ItemCall::Create(&body), |id| ItemCall::Update(id, &body));
++    let saved =
++        server(|token, refresh| rbw::actions::item(token, refresh, &call));
++    let saved = saved.map_err(|e| {
++        // another device may have saved between the read and the write
++        let refused = matches!(
++            e.downcast_ref(),
++            Some(rbw::error::Error::RequestFailed { status: 400 })
++        );
++        let newer = |id| {
++            fetch(id).is_ok_and(|raw| {
++                raw["revisionDate"].as_str() != request.revision.as_deref()
++            })
++        };
++        if refused && id.as_deref().is_some_and(newer) {
++            anyhow::anyhow!("changed")
++        } else {
++            e
++        }
++    })?;
++    sync_written();
++    print_json(&json!({ "id": saved["id"] }));
++
++    Ok(())
++}
++
++fn read_request() -> anyhow::Result<Request> {
++    let mut input =
++        zeroize::Zeroizing::new(Vec::with_capacity(MAX_REQUEST + 1));
++    std::io::stdin()
++        .take(u64::try_from(MAX_REQUEST)? + 1)
++        .read_to_end(&mut input)
++        .context("failed to read the request")?;
++    if input.len() > MAX_REQUEST {
++        return Err(bad("too long"));
++    }
++    // the parser's own error may quote a value
++    serde_json::from_slice(&input).map_err(|_| bad("not the JSON expected"))
++}
++
++/// What the last sync kept, if the vault is open. A cache an older build
++/// wrote is synced first.
++fn open() -> anyhow::Result<Suite> {
++    crate::commands::ensure_agent()?;
++    crate::actions::unlocked()?;
++    if let Some(suite) = crate::commands::load_db()?.suite {
++        return Ok(suite);
++    }
++    crate::actions::sync()?;
++    crate::commands::load_db()?.suite.context("nothing synced")
++}
++
++fn find(suite: &Suite, id: uuid::Uuid) -> anyhow::Result<&Value> {
++    suite
++        .items
++        .iter()
++        .find(|raw| {
++            text(raw, "id").map(uuid::Uuid::parse_str) == Some(Ok(id))
++        })
++        .context("no such item")
++}
++
++/// Folders belong to the user, also those of an organization's items.
++fn folders_of(
++    folders: &[(String, String)],
++) -> anyhow::Result<Vec<(String, String)>> {
++    folders
++        .iter()
++        .map(|(id, name)| {
++            Ok((id.clone(), crate::actions::decrypt(name, None, None)?))
++        })
++        .collect()
++}
++
++/// The id of the folder with this name, created if the server has none.
++fn folder_id(name: &str) -> anyhow::Result<String> {
++    let folders = folders_of(&server(rbw::actions::list_folders)?)?;
++    if let Some((id, _)) = folders.into_iter().find(|(_, n)| n == name) {
++        return Ok(id);
++    }
++    let name = crate::actions::encrypt(name, None)?;
++    server(|token, refresh| {
++        rbw::actions::create_folder(token, refresh, &name)
++    })
++}
++
++/// Runs a call with the account's tokens and keeps a renewed one.
++fn server<T>(
++    call: impl FnOnce(&str, &str) -> rbw::error::Result<(Option<String>, T)>,
++) -> anyhow::Result<T> {
++    let db = crate::commands::load_db()?;
++    let (Some(token), Some(refresh)) = (&db.access_token, &db.refresh_token)
++    else {
++        anyhow::bail!("not logged in");
++    };
++    let (renewed, answer) = call(token, refresh)?;
++    if let Some(token) = renewed {
++        // the agent may have synced meanwhile
++        let mut db = crate::commands::load_db()?;
++        db.access_token = Some(token);
++        crate::commands::save_db(&db)?;
++    }
++    Ok(answer)
++}
++
++/// The server already has the change, so a failed sync is not a failed call:
++/// whoever tried again would write it twice.
++fn sync_written() {
++    if let Err(e) = crate::actions::sync() {
++        log::warn!("written, but not synced: {e}");
++    }
++}
++
++fn fetch(id: &str) -> anyhow::Result<Value> {
++    server(|token, refresh| {
++        rbw::actions::item(token, refresh, &ItemCall::Get(id))
++    })
++}
++
++fn readable(what: &str, value: anyhow::Result<String>) -> Option<String> {
++    value
++        .inspect_err(|e| log::warn!("failed to decrypt {what}: {e}"))
++        .ok()
++}
++
++fn print_json(value: &Value) {
++    println!("{value}");
++}
+diff --git a/src/bin/rbw/item_edit.rs b/src/bin/rbw/item_edit.rs
+new file mode 100644
+index 0000000..9093ad5
+--- /dev/null
++++ b/src/bin/rbw/item_edit.rs
+@@ -0,0 +1,475 @@
++//! Suite patch: the request `rbw item save` sends. It starts from the item as
++//! the server has it and replaces only what the changes name, so favorite,
++//! reprompt, the item's own key, passkeys and untouched fields survive.
++//! Errors never quote the request: it holds secrets.
++
++use rbw::suite::{list, Kind, FIELD_HIDDEN, FIELD_LINKED};
++use serde_json::{json, Map, Value};
++use sha2::Digest as _;
++
++/// As many old passwords as the official clients keep.
++const MAX_HISTORY: usize = 5;
++
++/// What the server takes back of what it sends. Never `attachments`, whose
++/// request shape differs, nor `data`, which would win over all the others.
++/// Without `archivedDate` the server takes the item out of the archive.
++const BODY: [&str; 16] = [
++    "type",
++    "folderId",
++    "organizationId",
++    "name",
++    "notes",
++    "favorite",
++    "reprompt",
++    "login",
++    "card",
++    "identity",
++    "secureNote",
++    "sshKey",
++    "fields",
++    "passwordHistory",
++    "key",
++    "archivedDate",
++];
++
++/// Encryption with the keys of the item being saved.
++pub trait Keys {
++    fn encrypt(&self, plaintext: &str) -> anyhow::Result<String>;
++    fn decrypt(&self, cipherstring: &str) -> anyhow::Result<String>;
++}
++
++pub fn bad(reason: &'static str) -> anyhow::Error {
++    anyhow::anyhow!("bad request: {reason}")
++}
++
++/// The request that leaves the item `raw` as it is.
++pub fn unchanged(raw: &Value) -> Value {
++    let mut body: Map<_, _> = BODY
++        .iter()
++        .filter_map(|key| Some(((*key).to_string(), raw.get(key)?.clone())))
++        .collect();
++    if let Some(login) = body.get_mut("login") {
++        rbw::suite::settle_uri(login);
++    }
++    body.insert(
++        "lastKnownRevisionDate".to_string(),
++        raw["revisionDate"].clone(),
++    );
++    Value::Object(body)
++}
++
++/// The request for a new item, still without a name.
++pub fn blank(kind: &Kind) -> Value {
++    let mut body = json!({
++        "type": kind.ty,
++        "name": null,
++        "notes": null,
++        "folderId": null,
++        "organizationId": null,
++        "favorite": false,
++        "reprompt": 0,
++        "fields": [],
++        "passwordHistory": [],
++    });
++    body[kind.container] = match kind.name {
++        "Note" => json!({ "type": 0 }),
++        "Login" => json!({ "uris": [] }),
++        _ => json!({}),
++    };
++    body
++}
++
++/// Replaces in `body` what `changes` names. `folder` is only checked: its id
++/// is the server's to give.
++pub fn apply(
++    body: &mut Value,
++    kind: &Kind,
++    changes: &Map<String, Value>,
++    keys: &impl Keys,
++    now: &str,
++) -> anyhow::Result<()> {
++    if !body[kind.container].is_object() {
++        return Err(anyhow::anyhow!("the item has no data of its type"));
++    }
++    for (key, value) in changes {
++        match (key.as_str(), kind.name) {
++            ("folder", _) => {
++                optional(value)?;
++            }
++            ("favorite", _) => {
++                let favorite =
++                    value.as_bool().ok_or_else(|| bad("favorite"))?;
++                body["favorite"] = favorite.into();
++            }
++            ("name", _) => {
++                optional(value)?.ok_or_else(|| bad("no name"))?;
++                body["name"] = encrypted(value, keys)?;
++            }
++            ("notes", _) => body["notes"] = encrypted(value, keys)?,
++            ("custom", _) => {
++                body["fields"] = custom(list(body, "fields"), value, keys)?;
++            }
++            ("username" | "totp", "Login") => {
++                body["login"][key] = encrypted(value, keys)?;
++            }
++            ("password", "Login") => password(body, value, keys, now)?,
++            ("uris", "Login") => {
++                body["login"]["uris"] =
++                    uris(list(&body["login"], "uris"), value, keys)?;
++            }
++            ("card", "Card") | ("identity", "Identity") => {
++                let fields = value.as_object().ok_or_else(|| bad("type"))?;
++                for (name, value) in fields {
++                    let (_, key) = kind
++                        .fields
++                        .iter()
++                        .find(|(known, _)| known == name)
++                        .ok_or_else(|| bad("unknown field"))?;
++                    body[kind.container][key] = encrypted(value, keys)?;
++                }
++            }
++            _ => return Err(bad("not a field of this type of item")),
++        }
++    }
++    if !body["name"].is_string() {
++        return Err(bad("no name"));
++    }
++    Ok(())
++}
++
++/// A text of the request; empty is the same as none.
++pub fn optional(value: &Value) -> anyhow::Result<Option<&str>> {
++    match value {
++        Value::Null => Ok(None),
++        Value::String(s) => Ok(Some(s.as_str()).filter(|s| !s.is_empty())),
++        _ => Err(bad("not a text")),
++    }
++}
++
++fn encrypted(value: &Value, keys: &impl Keys) -> anyhow::Result<Value> {
++    optional(value)?.map_or(Ok(Value::Null), |s| Ok(keys.encrypt(s)?.into()))
++}
++
++/// History and date move only with a password that differs. That of an item
++/// that asks for the master password is not read to compare it, which would
++/// prompt: there, one that is sent counts as different.
++fn password(
++    body: &mut Value,
++    value: &Value,
++    keys: &impl Keys,
++    now: &str,
++) -> anyhow::Result<()> {
++    let new = optional(value)?;
++    let old = rbw::suite::text(&body["login"], "password");
++    let same = match (old, new) {
++        (None, None) => true,
++        (Some(old), Some(new)) => {
++            !rbw::suite::reprompts(body) && keys.decrypt(old)? == new
++        }
++        _ => false,
++    };
++    if same {
++        return Ok(());
++    }
++    if let Some(old) = old {
++        let mut history =
++            vec![json!({ "password": old, "lastUsedDate": now })];
++        history.extend_from_slice(list(body, "passwordHistory"));
++        history.truncate(MAX_HISTORY);
++        body["passwordHistory"] = history.into();
++        body["login"]["passwordRevisionDate"] = now.into();
++    }
++    body["login"]["password"] = encrypted(value, keys)?;
++    Ok(())
++}
++
++/// A URI that stays keeps all it had; one edited in its place keeps its match
++/// rule. The checksum is always made anew: clients hide a URI of an item with
++/// its own key when it does not agree.
++fn uris(
++    old: &[Value],
++    value: &Value,
++    keys: &impl Keys,
++) -> anyhow::Result<Value> {
++    let new = value
++        .as_array()
++        .ok_or_else(|| bad("uris"))?
++        .iter()
++        .filter_map(|uri| optional(uri).transpose())
++        .collect::<anyhow::Result<Vec<_>>>()?;
++    let had = old
++        .iter()
++        .map(|uri| {
++            rbw::suite::text(uri, "uri")
++                .map(|uri| keys.decrypt(uri))
++                .transpose()
++        })
++        .collect::<anyhow::Result<Vec<_>>>()?;
++    let mut taken = vec![false; old.len()];
++    let mut kept = vec![None; new.len()];
++    // the ones in their place first, so a repeated URI does not lose its rule
++    for in_place in [true, false] {
++        for (i, uri) in new.iter().enumerate() {
++            if kept[i].is_some() {
++                continue;
++            }
++            let found = (0..old.len()).find(|&j| {
++                !taken[j]
++                    && (!in_place || i == j)
++                    && had[j].as_deref() == Some(*uri)
++            });
++            if let Some(j) = found {
++                taken[j] = true;
++                kept[i] = Some(old[j].clone());
++            }
++        }
++    }
++    let uris = new.iter().zip(kept).enumerate().map(|(i, (uri, kept))| {
++        if let Some(kept) = kept {
++            return Ok(kept);
++        }
++        let rule = match taken.get(i) {
++            Some(false) => old[i]["match"].clone(),
++            _ => Value::Null,
++        };
++        let checksum = rbw::base64::encode(sha2::Sha256::digest(uri));
++        Ok(json!({
++            "uri": keys.encrypt(uri)?,
++            "uriChecksum": keys.encrypt(&checksum)?,
++            "match": rule,
++        }))
++    });
++    Ok(uris.collect::<anyhow::Result<Vec<_>>>()?.into())
++}
++
++/// The new list of custom fields. An entry with `from` is the present field
++/// of that index, changed only in the keys it gives; one without is new.
++fn custom(
++    old: &[Value],
++    value: &Value,
++    keys: &impl Keys,
++) -> anyhow::Result<Value> {
++    let entries = value.as_array().ok_or_else(|| bad("custom"))?;
++    let mut taken = vec![false; old.len()];
++    let mut fields = Vec::with_capacity(entries.len());
++    for entry in entries {
++        let entry = entry.as_object().ok_or_else(|| bad("custom"))?;
++        let mut field = match entry.get("from") {
++            None => json!({
++                "type": 0, "name": null, "value": null, "linkedId": null,
++            }),
++            Some(from) => {
++                let from = from
++                    .as_u64()
++                    .and_then(|from| usize::try_from(from).ok())
++                    .filter(|from| taken.get(*from) == Some(&false))
++                    .ok_or_else(|| bad("custom from"))?;
++                taken[from] = true;
++                old[from].clone()
++            }
++        };
++        let ty = field["type"].as_u64().unwrap_or(FIELD_HIDDEN);
++        for (key, value) in entry {
++            match key.as_str() {
++                "from" => {}
++                "name" => field["name"] = encrypted(value, keys)?,
++                "value" if ty != FIELD_LINKED => {
++                    field["value"] = encrypted(value, keys)?;
++                }
++                "hidden" => {
++                    let hidden =
++                        value.as_bool().ok_or_else(|| bad("hidden"))?;
++                    if ty <= FIELD_HIDDEN {
++                        field["type"] = u64::from(hidden).into();
++                    } else if hidden {
++                        return Err(bad("this custom field cannot hide"));
++                    }
++                }
++                _ => return Err(bad("custom key")),
++            }
++        }
++        fields.push(field);
++    }
++    Ok(fields.into())
++}
++
++#[cfg(test)]
++mod test {
++    use super::*;
++
++    use rbw::suite::KINDS;
++
++    /// `e(<plaintext>)` stands for its encryption.
++    struct Plain;
++
++    impl Keys for Plain {
++        fn encrypt(&self, plaintext: &str) -> anyhow::Result<String> {
++            Ok(format!("e({plaintext})"))
++        }
++
++        fn decrypt(&self, cipherstring: &str) -> anyhow::Result<String> {
++            cipherstring
++                .strip_prefix("e(")
++                .and_then(|s| s.strip_suffix(')'))
++                .map(ToString::to_string)
++                .ok_or_else(|| anyhow::anyhow!("invalid mac"))
++        }
++    }
++
++    fn login() -> Value {
++        json!({
++            "id": "1", "type": 1, "name": "e(n)", "key": "k",
++            "favorite": true, "reprompt": 0, "revisionDate": "r",
++            "archivedDate": "a", "attachments": [{}], "data": {},
++            "passwordHistory": null,
++            "login": {
++                "uri": "e(a)", "password": "e(p)", "fido2Credentials": [{}],
++                "uris": [
++                    {"uri": "e(a)", "match": 1, "uriChecksum": "ca"},
++                    {"uri": "e(b)", "match": 3, "uriChecksum": "cb"},
++                ],
++            },
++        })
++    }
++
++    fn edit(raw: &Value, changes: &Value) -> anyhow::Result<Value> {
++        let mut body = unchanged(raw);
++        let kind = rbw::suite::kind(raw).unwrap();
++        let changes = changes.as_object().unwrap();
++        apply(&mut body, kind, changes, &Plain, "now")?;
++        Ok(body)
++    }
++
++    #[test]
++    fn test_only_the_change_differs() {
++        let body = edit(&login(), &json!({"notes": "x"})).unwrap();
++        let mut expected = login();
++        expected["notes"] = "e(x)".into();
++        expected["lastKnownRevisionDate"] = "r".into();
++        for key in ["id", "revisionDate", "attachments", "data"] {
++            expected.as_object_mut().unwrap().remove(key);
++        }
++        expected["login"].as_object_mut().unwrap().remove("uri");
++        assert_eq!(body, expected);
++    }
++
++    #[test]
++    fn test_password() {
++        let same = edit(&login(), &json!({"password": "p"})).unwrap();
++        assert_eq!(same, unchanged(&login()));
++
++        let mut raw = login();
++        raw["passwordHistory"] = (0..5)
++            .map(|i| json!({"password": i, "lastUsedDate": "d"}))
++            .collect();
++        let body = edit(&raw, &json!({"password": "q"})).unwrap();
++        assert_eq!(body["login"]["password"], "e(q)");
++        assert_eq!(body["login"]["passwordRevisionDate"], "now");
++        let history = body["passwordHistory"].as_array().unwrap();
++        assert_eq!(history.len(), 5);
++        assert_eq!(
++            history[0],
++            json!({"password": "e(p)", "lastUsedDate": "now"})
++        );
++        assert_eq!(history[1]["password"], 0);
++
++        let none = edit(&login(), &json!({"password": null})).unwrap();
++        assert!(none["login"]["password"].is_null());
++        assert_eq!(none["passwordHistory"][0]["password"], "e(p)");
++    }
++
++    #[test]
++    fn test_password_of_a_reprompt_item_is_never_read() {
++        let mut raw = login();
++        raw["reprompt"] = 1.into();
++        raw["login"]["password"] = "unreadable".into();
++        let body = edit(&raw, &json!({"password": "q"})).unwrap();
++        assert_eq!(body["passwordHistory"][0]["password"], "unreadable");
++    }
++
++    #[test]
++    fn test_uris() {
++        let uris = |new: Value| {
++            edit(&login(), &json!({"uris": new})).unwrap()["login"]["uris"]
++                .clone()
++        };
++        let raw = login();
++        let (a, b) = (&raw["login"]["uris"][0], &raw["login"]["uris"][1]);
++        assert_eq!(uris(json!(["b", "a"])), json!([b, a]));
++        assert_eq!(uris(json!(["b"])), json!([b]));
++        let sum = rbw::base64::encode(sha2::Sha256::digest("c"));
++        let new = |rule: Value| {
++            json!({
++                "uri": "e(c)", "uriChecksum": format!("e({sum})"),
++                "match": rule,
++            })
++        };
++        assert_eq!(uris(json!(["c", "b"])), json!([new(1.into()), b]));
++        assert_eq!(
++            uris(json!(["c", "a", "b"])),
++            json!([new(json!(null)), a, b])
++        );
++        assert_eq!(uris(json!(["", "a"])), json!([a]));
++    }
++
++    #[test]
++    fn test_custom() {
++        let mut raw = login();
++        raw["fields"] = json!([
++            {"type": 2, "name": "e(on)", "value": "e(true)", "linkedId": null},
++            {"type": 3, "name": "e(l)", "value": null, "linkedId": 100},
++            {"type": 0, "name": "e(t)", "value": "e(v)", "linkedId": null},
++        ]);
++        let body = edit(
++            &raw,
++            &json!({"custom": [
++                {"from": 1},
++                {"from": 2, "hidden": true},
++                {"name": "x", "value": "y"},
++            ]}),
++        )
++        .unwrap();
++        assert_eq!(
++            body["fields"],
++            json!([
++                raw["fields"][1],
++                {"type": 1, "name": "e(t)", "value": "e(v)", "linkedId": null},
++                {"type": 0, "name": "e(x)", "value": "e(y)", "linkedId": null},
++            ])
++        );
++        for wrong in [
++            json!([{"from": 3}]),
++            json!([{"from": 0}, {"from": 0}]),
++            json!([{"from": 0, "hidden": true}]),
++            json!([{"from": 1, "value": "v"}]),
++        ] {
++            assert!(edit(&raw, &json!({"custom": wrong})).is_err());
++        }
++    }
++
++    #[test]
++    fn test_blank_needs_a_name() {
++        for kind in &KINDS {
++            let mut body = blank(kind);
++            let changes = json!({"notes": "x"});
++            let changes = changes.as_object().unwrap();
++            assert!(apply(&mut body, kind, changes, &Plain, "").is_err());
++        }
++        assert!(edit(&login(), &json!({"name": ""})).is_err());
++    }
++
++    #[test]
++    fn test_errors_do_not_quote_the_request() {
++        for changes in [
++            json!({"password": ["s3cr3t"]}),
++            json!({"s3cr3t": "x"}),
++            json!({"card": {"number": "s3cr3t"}}),
++            json!({"custom": [{"s3cr3t": 1}]}),
++        ] {
++            let error =
++                format!("{:#}", edit(&login(), &changes).unwrap_err());
++            assert!(error.starts_with("bad request"), "{error}");
++            assert!(!error.contains("s3cr3t"));
++        }
++    }
++}
+diff --git a/src/bin/rbw/main.rs b/src/bin/rbw/main.rs
+index ff2ec74..ab686e5 100644
+--- a/src/bin/rbw/main.rs
++++ b/src/bin/rbw/main.rs
+@@ -5,6 +5,8 @@ use clap::{CommandFactory as _, Parser as _};
+ 
+ mod actions;
+ mod commands;
++mod item;
++mod item_edit;
+ mod sock;
+ 
+ #[derive(Debug, clap::Args)]
+@@ -237,6 +239,15 @@ enum Opt {
+         about = "Generate completion script for the given shell"
+     )]
+     GenCompletions { shell: CompletionShell },
++
++    #[command(about = "Print the level of the suite's own commands")]
++    Suite,
++
++    #[command(about = "List and change whole items, for the suite")]
++    Item {
++        #[command(subcommand)]
++        item: Item,
++    },
+ }
+ 
+ impl Opt {
+@@ -263,6 +274,10 @@ impl Opt {
+             Self::Purge => "purge".to_string(),
+             Self::StopAgent => "stop-agent".to_string(),
+             Self::GenCompletions { .. } => "gen-completions".to_string(),
++            Self::Suite => "suite".to_string(),
++            Self::Item { item } => {
++                format!("item {}", item.subcommand_name())
++            }
+         }
+     }
+ }
+@@ -307,6 +322,47 @@ impl Config {
+     }
+ }
+ 
++#[derive(Debug, clap::Parser)]
++enum Item {
++    #[command(about = "List every item as JSON, the trash included")]
++    List,
++    #[command(about = "Show which fields an item has as JSON, no values")]
++    Meta { id: uuid::Uuid },
++    #[command(about = "Display one field of an item")]
++    Get {
++        id: uuid::Uuid,
++        #[arg(
++            help = "A name that meta lists, or custom:<n> for a custom field"
++        )]
++        field: String,
++    },
++    #[command(about = "Display one old password, 0 the latest")]
++    History { id: uuid::Uuid, n: usize },
++    #[command(about = "Create or change an item from JSON on stdin")]
++    Save,
++    #[command(about = "Move an item to the trash")]
++    Trash { id: uuid::Uuid },
++    #[command(about = "Take an item out of the trash")]
++    Restore { id: uuid::Uuid },
++    #[command(about = "List the folder names as JSON")]
++    Folders,
++}
++
++impl Item {
++    fn subcommand_name(&self) -> &'static str {
++        match self {
++            Self::List => "list",
++            Self::Meta { .. } => "meta",
++            Self::Get { .. } => "get",
++            Self::History { .. } => "history",
++            Self::Save => "save",
++            Self::Trash { .. } => "trash",
++            Self::Restore { .. } => "restore",
++            Self::Folders => "folders",
++        }
++    }
++}
++
+ fn main() {
+     let opt = Opt::parse();
+ 
+@@ -451,6 +507,20 @@ fn main() {
+         Opt::Lock => commands::lock(),
+         Opt::Purge => commands::purge(),
+         Opt::StopAgent => commands::stop_agent(),
++        Opt::Suite => {
++            println!("{}", rbw::suite::LEVEL);
++            Ok(())
++        }
++        Opt::Item { item } => match item {
++            Item::List => item::list_all(),
++            Item::Meta { id } => item::meta(id),
++            Item::Get { id, field } => item::get(id, &field),
++            Item::History { id, n } => item::history(id, n),
++            Item::Save => item::save(),
++            Item::Trash { id } => item::trash(id),
++            Item::Restore { id } => item::restore(id),
++            Item::Folders => item::folders(),
++        },
+         Opt::GenCompletions { shell } => {
+             match shell {
+                 CompletionShell::Bash => {
+diff --git a/src/db.rs b/src/db.rs
+index fec0af7..3788177 100644
+--- a/src/db.rs
++++ b/src/db.rs
+@@ -2,7 +2,7 @@ use crate::prelude::*;
+ 
+ use std::io::{Read as _, Write as _};
+ 
+-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
++use tokio::io::AsyncReadExt as _;
+ 
+ #[derive(
+     serde::Serialize, serde::Deserialize, Debug, Clone, Eq, PartialEq,
+@@ -189,6 +189,10 @@ pub struct Db {
+     pub protected_org_keys: std::collections::HashMap<String, String>,
+ 
+     pub entries: Vec<Entry>,
++
++    /// Suite patch; `None` in a file from a build without it.
++    #[serde(default)]
++    pub suite: Option<crate::suite::Suite>,
+ }
+ 
+ impl Db {
+@@ -235,48 +239,20 @@ impl Db {
+         Ok(slf)
+     }
+ 
+-    // XXX need to make this atomic
++    // Suite patch: replaces the file whole, since the agent syncs on its own
++    // when an item is saved, while the client may be reading.
+     pub fn save(&self, server: &str, email: &str) -> Result<()> {
+         let file = crate::dirs::db_file(server, email);
+         // unwrap is safe here because Self::filename is explicitly
+         // constructed as a filename in a directory
+-        std::fs::create_dir_all(file.parent().unwrap()).map_err(
+-            |source| Error::SaveDb {
+-                source,
+-                file: file.clone(),
+-            },
+-        )?;
+-        let mut fh =
+-            std::fs::File::create(&file).map_err(|source| Error::SaveDb {
+-                source,
+-                file: file.clone(),
+-            })?;
+-        fh.write_all(
+-            serde_json::to_string(self)
+-                .map_err(|source| Error::SaveDbJson {
+-                    source,
+-                    file: file.clone(),
+-                })?
+-                .as_bytes(),
+-        )
+-        .map_err(|source| Error::SaveDb { source, file })?;
+-        Ok(())
+-    }
+-
+-    // XXX need to make this atomic
+-    pub async fn save_async(&self, server: &str, email: &str) -> Result<()> {
+-        let file = crate::dirs::db_file(server, email);
+-        // unwrap is safe here because Self::filename is explicitly
+-        // constructed as a filename in a directory
+-        tokio::fs::create_dir_all(file.parent().unwrap())
+-            .await
+-            .map_err(|source| Error::SaveDbAsync {
+-                source,
+-                file: file.clone(),
+-            })?;
++        let dir = file.parent().unwrap();
++        std::fs::create_dir_all(dir).map_err(|source| Error::SaveDb {
++            source,
++            file: file.clone(),
++        })?;
+         let mut fh =
+-            tokio::fs::File::create(&file).await.map_err(|source| {
+-                Error::SaveDbAsync {
++            tempfile::NamedTempFile::new_in(dir).map_err(|source| {
++                Error::SaveDb {
+                     source,
+                     file: file.clone(),
+                 }
+@@ -289,8 +265,14 @@ impl Db {
+                 })?
+                 .as_bytes(),
+         )
+-        .await
+-        .map_err(|source| Error::SaveDbAsync { source, file })?;
++        .map_err(|source| Error::SaveDb {
++            source,
++            file: file.clone(),
++        })?;
++        fh.persist(&file).map_err(|e| Error::SaveDb {
++            source: e.error,
++            file,
++        })?;
+         Ok(())
+     }
+ 
+diff --git a/src/lib.rs b/src/lib.rs
+index b0f7c78..05bac7a 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -14,4 +14,5 @@ pub mod pinentry;
+ mod prelude;
+ pub mod protocol;
+ pub mod pwgen;
++pub mod suite;
+ pub mod wordlist;
+diff --git a/src/protocol.rs b/src/protocol.rs
+index ec0c06e..fe8cf5f 100644
+--- a/src/protocol.rs
++++ b/src/protocol.rs
+@@ -15,6 +15,9 @@ pub const VERSION: u32 = {
+     unwrap(&u32::from_str_radix(major, 10)) * 1_000_000
+         + unwrap(&u32::from_str_radix(minor, 10)) * 1_000_000
+         + unwrap(&u32::from_str_radix(patch, 10)) * 1_000_000
++        // Suite patch: an agent left over from another build is replaced. A
++        // stock one would ignore the entry key of Encrypt.
++        + 2
+ };
+ 
+ #[derive(serde::Serialize, serde::Deserialize, Debug)]
+@@ -181,6 +184,7 @@ pub enum Action {
+     },
+     Encrypt {
+         plaintext: String,
++        entry_key: Option<String>,
+         org_id: Option<String>,
+     },
+     ClipboardStore {
+diff --git a/src/suite.rs b/src/suite.rs
+new file mode 100644
+index 0000000..aa53e3c
+--- /dev/null
++++ b/src/suite.rs
+@@ -0,0 +1,315 @@
++//! Suite patch: the items as the server sends them, for `rbw item`.
++//!
++//! They stay encrypted, next to rbw's own entries, with what those leave out:
++//! trash, favorites, folders, revision dates. Stock commands read
++//! `Db::entries` only, so they never see the trash.
++
++use serde_json::Value;
++
++/// What `rbw suite` prints: the commands this build has beyond stock rbw.
++pub const LEVEL: &str = "berilo-2";
++
++#[derive(
++    serde::Serialize, serde::Deserialize, Default, Debug, Clone, PartialEq, Eq,
++)]
++pub struct Suite {
++    pub items: Vec<Value>,
++    /// Id and encrypted name.
++    pub folders: Vec<(String, String)>,
++}
++
++/// One item type: its names, and its encrypted fields as `rbw item` names
++/// them and as the server does.
++#[derive(Debug, PartialEq, Eq)]
++pub struct Kind {
++    pub name: &'static str,
++    pub ty: u64,
++    pub container: &'static str,
++    pub fields: &'static [(&'static str, &'static str)],
++}
++
++pub const KINDS: [Kind; 5] = [
++    Kind {
++        name: "Login",
++        ty: 1,
++        container: "login",
++        fields: &[
++            ("username", "username"),
++            ("password", "password"),
++            ("totp", "totp"),
++        ],
++    },
++    Kind {
++        name: "Note",
++        ty: 2,
++        container: "secureNote",
++        fields: &[],
++    },
++    Kind {
++        name: "Card",
++        ty: 3,
++        container: "card",
++        fields: &[
++            ("cardholder_name", "cardholderName"),
++            ("number", "number"),
++            ("brand", "brand"),
++            ("exp_month", "expMonth"),
++            ("exp_year", "expYear"),
++            ("code", "code"),
++        ],
++    },
++    Kind {
++        name: "Identity",
++        ty: 4,
++        container: "identity",
++        fields: &[
++            ("title", "title"),
++            ("first_name", "firstName"),
++            ("middle_name", "middleName"),
++            ("last_name", "lastName"),
++            ("address1", "address1"),
++            ("address2", "address2"),
++            ("address3", "address3"),
++            ("city", "city"),
++            ("state", "state"),
++            ("postal_code", "postalCode"),
++            ("country", "country"),
++            ("company", "company"),
++            ("phone", "phone"),
++            ("email", "email"),
++            ("ssn", "ssn"),
++            ("username", "username"),
++            ("passport_number", "passportNumber"),
++            ("license_number", "licenseNumber"),
++        ],
++    },
++    Kind {
++        name: "SSH Key",
++        ty: 5,
++        container: "sshKey",
++        fields: &[
++            ("private_key", "privateKey"),
++            ("public_key", "publicKey"),
++            ("fingerprint", "keyFingerprint"),
++        ],
++    },
++];
++
++pub const FIELD_HIDDEN: u64 = 1;
++pub const FIELD_LINKED: u64 = 3;
++
++const KEPT: [&str; 18] = [
++    "id",
++    "organizationId",
++    "folderId",
++    "type",
++    "name",
++    "notes",
++    "favorite",
++    "reprompt",
++    "login",
++    "card",
++    "identity",
++    "secureNote",
++    "sshKey",
++    "fields",
++    "passwordHistory",
++    "key",
++    "revisionDate",
++    "deletedDate",
++];
++
++/// The part of a server item worth keeping on disk; `None` for a type this
++/// build does not know or an item without a name of its own.
++pub fn keep(raw: &Value) -> Option<Value> {
++    kind(raw)?;
++    raw["id"].as_str()?;
++    raw["name"].as_str()?;
++    let mut item: serde_json::Map<_, _> = KEPT
++        .iter()
++        .filter_map(|key| Some(((*key).to_string(), raw.get(key)?.clone())))
++        .collect();
++    if let Some(login) = item.get_mut("login") {
++        settle_uri(login);
++        if let Some(login) = login.as_object_mut() {
++            // nothing here reads a passkey
++            login.remove("fido2Credentials");
++        }
++    }
++    Some(Value::Object(item))
++}
++
++/// Drops the server's `uri`, a copy of the first of `uris` that it would
++/// store as one more; an old item that has nothing else keeps it as its list.
++pub fn settle_uri(login: &mut Value) {
++    let Some(login) = login.as_object_mut() else {
++        return;
++    };
++    let uri = login.remove("uri").unwrap_or_default();
++    let listed = login
++        .get("uris")
++        .and_then(Value::as_array)
++        .is_some_and(|uris| !uris.is_empty());
++    if uri.is_string() && !listed {
++        login.insert(
++            "uris".to_string(),
++            serde_json::json!([{ "uri": uri, "match": null }]),
++        );
++    }
++}
++
++pub fn kind(raw: &Value) -> Option<&'static Kind> {
++    let ty = raw["type"].as_u64()?;
++    KINDS.iter().find(|kind| kind.ty == ty)
++}
++
++pub fn text<'a>(raw: &'a Value, key: &str) -> Option<&'a str> {
++    raw[key].as_str().filter(|s| !s.is_empty())
++}
++
++pub fn list<'a>(raw: &'a Value, key: &str) -> &'a [Value] {
++    raw[key].as_array().map_or(&[], Vec::as_slice)
++}
++
++pub fn reprompts(raw: &Value) -> bool {
++    raw["reprompt"].as_u64().is_some_and(|r| r != 0)
++}
++
++/// The encrypted value of a field by its `rbw item` name; `custom:<n>` is the
++/// n-th custom field, from 0.
++pub fn cipherstring<'a>(raw: &'a Value, field: &str) -> Option<&'a str> {
++    if let Some(n) = field.strip_prefix("custom:") {
++        return text(
++            list(raw, "fields").get(n.parse::<usize>().ok()?)?,
++            "value",
++        );
++    }
++    if matches!(field, "name" | "notes") {
++        return text(raw, field);
++    }
++    let kind = kind(raw)?;
++    let (_, key) = kind.fields.iter().find(|(name, _)| *name == field)?;
++    text(&raw[kind.container], key)
++}
++
++pub fn uris(raw: &Value) -> impl Iterator<Item = &str> {
++    list(&raw["login"], "uris")
++        .iter()
++        .filter_map(|uri| text(uri, "uri"))
++}
++
++/// The names of the fields that have a value.
++pub fn present(raw: &Value) -> Vec<&'static str> {
++    let own = kind(raw).map_or(&[][..], |kind| kind.fields);
++    let mut names: Vec<_> = ["name", "notes"]
++        .into_iter()
++        .chain(own.iter().map(|(name, _)| *name))
++        .filter(|name| cipherstring(raw, name).is_some())
++        .collect();
++    if uris(raw).next().is_some() {
++        names.push("uris");
++    }
++    names
++}
++
++impl Suite {
++    /// The cipherstrings that need the master password again, the same ones
++    /// the agent guards in rbw's entries, here for the trash too.
++    pub fn reprompt_secrets(&self) -> impl Iterator<Item = &str> {
++        const GUARDED: [(&str, &str); 7] = [
++            ("login", "password"),
++            ("login", "totp"),
++            ("card", "number"),
++            ("card", "code"),
++            ("identity", "ssn"),
++            ("identity", "passportNumber"),
++            ("sshKey", "privateKey"),
++        ];
++        self.items
++            .iter()
++            .filter(|raw| reprompts(raw))
++            .flat_map(|raw| {
++                let own = GUARDED.iter().filter_map(|(container, key)| {
++                    text(&raw[container], key)
++                });
++                let custom = list(raw, "fields")
++                    .iter()
++                    .filter(|field| field["type"] == FIELD_HIDDEN)
++                    .filter_map(|field| text(field, "value"));
++                own.chain(custom)
++            })
++    }
++}
++
++#[cfg(test)]
++mod test {
++    use super::*;
++
++    use serde_json::json;
++
++    #[test]
++    fn test_keep() {
++        let raw = json!({
++            "id": "1", "type": 1, "name": "n", "favorite": true,
++            "deletedDate": "d", "data": {}, "attachments": [{"url": "u"}],
++            "login": {
++                "uri": "a", "uris": [{"uri": "a"}], "password": "p",
++                "fido2Credentials": [{}],
++            },
++        });
++        assert_eq!(
++            keep(&raw),
++            Some(json!({
++                "id": "1", "type": 1, "name": "n", "favorite": true,
++                "deletedDate": "d",
++                "login": { "uris": [{"uri": "a"}], "password": "p" },
++            }))
++        );
++        // a type of a later server, and an item sealed whole in `data`
++        assert_eq!(keep(&json!({"id": "1", "type": 6, "name": "n"})), None);
++        assert_eq!(keep(&json!({"id": "1", "type": 1, "name": null})), None);
++    }
++
++    #[test]
++    fn test_settle_uri_keeps_an_only_uri() {
++        let mut login = json!({"uri": "a", "uris": null});
++        settle_uri(&mut login);
++        assert_eq!(login, json!({"uris": [{"uri": "a", "match": null}]}));
++    }
++
++    #[test]
++    fn test_fields() {
++        let raw = json!({
++            "type": 4, "name": "n", "notes": null,
++            "identity": {"company": "c", "city": ""},
++            "fields": [{"type": 1, "name": "x", "value": "v"}],
++        });
++        assert_eq!(present(&raw), ["name", "company"]);
++        assert_eq!(cipherstring(&raw, "company"), Some("c"));
++        assert_eq!(cipherstring(&raw, "custom:0"), Some("v"));
++        assert_eq!(cipherstring(&raw, "custom:1"), None);
++        assert_eq!(cipherstring(&raw, "password"), None);
++    }
++
++    #[test]
++    fn test_reprompt_secrets_reach_the_trash() {
++        let suite = Suite {
++            items: vec![
++                json!({
++                    "type": 1, "reprompt": 1, "deletedDate": "d",
++                    "login": {"username": "u", "password": "p"},
++                    "fields": [
++                        {"type": 0, "value": "open"},
++                        {"type": 1, "value": "hidden"},
++                    ],
++                }),
++                json!({"type": 1, "reprompt": 0, "login": {"password": "q"}}),
++            ],
++            folders: vec![],
++        };
++        assert_eq!(
++            suite.reprompt_secrets().collect::<Vec<_>>(),
++            ["p", "hidden"]
++        );
++    }
++}

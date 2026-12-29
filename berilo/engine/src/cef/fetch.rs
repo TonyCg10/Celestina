@@ -1,6 +1,10 @@
 //! Data fetches outside any page (threat model 5.7: filter lists): one GET
 //! with no cookies, no cache and no credentials, a byte cap and a deadline,
 //! answered as `EngineEvent::Fetched`. Runs on CEF's UI thread.
+//!
+//! A site icon of the vault ([`icon`]) is such a GET that only follows
+//! redirects of its own origin; its bytes are decoded by a view's renderer
+//! and answered as `EngineEvent::Icon`.
 
 use std::{
     collections::HashMap,
@@ -21,6 +25,8 @@ pub struct Fetch {
     deadline: Instant,
     too_large: bool,
     request: Option<Urlrequest>,
+    /// For an icon: the view's browser that decodes it.
+    icon: Option<BrowserHost>,
 }
 
 #[derive(Default)]
@@ -31,6 +37,10 @@ pub struct Fetches {
 
 /// Redirects a fetch follows, each hop checked by [`allowed`].
 const MAX_HOPS: u8 = 5;
+
+/// Most bytes of a site icon, and how long it may take.
+const ICON_MAX_BYTES: usize = 64 * 1024;
+const ICON_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Whether a fetch may go to (or be redirected to) `url`: https only; the
 /// harness also serves plain http on the loopback address.
@@ -48,14 +58,36 @@ fn allowed(url: &str) -> bool {
 
 /// Starts a GET of `url`; the answer comes as `EngineEvent::Fetched`.
 pub fn start(url: &str, max: usize, timeout: Duration) -> FetchId {
-    let id = state::with(|s| {
+    begin(url, max, timeout, None)
+}
+
+/// Starts a GET of the site icon at `url`, decoded by `decoder`'s renderer
+/// (4.4); the answer comes as `EngineEvent::Icon`. Without a decoder
+/// nothing is asked.
+pub fn icon(url: &str, decoder: Option<BrowserHost>) -> FetchId {
+    match decoder {
+        Some(host) => begin(url, ICON_MAX_BYTES, ICON_TIMEOUT, Some(host)),
+        None => {
+            let id = next_id();
+            state::with(|s| s.events.push(no_icon(id)));
+            FetchId(id)
+        }
+    }
+}
+
+fn next_id() -> u32 {
+    state::with(|s| {
         s.fetches.next = s.fetches.next.wrapping_add(1);
         s.fetches.next
     })
-    .unwrap_or(0);
+    .unwrap_or(0)
+}
+
+fn begin(url: &str, max: usize, timeout: Duration, icon: Option<BrowserHost>) -> FetchId {
+    let id = next_id();
     let fetch_id = FetchId(id);
     if !allowed(url) {
-        finish(id, Err(FetchError::NotHttps));
+        answer(id, icon, Err(FetchError::NotHttps));
         return fetch_id;
     }
     state::with(|s| {
@@ -69,6 +101,7 @@ pub fn start(url: &str, max: usize, timeout: Duration) -> FetchId {
                 deadline: Instant::now() + timeout,
                 too_large: false,
                 request: None,
+                icon,
             },
         )
     });
@@ -126,13 +159,30 @@ pub fn expire(now: Instant) {
 
 /// Reports the fetch; `on_request_complete` then finds nothing to report.
 fn finish(id: u32, result: Result<Vec<u8>, FetchError>) {
-    state::with(|s| {
-        s.fetches.live.remove(&id);
-        s.events.push(EngineEvent::Fetched {
+    let icon = state::with(|s| s.fetches.live.remove(&id).and_then(|f| f.icon)).flatten();
+    answer(id, icon, result);
+}
+
+fn no_icon(id: u32) -> EngineEvent {
+    EngineEvent::Icon {
+        id: FetchId(id),
+        picture: None,
+    }
+}
+
+/// The event a finished fetch gives, or the icon's decode.
+fn answer(id: u32, icon: Option<BrowserHost>, result: Result<Vec<u8>, FetchError>) {
+    let event = match (icon, result) {
+        (None, result) => EngineEvent::Fetched {
             id: FetchId(id),
             result,
-        });
-    });
+        },
+        (Some(host), Ok(bytes)) if !bytes.is_empty() => {
+            return super::client::decode_icon(&host, FetchId(id), &bytes);
+        }
+        (Some(_), _) => no_icon(id),
+    };
+    state::with(|s| s.events.push(event));
 }
 
 wrap_urlrequest_client! {
@@ -179,8 +229,9 @@ wrap_urlrequest_client! {
                 }
                 Err(fetch) => fetch,
             };
+            let icon = fetch.icon.clone();
             let result = outcome(fetch, request.as_deref());
-            state::with(|s| s.events.push(EngineEvent::Fetched { id: FetchId(self.id), result }));
+            answer(self.id, icon, result);
         }
 
         fn auth_credentials(
@@ -211,15 +262,27 @@ fn follow(fetch: Fetch, request: Option<&Urlrequest>) -> Result<Fetch, Fetch> {
         .and_then(|base| base.join(&location))
         .map(String::from);
     match next {
-        Ok(next) if fetch.hops < MAX_HOPS && allowed(&next) && !fetch.too_large => Ok(Fetch {
-            url: next,
-            hops: fetch.hops + 1,
-            bytes: Vec::new(),
-            request: None,
-            ..fetch
-        }),
+        Ok(next)
+            if fetch.hops < MAX_HOPS
+                && allowed(&next)
+                && !fetch.too_large
+                && (fetch.icon.is_none() || same_origin(&fetch.url, &next)) =>
+        {
+            Ok(Fetch {
+                url: next,
+                hops: fetch.hops + 1,
+                bytes: Vec::new(),
+                request: None,
+                ..fetch
+            })
+        }
         _ => Err(fetch),
     }
+}
+
+fn same_origin(a: &str, b: &str) -> bool {
+    let origin = |u: &str| url::Url::parse(u).ok().map(|u| u.origin());
+    origin(a).is_some_and(|a| Some(a) == origin(b))
 }
 
 fn outcome(fetch: Fetch, request: Option<&Urlrequest>) -> Result<Vec<u8>, FetchError> {

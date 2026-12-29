@@ -15,8 +15,8 @@ use super::filters::Verdict;
 use super::requests::{self, Held};
 use super::state::{self, Pictures};
 use crate::seam::{
-    page_text, CertError, Cursor, EditState, EngineEvent, PageMenu, Request, ResourceVerdict,
-    FAVICON_MAX, MENU_TEXT_MAX, STATUS_MAX, TOOLTIP_MAX,
+    page_text, CertError, Cursor, EditState, EngineEvent, FetchId, PageMenu, Request,
+    ResourceVerdict, FAVICON_MAX, MENU_TEXT_MAX, STATUS_MAX, TOOLTIP_MAX,
 };
 
 /// A dialog's message, origin and default text are cut to this many
@@ -305,33 +305,67 @@ wrap_download_image_callback! {
 
     impl DownloadImageCallback {
         fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: c_int, image: Option<&mut Image>) {
-            let Some(image) = image else { return };
-            let (mut width, mut height) = (0, 0);
-            let Some(bitmap) = image.as_bitmap(
-                1.0,
-                ColorType::RGBA_8888,
-                AlphaType::POSTMULTIPLIED,
-                Some(&mut width),
-                Some(&mut height),
-            ) else {
+            let Some((rgba, size)) = image.and_then(|image| bitmap_pixels(image)) else {
                 return;
             };
-            let len = bitmap.size();
-            if len > (FAVICON_MAX * FAVICON_MAX * 4) as usize {
-                return;
-            }
-            let mut data = vec![0; len];
-            let copied = bitmap.data(Some(&mut data), 0);
-            data.truncate(copied);
             // The page may have left the site the icon was asked for.
             if page_site(self.browser) != self.site {
                 return;
             }
-            if let Some((rgba, size)) = crate::seam::favicon_pixels(width, height, data) {
-                state::emit(self.browser, |view| EngineEvent::Favicon { view, rgba, size });
-            }
+            state::emit(self.browser, |view| EngineEvent::Favicon { view, rgba, size });
         }
     }
+}
+
+/// The RGBA pixels of a bitmap CEF decoded, within the favicon bounds.
+fn bitmap_pixels(image: &Image) -> Option<(Vec<u8>, (u32, u32))> {
+    let (mut width, mut height) = (0, 0);
+    let bitmap = image.as_bitmap(
+        1.0,
+        ColorType::RGBA_8888,
+        AlphaType::POSTMULTIPLIED,
+        Some(&mut width),
+        Some(&mut height),
+    )?;
+    let len = bitmap.size();
+    if len > (FAVICON_MAX * FAVICON_MAX * 4) as usize {
+        return None;
+    }
+    let mut data = vec![0; len];
+    let copied = bitmap.data(Some(&mut data), 0);
+    data.truncate(copied);
+    crate::seam::favicon_pixels(width, height, data)
+}
+
+wrap_download_image_callback! {
+    pub struct IconReady {
+        id: u32,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: c_int, image: Option<&mut Image>) {
+            let picture = image.and_then(|image| bitmap_pixels(image));
+            let id = FetchId(self.id);
+            state::with(|s| s.events.push(EngineEvent::Icon { id, picture }));
+        }
+    }
+}
+
+/// Decodes a vault site icon's bytes in `host`'s renderer (4.4: the main
+/// process decodes no image from the network), from a `data:` URL so that
+/// nothing is asked of the network again.
+pub(super) fn decode_icon(host: &BrowserHost, id: FetchId, bytes: &[u8]) {
+    let encoded = CefString::from(&base64_encode(Some(bytes))).to_string();
+    // The decoder reads the content, whatever type the label says.
+    let url = format!("data:image/png;base64,{encoded}");
+    let mut callback = IconReady::new(id.0);
+    host.download_image(
+        Some(&url.as_str().into()),
+        1,
+        FAVICON_REQUEST,
+        0,
+        Some(&mut callback),
+    );
 }
 
 /// The origin of the page `browser` shows, as far as its address names one.

@@ -2,11 +2,12 @@
 
 use berilo_core::{Profile, TabId, TabState};
 use celestina_app::{
-    controls::{icon_button, Label},
+    controls::{icon_button, spinner_of, Label},
     Key, ViewCx,
 };
 use celestina_app_pieces::tile_selected;
 use celestina_paint::{Role, ShapePath, Weight};
+use celestina_tokens::icon;
 use celestina_ui::{view, DrawPart, DrawShape, Ink, View};
 
 use crate::web::frame::{self, reshape, wash};
@@ -119,7 +120,7 @@ pub fn card_origin(ui: &Ui, window_w: f32) -> (f32, f32) {
     (within(x, suggestions::WIDTH, window_w), under_bar(ui))
 }
 
-/// Where the vault panel and the permission sheets hang.
+/// Where the permission sheets hang, and the vault menu before its key is laid out.
 pub fn anchor(ui: &Ui, window_w: f32) -> (f32, f32) {
     let (x, _) = address_span(ui, window_w);
     (within(x, sheets::ANCHOR_WIDTH, window_w), under_bar(ui))
@@ -231,25 +232,16 @@ fn tab_tile(
     )
 }
 
-/// Says which block starts: a line with the block's icon.
-fn separator(ui: &Ui, icon: &'static str) -> View {
-    let line = |name| {
-        view::row(Key::named(name))
-            .height(1.0) // style: allow fixed geometry
-            .grow()
-            .fill(Role::Divider)
-    };
-    centred(view::row(Key::named(icon)))
-        .size(ui.frame().element - 8.0, 16.0) // style: allow fixed geometry
-        .gap(3.0) // style: allow off the spacing ladder
-        .child(line("rail-line-before"))
-        .child(glyph(
-            Key::named("rail-line-icon"),
-            icon,
-            12.0,
-            Role::TextLo,
-        ))
-        .child(line("rail-line-after"))
+/// Divides the column's blocks, as the shell's menus divide theirs.
+fn separator(ui: &Ui, name: &'static str) -> View {
+    centred(view::row(Key::named(name)))
+        .size(ui.frame().element - 8.0, 9.0) // style: allow fixed geometry
+        .child(
+            view::row(Key::named("rail-line"))
+                .height(1.0) // style: allow fixed geometry
+                .grow()
+                .fill(Role::Divider),
+        )
 }
 
 fn profile_tile(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
@@ -304,10 +296,13 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         .gap(TAB_GAP);
     let mut first = true;
     for block in &ui.settings_values().column_order {
-        let (icon, views) = match block {
-            ColumnItem::Profile => (Some("folder"), vec![profile_tile(ui, profile, cx)]),
+        let (line, views) = match block {
+            ColumnItem::Profile => (
+                Some("rail-line-profile"),
+                vec![profile_tile(ui, profile, cx)],
+            ),
             ColumnItem::Pinned => (
-                Some("pin"),
+                Some("rail-line-pinned"),
                 profile
                     .pinned
                     .iter()
@@ -316,7 +311,7 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             ),
             ColumnItem::Tabs => (
                 // The empty list keeps its room, without a line over nothing.
-                (!ui.shown_tabs(profile).is_empty()).then_some("app-window"),
+                (!ui.shown_tabs(profile).is_empty()).then_some("rail-line-tabs"),
                 vec![tab_list(ui, profile, cx)],
             ),
             ColumnItem::NewTab => (None, vec![new_tab_tile(ui, cx)]),
@@ -325,7 +320,7 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             continue;
         }
         if !first {
-            col = col.children(icon.map(|icon| separator(ui, icon)));
+            col = col.children(line.map(|name| separator(ui, name)));
         }
         first = false;
         col = col.children(views);
@@ -376,6 +371,24 @@ fn space_selector(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     area
 }
 
+/// Reload, whose glyph turns while the reload it asked for runs.
+pub(super) fn reload_button(ui: &Ui, cx: &ViewCx<'_>) -> View {
+    let key = k_reload();
+    let mut button = icon_button(key, "view-refresh", Label::new(copy::RELOAD), true, cx);
+    if ui
+        .active
+        .is_some_and(|tab| ui.web.loading.reloading(tab.0, cx.now))
+    {
+        button.children = vec![spinner_of(
+            Key::named("reload-spin"),
+            icon::SM,
+            Role::TextHi,
+            cx,
+        )];
+    }
+    button
+}
+
 /// One item of the bar; the address brings the fills that centre it and the
 /// share's stop.
 fn bar_item(ui: &Ui, profile: &Profile, item: BarItem, cx: &ViewCx<'_>) -> Vec<View> {
@@ -396,12 +409,7 @@ fn bar_item(ui: &Ui, profile: &Profile, item: BarItem, cx: &ViewCx<'_>) -> Vec<V
             Label::new(copy::FORWARD),
             ui.history.1,
         )],
-        BarItem::Reload => vec![nav(
-            k_reload(),
-            "view-refresh",
-            Label::new(copy::RELOAD),
-            true,
-        )],
+        BarItem::Reload => vec![button(reload_button(ui, cx))],
         BarItem::Home => vec![nav(
             k_home(),
             "go-home",

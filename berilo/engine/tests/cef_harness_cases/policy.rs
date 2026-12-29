@@ -3,7 +3,7 @@
 use std::{
     io::{Read, Write},
     net::TcpListener,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 
@@ -15,6 +15,9 @@ use berilo_engine::{
 use super::{click_at, next_request, serve, serve_redirect, title, Harness, FRAME_PHISH};
 
 const WAIT: Duration = Duration::from_secs(8);
+
+/// The first line of every request a server got.
+type Seen = Arc<Mutex<Vec<String>>>;
 
 /// Every value of the policy, for the preferences.
 fn every_value() -> Vec<Policy> {
@@ -98,11 +101,11 @@ fn under(
 }
 
 /// A server that keeps the first line of every request and answers `html`.
-fn listen(html: &'static str) -> Result<(u16, Arc<Mutex<Vec<String>>>), String> {
+fn listen(html: &'static str) -> Result<(u16, Seen), String> {
     listen_on(0, html)
 }
 
-fn listen_on(port: u16, html: &'static str) -> Result<(u16, Arc<Mutex<Vec<String>>>), String> {
+fn listen_on(port: u16, html: &'static str) -> Result<(u16, Seen), String> {
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -137,6 +140,20 @@ pub fn environment_proxy() {
     }
 }
 
+/// The proxy the environment names, listening from the first case that wants
+/// it, and what it was asked.
+fn listen_as_environment_proxy() -> Result<Seen, String> {
+    static PROXY: OnceLock<Result<Seen, String>> = OnceLock::new();
+    PROXY
+        .get_or_init(|| {
+            let named = std::env::var("http_proxy").map_err(|e| e.to_string())?;
+            let port = named.rsplit(':').next().and_then(|p| p.parse().ok());
+            let (_, seen) = listen_on(port.ok_or("no port")?, "<title>proxied</title>")?;
+            Ok(seen)
+        })
+        .clone()
+}
+
 /// `*.berilo.example` answers on this machine: a public name for the checks
 /// that spare local hosts.
 pub const RESOLVER: &str = "MAP *.berilo.example 127.0.0.1";
@@ -145,9 +162,7 @@ pub const RESOLVER: &str = "MAP *.berilo.example 127.0.0.1";
 /// server takes everything; all on a live profile and on a new one.
 pub fn proxy_follows_the_policy(h: &mut Harness) -> Result<(), String> {
     let port = serve("<title>direct</title>")?;
-    let named = std::env::var("http_proxy").map_err(|e| e.to_string())?;
-    let environment = named.rsplit(':').next().and_then(|p| p.parse().ok());
-    listen_on(environment.ok_or("no port")?, "<title>proxied</title>")?;
+    listen_as_environment_proxy()?;
     let (server, seen) = listen("<title>manual</title>")?;
     let url = format!("http://web.berilo.example:{port}/");
     let cases = [
@@ -185,6 +200,68 @@ pub fn proxy_follows_the_policy(h: &mut Harness) -> Result<(), String> {
         return Err(format!("the named server saw {through} requests"));
     }
     Ok(())
+}
+
+/// What belongs to no page (site icons, filter lists) goes where the policy
+/// sends pages, also after it changes. The host is a public name, which
+/// Chromium does not spare from a proxy as it does loopback; without one it
+/// answers on this machine and gets a TLS greeting there.
+pub fn fetches_follow_the_proxy(h: &mut Harness) -> Result<(), String> {
+    let (port, direct) = listen("")?;
+    let environment = listen_as_environment_proxy()?;
+    let (server, manual) = listen("")?;
+    let count = |seen: &Seen| seen.lock().map(|s| s.len()).unwrap_or(0);
+    let named = || ProxyPolicy::Server(format!("http://127.0.0.1:{server}"));
+    let mut wrong = Vec::new();
+    for (n, (proxy, wanted)) in [
+        (ProxyPolicy::Direct, 0),
+        (named(), 2),
+        (ProxyPolicy::System, 1),
+        (ProxyPolicy::Direct, 0),
+        (named(), 2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let label = format!("step {n}, {proxy:?}");
+        let policy = Policy {
+            proxy,
+            ..Policy::default()
+        };
+        // Not `under`: each value replaces the one before it.
+        h.engine.set_policy(&policy).map_err(|e| e.to_string())?;
+        for kind in ["icon", "list"] {
+            let servers = [&direct, &environment, &manual];
+            let before = servers.map(count);
+            let host = format!("{kind}{n}.berilo.example:{port}");
+            let url = format!("https://{host}/x");
+            if kind == "icon" {
+                super::icons::icon(h, &url)?;
+            } else {
+                let id = h.engine.fetch(&url, 1024, WAIT);
+                let _refused = super::fetched(h, id).ok_or("no answer to the fetch")?;
+            }
+            let asked: Vec<usize> = (0..3).filter(|&i| count(servers[i]) > before[i]).collect();
+            let tunnel = wanted == 0
+                || servers[wanted]
+                    .lock()
+                    .is_ok_and(|s| s.iter().any(|l| l.starts_with(&format!("CONNECT {host} "))));
+            if asked != [wanted] || !tunnel {
+                wrong.push(format!("{label}: {kind} asked {asked:?}, not [{wanted}]"));
+            }
+        }
+    }
+    h.engine
+        .set_policy(&Policy::default())
+        .map_err(|e| e.to_string())?;
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "0 direct, 1 environment, 2 named: {}",
+            wrong.join("; ")
+        ))
+    }
 }
 
 const COOKIE_FRAME: &str = "<script>\

@@ -55,6 +55,18 @@ fn is_known_public_suffix(name: &str) -> bool {
     psl::suffix(name.as_bytes()).is_some_and(|s| s.is_known() && s.as_bytes() == name.as_bytes())
 }
 
+/// Whether `name` is a host of the public Internet: under a known public
+/// suffix, not the suffix itself and not a local name or an address.
+pub fn is_public_name(name: &str) -> bool {
+    let Ok(Host::Domain(name)) = Host::parse(name) else {
+        return false;
+    };
+    let name = name.trim_end_matches('.');
+    !is_local_host(&Host::Domain(name))
+        && psl::suffix(name.as_bytes())
+            .is_some_and(|s| s.is_known() && s.as_bytes().len() < name.len())
+}
+
 /// Whether a certificate error on this host may be passed (D3): loopback and
 /// private addresses, `localhost`, single-label names that are not a public
 /// suffix, and the local suffixes. Never a public host.

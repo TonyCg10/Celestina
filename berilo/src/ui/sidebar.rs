@@ -9,9 +9,9 @@ use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, View};
 
 use super::{
-    address, centred, dot, glyph, k_back, k_forward, k_home, k_new_tab, k_profile, k_reload,
-    k_sidebar, line, list, pins::pin_grid, spaces, tabs::tab_row, text_style, Held, Ui, SIDE_PAD,
-    TAB_GAP, TAB_RADIUS, TOP_ROW,
+    address, centred, dot, glyph, k_back, k_forward, k_home, k_new_tab, k_profile, k_sidebar, line,
+    list, pins::pin_grid, rail, spaces, tabs::tab_row, text_style, Held, Ui, SIDE_PAD, TAB_GAP,
+    TAB_RADIUS, TOP_ROW,
 };
 use crate::copy;
 
@@ -60,13 +60,7 @@ fn top_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             ui.history.1,
             cx,
         ))
-        .child(icon_button(
-            k_reload(),
-            "view-refresh",
-            Label::new(copy::RELOAD),
-            true,
-            cx,
-        ))
+        .child(rail::reload_button(ui, cx))
         .child(icon_button(
             k_home(),
             "go-home",

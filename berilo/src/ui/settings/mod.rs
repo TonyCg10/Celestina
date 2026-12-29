@@ -1,7 +1,6 @@
 //! Ajustes in the window: the state around `berilo-settings-ui`'s page, the facts and cards the window adds to it, and its events as effects.
 
 pub mod packages;
-pub mod vault_page;
 
 use berilo_core::{import::Browser, permissions::Kind};
 use celestina_app::{
@@ -21,10 +20,11 @@ use crate::{
     prefs::{ActionId, DownloadFolder, LiveId, Section, Settings, ShortcutId},
     prefs_ui::{self, info_row, BlockerShown, Event, Extras, Facts, ListData, ListRow, Page},
     prompts::{SiteRow, What},
+    web::vault_page::group,
 };
 
+pub use crate::web::vault_page::{self, OwnShown, VaultOff, VaultSettingsShown};
 pub use packages::{AddedLine, InstallShown, PackageRow, PackagesShown, PermLine, UpdateShown};
-pub use vault_page::{VaultOff, VaultSettingsShown};
 
 /// What the settings page holds beside the profile.
 #[derive(Debug)]
@@ -76,17 +76,6 @@ impl Default for State {
             permission_sites: (Vec::new(), 0),
         }
     }
-}
-
-/// The label of a section, over its rows, inside one card.
-fn group(name: &str, label: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
-    let mut children = vec![celestina_app::controls::section_label(
-        Key::named(&format!("{name}-label")),
-        label,
-        cx,
-    )];
-    children.extend(rows);
-    card(Key::named(name), children, cx)
 }
 
 fn permission_list(rows: &[ListRow]) -> ListData {
@@ -185,7 +174,21 @@ fn facts(ui: &Ui, profile: Option<&berilo_core::Profile>) -> Facts {
 fn extras(ui: &Ui, cx: &ViewCx<'_>) -> Extras {
     let mut extras = Extras::default();
     match ui.settings.page.section() {
-        Section::Vault => extras.cards.push(vault_page::view(ui, cx)),
+        Section::Vault => {
+            // Group 1 is "Desbloqueo".
+            extras
+                .rows
+                .extend(vault_page::own_row(ui.settings.vault.as_ref(), cx).map(|row| (1, row)));
+            extras.cards.push(vault_page::view(
+                &vault_page::Page {
+                    vault: ui.settings.vault.as_ref(),
+                    values: &ui.settings.values,
+                    email_invalid: ui.settings.email_invalid,
+                    confirm_disconnect: ui.settings.confirm_disconnect,
+                },
+                cx,
+            ));
+        }
         Section::Packages => {
             extras.head = Some(packages::head(cx));
             extras.cards.push(packages::view(ui, cx));
@@ -354,12 +357,15 @@ impl Ui {
         self.settings.engine_weeks = weeks;
     }
 
-    pub fn set_vault_settings(&mut self, shown: Option<VaultSettingsShown>) {
-        // A question asked about one state never answers for another.
-        if self.settings.vault != shown {
-            self.settings.confirm_disconnect = false;
+    /// `true` when the page shows something else now.
+    pub fn set_vault_settings(&mut self, shown: Option<VaultSettingsShown>) -> bool {
+        if self.settings.vault == shown {
+            return false;
         }
+        // A question asked about one state never answers for another.
+        self.settings.confirm_disconnect = false;
         self.settings.vault = shown;
+        true
     }
 
     /// The sheet of the per-site dark choices, with what it lists now.
@@ -560,8 +566,8 @@ impl Ui {
             return None;
         }
         if self.settings.page.section() == Section::Vault && !self.settings.page.over() {
-            if let Some(effects) = vault_page::click(self, key) {
-                return Some(effects);
+            if let Some(click) = vault_page::click(self.settings.vault.as_ref(), key) {
+                return Some(self.vault_page_click(click));
             }
         }
         let facts = facts(self, Some(profile));
@@ -573,15 +579,22 @@ impl Ui {
     }
 
     fn after_page(&mut self, events: Vec<Event>) -> Vec<Effect> {
-        self.arrived_if_moved();
-        self.page_events(events)
+        let arrived = self.arrived_if_moved();
+        let mut effects = self.page_events(events);
+        if arrived && self.settings.page.section() == Section::Vault {
+            effects.push(Effect::VaultAskOwn);
+        }
+        effects
     }
 
-    fn arrived_if_moved(&mut self) {
+    /// `true` when the shown section changed.
+    fn arrived_if_moved(&mut self) -> bool {
         let now = self.settings.page.section();
-        if std::mem::replace(&mut self.settings.seen, now) != now {
+        let moved = std::mem::replace(&mut self.settings.seen, now) != now;
+        if moved {
             self.arrived();
         }
+        moved
     }
 
     /// The page's events as the window's effects.
@@ -633,6 +646,27 @@ impl Ui {
     pub fn settings_type(&mut self, id: &str) -> Vec<Effect> {
         let events = self.settings.page.type_text(id, &self.settings.values);
         self.page_events(events)
+    }
+
+    fn vault_page_click(&mut self, click: vault_page::Click) -> Vec<Effect> {
+        use vault_page::Click;
+        match click {
+            Click::Nothing => Vec::new(),
+            Click::Connect => vec![Effect::ReadVaultEmail],
+            Click::LockNow => vec![Effect::VaultLockNow],
+            Click::OwnSet => vec![Effect::VaultOwnSet],
+            Click::OwnRemove => vec![Effect::VaultOwnRemove],
+            Click::Reset => vec![Effect::VaultReset],
+            Click::Disconnect => {
+                // The first press asks, the second does it.
+                let sure = std::mem::replace(&mut self.settings.confirm_disconnect, true);
+                if !sure {
+                    return Vec::new();
+                }
+                self.settings.confirm_disconnect = false;
+                vec![Effect::VaultDisconnect]
+            }
+        }
     }
 
     /// The vault page's "Conectar": checks the address the field held.

@@ -19,6 +19,10 @@ use crate::{copy, prompt::Prompt};
 
 pub const IDLE_CANCEL: Duration = Duration::from_secs(120);
 const SIZE: (u32, u32) = (420, 300);
+/// The next two hold their buttons and lines at the largest text scale, which
+/// is not known when the window is made.
+const SIZE_THREE_BUTTONS: (u32, u32) = (610, 310);
+const SIZE_WARNING: (u32, u32) = (420, 380);
 /// Dialog padding and gaps (preview); token candidates.
 const PAD: f32 = 24.0;
 const GAP: f32 = 12.0;
@@ -30,6 +34,9 @@ fn k_field() -> Key {
 fn k_cancel() -> Key {
     Key::named("pin-cancel")
 }
+fn k_master() -> Key {
+    Key::named("pin-master")
+}
 fn k_ok() -> Key {
     Key::named("pin-ok")
 }
@@ -37,6 +44,7 @@ fn k_ok() -> Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
     Submit,
+    UseMaster,
     Cancel,
 }
 
@@ -45,6 +53,7 @@ fn action(ev: &UiEvent) -> Option<Act> {
         UiEvent::Activate(key) if key == k_field() => Some(Act::Submit),
         UiEvent::Click(key) | UiEvent::Activate(key) if key == k_ok() => Some(Act::Submit),
         UiEvent::Click(key) | UiEvent::Activate(key) if key == k_cancel() => Some(Act::Cancel),
+        UiEvent::Click(key) | UiEvent::Activate(key) if key == k_master() => Some(Act::UseMaster),
         UiEvent::Escape => Some(Act::Cancel),
         _ => None,
     }
@@ -57,8 +66,14 @@ pub enum Msg {
     Idle(u64),
 }
 
-/// The answer the window leaves behind: the secret, or `None` (cancel).
-pub type Answer = Arc<Mutex<Option<Secret>>>;
+pub enum Choice {
+    Pin(Secret),
+    /// The button of the own password's unlock.
+    UseMaster,
+}
+
+/// The answer the window leaves behind; `None` is a cancel.
+pub type Answer = Arc<Mutex<Option<Choice>>>;
 
 pub struct Dialog {
     prompt: Prompt,
@@ -85,13 +100,24 @@ impl Dialog {
         }
     }
 
-    pub fn options() -> WindowOptions {
+    fn size(prompt: &Prompt) -> (u32, u32) {
+        if prompt.offers_master() {
+            SIZE_THREE_BUTTONS
+        } else if prompt.warning().is_some() {
+            SIZE_WARNING
+        } else {
+            SIZE
+        }
+    }
+
+    pub fn options(prompt: &Prompt) -> WindowOptions {
+        let size = Self::size(prompt);
         WindowOptions {
             app_id: "org.celestina.Berilo.Pinentry",
-            title: copy::TITLE.to_owned(),
-            size: SIZE,
-            min_size: Some(SIZE),
-            max_size: Some(SIZE),
+            title: prompt.title().to_owned(),
+            size,
+            min_size: Some(size),
+            max_size: Some(size),
             shortcuts: Vec::new(),
             exit_after: None,
             metrics: false,
@@ -119,9 +145,16 @@ impl Dialog {
             return;
         }
         if let Ok(mut answer) = self.answer.lock() {
-            *answer = Some(self.field.take());
+            *answer = Some(Choice::Pin(self.field.take()));
         }
         cx.quit();
+    }
+
+    fn choose_master(&mut self) {
+        self.field.clear();
+        if let Ok(mut answer) = self.answer.lock() {
+            *answer = Some(Choice::UseMaster);
+        }
     }
 
     fn cancel(&mut self, cx: &mut AppCx<'_>) {
@@ -143,16 +176,23 @@ fn text(key: &'static str, s: &str, size: f32, weight: Weight, role: Role) -> Vi
     )
 }
 
+/// A button with no plate until the pointer comes: the toolkit's way out
+/// outside an app window, which the preview draws in this one.
+fn ghost(key: Key, label: &str, cx: &ViewCx<'_>) -> View {
+    let mut theme = cx.theme.clone();
+    theme.control.cancel_plate = false;
+    let cx = ViewCx {
+        theme: &theme,
+        ..*cx
+    };
+    button(key, label, ButtonKind::Cancel, true, &cx)
+}
+
 impl App for Dialog {
     type Message = Msg;
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
         let ts = &cx.theme.type_scale;
-        let main = if self.prompt.kind == Some(crate::prompt::Kind::Master) {
-            copy::UNLOCK
-        } else {
-            copy::CONTINUE
-        };
         let mut col = view::col(Key::named("pin-card"))
             // The window's root: nothing above it would stretch it.
             .size(cx.size.0, cx.size.1)
@@ -162,7 +202,7 @@ impl App for Dialog {
             .child(view::icon(Key::named("pin-icon"), "lock", ICON).tint(Role::TextHi))
             .child(text(
                 "pin-title",
-                copy::TITLE,
+                self.prompt.title(),
                 ts.row_title,
                 Weight::Semibold,
                 Role::TextHi,
@@ -187,6 +227,18 @@ impl App for Dialog {
                 self.prompt.error().as_deref(),
                 cx,
             ));
+        if let Some(warning) = self.prompt.warning() {
+            col = col.child(
+                text(
+                    "pin-warning",
+                    warning,
+                    ts.caption,
+                    Weight::Regular,
+                    Role::TextHi,
+                )
+                .wrap(),
+            );
+        }
         if self.caps {
             col = col.child(text(
                 "pin-caps",
@@ -205,9 +257,12 @@ impl App for Dialog {
                 Role::TextFaint,
             ));
         }
+        let mut actions = view::row(Key::named("pin-actions")).gap(GAP);
+        if self.prompt.offers_master() {
+            actions = actions.child(ghost(k_master(), copy::USE_MASTER, cx));
+        }
         col.child(
-            view::row(Key::named("pin-actions"))
-                .gap(GAP)
+            actions
                 .child(view::row(Key::named("pin-space")).grow())
                 .child(button(
                     k_cancel(),
@@ -218,7 +273,7 @@ impl App for Dialog {
                 ))
                 .child(button(
                     k_ok(),
-                    main,
+                    self.prompt.action(),
                     ButtonKind::Main,
                     !self.field.is_empty(),
                     cx,
@@ -231,6 +286,10 @@ impl App for Dialog {
         self.caps = cx.modifiers().caps_lock;
         match action(&ev) {
             Some(Act::Submit) => self.submit(cx),
+            Some(Act::UseMaster) => {
+                self.choose_master();
+                cx.quit();
+            }
             Some(Act::Cancel) => self.cancel(cx),
             None => {}
         }
@@ -276,7 +335,112 @@ impl App for Dialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prompt::{Fault, Kind};
+    use celestina_app::{controls::testing::texts, ControlSurface, SurfaceLook};
+    use celestina_paint::{default_font_dirs, TextSystem, Theme};
+    use celestina_ui::Tree;
     use celestina_wayland::{InputEvent, Modifiers};
+
+    const KINDS: [Kind; 11] = [
+        Kind::Master,
+        Kind::Own,
+        Kind::OwnNew,
+        Kind::OwnRepeat,
+        Kind::ApiId,
+        Kind::ApiSecret,
+        Kind::CodeApp,
+        Kind::CodeEmail,
+        Kind::CodeKey,
+        Kind::CodeOther,
+        Kind::Generic,
+    ];
+
+    fn dialog(kind: Kind, fault: Option<Fault>) -> Dialog {
+        let prompt = Prompt {
+            kind: Some(kind),
+            fault,
+        };
+        Dialog::new(prompt, "a@b.c".into(), None, Answer::default())
+    }
+
+    fn size_of(dialog: &Dialog) -> (f32, f32) {
+        let (w, h) = Dialog::size(&dialog.prompt);
+        (w as f32, h as f32)
+    }
+
+    fn drawn(dialog: &Dialog, theme: &Theme) -> View {
+        let look = SurfaceLook {
+            theme,
+            size: size_of(dialog),
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        let tree = Tree::new(false, theme);
+        ControlSurface::new().build(&look, &tree, std::time::Instant::now(), |cx| {
+            dialog.view(cx)
+        })
+    }
+
+    fn words(dialog: &Dialog) -> Vec<String> {
+        let mut out = Vec::new();
+        texts(&drawn(dialog, &Theme::dark().windowed()), &mut out);
+        out
+    }
+
+    #[test]
+    fn only_the_own_unlock_offers_the_master_password() {
+        for kind in KINDS {
+            let has = words(&dialog(kind, None)).contains(&copy::USE_MASTER.to_owned());
+            assert_eq!(has, kind == Kind::Own, "{kind:?}");
+            let warns = words(&dialog(kind, None)).contains(&copy::OWN_WARNING.to_owned());
+            assert_eq!(warns, kind == Kind::OwnNew, "{kind:?}");
+        }
+    }
+
+    /// With the suite's own font: nothing passes the side padding or the
+    /// window's bottom, with an error and the Caps Lock line. The two prompts
+    /// with more in them hold at every text scale.
+    #[test]
+    fn every_prompt_fits_its_window() -> Result<(), Box<dyn std::error::Error>> {
+        let mut fonts = TextSystem::new(&default_font_dirs())?;
+        for (kind, scale) in KINDS
+            .map(|kind| (kind, 1.0))
+            .into_iter()
+            .chain([Kind::Own, Kind::OwnNew].map(|kind| (kind, 1.15)))
+            .chain([Kind::Own, Kind::OwnNew].map(|kind| (kind, 1.3)))
+        {
+            let theme = Theme::dark().windowed().scaled(scale);
+            let mut dialog = dialog(kind, Some(Fault::Mismatch));
+            dialog.caps = true;
+            let size = size_of(&dialog);
+            let mut tree = Tree::new(false, &theme);
+            tree.apply(drawn(&dialog, &theme), std::time::Instant::now());
+            tree.layout(size, &mut fonts, 1.0);
+            for id in tree.paint_order() {
+                let (key, r) = (tree.key_of(id), tree.rect(id));
+                let inside =
+                    r.x >= PAD - 0.5 && r.x + r.w <= size.0 - PAD + 0.5 && r.y + r.h <= size.1;
+                assert!(
+                    inside || key == Key::named("pin-card"),
+                    "{kind:?} at {scale}: {key:?} at {r:?} in {size:?}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn use_master_answers_without_what_was_typed() {
+        for event in [UiEvent::Click(k_master()), UiEvent::Activate(k_master())] {
+            assert_eq!(action(&event), Some(Act::UseMaster));
+        }
+        let mut d = dialog(Kind::Own, None);
+        d.field.type_key(key('x'));
+        d.choose_master();
+        assert!(d.field.is_empty());
+        let left = d.answer.lock().ok().and_then(|mut a| a.take());
+        assert!(matches!(left, Some(Choice::UseMaster)));
+    }
 
     fn key(c: char) -> InputEvent {
         InputEvent::Key {

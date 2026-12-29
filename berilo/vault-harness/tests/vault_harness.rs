@@ -1,7 +1,7 @@
 //! Berilo's vault against a local Vaultwarden (threat model 7): its own
 //! accounts, the suite's rbw build and a test pinentry. Run on demand:
 //!   BERILO_TEST_RBW_DIR=<dir with rbw, rbw-agent> \
-//!   cargo test -p berilo --features vault-harness --test vault_harness
+//!   cargo test -p berilo-vault-harness --features vault-harness --test vault_harness
 
 use std::{
     net::TcpListener,
@@ -13,13 +13,17 @@ use std::{
 use berilo::{
     instance::Nonces,
     vault::{
-        self,
-        fill::{Seen, Target},
-        panel::{Panel, Pick, Status},
+        self, matching,
+        menu::Status,
         rbw::{Call, Env, Expected, Failure, Paths, Rbw},
     },
 };
-use berilo_engine::ViewId;
+use url::Url;
+
+#[path = "vault/items.rs"]
+mod items;
+#[path = "vault/own.rs"]
+mod own;
 
 const PASSWORD: &str = "pw-correct-horse";
 
@@ -166,17 +170,6 @@ fn login(a: &Account) -> Result<(), Failure> {
     a.rbw.run(&berilo::vault::rbw::Call::Login, "n").map(|_| ())
 }
 
-fn target(url: &str) -> Target {
-    Target {
-        frame_id: "f".into(),
-        frame_url: url.into(),
-        top_url: url.into(),
-        commits: 1,
-        cert_exception: false,
-        devtools: false,
-    }
-}
-
 const ITEMS: &str = r#"[
  {"name":"Banco","user":"toni","password":"s3cr3t-banco","uris":["https://banco.example/login"],"totp":"JBSWY3DPEHPK3PXP"},
  {"name":"Paypal","user":"toni","password":"s3cr3t-pp","uris":["https://paypal.com"]},
@@ -209,30 +202,23 @@ fn run(dir: &Path, rbw_dir: &Path) -> Result<Vec<String>, String> {
     );
 
     let items = vault::list(&a.rbw).unwrap_or_default();
-    let mut panel = Panel::new(ViewId(1), Some(target("https://clientes.banco.example/")));
-    panel.set_items(items.clone());
-    let rows: Vec<String> = panel.rows().iter().map(|i| i.name.clone()).collect();
+    let offered = |frame: &str| -> Vec<String> {
+        Url::parse(frame)
+            .map(|url| matching::for_frame(&items, &url))
+            .unwrap_or_default()
+            .iter()
+            .map(|i| i.name.clone())
+            .collect()
+    };
     check(
         "fill_matches_frame_origin_only",
-        rows == ["Banco"],
+        offered("https://clientes.banco.example/") == ["Banco"],
         &mut failures,
     );
-    let mut seen = Seen::default();
-    seen.record(
-        &items
-            .iter()
-            .find(|i| i.name == "Banco")
-            .map(|i| i.id.clone())
-            .unwrap_or_default(),
-        "clientes.banco.example",
-        "x",
-    );
-    let filled = match panel.choose(0, &seen) {
-        Some(Pick::Fill { item, .. }) => {
-            vault::password(&a.rbw, &item, &|c: &Call| a.rbw.run(c, "n")).ok()
-        }
-        _ => None,
-    };
+    let filled = items
+        .iter()
+        .find(|i| i.name == "Banco")
+        .and_then(|i| vault::password(&a.rbw, &i.id, &|c: &Call| a.rbw.run(c, "n")).ok());
     check(
         "password_read_for_one_fill",
         filled.as_ref().and_then(|s| s.as_str()) == Some("s3cr3t-banco"),
@@ -250,12 +236,8 @@ fn run(dir: &Path, rbw_dir: &Path) -> Result<Vec<String>, String> {
         &mut failures,
     );
 
-    let mut pp = Panel::new(ViewId(1), Some(target("https://paypal.com/")));
-    pp.set_items(items.clone());
-    let names: Vec<String> = pp.rows().iter().map(|i| i.name.clone()).collect();
-    let mut fake = Panel::new(ViewId(1), Some(target("https://xn--pypal-4ve.com/")));
-    fake.set_items(items.clone());
-    let fake_names: Vec<String> = fake.rows().iter().map(|i| i.name.clone()).collect();
+    let names = offered("https://paypal.com/");
+    let fake_names = offered("https://xn--pypal-4ve.com/");
     check(
         "idn_lookalike_never_matches",
         names == ["Paypal"] && fake_names == ["Falso"],
@@ -375,6 +357,8 @@ fn run(dir: &Path, rbw_dir: &Path) -> Result<Vec<String>, String> {
         &mut failures,
     );
     nonce_case(dir, &vw, rbw_dir, &mut failures)?;
+    items::run(dir, &vw, rbw_dir, &mut failures)?;
+    own::run(dir, &vw, rbw_dir, &mut failures)?;
     Ok(failures)
 }
 

@@ -63,7 +63,7 @@ pub use label::{icon_labels, IconLabels, Label};
 pub use pointer_area::{pointer_area, ButtonMask, CursorShape, PointerSpec};
 pub use segmented::{segment_key, segmented, segmented_icons};
 pub use slider::{slider, slider_mute_key, SliderGlyph, SliderSpec};
-pub use spinner::spinner;
+pub use spinner::{spinner, spinner_of};
 pub use switch::{icon_switch, tool_switch};
 pub use thumbnail::{thumbnail, thumbnail_height, ImageHandle, ThumbState};
 pub use toggle::{

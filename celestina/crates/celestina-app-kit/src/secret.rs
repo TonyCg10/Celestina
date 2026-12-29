@@ -21,6 +21,8 @@ pub struct SecretInput {
     key: Key,
     secret: Secret,
     field: SecretField,
+    /// The keyboard leaving keeps the text ([`SecretInput::filled`]).
+    keeps: bool,
 }
 
 impl SecretInput {
@@ -31,7 +33,29 @@ impl SecretInput {
             key,
             secret: Secret::new(),
             field: SecretField::new(),
+            keeps: false,
         }
+    }
+
+    /// A pasting field that starts with `text`, for a value being edited.
+    /// The keyboard leaving does not wipe it: its owner keeps the value
+    /// anyway. `None` when `text` does not fit a `Secret` or has a line break.
+    pub fn filled(key: Key, text: &str) -> Option<SecretInput> {
+        let mut input = SecretInput {
+            keeps: true,
+            ..SecretInput::pasting(key)
+        };
+        for c in text.chars() {
+            input.secret.push(c).ok()?;
+        }
+        // An empty paste types nothing and brings the dots up to date.
+        input.handle(InputEvent::Paste(String::new()));
+        Some(input)
+    }
+
+    /// The content, written to `out` as it is.
+    pub fn write_to(&self, out: &mut impl std::io::Write) -> std::io::Result<()> {
+        self.secret.write_to(out)
     }
 
     /// [`SecretInput::new`] that also takes a paste (`SecretField::pasting`).
@@ -101,6 +125,9 @@ impl SecretInput {
 
     /// Applies `ev`, which the field spends: see `SecretField::handle`.
     pub fn handle(&mut self, ev: InputEvent) -> SecretKey {
+        if self.keeps && matches!(ev, InputEvent::FocusLost) {
+            return SecretKey::Ignored;
+        }
         self.field.handle(&mut self.secret, ev)
     }
 
@@ -144,6 +171,20 @@ mod tests {
             pressed: true,
             serial: 0,
         }
+    }
+
+    #[test]
+    fn a_filled_field_shows_its_dots_and_keeps_them_when_the_keyboard_leaves() {
+        let at = Key::named("secret-filled");
+        let mut input = SecretInput::filled(at, "ab\u{f1}").expect("fits");
+        assert_eq!(input.state().dots(), 3);
+        input.type_key(InputEvent::FocusLost);
+        input.type_key(key('d'));
+        let mut out = Vec::new();
+        input.write_to(&mut out).expect("in memory");
+        assert_eq!(out, "ab\u{f1}d".as_bytes());
+        assert!(SecretInput::filled(at, "a\nb").is_none());
+        assert!(SecretInput::filled(at, &"x".repeat(600)).is_none());
     }
 
     #[test]

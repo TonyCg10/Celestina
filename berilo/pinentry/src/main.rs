@@ -16,8 +16,8 @@ use std::{
 
 use berilo_core::instance::{socket_path, Reply, Request, MAX_LINE};
 
-use assuan::{Session, Step, ERR_CANCELLED};
-use dialog::{Answer, Dialog, Msg};
+use assuan::{Session, Step, ERR_CANCELLED, ERR_USE_MASTER};
+use dialog::{Answer, Choice, Dialog, Msg};
 
 /// No core file and no ptrace by other processes of the user.
 fn harden() {
@@ -65,10 +65,11 @@ fn allowed(nonce: &str) -> Option<String> {
     }
 }
 
-fn ask(prompt: prompt::Prompt, email: String) -> Option<celestina_app::Secret> {
+fn ask(prompt: prompt::Prompt, email: String) -> Option<Choice> {
     let answer = Answer::default();
+    let options = Dialog::options(&prompt);
     let dialog = Dialog::new(prompt, email, None, answer.clone());
-    celestina_app::run(dialog, Dialog::options(), |sender| {
+    celestina_app::run(dialog, options, |sender| {
         let _ = sender.send(Msg::Start(sender.clone()));
     })
     .ok()?;
@@ -102,7 +103,10 @@ fn main() -> ExitCode {
         let written = match session.line(&line) {
             Step::Reply(reply) => out.write_all(reply.as_bytes()),
             Step::GetPin(prompt) => match allowed(&nonce).and_then(|email| ask(prompt, email)) {
-                Some(secret) => assuan::write_pin(&mut out, |mut w| secret.write_to(&mut w)),
+                Some(Choice::Pin(secret)) => {
+                    assuan::write_pin(&mut out, |mut w| secret.write_to(&mut w))
+                }
+                Some(Choice::UseMaster) => out.write_all(ERR_USE_MASTER.as_bytes()),
                 None => out.write_all(ERR_CANCELLED.as_bytes()),
             },
             Step::Bye => {

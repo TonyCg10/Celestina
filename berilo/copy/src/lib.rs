@@ -435,28 +435,21 @@ pub fn dl_done(size: u64) -> String {
     format!("Descargado · {}", bytes(size))
 }
 
-// The vault panel (preview 3A, threat model 7.5). Strings marked "derived"
+// The vault menu (BER-19 preview, threat model 7.5). Strings marked "derived"
 // are not in the approved preview and follow its wording.
 
 pub const VAULT_KEY: &str = "Rellenar con la bóveda";
-pub fn vault_head(site: &str) -> String {
-    format!("Bóveda · {site}")
-}
 pub const VAULT_LOCK_NOW: &str = "Bloquear ahora";
 pub const VAULT_LOCKED: &str = "La bóveda está bloqueada";
-pub const VAULT_LOCKED_HINT: &str = "Desbloquéala para ver las cuentas de este sitio.";
+pub const VAULT_LOCKED_HINT: &str = "Desbloquéala para ver y cambiar tus elementos.";
 pub const VAULT_UNLOCK: &str = "Desbloquear…";
-pub fn vault_none(site: &str) -> String {
-    format!("No hay cuentas para {site}")
-}
-/// Derived: the preview's hint without search and save, which are not in
-/// this build.
-pub const VAULT_NONE_HINT: &str = "Guárdala en Bitwarden y vuelve a abrir el panel.";
 pub const VAULT_OFFLINE: &str = "Sin conexión con Bitwarden";
-/// Derived: the preview's line without the cache's age, which rbw does not tell.
-pub const VAULT_OFFLINE_HINT: &str = "Usando la copia cifrada de este equipo.";
 pub fn vault_cross_site(frame: &str, top: &str) -> String {
     format!("Este formulario es de {frame} dentro de {top}")
+}
+/// Derived: the first-fill line for a one-time code.
+pub fn vault_first_code(name: &str, host: &str) -> String {
+    format!("Vas a enviar el código de «{name}» a {host}")
 }
 pub fn vault_first_fill(name: &str, host: &str) -> String {
     format!("Vas a enviar la contraseña de «{name}» a {host}")
@@ -466,9 +459,216 @@ pub fn vault_other_site(name: &str, item_site: &str, host: &str) -> String {
     format!("«{name}» es de {item_site}, no de {host}. Vas a enviar su contraseña a {host}")
 }
 pub const VAULT_SEND: &str = "Enviar";
+pub const VAULT_OWN_GONE: &str =
+    "Cinco intentos fallidos: la contraseña propia se ha borrado. Podrás crear otra en Ajustes.";
+pub const VAULT_UPDATE_NEEDED: &str = "Actualiza la bóveda para gestionarla";
+pub const VAULT_CHANGED_ELSEWHERE: &str = "El elemento cambió en otro sitio";
+pub const VAULT_NOT_SAVED: &str = "No se ha guardado";
+pub const VAULT_SAVE_UNREACHABLE: &str =
+    "La bóveda no responde. Tus cambios siguen en el formulario.";
+/// Derived.
+pub const VAULT_SAVE_REFUSED: &str =
+    "Bitwarden ha rechazado el cambio. Tus cambios siguen en el formulario.";
+/// Derived.
+pub const VAULT_LOCKED_DROPPED: &str =
+    "La bóveda se ha bloqueado: los cambios sin guardar se han descartado.";
+/// Derived.
+pub const VAULT_SHARING: &str = "No se muestra mientras compartes la pantalla.";
+/// Derived.
+pub const VAULT_NEEDS_NAME: &str = "Falta el nombre.";
+/// Derived.
+pub const VAULT_TOO_LONG: &str = "Es demasiado largo.";
+/// Derived: the title of a creation that got no answer.
+pub const VAULT_UNCONFIRMED: &str = "No se sabe si se ha guardado";
+/// Derived.
+pub const VAULT_CHECK_LIST: &str =
+    "La bóveda no ha respondido a tiempo. Mira la lista antes de guardar otra vez: puede que el elemento ya esté.";
 pub const VAULT_CHANGED: &str = "La página ha cambiado";
 pub const VAULT_NO_ANSWER: &str = "La bóveda no responde";
 pub const VAULT_COPY: &str = "Copiar";
+// The menu's screens.
+pub const VAULT_TITLE: &str = "Bóveda";
+pub const VAULT_NEW: &str = "Nuevo";
+pub const VAULT_SYNC: &str = "Sincronizar";
+pub const VAULT_SEARCH: &str = "Buscar";
+pub const VAULT_SEARCH_TRASH: &str = "Buscar en la papelera";
+pub const VAULT_FOLDER: &str = "Carpeta";
+/// Derived.
+pub const VAULT_FOLDER_ALL: &str = "Todas las carpetas";
+pub const VAULT_FOLDER_NONE: &str = "Sin carpeta";
+pub const VAULT_KIND: &str = "Tipo";
+/// Derived.
+pub const VAULT_KIND_ALL: &str = "Todos los tipos";
+pub const VAULT_SUGGESTIONS: &str = "Sugerencias para";
+pub const VAULT_FAVORITES: &str = "Favoritos";
+pub const VAULT_ALL: &str = "Todos los elementos";
+pub const VAULT_FILL: &str = "Rellenar";
+pub const VAULT_FILL_CODE: &str = "Rellenar código";
+/// Derived.
+pub const VAULT_CANCEL: &str = "Cancelar";
+pub const VAULT_OPEN: &str = "Ver ficha";
+pub const VAULT_SECURE_NOTE: &str = "Nota segura";
+pub const VAULT_IDENTITY: &str = "Identidad";
+pub const VAULT_SSH_KEY: &str = "Clave SSH";
+pub const VAULT_READING: &str = "Leyendo la bóveda…";
+/// Derived.
+pub const VAULT_EMPTY: &str = "La bóveda está vacía";
+pub fn vault_no_match(query: &str) -> String {
+    format!("Nada coincide con «{query}»")
+}
+pub const VAULT_NEW_ITEM: &str = "Nuevo elemento";
+pub const VAULT_OFFLINE_LINE: &str =
+    "Puedes ver y copiar. Para crear, editar o borrar hace falta conexión.";
+pub const VAULT_RETRY: &str = "Reintentar";
+pub const VAULT_TAB_VAULT: &str = "Bóveda";
+pub const VAULT_TAB_GENERATOR: &str = "Generador";
+pub const VAULT_TAB_TRASH: &str = "Papelera";
+pub const VAULT_BACK: &str = "Volver";
+
+// Detail.
+pub const VAULT_VIEW_LOGIN: &str = "Ver cuenta";
+pub const VAULT_VIEW_NOTE: &str = "Ver nota";
+pub const VAULT_VIEW_CARD: &str = "Ver tarjeta";
+pub const VAULT_VIEW_IDENTITY: &str = "Ver identidad";
+pub const VAULT_VIEW_SSH: &str = "Ver clave SSH";
+pub const VAULT_FAVOURITE_ADD: &str = "Añadir a favoritos";
+pub const VAULT_FAVOURITE_REMOVE: &str = "Quitar de favoritos";
+pub const VAULT_SECTION_LOGIN: &str = "Credenciales de acceso";
+pub const VAULT_SECTION_AUTOFILL: &str = "Opciones de autocompletado";
+/// Derived.
+pub const VAULT_SECTION_DATA: &str = "Datos";
+pub const VAULT_SECTION_NOTES: &str = "Notas";
+/// Derived.
+pub const VAULT_SECTION_CUSTOM: &str = "Campos personalizados";
+pub const VAULT_SECTION_HISTORY: &str = "Historial";
+pub fn vault_history(count: usize) -> String {
+    format!("Historial de contraseñas ({count})")
+}
+/// Derived.
+pub fn vault_old_password(n: usize) -> String {
+    format!("Contraseña anterior {n}")
+}
+/// `date` is RFC 3339; empty when it cannot be read.
+pub fn vault_edited(date: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre",
+    ];
+    let mut parts = date.split(['-', 'T']);
+    let mut next = || parts.next().and_then(|p| p.parse::<usize>().ok());
+    let (Some(year), Some(month), Some(day)) = (next(), next(), next()) else {
+        return String::new();
+    };
+    match month.checked_sub(1).and_then(|m| MONTHS.get(m)) {
+        Some(month) => format!("Editado el {day} de {month} de {year}"),
+        None => String::new(),
+    }
+}
+pub const VAULT_MASK: &str = "••••••••••••";
+pub const VAULT_SHOW: &str = "Mostrar";
+pub const VAULT_HIDE: &str = "Ocultar";
+pub const VAULT_TO_TRASH: &str = "A la papelera";
+pub const VAULT_EDIT: &str = "Editar";
+
+// Fields.
+pub const VAULT_F_NAME: &str = "Nombre";
+pub const VAULT_F_USER: &str = "Usuario";
+pub const VAULT_F_PASSWORD: &str = "Contraseña";
+pub const VAULT_F_TOTP: &str = "Código de verificación (TOTP)";
+/// Derived: the form takes the seed, not the code.
+pub const VAULT_F_TOTP_SEED: &str = "Clave de un solo uso (opcional)";
+pub const VAULT_F_SITE: &str = "Sitio web";
+pub const VAULT_F_NOTES: &str = "Notas";
+pub const VAULT_F_NOTE: &str = "Nota";
+pub const VAULT_F_FOLDER: &str = "Carpeta";
+pub const VAULT_F_HOLDER: &str = "Titular";
+pub const VAULT_F_BRAND: &str = "Marca";
+pub const VAULT_F_NUMBER: &str = "Número";
+pub const VAULT_F_MONTH: &str = "Mes de caducidad";
+pub const VAULT_F_YEAR: &str = "Año de caducidad";
+pub const VAULT_F_CODE: &str = "Código de seguridad";
+pub const VAULT_F_TITLE: &str = "Tratamiento";
+pub const VAULT_F_FIRST_NAME: &str = "Nombre de pila";
+pub const VAULT_F_MIDDLE_NAME: &str = "Segundo nombre";
+pub const VAULT_F_LAST_NAME: &str = "Apellidos";
+pub const VAULT_F_COMPANY: &str = "Empresa";
+pub const VAULT_F_SSN: &str = "Número de la Seguridad Social";
+pub const VAULT_F_PASSPORT: &str = "Pasaporte";
+pub const VAULT_F_LICENSE: &str = "Permiso de conducir";
+pub const VAULT_F_EMAIL: &str = "Correo";
+pub const VAULT_F_PHONE: &str = "Teléfono";
+pub const VAULT_F_ADDRESS1: &str = "Dirección";
+pub const VAULT_F_ADDRESS2: &str = "Dirección (línea 2)";
+pub const VAULT_F_ADDRESS3: &str = "Dirección (línea 3)";
+pub const VAULT_F_CITY: &str = "Ciudad";
+pub const VAULT_F_STATE: &str = "Provincia";
+pub const VAULT_F_POSTAL: &str = "Código postal";
+pub const VAULT_F_COUNTRY: &str = "País";
+pub const VAULT_F_PUBLIC_KEY: &str = "Clave pública";
+pub const VAULT_F_FINGERPRINT: &str = "Huella";
+pub const VAULT_F_PRIVATE_KEY: &str = "Clave privada";
+
+// Form.
+pub const VAULT_NEW_TITLE: &str = "Nuevo elemento";
+/// Derived.
+pub const VAULT_EDIT_TITLE: &str = "Editar elemento";
+pub const VAULT_TYPE_LOGIN: &str = "Cuenta";
+pub const VAULT_TYPE_NOTE: &str = "Nota";
+pub const VAULT_TYPE_CARD: &str = "Tarjeta";
+pub const VAULT_TAKE_PAGE: &str = "Tomar de la página";
+/// Derived.
+pub const VAULT_ADD_SITE: &str = "Añadir sitio";
+/// Derived.
+pub const VAULT_REMOVE: &str = "Quitar";
+/// Derived.
+pub const VAULT_FOLDER_PICK: &str = "Elegir carpeta";
+/// Derived.
+pub const VAULT_ADD_FIELD: &str = "Añadir campo";
+/// Derived.
+pub const VAULT_ADD_HIDDEN: &str = "Añadir campo oculto";
+/// Derived.
+pub const VAULT_FIELD_NAME: &str = "Nombre del campo";
+/// Derived.
+pub const VAULT_FIELD_VALUE: &str = "Valor";
+/// Derived.
+pub const VAULT_FIELD_HIDDEN: &str = "Oculto";
+/// Derived.
+pub const VAULT_NOT_EDITABLE: &str = "Demasiado largo para editarlo aquí.";
+pub const VAULT_SAVE: &str = "Guardar";
+
+// Generator.
+pub const VAULT_GEN_PASSWORD: &str = "Contraseña";
+pub const VAULT_GEN_PHRASE: &str = "Frase";
+pub const VAULT_GEN_OPTIONS: &str = "Opciones";
+pub const VAULT_GEN_LENGTH: &str = "Longitud";
+/// Derived.
+pub const VAULT_GEN_WORDS: &str = "Palabras";
+pub const VAULT_GEN_SYMBOLS: &str = "Símbolos";
+pub const VAULT_GEN_DIGITS: &str = "Solo números";
+pub const VAULT_GEN_NONCONFUSABLE: &str = "Sin confusos";
+pub const VAULT_GEN_OTHER: &str = "Otra contraseña";
+
+// Trash and the questions.
+pub const VAULT_RESTORE: &str = "Restaurar";
+pub const VAULT_TRASH_NOTE: &str = "Bitwarden borra para siempre lo que lleva 30 días aquí. Berilo no borra nada de forma definitiva.";
+/// Derived.
+pub const VAULT_TRASH_EMPTY: &str = "La papelera está vacía";
+pub fn vault_trash_ask(name: &str) -> String {
+    format!("¿Mover «{name}» a la papelera?")
+}
+pub const VAULT_TRASH_ASK_LINE: &str = "Podrás restaurarlo durante 30 días.";
+pub const VAULT_TRASH_VERB: &str = "Mover a la papelera";
+
 pub const VAULT_COPIED: &str = "Copiada; se borra en 30 s";
 pub fn vault_copied(rule: berilo_settings::VaultClipboard) -> &'static str {
     use berilo_settings::VaultClipboard as Rule;
@@ -479,8 +679,6 @@ pub fn vault_copied(rule: berilo_settings::VaultClipboard) -> &'static str {
         Rule::Never => "Copiada; no se borra sola",
     }
 }
-pub const VAULT_CODE: &str = "Código de un solo uso";
-pub const VAULT_FILL_CODE: &str = "Rellenar código";
 /// Derived.
 pub const VAULT_NOT_SECURE: &str = "Esta página no es segura: la bóveda no la rellena.";
 /// Derived.
@@ -570,7 +768,7 @@ pub const SETTINGS_SECTIONS: &[SectionWords] = sections! {
     "Bloqueador" "circle-stop" ["Bloqueo", "Listas", "Actualizar"];
     "Descargas" "arrow-down" ["Dónde", "Cómo"];
     "Datos" "clock-arrow-up" ["Historial", "Datos de los sitios", "Estos ajustes"];
-    "Bóveda" "key" ["Bloqueo", "Rellenar", "Cuenta"];
+    "Bóveda" "key" ["Bloqueo", "Desbloqueo", "Rellenar", "Cuenta"];
     "Atajos" "keyboard" ["Pestañas", "Espacios", "Página"];
     "Paquetes" "package" ["Paquetes"];
     "Importar" "folder-down" ["Desde otros navegadores"];
@@ -669,6 +867,8 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "vault_confirm" "Confirmar al rellenar" "" ["La primera vez en cada sitio", "Siempre", "Nunca"] {2 "Un sitio que imita a otro no te da ocasión de verlo."};
     "vault_match" "Ofrecer cuentas de" "" ["Todo el dominio", "Solo el mismo sitio"];
     "vault_clipboard" "Borrar lo copiado tras" "" ["10 s", "30 s", "2 min", "Nunca"] {3 "La contraseña queda en el portapapeles."};
+    "vault_master_on_start" "Pedir la maestra al abrir Berilo" "Más seguro: no queda ninguna clave en el disco." [];
+    "vault_icons" "Mostrar los iconos de los sitios" "Pide cada icono a Bitwarden, que ve de qué dominios son tus cuentas." [];
     "vault_sync" "Sincronizar cada" "" ["15 min", "1 h", "6 h"];
     "vault_server" "Servidor" "" ["Bitwarden", "Propio…"] {1 "Ese servidor guarda tu bóveda cifrada."};
     "key_new_tab" "Pestaña nueva" "" [];
@@ -905,6 +1105,28 @@ pub fn vault_connected_as(email: &str) -> String {
     format!("Conectada como {email}")
 }
 pub const SET_VAULT_LOCK_NOW: &str = "Bloquear ahora";
+pub const SET_VAULT_OWN: &str = "Contraseña propia";
+pub const SET_VAULT_OWN_LINE: &str = "Más corta que la maestra, solo en este equipo.";
+/// Derived: creating one needs the vault open.
+pub const SET_VAULT_OWN_LOCKED: &str = "Desbloquea la bóveda para crearla o cambiarla.";
+/// Derived: the setting that asks the master at start deleted it.
+pub const SET_VAULT_OWN_DROPPED: &str =
+    "Se ha quitado del disco. Con la bóveda abierta, créala otra vez.";
+/// Derived: why it was not created or changed.
+pub fn vault_own_not_set(why: berilo_vault_io::rbw::Failure) -> &'static str {
+    use berilo_vault_io::rbw::Failure;
+    match why {
+        Failure::OwnTooShort => "No se ha guardado: necesita 8 caracteres o más.",
+        Failure::OwnMismatch => "No se ha guardado: las dos no coinciden.",
+        Failure::WrongPassword => "No se ha guardado: la maestra no es correcta.",
+        _ => "No se ha guardado. Inténtalo otra vez.",
+    }
+}
+/// Derived.
+pub const SET_VAULT_OWN_NOT_REMOVED: &str = "No se ha podido quitar. Inténtalo otra vez.";
+pub const SET_VAULT_OWN_CREATE: &str = "Crear…";
+pub const SET_VAULT_OWN_CHANGE: &str = "Cambiar…";
+pub const SET_VAULT_OWN_REMOVE: &str = "Quitar";
 pub const SET_VAULT_DISCONNECT_GROUP: &str = "Desconectar";
 pub const SET_VAULT_DISCONNECT_LINE: &str =
     "Se borra la copia local cifrada; tus datos siguen en Bitwarden.";
@@ -1012,6 +1234,20 @@ pub const VAULT_TEXTS: berilo_vault_io::control::Texts = berilo_vault_io::contro
     cross_site: vault_cross_site,
     other_site: vault_other_site,
     first_fill: vault_first_fill,
+    first_code: vault_first_code,
+    own_gone: VAULT_OWN_GONE,
+    update_needed: VAULT_UPDATE_NEEDED,
+    changed_elsewhere: VAULT_CHANGED_ELSEWHERE,
+    not_saved: VAULT_NOT_SAVED,
+    save_unreachable: VAULT_SAVE_UNREACHABLE,
+    save_refused: VAULT_SAVE_REFUSED,
+    offline: VAULT_OFFLINE,
+    locked_dropped: VAULT_LOCKED_DROPPED,
+    sharing: VAULT_SHARING,
+    needs_name: VAULT_NEEDS_NAME,
+    too_long: VAULT_TOO_LONG,
+    unconfirmed: VAULT_UNCONFIRMED,
+    check_list: VAULT_CHECK_LIST,
 };
 
 /// The sheet that asks which profile opens a link of another app.

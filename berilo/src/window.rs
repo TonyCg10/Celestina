@@ -76,12 +76,17 @@ mod page_read;
 mod panes;
 mod profiles;
 mod settings_flow;
+mod vault;
+#[cfg(test)]
+mod vault_tests;
 mod web;
 mod windows;
 
 /// What reaches the window from other threads.
 #[derive(Debug)]
 pub enum Message {
+    /// The code on show in the vault menu lost a second.
+    VaultSecond,
     /// CEF asked for work after this many ms (from any CEF thread).
     Schedule(i64),
     /// The pump clock fired.
@@ -331,6 +336,12 @@ pub struct Browser<E: Host> {
     /// A password or code to offer to the clipboard at the next pass.
     vault_copy: Option<crate::vault::secret::Secret>,
     vault_clear: bool,
+    /// A second's timer of the code's countdown is running.
+    vault_counting: bool,
+    /// The wake on its way for the agent's own lock.
+    vault_idle: Option<Instant>,
+    /// The view in front when the vault menu was last checked against it.
+    vault_front: Option<ViewId>,
     /// Running screen-share captures; dropping one ends it.
     captures: HashMap<
         ViewId,
@@ -412,6 +423,9 @@ impl<E: Host> Browser<E> {
             nonces: crate::instance::Nonces::default(),
             vault_copy: None,
             vault_clear: false,
+            vault_counting: false,
+            vault_idle: None,
+            vault_front: None,
             captures: HashMap::new(),
             keep_session: false,
             saved: None,
@@ -598,7 +612,12 @@ impl<E: Host> Browser<E> {
                     Effect::DeleteSpace(space) => next.extend(self.delete_space(space)),
                     Effect::Back => self.navigate(|e, v| e.back(v)),
                     Effect::Forward => self.navigate(|e, v| e.forward(v)),
-                    Effect::Reload => self.navigate(|e, v| e.reload(v)),
+                    Effect::Reload => {
+                        if let (Some(tab), Some(view)) = (self.active, self.active_view()) {
+                            self.ui.web.loading.reload(tab.0, view, Instant::now());
+                        }
+                        self.navigate(|e, v| e.reload(v));
+                    }
                     Effect::Menu(anchor, items) => cx.open_menu_at_pointer(anchor, items),
                     Effect::Dropdown(anchor, items) => cx.open_menu(anchor, items),
                     Effect::OpenDialog => {
@@ -680,7 +699,7 @@ impl<E: Host> Browser<E> {
                         self.guard.clear_finished();
                         self.sync_downloads();
                     }
-                    Effect::Vault(click) => self.vault_click(click),
+                    Effect::Vault(click) => self.vault_click(click, cx),
                     Effect::StopShare => {
                         if let Some(view) = self.active_view() {
                             let tasks = self.guard.share_stop(view);
@@ -711,6 +730,9 @@ impl<E: Host> Browser<E> {
                     effect @ (Effect::VaultConnect(_)
                     | Effect::VaultLockNow
                     | Effect::VaultDisconnect
+                    | Effect::VaultAskOwn
+                    | Effect::VaultOwnSet
+                    | Effect::VaultOwnRemove
                     | Effect::VaultReset
                     | Effect::PackageInstallFile
                     | Effect::PackageInstallFolder
@@ -731,6 +753,7 @@ impl<E: Host> Browser<E> {
             self.refill_robbed(cx);
         }
         self.sync_vault_panel();
+        self.flush_vault(cx);
         self.reconcile_glance(cx);
         if self.ui.settings_page().is_some() {
             self.ui.set_permission_sites(&self.guard.site_rows());
@@ -767,131 +790,6 @@ impl<E: Host> Browser<E> {
                 self.pending_name = Some(text);
             }
         }
-    }
-
-    /// The vault's panel, key and dimming as the model has them now.
-    fn flush_vault(&mut self, cx: &mut AppCx<'_>) {
-        if let Some(secret) = self.vault_copy.take() {
-            let bytes = secret.as_bytes().to_vec();
-            cx.copy_typed(vec![
-                ("text/plain;charset=utf-8".to_owned(), bytes.clone()),
-                ("text/plain".to_owned(), bytes),
-                (
-                    crate::vault::control::SECRET_HINT.to_owned(),
-                    b"secret".to_vec(),
-                ),
-            ]);
-        }
-        if std::mem::take(&mut self.vault_clear)
-            && cx
-                .clipboard_types()
-                .iter()
-                .any(|t| t == crate::vault::control::SECRET_HINT)
-        {
-            cx.copy_typed(vec![("text/plain".to_owned(), Vec::new())]);
-        }
-        let shown = self.vault_settings();
-        self.ui.set_vault_settings(Some(shown));
-        let lit = self.active_view().is_some_and(|v| self.guard.login_form(v));
-        if self.ui.set_vault(lit, self.vault.shown(), self.vault.dim()) {
-            cx.redraw();
-        }
-    }
-
-    fn vault_click(&mut self, click: crate::ui::vault::VaultClick) {
-        use crate::ui::{safety::Panel, vault::VaultClick};
-        let outs = if click == VaultClick::Toggle {
-            let open = (self.ui.panel() == Some(Panel::Vault))
-                .then_some(())
-                .and(self.active_view());
-            self.vault
-                .toggle(open.map(|v| (v, self.guard.fill_target(v, false))))
-        } else {
-            let guard = &self.guard;
-            self.vault
-                .click(click, |view| guard.fill_target(view, false))
-        };
-        self.vault_outs(outs);
-    }
-
-    /// Every way the vault panel closes ends here: the model's item names
-    /// and users go with the drawn panel (7.7).
-    fn close_vault_panel(&mut self) {
-        use crate::ui::safety::Panel;
-        if self.ui.panel() == Some(Panel::Vault) {
-            self.ui.close_panel();
-        }
-        self.vault.close();
-        let lit = self.active_view().is_some_and(|v| self.guard.login_form(v));
-        self.ui.set_vault(lit, self.vault.shown(), self.vault.dim());
-    }
-
-    /// The model stays open only while the drawn panel is the vault's and
-    /// on the tab in front: another panel, Esc, a click outside or a tab
-    /// switch closed it.
-    fn sync_vault_panel(&mut self) {
-        use crate::ui::safety::Panel;
-        let Some(view) = self.vault.panel_view() else {
-            return;
-        };
-        if self.ui.panel() != Some(Panel::Vault) || self.active_view() != Some(view) {
-            self.close_vault_panel();
-        }
-    }
-
-    fn vault_outs(&mut self, outs: Vec<crate::vault::control::Out>) {
-        use crate::vault::control::Out;
-        for out in outs {
-            match out {
-                Out::Run(job) => {
-                    if let Some(jobs) = &self.vault_jobs {
-                        let _ = jobs.send(job);
-                    }
-                }
-                Out::Send {
-                    view,
-                    frame,
-                    kind,
-                    payload,
-                } => {
-                    self.engine.bridge_send(view, Some(&frame), kind, &payload);
-                }
-                Out::Copy(secret) => {
-                    self.vault_copy = Some(secret);
-                    if let Some(after) = self.vault.clear_after() {
-                        self.wake_after(after);
-                    }
-                }
-                Out::ClearCopy => self.vault_clear = true,
-            }
-        }
-    }
-
-    /// A `Wake` after `delay`, for a timer of the vault.
-    fn wake_after(&self, delay: std::time::Duration) {
-        let Some(sender) = &self.sender else { return };
-        let _ = celestina_app::worker::spawn_worker(
-            "berilo-vault-timer",
-            sender,
-            move || std::thread::sleep(delay),
-            |()| Message::Wake,
-        );
-    }
-
-    /// The vault's worker, the logind watch and a first lock (a vault left
-    /// open by a crash), once the loop's sender exists.
-    fn start_vault(&mut self, sender: &Sender<Message>) {
-        self.vault_jobs = crate::vault::worker::start(
-            self.data.clone(),
-            self.nonces.clone(),
-            sender.clone(),
-            Message::Vault,
-            Message::VaultSeen,
-        );
-        let post = sender.clone();
-        crate::vault::lock::watch(move |signal| post.send(Message::VaultLock(signal)).is_ok());
-        let outs = self.vault.start();
-        self.vault_outs(outs);
     }
 
     /// The nonces the single-instance channel answers the pinentry from.
@@ -1158,7 +1056,7 @@ impl<E: Host> Browser<E> {
                     self.ui.web.glance.forget(view);
                     self.history.remove(&view);
                     if self.vault.panel_view() == Some(view) {
-                        self.close_vault_panel();
+                        self.drop_vault_panel();
                     }
                     // The picture goes at the next frame (`video`).
                     redraw |= self.pictures.contains_key(&(view, false));
@@ -1178,6 +1076,9 @@ impl<E: Host> Browser<E> {
                     self.pending_copy = Some((String::new(), String::new(), png));
                 }
                 EngineEvent::Cdp { call, result, .. } => self.print_result(call, result),
+                EngineEvent::Icon { id, picture } => {
+                    redraw |= self.vault.icons.arrived(id, picture);
+                }
                 EngineEvent::Fetched { id, result } => {
                     if self.ui.suggestions_arrived(id, &result) {
                         redraw = true;
@@ -1223,7 +1124,7 @@ impl<E: Host> Browser<E> {
     fn engine_stopped(&mut self) {
         self.stopped = true;
         self.keep_session = false;
-        self.close_vault_panel();
+        self.drop_vault_panel();
         self.show(None);
     }
 
@@ -1473,7 +1374,9 @@ impl<E: Host> Browser<E> {
         // One table for every window.
         self.keys = Shortcut::all(&values);
         let copied = crate::copy::vault_copied(values.vault_clipboard);
-        let outs = self.vault.set_rules((&values).into(), copied);
+        let mut outs = self.vault.set_rules((&values).into(), copied);
+        let master = values.vault_master_on_start;
+        outs.extend(self.vault.set_master_on_start(master));
         self.vault_outs(outs);
         let shown = self.vault_settings();
         for pane in &mut self.parked {
@@ -2154,6 +2057,7 @@ impl<E: Host> Browser<E> {
             .collect();
         changed |= self.ui.set_waiting(waiting);
         let sharing = self.guard.sharing();
+        changed |= self.sync_vault_sharing();
         let sharing_tabs = sharing
             .iter()
             .filter_map(|v| self.tabs.tab_of(*v))
@@ -2322,6 +2226,9 @@ impl<E: Host + 'static> App for Browser<E> {
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
         self.enter(cx.window());
+        if self.vault_dismissed(cx) {
+            return;
+        }
         match self.ui.escape_package() {
             Some(effects) => self.apply(effects, cx),
             None => {
@@ -2380,8 +2287,12 @@ impl<E: Host + 'static> App for Browser<E> {
             cx.redraw();
         }
         if key == safety::k_panel() && !safety::toggles_panel(under) {
-            self.ui.close_panel();
-            self.sync_vault_panel();
+            if self.ui.panel() == Some(safety::Panel::Vault) {
+                self.close_vault_panel();
+                self.flush_vault(cx);
+            } else {
+                self.ui.close_panel();
+            }
             cx.redraw();
         }
     }
@@ -2406,6 +2317,15 @@ impl<E: Host + 'static> App for Browser<E> {
 
     fn secret(&mut self, key: Key) -> Option<&mut celestina_app::SecretInput> {
         self.ui.secret_mut(key)
+    }
+
+    fn secret_changed(&mut self, key: Key, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
+        self.vault_secret_typed(key, cx);
+    }
+
+    fn modal_focus(&self) -> Option<Key> {
+        self.ui.vault_question_focus()
     }
 
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
@@ -2476,6 +2396,7 @@ impl<E: Host + 'static> App for Browser<E> {
     }
 
     fn images(&mut self, cx: &mut ImageCx<'_>) {
+        let icons = &self.vault.icons;
         let mut upload = |ui: &mut Ui, profile: &berilo_core::Profile| {
             let live = |tab| profile.tab(tab).is_some();
             let mut gone = ui.favicons.upload(live, |rgba, size| cx.upload(rgba, size));
@@ -2484,6 +2405,11 @@ impl<E: Host + 'static> App for Browser<E> {
                     .upload_hosts(profile, |rgba, size| cx.upload(rgba, size)),
             );
             gone.extend(ui.web.drag.upload(|rgba, size| cx.upload(rgba, size)));
+            gone.extend(
+                ui.web
+                    .vault
+                    .upload(icons, |rgba, size| cx.upload(rgba, size)),
+            );
             for image in gone {
                 cx.release(image);
             }
@@ -2627,14 +2553,21 @@ impl<E: Host + 'static> Browser<E> {
             Message::Wake => {
                 self.wake_pending = false;
                 self.ask_suggestions();
-                let outs = self.vault.tick(Instant::now());
+                let now = Instant::now();
+                self.vault_idle.take_if(|at| now >= *at);
+                let outs = self.vault.tick(now);
                 self.vault_outs(outs);
                 self.flush_sheet(cx);
                 self.flush_page_reads(cx);
                 self.flush_vault(cx);
                 cx.redraw();
             }
+            Message::VaultSecond => {
+                self.vault_counting = false;
+                self.flush_vault(cx);
+            }
             Message::Vault(done) => {
+                self.enter_vault_window();
                 let guard = &self.guard;
                 // DevTools views are never a tab's view: no fill reaches one.
                 let outs =
@@ -2752,7 +2685,7 @@ impl<E: Host + 'static> Browser<E> {
             self.settings_fills.retain(|(f, _)| f != field);
         }
         self.flush_settings(cx);
-        if self.page_files(&ev, cx) || self.glance_event(&ev, cx) {
+        if self.page_files(&ev, cx) || self.glance_event(&ev, cx) || self.vault_event(&ev, cx) {
             return;
         }
         let effects = self.ui.event(&ev, &mut self.profile);
@@ -2794,6 +2727,7 @@ impl<E: Host + 'static> Browser<E> {
             cx.redraw();
         }
         self.ui.follow_settings(cx);
+        self.vault_tick(cx);
         if self.ui.follow_list(&self.profile, cx) {
             cx.redraw();
         }

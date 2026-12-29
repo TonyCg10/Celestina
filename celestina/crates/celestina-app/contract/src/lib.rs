@@ -411,6 +411,37 @@ impl TickCx<'_> {
         self.tree.editor_mut(id)
     }
 
+    /// [`TickCx::editor_mut`], to read it.
+    pub fn editor(&self, id: celestina_ui::EditorId) -> Option<&celestina_ui::TextEditor> {
+        self.tree.editor(id)
+    }
+
+    /// The text of the text field `id` of this window, as
+    /// [`AppCx::field_text`] says it; `None` when no view showed it yet.
+    pub fn field_text(&self, id: FieldId) -> Option<&str> {
+        self.tree.field(id).map(Field::text)
+    }
+
+    /// Replaces the text of the text field `id`, which the frame being built
+    /// shows; `false` when no view showed the field yet. For a text that
+    /// arrived in [`App::message`], whose [`AppCx`] reaches the main window's
+    /// fields only.
+    pub fn set_field_text(&mut self, id: FieldId, text: &str) -> bool {
+        match self.tree.field_mut(id) {
+            Some(field) => {
+                field.set_text(text);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The key of the node holding the keyboard focus, if any.
+    pub fn focused(&self) -> Option<Key> {
+        let focused = self.tree.highlight().focused?;
+        Some(self.tree.key_of(focused))
+    }
+
     /// The `Controls` second window whose frame this tick runs before, its
     /// tree the one [`TickCx::rect_of`] reads; `None` for the main window's
     /// and the other surfaces'.

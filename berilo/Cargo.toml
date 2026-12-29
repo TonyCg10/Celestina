@@ -26,6 +26,7 @@ members = [
     "data",
     "copy",
     "web",
+    "vault-harness",
 ]
 resolver = "2"
 
@@ -137,16 +138,7 @@ berilo-web = { path = "web" }
 [dev-dependencies]
 # The control surface a view test builds its views through.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }
-# `DataSession::fake` for the lifecycle tests' fake engine.
+# `Effects` and `Asks`, which the window's own tests record.
+celestina-app-contract = { path = "../celestina/crates/celestina-app/contract" }
+# `DataSession::fake` for the window tests' fake engine.
 berilo-engine = { path = "engine", features = ["fake-session"] }
-
-[features]
-# The vault harness target (`tests/vault_harness.rs`); adds no code.
-vault-harness = []
-
-# Needs a local Vaultwarden and the suite's rbw build: run on demand
-# (berilo/AGENTS.md, "Security harness").
-[[test]]
-name = "vault_harness"
-harness = false
-required-features = ["vault-harness"]

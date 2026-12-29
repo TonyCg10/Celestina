@@ -207,6 +207,13 @@ pub fn frame(
     if let Some(panel) = super::panels::overlay(ui, cx) {
         root = root.child(ui.hung(panel));
     }
+    if ui.panel() == Some(super::safety::Panel::Vault) {
+        // Where it lands until the key button has been laid out.
+        let at = super::sheets::anchor(ui, cx.size.0, cx.theme);
+        if let Some(menu) = ui.web.vault.view(super::safety::k_panel(), at, cx) {
+            root = root.child(menu);
+        }
+    }
     if let Some(sheet) = super::sheets::overlay(ui, cx) {
         root = root.child(sheet);
     }
@@ -227,6 +234,9 @@ pub fn frame(
 pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     if let Some(sheet) = super::link_sheet::view(ui, cx) {
         return Some(sheet);
+    }
+    if ui.vault_asking() {
+        return ui.web.vault.modal(cx);
     }
     if let Some(card) = &ui.import {
         return Some(super::import::view(card, cx));

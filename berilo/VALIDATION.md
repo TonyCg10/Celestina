@@ -817,6 +817,103 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-20](../docs/evidence/2026-12-28-ber-20.md)
 
+BER-19 install order, before its rows: the new `rbw` first
+(`berilo/rbw/build.sh <out>`, then
+`sudo install -Dm755 <out>/rbw <out>/rbw-agent -t /usr/lib/berilo/`), then the
+landing and its deploy, then the new pinentry, which the deploy does not put in
+`/usr/bin`: from the repository root,
+`sudo install -Dm755 celestina/target/release/berilo-pinentry /usr/bin/berilo-pinentry`.
+
+## VAL-BER-19-1 — Editing keeps passkey and attachment
+
+- **Status:** pending
+- **Related implementation:** BER-19
+- **Requires:** BER-19 landed; a scratch login on the real account with a passkey, an attachment, a favourite and a custom field
+- **Procedure:** in the menu, edit its name and password and save; open it in the Bitwarden web vault.
+- **Pass condition:** the name and password changed; passkey, attachment, favourite and custom field are still there.
+- **Result:** not run
+- **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
+## VAL-BER-19-2 — The own password
+
+- **Status:** pending
+- **Related implementation:** BER-19
+- **Requires:** BER-19 landed; the new `rbw` and `berilo-pinentry` installed
+- **Procedure:** in the vault page of the settings, with the vault open, create the own password; close Berilo, start it, unlock from the key; lock, then type a wrong one five times.
+- **Pass condition:** after the restart the own password opens the vault; the fifth wrong try deletes it, says so and asks for the master password.
+- **Result:** not run
+- **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
+## VAL-BER-19-3 — Site icons on and off
+
+- **Status:** pending
+- **Related implementation:** BER-19
+- **Requires:** BER-19 landed
+- **Procedure:** open the menu's list; switch the site icons off in the vault page of the settings and open it again; switch them on.
+- **Pass condition:** rows show site icons when on and the type glyph when off.
+- **Result:** not run
+- **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
+## VAL-BER-19-4 — Trash and restore
+
+- **Status:** pending
+- **Related implementation:** BER-19
+- **Requires:** BER-19 landed; a scratch item
+- **Procedure:** send it to the trash from its detail, then restore it from the trash tab.
+- **Pass condition:** it asks before trashing, leaves the list, shows in the trash and comes back whole.
+- **Result:** not run
+- **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
+## VAL-BER-19-5 — Create each type
+
+- **Status:** pending
+- **Related implementation:** BER-19
+- **Requires:** BER-19 landed
+- **Procedure:** with the new-item button, create a login, a note, a card and an identity with scratch values; read them in the web vault.
+- **Pass condition:** the four exist with the values typed.
+- **Result:** not run
+- **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
+## VAL-BER-19-6 — One-time code fill
+
+- **Status:** pending
+- **Related implementation:** BER-19
+- **Requires:** BER-19 landed; a site with a one-time code field and its login holding the code
+- **Procedure:** on that field open the menu, open the item and press the fill button of its one-time code row.
+- **Pass condition:** the first time it names the item and the host; the code lands in the field and the menu closes.
+- **Result:** not run
+- **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
+## VAL-BER-19-7 — Reload turns while loading
+
+- **Status:** pending
+- **Related implementation:** BER-19
+- **Requires:** BER-19 landed
+- **Procedure:** reload a slow page; repeat with the system's reduced motion on.
+- **Pass condition:** the reload glyph turns while the page loads and rests after; with reduced motion it stays still.
+- **Result:** not run
+- **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
+## VAL-BER-19-8 — Plain separators in the icon column
+
+- **Status:** pending
+- **Related implementation:** BER-19
+- **Requires:** BER-19 landed; the icon column
+- **Procedure:** look at the column between its blocks.
+- **Pass condition:** each separator is a plain hairline, with no icon.
+- **Result:** not run
+- **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
+## VAL-BER-19-9 — The menu in both frames
+
+- **Status:** pending
+- **Related implementation:** BER-19
+- **Requires:** BER-19 landed
+- **Procedure:** open the menu from the key with the icon column, then with the full sidebar and its top bar; at a small window too.
+- **Pass condition:** it hangs under the key, stays inside the window and its list scrolls.
+- **Result:** not run
+- **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
 ## Closed results
 
 None yet.
