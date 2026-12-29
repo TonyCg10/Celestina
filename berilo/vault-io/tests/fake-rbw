@@ -27,7 +27,11 @@ config)
     esac
     ;;
 unlocked) [ -e "$HOME/open" ] || { echo "agent is locked" >&2; exit 1; } ;;
-login | unlock) : > "$HOME/open" ;;
+login | unlock)
+    [ "$1" = login ] && [ -e "$HOME/data/boveda/cuenta.toml" ] && echo "saved early" >> "$HOME/calls"
+    [ -e "$HOME/cancel" ] && { echo "rbw $1: pinentry cancelled" >&2; exit 1; }
+    : > "$HOME/open"
+    ;;
 list) echo "[]" ;;
 lock | stop-agent) /usr/bin/rm -f "$HOME/open" ;;
 purge)

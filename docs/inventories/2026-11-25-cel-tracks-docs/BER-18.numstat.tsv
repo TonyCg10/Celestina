@@ -1,0 +1,19 @@
+# BER-18 exact change inventory
+
+Base revision	149eadc8c94fc98aa2c8436be8ee900d544451cc
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/vault-io/src/worker.rs
+Pathspec	berilo/vault-io/tests/fake-rbw
+Pathspec	docs/evidence/2026-12-28-ber-18.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-18.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+16	0	6b7e4a96a7aaf8000293783d42807da84865c4fb0d3cefbea81b22be70270baa	berilo/VALIDATION.md
+50	8	a03d7865bd77b2ea98bacc64fed2625b594931a957362f67fae0ff9e8f64866b	berilo/vault-io/src/worker.rs
+5	1	1844bbf0889ae8cc86219728833bd21ba16088ea30e23b671c9305a171042c05	berilo/vault-io/tests/fake-rbw
+51	0	d17ecdef53d8c23971b0c1909b1c6315edc17f7bdf111941f84d186486d304aa	docs/evidence/2026-12-28-ber-18.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-18.numstat.tsv
+1	0	952f66c2f958bb32e9ea8c149123e565b2d208cca9027d5b4f48070d476d44da	docs/plans/active/2026-11-25-cel-tracks-docs.md

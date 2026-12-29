@@ -774,6 +774,22 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-17](../docs/evidence/2026-12-27-ber-17.md)
 
+## VAL-BER-18-1 — A cancelled vault connect leaves nothing
+
+- **Status:** pending
+- **Related implementation:** BER-18
+- **Requires:** the deployed Berilo after the landing, restarted; an account
+  left as connected by the old fault is disconnected once first; the current
+  `berilo-pinentry` under `/usr/bin/`
+- **Procedure:** in the vault page of the settings, connect, then cancel the
+  password window with its button; connect again and press Escape; connect
+  again and close Berilo with the window open, then start it; last, connect
+  and give the password.
+- **Pass condition:** after each of the first three the page offers to connect;
+  after the last it says connected.
+- **Result:** not run
+- **Evidence:** [BER-18](../docs/evidence/2026-12-28-ber-18.md)
+
 ## Closed results
 
 None yet.

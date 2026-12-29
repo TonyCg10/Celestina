@@ -159,17 +159,29 @@ impl Worker {
         if self.moved() || !server.as_deref().is_none_or(valid_server) {
             return Err(Failure::BadData);
         }
-        write_account(&self.data, email, lock_minutes, server.as_deref())
-            .map_err(|_| Failure::Other)?;
-        self.expected = read_account(&self.data);
-        let Some(expected) = &self.expected else {
-            return Ok(());
-        };
+        // Held in memory for the pinentry's nonce, saved only once the login
+        // happened: Berilo may close while it waits.
+        let new_account = self.expected.is_none();
+        let account = expected(Account {
+            email: email.to_owned(),
+            lock_minutes,
+            server: server.clone(),
+        });
         let sync = self.terms.sync_secs;
-        super::configure_with(&self.rbw, expected, lock_minutes * 60, sync)?;
+        super::configure_with(&self.rbw, &account, lock_minutes * 60, sync)?;
+        self.expected = Some(account);
         // Each prompting call of the setup under its own nonce (login,
         // register, login).
-        super::log_in(&self.prompt())
+        let result = super::log_in(&self.prompt()).and_then(|()| {
+            write_account(&self.data, email, lock_minutes, server.as_deref())
+                .map_err(|_| Failure::Other)
+        });
+        if result.is_err() && new_account {
+            // A login that failed half-way leaves tokens on disk, one that
+            // timed out goes on in the agent: neither has a button here.
+            super::disconnect(&self.rbw, self.runtime.as_deref());
+        }
+        result
     }
 
     /// `purge` deletes the copy of the server in `rbw`'s configuration: it
@@ -507,6 +519,36 @@ mod tests {
         let (_, status) = b.account(Job::Rules(Terms::default()));
         assert_eq!(status, Some(Status::Open), "the same rules lock nothing");
         assert_eq!(moves(&b.calls()), Vec::<&String>::new());
+    }
+
+    #[test]
+    fn a_cancelled_connect_leaves_no_account() {
+        let mut b = Bench::new("cancel");
+        let _ = std::fs::write(b.home.join("cancel"), "");
+        let (email, status) = b.account(Job::Connect {
+            email: "a@b.es".into(),
+            lock_minutes: 15,
+        });
+        assert_eq!((email, status), (None, Some(Status::Off(Off::NotSetUp))));
+        assert!(!b.worker.data.join(ACCOUNT_FILE).exists());
+        // Nothing of the try stays: no copy on disk, no agent.
+        let calls = b.calls();
+        for cleanup in ["purge", "stop-agent"] {
+            assert!(calls.iter().any(|c| c == cleanup), "{cleanup}: {calls:?}");
+        }
+    }
+
+    /// Berilo closed with the pinentry up must not find an account later.
+    #[test]
+    fn the_account_is_saved_only_after_the_login() {
+        let mut b = Bench::new("order");
+        b.account(Job::Connect {
+            email: "a@b.es".into(),
+            lock_minutes: 15,
+        });
+        let calls = b.calls();
+        assert!(!calls.iter().any(|c| c == "saved early"), "{calls:?}");
+        assert!(b.worker.data.join(ACCOUNT_FILE).exists());
     }
 
     #[test]
