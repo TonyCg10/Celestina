@@ -27,7 +27,12 @@ config)
     esac
     ;;
 unlocked) [ -e "$HOME/open" ] || { echo "agent is locked" >&2; exit 1; } ;;
+register) : > "$HOME/registered" ;;
 login | unlock)
+    [ -e "$HOME/newdevice" ] && [ ! -e "$HOME/registered" ] && {
+        echo "rbw $1: failed to log in to bitwarden instance: api request returned error: 400" >&2
+        exit 1
+    }
     [ "$1" = login ] && [ -e "$HOME/data/boveda/cuenta.toml" ] && echo "saved early" >> "$HOME/calls"
     [ -e "$HOME/cancel" ] && { echo "rbw $1: pinentry cancelled" >&2; exit 1; }
     : > "$HOME/open"

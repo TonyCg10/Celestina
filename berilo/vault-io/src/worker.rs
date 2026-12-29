@@ -172,7 +172,7 @@ impl Worker {
         self.expected = Some(account);
         // Each prompting call of the setup under its own nonce (login,
         // register, login).
-        let result = super::log_in(&self.prompt()).and_then(|()| {
+        let result = super::log_in(&self.prompt(), server.is_none()).and_then(|()| {
             write_account(&self.data, email, lock_minutes, server.as_deref())
                 .map_err(|_| Failure::Other)
         });
@@ -536,6 +536,39 @@ mod tests {
         for cleanup in ["purge", "stop-agent"] {
             assert!(calls.iter().any(|c| c == cleanup), "{cleanup}: {calls:?}");
         }
+    }
+
+    /// Bitwarden's cloud refuses the login of a device it does not know.
+    #[test]
+    fn a_new_device_is_registered_and_then_logs_in() {
+        let mut b = Bench::new("device");
+        let _ = std::fs::write(b.home.join("newdevice"), "");
+        let (email, _) = b.account(Job::Connect {
+            email: "a@b.es".into(),
+            lock_minutes: 15,
+        });
+        assert_eq!(email.as_deref(), Some("a@b.es"));
+        let calls = b.calls();
+        let steps: Vec<_> = calls
+            .iter()
+            .filter(|c| *c == "login" || *c == "register")
+            .collect();
+        assert_eq!(steps, ["login", "register", "login"]);
+    }
+
+    /// A 400 from a person's own server is not a device to register.
+    #[test]
+    fn an_own_server_is_not_asked_for_an_api_key() {
+        let mut b = Bench::new("own-device");
+        let _ = std::fs::write(b.home.join("newdevice"), "");
+        b.account(Job::Rules(terms(Some(OWN))));
+        let _ = b.calls();
+        let (email, _) = b.account(Job::Connect {
+            email: "a@b.es".into(),
+            lock_minutes: 15,
+        });
+        assert_eq!(email, None);
+        assert!(!b.calls().iter().any(|c| c == "register"));
     }
 
     /// Berilo closed with the pinentry up must not find an account later.

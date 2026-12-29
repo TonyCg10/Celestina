@@ -156,6 +156,8 @@ pub enum Failure {
     TooBig,
     Locked,
     NotLoggedIn,
+    /// The login itself answered 400: a device Bitwarden does not know yet.
+    Rejected,
     WrongPassword,
     Cancelled,
     Offline,
@@ -179,6 +181,10 @@ impl Failure {
             Self::WeakKdf
         } else if text.contains("invalid mac") || text.contains("invalid cipherstring") {
             Self::BadData
+        } else if text
+            .contains("failed to log in to bitwarden instance: api request returned error: 400")
+        {
+            Self::Rejected
         } else if text.contains("error making api request")
             || text.contains("dns")
             || text.contains("connect")
@@ -458,6 +464,22 @@ mod tests {
     use super::*;
 
     const ID: &str = "0b5f7c4e-1a2b-4c3d-8e9f-001122334455";
+
+    /// A 400 after the login happened (the sync) must not register.
+    #[test]
+    fn only_a_refused_login_counts_as_rejected() {
+        let classify = |t: &str| Failure::classify(t.as_bytes());
+        assert_eq!(
+            classify("rbw login: failed to log in to bitwarden instance: api request returned error: 400"),
+            Failure::Rejected
+        );
+        assert_ne!(
+            classify(
+                "rbw login: failed to sync database from server: api request returned error: 400"
+            ),
+            Failure::Rejected
+        );
+    }
 
     #[test]
     fn only_listed_calls_with_ids_after_double_dash() {

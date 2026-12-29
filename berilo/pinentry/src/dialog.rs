@@ -34,6 +34,22 @@ fn k_ok() -> Key {
     Key::named("pin-ok")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    Submit,
+    Cancel,
+}
+
+fn action(ev: &UiEvent) -> Option<Act> {
+    match *ev {
+        UiEvent::Activate(key) if key == k_field() => Some(Act::Submit),
+        UiEvent::Click(key) | UiEvent::Activate(key) if key == k_ok() => Some(Act::Submit),
+        UiEvent::Click(key) | UiEvent::Activate(key) if key == k_cancel() => Some(Act::Cancel),
+        UiEvent::Escape => Some(Act::Cancel),
+        _ => None,
+    }
+}
+
 pub enum Msg {
     /// The loop runs: its sender, for the idle timer.
     Start(Sender<Msg>),
@@ -213,11 +229,10 @@ impl App for Dialog {
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         self.arm_idle();
         self.caps = cx.modifiers().caps_lock;
-        match ev {
-            UiEvent::Activate(key) if key == k_field() || key == k_ok() => self.submit(cx),
-            UiEvent::Activate(key) if key == k_cancel() => self.cancel(cx),
-            UiEvent::Escape => self.cancel(cx),
-            _ => {}
+        match action(&ev) {
+            Some(Act::Submit) => self.submit(cx),
+            Some(Act::Cancel) => self.cancel(cx),
+            None => {}
         }
     }
 
@@ -272,6 +287,18 @@ mod tests {
             pressed: true,
             serial: 0,
         }
+    }
+
+    /// The pointer sends `Click`, Enter and Space send `Activate`.
+    #[test]
+    fn both_buttons_answer_the_pointer_and_the_keyboard() {
+        for (key, act) in [(k_ok(), Act::Submit), (k_cancel(), Act::Cancel)] {
+            assert_eq!(action(&UiEvent::Click(key)), Some(act));
+            assert_eq!(action(&UiEvent::Activate(key)), Some(act));
+        }
+        assert_eq!(action(&UiEvent::Activate(k_field())), Some(Act::Submit));
+        assert_eq!(action(&UiEvent::Click(k_field())), None);
+        assert_eq!(action(&UiEvent::Escape), Some(Act::Cancel));
     }
 
     #[test]

@@ -790,6 +790,33 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-18](../docs/evidence/2026-12-28-ber-18.md)
 
+## VAL-BER-20-1 — The password window's buttons answer the pointer
+
+- **Status:** pending
+- **Related implementation:** BER-20
+- **Requires:** the landing, then the new `berilo-pinentry` installed under
+  `/usr/bin/`
+- **Procedure:** open the password window from the vault; click its cancel
+  button; open it again, give the password and click its main button.
+- **Pass condition:** each click closes the window; after the second the vault
+  is open.
+- **Result:** not run
+- **Evidence:** [BER-20](../docs/evidence/2026-12-28-ber-20.md)
+
+## VAL-BER-20-2 — A new device connects to Bitwarden's cloud
+
+- **Status:** pending
+- **Related implementation:** BER-20
+- **Requires:** the landing; the account's personal API key, from the web
+  vault's security settings
+- **Procedure:** in the vault page of the settings connect the account; give
+  the master password, then the API key id and secret when asked, then the
+  master password again.
+- **Pass condition:** the page says connected and the vault panel lists a
+  site's accounts.
+- **Result:** not run
+- **Evidence:** [BER-20](../docs/evidence/2026-12-28-ber-20.md)
+
 ## Closed results
 
 None yet.

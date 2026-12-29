@@ -145,18 +145,23 @@ pub fn connect(
     prompt: &Prompting<'_>,
 ) -> Result<(), Failure> {
     configure(rbw, expected, lock_timeout)?;
-    log_in(prompt)
+    log_in(prompt, expected.base_url.is_none())
 }
 
 /// The prompting half of [`connect`].
-pub fn log_in(prompt: &Prompting<'_>) -> Result<(), Failure> {
+pub fn log_in(prompt: &Prompting<'_>, cloud: bool) -> Result<(), Failure> {
     match prompt(&Call::Login) {
-        Err(Failure::NotLoggedIn) => {
-            prompt(&Call::Register)?;
-            prompt(&Call::Login).map(|_| ())
-        }
+        // Registering takes the person's API key, so only once a login failed.
+        Err(Failure::NotLoggedIn) => register(prompt),
+        // Only Bitwarden's cloud refuses a device it does not know.
+        Err(Failure::Rejected) if cloud => register(prompt),
         other => other.map(|_| ()),
     }
+}
+
+fn register(prompt: &Prompting<'_>) -> Result<(), Failure> {
+    prompt(&Call::Register)?;
+    prompt(&Call::Login).map(|_| ())
 }
 
 /// "Disconnect the vault": locked, the local encrypted copy purged, the
