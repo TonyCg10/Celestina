@@ -689,7 +689,7 @@ fn trailing(ui: &Ui, key: bool, stop: bool, cx: &ViewCx<'_>) -> Vec<View> {
     if let Some(icon) = ui.active.and_then(|tab| ui.recording_icon(tab)) {
         out.push(glyph(k_recording(), icon, LEAD, Role::Accent));
     }
-    out.extend(key.then(|| super::vault::key_button(ui.safety.vault_lit, cx)));
+    out.extend(key.then(|| super::vault::key_button(cx)));
     out.push(shield_button(cx));
     out
 }

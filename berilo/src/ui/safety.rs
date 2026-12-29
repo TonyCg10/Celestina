@@ -117,7 +117,6 @@ pub struct Safety {
     pub(crate) cert_exception: bool,
     pub(crate) password: SecretInput,
     /// The page reported a login form: the key is lit.
-    pub(crate) vault_lit: bool,
     /// A vault prompt is pending: the whole window is dimmed (7.3).
     pub(crate) dim: bool,
     /// Tabs sharing the screen, and whether the shown one does.
@@ -142,7 +141,6 @@ impl Safety {
             waiting: HashSet::new(),
             cert_exception: false,
             password: SecretInput::new(k_password()),
-            vault_lit: false,
             dim: false,
         }
     }
@@ -231,16 +229,10 @@ impl Ui {
         self.web.vault.secret_mut(key)
     }
 
-    /// The vault's key, menu and dimming as the window's model has them.
-    pub fn set_vault(
-        &mut self,
-        lit: bool,
-        shown: Option<super::vault::MenuShown>,
-        dim: bool,
-    ) -> bool {
+    /// The vault's menu and dimming as the window's model has them.
+    pub fn set_vault(&mut self, shown: Option<super::vault::MenuShown>, dim: bool) -> bool {
         let menu = self.web.vault.set(shown);
-        let changed = menu || self.safety.vault_lit != lit || self.safety.dim != dim;
-        self.safety.vault_lit = lit;
+        let changed = menu || self.safety.dim != dim;
         self.safety.dim = dim;
         changed
     }

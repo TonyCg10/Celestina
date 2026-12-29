@@ -1892,7 +1892,6 @@ mod settings_page {
         let mut ui = Ui::new(&p);
         ui.open_vault();
         ui.set_vault(
-            true,
             Some(MenuShown {
                 screen: Screen::Locked,
                 page: Page::Locked,

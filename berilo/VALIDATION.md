@@ -917,3 +917,12 @@ landing and its deploy, then the new pinentry, which the deploy does not put in
 ## Closed results
 
 None yet.
+
+## VAL-BER-21-1 — The key answers anywhere
+- **Status:** pending
+- **Related implementation:** BER-21
+- **Requires:** BER-21 landed and Berilo restarted
+- **Procedure:** press the key on a page without a login form, on a new tab and on the settings page.
+- **Pass condition:** the vault menu opens each time.
+- **Result:** not run
+- **Evidence:** [BER-21](../docs/evidence/2026-12-28-ber-21.md)

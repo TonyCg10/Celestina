@@ -153,10 +153,10 @@ pub fn k_vault_key() -> Key {
     Key::named("address-vault")
 }
 
-/// The key in the address bar: lit while the page shows a login form.
-pub fn key_button(lit: bool, cx: &ViewCx<'_>) -> View {
+/// The key in the address bar. Always enabled: the menu opens anywhere.
+pub fn key_button(cx: &ViewCx<'_>) -> View {
     let size = crate::kit::BUTTON;
-    icon_button(k_vault_key(), "key", Label::new(copy::VAULT_KEY), lit, cx).size(size, size)
+    icon_button(k_vault_key(), "key", Label::new(copy::VAULT_KEY), true, cx).size(size, size)
 }
 
 /// What one window keeps of the menu beside the model's: the masked fields,

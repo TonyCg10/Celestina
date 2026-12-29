@@ -92,12 +92,11 @@ impl<E: Host> Browser<E> {
 
     /// Gives the interface what the model shows; `true` when it changed.
     fn draw_vault(&mut self) -> bool {
-        let lit = self.active_view().is_some_and(|v| self.guard.login_form(v));
         let here = self.vault.panel_view().is_some_and(|v| self.tabs.owns(v));
         let shown = here
             .then(|| self.vault.menu_shown(Instant::now()))
             .flatten();
-        self.ui.set_vault(lit, shown, self.vault.dim())
+        self.ui.set_vault(shown, self.vault.dim())
     }
 
     /// While a code is on show the menu is drawn again every second.

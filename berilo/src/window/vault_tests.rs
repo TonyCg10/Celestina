@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use berilo_core::{Profile, ProfileId, Space, SpaceId, Tab, TabId};
+use berilo_core::{Profile, ProfileId, SidebarMode, Space, SpaceId, Tab, TabId};
 use berilo_engine::{
     bridge::{BridgeMessage, FrameRef},
     Answer, CdpCall, DataSession, Engine, EngineError, EngineEvent, FetchId, InputEvent, RequestId,
@@ -25,9 +25,13 @@ use celestina_app::{
 };
 use celestina_app_contract::{Asks, Effects};
 use celestina_paint::Theme;
-use celestina_ui::Tree;
+use celestina_ui::{Interaction, Tree};
 use celestina_wayland::{egl::GlHandle, Placement, PopupId, PopupShell};
 use zeroize::Zeroizing;
+
+use celestina_wayland::InputEvent as Window;
+
+const BTN_LEFT: u32 = 0x110;
 
 use super::{Browser, Message};
 use crate::{
@@ -36,7 +40,10 @@ use crate::{
     prompts::Choice,
     screenshare::capture::Event,
     tabs::Lifecycle,
-    ui::vault::{field_id, VaultClick, NOTES, SEARCH},
+    ui::{
+        safety::Panel,
+        vault::{field_id, k_vault_key, VaultClick, NOTES, SEARCH},
+    },
 };
 
 const SIZE: (f32, f32) = (1248.0, 768.0);
@@ -207,6 +214,10 @@ impl Bench {
     fn new() -> Self {
         let mut profile = Profile::new(ProfileId("personal".into()), "P");
         profile.spaces.push(space(1));
+        Self::with(profile)
+    }
+
+    fn with(profile: Profile) -> Self {
         let data = std::env::temp_dir().join(format!("berilo-window-{}", std::process::id()));
         let size = ViewSize {
             width: 1,
@@ -532,4 +543,59 @@ fn a_loaded_value_reaches_the_fields_of_a_second_window() {
     App::tick(&mut b.browser, &mut cx);
     assert_eq!(win.field(field_id(FormField::Field(Field::Name))), "Banco");
     assert_eq!(win.notes(), "one\ntwo");
+}
+
+/// The key is pressed with the pointer, as a person does, on a page with no
+/// login form, on a blank tab and on the settings, in both frames that draw it.
+#[test]
+fn the_key_opens_the_menu_wherever_the_window_is() {
+    for mode in [SidebarMode::Full, SidebarMode::Rail] {
+        for case in ["page", "blank", "settings"] {
+            let mut bench = if case == "blank" {
+                let mut profile = Profile::new(ProfileId("personal".into()), "P");
+                let mut blank = Space::new(SpaceId(1), "S");
+                blank.tabs.push(Tab::new(TabId(1), ""));
+                profile.spaces.push(blank);
+                Bench::with(profile)
+            } else {
+                Bench::new()
+            };
+            bench.browser.ui.set_mode(mode);
+            bench.browser.ui.settings.open = case == "settings";
+            bench.main.draw(&bench.browser);
+            let tree = &mut bench.main.tree;
+            let Some(node) = tree.node_by_key(k_vault_key()) else {
+                unreachable!("{mode:?} {case}: no key");
+            };
+            let rect = tree.rect(node);
+            let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            let mut pointer = Interaction::new();
+            let events: Vec<UiEvent> = [
+                Window::PointerMotion { x, y },
+                Window::PointerPress {
+                    x,
+                    y,
+                    button: BTN_LEFT,
+                    serial: 1,
+                },
+                Window::PointerRelease {
+                    x,
+                    y,
+                    button: BTN_LEFT,
+                    serial: 2,
+                },
+            ]
+            .iter()
+            .flat_map(|input| pointer.pointer(tree, input, Instant::now()))
+            .collect();
+            for event in events {
+                bench.browser.window_event_here(event, &mut bench.main.cx());
+            }
+            assert_eq!(
+                bench.browser.ui.panel(),
+                Some(Panel::Vault),
+                "{mode:?} {case}"
+            );
+        }
+    }
 }
