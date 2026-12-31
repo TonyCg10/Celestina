@@ -21,7 +21,7 @@ use crate::{
     ui,
     view::Hint,
 };
-use pirita_core::{ProgramId, RunnerId};
+use pirita_core::{ListSection, ProgramId, RunnerId};
 
 // Design sizes at 2560×1440, from the approved preview.
 const WIDTH: f32 = 747.0;
@@ -117,7 +117,7 @@ fn row_words(data: &PanelData<'_>, found: &ProgramRef<'_>, row: &Row) -> (String
         Row::Cover => (copy::CHANGE_COVER.to_owned(), String::new()),
         Row::Window => (copy::PANEL_WINDOW.to_owned(), "↗".to_owned()),
         Row::Hide => {
-            let words = if found.program.hidden {
+            let words = if found.program.hidden_in.contains(&ListSection::Console) {
                 copy::SHOW
             } else {
                 copy::HIDE

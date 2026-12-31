@@ -2,7 +2,7 @@
 //! press asks of the host. Pure state; the host writes and searches.
 
 use celestina_ui::Key;
-use pirita_core::{activity::Activity, ProgramId, RunnerId};
+use pirita_core::{activity::Activity, ListSection, ProgramId, RunnerId};
 use pirita_io::library::{Library, ProgramRef};
 
 use crate::{
@@ -255,7 +255,8 @@ impl Panel {
             Row::Cover => Some(ConsoleAction::SearchCover(id)),
             Row::Window => Some(ConsoleAction::Window(id)),
             Row::Hide => {
-                let hidden = library.program(&id)?.program.hidden;
+                let found = library.program(&id)?;
+                let hidden = found.program.hidden_in.contains(&ListSection::Console);
                 Some(ConsoleAction::SetHidden(id, !hidden))
             }
             Row::Pick(runner) => {

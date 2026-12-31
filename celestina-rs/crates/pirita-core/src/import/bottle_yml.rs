@@ -426,7 +426,7 @@ fn read_program(
         settings: s,
         broken,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     })
 }
 

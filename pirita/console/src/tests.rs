@@ -7,7 +7,7 @@ use celestina_app::{ControlSurface, SurfaceLook, ViewCx};
 use celestina_paint::IconKey;
 use celestina_paint::Theme;
 use celestina_ui::{Tree, UiEvent, View, ViewKind};
-use pirita_core::{Bottle, BottleFile, Home, Program, ProgramId};
+use pirita_core::{Bottle, BottleFile, Home, ListSection, Program, ProgramId};
 
 use super::{
     follow_paused,
@@ -15,7 +15,7 @@ use super::{
     opens_console,
     panel::{Level, Panel, Row},
     primary_action, secondary_action, shelf,
-    view::{background_key, metrics, row_window, tab_key, view as console_view},
+    view::{background_key, metrics, row_window, show_hidden_key, tab_key, view as console_view},
     ConsoleAction, Follow,
 };
 use crate::{copy, covers::Covers};
@@ -41,7 +41,7 @@ fn program(name: &str, home: Home) -> Program {
         settings: Default::default(),
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     }
 }
 
@@ -1045,7 +1045,7 @@ fn a_failed_before_script_offers_a_start_without_it() {
 #[test]
 fn a_hidden_program_is_only_in_its_tab_unless_its_game_lives() {
     let mut library = library(&["a", "b"]);
-    library.entries[0].file.programs[0].hidden = true;
+    library.entries[0].file.programs[0].hidden_in = [ListSection::Console].into();
     let played = PlayTotals {
         last_unix: Some(10),
         ..PlayTotals::default()
@@ -1069,7 +1069,7 @@ fn a_hidden_program_is_only_in_its_tab_unless_its_game_lives() {
 fn the_hidden_tab_shows_only_with_hidden_ones_and_leaves_when_none_is_left() {
     let mut library = library(&["a", "b"]);
     assert!(Tab::offered(&library).all(|tab| tab != Tab::Hidden));
-    library.entries[0].file.programs[0].hidden = true;
+    library.entries[0].file.programs[0].hidden_in = [ListSection::Console].into();
     assert_eq!(Tab::offered(&library).last(), Some(Tab::Hidden));
     let mut console = Console::new(Clock::default());
     for key in [KEY_UP, KEY_RIGHT, KEY_RIGHT, KEY_RIGHT] {
@@ -1083,7 +1083,7 @@ fn the_hidden_tab_shows_only_with_hidden_ones_and_leaves_when_none_is_left() {
     let idle = Activity::default();
     let view = build(true, &console, &library, &idle);
     assert!(has_key(&view, tab_key(Tab::Hidden)));
-    library.entries[0].file.programs[0].hidden = false;
+    library.entries[0].file.programs[0].hidden_in.clear();
     console.settle(&library);
     assert_eq!(console.tab(), Tab::Games);
     assert_eq!(console.zone(), Zone::Top(TopItem::Tab(Tab::Games)));
@@ -1096,7 +1096,8 @@ fn the_options_hide_and_show_a_program_by_key_and_pad() {
     let mut library = library(&["a"]);
     let idle = Activity::default();
     for hidden in [false, true] {
-        library.entries[0].file.programs[0].hidden = hidden;
+        library.entries[0].file.programs[0].hidden_in =
+            hidden.then_some(ListSection::Console).into_iter().collect();
         let mut console = Console::new(Clock::default());
         if hidden {
             for key in [KEY_UP, KEY_RIGHT, KEY_RIGHT, KEY_RIGHT, KEY_DOWN] {
@@ -1118,4 +1119,32 @@ fn the_options_hide_and_show_a_program_by_key_and_pad() {
         );
         assert!(console.panel().is_none());
     }
+}
+
+#[test]
+fn a_shelf_that_hides_everything_offers_the_hidden_tab() {
+    let mut library = library(&["a"]);
+    library.entries[0].file.programs[0].hidden_in = [ListSection::Console].into();
+    let idle = Activity::default();
+    let view = build(true, &Console::new(Clock::default()), &library, &idle);
+    assert!(has_key(&view, show_hidden_key()));
+    assert_eq!(super::all_hidden(&library, &idle), Some(1));
+    // Accept, on the keys and on the pad; a click; and from the top bar.
+    let mut console = Console::new(Clock::default());
+    assert_eq!(press(&mut console, KEY_RETURN, &library), None);
+    assert_eq!(console.tab(), Tab::Hidden);
+    let mut console = Console::new(Clock::default());
+    console.on_pad(PadEvent::Accept, &library, &idle);
+    assert_eq!(console.tab(), Tab::Hidden);
+    let mut console = Console::new(Clock::default());
+    console.on_click(show_hidden_key(), &library, &idle);
+    assert_eq!((console.tab(), console.zone()), (Tab::Hidden, Zone::Shelf));
+    let mut console = Console::new(Clock::default());
+    press(&mut console, KEY_UP, &library);
+    press(&mut console, KEY_DOWN, &library);
+    assert_eq!(console.zone(), Zone::Shelf);
+    // Hidden elsewhere only, console mode lists it as ever.
+    library.entries[0].file.programs[0].hidden_in = [ListSection::Library, ListSection::Own].into();
+    assert_eq!(ids_of(&library), [id("a")]);
+    assert!(Tab::offered(&library).all(|tab| tab != Tab::Hidden));
 }

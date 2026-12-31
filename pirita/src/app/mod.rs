@@ -30,6 +30,8 @@ pub use pirita_console::covers;
 
 pub use tray::hide_key;
 
+/// The most pages Back remembers.
+const HISTORY_CAP: usize = 32;
 /// How often, and how many times, the window rereads the activity after
 /// starting a watcher: long enough for `bwrap`'s start watch and the D-Bus
 /// proxy's wait.
@@ -65,8 +67,8 @@ use celestina_core::CancellationToken;
 use celestina_paint::IconThemes;
 use celestina_ui::{view, Align, Justify, Key, PointerButton, PointerPhase};
 use pirita_core::{
-    catalogue, launch::prefix_env, store, BaseSettings, BottleFile, Field, Home, ProgramId,
-    ProgramSettings, RunnerId, Setting, WineVersion,
+    catalogue, launch::prefix_env, store, BaseSettings, BottleFile, BottleSlug, Field, Home,
+    ListSection, ProgramId, ProgramSettings, RunnerId, Setting, WineVersion,
 };
 
 use self::{
@@ -281,8 +283,8 @@ enum Pick {
     More(More),
     /// A filter of the library's narrow bar.
     Filter(Filter),
-    /// Out of the lists (`true`) or back in them.
-    Hide(ProgramId, bool),
+    /// Out of a section's lists (`true`) or back in them.
+    Hide(ProgramId, ListSection, bool),
     Play(ProgramId),
     Open(ProgramId),
     Delete(runners::Doomed),
@@ -342,7 +344,11 @@ pub struct Pirita {
     activity: Activity,
     runners: Vec<RunnerInfo>,
     page: Page,
-    history: Vec<Page>,
+    /// The pages left behind, each with its `origin`.
+    history: Vec<(Page, ListSection)>,
+    /// The list a program's page was reached from: the section it hides in
+    /// and speaks of. Library where no list led to it.
+    origin: ListSection,
     filter: Filter,
     /// The list page showing its hidden programs, instead of `filter`.
     hidden_view: Option<Page>,
@@ -519,6 +525,7 @@ impl Pirita {
             page: Page::Library,
             pad_ready: None,
             history: Vec::new(),
+            origin: ListSection::Library,
             filter: Filter::All,
             hidden_view: None,
             query: String::new(),
@@ -899,12 +906,44 @@ impl Pirita {
         open || typed
     }
 
-    fn go(&mut self, page: Page, cx: &mut AppCx<'_>) {
-        if self.page != page {
-            let before = std::mem::replace(&mut self.page, page);
-            self.history.push(before);
-            self.history.truncate(32);
+    /// Moves to `page`, remembering the one left.
+    fn travel(&mut self, page: Page) {
+        if self.page == page {
+            return;
         }
+        let origin = match (&page, &self.page) {
+            (Page::Program(_), Page::Program(_)) => self.origin,
+            (Page::Program(_), from) => {
+                scope_of(from).map_or(ListSection::Library, |scope| scope.section())
+            }
+            _ => ListSection::Library,
+        };
+        let before = std::mem::replace(&mut self.page, page);
+        self.history.push((before, self.origin));
+        if self.history.len() > HISTORY_CAP {
+            self.history.remove(0);
+        }
+        self.origin = origin;
+    }
+
+    /// Back to the page left last, as it was reached. False with none left.
+    fn retreat(&mut self) -> bool {
+        let Some((page, origin)) = self.history.pop() else {
+            return false;
+        };
+        self.page = page;
+        self.origin = origin;
+        true
+    }
+
+    /// A program's page asked for from console mode or the layer.
+    fn jump_to_program(&mut self, id: ProgramId, cx: &mut AppCx<'_>) {
+        self.go(Page::Program(id), cx);
+        self.origin = ListSection::Library;
+    }
+
+    fn go(&mut self, page: Page, cx: &mut AppCx<'_>) {
+        self.travel(page);
         self.scroll = ScrollState::new();
         if self.hide_search() {
             cx.set_field_text(SEARCH_FIELD, "");
@@ -917,21 +956,18 @@ impl Pirita {
     }
 
     fn back(&mut self, cx: &mut AppCx<'_>) -> bool {
-        match self.history.pop() {
-            Some(page) => {
-                if self.hide_search() {
-                    cx.set_field_text(SEARCH_FIELD, "");
-                }
-                self.page = page;
-                self.scroll = ScrollState::new();
-                self.warning = None;
-                self.bottle_warning = None;
-                self.renaming = None;
-                self.probe_pad();
-                true
-            }
-            None => false,
+        if !self.retreat() {
+            return false;
         }
+        if self.hide_search() {
+            cx.set_field_text(SEARCH_FIELD, "");
+        }
+        self.scroll = ScrollState::new();
+        self.warning = None;
+        self.bottle_warning = None;
+        self.renaming = None;
+        self.probe_pad();
+        true
     }
 
     fn notice(cx: &mut AppCx<'_>, text: &str, error: bool) {
@@ -1277,8 +1313,8 @@ impl Pirita {
             }
             (Pick::FolderMode(index, writable), _, _) => self.folder_mode_picked(index, writable),
             (Pick::Filter(filter), _, _) => self.set_filter(filter),
-            (Pick::Hide(id, hide), _, _) => {
-                self.edit_program(&id, Edit::Hidden(hide));
+            (Pick::Hide(id, section, hide), _, _) => {
+                self.edit_program(&id, Edit::Hidden(section, hide));
             }
             (Pick::More(more), program, bottle) => self.more_applied(more, program, bottle, cx),
             (Pick::Runner(runner), None, Some(dir)) => self.choose_bottle_runner(dir, runner),
@@ -1340,7 +1376,7 @@ impl Pirita {
             More::Rename => self.open_rename(&dir, cx),
             More::Hide | More::Show => {
                 if let Some(id) = program {
-                    self.edit_program(&id, Edit::Hidden(more == More::Hide));
+                    self.edit_program(&id, Edit::Hidden(self.origin, more == More::Hide));
                 }
             }
             More::FromBottles => self.open_bring(&dir, cx),
@@ -1929,6 +1965,17 @@ impl Pirita {
             && !self.runners.is_empty()
     }
 
+    /// The environment `key` adds into, and whether it runs an installer: the
+    /// buttons of its page, above the list or inside the empty one.
+    fn bottle_add(&self, key: Key) -> Option<(BottleSlug, bool)> {
+        let Page::Bottle(slug) = &self.page else {
+            return None;
+        };
+        let install = key == bottle::install_program_key() || key == library::empty_install_key();
+        let add = key == bottle::add_key() || key == library::empty_add_key();
+        (install || add).then(|| (slug.clone(), install))
+    }
+
     /// The handler of a click or Enter on `key`.
     fn pressed(&mut self, key: Key, cx: &mut AppCx<'_>) {
         if self.modal_pressed(key, cx) {
@@ -1965,17 +2012,17 @@ impl Pirita {
         }
         if key == pieces::search_button_key(nav::PREFIX) {
             self.open_search(cx);
+        } else if let Some(into) = self.bottle_add(key) {
+            self.add_into = Some(into);
+            cx.choose_open_filters(false, add_filters(), TAG_ADD);
         } else if key == library::add_key()
             || key == library::empty_add_key()
             || key == nav::add_key()
         {
             self.add_into = None;
             cx.choose_open_filters(false, add_filters(), TAG_ADD);
-        } else if key == bottle::add_key() || key == bottle::install_program_key() {
-            if let Page::Bottle(slug) = &self.page {
-                self.add_into = Some((slug.clone(), key == bottle::install_program_key()));
-                cx.choose_open_filters(false, add_filters(), TAG_ADD);
-            }
+        } else if key == library::show_hidden_key() {
+            self.set_filter(Filter::Hidden);
         } else if key == library::console_key() {
             self.enter_console(cx);
         } else if key == hide_key() {
@@ -2024,7 +2071,8 @@ impl Pirita {
                 let found = self.library.program(&id);
                 let shared = found.is_some_and(|p| !p.entry.is_loose());
                 let native = found.is_some_and(|p| p.program.native);
-                let hidden = found.is_some_and(|p| p.program.hidden);
+                let section = self.origin;
+                let hidden = found.is_some_and(|p| p.program.hidden_in.contains(&section));
                 let entries = program::more_of_program(shared, native, hidden)
                     .into_iter()
                     .map(|more| (more.label().to_owned(), Pick::More(more)))
@@ -2099,6 +2147,19 @@ impl Pirita {
         }
     }
 
+    /// As [`library::why_empty`]; before the folders are read there is
+    /// nothing to say but that nothing matches.
+    fn why_empty(&self, scope: &Scope) -> library::Empty {
+        if !self.loaded {
+            return library::Empty::NoMatch;
+        }
+        let query = match scope {
+            Scope::Bottle(_) => "",
+            _ => &self.query,
+        };
+        library::why_empty(&self.library, scope, &self.activity, query)
+    }
+
     /// The programs the page lists, in its order.
     fn listed(&self) -> Vec<ProgramRef<'_>> {
         scope_of(&self.page).map_or_else(Vec::new, |scope| {
@@ -2124,10 +2185,13 @@ impl Pirita {
             let Some(found) = self.library.program(id) else {
                 return Vec::new();
             };
-            let hidden = found.program.hidden;
+            let Some(section) = scope_of(&self.page).map(|scope| scope.section()) else {
+                return Vec::new();
+            };
+            let hidden = found.program.hidden_in.contains(&section);
             let toggle = (
                 if hidden { copy::SHOW } else { copy::HIDE }.to_owned(),
-                Pick::Hide(id.clone(), !hidden),
+                Pick::Hide(id.clone(), section, !hidden),
             );
             let mut entries = vec![
                 (copy::PLAY.to_owned(), Pick::Play(id.clone())),
@@ -2505,7 +2569,7 @@ impl Pirita {
                 // the page asked for.
                 let _ = self.tray.visibility.take_console();
                 self.raise(cx);
-                self.go(Page::Program(id), cx);
+                self.jump_to_program(id, cx);
                 cx.redraw();
             }
             Message::Clock(clock) => self.console_clock(clock),
@@ -2901,6 +2965,9 @@ impl Pirita {
         match &self.page {
             Page::Library | Page::Loose => {
                 let shown = self.listed();
+                let Some(scope) = scope_of(&self.page) else {
+                    return nav::empty_page(cx, copy::NO_MATCHES);
+                };
                 library::grid(
                     cx,
                     &GridData {
@@ -2910,7 +2977,9 @@ impl Pirita {
                         scroll: &self.scroll,
                         viewport_height: viewport,
                         covers: &self.covers,
-                        nothing: self.loaded && self.library.programs().is_empty(),
+                        section: scope.section(),
+                        empty: self.why_empty(&scope),
+                        can_add: self.data_ready(),
                     },
                 )
             }
@@ -2922,6 +2991,8 @@ impl Pirita {
                         &BottleData {
                             entry,
                             programs: &programs,
+                            empty: self.why_empty(&Scope::Bottle(slug.clone())),
+                            can_add: self.data_ready(),
                             install: self.install.as_ref().filter(|i| i.dir == entry.dir),
                             tools_ready: self.tools_ready(),
                             installing: self.install.is_some(),
@@ -3107,7 +3178,7 @@ fn filter_fits_as_segments(cx: &ViewCx<'_>) -> bool {
 /// The glyph of a menu entry that has one.
 fn pick_icon(pick: &Pick) -> Option<MenuIcon> {
     match pick {
-        Pick::Hide(_, hide) => Some(MenuIcon::Semantic(if *hide { "eye-off" } else { "eye" })),
+        Pick::Hide(_, _, hide) => Some(MenuIcon::Semantic(if *hide { "eye-off" } else { "eye" })),
         Pick::More(More::Hide) => Some(MenuIcon::Semantic("eye-off")),
         Pick::More(More::Show) => Some(MenuIcon::Semantic("eye")),
         _ => None,

@@ -10,8 +10,9 @@ use celestina_app_pieces::{state, State};
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{border, icon};
 use celestina_ui::{view, FieldId, Key, View};
-use pirita_core::{BottleSlug, Listing, ProgramId};
-use pirita_io::library::{Library, ProgramRef};
+use pirita_core::{ListSection, ProgramId};
+use pirita_io::library::ProgramRef;
+pub use pirita_io::listing::{hidden_count, visible, why_empty, Empty, Filter, Scope};
 use taffy::{FlexWrap, LengthPercentage};
 
 use super::{
@@ -50,78 +51,103 @@ pub const FILTER_MIN_AREA: f32 = 800.0;
 
 pub const SEARCH_FIELD: FieldId = FieldId(0x5049_5202);
 
-/// What the segmented control over the grid picks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Filter {
-    #[default]
-    All,
-    Recent,
-    MostPlayed,
-    /// Only the hidden programs; offered while the list has some.
-    Hidden,
-}
-
-/// Which programs a grid draws before filtering.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Scope {
-    Everything,
-    Loose,
-    /// An environment's page, in its file's order.
-    Bottle(BottleSlug),
-}
-
-impl Scope {
-    /// The programs of the scope, hidden or not.
-    fn all<'a>(&self, library: &'a Library) -> Vec<ProgramRef<'a>> {
-        match self {
-            Scope::Everything => library.programs(),
-            Scope::Loose => library.loose_programs(),
-            Scope::Bottle(slug) => library.programs_of(slug),
-        }
-    }
-}
-
-/// How many programs of `scope` are hidden.
-pub fn hidden_count(library: &Library, scope: &Scope, activity: &Activity) -> usize {
-    scope
-        .all(library)
-        .iter()
-        .filter(|p| activity.lists(p.program, Listing::Hidden))
-        .count()
-}
-
-/// The programs of `scope` that pass `filter` and `query`, in the order the grid shows.
-pub fn visible<'a>(
-    library: &'a Library,
-    scope: &Scope,
-    activity: &Activity,
-    filter: Filter,
-    query: &str,
-) -> Vec<ProgramRef<'a>> {
-    let query = query.trim().to_lowercase();
-    let listing = match filter {
-        Filter::Hidden => Listing::Hidden,
-        _ => Listing::Visible,
+/// The words and buttons of an empty list. `install` adds "Instalar", which
+/// only an environment offers.
+pub fn empty_state(
+    cx: &ViewCx<'_>,
+    prefix: &'static str,
+    empty: Empty,
+    install: bool,
+    can_add: bool,
+) -> View {
+    let actions = |children: Vec<View>| {
+        view::row(Key::named("pirita-library-empty-actions"))
+            .gap(cx.theme.spacing.sm)
+            .children(children)
     };
-    let mut found: Vec<ProgramRef<'a>> = scope
-        .all(library)
-        .into_iter()
-        .filter(|p| activity.lists(p.program, listing))
-        .filter(|p| query.is_empty() || p.program.name.to_lowercase().contains(&query))
-        .collect();
-    match filter {
-        Filter::All | Filter::Hidden if matches!(scope, Scope::Bottle(_)) => {}
-        Filter::All | Filter::Hidden => found.sort_by_key(|p| p.program.name.to_lowercase()),
-        Filter::Recent => {
-            found.retain(|p| activity.totals_of(&p.program.id).last_unix.is_some());
-            found.sort_by_key(|p| std::cmp::Reverse(activity.totals_of(&p.program.id).last_unix));
+    let button = |key, glyph, words: &str, kind, enabled| {
+        button_with_icon(key, glyph, words, kind, enabled, cx)
+    };
+    let (icon, phrase, explanation, action) = match empty {
+        Empty::Library => (
+            "gamepad-2",
+            copy::EMPTY_TITLE,
+            Some(copy::EMPTY_LEAD),
+            Some(actions(vec![
+                button(
+                    import_key(),
+                    "archive-extract",
+                    copy::IMPORT_BOTTLES,
+                    ButtonKind::Normal,
+                    true,
+                ),
+                button(
+                    empty_add_key(),
+                    "plus",
+                    copy::ADD_PROGRAM,
+                    ButtonKind::Main,
+                    true,
+                ),
+            ])),
+        ),
+        Empty::Scope => {
+            let mut buttons = vec![button(
+                empty_add_key(),
+                "plus",
+                copy::ADD_PROGRAM,
+                ButtonKind::Normal,
+                can_add,
+            )];
+            if install {
+                buttons.push(button(
+                    empty_install_key(),
+                    "package",
+                    copy::INSTALL,
+                    ButtonKind::Normal,
+                    can_add,
+                ));
+            }
+            (
+                "gamepad-2",
+                copy::NO_PROGRAMS_TITLE,
+                Some(if install {
+                    copy::NO_PROGRAMS_LEAD
+                } else {
+                    copy::NO_LOOSE_LEAD
+                }),
+                Some(actions(buttons)),
+            )
         }
-        Filter::MostPlayed => {
-            found.retain(|p| activity.totals_of(&p.program.id).total_secs > 0);
-            found.sort_by_key(|p| std::cmp::Reverse(activity.totals_of(&p.program.id).total_secs));
-        }
-    }
-    found
+        Empty::Hidden(count) => (
+            "eye-off",
+            copy::ALL_HIDDEN_TITLE,
+            Some(copy::ALL_HIDDEN_LEAD),
+            Some(actions(vec![button(
+                show_hidden_key(),
+                "eye",
+                &copy::show_hidden(count),
+                ButtonKind::Normal,
+                true,
+            )])),
+        ),
+        Empty::NoMatch => ("gamepad-2", copy::NO_MATCHES, None, None),
+    };
+    let spec = State {
+        icon,
+        busy: false,
+        phrase,
+        explanation,
+        action,
+    };
+    state(prefix, spec, cx)
+}
+
+pub fn show_hidden_key() -> Key {
+    Key::named("pirita-show-hidden")
+}
+
+pub fn empty_install_key() -> Key {
+    Key::named("pirita-empty-install")
 }
 
 pub fn tile_key(index: usize) -> Key {
@@ -257,11 +283,16 @@ fn tile(
     cx: &ViewCx<'_>,
     index: usize,
     program: &ProgramRef<'_>,
-    activity: &Activity,
-    now: u64,
-    covers: &Covers,
+    data: &GridData<'_>,
     cover_size: (f32, f32),
 ) -> View {
+    let GridData {
+        activity,
+        now,
+        covers,
+        section,
+        ..
+    } = *data;
     let key = tile_key(index);
     let card = card_state(activity, &program.program.id, now);
     let lit = cx.lit(key);
@@ -274,7 +305,7 @@ fn tile(
             cx.scale,
             covers.of(program.program, cover_size, cx.scale),
         ),
-        program.program.hidden,
+        program.program.hidden_in.contains(&section),
     );
     let native = program.program.native.then_some(Badge::Linux);
     if let Some(state) = card.badge.or(native) {
@@ -363,48 +394,27 @@ pub struct GridData<'a> {
     pub scroll: &'a ScrollState,
     pub viewport_height: f32,
     pub covers: &'a Covers,
-    /// The library has no programs at all (as opposed to none matching).
-    pub nothing: bool,
+    /// Whose hidden tiles are dimmed.
+    pub section: ListSection,
+    /// What to say when `shown` is empty.
+    pub empty: Empty,
+    /// Programs can be added: there is a data folder.
+    pub can_add: bool,
 }
 
 /// The grid, or the empty plate.
 pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
     if data.shown.is_empty() {
-        let actions = data.nothing.then(|| {
-            view::row(Key::named("pirita-library-empty-actions"))
-                .gap(cx.theme.spacing.sm)
-                .child(button_with_icon(
-                    import_key(),
-                    "archive-extract",
-                    copy::IMPORT_BOTTLES,
-                    ButtonKind::Normal,
-                    true,
-                    cx,
-                ))
-                .child(button_with_icon(
-                    empty_add_key(),
-                    "plus",
-                    copy::ADD_PROGRAM,
-                    ButtonKind::Main,
-                    true,
-                    cx,
-                ))
-        });
-        let spec = State {
-            icon: "gamepad-2",
-            busy: false,
-            phrase: if data.nothing {
-                copy::EMPTY_TITLE
-            } else {
-                copy::NO_MATCHES
-            },
-            explanation: data.nothing.then_some(copy::EMPTY_LEAD),
-            action: actions,
-        };
         let box_key = Key::named("pirita-library-empty-box");
         return view::col(box_key)
             .size(ui::content_width(cx), data.viewport_height)
-            .child(state("pirita-library-empty", spec, cx));
+            .child(empty_state(
+                cx,
+                "pirita-library-empty",
+                data.empty,
+                false,
+                data.can_add,
+            ));
     }
     let content = ui::content_width(cx);
     let cover_size = GRID.cell_size(content);
@@ -413,15 +423,7 @@ pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
         .iter()
         .enumerate()
         .map(|(index, program)| {
-            let tile = tile(
-                cx,
-                index,
-                program,
-                data.activity,
-                data.now,
-                data.covers,
-                cover_size,
-            );
+            let tile = tile(cx, index, program, data, cover_size);
             ui::context(ui::menu_key("tile", index), tile)
         })
         .collect();

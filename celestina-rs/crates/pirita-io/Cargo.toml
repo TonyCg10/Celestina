@@ -9,6 +9,8 @@ license.workspace = true
 [dependencies]
 # Pirita's domain: launch plans, the sandbox's arguments, the catalogue.
 pirita-core = { path = "../pirita-core" }
+# Where a Windows shortcut points, read bounded.
+celestina-fileart = { path = "../celestina-fileart" }
 # XDG folders and the cancellation token the copies and downloads share.
 celestina-core.workspace = true
 # Typed errors with their sources.

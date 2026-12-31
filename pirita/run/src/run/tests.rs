@@ -736,7 +736,7 @@ fn a_native_file_without_permission_fails_before_starting() -> Result<(), Box<dy
         settings: pirita_core::ProgramSettings::default(),
         broken: false,
         native: true,
-        hidden: false,
+        hidden_in: Default::default(),
     };
     let dirs = pirita_io::paths::Dirs::under(&root.0.join("data"), &root.0.join("state"));
     let mut marked = None;
@@ -773,7 +773,7 @@ fn scripted(exe: PathBuf) -> pirita_core::Program {
         settings: pirita_core::ProgramSettings::default(),
         broken: false,
         native: true,
-        hidden: false,
+        hidden_in: Default::default(),
     }
 }
 

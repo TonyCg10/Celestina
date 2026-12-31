@@ -49,7 +49,7 @@ fn juegos(dirs: &Dirs) -> PathBuf {
         settings: ProgramSettings::default(),
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     }];
     store::save(&dir.join(MANIFEST), &file).expect("manifest");
     dir

@@ -32,8 +32,8 @@ use pirita_console::{
     Clock, Console, ConsoleAction,
 };
 use pirita_core::{
-    apply_edit, catalogue, store, Activity, ActivitySource, CoverOrigin, Edit, Failure, Live,
-    ProgramId, RunnerId, WineVersion,
+    apply_edit, catalogue, store, Activity, ActivitySource, CoverOrigin, Edit, Failure,
+    ListSection, Live, ProgramId, RunnerId, WineVersion,
 };
 use pirita_io::{
     covers::{CoverJob, CoverResult},
@@ -420,10 +420,14 @@ impl Over {
             }
             // Applied here too, so the shelf changes before the disk answers.
             Effect::Hide(id, hidden) => {
-                self.save(&id, Edit::Hidden(hidden));
+                self.save(&id, Edit::Hidden(ListSection::Console, hidden));
                 if let Some(dir) = self.library.program(&id).map(|p| p.entry.dir.clone()) {
                     if let Some(entry) = self.library.entry_mut(&dir) {
-                        apply_edit(&mut entry.file, &id, Edit::Hidden(hidden));
+                        apply_edit(
+                            &mut entry.file,
+                            &id,
+                            Edit::Hidden(ListSection::Console, hidden),
+                        );
                     }
                 }
                 self.console.settle(&self.library);

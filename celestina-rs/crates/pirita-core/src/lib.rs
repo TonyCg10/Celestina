@@ -25,7 +25,7 @@ pub use edit::{
     PROGRAM_NAME_MAX,
 };
 pub use ids::{BottleSlug, InvalidSlug, ProgramId};
-pub use program::{CoverOrigin, Home, InvalidHome, Program};
+pub use program::{CoverOrigin, Home, InvalidHome, ListSection, Program};
 pub use runner::RunnerId;
 pub use sandbox::{check_folder, merge_folders, migrated_folders, Folder, FolderRefusal};
 pub use settings::{

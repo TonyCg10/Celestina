@@ -2059,6 +2059,7 @@ name = "pirita-io"
 version = "0.1.0"
 dependencies = [
  "celestina-core",
+ "celestina-fileart",
  "evdev",
  "melibea-client",
  "pirita-core",

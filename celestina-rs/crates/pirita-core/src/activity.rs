@@ -3,7 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::{ids::ProgramId, program::Program};
+use crate::{
+    ids::ProgramId,
+    program::{ListSection, Program},
+};
 
 /// Which programs a list is asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -152,14 +155,32 @@ pub struct Activity {
 }
 
 impl Activity {
-    /// Whether a list asked for `listing` shows `program`. Every list of
-    /// programs asks here. A hidden program whose game lives stays in the
-    /// visible lists, so it can always be resumed or closed.
-    pub fn lists(&self, program: &Program, listing: Listing) -> bool {
+    /// Whether a list of `section` asked for `listing` shows `program`. Every
+    /// list of programs asks here. A hidden program whose game lives stays in
+    /// the visible lists, so it can always be resumed or closed.
+    pub fn lists(&self, program: &Program, section: ListSection, listing: Listing) -> bool {
+        let hidden = program.hidden_in.contains(&section);
         match listing {
-            Listing::Visible => !program.hidden || self.live_of(&program.id).is_some(),
-            Listing::Hidden => program.hidden,
+            Listing::Visible => !hidden || self.live_of(&program.id).is_some(),
+            Listing::Hidden => hidden,
         }
+    }
+
+    /// How many `programs` a list of `section` hides, when that leaves its
+    /// visible view with none: what its empty state says.
+    pub fn all_hidden<'a>(
+        &self,
+        programs: impl IntoIterator<Item = &'a Program>,
+        section: ListSection,
+    ) -> Option<usize> {
+        let mut hidden = 0;
+        for program in programs {
+            if self.lists(program, section, Listing::Visible) {
+                return None;
+            }
+            hidden += 1;
+        }
+        (hidden > 0).then_some(hidden)
     }
 
     pub fn new(

@@ -19,7 +19,8 @@ use celestina_paint::Theme;
 use celestina_ui::{Tree, View};
 use pirita_core::{
     store, Bottle, BottleFile, BottleSlug, ControllerMode, Dependency, DependencySource, Field,
-    Home, Program, ProgramId, RunnerId, ScriptFault, ScriptMoment, Setting, Version, WineVersion,
+    Home, ListSection, Program, ProgramId, RunnerId, ScriptFault, ScriptMoment, Setting, Version,
+    WineVersion,
 };
 
 use super::{
@@ -98,7 +99,7 @@ fn program(id: &str, name: &str, home: Home) -> Program {
         settings: Default::default(),
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     }
 }
 
@@ -258,7 +259,9 @@ fn library_states_from_sessions_and_scan() {
                 scroll: &Default::default(),
                 viewport_height: 600.0,
                 covers: &Covers::default(),
-                nothing: false,
+                section: ListSection::Library,
+                empty: library::Empty::NoMatch,
+                can_add: true,
             },
         )
     });
@@ -426,123 +429,6 @@ fn an_older_runner_warns_before_it_applies() -> Result<(), Box<dyn std::error::E
     Ok(())
 }
 
-/// A `.lnk` with a LinkInfo that holds `base` and `suffix` (ANSI).
-fn lnk(base: &str, suffix: &str) -> Vec<u8> {
-    let mut header = vec![0u8; 0x4c];
-    header[0..4].copy_from_slice(&0x4cu32.to_le_bytes());
-    header[0x14..0x18].copy_from_slice(&2u32.to_le_bytes());
-    let base_at = 0x1cu32;
-    let suffix_at = base_at + base.len() as u32 + 1;
-    let size = suffix_at + suffix.len() as u32 + 1;
-    let mut info = Vec::new();
-    for word in [size, 0x1c, 1, 0, base_at, 0, suffix_at] {
-        info.extend_from_slice(&word.to_le_bytes());
-    }
-    info.extend_from_slice(base.as_bytes());
-    info.push(0);
-    info.extend_from_slice(suffix.as_bytes());
-    info.push(0);
-    header.extend(info);
-    header
-}
-
-#[test]
-fn lnk_target_parse_bounded() -> Result<(), Box<dyn std::error::Error>> {
-    let good = lnk("C:\\Program Files\\Game\\", "game.exe");
-    assert_eq!(
-        celestina_fileart::lnk::lnk_target(&good).as_deref(),
-        Some("C:\\Program Files\\Game\\game.exe")
-    );
-    // Too short, wrong magic, no LinkInfo, no local path.
-    assert_eq!(celestina_fileart::lnk::lnk_target(&good[..30]), None);
-    let mut wrong = good.clone();
-    wrong[0] = 0;
-    assert_eq!(celestina_fileart::lnk::lnk_target(&wrong), None);
-    let mut none = good.clone();
-    none[0x14] = 0;
-    assert_eq!(celestina_fileart::lnk::lnk_target(&none), None);
-    let mut remote = good.clone();
-    remote[0x4c + 8] = 0;
-    assert_eq!(celestina_fileart::lnk::lnk_target(&remote), None);
-    // Offsets that point outside the LinkInfo, and a LinkInfo larger than the file.
-    let mut out = good.clone();
-    out[0x4c + 16..0x4c + 20].copy_from_slice(&0xffff_fff0u32.to_le_bytes());
-    assert_eq!(celestina_fileart::lnk::lnk_target(&out), None);
-    let mut big = good.clone();
-    big[0x4c..0x4c + 4].copy_from_slice(&0x00ff_ffffu32.to_le_bytes());
-    assert_eq!(celestina_fileart::lnk::lnk_target(&big), None);
-    // Unterminated strings are refused.
-    let mut open = good.clone();
-    let last = open.len() - 1;
-    open[last] = b'x';
-    assert_eq!(celestina_fileart::lnk::lnk_target(&open), None);
-    // Over the bound, whatever it holds.
-    let mut huge = good;
-    huge.resize(celestina_fileart::lnk::MAX_LNK_BYTES as usize + 1, 0);
-    assert_eq!(celestina_fileart::lnk::lnk_target(&huge), None);
-    // The reader stops at the bound too.
-    let scratch = Scratch::new("lnk-bound")?;
-    let path = scratch.0.join("big.lnk");
-    fs::write(&path, &huge)?;
-    assert_eq!(celestina_fileart::lnk::read_lnk(&path), None);
-    Ok(())
-}
-
-#[test]
-fn new_lnk_listed_after_installer() -> Result<(), Box<dyn std::error::Error>> {
-    let scratch = Scratch::new("installer")?;
-    let prefix = scratch.0.join("prefix");
-    let menu = prefix.join("drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs");
-    let user = prefix
-        .join("drive_c/users/toni/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Juego");
-    fs::create_dir_all(&menu)?;
-    fs::create_dir_all(&user)?;
-    fs::create_dir_all(prefix.join("drive_c/Program Files/Juego"))?;
-    fs::write(prefix.join("drive_c/Program Files/Juego/juego.exe"), b"MZ")?;
-    fs::write(
-        prefix.join("drive_c/Program Files/Juego/unins000.exe"),
-        b"MZ",
-    )?;
-    // Already there before the installer ran.
-    fs::write(
-        menu.join("Old.lnk"),
-        lnk("C:\\Program Files\\Juego\\", "juego.exe"),
-    )?;
-    let before = add::list_lnks(&prefix);
-    assert_eq!(before.len(), 1);
-    // The installer leaves two shortcuts, an uninstaller and one to a missing file.
-    fs::write(
-        user.join("Juego.lnk"),
-        lnk("C:\\PROGRAM FILES\\juego\\", "JUEGO.EXE"),
-    )?;
-    fs::write(
-        user.join("Desinstalar Juego.lnk"),
-        lnk("C:\\Program Files\\Juego\\", "unins000.exe"),
-    )?;
-    fs::write(user.join("Fantasma.lnk"), lnk("C:\\Nada\\", "fantasma.exe"))?;
-    fs::write(user.join("Notes.txt"), b"x")?;
-    let found = add::new_candidates(&prefix, &before);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].name, "Juego");
-    assert_eq!(found[0].windows, "C:\\PROGRAM FILES\\juego\\JUEGO.EXE");
-    assert_eq!(
-        found[0].exe,
-        prefix.join("drive_c/Program Files/Juego/juego.exe")
-    );
-    // Nothing is new when nothing changed.
-    assert!(add::new_candidates(&prefix, &add::list_lnks(&prefix)).is_empty());
-    // Only the C: drive maps, and only to files that exist.
-    assert_eq!(
-        celestina_fileart::lnk::windows_to_host(&prefix, "D:\\x.exe"),
-        None
-    );
-    assert_eq!(
-        celestina_fileart::lnk::windows_to_host(&prefix, "C:\\Program Files\\Nope.exe"),
-        None
-    );
-    Ok(())
-}
-
 #[test]
 fn the_side_list_and_the_pages_say_their_words() {
     let a = entry(
@@ -620,6 +506,8 @@ fn the_side_list_and_the_pages_say_their_words() {
         bottle::page(
             cx,
             &BottleData {
+                empty: library::Empty::NoMatch,
+                can_add: true,
                 entry: &juegos,
                 programs: &programs,
                 install: Some(&bottle::InstallProgress {
@@ -1974,6 +1862,8 @@ fn bottle_folders_say_from_bottles() {
         bottle::page(
             cx,
             &BottleData {
+                empty: library::Empty::NoMatch,
+                can_add: true,
                 entry: &juegos,
                 programs: &[],
                 install: None,
@@ -2108,7 +1998,9 @@ fn one_tile_grid(name: &str) -> View {
                 scroll: &Default::default(),
                 viewport_height: 600.0,
                 covers: &Covers::default(),
-                nothing: false,
+                section: ListSection::Library,
+                empty: library::Empty::NoMatch,
+                can_add: true,
             },
         )
     })
@@ -2141,6 +2033,8 @@ fn bottle_page_view(tools_ready: bool, installing: bool) -> View {
         bottle::page(
             cx,
             &BottleData {
+                empty: library::Empty::NoMatch,
+                can_add: true,
                 entry: &juegos,
                 programs: &[],
                 install: None,
@@ -3016,7 +2910,9 @@ fn cover_arrives_without_moving_the_name() {
                     scroll: &Default::default(),
                     viewport_height: 600.0,
                     covers: &covers,
-                    nothing: false,
+                    section: ListSection::Library,
+                    empty: library::Empty::NoMatch,
+                    can_add: true,
                 },
             )
         })
@@ -3302,6 +3198,8 @@ fn program_rows_show_a_48_px_icon() {
         bottle::page(
             cx,
             &BottleData {
+                empty: library::Empty::NoMatch,
+                can_add: true,
                 entry: &juegos,
                 programs: &programs,
                 install: None,
@@ -3565,6 +3463,8 @@ fn the_bottle_page_lists_every_program() {
         bottle::page(
             cx,
             &BottleData {
+                empty: library::Empty::NoMatch,
+                can_add: true,
                 entry: &juegos,
                 programs: &refs,
                 install: None,
@@ -3792,7 +3692,9 @@ fn a_tile_pads_its_cover_and_words_inside_the_hover_fill() {
                     scroll: &Default::default(),
                     viewport_height: 600.0,
                     covers: &Covers::default(),
-                    nothing: false,
+                    section: ListSection::Library,
+                    empty: library::Empty::NoMatch,
+                    can_add: true,
                 },
             )
         })
@@ -4329,6 +4231,8 @@ fn art_row_window(covers: &Covers) -> Result<View, Box<dyn std::error::Error>> {
             bottle::page(
                 cx,
                 &BottleData {
+                    empty: library::Empty::NoMatch,
+                    can_add: true,
                     entry: &juegos,
                     programs: &programs,
                     install: None,
@@ -4515,9 +4419,9 @@ fn a_bottle_with_covers_behind_its_rows_fits() -> Result<(), Box<dyn std::error:
 /// An environment and a loose program, each with one visible and one hidden.
 fn hidden_library() -> Library {
     let mut out = program("h1", "Oculto", Home::Loose);
-    out.hidden = true;
+    out.hidden_in = ListSection::ALL.into();
     let mut loose_out = program("h2", "Guardado", Home::Loose);
-    loose_out.hidden = true;
+    loose_out.hidden_in = ListSection::ALL.into();
     let mut loose_shown = bottle_file("Suelto", vec![program("p9", "Nueve", Home::Loose)]);
     loose_shown.loose = true;
     let mut loose_hidden = bottle_file("Aparte", vec![loose_out]);
@@ -4617,7 +4521,7 @@ fn the_hidden_filter_is_offered_only_with_hidden_ones_and_falls_back() {
     apply_edit(
         &mut window.library.entries[0].file,
         &id("h1"),
-        Edit::Hidden(false),
+        Edit::Hidden(ListSection::Own, false),
     );
     window.settle_hidden();
     assert_eq!(window.filter_on(&juegos()), Filter::All);
@@ -4625,7 +4529,7 @@ fn the_hidden_filter_is_offered_only_with_hidden_ones_and_falls_back() {
     apply_edit(
         &mut window.library.entries[0].file,
         &id("h1"),
-        Edit::Hidden(true),
+        Edit::Hidden(ListSection::Own, true),
     );
     assert_eq!(window.filter_on(&juegos()), Filter::All);
 }
@@ -4644,7 +4548,7 @@ fn an_environment_page_leaves_the_grid_filter_alone() {
     apply_edit(
         &mut window.library.entries[0].file,
         &id("h1"),
-        Edit::Hidden(false),
+        Edit::Hidden(ListSection::Own, false),
     );
     window.settle_hidden();
     assert_eq!((window.filter, window.hidden_view), (Filter::Recent, None));
@@ -4737,4 +4641,192 @@ fn lists_with_hidden_programs_fit() {
     window.console = Some(console);
     let build = |theme: &Theme, size| fit_view(&window, theme, size);
     assert_eq!(check_fit(&build, min_size()), vec![]);
+}
+
+/// One environment whose only program is hidden in `sections`, and `more`.
+fn one_hidden_in(sections: &[ListSection], more: &[&str]) -> Library {
+    let mut programs: Vec<Program> = more
+        .iter()
+        .map(|name| program(name, name, Home::Loose))
+        .collect();
+    let mut out = program("h", "Oculto", Home::Loose);
+    out.hidden_in = sections.iter().copied().collect();
+    programs.push(out);
+    Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file("Juegos", programs),
+        )],
+    }
+}
+
+#[test]
+fn hiding_in_one_section_leaves_the_other_lists_alone() {
+    for section in ListSection::ALL {
+        let library = one_hidden_in(&[section], &["Uno"]);
+        let listed = |page: Page| {
+            let window = fit_window(page, library.clone());
+            (names(&window).len(), window.filters())
+        };
+        let (grid, grid_filters) = listed(Page::Library);
+        let (own, own_filters) = listed(juegos());
+        assert_eq!(
+            grid,
+            if section == ListSection::Library {
+                1
+            } else {
+                2
+            }
+        );
+        assert_eq!(own, if section == ListSection::Own { 1 } else { 2 });
+        let offers = |filters: &[(Filter, String)]| filters.iter().any(|f| f.0 == Filter::Hidden);
+        assert_eq!(offers(&grid_filters), section == ListSection::Library);
+        assert_eq!(offers(&own_filters), section == ListSection::Own);
+        let count = nav::side_items(&library, &Activity::default())
+            .iter()
+            .find_map(|item| match item {
+                SideItem::Page { page, count, .. } if *page == juegos() => *count,
+                _ => None,
+            });
+        assert_eq!(count, Some(own), "{section:?}");
+        let shelf =
+            pirita_console::shelf(&library, &Activity::default(), crate::console::Tab::Games);
+        let in_console = if section == ListSection::Console {
+            1
+        } else {
+            2
+        };
+        assert_eq!(shelf.len(), in_console);
+    }
+}
+
+#[test]
+fn a_program_page_hides_in_the_list_it_was_reached_from() {
+    let mut window = fit_window(Page::Library, one_hidden_in(&[], &[]));
+    let program = || Page::Program(id("h"));
+    for (from, expected) in [
+        (Page::Library, ListSection::Library),
+        (juegos(), ListSection::Own),
+        (Page::Loose, ListSection::Own),
+        (Page::Runners, ListSection::Library),
+    ] {
+        window.travel(from.clone());
+        window.travel(program());
+        assert_eq!(window.origin, expected, "{from:?}");
+        // Another program from this one keeps it.
+        window.travel(Page::Program(id("x")));
+        assert_eq!(window.origin, expected, "{from:?}");
+    }
+
+    // Past the history's bound, the newest pages are the ones kept.
+    for n in 0..40 {
+        window.travel(Page::Program(id(&format!("p{n}"))));
+        window.travel(Page::Runners);
+    }
+    window.travel(juegos());
+    window.travel(program());
+    assert_eq!(window.origin, ListSection::Own);
+    // Leaving and coming back keeps the section.
+    window.travel(Page::Runners);
+    assert!(window.retreat());
+    assert_eq!(
+        (&window.page, window.origin),
+        (&program(), ListSection::Own)
+    );
+    assert!(window.retreat());
+    assert_eq!(window.page, juegos());
+}
+
+#[test]
+fn an_empty_list_says_why_and_offers_what_helps() {
+    let slug = BottleSlug::from_name("Juegos");
+    let none = Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file("Juegos", Vec::new()),
+        )],
+    };
+    let all_hidden = one_hidden_in(&ListSection::ALL, &[]);
+    let words = |page: Page, library: &Library| {
+        let mut window = fit_window(page, library.clone());
+        window.loaded = true;
+        all_texts(&fit_view(&window, &Theme::dark(), (1280.0, 900.0))).join("|")
+    };
+    for page in [Page::Library, juegos()] {
+        let shown = words(page, &all_hidden);
+        for said in [
+            copy::ALL_HIDDEN_TITLE,
+            copy::ALL_HIDDEN_LEAD,
+            "Ver ocultos (1)",
+        ] {
+            assert!(shown.contains(said), "{said}: {shown}");
+        }
+    }
+    let shown = words(juegos(), &none);
+    for said in [
+        copy::NO_PROGRAMS_TITLE,
+        copy::NO_PROGRAMS_LEAD,
+        copy::INSTALL,
+    ] {
+        assert!(shown.contains(said), "{said}: {shown}");
+    }
+
+    // The empty page's buttons add into its environment.
+    let window = fit_window(juegos(), none);
+    for (key, install) in [
+        (library::empty_add_key(), false),
+        (library::empty_install_key(), true),
+        (bottle::add_key(), false),
+        (bottle::install_program_key(), true),
+    ] {
+        assert_eq!(window.bottle_add(key), Some((slug.clone(), install)));
+    }
+}
+
+#[test]
+fn every_empty_list_fits() {
+    use celestina_app::controls::testing::fit::{check_fit, FitFault};
+    let none = Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file("Juegos", Vec::new()),
+        )],
+    };
+    let all_hidden = one_hidden_in(&ListSection::ALL, &[]);
+    let mut loose_file = bottle_file("Suelto", vec![program("p", "P", Home::Loose)]);
+    loose_file.loose = true;
+    loose_file.programs[0].hidden_in = ListSection::ALL.into();
+    let loose_hidden = Library {
+        entries: vec![entry(Path::new("/l/p"), loose_file)],
+    };
+    for (name, page, library) in [
+        ("library, hidden", Page::Library, &all_hidden),
+        ("loose, hidden", Page::Loose, &loose_hidden),
+        ("loose, none", Page::Loose, &all_hidden),
+        ("environment, hidden", juegos(), &all_hidden),
+        ("environment, none", juegos(), &none),
+    ] {
+        let mut window = fit_page_window(page.clone());
+        window.library = library.clone();
+        window.loaded = true;
+        let build = |theme: &Theme, size| fit_view(&window, theme, size);
+        let mut faults = check_fit(&build, min_size());
+        // An empty state is centred in the page.
+        if library::is_grid(&page) {
+            faults.retain(|f| !matches!(f, FitFault::At { fault, .. } if matches!(**fault, FitFault::EmptySide { .. })));
+        }
+        assert_eq!(faults, vec![], "{name}");
+    }
+    let mut window = fit_page_window(Page::Library);
+    window.library = all_hidden;
+    for pad in [false, true] {
+        window.console = Some(crate::console::Console::new(Default::default()));
+        if pad {
+            window.last_input.note(pirita_io::pad::InputDevice::Pad(
+                pirita_io::pad::PadKind::Sony,
+            ));
+        }
+        let build = |theme: &Theme, size| fit_view(&window, theme, size);
+        assert_eq!(check_fit(&build, min_size()), vec![], "console, pad {pad}");
+    }
 }

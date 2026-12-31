@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{bottle::Bottle, program::Program};
+use crate::{
+    bottle::Bottle,
+    program::{ListSection, Program},
+};
 
 /// The only schema this build reads and writes.
 pub const SCHEMA: u32 = 1;
@@ -106,6 +109,7 @@ pub fn load(path: &Path) -> Result<BottleFile, StoreError> {
         .and_then(|b| b.get("isolate"))
         .is_none();
     split_launchers(&mut value);
+    hide_everywhere(&mut value);
     let mut file: BottleFile = value.try_into().map_err(decode)?;
     file.isolation_unset = isolation_unset;
     Ok(file)
@@ -141,6 +145,27 @@ fn split_launchers(value: &mut toml::Value) {
             own.insert("name".into(), name.clone());
             own.insert("exe".into(), exe.clone());
             programs.push(toml::Value::Table(own));
+        }
+    }
+}
+
+/// A program hidden before each section hid on its own, `hidden = true`, is
+/// hidden in all of them.
+fn hide_everywhere(value: &mut toml::Value) {
+    let Some(programs) = value
+        .get_mut("programs")
+        .and_then(toml::Value::as_array_mut)
+    else {
+        return;
+    };
+    for program in programs.iter_mut().filter_map(toml::Value::as_table_mut) {
+        let old = program.remove("hidden");
+        if old.and_then(|v| v.as_bool()) == Some(true) && !program.contains_key("hidden_in") {
+            let all = ListSection::ALL
+                .iter()
+                .filter_map(|s| toml::Value::try_from(s).ok())
+                .collect();
+            program.insert("hidden_in".to_owned(), toml::Value::Array(all));
         }
     }
 }

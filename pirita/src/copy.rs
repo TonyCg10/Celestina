@@ -32,6 +32,12 @@ pub const FILTER: &str = "Filtrar";
 pub const FILTER_ALL: &str = "Todos";
 pub const FILTER_MOST_PLAYED: &str = "Más jugados";
 
+/// An environment, or the loose programs, with none yet.
+pub const NO_PROGRAMS_TITLE: &str = "Aún no hay programas";
+pub const NO_PROGRAMS_LEAD: &str = "Añade un ejecutable o ejecuta un instalador.";
+/// The loose programs have no installer to run.
+pub const NO_LOOSE_LEAD: &str = "Añade un ejecutable.";
+
 /// The filter's entry for the hidden programs.
 pub fn hidden_filter(count: usize) -> String {
     format!("{HIDDEN} ({count})")

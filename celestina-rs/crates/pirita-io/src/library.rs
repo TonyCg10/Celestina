@@ -10,8 +10,8 @@ use celestina_core::CancellationToken;
 use pirita_core::{
     catalogue::{Family, Runner, RunnerSource},
     launch::{RunnerLayout, RUNNER_LIB_DIRS},
-    resolve, store, BaseSettings, Bottle, BottleFile, BottleSlug, Effective, Home, Program,
-    ProgramId, ProgramSettings, RunnerId, StoreError,
+    resolve, store, BaseSettings, Bottle, BottleFile, BottleSlug, Effective, Home, ListSection,
+    Program, ProgramId, ProgramSettings, RunnerId, StoreError,
 };
 
 use crate::{
@@ -281,6 +281,8 @@ pub fn loose_file(source: &BottleFile, program: &Program, runner: &RunnerId) -> 
     base.runner = runner.clone();
     let mut moved = program.clone();
     moved.home = Home::Loose;
+    // Its own list is now another one, where nobody hid it.
+    moved.hidden_in.remove(&ListSection::Own);
     moved.settings = ProgramSettings::default();
     let mut bottle = Bottle::new(&program.name);
     bottle.base = base;

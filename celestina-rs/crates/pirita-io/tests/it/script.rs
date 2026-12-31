@@ -202,7 +202,7 @@ fn the_places_are_what_an_isolated_sandbox_binds_writable() -> Result {
         settings,
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     };
     let mut bottle = Bottle::new("one");
     bottle.base.folders = vec![

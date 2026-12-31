@@ -64,7 +64,7 @@ fn program() -> Program {
         settings: ProgramSettings::default(),
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     }
 }
 

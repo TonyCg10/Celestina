@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use pirita_core::{
     apply_bottle_edit, apply_edit, Activity, Bottle, BottleEdit, BottleFile, ControllerMode, Edit,
-    Field, Home, Listing, Live, Program, ProgramId, RunnerId, Setting, Sync, Table, Version,
-    PROGRAM_NAME_MAX,
+    Field, Home, ListSection, Listing, Live, Program, ProgramId, RunnerId, Setting, Sync, Table,
+    Version, PROGRAM_NAME_MAX,
 };
 
 fn program(id: &str, name: &str, home: Home) -> Program {
@@ -22,7 +22,7 @@ fn program(id: &str, name: &str, home: Home) -> Program {
         settings: Default::default(),
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     }
 }
 
@@ -116,19 +116,29 @@ fn a_program_is_renamed_and_an_empty_name_is_ignored() {
 }
 
 #[test]
-fn a_hidden_program_is_saved_and_listed_only_as_hidden_unless_its_game_lives() {
+fn a_program_hides_in_one_section_and_stays_in_the_others() {
     let id = ProgramId("a".to_owned());
-    let mut file = bottle_file("Juegos", vec![program("a", "Uno", Home::Loose)]);
-    assert!(!file.programs[0].hidden);
-    assert!(apply_edit(&mut file, &id, Edit::Hidden(true)));
-    let still = Activity::default();
-    assert!(!still.lists(&file.programs[0], Listing::Visible));
-    assert!(still.lists(&file.programs[0], Listing::Hidden));
-    for state in [Live::Starting, Live::Running, Live::Paused] {
-        let live = Activity::new(Default::default(), [(id.clone(), state)].into());
-        assert!(live.lists(&file.programs[0], Listing::Visible), "{state:?}");
+    for section in ListSection::ALL {
+        let mut file = bottle_file("Juegos", vec![program("a", "Uno", Home::Loose)]);
+        assert!(apply_edit(&mut file, &id, Edit::Hidden(section, true)));
+        let still = Activity::default();
+        for other in ListSection::ALL {
+            let hidden = other == section;
+            let program = &file.programs[0];
+            assert_eq!(still.lists(program, other, Listing::Visible), !hidden);
+            assert_eq!(still.lists(program, other, Listing::Hidden), hidden);
+            assert_eq!(still.all_hidden([program], other), hidden.then_some(1));
+        }
+        for state in [Live::Starting, Live::Running, Live::Paused] {
+            let live = Activity::new(Default::default(), [(id.clone(), state)].into());
+            assert!(live.lists(&file.programs[0], section, Listing::Visible));
+            assert_eq!(live.all_hidden(&file.programs, section), None);
+        }
+        apply_edit(&mut file, &id, Edit::Hidden(section, false));
+        assert!(file.programs[0].hidden_in.is_empty());
     }
-    apply_edit(&mut file, &id, Edit::Hidden(false));
-    assert!(still.lists(&file.programs[0], Listing::Visible));
-    assert!(!still.lists(&file.programs[0], Listing::Hidden));
+    assert_eq!(
+        Activity::default().all_hidden(std::iter::empty(), ListSection::Own),
+        None
+    );
 }

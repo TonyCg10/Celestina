@@ -11,8 +11,8 @@ use std::{
 use celestina_core::CancellationToken;
 use pirita_core::{
     catalogue::{Family, RunnerSource},
-    store, Bottle, BottleFile, BottleSlug, Home, Program, ProgramId, RunnerId, Setting,
-    WineVersion,
+    store, Bottle, BottleFile, BottleSlug, Home, ListSection, Program, ProgramId, RunnerId,
+    Setting, WineVersion,
 };
 use pirita_io::{
     library::{keep_run_marks, make_loose, unique_dir, Entry, Library, RunnerInfo},
@@ -21,10 +21,10 @@ use pirita_io::{
     runners::{delete_runner, replace_and_delete, update_runner, usage_of, utc_stamp},
 };
 
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new(label: &str) -> Result<Self, Box<dyn std::error::Error>> {
+    pub(crate) fn new(label: &str) -> Result<Self, Box<dyn std::error::Error>> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         // Not under /tmp: the folder rules refuse system folders.
@@ -46,7 +46,7 @@ fn pirita_dirs(scratch: &Scratch) -> Dirs {
     Dirs::under(&scratch.0.join("data"), &scratch.0.join("state"))
 }
 
-fn program(id: &str, name: &str, home: Home) -> Program {
+pub(crate) fn program(id: &str, name: &str, home: Home) -> Program {
     Program {
         id: ProgramId(id.to_owned()),
         name: name.to_owned(),
@@ -60,11 +60,11 @@ fn program(id: &str, name: &str, home: Home) -> Program {
         settings: Default::default(),
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     }
 }
 
-fn bottle_file(name: &str, programs: Vec<Program>) -> BottleFile {
+pub(crate) fn bottle_file(name: &str, programs: Vec<Program>) -> BottleFile {
     let mut bottle = Bottle::new(name);
     bottle.base.runner = RunnerId("proton-cachyos".to_owned());
     bottle.base.mangohud = true;
@@ -73,7 +73,7 @@ fn bottle_file(name: &str, programs: Vec<Program>) -> BottleFile {
     file
 }
 
-fn entry(dir: &Path, file: BottleFile) -> Entry {
+pub(crate) fn entry(dir: &Path, file: BottleFile) -> Entry {
     Entry {
         dir: dir.to_owned(),
         file,
@@ -100,6 +100,7 @@ fn make_loose_copies_then_switches() -> Result<(), Box<dyn std::error::Error>> {
         Home::Bottle(BottleSlug::from_name("Juegos")),
     );
     moved.settings.mangohud = Setting::Own(false);
+    moved.hidden_in = ListSection::ALL.into();
     let stays = program(
         "ck3",
         "Crusader Kings III",
@@ -131,6 +132,11 @@ fn make_loose_copies_then_switches() -> Result<(), Box<dyn std::error::Error>> {
     // Switched: the new manifest holds the program, loose, with the new runner and its own values as base.
     let loose = store::load(&made.dir.join(MANIFEST))?;
     assert!(loose.loose);
+    // Hidden in its environment's list; the loose one is another.
+    assert_eq!(
+        loose.programs[0].hidden_in,
+        [ListSection::Library, ListSection::Console].into()
+    );
     assert_eq!(loose.programs.len(), 1);
     assert_eq!(loose.programs[0].home, Home::Loose);
     assert_eq!(loose.programs[0].settings, Default::default());

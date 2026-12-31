@@ -574,7 +574,7 @@ mod tests {
             settings: Default::default(),
             broken: false,
             native: false,
-            hidden: false,
+            hidden_in: Default::default(),
         }
     }
 

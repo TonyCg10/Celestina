@@ -9,7 +9,7 @@ use celestina_app::{
 };
 use celestina_app_pieces::{state, State};
 use celestina_ui::{Key, View};
-use pirita_core::{Activity, BottleSlug, Listing, ProgramId};
+use pirita_core::{Activity, BottleSlug, ListSection, Listing, ProgramId};
 use pirita_io::library::{Library, ProgramRef};
 
 use crate::copy;
@@ -50,7 +50,7 @@ pub fn side_items(library: &Library, activity: &Activity) -> Vec<SideItem> {
     let count = |programs: &[ProgramRef<'_>]| {
         programs
             .iter()
-            .filter(|p| activity.lists(p.program, Listing::Visible))
+            .filter(|p| activity.lists(p.program, ListSection::Own, Listing::Visible))
             .count()
     };
     let page = |page, icon, title: &str, count| SideItem::Page {

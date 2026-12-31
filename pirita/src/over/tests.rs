@@ -8,8 +8,8 @@ use std::{
 
 use pirita_console::ConsoleAction;
 use pirita_core::{
-    store, Activity, ActivitySource, Bottle, BottleFile, Edit, Home, Live, NoActivity, Program,
-    ProgramId, RunnerId, Setting,
+    store, Activity, ActivitySource, Bottle, BottleFile, Edit, Home, ListSection, Live, NoActivity,
+    Program, ProgramId, RunnerId, Setting,
 };
 use pirita_io::{
     library::{Entry, Library},
@@ -42,7 +42,7 @@ fn file_program(name: &str) -> Program {
         settings: Default::default(),
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     }
 }
 
@@ -203,7 +203,7 @@ fn choices_of_the_layer_are_written_in_order() -> Result<(), Box<dyn std::error:
     over.library = Library {
         entries: vec![Entry { dir, file }],
     };
-    over.save(&id("a"), Edit::Hidden(true));
+    over.save(&id("a"), Edit::Hidden(ListSection::Console, true));
     over.save(&id("a"), Edit::Rename("Dos".to_owned()));
     for _ in 0..2 {
         let saved = receiver.recv_timeout(Duration::from_secs(10))?;
@@ -211,7 +211,7 @@ fn choices_of_the_layer_are_written_in_order() -> Result<(), Box<dyn std::error:
     }
     assert_eq!(over.pending, 2);
     let saved = store::load(&manifest)?;
-    assert!(saved.programs[0].hidden);
+    assert_eq!(saved.programs[0].hidden_in, [ListSection::Console].into());
     assert_eq!(saved.programs[0].name, "Dos");
     Ok(())
 }

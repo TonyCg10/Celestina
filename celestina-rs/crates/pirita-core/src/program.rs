@@ -1,6 +1,9 @@
 //! A library program: executable, arguments, home and setting overrides.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +48,23 @@ impl From<Home> for String {
     }
 }
 
+/// Where programs are listed; each one hides on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListSection {
+    /// The window's library.
+    Library,
+    /// The program's own list: its environment's page, or the loose ones'.
+    Own,
+    /// Console mode, in the window and over a game.
+    Console,
+}
+
+impl ListSection {
+    pub const ALL: [ListSection; 3] =
+        [ListSection::Library, ListSection::Own, ListSection::Console];
+}
+
 /// Who set a program's cover. Tagged by field because toml 0.5 cannot
 /// encode a newtype variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,10 +106,10 @@ pub struct Program {
     /// runner, started by `launch::native`.
     #[serde(default)]
     pub native: bool,
-    /// Left out of every list until asked for; still installed. What a list
-    /// shows is [`crate::activity::Activity::lists`].
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hidden: bool,
+    /// The sections whose lists leave it out until asked for; it stays
+    /// installed. What a list shows is [`crate::activity::Activity::lists`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_in: BTreeSet<ListSection>,
 }
 
 impl Program {

@@ -776,3 +776,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the hidden game appears only in the hidden views and comes back where it was
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-68 — Hiding per section and empty lists
+
+- **Status:** pending
+- **Related implementation:** `PIR-23`
+- **Requires:** `PIR-23` landed and deployed, Pirita closed and reopened
+- **Procedure:** hide a game in the library and look at its environment and console mode; hide every game of an environment; open an environment with no programs
+- **Pass condition:** the game leaves only the list it was hidden in; an empty list shows its notice and its buttons work
+- **Result:** not run by hand
+- **Evidence:** —

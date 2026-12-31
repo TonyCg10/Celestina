@@ -11,7 +11,7 @@ use pirita_io::pad::{LastInput, PadKind};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
 use super::{
-    cover_of, live_words,
+    all_hidden, cover_of, live_words,
     nav::{Console, Tab, TopItem, Zone},
     primary_action, shelf, ConsoleAction,
 };
@@ -21,7 +21,10 @@ use crate::{
     panel_view::{panel_view, PanelData},
     ui, when,
 };
-use pirita_core::activity::{Activity, Live};
+use pirita_core::{
+    activity::{Activity, Live},
+    ListSection,
+};
 use pirita_run::pad::glyph::{self, Action};
 
 /// A tile's side in the row. Token candidate.
@@ -62,6 +65,9 @@ const ART_MIN_HEIGHT: f32 = 300.0;
 /// The type floors, in px.
 const TITLE_FLOOR: f32 = 63.0;
 const HINT_FLOOR: f32 = 17.0;
+/// The smallest scale of the empty shelf's button, which is pressed. Token
+/// candidate.
+const BUTTON_FLOOR: f32 = 0.45;
 const ART_RADIUS: f32 = 28.0;
 /// The veil over a frozen game, from the approved preview.
 const VEIL: f32 = 0.72;
@@ -423,7 +429,15 @@ fn button(key: Key, glyph: &'static str, words: &str, primary: bool, ringed: boo
     node
 }
 
+/// "Ver ocultos", the button of a shelf that hides everything.
+pub fn show_hidden_key() -> Key {
+    Key::named("console-show-hidden")
+}
+
 fn key_tag(key: Key) -> u64 {
+    if key == show_hidden_key() {
+        return 3;
+    }
     if key == primary_key() {
         1
     } else if key == options_key() {
@@ -580,7 +594,7 @@ fn tile(
                 covers,
                 cx,
             ),
-            program.program.hidden,
+            program.program.hidden_in.contains(&ListSection::Console),
         ));
     if let Some(live) = activity.live_of(&program.program.id) {
         node = node.child(badge(index, live, k));
@@ -911,6 +925,47 @@ fn empty(cx: &ViewCx<'_>, k: f32) -> View {
     )
 }
 
+/// A shelf with nothing on it because everything is hidden: what it says, and
+/// the button to the hidden ones.
+fn all_hidden_view(cx: &ViewCx<'_>, count: usize, ringed: bool, k: f32) -> View {
+    let gap = (24.0 * k).max(8.0);
+    let column = view::col(Key::named("console-empty"))
+        .size(cx.size.0, cx.size.1)
+        .absolute(0.0, 0.0)
+        .gap(gap)
+        .child(
+            view::icon(
+                Key::named("console-empty-icon"),
+                "eye-off",
+                (96.0 * k).max(32.0),
+            )
+            .tint(Role::TextLo),
+        )
+        .child(text(
+            "console-empty-title",
+            copy::ALL_HIDDEN_TITLE,
+            (TITLE * 0.6 * k).max(TITLE_FLOOR * 0.6),
+            Weight::Semibold,
+            Role::TextHi,
+        ))
+        .child(text(
+            "console-empty-lead",
+            copy::ALL_HIDDEN_LEAD,
+            (TEXT_META * k).max(HINT_FLOOR),
+            Weight::Regular,
+            Role::TextLo,
+        ))
+        .child(button(
+            show_hidden_key(),
+            "eye",
+            &copy::show_hidden(count),
+            false,
+            ringed,
+            k.max(BUTTON_FLOOR),
+        ));
+    ui::centred(column)
+}
+
 /// The console's root node, which keeps the keyboard focus.
 pub fn root_key() -> Key {
     Key::named("console-root")
@@ -970,13 +1025,18 @@ fn shelf_view(
     let k = m.k;
     // The root holds the keyboard focus: the arrows reach the window as list
     // keys, and assistive technology hears the focused program's name.
+    let hidden =
+        all_hidden(library, activity).filter(|_| shown.is_empty() && console.tab() != Tab::Hidden);
     let label = match shown.get(console.focused(&ids)) {
         Some(focused) => copy::tile_position(
             &focused.program.name,
             console.focused(&ids) + 1,
             shown.len(),
         ),
-        None => copy::CONSOLE_MODE.to_owned(),
+        None => hidden.map_or_else(
+            || copy::CONSOLE_MODE.to_owned(),
+            |count| format!("{}. {}", copy::ALL_HIDDEN_TITLE, copy::show_hidden(count)),
+        ),
     };
     let mut root = view::col(root_key())
         .size(size.0, size.1)
@@ -993,7 +1053,10 @@ fn shelf_view(
     };
     if shown.is_empty() {
         return root
-            .child(empty(cx, k))
+            .child(match hidden {
+                Some(count) => all_hidden_view(cx, count, console.zone() == Zone::Shelf, k),
+                None => empty(cx, k),
+            })
             .child(top_bar(cx, console, library, &m));
     }
     let at = console.focused(&ids);

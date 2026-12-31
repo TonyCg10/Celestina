@@ -17,13 +17,13 @@ use celestina_ui::UiEvent;
 use std::path::Path;
 
 use pirita_core::activity::{Activity, Failure, Listing, Live, ScriptMoment};
-use pirita_core::{ProgramId, RunnerId};
+use pirita_core::{ListSection, ProgramId, RunnerId};
 use pirita_io::library::{Library, ProgramRef};
 use pirita_io::pad::PadEvent;
 use pirita_io::steamgriddb::Grid;
 
 pub use nav::{clock_at, keysym_of, Clock, Console, Tab};
-pub use view::{metrics, options_key, root_key, veil_key, view, ConsoleMetrics};
+pub use view::{metrics, options_key, root_key, show_hidden_key, veil_key, view, ConsoleMetrics};
 
 /// What a press asks of the window; the console never acts itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,6 +138,12 @@ pub fn secondary_action(activity: &Activity, id: &ProgramId) -> ConsoleAction {
     }
 }
 
+/// How many programs console mode hides, when it hides them all.
+pub fn all_hidden(library: &Library, activity: &Activity) -> Option<usize> {
+    let programs = library.programs();
+    activity.all_hidden(programs.iter().map(|p| p.program), ListSection::Console)
+}
+
 /// The programs a tab lists, in the order the row shows them: by name, by
 /// last session (newest first, never-played left out), or grouped by bottle
 /// (named bottles by name, then the loose programs). The game paused last
@@ -179,7 +185,7 @@ pub fn shelf<'a>(library: &'a Library, activity: &Activity, tab: Tab) -> Vec<Pro
         Tab::Hidden => Listing::Hidden,
         _ => Listing::Visible,
     };
-    shown.retain(|p| activity.lists(p.program, listing));
+    shown.retain(|p| activity.lists(p.program, ListSection::Console, listing));
     if let Some(at) = activity
         .paused_last()
         .and_then(|id| shown.iter().position(|p| p.program.id == *id))

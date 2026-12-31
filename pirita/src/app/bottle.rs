@@ -17,7 +17,7 @@ use celestina_app::{
 use celestina_paint::Role;
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, ShadeAxis, View};
-use pirita_core::{BaseSettings, Home, Program, ProgramId, ProgramSettings};
+use pirita_core::{BaseSettings, Home, ListSection, Program, ProgramId, ProgramSettings};
 use pirita_io::library::{Entry, ProgramRef};
 use pirita_io::prefix_tool::Tool;
 use taffy::{Dimension, JustifyContent, LengthPercentageAuto, Position};
@@ -191,7 +191,7 @@ fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: 
     let key = program_row_key(index);
     let play = program_play_key(index);
     let mut children = row_art(cx, key, play, index, program.program, covers);
-    let hidden = program.program.hidden;
+    let hidden = program.program.hidden_in.contains(&ListSection::Own);
     children.extend([
         ui::dimmed(
             ui::program_icon(
@@ -291,7 +291,7 @@ fn row_art(
     };
     let mut backdrop = ui::backdrop(program_art_key(index), ART_BLEED, ART_BLUR, art);
     // A hidden program's picture dims; the veil and the hover do not.
-    if program.hidden {
+    if program.hidden_in.contains(&ListSection::Own) {
         backdrop = backdrop.opacity_now(ui::HIDDEN_OPACITY);
     }
     let mut layers = vec![
@@ -497,7 +497,7 @@ fn blank_program() -> Program {
         settings: ProgramSettings::default(),
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     }
 }
 
@@ -505,6 +505,9 @@ fn blank_program() -> Program {
 pub struct BottleData<'a> {
     pub entry: &'a Entry,
     pub programs: &'a [ProgramRef<'a>],
+    /// What the programs card says when `programs` is empty.
+    pub empty: super::library::Empty,
+    pub can_add: bool,
     pub install: Option<&'a InstallProgress>,
     pub tools_ready: bool,
     /// A dependency install runs in some bottle.
@@ -523,7 +526,7 @@ pub struct BottleData<'a> {
 /// The page of one bottle.
 pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
     let base = &data.entry.file.bottle.base;
-    let programs: Vec<View> = data
+    let mut programs: Vec<View> = data
         .programs
         .iter()
         .enumerate()
@@ -532,6 +535,15 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
             ui::context(ui::menu_key("program", index), row)
         })
         .collect();
+    if programs.is_empty() {
+        programs.push(super::library::empty_state(
+            cx,
+            "pirita-bottle-empty",
+            data.empty,
+            true,
+            data.can_add,
+        ));
+    }
     let drawn = |section: Section| -> Vec<View> {
         let mut rows = setting_rows(section, base);
         program::mark_unavailable(&mut rows, data.pad_ready);

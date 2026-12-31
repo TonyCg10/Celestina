@@ -14,6 +14,14 @@ pub const PLAY: &str = "Jugar";
 pub const HIDE: &str = "Ocultar";
 pub const SHOW: &str = "Mostrar";
 pub const HIDDEN: &str = "Ocultos";
+/// A list that hides all it has.
+pub const ALL_HIDDEN_TITLE: &str = "Todos están ocultos aquí";
+pub const ALL_HIDDEN_LEAD: &str = "Siguen instalados.";
+
+/// The button that goes to the hidden ones.
+pub fn show_hidden(count: usize) -> String {
+    format!("Ver ocultos ({count})")
+}
 pub const NEVER_PLAYED: &str = "sin jugar";
 pub const HOME_LOOSE: &str = "Suelto";
 pub const HOME_NATIVE: &str = "Programa de Linux";

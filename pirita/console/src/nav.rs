@@ -7,14 +7,18 @@ use crate::{
 };
 use celestina_app::UiEvent;
 use celestina_ui::ListKey;
-use pirita_core::{ProgramId, RunnerId};
+use pirita_core::{ListSection, ProgramId, RunnerId};
 
 use super::{
+    all_hidden,
     cover_search::{CoverSearch, Stage},
     panel::{row_key, Level, Panel},
     panel::{Row, Warning},
     primary_action, secondary_action, shelf,
-    view::{manage_key, options_key, primary_key, root_key, secondary_key, tab_key, tile_key},
+    view::{
+        manage_key, options_key, primary_key, root_key, secondary_key, show_hidden_key, tab_key,
+        tile_key,
+    },
     ConsoleAction,
 };
 use pirita_core::activity::{Activity, Live};
@@ -49,7 +53,10 @@ impl Tab {
 
     /// The tabs the top bar offers for `library`.
     pub fn offered(library: &Library) -> impl Iterator<Item = Tab> {
-        let hidden = library.programs().iter().any(|p| p.program.hidden);
+        let hidden = library
+            .programs()
+            .iter()
+            .any(|p| p.program.hidden_in.contains(&ListSection::Console));
         Tab::ALL
             .into_iter()
             .filter(move |tab| hidden || *tab != Tab::Hidden)
@@ -497,6 +504,10 @@ impl Console {
             self.panel.as_mut()?.focus_on(index);
             return self.panel_step(Input::Accept, library, activity);
         }
+        if key == show_hidden_key() {
+            self.zone = Zone::Shelf;
+            return self.step(Input::Accept, library, activity);
+        }
         let ids = self.ids(library, activity);
         if let Some(index) = (0..ids.len()).find(|i| tile_key(*i) == key) {
             self.zone = Zone::Shelf;
@@ -569,6 +580,11 @@ impl Console {
         let ids = self.ids(library, activity);
         let at = self.focused(&ids);
         let focused = ids.get(at);
+        // An empty shelf whose programs are all hidden holds the button that
+        // shows them.
+        let offers_hidden =
+            ids.is_empty() && self.tab != Tab::Hidden && all_hidden(library, activity).is_some();
+        let has_shelf = !ids.is_empty() || offers_hidden;
         match (input, self.zone) {
             (Input::Guide, _) => None,
             // On a game still opening, "back" is "Cancelar".
@@ -593,6 +609,10 @@ impl Console {
                 None
             }
             (Input::Down, Zone::Shelf) => None,
+            (Input::Accept, Zone::Shelf) if offers_hidden => {
+                self.select_tab(Tab::Hidden);
+                None
+            }
             (Input::Accept, Zone::Shelf) => focused.map(|id| primary_action(activity, id)),
             (Input::Left | Input::Right, Zone::Top(item)) => {
                 let delta = if input == Input::Left { -1 } else { 1 };
@@ -604,7 +624,7 @@ impl Console {
                 None
             }
             (Input::Down, Zone::Top(_)) => {
-                if !ids.is_empty() {
+                if has_shelf {
                     self.zone = Zone::Shelf;
                 }
                 None
@@ -612,7 +632,7 @@ impl Console {
             (Input::Up, Zone::Top(_)) => None,
             (Input::Accept, Zone::Top(TopItem::Manage)) => Some(ConsoleAction::Manage),
             (Input::Accept, Zone::Top(TopItem::Tab(_))) => {
-                if !ids.is_empty() {
+                if has_shelf {
                     self.zone = Zone::Shelf;
                 }
                 None

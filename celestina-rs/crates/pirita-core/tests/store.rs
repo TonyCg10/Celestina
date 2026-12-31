@@ -1,5 +1,6 @@
 //! Bottle file store tests: round trip, unknown keys, caps, schema.
 
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -67,7 +68,7 @@ fn sample() -> BottleFile {
         settings,
         broken: false,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     });
     file.programs.push(Program {
         id: ProgramId("1c1f".into()),
@@ -82,7 +83,7 @@ fn sample() -> BottleFile {
         settings: ProgramSettings::default(),
         broken: true,
         native: false,
-        hidden: false,
+        hidden_in: Default::default(),
     });
     file
 }
@@ -300,4 +301,35 @@ fn a_manifest_from_before_native_programs_loads_as_a_windows_one() {
         toml::from_str("id = \"0b0e\"\nname = \"Game\"\nexe = \"/g/game.exe\"\nhome = \"loose\"\n")
             .expect("program");
     assert!(!program.native);
+}
+
+#[test]
+fn hidden_sections_are_saved_and_the_old_flag_hides_everywhere() {
+    let d = Dir::new();
+    let path = d.file("b.toml");
+    let mut file = sample();
+    file.programs[0].hidden_in = [ListSection::Library, ListSection::Console].into();
+    save(&path, &file).expect("save");
+    let text = fs::read_to_string(&path).expect("read");
+    assert!(
+        text.contains(r#"hidden_in = ["library", "console"]"#),
+        "{text}"
+    );
+    assert_eq!(load(&path).expect("load"), file);
+    for (old, expected) in [("true", ListSection::ALL.to_vec()), ("false", Vec::new())] {
+        file.programs[0].hidden_in.clear();
+        save(&path, &file).expect("save");
+        let text = fs::read_to_string(&path).expect("read").replacen(
+            "[[programs]]",
+            &format!("[[programs]]\nhidden = {old}"),
+            1,
+        );
+        fs::write(&path, text).expect("write");
+        let loaded = load(&path).expect("load");
+        let hidden: Vec<ListSection> = loaded.programs[0].hidden_in.iter().copied().collect();
+        assert_eq!(hidden, expected, "hidden = {old}");
+        // Saved again, it keeps them.
+        save(&path, &loaded).expect("save");
+        assert_eq!(load(&path).expect("load"), loaded);
+    }
 }
