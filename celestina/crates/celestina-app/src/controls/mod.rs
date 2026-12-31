@@ -23,6 +23,7 @@ pub mod testing;
 #[cfg(test)]
 mod animated_tests;
 mod button;
+mod drop_capsule;
 mod editor;
 pub(crate) mod field;
 mod field_states;
@@ -56,6 +57,7 @@ pub use celestina_app_contract::layout::{
 pub use celestina_app_kit::animated::{
     equalizer, pulsing_dot, ringing_bell, ringing_phone, EQUALIZER_SIZE,
 };
+pub use drop_capsule::drop_capsule;
 pub use editor::{
     editor_menu, editor_menu_picked, text_editor, EditorAction, EDITOR_ACTIONS, EDITOR_LINE_HEIGHT,
 };

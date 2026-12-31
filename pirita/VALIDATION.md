@@ -806,3 +806,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the launcher and the game end on the chosen monitor, full screen survives, and no window of another program moves
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-71 — Adding by dropping files
+
+- **Status:** pending
+- **Related implementation:** `PIR-26`
+- **Requires:** `PIR-26` landed and deployed, Pirita and Siderita closed and reopened
+- **Procedure:** drag an executable from Siderita onto an environment's page, onto a sidebar environment and onto the library; drag two at once; drag a folder; drag a file within Siderita
+- **Pass condition:** each executable is added where it was dropped, the folder gets the notice, and Siderita's drop capsule looks as before
+- **Result:** not run by hand
+- **Evidence:** —

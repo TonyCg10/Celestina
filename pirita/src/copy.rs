@@ -266,6 +266,9 @@ pub const NATIVE_BINARY: &str = "Programa de Linux · ejecutable";
 pub const NATIVE_HOW: &str = "Se lanza directamente, sin runner de Windows";
 /// A picked file that neither Wine nor Linux would run.
 pub const NOT_A_PROGRAM: &str = "Ese archivo no es un programa";
+/// The capsule under a drag, where the drop asks its destination.
+pub const DROP_ADD: &str = "Suelta para añadir";
+pub const NOTICE_DROP_TOO_MANY: &str = "Solo se añaden 32 archivos a la vez";
 /// The badge of a native program's tile.
 pub const LINUX_BADGE: &str = "Linux";
 pub const GIVE_PERMISSION_AND_PLAY: &str = "Dar permiso y jugar";
@@ -466,6 +469,10 @@ pub fn size_text(bytes: u64) -> String {
     } else {
         format!("{} KB", bytes / 1000)
     }
+}
+
+pub fn drop_add_to(name: &str) -> String {
+    format!("Suelta para añadir a {name}")
 }
 
 /// `"Volver a Juegos"`, the program page's back button.

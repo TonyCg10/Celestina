@@ -39,6 +39,9 @@ fn a_file_is_told_by_its_extension_then_its_start() -> Result {
         assert_eq!(file_kind(&path)?, kind, "{name}");
     }
     assert!(file_kind(&dir.join("missing")).is_err());
+    assert!(file_kind(&dir.join("missing.exe")).is_err());
+    fs::create_dir(dir.join("x.exe"))?;
+    assert!(file_kind(&dir.join("x.exe")).is_err());
     assert!(read_head(&dir).is_err());
     fs::remove_dir_all(dir)?;
     Ok(())

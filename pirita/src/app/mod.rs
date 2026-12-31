@@ -11,6 +11,7 @@ pub(crate) mod console_mode;
 pub mod cover_dialog;
 pub mod cover_host;
 pub mod deps;
+mod dropping;
 mod entries_dialog;
 mod environments;
 pub mod first_start;
@@ -48,7 +49,8 @@ const OPENING_READS: usize = 1200;
 mod tests;
 
 use pirita_core::{
-    apply_bottle_edit, apply_edit, program_name, BottleEdit, Edit, ScriptMoment, Table,
+    apply_bottle_edit, apply_edit, program_name, BottleEdit, DropPlace, DropQueue, Edit,
+    ScriptMoment, Table,
 };
 use std::{
     collections::BTreeSet,
@@ -157,7 +159,7 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
         metrics,
         icon_themes: IconThemes::SuiteOnly,
         start_hidden: false,
-        drop_mime: None,
+        drop_mime: Some(celestina_app::DROP_URI_LIST),
     }
 }
 
@@ -246,6 +248,8 @@ pub enum Message {
     CoverReady,
     /// The cover worker found, failed or has choices to show.
     Cover(pirita_io::covers::CoverResult),
+    /// A dropped file, read, and where it goes.
+    DropRead(PathBuf, Option<FileKind>, DropPlace),
 }
 
 /// A program the add flow made.
@@ -397,6 +401,11 @@ pub struct Pirita {
     typed_name: String,
     add: Option<AddStage>,
     menu: Option<OpenMenu>,
+    /// The drop target under a drag.
+    drop_over: Option<Key>,
+    drops: DropQueue,
+    /// A dropped file is being read.
+    drop_reading: bool,
     tray: tray::TrayState,
     exe_for: Option<ProgramId>,
     script_for: Option<(ScriptOwner, ScriptMoment)>,
@@ -529,6 +538,9 @@ impl Pirita {
             path,
             source,
             add_into: None,
+            drop_over: None,
+            drops: DropQueue::default(),
+            drop_reading: false,
             posts: Posts::new(),
             saver: None,
             library: Library::default(),
@@ -1863,7 +1875,7 @@ impl Pirita {
             self.add = Some(AddStage::Working);
             self.spawn("pirita-add", move |post| {
                 let id = add::new_program_id();
-                let program = choice.program(id.clone(), Home::Loose);
+                let program = add::program_of(&choice, id.clone(), Home::Loose);
                 let result = native::create_native(&dirs, &program)
                     .map(|entry| {
                         Box::new(Added {
@@ -1902,8 +1914,11 @@ impl Pirita {
             let result = (|| -> Result<Added, String> {
                 let entry = match (target, runner) {
                     (Some(mut entry), _) => {
-                        let program = choice
-                            .program(id.clone(), Home::Bottle(entry.file.bottle.slug.clone()));
+                        let program = add::program_of(
+                            &choice,
+                            id.clone(),
+                            Home::Bottle(entry.file.bottle.slug.clone()),
+                        );
                         // Add to what is on disk, not to the copy the window held.
                         entry.file = store::load(&entry.manifest()).map_err(|e| e.to_string())?;
                         entry.file.programs.push(program);
@@ -1911,7 +1926,7 @@ impl Pirita {
                         entry
                     }
                     (None, Some(runner)) => {
-                        let program = choice.program(id.clone(), Home::Loose);
+                        let program = add::program_of(&choice, id.clone(), Home::Loose);
                         add::create_loose(&dirs, &program, &runner, &host)
                             .map_err(|e| e.to_string())?
                     }
@@ -1961,16 +1976,12 @@ impl Pirita {
     ) {
         let kind = kind.filter(|kind| *kind != FileKind::Unknown);
         match (exe_for, kind) {
-            (None, Some(kind)) if self.add_into.is_some() => {
-                if let Some((bottle, installer)) = self.add_into.take() {
-                    self.confirm_add(Choice::here(path, kind, bottle, installer), cx);
-                }
-            }
-            (None, Some(kind)) if kind.is_native() => {
-                self.add = Some(AddStage::Choose(Choice::native(path, kind)));
-            }
-            (None, Some(_)) => {
-                self.add = Some(AddStage::Choose(Choice::new(path, &self.library)));
+            (None, Some(kind)) => {
+                let (place, installer) = match self.add_into.take() {
+                    Some((bottle, installer)) => (DropPlace::Bottle(bottle), installer),
+                    None => (DropPlace::Ask, false),
+                };
+                self.add_file(path, kind, place, installer, cx);
             }
             (Some(id), Some(kind))
                 if self
@@ -1986,6 +1997,33 @@ impl Pirita {
                 self.edit_program(&id, Edit::Exe(path));
             }
             _ => Self::notice(cx, copy::NOT_A_PROGRAM, true),
+        }
+    }
+
+    /// A known program file for `place`: added there, or asked about.
+    fn add_file(
+        &mut self,
+        path: PathBuf,
+        kind: FileKind,
+        place: DropPlace,
+        installer: bool,
+        cx: &mut AppCx<'_>,
+    ) {
+        let ask = place == DropPlace::Ask;
+        let choice = match place {
+            DropPlace::Bottle(bottle) => Choice::here(path, kind, bottle, installer),
+            _ if kind.is_native() => Choice::native(path, kind),
+            DropPlace::Ask => Choice::new(path, &self.library),
+            // With no library to take a bottle from, it stays loose.
+            DropPlace::Loose => Choice {
+                installer,
+                ..Choice::new(path, &Library::default())
+            },
+        };
+        if ask {
+            self.add = Some(AddStage::Choose(choice));
+        } else {
+            self.confirm_add(choice, cx);
         }
     }
 
@@ -2822,6 +2860,7 @@ impl Pirita {
                 kind,
                 exe_for,
             } => self.identified(path, kind, exe_for, cx),
+            Message::DropRead(path, kind, place) => self.drop_read(path, kind, place, cx),
             Message::Permitted(id, Ok(())) => self.play_unless_opening(&id),
             Message::Permitted(_, Err(error)) => {
                 eprintln!("pirita: {error}");
@@ -3229,6 +3268,14 @@ impl Pirita {
             return;
         }
         match ev {
+            UiEvent::DropHover { key } => {
+                self.drop_hover(key);
+                cx.redraw();
+            }
+            UiEvent::Dropped { key, bytes } => {
+                self.dropped(key, &bytes, cx);
+                cx.redraw();
+            }
             UiEvent::Click(key) | UiEvent::Activate(key) => {
                 if presses(&ev) {
                     self.pressed(key, cx);
@@ -3436,20 +3483,20 @@ impl App for Pirita {
             search_open: self.search_open,
             trailing,
             trailing_width,
-            nav: Some(nav::side_list(
-                cx,
-                &items,
-                &lit,
-                cx.size.0,
-                self.data_ready(),
+            nav: Some(dropping::mark(
+                nav::side_list(cx, &items, &lit, cx.size.0, self.data_ready()),
+                self.drop_over,
             )),
             content: self.content(cx).grow(),
         };
-        pieces::frame(nav::PREFIX, spec, cx)
+        let mut window = pieces::frame(nav::PREFIX, spec, cx);
+        window.children.extend(self.drop_views(cx));
+        window
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         self.ui_event(ev, cx);
+        self.next_drop();
         self.settle_hidden();
         self.settle_closing();
         self.sync_tray();
@@ -3458,6 +3505,7 @@ impl App for Pirita {
 
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         self.message_handled(msg, cx);
+        self.next_drop();
         self.settle_hidden();
         self.settle_closing();
         self.sync_tray();
@@ -3519,6 +3567,8 @@ impl App for Pirita {
         if let Some(AddStage::Propose { scroll, .. }) = self.add.as_mut() {
             scroll.follow(add::list_key(), cx);
         }
+        // A frame follows every closed dialog, however it closed.
+        self.next_drop();
     }
 
     fn chosen(&mut self, tag: u32, paths: Vec<PathBuf>, cx: &mut AppCx<'_>) {
@@ -3673,5 +3723,9 @@ impl App for Pirita {
             self.add = None;
         }
         cx.redraw();
+    }
+
+    fn accepts_drop(&self, key: Key) -> bool {
+        self.drop_target(key).is_some()
     }
 }

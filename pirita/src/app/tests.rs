@@ -566,7 +566,7 @@ fn the_modals_say_their_words() -> Result<(), Box<dyn std::error::Error>> {
         Choice::new(PathBuf::from("/x/Game.exe"), &Library::default()).dest,
         Dest::Loose
     );
-    let program = choice.program(id("n"), Home::Loose);
+    let program = add::program_of(&choice, id("n"), Home::Loose);
     assert_eq!(program.name, "Instalador: Setup");
     let view = surface_view((1000.0, 800.0), |cx| {
         add::choose_modal(cx, &choice, &library)
@@ -4678,4 +4678,69 @@ fn a_program_with_its_own_monitor_says_what_the_environment_uses() {
     game.native = true;
     let rows = program::rows(Section::Launch, &base, &game, false);
     assert!(rows.iter().any(|r| r.id == RowId::Output));
+}
+
+#[test]
+fn a_drop_lands_on_the_page_or_a_side_entry() {
+    use super::dropping::content_key;
+    use pirita_core::DropPlace;
+    let slug = BottleSlug::from_name("Juegos");
+    let bottle = Some(DropPlace::Bottle(slug.clone()));
+    let mut window = fit_window(Page::Library, fit_library());
+    let items = super::nav::side_items(&window.library, &window.activity);
+    let side: Vec<_> = (0..items.len())
+        .filter_map(|at| window.drop_target(super::nav::item_key(at)))
+        .collect();
+    assert_eq!(side, [DropPlace::Bottle(slug.clone()), DropPlace::Loose]);
+    for (page, target) in [
+        (Page::Library, Some(DropPlace::Ask)),
+        (Page::Bottle(slug), bottle),
+        (Page::Loose, Some(DropPlace::Loose)),
+        (Page::Program(id("p1")), None),
+        (Page::Runners, None),
+        (Page::Components, None),
+        (Page::Import, None),
+    ] {
+        window.page = page.clone();
+        assert_eq!(window.drop_target(content_key()), target, "{page:?}");
+    }
+    window.page = Page::Library;
+    window.args = Some(id("p1"));
+    assert_eq!(window.drop_target(content_key()), None, "a dialog is open");
+}
+
+#[test]
+fn a_dropped_file_waits_for_the_dialog_before_it() {
+    use pirita_core::DropPlace;
+    let mut window = fit_window(Page::Library, fit_library());
+    window
+        .drops
+        .push(vec!["/nowhere/a.exe".into()], &DropPlace::Ask);
+    window.args = Some(id("p1"));
+    window.next_drop();
+    assert!(!window.drop_reading && !window.drops.is_empty());
+    window.args = None;
+    window.next_drop();
+    // Nothing delivers here, so no thread starts and the turn is not held.
+    assert!(!window.drop_reading && window.drops.is_empty());
+}
+
+#[test]
+fn the_drop_outline_and_capsule_fit_a_long_name() {
+    use super::dropping::{content_key, zone_key};
+    use celestina_app::controls::testing::fit::check_fit;
+    let mut library = fit_library();
+    library.entries[0].file.bottle.name = "A very long environment name ".repeat(3);
+    let slug = library.entries[0].file.bottle.slug.clone();
+    let mut window = fit_window(Page::Bottle(slug), library);
+    window.drop_over = Some(content_key());
+    let build = |theme: &Theme, size| fit_view(&window, theme, size);
+    assert_eq!(check_fit(&build, min_size()), vec![]);
+    // The outline is the content card: the part without its insets.
+    let tree = fit_tree(&window, (1200.0, 740.0), 32.0);
+    let rect = |key| tree.node_by_key(key).map(|n| tree.rect(n));
+    let inside = rect(content_key())
+        .zip(rect(zone_key()))
+        .map(|(p, z)| z.x > p.x && z.y == p.y && z.x + z.w < p.x + p.w && z.y + z.h < p.y + p.h);
+    assert_eq!(inside, Some(true));
 }

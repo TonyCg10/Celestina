@@ -29,6 +29,7 @@ use std::{cell::Cell, collections::BTreeSet, path::PathBuf, time::Instant};
 
 use celestina_app::topbar::{status_line, title_bar, top_bar};
 use celestina_app::{
+    controls::drop_capsule,
     list::{ListOutcome, Rows},
     Glide, Key, MenuItem, ScrollState, TickCx, UiEvent, View, ViewCx,
 };
@@ -610,7 +611,7 @@ impl Window {
                 layout.capsule,
             ));
         if let (Some(_), Some(note)) = (&self.drop_over, &self.drop_note) {
-            root = root.child(card::drop_capsule(&frame, note, layout.card));
+            root = root.child(drop_capsule("siderita", note, layout.card, frame.cx.theme));
         }
         if self.size_card_open {
             root = root.child(capsule::size_card(&frame, &self.scales, layout.capsule));

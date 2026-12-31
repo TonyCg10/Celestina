@@ -9,9 +9,72 @@ use std::{
 
 use pirita_core::{BottleFile, BottleSlug, Home, Program, ProgramId, ProgramSettings};
 
-use crate::library::{runner_layout, unique_dir, Entry, RunnerInfo, StateError};
+use crate::library::{runner_layout, unique_dir, Entry, Library, RunnerInfo, StateError};
 use crate::manage::{MANIFEST, PREFIX};
+use crate::native::FileKind;
 use crate::{paths::Dirs, prefix, sandbox};
+
+/// Where a program goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Dest {
+    Bottle(BottleSlug),
+    Loose,
+}
+
+/// The first stage of the flow: the file chosen and where to put it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub exe: PathBuf,
+    pub installer: bool,
+    pub dest: Dest,
+    /// Set for a Linux program: it is loose, and there is nothing to choose.
+    pub native: Option<FileKind>,
+}
+
+impl Choice {
+    /// A file picked from a bottle's page: there is nothing left to ask. A
+    /// Linux program uses no bottle and stays loose.
+    pub fn here(exe: PathBuf, kind: FileKind, bottle: BottleSlug, installer: bool) -> Choice {
+        if kind.is_native() {
+            return Choice::native(exe, kind);
+        }
+        Choice {
+            exe,
+            installer,
+            dest: Dest::Bottle(bottle),
+            native: None,
+        }
+    }
+
+    /// A chosen file goes into the first bottle, or loose when there is none.
+    pub fn new(exe: PathBuf, library: &Library) -> Choice {
+        let dest = library.bottles().first().map_or(Dest::Loose, |bottle| {
+            Dest::Bottle(bottle.file.bottle.slug.clone())
+        });
+        let installer = exe
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .is_some_and(|name| {
+                name.contains("setup") || name.contains("install") || name.ends_with(".msi")
+            });
+        Choice {
+            exe,
+            installer,
+            dest,
+            native: None,
+        }
+    }
+
+    /// A native program of `kind`.
+    pub fn native(exe: PathBuf, kind: FileKind) -> Choice {
+        Choice {
+            exe,
+            installer: false,
+            dest: Dest::Loose,
+            native: Some(kind),
+        }
+    }
+}
 
 /// A random UUID from the kernel; falls back to the clock and the process id.
 pub fn new_program_id() -> ProgramId {

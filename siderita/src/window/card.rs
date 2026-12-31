@@ -234,28 +234,6 @@ pub fn rim(view: View) -> View {
     view.stroke(Role::Accent).stroke_width(2.0)
 }
 
-/// What the drop capsule says, when a drag hovers: lower middle of `card`.
-pub fn drop_capsule(frame: &Frame<'_, '_>, text: &str, card: Rect) -> View {
-    const SIZE: (f32, f32) = (360.0, 34.0);
-    let style = TextStyle {
-        size: frame.cx.theme.type_scale.body,
-        weight: Weight::Regular,
-        tabular: false,
-        role: Role::TextHi,
-    };
-    frame
-        .middle(view::row(Key::named("siderita-drop-capsule")))
-        .size(SIZE.0, SIZE.1)
-        .floating_glass(SIZE.1 / 2.0)
-        .padding_xy(16.0, 0.0) // style: allow fixed capsule geometry
-        .fades_in()
-        .absolute(
-            card.x + (card.w - SIZE.0) / 2.0,
-            card.y + card.h - SIZE.1 - 24.0,
-        )
-        .child(view::text(Key::named("siderita-drop-text"), text, style))
-}
-
 /// The opaque box behind the list.
 pub fn card(frame: &Frame<'_, '_>, rect: Rect) -> View {
     frame

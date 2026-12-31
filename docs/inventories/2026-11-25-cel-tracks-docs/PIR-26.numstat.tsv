@@ -1,0 +1,43 @@
+# PIR-26 exact change inventory
+
+Base revision	c3cf61a00d9160057cd17b966361c165895b4f67
+Pathspec	celestina-rs/crates/pirita-core/src/dropped.rs
+Pathspec	celestina-rs/crates/pirita-core/src/lib.rs
+Pathspec	celestina-rs/crates/pirita-io/src/adding.rs
+Pathspec	celestina-rs/crates/pirita-io/src/native.rs
+Pathspec	celestina-rs/crates/pirita-io/tests/it/native.rs
+Pathspec	celestina/crates/celestina-app/src/controls/drop_capsule.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	docs/evidence/2026-12-31-pir-26.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PIR-26.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	pirita/VALIDATION.md
+Pathspec	pirita/src/app/add.rs
+Pathspec	pirita/src/app/dropping.rs
+Pathspec	pirita/src/app/mod.rs
+Pathspec	pirita/src/app/tests.rs
+Pathspec	pirita/src/copy.rs
+Pathspec	siderita/src/window/card.rs
+Pathspec	siderita/src/window/mod.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+71	0	775b4bf6fe6418f726b7c5bc67552c541f80158d72e7464ea577f5f861a59765	celestina-rs/crates/pirita-core/src/dropped.rs
+2	0	216e51d0127c19d9cabfc1ef8bc46893fca61a10e0d0b5e6b965c0bf18f1b0d9	celestina-rs/crates/pirita-core/src/lib.rs
+64	1	aa065f9b514a7fd7cda79310a6196f44c27b72ff3b93c10b4fa48cca0c747f8e	celestina-rs/crates/pirita-io/src/adding.rs
+5	1	7b71fb3124277776e2c6f228846f24220cf85a49f970acdbe35eef47905f9f71	celestina-rs/crates/pirita-io/src/native.rs
+3	0	0a99e51813e3bd9eda8cc100096a719c40972c0cd413cfac6b771157e424f876	celestina-rs/crates/pirita-io/tests/it/native.rs
+36	0	d9ddf0de819ea9538649aba8442898c148294480d277601de96860fd39b6213b	celestina/crates/celestina-app/src/controls/drop_capsule.rs
+2	0	65581f81ad1acbaccf10d767f032823f4c26c83a1ee6e69bfc963c5cb4ae75cf	celestina/crates/celestina-app/src/controls/mod.rs
+46	0	5306d9262cf62ad37fd9068ddbd325c5482db690065913af736e3c0ff8c14d05	docs/evidence/2026-12-31-pir-26.md
+43	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PIR-26.numstat.tsv
+1	0	01d47c2271ea7792553dc4ebca5a3c75bc1571040f1f7444f6c54d56daf296ba	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	206b63176cc186ca8d03c2bf7616aff935682712d6adc39c8aac1080c8642cd8	pirita/VALIDATION.md
+12	74	4906b3fcd27883f0d1739e31e1c9116c86bc3c1b620a8fbd9b6da10728432a49	pirita/src/app/add.rs
+175	0	d800796394d13ec507c134df6f4855d0a5c5ca13726bfa43f45e360574a3f704	pirita/src/app/dropping.rs
+77	23	1205132d76ddcb793bd2ec953702f69bd6fd16b104d415657b9090d4f00d6bac	pirita/src/app/mod.rs
+66	1	9815b2ac290fb8f715f69698d56aed6fae122bb77c2b7d70801b3cea806e804f	pirita/src/app/tests.rs
+7	0	621c9dfd333759c2c7fb88835b155713cb803aa85973406f48e49e531e0931e6	pirita/src/copy.rs
+0	22	eea1698a325bd2b5d57ee350882c4e305ce14b26d75b7b44ad8b291d6db5530d	siderita/src/window/card.rs
+2	1	448b2f04bfbafa0984e54f1ce7d8f58a8603605fdfd3ea722e2d2d87a8282fe0	siderita/src/window/mod.rs

@@ -4,6 +4,7 @@
 pub mod activity;
 pub mod bottle;
 pub mod catalogue;
+pub mod dropped;
 pub mod edit;
 pub mod ids;
 pub mod import;
@@ -20,6 +21,7 @@ pub use activity::{
     ScriptMoment,
 };
 pub use bottle::{Bottle, Dependency, DependencySource};
+pub use dropped::{DropPlace, DropQueue};
 pub use edit::{
     apply_bottle_edit, apply_edit, program_name, BottleEdit, Edit, Table, DEFAULT_VIRTUAL_DESKTOP,
     PROGRAM_NAME_MAX,

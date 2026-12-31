@@ -2,7 +2,7 @@
 //! What it makes on disk is `pirita_io::adding`.
 
 use celestina_app::controls::RowState;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use celestina_app::{
     controls::{button, row, segmented, tall_row, ButtonKind},
@@ -12,86 +12,24 @@ use celestina_app::{
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Justify, Key, View};
-use pirita_core::{BottleSlug, Home, Program, ProgramId};
+use pirita_core::{Home, Program, ProgramId};
 
 use super::ui;
 use crate::copy;
-pub use pirita_io::adding::{create_loose, name_of, new_program, new_program_id};
+pub use pirita_io::adding::{create_loose, name_of, new_program, new_program_id, Choice, Dest};
 use pirita_io::library::Library;
 use pirita_io::native::FileKind;
 pub use pirita_io::shortcuts::{list_lnks, new_candidates, Candidate};
 
-/// Where a program goes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Dest {
-    Bottle(BottleSlug),
-    Loose,
-}
-
-/// The first stage of the flow: the file chosen and where to put it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Choice {
-    pub exe: PathBuf,
-    pub installer: bool,
-    pub dest: Dest,
-    /// Set for a Linux program: it is loose, and there is nothing to choose.
-    pub native: Option<FileKind>,
-}
-
-impl Choice {
-    /// A file picked from a bottle's page: there is nothing left to ask. A
-    /// Linux program uses no bottle and stays loose.
-    pub fn here(exe: PathBuf, kind: FileKind, bottle: BottleSlug, installer: bool) -> Choice {
-        if kind.is_native() {
-            return Choice::native(exe, kind);
-        }
-        Choice {
-            exe,
-            installer,
-            dest: Dest::Bottle(bottle),
-            native: None,
-        }
-    }
-
-    /// A chosen file goes into the first bottle, or loose when there is none.
-    pub fn new(exe: PathBuf, library: &Library) -> Choice {
-        let dest = library.bottles().first().map_or(Dest::Loose, |bottle| {
-            Dest::Bottle(bottle.file.bottle.slug.clone())
-        });
-        let installer = exe
-            .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
-            .is_some_and(|name| {
-                name.contains("setup") || name.contains("install") || name.ends_with(".msi")
-            });
-        Choice {
-            exe,
-            installer,
-            dest,
-            native: None,
-        }
-    }
-
-    /// A native program of `kind`.
-    pub fn native(exe: PathBuf, kind: FileKind) -> Choice {
-        Choice {
-            exe,
-            installer: false,
-            dest: Dest::Loose,
-            native: Some(kind),
-        }
-    }
-
-    /// The program this choice makes: an installer is named for its file.
-    pub fn program(&self, id: ProgramId, home: Home) -> Program {
-        let name = name_of(&self.exe);
-        let name = if self.installer {
-            copy::installer_name(&name)
-        } else {
-            name
-        };
-        new_program(id, &name, self.exe.clone(), home)
-    }
+/// The program `choice` makes: an installer is named for its file.
+pub fn program_of(choice: &Choice, id: ProgramId, home: Home) -> Program {
+    let name = name_of(&choice.exe);
+    let name = if choice.installer {
+        copy::installer_name(&name)
+    } else {
+        name
+    };
+    new_program(id, &name, choice.exe.clone(), home)
 }
 
 pub fn pick_key(index: usize) -> Key {

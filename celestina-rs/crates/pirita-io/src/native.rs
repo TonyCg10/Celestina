@@ -56,8 +56,12 @@ pub fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
 ///
 /// # Errors
 ///
-/// As [`read_head`]; a Windows extension is not read.
+/// A path that is missing or not a regular file, whatever its name; else as
+/// [`read_head`], which a Windows extension is spared.
 pub fn file_kind(path: &Path) -> std::io::Result<FileKind> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
     let extension = path
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
