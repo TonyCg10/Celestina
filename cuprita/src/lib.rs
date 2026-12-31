@@ -12,6 +12,7 @@ pub mod app;
 pub mod appearance;
 pub mod audio;
 pub mod bluetooth;
+pub mod boot;
 pub mod cards;
 mod compositor;
 pub mod copy;

@@ -531,3 +531,20 @@ fn the_rescue_menu_has_a_key_that_opens_it_again() {
     let profile = read("rescate.kdl");
     assert!(profile.contains("Mod+M { spawn-sh"));
 }
+
+#[test]
+fn a_pinned_previous_is_not_replaced() {
+    let dir = setup_previous("pinned", "sleep 2", "exit 0");
+    fs::write(dir.join("state/celestina/respaldo-fijo"), "").expect("pin");
+    let before = fs::read(dir.join("niri.prev")).expect("previous");
+    supervise(&dir, &[("KEEP_AFTER", "1")], true);
+    assert_eq!(fs::read(dir.join("niri.prev")).expect("previous"), before);
+}
+
+#[test]
+fn a_pin_without_a_previous_still_keeps_one() {
+    let dir = setup("pin-empty", "sleep 2");
+    fs::write(dir.join("state/celestina/respaldo-fijo"), "").expect("pin");
+    supervise(&dir, &[("KEEP_AFTER", "1")], true);
+    assert!(dir.join("niri.prev").exists());
+}

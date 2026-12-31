@@ -6,6 +6,8 @@ description = "Cuprita's domain: networks, Bluetooth devices and audio endpoints
 license = "MIT"
 
 [dependencies]
+# Typed errors with their sources (`boot`), as in the toolkit crates.
+thiserror = "2"
 # The NetworkManager client (`nm`), the BlueZ client and pairing agent
 # (`bluez`) and the `snapshot` example speak to NetworkManager and BlueZ on
 # the system bus. zbus is already the suite's D-Bus crate

@@ -2,7 +2,8 @@
 
 Celestina's settings window for the machine's connections and looks: network,
 Bluetooth, audio, and the suite's appearance and wallpaper in one window. It
-replaces nm-applet, Blueman and pavucontrol. It is written in Rust on the
+replaces nm-applet, Blueman and pavucontrol, and it manages the copies the
+session falls back to. It is written in Rust on the
 suite's own toolkit (`celestina-app`), with no Qt.
 
 ## User contract
@@ -17,6 +18,10 @@ suite's own toolkit (`celestina-app`), with no Qt.
 - Apariencia: the suite's shared appearance, reduced motion, the text size and
   the wallpaper tint, and the wallpaper itself: its folder, an image per
   output and the fit. Edited here for every first-party window and the shell.
+- Arranque: the fallback of the forked niri. Its state, the current and
+  previous copies and the old `niri.pre-*` ones; choosing a backup, which
+  stays pinned until released, and deleting old copies. What needs root (the
+  greeter entry and the `pacman` hook) is only shown.
 - Cuprita is a window opened from the launcher or a key binding. It has no
   tray icon, no indicator and no daemon.
 
@@ -29,7 +34,7 @@ for the window.
 
 | Area | Responsibility |
 |---|---|
-| `../celestina-rs/crates/cuprita-core` | Models, the three backend traits, fakes and pure logic; no UI toolkit. The NetworkManager client (`nm`, feature `nm`) and the BlueZ client with the pairing and obex agents the shell serves (`bluez`, feature `bluez`) are its D-Bus modules; the audio client (`wpctl`, feature `wpctl`) drives WirePlumber's `wpctl` and PipeWire's `pw-cli` and `pw-mon` |
+| `../celestina-rs/crates/cuprita-core` | Models, the three backend traits, fakes and pure logic; `boot`, the niri fallback copies; no UI toolkit. The NetworkManager client (`nm`, feature `nm`) and the BlueZ client with the pairing and obex agents the shell serves (`bluez`, feature `bluez`) are its D-Bus modules; the audio client (`wpctl`, feature `wpctl`) drives WirePlumber's `wpctl` and PipeWire's `pw-cli` and `pw-mon` |
 | `src/` | The window (`App` value, one model per section, the side list, top bar and content column), a worker thread per backend, the real clients' adapters and the adapter of the shared single-instance activation (`celestina_core::activation`) |
 | `../celestina/crates/celestina-app` | The window host and the controls the sections are built from; `celestina-ui`, `celestina-paint` and `celestina-image` under it |
 | `../celestina-rs/crates/celestina-settings` | The appearance file and `shell.json`, the one way to write either |

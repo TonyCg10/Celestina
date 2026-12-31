@@ -20,17 +20,19 @@ pub enum Section {
     Audio,
     Appearance,
     Material,
+    Boot,
 }
 
 impl Section {
-    /// Every section in the order of the side list and of Ctrl+1 to Ctrl+5
+    /// Every section in the order of the side list and of Ctrl+1 to Ctrl+6
     /// (the approved preview's order).
-    pub const ALL: [Section; 5] = [
+    pub const ALL: [Section; 6] = [
         Section::Network,
         Section::Bluetooth,
         Section::Audio,
         Section::Appearance,
         Section::Material,
+        Section::Boot,
     ];
 
     /// Where the section stands in [`Section::ALL`].
@@ -41,6 +43,7 @@ impl Section {
             Section::Audio => 2,
             Section::Appearance => 3,
             Section::Material => 4,
+            Section::Boot => 5,
         }
     }
 
@@ -57,6 +60,7 @@ impl Section {
             Section::Audio => "audio",
             Section::Appearance => "appearance",
             Section::Material => "material",
+            Section::Boot => "boot",
         }
     }
 }
@@ -77,6 +81,7 @@ impl NavSection for Section {
             Section::Audio => "media-volume",
             Section::Appearance => "paintbrush",
             Section::Material => "layout-template",
+            Section::Boot => "power",
         }
     }
 }
@@ -91,6 +96,7 @@ pub enum SectionMessage {
     Material(crate::material::Msg),
     Bluetooth(crate::bluetooth::Msg),
     Network(crate::network::Msg),
+    Boot(crate::boot::Msg),
 }
 
 impl SectionMessage {
@@ -102,6 +108,7 @@ impl SectionMessage {
             SectionMessage::Material(_) => Section::Material,
             SectionMessage::Bluetooth(_) => Section::Bluetooth,
             SectionMessage::Network(_) => Section::Network,
+            SectionMessage::Boot(_) => Section::Boot,
         }
     }
 }

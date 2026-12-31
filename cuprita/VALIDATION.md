@@ -505,3 +505,19 @@ Setup as written for the run:
 - **Pass condition:** the segmented control's plate stays on its segment while the window resizes and slides only when a segment is chosen; at radius 48 no bar end or card is cut by the corner; the wallpaper grid spans the whole content width with larger thumbnails in the wider window
 - **Result:** not run by hand
 - **Evidence:** a screenshot of what is off, with the window size
+
+## VAL-CEL-I-077 — Cuprita manages the niri fallback copies
+
+- **Status:** pending
+- **Related implementation:** `CEL-I-077`
+- **Requires:** the landed unit, and the supervisor installed again with step 1
+  of `celestina/contrib/session/install.sh`
+- **Procedure:** open Cuprita on Arranque (Ctrl+6) at normal and wide size;
+  compare it with the approved preview; choose an old copy as backup, log out
+  and in, wait more than 10 minutes and look again; release the pin with its button;
+  delete one old copy
+- **Pass condition:** the page shows the real copies and state; the chosen
+  backup is still there after the 10 minutes; released, it follows the current
+  copy again; the deleted copy is gone and nothing else changed
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

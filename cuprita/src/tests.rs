@@ -64,7 +64,7 @@ fn window(app: &Cuprita, width: f32) -> View {
 }
 
 #[test]
-fn nav_lists_the_five_sections_in_order() {
+fn nav_lists_the_six_sections_in_order() {
     assert_eq!(
         Section::ALL,
         [
@@ -72,7 +72,8 @@ fn nav_lists_the_five_sections_in_order() {
             Section::Bluetooth,
             Section::Audio,
             Section::Appearance,
-            Section::Material
+            Section::Material,
+            Section::Boot
         ]
     );
     let list = nav::view(&Theme::dark(), 880.0, Section::Network);
@@ -99,7 +100,7 @@ fn a_click_on_a_nav_item_selects_its_section() {
 }
 
 #[test]
-fn ctrl_1_to_5_select_sections() {
+fn ctrl_1_to_6_select_sections() {
     let mut app = Cuprita::new();
     for (index, section) in Section::ALL.into_iter().enumerate() {
         let id = u16::try_from(index + 1).unwrap_or_default();
@@ -109,11 +110,11 @@ fn ctrl_1_to_5_select_sections() {
         assert_eq!(app.section(), section);
     }
     assert_eq!(Section::from_shortcut(0), None);
-    assert_eq!(Section::from_shortcut(6), None);
-    // Five section keys, then the two context menu keys (R3).
+    assert_eq!(Section::from_shortcut(7), None);
+    // Six section keys, then the two context menu keys (R3).
     let table = crate::app::shortcuts();
-    assert_eq!(table.len(), 7);
-    assert!(table[..5].iter().all(|s| s.ctrl));
+    assert_eq!(table.len(), 8);
+    assert!(table[..6].iter().all(|s| s.ctrl));
 }
 
 #[test]
@@ -387,6 +388,22 @@ fn every_page_fits() {
     let mut forget = loaded(Section::Network);
     forget.on_event(UiEvent::Click(crate::network::forget_key("home-wifi")));
     windows.push(("network-forget".to_owned(), forget, true));
+
+    for (name, key) in [
+        (
+            "boot-delete",
+            crate::boot::delete_key("niri.pre-u12-20261220"),
+        ),
+        (
+            "boot-use",
+            crate::boot::use_key("niri.pre-popup-glass-20261227"),
+        ),
+        ("boot-save", crate::boot::save_key()),
+    ] {
+        let mut boot = loaded(Section::Boot);
+        boot.on_event(UiEvent::Click(key));
+        windows.push((name.to_owned(), boot, true));
+    }
 
     for (name, app, modal) in &windows {
         let build = |theme: &Theme, size| fit_view(app, theme, size, *modal);

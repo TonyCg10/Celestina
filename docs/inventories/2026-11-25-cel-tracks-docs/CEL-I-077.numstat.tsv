@@ -1,0 +1,63 @@
+# CEL-I-077 exact change inventory
+
+Base revision	fa63b744d5aa890870a57473e84d6ee77c5f8588
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/crates/cuprita-core/Cargo.toml
+Pathspec	celestina-rs/crates/cuprita-core/src/boot.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/lib.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/process.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/wpctl.rs
+Pathspec	celestina-rs/crates/cuprita-core/tests/boot.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/contrib/session/celestina-niri-session
+Pathspec	celestina/tests/session_scripts.rs
+Pathspec	cuprita/Cargo.lock
+Pathspec	cuprita/README.md
+Pathspec	cuprita/STATUS.md
+Pathspec	cuprita/VALIDATION.md
+Pathspec	cuprita/src/app.rs
+Pathspec	cuprita/src/bluetooth/tests.rs
+Pathspec	cuprita/src/boot/mod.rs
+Pathspec	cuprita/src/boot/tests.rs
+Pathspec	cuprita/src/boot/view.rs
+Pathspec	cuprita/src/boot/worker.rs
+Pathspec	cuprita/src/copy.rs
+Pathspec	cuprita/src/lib.rs
+Pathspec	cuprita/src/section.rs
+Pathspec	cuprita/src/tests.rs
+Pathspec	docs/evidence/2026-12-31-cel-i-077-niri-copies.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-I-077.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-31-cuprita-arranque.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	1f1ad041fb4c683e4af0a3002809b854e6978725f85d8feeacaf625ca4b22dbd	celestina-rs/Cargo.lock
+2	0	749ce96b9db29045b44f8ede18878fcc148fa48984bacebd5dadcbafdec2a24b	celestina-rs/crates/cuprita-core/Cargo.toml
+685	0	cbeccbfb8c305cf3af1abc278f9e4715e61904584d6cd2c1a779b6682be6f991	celestina-rs/crates/cuprita-core/src/boot.rs
+2	0	e9795cbc8fc24f6c9010978a392266653a564c021f5081aa5deb5cb88ec6ee2c	celestina-rs/crates/cuprita-core/src/lib.rs
+60	0	ffc225902646e2d1d9a10033fd1d76416883870e401f523b78332d761932ff3e	celestina-rs/crates/cuprita-core/src/process.rs
+10	55	9a647f2dda4961c22fa57e997fd5d4ec8db1d1fd662d9db1a1dd5a2a57e53ff2	celestina-rs/crates/cuprita-core/src/wpctl.rs
+364	0	7e0228d1793aad53fd2d76b077451a0b79d4d8e83a1117379f11f927c770d818	celestina-rs/crates/cuprita-core/tests/boot.rs
+1	0	491ddf5d7d157840d883579d3de69fa7161ca98f8c9fbe2fb62c7caf14f30a47	celestina/Cargo.lock
+3	1	7107a7b7f383b82c65a3be5a2716d6a1dac21290c17ed2db80a397223ac0c653	celestina/contrib/session/celestina-niri-session
+17	0	e21a00196c98c9bef50bdced5c1268a7343a044708bd47491e49e0c112c0e500	celestina/tests/session_scripts.rs
+1	0	2fd94c61bbe9365e1d0fc1f60c096dcd419872527d4db482c886760d8f722d34	cuprita/Cargo.lock
+7	2	34b577da145ab51d145719847180e7c5231d868508509874bc0ce53aa2810c67	cuprita/README.md
+5	2	56106c4566e5b94feeeeb56100ae16359057f48ca6f4ca5fa9a126afb6b4cef6	cuprita/STATUS.md
+16	0	c1ecfeb31f9f4774e2fa9d66e1476137c14520dd3f741c33e0f0bcfd4285355f	cuprita/VALIDATION.md
+7	4	b99f9e3930bfc767d6bcfd411dc99862f49c75ebf40a226432674576bd5acdf8	cuprita/src/app.rs
+1	1	bfb63f596442d659a8e0605f7c90c24be8ce08a5aa4ff1ce816a306552161123	cuprita/src/bluetooth/tests.rs
+372	0	4b4b2ac4d75ece77c720b364d7a51bf1cc200fd7f3dd672031e0f1e3cf3dff10	cuprita/src/boot/mod.rs
+171	0	91ea1b6e6165871b11fbed0c1942902b0018a902eb59c715992a44030202c18f	cuprita/src/boot/tests.rs
+440	0	85e730bd359cb7ae4ca8a90a588cb50598ee8611b1d74f839d2d888b0dbcb446	cuprita/src/boot/view.rs
+255	0	29190b8ea9ef625bb5cfd32061732049190d628398db990bca42b15f44931909	cuprita/src/boot/worker.rs
+259	0	c66c9a8db8d1995189d87f16511b5d45efb0571e26d290d49d62ca79b7fe5f6a	cuprita/src/copy.rs
+1	0	f46b18c002d87c76d09c165ee286fc2ea034b6599bbdedd62e62cd2d63c0048b	cuprita/src/lib.rs
+9	2	4dafd45cd928ecae3359bda299ecc28fe3779dab23ad2f6d01f3994fdb5b7ace	cuprita/src/section.rs
+24	7	eea7228044b967b792fcc2bf94b0338aad22e9d13667141d3f6628cde5b9fed0	cuprita/src/tests.rs
+54	0	bc49570c50ef7f4ed90d63c158380d51bea4ca2e0e27c3d7b89a9aec13857476	docs/evidence/2026-12-31-cel-i-077-niri-copies.md
+63	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-I-077.numstat.tsv
+1	0	d00ff472a18ccb5ac9b6e0d727812c27fa848e4bece2b7ed4a0dfd2a15a2a541	docs/plans/active/2026-11-25-cel-tracks-docs.md
+119	0	5201df7d26800fb0c82f0f909a634e1b10e4de4fe8d899ebfcc58f7a73807a39	docs/superpowers/plans/2026-12-31-cuprita-arranque.md

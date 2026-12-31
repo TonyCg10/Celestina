@@ -10,7 +10,7 @@ use celestina_app_pieces::{self as pieces, Frame};
 use celestina_ui::view;
 
 use crate::{
-    appearance, audio, bluetooth, copy,
+    appearance, audio, bluetooth, boot, copy,
     fake::Mode,
     material, network,
     section::{Fields, Reaction, Section, SectionMessage, SectionView},
@@ -29,7 +29,7 @@ pub enum Message {
     Section(SectionMessage),
 }
 
-/// The xkb keysym of the digit `n` (1 to 4): the keys are their ASCII codes.
+/// The xkb keysym of the digit `n` (1 to 6): the keys are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
 
 /// The id of the Menu key and of Shift+F10: the context menu of what has the
@@ -41,7 +41,7 @@ pub const CONTEXT_MENU_SHIFT_F10: u16 = 11;
 const KEYSYM_MENU: u32 = 0xff67;
 const KEYSYM_F10: u32 = 0xffc7;
 
-/// Ctrl+1 to Ctrl+5, one per section, and the context menu keys.
+/// Ctrl+1 to Ctrl+6, one per section, and the context menu keys.
 pub fn shortcuts() -> Vec<Shortcut> {
     let mut all: Vec<Shortcut> = Section::ALL
         .into_iter()
@@ -86,7 +86,7 @@ fn scroll_key() -> Key {
 pub struct Cuprita {
     section: Section,
     /// One page per section, in the order of [`Section::ALL`].
-    pages: [Box<dyn SectionView>; 5],
+    pages: [Box<dyn SectionView>; 6],
     scroll: ScrollState,
     workers: Workers,
     log_sections: bool,
@@ -130,6 +130,9 @@ impl Cuprita {
             }
             Section::Material => {
                 Box::new(material::Page::new(mode, workers.clone())) as Box<dyn SectionView>
+            }
+            Section::Boot => {
+                Box::new(boot::Page::new(mode, workers.clone())) as Box<dyn SectionView>
             }
         });
         Cuprita {

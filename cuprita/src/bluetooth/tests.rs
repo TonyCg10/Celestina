@@ -507,7 +507,7 @@ fn the_window_registers_both_context_menu_keys() {
     let f10 = table.iter().find(|s| s.id == CONTEXT_MENU_SHIFT_F10);
     assert!(f10.is_some_and(|s| s.keysym == 0xffc7 && s.shift && !s.ctrl && !s.alt));
     // Five section shortcuts and the two menu keys.
-    assert_eq!(table.len(), 7);
+    assert_eq!(table.len(), 8);
 }
 
 #[test]

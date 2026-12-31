@@ -13,6 +13,7 @@ pub mod audio;
 pub mod bluetooth;
 #[cfg(feature = "bluez")]
 pub mod bluez;
+pub mod boot;
 #[cfg(any(feature = "nm", feature = "bluez"))]
 mod bus;
 pub mod error;
@@ -22,6 +23,7 @@ pub mod network;
 #[cfg(feature = "nm")]
 pub mod nm;
 pub mod order;
+mod process;
 pub mod volume;
 #[cfg(feature = "wpctl")]
 pub mod wpctl;

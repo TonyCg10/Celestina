@@ -1,7 +1,10 @@
 # Cuprita status
 
-- **Updated:** 2026-12-12
+- **Updated:** 2026-12-31
 - **Version:** 1.1.0
+- **Implementation:** `CEL-I-077` adds the Arranque section (Ctrl+6): the
+  niri fallback copies, from `cuprita_core::boot`; not yet seen on screen:
+  [plan](../docs/superpowers/plans/2026-12-31-cuprita-arranque.md).
 - **Implementation:** CUP-4 (Cuprita in Rust) closes with unit `CUP-4-SQ`. Its
   landing removes the Qt build, and its deployment installs the Rust package as
   `cuprita`; the author passed `VAL-CR-C` to `VAL-CR-H` in his real session on 2026-12-12:
@@ -12,7 +15,7 @@
   [plan](docs/plans/active/2026-12-01-nm-shell.md).
 - **Implementation:** CUP-2 and CUP-1 are closed with their plans archived
   (`docs/plans/archive/`).
-- **Author validation:** none pending. `VAL-CR-C` to `VAL-CR-H` passed; the Qt
+- **Author validation:** `VAL-CEL-I-077` pending. `VAL-CR-C` to `VAL-CR-H` passed; the Qt
   rows `VAL-C` to `VAL-F` are obsolete ([VALIDATION.md](VALIDATION.md)).
 
 ## Current checkout truth

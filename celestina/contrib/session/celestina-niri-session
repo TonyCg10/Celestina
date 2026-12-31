@@ -72,13 +72,15 @@ over() {
 }
 
 # Once the fork has lasted, the file that was started is kept as the previous
-# copy. A hard link: installing renames a new file over the fork.
+# copy, unless one was chosen and pinned (Cuprita writes respaldo-fijo). A hard
+# link: installing renames a new file over the fork.
 keep_when_it_lasts() {
     started_file=$(stat -c %d:%i -- "$fork" 2>/dev/null) || return 0
     trap 'kill "$napping" 2>/dev/null; exit 0' TERM
     sleep "$keep_after" &
     napping=$!
     wait "$napping"
+    [ -e "$state/respaldo-fijo" ] && [ -e "$previous" ] && return 0
     [ "$(stat -c %d:%i -- "$fork" 2>/dev/null)" = "$started_file" ] &&
         ! [ "$fork" -ef "$previous" ] && ln -f -- "$fork" "$previous"
 }

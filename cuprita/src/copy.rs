@@ -4,12 +4,16 @@
 //! in their units.
 
 use cuprita_core::{
+    boot::{
+        Copy, Error as BootError, Failure as BootFailure, Fallback, Problem, Running, Snapshot,
+    },
     error::{AudioError, BluetoothError, NetworkError},
     model::{NetworkState, Security},
 };
 
 use crate::{
     appearance::{wallpaper::FolderError, Failure},
+    boot::{worker::Command as BootCommand, Done},
     material::{self, Group, Knob, Unit},
     section::Section,
 };
@@ -25,6 +29,7 @@ pub const fn section_title(section: Section) -> &'static str {
         Section::Audio => "Audio",
         Section::Appearance => "Apariencia",
         Section::Material => "Material",
+        Section::Boot => "Arranque",
     }
 }
 
@@ -392,4 +397,258 @@ pub mod labels {
     pub const MORE_OPTIONS: &str = "Más opciones";
     /// A card's reset control.
     pub const RESET: &str = "Restablecer";
+}
+
+// The Arranque section (CEL-I-077).
+
+pub const BOOT_FALLBACK: &str = "Respaldo del arranque";
+pub const BOOT_CURRENT: &str = "Copia actual";
+pub const BOOT_PREVIOUS: &str = "Copia anterior (respaldo)";
+pub const BOOT_OLD: &str = "Copias antiguas";
+pub const BOOT_READING: &str = "Leyendo las copias…";
+pub const BOOT_READING_STATUS: &str = "Leyendo…";
+pub const BOOT_UNAVAILABLE_STATUS: &str = "No disponible";
+pub const BOOT_UNAVAILABLE: &str = "No se pudieron leer las copias";
+pub const BOOT_UNAVAILABLE_DETAIL: &str = "La tarea que las lee terminó";
+pub const BOOT_ENTRY: &str = "Entrada «Niri (rescate)» en el greeter";
+pub const BOOT_HOOK: &str = "Hook de pacman para libdisplay-info";
+pub const BOOT_INSTALLED: &str = "Instalado";
+pub const BOOT_ENTRY_MISSING: &str =
+    "Falta. Se instala con sudo (celestina/contrib/session/install.sh)";
+pub const BOOT_HOOK_MISSING: &str =
+    "Falta. Sin él, una actualización puede dejar tu niri sin arrancar";
+pub const BOOT_LAST_FAILURE: &str = "Último fallo";
+pub const BOOT_NO_FAILURE: &str = "Ninguno registrado";
+pub const BOOT_FAILURE_UNREAD: &str = "No se pudo leer el registro";
+pub const BOOT_PINNED_BROKEN: &str = "La copia fijada no arranca";
+pub const BOOT_PINNED_BROKEN_DETAIL: &str = "Vuelve a automático o elige otra";
+pub const BOOT_NO_CURRENT: &str = "No hay niri propio instalado.";
+pub const BOOT_NO_PREVIOUS: &str =
+    "Todavía no hay. Se crea cuando el niri actual aguanta 10 minutos.";
+pub const BOOT_NO_OLD: &str = "No hay copias antiguas.";
+pub const BOOT_SAVE: &str = "Guardar como anterior";
+pub const BOOT_ALREADY_PREVIOUS: &str = "Ya es la anterior";
+pub const BOOT_SAVE_VERB: &str = "Guardar";
+pub const BOOT_SAVE_TITLE: &str = "¿Guardar la actual como anterior?";
+pub const BOOT_USE: &str = "Usar de respaldo";
+pub const BOOT_USE_TITLE: &str = "¿Usar esta copia de respaldo?";
+pub const BOOT_DELETE: &str = "Borrar";
+pub const BOOT_DELETE_TITLE: &str = "¿Borrar esta copia?";
+pub const BOOT_PINNED: &str = "Fijada";
+pub const BOOT_PINNED_DETAIL: &str = "Los arranques no la reemplazan";
+pub const BOOT_UNPIN: &str = "Volver a automático";
+pub const BOOT_AUTOMATIC: &str = "Automática";
+pub const BOOT_AUTOMATIC_DETAIL: &str = "Se reemplaza cuando el niri actual aguanta 10 minutos";
+pub const BOOT_PIN_IGNORED: &str = "El supervisor instalado no respeta la fijación";
+pub const BOOT_PIN_IGNORED_DETAIL: &str = "Reinstálalo con celestina/contrib/session/install.sh";
+
+const MONTHS: [&str; 12] = [
+    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+];
+
+/// The year, month, day and `hh:mm` of `yyyy-mm-ddThh:mm`.
+fn parts(stamp: &str) -> Option<(&str, &str, u8, &str)> {
+    let month: usize = stamp.get(5..7)?.parse().ok()?;
+    Some((
+        stamp.get(0..4)?,
+        MONTHS.get(month.checked_sub(1)?)?,
+        stamp.get(8..10)?.parse().ok()?,
+        stamp.get(11..16)?,
+    ))
+}
+
+/// Day, month and time of a stamp, with the year when `year`.
+pub fn boot_date(stamp: &str, year: bool) -> String {
+    match parts(stamp) {
+        Some((y, month, day, time)) if year => format!("{day} {month} {y}, {time}"),
+        Some((_, month, day, time)) => format!("{day} {month}, {time}"),
+        None => "fecha desconocida".to_owned(),
+    }
+}
+
+/// The stamp as a moment inside a sentence, if it reads.
+fn boot_moment(stamp: &str) -> Option<String> {
+    let (_, month, day, time) = parts(stamp)?;
+    Some(format!("{day} {month} a las {time}"))
+}
+
+pub fn boot_size(bytes: u64) -> String {
+    format!("{} MiB", (bytes + 524_288) / 1_048_576)
+}
+
+/// `v26.04-516 · 7d255c4c` of `v26.04-516-g7d255c4c`.
+fn boot_version(version: &str) -> String {
+    match version.rsplit_once("-g") {
+        Some((tag, commit)) => format!("{tag} · {commit}"),
+        None => version.to_owned(),
+    }
+}
+
+/// An old copy's name without its prefix and date.
+pub fn boot_name(file: &str) -> String {
+    let name = file.strip_prefix("niri.pre-").unwrap_or(file);
+    match name.rsplit_once('-') {
+        Some((head, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => {
+            head.to_owned()
+        }
+        _ => name.to_owned(),
+    }
+}
+
+/// A copy's second line.
+pub fn boot_copy(copy: &Copy, year: bool) -> String {
+    let date = boot_date(&copy.modified, year);
+    let size = boot_size(copy.size);
+    let shared = if copy.shared && copy.name.starts_with("niri.pre-") {
+        " · comparte el archivo"
+    } else {
+        ""
+    };
+    match &copy.version {
+        Ok(version) => format!("{} · {date} · {size}{shared}", boot_version(version)),
+        Err(Problem::MissingLibrary(library)) => {
+            format!("{date} · {size}{shared} · No arranca: falta {library}")
+        }
+        Err(Problem::Other(_)) => format!("{date} · {size}{shared} · No arranca"),
+    }
+}
+
+pub fn boot_total(count: usize, bytes: u64) -> String {
+    let noun = if count == 1 { "copia" } else { "copias" };
+    format!("{count} {noun} · {}", boot_size(bytes))
+}
+
+/// The state row's title and second line.
+pub fn boot_state(fallback: &Fallback) -> (String, String) {
+    let (title, detail) = match fallback {
+        Fallback::NotInstalled => (
+            "No instalado",
+            "Se instala con celestina/contrib/session/install.sh".to_owned(),
+        ),
+        Fallback::Unknown => (
+            "No se sabe si está activo",
+            "niri.service no responde o no está en marcha".to_owned(),
+        ),
+        Fallback::NextLogin { since } => (
+            "Instalado, entra en el próximo inicio",
+            match boot_moment(since) {
+                Some(at) => format!("Esta sesión empezó el {at}, antes de instalarlo"),
+                None => "Esta sesión empezó antes de instalarlo".to_owned(),
+            },
+        ),
+        Fallback::Active { since, running } => {
+            let (title, what) = match running {
+                Running::Current => ("Activo", "corre el niri actual"),
+                Running::Replaced => ("Activo", "el niri actual cambió después"),
+                Running::Previous => ("En uso: la copia anterior", "no corre el niri actual"),
+                Running::Rescue => ("En uso: el niri de rescate", "no corre tu niri"),
+            };
+            let from = match boot_moment(since) {
+                Some(at) => format!("Desde el inicio de sesión del {at}"),
+                None => "Desde el inicio de sesión".to_owned(),
+            };
+            (title, format!("{from} · {what}"))
+        }
+    };
+    (title.to_owned(), detail)
+}
+
+pub fn boot_failure(failure: &BootFailure) -> String {
+    format!(
+        "{} · salió con código {} a los {} s",
+        boot_date(&failure.at, false),
+        failure.code,
+        failure.seconds
+    )
+}
+
+/// An old copy as a dialog names it: two may share a name but not a date.
+fn boot_named(copy: &Copy) -> String {
+    let name = boot_name(&copy.name);
+    if copy.modified.is_empty() {
+        name
+    } else {
+        format!("{name} del {}", boot_date(&copy.modified, false))
+    }
+}
+
+pub fn boot_delete_body(copy: &Copy) -> String {
+    let name = boot_named(copy);
+    if copy.shared {
+        [
+            format!("«{name}» comparte el archivo con otra copia: no libera espacio."),
+            "No se puede deshacer.".to_owned(),
+        ]
+        .join(" ")
+    } else {
+        format!("«{name}», {}. No se puede deshacer.", boot_size(copy.size))
+    }
+}
+
+pub fn boot_use_body(copy: &Copy) -> String {
+    let version = copy
+        .version
+        .as_deref()
+        .map(boot_version)
+        .unwrap_or_default();
+    let name = boot_named(copy);
+    [
+        format!("«{name}» ({version}) será la copia anterior."),
+        "La de ahora se guarda entre las antiguas.".to_owned(),
+        "Queda fijada hasta que vuelvas a automático.".to_owned(),
+    ]
+    .join(" ")
+}
+
+pub fn boot_save_body(snapshot: &Snapshot) -> String {
+    let warning = match (&snapshot.fallback, &snapshot.current) {
+        (Fallback::NextLogin { since }, Some(current)) if current.modified > *since => {
+            "Este niri todavía no ha arrancado ninguna sesión. "
+        }
+        (
+            Fallback::Active {
+                running: Running::Replaced,
+                ..
+            },
+            _,
+        ) => "Este niri todavía no ha arrancado ninguna sesión. ",
+        (
+            Fallback::Active {
+                running: Running::Previous | Running::Rescue,
+                ..
+            },
+            _,
+        ) => "Este niri no es el que está corriendo. ",
+        _ => "",
+    };
+    format!("{warning}La copia anterior de ahora se guarda entre las antiguas. Queda fijada.")
+}
+
+pub fn boot_done(done: Done) -> String {
+    match done {
+        Done::Chosen => "Copia de respaldo cambiada".to_owned(),
+        Done::Unpinned => "El respaldo vuelve a ser automático".to_owned(),
+        Done::Deleted(Some(bytes)) => format!("Copia borrada · {} libres", boot_size(bytes)),
+        Done::Deleted(None) => "Copia borrada".to_owned(),
+    }
+}
+
+pub fn boot_refusal(command: &BootCommand, error: &BootError, denied: bool) -> String {
+    match error {
+        BootError::Name => "Esa copia ya no está".to_owned(),
+        BootError::Broken => "Esa copia no arranca".to_owned(),
+        BootError::Changed => "Esa copia cambió; revísala de nuevo".to_owned(),
+        BootError::Io { .. } => {
+            let what = match command {
+                BootCommand::Delete(name, _) => format!("No se pudo borrar {name}"),
+                BootCommand::Unpin => "No se pudo volver a automático".to_owned(),
+                _ => "No se pudo cambiar el respaldo".to_owned(),
+            };
+            if denied {
+                format!("{what}: permiso denegado")
+            } else {
+                what
+            }
+        }
+    }
 }

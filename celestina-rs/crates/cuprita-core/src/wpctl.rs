@@ -9,6 +9,7 @@
 //! Every call spawns a short-lived process and blocks: call it on a worker.
 //! The parsers are pure and tested over captured output.
 
+use crate::process;
 use std::collections::HashMap;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,62 +42,16 @@ fn run(program: &str, args: &[&str]) -> Result<String, AudioError> {
 }
 
 fn run_within(program: &str, args: &[&str], deadline: Duration) -> Result<String, AudioError> {
-    use std::io::Read;
-
-    let mut child = Command::new(program)
-        .args(args)
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => AudioError::Unavailable,
-            _ => logged(&format!("{program}: {e}")),
-        })?;
-    // Drained on threads of their own, so a full pipe never stalls the child.
-    let drain = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut bytes);
-            }
-            bytes
-        })
-    };
-    let stdout = drain(
-        child
-            .stdout
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
-    let stderr = drain(
-        child
-            .stderr
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < deadline => {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(AudioError::Unavailable);
-            }
-            Err(e) => return Err(logged(&format!("{program}: {e}"))),
-        }
-    };
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
-    if status.success() {
-        return Ok(String::from_utf8_lossy(&stdout).into_owned());
+    let mut command = Command::new(program);
+    command.args(args).env("LC_ALL", "C");
+    let finished = process::run_within(&mut command, deadline).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::TimedOut => AudioError::Unavailable,
+        _ => logged(&format!("{program}: {e}")),
+    })?;
+    if finished.status.success() {
+        return Ok(String::from_utf8_lossy(&finished.stdout).into_owned());
     }
-    Err(fault(String::from_utf8_lossy(&stderr).trim()))
+    Err(fault(String::from_utf8_lossy(&finished.stderr).trim()))
 }
 
 /// A failure the tool described only in its own English words: the detail
