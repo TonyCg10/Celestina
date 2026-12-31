@@ -185,7 +185,7 @@ pub enum Msg {
     Resumed,
     /// The leave has finished: unmap the surface.
     Hide,
-    /// The game's workspace is no longer the one shown, or is again.
+    /// The game's window is no longer in front, or is again.
     Away(bool),
     /// Play time, today and in all, with this session so far.
     Totals {
@@ -241,7 +241,7 @@ pub struct Model {
     confirm: Option<Confirm>,
     /// "Cerrar el juego" was confirmed: the game is on its way out.
     closing: bool,
-    /// The game's workspace is not the one shown: nothing is drawn or heard.
+    /// The game's window is not in front: nothing is drawn or heard.
     away: bool,
     /// The entrance has started travelling (the second frame after showing).
     entered: bool,

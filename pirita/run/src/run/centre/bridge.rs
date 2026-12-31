@@ -121,7 +121,7 @@ pub struct Bridge {
     base: Totals,
     started: u64,
     publisher: Publisher,
-    /// When to look again whether the paused game's workspace is shown.
+    /// When to look again whether the paused game's window is in front.
     look_at: Option<Instant>,
     away: bool,
     closing: bool,
@@ -273,7 +273,7 @@ impl Bridge {
     }
 
     /// The strip is a layer of the output, so it is put away while the
-    /// paused game's workspace is not the one shown.
+    /// paused game's window is not what the output shows.
     fn look(&mut self, state: PauseState, now: Instant) {
         let PauseState::Paused {
             window_id: Some(id),
@@ -288,7 +288,7 @@ impl Bridge {
         }
         self.look_at = Some(now + LOOK_EVERY);
         // Unknown leaves things as they are.
-        let Some(shown) = output::workspace_shown(id) else {
+        let Some(shown) = output::window_in_front(id) else {
             return;
         };
         if self.away == shown {

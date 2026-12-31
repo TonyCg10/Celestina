@@ -736,3 +736,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the tile shows the icon the executable carries
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-64 — Going to Pirita from a frozen game leaves Pirita usable
+
+- **Status:** pending
+- **Related implementation:** `PIR-19`
+- **Requires:** `PIR-19` landed and deployed, and a game started after that
+- **Procedure:** freeze the game, choose `"Ir a Pirita"`, use Pirita, then go back to the game's window
+- **Pass condition:** nothing covers Pirita; on the game's window the strip shows again
+- **Result:** not run by hand
+- **Evidence:** —

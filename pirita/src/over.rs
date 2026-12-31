@@ -62,7 +62,7 @@ pub const NAMESPACE: &str = "pirita-over";
 
 /// How often the running games are looked at.
 const POLL: Duration = Duration::from_millis(500);
-/// How often the frozen game's workspace and the running games are looked at
+/// How often the frozen game's window and the running games are looked at
 /// while the layer is up.
 const LOOK: Duration = Duration::from_millis(200);
 /// How often everything is read again, for the clock and the play times.
@@ -148,7 +148,7 @@ pub enum Msg {
     Pad(PadKind, PadEvent),
     CoverReady,
     Launched(ProgramId, Launched),
-    /// The frozen game's workspace is no longer the one shown, or is again.
+    /// The frozen game's window is no longer in front, or is again.
     Away(bool),
     /// The game was asked to go on: nothing more to show.
     Done,
@@ -645,7 +645,7 @@ impl Over {
             loop {
                 thread::sleep(LOOK);
                 // Unknown leaves things as they are.
-                if let Some(shown) = frozen.and_then(output::workspace_shown) {
+                if let Some(shown) = frozen.and_then(output::window_in_front) {
                     if away == shown {
                         away = !shown;
                         if !post(Msg::Away(away)) {
@@ -748,7 +748,7 @@ impl App for Over {
                 }
             }
             Msg::Clock(clock) => self.console.set_clock(clock),
-            // A layer belongs to the output, not to the game's workspace.
+            // A layer belongs to the output, not to the game's window.
             Msg::Away(away) => {
                 self.away = away;
                 if self.shown && !self.leaving {
