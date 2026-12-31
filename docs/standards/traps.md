@@ -69,6 +69,8 @@ Keeping it small:
 
 ## Tests and load
 
+- A test that needs a burst to fall inside a real-time window fails on a busy
+  runner. Extract the loop and drive the window from the test.
 - Deadline and event-order tests fail above a load of about 8 and pass alone:
   `a_sigterm_right_after_the_spawn_does_not_kill_the_lock`,
   `failed_retries_start_no_watcher_and_a_lane_keeps_one_for_life`,

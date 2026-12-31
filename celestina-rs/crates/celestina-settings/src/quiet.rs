@@ -3,7 +3,7 @@
 //! several times a second to look at its queue).
 
 use std::path::Path;
-use std::sync::mpsc::{self, TryRecvError};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use notify_debouncer_full::notify::{
@@ -46,16 +46,7 @@ impl QuietWatch {
         std::thread::Builder::new()
             .name("quiet-watch".to_owned())
             .spawn(move || {
-                while woken.recv().is_ok() {
-                    std::thread::sleep(coalesce);
-                    // A change queued meanwhile hides whether the watch is gone.
-                    let queued = woken.try_recv();
-                    let last = queued.and_then(|()| woken.try_recv());
-                    if last == Err(TryRecvError::Disconnected) {
-                        return;
-                    }
-                    on_change();
-                }
+                coalesced(&woken, || std::thread::sleep(coalesce), &mut on_change);
             })
             .map_err(notify::Error::io)?;
         Ok(QuietWatch { watcher })
@@ -68,6 +59,21 @@ impl QuietWatch {
     /// inotify refuses it.
     pub fn watch(&mut self, directory: &Path) -> notify::Result<()> {
         self.watcher.watch(directory, RecursiveMode::NonRecursive)
+    }
+}
+
+/// The watch's thread: a wake opens a window, `pause`, and all that came
+/// meanwhile is one call. Ends without it once the watch is gone.
+fn coalesced(woken: &Receiver<()>, mut pause: impl FnMut(), mut on_change: impl FnMut()) {
+    while woken.recv().is_ok() {
+        pause();
+        // A change queued meanwhile hides whether the watch is gone.
+        let queued = woken.try_recv();
+        let last = queued.and_then(|()| woken.try_recv());
+        if last == Err(TryRecvError::Disconnected) {
+            return;
+        }
+        on_change();
     }
 }
 
@@ -117,43 +123,61 @@ mod tests {
     }
 
     #[test]
-    fn a_burst_is_one_call_and_other_files_and_reads_are_none() {
-        let directory = Folder::new("burst");
-        let known = directory.path().join("known");
-        let (_watch, calls) = watched(directory.path());
-        std::fs::write(directory.path().join("other"), "x").expect("a file");
-        assert!(calls.recv_timeout(COALESCE * 4).is_err());
-        for text in ["a", "b", "c"] {
-            std::fs::write(&known, text).expect("a file");
-        }
-        calls.recv_timeout(WAIT).expect("the change is told");
-        assert!(calls.recv_timeout(COALESCE * 4).is_err(), "told once");
-        let _ = std::fs::read(&known);
-        assert!(calls.recv_timeout(COALESCE * 4).is_err());
+    fn changes_during_the_window_are_one_call() {
+        let (wake, woken) = mpsc::sync_channel::<()>(1);
+        wake.try_send(()).expect("room");
+        let wake = std::cell::RefCell::new(Some(wake));
+        let mut calls = 0;
+        coalesced(
+            &woken,
+            || {
+                for _ in 0..3 {
+                    if let Some(wake) = wake.borrow().as_ref() {
+                        let _ = wake.try_send(());
+                    }
+                }
+            },
+            || {
+                calls += 1;
+                assert_eq!(woken.try_recv(), Err(TryRecvError::Empty));
+                wake.borrow_mut().take();
+            },
+        );
+        assert_eq!(calls, 1);
     }
 
     #[test]
-    fn a_watch_dropped_while_changes_wait_tells_nothing() {
-        let directory = Folder::new("dropped");
-        let (told, calls) = mpsc::channel();
-        let mut watch = QuietWatch::new(
-            WAIT / 10,
-            |_| true,
-            move || {
-                let _ = told.send(());
-            },
-        )
-        .expect("a watcher");
-        watch.watch(directory.path()).expect("a watch");
-        for name in ["a", "b", "c"] {
-            std::fs::write(directory.path().join(name), "x").expect("a file");
-            std::thread::sleep(COALESCE);
+    fn a_watch_gone_during_the_window_tells_nothing() {
+        for waiting in [0, 1] {
+            let (wake, woken) = mpsc::sync_channel::<()>(1);
+            wake.try_send(()).expect("room");
+            let mut wake = Some(wake);
+            let mut calls = 0;
+            coalesced(
+                &woken,
+                || {
+                    if let Some(wake) = wake.take() {
+                        for _ in 0..waiting {
+                            wake.try_send(()).expect("room");
+                        }
+                    }
+                },
+                || calls += 1,
+            );
+            assert_eq!(calls, 0, "{waiting} waiting");
         }
-        drop(watch);
-        assert_eq!(
-            calls.recv_timeout(WAIT),
-            Err(mpsc::RecvTimeoutError::Disconnected)
-        );
+    }
+
+    #[test]
+    fn other_files_and_reads_are_no_change() {
+        let directory = Folder::new("ignored");
+        let known = directory.path().join("known");
+        // Written before the watch: no change of its own can arrive late.
+        std::fs::write(&known, "x").expect("a file");
+        let (_watch, calls) = watched(directory.path());
+        std::fs::write(directory.path().join("other"), "x").expect("a file");
+        let _ = std::fs::read(&known);
+        assert!(calls.recv_timeout(COALESCE * 4).is_err());
     }
 
     #[test]

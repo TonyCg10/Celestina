@@ -1,0 +1,21 @@
+# RS-FLAKE-1 exact change inventory
+
+Base revision	1b4bc475e6c2c4504a9cf1f929c49493e56badb1
+Pathspec	celestina-rs/crates/celestina-settings/src/quiet.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/obex.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/slot.rs
+Pathspec	docs/evidence/2026-12-31-rs-flake-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/RS-FLAKE-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/traps.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+67	43	58254d1cdeadf6b2ca3ced4379b7765432808f9ae3c77201d8a22db50e10c027	celestina-rs/crates/celestina-settings/src/quiet.rs
+50	12	d171a91f5d730d9845a49e72ce81ef48d1768810257642f5811d4b0634be91af	celestina-rs/crates/cuprita-core/src/bluez/obex.rs
+23	8	71ffd5e3ad8ac7a589b49410ba5ca3951a654fe933641080a43363c1a229d534	celestina-rs/crates/cuprita-core/src/bluez/slot.rs
+80	0	bed52e12cef3e01340848c54147c8314692980bb4108c617c5c725903560db27	docs/evidence/2026-12-31-rs-flake-1.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/RS-FLAKE-1.numstat.tsv
+1	0	2b6a04869f3cf6e5581848326559857a95edfaf9ca21d4c57e079ae53d7e0eaa	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	0	d09fcb86790961981a3b690a108d5777ca4e5965f0f46d53802652f9b4f5f6ef	docs/standards/traps.md

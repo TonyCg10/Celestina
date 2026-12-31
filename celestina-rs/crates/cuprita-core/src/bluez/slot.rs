@@ -63,18 +63,33 @@ pub(super) fn claim<A>(slot: &Shared<A>, id: &str) -> bool {
 /// request outstanding with the agent, which is the waiting one, since every
 /// other blocking request was refused at once. `true` when one was cancelled.
 pub(super) fn cancel_waiting<A>(slot: &Shared<A>, id: Option<&str>, answer: A) -> bool {
-    let matches = {
-        let slot = lock(slot);
+    cancel_waiting_telling(slot, id, answer, || {})
+}
+
+/// [`cancel_waiting`], running `told` with the slot still locked: what it
+/// says comes before the cancelled call resumes and before any later claim.
+/// `told` must not block or take the slot.
+pub(super) fn cancel_waiting_telling<A>(
+    slot: &Shared<A>,
+    id: Option<&str>,
+    answer: A,
+    told: impl FnOnce(),
+) -> bool {
+    let waker = {
+        let mut slot = lock(slot);
         match (&slot.waiting, id) {
-            (Some(_), None) => true,
-            (Some(waiting), Some(id)) => waiting == id,
-            (None, _) => false,
+            (Some(_), None) => {}
+            (Some(waiting), Some(id)) if waiting == id => {}
+            _ => return false,
         }
+        slot.answer = Some(answer);
+        told();
+        slot.waker.take()
     };
-    if matches {
-        deliver(slot, answer);
+    if let Some(waker) = waker {
+        waker.wake();
     }
-    matches
+    true
 }
 
 /// Resolves with the answer `deliver` leaves in the slot. Dropped unanswered

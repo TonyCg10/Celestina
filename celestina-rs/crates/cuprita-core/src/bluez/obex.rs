@@ -70,8 +70,8 @@ pub struct PushRequest {
 /// What the agent tells the shell. `Withdrawn` is obexd's `Cancel()` (the
 /// sender gave up), its `Release()`, or no answer in time: the shell drops
 /// the waiting ask, if it still shows one. It follows only a push that was
-/// waiting, and may arrive before that push's `Ask` was sent, never after a
-/// later push's.
+/// waiting: after that push's `Ask`, or alone when no `Ask` was sent, and
+/// never after a later push's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PushEvent {
     Ask(PushRequest),
@@ -127,9 +127,9 @@ struct AgentObject {
 
 /// Ends the waiting push and tells the shell, when one waited.
 fn withdraw(slot: &Shared<PushAnswer>, events: &Sender<PushEvent>) {
-    if slot::cancel_waiting(slot, None, PushAnswer::Reject) {
+    slot::cancel_waiting_telling(slot, None, PushAnswer::Reject, || {
         let _ = events.send(PushEvent::Withdrawn);
-    }
+    });
 }
 
 impl AgentObject {
@@ -160,12 +160,17 @@ impl AgentObject {
         let Some(request) = read.await else {
             return Err(rejected());
         };
-        if slot::lock(&self.slot).answer.is_some() {
-            return Err(rejected());
-        }
-        if self.events.send(PushEvent::Ask(request)).is_err() {
-            // No shell to ask: refuse rather than take a file blind.
-            return Err(rejected());
+        {
+            // Locked across the send: a withdrawal stops the `Ask` or
+            // follows it.
+            let slot = slot::lock(&self.slot);
+            if slot.answer.is_some() {
+                return Err(rejected());
+            }
+            if self.events.send(PushEvent::Ask(request)).is_err() {
+                // No shell to ask: refuse rather than take a file blind.
+                return Err(rejected());
+            }
         }
         match answer.await {
             PushAnswer::Accept(name) if !name.is_empty() => Ok(name),
@@ -756,6 +761,32 @@ mod tests {
         assert!(rx.try_recv().is_err());
     }
 
+    /// Notes, the moment the call is woken, what the shell had been told.
+    struct OnWake(std::sync::Mutex<(Receiver<PushEvent>, Option<PushEvent>)>);
+
+    impl std::task::Wake for OnWake {
+        fn wake(self: Arc<Self>) {
+            let mut seen = self.0.lock().expect("not poisoned");
+            seen.1 = seen.0.try_recv().ok();
+        }
+    }
+
+    #[test]
+    fn a_withdrawal_is_told_before_the_call_is_woken() {
+        let (object, rx) = rig();
+        let told = Arc::new(OnWake(std::sync::Mutex::new((rx, None))));
+        let waker = Waker::from(Arc::clone(&told));
+        let mut cx = Context::from_waker(&waker);
+        let mut call = pin!(object.ask(TRANSFER, async { Some(push("uno")) }));
+        assert!(call.as_mut().poll(&mut cx).is_pending());
+        let asked = told.0.lock().expect("not poisoned").0.try_recv();
+        assert_eq!(asked, Ok(PushEvent::Ask(push("uno"))));
+
+        object.withdraw();
+        let seen = told.0.lock().expect("not poisoned").1.clone();
+        assert_eq!(seen, Some(PushEvent::Withdrawn));
+    }
+
     #[test]
     fn a_cancel_during_the_read_stops_the_push_before_the_shell_hears_of_it() {
         let (object, rx) = rig();
@@ -868,8 +899,15 @@ mod tests {
         object.patience = Duration::from_millis(20);
         let reply = zbus::block_on(object.ask(TRANSFER, async { Some(push("uno")) }));
         assert!(matches!(reply, Err(ObexError::Rejected(_))));
-        assert_eq!(rx.try_recv(), Ok(PushEvent::Ask(push("uno"))));
-        assert_eq!(rx.try_recv(), Ok(PushEvent::Withdrawn));
+        // A thread held up longer than `patience` withdraws before asking.
+        let told: Vec<_> = rx.try_iter().collect();
+        assert!(
+            matches!(
+                told.as_slice(),
+                [PushEvent::Withdrawn] | [PushEvent::Ask(_), PushEvent::Withdrawn]
+            ),
+            "{told:?}"
+        );
     }
 
     #[test]
