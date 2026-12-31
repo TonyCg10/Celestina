@@ -1,0 +1,69 @@
+# CEL-D-055 exact change inventory
+
+Base revision	d787a3da1a31c746749f340677dac608bced7e40
+Pathspec	berilo/ui/src/address.rs
+Pathspec	berilo/ui/src/home.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/generated.rs
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/tokens.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-app-kit/src/secret.rs
+Pathspec	celestina/crates/celestina-app/pieces/src/area.rs
+Pathspec	celestina/crates/celestina-app/pieces/src/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/field.rs
+Pathspec	celestina/crates/celestina-app/src/controls/field/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/field_states.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/surface/tests.rs
+Pathspec	celestina/crates/celestina-greeter/src/view.rs
+Pathspec	celestina/crates/celestina-ui/src/highlight.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/src/island/pages/place.rs
+Pathspec	celestina/src/island/tests/network_steps.rs
+Pathspec	celestina/src/keyring/state/tests.rs
+Pathspec	celestina/src/keyring/view.rs
+Pathspec	celestina/src/polkit/state/tests.rs
+Pathspec	celestina/src/polkit/view.rs
+Pathspec	docs/evidence/2026-12-30-cel-d-055-one-quiet-field.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-D-055.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	siderita/src/picker/window.rs
+Pathspec	siderita/src/window/bar.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+16	5	e766c07c2b2176b9630fe9ffdfbefab2c38e16fcf990e7b49223896c8b5af569	berilo/ui/src/address.rs
+18	17	2167be792c0c673c0cbcd02b0fda6ca4d4296141d3df74a06e705df6ac3479be	berilo/ui/src/home.rs
+0	3	6f78bb79bc9622b145800343907533e7d1accd22435cd39943a79f166f8ade61	celestina-rs/crates/celestina-tokens/src/generated.rs
+6	3	e27fa324a6cbc94d49a65e851599cd49218d3da474d23615922354b3b86a7f3d	celestina-style/DESIGN.md
+0	2	8f1910d91b9c7de3bb77dff7280ffd66357197867de1ea063d275874c7c151ef	celestina-style/tokens.toml
+13	0	f014008400361ab1327701b9c57eb7b2082919f1f11f179a19cf2ccbb905f1f9	celestina/VALIDATION.md
+2	1	1d3e75d28e1a7a83e1dabe8e28570a41b71cfd4144445de8fec47be13ce220ec	celestina/crates/celestina-app-kit/src/secret.rs
+12	1	cfc37da1a62849e5638b6ec3f18350a2c2f64205da5217540c9ea22f82df61c8	celestina/crates/celestina-app/pieces/src/area.rs
+1	1	f8c666b723c666ab2a25726f58eef8891761a457f72d0629ae0d4e2e5f0c9233	celestina/crates/celestina-app/pieces/src/tests.rs
+13	23	530e7527ef94deb20c9eadfae9bc3ac2896a2205bcd57f4e1c958451ffd9ed00	celestina/crates/celestina-app/src/controls/field.rs
+11	11	7d4fa5512ea8ea92ac1dc108762105cabb2deb93fd459b63c10a888a5c0700c6	celestina/crates/celestina-app/src/controls/field/tests.rs
+53	0	be5b5f948a4bcc1071276ac8d12eef61d6edc4f879eb1726a1dbfda06a528fa3	celestina/crates/celestina-app/src/controls/field_states.rs
+2	0	75c48fd9a3ef1cec3969e3aef4d24689a3f8bfef59843c2a0e2075fe8f3fc33b	celestina/crates/celestina-app/src/controls/mod.rs
+3	3	5b24847b4776ccdab2a9d353eee66cbce7f54ca43455f3237a6cc421d15b7ccb	celestina/crates/celestina-app/src/surface/tests.rs
+3	1	ae561f43e0bdf86a9c18bda2faca498fbae65dad0d177dd0bd48ecd5d03baf87	celestina/crates/celestina-greeter/src/view.rs
+9	3	6bf0163cfe7dfcd381c21c206ef06e2f57e21059e9a4a3821bd2e9a614ef0a93	celestina/crates/celestina-ui/src/highlight.rs
+11	5	f5ebf4438c5ceac497e9d3b740434189b2930e687d2cd642290e3e4634d09454	celestina/crates/celestina-ui/src/input.rs
+0	4	3fa8059c0e6ac9c9ac0a71b831ced290445638600312009c3680699f020356ce	celestina/crates/celestina-ui/src/reconcile.rs
+0	2	ec4975cb936dbecf869a633191ea19e4ecf97ef64ac0b9448adbbb61c1d3fd34	celestina/crates/celestina-ui/src/tree.rs
+7	10	028699ca6b0a68afe5e15dff93e3cd9a48bf0aec2a5d416bb2b78b5019a12188	celestina/crates/celestina-ui/src/view.rs
+13	1	347f0cf213468ccfd5b2132be84ebc0c92c286d519a8b2e7f72368f9d258e2b5	celestina/src/island/pages/place.rs
+8	7	0a54bde7e694d89f0f299c4b9ae61f395cf47b462e9b10aa5428feef3cb744ae	celestina/src/island/tests/network_steps.rs
+6	5	8e68362154bb4595600a5a8bfe56814acac19c191a22c5520c33ce677282a433	celestina/src/keyring/state/tests.rs
+4	12	df3d96f152416cef44654730ca23e76bcd9755a892f17d2d7824e1aff420225b	celestina/src/keyring/view.rs
+6	5	e2154379b1d3b38b8944e71af7840ef992365c5f230133acd4e2e9752301c77b	celestina/src/polkit/state/tests.rs
+11	11	36d45b3b36348d4017c1f0ac0bf2285766c62d18ba6fa4c1af32bef803c29a38	celestina/src/polkit/view.rs
+46	0	ecef34c6fb747507e174cc1de2b0f0d37506a384931b1297d98c5ec73e215803	docs/evidence/2026-12-30-cel-d-055-one-quiet-field.md
+69	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-D-055.numstat.tsv
+1	0	87d108b306b8eca9ea3dd6af4c5de2649f44020fdae27d35bf990b6ee339e725	docs/plans/active/2026-11-25-cel-tracks-docs.md
+13	1	368c3f3e7b4d5ae676dc92e1c4b0a204594d1fc240625c31556990baa6564482	siderita/src/picker/window.rs
+20	2	5875ef24ce7ec6369f63b662600107fe607d3d358ee3b63f14c7df4f5869d976	siderita/src/window/bar.rs

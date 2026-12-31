@@ -991,11 +991,9 @@ fn intersect(a: Rect, b: Rect) -> Rect {
 /// How far node `id` sinks on a press: a row's plate by the theme's smaller
 /// row recoil, anything else by the press scale (DESIGN §7).
 fn press_scale(tree: &Tree, id: NodeId) -> f32 {
-    if tree.slot(id).is_some_and(|slot| slot.flat_press) {
-        return 1.0;
-    }
     match tree.slot(id).map(|slot| slot.plate) {
         Some(Plate::Row) => tree.row_press_scale,
+        Some(Plate::Field) => 1.0,
         _ => tree.press_scale,
     }
 }
@@ -1550,14 +1548,22 @@ mod tests {
     }
 
     #[test]
-    fn a_flat_node_does_not_sink_on_a_press() {
+    fn a_field_plate_changes_nothing_on_its_own() {
+        use crate::highlight::{box_fill, box_wash, Plate};
+        let rest = Some(Role::InputFill);
+        assert!(box_wash(rest, Plate::Field, true, true, true).is_none());
+        assert_eq!(box_fill(rest, Plate::Field, true, true, true), rest);
+    }
+
+    #[test]
+    fn a_field_does_not_sink_on_a_press() {
         let t0 = Instant::now();
         let mut tree = Tree::new(false, &Theme::dark());
         tree.apply(
             view::row(Key::named("box"))
                 .size(40.0, 20.0)
                 .interactive()
-                .flat_press(),
+                .plate(crate::Plate::Field),
             t0,
         );
         let Some(id) = tree.node_by_key(Key::named("box")) else {

@@ -595,7 +595,7 @@ fn a_text_area_is_a_wrapping_editor_without_a_gutter() {
     let view = built(&theme, WINDOW, |cx| {
         text_area(Key::named("notes"), celestina_ui::EditorId(3), 88.0, cx)
     });
-    let style = view.children.first().and_then(|v| match &v.kind {
+    let style = view.children.last().and_then(|v| match &v.kind {
         ViewKind::Editor { style, .. } => Some(*style),
         _ => None,
     });

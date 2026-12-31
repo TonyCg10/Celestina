@@ -11,6 +11,7 @@
 //! keyboard leaving the window wipes the secret of the focused field.
 #![forbid(unsafe_code)]
 
+use celestina_ui::Plate;
 use celestina_ui::{view, Key, Secret, SecretField, SecretFieldState, SecretKey, View};
 use celestina_wayland::InputEvent;
 
@@ -147,7 +148,7 @@ pub fn secret_field(input: &SecretInput) -> View {
     view::row(input.key())
         .interactive()
         .focusable()
-        .flat_press()
+        .plate(Plate::Field)
 }
 
 /// Drops an event that may carry typed text, wiping the text: it goes

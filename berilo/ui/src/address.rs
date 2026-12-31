@@ -10,12 +10,13 @@ use berilo_core::{
 };
 use berilo_engine::{FetchError, FetchId};
 use berilo_page::suggest::{self, Remote};
+use celestina_app::controls::field_states;
 use celestina_app::{
     controls::{icon_button, Label},
     FieldId, Key, ViewCx,
 };
 use celestina_paint::{Role, Theme, Weight};
-use celestina_ui::{view, ListKey, View};
+use celestina_ui::{view, ListKey, Plate, View};
 
 use super::{centred, glyph, text_style, Effect, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS};
 use crate::copy;
@@ -626,8 +627,18 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: b
         .radius(radius)
         .padding_xy(cx.theme.spacing.md, 0.0)
         .gap(cx.theme.spacing.sm)
-        .fill(Role::ControlFill);
-    if ui.address.editing && ui.address.place == AddressPlace::Bar {
+        .fill(Role::ControlFill)
+        .stroke(Role::HairlineControl)
+        .plate(Plate::Field);
+    let typing = ui.address.editing && ui.address.place == AddressPlace::Bar;
+    let hovered = cx.lit(k_address()).hovered || (typing && cx.lit(k_address_field()).hovered);
+    plate = plate.children(field_states(
+        k_address(),
+        (hovered, typing, false),
+        radius,
+        cx,
+    ));
+    if typing {
         let mut field = view::field(
             k_address_field(),
             FIELD,
@@ -636,8 +647,8 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: b
         )
         .grow();
         field.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+        let field = field.stretched();
         let editing = plate
-            .stroke(Role::FocusRing)
             .child(glyph(
                 Key::named("address-lead"),
                 "search",
@@ -652,7 +663,7 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: b
             editing
         };
     }
-    plate = plate.interactive().focusable().flat_press();
+    plate = plate.interactive().focusable();
     let mut key = true;
     if let Some(section) = ui.settings_page() {
         let title = crate::copy::SETTINGS_TEXTS

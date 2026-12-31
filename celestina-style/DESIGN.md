@@ -101,8 +101,11 @@ does not claim that a light scheme is implemented.
   use SineInOut80 `(0.33, 0, 0.2, 1)` or SineInOut90
   `(0.33, 0, 0.1, 1)`. Durations are steps of the ladder of §5.5.
 - Press recoil is approximately 0.96 scale over the fast step with a release
-  over the slow one. An input box does not recoil: it is a place to type,
-  not a button.
+  over the slow one.
+- An input box, and anything drawn as one, is a place to type and not a
+  button: it neither recoils nor changes on a press. Over the normal step a
+  wash fades in under the pointer and an accent edge while it is typed in,
+  danger while refused (`field_states`, `Plate::Field`).
   Linear timing is reserved for opacity-only changes.
 
 ## 3. Platform contract
@@ -603,7 +606,7 @@ The app base's controls take their anatomy from `[control]`.
 | Icon toggle | `iconToggleSize` | 34 square |
 | Check capsule | `checkCapsuleWidth`, `checkCapsuleHeight` | 44 × 28 |
 | Capsule slider | `sliderHeight`, `sliderHeightHover`, `sliderFillMin` | 28 high, 34 under the pointer, fill never under 30 |
-| Field | `fieldHeight`, `fieldRadius`, `fieldFocusLine` | 34 high and radius 10 at `Normal` and `Current` (§5.1), focus line 2. In an app window the field, the segmented control and the select are `metrics.button` high (36), as every bar control |
+| Field | `fieldHeight`, `fieldRadius` | 34 high and radius 10 at `Normal` and `Current` (§5.1). In an app window the field, the segmented control and the select are `metrics.button` high (36), as every bar control |
 | Menu row | §5.1 | floating row height and row radius: 36 and 12 at `Normal` and `Current` |
 | Suite sidebar and column | `sidebarWidth`, `sidebarRailWidth`, `sidebarCollapseBelow`, `contentColumnMin`, `contentColumnGap` | 232, rail 56 in windows under 720, columns at least 480 wide, 24 apart |
 | Two-line row | `twoLineRowPadding` | 6 above and below; the row is at least a large row high |

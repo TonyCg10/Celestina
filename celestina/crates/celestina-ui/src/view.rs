@@ -432,8 +432,6 @@ pub struct View {
     /// A card or sidebar: the host reports its rect to the compositor as a
     /// plate ([`View::glass_plate`]).
     pub glass_plate: bool,
-    /// A press does not sink it ([`View::flat_press`]).
-    pub flat_press: bool,
     pub children: Vec<View>,
 }
 
@@ -467,7 +465,6 @@ impl View {
             blur_now: None,
             plate: Plate::Control,
             glass_plate: false,
-            flat_press: false,
             children: Vec::new(),
         }
     }
@@ -683,6 +680,13 @@ impl View {
         self
     }
 
+    /// As tall as its row, whatever the row centres: a field fills its box,
+    /// so the pointer finds it anywhere in it.
+    pub fn stretched(mut self) -> View {
+        self.style.align_self = Some(taffy::AlignSelf::STRETCH);
+        self
+    }
+
     /// Takes the free space along the parent's main axis.
     pub fn grow(mut self) -> View {
         self.style.flex_grow = 1.0;
@@ -775,13 +779,6 @@ impl View {
     pub fn carries(mut self) -> View {
         self.still = true;
         self.carries = true;
-        self
-    }
-
-    /// A press does not sink the node: for an input box, which is a place
-    /// to type, not a button.
-    pub fn flat_press(mut self) -> View {
-        self.flat_press = true;
         self
     }
 

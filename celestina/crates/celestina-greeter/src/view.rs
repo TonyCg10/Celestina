@@ -30,7 +30,7 @@ use celestina_greetd::sessions::Session;
 use celestina_greetd::users::{initial, Account};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_tokens::{border, control, size, Rgba, DARK};
-use celestina_ui::{view, Key, SecretFieldState, View, WaveShape};
+use celestina_ui::{view, Key, Plate, SecretFieldState, View, WaveShape};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
 use crate::copy;
@@ -431,6 +431,8 @@ fn field(theme: &Theme, scene: &Scene, model: &ScreenModel<'_>) -> View {
         .radius(height / 2.0)
         .fill(Role::ControlFill)
         .stroke(Role::Divider)
+        // A place to type, not a button: a press changes nothing.
+        .plate(Plate::Field)
         .gap(theme.spacing.sm);
     field = ringed(field, focused);
     // The field takes pointer presses only while it takes input.

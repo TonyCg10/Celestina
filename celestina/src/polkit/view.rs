@@ -285,10 +285,10 @@ pub(crate) mod field_probe {
         text_of(view, part(key, "error"))
     }
 
-    /// The role the field's focus line is drawn in.
+    /// The role the field's focus edge is drawn in.
     pub(crate) fn line_role(view: &View, key: Key) -> Option<Role> {
-        match find(view, part(key, "line"))?.kind {
-            ViewKind::Box { fill, .. } => fill,
+        match find(view, part(key, "edge"))?.kind {
+            ViewKind::Box { stroke, .. } => stroke,
             _ => None,
         }
     }
@@ -707,13 +707,13 @@ mod tests {
             Some(Role::Accent)
         );
         let line =
-            field_probe::find(&view, field_probe::part(field_key(), "line")).expect("the line");
-        assert_eq!(line.style.size.width, taffy::Dimension::percent(1.0));
+            field_probe::find(&view, field_probe::part(field_key(), "edge")).expect("the line");
+        assert_eq!(line.opacity, 1.0);
         // Without the keyboard the line is gone.
         let away = card_focused(&theme, &m, None);
         let line =
-            field_probe::find(&away, field_probe::part(field_key(), "line")).expect("the line");
-        assert_eq!(line.style.size.width, taffy::Dimension::percent(0.0));
+            field_probe::find(&away, field_probe::part(field_key(), "edge")).expect("the line");
+        assert_eq!(line.opacity, 0.0);
     }
 
     #[test]
@@ -728,8 +728,8 @@ mod tests {
                 Some(Role::Danger)
             );
             let line =
-                field_probe::find(&view, field_probe::part(field_key(), "line")).expect("the line");
-            assert_eq!(line.style.size.width, taffy::Dimension::percent(1.0));
+                field_probe::find(&view, field_probe::part(field_key(), "edge")).expect("the line");
+            assert_eq!(line.opacity, 1.0);
             assert_eq!(texts(&view).iter().filter(|t| *t == "Try again").count(), 1);
         }
     }
@@ -747,8 +747,8 @@ mod tests {
                 field_probe::find(&view, field_probe::part(field_key(), "plate")).expect("the box");
             assert_eq!(plate.opacity, opacity::DISABLED_CONTENT, "{phase:?}");
             let line =
-                field_probe::find(&view, field_probe::part(field_key(), "line")).expect("the line");
-            assert_eq!(line.style.size.width, taffy::Dimension::percent(0.0));
+                field_probe::find(&view, field_probe::part(field_key(), "edge")).expect("the line");
+            assert_eq!(line.opacity, 0.0);
         }
         let view = card_focused(&theme, &model(SecretFieldState::Empty), None);
         let node = field_probe::find(&view, field_key()).expect("field");

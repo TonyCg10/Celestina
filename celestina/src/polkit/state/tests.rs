@@ -2019,9 +2019,10 @@ fn settled_line_share(fx: &mut Fx, ms: u64) -> f32 {
         }
         fx.lay_out_card(at);
     }
-    let plate = rect_of(fx, field_part("plate")).expect("the box");
-    let line = rect_of(fx, field_part("line")).expect("the line");
-    line.w / plate.w
+    let active = fx.state.active.as_ref().expect("a card");
+    let tree = &active.surfaces[0].tree;
+    let edge = tree.node_by_key(field_part("edge")).expect("the edge");
+    tree.effective_opacity(edge, Instant::now() + Duration::from_secs(60))
 }
 
 /// A key pressed with Ctrl, its text as the keyboard sends it.
@@ -2051,8 +2052,8 @@ fn the_password_field_is_a_34_px_box_with_dots_and_a_focus_line() {
     );
     let plate = rect_of(&fx, field_part("plate")).expect("the box");
     assert_eq!(plate.h, control::FIELD_HEIGHT);
-    let line = rect_of(&fx, field_part("line")).expect("the line");
-    assert_eq!(line.h, control::FIELD_FOCUS_LINE);
+    let line = rect_of(&fx, field_part("edge")).expect("the line");
+    assert_eq!(line.h, plate.h);
     assert_eq!(
         view::field_probe::dots(&fx.card_view(), view::field_key()),
         3

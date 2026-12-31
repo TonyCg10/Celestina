@@ -141,8 +141,6 @@ pub(crate) struct Slot {
     pub plate: Plate,
     /// The view's [`crate::View::glass_plate`].
     pub glass_plate: bool,
-    /// The view's [`crate::View::flat_press`].
-    pub flat_press: bool,
     /// The slide of a node a reconciliation moved, from its old place to
     /// its new one, relative to its parent's own slide; painted as a
     /// translate of its subtree.

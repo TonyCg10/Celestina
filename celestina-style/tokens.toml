@@ -881,8 +881,6 @@ sliderFillMin = 30
 fieldHeight = 34
 # A field's corner radius.
 fieldRadius = 10
-# A focused field's line thickness.
-fieldFocusLine = 2
 # A menu row's corner radius, concentric with the menu: radius.lg minus menuPadding.
 menuRowRadius = 14
 # A dialog's width.

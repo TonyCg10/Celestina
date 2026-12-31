@@ -920,7 +920,7 @@ fn plate_key(n: u8) -> Key {
 }
 
 fn line_key(n: u8) -> Key {
-    crate::polkit::view::field_probe::part(steps::field_key(n), "line")
+    crate::polkit::view::field_probe::part(steps::field_key(n), "edge")
 }
 
 /// The rect of the node `key` of whatever shows the page: the Island's page
@@ -933,11 +933,12 @@ fn shown_node(island: &Island, key: Key) -> Option<Rect> {
     }
 }
 
-/// How much of the box of field `n` its focus line covers now, 0 to 1.
+/// How strong the focus edge of field `n` is once it has landed, 0 to 1.
 fn line_share(island: &Island, n: u8) -> f32 {
-    let plate = shown_node(island, plate_key(n)).expect("the box");
-    let line = shown_node(island, line_key(n)).expect("the line");
-    line.w / plate.w
+    let view = built_view(island, Instant::now() + Duration::from_secs(60));
+    crate::polkit::view::field_probe::find(&view, line_key(n))
+        .expect("the edge")
+        .opacity
 }
 
 /// The page view as the Island builds it now (its controls lit as drawn).
@@ -959,10 +960,10 @@ fn the_password_field_is_a_34_px_box_with_dots_and_a_focus_line() {
         let plate = shown_node(&island, plate_key(0)).expect("the box");
         assert_eq!(plate.h, control::FIELD_HEIGHT);
         let line = shown_node(&island, line_key(0)).expect("the line");
-        assert_eq!(line.h, control::FIELD_FOCUS_LINE);
+        assert_eq!(line.h, plate.h);
         assert!(
             line.y + line.h <= plate.y + plate.h + 0.01,
-            "along its lower edge"
+            "within its box"
         );
         assert!(
             (line_share(&island, 0) - 1.0).abs() < 1e-3,

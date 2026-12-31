@@ -112,8 +112,8 @@ fn build_focused_draws_the_focus_line_of_a_field_the_owner_focuses() {
     let (name, password) = (Key::named("name"), Key::named("password"));
     let tree = Tree::new(false, &theme);
     let surface = ControlSurface::new();
-    let share = |root: &View, key: Key| match find(root, part(key, "line")) {
-        Some(line) => line.style.size.width.value(),
+    let share = |root: &View, key: Key| match find(root, part(key, "edge")) {
+        Some(line) => line.opacity,
         None => panic!("the field draws its line"),
     };
     for focused in [name, password] {
@@ -134,7 +134,7 @@ fn build_focused_draws_the_focus_line_of_a_field_the_owner_focuses() {
         assert_eq!(share(&root, focused), 1.0);
         assert_eq!(share(&root, other), 0.0);
         assert!(matches!(
-            find(&root, part(focused, "line")).map(|line| &line.kind),
+            find(&root, part(focused, "edge")).map(|line| &line.kind),
             Some(ViewKind::Box { .. })
         ));
     }

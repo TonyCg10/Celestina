@@ -8,6 +8,7 @@
 //! into what to do next by the methods here, so they are tested without a
 //! surface.
 
+use celestina_app::controls::field_states;
 use celestina_app::controls::{button, ButtonKind};
 use celestina_paint::{Role, Weight};
 use celestina_settings::shell_file::Location;
@@ -262,6 +263,16 @@ pub fn view(cx: &PageCx<'_>, picker: &PlacePicker) -> View {
         .gap(theme.spacing.sm)
         .radius(theme.radius_md)
         .fill(Role::ControlFill)
+        .children(field_states(
+            Key::named("place-field-pill"),
+            (
+                cx.controls.lit(field_key()).hovered,
+                cx.controls.lit(field_key()).focused,
+                false,
+            ),
+            theme.radius_md,
+            cx.controls,
+        ))
         .child(
             view::icon(Key::named("place-search-icon"), "search", SEARCH_ICON).tint(Role::TextLo),
         )
@@ -272,7 +283,8 @@ pub fn view(cx: &PageCx<'_>, picker: &PlacePicker) -> View {
                 copy::PLACE_PLACEHOLDER,
                 text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
             )
-            .grow(),
+            .grow()
+            .stretched(),
         );
     let footer = centred(view::row(Key::named("place-footer")))
         .height(control::CAPSULE_BUTTON_HEIGHT)

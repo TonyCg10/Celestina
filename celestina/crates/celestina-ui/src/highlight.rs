@@ -49,13 +49,16 @@ pub enum Plate {
     Piece,
     /// A row of a list or a menu: `RowHover`, `RowPressed`.
     Row,
+    /// An input box: a place to type, not a button. The pointer and a press
+    /// change nothing by themselves: it draws its own states.
+    Field,
 }
 
 impl Plate {
     /// The roles a box of this plate lifts to: (hover, pressed).
     fn lift(self) -> (Role, Role) {
         match self {
-            Plate::Control => (Role::ControlHover, Role::ControlPressed),
+            Plate::Control | Plate::Field => (Role::ControlHover, Role::ControlPressed),
             Plate::Piece => (Role::PieceHover, Role::PiecePressed),
             Plate::Row => (Role::RowHover, Role::RowPressed),
         }
@@ -90,7 +93,7 @@ pub(crate) fn box_fill(
     hovered: bool,
     pressed: bool,
 ) -> Option<Role> {
-    if !interactive || !is_plate(fill, plate) {
+    if !interactive || plate == Plate::Field || !is_plate(fill, plate) {
         return fill;
     }
     let (hover, press) = plate.lift();
@@ -114,7 +117,7 @@ pub(crate) fn box_wash(
     hovered: bool,
     pressed: bool,
 ) -> Option<Role> {
-    if !interactive || is_plate(fill, plate) {
+    if !interactive || plate == Plate::Field || is_plate(fill, plate) {
         return None;
     }
     let (hover, press) = plate.lift();
@@ -218,6 +221,9 @@ pub(crate) fn gliding_inks(
     plate: Plate,
     (hover, press): (f32, f32),
 ) -> (Option<Ink>, Option<Ink>) {
+    if plate == Plate::Field {
+        return (fill.map(Ink::of), None);
+    }
     let (up, down) = plate.lift();
     let lift = |rest: Option<Role>| {
         if press > 0.0 {

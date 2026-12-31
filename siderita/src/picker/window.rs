@@ -9,6 +9,7 @@ use std::{
     time::Instant,
 };
 
+use celestina_app::controls::field_states;
 use celestina_app::{
     controls::{button, ButtonKind},
     list::{ListOutcome, ListState, Rows},
@@ -1384,6 +1385,16 @@ impl Picker {
             .fill(Role::InputFill)
             .padding_xy(14.0, 0.0) // style: allow off the spacing ladder
             .absolute(rect.x, rect.y)
+            .children(field_states(
+                Key::named("sidp-name-pill"),
+                (
+                    frame.cx.lit(name_key()).hovered,
+                    frame.cx.lit(name_key()).focused,
+                    false,
+                ),
+                frame.cx.theme.radius_sm,
+                frame.cx,
+            ))
             .child(
                 view::field(
                     name_key(),
@@ -1396,7 +1407,8 @@ impl Picker {
                         role: Role::TextHi,
                     },
                 )
-                .width((rect.w - 28.0).max(0.0)), // style: allow fixed geometry
+                .width((rect.w - 28.0).max(0.0)) // style: allow fixed geometry
+                .stretched(),
             )
     }
 

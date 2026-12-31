@@ -1,12 +1,13 @@
 //! Berilo's home page: search field and most visited sites in place of a blank tab, the home button's action, and hiding a site.
 
 use berilo_core::{home::Site, Profile};
+use celestina_app::controls::field_states;
 use celestina_app::{
     controls::{icon_button, Label},
     Key, ViewCx,
 };
 use celestina_paint::{Role, Theme, Weight};
-use celestina_ui::{view, ListKey, UiEvent, View};
+use celestina_ui::{view, ListKey, Plate, UiEvent, View};
 
 use super::{
     address::{self, AddressPlace},
@@ -281,18 +282,30 @@ pub fn card_at(ui: &Ui, window_w: f32, theme: &Theme) -> ((f32, f32), f32) {
 fn search(ui: &Ui, width: f32, cx: &ViewCx<'_>) -> View {
     let size = cx.theme.type_scale.body;
     let placeholder = copy::home_search_placeholder(&ui.address.search.name);
+    let typing = ui.address.editing && ui.address.place == AddressPlace::Home;
+    let hovered =
+        cx.lit(k_search()).hovered || (typing && cx.lit(address::k_address_field()).hovered);
     let mut plate = centred(view::row(k_search()))
         .size(width, FIELD_HEIGHT)
         .radius(FIELD_RADIUS)
         .padding_xy(FIELD_PAD, 0.0)
         .gap(10.0) // style: allow off the spacing ladder
+        .fill(Role::ControlFill)
+        .stroke(Role::DividerStrong)
+        .plate(Plate::Field)
+        .children(field_states(
+            k_search(),
+            (hovered, typing, false),
+            FIELD_RADIUS,
+            cx,
+        ))
         .child(glyph(
             Key::named("home-search-lead"),
             "search",
             18.0,
             Role::TextLo,
         ));
-    if ui.address.editing && ui.address.place == AddressPlace::Home {
+    if typing {
         let mut field = view::field(
             address::k_address_field(),
             address::FIELD,
@@ -301,22 +314,10 @@ fn search(ui: &Ui, width: f32, cx: &ViewCx<'_>) -> View {
         )
         .grow();
         field.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-        return plate
-            .fill(Role::ControlHover)
-            .stroke(Role::FocusRing)
-            .child(field);
+        let field = field.stretched();
+        return plate.child(field);
     }
-    let fill = if cx.lit(k_search()).hovered {
-        Role::ControlHover
-    } else {
-        Role::ControlFill
-    };
-    plate = plate
-        .fill(fill)
-        .stroke(Role::DividerStrong)
-        .interactive()
-        .focusable()
-        .flat_press();
+    plate = plate.interactive().focusable();
     plate.child(line(
         Key::named("home-search-text"),
         &placeholder,

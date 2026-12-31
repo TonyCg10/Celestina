@@ -745,17 +745,9 @@ mod tests {
             field_probe::line_role(&view, field1_key()),
             Some(Role::Accent)
         );
-        let lit = |view: &View, key| {
-            find(view, field_probe::part(key, "line")).map(|l| l.style.size.width)
-        };
-        assert_eq!(
-            lit(&view, field1_key()),
-            Some(taffy::Dimension::percent(1.0))
-        );
-        assert_eq!(
-            lit(&view, field2_key()),
-            Some(taffy::Dimension::percent(0.0))
-        );
+        let lit = |view: &View, key| find(view, field_probe::part(key, "edge")).map(|l| l.opacity);
+        assert_eq!(lit(&view, field1_key()), Some(1.0));
+        assert_eq!(lit(&view, field2_key()), Some(0.0));
         m.phase = Phase::Checking;
         let view = card_focused(&theme, &m, Some(field1_key()));
         for key in [field1_key(), field2_key()] {
@@ -763,7 +755,7 @@ mod tests {
             assert!(!node.interactive && !node.focusable, "checking: {key:?}");
             let plate = find(&view, field_probe::part(key, "plate")).expect("box");
             assert_eq!(plate.opacity, opacity::DISABLED_CONTENT);
-            assert_eq!(lit(&view, key), Some(taffy::Dimension::percent(0.0)));
+            assert_eq!(lit(&view, key), Some(0.0));
         }
         assert_eq!(field_probe::dots(&view, field1_key()), 3);
     }

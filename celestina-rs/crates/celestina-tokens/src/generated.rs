@@ -1946,9 +1946,6 @@ pub mod control {
     /// A field's corner radius.
     pub const FIELD_RADIUS: f32 = 10.0;
 
-    /// A focused field's line thickness.
-    pub const FIELD_FOCUS_LINE: f32 = 2.0;
-
     /// A menu row's corner radius, concentric with the menu: radius.lg minus menuPadding.
     pub const MENU_ROW_RADIUS: f32 = 14.0;
 

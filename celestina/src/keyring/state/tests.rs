@@ -1086,9 +1086,10 @@ fn settled_line_share(fx: &mut Fx, key: celestina_ui::Key, ms: u64) -> f32 {
         }
         fx.lay_out_card(at);
     }
-    let plate = rect_of(fx, part(key, "plate")).expect("the box");
-    let line = rect_of(fx, part(key, "line")).expect("the line");
-    line.w / plate.w
+    let active = fx.state.active.as_ref().expect("a card");
+    let tree = &active.surfaces[0].tree;
+    let edge = tree.node_by_key(part(key, "edge")).expect("the edge");
+    tree.effective_opacity(edge, Instant::now() + Duration::from_secs(60))
 }
 
 fn card_view(fx: &Fx) -> celestina_ui::View {
@@ -1126,8 +1127,8 @@ fn the_password_field_is_a_34_px_box_with_dots_and_a_focus_line() {
     for key in [one, two] {
         let plate = rect_of(&fx, part(key, "plate")).expect("the box");
         assert_eq!(plate.h, control::FIELD_HEIGHT);
-        let line = rect_of(&fx, part(key, "line")).expect("the line");
-        assert_eq!(line.h, control::FIELD_FOCUS_LINE);
+        let line = rect_of(&fx, part(key, "edge")).expect("the line");
+        assert_eq!(line.h, plate.h);
     }
     assert_eq!(field_probe::dots(&card_view(&fx), one), 3);
     assert_eq!(field_probe::dots(&card_view(&fx), two), 0);

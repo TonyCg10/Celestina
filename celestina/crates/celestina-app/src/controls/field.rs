@@ -14,12 +14,12 @@
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{border, control, icon, opacity};
 use celestina_ui::{
-    view, DrawPart, DrawShape, FieldId, Ink, Key, Motion, SecretFieldState, View, ViewKind,
+    view, DrawPart, DrawShape, FieldId, Ink, Key, Plate, SecretFieldState, View, ViewKind,
 };
-use taffy::{AlignItems, Dimension, LengthPercentageAuto, Position};
+use taffy::{AlignItems, LengthPercentageAuto, Position};
 
-use super::{state_amounts, StateRoles, SLOT_OWN};
-use crate::{Glide, Lit, SecretInput, ViewCx};
+use super::{field_states, state_amounts, StateRoles};
+use crate::{Lit, SecretInput, ViewCx};
 
 #[cfg(test)]
 mod tests;
@@ -244,7 +244,7 @@ fn covered_field(
     );
     let mut node = view::row(key);
     if enabled {
-        node = node.interactive().focusable().flat_press();
+        node = node.interactive().focusable().plate(Plate::Field);
     }
     node.kind = ViewKind::Draw {
         parts: Vec::new(),
@@ -272,23 +272,6 @@ fn framed(
     error: Option<&str>,
     cx: &ViewCx<'_>,
 ) -> View {
-    let travel = Glide::standard(Motion::Normal.duration(&cx.theme.motion));
-    let marked = focused || error.is_some();
-    let share = cx.glide(key, SLOT_OWN, if marked { 1.0 } else { 0.0 }, travel);
-    let tone = if error.is_some() {
-        Role::Danger
-    } else {
-        Role::Accent
-    };
-    let mut line = view::row(part(key, "line"))
-        .fill(tone)
-        .height(control::FIELD_FOCUS_LINE)
-        .still();
-    line.style.size.width = Dimension::percent(share);
-    line.style.position = Position::Absolute;
-    line.style.inset.left = LengthPercentageAuto::length(0.0);
-    line.style.inset.bottom = LengthPercentageAuto::length(0.0);
-
     let mut plate = holding(view::row(part(key, "plate")))
         .fill(Role::InputFill)
         .stroke(Role::HairlineControlStrong)
@@ -297,7 +280,14 @@ fn framed(
         .height(cx.theme.metrics.field)
         .padding_xy(control::TEXT_FIELD_PADDING_HORIZONTAL, 0.0);
     plate.style.min_size.width = LengthPercentageAuto::length(0.0);
-    let plate = plate.children(content).child(line);
+    let hovered = cx.lit(key).hovered;
+    let states = field_states(
+        key,
+        (hovered, focused, error.is_some()),
+        cx.theme.metrics.radius.field,
+        cx,
+    );
+    let plate = plate.children(states).children(content);
 
     let mut frame = view::col(part(key, "frame"))
         .gap(cx.theme.spacing.xs)

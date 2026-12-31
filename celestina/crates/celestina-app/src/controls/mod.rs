@@ -25,6 +25,8 @@ mod animated_tests;
 mod button;
 mod editor;
 pub(crate) mod field;
+mod field_states;
+pub use field_states::field_states;
 pub(crate) mod label;
 /// The tests of the contract's `layout`, which need this crate's bench.
 #[cfg(test)]

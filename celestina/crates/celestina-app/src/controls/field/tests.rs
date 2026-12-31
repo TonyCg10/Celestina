@@ -88,14 +88,14 @@ fn password() -> Key {
 /// covers.
 fn line_share<A: App>(bench: &Bench<A>, key: Key) -> f32 {
     let line = bench
-        .view_of(part(key, "line"))
+        .view_of(part(key, "edge"))
         .expect("the control draws its line");
-    line.style.size.width.value()
+    line.opacity
 }
 
 fn line_role<A: App>(bench: &Bench<A>, key: Key) -> Option<Role> {
-    match bench.view_of(part(key, "line"))?.kind {
-        ViewKind::Box { fill, .. } => fill,
+    match bench.view_of(part(key, "edge"))?.kind {
+        ViewKind::Box { stroke, .. } => stroke,
         _ => None,
     }
 }
@@ -397,11 +397,11 @@ fn the_field_fills_the_box_inside_its_padding_and_the_line_lies_on_its_lower_edg
         input.w,
         plate.w - 2.0 * control::TEXT_FIELD_PADDING_HORIZONTAL
     );
-    let line = bench.rect(part(field_key(), "line"));
-    assert_eq!(line.h, control::FIELD_FOCUS_LINE);
-    assert_eq!(line.x, plate.x);
-    assert_eq!(line.w, plate.w);
-    assert_eq!(line.y + line.h, plate.y + plate.h);
+    let line = bench.rect(part(field_key(), "edge"));
+    assert_eq!(
+        (line.x, line.y, line.w, line.h),
+        (plate.x, plate.y, plate.w, plate.h)
+    );
 }
 
 #[test]
@@ -586,8 +586,8 @@ fn text_field_of_grows_its_focus_line_to_the_full_width_under_the_focus() {
     assert_eq!(line_share(&bench, plain_key()), 1.0);
     assert_eq!(line_role(&bench, plain_key()), Some(Role::Accent));
     let plate = bench.rect(part(plain_key(), "plate"));
-    let line = bench.rect(part(plain_key(), "line"));
-    assert_eq!((line.w, line.h), (plate.w, control::FIELD_FOCUS_LINE));
+    let line = bench.rect(part(plain_key(), "edge"));
+    assert_eq!((line.w, line.h), (plate.w, plate.h));
 }
 
 #[test]

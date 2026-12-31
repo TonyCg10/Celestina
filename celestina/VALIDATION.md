@@ -4310,3 +4310,16 @@ None has been run and none is closed by an agent.
 - **Pass condition:** none of them shrinks under the press; buttons still do.
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-CEL-D-055 — One quiet field everywhere
+
+- **Status:** pending
+- **Related implementation:** `CEL-D-055`
+- **Requires:** the landed and deployed shell, Siderita and Berilo, restarted
+- **Procedure:** point at, press and type in Siderita's path and search pills,
+  Berilo's address bar and home search box, a password prompt and the weather
+  place search.
+- **Pass condition:** no box shrinks or flashes on a press; the pointer fades
+  in a light wash and typing fades in a blue edge, with no growing line.
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
