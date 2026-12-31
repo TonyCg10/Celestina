@@ -836,6 +836,34 @@ user, logind's answer for that user, PAM, your keymap and your three monitors)
 is for the author: `VAL-CEL-I-020-LIVE`, `-KEYMAP` and `-ROLLBACK` in
 [VALIDATION.md](VALIDATION.md).
 
+## If the forked niri does not start
+
+`niri.service` runs `contrib/session/celestina-niri-session`, not the forked
+niri itself. The fallback covers these cases:
+
+| Case | What happens |
+|---|---|
+| The fork cannot load a library, panics or cannot take the GPU: it ends with an error within 20 s | The same login starts `niri.prev`, the last copy that lasted 10 minutes, and a notification says so |
+| The previous copy fails too, or there is none | The same login starts `/usr/bin/niri` with `rescate.kdl` and opens the rescue menu |
+| Black screen with the process alive | From a TTY, `systemctl --user stop niri.service`, then enter «`Niri (rescate)`» in the greeter |
+| An error in `config.kdl` | Nothing to fall back from: niri starts with its default config and says so |
+| `pacman` brings a `libdisplay-info` other than `.so.4` | The hook stops the whole upgrade; the fork has to accept the new ABI first |
+
+The rescue has no shell. Its menu takes one key: go back to the previous
+copy, rebuild niri, undo one of the last five upgrades of `pacman.log` from the
+cache (only if every package is still as that upgrade left it; `sudo` asks for
+the password, and Shelly's upgrades are not in that log), read the error, open a terminal or reboot.
+`Mod+M` opens the menu again, `Mod+Q` or `Mod+T` kitty, `Mod+D` fuzzel, and
+`Mod+Shift+E` leaves.
+The previous copy uses the same libraries, so a soname change fails both. `sh celestina/contrib/session/install.sh` prints the
+install commands and the way back; it runs nothing.
+
+A fork that hangs before `READY=1` is stopped by systemd after 90 s and ends at
+the greeter; «`Niri (rescate)`» is the way in. The supervisor does not see a
+failure after 20 s. A fork that reported
+`READY=1` and then died inside that window leaves some
+`graphical-session.target` units started against a dead socket.
+
 ## Project documents
 
 - Current status: [STATUS.md](STATUS.md)

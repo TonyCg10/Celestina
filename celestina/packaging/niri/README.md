@@ -49,15 +49,14 @@ and falls back to the session's niri when it is not.
 
 This is the author's decision, not the script's, because it replaces the
 compositor of a daily driver. The systemd user unit is what chooses the
-binary:
+binary, through the session fallback in
+[`contrib/session`](../../contrib/session/), which starts it and falls back to
+`/usr/bin/niri` when it fails at start (see the shell's
+[README](../../README.md#if-the-forked-niri-does-not-start)):
 
-    systemctl --user edit niri.service
+    sh celestina/contrib/session/install.sh
 
-with
-
-    [Service]
-    ExecStart=
-    ExecStart=%h/.local/lib/celestina/niri --session
+It only prints the commands, the way back among them.
 
 The patched binary is a fork: `pacman -Syu` will keep updating `/usr/bin/niri`
 and will never update this one. Re-run the build script after a niri release,

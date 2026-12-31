@@ -144,6 +144,12 @@
   greetd; not installed or seen on a real login. Validation
   `VAL-CEL-I-020-LIVE`, `-KEYMAP` and `-ROLLBACK`;
   [evidence](docs/evidence/2026-12-01-cel-i-020-greeter.md).
+- **CEL-I-076:** `niri.service` can start the forked niri under a supervisor
+  that opens the distribution's niri with a rescue profile when the fork fails
+  at start, with a greeter entry and a `pacman` hook. Checked with stubs and
+  transient units; not installed, and the rescue has not been seen on a TTY.
+  Validation `VAL-CEL-I-076`;
+  [evidence](../docs/evidence/2026-12-31-cel-i-076-session-fallback.md).
 - **CEL-I-046:** the session restore keeps a snapshot of each workspace's
   windows and, at the first start in a niri session, starts the last
   session's applications again and moves their windows to their workspaces

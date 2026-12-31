@@ -1,0 +1,50 @@
+// The rescue profile of the distribution's niri, used when the forked niri
+// fails at start (contrib/session/celestina-niri-session). Stock options only:
+// the author's config.kdl has the fork's and does not load here. Outputs are
+// automatic and the keymap is the system's. niri itself keeps the TTY keys.
+
+input {
+    keyboard {
+        xkb {
+        }
+        numlock
+    }
+    touchpad {
+        tap
+        natural-scroll
+    }
+}
+
+hotkey-overlay {
+    skip-at-startup
+}
+
+xwayland-satellite {
+    off
+}
+
+animations {
+    off
+}
+
+binds {
+    Mod+Q { spawn "kitty"; }
+    Mod+T { spawn "kitty"; }
+    // The menu again, after closing it.
+    Mod+M { spawn-sh "kitty \"$HOME/.local/lib/celestina/rescate-menu.sh\""; }
+    Mod+D { spawn "fuzzel"; }
+    Mod+C { close-window; }
+    Mod+Left { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Up { focus-window-up; }
+    Mod+Down { focus-window-down; }
+    Mod+Shift+E { quit; }
+    Ctrl+Alt+Delete { quit; }
+}
+
+// The menu fills the screen.
+window-rule {
+    open-maximized true
+}
+
+spawn-sh-at-startup "kitty \"$HOME/.local/lib/celestina/rescate-menu.sh\""

@@ -125,6 +125,8 @@ A change is sensitive when it touches any of these:
   `celestina/contrib/pam.d`,
   `celestina/crates/celestina-greeter`, `celestina-rs/crates/celestina-greetd`,
   `celestina/contrib/greetd`;
+- the login session's start: `celestina/contrib/session`,
+  `celestina/tests/session_scripts.rs`, `celestina/tests/session_menu.rs`;
 - their source guards: `celestina/tests/lock_*.rs` and
   `celestina/tests/polkit_*.rs`, `celestina/tests/access_*.rs` and
   `celestina/tests/nm_secret_*.rs`;

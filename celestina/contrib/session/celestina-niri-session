@@ -1,0 +1,134 @@
+#!/bin/sh
+# What niri.service starts: the forked niri; when it fails at start (missing
+# library, panic, GPU), the last copy of it that worked; when that fails too,
+# the distribution's niri with the rescue profile. The drop-in beside this file
+# needs NotifyAccess=all, because the READY=1 comes from a child.
+#
+# Flags, each used once: celestina-rescate in $XDG_RUNTIME_DIR asks for the
+# rescue; celestina-anterior in the state directory, which outlives the logout
+# that follows asking for it, for the previous copy. Why the rescue runs is left
+# in $XDG_RUNTIME_DIR/celestina-rescate.motivo for its menu.
+#
+# The variables below default to the installed paths; the tests override them.
+set -u
+
+fork=${CELESTINA_NIRI:-$HOME/.local/lib/celestina/niri}
+previous=${PREVIOUS_NIRI:-$HOME/.local/lib/celestina/niri.prev}
+stock=${STOCK_NIRI:-/usr/bin/niri}
+profile=${RESCUE_CONFIG:-$HOME/.local/lib/celestina/rescate.kdl}
+window=${FAIL_WINDOW:-20}
+# Longer than the window: a black screen the person cuts short must not replace
+# the copy that works.
+keep_after=${KEEP_AFTER:-600}
+state=${XDG_STATE_HOME:-$HOME/.local/state}/celestina
+systemctl=${SYSTEMCTL:-/usr/bin/systemctl}
+notify=${NOTIFY_SEND:-/usr/bin/notify-send}
+runtime=${XDG_RUNTIME_DIR:-}
+
+case $0 in
+*/*) here=${0%/*} ;;
+*) here=. ;;
+esac
+
+# rescue REASON [PREVIOUS_REASON]
+rescue() {
+    printf 'celestina-session: rescue niri (%s)\n' "$*" >&2
+    [ -n "$runtime" ] && printf '%s\n' "$@" >"$runtime/celestina-rescate.motivo"
+    # A fork that died after importing its environment leaves a DISPLAY the
+    # rescue, which has no Xwayland, never replaces.
+    "$systemctl" --user unset-environment DISPLAY WAYLAND_DISPLAY NIRI_SOCKET 2>/dev/null || :
+    [ -r "$profile" ] && exec "$stock" --session -c "$profile"
+    exec "$stock" --session
+}
+
+# Whether the flag FILE was left; it is removed.
+flag() {
+    [ -e "$1" ] && rm -f -- "$1"
+}
+
+[ -n "$runtime" ] && flag "$runtime/celestina-rescate" && rescue requested
+
+uptime_seconds() {
+    IFS='. ' read -r seconds rest </proc/uptime
+    printf '%s\n' "$seconds"
+}
+
+stopping=0
+trap 'stopping=1' TERM INT
+
+# Runs a niri until it ends, leaving `status` and `lived`. It runs in the
+# foreground: a background job of a script ignores SIGINT and SIGQUIT, and
+# everything niri spawns would inherit that.
+run() {
+    started=$(uptime_seconds)
+    "$1" --session
+    status=$?
+    lived=$(($(uptime_seconds) - started))
+}
+
+# Whether the last run ends the session, rather than calling for a fallback.
+over() {
+    [ "$status" -eq 0 ] || [ "$stopping" -eq 1 ] || [ "$lived" -ge "$window" ]
+}
+
+# Once the fork has lasted, the file that was started is kept as the previous
+# copy. A hard link: installing renames a new file over the fork.
+keep_when_it_lasts() {
+    started_file=$(stat -c %d:%i -- "$fork" 2>/dev/null) || return 0
+    trap 'kill "$napping" 2>/dev/null; exit 0' TERM
+    sleep "$keep_after" &
+    napping=$!
+    wait "$napping"
+    [ "$(stat -c %d:%i -- "$fork" 2>/dev/null)" = "$started_file" ] &&
+        ! [ "$fork" -ef "$previous" ] && ln -f -- "$fork" "$previous"
+}
+
+# Says once, when the shell's notifications answer, that this is the previous
+# copy. $1 is how the new one ended.
+say_previous() {
+    [ -r "$here/locale/menu-es.sh" ] || return 0
+    . "$here/locale/menu-es.sh"
+    tries=30
+    while [ "$tries" -gt 0 ]; do
+        sleep 1
+        # The format is the resource's own.
+        # shellcheck disable=SC2059
+        "$notify" "$previous_title" "$(printf "$previous_body_fmt" "$1")" && return 0
+        tries=$((tries - 1))
+    done
+}
+
+# run_previous FORK_REASON [FORK_CODE]: the previous copy, then the rescue.
+run_previous() {
+    [ "$stopping" -eq 1 ] && exit "$status"
+    teller=
+    if [ -n "${2:-}" ]; then
+        say_previous "$2" >/dev/null 2>&1 &
+        teller=$!
+    fi
+    run "$previous"
+    # Only while it can still be waiting: later the number may be another's.
+    [ -n "$teller" ] && [ "$lived" -lt 30 ] && kill "$teller" 2>/dev/null
+    over && exit "$status"
+    trap - TERM INT
+    rescue "$1" "previous code $status after ${lived}s"
+}
+
+status=0
+if flag "$state/celestina-anterior" && [ -e "$previous" ]; then
+    run_previous asked-previous
+fi
+
+keep_when_it_lasts >/dev/null 2>&1 &
+keeper=$!
+run "$fork"
+[ "$lived" -lt "$keep_after" ] && kill "$keeper" 2>/dev/null
+over && exit "$status"
+
+reason="code $status after ${lived}s"
+if [ -e "$previous" ] && ! [ "$previous" -ef "$fork" ]; then
+    printf 'celestina-session: previous niri (%s)\n' "$reason" >&2
+    run_previous "$reason" "$status"
+fi
+trap - TERM INT
+rescue "$reason"

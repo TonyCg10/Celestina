@@ -1,0 +1,16 @@
+# The forked niri cannot be rebuilt against another libdisplay-info ABI than
+# .so.4 (its crate stops before 0.5): stop the upgrade that brings one. A new
+# soname is new paths, which alpm counts as an install, not an upgrade.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/libdisplay-info.so.*
+Target = !usr/lib/libdisplay-info.so.4
+Target = !usr/lib/libdisplay-info.so.0.4.*
+
+[Action]
+Description = libdisplay-info cambia de ABI y el niri propio no la admite: actualización detenida.
+When = PreTransaction
+Exec = /usr/bin/false
+AbortOnFail

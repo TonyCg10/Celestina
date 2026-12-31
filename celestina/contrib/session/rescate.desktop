@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Niri (rescate)
+Comment=The distribution niri with a minimal profile
+Exec=/usr/local/bin/celestina-rescate
+Type=Application
+DesktopNames=niri

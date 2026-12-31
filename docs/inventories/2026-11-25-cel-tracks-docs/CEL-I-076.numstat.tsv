@@ -1,0 +1,49 @@
+# CEL-I-076 exact change inventory
+
+Base revision	fa96a7befbf632e5bfc1bb50c530a21af9ac35f7
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/contrib/session/95-celestina-libdisplay-info.hook
+Pathspec	celestina/contrib/session/celestina-niri-session
+Pathspec	celestina/contrib/session/celestina-rescate
+Pathspec	celestina/contrib/session/install.sh
+Pathspec	celestina/contrib/session/locale/menu-es.sh
+Pathspec	celestina/contrib/session/niri.service.override.conf
+Pathspec	celestina/contrib/session/rescate-menu.sh
+Pathspec	celestina/contrib/session/rescate.desktop
+Pathspec	celestina/contrib/session/rescate.kdl
+Pathspec	celestina/packaging/niri/README.md
+Pathspec	celestina/tests/session_menu.rs
+Pathspec	celestina/tests/session_scripts.rs
+Pathspec	docs/evidence/2026-12-31-cel-i-076-session-fallback.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-I-076.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Pathspec	docs/superpowers/specs/2026-12-31-celestina-session-fallback-design.md
+Pathspec	scripts/landing-tiers.toml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+28	0	1c452281602263b5869b2e8ac535b6ae3fdfd8af79b0d828950ce978f330d4ad	celestina/README.md
+6	0	feacc5d094a4c1566f7fae33fa3dec30e7049fd20f41a11e269cc1aa702f44d6	celestina/STATUS.md
+18	0	a44087fb39da095cd75b766c6791bb422e6ba4d64444d1bdda09451cebc0139b	celestina/VALIDATION.md
+16	0	1f417d3bd09b20132e050b24787f1588f98d1e937919520d1b074d28f24bafe8	celestina/contrib/session/95-celestina-libdisplay-info.hook
+134	0	8883cf591ea819e31106f459d12eae3fe170b576d8eb6deccd2f7a094685b64a	celestina/contrib/session/celestina-niri-session
+17	0	36a7a5f1eef87b407e9220a3cb886cc72104c9a09afb9c06b8b3a141ff3d82d4	celestina/contrib/session/celestina-rescate
+54	0	f433b53ddc7e3b07a3cfc0b5bfbdd830abade53896de288da67e299fca4842d7	celestina/contrib/session/install.sh
+52	0	1d72586065bb6752a6a8934cf01f4e9ab476ee1e19a2a9032b14305b56ac6a6e	celestina/contrib/session/locale/menu-es.sh
+6	0	05f1f12c49de7497a8a4289ead12da21cf2a03168086a05968af83daa45c2981	celestina/contrib/session/niri.service.override.conf
+339	0	0d734c6870b0c24619886c2d74d732120d759daba7c384ac98e22024b4035515	celestina/contrib/session/rescate-menu.sh
+6	0	3d16e78543cac88b31e5ebef23419998e23785345760b534a0b1629059baa9a4	celestina/contrib/session/rescate.desktop
+50	0	4db368ca943b3c10c413c2745cc2bd08470a31a7917c41b026c8eca2c4d12607	celestina/contrib/session/rescate.kdl
+6	7	77174217fba70b3a3e2c37382d24f7778b5f822d5cd0a6ea312b5626d55334f9	celestina/packaging/niri/README.md
+412	0	98cf2df3966a0f0db543d07f5e855d0dd675ca2380c7d6be6c87514bf8ce6fe8	celestina/tests/session_menu.rs
+533	0	2bde57d606cb4c0be7c67d7a8ff02a3ae1f5b37b0f0c5a332423ae4a10f42dfc	celestina/tests/session_scripts.rs
+60	0	70515e88cde63907354bae3ec9b8e7b0a669915a7aa61b1393eabc1d400d0d49	docs/evidence/2026-12-31-cel-i-076-session-fallback.md
+49	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-I-076.numstat.tsv
+1	0	f0ae79ddb424596a34b332dfbe46291f4943f3b53ccb7bf0b1783e44dae0dcdc	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	0	1b98907b65173af6854ae97eb5500f48c604c86f3f582e913012585d7b5cdc2c	docs/standards/verification.md
+59	0	3b7d714943b9020edbee71087b8ceb7351822927f9aa0582832ea4940802ccd4	docs/superpowers/specs/2026-12-31-celestina-session-fallback-design.md
+6	0	dea8184c1248b91de1a75b859bb8f6fd270112e8d87804e1c891f95fb6f28f58	scripts/landing-tiers.toml

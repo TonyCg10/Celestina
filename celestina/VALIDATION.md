@@ -4323,3 +4323,21 @@ None has been run and none is closed by an agent.
   in a light wash and typing fades in a blue edge, with no growing line.
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
+
+## VAL-CEL-I-076 — The session survives a niri that does not start
+
+- **Status:** pending
+- **Related implementation:** `CEL-I-076`
+- **Requires:** the landed unit, the lines of
+  `contrib/session/install.sh` run by the author, one session of the forked
+  niri longer than 10 minutes, and work saved
+- **Procedure:** log out and enter `Niri`; log out and enter `Niri (rescate)`;
+  from that terminal or a TTY rename `~/.local/lib/celestina/niri` to
+  `niri.off`, log out, enter `Niri`; rename `niri.prev` to `niri.prev.off`
+  too, log out, enter `Niri`; then rename both back.
+- **Pass condition:** the first login is the usual session; the second opens a
+  menu that says the rescue was asked for; the third is the usual desktop with
+  the previous-version notification; the fourth opens the menu with code 127
+  without returning to the greeter; `Mod+Shift+E` leaves each time.
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed

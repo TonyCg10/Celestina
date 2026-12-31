@@ -1,0 +1,17 @@
+#!/bin/sh
+# The greeter's rescue session: leaves the flag celestina-niri-session reads,
+# then starts the session as usual.
+set -eu
+
+# niri-session refuses a second session, and a flag left behind would send the
+# next ordinary login to the rescue.
+state=$(systemctl --user is-active niri.service || :)
+case $state in
+inactive | failed | unknown) ;;
+*)
+    echo "celestina-rescate: niri.service is $state; stop it first" >&2
+    exit 1
+    ;;
+esac
+: >"${XDG_RUNTIME_DIR:?celestina-rescate needs XDG_RUNTIME_DIR}/celestina-rescate"
+exec niri-session
